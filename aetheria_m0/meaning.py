@@ -203,6 +203,10 @@ def praise_object(question, previous):
             return word
     else:
         comment = _remove_one(sentence.lstrip('，, '), ('这几个字', '这两个字', '这名字', '这个词', '这句'))
+        for suffix in ('这句', '这个词', '这个名字', '这几个字'):
+            if comment.endswith(suffix):
+                comment = comment[:-len(suffix)]
+                break
         if _remove_one(comment, ('我特别', '我很', '真', '挺', '很', '我')) in (
                 '好', '妙', '好听', '喜欢', '欣赏', '有意思'):
             return word
@@ -226,7 +230,15 @@ def present_feeling(sentence, praise=''):
         trigger = _remove_one(stimulus.removeprefix('我'), ('听到', '听', '看到', '读到'))
         if trigger == stimulus.removeprefix('我'):
             return False
-        if trigger not in ('你说喜欢', '你这么说', '这句喜欢', '你这样说'):
+        # A narrower cited word must occur inside the actual object
+        # of praise. It cannot license the rest of a reported sentence.
+        if trigger.startswith('你说喜欢'):
+            obj = trigger[len('你说喜欢'):]
+            if obj not in ('', '这个名字', '这个词', '这句', '这个说法'):
+                span = _TITLE.fullmatch(_remove_one(obj, ('那个', '这个')))
+                if not span or span[span.lastindex] not in praise:
+                    return False
+        elif trigger not in ('你这么说', '这句喜欢', '你这样说'):
             return False
         body = state if state.startswith('我') else '我' + state
     elif praise and body.startswith('被夸得'):
@@ -241,12 +253,12 @@ def present_feeling(sentence, praise=''):
         return True
     state = _remove_one(state, ('也', '还', '倒', '先'))
     state = _remove_one(state, ('挺', '很', '有点', '有些', '真'))
-    if state.removesuffix('的') in ('好奇', '欢喜', '期待', '想听', '惋惜', '心疼', '意外'):
+    if state.removesuffix('的') in ('好奇', '欢喜', '期待', '想听', '惋惜', '心疼', '意外', '受用'):
         return True
     if state in ('笑了', '笑了一下', '笑起来了'):
         return True
     if inner:
-        change = _remove_one(state, ('一下子', '悄悄'))
+        change = _remove_one(state, ('一下子', '悄悄', '轻轻'))
         return change.removesuffix('了一下').removesuffix('了') in ('亮', '暖', '轻', '软', '酸', '热', '松')
     return False
 

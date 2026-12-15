@@ -298,7 +298,7 @@ export function conversationInstructions(archive, text = '', structured = false,
     : delivery === 'original' ? '助手只生成了可见的这段话，照原样发出。'
       : '只有可见文字，无法确认发送时有无改动。'
   const receipt = '\n【可信交付事实】仅对应历史数组最末一轮的最后一条 assistant，也就是你刚刚发出的那条。绝不适用于更早的回复。' + fact
-    + '\n若被问起经过或长短，用自己的话简短说清这条事实；对方明确提过的要求也可说。'
+    + '\n若被问起经过或长短，先回答原样、缩短或不确定，再简短说清这条事实；对方明确提过的要求也可说。'
     + '交付长度不能证明当时想怎样回复。不猜当时的动机、兴趣或用意，不还原其他内容。此刻的喜好可以自在表达，别当成在追问过去。其他时候不提交付。'
   // After a brief reply, the next question may concern the exchange
   // itself. Avoid burying delivery evidence under unrelated recall tasks.
@@ -396,8 +396,8 @@ function instructions(archive, text, structured, guidance) {
       (sharing || (structured && !/[？?]|建议|帮我|为什么|怎么|请|分析|解释/u.test(text)))) {
     if (structured) {
       return chat + evidence
-        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 是你此刻想对朋友说的一句完整的话，写自己的感受、偏好或好奇，句末带标点。'
-        + '可只写这一句。continuation 可空，有兴致再接一个小细节。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
+        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 只用一句独立的第一人称短句，说此刻的感受、偏好或好奇，句号收住，别带前提。'
+        + '想多说时才填 continuation，轻轻接一个明说的细节，别补情节。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
     }
     return chat + evidence
       + '对方在随口分享。只接一个细节，第一句说自己的反应。别复述、分析或预设情节。确实好奇才轻轻问一句。'

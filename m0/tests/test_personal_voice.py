@@ -9,9 +9,9 @@ def duet(q='我喜欢“潮声”。你说潮声，是在想象吗？我有说�
     turns = [dict(entries=[dict(role='user', text='给贝壳取名吧。'),
                            dict(role='assistant', text='我想叫它「潮声」。')])]
     p = plan_review(q, dict(turns=turns))
-    def answer(voice):
+    def answer(voice, explanation='那只是想象。'):
         return p.apply(json.dumps(dict(reference=p.guidance().get('reference','invalid'), voice=voice,
-                                       decision='stand', owner='你没有明说过。', self='那只是想象。')))
+                                       decision='stand', owner='你没有明说过。', self=explanation)))
     return answer
 
 
@@ -57,3 +57,17 @@ class PersonalVoiceTests(unittest.TestCase):
         self.assertEqual(p.apply('我听着有点兴奋，昨天你肯定也去过。'), '我听着有点兴奋。')
         for line in ('我听着挺高兴，才怪。', '我听着挺高兴，如果你真去过。'):
             self.assertNotEqual(p.apply(line), '我听着挺高兴。')
+
+    def test_mention_in_appraisal_is_scoped_to_present_source(self):
+        p = plan_review('春天那场集市，我想去，是因为想找连环画。', dict(turns=[]))
+        for v in ('找连环画这个念头，我听着很有意思。', '连环画这想法挺有趣的。'):
+            self.assertEqual(p.apply(v + '你肯定去过了。'), v)
+        for prefix in ('想找电影票这个念头', '你已经到过这地方', '要是能买到这个想法'):
+            self.assertNotIn(prefix, p.apply(prefix + '，我听着很有意思。你肯定去过了。'))
+
+    def test_explanation_negation_does_not_negate_independent_reaction(self):
+        q = '“潮声”我很喜欢这句。你说潮声，是在想象吗？我有说过听见了吗？'
+        v = '我听到这句喜欢，心里暖了一下。'
+        self.assertTrue(duet(q)(v).startswith(v))
+        self.assertTrue(duet()(v, '这只是想象，并不是说你听到了。').startswith(v))
+        self.assertNotIn(v, duet()(v, '刚才的开心是反话。'))

@@ -4,6 +4,7 @@ import re
 
 from .meaning import _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
+from .progress_event import MOTIVE, ABSENCE
 from .utterance import Projection, fields
 from .wording_review import (
     _ATTRIBUTED, _QUALIFIER, _QUOTED, _REPORT, approved_reference, conflicting_quote,
@@ -321,9 +322,40 @@ class SharingReview:
                 return True
         return False
 
-    def _unsafe(self, sentence):
-        if present_feeling(sentence):
+    def _assess_mention(self, sentence):
+        """The current proposal can be liked without affirming its outcome.
+
+        Match the object as the right edge of a visible clause. Restrict
+        judgments to an assessment of that idea, never of a person.
+        """
+        if self.reacting or not sentence.endswith(('。', '！', '!')):
             return False
+        for noun in ('念头', '想法', '主意', '名字', '说法'):
+            topic, mark, rest = sentence[:-1].partition(noun)
+            if not mark or not topic.endswith(('这个', '这', '那个', '那')):
+                continue
+            obj = topic[:-2] if topic.endswith(('这个', '那个')) else topic[:-1]
+            if not (2 <= len(obj) <= 16 and obj.isalpha() and not set(obj).intersection('你我他她')):
+                return False
+            if not any(s.endswith(obj) and not _NEG.search(s) for s in self.current):
+                return False
+            assessment = rest.removeprefix('，').removeprefix('我').removeprefix('听着')
+            degree = _ASSESSMENT.match(assessment)
+            if degree:
+                assessment = assessment[degree.end():]
+            return assessment.removesuffix('的') in (
+                '好', '好听', '特别', '具体', '有趣', '有意思', '妙', '动人', '勾人', '可爱')
+        return False
+
+    def _unsafe(self, sentence):
+        if present_feeling(sentence) or self._assess_mention(sentence):
+            return False
+        lead, sep, reaction = sentence.partition('，')
+        if sep and not self.reacting and reaction.startswith('我听着'):
+            # A free topic is a premise, not part of the first-person
+            # predicate. Accept only a current clause or a bound mention.
+            if not any(lead == s and not _NEG.search(s) for s in self.current):
+                return True
         if self.reacting:
             for quote in _QUOTED.finditer(sentence):
                 before = sentence[:quote.start()]
@@ -335,7 +367,6 @@ class SharingReview:
             return True
         # A reaction to a completed milestone is a first-person statement.
         # Bind its complement to the present utterance, not an older event.
-        lead, sep, reaction = sentence.partition('，')
         if sep and _SYMPATHY.fullmatch(reaction) and lead.startswith('听到'):
             milestone = lead[2:]
             if (len(milestone) >= 2 and milestone.endswith('了')
@@ -531,7 +562,7 @@ class SharingReview:
         # from its elaboration. A bare reaction needs no claim about the
         # owner or endorsement of a quote. Keep its degree and subject.
         opening, comma, continuation = draft.partition('，')
-        if (comma and continuation and present_feeling(opening + '。')
+        if (comma and continuation and (present_feeling(opening + '。') or self._assess_mention(opening + '。'))
                 and not self._reversal(continuation) and not _unsafe_frame(continuation)
                 and not _QUALIFIER.search(continuation) and not _NEG.match(continuation)):
             return opening + '。'
@@ -780,6 +811,10 @@ def sharing_review(text, archive):
                              current_topic=outside_quotes(text))
     if not text or len(text) > 150:
         return None
+    if MOTIVE.fullmatch(text) or ABSENCE.fullmatch(text):
+        # A disclosed intention or constraint is itself an update. Do not
+        # make review depend on incidental words in the reason.
+        return SharingReview(tuple(_parts(text)), ())
     if resumed_sharing(text) and not _SKIP.search(text):
         return SharingReview(tuple(_parts(text)), ())
     if (_SKIP.search(text)
