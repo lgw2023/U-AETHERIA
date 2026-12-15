@@ -1335,7 +1335,9 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             "春天那场茶会，我后来没去，因为得去接人。")
         pair = "那次茶会，我一开始为什么想去，后来又为什么没去？"
         self.ask_account("春天" + pair, [first, end], new=True)
-        self.ask_account("秋天" + pair, new=True)
+        # The named autumn absence is independently answerable. No
+        # purpose can be imported from the matching spring event.
+        self.ask_account("秋天" + pair, other, new=True)
         self.ask_account(pair, new=True)
         self.ask_account("秋天那回茶会，我后来为什么没去？", other, new=True)
         self.ask_account("春季那次茶会，我当时为什么想去？", first, new=True)
@@ -1345,6 +1347,38 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("春天那次茶会，我后来为什么没去？", new=True)
         self.ask_account("只看本条。秋天那次茶会，我后来为什么没去？", new=True)
 
+
+    async def test_explicit_phase_questions_survive_only_on_their_own_grants(self):
+        from aetheria_m0 import history
+        purpose, absence, other = await self.narrative(
+            "夏天那场戏剧节，我想去，是因为想看布景。",
+            "夏天那场戏剧节，我没去，因为要开会。",
+            "秋天那场戏剧节，我没去，因为值班。")
+        q = "夏天那场戏剧节，我原本为什么想去，后来怎么没去？"
+        self.ask_account(q, [purpose, absence], new=True)
+        both = self.last_context()
+        self.recall(absence[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, self.other, both, dispatch=True))
+        self.ask_account(q, purpose)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(q, purpose, new=True)
+        single = self.last_context()
+        self.assertTrue(history.snapshot_live(self.store, self.other, single, dispatch=True))
+        self.ask_account("只看本条。" + q, new=True)
+        self.ask_account(q[2:], new=True)
+        self.recall(purpose[0], 1, False)
+        self.ask_account(q, new=True)
+        self.recall(absence[0], 1, True)
+        self.ask_account(q, absence, new=True)
+        replacement = "夏天那场戏剧节，我没去，因为要接站。"
+        self.review_account(absence[0], "correct", content=replacement)
+        self.ask_account(q, new=True)
+        self.recall(absence[0], 2, True)
+        self.ask_account(q, (absence[0], 2, replacement), new=True)
+        self.review_account(absence[0], "forget", version=2)
+        self.ask_account(q, new=True)
+        self.recall(purpose[0], 1, True)
+        self.ask_account(q, purpose, new=True)
 
     async def test_occasion_plain_label_is_not_a_third_edition(self):
         unnamed, other = await self.narrative(

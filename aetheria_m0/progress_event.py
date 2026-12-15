@@ -1,5 +1,5 @@
 """One reviewed account per source. Never reconstruct a story by joining quotes."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from hashlib import sha256
 import re
@@ -228,6 +228,9 @@ class Query:
     focus: tuple[tuple[str, int], ...] = ()
     season: str = ""
     result: str = ""
+    # Independent questions name their own edition. A conversational
+    # switch or an inferred topic cannot acquire this property later.
+    independent: bool = False
 
 
 def lookup(text):
@@ -250,7 +253,8 @@ def lookup(text):
         return Query("occasion", phase="doubt")
     for phase, pattern in (("comparison", COMPARISON), ("reflection", REFLECTION)):
         if (m := pattern.fullmatch(text)) and m["event"] and valid_cue(m["event"]):
-            return Query("occasion", phase=phase, cue=m["event"], season=m["season"] or "")
+            return Query("occasion", phase=phase, cue=m["event"], season=m["season"] or "",
+                         independent=phase == "comparison" and bool(m["season"]))
     if (m := ABSENCE_QUERY.fullmatch(short)) and (not m["event"] or valid_cue(m["event"])):
         return Query("occasion", phase="absence", cue=m["event"] or "", season=m["season"] or "")
     if m := PURPOSE_QUERY.fullmatch(short):
@@ -371,9 +375,18 @@ def matches_detail(account, query):
 def occasion(db, scope, subject, query, rows, now, dependencies):
     """Only pair accounts with the same explicitly requested occasion.
 
-    No new story is persisted. Missing or competing evidence vetoes the
-    whole comparison, even when one of the entries is not authorized.
+    A directly named edition supports separate questions about its phases.
+    Each runs the existing single-phase checks on the same eligible snapshot.
+    No reason for missing evidence is exposed. Inferred focus and unqualified
+    comparisons still require the entire pair.
     """
+    if (query.independent and query.phase == "comparison" and not query.focus
+            and query.season and specific_event(query.cue)):
+        resolved = []
+        for phase in PAIRS[query.phase]:
+            subquery = replace(query, phase=phase, independent=False)
+            resolved.extend(occasion(db, scope, subject, subquery, rows, now, None))
+        return sorted(resolved, key=lambda row: row["received_at"])
     if query.phase == "kept_detail":
         # Accept omission of 旧 only with independent corroboration. Even
         # an unavailable competitor vetoes the choice, without reading it.
