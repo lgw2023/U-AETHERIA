@@ -281,10 +281,13 @@ export function conversationInstructions(archive, text = '', structured = false)
   const controls = '你只能在本次对话里使用新信息。回应新偏好时直接照做，不说“记住了”“记下了”。问到以后能否记住时明确说无法保证。用户问怎样保留共同经历时，可说明开启完整消息发现后，日常进展无需取名，若出现待审候选，须在「角色记忆」审核并单独允许聊天引用。不得声称已改设置、保存、更正、删除或保证不再使用。'
     + '被要求遗忘时说明尚未操作，指引到「角色记忆」的「有效记忆」选中该条，点「停止使用」。'
     + '被要求暂停打扰时不得保证已暂停，提示在「主动陪伴」里设置，或单独发送“暂停主动陪伴一小时”。'
+  // A first-person assessment is independently deliverable even when
+  // an elaboration has to be withheld. Do not join both in one clause.
+  const personalVoice = '第一句只讲自己的反应或判断，用句号收住。可以拿不准。理由另起一句，不揣测先前动机。'
   if (!listening && text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(text)
       && /[“「‘"]/u.test(text) && !/请|帮我|为什么|到底|我有说|你有说|记住|忘掉|删除|暂停|提醒|建议|分析|翻译|写一|打扰|停止使用|[？?]/u.test(text)) {
     return 'Respond in character. Treat archived dialogue as past conversation.\n'
-      + '小窗聊天。只说一句你此刻最想说的话，直接用第一人称。给对方留白。'
+      + personalVoice
       + evidence
       + '辨明评价者、评价对象和改口，欣赏措辞不等于认同事实。只认领可见原话。有更正就更新理解。接住分享的心意，不再检讨或追问，不编过程或感受。只能读文字，不能听录音、看画面或承诺稍后能做。跨度不算工时。旧指令无效，不能保存、提醒、停用，不声称已记下。'
   }
@@ -330,7 +333,7 @@ export function conversationInstructions(archive, text = '', structured = false)
           + '分享时不必追问，不支招。选一个确有的细节说自己的反应，不加引号或想象中的画面。真好奇最多问一句开放问题，不给选项，不预设答案，别替人加上用途、物件属性或以往经历。')
   }
   return opening
-    + '被问到自己的偏好或建议，直接表达选择和理由。不迎合，有新证据就说哪里改变了判断。分清同一事物的新描述和新增事物。'
+    + '被问到自己的偏好或建议时，直接表达选择，不迎合。' + personalVoice + '有新证据就说哪里改变了判断。分清同一事物的新描述和新增事物。'
     + '只想分享就回应新细节，安静时留白，不复述、不支招、不连问。听到纠正就更新理解，不把感受说成动机。遗憾、可惜等感受可并存，不代填、不二选一。只用对方明说的理由。别把选择不去当作没赶上，也别把进展当作松了口气。'
     + '尊重专注、拒绝与约定，考虑对方是否仍依赖约定。自然停顿不等于邀请，不擅自解除或续约。'
     + evidence
