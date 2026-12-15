@@ -211,8 +211,8 @@ export function speechSubjects(text) {
       const lead = clauses.length > 1 && (predicate.exec(clauses.at(-2)) || new RegExp(speech.topicLead, 'u').exec(clauses.at(-2)))
       if (!match && lead?.index === 0 && lead[1] === '你') match = lead
     }
-    if (!match && speech.focused.some(prefix => part.startsWith(prefix)) &&
-        speech.options.some(word => part.includes(word))) roles.push('assistant')
+    if (!match && (new RegExp(speech.basis, 'u').test(part) || (speech.focused.some(prefix => part.startsWith(prefix)) &&
+        speech.options.some(word => part.includes(word))))) roles.push('assistant')
     else if (match) roles.push(speech.subject[match[1]])
     else if (implicit.test(tail)) roles.push('unknown')
   }

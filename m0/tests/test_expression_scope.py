@@ -112,3 +112,23 @@ class ExpressionTests(unittest.TestCase):
         first, second = '“你别丢下我！”', '“谁丢下你了，我也在等你啊？”'
         self.assertEqual(p.apply(speech('书包先喊：' + first, second)), first + second)
         self.assertNotIn(first, p.apply(speech('你昨天说：' + first, second)))
+
+    def test_independent_cast_and_authorship(self):
+        p = plan_review('我喜欢“海”。给两朵云写段对白吧。', history('两朵云，一朵蓝的。', '蓝的像海。'))
+        a, b = '“你先选。”', '“我当海，你只管做一只船。”'
+        self.assertEqual(p.apply(speech(a + b + '——蓝的先说，我喜欢它。')), a + '\n' + b)
+        for suffix in ('——你先说。', '——蓝的先说，我收回。', '这是你昨天说的。'):
+            self.assertNotIn(b, p.apply(speech(a + b + suffix)))
+        self.assertNotIn(b, p.apply(speech('“你先看见了。”' + b)))
+
+    def test_independent_scopes_of_double_question(self):
+        from aetheria_m0.speech import subjects
+        self.assertEqual(subjects('你说我在学琴，是推断吗？我说过吗？'), ('assistant', 'user'))
+        self.assertEqual(subjects('你说风来了是想象还是事实？我提过风吗？'), ('assistant', 'user'))
+
+    def test_open_topic_about_constraint(self):
+        p = plan_review('秋天那场画展，我后来没去，因为得去接同学小南。', {'turns': []})
+        topic = '我有点好奇小南当时的情况'
+        self.assertEqual(p.apply(speech(topic)), topic)
+        bad = topic.replace('小南', '小北')
+        self.assertNotEqual(p.apply(speech(bad)), bad)

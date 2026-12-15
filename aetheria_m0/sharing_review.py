@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
-    addresses_character, alternatives, described_object, dialogue_parts, event_interest,
+    direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
 from .meaning import _AFFECT, _FEELING, present_feeling
@@ -140,6 +140,7 @@ class SharingReview:
     occasion: bool = False
     goal: str = ''
     season: str = ''
+    constraint: str = ''
 
     @property
     def dialogue(self):
@@ -149,7 +150,7 @@ class SharingReview:
             return False
         outer = self.current_topic
         _, stop, request = outer.partition('。')
-        return bool(stop and request.startswith(('给', '请', '帮', '写', '编', '来'))
+        return bool(stop and request.startswith(('让', '给', '请', '帮', '写', '编', '来'))
                     and any(w in request for w in ('台词', '对白', '结尾', '对话'))
                     and not _QUALIFIER.search(outer) and not _REPORT.search(request)
                     and not _STORAGE.search(request) and not _PAST.search(request))
@@ -208,7 +209,7 @@ class SharingReview:
                         or any(w in sentence for w in ('看见', '看到', '听见', '听到', '记得'))):
                     return False
                 continue
-            if not all(self._dialogue_role(c) for c in _SEPARATOR.split(sentence)):
+            if not all(self._dialogue_role(c) or (exchange and stage_direction(c)) for c in _SEPARATOR.split(sentence)):
                 return False
         return True
 
@@ -890,7 +891,8 @@ class SharingReview:
                 return ''.join(q.text for q in pair)
             return None
         if self.dialogue and not tail:
-            pair = exchange(voice, _QUOTED, self.current_topic)
+            pair = (exchange(voice, _QUOTED, self.current_topic) or
+                    direct_pair(voice, _QUOTED, self.current_topic, self.scene))
             if pair and all(self._valid_line(a.text[1:-1], exchange=True) for a in pair):
                 return '\n'.join(a.text for a in pair)
         if (not self.reacting and not _QUALIFIER.search(outside_quotes(voice + tail))
@@ -944,7 +946,7 @@ class SharingReview:
                 and not _NEG.match(tail) and not _STORAGE.search(speech)
                 and curiosity_object(voice, self.current) and self._unsafe(voice)):
             return Projection(voice, speech)
-        if self.occasion and self.current and not tail and event_interest(voice, self.current[0], self.goal, self.season):
+        if self.occasion and self.current and not tail and event_interest(voice, self.current[0], self.goal, self.season, self.constraint):
             return Projection(voice, speech)
         if (self.dialogue and not tail and len(voice) <= 160 and not set(voice).intersection('{}[]`')
                 and len(list(_QUOTED.finditer(voice))) == 2
@@ -1142,11 +1144,13 @@ def sharing_review(text, archive):
     if not text or len(text) > 150:
         return None
     motive = MOTIVE.fullmatch(text)
-    if motive or ABSENCE.fullmatch(text):
+    absence = ABSENCE.fullmatch(text)
+    if motive or absence:
         # A disclosed intention or constraint is itself an update. Do not
         # make review depend on incidental words in the reason.
         return SharingReview(tuple(_parts(text)), (), occasion=True,
                              goal=motive['reason'] if motive else '',
+                             constraint=absence['reason'] if absence else '',
                              season=(motive['season'] or '') if motive else '')
     if resumed_sharing(text) and not _SKIP.search(text):
         return SharingReview(tuple(_parts(text)), ())

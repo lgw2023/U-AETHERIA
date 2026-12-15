@@ -41,7 +41,7 @@ def reaction(voice, praise, explanation, owner, question, qualifier):
     return Act(voice, 'assistant', 'praise', 'experience', praise)
 
 
-def event_interest(text, occasion, goal, season):
+def event_interest(text, occasion, goal, season, constraint):
     """Accept an indirect open question only if its entire subject is
     the occasion, and its complement has no room for another event.
     """
@@ -49,6 +49,14 @@ def event_interest(text, occasion, goal, season):
     if not verb or not present_feeling(head + verb + '。'):
         return None
     body = body.lstrip('，,')
+    # A person can be the object of a need without the errand ever
+    # happening. License an open topic only, not a predicate about them.
+    if constraint:
+        party = constraint.partition('去接')[2]
+        name = body.removesuffix('当时的情况')
+        if (name != body and 2 <= len(name) <= 4 and party.endswith(name)
+                and not set(party).intersection('你我他她了没不过')):
+            return Act(text, 'assistant', name, 'question', constraint)
     # In a question about a hypothetical sensory quality the subject
     # may instead be the complete intended object. No actor or outcome.
     if goal.startswith(('想看', '想尝', '想找', '想买', '想听', '想喝', '想闻')):
@@ -299,3 +307,42 @@ def curiosity_object(voice, sources):
                 not any(x in source for x in ('不', '没', '要是', '假如', '听说', '可能'))):
             return Act(voice, 'assistant', noun, 'question', source)
     return None
+
+
+def direct_pair(text, quote, invitation, scene):
+    """Separate adjacent character turns from an optional casting note.
+    Require independent quotation boundaries and a local cast. A trailing
+    repair, negation or real-world attribution governs the whole exchange.
+    """
+    spans = list(quote.finditer(text))
+    if len(spans) != 2 or not outside_quotes(text):
+        return ()
+    first, second = spans
+    if first.start() or text[first.end():second.start()].strip():
+        return ()
+    note = text[second.end():].strip()
+    if note:
+        # A role assignment may be followed by the author's preference.
+        name, sep, comment = note.removeprefix('——').rstrip('。').partition('，')
+        who = name.removesuffix('先开口').removesuffix('先说')
+        if (name == who or not 1 <= len(who) <= 6 or not who.isalpha()
+                or set(who).intersection('你我他她没有不') or not any(who in s for s in scene)
+                or (sep and comment not in ('我偏心它', '我更喜欢它', '我喜欢它'))):
+            return ()
+    return tuple(Act(m[0], a, b, 'direct', invitation)
+                 for m, a, b in ((first, 'A', 'B'), (second, 'B', 'A')))
+
+
+def stage_direction(clause):
+    """Imperative addressed to a second fictional speaker. No indication
+    of a prior act, observed fact or a real-world participant is licensed.
+    """
+    if not clause.startswith('你') or not clause.isalpha():
+        return False
+    verb = clause[1:]
+    if verb.startswith(('先', '只管', '也来')):
+        verb = verb[2:] if verb.startswith(('只管', '也来')) else verb[1:]
+        return (verb in ('说', '来', '答', '选', '走') or
+                (verb.startswith(('做一', '当一')) and len(verb) >= 4
+                 and not set(verb).intersection('你我他她了过着在没')))
+    return False

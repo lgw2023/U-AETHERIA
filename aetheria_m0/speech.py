@@ -71,8 +71,8 @@ def subjects(text):
                     match = lead
         # An interpretation can itself be the object of a choice.
         # Do not inherit across a competing speech subject.
-        if not match and part.startswith(tuple(_RULES['focused'])) and any(
-                word in part for word in _RULES['options']):
+        if not match and (re.match(_RULES['basis'], part) or (part.startswith(tuple(_RULES['focused']))
+                and any(word in part for word in _RULES['options']))):
             result.append('assistant')
         elif match:
             result.append(_RULES['subject'][match[1]])
