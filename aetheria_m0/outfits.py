@@ -10,6 +10,13 @@ PACKAGES = {
 }
 
 
+# Explicit mock-only renderer registration. Never part of the static picker.
+C03 = dict(outfit_id="c03-realtime", package_id="qiguang-c03-realtime",
+           package_version="31.1", entry_route="C03/front/R09-D36",
+           mapping_version="webgl2-metal-1",
+           digest="7c25d83430241544415c2b99cd1db9c33b3e3ceabbf092cdbde0bc863a010184")
+
+
 DEFAULT_PORTRAIT = ("03_透明动作_深海工坊/DeepSeek/待机/01_站立待机.png",
                     "937c94356f26de07cab3dada9dd542809c402775032f5c420d7cd8e9b4367128")
 
@@ -35,11 +42,39 @@ INPUTS = {"outfit_open": SCOPE, "outfit_state": SCOPE, "outfit_retire": LEASE, "
 
 
 class Outfits:
-    def __init__(self, store, epoch):
+    def __init__(self, store, epoch, *, offline_registry=None):
+        self.registry = offline_registry
+        self.permissions = {}
         self.store = store
         self.epoch = epoch
         self.leases = {}
         self.pending = {}
+
+    def registered(self, character):
+        if self.registry is None:
+            return False
+        try:
+            entry = json.loads(self.registry.read_bytes())
+        except (OSError, ValueError):
+            return False
+        return entry == dict(character_id=character, package=C03)
+
+    def resolve(self, character, outfit):
+        if outfit == C03["outfit_id"] and self.registered(character):
+            return C03
+        return package(outfit)
+
+    def authorize(self, character, ticket, lease):
+        outfit = ticket["outfit_id"]
+        if outfit in PACKAGES:
+            return all(ticket.get(k) == v for k, v in package(outfit).items())
+        if outfit != C03["outfit_id"] or not self.registered(character):
+            return False
+        current = self.store.identity.get(character)
+        return (ticket["core_epoch"] == self.epoch and ticket["lease"] == lease
+                and ticket["character_id"] == character and ticket["profile_id"] == PROFILE
+                and self.permissions.get(character) == current["permission_version"]
+                and all(ticket.get(k) == v for k, v in C03.items()))
 
     def active(self, character):
         row = self.store.db.execute("SELECT active FROM pet_outfits WHERE character_id=? AND profile_id=?",
@@ -67,6 +102,7 @@ class Outfits:
         if method == "outfit_open":
             self.pending.pop(character, None)
             lease = self.leases[character] = new_id()
+            self.permissions[character] = self.store.identity.get(character)["permission_version"]
             return dict(**fields, core_epoch=self.epoch, lease=lease, active=self.active(character))
         if fields["core_epoch"] != self.epoch or fields["lease"] != self.leases.get(character) or not fields["lease"]:
             raise Rejected("stale_binding")
@@ -74,9 +110,13 @@ class Outfits:
             return {"active": self.active(character), "pending": character in self.pending}
         if method == "outfit_retire":
             del self.leases[character]
+            self.permissions.pop(character, None)
             self.pending.pop(character, None)
             return {"retired": True}
-        if any(fields[k] != v for k, v in package(fields["outfit_id"]).items()):
+        if (fields["outfit_id"] == C03["outfit_id"] and
+                self.permissions.get(character) != self.store.identity.get(character)["permission_version"]):
+            raise Rejected("stale_binding")
+        if any(fields[k] != v for k, v in self.resolve(character, fields["outfit_id"]).items()):
             raise Rejected("invalid_outfit")
         db = self.store.db
         if method == "outfit_begin":

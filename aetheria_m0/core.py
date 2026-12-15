@@ -69,7 +69,9 @@ class Core:
             store.perception.ttl_ms = config.perception_ttl
         self.generation = uuid.uuid4().hex
         self.presentation_deliveries = {}
-        self.outfits = Outfits(store, self.generation)
+        registry = (config.state / "c03-offline.json" if getattr(config, "offline_dialogue", False)
+                    and config.adapter == "mock" else None)
+        self.outfits = Outfits(store, self.generation, offline_registry=registry)
         self.workshop = WorkshopPresentations()
         interval = getattr(config, "proactive_test_interval", None)
         self.proactive = Proactive(store, lambda: bool(self.active or store.queued()),

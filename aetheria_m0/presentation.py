@@ -6,7 +6,7 @@ import time
 
 from .history import turn_snapshot_live
 from .identity import LEGACY, Scope, now_ms
-from .outfits import PACKAGES, PROFILE, package
+from .outfits import PROFILE
 from .store import Rejected
 
 
@@ -160,9 +160,8 @@ class WorkshopPresentations:
             inspected = core.outfits.command(dict(method="outfit_inspect", character_id=scope.character_id,
                 profile_id=PROFILE, lease=outfit_scope.get("renderer_lease"), core_epoch=core.generation))
             active = inspected["active"]
-            outfit = active["ticket"]["outfit_id"] if active else None
-            if (outfit not in PACKAGES or active != outfit_scope.get("active") or inspected["pending"]
-                    or any(active["ticket"].get(k) != v for k, v in package(outfit).items())):
+            if (not active or active != outfit_scope.get("active") or inspected["pending"]
+                    or not core.outfits.authorize(scope.character_id, active["ticket"], outfit_scope["renderer_lease"])):
                 raise Rejected("stale_binding")
         slot = self.surfaces.get(surface)
         if not slot or generation > slot.generation:
