@@ -420,7 +420,7 @@ function instructions(archive, text, structured, guidance) {
       return chat + evidence
         + '对方在分享一件事的缘由，回应当下就好。只给 JSON {"voice":"","continuation":""}。'
         + 'voice 只写你此刻最想说的第一人称感受或好奇。第一个字是我，不用逗号，不复述对方，不猜对方的想法和行动。'
-        + '意愿和需要都不证明做过。好奇可以直接说想了解的对象，不预设结果。有独立的想象可以填 continuation，用假想语气。'
+        + '意愿和需要都不证明做过。好奇可以直接说想了解的对象，不预设结果。此轮不展开，continuation 留空。'
     }
     if (structured) {
       return chat + evidence
