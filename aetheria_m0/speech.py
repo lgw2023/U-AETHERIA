@@ -43,12 +43,17 @@ def subjects(text):
         clauses = re.split('[，,]', part.rstrip('？?'))
         if len(clauses) > 1 and clauses[-1] in _RULES['tags']:
             clauses.pop()
-        # Alternatives of one interpretation share the governing speech
-        # act. Do not cross a new speaker, a separate report or a sentence.
-        while (len(clauses) > 2 and re.match(_RULES['alternative'], clauses[-1])
-               and not _PREDICATE.search(clauses[-1])
-               and re.match(_RULES['interpretation'], clauses[-2])):
-            clauses.pop()
+        # A question is a sequence of speech acts, not just its final
+        # clause. Fold alternatives back into the governing interpretation
+        # until a new speech predicate takes ownership. A pronoun alone
+        # inside an alternative is not such a predicate.
+        head = len(clauses) - 1
+        while head > 1 and re.match(_RULES['alternative'], clauses[head]):
+            if _PREDICATE.search(clauses[head]):
+                break
+            head -= 1
+        if re.match(_RULES['interpretation'], clauses[head]):
+            clauses = clauses[:head + 1]
         tail = clauses[-1]
         match = _PREDICATE.search(tail)
         # A predicate can govern an interpretation across a comma. A new

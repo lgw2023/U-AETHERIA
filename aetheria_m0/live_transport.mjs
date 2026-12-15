@@ -189,10 +189,12 @@ export function speechSubjects(text) {
     if (!checkQuestion.test(part)) continue
     const clauses = part.replace(/[？?]$/u, '').split(/[，,]/u)
     if (clauses.length > 1 && speech.tags.includes(clauses.at(-1))) clauses.pop()
-    while (clauses.length > 2 && new RegExp(speech.alternative, 'u').test(clauses.at(-1)) &&
-           !predicate.test(clauses.at(-1)) && new RegExp(speech.interpretation, 'u').test(clauses.at(-2))) {
-      clauses.pop()
+    let head = clauses.length - 1
+    while (head > 1 && new RegExp(speech.alternative, 'u').test(clauses[head])) {
+      if (predicate.test(clauses[head])) break
+      head--
     }
+    if (new RegExp(speech.interpretation, 'u').test(clauses[head])) clauses.length = head + 1
     const tail = clauses.at(-1)
     let match = predicate.exec(tail)
     if (!match && new RegExp(speech.interpretation, 'u').test(tail)) {

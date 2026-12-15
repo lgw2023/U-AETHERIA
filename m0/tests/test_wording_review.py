@@ -519,3 +519,10 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(subjects('你说回来，是在写一个故事，还是觉得我回来了？我有提过回家吗？'),
                          ('assistant', 'user'))
         self.assertEqual(subjects('你说回来，是在写故事，还是我提过回家吗？'), ('user',))
+
+    def test_pronouns_inside_alternatives_are_not_speech_acts(self):
+        from aetheria_m0.speech import subjects
+        for last in ('还是你觉得我去了', '或者我没去', '或是他参加了，还是你认为她去了'):
+            q = '你说等车，是举例，' + last + '？我有提到车吗？'
+            self.assertEqual(subjects(q), ('assistant', 'user'))
+        self.assertEqual(subjects('你说等车，是举例，还是她提过车？'), ('third',))

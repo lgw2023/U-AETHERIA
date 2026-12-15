@@ -706,3 +706,10 @@ test('a coordinated interpretation stays under the same speech predicate', async
   assert.deepEqual(speechSubjects('你说回来，是在写故事，还是我提过回家吗？'), ['user'])
   assert.match(conversationInstructions(doc, '想去。', true, {intentOnly: true}), /并存的动机/)
 })
+
+test('alternative participants do not displace the speaker of a reported phrase', async () => {
+  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
+  assert.deepEqual(speechSubjects('你说等车，是举例，或是他参加了，还是你认为她去了？我提过车吗？'),
+    ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('你说等车，是举例，还是她提过车？'), ['third'])
+})
