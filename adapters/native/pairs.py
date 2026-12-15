@@ -59,6 +59,8 @@ def main():
         "SpeakingActive",
         "SpeakingExit",
     ]:
+        if os.getenv("R30_PAIRS") and (phase=="WaveL" or phase.startswith("Listen")):
+            continue
         group = rows[phase]
         indices = {0, len(group) // 2, len(group) - 1}
         if phase == "SpeakingActive":

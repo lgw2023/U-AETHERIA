@@ -1,4 +1,4 @@
-"""One ephemeral loopback origin per AppKit candidate. No Host or Core IPC."""
+"""One ephemeral loopback origin per AppKit candidate. Optional interactive surface uses an independent Host."""
 
 import json
 import secrets
@@ -21,7 +21,6 @@ from adapters.webgl2.r20_live import (
 )
 from adapters.webgl2.r28 import Front
 from .companion import Companion
-from .fixture import Fixture
 from .archive import Archive
 
 HERE = Path(__file__).resolve().parent
@@ -64,7 +63,7 @@ def load(args):
     return model, {"right": catalog["right"]}, views
 
 
-def server_for(model, catalog, views, out):
+def server_for(model, catalog, views, out, product=None, surface=Companion):
     import orjson
 
     def array(value):
@@ -77,7 +76,10 @@ def server_for(model, catalog, views, out):
         return orjson.dumps(data, default=array)
 
     spec = encode(model.spec)
-    model.fixture = Fixture()
+    if product is None:
+        from .fixture import Fixture
+        product = Fixture()
+    model.fixture = product
     lock = threading.Lock()
     token = secrets.token_urlsafe(32)
     cookie = "r22=" + secrets.token_urlsafe(32)
@@ -224,6 +226,8 @@ def server_for(model, catalog, views, out):
                 return self.send_data(CSS, "text/css")
             if self.path in ("/0.wav", "/1.wav", "/2.wav", "/3.wav"):
                 return self.send_data(*model.local_assets[self.path[1:]])
+            if self.path == "/exercise.mjs" and getattr(product, "qa", False):
+                return self.send_data((HERE / "exercise.mjs").read_bytes(), "text/javascript")
             if self.path in MODULES:
                 return self.send_data(
                     MODULES[self.path].read_bytes(), "text/javascript"
@@ -308,7 +312,7 @@ def server_for(model, catalog, views, out):
                             return self.send_error(409)
                         slot = None
                         key = secrets.token_urlsafe()
-                        lease = Companion(views, model)
+                        lease = surface(views, model)
                         stats["leases"] += 1
                         data = dict(key=key)
                     elif self.path == "/pose" and lease and key == msg.get("key"):

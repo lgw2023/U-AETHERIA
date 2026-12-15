@@ -43,6 +43,9 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 
 #include "WindowStream.inc"
 #include "MetalOutput.inc"
+#ifdef QG_R30
+#include "Chat.inc"
+#endif
 
 @interface Candidate
     : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply>
@@ -63,7 +66,15 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     NSString *_folder;
     NSTimer *_health;
     double _last;
+#ifdef QG_R30
+    QuickChat *_chat;
+    NSStatusItem *_statusItem;
+    NSInteger _capture;
 }
+#include "Controls.inc"
+#else
+}
+#endif
 - (void)state:(NSString *)label {
     record(label, @{
         @"epoch" : @(_epoch),
@@ -96,8 +107,10 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 - (void)dispatch:(NSString *)action {
     if (!_ready || !_live || _finishing)
         return;
+#ifndef QG_R30
     if ([action isEqual:@"hide"] || [action isEqual:@"stop"] || [action isEqual:@"quit"])
         [_output invalidate:_output.floorEpoch + 1];
+#endif
     [_view callAsyncJavaScript:@"window.control(command)"
                      arguments:@{@"command" : action}
                        inFrame:nil
@@ -108,6 +121,10 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     [self dispatch:item.representedObject];
 }
 - (void)menu:(NSEvent *)event {
+#ifdef QG_R30
+    [NSMenu popUpContextMenu:_statusItem.menu withEvent:event forView:_stage];
+    return;
+#endif
     NSMenu *menu = [NSMenu new];
     for (NSArray *pair in @[
              @[ @"转身并行走", @"play" ], @[ @"回到正面", @"front" ], @[ @"暂停", @"pause" ],
@@ -129,7 +146,12 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                             NSWindowStyleMaskMiniaturizable
                     backing:NSBackingStoreBuffered
                       defer:NO];
+#ifdef QG_R30
+    _live=YES;
+    _panel.title=@"栖光 · R30 离线候选";
+#else
     _panel.title = @"栖光 · R29 隔离候选";
+#endif
     _panel.opaque = NO;
     _panel.backgroundColor = NSColor.clearColor;
     _panel.hasShadow = NO;
@@ -140,7 +162,11 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     _panel.ignoresMouseEvents = !_live;
     __weak Candidate *weak = self;
     _panel.tap = ^(NSPoint) {
+#ifdef QG_R30
+      [weak openChat];
+#else
       [weak dispatch:@"play"];
+#endif
     };
     _panel.actions = ^(NSEvent *e) {
       [weak menu:e];
@@ -233,6 +259,10 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
         return;
     _finishing = YES;
     [_health invalidate];
+#ifdef QG_R30
+    [_chat stop];
+    if (_statusItem) [NSStatusBar.systemStatusBar removeStatusItem:_statusItem];
+#endif
     if (_stream) {
         [_stream stop:^{
           [self closePanel:code];
@@ -257,6 +287,10 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
         return;
     [self detach];
     record(@"retired", @{@"reason" : reason, @"epoch" : @(_epoch)});
+#ifdef QG_R30
+    [self finish:5]; // This service grants only one WebKit lease per launch.
+    return;
+#endif
     if (_restart++ || !(_live || [_config[@"mode"] isEqual:@"fault"])) {
         [self finish:5];
         return;
@@ -299,8 +333,10 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 }
 - (void)windowDidChangeOcclusionState:(NSNotification *)n {
     [self state:@"occlusion"];
+#ifndef QG_R30
     if (_ready && _live)
         [self dispatch:(_panel.occlusionState & NSWindowOcclusionStateVisible) ? @"show" : @"hide"];
+#endif
 }
 - (void)cycle:(NSString *)op reply:(Reply)reply {
     if ([op isEqual:@"mini"])
@@ -421,6 +457,15 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     NSDictionary *body = message.body;
     NSString *kind = body[@"kind"];
     NSDictionary *data = body[@"data"];
+#ifdef QG_R30
+    if ([kind isEqual:@"ui"]) { [self exercise:data reply:reply];return; }
+    if ([kind isEqual:@"visibility"]) {
+        BOOL shown=[data[@"allowed"] boolValue];
+        _stage.layer.opacity=shown ? 1 : 0;
+        _panel.ignoresMouseEvents=!shown;
+        [self state:shown?@"restored":@"concealed"];
+    }
+#endif
     if ([kind isEqual:@"clock"]) {
         reply(@{@"entry" : @(entry), @"exit" : @(CACurrentMediaTime() * 1000)}, nil);
         return;
@@ -494,7 +539,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
         [self sample:s reply:reply];
         return;
     }
-    if (!_live || ![@[ @"frame", @"pixelTrace" ] containsObject:kind])
+    if ([_config[@"qa"] boolValue] || !_live || ![@[ @"frame", @"pixelTrace", @"pcm", @"rejected" ] containsObject:kind])
         record(@"web", body);
     if ([kind isEqual:@"options"]) {
         NSMutableDictionary *options = [_config[@"options"] mutableCopy];
@@ -520,6 +565,9 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
             [@[ @"pressure", @"fault", @"exitTest", @"disconnect" ] containsObject:_config[@"mode"]];
         _output.budget = [_config[@"options"][@"budget"] integerValue];
         _ready = YES;
+#ifdef QG_R30
+        [self installChat];
+#endif
         _output.audit = [@[ @"observe", @"pairs", @"control" ] containsObject:_config[@"mode"]];
     }
     if ([kind isEqual:@"begin"] && [_config[@"mode"] isEqual:@"observe"])

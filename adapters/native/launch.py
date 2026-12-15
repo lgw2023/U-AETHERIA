@@ -88,7 +88,7 @@ def monitor(out, stop, child, born):
             time.sleep(0.5)
 
 
-def app(binary, config, out, channel):
+def app(binary, config, out, channel, product=None):
     with (
         (out / "events.jsonl").open("xb") as stdout,
         (out / "app.log").open("xb") as stderr,
@@ -116,16 +116,25 @@ def app(binary, config, out, channel):
         config["channel"] = child.fileno()
         worker = threading.Thread(target=channel, args=(parent,))
         worker.start()
+        fds = [child.fileno()]
+        if product:
+            host, ui = socket.socketpair()
+            config["chatFD"] = ui.fileno()
+            fds.append(ui.fileno())
+            chat = threading.Thread(target=product.serve, args=(host,))
+            chat.start()
         born = time.time()
         with subprocess.Popen(
             [binary],
-            pass_fds=(child.fileno(),),
+            pass_fds=fds,
             stdin=subprocess.PIPE,
             stdout=stdout,
             stderr=stderr,
             env=env,
         ) as proc:
             child.close()
+            if product:
+                ui.close()
             stop = threading.Event()
             thread = threading.Thread(
                 target=monitor, args=(out, stop, psutil.Process(proc.pid), born)
@@ -145,6 +154,8 @@ def app(binary, config, out, channel):
                 stop.set()
                 thread.join()
                 worker.join()
+                if product:
+                    chat.join()
             return proc.returncode
 
 

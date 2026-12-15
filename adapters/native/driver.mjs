@@ -14,9 +14,11 @@ class Owner {
     const a = this.active = {id};
     try {
       const r = await fetch('/'+id.file+'.wav');
+      if (this.active!==a) return;
       if (!r.ok) throw Error('missing fixture');
       const ctx = a.ctx = new AudioContext();
       await ctx.resume();
+      if (this.active!==a) return;
       const buf = await ctx.decodeAudioData(await r.arrayBuffer());
       if (this.active!==a) return;
       a.levels=envelope(buf);
@@ -193,7 +195,38 @@ async function main(){
   await pet.boot(o.width,false,o);
   await log('sync',pet.sync);
   await log('ready',{session:pet.session,width:o.width});
-  if(o.mode==='control')await exceptions();
+  if (o.product) {
+    let done = false, visible, fence = 0, watchdog;
+    const renew = expiry => {
+      clearTimeout(watchdog);
+      if (expiry) watchdog=setTimeout(()=>owner.stop('expired'),Math.max(0,expiry-Date.now()));
+    };
+    window.control = async action => {
+      if (action === 'quit') done = true;
+      ++fence;
+      if (owner.active) stale = {...owner.active.id,kind:'ended'};
+      await owner.stop(action);
+    };
+    const advance = async injected => {
+      const start=now(), before=fence;
+      pet.audio=injected??owner.packet();
+      await pet.step(start);
+      const {audit,playback,authorized}=pet.response;
+      if (visible!==authorized) {
+        visible=authorized;
+        await log('visibility',{allowed:visible});
+      }
+      if(owner.active && owner.active.id.playback!==playback)
+        await owner.stop(owner.active.ended?'ended':owner.active.failed?'failed':'invalidated');
+      if (playback) renew(pet.response.expiry);
+      if (before===fence && audit?.load && authorized && pet.response.expiry>Date.now())
+        await owner.load(audit.load);
+      await delay(Math.max(1,33-(now()-start)));
+      return pet.response;
+    };
+    if (o.qa) await (await import('/exercise.mjs')).exercise(o,advance,log,()=>stale);
+    while (!done) await advance();
+  } else if(o.mode==='control')await exceptions();
   else await dialogue();
   await owner.stop('revoke');
   await pet.bridge.flush();

@@ -1,0 +1,84 @@
+"""Local R30 entry point. Every launch creates an isolated, initially empty profile."""
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import threading
+from pathlib import Path
+from .launch import app, guard_checks, stamp
+from .service import load, server_for
+from .product import Interactive, Product
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("inputs", nargs=9)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("main", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("mode", choices=["live", "dialogue", "lifecycle", "smoke"])
+    args = parser.parse_args()
+    os.umask(0o077)
+    out = args.out.resolve()
+    out.mkdir(mode=0o700)
+    qa = args.mode != "live"
+    options = dict(
+        mode=args.mode,
+        product=True,
+        qa=qa,
+        width=564,
+        pixels="async",
+        pose="direct",
+        budget=22,
+        responseBuffer=False,
+        duration=80000,
+        windowStream=args.mode == "dialogue",
+    )
+    start = dict(**stamp(), options=options, platform=platform.platform())
+    bundle = args.main.parent / "version.json"
+    if bundle.is_file() and args.main.name == "host-src":
+        start.update(json.loads(bundle.read_bytes()))
+    else:
+        for label, root in (("studio", Path.cwd()), ("main", args.main)):
+            start[label] = subprocess.check_output(
+                ["git", "-C", root, "log", "-1", "--format=%H %T"], text=True
+            ).strip()
+            start[label + "_dirty"] = bool(
+                subprocess.check_output(["git", "-C", root, "status", "--porcelain"])
+            )
+    (out / "start.json").write_text(json.dumps(start))
+    model, catalog, views = load(args.inputs)
+    with Product(out, args.main, qa) as host:
+        if qa:
+            options["ids"] = host.ids
+        server, access = server_for(model, catalog, views, out, host, Interactive)
+        config = dict(
+            **access, options=options, mode=args.mode, qa=qa, width=564, out=str(out)
+        )
+        with server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                checked = guard_checks(server, access)
+                result = app(args.binary, config, out, server.channel, host)
+            finally:
+                server.shutdown()
+                thread.join()
+    (out / "exit.json").write_text(
+        json.dumps(
+            dict(
+                **stamp(),
+                code=result,
+                guardChecks=checked,
+                hostSocketClosed=not (host.state / "host.sock").exists(),
+                **server.report(),
+            )
+        )
+    )
+    return result
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

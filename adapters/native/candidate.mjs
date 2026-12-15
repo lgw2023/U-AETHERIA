@@ -242,6 +242,7 @@ export class Candidate {
       this.dead ||
       this.hidden ||
       p.hidden ||
+      p.authorized === false ||
       p.retired ||
       row.epoch !== this.epoch ||
       (this.canvasAck && (p.generation < this.canvasAck[0] || p.sequence <= this.canvasAck[1]))

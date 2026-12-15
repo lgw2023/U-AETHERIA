@@ -147,7 +147,7 @@ class Companion(Lease):
         ):
             self.pending_receipt = (
                 [data["generation"], data["sequence"]],
-                {
+                fixture.previous if hasattr(fixture, "previous") else {
                     k: event[k]
                     for k in ("command_id", "core_epoch", "turn_id", "operation")
                 },
