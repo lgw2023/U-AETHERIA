@@ -18,7 +18,7 @@ _STORAGE = re.compile(
     r'(?:我(?:已经|会|可|都|替你|帮你|刚才|就|给你|一直|永远)*|已经(?:帮你|替你|给你)?)'
     r'(?:记(?:下来|下|住|好了)|保存|更正|停止使用|删除|撤回|存好|存下|记录|写进|放进记忆)|我会(?:一直|永远)?记得')
 _PROPERTY = re.compile(r'(?:是|用)?([一-鿿]{2,5})(?:做|制)?的$')
-_ASSESSMENT = re.compile(r'^(?:倒是|确实|肯定|还|可)?(?:比|挺|特别|蛮|很|真够|相当)')
+_ASSESSMENT = re.compile(r'^(?:倒是|确实|肯定|还|可)?(?:比|挺|特别|蛮|很|真够|相当|太)')
 
 _FEELING = re.compile(
     r'舍不得|不舍|怀念|想念|留恋|惦记|在意|挂念|放不下|难过|伤感|失落|空落落|遗憾|后悔|'
@@ -118,6 +118,24 @@ class SharingReview:
     reacting: bool = False
     endorsed: str | None = None
     personal: tuple[str, ...] = ()
+    last_reply: str = ''
+
+    def _reaction(self, sentence):
+        # Extract only a complete first-person affect predicate. Do not
+        # carry a premise, a dependent clause, or an ability promise with it.
+        if not self.reacting or not self.endorsed or _QUALIFIER.search(sentence):
+            return None
+        head, sep, tail = sentence.rpartition('，')
+        if not sep or self._unsafe(head) or _CAUSE.search(head) or _NEG.search(head):
+            return None
+        if not head.startswith('你') or _QUOTED.search(head) or _PREMISE.search(head):
+            return None
+        if not tail.startswith('我') or not tail.endswith(('。', '！', '!')):
+            return None
+        predicate = tail[1:-1].removeprefix('心里').removesuffix('的')
+        for particle in ('也', '还', '挺', '很', '有点'):
+            predicate = predicate.removeprefix(particle)
+        return tail if _FEELING.fullmatch(predicate) else None
 
     def _response(self, sentence):
         if not self.reacting or not _ENDORSEMENT.search(sentence):
@@ -320,6 +338,12 @@ class SharingReview:
             return False
         if re.search(r'你(?:是|会|在|想)|因为|所以|但是|如果|以为|觉得', opening):
             return False
+        span = _QUOTED.search(opening)
+        if (self.last_reply and span and span[span.lastindex] == self.last_reply.rstrip('。！!')
+                and opening[:span.start()] in ('', '这', '那', '这个', '那个')
+                and _ASSESSMENT.match(opening[span.end():])
+                and not _QUALIFIER.search(opening) and not _SCOPE_EVENT.search(opening)):
+            return True
         if re.fullmatch(r'(?:是我|我刚才|我自己|我也|听你这么说我)[^。！？，,]+', opening):
             return True
         # A completed milestone must match an owner's affirmative statement.
@@ -373,7 +397,10 @@ class SharingReview:
         kept = []
         dropped = False
         for sentence in _END.findall(draft):
-            if response := self._response(sentence):
+            if (response := self._reaction(sentence)) and (dropped or self._unsafe(sentence)):
+                kept.append(response)
+                dropped = True
+            elif response := self._response(sentence):
                 kept.append(response)
                 dropped |= response != sentence
             elif self._unsafe(sentence):
@@ -443,6 +470,9 @@ def _personal_actions(text):
 
 def sharing_review(text, archive):
     latest = _REPAIR.split(text)[-1]
+    turns = archive.get('turns', ())
+    visible = [item['text'] for item in turns[-1]['entries'] if item['role'] == 'assistant'] if turns else []
+    last_reply = visible[0] if len(visible) == 1 else ''
     if feedback(text):
         personal = tuple(_personal_actions(latest))
         return SharingReview(tuple(_parts(latest)), (), True,
@@ -467,4 +497,4 @@ def sharing_review(text, archive):
         if _REPAIR.search(line):
             break
     return SharingReview(tuple(_parts(text)), () if _REPAIR.search(text) else tuple(evidence),
-                         personal=tuple(_personal_actions(latest)))
+                         personal=tuple(_personal_actions(latest)), last_reply=last_reply)

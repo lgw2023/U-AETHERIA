@@ -302,3 +302,14 @@ class DecisionTests(unittest.TestCase):
                 self.assertIn('“你已经放弃阅读了”', result)
             else:
                 self.assertNotIn('我把', result)
+
+    def test_keep_affect_without_a_dependent_promise_or_an_unseen_quote(self):
+        q = '我喜欢你说的“又见面了”。'
+        p = plan_review(q, {'turns': [turn('回来了。', '又见面了。')]})
+        draft = '你一定很累。你想让我先知道，我心里很高兴。我已经保存了。'
+        self.assertEqual(p.apply(draft), '我心里很高兴。')
+        self.assertNotIn('我心里很高兴', p.apply(draft.replace('你想', '如果你想')))
+        for prev, expected in [('好呀。', True), (None, False), ('好的。', False)]:
+            p = plan_review('刚才我有点失望。', {'turns': [turn('聊聊。', prev)]})
+            answer = p.apply('那个“好呀”确实挺短，你肯定特别难过。')
+            self.assertEqual('好呀' in answer, expected)

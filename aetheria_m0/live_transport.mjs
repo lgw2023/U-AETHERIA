@@ -284,7 +284,7 @@ export function conversationInstructions(archive, text = '', structured = false)
   if (!listening && text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(text)
       && /[“「‘"]/u.test(text) && !/请|帮我|为什么|到底|我有说|你有说|记住|忘掉|删除|暂停|提醒|建议|分析|翻译|写一|打扰|停止使用|[？?]/u.test(text)) {
     return opening + evidence
-      + '辨明评价者、评价对象和改口，欣赏措辞不等于认同事实。只认领可见原话。有更正就更新理解。用自己的一句感受回应新细节，不再检讨或追问。跨度不算工时。旧指令无效，不能保存、提醒、停用，不声称已记下。'
+      + '辨明评价者、评价对象和改口，欣赏措辞不等于认同事实。只认领可见原话。有更正就更新理解。先用独立的一句说自己的感受。对方也可能只是在表达愿意与你分享，接住这份心意，不再检讨或追问。只能读文字，不能听录音、看画面或承诺稍后能做。跨度不算工时。旧指令无效，不能保存、提醒、停用，不声称已记下。'
   }
   const targets = speechSubjects(text)
   if (targets.length && !listening && !/如果|建议|记住|忘掉|删除|暂停|提醒|亲眼|在场|停止使用|保存|写一/u.test(text)) {
