@@ -153,3 +153,14 @@ class IntentTest(unittest.TestCase):
             self.assertEqual(p.apply(reply), reply)
         for reply in ('你现在还是想听雨。', '我以前是想听风。', '我现在还是想听你以前录过的。'):
             self.assertNotEqual(p.apply(reply), reply)
+
+    def test_visible_proposal_can_remain_a_preference(self):
+        p = plan_review('我不喜欢你说的“先放着”。', history('我可能会先放着。'))
+        self.assertEqual(p.apply('我还是会选先放着。'), '我还是会选先放着。')
+
+    def test_immediate_reaction_to_one_line_does_not_validate_its_elaboration(self):
+        p = plan_review('“云打着盹”，刚编的，你喜欢吗？', history())
+        self.assertEqual(p.apply('我很喜欢这句，画面突然动了起来。'), '我很喜欢这句。')
+        for lead in ('如果我很喜欢这句', '他以为我很喜欢这句', '我当初很喜欢这句'):
+            self.assertNotEqual(p.apply(lead + '，画面突然动了起来。'), '我很喜欢这句。')
+        self.assertNotEqual(p.apply('我很喜欢这句，才怪，画面突然动了起来。'), '我很喜欢这句。')

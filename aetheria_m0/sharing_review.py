@@ -45,7 +45,7 @@ _DETAIL = re.compile(
     r'改(?:了|过)?主意|归了?位|老样子|一如既往|跟以前一样')
 _TOTAL = re.compile(r'(?:全(?:部)?|都|一切)[^，。？！?]{1,8}了')
 _MILESTONE = re.compile(r'(?:总算|终于)(?:把)?([一-鿿]{1,8}?)(?:了|啦)?$')
-_CHOICE = re.compile(r'我(?:现在|此刻|目前)?(?:仍然|依然|还是|倒是)?(?:更|会|更愿意)?'
+_CHOICE = re.compile(r'我(?:现在|此刻|目前)?(?:仍然|依然|还是|倒是)?(?:更|会|更愿意|很|挺|也)?'
                      r'(?:选|喜欢|倾向|偏向|想)([^你他她。？]{1,20})')
 _SELF = re.compile(r'我(?:差点|险些|都跟着|也跟着|自己|也|倒|还|听|挺|有点|有些|很|好|真|觉得|喜欢|会|想|更|对|不)')
 _NEG = re.compile(r'没(?:有)?|不(?!舍)|并非|不是|从未|不曾|不会|不太|不怎么|并不')
@@ -125,6 +125,28 @@ class SharingReview:
     personal: tuple[str, ...] = ()
     last_reply: str = ''
     anchor: int | None = None
+    single_quote: bool = False
+
+    def _present_choice(self, phrase):
+        """An attitude's object may be a proposal, not a completed act.
+
+        Only a whole visible clause can independently support an action
+        expression. This does not authorize quoting, attributing or
+        treating the proposed action as an observed result.
+        """
+        choice = _CHOICE.fullmatch(phrase.rstrip('。！!'))
+        if not self.reacting or not choice or _PAST.search(phrase):
+            return False
+        obj = choice[1]
+        if any(check.search(obj) for check in (_CAUSE, _REPORT, _HABIT, _RESULT, _QUOTED, _STORAGE)):
+            return False
+        if not _DETAIL.search(obj):
+            return True
+        return bool(self.last_reply and self.last_reply.rstrip('。！!').endswith(obj)
+                    and not _NEG.search(self.last_reply) and not _QUALIFIER.search(self.last_reply)
+                    and not _QUOTED.search(self.last_reply) and not _REPORT.search(self.last_reply)
+                    and not _PAST.search(self.last_reply) and self.last_reply.startswith('我')
+                    and not any(actor in self.last_reply for actor in '你他她'))
 
     def _reaction(self, sentence):
         # Extract only a complete first-person affect predicate. Do not
@@ -277,11 +299,7 @@ class SharingReview:
                 return True
             # Parse the attitude before checking causality. Only inspect
             # the complement for additional claims, keeping its scope.
-            choice = _CHOICE.fullmatch(clause.rstrip('。！!'))
-            if (self.reacting and choice and not _PAST.search(clause)
-                    and not _CAUSE.search(choice[1]) and not _DETAIL.search(choice[1])
-                    and not _REPORT.search(choice[1]) and not _HABIT.search(choice[1])
-                    and not _RESULT.search(choice[1]) and not _QUOTED.search(choice[1])):
+            if self._present_choice(clause):
                 continue
             if self.reacting and re.search(r'你(?:一定|肯定|已经|显然)', clause):
                 return True
@@ -437,6 +455,11 @@ class SharingReview:
         if _QUALIFIER.search(draft) or _NEG.search(draft) or _PAST.search(draft):
             return None
         first, sep, rest = draft.partition('。')
+        if '，' in first:
+            first, sep, rest = draft.partition('，')
+            if not rest or _QUOTED.search(draft) or _CAUSE.search(draft):
+                return None
+            sep = '。'
         if not sep or not rest or not first.startswith('我'):
             return None
         voice = first + sep
@@ -449,7 +472,9 @@ class SharingReview:
         # The current user utterance can supply the object of a present
         # preference. It cannot supply a fact about the user's preference.
         choice = _CHOICE.fullmatch(first)
-        if choice and any(c.endswith(choice[1]) for c in self.current):
+        if choice and self._present_choice(first) and (
+                any(c.endswith(choice[1]) for c in self.current)
+                or (self.single_quote and re.fullmatch(_WORDING + r'|[这那][句段]', choice[1]))):
             return voice
         return None
 
@@ -484,7 +509,9 @@ class SharingReview:
                 elif not dropped:
                     opening, *tail = re.split('[，,]', sentence, maxsplit=1)
                     opinion = _APPRAISAL.fullmatch(tail[0].strip()) if tail else None
-                    if opinion and any(opinion[1] in s and not _NEG.search(s) for s in self.current):
+                    if not kept and tail and (voice := self._independent_voice(draft)):
+                        kept.append(voice)
+                    elif opinion and any(opinion[1] in s and not _NEG.search(s) for s in self.current):
                         kept.append(opinion[0])
                     elif tail and (self._standalone(opening.strip()) or self._topic_opinion(sentence, opening)):
                         kept.append(opening.strip() + '。')
@@ -555,7 +582,8 @@ def sharing_review(text, archive):
         personal = tuple(_personal_actions(latest))
         ref = approved_reference(text, turns)
         return SharingReview(tuple(_parts(latest)), (), True, ref[1] if ref else None,
-                             personal, last_reply, ref[0] if ref else None)
+                             personal, last_reply, ref[0] if ref else None,
+                             single_quote=len(list(_QUOTED.finditer(text))) == 1)
     if not text or len(text) > 150:
         return None
     if resumed_sharing(text) and not _SKIP.search(text):

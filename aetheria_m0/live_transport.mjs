@@ -262,7 +262,7 @@ export function conversationInstructions(archive, text = '', structured = false,
   const prior = entries?.length === 2 && entries[1].role === 'assistant' && entries[1].text
   const delivery = prior && guidance?.delivery
   if (!prior) return prompt + '无从确认前一次交付经过和动机，别猜。'
-  const fact = delivery === 'shortened' ? '系统缩短了助手的回复。没有原稿和缩短原因。'
+  const fact = delivery === 'shortened' ? '系统缩短了助手的回复。原来确实更长，具体文字和原因未知。'
     : delivery === 'original' ? '助手只生成了可见的这段话，照原样发出。'
       : '只有可见文字，无法确认发送时有无改动。'
   const receipt = '\n【可信交付事实】仅对应 turns[' + (archive.turns.length - 1) + '] 的 assistant。' + fact
