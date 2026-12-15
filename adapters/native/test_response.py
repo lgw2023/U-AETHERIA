@@ -69,3 +69,17 @@ class WholeReply(TestCase):
             ("累了就先歇，但这不是安慰。", "Neutral"),
         ]:
             self.assertEqual(choose(text)[0], kind, text)
+
+    def test_statement_interest_and_preference(self):
+        for text, expected in [
+            ("我想听听后面的故事。", "Curious"),
+            ("我很好奇那幅画的颜色。", "Curious"),
+            ("我喜欢傍晚的风。", "Warm"),
+            ("我喜欢的颜色变了。", "Neutral"),
+            ("你说我喜欢猫。", "Neutral"),
+            ("我喜欢晴天，后来下起雨了。", "Neutral"),
+            ("我不想听听这个故事。", "Neutral"),
+            ("我喜欢这座桥吗？", "Curious"),
+            ("我喜欢失败的滋味。", "Neutral"),
+        ]:
+            self.assertEqual(choose(text)[0], expected, text)

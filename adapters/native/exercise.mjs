@@ -131,6 +131,9 @@ export async function exercise(o,advance,log,stale,pet) {
   if(o.mode==='waiting'){
     await submit('画展选上了！');
     if(pet.response.audit.generating || pet.response.playback)throw Error('missed wait');
+    await ui('prefixProbe');
+    await run(280);
+    if(!pet.response.interruptible)throw Error('programmatic interruption');
     await log('case',{name:'waiting',plan:[pet.response.sequence]});
     await ui('input',{text:'等'});
     await run(180);
