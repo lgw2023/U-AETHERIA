@@ -56,3 +56,18 @@ class IntentTest(unittest.TestCase):
         self.assertNotIn(prior, p.apply('我刚才说的是“我一定去过”。'))
         p = plan_review('我喜欢你说的“小逗号”。你说过我去过吗？', history('去过。', None))
         self.assertNotIn('去过', p.apply('我说的是“去过”。'))
+
+    def test_anchored_assessment_survives_a_dropped_elaboration(self):
+        def render(premise, draft):
+            p = plan_review(premise + '。我喜欢你说的“放慢”。', history('放慢一点。'))
+            return p.apply(draft)
+        draft = '屋檐下挺好的，你一定拿到了。'
+        self.assertEqual(render('我会选屋檐下', draft), '屋檐下挺好的。')
+        for premise in ['我没选屋檐下', '他选了屋檐下', '我会选窗前']:
+            self.assertNotIn('屋檐下', render(premise, draft))
+        self.assertNotIn('屋檐下', render('我会选屋檐下', '屋檐下挺好的，才怪，你一定拿到了。'))
+
+    def test_unquoted_appreciation_does_not_repeat_an_unrelated_message(self):
+        p = plan_review('我很喜欢你刚才说的那个想法。', history('刚才是在下雨。'))
+        self.assertEqual(p.apply('我也挺喜欢。'), '我也挺喜欢。')
+        self.assertNotIn('穿了', p.apply('我上一条说的是「已经穿了」。'))

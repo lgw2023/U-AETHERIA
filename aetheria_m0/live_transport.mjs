@@ -305,7 +305,12 @@ export function conversationInstructions(archive, text = '', structured = false,
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
     return chat + evidence
       + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
-      + '像朋友接话。可以只说自己此刻一个真实的反应，简短完整。若在分享新事就接那一点。欣赏说法未必赞同判断。别分析对方、解释过往内心或例行反问。'
+      + '对方在和你说话。回应最想接的那一点，一两句就好。先把自己的反应单独说完，不重讲经过。喜欢措辞未必赞同判断。可以有自己的偏好，不替对方下结论、不检讨或例行追问。'
+  }
+  if (guidance?.mode === 'share' && sharing && !controlsRequested && !checkOutcome && !challenged) {
+    return chat + evidence
+      + '对方在随口分享。只接一个细节，第一句说自己的反应。别复述、分析或预设情节。确实好奇才轻轻问一句。'
+      + '不从跨度猜投入、先后猜原因、计划猜结果，也不替人加动作、感受和想法。'
   }
   const plan = !listening && attributionPlan(archive.turns, text, archive.memory)
   if (plan && !/记得|回忆|以前|为什么|怎么没|记住|忘掉|提醒|帮我|建议|暂停/.test(text)) {

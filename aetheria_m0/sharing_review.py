@@ -349,6 +349,22 @@ class SharingReview:
                     return True
         return False
 
+    def _topic_opinion(self, sentence, opening):
+        # A short evaluation can stand without its speculative elaboration.
+        # Anchor the *whole* topic in the user's present clause. A mention
+        # cannot prove an action, a result, or anybody else's attitude.
+        if not self.reacting or _QUALIFIER.search(sentence) or self._unsafe(opening):
+            return False
+        for cut in range(2, min(13, len(opening))):
+            topic, assessment = opening[:cut], opening[cut:]
+            degree = _ASSESSMENT.match(assessment)
+            if not degree or assessment[degree.end():].removesuffix('的') not in ('好', '不错', '妙', '漂亮'):
+                continue
+            if any(pronoun in topic for pronoun in '我你他她') or _NEG.search(topic):
+                return False
+            return any(clause.endswith(topic) and not _NEG.search(clause) for clause in self.current)
+        return False
+
     def _standalone(self, opening):
         if len(opening) > 24 or self._unsafe(opening):
             return False
@@ -427,7 +443,7 @@ class SharingReview:
                     opinion = _APPRAISAL.fullmatch(tail[0].strip()) if tail else None
                     if opinion and any(opinion[1] in s and not _NEG.search(s) for s in self.current):
                         kept.append(opinion[0])
-                    elif tail and self._standalone(opening.strip()):
+                    elif tail and (self._standalone(opening.strip()) or self._topic_opinion(sentence, opening)):
                         kept.append(opening.strip() + '。')
                 dropped = True
             elif (not dropped or _OPEN.search(sentence.strip()) or _neutral_question(sentence.strip())
