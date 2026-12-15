@@ -98,3 +98,11 @@ class SceneTests(unittest.TestCase):
         p = plan_review('秋天那场书展，我后来没去，因为临时得去接同学。',dict(turns=[]))
         text = '我有点好奇买的票后来怎么处理了，也想知道同学是不是接到了。'
         self.assertNotIn('买的票',p.apply(speech(text)))
+
+    def test_actor_binding_is_local_to_the_clause(self):
+        p = plan_review('我喜欢“雪”。让两枚邮票聊两句吧。', self.scene)
+        a = '“我被风推着往前走，想把信带到你身边。”'
+        b = '“那我把云送给你。”'
+        self.assertEqual(p.apply(speech(a,b)),a+b)
+        for risk in ('你回家了。','我看见你回家了。','你把信寄走了。','你听到我了。'):
+            self.assertNotIn(b,p.apply(speech(a[:-2]+'，'+risk+'”',b)))

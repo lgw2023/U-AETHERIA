@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
-    Play, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
+    DramaticClause, Play, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
@@ -178,24 +178,24 @@ class SharingReview:
             return False
         if (not set(line).intersection('他她') and self._valid_line(line, exchange=True)):
             return True
-        for clause in _SEPARATOR.split(line):
-            if not narrative and _PAST.search(clause.replace('一直', '')):
+        for part in DramaticClause.split(act):
+            clause = part.text
+            if part.role == 'ambiguous':
+                return False
+            if part.role == 'addressee' and _PAST.search(clause.replace('一直', '')):
                 return False
             if '知道' in clause and '想知道' not in clause:
                 return False
-            subject, listener, rest = clause.partition('你')
-            if listener:
-                beneficiary = subject.endswith(('替', '为', '帮', '离', '跟', '和'))
-                if '你' in rest:
-                    return False
-                if not beneficiary and ('把' in rest or '了' in rest):
+            if part.role != 'narrative':
+                rest = clause.partition('你')[2]
+                if part.role == 'addressee' and ('把' in rest or '了' in rest):
                     return False
                 if _FEELING.search(rest) or '过' in rest:
                     return False
             for detail in _DETAIL.finditer(clause):
                 # An invented event within a narrative can involve
                 # movement, but never serve as sensory evidence.
-                if narrative and not detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意', '感受',
+                if part.role != 'addressee' and not detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意', '感受',
                                                          '尝', '瞧', '打量', '盯', '想起', '回想')):
                     continue
                 # Mere possibility, fear and purpose are not perception.

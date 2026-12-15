@@ -379,6 +379,34 @@ def requested_preference(text, voice, tail, scene):
 
 
 @dataclass(frozen=True)
+class DramaticClause:
+    text: str
+    speaker: str
+    listener: str
+    role: str
+
+    @classmethod
+    def split(cls, act):
+        # Bind addressees inside each predicate, never across a list or
+        # sentence boundary. A recipient need not perform the action.
+        for clause in re.split('[，,。？！!?；;——]', act.text[1:-1]):
+            if not clause:
+                continue
+            left, mark, right = clause.partition('你')
+            if not mark:
+                role = 'narrative'
+            elif mark in right:
+                role = 'ambiguous'
+            elif left.endswith(('替', '为', '帮', '离', '跟', '和', '给', '到', '向')):
+                role = 'recipient'
+            elif right.startswith('的') and left:
+                role = 'possessor'
+            else:
+                role = 'addressee'
+            yield cls(clause, act.speaker, act.target, role)
+
+
+@dataclass(frozen=True)
 class Play:
     invitation: str
     scene: tuple[str, ...]
