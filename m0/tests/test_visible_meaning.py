@@ -21,7 +21,7 @@ class TestMeaning(unittest.TestCase):
     def test_title_is_not_a_report(self):
         self.assertEqual(self.answer(self.title, self.explain), self.explain + self.owner)
         for source in ['她叫它「初晴」。', '如果让我选，我不会叫它「初晴」。',
-                       '叫它「初晴」吗？', self.title + '外面天晴了。', self.title + '我收回这个名字。',
+                       '叫它「初晴」吗？', self.title + '外面天晴了。', '我叫它「初晴」，天晴了。', self.title + '我收回这个名字。',
                        self.title + '也可以叫「晚晴」。', '你说天晴了。', '我觉得天晴了。']:
             self.assertNotIn(self.explain, self.answer(source, self.explain), source)
         for extra in ['你等了很久。', '我看见了。', '我已经保存了。', '不过天晴了。']:
@@ -49,3 +49,15 @@ class TestMeaning(unittest.TestCase):
             self.assertNotIn(extra, p.apply(voice + '\n\n' + tail + extra))
         for tail in ['才怪。', '我收回前面的话。', '那是假话。']:
             self.assertNotIn(voice, p.apply(voice + '\n\n' + tail))
+
+    def test_modal_scene_has_to_survive_outside_the_preference(self):
+        source = '我叫它「沙沙」。叶子在窗外，夜里也许会响，像小声说话。'
+        p = review(source, q='我喜欢“小声说话”。你说沙沙，是想象还是听到的？我有说过响声吗？')
+        reply = '我喜欢“小声说话”这个说法。沙沙是我想象的叶子夜里也许会响，不是听见它们响了。'
+        def project(answer):
+            return p.apply(json.dumps(dict(source=source, decision='stand',
+                                           owner='你没说过响声。', self=answer)))
+        self.assertIn(reply, project(reply))
+        for wrong in [reply.replace('叶子', '你'), reply.replace('也许', '一定'),
+                      reply.replace('不是听见', '我听见'), reply + '你也听到了。']:
+            self.assertNotIn(wrong, project(wrong))

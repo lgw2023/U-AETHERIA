@@ -1348,6 +1348,28 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("只看本条。秋天那次茶会，我后来为什么没去？", new=True)
 
 
+    async def test_return_to_one_edition_after_two_breaks(self):
+        want, miss, other = await self.narrative(
+            "秋天那场影展，我想去，是因为想看动画。",
+            "秋天那场影展，我没去，因为得去接妹妹。",
+            "冬天那场影展，我没去，因为要值班。")
+        start = "秋天那场影展，我当初为什么想去？"
+        again = "上次那件事，后来为什么没去？当初为什么想去？"
+        self.ask_account(again, new=True)
+        self.ask_account(start, want, new=True)
+        self.ask_account("我去倒杯水。")
+        self.ask_account("我去开个门。")
+        self.ask_account(again, [want, miss])
+        self.recall(miss[0], 1, False)
+        self.ask_account(again)
+        self.ask_account(start, want, new=True)
+        self.ask_account(again, want)
+        self.ask_account("我去另一场影展了。")
+        self.ask_account(again)
+        self.ask_account(start, want, new=True)
+        self.now += 601_000
+        self.ask_account(again)
+
     async def test_explicit_phase_questions_survive_only_on_their_own_grants(self):
         from aetheria_m0 import history
         purpose, absence, other = await self.narrative(

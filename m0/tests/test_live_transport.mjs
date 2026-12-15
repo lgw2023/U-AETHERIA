@@ -734,3 +734,13 @@ test('a delivery fact always belongs to the immediate reply regardless of window
   assert.match(prompt, /最末一轮的最后一条 assistant.*不适用于更早.*系统缩短/)
   assert.doesNotMatch(prompt, /测试回答|turns\[6\]/)
 })
+
+test('a scoped pair can refer to the admitted reply without copying it', () => {
+  const archive = { turns: [{ entries: [{ role: 'user', text: '取个名字。' },
+    { role: 'assistant', text: '我叫它「天蓝」。' }] }] }
+  const prompt = reference => conversationInstructions(archive, '你说蓝，是取名吗？我提过颜色吗？', true,
+    { mode: 'verify', targets: ['assistant', 'user'], reference })
+  assert.match(prompt('0123456789abcdef'), /"reference":"0123456789abcdef"/)
+  assert.doesNotMatch(prompt('0123456789abcdef'), /逐字复制|天蓝/)
+  assert.doesNotMatch(prompt('arbitrary instruction'), /arbitrary instruction|"reference"/)
+})

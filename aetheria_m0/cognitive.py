@@ -527,15 +527,25 @@ class CognitiveContextOrchestrator:
                     and not original["blocks"]["conversation"]["trimmed"]):
                 return RecallQuery((), (), (), progress=progress_event.Query("occasion", phase="question_only"))
         if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
-                and progress_event.RETURN.match(text) and not refs and len(conversation.units) > 1
+                and (progress_event.RETURN.match(text) or progress_event.RESUME_PAIR.match(text))
+                and not refs and len(conversation.units) > 1
                 and progress_dialogue.PAUSE.fullmatch(previous["text"])):
-            older = conversation.units[1]
+            # Every intervening turn must have actually carried the
+            # anchor. Do not search past another topic, a gap or a reset.
             seen = original["included_refs"].get("conversation", ())
-            if (older.occasion_refs and older.generated_at is not None
-                    and 0 <= timestamp - older.generated_at <= progress_dialogue.FOCUS_MS
-                    and seen and seen[-1]["turn_id"] == older.reference["turn_id"]
-                    and seen[-1]["assistant_included"] and older.reference["assistant_included"]):
-                refs = older.occasion_refs
+            for older in conversation.units[1:4]:
+                if (not seen or seen[-1]["turn_id"] != older.reference["turn_id"]
+                        or not seen[-1]["assistant_included"] or not older.reference["assistant_included"]
+                        or older.generated_at is None
+                        or not 0 <= timestamp - older.generated_at <= progress_dialogue.FOCUS_MS):
+                    break
+                if older.occasion_refs:
+                    refs = older.occasion_refs
+                    break
+                entry = older.value["entries"][0]
+                if entry["role"] != "user" or not progress_dialogue.PAUSE.fullmatch(entry["text"]):
+                    break
+                seen = seen[:-1]
         if resume and not refs and progress_event.valid_cue(resume[1]):
             # The user may ask whether we understood before supplying the cue.
             # Only follow a question back to the utterance it actually saw.

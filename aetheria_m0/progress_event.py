@@ -88,6 +88,7 @@ ABSENCE = re.compile(
     OCCASION_PREFIX.pattern + r"我(?:那天|后来|最后)?(?:还是)?没(?:有)?去[，,](?:是)?因为(?P<reason>[一-鿿]{2,28})[。！!]?"
 )
 RETURN = re.compile(r"^(?:说回来|回到刚才|对了[，,]刚才那件事)[，,。…]*")
+RESUME_PAIR = re.compile(r"^(?:上次那件事|刚才那件事)[，,。…]+")
 ABSENCE_QUERY = re.compile(
     OCCASION + r"(?:那?我(?:当时|那天|后来|最后)?|那天我|那后来)(?:到底|究竟)?是?(?:为什么|怎么)没(?:有)?去"
 )
@@ -255,21 +256,23 @@ def lookup(text):
         if (m := pattern.fullmatch(text)) and m["event"] and valid_cue(m["event"]):
             return Query("occasion", phase=phase, cue=m["event"], season=m["season"] or "",
                          independent=phase == "comparison" and bool(m["season"]))
-    # Compose two independent, explicit phase questions in either order.
-    # Neither part may introduce a second occasion or an object question.
-    named = OCCASION_PREFIX.match(text)
-    if named and named['season'] and specific_event(named['event']):
-        parts = re.split(r'[，,？?。；;]', text[named.end():])
+    # Compose two questions before looking for individual phases. A
+    # missing edition may only be filled by a live conversation focus.
+    pair = RESUME_PAIR.sub("", short)
+    named = OCCASION_PREFIX.match(pair)
+    if not named or (named['season'] and specific_event(named['event'])):
+        parts = re.split(r'[，,？?。；;]', pair[named.end():] if named else pair)
         if len(parts) == 2:
-            phases = set()
+            phases = []
             for part in parts:
+                subject = part if part.startswith(('我', '那我')) else '我' + part
                 for phase, matcher in (('purpose', PURPOSE_QUERY), ('absence', ABSENCE_QUERY)):
-                    match = matcher.fullmatch(part)
+                    match = matcher.fullmatch(subject)
                     if match and not match['event'] and not part.endswith('看什么'):
-                        phases.add(phase)
-            if phases == set(PAIRS['comparison']):
-                return Query("occasion", phase="comparison", cue=named["event"],
-                             season=named["season"], independent=True)
+                        phases.append(phase)
+            if len(phases) == 2 and set(phases) == set(PAIRS['comparison']):
+                return Query("occasion", phase="comparison", cue=named["event"] if named else "",
+                             season=named["season"] if named else "", independent=True)
     if (m := ABSENCE_QUERY.fullmatch(short)) and (not m["event"] or valid_cue(m["event"])):
         return Query("occasion", phase="absence", cue=m["event"] or "", season=m["season"] or "")
     if m := PURPOSE_QUERY.fullmatch(short):
@@ -392,16 +395,9 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
 
     A directly named edition supports separate questions about its phases.
     Each runs the existing single-phase checks on the same eligible snapshot.
-    No reason for missing evidence is exposed. Inferred focus and unqualified
-    comparisons still require the entire pair.
+    No reason for missing evidence is exposed. An omitted edition requires an audited
+    focus. Unqualified comparisons still require the entire pair.
     """
-    if (query.independent and query.phase == "comparison" and not query.focus
-            and query.season and specific_event(query.cue)):
-        resolved = []
-        for phase in PAIRS[query.phase]:
-            subquery = replace(query, phase=phase, independent=False)
-            resolved.extend(occasion(db, scope, subject, subquery, rows, now, None))
-        return sorted(resolved, key=lambda row: row["received_at"])
     if query.phase == "kept_detail":
         # Accept omission of 旧 only with independent corroboration. Even
         # an unavailable competitor vetoes the choice, without reading it.
@@ -456,6 +452,19 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
                 cue = match["event"]
                 season = query.season or match["season"] or ""
             sources.append(row)
+    if (query.independent and query.phase == "comparison" and season and specific_event(cue)
+            and not (query.focus and query.season)):
+        # Resolve all dependencies first. Losing a focus never permits
+        # re-selection by recency. Each requested phase then stands alone.
+        if sources and any(OCCASION_PREFIX.match(r["content"])["season"] != season for r in sources):
+            return []
+        resolved = []
+        for phase in phases:
+            subquery = Query("occasion", phase=phase, season=season, cue=cue)
+            resolved.extend(occasion(db, scope, subject, subquery, rows, now, None))
+        if sources and resolved:
+            dependencies.extend(sources + [r for r in resolved if r not in sources])
+        return sorted(resolved, key=lambda row: row["received_at"])
     if (len(phases) > 1 or query.phase == "absence") and not specific_event(cue):
         return []
     result = []
@@ -508,7 +517,7 @@ def specific_event(cue):
 def visible_phases(text, archive):
     """Describe the evidence already in view, never the eligibility ledger.
 
-    Limit the hint to an explicit single event in an otherwise empty
+    Limit the hint to a single resolved edition in an otherwise empty
     conversation. No lookup, no missing-source flags or new authority.
     """
     sources = archive.get("memory", ())
@@ -516,7 +525,15 @@ def visible_phases(text, archive):
             or len(text) > 150):
         return ()
     query = lookup(text)
-    if not query or not query.independent or not specific_event(query.cue):
+    if not query or not query.independent:
+        return ()
+    if not query.cue:
+        # No retrieval here. Use only the edition in the admitted sources.
+        anchor = OCCASION_PREFIX.match(sources[0]["content"])
+        if not anchor or not anchor["season"] or not specific_event(anchor["event"]):
+            return ()
+        query = replace(query, cue=anchor["event"], season=anchor["season"])
+    if not specific_event(query.cue):
         return ()
     phases = []
     for source in sources:

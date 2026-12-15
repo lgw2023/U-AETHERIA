@@ -177,6 +177,18 @@ class WordingReview:
             first = _SPEAKER.match(text)
             if first and (first[1] == '我') != (role == 'assistant'):
                 return self.fallback()
+        if self.reference:
+            # A checksum cannot validate a sensory claim, transfer a
+            # question to its addressee, or grant another speech protocol.
+            if any(key in owner + reply for key in ('reference', 'decision', 'voice', 'continuation')):
+                return self.fallback()
+            if re.search(r'(?:^|[，。；！])我(?:刚才|当时|确实|真的|亲眼|亲耳|已经|也)*(?:看见|看到|听见|听到)了?', reply):
+                reply = ''
+                pieces['assistant'] = ''
+                if not owner.startswith('你') or not self._complete(owner):
+                    return self.fallback()
+            if owner and not self.owner:
+                return self.fallback()
         if owner:
             user = replace(self, targets=('user',))
             if _QUOTED.search(owner) and not user._denied_topic(owner):

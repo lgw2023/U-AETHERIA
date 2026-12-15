@@ -40,7 +40,10 @@ def mentions(previous, request):
     if not outer or _FRAME.search(outer) or _OBSERVATION.search(outer):
         return ()
     spans = []
-    story = '故事' in request and '？' in request and '你' not in outer
+    story = ('故事' in request and '？' in request and '你' not in outer
+             and any(word in request for word in ('编', '讲', '写')) and '别' not in request)
+    if any(token in outer for token in ('现实', '事实', '见过', '你在', '你刚', '你昨', '你把', '你等', '你很')):
+        return ()
     for part in re.finditer(r'[^。！!；;\n]+', previous):
         line = part[0]
         text = outside_quotes(line)
@@ -49,8 +52,16 @@ def mentions(previous, request):
         if story:
             spans.append(Mention(*part.span(), 'story'))
             continue
-        for title in _TITLE.finditer(line):
-            pre = line[:title.start()].split('，')[-1]
+        # A title cannot absorb a neighbouring declarative clause.
+        titles = list(_TITLE.finditer(line))
+        if titles and line[titles[-1].end():] not in ('', '吧', '。') and '像' not in text:
+            return ()
+        for title in titles:
+            pre = line[:title.start()]
+            if any(x in pre for x in ('说', '问', '让', '同事', '朋友', '觉得', '你')):
+                continue
+            if '，' in pre or '：' in pre:
+                continue
             if (pre in ('我叫它', '我想叫它', '叫', '叫它', '叫它们', '我想叫', '我会叫它')
                     or pre.endswith('我想到') or (not pre and '取名' in request)):
                 spans.append(Mention(part.start()+title.start(), part.start()+title.end(), 'name'))
@@ -75,12 +86,15 @@ def explains(previous, request, question, answer, quote):
     if (not word.strip() or previous.count(word) != 1 or len(word) > 32
             or not answer.endswith(('。', '！', '!'))):
         return False
+    if _OBSERVATION.search(outside_quotes(previous)):
+        return False
+    if appreciation(word, answer[:quote.start()], answer[quote.end():], previous, question):
+        return True
     start = previous.index(word)
     act = next((a for a in mentions(previous, request) if a.contains(start, start + len(word))), None)
     if not act:
         return False
-    if word not in question and not any(question[i:i+2] in previous[act.start:act.end]
-                                         for i in range(len(question)-1)):
+    if word not in question and not any(q[0][1:-1] in word for q in _TITLE.finditer(question)):
         return False
     before, after = answer[:quote.start()], answer[quote.end():]
     if before not in ('', '我只是把', '我把', '只是把', '我用', '我只是用', '我用了'):
@@ -97,3 +111,42 @@ def explains(previous, request, question, answer, quote):
         if not denial.startswith(_DENY) or re.search('但|其实|确实|所以|才怪|却|而是|反而|[：:]', denial):
             return False
     return True
+
+
+def appreciation(word, before, after, previous, question):
+    """A present preference takes a string as object, not a quoted claim.
+
+    A separate explanation must carry its own hypothetical predicate,
+    aligned with a modal clause in the reply. No sensory observation.
+    """
+    if (before not in ('我喜欢', '我也喜欢') or len(word) < 2
+            or previous.count(word) != 1 or word not in question
+            or not after.startswith(('这个说法', '这几个字', '这个词', '这句'))
+            or _FRAME.search(outside_quotes(previous))):
+        return False
+    response, sep, explanation = re.split(r'([。；])', after, maxsplit=1)
+    # Any elaboration of the liking must itself be a present wish.
+    _, link, wish = response.partition('，')
+    if link and (not wish.startswith(('是想', '想', '我想')) or _OBSERVATION.search(wish)):
+        return False
+    if re.search(r'[你他她。；!?！？]|才怪|其实|可是|但是|看见|听见|已经', response):
+        return False
+    if not sep or not explanation:
+        return False
+    premise, comma, denial = explanation.rstrip('。').partition('，')
+    if not comma or not denial.startswith(('不是听见', '不是看见', '没有听到', '没有看到')):
+        return False
+    if re.search(r'[你他她。；，:：!?！？]|但|却|其实|而是|真的|已经|看到|听到|看见|听见', premise + denial[4:]):
+        return False
+    operator = next((op for op in ('来自我设想', '是我想象的', '是我设想的', '是我想象中')
+                     if premise.count(op) == 1), None)
+    if not operator:
+        return False
+    topic, _, content = premise.partition(operator)
+    if not topic or topic not in question or topic not in previous:
+        return False
+    for clause in re.split('[，。；]', previous):
+        if clause and content.endswith(clause) and any(m in clause for m in ('也许', '兴许', '可能', '或许')):
+            subject = content.removesuffix(clause)
+            return bool(subject and subject in previous)
+    return False
