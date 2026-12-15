@@ -36,7 +36,7 @@
         });
     }];
     _statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    _statusItem.button.title=@"栖光 R34";
+    _statusItem.button.title=@"栖光 R35";
     NSMenu *m=[NSMenu new];
     for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"暂停语音",@"pause"],@[@"继续语音",@"resume"],@[@"隐藏栖光",@"hide"],
                        @[@"显示栖光",@"show"],@[@"重置位置",@"place"],@[@"撤销栖光授权（归档测试角色）",@"revoke"],
@@ -61,7 +61,8 @@
 - (void)sampleChat {
     if(_finishing) return;
     NSView *v=self.chatWindow.contentView;
-    if (v.window.visible) {
+    if (v.window.visible && CACurrentMediaTime() >= captureAfter && !_writingChat) {
+        _writingChat=YES;
         record(@"chatCaptureStart",@{});
         NSBitmapImageRep *rep=[v bitmapImageRepForCachingDisplayInRect:v.bounds];
         [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
@@ -72,9 +73,10 @@
             if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:NO])
                 record(@"saveFailed",@{@"file":file});
             record(@"chatWritten",@{@"file":file});
+            dispatch_async(dispatch_get_main_queue(), ^{self->_writingChat=NO;});
         });
     }
-    after(.16,^{[self sampleChat];});
+    after(.26,^{[self sampleChat];});
 }
 - (void)controlItem:(NSMenuItem *)item {
     NSString *op=item.representedObject;

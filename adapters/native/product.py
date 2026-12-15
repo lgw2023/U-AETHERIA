@@ -24,6 +24,7 @@ from workshop_link import WorkshopLink
 
 from .companion import Companion
 from .handoff import Dialogue
+from .response import Response
 
 KEYS = ("command_id", "core_epoch", "turn_id", "operation", "generation")
 ERRORS = (OSError, EOFError, TimeoutError, ProtocolError)
@@ -58,6 +59,7 @@ class Product:
         self.invalid.set()
         self.last_stop = 0
         self.smile = False
+        self.intent = None
         self.media = self.feedback = None
         self.attending = self.nod = False
         self.encoding = self.source = None
@@ -244,6 +246,7 @@ class Product:
         if "chunk" in packet:
             if packet["offset"] != len(self.source) or packet["size"] > 3000000:
                 raise ProtocolError("bad offset")
+            self.note("chunk", job=key, offset=packet["offset"])
             self.source.extend(base64.b64decode(packet["chunk"], validate=True))
             self.encoding["offset"] = len(self.source)
             if len(self.source) == packet["size"]:
@@ -582,6 +585,13 @@ class Product:
         with self.lock:
             start = time.monotonic_ns()
             self.poll()
+            # Drain contiguous authenticated chunks and digest acknowledgement
+            # on the same worker, capped by requests and elapsed lock time.
+            for _ in range(6):
+                if (not self.encoding or not self.encoding["offset"] or
+                        self.invalid.is_set() or time.monotonic_ns()-start > 32_000_000):
+                    break
+                self.poll()
             if self.qa:
                 self.note(
                     "refresh",
@@ -865,6 +875,11 @@ class Product:
             if grant and grant.get("waiting"):
                 return
             if grant and "synthesis" in grant:
+                if self.encoding is None:
+                    self.intent = (self.operation, self.revision, Response(
+                        grant["synthesis"]["job"], turn["response"]))
+                    self.note("intent", job=self.intent[2].job, kind=self.intent[2].kind,
+                              basis=self.intent[2].basis)
                 if self.collect(grant["synthesis"]):
                     return
                 grant = None
@@ -1035,7 +1050,30 @@ class Interactive(Companion):
             host.attending = False
         elif host.nod and not self.motion.clip:
             cue, allowed, host.nod = "acknowledge", True, False
+        intent = host.intent
+        plan = None
+        if (valid and b.scope and not stop and cue != "stop" and intent
+                and intent[:2] == (host.operation, host.revision)
+                and b.operation == host.operation and not host.invalid.is_set()):
+            candidate = intent[2]
+            pending = host.encoding
+            active = host.media
+            if ((pending and pending["job"] == candidate.job)
+                    or (active and active["id"]["file"] == candidate.job
+                        and active["until_ns"] > time.monotonic_ns()
+                        and (b.playback or (event and event.get("grant"))))):
+                plan = candidate
+        if self.motion.response is not plan:
+            if plan and self.motion.clip == "ThinkEnter":
+                self.motion.takeover()
+            elif not plan and valid and self.motion.displayed:
+                self.motion.origin, self.motion.since = self.motion.displayed, None
+            self.motion.response = plan
         data = super().sample(dict(msg, control=cue if allowed else None))
+        if plan and host.qa:
+            data["audit"]["intent"] = dict(job=plan.job, kind=plan.kind, basis=plan.basis,
+                age=plan.age, energy=plan.energy, pause=plan.silence, position=plan.t,
+                stage="speech" if plan.t else "prepare")
         if host.attending:
             data["audit"]["attention"] = True
         if (packet and packet.get("kind") == "ended" and (packet.get("file") == 3 or packet.get("nod"))

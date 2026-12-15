@@ -51,14 +51,16 @@ class Owner {
       const r = await fetch(typeof id.file==='string'?'/speech/'+id.playback:'/'+id.file+'.wav',{cache:'no-store'});
       if (this.active!==a) return;
       if (!r.ok) throw Error('missing fixture');
+      const payload = r.arrayBuffer();
       const ctx = a.ctx = new AudioContext();
-      await ctx.resume();
+      const [bytes] = await Promise.all([payload,ctx.resume()]);
       if (this.active!==a) return;
-      const bytes=await r.arrayBuffer();
+      log('fetched',{playback:id.playback});
       if(until){
         const digest=await crypto.subtle.digest('SHA-256',bytes);
         const hash=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
         check(hash===id.sha256,'audio digest mismatch');
+        log('digestOK',{playback:id.playback});
       }
       const buf = await ctx.decodeAudioData(this.fault==='decode'?new ArrayBuffer(4):bytes);
       if (this.active!==a) return;
@@ -90,7 +92,7 @@ class Owner {
         log('nodeEnded',{...id,expired:a.expired,clock:ctx.currentTime,cut:a.cut});
       };
       if(!this.permitted(a) || (a.until && now()+90>=a.until))throw Error('late grant');
-      a.start=ctx.currentTime+.06;
+      a.start=ctx.currentTime+.012;
       node.start(this.fault==='start'?-1:a.start);
       a.started=true;
       if(a.until)this.arm(a);

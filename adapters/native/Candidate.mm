@@ -91,6 +91,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     NSStatusItem *_statusItem;
     dispatch_queue_t _controls;
     dispatch_source_t _quitSignal;
+    BOOL _writingChat;
     NSInteger _capture;
 }
 #include "Controls.inc"
@@ -175,7 +176,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                       defer:NO];
 #ifdef QG_R30
     _live=YES;
-    _panel.title=@"栖光 · R34 离线候选";
+    _panel.title=@"栖光 · R35 离线候选";
 #else
     _panel.title = @"栖光 · R29 隔离候选";
 #endif

@@ -1,44 +1,58 @@
-// A short-lived, fileless writer. Never call speakUtterance or open an output device.
+// Single fileless AVFoundation writer. Each block carries its request nonce.
+// No audio device, no speakUtterance, no queued utterances.
 #import <AVFoundation/AVFoundation.h>
 #import <unistd.h>
+#import <stdatomic.h>
 
 int main(void) {
     @autoreleasepool {
         alarm(10);
-        NSString *text = [[NSString alloc] initWithData:NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
-                                              encoding:NSUTF8StringEncoding];
-        if (!text.length || text.length > 256) return 2;
         AVSpeechSynthesisVoice *voice = nil;
         for (AVSpeechSynthesisVoice *v in AVSpeechSynthesisVoice.speechVoices)
             if ([v.name isEqual:@"Tingting"] && [v.language isEqual:@"zh-CN"]) { voice = v; break; }
         if (!voice) return 3;
-        AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:text];
-        u.voice = voice;
         AVSpeechSynthesizer *s = [AVSpeechSynthesizer new];
-        __block uint32_t rate = 0;
-        __block NSUInteger total = 0;
-        [s writeUtterance:u toBufferCallback:^(AVAudioBuffer *buffer) {
-            AVAudioPCMBuffer *b = (AVAudioPCMBuffer *)buffer;
-            if (!b.frameLength) exit(total ? 0 : 4);
-            if (!rate) {
-                rate = b.format.sampleRate;
-                fwrite(&rate,4,1,stdout);
-            }
-            total += b.frameLength;
-            if (total > rate * 30 || b.format.sampleRate != rate || b.format.channelCount != 1) exit(5);
-            if (b.int16ChannelData) fwrite(b.int16ChannelData[0],2,b.frameLength,stdout);
-            else if (b.floatChannelData) {
-                for (NSUInteger i=0; i<b.frameLength; i++) {
-                    float sample = b.floatChannelData[0][i];
-                    int16_t v = lrintf(32767 * fminf(1,fmaxf(-1,sample)));
-                    fwrite(&v,2,1,stdout);
+        for (;;) @autoreleasepool {
+            alarm(32);
+            uint8_t key[16], bytes[512];
+            uint32_t size;
+            if (fread(key,1,16,stdin)!=16) return 0;
+            alarm(10);
+            if (fread(&size,4,1,stdin)!=1 || !size || size>512 || fread(bytes,1,size,stdin)!=size) return 2;
+            NSData *nonce = [NSData dataWithBytes:key length:16];
+            NSString *text = [[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
+            memset_s(bytes,sizeof bytes,0,sizeof bytes);
+            if (!text.length || text.length>256) return 2;
+            AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:text];
+            u.voice = voice;
+            __block uint32_t rate=0, total=0;
+            __block atomic_bool done=false;
+            [s writeUtterance:u toBufferCallback:^(AVAudioBuffer *buffer) {
+                @synchronized(nonce) {
+                    if (atomic_load(&done)) return;
+                    AVAudioPCMBuffer *b=(AVAudioPCMBuffer *)buffer;
+                    uint32_t n=b.frameLength;
+                    if (n) {
+                        if (!rate) rate=b.format.sampleRate;
+                        if (n>48000 || (total+=n)>30*rate || b.format.sampleRate!=rate || b.format.channelCount!=1) exit(5);
+                    } else if (!total) exit(4);
+                    fwrite(nonce.bytes,16,1,stdout);
+                    fwrite(&rate,4,1,stdout);
+                    fwrite(&n,4,1,stdout);
+                    if (n && b.int16ChannelData) fwrite(b.int16ChannelData[0],2,n,stdout);
+                    else if (n && b.floatChannelData) {
+                        for (NSUInteger i=0; i<n; i++) {
+                            float sample=b.floatChannelData[0][i];
+                            int16_t v=lrintf(32767*fminf(1,fmaxf(-1,sample)));
+                            fwrite(&v,2,1,stdout);
+                        }
+                    } else if (n) exit(6);
+                    if (fflush(stdout)) exit(7);
+                    if (!n) atomic_store(&done,true);
                 }
-            } else exit(6);
-        } toMarkerCallback:^(NSArray<AVSpeechSynthesisMarker *> *markers) {
-            for (AVSpeechSynthesisMarker *m in markers)
-                fprintf(stderr,"%ld %lu %lu %lu\n",(long)m.mark,m.textRange.location,m.textRange.length,m.byteSampleOffset);
-        }];
-        while (s) [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.2]];
+            }];
+            while (!atomic_load(&done))
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.002]];
+        }
     }
-    return 7;
 }

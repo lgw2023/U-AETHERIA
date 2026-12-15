@@ -47,6 +47,8 @@ class Handoff(Speech):
 
     def pose(self):
         values = super().pose()
+        if getattr(self, "response", None):
+            self.response.apply(values)
         if not self.origin:
             return values
         _, prior = self.origin
@@ -75,7 +77,13 @@ class Handoff(Speech):
 
 class Dialogue(Handoff):
     """Retime only the held gesture, keeping the audio and idle clocks intact."""
+    response = None
     round_index = -1
+
+    def cancel(self, stop=False):
+        self.response = None
+        super().cancel(stop)
+
     interest = 0.0
     watching = False
     drafting = False
@@ -98,6 +106,8 @@ class Dialogue(Handoff):
         return super().label()
 
     def advance(self, dt):
+        if self.response:
+            self.response.update(dt, self.position, self.aperture)
         target = 1.0 if self.watching else 0.0
         self.interest += (target - self.interest) * min(1, dt * 6)
         if self.clip == "ThinkEnter":
@@ -119,8 +129,12 @@ class Dialogue(Handoff):
         label = self.label()
         if label in ("Idle", "Attention"):
             weight = self.interest
+            if self.response:
+                return values
             values["gaze"] += weight * (-.61 - values["gaze"])
-            values["tilt"] -= .009 * weight
+            if not self.response:
+                values["tilt"] -= .029 * weight
+                values["nod"] += .17 * weight
         if label in ("ThinkHold", "ListenHold"):
             t = self.elapsed - self.start - self.holds[self.clip[:-5]][0]
             drift = pulse(t, 0, .48, 1.05, 1.68)

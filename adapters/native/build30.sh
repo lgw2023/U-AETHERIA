@@ -9,4 +9,4 @@ xcrun clang++ -std=c++17 -fobjc-arc -O2 -DQG_R30 -DQG_TRACE -DPET_INSTRUMENTATIO
  -framework AppKit -framework WebKit -framework CoreMedia -framework CoreVideo -framework ScreenCaptureKit \
  -framework CoreGraphics -framework QuartzCore -framework Metal -framework Carbon -lz Candidate.mm \
  "$src"/{QuickChat,ConversationWindow,HistorySearchWindow,ServiceWindow,ProfileWindow,LifecycleWindow,PersonaWindow,SocialWindow,MemoryWindow}.mm -o "$out/Companion"
-codesign -f -s - --identifier org.uaetheria.r34.panel "$out/Companion"
+codesign -f -s - --identifier org.uaetheria.r35.panel "$out/Companion"

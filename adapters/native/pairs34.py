@@ -19,6 +19,13 @@ def select(path):
         assert r["width"] == width
         a = r["audit"]
         keys = [r["motion"]]
+        if a.get("intent"):
+            plan = a["intent"]
+            keys.append(plan["kind"] + "-" + plan["stage"])
+            if plan["pause"] > .13:
+                keys.append("pause")
+            if abs(r["channels"].get("nod", 0)) > .34:
+                keys.append("pitch")
         if a.get("blendFrom"):
             keys.append("blend")
         if a.get("generating"):

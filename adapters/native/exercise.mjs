@@ -24,7 +24,7 @@ export async function exercise(o,advance,log,stale,pet) {
     if(first.audit?.decision!=='wait')await wait('thinking',p=>p.audit?.decision==='wait');
   };
   const speech=()=>wait('speaking',p=>p.motion==='SpeakingActive' && p.position>.55);
-  const idle=()=>wait('idle',p=>p.motion==='Idle' && !p.playback);
+  const idle=()=>wait('idle',p=>p.motion==='Idle' && !p.playback && !p.audit?.generating && !p.audit?.load);
   const bind=async idx=>{
     const id=o.ids[idx];
     await wait('choices',async()=>!(await ui('inspect')).busy);
@@ -36,11 +36,81 @@ export async function exercise(o,advance,log,stale,pet) {
     await wait('binding',async()=> (await ui('inspect')).scope.conversation_id===id.conversation_id);
     await run(400);
   };
+  if(['historya','historyb'].includes(o.mode)){
+  const old=async text=>{
+    await ready();
+    await ui('input',{text});
+    await ui('send');
+  };
+  const again=async name=>{
+    await ready();
+    await log('retry',{plan:[name]});
+    await submit('你好，栖光。');
+    await speech();
+    await menu('stop');
+    await idle();
+    await log('recovered',{plan:[name]});
+    await run(220);
+  };
+  const lose=async (n,point='conversation_status')=>{
+    for(let i=0;i<n;i++){
+      pet.fault=[i?'conversation_status':point,550,1];
+      await wait('protected',p=>!p.faultPending&&!p.authorized&&!p.playback);
+      await wait('reacquired',p=>p.authorized);
+      await run(170);
+    }
+  };
+  const finish=async()=>{await run(2850);await ready();};
+  const start=name=>log('case',{name});
+  if(o.mode==='historya'){
+  await start('dialogue2');
+  pet.fault=['workshop_state',1000,1];
+  await wait('first late bind',p=>p.authorized);
+  await run(650);
+  await again('dialogue2');
+  await start('normal3');
+  await submit('等一下，我想重新说。');
+  await wait('cancel enabled',async()=> (await ui('inspect')).cancel);
+  await ui('cancel');
+  await wait('cancelled',p=>p.audit?.product?.state==='cancelled');
+  await old('有件事想和你说。');
+  await lose(3,'conversation_status');await finish();await again('normal3');
+  await start('dialogue3');
+  await lose(1);
+  await old('你好，栖光。');await lose(1,'conversation_status');await finish();await again('dialogue3');
+  await start('interrupt0');
+  await lose(1);
+  await submit('有件事想和你说。');await speech();await menu('stop');await idle();
+  await submit('你好，栖光。');await run(1100);await lose(1,'workshop_state');await finish();await again('interrupt0');
+  }else{
+  await wait('bound',p=>p.authorized);
+  await start('scope1');
+  await submit('你好，栖光。');await speech();await menu('revoke');
+  await wait('revoked',p=>!p.authorized);
+  await run(750);await menu('restore');await run(900);await bind(1);
+  await wait('restore',p=>p.authorized);await lose(1);
+  await bind(2);await wait('other',p=>!p.authorized);await bind(1);
+  await wait('restored',p=>p.authorized);await lose(3);
+  await old('有件事想和你说。');await lose(2,'conversation_status');await finish();await again('scope1');
+  await start('interrupt1');
+  await submit('有件事想和你说。');await speech();await menu('stop');await idle();
+  await old('你好，栖光。');await lose(1,'conversation_status');await finish();await again('interrupt1');
+  await start('interrupt2');
+  await submit('你好，栖光。');await run(750);await lose(5,'workshop_validate');await finish();await again('interrupt2');
+  await start('interrupt3');
+  await submit('有件事想和你说。');await lose(4,'workshop_state');await finish();await again('interrupt3');
+  await start('normal4');
+  await submit('你好，栖光。');
+  await wait('delta',p=>p.audit?.decision==='text');
+  await lose(1,'get');await finish();await again('normal4');
+  }
+  return menu('quit');
+  }
   if(o.mode==='initial'){
     pet.fault=['conversation_status',1000,1];
     await wait('initial authorization',p=>p.authorized,400);
   }
-  if(o.mode==='matrix')pet.fault=['conversation_status',550,1];
+  if(o.mode==='matrixa')pet.fault=['conversation_status',550,1];
   await wait("initial authorization" ,p=>p.authorized);
   await run(800);
   const speakTurn=async text=>{
@@ -50,7 +120,10 @@ export async function exercise(o,advance,log,stale,pet) {
     await idle();
     await run(480);
   };
-  if(['company','compact','regular'].includes(o.mode)){
+  if(o.mode==='phrases'){
+    for(const text of ['陪我走走吧。','画展选上了！','有个新计划。','给我留盏灯。','要带什么？','慢慢想。'])
+      await speakTurn(text);
+  }else if(['company','compact','regular','emotions'].includes(o.mode)){
     await ready();
     for(const text of ['窗','窗边','窗边有风。']){
       await ui('input',{text});
@@ -66,6 +139,9 @@ export async function exercise(o,advance,log,stale,pet) {
     if(o.mode==='company'){
       for(const text of ['我看见一朵像鲸鱼的云。','慢慢想。','出门吧。'])
         await speakTurn(text);
+      for(const text of ['我输了。','陪我走走吧。']) await speakTurn(text);
+    }else{
+      for(const text of ['有件事想和你说。','几点出发？']) await speakTurn(text);
     }
     await run(1400);
   }else if(o.mode==='variety'){
@@ -222,7 +298,7 @@ export async function exercise(o,advance,log,stale,pet) {
     await ui('send');
     await wait('new request',p=>p.audit.decision==='wait');
     await speech();
-    await wait('ack',p=>p.motion==='Acknowledge');
+    await wait('speech ended',p=>!p.playback);
     await idle();
     for(const text of ['收到。','好。']){
       await submit(text);
@@ -230,8 +306,8 @@ export async function exercise(o,advance,log,stale,pet) {
     }
     await idle();
     await run(950);
-  } else if(o.mode==='matrix' || o.mode==='recovery'){
-    if(o.mode==='matrix'){
+  } else if(o.mode.startsWith('matrix') || o.mode==='recovery'){
+    if(o.mode==='matrixa'){
       await log('retry',{plan:['initial',550,1]});
       await submit('你好，栖光。');
       await speech();
@@ -239,12 +315,12 @@ export async function exercise(o,advance,log,stale,pet) {
       await idle();
       await log('recovered',{plan:['initial',550,1]});
     }
-    const cases=o.mode==='matrix' ? [
+    const cases=o.mode.startsWith('matrix') ? [
       ...[100,250,450,480,490,499,500,501,510,550,1000,3000].map(ms=>['conversation_status',ms,1]),
       ['chat_snapshot',1000,3], ['workshop_receipt',550,1],
       ['workshop_validate',250,3], ['get',550,1],
       ['workshop_state',1000,1],
-    ] : [['workshop_state',550,1],['disconnect',1000,1]];
+    ].slice(...({matrixa:[0,6],matrixb:[6,12],matrixc:[12,17]}[o.mode])) : [['workshop_state',550,1],['disconnect',1000,1]];
     for (const plan of cases){
       const [point,ms,count]=plan;
       await log('case',{plan});
@@ -297,7 +373,7 @@ export async function exercise(o,advance,log,stale,pet) {
     await idle();
     await cue('focus');
     await wait('listening',p=>p.motion==='ListenHold');
-    await submit('有件事想和你说。');
+    await submit('画展选上了！');
     await wait('focused',p=>p.channels?.face[4]<-.36);
     await speech();
     await ui('input',{text:'你好，栖光。'});
@@ -351,7 +427,7 @@ export async function exercise(o,advance,log,stale,pet) {
       await idle();
     };
     await mark('wide-smile');
-    await submit('有件事想和你说。');
+    await submit('画展选上了！');
     await speech();
     await ui('input',{text:'你好，栖光。'});
     await wait('wide',p=>p.position>=1.56 && mouth(p)>=.56 && p.channels.face[4]>.8);
