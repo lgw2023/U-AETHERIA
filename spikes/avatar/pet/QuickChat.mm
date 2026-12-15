@@ -93,6 +93,9 @@ static NSString *failure(NSString *code) {
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
     NSTextField *_heading, *_status, *_notice;
     NSTextView *_history, *_input;
+#ifdef QG_R30
+    BOOL _insertion;
+#endif
     NSMutableArray<NSDictionary *> *_pages;
     NSDictionary<NSNumber *, NSValue *> *_ranges;
     NSDictionary *_focus;
@@ -210,6 +213,7 @@ static NSString *failure(NSString *code) {
     if (editable) {
         _input = view;
 #ifdef QG_R30
+        view.delegate = (id<NSTextViewDelegate>)self;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(endAttention:)
             name:NSTextDidEndEditingNotification object:view];
 #endif
@@ -853,6 +857,12 @@ static NSString *failure(NSString *code) {
     return NO;
 }
 #ifdef QG_R30
+- (BOOL)textView:(NSTextView *)view shouldChangeTextInRange:(NSRange)range
+                              replacementString:(NSString *)replacement {
+    _insertion = view == _input && [replacement stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+    return YES;
+}
 - (void)endAttention:(NSNotification *)note {
     evidence(@{@"kind":@"attention", @"active":@NO});
 }
@@ -864,8 +874,9 @@ static NSString *failure(NSString *code) {
     BOOL nonempty = [_input.string stringByTrimmingCharactersInSet:
         NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
     evidence(@{@"kind":@"attention", @"active":@(nonempty),
-               @"committedEdit":@(nonempty && !_input.hasMarkedText),
+               @"committedEdit":@(nonempty && _insertion && !_input.hasMarkedText),
                @"marked":@(_input.hasMarkedText), @"at":@(nowMs())});
+    _insertion = NO;
 #endif
     CHAT_SPAN(@"inputChanged:");
     if (!_input.hasMarkedText) {
@@ -1697,6 +1708,18 @@ static NSString *failure(NSString *code) {
     } else if ([action isEqual:@"blur"]) {
         [_window makeFirstResponder:nil];
         [self endAttention:nil];
+#endif
+#ifdef QG_R30
+    } else if ([action isEqual:@"draftProbe"]) {
+        [_window makeFirstResponder:_input];
+        _input.string = @"暂存稿";
+        [_input setSelectedRange:NSMakeRange(2,1)];
+        [_input deleteBackward:nil];
+    } else if ([action isEqual:@"composeProbe"]) {
+        [_input selectAll:nil];
+        [_input setMarkedText:@"ni" selectedRange:NSMakeRange(2,0) replacementRange:NSMakeRange(NSNotFound,0)];
+    } else if ([action isEqual:@"commitProbe"]) {
+        [_input insertText:@"你" replacementRange:NSMakeRange(NSNotFound,0)];
 #endif
     } else if ([action isEqual:@"input"]) {
         [_window makeFirstResponder:_input];
