@@ -1,4 +1,7 @@
 """One volatile playback capability for the isolated C03 mock host."""
+import asyncio
+import os
+from .local_speech import Job
 from hashlib import sha256
 from time import monotonic_ns, time
 from uuid import uuid4
@@ -16,14 +19,71 @@ class OfflineMedia:
     def __init__(self):
         self.pending = self.grant = self.binding = None
         self.until = 0
+        self.confirmed = None
+        self.writer = os.getenv("QG_LOCAL_WRITER")
+        self.job = self.timer = self.draining = None
+
+    def discard(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        if self.job:
+            self.job.cancel()
+            self.draining = self.job.task
+            self.job = None
+        self.grant = None
+
+    def generate(self, identity, text, request, item, now):
+        job = self.job
+        if job is None:
+            if self.pending != item["operation"] or request != "acquire" or self.grant:
+                return None
+            if self.draining and not self.draining.done():
+                return {"waiting": True}
+            self.pending = None
+            self.binding = identity
+            self.job = job = Job(self.writer, text, identity)
+            job.times["confirmed_ns"] = self.confirmed
+        elif (now >= self.until or job.identity != identity or not isinstance(request, dict)
+              or request.get("job") != job.key or request.get("offset") != job.offset
+              or request.get("phase") != "generate"):
+            if request != "acquire" and (job.identity == identity or isinstance(request, dict) and request.get("job") == job.key):
+                self.discard()
+            return None
+        if self.timer:
+            self.timer.cancel()
+        self.until = now + 500_000_000
+        self.timer = asyncio.get_running_loop().call_later(.5, self.discard)
+        if job.data and job.offset == len(job.data):
+            if request.get("sha256") != job.digest:
+                self.discard()
+                return None
+            self.timer.cancel()
+            self.timer = self.job = None
+            self.grant = dict(playback=uuid4().hex, generation=item["generation"],
+                              operation=item["operation"], reply_id=identity[-1],
+                              file=job.key, sha256=job.digest,
+                              smile=text.startswith(("我在听", "真好", "好呀", "你看见")),
+                              nod=text.startswith(("原来", "真好")))
+            return dict(id=self.grant, approved_ns=now, until_ns=self.until)
+        packet = job.packet()
+        if job.error:
+            self.discard()
+        return {"synthesis": packet}
+
+    def committed(self, operation):
+        if operation == self.pending:
+            self.confirmed = monotonic_ns()
 
     def submitted(self, operation):
         # Only newly committed user requests from this process are eligible.
+        self.discard()
+        self.confirmed = None
         self.pending = operation
 
     def retire(self, surface, generation):
         if self.binding and self.binding[:2] == (surface, generation):
-            self.grant = None
+            self.discard()
 
     def decide(self, base, status, item, turn, request):
         now = monotonic_ns()
@@ -32,16 +92,22 @@ class OfflineMedia:
         op = item["operation"]
         text = turn.get("response")
         if (turn.get("id") != op or turn.get("turn_id") != item["turn_id"]
-                or turn.get("turn_state") != "completed" or text not in CLIPS
+                or turn.get("turn_state") != "completed" or not text or (not self.writer and text not in CLIPS)
                 or item["expires_at"] <= time()*1000 or status["state"] != "active"
                 or status["character_state"] != "active"):
             return None
-        clip, digest = CLIPS[text]
+        clip, digest = CLIPS.get(text, (None, None))
         reply = sha256((op + "\0" + text).encode()).hexdigest()
         identity = (base["surface_id"], base["generation"], base["outfit_scope"],
                     item["character_id"], item["conversation_id"], item["core_epoch"],
                     status["context_generation"], status["version"], status["basis_revision"][2],
                     op, item["turn_id"], reply, digest)
+        if self.writer:
+            if self.confirmed is None or text == "好的。" or len(text) > 128:
+                return None
+            identity = identity[:-1]
+            if not self.grant:
+                return self.generate(identity, text, request, item, now)
         if request == "acquire":
             if self.pending != op or self.grant:
                 return None

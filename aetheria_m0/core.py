@@ -651,6 +651,8 @@ class Core:
                 self.connection = "completed"
             self.store.settle(op, "completed", terminal["messages"], source=source,
                               native_seq=terminal.get("eventSeq"), join=join)
+            if getattr(self.config, "offline_dialogue", False):
+                self.media.committed(op)
         else:
             state = "cancelled" if terminal["kind"] == "aborted" and terminal["cause"] == "user" else "failed"
             if live_route and self.live:

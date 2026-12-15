@@ -6,6 +6,14 @@ import uuid
 from .adapters import MockAdapter
 
 ANSWERS = {
+    "在吗？": "在呢。",
+    "窗边有风。": "风吹进来的时候，窗帘也跟着动了吧？",
+    "慢慢想。": "我想，要不先把画纸铺好，等阳光移到桌边，我们再一起挑颜色。",
+    "几点出发？": "下午3点20分出发，坐五路车就好。",
+    "写点代码。": "先在 Python 里试一下，再按 Shift 键。",
+    "念两行。": "雨停了。\n听，屋檐还在滴水……",
+    "画完了。": "真好，你给这幅画取名字了吗？",
+    "出门吧。": "好呀，带上那把小蓝伞吧。",
     "收到。": "好的。",
     "好。": "好的。",
     "你好，栖光。": "你好，今天过得怎么样？",
@@ -20,13 +28,18 @@ class OfflineDialogue(MockAdapter):
         ids = {"sessionId": self.session, "messageId": message, "turn": self.number}
         self.target = {**ids, "attemptId": message}
         self.prefix = ""
-        answer = ANSWERS.get(text.strip(), "我在听，你可以慢慢说。")
+        prompt = text.strip()
+        answer = ANSWERS.get(prompt, "我在听，你可以慢慢说。")
+        if prompt.startswith("我看见") and 3 < len(prompt) <= 36:
+            answer = f"你看见了{prompt[3:].rstrip('。！')}，我也想看看。"
+        elif prompt.startswith("记个数") and prompt[3:].isdecimal() and len(prompt) <= 9:
+            answer = f"这次是{prompt[3:]}，我们再数一遍吧。"
         await self.events.put({"event": "turn", **ids})
         await self.events.put({"event": "attempt", **self.target, "revision": 1})
         try:
             # Explicit short-turn fixtures also exercise early Think replacement.
-            fast = text.strip() in ("收到。", "好。")
-            await asyncio.sleep(0.16 if fast else 1.85)
+            fast = text.strip() in ("收到。", "好。", "在吗？")
+            await asyncio.sleep(0.16 if fast else 4.6 if prompt == "慢慢想。" else 1.85)
             self.prefix = answer[:2]
             await self.events.put({"event": "delta", **self.target, "revision": 2, "text": self.prefix})
             await asyncio.sleep(0.09 if fast else 0.85)
