@@ -264,8 +264,9 @@ export function conversationInstructions(archive, text = '', structured = false,
   const fact = delivery === 'shortened' ? '上一条发出时被系统缩短了。'
     : delivery === 'original' ? '上一条照原样发出。' : '不知道上一条发送时有无变动。'
   if (!prior) return prompt + '无从确认前一次交付经过和动机，别猜。'
-  return prompt + fact
-    + '仅被问及上一条怎么回复时，先看紧邻的用户原话有无明确要求，结合上述交付事实简短回应。不能倒推动机、还原其他内容或猜原因。不主动谈机制。'
+  const boundary = '仅当对方追问上次回复的经过或长短时，直接说明能确认的交付事实和对方当时的明确要求。不能从发出的字推断原意或心情，不猜原因，不还原其他内容。其他时候不提供交付信息。'
+  return prompt + boundary + fact
+    + (delivery === 'shortened' ? '发出的字不能代表原来想说什么。想补充就从此刻重新回应。' : '')
 }
 
 function instructions(archive, text, structured, guidance) {

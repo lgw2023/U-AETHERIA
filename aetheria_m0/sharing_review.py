@@ -45,7 +45,8 @@ _DETAIL = re.compile(
     r'改(?:了|过)?主意|归了?位|老样子|一如既往|跟以前一样')
 _TOTAL = re.compile(r'(?:全(?:部)?|都|一切)[^，。？！?]{1,8}了')
 _MILESTONE = re.compile(r'(?:总算|终于)(?:把)?([一-鿿]{1,8}?)(?:了|啦)?$')
-_CHOICE = re.compile(r'我(?:仍然|依然|还是|倒是)?(?:更|会|更愿意)?(?:选|喜欢|倾向|偏向)([^你他她。？]{1,20})')
+_CHOICE = re.compile(r'我(?:现在|此刻|目前)?(?:仍然|依然|还是|倒是)?(?:更|会|更愿意)?'
+                     r'(?:选|喜欢|倾向|偏向|想)([^你他她。？]{1,20})')
 _SELF = re.compile(r'我(?:差点|险些|都跟着|也跟着|自己|也|倒|还|听|挺|有点|有些|很|好|真|觉得|喜欢|会|想|更|对|不)')
 _NEG = re.compile(r'没(?:有)?|不(?!舍)|并非|不是|从未|不曾|不会|不太|不怎么|并不')
 _UNRELIABLE = re.compile(r'[？?]|[吗呢]$|如果|假如|猜|可能|也许|没说|说不准|听说|据说|[他她你]|说[过的：“]|[“”「」"]')
@@ -274,8 +275,13 @@ class SharingReview:
                 continue
             if self._unsupported_duration(clause):
                 return True
-            if (self.reacting and re.fullmatch(r'我(?:仍然|依然|还是|倒是)?(?:更|会|更愿意)?(?:选|喜欢|倾向)[^你他她。？]{1,20}[。！!]?', clause)
-                    and not _PAST.search(clause)):
+            # Parse the attitude before checking causality. Only inspect
+            # the complement for additional claims, keeping its scope.
+            choice = _CHOICE.fullmatch(clause.rstrip('。！!'))
+            if (self.reacting and choice and not _PAST.search(clause)
+                    and not _CAUSE.search(choice[1]) and not _DETAIL.search(choice[1])
+                    and not _REPORT.search(choice[1]) and not _HABIT.search(choice[1])
+                    and not _RESULT.search(choice[1]) and not _QUOTED.search(choice[1])):
                 continue
             if self.reacting and re.search(r'你(?:一定|肯定|已经|显然)', clause):
                 return True

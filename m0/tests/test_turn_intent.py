@@ -146,3 +146,10 @@ class IntentTest(unittest.TestCase):
         self.assertEqual(p.apply('我喜欢山路。' + tail), '我喜欢山路。')
         for first in ('我喜欢山路口。', '我喜欢你选了山路。', '我以前喜欢山路。', '如果我喜欢山路。'):
             self.assertNotIn('山路', p.apply(first + tail))
+
+    def test_present_choice_does_not_supply_a_past_motive(self):
+        p = plan_review('我喜欢你说的“回声”。你现在想听什么？', history('有回声。'))
+        for reply in ('我现在还是想听风。', '我此刻倒是想听雨。'):
+            self.assertEqual(p.apply(reply), reply)
+        for reply in ('你现在还是想听雨。', '我以前是想听风。', '我现在还是想听你以前录过的。'):
+            self.assertNotEqual(p.apply(reply), reply)
