@@ -106,6 +106,21 @@ def event_name_matches(name, event_name, similar):
             and similar(event_name, category) >= 0.75)
 
 
+def crossed_anchors(reason, query):
+    """Negative evidence only. Do not infer an actor from a partial name."""
+    # The two sides of a possible inversion must each have a unique
+    # position in both texts. Ignore overlaps and ambiguous repetitions.
+    spans = []
+    for i in range(len(reason) - 1):
+        token = reason[i:i + 2]
+        if reason.count(token) == query.count(token) == 1:
+            j = query.index(token)
+            if any(start + 2 <= i and j + 2 <= old for start, old in spans):
+                return True
+            spans.append((i, j))
+    return False
+
+
 def matches(query, source, similar=None):
     # Reuse the source grammar. Unsupported sources cannot confer relevance.
     absent, intent = bool(_ABSENCE.search(query)), bool(_INTENT.search(query))
@@ -127,6 +142,11 @@ def matches(query, source, similar=None):
         # question with a matching property. A shared classifier is weak.
         explicit = re.search(rf'那{re.escape(item[0])}([一-鿿]{{2,12}})(?=[，,？?]|$)', query)
         if explicit and '的' not in explicit[1] and explicit[1] != description:
+            # Compare the full source noun before interpreting any
+            # following question words as part of a compound noun.
+            suffix = explicit[1].removeprefix(description)
+            if suffix != explicit[1] and _REASON.match(suffix.removeprefix('我')):
+                return True
             return False
         if description in query:
             return True
@@ -138,6 +158,8 @@ def matches(query, source, similar=None):
         return False
     match = (event.ABSENCE if absent else event.MOTIVE).fullmatch(source)
     if not match:
+        return False
+    if crossed_anchors(match['reason'], query):
         return False
     seasons = set(_SEASON.findall(query))
     if seasons and seasons != {match['season']}:

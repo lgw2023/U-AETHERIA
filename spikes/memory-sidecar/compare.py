@@ -36,6 +36,7 @@ import onnxruntime as ort
 from tokenizers import Tokenizer
 from mem0.memory import main as sdk
 from relevance import select
+from order_examples import transfer_items, transfer_order
 from reserved import reserved
 from transfer import transfer
 from contrast import contrast
@@ -283,6 +284,12 @@ class Comparison(fixture.LocalDiscoveryTests):
 
 
 class ReservedComparison(Comparison):
+    async def test_transfer_items(self):
+        await transfer_items(self)
+
+    async def test_transfer_order(self):
+        await transfer_order(self)
+
     async def test_short(self):
         await abbreviations(self)
 
@@ -305,7 +312,8 @@ class ReservedComparison(Comparison):
 
     def grant(self, prefix="api_", maximum=3):
         # Bind the simulated grant to each library's source count.
-        return super().grant(prefix, maximum={'test_transfer': 4, 'test_contrast': 5, 'test_descriptive': 6, 'test_attribution': 6, 'test_short': 6}.get(self._testMethodName, 8))
+        return super().grant(prefix, maximum={'test_transfer': 4, 'test_contrast': 5, 'test_descriptive': 6, 'test_attribution': 6, 'test_short': 6,
+                                           'test_transfer_items': 6, 'test_transfer_order': 6}.get(self._testMethodName, 8))
 
 suite = unittest.TestSuite(Comparison(n) for n in ('test_compare', 'test_phases'))
 suite.addTest(ReservedComparison('test_reserved'))
@@ -314,6 +322,8 @@ suite.addTest(ReservedComparison('test_contrast'))
 suite.addTest(ReservedComparison('test_descriptive'))
 suite.addTest(ReservedComparison('test_attribution'))
 suite.addTest(ReservedComparison('test_short'))
+suite.addTest(ReservedComparison('test_transfer_items'))
+suite.addTest(ReservedComparison('test_transfer_order'))
 require(unittest.TextTestRunner().run(suite).wasSuccessful() and not blocked)
 print(json.dumps(dict(import_encoder_ms=cold, index_init_ms=setup, build_ms=build, rows=results, embeddings=encoder.calls,
                       peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, network=blocked),
