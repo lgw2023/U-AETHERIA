@@ -26,7 +26,7 @@ def donor(path, shape):
     return premultiply(unpremultiply(tile)).astype("f")
 
 
-N = 112
+N = 72  # 936 triangles within the unchanged R21 limit
 
 
 def rings(tex, centre, offset):

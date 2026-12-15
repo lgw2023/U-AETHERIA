@@ -1046,11 +1046,18 @@ class Interactive(Companion):
             self.typing_since = None
         elif getattr(self, "typing_since", None) is None:
             self.typing_since = msg["time"]
+        if attention:
+            self.focus_began = None
+        elif msg.get("focused") and not getattr(self, "had_focus", False):
+            self.focus_began = msg["time"]
+        self.had_focus = msg.get("focused")
+        orient = (self.had_focus and getattr(self, "focus_began", None) is not None
+                  and msg["time"] - self.focus_began < 850)
         self.motion.pause_age = msg.get("pauseAge") or 0
         self.motion.drafting = bool(attention)
         self.motion.gentle = os.getenv("QG_ATTENTION") == "A"
         self.motion.watching = bool(valid and (attention or host.encoding or
-            (msg.get("focused") and not b.playback) or self.motion.label() == "Attention"))
+            (orient and not b.playback) or self.motion.label() == "Attention"))
         if event or cue or not valid:
             host.attending = host.nod = False
         elif attention and msg["time"] - self.typing_since >= 520 and not host.attending and not self.motion.clip:

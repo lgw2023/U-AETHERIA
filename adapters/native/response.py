@@ -134,11 +134,11 @@ class Response:
         mix("gaze", gaze * (1-ready) + (-.14 + .09*breath)*ready)
         mix("up", .18*ready + .18*sustain)
         mix("look", -.36*ready + roll*5)
-        mix("tilt", roll*(1-ready) + .012*ready + .006*sin(self.age*1.64))
-        mix("nod", pitch*(1-ready) + accent - ready*(.51+.05*breath))
+        mix("tilt", roll*(1-ready) - .024*ready + .006*sin(self.age*1.64))
+        mix("nod", pitch*(1-ready) + accent - ready*(.62+.06*breath))
         mix("breath", min(1, .55*v["breath"]+.32*ready+.22*sustain+.08*(1+breath)))
         mix("blink", max(v["blink"], lid * (1-.58*ready)))
-        v["face"] = [a+(b+(.28*ready if i<2 else 0)-a)*weight
+        v["face"] = [a+(b+(.38*ready if i<2 else 0)-a)*weight
                      for i,(a,b) in enumerate(zip(v["face"],face))]
         v["face"][:2] = [min(1,x) for x in v["face"][:2]]
         if "mouth" in v:
