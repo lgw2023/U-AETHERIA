@@ -68,3 +68,12 @@ absence. Keep the inner verb and ordered participants when resolving a
 reason. Test kinship, namesakes and object fronting on the second library
 after freezing the selector. All cases are authored locally. No routing
 into conversation, persistent memory or delivery.
+
+### A79 isolated comparison
+
+Resolve the patient and the inner predicate before comparing the full
+reason for missing an event. A causal question can change word order
+without reversing participants. Retrieval of the original explanation
+does not establish completion of the inner action. The pottery cases
+were used in development. The play reading set was written after freezing
+the selector. Both are synthetic and use the same offline harness.

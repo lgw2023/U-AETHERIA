@@ -135,19 +135,29 @@ def direct_chain(query, reason, occasion):
     event = re.search(r'哪一?[次场回]([一-鿿]{2,12})$', question)
     if not event or event[1] != occasion or not _ABSENCE.search(question):
         return None
-    # Project only an explicit obligation from the earlier clause.
-    # A later absence cannot establish fulfilment of the inner action.
-    # Do not apply this transformation to voluntary or completed actions.
-    statement = statement.removeprefix('我')
-    phase = re.fullmatch(r'(?:原本|本来)(?:需要|要|得)([一-鿿]+)', statement)
-    if phase:
-        if not question.startswith(('后来', '结果')):
-            return False
-        statement = phase[1]
-        question = question[2:]
-        event = re.search(r'哪一?[次场回]([一-鿿]{2,12})$', question)
-    if question[:event.start()] not in ('所以没去的是', '没去的是', '耽搁了', '错过了'):
+    # The causal question can topicalize its inner object, independently
+    # of how the subsequent absence is worded. Reconstruct the predicate
+    # before comparing it, preserving every participant and result.
+    link = question[:event.start()]
+    for prefix in ('结果', '后来'):
+        link = link.removeprefix(prefix)
+    if link not in ('所以没去的是', '没去的是', '耽搁了', '错过了', '错过的是'):
         return False
+    front = re.fullmatch(r'([一-鿿]{2,6})(是|被)我([一-鿿]{3,12})', statement)
+    if front:
+        patient, marker, predicate = front.groups()
+        if marker == '是':
+            if not predicate.endswith('的'):
+                return False
+            predicate = predicate[:-1]
+        if reason.count(patient) != 1:
+            return False
+        statement = predicate + patient
+    else:
+        statement = statement.removeprefix('我')
+        phase = re.fullmatch(r'(?:原本|本来)(?:需要|要|得)([一-鿿]+)', statement)
+        if phase:
+            statement = phase[1]
     if not _ACTION.match(statement) or re.search(r'没|不|未|或|也许|可能|如果', statement):
         return False
     if statement == reason:
@@ -172,21 +182,8 @@ def cause_binding(query, reason, occasion):
     reverse = re.search(r'哪一?[次场回]([^是，,。？?]{2,12})(?:[?？。]|$)', query)
     if reverse and not occasion.endswith(reverse[1]):
         return False
-    # A fronted patient is bound by the source remainder, not by a list
-    # of names or verbs. Unsupported morphology stays inconclusive.
     planned = reason.startswith(('需要', '得', '要'))
     reason = re.sub(r'^(?:需要|得|要)', '', reason)
-    front = re.fullmatch(r'([一-鿿]{2,6})(是|被)我([一-鿿]{3,12})[，,](?:耽搁|错过)了?哪一?[次场回][一-鿿]{2,12}[？?]?', query)
-    if front:
-        patient, marker, predicate = front.groups()
-        if marker == '是':
-            if not predicate.endswith('的'):
-                return False
-            predicate = predicate[:-1]
-        # Keep resultative complements. Removing one could turn a
-        # different action or phase into a false match.
-        return (predicate + patient == reason and reason.count(patient) == 1
-                and not re.search(r'不|没|未|或|也许', reason))
     if not planned and query.removeprefix('我').startswith(('原本', '本来')):
         return False
     bound = direct_chain(query, reason, occasion)
