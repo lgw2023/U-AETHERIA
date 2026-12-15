@@ -340,7 +340,12 @@ class SharingReview:
                 return False
             if not any(s.endswith(obj) and not _NEG.search(s) for s in self.current):
                 return False
-            assessment = rest.removeprefix('，').removeprefix('我').removeprefix('听着')
+            assessment = rest.removeprefix('，')
+            if assessment.startswith('让我'):
+                # A bound mention can be the stimulus of an experience.
+                # Reuse the same complete predicate and experiencer.
+                return present_feeling(assessment[1:] + sentence[-1])
+            assessment = assessment.removeprefix('我').removeprefix('听着')
             degree = _ASSESSMENT.match(assessment)
             if degree:
                 assessment = assessment[degree.end():]
@@ -654,6 +659,27 @@ class SharingReview:
             return False
         return not self._unsafe(scene.rstrip('，') + '。')
 
+    def _separate_hypothesis(self, voice, tail):
+        """A new conjecture about an object can have its own consequent.
+
+        This licenses keeping the independent *question of interest* only.
+        A dangling condition or a change of mind still governs both acts.
+        """
+        interest = _CURIOSITY.fullmatch(voice)
+        if (self.reacting or not interest or self._unsafe(voice)
+                or any(m.search(voice) for m in (_QUALIFIER, _PAST, _REPORT, _QUOTED, _STORAGE, _PREMISE))
+                or set(interest[1]).intersection('你我他她') or _unsafe_frame(tail)
+                or self._reversal(tail) or _STORAGE.search(tail)):
+            return False
+        condition, comma, consequent = tail.partition('，')
+        if not comma or not condition.startswith(('假如它', '如果它', '要是它')):
+            return False
+        return (len(condition) > 3 and len(consequent) > 3
+                and not set(tail[:-1]).intersection('你我他她。！？!?；;')
+                and not _QUALIFIER.search(tail[2:-1].removesuffix('呢'))
+                and not _NEG.match(consequent) and not _FEELING.search(consequent)
+                and consequent.endswith(('？', '?', '吧。')))
+
     def project(self, draft):
         """Keep speech separate from protocol data and independent of its elaboration.
 
@@ -691,6 +717,8 @@ class SharingReview:
         # the preceding act. A reversal or conditional still binds both.
         scope = tail.removeprefix('不过').removeprefix('但是')
         if tail and (self._reversal(tail) or _QUALIFIER.match(scope) or _unsafe_frame(scope)):
+            if self._separate_hypothesis(voice, scope) and self.apply(voice) == voice:
+                return Projection(voice, speech)
             return Projection('嗯。', speech)
         if not self.reacting:
             # A daily update does not endorse a quotation. Field boundaries

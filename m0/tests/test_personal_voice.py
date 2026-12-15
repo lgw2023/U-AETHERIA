@@ -107,3 +107,23 @@ class PersonalVoiceTests(unittest.TestCase):
         self.assertNotEqual(p.apply(draft.replace('欣赏', '赞同')), draft.replace('欣赏', '赞同'))
         self.assertNotEqual(plan_review(q, dict(turns=[])).apply(draft), draft)
         self.assertNotIn('记住了', p.apply(draft + '我会记住了。'))
+
+    def test_bound_stimulus_and_experiencer_are_separate(self):
+        p = plan_review('夏天那场书展，我想去，是因为想找旧杂志。', dict(turns=[]))
+        for subject in ('旧杂志这个说法', '找旧杂志这个念头'):
+            v = subject + '让我有点好奇。'
+            self.assertEqual(p.apply(json.dumps(dict(voice=v, continuation='你找到了。'))), v)
+        for v in ('旧杂志这个说法让你好奇。', '花瓶这个说法让我兴奋。', '旧杂志这个说法让我看到了你。'):
+            self.assertNotIn(v, p.apply(v))
+        for v in ('我心里有点热乎乎的。', '我心里轻飘飘的。', '我心里暖暖的。'):
+            self.assertTrue(duet()(v).startswith(v))
+            for bad in (v.replace('我', '你'), v.replace('心里', '手里'), v[:-1] + '，你肯定也一样。'):
+                self.assertNotIn(bad, duet()(bad))
+
+    def test_following_hypothesis_needs_its_own_subject_and_consequent(self):
+        p = plan_review('今天我买了一只杯子。', dict(turns=[]))
+        v = '我好奇它会是什么样子。'
+        for tail in ('假如它会飞，它会飞向哪里呢？', '要是它能唱歌，第一句会唱什么呢？'):
+            self.assertEqual(p.apply(json.dumps(dict(voice=v, continuation=tail))), v)
+        for tail in ('如果它会飞。', '要是你也好奇，我才好奇。', '如果它在，才怪。', '假如它会飞，我收回刚才的话。'):
+            self.assertNotIn(v, p.apply(json.dumps(dict(voice=v, continuation=tail))))

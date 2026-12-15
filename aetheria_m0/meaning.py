@@ -190,7 +190,7 @@ def praise_object(question, previous):
         return ''
     lead = question[:quote.start()]
     rest = question[quote.end():]
-    sentence = re.split('[。！!?？；]', rest, 1)[0]
+    sentence = re.split('[。！!?？；]', rest, maxsplit=1)[0]
     if rest[len(sentence):].startswith(('?', '？')):
         return ''
     if lead:
@@ -259,7 +259,14 @@ def present_feeling(sentence, praise=''):
         return True
     if inner:
         change = _remove_one(state, ('一下子', '悄悄', '轻轻'))
-        return change.removesuffix('了一下').removesuffix('了') in ('亮', '暖', '轻', '软', '酸', '热', '松')
+        # Inner sensations can be a change of state or a reduplicated
+        # quality (AA / ABB). Require the mental locus and an entire
+        # predicate, never a following event, actor or reported clause.
+        roots = ('亮', '暖', '轻', '软', '酸', '热', '松')
+        quality = change.removesuffix('的')
+        if len(quality) in (2, 3) and quality[-1] == quality[-2]:
+            return quality[0] in roots and quality[-1] in (*roots, '乎', '飘', '洋', '绵', '滋', '融', '腾', '堂', '酥')
+        return change.removesuffix('了一下').removesuffix('了') in roots
     return False
 
 
