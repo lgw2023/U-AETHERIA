@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import re
 
+from .speech import focus
+
 
 _CHALLENGE = re.compile(
     r'你(?:刚才|刚刚|上(?:一)?[句轮条]|方才|之前).{0,12}(?:说|讲|提|写|回|原话|意思|认定|断定|觉得|怎么)|'
@@ -68,8 +70,13 @@ def resumed_sharing(text):
             and bool(_SHARE.search(text)))
 
 
+_SPEAKER = re.compile(
+    r'(?:^|[，,。！？；;])([你我他她])(?:刚才|刚刚|上一?[轮句条]|当时)?(?:确实|真的|只|只是|并)?'
+    r'(?:没(?:有)?|不曾|有)?(?:这么|这样)?(?:说|讲|提到|写)(?!错)')
+
+
 def disputed(text):
-    return (len(text) <= 420 and not resumed_sharing(text) and bool(_CHALLENGE.search(text))
+    return (len(text) <= 420 and not resumed_sharing(text) and bool(_CHALLENGE.search(text) or focus(text))
             and not re.search(r'帮我|翻译|写一段|假如|假设', text)
             and ('我没说' not in text or bool(re.search(r'[？?]|你(?:刚才|上句)', text))))
 
@@ -79,6 +86,7 @@ class WordingReview:
     previous: str
     owner: tuple[str, ...]
     question: str
+    subject: str | None
 
     def _answer_before_implication(self, draft):
         # Keep a standalone answer only when both sides of the contrast
@@ -101,12 +109,31 @@ class WordingReview:
         return self.fallback()
 
     def fallback(self):
+        if self.subject in ('user', 'third', 'unknown'):
+            return '我不确定当时的原话。'
         if self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
             return f'我上一条说的是「{self.previous}」'
         return '我不确定当时的原话。'
 
     def apply(self, draft):
-        if not self.previous:
+        # In the reply, first and second person swap. A leading denial
+        # about the wrong speaker is still an error, even if literally true.
+        if self.subject:
+            reports = list(_SPEAKER.finditer(_QUOTED.sub('…', draft)))
+            report = reports[0] if len(reports) == 1 else None
+            if report:
+                actor = {'你': 'user', '我': 'assistant', '他': 'third', '她': 'third'}[report[1]]
+                if actor != self.subject and not _UNCERTAIN.search(draft[:report.start()]):
+                    if not (self.subject == 'user' and actor == 'assistant'
+                            and _ADMISSION.search(draft) and _QUOTED.search(draft)):
+                        return self.fallback()
+        if self.subject == 'user' and self.owner:
+            # Preserve a directly responsive negative before an unrelated
+            # self-explanation. Never split a qualification or reversal.
+            lead, sep, rest = draft.partition('；')
+            if sep and rest.startswith(('我上一', '我刚才')) and _SPEAKER.search(lead):
+                draft = lead + '。'
+        if not self.previous and not (self.subject in ('user', 'third') and self.owner):
             # An uncertain coda cannot license an assertion in another clause.
             clause = draft.strip().rstrip('。！!')
             if (_UNCERTAIN.search(clause) and not _BOUNDARY.search(clause)
@@ -158,7 +185,7 @@ def wording_review(archive, question):
     replies = [e['text'] for e in entries if e['role'] == 'assistant']
     owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
     owner += tuple(m['content'] for m in archive.get('memory', ()))
-    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question)
+    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, focus(question))
 
 
 # Approval of a phrase is not assent to the proposition it expresses.
@@ -196,4 +223,15 @@ def approved_wording(text, turns):
 
 
 def conflicting_quote(draft, endorsed):
-    return any(m[m.lastindex] != endorsed for m in _QUOTED.finditer(draft))
+    # A shorter contiguous mention can refer back to the approved words,
+    # but dropping negation or another qualifier can invert their meaning.
+    for match in _QUOTED.finditer(draft):
+        words = match[match.lastindex]
+        if words == endorsed:
+            continue
+        if not endorsed or len(words) < 2 or endorsed.count(words) != 1:
+            return True
+        before, after = endorsed.split(words)
+        if _SCOPE.search(before + after) or _QUALIFIER.search(before + after):
+            return True
+    return False

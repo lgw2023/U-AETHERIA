@@ -22,7 +22,8 @@ class WordingTests(unittest.TestCase):
                 answer = plan.apply(draft)
                 self.assertNotIn('熬了三天', answer)
                 self.assertNotIn('一直在调', answer)
-                self.assertIn(previous, answer)
+                self.assertNotIn(previous, answer)  # The question asks about the user.
+                self.assertIn("不确定", answer)
 
     def test_qualification_survives_even_inside_literal_substrings(self):
         for prior in ('没说你签了。', '可能你签了。', '你签了吗？', '我想知道你签了没有。'):

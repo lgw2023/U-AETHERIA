@@ -16,7 +16,7 @@ _RESPONSE = re.compile(
 _DURATION = re.compile(r'[零〇半一二两三四五六七八九十百千0-9]+(?:个)?(?:小时|分钟|个月|星期|礼拜|天|晚|周|月|年)')
 _STORAGE = re.compile(
     r'(?:我(?:已经|会|可|都|替你|帮你|刚才|就|给你|一直|永远)*|已经(?:帮你|替你|给你)?)'
-    r'(?:记(?:下来|下|住|好了)|保存|存好|存下|记录|写进|放进记忆)|我会(?:一直|永远)?记得')
+    r'(?:记(?:下来|下|住|好了)|保存|更正|停止使用|删除|撤回|存好|存下|记录|写进|放进记忆)|我会(?:一直|永远)?记得')
 _PROPERTY = re.compile(r'(?:是|用)?([一-鿿]{2,5})(?:做|制)?的$')
 _ASSESSMENT = re.compile(r'^(?:倒是|确实|肯定|还|可)?(?:比|挺|特别|蛮|很|真够|相当)')
 
@@ -117,6 +117,7 @@ class SharingReview:
     previous: tuple[str, ...]
     reacting: bool = False
     endorsed: str | None = None
+    personal: tuple[str, ...] = ()
 
     def _response(self, sentence):
         if not self.reacting or not _ENDORSEMENT.search(sentence):
@@ -125,7 +126,18 @@ class SharingReview:
         # break. Keep qualifications within the scope of their clause.
         head = re.split(r'——|[，,](?=我)', sentence, maxsplit=1)[0].strip()
         match = _RESPONSE.fullmatch(head)
-        if not match or not self.endorsed:
+        if not self.endorsed:
+            return None
+        if not match:
+            # A deictic topic plus an independent first-person evaluation.
+            # Require a complete statement, not an unqualified clause cut
+            # out of a longer hypothetical.
+            if re.fullmatch(_ENDORSEMENT.pattern + _WORDING, head):
+                _, _, opinion = sentence.partition('，')
+                if (_SELF.match(opinion) and not _STORAGE.search(opinion)
+                        and not _ENDORSEMENT.search(opinion) and not self._unsafe(opinion)
+                        and not re.search(r'你|他|她|如果|才怪|因为|所以|其实不|但是|[？?]', opinion)):
+                    return sentence
             return None
         quote = match['quote']
         if not quote or quote[1:-1] == self.endorsed:
@@ -161,9 +173,12 @@ class SharingReview:
         claim = clause.rstrip('。！？!?了呢啊吧呀').removeprefix('你')
         if not self.reacting and not re.search(r'只|才|就|用|剩|实际|真正|一共|都在|连续|花|整整', claim):
             return False
-        return not any(claim in src and not _NEG.search(src)
+        # Never match a substring inside someone else's action, or
+        # reuse the half of a correction the speaker has disowned.
+        candidates = self.personal if clause.startswith('你') else self.current
+        return not any(claim == src.rstrip('了呢啊吧呀') and not _NEG.search(src)
                        and not re.search(r'打算|准备|计划|可能|想要|将要|本来|原定', src)
-                       for src in self.current)
+                       for src in candidates)
 
     def _unsafe(self, sentence):
         # Generating chat text cannot issue a memory receipt.
@@ -387,7 +402,11 @@ def sharing_statement(text):
 
 def sharing_review(text, archive):
     if feedback(text):
-        return SharingReview(tuple(_parts(text)), (), True, approved_wording(text, archive.get('turns', ())))
+        latest = _REPAIR.split(text)[-1]
+        personal = tuple(part for clause in _SEPARATOR.split(latest) if clause.startswith('我')
+                         for part in _parts(clause))
+        return SharingReview(tuple(_parts(latest)), (), True,
+                             approved_wording(text, archive.get('turns', ())), personal)
     if not text or len(text) > 150:
         return None
     if resumed_sharing(text) and not _SKIP.search(text):
