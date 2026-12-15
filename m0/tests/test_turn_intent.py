@@ -124,3 +124,18 @@ class IntentTest(unittest.TestCase):
         self.assertNotIn(lead, deliver(lead, '你们已经去过了。'))
         for bad in ('你说过“假的”。', '我说过已经去过。', '没说。', '我已经保存了。', '你只说了，'):
             self.assertNotIn(bad, deliver(bad))
+
+    def test_affect_is_not_a_license_for_a_second_unattested_quote(self):
+        p = plan_review('我很喜欢你说的“月光”。', history('像月光。'))
+        bad = '你喜欢我说的“太阳”。'
+        self.assertEqual(p.apply('我挺高兴。' + bad), '我挺高兴。')
+        for lead in ('如果我挺高兴。', '你说我挺高兴。', '我挺高兴。才怪。',
+                     '我挺高兴。其实不。', '那时候我挺高兴。'):
+            self.assertNotIn('高兴', p.apply(lead + bad))
+
+    def test_sympathy_uses_a_current_milestone(self):
+        line = '听到修好了，我有点替你松口气。'
+        p = plan_review('我今天把台灯修好了。', history())
+        self.assertEqual(p.apply(line), line)
+        for s in ('我今天还没修好。', '我今天打算修好了再说。'):
+            self.assertNotIn('听到修好了', plan_review(s, history()).apply(line))

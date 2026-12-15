@@ -83,7 +83,7 @@ _OBSERVED = re.compile(r'(?:[看望瞥瞧]一眼|[看望瞥瞧]了?看)(?:那|�
 _DEGREE_GUESS = re.compile(r'(?:应该|想必|大概|肯定|估计|一定|多半)(?:也|会|还|都)?(?:挺|蛮|特别|很|有点|相当)')
 _SCENE = re.compile(r'(?:应该|多半|大概|肯定|一定|估计|说不定)(?:还|会|就|已经|也)?(?:有人|没人|有很多|有不少|有一群|在那)')
 _WHEN = re.compile(r'(?:你)?(.{2,16}?)(?:那里|那儿|这里|这儿)?(?:的时候|那会儿)(.+[？?])')
-_SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺)?替你(?:开心|高兴|骄傲|难过|松了?(?:一|半)?口气)[啊呀。！!]*')
+_SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺|有点)?替你(?:开心|高兴|骄傲|难过|松了?(?:一|半)?口气)[啊呀。！!]*')
 
 
 def _neutral_question(clause):
@@ -245,6 +245,16 @@ class SharingReview:
         # Generating chat text cannot issue a memory receipt.
         if _STORAGE.search(sentence):
             return True
+        # A reaction to a completed milestone is a first-person statement.
+        # Bind its complement to the present utterance, not an older event.
+        lead, sep, reaction = sentence.partition('，')
+        if sep and _SYMPATHY.fullmatch(reaction) and lead.startswith('听到'):
+            milestone = lead[2:]
+            if (len(milestone) >= 2 and milestone.endswith('了')
+                    and any(c.endswith(milestone) and not _NEG.search(c)
+                            and not _SCOPE_EVENT.search(c) and not _UNRELIABLE.search(c)
+                            for c in self.current)):
+                return False
         # Hearing the wording is a reaction to text, not to a physical sound.
         quoted = _QUOTED_REACTION.fullmatch(sentence.strip())
         if quoted and any(quoted[1] in src for src in self.current):
@@ -410,12 +420,31 @@ class SharingReview:
                          or bool(anchor and any(anchor in s for s in self.current)))
         return head + sentence.strip()[-1] if supported else None
 
+    def _independent_affect(self, draft):
+        """An optional continuation cannot authorize or supply the reaction.
+
+        Take a complete first-person predicate only at the outer opening.
+        Its tense, polarity and speaker must stand without the continuation.
+        Never extract feelings from a quotation or a dependent subject.
+        """
+        if _QUALIFIER.search(draft) or _NEG.search(draft) or _PAST.search(draft):
+            return None
+        first, sep, rest = draft.partition('。')
+        if not sep or not rest or not first.startswith('我'):
+            return None
+        voice = first + sep
+        if self._unsafe(voice) or _QUOTED.search(voice):
+            return None
+        if _SYMPATHY.fullmatch(voice) or self._reaction(voice) == voice:
+            return voice
+        return None
+
     def apply(self, draft):
         # A deictic response is ambiguous if the draft has introduced
         # a different quote. Never use that quote to anchor the next line.
         if self.reacting and conflicting_quote(draft, self.endorsed):
             if _ENDORSEMENT.search(draft) or re.search(r'我(?:刚才)?说的|是我(?:说|写)', draft):
-                return '嗯。'
+                return self._independent_affect(draft) or '嗯。'
         # An indirect polar question expresses curiosity without claiming
         # an outcome. Keep it on its own when the user appreciates a question.
         if self.endorsed:

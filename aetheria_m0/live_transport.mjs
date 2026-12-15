@@ -263,8 +263,9 @@ export function conversationInstructions(archive, text = '', structured = false,
   const delivery = prior && guidance?.delivery
   const fact = delivery === 'shortened' ? '上一条发出时被系统缩短了。'
     : delivery === 'original' ? '上一条照原样发出。' : '不知道上一条发送时有无变动。'
-  return prompt + '历史里的助手话仅代表发出的文字。' + fact
-    + '仅在问及那次回复的经过时才用此事实。动机和原因未知，别从语气、长短猜心理，也不能还原其他内容。可接着谈此刻的想法。'
+  if (!prior) return prompt + '无从确认前一次交付经过和动机，别猜。'
+  return prompt + fact
+    + '仅被问及上一条怎么回复时，先看紧邻的用户原话有无明确要求，结合上述交付事实简短回应。不能倒推动机、还原其他内容或猜原因。不主动谈机制。'
 }
 
 function instructions(archive, text, structured, guidance) {
@@ -323,6 +324,12 @@ function instructions(archive, text, structured, guidance) {
     return chat + evidence
       + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
       + '先用一句完整的第一人称短句回应此刻的感受、偏好或好奇，不夹引语或对对方的解读。若还有想象或不同意见，另起一段独立说，别补现实细节。喜欢措辞未必赞同判断。不检讨或例行追问。'
+  }
+  if (structured && !guidance?.mode && !archive.memory?.length && !archive.persona?.length &&
+      !listening && !controlsRequested && !checkOutcome && !challenged && text.length <= 150 &&
+      /你更|你会选|你喜欢|换你选/u.test(text) && !/以前|之前|还记|上次|那次|记忆|承诺|约定|打扰/u.test(text)) {
+    return chat + evidence + personalVoice
+      + '直接说自己的偏好，可以不同意。用一两句聊天，不列分析。想象和事实分开，不替人加经历、感受或决定。计划不是结果，转述保留主体。'
   }
   if (guidance?.mode === 'share' && sharing && !controlsRequested && !checkOutcome && !challenged) {
     return chat + evidence
