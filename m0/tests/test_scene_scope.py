@@ -67,3 +67,13 @@ class SceneTests(unittest.TestCase):
                              ('我也挑蓝的杯子',False), ('朋友说我也挑蓝的',False)]:
             p = plan_review('今天我去了商场。'+first+'。', dict(turns=[]))
             self.assertEqual(p.apply(speech(v,'你肯定已经回家了。'))==v,valid)
+
+    def test_teller_and_addressee_do_not_share_a_past(self):
+        a, b = '“她拿起我，我差点飞了。”', '“我也想知道飞起来是什么感觉。”'
+        q = '我喜欢“雪”。让两枚邮票聊两句吧。'
+        p = plan_review(q, self.scene)
+        self.assertEqual(p.apply(speech(a,b)), a+b)
+        for line in ('“她拿起你，你差点飞了。”', '“我看见她了。”', '“我会记住她。”'):
+            self.assertNotIn(b, p.apply(speech(line,b)))
+        real = plan_review(q, history('她挑了邮票。','雪很美。'))
+        self.assertNotIn(b, real.apply(speech(a,b)))

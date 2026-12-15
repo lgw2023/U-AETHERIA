@@ -165,14 +165,23 @@ class SharingReview:
         out of scope even inside balanced quotes.
         """
         line = act.text[1:-1]
+        # Within a character's own narrative, the experiencer is
+        # fictional. A third person may be introduced there only if
+        # they cannot resolve to a participant of the admitted scene.
+        narrative = ('我' in line and '你' not in line and not any(
+            set(source).intersection('他她') for source in self.scene))
         if (not 1 < len(line) <= 96 or not line.endswith(('。', '！', '？', '!', '?'))
-                or outside_quotes(line) != line or set(line).intersection('他她')
+                or outside_quotes(line) != line or (not narrative and set(line).intersection('他她'))
                 or any(m.search(line) for m in (_REPORT, _HABIT, _DURATION, _STORAGE))
                 or any(x in line for x in ('昨天', '亲眼', '亲耳', '刚才', '已经', '肯定', '一定',
-                                           '用户', '记得', '说过', '知道', '收到'))):
+                                           '用户', '记得', '说过', '收到'))):
             return False
+        if (not set(line).intersection('他她') and self._valid_line(line, exchange=True)):
+            return True
         for clause in _SEPARATOR.split(line):
-            if _PAST.search(clause.replace('一直', '')):
+            if not narrative and _PAST.search(clause.replace('一直', '')):
+                return False
+            if '知道' in clause and '想知道' not in clause:
                 return False
             subject, listener, rest = clause.partition('你')
             if listener:
@@ -182,6 +191,11 @@ class SharingReview:
                 if _FEELING.search(rest) or '过' in rest:
                     return False
             for detail in _DETAIL.finditer(clause):
+                # An invented event within a narrative can involve
+                # movement, but never serve as sensory evidence.
+                if narrative and not detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意', '感受',
+                                                         '尝', '瞧', '打量', '盯', '想起', '回想')):
+                    continue
                 # Mere possibility, fear and purpose are not perception.
                 prefix = clause[:detail.start()]
                 recipient = prefix.partition('让')[2]
@@ -956,8 +970,9 @@ class SharingReview:
             return None
         if self.dialogue:
             script = self.play.actors(voice, tail, _QUOTED)
-            if script and not any(x in voice + tail for x in _MEMORY_VERBS) and all(
-                    self._valid_line(a.text[1:-1], exchange=True) or self._character(a) for a in script):
+            if script:
+                if any(x in voice + tail for x in _MEMORY_VERBS) or not all(map(self._character, script)):
+                    return None
                 return ''.join(a.text for a in script)
         if self.dialogue and tail:
             # The invitation selects the fictional scope. Both role slots
