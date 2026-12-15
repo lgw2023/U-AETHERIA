@@ -4,7 +4,7 @@ from typing import Literal
 import re
 
 from .utterance import Projection, fields
-from .progress_event import visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
+from .progress_event import lookup, visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
 from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, quoted_attitude, wording_review
 from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
@@ -240,6 +240,31 @@ class DeliveryReview:
         return kept or '我没有操作记忆。'
 
 
+@dataclass(frozen=True)
+class OpenOccasion:
+    """An empty view cannot establish what the other person never said."""
+    topic: str
+
+    def apply(self, draft):
+        sentences = re.split(r'(?<=[。！？!?])', draft.strip())
+        # Resolve a question against the user's topic, not against a
+        # hidden list of candidates. Keep abstention and clarification
+        # independent, including when a denial precedes the question.
+        for sentence in sentences:
+            m = re.fullmatch(r'(?:你)?(?:能|方便)?(?:说|指|问)(?:的)?是?哪(?:一)?(?:次|场|回|件事)'
+                             r'(?P<topic>[一-鿿]*?)(?:呢|呀|吗)?[？?]', sentence)
+            if m and m['topic'] in ('', '的安排', self.topic):
+                return sentence
+        # Keep the original epistemic answer, without statements about
+        # whether the user ever mentioned something.
+        for clause in re.split('[，,。！!]', draft):
+            if _UNKNOWN.fullmatch(clause):
+                return clause + '。'
+            if re.fullmatch(r'我(?:不清楚|不知道|记不清|不确定|没记清)你(?:说|指|问)的是哪(?:一)?[次场回]', clause):
+                return clause + '。'
+        return '我不确定。'
+
+
 def plan_review(text, archive):
     phases = visible_phases(text, archive)
     if phases:
@@ -248,6 +273,11 @@ def plan_review(text, archive):
     single = visible_phases(text, archive, single=True)
     if single:
         return DeliveryReview(PhaseReview(single, (archive['memory'][0]['content'],), False, single=True))
+    if len(text) <= 150 and not any(archive.get(k) for k in ('turns', 'memory', 'persona')):
+        query = lookup(text)
+        if (query and query.field == 'occasion' and not query.season and not query.anchor
+                and query.phase in ('purpose', 'absence')):
+            return DeliveryReview(OpenOccasion(query.cue))
     check = _content_review(text, archive)
     if check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
         return DeliveryReview(check)

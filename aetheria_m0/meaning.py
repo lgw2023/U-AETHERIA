@@ -207,7 +207,7 @@ def praise_object(question, previous):
             if comment.endswith(suffix):
                 comment = comment[:-len(suffix)]
                 break
-        if _remove_one(comment, ('我特别', '我很', '真', '挺', '很', '我')) in (
+        if _remove_one(comment, ('我特别', '我很', '我好', '真', '挺', '很', '我')) in (
                 '好', '妙', '好听', '喜欢', '欣赏', '有意思'):
             return word
     return ''
@@ -254,7 +254,7 @@ def present_feeling(sentence, praise=''):
     if not body.startswith('我'):
         return False
     state = _remove_one(body[1:], ('现在', '此刻'))
-    state = _remove_one(state, ('听着', '听了', '读着'))
+    state = _remove_one(state, ('听着', '听了', '读着', '听得', '读得'))
     inner = state.startswith('心里')
     state = state.removeprefix('心里')
     if _AFFECT.fullmatch('我' + state.removesuffix('的')):

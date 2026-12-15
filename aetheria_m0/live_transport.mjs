@@ -259,8 +259,8 @@ function adjudicate(archive, targets, structured, reference) {
       /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
     return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
       + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
-      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清谁命名、谁转述、假设、提问和断言。有无据断言就只撤回多推的那一步，计划不证明结果。'
-      + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。'
+      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清谁命名、谁转述、假设、提问和断言。对方可以喜欢一个说法又质疑推断。有无据断言就只撤回多推的那一步，计划不证明结果。'
+      + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 以表达本身为主语直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。'
       + 'owner 只用你作主语简答对方此前有没有明说所问的事，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }
   // Only the text worker has the atomic projection/recovery path. Use
@@ -368,6 +368,10 @@ function instructions(archive, text, structured, guidance) {
     const subject = guidance.phase === 'purpose' ? '起初想去' : '后来没去'
     return chat + '只回答对方' + subject + '的原因。旧话里的我指对方。用因为开头，保留原话中原因的完整措辞和语气，只答一句，不复述问题。'
   }
+  if (structured && guidance?.mode === 'other' && !archive.turns.length &&
+      !archive.memory?.length && !controlsRequested && /(?:为什么|怎么)(?:想去|没去)/u.test(text)) {
+    return chat + '缺少明确前情时只问一句想确认的场次，不猜是哪件事，也不判断对方以前有没有提过。'
+  }
   const phases = guidance?.phases
   if (structured && !targets.length && guidance?.mode === 'phases' && !controlsRequested &&
       !archive.turns.length && !archive.persona?.length && Array.isArray(phases) &&
@@ -391,7 +395,7 @@ function instructions(archive, text, structured, guidance) {
       !/请|帮我|为什么|到底|我有说|你有说|建议|分析|翻译|打扰/u.test(text)) {
     if (structured && guidance?.dialogue === true) {
       return chat + evidence
-        + '对方想接着创作。只给 JSON {"voice":"","continuation":""}。voice 写一句戏里角色直接说的台词，用中文双引号括起来，标点在引号内。不要旁白、说明、回顾或现实判断。continuation 留空。'
+        + '对方想接着创作。只给 JSON {"voice":"","continuation":""}。voice 写一句戏里角色直接说的台词，用中文双引号括起来，标点在引号内。从角色的视角写，称呼放在台词内，不夹叙述或现实判断。continuation 留空。'
     }
     const i = guidance?.anchor
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
@@ -416,11 +420,11 @@ function instructions(archive, text, structured, guidance) {
       return chat + evidence
         + '对方在分享一件事的缘由，回应当下就好。只给 JSON {"voice":"","continuation":""}。'
         + 'voice 只写你此刻最想说的第一人称感受或好奇。第一个字是我，不用逗号，不复述对方，不猜对方的想法和行动。'
-        + '意愿和需要都不证明做过。此轮不展开，continuation 留空。'
+        + '意愿和需要都不证明做过。好奇可以直接说想了解的对象，不预设结果。有独立的想象可以填 continuation，用假想语气。'
     }
     if (structured) {
       return chat + evidence
-        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇。一句短句，句号收住。把背景和解释留给下一栏，别把对方的处境写进这一句。'
+        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇，好奇时带上具体对象。一句短句，句号收住。把背景和解释留给下一栏，别把对方的处境写进这一句。'
         + '想多说时才填 continuation，轻轻接一个明说的细节，别补情节。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
     }
     return chat + evidence

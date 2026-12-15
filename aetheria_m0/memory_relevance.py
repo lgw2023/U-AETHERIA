@@ -4,7 +4,7 @@ import re
 
 from . import named_event, narrative, progress_event, shared_scene, turn_privacy
 
-VERSION = "zh-topic-phrase-v28"
+VERSION = "zh-topic-phrase-v29"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -135,6 +135,23 @@ class RecallQuery:
         return max((20+len(word) for word in words if word in text), default=0)
 
 
+def current_preference(request):
+    """Resolve a current selection, including a comparison to a superseded
+    preference. A past value is never a search term or requested evidence.
+    Only a complete, unmodified domain noun can take the implicit owner.
+    """
+    selection = re.fullmatch(r"(?:现在|目前)(?:挑|选|点)(.+?)(?:应该|该)?按哪(?:个|种|一项)(?:偏好|喜好|口味)", request)
+    comparison = re.fullmatch(
+        r"(?:能|可以)把(?:上一次|上次)?(?:纠正|更正|改口)(?:前|之前)的(.+?)"
+        r"(?:当成|当作|作为)(?:现在|目前)的(?:偏好|喜好|口味)吗", request)
+    match = selection or comparison
+    if match:
+        domains = [k for k, (names, _) in CUES.items()
+                   if k.startswith('preference.') and match[1] in names.split()]
+        if len(domains) == 1:
+            return RecallQuery(tuple(domains), (), ())
+
+
 class LocalKeywordQuery:
     version = VERSION
 
@@ -150,6 +167,8 @@ class LocalKeywordQuery:
             return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
+        if current := current_preference(text.rstrip('？?')):
+            return current
         # A whole account of a handover may name "他们". Only these closed
         # forms can refer to the user's own arrangement before OTHER filters.
         if shared := narrative.continuation(text):

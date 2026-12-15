@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 
+from .expression import addresses_character, dialogue_parts, event_interest, event_response
 from .meaning import _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
 from .progress_event import MOTIVE, ABSENCE
@@ -131,6 +132,7 @@ class SharingReview:
     anchor: int | None = None
     single_quote: bool = False
     current_topic: str = ''
+    scene: tuple[str, ...] = ()
     occasion: bool = False
     goal: str = ''
     season: str = ''
@@ -155,21 +157,34 @@ class SharingReview:
         Even in a play, the system cannot confirm a memory action,
         describe a prior observation or assert the listener's state.
         """
-        quoted = _QUOTED.match(voice)
-        if not self.dialogue or not quoted:
+        parts = dialogue_parts(voice, _QUOTED, self.scene)
+        if not self.dialogue or not parts:
             return None
-        line = quoted[quoted.lastindex]
-        rest = voice[quoted.end():] + tail
+        rest = voice[parts[-1].end():] + tail
+        if (self._reversal(voice + tail) or _unsafe_frame(rest) or _QUALIFIER.match(rest)
+                or _NEG.match(rest) or any(not self._valid_line(q[q.lastindex]) for q in parts)):
+            return None
+        return ''.join(q[0] for q in parts)
+
+    def _valid_line(self, line):
+        if not line:
+            return None
         if (not 1 < len(line) <= 64 or not line.endswith(('。', '！', '？', '!', '?'))
-                or outside_quotes(line) != line or self._reversal(rest) or _unsafe_frame(rest)
-                or _QUALIFIER.match(rest) or _NEG.match(rest)
+                or outside_quotes(line) != line
                 or any(check.search(line) for check in
                        (_STORAGE, _PAST, _REPORT, _HABIT, _CAUSE, _RESULT, _DURATION))
                 or any(word in line for word in ('亲眼', '亲耳', '昨天', '刚才', '已经', '肯定', '一定'))
-                or any(not self._dialogue_role(clause) for clause in _SEPARATOR.split(line))
                 or (_FEELING.search(line) and '你' in line)):
             return None
-        return quoted[0]
+        for sentence in _END.findall(line):
+            if any(addresses_character(sentence, source) for source in self.scene):
+                if (_DETAIL.search(sentence.partition('，')[0]) or _PAST.search(sentence)
+                        or any(w in sentence for w in ('看见', '看到', '听见', '听到', '记得'))):
+                    return False
+                continue
+            if not all(self._dialogue_role(c) for c in _SEPARATOR.split(sentence)):
+                return False
+        return True
 
     @staticmethod
     def _dialogue_role(clause):
@@ -860,6 +875,12 @@ class SharingReview:
             return Projection('嗯。')
         voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
         speech = voice + tail
+        if self.occasion and self.current and not tail and event_interest(voice, self.current[0]):
+            return Projection(voice, speech)
+        if (self.dialogue and not tail and len(voice) <= 160 and not set(voice).intersection('{}[]`')
+                and len(list(_QUOTED.finditer(voice))) == 2
+                and (lines := self._line(voice, tail))):
+            return Projection(lines, speech)
         # A missing final stop is not permission to pass through a broken
         # field. A separately complete attitude is still auditable.
         if (not tail and len(voice) <= 120 and not any(c in voice for c in '{}[]`：:')
@@ -970,6 +991,11 @@ class SharingReview:
         if not dropped:
             return draft
         result = ''.join(kept).strip()
+        if (not result and self.occasion and self.current and not self._reversal(draft)
+                and not _unsafe_frame(draft) and not _QUALIFIER.search(draft)
+                and (act := event_response(draft, self.current[0], self.goal))):
+            if act.mode != 'evaluation' or self._opinion(act.text.partition('，')[2][4:-1]):
+                return act.text
         if result.endswith(('；', ';')):
             result = result[:-1] + '。'
         return result or '嗯。'
@@ -1030,7 +1056,8 @@ def sharing_review(text, archive):
         return SharingReview(tuple(_parts(latest)), (), True, ref[1] if ref else None,
                              personal, last_reply, ref[0] if ref else None,
                              single_quote=len(list(_QUOTED.finditer(text))) == 1,
-                             current_topic=outside_quotes(text))
+                             current_topic=outside_quotes(text),
+                             scene=tuple(e['text'] for turn in turns[-2:] for e in turn['entries']))
     if not text or len(text) > 150:
         return None
     motive = MOTIVE.fullmatch(text)

@@ -1,0 +1,136 @@
+"""Constituents of an expressive reply, grounded only in visible text."""
+from dataclasses import dataclass
+import re
+
+from .meaning import present_feeling, _FEELING
+from .speech import outside_quotes
+
+
+@dataclass(frozen=True)
+class Act:
+    text: str
+    speaker: str
+    target: str
+    mode: str
+    evidence: str
+
+
+def reaction(voice, praise, explanation, owner, question, qualifier):
+    """Scope negation to its predicate. A denied implication is compatible
+    with liking a compliment. A denial of the feeling itself is not.
+    """
+    if not voice or not praise or not present_feeling(voice, praise):
+        return None
+    if qualifier.search(owner) or not outside_quotes(explanation):
+        return None
+    for clause in re.split('[，,。；;！!]', outside_quotes(explanation)):
+        if not qualifier.search(clause):
+            continue
+        # Demand a closed propositional complement in a different domain.
+        relation = next((x for x in ('并不表示', '并不意味着', '并不代表', '并不等于')
+                         if clause.startswith(x)), None)
+        if not relation:
+            return None
+        proposition = clause[len(relation):]
+        if (not proposition or qualifier.search(proposition) or '我' in proposition or _FEELING.search(proposition)
+                or any(x in proposition for x in ('心情', '感受', '反应', '心里', '真的', '才怪'))):
+            return None
+        if not any(proposition[i:i+2] in explanation.split(relation, 1)[0] + owner + outside_quotes(question)
+                   for i in range(len(proposition) - 1)):
+            return None
+    return Act(voice, 'assistant', 'praise', 'experience', praise)
+
+
+def event_interest(text, occasion):
+    """Accept an indirect open question only if its entire subject is
+    the occasion, and its complement has no room for another event.
+    """
+    head, verb, body = text.rstrip('。！？!?').partition('好奇')
+    if not verb or not present_feeling(head + verb + '。'):
+        return None
+    body = body.lstrip('，,')
+    for start in range(len(occasion)):
+        topic = occasion[start:]
+        if not topic.startswith(('那场', '那次', '那回')) or not body.startswith(topic):
+            continue
+        predicate = body[len(topic):].removeprefix('原本').removeprefix('会')
+        if predicate in ('怎样', '怎么样', '是什么样子', '是什么样的', '是什么样', '如何'):
+            return Act(text, 'assistant', topic, 'question', occasion)
+    return None
+
+
+def dialogue_parts(text, quote, scene):
+    """An inserted stage direction is neither a line nor evidence.
+    Recover complete utterances only for the same turn of direct speech.
+    """
+    matches = list(quote.finditer(text))
+    if not matches or matches[0].start() or not outside_quotes(text):
+        return ()
+    first = matches[0]
+    if len(matches) == 1:
+        return (first,)
+    if len(matches) != 2 or matches[1].end() != len(text):
+        return ()
+    second = matches[1]
+    bridge = text[first.end():second.start()]
+    # Only a short, third-person stage movement anchored in the scene.
+    subject, mark, action = bridge.partition('把')
+    if (not mark or not 2 <= len(subject) <= 6 or not any(subject in s for s in scene)
+            or not subject.isalpha() or set(subject).intersection('你我他她')
+            or not re.fullmatch(r'[一-鿿]{0,6}(?:头|手|脸|身子)(?:又)?(?:偏|侧|转|抬|低|摇)了(?:一点|一下)，', action)
+            or set(action).intersection('你我他她不没')):
+        return ()
+    return first, second
+
+
+def addresses_character(sentence, prior):
+    """Bind a second-person question to an explicit fictional vocative.
+    A question mark alone never clears a statement about the listener.
+    """
+    name, comma, question = sentence.partition('，')
+    # An addressed prop is not an action by the listener. Require a
+    # visible possessor relation, without an event predicate.
+    place, link, description = name[1:].partition('的')
+    noun, degree, quality = description.partition('那么')
+    if (comma and name.startswith('你') and link and len(place) >= 2 and place in prior
+            and noun and noun in prior.split(place, 1)[1] and degree and len(quality) == 1
+            and not set(name[1:]).intersection('你我他她了过')
+            and question.startswith(('能', '可以', '愿意')) and question.endswith(('吗？', '吗?'))
+            and question[1:-2].isalpha() and not set(question[1:]).intersection('你他她了过')):
+        return True
+    if (not comma or not 1 <= len(name) <= 6 or name not in prior or not name.isalpha()
+            or set(name).intersection('你我他她') or not question.startswith('你')
+            or not question.endswith(('？', '?')) or not question[1:-1].isalpha()
+            or set(question[1:]).intersection('你我他她了过') or not question[1:-1]):
+        return False
+    return question[1:].startswith(('是', '也是', '能', '会', '愿意', '想'))
+
+
+def event_response(draft, occasion, goal):
+    """Bind one independent opening to a particular phase, not merely to
+    the event name. Never infer attendance, a decision, or the reason.
+    """
+    body, stop, _ = draft.partition('。')
+    if not stop:
+        return None
+    if goal:
+        topic, comma, appraisal = body.partition('，')
+        if topic == goal and comma and appraisal.startswith(('这个念头', '这个想法', '这个理由')):
+            return Act(body + stop, 'assistant', topic, 'evaluation', goal)
+        if goal.startswith(('想看', '想找', '想买')) and len(goal) >= 4 and body == goal[2:] + '啊':
+            return Act(body + stop, 'assistant', goal[2:], 'echo', goal)
+        return None
+    # A real absence is not a failed attempt. Do not invent effort,
+    # priority, or the user's reaction to missing the occasion.
+    source = re.fullmatch(r'(?:(春天|夏天|秋天|冬天))?(那[次场回])([一-鿿]+)', occasion)
+    if not source:
+        return None
+    season, unit, event = source.groups()
+    for topic in (occasion, unit + event, event):
+        rest = body.removeprefix('原来是这样，').removeprefix(topic)
+        if rest == body.removeprefix('原来是这样，'):
+            continue
+        if rest.removeprefix('就') in ('错过了', '没去') or (
+                season and rest == '就留在那个' + season + '了'):
+            return Act(body + stop, 'user', topic, 'absence', occasion)
+    return None

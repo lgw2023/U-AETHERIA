@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 import re
 
 from . import meaning
+from .expression import reaction
 from .utterance import fields as decode_fields
 from .speech import outside_quotes, subjects
 
@@ -166,6 +167,8 @@ class WordingReview:
                     and not any(c in reply + owner for c in '{}[]'))
         if (voice and (answer != self.fallback() or grounded) and (praise or feedback(self.question))
                 and not qualified and not _QUALIFIER.search(owner) and meaning.present_feeling(voice, praise)):
+            return voice + answer
+        if answer != self.fallback() and self.reference and reaction(voice, praise, reply, owner, self.question, _QUALIFIER):
             return voice + answer
         return answer
 
