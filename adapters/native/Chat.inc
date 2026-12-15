@@ -6,9 +6,12 @@ NSURL *baseURL;
 NSDictionary *config;
 static int chatFD;
 static NSDictionary *probe;
+static double attentiveUntil;
 static std::mutex gate;
 double nowMs() { return channelMs(); }
 void evidence(NSDictionary *data) {
+    if ([data[@"kind"] isEqual:@"attention"])
+        attentiveUntil=[data[@"active"] boolValue] ? CACurrentMediaTime()+3.5 : 0;
     if ([data[@"kind"] isEqual:@"chat_probe"]) probe=data;
     if ([config[@"qa"] boolValue]) record(@"quickChat",data);
 }

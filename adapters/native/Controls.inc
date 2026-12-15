@@ -24,7 +24,7 @@
         });
     }];
     _statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    _statusItem.button.title=@"栖光 R32";
+    _statusItem.button.title=@"栖光 R33";
     NSMenu *m=[NSMenu new];
     for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"暂停语音",@"pause"],@[@"继续语音",@"resume"],@[@"隐藏栖光",@"hide"],
                        @[@"显示栖光",@"show"],@[@"重置位置",@"place"],@[@"撤销栖光授权（归档测试角色）",@"revoke"],
@@ -106,6 +106,12 @@
         after(.02,^{ if ([data[@"chat"] isEqual:@"forced"]) kill(getpid(),SIGKILL); else _exit(71); });
         return;
     }
+    if ([data[@"chat"] isEqual:@"blockMain"]) {
+        record(@"blockedStart",@{});
+        [NSThread sleepForTimeInterval:.62];
+        record(@"blockedEnd",@{});
+        reply(@YES,nil); return;
+    }
     if(data[@"menu"]){
         for(NSMenuItem *item in _statusItem.menu.itemArray) if([item.representedObject isEqual:data[@"menu"]]){
             [NSApp sendAction:item.action to:item.target from:item];
@@ -139,6 +145,7 @@
         reply(@YES,nil);return;
     }
     record(@"uiEntry",@{@"action":data[@"chat"]});
+    if ([data[@"chat"] isEqual:@"send"] || [data[@"chat"] isEqual:@"cancel"]) attentiveUntil=0;
     [_chat probe:data];
     reply(@{@"ready":probe[@"send_enabled"]?:@NO,@"cancel":probe[@"cancel_enabled"]?:@NO,
             @"busy":probe[@"busy"]?:@YES,@"scope":probe[@"scope"]?:@{},@"character":probe[@"character_id"]?:@""},nil);

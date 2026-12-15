@@ -1,4 +1,4 @@
-"""Local R32 entry point. Every launch creates an isolated, initially empty profile."""
+"""Local R33 entry point. Every launch creates an isolated, initially empty profile."""
 
 import argparse
 import json
@@ -22,6 +22,8 @@ def main():
         "mode",
         choices=[
             "live",
+            "natural",
+            "edge",
             "dialogue",
             "lifecycle",
             "smoke",
@@ -55,6 +57,8 @@ def main():
         int(os.getenv("QG_CAPTURE", "3"))
         if args.mode
         in (
+            "natural",
+            "edge",
             "dialogue",
             "interrupt",
             "scope",

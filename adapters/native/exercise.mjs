@@ -18,8 +18,10 @@ export async function exercise(o,advance,log,stale,pet) {
     await ui('input',{text});
     await run(440);
     await ready();
-    await ui('send');
-    await wait('thinking',p=>p.audit?.decision==='wait');
+    // Enqueue the next pose while the native control handles the real send.
+    const command=ui('send');
+    const [,first]=await Promise.all([command,advance()]);
+    if(first.audit?.decision!=='wait')await wait('thinking',p=>p.audit?.decision==='wait');
   };
   const speech=()=>wait('speaking',p=>p.motion==='SpeakingActive' && p.position>.55);
   const idle=()=>wait('idle',p=>p.motion==='Idle' && !p.playback);
@@ -41,7 +43,73 @@ export async function exercise(o,advance,log,stale,pet) {
   if(o.mode==='matrix')pet.fault=['conversation_status',550,1];
   await wait("initial authorization" ,p=>p.authorized);
   await run(800);
-  if(o.mode==='matrix' || o.mode==='recovery'){
+  if(o.mode==='edge'){
+    for (const fault of ['decode','start']){
+      pet.audioFault=fault;
+      await submit('你好，栖光。');
+      await wait('failure fallback',p=>p.audit.audio==='close');
+      await idle();
+    }
+    await submit('有件事想和你说。');
+    await speech();
+    const prior=pet.response.media.id;
+    await pet.retryGrant(prior,pet.response.until);
+    await log('case',{name:'page-block'});
+    const until=now()+620;
+    while(now()<until){}
+    await wait('retired',p=>!p.playback);
+    await wait('rebind',p=>p.authorized);
+    await pet.retryGrant(prior,until-620);
+    await run(580);
+    await submit('你好，栖光。');
+    await speech();
+    await ui('blockMain');
+    await wait('main stop',p=>!p.playback);
+    await wait('main rebind',p=>p.authorized);
+    await run(680);
+    await submit('你好，栖光。');
+    await speech();
+    await menu('pause');
+    await run(310);
+    await menu('resume');
+    await run(310);
+    await menu('hide');
+    await wait('hidden',p=>!p.authorized);
+    await menu('show');
+    await wait('restored',p=>p.authorized&&!p.playback);
+  } else if(o.mode==='natural'){
+    await ready();
+    await ui('input',{text:'我'});
+    await wait('attention',p=>p.motion==='ListenHold');
+    await ui('input',{text:'我想'});
+    await run(780);
+    await ui('input',{text:''});
+    await idle();
+    await submit('有件事想和你说。');
+    await speech();
+    await idle();
+    await run(350);
+    await ready();
+    await ui('input',{text:'还有一件事。'});
+    await wait('listen',p=>p.motion==='ListenHold');
+    await ui('send');
+    await speech();
+    await ui('input',{text:'今天把那件事做完了。'});
+    await wait('wide',p=>p.position>1.5 && p.channels.mouth?.[0]>.55);
+    await menu('stop');
+    await ready();
+    await ui('send');
+    await wait('new request',p=>p.audit.decision==='wait');
+    await speech();
+    await wait('ack',p=>p.motion==='Acknowledge');
+    await idle();
+    for(const text of ['收到。','好。']){
+      await submit(text);
+      await wait('text',p=>p.audit.product?.state==='completed'&&!p.playback);
+    }
+    await idle();
+    await run(950);
+  } else if(o.mode==='matrix' || o.mode==='recovery'){
     if(o.mode==='matrix'){
       await log('retry',{plan:['initial',550,1]});
       await submit('你好，栖光。');

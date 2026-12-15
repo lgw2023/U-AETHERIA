@@ -95,7 +95,10 @@ class Companion(Lease):
                 trigger("ThinkExit")
             elif action in ("attention", "settle", "prepare", "bind"):
                 settle()
-            if action == "prepare" and self.ready():
+            if action == "prepare" and event.get("grant") and self.ready():
+                audit["load"] = event["grant"]["id"]
+                b.playback = audit["load"]["playback"]
+            elif action == "prepare" and self.ready():
                 audit["load"] = dict(
                     playback=b.playback,
                     generation=b.generation,

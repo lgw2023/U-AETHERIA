@@ -175,7 +175,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                       defer:NO];
 #ifdef QG_R30
     _live=YES;
-    _panel.title=@"栖光 · R32 离线候选";
+    _panel.title=@"栖光 · R33 离线候选";
 #else
     _panel.title = @"栖光 · R29 隔离候选";
 #endif
@@ -546,6 +546,9 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
           double end = CACurrentMediaTime() * 1000;
           dispatch_async(dispatch_get_main_queue(), ^{
             r[@"native"] = @[ @(entry), @(begin), @(end), @(CACurrentMediaTime() * 1000) ];
+#ifdef QG_R30
+            r[@"attention"]=@(attentiveUntil>CACurrentMediaTime() && (self.chatWindow.isKeyWindow || [_config[@"qa"] boolValue]));
+#endif
             self->_poseBusy = NO;
             if (r && epoch == self->_epoch && self->_ready)
                 reply(r, nil);

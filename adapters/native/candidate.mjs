@@ -303,6 +303,7 @@ export class Candidate {
         lead: this.lead,
         ack: window.webkit ? this.bridge.committed : this.canvasAck,
       };
+      msg.attention=this.attention;
       msg.control=this.control;
       if(this.options.qa && this.fault){
         msg.fault=this.fault;
@@ -323,6 +324,7 @@ export class Candidate {
         row.headers = row.received = now();
         raw = result.body;
         row.server = result.trace;
+        this.attention=result.attention;
         row.nativePose = result.native;
         row.wire = result.wire;
       } else {
@@ -340,6 +342,7 @@ export class Candidate {
         if(now()>=p.until) p.authorized=false;
         row.until=p.until;
       }
+      if(p.media) row.media=p.media;
       this.response=p;
       Object.assign(row,{preview:!!p.preview,authorized:p.authorized,audit:p.audit,poseAt:p.poseAt,motion:p.motion,action:p.motionEvents,
         voice:p.voiceReply,position:p.position,channels:p.channels});

@@ -96,3 +96,24 @@ class Continuity(TestCase):
         m.cancel(True)
         self.assertFalse(m.samples)
         self.assertIsNone(m.origin)
+
+
+class IdlePublication(TestCase):
+    def test_delayed_consumer_requires_contiguous_proof(self):
+        for published, allowed in ((393880000, True), (500000000, False)):
+            with self.subTest(published=published), TemporaryDirectory() as root:
+                h = Product(Path(root), None, True)
+                h.proc = Mock()
+                h.proc.poll.return_value = None
+                h.identity = {"epoch": 1}
+                h.deadline = 500000000
+                h.invalid.clear()
+                h.future = Mock()
+                h.future.result.return_value = (
+                    30410000, 0, None, None, False, None, published, None, None
+                )
+                with patch("time.monotonic_ns", return_value=500840000), patch.object(h.worker, "submit"):
+                    self.assertEqual(h.project()[0], allowed)
+                    self.assertEqual(h.deadline, 530410000 if allowed else 0)
+                h.proc = None
+                h.__exit__()

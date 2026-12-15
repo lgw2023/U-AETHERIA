@@ -9,9 +9,37 @@ const pet = new Candidate(stage,log);
 
 // Only the local fixture owns audio. The PCM monitor sends silence downstream.
 class Owner {
-  async load(id) {
+  permitted(a) {
+    return this.active===a && (!a.until || now()<a.until) && !a.ended && !a.failed;
+  }
+  renew(media, until) {
+    const a=this.active;
+    if (!a || !this.permitted(a) || !media ||
+        !Object.keys(a.id).every(k=>a.id[k]===media.id[k]) || until<=now()) return false;
+    a.until=until;
+    if(a.started) this.arm(a);
+    return true;
+  }
+  arm(a) {
+    // Schedule in the audio graph, even when the page or AppKit later stalls.
+    // Never reschedule a source which may already have hit its previous stop.
+    const clock=a.ctx.currentTime, observed=now();
+    if (a.cut!=null && clock>=a.cut) return;
+    a.cut=clock+Math.max(0,a.until-observed-25)/1000;
+    a.node.stop(a.cut);
+    log('audioDeadline',{playback:a.id.playback,until:a.until,clock,observed,cut:a.cut});
+  }
+  async load(id,until) {
+    if(until) {
+      if(this.active || this.spent===id.playback || now()>=until) {
+        log('declined',{playback:id.playback,until});
+        return;
+      }
+      this.spent=id.playback;
+      log('receivedGrant',{...id,until});
+    }
     if (this.active) await this.stop('replace');
-    const a = this.active = {id};
+    const a = this.active = {id,until};
     try {
       const r = await fetch('/'+id.file+'.wav');
       if (this.active!==a) return;
@@ -19,7 +47,13 @@ class Owner {
       const ctx = a.ctx = new AudioContext();
       await ctx.resume();
       if (this.active!==a) return;
-      const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+      const bytes=await r.arrayBuffer();
+      if(until){
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        const hash=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+        check(hash===id.sha256,'fixture digest mismatch');
+      }
+      const buf = await ctx.decodeAudioData(this.fault==='decode'?new ArrayBuffer(4):bytes);
       if (this.active!==a) return;
       a.levels=envelope(buf);
       a.duration=buf.duration;
@@ -33,13 +67,20 @@ class Owner {
       tap.onaudioprocess=e=>{
         if(this.active!==a)return;
         const b=new Uint8Array(e.inputBuffer.getChannelData(0).buffer);
-        log('pcm',{playback:id.playback,clock:ctx.currentTime,pcm:btoa(String.fromCharCode(...b))});
+        log('pcm',{playback:id.playback,clock:ctx.currentTime,bufferTime:e.playbackTime,pcm:btoa(String.fromCharCode(...b))});
       };
       }
-      node.onended=()=>{if(this.active===a)a.ended=true;};
+      node.onended=()=>{
+        if(this.active!==a)return;
+        a.ended=true;
+        a.expired=!!a.until && a.cut<a.start+a.duration;
+        log('nodeEnded',{...id,expired:a.expired,clock:ctx.currentTime,cut:a.cut});
+      };
+      if(!this.permitted(a) || (a.until && now()+90>=a.until))throw Error('late grant');
       a.start=ctx.currentTime+.06;
-      node.start(a.start);
+      node.start(this.fault==='start'?-1:a.start);
       a.started=true;
+      if(a.until)this.arm(a);
       log('scheduled',{...id,start:a.start,rate:ctx.sampleRate,duration:a.duration});
     } catch (e) {
       a.failed=true;
@@ -49,8 +90,10 @@ class Owner {
   packet(){
     const a=this.active;
     if(!a)return;
-    if(a.failed||a.ended)return {...a.id,kind:a.failed?'failed':'ended'};
+    if(a.failed||a.ended)return {...a.id,kind:a.failed?'failed':a.expired?'expired':'ended'};
     if (!a.started) return;
+    if(a.until && (now()>=a.until || a.ctx.currentTime>=a.cut))return {...a.id,kind:'expired'};
+    if(a.ctx.state==='suspended')return {...a.id,kind:'paused'};
     const t=a.ctx.currentTime-a.start;
     if(t<=0||a.ctx.state!=='running')return;
     const u=100*t,i=Math.floor(u);
@@ -59,6 +102,8 @@ class Owner {
   }
   async pause(held){
     const a=this.active;
+    if(!this.permitted(a))return this.stop('expired');
+    if(!held && a.until)this.arm(a);
     await (held?a.ctx.suspend():a.ctx.resume());
     log(held?'paused':'resumed',{...a.id,clock:a.ctx.currentTime,state:a.ctx.state});
   }
@@ -218,6 +263,7 @@ async function main(){
       if (owner.active) stale = {...owner.active.id,kind:'ended'};
       await owner.stop(action);
     };
+    if(o.qa) pet.retryGrant = (id,until)=>owner.load(id,until);
     const advance = async injected => {
       const start=now(), before=fence;
       pet.audio=injected??owner.packet();
@@ -240,9 +286,19 @@ async function main(){
       }
       if(owner.active && (!authorized || owner.active.id.playback!==playback))
         await owner.stop(owner.active.ended?'ended':owner.active.failed?'failed':'invalidated');
+      const media=pet.response.media;
+      const until=media && Math.min(pet.response.until,media.until_ns/1e6-pet.sync.hi);
+      if (owner.active && !owner.active.ended && !owner.active.failed && !owner.renew(media,until))
+        await owner.stop('expired');
       if (playback) renew(pet.response.expiry);
+      if (playback && !owner.active && !audit?.load && media && !pet.control)
+        pet.control='stop';
       if (before===fence && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
-        void owner.load(audit.load);
+        if(media && media.id.playback===playback && until>now()){
+          owner.fault=o.qa?pet.audioFault:null;
+          pet.audioFault=null;
+          void owner.load(media.id,until);
+        }
       await delay(Math.max(1,(authorized || pet.response.preview || pet.response.pending ? 33 : 100)-(now()-start)));
       return pet.response;
     };

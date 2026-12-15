@@ -22,12 +22,6 @@ from workshop_link import WorkshopLink
 from .companion import Companion
 from .handoff import Handoff
 
-AUDIO = {
-    "你好，今天过得怎么样？": 0,
-    "我在听，你可以慢慢说。": 1,
-    "原来是这样，我明白了。": 3,
-    "嗯，我想一想。": 9,
-}
 KEYS = ("command_id", "core_epoch", "turn_id", "operation", "generation")
 ERRORS = (OSError, EOFError, TimeoutError, ProtocolError)
 
@@ -61,6 +55,8 @@ class Product:
         self.invalid.set()
         self.last_stop = 0
         self.smile = False
+        self.media = self.feedback = None
+        self.attending = self.nod = False
         self.closed = False
         self.fault = None
         self.retiring = None
@@ -228,7 +224,19 @@ class Product:
         self.link.rebind(scope)
         self.note("bind", binding=scope, binding_generation=self.chat.generation)
 
+    def release_media(self, phase):
+        grant, self.media = self.media, None
+        if grant:
+            key = grant["id"]
+            self.note("media_end", playback=key["playback"], phase=phase)
+            if self.outfit and self.proc.poll() is None:
+                self.workshop("workshop_state", self.body(
+                    projection="c03_poll", operation=key["operation"],
+                    media=dict(id=key, phase=phase)))
+        self.feedback = None
+
     def retire(self, why):
+        self.release_media("interrupted")
         self.invalid.set()
         # QuickChat has already switched scope when its callback runs. Drain the
         # previous WorkshopLink binding, even if a denied state allocated the slot.
@@ -355,6 +363,8 @@ class Product:
                     "conversation_reset_preview",
                     "conversation_reset_context",
                 ):
+                    if key in ("chat_submit", "chat_bind", "conversation_reset_context"):
+                        self.release_media("interrupted")
                     result = self.chat.call(key, item)
                     if (
                         key == "chat_submit"
@@ -420,6 +430,7 @@ class Product:
                         self.retire(op)
                 elif op == "stop":
                     self.last_stop = time.monotonic_ns()
+                    self.release_media("interrupted")
                     self.operation = None
                 elif op in ("revoke", "restore"):
                     if op == "revoke":
@@ -542,7 +553,8 @@ class Product:
                     state=self.event and self.event["state"],
                 )
             stop, self.pending_stop = self.pending_stop, False
-            return start, self.revision, self.event, self.expiry, stop, self.previous
+            published = time.monotonic_ns()
+            return start, self.revision, self.event, self.expiry, stop, self.previous, published, self.operation, self.media
 
     def guard(self, now):
         return (
@@ -574,12 +586,24 @@ class Product:
                 return False, False
             self.retiring.result()
             self.retiring = self.future = None
-        # Do not consume a late successful refresh across an unobserved gap.
+        # An idle refresh published before the old deadline covers a delayed
+        # consumer only when both scopes are still identical. Never bridge a
+        # missing validation, expired Workshop command or active media gap.
+        result = self.future.result() if self.future and self.future.done() else None
         if self.deadline and not self.invalid.is_set() and not self.guard(now):
-            self.timeout(now)
-            return False, False
-        if self.future and self.future.done():
-            start, revision, event, expiry, stop, keys = self.future.result()
+            if not (result and result[6] < self.deadline and result[1] == self.revision
+                    and result[0] + 500_000_000 > now and self.identity
+                    and not self.valid_until and not self.operation and not result[7]
+                    and not result[4] and not self.hidden and not self.quitting
+                    and not self.displaced and self.proc.poll() is None):
+                self.timeout(now)
+                return False, False
+            self.note("idle_bridge", old=self.deadline, published=result[6], start=result[0])
+        if result:
+            start, revision, event, expiry, stop, keys, published, operation, grant = result
+            if self.qa:
+                self.note("consume", published=published, start=start, revision=revision,
+                          old=self.deadline, operation=operation)
             self.future = None
             if (
                 revision == self.revision
@@ -590,7 +614,7 @@ class Product:
                 and not self.hidden
             ):
                 self.invalid.clear()
-            if revision == self.revision and not self.invalid.is_set():
+            if revision == self.revision and not self.invalid.is_set() and operation == self.operation:
                 # Never extend an action across a failed or missing validation.
                 if (
                     (event and event["state"] == "bound")
@@ -603,6 +627,7 @@ class Product:
                 ):
                     self.deadline = start + 500_000_000
                     self.valid_until = expiry
+                    self.projected_media = grant
                 if event and (
                     event["state"] == "bound"
                     or (start > self.last_stop and self.operation == event["operation"])
@@ -646,9 +671,14 @@ class Product:
             snapshot = None
             if self.identity and self.outfit:
                 self.inject("conversation_status")
+                media = "acquire" if self.operation else None
+                if self.media:
+                    media = dict(id=self.media["id"], phase=self.feedback or "approved")
+                if self.qa and media:
+                    self.note("media_request", operation=self.operation, request=media)
                 snapshot = self.workshop(
                     "workshop_state",
-                    self.body(projection="c03_poll", operation=self.operation),
+                    self.body(projection="c03_poll", operation=self.operation, media=media),
                 )
                 if "status" not in snapshot:
                     self.note("denied", result=snapshot)
@@ -657,6 +687,10 @@ class Product:
                     self.retire("unavailable")
                     return
                 status = snapshot["status"]
+                if self.qa:
+                    self.note("ipc_return", item=snapshot["item"], validation=snapshot.get("validation"),
+                              basis=status["basis_revision"], context=status["context_generation"],
+                              media=snapshot.get("media"), revision=self.revision)
             else:
                 status = self.ipc("conversation_status", **scope)
             if status["state"] != "active" or status["character_state"] != "active":
@@ -787,6 +821,14 @@ class Product:
                 self.retire("mismatched_projection")
                 return
             self.expiry = item["expires_at"]
+            grant = snapshot and snapshot.get("media")
+            if self.media and not grant:
+                self.note("media_end", playback=self.media["id"]["playback"],
+                          phase=self.feedback or "expired")
+            self.media = grant
+            if self.qa:
+                self.note("validated_refresh", revision=self.revision, operation=self.operation,
+                          command=item["command_id"], grant=grant)
             signature = (item["command_id"], state)
             if signature == self.last:
                 return
@@ -807,13 +849,14 @@ class Product:
                 )
             self.previous = keys
             self.last = signature
-            audio = AUDIO.get(turn.get("response")) if state == "completed" else None
+            audio = grant["id"]["file"] if grant else None
             self.smile = audio == 1
             self.event = {
                 **common,
                 **item,
                 "state": state,
                 "audio": audio,
+                "grant": grant,
                 "published": time.monotonic_ns(),
             }
             self.note("validated", **self.event)
@@ -860,12 +903,21 @@ class Interactive(Companion):
             ):
                 raise ValueError("invalid QA plan")
             host.fault = (point, delay, count)
+        packet = msg.get("audio")
+        if packet and host.media and all(packet.get(k) == v for k, v in host.media["id"].items()):
+            host.feedback = {"clock": "playing", "paused": "paused", "ended": "ended",
+                             "failed": "failed", "expired": "expired"}.get(packet.get("kind"))
+        elif packet:
+            msg = dict(msg, audio={"kind": "stale"})
+        if msg.get("audio", {}) and msg["audio"]["kind"] == "expired":
+            msg = dict(msg, audio=dict(packet, kind="cancel"))
         valid, stop = host.project()
         polled = time.monotonic_ns()
         self.motion.observe(msg.get("ack"))
         b = self.binding
         event = host.projection
         if stop or not valid:
+            host.attending = host.nod = False
             b.invalidate()
             if not valid:
                 b.scope = None
@@ -900,7 +952,24 @@ class Interactive(Companion):
             host.projection = None
         cue = msg.get("control")
         allowed = host.qa and valid and cue in ("greeting", "focus", "acknowledge")
+        attention = valid and msg.get("attention") and not event and not b.playback and b.stage in (-1, 5)
+        if event or cue or not valid:
+            host.attending = host.nod = False
+        elif attention and not host.attending and not self.motion.clip:
+            cue, allowed, host.attending = "focus", True, True
+        elif not attention and host.attending:
+            if self.motion.clip == "ListenEnter":
+                self.ticket += 1
+                self.trigger("ListenExit", self.clock.generation, self.ticket, self.clock.generation, self.ready())
+            host.attending = False
+        elif host.nod and not self.motion.clip:
+            cue, allowed, host.nod = "acknowledge", True, False
         data = super().sample(dict(msg, control=cue if allowed else None))
+        if host.attending:
+            data["audit"]["attention"] = True
+        if (packet and packet.get("kind") == "ended" and packet.get("file") == 3
+                and data["audit"].get("audio") == "close"):
+            host.nod = True
         if valid and "channels" in data:
             self.motion.samples.append(
                 ([data["generation"], data["sequence"]], data["channels"])
@@ -922,6 +991,9 @@ class Interactive(Companion):
         data["expiry"] = host.valid_until
         if data["authorized"]:
             data["deadline"] = host.deadline / 1e6
+            grant = getattr(host, "projected_media", None)
+            if grant and host.media and grant["id"]["playback"] == b.playback:
+                data["media"] = grant
         if host.qa:
             data["faultPending"] = bool(host.fault)
             data["audit"]["revision"] = host.revision
