@@ -60,3 +60,11 @@ speakers and directed actions. The first library was used for development.
 The second ran after freezing the selector. Directional 去 is accepted only
 at an aligned inner action with both participants intact. Fronted patients
 are resolved before the direct form. No application integration.
+
+### A78 isolated comparison
+
+The intended and handover fixtures separate a prior obligation from a later
+absence. Keep the inner verb and ordered participants when resolving a
+reason. Test kinship, namesakes and object fronting on the second library
+after freezing the selector. All cases are authored locally. No routing
+into conversation, persistent memory or delivery.

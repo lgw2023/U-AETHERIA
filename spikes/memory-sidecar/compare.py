@@ -284,6 +284,14 @@ class Comparison(fixture.LocalDiscoveryTests):
 
 
 class ReservedComparison(Comparison):
+    async def test_handover(self):
+        from handover import handover
+        await handover(self)
+
+    async def test_intended(self):
+        from intended import intended
+        await intended(self)
+
     async def test_crossing(self):
         from crossing import crossing
         await crossing(self)
@@ -333,7 +341,7 @@ class ReservedComparison(Comparison):
     def grant(self, prefix="api_", maximum=3):
         # Bind the simulated grant to each library's source count.
         return super().grant(prefix, maximum={'test_transfer': 4, 'test_contrast': 5, 'test_descriptive': 6, 'test_attribution': 6, 'test_short': 6,
-                                           'test_relay': 4, 'test_crossing': 4, 'test_novel': 4, 'test_sealed': 4, 'test_fresh': 6, 'test_transfer_items': 6, 'test_transfer_order': 6}.get(self._testMethodName, 8))
+                                           'test_relay': 4, 'test_crossing': 4, 'test_intended': 4, 'test_handover': 4, 'test_novel': 4, 'test_sealed': 4, 'test_fresh': 6, 'test_transfer_items': 6, 'test_transfer_order': 6}.get(self._testMethodName, 8))
 
 suite = unittest.TestSuite(Comparison(n) for n in ('test_compare', 'test_phases'))
 suite.addTest(ReservedComparison('test_reserved'))
@@ -349,6 +357,8 @@ suite.addTest(ReservedComparison('test_sealed'))
 suite.addTest(ReservedComparison('test_novel'))
 suite.addTest(ReservedComparison('test_relay'))
 suite.addTest(ReservedComparison('test_crossing'))
+suite.addTest(ReservedComparison('test_intended'))
+suite.addTest(ReservedComparison('test_handover'))
 require(unittest.TextTestRunner().run(suite).wasSuccessful() and not blocked)
 print(json.dumps(dict(import_encoder_ms=cold, index_init_ms=setup, build_ms=build, rows=results, embeddings=encoder.calls,
                       peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, network=blocked),
