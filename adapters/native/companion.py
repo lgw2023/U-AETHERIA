@@ -12,6 +12,12 @@ class Companion(Lease):
         self.ticket = 0
         self.pending_receipt = None
 
+    def replace_clip(self):
+        if hasattr(self.motion, "takeover"):
+            self.motion.takeover()
+        else:
+            self.motion.cancel()
+
     def sample(self, msg):
         b = self.binding
         control = msg.get("control")
@@ -49,7 +55,10 @@ class Companion(Lease):
             if self.motion.speaking:
                 trigger("EndSpeech")
             elif self.motion.clip:
-                commands.append("stop")
+                if hasattr(self.motion, "takeover"):
+                    self.replace_clip()
+                else:
+                    commands.append("stop")
 
         if control in (
             "stop",
@@ -80,7 +89,7 @@ class Companion(Lease):
             audit.update(product=event, receive=recv, decision=action)
             if action == "wait" and self.motion.clip != "ThinkEnter":
                 if self.motion.clip:
-                    self.motion.cancel()
+                    self.replace_clip()
                 trigger("ThinkEnter")
             elif action == "text" and self.motion.clip == "ThinkEnter":
                 trigger("ThinkExit")
@@ -95,7 +104,7 @@ class Companion(Lease):
                 )
             elif action == "prepare":
                 b.invalidate()
-        if control in ("greeting", "focus"):
+        if control in ("greeting", "focus", "acknowledge"):
             if (
                 b.scope
                 and not b.hidden
@@ -103,7 +112,13 @@ class Companion(Lease):
                 and b.stage in (-1, 5)
                 and self.ready()
             ):
-                trigger("WaveL" if control == "greeting" else "ListenEnter")
+                trigger(
+                    {
+                        "greeting": "WaveL",
+                        "focus": "ListenEnter",
+                        "acknowledge": "acknowledge",
+                    }[control]
+                )
                 if control == "greeting":
                     trigger("Smile")
                 audit["synthetic"] = control
@@ -115,7 +130,7 @@ class Companion(Lease):
             audit.update(audio=decision, playback=packet.get("playback"))
             if decision == "start" and self.ready():
                 if self.motion.clip:
-                    self.motion.cancel()
+                    self.replace_clip()
                 trigger("Speech")
                 if getattr(fixture, "smile", False):
                     trigger("Smile")

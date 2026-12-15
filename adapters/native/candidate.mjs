@@ -304,6 +304,10 @@ export class Candidate {
         ack: window.webkit ? this.bridge.committed : this.canvasAck,
       };
       msg.control=this.control;
+      if(this.options.qa && this.fault){
+        msg.fault=this.fault;
+        this.fault=null;
+      }
       msg.audio=this.audio;
       row.input=this.control;
       row.audioClock=this.audio;
@@ -330,6 +334,12 @@ export class Candidate {
         row.server = JSON.parse(r.headers.get('X-Trace'));
       }
       const p = JSON.parse(raw);
+      if(p.deadline){
+        p.until=Math.min(p.deadline-this.sync.hi,
+          p.expiry ? now()+p.expiry-Date.now() : Infinity);
+        if(now()>=p.until) p.authorized=false;
+        row.until=p.until;
+      }
       this.response=p;
       Object.assign(row,{preview:!!p.preview,authorized:p.authorized,audit:p.audit,poseAt:p.poseAt,motion:p.motion,action:p.motionEvents,
         voice:p.voiceReply,position:p.position,channels:p.channels});
@@ -391,6 +401,10 @@ export class Candidate {
       created: row.created,
       target: row.due + (this.sync.native.lo + this.sync.native.hi) / 2 + this.options.budget,
     };
+    if(row.until) {
+      frame.until=row.until;
+      frame.deadline=row.until+this.sync.native.lo;
+    }
     if (this.options.pixels === 'binary') frame.bytes = bytes;
     else if (bytes.toBase64) frame.pixels = bytes.toBase64();
     else {
@@ -403,6 +417,7 @@ export class Candidate {
     const result = this.bridge.offer(frame, row.critical);
     if (row.critical || this.options.pixels === 'serial') {
       const ok = await result;
+      if (!ok && row.until && now()>=row.until) return null;
       if (!ok && row.epoch === this.epoch) throw Error('required commit absent');
       if (!ok) return null;
     }

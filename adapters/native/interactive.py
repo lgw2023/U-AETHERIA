@@ -1,4 +1,4 @@
-"""Local R31 entry point. Every launch creates an isolated, initially empty profile."""
+"""Local R32 entry point. Every launch creates an isolated, initially empty profile."""
 
 import argparse
 import json
@@ -30,6 +30,20 @@ def main():
             "normal",
             "window",
             "views",
+            "matrix",
+            "recovery",
+            "handoff",
+            "small",
+            "medium",
+            "timeout",
+            "thinkquit",
+            "audioquit",
+            "initial",
+            "loadfail",
+            "windowclose",
+            "webgone",
+            "crash",
+            "forced",
         ],
     )
     args = parser.parse_args()
@@ -39,10 +53,21 @@ def main():
     qa = args.mode != "live"
     level = (
         int(os.getenv("QG_CAPTURE", "3"))
-        if args.mode in ("dialogue", "interrupt", "scope")
+        if args.mode
+        in (
+            "dialogue",
+            "interrupt",
+            "scope",
+            "recovery",
+            "handoff",
+            "small",
+            "medium",
+            "audioquit",
+        )
         else 0
     )
     level = {"window": 1, "views": 2}.get(args.mode, level)
+    width = {"small": 186, "medium": 372}.get(args.mode, 564)
     options = dict(
         direct=os.getenv("QG_DIRECT", "1") == "1",
         chatCapture=level >= 2,
@@ -50,12 +75,12 @@ def main():
         mode=args.mode,
         product=True,
         qa=qa,
-        width=564,
+        width=width,
         pixels="async",
         pose="direct",
         budget=22,
         responseBuffer=False,
-        duration=80000,
+        duration=180000 if args.mode == "matrix" else 80000,
         windowStream=level >= 1,
     )
     start = dict(**stamp(), options=options, platform=platform.platform())
@@ -80,7 +105,7 @@ def main():
             options["ids"] = host.ids
         server, access = server_for(model, catalog, views, out, host, Interactive)
         config = dict(
-            **access, options=options, mode=args.mode, qa=qa, width=564, out=str(out)
+            **access, options=options, mode=args.mode, qa=qa, width=width, out=str(out)
         )
         with server:
             thread = threading.Thread(target=server.serve_forever)
@@ -91,6 +116,7 @@ def main():
             finally:
                 server.shutdown()
                 thread.join()
+                server.finish_lease()
     (out / "exit.json").write_text(
         json.dumps(
             dict(

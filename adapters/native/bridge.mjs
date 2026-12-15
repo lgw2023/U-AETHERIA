@@ -87,6 +87,10 @@ export class PixelBridge {
           if (job.cancelled) break;
           continue;
         }
+        if (f.deadline && reply.status !== 'committed' && performance.now() >= f.until) {
+          this.trace(job, 'expired', t);
+          break;
+        }
         if (reply.status !== 'committed' || this.committed?.[1] >= f.sequence)
           throw Error('pixel transfer ' + reply.status);
         this.committed = [f.generation, f.sequence];

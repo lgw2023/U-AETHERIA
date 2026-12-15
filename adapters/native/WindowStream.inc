@@ -4,27 +4,29 @@
 #import <zlib.h>
 #import <CoreVideo/CoreVideo.h>
 #import <mach/mach_time.h>
-static void markFrame(void *base, size_t stride, NSUInteger seq) {
+static void markFrame(void *base, size_t stride, NSUInteger seq, size_t width) {
     if (!seq || seq > 0xffffff)
         abort();
+    int cell=width<256 ? 5 : 8;
     uint32_t word = 0xa7000000u | (uint32_t)seq;
     for (int y = 0; y < 16; ++y) {
         auto row = (uint32_t *)((uint8_t *)base + y * stride);
-        for (int x = 0; x < 256; ++x)
-            row[x] = (((word >> (x / 8)) & 1) ^ (y >= 8)) ? 0xffffffffu : 0xff000000u;
+        for (int x = 0; x < 32*cell; ++x)
+            row[x] = (((word >> (x / cell)) & 1) ^ (y >= 8)) ? 0xffffffffu : 0xff000000u;
     }
 }
 static NSInteger readMark(CVPixelBufferRef b) {
     if (!b || CVPixelBufferGetPixelFormatType(b) != kCVPixelFormatType_32BGRA ||
-        CVPixelBufferGetWidth(b) < 256 || CVPixelBufferGetHeight(b) < 16 ||
+        CVPixelBufferGetWidth(b) < 160 || CVPixelBufferGetHeight(b) < 16 ||
         CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
         return -1;
     auto base = (uint8_t *)CVPixelBufferGetBaseAddress(b);
     size_t stride = CVPixelBufferGetBytesPerRow(b);
     uint32_t word = 0;
+    int cell=CVPixelBufferGetWidth(b)<256 ? 5 : 8;
     bool valid = base != nullptr;
     for (int i = 0; valid && i < 32; ++i) {
-        auto p = base + 4 * stride + (8 * i + 4) * 4;
+        auto p = base + 4 * stride + (cell * i + cell/2) * 4;
         auto q = p + 8 * stride;
         valid = p[3] > 230 && q[3] > 230 && ((p[0] < 32 && q[0] > 223) || (q[0] < 32 && p[0] > 223));
         if (p[0] > 223)
@@ -69,7 +71,7 @@ static NSInteger readMark(CVPixelBufferRef b) {
         CVPixelBufferRef b = CMSampleBufferGetImageBuffer(sample);
         if (CVPixelBufferLockBaseAddress(b,kCVPixelBufferLock_ReadOnly)==kCVReturnSuccess) {
             size_t w=CVPixelBufferGetWidth(b),h=CVPixelBufferGetHeight(b),stride=CVPixelBufferGetBytesPerRow(b);
-            if(w==564 && h==728 && stride>=4*w){
+            if(((w==564 && h==728) || (w==372 && h==496) || (w==186 && h==248)) && stride>=4*w){
                 NSMutableData *raw=[NSMutableData dataWithLength:w*h*4];
                 for(size_t y=0;y<h;y++)
                     memcpy((char*)raw.mutableBytes+4*w*y,(const char*)CVPixelBufferGetBaseAddress(b)+stride*y,4*w);

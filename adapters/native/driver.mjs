@@ -222,10 +222,11 @@ async function main(){
       const start=now(), before=fence;
       pet.audio=injected??owner.packet();
       await pet.step(start);
+      if(pet.response.until && now()>=pet.response.until)pet.response.authorized=false;
       const {audit,playback,authorized}=pet.response;
       clearTimeout(displayTimer);
       if (authorized) {
-        const remaining=Math.min(500,pet.response.expiry ? pet.response.expiry-Date.now() : 500);
+        const remaining=pet.response.until-now();
         displayTimer=setTimeout(()=>{
           visible=false;
           ++fence;
@@ -237,15 +238,15 @@ async function main(){
         visible=authorized;
         await log('visibility',{allowed:visible});
       }
-      if(owner.active && owner.active.id.playback!==playback)
+      if(owner.active && (!authorized || owner.active.id.playback!==playback))
         await owner.stop(owner.active.ended?'ended':owner.active.failed?'failed':'invalidated');
       if (playback) renew(pet.response.expiry);
-      if (before===fence && audit?.load && authorized && pet.response.expiry>Date.now())
+      if (before===fence && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
         void owner.load(audit.load);
       await delay(Math.max(1,(authorized || pet.response.preview || pet.response.pending ? 33 : 100)-(now()-start)));
       return pet.response;
     };
-    if (o.qa) await (await import('/exercise.mjs')).exercise(o,advance,log,()=>stale);
+    if (o.qa) await (await import('/exercise.mjs')).exercise(o,advance,log,()=>stale,pet);
     while (!done) await advance();
     clearTimeout(watchdog);
     clearTimeout(displayTimer);
@@ -259,5 +260,11 @@ async function main(){
 window.addEventListener('pagehide',()=>owner.stop('pagehide'));
 main().catch(async e=>{
   await owner.stop('error');
+  if(pet.key && !pet.dead){
+    try {
+      await pet.bridge.flush();
+      await log('release',await pet.retire());
+    } catch(cleanup) { await log('cleanupFailure',{reason:String(cleanup)}); }
+  }
   await log('failure',{reason:String(e),stack:e.stack});
 });

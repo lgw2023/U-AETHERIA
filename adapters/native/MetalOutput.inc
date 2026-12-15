@@ -30,6 +30,10 @@
     }
     return self;
 }
+- (void)dealloc {
+    for (int i=0; i<3; ++i) _buffers[i]=nil;
+    record(@"metalReleased",@{@"busy":@(_busy[0] || _busy[1] || _busy[2])});
+}
 - (void)invalidate:(NSInteger)floor {
     _floorEpoch = MAX(_floorEpoch, floor);
     [_surface removeFromSuperlayer];
@@ -37,13 +41,19 @@
 }
 - (BOOL)valid:(NSDictionary *)f {
     NSWindow *window = _stage.window;
-    return window.visible && !window.miniaturized && !NSApp.hidden && [f[@"session"] isEqual:_session] &&
+    return (!f[@"deadline"] || CACurrentMediaTime()*1000 < [f[@"deadline"] doubleValue]) &&
+           window.visible && !window.miniaturized && !NSApp.hidden && [f[@"session"] isEqual:_session] &&
            [f[@"windowId"] integerValue] == _epoch && [f[@"epoch"] integerValue] == _floorEpoch &&
            [f[@"generation"] integerValue] == _generation && [f[@"sequence"] integerValue] > _sequence;
 }
 - (void)show:(NSDictionary *)data entry:(double)entry reply:(Reply)reply {
     NSDictionary *frame =
         [data dictionaryWithValuesForKeys:@[ @"session", @"windowId", @"epoch", @"generation", @"sequence" ]];
+    if (data[@"deadline"]) {
+        NSMutableDictionary *timed = [frame mutableCopy];
+        timed[@"deadline"]=data[@"deadline"];
+        frame=timed;
+    }
     NSInteger seq = [frame[@"sequence"] integerValue];
     NSMutableDictionary *stamp = [frame mutableCopy];
     stamp[@"entry"] = @(entry);
@@ -162,7 +172,7 @@
               }
           }
           if (marked)
-              markFrame(buffer.contents, stride, seq);
+              markFrame(buffer.contents, stride, seq, w);
           stamp[@"converted"] = @(CACurrentMediaTime() * 1000);
           if (audit) {
               CC_SHA256_CTX ctx;

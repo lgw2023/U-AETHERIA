@@ -78,6 +78,7 @@ def server_for(model, catalog, views, out, product=None, surface=Companion):
     spec = encode(model.spec)
     if product is None:
         from .fixture import Fixture
+
         product = Fixture()
     model.fixture = product
     lock = threading.Lock()
@@ -227,7 +228,9 @@ def server_for(model, catalog, views, out, product=None, surface=Companion):
             if self.path in ("/0.wav", "/1.wav", "/2.wav", "/3.wav"):
                 return self.send_data(*model.local_assets[self.path[1:]])
             if self.path == "/exercise.mjs" and getattr(product, "qa", False):
-                return self.send_data((HERE / "exercise.mjs").read_bytes(), "text/javascript")
+                return self.send_data(
+                    (HERE / "exercise.mjs").read_bytes(), "text/javascript"
+                )
             if self.path in MODULES:
                 return self.send_data(
                     MODULES[self.path].read_bytes(), "text/javascript"
@@ -337,6 +340,22 @@ def server_for(model, catalog, views, out, product=None, surface=Companion):
 
     class Service(ThreadingHTTPServer):
         channel = staticmethod(pipe)
+
+        def finish_lease(self):
+            # Called after the native channels have joined. Run the same
+            # LOCO revoke as the page, even when WebKit disappeared first.
+            with lock:
+                if lease is not None:
+                    stats["fallback"] = True
+                    sample(
+                        dict(
+                            key=key,
+                            commands=["revoke"],
+                            time=float(lease.clock.now) * 1000,
+                        )
+                    )
+                if lease is not None or slot is not None:
+                    raise RuntimeError("live frame owner after revoke")
 
         def report(self):
             with transfers:

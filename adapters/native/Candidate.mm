@@ -69,6 +69,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 #ifdef QG_R30
     QuickChat *_chat;
     NSStatusItem *_statusItem;
+    dispatch_queue_t _controls;
     dispatch_source_t _quitSignal;
     NSInteger _capture;
 }
@@ -149,7 +150,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                       defer:NO];
 #ifdef QG_R30
     _live=YES;
-    _panel.title=@"栖光 · R31 离线候选";
+    _panel.title=@"栖光 · R32 离线候选";
 #else
     _panel.title = @"栖光 · R29 隔离候选";
 #endif
@@ -243,6 +244,10 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     [_panel orderFrontRegardless];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:_url];
     [request setValue:_config[@"token"] forHTTPHeaderField:@"X-Candidate"];
+    if ([_config[@"mode"] isEqual:@"loadfail"]) {
+        [self recover:@"injectedLoadError"];
+        return;
+    }
     [_view loadRequest:request];
     [self state:@"launch"];
 }
@@ -278,6 +283,9 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 - (void)closePanel:(int)code {
     [self detach];
     [_cover orderOut:nil];
+#ifdef QG_R30
+    shutdown(chatFD,SHUT_RDWR);
+#endif
     [_panel close];
     record(@"closed", @{@"code" : @(code), @"epoch" : @(_epoch)});
     after(.35, ^{
@@ -335,6 +343,12 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 - (void)applicationDidUnhide:(NSNotification *)n {
     [self state:@"appShown"];
     [self dispatch:@"show"];
+}
+- (void)windowWillClose:(NSNotification *)n {
+    if (n.object == _panel && !_finishing) {
+        [self dispatch:@"quit"];
+        after(1.5,^{[self finish:6];});
+    }
 }
 - (void)windowDidChangeOcclusionState:(NSNotification *)n {
     [self state:@"occlusion"];

@@ -31,7 +31,7 @@ def build():
         raise ValueError("need nine local inputs")
     base = Path.cwd()
     native = base / "adapters/native"
-    app = out / "Qiguang-R31.app"
+    app = out / "Qiguang-R32.app"
     contents = app / "Contents"
     mac = contents / "MacOS"
     res = contents / "Resources"
@@ -39,10 +39,10 @@ def build():
     res.mkdir()
     data = dict(
         CFBundleExecutable="Qiguang",
-        CFBundleName="栖光 R31",
-        CFBundleIdentifier="org.uaetheria.qiguang.r31",
-        CFBundleVersion="31.1",
-        CFBundleShortVersionString="31.1",
+        CFBundleName="栖光 R32",
+        CFBundleIdentifier="org.uaetheria.qiguang.r32",
+        CFBundleVersion="32.1",
+        CFBundleShortVersionString="32.1",
         CFBundlePackageType="APPL",
         LSUIElement=True,
     )
@@ -91,7 +91,7 @@ def build():
     (res / "start.zsh").write_text(f"""set -eu
 umask 077
 r=${{0:A:h}}
-case "$1" in dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live) mode=$1;; *) mode=live;; esac
+case "$1" in dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live|matrix|recovery|handoff|small|medium|timeout|thinkquit|audioquit|initial|loadfail|windowclose|webgone|crash|forced) mode=$1;; *) mode=live;; esac
 runs={quote(str(out.resolve()))}/runs
 mkdir -p "$runs"
 session=$(mktemp -d "$runs/$mode.XXXXXXXX")

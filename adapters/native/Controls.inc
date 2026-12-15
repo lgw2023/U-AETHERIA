@@ -9,6 +9,7 @@
     [w setFrameOrigin:NSMakePoint(NSMinX(screen)+12,NSMidY(screen)-NSHeight(w.frame)/2)];
 }
 - (void)installChat {
+    _controls=dispatch_queue_create("org.uaetheria.c03.controls",DISPATCH_QUEUE_SERIAL);
     ::config=_config;
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"petPreferences":[_folder stringByAppendingPathComponent:@"preferences.plist"]}];
     chatFD=[_config[@"chatFD"] intValue];
@@ -17,13 +18,13 @@
     struct timeval timeout={12,0};
     setsockopt(chatFD,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));
     _chat=[[QuickChat alloc] initWithBind:^(NSDictionary *body,ChatBindingCompletion done){
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        dispatch_async(_controls,^{
             NSDictionary *reply=post(@"chat_bind",body);
             dispatch_async(dispatch_get_main_queue(),^{done(reply?:@{@"error":@"unavailable"});});
         });
     }];
     _statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    _statusItem.button.title=@"栖光 R31";
+    _statusItem.button.title=@"栖光 R32";
     NSMenu *m=[NSMenu new];
     for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"暂停语音",@"pause"],@[@"继续语音",@"resume"],@[@"隐藏栖光",@"hide"],
                        @[@"显示栖光",@"show"],@[@"重置位置",@"place"],@[@"撤销栖光授权（归档测试角色）",@"revoke"],
@@ -76,7 +77,7 @@
     if (![op isEqual:@"show"] && ![op isEqual:@"connect"] && ![op isEqual:@"restore"])
         [self dispatch:op];
     if ([op isEqual:@"pause"] || [op isEqual:@"resume"]) return;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+    dispatch_async(_controls,^{
         NSDictionary *r=post(@"surface",@{@"action":op});
         dispatch_async(dispatch_get_main_queue(),^{
             if ([op isEqual:@"connect"] || [op isEqual:@"restore"]) [self->_chat coreRestarted];
@@ -90,6 +91,21 @@
 }
 - (void)exercise:(NSDictionary *)data reply:(Reply)reply {
     if(![_config[@"qa"] boolValue]) { reply(nil,@"QA disabled");return; }
+    if ([data[@"chat"] isEqual:@"windowclose"]) {
+        reply(@YES,nil);
+        after(.02,^{[self->_panel close];});
+        return;
+    }
+    if ([data[@"chat"] isEqual:@"webgone"]) {
+        reply(@YES,nil);
+        after(.02,^{[self recover:@"simulatedWebLoss"];});
+        return;
+    }
+    if ([data[@"chat"] isEqual:@"forced"] || [data[@"chat"] isEqual:@"crash"]) {
+        reply(@YES,nil);
+        after(.02,^{ if ([data[@"chat"] isEqual:@"forced"]) kill(getpid(),SIGKILL); else _exit(71); });
+        return;
+    }
     if(data[@"menu"]){
         for(NSMenuItem *item in _statusItem.menu.itemArray) if([item.representedObject isEqual:data[@"menu"]]){
             [NSApp sendAction:item.action to:item.target from:item];
@@ -103,7 +119,7 @@
         peer.releasedWhenClosed=NO;
         NSDictionary *request=@{@"action":@"compete",@"peer":@(peer.windowNumber)};
         record(@"peerWindow",request);
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        dispatch_async(_controls,^{
             NSDictionary *r=post(@"surface",request);
             dispatch_async(dispatch_get_main_queue(),^{
                 [peer close];

@@ -1,6 +1,6 @@
 // Acceptance only. Operate AppKit controls, observe the same frame stream as live.
 import {now} from './candidate.mjs';
-export async function exercise(o,advance,log,stale) {
+export async function exercise(o,advance,log,stale,pet) {
   const ui=(chat,body={})=>log('ui',{chat,direct:o.direct,...body});
   const menu=action=>log('ui',{menu:action});
   const wait=async (label,ok,ms=8000)=>{
@@ -34,9 +34,101 @@ export async function exercise(o,advance,log,stale) {
     await wait('binding',async()=> (await ui('inspect')).scope.conversation_id===id.conversation_id);
     await run(400);
   };
-  await wait("initial authorization",p=>p.authorized);
+  if(o.mode==='initial'){
+    pet.fault=['conversation_status',1000,1];
+    await wait('initial authorization',p=>p.authorized,400);
+  }
+  if(o.mode==='matrix')pet.fault=['conversation_status',550,1];
+  await wait("initial authorization" ,p=>p.authorized);
   await run(800);
-  if(['normal','window','views','dialogue'].includes(o.mode)){
+  if(o.mode==='matrix' || o.mode==='recovery'){
+    if(o.mode==='matrix'){
+      await log('retry',{plan:['initial',550,1]});
+      await submit('你好，栖光。');
+      await speech();
+      await menu('stop');
+      await idle();
+      await log('recovered',{plan:['initial',550,1]});
+    }
+    const cases=o.mode==='matrix' ? [
+      ...[100,250,450,480,490,499,500,501,510,550,1000,3000].map(ms=>['conversation_status',ms,1]),
+      ['chat_snapshot',1000,3], ['workshop_receipt',550,1],
+      ['workshop_validate',250,3], ['get',550,1],
+      ['workshop_state',1000,1],
+    ] : [['workshop_state',550,1],['disconnect',1000,1]];
+    for (const plan of cases){
+      const [point,ms,count]=plan;
+      await log('case',{plan});
+      if(point==='workshop_receipt')pet.fault=plan;
+      await submit('有件事想和你说。');
+      if(point==='disconnect'){
+        await speech();
+        await menu('disconnect');
+        await wait('offline',p=>!p.authorized&&!p.playback);
+        await run(ms);
+        await menu('connect');
+        await wait('new host',p=>p.authorized);
+        await run(660);
+        await ready();
+      }else{
+        if(point!=='workshop_receipt'){
+          if(o.mode==='recovery')await speech();
+          pet.fault=plan;
+        }
+        await wait('injection consumed',p=>!p.faultPending);
+        await run(ms+600);
+        await wait('authority',p=>p.authorized);
+        await run(1600);
+        await idle();
+      }
+      await ready();
+      await log('retry',{plan});
+      await submit('你好，栖光。');
+      await speech();
+      await menu('stop');
+      await idle();
+      await log('recovered',{plan});
+    }
+  } else if(['thinkquit','audioquit','windowclose','crash','forced','webgone','timeout'].includes(o.mode)){
+    await submit('有件事想和你说。');
+    if(o.mode!=='thinkquit')await speech();
+    if(o.mode==='timeout')await wait('injected condition',()=>false,180);
+    if(!o.mode.endsWith('quit')){
+      await ui(o.mode);
+      return;
+    }
+  } else if(['handoff','small','medium'].includes(o.mode)){
+    const cue=async name=>{
+      pet.control=name;
+      const p=await advance();
+      if(p.audit.synthetic!==name || !p.motionEvents.includes('accepted'))throw Error('cue '+name);
+    };
+    await cue('greeting');
+    await wait('wave smile',p=>p.motion==='WaveL'&&p.channels.face[4]>.95);
+    await idle();
+    await cue('focus');
+    await wait('listening',p=>p.motion==='ListenHold');
+    await submit('有件事想和你说。');
+    await wait('focused',p=>p.channels?.face[4]<-.36);
+    await speech();
+    await ui('input',{text:'你好，栖光。'});
+    await wait('smile open',p=>p.position>=1.56 && p.channels.mouth?.[0]>.55 && p.channels.face[4]>.9);
+    await menu('stop');
+    await ready();
+    await ui('send');
+    await wait('handoff',p=>p.audit?.decision==='wait' && p.audit.blendFrom);
+    await speech();
+    await menu('pause');
+    await run(280);
+    await menu('resume');
+    await run(350);
+    await menu('stop');
+    await idle();
+    await cue('acknowledge');
+    await wait('nod',p=>p.motion==='Acknowledge');
+    await idle();
+    await run(380);
+  } else if(['normal','window','views','dialogue'].includes(o.mode)){
     await submit('你好，栖光。');
     await speech();
     await idle();

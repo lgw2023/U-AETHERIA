@@ -20,6 +20,7 @@ from quick_chat import QuickChat
 from workshop_link import WorkshopLink
 
 from .companion import Companion
+from .handoff import Handoff
 
 AUDIO = {
     "你好，今天过得怎么样？": 0,
@@ -60,6 +61,20 @@ class Product:
         self.invalid.set()
         self.last_stop = 0
         self.smile = False
+        self.closed = False
+        self.fault = None
+        self.retiring = None
+
+    def inject(self, point):
+        # QA only. Consume one bounded plan, never delay revoke or cleanup.
+        plan = self.fault
+        if not self.qa or not plan or point != plan[0]:
+            return
+        _, delay, count = plan
+        self.fault = (point, delay, count - 1) if count > 1 else None
+        self.note("delay", point=point, ms=delay, remaining=count - 1)
+        time.sleep(delay / 1000)
+        self.note("returned", point=point)
 
     def note(self, what, **data):
         self.records.put_nowait(
@@ -72,13 +87,18 @@ class Product:
 
     def workshop(self, method, body):
         start = time.monotonic_ns()
+        if method != "workshop_receipt":
+            self.inject(method)
         result = self.link.call(method, body)
+        if method == "workshop_receipt":
+            self.inject(method)
         if self.qa:
             self.note("workshop", method=method, start=start)
         return result
 
     def ipc(self, method, **fields):
         start = time.monotonic_ns()
+        self.inject(method)
         result = asyncio.run(request(self.state, method, **fields))
         if self.qa:
             self.note("ipc", method=method, start=start)
@@ -130,7 +150,16 @@ class Product:
                 self.ipc("stop")
             except ERRORS:
                 self.proc.terminate()
-            self.note("host_exit", pid=self.proc.pid, code=self.proc.wait(timeout=12))
+            try:
+                self.proc.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            self.note("host_exit", pid=self.proc.pid, code=self.proc.returncode)
 
     def __enter__(self):
         try:
@@ -170,18 +199,28 @@ class Product:
             raise
 
     def __exit__(self, *exc):
+        if self.closed:
+            return
+        self.closed = self.quitting = True
+        self.invalid.set()
         try:
             self.worker.shutdown(wait=True)
-            if self.chat:
-                self.chat.close()
-            if self.link:
-                self.retire("exit")
-                self.link.close()
+            try:
+                if self.chat:
+                    self.chat.close()
+            finally:
+                if self.link:
+                    try:
+                        self.retire("exit")
+                    finally:
+                        self.link.close()
         finally:
-            self.stop()
-            self.records.put(None)
-            self.writer.join()
-            self.log.close()
+            try:
+                self.stop()
+            finally:
+                self.records.put(None)
+                self.writer.join()
+                self.log.close()
 
     def rebind(self, scope):
         # QuickChat.call waits for this worker while the caller holds the gate.
@@ -209,6 +248,14 @@ class Product:
         if self.visual:
             self.note("local_end", reason=why, command=self.visual["command_id"])
             self.visual = None
+        if self.operation:
+            self.note(
+                "presentation_end",
+                operation=self.operation,
+                reason=why,
+                last=self.last,
+                revision=self.revision,
+            )
         self.release_renderer()
         self.identity = self.operation = self.last = None
         self.pending_stop = True
@@ -235,9 +282,10 @@ class Product:
             opened = self.ipc(
                 "outfit_open", character_id=self.primary, profile_id=PROFILE
             )
-            if opened["core_epoch"] != epoch:
-                return False
             self.renderer = {k: opened[k] for k in LEASE}
+            if opened["core_epoch"] != epoch:
+                self.release_renderer()
+                return False
             self.pending = self.ipc("outfit_begin", **self.renderer, **self.package)[
                 "ticket"
             ]
@@ -290,12 +338,18 @@ class Product:
             "quit",
         ):
             self.invalid.set()
+        # The single chat stream and QuickChat's own lock serialize reads
+        # with mutations. A slow read must not hold the presentation gate.
+        if key in ("chat_snapshot", "chat_choices"):
+            self.inject(key)
+            result = self.chat.call(key, item)
+            if self.qa:
+                self.note("snapshot", method=key, error=result.get("error"))
+            return result
         with self.lock:
             try:
                 if key in (
                     "chat_bind",
-                    "chat_choices",
-                    "chat_snapshot",
                     "chat_submit",
                     "chat_cancel",
                     "conversation_reset_preview",
@@ -306,6 +360,7 @@ class Product:
                         key == "chat_submit"
                         and result.get("submitted")
                         and not self.hidden
+                        and not self.invalid.is_set()
                         and self.chat.scope["character_id"] == self.primary
                     ):
                         self.operation = result["submitted"]
@@ -401,7 +456,11 @@ class Product:
                 data = json.dumps(self.call(key, body), ensure_ascii=False).encode()
                 if self.qa:
                     self.note("rpc", method=key, start=start)
-                conn.sendall(struct.pack("!I", len(data)) + data)
+                try:
+                    conn.sendall(struct.pack("!I", len(data)) + data)
+                except OSError:
+                    self.note("client_closed", method=key)
+                    return
 
     def receipt(self, keys):
         self.worker.submit(self.deliver, keys)
@@ -460,22 +519,69 @@ class Product:
             return dict(retired=True)
         return self.projection
 
-    def refresh(self):
+    def refresh(self, queued):
         with self.lock:
             start = time.monotonic_ns()
             self.poll()
-            if self.identity and self.event and self.event["state"] == "bound":
-                self.invalid.clear()
+            if self.qa:
+                self.note(
+                    "refresh",
+                    queued=queued,
+                    start=start,
+                    revision=self.revision,
+                    expiry=self.expiry,
+                    operation=self.operation,
+                    state=self.event and self.event["state"],
+                )
             stop, self.pending_stop = self.pending_stop, False
             return start, self.revision, self.event, self.expiry, stop, self.previous
+
+    def guard(self, now):
+        return (
+            now < self.deadline
+            and (not self.valid_until or self.valid_until > time.time() * 1000)
+            and self.proc.poll() is None
+        )
+
+    def timeout(self, now):
+        self.invalid.set()
+        self.note(
+            "guard",
+            deadline=self.deadline,
+            observed=now,
+            expiry=self.valid_until,
+            revision=self.revision,
+            operation=self.operation,
+        )
+        self.deadline = 0
+        self.projection = None
+        self.retiring = self.worker.submit(self.expire, self.revision)
 
     def project(self):
         self.projection = None
         stop = False
         now = time.monotonic_ns()
+        if self.retiring:
+            if not self.retiring.done():
+                return False, False
+            self.retiring.result()
+            self.retiring = self.future = None
+        # Do not consume a late successful refresh across an unobserved gap.
+        if self.deadline and not self.invalid.is_set() and not self.guard(now):
+            self.timeout(now)
+            return False, False
         if self.future and self.future.done():
             start, revision, event, expiry, stop, keys = self.future.result()
             self.future = None
+            if (
+                revision == self.revision
+                and event
+                and event["state"] == "bound"
+                and self.identity
+                and not self.quitting
+                and not self.hidden
+            ):
+                self.invalid.clear()
             if revision == self.revision and not self.invalid.is_set():
                 # Never extend an action across a failed or missing validation.
                 if (
@@ -495,25 +601,25 @@ class Product:
                 ):
                     self.projection = event
                     self.projected_keys = keys
+        if self.invalid.is_set():
+            self.deadline = 0
+            self.valid_until = None
+        elif not self.guard(now):
+            self.timeout(now)
+            return False, False
         if self.future is None:
-            self.future = self.worker.submit(self.refresh)
-        valid = (
-            not self.invalid.is_set()
-            and now < self.deadline
-            and (not self.valid_until or self.valid_until > time.time() * 1000)
-            and self.proc.poll() is None
-        )
+            self.future = self.worker.submit(self.refresh, now)
+        valid = not self.invalid.is_set() and self.guard(now)
         if not valid:
             self.projection = None
             if not self.invalid.is_set() and self.deadline:
-                self.invalid.set()
-                self.worker.submit(self.expire)
+                self.timeout(now)
             self.deadline = 0
         return valid, stop
 
-    def expire(self):
+    def expire(self, revision):
         with self.lock:
-            if self.invalid.is_set() and self.identity:
+            if revision == self.revision and self.invalid.is_set() and self.identity:
                 self.retire("timeout")
 
     def poll(self):
@@ -684,6 +790,8 @@ class Product:
 
 
 class Interactive(Companion):
+    controller = Handoff
+
     def sample(self, msg):
         host = self.model.fixture
         queued = time.monotonic_ns()
@@ -698,8 +806,28 @@ class Interactive(Companion):
         ):
             host.preview = self.staged[1]
             self.staged = None
+        if host.qa and msg.get("fault"):
+            point, delay, count = msg["fault"]
+            if (
+                point
+                not in (
+                    "conversation_status",
+                    "workshop_receipt",
+                    "workshop_state",
+                    "get",
+                    "chat_snapshot",
+                    "workshop_validate",
+                )
+                or delay
+                not in (100, 250, 450, 480, 490, 499, 500, 501, 510, 550, 1000, 3000)
+                or count not in (1, 3)
+                or host.fault
+            ):
+                raise ValueError("invalid QA plan")
+            host.fault = (point, delay, count)
         valid, stop = host.project()
         polled = time.monotonic_ns()
+        self.motion.observe(msg.get("ack"))
         b = self.binding
         event = host.projection
         if stop or not valid:
@@ -731,11 +859,19 @@ class Interactive(Companion):
                 b.invalidate()
                 b.operation = host.operation
                 b.stage = -1
-                self.motion.cancel()
+                self.motion.takeover()
                 self.pending_receipt = None
         if msg.get("control") == "stop":
             host.projection = None
-        data = super().sample(dict(msg, control=None))
+        cue = msg.get("control")
+        allowed = host.qa and valid and cue in ("greeting", "focus", "acknowledge")
+        data = super().sample(dict(msg, control=cue if allowed else None))
+        if valid and "channels" in data:
+            self.motion.samples.append(
+                ([data["generation"], data["sequence"]], data["channels"])
+            )
+            if self.motion.origin:
+                data["audit"]["blendFrom"] = self.motion.origin[0]
         if host.qa:
             data["audit"]["timing"] = [queued, queued, polled, time.monotonic_ns()]
         data["authorized"] = valid and bool(b.scope) and not host.invalid.is_set()
@@ -749,5 +885,10 @@ class Interactive(Companion):
             )
         data["pending"] = bool(pending)
         data["expiry"] = host.valid_until
+        if data["authorized"]:
+            data["deadline"] = host.deadline / 1e6
+        if host.qa:
+            data["faultPending"] = bool(host.fault)
+            data["audit"]["revision"] = host.revision
         data["audit"].update(ticket=self.ticket, serial=self.motion.serial)
         return data
