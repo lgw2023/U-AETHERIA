@@ -355,3 +355,8 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(p.apply('我有点开心，你一定很兴奋。'), '我有点开心。')
         for lead in ('我以前很开心', '如果我有点开心', '她说我很开心', '我有点开心才怪'):
             self.assertNotEqual(p.apply(lead + '，你一定很兴奋。'), '我有点开心。')
+
+    def test_failed_review_only_quotes_intact_questions_not_disputed_claims(self):
+        for prior, visible in [('然后呢？', True), ('签了。', False), ('签了。然后呢？', False)]:
+            p = plan_review('你上句说办完了吗？', {'turns': [turn('我准备去。', prior)]})
+            self.assertEqual(prior in p.apply('我说的是“办完了”。'), visible)

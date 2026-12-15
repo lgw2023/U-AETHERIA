@@ -329,7 +329,14 @@ class WordingReview:
                 if mismatch or (report and self._verify(draft) == self.fallback()):
                     return self._verify(lead.rstrip('；;。') + '。')
                 break
-        return self._verify(draft)
+        result = self._verify(draft)
+        # A short, intact question can show exactly what was asked.
+        # Keep its punctuation and never extract a premise from it.
+        if (result == self.fallback() and self.subject == 'assistant' and self.paired and 1 < len(self.previous) <= 32
+                and self.previous.endswith(('？', '?')) and not _BOUNDARY.search(self.previous[:-1])
+                and outside_quotes(self.previous) == self.previous):
+            return f'我上句问的是「{self.previous}」'
+        return result
 
     def _corrects_modality(self, draft, report, claim):
         """A speech-act category isn't a verbatim quote of the old reply.
