@@ -761,3 +761,8 @@ test('a focused alternative asks about the speaker, not the embedded actor', asy
   }
   assert.deepEqual(speechSubjects('你说的是谁？'), [])
 })
+
+test('mentioning an attitude inside quotes does not express it', () => {
+  const prompt = conversationInstructions(doc, '“大家都很欣赏”是怎么知道的？', false)
+  assert.doesNotMatch(prompt, /接住欣赏/u)
+})

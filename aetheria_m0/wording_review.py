@@ -646,8 +646,36 @@ def direct_feedback(text):
 
 
 def feedback(text):
-    return direct_feedback(text) or (len(text) <= 180 and bool(_ATTITUDE.search(text)) and bool(_QUOTED.search(text))
+    return direct_feedback(text) or (len(text) <= 180 and bool(_ATTITUDE.search(outside_quotes(text))) and bool(_QUOTED.search(text))
             and not re.search(r'帮我|翻译|写一段|改写|解释一下', text))
+
+
+@dataclass(frozen=True)
+class QuotedAttitude:
+    """A question can mention an evaluation without endorsing it.
+
+    Validate literal self-attributions against the last visible turn.
+    Neither the challenged quote nor the model's repetition proves it.
+    """
+    previous: str
+
+    def apply(self, draft):
+        for m in _QUOTED.finditer(draft):
+            span = m[m.lastindex]
+            if _REPORT.search(draft[:m.start()]) and not any(
+                    supported(prefix + span, self.previous, True) for prefix in ('', '也')):
+                return '我不确定当时的原话。'
+        return draft
+
+
+def quoted_attitude(text, archive):
+    if len(text) > 180 or not _ATTITUDE.search(text) or _ATTITUDE.search(outside_quotes(text)):
+        return None
+    if not _QUOTED.search(text) or not outside_quotes(text).endswith(('？', '?')):
+        return None
+    turns = archive.get('turns', ())
+    replies = [e['text'] for t in turns[-1:] for e in t['entries'] if e['role'] == 'assistant']
+    return QuotedAttitude(replies[0] if len(replies) == 1 else '')
 
 
 def appreciation(text):

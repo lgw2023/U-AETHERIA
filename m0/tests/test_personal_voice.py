@@ -92,3 +92,18 @@ class PersonalVoiceTests(unittest.TestCase):
                              '我有点遗憾。')
         for recant in ('是反话。', '刚才那句收回。'):
             self.assertEqual(shift.apply(json.dumps(dict(voice='我有点遗憾。', continuation=recant))), '嗯。')
+
+    def test_attitude_in_a_quotation_is_not_the_current_speakers_attitude(self):
+        from aetheria_m0.wording_review import feedback
+        q = '咦，“很多人都欣赏”是怎么知道的？'
+        self.assertFalse(feedback(q))
+        self.assertFalse(feedback('“我很喜欢”是谁写的？'))
+        self.assertTrue(feedback('“我很喜欢”这几个字我也喜欢。'))
+        draft = '我说“很多人都欣赏”是猜的，没有依据。'
+        history = dict(turns=[dict(entries=[dict(role='user', text='我喜欢蓝的。'),
+                                            dict(role='assistant', text='蓝色最长，很多人都欣赏。')])])
+        p = plan_review(q, history)
+        self.assertEqual(p.apply(draft), draft)
+        self.assertNotEqual(p.apply(draft.replace('欣赏', '赞同')), draft.replace('欣赏', '赞同'))
+        self.assertNotEqual(plan_review(q, dict(turns=[])).apply(draft), draft)
+        self.assertNotIn('记住了', p.apply(draft + '我会记住了。'))

@@ -172,8 +172,7 @@ const implicit = new RegExp(speech.implicit, 'u')
 const excluded = new RegExp(speech.exclude, 'u')
 
 // Mirror speech.subjects. Quoted questions have their own point of view.
-export function speechSubjects(text) {
-  if ([...text].length > 420 || excluded.test(text)) return []
+function outsideQuotes(text) {
   const stack = []
   let line = ''
   for (const ch of text) {
@@ -183,7 +182,13 @@ export function speechSubjects(text) {
       if (stack.length === 1) line += '…'
     } else if (!stack.length && ch.trim()) line += ch
   }
-  if (stack.length || !checkQuestion.test(line)) return []
+  return stack.length ? '' : line
+}
+
+export function speechSubjects(text) {
+  if ([...text].length > 420 || excluded.test(text)) return []
+  const line = outsideQuotes(text)
+  if (!checkQuestion.test(line)) return []
   const roles = []
   for (const part of line.match(/[^。！!；;？?]+[？?]?/gu) ?? []) {
     if (!checkQuestion.test(part)) continue
@@ -349,7 +354,7 @@ function instructions(archive, text, structured, guidance) {
     + '被要求暂停打扰时不得保证已暂停，提示在「主动陪伴」里设置，或单独发送“暂停主动陪伴一小时”。'
   // A first-person assessment is independently deliverable even when
   // an elaboration has to be withheld. Do not join both in one clause.
-  const personalVoice = '第一句只讲自己的反应或判断，用句号收住。可以拿不准。理由另起一句，只能引用明说的细节，缺少某物推不出周围是什么样。不揣测先前动机。'
+  const personalVoice = '一个人的偏好只代表本人，不外推到其他人。第一句只讲自己的反应或判断，用句号收住。可以拿不准。理由另起一句，只能引用明说的细节，缺少某物推不出周围是什么样。不揣测先前动机。'
   // The dispatch plan is also used for prefix withholding and recovery.
   // The SDK path has no plan and cannot request a structured response.
   const checking = guidance?.mode === 'verify'
@@ -375,7 +380,7 @@ function instructions(archive, text, structured, guidance) {
       + adjudicate(archive, targets, structured && /[？?]/u.test(text), guidance?.reference)
   }
   const reacting = guidance ? guidance.mode === 'feedback'
-    : text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(text) && /[“「‘"]/u.test(text)
+    : text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(outsideQuotes(text)) && /[“「‘"]/u.test(text)
   if (reacting && !listening && !controlsRequested &&
       !/请|帮我|为什么|到底|我有说|你有说|建议|分析|翻译|打扰/u.test(text)) {
     const i = guidance?.anchor

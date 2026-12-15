@@ -5,7 +5,7 @@ import re
 
 from .utterance import Projection, fields
 from .progress_event import visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
-from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, wording_review
+from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, quoted_attitude, wording_review
 from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
 
@@ -245,7 +245,7 @@ def _content_review(text, archive):
     check = _question_review(text, archive)
     if check is None and feedback(text):
         return sharing_review(text, archive)
-    return check
+    return check or quoted_attitude(text, archive)
 
 
 def _question_review(text, archive):
