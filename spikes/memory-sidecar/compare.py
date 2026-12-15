@@ -34,6 +34,8 @@ import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 from mem0.memory import main as sdk
+from relevance import select
+from reserved import reserved
 from aetheria_m0.cognitive import LiveMemoryContextRequest, LiveMemoryBudgetProfile, ProviderRecipient
 from aetheria_m0.memory import VISIBILITY, digest
 from aetheria_m0.memory_relevance import current_only, MAX_ELIGIBLE
@@ -170,6 +172,11 @@ class Comparison(fixture.LocalDiscoveryTests):
         allowed = self.eligible(request)
         checked = [self.names[key] for key in ranked if key in allowed]
         gated_ms = elapsed(start)
+        selected = select(text, ranked, allowed)
+        selective_ms = elapsed(start)
+        require(set(selected).issubset(allowed) and len(selected) <= 1)
+        verified = self.eligible(request)
+        require(all(key in verified and verified[key] == allowed[key] for key in selected))
         assert not set(exclude).intersection(checked + baseline + candidates)
         require(all(key in allowed for key in self.names if self.names[key] in checked))
         require(all(allowed[r['memory_id'], r['version']] == item['content']
@@ -180,7 +187,9 @@ class Comparison(fixture.LocalDiscoveryTests):
         if kind == 'scope':
             self.assertFalse(allowed)
         results.append(dict(kind=kind, query=text, expected=expected, candidates=candidates,
-                            baseline=baseline,
+                            baseline=baseline, selected=[self.names[key] for key in selected],
+                            selective_ms=selective_ms, rechecked_ms=elapsed(start), outbound=[],
+                            sources={self.names[key]: value for key, value in allowed.items()},
                             raw=[self.names[key] for key in ranked], checked=checked,
                             excluded=list(exclude), baseline_ms=baseline_ms, rank_ms=rank_ms, gated_ms=gated_ms))
 
@@ -229,6 +238,8 @@ class Comparison(fixture.LocalDiscoveryTests):
             test('paraphrase', q, goal)
         for q in ('我为什么留着那把伞？', '我上回怎么没去画展？', '昨天我买了什么？', '先不说了，我去改代码。'):
             test('abstain', q)
+        for q in ('秋天那场影展，我为什么没去？', '为什么留着那把蓝尺？', '春天那次会展为什么没去？'):
+            test('stress', q)
         test('scope', '只看本条。' + blue_q)
         test('scope', blue_q, other=True)
         self.other = scopes_card(self.store, self.scope.character_id)
@@ -257,7 +268,18 @@ class Comparison(fixture.LocalDiscoveryTests):
         test('permission', question, exclude=['yellow'])
 
 
+class ReservedComparison(Comparison):
+    async def test_reserved(self):
+        await reserved(self)
+        for q in ('冬天那场读书会我为什么想去？', '秋天那回舞蹈排练，我后来为什么没去？'):
+            self.compare('stress', q)
+
+    def grant(self, prefix="api_", maximum=3):
+        # This library needs eight independently admitted sources.
+        return super().grant(prefix, maximum=8)
+
 suite = unittest.TestSuite(Comparison(n) for n in ('test_compare', 'test_phases'))
+suite.addTest(ReservedComparison('test_reserved'))
 require(unittest.TextTestRunner().run(suite).wasSuccessful() and not blocked)
 print(json.dumps(dict(import_encoder_ms=cold, index_init_ms=setup, build_ms=build, rows=results, embeddings=encoder.calls,
                       peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, network=blocked),

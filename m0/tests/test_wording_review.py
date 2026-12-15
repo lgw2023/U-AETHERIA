@@ -50,3 +50,35 @@ class WordingTests(unittest.TestCase):
         self.assertEqual(p.apply(reaction), reaction)
         p = plan_review('说话吧。今天我骑车回家，半路又拐去听了一场露天演出。', {})
         self.assertEqual(p.apply('这弯拐得挺好。是在哪一段路上碰见的？'), '这弯拐得挺好。')
+
+    def test_retrospective_mind_reading_and_negative_preference(self):
+        p = plan_review('我有说每天在等吗？', {'turns': [turn('拖了几周。', '几周啊。')]})
+        draft = '你没提。我那句“几周啊”是我自己往“每天在等”上猜的。'
+        self.assertNotIn('每天在等', p.apply(draft))
+        p = plan_review('你刚才也说全开好？', {'turns': [turn('我都开。', '我大概只会留重要提醒，别的关掉。')]})
+        right = '我没说全开好，我刚才说的是只留重要提醒、别的关掉。'
+        self.assertEqual(p.apply(right), right)
+        self.assertNotEqual(p.apply('我刚才说的是只留重要提醒、别的也开。'), '我刚才说的是只留重要提醒、别的也开。')
+
+    def test_milestone_does_not_imply_an_emotional_reaction(self):
+        p = plan_review('卡了三天的接口，今天总算调通了。', {})
+        self.assertNotIn('舒服', p.apply('三天啊……调通那一刻应该挺舒服的。'))
+        self.assertEqual(p.apply('你现在舒服些了吗？'), '你现在舒服些了吗？')
+
+    def test_keep_a_grounded_correction_and_independent_opinion(self):
+        p = plan_review('是手碰到的。你刚才觉得我在找什么？', {'turns': [
+            turn('我只看了第一页。', '你停在那儿了。')]})
+        draft = '我把“只看了第一页”当成你停下来了，那是我多猜的。'
+        self.assertEqual(p.apply(draft), draft)
+        p = plan_review('今天我半路拐去吃了碗面。', {})
+        self.assertEqual(p.apply('你走进了店里，这弯拐得真好。你是在哪儿撞见的？'), '这弯拐得真好。')
+        p = plan_review('刚才我翻开了旧词典。', {})
+        draft = '翻起来总有种很奇妙的感觉。'
+        self.assertEqual(p.apply(draft), draft)
+
+    def test_literal_denial_and_reassigned_subject(self):
+        p = plan_review('你刚才说我已经签字了吗？', {'turns': [turn('刚到。', '你已经签字了。')]})
+        denial = '我没说过“你已经签字了”。'
+        self.assertNotEqual(p.apply(denial), denial)
+        p = plan_review('你上一条说谁签字了？', {'turns': [turn('刚到。', '张经理已经签字了。')]})
+        self.assertNotEqual(p.apply('我说“经理已经签字了”。'), '我说“经理已经签字了”。')

@@ -1,0 +1,77 @@
+"""Conservative, local relevance screen on revalidated sources. No vector payloads."""
+import re
+
+from aetheria_m0 import progress_event as event
+
+
+_ABSENCE = re.compile(r'没(?:有)?去|错过|没[一-鿿]成|耽搁|绊住|缺席|没赶上')
+_INTENT = re.compile(r'想去|本想|原想|原打算|打算去')
+_SEASON = re.compile('[春夏秋冬]')
+_REASON = re.compile(r'为什么|怎么|为何|为啥|什么|啥|哪|缘由|原因')
+_ROLE = re.compile(r'我|[他她]|同事|同学|朋友|家人|老师|同桌|同伴|[爸妈兄姐弟妹爷奶哥叔婶舅]{2}|[小阿老][一-鿿]')
+_NAMED = re.compile(r'那(?:次|场|回)([一-鿿]{2,12}?)(?=[，,。！？?]|我|为什么|为啥|怎么|后来|最后)')
+_ACTION = re.compile(r'陪|带|帮|替|让|找|接|托')
+
+
+def overlap(phrase, query):
+    return any(phrase[i:i+2] in query for i in range(len(phrase) - 1))
+
+
+def matches(query, source):
+    # Reuse the source grammar. Unsupported sources cannot confer relevance.
+    absent, intent = bool(_ABSENCE.search(query)), bool(_INTENT.search(query))
+    if absent and intent:
+        return False
+    kept = event.KEPT.fullmatch(source)
+    if kept:
+        if absent or intent:
+            return False
+        item = event.item_name(kept)
+        if not item:
+            return False
+        description = item[1:]
+        # Require an explicit distinguishing descriptor or a reverse
+        # question with a matching property. A shared classifier is weak.
+        explicit = re.search(rf'那{re.escape(item[0])}([一-鿿]{{2,12}})(?=[，,？?]|$)', query)
+        if explicit and '的' not in explicit[1] and explicit[1] != description:
+            return False
+        if description in query:
+            return True
+        if re.search(r'哪|什么颜色|啥颜色', query):
+            return overlap(kept['reason'], query)
+        return (len(description) == 2 and description[0] in query and item[0] in query
+                and not re.search(rf'{item[0]}[一-鿿]{re.escape(description[1])}', query))
+    if not (absent or intent):
+        return False
+    match = (event.ABSENCE if absent else event.MOTIVE).fullmatch(source)
+    if not match:
+        return False
+    seasons = set(_SEASON.findall(query))
+    if seasons and seasons != {match['season']}:
+        return False
+    if not seasons and match['season'] and not overlap(match['reason'], query):
+        return False
+    # Require an event anchor in addition to a stage and time or reason.
+    named = _NAMED.search(query)
+    if named and named[1] not in match['event']:
+        return False
+    if not set(match['event']).intersection(query):
+        return False
+    # Do not transpose two people on either side of an action.
+    for action in _ACTION.finditer(query):
+        left, right = query[:action.start()], query[action.end():]
+        actors = _ROLE.findall(left)
+        if actors and _ROLE.search(right) and actors[-1] + action[0] not in source:
+            return False
+    return True
+
+
+def select(query, ranked, eligible):
+    if not _REASON.search(query):
+        return []
+    # Competing eligible records outside top-k count too. Never promote
+    # another object simply because the top hit was withdrawn.
+    compatible = [key for key, source in eligible.items() if matches(query, source)]
+    if len(compatible) != 1 or compatible[0] not in ranked:
+        return []
+    return compatible

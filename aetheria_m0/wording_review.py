@@ -9,8 +9,11 @@ _CHALLENGE = re.compile(
     r'你(?:说过|不是说|说的[是原])|我说过.{0,48}[吗么？?]|上(?:一)?[轮句条].{0,10}(?:说|讲|写|原话)')
 _REPORT = re.compile(
     r'(?:是)?我(?:自己)?(?:刚才|刚刚|上(?:一)?[句条轮]|当时|确实|也|之前|的原话)?(?:也|真|确实)?'
-    r'(?:说|写|提|讲|回(?:答)?)(?:成|错)?(?:了|过|的)?(?:是)?[：:]?'
+    r'(?:说(?!错|不[清准]|不好)|写|提(?:到|过)|讲|回答)(?:成)?(?:了|过|的)?(?:是)?[：:]?'
     r'|(?:说|写)成了?|我的原话是|我(?:刚才)?的意思是')
+_DENIAL = re.compile(r'我(?:刚才|上(?:一)?[句轮条])?(?:并|可)?(?:没(?:有)?|不曾|从没)说(?:过)?[：:]?$')
+_ATTRIBUTED = re.compile(r'(?:我那句|我的原话|我上(?:一)?[句轮条])(?:是)?[：:]?$')
+_RETROSPECTIVE = re.compile(r'(?:往|把|以为|理解成|当成|猜的?是|脑补)[“「‘"]')
 _QUOTED = re.compile(r'“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"')
 
 
@@ -28,14 +31,22 @@ def supported(claim, previous, literal):
         return False
     if claim == previous or claim == previous.rstrip('。！!'):
         return True
+    # A brief summary can drop the first-person frame of a preference.
+    # Keep the rest of the coordinated choices together and in order.
+    if not literal:
+        choice = re.match(r'我(?:自己)?(?:大概|可能|更倾向于)?只会(.+?)(?:[。；！!]|$)', previous)
+        if choice and '只' + choice[1].replace('，', '、') == claim:
+            return True
     for part in re.split(r'(?<=[。！？!?；;\n])', previous):
-        if not literal:
-            part = part.replace('有点', '').replace('稍微', '')
+        if not literal and part.startswith(('我有点', '我稍微')):
+            part = '我' + part[3:]
         if part.endswith(('？', '?')) and not claim.endswith(('？', '?')):
             continue
         if claim not in part:
             continue
         before, after = part.split(claim, 1)
+        if before and not _BOUNDARY.search(before[-1]):
+            continue
         if _SCOPE.search(before) or re.search(r'没有|了吗|[吗呢]|还没|才怪|并不|未必|[”」’"]', after):
             continue
         if not after or _BOUNDARY.match(after):
@@ -44,15 +55,18 @@ def supported(claim, previous, literal):
 
 
 def disputed(text):
-    return len(text) <= 420 and bool(_CHALLENGE.search(text))
+    return (len(text) <= 420 and bool(_CHALLENGE.search(text))
+            and not re.search(r'帮我|翻译|写一段|假如|假设', text)
+            and ('我没说' not in text or bool(re.search(r'[？?]|你(?:刚才|上句)', text))))
 
 
 @dataclass(frozen=True)
 class WordingReview:
     previous: str
+    owner: tuple[str, ...]
 
     def fallback(self):
-        if self.previous and len(self.previous) <= 100:
+        if self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
             return f'我上一条说的是「{self.previous}」'
         return '我不确定当时的原话。'
 
@@ -68,6 +82,20 @@ class WordingReview:
             if not _ADMISSION.search(head) and re.search(r'没提|没讲|不清楚|不知道|不确定', head):
                 return head
             return self.fallback()
+        for quoted in _QUOTED.finditer(draft):
+            before = draft[:quoted.start()]
+            words = quoted[quoted.lastindex]
+            if _DENIAL.search(before) and supported(words, self.previous, True):
+                return self.fallback()
+            if _ATTRIBUTED.search(before) and not supported(words, self.previous, True):
+                return self.fallback()
+            # The source of a mistaken interpretation can legitimately
+            # be an owner's quote. Its interpretation is a different claim.
+            if before.endswith('把') and any(words in line for line in self.owner):
+                continue
+            if (_RETROSPECTIVE.search(before[-5:] + quoted[0][0])
+                    and re.search(r"猜|推断|脑补|以为|理解", draft) and words not in self.previous):
+                return self.fallback()
         for report in _REPORT.finditer(draft):
             tail = draft[report.end():].lstrip()
             quote = _QUOTED.match(tail)
@@ -83,4 +111,5 @@ def wording_review(archive):
     turns = archive.get('turns', ())
     entries = turns[-1]['entries'] if turns else ()
     replies = [e['text'] for e in entries if e['role'] == 'assistant']
-    return WordingReview(replies[0] if len(replies) == 1 else '')
+    owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
+    return WordingReview(replies[0] if len(replies) == 1 else '', owner)

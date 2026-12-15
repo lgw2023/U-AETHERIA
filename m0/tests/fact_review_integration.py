@@ -30,7 +30,7 @@ async def exercise(root, dsh, endpoint):
         _, scope = await create(root, '独立合成样例')
         owner = (await request(root, 'owner'))['owner_id']
         for op in ('ordinary', 'review', 'preserve', 'cancel', 'cold',
-                   'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative', 'restart', 'reset'):
+                   'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative', 'restart', 'wording', 'wording_cold', 'reset'):
             ordinary = op == 'ordinary'
             q = '陪我聊会儿。' if ordinary else '她说“明早检查”。她已经检查过了吗？'
             draft = '当然可以。' if ordinary else '她还没检查。明早再检查。'
@@ -56,6 +56,9 @@ async def exercise(root, dsh, endpoint):
             elif op == 'relative':
                 q = '今天我又去了一趟音乐厅。'
                 draft = '这次感觉怎么样？跟你上次听到的一样吗？'
+            elif op in ('wording', 'wording_cold'):
+                q = '你上一句说我推门了？'
+                draft = '我说的是“你推门了”。'
             gate, started = threading.Event(), threading.Event()
 
             def fragments():
@@ -86,7 +89,7 @@ async def exercise(root, dsh, endpoint):
                     assert (await request(root, 'cancel', operation=op, **scope))['accepted']
                 elif op == 'reset':
                     await reset(root, Scope(owner, **scope), 'clear-context')
-                elif op in ('cold', 'restart'):
+                elif op in ('cold', 'restart', 'wording_cold'):
                     pid = (await request(root, 'status'))['core_pid']
                     os.kill(pid, signal.SIGSTOP)
                     try:
@@ -112,6 +115,14 @@ async def exercise(root, dsh, endpoint):
                                'relative': '这次感觉怎么样？'}
                     assert row['response'] == answers.get(op, '后来呢？')
                     assert entries[0]['native_id'].startswith('review-')
+                elif op in ('wording', 'wording_cold'):
+                    sent = endpoint.requests[-1]['messages'][0]['content'][0]['text']
+                    archive = json.loads(sent.split('AETHERIA_HISTORY_V1 ', 1)[1])
+                    last = archive['turns'][-1]['entries'][-1]
+                    assert last['role'] == 'assistant' and '推门' not in last['text']
+                    assert '推门' not in row['response'] and entries[0]['native_id'].startswith('review-')
+                    if op == 'wording':
+                        assert last['text'] == '后来呢？' and last['text'] in row['response']
                 elif op in ('cold', 'review'):
                     assert draft != row['response'] and '明早检查' in row['response']
                     assert entries[0]['native_id'].startswith('review-')

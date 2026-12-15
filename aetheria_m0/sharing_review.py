@@ -6,10 +6,10 @@ import re
 _FEELING = re.compile(
     r'舍不得|不舍|怀念|想念|留恋|惦记|在意|挂念|放不下|难过|伤感|失落|空落落|遗憾|后悔|'
     r'高兴|开心|激动|兴奋|满足|欣慰|踏实|轻松|释然|放心|松了?(?:一口|口)气|如释重负|'
-    r'感慨|感动|紧张|担心|无奈|焦虑|不安|委屈|害怕|犹豫|鼓起勇气|下定决心|累|疲惫|心酸')
+    r'感慨|感动|紧张|担心|无奈|焦虑|不安|委屈|害怕|犹豫|鼓起勇气|下定决心|累|疲惫|心酸|舒服|舒坦|痛快|难受')
 _PERSONAL = re.compile(
     r'其实|就看|就听|这次|这回|上次|上回|那次|那回|当时|后来|又去|再去|路过|经过|第一次|终于|总算|'
-    r'(?:半路|中途|顺路|绕道|特意|拐去)|我(?:站|停|坐|走|留|收|取|放|买|带|也|又|还|就|把|只|没|在|去|刚|今天|当时|有点|觉得|因为)|以前|当年|从前|旧[一-鿿]')
+    r'(?:半路|中途|顺路|绕[道去]|特意|拐去|临时)|我(?:站|停|坐|走|留|收|取|放|买|带|也|又|还|就|把|只|没|在|去|刚|今天|当时|有点|觉得|因为)|以前|当年|从前|旧[一-鿿]')
 _SKIP = re.compile(
     r'[?？]|[吗呢][。！!]?\s*$|怎么办|怎么做|你觉得|你说说|帮我|给我|建议我|分析|写一|翻译|'
     r'换你|假如|假设|要是|如果|比如|请你|记得|还记|记住|忘掉|提醒|暂停|推荐|解释一下')
@@ -51,7 +51,8 @@ _RESULT = re.compile(r'(?<![那这一每几])把.{1,16}(?:[在到进出回给成
 _CONCERN = re.compile(r'我(?:有点|有些|挺|很)?担心你(?:会不会|会|太|有点)?([一-鿿]{1,5})[。！!]?')
 _INVITATION = re.compile(r'[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$')
 _INCIDENTAL = re.compile(r'偶遇|偶然|碰巧|碰[上见]|撞见|恰好|正巧')
-_CHANGE = re.compile(r'^(?:这下|这回|现在)(?:你)?(?:总算|终于)?(?:可以|能)(?:好好|安[心稳]|放心|睡个好)')
+_CHANGE = re.compile(r'^(?:这下|这回|现在)(?:你)?(?:总算|终于)?(?:可以|能)(?:好好|安[心稳]|放心|[一-鿿]个好)')
+_APPRAISAL = re.compile(r'这[一-鿿]{1,4}([一-鿿])得(?:挺|真|很|相当)(?:好|不错|妙|漂亮)[。！!]?')
 _GENERIC = re.compile(r'[一-鿿]{1,6}(?:起来|上去|着)(?:总是|总)?有(?:点|种)[一-鿿]{1,8}的感觉[。！!]?')
 _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
 
@@ -149,7 +150,7 @@ class SharingReview:
             if chance and not _neutral_question(clause) and not _supported(chance, clause, self.current):
                 return True
             if (_GENERIC.fullmatch(clause) and not re.search(r'[你他她]|每次|一直', clause)
-                    and not _FEELING.search(clause) and not _DETAIL.search(clause)):
+                    and not _FEELING.search(clause) and not _DETAIL.search(clause.replace('起来', ''))):
                 continue
             if _neutral_question(clause) or clause.rstrip('。啊呢！!') in ('我听着', '我在听'):
                 continue
@@ -248,7 +249,10 @@ class SharingReview:
                     kept.append(question)
                 elif not dropped:
                     opening, *tail = re.split('[，,]', sentence, maxsplit=1)
-                    if tail and self._standalone(opening.strip()):
+                    opinion = _APPRAISAL.fullmatch(tail[0].strip()) if tail else None
+                    if opinion and any(opinion[1] in s and not _NEG.search(s) for s in self.current):
+                        kept.append(opinion[0])
+                    elif tail and self._standalone(opening.strip()):
                         kept.append(opening.strip() + '。')
                 dropped = True
             elif (not dropped or _OPEN.search(sentence.strip()) or _neutral_question(sentence.strip())
