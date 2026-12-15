@@ -347,6 +347,8 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(p.apply(json.dumps(fields)), response + own)
         self.assertEqual(p.apply(json.dumps(fields | dict(self='我说过“你穿了蓝色”。'))), own)
         self.assertNotIn(own, p.apply(json.dumps(fields | dict(source='颜色。'))))
+        for fragment in ('我没说你不，原话是我的建议。', '这个判断是因为', '我想，'):
+            self.assertEqual(p.apply(json.dumps(fields | dict(self=fragment))), own)
 
     def test_independent_reaction_does_not_inherit_the_following_attribution(self):
         p = plan_review('我喜欢“傍晚”这个名字。', {'turns': [turn('叫什么？', '傍晚。')]})

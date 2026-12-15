@@ -152,6 +152,14 @@ class WordingReview:
             return self.fallback()
         return self._checked_fields(decision, owner, reply)
 
+    @staticmethod
+    def _complete(text):
+        # A field must not depend on the next field to close an operator.
+        # Retain whole sentences, never synthesize the missing complement.
+        clauses = [c.strip() for c in _BOUNDARY.split(outside_quotes(text)) if c.strip()]
+        return (bool(clauses) and not text.endswith(('，', ',', '：', ':'))
+                and all(not c.endswith(('不', '并非', '并未', '因为', '如果', '虽然')) for c in clauses))
+
     def _checked_fields(self, decision, owner, reply):
         """Authenticate the envelope first, then check each complete speech
         act in its own speaker scope. Never borrow the other field's text
@@ -168,13 +176,14 @@ class WordingReview:
             user = replace(self, targets=('user',))
             if _QUOTED.search(owner) and not user._denied_topic(owner):
                 return self.fallback()
-            if user._verify(owner) != owner:
+            if not self._complete(owner) or user._verify(owner) != owner:
                 return self.fallback()
         if reply:
             agent = replace(self, targets=('assistant',))
             if _QUOTED.search(reply):
                 reply = agent._restore_source(reply) if decision == 'revise' else None
-            if reply and agent._verify(reply, correction=reply if decision == 'revise' else '') == reply:
+            if (reply and self._complete(reply)
+                    and agent._verify(reply, correction=reply if decision == 'revise' else '') == reply):
                 pieces['assistant'] = reply
             else:
                 # An invalid self-report cannot erase an independently

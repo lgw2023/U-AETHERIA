@@ -1364,6 +1364,9 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account(q, purpose, new=True)
         single = self.last_context()
         self.assertTrue(history.snapshot_live(self.store, self.other, single, dispatch=True))
+        reverse = "夏天那场戏剧节，我后来为什么没去？我当初为什么想去？"
+        self.ask_account(reverse, purpose, new=True)
+        self.ask_account(reverse.replace("我当初", "秋天那场戏剧节，我当初"), new=True)
         self.ask_account("只看本条。" + q, new=True)
         self.ask_account(q[2:], new=True)
         self.recall(purpose[0], 1, False)

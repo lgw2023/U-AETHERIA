@@ -252,7 +252,7 @@ function adjudicate(archive, targets, structured) {
     return task + event + speechAct
       + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
       + 'owner 填对方说没说，没问留空。self 填你自己的答复，没问且无错留空。'
-      + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错直接承认从什么多推了什么，不以转述或引文代替判断。两栏各自成句，直接说判断，不重复核对经过。比喻、想象、个人感受无需当作亲眼所见或事实错误。'
+      + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错直接承认从什么多推了什么，不以转述或引文代替判断。两栏各自成句，说完整，别省掉否定或条件的对象。直接说判断，不重复核对经过。比喻、想象、个人感受无需当作亲眼所见或事实错误。'
   }
   return task + user + self
     + '问题与引语不能自证。分别核对主体、否定、时点与语气，计划不证明结果，时间跨度不证明投入，先后不证明因果。没提不代表没做。'

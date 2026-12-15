@@ -255,6 +255,21 @@ def lookup(text):
         if (m := pattern.fullmatch(text)) and m["event"] and valid_cue(m["event"]):
             return Query("occasion", phase=phase, cue=m["event"], season=m["season"] or "",
                          independent=phase == "comparison" and bool(m["season"]))
+    # Compose two independent, explicit phase questions in either order.
+    # Neither part may introduce a second occasion or an object question.
+    named = OCCASION_PREFIX.match(text)
+    if named and named['season'] and specific_event(named['event']):
+        parts = re.split(r'[，,？?。；;]', text[named.end():])
+        if len(parts) == 2:
+            phases = set()
+            for part in parts:
+                for phase, matcher in (('purpose', PURPOSE_QUERY), ('absence', ABSENCE_QUERY)):
+                    match = matcher.fullmatch(part)
+                    if match and not match['event'] and not part.endswith('看什么'):
+                        phases.add(phase)
+            if phases == set(PAIRS['comparison']):
+                return Query("occasion", phase="comparison", cue=named["event"],
+                             season=named["season"], independent=True)
     if (m := ABSENCE_QUERY.fullmatch(short)) and (not m["event"] or valid_cue(m["event"])):
         return Query("occasion", phase="absence", cue=m["event"] or "", season=m["season"] or "")
     if m := PURPOSE_QUERY.fullmatch(short):
