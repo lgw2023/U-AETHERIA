@@ -19,9 +19,17 @@ export async function exercise(o,advance,log,stale,pet) {
     await run(440);
     await ready();
     // Enqueue the next pose while the native control handles the real send.
+    const prior=pet.response?.audit?.acceptedOperation;
     const command=ui('send');
     const [,first]=await Promise.all([command,advance()]);
-    if(first.audit?.decision!=='wait')await wait('thinking',p=>p.audit?.decision==='wait');
+    const started=p=>{
+      const a=p.audit, op=a?.acceptedOperation;
+      return p.authorized && op && op!==prior && (a.product?.operation===op ||
+        (a.generating && a.intent?.job) || p.media?.id?.operation===op);
+    };
+    const accepted=started(first)?first:await wait('validated new operation',started);
+    await log('observed',{operation:accepted.audit.acceptedOperation,decision:accepted.audit.decision});
+
   };
   const speech=()=>wait('speaking',p=>p.motion==='SpeakingActive' && p.position>.55);
   const idle=()=>wait('idle',p=>p.motion==='Idle' && !p.playback && !p.audit?.generating && !p.audit?.load);
@@ -120,7 +128,42 @@ export async function exercise(o,advance,log,stale,pet) {
     await idle();
     await run(480);
   };
-  if(o.mode==='phrases'){
+  if(['attentive','gentle'].includes(o.mode)){
+    for(const text of ['新','新画','新画好看吗？']){
+      await ui('input',{text});await run(780);
+    }
+    await wait('held',p=>p.motion==='ListenHold');
+    await run(3900);
+    await ui('input',{text:''});await idle();await run(800);
+    await ui('input',{text:'等一下。'});await run(2400);
+    await ui('blur');await idle();await run(900);
+    await ui('input',{text:'慢慢想。'});await run(3060);
+    await ui('send');await speech();await idle();await run(800);
+  }else if(o.mode==='cold'){
+    await speakTurn('你好，栖光。');
+    await speakTurn('我办到了。');
+    await speakTurn('选一张吧。');
+  }else if(o.mode==='retire'){
+    await speakTurn('几点出发？');await run(25000);await speakTurn('有点紧张。');
+  }else if(o.mode==='returnvoice'){
+    await speakTurn('你好，栖光。');
+    await submit('慢慢想。');await wait('generation',p=>p.audit.generating);
+    await menu('stop');await wait('release',p=>!p.audit.generating&&!p.playback);
+    await submit('画展选上了！');await speech();await menu('stop');await idle();
+    pet.audioFault='decode';await submit('给我留盏灯。');
+    await wait('failed',p=>p.audit.audio==='close');await idle();
+    await speakTurn('我办到了。');
+  }else if(['context','comfort'].includes(o.mode)){
+    for(const text of ['我办到了。','新画好看吗？','我过关了！','今天好累。','总算结束了。','选一张吧。','我去哪里？','再说一次。','教教我。'])
+      await speakTurn(text);
+  }else if(['hands','middle','little','study'].includes(o.mode)){
+    await speakTurn('画展选上了！');await run(800);
+    await speakTurn('有点紧张。');
+  }else if(o.mode==='palm'){
+    await submit('画展选上了！');
+    await wait('wide',p=>p.position>.92&&p.channels?.mouth?.[0]>.68);
+    await menu('stop');await speakTurn('出门吧。');
+  }else if(o.mode==='phrases'){
     for(const text of ['陪我走走吧。','画展选上了！','有个新计划。','给我留盏灯。','要带什么？','慢慢想。'])
       await speakTurn(text);
   }else if(['company','compact','regular','emotions'].includes(o.mode)){
@@ -139,7 +182,9 @@ export async function exercise(o,advance,log,stale,pet) {
     if(o.mode==='company'){
       for(const text of ['我看见一朵像鲸鱼的云。','慢慢想。','出门吧。'])
         await speakTurn(text);
-      for(const text of ['我输了。','陪我走走吧。']) await speakTurn(text);
+      await submit('今天好累。');await speech();await menu('stop');
+      await ui('input',{text:'还想再聊聊。'});await run(3020);
+      await speakTurn('总算结束了。');
     }else{
       for(const text of ['有件事想和你说。','几点出发？']) await speakTurn(text);
     }

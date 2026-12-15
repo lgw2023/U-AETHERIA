@@ -6,14 +6,14 @@ NSURL *baseURL;
 NSDictionary *config;
 static int chatFD;
 static NSDictionary *probe;
-static double attentiveUntil, captureAfter;
+static double lastEdit, captureAfter;
 static std::mutex gate;
 double nowMs() { return channelMs(); }
 void evidence(NSDictionary *data) {
     if ([@[@"send:",@"cancel:"] containsObject:data[@"name"]?:@""])
         captureAfter=CACurrentMediaTime()+.21;
     if ([data[@"kind"] isEqual:@"attention"])
-        attentiveUntil=[data[@"active"] boolValue] ? CACurrentMediaTime()+3.5 : 0;
+        lastEdit=[data[@"active"] boolValue] ? CACurrentMediaTime() : 0;
     if ([data[@"kind"] isEqual:@"chat_probe"]) probe=data;
     if ([config[@"qa"] boolValue]) record(@"quickChat",data);
 }

@@ -4,7 +4,7 @@
 #import <unistd.h>
 #import <stdatomic.h>
 
-int main(void) {
+int main(int argc, const char **argv) {
     @autoreleasepool {
         alarm(10);
         AVSpeechSynthesisVoice *voice = nil;
@@ -12,6 +12,10 @@ int main(void) {
             if ([v.name isEqual:@"Tingting"] && [v.language isEqual:@"zh-CN"]) { voice = v; break; }
         if (!voice) return 3;
         AVSpeechSynthesizer *s = [AVSpeechSynthesizer new];
+        if (argc == 2 && !strcmp(argv[1], "--ready")) {
+            // Load the selected voice and environment only. No utterance exists yet.
+            if (!s || fwrite("RD36",1,4,stdout)!=4 || fflush(stdout)) return 8;
+        }
         for (;;) @autoreleasepool {
             alarm(32);
             uint8_t key[16], bytes[512];

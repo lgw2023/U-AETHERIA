@@ -1,4 +1,4 @@
-"""Local R35 entry point. Every launch creates an isolated, initially empty profile."""
+"""Local R36 entry point. Every launch creates an isolated, initially empty profile."""
 
 import argparse
 import json
@@ -22,7 +22,7 @@ def main():
         "mode",
         choices=[
             "live",
-            "matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
+            "attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",
@@ -58,7 +58,7 @@ def main():
         int(os.getenv("QG_CAPTURE", "3"))
         if args.mode
         in (
-            "matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
+            "attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",
@@ -76,6 +76,12 @@ def main():
     width = {"compact": 186, "regular": 372, "small": 186, "medium": 372}.get(args.mode, 564)
     if args.mode.startswith(("matrix", "history")) or args.mode == "recovery":
         width = 186
+    if args.mode in ("gentle","attentive","little","cold","retire","returnvoice","study","comfort"):
+        width = 186
+    if args.mode == "middle":
+        width = 372
+    os.environ["QG_OFFER"] = "1" if args.mode in ("hands","palm","middle","little") else "0"
+    os.environ["QG_ATTENTION"] = "A" if args.mode == "gentle" else "B"
     options = dict(
         direct=os.getenv("QG_DIRECT", "1") == "1",
         chatCapture=level >= 2,

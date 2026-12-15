@@ -24,7 +24,7 @@ from workshop_link import WorkshopLink
 
 from .companion import Companion
 from .handoff import Dialogue
-from .response import Response
+from .response import Response, Recent
 
 KEYS = ("command_id", "core_epoch", "turn_id", "operation", "generation")
 ERRORS = (OSError, EOFError, TimeoutError, ProtocolError)
@@ -59,6 +59,7 @@ class Product:
         self.invalid.set()
         self.last_stop = 0
         self.smile = False
+        self.recent = Recent()
         self.intent = None
         self.media = self.feedback = None
         self.attending = self.nod = False
@@ -124,6 +125,7 @@ class Product:
                     "--offline-dialogue",
                 ],
                 env={
+                    "QG_READY": "1",
                     "QG_LOCAL_WRITER": os.getenv("QG_LOCAL_WRITER", ""),
                     "QG_TIMING": "1" if self.qa else "0",
                     "HOME": str(self.out),
@@ -279,6 +281,8 @@ class Product:
         self.feedback = None
 
     def retire(self, why):
+        self.recent = Recent()
+        self.intent = None
         self.release_media("interrupted")
         self.invalid.set()
         # QuickChat has already switched scope when its callback runs. Drain the
@@ -874,14 +878,19 @@ class Product:
             grant = snapshot and snapshot.get("media")
             if grant and grant.get("waiting"):
                 return
+            if (state == "completed" and turn.get("response")
+                    and (not self.intent or self.intent[:2] != (self.operation, self.revision))):
+                key = (grant or {}).get("synthesis", {}).get("job")
+                plan = Response(key, turn["response"], self.recent,
+                                os.getenv("QG_OFFER") == "1" and bool(key))
+                self.intent = (self.operation, self.revision, plan)
+                self.note("intent", job=key, kind=plan.kind, basis=plan.basis,
+                          variant=plan.variant, operation=self.operation)
             if grant and "synthesis" in grant:
-                if self.encoding is None:
-                    self.intent = (self.operation, self.revision, Response(
-                        grant["synthesis"]["job"], turn["response"]))
-                    self.note("intent", job=self.intent[2].job, kind=self.intent[2].kind,
-                              basis=self.intent[2].basis)
                 if self.collect(grant["synthesis"]):
                     return
+                if self.intent:
+                    self.intent[2].silent = True
                 grant = None
             if self.encoding:
                 if not grant or grant["id"]["file"] != self.encoding["job"] or grant["id"]["sha256"] != self.encoding.get("sha256"):
@@ -1037,7 +1046,9 @@ class Interactive(Companion):
             self.typing_since = None
         elif getattr(self, "typing_since", None) is None:
             self.typing_since = msg["time"]
+        self.motion.pause_age = msg.get("pauseAge") or 0
         self.motion.drafting = bool(attention)
+        self.motion.gentle = os.getenv("QG_ATTENTION") == "A"
         self.motion.watching = bool(valid and (attention or host.encoding or
             (msg.get("focused") and not b.playback) or self.motion.label() == "Attention"))
         if event or cue or not valid:
@@ -1061,7 +1072,9 @@ class Interactive(Companion):
             candidate = intent[2]
             pending = host.encoding
             active = host.media
-            if ((pending and pending["job"] == candidate.job)
+            if candidate.silent and candidate.age < 1.45 and not b.playback and not attention:
+                plan = candidate
+            elif ((pending and pending["job"] == candidate.job)
                     or (active and active["id"]["file"] == candidate.job
                         and active["until_ns"] > time.monotonic_ns()
                         and (b.playback == active["id"]["playback"] or (event and event.get("grant")==active)))):
@@ -1072,12 +1085,13 @@ class Interactive(Companion):
             elif not plan and valid and self.motion.displayed:
                 self.motion.origin, self.motion.since = self.motion.displayed, None
             self.motion.response = plan
+            self.motion.linger = bool(not plan and valid and host.feedback == "ended")
         data = super().sample(dict(msg, control=cue if allowed else None))
         data["preparing"] = bool(plan and plan.t < .08)
         if plan and host.qa:
             data["audit"]["intent"] = dict(job=plan.job, kind=plan.kind, basis=plan.basis,
-                age=plan.age, energy=plan.energy, pause=plan.silence, position=plan.t,
-                stage="speech" if plan.t else "prepare")
+                variant=plan.variant, age=plan.age, energy=plan.energy, pause=plan.silence, position=plan.t,
+                stage="text" if plan.silent else "speech" if plan.t else "prepare")
         if host.attending:
             data["audit"]["attention"] = True
         if (packet and packet.get("kind") == "ended" and (packet.get("file") == 3 or packet.get("nod"))
@@ -1109,6 +1123,8 @@ class Interactive(Companion):
                 data["media"] = grant
         if host.qa:
             data["audit"]["generating"] = bool(host.encoding)
+            data["audit"]["acceptedOperation"] = host.operation
+            data["audit"]["pauseAge"] = self.motion.pause_age
             data["faultPending"] = bool(host.fault)
             data["audit"]["revision"] = host.revision
         data["audit"].update(ticket=self.ticket, serial=self.motion.serial)

@@ -168,7 +168,7 @@
         reply(@YES,nil);return;
     }
     record(@"uiEntry",@{@"action":data[@"chat"]});
-    if ([data[@"chat"] isEqual:@"send"] || [data[@"chat"] isEqual:@"cancel"]) attentiveUntil=0;
+    if ([data[@"chat"] isEqual:@"send"] || [data[@"chat"] isEqual:@"cancel"]) lastEdit=0;
     [_chat probe:data];
     reply(@{@"ready":probe[@"send_enabled"]?:@NO,@"cancel":probe[@"cancel_enabled"]?:@NO,
             @"busy":probe[@"busy"]?:@YES,@"scope":probe[@"scope"]?:@{},@"character":probe[@"character_id"]?:@""},nil);

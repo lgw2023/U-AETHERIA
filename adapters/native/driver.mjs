@@ -64,6 +64,13 @@ class Owner {
       }
       const buf = await ctx.decodeAudioData(this.fault==='decode'?new ArrayBuffer(4):bytes);
       if (this.active!==a) return;
+      if(this.monitor!==false){
+        const samples=buf.getChannelData(0);
+        const hash=await crypto.subtle.digest('SHA-256',samples);
+        if(this.active!==a)return;
+        log('decodedPCM',{playback:id.playback,rate:buf.sampleRate,length:samples.length,
+          digest:Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')});
+      }
       a.levels=envelope(buf);
       a.duration=buf.duration;
       if (until && typeof id.file==='string') {
@@ -79,10 +86,12 @@ class Owner {
       const tap=a.tap=ctx.createScriptProcessor(1024,1,1);
       node.connect(tap);
       tap.connect(ctx.destination);
+      let block=0;
       tap.onaudioprocess=e=>{
         if(this.active!==a)return;
         const b=new Uint8Array(e.inputBuffer.getChannelData(0).buffer);
-        log('pcm',{playback:id.playback,clock:ctx.currentTime,bufferTime:e.playbackTime,pcm:btoa(String.fromCharCode(...b))});
+        log('pcm',{playback:id.playback,block:block++,frames:e.inputBuffer.length,
+          rate:ctx.sampleRate,frame:Math.round(ctx.currentTime*ctx.sampleRate),clock:ctx.currentTime,bufferTime:e.playbackTime,pcm:btoa(String.fromCharCode(...b))});
       };
       }
       node.onended=()=>{

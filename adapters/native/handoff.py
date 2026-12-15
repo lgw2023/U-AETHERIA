@@ -58,10 +58,11 @@ class Handoff(Speech):
         if self.since is None:
             self.since = self.elapsed
         dt = self.elapsed - self.since
-        if dt >= self.duration or dt < 0:
+        duration = .58 if prior.get("arm") else .46 if getattr(self, "linger", False) else self.duration
+        if dt >= duration or dt < 0:
             self.origin = None
             return values
-        u = ease(dt, 0, self.duration)
+        u = ease(dt, 0, duration)
         values["face"] = [
             a + u * (b - a) for a, b in zip(prior["face"], values["face"])
         ]
@@ -86,6 +87,8 @@ class Dialogue(Handoff):
         super().cancel(stop)
 
     interest = 0.0
+    gentle = False
+    pause_age = 0
     watching = False
     drafting = False
     delay = 0
@@ -119,7 +122,7 @@ class Dialogue(Handoff):
             elif phase == "ThinkHold" and self.exit_at is None:
                 self.start += dt * .42
         elif self.clip == "ListenEnter" and self.drafting and self.label() == "ListenHold":
-            self.start += dt * .65
+            self.start += dt
         return super().advance(dt)
 
     def pose(self):
@@ -138,12 +141,22 @@ class Dialogue(Handoff):
                 values["nod"] += .17 * weight
         if self.clip == "ListenEnter":
             t = self.elapsed-self.start
-            lean = pulse(t, .08, .92, self.exit_time(), self.exit_time()+.86)
-            values["tilt"] -= .046 * lean
-            values["nod"] += .34 * lean
-        if label in ("ThinkHold", "ListenHold"):
-            t = self.elapsed - self.start - self.holds[self.clip[:-5]][0]
-            drift = pulse(t, 0, .48, 1.05, 1.68)
-            values["gaze"] *= 1 - drift * (.22 + .16 * sin(self.elapsed))
-            values["tilt"] += .006 * drift * sin(self.elapsed * 2.2)
+            lean = pulse(t, .04, 1.08, self.exit_time(), self.exit_time()+.93)
+            still = pulse(self.pause_age, 1.48, 1.94, 2.17, 2.73)
+            depth = lean * (.66 if self.gentle else 1)
+            values["tilt"] = values["tilt"]*(1-depth) - .073 * depth
+            values["nod"] += (.67 + .027*sin(self.elapsed*1.85)) * depth
+            values["blink"] = max(values["blink"], .22*depth)
+            values["breath"] += (.33+.24*sin(self.elapsed*1.85))*depth
+            values["gaze"] += depth * (-.28 + still*.59 - values["gaze"])
+            values["look"] += depth * (-.55 - values.get("look",0))
+            values["face"] = [a+depth*(b-a) for a,b in zip(
+                values["face"], [.43,.36,.47,.36,.14])]
+        elif self.clip == "ThinkEnter":
+            t = self.elapsed-self.start
+            turn = pulse(t, .18, 1.12, self.exit_time(), self.exit_time()+.84)
+            values["tilt"] += turn*(.083-values["tilt"])
+            values["nod"] -= .27*turn
+            values["gaze"] += turn*(.94-values["gaze"]+.05*sin(self.elapsed*2))
+            values["up"] += turn*(.66-values["up"])
         return values

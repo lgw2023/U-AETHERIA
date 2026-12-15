@@ -306,6 +306,7 @@ export class Candidate {
       };
       msg.focused=this.focused;
       msg.attention=this.attention;
+      msg.pauseAge=this.pauseAge;
       msg.control=this.control;
       if(this.options.qa && this.fault){
         msg.fault=this.fault;
@@ -328,6 +329,7 @@ export class Candidate {
         row.server = result.trace;
         this.focused=result.focused;
         this.attention=result.attention;
+        this.pauseAge=result.pauseAge;
         row.nativePose = result.native;
         row.wire = result.wire;
       } else {
