@@ -180,6 +180,43 @@ def select(query, ranked, eligible, similar=None):
     # Competing eligible records outside top-k count too. Never promote
     # another object simply because the top hit was withdrawn.
     compatible = [key for key, source in eligible.items() if matches(query, source, similar)]
+    if not compatible and (expanded := unambiguous_short_form(query, eligible)):
+        compatible = [key for key, source in eligible.items() if matches(expanded, source, similar)]
     if len(compatible) != 1 or compatible[0] not in ranked:
         return []
     return compatible
+
+
+def unambiguous_short_form(query, eligible):
+    """Resolve an omitted category modifier by contrast within this snapshot.
+
+    Only shorten a class attested with multiple distinct descriptors.
+    A competing head, even outside the vector results, prevents resolution.
+    Return an expanded query for the normal relevance checks, never an ID.
+    """
+    items = []
+    for source in eligible.values():
+        kept = event.KEPT.fullmatch(source)
+        item = kept and event.item_name(kept)
+        if item and len(item) >= 3:
+            items.append(item)
+    alternatives = []
+    for item in items:
+        measure, descriptor, category = item[0], item[1], item[2:]
+        if len(category) < 2:
+            continue
+        short = '那' + measure + descriptor + category[-1]
+        if query.count(short) != 1:
+            continue
+        prefix, suffix = query.split(short)
+        # No substitutions inside a longer name or an attributed reason.
+        rest = suffix.lstrip('，,').removeprefix('我')
+        if not (_REASON.match(rest) or (suffix in ('', '？', '?') and _REASON.search(prefix))):
+            continue
+        if _NAME.search(query) or _ROLE.findall(prefix) not in ([], ['我']):
+            continue
+        if sum(x[:2] == item[:2] and x[-1] == item[-1] for x in items) != 1:
+            continue
+        if any(x[0] == measure and x[1] != descriptor and x[2:] == category for x in items):
+            alternatives.append(prefix + '那' + item + '，' + suffix)
+    return alternatives[0] if len(alternatives) == 1 else None
