@@ -48,6 +48,9 @@ static NSInteger readMark(CVPixelBufferRef b) {
     dispatch_queue_t _disk;
     dispatch_semaphore_t _space;
     dispatch_queue_t _samples;
+    NSData *_lastRaw;
+    uint32_t _lastSeq;
+    unsigned _distance;
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
     record(@"streamError", @{@"code" : @(error.code)});
@@ -75,19 +78,32 @@ static NSInteger readMark(CVPixelBufferRef b) {
                 NSMutableData *raw=[NSMutableData dataWithLength:w*h*4];
                 for(size_t y=0;y<h;y++)
                     memcpy((char*)raw.mutableBytes+4*w*y,(const char*)CVPixelBufferGetBaseAddress(b)+stride*y,4*w);
-                if (dispatch_semaphore_wait(_space, DISPATCH_TIME_NOW)) {
+                // Identical display samples retain their original timestamps below.
+                if (_lastSeq == seq && [_lastRaw isEqualToData:raw]) {
+                    record(@"repeatedSample", @{@"seq":@(seq), @"ticks":ticks});
+                } else if (dispatch_semaphore_wait(_space, DISPATCH_TIME_NOW)) {
                     record(@"saveFailed", @{@"seq":@(seq)});
                 } else {
+                    NSData *prior = (_lastRaw.length == raw.length && _distance < 63) ? _lastRaw : nil;
+                    _lastRaw = raw;
+                    _lastSeq = (uint32_t)seq;
+                    _distance = prior ? _distance+1 : 0;
                     dispatch_async(_disk, ^{
+                        NSMutableData *diff = prior ? [NSMutableData dataWithLength:raw.length] : raw;
+                        if (prior) {
+                            const uint8_t *a=(const uint8_t *)raw.bytes, *b=(const uint8_t *)prior.bytes;
+                            uint8_t *d=(uint8_t *)diff.mutableBytes;
+                            for (size_t i=0; i<raw.length; ++i) d[i]=a[i]-b[i];
+                        }
                         // Dedicated QA sink, never a source for the pixel bridge.
                         // Stream to SSD on the serial archive queue. Keep the
                         // original bounded queue even on extended QA runs.
                         uLongf size = compressBound(raw.length);
                         NSMutableData *z = [NSMutableData dataWithLength:size];
-                        if (compress2((Bytef *)z.mutableBytes,&size,(const Bytef *)raw.bytes,raw.length,1)!=Z_OK) {
+                        if (compress2((Bytef *)z.mutableBytes,&size,(const Bytef *)diff.bytes,raw.length,1)!=Z_OK) {
                             record(@"saveFailed", @{@"seq":@(seq)});
                         } else {
-                            uint32_t header[] = {(uint32_t)seq, (uint32_t)size};
+                            uint32_t header[] = {(uint32_t)seq | (prior ? 0x80000000u : 0u), (uint32_t)size};
                             z.length=size;
                             if (![self->_archive writeData:[NSData dataWithBytes:header length:sizeof(header)] error:nil] ||
                                 ![self->_archive writeData:z error:nil]) record(@"saveFailed", @{@"seq":@(seq)});
@@ -113,7 +129,7 @@ static NSInteger readMark(CVPixelBufferRef b) {
         @"w" : @(size.width),
         @"h" : @(size.height)
     });
-    NSString *path=[self.folder stringByAppendingPathComponent:@"window.zlib"];
+    NSString *path=[self.folder stringByAppendingPathComponent:@"window.delta"];
     if (![NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:nil] ||
         !(_archive=[NSFileHandle fileHandleForWritingAtPath:path])) { ready(NO); return; }
     _disk = dispatch_queue_create("r31.archive", DISPATCH_QUEUE_SERIAL);

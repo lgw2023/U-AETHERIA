@@ -22,7 +22,8 @@ def donor(path, shape):
     tile = np.zeros(shape, "f")
     im = cv2.resize(pm, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     tile[219:219+len(im), 146:146+im.shape[1]] = im
-    return tile
+    from adapters.loco.turn_parts import unpremultiply, premultiply
+    return premultiply(unpremultiply(tile)).astype("f")
 
 
 N = 112
