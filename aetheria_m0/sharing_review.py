@@ -577,12 +577,18 @@ class SharingReview:
                 or any(x and not x.endswith(('。', '！', '？', '!', '?', '…')) for x in (voice, tail))
                 or any(not outside_quotes(x) for x in (voice, tail) if x)):
             return Projection('嗯。')
-        if tail and (_QUALIFIER.match(tail) or _unsafe_frame(tail)):
+        # A concessive link qualifies the continuation, not necessarily
+        # the preceding act. A reversal or conditional still binds both.
+        scope = tail.removeprefix('不过').removeprefix('但是')
+        if tail and (_QUALIFIER.match(scope) or _unsafe_frame(scope)):
             return Projection('嗯。', speech)
         first = self.apply(voice)
         if first != voice or _STORAGE.search(voice):
             # A safe extraction still needs the surrounding scope.
             first = self._independent_voice(speech)
+            if (not first and not _STORAGE.search(voice) and self._independent_statement(tail, speech)
+                    and self.apply(tail) == tail):
+                first = tail
             return Projection(first or '嗯。', speech)
         if not tail:
             return Projection(first, speech)
@@ -590,8 +596,8 @@ class SharingReview:
         if combined == speech and not _STORAGE.search(tail) and self.apply(tail) == tail:
             return Projection(speech, speech)
         # Only a self-contained reaction can survive an unrelated loss.
-        if (not _QUALIFIER.search(tail) and not _unsafe_frame(tail)
-                and not _NEG.match(tail)
+        if (not _QUALIFIER.search(scope) and not _unsafe_frame(scope)
+                and not _NEG.match(scope)
                 and not _QUALIFIER.search(voice)
                 and (combined.startswith(voice) or self._independent_voice(speech) == voice)):
             return Projection(voice, speech)

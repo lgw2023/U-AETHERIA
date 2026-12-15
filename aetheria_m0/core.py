@@ -13,6 +13,7 @@ import uuid
 from .credential_binding import loaded
 from . import text_authority
 from .fact_review import plan_review
+from .progress_event import visible_phases
 from .wording_review import disputed
 from .text_authority import SOURCE as TEXT_SOURCE
 from .text_recovery import reconcile_formats, settle_text
@@ -503,6 +504,8 @@ class Core:
                         self.review_operation = op if review else None
                         if adapter is self.text_worker:
                             guidance = review.guidance() if review else {}
+                            if not review and (phases := visible_phases(content, adapter.history)):
+                                guidance["phases"] = phases
                             receipt = text_authority.previous_delivery(self.store, scope, self.context, adapter.history)
                             if receipt:
                                 guidance["delivery"] = receipt

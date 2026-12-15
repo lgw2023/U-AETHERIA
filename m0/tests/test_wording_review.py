@@ -460,3 +460,26 @@ class DecisionTests(unittest.TestCase):
         p = plan_review('你刚才说画家收到了，对吗？', {'turns': [turn('画家确认了。', '画家收到了。')]})
         raw = dict(source='画家收到了。', decision='stand', self='你确实作了断言。', owner='')
         self.assertNotIn('你确实', p.apply(json.dumps(raw)))
+
+    def test_concession_does_not_cancel_the_speakers_choice(self):
+        import json
+        p = plan_review('我喜欢“六月”这个名字。', {'turns': [turn('起名。', '六月。')]})
+        def act(first, rest):
+            return p.apply(json.dumps(dict(voice=first, continuation=rest)))
+        voice = '我还是喜欢夏天。'
+        self.assertEqual(act(voice, '不过你一定很难过。'), voice)
+        self.assertEqual(act('你一定很高兴。', '我有点开心。'), '我有点开心。')
+        self.assertNotIn(voice, act(voice, '不过其实不喜欢。'))
+        self.assertNotIn(voice, act(voice, '不过才怪。'))
+
+    def test_phase_hint_is_a_view_of_just_the_supplied_evidence(self):
+        from aetheria_m0.progress_event import visible_phases
+        q = '夏天那场歌会，我后来为什么没去？我当初为什么想去？'
+        a = {'content': '夏天那场歌会，我想去，是因为想听民谣。'}
+        b = {'content': '夏天那场歌会，我后来没去，因为临时得开会。'}
+        for sources, expected in [([a], ('purpose',)), ([b], ('absence',)),
+                                  ([b, a], ('absence', 'purpose')), ([a, a], ()), ([], ())]:
+            ar = dict(turns=[], memory=sources)
+            self.assertEqual(visible_phases(q, ar), expected)
+            self.assertFalse(visible_phases(q.replace('夏天', '冬天'), ar))
+            self.assertFalse(visible_phases(q, ar | dict(turns=[turn('前文。')])))

@@ -503,3 +503,30 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
 
 def specific_event(cue):
     return bool(cue and valid_cue(cue) and cue not in ("活动", "安排", "事情", "出门", "聚会", "周末"))
+
+
+def visible_phases(text, archive):
+    """Describe the evidence already in view, never the eligibility ledger.
+
+    Limit the hint to an explicit single event in an otherwise empty
+    conversation. No lookup, no missing-source flags or new authority.
+    """
+    sources = archive.get("memory", ())
+    if (archive.get("turns") or archive.get("persona") or len(sources) not in (1, 2)
+            or len(text) > 150):
+        return ()
+    query = lookup(text)
+    if not query or not query.independent or not specific_event(query.cue):
+        return ()
+    phases = []
+    for source in sources:
+        statement = source["content"]
+        match = ABSENCE.fullmatch(statement) or MOTIVE.fullmatch(statement)
+        if (not match or match["season"] != query.season or match["event"] != query.cue
+                or not parse(statement)):
+            return ()
+        phase = "absence" if match.re is ABSENCE else "purpose"
+        if phase in phases:
+            return ()
+        phases.append(phase)
+    return tuple(phases)
