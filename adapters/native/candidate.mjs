@@ -350,7 +350,7 @@ export class Candidate {
       }
       if(p.media) row.media=p.media;
       this.response=p;
-      // Consume a signed pose-channel result before drawing or waiting on Metal.
+      // Consume a validated pose-channel result before drawing or waiting on Metal.
       this.onGrant?.(p,row);
       Object.assign(row,{preview:!!p.preview,authorized:p.authorized,audit:p.audit,poseAt:p.poseAt,motion:p.motion,action:p.motionEvents,
         voice:p.voiceReply,position:p.position,channels:p.channels});
@@ -388,6 +388,10 @@ export class Candidate {
         this.notify('advance', identity(row));
       }
       if (p.preview) await this.notify('visibility',{allowed:false});
+      if(this.barge && this.barge===p.interruptible){
+        this.notify('retiredPose',{sequence,reason:'edit'});
+        return null;
+      }
       row.renderQueued = now();
       if (!this.present(p, row)) {
         this.notify('rejected', { ...row, hidden: p.hidden ?? false });

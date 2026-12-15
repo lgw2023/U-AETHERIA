@@ -154,7 +154,13 @@ export async function exercise(o,advance,log,stale,pet) {
         stage==='open'?p.position>.9&&p.channels?.mouth?.[0]>.65:
         p.position>({early:.22,middle:2.5,late:4.9})[stage]);
       await log('case',{name:stage,plan:[at.sequence,at.position]});
-      await ui('input',{text:'等等'});
+      if(stage==='early'){
+        await ui('draftProbe');await run(170);
+        await ui('composeProbe');await run(210);
+        if(!pet.response.playback)throw Error('composition interrupted');
+        await ui('commitProbe');
+      }else await ui('input',{text:'等等'});
+      await wait('edit closed',p=>!p.playback&&!p.audit?.generating,500);
       await run(160);
       await ui('input',{text:'等一下'});
       await run(930);
@@ -163,7 +169,8 @@ export async function exercise(o,advance,log,stale,pet) {
     }
     await submit('给我留盏灯。');await speech();
     await ui('input',{text:'在吗？'});await ui('send');
-    await speech();await idle();await run(800);
+    await wait('short reply',p=>p.position>0 && p.channels?.mouth?.[0]>.12);
+    await idle();await run(800);
     await submit('今天好累。');await speech();await menu('stop');await idle();await run(600);
   }else if(o.mode==='comforter'){
     for(const text of ['今天好累。','我办到了。','几点出发？','慢慢想。','有件事想和你说。'])
@@ -188,7 +195,7 @@ export async function exercise(o,advance,log,stale,pet) {
   }else if(o.mode==='stress'){
     for(const ms of [110,250,550]){
       await submit('有件事想和你说。');await speech();
-      await ui('reflow');
+      await ui('reflow',{delta:12,width:564});
       await log('case',{name:'stall',plan:[ms]});
       const end=now()+ms;while(now()<end){}
       await idle();await run(600);

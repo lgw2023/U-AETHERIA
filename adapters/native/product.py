@@ -737,7 +737,8 @@ class Product:
             snapshot = None
             if self.identity and self.outfit:
                 self.inject("conversation_status")
-                media = self.encoding or ("acquire" if self.operation else None)
+                media = self.encoding or ("acquire" if self.operation and
+                    os.getenv("QG_VOICE_OFF") != "1" else None)
                 if self.media:
                     media = dict(id=self.media["id"], phase=self.feedback or "approved")
                 if self.qa and media:
@@ -913,6 +914,10 @@ class Product:
                 self.source = None
                 self.note("media_end", playback=self.media["id"]["playback"],
                           phase=self.feedback if self.feedback in ("ended", "failed", "expired") else "expired")
+                if self.feedback == "failed" and self.intent:
+                    plan = self.intent[2]
+                    plan.age = 0.
+                    plan.silent = True
             self.media = grant
             if self.qa:
                 self.note("validated_refresh", revision=self.revision, operation=self.operation,

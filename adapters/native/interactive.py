@@ -89,7 +89,7 @@ def main():
     if args.mode == 'chain':
         os.environ["QG_OFFER"] = "1"
     if args.mode == 'muted':
-        os.environ.pop("QG_LOCAL_WRITER", None)
+        os.environ["QG_VOICE_OFF"] = "1"
     options = dict(
         direct=os.getenv("QG_DIRECT", "1") == "1",
         chatCapture=level >= 2,

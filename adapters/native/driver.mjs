@@ -17,7 +17,8 @@ class Owner {
     if (!a || !this.permitted(a) || !media ||
         !Object.keys(a.id).every(k=>a.id[k]===media.id[k]) || until<=now()) return false;
     if (a.started && a.ctx.currentTime>=a.cut) return false;
-    if (a.approved && media.approved_ns<=a.approved && until>=a.until) return true;
+    if (a.approved && media.approved_ns<a.approved) return false;
+    if (a.approved && media.approved_ns===a.approved && until>=a.until) return true;
     if (!Number.isFinite(until) || !Number.isFinite(media.approved_ns)) return false;
     a.approved=Math.max(a.approved||0,media.approved_ns);
     a.until=until;
