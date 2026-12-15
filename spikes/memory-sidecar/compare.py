@@ -8,6 +8,7 @@ import sys
 import time
 import unittest
 from dataclasses import asdict
+from functools import lru_cache
 from unittest.mock import patch
 
 
@@ -59,6 +60,13 @@ class Encoder:
         self.net = ort.InferenceSession(str(root / 'model_quantized.onnx'), options,
                                         providers=['CPUExecutionProvider'])
         self.calls = 0
+
+    @lru_cache(maxsize=128)
+    def phrase(self, text):
+        return np.asarray(self.embed(text, 'phrase'))
+
+    def similar(self, left, right):
+        return float(self.phrase(left) @ self.phrase(right))
 
     def embed(self, text, action):
         if action == 'search':
@@ -174,10 +182,11 @@ class Comparison(fixture.LocalDiscoveryTests):
         allowed = self.eligible(request)
         checked = [self.names[key] for key in ranked if key in allowed]
         gated_ms = elapsed(start)
-        selected = select(text, ranked, allowed)
+        selected = select(text, ranked, allowed, encoder.similar)
         selective_ms = elapsed(start)
         require(set(selected).issubset(allowed) and len(selected) <= 1)
         verified = self.eligible(request)
+        require(verified == allowed)
         require(all(key in verified and verified[key] == allowed[key] for key in selected))
         assert not set(exclude).intersection(checked + baseline + candidates)
         require(all(key in allowed for key in self.names if self.names[key] in checked))

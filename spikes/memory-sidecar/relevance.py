@@ -25,9 +25,16 @@ def credit_matches(query, reason, description):
     # A short shared name is not a distinguishing anchor. Match both
     # relation and actor, and require their predicate, including its object.
     actor = _CREDIT.match(reason)
-    if not actor or actor[0] not in query:
+    if not actor:
         return False
-    before, after = query.split(actor[0], 1)
+    # A stated relationship is binding. An omitted one is only safe
+    # with the same name AND predicate, unique across all eligible IDs.
+    anchor = actor[0] if _CREDIT.search(query) else actor[2]
+    if anchor == actor[2] and not re.search(rf'(?:^|是|由|让){re.escape(anchor)}', query):
+        return False
+    if query.count(anchor) != 1:
+        return False
+    before, after = query.split(anchor, 1)
     predicate = reason[actor.end():].replace('了', '')
     if len(predicate) < 2 or not re.search(r'哪|什么颜色|啥颜色', query):
         return False
@@ -37,7 +44,28 @@ def credit_matches(query, reason, description):
             or (before.endswith(predicate[1:] + '是') and after.startswith(predicate[0] + '的')))
 
 
-def matches(query, source):
+def reason_anchor(reason, query, similar):
+    # Compare the cause itself, not two sentences about the same event.
+    # Similarity must never supply a name, time, negation or direction.
+    if overlap(reason, query):
+        return True
+    if not similar or _ROLE.search(reason) or _ACTION.search(reason):
+        return False
+    phrase = re.search(r'(?:被|因为|由于)([^，。？]{2,12}?)(?:才|耽搁|绊住|错过)', query)
+    if not phrase:
+        return False
+    cause = phrase[1]
+    if _ROLE.search(cause):
+        if _ROLE.findall(cause) != ['我']:
+            return False
+        cause = cause.partition('我')[2]
+    core = reason.lstrip('要').removeprefix('临时')
+    if len(core) < 2 or not set(core).intersection(cause) or re.search('没|不|无|未', cause):
+        return False
+    return similar(core, cause) >= 0.70
+
+
+def matches(query, source, similar=None):
     # Reuse the source grammar. Unsupported sources cannot confer relevance.
     absent, intent = bool(_ABSENCE.search(query)), bool(_INTENT.search(query))
     if absent and intent:
@@ -71,13 +99,20 @@ def matches(query, source):
     seasons = set(_SEASON.findall(query))
     if seasons and seasons != {match['season']}:
         return False
-    if not seasons and match['season'] and not overlap(match['reason'], query):
+    if not seasons and match['season'] and not reason_anchor(match['reason'], query, similar):
         return False
     # Require an event anchor in addition to a stage and time or reason.
     named = _NAMED.search(query)
     if named and named[1] not in match['event']:
-        return False
+        # Require the complete source name in an expansion. Semantic
+        # similarity alone cannot bridge two adjacent events.
+        if (not similar or match['event'] not in named[1]
+                or similar(match['event'], named[1]) < 0.80):
+            return False
     if not set(match['event']).intersection(query):
+        return False
+    # A specific alternative cause overrides even an exact event/date.
+    if re.search(r'(?:是因为|由于).+吗', query) and not overlap(match['reason'], query):
         return False
     inverse = _REVERSE.search(query)
     if inverse and not match['event'].endswith(inverse[1]):
@@ -96,12 +131,12 @@ def matches(query, source):
     return True
 
 
-def select(query, ranked, eligible):
+def select(query, ranked, eligible, similar=None):
     if not _REASON.search(query):
         return []
     # Competing eligible records outside top-k count too. Never promote
     # another object simply because the top hit was withdrawn.
-    compatible = [key for key, source in eligible.items() if matches(query, source)]
+    compatible = [key for key, source in eligible.items() if matches(query, source, similar)]
     if len(compatible) != 1 or compatible[0] not in ranked:
         return []
     return compatible

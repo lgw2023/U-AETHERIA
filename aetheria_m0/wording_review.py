@@ -109,9 +109,7 @@ class WordingReview:
         return self.fallback()
 
     def fallback(self):
-        if self.subject in ('user', 'third', 'unknown'):
-            return '我不确定当时的原话。'
-        if self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
+        if self.subject in (None, 'assistant') and self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
             return f'我上一条说的是「{self.previous}」'
         return '我不确定当时的原话。'
 
@@ -120,19 +118,28 @@ class WordingReview:
         # about the wrong speaker is still an error, even if literally true.
         if self.subject:
             reports = list(_SPEAKER.finditer(_QUOTED.sub('…', draft)))
-            report = reports[0] if len(reports) == 1 else None
-            if report:
+            if reports:
+                report = reports[0]
                 actor = {'你': 'user', '我': 'assistant', '他': 'third', '她': 'third'}[report[1]]
-                if actor != self.subject and not _UNCERTAIN.search(draft[:report.start()]):
+                # A contrast can include both speakers, provided each
+                # quoted claim survives the checks below.
+                contrast = len(reports) > 1 and any(r[1] == '我' for r in reports) and any(
+                    r[1] == '你' for r in reports)
+                if actor != self.subject and not contrast and not _UNCERTAIN.search(draft[:report.start()]):
                     if not (self.subject == 'user' and actor == 'assistant'
                             and _ADMISSION.search(draft) and _QUOTED.search(draft)):
                         return self.fallback()
         if self.subject == 'user' and self.owner:
             # Preserve a directly responsive negative before an unrelated
             # self-explanation. Never split a qualification or reversal.
-            lead, sep, rest = draft.partition('；')
-            if sep and rest.startswith(('我上一', '我刚才')) and _SPEAKER.search(lead):
-                draft = lead + '。'
+            pieces = re.split(r'(?<=[。！!；;])', draft, maxsplit=1)
+            if len(pieces) == 2:
+                lead, rest = pieces
+                report = _SPEAKER.search(lead)
+                if (report and report[1] == '你' and '没' in report[0]
+                        and rest.strip().startswith(('我上一', '我刚才', '我之前'))
+                        and not _QUOTED.search(lead) and not _ADMISSION.search(rest)):
+                    draft = lead.rstrip('；;。') + '。'
         if not self.previous and not (self.subject in ('user', 'third') and self.owner):
             # An uncertain coda cannot license an assertion in another clause.
             clause = draft.strip().rstrip('。！!')

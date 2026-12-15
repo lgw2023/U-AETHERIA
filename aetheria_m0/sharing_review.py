@@ -135,6 +135,7 @@ class SharingReview:
             if re.fullmatch(_ENDORSEMENT.pattern + _WORDING, head):
                 _, _, opinion = sentence.partition('，')
                 if (_SELF.match(opinion) and not _STORAGE.search(opinion)
+                        and len(opinion) <= 32 and not _DURATION.search(opinion)
                         and not _ENDORSEMENT.search(opinion) and not self._unsafe(opinion)
                         and not re.search(r'你|他|她|如果|才怪|因为|所以|其实不|但是|[？?]', opinion)):
                     return sentence
@@ -175,7 +176,7 @@ class SharingReview:
             return False
         # Never match a substring inside someone else's action, or
         # reuse the half of a correction the speaker has disowned.
-        candidates = self.personal if clause.startswith('你') else self.current
+        candidates = self.personal if self.reacting and clause.startswith('你') else self.current
         return not any(claim == src.rstrip('了呢啊吧呀') and not _NEG.search(src)
                        and not re.search(r'打算|准备|计划|可能|想要|将要|本来|原定', src)
                        for src in candidates)

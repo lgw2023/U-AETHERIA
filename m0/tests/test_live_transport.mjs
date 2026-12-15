@@ -553,3 +553,14 @@ test('an embedded wording check keeps the owner as the subject', () => {
   const text = '你说“好久了”，你觉得我有说过一直在等吗？'
   assert.match(conversationInstructions(doc, text), /只核对对方/)
 })
+
+test('embedded speech checks use the outer speaker and ignore quoted questions', async () => {
+  const { speechFocus } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [word, subject] of [['我', 'user'], ['你', 'assistant'], ['他', 'third']]) {
+    const q = '你说「她问‘我说过吗’」，' + word + '有没有说过要换车？'
+    assert.equal(speechFocus(q), subject)
+  }
+  assert.equal(speechFocus('说过要换车吗？'), 'unknown')
+  assert.equal(speechFocus('你说这是谁送的？'), null)
+  assert.equal(speechFocus('他们问“我有说过吗？”'), null)
+})

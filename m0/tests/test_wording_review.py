@@ -139,3 +139,43 @@ class WordingTests(unittest.TestCase):
         for draft in ('我不确定，但我没说你在加班。', '我没有这么讲。原话我记不清。', '没错，我不确定具体时间。'):
             self.assertNotEqual(p.apply(draft), draft)
         self.assertEqual(p.apply('上一条的原话我记不清了。'), '上一条的原话我记不清了。')
+
+
+class SpeechFocusTests(unittest.TestCase):
+    def test_nested_and_missing_speaker(self):
+        from aetheria_m0.speech import focus
+        for word, subject in [('我', 'user'), ('你', 'assistant'), ('他', 'third')]:
+            q = '你说「她问‘我说过吗’」，' + word + '有没有说过要换车？'
+            self.assertEqual(focus(q), subject)
+            history = {'turns': [turn('我们讨论过换车。', '还有时间。')]}
+            draft = '我没说过。' if word != '你' else '你没说过。'
+            self.assertNotEqual(plan_review(q, history).apply(draft), draft)
+        self.assertEqual(focus('说过要换车吗？'), 'unknown')
+        self.assertIsNone(focus('你说这是谁送的？'))
+        self.assertIsNone(focus('他们问“我有说过吗？”'))
+
+    def test_quoted_intro_does_not_displace_the_question(self):
+        p = plan_review('你说“好久”，你觉得我有说过一直练琴吗？',
+                        {'turns': [turn('隔了半个月。', '好久啊。')]})
+        self.assertEqual(p.apply('没有，你没说过一直练琴；我上一条只是重复“隔了半个月”。'),
+                         '没有，你没说过一直练琴。')
+        self.assertNotIn('我上一条', p.apply('没有，我没说过。'))
+
+    def test_duration_requires_an_active_first_person_source(self):
+        history = {'turns': [turn('一起聊聊。', '像是个逗号。')]}
+        for who in ('我', '妹妹', '我准备', '我没有'):
+            p = plan_review(who + '剪辑两晚。我很喜欢你说的“逗号”。', history)
+            self.assertEqual(p.apply('你剪辑两晚。') == '你剪辑两晚。', who == '我')
+        p = plan_review('我剪辑两晚，不对，我没动。我喜欢你说的“逗号”。', history)
+        self.assertNotIn('两晚', p.apply('你剪辑两晚。'))
+
+    def test_retained_feedback_and_operation_boundaries(self):
+        history = {'turns': [turn('收尾了。', '先缓一缓。')]}
+        p = plan_review('我还挺喜欢你说的“先缓一缓”。', history)
+        good = '你喜欢这个说法，我也觉得它挺合适。'
+        self.assertIn(good, p.apply('“缓一缓”听起来挺好。' + good))
+        self.assertNotIn(good, p.apply('“缓一下”听起来挺好。' + good))
+        for op in ('记住', '更正', '删除', '停止使用', '保存'):
+            claim = '我已经' + op + '了。'
+            for q in ('能' + op + '这条记忆吗？', '我有说过这件事吗？'):
+                self.assertNotIn(claim, plan_review(q, history).apply(claim))

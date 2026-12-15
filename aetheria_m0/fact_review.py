@@ -4,7 +4,7 @@ from typing import Literal
 import re
 
 from .wording_review import disputed, feedback, wording_review
-from .sharing_review import motive_review, sharing_review, sharing_statement
+from .sharing_review import _STORAGE, motive_review, sharing_review, sharing_statement
 
 
 # Match a *short* prospective phrase. Keep its surface form, not surrounding
@@ -114,7 +114,32 @@ class Review:
         return False
 
 
+@dataclass(frozen=True)
+class DeliveryReview:
+    content: object
+
+    def apply(self, draft):
+        result = self.content.apply(draft) if self.content else draft
+        # Chat generation has no write capability. A retrieval receipt
+        # authorizes reading a version, never confirms a mutation.
+        if not _STORAGE.search(result):
+            return result
+        prefix = []
+        for sentence in re.split(r'(?<=[。！？!?；;])', result):
+            if _STORAGE.search(sentence):
+                break
+            prefix.append(sentence)
+        return ''.join(prefix).strip() or '我没有操作记忆。'
+
+
 def plan_review(text, archive):
+    check = _content_review(text, archive)
+    if check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
+        return DeliveryReview(check)
+    return None
+
+
+def _content_review(text, archive):
     """Consult only admitted owner statements. Assistant turns never settle facts."""
     if disputed(text):
         return wording_review(archive, text)
