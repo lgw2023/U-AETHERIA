@@ -771,6 +771,10 @@ static NSString *failure(NSString *code) {
     _send.enabled = !_busy && _online;
     _input.editable = !_busy && _scope.count;
     _cancel.enabled = !_busy && _online && [_turnState isEqual:@"running"];
+#ifdef QG_TRACE
+    evidence(@{@"kind":@"chat_controls", @"busy":@(_busy), @"ready":@(_send.enabled),
+               @"state":_turnState ?: @"", @"operation":_operation ?: @""});
+#endif
     [self updateGuide];
 }
 

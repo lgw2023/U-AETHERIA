@@ -1130,3 +1130,5 @@ async def run(config):
                 core.runtime.cancel()
                 await asyncio.gather(core.runtime, return_exceptions=True)
             store.close()
+            from .offline_timing import mark
+            mark("core_exit", "database_closed")

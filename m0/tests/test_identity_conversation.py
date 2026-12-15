@@ -1,5 +1,6 @@
 """Tests for the scoped authority and migration from the actual M0.2 schema."""
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ LEGACY_TABLES = ("operations", "queue", "turns", "messages", "tool_executions", 
 
 
 def create_v2(path):
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         for version in (1, 2):
             db.executescript((MIGRATIONS / f"{version:03d}.sql").read_text())
@@ -185,7 +186,7 @@ class ScopedMigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "core.sqlite"
             create_v2(path)
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 db.execute("INSERT INTO operations VALUES ('queued-legacy','pending v2',NULL,NULL)")
                 db.execute("INSERT INTO queue(operation) VALUES ('queued-legacy')")
                 db.execute("""
@@ -215,13 +216,13 @@ class ScopedMigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "core.sqlite"
             create_v2(path)
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 before = legacy_rows(db)
             sql = (MIGRATIONS / "003.sql").read_text()
             with patch.object(Path, "read_text", return_value=sql + "\nINSERT INTO absent VALUES (1);"):
                 with self.assertRaises(sqlite3.OperationalError):
                     Store(path)
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
                 self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='characters'").fetchone())
                 self.assertEqual(legacy_rows(db), before)
