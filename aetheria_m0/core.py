@@ -864,7 +864,12 @@ class Core:
 
     async def command(self, request):
         if not self.live:
-            return await self.dispatch_command(request)
+            from .offline_timing import mark
+            mark("core_in", request.get("method"))
+            try:
+                return await self.dispatch_command(request)
+            finally:
+                mark("core_out", request.get("method"))
         async with self.text_order:
             if request.get("method") in ("submit", "events", "stream_prefix"):
                 self.check_text_database()

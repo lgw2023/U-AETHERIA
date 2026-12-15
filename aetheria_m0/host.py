@@ -127,6 +127,8 @@ class Host:
         try:
             request = await asyncio.wait_for(receive(reader), IO_TIMEOUT)
             method = request.get("method")
+            from .offline_timing import mark
+            mark("host_in", method)
             if method == "stop":
                 await send(writer, {"result": {"stopping": True}})
                 self.stopping.set()
@@ -218,6 +220,8 @@ class Host:
             # Invalid and slow client connections are isolated from the Core.
             pass
         finally:
+            if "method" in locals():
+                mark("host_out", method)
             self.handlers.discard(task)
             writer.close()
 

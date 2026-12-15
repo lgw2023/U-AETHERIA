@@ -9,6 +9,17 @@
 #import "../apple/Spike.h"
 #import "GuidanceCapture.h"
 
+#ifdef QG_TRACE
+struct ChatSpan {
+    NSString *label;
+    double start = nowMs();
+    ~ChatSpan() { evidence(@{@"kind":@"span", @"name":label, @"start":@(start), @"end":@(nowMs())}); }
+};
+#define CHAT_SPAN(label) ChatSpan trace{label}
+#else
+#define CHAT_SPAN(label)
+#endif
+
 static const NSUInteger HistoryPageLimit = 2;
 static const NSUInteger HistoryRowsPerPage = 20;
 static const NSUInteger HistoryPageBytes = 120 * 1024;
@@ -159,9 +170,25 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)rpc:(NSString *)method body:(NSDictionary *)body done:(ChatBindingCompletion)done {
+#ifdef QG_TRACE
+    double queued = nowMs();
+#endif
     dispatch_async(_io, ^{
+#ifdef QG_TRACE
+        double start = nowMs();
+#endif
         NSDictionary *reply = post(method, body);
+#ifdef QG_TRACE
+        double received = nowMs();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            double delivered = nowMs();
+            done(reply ?: @{@"error": @"unavailable"});
+            evidence(@{@"kind":@"rpc", @"method":method, @"queued":@(queued), @"start":@(start),
+                       @"received":@(received), @"delivered":@(delivered), @"end":@(nowMs())});
+        });
+#else
         dispatch_async(dispatch_get_main_queue(), ^{ done(reply ?: @{@"error": @"unavailable"}); });
+#endif
     });
 }
 
@@ -711,6 +738,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)controls {
+    CHAT_SPAN(@"controls");
     if (!_busy && _refreshCandidate) {
         NSString *candidate = _refreshCandidate;
         _refreshCandidate = nil;
@@ -805,6 +833,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (BOOL)persistInput {
+    CHAT_SPAN(@"persistInput");
     if (!_draftFile) return YES;
     NSError *error = nil;
     if (_input.string.length || _sendID) {
@@ -816,6 +845,7 @@ static NSString *failure(NSString *code) {
     return NO;
 }
 - (void)inputChanged:(NSNotification *)note {
+    CHAT_SPAN(@"inputChanged:");
     if (!_input.hasMarkedText) {
         if (_sendID) _editedSinceSend = YES;
         [self persistInput];
@@ -1078,6 +1108,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)refresh {
+    CHAT_SPAN(@"refresh");
     [_social follow];
 #ifdef PET_INSTRUMENTATION
     if (_pauseStream) return;
@@ -1485,6 +1516,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)send:(id)sender {
+    CHAT_SPAN(@"send:");
     if (_busy || !_online || _input.hasMarkedText || !_input.string.length) return;
     if (!_sendID && [_route[@"status"] isEqual:@"unconfigured"]) {
         if ([self persistInput]) _notice.stringValue = @"文字服务未配置，草稿已保留。打开「文字服务…」核对并启用后，再点发送。";
@@ -1521,6 +1553,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)cancel:(id)sender {
+    CHAT_SPAN(@"cancel:");
     if (!_cancel.enabled || !_operation) return;
     [self clearBasis];
     _busy = YES;
@@ -1643,7 +1676,15 @@ static NSString *failure(NSString *code) {
         NSDictionary *buttons = @{@"guide":_guideAction, @"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send,
                                   @"older":_older, @"newer":_newer, @"latest":_latest, @"retryPage":_retryPage, @"doubleSend":_send, @"cancel":_cancel, @"retry":_retry};
         NSButton *button = buttons[action];
-        if (button.enabled) [button performClick:nil];
+        if (button.enabled) {
+#ifdef QG_TRACE
+            CHAT_SPAN(action);
+            if ([command[@"direct"] boolValue])
+                [NSApp sendAction:button.action to:button.target from:button];
+            else
+#endif
+                [button performClick:nil];
+        }
         if ([action isEqual:@"doubleSend"]) [_send performClick:nil];
     }
     NSUInteger count = 0;
