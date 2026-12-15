@@ -190,7 +190,11 @@ export function speechSubjects(text) {
     const clauses = part.replace(/[？?]$/u, '').split(/[，,]/u)
     if (clauses.length > 1 && speech.tags.includes(clauses.at(-1))) clauses.pop()
     const tail = clauses.at(-1)
-    const match = predicate.exec(tail)
+    let match = predicate.exec(tail)
+    if (!match && clauses.length > 1 && new RegExp(speech.interpretation, 'u').test(tail)) {
+      const lead = predicate.exec(clauses.at(-2))
+      if (lead?.index === 0 && lead[1] === '你') match = lead
+    }
     if (match) roles.push(speech.subject[match[1]])
     else if (implicit.test(tail)) roles.push('unknown')
   }
@@ -248,7 +252,7 @@ function adjudicate(archive, targets, structured) {
     return task + event + speechAct
       + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
       + 'owner 填对方说没说，没问留空。self 填你自己的答复，没问且无错留空。'
-      + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错直接承认从什么多推了什么，不以转述或引文代替判断。'
+      + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错直接承认从什么多推了什么，不以转述或引文代替判断。两栏各自成句，直接说判断，不重复核对经过。比喻、想象、个人感受无需当作亲眼所见或事实错误。'
   }
   return task + user + self
     + '问题与引语不能自证。分别核对主体、否定、时点与语气，计划不证明结果，时间跨度不证明投入，先后不证明因果。没提不代表没做。'
@@ -337,7 +341,7 @@ function instructions(archive, text, structured, guidance) {
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
     return chat + evidence
       + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
-      + '先用一句完整的第一人称短句回应此刻的感受、偏好或好奇，不夹引语或对对方的解读。被问立场时只用第一句直接给现在的选择，不评价对方的选项，不回顾改变过程。若在分享，可另起一段说想象，别补现实细节。喜欢措辞未必赞同判断。不检讨或例行追问。'
+      + '用自己的话自然接住欣赏或分歧。把此刻的第一人称感受、偏好或好奇写成独立的一句，句号收住，不夹引语或对对方的解读。被问立场时只用第一句直接给现在的选择，不评价对方的选项，不回顾改变过程。若在分享，可另起一段说想象，别补现实细节。喜欢措辞未必赞同判断。不检讨或例行追问。'
   }
   if (structured && !guidance?.mode && !archive.memory?.length && !archive.persona?.length &&
       !listening && !controlsRequested && !checkOutcome && !challenged && text.length <= 150 &&
@@ -390,7 +394,7 @@ function instructions(archive, text, structured, guidance) {
     + '尊重专注、拒绝与约定，考虑对方是否仍依赖约定。自然停顿不等于邀请，不擅自解除或续约。'
     + evidence
     + (archive.memory?.some(item => item.type === 'summary')
-      ? '所附共同经历只是原话片段。自然接话，不报记录或系统状态。只有原话明确联系才解释动机。旧事只作背景，不追问已交代过的事。按原话顺序分清各次和各阶段，区分提议和执行、犹豫和决定、答应和到场、意愿和结果、交接和解除。未告知不等于不知道，没有确认不等于无人确认。先后顺序不能证明原因。'
+      ? '所附共同经历只是原话片段。分开回答各个问题，能确定的部分照说，缺依据的那部分简短说不清楚。不根据另一个阶段补原因或行动，也不要声称对方没讲过。自然接话，不报记录或系统状态。只有原话明确联系才解释动机。旧事只作背景，不追问已交代过的事。按原话顺序分清各次和各阶段，区分提议和执行、犹豫和决定、答应和到场、意愿和结果、交接和解除。未告知不等于不知道，没有确认不等于无人确认。先后顺序不能证明原因。'
         + '相对时间按原话当时理解，不能当实时状态。明确问某日余量时已按所问日期筛选，按该条进度答，不借上轮数字。命名只表所指。不能凭名字猜性别，也不声称以前给过建议或亲历。'
       : '')
     + (archive.memory?.length && /想去(?:哪儿|哪里|哪一?场)/u.test(text)

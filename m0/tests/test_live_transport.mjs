@@ -654,3 +654,9 @@ test('delivery evidence is bounded and requires a visible last reply', () => {
   entries.pop()
   assert.equal(ask('shortened'), ask(undefined))
 })
+
+test('a disputed interpretation retains its speaker across the clause boundary', async () => {
+  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
+  assert.deepEqual(speechSubjects('你刚才说蓝色，是在说我穿了蓝色吗？我说过我穿什么吗？'), ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('你刚才说蓝色，可我说过我穿什么吗？'), ['user'])
+})

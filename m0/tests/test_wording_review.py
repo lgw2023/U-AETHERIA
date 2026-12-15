@@ -321,3 +321,35 @@ class DecisionTests(unittest.TestCase):
         for head in ('只要你来了', '她告诉你', '如果你来了', '他这么一说', '你每次来', '你没来', '你喜欢才怪'):
             sentence = head + '，我有点开心——你一定很激动。'
             self.assertNotEqual(p.apply(sentence), '我有点开心。')
+
+    def test_acknowledging_an_assertion_does_not_quote_the_following_correction(self):
+        import json
+        raw = '我确实说过，但对方只答应下周送，不能因此认定收到了。'
+        q = '你刚才说客人已经收到样书了，对吗？'
+        for prior, ok in [('客人已经收到样书了。', True), ('店员已经收到样书了。', False),
+                          ('客人已经收到样书了吗？', False), ('可能客人已经收到样书了。', False)]:
+            plan = plan_review(q, {'turns': [turn('阿青答应下周送书。', prior)]})
+            decision = dict(source=prior, decision='revise', owner='', self=raw)
+            result = plan.apply(json.dumps(decision))
+            self.assertEqual(result == raw, ok)
+            if not ok:
+                self.assertNotIn(prior, result)
+            self.assertNotIn(raw, plan.apply(json.dumps(decision | dict(source='别的话。'))))
+
+    def test_interpretation_and_owner_question_are_distinct(self):
+        import json
+        q = '你刚才说蓝色，是在说我穿了蓝色吗？我说过我穿什么吗？'
+        prior = '我想到的是蓝色。'
+        p = plan_review(q, {'turns': [turn('我挑了件衣服。', prior)]})
+        self.assertEqual(p.guidance()['targets'], ['assistant', 'user'])
+        own, response = '你没有说过穿什么。', '那是我的联想，没有断言你穿了蓝色。'
+        fields = dict(source=prior, decision='stand', owner=own, self=response)
+        self.assertEqual(p.apply(json.dumps(fields)), response + own)
+        self.assertEqual(p.apply(json.dumps(fields | dict(self='我说过“你穿了蓝色”。'))), own)
+        self.assertNotIn(own, p.apply(json.dumps(fields | dict(source='颜色。'))))
+
+    def test_independent_reaction_does_not_inherit_the_following_attribution(self):
+        p = plan_review('我喜欢“傍晚”这个名字。', {'turns': [turn('叫什么？', '傍晚。')]})
+        self.assertEqual(p.apply('我有点开心，你一定很兴奋。'), '我有点开心。')
+        for lead in ('我以前很开心', '如果我有点开心', '她说我很开心', '我有点开心才怪'):
+            self.assertNotEqual(p.apply(lead + '，你一定很兴奋。'), '我有点开心。')

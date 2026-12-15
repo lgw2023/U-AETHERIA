@@ -1,5 +1,5 @@
 """Check a disputed utterance against the last projected turn, never the draft."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import re
 
@@ -30,6 +30,7 @@ _BOUNDARY = re.compile(r'[，,。！？!?；;：:\n]|——')
 _UNCERTAIN = re.compile(r'不(?:太)?(?:确定|清楚|知道|敢说)|记不[清得]|没法确认|无法确认|说不[清准]')
 _ASSERTION_TYPES = frozenset(('事实', '既成事实', '结果', '定论'))
 _INTENT_TYPES = ('打算', '计划', '准备')
+_NEGATED_REPORT = re.compile(r'没|不|未|如果|假如|也许|可能')
 _ACK = re.compile(r'(?:嗯+|哦+|好[的啊]?|我在听|我听着)[。！!，,\s]*')
 _ADMISSION = re.compile(r'我.{0,6}(?:推了|推断|猜的|猜错|想多|多想|脑补|多说|说错|误会|加的|理解错)')
 _SCOPE = re.compile(r'不|没|未|别|如果|假如|可能|也许|或许|大概|怕是|好像|似乎|想|打算|准备|计划|希望|猜|担心|愿意|答应|说|问|[他她你我]|昨|明|曾|以前|之前|后来|[“「‘"]')
@@ -117,8 +118,8 @@ class WordingReview:
         return self.fallback()
 
     def fallback(self):
-        if (not self.targets or self.subject == 'assistant') and self.previous and len(self.previous) <= 32 and not re.search('[「」]', self.previous):
-            return f'我上一条说的是「{self.previous}」'
+        # Replaying a disputed assertion as a fallback can repeat the
+        # very error the user asked us to correct.
         return '我不确定当时的原话。'
 
     def _decision(self, draft):
@@ -149,35 +150,41 @@ class WordingReview:
             return self.fallback()
         if decision == 'revise' and (_ACK.fullmatch(self.previous) or not self.owner):
             return self.fallback()
-        result = self._checked_fields(decision, owner, reply)
-        # A secondary retraction can fail its own citation check. Only
-        # reconsider the entire primary field, after authenticating the
-        # envelope, when the user asked about their own words alone.
-        if (result == self.fallback() and decision == 'revise' and self.targets == ('user',)
-                and self.paired and owner.endswith(('。', '！', '!')) and not _QUOTED.search(owner)):
-            actors = list(_SPEAKER.finditer(owner))
-            if actors and all(actor[1] == '你' for actor in actors):
-                return self._checked_fields('stand', owner, '')
-        return result
+        return self._checked_fields(decision, owner, reply)
 
     def _checked_fields(self, decision, owner, reply):
-        if decision == 'revise' and _QUOTED.search(reply):
-            reply = self._restore_source(reply)
-            if not reply:
-                return self.fallback()
-        pieces = {'user': owner, 'assistant': reply}
-        answer = ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))
-        if (len(answer) > 220 or any(c in answer for c in '{}[]') or not answer
-                or (_QUOTED.search(owner) and not self._denied_topic(owner))
-                or (decision != 'revise' and _QUOTED.search(reply))):
+        """Authenticate the envelope first, then check each complete speech
+        act in its own speaker scope. Never borrow the other field's text
+        to complete a citation, sentence or correction.
+        """
+        if len(owner) + len(reply) > 220 or any(c in owner + reply for c in '{}[]'):
             return self.fallback()
-        # Never let the decision label authorize a literal quote, or a
-        # claim about someone else's words. Plain drafts retain every check.
-        for kind, text in pieces.items():
+        pieces = {'user': owner, 'assistant': reply}
+        for role, text in pieces.items():
             first = _SPEAKER.match(text)
-            if first and (first[1] == '我') != (kind == 'assistant'):
+            if first and (first[1] == '我') != (role == 'assistant'):
                 return self.fallback()
-        return self._verify(answer, correction=reply if decision == 'revise' else '')
+        if owner:
+            user = replace(self, targets=('user',))
+            if _QUOTED.search(owner) and not user._denied_topic(owner):
+                return self.fallback()
+            if user._verify(owner) != owner:
+                return self.fallback()
+        if reply:
+            agent = replace(self, targets=('assistant',))
+            if _QUOTED.search(reply):
+                reply = agent._restore_source(reply) if decision == 'revise' else None
+            if reply and agent._verify(reply, correction=reply if decision == 'revise' else '') == reply:
+                pieces['assistant'] = reply
+            else:
+                # An invalid self-report cannot erase an independently
+                # complete, explicitly attributed answer about the user.
+                actors = list(_SPEAKER.finditer(owner))
+                if (self.paired and owner.endswith(('。', '！', '!')) and not _QUOTED.search(owner)
+                        and actors and all(actor[1] == '你' for actor in actors)):
+                    return owner
+                return self.fallback()
+        return ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))
 
     def _denied_topic(self, answer):
         """A quoted proposition under denial is mentioned, not attributed.
@@ -351,6 +358,18 @@ class WordingReview:
                 and len(clauses) == 1 and bool(_UNCERTAIN.search(clauses[0]))
                 and not _QUALIFIER.search(after))
 
+    def _attested_speech_act(self, report, draft):
+        if self.subject != 'assistant' or not self.paired or report.start() != 0:
+            return False
+        prior = self.previous.rstrip('。！!')
+        if (len(prior) < 3 or _BOUNDARY.search(prior) or _QUOTED.search(prior)
+                or _SCOPE.search(prior) or _QUALIFIER.search(prior) or _UNCERTAIN.search(prior)):
+            return False
+        before, match, after = outside_quotes(self.question).partition(prior)
+        return bool(match and before.endswith(('说', '说过', '说了'))
+                    and '你' in before and not _NEGATED_REPORT.search(before)
+                    and after.rstrip('？?') in ('', '吗', '，对吗', '，是吗', '，对吧'))
+
     def _verify(self, draft, *, correction=''):
         if not self.previous and not (self.subject in ('user', 'third') and self.owner):
             # An uncertain coda cannot license an assertion in another clause.
@@ -389,6 +408,13 @@ class WordingReview:
                 return self.fallback()
         for report in _REPORT.finditer(draft):
             tail = draft[report.end():].lstrip()
+            # A complete acknowledgment of the act of speaking has no
+            # reported object. Do not turn the following correction into
+            # a purported quotation. Bind the omitted object to the full,
+            # unqualified assertion in the challenge and visible answer.
+            if (report[0].endswith('过') and tail.startswith(('，', ',', '。', '；'))
+                    and self._attested_speech_act(report, draft)):
+                continue
             quote = _QUOTED.match(tail)
             claim = quote[quote.lastindex] if quote else re.split(r'[，。！？；,!?;\n]', tail, maxsplit=1)[0]
             if not claim and tail.startswith(('，', ',')):

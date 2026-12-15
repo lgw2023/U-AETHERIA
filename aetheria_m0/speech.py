@@ -45,6 +45,12 @@ def subjects(text):
             clauses.pop()
         tail = clauses[-1]
         match = _PREDICATE.search(tail)
+        # A predicate can govern an interpretation across a comma. A new
+        # speaker or an independent action question takes precedence.
+        if not match and len(clauses) > 1 and re.match(_RULES['interpretation'], tail):
+            lead = _PREDICATE.match(clauses[-2])
+            if lead and lead[1] == '你':
+                match = lead
         if match:
             result.append(_RULES['subject'][match[1]])
         elif re.match(_RULES['implicit'], tail):

@@ -88,6 +88,16 @@ _WHEN = re.compile(r'(?:你)?(.{2,16}?)(?:那里|那儿|这里|这儿)?(?:的时
 _SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺|有点)?替你(?:开心|高兴|骄傲|难过|松了?(?:一|半)?口气)[啊呀。！!]*')
 
 
+# A complete subjective reaction has no external object. Open predicates
+# such as "我觉得" need a complement and can never stand alone here.
+_AFFECT = re.compile(r'我(?:心里)?(?:也|还)?(?:很|挺|有点|有些|真)?(?:'
+                     + _FEELING.pattern + r'|想[笑哭])')
+
+
+def _unsafe_frame(rest):
+    return any(token in rest for token in ('只要', '除非', '假设', '但是', '不过', '才会', '说反了'))
+
+
 def _neutral_question(clause):
     return bool(not re.search(r'[，,：:；;。！!]', clause)
                 and _POLAR.search(clause) and not _PREMISE.search(clause)
@@ -452,6 +462,16 @@ class SharingReview:
         Its tense, polarity and speaker must stand without the continuation.
         Never extract feelings from a quotation or a dependent subject.
         """
+        # Evaluate the scope of the first complete attitude separately
+        # from its elaboration. A bare reaction needs no claim about the
+        # owner or endorsement of a quote. Keep its degree and subject.
+        opening, comma, continuation = draft.partition('，')
+        if (self.reacting and comma and continuation and not _QUALIFIER.search(draft)
+                and not _NEG.search(draft) and not _PAST.search(draft)
+                and not _CAUSE.search(draft) and not _HABIT.search(draft)
+                and not _unsafe_frame(continuation) and _AFFECT.fullmatch(opening)
+                and not self._unsafe(opening)):
+            return opening + '。'
         if _QUALIFIER.search(draft) or _NEG.search(draft) or _PAST.search(draft):
             return None
         first, sep, rest = draft.partition('。')
