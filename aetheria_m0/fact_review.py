@@ -122,6 +122,7 @@ class PhaseReview:
     phases: tuple[str, ...]
     sources: tuple[str, ...]
     reverse: bool
+    single: bool = False
 
     def apply(self, draft):
         record = fields(draft, {'purpose', 'absence'})
@@ -130,11 +131,20 @@ class PhaseReview:
         occasion = OCCASION_PREFIX.match(self.sources[0])[0][:-1]
         for phase, pattern in (('purpose', MOTIVE), ('absence', ABSENCE)):
             source = evidence.get(phase)
-            answer = record[phase].strip() if record else ''
+            if self.single and not source:
+                continue
+            answer = draft.strip() if self.single else record[phase].strip() if record else ''
             if source:
                 # Keep the complete predicate, including obligation, tense
                 # and participants. No interpolation into a generated story.
                 reason = pattern.fullmatch(source)['reason']
+                if self.single:
+                    # This is a reason, not a new speaker. Keep the
+                    # original modality and do not rewrite embedded roles.
+                    if set(reason).intersection('我你'):
+                        return '你说过「' + source + '」'
+                    if answer in (reason + '。', '因为' + reason + '。'):
+                        return answer
                 body = answer.rstrip('。！!')
                 lead = body.removesuffix(reason).rstrip('，, ')
                 event = '想去' if phase == 'purpose' else '没去'
@@ -151,6 +161,9 @@ class PhaseReview:
                         and before[1:] in _TIME[phase]
                         and after.lstrip('，, ') in _CAUSE_LINKS):
                     answers[phase] = body + '。'
+                elif self.single:
+                    prefix = '你当初想去' if phase == 'purpose' else '你后来没去'
+                    answers[phase] = prefix + '，是因为' + reason + '。'
                 else:
                     answers[phase] = '你说过「' + source + '」'
             else:
@@ -165,7 +178,7 @@ class PhaseReview:
                 else:
                     answers[phase] = topic + '，我不清楚。'
         order = ('absence', 'purpose') if self.reverse else ('purpose', 'absence')
-        return ''.join(answers[k] for k in order)
+        return ''.join(answers[k] for k in order if k in answers)
 
 
 _TIME = {'purpose': ('', '当时', '当初', '原本', '一开始', '那时'),
@@ -183,6 +196,8 @@ class DeliveryReview:
         No copied speech, private IDs or model-supplied routing decisions.
         """
         if isinstance(self.content, PhaseReview):
+            if self.content.single:
+                return dict(mode='phase', phase=self.content.phases[0])
             return dict(mode='phases', phases=list(self.content.phases))
         if isinstance(self.content, WordingReview):
             return dict(mode='verify', targets=list(self.content.targets),
@@ -230,6 +245,9 @@ def plan_review(text, archive):
     if phases:
         return DeliveryReview(PhaseReview(phases, tuple(m['content'] for m in archive['memory']),
                                           text.find('没去') < text.find('想去')))
+    single = visible_phases(text, archive, single=True)
+    if single:
+        return DeliveryReview(PhaseReview(single, (archive['memory'][0]['content'],), False, single=True))
     check = _content_review(text, archive)
     if check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
         return DeliveryReview(check)

@@ -224,6 +224,14 @@ def present_feeling(sentence, praise=''):
         return False
     body = sentence[:-1]
     stimulus, comma, state = body.partition('，')
+    if praise and not comma:
+        # An admitted utterance can also be a demonstrative object
+        # within the same clause. No free sensory object is accepted.
+        predicate = _remove_one(body.removeprefix('我'), ('听到', '读到', '看到'))
+        if predicate != body.removeprefix('我'):
+            residual = _remove_one(predicate, ('这句话', '这几个字', '这句'))
+            if residual != predicate:
+                body = '我' + residual
     if comma:
         if not praise:
             return False

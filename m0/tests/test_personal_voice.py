@@ -21,11 +21,11 @@ class PersonalVoiceTests(unittest.TestCase):
         core = answer('')
         self.assertIn('想象', core)
         for v in ('我听着很开心。', '我心里暖了一下。', '听你说喜欢，我有点激动。',
-                  '我听到你说喜欢，心里亮了一下。', '被夸得挺开心。', '我有些失落。'):
+                  '我听到你说喜欢，心里亮了一下。', '被夸得挺开心。', '我有些失落。', '我读到这句话很开心。', '我听到这句挺高兴。'):
             self.assertEqual(answer(v), v + core, v)
         for v in ('我听到潮声了。', '我听见你笑了。', '听你说喜欢，妈妈很开心。',
                   '你很高兴。', '我以前也很开心。', '真高兴才怪。', '如果我开心。',
-                  '我听着很开心。我听见潮声了。', '我记住了。', '我很开心，因为你来了。'):
+                  '我听着很开心。我听见潮声了。', '我记住了。', '我很开心，因为你来了。', '我读到这句话你高兴。', '我听到这句鸟叫挺高兴。'):
             self.assertEqual(answer(v), core, v)
 
     def test_reported_or_qualified_praise_is_not_mine(self):
@@ -185,3 +185,20 @@ class PersonalVoiceTests(unittest.TestCase):
             self.assertEqual(p.apply(v + '，拿起来会不会很稳。'), v + '。')
         for v in ('我对你昨天拿起手柄有点好奇', '我对别人的衣服挺好奇的'):
             self.assertNotEqual(p.apply(v + '，你肯定看过了。'), v + '。')
+
+    def test_select_one_admitted_phase_without_transferring_first_person(self):
+        a = dict(content='秋天那场画展，我想去，是因为想看油画。')
+        b = dict(content='秋天那场画展，我后来没去，因为得去接同事。')
+        q = '后来怎么没去？'
+        review = plan_review(q, dict(turns=[], memory=[b]))
+        self.assertEqual(review.guidance(), dict(mode='phase', phase='absence'))
+        for bad in ('因为我得去接同事。', '你接到同事了。', '我听说你跟同事有约。', '你肯定没说过。'):
+            self.assertEqual(review.apply(bad), '你后来没去，是因为得去接同事。')
+        self.assertEqual(review.apply('因为得去接同事。'), '因为得去接同事。')
+        p = plan_review('说回来，当初为什么想去？', dict(turns=[], memory=[a]))
+        self.assertEqual(p.apply('我想看油画。'), '你当初想去，是因为想看油画。')
+        for sources in ([], [a], [b, a]):
+            r = plan_review(q, dict(turns=[], memory=sources))
+            self.assertFalse(r and r.guidance().get('mode') == 'phase')
+        r = plan_review('春天那场画展，后来怎么没去？', dict(turns=[], memory=[b]))
+        self.assertFalse(r and r.guidance().get('mode') == 'phase')

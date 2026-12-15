@@ -528,7 +528,7 @@ def specific_event(cue):
     return bool(cue and valid_cue(cue) and cue not in ("活动", "安排", "事情", "出门", "聚会", "周末"))
 
 
-def visible_phases(text, archive):
+def visible_phases(text, archive, *, single=False):
     """Describe the evidence already in view, never the eligibility ledger.
 
     Limit the hint to a single resolved edition in an otherwise empty
@@ -539,7 +539,14 @@ def visible_phases(text, archive):
             or len(text) > 150):
         return ()
     query = lookup(text)
-    if not query or not query.independent:
+    if not query:
+        return ()
+    if single:
+        if (len(sources) != 1 or query.field != 'occasion' or query.anchor
+                or query.phase not in ('purpose', 'absence')
+                or not (query.focus_required or (query.cue and query.season))):
+            return ()
+    elif not query.independent:
         return ()
     if not query.cue:
         # No retrieval here. Use only the edition in the admitted sources.
@@ -557,7 +564,7 @@ def visible_phases(text, archive):
                 or not parse(statement)):
             return ()
         phase = "absence" if match.re is ABSENCE else "purpose"
-        if phase in phases:
+        if phase in phases or (single and phase != query.phase):
             return ()
         phases.append(phase)
     return tuple(phases)

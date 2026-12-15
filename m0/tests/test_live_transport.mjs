@@ -779,3 +779,11 @@ test('a separate creative request gets an in-character line without narration', 
   assert.match(prompt, /戏里角色/u)
   assert.doesNotMatch(prompt, /表达此刻的感受/u)
 })
+
+test('an admitted single reason does not request both phases', () => {
+  const memory = [{ type: 'summary', content: '夏天那场歌会，我后来没去，因为得上课。' }]
+  const response = conversationInstructions({ ...doc, memory }, '后来怎么没去？', true,
+    { mode: 'phase', phase: 'absence' })
+  assert.match(response, /只回答对方后来没去的原因/u)
+  assert.doesNotMatch(response, /purpose|absence/u)
+})
