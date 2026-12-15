@@ -534,3 +534,9 @@ test('a challenge distinguishes the last reply from the speaker’s evidence', (
   assert.ok(check.length < 650)
   assert.doesNotMatch(conversationInstructions(archive, '你刚才说什么？帮我写一段故事。'), /不必认错/)
 })
+
+test('sharing after a correction does not call for another defense', () => {
+  const prompt = conversationInstructions(doc, '我只是想分享，没觉得你刚才说错。')
+  assert.match(prompt, /分享/)
+  assert.doesNotMatch(prompt, /上一条|质疑/)
+})

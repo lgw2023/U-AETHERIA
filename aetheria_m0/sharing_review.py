@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import re
 
+from .wording_review import resumed_sharing
+
 
 _FEELING = re.compile(
     r'舍不得|不舍|怀念|想念|留恋|惦记|在意|挂念|放不下|难过|伤感|失落|空落落|遗憾|后悔|'
@@ -25,7 +27,7 @@ _DETAIL = re.compile(
     r'改(?:了|过)?主意|归了?位|老样子|一如既往|跟以前一样')
 _TOTAL = re.compile(r'(?:全(?:部)?|都|一切)[^，。？！?]{1,8}了')
 _MILESTONE = re.compile(r'(?:总算|终于)(?:把)?([一-鿿]{1,8}?)(?:了|啦)?$')
-_SELF = re.compile(r'我(?:都跟着|也跟着|自己|也|倒|还|听|挺|有点|有些|很|好|真|觉得|喜欢|会|想|更|对|不)')
+_SELF = re.compile(r'我(?:差点|险些|都跟着|也跟着|自己|也|倒|还|听|挺|有点|有些|很|好|真|觉得|喜欢|会|想|更|对|不)')
 _NEG = re.compile(r'没(?:有)?|不(?!舍)|并非|不是|从未|不曾|不会|不太|不怎么|并不')
 _UNRELIABLE = re.compile(r'[？?]|[吗呢]$|如果|假如|猜|可能|也许|没说|说不准|听说|据说|[他她你]|说[过的：“]|[“”「」"]')
 _SEPARATOR = re.compile(r'[，,。；;！!\n]')
@@ -50,7 +52,7 @@ _RESULT = re.compile(r'(?<![那这一每几])把.{1,16}(?:[在到进出回给成
                      r'石头.{0,6}落(?:了)?地|(?:^|就|才)让你|(?:怕是|看来|想必|多半).{0,8}没少')
 _CONCERN = re.compile(r'我(?:有点|有些|挺|很)?担心你(?:会不会|会|太|有点)?([一-鿿]{1,5})[。！!]?')
 _INVITATION = re.compile(r'[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$')
-_INCIDENTAL = re.compile(r'偶遇|偶然|碰巧|碰[上见]|撞见|恰好|正巧')
+_INCIDENTAL = re.compile(r'突然|忽然|一下子就|偶遇|偶然|碰巧|碰[上见]|撞见|恰好|正巧')
 _CHANGE = re.compile(r'^(?:这下|这回|现在)(?:你)?(?:总算|终于)?(?:可以|能)(?:好好|安[心稳]|放心|[一-鿿]个好)')
 _APPRAISAL = re.compile(r'这[一-鿿]{1,4}([一-鿿])得(?:挺|真|很|相当)(?:好|不错|妙|漂亮)[。！!]?')
 _GENERIC = re.compile(r'[一-鿿]{1,6}(?:起来|上去|着)(?:总是|总)?有(?:点|种)[一-鿿]{1,8}的感觉[。！!]?')
@@ -144,7 +146,7 @@ class SharingReview:
                 if any(event in s and not _NEG.search(s) and not re.search(
                         r'要|打算|准备|计划|想|决定|会去', s) for s in self.current):
                     continue
-            if _CHANGE.match(clause):
+            if _CHANGE.match(clause) and not _neutral_question(clause):
                 return True
             chance = _INCIDENTAL.search(clause)
             if chance and not _neutral_question(clause) and not _supported(chance, clause, self.current):
@@ -300,6 +302,8 @@ def sharing_statement(text):
 def sharing_review(text, archive):
     if not text or len(text) > 150:
         return None
+    if resumed_sharing(text) and not _SKIP.search(text):
+        return SharingReview(tuple(_parts(text)), ())
     if (_SKIP.search(text)
             or not (_PERSONAL.search(text) or _FEELING.search(text)
                     or _OBSERVED.search(_normalize(text.rstrip('。！!'))))

@@ -11,8 +11,10 @@ _REPORT = re.compile(
     r'(?:是)?我(?:自己)?(?:刚才|刚刚|上(?:一)?[句条轮]|当时|确实|也|之前|的原话)?(?:也|真|确实)?'
     r'(?:说(?!错|不[清准]|不好)|写|提(?:到|过)|讲|回答)(?:成)?(?:了|过|的)?(?:是)?[：:]?'
     r'|(?:说|写)成了?|我的原话是|我(?:刚才)?的意思是')
+_OWNER_REPORT = re.compile(
+    r'你(?:刚才|上(?:一)?[句轮条]|之前|当时)?(?:只|只是|确实)?(?:说|讲|提到|写)(?:过|了|的)?(?:是)?[：:]?$')
 _DENIAL = re.compile(r'我(?:刚才|上(?:一)?[句轮条])?(?:并|可)?(?:没(?:有)?|不曾|从没)说(?:过)?[：:]?$')
-_ATTRIBUTED = re.compile(r'(?:我那句|我的原话|我上(?:一)?[句轮条])(?:是)?[：:]?$')
+_ATTRIBUTED = re.compile(r'(?:我那句|我(?:当时|刚才)?的原话|我上(?:一)?[句轮条])(?:是)?[：:]?$')
 _RETROSPECTIVE = re.compile(r'(?:往|把|以为|理解成|当成|猜的?是|脑补)[“「‘"]')
 _QUOTED = re.compile(r'“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"')
 
@@ -54,8 +56,16 @@ def supported(claim, previous, literal):
     return False
 
 
+_SHARE = re.compile(r'(?:只|就是|只是)(?:想|要)?(?:跟你|和你|与你)?分享|(?:不|没)(?:觉得|认为)你.{0,6}(?:说错|有错)')
+
+
+def resumed_sharing(text):
+    return (len(text) <= 150 and not re.search(r'[？?]|[吗呢][。！!]?$|为什么|怎么|哪[里儿]', text)
+            and bool(_SHARE.search(text)))
+
+
 def disputed(text):
-    return (len(text) <= 420 and bool(_CHALLENGE.search(text))
+    return (len(text) <= 420 and not resumed_sharing(text) and bool(_CHALLENGE.search(text))
             and not re.search(r'帮我|翻译|写一段|假如|假设', text)
             and ('我没说' not in text or bool(re.search(r'[？?]|你(?:刚才|上句)', text))))
 
@@ -78,13 +88,15 @@ class WordingReview:
         if _ACK.fullmatch(self.previous) and _ADMISSION.search(draft):
             # Preserve a separate answer to the user's question, never
             # extract part of a reversal or a dependent clause.
-            head = re.split(r'(?<=[。！!])', draft, 1)[0]
+            head = re.split(r'(?<=[。！!])', draft, maxsplit=1)[0]
             if not _ADMISSION.search(head) and re.search(r'没提|没讲|不清楚|不知道|不确定', head):
                 return head
             return self.fallback()
         for quoted in _QUOTED.finditer(draft):
             before = draft[:quoted.start()]
             words = quoted[quoted.lastindex]
+            if _OWNER_REPORT.search(before) and not any(supported(words, line, True) for line in self.owner):
+                return self.fallback()
             if _DENIAL.search(before) and supported(words, self.previous, True):
                 return self.fallback()
             if _ATTRIBUTED.search(before) and not supported(words, self.previous, True):
@@ -99,7 +111,7 @@ class WordingReview:
         for report in _REPORT.finditer(draft):
             tail = draft[report.end():].lstrip()
             quote = _QUOTED.match(tail)
-            claim = quote[quote.lastindex] if quote else re.split(r'[，。！？；,!?;\n]', tail, 1)[0]
+            claim = quote[quote.lastindex] if quote else re.split(r'[，。！？；,!?;\n]', tail, maxsplit=1)[0]
             if not claim and tail.startswith(('，', ',')):
                 claim = _BOUNDARY.split(tail[1:], 1)[0]
             if not supported(claim, self.previous, bool(quote)):
@@ -112,4 +124,5 @@ def wording_review(archive):
     entries = turns[-1]['entries'] if turns else ()
     replies = [e['text'] for e in entries if e['role'] == 'assistant']
     owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
+    owner += tuple(m['content'] for m in archive.get('memory', ()))
     return WordingReview(replies[0] if len(replies) == 1 else '', owner)

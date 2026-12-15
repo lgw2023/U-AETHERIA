@@ -82,3 +82,23 @@ class WordingTests(unittest.TestCase):
         self.assertNotEqual(p.apply(denial), denial)
         p = plan_review('你上一条说谁签字了？', {'turns': [turn('刚到。', '张经理已经签字了。')]})
         self.assertNotEqual(p.apply('我说“经理已经签字了”。'), '我说“经理已经签字了”。')
+
+    def test_back_to_sharing_after_a_dispute(self):
+        p = plan_review('中间两天我没碰它。我只是想分享终于通了，没觉得你刚才说错。',
+                        {'turns': [turn('我说过吗？', '这我不清楚。')]})
+        connection = '那就好，我差点把一句轻快的话弄成检讨了。'
+        for risk in ('中间搁着，忽然就通了，这种反而更痛快吧？', '所以你肯定很开心。'):
+            self.assertEqual(p.apply(connection + risk), connection)
+        self.assertEqual(p.apply('我也替你高兴。'), '我也替你高兴。')
+
+    def test_quoted_speakers_are_not_interchangeable(self):
+        p = plan_review('你刚才真这么说的？', {'turns': [turn('我再考虑。', '那我等你消息。')]})
+        for draft in ('你刚才说“那我等你消息”。', '我当时的原话是“我再考虑”。',
+                      '我的原话是“那我等你消息”，你说“已经决定了”。'):
+            self.assertNotEqual(p.apply(draft), draft)
+        right = '你说的是“我再考虑”，我说的是“那我等你消息”。'
+        self.assertEqual(p.apply(right), right)
+
+    def test_do_not_turn_a_user_question_into_an_assertion(self):
+        p = plan_review('我说过我要走吗？', {'turns': [turn('我要走吗？', '你自己想去吗？')]})
+        self.assertNotEqual(p.apply('你说过“我要走”。'), '你说过“我要走”。')

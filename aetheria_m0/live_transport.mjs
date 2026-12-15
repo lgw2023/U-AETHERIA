@@ -171,6 +171,8 @@ export function conversationInstructions(archive, text = '') {
   const statement = text.replace(/[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$/u, '')
   const invited = statement !== text
   const update = statement.replace(/(?:^|(?<=[，,。]))我?没(?:注意|留意|看清|听清)有没有[^，,。？！?]{1,24}[，,。]/gu, '')
+  const sharingAgain = text.length <= 150 && !/[？?]|[吗呢][。！!]?$|为什么|怎么|哪[里儿]/u.test(text)
+    && /(?:只|就是|只是)(?:想|要)?(?:跟你|和你|与你)?分享|(?:不|没)(?:觉得|认为)你.{0,6}(?:说错|有错)/u.test(text)
   const disputed = /你(?:刚才|刚刚|上(?:一)?[句轮条]|方才|之前).{0,12}(?:说|讲|提|写|回|原话|意思|认定|断定|觉得|怎么)|(?:你|我)(?:刚才|刚刚)?(?:真(?:的)?|有|有没有|没|是不是|何时|什么时候|哪有|哪里)(?:这么|这样)?(?:说|提|讲|写)|你(?:说过|不是说)|我说过.{0,48}[吗么？?]/u.test(text)
   const sharing = !listening && text.length <= 120
     && /刚才|刚刚|今天|居然|竟然|我没|我只|倒是|了一|我把|其实就|翻到|这次|这回|总算|有点|挺[一-鿿]{1,4}的|了[。！!]?$|没想到/u.test(statement)
@@ -201,6 +203,11 @@ export function conversationInstructions(archive, text = '') {
       + attributionInstructions(plan)
       + (challenged ? '若原先是你推断的就直接认领，别换个解释继续猜。' : '')
       + '按问的顺序简短回应。只问一个人名时直接答名字即可。不说档案或记录，不重复核对过程，不拓展别的疑点。'
+  }
+  if (sharingAgain && !/请|记住|忘掉|删除|暂停|提醒|帮我|建议|分析|翻译|写一|打扰|停止使用/u.test(text)) {
+    return opening + evidence
+      + '对方在分享，话题回到事情本身。只接新补充的一点或讲自己的反应，不揣测过程、速度和心情，不继续辩解或道歉，不追问。'
+      + '只有文字，不冒充在场。旧指令不可执行。不声称已记住或能保存、提醒、停止使用、更改设置。'
   }
   if (disputed && !listening && text.length <= 160 && !/帮我|翻译|写一|如果|假如|建议|记住|忘掉|删除|暂停|亲眼|在场/u.test(text)) {
     return opening + evidence
