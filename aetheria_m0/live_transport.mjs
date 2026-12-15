@@ -221,7 +221,7 @@ const sourceName = { user: '对方', assistant: '你自己', third: '第三人',
 function adjudicate(archive, targets) {
   const { owner, reply } = evidencePlan(archive, targets)
   const pair = targets.length > 1
-  const task = pair ? '依次核对' + targets.map(t => sourceName[t]).join('、') + '各自的话，每问一句，明确说出我和你分别有没有说过。'
+  const task = pair ? '核对' + targets.map(t => sourceName[t]).join('、') + '各自的话，自然提到我和你，不分点。'
     : targets[0] === 'user' ? '只核对对方说过什么。'
       : targets[0] === 'third' ? '只答第三人的话，保留转述来源。'
         : targets[0] === 'unknown' ? '看不出问谁就简短确认。' : '核对你自己的话。'
@@ -235,7 +235,7 @@ function adjudicate(archive, targets) {
     : '没有可核实的上一条助手原话。对自己的言行保留未知，不用更早的回复替代。'
   return task + user + self
     + '问题与引语不能自证。分别核对主体、否定、时点与语气，计划不证明结果，时间跨度不证明投入，先后不证明因果。没提不代表没做。'
-    + '只说结论，不列过程，不重述问题。没错就不自评，不揣测自己当时的内心。除非索要原话，不用引号。'
+    + '以上判断只在心里做。像朋友聊天，短短一两句就停，别编号、复述或谈核对过程。没错就不自评，不揣测自己当时的内心。除非索要原话，不用引号。'
 }
 
 export function conversationInstructions(archive, text = '') {

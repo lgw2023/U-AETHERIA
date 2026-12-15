@@ -27,6 +27,8 @@ _QUOTED = re.compile(r'“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"
 
 _BOUNDARY = re.compile(r'[，,。！？!?；;：:\n]|——')
 _UNCERTAIN = re.compile(r'不(?:太)?(?:确定|清楚|知道|敢说)|记不[清得]|没法确认|无法确认|说不[清准]')
+_ASSERTION_TYPES = frozenset(('事实', '既成事实', '结果', '定论'))
+_INTENT_TYPES = ('打算', '计划', '准备')
 _ACK = re.compile(r'(?:嗯+|哦+|好[的啊]?|我在听|我听着)[。！!，,\s]*')
 _ADMISSION = re.compile(r'我.{0,6}(?:推了|推断|猜的|猜错|想多|多想|脑补|多说|说错|误会|加的|理解错)')
 _SCOPE = re.compile(r'不|没|未|别|如果|假如|可能|也许|或许|大概|怕是|好像|似乎|想|打算|准备|计划|希望|猜|担心|愿意|答应|说|问|[他她你我]|昨|明|曾|以前|之前|后来|[“「‘"]')
@@ -87,6 +89,7 @@ class WordingReview:
     owner: tuple[str, ...]
     question: str
     targets: tuple[str, ...]
+    paired: bool
 
     @property
     def subject(self):
@@ -163,6 +166,42 @@ class WordingReview:
                 break
         return self._verify(draft)
 
+    def _corrects_modality(self, draft, report, claim):
+        """A speech-act category isn't a verbatim quote of the old reply.
+
+        Require the same topic in the source plan, delivered assertion
+        and challenge. A correction must restore the original source,
+        leaving the outcome open. A quoted claim never uses this path.
+        """
+        if (self.targets != ('assistant',) or not self.paired or len(self.owner) != 1
+                or not report[0].endswith(('成', '成了')) or _QUOTED.search(draft)
+                or claim not in _ASSERTION_TYPES):
+            return False
+        prior = self.previous.rstrip('。！!')
+        source = self.owner[0].rstrip('。！!')
+        if any(_BOUNDARY.search(x) or _QUALIFIER.search(x) or _UNCERTAIN.search(x)
+               for x in (prior, source)):
+            return False
+        if _SCOPE.search(prior) or not prior.endswith('了'):
+            return False
+        topic, _, outcome = prior.partition('已经')
+        if not outcome or len(topic) < 2 or topic not in self.question or source.count(topic) != 1:
+            return False
+        # Remove just the prospective modality. A surviving negation,
+        # attribution or second modality makes this proof inconclusive.
+        plans = [word for word in _INTENT_TYPES if source.count(word) == 1]
+        if len(plans) != 1 or _SCOPE.search(source.replace(plans[0], '')):
+            return False
+        suffix = draft[report.end() + len(claim):]
+        before, found, after = suffix.partition(source)
+        if not found or not before or not after:
+            return False
+        prefix = _BOUNDARY.split(before)[-1]
+        clauses = [c for c in _BOUNDARY.split(after) if c]
+        return (prefix in ('', '是') and _BOUNDARY.match(after) is not None
+                and len(clauses) == 1 and bool(_UNCERTAIN.search(clauses[0]))
+                and not _QUALIFIER.search(after))
+
     def _verify(self, draft):
         if not self.previous and not (self.subject in ('user', 'third') and self.owner):
             # An uncertain coda cannot license an assertion in another clause.
@@ -205,6 +244,8 @@ class WordingReview:
             claim = quote[quote.lastindex] if quote else re.split(r'[，。！？；,!?;\n]', tail, maxsplit=1)[0]
             if not claim and tail.startswith(('，', ',')):
                 claim = _BOUNDARY.split(tail[1:], 1)[0]
+            if not quote and self._corrects_modality(draft, report, claim):
+                continue
             if not supported(claim, self.previous, bool(quote)):
                 return self.fallback()
         return draft
@@ -216,7 +257,8 @@ def wording_review(archive, question):
     replies = [e['text'] for e in entries if e['role'] == 'assistant']
     owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
     owner += tuple(m['content'] for m in archive.get('memory', ()))
-    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, subjects(question))
+    paired = [e['role'] for e in entries] == ['user', 'assistant']
+    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, subjects(question), paired)
 
 
 # Approval of a phrase is not assent to the proposition it expresses.

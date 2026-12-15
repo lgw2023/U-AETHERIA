@@ -215,3 +215,16 @@ class SpeechFocusTests(unittest.TestCase):
         p = plan_review('我喜欢你说的“留点风”。', {'turns': [turn('这句怎么写？', '留点风。')]})
         self.assertEqual(p.apply('你喜欢“留点风”就好——我已经保存了。'), '你喜欢“留点风”就好。')
         self.assertNotIn('你喜欢', p.apply('你喜欢“留点雨”就好——以后也这么说。'))
+
+    def test_plan_correction_needs_a_matching_assertion_and_a_supported_source(self):
+        source = '小何准备寄合同。'
+        question = '你刚才说合同已经签了，对吗？'
+        draft = '我把计划说成了结果。小何准备寄合同。合同是否签了还不确定。'
+        for reply, accept in [('合同已经签了。', True), ('合同已经签了吗？', False),
+                              ('照片已经签了。', False), ('也许合同已经签了。', False),
+                              (None, False)]:
+            p = plan_review(question, {'turns': [turn(source, reply)]})
+            self.assertEqual(p.apply(draft) == draft, accept)
+            for changed in (draft.replace('结果', '“结果”'), draft.replace('准备', '拒绝'),
+                            draft.replace('不确定', '确定'), draft + '他签过了。'):
+                self.assertNotEqual(p.apply(changed), changed)
