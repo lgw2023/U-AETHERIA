@@ -313,3 +313,10 @@ class DecisionTests(unittest.TestCase):
             p = plan_review('刚才我有点失望。', {'turns': [turn('聊聊。', prev)]})
             answer = p.apply('那个“好呀”确实挺短，你肯定特别难过。')
             self.assertEqual('好呀' in answer, expected)
+
+    def test_affect_is_independent_of_the_elaboration(self):
+        p = plan_review('我喜欢你说的“盛夏”。', {'turns': [turn('六月。', '盛夏。')]})
+        self.assertEqual(p.apply('你这么一说，我有点开心——你一定很激动。'), '我有点开心。')
+        for head in ('如果你来了', '他这么一说', '你每次来', '你没来', '你喜欢才怪'):
+            sentence = head + '，我有点开心——你一定很激动。'
+            self.assertNotEqual(p.apply(sentence), '我有点开心。')

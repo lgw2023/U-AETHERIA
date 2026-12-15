@@ -125,11 +125,16 @@ class SharingReview:
         # carry a premise, a dependent clause, or an ability promise with it.
         if not self.reacting or not self.endorsed or _QUALIFIER.search(sentence):
             return None
-        head, sep, tail = sentence.rpartition('，')
-        if not sep or self._unsafe(head) or _CAUSE.search(head) or _NEG.search(head):
+        # A dash can introduce an elaboration, just like a new sentence.
+        # Keep only the affect, never the premise or an attached explanation.
+        initial, dash, _ = sentence.partition('——')
+        head, sep, tail = initial.rpartition('，')
+        if sep and (not head.startswith('你') or _QUOTED.search(head)
+                    or self._unsafe(head) or _CAUSE.search(head) or _NEG.search(head)
+                    or _HABIT.search(head) or _PAST.search(head)):
             return None
-        if not head.startswith('你') or _QUOTED.search(head) or _PREMISE.search(head):
-            return None
+        if dash:
+            tail += '。'
         if not tail.startswith('我') or not tail.endswith(('。', '！', '!')):
             return None
         predicate = tail[1:-1].removeprefix('心里').removesuffix('的')
