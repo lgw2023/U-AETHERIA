@@ -4,7 +4,7 @@ from typing import Literal
 import re
 
 from .utterance import Projection, fields
-from .progress_event import visible_phases, MOTIVE, ABSENCE
+from .progress_event import visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
 from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, wording_review
 from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
@@ -127,6 +127,7 @@ class PhaseReview:
         record = fields(draft, {'purpose', 'absence'})
         answers = {}
         evidence = dict(zip(self.phases, self.sources, strict=True))
+        occasion = OCCASION_PREFIX.match(self.sources[0])[0][:-1]
         for phase, pattern in (('purpose', MOTIVE), ('absence', ABSENCE)):
             source = evidence.get(phase)
             answer = record[phase].strip() if record else ''
@@ -139,7 +140,13 @@ class PhaseReview:
                 event = '想去' if phase == 'purpose' else '没去'
                 # Compare the full clause around the predicate, rather
                 # than matching the user's name or a bag of its characters.
+                # A topicalized edition and a post-verbal object are
+                # equivalent only when the entire bound edition matches.
                 before, found, after = lead.partition(event)
+                if before.startswith((occasion + '，', occasion + ',')):
+                    before = before[len(occasion)+1:]
+                else:
+                    after = after.removeprefix(occasion)
                 if (body.endswith(reason) and found and before.startswith('你')
                         and before[1:] in _TIME[phase]
                         and after.lstrip('，, ') in _CAUSE_LINKS):
@@ -151,9 +158,9 @@ class PhaseReview:
                 # statement. Only an epistemic answer belongs in this slot.
                 topic = '当初为什么想去' if phase == 'purpose' else '后来为什么没去'
                 body = answer.rstrip('。！!')
-                uncertainty = body.removeprefix(topic).lstrip('，, ')
-                if (body.startswith(topic) and uncertainty.startswith('我')
-                        and _UNKNOWN.fullmatch(uncertainty)):
+                question, _, uncertainty = body.replace(',', '，').partition('，')
+                question = question.removeprefix('你').removesuffix(occasion)
+                if (question == topic and _UNKNOWN.fullmatch(uncertainty)):
                     answers[phase] = body + '。'
                 else:
                     answers[phase] = topic + '，我不清楚。'

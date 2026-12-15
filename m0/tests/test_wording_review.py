@@ -499,3 +499,17 @@ class DecisionTests(unittest.TestCase):
             self.assertNotIn('听鼓', result)
             self.assertNotIn('记住', result)
             self.assertIn('你说过「' + a['content'] + '」', result)
+
+    def test_reported_topic_and_moved_occasion_keep_their_roles(self):
+        q = '你说赶路，是在想象还是看见了？我有提过具体时间吗？'
+        self.assertEqual(plan_review(q, {'turns': [turn('到了。', '像赶路。')]}).guidance()['targets'],
+                         ['assistant', 'user'])
+        import json
+        q = '夏天那场歌会，我当初为什么想去，后来为什么没去？'
+        ar = {'turns': [], 'memory': [{'content': '夏天那场歌会，我想去，因为想听合唱。'}]}
+        p = plan_review(q, ar)
+        def response(text):
+            return p.apply(json.dumps(dict(purpose=text, absence='你后来为什么没去，我不确定。')))
+        for text in ('夏天那场歌会，你想去，是因为想听合唱。', '你想去夏天那场歌会，是因为想听合唱。'):
+            self.assertTrue(response(text).startswith(text))
+            self.assertNotIn('冬天', response(text.replace('夏天', '冬天')))

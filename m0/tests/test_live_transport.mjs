@@ -691,3 +691,11 @@ test('phase scope describes only visible sources in archive order', () => {
   assert.doesNotMatch(system(['absence']), /未复制的原话|撤权|memory\[1\]/)
   assert.doesNotMatch(system(['purpose', 'absence']), /只解释起初/)
 })
+
+test('a role binding never places a configurable display name in system text', async () => {
+  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
+  assert.deepEqual(speechSubjects('你说赶路，是在想象还是看见了？我有提过具体时间吗？'), ['assistant', 'user'])
+  const system = conversationInstructions(doc, '晚安。', true, {})
+  assert.match(system, /identity 是你自己的角色/)
+  assert.doesNotMatch(system, /测试/)
+})

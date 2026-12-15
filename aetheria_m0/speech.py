@@ -52,7 +52,7 @@ def subjects(text):
             # Only inherit the left subject when the tail has none.
             match = _PREDICATE.match(tail.removeprefix('是'))
             if not match and len(clauses) > 1:
-                lead = _PREDICATE.match(clauses[-2]) or re.match(_RULES['quotedLead'], clauses[-2])
+                lead = _PREDICATE.match(clauses[-2]) or re.match(_RULES['topicLead'], clauses[-2])
                 if lead and lead[1] == '你':
                     match = lead
         if match:
