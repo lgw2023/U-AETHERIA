@@ -2,16 +2,21 @@
 from dataclasses import dataclass
 import re
 
-from .wording_review import approved_wording, feedback, resumed_sharing
+from .wording_review import approved_wording, conflicting_quote, feedback, resumed_sharing
 
 
 _ENDORSEMENT = re.compile(r'你(?:能|也|还|挺|很|真|居然|这么|这么地)?(?:喜欢|欣赏|认同|接受|赞同)')
 _CURIOSITY = re.compile(
     r'我(?:就|也)?(?:只是|是|有点|挺)?(?:想知道|好奇)([^，,。！!？?]{2,26})[。！!]?')
+_WORDING = r'(?:这|那)(?:个|句|段|种|几个|一)?(?:说法|话|字|表达|比喻|词|形容|问题|句子)'
 _RESPONSE = re.compile(
-    r'(?P<quote>“[^”]+”|「[^」]+」|‘[^’]+’|"[^"]+")'
-    r'(?:这(?:个|句|段|种|几个)(?:说法|话|字|表达|比喻|词))?[，,]?'
-    r'你(?:能|也)?(?:喜欢|欣赏|认同|接受|赞同)(?:就好|我就(?:很)?(?:高兴|开心)|就行)[。！!]?')
+    rf'(?:(?P<quote>“[^”]+”|「[^」]+」|‘[^’]+’|"[^"]+")(?:{_WORDING})?[，,]?{_ENDORSEMENT.pattern}'
+    rf'|{_ENDORSEMENT.pattern}{_WORDING})'
+    r'(?:就(?:好|行)|我就(?:很)?(?:高兴|开心))[。！!]?')
+_DURATION = re.compile(r'[零〇半一二两三四五六七八九十百千0-9]+(?:个)?(?:小时|分钟|个月|星期|礼拜|天|晚|周|月|年)')
+_STORAGE = re.compile(
+    r'(?:我(?:已经|会|可|都|替你|帮你|刚才|就|给你|一直|永远)*|已经(?:帮你|替你|给你)?)'
+    r'(?:记(?:下来|下|住|好了)|保存|存好|存下|记录|写进|放进记忆)|我会(?:一直|永远)?记得')
 _PROPERTY = re.compile(r'(?:是|用)?([一-鿿]{2,5})(?:做|制)?的$')
 _ASSESSMENT = re.compile(r'^(?:倒是|确实|肯定|还|可)?(?:比|挺|特别|蛮|很|真够|相当)')
 
@@ -116,11 +121,14 @@ class SharingReview:
     def _response(self, sentence):
         if not self.reacting or not _ENDORSEMENT.search(sentence):
             return None
-        # Only split on a strong break. A hedge, qualification or denial
-        # after a comma can change the scope of the first clause.
-        head = sentence.split('——', 1)[0].strip()
+        # Only split off an independent first-person turn or a strong
+        # break. Keep qualifications within the scope of their clause.
+        head = re.split(r'——|[，,](?=我)', sentence, maxsplit=1)[0].strip()
         match = _RESPONSE.fullmatch(head)
-        if match and match['quote'][1:-1] == self.endorsed:
+        if not match or not self.endorsed:
+            return None
+        quote = match['quote']
+        if not quote or quote[1:-1] == self.endorsed:
             return head if head.endswith(('。', '！', '!')) else head + '。'
         return None
 
@@ -145,7 +153,22 @@ class SharingReview:
                 return not any(claim in s and not _NEG.search(s[:s.index(claim)]) for s in self.current)
         return False
 
+    def _unsupported_duration(self, clause):
+        # Calendar arithmetic does not establish what someone did during
+        # unaccounted intervals. Require the action AND duration together.
+        if not _DURATION.search(clause):
+            return False
+        claim = clause.rstrip('。！？!?了呢啊吧呀').removeprefix('你')
+        if not self.reacting and not re.search(r'只|才|就|用|剩|实际|真正|一共|都在|连续|花|整整', claim):
+            return False
+        return not any(claim in src and not _NEG.search(src)
+                       and not re.search(r'打算|准备|计划|可能|想要|将要|本来|原定', src)
+                       for src in self.current)
+
     def _unsafe(self, sentence):
+        # Generating chat text cannot issue a memory receipt.
+        if _STORAGE.search(sentence):
+            return True
         # Hearing the wording is a reaction to text, not to a physical sound.
         quoted = _QUOTED_REACTION.fullmatch(sentence.strip())
         if quoted and any(quoted[1] in src for src in self.current):
@@ -160,6 +183,8 @@ class SharingReview:
             clause = _normalize(part.strip())
             if not clause:
                 continue
+            if self._unsupported_duration(clause):
+                return True
             if (self.reacting and re.fullmatch(r'我(?:仍然|依然|还是|倒是)?(?:更|会|更愿意)?(?:选|喜欢|倾向)[^你他她。？]{1,20}[。！!]?', clause)
                     and not _PAST.search(clause)):
                 continue
@@ -286,12 +311,17 @@ class SharingReview:
         return head + sentence.strip()[-1] if supported else None
 
     def apply(self, draft):
+        # A deictic response is ambiguous if the draft has introduced
+        # a different quote. Never use that quote to anchor the next line.
+        if self.reacting and conflicting_quote(draft, self.endorsed):
+            if _ENDORSEMENT.search(draft) or re.search(r'我(?:刚才)?说的|是我(?:说|写)', draft):
+                return '嗯。'
         # An indirect polar question expresses curiosity without claiming
         # an outcome. Keep it on its own when the user appreciates a question.
         if self.endorsed:
             first = _END.match(draft)
             curious = first and _CURIOSITY.fullmatch(first[0])
-            if (curious and _neutral_question(curious[1] + '？')
+            if (curious and not _STORAGE.search(first[0]) and _neutral_question(curious[1] + '？')
                     and not _DETAIL.search(curious[1]) and not _PAST.search(curious[1])
                     and not re.search(r'因为|所以|之前|之后|[“「‘"]|[他她]', curious[1])):
                 return first[0]

@@ -548,3 +548,8 @@ test('a reaction to wording is distinct from a factual endorsement', () => {
   assert.match(conversationInstructions(doc, text), /评价/)
   assert.doesNotMatch(conversationInstructions(doc, '帮我翻译。' + text), /谁在评价/)
 })
+
+test('an embedded wording check keeps the owner as the subject', () => {
+  const text = '你说“好久了”，你觉得我有说过一直在等吗？'
+  assert.match(conversationInstructions(doc, text), /只核对对方/)
+})

@@ -193,3 +193,7 @@ def approved_wording(text, turns):
             if words in part and not re.search(r'[他她你].{0,6}(?:说|写|提到)|[“「‘"]', part):
                 return words
     return None
+
+
+def conflicting_quote(draft, endorsed):
+    return any(m[m.lastindex] != endorsed for m in _QUOTED.finditer(draft))

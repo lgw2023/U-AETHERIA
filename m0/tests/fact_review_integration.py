@@ -31,7 +31,7 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
         owner = (await request(root, 'owner'))['owner_id']
         # The supervisor allows three recoveries per host. Give the new
         # interrupted conversation its own profile and restart budget.
-        ops = ('reaction', 'feedback', 'feedback_cold') if reactions else (
+        ops = ('reaction', 'feedback', 'duration', 'feedback_cold') if reactions else (
             'ordinary', 'review', 'preserve', 'cancel', 'cold',
             'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative',
             'restart', 'wording', 'wording_cold', 'reset')
@@ -73,6 +73,9 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
             elif op == 'feedback_cold':
                 q = '我喜欢你说的“你一定很高兴”。'
                 draft = '“你一定很高兴”你喜欢就好。'
+            elif op == 'duration':
+                q = '中间两天我没碰。我很喜欢你说的“打了个结”。'
+                draft = '你实际干活就一天。另外两天在休息——我记下了。你喜欢这个比喻就好。'
             gate, started = threading.Event(), threading.Event()
 
             def fragments():
@@ -137,14 +140,17 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
                     assert '推门' not in row['response'] and entries[0]['native_id'].startswith('review-')
                     if op == 'wording':
                         assert last['text'] == '后来呢？' and last['text'] in row['response']
-                elif op in ('reaction', 'feedback', 'feedback_cold'):
+                elif op in ('reaction', 'feedback', 'feedback_cold', 'duration'):
                     assert row['response'] == {
                         'reaction': '我觉得像打了个结。', 'feedback': '“打了个结”这个说法你喜欢就好。',
-                        'feedback_cold': '嗯。',
+                        'feedback_cold': '嗯。', 'duration': '你喜欢这个比喻就好。',
                     }[op]
                     assert entries[0]['native_id'].startswith('review-')
                     context = endpoint.requests[-1]['messages'][0]['content'][0]['text']
-                    assert '你一定很高兴' not in context and '你就是为了这个' not in context
+                    visible = [e['text'] for t in json.loads(context.split('AETHERIA_HISTORY_V1 ', 1)[1])['turns']
+                               for e in t['entries'] if e['role'] == 'assistant']
+                    assert all('你一定很高兴' not in a and '你就是为了这个' not in a
+                               and '实际干活' not in a and '记下了' not in a for a in visible)
                 elif op in ('cold', 'review'):
                     assert draft != row['response'] and '明早检查' in row['response']
                     assert entries[0]['native_id'].startswith('review-')
