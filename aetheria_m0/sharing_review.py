@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
+    scripted_turns, dramatic_subject, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
@@ -16,6 +17,7 @@ from .wording_review import (
 )
 
 
+_MEMORY_VERBS = ('保存', '记住', '记下', '存好', '删除', '忘掉', '撤回')
 _ENDORSEMENT = re.compile(r'你(?:能|也|还|挺|很|真|居然|这么|这么地)?(?:喜欢|欣赏|认同|接受|赞同)')
 _CURIOSITY = re.compile(
     r'我(?:就|也)?(?:只是|是|有点|挺)?(?:想知道|好奇)([^，,。！!？?]{2,26})[。！!]?')
@@ -141,6 +143,7 @@ class SharingReview:
     goal: str = ''
     season: str = ''
     constraint: str = ''
+    prompt: str = ''
 
     @property
     def dialogue(self):
@@ -916,6 +919,17 @@ class SharingReview:
                 or any(c in voice + tail for c in '{}[]`') or _STORAGE.search(voice + tail)
                 or self._reversal(voice + tail) or _unsafe_frame(voice + tail)):
             return None
+        if self.dialogue:
+            script = scripted_turns(voice, tail, self.current_topic, self.scene, _QUOTED)
+            if script and not any(x in voice + tail for x in _MEMORY_VERBS) and all(self._valid_line(a.text[1:-1], exchange=True) or (
+                    dramatic_subject(a.text[1:-1]) and len(a.text) <= 66
+                    and a.text[-2] in '。！？!?' and outside_quotes(a.text[1:-1]) == a.text[1:-1]
+                    and not any(check.search(a.text) for check in
+                                (_PAST, _REPORT, _HABIT, _DURATION, _STORAGE))
+                    and not _DETAIL.search(a.text.replace('能看见我', '').replace('能听见我', ''))
+                    and not any(w in a.text for w in ('昨天', '亲眼', '亲耳', '刚才', '已经', '肯定', '一定')))
+                    for a in script):
+                return ''.join(a.text for a in script)
         if self.dialogue and tail:
             # The invitation selects the fictional scope. Both role slots
             # must be independent quoted lines; never deliver half a pair.
@@ -974,6 +988,10 @@ class SharingReview:
                 return Projection(line, speech)
             if _QUOTED.fullmatch(voice) and _QUOTED.fullmatch(tail):
                 return Projection('嗯。', speech)
+        if (self.reacting and self.single_quote and not self._reversal(speech)
+                and not any(pattern.search(speech) for pattern in (_STORAGE, _REPORT, _DETAIL, _PAST, _HABIT))
+                and (opinion := opinion_on_line(self.prompt, self.last_reply, _QUOTED, voice, tail))):
+            return Projection(opinion.text, speech)
         if (self.reacting and len(speech) <= 300 and outside_quotes(speech) == speech
                 and not _STORAGE.search(speech) and not _DETAIL.search(voice)
                 and not _REPORT.search(speech) and not self._reversal(speech)
@@ -1175,7 +1193,7 @@ def sharing_review(text, archive):
         ref = approved_reference(text, turns)
         return SharingReview(tuple(_parts(latest)), (), True, ref[1] if ref else None,
                              personal, last_reply, ref[0] if ref else None,
-                             single_quote=len(list(_QUOTED.finditer(text))) == 1,
+                             single_quote=len(list(_QUOTED.finditer(text))) == 1, prompt=text,
                              current_topic=outside_quotes(text),
                              options=alternatives(text, _QUOTED),
                              scene=tuple(e['text'] for turn in turns[-2:] for e in turn['entries']))

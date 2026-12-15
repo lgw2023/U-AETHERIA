@@ -374,3 +374,101 @@ def requested_preference(text, voice, tail, scene):
                     ('收回', '反话', '不想', '才会', '才想', '并非', '说反', '不希望', '才怪', '其实', '不对'))):
             return None
     return Act(voice, 'assistant', choice, 'wish', text)
+
+
+def scripted_turns(voice, tail, request, scene, quote):
+    """Build a cast from the user's request, never from the draft.
+    Bind two complete speech spans irrespective of their wire fields.
+    Attribute only via parallel stage labels seen in the admitted scene.
+    """
+    _, _, invitation = request.partition('。')
+    if (not any(x in invitation for x in ('两', '它们', '和', '与'))
+            or not any(x in invitation for x in ('对白', '对话'))
+            or set(invitation).intersection('我你他她谁')):
+        return ()
+    script = voice + tail
+    if voice in ('那就让它们自己开口。', '好。', '我试试。'):
+        script = tail
+    if not outside_quotes(script):
+        return ()
+    spans = list(quote.finditer(script))
+    if len(spans) != 2 or script[spans[-1].end():].strip():
+        return ()
+    cast = []
+    start = 0
+    for span in spans:
+        label = script[start:span.start()].strip()
+        start = span.end()
+        if label:
+            role = label.rstrip('：:')
+            # A contrastive locative and a shared classifier may be
+            # supplied separately by the scene and the invitation.
+            location, marker, unit = role[:-1].partition('那')
+            located = (marker and len(unit) == 1 and '两' + unit in invitation
+                       and location.endswith(('里', '外', '上', '下', '边'))
+                       and any(location in s or (location[:-1] and location[:-1] in s
+                               and any(location[-1] in other for other in scene))
+                               for s in scene))
+            if (not role.endswith(('说', '问', '答', '回')) or not role[:-1].isalpha()
+                    or not 1 <= len(role[:-1]) <= 10 or set(role).intersection('我你他她不没')
+                    or not (located or any(role[:-1] in source for source in scene))):
+                return ()
+            label = role[:-1]
+        cast.append(label)
+    if any(cast) and (not all(cast) or cast[0] == cast[1]):
+        return ()
+    if not any(cast):
+        cast = ['A', 'B']
+    return tuple(Act(span[0], cast[i], cast[1-i], 'dramatic', invitation)
+                 for i, span in enumerate(spans))
+
+
+def dramatic_subject(line):
+    """First person in direct speech denotes the character. Second
+    person is permitted under purpose / benefactive, not as witness.
+    Check every clause, including the complement of the purpose.
+    """
+    if line.startswith('你那边怎么') and line.endswith('的？'):
+        quality = line[5:-2]
+        return len(quality) == 2 and quality[0] == quality[1] and quality[0] in '亮暗凉暖冷热静'
+    if not line.startswith('我') or line.count('你') != 1 or set(line).intersection('他她'):
+        return False
+    head, _, rest = line.partition('你')
+    if any(x in line for x in ('听见', '看见', '看到', '听到', '记得', '知道', '收到')):
+        if not re.fullmatch(r'我[一-鿿]{1,8}，是等你[一-鿿]{1,8}的时候，(?:还|也|就)?能(?:看见|听见)我[一-鿿]{0,6}[。！]', line):
+            return False
+    if head.endswith(('替', '为', '帮')):
+        return (rest.startswith('把') and not set(rest).intersection('我你')
+                and not any(x in rest for x in ('发现', '看见', '听见', '知道', '记得')))
+    if head.endswith(('是等', '在等')):
+        condition, marker, goal = rest.partition('的时候，')
+        return (bool(marker and condition) and condition.isalpha()
+                and not set(condition).intersection('你我过了已')
+                and goal.startswith(('还能', '就能', '也能', '能')) and '我' in goal
+                and not set(goal).intersection('了过'))
+    return False
+
+
+def opinion_on_line(question, previous, quote, voice, tail):
+    """Resolve an explicit request for a judgment on a single visible
+    line, rather than treating agreement as praise or a fact check."""
+    mentioned = quote.match(question)
+    if not mentioned or not previous or previous.count(mentioned[mentioned.lastindex]) != 1:
+        return None
+    focus = question[mentioned.end():]
+    m = re.fullmatch(r'[，,]?(?:这句|这个说法|这一点)?你(?:自己)?(?:会|也)?(认同|同意|赞成|喜欢)吗[？?]', focus)
+    if not m:
+        return None
+    position, comma, body = voice.partition('，')
+    if not comma or position not in ('我' + m[1], '我不' + m[1]):
+        return None
+    # Retain the rationale as a whole only under an explicit generic
+    # evaluation. The hypothetical first-person wish has its own scope.
+    if (not body.endswith('。') or body.count('。') != 1 or not body.startswith(('隔着', '即使', '就算', '哪怕'))
+            or not any(x in body for x in ('这本身就是', '这也算', '这就是'))
+            or set(body + tail.removeprefix('不过')).intersection('你他她了过没不')
+            or '我' in body or not body.removesuffix('。').replace('，','').isalpha()):
+        return None
+    if tail and not re.fullmatch('不过要是我[一-鿿]{1,10}，还是会想[一-鿿]{1,24}。', tail):
+        return None
+    return Act(voice, 'assistant', mentioned[0], 'judgment', previous)

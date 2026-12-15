@@ -146,3 +146,24 @@ class ExpressionTests(unittest.TestCase):
         self.assertIn(last, q.apply(speech(first,last)))
         for bad in ('“你昨天就来了。”','“我已经看见你了。”', '“你把他接回来了。”'):
             self.assertNotIn(last, q.apply(speech(bad,last)))
+
+    def test_script_across_wire_fields(self):
+        p = plan_review('我喜欢“傍晚”。给两座桥写句对白吧。', history('山里那座，山外那座。', '傍晚的桥。'))
+        first, last = '“你那边怎么静静的？”', '“我在等你回来。”'
+        other = '“我不走，是等你回来时候，还能看见我。”'
+        self.assertEqual(p.apply(speech('好。', '山里那座说：' + first + '山外那座答：“我在等风。”')), first + '“我在等风。”')
+        for line in (other, '“我听见你回来了。”', '“我替你把秘密保存了。”'):
+            self.assertNotIn(first, p.apply(speech(first,line)))
+        self.assertNotIn(first, p.apply(speech('用户说：'+first, last)))
+
+    def test_quoted_opinion_is_bound(self):
+        h = history('说两句。','“也算见面。”')
+        v = '我认同，隔着屏幕互相挥手，这也算见面。'
+        for q,ok in [('“也算见面。”这句你认同吗？',True),('“也算再见。”你认同吗？',False)]:
+            p = plan_review(q,h)
+            if ok:
+                self.assertEqual(p.apply(speech(v, '不过要是我在那，还是会想靠近一点。')),v)
+            else:
+                from aetheria_m0.expression import opinion_on_line
+                from aetheria_m0.wording_review import _QUOTED
+                self.assertIsNone(opinion_on_line(q,'“也算见面。”',_QUOTED,v,''))
