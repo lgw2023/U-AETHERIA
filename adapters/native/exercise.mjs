@@ -107,6 +107,9 @@ export async function exercise(o,advance,log,stale,pet) {
     await ui('input',{text:'出门吧。'});
     const prior=await wait('open',p=>p.position>.35&&p.channels?.mouth?.[0]>.55);
     await ui('send');
+    // The AppKit send action returns before its worker reaches the audio
+    // barrier. Keep advancing, then check the first tick begun after stop.
+    if(pet.started())await wait('old source stopped',()=>!pet.started());
     const closed=await advance();
     if(closed.channels?.mouth?.[0]>0 || closed.playback===prior.playback)
       throw Error('retired mouth survived new submit');
