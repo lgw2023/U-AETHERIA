@@ -121,6 +121,39 @@ def crossed_anchors(reason, query):
     return False
 
 
+def cause_binding(query, reason, occasion):
+    """Compare an entire causal predicate, including its participants.
+
+    Only canonicalize fronting when the displaced constituent and the
+    remaining predicate exactly reconstruct the same source. Never accept
+    on bag-of-words, a single shared name or the order of two substrings.
+    """
+    reverse = re.search(r'哪一?[次场回]([^是，,。？?]{2,12})(?:[?？。]|$)', query)
+    if reverse and not occasion.endswith(reverse[1]):
+        return False
+    # A fronted patient is bound by the source remainder, not by a list
+    # of names or verbs. Unsupported morphology stays inconclusive.
+    reason = re.sub(r'^(?:需要|得|要)', '', reason)
+    front = re.fullmatch(r'([一-鿿]{2,6})(是|被)我([一-鿿]{3,12})[，,](?:耽搁|错过)了?哪一?[次场回][一-鿿]{2,12}[？?]?', query)
+    if front:
+        patient, marker, predicate = front.groups()
+        if marker == '是':
+            if not predicate.endswith('的'):
+                return False
+            predicate = predicate[:-1]
+        # Keep resultative complements. Removing one could turn a
+        # different action or phase into a false match.
+        return (predicate + patient == reason and reason.count(patient) == 1
+                and not re.search(r'不|没|未|或|也许', reason))
+    # A cause offered as a yes/no hypothesis must match the whole
+    # predicate in multi-participant contexts, not a shared substring.
+    cause = re.search(r'(?:是因为|由于)([一-鿿]+)吗[?？]?$', query)
+    if cause and _ACTION.search(reason):
+        stated = re.sub(r'^(?:需要|得|要)', '', cause[1].removeprefix('我'))
+        return stated == reason
+    return None
+
+
 def matches(query, source, similar=None):
     # Reuse the source grammar. Unsupported sources cannot confer relevance.
     absent, intent = bool(_ABSENCE.search(query)), bool(_INTENT.search(query))
@@ -159,20 +192,23 @@ def matches(query, source, similar=None):
     match = (event.ABSENCE if absent else event.MOTIVE).fullmatch(source)
     if not match:
         return False
-    if crossed_anchors(match['reason'], query):
+    binding = cause_binding(query, match['reason'], match['event'])
+    if binding is False or (binding is None and crossed_anchors(match['reason'], query)):
         return False
     seasons = set(_SEASON.findall(query))
     if seasons and seasons != {match['season']}:
         return False
-    if not seasons and match['season'] and not reason_anchor(match['reason'], query, similar):
+    if not binding and not seasons and match['season'] and not reason_anchor(match['reason'], query, similar):
         return False
     # Require an event anchor in addition to a stage and time or reason.
-    named = _NAMED.search(query)
+    named = _NAMED.search(query.partition('没去')[0]) if binding else _NAMED.search(query)
     if named and named[1] not in match['event']:
         if not event_name_matches(named[1], match['event'], similar):
             return False
     if not set(match['event']).intersection(query):
         return False
+    if binding:
+        return True
     # A specific alternative cause overrides even an exact event/date.
     if re.search(r'(?:是因为|由于).+吗', query) and not overlap(match['reason'], query):
         return False
@@ -198,7 +234,20 @@ def matches(query, source, similar=None):
 
 def select(query, ranked, eligible, similar=None):
     if not _REASON.search(query):
-        return []
+        # A yes/no query about an explicit reason still needs a full
+        # event, phase, season and cause. Never relax unrelated lookups.
+        if not _ABSENCE.search(query) or not _SEASON.search(query) or not _NAMED.search(query):
+            return []
+        compatible = []
+        for key, source in eligible.items():
+            record = event.ABSENCE.fullmatch(source)
+            if not record or record['season'] not in _SEASON.findall(query):
+                continue
+            if (record['event'] == query.partition('没去')[0].removesuffix('我').split('那')[-1][1:]
+                    and cause_binding(query, record['reason'], record['event'])
+                    and matches(query, source, similar)):
+                compatible.append(key)
+        return compatible if len(compatible) == 1 and compatible[0] in ranked else []
     # Competing eligible records outside top-k count too. Never promote
     # another object simply because the top hit was withdrawn.
     compatible = [key for key, source in eligible.items() if matches(query, source, similar)]

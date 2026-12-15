@@ -44,3 +44,11 @@ attribution.py 第七库独立首测在第六库调试之后冻结。首次出�
 `independent` 和 `fresh` 的 expected、selected 与 excluded。脚本正常退出只代表
 执行完成。逆序片段用于保守拒取，不能据此肯定人物身份或动作方向。正确的转述
 也可能调换顺序。该原型没有接入应用。
+
+### A76 isolated role and phase comparison
+
+Run the same sandboxed command with a fresh scratch parent. The three new libraries
+contain 25, 12 and 10 synthetic probes. Inspect both abstentions and incorrect
+selections. Source-bound matching covers a limited subset of fronting and
+explicit reasons. Resultative complements are retained, even at a recall cost.
+The added fixtures are developer-authored. No service integration or delivery.
