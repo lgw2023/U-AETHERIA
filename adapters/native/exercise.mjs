@@ -44,6 +44,13 @@ export async function exercise(o,advance,log,stale,pet) {
   await wait("initial authorization" ,p=>p.authorized);
   await run(800);
   if(o.mode==='edge'){
+    await submit('你好，栖光。');
+    await wait('grant',p=>p.audit?.load);
+    const limit=now()+150;
+    while(!pet.started() && now()<limit)await new Promise(r=>setTimeout(r,1));
+    if(!pet.started())throw Error('no scheduled source');
+    await menu('stop');
+    await idle();
     for (const fault of ['decode','start']){
       pet.audioFault=fault;
       await submit('你好，栖光。');

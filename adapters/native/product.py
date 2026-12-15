@@ -824,7 +824,7 @@ class Product:
             grant = snapshot and snapshot.get("media")
             if self.media and not grant:
                 self.note("media_end", playback=self.media["id"]["playback"],
-                          phase=self.feedback or "expired")
+                          phase=self.feedback if self.feedback in ("ended", "failed", "expired") else "expired")
             self.media = grant
             if self.qa:
                 self.note("validated_refresh", revision=self.revision, operation=self.operation,
@@ -904,9 +904,12 @@ class Interactive(Companion):
                 raise ValueError("invalid QA plan")
             host.fault = (point, delay, count)
         packet = msg.get("audio")
-        if packet and host.media and all(packet.get(k) == v for k, v in host.media["id"].items()):
-            host.feedback = {"clock": "playing", "paused": "paused", "ended": "ended",
-                             "failed": "failed", "expired": "expired"}.get(packet.get("kind"))
+        current = host.media
+        if packet and current and all(packet.get(k) == v for k, v in current["id"].items()):
+            host.feedback = {
+                "clock": "playing", "paused": "paused", "ended": "ended",
+                "failed": "failed", "expired": "expired"
+            }.get(packet.get("kind"))
         elif packet:
             msg = dict(msg, audio={"kind": "stale"})
         if msg.get("audio", {}) and msg["audio"]["kind"] == "expired":

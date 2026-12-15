@@ -110,6 +110,9 @@ class Owner {
   async stop(reason){
     const a=this.active;
     if(!a)return;
+    // The display watchdog can beat onended while a pose is in flight.
+    // Keep one identity-bound terminal report until the next product poll.
+    if(reason==='expired') this.expiration={...a.id,kind:'expired'};
     this.active=null;
     log('stopAccepted',{...a.id,reason,clock:a.ctx?.currentTime,started:!!a.started});
     const clock=a.ctx?.currentTime;
@@ -263,10 +266,14 @@ async function main(){
       if (owner.active) stale = {...owner.active.id,kind:'ended'};
       await owner.stop(action);
     };
-    if(o.qa) pet.retryGrant = (id,until)=>owner.load(id,until);
+    if(o.qa) {
+      pet.retryGrant = (id,until)=>owner.load(id,until);
+      pet.started = ()=>!!owner.active?.started;
+    }
     const advance = async injected => {
       const start=now(), before=fence;
-      pet.audio=injected??owner.packet();
+      pet.audio=injected??owner.expiration??owner.packet();
+      if(pet.audio===owner.expiration) owner.expiration=null;
       await pet.step(start);
       if(pet.response.until && now()>=pet.response.until)pet.response.authorized=false;
       const {audit,playback,authorized}=pet.response;
@@ -291,8 +298,8 @@ async function main(){
       if (owner.active && !owner.active.ended && !owner.active.failed && !owner.renew(media,until))
         await owner.stop('expired');
       if (playback) renew(pet.response.expiry);
-      if (playback && !owner.active && !audit?.load && media && !pet.control)
-        pet.control='stop';
+      if(playback && !owner.active && !audit?.load && media && !pet.control)
+        owner.expiration={...media.id,kind:'expired'};
       if (before===fence && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
         if(media && media.id.playback===playback && until>now()){
           owner.fault=o.qa?pet.audioFault:null;
