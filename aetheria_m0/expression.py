@@ -346,3 +346,31 @@ def stage_direction(clause):
                 (verb.startswith(('做一', '当一')) and len(verb) >= 4
                  and not set(verb).intersection('你我他她了过着在没')))
     return False
+
+
+def requested_preference(text, voice, tail, scene):
+    """A choice about a fictional third party is not an assertion of
+    their action. Only retain an entire optative with a visible option.
+    A separate counterfactual may explore the other branch.
+    """
+    subject, comma, reason = voice.rstrip('。').partition('，')
+    if (not text.endswith(('？', '?')) or '还是' not in text or not comma
+            or not voice.endswith('。') or not subject.startswith(('我想让它', '我希望它'))
+            or not reason.endswith(('就好', '就很好', '就行')) or not reason.isalpha()
+            or set(reason).intersection('你他她我了过没不') or '才' in reason):
+        return None
+    place = re.fullmatch(r'(?:靠|待|留|停)在([一-鿿]{1,10})(?:旁边|边上|身边)就很?好', reason)
+    if not place or not any(place[1] in s for s in scene):
+        return None
+    choice = subject[4:]
+    if (not choice or not choice.isalpha() or choice not in text.split('还是')[0]
+            or set(choice).intersection('你我他她了没过不')):
+        return None
+    if tail:
+        context, contrast, branch = tail.partition('不过')
+        if (not contrast or not branch.startswith(('要是', '如果', '假如'))
+                or not branch.partition('，')[2].startswith(('我希望它', '我想让它'))
+                or set(tail).intersection('你他她') or any(w in tail for w in
+                    ('收回', '反话', '不想', '才会', '才想', '并非', '说反', '不希望', '才怪', '其实', '不对'))):
+            return None
+    return Act(voice, 'assistant', choice, 'wish', text)

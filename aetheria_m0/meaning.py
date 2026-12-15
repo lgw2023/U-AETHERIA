@@ -240,8 +240,8 @@ def present_feeling(sentence, praise=''):
             return False
         # A narrower cited word must occur inside the actual object
         # of praise. It cannot license the rest of a reported sentence.
-        if trigger.startswith('你说喜欢'):
-            obj = trigger[len('你说喜欢'):]
+        if trigger.startswith(('你说喜欢', '你喜欢')):
+            obj = trigger.partition('喜欢')[2]
             if obj not in ('', '这个名字', '这个词', '这句', '这个说法'):
                 span = _TITLE.fullmatch(_remove_one(obj, ('那个', '这个')))
                 if not span or span[span.lastindex] not in praise:

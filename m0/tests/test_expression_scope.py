@@ -132,3 +132,17 @@ class ExpressionTests(unittest.TestCase):
         self.assertEqual(p.apply(speech(topic)), topic)
         bad = topic.replace('小南', '小北')
         self.assertNotEqual(p.apply(speech(bad)), bad)
+
+    def test_separate_wish_and_possible_future(self):
+        p = plan_review('我喜欢“房客”。你想让它留下，还是想让它走？', history('花瓶旁边。','新的房客。'))
+        a = '我希望它留下，待在花瓶旁边就很好。'
+        b = '不过如果它要走，我希望它带上小伞。'
+        self.assertEqual(p.apply(speech(a,b)), a)
+        for bad in ('不过我说反了。', '不过我不希望它留下。'):
+            self.assertNotEqual(a, p.apply(speech(a,bad)))
+        q = plan_review('我喜欢“房客”。给花瓶和小猫写两句对白吧。', history('花瓶旁边。','新的房客。'))
+        first = '“我把这个位置让给你。”'
+        last = '“靠着你的肩膀，我也想睡了。”'
+        self.assertIn(last, q.apply(speech(first,last)))
+        for bad in ('“你昨天就来了。”','“我已经看见你了。”', '“你把他接回来了。”'):
+            self.assertNotIn(last, q.apply(speech(bad,last)))

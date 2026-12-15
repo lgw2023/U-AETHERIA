@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
-    direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
+    requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
 from .meaning import _AFFECT, _FEELING, present_feeling
@@ -190,6 +190,8 @@ class SharingReview:
             if (address in ('', '喂，', '嘿，') and imperative.isalpha()
                     and not set(imperative).intersection('你他她了过') and not _DETAIL.search(imperative)):
                 return True
+        if exchange and self._in_character(line):
+            return True
         if _RESULT.search(line):
             return False
         for sentence in _END.findall(line):
@@ -211,6 +213,37 @@ class SharingReview:
                 continue
             if not all(self._dialogue_role(c) or (exchange and stage_direction(c)) for c in _SEPARATOR.split(sentence)):
                 return False
+        return True
+
+    def _in_character(self, line):
+        """Second person within an explicitly requested two-line play.
+        Bind the actors to the invitation. No factual testimony, memory,
+        third party, completed listener action or real-world perception.
+        """
+        request = self.current_topic.partition('。')[2]
+        if ('你' not in line or not request or not any(s in request for s in ('两', '和', '它们'))
+                or set(request).intersection('你我他她') or _DETAIL.search(line)
+                or set(line).intersection('他她') or any(w in line for w in (
+                    '收到', '知道', '认得', '听见', '看到', '看见', '记得', '记住', '保存',
+                    '记下', '说过', '刚刚', '上回', '那天', '曾经', '真的', '当时'))):
+            return False
+        # A vocative must be a visible name, not an inferred identity.
+        clauses = re.split('[，,。！？!?；;——]', line)
+        for i, clause in enumerate(clauses):
+            if '你' not in clause:
+                continue
+            if clause.count('你') != 1:
+                return False
+            left, _, right = clause.partition('你')
+            if (not left and right.startswith('就被') and i >= 2
+                    and clauses[0] and any(clauses[0] in s for s in self.scene)
+                    and clauses[1].endswith('一来') and not set(right).intersection('了过')):
+                continue
+            if left and (left.endswith(('着', '在')) and right.startswith('的') and '了' not in right
+                         or left.endswith('让给') and not right
+                         or left.startswith('怪') and right.endswith('呢')):
+                continue
+            return False
         return True
 
     @staticmethod
@@ -941,6 +974,11 @@ class SharingReview:
                 return Projection(line, speech)
             if _QUOTED.fullmatch(voice) and _QUOTED.fullmatch(tail):
                 return Projection('嗯。', speech)
+        if (self.reacting and len(speech) <= 300 and outside_quotes(speech) == speech
+                and not _STORAGE.search(speech) and not _DETAIL.search(voice)
+                and not _REPORT.search(speech) and not self._reversal(speech)
+                and (wish := requested_preference(self.current_topic, voice, tail, self.scene))):
+            return Projection(wish.text, speech)
         if (not self.reacting and not self.occasion and len(speech) <= 300 and voice.endswith(('。', '？', '?'))
                 and not _QUALIFIER.search(tail) and not self._reversal(tail) and not _unsafe_frame(tail)
                 and not _NEG.match(tail) and not _STORAGE.search(speech)
