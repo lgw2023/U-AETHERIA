@@ -61,6 +61,8 @@ def event_interest(text, occasion, goal, season, constraint):
     # may instead be the complete intended object. No actor or outcome.
     if goal.startswith(('想看', '想尝', '想找', '想买', '想听', '想喝', '想闻')):
         obj = goal[2:]
+        if len(obj) > 2 and obj.startswith('一') and body.startswith(('那', '这')):
+            body = '一' + body[1:]
         if (len(obj) >= 2 and body.startswith(obj) and not set(obj).intersection('你我他她了过')
                 and not any(x in obj for x in ('因为', '后来', '已经', '觉得'))):
             rest = body[len(obj):]
@@ -507,3 +509,45 @@ def opinion_on_line(question, previous, quote, voice, tail):
     if tail and not re.fullmatch('不过要是我[一-鿿]{1,10}，还是会想[一-鿿]{1,24}。', tail):
         return None
     return Act(voice, 'assistant', mentioned[0], 'judgment', previous)
+
+
+def counted_interest(clause, sources):
+    """A set and a member may have different surface descriptions.
+    Require the classifier, head and complete modifier, in a single
+    local enumeration. Never borrow attributes from another member.
+    """
+    for verb in ('我想看看', '我想听听', '我想摸摸', '我好奇', '我喜欢'):
+        if clause.startswith(verb):
+            topic = clause[len(verb):]
+            break
+    else:
+        return None
+    if len(topic) < 5 or topic[0] not in '这那' or set(topic).intersection('你我他她了过'):
+        return None
+    unit = topic[1]
+    modifier, marker, noun = topic[2:].rpartition('的')
+    if not marker:
+        noun = topic[2:]
+    if len(noun) < 2 or not noun.isalpha():
+        return None
+    for i, source in enumerate(sources):
+        if noun not in source or '两' + unit not in source:
+            continue
+        _, _, group = source.partition('两' + unit)
+        if not group.endswith(noun) or set(group).intersection('你我他她'):
+            continue
+        for member in sources[i+1:i+3]:
+            if not member.startswith('一' + unit) or any(x in member for x in ('不', '没', '想', '可能', '如果')):
+                continue
+            if marker:
+                if len(modifier) < 2:
+                    continue
+                # Align the modifier's verb and object across a single
+                # aspect or indefinite classifier, never a free predicate.
+                before, found, obj = member[2:].partition(modifier[0])
+                obj = obj.removeprefix('着')
+                if not found or not (obj == modifier[1:] or (
+                        len(obj) > 1 and obj[0] in '个只条朵片颗枚张幅' and obj[1:] == modifier[1:])):
+                    continue
+            return Act(clause + '。', 'assistant', topic, 'attitude', member)
+    return None

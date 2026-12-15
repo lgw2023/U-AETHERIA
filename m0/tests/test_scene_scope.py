@@ -3,7 +3,7 @@ import json
 import unittest
 
 from aetheria_m0.fact_review import plan_review
-from .test_expression_scope import history, speech
+from m0.tests.test_expression_scope import history, speech
 
 
 class SceneTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class SceneTests(unittest.TestCase):
             self.assertFalse(p and p.guidance().get('dialogue'))
 
     def test_stimulus(self):
-        from .test_personal_voice import duet
+        from m0.tests.test_personal_voice import duet
         for voice in ('我很高兴你喜欢这个说法。', '我也挺喜欢这个说法。'):
             self.assertTrue(duet()(voice).startswith(voice))
             self.assertFalse(duet()(voice, '我收回。').startswith(voice))
@@ -77,3 +77,24 @@ class SceneTests(unittest.TestCase):
             self.assertNotIn(b, p.apply(speech(line,b)))
         real = plan_review(q, history('她挑了邮票。','雪很美。'))
         self.assertNotIn(b, real.apply(speech(a,b)))
+
+    def test_member_and_direction(self):
+        p = plan_review('今天我带回了两件衬衫，一件领口绣着朵花，一件袖口绣着鸟。', dict(turns=[]))
+        voice = '我想看看那件绣花的衬衫'
+        extra = '，上面一定有蝴蝶。'
+        self.assertEqual(p.apply(speech(voice+extra)),voice+'。')
+        for bad in (voice.replace('件', '条'),voice.replace('花', '草'),voice.replace('绣花', '领口绣鸟')):
+            self.assertNotEqual(p.apply(speech(bad+extra)),bad+'。')
+        self.assertNotEqual(p.apply(speech(voice+extra, '其实是反话。')),voice+'。')
+        p = plan_review('我喜欢“雪”。给两枚邮票写对白吧。',self.scene)
+        a,b = '“我把云吹到你的窗前。”','“我等你。”'
+        self.assertEqual(p.apply(speech(a,b)),a+b)
+        self.assertNotIn(b,p.apply(speech('“你把云吹走了。”',b)))
+
+    def test_preserve_object_without_second_premise(self):
+        p = plan_review('春天那场展览，我想去，是因为想找一本旧图册。',dict(turns=[]))
+        first = '我有点好奇那本旧图册是什么样子'
+        self.assertEqual(p.apply(speech(first+'，还有它为什么值得你跑一趟。')),first+'。')
+        p = plan_review('秋天那场书展，我后来没去，因为临时得去接同学。',dict(turns=[]))
+        text = '我有点好奇买的票后来怎么处理了，也想知道同学是不是接到了。'
+        self.assertNotIn('买的票',p.apply(speech(text)))

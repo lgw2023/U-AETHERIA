@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
-    Play, elicited_reaction, independent_intention, opinion_on_line,
+    Play, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
@@ -186,7 +186,9 @@ class SharingReview:
             subject, listener, rest = clause.partition('你')
             if listener:
                 beneficiary = subject.endswith(('替', '为', '帮', '离', '跟', '和'))
-                if not beneficiary and ('把' in clause or '了' in rest):
+                if '你' in rest:
+                    return False
+                if not beneficiary and ('把' in rest or '了' in rest):
                     return False
                 if _FEELING.search(rest) or '过' in rest:
                     return False
@@ -594,6 +596,13 @@ class SharingReview:
         if present_feeling(sentence) or self._assess_mention(sentence) or self._goal_opinion(sentence):
             return False
         lead, sep, reaction = sentence.partition('，')
+        if self.occasion and sep and _CURIOSITY.fullmatch(lead) and _CURIOSITY.fullmatch(
+                reaction if reaction.startswith('我') else '我' + reaction):
+            # A second independent question may smuggle in a premise
+            # (handling an object, completion of an errand). Check its
+            # own basis before letting the first question license it.
+            if not self._grounded_question(reaction) and not self._grounded_question(lead):
+                return True
         if self.occasion and not sentence.endswith(('？', '?')):
             # A disclosed reason supports a mention, never completion of a
             # proposed action or a new actor. Keep the speaker's response.
@@ -1091,6 +1100,25 @@ class SharingReview:
                 return Projection(voice, speech)
             return Projection('嗯。', speech)
         if not self.reacting:
+            # The attitude and a later assessment can share a wire
+            # field. A modifier needs its own proof before separation.
+            first, comma, rest = voice.partition('，')
+            if (comma and rest and not _NEG.match(rest) and not _NEG.match(tail)
+                    and not _unsafe_frame(speech) and not self._reversal(speech)
+                    and not any(c.search(speech) for c in (_QUALIFIER, _STORAGE, _QUOTED, _CAUSE))
+                    and (self._unsafe(voice) or any(x in rest for x in ('一定', '肯定')))
+                    and not self._unsafe(first + '。')):
+                if self.occasion:
+                    if event_interest(first + '。', self.current[0], self.goal, self.season, self.constraint):
+                        return Projection(first + '。', speech)
+                elif (not _SCOPE_EVENT.search(self.current_topic)
+                      and outside_quotes(self.current_topic) == self.current_topic
+                      and self.current_topic and self.current):
+                    act = counted_interest(first, self.current)
+                    if act:
+                        return Projection(act.text, speech)
+                    if _CHOICE.fullmatch(first) and any(x in rest for x in ('一定', '肯定')):
+                        return Projection('嗯。', speech)
             # The personal index alone cannot prove assertion scope:
             # it may include a clause inside a quote or a condition.
             if (self.personal and not self.occasion and not _NEG.match(scope)
