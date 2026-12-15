@@ -1710,6 +1710,9 @@ static NSString *failure(NSString *code) {
         [self endAttention:nil];
 #endif
 #ifdef QG_R30
+    } else if ([action isEqual:@"prefixProbe"]) {
+        [_window makeFirstResponder:_input];
+        [_input insertText:@"草稿前缀" replacementRange:NSMakeRange(0,0)];
     } else if ([action isEqual:@"draftProbe"]) {
         [_window makeFirstResponder:_input];
         _input.string = @"暂存稿";
