@@ -1,8 +1,8 @@
 """Check a disputed utterance against the last projected turn, never the draft."""
 from dataclasses import dataclass, replace
-from .utterance import fields as decode_fields
 import re
 
+from .utterance import fields as decode_fields
 from .speech import outside_quotes, subjects
 
 

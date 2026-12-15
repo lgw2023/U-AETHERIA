@@ -686,7 +686,7 @@ test('quoted lead and new focused speaker govern different questions', async () 
 
 test('phase scope describes only visible sources in archive order', () => {
   const ar = { ...doc, memory: [{type: 'summary', content: '未复制的原话'}] }
-  const system = phases => conversationInstructions(ar, '那次怎么没去？', true, { phases })
+  const system = phases => conversationInstructions(ar, '那次怎么没去？', true, { mode: 'phases', phases })
   assert.match(system(['absence']), /memory\[0\]只解释后来/)
   assert.doesNotMatch(system(['absence']), /未复制的原话|撤权|memory\[1\]/)
   assert.doesNotMatch(system(['purpose', 'absence']), /只解释起初/)

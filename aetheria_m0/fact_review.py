@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from .utterance import Projection
+from .utterance import Projection, fields
+from .progress_event import visible_phases, MOTIVE, ABSENCE
 from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, wording_review
 from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
@@ -116,6 +117,57 @@ class Review:
 
 
 @dataclass(frozen=True)
+class PhaseReview:
+    """Two independent answers. Only the admitted author can own the event."""
+    phases: tuple[str, ...]
+    sources: tuple[str, ...]
+    reverse: bool
+
+    def apply(self, draft):
+        record = fields(draft, {'purpose', 'absence'})
+        answers = {}
+        evidence = dict(zip(self.phases, self.sources, strict=True))
+        for phase, pattern in (('purpose', MOTIVE), ('absence', ABSENCE)):
+            source = evidence.get(phase)
+            answer = record[phase].strip() if record else ''
+            if source:
+                # Keep the complete predicate, including obligation, tense
+                # and participants. No interpolation into a generated story.
+                reason = pattern.fullmatch(source)['reason']
+                body = answer.rstrip('。！!')
+                lead = body.removesuffix(reason).rstrip('，, ')
+                event = '想去' if phase == 'purpose' else '没去'
+                # Compare the full clause around the predicate, rather
+                # than matching the user's name or a bag of its characters.
+                before, found, after = lead.partition(event)
+                if (body.endswith(reason) and found and before.startswith('你')
+                        and before[1:] in _TIME[phase]
+                        and after.lstrip('，, ') in _CAUSE_LINKS):
+                    answers[phase] = body + '。'
+                else:
+                    answers[phase] = '你说过「' + source + '」'
+            else:
+                # A missing phase does not establish a negative user
+                # statement. Only an epistemic answer belongs in this slot.
+                topic = '当初为什么想去' if phase == 'purpose' else '后来为什么没去'
+                body = answer.rstrip('。！!')
+                uncertainty = body.removeprefix(topic).lstrip('，, ')
+                if (body.startswith(topic) and uncertainty.startswith('我')
+                        and _UNKNOWN.fullmatch(uncertainty)):
+                    answers[phase] = body + '。'
+                else:
+                    answers[phase] = topic + '，我不清楚。'
+        order = ('absence', 'purpose') if self.reverse else ('purpose', 'absence')
+        return ''.join(answers[k] for k in order)
+
+
+_TIME = {'purpose': ('', '当时', '当初', '原本', '一开始', '那时'),
+         'absence': ('', '后来', '当时', '最后', '那天')}
+_CAUSE_LINKS = ('', '是', '因为', '是因为', '的原因是')
+_UNKNOWN = re.compile(r'我(?:现在|这边|还|暂时)?(?:不清楚|不知道|不确定|说不准|说不清楚|没法确认)')
+
+
+@dataclass(frozen=True)
 class DeliveryReview:
     content: object
 
@@ -123,6 +175,8 @@ class DeliveryReview:
         """Only send a bounded task and positions to the local text worker.
         No copied speech, private IDs or model-supplied routing decisions.
         """
+        if isinstance(self.content, PhaseReview):
+            return dict(mode='phases', phases=list(self.content.phases))
         if isinstance(self.content, WordingReview):
             return dict(mode='verify', targets=list(self.content.targets),
                         feedback=feedback(self.content.question))
@@ -160,6 +214,10 @@ class DeliveryReview:
 
 
 def plan_review(text, archive):
+    phases = visible_phases(text, archive)
+    if phases:
+        return DeliveryReview(PhaseReview(phases, tuple(m['content'] for m in archive['memory']),
+                                          text.find('没去') < text.find('想去')))
     check = _content_review(text, archive)
     if check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
         return DeliveryReview(check)

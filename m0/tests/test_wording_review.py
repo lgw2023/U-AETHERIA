@@ -483,3 +483,19 @@ class DecisionTests(unittest.TestCase):
             self.assertEqual(visible_phases(q, ar), expected)
             self.assertFalse(visible_phases(q.replace('夏天', '冬天'), ar))
             self.assertFalse(visible_phases(q, ar | dict(turns=[turn('前文。')])))
+
+    def test_recall_answers_cannot_reassign_an_event_or_disclose_a_missing_reason(self):
+        import json
+        a = {'content': '夏天那场歌会，我后来没去，因为临时要上课。'}
+        q = '夏天那场歌会，我后来为什么没去？我当初为什么想去？'
+        p = plan_review(q, {'turns': [], 'memory': [a]})
+        self.assertEqual(p.guidance(), {'mode': 'phases', 'phases': ['absence']})
+        answer = '你后来没去，是因为临时要上课。'
+        unknown = '当初为什么想去，我不确定。'
+        self.assertEqual(p.apply(json.dumps(dict(purpose=unknown, absence=answer))), answer + unknown)
+        for swapped in ('我后来没去，是因为临时要上课。', '你后来没去，是因为上课了。',
+                        '你不是没去，是因为临时要上课。', '你后来没去，是因为临时要上课。我记住了。'):
+            result = p.apply(json.dumps(dict(purpose='你没说过要听鼓。', absence=swapped)))
+            self.assertNotIn('听鼓', result)
+            self.assertNotIn('记住', result)
+            self.assertIn('你说过「' + a['content'] + '」', result)
