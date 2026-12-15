@@ -159,3 +159,37 @@ def wording_review(archive, question):
     owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
     owner += tuple(m['content'] for m in archive.get('memory', ()))
     return WordingReview(replies[0] if len(replies) == 1 else '', owner, question)
+
+
+# Approval of a phrase is not assent to the proposition it expresses.
+_ATTITUDE = re.compile(r'喜欢|欣赏|认同|赞同|同意|接受|反感|反对|收回')
+_PERSONAL = re.compile(r'(?:^|[，,。；;！!])(?:而且|不过|但是|其实|可)?我(?:还|倒|真|确实)?(?:很|蛮|挺|特别|好|真)?'
+                       r'(?:喜欢|欣赏|认同|赞同)你(?:刚才|刚刚|上句)?(?:说的|用的|写的|的)?(?:那|这)?(?:一?句|说法|个词)?$')
+_QUALIFIER = re.compile(r'反话|讽刺|才怪|收回|不对|其实不|不再|不喜欢|并不|才不|假如|如果|要是|[？?]|[吗呢]$')
+
+
+def feedback(text):
+    return (len(text) <= 180 and bool(_ATTITUDE.search(text)) and bool(_QUOTED.search(text))
+            and not re.search(r'帮我|翻译|写一段|改写|解释一下', text))
+
+
+def approved_wording(text, turns):
+    """Return the span endorsed by this speaker, never an extra source of user facts."""
+    quotes = list(_QUOTED.finditer(text))
+    if len(quotes) != 1 or _QUALIFIER.search(text):
+        return None
+    quote, = quotes
+    if not _PERSONAL.search(text[:quote.start()]):
+        return None
+    words = quote[quote.lastindex]
+    if not 2 <= len(words) <= 40:
+        return None
+    for turn in reversed(turns):
+        answers = [entry['text'] for entry in turn['entries'] if entry['role'] == 'assistant']
+        if len(answers) != 1:
+            break
+        # An echo of a third party's words does not establish authorship.
+        for part in re.split(r'[。！？!?\n]', answers[0]):
+            if words in part and not re.search(r'[他她你].{0,6}(?:说|写|提到)|[“「‘"]', part):
+                return words
+    return None

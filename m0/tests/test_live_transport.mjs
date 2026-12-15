@@ -542,3 +542,9 @@ test('sharing after a correction does not call for another defense', () => {
   assert.match(prompt, /分享/)
   assert.doesNotMatch(prompt, /上一条|质疑/)
 })
+
+test('a reaction to wording is distinct from a factual endorsement', () => {
+  const text = '我喜欢你刚才说的“有转机”，不过日期是周三。'
+  assert.match(conversationInstructions(doc, text), /评价/)
+  assert.doesNotMatch(conversationInstructions(doc, '帮我翻译。' + text), /谁在评价/)
+})

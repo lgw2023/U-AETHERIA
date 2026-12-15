@@ -30,7 +30,8 @@ async def exercise(root, dsh, endpoint):
         _, scope = await create(root, '独立合成样例')
         owner = (await request(root, 'owner'))['owner_id']
         for op in ('ordinary', 'review', 'preserve', 'cancel', 'cold',
-                   'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative', 'restart', 'wording', 'wording_cold', 'reset'):
+                   'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative', 'restart', 'wording', 'wording_cold',
+                   'reaction', 'feedback', 'feedback_cold', 'reset'):
             ordinary = op == 'ordinary'
             q = '陪我聊会儿。' if ordinary else '她说“明早检查”。她已经检查过了吗？'
             draft = '当然可以。' if ordinary else '她还没检查。明早再检查。'
@@ -59,6 +60,15 @@ async def exercise(root, dsh, endpoint):
             elif op in ('wording', 'wording_cold'):
                 q = '你上一句说我推门了？'
                 draft = '我说的是“你推门了”。'
+            if op == 'reaction':
+                q = '今天我改好了。'
+                draft = '我觉得像打了个结。你一定很高兴。'
+            elif op == 'feedback':
+                q = '我挺喜欢你说的“打了个结”。'
+                draft = '你肯定累坏了。“打了个结”这个说法你喜欢就好——你就是为了这个。'
+            elif op == 'feedback_cold':
+                q = '我喜欢你说的“你一定很高兴”。'
+                draft = '“你一定很高兴”你喜欢就好。'
             gate, started = threading.Event(), threading.Event()
 
             def fragments():
@@ -89,7 +99,7 @@ async def exercise(root, dsh, endpoint):
                     assert (await request(root, 'cancel', operation=op, **scope))['accepted']
                 elif op == 'reset':
                     await reset(root, Scope(owner, **scope), 'clear-context')
-                elif op in ('cold', 'restart', 'wording_cold'):
+                elif op in ('cold', 'restart', 'wording_cold', 'feedback_cold'):
                     pid = (await request(root, 'status'))['core_pid']
                     os.kill(pid, signal.SIGSTOP)
                     try:
@@ -123,6 +133,14 @@ async def exercise(root, dsh, endpoint):
                     assert '推门' not in row['response'] and entries[0]['native_id'].startswith('review-')
                     if op == 'wording':
                         assert last['text'] == '后来呢？' and last['text'] in row['response']
+                elif op in ('reaction', 'feedback', 'feedback_cold'):
+                    assert row['response'] == {
+                        'reaction': '我觉得像打了个结。', 'feedback': '“打了个结”这个说法你喜欢就好。',
+                        'feedback_cold': '嗯。',
+                    }[op]
+                    assert entries[0]['native_id'].startswith('review-')
+                    context = endpoint.requests[-1]['messages'][0]['content'][0]['text']
+                    assert '你一定很高兴' not in context and '你就是为了这个' not in context
                 elif op in ('cold', 'review'):
                     assert draft != row['response'] and '明早检查' in row['response']
                     assert entries[0]['native_id'].startswith('review-')

@@ -2,15 +2,23 @@
 from dataclasses import dataclass
 import re
 
-from .wording_review import resumed_sharing
+from .wording_review import approved_wording, feedback, resumed_sharing
 
+
+_ENDORSEMENT = re.compile(r'你(?:能|也|还|挺|很|真|居然|这么|这么地)?(?:喜欢|欣赏|认同|接受|赞同)')
+_RESPONSE = re.compile(
+    r'(?P<quote>“[^”]+”|「[^」]+」|‘[^’]+’|"[^"]+")'
+    r'(?:这(?:个|句|段|种|几个)(?:说法|话|字|表达|比喻|词))?[，,]?'
+    r'你(?:能|也)?(?:喜欢|欣赏|认同|接受|赞同)(?:就好|我就(?:很)?(?:高兴|开心)|就行)[。！!]?')
+_PROPERTY = re.compile(r'(?:是|用)?([一-鿿]{2,5})(?:做|制)?的$')
+_ASSESSMENT = re.compile(r'^(?:倒是|确实|肯定|还|可)?(?:比|挺|特别|蛮|很|真够|相当)')
 
 _FEELING = re.compile(
     r'舍不得|不舍|怀念|想念|留恋|惦记|在意|挂念|放不下|难过|伤感|失落|空落落|遗憾|后悔|'
     r'高兴|开心|激动|兴奋|满足|欣慰|踏实|轻松|释然|放心|松了?(?:一口|口)气|如释重负|'
     r'感慨|感动|紧张|担心|无奈|焦虑|不安|委屈|害怕|犹豫|鼓起勇气|下定决心|累|疲惫|心酸|舒服|舒坦|痛快|难受')
 _PERSONAL = re.compile(
-    r'其实|就看|就听|这次|这回|上次|上回|那次|那回|当时|后来|又去|再去|路过|经过|第一次|终于|总算|'
+    r'^(?:今|昨|前)天我[^，,。！？]{1,12}了|其实|就看|就听|这次|这回|上次|上回|那次|那回|当时|后来|又去|再去|路过|经过|第一次|终于|总算|'
     r'(?:半路|中途|顺路|绕[道去]|特意|拐去|临时)|我(?:站|停|坐|走|留|收|取|放|买|带|也|又|还|就|把|只|没|在|去|刚|今天|当时|有点|觉得|因为)|以前|当年|从前|旧[一-鿿]')
 _SKIP = re.compile(
     r'[?？]|[吗呢][。！!]?\s*$|怎么办|怎么做|你觉得|你说说|帮我|给我|建议我|分析|写一|翻译|'
@@ -100,6 +108,19 @@ def _supported(match, clause, evidence):
 class SharingReview:
     current: tuple[str, ...]
     previous: tuple[str, ...]
+    reacting: bool = False
+    endorsed: str | None = None
+
+    def _response(self, sentence):
+        if not self.reacting or not _ENDORSEMENT.search(sentence):
+            return None
+        # Only split on a strong break. A hedge, qualification or denial
+        # after a comma can change the scope of the first clause.
+        head = sentence.split('——', 1)[0].strip()
+        match = _RESPONSE.fullmatch(head)
+        if match and match['quote'][1:-1] == self.endorsed:
+            return head if head.endswith(('。', '！', '!')) else head + '。'
+        return None
 
     def _grounded(self, clause):
         # Only earlier-event clauses can borrow support from past turns.
@@ -127,10 +148,25 @@ class SharingReview:
         quoted = _QUOTED_REACTION.fullmatch(sentence.strip())
         if quoted and any(quoted[1] in src for src in self.current):
             return False
-        for part in re.split(r'[，,：:]|但是|不过', sentence):
+        if (self.reacting and _ENDORSEMENT.search(sentence)
+                and not (_OPEN.search(sentence) or _neutral_question(sentence)) and not self._response(sentence)):
+            return True
+        parts = re.split(r'[，,：:]|但是|不过', sentence)
+        for index, part in enumerate(parts):
             clause = _normalize(part.strip())
             if not clause:
                 continue
+            if (self.reacting and re.fullmatch(r'我(?:仍然|依然|还是|倒是)?(?:更|会|更愿意)?(?:选|喜欢|倾向)[^你他她。？]{1,20}[。！!]?', clause)
+                    and not _PAST.search(clause)):
+                continue
+            if self.reacting and re.search(r'你(?:一定|肯定|已经|显然)', clause):
+                return True
+            # An isolated predicate between a topic and an assessment
+            # introduces a property, even when the topic itself is known.
+            if (0 < index < len(parts) - 1 and _PROPERTY.fullmatch(clause)
+                    and _ASSESSMENT.search(parts[index+1])
+                    and not any(clause in src for src in self.current)):
+                return True
             # The comparison is in doubt, its reference event is not.
             # Validate that event separately, then check the rest of the
             # question for independent assumptions rather than skipping it.
@@ -250,7 +286,10 @@ class SharingReview:
         kept = []
         dropped = False
         for sentence in _END.findall(draft):
-            if self._unsafe(sentence):
+            if response := self._response(sentence):
+                kept.append(response)
+                dropped |= response != sentence
+            elif self._unsafe(sentence):
                 if question := self._independent_question(sentence):
                     kept.append(question)
                 elif not dropped:
@@ -304,6 +343,8 @@ def sharing_statement(text):
 
 
 def sharing_review(text, archive):
+    if feedback(text):
+        return SharingReview(tuple(_parts(text)), (), True, approved_wording(text, archive.get('turns', ())))
     if not text or len(text) > 150:
         return None
     if resumed_sharing(text) and not _SKIP.search(text):

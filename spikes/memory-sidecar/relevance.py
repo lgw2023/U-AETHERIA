@@ -6,7 +6,7 @@ from aetheria_m0 import progress_event as event
 
 _ABSENCE = re.compile(r'没(?:有)?去|错过|没[一-鿿]成|耽搁|绊住|缺席|没赶上')
 _INTENT = re.compile(r'想去|本想|原想|原打算|打算去')
-_SEASON = re.compile('[春夏秋冬]')
+_SEASON = re.compile(r'(?<![小阿老])[春夏秋冬]')
 _REASON = re.compile(r'为什么|怎么|为何|为啥|什么|啥|哪|缘由|原因')
 _ROLE = re.compile(r'我|[他她]|同事|同学|朋友|家人|老师|同桌|同伴|[爸妈兄姐弟妹爷奶哥叔婶舅]{2}|[小阿老][一-鿿]')
 _NAMED = re.compile(r'那(?:次|场|回)([一-鿿]{2,12}?)(?=[，,。！？?]|我|为什么|为啥|怎么|后来|最后)')
@@ -15,6 +15,26 @@ _ACTION = re.compile(r'陪|带|帮|替|让|找|接|托')
 
 def overlap(phrase, query):
     return any(phrase[i:i+2] in query for i in range(len(phrase) - 1))
+
+
+_CREDIT = re.compile(r'(同学|同事|朋友|家人|老师|同桌|同伴)([小老阿][一-鿿])')
+_REVERSE = re.compile(r'哪一?(?:回|次|场)([一-鿿]{2,10}?)是')
+
+
+def credit_matches(query, reason, description):
+    # A short shared name is not a distinguishing anchor. Match both
+    # relation and actor, and require their predicate, including its object.
+    actor = _CREDIT.match(reason)
+    if not actor or actor[0] not in query:
+        return False
+    before, after = query.split(actor[0], 1)
+    predicate = reason[actor.end():].replace('了', '')
+    if len(predicate) < 2 or not re.search(r'哪|什么颜色|啥颜色', query):
+        return False
+    if not (overlap(description, query) or description[-1] + '子' in query):
+        return False
+    return (after.replace('了', '').startswith(predicate)
+            or (before.endswith(predicate[1:] + '是') and after.startswith(predicate[0] + '的')))
 
 
 def matches(query, source):
@@ -30,6 +50,8 @@ def matches(query, source):
         if not item:
             return False
         description = item[1:]
+        if _CREDIT.search(query) or (_CREDIT.match(kept['reason']) and re.search(r'[小老阿][一-鿿]', query)):
+            return credit_matches(query, kept['reason'], description)
         # Require an explicit distinguishing descriptor or a reverse
         # question with a matching property. A shared classifier is weak.
         explicit = re.search(rf'那{re.escape(item[0])}([一-鿿]{{2,12}})(?=[，,？?]|$)', query)
@@ -57,6 +79,14 @@ def matches(query, source):
         return False
     if not set(match['event']).intersection(query):
         return False
+    inverse = _REVERSE.search(query)
+    if inverse and not match['event'].endswith(inverse[1]):
+        return False
+    if len(_ACTION.findall(query)) > 1:
+        # Keep multi-person chains in order. Treat the speaker as the
+        # implied subject of their recorded reason, never as an object.
+        reason = match['reason'].lstrip('要想')
+        return ('我' + reason) in query and overlap(match['event'], query)
     # Do not transpose two people on either side of an action.
     for action in _ACTION.finditer(query):
         left, right = query[:action.start()], query[action.end():]

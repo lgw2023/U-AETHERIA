@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from .wording_review import disputed, wording_review
+from .wording_review import disputed, feedback, wording_review
 from .sharing_review import motive_review, sharing_review, sharing_statement
 
 
@@ -120,6 +120,13 @@ def plan_review(text, archive):
         return wording_review(archive, text)
     if not _QUERY.search(text):
         return sharing_review(text, archive)
+    check = _question_review(text, archive)
+    if check is None and feedback(text):
+        return sharing_review(text, archive)
+    return check
+
+
+def _question_review(text, archive):
     # A declarative update may contain an embedded question or end in
     # an invitation. Don't displace a separate factual query in the text.
     statement = sharing_statement(text)

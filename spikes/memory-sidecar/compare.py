@@ -36,6 +36,7 @@ from tokenizers import Tokenizer
 from mem0.memory import main as sdk
 from relevance import select
 from reserved import reserved
+from transfer import transfer
 from aetheria_m0.cognitive import LiveMemoryContextRequest, LiveMemoryBudgetProfile, ProviderRecipient
 from aetheria_m0.memory import VISIBILITY, digest
 from aetheria_m0.memory_relevance import current_only, MAX_ELIGIBLE
@@ -269,17 +270,21 @@ class Comparison(fixture.LocalDiscoveryTests):
 
 
 class ReservedComparison(Comparison):
+    async def test_transfer(self):
+        await transfer(self)
+
     async def test_reserved(self):
         await reserved(self)
         for q in ('冬天那场读书会我为什么想去？', '秋天那回舞蹈排练，我后来为什么没去？'):
             self.compare('stress', q)
 
     def grant(self, prefix="api_", maximum=3):
-        # This library needs eight independently admitted sources.
-        return super().grant(prefix, maximum=8)
+        # Bind the simulated grant to each library's source count.
+        return super().grant(prefix, maximum=4 if self._testMethodName == 'test_transfer' else 8)
 
 suite = unittest.TestSuite(Comparison(n) for n in ('test_compare', 'test_phases'))
 suite.addTest(ReservedComparison('test_reserved'))
+suite.addTest(ReservedComparison('test_transfer'))
 require(unittest.TextTestRunner().run(suite).wasSuccessful() and not blocked)
 print(json.dumps(dict(import_encoder_ms=cold, index_init_ms=setup, build_ms=build, rows=results, embeddings=encoder.calls,
                       peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, network=blocked),
