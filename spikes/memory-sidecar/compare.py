@@ -284,6 +284,10 @@ class Comparison(fixture.LocalDiscoveryTests):
 
 
 class ReservedComparison(Comparison):
+    async def test_loom80(self):
+        from loom80 import loom80
+        await loom80(self)
+
     async def test_follow79(self):
         from follow79 import follow79
         await follow79(self)
@@ -349,7 +353,7 @@ class ReservedComparison(Comparison):
     def grant(self, prefix="api_", maximum=3):
         # Bind the simulated grant to each library's source count.
         return super().grant(prefix, maximum={'test_transfer': 4, 'test_contrast': 5, 'test_descriptive': 6, 'test_attribution': 6, 'test_short': 6,
-                                           'test_relay': 4, 'test_crossing': 4, 'test_intended': 4, 'test_follow79': 4, 'test_transfer79': 4, 'test_handover': 4, 'test_novel': 4, 'test_sealed': 4, 'test_fresh': 6, 'test_transfer_items': 6, 'test_transfer_order': 6}.get(self._testMethodName, 8))
+                                           'test_relay': 4, 'test_crossing': 4, 'test_intended': 4, 'test_follow79': 4, 'test_loom80': 4, 'test_transfer79': 4, 'test_handover': 4, 'test_novel': 4, 'test_sealed': 4, 'test_fresh': 6, 'test_transfer_items': 6, 'test_transfer_order': 6}.get(self._testMethodName, 8))
 
 suite = unittest.TestSuite(Comparison(n) for n in ('test_compare', 'test_phases'))
 suite.addTest(ReservedComparison('test_reserved'))
@@ -369,6 +373,7 @@ suite.addTest(ReservedComparison('test_intended'))
 suite.addTest(ReservedComparison('test_handover'))
 suite.addTest(ReservedComparison('test_transfer79'))
 suite.addTest(ReservedComparison('test_follow79'))
+suite.addTest(ReservedComparison('test_loom80'))
 require(unittest.TextTestRunner().run(suite).wasSuccessful() and not blocked)
 print(json.dumps(dict(import_encoder_ms=cold, index_init_ms=setup, build_ms=build, rows=results, embeddings=encoder.calls,
                       peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, network=blocked),
