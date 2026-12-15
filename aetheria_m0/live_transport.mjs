@@ -261,12 +261,14 @@ export function conversationInstructions(archive, text = '', structured = false,
   const entries = archive.turns.at(-1)?.entries
   const prior = entries?.length === 2 && entries[1].role === 'assistant' && entries[1].text
   const delivery = prior && guidance?.delivery
-  const fact = delivery === 'shortened' ? '上一条发出时被系统缩短了。'
-    : delivery === 'original' ? '上一条照原样发出。' : '不知道上一条发送时有无变动。'
   if (!prior) return prompt + '无从确认前一次交付经过和动机，别猜。'
-  const boundary = '仅当对方追问上次回复的经过或长短时，直接说明能确认的交付事实和对方当时的明确要求。不能从发出的字推断原意或心情，不猜原因，不还原其他内容。其他时候不提供交付信息。'
-  return prompt + boundary + fact
-    + (delivery === 'shortened' ? '发出的字不能代表原来想说什么。想补充就从此刻重新回应。' : '')
+  const fact = delivery === 'shortened' ? '系统缩短了助手的回复。没有原稿和缩短原因。'
+    : delivery === 'original' ? '助手只生成了可见的这段话，照原样发出。'
+      : '只有可见文字，无法确认发送时有无改动。'
+  const receipt = '\n【可信交付事实】仅对应 turns[' + (archive.turns.length - 1) + '] 的 assistant。' + fact
+    + '\n若被问起经过或长短，用自己的话简短说清这条事实；对方明确提过的要求也可说。'
+    + '不推断当时的动机、兴趣或用意，不还原其他内容。其他时候不提交付。'
+  return prompt + receipt
 }
 
 function instructions(archive, text, structured, guidance) {

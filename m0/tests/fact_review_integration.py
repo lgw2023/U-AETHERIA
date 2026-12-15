@@ -92,6 +92,15 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
                 await ready(root)
             await send(root, scope, op, q)
             assert await asyncio.to_thread(started.wait, 20)
+            system = endpoint.requests[-1]['system']
+            if op in ('wording', 'feedback', 'curious'):
+                # Includes a cold recovery and a live commit. A review
+                # receipt cannot carry discarded words into instructions.
+                assert '系统缩短了' in system and '推门' not in system and '你一定很高兴' not in system
+            elif op == 'review':
+                assert '照原样发出' in system
+            elif op in ('ordinary', 'cold', 'reaction'):
+                assert '照原样发出' not in system and '系统缩短了' not in system
             t0 = time.monotonic()
             old = await request(root, 'get', operation=op, **scope)
             try:
