@@ -252,7 +252,7 @@ def present_feeling(sentence, praise=''):
                 span = _TITLE.fullmatch(_remove_one(obj, ('那个', '这个')))
                 if not span or span[span.lastindex] not in praise:
                     return False
-        elif trigger not in ('你这么说', '这句喜欢', '你这样说'):
+        elif trigger not in ('你这么说', '你这么一说', '这句喜欢', '你这样说'):
             return False
         body = state if state.startswith('我') else '我' + state
     elif praise and body.startswith('被夸得'):

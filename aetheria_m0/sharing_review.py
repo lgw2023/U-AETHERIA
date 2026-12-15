@@ -17,6 +17,7 @@ from .wording_review import (
 )
 
 
+_SENSORY = re.compile(r'(?:看|瞥|望|瞧|打量|盯|听|闻|尝|感受|观察|注意)(?:见|到|过|了|着|清|遍|向|进|出|一)')
 _MEMORY_VERBS = ('保存', '记住', '记下', '存好', '删除', '忘掉', '撤回')
 _ENDORSEMENT = re.compile(r'你(?:能|也|还|挺|很|真|居然|这么|这么地)?(?:喜欢|欣赏|认同|接受|赞同)')
 _CURIOSITY = re.compile(
@@ -46,7 +47,7 @@ _CAUSE = re.compile(r'因为|为了|之所以|难怪|才让你|是想|是要|是
 _DETAIL = re.compile(
     r'(?:推|拉|敲|拧|打开|关|跨|踏|迈|走|伸|摸|拿|掏|举|放|坐|拍|翻|收|拆|摆|搬|整理|收拾)'
     r'(?:开|上|下|住|起|进|出|过|回|好|完|到|着|了|一|门|手|脚|头|身)|'
-    r'(?:看|瞥|望|瞧|打量|盯|听|闻|尝|感受|观察|注意)(?:见|到|过|了|着|清|遍|向|进|出|一)|'
+    + _SENSORY.pattern + '|'
     r'想起|回想|忍不住|耗人|没人|再也|自然(?:也|就)|了(?:那|这)么久|最后一[一-鿿]|'
     r'改(?:了|过)?主意|归了?位|老样子|一如既往|跟以前一样')
 _TOTAL = re.compile(r'(?:全(?:部)?|都|一切)[^，。？！?]{1,8}了')
@@ -159,66 +160,51 @@ class SharingReview:
         return self.play is not None
 
     def _character(self, act):
-        """Evaluate direct speech inside the bound scene. In particular a
-        purpose or beneficiary in fiction is not a claim about the user.
-        Testimony, completed listener actions and real capabilities remain
-        out of scope even inside balanced quotes.
+        """A bound, quoted play has its own world, participants and time.
+        Validate crossings out of that world. In particular, a character's
+        own story is not checked as an update about the user.
         """
         line = act.text[1:-1]
-        # Within a character's own narrative, the experiencer is
-        # fictional. A third person may be introduced there only if
-        # they cannot resolve to a participant of the admitted scene.
-        narrative = ('我' in line and '你' not in line and not any(
-            set(source).intersection('他她') for source in self.scene))
         if (not 1 < len(line) <= 96 or not line.endswith(('。', '！', '？', '!', '?'))
-                or outside_quotes(line) != line or (not narrative and set(line).intersection('他她'))
-                or _STORAGE.search(line) or any(_REPORT.match(c) for c in _SEPARATOR.split(line))
-                or any(x in line for x in ('昨天', '亲眼', '亲耳', '刚才', '肯定', '一定',
-                                           '用户', '说过', '收到'))):
+                or outside_quotes(line) != line or _STORAGE.search(line)
+                or any(x in line for x in ('昨天', '亲眼', '亲耳', '用户', '说过', '收到'))):
+            return False
+        # A possible real third party cannot inherit a role from a
+        # fictional pair. Neither quoted labels nor a guessed name bind it.
+        if set(line).intersection('他她') and ('我' not in line or '你' in line
+                or any(set(source).intersection('他她') for source in self.scene)):
             return False
         for part in DramaticClause.split(act):
             clause = part.text
-            if part.role == 'ambiguous':
+            if part.role == 'ambiguous' or _REPORT.match(clause):
                 return False
-            # Temporal adjuncts in an authored story modify the
-            # character's predicate. They do not date the listener.
-            tense = clause.replace('一直', '') if '着' in clause else clause
-            if part.role == 'addressee' and (any(m.search(tense) for m in (_PAST, _HABIT, _DURATION))
-                                             or '已经' in clause):
+            if part.role == 'narrative':
+                if '你' in line and clause.endswith('我') and _SENSORY.search(clause):
+                    if not any(c.endswith('的时候') for c in _SEPARATOR.split(line)):
+                        return False
+                if set(clause).intersection('他她') and _SENSORY.search(clause):
+                    return False
+                continue
+            # An attributed memory or perception is different from the
+            # character's own reminiscence, even as an indirect question.
+            if '记得' in clause or '知道' in clause:
                 return False
-            if '记得' in clause:
-                experiencer = clause.partition('记得')[0].partition('被')[2]
-                if not experiencer or set(experiencer).intersection('你我他她'):
-                    return False
-            if '知道' in clause and '想知道' not in clause:
-                return False
-            if part.role != 'narrative':
-                rest = clause.partition('你')[2]
-                # Sentence-final 了 may complete a degree complement,
-                # not a past action. Keep a closed adjective only.
-                degree = rest.startswith('太') and len(rest) == 3 and rest.endswith('了')
-                if part.role == 'addressee' and ('把' in rest or ('了' in rest and not degree)):
-                    return False
-                if _FEELING.search(rest) or (part.role == 'addressee' and '过' in rest):
-                    return False
-            # Evidence of real observation requires a witness. A sound
-            # or sight inside a character's *own* narrative has none of
-            # the authority of an assistant describing the interlocutor.
-            # Keep the barrier for testimony about any participant.
-            for detail in _DETAIL.finditer(clause):
+            for detail in _SENSORY.finditer(clause):
                 prefix = clause[:detail.start()]
-                sense = detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意',
-                                              '感受', '尝', '瞧', '打量', '盯', '想起', '回想'))
-                if not sense:
-                    continue
-                if part.role == 'narrative' and not set(clause).intersection('他她'):
-                    if '你' not in line or not clause.endswith('我'):
-                        continue
-                # A modal verb can take the whole sensory predicate as
-                # its complement, without implying that it happened.
-                potential = prefix.endswith('能') and any(c.endswith('的时候') for c in _SEPARATOR.split(line))
-                prospective = '能' in prefix and prefix.startswith('我') and not _PAST.search(prefix)
-                if ('了' in clause or not (potential or prospective or prefix.endswith(('怕', '想')))):
+                prospective = prefix.endswith(('怕', '想')) or (
+                    prefix.startswith('我') and '能' in prefix and not _PAST.search(prefix))
+                if '了' in clause or not prospective:
+                    return False
+            if part.role == 'addressee':
+                rest = clause.partition('你')[2]
+                if (any(m.search(clause) for m in (_HABIT, _DURATION))
+                        or any(x in clause for x in ('已经', '刚才', '肯定', '一定'))
+                        or _FEELING.search(rest) or '把' in rest or '过' in rest):
+                    return False
+                if _PAST.search(clause) and '着' not in clause:
+                    return False
+                # A possible duration or degree is not a completed step.
+                if '了' in rest and not (_ASSESSMENT.match(rest) or '多久' in rest):
                     return False
         return True
 

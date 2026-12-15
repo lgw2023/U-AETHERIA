@@ -138,3 +138,10 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(p.apply(speech(a,b)), a+b)
         for bad in ('“我听见你了。”','“我亲眼看见了那座钟。”','“我听见她在哭。”'):
             self.assertNotIn(b,p.apply(speech(bad,b)))
+
+    def test_reminiscence_stays_in_its_world(self):
+        p = plan_review('我喜欢“雪”。让两枚邮票聊两句吧。', self.scene)
+        a, b = '“我还记得那一片蓝天。”', '“我也想飞。”'
+        self.assertEqual(p.apply(speech(a,b)),a+b)
+        for line in ('“我还记得你。”', '“我已经替你保存了。”', '“你昨天过来了。”'):
+            self.assertNotIn(b,p.apply(speech(line,b)))
