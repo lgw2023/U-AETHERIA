@@ -502,7 +502,11 @@ class Core:
                         review = plan_review(content, adapter.history) if adapter is self.text_worker else None
                         self.review_operation = op if review else None
                         if adapter is self.text_worker:
-                            message = await adapter.submit(content, guidance=review.guidance() if review else {})
+                            guidance = review.guidance() if review else {}
+                            receipt = text_authority.previous_delivery(self.store, scope, self.context, adapter.history)
+                            if receipt:
+                                guidance["delivery"] = receipt
+                            message = await adapter.submit(content, guidance=guidance)
                         else:
                             message = await adapter.submit(content)
                         if self.text_worker and self.active != op:

@@ -644,3 +644,13 @@ test('the source is bound to the last visible assistant for every target', () =>
     assert.doesNotMatch(system, /之前的回答|本人的话|最近的回答/)
   }
 })
+
+test('delivery evidence is bounded and requires a visible last reply', () => {
+  const entries = [{ role: 'user', text: '好' }, { role: 'assistant', text: '嗯。' }]
+  const ask = delivery => conversationInstructions({ ...doc, turns: [{ entries }] }, '怎么了？', true, { delivery })
+  assert.match(ask('original'), /原样发出/)
+  assert.match(ask('shortened'), /系统缩短/)
+  assert.equal(ask('untrusted'), ask(undefined))
+  entries.pop()
+  assert.equal(ask('shortened'), ask(undefined))
+})

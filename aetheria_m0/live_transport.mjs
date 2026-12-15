@@ -256,6 +256,18 @@ function adjudicate(archive, targets, structured) {
 }
 
 export function conversationInstructions(archive, text = '', structured = false, guidance = null) {
+  const prompt = instructions(archive, text, structured, guidance)
+  if (!structured) return prompt
+  const entries = archive.turns.at(-1)?.entries
+  const prior = entries?.length === 2 && entries[1].role === 'assistant' && entries[1].text
+  const delivery = prior && guidance?.delivery
+  const fact = delivery === 'shortened' ? '上一条发出时被系统缩短了。'
+    : delivery === 'original' ? '上一条照原样发出。' : '不知道上一条发送时有无变动。'
+  return prompt + '历史里的助手话仅代表发出的文字。' + fact
+    + '仅在问及那次回复的经过时才用此事实。动机和原因未知，别从语气、长短猜心理，也不能还原其他内容。可接着谈此刻的想法。'
+}
+
+function instructions(archive, text, structured, guidance) {
   const listening = listeningNow(archive, text)
   // Giving an update does not itself ask for a search or explanation.
   const statement = text.replace(/[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$/u, '')
@@ -310,7 +322,7 @@ export function conversationInstructions(archive, text = '', structured = false,
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
     return chat + evidence
       + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
-      + '对方在和你说话。回应最想接的那一点，一两句就好。先把自己的反应单独说完，不重讲经过。喜欢措辞未必赞同判断。可以有自己的偏好，不替对方下结论、不检讨或例行追问。'
+      + '先用一句完整的第一人称短句回应此刻的感受、偏好或好奇，不夹引语或对对方的解读。若还有想象或不同意见，另起一段独立说，别补现实细节。喜欢措辞未必赞同判断。不检讨或例行追问。'
   }
   if (guidance?.mode === 'share' && sharing && !controlsRequested && !checkOutcome && !challenged) {
     return chat + evidence

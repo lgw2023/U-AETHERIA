@@ -337,7 +337,12 @@ def reviewed_terminal(outcome, sent):
     if checked == message["text"]:
         return outcome
     # A local rendering must not reuse the provider's native message ID.
-    return {**outcome, "messages": [{"messageId": "review-" + new_id(), "text": checked}]}
+    # Mark only shorter plain sharing responses. Projecting a structured
+    # decision into text says nothing about whether speech was lost.
+    shortened = (review.guidance()["mode"] in ("share", "feedback")
+                 and len(checked) < len(message["text"]))
+    prefix = "review-short-" if shortened else "review-"
+    return {**outcome, "messages": [{"messageId": prefix + new_id(), "text": checked}]}
 
 
 def settle_text(core, row, *, offline=False):
