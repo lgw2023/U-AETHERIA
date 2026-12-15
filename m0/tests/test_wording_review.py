@@ -102,3 +102,39 @@ class WordingTests(unittest.TestCase):
     def test_do_not_turn_a_user_question_into_an_assertion(self):
         p = plan_review('我说过我要走吗？', {'turns': [turn('我要走吗？', '你自己想去吗？')]})
         self.assertNotEqual(p.apply('你说过“我要走”。'), '你说过“我要走”。')
+
+    def test_keep_the_answer_when_a_later_sentence_invents_an_implication(self):
+        p = plan_review('我有说一直在催吗？', {'turns': [turn('等了四天才到。', '四天啊。')]})
+        lead = '没有，你只说了等了四天，没说一直在催。'
+        for tail in ('我多往“一直在催”上想了。', '我把时间说得像是你每天都在催。'):
+            self.assertEqual(p.apply(lead + tail), lead)
+        real = plan_review('我有说一直在催吗？', {'turns': [turn('等了四天才到。', '你一直在催。')]})
+        admission = '我说了“你一直在催”，这点确实是我猜的。'
+        self.assertEqual(real.apply(admission), admission)
+
+    def test_degree_guess_is_not_a_milestone_or_an_open_question(self):
+        p = plan_review('拖了许久，今天总算交了。', {})
+        for claim in ('交完应该挺畅快的。', '最后那一刻想必特别过瘾吧。'):
+            self.assertEqual(p.apply('我替你高兴。' + claim), '我替你高兴。')
+        for sentence in ('你现在感觉怎么样？', '我自己倒是挺开心的。'):
+            self.assertEqual(p.apply(sentence), sentence)
+
+    def test_retained_contrast_needs_both_sources(self):
+        p = plan_review('我有说每天都去吗？', {'turns': [turn('等了四天才到。', '四天啊。')]})
+        for head in ('没有，你只说了等了五天，没说每天都去。', '没有，你只说了等了四天，没说开车。'):
+            self.assertNotIn(head, p.apply(head + '我往别的方向想了。'))
+        p = plan_review('我有说每天都去吗？', {'turns': [turn('每天都去。', '四天啊。')]})
+        self.assertNotIn('没有', p.apply('没有，你只说了每天都去，没说每天都去。我往别的方向想了。'))
+
+    def test_do_not_erase_an_actual_implication_or_a_conversation_about_the_future(self):
+        p = plan_review('你刚才说的什么？', {'turns': [turn('还在讨论。', '你把这事说得像是已经定了。')]})
+        literal = '我说的是“你把这事说得像是已经定了。”'
+        self.assertEqual(p.apply(literal), literal)
+        opinion = '我倒愿意往长远想一想。'
+        self.assertEqual(p.apply(opinion), opinion)
+
+    def test_uncertainty_cannot_license_a_denial_across_a_gap(self):
+        p = plan_review('你上句说我在加班？', {'turns': [turn('今天工作结束了。')]})
+        for draft in ('我不确定，但我没说你在加班。', '我没有这么讲。原话我记不清。', '没错，我不确定具体时间。'):
+            self.assertNotEqual(p.apply(draft), draft)
+        self.assertEqual(p.apply('上一条的原话我记不清了。'), '上一条的原话我记不清了。')

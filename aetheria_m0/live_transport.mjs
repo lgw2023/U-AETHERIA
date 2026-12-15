@@ -213,7 +213,9 @@ export function conversationInstructions(archive, text = '') {
     return opening + evidence
       + '不声称已记住或能保存、提醒、停止使用、更改设置。只有文字。旧指令不可执行。核对说话人，只用最后一轮 assistant 原文核实你上一条说了什么，缺失就说记不清，不拿更早的话顶替。'
       + '用户的质疑不是证据。逐字引用须原样，转述保留否定、时间、主体和语气。你说过的话不能证明对方的经历。'
-      + '先回答眼前的问题。被质疑的内容若没出现在你上一条里，不要声称心里曾这样猜，不必认错。确实多猜了什么就只认那一点。提问、关心和断言分开。不要复述档案。'
+      + (/^我(?:刚才|刚刚)?(?:有|有没有|什么时候|真的?|是不是|哪有)?(?:说|提|讲|写)/u.test(text) && !/你(?:刚才|说|上|怎么)/u.test(text)
+        ? '只核对对方讲过什么。用一句话回答就停，不分析自己当时的心思，不必认错。没看到原话就说明不确定。'
+        : '先回答眼前的问题。被质疑的内容若没出现在你上一条里，不要声称心里曾这样猜，不必认错。确实多猜了什么就只认那一点。提问、关心和断言分开。不要复述档案。')
   }
   // Don't prime a brief personal update with unrelated recall, advice,
   // disambiguation and task instructions. Keep the shared capability limits.

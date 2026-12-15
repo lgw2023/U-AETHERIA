@@ -62,6 +62,7 @@ _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
 # An observed object can anchor a question. The act of looking at it
 # cannot establish a state predicated of it, even with a hedge.
 _OBSERVED = re.compile(r'(?:[看望瞥瞧]一眼|[看望瞥瞧]了?看)(?:那|这)?([一-鿿]{1,10})$')
+_DEGREE_GUESS = re.compile(r'(?:应该|想必|大概|肯定|估计|一定|多半)(?:也|会|还|都)?(?:挺|蛮|特别|很|有点|相当)')
 _SCENE = re.compile(r'(?:应该|多半|大概|肯定|一定|估计|说不定)(?:还|会|就|已经|也)?(?:有人|没人|有很多|有不少|有一群|在那)')
 _WHEN = re.compile(r'(?:你)?(.{2,16}?)(?:那里|那儿|这里|这儿)?(?:的时候|那会儿)(.+[？?])')
 _SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺)?替你(?:开心|高兴|骄傲|难过|松了?(?:一|半)?口气)[啊呀。！!]*')
@@ -146,6 +147,9 @@ class SharingReview:
                 if any(event in s and not _NEG.search(s) and not re.search(
                         r'要|打算|准备|计划|想|决定|会去', s) for s in self.current):
                     continue
+            if (_DEGREE_GUESS.search(clause) and not clause.startswith(('我自己', '我倒', '我也'))
+                    and not _neutral_question(clause)):
+                return True
             if _CHANGE.match(clause) and not _neutral_question(clause):
                 return True
             chance = _INCIDENTAL.search(clause)

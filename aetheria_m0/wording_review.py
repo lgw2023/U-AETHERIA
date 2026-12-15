@@ -16,6 +16,10 @@ _OWNER_REPORT = re.compile(
 _DENIAL = re.compile(r'我(?:刚才|上(?:一)?[句轮条])?(?:并|可)?(?:没(?:有)?|不曾|从没)说(?:过)?[：:]?$')
 _ATTRIBUTED = re.compile(r'(?:我那句|我(?:当时|刚才)?的原话|我上(?:一)?[句轮条])(?:是)?[：:]?$')
 _RETROSPECTIVE = re.compile(r'(?:往|把|以为|理解成|当成|猜的?是|脑补)[“「‘"]')
+_IMPLICATION = re.compile(r'(?:往|朝|沿着).{1,32}(?:想|猜|推断)|说得(?:好)?像|听起来像是我在说')
+_CONTRAST = re.compile(
+    r'(?:没有?|不)[，,]你(?:只|只是)?(?:说|讲|提到)(?:了|过)?([^，,。？！]{2,48})[，,]'
+    r'(?:你)?没(?:有)?(?:说|讲|提到)(?:过)?([^，,。？！]{2,48})[。！!]')
 _QUOTED = re.compile(r'“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"')
 
 
@@ -74,6 +78,27 @@ def disputed(text):
 class WordingReview:
     previous: str
     owner: tuple[str, ...]
+    question: str
+
+    def _answer_before_implication(self, draft):
+        # Keep a standalone answer only when both sides of the contrast
+        # can be traced to the right speaker, with no contradictory record.
+        head = _CONTRAST.match(draft)
+        if head and _IMPLICATION.search(draft[head.end():]):
+            stated, denied = head.groups()
+
+            def attested(line):
+                if supported(stated, line, True):
+                    return True
+                # An event can also modify a noun or precede a result.
+                return (line.startswith((stated + '的', stated + '才'))
+                        and not _SCOPE.search(line) and not re.search(r'[？?吗呢]', line))
+
+            if (denied in self.question and denied not in self.previous
+                    and not any(denied in line for line in self.owner)
+                    and any(attested(line) for line in self.owner)):
+                return head[0]
+        return self.fallback()
 
     def fallback(self):
         if self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
@@ -82,9 +107,17 @@ class WordingReview:
 
     def apply(self, draft):
         if not self.previous:
-            if _UNCERTAIN.search(draft) and not _REPORT.search(draft) and not _QUOTED.search(draft):
+            # An uncertain coda cannot license an assertion in another clause.
+            clause = draft.strip().rstrip('。！!')
+            if (_UNCERTAIN.search(clause) and not _BOUNDARY.search(clause)
+                    and not _REPORT.search(clause) and not _QUOTED.search(clause)
+                    and not re.search(r'没|不曾|确实|肯定|当然|但是|不过', clause)):
                 return draft
             return self.fallback()
+        unquoted = _QUOTED.sub(lambda m: '' if m[m.lastindex] in self.previous else m[0], draft)
+        if (_IMPLICATION.search(unquoted) and
+                re.search(r'上一?[句条轮]|当时|刚才|是我|我(?:自己)?(?:多|把|往|朝)|[想猜]了', unquoted)):
+            return self._answer_before_implication(draft)
         if _ACK.fullmatch(self.previous) and _ADMISSION.search(draft):
             # Preserve a separate answer to the user's question, never
             # extract part of a reversal or a dependent clause.
@@ -119,10 +152,10 @@ class WordingReview:
         return draft
 
 
-def wording_review(archive):
+def wording_review(archive, question):
     turns = archive.get('turns', ())
     entries = turns[-1]['entries'] if turns else ()
     replies = [e['text'] for e in entries if e['role'] == 'assistant']
     owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
     owner += tuple(m['content'] for m in archive.get('memory', ()))
-    return WordingReview(replies[0] if len(replies) == 1 else '', owner)
+    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question)

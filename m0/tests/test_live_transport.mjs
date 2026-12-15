@@ -531,6 +531,8 @@ test('a challenge distinguishes the last reply from the speaker’s evidence', (
   const check = conversationInstructions(archive, '我有说过自己累吗？')
   assert.match(check, /上一条/)
   assert.match(check, /不必认错/)
+  assert.match(conversationInstructions(archive, '我有说我天天去吗？'), /只核对对方/)
+  assert.doesNotMatch(conversationInstructions(archive, '你刚才说我天天去吗？'), /只核对对方/)
   assert.ok(check.length < 650)
   assert.doesNotMatch(conversationInstructions(archive, '你刚才说什么？帮我写一段故事。'), /不必认错/)
 })
