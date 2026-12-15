@@ -104,7 +104,7 @@ python3 -B clients/ios/scripts/history_test_support.py \
 
 请用实际路径替换占位符。核对包含完整初始遍历无漏重、固定 as_of、返回页一致、旧页保持、显式最新、两项原 operation/turn/generation、真实状态查询、恢复 lease 递增、SQLite 终态/内容摘要与每项只提交一次。CLI 退出 0 及输出必须随本轮 Mac 回执登记。
 
-## Mac 界面专项与交回
+## Mac 界面专项与验收记录
 
 - [ ] 同一正式构建检查历史页深浅色、最大辅助功能字号、横屏、系统减少动态；标题、提示、分页、记录和错误状态均可读、可达。
 - [ ] 旧页阅读时新提交、取消或核对水位只改提示，不替换页面、不移动阅读位置。显式回到最新定位页末，同页重复点击也有效。
@@ -114,4 +114,4 @@ python3 -B clients/ios/scripts/history_test_support.py \
 - [ ] 保留所有失败日志及 XCResult。正式证据绑定最终完整 SHA 和 tree，推送 tip 必须相同，所有修复 DCO 签署。
 - [ ] 清理本轮桥、Host/Core、探针、临时连接配置和合成资料，恢复 Simulator 原设置与启动状态，不擦除已有设备。记录清理核验结果。
 
-正式配对、信任/撤销、Keychain/TLS、离线持久化与产品同步仍依既有 OD-023/026/028/029 等 Proposed 决策推进，不由 IOS-05 的 loopback 历史实验推定完成。GitHub Actions 继续关闭；Mac 回执齐备后交回远端核树与整合。
+正式配对、信任/撤销、Keychain/TLS、离线持久化与产品同步仍依既有 OD-023/026/028/029 等 Proposed 决策推进，不由 IOS-05 的 loopback 历史实验推定完成。GitHub Actions 继续关闭。Mac 验收记录齐备后，本地 Codex 核对受测提交和文件树，按授权整合。

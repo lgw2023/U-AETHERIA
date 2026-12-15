@@ -118,7 +118,7 @@ python3 -B clients/ios/scripts/conversation_test_support.py verify-native \
 
 extract 只复制真实导出附件的原始字节，拒绝缺项或重复项。verify 必须使用 **UI 阶段自己的** normal/drop 两套 SQLite/audit/oracle；网络探针资料不能替代。保留所有 CLI 退出码、joined 结果、摘要 SHA-256、附件来源和 App 构建哈希。
 
-## 同构建界面专项与交回
+## 同构建界面专项与验收记录
 
 - 深浅色、最大辅助功能字号、横屏、键盘与减少动态；同名会话能区分，当前绑定明确，刷新/下一页/选择按钮可达且可读。
 - A/B 草稿恢复后可继续在原输入框追加；无自动发送。记录非空草稿容量提示、失败/离线保持、未决操作禁用切换及恢复后的当前会话。
@@ -127,6 +127,6 @@ extract 只复制真实导出附件的原始字节，拒绝缺项或重复项。
 - 新专项使用正式 App 构建，回读可执行文件/Debug dylib/Info.plist 哈希；若 Runner 需要重装，仍保持 App 构建相同并保留失败记录。
 - 只清理本轮所属桥、Host/Core、探针、临时配置与合成资料；恢复 Simulator 原设置和原启动状态，不擦除已有设备。真机和 IOS-02 全套真实素材专项按实际范围记录。
 
-Mac 回执登记 PR 并回读核对，交回最终 SHA/tree/远端分支 tip 与完整证据位置。正式 Mac 验收完成前 PR 保持 Draft、Issue #202 保持 Open；GitHub Actions 保持关闭，最终核树与合并交远端。
+本地 Codex 在 PR 登记 Mac 验收摘要及证据索引，核对最终提交 SHA、文件树与 PR head。按 #202 的验收要求，正式验收完成前保留 Draft 和开放的 Issue，验收与审查通过后按授权合并。GitHub Actions 保持关闭。
 
 会话创建/改名/归档/恢复、跨角色选择、上下文重置、回合 Memory/Persona 依据、配对/生产同步/离线持久缓存不在本包交付中。

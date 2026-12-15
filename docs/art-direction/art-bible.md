@@ -81,6 +81,6 @@ Q 版画布、脚底位置和审查尺寸只在 [Q 版制作规范](chibi-design
 
 ## 8. 决策与交付
 
-美术负责人整理候选和对比依据，产品评审选择官方方向。画风、官方角色和是否承担默认形象由 OD-041 记录；显示比例、裁切与表现默认值联动 [OD-010](../implementation/open-decisions.md#od-010)；可发行资源与包格式联动 [OD-012](../implementation/open-decisions.md#od-012)。
+本地 Codex 整理候选和对比依据，产品评审选择官方方向。画风、官方角色和是否承担默认形象由 OD-041 记录；显示比例、裁切与表现默认值联动 [OD-010](../implementation/open-decisions.md#od-010)；可发行资源与包格式联动 [OD-012](../implementation/open-decisions.md#od-012)。
 
 本页新增内容均为制作建议。评审应记录采用项、修改项、对应样张及日期，而不是仅写“整体通过”。下一步交付顺序见[外观设计推进计划](delivery-plan.md)。

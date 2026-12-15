@@ -74,7 +74,7 @@ DeepSeek A2 的 **2325.037 秒原画绑定会话常驻**已完整验收，PR #58
 | REF-01 | 2624129 | `947793a2609a30a439b9b6935b34d9eeaa3ab5ddfc37824d0061121a37310e48` | PNG · RGBA · 1536 × 1024 |
 | REF-02 | 2810855 | `c40aa4785d455f18c8e16b4075096eac0ef7a36154385dab119e3f563687c50c` | PNG · RGBA · 1536 × 1024 |
 
-两份文件的大小和摘要与[输入登记](../art-direction/qiguang-reference-assets.json)逐项一致。Pillow 的 `verify()` 通过，重新打开并调用 `load()` 完整读取像素。本地 Codex 随后打开两张整图，放大各自的三视图区，逐项查看脸、发饰、衣装及侧背轮廓，并从原图色块取样。两板正面金星发饰同在画面右；图一齐颈短发露出后肩，图二波浪长发垂至腰际。制作取舍和可随原图交给 ChatGPT 的指令见[首轮母版制作 brief](../art-direction/qiguang-master-production-brief.md)。
+两份文件的大小和摘要与[输入登记](../art-direction/qiguang-reference-assets.json)逐项一致。Pillow 的 `verify()` 通过，重新打开并调用 `load()` 完整读取像素。本地 Codex 随后打开两张整图，放大各自的三视图区，逐项查看脸、发饰、衣装及侧背轮廓，并从原图色块取样。两板正面金星发饰同在画面右；图一齐颈短发露出后肩，图二波浪长发垂至腰际。制作取舍和首轮绘图指令见[首轮母版制作 brief](../art-direction/qiguang-master-production-brief.md)。
 
 本次交付为两张原始设计板。女性 Q 版透明母版尚未生成，186 × 248 与 372 × 496 静态审阅、透明边缘及锚点检查均待候选图。Issue #61 继续开放。
 
