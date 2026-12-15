@@ -6,6 +6,8 @@ from .wording_review import approved_wording, feedback, resumed_sharing
 
 
 _ENDORSEMENT = re.compile(r'你(?:能|也|还|挺|很|真|居然|这么|这么地)?(?:喜欢|欣赏|认同|接受|赞同)')
+_CURIOSITY = re.compile(
+    r'我(?:就|也)?(?:只是|是|有点|挺)?(?:想知道|好奇)([^，,。！!？?]{2,26})[。！!]?')
 _RESPONSE = re.compile(
     r'(?P<quote>“[^”]+”|「[^」]+」|‘[^’]+’|"[^"]+")'
     r'(?:这(?:个|句|段|种|几个)(?:说法|话|字|表达|比喻|词))?[，,]?'
@@ -148,6 +150,8 @@ class SharingReview:
         quoted = _QUOTED_REACTION.fullmatch(sentence.strip())
         if quoted and any(quoted[1] in src for src in self.current):
             return False
+        if self.reacting and (interest := _CURIOSITY.fullmatch(sentence)) and _PREMISE.search(interest[1]):
+            return True
         if (self.reacting and _ENDORSEMENT.search(sentence)
                 and not (_OPEN.search(sentence) or _neutral_question(sentence)) and not self._response(sentence)):
             return True
@@ -282,6 +286,15 @@ class SharingReview:
         return head + sentence.strip()[-1] if supported else None
 
     def apply(self, draft):
+        # An indirect polar question expresses curiosity without claiming
+        # an outcome. Keep it on its own when the user appreciates a question.
+        if self.endorsed:
+            first = _END.match(draft)
+            curious = first and _CURIOSITY.fullmatch(first[0])
+            if (curious and _neutral_question(curious[1] + '？')
+                    and not _DETAIL.search(curious[1]) and not _PAST.search(curious[1])
+                    and not re.search(r'因为|所以|之前|之后|[“「‘"]|[他她]', curious[1])):
+                return first[0]
         # A shorter replacement can still contain the same number of sentences.
         kept = []
         dropped = False

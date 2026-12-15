@@ -164,7 +164,7 @@ def wording_review(archive, question):
 # Approval of a phrase is not assent to the proposition it expresses.
 _ATTITUDE = re.compile(r'喜欢|欣赏|认同|赞同|同意|接受|反感|反对|收回')
 _PERSONAL = re.compile(r'(?:^|[，,。；;！!])(?:而且|不过|但是|其实|可)?我(?:还|倒|真|确实)?(?:很|蛮|挺|特别|好|真)?'
-                       r'(?:喜欢|欣赏|认同|赞同)你(?:刚才|刚刚|上句)?(?:说的|用的|写的|的)?(?:那|这)?(?:一?句|说法|个词)?$')
+                       r'(?:喜欢|欣赏|认同|赞同)你(?:刚才|刚刚|上句)?(?:说的|问我|问的|用的|写的|的)?(?:那|这)?(?:一?句|说法|个词)?$')
 _QUALIFIER = re.compile(r'反话|讽刺|才怪|收回|不对|其实不|不再|不喜欢|并不|才不|假如|如果|要是|[？?]|[吗呢]$')
 
 

@@ -21,7 +21,7 @@ from m0.tests.live_integration import configure, host
 from m0.tests.provider import provider
 
 
-async def exercise(root, dsh, endpoint):
+async def exercise(root, dsh, endpoint, *, reactions=False):
     cfg = configure(root, endpoint, calls=20, categories=COMBINED_CATEGORIES)
     endpoint.key = uuid.uuid4().hex
     env = dict(os.environ, **{cfg["credential_ref"]: endpoint.key})
@@ -29,9 +29,13 @@ async def exercise(root, dsh, endpoint):
         initial = await ready(root)
         _, scope = await create(root, '独立合成样例')
         owner = (await request(root, 'owner'))['owner_id']
-        for op in ('ordinary', 'review', 'preserve', 'cancel', 'cold',
-                   'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative', 'restart', 'wording', 'wording_cold',
-                   'reaction', 'feedback', 'feedback_cold', 'reset'):
+        # The supervisor allows three recoveries per host. Give the new
+        # interrupted conversation its own profile and restart budget.
+        ops = ('reaction', 'feedback', 'feedback_cold') if reactions else (
+            'ordinary', 'review', 'preserve', 'cancel', 'cold',
+            'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative',
+            'restart', 'wording', 'wording_cold', 'reset')
+        for op in ops:
             ordinary = op == 'ordinary'
             q = '陪我聊会儿。' if ordinary else '她说“明早检查”。她已经检查过了吗？'
             draft = '当然可以。' if ordinary else '她还没检查。明早再检查。'
@@ -178,3 +182,7 @@ if __name__ == '__main__':
     args.output.mkdir()
     with provider() as ep:
         asyncio.run(exercise(args.output, args.dsh.resolve(), ep))
+    isolated = args.output / 'reactions'
+    isolated.mkdir()
+    with provider() as ep:
+        asyncio.run(exercise(isolated, args.dsh.resolve(), ep, reactions=True))

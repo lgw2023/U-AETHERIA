@@ -42,3 +42,11 @@ class FeedbackTests(unittest.TestCase):
     def test_separate_temporal_question_still_gets_its_fact_check(self):
         q = '我喜欢你说的“慢慢来”。前台说“下班再审”。她已经审过了吗？'
         self.assertIn('下班再审', reply(q, '她肯定还没审。', '慢慢来。'))
+
+    def test_indirect_curiosity_survives_without_repeating_the_question(self):
+        previous = '现在好找吗？'
+        q = '我挺喜欢你问我“现在好找吗”，小事也有意思。'
+        lead = '我就是想知道它顺不顺手。'
+        self.assertEqual(reply(q, lead + '下次应该很轻松。还打算放哪儿？', previous), lead)
+        for risk in ('我就是想知道你后来又去过没有。', '我就是想知道你为什么一直留着它。'):
+            self.assertNotEqual(reply(q, risk, previous), risk)
