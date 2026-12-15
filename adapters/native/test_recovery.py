@@ -47,6 +47,28 @@ class Recovery(TestCase):
 
 
 class Continuity(TestCase):
+    def test_first_pose_after_stalled_producer(self):
+        from .handoff import Handoff
+
+        m = Handoff({})
+        m.begin("Speech")
+        m.aperture = 0.8
+        m.request_clip("Smile", 1, 1, 1, True)
+        m.advance(0.4)
+        p = m.pose()
+        p["face"] = list(p["face"])
+        p["face"][4] = 0.854848
+        m.samples.append(([6, 294], p))
+        m.observe([6, 294])
+        m.takeover()
+        m.advance(0.165)
+        self.assertEqual(m.pose()["face"], p["face"])
+        self.assertNotIn("mouth", m.pose())
+        m.advance(0.034)
+        self.assertTrue(0.79 < m.pose()["face"][4] < 0.854848)
+        m.advance(0.21)
+        self.assertEqual(m.pose()["face"], [0] * 5)
+
     def test_takeover_and_revoke(self):
         from .handoff import Handoff
 

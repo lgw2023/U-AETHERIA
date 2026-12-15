@@ -40,7 +40,7 @@ class Handoff(Speech):
     def takeover(self):
         # Ordinary replacement only. Revocation, direction and hide use cancel.
         self.origin = self.displayed
-        self.since = self.elapsed
+        self.since = None
         elapsed = self.elapsed
         super().cancel()
         self.elapsed = elapsed
@@ -50,6 +50,10 @@ class Handoff(Speech):
         if not self.origin:
             return values
         _, prior = self.origin
+        # A stalled producer can deliver its previous pose long after sampling.
+        # Start the blend on the first replacement pose, not on that old tick.
+        if self.since is None:
+            self.since = self.elapsed
         dt = self.elapsed - self.since
         if dt >= self.duration or dt < 0:
             self.origin = None
