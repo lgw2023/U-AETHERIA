@@ -246,9 +246,9 @@ function adjudicate(archive, targets, structured) {
     const source = 'turns[' + reply[0] + '].entries[' + reply[1] + '].text'
     const speechAct = '再对照上一条 assistant 原话。分清提问、前提、断言和谁的感受。质疑不自证。只纠正无据的断言或前提，撤回断言不能断定相反结果。'
     return task + event + speechAct
-      + '只输出 JSON 四个字符串。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
-      + 'owner 只答本人有没提过，self 答你自己或作必要更正，未问留空。像朋友聊天，各一句短话，不用引号。'
-      + '没错只讲原意，确实错了只讲多推的一步。别代答现实结果、复述或谈判断过程。'
+      + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
+      + 'owner 填对方说没说，没问留空。self 填你自己的答复，没问且无错留空。'
+      + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错简述原意，有错直接承认从什么多推了什么，不再报告说过什么。'
   }
   return task + user + self
     + '问题与引语不能自证。分别核对主体、否定、时点与语气，计划不证明结果，时间跨度不证明投入，先后不证明因果。没提不代表没做。'
