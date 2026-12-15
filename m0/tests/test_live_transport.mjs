@@ -579,3 +579,13 @@ test('independent evidence for each outer question, no borrowing across gaps', a
   archive.turns[1].entries.push({ role: 'assistant', text: '刚才的回答' })
   assert.deepEqual(evidencePlan(archive, targets).reply, [1, 1])
 })
+
+test('a short recall retains its limits without echoing history into instructions', () => {
+  const memory = [{ type: 'summary', content: '合成资料：树叶落下了。' }]
+  const text = conversationInstructions({ ...doc, memory }, '这件事后来有结果了吗？')
+  assert.ok(text.length < 1800)
+  assert.doesNotMatch(text, /树叶/)
+  assert.match(text, /不能证明原因/)
+  assert.match(text, /不能声称线下/)
+  assert.match(text, /不得声称已改设置/)
+})
