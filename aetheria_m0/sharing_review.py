@@ -129,8 +129,9 @@ class SharingReview:
         # Keep only the affect, never the premise or an attached explanation.
         initial, dash, _ = sentence.partition('——')
         head, sep, tail = initial.rpartition('，')
-        if sep and (not head.startswith('你') or _QUOTED.search(head)
-                    or self._unsafe(head) or _CAUSE.search(head) or _NEG.search(head)
+        if sep and ('你' not in head or _QUOTED.search(head)
+                    or any(x in head for x in ('他', '她', '只要', '除非', '要等', '假设'))
+                    or _CAUSE.search(head) or _NEG.search(head)
                     or _HABIT.search(head) or _PAST.search(head)):
             return None
         if dash:

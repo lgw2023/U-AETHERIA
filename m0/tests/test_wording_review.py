@@ -317,6 +317,7 @@ class DecisionTests(unittest.TestCase):
     def test_affect_is_independent_of_the_elaboration(self):
         p = plan_review('我喜欢你说的“盛夏”。', {'turns': [turn('六月。', '盛夏。')]})
         self.assertEqual(p.apply('你这么一说，我有点开心——你一定很激动。'), '我有点开心。')
-        for head in ('如果你来了', '他这么一说', '你每次来', '你没来', '你喜欢才怪'):
+        self.assertEqual(p.apply('被你惦记着，我也挺开心。你一定很激动。'), '我也挺开心。')
+        for head in ('只要你来了', '她告诉你', '如果你来了', '他这么一说', '你每次来', '你没来', '你喜欢才怪'):
             sentence = head + '，我有点开心——你一定很激动。'
             self.assertNotEqual(p.apply(sentence), '我有点开心。')
