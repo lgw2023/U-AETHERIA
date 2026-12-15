@@ -10,6 +10,7 @@
 }
 - (void)installChat {
     ::config=_config;
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"petPreferences":[_folder stringByAppendingPathComponent:@"preferences.plist"]}];
     chatFD=[_config[@"chatFD"] intValue];
     int yes=1;
     setsockopt(chatFD,SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof(yes));
@@ -24,7 +25,7 @@
     _statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     _statusItem.button.title=@"栖光 R31";
     NSMenu *m=[NSMenu new];
-    for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"隐藏栖光",@"hide"],
+    for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"暂停语音",@"pause"],@[@"继续语音",@"resume"],@[@"隐藏栖光",@"hide"],
                        @[@"显示栖光",@"show"],@[@"重置位置",@"place"],@[@"撤销栖光授权（归档测试角色）",@"revoke"],
                        @[@"恢复测试角色",@"restore"],@[@"断开测试宿主",@"disconnect"],
                        @[@"重启测试宿主",@"connect"],@[@"退出候选",@"quit"]]){
@@ -68,6 +69,7 @@
     if ([op isEqual:@"place"]) { [self place:564 move:NO];return; }
     if (![op isEqual:@"show"] && ![op isEqual:@"connect"] && ![op isEqual:@"restore"])
         [self dispatch:op];
+    if ([op isEqual:@"pause"] || [op isEqual:@"resume"]) return;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         NSDictionary *r=post(@"surface",@{@"action":op});
         dispatch_async(dispatch_get_main_queue(),^{

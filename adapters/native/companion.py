@@ -115,6 +115,8 @@ class Companion(Lease):
                 if self.motion.clip:
                     self.motion.cancel()
                 trigger("Speech")
+                if getattr(fixture, "smile", False):
+                    trigger("Smile")
             elif decision == "sample" and self.motion.speaking:
                 request["voice"] = dict(
                     generation=self.clock.generation,

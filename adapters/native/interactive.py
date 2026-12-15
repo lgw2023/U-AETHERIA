@@ -18,15 +18,15 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("main", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("mode", choices=["live", "dialogue", "lifecycle", "smoke"])
+    parser.add_argument("mode", choices=["live", "dialogue", "lifecycle", "smoke", "interrupt", "scope"])
     args = parser.parse_args()
     os.umask(0o077)
     out = args.out.resolve()
     out.mkdir(mode=0o700)
     qa = args.mode != "live"
-    level = int(os.getenv("QG_CAPTURE", "3")) if args.mode == "dialogue" else 0
+    level = int(os.getenv("QG_CAPTURE", "3")) if args.mode in ("dialogue","interrupt","scope") else 0
     options = dict(
-        direct=os.getenv("QG_DIRECT","0")=="1",
+        direct=os.getenv("QG_DIRECT","1")=="1",
         chatCapture=level>=2,
         pcm=level>=3,
         mode=args.mode,

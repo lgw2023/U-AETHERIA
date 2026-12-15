@@ -1,8 +1,10 @@
 """One fresh local Host, one QuickChat and one Workshop surface per launch."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 import struct
+from queue import Queue
 import subprocess
 import sys
 import threading
@@ -34,6 +36,9 @@ class Product:
         self.state = out / "host"
         self.lock = threading.RLock()
         self.log = (out / "ipc.jsonl").open("x")
+        self.records = Queue(4096)
+        self.writer = threading.Thread(target=self.write_records, daemon=True)
+        self.writer.start()
         self.proc = self.identity = self.operation = self.last = self.previous = None
         self.revision = 0
         self.hidden = False
@@ -41,15 +46,22 @@ class Product:
         self.quitting = False
         self.pending_stop = False
         self.link = self.chat = None
+        # One outstanding authorization request, no speculative action queue.
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scope")
+        self.future = self.projection = None
+        self.deadline = 0
+        self.valid_until = None
+        self.invalid = threading.Event()
+        self.invalid.set()
+        self.last_stop = 0
+        self.smile = False
 
     def note(self, what, **data):
-        print(
-            json.dumps(
-                dict(mono_ns=time.monotonic_ns(), wall=time.time(), event=what, **data)
-            ),
-            file=self.log,
-            flush=True,
-        )
+        self.records.put_nowait(dict(mono_ns=time.monotonic_ns(), wall=time.time(), event=what, **data))
+
+    def write_records(self):
+        while (row := self.records.get()) is not None:
+            self.log.write(json.dumps(row) + "\n")
 
     def workshop(self, method, body):
         start = time.monotonic_ns()
@@ -147,6 +159,7 @@ class Product:
 
     def __exit__(self, *exc):
         try:
+            self.worker.shutdown(wait=True)
             if self.chat:
                 self.chat.close()
             if self.link:
@@ -154,6 +167,8 @@ class Product:
                 self.link.close()
         finally:
             self.stop()
+            self.records.put(None)
+            self.writer.join()
             self.log.close()
 
     def rebind(self, scope):
@@ -163,6 +178,7 @@ class Product:
         self.note("bind", binding=scope, binding_generation=self.chat.generation)
 
     def retire(self, why):
+        self.invalid.set()
         # QuickChat has already switched scope when its callback runs. Drain the
         # previous WorkshopLink binding, even if a denied state allocated the slot.
         if self.link.generation and self.revision == self.link.revision:
@@ -185,6 +201,8 @@ class Product:
         return dict(binding=self.chat.scope, revision=self.revision, **fields)
 
     def call(self, key, item):
+        if key == "surface" and item.get("action") in ("hide", "revoke", "disconnect", "quit"):
+            self.invalid.set()
         with self.lock:
             try:
                 if key in (
@@ -225,7 +243,7 @@ class Product:
                     if self.hidden:
                         self.retire(op)
                 elif op == "stop":
-                    self.pending_stop = True
+                    self.last_stop = time.monotonic_ns()
                     self.operation = None
                 elif op in ("revoke", "restore"):
                     version = self.ipc("character_get", character_id=self.primary)[
@@ -268,6 +286,14 @@ class Product:
                 conn.sendall(struct.pack("!I", len(data)) + data)
 
     def receipt(self, keys):
+        self.worker.submit(self.deliver, keys)
+        return dict(stages=[])
+
+    def deliver(self, keys):
+        with self.lock:
+            self.confirm(keys)
+
+    def confirm(self, keys):
         if not self.identity or keys != self.previous:
             return dict(stages=[])
         result = self.workshop(
@@ -281,7 +307,50 @@ class Product:
         if action == "retire":
             self.retire("renderer")
             return dict(retired=True)
-        return self.event
+        return self.projection
+
+    def refresh(self):
+        with self.lock:
+            start = time.monotonic_ns()
+            self.poll()
+            if self.identity and self.event and self.event["state"] == "bound":
+                self.invalid.clear()
+            stop, self.pending_stop = self.pending_stop, False
+            return start, self.revision, self.event, self.expiry, stop
+
+    def project(self):
+        self.projection = None
+        stop = False
+        now = time.monotonic_ns()
+        if self.future and self.future.done():
+            start, revision, event, expiry, stop = self.future.result()
+            self.future = None
+            if revision == self.revision and not self.invalid.is_set():
+                # Never extend an action across a failed or missing validation.
+                if expiry or not self.operation or (self.last and self.last[-1] in ("cancelled","failed","unknown")):
+                    self.deadline = start + 500_000_000
+                    self.valid_until = expiry
+                if event and (event["state"] == "bound" or (
+                    start > self.last_stop and self.operation == event["operation"]
+                )):
+                    self.projection = event
+        if self.future is None:
+            self.future = self.worker.submit(self.refresh)
+        valid = (not self.invalid.is_set() and now < self.deadline
+                 and (not self.valid_until or self.valid_until > time.time()*1000)
+                 and self.proc.poll() is None)
+        if not valid:
+            self.projection = None
+            if not self.invalid.is_set() and self.deadline:
+                self.invalid.set()
+                self.worker.submit(self.expire)
+            self.deadline = 0
+        return valid, stop
+
+    def expire(self):
+        with self.lock:
+            if self.invalid.is_set() and self.identity:
+                self.retire("timeout")
 
     def poll(self):
         self.event = None
@@ -400,6 +469,7 @@ class Product:
             self.previous = keys
             self.last = signature
             audio = AUDIO.get(turn.get("response")) if state == "completed" else None
+            self.smile = audio == 1
             self.event = {
                 **common,
                 **item,
@@ -417,41 +487,38 @@ class Interactive(Companion):
     def sample(self, msg):
         host = self.model.fixture
         queued = time.monotonic_ns()
-        with host.lock:
-            entered = time.monotonic_ns()
-            if "revoke" in msg.get("commands", []):
+        if "revoke" in msg.get("commands", []):
+            with host.lock:
                 return super().sample(msg)
-            host.poll()
-            polled = time.monotonic_ns()
-            b = self.binding
-            event = host.event
-            if host.pending_stop:
+        valid, stop = host.project()
+        polled = time.monotonic_ns()
+        b = self.binding
+        event = host.projection
+        if stop or not valid:
+            b.invalidate()
+            if not valid:
+                b.scope = None
+            self.motion.cancel()
+            self.pending_receipt = None
+        if msg.get("control") == "stop":
+            b.invalidate()
+            if self.motion.speaking:
+                self.motion.finish()
+                if self.motion.override == "Smile":
+                    self.ticket += 1
+                    self.trigger("Neutral",self.clock.generation,self.ticket,self.clock.generation,self.ready())
+            self.pending_receipt = None
+        if event and event["state"] != "bound" and event["operation"] != b.operation:
+            if b.scope and event["generation"] == b.generation and event["operation"] == host.operation:
                 b.invalidate()
-                if not host.identity:
-                    b.scope = None
+                b.operation = host.operation
+                b.stage = -1
                 self.motion.cancel()
                 self.pending_receipt = None
-                host.pending_stop = False
-            if (
-                event
-                and event["state"] != "bound"
-                and event["operation"] != b.operation
-            ):
-                # Only a confirmed QuickChat submit can change operation within a lease.
-                if (
-                    b.scope
-                    and event["generation"] == b.generation
-                    and event["operation"] == host.operation
-                ):
-                    b.invalidate()
-                    b.operation = host.operation
-                    b.stage = -1
-                    self.motion.cancel()
-                    self.pending_receipt = None
-            data = super().sample(dict(msg, control=None))
-            if host.qa:
-                data["audit"]["timing"] = [queued,entered,polled,time.monotonic_ns()]
-            data["authorized"] = bool(host.identity)
-            data["expiry"] = host.expiry
-            data["audit"].update(ticket=self.ticket, serial=self.motion.serial)
-            return data
+        data = super().sample(dict(msg, control=None))
+        if host.qa:
+            data["audit"]["timing"] = [queued,queued,polled,time.monotonic_ns()]
+        data["authorized"] = valid and bool(b.scope) and not host.invalid.is_set()
+        data["expiry"] = host.valid_until
+        data["audit"].update(ticket=self.ticket, serial=self.motion.serial)
+        return data

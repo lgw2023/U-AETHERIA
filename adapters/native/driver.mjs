@@ -10,7 +10,7 @@ const pet = new Candidate(stage,log);
 // Only the local fixture owns audio. The PCM monitor sends silence downstream.
 class Owner {
   async load(id) {
-    await this.stop('replace');
+    if (this.active) await this.stop('replace');
     const a = this.active = {id};
     try {
       const r = await fetch('/'+id.file+'.wav');
@@ -50,6 +50,7 @@ class Owner {
     const a=this.active;
     if(!a)return;
     if(a.failed||a.ended)return {...a.id,kind:a.failed?'failed':'ended'};
+    if (!a.started) return;
     const t=a.ctx.currentTime-a.start;
     if(t<=0||a.ctx.state!=='running')return;
     const u=100*t,i=Math.floor(u);
@@ -65,11 +66,13 @@ class Owner {
     const a=this.active;
     if(!a)return;
     this.active=null;
+    log('stopAccepted',{...a.id,reason,clock:a.ctx?.currentTime,started:!!a.started});
     const clock=a.ctx?.currentTime;
     if(a.node){
       a.node.onended=null;
       if(a.started)a.node.stop();
       a.node.disconnect();
+      log('sourceOff',{...a.id,reason,clock:a.ctx.currentTime});
       a.tap?.disconnect();
       if(a.tap)a.tap.onaudioprocess=null;
     }
@@ -206,6 +209,11 @@ async function main(){
     };
     window.control = async action => {
       if (action === 'quit') done = true;
+      if(action==='pause'||action==='resume'){
+        if(owner.active?.started) await owner.pause(action==='pause');
+        return;
+      }
+      if(action==='stop') pet.control='stop';
       ++fence;
       if (owner.active) stale = {...owner.active.id,kind:'ended'};
       await owner.stop(action);
@@ -223,7 +231,7 @@ async function main(){
         await owner.stop(owner.active.ended?'ended':owner.active.failed?'failed':'invalidated');
       if (playback) renew(pet.response.expiry);
       if (before===fence && audit?.load && authorized && pet.response.expiry>Date.now())
-        await owner.load(audit.load);
+        void owner.load(audit.load);
       await delay(Math.max(1,(authorized ? 33 : 100)-(now()-start)));
       return pet.response;
     };
