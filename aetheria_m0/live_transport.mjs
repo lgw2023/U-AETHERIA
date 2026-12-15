@@ -250,12 +250,11 @@ function adjudicate(archive, targets, structured, reference) {
     : '没有可核实的上一条助手原话。对自己的言行保留未知，不用更早的回复替代。'
   if (structured && pair && lastText && typeof reference === 'string' &&
       /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
-    return task + '只给 JSON {"reference":"' + reference + '","decision":"","owner":"","self":""}。'
-      + 'reference 原样返回，对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，不用抄原句。'
-      + '分清谁取名、谁转述、哪里是设想、哪里仍断言了现实。问题和选项不是陈述。计划不证明结果。'
-      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。'
-      + 'self 用自己的口吻聊那句是什么意思，接住欣赏。只撤回多推的一步，不虚构观察或过去动机。'
-      + 'owner 用你作主语，只回答对方明说了什么。两句各自完整，简短自然，不加引号，不讲核对过程。'
+    return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
+      + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
+      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清谁命名、谁转述、假设、提问和断言。有无据断言就只撤回多推的那一步，计划不证明结果。'
+      + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 直接解释那句话的意思，不用我说、你喜欢等开头，不虚构观察。'
+      + 'owner 只用你作主语简答对方此前有没有明说所问的事，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }
   // Only the text worker has the atomic projection/recovery path. Use
   // visible source text, never a private ID, as the evidence pointer.

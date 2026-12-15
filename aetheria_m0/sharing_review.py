@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 
+from .meaning import _AFFECT, _FEELING
 from .speech import outside_quotes
 from .utterance import Projection, fields
 from .wording_review import (
@@ -25,10 +26,6 @@ _STORAGE = re.compile(
 _PROPERTY = re.compile(r'(?:是|用)?([一-鿿]{2,5})(?:做|制)?的$')
 _ASSESSMENT = re.compile(r'^(?:倒是|确实|肯定|还|可)?(?:比|挺|特别|蛮|很|真够|相当|太)')
 
-_FEELING = re.compile(
-    r'舍不得|不舍|怀念|想念|留恋|惦记|在意|挂念|放不下|难过|伤感|失落|空落落|遗憾|后悔|'
-    r'高兴|开心|激动|兴奋|满足|欣慰|踏实|轻松|释然|放心|松了?(?:一口|口)气|如释重负|'
-    r'感慨|感动|紧张|担心|无奈|焦虑|不安|委屈|害怕|犹豫|鼓起勇气|下定决心|累|疲惫|心酸|舒服|舒坦|痛快|难受')
 _PERSONAL = re.compile(
     r'^(?:今|昨|前)天我[^，,。！？]{1,12}了|其实|就看|就听|这次|这回|上次|上回|那次|那回|当时|后来|又去|再去|路过|经过|第一次|终于|总算|'
     r'(?:半路|中途|顺路|绕[道去]|特意|拐去|临时)|我(?:站|停|坐|走|留|收|取|放|买|带|也|又|还|就|把|只|没|在|去|刚|今天|当时|有点|觉得|因为)|以前|当年|从前|旧[一-鿿]')
@@ -88,12 +85,6 @@ _DEGREE_GUESS = re.compile(r'(?:应该|想必|大概|肯定|估计|一定|多半
 _SCENE = re.compile(r'(?:应该|多半|大概|肯定|一定|估计|说不定)(?:还|会|就|已经|也)?(?:有人|没人|有很多|有不少|有一群|在那)')
 _WHEN = re.compile(r'(?:你)?(.{2,16}?)(?:那里|那儿|这里|这儿)?(?:的时候|那会儿)(.+[？?])')
 _SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺|有点)?替你(?:开心|高兴|骄傲|难过|松了?(?:一|半)?口气)[啊呀。！!]*')
-
-
-# A complete subjective reaction has no external object. Open predicates
-# such as "我觉得" need a complement and can never stand alone here.
-_AFFECT = re.compile(r'我(?:心里)?(?:也|还)?(?:很|挺|有点|有些|真)?(?:'
-                     + _FEELING.pattern + r'|想[笑哭])')
 
 
 def _unsafe_frame(rest):

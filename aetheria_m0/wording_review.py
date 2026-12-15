@@ -131,7 +131,8 @@ class WordingReview:
         """
         fields = decode_fields(draft, {'source', 'decision', 'owner', 'self'})
         if not fields and self.reference:
-            fields = decode_fields(draft, {'reference', 'decision', 'owner', 'self'})
+            keys = {'reference', 'decision', 'owner', 'self'}
+            fields = decode_fields(draft, keys | {'voice'}) or decode_fields(draft, keys)
             if not fields or fields['reference'] != self.reference or self.reference in fields['owner'] + fields['self']:
                 return self.fallback()
         elif not fields or not self.previous or fields['source'] != self.previous:
@@ -151,7 +152,12 @@ class WordingReview:
             return self.fallback()
         if decision == 'revise' and (_ACK.fullmatch(self.previous) or not self.owner):
             return self.fallback()
-        return self._checked_fields(decision, owner, reply)
+        answer = self._checked_fields(decision, owner, reply)
+        voice = fields.get('voice', '').strip()
+        if (voice and answer != self.fallback() and feedback(self.question)
+                and not _QUALIFIER.search(owner + reply) and meaning.present_feeling(voice)):
+            return voice + answer
+        return answer
 
     @staticmethod
     def _complete(text):
@@ -172,7 +178,8 @@ class WordingReview:
         for role, text in pieces.items():
             # The field's speaker is fixed by the request. Do not let
             # an explicit attribution transfer it to the other party.
-            if role == 'assistant' and text.startswith(('你', '对方')):
+            if (role == 'assistant' and text.startswith(('你', '对方'))
+                    and not meaning.endorsed_topic(self.previous, self.question, text)):
                 return self.fallback()
             first = _SPEAKER.match(text)
             if first and (first[1] == '我') != (role == 'assistant'):
@@ -187,7 +194,7 @@ class WordingReview:
                 pieces['assistant'] = ''
                 if not owner.startswith('你') or not self._complete(owner):
                     return self.fallback()
-            if owner and not self.owner:
+            if owner and (not self.owner or meaning.promotes_question(owner, self.owner)):
                 return self.fallback()
         if owner:
             user = replace(self, targets=('user',))
@@ -416,6 +423,9 @@ class WordingReview:
             if not draft.lstrip().startswith('{') or len(draft) > 2048:
                 return self.fallback()
             return self._decision(draft)
+        if self.reference and (self.reference in draft or any(
+                key in draft for key in ('reference', 'decision', 'owner', 'self', 'voice'))):
+            return self.fallback()
         # In the reply, first and second person swap. A leading denial
         # about the wrong speaker is still an error, even if literally true.
         if self.targets:

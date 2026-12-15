@@ -97,6 +97,8 @@ def explains(previous, request, question, answer, quote):
     if word not in question and not any(q[0][1:-1] in word for q in _TITLE.finditer(question)):
         return False
     before, after = answer[:quote.start()], answer[quote.end():]
+    if act.kind == 'name' and before in ('名字里的', '名字里那个', '那个', '这个'):
+        before = ''
     if before not in ('', '我只是把', '我把', '只是把', '我用', '我只是用', '我用了'):
         return False
     clauses = [s for s in re.split('[，,。；;！!]', after) if s]
@@ -124,14 +126,17 @@ def appreciation(word, before, after, previous, question):
             or not after.startswith(('这个说法', '这几个字', '这个词', '这句'))
             or _FRAME.search(outside_quotes(previous))):
         return False
-    response, sep, explanation = re.split(r'([。；])', after, maxsplit=1)
+    parts = re.split(r'[。；]', after, maxsplit=1)
+    if len(parts) != 2:
+        return False
+    response, explanation = parts
     # Any elaboration of the liking must itself be a present wish.
     _, link, wish = response.partition('，')
     if link and (not wish.startswith(('是想', '想', '我想')) or _OBSERVATION.search(wish)):
         return False
     if re.search(r'[你他她。；!?！？]|才怪|其实|可是|但是|看见|听见|已经', response):
         return False
-    if not sep or not explanation:
+    if not explanation:
         return False
     premise, comma, denial = explanation.rstrip('。').partition('，')
     if not comma or not denial.startswith(('不是听见', '不是看见', '没有听到', '没有看到')):
@@ -149,4 +154,57 @@ def appreciation(word, before, after, previous, question):
         if clause and content.endswith(clause) and any(m in clause for m in ('也许', '兴许', '可能', '或许')):
             subject = content.removesuffix(clause)
             return bool(subject and subject in previous)
+    return False
+
+
+_FEELING = re.compile(
+    r'舍不得|不舍|怀念|想念|留恋|惦记|在意|挂念|放不下|难过|伤感|失落|空落落|遗憾|后悔|'
+    r'高兴|开心|激动|兴奋|满足|欣慰|踏实|轻松|释然|放心|松了?(?:一口|口)气|如释重负|'
+    r'感慨|感动|紧张|担心|无奈|焦虑|不安|委屈|害怕|犹豫|鼓起勇气|下定决心|累|疲惫|心酸|舒服|舒坦|痛快|难受')
+# A complete subjective reaction has no external object. Open predicates
+# such as "我觉得" need a complement and can never stand alone here.
+_AFFECT = re.compile(r'我(?:心里)?(?:也|还)?(?:很|挺|有点|有些|真)?(?:'
+                     + _FEELING.pattern + r'|想[笑哭])')
+
+
+def present_feeling(sentence):
+    # Share the same closed, object-free predicate with feedback review.
+    # No premise, reason, prior motive or named person can ride along.
+    return bool(sentence.endswith(('。', '！', '!'))
+                and _AFFECT.fullmatch(sentence[:-1].removesuffix('的')))
+
+
+def endorsed_topic(previous, question, answer):
+    """The addressee in a relative clause is not the matrix speaker."""
+    topic, comma, predicate = answer.partition('，')
+    if (not comma or topic not in ('你喜欢的这句', '你喜欢的那句', '你喜欢的这个词')
+            or not predicate.startswith(('是', '只是')) or not any(k in predicate for k in _FIGURE + _NAME)):
+        return False
+    quoted = list(_TITLE.finditer(question))
+    if len(quoted) != 1:
+        return False
+    span, = quoted
+    clauses = re.split('[，,；;。！!]', predicate.rstrip('。！!'))
+    if (len(clauses) > 2 or '你' in clauses[0]
+            or (len(clauses) == 2 and not clauses[1].removeprefix('并').startswith(_DENY))):
+        return False
+    return (question[:span.start()] in ('我喜欢', '我很喜欢', '我特别喜欢')
+            and previous.count(span[0][1:-1]) == 1 and not _FRAME.search(outside_quotes(previous))
+            and not _OBSERVATION.search(predicate)
+            and not any(_OBSERVATION.search(clause) for clause in re.split('[，。；]', previous)
+                        if not any(x in clause for x in ('没法', '无法', '不能')))
+            and not any(x in predicate for x in ('你说', '我说', '你一定', '你肯定', '你是', '所以', '但是')))
+
+
+def promotes_question(answer, sources):
+    """An exact affirmative attribution cannot be based only on a question."""
+    for clause in re.split('[，。；]', answer):
+        report = re.fullmatch(r'你(?:确实|明明|只)?(?:说|提到|提)(?:过|了)?(.+)', clause)
+        if not report:
+            continue
+        content = report[1].replace('你', '我')
+        matches = [line for source in sources for line in re.findall(r'[^。？！!?]+[。？！!?]?', source)
+                   if content in line]
+        if matches and all(line.endswith(('？', '?')) for line in matches):
+            return True
     return False
