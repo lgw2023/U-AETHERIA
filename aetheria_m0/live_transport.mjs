@@ -237,12 +237,15 @@ function adjudicate(archive, targets, structured) {
   // visible source text, never a private ID, as the evidence pointer.
   if (structured && lastText && [...lastText].length <= 100 &&
       targets.every(role => role === 'user' || role === 'assistant')) {
-    return task + user + '只核对 turns[' + reply[0] + '].entries[' + reply[1] + '] 这条回复。'
-      + '若质疑的事不成立，原话仍说得通吗？分清询问、前提和断言。不要因质疑而认错。'
-      + '只在断言或前提无据时更正。分清谁的感受。事实不扩大为唯一可能、原因、工时或结果。'
+    // The status of an event and the status of a speech act are
+    // independent. In particular, correcting an unsupported assertion
+    // should not require the opposite assertion to be true.
+    const event = '先看本人证据。固定谁做、谁接收，别换成对话双方。现实结果分为已证实、已否定、未知。计划、跨度、先后都不能填补未知。'
+    const speechAct = '再看 turns[' + reply[0] + '].entries[' + reply[1] + ']。分清提问、前提、断言和谁的感受。质疑不自证。只纠正无据的断言或前提，撤回断言不能断定相反结果。'
+    return task + event + speechAct
       + '只输出 JSON 四个字符串。source 逐字复制该条完整原文含标点。decision 用 stand 无错、revise 确实推错、unsure 未知。'
       + 'owner 只答本人有没提过，self 答你自己或作必要更正，未问留空。像朋友聊天，各一句短话，不用引号。'
-      + '更正说清多猜的一点就停，别重复事实、编号或谈判断过程。'
+      + '没错只讲原意，确实错了只讲多推的一步。别代答现实结果、复述或谈判断过程。'
   }
   return task + user + self
     + '问题与引语不能自证。分别核对主体、否定、时点与语气，计划不证明结果，时间跨度不证明投入，先后不证明因果。没提不代表没做。'

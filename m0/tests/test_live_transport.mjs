@@ -619,3 +619,15 @@ test('native dispatch shares the review plan and sends no copied evidence in its
   assert.doesNotMatch(conversationInstructions(archive, appreciation, true,
     { mode: 'feedback', anchor: '0' }), /turns\[/)
 })
+
+test('the verification prompt keeps event status independent of the correction', () => {
+  const archive = { turns: [{ entries: [
+    { role: 'user', text: '我准备去。' }, { role: 'assistant', text: '到了吗？' },
+  ] }] }
+  const system = conversationInstructions(archive, '你刚才说我到了吗？', true,
+    { mode: 'verify', targets: ['assistant'], feedback: false })
+  assert.match(system, /已证实、已否定、未知/)
+  assert.match(system, /接收/)
+  assert.match(system, /不能断定相反结果/)
+  assert.doesNotMatch(system, /我准备去|到了吗/)
+})
