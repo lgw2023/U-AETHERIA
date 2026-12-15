@@ -94,7 +94,7 @@ static NSString *failure(NSString *code) {
     NSTextField *_heading, *_status, *_notice;
     NSTextView *_history, *_input;
 #ifdef QG_R30
-    BOOL _insertion;
+    BOOL _insertion, _restoringDraft;
 #endif
     NSMutableArray<NSDictionary *> *_pages;
     NSDictionary<NSNumber *, NSValue *> *_ranges;
@@ -857,9 +857,19 @@ static NSString *failure(NSString *code) {
     return NO;
 }
 #ifdef QG_R30
+// AppKit routes scripted insertText through the same delegate as IME commits.
+- (void)restoreDraftPrefix:(NSString *)prefix {
+    BOOL previous = _restoringDraft;
+    _restoringDraft = YES;
+    @try {
+        [_input insertText:prefix replacementRange:NSMakeRange(0,0)];
+    } @finally {
+        _restoringDraft = previous;
+    }
+}
 - (BOOL)textView:(NSTextView *)view shouldChangeTextInRange:(NSRange)range
                               replacementString:(NSString *)replacement {
-    _insertion = view == _input && [replacement stringByTrimmingCharactersInSet:
+    _insertion = !_restoringDraft && view == _input && [replacement stringByTrimmingCharactersInSet:
         NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
     return YES;
 }
@@ -1712,7 +1722,7 @@ static NSString *failure(NSString *code) {
 #ifdef QG_R30
     } else if ([action isEqual:@"prefixProbe"]) {
         [_window makeFirstResponder:_input];
-        [_input insertText:@"草稿前缀" replacementRange:NSMakeRange(0,0)];
+        [self restoreDraftPrefix:@"草稿前缀"];
     } else if ([action isEqual:@"draftProbe"]) {
         [_window makeFirstResponder:_input];
         _input.string = @"暂存稿";
