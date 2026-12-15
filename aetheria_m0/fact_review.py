@@ -191,6 +191,8 @@ class DeliveryReview:
         if isinstance(self.content, SharingReview):
             if self.content.reacting:
                 return dict(mode='feedback', anchor=self.content.anchor)
+            if self.content.occasion:
+                return dict(mode='share', occasion=True)
             return dict(mode='share')
         return dict(mode='other')
 

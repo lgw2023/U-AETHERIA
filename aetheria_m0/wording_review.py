@@ -159,7 +159,12 @@ class WordingReview:
         # Only a qualification of the reaction can retract the first act.
         qualified = any(m[0] != '并不' or not reply.startswith(('是说', '是在说'), m.end())
                         for m in _QUALIFIER.finditer(reply))
-        if (voice and answer != self.fallback() and (praise or feedback(self.question))
+        # Only an authenticated present reaction to an independently
+        # resolved compliment may outlive a failed historical answer.
+        grounded = (self.reference and praise and decision == 'stand'
+                    and self._complete(reply) and self._complete(owner)
+                    and not any(c in reply + owner for c in '{}[]'))
+        if (voice and (answer != self.fallback() or grounded) and (praise or feedback(self.question))
                 and not qualified and not _QUALIFIER.search(owner) and meaning.present_feeling(voice, praise)):
             return voice + answer
         return answer

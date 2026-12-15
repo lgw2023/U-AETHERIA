@@ -662,19 +662,31 @@ class SharingReview:
     def _separate_hypothesis(self, voice, tail):
         """A new conjecture about an object can have its own consequent.
 
-        This licenses keeping the independent *question of interest* only.
+        This licenses keeping the independent present attitude only.
         A dangling condition or a change of mind still governs both acts.
         """
         interest = _CURIOSITY.fullmatch(voice)
-        if (self.reacting or not interest or self._unsafe(voice)
+        choice = _CHOICE.fullmatch(voice.rstrip('。！!'))
+        if (self.reacting or not (interest or choice) or self._unsafe(voice)
                 or any(m.search(voice) for m in (_QUALIFIER, _PAST, _REPORT, _QUOTED, _STORAGE, _PREMISE))
-                or set(interest[1]).intersection('你我他她') or _unsafe_frame(tail)
+                or set(voice[1:]).intersection('你我他她') or _unsafe_frame(tail)
                 or self._reversal(tail) or _STORAGE.search(tail)):
             return False
         condition, comma, consequent = tail.partition('，')
-        if not comma or not condition.startswith(('假如它', '如果它', '要是它')):
+        if not comma or not condition.startswith(('假如', '如果', '要是')):
             return False
-        return (len(condition) > 3 and len(consequent) > 3
+        # The condition may govern a future action of the same speaker.
+        # Require a complete new predicate, never a condition on liking.
+        if (choice and '喜欢' in voice[:choice.start(1)] and any(
+                len(obj) >= 2 and any(s.endswith(obj) and not _NEG.search(s) for s in self.current)
+                for obj in (choice[1], choice[1].partition('上')[0]))
+                and consequent.startswith(('我会想', '我想')) and consequent.endswith('。')
+                and not set(tail[2:-1]).intersection('你他她。！？!?；;')
+                and not any(m.search(tail[2:]) for m in (_NEG, _QUALIFIER, _FEELING, _REPORT))
+                and not any(word in consequent for word in ('喜欢', '才', '选择', '偏爱'))
+                and not _DETAIL.search(voice) and not _SCOPE_EVENT.search(choice[1])):
+            return True
+        return (interest is not None and condition[2:].startswith('它') and len(condition) > 3 and len(consequent) > 3
                 and not set(tail[:-1]).intersection('你我他她。！？!?；;')
                 and not _QUALIFIER.search(tail[2:-1].removesuffix('呢'))
                 and not _NEG.match(consequent) and not _FEELING.search(consequent)

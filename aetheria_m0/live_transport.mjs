@@ -260,7 +260,7 @@ function adjudicate(archive, targets, structured, reference) {
     return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
       + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
       + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清谁命名、谁转述、假设、提问和断言。有无据断言就只撤回多推的那一步，计划不证明结果。'
-      + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 直接解释那句话的意思，不用我说、你喜欢等开头，不虚构观察。'
+      + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。'
       + 'owner 只用你作主语简答对方此前有没有明说所问的事，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }
   // Only the text worker has the atomic projection/recovery path. Use
@@ -391,7 +391,7 @@ function instructions(archive, text, structured, guidance) {
       : ''
     return chat + evidence + form
       + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
-      + '用自己的话自然接住欣赏或分歧。把此刻的第一人称感受、偏好或好奇写成独立的一句，句号收住，不夹引语或对对方的解读。被问立场时只用第一句直接给现在的选择，不评价对方的选项，不回顾改变过程。若在分享，可另起一段说想象，别补现实细节。喜欢措辞未必赞同判断。对方说的“你”指你，回应时换回第一人称，别交换谁在欣赏谁。不检讨或例行追问。'
+      + '欣赏之后若另请你接着创作，直接给一句想象中的台词作 voice，不点评写法、不解释。其他时候用自己的话自然接住欣赏或分歧。把此刻的第一人称感受、偏好或好奇写成独立的一句，句号收住，不夹引语或对对方的解读。被问立场时只用第一句直接给现在的选择，不评价对方的选项，不回顾改变过程。若在分享，可另起一段说想象，别补现实细节。喜欢措辞未必赞同判断。对方说的“你”指你，回应时换回第一人称，别交换谁在欣赏谁。不检讨或例行追问。'
   }
   if (structured && !guidance?.mode && !archive.memory?.length && !archive.persona?.length &&
       !listening && !controlsRequested && !checkOutcome && !challenged && text.length <= 150 &&
@@ -401,6 +401,13 @@ function instructions(archive, text, structured, guidance) {
   }
   if (guidance?.mode === 'share' && !listening && !controlsRequested && !checkOutcome && !challenged &&
       (sharing || (structured && !/[？?]|建议|帮我|为什么|怎么|请|分析|解释/u.test(text)))) {
+    if (structured && guidance.occasion === true) {
+      // Respond to the update itself. No narrative completion is needed.
+      return chat + evidence
+        + '对方在分享一件事的缘由，回应当下就好。只给 JSON {"voice":"","continuation":""}。'
+        + 'voice 是你自己的反应，用我开头，只说一句完整的短话。可以喜欢某样东西、遗憾或好奇。直接说，不复述背景，不补情节。'
+        + '意愿和需要都不证明做过。此轮不展开，continuation 留空。'
+    }
     if (structured) {
       return chat + evidence
         + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇。一句短句，句号收住。把背景和解释留给下一栏，别把对方的处境写进这一句。'

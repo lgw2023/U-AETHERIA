@@ -127,3 +127,21 @@ class PersonalVoiceTests(unittest.TestCase):
             self.assertEqual(p.apply(json.dumps(dict(voice=v, continuation=tail))), v)
         for tail in ('如果它会飞。', '要是你也好奇，我才好奇。', '如果它在，才怪。', '假如它会飞，我收回刚才的话。'):
             self.assertNotIn(v, p.apply(json.dumps(dict(voice=v, continuation=tail))))
+
+    def test_present_choice_has_different_time_from_conditional_action(self):
+        p = plan_review('春天那场展览，我想去，是因为想找旧海报。', dict(turns=[]))
+        self.assertTrue(p.guidance()['occasion'])
+        voice = '我挺喜欢旧海报上那种褪色的蓝。'
+        for tail in ('要是找到合适的，我会想多看几眼。', '如果碰到老版本，我想看看。'):
+            self.assertEqual(p.apply(json.dumps(dict(voice=voice, continuation=tail))), voice)
+        for tail in ('要是找到合适的。', '如果是老版本，我才会喜欢。', '如果你喜欢，我也喜欢。'):
+            self.assertNotIn(voice, p.apply(json.dumps(dict(voice=voice, continuation=tail))))
+        self.assertNotIn(voice, p.apply(json.dumps(dict(voice=voice, continuation='我说反了。'))))
+
+    def test_grounded_praise_does_not_depend_on_citing_its_source_again(self):
+        answer = duet()
+        v = '我挺开心的。'
+        result = answer(v, '“飞鸟”只是比喻。')
+        self.assertTrue(result.startswith(v))
+        self.assertNotIn('飞鸟', result)
+        self.assertNotIn(v, answer(v, '其实不开心，“飞鸟”只是比喻。'))

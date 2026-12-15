@@ -766,3 +766,9 @@ test('mentioning an attitude inside quotes does not express it', () => {
   const prompt = conversationInstructions(doc, '“大家都很欣赏”是怎么知道的？', false)
   assert.doesNotMatch(prompt, /接住欣赏/u)
 })
+
+test('a local occasion plan asks for one independent response to the reason', () => {
+  const prompt = conversationInstructions(doc, '夏天那场市集，我没去，因为要加班。', true, { mode: 'share', occasion: true })
+  assert.match(prompt, /continuation 留空/u)
+  assert.doesNotMatch(conversationInstructions(doc, '夏天那场市集，我没去，因为要加班。', false), /continuation 留空/u)
+})
