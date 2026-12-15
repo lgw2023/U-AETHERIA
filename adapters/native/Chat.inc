@@ -9,7 +9,7 @@ static NSDictionary *probe;
 static double lastEdit, captureAfter;
 static std::mutex gate;
 double nowMs() { return channelMs(); }
-static void (^mediaFence)(NSString *,dispatch_block_t);
+static void (^mediaFence)(id,dispatch_block_t);
 void evidence(NSDictionary *data) {
     if ([@[@"send:",@"cancel:"] containsObject:data[@"name"]?:@""])
         captureAfter=CACurrentMediaTime()+.21;
@@ -54,6 +54,10 @@ id post(NSString *path, NSDictionary *body) {
     long timeout = dispatch_semaphore_wait(closed, dispatch_time(DISPATCH_TIME_NOW, 750*NSEC_PER_MSEC));
     record(@"mediaBarrier", @{@"command":path, @"timeout":@(timeout!=0)});
     id reply = exchangeChat(path,body);
-    dispatch_async(dispatch_get_main_queue(), ^{ mediaFence(@"changed", ^{}); });
+    // Bind intervening edits to the submit receipt even before the next pose.
+    NSString *submitted = [path isEqual:@"chat_submit"] ? reply[@"submitted"] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        mediaFence(@{@"changed":submitted ?: @""}, ^{});
+    });
     return reply;
 }

@@ -12,7 +12,7 @@
     _controls=dispatch_queue_create("org.uaetheria.c03.controls",DISPATCH_QUEUE_SERIAL);
     ::config=_config;
     __weak Candidate *target=self;
-    mediaFence=^(NSString *command,dispatch_block_t done){
+    mediaFence=^(id command,dispatch_block_t done){
         Candidate *panel=target;
         if (!panel || !panel->_view || !panel->_ready || panel->_finishing) { done(); return; }
         [panel->_view callAsyncJavaScript:@"await window.control(command); return true"
@@ -36,7 +36,7 @@
         });
     }];
     _statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    _statusItem.button.title=@"栖光 R35";
+    _statusItem.button.title=@"栖光 PT01";
     NSMenu *m=[NSMenu new];
     for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"暂停语音",@"pause"],@[@"继续语音",@"resume"],@[@"隐藏栖光",@"hide"],
                        @[@"显示栖光",@"show"],@[@"重置位置",@"place"],@[@"撤销栖光授权（归档测试角色）",@"revoke"],

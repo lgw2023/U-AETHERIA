@@ -261,6 +261,14 @@ class Product:
                 self.note("synthesized", job=key, sha256=digest, **packet["times"])
         return True
 
+    def can_interrupt(self):
+        # A submitted turn owns the right to future speech even before a
+        # synthesis job exists. A terminal turn with no media owns nothing.
+        return bool(self.operation and not self.invalid.is_set() and (
+            self.encoding or self.media or not self.last or
+            self.last[-1] not in ("completed", "cancelled", "failed", "unknown")
+        ))
+
     def release_media(self, phase):
         pending, self.encoding = self.encoding, None
         self.source = None
@@ -998,8 +1006,7 @@ class Interactive(Companion):
             host.fault = (point, delay, count)
         if msg.get("barge"):
             with host.lock:
-                if (msg["barge"] == host.operation and (host.encoding or host.media)
-                        and not host.invalid.is_set()):
+                if msg["barge"] == host.operation and host.can_interrupt():
                     host.note("barge", operation=host.operation, revision=host.revision)
                     host.last_stop = time.monotonic_ns()
                     host.release_media("interrupted")
@@ -1125,7 +1132,7 @@ class Interactive(Companion):
             self.motion.response = plan
             self.motion.linger = bool(not plan and valid and host.feedback == "ended")
         data = super().sample(dict(msg, control=cue if allowed else None))
-        if data.get("playback") or host.encoding:
+        if valid and host.can_interrupt():
             data["interruptible"] = host.operation
         data["preparing"] = bool(plan and plan.t < .08)
         if plan and host.qa:

@@ -292,7 +292,7 @@ async function main(){
       clearTimeout(watchdog);
       if (expiry) watchdog=setTimeout(()=>owner.stop('expired'),Math.max(0,expiry-Date.now()));
     };
-    let interrupted;
+    let interrupted, submitted, editedDuringChange;
     pet.onGrant=(p,row)=>{
       const a=owner.active, m=p.media;
       if(!a || !m || changing || !p.authorized || a.ended || a.failed) return;
@@ -304,8 +304,16 @@ async function main(){
         decision:!adopted?'rejected':previous===a.approved?'duplicate':'applied'});
     };
     window.control = async action => {
+      if(typeof action?.changed==='string'){
+        submitted=action.changed;
+        changing=false;
+        ++fence;
+        if(!submitted || !editedDuringChange)return;
+        action='edit';
+      }
       if(action==='edit'){
-        const op=owner.active?.id.operation||pet.response?.interruptible;
+        if(changing){editedDuringChange=true;return;}
+        const op=submitted||owner.active?.id.operation||pet.response?.interruptible;
         if(!op || op===interrupted || changing || done) return;
         interrupted=pet.barge=op;
         ++fence;
@@ -313,8 +321,11 @@ async function main(){
         await owner.stop('edit');
         return;
       }
-      if (action === 'changed') { changing=false; ++fence; return; }
-      if (action === 'changing') changing=true;
+      if (action === 'changing') {
+        changing=true;
+        editedDuringChange=false;
+        submitted=null;
+      }
       if (action === 'quit') done = true;
       if(action==='pause'||action==='resume'){
         if(owner.active?.started) await owner.pause(action==='pause');
@@ -336,6 +347,7 @@ async function main(){
       await pet.step(start);
       if(pet.response.until && now()>=pet.response.until)pet.response.authorized=false;
       const {audit,playback,authorized}=pet.response;
+      if(before===fence && !changing)submitted=null;
       clearTimeout(displayTimer);
       if (authorized) {
         const remaining=pet.response.until-now();
@@ -366,7 +378,7 @@ async function main(){
           void owner.load(media.id,until);
         }
       // Only the preparation handoff needs a closer approval sample.
-      const interval = authorized && (pet.response.preparing || pet.response.interruptible && !playback) ? 14 :
+      const interval = authorized && (pet.response.preparing || audit?.generating && !playback) ? 14 :
         (authorized || pet.response.preview || pet.response.pending ? 33 : 100);
       await delay(Math.max(1,interval-(now()-start)));
       return pet.response;
