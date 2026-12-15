@@ -253,7 +253,8 @@ function adjudicate(archive, targets, structured) {
     const speechAct = '再对照上一条 assistant 原话。分清提问、前提、断言和谁的感受。质疑不自证。只纠正无据的断言或前提，撤回断言不能断定相反结果。'
     return task + event + speechAct
       + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
-      + 'owner 填对方说没说，没问留空。self 填你自己的答复，没问且无错留空。'
+      + '用助手本人的视角。owner 仅在被问到时用第二人称答对方说过什么。self 用第一人称说明自己的话，没问且无错留空。不要把对方写成断言者。'
+      + '核实作品或比喻时直接说它是想象还是观察，勿复写被问的字或标题。'
       + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错只说多推了哪一步、哪一步未知，不回放原话或重新引述。两栏各自成句，说完整，别省掉否定或条件的对象。直接说判断，不重复核对经过。比喻、想象、个人感受无需当作亲眼所见或事实错误。'
   }
   return task + user + self
@@ -345,7 +346,11 @@ function instructions(archive, text, structured, guidance) {
       !/请|帮我|为什么|到底|我有说|你有说|建议|分析|翻译|打扰/u.test(text)) {
     const i = guidance?.anchor
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
-    return chat + evidence
+    // Only the reviewed worker buffers and projects these two acts.
+    const form = structured && guidance?.mode === 'feedback'
+      ? '只交一个 JSON 对象 {"voice":"","continuation":""}。voice 是你最想直接说的一句完整的话，表达此刻的感受或选择。continuation 可留空，或另写一两句想象、理由或好奇。两栏连读要像自然聊天，句末带标点。'
+      : ''
+    return chat + evidence + form
       + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
       + '用自己的话自然接住欣赏或分歧。把此刻的第一人称感受、偏好或好奇写成独立的一句，句号收住，不夹引语或对对方的解读。被问立场时只用第一句直接给现在的选择，不评价对方的选项，不回顾改变过程。若在分享，可另起一段说想象，别补现实细节。喜欢措辞未必赞同判断。对方说的“你”指你，回应时换回第一人称，别交换谁在欣赏谁。不检讨或例行追问。'
   }

@@ -610,7 +610,9 @@ test('native dispatch shares the review plan and sends no copied evidence in its
   const appreciation = '我喜欢你刚才说的“纸船”。'
   const reply = conversationInstructions(archive, appreciation, true, { mode: 'feedback', anchor: 0 })
   assert.match(reply, /turns\[0\]/)
-  assert.doesNotMatch(reply, /纸船|JSON/)
+  assert.doesNotMatch(reply, /纸船/)
+  assert.match(reply, /"voice":"","continuation":""/)
+  assert.doesNotMatch(conversationInstructions(archive, appreciation, false), /continuation/)
   const q = appreciation + '不过你刚才说寄完了吧？'
   const verify = conversationInstructions(archive, q, true,
     { mode: 'verify', targets: ['assistant'], feedback: true })

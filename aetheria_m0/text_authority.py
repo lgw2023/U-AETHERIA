@@ -248,9 +248,11 @@ def previous_delivery(store, scope, metadata, archive):
     if not snapshot or snapshot[0] != scope or HANDOFF_KEY not in snapshot[1]:
         return None
     # Only the verified text worker emits native message event 3. Local
-    # renderings have no event sequence. Older rewrites and JSON projections
-    # do not prove a shortening.
+    # renderings have no event sequence. Only verified speech fields
+    # qualify for a separate intact or shortened receipt.
     if row["native_seq"] == 3 and re.fullmatch("[a-f0-9]{32}", row["native_id"] or ""):
+        return "original"
+    if row["native_seq"] is None and re.fullmatch("review-intact-[a-f0-9]{32}", row["native_id"] or ""):
         return "original"
     if row["native_seq"] is None and re.fullmatch("review-short-[a-f0-9]{32}", row["native_id"] or ""):
         return "shortened"

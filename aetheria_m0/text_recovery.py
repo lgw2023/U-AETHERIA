@@ -333,15 +333,15 @@ def reviewed_terminal(outcome, sent):
         return outcome
     # validate_stream requires exactly one matching provider message.
     message, = outcome["messages"]
-    checked = review.apply(message["text"])
+    projection = review.project(message["text"])
+    checked = projection.text
     if checked == message["text"]:
         return outcome
     # A local rendering must not reuse the provider's native message ID.
-    # Mark only shorter plain sharing responses. Projecting a structured
-    # decision into text says nothing about whether speech was lost.
-    shortened = (review.guidance()["mode"] in ("share", "feedback")
-                 and len(checked) < len(message["text"]))
-    prefix = "review-short-" if shortened else "review-"
+    # An envelope is not speech. A receipt describes only its spoken
+    # fields. Malformed frames and non-speech decisions remain unknown.
+    prefix = ("review-short-" if projection.shortened else
+              "review-intact-" if projection.intact else "review-")
     return {**outcome, "messages": [{"messageId": prefix + new_id(), "text": checked}]}
 
 

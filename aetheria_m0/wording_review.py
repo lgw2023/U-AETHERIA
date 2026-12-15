@@ -1,6 +1,6 @@
 """Check a disputed utterance against the last projected turn, never the draft."""
 from dataclasses import dataclass, replace
-import json
+from .utterance import fields as decode_fields
 import re
 
 from .speech import outside_quotes, subjects
@@ -126,14 +126,8 @@ class WordingReview:
         """Project only answer fields. The evidence must match the last
         displayed message, not a similar sentence in an older turn.
         """
-        try:
-            pairs = json.loads(draft, object_pairs_hook=list)
-            fields = dict(pairs)
-        except (TypeError, ValueError, RecursionError):
-            return self.fallback()
-        if (len(pairs) != 4 or set(fields) != {'source', 'decision', 'owner', 'self'}
-                or not all(type(v) is str for v in fields.values())
-                or not self.previous or fields['source'] != self.previous):
+        fields = decode_fields(draft, {'source', 'decision', 'owner', 'self'})
+        if not fields or not self.previous or fields['source'] != self.previous:
             return self.fallback()
         decision = fields['decision']
         owner, reply = fields['owner'].strip(), fields['self'].strip()
@@ -169,6 +163,10 @@ class WordingReview:
             return self.fallback()
         pieces = {'user': owner, 'assistant': reply}
         for role, text in pieces.items():
+            # The field's speaker is fixed by the request. Do not let
+            # an explicit attribution transfer it to the other party.
+            if role == 'assistant' and text.startswith(('你', '对方')):
+                return self.fallback()
             first = _SPEAKER.match(text)
             if first and (first[1] == '我') != (role == 'assistant'):
                 return self.fallback()
@@ -195,7 +193,8 @@ class WordingReview:
                 # complete, explicitly attributed answer about the user.
                 actors = list(_SPEAKER.finditer(owner))
                 if (self.paired and owner.endswith(('。', '！', '!')) and not _QUOTED.search(owner)
-                        and actors and all(actor[1] == '你' for actor in actors)):
+                        and ((actors and all(actor[1] == '你' for actor in actors))
+                             or (not actors and owner.startswith('对方') and _SPEAKER.match('你' + owner[2:])))):
                     return owner
                 return self.fallback()
         return ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))

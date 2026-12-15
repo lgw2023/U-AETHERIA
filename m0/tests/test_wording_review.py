@@ -429,3 +429,34 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(project(denial), denial + '。' + owner)
         for altered in ('如果' + denial, denial + '才怪', denial.replace('听见了', '听见了“风”')):
             self.assertNotIn('听见', project(altered))
+
+    def test_projected_speech_is_independent_of_wire_size(self):
+        import json
+        p = plan_review('我喜欢你说的“半圆”。', {'turns': [turn('起个名吧。', '半圆。')]})
+        def project(voice, tail):
+            return p.project(json.dumps(dict(voice=voice, continuation=tail)))
+        v = '我有点开心。'
+        same = project(v, '我也喜欢这个停顿。')
+        self.assertTrue(same.intact)
+        self.assertFalse(same.shortened)
+        for tail in ['你一定很兴奋。', '我已经保存了。']:
+            r = project(v, tail)
+            self.assertEqual(r.text, v)
+            self.assertTrue(r.shortened)
+        self.assertNotIn('开心', project('如果你来了，', v).text)
+        self.assertNotIn('开心', project(v, '才怪。').text)
+
+    def test_wire_records_are_not_permissions_or_chat(self):
+        p = plan_review('我喜欢“晚潮”。', {'turns': [turn('起名。', '晚潮。')]})
+        for invalid in ['{"voice":"失效。","continuation":""', '{"voice":"失效。","voice":"","continuation":""}',
+                        '{"voice":"失效。","continuation":"","grant":true}', '["失效。"]',
+                        '{"voice":"失效。","continuation":null}', '{"voice":"失效。","continuation":"\\ud800"}']:
+            r = p.project(invalid)
+            self.assertEqual(r.text, '嗯。')
+            self.assertIsNone(r.spoken)
+
+    def test_self_decision_cannot_turn_into_a_claim_about_the_listener(self):
+        import json
+        p = plan_review('你刚才说画家收到了，对吗？', {'turns': [turn('画家确认了。', '画家收到了。')]})
+        raw = dict(source='画家收到了。', decision='stand', self='你确实作了断言。', owner='')
+        self.assertNotIn('你确实', p.apply(json.dumps(raw)))

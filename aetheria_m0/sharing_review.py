@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .speech import outside_quotes
+from .utterance import Projection, fields
 from .wording_review import (
     _ATTRIBUTED, _QUALIFIER, _QUOTED, _REPORT, approved_reference, conflicting_quote,
     feedback, resumed_sharing, supported,
@@ -557,6 +558,44 @@ class SharingReview:
                 or (self.single_quote and re.fullmatch(_WORDING + r'|[这那][句段]', choice[1]))):
             return voice
         return None
+
+    def project(self, draft):
+        """Keep speech separate from protocol data and independent of its elaboration.
+
+        Fields define composition, not trust. Each part and their joint
+        interpretation are subject to the same factual and scope checks.
+        A dependent continuation cannot outlive a rejected first act.
+        """
+        if not self.reacting or not any(c in draft for c in '{}[]`'):
+            return Projection(self.apply(draft), draft)
+        record = fields(draft, {'voice', 'continuation'})
+        if not record:
+            return Projection('嗯。')
+        voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
+        speech = voice + tail
+        if (not voice or len(speech) > 300 or any(c in speech for c in '{}[]`')
+                or any(x and not x.endswith(('。', '！', '？', '!', '?', '…')) for x in (voice, tail))
+                or any(not outside_quotes(x) for x in (voice, tail) if x)):
+            return Projection('嗯。')
+        if tail and (_QUALIFIER.match(tail) or _unsafe_frame(tail)):
+            return Projection('嗯。', speech)
+        first = self.apply(voice)
+        if first != voice or _STORAGE.search(voice):
+            # A safe extraction still needs the surrounding scope.
+            first = self._independent_voice(speech)
+            return Projection(first or '嗯。', speech)
+        if not tail:
+            return Projection(first, speech)
+        combined = self.apply(speech)
+        if combined == speech and not _STORAGE.search(tail) and self.apply(tail) == tail:
+            return Projection(speech, speech)
+        # Only a self-contained reaction can survive an unrelated loss.
+        if (not _QUALIFIER.search(tail) and not _unsafe_frame(tail)
+                and not _NEG.match(tail)
+                and not _QUALIFIER.search(voice)
+                and (combined.startswith(voice) or self._independent_voice(speech) == voice)):
+            return Projection(voice, speech)
+        return Projection('嗯。', speech)
 
     def apply(self, draft):
         # A deictic response is ambiguous if the draft has introduced

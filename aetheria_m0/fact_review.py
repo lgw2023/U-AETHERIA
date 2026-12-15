@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
+from .utterance import Projection
 from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, wording_review
 from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
@@ -132,7 +133,17 @@ class DeliveryReview:
         return dict(mode='other')
 
     def apply(self, draft):
+        return self.project(draft).text
+
+    def project(self, draft):
+        if isinstance(self.content, SharingReview):
+            result = self.content.project(draft)
+            return Projection(self._read_only(result.text), result.spoken)
         result = self.content.apply(draft) if self.content else draft
+        return Projection(self._read_only(result))
+
+    @staticmethod
+    def _read_only(result):
         # Chat generation has no write capability. A retrieval receipt
         # authorizes reading a version, never confirms a mutation.
         if not _STORAGE.search(result):

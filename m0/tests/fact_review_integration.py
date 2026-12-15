@@ -31,7 +31,8 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
         owner = (await request(root, 'owner'))['owner_id']
         # The supervisor allows three recoveries per host. Give the new
         # interrupted conversation its own profile and restart budget.
-        ops = ('reaction', 'feedback', 'duration', 'feedback_cold') if reactions else (
+        ops = ('reaction', 'feedback', 'duration', 'feedback_cold',
+               'voice_cold', 'voice_full', 'voice_after') if reactions else (
             'ordinary', 'review', 'preserve', 'cancel', 'cold',
             'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative',
             'restart', 'wording', 'wording_cold', 'reset')
@@ -76,6 +77,11 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
             elif op == 'duration':
                 q = '中间两天我没碰。我很喜欢你说的“打了个结”。'
                 draft = '你实际干活就一天。另外两天在休息——我记下了。你喜欢这个比喻就好。'
+            if op in ('voice_cold', 'voice_full', 'voice_after'):
+                q = {'voice_cold': '我挺喜欢“远行”。', 'voice_full': '我也喜欢“山风”。',
+                     'voice_after': '我喜欢“月亮”。'}[op]
+                draft = json.dumps(dict(voice='我有点开心。',
+                                        continuation='你一定很兴奋。' if op == 'voice_cold' else ''))
             gate, started = threading.Event(), threading.Event()
 
             def fragments():
@@ -115,7 +121,7 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
                     assert (await request(root, 'cancel', operation=op, **scope))['accepted']
                 elif op == 'reset':
                     await reset(root, Scope(owner, **scope), 'clear-context')
-                elif op in ('cold', 'restart', 'wording_cold', 'feedback_cold'):
+                elif op in ('cold', 'restart', 'wording_cold', 'feedback_cold', 'voice_cold'):
                     pid = (await request(root, 'status'))['core_pid']
                     os.kill(pid, signal.SIGSTOP)
                     try:
@@ -149,6 +155,15 @@ async def exercise(root, dsh, endpoint, *, reactions=False):
                     assert '推门' not in row['response'] and entries[0]['native_id'].startswith('review-')
                     if op == 'wording':
                         assert last['text'] == '后来呢？' and last['text'] in row['response']
+                elif op.startswith('voice_'):
+                    assert row['response'] == '我有点开心。'
+                    marker = 'review-short-' if op == 'voice_cold' else 'review-intact-'
+                    assert entries[0]['native_id'].startswith(marker)
+                    if op != 'voice_cold':
+                        expected = '系统缩短了' if op == 'voice_full' else '照原样发出'
+                        assert expected in system
+                        sent = endpoint.requests[-1]['messages'][0]['content'][0]['text']
+                        assert '一定很兴奋' not in sent and 'continuation' not in sent
                 elif op in ('reaction', 'feedback', 'feedback_cold', 'duration'):
                     assert row['response'] == {
                         'reaction': '我觉得像打了个结。', 'feedback': '“打了个结”这个说法你喜欢就好。',
