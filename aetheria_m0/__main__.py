@@ -40,6 +40,7 @@ def parser():
         start.add_argument("--perception-idle", type=int, default=30, help="preview idle threshold in seconds")
         start.add_argument("--perception-ttl", type=int, default=15000, help="preview observation lifetime in milliseconds")
         start.add_argument("--proactive-test-interval", type=int, help=argparse.SUPPRESS)
+        start.add_argument("--offline-dialogue", action="store_true", help=argparse.SUPPRESS)
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("perception-settings")
     commands.add_parser("perception-pause")
@@ -128,6 +129,8 @@ async def main(config):
                           "credential_present": bool(ref and os.environ.get(ref, "").strip())}, ensure_ascii=False))
         return
     if config.command in ("start", "_core"):
+        if config.offline_dialogue and config.adapter != "mock":
+            raise ProtocolError("offline_dialogue_requires_mock")
         if config.adapter == "live" and any((config.provider_port is not None, config.cognitive_context_preview,
                                              config.persona_context, config.social_context, config.fixture_faults,
                                              config.perception_preview, config.emotion_test_windows)):
@@ -139,6 +142,8 @@ async def main(config):
         ):
             raise ProtocolError("dsh_requires_node_bin_and_loopback_port")
         args = ["--adapter", config.adapter]
+        if config.offline_dialogue:
+            args.append("--offline-dialogue")
         if config.adapter in ("live", "dsh"):
             if not config.node or not config.dsh:
                 raise ProtocolError("dsh_requires_node_and_bin")

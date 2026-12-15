@@ -246,6 +246,9 @@ class Core:
 
     async def supervise_sessions(self):
         factory = DSHAdapter if self.config.adapter in ("dsh", "live") else MockAdapter
+        if self.config.adapter == "mock" and getattr(self.config, "offline_dialogue", False):
+            from .offline_dialogue import OfflineDialogue
+            factory = OfflineDialogue
         self.store.interrupted()
         queued_grant = None  # Pre-A7 and ordinary synthetic admissions have no live grant.
         if self.live:
