@@ -65,3 +65,11 @@ class ExpressionTests(unittest.TestCase):
             self.assertEqual(plan(text).topics, ('preference.drink',))
             for prefix in ('同事', '你', '妹妹', '只看本条。', '如果'):
                 self.assertNotIn('preference.drink', plan(prefix + text).topics)
+
+    def test_pair_is_indivisible(self):
+        p = plan_review('我喜欢“作伴”。给它们写句对白吧。',
+                        history('两只海鸟。', '你们作伴吧。'))
+        a, b = '“你想飞吗？”', '“我在把风留给你。”'
+        self.assertEqual(p.apply(speech(a, b)), a + b)
+        for bad in ('“我已经看见你了。”', '“我会保存你的画。”', '“你昨天回家了。”'):
+            self.assertNotIn(a, p.apply(speech(a, bad)))

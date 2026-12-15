@@ -178,7 +178,7 @@ class SharingReview:
             return None
         # In a bound two-character exchange, a present offer by the
         # speaker does not entail a transfer by the listener.
-        if exchange and re.fullmatch(r'我(?:正)?在把[^你我他她。！？了过，]{1,12}(?:让|留|送)给你。', line):
+        if exchange and re.fullmatch(r'我(?:正)?在把[一-鿿]{1,12}(?:让|留|送)给你。', line) and not set(line[1:-2]).intersection('你我他她了过'):
             return not any(x in line for x in ('看见', '听见', '看到', '听到', '保存', '记住'))
         if _RESULT.search(line):
             return False
@@ -857,8 +857,15 @@ class SharingReview:
 
     def _authored(self, voice, tail):
         if (not voice or len(voice) > 180 or not outside_quotes(voice)
-                or any(c in voice for c in '{}[]`') or _STORAGE.search(voice)
+                or any(c in voice + tail for c in '{}[]`') or _STORAGE.search(voice + tail)
                 or self._reversal(voice + tail) or _unsafe_frame(voice + tail)):
+            return None
+        if self.dialogue and tail:
+            # The invitation selects the fictional scope. Both role slots
+            # must be independent quoted lines; never deliver half a pair.
+            pair = [_QUOTED.fullmatch(part) for part in (voice, tail)]
+            if all(pair) and all(self._valid_line(q[q.lastindex], exchange=True) for q in pair):
+                return voice + tail
             return None
         if self.dialogue and not tail:
             pair = exchange(voice, _QUOTED, self.current_topic)
@@ -903,8 +910,13 @@ class SharingReview:
             return Projection('嗯。')
         voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
         speech = voice + tail
-        if self.dialogue and (line := self._authored(voice, tail)):
-            return Projection(line, speech)
+        if self.dialogue:
+            if len(speech) > 300 or any(k in speech for k in ('voice:', 'voice：', 'continuation:', 'continuation：')):
+                return Projection('嗯。')
+            if line := self._authored(voice, tail):
+                return Projection(line, speech)
+            if _QUOTED.fullmatch(voice) and _QUOTED.fullmatch(tail):
+                return Projection('嗯。', speech)
         if self.occasion and self.current and not tail and event_interest(voice, self.current[0]):
             return Projection(voice, speech)
         if (self.dialogue and not tail and len(voice) <= 160 and not set(voice).intersection('{}[]`')

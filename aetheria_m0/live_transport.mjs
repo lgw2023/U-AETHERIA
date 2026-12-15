@@ -397,7 +397,7 @@ function instructions(archive, text, structured, guidance) {
       !/请|帮我|为什么|到底|我有说|你有说|建议|分析|翻译|打扰/u.test(text)) {
     if (structured && guidance?.dialogue === true) {
       return chat + evidence
-        + '对方想接着创作。只给 JSON {"voice":"","continuation":""}。voice 写一句戏里角色直接说的台词，用中文双引号括起来，标点在引号内。从角色的视角写，称呼放在台词内，不夹叙述或现实判断。continuation 留空。'
+        + '对方想接着创作。只给 JSON {"voice":"","continuation":""}。voice 是戏里角色直接说的一句，continuation 可空或是另一角色接的一句。每栏只放台词本身，用中文双引号括起来，标点在引号内。不要角色名、冒号、旁白或现实判断。'
     }
     const i = guidance?.anchor
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
