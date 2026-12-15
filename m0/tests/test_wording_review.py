@@ -534,9 +534,9 @@ class DecisionTests(unittest.TestCase):
             p = plan_review(q, {'turns': [turn('选个颜色。', prior)]})
             return p.apply(json.dumps(dict(source=prior, decision='stand',
                                            self='我说“不刺眼”' + explanation, owner='你没说过怕光。')))
-        previous = '「茶白」。\n\n浅一些，看着也不刺眼。'
-        self.assertEqual(answer(previous), '我说“浅一些，看着也不刺眼”是在形容颜色。你没说过怕光。')
-        for bad in ('她说不刺眼。', '不刺眼吗？', '不刺眼。不刺眼。', '如果不刺眼。', '并不刺眼。',
+        previous = '「茶白」。\n\n浅一些，等你回来再看，也不刺眼。'
+        self.assertEqual(answer(previous), '我说“浅一些，等你回来再看，也不刺眼”是在形容颜色。你没说过怕光。')
+        for bad in ('她说不刺眼。', '你说不刺眼。', '不刺眼吗？', '不刺眼。不刺眼。', '如果不刺眼。', '并不刺眼。',
                     '不刺眼才怪。', '我没说不刺眼。', '不是不刺眼。', '不刺眼。其实不对。'):
             self.assertEqual(answer(bad), '你没说过怕光。')
         self.assertEqual(answer(previous, '所以你怕光。'), '你没说过怕光。')

@@ -222,7 +222,10 @@ class WordingReview:
         source = re.split(r'(?<=[。！？!?；;])', self.previous.rstrip('。！!'))[-1].strip()
         if (not self.previous.endswith(('。', '！', '!')) or not source.endswith(locator)
                 or len(source) > 64 or outside_quotes(source) != source
-                or _SCOPE.search(source[:-len(locator)]) or _QUALIFIER.search(source)
+                # The addressee can occur in the restored context. A
+                # reporting predicate still blocks nested attribution.
+                or _SCOPE.search(source[:-len(locator)].replace('你', ''))
+                or _SPEAKER.search(source) or _QUALIFIER.search(source)
                 or _UNCERTAIN.search(source) or not supported(source, self.previous, True)):
             return None
         return answer[:span.start() + 1] + source + answer[span.end() - 1:]
