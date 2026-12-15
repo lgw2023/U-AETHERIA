@@ -44,7 +44,7 @@ class OfflineMedia:
             self.pending = None
             self.binding = identity
             self.job = job = Job(self.writer, text, identity, self.pool)
-            job.times["confirmed_ns"] = self.confirmed
+            job.times.update(confirmed_ns=self.confirmed, accepted=self.accepted)
         elif (now >= self.until or job.identity != identity or not isinstance(request, dict)
               or request.get("job") != job.key or request.get("offset") != job.offset
               or request.get("phase") != "generate"):
@@ -79,8 +79,13 @@ class OfflineMedia:
         self.discard()
         self.confirmed = None
         self.pending = operation
+        self.accepted = monotonic_ns()
+        if self.writer and os.getenv("QG_READY") == "1":
+            self.pool.prepare(self.writer)
 
     def retire(self, surface, generation):
+        if not self.job and not self.grant:
+            self.pool.close()
         if self.binding and self.binding[:2] == (surface, generation):
             self.discard()
             self.pool.close()

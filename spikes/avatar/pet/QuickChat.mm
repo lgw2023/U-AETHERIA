@@ -1532,6 +1532,9 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)send:(id)sender {
+#ifdef QG_R30
+    [self endAttention:nil];
+#endif
     CHAT_SPAN(@"send:");
     if (_busy || !_online || _input.hasMarkedText || !_input.string.length) return;
     if (!_sendID && [_route[@"status"] isEqual:@"unconfigured"]) {
@@ -1684,6 +1687,11 @@ static NSString *failure(NSString *code) {
         [_send performClick:nil];
         [_input insertText:@"你" replacementRange:NSMakeRange(NSNotFound,0)];
         [_input insertNewline:nil];
+#ifdef QG_R30
+    } else if ([action isEqual:@"blur"]) {
+        [_window makeFirstResponder:nil];
+        [self endAttention:nil];
+#endif
     } else if ([action isEqual:@"input"]) {
         [_window makeFirstResponder:_input];
         [_input selectAll:nil];

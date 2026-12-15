@@ -58,3 +58,34 @@ while key := r.read(16):
             self.assertIsNot(c.process, b.process)
             pool.close()
             await pool.reaping
+
+    async def test_silent_start_and_epoch(self):
+        with TemporaryDirectory() as d:
+            path = Path(d) / "ready"
+            path.write_text("""#!/usr/bin/python3
+import sys
+sys.stdout.buffer.write(b'RD36')
+sys.stdout.flush()
+if sys.stdin.buffer.read(1):
+    sys.exit(9)
+""")
+            path.chmod(0o700)
+            pool = Writer()
+            pool.prepare(str(path))
+            task = pool.preparing
+            pool.prepare(str(path))
+            self.assertIs(task, pool.preparing)
+            await task
+            self.assertLess(pool.stats["created"], pool.stats["ready"])
+            p = pool.child
+            await asyncio.sleep(.05)
+            self.assertIsNone(p.returncode)
+            pool.close()
+            await pool.reaping
+            pool.prepare(str(path))
+            await asyncio.sleep(0)
+            pool.close()
+            await pool.preparing
+            if pool.reaping:
+                await pool.reaping
+            self.assertIsNone(pool.child)

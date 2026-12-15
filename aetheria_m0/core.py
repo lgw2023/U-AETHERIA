@@ -1135,6 +1135,10 @@ async def run(config):
         except Rejected:
             diagnostic("unsupported_version")
             return
+        if config.adapter == "mock" and getattr(config, "offline_dialogue", False):
+            # Limit sync stalls in the disposable companion database.
+            store.db.execute("PRAGMA journal_mode=WAL")
+            store.db.execute("PRAGMA synchronous=NORMAL")
         core = Core(config, store)
         memory_api.configure_handoff(core.settings.scope, discovery)
         core.proactive.boot()
@@ -1168,6 +1172,8 @@ async def run(config):
             core.media.pool.close()
             if core.media.draining:
                 await core.media.draining
+            if core.media.pool.preparing:
+                await core.media.pool.preparing
             if core.media.pool.reaping:
                 await core.media.pool.reaping
             await core.assisted.stop()
