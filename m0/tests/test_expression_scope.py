@@ -1,0 +1,67 @@
+"""Frozen local contrasts. Each stimulus authorizes only its own act."""
+import json
+import unittest
+
+from aetheria_m0.fact_review import plan_review
+from aetheria_m0.memory_relevance import LocalKeywordQuery
+
+
+def history(question, answer):
+    return dict(turns=[dict(entries=[dict(role='user', text=question),
+                                    dict(role='assistant', text=answer)])])
+
+
+def speech(voice, continuation=''):
+    return json.dumps(dict(voice=voice, continuation=continuation))
+
+
+class ExpressionTests(unittest.TestCase):
+    def test_negation_scope_and_goal(self):
+        p = plan_review('我喜欢“星星”。你觉得灯亮了，是联想还是我开了灯？我有这么说过吗？',
+                        history('给纸灯起个名字。', '我想叫它“星星”。'))
+        self.assertEqual(p.guidance()['targets'], ['assistant', 'user'])
+        v = '我听着挺高兴的。'
+        attr = '你没说过开灯。'
+        def send(body, voice=v):
+            return p.apply(json.dumps(dict(voice=voice, reference=p.guidance()['reference'],
+                                           decision='stand', self=body, owner=attr)))
+        line = '这是我的想象，并不表示灯亮了。'
+        self.assertEqual(send(line), v + line + attr)
+        for body in ('并不表示我高兴。', '如果你喜欢。', '上句是反话。', '其实不高兴。'):
+            self.assertNotIn(v, send(body))
+        for reaction in ('我听见开灯了。', '我会保存这个名字。', '你也高兴。'):
+            self.assertNotIn(reaction, send(line, reaction))
+
+    def test_character_and_observer(self):
+        p = plan_review('我喜欢“拜访”。给两只纸鹤写句对白吧。',
+                        history('两只纸鹤在窗前。', '小白去拜访小青。'))
+        for line in ('“小青，你也想飞吗？”', '一只问“你想飞吗？”，另一只答“我在把云留给你。”'):
+            for raw in (line, speech(line)):
+                self.assertIn('你', p.apply(raw))
+        for line in ('“小青，你已经飞走了？”', '“小青，你也看见他了？”',
+                     '一只问“你想飞吗？”，另一只答“我已经保存了。”',
+                     '一只问“你想飞吗？”，另一只答“我听见你。”我收回。'):
+            self.assertEqual(p.apply(speech(line)), '嗯。')
+
+    def test_independent_evaluation(self):
+        p = plan_review('我觉得第一只纸鹤有点冒失。', dict(turns=[]))
+        opening = '我有点被这个说法说服了'
+        self.assertEqual(p.apply(speech(opening + '，你肯定看见它飞过。')), opening + '。')
+        for tail in ('才怪。', '如果你真的去过。', '那是反话。'):
+            self.assertNotEqual(p.apply(speech(opening + '，' + tail)), opening + '。')
+
+    def test_only_grounded_question(self):
+        p = plan_review('春天那次花展，我后来没去，因为临时要出差。', dict(turns=[]))
+        q = '我好奇那次花展会是什么样子'
+        self.assertEqual(p.apply(speech(q)), q)
+        for other in ('我好奇那次车展会是什么样子', '我好奇你到车站时是什么样子'):
+            self.assertNotEqual(p.apply(speech(other)), other)
+        p = plan_review('那场花展，我后来为什么没去？', dict(turns=[]))
+        self.assertEqual(p.apply('我没听你说过。你指的是哪次花展？'), '你指的是哪次花展？')
+
+    def test_no_owner_or_time_transfer(self):
+        plan = LocalKeywordQuery().plan
+        for text in ('目前挑饮料该按哪种口味？', '可以把更正前的饮料当作目前的偏好吗？'):
+            self.assertEqual(plan(text).topics, ('preference.drink',))
+            for prefix in ('同事', '你', '妹妹', '只看本条。', '如果'):
+                self.assertNotIn('preference.drink', plan(prefix + text).topics)

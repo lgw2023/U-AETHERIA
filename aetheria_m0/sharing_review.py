@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .expression import addresses_character, dialogue_parts, event_interest, event_response
+from .expression import addresses_character, dialogue_parts, event_interest, event_response, exchange, stance
 from .meaning import _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
 from .progress_event import MOTIVE, ABSENCE
@@ -166,17 +166,27 @@ class SharingReview:
             return None
         return ''.join(q[0] for q in parts)
 
-    def _valid_line(self, line):
+    def _valid_line(self, line, *, exchange=False):
         if not line:
             return None
         if (not 1 < len(line) <= 64 or not line.endswith(('。', '！', '？', '!', '?'))
                 or outside_quotes(line) != line
                 or any(check.search(line) for check in
-                       (_STORAGE, _PAST, _REPORT, _HABIT, _CAUSE, _RESULT, _DURATION))
+                       (_STORAGE, _PAST, _REPORT, _HABIT, _CAUSE, _DURATION))
                 or any(word in line for word in ('亲眼', '亲耳', '昨天', '刚才', '已经', '肯定', '一定'))
                 or (_FEELING.search(line) and '你' in line)):
             return None
+        # In a bound two-character exchange, a present offer by the
+        # speaker does not entail a transfer by the listener.
+        if exchange and re.fullmatch(r'我(?:正)?在把[^你我他她。！？了过，]{1,12}(?:让|留|送)给你。', line):
+            return not any(x in line for x in ('看见', '听见', '看到', '听到', '保存', '记住'))
+        if _RESULT.search(line):
+            return False
         for sentence in _END.findall(line):
+            if (exchange and sentence.startswith(('你怎么', '你想', '你愿意')) and sentence.endswith(('？', '?'))
+                    and sentence[:-1].isalpha() and not set(sentence[1:]).intersection('你我他她了过')
+                    and not _DETAIL.search(sentence)):
+                continue
             if any(addresses_character(sentence, source) for source in self.scene):
                 if (_DETAIL.search(sentence.partition('，')[0]) or _PAST.search(sentence)
                         or any(w in sentence for w in ('看见', '看到', '听见', '听到', '记得'))):
@@ -845,6 +855,22 @@ class SharingReview:
                 and not _NEG.match(consequent) and not _FEELING.search(consequent)
                 and consequent.endswith(('？', '?', '吧。')))
 
+    def _authored(self, voice, tail):
+        if (not voice or len(voice) > 180 or not outside_quotes(voice)
+                or any(c in voice for c in '{}[]`') or _STORAGE.search(voice)
+                or self._reversal(voice + tail) or _unsafe_frame(voice + tail)):
+            return None
+        if self.dialogue and not tail:
+            pair = exchange(voice, _QUOTED, self.current_topic)
+            if pair and all(self._valid_line(a.text[1:-1], exchange=True) for a in pair):
+                return '\n'.join(a.text for a in pair)
+        if (not self.reacting and not _QUALIFIER.search(outside_quotes(voice + tail))
+                and not _NEG.match(voice.partition('，')[2]) and not _NEG.match(tail)
+                and not _CAUSE.search(outside_quotes(voice + tail))
+                and (act := stance(voice, tail, self.current_topic))):
+            return act.text
+        return None
+
     def project(self, draft):
         """Keep speech separate from protocol data and independent of its elaboration.
 
@@ -859,6 +885,8 @@ class SharingReview:
             opening, sep, tail = draft.strip().partition('。')
             if sep and tail.strip() and self._reversal(tail.strip()):
                 return Projection('嗯。', draft)
+            if self.dialogue and (line := self._authored(draft, '')):
+                return Projection(line, draft)
             if self.dialogue and _QUOTED.match(draft):
                 return Projection(self._line(draft, '') or '嗯。', draft)
             if not self.reacting:
@@ -875,6 +903,8 @@ class SharingReview:
             return Projection('嗯。')
         voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
         speech = voice + tail
+        if self.dialogue and (line := self._authored(voice, tail)):
+            return Projection(line, speech)
         if self.occasion and self.current and not tail and event_interest(voice, self.current[0]):
             return Projection(voice, speech)
         if (self.dialogue and not tail and len(voice) <= 160 and not set(voice).intersection('{}[]`')
@@ -909,6 +939,8 @@ class SharingReview:
                 first = self.apply(voice)
                 if first == '嗯。' and (attitude := self._curiosity(voice, tail)):
                     first = attitude
+                if first == '嗯。':
+                    first = self._authored(voice, tail) or first
                 return Projection(first, speech)
             if not tail:
                 return Projection(self.apply(voice), speech)
@@ -1085,4 +1117,4 @@ def sharing_review(text, archive):
         if _REPAIR.search(line):
             break
     return SharingReview(tuple(_parts(text)), () if _REPAIR.search(text) else tuple(evidence),
-                         personal=tuple(_personal_actions(latest)), last_reply=last_reply)
+                         personal=tuple(_personal_actions(latest)), last_reply=last_reply, current_topic=text)

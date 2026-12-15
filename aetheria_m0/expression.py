@@ -103,7 +103,7 @@ def addresses_character(sentence, prior):
             or not question.endswith(('？', '?')) or not question[1:-1].isalpha()
             or set(question[1:]).intersection('你我他她了过') or not question[1:-1]):
         return False
-    return question[1:].startswith(('是', '也是', '能', '会', '愿意', '想'))
+    return question[1:].removeprefix('也').startswith(('是', '能', '会', '愿意', '想'))
 
 
 def event_response(draft, occasion, goal):
@@ -134,3 +134,47 @@ def event_response(draft, occasion, goal):
                 season and rest == '就留在那个' + season + '了'):
             return Act(body + stop, 'user', topic, 'absence', occasion)
     return None
+
+
+def exchange(text, quote, invitation):
+    """Read a pair of attributed turns as a single creative unit.
+    Both speakers must be parallel count phrases in the requested cast.
+    Neither the outer narration nor a lone answer is deliverable.
+    """
+    spans = list(quote.finditer(text))
+    if len(spans) != 2 or not outside_quotes(text):
+        return ()
+    first, second = spans
+    lead = text[:first.start()].rstrip('：:')
+    bridge = text[first.end():second.start()].strip('，,：:')
+    if not lead.endswith(('问', '说')) or not bridge.endswith(('答', '说', '回')):
+        return ()
+    speaker = lead.split('：')[-1][:-1]
+    if (len(speaker) != 2 or not speaker.startswith('一') or not speaker.isalpha()
+            or bridge[:-1] != '另' + speaker or '两' + speaker[1] not in invitation
+            or text[second.end():] not in ('', '。')):
+        return ()
+    prefix = lead[:-len(speaker)-1]
+    if prefix:
+        label = prefix.removesuffix('我这样写：')
+        if label == prefix or not label or label not in invitation:
+            return ()
+    return tuple(Act(m[0], who, to, 'dialogue', invitation)
+                 for m, who, to in ((first, speaker, bridge[:-1]), (second, bridge[:-1], speaker)))
+
+
+def stance(voice, tail, statement):
+    """A response to an explicitly offered viewpoint. Do not treat an
+    embedded interpretation as a premise or deliver its quotation.
+    """
+    first, comma, rest = voice.partition('，')
+    if not comma or not rest or not statement.startswith(('我觉得', '我认为', '我倒觉得')):
+        return None
+    predicate = first.removeprefix('我').removeprefix('现在').removeprefix('有点')
+    if not first.startswith('我') or predicate not in (
+            '被这个说法说服了', '被你说服了', '同意这个说法', '喜欢这个角度',
+            '不同意这个说法', '喜欢这个说法', '不太认同', '改变主意了'):
+        return None
+    if not outside_quotes(rest) or not outside_quotes(statement):
+        return None
+    return Act(first + '。', 'assistant', 'viewpoint', 'opinion', statement)
