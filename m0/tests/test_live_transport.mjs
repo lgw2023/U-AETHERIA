@@ -660,3 +660,8 @@ test('a disputed interpretation retains its speaker across the clause boundary',
   assert.deepEqual(speechSubjects('你刚才说蓝色，是在说我穿了蓝色吗？我说过我穿什么吗？'), ['assistant', 'user'])
   assert.deepEqual(speechSubjects('你刚才说蓝色，可我说过我穿什么吗？'), ['user'])
 })
+
+test('a focused speaker in the tail overrides the prior topic', async () => {
+  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
+  assert.deepEqual(speechSubjects('你刚才说那里有桥，是我有提到桥吗？'), ['user'])
+})

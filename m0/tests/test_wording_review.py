@@ -380,3 +380,21 @@ class DecisionTests(unittest.TestCase):
             self.assertEqual(p.apply(choice + mirrored), choice)
             self.assertFalse(p.content._copied_roles('我' + action.replace('我', '你') + '。'))
             self.assertFalse(p.content._copied_roles('“你' + action + '”。'))
+
+    def test_embedded_predicate_overrides_the_leading_topic(self):
+        p = plan_review('你刚才说那里有桥，是我有提到桥吗？', {'turns': [turn('河岸。', '那里有桥。')]})
+        self.assertEqual(p.guidance()['targets'], ['user'])
+        self.assertEqual(p.apply('你没提过桥。这是我多推了一步。'), '你没提过桥。这是我多推了一步。')
+
+    def test_modal_mention_must_not_quote_an_unqualified_outcome(self):
+        import json
+        text = '我没有断言已经到站，原话用“或许”表示只是推测。'
+        for prior, ok in [('列车或许已经到站了。', True), ('列车已经到站了。', False),
+                          ('列车也许已经到站了。', False), ('他说列车或许已经到站了。', False)]:
+            p = plan_review('你刚才说列车已经到站了，对吗？', {'turns': [turn('我在等车。', prior)]})
+            def project(answer):
+                return p.apply(json.dumps(dict(source=prior, decision='stand', owner='', self=answer)))
+            self.assertEqual(project(text) == text, ok)
+            for fragment in ('已经到站', '或许已经到站'):
+                altered = text.replace('或许', fragment)
+                self.assertNotEqual(project(altered), altered)

@@ -181,7 +181,10 @@ class WordingReview:
         if reply:
             agent = replace(self, targets=('assistant',))
             if _QUOTED.search(reply):
-                reply = agent._restore_source(reply) if decision == 'revise' else None
+                if decision == 'revise':
+                    reply = agent._restore_source(reply)
+                elif decision != 'stand' or not agent._mentions_modality(reply):
+                    reply = None
             if (reply and self._complete(reply)
                     and agent._verify(reply, correction=reply if decision == 'revise' else '') == reply):
                 pieces['assistant'] = reply
@@ -194,6 +197,29 @@ class WordingReview:
                     return owner
                 return self.fallback()
         return ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))
+
+    def _mentions_modality(self, answer):
+        """A cited uncertainty marker can itself be the object of a
+        speech check. It cannot license a fragment of the proposition.
+        """
+        quotes = list(_QUOTED.finditer(answer))
+        if not self.paired or len(quotes) != 1:
+            return False
+        quote, = quotes
+        marker = quote[quote.lastindex]
+        source = self.previous.rstrip('。！!')
+        if (marker not in ('也许', '可能', '或许', '大概', '似乎', '好像')
+                or source.count(marker) != 1 or _BOUNDARY.search(source)
+                or outside_quotes(source) != source or _QUALIFIER.search(source)
+                or _SCOPE.search(source.replace(marker, ''))):
+            return False
+        # Mention, not quotation of the outcome. Keep the denial of
+        # certainty attached to the marker, never infer actual receipt.
+        before, after = answer[:quote.start()], answer[quote.end():]
+        return (before.startswith(('我没有断言', '我没断言', '没有断言'))
+                and before.endswith(('用', '用了', '有')) and not _BOUNDARY.search(after.rstrip('。！!'))
+                and not _NEGATED_REPORT.search(after.replace('不确定', '')) and not _QUALIFIER.search(answer)
+                and any(word in after for word in ('推测', '猜测', '不确定')))
 
     def _denied_topic(self, answer):
         """A quoted proposition under denial is mentioned, not attributed.

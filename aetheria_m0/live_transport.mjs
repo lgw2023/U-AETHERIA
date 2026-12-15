@@ -192,8 +192,10 @@ export function speechSubjects(text) {
     const tail = clauses.at(-1)
     let match = predicate.exec(tail)
     if (!match && clauses.length > 1 && new RegExp(speech.interpretation, 'u').test(tail)) {
+      const focused = predicate.exec(tail.replace(/^是/u, ''))
+      if (focused?.index === 0) match = focused
       const lead = predicate.exec(clauses.at(-2))
-      if (lead?.index === 0 && lead[1] === '你') match = lead
+      if (!match && lead?.index === 0 && lead[1] === '你') match = lead
     }
     if (match) roles.push(speech.subject[match[1]])
     else if (implicit.test(tail)) roles.push('unknown')
