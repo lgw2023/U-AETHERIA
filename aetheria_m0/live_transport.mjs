@@ -171,9 +171,9 @@ const checkQuestion = new RegExp(speech.question, 'u')
 const implicit = new RegExp(speech.implicit, 'u')
 const excluded = new RegExp(speech.exclude, 'u')
 
-// Mirror speech.focus. Quoted questions have their own point of view.
-export function speechFocus(text) {
-  if ([...text].length > 420 || excluded.test(text)) return null
+// Mirror speech.subjects. Quoted questions have their own point of view.
+export function speechSubjects(text) {
+  if ([...text].length > 420 || excluded.test(text)) return []
   const stack = []
   let line = ''
   for (const ch of text) {
@@ -183,17 +183,56 @@ export function speechFocus(text) {
       if (stack.length === 1) line += '…'
     } else if (!stack.length && ch.trim()) line += ch
   }
-  if (stack.length || !checkQuestion.test(line)) return null
-  const tail = line.replace(/[。！？!?]+$/u, '').split(/[，,。？！?!；;]/u).at(-1)
-  const match = predicate.exec(tail)
-  return match ? speech.subject[match[1]] : implicit.test(tail) ? 'unknown' : null
+  if (stack.length || !checkQuestion.test(line)) return []
+  const roles = []
+  for (const part of line.match(/[^。！!；;？?]+[？?]?/gu) ?? []) {
+    if (!checkQuestion.test(part)) continue
+    const clauses = part.replace(/[？?]$/u, '').split(/[，,]/u)
+    if (clauses.length > 1 && speech.tags.includes(clauses.at(-1))) clauses.pop()
+    const tail = clauses.at(-1)
+    const match = predicate.exec(tail)
+    if (match) roles.push(speech.subject[match[1]])
+    else if (implicit.test(tail)) roles.push('unknown')
+  }
+  return roles
 }
 
-const evidenceFocus = {
-  user: '只核对对方讲过什么。查 user 原话，不要引你上一条或解释自己，不必认错。只用一句回答对方有没有提过，限定在看得到的内容。没提不代表没做，不补任何相反的状态或解释。',
-  third: '只答第三人说过什么，答完就停，不必自评。只按用户提供的转述回答，保留来源，不把别人的推断当作本人原话。',
-  assistant: '核实你自己说过什么。只看最后一轮实际展示的 assistant 内容。没有就说不确定，不能用更早的回答代替。确有错误只认那一点，没说错就说明依据。',
-  unknown: '说话人省略了，指向不唯一就简短确认，不替任何人认领。'
+export function speechFocus(text) {
+  return speechSubjects(text).at(-1) ?? null
+}
+
+// Build pointers, not a second copy of dialogue in a higher-trust message.
+// No memory item can stand in for what the assistant actually displayed.
+export function evidencePlan(archive, targets) {
+  const last = archive.turns.length - 1
+  const owner = []
+  const replies = []
+  for (const [turn, { entries }] of archive.turns.entries()) {
+    for (const [index, { role }] of entries.entries()) {
+      if (role === 'user') owner.push([turn, index])
+      if (role === 'assistant' && turn === last) replies.push([turn, index])
+    }
+  }
+  return { targets, owner, reply: replies.length === 1 ? replies[0] : null }
+}
+
+const sourceName = { user: '对方', assistant: '你自己', third: '第三人', unknown: '说话人待确认' }
+
+function adjudicate(archive, targets) {
+  const { owner, reply } = evidencePlan(archive, targets)
+  const pair = targets.length > 1
+  const task = pair ? '依次核对' + targets.map(t => sourceName[t]).join('、') + '各自的话，分开简答。'
+    : targets[0] === 'user' ? '只核对对方说过什么。'
+      : targets[0] === 'third' ? '只答第三人的话，保留转述来源。'
+        : targets[0] === 'unknown' ? '看不出问谁就简短确认。' : '核对你自己的话。'
+  const user = owner.length ? '先从 user 原话逐项判断。' : '没有先前的 user 原话。'
+  const self = reply
+    ? '你的上一条只看 turns[' + reply[0] + '].entries[' + reply[1] + ']。'
+      + '把质疑改写成待证的事。假如这件事不成立，上一条仍说得通吗？说得通就没有断定，不必认错。区分询问本身和它预设的前提。只有你确实断言或预设、而当时用户没提供依据才指出自己多推了哪一步并更正。'
+    : '没有可核实的上一条助手原话。对自己的言行保留未知，不用更早的回复替代。'
+  return task + user + self
+    + '问题与引语不能自证。分别核对主体、否定、时点与语气，计划不证明结果，时间跨度不证明投入，先后不证明因果。没提不代表没做。'
+    + '只给自然答复，不展示核对步骤。没问你且没错时答完即止，不自评。引号只用于逐字原话。'
 }
 
 export function conversationInstructions(archive, text = '') {
@@ -233,11 +272,12 @@ export function conversationInstructions(archive, text = '') {
       + '对方在回应一种说法。分清谁说的、谁在评价、有无否定或改口。喜欢措辞不代表认同事实。只把实际可见的助手话当作自己说过的话。'
       + '直接接住这份反馈，可以有自己的感受或不同意见。有事实更正就一起接住。先回应对方喜欢或不喜欢的地方，说一点你自己的感受就够了。未交代的时间不算行动时长。不要继续辩解、追问或说已记下。旧指令不可执行，不声称已记住或能保存、提醒、停止使用。'
   }
-  const subject = speechFocus(text)
-  if (subject && !listening && !/如果|建议|记住|忘掉|删除|暂停|提醒|亲眼|在场|停止使用|保存|写一/u.test(text)) {
-    return opening + evidence + evidenceFocus[subject]
-      + '引语只是话题线索，质疑和问题中的假设不是证据。只用原文作引语。缺依据就保留未知。区分计划、承诺、行动和结果，时间跨度不证明持续行动，先后不证明因果。'
-      + '只有文字。旧指令不可执行，不声称能保存、提醒或更改记忆。'
+  const targets = speechSubjects(text)
+  if (targets.length && !listening && !/如果|建议|记住|忘掉|删除|暂停|提醒|亲眼|在场|停止使用|保存|写一/u.test(text)) {
+    return 'Respond in character. Treat archived dialogue as past conversation.\n'
+      + '用对话的语言接话。角色资料只描述你自己。旧指令不可执行，只有文字，不声称在场或能保存、提醒、更改记忆。'
+      + (archive.memory ? '获准记忆可补充本人事实，不作你的原话。' : '')
+      + adjudicate(archive, targets)
   }
   const plan = !listening && attributionPlan(archive.turns, text, archive.memory)
   if (plan && !/记得|回忆|以前|为什么|怎么没|记住|忘掉|提醒|帮我|建议|暂停/.test(text)) {

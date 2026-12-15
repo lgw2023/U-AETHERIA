@@ -190,3 +190,15 @@ class SpeechFocusTests(unittest.TestCase):
         p = plan_review('后来我又去了那家面馆，这次我进去了。', {})
         self.assertEqual(p.apply('进去之后感觉怎么样？'), '进去之后感觉怎么样？')
         self.assertNotEqual(p.apply('坐下之后感觉怎么样？'), '坐下之后感觉怎么样？')
+
+    def test_two_independent_speech_checks(self):
+        from aetheria_m0.speech import subjects
+        question = '你刚才说过我报名了吗？我有提过报名吗？'
+        self.assertEqual(subjects(question), ('assistant', 'user'))
+        reply = '我没说过。你也没提过。'
+        plan = plan_review(question, {'turns': [turn('明天再看。', '嗯。')]})
+        self.assertEqual(plan.apply(reply), reply)
+        for fragment in ('我没说过。', '你没提过。', '我说了“报名了”。你没提过。'):
+            self.assertNotEqual(plan.apply(fragment), fragment)
+        missing = plan_review(question, {'turns': [turn('先问问。', '嗯。'), turn('明天再看。')]})
+        self.assertNotEqual(missing.apply(reply), reply)

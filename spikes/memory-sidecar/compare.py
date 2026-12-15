@@ -39,6 +39,7 @@ from relevance import select
 from reserved import reserved
 from transfer import transfer
 from contrast import contrast
+from descriptive import descriptive
 from aetheria_m0.cognitive import LiveMemoryContextRequest, LiveMemoryBudgetProfile, ProviderRecipient
 from aetheria_m0.memory import VISIBILITY, digest
 from aetheria_m0.memory_relevance import current_only, MAX_ELIGIBLE
@@ -280,6 +281,9 @@ class Comparison(fixture.LocalDiscoveryTests):
 
 
 class ReservedComparison(Comparison):
+    async def test_descriptive(self):
+        await descriptive(self)
+
     async def test_contrast(self):
         await contrast(self)
 
@@ -293,12 +297,13 @@ class ReservedComparison(Comparison):
 
     def grant(self, prefix="api_", maximum=3):
         # Bind the simulated grant to each library's source count.
-        return super().grant(prefix, maximum={'test_transfer': 4, 'test_contrast': 5}.get(self._testMethodName, 8))
+        return super().grant(prefix, maximum={'test_transfer': 4, 'test_contrast': 5, 'test_descriptive': 6}.get(self._testMethodName, 8))
 
 suite = unittest.TestSuite(Comparison(n) for n in ('test_compare', 'test_phases'))
 suite.addTest(ReservedComparison('test_reserved'))
 suite.addTest(ReservedComparison('test_transfer'))
 suite.addTest(ReservedComparison('test_contrast'))
+suite.addTest(ReservedComparison('test_descriptive'))
 require(unittest.TextTestRunner().run(suite).wasSuccessful() and not blocked)
 print(json.dumps(dict(import_encoder_ms=cold, index_init_ms=setup, build_ms=build, rows=results, embeddings=encoder.calls,
                       peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, network=blocked),

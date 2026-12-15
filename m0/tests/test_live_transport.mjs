@@ -564,3 +564,18 @@ test('embedded speech checks use the outer speaker and ignore quoted questions',
   assert.equal(speechFocus('你说这是谁送的？'), null)
   assert.equal(speechFocus('他们问“我有说过吗？”'), null)
 })
+
+test('independent evidence for each outer question, no borrowing across gaps', async () => {
+  const { speechSubjects, evidencePlan } = await import('../../aetheria_m0/live_transport.mjs')
+  const targets = speechSubjects('你刚才说了什么？我提到过时间吗？')
+  assert.deepEqual(targets, ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('你说「我说过吗？」。他有提过日期吗？'), ['third'])
+  assert.deepEqual(speechSubjects('你刚才说已经到了，对吗？'), ['assistant'])
+  const archive = { turns: [{ entries: [{ role: 'assistant', text: '上次的回答' }] },
+    { entries: [{ role: 'user', text: '这次的提问' }] }], memory: [{ content: '上次的回答' }] }
+  assert.deepEqual(evidencePlan(archive, targets), { targets, owner: [[1, 0]], reply: null })
+  const prompt = conversationInstructions(archive, '你刚才说了什么？我提到过时间吗？')
+  assert.doesNotMatch(prompt, /上次的回答|这次的提问/)
+  archive.turns[1].entries.push({ role: 'assistant', text: '刚才的回答' })
+  assert.deepEqual(evidencePlan(archive, targets).reply, [1, 1])
+})

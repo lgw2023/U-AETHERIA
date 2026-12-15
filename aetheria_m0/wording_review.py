@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .speech import focus
+from .speech import subjects
 
 
 _CHALLENGE = re.compile(
@@ -71,12 +71,12 @@ def resumed_sharing(text):
 
 
 _SPEAKER = re.compile(
-    r'(?:^|[，,。！？；;])([你我他她])(?:刚才|刚刚|上一?[轮句条]|当时)?(?:确实|真的|只|只是|并)?'
-    r'(?:没(?:有)?|不曾|有)?(?:这么|这样)?(?:说|讲|提到|写)(?!错)')
+    r'(?:^|[，,。！？；;])([你我他她])(?:刚才|刚刚|上一?[轮句条]|当时)?(?:确实|真的|只|只是|并|也)?'
+    r'(?:没(?:有)?|不曾|有)?(?:这么|这样)?(?:说|讲|提(?:到)?|写)(?!错)')
 
 
 def disputed(text):
-    return (len(text) <= 420 and not resumed_sharing(text) and bool(_CHALLENGE.search(text) or focus(text))
+    return (len(text) <= 420 and not resumed_sharing(text) and bool(_CHALLENGE.search(text) or subjects(text))
             and not re.search(r'帮我|翻译|写一段|假如|假设', text)
             and ('我没说' not in text or bool(re.search(r'[？?]|你(?:刚才|上句)', text))))
 
@@ -86,7 +86,11 @@ class WordingReview:
     previous: str
     owner: tuple[str, ...]
     question: str
-    subject: str | None
+    targets: tuple[str, ...]
+
+    @property
+    def subject(self):
+        return self.targets[0] if len(set(self.targets)) == 1 else None
 
     def _answer_before_implication(self, draft):
         # Keep a standalone answer only when both sides of the contrast
@@ -109,18 +113,26 @@ class WordingReview:
         return self.fallback()
 
     def fallback(self):
-        if self.subject in (None, 'assistant') and self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
+        if (not self.targets or self.subject == 'assistant') and self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
             return f'我上一条说的是「{self.previous}」'
         return '我不确定当时的原话。'
 
     def apply(self, draft):
         # In the reply, first and second person swap. A leading denial
         # about the wrong speaker is still an error, even if literally true.
-        if self.subject:
+        if self.targets:
             reports = list(_SPEAKER.finditer(_QUOTED.sub('…', draft)))
-            if reports:
+            actors = [{'你': 'user', '我': 'assistant', '他': 'third', '她': 'third'}[r[1]]
+                      for r in reports]
+            if not self.subject:
+                # A correct answer about one speaker cannot discharge the
+                # other question. No self-report across a missing turn.
+                if ('assistant' in self.targets and not self.previous
+                        or not set(self.targets).issubset(actors)):
+                    return self.fallback()
+            elif reports:
                 report = reports[0]
-                actor = {'你': 'user', '我': 'assistant', '他': 'third', '她': 'third'}[report[1]]
+                actor = actors[0]
                 # A contrast can include both speakers, provided each
                 # quoted claim survives the checks below.
                 contrast = len(reports) > 1 and any(r[1] == '我' for r in reports) and any(
@@ -192,7 +204,7 @@ def wording_review(archive, question):
     replies = [e['text'] for e in entries if e['role'] == 'assistant']
     owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
     owner += tuple(m['content'] for m in archive.get('memory', ()))
-    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, focus(question))
+    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, subjects(question))
 
 
 # Approval of a phrase is not assent to the proposition it expresses.

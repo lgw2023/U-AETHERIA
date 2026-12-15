@@ -12,9 +12,9 @@ _QUOTES = _RULES['quotes']
 _PREDICATE = re.compile(_RULES['predicate'])
 
 
-def focus(text):
+def subjects(text):
     if len(text) > 420 or re.search(_RULES['exclude'], text):
-        return None
+        return ()
     stack = []
     plain = []
     for char in text:
@@ -28,11 +28,25 @@ def focus(text):
             plain.append(char)
     line = ''.join(plain)
     if stack or not re.search(_RULES['question'], line):
-        return None
-    # The opening attribution can introduce a quote. Inspect the
-    # interrogative clause, without borrowing its missing subject.
-    tail = re.split('[，,。？！?!；;]', line.rstrip('。！？!?'))[-1]
-    match = _PREDICATE.search(tail)
-    if match:
-        return _RULES['subject'][match[1]]
-    return 'unknown' if re.match(_RULES['implicit'], tail) else None
+        return ()
+    # One evidence request per outer question. A trailing confirmation
+    # particle belongs to that question. Never promote a quote introduction.
+    result = []
+    for part in re.findall(r'[^。！!；;？?]+[？?]?', line):
+        if not re.search(_RULES['question'], part):
+            continue
+        clauses = re.split('[，,]', part.rstrip('？?'))
+        if len(clauses) > 1 and clauses[-1] in _RULES['tags']:
+            clauses.pop()
+        tail = clauses[-1]
+        match = _PREDICATE.search(tail)
+        if match:
+            result.append(_RULES['subject'][match[1]])
+        elif re.match(_RULES['implicit'], tail):
+            result.append('unknown')
+    return tuple(result)
+
+
+def focus(text):
+    roles = subjects(text)
+    return roles[-1] if roles else None
