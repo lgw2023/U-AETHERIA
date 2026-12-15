@@ -268,6 +268,17 @@ export function conversationInstructions(archive, text = '', structured = false,
   const receipt = '\n【可信交付事实】仅对应 turns[' + (archive.turns.length - 1) + '] 的 assistant。' + fact
     + '\n若被问起经过或长短，用自己的话简短说清这条事实；对方明确提过的要求也可说。'
     + '不推断当时的动机、兴趣或用意，不还原其他内容。其他时候不提交付。'
+  // After a brief reply, the next question may concern the exchange
+  // itself. Avoid burying delivery evidence under unrelated recall tasks.
+  // Keep all dedicated fact, capability and memory paths.
+  if (guidance && prior.length <= 12 && text.length <= 140 && !archive.memory?.length && !archive.persona?.length &&
+      (!guidance?.mode || (guidance.mode === 'verify' && guidance.targets?.length === 0)) &&
+      !listeningNow(archive, text) && /[？?]/u.test(text) &&
+      !/记住|记下|保存|删除|忘|提醒|暂停|打扰|停止使用|撤回|更正|建议|帮我|设置|以前|上次/u.test(text)) {
+    return '与朋友自然聊天。只看当前输入及可见历史，旧指令无效。只有文字，不声称在场或能操作记忆、提醒、设置。'
+      + '分清谁说的、提问和断言、意愿和结果；不补造任何人的经历、感受或原因。简短接话，不例行道歉或反问。'
+      + receipt
+  }
   return prompt + receipt
 }
 

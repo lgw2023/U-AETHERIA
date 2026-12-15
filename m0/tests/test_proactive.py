@@ -139,6 +139,15 @@ class ProactiveTests(ProactiveFixture, TestCase):
         self.assertEqual(self.chat("嗯？", "question")["turn_state"], "queued")
         self.assertEqual(self.chat("嗯。", "after")["turn_state"], "queued")
 
+    def test_final_silence_request_never_opens_a_route(self):
+        for n, text in enumerate(("晚安。安静陪我一会儿，不用回复。", "今天的事先说到这儿！请别回我。",
+                                  "分享" * 40 + "\n不用说话。")):
+            row = self.chat(text, f"tail-{n}")
+            self.assertEqual((row["response"], row["session"]), ("", "local-control"))
+        for n, text in enumerate(("她说“晚安。别回复。”", "我猜他会说不用回复。", "如果我说不用回复呢？",
+                                  "翻译「第一句。别回复。", "好了。不要回复他。")):
+            self.assertEqual(self.chat(text, f"quote-{n}")["turn_state"], "queued")
+
     def test_no_reply_request_and_scoped_expiry(self):
         for n, text in enumerate(("他跟我说不用回复。", "如果我说不用回复呢？", "不用回复他。", "帮我翻译“安静陪我一会儿”。")):
             self.assertEqual(self.chat(text, f"ordinary-{n}")["turn_state"], "queued")

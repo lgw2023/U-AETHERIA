@@ -398,6 +398,13 @@ class Proactive:
 
     def quiet_turn(self, scope, text):
         """Classify only explicit requests and short unambiguous acknowledgments."""
+        # A final independent instruction may follow a full message.
+        # Never match across quotes or inside a clause (reported speech,
+        # a conditional, or the object of a translation request).
+        from .speech import outside_quotes
+        tail = re.split(r'[。！!？?\n]', outside_quotes(text).rstrip("。！! \t\r\n"))[-1]
+        if _NO_REPLY.fullmatch("".join(tail.split())):
+            return "silent"
         if len(text) > 64:
             return None
         text = "".join(text.split())
