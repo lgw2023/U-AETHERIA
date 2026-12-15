@@ -22,7 +22,7 @@ def main():
         "mode",
         choices=[
             "live",
-            'waiting','fulla','fullb','fullc','edita','editb','editc','comforter','silent','paired','care','chain','stress','muted',"sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
+            'quiet','missing','waiting','fulla','fullb','fullc','edita','editb','editc','comforter','silent','paired','care','chain','stress','muted',"sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",
@@ -58,7 +58,7 @@ def main():
         int(os.getenv("QG_CAPTURE", "3"))
         if args.mode
         in (
-            'waiting','fulla','fullb','fullc','edita','editb','editc','comforter','silent','paired','care','chain','stress','muted',"sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
+            'quiet','missing','waiting','fulla','fullb','fullc','edita','editb','editc','comforter','silent','paired','care','chain','stress','muted',"sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",
@@ -82,12 +82,14 @@ def main():
         width = 372
     os.environ["QG_OFFER"] = "1" if args.mode.startswith("sweep") or args.mode in ("hands","palm","middle","little") else "0"
     os.environ["QG_ATTENTION"] = "A" if args.mode == "gentle" else "B"
-    if args.mode in ('waiting','fulla','edita','comforter','silent','paired','care','chain','muted'):
+    if args.mode in ('quiet','missing','waiting','fulla','edita','comforter','silent','paired','care','chain','muted'):
         width = 186
     if args.mode in ('fullb','editb'):
         width = 372
     if args.mode == 'chain':
         os.environ["QG_OFFER"] = "1"
+    if args.mode == 'missing':
+        os.environ["QG_LOCAL_WRITER"] = str(out / "missing-writer")
     if args.mode == 'muted':
         os.environ["QG_VOICE_OFF"] = "1"
     options = dict(
@@ -125,6 +127,8 @@ def main():
     with Product(out, args.main, qa, package) as host:
         if qa:
             options["ids"] = host.ids
+        # Simulated explicit quiet policy, independent of voice preference.
+        host.quiet = args.mode == "quiet"
         server, access = server_for(model, catalog, views, out, host, Interactive)
         config = dict(
             **access, options=options, mode=args.mode, qa=qa, width=width, out=str(out)

@@ -94,7 +94,7 @@ def build():
     (res / "start.zsh").write_text(f"""set -eu
 umask 077
 r=${{0:A:h}}
-case "$1" in waiting|fulla|fullb|fullc|edita|editb|editc|comforter|silent|paired|care|chain|stress|muted|sweepstop|sweepinput|sweepsend|sweepswitch|sweeprevoke|sweepend|wide|attentive|gentle|context|comfort|study|hands|palm|middle|little|cold|returnvoice|retire|matrixa|matrixb|matrixc|historya|historyb|emotions|phrases|company|variety|cut|rhythm|compact|regular|reflow|race|rapid|natural|edge|dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live|matrix|recovery|handoff|small|medium|timeout|thinkquit|audioquit|initial|loadfail|windowclose|webgone|crash|forced) mode=$1;; *) mode=live;; esac
+case "$1" in quiet|missing|waiting|fulla|fullb|fullc|edita|editb|editc|comforter|silent|paired|care|chain|stress|muted|sweepstop|sweepinput|sweepsend|sweepswitch|sweeprevoke|sweepend|wide|attentive|gentle|context|comfort|study|hands|palm|middle|little|cold|returnvoice|retire|matrixa|matrixb|matrixc|historya|historyb|emotions|phrases|company|variety|cut|rhythm|compact|regular|reflow|race|rapid|natural|edge|dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live|matrix|recovery|handoff|small|medium|timeout|thinkquit|audioquit|initial|loadfail|windowclose|webgone|crash|forced) mode=$1;; *) mode=live;; esac
 runs={quote(str(out.resolve()))}/runs
 mkdir -p "$runs"
 session=$(mktemp -d "$runs/$mode.XXXXXXXX")

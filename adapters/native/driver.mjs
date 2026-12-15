@@ -293,7 +293,22 @@ async function main(){
       if (expiry) watchdog=setTimeout(()=>owner.stop('expired'),Math.max(0,expiry-Date.now()));
     };
     let interrupted, submitted, editedDuringChange;
+    let stepFence;
     pet.onGrant=(p,row)=>{
+      // Overlap fetch/decode with pose delivery. A later validated grant
+      // must still clear the post-decode fence before scheduling.
+      const first=p.media, id=first?.id;
+      if(!changing && !done && stepFence===fence && !pet.barge && !pet.control &&
+          p.authorized && p.audit?.load && id && id.operation!==interrupted &&
+          id.playback===p.playback && id.playback===p.audit.load.playback &&
+          !owner.active && p.expiry>Date.now()){
+        const limit=Math.min(p.until,first.until_ns/1e6-pet.sync.hi);
+        if(limit>now()){
+          owner.fault=o.qa?pet.audioFault:null;
+          pet.audioFault=null;
+          void owner.load(id,limit);
+        }
+      }
       const a=owner.active, m=p.media;
       if(!a || !m || changing || !p.authorized || a.ended || a.failed) return;
       const until=Math.min(p.until,m.until_ns/1e6-pet.sync.hi);
@@ -344,6 +359,7 @@ async function main(){
       const start=now(), before=fence;
       pet.audio=injected??owner.expiration??owner.packet();
       if(pet.audio===owner.expiration) owner.expiration=null;
+      stepFence=before;
       await pet.step(start);
       if(pet.response.until && now()>=pet.response.until)pet.response.authorized=false;
       const {audit,playback,authorized}=pet.response;
@@ -371,14 +387,8 @@ async function main(){
       if (playback) renew(pet.response.expiry);
       if(playback && !owner.active && !audit?.load && media && !pet.control)
         owner.expiration={...media.id,kind:'expired'};
-      if (!changing && before===fence && !pet.barge && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
-        if(media && media.id.playback===playback && until>now()){
-          owner.fault=o.qa?pet.audioFault:null;
-          pet.audioFault=null;
-          void owner.load(media.id,until);
-        }
-      // Only the preparation handoff needs a closer approval sample.
-      const interval = authorized && (pet.response.preparing || audit?.generating && !playback) ? 14 :
+      const preparing=pet.response.preparing || (owner.active && !owner.active.started && !owner.active.failed);
+      const interval = authorized && preparing ? 12 :
         (authorized || pet.response.preview || pet.response.pending ? 33 : 100);
       await delay(Math.max(1,interval-(now()-start)));
       return pet.response;

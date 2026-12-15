@@ -49,6 +49,7 @@ class Product:
         self.denied = None
         self.quitting = False
         self.pending_stop = False
+        self.quiet = False
         self.link = self.chat = None
         # One outstanding authorization request, no speculative action queue.
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scope")
@@ -746,7 +747,7 @@ class Product:
             if self.identity and self.outfit:
                 self.inject("conversation_status")
                 media = self.encoding or ("acquire" if self.operation and
-                    os.getenv("QG_VOICE_OFF") != "1" else None)
+                    not self.quiet and os.getenv("QG_VOICE_OFF") != "1" else None)
                 if self.media:
                     media = dict(id=self.media["id"], phase=self.feedback or "approved")
                 if self.qa and media:
@@ -1134,7 +1135,7 @@ class Interactive(Companion):
         data = super().sample(dict(msg, control=cue if allowed else None))
         if valid and host.can_interrupt():
             data["interruptible"] = host.operation
-        data["preparing"] = bool(plan and plan.t < .08)
+        data["preparing"] = bool(host.encoding or (plan and not plan.silent and plan.t < .08))
         if plan and host.qa:
             data["audit"]["intent"] = dict(job=plan.job, kind=plan.kind, basis=plan.basis,
                 variant=plan.variant, elapsed=plan.t-plan.onset if plan.onset is not None else None, age=plan.age, energy=plan.energy, pause=plan.silence, position=plan.t,

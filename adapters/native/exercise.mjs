@@ -197,8 +197,8 @@ export async function exercise(o,advance,log,stale,pet) {
   }else if(o.mode==='care'){
     for(const text of ['歇会儿吧。','我办到了。','选一张吧。','白忙了。','临时有变。','再说一次。'])
       await speakTurn(text);
-  }else if(['paired','muted','silent'].includes(o.mode)){
-    for(const text of ['歇会儿吧。','我办到了。','选一张吧。']){
+  }else if(['paired','muted','silent','missing','quiet'].includes(o.mode)){
+    for(const text of ['歇会儿吧。','我办到了。','选一张吧。','后来呢。','你喜欢什么天气？']){
       if(o.mode==='paired')await speakTurn(text);
       else {
         if(o.mode==='silent')pet.audioFault='decode';

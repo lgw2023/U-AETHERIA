@@ -49,6 +49,12 @@ def choose(text):
         return "Curious", "direct-question"
     if re.search(r'我在听|我陪你|慢慢来|慢慢说|我们再一起|我也想看看|陪着你|休息一会', text):
         return "Warm", "companionship"
+    # A single affirmative first-person clause can carry interest without
+    # a question mark. Keep reported speech and shifts in tone neutral.
+    if re.fullmatch(r"我(?:也|还)?(?:很|有点)?(?:好奇|想听听|想知道)[一-鿿]{1,22}[。！]?", text):
+        return "Curious", "stated-interest"
+    if re.fullmatch(r"我(?:也|更|很)?喜欢(?!的)[一-鿿]{1,20}[。！]?", text):
+        return "Warm", "personal-preference"
     return "Neutral", "fallback"
 
 

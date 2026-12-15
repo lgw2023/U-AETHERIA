@@ -12,6 +12,12 @@ int main(int argc, const char **argv) {
         for (AVSpeechSynthesisVoice *v in AVSpeechSynthesisVoice.speechVoices)
             if ([v.name isEqual:@"Tingting"] && [v.language isEqual:@"zh-CN"]) { voice = v; break; }
         if (!voice) return 3;
+        // Resolve the same local voice without creating a speculative utterance.
+        AVSpeechSynthesisVoice *selected = [AVSpeechSynthesisVoice voiceWithIdentifier:voice.identifier];
+        if ([selected.identifier isEqual:voice.identifier]) {
+            voice = selected;
+            (void)voice.audioFileSettings;
+        }
         AVSpeechSynthesizer *s = [AVSpeechSynthesizer new];
         if (argc == 2 && !strcmp(argv[1], "--ready")) {
             // Load the selected voice and environment only. No utterance exists yet.

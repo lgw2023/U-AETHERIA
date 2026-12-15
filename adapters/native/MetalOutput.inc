@@ -223,12 +223,19 @@
                        ? @"expired" : @"retired");
                 return;
             }
+            NSUInteger drawableID = drawable.drawableID;
+            double registered = CACurrentMediaTime();
+            BOOL visible = !!(self.stage.window.occlusionState & NSWindowOcclusionStateVisible);
             [drawable addPresentedHandler:^(id<MTLDrawable> d) {
               record(
                   @"present", @{
                       @"frame" : frame,
                       @"seq" : @(seq),
                       @"drawable" : @(d.drawableID),
+                      @"registeredID" : @(drawableID),
+                      @"registeredAt" : @(registered),
+                      @"unoccluded" : @(visible),
+                      @"callbackAt" : @(CACurrentMediaTime()),
                       @"presented" : @(d.presentedTime)
                   });
             }];
@@ -261,6 +268,7 @@
                 @"seq" : @(seq),
                 @"generation" : frame[@"generation"],
                 @"slot" : @(slot),
+                @"drawable" : @(drawableID),
                 @"start" : @(entry / 1000),
                 @"depth" : @(self->_busy[0] + self->_busy[1] + self->_busy[2])
             });
