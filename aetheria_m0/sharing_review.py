@@ -927,7 +927,7 @@ class SharingReview:
                 return Projection(line, speech)
             if _QUOTED.fullmatch(voice) and _QUOTED.fullmatch(tail):
                 return Projection('嗯。', speech)
-        if self.occasion and self.current and not tail and event_interest(voice, self.current[0]):
+        if self.occasion and self.current and not tail and event_interest(voice, self.current[0], self.goal, self.season):
             return Projection(voice, speech)
         if (self.dialogue and not tail and len(voice) <= 160 and not set(voice).intersection('{}[]`')
                 and len(list(_QUOTED.finditer(voice))) == 2
@@ -947,6 +947,15 @@ class SharingReview:
             return Projection('嗯。')
         if self.dialogue and _QUOTED.match(voice):
             return Projection(self._line(voice, tail) or '嗯。', speech)
+        # A spatial return modifies a concrete object. A retraction of
+        # speech, a correction or an unresolved operator still binds both.
+        if self.options and (choice := named_choice(voice, self.options, _QUOTED)):
+            scope = re.sub(r'收回(?:原位|原处|抽屉|柜子|盒子)', '', outside_quotes(speech))
+            if (scope and not self._reversal(scope) and not _unsafe_frame(scope)
+                    and not _QUALIFIER.search(scope) and not _NEG.match(tail)
+                    and not _STORAGE.search(speech) and not _NEG.match(voice.partition('，')[2])):
+                if self.apply(speech) != speech or self.apply(voice) != voice:
+                    return Projection(choice.text, speech)
         # A concessive link qualifies the continuation, not necessarily
         # the preceding act. A reversal or conditional still binds both.
         scope = tail.removeprefix('不过').removeprefix('但是')

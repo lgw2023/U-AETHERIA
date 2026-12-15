@@ -253,7 +253,9 @@ class OpenOccasion:
         for sentence in sentences:
             m = re.fullmatch(r'(?:你)?(?:能|方便)?(?:说|指|问)(?:的)?是?哪(?:一)?(?:次|场|回|件事)'
                              r'(?P<topic>[一-鿿]*?)(?:呢|呀|吗)?[？?]', sentence)
-            if m and m['topic'] in ('', '的安排', self.topic):
+            if self.topic and sentence.rstrip('？?') in ('哪场' + self.topic, '哪次' + self.topic) and sentence.endswith(('？', '?')):
+                return sentence
+            if m and m['topic'] in ('', '出行', '的安排', self.topic):
                 return sentence
         # Keep the original epistemic answer, without statements about
         # whether the user ever mentioned something.

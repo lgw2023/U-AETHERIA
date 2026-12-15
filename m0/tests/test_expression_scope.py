@@ -88,3 +88,17 @@ class ExpressionTests(unittest.TestCase):
         choice = '我选“乘风”'
         self.assertEqual(p.apply(speech(choice + '，你已经坐上船了。')), choice + '。')
         self.assertNotEqual(p.apply(speech(choice + '，才怪。')), choice + '。')
+
+    def test_independent_option_in_two_fields(self):
+        p = plan_review('这首曲叫“落花”还是“纸船”？你喜欢哪个？', history('小曲。', '一点水声。'))
+        voice = '我选“纸船”。'
+        self.assertEqual(p.apply(speech(voice, '你已经把船折好了。')), voice)
+        self.assertNotIn(voice, p.apply(speech(voice, '我收回。')))
+        self.assertNotIn(voice, p.apply(speech(voice, '如果你也喜欢。')))
+
+    def test_intended_object_has_no_result(self):
+        p = plan_review('夏天那次花市，我想去，是因为想闻茉莉。', dict(turns=[]))
+        v = '我有点好奇茉莉在夏天闻起来会是什么味道'
+        self.assertEqual(p.apply(speech(v)), v)
+        for bad in (v.replace('夏天', '秋天'), v.replace('茉莉', '百合'), v.replace('闻起来', '摘了以后')):
+            self.assertNotEqual(p.apply(speech(bad)), bad)

@@ -604,6 +604,19 @@ class WordingReview:
                 continue
             if not quote and self._corrects_modality(draft, report, claim):
                 continue
+            # A correction may contrast two *types* of proposition
+            # rather than quoting a past utterance. Verify the transition
+            # against the same subject matter in both admitted turns.
+            if (correction and not quote and report[0].removesuffix('了') == '说成'
+                    and self.paired and len(self.owner) == 1
+                    and re.fullmatch(r'(?:那|这)句话把(?:有条件的)?(?:打算|计划|准备)说成了?(?:已经发生的|既成的)?(?:事实|结果)。', draft)
+                    and any(k in self.request for k in ('要是', '如果', '打算', '计划', '准备'))
+                    and not _QUALIFIER.search(self.previous) and not _QUOTED.search(self.previous)
+                    and not re.search(r'[你他她说问“「？?]|没有|不曾|已经|从未', self.request)
+                    and re.fullmatch(r'你已经[一-鿿]+了[一-鿿]*。', self.previous)):
+                action = self.previous[3:-1].partition('了')[0]
+                if len(action) >= 2 and action in self.request and action in self.question:
+                    continue
             if not supported(claim, self.previous, bool(quote)):
                 return self.fallback()
         return draft

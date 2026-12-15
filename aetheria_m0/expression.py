@@ -41,7 +41,7 @@ def reaction(voice, praise, explanation, owner, question, qualifier):
     return Act(voice, 'assistant', 'praise', 'experience', praise)
 
 
-def event_interest(text, occasion):
+def event_interest(text, occasion, goal, season):
     """Accept an indirect open question only if its entire subject is
     the occasion, and its complement has no room for another event.
     """
@@ -49,6 +49,18 @@ def event_interest(text, occasion):
     if not verb or not present_feeling(head + verb + '。'):
         return None
     body = body.lstrip('，,')
+    # In a question about a hypothetical sensory quality the subject
+    # may instead be the complete intended object. No actor or outcome.
+    if goal.startswith(('想看', '想尝', '想找', '想买', '想听', '想喝', '想闻')):
+        obj = goal[2:]
+        if (len(obj) >= 2 and body.startswith(obj) and not set(obj).intersection('你我他她了过')
+                and not any(x in obj for x in ('因为', '后来', '已经', '觉得'))):
+            rest = body[len(obj):]
+            if season:
+                rest = rest.removeprefix('在' + season + '天').removeprefix('在' + season + '季')
+            rest = re.sub(r'^(?:喝|吃|听|看|闻|摸)起来', '', rest).removeprefix('会')
+            if rest in ('是什么味道', '是什么样子', '是什么声音', '是什么感觉', '是什么样的', '怎么样'):
+                return Act(text, 'assistant', obj, 'question', goal)
     for start in range(len(occasion)):
         topic = occasion[start:]
         if not topic.startswith(('那场', '那次', '那回')) or not body.startswith(topic):
@@ -195,12 +207,14 @@ def alternatives(text, quote):
 
 def named_choice(voice, options, quote):
     head, separator, reason = voice.partition('，')
+    if not separator and voice.endswith(('。', '！', '!')):
+        head, separator, reason = voice[:-1], voice[-1], ''
     label = quote.search(head)
-    if (not label or label.end() != len(head) or not separator or not reason
+    if (not label or label.end() != len(head) or not separator or (separator == '，' and not reason)
             or head[:label.start()] not in ('我选', '我会选', '我喜欢', '我更喜欢', '我偏爱')
             or label[label.lastindex] not in options):
         return None
-    return Act(head + '。', 'assistant', label[label.lastindex], 'choice', options[0] + ' / ' + options[1])
+    return Act(head + ('。' if reason else separator), 'assistant', label[label.lastindex], 'choice', options[0] + ' / ' + options[1])
 
 
 def described_object(topic, sources):
