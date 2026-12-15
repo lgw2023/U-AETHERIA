@@ -45,6 +45,7 @@ _DETAIL = re.compile(
     r'改(?:了|过)?主意|归了?位|老样子|一如既往|跟以前一样')
 _TOTAL = re.compile(r'(?:全(?:部)?|都|一切)[^，。？！?]{1,8}了')
 _MILESTONE = re.compile(r'(?:总算|终于)(?:把)?([一-鿿]{1,8}?)(?:了|啦)?$')
+_CHOICE = re.compile(r'我(?:仍然|依然|还是|倒是)?(?:更|会|更愿意)?(?:选|喜欢|倾向|偏向)([^你他她。？]{1,20})')
 _SELF = re.compile(r'我(?:差点|险些|都跟着|也跟着|自己|也|倒|还|听|挺|有点|有些|很|好|真|觉得|喜欢|会|想|更|对|不)')
 _NEG = re.compile(r'没(?:有)?|不(?!舍)|并非|不是|从未|不曾|不会|不太|不怎么|并不')
 _UNRELIABLE = re.compile(r'[？?]|[吗呢]$|如果|假如|猜|可能|也许|没说|说不准|听说|据说|[他她你]|说[过的：“]|[“”「」"]')
@@ -420,7 +421,7 @@ class SharingReview:
                          or bool(anchor and any(anchor in s for s in self.current)))
         return head + sentence.strip()[-1] if supported else None
 
-    def _independent_affect(self, draft):
+    def _independent_voice(self, draft):
         """An optional continuation cannot authorize or supply the reaction.
 
         Take a complete first-person predicate only at the outer opening.
@@ -435,7 +436,14 @@ class SharingReview:
         voice = first + sep
         if self._unsafe(voice) or _QUOTED.search(voice):
             return None
+        if _CAUSE.search(first) or _REPORT.search(first):
+            return None
         if _SYMPATHY.fullmatch(voice) or self._reaction(voice) == voice:
+            return voice
+        # The current user utterance can supply the object of a present
+        # preference. It cannot supply a fact about the user's preference.
+        choice = _CHOICE.fullmatch(first)
+        if choice and any(c.endswith(choice[1]) for c in self.current):
             return voice
         return None
 
@@ -444,7 +452,7 @@ class SharingReview:
         # a different quote. Never use that quote to anchor the next line.
         if self.reacting and conflicting_quote(draft, self.endorsed):
             if _ENDORSEMENT.search(draft) or re.search(r'我(?:刚才)?说的|是我(?:说|写)', draft):
-                return self._independent_affect(draft) or '嗯。'
+                return self._independent_voice(draft) or '嗯。'
         # An indirect polar question expresses curiosity without claiming
         # an outcome. Keep it on its own when the user appreciates a question.
         if self.endorsed:

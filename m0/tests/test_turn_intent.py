@@ -139,3 +139,10 @@ class IntentTest(unittest.TestCase):
         self.assertEqual(p.apply(line), line)
         for s in ('我今天还没修好。', '我今天打算修好了再说。'):
             self.assertNotIn('听到修好了', plan_review(s, history()).apply(line))
+
+    def test_preference_and_unverified_attribution_are_independent(self):
+        p = plan_review('我选山路。我喜欢你说的“起伏”。', history('路有起伏。'))
+        tail = '你喜欢我说的“大海”。'
+        self.assertEqual(p.apply('我喜欢山路。' + tail), '我喜欢山路。')
+        for first in ('我喜欢山路口。', '我喜欢你选了山路。', '我以前喜欢山路。', '如果我喜欢山路。'):
+            self.assertNotIn('山路', p.apply(first + tail))

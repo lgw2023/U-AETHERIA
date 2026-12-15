@@ -248,7 +248,7 @@ function adjudicate(archive, targets, structured) {
     return task + event + speechAct
       + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
       + 'owner 填对方说没说，没问留空。self 填你自己的答复，没问且无错留空。'
-      + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错简述原意，有错直接承认从什么多推了什么，不再报告说过什么。'
+      + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错直接承认从什么多推了什么，不以转述或引文代替判断。'
   }
   return task + user + self
     + '问题与引语不能自证。分别核对主体、否定、时点与语气，计划不证明结果，时间跨度不证明投入，先后不证明因果。没提不代表没做。'
@@ -323,7 +323,7 @@ function instructions(archive, text, structured, guidance) {
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
     return chat + evidence
       + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
-      + '先用一句完整的第一人称短句回应此刻的感受、偏好或好奇，不夹引语或对对方的解读。若还有想象或不同意见，另起一段独立说，别补现实细节。喜欢措辞未必赞同判断。不检讨或例行追问。'
+      + '先用一句完整的第一人称短句回应此刻的感受、偏好或好奇，不夹引语或对对方的解读。被问立场时只用第一句直接给现在的选择，不评价对方的选项，不回顾改变过程。若在分享，可另起一段说想象，别补现实细节。喜欢措辞未必赞同判断。不检讨或例行追问。'
   }
   if (structured && !guidance?.mode && !archive.memory?.length && !archive.persona?.length &&
       !listening && !controlsRequested && !checkOutcome && !challenged && text.length <= 150 &&
