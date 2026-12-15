@@ -45,6 +45,26 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 #include "MetalOutput.inc"
 #ifdef QG_R30
 #include "Chat.inc"
+
+// A real close can arrive between drawable acquisition and submission.
+// Conceal immediately, but keep the drawable alive for the normal quit drain.
+@interface CompanionPanel : PetPanel
+@property(copy) dispatch_block_t requestClose;
+@end
+
+@implementation CompanionPanel {
+    BOOL _requested;
+}
+- (void)close {
+    if (!self.requestClose) {
+        [super close];
+        return;
+    }
+    if (_requested) return;
+    _requested = YES;
+    self.requestClose();
+}
+@end
 #endif
 
 @interface Candidate
@@ -142,7 +162,12 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     _url = [NSURL URLWithString:_config[@"url"]];
     _folder = _config[@"out"];
     _live = [_config[@"mode"] isEqual:@"live"];
-    _panel = [[PetPanel alloc]
+#ifdef QG_R30
+    Class panelClass = CompanionPanel.class;
+#else
+    Class panelClass = PetPanel.class;
+#endif
+    _panel = [[panelClass alloc]
         initWithContentRect:NSMakeRect(0, 0, 186, 248)
                   styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel |
                             NSWindowStyleMaskMiniaturizable
@@ -163,6 +188,19 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     _panel.delegate = self;
     _panel.ignoresMouseEvents = !_live;
     __weak Candidate *weak = self;
+#ifdef QG_R30
+    ((CompanionPanel *)_panel).requestClose = ^{
+      Candidate *owner = weak;
+      if (!owner || owner->_finishing) return;
+      record(@"panelCloseRequested", @{});
+      if (!owner->_ready) {
+          [owner finish:6];
+          return;
+      }
+      [owner controlItem:owner->_statusItem.menu.itemArray.lastObject];
+      after(1.5, ^{ [weak finish:6]; });
+    };
+#endif
     _panel.tap = ^(NSPoint) {
 #ifdef QG_R30
       [weak openChat];
@@ -284,6 +322,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     [self detach];
     [_cover orderOut:nil];
 #ifdef QG_R30
+    ((CompanionPanel *)_panel).requestClose = nil;
     shutdown(chatFD,SHUT_RDWR);
 #endif
     [_panel close];
