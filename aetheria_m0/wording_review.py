@@ -477,8 +477,24 @@ _PERSONAL = re.compile(r'(?:^|[，,。；;！!])(?:而且|不过|但是|其实|�
 _QUALIFIER = re.compile(r'反话|讽刺|才怪|收回|不对|其实不|不再|不喜欢|并不|才不|假如|如果|要是|[？?]|[吗呢]$')
 
 
+def direct_feedback(text):
+    """An evaluation can contain an embedded action or speech predicate.
+    Only the leading first-person evaluation owns that predicate. Exclude
+    separate requests, questions, conditionals and third-person reports.
+    """
+    if len(text) > 180:
+        return False
+    outer = outside_quotes(text)
+    first, *rest = _BOUNDARY.split(outer)
+    lead, target, action = first.partition('你')
+    return (bool(target) and _PERSONAL.fullmatch(lead + target) is not None
+            and action.startswith(('刚才', '刚刚')) and '我' in action
+            and not _QUALIFIER.search(outer) and not subjects(text)
+            and not any(_CHALLENGE.search(c) or re.search(r'请|帮我|翻译|写一段', c) for c in rest))
+
+
 def feedback(text):
-    return (len(text) <= 180 and bool(_ATTITUDE.search(text)) and bool(_QUOTED.search(text))
+    return direct_feedback(text) or (len(text) <= 180 and bool(_ATTITUDE.search(text)) and bool(_QUOTED.search(text))
             and not re.search(r'帮我|翻译|写一段|改写|解释一下', text))
 
 

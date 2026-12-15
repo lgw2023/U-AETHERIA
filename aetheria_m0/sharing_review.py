@@ -307,6 +307,28 @@ class SharingReview:
                 return True
         return False
 
+    def _copied_roles(self, sentence):
+        """An identical two-party proposition reverses roles when repeated
+        by the other speaker. Use overlap only to reject a possible mirror,
+        never as evidence for a new fact. Quoted speech keeps its viewpoint.
+        """
+        def normalize(text):
+            return text.replace('刚才', '').replace('刚刚', '').replace('没有', '没')
+
+        source = normalize(self.current_topic)
+        for clause in _SEPARATOR.split(normalize(outside_quotes(sentence))):
+            # Test a complete proposition including both arguments, not
+            # isolated pronouns, a name, or an inferred attitude.
+            if len(clause) < 4 or clause[0] not in '我你' or '…' in clause:
+                continue
+            other = '你' if clause[0] == '我' else '我'
+            if other not in clause[2:] or clause not in source:
+                continue
+            swapped = clause.translate(str.maketrans('我你', '你我'))
+            if swapped not in source:
+                return True
+        return False
+
     def _unsafe(self, sentence):
         if self.reacting:
             for quote in _QUOTED.finditer(sentence):
@@ -555,6 +577,9 @@ class SharingReview:
         kept = []
         dropped = False
         for sentence in _END.findall(draft):
+            if self.reacting and self._copied_roles(sentence):
+                dropped = True
+                continue
             if (response := self._reaction(sentence)) and (dropped or self._unsafe(sentence)):
                 kept.append(response)
                 dropped = True

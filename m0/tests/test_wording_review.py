@@ -370,3 +370,13 @@ class DecisionTests(unittest.TestCase):
                       '你一定很高兴。“' + voice + '”', opening + '现在我挺想去旅游的。',
                       opening + '现在我挺想你唱的。', opening + '以前我挺想唱的。'):
             self.assertNotEqual(p.apply(draft), voice)
+
+    def test_deictic_mirror_cannot_swap_actor_and_recipient(self):
+        for action in ('帮我留了位置', '等我把话说完', '没有替我做决定'):
+            q = f'我喜欢你刚才{action}。我还是喜欢“有风”的说法。'
+            p = plan_review(q, {'turns': [turn('怎么取名？', '我喜欢有风。')]})
+            choice = '我还是选有风。'
+            mirrored = '你' + action.replace('没有', '没') + '，我挺开心。'
+            self.assertEqual(p.apply(choice + mirrored), choice)
+            self.assertFalse(p.content._copied_roles('我' + action.replace('我', '你') + '。'))
+            self.assertFalse(p.content._copied_roles('“你' + action + '”。'))

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from .wording_review import WordingReview, appreciation, disputed, feedback, wording_review
+from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, wording_review
 from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
 
@@ -159,7 +159,7 @@ def _content_review(text, archive):
     """Consult only admitted owner statements. Assistant turns never settle facts."""
     # Resolve the enclosing act before interpreting the quotation.
     # A separate question keeps its normal fact or speech review.
-    if appreciation(text) and not _QUERY.search(_QUOTE.sub('', text)):
+    if (direct_feedback(text) or appreciation(text)) and not _QUERY.search(_QUOTE.sub('', text)):
         return sharing_review(text, archive)
     if disputed(text):
         return wording_review(archive, text)
