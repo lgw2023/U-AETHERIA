@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from .wording_review import disputed, feedback, wording_review
-from .sharing_review import _STORAGE, motive_review, sharing_review, sharing_statement
+from .wording_review import WordingReview, appreciation, disputed, feedback, wording_review
+from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
 
 # Match a *short* prospective phrase. Keep its surface form, not surrounding
@@ -118,6 +118,19 @@ class Review:
 class DeliveryReview:
     content: object
 
+    def guidance(self):
+        """Only send a bounded task and positions to the local text worker.
+        No copied speech, private IDs or model-supplied routing decisions.
+        """
+        if isinstance(self.content, WordingReview):
+            return dict(mode='verify', targets=list(self.content.targets),
+                        feedback=feedback(self.content.question))
+        if isinstance(self.content, SharingReview):
+            if self.content.reacting:
+                return dict(mode='feedback', anchor=self.content.anchor)
+            return dict(mode='share')
+        return dict(mode='other')
+
     def apply(self, draft):
         result = self.content.apply(draft) if self.content else draft
         # Chat generation has no write capability. A retrieval receipt
@@ -144,6 +157,10 @@ def plan_review(text, archive):
 
 def _content_review(text, archive):
     """Consult only admitted owner statements. Assistant turns never settle facts."""
+    # Resolve the enclosing act before interpreting the quotation.
+    # A separate question keeps its normal fact or speech review.
+    if appreciation(text) and not _QUERY.search(_QUOTE.sub('', text)):
+        return sharing_review(text, archive)
     if disputed(text):
         return wording_review(archive, text)
     if not _QUERY.search(text):

@@ -2,7 +2,10 @@
 from dataclasses import dataclass
 import re
 
-from .wording_review import _QUALIFIER, _QUOTED, approved_wording, conflicting_quote, feedback, resumed_sharing
+from .wording_review import (
+    _ATTRIBUTED, _QUALIFIER, _QUOTED, _REPORT, approved_reference, conflicting_quote,
+    feedback, resumed_sharing, supported,
+)
 
 
 _ENDORSEMENT = re.compile(r'你(?:能|也|还|挺|很|真|居然|这么|这么地)?(?:喜欢|欣赏|认同|接受|赞同)')
@@ -119,6 +122,7 @@ class SharingReview:
     endorsed: str | None = None
     personal: tuple[str, ...] = ()
     last_reply: str = ''
+    anchor: int | None = None
 
     def _reaction(self, sentence):
         # Extract only a complete first-person affect predicate. Do not
@@ -232,6 +236,12 @@ class SharingReview:
         return False
 
     def _unsafe(self, sentence):
+        if self.reacting:
+            for quote in _QUOTED.finditer(sentence):
+                before = sentence[:quote.start()]
+                if (_ATTRIBUTED.search(before) or _REPORT.search(before)) and not supported(
+                        quote[quote.lastindex], self.last_reply, True):
+                    return True
         # Generating chat text cannot issue a memory receipt.
         if _STORAGE.search(sentence):
             return True
@@ -481,8 +491,9 @@ def sharing_review(text, archive):
     last_reply = visible[0] if len(visible) == 1 else ''
     if feedback(text):
         personal = tuple(_personal_actions(latest))
-        return SharingReview(tuple(_parts(latest)), (), True,
-                             approved_wording(text, archive.get('turns', ())), personal)
+        ref = approved_reference(text, turns)
+        return SharingReview(tuple(_parts(latest)), (), True, ref[1] if ref else None,
+                             personal, last_reply, ref[0] if ref else None)
     if not text or len(text) > 150:
         return None
     if resumed_sharing(text) and not _SKIP.search(text):

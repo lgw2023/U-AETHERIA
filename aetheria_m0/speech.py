@@ -12,9 +12,8 @@ _QUOTES = _RULES['quotes']
 _PREDICATE = re.compile(_RULES['predicate'])
 
 
-def subjects(text):
-    if len(text) > 420 or re.search(_RULES['exclude'], text):
-        return ()
+def outside_quotes(text):
+    """Hide nested quoted material while retaining the surrounding speech act."""
     stack = []
     plain = []
     for char in text:
@@ -24,10 +23,16 @@ def subjects(text):
             stack.append(_QUOTES[char])
             if len(stack) == 1:
                 plain.append('…')
-        elif not stack and not char.isspace():
+        elif not stack:
             plain.append(char)
-    line = ''.join(plain)
-    if stack or not re.search(_RULES['question'], line):
+    return '' if stack else ''.join(plain)
+
+
+def subjects(text):
+    if len(text) > 420 or re.search(_RULES['exclude'], text):
+        return ()
+    line = ''.join(outside_quotes(text).split())
+    if not re.search(_RULES['question'], line):
         return ()
     # One evidence request per outer question. A trailing confirmation
     # particle belongs to that question. Never promote a quote introduction.

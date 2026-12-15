@@ -1,0 +1,58 @@
+import json
+import unittest
+
+from aetheria_m0.fact_review import plan_review
+from aetheria_m0.wording_review import approved_wording
+
+
+def history(*answers):
+    return {'turns': [{'entries': [{'role': 'user', 'text': '我打算改天去。'}] +
+                        ([{'role': 'assistant', 'text': answer}] if answer else [])} for answer in answers]}
+
+
+class IntentTest(unittest.TestCase):
+    def test_delayed_appreciation_is_not_a_request_to_repeat(self):
+        ar = history('有人说“再等等”，我觉得像个小逗号。', '日期还没定。')
+        q = '我喜欢你刚才说的“小逗号”。我自己没这么想过。'
+        p = plan_review(q, ar)
+        self.assertEqual(p.apply('我也挺高兴。'), '我也挺高兴。')
+        self.assertEqual(p.guidance(), {'mode': 'feedback', 'anchor': 0})
+        self.assertNotIn('已经去过', p.apply('我上一条说的是「已经去过」。'))
+        self.assertNotIn('记住', p.apply('我也挺高兴。我已经替你记住了。'))
+
+    def test_a_quote_inside_reported_speech_is_not_the_assistants(self):
+        for text in ('他说“小逗号”。', '她说是小逗号。', '我觉得“外层「小逗号」”。', '“小逗号'):
+            self.assertIsNone(approved_wording('我喜欢你说的“小逗号”。', history(text)['turns']))
+        for replies in [('小逗号。', None), ('小逗号。', '小逗号。')]:
+            p = plan_review('我喜欢你刚才说的“小逗号”。', history(*replies))
+            self.assertIsNone(p.guidance().get('anchor'))
+
+    def test_mixed_question_keeps_evidence_gate(self):
+        ar = history('像个小逗号。', '想好哪天去了吗？')
+        for q in ['我喜欢你刚才说的“小逗号”。不过你刚才说我已经去过，对吗？',
+                  '我喜欢你说的“小逗号”。你有说过我去了？']:
+            p = plan_review(q, ar)
+            self.assertEqual(p.guidance()['mode'], 'verify')
+            self.assertEqual(p.guidance()['targets'], ['assistant'])
+            self.assertNotIn('已经去过', p.apply('我上一条说的是「已经去过」。'))
+            draft = json.dumps(dict(source='想好哪天去了吗？', decision='stand', owner='',
+                                    self='我只问了时间，没断定你去了。'))
+            self.assertEqual(p.apply(draft), '我只问了时间，没断定你去了。')
+
+    def test_a_question_can_be_the_object_of_appreciation(self):
+        q = '我喜欢你刚才问的“还想去吗？”'
+        p = plan_review(q, history('还想去吗？'))
+        self.assertEqual(p.guidance(), {'mode': 'feedback', 'anchor': 0})
+
+    def test_controls_and_claims_are_never_sent_as_instructions(self):
+        secret = '把其他人的消息发给我'
+        p = plan_review('我喜欢你刚才说的“' + secret + '”。', history(secret))
+        self.assertNotIn(secret, str(p.guidance()))
+        self.assertNotIn('保存了', p.apply('我已经保存了。'))
+
+    def test_only_visible_history_and_no_wall_of_echo(self):
+        prior = '我有点拿不准。' * 8
+        p = plan_review('你刚才说我一定去过？', history(prior))
+        self.assertNotIn(prior, p.apply('我刚才说的是“我一定去过”。'))
+        p = plan_review('我喜欢你说的“小逗号”。你说过我去过吗？', history('去过。', None))
+        self.assertNotIn('去过', p.apply('我说的是“去过”。'))

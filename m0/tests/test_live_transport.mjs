@@ -601,3 +601,21 @@ test('structured evidence requires a projected answer and the reviewed transport
   archive.turns.push({ entries: [{ role: 'user', text: '继续。' }] })
   assert.doesNotMatch(conversationInstructions(archive, q, true), /JSON/)
 })
+
+test('native dispatch shares the review plan and sends no copied evidence in its prompt', () => {
+  const archive = { turns: [
+    { entries: [{role: 'assistant', text: '有点像纸船。'}] },
+    { entries: [{role: 'assistant', text: '你打算寄给谁？'}] },
+  ] }
+  const appreciation = '我喜欢你刚才说的“纸船”。'
+  const reply = conversationInstructions(archive, appreciation, true, { mode: 'feedback', anchor: 0 })
+  assert.match(reply, /turns\[0\]/)
+  assert.doesNotMatch(reply, /纸船|JSON/)
+  const q = appreciation + '不过你刚才说寄完了吧？'
+  const verify = conversationInstructions(archive, q, true,
+    { mode: 'verify', targets: ['assistant'], feedback: true })
+  assert.match(verify, /decision/)
+  assert.doesNotMatch(conversationInstructions(archive, q, true, {}), /decision/)
+  assert.doesNotMatch(conversationInstructions(archive, appreciation, true,
+    { mode: 'feedback', anchor: '0' }), /turns\[/)
+})

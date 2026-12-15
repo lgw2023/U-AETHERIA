@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import json
 import re
 
-from .speech import subjects
+from .speech import outside_quotes, subjects
 
 
 _CHALLENGE = re.compile(
@@ -117,7 +117,7 @@ class WordingReview:
         return self.fallback()
 
     def fallback(self):
-        if (not self.targets or self.subject == 'assistant') and self.previous and len(self.previous) <= 100 and not re.search('[「」]', self.previous):
+        if (not self.targets or self.subject == 'assistant') and self.previous and len(self.previous) <= 32 and not re.search('[「」]', self.previous):
             return f'我上一条说的是「{self.previous}」'
         return '我不确定当时的原话。'
 
@@ -366,7 +366,16 @@ def wording_review(archive, question):
     owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
     owner += tuple(m['content'] for m in archive.get('memory', ()))
     paired = [e['role'] for e in entries] == ['user', 'assistant']
-    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, subjects(question), paired)
+    targets = subjects(question)
+    # A connective before the subject can hide a real question. Examine
+    # the outermost speech predicate only, never the evaluated quotation.
+    outer = outside_quotes(question)
+    if not targets and outer.endswith(('？', '?')):
+        tail = re.split(r'[。！？!?]', outer[:-1])[-1]
+        found = list(_CHALLENGE.finditer(tail))
+        if len(found) == 1 and found[0][0][0] in '你我':
+            targets = ('assistant' if found[0][0][0] == '你' else 'user',)
+    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, targets, paired)
 
 
 # Approval of a phrase is not assent to the proposition it expresses.
@@ -381,26 +390,44 @@ def feedback(text):
             and not re.search(r'帮我|翻译|写一段|改写|解释一下', text))
 
 
-def approved_wording(text, turns):
+def appreciation(text):
+    """Split out a personal evaluation without treating a quoted question
+    as a new request. Keep other clauses available to their own reviewers.
+    """
+    if not feedback(text):
+        return None
+    quote = _QUOTED.search(text)
+    prefix = _PERSONAL.search(text[:quote.start()])
+    if not prefix:
+        return None
+    rest = text[:prefix.start()] + '。' + text[quote.end():]
+    if disputed(rest) or _QUALIFIER.search(outside_quotes(rest)):
+        return None
+    return quote[quote.lastindex]
+
+
+def approved_reference(text, turns):
     """Return the span endorsed by this speaker, never an extra source of user facts."""
-    quotes = list(_QUOTED.finditer(text))
-    if len(quotes) != 1 or _QUALIFIER.search(text):
+    words = appreciation(text)
+    if not words or not 2 <= len(words) <= 40 or len(list(_QUOTED.finditer(text))) != 1:
         return None
-    quote, = quotes
-    if not _PERSONAL.search(text[:quote.start()]):
-        return None
-    words = quote[quote.lastindex]
-    if not 2 <= len(words) <= 40:
-        return None
-    for turn in reversed(turns):
-        answers = [entry['text'] for entry in turn['entries'] if entry['role'] == 'assistant']
+    matches = []
+    for index in reversed(range(len(turns))):
+        answers = [e['text'] for e in turns[index]['entries'] if e['role'] == 'assistant']
         if len(answers) != 1:
             break
-        # An echo of a third party's words does not establish authorship.
-        for part in re.split(r'[。！？!?\n]', answers[0]):
-            if words in part and not re.search(r'[他她你].{0,6}(?:说|写|提到)|[“「‘"]', part):
-                return words
-    return None
+        # An embedded quotation cannot supply the speaker's own words.
+        visible = outside_quotes(answers[0])
+        for sentence in visible.splitlines():
+            for part in re.split(r'(?<=[。！？!?])', sentence):
+                if words in part and not re.search(r'[他她你].{0,6}(?:说|写|提到)', part):
+                    matches.append((index, words))
+    return matches[0] if len(matches) == 1 else None
+
+
+def approved_wording(text, turns):
+    match = approved_reference(text, turns)
+    return match[1] if match else None
 
 
 def conflicting_quote(draft, endorsed):

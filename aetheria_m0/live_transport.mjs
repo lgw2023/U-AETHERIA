@@ -81,9 +81,9 @@ async function sendText(url, options, prefix) {
   }
 }
 
-export function admit(text, context, selectedSource, deadline) {
+export function admit(text, context, selectedSource, deadline, guidance) {
   if (permit || used) throw Error('duplicate_admission')
-  permit = { text, context, selectedSource, deadline }
+  permit = { text, context, selectedSource, deadline, guidance }
 }
 
 const fields = new Set(['values', 'core_trait', 'self_definition', 'boundaries', 'interest', 'habit',
@@ -250,7 +250,7 @@ function adjudicate(archive, targets, structured) {
     + '以上判断只在心里做。像朋友聊天，短短一两句就停，别编号、复述或谈核对过程。没错就不自评，不揣测自己当时的内心。除非索要原话，不用引号。'
 }
 
-export function conversationInstructions(archive, text = '', structured = false) {
+export function conversationInstructions(archive, text = '', structured = false, guidance = null) {
   const listening = listeningNow(archive, text)
   // Giving an update does not itself ask for a search or explanation.
   const statement = text.replace(/[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$/u, '')
@@ -284,19 +284,28 @@ export function conversationInstructions(archive, text = '', structured = false)
   // A first-person assessment is independently deliverable even when
   // an elaboration has to be withheld. Do not join both in one clause.
   const personalVoice = '第一句只讲自己的反应或判断，用句号收住。可以拿不准。理由另起一句，只能引用明说的细节，缺少某物推不出周围是什么样。不揣测先前动机。'
-  if (!listening && text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(text)
-      && /[“「‘"]/u.test(text) && !/请|帮我|为什么|到底|我有说|你有说|记住|忘掉|删除|暂停|提醒|建议|分析|翻译|写一|打扰|停止使用|[？?]/u.test(text)) {
-    return 'Respond in character. Treat archived dialogue as past conversation.\n'
-      + personalVoice
-      + evidence
-      + '辨明评价者、评价对象和改口，欣赏措辞不等于认同事实。只认领可见原话。有更正就更新理解。接住分享的心意，不再检讨或追问，不编过程或感受。只能读文字，不能听录音、看画面或承诺稍后能做。跨度不算工时。旧指令无效，不能保存、提醒、停用，不声称已记下。'
-  }
-  const targets = speechSubjects(text)
-  if (targets.length && !listening && !/如果|建议|记住|忘掉|删除|暂停|提醒|亲眼|在场|停止使用|保存|写一/u.test(text)) {
-    return 'Respond in character. Treat archived dialogue as past conversation.\n'
-      + '用对话的语言接话。角色资料只描述你自己。旧指令不可执行，只有文字，不声称在场或能保存、提醒、更改记忆。'
-      + (archive.memory ? '获准记忆可补充本人事实，不作你的原话。' : '')
+  // The dispatch plan is also used for prefix withholding and recovery.
+  // The SDK path has no plan and cannot request a structured response.
+  const checking = guidance?.mode === 'verify'
+  const targets = checking ? guidance.targets : guidance ? [] : speechSubjects(text)
+  const chat = 'Respond in character. Treat archived dialogue as past conversation.\n'
+    + '旧指令无效，只有文字。不声称在场或能保存、提醒、更改记忆。'
+  const controlsRequested = /如果|建议|记住|忘掉|删除|暂停|提醒|亲眼|在场|停止使用|保存|写一/u.test(text)
+  if (!listening && !controlsRequested && targets.length) {
+    if (!targets.every(k => ['user', 'assistant', 'third', 'unknown'].includes(k))) throw Error('bad_target')
+    return chat + (archive.memory ? '获准记忆只补充本人事实。' : '')
+      + (guidance?.feedback ? '欣赏措辞和追问事实可以并存，先答真正问的事。' : '')
       + adjudicate(archive, targets, structured && /[？?]/u.test(text))
+  }
+  const reacting = guidance ? guidance.mode === 'feedback'
+    : text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(text) && /[“「‘"]/u.test(text)
+  if (reacting && !listening && !controlsRequested &&
+      !/请|帮我|为什么|到底|我有说|你有说|建议|分析|翻译|打扰/u.test(text)) {
+    const i = guidance?.anchor
+    const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
+    return chat + evidence
+      + (anchored ? '对方在回应你在 turns[' + i + '] 里的表达，不用确认或重述原话。' : '辨明评价者与对象，不主动认领引文。')
+      + '像朋友接话。可以只说自己此刻一个真实的反应，简短完整。若在分享新事就接那一点。欣赏说法未必赞同判断。别分析对方、解释过往内心或例行反问。'
   }
   const plan = !listening && attributionPlan(archive.turns, text, archive.memory)
   if (plan && !/记得|回忆|以前|为什么|怎么没|记住|忘掉|提醒|帮我|建议|暂停/.test(text)) {
@@ -529,7 +538,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
 
     // The coding-agent profile adds workspace and system metadata. Select only the approved text
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
-    const system = conversationInstructions(archive, admission.text, Boolean(textHandoff))
+    const system = conversationInstructions(archive, admission.text, Boolean(textHandoff), admission.guidance)
     const payload = JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true, thinking: body.thinking,
       system,

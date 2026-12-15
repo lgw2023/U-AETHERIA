@@ -499,9 +499,12 @@ class Core:
                             return True
                         # Only an operation ID survives dispatch. Never publish a
                         # draft via either stream API while awaiting review.
-                        self.review_operation = (op if adapter is self.text_worker and
-                                                 plan_review(content, adapter.history) else None)
-                        message = await adapter.submit(content)
+                        review = plan_review(content, adapter.history) if adapter is self.text_worker else None
+                        self.review_operation = op if review else None
+                        if adapter is self.text_worker:
+                            message = await adapter.submit(content, guidance=review.guidance() if review else {})
+                        else:
+                            message = await adapter.submit(content)
                         if self.text_worker and self.active != op:
                             self.retire_session = True
                         if not valid_id(message):
