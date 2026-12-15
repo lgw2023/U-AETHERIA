@@ -26,6 +26,8 @@ def select(path):
                 keys.append("pause")
             if abs(r["channels"].get("nod", 0)) > .34:
                 keys.append("pitch")
+        if r["channels"].get("arm"):
+            keys.append("offer")
         if a.get("blendFrom"):
             keys.append("blend")
         if a.get("generating"):

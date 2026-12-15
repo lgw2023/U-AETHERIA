@@ -154,8 +154,8 @@ export async function exercise(o,advance,log,stale,pet) {
     await run(90);
     await menu('stop');
     await wait('retired',p=>!p.audit.generating&&!p.playback);
-    await submit('我看见一只蓝色的风筝。');
-    await wait('wide',p=>p.position>.55&&p.channels?.mouth?.[0]>.68);
+    await submit('画展选上了！');
+    await wait('wide',p=>p.position>.92&&p.channels?.mouth?.[0]>.68);
     await menu('stop');
     await speakTurn('出门吧。');
     await run(700);

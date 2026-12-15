@@ -19,6 +19,7 @@ class Handoff(Speech):
         "tuft",
         "arm",
         "hand",
+        "offer",
     )
 
     def __init__(self, clips):
@@ -135,6 +136,11 @@ class Dialogue(Handoff):
             if not self.response:
                 values["tilt"] -= .029 * weight
                 values["nod"] += .17 * weight
+        if self.clip == "ListenEnter":
+            t = self.elapsed-self.start
+            lean = pulse(t, .08, .92, self.exit_time(), self.exit_time()+.86)
+            values["tilt"] -= .046 * lean
+            values["nod"] += .34 * lean
         if label in ("ThinkHold", "ListenHold"):
             t = self.elapsed - self.start - self.holds[self.clip[:-5]][0]
             drift = pulse(t, 0, .48, 1.05, 1.68)

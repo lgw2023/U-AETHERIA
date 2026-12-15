@@ -987,11 +987,14 @@ class Interactive(Companion):
         b = self.binding
         event = host.projection
         if stop or not valid:
+            release = self.motion.displayed if valid and stop else None
             host.attending = host.nod = False
             b.invalidate()
             if not valid:
                 b.scope = None
             self.motion.cancel()
+            if release:
+                self.motion.origin, self.motion.since = release, None
             self.pending_receipt = None
         # Chat can retire media before its replacement projection is ready.
         # A late terminal packet then correctly fails the identity check above,
@@ -1061,7 +1064,7 @@ class Interactive(Companion):
             if ((pending and pending["job"] == candidate.job)
                     or (active and active["id"]["file"] == candidate.job
                         and active["until_ns"] > time.monotonic_ns()
-                        and (b.playback or (event and event.get("grant"))))):
+                        and (b.playback == active["id"]["playback"] or (event and event.get("grant")==active)))):
                 plan = candidate
         if self.motion.response is not plan:
             if plan and self.motion.clip == "ThinkEnter":
@@ -1070,6 +1073,7 @@ class Interactive(Companion):
                 self.motion.origin, self.motion.since = self.motion.displayed, None
             self.motion.response = plan
         data = super().sample(dict(msg, control=cue if allowed else None))
+        data["preparing"] = bool(plan and plan.t < .08)
         if plan and host.qa:
             data["audit"]["intent"] = dict(job=plan.job, kind=plan.kind, basis=plan.basis,
                 age=plan.age, energy=plan.energy, pause=plan.silence, position=plan.t,

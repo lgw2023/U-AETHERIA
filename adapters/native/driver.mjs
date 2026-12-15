@@ -326,7 +326,10 @@ async function main(){
           pet.audioFault=null;
           void owner.load(media.id,until);
         }
-      await delay(Math.max(1,(authorized || pet.response.preview || pet.response.pending ? 33 : 100)-(now()-start)));
+      // Only the preparation handoff needs a closer approval sample.
+      const interval = authorized && pet.response.preparing ? 18 :
+        (authorized || pet.response.preview || pet.response.pending ? 33 : 100);
+      await delay(Math.max(1,interval-(now()-start)));
       return pet.response;
     };
     if (o.qa) await (await import('/exercise.mjs')).exercise(o,advance,log,()=>stale,pet);

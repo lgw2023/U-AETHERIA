@@ -15,8 +15,10 @@ PROFILES = {
 
 def choose(text):
     text = text.strip()[:128]
-    if re.search(r'[“”「」『』"《》]|但是|可是|然而|不过|虽然|遗憾|抱歉|失败|悲|伤|痛|难过|哭|失去|生病|拒绝|担心|不(?!先)|没|无法|别|恐怕|糟|讨厌|坏|离开|可惜|未能|焦虑|害怕|失望|去世|累', text):
+    if re.search(r'[“”「」『』"《》]|但是|可是|然而|不过|虽然|遗憾|抱歉|失败|悲|伤|痛|难过|哭|失去|生病|拒绝|担心|不(?!先把)|没|无法|别|恐怕|糟|讨厌|坏|离开|可惜|未能|焦虑|害怕|失望|去世|累', text):
         return "Neutral", "sensitive-or-mixed"
+    if text.count("？")+text.count("?") > 1 or re.search('反话|才怪|并非|是不是|算了|还差|丢了|受挫|摔|病|丧|死|噩耗|离世|辞退|分手|过世|糟糕|后悔|拒|倒霉|失业|悲伤|崩溃|坏消息|讽刺|的话|如果', text):
+        return "Neutral", "uncertain"
     if re.match(r'^(真好|太好了|恭喜|做得好|好呀|太棒了)[，！。]', text):
         return "Pleased", "explicit-praise"
     if text.endswith(("？", "?")) and re.search(r'吗|呢|吧|怎么|什么|哪|多久|愿意|谁|几|为何', text):
@@ -34,7 +36,7 @@ class Response:
         self.phrase = bool(re.search('[，。…、\\n].', text))
         self.age = self.energy = self.silence = self.t = 0.
         self.onset = None
-        self.paused = False
+
 
     def update(self, dt, position, aperture):
         self.age += dt
@@ -57,6 +59,14 @@ class Response:
         accent = 0
         if self.kind == "Pleased":
             accent = .69 * pulse(t, .06, .36, .42, .84)
+            # A single invitation with a delayed forearm and an opening palm.
+            # No periodic wrist beats. Short confirmations need no hand cue.
+            if self.phrase:
+                arm = pulse(t, .16, .84, 1.28, 2.11)
+                if arm:
+                    v["arm"] = .36 * arm
+                    v["offer"] = pulse(t, .25, .91, 1.18, 2.05)
+                    v["hand"] = .46 * pulse(t, .42, .89, 1.20, 1.94)
         elif self.kind == "Curious":
             roll += .023 * pulse(t, .32, .96, 1.37, 2.18)
             gaze -= .68 * ease(t, .22, .79)

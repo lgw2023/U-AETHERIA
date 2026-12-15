@@ -148,7 +148,7 @@ def aperture(hand):
     return np.clip((hand - 0.07) / 0.36, 0, 1)
 
 
-def pose(points, key, arm, hand):
+def pose(points, key, arm, hand, offer=0):
     if key == "cap":
         return points
     # E02 pivots from ArmL. Follow the hand beat slightly at the elbow.
@@ -156,6 +156,10 @@ def pose(points, key, arm, hand):
     beat = max(0, hand - 0.5) * 4 - min(1, hand * 2)
     wrist = -5 * min(1, 2 * hand) - 15 * beat
     elbow = -15 * arm - 3 * beat
+    if offer:
+        # Supination follows elbow extension. Keep the painted wrist seated.
+        wrist = -12 * offer
+        elbow = -19 * offer
     p = points
     if key == "hand":
         p = turn(p, [755, 1047], wrist)
@@ -195,7 +199,7 @@ def apply(model, frame, channels):
         if key == "hand":
             mix = u * u * (3 - 2 * u)
             points = closed(points) * (1 - mix) + points * mix
-        dst = pose(points, key, arm, hand)
+        dst = pose(points, key, arm, hand, channels.get("offer", 0))
         if areas(dst, tri).min() <= 0:
             raise ValueError("Invalid " + key + " deformation")
         xy = (dst - [551.5, 1322]) * 0.5 + [282, 680] + frame["shift"]
