@@ -126,7 +126,8 @@ class Product:
             catalog.lease(epoch, continuous=True)
             self.link = WorkshopLink(args, catalog, epoch)
             self.chat = QuickChat(args, self.rebind)
-            assert self.call("chat_bind", self.ids[0])["binding"] == self.ids[0]
+            if self.call("chat_bind", self.ids[0]).get("binding") != self.ids[0]:
+                raise RuntimeError("initial test binding unavailable")
             return self
         except BaseException:
             self.__exit__()
@@ -362,6 +363,12 @@ class Product:
                     != self.operation
                 ):
                     self.retire("validation")
+                return
+            if (
+                any(item.get(k) != v for k, v in scope.items())
+                or turn.get("id") != self.operation
+            ):
+                self.retire("mismatched_projection")
                 return
             self.expiry = item["expires_at"]
             signature = (item["command_id"], state)

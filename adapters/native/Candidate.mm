@@ -69,6 +69,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 #ifdef QG_R30
     QuickChat *_chat;
     NSStatusItem *_statusItem;
+    dispatch_source_t _quitSignal;
     NSInteger _capture;
 }
 #include "Controls.inc"
@@ -260,6 +261,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     _finishing = YES;
     [_health invalidate];
 #ifdef QG_R30
+    if (_quitSignal) dispatch_source_cancel(_quitSignal);
     [_chat stop];
     if (_statusItem) [NSStatusBar.systemStatusBar removeStatusItem:_statusItem];
 #endif

@@ -221,7 +221,7 @@ async function main(){
       if (playback) renew(pet.response.expiry);
       if (before===fence && audit?.load && authorized && pet.response.expiry>Date.now())
         await owner.load(audit.load);
-      await delay(Math.max(1,33-(now()-start)));
+      await delay(Math.max(1,(authorized ? 33 : 100)-(now()-start)));
       return pet.response;
     };
     if (o.qa) await (await import('/exercise.mjs')).exercise(o,advance,log,()=>stale);

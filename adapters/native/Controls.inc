@@ -33,6 +33,14 @@
         i.representedObject=p[1];
     }
     _statusItem.menu=m;
+    // Local unattended shutdown uses exactly the menu's normal quit path.
+    signal(SIGUSR1, SIG_IGN);
+    _quitSignal=dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL,SIGUSR1,0,dispatch_get_main_queue());
+    __weak Candidate *owner=self;
+    dispatch_source_set_event_handler(_quitSignal,^{[owner controlItem:m.itemArray.lastObject];});
+    dispatch_resume(_quitSignal);
+    record(@"interactive",@{@"pid":@(getpid()),@"qa":_config[@"qa"]});
+    dispatch_sync(logger,^{fflush(stdout);});
     [self openChat];
     if([_config[@"options"][@"windowStream"] boolValue]) [self sampleChat];
 }
