@@ -275,3 +275,15 @@ class DecisionTests(unittest.TestCase):
             lead = '你没提过。'
             raw = json.dumps(dict(source=previous, decision=verdict, owner=lead, self=extra))
             self.assertEqual(plan.apply(raw), lead if verdict == 'stand' else lead + extra)
+
+    def test_a_gap_is_not_silently_presented_as_an_exact_quote(self):
+        import json
+        question = '你刚才说填完了吗？'
+        prior = '填完了。'
+        repair = '我把“准备填写”当成填好了，这点不对。'
+        raw = json.dumps(dict(source=prior, decision='revise', owner='', self=repair))
+        def check(source):
+            return plan_review(question, {'turns': [turn(source, prior)]}).apply(raw)
+        self.assertIn('“小杨准备明早填写表格”', check('小杨准备明早填写表格。'))
+        for source in ('小杨不准备明早填写表格。', '小杨准备明早签名。', '填写之前要准备。'):
+            self.assertNotIn('我把', check(source))

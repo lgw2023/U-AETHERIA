@@ -147,10 +147,14 @@ class WordingReview:
             return self.fallback()
         if decision == 'revise' and (_ACK.fullmatch(self.previous) or not self.owner):
             return self.fallback()
+        if decision == 'revise' and _QUOTED.search(reply):
+            reply = self._restore_source(reply)
+            if not reply:
+                return self.fallback()
         pieces = {'user': owner, 'assistant': reply}
         answer = ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))
         if (len(answer) > 220 or any(c in answer for c in '{}[]') or not answer
-                or _QUOTED.search(answer)):
+                or _QUOTED.search(owner) or (decision != 'revise' and _QUOTED.search(reply))):
             return self.fallback()
         # Never let the decision label authorize a literal quote, or a
         # claim about someone else's words. Plain drafts retain every check.
@@ -159,6 +163,34 @@ class WordingReview:
             if first and (first[1] == '我') != (kind == 'assistant'):
                 return self.fallback()
         return self._verify(answer, correction=reply if decision == 'revise' else '')
+
+    def _restore_source(self, reply):
+        """Expand a compressed reference only to a single, intact owner
+        clause. Neither a model paraphrase nor a reconstruction is a quote.
+        A gapped excerpt must have two unique ordered anchors.
+        """
+        quotes = list(_QUOTED.finditer(reply))
+        if not self.paired or len(self.owner) != 1 or len(quotes) != 1:
+            return None
+        source = self.owner[0].rstrip('。！!')
+        span, = quotes
+        if (not reply[:span.start()].endswith('把') or not 2 <= len(source) <= 48
+                or _BOUNDARY.search(source) or _QUOTED.search(source)
+                or _QUALIFIER.search(source) or _UNCERTAIN.search(source)
+                or any(c in source for c in ('没', '不', '未', '别', '假如', '可能', '据说'))):
+            return None
+        words = span[span.lastindex]
+        if words not in source:
+            alignments = []
+            for i in range(2, len(words) - 1):
+                left, right = words[:i], words[i:]
+                if source.count(left) == source.count(right) == 1:
+                    gap = source.index(right) - source.index(left) - len(left)
+                    if 0 < gap <= 4:
+                        alignments.append(i)
+            if len(alignments) != 1:
+                return None
+        return reply[:span.start()] + '“' + source + '”' + reply[span.end():]
 
     def _grounded_retraction(self, claim):
         # Elision is safe only for a continuous excerpt of an unqualified
