@@ -259,7 +259,7 @@ function adjudicate(archive, targets, structured, reference) {
       /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
     return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
       + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
-      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清谁命名、谁转述、假设、提问和断言。对方可以喜欢一个说法又质疑推断。推错时只说哪一个结论没有依据，别猜错因，别再归纳对方的立场。计划不证明结果。'
+      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清命名、转述、假设、提问和断言。虚构角色的台词只属于故事，不足以推断人的真实经历。对方可以喜欢一个说法又质疑推断。推错时直接点明哪个结论没有依据，别用把什么说成什么的转述，也别猜对方的立场。计划不证明结果。'
       + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 以表达本身为主语直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。'
       + 'owner 只用你作主语简答对方此前有没有明说所问的事，范围只限眼前有依据的对话，缺证据保留未知，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }

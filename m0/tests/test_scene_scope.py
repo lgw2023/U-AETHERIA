@@ -106,3 +106,11 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(p.apply(speech(a,b)),a+b)
         for risk in ('你回家了。','我看见你回家了。','你把信寄走了。','你听到我了。'):
             self.assertNotIn(b,p.apply(speech(a[:-2]+'，'+risk+'”',b)))
+
+    def test_character_time_is_not_a_receipt(self):
+        p = plan_review('我喜欢“雪”。让两枚邮票聊两句吧。', self.scene)
+        b = '“我也要去。”'
+        for line in ('“我等了一天，等到你啦。”', '“我已经靠在你边上了。”','“我被这封信记得太久。”'):
+            self.assertIn(b,p.apply(speech(line,b)))
+        for line in ('“你已经走了。”','“你一直在家。”','“我记得你。”','“你昨天来过。”'):
+            self.assertNotIn(b,p.apply(speech(line,b)))

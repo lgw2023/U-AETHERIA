@@ -172,23 +172,34 @@ class SharingReview:
             set(source).intersection('他她') for source in self.scene))
         if (not 1 < len(line) <= 96 or not line.endswith(('。', '！', '？', '!', '?'))
                 or outside_quotes(line) != line or (not narrative and set(line).intersection('他她'))
-                or any(m.search(line) for m in (_REPORT, _HABIT, _DURATION, _STORAGE))
-                or any(x in line for x in ('昨天', '亲眼', '亲耳', '刚才', '已经', '肯定', '一定',
-                                           '用户', '记得', '说过', '收到'))):
+                or _STORAGE.search(line) or any(_REPORT.match(c) for c in _SEPARATOR.split(line))
+                or any(x in line for x in ('昨天', '亲眼', '亲耳', '刚才', '肯定', '一定',
+                                           '用户', '说过', '收到'))):
             return False
-        if (not set(line).intersection('他她') and self._valid_line(line, exchange=True)):
+        if ('记得' not in line and not set(line).intersection('他她') and self._valid_line(line, exchange=True)):
             return True
         for part in DramaticClause.split(act):
             clause = part.text
             if part.role == 'ambiguous':
                 return False
-            if part.role == 'addressee' and _PAST.search(clause.replace('一直', '')):
+            # Temporal adjuncts in an authored story modify the
+            # character's predicate. They do not date the listener.
+            tense = clause.replace('一直', '') if '着' in clause else clause
+            if part.role == 'addressee' and (any(m.search(tense) for m in (_PAST, _HABIT, _DURATION))
+                                             or '已经' in clause):
                 return False
+            if '记得' in clause:
+                experiencer = clause.partition('记得')[0].partition('被')[2]
+                if not experiencer or set(experiencer).intersection('你我他她'):
+                    return False
             if '知道' in clause and '想知道' not in clause:
                 return False
             if part.role != 'narrative':
                 rest = clause.partition('你')[2]
-                if part.role == 'addressee' and ('把' in rest or '了' in rest):
+                # Sentence-final 了 may complete a degree complement,
+                # not a past action. Keep a closed adjective only.
+                degree = rest.startswith('太') and len(rest) == 3 and rest.endswith('了')
+                if part.role == 'addressee' and ('把' in rest or ('了' in rest and not degree)):
                     return False
                 if _FEELING.search(rest) or '过' in rest:
                     return False
