@@ -17,20 +17,23 @@ def overlap(phrase, query):
     return any(phrase[i:i+2] in query for i in range(len(phrase) - 1))
 
 
-_CREDIT = re.compile(r'(同学|同事|朋友|家人|老师|同桌|同伴)([小老阿][一-鿿])')
+_NAME = re.compile(r'[小老阿][一-鿿]')
 _REVERSE = re.compile(r'哪一?(?:回|次|场)([一-鿿]{2,10}?)是')
 
 
-def credit_matches(query, reason, description):
+def credit_matches(query, reason, item):
     # A short shared name is not a distinguishing anchor. Match both
     # relation and actor, and require their predicate, including its object.
-    actor = _CREDIT.match(reason)
-    if not actor:
+    # Extract the relation from the source itself. An unfamiliar prefix
+    # must never send a named query back through the overlap fallback.
+    actor, mentioned = _NAME.search(reason), _NAME.search(query)
+    if not actor or not mentioned or mentioned[0] != actor[0]:
         return False
     # A stated relationship is binding. An omitted one is only safe
     # with the same name AND predicate, unique across all eligible IDs.
-    anchor = actor[0] if _CREDIT.search(query) else actor[2]
-    if anchor == actor[2] and not re.search(rf'(?:^|是|由|让){re.escape(anchor)}', query):
+    full = reason[:actor.end()]
+    anchor = full if full in query else actor[0]
+    if not query.partition(anchor)[0].endswith(('是', '由', '让', '留着')) and not query.startswith(anchor):
         return False
     if query.count(anchor) != 1:
         return False
@@ -38,7 +41,9 @@ def credit_matches(query, reason, description):
     predicate = reason[actor.end():].replace('了', '')
     if len(predicate) < 2 or not re.search(r'哪|什么颜色|啥颜色', query):
         return False
-    if not (overlap(description, query) or description[-1] + '子' in query):
+    description = item[1:]
+    if not (overlap(description, query) or description[-1] + '子' in query
+            or item[0] + description[-1] in query):
         return False
     return (after.replace('了', '').startswith(predicate)
             or (before.endswith(predicate[1:] + '是') and after.startswith(predicate[0] + '的')))
@@ -114,8 +119,8 @@ def matches(query, source, similar=None):
         if not item:
             return False
         description = item[1:]
-        if _CREDIT.search(query) or (_CREDIT.match(kept['reason']) and re.search(r'[小老阿][一-鿿]', query)):
-            return credit_matches(query, kept['reason'], description)
+        if _NAME.search(query):
+            return credit_matches(query, kept['reason'], item)
         if described_item(query, item, similar):
             return True
         # Require an explicit distinguishing descriptor or a reverse
@@ -156,7 +161,10 @@ def matches(query, source, similar=None):
         # Keep multi-person chains in order. Treat the speaker as the
         # implied subject of their recorded reason, never as an object.
         reason = match['reason'].lstrip('要想')
-        return ('我' + reason) in query and overlap(match['event'], query)
+        # In a reverse question the reason can directly follow the
+        # event. Never delete an explicitly different actor.
+        implied = inverse is not None and query[inverse.end():].startswith(reason)
+        return (('我' + reason) in query or implied) and overlap(match['event'], query)
     # Do not transpose two people on either side of an action.
     for action in _ACTION.finditer(query):
         left, right = query[:action.start()], query[action.end():]
