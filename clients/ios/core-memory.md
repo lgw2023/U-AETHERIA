@@ -78,7 +78,7 @@ review change 精确 action+expected_version；edit/correct 另含原 content（
 
 在同一 owned bridge 生命周期内，request_key 一旦尝试即绑定完整 owner/character/conversation、permission、target、action 和 Core 原 request_hash（按 [target_id,change] 的排序紧凑 ASCII JSON SHA-256）。同 key 同原载荷/原权限可在同一 authority 新 Core generation 显式重放；异角色、异 anchor、异载荷拒绝。不跨 bridge/Owner 恢复，不向 Core 新增字段，不能把原 key 换成其他角色的新写入。客户端保持一个冻结 pending，确认时不可变；普通网络、后台、Unknown、迟到回执、归档、权限变化时不自动重发、不产生新 key、不以列表推断是否提交。
 
-**已知契约限制：** Core memory_review 在查找持久 receipt 之前执行 memory.access；没有独立只读按 key 回执命令，也没有把 expected_permission_version 加入 review 的原子事务 CAS。桥的前后检查不能消除另一客户端在中间改变角色权限的竞态。归档/权限变化或 post-check 拒绝时，原写入可能已提交；客户端必须保留 Unknown、原身份与原 key/载荷，撤下失效内容并阻止重复写入/换绑，不允许修改原 permission 或把拒绝显示为未提交。如果权限代次变化后无法合法恢复，显示明确阻断并交远端协调；本包不得擅改共享 Core、绕过权限读表作为产品回执、放宽门禁或宣称已经原子解决。真实竞态若阻断正式交付，先登记证据与所需最小 Core 契约，保留 Draft。
+**已知契约限制：** Core memory_review 在查找持久 receipt 之前执行 memory.access；没有独立只读按 key 回执命令，也没有把 expected_permission_version 加入 review 的原子事务 CAS。桥的前后检查不能消除另一客户端在中间改变角色权限的竞态。归档/权限变化或 post-check 拒绝时，原写入可能已提交；客户端必须保留 Unknown、原身份与原 key/载荷，撤下失效内容并阻止重复写入/换绑，不允许修改原 permission 或把拒绝显示为未提交。如果权限代次变化后无法合法恢复，显示明确阻断，由本地 Codex 协调 Core 与 iOS 的契约修订；本包不得擅改共享 Core、绕过权限读表作为产品回执、放宽门禁或宣称已经原子解决。真实竞态若阻断正式交付，先登记证据与所需最小 Core 契约，保留 Draft。
 
 Swift 复用原 bounded URLSession、独立读取/候选/写入 lease。Home/断连/换绑/权限或生命周期失效退役读取，编辑文字按原作用域保存；没有有效读取时撤下旧内容，不轮询或后台自动提取。记忆写入只在明确确认、在线前台、无 IOS-08/09 pending、未决聊天或角色/会话候选时发出；待核对阻止换绑/新写入，普通读取不取消对话。对 CAS 明确冲突要重新读目标，保留草稿，重新确认分配新 key；若先前已有未知提交，不把后续权限拒绝或冲突直接当作无写入。能力缺失/错误类型明确不可用。Mock 页面保持原样，不混用合成资料与真实 Core 显示。
 

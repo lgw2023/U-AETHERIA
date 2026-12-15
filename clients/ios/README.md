@@ -203,7 +203,7 @@ REDOCLY_TELEMETRY=off python3 scripts/local_checks.py --output-parent ../u-aethe
 | IOS-06 | 已实现，待 Mac 验收；Issue #195 跟踪当前会话关键词搜索、原文预览和返回位置，详见 [Core 搜索说明](core-search.md) |
 | 配对与同步 | 当前使用 Mock。IOS-13 局域网探针已归档；后续配对或同步按产品选定的连接方式另行立项 |
 
-第三线的代码入口保持在 `clients/ios/`；主线 Core、SQLite 迁移、公共 API/Event 和现有 Avatar 工程由对应开发线继续推进。
+本地 Codex 统一负责[四线开发](../../AGENTS.md)。iOS 的代码入口保持在 `clients/ios/`。涉及共享 Core、SQLite 迁移、公共 API/Event 或 Avatar 的变更，由本地 Codex 协调各线范围并分别验证。
 
 ## IOS-01 已完成的验收记录
 
