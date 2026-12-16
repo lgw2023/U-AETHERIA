@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from . import progress_event as event
 from .episode import Roles
+from .relation_review import sayings
 from .expression import discourse
 from .lexical import words
 from .meaning import _FRAME, reference, present_feeling
@@ -54,6 +55,7 @@ class TurnSources:
     revision: str
     sources: tuple[Source, ...]
     roles: Roles
+    citations: tuple = ()
 
     @classmethod
     def build(cls, text, archive, *, negative, conditional, question, repair):
@@ -88,7 +90,7 @@ class TurnSources:
                     collect(item['role'], len(turns)-1, item['text'])
         for i, item in enumerate(archive.get('memory', ())):
             collect('memory', i, item['content'])
-        return cls(reference(archive, text), tuple(sources), Roles.derive(sources))
+        return cls(reference(archive, text), tuple(sources), Roles.derive(sources), tuple(sayings(text)))
 
     def hints(self):
         # No quotes, source identifiers or free-form instructions cross

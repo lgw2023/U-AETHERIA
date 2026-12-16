@@ -1095,6 +1095,17 @@ class SharingReview:
         if result.text == '嗯。':
             first = next(discourse(result.spoken), '')
             tail = result.spoken[len(first):]
+            from .relation_review import attention, evaluation, editorial_choice
+            if (first and self._separable(first, '') and not sources.roles.corrected
+                    and tuple(discourse(tail)) == (tail,) and evaluation(tail, sources.sources)):
+                return Projection(tail, result.spoken)
+            if first and (attention(first, sources.citations)
+                          or editorial_choice(first, sources.roles.current)):
+                scope = tail
+                if _POLAR.search(tail) and tuple(discourse(tail)) == (tail,):
+                    scope = tail.rstrip('？?吗呢') + '。'
+                if self._closed_scope(first, scope):
+                    return Projection(first, result.spoken)
             if first and self._closed_scope(first, tail):
                 if sources.heard(first) or present_feeling(first, cited=True):
                     return Projection(first, result.spoken)

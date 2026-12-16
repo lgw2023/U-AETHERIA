@@ -138,7 +138,35 @@ def links(text, archive):
                            measure.start(), asserted)
 
 
+def entrusted(link):
+    if link.kind != 'transfer':
+        return
+    head, _, tail = link.clause.partition('把')
+    author, delegated, agent = head.partition('托')
+    if not author or not delegated or agent != '我' or not tail.startswith(link.measure):
+        return
+    patient, _, recipient = tail[len(link.measure):].partition('给')
+    if not patient or not recipient:
+        return
+    return author, patient, recipient
+
+
+def possession(clause, bindings):
+    # The grammatical object of a delegated transfer need not have
+    # changed hands. A distinct positive statement can support custody.
+    for binding in bindings:
+        task = entrusted(binding)
+        if not task or not task[1] in clause:
+            continue
+        if ('你手里' in clause and not clause.endswith(('吗', '呢'))
+                and clause.replace('你', '我') not in binding.sentence):
+            return True
+    return False
+
+
 def conflict(clause, bindings):
+    if possession(clause, bindings):
+        return True
     for kind, match in markers(clause):
         related = [b for b in bindings if b.kind == kind and
                    (kind == 'transfer' or b.measure == match[0])]
@@ -146,7 +174,10 @@ def conflict(clause, bindings):
             # Changing just the duration must break a copied assertion
             # even if no other event in the message uses that duration.
             for b in bindings:
-                if (b.kind == kind and b.supports(clause[:match.start()]+b.measure+clause[match.end():])):
+                if b.kind != kind:
+                    continue
+                restored = clause[:match.start()] + b.measure + clause[match.end():]
+                if b.supports(restored) or b.supports('你' + restored):
                     return True
         if not related or any(b.supports(clause) for b in related):
             continue
