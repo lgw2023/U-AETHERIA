@@ -32,6 +32,7 @@ if str(HERE) not in sys.path:
 
 import migration_drill as md  # noqa: E402
 import lifecycle_drill as lc  # noqa: E402
+import common_drill as cd  # noqa: E402
 
 SCOPE_A = (lc.OWNER_ID, lc.CHAR_ID)
 SCOPE_B = (lc.OTHER_OWNER_ID, lc.OTHER_OWNER_CHAR_ID)
@@ -451,17 +452,17 @@ def _scope_in_known(owner: Any, character: Any) -> bool:
 
 
 def _guard_ws_file(ws: lc.Workspace, path: Path | str, what: str) -> Path:
-    try:
-        return lc._guard_workspace_file(ws, path, what)
-    except lc.SafetyBoundaryError as exc:
-        raise SafetyBoundaryError(str(exc)) from exc
+    return cd.guard_workspace_file(ws.root, path, what, SafetyBoundaryError)
 
 
 def _guard_target_absent(ws: lc.Workspace, target: Path) -> Path:
-    try:
-        return lc._guard_direct_child_target(ws, ws.import_root, target)
-    except lc.SafetyBoundaryError as exc:
-        raise SafetyBoundaryError(str(exc)) from exc
+    return cd.guard_direct_child_target(
+        ws.root, ws.import_root, target, SafetyBoundaryError
+    )
+
+
+def _connect_ro(path: Path) -> sqlite3.Connection:
+    return cd.connect_readonly(path, timeout=md.SQLITE_TIMEOUT_SECONDS)
 
 
 def _guard_existing_target(ws: lc.Workspace, target_name: str) -> Path:
@@ -470,7 +471,7 @@ def _guard_existing_target(ws: lc.Workspace, target_name: str) -> Path:
     target = target_path(ws, target_name)
     if target.parent != ws.import_root:
         raise SafetyBoundaryError("recovery target escapes imports directory")
-    for suffix in lc.SIDECAR_SUFFIXES:
+    for suffix in cd.SIDECAR_SUFFIXES:
         if os.path.lexists(str(target) + suffix):
             raise SafetyBoundaryError(
                 f"refusing recovered target with leftover sidecar ({suffix})"
@@ -559,7 +560,7 @@ def _ledger_digest(conn: sqlite3.Connection) -> str:
     encoded = json.dumps(
         parts, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     ).encode("utf-8")
-    return md._sha256_bytes(encoded)
+    return cd.sha256_bytes(encoded)
 
 
 def _refresh_authority_meta(conn: sqlite3.Connection) -> str:
@@ -871,12 +872,12 @@ def apply_operation(conn: sqlite3.Connection, operation: dict[str, Any]) -> dict
         raise RecoveryError("operation fields invalid")
     if not all(isinstance(operation[k], str) and operation[k] for k in ("operation_id", "owner_id", "character_id", "kind", "target_type", "target_id")):
         raise RecoveryError("operation string field invalid")
-    if not lc._is_int(operation["created_at"]) or operation["created_at"] < 0:
+    if not cd.is_int(operation["created_at"]) or operation["created_at"] < 0:
         raise RecoveryError("operation created_at invalid")
-    if not lc._is_int(operation["record_version"]) or operation["record_version"] <= 0:
+    if not cd.is_int(operation["record_version"]) or operation["record_version"] <= 0:
         raise RecoveryError("operation record_version invalid")
     if kind == "revoke" and (
-        not lc._is_int(operation.get("permission_version"))
+        not cd.is_int(operation.get("permission_version"))
         or operation["permission_version"] <= 0
     ):
         raise RecoveryError("operation permission_version invalid")
@@ -1042,7 +1043,7 @@ def _create_initial_authority(ws: lc.Workspace) -> None:
             conn.rollback()
         conn.close()
         if os.path.lexists(ws.source_path):
-            md._remove_path(ws.source_path)
+            cd.remove_path(ws.source_path)
         raise
     conn.close()
 
@@ -1134,7 +1135,7 @@ def _read_ledger_state(
         if os.path.lexists(str(db_path) + suffix):
             raise error_cls(f"{label} has unexpected sidecar: {suffix}")
     try:
-        conn = md._connect_ro(db_path)
+        conn = _connect_ro(db_path)
     except sqlite3.Error as exc:
         raise error_cls(f"{label} unreadable: {exc}") from exc
     try:
@@ -1156,7 +1157,7 @@ def _read_ledger_state(
             ):
                 raise error_cls(f"{label} authority_meta identity/scope mismatch")
             try:
-                parsed_scopes = lc._strict_json_loads(meta["scopes"])
+                parsed_scopes = cd.strict_json_loads(meta["scopes"])
             except ValueError as exc:
                 raise error_cls(f"{label} scopes unverifiable: {exc}") from exc
             if parsed_scopes != [list(scope) for scope in SCOPES]:
@@ -1254,7 +1255,7 @@ def _read_ledger_state(
                     )
             return {
                 "path": db_path,
-                "sha256": md._sha256_file(db_path),
+                "sha256": cd.sha256_file(db_path),
                 "size_bytes": db_path.stat().st_size,
                 "schema_fingerprint": schema_fp,
                 "authority_meta": meta,
@@ -1297,7 +1298,7 @@ def _validate_snapshot(ws: lc.Workspace) -> dict[str, Any]:
         raise SnapshotVerificationError("legacy snapshot backup missing")
     _guard_ws_file(ws, meta_file, "snapshot meta")
     try:
-        meta = lc._strict_json_loads(meta_file.read_text(encoding="utf-8"))
+        meta = cd.strict_json_loads(meta_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise SnapshotVerificationError(f"snapshot meta unreadable: {exc}") from exc
     if not isinstance(meta, dict) or set(meta) != SNAPSHOT_META_KEYS:
@@ -1309,7 +1310,7 @@ def _validate_snapshot(ws: lc.Workspace) -> dict[str, Any]:
         or meta.get("nonce") != ws.nonce
         or meta.get("schema_version") != 1
         or meta.get("schema_fingerprint") != _v1_schema_fp()
-        or not lc._is_int(meta.get("size_bytes"))
+        or not cd.is_int(meta.get("size_bytes"))
         or meta.get("size_bytes") < 0
         or not isinstance(meta.get("sha256"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", meta["sha256"])
@@ -1351,9 +1352,9 @@ def _create_snapshot(ws: lc.Workspace) -> dict[str, Any]:
             label="snapshot",
             authority_scope_errors=False,
         )
-        md._fsync_file(staging)
+        cd.fsync_file(staging)
         os.rename(staging, snap_file)
-        md._fsync_dir(ws.work_root)
+        cd.fsync_dir(ws.work_root)
         meta = {
             "format": SNAPSHOT_META_FORMAT,
             "format_version": 1,
@@ -1365,23 +1366,23 @@ def _create_snapshot(ws: lc.Workspace) -> dict[str, Any]:
             "size_bytes": state["size_bytes"],
             "ledger_digest": state["ledger_digest"],
             "scope_watermarks": _watermarks_list(state["scope_watermarks"]),
-            "created_at": md._utc_now(),
+            "created_at": cd.utc_now(),
         }
-        lc._write_bytes_exclusive(meta_file, lc._json_bytes(meta))
-        md._fsync_file(meta_file)
-        md._fsync_dir(ws.work_root)
+        cd.write_bytes_exclusive(meta_file, cd.json_bytes(meta))
+        cd.fsync_file(meta_file)
+        cd.fsync_dir(ws.work_root)
         return state
     except BaseException:
         if os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
         if os.path.lexists(meta_file):
-            md._remove_path(meta_file)
+            cd.remove_path(meta_file)
         if os.path.lexists(snap_file):
-            md._remove_path(snap_file)
+            cd.remove_path(snap_file)
         raise
     finally:
         if os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
 
 
 def initialize_recovery_fixture(ws: lc.Workspace) -> dict[str, Any]:
@@ -1754,7 +1755,7 @@ def verify_propagation_state(ws: lc.Workspace) -> dict[str, Any]:
     authority_state = _validate_authority(ws)
     snapshot_state = _validate_snapshot(ws)
     _check_authority_covers_snapshot(snapshot_state, authority_state)
-    conn = md._connect_ro(ws.source_path)
+    conn = _connect_ro(ws.source_path)
     try:
         semantic = _semantic_summary(conn)
         if not _semantic_matches_expected(semantic):
@@ -1856,7 +1857,7 @@ def verify_propagation_state(ws: lc.Workspace) -> dict[str, Any]:
             raise RecoveryVerificationError("ledger target set mismatch")
     finally:
         conn.close()
-    snap_conn = md._connect_ro(snapshot_path(ws))
+    snap_conn = _connect_ro(snapshot_path(ws))
     try:
         old_has_deleted = _snapshot_has_old_content(snap_conn)
     finally:
@@ -2167,7 +2168,7 @@ def _validate_recovered_database(
     snapshot_state: dict[str, Any],
 ) -> dict[str, Any]:
     db_path = _guard_ws_file(ws, path, "recovered database")
-    conn = md._connect_ro(db_path)
+    conn = _connect_ro(db_path)
     try:
         try:
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
@@ -2493,43 +2494,42 @@ def recover_snapshot(
                 raise
         finally:
             conn.close()
-        md._fsync_file(staging)
+        cd.fsync_file(staging)
         if after_commit_hook is not None:
             after_commit_hook(staging)
         staged_facts = _validate_recovered_database(
             ws, staging, authority_state, snapshot_state
         )
-        if md._sha256_file(ws.source_path) != authority_sha_before:
+        if cd.sha256_file(ws.source_path) != authority_sha_before:
             raise RecoveryVerificationError("authority source changed during recovery")
-        if md._sha256_file(snap_file) != snapshot_sha_before:
+        if cd.sha256_file(snap_file) != snapshot_sha_before:
             raise SnapshotVerificationError("legacy snapshot changed during recovery")
         _guard_target_absent(ws, target_path(ws, target_name))
         try:
-            os.link(staging, target)
+            cd.publish_hardlink_no_overwrite(staging, target)
         except FileExistsError as exc:
             raise SafetyBoundaryError(
                 f"refusing to overwrite existing recovery target: {target.name}"
             ) from exc
         published = True
         published_inode = os.lstat(target).st_ino
-        md._fsync_dir(ws.import_root)
         if after_publish_hook is not None:
             after_publish_hook(target)
         os.unlink(staging)
-        md._fsync_dir(ws.import_root)
+        cd.fsync_dir(ws.import_root)
         post_facts = _validate_recovered_database(
             ws, target, authority_state, snapshot_state
         )
-        if md._sha256_file(ws.source_path) != authority_sha_before:
+        if cd.sha256_file(ws.source_path) != authority_sha_before:
             raise RecoveryVerificationError("authority source changed during target publish")
-        if md._sha256_file(snap_file) != snapshot_sha_before:
+        if cd.sha256_file(snap_file) != snapshot_sha_before:
             raise SnapshotVerificationError("legacy snapshot changed during target publish")
-        for suffix in lc.SIDECAR_SUFFIXES:
+        for suffix in cd.SIDECAR_SUFFIXES:
             if os.path.lexists(str(target) + suffix):
                 raise RecoveryVerificationError("recovered target has unexpected sidecar")
         return {
             "target_name": target.name,
-            "target_sha256": md._sha256_file(target),
+            "target_sha256": cd.sha256_file(target),
             "snapshot_sha256": snapshot_sha_before,
             "authority_sha256": authority_sha_before,
             "snapshot_unchanged": True,
@@ -2582,7 +2582,7 @@ def recover_snapshot(
         }
     except BaseException:
         if os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
         if published and published_inode is not None and os.path.lexists(target):
             keep_target = False
             try:
@@ -2607,7 +2607,7 @@ def recover_snapshot(
                         and target_stat.st_ino == published_inode
                     ):
                         os.unlink(target)
-                        md._fsync_dir(ws.import_root)
+                        cd.fsync_dir(ws.import_root)
                 except OSError:
                     pass
         raise
@@ -2621,7 +2621,7 @@ def verify_recovered_target(ws: lc.Workspace, target_name: str) -> dict[str, Any
     facts = _validate_recovered_database(ws, target, authority_state, snapshot_state)
     return {
         "target_name": target.name,
-        "target_sha256": md._sha256_file(target),
+        "target_sha256": cd.sha256_file(target),
         "target_nlink": os.lstat(target).st_nlink,
         "schema_fingerprint": facts["schema_fingerprint"],
         "recovered_matches_expected_state": facts[
@@ -2659,19 +2659,19 @@ def _drill_d05_propagation_recovery() -> dict[str, Any]:
     ws = lc.Workspace.create()
     try:
         initialize_recovery_fixture(ws)
-        source_before = md._sha256_file(ws.source_path)
+        source_before = cd.sha256_file(ws.source_path)
         snapshot_before = md._tree_snapshot(ws.work_root)
         propagation = verify_propagation_state(ws)
         authority_before = _validate_authority(ws)
         recovered = recover_snapshot(ws, "recovered")
         target = target_path(ws, "recovered")
-        target_before = md._sha256_file(target)
+        target_before = cd.sha256_file(target)
         reopened = verify_recovered_target(ws, "recovered")
-        if md._sha256_file(ws.source_path) != source_before:
+        if cd.sha256_file(ws.source_path) != source_before:
             raise RecoveryVerificationError("authority source changed after recovery")
         if md._tree_snapshot(ws.work_root) != snapshot_before:
             raise SnapshotVerificationError("old snapshot changed after recovery")
-        if md._sha256_file(target) != target_before:
+        if cd.sha256_file(target) != target_before:
             raise RecoveryVerificationError("recovered target changed after verification")
         with self_check_snapshot(ws) as snap_conn:
             if not _snapshot_has_old_content(snap_conn):
@@ -2724,7 +2724,7 @@ class self_check_snapshot:
         self.conn: sqlite3.Connection | None = None
 
     def __enter__(self) -> sqlite3.Connection:
-        self.conn = md._connect_ro(snapshot_path(self.ws))
+        self.conn = _connect_ro(snapshot_path(self.ws))
         return self.conn
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
@@ -2779,13 +2779,13 @@ def _drill_d05_rejections() -> dict[str, Any]:
             if pre_recover:
                 recover_snapshot(ws, "existing-success")
             existing_files = {
-                p.name: md._sha256_file(p)
+                p.name: cd.sha256_file(p)
                 for p in ws.import_root.iterdir()
                 if p.is_file()
             }
             snapshot_before = md._tree_snapshot(ws.work_root)
             mutate(ws)
-            source_sha = md._sha256_file(ws.source_path) if os.path.lexists(ws.source_path) else None
+            source_sha = cd.sha256_file(ws.source_path) if os.path.lexists(ws.source_path) else None
             snapshot_after_mutation = md._tree_snapshot(ws.work_root)
             try:
                 recover_snapshot(ws, "should-not-publish")
@@ -2805,12 +2805,12 @@ def _drill_d05_rejections() -> dict[str, Any]:
                 raise RecoveryVerificationError(f"{label}: target was published")
             if any(p.name.startswith(STAGING_PREFIX) for p in ws.import_root.iterdir()):
                 raise RecoveryVerificationError(f"{label}: staging residue remains")
-            if source_sha is not None and md._sha256_file(ws.source_path) != source_sha:
+            if source_sha is not None and cd.sha256_file(ws.source_path) != source_sha:
                 raise RecoveryVerificationError(f"{label}: authority changed by rejected recovery")
             if md._tree_snapshot(ws.work_root) != snapshot_after_mutation:
                 raise RecoveryVerificationError(f"{label}: snapshot changed by rejected recovery")
             for name, sha in existing_files.items():
-                if md._sha256_file(ws.import_root / name) != sha:
+                if cd.sha256_file(ws.import_root / name) != sha:
                     raise RecoveryVerificationError(f"{label}: existing result changed")
             results["details"][label]["no_target_published"] = True
             results["details"][label]["existing_preserved"] = True
@@ -2820,7 +2820,7 @@ def _drill_d05_rejections() -> dict[str, Any]:
     # 1. authority missing
     expect_reject(
         "authority_missing",
-        lambda ws: md._remove_path(ws.source_path),
+        lambda ws: cd.remove_path(ws.source_path),
         AuthorityVerificationError,
     )
     # 2. authority ledger unverifiable/tampered
@@ -2846,7 +2846,7 @@ def _drill_d05_rejections() -> dict[str, Any]:
         finally:
             conn.close()
         _validate_authority(ws)  # 自洽且最大水位仍为当前值
-        conn = md._connect_ro(ws.source_path)
+        conn = _connect_ro(ws.source_path)
         try:
             if int(conn.execute("SELECT tombstone_watermark FROM scope_watermarks WHERE owner_id=? AND character_id=?", SCOPE_A).fetchone()[0]) != 1700000000200:
                 raise RecoveryVerificationError("same-max rollback probe max watermark changed")
@@ -2870,7 +2870,7 @@ def _drill_d05_rejections() -> dict[str, Any]:
         finally:
             conn.close()
         _validate_authority(ws)
-        conn = md._connect_ro(ws.source_path)
+        conn = _connect_ro(ws.source_path)
         try:
             if int(conn.execute(
                 "SELECT permission_watermark FROM scope_watermarks WHERE owner_id=? AND character_id=?",
@@ -2935,7 +2935,7 @@ def _drill_d05_rejections() -> dict[str, Any]:
     try:
         recover_snapshot(ws, "existing-success")
         existing = target_path(ws, "existing-success")
-        existing_sha = md._sha256_file(existing)
+        existing_sha = cd.sha256_file(existing)
         occupied = target_path(ws, "occupied")
         occupied.write_bytes(b"KEEP")
         try:
@@ -2969,7 +2969,7 @@ def _drill_d05_rejections() -> dict[str, Any]:
             raise RecoveryVerificationError("sidecar target was accepted")
         if os.path.lexists(sidecar_target) or sidecar.read_bytes() != b"STALE":
             raise RecoveryVerificationError("sidecar guard modified files")
-        if md._sha256_file(existing) != existing_sha:
+        if cd.sha256_file(existing) != existing_sha:
             raise RecoveryVerificationError("existing successful target changed")
         results["details"]["existing_target_and_sidecar"] = {
             "existing_preserved": True,
@@ -2992,13 +2992,13 @@ def _drill_d06_fault_recovery() -> dict[str, Any]:
         snapshot_sha_before = initial_snapshot["sha256"]
         recover_snapshot(ws, "existing-success")
         existing = target_path(ws, "existing-success")
-        source_sha = md._sha256_file(ws.source_path)
+        source_sha = cd.sha256_file(ws.source_path)
         snapshot_tree = md._tree_snapshot(ws.work_root)
-        existing_sha = md._sha256_file(existing)
+        existing_sha = cd.sha256_file(existing)
         invariants = {
-            "authority_unchanged": lambda: md._sha256_file(ws.source_path) == source_sha,
+            "authority_unchanged": lambda: cd.sha256_file(ws.source_path) == source_sha,
             "snapshot_unchanged": lambda: md._tree_snapshot(ws.work_root) == snapshot_tree,
-            "existing_result_unchanged": lambda: md._sha256_file(existing) == existing_sha,
+            "existing_result_unchanged": lambda: cd.sha256_file(existing) == existing_sha,
         }
         steps: list[dict[str, Any]] = []
 
@@ -3321,20 +3321,16 @@ def run_recovery_drill() -> dict[str, Any]:
             }
         else:
             report["scenarios"][name] = {"passed": True, **detail}
-    lc._prune_runtime_root()
+    cd.prune_runtime_root(lc.RUNTIME_DIR)
     return report
 
 
 def run_unit_tests() -> int:
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
-    loader = unittest.TestLoader()
-    suite = loader.discover(
-        str(HERE), pattern="test_recovery_drill.py", top_level_dir=str(HERE)
+    return cd.run_unittest_cli(
+        HERE,
+        "test_recovery_drill.py",
+        prune=lambda: cd.prune_runtime_root(lc.RUNTIME_DIR),
     )
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    lc._prune_runtime_root()
-    return 0 if result.wasSuccessful() else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -3346,7 +3342,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("drill", help="运行 D05/D06 JSON 演练")
-    subparsers.add_parser("test", help="运行 D05/D06 专项单元测试")
+    test_parser = subparsers.add_parser("test", help="运行 D05/D06 专项单元测试")
+    test_parser.add_argument(
+        "--json", action="store_true", help="输出结构化 unittest JSON（默认输出不变）"
+    )
     return parser
 
 
@@ -3358,9 +3357,16 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0 if report["status"] == "ok" else 1
         if args.command == "test":
+            if getattr(args, "json", False):
+                return cd.run_unittest_cli(
+                    HERE,
+                    "test_recovery_drill.py",
+                    prune=lambda: cd.prune_runtime_root(lc.RUNTIME_DIR),
+                    json_output=True,
+                )
             return run_unit_tests()
     finally:
-        lc._prune_runtime_root()
+        cd.prune_runtime_root(lc.RUNTIME_DIR)
     return 2
 
 

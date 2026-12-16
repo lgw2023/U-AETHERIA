@@ -35,6 +35,7 @@ if str(HERE) not in sys.path:
 
 import migration_drill as md  # noqa: E402
 import lifecycle_drill as lc  # noqa: E402
+import common_drill as cd  # noqa: E402
 
 SCOPES = (
     ("owner-alpha", "char-alpha"),
@@ -191,11 +192,11 @@ _SCHEMA_FP_CACHE: str | None = None
 
 
 def _json_bytes(obj: Any) -> bytes:
-    return lc._json_bytes(obj)
+    return cd.json_bytes(obj)
 
 
 def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    return cd.sha256_bytes(value.encode("utf-8"))
 
 
 def _rows_digest(rows: list[tuple[Any, ...]]) -> str:
@@ -213,17 +214,17 @@ def _rows_digest(rows: list[tuple[Any, ...]]) -> str:
 
 
 def _guard_ws_file(ws: lc.Workspace, path: Path | str, what: str) -> Path:
-    try:
-        return lc._guard_workspace_file(ws, path, what)
-    except (lc.SafetyBoundaryError, md.SafetyBoundaryError) as exc:
-        raise SafetyBoundaryError(str(exc)) from exc
+    return cd.guard_workspace_file(ws.root, path, what, SafetyBoundaryError)
 
 
 def _guard_absent_target(ws: lc.Workspace, parent: Path, target: Path) -> Path:
-    try:
-        return lc._guard_direct_child_target(ws, parent, target)
-    except (lc.SafetyBoundaryError, md.SafetyBoundaryError) as exc:
-        raise SafetyBoundaryError(str(exc)) from exc
+    return cd.guard_direct_child_target(
+        ws.root, parent, target, SafetyBoundaryError
+    )
+
+
+def _connect_ro(path: Path) -> sqlite3.Connection:
+    return cd.connect_readonly(path, timeout=md.SQLITE_TIMEOUT_SECONDS)
 
 
 def _free_bytes(ws: lc.Workspace, hook: Callable[[], int] | None) -> int:
@@ -235,7 +236,7 @@ def _free_bytes(ws: lc.Workspace, hook: Callable[[], int] | None) -> int:
 def _check_space(
     ws: lc.Workspace, required_bytes: int, *, free_bytes_hook: Callable[[], int] | None = None
 ) -> dict[str, int]:
-    if not lc._is_int(required_bytes) or required_bytes < 0:
+    if not cd.is_int(required_bytes) or required_bytes < 0:
         raise MaintenanceError("space requirement must be a non-negative integer")
     free = _free_bytes(ws, free_bytes_hook)
     if free < required_bytes:
@@ -467,8 +468,7 @@ def _validate_data_consistency(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def _checks(conn: sqlite3.Connection) -> dict[str, Any]:
-    integrity = [str(row[0]) for row in conn.execute("PRAGMA integrity_check").fetchall()]
-    fk = conn.execute("PRAGMA foreign_key_check").fetchall()
+    integrity, fk = cd.sqlite_health(conn)
     if integrity != ["ok"]:
         raise MaintenanceError("integrity_check failed")
     if fk:
@@ -485,9 +485,9 @@ def create_synthetic_source(
     free_bytes_hook: Callable[[], int] | None = None,
 ) -> dict[str, Any]:
     if (
-        not lc._is_int(item_count_per_scope)
+        not cd.is_int(item_count_per_scope)
         or item_count_per_scope <= 0
-        or not lc._is_int(deleted_every)
+        or not cd.is_int(deleted_every)
         or deleted_every < 0
     ):
         raise MaintenanceError("invalid synthetic source size")
@@ -565,10 +565,10 @@ def create_synthetic_source(
             conn.rollback()
         conn.close()
         if os.path.lexists(ws.source_path):
-            md._remove_path(ws.source_path)
+            cd.remove_path(ws.source_path)
         raise
     conn.close()
-    md._fsync_file(ws.source_path)
+    cd.fsync_file(ws.source_path)
     return inspect_source(ws, with_fts=bool(with_fts and _fts5_available()))
 
 
@@ -584,10 +584,10 @@ def _validate_source_meta(conn: sqlite3.Connection, ws: lc.Workspace) -> None:
 
 def inspect_source(ws: lc.Workspace, *, with_fts: bool = False) -> dict[str, Any]:
     source = _guard_ws_file(ws, ws.source_path, "synthetic source")
-    for suffix in lc.SIDECAR_SUFFIXES:
+    for suffix in cd.SIDECAR_SUFFIXES:
         if os.path.lexists(str(source) + suffix):
             raise MaintenanceError("synthetic source has unexpected sidecar")
-    conn = md._connect_ro(source)
+    conn = _connect_ro(source)
     try:
         _validate_source_meta(conn, ws)
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
@@ -624,19 +624,29 @@ def inspect_source(ws: lc.Workspace, *, with_fts: bool = False) -> dict[str, Any
 def _online_backup(src_conn: sqlite3.Connection, dest_path: Path) -> None:
     if os.path.lexists(dest_path):
         raise SafetyBoundaryError("backup destination already exists")
-    dest = sqlite3.connect(str(dest_path), isolation_level=None)
     try:
-        src_conn.backup(dest)
-        dest.execute("PRAGMA journal_mode=DELETE")
-    finally:
-        dest.close()
-    md._fsync_file(dest_path)
+        mode = cd.sqlite_online_backup(
+            src_conn,
+            dest_path,
+            pages=-1,
+            sleep_seconds=0.01,
+            busy_timeout_seconds=5.0,
+            normalize_journal_mode=True,
+            chmod_mode=0o600,
+            fsync=True,
+        )
+    except cd.SqliteBackupBusyError as exc:
+        raise BackupError(
+            "SQLite online backup remained busy; giving up without publishing"
+        ) from exc
+    if mode != "delete":
+        raise BackupError("could not normalize backup journal mode")
 
 
 def _online_backup_from_file(
     src_path: Path, dest_path: Path, *, immutable_src: bool = True
 ) -> None:
-    src = md._connect_ro(src_path)
+    src = _connect_ro(src_path)
     try:
         _online_backup(src, dest_path)
     finally:
@@ -709,9 +719,9 @@ def _run_benchmark_workspace(
     _fault_mode: str | None = None,
 ) -> dict[str, Any]:
     if (
-        not lc._is_int(read_queries)
+        not cd.is_int(read_queries)
         or read_queries < 4
-        or not lc._is_int(write_updates)
+        or not cd.is_int(write_updates)
         or write_updates < 2
     ):
         raise BenchmarkError("fixed benchmark requires >=4 reads and >=2 writes")
@@ -1175,8 +1185,8 @@ def _run_benchmark_workspace(
         restore_start = time.perf_counter_ns()
         _online_backup_from_file(backup_path, restore_path)
         restore_ms = (time.perf_counter_ns() - restore_start) / 1_000_000.0
-        backup_conn = md._connect_ro(backup_path)
-        restore_conn = md._connect_ro(restore_path)
+        backup_conn = _connect_ro(backup_path)
+        restore_conn = _connect_ro(restore_path)
         try:
             source_digest = _content_digest(reader)
             backup_digest = _content_digest(backup_conn)
@@ -1412,7 +1422,7 @@ def run_benchmark(
 # ---- D08: synthetic multi-generation backups, retention rotation, isolated restore ----
 
 def _validate_seq(seq: Any) -> int:
-    if not lc._is_int(seq) or seq < 1 or seq > 999:
+    if not cd.is_int(seq) or seq < 1 or seq > 999:
         raise BackupError("backup sequence must be an integer in 1..999")
     return int(seq)
 
@@ -1435,6 +1445,21 @@ def _pair_bytes(ws: lc.Workspace, seq: int) -> int:
         if stat.S_ISREG(st.st_mode) and not os.path.islink(path):
             total += int(st.st_size)
     return total
+
+
+def _unlink_if_owned(path: Path, identity: tuple[int, int] | None) -> None:
+    if identity is None or not os.path.lexists(path):
+        return
+    try:
+        st = os.lstat(path)
+        if (
+            stat.S_ISREG(st.st_mode)
+            and not stat.S_ISLNK(st.st_mode)
+            and (st.st_dev, st.st_ino) == identity
+        ):
+            os.unlink(path)
+    except OSError:
+        pass
 
 
 def _scan_exports(ws: lc.Workspace) -> dict[str, Any]:
@@ -1518,7 +1543,7 @@ def _scan_exports(ws: lc.Workspace) -> dict[str, Any]:
 
 
 def _inspect_backup_db(ws: lc.Workspace, path: Path, seq: int) -> dict[str, Any]:
-    conn = md._connect_ro(path)
+    conn = _connect_ro(path)
     try:
         _validate_source_meta(conn, ws)
         backup_seq = conn.execute(
@@ -1550,7 +1575,7 @@ def _inspect_backup_db(ws: lc.Workspace, path: Path, seq: int) -> dict[str, Any]
 
 
 def _restore_probe(db_path: Path, facts: dict[str, Any]) -> None:
-    src = md._connect_ro(db_path)
+    src = _connect_ro(db_path)
     mem = sqlite3.connect(":memory:")
     try:
         src.backup(mem)
@@ -1580,25 +1605,25 @@ def verify_backup(ws: lc.Workspace, seq: int, *, probe_restore: bool = False) ->
         _guard_ws_file(ws, meta_path, "backup metadata")
         if db_path.parent != ws.export_root or meta_path.parent != ws.export_root:
             raise BackupVerificationError("backup path escapes exports")
-        for suffix in lc.SIDECAR_SUFFIXES:
+        for suffix in cd.SIDECAR_SUFFIXES:
             if os.path.lexists(str(db_path) + suffix):
                 raise BackupVerificationError("backup has unexpected sidecar")
         try:
-            meta = lc._strict_json_loads(meta_path.read_text(encoding="utf-8"))
+            meta = cd.strict_json_loads(meta_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             raise BackupVerificationError(f"backup metadata unreadable: {exc}") from exc
         if not isinstance(meta, dict) or set(meta) != BACKUP_META_KEYS:
             raise BackupVerificationError("backup metadata fields invalid")
         if (
             meta.get("format") != BACKUP_FORMAT
-            or not lc._is_int(meta.get("format_version"))
+            or not cd.is_int(meta.get("format_version"))
             or meta.get("format_version") != BACKUP_FORMAT_VERSION
             or meta.get("workspace_id") != ws.workspace_id
             or meta.get("nonce") != ws.nonce
-            or not lc._is_int(meta.get("seq"))
+            or not cd.is_int(meta.get("seq"))
             or meta.get("seq") != seq
             or meta.get("database_file") != db_path.name
-            or not lc._is_int(meta.get("sqlite_user_version"))
+            or not cd.is_int(meta.get("sqlite_user_version"))
             or meta.get("sqlite_user_version") != 1
             or meta.get("schema_fingerprint") != _model_schema_fp()
             or meta.get("integrity_check") != "ok"
@@ -1610,13 +1635,13 @@ def verify_backup(ws: lc.Workspace, seq: int, *, probe_restore: bool = False) ->
             or not isinstance(meta.get("content_digest"), str)
             or not re.fullmatch(r"[0-9a-f]{64}", meta["content_digest"])
             or not all(
-                lc._is_int(meta.get(key)) and meta[key] >= 0
+                cd.is_int(meta.get(key)) and meta[key] >= 0
                 for key in ("size_bytes", "active_rows", "deleted_rows", "deletion_rows")
             )
         ):
             raise BackupVerificationError("backup metadata identity/format mismatch")
         st = os.lstat(db_path)
-        if st.st_size != meta["size_bytes"] or md._sha256_file(db_path) != meta["sha256"]:
+        if st.st_size != meta["size_bytes"] or cd.sha256_file(db_path) != meta["sha256"]:
             raise BackupVerificationError("backup size/sha256 mismatch")
         facts = _inspect_backup_db(ws, db_path, seq)
         if (
@@ -1674,6 +1699,8 @@ def create_backup(
     staging_meta = ws.export_root / f"{STAGING_PREFIX}backup-g{seq:03d}-{suffix}.json"
     published_db = False
     published_meta = False
+    db_identity: tuple[int, int] | None = None
+    meta_identity: tuple[int, int] | None = None
     try:
         _guard_absent_target(ws, ws.export_root, staging_db)
         _guard_absent_target(ws, ws.export_root, staging_meta)
@@ -1689,7 +1716,7 @@ def create_backup(
             conn.commit()
         finally:
             conn.close()
-        md._fsync_file(staging_db)
+        cd.fsync_file(staging_db)
         if fault_hook is not None:
             fault_hook("after_copy", staging_db)
         facts = _inspect_backup_db(ws, staging_db, seq)
@@ -1704,7 +1731,7 @@ def create_backup(
             "nonce": ws.nonce,
             "seq": seq,
             "database_file": final_db.name,
-            "sha256": md._sha256_file(staging_db),
+            "sha256": cd.sha256_file(staging_db),
             "size_bytes": staging_db.stat().st_size,
             "sqlite_user_version": facts["sqlite_user_version"],
             "schema_fingerprint": facts["schema_fingerprint"],
@@ -1715,37 +1742,40 @@ def create_backup(
             "deleted_rows": facts["counts"]["deleted_rows"],
             "deletion_rows": facts["counts"]["deletion_rows"],
             "restore_probe_ok": probe_ok,
-            "created_at": md._utc_now(),
+            "created_at": cd.utc_now(),
         }
-        lc._write_bytes_exclusive(staging_meta, lc._json_bytes(meta))
-        md._fsync_file(staging_meta)
+        cd.write_bytes_exclusive(staging_meta, cd.json_bytes(meta))
+        cd.fsync_file(staging_meta)
         if fault_hook is not None:
             fault_hook("after_verify", staging_db)
         _guard_absent_target(ws, ws.export_root, final_db)
         _guard_absent_target(ws, ws.export_root, final_meta)
-        os.link(staging_db, final_db)
+        db_st = os.lstat(staging_db)
+        db_identity = (db_st.st_dev, db_st.st_ino)
+        cd.publish_hardlink_no_overwrite(staging_db, final_db)
         published_db = True
         try:
-            os.link(staging_meta, final_meta)
+            meta_st = os.lstat(staging_meta)
+            meta_identity = (meta_st.st_dev, meta_st.st_ino)
+            cd.publish_hardlink_no_overwrite(staging_meta, final_meta)
             published_meta = True
         except BaseException:
-            if published_db and os.path.lexists(final_db):
-                os.unlink(final_db)
-                published_db = False
+            if published_db:
+                _unlink_if_owned(final_db, db_identity)
+            published_db = False
             raise
-        md._fsync_dir(ws.export_root)
         for path in (staging_db, staging_meta):
             if os.path.lexists(path):
                 os.unlink(path)
-        md._fsync_dir(ws.export_root)
+        cd.fsync_dir(ws.export_root)
         result = verify_backup(ws, seq, probe_restore=False)
         result["restore_probe_ok"] = probe_ok
         return result
     except BaseException as exc:
-        if published_meta and os.path.lexists(final_meta):
-            os.unlink(final_meta)
-        if published_db and os.path.lexists(final_db):
-            os.unlink(final_db)
+        if published_meta:
+            _unlink_if_owned(final_meta, meta_identity)
+        if published_db:
+            _unlink_if_owned(final_db, db_identity)
         if isinstance(exc, MaintenanceError):
             raise
         if isinstance(exc, (OSError, sqlite3.Error)):
@@ -1754,7 +1784,7 @@ def create_backup(
     finally:
         for path in (staging_db, staging_meta):
             if os.path.lexists(path):
-                md._remove_path(path)
+                cd.remove_path(path)
 
 
 def _evaluate_backups(
@@ -1790,12 +1820,12 @@ def _read_rotation_intent(ws: lc.Workspace) -> dict[str, Any]:
         return {"present": False, "valid": True, "entries": [], "error": None}
     try:
         guarded = _guard_ws_file(ws, path, "rotation intent")
-        raw = lc._strict_json_loads(guarded.read_text(encoding="utf-8"))
+        raw = cd.strict_json_loads(guarded.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or set(raw) != ROTATION_INTENT_KEYS:
             raise ValueError("rotation intent keys invalid")
         if (
             raw.get("format") != ROTATION_INTENT_FORMAT
-            or not lc._is_int(raw.get("format_version"))
+            or not cd.is_int(raw.get("format_version"))
             or raw.get("format_version") != ROTATION_INTENT_VERSION
             or raw.get("workspace_id") != ws.workspace_id
             or raw.get("nonce") != ws.nonce
@@ -1808,7 +1838,7 @@ def _read_rotation_intent(ws: lc.Workspace) -> dict[str, Any]:
             if not isinstance(entry, dict) or set(entry) != {"seq", "files"}:
                 raise ValueError("rotation intent entry invalid")
             seq = entry.get("seq")
-            if not lc._is_int(seq) or seq < 1 or seq > 999 or seq in seen_seqs:
+            if not cd.is_int(seq) or seq < 1 or seq > 999 or seq in seen_seqs:
                 raise ValueError("rotation intent seq invalid")
             seen_seqs.add(seq)
             files = entry.get("files")
@@ -1825,7 +1855,7 @@ def _read_rotation_intent(ws: lc.Workspace) -> dict[str, Any]:
                     or set(expected) != {"sha256", "size_bytes"}
                     or not isinstance(expected.get("sha256"), str)
                     or not re.fullmatch(r"[0-9a-f]{64}", expected["sha256"])
-                    or not lc._is_int(expected.get("size_bytes"))
+                    or not cd.is_int(expected.get("size_bytes"))
                     or expected["size_bytes"] < 0
                 ):
                     raise ValueError("rotation intent file metadata invalid")
@@ -1858,7 +1888,7 @@ def _write_rotation_intent(ws: lc.Workspace, seq: int) -> None:
         if not stat.S_ISREG(st.st_mode) or os.path.islink(guarded) or st.st_nlink != 1:
             raise RetentionError("refusing intent for symlink/aliased backup")
         files[guarded.name] = {
-            "sha256": md._sha256_file(guarded),
+            "sha256": cd.sha256_file(guarded),
             "size_bytes": int(st.st_size),
         }
     payload = {
@@ -1872,15 +1902,15 @@ def _write_rotation_intent(ws: lc.Workspace, seq: int) -> None:
     temp = ws.work_root / f"{STAGING_PREFIX}intent-{uuid.uuid4().hex}.json"
     try:
         _guard_absent_target(ws, ws.work_root, temp)
-        lc._write_bytes_exclusive(temp, lc._json_bytes(payload))
-        md._fsync_file(temp)
+        cd.write_bytes_exclusive(temp, cd.json_bytes(payload))
+        cd.fsync_file(temp)
         if os.path.lexists(path):
             _guard_ws_file(ws, path, "rotation intent")
         os.replace(temp, path)
-        md._fsync_dir(ws.work_root)
+        cd.fsync_dir(ws.work_root)
     finally:
         if os.path.lexists(temp):
-            md._remove_path(temp)
+            cd.remove_path(temp)
 
 
 def _clear_rotation_intent(ws: lc.Workspace) -> bool:
@@ -1892,7 +1922,7 @@ def _clear_rotation_intent(ws: lc.Workspace) -> bool:
     if not stat.S_ISREG(st.st_mode) or os.path.islink(guarded) or st.st_nlink != 1:
         raise RetentionError("refusing to remove unsafe rotation intent")
     os.unlink(guarded)
-    md._fsync_dir(ws.work_root)
+    cd.fsync_dir(ws.work_root)
     return True
 
 
@@ -1928,7 +1958,7 @@ def _resolve_rotation_intent(
                     or os.path.islink(guarded)
                     or st.st_nlink != 1
                     or st.st_size != expected["size_bytes"]
-                    or md._sha256_file(guarded) != expected["sha256"]
+                    or cd.sha256_file(guarded) != expected["sha256"]
                     or guarded.parent != ws.export_root
                 ):
                     bad = True
@@ -1988,12 +2018,12 @@ def _cleanup_approved_residue(
             or os.path.islink(guarded)
             or st.st_nlink != 1
             or st.st_size != item["size_bytes"]
-            or md._sha256_file(guarded) != item["sha256"]
+            or cd.sha256_file(guarded) != item["sha256"]
         ):
             raise RetentionError("approved residue changed; refusing cleanup")
         os.unlink(guarded)
         freed += int(st.st_size)
-        md._fsync_dir(ws.export_root)
+        cd.fsync_dir(ws.export_root)
     _clear_rotation_intent(ws)
     return freed
 
@@ -2001,9 +2031,9 @@ def _cleanup_approved_residue(
 def preview_rotation(
     ws: lc.Workspace, *, max_keep: int = 2, max_bytes: int = 0
 ) -> dict[str, Any]:
-    if not lc._is_int(max_keep) or max_keep < 2:
+    if not cd.is_int(max_keep) or max_keep < 2:
         raise RetentionError("max_keep must be an integer >= 2 (latest + fallback)")
-    if not lc._is_int(max_bytes) or max_bytes < 0:
+    if not cd.is_int(max_bytes) or max_bytes < 0:
         raise RetentionError("max_bytes must be a non-negative integer")
     scan, usable, corrupt = _evaluate_backups(ws)
     if not usable:
@@ -2176,7 +2206,7 @@ def _safe_remove_backup_pair(
         if not stat.S_ISREG(st.st_mode) or os.path.islink(guarded) or st.st_nlink != 1:
             raise RetentionError("refusing to delete symlink/aliased backup")
         os.unlink(guarded)
-        md._fsync_dir(ws.export_root)
+        cd.fsync_dir(ws.export_root)
         if unlink_hook is not None:
             unlink_hook(seq, guarded.name)
     _clear_rotation_intent(ws)
@@ -2319,7 +2349,7 @@ def _delete_active_items(
     operation_id: str,
     deleted_at: int,
 ) -> None:
-    if not lc._is_int(deleted_at) or deleted_at < 0:
+    if not cd.is_int(deleted_at) or deleted_at < 0:
         raise MaintenanceError("invalid deletion timestamp")
     started = False
     try:
@@ -2419,7 +2449,7 @@ def _current_deletions(conn: sqlite3.Connection) -> dict[tuple[str, str, int], t
 
 def _read_current_deletions(ws: lc.Workspace) -> dict[tuple[str, str, int], tuple[int, str]]:
     source = _guard_ws_file(ws, ws.source_path, "synthetic authority")
-    conn = md._connect_ro(source)
+    conn = _connect_ro(source)
     try:
         return _current_deletions(conn)
     finally:
@@ -2494,7 +2524,7 @@ def _validate_restored_db(
     current_deletions: dict[tuple[str, str, int], tuple[int, str]],
 ) -> dict[str, Any]:
     guarded = _guard_ws_file(ws, path, "restored database")
-    conn = md._connect_ro(guarded)
+    conn = _connect_ro(guarded)
     backup_conn = None
     try:
         _validate_source_meta(conn, ws)
@@ -2525,13 +2555,13 @@ def _validate_restored_db(
             ).fetchone()
             if row is not None and row != ("deleted", None, None):
                 raise RestoreError("current deleted content still active in restored copy")
-        backup_conn = md._connect_ro(backup_db_path(ws, selected_seq))
+        backup_conn = _connect_ro(backup_db_path(ws, selected_seq))
         expected = _expected_restored_state(backup_conn, current_deletions)
     finally:
         if backup_conn is not None:
             backup_conn.close()
         conn.close()
-    conn = md._connect_ro(guarded)
+    conn = _connect_ro(guarded)
     try:
         actual_digest = _content_digest(conn)
         actual_counts = _data_counts(conn)
@@ -2579,10 +2609,10 @@ def restore_backup(
     if not isinstance(target_name, str) or not lc.SAFE_NAME_RE.fullmatch(target_name):
         raise SafetyBoundaryError("restore target name must be simple [a-z0-9-]")
     source = _guard_ws_file(ws, ws.source_path, "synthetic authority")
-    source_sha_before = md._sha256_file(source)
+    source_sha_before = cd.sha256_file(source)
     inspect_source(ws)
     current_deletions = _read_current_deletions(ws)
-    auth_conn = md._connect_ro(source)
+    auth_conn = _connect_ro(source)
     try:
         counts_auth = _validate_data_consistency(auth_conn)
     finally:
@@ -2606,8 +2636,8 @@ def restore_backup(
     selected_seq = int(selected["seq"])
     backup_db = backup_db_path(ws, selected_seq)
     backup_meta = backup_meta_path(ws, selected_seq)
-    backup_sha_before = md._sha256_file(backup_db)
-    backup_meta_sha_before = md._sha256_file(backup_meta)
+    backup_sha_before = cd.sha256_file(backup_db)
+    backup_meta_sha_before = cd.sha256_file(backup_meta)
     target = _guard_absent_target(
         ws, ws.import_root, ws.import_root / f"{target_name}.sqlite3"
     )
@@ -2671,37 +2701,36 @@ def restore_backup(
             raise
         finally:
             conn.close()
-        md._fsync_file(staging)
+        cd.fsync_file(staging)
         if fault_hook is not None:
             fault_hook("after_overlay", staging)
         validated = _validate_restored_db(ws, staging, selected_seq, current_deletions)
         if (
-            md._sha256_file(source) != source_sha_before
-            or md._sha256_file(backup_db) != backup_sha_before
-            or md._sha256_file(backup_meta) != backup_meta_sha_before
+            cd.sha256_file(source) != source_sha_before
+            or cd.sha256_file(backup_db) != backup_sha_before
+            or cd.sha256_file(backup_meta) != backup_meta_sha_before
         ):
             raise RestoreError("source or selected backup changed during restore")
         _guard_absent_target(ws, ws.import_root, target)
         try:
-            os.link(staging, target)
+            cd.publish_hardlink_no_overwrite(staging, target)
         except FileExistsError as exc:
             raise SafetyBoundaryError("restore target already exists") from exc
         published = True
         published_inode = os.lstat(target).st_ino
-        md._fsync_dir(ws.import_root)
         os.unlink(staging)
-        md._fsync_dir(ws.import_root)
+        cd.fsync_dir(ws.import_root)
         post = _validate_restored_db(ws, target, selected_seq, current_deletions)
-        if md._sha256_file(source) != source_sha_before:
+        if cd.sha256_file(source) != source_sha_before:
             raise RestoreError("source changed during restore publish")
         if (
-            md._sha256_file(backup_db) != backup_sha_before
-            or md._sha256_file(backup_meta) != backup_meta_sha_before
+            cd.sha256_file(backup_db) != backup_sha_before
+            or cd.sha256_file(backup_meta) != backup_meta_sha_before
         ):
             raise RestoreError("selected backup changed during restore publish")
         return {
             "target_name": target.name,
-            "target_sha256": md._sha256_file(target),
+            "target_sha256": cd.sha256_file(target),
             "selected_generation": selected_seq,
             "selected_fallback": bool(skipped),
             "skipped_corrupt_generations": skipped,
@@ -2731,13 +2760,13 @@ def restore_backup(
                 st = os.lstat(target)
                 if stat.S_ISREG(st.st_mode) and not os.path.islink(target) and st.st_ino == published_inode:
                     os.unlink(target)
-                    md._fsync_dir(ws.import_root)
+                    cd.fsync_dir(ws.import_root)
             except OSError:
                 pass
         raise
     finally:
         if os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
 
 
 
@@ -2890,7 +2919,7 @@ def _validate_maintained_database(
     expected_query_digest: str,
 ) -> dict[str, Any]:
     guarded = _guard_ws_file(ws, path, "maintained database")
-    conn = md._connect_ro(guarded)
+    conn = _connect_ro(guarded)
     try:
         _validate_source_meta(conn, ws)
         if int(conn.execute("PRAGMA user_version").fetchone()[0]) != 1:
@@ -3039,10 +3068,10 @@ def maintain_indices(
         raise SafetyBoundaryError("maintenance target name must be simple [a-z0-9-]")
     if simulate_fts not in ("none", "stale", "missing"):
         raise IndexMaintenanceError("invalid simulated FTS state")
-    if not lc._is_int(query_samples) or query_samples <= 0:
+    if not cd.is_int(query_samples) or query_samples <= 0:
         raise IndexMaintenanceError("query_samples must be a positive integer")
     source = _guard_ws_file(ws, ws.source_path, "synthetic source")
-    source_sha_before = md._sha256_file(source)
+    source_sha_before = cd.sha256_file(source)
     source_info = inspect_source(ws, with_fts=True)
     source_counts = source_info["counts"]
     source_content_digest = source_info["content_digest"]
@@ -3186,7 +3215,7 @@ def maintain_indices(
         _checks(conn)
         conn.close()
         conn = None
-        md._fsync_file(staging)
+        cd.fsync_file(staging)
         validated = _validate_maintained_database(
             ws,
             staging,
@@ -3199,14 +3228,13 @@ def maintain_indices(
             before_publish_hook(staging)
         _guard_absent_target(ws, ws.import_root, target)
         try:
-            os.link(staging, target)
+            cd.publish_hardlink_no_overwrite(staging, target)
         except FileExistsError as exc:
             raise SafetyBoundaryError("index maintenance target already exists") from exc
         published = True
         published_inode = os.lstat(target).st_ino
-        md._fsync_dir(ws.import_root)
         os.unlink(staging)
-        md._fsync_dir(ws.import_root)
+        cd.fsync_dir(ws.import_root)
         post = _validate_maintained_database(
             ws,
             target,
@@ -3215,9 +3243,9 @@ def maintain_indices(
             query_params=query_params,
             expected_query_digest=query_digest,
         )
-        if md._sha256_file(source) != source_sha_before:
+        if cd.sha256_file(source) != source_sha_before:
             raise IndexMaintenanceError("source changed during index maintenance")
-        source_check_conn = md._connect_ro(source)
+        source_check_conn = _connect_ro(source)
         try:
             source_index_after = _detect_index_health(source_check_conn)
             if source_index_after["required_btree"]["status"] != "present":
@@ -3229,7 +3257,7 @@ def maintain_indices(
         completed = True
         return {
             "target_name": target.name,
-            "target_sha256": md._sha256_file(target),
+            "target_sha256": cd.sha256_file(target),
             "scale": {
                 "mode": "d09_isolated_index_maintenance_small",
                 "rows_per_scope": D09_ROWS_PER_SCOPE,
@@ -3309,7 +3337,7 @@ def maintain_indices(
                 pass
             conn.close()
         if os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
         if published and not completed and published_inode is not None and os.path.lexists(target):
             try:
                 st = os.lstat(target)
@@ -3319,7 +3347,7 @@ def maintain_indices(
                     and st.st_ino == published_inode
                 ):
                     os.unlink(target)
-                    md._fsync_dir(ws.import_root)
+                    cd.fsync_dir(ws.import_root)
             except OSError:
                 pass
 
@@ -3361,7 +3389,7 @@ def _drill_d08() -> dict[str, Any]:
         generations = initialize_d08_generations(ws)
         advance_d08_generation5(ws)
         new_backup = create_backup(ws, 5, probe_restore=True)
-        source_sha = md._sha256_file(ws.source_path)
+        source_sha = cd.sha256_file(ws.source_path)
         unknown = ws.export_root / "unknown-note.txt"
         unknown.write_bytes(b"keep-unknown")
         staging_marker = ws.export_root / (STAGING_PREFIX + "active-rotation-marker.partial")
@@ -3398,7 +3426,7 @@ def _drill_d08() -> dict[str, Any]:
         restore = restore_backup(ws, "fallback-restore")
         if restore["selected_generation"] != 4 or not restore["selected_fallback"]:
             raise RestoreError("restore did not fall back to generation 4")
-        source_unchanged = md._sha256_file(ws.source_path) == source_sha
+        source_unchanged = cd.sha256_file(ws.source_path) == source_sha
         if not source_unchanged:
             raise RestoreError("source changed during D08 drill")
         return {
@@ -3540,13 +3568,13 @@ def run_maintenance_drill() -> dict[str, Any]:
             }
         else:
             report["scenarios"][name] = {"passed": True, **detail}
-    lc._prune_runtime_root()
+    cd.prune_runtime_root(lc.RUNTIME_DIR)
     return report
 
 
 def run_full_benchmark() -> dict[str, Any]:
     result = run_benchmark(full_scale=True)
-    lc._prune_runtime_root()
+    cd.prune_runtime_root(lc.RUNTIME_DIR)
     return {
         "format": BENCHMARK_FORMAT,
         "status": "ok",
@@ -3557,15 +3585,11 @@ def run_full_benchmark() -> dict[str, Any]:
 
 
 def run_unit_tests() -> int:
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
-    loader = unittest.TestLoader()
-    suite = loader.discover(
-        str(HERE), pattern="test_maintenance_drill.py", top_level_dir=str(HERE)
+    return cd.run_unittest_cli(
+        HERE,
+        "test_maintenance_drill.py",
+        prune=lambda: cd.prune_runtime_root(lc.RUNTIME_DIR),
     )
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    lc._prune_runtime_root()
-    return 0 if result.wasSuccessful() else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -3577,7 +3601,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("drill", help="运行 D07/D08/D09 JSON 演练（快速小规模）")
-    subparsers.add_parser("test", help="运行 D07/D08/D09 专项单元测试")
+    test_parser = subparsers.add_parser("test", help="运行 D07/D08/D09 专项单元测试")
+    test_parser.add_argument(
+        "--json", action="store_true", help="输出结构化 unittest JSON（默认输出不变）"
+    )
     subparsers.add_parser(
         "benchmark", help="运行固定 120000 行完整规模基准并输出 JSON"
     )
@@ -3596,9 +3623,16 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0 if report["status"] == "ok" else 1
         if args.command == "test":
+            if getattr(args, "json", False):
+                return cd.run_unittest_cli(
+                    HERE,
+                    "test_maintenance_drill.py",
+                    prune=lambda: cd.prune_runtime_root(lc.RUNTIME_DIR),
+                    json_output=True,
+                )
             return run_unit_tests()
     finally:
-        lc._prune_runtime_root()
+        cd.prune_runtime_root(lc.RUNTIME_DIR)
     return 2
 
 

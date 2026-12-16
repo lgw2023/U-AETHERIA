@@ -38,6 +38,9 @@ sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 RUNTIME_DIR = HERE / ".runtime"
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import common_drill as cd  # noqa: E402
 
 SYNTHETIC_FORMAT = "u-aetheria-sqlite-drill-synthetic-v1"
 WORKSPACE_FORMAT = "u-aetheria-sqlite-drill-workspace"
@@ -165,74 +168,35 @@ class RestoreResult:
 
 
 def _utc_now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return cd.utc_now()
 
 
 def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        while True:
-            chunk = handle.read(1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
+    return cd.sha256_file(path)
 
 
 def _fsync_file(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    cd.fsync_file(path)
 
 
 def _fsync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    cd.fsync_dir(path)
 
 
 def _write_json_exclusive(path: Path, data: dict[str, Any]) -> None:
-    with open(path, "x", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, indent=2, sort_keys=True)
-        handle.write("\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+    cd.write_json_exclusive(path, data)
 
 
 def _lstat_regular_no_alias(path: Path, what: str) -> os.stat_result:
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError as exc:
-        raise SafetyError(f"{what} does not exist") from exc
-    if stat.S_ISLNK(st.st_mode):
-        raise SafetyError(f"{what} must not be a symlink")
-    if not stat.S_ISREG(st.st_mode):
-        raise SafetyError(f"{what} must be a regular file")
-    if st.st_nlink != 1:
-        raise SafetyError(f"{what} must not be a hardlink/alias (nlink={st.st_nlink})")
-    return st
+    return cd.lstat_regular_no_alias(path, what, SafetyError)
 
 
 def _remove_path(path: Path) -> None:
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return
-    if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode):
-        shutil.rmtree(path)
-    else:
-        os.unlink(path)
+    cd.remove_path(path)
 
 
 def prune_runtime_root() -> None:
-    try:
-        RUNTIME_DIR.rmdir()
-    except OSError:
-        pass
+    cd.prune_runtime_root(RUNTIME_DIR)
 
 
 class Workspace:
@@ -268,75 +232,30 @@ class Workspace:
 
     @classmethod
     def create(cls) -> "Workspace":
-        if RUNTIME_DIR.is_symlink():
-            raise SafetyError("runtime directory must not be a symlink")
-        RUNTIME_DIR.mkdir(mode=0o700, exist_ok=True)
-        if not RUNTIME_DIR.is_dir():
-            raise SafetyError("runtime path is not a directory")
-        root = Path(tempfile.mkdtemp(prefix="ws-", dir=str(RUNTIME_DIR)))
-        try:
-            os.chmod(root, 0o700)
-            for sub in ("source", "backups", "restore"):
-                (root / sub).mkdir(mode=0o700)
-            manifest = {
-                "format": WORKSPACE_FORMAT,
-                "format_version": FORMAT_VERSION,
-                "synthetic_only": True,
-                "workspace_id": uuid.uuid4().hex,
-                "nonce": secrets.token_hex(16),
-                "created_at": _utc_now(),
-            }
-            _write_json_exclusive(root / cls.MANIFEST_NAME, manifest)
-            _fsync_dir(root)
-            return cls(root, manifest)
-        except BaseException:
-            shutil.rmtree(root, ignore_errors=True)
-            raise
+        root, manifest = cd.create_runtime_workspace(
+            RUNTIME_DIR,
+            prefix="ws-",
+            subdirs=("source", "backups", "restore"),
+            manifest_name=cls.MANIFEST_NAME,
+            manifest_format=WORKSPACE_FORMAT,
+            manifest_version=FORMAT_VERSION,
+            error_cls=SafetyError,
+        )
+        return cls(root, manifest)
 
     @classmethod
     def open(cls, root: Path | str) -> "Workspace":
-        candidate = Path(root)
-        if not candidate.is_absolute():
-            raise SafetyError("workspace path must be absolute")
-        if os.path.islink(candidate):
-            raise SafetyError("workspace root must not be a symlink")
-        real = Path(os.path.realpath(candidate))
-        runtime_real = Path(os.path.realpath(RUNTIME_DIR))
-        if real.parent != runtime_real:
-            raise SafetyError("workspace is outside the managed runtime directory")
-        if not real.is_dir():
-            raise SafetyError("workspace does not exist")
-        manifest_path = real / cls.MANIFEST_NAME
-        _lstat_regular_no_alias(manifest_path, "workspace manifest")
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise SafetyError(f"invalid workspace manifest: {exc}") from exc
-        required = {
-            "format",
-            "format_version",
-            "synthetic_only",
-            "workspace_id",
-            "nonce",
-            "created_at",
-        }
-        if not isinstance(manifest, dict) or set(manifest) != required:
-            raise SafetyError("workspace manifest has unexpected fields")
-        if (
-            manifest.get("format") != WORKSPACE_FORMAT
-            or manifest.get("format_version") != FORMAT_VERSION
-            or manifest.get("synthetic_only") is not True
-            or not isinstance(manifest.get("workspace_id"), str)
-            or not re.fullmatch(r"[0-9a-f]{32}", manifest["workspace_id"])
-            or not isinstance(manifest.get("nonce"), str)
-            or not re.fullmatch(r"[0-9a-f]{32}", manifest["nonce"])
-            or not isinstance(manifest.get("created_at"), str)
-        ):
-            raise SafetyError("workspace manifest values are invalid")
-        for sub in ("source", "backups", "restore"):
-            sub_path = real / sub
-            if os.path.islink(sub_path) or not sub_path.is_dir():
-                raise SafetyError(f"workspace subdirectory is unsafe: {sub}")
+        real, manifest = cd.open_runtime_workspace(
+            root,
+            runtime_dir=RUNTIME_DIR,
+            prefix=None,
+            manifest_name=cls.MANIFEST_NAME,
+            manifest_format=WORKSPACE_FORMAT,
+            manifest_version=FORMAT_VERSION,
+            subdirs=("source", "backups", "restore"),
+            error_cls=SafetyError,
+            outside_message="workspace is outside the managed runtime directory",
+        )
         return cls(real, manifest)
 
     @contextlib.contextmanager
@@ -606,8 +525,7 @@ def inject_foreign_key_orphan(ws: Workspace) -> None:
 
 
 def _open_readonly(path: Path) -> sqlite3.Connection:
-    uri = Path(path).resolve().as_uri() + "?mode=ro"
-    return sqlite3.connect(uri, uri=True, timeout=SQLITE_TIMEOUT_SECONDS)
+    return cd.connect_readonly(path, timeout=SQLITE_TIMEOUT_SECONDS)
 
 
 def _verify_synthetic_identity(ws: Workspace, conn: sqlite3.Connection) -> None:
@@ -1050,45 +968,33 @@ def _backup_database_locked(
                 )
             except sqlite3.Error:
                 source_journal_mode = "unknown"
-            dest_conn = sqlite3.connect(str(staged_db))
             try:
-                started = time.monotonic()
-                busy_deadline = started + BACKUP_BUSY_TIMEOUT_SECONDS
-
-                def progress(status: int, remaining: int, total: int) -> None:
-                    if status in (SQLITE_BUSY, SQLITE_LOCKED) and (
-                        time.monotonic() >= busy_deadline
-                    ):
-                        raise SqliteBusyError(
-                            "SQLite online backup remained busy for more than "
-                            f"{BACKUP_BUSY_TIMEOUT_SECONDS:.2f}s "
-                            f"(status={status}); giving up without publishing"
-                        )
-                    if _progress_hook is not None:
-                        _progress_hook(status, remaining, total)
-
-                source_conn.backup(
-                    dest_conn,
+                normalized = cd.sqlite_online_backup(
+                    source_conn,
+                    staged_db,
                     pages=1,
-                    progress=progress,
-                    sleep=BACKUP_BUSY_SLEEP_SECONDS,
+                    sleep_seconds=BACKUP_BUSY_SLEEP_SECONDS,
+                    busy_timeout_seconds=BACKUP_BUSY_TIMEOUT_SECONDS,
+                    progress_hook=_progress_hook,
+                    normalize_journal_mode=True,
+                    chmod_mode=0o600,
+                    fsync=True,
                 )
-                normalized = dest_conn.execute(
-                    "PRAGMA journal_mode=DELETE"
-                ).fetchone()[0]
-                if str(normalized).lower() != "delete":
-                    raise DrillError("could not normalize backup journal mode")
-            finally:
-                dest_conn.close()
+            except cd.SqliteBackupBusyError as exc:
+                raise SqliteBusyError(
+                    "SQLite online backup remained busy for more than "
+                    f"{BACKUP_BUSY_TIMEOUT_SECONDS:.2f}s "
+                    f"(status={exc.status}); giving up without publishing"
+                ) from exc
+            if normalized != "delete":
+                raise DrillError("could not normalize backup journal mode")
         finally:
             source_conn.close()
-        os.chmod(staged_db, 0o600)
         entries = sorted(entry.name for entry in staging.iterdir())
         if entries != [BACKUP_DB_NAME]:
             raise VerificationError(
                 f"staged backup has unexpected files: {entries}"
             )
-        _fsync_file(staged_db)
         check, summary, facts = _probe_database(
             ws, staged_db, require_synthetic_raise=False
         )
@@ -1292,7 +1198,7 @@ def _restore_backup_locked(
             _before_publish_hook()
         _validate_restore_target(ws, target)
         try:
-            os.link(staging, target)
+            cd.publish_hardlink_no_overwrite(staging, target)
         except FileExistsError as exc:
             raise SafetyError(
                 "refusing to overwrite existing restore target (appeared during restore)"
@@ -1300,7 +1206,6 @@ def _restore_backup_locked(
         published = True
         st = os.lstat(target)
         published_identity = (st.st_dev, st.st_ino)
-        _fsync_dir(ws.restore_root)
         if _after_publish_hook is not None:
             _after_publish_hook()
         os.unlink(staging)
@@ -2430,15 +2335,9 @@ def run_acceptance_drill() -> dict[str, Any]:
 
 
 def run_unit_tests() -> int:
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
-    loader = unittest.TestLoader()
-    suite = loader.discover(
-        str(HERE), pattern="test_integrity_drill.py", top_level_dir=str(HERE)
+    return cd.run_unittest_cli(
+        HERE, "test_integrity_drill.py", prune=prune_runtime_root
     )
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    prune_runtime_root()
-    return 0 if result.wasSuccessful() else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2451,7 +2350,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("drill", help="执行完整合成演练并输出 JSON 报告")
-    subparsers.add_parser("test", help="运行内置单元测试")
+    test_parser = subparsers.add_parser("test", help="运行内置单元测试")
+    test_parser.add_argument(
+        "--json", action="store_true", help="输出结构化 unittest JSON（默认输出不变）"
+    )
     return parser
 
 
@@ -2463,6 +2365,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0 if report["status"] == "ok" else 1
         if args.command == "test":
+            if getattr(args, "json", False):
+                return cd.run_unittest_cli(
+                    HERE,
+                    "test_integrity_drill.py",
+                    prune=prune_runtime_root,
+                    json_output=True,
+                )
             return run_unit_tests()
     finally:
         prune_runtime_root()

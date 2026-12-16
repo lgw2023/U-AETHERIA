@@ -1,6 +1,24 @@
-# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移 + D03/D04 导出导入与空间回收 + D05/D06 删除撤权传播与恢复故障演练 + D07/D08/D09 基准、备份轮转与索引维护）
+# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移 + D03/D04 导出导入与空间回收 + D05/D06 删除撤权传播与恢复故障演练 + D07/D08/D09 基准、备份轮转与索引维护 + D10 共用基础层 + D11 统一验收入口）
 
-本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收；D05/D06 共用一条合成删除/撤权传播与旧快照恢复链路，D05 验证旧备份防复活与逐项权威覆盖，D06 在同一链路注入真实 SQLite 失败与确定性中断；D07/D08/D09 复用同一小型合成数据模型与工作区辅助函数，分别覆盖 12 万行 WAL 并发基准、多代备份保留轮转与旧快照禁复活恢复、隔离副本复合 B-tree/FTS5 索引维护与 ANALYZE。
+本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收；D05/D06 共用一条合成删除/撤权传播与旧快照恢复链路，D05 验证旧备份防复活与逐项权威覆盖，D06 在同一链路注入真实 SQLite 失败与确定性中断；D07/D08/D09 复用同一小型合成数据模型与工作区辅助函数，分别覆盖 12 万行 WAL 并发基准、多代备份保留轮转与旧快照禁复活恢复、隔离副本复合 B-tree/FTS5 索引维护与 ANALYZE；D10 抽出无反向依赖的 `common_drill.py` 并被五个既有演练模块实际接入；D11 通过 `data_integrity.py` 提供固定白名单单入口、结构化 JSON 与一键完整验收。
+
+## 一键入口、计数与错误码
+
+在仓库工作树根目录执行（两版本均建议加 `-B -W error`）：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/data_integrity.py accept
+python3 -B spikes/data-integrity/data_integrity.py list
+python3 -B spikes/data-integrity/data_integrity.py test [GROUP ...]
+python3 -B spikes/data-integrity/data_integrity.py drill [GROUP ...]
+python3 -B spikes/data-integrity/data_integrity.py benchmark
+python3 -B spikes/data-integrity/data_integrity.py --help
+```
+
+- 固定分组计数（实际从子进程结构化结果读取并校验完整性）：`d01` 18 测试/11 场景；`d02` 14/6；`d03-d04` 16/5（别名 `d03`/`d04`）；`d05-d06` 13/3（别名 `d05`/`d06`）；`d07-d09` 11/3（别名 `d07`/`d08`/`d09`）；`d10` 11 测试；`d11` 15 测试。原 D01–D09 合计 **72 测试/28 场景**，加 D10/D11 共 **98 测试**；`accept` 另实际运行固定 **120000 行/1200 读/240 写**完整基准。
+- `accept` 顺序运行全部 7 个测试组、5 个演练组和完整基准，输出版本化 JSON（`format="u-aetheria.data-integrity-report-v1"`、`format_version=1`），含各组名称/类别/状态/实测数量/耗时/退出码、总结果、`error_code`、平台摘要、基准摘要与完整性校验。`list`/`test`/`drill`/`benchmark` 使用同一报告格式。子进程仅运行本目录固定入口且带超时与进程组清理；输出不回显原始日志、私有内容、密钥或绝对路径。
+- 稳定错误码（同时给出 JSON `error_code` 与进程退出码）：`ok` 0；`invalid_argument` 2；`test_failure` 3；`scenario_failure` / `benchmark_failure` 4；`invalid_output` / `incomplete_output` 5；`execution_error` 6；`timeout` 7。无效命令/组名/额外参数返回参数错误；测试失败、场景失败、无效或不完整输出、执行异常/超时分别区分；任一必需组失败、测试/场景数量不完整或基准不完整均返回非零且不误报通过。
+- 范围与边界：仅操作本工具在 `spikes/data-integrity/.runtime/` 自建的临时合成工作区，仅标准库 Python；不接受外部路径、任意脚本或任意命令，不运行 Host/Core，不改应用 schema/迁移 SQL/策略，不读取真实数据；所有输出与阈值仅为合成实验/本地验证，不代表生产 SLA。
 
 ## D 线六方向本线状态
 
@@ -18,7 +36,7 @@
 ## 安全边界
 
 - **只操作工具自己生成的临时合成库**：工作区固定创建在 `spikes/data-integrity/.runtime/ws-*` 下（与本仓库同盘的 SSD1 卷），正常结束后自动删除。
-- **CLI 没有任何数据库或目录路径参数**：只提供 `drill` 与 `test` 两个子命令，不能把日常数据库或任意外部数据库传给命令行。
+- **CLI 固定白名单、无路径参数**：各单组模块保留原 `drill`/`test`（`maintenance_drill.py` 另保留 `benchmark`）；统一入口仅接受 `list`/`test`/`drill`/`benchmark`/`accept` 及固定组名/别名，不接受任何外部路径、脚本、任意命令或 shell 参数。子进程限定本目录固定本地入口，带超时、进程组终止和回收。
 - **来源校验**：`source/source.sqlite3` 内含与 `workspace.json` 一致的随机 nonce 和合成格式标记；工作区清单、目录、文件均拒绝符号链接、硬链接别名和工作区外路径。校验不通过的数据库不会被当作合成库继续处理。
 - **恢复目标隔离**：恢复目标只能是当前工作区 `restore/` 的直接子文件；拒绝覆盖原库、已有目标、路径别名、符号链接、硬链接以及 `-wal`/`-shm`/`-journal` 残留。
 - **工作区变更串行化**：同一工作区的备份、恢复、暂存清理和工作区清理通过根目录 `.lock` 上的非阻塞独占 `flock` 串行化；活跃操作期间其他进程立即收到 `WorkspaceBusyError`，不会清理或覆盖活跃暂存。
@@ -26,6 +44,7 @@
 - **D03/D04 合成链路边界**：工作区固定创建在 `spikes/data-integrity/.runtime/life-*`；CLI 同样无路径参数。D03 包是 `test-only` 固定目录/JSON/JSONL 格式，`format_id` 明确带 `test-only`、`format_status=test-only-not-a-production-format`，不是 `uaetheria.portable-export` 正式包；导入只接受本工作区 `exports/`/`packages/` 内的合成包。D04 只在丢弃副本上删除合成 `disposable_fill` 行，不删除业务记录、不决定保留期、不修改源库。
 - **D05/D06 合成恢复边界**：复用 `lifecycle_drill.Workspace`（`.runtime/life-*`，无外部路径参数），不读取真实库。当前工作区 `source/synthetic.sqlite3` 由本工具创建并带 `authority_meta`（随机 nonce/workspace_id、固定作用域、账本摘要）作为唯一合成权威；旧快照 `work/legacy-snapshot.sqlite3` 及 `legacy-snapshot.json` 是旧数据备份，只经哈希/结构/完整性校验后被覆盖，不反向覆盖权威。恢复目标只写入当前工作区 `imports/<name>.sqlite3`；恢复产物固定隔离：两个作用域均不留 active grant 或 paired pairing，活跃项移除并在无内容 `recovery_isolation` 记需重新授权，已撤销标记/版本及账本原样保留，相关设备缓存/队列不可用；权威库和旧快照不改。拒绝覆盖、符号链接、硬链接别名、遗留 sidecar 和越界路径。D06 的 SQLITE_FULL 只在临时暂存库用 `PRAGMA max_page_count` 触发真实 SQLite 错误码 13，不填满磁盘；ENOSPC/EIO 由测试钩子在实际暂存写入阶段注入；中断使用真实子进程 `os._exit`，不杀系统进程、不改机器电源/权限。
 - **D07/D08/D09 合成维护边界**：复用 `lifecycle_drill.Workspace`（`.runtime/life-*`），CLI 无任何外部数据库或目录路径参数；测试表只包含 `maint_meta`、`items`、`deletions` 与可选 FTS5 表，不改应用 schema/索引/策略。所有入口先做空间预检（测试可注入可用字节数，不填盘），仅在本工作区临时文件/导出/导入目录操作，结束清理工作区；工作区按单进程串行使用。D08 仅识别规范文件名 `backup-gNNN.sqlite3/.json`（1≤NNN≤999）并删除本工作区已验证的旧代备份对；删除前在 `work/rotation-intent.json` 记录精确文件 SHA/大小，不根据前缀推断或清理未知/未验证孤立文件；未知文件、活动 `.staging-*`、符号链接/硬链接别名、损坏或未批准的不完整代保留或拒绝轮转。D09 只在 `work/.staging-index-*` 副本上重建索引，源库不改；FTS5 仅在 SQLite 支持时验证。
+- **D10/D11 共用与统一验收边界**：`common_drill.py` 不导入任何 `*_drill.py`；统一入口仅在 `.runtime/` 工具自建工作区内运行固定本地入口，不清理未知残留/外部文件，不提供任意命令或路径；验收报告只输出结构化计数、状态、耗时、错误码、平台摘要与选定基准摘要，不回显原始日志、异常文本或绝对路径。
 - 不搜索、不探测、不读取任何真实库、日用数据库或私有数据；测试只使用本工具生成的临时合成库。
 
 ## 文件清单
@@ -37,20 +56,29 @@
 | `migration_drill.py` | D02 隔离迁移演练：清单校验、合成旧版样例、预检、验证备份、按步事务迁移、旧版恢复、失败/中断恢复与测试入口 |
 | `migration_manifest.json` | 固定迁移编号 `001..025`、目标版本 25、支持起点 23/24 及每份实际 SQL 的 SHA-256 清单 |
 | `test_migration_drill.py` | 14 个 D02 专项测试（多起点端到端、幂等、版本/结构拒绝、清单漂移、空间/备份、SQL 回滚、确定性中断、损坏/篡改、水位回退、无覆盖、清理、CLI） |
-| `lifecycle_drill.py` | D03/D04 共用合成数据模型与工具：预览、导出包、严格校验、暂存事务导入、空间回收、验证与 JSON 演练/测试入口（复用 `migration_drill` 低层摘要/fsync/SQLite 只读辅助） |
+| `lifecycle_drill.py` | D03/D04 共用合成数据模型与工具：预览、导出包、严格校验、暂存事务导入、空间回收、验证与 JSON 演练/测试入口（低层摘要/fsync/守卫/工作区/发布走 `common_drill`，仅保留迁移域 schema 指纹/树摘要/值编码依赖） |
 | `test_lifecycle_drill.py` | 16 个 D03/D04 专项测试（共享样例/预览、导出白名单/排除内容、隔离导入、包篡改/链接/字段/重复/跨域/水位/复活拒绝、自洽旧包回放/同最大水位漏墓碑/回退墓碑、重复 JSON 键/布尔冒充整数、导出失败/导入中断、无覆盖、D04 空间指标/记录保持/预检/失败/中断、清理、CLI） |
 | `recovery_drill.py` | D05/D06 共用合成删除/撤权传播与旧快照恢复链路：旧 SQLite 快照、权威账本校验、多跳失效、逐项作用域覆盖、查询/关系复核、拒绝路径、JSON 演练与测试入口；D06 故障注入复用同一 `recover_snapshot()` 链路 |
 | `test_recovery_drill.py` | 13 个 D05/D06 专项测试（多跳传播/多来源共享/作用域同 ID 隔离/幂等、权威无关授权/配对保持、恢复产物双作用域授权/配对/缓存/队列隔离与 18 项显式转换、逐项覆盖与同最大水位漏单/回退/错配/损坏/缺失拒绝、恢复防复活与历史授权不重启、注入恢复副本重新开启授权/配对拒绝发布、SQLITE_FULL 错误码 13、ENOSPC/EIO 暂存写入失败、子进程事务中/提交后/发布后中断清理、发布后保留成功目标与篡改移除不合规目标、覆盖/路径/sidecar 守卫、CLI JSON 与无内容泄露） |
 | `maintenance_drill.py` | D07/D08/D09 共用合成模型与入口：D07 固定小规模演练/120000 行完整基准、真实 WAL 并发读写与在线备份恢复；D08 多代备份创建/验证/恢复探针、保留预览与安全轮转、最新损坏回退与当前删除集合恢复；D09 隔离副本复合 B-tree 重建、ANALYZE、FTS5 检测/重建、计划/延迟/数据复核；JSON 演练/基准与测试入口 |
 | `test_maintenance_drill.py` | 11 个 D07–D09 专项测试（确定性 WAL 交握/线程出错唤醒/基准指标与摘要/空间预检、多代备份预览/预算/轮转中断重试/幂等、删除对中断的 intent 残留清理/未批准与最高代不完整/严格规范文件名/元数据布尔浮点类型拒绝、别名/篡改/空间/备份失败/最新损坏回退与禁复活恢复/不覆盖、D09 索引/FTS5 计划/延迟/数据/删除过滤/ANALYZE 复核、失败与子进程中断清理重试、覆盖/路径/sidecar 守卫、CLI JSON 与无原始记录） |
+| `common_drill.py` | D10 无反向依赖共用基础层：SHA256/fsync、JSON/严格 JSON/整数/独占写入、文件与直接子目标守卫、工作区创建/打开、只读连接与 SQLite 一致性检查、带忙锁超时的在线备份、拒绝覆盖硬链接发布、结构化 unittest 运行器 |
+| `test_common_drill.py` | 11 个 D10 共用层专项测试（摘要/fsync、严格 JSON 拒绝重复键/NaN/Infinity/溢出、布尔冒充/独占冲突、链接与递归清理边界、工作区创建/打开/清单拒绝、文件与目标守卫/越界/sidecar、原子发布冲突与 fsync 失败回滚/不误删并发替换/已有目标、单文件恢复与 D08 第一/第二链接 fsync 失败精确注入及重试、只读连接/完整性/外键、在线备份规范化/冲突/忙锁超时、结构化结果与隐私、真实链路复用） |
+| `data_integrity.py` | D11 统一单入口：固定白名单组、`list`/`test`/`drill`/`benchmark`/`accept`、结构化 unittest 校验、场景与基准摘要、稳定错误码、子进程超时与进程组清理、机读版本化 JSON |
+| `test_data_integrity.py` | 15 个 D11 正负向测试（任务清单/帮助、单组与别名、场景选择、测试失败传播、无效/不完整输出分类、执行异常/超时、超时进程组清理、场景失败与隐私、基准摘要与失败、完整验收与失败传播、实际 CLI/无效参数/不泄露路径、真实退出码与报告退出码分离、严格 JSON/嵌套错误类型稳健性、测试与基准固定计数/范围/版本/有限数不变量） |
 | `README.md` | 本文档 |
 | `.gitignore` | 忽略 `.runtime/` 与 `__pycache__/` 等生成物 |
 
 ## 一条命令执行
 
-在仓库工作树根目录执行：
+在仓库工作树根目录执行（旧单模块命令保持兼容）：
 
 ```bash
+python3 -B spikes/data-integrity/data_integrity.py accept
+python3 -B spikes/data-integrity/data_integrity.py list
+python3 -B spikes/data-integrity/data_integrity.py test d10
+python3 -B spikes/data-integrity/data_integrity.py drill d01
+python3 -B spikes/data-integrity/data_integrity.py benchmark
 python3 -B spikes/data-integrity/integrity_drill.py drill
 python3 -B spikes/data-integrity/integrity_drill.py test
 python3 -B spikes/data-integrity/migration_drill.py drill
@@ -440,6 +468,20 @@ checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小�
 4. D08 5 代备份摘要不同且可验证；预览/预算/轮转先验新备份与可恢复性、保留最新+兜底并复核、拒绝空间不足/篡改/别名/未知文件误删、最高代不完整/损坏与预算不足预览安全字段区分，未批准残留不删、已批准 intent 残留安全清理；两文件间 unlink 中断可清理重试且幂等；最新损坏回退上一可用代，应用当前删除集合后不复活已删内容且不覆盖已有目标。
 5. D09 复合 B-tree 缺失检测/重建/ANALYZE、计划与查询延迟前后、查询结果/逻辑数据/完整性/外键/删除过滤/无关索引保留通过；可用 FTS5 时检测/重建并验证删除 token 零召回；失败或中断不改变源库并可重试；运行后无生成物/暂存残留。
 
+## D10 共用基础层与 D11 统一验收
+
+### D10 实际共用与暂保留
+
+- **实际共用**（`common_drill.py` 无反向模块依赖，下列均已在真实运行链路替换而非仅新增未接入包装）：SHA-256（文件/字节）、文件与目录 `fsync`、JSON 字节/严格 JSON 拒绝重复键/NaN/Infinity/非有限与越界数值/严格整数/独占与替换字节写入；工作区运行时目录检查、创建、清单校验、打开与 `prune_runtime_root`（`integrity_drill`/`migration_drill`/`lifecycle_drill` 的 `Workspace.create/open` 共同调用，`recovery_drill`/`maintenance_drill` 通过 `lifecycle_drill.Workspace` 使用）；普通文件无符号链接/硬链接校验、工作区文件与直接子目标/拒绝覆盖/sidecar 守卫；SQLite 只读连接、`PRAGMA integrity_check`/`foreign_key_check` 统一读取；带有限忙锁超时的在线备份（integrity/migration/maintenance 三线实际调用，各自映射回原有异常类型与超时参数）；拒绝覆盖的暂存硬链接发布与父目录 fsync（integrity/migration/lifecycle/recovery/maintenance 五个发布链实际调用；硬链接后若目录 fsync 失败，共用层仅回收仍与暂存同一 inode 的新目标并重抛异常，绝不删除并发替换目标、已有目标或源；D08 双文件创建按暂存 inode 身份清理，避免半对与误删，保留各链发布后清理/验证/hook/异常约定）；`unittest` 发现与结构化结果运行器（五个旧模块 `run_unit_tests` 与 `--json` 选项、D10/D11 测试入口共用，旧默认文本输出不变）。
+- **暂保留在各模块的业务/策略**：业务 schema、合成样例、数据摘要与语义校验、异常层级与兼容消息、各自事务/锁/故障注入边界、备份目录与元数据格式、D08 rotation intent、恢复链的 `VACUUM INTO` 与逐块 EIO 注入、D09 索引/FTS5 逻辑等不强行统一。`migration_drill` 的 schema 指纹、树快照、SQL 值编码等仍作为迁移域辅助，由旧导入/测试接口兼容使用（未把业务策略搬入 common）。
+- **兼容性**：旧模块 CLI（`drill`/`test`，maintenance 另 `benchmark`）默认输出、函数/类/异常接口和全部 72 个旧测试保持；`test` 新增可选 `--json`（输出 `u-aetheria.unittest-report-v1` 结构化 unittest 结果，仅含计数与失败测试 ID，不含 traceback），供 D11 复用。共用层测试 `test_common_drill.py` 覆盖失败、冲突、忙锁超时、越界、硬链接/符号链接/sidecar、隐私及真实链路委托。
+
+### D11 统一入口与验收语义
+
+- **固定映射与复用**：`data_integrity.py` 内短小 `SPECS` 白名单绑定 7 个测试组与 5 个演练组（组名/别名固定），不含用户路径/脚本/命令；所有子结果用严格 JSON 解码（拒绝重复键、NaN/Infinity、浮点溢出与越界整数、错误嵌套类型，异常均转为可解析稳定错误码）。测试结构化结果校验 `tests_run` 与通过/失败/错误/跳过/expected_failures/unexpected_successes 计数自洽、协议版本/套件名；组退出码始终保留真实进程退出码，报告值单独放在 `report_exit_code`，两者矛盾必判失败非零。演练仅保留并校验白名单场景名（未知名称直接无效且不回显任意 key/path/内容）；基准精确校验 120000 行、1200 读、240 写、活跃+删除=总行、读写样本数、握手版本递增、非负有限耗时/吞吐、确定性交握、WAL/备份摘要与 RSS 等。验收实际通过固定本地子进程运行原始入口与测试模块，不调用自身 `accept`；空测试（0 项）、缺失场景、计数不符、无效 JSON/字段、非零八退出码不一致均判失败，不能靠只判 `exit 0` 或硬编码数字通过。耗时口径：顶层 `duration_ms` 保留实际墙钟耗时；`summary.tests.duration_ms` 与 `summary.drills.duration_ms` 分别为该类别所有组（含失败/超时组）实测 `duration_ms` 之和（四舍五入 3 位），基准耗时在 `benchmark.duration_ms` 单独列出；单独 `test`/`drill` 命令的 `summary.duration_ms` 同口径。
+- **超时/错误处理**：每个子进程限定固定本地入口，`-B -W error`、禁用字节码、无 shell；超时向独立进程组发送终止信号并 `communicate` 回收（测试覆盖 0.25s 超时在限定时间内结束），不打印原始 stderr/stdout 日志或异常消息。错误码与退出码在顶部表格给出，参数错误 2、测试失败 3、场景/基准失败 4、无效/不完整输出 5、执行异常 6、超时 7。
+- **边界与未验项**：仅当前 macOS/SSD1 工作树、本地 Python 标准库与合成小数据；未验证 Windows/网络文件系统、跨平台进程组信号差异、长时间压力/并发多实例验收、真实数据库/生产迁移/权限/密钥/网络操作；D10 共用层服务现有合成演练而非通用数据库运维库，D11 不改变任何旧模块业务策略或输出格式。
+
 ## D01 限制与非目标
 
 - 仅支持本工具固定生成的合成 schema（`drill_meta`、`parents`、`children`）；不是通用数据库检查器，不提供外部数据库路径入口，也不做修复。
@@ -465,6 +507,6 @@ checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小�
 
 ## 已验证环境
 
-- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D07–D09 基线 `a9240032f54f79e1ea9297e5a0ec9e7dbdc51184`；D05/D06 基线 `cecac13f9b07ebd571fbb1317cf716a2e83e06b0`）
+- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D10/D11 基线 `f64f70efb7dff1a58840ba31744818e3984f91d6`；D07–D09 基线 `a9240032f54f79e1ea9297e5a0ec9e7dbdc51184`；D05/D06 基线 `cecac13f9b07ebd571fbb1317cf716a2e83e06b0`）
 - Python `3.15.2` 与 `3.12.13`（标准库），均在 `-B -W error` 下验证；默认 Python 对应 SQLite `3.54.1`
-- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；D05/D06：13 个测试、3 个场景；D07–D09：11 个测试、3 个演练场景 + 1 个 120000 行固定完整基准（D09 演练固定 1680 行，独立于该基准）；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
+- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；D05/D06：13 个测试、3 个场景；D07–D09：11 个测试、3 个演练场景 + 1 个 120000 行固定完整基准（D09 演练固定 1680 行，独立于该基准）；D10：11 个测试；D11：15 个测试与统一完整验收；当前合计 98 个测试、28 个演练场景 + 1 个 120000 行/1200 读/240 写基准；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。

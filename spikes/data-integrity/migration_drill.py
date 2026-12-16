@@ -37,6 +37,10 @@ REPO_ROOT = HERE.parent.parent
 MIGRATIONS_DIR = REPO_ROOT / "aetheria_m0" / "migrations"
 MANIFEST_PATH = HERE / "migration_manifest.json"
 RUNTIME_DIR = HERE / ".runtime"
+
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import common_drill as cd  # noqa: E402
 WORKSPACE_PREFIX = "mig-"
 WORKSPACE_MANIFEST_NAME = "migration-workspace.json"
 FIXTURE_NAME = "fixture.json"
@@ -211,78 +215,39 @@ class PreflightResult:
 
 
 def _utc_now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return cd.utc_now()
 
 
 def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+    return cd.sha256_bytes(data)
 
 
 def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        while True:
-            chunk = handle.read(1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
+    return cd.sha256_file(path)
 
 
 def _fsync_file(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    cd.fsync_file(path)
 
 
 def _fsync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    cd.fsync_dir(path)
 
 
 def _write_json_exclusive(path: Path, data: dict[str, Any]) -> None:
-    with open(path, "x", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, indent=2, sort_keys=True)
-        handle.write("\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+    cd.write_json_exclusive(path, data)
 
 
 def _lstat_regular_no_alias(path: Path, what: str) -> os.stat_result:
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError as exc:
-        raise SafetyBoundaryError(f"{what} does not exist") from exc
-    if stat.S_ISLNK(st.st_mode):
-        raise SafetyBoundaryError(f"{what} must not be a symlink")
-    if not stat.S_ISREG(st.st_mode):
-        raise SafetyBoundaryError(f"{what} must be a regular file")
-    if st.st_nlink != 1:
-        raise SafetyBoundaryError(f"{what} must not be a hardlink/alias (nlink={st.st_nlink})")
-    return st
+    return cd.lstat_regular_no_alias(path, what, SafetyBoundaryError)
 
 
 def _remove_path(path: Path) -> None:
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return
-    if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode):
-        shutil.rmtree(path)
-    else:
-        os.unlink(path)
+    cd.remove_path(path)
 
 
 def prune_runtime_root() -> None:
-    try:
-        RUNTIME_DIR.rmdir()
-    except OSError:
-        pass
+    cd.prune_runtime_root(RUNTIME_DIR)
 
 
 class Workspace:
@@ -324,76 +289,30 @@ class Workspace:
 
     @classmethod
     def create(cls) -> "Workspace":
-        if RUNTIME_DIR.is_symlink():
-            raise SafetyBoundaryError("runtime directory must not be a symlink")
-        RUNTIME_DIR.mkdir(mode=0o700, exist_ok=True)
-        if not RUNTIME_DIR.is_dir():
-            raise SafetyBoundaryError("runtime path is not a directory")
-        root = Path(tempfile.mkdtemp(prefix=WORKSPACE_PREFIX, dir=str(RUNTIME_DIR)))
-        try:
-            os.chmod(root, 0o700)
-            for sub in ("source", "backups", "work", "targets", "restores"):
-                (root / sub).mkdir(mode=0o700)
-            manifest = {
-                "format": WORKSPACE_FORMAT,
-                "format_version": 1,
-                "synthetic_only": True,
-                "workspace_id": uuid.uuid4().hex,
-                "nonce": secrets.token_hex(16),
-                "created_at": _utc_now(),
-            }
-            _write_json_exclusive(root / WORKSPACE_MANIFEST_NAME, manifest)
-            _fsync_dir(root)
-            return cls(root, manifest)
-        except BaseException:
-            shutil.rmtree(root, ignore_errors=True)
-            raise
+        root, manifest = cd.create_runtime_workspace(
+            RUNTIME_DIR,
+            prefix=WORKSPACE_PREFIX,
+            subdirs=("source", "backups", "work", "targets", "restores"),
+            manifest_name=WORKSPACE_MANIFEST_NAME,
+            manifest_format=WORKSPACE_FORMAT,
+            manifest_version=1,
+            error_cls=SafetyBoundaryError,
+        )
+        return cls(root, manifest)
 
     @classmethod
     def open(cls, root: Path | str) -> "Workspace":
-        candidate = Path(root)
-        if not candidate.is_absolute():
-            raise SafetyBoundaryError("workspace path must be absolute")
-        if os.path.islink(candidate):
-            raise SafetyBoundaryError("workspace root must not be a symlink")
-        real = Path(os.path.realpath(candidate))
-        runtime_real = Path(os.path.realpath(RUNTIME_DIR))
-        if real.parent != runtime_real or not real.name.startswith(WORKSPACE_PREFIX):
-            raise SafetyBoundaryError("workspace is outside the managed migration runtime")
-        if not real.is_dir():
-            raise SafetyBoundaryError("workspace does not exist")
-        _lstat_regular_no_alias(real / WORKSPACE_MANIFEST_NAME, "workspace manifest")
-        try:
-            manifest = json.loads(
-                (real / WORKSPACE_MANIFEST_NAME).read_text(encoding="utf-8")
-            )
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise SafetyBoundaryError(f"invalid workspace manifest: {exc}") from exc
-        required = {
-            "format",
-            "format_version",
-            "synthetic_only",
-            "workspace_id",
-            "nonce",
-            "created_at",
-        }
-        if not isinstance(manifest, dict) or set(manifest) != required:
-            raise SafetyBoundaryError("workspace manifest has unexpected fields")
-        if (
-            manifest.get("format") != WORKSPACE_FORMAT
-            or manifest.get("format_version") != 1
-            or manifest.get("synthetic_only") is not True
-            or not isinstance(manifest.get("workspace_id"), str)
-            or not re.fullmatch(r"[0-9a-f]{32}", manifest["workspace_id"])
-            or not isinstance(manifest.get("nonce"), str)
-            or not re.fullmatch(r"[0-9a-f]{32}", manifest["nonce"])
-            or not isinstance(manifest.get("created_at"), str)
-        ):
-            raise SafetyBoundaryError("workspace manifest values are invalid")
-        for sub in ("source", "backups", "work", "targets", "restores"):
-            sub_path = real / sub
-            if os.path.islink(sub_path) or not sub_path.is_dir():
-                raise SafetyBoundaryError(f"workspace subdirectory is unsafe: {sub}")
+        real, manifest = cd.open_runtime_workspace(
+            root,
+            runtime_dir=RUNTIME_DIR,
+            prefix=WORKSPACE_PREFIX,
+            manifest_name=WORKSPACE_MANIFEST_NAME,
+            manifest_format=WORKSPACE_FORMAT,
+            manifest_version=1,
+            subdirs=("source", "backups", "work", "targets", "restores"),
+            error_cls=SafetyBoundaryError,
+            outside_message="workspace is outside the managed migration runtime",
+        )
         return cls(real, manifest)
 
     def cleanup_staging(self) -> list[str]:
@@ -427,23 +346,11 @@ class Workspace:
 
 
 def _guard_workspace_file(ws: Workspace, path: Path | str, what: str = "workspace file") -> Path:
-    candidate = Path(path)
-    if not candidate.is_absolute():
-        raise SafetyBoundaryError(f"{what} path must be absolute")
-    p = Path(os.path.abspath(candidate))
-    if os.path.islink(p):
-        raise SafetyBoundaryError(f"{what} must not be a symlink")
-    root_real = Path(os.path.realpath(ws.root))
-    real = Path(os.path.realpath(p))
-    if not real.is_relative_to(root_real):
-        raise SafetyBoundaryError(f"{what} is outside the workspace")
-    _lstat_regular_no_alias(p, what)
-    return p
+    return cd.guard_workspace_file(ws.root, path, what, SafetyBoundaryError)
 
 
 def _connect_ro(path: Path) -> sqlite3.Connection:
-    uri = Path(path).resolve().as_uri() + "?mode=ro"
-    return sqlite3.connect(uri, uri=True, timeout=SQLITE_TIMEOUT_SECONDS)
+    return cd.connect_readonly(path, timeout=SQLITE_TIMEOUT_SECONDS)
 
 
 def load_migration_catalog(
@@ -1674,22 +1581,29 @@ def create_verified_backup(
         staged_db = staging / "backup.sqlite3"
         source_conn = _connect_ro(ws.source_path)
         try:
-            dest_conn = sqlite3.connect(str(staged_db))
             try:
-                dest_conn.execute("PRAGMA foreign_keys=ON")
-                source_conn.backup(dest_conn, pages=1)
-                mode = dest_conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
-                if str(mode).lower() != "delete":
-                    raise MigrationDrillError("could not normalize backup journal mode")
-            finally:
-                dest_conn.close()
+                mode = cd.sqlite_online_backup(
+                    source_conn,
+                    staged_db,
+                    pages=1,
+                    sleep_seconds=0.01,
+                    busy_timeout_seconds=SQLITE_TIMEOUT_SECONDS,
+                    destination_foreign_keys=True,
+                    normalize_journal_mode=True,
+                    chmod_mode=0o600,
+                    fsync=True,
+                )
+            except cd.SqliteBackupBusyError as exc:
+                raise MigrationDrillError(
+                    "SQLite online backup remained busy; giving up without publishing"
+                ) from exc
+            if mode != "delete":
+                raise MigrationDrillError("could not normalize backup journal mode")
         finally:
             source_conn.close()
-        os.chmod(staged_db, 0o600)
         entries = sorted(p.name for p in staging.iterdir())
         if entries != ["backup.sqlite3"]:
             raise BackupVerificationError(f"staged backup has unexpected files: {entries}")
-        _fsync_file(staged_db)
         facts = inspect_database_file(
             ws, staged_db, catalog, spec, spec["start_version"]
         )
@@ -1882,7 +1796,7 @@ def run_isolated_migration(
             ws, ws.target_root, ws.target_root / f"{target_name}.sqlite3"
         )
         try:
-            os.link(working_db, target_path)
+            cd.publish_hardlink_no_overwrite(working_db, target_path)
         except FileExistsError as exc:
             raise SafetyBoundaryError(
                 f"refusing to overwrite existing target: {target_path.name}"
@@ -1890,7 +1804,6 @@ def run_isolated_migration(
         published = True
         st = os.lstat(target_path)
         published_identity = (st.st_dev, st.st_ino)
-        _fsync_dir(ws.target_root)
         os.unlink(working_db)
         _fsync_dir(ws.target_root)
         shutil.rmtree(staging)
@@ -2003,7 +1916,7 @@ def restore_from_backup(
             ws, ws.restore_root, ws.restore_root / f"{restore_name}.sqlite3"
         )
         try:
-            os.link(staging, restore_path)
+            cd.publish_hardlink_no_overwrite(staging, restore_path)
         except FileExistsError as exc:
             raise SafetyBoundaryError(
                 f"refusing to overwrite existing restore target: {restore_path.name}"
@@ -2011,7 +1924,6 @@ def restore_from_backup(
         published = True
         st = os.lstat(restore_path)
         published_identity = (st.st_dev, st.st_ino)
-        _fsync_dir(ws.restore_root)
         os.unlink(staging)
         _fsync_dir(ws.restore_root)
         post = inspect_database_file(
@@ -2465,15 +2377,9 @@ def run_migration_drill() -> dict[str, Any]:
 
 
 def run_unit_tests() -> int:
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
-    loader = unittest.TestLoader()
-    suite = loader.discover(
-        str(HERE), pattern="test_migration_drill.py", top_level_dir=str(HERE)
+    return cd.run_unittest_cli(
+        HERE, "test_migration_drill.py", prune=prune_runtime_root
     )
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    prune_runtime_root()
-    return 0 if result.wasSuccessful() else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2485,7 +2391,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("drill", help="执行隔离迁移 JSON 演练")
-    subparsers.add_parser("test", help="运行 D02 单元测试")
+    test_parser = subparsers.add_parser("test", help="运行 D02 单元测试")
+    test_parser.add_argument(
+        "--json", action="store_true", help="输出结构化 unittest JSON（默认输出不变）"
+    )
     return parser
 
 
@@ -2497,6 +2406,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0 if report["status"] == "ok" else 1
         if args.command == "test":
+            if getattr(args, "json", False):
+                return cd.run_unittest_cli(
+                    HERE,
+                    "test_migration_drill.py",
+                    prune=prune_runtime_root,
+                    json_output=True,
+                )
             return run_unit_tests()
     finally:
         prune_runtime_root()

@@ -34,6 +34,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import migration_drill as md  # noqa: E402
+import common_drill as cd  # noqa: E402
 
 RUNTIME_DIR = md.RUNTIME_DIR
 WORKSPACE_PREFIX = "life-"
@@ -307,32 +308,19 @@ class ValidatedPackage:
 
 
 def _prune_runtime_root() -> None:
-    md.prune_runtime_root()
+    cd.prune_runtime_root(RUNTIME_DIR)
 
 
 def _json_bytes(obj: Any) -> bytes:
-    return (
-        json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    ).encode("utf-8")
+    return cd.json_bytes(obj)
 
 
 def _is_int(value: Any) -> bool:
-    """严格整数：排除 True/False 冒充 1/0。"""
-    return isinstance(value, int) and not isinstance(value, bool)
+    return cd.is_int(value)
 
 
 def _strict_json_loads(text: str) -> Any:
-    """拒绝任意层级 JSON 对象重复键，避免 json.loads 静默覆盖。"""
-
-    def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        obj: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in obj:
-                raise ValueError(f"duplicate JSON key: {key!r}")
-            obj[key] = value
-        return obj
-
-    return json.loads(text, object_pairs_hook=reject_duplicate_keys)
+    return cd.strict_json_loads(text)
 
 
 def _jsonl_bytes(rows: list[dict[str, Any]]) -> bytes:
@@ -344,19 +332,19 @@ def _jsonl_bytes(rows: list[dict[str, Any]]) -> bytes:
 
 
 def _write_bytes_exclusive(path: Path, data: bytes, mode: int = 0o600) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
+    cd.write_bytes_exclusive(path, data, mode)
 
 
 def _write_bytes_replace(path: Path, data: bytes, mode: int = 0o600) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
+    cd.write_bytes_replace(path, data, mode)
+
+
+def _lstat_regular_no_alias(path: Path, what: str) -> os.stat_result:
+    return cd.lstat_regular_no_alias(path, what, SafetyBoundaryError)
+
+
+def _connect_ro(path: Path) -> sqlite3.Connection:
+    return cd.connect_readonly(path, timeout=md.SQLITE_TIMEOUT_SECONDS)
 
 
 def _scan_package_tree(package_dir: Path) -> None:
@@ -441,76 +429,30 @@ class Workspace:
 
     @classmethod
     def create(cls) -> "Workspace":
-        if RUNTIME_DIR.is_symlink():
-            raise SafetyBoundaryError("runtime directory must not be a symlink")
-        RUNTIME_DIR.mkdir(mode=0o700, exist_ok=True)
-        if not RUNTIME_DIR.is_dir():
-            raise SafetyBoundaryError("runtime path is not a directory")
-        root = Path(tempfile.mkdtemp(prefix=WORKSPACE_PREFIX, dir=str(RUNTIME_DIR)))
-        try:
-            os.chmod(root, 0o700)
-            for sub in ("source", "exports", "packages", "imports", "optimized", "work"):
-                (root / sub).mkdir(mode=0o700)
-            manifest = {
-                "format": WORKSPACE_FORMAT,
-                "format_version": 1,
-                "synthetic_only": True,
-                "workspace_id": uuid.uuid4().hex,
-                "nonce": secrets.token_hex(16),
-                "created_at": md._utc_now(),
-            }
-            md._write_json_exclusive(root / WORKSPACE_MANIFEST_NAME, manifest)
-            md._fsync_dir(root)
-            return cls(root, manifest)
-        except BaseException:
-            shutil.rmtree(root, ignore_errors=True)
-            raise
+        root, manifest = cd.create_runtime_workspace(
+            RUNTIME_DIR,
+            prefix=WORKSPACE_PREFIX,
+            subdirs=("source", "exports", "packages", "imports", "optimized", "work"),
+            manifest_name=WORKSPACE_MANIFEST_NAME,
+            manifest_format=WORKSPACE_FORMAT,
+            manifest_version=1,
+            error_cls=SafetyBoundaryError,
+        )
+        return cls(root, manifest)
 
     @classmethod
     def open(cls, root: Path | str) -> "Workspace":
-        candidate = Path(root)
-        if not candidate.is_absolute():
-            raise SafetyBoundaryError("workspace path must be absolute")
-        if os.path.islink(candidate):
-            raise SafetyBoundaryError("workspace root must not be a symlink")
-        real = Path(os.path.realpath(candidate))
-        runtime_real = Path(os.path.realpath(RUNTIME_DIR))
-        if real.parent != runtime_real or not real.name.startswith(WORKSPACE_PREFIX):
-            raise SafetyBoundaryError("workspace is outside the managed runtime directory")
-        if not real.is_dir():
-            raise SafetyBoundaryError("workspace does not exist")
-        md._lstat_regular_no_alias(real / WORKSPACE_MANIFEST_NAME, "workspace manifest")
-        try:
-            manifest = json.loads(
-                (real / WORKSPACE_MANIFEST_NAME).read_text(encoding="utf-8")
-            )
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise SafetyBoundaryError(f"invalid workspace manifest: {exc}") from exc
-        required = {
-            "format",
-            "format_version",
-            "synthetic_only",
-            "workspace_id",
-            "nonce",
-            "created_at",
-        }
-        if not isinstance(manifest, dict) or set(manifest) != required:
-            raise SafetyBoundaryError("workspace manifest has unexpected fields")
-        if (
-            manifest.get("format") != WORKSPACE_FORMAT
-            or manifest.get("format_version") != 1
-            or manifest.get("synthetic_only") is not True
-            or not isinstance(manifest.get("workspace_id"), str)
-            or not re.fullmatch(r"[0-9a-f]{32}", manifest["workspace_id"])
-            or not isinstance(manifest.get("nonce"), str)
-            or not re.fullmatch(r"[0-9a-f]{32}", manifest["nonce"])
-            or not isinstance(manifest.get("created_at"), str)
-        ):
-            raise SafetyBoundaryError("workspace manifest values are invalid")
-        for sub in ("source", "exports", "packages", "imports", "optimized", "work"):
-            sub_path = real / sub
-            if os.path.islink(sub_path) or not sub_path.is_dir():
-                raise SafetyBoundaryError(f"workspace subdirectory is unsafe: {sub}")
+        real, manifest = cd.open_runtime_workspace(
+            root,
+            runtime_dir=RUNTIME_DIR,
+            prefix=WORKSPACE_PREFIX,
+            manifest_name=WORKSPACE_MANIFEST_NAME,
+            manifest_format=WORKSPACE_FORMAT,
+            manifest_version=1,
+            subdirs=("source", "exports", "packages", "imports", "optimized", "work"),
+            error_cls=SafetyBoundaryError,
+            outside_message="workspace is outside the managed runtime directory",
+        )
         return cls(real, manifest)
 
     def cleanup_staging(self) -> list[str]:
@@ -528,7 +470,7 @@ class Workspace:
                 raise SafetyBoundaryError("workspace subdirectory is unsafe")
             for entry in sorted(base.iterdir()):
                 if entry.name.startswith(STAGING_PREFIX):
-                    md._remove_path(entry)
+                    cd.remove_path(entry)
                     removed.append(str(entry.relative_to(opened.root)))
         return removed
 
@@ -545,33 +487,13 @@ class Workspace:
 
 
 def _guard_workspace_file(ws: Workspace, path: Path | str, what: str) -> Path:
-    candidate = Path(path)
-    if not candidate.is_absolute():
-        raise SafetyBoundaryError(f"{what} path must be absolute")
-    p = Path(os.path.abspath(candidate))
-    if os.path.islink(p):
-        raise SafetyBoundaryError(f"{what} must not be a symlink")
-    root_real = Path(os.path.realpath(ws.root))
-    if not Path(os.path.realpath(p)).is_relative_to(root_real):
-        raise SafetyBoundaryError(f"{what} is outside the workspace")
-    md._lstat_regular_no_alias(p, what)
-    return p
+    return cd.guard_workspace_file(ws.root, path, what, SafetyBoundaryError)
 
 
 def _guard_direct_child_target(ws: Workspace, parent: Path, target: Path) -> Path:
-    if os.path.islink(parent) or Path(os.path.realpath(parent)) != parent:
-        raise SafetyBoundaryError("output parent directory is unsafe")
-    if parent.parent != ws.root:
-        raise SafetyBoundaryError("output parent escapes workspace")
-    t = Path(os.path.abspath(target))
-    if t.parent != parent:
-        raise SafetyBoundaryError("output target escapes parent directory")
-    if os.path.lexists(t):
-        raise SafetyBoundaryError(f"refusing to overwrite existing target: {t.name}")
-    for suffix in SIDECAR_SUFFIXES:
-        if os.path.lexists(str(t) + suffix):
-            raise SafetyBoundaryError(f"refusing target with leftover sidecar ({suffix})")
-    return t
+    return cd.guard_direct_child_target(
+        ws.root, parent, target, SafetyBoundaryError
+    )
 
 
 def _source_schema_fingerprint() -> str:
@@ -594,10 +516,7 @@ def _import_schema_fingerprint() -> str:
 
 def _validate_integrity_fk(conn: sqlite3.Connection, label: str) -> dict[str, Any]:
     try:
-        integrity = [
-            str(row[0]) for row in conn.execute("PRAGMA integrity_check").fetchall()
-        ]
-        fk = conn.execute("PRAGMA foreign_key_check").fetchall()
+        integrity, fk = cd.sqlite_health(conn)
     except sqlite3.Error as exc:
         raise LifecycleError(f"{label}: SQLite check failed: {exc}") from exc
     if integrity != ["ok"]:
@@ -608,7 +527,7 @@ def _validate_integrity_fk(conn: sqlite3.Connection, label: str) -> dict[str, An
 
 
 def _validate_source(ws: Workspace) -> dict[str, Any]:
-    md._lstat_regular_no_alias(ws.source_meta_path, "source meta")
+    _lstat_regular_no_alias(ws.source_meta_path, "source meta")
     try:
         meta = _strict_json_loads(ws.source_meta_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
@@ -640,7 +559,7 @@ def _validate_source(ws: Workspace) -> dict[str, Any]:
         raise SafetyBoundaryError("source meta does not match this synthetic test model")
     source = _guard_workspace_file(ws, ws.source_path, "synthetic source database")
     try:
-        conn = md._connect_ro(source)
+        conn = _connect_ro(source)
     except sqlite3.Error as exc:
         raise LifecycleError(f"cannot open synthetic source: {exc}") from exc
     try:
@@ -665,7 +584,7 @@ def _validate_source(ws: Workspace) -> dict[str, Any]:
             "meta": meta,
             "path": str(source),
             "size_bytes": source.stat().st_size,
-            "sha256": md._sha256_file(source),
+            "sha256": cd.sha256_file(source),
             "scope_tombstones": scope_tombstones,
             "tombstone_watermark": watermark,
             **checks,
@@ -752,7 +671,7 @@ def create_synthetic_source(ws: Workspace) -> dict[str, Any]:
         conn.close()
         for path in (ws.source_path, ws.source_meta_path):
             if os.path.lexists(path):
-                md._remove_path(path)
+                cd.remove_path(path)
         raise
     conn.close()
     meta = {
@@ -765,9 +684,9 @@ def create_synthetic_source(ws: Workspace) -> dict[str, Any]:
         "schema_fingerprint": _source_schema_fingerprint(),
         "tombstone_watermark": 1700000000900,
     }
-    md._write_json_exclusive(ws.source_meta_path, meta)
-    md._fsync_file(ws.source_meta_path)
-    md._fsync_dir(ws.root)
+    cd.write_json_exclusive(ws.source_meta_path, meta)
+    cd.fsync_file(ws.source_meta_path)
+    cd.fsync_dir(ws.root)
     return _validate_source(ws)
 
 
@@ -822,8 +741,8 @@ def _simulate_source_deletion(
     meta = _strict_json_loads(ws.source_meta_path.read_text(encoding="utf-8"))
     meta["tombstone_watermark"] = watermark
     _write_bytes_replace(ws.source_meta_path, _json_bytes(meta))
-    md._fsync_file(ws.source_meta_path)
-    md._fsync_dir(ws.root)
+    cd.fsync_file(ws.source_meta_path)
+    cd.fsync_dir(ws.root)
     return _validate_source(ws)
 
 
@@ -892,11 +811,11 @@ def _integrity_for_files(files: dict[str, bytes]) -> tuple[dict[str, dict[str, A
     lines = []
     for rel in sorted(files):
         data = files[rel]
-        sha = md._sha256_bytes(data)
+        sha = cd.sha256_bytes(data)
         meta[rel] = {"size": len(data), "sha256": sha}
         lines.append(f"{sha}  {rel}\n")
     checksums = "".join(lines).encode("utf-8")
-    payload_sha = md._sha256_bytes(checksums)
+    payload_sha = cd.sha256_bytes(checksums)
     return meta, checksums, payload_sha
 
 
@@ -919,8 +838,8 @@ def _build_manifest(payload: dict[str, Any], files: dict[str, bytes]) -> dict[st
         "format_status": TEST_FORMAT_STATUS,
         "format_version": TEST_FORMAT_VERSION,
         "export_kind": TEST_EXPORT_KIND,
-        "export_id": "test-" + md._sha256_bytes(export_seed)[:16],
-        "created_at": md._utc_now(),
+        "export_id": "test-" + cd.sha256_bytes(export_seed)[:16],
+        "created_at": cd.utc_now(),
         "owner_scope": OWNER_ID,
         "character_ids": [CHAR_ID],
         "included_categories": list(INCLUDED_CATEGORIES),
@@ -943,7 +862,7 @@ def _build_manifest(payload: dict[str, Any], files: dict[str, bytes]) -> dict[st
 def preview_export(ws: Workspace) -> dict[str, Any]:
     """导出前预览：仅统计/大小/水位，不返回任何内容字段。"""
     _validate_source(ws)
-    conn = md._connect_ro(ws.source_path)
+    conn = _connect_ro(ws.source_path)
     try:
         payload = _load_source_rows(conn)
         files = _payload_files(payload)
@@ -1005,7 +924,7 @@ def _write_package_tree(package_dir: Path, payload: dict[str, Any], files: dict[
     _write_bytes_exclusive(package_dir / CHECKSUMS_FILE, checksums)
     _write_bytes_exclusive(package_dir / MANIFEST_FILE, _json_bytes(manifest))
     for dirpath, _dirnames, _filenames in os.walk(package_dir):
-        md._fsync_dir(Path(dirpath))
+        cd.fsync_dir(Path(dirpath))
     return manifest
 
 
@@ -1315,7 +1234,7 @@ def export_package(
     final_dir = _guard_direct_child_target(ws, ws.export_root, ws.export_root / name)
     staging: Path | None = ws.export_root / (f"{STAGING_PREFIX}export-{uuid.uuid4().hex}")
     try:
-        conn = md._connect_ro(ws.source_path)
+        conn = _connect_ro(ws.source_path)
         try:
             payload = _load_source_rows(conn)
         finally:
@@ -1323,18 +1242,18 @@ def export_package(
         files = _payload_files(payload)
         _write_package_tree(staging, payload, files)
         staged = validate_package(ws, staging, allow_staging=True)
-        if md._sha256_file(ws.source_path) != source_before:
+        if cd.sha256_file(ws.source_path) != source_before:
             raise LifecycleError("source changed during export")
         if _before_publish_hook is not None:
             _before_publish_hook()
         _guard_direct_child_target(ws, ws.export_root, ws.export_root / name)
         os.rename(staging, final_dir)
         staging = None
-        md._fsync_dir(ws.export_root)
+        cd.fsync_dir(ws.export_root)
         published = validate_package(ws, final_dir)
-        if md._sha256_file(ws.source_path) != source_before:
-            md._remove_path(final_dir)
-            md._fsync_dir(ws.export_root)
+        if cd.sha256_file(ws.source_path) != source_before:
+            cd.remove_path(final_dir)
+            cd.fsync_dir(ws.export_root)
             raise LifecycleError("source changed during export publish")
         return {
             "export_name": name,
@@ -1352,7 +1271,7 @@ def export_package(
         }
     except BaseException:
         if staging is not None and os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
         raise
 
 
@@ -1372,7 +1291,7 @@ def _validate_imported_database(
 ) -> dict[str, Any]:
     db_path = _guard_workspace_file(ws, path, "imported database")
     try:
-        conn = md._connect_ro(db_path)
+        conn = _connect_ro(db_path)
     except sqlite3.Error as exc:
         raise ImportExecutionError(f"cannot open imported database: {exc}") from exc
     try:
@@ -1580,7 +1499,7 @@ def import_package(
             raise
         finally:
             conn.close()
-        md._fsync_file(staging)
+        cd.fsync_file(staging)
         staged_facts = _validate_imported_database(ws, staging, package)
         if md._tree_snapshot(package.path) != package_before:
             raise ImportExecutionError("source package changed during import")
@@ -1590,15 +1509,14 @@ def import_package(
             ws, ws.import_root, ws.import_root / f"{target_name}.sqlite3"
         )
         try:
-            os.link(staging, target_path)
+            cd.publish_hardlink_no_overwrite(staging, target_path)
         except FileExistsError as exc:
             raise SafetyBoundaryError("refusing to overwrite existing import target") from exc
         published = True
         stat_result = os.lstat(target_path)
         published_identity = (stat_result.st_dev, stat_result.st_ino)
-        md._fsync_dir(ws.import_root)
         os.unlink(staging)
-        md._fsync_dir(ws.import_root)
+        cd.fsync_dir(ws.import_root)
         post = _validate_imported_database(ws, target_path, package)
         if md._tree_snapshot(package.path) != package_before:
             raise ImportExecutionError("source package changed during import publish")
@@ -1607,7 +1525,7 @@ def import_package(
                 raise ImportExecutionError("imported database has unexpected sidecar")
         return {
             "target_name": target_path.name,
-            "target_sha256": md._sha256_file(target_path),
+            "target_sha256": cd.sha256_file(target_path),
             "export_id": package.manifest["export_id"],
             "source_package_unchanged": True,
             "schema_fingerprint": post["schema_fingerprint"],
@@ -1623,11 +1541,11 @@ def import_package(
                 stat_result = os.lstat(target_path)
                 if published_identity == (stat_result.st_dev, stat_result.st_ino):
                     os.unlink(target_path)
-                    md._fsync_dir(ws.import_root)
+                    cd.fsync_dir(ws.import_root)
             except OSError:
                 pass
         if os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
         raise
 
 
@@ -1666,7 +1584,7 @@ def _logical_snapshot(conn: sqlite3.Connection, excluded_table: str | None = Non
 
 
 def _db_metrics(path: Path) -> dict[str, int]:
-    conn = md._connect_ro(path)
+    conn = _connect_ro(path)
     try:
         return {
             "file_size_bytes": path.stat().st_size,
@@ -1683,7 +1601,7 @@ def _validate_compacted_database(
     ws: Workspace, path: Path, source_schema_fp: str, source_snapshot: str
 ) -> dict[str, Any]:
     db_path = _guard_workspace_file(ws, path, "optimized database")
-    conn = md._connect_ro(db_path)
+    conn = _connect_ro(db_path)
     try:
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
         if version != TEST_USER_VERSION:
@@ -1749,7 +1667,7 @@ def optimize_storage(
         raise StorageSpaceError(
             f"insufficient free space for compaction copy: need {required_free}, have {free}"
         )
-    source_conn = md._connect_ro(ws.source_path)
+    source_conn = _connect_ro(ws.source_path)
     try:
         source_schema_fp = md._schema_fingerprint(source_conn)
         source_snapshot = _logical_snapshot(source_conn, excluded_table=DISPOSABLE_TABLE)
@@ -1765,10 +1683,10 @@ def optimize_storage(
     published_identity: tuple[int, int] | None = None
     try:
         raw = ws.source_path.read_bytes()
-        if md._sha256_bytes(raw) != source_before:
+        if cd.sha256_bytes(raw) != source_before:
             raise OptimizationError("source changed before copy")
         _write_bytes_exclusive(working, raw)
-        md._fsync_file(working)
+        cd.fsync_file(working)
         conn = sqlite3.connect(str(working), isolation_level=None)
         try:
             conn.execute("PRAGMA foreign_keys=ON")
@@ -1798,7 +1716,7 @@ def optimize_storage(
         entries = sorted(p.name for p in staging.iterdir())
         if entries != ["optimized.sqlite3", "working.sqlite3"]:
             raise OptimizationError(f"unexpected optimize staging files after VACUUM: {entries}")
-        md._fsync_file(optimized)
+        cd.fsync_file(optimized)
         if _after_vacuum_hook is not None:
             _after_vacuum_hook(optimized)
         staged = _validate_compacted_database(
@@ -1813,7 +1731,7 @@ def optimize_storage(
             raise OptimizationError(
                 "VACUUM sample did not demonstrate measurable space reduction"
             )
-        if md._sha256_file(ws.source_path) != source_before:
+        if cd.sha256_file(ws.source_path) != source_before:
             raise OptimizationError("source changed during optimization")
         if _before_publish_hook is not None:
             _before_publish_hook()
@@ -1821,20 +1739,19 @@ def optimize_storage(
             ws, ws.optimized_root, ws.optimized_root / f"{target_name}.sqlite3"
         )
         try:
-            os.link(optimized, target_path)
+            cd.publish_hardlink_no_overwrite(optimized, target_path)
         except FileExistsError as exc:
             raise SafetyBoundaryError("refusing to overwrite optimized target") from exc
         published = True
         stat_result = os.lstat(target_path)
         published_identity = (stat_result.st_dev, stat_result.st_ino)
-        md._fsync_dir(ws.optimized_root)
         shutil.rmtree(staging)
         staging = None
-        md._fsync_dir(ws.optimized_root)
+        cd.fsync_dir(ws.optimized_root)
         post = _validate_compacted_database(
             ws, target_path, source_schema_fp, source_snapshot
         )
-        if md._sha256_file(ws.source_path) != source_before:
+        if cd.sha256_file(ws.source_path) != source_before:
             raise OptimizationError("source changed during optimized target publish")
         post_metrics = post["metrics"]
         if (
@@ -1845,7 +1762,7 @@ def optimize_storage(
             raise OptimizationError("published optimized metrics mismatch")
         return {
             "target_name": target_path.name,
-            "target_sha256": md._sha256_file(target_path),
+            "target_sha256": cd.sha256_file(target_path),
             "source_sha256": source_before,
             "source_size_bytes": source_size,
             "source_page_count": source_metrics["page_count"],
@@ -1878,11 +1795,11 @@ def optimize_storage(
                 stat_result = os.lstat(target_path)
                 if published_identity == (stat_result.st_dev, stat_result.st_ino):
                     os.unlink(target_path)
-                    md._fsync_dir(ws.optimized_root)
+                    cd.fsync_dir(ws.optimized_root)
             except OSError:
                 pass
         if staging is not None and os.path.lexists(staging):
-            md._remove_path(staging)
+            cd.remove_path(staging)
         raise
 
 
@@ -1911,7 +1828,7 @@ def _drill_d03_export_import() -> dict[str, Any]:
     ws = Workspace.create()
     try:
         create_synthetic_source(ws)
-        source_sha = md._sha256_file(ws.source_path)
+        source_sha = cd.sha256_file(ws.source_path)
         preview = preview_export(ws)
         preview_text = json.dumps(preview, ensure_ascii=False)
         for secret in (*EXCLUDED_SENTINELS, *ALLOWED_CONTENT_STRINGS):
@@ -1931,12 +1848,12 @@ def _drill_d03_export_import() -> dict[str, Any]:
             raise PackageValidationError("unexpected exported tombstone watermark")
         imported = import_package(ws, package_dir, "shared-import")
         target = ws.import_root / "shared-import.sqlite3"
-        target_sha = md._sha256_file(target)
+        target_sha = cd.sha256_file(target)
         if imported["tombstone_watermark"] != 1700000000900:
             raise ImportExecutionError("imported tombstone watermark mismatch")
         if imported["counts"] != validated.manifest["counts"]:
             raise ImportExecutionError("imported counts mismatch")
-        if md._sha256_file(ws.source_path) != source_sha:
+        if cd.sha256_file(ws.source_path) != source_sha:
             raise LifecycleError("source changed during D03 export/import drill")
         if md._tree_snapshot(package_dir) != package_sha_before:
             raise PackageValidationError("export package changed during import")
@@ -1945,7 +1862,7 @@ def _drill_d03_export_import() -> dict[str, Any]:
             raise ImportExecutionError("repeated isolated import digest differs")
         if md._tree_snapshot(package_dir) != package_sha_before:
             raise PackageValidationError("package changed during repeated import")
-        if md._sha256_file(ws.source_path) != source_sha:
+        if cd.sha256_file(ws.source_path) != source_sha:
             raise LifecycleError("source changed after repeated import")
         return {
             "preview_contains_content": False,
@@ -2146,7 +2063,7 @@ def _drill_d03_rejections() -> dict[str, Any]:
         _simulate_source_deletion(
             ws, "memory", "mem-2", 1700000000900, mark_memory_deleted=True
         )
-        source_after_deletion = md._sha256_file(ws.source_path)
+        source_after_deletion = cd.sha256_file(ws.source_path)
         try:
             validate_package(ws, clean_dir)
         except PackageValidationError as exc:
@@ -2164,7 +2081,7 @@ def _drill_d03_rejections() -> dict[str, Any]:
             raise ImportExecutionError("old-package replay published target")
         if list(ws.import_root.glob(STAGING_PREFIX + "*")):
             raise ImportExecutionError("old-package replay left staging")
-        if md._sha256_file(ws.source_path) != source_after_deletion:
+        if cd.sha256_file(ws.source_path) != source_after_deletion:
             raise LifecycleError("source changed during old-package replay")
         if md._tree_snapshot(clean_dir) != clean_before:
             raise PackageValidationError("old package changed during replay rejection")
@@ -2188,7 +2105,7 @@ def _drill_d03_rejections() -> dict[str, Any]:
         # 同一最大水位下漏掉新增墓碑：旧包水位仍为 900 且自洽，也必须拒绝。
         updated_before = md._tree_snapshot(updated_pkg)
         _simulate_source_deletion(ws, "contact", "contact-later", 1700000000900)
-        source_after_same_max = md._sha256_file(ws.source_path)
+        source_after_same_max = cd.sha256_file(ws.source_path)
         try:
             validate_package(ws, updated_pkg)
         except PackageValidationError as exc:
@@ -2206,7 +2123,7 @@ def _drill_d03_rejections() -> dict[str, Any]:
             raise ImportExecutionError("same-max rejection published target")
         if list(ws.import_root.glob(STAGING_PREFIX + "*")):
             raise ImportExecutionError("same-max rejection left staging")
-        if md._sha256_file(ws.source_path) != source_after_same_max:
+        if cd.sha256_file(ws.source_path) != source_after_same_max:
             raise LifecycleError("source changed during same-max rejection")
         if md._tree_snapshot(updated_pkg) != updated_before:
             raise PackageValidationError("updated package changed during same-max rejection")
@@ -2222,7 +2139,7 @@ def _drill_d03_rejections() -> dict[str, Any]:
         final_import = import_package(ws, final_pkg, "final-import")
         if final_import["tombstone_watermark"] != 1700000000900:
             raise ImportExecutionError("final updated import mismatch")
-        if md._sha256_file(ws.source_path) != source_after_same_max:
+        if cd.sha256_file(ws.source_path) != source_after_same_max:
             raise LifecycleError("source changed during final package export/import")
         allowed_imports = {"updated-import.sqlite3", "final-import.sqlite3"}
         actual_imports = {
@@ -2255,7 +2172,7 @@ def _drill_d03_interruption() -> dict[str, Any]:
     ws = Workspace.create()
     try:
         create_synthetic_source(ws)
-        source_sha = md._sha256_file(ws.source_path)
+        source_sha = cd.sha256_file(ws.source_path)
         export_package(ws, "existing-export")
         export_before = md._tree_snapshot(ws.export_root / "existing-export")
 
@@ -2305,7 +2222,7 @@ def _drill_d03_interruption() -> dict[str, Any]:
         removed_2 = reopened.cleanup_staging()
         if not removed_1 or removed_2:
             raise LifecycleError("import staging cleanup not precise/idempotent")
-        if md._sha256_file(ws.source_path) != source_sha:
+        if cd.sha256_file(ws.source_path) != source_sha:
             raise LifecycleError("source changed during D03 interruption")
         if md._tree_snapshot(ws.export_root / "existing-export") != export_before:
             raise LifecycleError("existing export changed during D03 interruption")
@@ -2330,10 +2247,10 @@ def _drill_d04_space_reclaim() -> dict[str, Any]:
     ws = Workspace.create()
     try:
         create_synthetic_source(ws)
-        source_sha = md._sha256_file(ws.source_path)
+        source_sha = cd.sha256_file(ws.source_path)
         source_size = ws.source_path.stat().st_size
         result = optimize_storage(ws, "compacted")
-        if md._sha256_file(ws.source_path) != source_sha:
+        if cd.sha256_file(ws.source_path) != source_sha:
             raise OptimizationError("source changed during D04 drill")
         target = ws.optimized_root / "compacted.sqlite3"
         if not target.is_file() or target.stat().st_nlink != 1:
@@ -2374,7 +2291,7 @@ def _drill_d04_rejections_and_interruption() -> dict[str, Any]:
     ws = Workspace.create()
     try:
         create_synthetic_source(ws)
-        source_sha = md._sha256_file(ws.source_path)
+        source_sha = cd.sha256_file(ws.source_path)
         # insufficient space
         try:
             optimize_storage(ws, "no-space", free_bytes_fn=lambda _p: 0)
@@ -2402,7 +2319,7 @@ def _drill_d04_rejections_and_interruption() -> dict[str, Any]:
             raise OptimizationError("corrupted optimized copy was published")
         if list(ws.work_root.glob(STAGING_PREFIX + "*")):
             raise OptimizationError("corrupted optimize left staging residue")
-        if md._sha256_file(ws.source_path) != source_sha:
+        if cd.sha256_file(ws.source_path) != source_sha:
             raise OptimizationError("source changed after failed optimization")
         # existing target refuses overwrite
         existing = ws.optimized_root / "occupied.sqlite3"
@@ -2439,7 +2356,7 @@ def _drill_d04_rejections_and_interruption() -> dict[str, Any]:
         residue = list(ws.work_root.glob(STAGING_PREFIX + "*"))
         if not residue:
             raise OptimizationError("expected optimize staging residue after kill")
-        if md._sha256_file(ws.source_path) != source_sha:
+        if cd.sha256_file(ws.source_path) != source_sha:
             raise OptimizationError("source changed during interrupted optimization")
         if existing.read_bytes() != b"KEEP-EXISTING":
             raise OptimizationError("existing optimized target changed during interruption")
@@ -2449,7 +2366,7 @@ def _drill_d04_rejections_and_interruption() -> dict[str, Any]:
         if not removed_1 or removed_2:
             raise OptimizationError("optimize staging cleanup not precise/idempotent")
         retry = optimize_storage(reopened, "retried")
-        if md._sha256_file(ws.source_path) != source_sha:
+        if cd.sha256_file(ws.source_path) != source_sha:
             raise OptimizationError("source changed during D04 retry")
         if existing.read_bytes() != b"KEEP-EXISTING":
             raise OptimizationError("existing optimized target changed during D04 retry")
@@ -2504,15 +2421,9 @@ def run_lifecycle_drill() -> dict[str, Any]:
 
 
 def run_unit_tests() -> int:
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
-    loader = unittest.TestLoader()
-    suite = loader.discover(
-        str(HERE), pattern="test_lifecycle_drill.py", top_level_dir=str(HERE)
+    return cd.run_unittest_cli(
+        HERE, "test_lifecycle_drill.py", prune=_prune_runtime_root
     )
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    _prune_runtime_root()
-    return 0 if result.wasSuccessful() else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2524,7 +2435,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("drill", help="运行 D03+D04 JSON 演练")
-    subparsers.add_parser("test", help="运行 D03/D04 专项单元测试")
+    test_parser = subparsers.add_parser("test", help="运行 D03/D04 专项单元测试")
+    test_parser.add_argument(
+        "--json", action="store_true", help="输出结构化 unittest JSON（默认输出不变）"
+    )
     return parser
 
 
@@ -2536,6 +2450,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0 if report["status"] == "ok" else 1
         if args.command == "test":
+            if getattr(args, "json", False):
+                return cd.run_unittest_cli(
+                    HERE,
+                    "test_lifecycle_drill.py",
+                    prune=_prune_runtime_root,
+                    json_output=True,
+                )
             return run_unit_tests()
     finally:
         _prune_runtime_root()
