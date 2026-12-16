@@ -233,17 +233,19 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "d11",
                 "d12",
                 "d13",
+                "d14",
+                "d15",
             ],
         )
         self.assertEqual(report["original_groups"], [
             "d01", "d02", "d03-d04", "d05-d06", "d07-d09"
         ])
         self.assertEqual(report["drill_groups"], [
-            "d01", "d02", "d03-d04", "d05-d06", "d07-d09", "d12", "d13"
+            "d01", "d02", "d03-d04", "d05-d06", "d07-d09", "d12", "d13", "d14", "d15"
         ])
         self.assertEqual(report["required_original_tests"], 72)
         self.assertEqual(report["required_original_scenarios"], 28)
-        self.assertEqual(len(report["groups"]), 9)
+        self.assertEqual(len(report["groups"]), 11)
         by_group = {g["group"]: g for g in report["groups"]}
         self.assertEqual(by_group["d01"]["expected_tests"], 18)
         self.assertEqual(by_group["d01"]["expected_scenarios"], 11)
@@ -263,6 +265,28 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "v25_roundtrip",
                 "rejections",
                 "interruption_retry",
+            ],
+        )
+        self.assertEqual(by_group["d14"]["expected_tests"], 10)
+        self.assertEqual(by_group["d14"]["expected_scenarios"], 4)
+        self.assertEqual(
+            by_group["d14"]["scenario_names"],
+            [
+                "contract_surface_and_versions",
+                "scope_fields_permissions",
+                "activation_and_error_mapping",
+                "sanitization_and_source_protection",
+            ],
+        )
+        self.assertEqual(by_group["d15"]["expected_tests"], 15)
+        self.assertEqual(by_group["d15"]["expected_scenarios"], 4)
+        self.assertEqual(
+            by_group["d15"]["scenario_names"],
+            [
+                "healthy_diagnosis_report",
+                "fault_classification",
+                "unsafe_paths_and_failure_protection",
+                "sensitive_content_redaction",
             ],
         )
         self.assertEqual(
@@ -332,6 +356,11 @@ class DataIntegrityCliTests(unittest.TestCase):
             [(g["group"], g["tests_run"]) for g in report4["groups"]],
             [("d12", 9), ("d13", 8)],
         )
+        report5 = di.run_test_groups(["d14", "d15"], executor=default_executor())
+        self.assertEqual(
+            [(g["group"], g["tests_run"]) for g in report5["groups"]],
+            [("d14", 10), ("d15", 15)],
+        )
         with self.assertRaises(di.UsageError):
             di.run_test_groups(["d99"], executor=default_executor())
 
@@ -352,8 +381,8 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(calls[0][5:], ["drill"])
         all_drills = di.run_drill_groups([], executor=default_executor())
         self.assertTrue(all_drills["ok"])
-        self.assertEqual(all_drills["summary"]["scenarios_run"], 34)
-        self.assertEqual(all_drills["summary"]["scenarios_passed"], 34)
+        self.assertEqual(all_drills["summary"]["scenarios_run"], 42)
+        self.assertEqual(all_drills["summary"]["scenarios_passed"], 42)
         d12_drill = di.run_drill_groups(["d12"], executor=default_executor())
         self.assertEqual(d12_drill["requested_groups"], ["d12"])
         self.assertEqual(d12_drill["groups"][0]["scenarios_run"], 1)
@@ -369,6 +398,30 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "v25_roundtrip",
                 "rejections",
                 "interruption_retry",
+            ],
+        )
+        d14_drill = di.run_drill_groups(["d14"], executor=default_executor())
+        self.assertEqual(d14_drill["requested_groups"], ["d14"])
+        self.assertEqual(d14_drill["groups"][0]["scenarios_run"], 4)
+        self.assertEqual(
+            d14_drill["groups"][0]["scenario_names"],
+            [
+                "contract_surface_and_versions",
+                "scope_fields_permissions",
+                "activation_and_error_mapping",
+                "sanitization_and_source_protection",
+            ],
+        )
+        d15_drill = di.run_drill_groups(["d15"], executor=default_executor())
+        self.assertEqual(d15_drill["requested_groups"], ["d15"])
+        self.assertEqual(d15_drill["groups"][0]["scenarios_run"], 4)
+        self.assertEqual(
+            d15_drill["groups"][0]["scenario_names"],
+            [
+                "healthy_diagnosis_report",
+                "fault_classification",
+                "unsafe_paths_and_failure_protection",
+                "sensitive_content_redaction",
             ],
         )
         d01_drill = di.GROUP_MAP["d01"]
@@ -392,7 +445,17 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(timed_drills["summary"]["duration_ms"], 11.0)
         self.assertEqual(
             [g["group"] for g in all_drills["groups"]],
-            ["d01", "d02", "d03-d04", "d05-d06", "d07-d09", "d12", "d13"],
+            [
+                "d01",
+                "d02",
+                "d03-d04",
+                "d05-d06",
+                "d07-d09",
+                "d12",
+                "d13",
+                "d14",
+                "d15",
+            ],
         )
         for name in ("d10", "d11", "d99"):
             with self.assertRaises(di.UsageError):
@@ -729,12 +792,12 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(report["status"], "ok")
         self.assertEqual(report["error_code"], "ok")
         self.assertEqual(report["exit_code"], 0)
-        self.assertEqual(len(calls), 9 + 7 + 1)
+        self.assertEqual(len(calls), 11 + 9 + 1)
         self.assertEqual(
-            len([g for g in report["groups"] if g["category"] == "test"]), 9
+            len([g for g in report["groups"] if g["category"] == "test"]), 11
         )
         self.assertEqual(
-            len([g for g in report["groups"] if g["category"] == "drill"]), 7
+            len([g for g in report["groups"] if g["category"] == "drill"]), 9
         )
         self.assertEqual(report["summary"]["original_tests_required"], 72)
         self.assertEqual(report["summary"]["original_tests_run"], 72)
@@ -742,13 +805,13 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(report["summary"]["original_scenarios_required"], 28)
         self.assertEqual(report["summary"]["original_scenarios_run"], 28)
         self.assertEqual(report["summary"]["original_scenarios_passed"], 28)
-        self.assertEqual(report["summary"]["new_tests_run"], 11 + 15 + 9 + 8)
-        self.assertEqual(report["summary"]["new_tests_passed"], 11 + 15 + 9 + 8)
+        self.assertEqual(report["summary"]["new_tests_run"], 11 + 15 + 9 + 8 + 10 + 15)
+        self.assertEqual(report["summary"]["new_tests_passed"], 11 + 15 + 9 + 8 + 10 + 15)
         self.assertEqual(report["summary"]["benchmark_status"], "passed")
         self.assertEqual(report["summary"]["benchmark_rows"], 120000)
         self.assertTrue(all(report["acceptance_checks"].values()))
-        self.assertEqual(report["summary"]["tests"]["duration_ms"], 9.0)
-        self.assertEqual(report["summary"]["drills"]["duration_ms"], 7.0)
+        self.assertEqual(report["summary"]["tests"]["duration_ms"], 11.0)
+        self.assertEqual(report["summary"]["drills"]["duration_ms"], 9.0)
         self.assertEqual(
             report["summary"]["tests"]["duration_ms"],
             round(
@@ -795,6 +858,8 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "test_data_integrity.py",
                 "stress_drill.py",
                 "compat_drill.py",
+                "contract_drill.py",
+                "health_drill.py",
             },
         )
         benchmark_calls = [argv for argv, _ in calls if argv[5:] == ["benchmark"]]
@@ -882,10 +947,10 @@ class DataIntegrityCliTests(unittest.TestCase):
         )
         self.assertFalse(failure_durations["ok"])
         self.assertEqual(
-            failure_durations["summary"]["tests"]["duration_ms"], 10.5
+            failure_durations["summary"]["tests"]["duration_ms"], 12.5
         )
         self.assertEqual(
-            failure_durations["summary"]["drills"]["duration_ms"], 8.25
+            failure_durations["summary"]["drills"]["duration_ms"], 10.25
         )
         raised = di.run_acceptance(
             executor=lambda argv, timeout: (_ for _ in ()).throw(RuntimeError("boom"))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D11 数据可靠性演练统一入口与一键验收。
 
-固定白名单仅允许运行本目录已绑定的本地任务组（D01–D11）和固定 120000 行基准；
+固定白名单仅允许运行本目录已绑定的本地任务组（D01–D15）和固定 120000 行基准；
 CLI 不接受外部路径、脚本、任意命令或 shell 参数。所有子进程均为固定本地入口，
 带超时、进程组清理与字节码禁用；输出仅为机读、版本化 JSON，不回显原始日志。
 """
@@ -232,13 +232,47 @@ SPECS: tuple[GroupSpec, ...] = (
         ),
         aliases=("d13",),
     ),
+    GroupSpec(
+        group="d14",
+        title="D14 Core data engineering contract + synthetic adapter",
+        test_entry="contract_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_contract_drill.py",
+        expected_tests=10,
+        drill_entry="contract_drill.py",
+        drill_format="u-aetheria.core-contract-drill-report-v1",
+        expected_scenarios=(
+            "contract_surface_and_versions",
+            "scope_fields_permissions",
+            "activation_and_error_mapping",
+            "sanitization_and_source_protection",
+        ),
+        aliases=("d14",),
+    ),
+    GroupSpec(
+        group="d15",
+        title="D15 database health diagnostics + sanitized report",
+        test_entry="health_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_health_drill.py",
+        expected_tests=15,
+        drill_entry="health_drill.py",
+        drill_format="u-aetheria.db-health-drill-report-v1",
+        expected_scenarios=(
+            "healthy_diagnosis_report",
+            "fault_classification",
+            "unsafe_paths_and_failure_protection",
+            "sensitive_content_redaction",
+        ),
+        aliases=("d15",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13")
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15")
 REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13")
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:
@@ -901,7 +935,7 @@ def list_tasks_report(*, started: float | None = None) -> dict[str, Any]:
         {"task": "test", "description": "run selected or all test groups (JSON)"},
         {
             "task": "drill",
-            "description": "run selected or all D01-D09, D12 and D13 drill groups (JSON)",
+            "description": "run selected or all D01-D09 and D12-D15 drill groups (JSON)",
         },
         {"task": "benchmark", "description": "run fixed 120000-row benchmark (JSON)"},
         {"task": "accept", "description": "run all tests, drills and benchmark acceptance"},

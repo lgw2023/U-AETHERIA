@@ -1,6 +1,6 @@
-# D 系列数据可靠性演练（D01–D09 基础演练 + D10 共用基础层 + D11 统一验收入口 + D12 持续并发压力/资源观测 + D13 跨版本备份兼容与迁移恢复联合演练）
+# D 系列数据可靠性演练（D01–D09 基础演练 + D10 共用基础层 + D11 统一验收入口 + D12 持续并发压力/资源观测 + D13 跨版本备份兼容与迁移恢复联合演练 + D14 Core 数据工程接口合同 + D15 数据库健康诊断与脱敏报告）
 
-本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收；D05/D06 共用一条合成删除/撤权传播与旧快照恢复链路，D05 验证旧备份防复活与逐项权威覆盖，D06 在同一链路注入真实 SQLite 失败与确定性中断；D07/D08/D09 复用同一小型合成数据模型与工作区辅助函数，分别覆盖 12 万行 WAL 并发基准、多代备份保留轮转与旧快照禁复活恢复、隔离副本复合 B-tree/FTS5 索引维护与 ANALYZE；D10 抽出无反向依赖的 `common_drill.py` 并被五个既有演练模块实际接入；D11 通过 `data_integrity.py` 提供固定白名单单入口、结构化 JSON 与一键完整验收；D12 以独立读写 SQLite WAL 连接做持续并发压力、跨提交可见性、异常/取消/空窗口/丢写拒绝与进程资源观测，并提供独立固定 1800 秒 `soak` 入口；D13 从非空 v23/v24/v25 已验证旧备份出发，模拟原始源库不可用后独立恢复、迁移、再备份、再恢复、幂等/快照/墓碑/撤权/新增列默认值比对、跨 Python 版本实际往返、拒绝场景与中断重试，并明确离线时禁止激活。
+本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收；D05/D06 共用一条合成删除/撤权传播与旧快照恢复链路，D05 验证旧备份防复活与逐项权威覆盖，D06 在同一链路注入真实 SQLite 失败与确定性中断；D07/D08/D09 复用同一小型合成数据模型与工作区辅助函数，分别覆盖 12 万行 WAL 并发基准、多代备份保留轮转与旧快照禁复活恢复、隔离副本复合 B-tree/FTS5 索引维护与 ANALYZE；D10 抽出无反向依赖的 `common_drill.py` 并被既有演练模块实际接入；D11 通过 `data_integrity.py` 提供固定白名单单入口、结构化 JSON 与一键完整验收；D12 以独立读写 SQLite WAL 连接做持续并发压力、跨提交可见性、异常/取消/空窗口/丢写拒绝与进程资源观测，并提供独立固定 1800 秒 `soak` 入口；D13 从非空 v23/v24/v25 已验证旧备份出发，模拟原始源库不可用后独立恢复、迁移、再备份、再恢复、幂等/快照/墓碑/撤权/新增列默认值比对、跨 Python 版本实际往返、拒绝场景与中断重试，并明确离线时禁止激活；D14 以只读合成适配器实现面向 A 系列 Core 的数据工程接口合同、能力边界与可执行验收；D15 对合成 SQLite 做只读健康诊断、故障分类并生成脱敏诊断报告。
 
 ## 一键入口、计数与错误码
 
@@ -17,8 +17,8 @@ python3 -B spikes/data-integrity/data_integrity.py --help
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/stress_drill.py soak
 ```
 
-- 固定分组计数（实际从子进程结构化结果读取并校验完整性）：`d01` 18 测试/11 场景；`d02` 14/6；`d03-d04` 16/5（别名 `d03`/`d04`）；`d05-d06` 13/3（别名 `d05`/`d06`）；`d07-d09` 11/3（别名 `d07`/`d08`/`d09`）；`d10` 11 测试；`d11` 15 测试；`d12` 9 测试/1 快速场景（别名 `d12`）；`d13` 8 测试/5 场景（别名 `d13`）。原 D01–D09 合计 **72 测试/28 场景**不变；加 D10–D13 合计 **115 测试**，全部演练共 **34 场景**（原 28 + D12 快速 1 + D13 5）；`accept` 另实际运行固定 **120000 行/1200 读/240 写**完整基准，不运行 1800 秒长测。
-- `accept` 顺序运行全部 9 个测试组、7 个演练组和完整基准，输出版本化 JSON（`format="u-aetheria.data-integrity-report-v1"`、`format_version=1`），含各组名称/类别/状态/实测数量/耗时/退出码、总结果、`error_code`、平台摘要、基准摘要与完整性校验。`list`/`test`/`drill`/`benchmark` 使用同一报告格式。`list` 中任务 `d12_soak` 与 `long_soak` 字段明确标记固定 1800 秒长测不在 `accept` 内、需单独运行。子进程仅运行本目录固定入口且带超时与进程组清理；输出不回显原始日志、私有内容、密钥或绝对路径。
+- 固定分组计数（实际从子进程结构化结果读取并校验完整性）：`d01` 18 测试/11 场景；`d02` 14/6；`d03-d04` 16/5（别名 `d03`/`d04`）；`d05-d06` 13/3（别名 `d05`/`d06`）；`d07-d09` 11/3（别名 `d07`/`d08`/`d09`）；`d10` 11 测试；`d11` 15 测试；`d12` 9 测试/1 快速场景（别名 `d12`）；`d13` 8 测试/5 场景（别名 `d13`）；`d14` 10 测试/4 场景（别名 `d14`）；`d15` 15 测试/4 场景（别名 `d15`）。原 D01–D09 合计 **72 测试/28 场景**不变；加 D10–D15 合计 **140 测试**，全部演练共 **42 场景**（原 28 + D12 快速 1 + D13 5 + D14 4 + D15 4）；`accept` 另实际运行固定 **120000 行/1200 读/240 写**完整基准，不运行 1800 秒长测。
+- `accept` 顺序运行全部 11 个测试组、9 个演练组和完整基准，输出版本化 JSON（`format="u-aetheria.data-integrity-report-v1"`、`format_version=1`），含各组名称/类别/状态/实测数量/耗时/退出码、总结果、`error_code`、平台摘要、基准摘要与完整性校验。`list`/`test`/`drill`/`benchmark` 使用同一报告格式。`list` 中任务 `d12_soak` 与 `long_soak` 字段明确标记固定 1800 秒长测不在 `accept` 内、需单独运行。子进程仅运行本目录固定入口且带超时与进程组清理；输出不回显原始日志、私有内容、密钥或绝对路径。
 - 稳定错误码（同时给出 JSON `error_code` 与进程退出码）：`ok` 0；`invalid_argument` 2；`test_failure` 3；`scenario_failure` / `benchmark_failure` 4；`invalid_output` / `incomplete_output` 5；`execution_error` 6；`timeout` 7。无效命令/组名/额外参数返回参数错误；测试失败、场景失败、无效或不完整输出、执行异常/超时分别区分；任一必需组失败、测试/场景数量不完整或基准不完整均返回非零且不误报通过。
 - 范围与边界：仅操作本工具在 `spikes/data-integrity/.runtime/` 自建的临时合成工作区，仅标准库 Python；不接受外部路径、任意脚本或任意命令，不运行 Host/Core，不改应用 schema/迁移 SQL/策略，不读取真实数据；所有输出与阈值仅为合成实验/本地验证，不代表生产 SLA。
 
@@ -49,6 +49,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/stress_drill
 - **D10/D11 共用与统一验收边界**：`common_drill.py` 不导入任何 `*_drill.py`；统一入口仅在 `.runtime/` 工具自建工作区内运行固定本地入口，不清理未知残留/外部文件，不提供任意命令或路径；验收报告只输出结构化计数、状态、耗时、错误码、平台摘要与选定基准摘要，不回显原始日志、异常文本或绝对路径。
 - **D12 持续并发压力边界**：复用 `lifecycle_drill.Workspace`（`.runtime/life-*`）与 D07 合成模型，只对工具自建 SQLite WAL 库开启独立读写连接；不读取真实库、不访问网络、不做系统级 `ps`/权限操作；资源观测使用本机 `resource.getrusage` 与 macOS `libproc`（Linux 回退 `/proc/self/statm`）读取本进程字节数，跨平台不可用时明确标记来源，不伪造指标。CLI 仅 `drill`/`soak`/`test [--json]`；`soak` 固定 1800 秒且不接受时长/路径参数，不嵌入 `accept`。外部 SIGINT/KeyboardInterrupt 先停止/唤醒并 join 线程，再关闭连接并只清理本次工作区，CLI 输出脱敏失败 JSON 与非零退出；清理判断只针对本次工作区，不统计/不删除其他独立运行的 `life-*` 工作区。不执行真实业务、生产 SLA 承诺或外部进程压力。
 - **D13 跨版本兼容联合演练边界**：只复用 D02 的真实 `001..025` SQL 隔离链、固定清单和工具自建 `.runtime/mig-*` 工作区；不运行 Host/Core、不读写真实库、不做真实业务激活。跨 Python 交接仅通过本目录固定内部脚本与当前工具生成的受控工作区根路径参数在 `python3.12`/`python3` 间进行（无用户外部路径 CLI 参数）；分别报告 Python 与 SQLite 版本，不混为一谈。v25 新版备份 metadata 的 `watermarks` 使用严格 JSON 类型比较（键集合与逐值类型/值一致），拒绝 `true==1`、`3.0==3` 等宽松相等误通过。清理检查只针对本次演练自己创建的 `mig-*` 工作区，不统计/不删除其他独立运行的 `life-*`/`mig-*` 工作区。源库不可用时只做离线恢复/迁移/校验，报告明确 `offline_validation_only=true`、`latest_deletion_revocation_authority_verified=false`、`activation_allowed=false`、`activation_performed=false`、`no_activation=true`、`unsupported_without_authority=true`，不核实最新删除/撤权权威、不激活；若环境缺少第二个 Python 版本则按同进程回退并在报告标记，不宣称跨版本。
+- **D14 Core 数据工程接口合同边界**：仅在工具自建 `.runtime/life-*` 合成工作区与固定合成适配器上执行只读合同验证；不调用 Host/Core、不读写真实数据库/凭据/安装、不联网、不写真实 schema 或策略。接口与错误语义参考仓库 `docs/api/engineering-contract-standard.md`、`docs/api/data-contracts.md`、`docs/api/errors.md` 与 `docs/database/ownership-and-transaction-contract.md`，明确为测试专用窄接口而非已冻结生产 HTTP API；请求/上下文/字段/权限/作用域白名单严格校验，拒绝未知版本、未知操作、越权作用域、任意路径/命令/敏感字段与离线激活；错误只回显稳定 code/映射且不回显输入值；所有 CLI 错误参数（未知命令/额外参数）返回脱敏失败 JSON（退出码 2、stderr 为空、不回显原值）且不接受选项缩写；清理只看本次工作区。
+- **D15 数据库健康诊断边界**：仅在工具自建 `.runtime/life-*` 合成工作区上只读诊断合成 SQLite，不探测真实库、现有安装、私有数据或外部路径；路径先逐层拒绝链接/越界组件，再检查目标与 sidecar（`-wal/-shm/-journal`）别名，合成诊断范围仅支持无 sidecar 的 rollback-journal 库，WAL 头/已有 sidecar 明确拒绝且不在源旁新建或改动 sidecar；诊断只读且不改源库；诊断报告固定元数据/计数/摘要/枚举，不输出任何原始行内容、表列名、SQL、异常文本或绝对/相对路径。报告写入本次工作区 `work/` 时验证严格结构与无路径/控制字符后无覆盖发布，仅回收本次独占创建且身份一致的普通暂存文件，不发布替换/链接/篡改暂存，失败不误删源库或已有报告；所有 CLI 错误参数返回脱敏失败 JSON 且不接受选项缩写；不提供修复、删除、真实业务诊断或外部路径参数。
 - 不搜索、不探测、不读取任何真实库、日用数据库或私有数据；测试只使用本工具生成的临时合成库。
 
 ## 文件清单
@@ -74,6 +76,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/stress_drill
 | `test_stress_drill.py` | 9 个 D12 专项测试（快速演练结构/不变量/隐私/本次工作区清理与独立 sentinel 保留、真实周期/查询等式与读写窗口、资源单位/有界窗口/CPU 负载差值对账/检查点、读写失败有界退出、运行中取消、空窗口拒绝、丢写检测、固定 1800 秒契约与 CLI 禁止缩短、CLI 快速 JSON/受控 SIGINT 脱敏失败与无残留/无 traceback） |
 | `compat_drill.py` | D13 跨版本备份兼容与迁移恢复联合演练：非空 v23/v24/v25 备份→源缺失恢复旧版→从恢复产物迁移→自定义可验证 v25 备份（水位严格 JSON 类型校验）→独立重放恢复→幂等/结构/业务摘要/墓碑/撤权/撤权版本/撤回时间/新增列默认值/新表空比对；跨 Python 实际交接、拒绝/篡改/覆盖/串包/回退/降级/未来版本/中断重试、离线禁止激活标记、仅本次工作区清理与 JSON 报告 |
 | `test_compat_drill.py` | 8 个 D13 专项测试（三版本快速演练与离线标记/仅本次工作区清理与独立 sentinel 保留、跨 Python 实际版本交接、拒绝集合、中断保留旧备份与重试、v25 备份篡改/缺元信息/水位布尔浮点类型冒充/覆盖拒绝、新增列默认值与墓碑/撤权摘要、错标恢复产物与暂存清理、CLI 无外部路径参数） |
+| `contract_drill.py` | D14 A 系列 Core 数据工程接口合同与合成适配器：版本化声明 `capabilities.describe`/`data.scope_summary`/`migration.preflight`/`activation.request`；严格版本/操作/上下文/作用域/字段白名单/类型/权限校验、expected_version 冲突、稳定错误映射、只读能力边界、始终拒绝离线/在线激活；JSON 报告、结构化 `test` 入口 |
+| `test_contract_drill.py` | 10 个 D14 专项测试（能力清单/版本与操作严格性/严格 JSON、字段白名单与类型、权限与跨作用域拒绝、作用域摘要与版本冲突/源保护、迁移预检版本与字段、离线/在线激活拒绝、稳定错误映射、敏感输入/路径不回显、CLI JSON/仅本次工作区清理与 sentinel 保留/无外部路径参数、错误参数脱敏 JSON 与拒绝 `--json` 缩写） |
+| `health_drill.py` | D15 合成 SQLite 健康诊断、故障分类与脱敏报告：工作区/别名路径守卫、只读打开、header/版本/schema/完整性/外键/锁与源摘要检查、固定故障目录、仅元数据诊断报告、严格报告校验与无覆盖发布、失败回收本次暂存/新目标保护源和已有报告；JSON 演练/测试入口 |
+| `test_health_drill.py` | 15 个 D15 专项测试（健康报告结构与脱敏标记/源不变、缺失/坏头/损坏/外键/schema/表/锁故障分类、锁有界与恢复、符号链接/硬链接/越界路径拒绝、敏感内容与路径不泄露、报告无覆盖与注入失败保护、报告严格类型/时间/一致性拒绝篡改、负 `user_version` 分类且报告自校验、父级软链接与 sidecar 别名/不支持模式守卫且不新建 sidecar、暂存碰撞/替换/篡改/发布失败身份回收与原结果保护、CLI 错误参数脱敏 JSON/拒绝 `--json` 缩写/清理与 sentinel 保留、失败路径保护源与已有结果、受控异常注入覆盖初次读失败/打开失败/各阶段读错误与锁并验证发布及不外泄、二次摘要变化与坏头/不支持模式并存校验与发布） |
 | `README.md` | 本文档 |
 | `.gitignore` | 忽略 `.runtime/` 与 `__pycache__/` 等生成物 |
 
@@ -88,6 +94,8 @@ python3 -B spikes/data-integrity/data_integrity.py test d10
 python3 -B spikes/data-integrity/data_integrity.py drill d01
 python3 -B spikes/data-integrity/data_integrity.py test d12 d13
 python3 -B spikes/data-integrity/data_integrity.py drill d12 d13
+python3 -B spikes/data-integrity/data_integrity.py test d14 d15
+python3 -B spikes/data-integrity/data_integrity.py drill d14 d15
 python3 -B spikes/data-integrity/data_integrity.py benchmark
 python3 -B spikes/data-integrity/integrity_drill.py drill
 python3 -B spikes/data-integrity/integrity_drill.py test
@@ -104,6 +112,10 @@ python3 -B spikes/data-integrity/stress_drill.py drill
 python3 -B spikes/data-integrity/stress_drill.py test
 python3 -B spikes/data-integrity/compat_drill.py drill
 python3 -B spikes/data-integrity/compat_drill.py test
+python3 -B spikes/data-integrity/contract_drill.py drill
+python3 -B spikes/data-integrity/contract_drill.py test
+python3 -B spikes/data-integrity/health_drill.py drill
+python3 -B spikes/data-integrity/health_drill.py test
 # 正式 1800 秒长测（单独运行，不在 accept 内，固定时长，无时长/路径参数）：
 python3 -B spikes/data-integrity/stress_drill.py soak
 ```
@@ -134,6 +146,10 @@ PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/stress_dr
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/stress_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/compat_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/compat_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/contract_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/contract_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/health_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/health_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py test
@@ -149,6 +165,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/stress_drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/stress_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/compat_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/compat_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/contract_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/contract_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/health_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/health_drill.py drill
 ```
 
 退出码：
@@ -502,9 +522,9 @@ checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小�
 
 ### D11 统一入口与验收语义
 
-- **固定映射与复用**：`data_integrity.py` 内短小 `SPECS` 白名单绑定 9 个测试组与 7 个演练组（组名/别名固定），不含用户路径/脚本/命令；新增 `d12`（9 测试/1 快速场景）与 `d13`（8 测试/5 场景）纳入 `list`、`test`、`drill`、`accept` 的必需组校验，原 D01–D09 的 72 测试/28 场景检查保持不变，D10/D11 的 11/15 测试保持；`new_tests_run`/`new_tests_passed` 统计 D10–D13。所有子结果用严格 JSON 解码（拒绝重复键、NaN/Infinity、浮点溢出与越界整数、错误嵌套类型，异常均转为可解析稳定错误码）。测试结构化结果校验 `tests_run` 与通过/失败/错误/跳过/expected_failures/unexpected_successes 计数自洽、协议版本/套件名；组退出码始终保留真实进程退出码，报告值单独放在 `report_exit_code`，两者矛盾必判失败非零。演练仅保留并校验白名单场景名（未知名称直接无效且不回显任意 key/path/内容）；基准精确校验 120000 行、1200 读、240 写、活跃+删除=总行、读写样本数、握手版本递增、非负有限耗时/吞吐、确定性交握、WAL/备份摘要与 RSS 等。验收实际通过固定本地子进程运行原始入口与测试模块，不调用自身 `accept`；空测试（0 项）、缺失场景、计数不符、无效 JSON/字段、非零八退出码不一致均判失败，不能靠只判 `exit 0` 或硬编码数字通过。`list` 额外标记 `d12_soak` 任务与 `long_soak` 字段（固定 1800 秒、不在 `accept` 内、需显式运行）。耗时口径：顶层 `duration_ms` 保留实际墙钟耗时；`summary.tests.duration_ms` 与 `summary.drills.duration_ms` 分别为该类别所有组（含失败/超时组）实测 `duration_ms` 之和（四舍五入 3 位），基准耗时在 `benchmark.duration_ms` 单独列出；单独 `test`/`drill` 命令的 `summary.duration_ms` 同口径。
+- **固定映射与复用**：`data_integrity.py` 内短小 `SPECS` 白名单绑定 11 个测试组与 9 个演练组（组名/别名固定），不含用户路径/脚本/命令；新增 `d12`（9 测试/1 快速场景）、`d13`（8 测试/5 场景）、`d14`（10 测试/4 场景）与 `d15`（15 测试/4 场景）纳入 `list`、`test`、`drill`、`accept` 的必需组校验，原 D01–D09 的 72 测试/28 场景检查保持不变，D10/D11 的 11/15 测试保持，D12/D13 的 9/8 测试保持；`new_tests_run`/`new_tests_passed` 统计 D10–D15。所有子结果用严格 JSON 解码（拒绝重复键、NaN/Infinity、浮点溢出与越界整数、错误嵌套类型，异常均转为可解析稳定错误码）。测试结构化结果校验 `tests_run` 与通过/失败/错误/跳过/expected_failures/unexpected_successes 计数自洽、协议版本/套件名；组退出码始终保留真实进程退出码，报告值单独放在 `report_exit_code`，两者矛盾必判失败非零。演练仅保留并校验白名单场景名（未知名称直接无效且不回显任意 key/path/内容）；基准精确校验 120000 行、1200 读、240 写、活跃+删除=总行、读写样本数、握手版本递增、非负有限耗时/吞吐、确定性交握、WAL/备份摘要与 RSS 等。验收实际通过固定本地子进程运行原始入口与测试模块，不调用自身 `accept`；空测试（0 项）、缺失场景、计数不符、无效 JSON/字段、非零八退出码不一致均判失败，不能靠只判 `exit 0` 或硬编码数字通过。`list` 额外标记 `d12_soak` 任务与 `long_soak` 字段（固定 1800 秒、不在 `accept` 内、需显式运行）。耗时口径：顶层 `duration_ms` 保留实际墙钟耗时；`summary.tests.duration_ms` 与 `summary.drills.duration_ms` 分别为该类别所有组（含失败/超时组）实测 `duration_ms` 之和（四舍五入 3 位），基准耗时在 `benchmark.duration_ms` 单独列出；单独 `test`/`drill` 命令的 `summary.duration_ms` 同口径。
 - **超时/错误处理**：每个子进程限定固定本地入口，`-B -W error`、禁用字节码、无 shell；超时向独立进程组发送终止信号并 `communicate` 回收（测试覆盖 0.25s 超时在限定时间内结束），不打印原始 stderr/stdout 日志或异常消息。错误码与退出码在顶部表格给出，参数错误 2、测试失败 3、场景/基准失败 4、无效/不完整输出 5、执行异常 6、超时 7。
-- **边界与未验项**：仅当前 macOS/SSD1 工作树、本地 Python 标准库与合成小数据；未验证 Windows/网络文件系统、跨平台进程组信号差异、真实数据库/生产迁移/权限/密钥/网络操作；D10 共用层服务现有合成演练而非通用数据库运维库，D11 不改变任何旧模块业务策略或输出格式；D12 正式 1800 秒长测与 D13 跨平台/真实权限激活不在 `accept` 中，D12 长测需单独显式运行，D13 明确禁止离线激活。
+- **边界与未验项**：仅当前 macOS/SSD1 工作树、本地 Python 标准库与合成小数据；未验证 Windows/网络文件系统、跨平台进程组信号差异、真实数据库/生产迁移/权限/密钥/网络操作；D10 共用层服务现有合成演练而非通用数据库运维库，D11 不改变任何旧模块业务策略或输出格式；D12 正式 1800 秒长测与 D13 跨平台/真实权限激活不在 `accept` 中，D12 长测需单独显式运行，D13 明确禁止离线激活；D14 仅测试专用合成适配器合同，不宣称生产 HTTP API 已冻结或接入真实 Core，D15 仅只读合成 SQLite 元数据诊断，不修复数据库、不验证真实安装/OS 诊断或生产恢复。
 
 ## D12 持续并发压力与资源观测
 
@@ -533,6 +553,23 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/stress_drill
 - **JSON 报告结构与清理范围**：格式 `u-aetheria.compat-drill-report-v1`、`format_version=1`、`synthetic_only=true`、`test_only=true`、`status`、5 个白名单场景 `v23_roundtrip`/`v24_roundtrip`/`v25_roundtrip`/`rejections`/`interruption_retry`（每个 `passed` 布尔及安全详情）、`cross_python_roundtrip` 汇总、`cleanup`、`duration_ms`、`limits`；各 roundtrip 场景含 21 项 `comparisons` 布尔、`snapshot_summary`（摘要/计数/墓碑/撤权/水位/新增列默认值）、`idempotence`、`target_backup_metadata`、`offline_activation_guard`、`cross_python`、`workspace_removed`。`cleanup` 仅核对本次演练各场景自己创建的工作区：`cleanup_scope="own_case_workspaces_only"`、`own_workspaces_removed`、`case_workspace_checks`（各 roundtrip 的 `workspace_removed`、rejections 的 `workspaces_removed`、interruption_retry 的 `workspace_removed`）、`other_workspaces_counted_or_touched=false`；不扫描、不计数、不删除其他独立运行中的 `mig-*` 或 `life-*` 工作区（测试使用独立 sentinel 工作区验证保留）。任一比较/拒绝/重试失败或本次工作区未清理会使 `status="failed"`、退出码 1；报告不含原始 fixture 内容或绝对路径。
 - **限制**：仅在当前 macOS/SSD1 工作树、本工具合成 fixture 与真实 `001..025` SQL 链上验证；只覆盖 v23/v24/v25→25，不支持 v1–v22、生产原地升级、真实数据/权限/撤权权威核实、真实激活或离线恢复后的自动恢复业务；跨 Python 仅使用本机固定名解释器按受控工作区交接，未验证其他平台解释器布局/跨 SQLite 库文件版本兼容或同时多版本并发；不把本演练当作生产备份/迁移签名或灾难恢复认证。
 
+## D14 Core 数据工程接口合同与合成适配器
+
+- **契约依据与定位**：参考仓库 `docs/api/engineering-contract-standard.md`（身份/幂等/版本/错误/敏感数据/兼容性）、`docs/api/data-contracts.md`（owner/character/scope/permission_version/expected_version 与写入语义）、`docs/api/errors.md`（稳定错误 code/retryable 及不泄露堆栈/私密内容）和 `docs/database/ownership-and-transaction-contract.md`（权威存储、领域所有权与事务边界），定义测试专用、只读窄接口 `u-aetheria.a-series-core-data-engineering`，`contract_version=1`。仅用于本目录合成适配器可执行合同验证，不是已冻结生产 HTTP API，不调用真实 Core/Host、不修改 schema/迁移/角色/策略。
+- **能力边界与操作白名单**：固定操作 `capabilities.describe`、`data.scope_summary`、`migration.preflight`、`activation.request`；只读能力 `data.contract.describe`/`data.inspect`/`data.migration.preflight`。`read_only=true`、`activation_supported=false`、`offline_activation_allowed=false`、`write_operations=false`、`external_paths_allowed=false`、`schema_migration_execution=false`、`backup_restore_execution=false`、`host_core_invocation=false`、`network_required=false`。认证上下文与请求分离：上下文严格字段 `principal_id/owner_id/character_ids/permissions/permission_version/session_mode/authority_verified`，请求只允许按操作白名单的 `contract_version/operation/scope/fields/expected_version/params`；任何未知字段（包括 `path/file/sql/command/secret/token/host/content/owner_override/force/online` 等）均稳定拒绝且不回显输入值或路径。
+- **严格校验与可执行语义**：`handle_json` 使用 `common_drill.strict_json_loads` 拒绝重复键、NaN/Infinity、溢出数值；版本必须严格整数 `1`（布尔/浮点/字符串拒绝，合法整数但不等返回 `unsupported_contract_version`）；未知操作返回 `unsupported_operation`；`scope` 必须精确 `owner_id/character_id`，跨 Owner 返回 `not_found`（不泄露存在性），未授权角色/缺少所需权限返回 `permission_denied`，未知权限名、重复权限、布尔/非正 `permission_version`、非布尔 `authority_verified` 均按 schema 拒绝。`data.scope_summary` 在 D07 合成库上只返回请求字段子集（白名单 `active_count/deleted_count/total_count/scope_state_version`），计数器来自真实只读查询；`expected_version` 必须严格整数且不匹配时返回 `version_conflict`。`migration.preflight` 复用 D02 固定清单，只接受 `from_version/to_version` 白名单参数（支持 `supported_source_versions`→目标 25，返回 `eligible/from_version/to_version/target_version/applied_steps/manifest_sha256`），其它版本/顺序返回 `unsupported_schema_version`。`activation.request` 无论离线（`offline_activation_forbidden`）还是声称在线/已核实权威（`unsupported_without_authority`，合成适配器无真实权威与激活能力）都拒绝并标记 `no_activation=true`，从不执行激活。
+- **稳定错误映射**：错误响应固定 `contract_code/api_code/http_status/retryable/message_key/no_activation`，映射包括 `schema_validation_failed`→400 false、`field_not_allowed`→`invalid_request` 400、`unsupported_contract_version`→`invalid_request` 400、`unsupported_operation`/`unsupported_schema_version`/`unsupported_without_authority`→`unsupported_capability` 422、`permission_denied`→403、`not_found`→404、`version_conflict`→409、`offline_activation_forbidden`→`policy_rejected` 422、`dependency_unavailable`→503 true；所有错误只输出固定枚举与安全 `request_id`（内部递增，不回显原始操作/参数），不输出异常文本、路径或敏感内容。
+- **合成适配器与验收入口**：`SyntheticCoreAdapter` 复用 D03 `Workspace`（`.runtime/life-*`）、D07 合成 `items/deletions` 模型、D02 迁移清单与 D10 只读/守卫工具；适配器只读源库，结束时只清理本次工作区（`cleanup_scope="current_workspace_only"`，独立 sentinel `life-*` 工作区不被计数或删除），源库摘要前后不变。`contract_drill.py drill` 输出 `format="u-aetheria.core-contract-drill-report-v1"` JSON，4 个场景：`contract_surface_and_versions`、`scope_fields_permissions`、`activation_and_error_mapping`、`sanitization_and_source_protection`；每场景有 `passed` 与细项布尔 `checks`，报告不含原始输入/路径/敏感 sentinel，`test --json` 通过统一结构化 unittest 输出；CLI 仅接受 `drill`/`test [--json]`，不接受外部路径或额外参数；未知命令/额外参数/未知选项/未加 `allow_abbrev=False` 的缩写（如 `test --j`）均输出脱敏失败 JSON（退出码 2、stderr 为空、不回显参数原值），`--json` 长选项仍可用。
+- **限制**：仅固定合成数据模型与只读合同，不实现写操作/事务幂等 Outbox/真实 HTTP/WebSocket/网络/真实 Core 适配器，不验证真实认证凭据、真实权限撤销传播或跨平台传输；`migration.preflight` 只读取 D02 固定清单/支持版本 23–25，不执行迁移；未来接入真实 Core 前须另立实现与权限/安全评审，不能把本合成合同报告当作生产 API 已冻结或已验收的证明。
+
+## D15 数据库健康诊断、故障分类与脱敏报告
+
+- **只读诊断流程**：复用 D10 `common_drill`（工作区路径/普通文件/无别名守卫、只读连接）、D03 `Workspace` 与 D07 合成模型。`diagnose_database()` 先对工作区范围与完整相对路径逐层 `lstat`：任何父级/目标软链接、越界组件、非目录、非普通文件或硬链接别名都在打开前拒绝，不先对完整路径 `lstat` 穿越父级软链接；随后在同一安全父目录内 `lstat` 守卫 `-wal/-shm/-journal` sidecar，拒绝 sidecar 别名，并明确拒绝已有的普通 sidecar 或 WAL header（`unsupported_journal_mode`）而不打开 SQLite，诊断范围仅支持无 sidecar 的 rollback-journal 合成库，不在源旁创建或改动任何 sidecar。通过只读 URI 连接后执行 `PRAGMA user_version/journal_mode/page_count/page_size`、`sqlite_master` 表/index 计数、`integrity_check`、`foreign_key_check`，并核对可选期望 schema 版本与表名集合（缺失只报告计数，不输出表名）。诊断全程只读，前后计算源摘要并要求 `source_unchanged=true`，不改源库、不修复/不删除。
+- **故障目录与分类**：固定 `FAULT_CATALOG` 含 code/category/severity/retryable/message_key：`unsafe_workspace_path`（boundary，拒绝 `health=rejected`）、`missing_database`/`database_unreadable`（availability）、`database_locked`（availability，`retryable=true`，有界只读超时）、`invalid_or_truncated_header`/`database_corrupt`（corruption）、`foreign_key_violation`（referential_integrity）、`invalid_schema_version`/`future_schema_version`/`schema_version_mismatch`/`schema_structure_mismatch`（schema）、`source_modified_during_diagnosis`（integrity）、`unsupported_journal_mode`（unsupported，sidecar/WAL 合成范围外）。SQLite `PRAGMA user_version` 为负数时稳定分类为 `invalid_schema_version` 且保留负值元数据供严格自校验，不标健康；正常库 `health="healthy"/healthy=true/faults=[]`；异常/损坏库按上述编码分类且保持 `source_unchanged`（无法访问/拒绝时明确 `None`/拒绝状态）；外部锁只等待有界超时，释放后同库可恢复诊断。`database` 字段只含大小、页数/页大小、版本、模式、计数、完整性/外键状态、违规计数、WAL/SHM 字节、源 SHA 与源不变标志，不输出任何行内容、表列名、SQL 或异常原文。
+- **脱敏诊断报告与失败保护**：报告 `format="u-aetheria.db-health-report-v1"`、`format_version=1`、`report_kind="database_health_diagnostic"`、健康/故障/检查状态/数据库元数据/`redaction`（三个严格布尔 false 标记 `raw_table_content_exported`/`absolute_paths_exported`/`sql_or_exception_text_exported` 与 `metadata_only_no_raw_content_no_paths` 策略）。`validate_diagnostic_report()` 严格校验精确顶层/嵌套字段、严格类型（拒绝布尔/浮点冒充整数、`0`/`1` 冒充布尔、非字符串枚举与不可哈希/非预期类型不抛裸 TypeError）、`YYYY-MM-DDTHH:MM:SSZ` 合法 UTC 时间、故障目录、源摘要及健康/故障/检查/数据库元数据跨项一致性（如 healthy 不得有失败检查、`source_unchanged=false`、完整性失败或外键违规；初次读失败可无摘要/`not_run`，已哈希后打开或各阶段读错误/锁可保留摘要与 `source_unchanged=true`，坏头/不支持模式可与二次摘要变化并存；故障归类与阶段检查状态严格对应），并拒绝任何 `/`、`\` 或控制字符；报告序列化及文件不得包含原始行内容、敏感 sentinel、文件名、工作区/repo/绝对路径或 SQL/异常文本。`write_diagnostic_report()` 将报告写入本次工作区 `work/diagnostic-<name>.json`：先严格校验，再以确定性暂存名独占创建 `O_EXCL` 并记录本次 fd 的 `(dev, ino)` 身份，`fsync` 后校验暂存仍是同一普通文件、无别名且内容未被篡改，再用无覆盖硬链接发布并做发布后身份/严格 JSON 复核；暂存碰撞（已有文件/目录/软链接）直接拒绝且绝不删除既有对象；暂存被替换为符号链接/硬链接/其他文件或内容被篡改时不发布，清理仅回收本次实际独占创建、身份相同且仍为无别名普通文件的暂存；发布后失败仅按同 inode 回收本次新目标，不误删已有结果或被替换目标；源库与已有报告字节不变，失败路径不留本次暂存。
+- **JSON 演练入口**：`health_drill.py drill` 输出 `format="u-aetheria.db-health-drill-report-v1"` JSON，4 个场景：`healthy_diagnosis_report`、`fault_classification`、`unsafe_paths_and_failure_protection`、`sensitive_content_redaction`；每场景含 `passed` 与布尔 `checks`，顶层含 `fault_catalog`、`redaction_policy`、`cleanup`（仅本次工作区）与限制说明，不打印原始内容/路径/日志。`test --json` 输出结构化 unittest；CLI 仅 `drill`/`test [--json]`，无外部路径或命令参数，未知命令/额外参数/未知选项/缩写（如 `test --j`）均返回脱敏失败 JSON（退出码 2、stderr 为空、不回显原值），仅接受完整 `--json` 长选项。
+- **限制**：仅只读合成 SQLite（D07 小模型）元数据/PRAGMA 诊断，不是修复工具、真实安装/OS 诊断器或生产监控系统；仅支持无 sidecar 的 rollback-journal 合成库，WAL/其它 journal 模式与已有 sidecar 明确列为不支持并拒绝，未验证真实库文件、加密页、损坏恢复修复、网络文件系统、Windows/跨平台锁语义或长期巡检；`database_locked` 是可重试分类但不自动重试/解锁；各阶段错误、锁与二次摘要变化的一致性仅通过测试内受控异常注入（monkeypatch 合成读连接/摘要函数，不扩展生产接口）验证，未验证真实磁盘 I/O 故障、断电或内核级损坏场景；脱敏规则针对工具固定报告结构，不替代生产日志脱敏审查。
+
 ## D01 限制与非目标
 
 - 仅支持本工具固定生成的合成 schema（`drill_meta`、`parents`、`children`）；不是通用数据库检查器，不提供外部数据库路径入口，也不做修复。
@@ -558,6 +595,6 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/stress_drill
 
 ## 已验证环境
 
-- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D12/D13 基线 `ce934494ed75f410b005e0f79f47aae55be9e821`；D10/D11 基线 `f64f70efb7dff1a58840ba31744818e3984f91d6`；D07–D09 基线 `a9240032f54f79e1ea9297e5a0ec9e7dbdc51184`；D05/D06 基线 `cecac13f9b07ebd571fbb1317cf716a2e83e06b0`）
+- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D14/D15 基线 `43c4ddfe465396d08090197b38d5c6e86caf51fc`；D12/D13 基线 `ce934494ed75f410b005e0f79f47aae55be9e821`；D10/D11 基线 `f64f70efb7dff1a58840ba31744818e3984f91d6`；D07–D09 基线 `a9240032f54f79e1ea9297e5a0ec9e7dbdc51184`；D05/D06 基线 `cecac13f9b07ebd571fbb1317cf716a2e83e06b0`）
 - Python `3.15.2` 与 `3.12.13`（标准库），均在 `-B -W error` 下验证；默认 Python 对应 SQLite `3.54.1`
-- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；D05/D06：13 个测试、3 个场景；D07–D09：11 个测试、3 个演练场景 + 1 个 120000 行固定完整基准（D09 演练固定 1680 行，独立于该基准）；D10：11 个测试；D11：15 个测试与统一完整验收；D12：9 个测试、1 个秒级快速场景 + 独立固定 1800 秒 `soak`（`accept` 不含正式长测，单跑命令见上，正式结果以运行报告为准）；D13：8 个测试、5 个场景（含跨 Python 实际交接与离线禁止激活标记）；当前合计 **115 个测试、34 个演练场景** + 1 个 120000 行/1200 读/240 写基准；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
+- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；D05/D06：13 个测试、3 个场景；D07–D09：11 个测试、3 个演练场景 + 1 个 120000 行固定完整基准（D09 演练固定 1680 行，独立于该基准）；D10：11 个测试；D11：15 个测试与统一完整验收；D12：9 个测试、1 个秒级快速场景 + 独立固定 1800 秒 `soak`（`accept` 不含正式长测，单跑命令见上，正式结果以运行报告为准）；D13：8 个测试、5 个场景（含跨 Python 实际交接与离线禁止激活标记）；D14：10 个测试、4 个场景；D15：15 个测试、4 个场景；当前合计 **140 个测试、42 个演练场景** + 1 个 120000 行/1200 读/240 写基准；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
