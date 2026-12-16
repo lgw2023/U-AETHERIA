@@ -308,9 +308,9 @@ export function conversationInstructions(archive, text = '', structured = false,
   const fact = delivery === 'shortened' ? '系统缩短了助手的回复。原来确实更长，具体文字和原因未知。'
     : delivery === 'original' ? '助手只生成了可见的这段话，照原样发出。'
       : '只有可见文字，无法确认发送时有无改动。'
-  const uncertainAck = delivery === 'shortened' && /^(?:嗯|好|哦)[。！!]?$/u.test(prior)
+  const uncertainAck = /^(?:嗯|好|哦)[。！!]?$/u.test(prior)
   const receipt = '\n【可信交付事实】仅对应历史数组最末一轮的最后一条 assistant，也就是你刚刚发出的那条。绝不适用于更早的回复。' + fact
-    + (uncertainAck ? '那一句不足以判断当时同意或反对。被问立场，只谈此刻怎样看及原因，不解释短应声是什么意思。' : '')
+    + (uncertainAck ? '那一句不足以判断当时同意或反对。被问立场，只谈此刻怎样看及原因，不解释短应声是什么意思，不替它补写情绪。' : '')
     + '\n若被问起经过或长短，先回答原样、缩短或不确定，再简短说清这条事实；对方明确提过的要求也可说。'
     + '交付长度不能证明当时想怎样回复。不猜当时的动机、兴趣或用意，不还原其他内容。此刻的喜好可以自在表达，别当成在追问过去。其他时候不提交付。'
   // After a brief reply, the next question may concern the exchange

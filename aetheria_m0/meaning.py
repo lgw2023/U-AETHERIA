@@ -90,6 +90,24 @@ def explains(previous, request, question, answer, quote):
         return False
     if appreciation(word, answer[:quote.start()], answer[quote.end():], previous, question):
         return True
+    # A named vehicle of a metaphor can be nested in a comparison.
+    # Bind both arguments and the literal to the same prior clause;
+    # the mention alone cannot prove who made the comparison.
+    if praise_object(question, previous) == word:
+        topic, comparison, _ = answer[:quote.start()].partition('比作')
+        topic = _remove_one(topic, ('这句话把', '那句话把', '这里把', '我把', '把'))
+        vehicle, comma, rest = answer[quote.end():].partition('，')
+        reading, _, denial = rest.rstrip('。！!').partition('，')
+        if (comparison and comma and topic.isalpha() and vehicle.startswith('的') and vehicle.isalpha()
+                and not set(topic + vehicle).intersection('我你他她')
+                and reading in ('是打比方', '是个比喻', '只是比喻', '是在比喻')
+                and (not denial or (denial.startswith(('并没有说', '没有说', '并不是说'))
+                                     and denial.isalpha() and not _FRAME.search(denial)
+                                     and not any(x in denial for x in ('但', '其实', '而是', '所以'))))):
+            for clause in re.split('[。！!，,]', previous):
+                if any(clause == topic + relation + quote[0] + vehicle
+                       for relation in ('成了', '就成了', '也就成了', '像', '就像', '像是')):
+                    return True
     start = previous.index(word)
     act = next((a for a in mentions(previous, request) if a.contains(start, start + len(word))), None)
     if not act:

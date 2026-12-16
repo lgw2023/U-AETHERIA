@@ -75,3 +75,13 @@ class GroundedReplyTests(unittest.TestCase):
         self.assertEqual(p.apply('原来那不是火车，是风。' + v + '，以为真要出发了。'), v + '。')
         for bad in ('他也跟着紧张了一下', '我也跟着走了一段', '我看见你紧张了'):
             self.assertNotIn(bad, p.apply('原来那不是火车，是风。' + bad + '，以为真要出发了。'))
+
+    def test_contrast_preserves_both_targets_and_the_literal_inside_an_analogy(self):
+        q = '我喜欢“借住”。不过你是给花盆编了个旅馆，还是觉得它真是旅馆？我提过旅馆吗？'
+        def answer(previous):
+            p = plan_review(q, history('窗边的花盆里住了一只蜗牛。', previous))
+            self.assertEqual(p.guidance()['targets'], ['assistant', 'user'])
+            return p.apply(json.dumps(dict(source=previous, decision='stand', owner='你没提过旅馆。',
+                                           self='这句话把花盆比作“借住”的旅馆，是打比方，并没有说真有旅馆。')))
+        self.assertIn('打比方', answer('花盆就成了“借住”的旅馆。'))
+        self.assertNotIn('打比方', answer('你说花盆就成了“借住”的旅馆。'))

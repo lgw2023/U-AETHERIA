@@ -663,6 +663,8 @@ def wording_review(archive, question):
     # located, explicitly appreciated span in the preceding answer.
     if (paired and targets == ('user',) and meaning.praise_object(question, replies[0])):
         parts = [s for s in re.split('[。？！?!；;]', outside_quotes(question)) if s]
+        if len(parts) == 3:
+            parts[1] = meaning._remove_one(parts[1], ('不过', '但是', '可是', '但')).lstrip('，,')
         if (len(parts) == 3 and subjects(parts[-1] + '?') == targets
                 and parts[1].startswith('你') and not _SPEAKER.search(parts[1])
                 and any(link in parts[1] for link in ('还是', '或是', '或者'))

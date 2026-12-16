@@ -17,12 +17,46 @@ OMITTED_CHOICE = re.compile(
     REPORTED_SPEECH.pattern + r"了?[，,]我(?:才|就)(?:决定)?(?:留下了?|留在家里?|待在家里?|没出门|不去了?)"
     r"(?:[。，,](?:不过|其实|可)?我(?:还是|还)?(?:挺|很|有点)?想去(?:看看)?的?)?[。！!]?"
 )
-# A single, short interruption may be skipped only on an explicit return.
+# Skip an interruption only on an explicit return and with a live history chain.
 PAUSE = re.compile(
     r"(?:(?:等(?:我)?一?下|等会儿?|稍等)[，,])?我(?:先)?去"
     r"(?:[倒接喝泡][一杯点口]{0,3}[茶水]|把[茶水]倒掉|洗个?手|开个?门|接个?电话)"
     r"(?:[，,](?:凉透了|马上回来|一会儿?回来))?[。！!]?"
 )
+
+
+def interlude(text):
+    """Only a present, self-contained interruption on an explicit return.
+
+    The predicate can have a local consequence. No competing participant,
+    occasion, displacement or question may attach to the old subject.
+    This conveys no authority to look up a memory.
+    """
+    if PAUSE.fullmatch(text):
+        return True
+    if not text.endswith(('。', '！', '!')) or len(text) > 48:
+        return False
+    body = text[:-1].removeprefix('我').removeprefix('刚刚').removeprefix('刚')
+    if body == text[:-1].removeprefix('我'):
+        return False
+    clauses = body.split('，')
+    if not all(c.isalpha() for c in clauses) or len(clauses) > 3:
+        return False
+    if (any(x in body for x in ('去', '来', '想', '说', '问', '那', '另', '场', '次', '会',
+                                '约', '人', '他', '她', '你', '之前', '记得', '刚才', '没', '不'))
+            or any(pattern.search(text) for pattern in (
+                progress.UNSAFE, progress.THIRD, progress.CHANGE, progress.INTENT))
+            or progress.lookup(text) or progress.parse(text)):
+        return False
+    # A completed immediate activity followed by an optional changed
+    # state and a first-person obligation, not an open-ended narrative.
+    action = clauses[0]
+    if not (1 <= action.find('完') <= 3 or 1 <= action.find('好') <= 3):
+        return False
+    return (len(clauses) == 1 or
+            (clauses[1].endswith('了') and (len(clauses) == 2 or clauses[2].startswith('我得'))))
+
+
 REFERENCE_QUESTION = re.compile(r"(?:你觉得|你知道)?我(?:说的|指的)是?谁(?:呀|吧|吗)?[？?]?")
 RESUME = re.compile(rf"(?:还是说|说回|就是|我指的是){progress.REFERENCE}事?[。！!]?")
 REPORT_QUESTION = re.compile(r"[他她](?:当时|那时)?(?:怎么(?:跟我)?说的|(?:跟我)?说了什么)(?:来着)?[？?]?")

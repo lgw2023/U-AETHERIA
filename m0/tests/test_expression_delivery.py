@@ -56,8 +56,14 @@ class Probe:
         text = row['response']
         reply = sha256((self.op + '\0' + text).encode()).hexdigest()
         hint = None
-        if present_feeling(text) and '好奇' in text:
-            hint = Suggestion(command['command_id'], reply, command['expires_at'], 'interest')
+        if present_feeling(text):
+            # Only a complete visible experience, never a joined phrase,
+            # unreviewed prefix, inferred mood or the suppressed response.
+            for kind, predicates in (('interest', ('好奇',)), ('joy', ('高兴', '开心')),
+                                     ('regret', ('遗憾', '惋惜'))):
+                if text[:-1].removesuffix('的').endswith(predicates):
+                    hint = Suggestion(command['command_id'], reply, command['expires_at'], kind)
+                    break
         self.frame = Frame(reply, text, hint)
 
     async def sample(self, offered=None, *, eligible=True, quiet=False, now=None):
@@ -148,3 +154,19 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(values, ['我有点好奇。'] * 2)
         q = await self.deliver(text=values[0])
         self.assertEqual(q.frame.reply_id, sha256(('one\0' + values[1]).encode()).hexdigest())
+
+    async def test_low_affect_requires_a_complete_final_experience(self):
+        for i, (text, kind) in enumerate((
+                ('我听了心里挺高兴。', 'joy'), ('我有点遗憾。', 'regret'),
+                ('我有点遗憾。不过也挺好。', None), ('我听了心里挺高兴。才怪。', None),
+                ('她挺开心。', None), ('我看见你很开心。', None), ('嗯。', None))):
+            p = await self.deliver(str(i), text)
+            hint = p.frame.suggest
+            self.assertEqual(hint.kind if hint else None, kind)
+            self.assertIsNone((await p.sample()).suggest)
+            if hint:
+                self.assertEqual(hint.maximum, 'low')
+                self.assertIsNone((await p.sample(replace(hint, kind='other'))).suggest)
+                self.assertEqual((await p.sample(hint)).suggest, hint)
+                self.assertIsNone(await p.sample(hint, quiet=True))
+                self.assertIsNone(await p.sample(hint))

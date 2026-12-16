@@ -793,3 +793,12 @@ test('the addressee of a report does not replace its author', async () => {
   assert.deepEqual(speechSubjects('你说等车，是比喻还是在猜？我跟你说过去哪儿吗？'), ['assistant', 'user'])
   assert.deepEqual(speechSubjects('他对我说过吗？'), ['third'])
 })
+
+test('an acknowledgment without a verified receipt does not establish attitude', () => {
+  const archive = { ...doc, turns: [{ entries: [{ role: 'user', text: '我买了画纸。' },
+    { role: 'assistant', text: '嗯。' }] }] }
+  const prompt = conversationInstructions(archive, '我以为你会笑。', true, {})
+  assert.match(prompt, /不足以判断/)
+  assert.match(prompt, /无法确认发送/)
+  assert.doesNotMatch(prompt, /系统缩短/)
+})

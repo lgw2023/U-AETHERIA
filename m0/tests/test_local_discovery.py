@@ -1372,6 +1372,27 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("上次那件事，当初为什么想去？")
         self.ask_account("冬天那场画展，后来怎么没去？", other, new=True)
 
+    async def test_explicit_return_requires_one_continuous_edition(self):
+        want, miss, other = await self.narrative(
+            "春天那场画展，我想去，是因为想看版画。",
+            "春天那场画展，我没去，因为得去接同学。",
+            "冬天那场画展，我没去，因为要出差。")
+        opening = "春天那场画展，后来怎么没去？"
+        again = "说回来，当初为什么想去？"
+        self.ask_account(opening, miss, new=True)
+        for remark in ("刚洗完手，袖子湿了，我得换件衣服。", "刚换好衣服。", "我去倒杯水。", "我去开个门。"):
+            self.ask_account(remark)
+        self.ask_account(again, want)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        for barrier in ("刚说起另一场演出。", "我还想去滑雪。", "只看本条。刚忙完。", "他去外地了。"):
+            self.ask_account(opening, miss, new=True)
+            self.ask_account(barrier)
+            self.ask_account(again)
+        self.ask_account(opening, miss, new=True)
+        self.ask_account("刚洗完衣服。")
+        self.recall(miss[0], 1, False)
+        self.ask_account(again)
+
     async def test_return_to_one_edition_after_two_breaks(self):
         want, miss, other = await self.narrative(
             "秋天那场影展，我想去，是因为想看动画。",
