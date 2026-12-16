@@ -1,7 +1,9 @@
 """Conservative local review for short personal updates, using only admitted text."""
 from dataclasses import dataclass
 import re
+import json
 
+from .response_units import Exchange, reaction_unit
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
@@ -1029,6 +1031,34 @@ class SharingReview:
             # The same sentence under the wrong speaker must not fall
             # through to the generic feedback path.
             return Projection('嗯。')
+        # A response with no elaboration can be a complete record only
+        # when it has exactly one grounded object and survives ordinary
+        # review intact. Never repair JSON, infer a missing claim, or
+        # promote a fragment of commissioned dialogue.
+        if self.reacting and not (self.dialogue or self.rationale):
+            single = fields(draft, {'voice'})
+            if single:
+                line = single['voice'].strip()
+                labels = list(_QUOTED.finditer(line))
+                if (len(labels) != 1 or len(line) > 80 or not line.startswith('我')
+                        or not line.endswith('。') or labels[0].end() != len(line)-1
+                        or not line[:labels[0].start()].isalpha()):
+                    return Projection('嗯。')
+                label = labels[0]
+                item = label[label.lastindex]
+                if not item.isalpha() or not any(
+                        q[q.lastindex] == item for q in _QUOTED.finditer(self.last_reply)):
+                    return Projection('嗯。')
+                reviewed = self._project(json.dumps(dict(voice=line, continuation='')))
+                return reviewed if reviewed.intact else Projection('嗯。')
+        # Resolve independent units before the legacy narrative / dialogue
+        # paths. The wire fields describe order, never the source of truth.
+        if self.current_topic and not (self.occasion or self.dialogue or self.reacting):
+            record = fields(draft, {'voice', 'continuation'})
+            if record:
+                projected = self._compose(record, draft)
+                if projected is not None:
+                    return projected
         result = self._project(draft)
         text = result.spoken
         if (text and len(text) <= 300 and self.current_topic
@@ -1048,6 +1078,41 @@ class SharingReview:
                             or Stimulus.unbound(result.text, self.current_topic)):
                 return Projection('嗯。', text)
         return result
+
+    def _compose(self, record, draft):
+        voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
+        speech = voice + tail
+        if not voice or len(speech) > 300 or not outside_quotes(voice):
+            return None
+        if tail and (not outside_quotes(tail) or not tail.endswith(('。', '！', '!', '？', '?'))):
+            return None
+        exchange = Exchange(self.current_topic, self.last_reply)
+        units = [reaction_unit(line) for line in (voice, tail)]
+        if not any(units):
+            return None
+        # A fabricated object is not licensed by a generic first-person
+        # predicate. It must not fall through to the narrative heuristic.
+        invalid = any(u and not u.supported(exchange) for u in units)
+        scope = outside_quotes(speech)
+        if (not scope or self._reversal(scope) or _unsafe_frame(scope)
+                or _QUALIFIER.search(scope.rstrip('？?')) or _STORAGE.search(speech)
+                or any(c in speech for c in '{}[]`') or _NEG.match(tail)
+                or any(op in scope for op in ('只有', '即使', '万一', '才算', '的话', '否则', '开玩笑'))):
+            return Projection('嗯。', speech) if invalid else None
+        accepted = [u.text for u in units if u and u.supported(exchange)]
+        if not invalid and units[0] and voice == units[0].text:
+            whole = self._project(draft)
+            if whole.intact:
+                return whole
+            if whole.spoken and whole.text.startswith(voice) and not units[1]:
+                return whole
+        if not accepted:
+            return Projection('嗯。', speech)
+        # An unanchored feeling cannot depend on a rejected lead. An
+        # explicit textual object can instead bind to the user directly.
+        if not units[0] and not units[1].object_text:
+            return None
+        return Projection(''.join(accepted), speech)
 
     def _project(self, draft):
         """Keep speech separate from protocol data and independent of its elaboration.

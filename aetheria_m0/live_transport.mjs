@@ -427,8 +427,10 @@ function instructions(archive, text, structured, guidance) {
     return chat + evidence + personalVoice
       + '直接说自己的偏好，可以不同意。用一两句聊天，不列分析。想象和事实分开，不替人加经历、感受或决定。计划不是结果，转述保留主体。'
   }
-  if (guidance?.mode === 'share' && !listening && !controlsRequested && !checkOutcome && !challenged &&
-      (sharing || (structured && !/[？?]|建议|帮我|为什么|怎么|请|分析|解释/u.test(text)))) {
+  // The same admitted task owns both framing and delivery. An embedded
+  // question in a story must not independently change the wire format.
+  const updatePlan = guidance?.mode === 'share' && !listening && !controlsRequested
+  if (updatePlan && (structured || (sharing && !checkOutcome && !challenged))) {
     if (structured && guidance.occasion === true) {
       // Respond to the update itself. No narrative completion is needed.
       return chat + evidence
@@ -438,8 +440,11 @@ function instructions(archive, text, structured, guidance) {
     }
     if (structured) {
       return chat + evidence
-        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇，好奇时只问一个已提过的对象，别预设它的属性。一句短句，句号收住。对方从小事说到自己时，接住这个转折。可以说你在意的具体一点，区分自己的感受和对方的。让这句话单独听也知道你在回应什么，不把背景、转述和结论都挤在一句。感受可以很短。别为了交代来龙去脉，替对方重写一遍内心独白。'
-        + '想多说时才填 continuation，可以接一个明说的细节。别补情节，别把先后顺序猜成动机。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
+        + '随口分享。只给 JSON {"voice":"","continuation":""}。两栏都是你要说给对方听的原文，不写分析。'
+        + '先理解对方此刻想分享什么。若从刚才的玩笑、想象或你的话转到了自己的生活，回应新说出来的处境。有时两种心情都在。'
+        + 'voice 放最想说的、独立成立的一句话。把受到触动的具体地方留在这句里。可以直接谈你在意的字眼，也可以只讲自己当下的感受、判断或好奇。'
+        + '引用时用中文引号，逐字保留对方这次写的一个完整分句或引号里的原话。别把转述当亲见。'
+        + 'continuation 可空，有别的话想说再接。每句独立收住，条件和转折须与它限定的话写在一起。不要代定对方的心情、经历、意愿或动机。不必追问或劝解。'
     }
     return chat + evidence
       + '对方在随口分享。只接一个细节，第一句说自己的反应。别复述、分析或预设情节。确实好奇才轻轻问一句。'

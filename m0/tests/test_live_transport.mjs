@@ -819,3 +819,12 @@ test('mixed feedback may ask for a past choice from a visible paired reply', () 
   assert.doesNotMatch(hint(0), /茶壶装不下/u)
   assert.doesNotMatch(hint(1), /那个选择/u)
 })
+
+test('the admitted sharing route keeps the user update in focus across embedded questions', () => {
+  const a = { turns: [] }
+  const q = '他最后问我怎么这么快就走了。我今天收起票才觉得有点舍不得。'
+  const prompt = conversationInstructions(a, q, true, { mode: 'share' })
+  assert.match(prompt, /"voice":"","continuation":""/)
+  assert.match(prompt, /独立/)
+  assert.doesNotMatch(conversationInstructions(a, q, false, { mode: 'share' }), /continuation/)
+})
