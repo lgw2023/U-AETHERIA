@@ -1350,6 +1350,179 @@ class CoreContractTests(unittest.TestCase):
         core.close()
         self._assert_closed_no_leftovers(service)
 
+    def test_idle_connection_total_timeout_and_readonly_requery_no_replay(
+        self,
+    ) -> None:
+        count_file = self.tmp / "idle-count.log"
+
+        def handler(arguments: dict[str, Any], context: Any) -> Any:
+            self._append_count(count_file)
+            return {"value": arguments.get("value", 0)}
+
+        runtime = self._make_runtime(
+            [
+                ToolSpec(
+                    "core.idle",
+                    "Idle",
+                    {"value": ParamSpec("integer", required=False)},
+                    frozenset({"core.run"}),
+                    handler,
+                )
+            ]
+        )
+        manager = self._make_manager(runtime, max_concurrency=1)
+        binding = CoreHostBinding("scope-idle", AUTH)
+        frame_timeout = 0.25
+        service = self._new_service(
+            runtime,
+            manager,
+            binding,
+            frame_timeout_s=frame_timeout,
+            io_timeout_s=0.5,
+        )
+
+        raw = self._raw_connect(service)
+
+        def exchange(
+            message_id: str, method: str, **fields: Any
+        ) -> dict[str, Any]:
+            payload = self._request(
+                method, message_id=message_id, **fields
+            )
+            body = local_ipc.encode_json_payload(
+                payload, max_bytes=65536
+            )
+            local_ipc.send_frame(raw, body, timeout_s=1.0)
+            response = self._recv_raw(
+                raw, timeout_s=1.0, max_depth=32
+            )
+            self.assertEqual(
+                response.get("message_id"), message_id
+            )
+            return response
+
+        submitted = exchange(
+            "m-idle-submit",
+            "submit_task",
+            operation="op-idle",
+            tool_call_id="call-idle",
+            tool_id="core.idle",
+            arguments={"value": 9},
+        )
+        self.assertTrue(submitted["ok"])
+        self.assertTrue(submitted["result"]["accepted"])
+
+        final_view: dict[str, Any] | None = None
+        deadline = time.monotonic() + 3.0
+        query_index = 0
+        while time.monotonic() < deadline:
+            query_index += 1
+            queried = exchange(
+                f"m-idle-query-{query_index}",
+                "query_task",
+                operation="op-idle",
+                tool_call_id="call-idle",
+            )
+            self.assertTrue(queried["ok"])
+            view = queried["result"]
+            if view.get("state") == "terminal":
+                final_view = view
+                break
+            time.sleep(0.01)
+        self.assertIsNotNone(final_view)
+        assert final_view is not None
+        self.assertEqual(
+            (
+                final_view["state"],
+                final_view["status"],
+                final_view["code"],
+                final_view["receipt"]["result"],
+            ),
+            ("terminal", "ok", "OK", {"value": 9}),
+        )
+        self.assertEqual(self._count_lines(count_file), 1)
+
+        confirm = exchange(
+            "m-idle-confirm",
+            "query_task",
+            operation="op-idle",
+            tool_call_id="call-idle",
+        )
+        self.assertTrue(confirm["ok"])
+        self.assertEqual(
+            confirm["result"]["receipt"],
+            final_view["receipt"],
+        )
+
+        # An idle connection's next-frame total deadline is bounded by
+        # frame_timeout_s: the server sends FRAME_TIMEOUT and closes it.
+        idle_started = time.monotonic()
+        idle_error = self._recv_raw(
+            raw,
+            timeout_s=frame_timeout + 0.75,
+            max_depth=32,
+        )
+        idle_elapsed = time.monotonic() - idle_started
+        self.assertEqual(
+            (idle_error.get("ok"), idle_error["error"]["code"]),
+            (False, "FRAME_TIMEOUT"),
+        )
+        self.assertLess(idle_elapsed, frame_timeout + 0.6)
+        with self.assertRaises(IpcError) as closed_ctx:
+            self._recv_raw(
+                raw, timeout_s=0.5, max_depth=32
+            )
+        self.assertIn(
+            closed_ctx.exception.code,
+            ("CONNECTION_CLOSED", "FRAME_INVALID"),
+        )
+        raw.close()
+
+        # Explicit new connection + read-only query with the same identity.
+        core = self._core(service)
+        requery = core.query_task("op-idle", "call-idle")
+        self.assertTrue(requery["ok"])
+        self.assertEqual(
+            (
+                requery["result"]["state"],
+                requery["result"]["receipt"],
+            ),
+            ("terminal", final_view["receipt"]),
+        )
+        second = core.query_task("op-idle", "call-idle")
+        self.assertTrue(second["ok"])
+        self.assertEqual(
+            second["result"]["receipt"],
+            requery["result"]["receipt"],
+        )
+        self.assertNotEqual(
+            requery["message_id"], second["message_id"]
+        )
+        self.assertEqual(self._count_lines(count_file), 1)
+
+        # A client request after an idle timeout fails without automatic
+        # replay; explicit reconnect + read-only query recovers the same
+        # receipt and the handler still ran exactly once.
+        time.sleep(frame_timeout + 0.15)
+        with self.assertRaises(IpcError) as idle_ctx:
+            core.query_task("op-idle", "call-idle")
+        self.assertIn(
+            idle_ctx.exception.code,
+            ("FRAME_TIMEOUT", "CONNECTION_CLOSED", "REQUEST_TIMEOUT"),
+        )
+        self.assertEqual(self._count_lines(count_file), 1)
+        core.reconnect()
+        recovered = core.query_task("op-idle", "call-idle")
+        self.assertTrue(recovered["ok"])
+        self.assertEqual(
+            recovered["result"]["receipt"],
+            final_view["receipt"],
+        )
+        time.sleep(0.05)
+        self.assertEqual(self._count_lines(count_file), 1)
+        core.close()
+        self._assert_closed_no_leftovers(service)
+
     def test_sqlite_restart_summary_unknown_no_replay_and_scope_boundary(
         self,
     ) -> None:

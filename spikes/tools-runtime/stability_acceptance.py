@@ -25,7 +25,9 @@ import tempfile
 import threading
 import time
 import traceback
+from collections.abc import Iterator
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -61,6 +63,8 @@ SQLITE_INTERVAL_S = 1.0
 PROCESS_INTERVAL_S = 3.0
 SAMPLE_INTERVAL_S = 5.0
 MAX_FRAME_BYTES = 65536
+SERVICE_FRAME_TIMEOUT_S = 2.0
+IDLE_TIMEOUT_IDLE_MARGIN_S = 0.05
 TRACE_MODES = frozenset(
     {"normal", "hold_ignore_term", "crash", "fail"}
 )
@@ -609,6 +613,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
     start_wall: float | None = None
     end_wall: float | None = None
     actual_elapsed = 0.0
+    loop_elapsed = 0.0
     wall_elapsed = 0.0
     failure: dict[str, Any] | None = None
     current_stage = "setup"
@@ -662,6 +667,14 @@ def run_acceptance(args: argparse.Namespace) -> int:
         with clients_lock:
             clients.append(core)
         return core
+
+    @contextmanager
+    def batch_core(socket_path: str) -> Iterator[SyntheticCore]:
+        core = open_core(socket_path)
+        try:
+            yield core
+        finally:
+            close_core(core)
 
     def wait_terminal(
         core: SyntheticCore,
@@ -939,12 +952,34 @@ def run_acceptance(args: argparse.Namespace) -> int:
         nonlocal current_stage
         current_stage = "workload:malformed_frame"
         sock = None
+        response = None
+        valid_response = None
         try:
             sock = local_ipc.connect_unix_socket(
                 main_socket, timeout_s=2.0
             )
             local_ipc.send_frame(sock, b"{", timeout_s=2.0)
             response = local_ipc.recv_json_frame(
+                sock,
+                max_frame_bytes=MAX_FRAME_BYTES,
+                timeout_s=2.0,
+                max_depth=32,
+            )
+            valid_message_id = (
+                f"malformed-reuse-{state['loop_iterations']}"
+            )
+            valid_body = local_ipc.encode_json_payload(
+                {
+                    "version": 1,
+                    "message_id": valid_message_id,
+                    "method": "list_tools",
+                },
+                max_bytes=MAX_FRAME_BYTES,
+            )
+            local_ipc.send_frame(
+                sock, valid_body, timeout_s=2.0
+            )
+            valid_response = local_ipc.recv_json_frame(
                 sock,
                 max_frame_bytes=MAX_FRAME_BYTES,
                 timeout_s=2.0,
@@ -960,6 +995,14 @@ def run_acceptance(args: argparse.Namespace) -> int:
             and response["error"].get("code") == "MALFORMED_JSON",
             "malformed_frame.expected_error",
             f"response={response!r}",
+        )
+        check(
+            isinstance(valid_response, dict)
+            and valid_response.get("ok") is True
+            and valid_response.get("message_id") == valid_message_id
+            and isinstance(valid_response.get("result"), list),
+            "malformed_frame.same_connection_reuse",
+            f"response={valid_response!r}",
         )
         recorder.expect_fault("ipc_malformed_json")
         recorder.mark_workload(
@@ -1028,47 +1071,60 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 "contention.concurrent_submit_accepted",
                 f"index={index} response={response!r}",
             )
-        settled = wait_terminal(
-            main_core, operation, call, timeout=5.0
-        )
-        view = settled["result"]
-        result = view.get("receipt", {}).get("result")
-        check(
-            (
-                view.get("state"),
-                view.get("status"),
-                view.get("code"),
+        with batch_core(str(main_socket)) as reconcile_core:
+            settled = wait_terminal(
+                reconcile_core, operation, call, timeout=5.0
             )
-            == ("terminal", "ok", "OK")
-            and isinstance(result, dict)
-            and result.get("value") == value
-            and isinstance(result.get("execution"), int)
-            and result["execution"] >= 1,
-            "contention.single_terminal_result",
-            f"view={view!r}",
-        )
-        check(
-            recorder.execution_values[("soak.echo", value)] == 1,
-            "contention.executed_exactly_once",
-            f"value={value} count="
-            f"{recorder.execution_values[('soak.echo', value)]}",
-        )
-        conflict = main_core.submit_task(
-            operation,
-            call,
-            "soak.echo",
-            {"value": value + 1_000_007},
-        )
-        check(
-            conflict.get("ok") is True
-            and conflict["result"].get("accepted") is False
-            and conflict["result"].get("state") == "rejected"
-            and conflict["result"].get("code") == "REQUEST_CONFLICT"
-            and conflict["result"].get("evidence") == "none"
-            and conflict["result"].get("receipt") is None,
-            "contention.wrong_arguments_conflict",
-            f"conflict={conflict!r}",
-        )
+            view = settled["result"]
+            result = view.get("receipt", {}).get("result")
+            check(
+                (
+                    view.get("state"),
+                    view.get("status"),
+                    view.get("code"),
+                )
+                == ("terminal", "ok", "OK")
+                and isinstance(result, dict)
+                and result.get("value") == value
+                and isinstance(result.get("execution"), int)
+                and result["execution"] >= 1,
+                "contention.single_terminal_result",
+                f"view={view!r}",
+            )
+            check(
+                recorder.execution_values[("soak.echo", value)] == 1,
+                "contention.executed_exactly_once",
+                f"value={value} count="
+                f"{recorder.execution_values[('soak.echo', value)]}",
+            )
+            conflict = reconcile_core.submit_task(
+                operation,
+                call,
+                "soak.echo",
+                {"value": value + 1_000_007},
+            )
+            check(
+                conflict.get("ok") is True
+                and conflict["result"].get("accepted") is False
+                and conflict["result"].get("state") == "rejected"
+                and conflict["result"].get("code") == "REQUEST_CONFLICT"
+                and conflict["result"].get("evidence") == "none"
+                and conflict["result"].get("receipt") is None,
+                "contention.wrong_arguments_conflict",
+                f"conflict={conflict!r}",
+            )
+            after_conflict = reconcile_core.query_task(
+                operation, call
+            )
+            check(
+                after_conflict.get("ok") is True
+                and after_conflict["result"].get("state")
+                == "terminal"
+                and after_conflict["result"].get("receipt")
+                == view.get("receipt"),
+                "contention.same_connection_reuse_after_conflict",
+                f"query={after_conflict!r}",
+            )
         recorder.expect_fault("same_key_conflict")
         recorder.mark_workload("contention", rel_time=rel)
 
@@ -1183,10 +1239,28 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     "auth.submit_accepted",
                     f"mode={mode} response={submitted!r}",
                 )
+                auth_start_key = ("auth-start", value)
+                start_deadline = time.monotonic() + 4.0
+                while not recorder.event(auth_start_key).is_set():
+                    if time.monotonic() >= start_deadline:
+                        raise _AcceptanceFailure(
+                            "auth handler did not start: "
+                            f"mode={mode} value={value}"
+                        )
+                    progress = auth_core.query_task(
+                        operation, call, timeout_s=2.5
+                    )
+                    progress_view = progress.get("result", {})
+                    check(
+                        progress.get("ok") is True
+                        and progress_view.get("state")
+                        in ("queued", "running"),
+                        "auth.start_progress_query",
+                        f"mode={mode} response={progress!r}",
+                    )
+                    time.sleep(0.01)
                 check(
-                    recorder.wait_event(
-                        ("auth-start", value), 4.0
-                    ),
+                    recorder.event(auth_start_key).is_set(),
                     "auth.handler_started",
                     f"mode={mode} value={value}",
                 )
@@ -1253,15 +1327,15 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     "auth.revoked_or_expired_cancel_denied",
                     f"mode={mode} cancel={cancelled!r}",
                 )
-                check(
-                    recorder.wait_event(
-                        ("auth-finish", value), 4.0
-                    ),
-                    "auth.handler_cancelled",
-                    f"mode={mode} value={value}",
-                )
             finally:
                 close_core(auth_core)
+            check(
+                recorder.wait_event(
+                    ("auth-finish", value), 4.0
+                ),
+                "auth.handler_cancelled",
+                f"mode={mode} value={value}",
+            )
             check(
                 recorder.execution_values[
                     ("soak.auth_hold", value)
@@ -1334,10 +1408,11 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 f"auth_{mode}", rel_time=rel
             )
 
-    def workload_queue(rel: float) -> None:
+    def _workload_queue_round(
+        queue_core: SyntheticCore, rel: float
+    ) -> None:
         nonlocal current_stage
         current_stage = "workload:queue_capacity"
-        wait_manager_idle(manager_main, "main:before_queue")
         state["queue_seq"] += 1
         seq = state["queue_seq"]
         operation = "soak-queue-op"
@@ -1354,7 +1429,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         before_exec = recorder.executions["soak.hold"]
         for index, value in enumerate(values):
             call = f"queue-{seq}-{index}"
-            response = main_core.submit_task(
+            response = queue_core.submit_task(
                 operation,
                 call,
                 "soak.hold",
@@ -1366,9 +1441,30 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 "queue.fill_accepted",
                 f"index={index} response={response!r}",
             )
+        start_deadline = time.monotonic() + 4.0
+        while not all(
+            recorder.event(("hold-start", value)).is_set()
+            for value in values[:2]
+        ):
+            if time.monotonic() >= start_deadline:
+                raise _AcceptanceFailure(
+                    "queue handlers did not start for "
+                    f"values={values[:2]}"
+                )
+            progress = queue_core.query_task(
+                operation, f"queue-{seq}-0", timeout_s=2.5
+            )
+            progress_view = progress.get("result", {})
+            check(
+                progress.get("ok") is True
+                and progress_view.get("state") in ("queued", "running"),
+                "queue.start_progress_query",
+                f"response={progress!r}",
+            )
+            time.sleep(0.01)
         for value in values[:2]:
             check(
-                recorder.wait_event(("hold-start", value), 4.0),
+                recorder.event(("hold-start", value)).is_set(),
                 "queue.running_handlers_started",
                 f"value={value}",
             )
@@ -1388,7 +1484,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             f"delta={recorder.executions['soak.hold'] - before_exec}",
         )
         overflow_call = f"queue-{seq}-overflow"
-        overflow = main_core.submit_task(
+        overflow = queue_core.submit_task(
             operation,
             overflow_call,
             "soak.hold",
@@ -1404,7 +1500,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "queue.overflow_rejected",
             f"overflow={overflow!r}",
         )
-        overflow_query = main_core.query_task(
+        overflow_query = queue_core.query_task(
             operation, overflow_call
         )
         check(
@@ -1420,7 +1516,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         # tasks.  This deterministically verifies queued work never starts.
         for index in (2, 3, 4, 5, 0, 1):
             call = f"queue-{seq}-{index}"
-            cancel_response = main_core.cancel_task(
+            cancel_response = queue_core.cancel_task(
                 operation, call
             )
             check(
@@ -1431,7 +1527,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         for index in range(6):
             call = f"queue-{seq}-{index}"
             settled = wait_terminal(
-                main_core, operation, call, timeout=5.0
+                queue_core, operation, call, timeout=5.0
             )
             view = settled["result"]
             check(
@@ -1476,7 +1572,14 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "queue_capacity", rel_time=rel
         )
 
-    def workload_sqlite(rel: float) -> None:
+    def workload_queue(rel: float) -> None:
+        wait_manager_idle(manager_main, "main:before_queue")
+        with batch_core(str(main_socket)) as queue_core:
+            _workload_queue_round(queue_core, rel)
+
+    def _workload_sqlite_round(
+        sqlite_core: SyntheticCore, rel: float
+    ) -> None:
         nonlocal current_stage, sql_lock_conn
         current_stage = "workload:sqlite_fault"
         state["sqlite_seq"] += 1
@@ -1491,7 +1594,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         )
         try:
             sql_lock_conn.execute("BEGIN EXCLUSIVE")
-            failed_submit = sql_core.submit_task(
+            failed_submit = sqlite_core.submit_task(
                 operation,
                 call,
                 "soak.sqlite",
@@ -1519,7 +1622,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 f"response={failed_submit!r}",
             )
             recorder.expect_fault("sqlite_unavailable_submit")
-            failed_query = sql_core.query_task(
+            failed_query = sqlite_core.query_task(
                 operation, "setup"
             )
             check(
@@ -1558,7 +1661,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 except sqlite3.Error:
                     pass
                 conn.close()
-        recovered = sql_core.submit_task(
+        recovered = sqlite_core.submit_task(
             operation,
             call,
             "soak.sqlite",
@@ -1571,7 +1674,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             f"response={recovered!r}",
         )
         settled = wait_terminal(
-            sql_core, operation, call, timeout=5.0
+            sqlite_core, operation, call, timeout=5.0
         )
         view = settled["result"]
         check(
@@ -1585,7 +1688,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "sqlite.recovery_terminal_result",
             f"view={view!r}",
         )
-        baseline_query = sql_core.query_task(
+        baseline_query = sqlite_core.query_task(
             operation, "setup"
         )
         baseline_view = baseline_query.get("result", {})
@@ -1622,7 +1725,13 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "sqlite_fault", rel_time=rel
         )
 
-    def workload_process(rel: float) -> None:
+    def workload_sqlite(rel: float) -> None:
+        with batch_core(str(sqlite_socket)) as sqlite_core:
+            _workload_sqlite_round(sqlite_core, rel)
+
+    def _workload_process_round(
+        process_core: SyntheticCore, rel: float
+    ) -> None:
         nonlocal current_stage
         state["process_seq"] += 1
         seq = state["process_seq"]
@@ -1634,7 +1743,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         value = next_value()
         call = f"proc-normal-{seq}"
         recorder.expect_process("normal")
-        response = main_core.submit_task(
+        response = process_core.submit_task(
             operation,
             call,
             "soak.proc",
@@ -1647,7 +1756,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             f"response={response!r}",
         )
         settled = wait_terminal(
-            main_core, operation, call, timeout=6.0
+            process_core, operation, call, timeout=6.0
         )
         view = settled["result"]
         check(
@@ -1689,7 +1798,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         call = f"proc-hold-{seq}"
         recorder.expect_process("hold_ignore_term")
         prev_count = len(lines)
-        response = main_core.submit_task(
+        response = process_core.submit_task(
             operation,
             call,
             "soak.proc",
@@ -1701,7 +1810,38 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "process.hold_accepted",
             f"response={response!r}",
         )
-        lines = wait_trace_count(prev_count + 1, timeout=6.0)
+        trace_deadline = time.monotonic() + 6.0
+        while True:
+            tracked_lines = trace_lines()
+            if len(tracked_lines) > prev_count + 1:
+                raise _AcceptanceFailure(
+                    "process trace exceeded expected while waiting "
+                    f"for hold child: {tracked_lines}"
+                )
+            if len(tracked_lines) == prev_count + 1:
+                lines = tracked_lines
+                break
+            if time.monotonic() >= trace_deadline:
+                raise _AcceptanceFailure(
+                    "process trace did not reach hold readiness: "
+                    f"{tracked_lines} "
+                    f"invalid={_invalid_trace_lines(process_log)}"
+                )
+            # Keep the per-batch connection active while a slower child is
+            # starting; this exercises in-batch reuse without idling past the
+            # service's bounded frame timeout.
+            progress = process_core.query_task(
+                operation, call, timeout_s=2.5
+            )
+            progress_view = progress.get("result", {})
+            check(
+                progress.get("ok") is True
+                and progress_view.get("state")
+                in ("queued", "running"),
+                "process.hold_progress_query",
+                f"response={progress!r}",
+            )
+            time.sleep(0.01)
         check(
             lines[-1][1] == "hold_ignore_term",
             "process.hold_trace_ready",
@@ -1715,13 +1855,13 @@ def run_acceptance(args: argparse.Namespace) -> int:
             lines[-1][0], lines[-1][1]
         )
         hold_pid = hold_child["pid"]
-        cancelled = main_core.cancel_task(operation, call)
+        cancelled = process_core.cancel_task(operation, call)
         check(
             cancelled.get("ok") is True,
             "process.hold_cancel_envelope_ok",
         )
         settled = wait_terminal(
-            main_core, operation, call, timeout=6.0
+            process_core, operation, call, timeout=6.0
         )
         view = settled["result"]
         check(
@@ -1754,7 +1894,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         recorder.expect_process("crash")
         prev_count = len(trace_lines())
         arguments = {"mode": "crash", "value": value}
-        response = main_core.submit_task(
+        response = process_core.submit_task(
             operation, call, "soak.proc", arguments
         )
         check(
@@ -1764,7 +1904,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             f"response={response!r}",
         )
         settled = wait_terminal(
-            main_core, operation, call, timeout=6.0
+            process_core, operation, call, timeout=6.0
         )
         view = settled["result"]
         check(
@@ -1790,7 +1930,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         wait_pid_reaped(crash_child["pid"])
         wait_executor_idle()
         wait_manager_idle(manager_main, "main:process_crash")
-        duplicate = main_core.submit_task(
+        duplicate = process_core.submit_task(
             operation, call, "soak.proc", arguments
         )
         check(
@@ -1817,7 +1957,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         call = f"proc-fail-{seq}"
         recorder.expect_process("fail")
         prev_count = len(trace_lines())
-        response = main_core.submit_task(
+        response = process_core.submit_task(
             operation,
             call,
             "soak.proc",
@@ -1830,7 +1970,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             f"response={response!r}",
         )
         settled = wait_terminal(
-            main_core, operation, call, timeout=6.0
+            process_core, operation, call, timeout=6.0
         )
         view = settled["result"]
         check(
@@ -1862,6 +2002,257 @@ def run_acceptance(args: argparse.Namespace) -> int:
         )
         recorder.expect_fault("process_fail_tool_failed")
         recorder.mark_workload("process_fail", rel_time=rel)
+
+    def workload_process(rel: float) -> None:
+        with batch_core(str(main_socket)) as process_core:
+            _workload_process_round(process_core, rel)
+
+    def workload_idle_timeout_requery(rel: float) -> None:
+        nonlocal current_stage
+        current_stage = "workload:idle_timeout_requery"
+        state["idle_seq"] = int(state.get("idle_seq", 0)) + 1
+        seq = state["idle_seq"]
+        value = next_value()
+        operation = "soak-idle-op"
+        call = f"idle-{seq}"
+        recorder.expect_execution("soak.echo", value)
+        final_view: dict[str, Any] | None = None
+        error_response: Any = None
+        closed_error: str | None = None
+        idle_elapsed = 0.0
+        requery_message_ids: list[str] = []
+
+        def raw_exchange(
+            raw_sock: Any,
+            message_id: str,
+            method: str,
+            fields: dict[str, Any] | None = None,
+            *,
+            timeout_s: float = 2.5,
+        ) -> dict[str, Any]:
+            payload: dict[str, Any] = {
+                "version": 1,
+                "message_id": message_id,
+                "method": method,
+            }
+            if fields:
+                payload.update(fields)
+            body = local_ipc.encode_json_payload(
+                payload, max_bytes=MAX_FRAME_BYTES
+            )
+            local_ipc.send_frame(
+                raw_sock, body, timeout_s=timeout_s
+            )
+            response = local_ipc.recv_json_frame(
+                raw_sock,
+                max_frame_bytes=MAX_FRAME_BYTES,
+                timeout_s=timeout_s,
+                max_depth=32,
+            )
+            check(
+                isinstance(response, dict)
+                and response.get("message_id") == message_id,
+                "idle_timeout.response_correlation",
+                f"message_id={message_id} response={response!r}",
+            )
+            return response
+
+        raw = local_ipc.connect_unix_socket(
+            main_socket, timeout_s=2.0
+        )
+        try:
+            submitted = raw_exchange(
+                raw,
+                f"idle-submit-{seq}",
+                "submit_task",
+                {
+                    "operation": operation,
+                    "tool_call_id": call,
+                    "tool_id": "soak.echo",
+                    "arguments": {"value": value},
+                },
+            )
+            check(
+                submitted.get("ok") is True
+                and submitted.get("result", {}).get("accepted") is True,
+                "idle_timeout.submit_accepted",
+                f"response={submitted!r}",
+            )
+            query_deadline = time.monotonic() + 5.0
+            query_index = 0
+            while time.monotonic() < query_deadline:
+                query_index += 1
+                response = raw_exchange(
+                    raw,
+                    f"idle-query-{seq}-{query_index}",
+                    "query_task",
+                    {
+                        "operation": operation,
+                        "tool_call_id": call,
+                    },
+                )
+                check(
+                    response.get("ok") is True
+                    and isinstance(response.get("result"), dict),
+                    "idle_timeout.query_ok",
+                    f"response={response!r}",
+                )
+                view = response["result"]
+                check(
+                    view.get("state")
+                    in ("queued", "running", "terminal"),
+                    "idle_timeout.query_state",
+                    f"view={view!r}",
+                )
+                if view.get("state") == "terminal":
+                    final_view = view
+                    break
+                time.sleep(0.01)
+            check(
+                final_view is not None,
+                "idle_timeout.task_settled_before_idle",
+            )
+            assert final_view is not None
+            result = final_view.get("receipt", {}).get("result")
+            check(
+                (
+                    final_view.get("state"),
+                    final_view.get("status"),
+                    final_view.get("code"),
+                )
+                == ("terminal", "ok", "OK")
+                and isinstance(result, dict)
+                and result.get("value") == value,
+                "idle_timeout.terminal_result_before_idle",
+                f"view={final_view!r}",
+            )
+            check(
+                recorder.execution_values[
+                    ("soak.echo", value)
+                ]
+                == 1,
+                "idle_timeout.single_execution_before_idle",
+                f"value={value}",
+            )
+            confirm = raw_exchange(
+                raw,
+                f"idle-confirm-{seq}",
+                "query_task",
+                {
+                    "operation": operation,
+                    "tool_call_id": call,
+                },
+            )
+            check(
+                confirm.get("ok") is True
+                and confirm["result"].get("receipt")
+                == final_view.get("receipt"),
+                "idle_timeout.same_connection_reuse_before_idle",
+                f"confirm={confirm!r}",
+            )
+
+            idle_started = time.monotonic()
+            time.sleep(
+                SERVICE_FRAME_TIMEOUT_S
+                + IDLE_TIMEOUT_IDLE_MARGIN_S
+            )
+            error_response = local_ipc.recv_json_frame(
+                raw,
+                max_frame_bytes=MAX_FRAME_BYTES,
+                timeout_s=0.5,
+                max_depth=32,
+            )
+            idle_elapsed = time.monotonic() - idle_started
+            check(
+                isinstance(error_response, dict)
+                and error_response.get("ok") is False
+                and isinstance(error_response.get("error"), dict)
+                and error_response["error"].get("code")
+                == "FRAME_TIMEOUT",
+                "idle_timeout.bounded_frame_timeout",
+                f"response={error_response!r}",
+            )
+            check(
+                SERVICE_FRAME_TIMEOUT_S
+                <= idle_elapsed
+                <= SERVICE_FRAME_TIMEOUT_S + 0.75,
+                "idle_timeout.bounded_wait",
+                f"idle_elapsed={idle_elapsed} "
+                f"frame_timeout={SERVICE_FRAME_TIMEOUT_S}",
+            )
+            try:
+                unexpected = local_ipc.recv_json_frame(
+                    raw,
+                    max_frame_bytes=MAX_FRAME_BYTES,
+                    timeout_s=0.5,
+                    max_depth=32,
+                )
+                closed_error = f"unexpected_response:{unexpected!r}"
+            except local_ipc.IpcError as exc:
+                closed_error = exc.code
+            check(
+                closed_error in ("CONNECTION_CLOSED", "FRAME_INVALID"),
+                "idle_timeout.server_closed_after_timeout",
+                f"closed_error={closed_error}",
+            )
+        finally:
+            raw.close()
+
+        with batch_core(str(main_socket)) as requery_core:
+            requery = requery_core.query_task(
+                operation, call
+            )
+            check(
+                requery.get("ok") is True
+                and requery["result"].get("state") == "terminal"
+                and requery["result"].get("receipt")
+                == final_view.get("receipt"),
+                "idle_timeout.new_connection_readonly_requery",
+                f"requery={requery!r}",
+            )
+            second = requery_core.query_task(
+                operation, call
+            )
+            check(
+                second.get("ok") is True
+                and second["result"].get("receipt")
+                == requery["result"].get("receipt"),
+                "idle_timeout.new_connection_reuse",
+                f"second={second!r}",
+            )
+            requery_message_ids = [
+                str(requery.get("message_id")),
+                str(second.get("message_id")),
+            ]
+            check(
+                requery_message_ids[0] != requery_message_ids[1],
+                "idle_timeout.new_message_ids",
+                f"ids={requery_message_ids}",
+            )
+        check(
+            recorder.execution_values[("soak.echo", value)] == 1,
+            "idle_timeout.no_blind_replay",
+            f"value={value}",
+        )
+        recorder.expect_fault("idle_connection_timeout")
+        recorder.mark_workload("idle_timeout_requery", rel_time=rel)
+        state["idle_timeout_evidence"] = {
+            "service_frame_timeout_s": SERVICE_FRAME_TIMEOUT_S,
+            "controlled_idle_s": round(
+                SERVICE_FRAME_TIMEOUT_S
+                + IDLE_TIMEOUT_IDLE_MARGIN_S,
+                6,
+            ),
+            "observed_elapsed_s": round(idle_elapsed, 6),
+            "old_connection_error_code": "FRAME_TIMEOUT",
+            "old_connection_closed_error": closed_error,
+            "requery_state": "terminal",
+            "requery_receipt_matches": True,
+            "requery_message_ids": requery_message_ids,
+            "requery_execution_count": recorder.execution_values[
+                ("soak.echo", value)
+            ],
+        }
 
     # ------------------------------------------------------------------
     # Cleanup
@@ -2092,12 +2483,11 @@ def run_acceptance(args: argparse.Namespace) -> int:
             CoreHostBinding("soak-main", AUTH),
             max_frame_bytes=MAX_FRAME_BYTES,
             max_connections=16,
-            frame_timeout_s=2.0,
+            frame_timeout_s=SERVICE_FRAME_TIMEOUT_S,
             io_timeout_s=1.0,
         )
         services["main"] = service_main
         service_main.start()
-        main_core = open_core(str(main_socket))
 
         runtime_auth = make_runtime(
             None,
@@ -2128,7 +2518,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             CoreHostBinding("soak-auth", AUTH),
             max_frame_bytes=MAX_FRAME_BYTES,
             max_connections=16,
-            frame_timeout_s=2.0,
+            frame_timeout_s=SERVICE_FRAME_TIMEOUT_S,
             io_timeout_s=1.0,
         )
         services["auth"] = service_auth
@@ -2197,12 +2587,11 @@ def run_acceptance(args: argparse.Namespace) -> int:
             CoreHostBinding("soak-sql", AUTH),
             max_frame_bytes=MAX_FRAME_BYTES,
             max_connections=8,
-            frame_timeout_s=2.0,
+            frame_timeout_s=SERVICE_FRAME_TIMEOUT_S,
             io_timeout_s=1.0,
         )
         services["sqlite"] = service_sql
         service_sql.start()
-        sql_core = open_core(str(sqlite_socket))
         setup_complete = True
 
         start_mono = time.monotonic()
@@ -2313,6 +2702,9 @@ def run_acceptance(args: argparse.Namespace) -> int:
             if sleep_for > 0:
                 time.sleep(sleep_for)
 
+        loop_elapsed = time.monotonic() - start_mono
+        current_stage = "workload:idle_timeout_requery"
+        workload_idle_timeout_requery(rel_now())
         current_stage = "post_workload"
         end_mono = time.monotonic()
         end_wall = time.time()
@@ -2328,6 +2720,11 @@ def run_acceptance(args: argparse.Namespace) -> int:
             actual_elapsed >= requested_duration - 1e-6,
             "timing.real_elapsed_at_least_requested",
             f"actual={actual_elapsed} requested={requested_duration}",
+        )
+        check(
+            loop_elapsed >= requested_duration - 1e-6,
+            "timing.workload_loop_covered_requested",
+            f"loop={loop_elapsed} requested={requested_duration}",
         )
         check(
             wall_elapsed >= requested_duration * 0.9,
@@ -2352,6 +2749,18 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 "workload.required_present",
                 f"name={name}",
             )
+        check(
+            recorder.workload_counts.get(
+                "idle_timeout_requery", 0
+            )
+            == 1
+            and isinstance(
+                state.get("idle_timeout_evidence"), dict
+            ),
+            "idle_timeout.scenario_completed",
+            f"count={recorder.workload_counts.get('idle_timeout_requery', 0)} "
+            f"evidence={state.get('idle_timeout_evidence')}",
+        )
         cycle_interval = float(args.cycle_interval)
 
         def freshness_window(interval: float) -> float:
@@ -2857,6 +3266,12 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "monotonic_start": start_mono,
             "monotonic_end": end_mono,
             "monotonic_elapsed_s": round(actual_elapsed, 6),
+            "workload_loop_elapsed_s": round(
+                loop_elapsed, 6
+            ),
+            "idle_scenario_extra_s": round(
+                max(0.0, actual_elapsed - loop_elapsed), 6
+            ),
             "wall_start_epoch_s": start_wall,
             "wall_end_epoch_s": end_wall,
             "wall_elapsed_s": round(wall_elapsed, 6),
@@ -2888,6 +3303,9 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     if not entry["reaped"]
                 ),
             },
+            "idle_timeout_requery": state.get(
+                "idle_timeout_evidence"
+            ),
             "pending_events_end": pending_events_end,
             "observed_peaks": observed_peaks,
             "first_run_rel_s": first_run,
