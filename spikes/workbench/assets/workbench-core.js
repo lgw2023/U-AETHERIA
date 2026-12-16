@@ -40,6 +40,45 @@
   var DIAGNOSIS_WINDOW_OPTIONS = Object.freeze([5, 10, 15, 30]);
   var DEFAULT_DIAGNOSIS_WINDOW = 5;
   var DIAGNOSIS_LOG_SCOPES = Object.freeze(['filtered', 'task', 'global']);
+  var MAX_COMPARE_RUNS = 6;
+  var MAX_COMPARE_TOTAL_BYTES = 4 * 1024 * 1024;
+  var COMPARE_CATEGORIES = Object.freeze([
+    'new_failed', 'persistent_failed', 'recovered', 'slower', 'unchanged', 'added', 'missing', 'non_comparable'
+  ]);
+  var COMPARE_CATEGORY_LABELS = Object.freeze({
+    new_failed: '新增失败',
+    persistent_failed: '持续失败',
+    recovered: '恢复',
+    slower: '明显变慢',
+    unchanged: '无显著变化',
+    added: '新增',
+    missing: '缺失',
+    non_comparable: '不可比较'
+  });
+  var COMPARE_CATEGORY_ORDER = Object.freeze([
+    'new_failed', 'slower', 'persistent_failed', 'recovered', 'non_comparable', 'added', 'missing', 'unchanged'
+  ]);
+  var DEFAULT_COMPARE_RULES = Object.freeze({
+    durationSlowerPct: 20,
+    durationSlowerAbsMs: 50,
+    cpuAvgDeltaPp: 8,
+    cpuPeakDeltaPp: 10,
+    memoryPeakPct: 15
+  });
+  var COMPARE_RULE_LIMITS = Object.freeze({
+    durationSlowerPct: { min: 0, max: 1000 },
+    durationSlowerAbsMs: { min: 0, max: 3600000 },
+    cpuAvgDeltaPp: { min: 0, max: 100 },
+    cpuPeakDeltaPp: { min: 0, max: 100 },
+    memoryPeakPct: { min: 0, max: 1000 }
+  });
+  var NUMERIC_REL_TOLERANCE = 1e-12;
+  var TEST_STATUS_LABELS = Object.freeze({
+    passed: '通过',
+    failed: '失败',
+    running: '运行中',
+    skipped: '跳过'
+  });
   var TIMEZONE_RE = /^[A-Za-z0-9_+\-/]{1,64}$/;
   var ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
   var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]+$/;
@@ -1142,6 +1181,632 @@
     return formatNumber(ms / 1000, 2) + ' s';
   }
 
+  function canonicalStringify(value) {
+    if (value === null || value === undefined) return 'null';
+    var type = typeof value;
+    if (type === 'number') {
+      if (!Number.isFinite(value)) return 'null';
+      return JSON.stringify(value === 0 ? 0 : value);
+    }
+    if (type === 'boolean' || type === 'string') return JSON.stringify(value);
+    if (Array.isArray(value)) {
+      return '[' + value.map(function (item) {
+        return canonicalStringify(item);
+      }).join(',') + ']';
+    }
+    if (type === 'object') {
+      var keys = Object.keys(value).sort();
+      return '{' + keys.map(function (key) {
+        return JSON.stringify(key) + ':' + canonicalStringify(value[key]);
+      }).join(',') + '}';
+    }
+    return 'null';
+  }
+
+  function fingerprintDataset(dataset) {
+    var tasks = dataset.tasks.map(function (task) {
+      return {
+        id: task.id,
+        line: task.line,
+        title: task.title,
+        status: task.status,
+        updatedAt: task.updatedAt,
+        summary: task.summary,
+        tags: task.tags.slice(),
+        tests: task.tests.map(function (test) {
+          return {
+            id: test.id,
+            name: test.name,
+            status: test.status,
+            durationMs: test.durationMs,
+            summary: test.summary
+          };
+        }).sort(function (a, b) {
+          return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+        }),
+        failures: task.failures.map(function (failure) {
+          return {
+            id: failure.id,
+            testId: failure.testId,
+            logId: failure.logId,
+            location: failure.location,
+            reason: failure.reason
+          };
+        }).sort(function (a, b) {
+          return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+        })
+      };
+    }).sort(function (a, b) {
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+    var logs = dataset.logs.map(function (entry) {
+      return {
+        id: entry.id,
+        taskId: entry.taskId,
+        testId: entry.testId,
+        at: entry.at,
+        level: entry.level,
+        message: entry.message,
+        location: entry.location
+      };
+    }).sort(function (a, b) {
+      var delta = parseTimeMs(a.at) - parseTimeMs(b.at);
+      if (delta !== 0) return delta;
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+    var samples = dataset.resources.samples.map(function (sample) {
+      return { at: sample.at, cpuPct: sample.cpuPct, memoryMB: sample.memoryMB };
+    }).sort(function (a, b) {
+      return parseTimeMs(a.at) - parseTimeMs(b.at);
+    });
+    return canonicalStringify({
+      schemaVersion: dataset.schemaVersion,
+      meta: {
+        title: dataset.meta.title,
+        source: dataset.meta.source,
+        generatedAt: dataset.meta.generatedAt,
+        timezone: dataset.meta.timezone,
+        note: dataset.meta.note
+      },
+      tasks: tasks,
+      logs: logs,
+      samples: samples
+    });
+  }
+
+  function runIdentity(dataset) {
+    return dataset.meta.title + '\u0000' + String(parseTimeMs(dataset.meta.generatedAt)) +
+      '\u0000' + dataset.meta.timezone + '\u0000' + dataset.meta.source;
+  }
+
+  function normalizeCompareRules(rawRules) {
+    var raw = isPlainObject(rawRules) ? rawRules : {};
+    var out = {};
+    Object.keys(DEFAULT_COMPARE_RULES).forEach(function (key) {
+      var limits = COMPARE_RULE_LIMITS[key];
+      var value = raw[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value >= limits.min && value <= limits.max) {
+        out[key] = value === 0 ? 0 : value;
+      } else {
+        out[key] = DEFAULT_COMPARE_RULES[key];
+      }
+    });
+    return out;
+  }
+
+  function numericTolerance(a, b) {
+    var scale = 1;
+    if (typeof a === 'number' && Number.isFinite(a)) scale = Math.max(scale, Math.abs(a));
+    if (typeof b === 'number' && Number.isFinite(b)) scale = Math.max(scale, Math.abs(b));
+    return NUMERIC_REL_TOLERANCE * scale;
+  }
+
+  function robustCompareNumbers(a, b) {
+    if (typeof a !== 'number' || !Number.isFinite(a) || typeof b !== 'number' || !Number.isFinite(b)) return null;
+    if (Math.abs(a - b) <= numericTolerance(a, b)) return 0;
+    return a > b ? 1 : -1;
+  }
+
+  function robustPositive(value) {
+    return robustCompareNumbers(value, 0) === 1;
+  }
+
+  function robustAtLeast(a, b) {
+    var comparison = robustCompareNumbers(a, b);
+    return comparison === 0 || comparison === 1;
+  }
+
+  function getResourceMetrics(samples) {
+    var empty = {
+      sampleCount: 0,
+      startAt: null,
+      endAt: null,
+      spanMs: null,
+      spanMinutes: null,
+      relativeOffsetsMs: [],
+      cpuAvg: null,
+      cpuPeak: null,
+      cpuMin: null,
+      memoryPeak: null,
+      memoryMin: null
+    };
+    if (!Array.isArray(samples) || samples.length === 0) return empty;
+    var sorted = sortSamplesByTime(samples);
+    var startMs = parseTimeMs(sorted[0].at);
+    var endMs = parseTimeMs(sorted[sorted.length - 1].at);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return empty;
+    var cpuMin = Infinity;
+    var cpuPeak = -Infinity;
+    var memoryMin = Infinity;
+    var memoryPeak = -Infinity;
+    var cpuSum = 0;
+    var cpuCompensation = 0;
+    var offsets = [];
+    for (var i = 0; i < sorted.length; i += 1) {
+      var sample = sorted[i];
+      var ms = parseTimeMs(sample.at);
+      if (!Number.isFinite(ms) || typeof sample.cpuPct !== 'number' || !Number.isFinite(sample.cpuPct) ||
+        typeof sample.memoryMB !== 'number' || !Number.isFinite(sample.memoryMB)) {
+        return empty;
+      }
+      cpuMin = Math.min(cpuMin, sample.cpuPct);
+      cpuPeak = Math.max(cpuPeak, sample.cpuPct);
+      memoryMin = Math.min(memoryMin, sample.memoryMB);
+      memoryPeak = Math.max(memoryPeak, sample.memoryMB);
+      var nextCpuSum = cpuSum + sample.cpuPct;
+      if (Math.abs(cpuSum) >= Math.abs(sample.cpuPct)) {
+        cpuCompensation += (cpuSum - nextCpuSum) + sample.cpuPct;
+      } else {
+        cpuCompensation += (sample.cpuPct - nextCpuSum) + cpuSum;
+      }
+      cpuSum = nextCpuSum;
+      offsets.push(ms - startMs);
+    }
+    return {
+      sampleCount: sorted.length,
+      startAt: sorted[0].at,
+      endAt: sorted[sorted.length - 1].at,
+      spanMs: endMs - startMs,
+      spanMinutes: (endMs - startMs) / 60000,
+      relativeOffsetsMs: offsets,
+      cpuAvg: (cpuSum + cpuCompensation) / sorted.length,
+      cpuPeak: cpuPeak,
+      cpuMin: cpuMin,
+      memoryPeak: memoryPeak,
+      memoryMin: memoryMin
+    };
+  }
+
+  function sameOffsets(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
+  function compareResourceRuns(baselineDataset, candidateDataset, rawRules) {
+    var rules = normalizeCompareRules(rawRules);
+    var baseline = getResourceMetrics(baselineDataset.resources.samples);
+    var candidate = getResourceMetrics(candidateDataset.resources.samples);
+    var hasBothSamples = baseline.sampleCount > 0 && candidate.sampleCount > 0;
+    var mismatchReasons = [];
+    var comparable = false;
+    if (!hasBothSamples) {
+      if (baseline.sampleCount === 0 && candidate.sampleCount === 0) {
+        mismatchReasons.push('双方均无采样');
+      } else if (baseline.sampleCount === 0) {
+        mismatchReasons.push('基线无采样');
+      } else {
+        mismatchReasons.push('候选无采样');
+      }
+    } else {
+      if (baseline.sampleCount !== candidate.sampleCount) {
+        mismatchReasons.push('样本点数不同（' + baseline.sampleCount + ' vs ' + candidate.sampleCount + '）');
+      }
+      if (baseline.spanMs !== candidate.spanMs) {
+        mismatchReasons.push('采样跨度不同（' + formatNumber(baseline.spanMinutes, 1) + ' 分 vs ' + formatNumber(candidate.spanMinutes, 1) + ' 分）');
+      }
+      if (baseline.sampleCount === candidate.sampleCount && !sameOffsets(baseline.relativeOffsetsMs, candidate.relativeOffsetsMs)) {
+        mismatchReasons.push('相对采样时刻不一致');
+      }
+      comparable = mismatchReasons.length === 0;
+    }
+    var cpuAvgDeltaPp = hasBothSamples ? candidate.cpuAvg - baseline.cpuAvg : null;
+    var cpuPeakDeltaPp = hasBothSamples ? candidate.cpuPeak - baseline.cpuPeak : null;
+    var memoryPeakDeltaMB = hasBothSamples ? candidate.memoryPeak - baseline.memoryPeak : null;
+    var memoryRelativeApplicable = hasBothSamples && baseline.memoryPeak > 0;
+    var memoryPeakDeltaPct = memoryRelativeApplicable
+      ? ((candidate.memoryPeak - baseline.memoryPeak) / baseline.memoryPeak) * 100
+      : null;
+    var cpuAvgAbnormal = comparable && cpuAvgDeltaPp !== null && robustPositive(cpuAvgDeltaPp) &&
+      robustAtLeast(cpuAvgDeltaPp, rules.cpuAvgDeltaPp);
+    var cpuPeakAbnormal = comparable && cpuPeakDeltaPp !== null && robustPositive(cpuPeakDeltaPp) &&
+      robustAtLeast(cpuPeakDeltaPp, rules.cpuPeakDeltaPp);
+    var memoryPeakAbnormal = comparable && memoryRelativeApplicable &&
+      memoryPeakDeltaMB !== null && memoryPeakDeltaPct !== null &&
+      robustPositive(memoryPeakDeltaMB) &&
+      robustAtLeast(memoryPeakDeltaPct, rules.memoryPeakPct);
+    return {
+      rules: rules,
+      metrics: { baseline: baseline, candidate: candidate },
+      hasBothSamples: hasBothSamples,
+      comparable: comparable,
+      mismatchReasons: mismatchReasons,
+      memoryRelativeApplicable: memoryRelativeApplicable,
+      cpuAvgDeltaPp: cpuAvgDeltaPp,
+      cpuPeakDeltaPp: cpuPeakDeltaPp,
+      memoryPeakDeltaMB: memoryPeakDeltaMB,
+      memoryPeakDeltaPct: memoryPeakDeltaPct,
+      cpuAvgAbnormal: cpuAvgAbnormal,
+      cpuPeakAbnormal: cpuPeakAbnormal,
+      memoryPeakAbnormal: memoryPeakAbnormal,
+      anyAbnormal: cpuAvgAbnormal || cpuPeakAbnormal || memoryPeakAbnormal
+    };
+  }
+
+  function locateTestFailure(dataset, taskId, testId) {
+    var task = null;
+    var i;
+    for (i = 0; i < dataset.tasks.length; i += 1) {
+      if (dataset.tasks[i].id === taskId) {
+        task = dataset.tasks[i];
+        break;
+      }
+    }
+    if (!task) return null;
+    var test = null;
+    for (i = 0; i < task.tests.length; i += 1) {
+      if (task.tests[i].id === testId) {
+        test = task.tests[i];
+        break;
+      }
+    }
+    if (!test) return null;
+    var failure = null;
+    for (i = 0; i < task.failures.length; i += 1) {
+      if (task.failures[i].testId === testId) {
+        failure = task.failures[i];
+        break;
+      }
+    }
+    var log = null;
+    if (failure) {
+      for (i = 0; i < dataset.logs.length; i += 1) {
+        if (dataset.logs[i].id === failure.logId && dataset.logs[i].taskId === task.id) {
+          log = dataset.logs[i];
+          break;
+        }
+      }
+    }
+    return { task: task, test: test, failure: failure, log: log };
+  }
+
+  function sideRecord(task, test, located) {
+    var failure = located && located.failure ? located.failure : null;
+    var log = located && located.log ? located.log : null;
+    return {
+      status: test.status,
+      durationMs: test.durationMs,
+      testName: test.name,
+      taskTitle: task.title,
+      failureId: failure ? failure.id : null,
+      logId: log ? log.id : null
+    };
+  }
+
+  function buildNonComparableNote(baseStatus, candStatus) {
+    var baseLabel = TEST_STATUS_LABELS[baseStatus] || baseStatus;
+    var candLabel = TEST_STATUS_LABELS[candStatus] || candStatus;
+    if ((baseStatus === 'running' || baseStatus === 'skipped') && (candStatus === 'running' || candStatus === 'skipped')) {
+      return '基线与候选均为跳过/运行中，不可比较。';
+    }
+    if (baseStatus === 'running' || baseStatus === 'skipped') {
+      return '基线' + baseLabel + '、候选' + candLabel + '：基线不可比较' +
+        (candStatus === 'failed' ? '，候选失败仅作提示。' : '，不判为恢复或改善。');
+    }
+    return '基线' + baseLabel + '、候选' + candLabel + '：候选不可比较' +
+      (baseStatus === 'failed' ? '，不判为恢复。' : '，不判为退化。');
+  }
+
+  function compareDatasets(baselineDataset, candidateDataset, rawRules) {
+    var rules = normalizeCompareRules(rawRules);
+    var entries = Object.create(null);
+    var keys = [];
+    var baseTaskIds = Object.create(null);
+    var candTaskIds = Object.create(null);
+    baselineDataset.tasks.forEach(function (task) { baseTaskIds[task.id] = true; });
+    candidateDataset.tasks.forEach(function (task) { candTaskIds[task.id] = true; });
+    function collect(dataset, side) {
+      dataset.tasks.forEach(function (task) {
+        task.tests.forEach(function (test) {
+          var key = task.id + '\u0000' + test.id;
+          if (!hasOwn(entries, key)) {
+            entries[key] = {
+              taskId: task.id,
+              testId: test.id,
+              baseTask: null,
+              candTask: null,
+              baseTest: null,
+              candTest: null,
+              baseLocated: null,
+              candLocated: null
+            };
+            keys.push(key);
+          }
+          var entry = entries[key];
+          if (side === 'base') {
+            entry.baseTask = task;
+            entry.baseTest = test;
+            entry.baseLocated = locateTestFailure(dataset, task.id, test.id);
+          } else {
+            entry.candTask = task;
+            entry.candTest = test;
+            entry.candLocated = locateTestFailure(dataset, task.id, test.id);
+          }
+        });
+      });
+    }
+    collect(baselineDataset, 'base');
+    collect(candidateDataset, 'cand');
+
+    var priority = {};
+    COMPARE_CATEGORY_ORDER.forEach(function (category, index) {
+      priority[category] = index;
+    });
+    var rows = keys.map(function (key) {
+      var entry = entries[key];
+      var task = entry.candTask || entry.baseTask;
+      var test = entry.candTest || entry.baseTest;
+      var baseline = entry.baseTest ? sideRecord(entry.baseTask, entry.baseTest, entry.baseLocated) : null;
+      var candidate = entry.candTest ? sideRecord(entry.candTask, entry.candTest, entry.candLocated) : null;
+      var presence = baseline && candidate ? 'both' : (baseline ? 'baseline-only' : 'candidate-only');
+      var presenceKind = null;
+      if (presence === 'baseline-only') presenceKind = hasOwn(candTaskIds, entry.taskId) ? 'test' : 'task';
+      if (presence === 'candidate-only') presenceKind = hasOwn(baseTaskIds, entry.taskId) ? 'test' : 'task';
+      var durationDeltaMs = null;
+      var durationDeltaPct = null;
+      var bothTimed = baseline && candidate &&
+        (baseline.status === 'passed' || baseline.status === 'failed') &&
+        (candidate.status === 'passed' || candidate.status === 'failed') &&
+        Number.isFinite(baseline.durationMs) && Number.isFinite(candidate.durationMs);
+      if (bothTimed) {
+        durationDeltaMs = candidate.durationMs - baseline.durationMs;
+        durationDeltaPct = baseline.durationMs > 0 ? (durationDeltaMs / baseline.durationMs) * 100 : null;
+      }
+      var category = null;
+      var note = '';
+      var slower = false;
+      if (presence === 'baseline-only') {
+        category = 'missing';
+        note = '仅基线存在（' + (presenceKind === 'task' ? '缺失任务' : '缺失测试') + '），不参与恢复或改善统计。';
+      } else if (presence === 'candidate-only') {
+        category = 'added';
+        note = '仅候选存在（' + (presenceKind === 'task' ? '新增任务' : '新增测试') + '），不参与退化统计。';
+      } else if (baseline.status === 'passed' && candidate.status === 'failed') {
+        category = 'new_failed';
+      } else if (baseline.status === 'failed' && candidate.status === 'failed') {
+        category = 'persistent_failed';
+      } else if (baseline.status === 'failed' && candidate.status === 'passed') {
+        category = 'recovered';
+      } else if (baseline.status === 'passed' && candidate.status === 'passed') {
+        slower = baseline.durationMs > 0 &&
+          durationDeltaMs !== null && durationDeltaPct !== null &&
+          Number.isFinite(durationDeltaMs) && Number.isFinite(durationDeltaPct) &&
+          robustPositive(durationDeltaMs) &&
+          robustAtLeast(durationDeltaMs, rules.durationSlowerAbsMs) &&
+          robustAtLeast(durationDeltaPct, rules.durationSlowerPct);
+        category = slower ? 'slower' : 'unchanged';
+      } else {
+        category = 'non_comparable';
+        note = buildNonComparableNote(baseline.status, candidate.status);
+      }
+      return {
+        key: entry.taskId + '::' + entry.testId,
+        taskId: entry.taskId,
+        testId: entry.testId,
+        line: task.line,
+        sourceLine: task.sourceLine || task.line,
+        taskTitle: task.title,
+        testName: test.name,
+        baseline: baseline,
+        candidate: candidate,
+        presence: presence,
+        presenceKind: presenceKind,
+        category: category,
+        categoryLabel: COMPARE_CATEGORY_LABELS[category] || category,
+        note: note,
+        slower: slower,
+        durationDeltaMs: durationDeltaMs,
+        durationDeltaPct: durationDeltaPct
+      };
+    });
+    rows.sort(function (a, b) {
+      var pa = priority[a.category];
+      var pb = priority[b.category];
+      if (pa !== pb) return pa - pb;
+      var ka = a.taskId + '\u0000' + a.testId;
+      var kb = b.taskId + '\u0000' + b.testId;
+      return ka < kb ? -1 : (ka > kb ? 1 : 0);
+    });
+    var counts = {
+      total: rows.length,
+      new_failed: 0,
+      persistent_failed: 0,
+      recovered: 0,
+      slower: 0,
+      unchanged: 0,
+      added: 0,
+      missing: 0,
+      non_comparable: 0,
+      regressions: 0
+    };
+    rows.forEach(function (row) {
+      counts[row.category] += 1;
+    });
+    counts.regressions = counts.new_failed + counts.slower;
+    return {
+      rules: rules,
+      resources: compareResourceRuns(baselineDataset, candidateDataset, rules),
+      tests: rows,
+      counts: counts
+    };
+  }
+
+  function defaultCompareFilters() {
+    return { category: 'all', line: 'all', query: '' };
+  }
+
+  function normalizeCompareFilters(filters) {
+    var raw = isPlainObject(filters) ? filters : {};
+    var category = includes(COMPARE_CATEGORIES, raw.category) ? raw.category : 'all';
+    var line = raw.line === 'all' || includes(LINES, raw.line) ? raw.line : 'all';
+    var query = typeof raw.query === 'string' ? raw.query.trim().slice(0, 80) : '';
+    return { category: category, line: line, query: query };
+  }
+
+  function filterCompareResults(rows, filters) {
+    var normalized = normalizeCompareFilters(filters);
+    var query = normalized.query.toLowerCase();
+    return rows.filter(function (row) {
+      if (normalized.category !== 'all' && row.category !== normalized.category) return false;
+      if (normalized.line !== 'all' && row.line !== normalized.line) return false;
+      if (!query) return true;
+      var parts = [
+        row.taskId, row.testId, row.taskTitle, row.testName, row.line, row.sourceLine,
+        row.category, row.categoryLabel, row.note
+      ];
+      if (row.baseline) {
+        parts.push(row.baseline.status, row.baseline.failureId || '', row.baseline.logId || '');
+      }
+      if (row.candidate) {
+        parts.push(row.candidate.status, row.candidate.failureId || '', row.candidate.logId || '');
+      }
+      return parts.join(' ').toLowerCase().indexOf(query) !== -1;
+    });
+  }
+
+  function validateRunBatchMetas(entries) {
+    var stored = [];
+    var totalCount = 0;
+    function add(path, message) {
+      totalCount += 1;
+      if (stored.length < 12) stored.push({ path: path, message: message });
+    }
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return {
+        ok: false,
+        errors: [{ path: 'batch', message: '未选择任何运行 JSON 文件，未载入。' }],
+        errorCount: 1,
+        totalBytes: 0
+      };
+    }
+    if (entries.length < 2) {
+      add('batch', '一次至少选择 2 份运行 JSON（当前 ' + entries.length + ' 份），未载入。');
+    }
+    if (entries.length > MAX_COMPARE_RUNS) {
+      add('batch', '一次最多选择 ' + MAX_COMPARE_RUNS + ' 份运行 JSON（当前 ' + entries.length + ' 份），未载入。');
+    }
+    var totalBytes = 0;
+    var allSizesKnown = true;
+    entries.forEach(function (entry, index) {
+      var name = entry && typeof entry.name === 'string' && entry.name ? entry.name : '文件 ' + (index + 1);
+      var size = entry ? entry.size : NaN;
+      if (typeof size === 'number' && Number.isFinite(size) && size >= 0) {
+        totalBytes += size;
+      } else {
+        allSizesKnown = false;
+        add(name, '无法读取文件大小，已拒绝加载。');
+      }
+      if (entries.length <= MAX_COMPARE_RUNS) {
+        var basics = checkFileBasics(name, size);
+        if (!basics.ok) {
+          basics.errors.forEach(function (err) {
+            add(name, err.message);
+          });
+        }
+      }
+    });
+    if (allSizesKnown && totalBytes > MAX_COMPARE_TOTAL_BYTES) {
+      add('batch', '所选文件总大小超过 4 MiB 上限（' + formatNumber(totalBytes / 1048576, 2) + ' MiB），未载入。');
+    }
+    return {
+      ok: totalCount === 0,
+      errors: stored,
+      errorCount: totalCount,
+      totalBytes: allSizesKnown ? totalBytes : null
+    };
+  }
+
+  function parseRunBatch(entries) {
+    var basic = validateRunBatchMetas(entries);
+    if (!basic.ok) return basic;
+    var stored = [];
+    var totalCount = 0;
+    var parsed = [];
+    var totalTextBytes = 0;
+    function add(path, message) {
+      totalCount += 1;
+      if (stored.length < 30) stored.push({ path: path, message: message });
+    }
+    entries.forEach(function (entry) {
+      var name = entry && typeof entry.name === 'string' ? entry.name : '文件';
+      if (!entry || typeof entry.text !== 'string') {
+        add(name, '文件内容无法读取为文本。');
+        return;
+      }
+      var bytes = utf8ByteLength(entry.text);
+      totalTextBytes += bytes;
+      var result = parseDatasetText(entry.text);
+      if (!result.ok) {
+        result.errors.forEach(function (err) {
+          var label = err.path === '$' ? '数据' : (err.path === 'file' ? '文件' : err.path);
+          add(name, label + '：' + err.message);
+        });
+        if (result.errorCount > result.errors.length) {
+          totalCount += result.errorCount - result.errors.length;
+        }
+        return;
+      }
+      parsed.push({
+        name: name,
+        size: entry.size,
+        bytes: bytes,
+        dataset: result.dataset,
+        fingerprint: fingerprintDataset(result.dataset),
+        identity: runIdentity(result.dataset)
+      });
+    });
+    if (totalTextBytes > MAX_COMPARE_TOTAL_BYTES) {
+      add('batch', '所选文件文本总大小超过 4 MiB 上限（' + formatNumber(totalTextBytes / 1048576, 2) + ' MiB），未载入。');
+    }
+    if (totalCount > 0) {
+      return { ok: false, errors: stored, errorCount: totalCount, totalBytes: totalTextBytes };
+    }
+    var byFingerprint = Object.create(null);
+    var byIdentity = Object.create(null);
+    parsed.forEach(function (entry) {
+      var alreadyDuplicate = false;
+      if (hasOwn(byFingerprint, entry.fingerprint)) {
+        add(entry.name, '与 ' + byFingerprint[entry.fingerprint] + ' 内容重复，未载入。');
+        alreadyDuplicate = true;
+      } else {
+        byFingerprint[entry.fingerprint] = entry.name;
+      }
+      if (!alreadyDuplicate) {
+        if (hasOwn(byIdentity, entry.identity)) {
+          add(entry.name, '与 ' + byIdentity[entry.identity] + ' 的标题与生成时间相同，未载入。');
+        } else {
+          byIdentity[entry.identity] = entry.name;
+        }
+      }
+    });
+    if (totalCount > 0) {
+      return { ok: false, errors: stored, errorCount: totalCount, totalBytes: totalTextBytes };
+    }
+    return { ok: true, entries: parsed, totalBytes: totalTextBytes };
+  }
+
   var api = {
     SCHEMA_VERSION: SCHEMA_VERSION,
     MAX_FILE_BYTES: MAX_FILE_BYTES,
@@ -1155,6 +1820,13 @@
     DIAGNOSIS_WINDOW_OPTIONS: DIAGNOSIS_WINDOW_OPTIONS,
     DEFAULT_DIAGNOSIS_WINDOW: DEFAULT_DIAGNOSIS_WINDOW,
     DIAGNOSIS_LOG_SCOPES: DIAGNOSIS_LOG_SCOPES,
+    MAX_COMPARE_RUNS: MAX_COMPARE_RUNS,
+    MAX_COMPARE_TOTAL_BYTES: MAX_COMPARE_TOTAL_BYTES,
+    COMPARE_CATEGORIES: COMPARE_CATEGORIES,
+    COMPARE_CATEGORY_LABELS: COMPARE_CATEGORY_LABELS,
+    COMPARE_CATEGORY_ORDER: COMPARE_CATEGORY_ORDER,
+    DEFAULT_COMPARE_RULES: DEFAULT_COMPARE_RULES,
+    COMPARE_RULE_LIMITS: COMPARE_RULE_LIMITS,
     normalizeLine: normalizeLine,
     isAliasLine: isAliasLine,
     validateDataset: validateDataset,
@@ -1183,7 +1855,20 @@
     formatTimeShort: formatTimeShort,
     formatTimeSeconds: formatTimeSeconds,
     formatRelativeTime: formatRelativeTime,
-    formatDuration: formatDuration
+    formatDuration: formatDuration,
+    canonicalStringify: canonicalStringify,
+    fingerprintDataset: fingerprintDataset,
+    runIdentity: runIdentity,
+    normalizeCompareRules: normalizeCompareRules,
+    getResourceMetrics: getResourceMetrics,
+    compareResourceRuns: compareResourceRuns,
+    locateTestFailure: locateTestFailure,
+    compareDatasets: compareDatasets,
+    defaultCompareFilters: defaultCompareFilters,
+    normalizeCompareFilters: normalizeCompareFilters,
+    filterCompareResults: filterCompareResults,
+    validateRunBatchMetas: validateRunBatchMetas,
+    parseRunBatch: parseRunBatch
   };
 
   root.WorkbenchCore = api;

@@ -49,6 +49,30 @@
     global: '全部日志'
   };
 
+  var COMPARE_CATEGORY_LABELS = {
+    new_failed: '新增失败',
+    persistent_failed: '持续失败',
+    recovered: '恢复',
+    slower: '明显变慢',
+    unchanged: '无显著变化',
+    added: '新增',
+    missing: '缺失',
+    non_comparable: '不可比较'
+  };
+
+  var COMPARE_CATEGORY_ORDER = [
+    'new_failed', 'slower', 'persistent_failed', 'recovered',
+    'non_comparable', 'added', 'missing', 'unchanged'
+  ];
+
+  var FALLBACK_COMPARE_RULES = {
+    durationSlowerPct: 20,
+    durationSlowerAbsMs: 50,
+    cpuAvgDeltaPp: 8,
+    cpuPeakDeltaPp: 10,
+    memoryPeakPct: 15
+  };
+
   var CHART_GEOMETRY = {
     width: 440,
     height: 180,
@@ -81,7 +105,19 @@
     focusedLogId: null,
     logScope: 'task',
     diagnosis: createDefaultDiagnosis(),
-    importSeq: 0
+    importSeq: 0,
+    view: 'workbench',
+    viewer: { kind: 'embedded', label: '内置合成样例' },
+    compare: {
+      runs: [],
+      baselineId: null,
+      candidateId: null,
+      filters: { category: 'all', line: 'all', query: '' },
+      rules: defaultCompareRules(),
+      result: null,
+      notice: null,
+      importSeq: 0
+    }
   };
 
   var dom = {};
@@ -89,8 +125,23 @@
   var lineCountSpans = {};
   var scopeButtons = [];
   var diagScopeButtons = [];
+  var compareRuleInputs = [];
   var taskNodeById = new Map();
   var logNodeById = new Map();
+
+  function defaultCompareRules() {
+    if (core && typeof core.normalizeCompareRules === 'function') {
+      return core.normalizeCompareRules(core.DEFAULT_COMPARE_RULES);
+    }
+    return Object.assign({}, FALLBACK_COMPARE_RULES);
+  }
+
+  function defaultCompareFilters() {
+    if (core && typeof core.defaultCompareFilters === 'function') {
+      return core.defaultCompareFilters();
+    }
+    return { category: 'all', line: 'all', query: '' };
+  }
 
   function h(tag, className, text) {
     var node = document.createElement(tag);
@@ -124,7 +175,17 @@
       'diagnosisSamplesList', 'diagnosisLogsMeta', 'diagnosisLogList',
       'taskCount', 'taskList', 'detailIdBadge', 'taskDetail', 'clearLocateBtn',
       'scopeTaskCount', 'scopeAllCount', 'scopeGlobalCount', 'logMeta', 'locatorBanner', 'locatorText',
-      'logList', 'datasetNote', 'footerMeta', 'toastRegion'
+      'logList', 'datasetNote', 'footerMeta', 'toastRegion',
+      'workbenchMain', 'compareBanner', 'compareBannerRestoreBtn', 'compareOpenBtn',
+      'compareBannerSummary', 'comparePanel', 'compareImportBtn', 'compareFileInput',
+      'compareRestoreBtn', 'compareClearBtn', 'compareBackBtn', 'compareViewerContext',
+      'compareNotice', 'compareNoticeTitle', 'compareNoticeList', 'compareNoticeDismiss',
+      'compareBaseline', 'compareSwapBtn', 'compareCandidate', 'compareOrientation',
+      'compareEmpty', 'compareContent', 'compareConclusion', 'compareResultScope', 'compareResourceCards',
+      'compareRunList', 'compareTrendCharts', 'compareTrendTableWrap', 'compareRulesResetBtn',
+      'ruleDurationPct', 'ruleDurationAbs', 'ruleCpuAvg', 'ruleCpuPeak', 'ruleMemoryPct',
+      'compareRuleError', 'compareResultSummary', 'compareCategory', 'compareLine',
+      'compareQuery', 'compareResetFilters', 'compareResultList'
     ];
     ids.forEach(function (id) {
       dom[id] = document.getElementById(id);
@@ -136,6 +197,13 @@
     });
     scopeButtons = Array.prototype.slice.call(document.querySelectorAll('button[data-log-scope]'));
     diagScopeButtons = Array.prototype.slice.call(dom.diagnosisScopeTabs.querySelectorAll('button[data-diag-scope]'));
+    compareRuleInputs = [
+      { el: dom.ruleDurationPct, key: 'durationSlowerPct', min: 0, max: 1000, label: '耗时相对增幅阈值' },
+      { el: dom.ruleDurationAbs, key: 'durationSlowerAbsMs', min: 0, max: 3600000, label: '耗时绝对增加阈值' },
+      { el: dom.ruleCpuAvg, key: 'cpuAvgDeltaPp', min: 0, max: 100, label: 'CPU 均值上升阈值' },
+      { el: dom.ruleCpuPeak, key: 'cpuPeakDeltaPp', min: 0, max: 100, label: 'CPU 峰值上升阈值' },
+      { el: dom.ruleMemoryPct, key: 'memoryPeakPct', min: 0, max: 1000, label: '内存峰值上升阈值' }
+    ];
   }
 
   function getSelectedTask() {
@@ -1220,6 +1288,7 @@
     var testList = h('ul', 'test-list');
     task.tests.forEach(function (test) {
       var testItem = h('li', 'test-item');
+      testItem.tabIndex = -1;
       testItem.dataset.testId = test.id;
       testItem.dataset.status = test.status;
       var main = h('div', 'test-main');
@@ -1549,13 +1618,31 @@
     }, 4500);
   }
 
-  function adoptDataset(dataset) {
+  function setView(view) {
+    state.view = view === 'compare' ? 'compare' : 'workbench';
+    if (dom.workbenchMain) dom.workbenchMain.hidden = state.view !== 'workbench';
+    if (dom.comparePanel) dom.comparePanel.hidden = state.view !== 'compare';
+    if (dom.compareOpenBtn) {
+      dom.compareOpenBtn.textContent = state.view === 'compare' ? '返回工作台' : '展开运行对比';
+      dom.compareOpenBtn.setAttribute('aria-expanded', state.view === 'compare' ? 'true' : 'false');
+    }
+  }
+
+  function updateViewerContextUI() {
+    if (dom.compareViewerContext) dom.compareViewerContext.textContent = state.viewer.label;
+    renderCompareBanner();
+  }
+
+  function adoptDataset(dataset, options) {
+    var opts = options || {};
+    var viewer = opts.viewer || { kind: 'embedded', label: '内置合成样例' };
     state.data = dataset;
     state.filters = core.defaultFilters();
     state.selectedTaskId = dataset.tasks.length ? dataset.tasks[0].id : null;
     state.focusedLogId = null;
     state.logScope = 'task';
     state.diagnosis = createDefaultDiagnosis();
+    state.viewer = { kind: viewer.kind || 'dataset', label: viewer.label || '内置合成样例', runId: viewer.runId || null };
     syncDiagnosisControls();
     setFilterControls();
     renderLineCounts();
@@ -1563,6 +1650,8 @@
     renderOverview();
     renderResource();
     renderResults();
+    setView('workbench');
+    updateViewerContextUI();
   }
 
   function restoreSample() {
@@ -1576,7 +1665,7 @@
       showAlert('恢复样例失败 · 当前数据保持不变', result.errors, result.errorCount);
       return;
     }
-    adoptDataset(result.dataset);
+    adoptDataset(result.dataset, { viewer: { kind: 'embedded', label: '内置合成样例' } });
     hideAlert();
     showToast('已恢复内置合成样例（只读）');
   }
@@ -1597,13 +1686,1227 @@
         showAlert('导入失败 · 当前数据保持不变', result.errors, result.errorCount);
         return;
       }
-      adoptDataset(result.dataset);
+      adoptDataset(result.dataset, { viewer: { kind: 'imported', label: '独立导入：' + file.name } });
       hideAlert();
       showToast('已载入 ' + file.name + '（仅内存校验，不保存）');
     }).catch(function () {
       if (seq !== state.importSeq) return;
       showAlert('导入失败 · 当前数据保持不变', [{ path: 'file', message: '无法读取本地文件，请重试或检查文件权限。' }], 1);
     });
+  }
+
+  function cloneDataset(dataset) {
+    return JSON.parse(JSON.stringify(dataset));
+  }
+
+  function compareCategoryLabel(category) {
+    return COMPARE_CATEGORY_LABELS[category] || category;
+  }
+
+  function formatSignedNumber(value, digits, unit) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    var places = typeof digits === 'number' ? digits : 0;
+    var rounded = Number(value.toFixed(places));
+    if (rounded === 0) return '0' + (unit || '');
+    return (value > 0 ? '+' : '-') + core.formatNumber(Math.abs(value), places) + (unit || '');
+  }
+
+  function formatPercentValue(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    return core.formatNumber(value, 1) + '%';
+  }
+
+  function formatMemoryValue(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    return core.formatNumber(value, 1) + ' MB';
+  }
+
+  function formatMemoryDelta(value) {
+    return formatSignedNumber(value, 1, ' MB');
+  }
+
+  function formatRelativePct(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    return formatSignedNumber(value, 1, '%');
+  }
+
+  function formatPpDelta(value) {
+    return formatSignedNumber(value, 1, ' pp');
+  }
+
+  function formatSpan(metrics) {
+    if (!metrics || metrics.sampleCount === 0 || metrics.spanMinutes === null) return '—';
+    return core.formatNumber(metrics.spanMinutes, 1) + ' 分';
+  }
+
+  function formatRuleValue(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    return core.formatNumber(value, 6);
+  }
+
+  function formatTestSideDuration(side) {
+    if (!side) return '—';
+    if (side.status !== 'passed' && side.status !== 'failed') return '—';
+    return core.formatDuration(side.durationMs, side.status);
+  }
+
+  function findCompareRun(runId) {
+    for (var i = 0; i < state.compare.runs.length; i += 1) {
+      if (state.compare.runs[i].id === runId) return state.compare.runs[i];
+    }
+    return null;
+  }
+
+  function compareRoleLabel(runId) {
+    if (!runId) return '对比运行';
+    var isBase = state.compare.baselineId === runId;
+    var isCand = state.compare.candidateId === runId;
+    if (isBase && isCand) return '基线/候选';
+    if (isBase) return '基线';
+    if (isCand) return '候选';
+    return '对比运行';
+  }
+
+  function makeRunDescriptor(dataset, fileName, originKind, inputOrder) {
+    return {
+      id: null,
+      index: 0,
+      dataset: dataset,
+      fileName: fileName || '运行快照',
+      originKind: originKind || 'imported',
+      inputOrder: inputOrder || 0,
+      title: dataset.meta.title,
+      sourceLabel: SOURCE_LABELS[dataset.meta.source] || dataset.meta.source,
+      timeMs: core.parseTimeMs(dataset.meta.generatedAt),
+      timeDisplay: core.formatDateTimeSeconds(dataset.meta.generatedAt, dataset.meta.timezone),
+      timeZone: dataset.meta.timezone
+    };
+  }
+
+  function detachViewerFromCompare() {
+    if (!state.viewer || state.viewer.kind !== 'run') return;
+    var baseTitle = state.data && state.data.meta ? state.data.meta.title : state.viewer.label;
+    state.viewer = { kind: 'snapshot', label: baseTitle + '（独立快照）', runId: null };
+    updateViewerContextUI();
+  }
+
+  function recomputeCompareResult() {
+    var baselineRun = findCompareRun(state.compare.baselineId);
+    var candidateRun = findCompareRun(state.compare.candidateId);
+    if (!baselineRun || !candidateRun) {
+      state.compare.result = null;
+      return null;
+    }
+    var comparison = core.compareDatasets(baselineRun.dataset, candidateRun.dataset, state.compare.rules);
+    var filters = core.normalizeCompareFilters(state.compare.filters);
+    var filteredTests = core.filterCompareResults(comparison.tests, filters);
+    state.compare.filters = filters;
+    state.compare.result = {
+      baselineRun: baselineRun,
+      candidateRun: candidateRun,
+      comparison: comparison,
+      filteredTests: filteredTests,
+      filters: filters
+    };
+    return state.compare.result;
+  }
+
+  function syncCompareSelectOptions() {
+    var runs = state.compare.runs;
+    var selects = [dom.compareBaseline, dom.compareCandidate];
+    selects.forEach(function (select) {
+      select.replaceChildren();
+      if (!runs.length) {
+        var placeholder = h('option', '', '（未载入运行）');
+        placeholder.value = '';
+        select.append(placeholder);
+        return;
+      }
+      runs.forEach(function (run) {
+        var option = h('option', '', '#' + run.index + ' · ' + run.title + ' · ' + run.timeDisplay);
+        option.value = run.id;
+        select.append(option);
+      });
+    });
+    var disabled = runs.length < 2;
+    dom.compareBaseline.disabled = disabled;
+    dom.compareCandidate.disabled = disabled;
+    dom.compareSwapBtn.disabled = disabled;
+    dom.compareBaseline.value = state.compare.baselineId || '';
+    dom.compareCandidate.value = state.compare.candidateId || '';
+  }
+
+  function syncCompareRuleInputs() {
+    compareRuleInputs.forEach(function (item) {
+      item.el.value = String(state.compare.rules[item.key]);
+    });
+    dom.compareRuleError.hidden = true;
+    dom.compareRuleError.textContent = '';
+  }
+
+  function syncCompareFilterControls() {
+    var filters = core.normalizeCompareFilters(state.compare.filters);
+    state.compare.filters = filters;
+    dom.compareCategory.value = filters.category;
+    dom.compareLine.value = filters.line;
+    dom.compareQuery.value = filters.query;
+  }
+
+  function syncCompareControls() {
+    syncCompareSelectOptions();
+    syncCompareRuleInputs();
+    syncCompareFilterControls();
+  }
+
+  function renderCompareNotice() {
+    var notice = state.compare.notice;
+    if (!notice) {
+      dom.compareNotice.hidden = true;
+      dom.compareNoticeTitle.textContent = '';
+      dom.compareNoticeList.replaceChildren();
+      return;
+    }
+    dom.compareNotice.hidden = false;
+    dom.compareNotice.className = 'compare-notice ' + (notice.kind === 'error' ? 'is-error' : 'is-info');
+    dom.compareNoticeTitle.textContent = notice.title;
+    dom.compareNoticeList.replaceChildren();
+    var items = Array.isArray(notice.items) ? notice.items : [];
+    var shown = Math.min(items.length, 12);
+    for (var i = 0; i < shown; i += 1) {
+      var item = items[i];
+      var text = typeof item === 'string' ? item : (item && item.path && item.path !== 'batch'
+        ? item.path + '：' + item.message
+        : (item && item.message ? item.message : String(item)));
+      dom.compareNoticeList.append(h('li', '', text));
+    }
+    if (notice.errorCount > shown) {
+      dom.compareNoticeList.append(h('li', '', '另有 ' + (notice.errorCount - shown) + ' 项问题未列出。'));
+    }
+  }
+
+  function setCompareNotice(kind, title, items, errorCount) {
+    var list = Array.isArray(items) ? items : [];
+    state.compare.notice = {
+      kind: kind,
+      title: title,
+      items: list,
+      errorCount: typeof errorCount === 'number' ? errorCount : list.length
+    };
+    renderCompareNotice();
+  }
+
+  function briefTestKeys(tests, category) {
+    var matched = tests.filter(function (row) {
+      return row.category === category;
+    }).map(function (row) {
+      return row.taskId + '/' + row.testId;
+    });
+    if (!matched.length) return '';
+    if (matched.length <= 4) return matched.join('、');
+    return matched.slice(0, 4).join('、') + ' 等 ' + matched.length + ' 项';
+  }
+
+  function resourceFlagShort(resources, key) {
+    if (!resources.hasBothSamples) return '不可比较';
+    if (!resources.comparable) return '需复核：采样条件不一致';
+    if (key === 'memoryPeak' && !resources.memoryRelativeApplicable) return '基线峰值 0，相对变化不适用';
+    var threshold = key === 'cpuAvg' ? resources.rules.cpuAvgDeltaPp
+      : (key === 'cpuPeak' ? resources.rules.cpuPeakDeltaPp : resources.rules.memoryPeakPct);
+    var abnormal = key === 'cpuAvg' ? resources.cpuAvgAbnormal
+      : (key === 'cpuPeak' ? resources.cpuPeakAbnormal : resources.memoryPeakAbnormal);
+    var unit = key === 'memoryPeak' ? '%' : ' pp';
+    if (threshold === 0) {
+      return abnormal ? '超阈值：正向增长 >0' : '未正向增长：变化 ≤ 0';
+    }
+    return (abnormal ? '超阈值 ≥' : '阈值内 <') + formatRuleValue(threshold) + unit;
+  }
+
+  function bannerCpuLine(resources, label, key, delta) {
+    var baseValue = key === 'cpuAvg' ? resources.metrics.baseline.cpuAvg : resources.metrics.baseline.cpuPeak;
+    var candValue = key === 'cpuAvg' ? resources.metrics.candidate.cpuAvg : resources.metrics.candidate.cpuPeak;
+    if (!resources.hasBothSamples) {
+      return label + ' ' + formatPercentValue(baseValue) + '→' + formatPercentValue(candValue) + '（不可比较）';
+    }
+    return label + ' ' + formatPercentValue(baseValue) + '→' + formatPercentValue(candValue) +
+      '（' + formatPpDelta(delta) + '，' + resourceFlagShort(resources, key) + '）';
+  }
+
+  function bannerMemoryLine(resources) {
+    var baseValue = resources.metrics.baseline.memoryPeak;
+    var candValue = resources.metrics.candidate.memoryPeak;
+    if (!resources.hasBothSamples) {
+      return '内存峰值 ' + formatMemoryValue(baseValue) + '→' + formatMemoryValue(candValue) + '（不可比较）';
+    }
+    var pieces = [formatMemoryDelta(resources.memoryPeakDeltaMB)];
+    if (resources.memoryPeakDeltaPct !== null) pieces.push(formatRelativePct(resources.memoryPeakDeltaPct));
+    pieces.push(resourceFlagShort(resources, 'memoryPeak'));
+    return '内存峰值 ' + formatMemoryValue(baseValue) + '→' + formatMemoryValue(candValue) +
+      '（' + pieces.join('，') + '）';
+  }
+
+  function renderCompareBanner() {
+    if (!dom.compareBannerSummary) return;
+    dom.compareBannerSummary.replaceChildren();
+    var result = state.compare.result;
+    if (!result) {
+      dom.compareBannerSummary.append(
+        h('span', 'compare-banner-line', '对比组为空 · 尚未载入运行快照'),
+        h('span', 'compare-banner-line', '当前工作台：' + state.viewer.label)
+      );
+      if (dom.compareBannerRestoreBtn) dom.compareBannerRestoreBtn.hidden = false;
+      return;
+    }
+    if (dom.compareBannerRestoreBtn) dom.compareBannerRestoreBtn.hidden = true;
+    var comparison = result.comparison;
+    var counts = comparison.counts;
+    var resources = comparison.resources;
+    var regressionText = counts.regressions > 0 ? '退化 ' + counts.regressions + ' 项' : '未发现新增失败或明显变慢';
+    var briefs = [];
+    ['new_failed', 'slower', 'persistent_failed', 'recovered'].forEach(function (category) {
+      if (counts[category] > 0) {
+        briefs.push(compareCategoryLabel(category) + ' ' + counts[category] + '（' + briefTestKeys(comparison.tests, category) + '）');
+      }
+    });
+    var lineOne = '基线 #' + result.baselineRun.index + ' → 候选 #' + result.candidateRun.index + ' · ' + regressionText +
+      (briefs.length ? ' · ' + briefs.join(' · ') : ' · 无显著变化 ' + counts.unchanged);
+    var lineTwo = bannerCpuLine(resources, 'CPU 均值', 'cpuAvg', resources.cpuAvgDeltaPp) +
+      ' · ' + bannerCpuLine(resources, 'CPU 峰值', 'cpuPeak', resources.cpuPeakDeltaPp) +
+      ' · ' + bannerMemoryLine(resources) +
+      ' · 当前工作台：' + state.viewer.label;
+    dom.compareBannerSummary.append(
+      h('span', 'compare-banner-line', lineOne),
+      h('span', 'compare-banner-line', lineTwo)
+    );
+  }
+
+  function updateCompareCategoryLabels(counts) {
+    Array.prototype.forEach.call(dom.compareCategory.options, function (option) {
+      var value = option.value;
+      var label = value === 'all' ? '全部类别' : compareCategoryLabel(value);
+      if (counts) {
+        var count = value === 'all' ? counts.total : (counts[value] || 0);
+        option.textContent = label + '（' + count + '）';
+      } else {
+        option.textContent = label;
+      }
+    });
+  }
+
+  function compareKeysForCategory(comparison, category) {
+    return briefTestKeys(comparison.tests, category);
+  }
+
+  function renderCompareConclusion(result) {
+    var comparison = result.comparison;
+    var counts = comparison.counts;
+    dom.compareConclusion.replaceChildren();
+    dom.compareResultScope.textContent = '基线 #' + result.baselineRun.index + ' → 候选 #' + result.candidateRun.index +
+      ' · 共 ' + counts.total + ' 项';
+    var lead = h('p', 'compare-conclusion-lead');
+    var reg = counts.regressions;
+    var text = reg > 0
+      ? '发现 ' + reg + ' 项退化（新增失败 ' + counts.new_failed + '，明显变慢 ' + counts.slower + '）'
+      : '未发现新增失败或明显变慢';
+    if (counts.persistent_failed) text += '；持续失败 ' + counts.persistent_failed + ' 项';
+    if (counts.recovered) text += '；恢复 ' + counts.recovered + ' 项';
+    if (counts.added || counts.missing || counts.non_comparable) {
+      text += '；另有新增 ' + counts.added + '、缺失 ' + counts.missing + '、不可比较 ' + counts.non_comparable + ' 项不计入退化/恢复';
+    }
+    text += '。';
+    lead.textContent = text;
+    dom.compareConclusion.append(lead);
+
+    var chips = h('div', 'compare-conclusion-chips');
+    COMPARE_CATEGORY_ORDER.forEach(function (category) {
+      if (!counts[category]) return;
+      var keys = compareKeysForCategory(comparison, category);
+      var chip = h('span', 'conclusion-chip cat-' + category);
+      var label = compareCategoryLabel(category) + ' ' + counts[category];
+      chip.textContent = keys ? label + '：' + keys : label;
+      chips.append(chip);
+    });
+    dom.compareConclusion.append(chips);
+    dom.compareConclusion.append(h('p', 'compare-conclusion-note',
+      '判定依据：失败/恢复按状态翻转；明显变慢与资源异常按下方可调规则；“退化”= 新增失败 + 明显变慢；新增/缺失/跳过/运行中不参与退化或恢复统计。'));
+  }
+
+  function resourceSamplingBanner(resources) {
+    var base = resources.metrics.baseline;
+    var cand = resources.metrics.candidate;
+    var wrap = h('div', 'compare-sampling-banner ' + (resources.comparable ? 'is-ok' : 'is-review'));
+    wrap.dataset.testid = 'compare-sampling-note';
+    var text = '采样条件：基线 ' + base.sampleCount + ' 点 / ' + formatSpan(base) +
+      '，候选 ' + cand.sampleCount + ' 点 / ' + formatSpan(cand) + ' · ';
+    if (resources.comparable) {
+      text += '样本点数、跨度与相对采样时刻一致，可作异常判定';
+    } else if (resources.hasBothSamples) {
+      text += '不一致（' + resources.mismatchReasons.join('；') + '），仅展示差值，不作异常判定';
+    } else {
+      text += '不可比较（' + resources.mismatchReasons.join('；') + '），不计算资源异常';
+    }
+    wrap.textContent = text;
+    return wrap;
+  }
+
+  function compareMetricFlag(resources, metric) {
+    if (metric === 'memory') {
+      if (!resources.hasBothSamples) return { state: 'na', cls: 'is-na', text: '不可比较' };
+      if (!resources.comparable) return { state: 'review', cls: 'is-review', text: '需复核（采样条件不一致）' };
+      if (!resources.memoryRelativeApplicable) return { state: 'zero-baseline', cls: 'is-review', text: '相对变化不适用（基线峰值为 0）' };
+      if (resources.memoryPeakAbnormal) return { state: 'abnormal', cls: 'is-alert', text: '超阈值' };
+      if (resources.rules.memoryPeakPct === 0) return { state: 'normal', cls: 'is-ok', text: '未正向增长' };
+      return { state: 'normal', cls: 'is-ok', text: '阈值内' };
+    }
+    if (!resources.hasBothSamples) return { state: 'na', cls: 'is-na', text: '不可比较' };
+    if (!resources.comparable) return { state: 'review', cls: 'is-review', text: '需复核（采样条件不一致）' };
+    if (resources.cpuAvgAbnormal || resources.cpuPeakAbnormal) {
+      return { state: 'abnormal', cls: 'is-alert', text: '超阈值' };
+    }
+    if (resources.rules.cpuAvgDeltaPp === 0 && resources.rules.cpuPeakDeltaPp === 0) {
+      return { state: 'normal', cls: 'is-ok', text: '未正向增长' };
+    }
+    return { state: 'normal', cls: 'is-ok', text: '阈值内' };
+  }
+
+  function makePeakButton(run, roleLabel, metric, disabled, reason) {
+    var metricLabel = metric === 'memory' ? '内存' : 'CPU';
+    var button = h('button', 'log-action-btn compare-peak-btn', roleLabel + ' ' + metricLabel + ' 峰值诊断');
+    button.type = 'button';
+    button.dataset.action = 'compare-peak';
+    button.dataset.runId = run.id;
+    button.dataset.role = roleLabel === '基线' ? 'baseline' : 'candidate';
+    button.dataset.metric = metric;
+    button.disabled = !!disabled;
+    button.setAttribute('aria-label', '在' + roleLabel + '运行 #' + run.index + '（' + run.title + '）打开' + metricLabel + '峰值诊断');
+    if (disabled && reason) button.title = reason;
+    return button;
+  }
+
+  function buildMetricRow(label, beforeText, afterText, deltaText, detailText, prefix, extra) {
+    var row = h('div', 'compare-metric-row');
+    row.dataset.testid = prefix + '-row';
+    var labelNode = h('span', 'compare-metric-label', label);
+    var values = h('div', 'compare-metric-values');
+    var before = h('span', 'compare-metric-before', beforeText);
+    before.dataset.testid = prefix + '-before';
+    var arrow = h('span', 'compare-metric-arrow', '→');
+    arrow.setAttribute('aria-hidden', 'true');
+    var after = h('span', 'compare-metric-after', afterText);
+    after.dataset.testid = prefix + '-after';
+    var delta = h('span', 'compare-metric-delta', deltaText);
+    delta.dataset.testid = prefix + '-delta';
+    values.append(before, arrow, after, delta);
+    if (extra) values.append(extra);
+    var detail = h('p', 'compare-metric-detail', detailText);
+    detail.dataset.testid = prefix + '-detail';
+    row.append(labelNode, values, detail);
+    return row;
+  }
+
+  function renderCompareResources(result) {
+    var comparison = result.comparison;
+    var resources = comparison.resources;
+    var baseRun = result.baselineRun;
+    var candRun = result.candidateRun;
+    dom.compareResourceCards.replaceChildren();
+    dom.compareResourceCards.append(resourceSamplingBanner(resources));
+
+    var baseMetrics = resources.metrics.baseline;
+    var candMetrics = resources.metrics.candidate;
+    var baseHas = baseMetrics.sampleCount > 0;
+    var candHas = candMetrics.sampleCount > 0;
+
+    var cpuFlag = compareMetricFlag(resources, 'cpu');
+    var cpuCard = h('article', 'compare-metric-card');
+    cpuCard.dataset.testid = 'compare-cpu-card';
+    cpuCard.dataset.flag = cpuFlag.state;
+    var cpuHead = h('div', 'compare-metric-card-head');
+    cpuHead.append(h('h3', '', 'CPU 使用率（均值 / 峰值）'));
+    var cpuFlagNode = h('span', 'metric-flag ' + cpuFlag.cls, cpuFlag.text);
+    cpuFlagNode.dataset.testid = 'compare-cpu-flag';
+    cpuHead.append(cpuFlagNode);
+    cpuCard.append(cpuHead);
+
+    function cpuDetail(baseVal, candVal, delta, key, abnormal) {
+      if (!resources.hasBothSamples || delta === null) return '缺少采样，不可比较';
+      var deltaText = formatPpDelta(delta);
+      if (!resources.comparable) return deltaText + ' · 采样条件不一致，仅展示差值，不作异常判定';
+      var threshold = key === 'cpuAvg' ? resources.rules.cpuAvgDeltaPp : resources.rules.cpuPeakDeltaPp;
+      if (threshold === 0) {
+        return deltaText + ' · 阈值 0：仅变化 >0 时命中 · ' +
+          (abnormal ? '正向增长，超过阈值' : '未正向增长（持平/下降），不触发');
+      }
+      return deltaText + ' · 阈值 ≥' + formatRuleValue(threshold) + ' pp · ' + (abnormal ? '超过阈值' : '阈值内');
+    }
+    cpuCard.append(buildMetricRow(
+      '均值',
+      formatPercentValue(baseMetrics.cpuAvg),
+      formatPercentValue(candMetrics.cpuAvg),
+      formatPpDelta(resources.cpuAvgDeltaPp),
+      cpuDetail(baseMetrics.cpuAvg, candMetrics.cpuAvg, resources.cpuAvgDeltaPp, 'cpuAvg', resources.cpuAvgAbnormal),
+      'compare-cpu-avg'
+    ));
+    cpuCard.append(buildMetricRow(
+      '峰值',
+      formatPercentValue(baseMetrics.cpuPeak),
+      formatPercentValue(candMetrics.cpuPeak),
+      formatPpDelta(resources.cpuPeakDeltaPp),
+      cpuDetail(baseMetrics.cpuPeak, candMetrics.cpuPeak, resources.cpuPeakDeltaPp, 'cpuPeak', resources.cpuPeakAbnormal),
+      'compare-cpu-peak'
+    ));
+    var cpuActions = h('div', 'compare-metric-actions');
+    cpuActions.append(
+      makePeakButton(baseRun, '基线', 'cpu', !baseHas, '该运行没有资源采样'),
+      makePeakButton(candRun, '候选', 'cpu', !candHas, '该运行没有资源采样')
+    );
+    cpuCard.append(cpuActions);
+    dom.compareResourceCards.append(cpuCard);
+
+    var memoryFlag = compareMetricFlag(resources, 'memory');
+    var memoryCard = h('article', 'compare-metric-card');
+    memoryCard.dataset.testid = 'compare-memory-card';
+    memoryCard.dataset.flag = memoryFlag.state;
+    var memHead = h('div', 'compare-metric-card-head');
+    memHead.append(h('h3', '', '内存峰值'));
+    var memFlagNode = h('span', 'metric-flag ' + memoryFlag.cls, memoryFlag.text);
+    memFlagNode.dataset.testid = 'compare-memory-flag';
+    memHead.append(memFlagNode);
+    memoryCard.append(memHead);
+    var relativeText = !resources.hasBothSamples
+      ? '—'
+      : (resources.memoryRelativeApplicable ? formatRelativePct(resources.memoryPeakDeltaPct) : '相对变化不适用（基线 0）');
+    var relativeNode = h('span', 'compare-metric-relative', relativeText);
+    relativeNode.dataset.testid = 'compare-memory-relative';
+    var memoryDetail;
+    if (!resources.hasBothSamples) {
+      memoryDetail = '缺少采样，不可比较';
+    } else {
+      var mbText = formatMemoryDelta(resources.memoryPeakDeltaMB) +
+        (resources.memoryRelativeApplicable ? '（' + relativeText + '）' : '');
+      if (!resources.comparable) {
+        memoryDetail = mbText + ' · 采样条件不一致，仅展示差值，不作异常判定';
+      } else if (!resources.memoryRelativeApplicable) {
+        memoryDetail = mbText + ' · 基线峰值为 0，相对变化不适用；不触发内存相对上升异常';
+      } else {
+        var memoryThreshold = resources.rules.memoryPeakPct;
+        if (memoryThreshold === 0) {
+          memoryDetail = mbText + ' · 阈值 0%：仅变化 >0 时命中 · ' +
+            (resources.memoryPeakAbnormal ? '正向增长，超过阈值' : '未正向增长（持平/下降），不触发');
+        } else {
+          memoryDetail = mbText + ' · 阈值 ≥' + formatRuleValue(memoryThreshold) + '% · ' +
+            (resources.memoryPeakAbnormal ? '超过阈值' : '阈值内');
+        }
+      }
+    }
+    memoryCard.append(buildMetricRow(
+      '峰值',
+      formatMemoryValue(baseMetrics.memoryPeak),
+      formatMemoryValue(candMetrics.memoryPeak),
+      formatMemoryDelta(resources.memoryPeakDeltaMB),
+      memoryDetail,
+      'compare-memory',
+      relativeNode
+    ));
+    var memoryActions = h('div', 'compare-metric-actions');
+    memoryActions.append(
+      makePeakButton(baseRun, '基线', 'memory', !baseHas, '该运行没有资源采样'),
+      makePeakButton(candRun, '候选', 'memory', !candHas, '该运行没有资源采样')
+    );
+    memoryCard.append(memoryActions);
+    dom.compareResourceCards.append(memoryCard);
+  }
+
+  function buildCompareTrendSvg(data, seriesDefs, options) {
+    var width = 440;
+    var height = 168;
+    var left = 50;
+    var right = 16;
+    var top = 16;
+    var bottom = 42;
+    var plotWidth = width - left - right;
+    var plotHeight = height - top - bottom;
+    var n = data.length;
+    var values = [];
+    seriesDefs.forEach(function (def) {
+      data.forEach(function (item) {
+        var value = def.getValue(item);
+        if (typeof value === 'number' && Number.isFinite(value)) values.push(value);
+      });
+    });
+    if (!values.length) return null;
+    var scale = options.scale;
+    if (!scale) {
+      var minValue = Math.min.apply(null, values);
+      var maxValue = Math.max.apply(null, values);
+      scale = computeScale(minValue, maxValue, 4, options.minStep || 50);
+    }
+    function xFor(index) {
+      if (n === 1) return left + plotWidth / 2;
+      return left + (index * plotWidth / (n - 1));
+    }
+    function yFor(value) {
+      return top + (1 - (value - scale.min) / (scale.max - scale.min)) * plotHeight;
+    }
+    var root = svgEl('svg', {
+      'class': 'compare-trend-svg',
+      'viewBox': '0 0 ' + width + ' ' + height,
+      'preserveAspectRatio': 'xMidYMid meet',
+      'role': 'group',
+      'data-testid': options.testid
+    });
+    var ariaParts = [];
+    data.forEach(function (item, index) {
+      var bits = [];
+      seriesDefs.forEach(function (def) {
+        var value = def.getValue(item);
+        bits.push(def.shortLabel + ' ' + (typeof value === 'number' && Number.isFinite(value) ? options.formatValue(value) : '无采样'));
+      });
+      ariaParts.push('#' + item.run.index + ' ' + item.run.title + '：' + bits.join('，'));
+    });
+    root.setAttribute('aria-label', options.title + '多次运行趋势。' + ariaParts.join('；'));
+
+    scale.ticks.forEach(function (tick) {
+      var y = yFor(tick);
+      root.append(svgEl('line', {
+        'class': 'chart-grid',
+        'x1': left, 'y1': y, 'x2': width - right, 'y2': y
+      }));
+      root.append(svgEl('text', {
+        'class': 'trend-axis-label', 'x': left - 6, 'y': y + 3.5, 'text-anchor': 'end'
+      }, options.formatTick(tick)));
+    });
+
+    seriesDefs.forEach(function (def) {
+      var segments = [];
+      var current = [];
+      data.forEach(function (item, index) {
+        var value = def.getValue(item);
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          current.push({ x: xFor(index), y: yFor(value), item: item, index: index, value: value });
+        } else if (current.length) {
+          segments.push(current);
+          current = [];
+        }
+      });
+      if (current.length) segments.push(current);
+      segments.forEach(function (segment) {
+        if (segment.length < 2) return;
+        var d = segment.map(function (point, index) {
+          return (index === 0 ? 'M' : 'L') + point.x.toFixed(2) + ' ' + point.y.toFixed(2);
+        }).join(' ');
+        root.append(svgEl('path', {
+          'class': 'compare-trend-line ' + def.className,
+          'd': d,
+          'fill': 'none'
+        }));
+      });
+      data.forEach(function (item, index) {
+        var value = def.getValue(item);
+        if (typeof value !== 'number' || !Number.isFinite(value)) return;
+        var circle = svgEl('circle', {
+          'class': 'compare-trend-point ' + def.className +
+            (item.run.id === state.compare.baselineId ? ' is-baseline' : '') +
+            (item.run.id === state.compare.candidateId ? ' is-candidate' : ''),
+          'cx': xFor(index).toFixed(2),
+          'cy': yFor(value).toFixed(2),
+          'r': '4',
+          'data-run-id': item.run.id,
+          'data-series': def.key,
+          'data-value': String(value)
+        });
+        circle.append(svgEl('title', {}, '#' + item.run.index + ' ' + item.run.title + ' · ' +
+          def.title + ' ' + options.formatValue(value) + ' · ' + item.run.sourceLabel + ' · ' + item.run.timeDisplay));
+        root.append(circle);
+      });
+    });
+
+    data.forEach(function (item, index) {
+      var x = xFor(index);
+      var role = compareRoleLabel(item.run.id);
+      var roleShort = role === '基线/候选' ? '基/候' : (role === '对比运行' ? '' : role);
+      root.append(svgEl('text', {
+        'class': 'trend-x-label', 'x': x, 'y': height - 26, 'text-anchor': 'middle'
+      }, '#' + item.run.index));
+      if (roleShort) {
+        root.append(svgEl('text', {
+          'class': 'trend-x-role', 'x': x, 'y': height - 11, 'text-anchor': 'middle'
+        }, roleShort));
+      }
+    });
+    return root;
+  }
+
+  function renderCompareRunsAndTrends(result) {
+    var runs = state.compare.runs;
+    var data = runs.map(function (run) {
+      return { run: run, metrics: core.getResourceMetrics(run.dataset.resources.samples) };
+    });
+    dom.compareRunList.replaceChildren();
+    data.forEach(function (item) {
+      var run = item.run;
+      var stats = core.summarizeDataset(run.dataset);
+      var role = compareRoleLabel(run.id);
+      var li = h('li', 'compare-run-item');
+      li.dataset.runId = run.id;
+      if (role.indexOf('基线') !== -1) li.classList.add('is-baseline');
+      if (role.indexOf('候选') !== -1) li.classList.add('is-candidate');
+      var top = h('div', 'compare-run-top');
+      top.append(h('span', 'compare-run-index', '#' + run.index));
+      if (role !== '对比运行') top.append(h('span', 'compare-run-role', role));
+      top.append(h('span', 'compare-run-origin', run.originKind === 'builtin' ? '内置' : '导入'));
+      if (state.viewer && state.viewer.kind === 'run' && state.viewer.runId === run.id) {
+        top.append(h('span', 'compare-run-viewing', '当前工作台'));
+      }
+      li.append(top);
+      li.append(h('p', 'compare-run-title', run.title));
+      li.append(h('p', 'compare-run-meta',
+        run.sourceLabel + ' · ' + run.timeDisplay + ' · ' + run.timeZone + ' · ' +
+        (run.originKind === 'builtin' ? '内置样例 ' : '文件 ') + run.fileName));
+      li.append(h('p', 'compare-run-stats',
+        '任务 ' + stats.tasksTotal + ' · 测试 ' + stats.testsTotal + ' · 日志 ' + stats.logsTotal +
+        ' · 采样 ' + item.metrics.sampleCount + ' 点' +
+        (item.metrics.sampleCount ? ' / ' + formatSpan(item.metrics) : '') +
+        ' · CPU 均值 ' + formatPercentValue(item.metrics.cpuAvg) + ' / 峰值 ' + formatPercentValue(item.metrics.cpuPeak) +
+        ' · 内存峰值 ' + formatMemoryValue(item.metrics.memoryPeak)));
+      dom.compareRunList.append(li);
+    });
+
+    dom.compareTrendCharts.replaceChildren();
+    var cpuSeries = [
+      { key: 'cpuAvg', title: 'CPU 均值', shortLabel: '均值', className: 'series-avg', getValue: function (item) { return item.metrics.cpuAvg; } },
+      { key: 'cpuPeak', title: 'CPU 峰值', shortLabel: '峰值', className: 'series-peak', getValue: function (item) { return item.metrics.cpuPeak; } }
+    ];
+    var cpuSvg = buildCompareTrendSvg(data, cpuSeries, {
+      title: 'CPU ',
+      testid: 'compare-trend-cpu-svg',
+      formatTick: function (value) { return core.formatNumber(value, 0) + '%'; },
+      formatValue: function (value) { return formatPercentValue(value); },
+      scale: { min: 0, max: 100, ticks: [0, 25, 50, 75, 100] }
+    });
+    var cpuCard = h('article', 'compare-trend-card');
+    cpuCard.dataset.testid = 'compare-trend-cpu';
+    var cpuHead = h('div', 'compare-trend-head');
+    cpuHead.append(h('h4', 'compare-trend-title', 'CPU 趋势（均值 / 峰值，%）'));
+    var cpuLegend = h('div', 'compare-trend-legend');
+    var legendAvg = h('span', 'trend-legend-item');
+    legendAvg.append(h('span', 'trend-legend-dot series-avg'), document.createTextNode('均值'));
+    var legendPeak = h('span', 'trend-legend-item');
+    legendPeak.append(h('span', 'trend-legend-dot series-peak'), document.createTextNode('峰值'));
+    cpuLegend.append(legendAvg, legendPeak);
+    cpuHead.append(cpuLegend);
+    cpuCard.append(cpuHead);
+    cpuCard.append(cpuSvg || h('p', 'compare-trend-empty', '暂无可用 CPU 采样趋势'));
+    dom.compareTrendCharts.append(cpuCard);
+
+    var memorySeries = [
+      { key: 'memoryPeak', title: '内存峰值', shortLabel: '峰值', className: 'series-memory', getValue: function (item) { return item.metrics.memoryPeak; } }
+    ];
+    var memorySvg = buildCompareTrendSvg(data, memorySeries, {
+      title: '内存 ',
+      testid: 'compare-trend-memory-svg',
+      formatTick: function (value) { return core.formatNumber(value, 0) + ' MB'; },
+      formatValue: function (value) { return formatMemoryValue(value); },
+      minStep: 50
+    });
+    var memoryCard = h('article', 'compare-trend-card');
+    memoryCard.dataset.testid = 'compare-trend-memory';
+    var memoryHead = h('div', 'compare-trend-head');
+    memoryHead.append(h('h4', 'compare-trend-title', '内存峰值趋势（MB）'));
+    var memoryLegend = h('div', 'compare-trend-legend');
+    var legendMemory = h('span', 'trend-legend-item');
+    legendMemory.append(h('span', 'trend-legend-dot series-memory'), document.createTextNode('内存峰值'));
+    memoryLegend.append(legendMemory);
+    memoryHead.append(memoryLegend);
+    memoryCard.append(memoryHead);
+    memoryCard.append(memorySvg || h('p', 'compare-trend-empty', '暂无可用内存采样趋势'));
+    dom.compareTrendCharts.append(memoryCard);
+
+    dom.compareTrendTableWrap.replaceChildren();
+    var table = h('table', 'compare-trend-table-el');
+    var thead = h('thead');
+    var headRow = h('tr');
+    ['运行', '来源', '生成时间（时区）', '采样', 'CPU 均值', 'CPU 峰值', '内存峰值'].forEach(function (label) {
+      headRow.append(h('th', '', label));
+    });
+    thead.append(headRow);
+    table.append(thead);
+    var tbody = h('tbody');
+    data.forEach(function (item) {
+      var run = item.run;
+      var tr = h('tr');
+      tr.dataset.runId = run.id;
+      var role = compareRoleLabel(run.id);
+      var roleSuffix = role !== '对比运行' && run.title.indexOf(role) === -1 ? '（' + role + '）' : '';
+      tr.append(
+        h('td', '', '#' + run.index + ' · ' + run.title + roleSuffix),
+        h('td', '', run.sourceLabel + ' · ' + (run.originKind === 'builtin' ? '内置' : run.fileName)),
+        h('td', '', run.timeDisplay + ' · ' + run.timeZone),
+        h('td', '', String(item.metrics.sampleCount) + (item.metrics.sampleCount ? ' 点 / ' + formatSpan(item.metrics) : ' 点')),
+        h('td', '', formatPercentValue(item.metrics.cpuAvg)),
+        h('td', '', formatPercentValue(item.metrics.cpuPeak)),
+        h('td', '', formatMemoryValue(item.metrics.memoryPeak))
+      );
+      tbody.append(tr);
+    });
+    table.append(tbody);
+    dom.compareTrendTableWrap.append(table);
+  }
+
+  function buildCompareSide(label, run, side, role) {
+    var wrap = h('div', 'compare-result-side side-' + role);
+    var head = h('span', 'compare-side-label', label + ' #' + run.index);
+    wrap.append(head);
+    if (!side) {
+      var missingLabel = role === 'baseline' ? '缺失' : '新增';
+      wrap.append(h('span', 'status-pill status-missing', missingLabel), h('span', 'compare-side-missing', '无此测试'));
+      return wrap;
+    }
+    wrap.append(statusPill(side.status, TEST_STATUS_LABELS));
+    var duration = formatTestSideDuration(side);
+    if (duration !== '—') wrap.append(h('span', 'compare-side-duration', duration));
+    if (side.status === 'failed') {
+      wrap.append(h('span', 'compare-side-log', '失败日志 ' + (side.logId || '—')));
+    }
+    return wrap;
+  }
+
+  function makeRunViewButton(run, row, role) {
+    var side = role === 'baseline' ? row.baseline : row.candidate;
+    var roleLabel = role === 'baseline' ? '基线' : '候选';
+    var failed = side && side.status === 'failed';
+    var label = roleLabel + (failed ? '失败日志' : '测试详情');
+    var button = h('button', 'log-action-btn compare-view-run-btn', label);
+    button.type = 'button';
+    button.dataset.action = 'compare-view-run';
+    button.dataset.runId = run.id;
+    button.dataset.role = role;
+    button.dataset.taskId = row.taskId;
+    button.dataset.testId = row.testId;
+    button.setAttribute('aria-label', '在' + roleLabel + '运行 #' + run.index + '（' + run.title + '）查看任务 ' +
+      row.taskId + ' 测试 ' + row.testId + (failed ? ' 的失败详情与日志' : ' 的测试详情'));
+    return button;
+  }
+
+  function durationThresholdText(rules) {
+    var pct = formatRuleValue(rules.durationSlowerPct);
+    var abs = formatRuleValue(rules.durationSlowerAbsMs);
+    if (rules.durationSlowerPct === 0 && rules.durationSlowerAbsMs === 0) {
+      return '达到阈值（阈值 0：仅正向增长 >0 命中，≥0% 且 ≥0 ms）';
+    }
+    if (rules.durationSlowerPct === 0) {
+      return '达到阈值（正向增长 >0，≥0% 且 ≥' + abs + ' ms）';
+    }
+    if (rules.durationSlowerAbsMs === 0) {
+      return '达到阈值（正向增长 >0，≥' + pct + '% 且 ≥0 ms）';
+    }
+    return '达到阈值（≥' + pct + '% 且 ≥' + abs + ' ms）';
+  }
+
+  function renderCompareResults(result) {
+    var comparison = result.comparison;
+    var counts = comparison.counts;
+    var filtered = result.filteredTests;
+    updateCompareCategoryLabels(counts);
+    dom.compareCategory.value = state.compare.filters.category;
+    dom.compareLine.value = state.compare.filters.line;
+    var summary = (filtered.length !== counts.total
+      ? '显示 ' + filtered.length + ' / ' + counts.total + ' 项 · '
+      : '共 ' + counts.total + ' 项 · ') +
+      '退化 ' + counts.regressions + '（新增失败 ' + counts.new_failed + ' · 明显变慢 ' + counts.slower + '）' +
+      ' · 持续失败 ' + counts.persistent_failed + ' · 恢复 ' + counts.recovered +
+      ' · 新增 ' + counts.added + ' · 缺失 ' + counts.missing +
+      ' · 不可比较 ' + counts.non_comparable + ' · 无显著变化 ' + counts.unchanged;
+    dom.compareResultSummary.textContent = summary;
+    dom.compareResultList.replaceChildren();
+    if (!filtered.length) {
+      dom.compareResultList.append(buildEmptyState(
+        '没有符合筛选条件的对比项',
+        '当前类别、线别与关键词组合没有匹配结果；可调整条件或重置对比筛选。',
+        { label: '重置对比筛选', action: 'compare-reset-filters' }
+      ));
+      return;
+    }
+    var list = h('ul', 'compare-result-ul');
+    filtered.forEach(function (row) {
+      var item = h('li', 'compare-result-item');
+      item.dataset.key = row.key;
+      item.dataset.category = row.category;
+      item.dataset.taskId = row.taskId;
+      item.dataset.testId = row.testId;
+      item.dataset.line = row.line;
+
+      var top = h('div', 'compare-result-top');
+      top.append(h('span', 'compare-badge cat-' + row.category, row.categoryLabel));
+      var chip = h('span', 'line-chip', row.sourceLine === row.line ? row.line : row.sourceLine);
+      if (row.sourceLine !== row.line) {
+        var alias = h('span', 'line-alias', '→' + row.line);
+        chip.append(alias);
+        chip.title = row.sourceLine + ' 归入 ' + row.line + ' 线';
+      } else {
+        chip.title = '线别 ' + row.line;
+      }
+      top.append(chip);
+      var taskPart = h('span', 'compare-result-task');
+      taskPart.append(h('strong', '', row.taskId), document.createTextNode(' ' + row.taskTitle));
+      var testPart = h('span', 'compare-result-test');
+      testPart.append(h('strong', '', row.testId), document.createTextNode(' ' + row.testName));
+      top.append(taskPart, testPart);
+      item.append(top);
+
+      var sides = h('div', 'compare-result-sides');
+      sides.append(buildCompareSide('基线', result.baselineRun, row.baseline, 'baseline'));
+      var arrow = h('span', 'compare-side-arrow', '→');
+      arrow.setAttribute('aria-hidden', 'true');
+      sides.append(arrow);
+      sides.append(buildCompareSide('候选', result.candidateRun, row.candidate, 'candidate'));
+      item.append(sides);
+
+      var deltaLine = h('div', 'compare-result-delta');
+      if (row.durationDeltaMs !== null) {
+        var beforeDuration = formatTestSideDuration(row.baseline);
+        var afterDuration = formatTestSideDuration(row.candidate);
+        var pctText = row.durationDeltaPct !== null
+          ? formatSignedNumber(row.durationDeltaPct, 1, '%')
+          : '相对变化不适用（基线 0 ms）';
+        var text = '耗时 ' + beforeDuration + ' → ' + afterDuration + ' · ' + formatSignedNumber(row.durationDeltaMs, 1, ' ms') +
+          '（' + pctText + '）';
+        if (row.category === 'slower') {
+          text += ' · ' + durationThresholdText(comparison.rules);
+        } else if (row.category === 'unchanged' && row.baseline && row.candidate &&
+          row.baseline.status === 'passed' && row.candidate.status === 'passed') {
+          if (comparison.rules.durationSlowerPct === 0 && comparison.rules.durationSlowerAbsMs === 0) {
+            text += ' · 阈值 0 下需正向增长，持平/下降不触发';
+          } else {
+            text += ' · 未达变慢阈值';
+          }
+        }
+        deltaLine.textContent = text;
+      } else if (!row.baseline || !row.candidate) {
+        deltaLine.textContent = '耗时增量：—（仅一侧存在，不计算）';
+      } else {
+        deltaLine.textContent = '耗时增量：—（基线/候选为跳过或运行中，不参与比较）';
+      }
+      item.append(deltaLine);
+      if (row.note) item.append(h('p', 'compare-result-note', row.note));
+
+      var actions = h('div', 'compare-result-actions');
+      if (row.baseline) actions.append(makeRunViewButton(result.baselineRun, row, 'baseline'));
+      if (row.candidate) actions.append(makeRunViewButton(result.candidateRun, row, 'candidate'));
+      item.append(actions);
+      list.append(item);
+    });
+    dom.compareResultList.append(list);
+  }
+
+  function renderCompareDynamic() {
+    var runs = state.compare.runs;
+    var result = state.compare.result;
+    var hasCompare = !!(result && result.baselineRun && result.candidateRun);
+    dom.compareBaseline.disabled = runs.length < 2;
+    dom.compareCandidate.disabled = runs.length < 2;
+    dom.compareSwapBtn.disabled = runs.length < 2;
+    dom.compareBaseline.value = state.compare.baselineId || '';
+    dom.compareCandidate.value = state.compare.candidateId || '';
+    dom.compareEmpty.hidden = hasCompare;
+    dom.compareContent.hidden = !hasCompare;
+    dom.compareCategory.disabled = !hasCompare;
+    dom.compareLine.disabled = !hasCompare;
+    dom.compareQuery.disabled = !hasCompare;
+    dom.compareResetFilters.disabled = !hasCompare;
+
+    if (!hasCompare) {
+      dom.compareOrientation.textContent = '—';
+      dom.compareConclusion.replaceChildren();
+      dom.compareResourceCards.replaceChildren();
+      dom.compareRunList.replaceChildren();
+      dom.compareTrendCharts.replaceChildren();
+      dom.compareTrendTableWrap.replaceChildren();
+      dom.compareResultList.replaceChildren();
+      dom.compareResultSummary.textContent = '—';
+      dom.compareResultScope.textContent = '—';
+      updateCompareCategoryLabels(null);
+      return;
+    }
+    var baselineRun = result.baselineRun;
+    var candidateRun = result.candidateRun;
+    var orientation;
+    if (baselineRun.id === candidateRun.id) {
+      orientation = '基线 #' + baselineRun.index + ' 与候选相同（所有差值应为 0，请勿据此判断回归）';
+    } else if (baselineRun.timeMs <= candidateRun.timeMs) {
+      orientation = '基线 #' + baselineRun.index + ' → 候选 #' + candidateRun.index + '（时间正序）';
+    } else {
+      orientation = '基线 #' + baselineRun.index + ' → 候选 #' + candidateRun.index + '（时间倒序 / 已交换）';
+    }
+    dom.compareOrientation.textContent = orientation;
+    renderCompareConclusion(result);
+    renderCompareResources(result);
+    renderCompareRunsAndTrends(result);
+    renderCompareResults(result);
+  }
+
+  function refreshCompareView() {
+    recomputeCompareResult();
+    renderCompareBanner();
+    renderCompareDynamic();
+  }
+
+  function applyCompareRunBatch(descriptors) {
+    var sorted = descriptors.slice().sort(function (a, b) {
+      if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+      return a.inputOrder - b.inputOrder;
+    });
+    sorted.forEach(function (run, index) {
+      run.id = 'run-' + (index + 1);
+      run.index = index + 1;
+    });
+    state.compare.runs = sorted;
+    state.compare.baselineId = sorted.length ? sorted[0].id : null;
+    state.compare.candidateId = sorted.length > 1 ? sorted[sorted.length - 1].id : (sorted[0] ? sorted[0].id : null);
+    state.compare.filters = defaultCompareFilters();
+    state.compare.rules = defaultCompareRules();
+    state.compare.result = null;
+    state.compare.notice = null;
+    detachViewerFromCompare();
+    recomputeCompareResult();
+    syncCompareControls();
+    renderCompareBanner();
+    renderCompareDynamic();
+    renderCompareNotice();
+  }
+
+  function restoreBuiltInCompareGroup(options) {
+    var opts = options || {};
+    state.compare.importSeq += 1;
+    if (!Array.isArray(window.W03_COMPARE_RUNS) || window.W03_COMPARE_RUNS.length < 2) {
+      setCompareNotice('error', '内置运行组不可用 · 当前对比保持不变',
+        [{ path: 'data', message: 'data/compare-runs.js 未加载或运行不足 2 份。' }], 1);
+      return false;
+    }
+    var descriptors = [];
+    var errors = [];
+    window.W03_COMPARE_RUNS.forEach(function (item, index) {
+      var validated = core.validateDataset(item && item.dataset);
+      if (!validated.ok) {
+        var first = validated.errors[0];
+        errors.push({
+          path: item && item.file ? item.file : '内置运行 ' + (index + 1),
+          message: '数据：' + (first ? first.message : '校验失败')
+        });
+        return;
+      }
+      descriptors.push(makeRunDescriptor(validated.dataset, item.file || ('内置运行 ' + (index + 1)), 'builtin', index));
+    });
+    if (errors.length) {
+      setCompareNotice('error', '内置运行组校验失败 · 当前对比保持不变', errors, errors.length);
+      return false;
+    }
+    applyCompareRunBatch(descriptors);
+    if (!opts.silent) {
+      var items = state.compare.runs.map(function (run) {
+        return '#' + run.index + ' ' + run.fileName + ' → ' + run.title + ' · ' + run.timeDisplay;
+      });
+      setCompareNotice('info', '已恢复内置合成运行组（' + state.compare.runs.length + ' 次运行，仅内存）', items, 0);
+      showToast('已恢复内置合成运行组（' + state.compare.runs.length + ' 次）');
+    }
+    if (opts.openView) {
+      setView('compare');
+      renderCompareDynamic();
+    }
+    return true;
+  }
+
+  function clearCompareGroup() {
+    state.compare.importSeq += 1;
+    state.compare.runs = [];
+    state.compare.baselineId = null;
+    state.compare.candidateId = null;
+    state.compare.filters = defaultCompareFilters();
+    state.compare.rules = defaultCompareRules();
+    state.compare.result = null;
+    state.compare.notice = null;
+    detachViewerFromCompare();
+    recomputeCompareResult();
+    syncCompareControls();
+    renderCompareBanner();
+    renderCompareDynamic();
+    setCompareNotice('info', '已清除对比运行组 · 当前工作台保持不变', [], 0);
+    showToast('已清除对比运行组');
+  }
+
+  async function handleCompareFileSelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    var seq = state.compare.importSeq + 1;
+    state.compare.importSeq = seq;
+    var metas = list.map(function (file) {
+      return { name: file.name, size: file.size };
+    });
+    var basic = core.validateRunBatchMetas(metas);
+    if (!basic.ok) {
+      if (seq === state.compare.importSeq) {
+        setCompareNotice('error', '运行导入失败 · 当前对比未被替换', basic.errors, basic.errorCount);
+      }
+      return;
+    }
+    var entries = [];
+    var readErrors = [];
+    for (var i = 0; i < list.length; i += 1) {
+      try {
+        var text = await list[i].text();
+        entries.push({ name: list[i].name, size: list[i].size, text: text });
+      } catch (error) {
+        readErrors.push({ path: list[i].name, message: '无法读取本地文件，请重试或检查文件权限。' });
+      }
+    }
+    if (seq !== state.compare.importSeq) return;
+    if (readErrors.length) {
+      setCompareNotice('error', '运行导入失败 · 当前对比未被替换', readErrors, readErrors.length);
+      return;
+    }
+    var parsed = core.parseRunBatch(entries);
+    if (seq !== state.compare.importSeq) return;
+    if (!parsed.ok) {
+      setCompareNotice('error', '运行导入失败 · 当前对比未被替换', parsed.errors, parsed.errorCount);
+      return;
+    }
+    var descriptors = parsed.entries.map(function (entry, index) {
+      return makeRunDescriptor(entry.dataset, entry.name, 'imported', index);
+    });
+    applyCompareRunBatch(descriptors);
+    var noticeItems = state.compare.runs.map(function (run) {
+      return '#' + run.index + ' ' + run.fileName + ' → ' + run.title + ' · ' + run.timeDisplay;
+    });
+    setCompareNotice('info', '已载入 ' + state.compare.runs.length + ' 份运行快照（仅内存，未替换当前工作台）', noticeItems, 0);
+    showToast('已载入 ' + state.compare.runs.length + ' 份运行快照（仅内存，不保存）');
+  }
+
+  function readCompareRulesFromInputs() {
+    var next = Object.assign({}, state.compare.rules);
+    var errors = [];
+    compareRuleInputs.forEach(function (item) {
+      var raw = item.el.value.trim();
+      if (raw === '') {
+        errors.push(item.label + '不能为空');
+        return;
+      }
+      var value = Number(raw);
+      if (!Number.isFinite(value) || value < item.min || value > item.max) {
+        errors.push(item.label + '需为 ' + item.min + '–' + item.max + ' 的数字');
+        return;
+      }
+      next[item.key] = value === 0 ? 0 : value;
+    });
+    if (errors.length) {
+      dom.compareRuleError.hidden = false;
+      dom.compareRuleError.textContent = '规则未更新：' + errors.join('；') + '。';
+      return false;
+    }
+    dom.compareRuleError.hidden = true;
+    dom.compareRuleError.textContent = '';
+    state.compare.rules = core.normalizeCompareRules(next);
+    refreshCompareView();
+    return true;
+  }
+
+  function resetCompareRules() {
+    state.compare.rules = defaultCompareRules();
+    syncCompareRuleInputs();
+    refreshCompareView();
+  }
+
+  function resetCompareFilters(focusResetButton) {
+    state.compare.filters = defaultCompareFilters();
+    syncCompareFilterControls();
+    refreshCompareView();
+    if (focusResetButton) dom.compareResetFilters.focus({ preventScroll: true });
+  }
+
+  function swapCompareRuns() {
+    if (!state.compare.baselineId || !state.compare.candidateId) return;
+    var previousBaseline = state.compare.baselineId;
+    state.compare.baselineId = state.compare.candidateId;
+    state.compare.candidateId = previousBaseline;
+    dom.compareBaseline.value = state.compare.baselineId;
+    dom.compareCandidate.value = state.compare.candidateId;
+    refreshCompareView();
+  }
+
+  function findTestItemNode(testId) {
+    var items = dom.taskDetail.querySelectorAll('.test-item');
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].dataset.testId === testId) return items[i];
+    }
+    return null;
+  }
+
+  function openRunFromCompare(runId, taskId, testId) {
+    var run = findCompareRun(runId);
+    if (!run) {
+      setCompareNotice('error', '无法打开运行 · 对比组已变化', [{ path: 'run', message: '未找到选中运行，请重新选择或恢复内置运行组。' }], 1);
+      return;
+    }
+    var dataset = cloneDataset(run.dataset);
+    var target = core.locateTestFailure(dataset, taskId, testId);
+    if (!target) {
+      setCompareNotice('error', '运行中未找到对应测试', [{ path: 'test', message: taskId + ' / ' + testId + ' 不存在于所选运行。' }], 1);
+      return;
+    }
+    var role = compareRoleLabel(run.id);
+    var viewerSuffix = run.title.indexOf(role) === -1 ? '（' + role + '）' : '';
+    var viewerLabel = '运行 #' + run.index + ' · ' + run.title + viewerSuffix;
+    adoptDataset(dataset, { viewer: { kind: 'run', label: viewerLabel, runId: run.id } });
+    state.selectedTaskId = taskId;
+    state.logScope = 'task';
+    state.focusedLogId = null;
+    var hasFailureLog = target.test.status === 'failed' && target.failure && target.log;
+    if (hasFailureLog) state.focusedLogId = target.log.id;
+    renderResults();
+    if (hasFailureLog) {
+      var logNode = logNodeById.get(target.log.id);
+      if (logNode) {
+        logNode.scrollIntoView({ block: 'center', inline: 'nearest' });
+        logNode.focus({ preventScroll: true });
+      }
+      showToast('已载入' + viewerLabel + '，定位 ' + taskId + ' / ' + testId + ' 的失败日志 ' + target.log.id);
+    } else {
+      var testNode = findTestItemNode(testId);
+      if (testNode) {
+        testNode.scrollIntoView({ block: 'center', inline: 'nearest' });
+        testNode.focus({ preventScroll: true });
+      }
+      showToast('已载入' + viewerLabel + '，查看 ' + taskId + ' / ' + testId + ' 的测试详情');
+    }
+  }
+
+  function openRunPeakDiagnosis(runId, metric) {
+    var run = findCompareRun(runId);
+    var normalizedMetric = metric === 'memory' ? 'memory' : 'cpu';
+    if (!run) {
+      setCompareNotice('error', '无法打开峰值诊断 · 对比组已变化', [{ path: 'run', message: '未找到选中运行，请重新选择或恢复内置运行组。' }], 1);
+      return;
+    }
+    var dataset = cloneDataset(run.dataset);
+    var peak = core.findResourcePeak(dataset.resources.samples, normalizedMetric);
+    if (!peak) {
+      setCompareNotice('error', '该运行没有可用资源采样', [{ path: 'run', message: run.title + ' 无法打开峰值诊断。' }], 1);
+      return;
+    }
+    var role = compareRoleLabel(run.id);
+    var viewerSuffix = run.title.indexOf(role) === -1 ? '（' + role + '）' : '';
+    var viewerLabel = '运行 #' + run.index + ' · ' + run.title + viewerSuffix;
+    adoptDataset(dataset, { viewer: { kind: 'run', label: viewerLabel, runId: run.id } });
+    setDiagnosisAnchorFromSample(peak.index, normalizedMetric === 'memory' ? 'peak-memory' : 'peak-cpu', true);
+    dom.diagnosisPanel.focus({ preventScroll: true });
+    showToast('已载入' + viewerLabel + '，打开' + (normalizedMetric === 'memory' ? '内存' : 'CPU') + '峰值诊断');
+  }
+
+  function updateCompareFilterResults() {
+    var result = recomputeCompareResult();
+    if (!result) {
+      refreshCompareView();
+      return;
+    }
+    renderCompareResults(result);
   }
 
   function bindEvents() {
@@ -1713,11 +3016,90 @@
       if (activateChartPoint(event)) event.preventDefault();
     });
 
+    dom.compareOpenBtn.addEventListener('click', function () {
+      if (state.view === 'compare') {
+        setView('workbench');
+      } else {
+        setView('compare');
+        refreshCompareView();
+      }
+    });
+    dom.compareBackBtn.addEventListener('click', function () {
+      setView('workbench');
+      dom.compareOpenBtn.focus({ preventScroll: true });
+    });
+    dom.compareBannerRestoreBtn.addEventListener('click', function () {
+      if (restoreBuiltInCompareGroup({ silent: false, openView: true })) {
+        dom.compareOpenBtn.focus({ preventScroll: true });
+      }
+    });
+    dom.compareImportBtn.addEventListener('click', function () {
+      dom.compareFileInput.click();
+    });
+    dom.compareFileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.compareFileInput.files || []);
+      dom.compareFileInput.value = '';
+      if (files.length) handleCompareFileSelection(files);
+    });
+    dom.compareRestoreBtn.addEventListener('click', function () {
+      restoreBuiltInCompareGroup({ silent: false });
+    });
+    dom.compareClearBtn.addEventListener('click', clearCompareGroup);
+    dom.compareNoticeDismiss.addEventListener('click', function () {
+      state.compare.notice = null;
+      renderCompareNotice();
+      dom.compareImportBtn.focus({ preventScroll: true });
+    });
+    dom.compareBaseline.addEventListener('change', function () {
+      var value = dom.compareBaseline.value;
+      if (!findCompareRun(value)) return;
+      state.compare.baselineId = value;
+      refreshCompareView();
+    });
+    dom.compareCandidate.addEventListener('change', function () {
+      var value = dom.compareCandidate.value;
+      if (!findCompareRun(value)) return;
+      state.compare.candidateId = value;
+      refreshCompareView();
+    });
+    dom.compareSwapBtn.addEventListener('click', swapCompareRuns);
+    compareRuleInputs.forEach(function (item) {
+      item.el.addEventListener('change', readCompareRulesFromInputs);
+    });
+    dom.compareRulesResetBtn.addEventListener('click', resetCompareRules);
+    dom.compareCategory.addEventListener('change', function () {
+      state.compare.filters = Object.assign({}, state.compare.filters, { category: dom.compareCategory.value });
+      updateCompareFilterResults();
+    });
+    dom.compareLine.addEventListener('change', function () {
+      state.compare.filters = Object.assign({}, state.compare.filters, { line: dom.compareLine.value });
+      updateCompareFilterResults();
+    });
+    dom.compareQuery.addEventListener('input', function () {
+      state.compare.filters = Object.assign({}, state.compare.filters, { query: dom.compareQuery.value });
+      updateCompareFilterResults();
+    });
+    dom.compareResetFilters.addEventListener('click', function () {
+      resetCompareFilters(false);
+    });
+
     document.addEventListener('click', function (event) {
       var target = event.target && event.target.closest ? event.target.closest('[data-action]') : null;
       if (!target) return;
       var action = target.dataset.action;
       var wasInDiagnosis = dom.diagnosisPanel.contains(target);
+      if (action === 'compare-view-run') {
+        openRunFromCompare(target.dataset.runId, target.dataset.taskId, target.dataset.testId);
+        return;
+      }
+      if (action === 'compare-peak') {
+        openRunPeakDiagnosis(target.dataset.runId, target.dataset.metric);
+        return;
+      }
+      if (action === 'compare-reset-filters') {
+        resetCompareFilters(true);
+        return;
+      }
       if (action === 'locate-log') {
         locateLog(target.dataset.taskId, target.dataset.failureId);
       } else if (action === 'clear-filters') {
@@ -1769,7 +3151,14 @@
       document.documentElement.dataset.appReady = 'true';
       return;
     }
-    adoptDataset(initial.dataset);
+    adoptDataset(initial.dataset, { viewer: { kind: 'embedded', label: '内置合成样例' } });
+    syncCompareControls();
+    var restoredCompare = restoreBuiltInCompareGroup({ silent: true });
+    if (!restoredCompare) {
+      syncCompareControls();
+      refreshCompareView();
+    }
+    setView('workbench');
     document.documentElement.dataset.appReady = 'true';
   }
 

@@ -1,0 +1,253 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "合成运行组 · 第 1 次（基线）",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T09:00:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "W03 合成对比运行组第 1 次（基线）；全部任务、测试、日志与资源均为合成数据。"
+  },
+  "tasks": [
+    {
+      "id": "A-E-R1",
+      "line": "E",
+      "title": "回声一致性回归",
+      "status": "passed",
+      "updatedAt": "2026-12-16T08:58:00Z",
+      "summary": "合成回声一致性与边界回归任务。",
+      "tags": [
+        "回声",
+        "回归"
+      ],
+      "tests": [
+        {
+          "id": "T-ECHO-01",
+          "name": "基线样本重放",
+          "status": "passed",
+          "durationMs": 300,
+          "summary": "基线样本重放一致（合成）。"
+        },
+        {
+          "id": "T-ECHO-02",
+          "name": "断句切换一致性",
+          "status": "passed",
+          "durationMs": 400,
+          "summary": "断句边界一致性检查通过。"
+        },
+        {
+          "id": "T-ECHO-03",
+          "name": "空输入兜底",
+          "status": "passed",
+          "durationMs": 80,
+          "summary": "空输入兜底通过。"
+        },
+        {
+          "id": "T-COMMON-01",
+          "name": "通用冒烟校验",
+          "status": "passed",
+          "durationMs": 50,
+          "summary": "通用冒烟校验通过（合成）。"
+        },
+        {
+          "id": "T-LEGACY-01",
+          "name": "旧版回声采样",
+          "status": "passed",
+          "durationMs": 90,
+          "summary": "旧版回声采样检查通过。"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "A-M-R2",
+      "line": "M",
+      "title": "记忆回放重建",
+      "status": "failed",
+      "updatedAt": "2026-12-16T08:58:00Z",
+      "summary": "合成记忆摘要回放与索引压缩任务。",
+      "tags": [
+        "记忆",
+        "回放"
+      ],
+      "tests": [
+        {
+          "id": "T-MEM-01",
+          "name": "时间窗切片",
+          "status": "passed",
+          "durationMs": 200,
+          "summary": "时间窗切片检查通过。"
+        },
+        {
+          "id": "T-MEM-02",
+          "name": "摘要去重回放",
+          "status": "failed",
+          "durationMs": 600,
+          "summary": "摘要去重回放失败。"
+        },
+        {
+          "id": "T-MEM-03",
+          "name": "索引压缩校验",
+          "status": "failed",
+          "durationMs": 300,
+          "summary": "索引压缩块边界校验失败。"
+        }
+      ],
+      "failures": [
+        {
+          "id": "F-MEM-02-R1",
+          "testId": "T-MEM-02",
+          "logId": "L-MEM-02-R1",
+          "location": "src/memory/dedupe.ts:34:7",
+          "reason": "摘要去重时间窗键不一致（合成运行 R1）。"
+        },
+        {
+          "id": "F-MEM-03-R1",
+          "testId": "T-MEM-03",
+          "logId": "L-MEM-03-R1",
+          "location": "src/memory/compact.ts:91:5",
+          "reason": "索引压缩块边界校验失败（合成运行 R1）。"
+        }
+      ]
+    },
+    {
+      "id": "R-R3",
+      "line": "R",
+      "title": "渲染材质缓存",
+      "status": "passed",
+      "updatedAt": "2026-12-16T08:58:00Z",
+      "summary": "合成材质预览缓存预热与冒烟任务。",
+      "tags": [
+        "材质",
+        "缓存"
+      ],
+      "tests": [
+        {
+          "id": "T-MAT-01",
+          "name": "简单冒烟",
+          "status": "passed",
+          "durationMs": 100,
+          "summary": "材质缓存冒烟通过。"
+        },
+        {
+          "id": "T-MAT-02",
+          "name": "材质预热",
+          "status": "running",
+          "durationMs": 0,
+          "summary": "材质预热进行中。"
+        },
+        {
+          "id": "T-COMMON-01",
+          "name": "通用冒烟校验",
+          "status": "passed",
+          "durationMs": 50,
+          "summary": "通用冒烟校验通过（合成）。"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "iOS-R0",
+      "line": "iOS",
+      "title": "旧版窄屏回归",
+      "status": "passed",
+      "updatedAt": "2026-12-16T08:58:00Z",
+      "summary": "旧版合成窄屏布局检查任务（后续运行已移除）。",
+      "tags": [
+        "窄屏",
+        "旧版"
+      ],
+      "tests": [
+        {
+          "id": "T-IOS-OLD",
+          "name": "旧版布局检查",
+          "status": "passed",
+          "durationMs": 75,
+          "summary": "旧版窄屏布局检查通过。"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-INFO-R1",
+      "taskId": "R-R3",
+      "testId": "T-MAT-01",
+      "at": "2026-12-16T08:30:00Z",
+      "level": "info",
+      "message": "材质缓存预热开始（合成运行 R1）。",
+      "location": "tests/material/cache.spec.ts:12:5"
+    },
+    {
+      "id": "L-MEM-02-R1",
+      "taskId": "A-M-R2",
+      "testId": "T-MEM-02",
+      "at": "2026-12-16T08:48:00Z",
+      "level": "error",
+      "message": "摘要去重失败：重复键不一致（合成运行 R1）。",
+      "location": "src/memory/dedupe.ts:34:7"
+    },
+    {
+      "id": "L-MEM-03-R1",
+      "taskId": "A-M-R2",
+      "testId": "T-MEM-03",
+      "at": "2026-12-16T08:50:00Z",
+      "level": "error",
+      "message": "索引压缩失败：块边界校验不一致（合成运行 R1）。",
+      "location": "src/memory/compact.ts:91:5"
+    },
+    {
+      "id": "L-WARN-R1",
+      "taskId": "A-E-R1",
+      "testId": null,
+      "at": "2026-12-16T08:54:30Z",
+      "level": "warn",
+      "message": "调度队列延迟轻微上升（合成运行 R1）。",
+      "location": "tests/emotion/echo.spec.ts:64:3"
+    }
+  ],
+  "resources": {
+    "samples": [
+      {
+        "at": "2026-12-16T08:25:00Z",
+        "cpuPct": 38,
+        "memoryMB": 1500
+      },
+      {
+        "at": "2026-12-16T08:30:00Z",
+        "cpuPct": 42,
+        "memoryMB": 1600
+      },
+      {
+        "at": "2026-12-16T08:35:00Z",
+        "cpuPct": 45,
+        "memoryMB": 1700
+      },
+      {
+        "at": "2026-12-16T08:40:00Z",
+        "cpuPct": 48,
+        "memoryMB": 1800
+      },
+      {
+        "at": "2026-12-16T08:45:00Z",
+        "cpuPct": 44,
+        "memoryMB": 1750
+      },
+      {
+        "at": "2026-12-16T08:50:00Z",
+        "cpuPct": 46,
+        "memoryMB": 1900
+      },
+      {
+        "at": "2026-12-16T08:55:00Z",
+        "cpuPct": 50,
+        "memoryMB": 1850
+      },
+      {
+        "at": "2026-12-16T09:00:00Z",
+        "cpuPct": 43,
+        "memoryMB": 1950
+      }
+    ]
+  }
+}

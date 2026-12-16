@@ -1,0 +1,131 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "边界候选 B",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T12:30:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "W03 边界合成候选：零基线、阈值恰好命中、采样乱序；全部为合成数据。"
+  },
+  "tasks": [
+    {
+      "id": "A-E-X1",
+      "line": "E",
+      "title": "同名任务",
+      "status": "failed",
+      "updatedAt": "2026-12-16T12:28:00Z",
+      "summary": "边界候选同名任务 A（归一化归入 A 线）。",
+      "tags": [
+        "边界"
+      ],
+      "tests": [
+        {
+          "id": "T-ZERO",
+          "name": "零基线耗时",
+          "status": "passed",
+          "durationMs": 100,
+          "summary": "候选耗时 100 ms，基线为 0。"
+        },
+        {
+          "id": "T-EDGE",
+          "name": "恰好命中阈值",
+          "status": "passed",
+          "durationMs": 300,
+          "summary": "相对 +20% 且绝对 +50 ms。"
+        },
+        {
+          "id": "T-DUP",
+          "name": "跨任务同测试 ID",
+          "status": "passed",
+          "durationMs": 110,
+          "summary": "A 任务中的 T-DUP 未变慢。"
+        },
+        {
+          "id": "T-NEW",
+          "name": "仅候选新增",
+          "status": "passed",
+          "durationMs": 70,
+          "summary": "仅候选新增的测试。"
+        },
+        {
+          "id": "T-SKIP",
+          "name": "跳过基线",
+          "status": "passed",
+          "durationMs": 90,
+          "summary": "基线跳过后候选通过，不可比较。"
+        },
+        {
+          "id": "T-BASE-FAIL",
+          "name": "基线失败后续恢复",
+          "status": "passed",
+          "durationMs": 180,
+          "summary": "候选恢复通过。"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "R-X2",
+      "line": "R",
+      "title": "同名任务",
+      "status": "failed",
+      "updatedAt": "2026-12-16T12:28:00Z",
+      "summary": "边界候选同名任务 R。",
+      "tags": [
+        "边界"
+      ],
+      "tests": [
+        {
+          "id": "T-DUP",
+          "name": "跨任务同测试 ID",
+          "status": "failed",
+          "durationMs": 120,
+          "summary": "R 任务中的 T-DUP 新增失败。"
+        }
+      ],
+      "failures": [
+        {
+          "id": "F-DUP-B",
+          "testId": "T-DUP",
+          "logId": "L-DUP-B",
+          "location": "src/edge.ts:20:5",
+          "reason": "R 任务同名测试 ID 新增失败（合成）。"
+        }
+      ]
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-DUP-B",
+      "taskId": "R-X2",
+      "testId": "T-DUP",
+      "at": "2026-12-16T12:20:00Z",
+      "level": "error",
+      "message": "跨任务同名测试 ID 候选失败日志。",
+      "location": "src/edge.ts:20:5"
+    },
+    {
+      "id": "L-EDGE-INFO-B",
+      "taskId": "A-E-X1",
+      "testId": null,
+      "at": "2026-12-16T12:22:00Z",
+      "level": "info",
+      "message": "边界候选运行信息。",
+      "location": null
+    }
+  ],
+  "resources": {
+    "samples": [
+      {
+        "at": "2026-12-16T12:25:00Z",
+        "cpuPct": 50,
+        "memoryMB": 100
+      },
+      {
+        "at": "2026-12-16T12:20:00Z",
+        "cpuPct": 0,
+        "memoryMB": 0
+      }
+    ]
+  }
+}

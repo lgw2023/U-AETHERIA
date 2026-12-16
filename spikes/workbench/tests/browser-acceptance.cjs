@@ -53,6 +53,26 @@ async function textOf(page, selector) {
   return text ? text.trim() : '';
 }
 
+async function innerTextOf(page, selector) {
+  const text = await page.locator(selector).first().innerText();
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+async function waitCompareNotice(page, title, includes) {
+  await page.waitForFunction(([expectedTitle, expectedText]) => {
+    const notice = document.querySelector('#compareNotice');
+    if (!notice || notice.hidden) return false;
+    const titleNode = document.querySelector('#compareNoticeTitle');
+    return titleNode.textContent === expectedTitle && notice.textContent.includes(expectedText);
+  }, [title, includes], { timeout: 8000 });
+}
+
+async function dismissCompareNotice(page) {
+  if (await page.locator('#compareNotice').isVisible()) {
+    await page.locator('#compareNoticeDismiss').click();
+  }
+}
+
 async function screenshot(page, name) {
   const filePath = path.join(EVIDENCE_DIR, name);
   await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
@@ -84,6 +104,27 @@ function normalizeUrl(url) {
 
 function loadSampleForMutation() {
   return JSON.parse(fs.readFileSync(SAMPLE_PATH, 'utf8'));
+}
+
+function loadFixture(rel) {
+  return JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+}
+
+function filePayload(rel, name) {
+  const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  return {
+    name: name || path.basename(rel),
+    mimeType: 'application/json',
+    buffer: Buffer.from(text, 'utf8')
+  };
+}
+
+function jsonPayload(name, value) {
+  return {
+    name,
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(value), 'utf8')
+  };
 }
 
 async function main() {
@@ -267,7 +308,7 @@ async function main() {
       assert.deepEqual(audit.duplicates, []);
       assert.equal(audit.unnamedButtons, 0);
       assert.equal(audit.unknownLabels, 0);
-      assert.deepEqual(audit.scripts, ['data/sample.js', 'assets/workbench-core.js', 'assets/app.js']);
+      assert.deepEqual(audit.scripts, ['data/sample.js', 'assets/workbench-core.js', 'data/compare-runs.js', 'assets/app.js']);
     });
 
     await screenshot(page, 'desktop-initial.png');
@@ -799,6 +840,759 @@ async function main() {
       await page.locator('#resetFilters').click();
     });
 
+    await check('W03 默认对比：打开即见退化结论、CPU/内存变化与 3 次趋势', async () => {
+      await page.reload();
+      await waitReady(page);
+      assert.equal(await page.locator('#compareBanner').isVisible(), true);
+      assert.equal(await page.locator('#comparePanel').isHidden(), true);
+      const banner = await innerTextOf(page, '#compareBannerSummary');
+      assert.match(banner, /基线 #1 → 候选 #3/);
+      assert.match(banner, /退化 2 项/);
+      assert.match(banner, /新增失败 1（A-E-R1\/T-ECHO-02）/);
+      assert.match(banner, /明显变慢 1（A-M-R2\/T-MEM-01）/);
+      assert.match(banner, /持续失败 1（A-M-R2\/T-MEM-03）/);
+      assert.match(banner, /恢复 1（A-M-R2\/T-MEM-02）/);
+      assert.match(banner, /CPU 均值 44\.5%→55\.1%（\+10\.6 pp，超阈值 ≥8 pp）/);
+      assert.match(banner, /CPU 峰值 50%→65%（\+15 pp，超阈值 ≥10 pp）/);
+      assert.match(banner, /内存峰值 1,950 MB→2,350 MB（\+400 MB，\+20\.5%，超阈值 ≥15%）/);
+      assert.match(banner, /当前工作台：内置合成样例/);
+      assert.equal(await page.locator('.task-item').count(), 9);
+      assert.equal(await textOf(page, '#taskCount'), '9 / 9 项');
+
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      assert.equal(await page.locator('#workbenchMain').isHidden(), true);
+      assert.equal(await textOf(page, '#compareOpenBtn'), '返回工作台');
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.match(await innerTextOf(page, '#compareOrientation'), /基线 #1 → 候选 #3（时间正序）/);
+      assert.match(await textOf(page, '#compareViewerContext'), /内置合成样例/);
+
+      const runTexts = await page.locator('.compare-run-item').evaluateAll((items) => items.map((item) => ({
+        id: item.dataset.runId,
+        text: item.innerText.replace(/\s+/g, ' ').trim()
+      })));
+      assert.deepEqual(runTexts.map((item) => item.id), ['run-1', 'run-2', 'run-3']);
+      assert.match(runTexts[0].text, /第 1 次（基线）/);
+      assert.match(runTexts[0].text, /2026-12-16 17:00:00 · Asia\/Shanghai/);
+      assert.match(runTexts[0].text, /合成样例 · 2026-12-16 17:00:00 · Asia\/Shanghai · 内置样例 samples\/runs\/run-1\.json/);
+      assert.match(runTexts[1].text, /第 2 次/);
+      assert.match(runTexts[1].text, /2026-12-16 17:45:00/);
+      assert.match(runTexts[2].text, /第 3 次（候选）/);
+      assert.match(runTexts[2].text, /2026-12-16 18:30:00/);
+
+      const conclusion = await innerTextOf(page, '#compareConclusion');
+      assert.match(conclusion, /发现 2 项退化（新增失败 1，明显变慢 1）/);
+      assert.match(conclusion, /新增失败 1：A-E-R1\/T-ECHO-02/);
+      assert.match(conclusion, /明显变慢 1：A-M-R2\/T-MEM-01/);
+      assert.match(conclusion, /持续失败 1：A-M-R2\/T-MEM-03/);
+      assert.match(conclusion, /恢复 1：A-M-R2\/T-MEM-02/);
+      assert.match(conclusion, /新增 2：A-E-R1\/T-ECHO-04、H-R4\/T-H-R4-01/);
+      assert.match(conclusion, /缺失 2：A-E-R1\/T-LEGACY-01、iOS-R0\/T-IOS-OLD/);
+      assert.match(conclusion, /不可比较 2：A-E-R1\/T-ECHO-03、R-R3\/T-MAT-02/);
+      assert.match(conclusion, /无显著变化 4/);
+
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '超阈值');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-flag"]'), '超阈值');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-before"]'), '44.5%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-after"]'), '55.1%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-delta"]'), '+10.6 pp');
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /阈值 ≥8 pp · 超过阈值/);
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-peak-before"]'), '50%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-peak-after"]'), '65%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-peak-delta"]'), '+15 pp');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-before"]'), '1,950 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-after"]'), '2,350 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-delta"]'), '+400 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-relative"]'), '+20.5%');
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /阈值 ≥15% · 超过阈值/);
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /基线 8 点 \/ 35 分，候选 8 点 \/ 35 分 · 样本点数、跨度与相对采样时刻一致，可作异常判定/);
+
+      assert.equal(await page.locator('.compare-trend-svg').count(), 2);
+      assert.equal(await page.locator('[data-testid="compare-trend-cpu-svg"] .compare-trend-point').count(), 6);
+      assert.equal(await page.locator('[data-testid="compare-trend-memory-svg"] .compare-trend-point').count(), 3);
+      await page.locator('.compare-trend-table summary').click();
+      const metricRows = await page.locator('.compare-trend-table-el tbody tr').evaluateAll((rows) => rows.map((row) => row.innerText.replace(/\s+/g, ' ').trim()));
+      assert.equal(metricRows.length, 3);
+      assert.match(metricRows[0], /#1 · 合成运行组 · 第 1 次（基线）.*2026-12-16 17:00:00 · Asia\/Shanghai.*8 点 \/ 35 分.*44\.5%.*50%.*1,950 MB/);
+      assert.match(metricRows[1], /#2 · 合成运行组 · 第 2 次.*8 点 \/ 35 分.*47\.4%.*56%.*2,120 MB/);
+      assert.match(metricRows[2], /#3 · 合成运行组 · 第 3 次（候选）.*8 点 \/ 35 分.*55\.1%.*65%.*2,350 MB/);
+
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      assert.match(await textOf(page, '#compareResultSummary'), /共 14 项 · 退化 2（新增失败 1 · 明显变慢 1） · 持续失败 1 · 恢复 1 · 新增 2 · 缺失 2 · 不可比较 2 · 无显著变化 4/);
+      assert.deepEqual(await page.locator('.compare-result-item').evaluateAll((items) => items.slice(0, 6).map((item) => item.dataset.category)), [
+        'new_failed', 'slower', 'persistent_failed', 'recovered', 'non_comparable', 'non_comparable'
+      ]);
+      const newFail = await innerTextOf(page, '.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-02"]');
+      assert.match(newFail, /新增失败/);
+      assert.match(newFail, /基线 #1 通过 400 ms/);
+      assert.match(newFail, /候选 #3 失败 460 ms 失败日志 L-ECHO-02-R3/);
+      assert.match(newFail, /\+60 ms（\+15%）/);
+      const slower = await innerTextOf(page, '.compare-result-item[data-task-id="A-M-R2"][data-test-id="T-MEM-01"]');
+      assert.match(slower, /明显变慢/);
+      assert.match(slower, /200 ms → 520 ms · \+320 ms（\+160%） · 达到阈值（≥20% 且 ≥50 ms）/);
+      const recovered = await innerTextOf(page, '.compare-result-item[data-task-id="A-M-R2"][data-test-id="T-MEM-02"]');
+      assert.match(recovered, /恢复/);
+      assert.match(recovered, /基线 #1 失败 600 ms 失败日志 L-MEM-02-R1/);
+      assert.match(recovered, /候选 #3 通过 580 ms/);
+      assert.match(recovered, /-20 ms（-3\.3%）/);
+      assert.equal(await page.locator('.compare-result-item[data-test-id="T-COMMON-01"]').count(), 2);
+      const commonTasks = await page.locator('.compare-result-item[data-test-id="T-COMMON-01"]').evaluateAll((items) => items.map((item) => item.dataset.taskId));
+      assert.deepEqual(commonTasks, ['A-E-R1', 'R-R3']);
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="H-R4"][data-test-id="T-H-R4-01"]'), /仅候选存在（新增任务）/);
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="iOS-R0"][data-test-id="T-IOS-OLD"]'), /仅基线存在（缺失任务）/);
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-03"]'), /不判为退化/);
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="R-R3"][data-test-id="T-MAT-02"]'), /不判为恢复或改善/);
+      assert.equal(/NaN|Infinity|undefined/.test(await innerTextOf(page, '#comparePanel')), false);
+      await screenshot(page, 'desktop-compare-default.png');
+    });
+
+    await check('W03 对比筛查与交换：类别/线别/关键词重置及键盘交换', async () => {
+      await page.locator('#compareCategory').selectOption('new_failed');
+      assert.equal(await page.locator('.compare-result-item').count(), 1);
+      assert.equal(await page.locator('.compare-result-item').getAttribute('data-task-id'), 'A-E-R1');
+      assert.equal(await page.locator('.compare-result-item').getAttribute('data-test-id'), 'T-ECHO-02');
+      assert.match(await textOf(page, '#compareResultSummary'), /显示 1 \/ 14 项/);
+      await page.locator('#compareCategory').selectOption('slower');
+      assert.equal(await page.locator('.compare-result-item').count(), 1);
+      assert.equal(await page.locator('.compare-result-item').getAttribute('data-test-id'), 'T-MEM-01');
+      await page.locator('#compareCategory').selectOption('all');
+      await page.locator('#compareLine').selectOption('R');
+      assert.equal(await page.locator('.compare-result-item').count(), 3);
+      assert.equal(await page.locator('.compare-result-item[data-line="R"]').count(), 3);
+      assert.match(await textOf(page, '#compareResultSummary'), /显示 3 \/ 14 项/);
+      await page.locator('#compareLine').selectOption('all');
+      await page.locator('#compareQuery').fill('T-COMMON-01');
+      await page.waitForFunction(() => document.querySelectorAll('.compare-result-item').length === 2);
+      assert.deepEqual(await page.locator('.compare-result-item').evaluateAll((items) => items.map((item) => item.dataset.taskId)), ['A-E-R1', 'R-R3']);
+      assert.match(await textOf(page, '#compareResultSummary'), /显示 2 \/ 14 项/);
+      await page.locator('#compareQuery').fill('完全不存在');
+      await page.waitForFunction(() => document.querySelectorAll('.compare-result-item').length === 0);
+      assert.equal(await textOf(page, '.compare-result-list .empty-title'), '没有符合筛选条件的对比项');
+      await page.locator('.compare-result-list [data-action="compare-reset-filters"]').click();
+      assert.equal(await page.locator('#compareCategory').inputValue(), 'all');
+      assert.equal(await page.locator('#compareLine').inputValue(), 'all');
+      assert.equal(await page.locator('#compareQuery').inputValue(), '');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'compareResetFilters');
+
+      await page.locator('#compareSwapBtn').focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-3');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-1');
+      assert.match(await innerTextOf(page, '#compareOrientation'), /基线 #3 → 候选 #1（时间倒序 \/ 已交换）/);
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 1（新增失败 1 · 明显变慢 0）/);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-02"]').getAttribute('data-category'), 'recovered');
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-M-R2"][data-test-id="T-MEM-02"]').getAttribute('data-category'), 'new_failed');
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-M-R2"][data-test-id="T-MEM-01"]').getAttribute('data-category'), 'unchanged');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-delta"]'), '-10.6 pp');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-delta"]'), '-400 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-relative"]'), '-17%');
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '阈值内');
+      const banner = await innerTextOf(page, '#compareBannerSummary');
+      assert.match(banner, /退化 1 项/);
+      assert.match(banner, /新增失败 1（A-M-R2\/T-MEM-02）/);
+      assert.match(banner, /恢复 1（A-E-R1\/T-ECHO-02）/);
+      assert.match(banner, /CPU 均值 55\.1%→44\.5%（-10\.6 pp，阈值内 <8 pp）/);
+      assert.match(banner, /内存峰值 2,350 MB→1,950 MB（-400 MB，-17%，阈值内 <15%）/);
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 2/);
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'abnormal');
+    });
+
+    await check('W03 可调规则：阈值变化、非法输入保护与恢复默认', async () => {
+      await page.locator('#ruleDurationPct').fill('200');
+      await page.locator('#ruleDurationPct').dispatchEvent('change');
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 1（新增失败 1 · 明显变慢 0）/);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-M-R2"][data-test-id="T-MEM-01"]').getAttribute('data-category'), 'unchanged');
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="A-M-R2"][data-test-id="T-MEM-01"]'), /未达变慢阈值/);
+
+      await page.locator('#ruleCpuAvg').fill('11');
+      await page.locator('#ruleCpuAvg').dispatchEvent('change');
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /阈值内/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-peak-detail"]'), /超过阈值/);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '超阈值');
+
+      await page.locator('#ruleMemoryPct').fill('25');
+      await page.locator('#ruleMemoryPct').dispatchEvent('change');
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /阈值内/);
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-flag"]'), '阈值内');
+
+      await page.locator('#ruleCpuAvg').fill('');
+      await page.locator('#ruleCpuAvg').dispatchEvent('change');
+      assert.equal(await page.locator('#compareRuleError').isVisible(), true);
+      assert.match(await textOf(page, '#compareRuleError'), /规则未更新：CPU 均值上升阈值不能为空/);
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /阈值内/);
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(/NaN|Infinity|undefined/.test(await innerTextOf(page, '#comparePanel')), false);
+
+      await page.locator('#compareRulesResetBtn').click();
+      assert.equal(await page.locator('#compareRuleError').isHidden(), true);
+      assert.deepEqual(await page.locator('.rule-input').evaluateAll((inputs) => inputs.map((input) => input.value)), ['20', '50', '8', '10', '15']);
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 2（新增失败 1 · 明显变慢 1）/);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'abnormal');
+    });
+
+    await check('W03 零阈值：输入 0 仅正向增长命中，持平/下降不触发且说明一致', async () => {
+      const caveat = await innerTextOf(page, '.compare-caveat');
+      assert.match(caveat, /规则阈值可为 0/);
+      assert.match(caveat, /必须实际正向增长（变化值 > 0）/);
+      assert.match(caveat, /持平与下降永不触发/);
+      assert.match(caveat, /阈值 0 表示任何正向增长均命中/);
+      assert.match(caveat, /不按界面显示精度取整/);
+      for (const selector of ['#ruleDurationPct', '#ruleDurationAbs', '#ruleCpuAvg', '#ruleCpuPeak', '#ruleMemoryPct']) {
+        await page.locator(selector).fill('0');
+        await page.locator(selector).dispatchEvent('change');
+      }
+      assert.equal(await page.locator('#compareRuleError').isHidden(), true);
+      assert.deepEqual(await page.locator('.rule-input').evaluateAll((inputs) => inputs.map((input) => input.value)), ['0', '0', '0', '0', '0']);
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 3（新增失败 1 · 明显变慢 2）/);
+      assert.match(await textOf(page, '#compareResultSummary'), /无显著变化 3/);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-01"]').getAttribute('data-category'), 'slower');
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-01"]'), /达到阈值（阈值 0：仅正向增长 >0 命中，≥0% 且 ≥0 ms）/);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-COMMON-01"]').getAttribute('data-category'), 'unchanged');
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-COMMON-01"]'), /阈值 0 下需正向增长，持平\/下降不触发/);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="R-R3"][data-test-id="T-MAT-01"]').getAttribute('data-category'), 'unchanged');
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '超阈值');
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /阈值 0：仅变化 >0 时命中 · 正向增长，超过阈值/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-peak-detail"]'), /阈值 0：仅变化 >0 时命中 · 正向增长，超过阈值/);
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /阈值 0%：仅变化 >0 时命中 · 正向增长，超过阈值/);
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /CPU 均值 44\.5%→55\.1%（\+10\.6 pp，超阈值：正向增长 >0）/);
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /内存峰值 1,950 MB→2,350 MB（\+400 MB，\+20\.5%，超阈值：正向增长 >0）/);
+
+      await page.locator('#compareCandidate').selectOption('run-1');
+      await page.waitForFunction(() => document.querySelector('#compareResultSummary').textContent.includes('共 12 项'));
+      assert.match(await textOf(page, '#compareResultSummary'), /共 12 项 · 退化 0（新增失败 0 · 明显变慢 0） · 持续失败 2 · 恢复 0 · 新增 0 · 缺失 0 · 不可比较 1 · 无显著变化 9/);
+      assert.equal(await page.locator('.compare-result-item[data-category="slower"]').count(), 0);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-01"]').getAttribute('data-category'), 'unchanged');
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '未正向增长');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-flag"]'), '未正向增长');
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /0 pp · 阈值 0：仅变化 >0 时命中 · 未正向增长（持平\/下降），不触发/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-peak-detail"]'), /0 pp · 阈值 0：仅变化 >0 时命中 · 未正向增长（持平\/下降），不触发/);
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /0 MB（0%） · 阈值 0%：仅变化 >0 时命中 · 未正向增长（持平\/下降），不触发/);
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /CPU 均值 44\.5%→44\.5%（0 pp，未正向增长：变化 ≤ 0）/);
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /内存峰值 1,950 MB→1,950 MB（0 MB，0%，未正向增长：变化 ≤ 0）/);
+
+      await page.locator('#compareCandidate').selectOption('run-3');
+      await page.waitForFunction(() => document.querySelectorAll('.compare-result-item').length === 14);
+      await page.locator('#compareSwapBtn').click();
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-3');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-1');
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 1（新增失败 1 · 明显变慢 0）/);
+      assert.equal(await page.locator('.compare-result-item[data-category="slower"]').count(), 0);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-01"]').getAttribute('data-category'), 'unchanged');
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-01"]'), /阈值 0 下需正向增长，持平\/下降不触发/);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '未正向增长');
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /未正向增长：变化 ≤ 0/);
+
+      await page.locator('#compareSwapBtn').click();
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      await page.locator('#compareRulesResetBtn').click();
+      assert.match(await textOf(page, '#compareResultSummary'), /共 14 项 · 退化 2（新增失败 1 · 明显变慢 1）/);
+      assert.deepEqual(await page.locator('.rule-input').evaluateAll((inputs) => inputs.map((input) => input.value)), ['20', '50', '8', '10', '15']);
+    });
+
+    await check('W03 数值稳健 UI：小数恰好命中阈值且明显低于不误报', async () => {
+      await page.reload();
+      await waitReady(page);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      const base = loadFixture('tests/fixtures/compare-edge-a.json');
+      const cand = loadFixture('tests/fixtures/compare-edge-b.json');
+      base.meta.title = '小数稳健基线';
+      base.meta.generatedAt = '2026-12-16T12:00:00Z';
+      base.resources.samples = [
+        { at: '2026-12-16T11:50:00Z', cpuPct: 24.3, memoryMB: 100.1 },
+        { at: '2026-12-16T11:55:00Z', cpuPct: 24.3, memoryMB: 100.1 }
+      ];
+      cand.meta.title = '小数稳健候选';
+      cand.meta.generatedAt = '2026-12-16T12:30:00Z';
+      cand.resources.samples = [
+        { at: '2026-12-16T12:20:00Z', cpuPct: 32.3, memoryMB: 115.115 },
+        { at: '2026-12-16T12:25:00Z', cpuPct: 32.3, memoryMB: 115.115 }
+      ];
+      base.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = 250.1;
+      cand.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = 300.12;
+      await page.locator('#compareFileInput').setInputFiles([
+        jsonPayload('decimal-base.json', base),
+        jsonPayload('decimal-cand.json', cand)
+      ]);
+      await waitCompareNotice(page, '已载入 2 份运行快照（仅内存，未替换当前工作台）', 'decimal-base.json');
+      for (const [selector, value] of [
+        ['#ruleCpuAvg', '8'], ['#ruleCpuPeak', '8'], ['#ruleMemoryPct', '15'],
+        ['#ruleDurationPct', '20'], ['#ruleDurationAbs', '50.02']
+      ]) {
+        await page.locator(selector).fill(value);
+        await page.locator(selector).dispatchEvent('change');
+      }
+      assert.equal(await page.locator('#compareRuleError').isHidden(), true);
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-delta"]'), '+8 pp');
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /阈值 ≥8 pp · 超过阈值/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-peak-detail"]'), /阈值 ≥8 pp · 超过阈值/);
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /阈值 ≥15% · 超过阈值/);
+      assert.equal(await textOf(page, '[data-testid="compare-memory-relative"]'), '+15%');
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'abnormal');
+      const decimalEdgeRow = await innerTextOf(page, '.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-EDGE"]');
+      assert.match(decimalEdgeRow, /明显变慢/);
+      assert.match(decimalEdgeRow, /达到阈值（≥20% 且 ≥50\.02 ms）/);
+
+      for (const [selector, value] of [
+        ['#ruleCpuAvg', '8.01'], ['#ruleCpuPeak', '8.01'], ['#ruleMemoryPct', '15.01'], ['#ruleDurationAbs', '50.03']
+      ]) {
+        await page.locator(selector).fill(value);
+        await page.locator(selector).dispatchEvent('change');
+      }
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /阈值内/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-peak-detail"]'), /阈值内/);
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /阈值内/);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'normal');
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-EDGE"]').getAttribute('data-category'), 'unchanged');
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-EDGE"]'), /未达变慢阈值/);
+
+      const base22 = loadFixture('tests/fixtures/compare-edge-a.json');
+      base22.meta.title = '小数 10pp 基线';
+      base22.meta.generatedAt = '2026-12-16T12:00:00Z';
+      base22.resources.samples = [
+        { at: '2026-12-16T11:50:00Z', cpuPct: 22.3, memoryMB: 100.1 },
+        { at: '2026-12-16T11:55:00Z', cpuPct: 22.3, memoryMB: 100.1 }
+      ];
+      await dismissCompareNotice(page);
+      await page.locator('#compareFileInput').setInputFiles([
+        jsonPayload('decimal-22-base.json', base22),
+        jsonPayload('decimal-22-cand.json', cand)
+      ]);
+      await waitCompareNotice(page, '已载入 2 份运行快照（仅内存，未替换当前工作台）', 'decimal-22-base.json');
+      await page.locator('#compareRulesResetBtn').click();
+      for (const [selector, value] of [
+        ['#ruleCpuAvg', '10'], ['#ruleCpuPeak', '10'], ['#ruleMemoryPct', '15'],
+        ['#ruleDurationPct', '20'], ['#ruleDurationAbs', '50.02']
+      ]) {
+        await page.locator(selector).fill(value);
+        await page.locator(selector).dispatchEvent('change');
+      }
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-delta"]'), '+10 pp');
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /阈值 ≥10 pp · 超过阈值/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-peak-detail"]'), /阈值 ≥10 pp · 超过阈值/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-flag"]'), /超阈值/);
+
+      await page.reload();
+      await waitReady(page);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+    });
+
+    await check('W03 回归结果打开对应运行：失败日志与详情无跨运行错配', async () => {
+      const openFromCompare = async (taskId, testId, role) => {
+        await page.locator(`.compare-result-item[data-task-id="${taskId}"][data-test-id="${testId}"] button[data-role="${role}"]`).click();
+        await page.waitForSelector('#workbenchMain:not([hidden])');
+        await page.waitForSelector('#comparePanel', { state: 'hidden' });
+      };
+      const returnToCompare = async () => {
+        await page.locator('#compareOpenBtn').click();
+        await page.waitForSelector('#comparePanel:not([hidden])');
+      };
+
+      await openFromCompare('A-M-R2', 'T-MEM-03', 'baseline');
+      assert.match(await textOf(page, '#compareViewerContext'), /运行 #1 · 合成运行组 · 第 1 次（基线）/);
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 1 次（基线）/);
+      assert.equal(await textOf(page, '#taskCount'), '4 / 4 项');
+      assert.equal(await page.locator('.task-item').count(), 4);
+      assert.equal(await textOf(page, '#detailIdBadge'), 'A-M-R2');
+      assert.equal(await page.locator('#logList .log-entry.is-focused').getAttribute('data-log-id'), 'L-MEM-03-R1');
+      assert.equal(await page.locator('#logList .log-entry').count(), 2);
+      assert.match(await innerTextOf(page, '#logList'), /合成运行 R1/);
+      assert.equal(/L-MEM-03-R3/.test(await innerTextOf(page, '#logList')), false);
+      assert.equal(await page.locator('.failure-card[data-failure-id="F-MEM-03-R1"]').count(), 1);
+      assert.match(await textOf(page, '.failure-card[data-failure-id="F-MEM-03-R1"] .failure-test-ref'), /L-MEM-03-R1/);
+      assert.equal(await page.locator('.task-item[data-task-id="iOS-R0"]').count(), 1);
+
+      await returnToCompare();
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+
+      await openFromCompare('A-M-R2', 'T-MEM-03', 'candidate');
+      assert.match(await textOf(page, '#compareViewerContext'), /运行 #3 · 合成运行组 · 第 3 次（候选）/);
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 3 次（候选）/);
+      assert.equal(await textOf(page, '#taskCount'), '4 / 4 项');
+      assert.equal(await page.locator('.task-item[data-task-id="H-R4"]').count(), 1);
+      assert.equal(await page.locator('.task-item[data-task-id="iOS-R0"]').count(), 0);
+      assert.equal(await page.locator('#logList .log-entry.is-focused').getAttribute('data-log-id'), 'L-MEM-03-R3');
+      assert.equal(/L-MEM-03-R1/.test(await innerTextOf(page, '#logList')), false);
+      assert.equal(await page.locator('.failure-card[data-failure-id="F-MEM-03-R3"]').count(), 1);
+      assert.match(await textOf(page, '.failure-card[data-failure-id="F-MEM-03-R3"] .failure-test-ref'), /L-MEM-03-R3/);
+
+      await returnToCompare();
+      await openFromCompare('A-M-R2', 'T-MEM-02', 'baseline');
+      assert.match(await textOf(page, '#compareViewerContext'), /运行 #1 · 合成运行组 · 第 1 次（基线）/);
+      assert.equal(await textOf(page, '#detailIdBadge'), 'A-M-R2');
+      assert.equal(await page.locator('#logList .log-entry.is-focused').getAttribute('data-log-id'), 'L-MEM-02-R1');
+      assert.equal(await page.locator('.failure-card[data-failure-id="F-MEM-02-R1"]').count(), 1);
+
+      await returnToCompare();
+      await openFromCompare('A-M-R2', 'T-MEM-02', 'candidate');
+      assert.match(await textOf(page, '#compareViewerContext'), /运行 #3 · 合成运行组 · 第 3 次（候选）/);
+      assert.equal(await page.locator('#logList .log-entry.is-focused').count(), 0);
+      assert.equal(await page.locator('.failure-card').count(), 1);
+      assert.equal(await page.locator('.failure-card[data-failure-id="F-MEM-02-R1"]').count(), 0);
+      const passedTest = await page.locator('#taskDetail .test-item[data-test-id="T-MEM-02"]').evaluate((node) => ({
+        status: node.dataset.status,
+        active: document.activeElement === node
+      }));
+      assert.equal(passedTest.status, 'passed');
+      assert.equal(passedTest.active, true);
+
+      await returnToCompare();
+      await openFromCompare('A-E-R1', 'T-ECHO-02', 'candidate');
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 3 次（候选）/);
+      assert.equal(await textOf(page, '#detailIdBadge'), 'A-E-R1');
+      assert.equal(await page.locator('#logList .log-entry.is-focused').getAttribute('data-log-id'), 'L-ECHO-02-R3');
+      assert.equal(await page.locator('.failure-card[data-failure-id="F-ECHO-02-R3"]').count(), 1);
+      assert.match(await textOf(page, '.failure-card[data-failure-id="F-ECHO-02-R3"] .failure-reason'), /合成运行 R3/);
+
+      await returnToCompare();
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+    });
+
+    await check('W03 峰值诊断：按所选运行打开对应 CPU/内存峰值，不混用采样', async () => {
+      await page.locator('[data-testid="compare-cpu-card"] button[data-action="compare-peak"][data-role="candidate"]').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      assert.equal(await page.locator('#comparePanel').isHidden(), true);
+      assert.match(await textOf(page, '#compareViewerContext'), /运行 #3 · 合成运行组 · 第 3 次（候选）/);
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 3 次（候选）/);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /来源：CPU 峰值/);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /锚点 2026-12-16 18:25:00/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 3 / 8 点');
+      const samplesText = await innerTextOf(page, '#diagnosisSamplesList');
+      assert.match(samplesText, /18:25:00/);
+      assert.match(samplesText, /65%/);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 1);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').getAttribute('data-log-id'), 'L-WARN-R3');
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'diagnosisPanel');
+
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      await page.locator('[data-testid="compare-memory-card"] button[data-action="compare-peak"][data-role="baseline"]').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      assert.match(await textOf(page, '#compareViewerContext'), /运行 #1 · 合成运行组 · 第 1 次（基线）/);
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 1 次（基线）/);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /来源：内存峰值/);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /锚点 2026-12-16 17:00:00/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 2 / 8 点');
+      const memorySamples = await innerTextOf(page, '#diagnosisSamplesList');
+      assert.match(memorySamples, /17:00:00/);
+      assert.match(memorySamples, /1,950 MB/);
+      assert.equal(/2,350 MB/.test(memorySamples), false);
+      assert.equal(await textOf(page, '#diagnosisLogList .diag-empty-title'), '窗口内无日志');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 0);
+
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+    });
+
+    await check('W03 多份导入：乱序排序、错误/重复/上限原子拒绝、边界样例与恢复', async () => {
+      await page.reload();
+      await waitReady(page);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('samples/runs/run-3.json'),
+        filePayload('samples/runs/run-1.json'),
+        filePayload('samples/runs/run-2.json')
+      ]);
+      await waitCompareNotice(page, '已载入 3 份运行快照（仅内存，未替换当前工作台）', '#1 run-1.json');
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      assert.deepEqual(await page.locator('.compare-run-item').evaluateAll((items) => items.map((item) => item.dataset.runId)), ['run-1', 'run-2', 'run-3']);
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      assert.match(await innerTextOf(page, '#compareNotice'), /#1 run-1\.json → 合成运行组 · 第 1 次（基线） · 2026-12-16 17:00:00/);
+      assert.match(await textOf(page, '#compareViewerContext'), /内置合成样例/);
+      assert.equal(await page.locator('.task-item').count(), 9);
+
+      const before = await page.locator('.compare-run-item').evaluateAll((items) => items.map((item) => item.innerText.replace(/\s+/g, ' ').trim()));
+      await dismissCompareNotice(page);
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('samples/runs/run-1.json'),
+        { name: 'corrupt.json', mimeType: 'application/json', buffer: Buffer.from('{ "schemaVersion": "1.0", ') }
+      ]);
+      await waitCompareNotice(page, '运行导入失败 · 当前对比未被替换', 'corrupt.json');
+      assert.match(await innerTextOf(page, '#compareNotice'), /JSON 解析失败/);
+      assert.deepEqual(await page.locator('.compare-run-item').evaluateAll((items) => items.map((item) => item.innerText.replace(/\s+/g, ' ').trim())), before);
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      await dismissCompareNotice(page);
+
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('samples/runs/run-1.json'),
+        filePayload('samples/runs/run-1.json', 'run-1-copy.json')
+      ]);
+      await waitCompareNotice(page, '运行导入失败 · 当前对比未被替换', 'run-1-copy.json');
+      assert.match(await innerTextOf(page, '#compareNotice'), /内容重复/);
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      await dismissCompareNotice(page);
+
+      const wrongVersion = loadFixture('samples/runs/run-1.json');
+      wrongVersion.schemaVersion = '2.0';
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('samples/runs/run-1.json'),
+        jsonPayload('v2.json', wrongVersion)
+      ]);
+      await waitCompareNotice(page, '运行导入失败 · 当前对比未被替换', 'v2.json');
+      assert.match(await innerTextOf(page, '#compareNotice'), /不支持的数据格式版本/);
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      await dismissCompareNotice(page);
+
+      await page.locator('#compareFileInput').setInputFiles(Array.from({ length: 7 }, (_, index) => jsonPayload(`r${index}.json`, {})));
+      await waitCompareNotice(page, '运行导入失败 · 当前对比未被替换', '最多选择 6 份');
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      await dismissCompareNotice(page);
+
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('samples/runs/run-1.json'),
+        { name: 'large.json', mimeType: 'application/json', buffer: Buffer.alloc(1048608, 0x20) }
+      ]);
+      await waitCompareNotice(page, '运行导入失败 · 当前对比未被替换', 'large.json');
+      assert.match(await innerTextOf(page, '#compareNotice'), /1 MiB/);
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      await dismissCompareNotice(page);
+
+      await page.locator('#compareFileInput').setInputFiles(Array.from({ length: 5 }, (_, index) => ({
+        name: `total-${index}.json`, mimeType: 'application/json', buffer: Buffer.alloc(900000, 0x20)
+      })));
+      await waitCompareNotice(page, '运行导入失败 · 当前对比未被替换', '总大小超过 4 MiB');
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      await dismissCompareNotice(page);
+
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('tests/fixtures/compare-edge-b.json'),
+        filePayload('tests/fixtures/compare-edge-a.json'),
+        filePayload('tests/fixtures/compare-edge-c.json')
+      ]);
+      await waitCompareNotice(page, '已载入 3 份运行快照（仅内存，未替换当前工作台）', 'compare-edge-c.json');
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      const edgeRuns = await page.locator('.compare-run-item').evaluateAll((items) => items.map((item) => item.innerText.replace(/\s+/g, ' ').trim()));
+      assert.match(edgeRuns[0], /#1.*边界基线 A/);
+      assert.match(edgeRuns[0], /2026-12-16 20:00:00/);
+      assert.match(edgeRuns[1], /边界候选 B/);
+      assert.match(edgeRuns[2], /边界空采样 C/);
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.equal(await page.locator('.compare-result-item').count(), 8);
+      assert.equal(await page.locator('.compare-result-item[data-category="missing"]').count(), 7);
+      assert.equal(await page.locator('.compare-result-item[data-category="added"]').count(), 1);
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 0（新增失败 0 · 明显变慢 0）/);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'na');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'na');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '不可比较');
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /不可比较（候选无采样）/);
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-before"]'), '0%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-after"]'), '—');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-delta"]'), '—');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-relative"]'), '—');
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"] button[data-action="compare-peak"][data-role="candidate"]').isDisabled(), true);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"] button[data-action="compare-peak"][data-role="baseline"]').isDisabled(), false);
+      assert.equal(await page.locator('.compare-trend-point').count(), 6);
+      assert.equal(/NaN|Infinity|undefined/.test(await innerTextOf(page, '#comparePanel')), false);
+      const trendRows = await page.locator('.compare-trend-table-el tbody tr').evaluateAll((rows) => rows.map((row) => row.textContent.replace(/\s+/g, ' ').trim()));
+      assert.match(trendRows[2], /0 点/);
+      assert.match(trendRows[2], /—/);
+
+      await page.locator('#compareCandidate').selectOption('run-2');
+      await page.waitForFunction(() => document.querySelectorAll('.compare-result-item').length === 8 &&
+        document.querySelector('#compareResultSummary').textContent.includes('退化 2'));
+      assert.match(await textOf(page, '#compareResultSummary'), /退化 2（新增失败 1 · 明显变慢 1） · 持续失败 0 · 恢复 1 · 新增 1 · 缺失 1 · 不可比较 1 · 无显著变化 2/);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'abnormal');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'zero-baseline');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-before"]'), '0%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-after"]'), '25%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-delta"]'), '+25 pp');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-peak-after"]'), '50%');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-peak-delta"]'), '+50 pp');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-before"]'), '0 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-after"]'), '100 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-delta"]'), '+100 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-relative"]'), '相对变化不适用（基线 0）');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-flag"]'), '相对变化不适用（基线峰值为 0）');
+      assert.match(await textOf(page, '[data-testid="compare-memory-detail"]'), /不触发内存相对上升异常/);
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /可作异常判定/);
+      assert.equal(await page.locator('.compare-result-item[data-test-id="T-DUP"]').count(), 2);
+      const dupA = await innerTextOf(page, '.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-DUP"]');
+      const dupR = await innerTextOf(page, '.compare-result-item[data-task-id="R-X2"][data-test-id="T-DUP"]');
+      assert.match(dupA, /同名任务/);
+      assert.match(dupA, /无显著变化/);
+      assert.match(dupR, /新增失败/);
+      assert.match(dupR, /候选失败日志/);
+      assert.match(dupR, /L-DUP-B/);
+      const zeroRow = await innerTextOf(page, '.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-ZERO"]');
+      assert.match(zeroRow, /无显著变化/);
+      assert.match(zeroRow, /基线 0 ms/);
+      const edgeRow = await innerTextOf(page, '.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-EDGE"]');
+      assert.match(edgeRow, /明显变慢/);
+      assert.match(edgeRow, /达到阈值（≥20% 且 ≥50 ms）/);
+      assert.match(await innerTextOf(page, '.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-SKIP"]'), /不判为恢复/);
+      const recoveredEdge = await innerTextOf(page, '.compare-result-item[data-task-id="A-E-X1"][data-test-id="T-BASE-FAIL"]');
+      assert.match(recoveredEdge, /恢复/);
+      assert.match(recoveredEdge, /L-BASE-FAIL-A/);
+      assert.equal(/NaN|Infinity|undefined/.test(await innerTextOf(page, '#comparePanel')), false);
+      await screenshot(page, 'desktop-compare-edge.png');
+
+      const mismatch = loadFixture('tests/fixtures/compare-edge-c.json');
+      mismatch.meta.title = '采样不一致候选 D';
+      mismatch.resources.samples = [
+        { at: '2026-12-16T12:40:00Z', cpuPct: 90, memoryMB: 1000 },
+        { at: '2026-12-16T12:45:00Z', cpuPct: 90, memoryMB: 9000 },
+        { at: '2026-12-16T12:55:00Z', cpuPct: 90, memoryMB: 1000 }
+      ];
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('tests/fixtures/compare-edge-a.json'),
+        jsonPayload('mismatch.json', mismatch)
+      ]);
+      await waitCompareNotice(page, '已载入 2 份运行快照（仅内存，未替换当前工作台）', 'mismatch.json');
+      assert.equal(await page.locator('.compare-run-item').count(), 2);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'review');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'review');
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-flag"]'), '需复核（采样条件不一致）');
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /样本点数不同（2 vs 3）/);
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /采样跨度不同/);
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /不作异常判定/);
+      assert.equal(await textOf(page, '[data-testid="compare-cpu-avg-delta"]'), '+90 pp');
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-detail"]'), /仅展示差值，不作异常判定/);
+      assert.equal(await textOf(page, '[data-testid="compare-memory-delta"]'), '+9,000 MB');
+      assert.equal(await textOf(page, '[data-testid="compare-memory-relative"]'), '相对变化不适用（基线 0）');
+      assert.equal(/超阈值/.test(await innerTextOf(page, '#compareResourceCards')), false);
+      assert.equal(/NaN|Infinity|undefined/.test(await innerTextOf(page, '#comparePanel')), false);
+
+      await page.locator('#compareRestoreBtn').click();
+      await page.waitForFunction(() => document.querySelectorAll('.compare-run-item').length === 3 &&
+        document.querySelector('#compareNoticeTitle').textContent.includes('已恢复内置合成运行组'));
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.deepEqual(await page.locator('.rule-input').evaluateAll((inputs) => inputs.map((input) => input.value)), ['20', '50', '8', '10', '15']);
+      assert.equal(await page.locator('#compareCategory').inputValue(), 'all');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+
+      await page.locator('#fileInput').setInputFiles(path.join(ROOT, 'samples', 'diagnosis-scenario.json'));
+      await page.waitForFunction(() => document.querySelector('#taskCount').textContent === '3 / 3 项');
+      assert.equal(await page.locator('#workbenchMain').isVisible(), true);
+      assert.equal(await page.locator('#comparePanel').isHidden(), true);
+      assert.match(await textOf(page, '#compareViewerContext'), /独立导入：diagnosis-scenario\.json/);
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /当前工作台：独立导入：diagnosis-scenario\.json/);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      assert.equal(await page.locator('.compare-run-item').count(), 3);
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      assert.match(await textOf(page, '#compareViewerContext'), /独立导入：diagnosis-scenario\.json/);
+    });
+
+    await check('W03 恶意输入：对比视图与运行详情仅纯文本展示且不执行', async () => {
+      await page.reload();
+      await waitReady(page);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('tests/fixtures/injection.json'),
+        filePayload('samples/diagnosis-scenario.json')
+      ]);
+      await waitCompareNotice(page, '已载入 2 份运行快照（仅内存，未替换当前工作台）', '注入样例');
+      assert.equal(await page.locator('.compare-run-item').count(), 2);
+      const panelText = await innerTextOf(page, '#comparePanel');
+      assert.match(panelText, /<img src=x onerror="window\.__w01Xss=3"> 任务标题/);
+      assert.match(panelText, /<b onmouseover="window\.__w01Xss=7">测试名<\/b>/);
+      assert.equal(await page.evaluate(() => window.__w01Xss), undefined);
+      assert.equal(await page.locator('#comparePanel img, #comparePanel b, #comparePanel iframe, #comparePanel script').count(), 0);
+      assert.equal(await page.locator('#comparePanel [onerror], #comparePanel [onmouseover]').count(), 0);
+      assert.equal(await page.locator('.compare-result-item[data-task-id="A-INJ-01"][data-test-id="T-INJ-01"]').count(), 1);
+      await page.locator('.compare-result-item[data-task-id="A-INJ-01"][data-test-id="T-INJ-01"] button[data-role="baseline"]').click();
+      await page.waitForSelector('#workbenchMain:not([hidden])');
+      assert.equal(await page.evaluate(() => window.__w01Xss), undefined);
+      assert.equal(await page.locator('#taskDetail img, #taskDetail b, #taskDetail script').count(), 0);
+      assert.match(await textOf(page, '#datasetNote'), /<script>window\.__w01Xss=2<\/script> 合成注入测试字段/);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      assert.equal(await page.evaluate(() => window.__w01Xss), undefined);
+      assert.equal(await page.locator('#comparePanel img, #comparePanel b, #comparePanel iframe, #comparePanel script').count(), 0);
+    });
+
+    await check('W03 清除、恢复与查看对象隔离：无残留旧对比且工作台快照独立', async () => {
+      await page.reload();
+      await waitReady(page);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      await page.locator('.compare-result-item[data-task-id="A-E-R1"][data-test-id="T-ECHO-01"] button[data-role="baseline"]').click();
+      await page.waitForSelector('#workbenchMain:not([hidden])');
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 1 次（基线）/);
+      assert.equal(await textOf(page, '#taskCount'), '4 / 4 项');
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      assert.match(await textOf(page, '#compareViewerContext'), /运行 #1 · 合成运行组 · 第 1 次（基线）/);
+
+      await page.locator('#compareCategory').selectOption('new_failed');
+      await page.locator('#ruleCpuAvg').fill('11');
+      await page.locator('#ruleCpuAvg').dispatchEvent('change');
+      await page.locator('#compareClearBtn').click();
+      await page.waitForFunction(() => !document.querySelector('#compareEmpty').hidden);
+      assert.equal(await page.locator('#compareEmpty').isVisible(), true);
+      assert.equal(await page.locator('#compareContent').isHidden(), true);
+      assert.match(await innerTextOf(page, '#compareEmpty'), /对比运行组为空/);
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /对比组为空 · 尚未载入运行快照/);
+      assert.equal(await page.locator('#compareBannerRestoreBtn').isVisible(), true);
+      assert.equal(await page.locator('#compareBaseline').isDisabled(), true);
+      assert.equal(await page.locator('#compareCandidate').isDisabled(), true);
+      assert.equal(await page.locator('#compareSwapBtn').isDisabled(), true);
+      assert.equal(await page.locator('.compare-run-item').count(), 0);
+      assert.equal(await page.locator('.compare-result-item').count(), 0);
+      assert.match(await textOf(page, '#compareNoticeTitle'), /已清除对比运行组 · 当前工作台保持不变/);
+      assert.match(await textOf(page, '#compareViewerContext'), /合成运行组 · 第 1 次（基线）（独立快照）/);
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 1 次（基线）/);
+      assert.equal(await textOf(page, '#taskCount'), '4 / 4 项');
+
+      await page.locator('#compareBannerRestoreBtn').click();
+      await page.waitForFunction(() => document.querySelectorAll('.compare-run-item').length === 3 &&
+        document.querySelector('#compareNoticeTitle').textContent.includes('已恢复内置合成运行组'));
+      assert.equal(await page.locator('#compareContent').isVisible(), true);
+      assert.equal(await page.locator('#compareBannerRestoreBtn').isHidden(), true);
+      assert.equal(await page.locator('#compareBaseline').inputValue(), 'run-1');
+      assert.equal(await page.locator('#compareCandidate').inputValue(), 'run-3');
+      assert.deepEqual(await page.locator('.rule-input').evaluateAll((inputs) => inputs.map((input) => input.value)), ['20', '50', '8', '10', '15']);
+      assert.equal(await page.locator('#compareCategory').inputValue(), 'all');
+      assert.equal(await page.locator('#compareQuery').inputValue(), '');
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      assert.match(await textOf(page, '#compareViewerContext'), /独立快照/);
+      assert.equal(await page.locator('#compareNoticeList li').count(), 3);
+      await page.locator('#compareBackBtn').click();
+      assert.equal(await page.locator('#workbenchMain').isVisible(), true);
+      assert.match(await textOf(page, '#datasetNote'), /^合成运行组 · 第 1 次（基线）/);
+      assert.equal(await textOf(page, '#taskCount'), '4 / 4 项');
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'compareOpenBtn');
+    });
+
     await check('本地导入脱敏回执：切换来源标识、重置筛选、保持只为内存读取', async () => {
       await page.reload();
       await waitReady(page);
@@ -1137,6 +1931,79 @@ async function main() {
       assert.equal(overflow.scrollWidth <= overflow.innerWidth + 1, true);
     });
 
+    await check('W03 窄屏对比：390px 无横向溢出、单列布局、规则与筛查可用', async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.reload();
+      await waitReady(page);
+      assert.equal(await page.locator('#compareBanner').isVisible(), true);
+      const initial = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        innerWidth: window.innerWidth
+      }));
+      assert.equal(initial.scrollWidth <= initial.innerWidth + 1, true, 'scrollWidth=' + initial.scrollWidth);
+      assert.equal(initial.bodyScrollWidth <= initial.innerWidth + 1, true, 'bodyScrollWidth=' + initial.bodyScrollWidth);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      const layout = await page.evaluate(() => {
+        const rect = (selector) => {
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+        };
+        const rects = (selector) => Array.from(document.querySelectorAll(selector)).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right };
+        });
+        return {
+          innerWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          bodyScrollWidth: document.body.scrollWidth,
+          panel: rect('#comparePanel'),
+          banner: rect('#compareBanner'),
+          runs: rects('.compare-run-item'),
+          resources: rects('.compare-metric-card'),
+          trends: rects('.compare-trend-card'),
+          results: rects('.compare-result-item'),
+          resultActions: rects('.compare-result-item .compare-result-actions'),
+          baselineSelect: rect('#compareBaseline'),
+          ruleInputs: rects('.rule-input'),
+          filterControls: rects('#compareCategory, #compareLine, #compareQuery')
+        };
+      });
+      assert.equal(layout.innerWidth, 390);
+      assert.equal(layout.scrollWidth <= layout.innerWidth + 1, true, 'scrollWidth=' + layout.scrollWidth);
+      assert.equal(layout.bodyScrollWidth <= layout.innerWidth + 1, true, 'bodyScrollWidth=' + layout.bodyScrollWidth);
+      assert.equal(layout.panel.x >= 0 && layout.panel.right <= layout.innerWidth + 1, true);
+      assert.equal(layout.banner.x >= 0 && layout.banner.right <= layout.innerWidth + 1, true);
+      assert.equal(layout.runs.length, 3);
+      assert.equal(layout.runs[1].y >= layout.runs[0].y + layout.runs[0].height - 1, true);
+      assert.equal(layout.runs[2].y >= layout.runs[1].y + layout.runs[1].height - 1, true);
+      assert.equal(layout.resources.length, 2);
+      assert.equal(layout.resources[1].y >= layout.resources[0].y + layout.resources[0].height - 1, true);
+      assert.equal(layout.trends.length, 2);
+      assert.equal(layout.trends[1].y >= layout.trends[0].y + layout.trends[0].height - 1, true);
+      assert.equal(layout.results.length, 14);
+      assert.equal(layout.results.every((box) => box.x >= 0 && box.right <= layout.innerWidth + 1), true);
+      assert.equal(layout.resultActions.every((box) => box.x >= 0 && box.right <= layout.innerWidth + 1), true);
+      assert.equal(layout.baselineSelect.width <= layout.panel.width, true);
+      assert.equal(layout.ruleInputs.length, 5);
+      assert.equal(layout.ruleInputs.every((box) => box.x >= 0 && box.right <= layout.innerWidth + 1), true);
+      assert.equal(layout.filterControls.every((box) => box.x >= 0 && box.right <= layout.innerWidth + 1), true);
+      assert.match(await innerTextOf(page, '#compareBannerSummary'), /退化 2 项/);
+      await page.locator('#compareCategory').selectOption('missing');
+      await page.waitForFunction(() => document.querySelectorAll('.compare-result-item').length === 2);
+      assert.deepEqual(await page.locator('.compare-result-item').evaluateAll((items) => items.map((item) => item.dataset.taskId)), ['A-E-R1', 'iOS-R0']);
+      await page.locator('#compareResetFilters').click();
+      assert.equal(await page.locator('.compare-result-item').count(), 14);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await screenshot(page, 'narrow-compare.png');
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      }));
+      assert.equal(overflow.scrollWidth <= overflow.innerWidth + 1, true);
+    });
+
     await check('离线与安全收尾：零网络请求、零外部尝试、零脚本错误、零 CSP 违规', async () => {
       const nonFileRequests = REQUESTS.filter((url) => !url.startsWith('file://'));
       assert.deepEqual(nonFileRequests, []);
@@ -1153,6 +2020,7 @@ async function main() {
         'file://<workbench>/assets/styles.css',
         'file://<workbench>/data/sample.js',
         'file://<workbench>/assets/workbench-core.js',
+        'file://<workbench>/data/compare-runs.js',
         'file://<workbench>/assets/app.js'
       ]) {
         assert.equal(uniqueFileRequests.includes(expected), true, '缺少本地资源请求记录 ' + expected);
@@ -1165,6 +2033,8 @@ async function main() {
       assert.match(cspMeta, /connect-src 'none'/);
       assert.match(cspMeta, /script-src 'self'/);
       assert.deepEqual(SCREENSHOTS.map((item) => item.file).sort(), [
+        'desktop-compare-default.png',
+        'desktop-compare-edge.png',
         'desktop-diagnosis-failure.png',
         'desktop-diagnosis-peak.png',
         'desktop-diagnosis-scenario.png',
@@ -1174,6 +2044,7 @@ async function main() {
         'desktop-filtered.png',
         'desktop-initial.png',
         'desktop-injection.png',
+        'narrow-compare.png',
         'narrow-diagnosis.png',
         'narrow-failure-located.png',
         'narrow-initial.png'

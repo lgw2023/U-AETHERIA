@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "边界空采样 C",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T13:00:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "W03 边界合成候选：无共同测试、无资源采样；全部为合成数据。"
+  },
+  "tasks": [
+    {
+      "id": "H-Y3",
+      "line": "H",
+      "title": "独有任务",
+      "status": "passed",
+      "updatedAt": "2026-12-16T12:58:00Z",
+      "summary": "边界 C 独有任务（无交集）。",
+      "tags": [
+        "边界"
+      ],
+      "tests": [
+        {
+          "id": "T-Y3",
+          "name": "独有测试",
+          "status": "passed",
+          "durationMs": 100,
+          "summary": "边界 C 独有测试。"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-Y3-INFO",
+      "taskId": "H-Y3",
+      "testId": null,
+      "at": "2026-12-16T12:50:00Z",
+      "level": "info",
+      "message": "边界空采样运行信息。",
+      "location": null
+    }
+  ],
+  "resources": {
+    "samples": []
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "边界基线 A",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T12:00:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "W03 边界合成基线：零基线、同名任务、跨任务重复测试 ID；全部为合成数据。"
+  },
+  "tasks": [
+    {
+      "id": "A-E-X1",
+      "line": "E",
+      "title": "同名任务",
+      "status": "failed",
+      "updatedAt": "2026-12-16T11:58:00Z",
+      "summary": "边界基线同名任务 A（归一化归入 A 线）。",
+      "tags": [
+        "边界"
+      ],
+      "tests": [
+        {
+          "id": "T-ZERO",
+          "name": "零基线耗时",
+          "status": "passed",
+          "durationMs": 0,
+          "summary": "基线耗时为 0 ms。"
+        },
+        {
+          "id": "T-EDGE",
+          "name": "恰好命中阈值",
+          "status": "passed",
+          "durationMs": 250,
+          "summary": "用于验证 20% 与 50 ms 恰好命中。"
+        },
+        {
+          "id": "T-DUP",
+          "name": "跨任务同测试 ID",
+          "status": "passed",
+          "durationMs": 100,
+          "summary": "A 任务中的 T-DUP。"
+        },
+        {
+          "id": "T-BASE-ONLY",
+          "name": "仅基线测试",
+          "status": "passed",
+          "durationMs": 100,
+          "summary": "仅基线存在的测试。"
+        },
+        {
+          "id": "T-SKIP",
+          "name": "跳过基线",
+          "status": "skipped",
+          "durationMs": 0,
+          "summary": "基线跳过该测试。"
+        },
+        {
+          "id": "T-BASE-FAIL",
+          "name": "基线失败后续恢复",
+          "status": "failed",
+          "durationMs": 200,
+          "summary": "基线失败，候选恢复。"
+        }
+      ],
+      "failures": [
+        {
+          "id": "F-BASE-FAIL-A",
+          "testId": "T-BASE-FAIL",
+          "logId": "L-BASE-FAIL-A",
+          "location": "src/edge.ts:10:2",
+          "reason": "边界基线失败（合成）。"
+        }
+      ]
+    },
+    {
+      "id": "R-X2",
+      "line": "R",
+      "title": "同名任务",
+      "status": "passed",
+      "updatedAt": "2026-12-16T11:58:00Z",
+      "summary": "边界基线同名任务 R。",
+      "tags": [
+        "边界"
+      ],
+      "tests": [
+        {
+          "id": "T-DUP",
+          "name": "跨任务同测试 ID",
+          "status": "passed",
+          "durationMs": 100,
+          "summary": "R 任务中的 T-DUP。"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-EDGE-INFO-A",
+      "taskId": "A-E-X1",
+      "testId": null,
+      "at": "2026-12-16T11:40:00Z",
+      "level": "info",
+      "message": "边界基线运行信息。",
+      "location": null
+    },
+    {
+      "id": "L-BASE-FAIL-A",
+      "taskId": "A-E-X1",
+      "testId": "T-BASE-FAIL",
+      "at": "2026-12-16T11:50:00Z",
+      "level": "error",
+      "message": "边界基线失败日志。",
+      "location": "src/edge.ts:10:2"
+    }
+  ],
+  "resources": {
+    "samples": [
+      {
+        "at": "2026-12-16T11:50:00Z",
+        "cpuPct": 0,
+        "memoryMB": 0
+      },
+      {
+        "at": "2026-12-16T11:55:00Z",
+        "cpuPct": 0,
+        "memoryMB": 0
+      }
+    ]
+  }
+}

@@ -15,18 +15,26 @@ function loadRuntime() {
   const context = vm.createContext({ TextEncoder, console });
   vm.runInContext(read('data/sample.js'), context, { filename: 'data/sample.js' });
   vm.runInContext(read('assets/workbench-core.js'), context, { filename: 'assets/workbench-core.js' });
+  const runsContext = vm.createContext({ console });
+  runsContext.window = {};
+  vm.runInContext(read('data/compare-runs.js'), runsContext, { filename: 'data/compare-runs.js' });
   return {
     core: context.WorkbenchCore,
-    embeddedSample: context.W01_SAMPLE_DATA
+    embeddedSample: context.W01_SAMPLE_DATA,
+    embeddedRuns: runsContext.window.W03_COMPARE_RUNS
   };
 }
 
-const { core, embeddedSample } = loadRuntime();
+const { core, embeddedSample, embeddedRuns } = loadRuntime();
 const sampleJson = JSON.parse(read('data/sample.json'));
 const redactedSample = JSON.parse(read('samples/redacted-receipt-sample.json'));
 const diagnosisScenario = JSON.parse(read('samples/diagnosis-scenario.json'));
 const timeEdgesFixture = JSON.parse(read('tests/fixtures/time-edges.json'));
 const injectionFixture = JSON.parse(read('tests/fixtures/injection.json'));
+const compareRunFiles = [1, 2, 3].map((n) => JSON.parse(read(`samples/runs/run-${n}.json`)));
+const compareEdgeA = JSON.parse(read('tests/fixtures/compare-edge-a.json'));
+const compareEdgeB = JSON.parse(read('tests/fixtures/compare-edge-b.json'));
+const compareEdgeC = JSON.parse(read('tests/fixtures/compare-edge-c.json'));
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -418,10 +426,10 @@ test('静态审计：CSP、本地脚本、无内联事件/外部链接', () => {
   assert.equal(/unsafe-inline|unsafe-eval/.test(csp), false);
 
   const scriptMatches = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
-  assert.equal(scriptMatches.length, 3);
+  assert.equal(scriptMatches.length, 4);
   assert.deepEqual(
     scriptMatches.map((match) => (match[1].match(/\bsrc="([^"]+)"/) || [])[1]),
-    ['data/sample.js', 'assets/workbench-core.js', 'assets/app.js']
+    ['data/sample.js', 'assets/workbench-core.js', 'data/compare-runs.js', 'assets/app.js']
   );
   for (const match of scriptMatches) {
     assert.equal(match[2].trim(), '', '脚本标签不得包含内联代码');
@@ -441,7 +449,13 @@ test('静态审计：CSS 与数据文件不引入远端资源或外部链接', (
   assert.equal(/@import\b/i.test(css), false);
   assert.equal(/\burl\s*\(/i.test(css), false);
   assert.equal(/https?:\/\//i.test(css), false);
-  for (const rel of ['data/sample.js', 'data/sample.json', 'samples/redacted-receipt-sample.json', 'samples/diagnosis-scenario.json', 'tests/fixtures/time-edges.json']) {
+  for (const rel of [
+    'data/sample.js', 'data/sample.json', 'data/compare-runs.js',
+    'samples/redacted-receipt-sample.json', 'samples/diagnosis-scenario.json',
+    'samples/runs/run-1.json', 'samples/runs/run-2.json', 'samples/runs/run-3.json',
+    'tests/fixtures/time-edges.json', 'tests/fixtures/compare-edge-a.json',
+    'tests/fixtures/compare-edge-b.json', 'tests/fixtures/compare-edge-c.json'
+  ]) {
     const source = read(rel);
     assert.equal(/https?:\/\//i.test(source), false, `${rel} 不应包含外部 URL`);
   }
@@ -812,4 +826,742 @@ test('W02 日志范围与失败反查辅助：global 不受筛选影响，failur
   assert.equal(failureWindow.samples.length, 3);
   assert.equal(failureWindow.nearest.deltaMs, 15000);
   assert.equal(core.formatRelativeTime(failureWindow.nearest.deltaMs), '晚 15 秒');
+});
+
+function validateFixture(raw) {
+  const result = core.validateDataset(clone(raw));
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  return result.dataset;
+}
+
+function assertNoBadNumbers(value, label) {
+  const seen = new Set();
+  function walk(node, path) {
+    if (node === null || node === undefined) return;
+    if (typeof node === 'number') {
+      assert.equal(Number.isFinite(node), true, `${label} ${path} 出现非有限数值 ${node}`);
+      return;
+    }
+    if (typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    for (const [key, child] of Object.entries(node)) walk(child, path + '.' + key);
+  }
+  walk(value, '$');
+}
+
+function runEntries(namesAndTexts) {
+  return namesAndTexts.map(([name, text]) => ({ name, size: Buffer.byteLength(text, 'utf8'), text }));
+}
+
+test('W03 样例与运行组：3 份合成运行可直接导入且内置同步', () => {
+  assert.equal(embeddedRuns.length, 3);
+  assert.deepEqual(plain(embeddedRuns.map((item) => item.file)), [
+    'samples/runs/run-1.json',
+    'samples/runs/run-2.json',
+    'samples/runs/run-3.json'
+  ]);
+  embeddedRuns.forEach((item, index) => {
+    assert.deepEqual(plain(item.dataset), compareRunFiles[index]);
+  });
+  const datasets = compareRunFiles.map((file) => validateFixture(file));
+  assert.deepEqual(datasets.map((dataset) => dataset.tasks.length), [4, 4, 4]);
+  assert.deepEqual(datasets.map((dataset) => core.summarizeDataset(dataset).testsTotal), [12, 11, 12]);
+  assert.deepEqual(datasets.map((dataset) => core.summarizeDataset(dataset).logsTotal), [4, 4, 4]);
+  const metrics = datasets.map((dataset) => core.getResourceMetrics(dataset.resources.samples));
+  assert.deepEqual(plain(metrics.map((item) => item.sampleCount)), [8, 8, 8]);
+  assert.deepEqual(plain(metrics.map((item) => item.spanMinutes)), [35, 35, 35]);
+  assert.deepEqual(plain(metrics.map((item) => item.cpuAvg)), [44.5, 47.375, 55.125]);
+  assert.deepEqual(plain(metrics.map((item) => item.cpuPeak)), [50, 56, 65]);
+  assert.deepEqual(plain(metrics.map((item) => item.memoryPeak)), [1950, 2120, 2350]);
+  assert.deepEqual(plain(metrics[0].relativeOffsetsMs), plain(metrics[2].relativeOffsetsMs));
+  datasets.forEach((dataset) => {
+    assert.equal(dataset.meta.source, 'synthetic');
+    assert.equal(dataset.meta.timezone, 'Asia/Shanghai');
+    assert.equal(core.summarizeDataset(dataset).tasksByStatus.failed === 0, false);
+  });
+
+  const resources = core.compareResourceRuns(datasets[0], datasets[2], core.DEFAULT_COMPARE_RULES);
+  assert.equal(resources.hasBothSamples, true);
+  assert.equal(resources.comparable, true);
+  assert.deepEqual(plain(resources.mismatchReasons), []);
+  assert.equal(resources.cpuAvgDeltaPp, 10.625);
+  assert.equal(resources.cpuPeakDeltaPp, 15);
+  assert.equal(resources.memoryPeakDeltaMB, 400);
+  assert.equal(resources.memoryPeakDeltaPct, (400 / 1950) * 100);
+  assert.deepEqual(plain({
+    cpuAvg: resources.cpuAvgAbnormal,
+    cpuPeak: resources.cpuPeakAbnormal,
+    memory: resources.memoryPeakAbnormal,
+    any: resources.anyAbnormal
+  }), { cpuAvg: true, cpuPeak: true, memory: true, any: true });
+});
+
+test('W03 默认对比：分类、对齐、失败日志与计数', () => {
+  const base = validateFixture(compareRunFiles[0]);
+  const mid = validateFixture(compareRunFiles[1]);
+  const cand = validateFixture(compareRunFiles[2]);
+  const comparison = core.compareDatasets(base, cand, core.DEFAULT_COMPARE_RULES);
+  assert.deepEqual(plain(comparison.counts), {
+    total: 14,
+    new_failed: 1,
+    persistent_failed: 1,
+    recovered: 1,
+    slower: 1,
+    unchanged: 4,
+    added: 2,
+    missing: 2,
+    non_comparable: 2,
+    regressions: 2
+  });
+  assert.deepEqual(plain(comparison.tests.map((row) => row.category)), [
+    'new_failed', 'slower', 'persistent_failed', 'recovered',
+    'non_comparable', 'non_comparable', 'added', 'added',
+    'missing', 'missing', 'unchanged', 'unchanged', 'unchanged', 'unchanged'
+  ]);
+  const byKey = Object.fromEntries(comparison.tests.map((row) => [row.taskId + '::' + row.testId, row]));
+  const newFail = byKey['A-E-R1::T-ECHO-02'];
+  assert.equal(newFail.category, 'new_failed');
+  assert.equal(newFail.baseline.status, 'passed');
+  assert.equal(newFail.candidate.status, 'failed');
+  assert.equal(newFail.candidate.logId, 'L-ECHO-02-R3');
+  assert.equal(newFail.baseline.logId, null);
+  assert.equal(newFail.durationDeltaMs, 60);
+  assert.equal(newFail.durationDeltaPct, 15);
+
+  const slower = byKey['A-M-R2::T-MEM-01'];
+  assert.equal(slower.category, 'slower');
+  assert.equal(slower.slower, true);
+  assert.equal(slower.baseline.durationMs, 200);
+  assert.equal(slower.candidate.durationMs, 520);
+  assert.equal(slower.durationDeltaMs, 320);
+  assert.equal(slower.durationDeltaPct, 160);
+
+  const recovered = byKey['A-M-R2::T-MEM-02'];
+  assert.equal(recovered.category, 'recovered');
+  assert.equal(recovered.baseline.logId, 'L-MEM-02-R1');
+  assert.equal(recovered.candidate.logId, null);
+  assert.equal(recovered.durationDeltaMs, -20);
+
+  const persistent = byKey['A-M-R2::T-MEM-03'];
+  assert.equal(persistent.category, 'persistent_failed');
+  assert.equal(persistent.baseline.logId, 'L-MEM-03-R1');
+  assert.equal(persistent.candidate.logId, 'L-MEM-03-R3');
+
+  assert.equal(byKey['A-E-R1::T-COMMON-01'].category, 'unchanged');
+  assert.equal(byKey['R-R3::T-COMMON-01'].category, 'unchanged');
+  assert.equal(comparison.tests.filter((row) => row.testId === 'T-COMMON-01').length, 2);
+
+  assert.equal(byKey['A-E-R1::T-ECHO-04'].category, 'added');
+  assert.equal(byKey['A-E-R1::T-ECHO-04'].presenceKind, 'test');
+  assert.match(byKey['A-E-R1::T-ECHO-04'].note, /新增测试/);
+  assert.equal(byKey['H-R4::T-H-R4-01'].category, 'added');
+  assert.equal(byKey['H-R4::T-H-R4-01'].presenceKind, 'task');
+  assert.match(byKey['H-R4::T-H-R4-01'].note, /新增任务/);
+  assert.equal(byKey['A-E-R1::T-LEGACY-01'].category, 'missing');
+  assert.equal(byKey['A-E-R1::T-LEGACY-01'].presenceKind, 'test');
+  assert.match(byKey['A-E-R1::T-LEGACY-01'].note, /缺失测试/);
+  assert.equal(byKey['iOS-R0::T-IOS-OLD'].category, 'missing');
+  assert.equal(byKey['iOS-R0::T-IOS-OLD'].presenceKind, 'task');
+  assert.match(byKey['iOS-R0::T-IOS-OLD'].note, /缺失任务/);
+
+  const skipped = byKey['A-E-R1::T-ECHO-03'];
+  assert.equal(skipped.category, 'non_comparable');
+  assert.equal(skipped.baseline.status, 'passed');
+  assert.equal(skipped.candidate.status, 'skipped');
+  assert.equal(skipped.durationDeltaMs, null);
+  assert.match(skipped.note, /不判为退化/);
+  const runningBase = byKey['R-R3::T-MAT-02'];
+  assert.equal(runningBase.category, 'non_comparable');
+  assert.equal(runningBase.baseline.status, 'running');
+  assert.match(runningBase.note, /不判为恢复或改善/);
+  assertNoBadNumbers(comparison, '默认对比');
+
+  const midComparison = core.compareDatasets(mid, cand, core.DEFAULT_COMPARE_RULES);
+  assert.deepEqual(plain(midComparison.counts), {
+    total: 12,
+    new_failed: 1,
+    persistent_failed: 1,
+    recovered: 1,
+    slower: 1,
+    unchanged: 6,
+    added: 1,
+    missing: 0,
+    non_comparable: 1,
+    regressions: 2
+  });
+  assert.equal(midComparison.resources.comparable, true);
+  assert.equal(midComparison.resources.cpuAvgDeltaPp, 7.75);
+  assert.equal(midComparison.resources.cpuPeakDeltaPp, 9);
+  assert.equal(midComparison.resources.memoryPeakDeltaMB, 230);
+  assert.equal(midComparison.resources.cpuAvgAbnormal, false);
+  assert.equal(midComparison.resources.cpuPeakAbnormal, false);
+  assert.equal(midComparison.resources.memoryPeakAbnormal, false);
+  assert.equal(midComparison.resources.anyAbnormal, false);
+
+  const swapped = core.compareDatasets(cand, mid, core.DEFAULT_COMPARE_RULES);
+  assert.deepEqual(plain(swapped.counts), {
+    total: 12,
+    new_failed: 1,
+    persistent_failed: 1,
+    recovered: 1,
+    slower: 0,
+    unchanged: 7,
+    added: 0,
+    missing: 1,
+    non_comparable: 1,
+    regressions: 1
+  });
+  assert.equal(swapped.tests.find((row) => row.taskId === 'A-E-R1' && row.testId === 'T-ECHO-02').category, 'recovered');
+  assert.equal(swapped.tests.find((row) => row.taskId === 'A-M-R2' && row.testId === 'T-MEM-02').category, 'new_failed');
+  assert.equal(swapped.tests.find((row) => row.taskId === 'A-M-R2' && row.testId === 'T-MEM-01').category, 'unchanged');
+  assert.equal(swapped.resources.cpuAvgDeltaPp, -7.75);
+  assert.equal(swapped.resources.cpuPeakDeltaPp, -9);
+  assert.equal(swapped.resources.memoryPeakDeltaMB, -230);
+  assert.equal(swapped.resources.anyAbnormal, false);
+  assertNoBadNumbers(swapped, '交换后');
+});
+
+test('W03 异常规则：阈值恰好命中、可调规则与零基线', () => {
+  const base = validDataset();
+  base.resources.samples = [
+    { at: '2026-12-16T06:30:00Z', cpuPct: 40, memoryMB: 1000 },
+    { at: '2026-12-16T06:35:00Z', cpuPct: 40, memoryMB: 1000 }
+  ];
+  const cand = clone(base);
+  cand.resources.samples = [
+    { at: '2026-12-16T06:50:00Z', cpuPct: 48, memoryMB: 1150 },
+    { at: '2026-12-16T06:55:00Z', cpuPct: 50, memoryMB: 1150 }
+  ];
+  const exact = core.compareResourceRuns(base, cand, {
+    durationSlowerPct: 20,
+    durationSlowerAbsMs: 50,
+    cpuAvgDeltaPp: 9,
+    cpuPeakDeltaPp: 10,
+    memoryPeakPct: 15
+  });
+  assert.equal(exact.comparable, true);
+  assert.equal(exact.cpuAvgDeltaPp, 9);
+  assert.equal(exact.cpuPeakDeltaPp, 10);
+  assert.equal(exact.memoryPeakDeltaMB, 150);
+  assert.equal(exact.memoryPeakDeltaPct, 15);
+  assert.deepEqual(plain([exact.cpuAvgAbnormal, exact.cpuPeakAbnormal, exact.memoryPeakAbnormal]), [true, true, true]);
+
+  const aboveAvg = core.compareResourceRuns(base, cand, { cpuAvgDeltaPp: 9.1 });
+  assert.equal(aboveAvg.cpuAvgAbnormal, false);
+  assert.equal(aboveAvg.cpuPeakAbnormal, true);
+  const abovePeak = core.compareResourceRuns(base, cand, { cpuPeakDeltaPp: 10.1 });
+  assert.equal(abovePeak.cpuPeakAbnormal, false);
+  const aboveMemory = core.compareResourceRuns(base, cand, { memoryPeakPct: 15.01 });
+  assert.equal(aboveMemory.memoryPeakAbnormal, false);
+
+  const justBelow = clone(cand);
+  justBelow.resources.samples.forEach((sample) => { sample.memoryMB = 1149.99; });
+  const below = core.compareResourceRuns(base, justBelow, core.DEFAULT_COMPARE_RULES);
+  assert.equal(below.memoryPeakDeltaMB, 149.99);
+  assert.equal(below.memoryPeakAbnormal, false);
+
+  const baseZeroMem = clone(base);
+  baseZeroMem.resources.samples.forEach((sample) => { sample.memoryMB = 0; });
+  const zeroMem = core.compareResourceRuns(baseZeroMem, cand, core.DEFAULT_COMPARE_RULES);
+  assert.equal(zeroMem.comparable, true);
+  assert.equal(zeroMem.memoryPeakDeltaMB, 1150);
+  assert.equal(zeroMem.memoryPeakDeltaPct, null);
+  assert.equal(zeroMem.memoryRelativeApplicable, false);
+  assert.equal(zeroMem.memoryPeakAbnormal, false);
+  assertNoBadNumbers(zeroMem, '零基线内存');
+  const zeroBoth = clone(baseZeroMem);
+  zeroBoth.resources.samples = clone(baseZeroMem.resources.samples).map((sample) => ({ ...sample, at: '2026-12-16T06:50:00Z' }));
+  const zeroBothRes = core.compareResourceRuns(baseZeroMem, zeroBoth, { memoryPeakPct: 0 });
+  assert.equal(zeroBothRes.memoryPeakDeltaMB, 0);
+  assert.equal(zeroBothRes.memoryPeakDeltaPct, null);
+  assert.equal(zeroBothRes.memoryPeakAbnormal, false);
+
+  assert.deepEqual(plain(core.normalizeCompareRules({
+    durationSlowerPct: '20', durationSlowerAbsMs: NaN, cpuAvgDeltaPp: -1, cpuPeakDeltaPp: 101, memoryPeakPct: 0
+  })), {
+    durationSlowerPct: 20,
+    durationSlowerAbsMs: 50,
+    cpuAvgDeltaPp: 8,
+    cpuPeakDeltaPp: 10,
+    memoryPeakPct: 0
+  });
+  assert.deepEqual(plain(core.normalizeCompareRules(null)), plain(core.DEFAULT_COMPARE_RULES));
+});
+
+test('W03 耗时与采样边界：阈值精确命中、零基线耗时、采样条件不一致与空样本', () => {
+  const edgeA = validateFixture(compareEdgeA);
+  const edgeB = validateFixture(compareEdgeB);
+  const edgeC = validateFixture(compareEdgeC);
+  const exactDuration = core.compareDatasets(edgeA, edgeB, core.DEFAULT_COMPARE_RULES);
+  const edgeRow = exactDuration.tests.find((row) => row.taskId === 'A-E-X1' && row.testId === 'T-EDGE');
+  assert.equal(edgeRow.category, 'slower');
+  assert.equal(edgeRow.durationDeltaMs, 50);
+  assert.equal(edgeRow.durationDeltaPct, 20);
+
+  const noSlowerPct = core.compareDatasets(edgeA, edgeB, { durationSlowerPct: 20.1 });
+  assert.equal(noSlowerPct.tests.find((row) => row.testId === 'T-EDGE').category, 'unchanged');
+  const noSlowerAbs = core.compareDatasets(edgeA, edgeB, { durationSlowerAbsMs: 50.1 });
+  assert.equal(noSlowerAbs.tests.find((row) => row.testId === 'T-EDGE').category, 'unchanged');
+  const belowEdge = clone(edgeB);
+  belowEdge.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = 299;
+  assert.equal(core.compareDatasets(edgeA, belowEdge, core.DEFAULT_COMPARE_RULES).tests
+    .find((row) => row.testId === 'T-EDGE').category, 'unchanged');
+
+  const zeroRow = exactDuration.tests.find((row) => row.taskId === 'A-E-X1' && row.testId === 'T-ZERO');
+  assert.equal(zeroRow.category, 'unchanged');
+  assert.equal(zeroRow.durationDeltaMs, 100);
+  assert.equal(zeroRow.durationDeltaPct, null);
+  assert.equal(zeroRow.slower, false);
+  assertNoBadNumbers(exactDuration, '边界对比');
+
+  const emptyCand = clone(edgeC);
+  assert.deepEqual(plain(core.compareResourceRuns(edgeA, emptyCand, core.DEFAULT_COMPARE_RULES).mismatchReasons), ['候选无采样']);
+  const emptyRes = core.compareResourceRuns(edgeA, emptyCand, core.DEFAULT_COMPARE_RULES);
+  assert.equal(emptyRes.hasBothSamples, false);
+  assert.equal(emptyRes.comparable, false);
+  assert.equal(emptyRes.cpuAvgDeltaPp, null);
+  assert.equal(emptyRes.cpuPeakDeltaPp, null);
+  assert.equal(emptyRes.memoryPeakDeltaMB, null);
+  assert.equal(emptyRes.memoryPeakDeltaPct, null);
+  assert.equal(emptyRes.anyAbnormal, false);
+  assert.equal(emptyRes.metrics.candidate.cpuAvg, null);
+  const bothEmpty = core.compareResourceRuns(edgeC, edgeC, core.DEFAULT_COMPARE_RULES);
+  assert.deepEqual(plain(bothEmpty.mismatchReasons), ['双方均无采样']);
+  assert.equal(bothEmpty.anyAbnormal, false);
+  assertNoBadNumbers(bothEmpty, '双方空样本');
+
+  const countMismatch = clone(edgeB);
+  countMismatch.resources.samples.push({ at: '2026-12-16T12:30:00Z', cpuPct: 90, memoryMB: 999 });
+  const countRes = core.compareResourceRuns(edgeA, countMismatch, {
+    cpuAvgDeltaPp: 0, cpuPeakDeltaPp: 0, memoryPeakPct: 0
+  });
+  assert.equal(countRes.comparable, false);
+  assert.match(countRes.mismatchReasons.join('；'), /样本点数不同/);
+  assert.equal(countRes.cpuAvgAbnormal, false);
+  assert.equal(countRes.cpuPeakAbnormal, false);
+  assert.equal(countRes.memoryPeakAbnormal, false);
+  assert.notEqual(countRes.cpuAvgDeltaPp, null);
+
+  const spanMismatch = clone(edgeB);
+  spanMismatch.resources.samples[1].at = '2026-12-16T12:30:00Z';
+  const spanRes = core.compareResourceRuns(edgeA, spanMismatch, { cpuAvgDeltaPp: 0, cpuPeakDeltaPp: 0, memoryPeakPct: 0 });
+  assert.equal(spanRes.comparable, false);
+  assert.match(spanRes.mismatchReasons.join('；'), /采样跨度不同/);
+  assert.equal(spanRes.anyAbnormal, false);
+
+  const offsetBase = clone(edgeA);
+  offsetBase.resources.samples = [
+    { at: '2026-12-16T11:50:00Z', cpuPct: 10, memoryMB: 100 },
+    { at: '2026-12-16T11:55:00Z', cpuPct: 10, memoryMB: 100 },
+    { at: '2026-12-16T12:00:00Z', cpuPct: 10, memoryMB: 100 }
+  ];
+  const offsetCand = clone(edgeB);
+  offsetCand.resources.samples = [
+    { at: '2026-12-16T12:20:00Z', cpuPct: 80, memoryMB: 900 },
+    { at: '2026-12-16T12:22:00Z', cpuPct: 80, memoryMB: 900 },
+    { at: '2026-12-16T12:30:00Z', cpuPct: 80, memoryMB: 900 }
+  ];
+  const offsetRes = core.compareResourceRuns(offsetBase, offsetCand, core.DEFAULT_COMPARE_RULES);
+  assert.equal(offsetRes.comparable, false);
+  assert.match(offsetRes.mismatchReasons.join('；'), /相对采样时刻不一致/);
+  assert.equal(offsetRes.anyAbnormal, false);
+  assert.equal(offsetRes.cpuAvgDeltaPp, 70);
+  assert.equal(offsetRes.memoryPeakDeltaMB, 800);
+});
+
+test('W03 对齐边界：同名任务、跨任务重复测试 ID、恢复/跳过/无交集', () => {
+  const edgeA = validateFixture(compareEdgeA);
+  const edgeB = validateFixture(compareEdgeB);
+  const edgeC = validateFixture(compareEdgeC);
+  const ab = core.compareDatasets(edgeA, edgeB, core.DEFAULT_COMPARE_RULES);
+  assert.deepEqual(plain(ab.counts), {
+    total: 8,
+    new_failed: 1,
+    persistent_failed: 0,
+    recovered: 1,
+    slower: 1,
+    unchanged: 2,
+    added: 1,
+    missing: 1,
+    non_comparable: 1,
+    regressions: 2
+  });
+  assert.equal(edgeA.tasks.filter((task) => task.title === '同名任务').length, 2);
+  const dupRows = ab.tests.filter((row) => row.testId === 'T-DUP');
+  assert.deepEqual(plain(dupRows.map((row) => [row.taskId, row.category]).sort()), [
+    ['A-E-X1', 'unchanged'],
+    ['R-X2', 'new_failed']
+  ]);
+  const dupFail = dupRows.find((row) => row.taskId === 'R-X2');
+  assert.equal(dupFail.baseline.status, 'passed');
+  assert.equal(dupFail.candidate.status, 'failed');
+  assert.equal(dupFail.candidate.failureId, 'F-DUP-B');
+  assert.equal(dupFail.candidate.logId, 'L-DUP-B');
+  assert.equal(dupFail.baseline.logId, null);
+  const dupPass = dupRows.find((row) => row.taskId === 'A-E-X1');
+  assert.equal(dupPass.durationDeltaMs, 10);
+  assert.equal(dupPass.durationDeltaPct, 10);
+
+  const skipRow = ab.tests.find((row) => row.taskId === 'A-E-X1' && row.testId === 'T-SKIP');
+  assert.equal(skipRow.category, 'non_comparable');
+  assert.equal(skipRow.baseline.status, 'skipped');
+  assert.equal(skipRow.candidate.status, 'passed');
+  assert.match(skipRow.note, /不判为恢复/);
+  const recovered = ab.tests.find((row) => row.taskId === 'A-E-X1' && row.testId === 'T-BASE-FAIL');
+  assert.equal(recovered.category, 'recovered');
+  assert.equal(recovered.baseline.logId, 'L-BASE-FAIL-A');
+  assert.equal(recovered.candidate.logId, null);
+
+  const ac = core.compareDatasets(edgeA, edgeC, core.DEFAULT_COMPARE_RULES);
+  assert.deepEqual(plain(ac.counts), {
+    total: 8,
+    new_failed: 0,
+    persistent_failed: 0,
+    recovered: 0,
+    slower: 0,
+    unchanged: 0,
+    added: 1,
+    missing: 7,
+    non_comparable: 0,
+    regressions: 0
+  });
+  assert.equal(ac.tests.every((row) => row.presence !== 'both'), true);
+  assert.equal(ac.tests.every((row) => row.category === 'added' || row.category === 'missing'), true);
+  assert.equal(ac.resources.hasBothSamples, false);
+  assert.equal(ac.resources.comparable, false);
+  assert.equal(ac.resources.metrics.candidate.sampleCount, 0);
+  assert.equal(ac.resources.metrics.candidate.memoryPeak, null);
+  assert.equal(ac.resources.anyAbnormal, false);
+  assertNoBadNumbers(ac, '无交集对比');
+
+  const run1 = validateFixture(compareRunFiles[0]);
+  const run3 = validateFixture(compareRunFiles[2]);
+  assert.equal(core.locateTestFailure(run1, 'A-M-R2', 'T-MEM-02').failure.id, 'F-MEM-02-R1');
+  assert.equal(core.locateTestFailure(run1, 'A-M-R2', 'T-MEM-02').log.id, 'L-MEM-02-R1');
+  assert.equal(core.locateTestFailure(run1, 'A-E-R1', 'T-ECHO-02').failure, null);
+  assert.equal(core.locateTestFailure(run3, 'A-E-R1', 'T-ECHO-02').failure.id, 'F-ECHO-02-R3');
+  assert.equal(core.locateTestFailure(run3, 'A-E-R1', 'T-ECHO-02').log.id, 'L-ECHO-02-R3');
+  assert.equal(core.locateTestFailure(run3, 'A-M-R2', 'T-MEM-02').failure, null);
+  assert.equal(core.locateTestFailure(edgeB, 'R-X2', 'T-DUP').log.id, 'L-DUP-B');
+  assert.equal(core.locateTestFailure(edgeB, 'A-E-X1', 'T-DUP').failure, null);
+  assert.equal(core.locateTestFailure(edgeB, 'A-E-X1', 'T-DUP').log, null);
+  assert.equal(core.locateTestFailure(edgeA, 'NO-SUCH-TASK', 'T-DUP'), null);
+  assert.equal(core.locateTestFailure(edgeA, 'A-E-X1', 'NO-SUCH-TEST'), null);
+});
+
+test('W03 筛查定位与规则筛选：类别、线别、关键词与重置语义', () => {
+  const base = validateFixture(compareRunFiles[0]);
+  const cand = validateFixture(compareRunFiles[2]);
+  const tests = core.compareDatasets(base, cand, core.DEFAULT_COMPARE_RULES).tests;
+  assert.equal(core.filterCompareResults(tests, { category: 'all', line: 'all', query: '' }).length, 14);
+  assert.deepEqual(plain(core.filterCompareResults(tests, { category: 'new_failed' }).map((row) => row.taskId + '/' + row.testId)), ['A-E-R1/T-ECHO-02']);
+  assert.deepEqual(plain(core.filterCompareResults(tests, { category: 'slower' }).map((row) => row.testId)), ['T-MEM-01']);
+  assert.equal(core.filterCompareResults(tests, { category: 'recovered' }).length, 1);
+  assert.equal(core.filterCompareResults(tests, { category: 'added' }).length, 2);
+  assert.equal(core.filterCompareResults(tests, { category: 'missing' }).length, 2);
+  assert.equal(core.filterCompareResults(tests, { category: 'non_comparable' }).length, 2);
+  assert.equal(core.filterCompareResults(tests, { category: 'unchanged' }).length, 4);
+  assert.equal(core.filterCompareResults(tests, { line: 'A' }).length, 9);
+  assert.equal(core.filterCompareResults(tests, { line: 'R' }).length, 3);
+  assert.equal(core.filterCompareResults(tests, { line: 'H' }).length, 1);
+  assert.equal(core.filterCompareResults(tests, { line: 'iOS' }).length, 1);
+  const commons = core.filterCompareResults(tests, { query: 'T-COMMON-01' });
+  assert.deepEqual(plain(commons.map((row) => row.taskId)), ['A-E-R1', 'R-R3']);
+  assert.equal(core.filterCompareResults(tests, { query: '回声一致性' }).length, 6);
+  assert.equal(core.filterCompareResults(tests, { query: 'L-MEM-03-R1' }).length, 1);
+  assert.deepEqual(plain(core.filterCompareResults(tests, { category: 'slower', line: 'A' }).map((row) => row.testId)), ['T-MEM-01']);
+  assert.equal(core.filterCompareResults(tests, { category: 'slower', line: 'R' }).length, 0);
+  assert.equal(core.filterCompareResults(tests, { category: 'recovered', query: 'T-DUP' }).length, 0);
+  assert.equal(core.filterCompareResults(tests, { query: '不存在的条件' }).length, 0);
+  assert.deepEqual(plain(core.normalizeCompareFilters({ category: 'bogus', line: 'E', query: '  x  ' })), {
+    category: 'all', line: 'all', query: 'x'
+  });
+  const edgeA = validateFixture(compareEdgeA);
+  const edgeB = validateFixture(compareEdgeB);
+  const edgeTests = core.compareDatasets(edgeA, edgeB, core.DEFAULT_COMPARE_RULES).tests;
+  assert.equal(core.filterCompareResults(edgeTests, { query: '同名任务' }).length, 8);
+  assert.equal(core.filterCompareResults(edgeTests, { line: 'A' }).length, 7);
+  assert.deepEqual(plain(core.filterCompareResults(edgeTests, { category: 'new_failed' }).map((row) => row.taskId + '/' + row.testId)), ['R-X2/T-DUP']);
+});
+
+test('W03 多份导入：批量校验、重复、上限、原子拒绝与指纹同步', () => {
+  const texts = compareRunFiles.map((file, index) => [`run-${index + 1}.json`, JSON.stringify(file)]);
+  const valid = core.parseRunBatch(runEntries(texts));
+  assert.equal(valid.ok, true, JSON.stringify(valid.errors));
+  assert.equal(valid.entries.length, 3);
+  assert.deepEqual(plain(valid.entries.map((entry) => entry.name)), ['run-1.json', 'run-2.json', 'run-3.json']);
+  assert.equal(valid.entries.every((entry) => entry.dataset.schemaVersion === '1.0'), true);
+
+  const bom = core.parseRunBatch(runEntries([['bom.json', '\uFEFF' + texts[0][1]], ['run-2.json', texts[1][1]]]));
+  assert.equal(bom.ok, true, JSON.stringify(bom.errors));
+  assert.equal(bom.entries[0].dataset.meta.title, '合成运行组 · 第 1 次（基线）');
+
+  const one = core.validateRunBatchMetas([{ name: 'run-1.json', size: 100 }]);
+  assert.equal(one.ok, false);
+  assert.match(one.errors.map((item) => item.message).join('；'), /至少选择 2 份/);
+
+  const seven = core.validateRunBatchMetas(Array.from({ length: 7 }, (_, index) => ({ name: `r${index}.json`, size: 10 })));
+  assert.equal(seven.ok, false);
+  assert.match(seven.errors.map((item) => item.message).join('；'), /最多选择 6 份/);
+
+  const totalTooBig = core.validateRunBatchMetas(Array.from({ length: 5 }, (_, index) => ({ name: `big-${index}.json`, size: 900000 })));
+  assert.equal(totalTooBig.ok, false);
+  assert.match(totalTooBig.errors.map((item) => item.message).join('；'), /总大小超过 4 MiB/);
+
+  const badExt = core.validateRunBatchMetas([
+    { name: 'run-1.txt', size: 100 }, { name: 'run-2.json', size: 100 }
+  ]);
+  assert.equal(badExt.ok, false);
+  assert.match(badExt.errors.map((item) => item.path + ':' + item.message).join('\n'), /run-1\.txt.*\.json/);
+
+  const oversized = core.validateRunBatchMetas([
+    { name: 'large.json', size: 1048577 }, { name: 'run-2.json', size: 100 }
+  ]);
+  assert.equal(oversized.ok, false);
+  assert.match(oversized.errors.map((item) => item.path + ':' + item.message).join('\n'), /large\.json.*1 MiB/);
+
+  const duplicateContent = core.parseRunBatch(runEntries([
+    ['run-1.json', texts[0][1]],
+    ['run-1-copy.json', texts[0][1]]
+  ]));
+  assert.equal(duplicateContent.ok, false);
+  assert.equal(duplicateContent.errorCount, 1);
+  assert.match(duplicateContent.errors[0].path, /run-1-copy\.json/);
+  assert.match(duplicateContent.errors[0].message, /内容重复/);
+
+  const sameIdentity = clone(compareRunFiles[0]);
+  sameIdentity.meta.note = '同标题与同生成时间但内容不同（用于重复校验）。';
+  const duplicateIdentity = core.parseRunBatch(runEntries([
+    ['run-1.json', texts[0][1]],
+    ['run-1-same-meta.json', JSON.stringify(sameIdentity)]
+  ]));
+  assert.equal(duplicateIdentity.ok, false);
+  assert.match(duplicateIdentity.errors[0].message, /标题与生成时间相同/);
+
+  const corrupt = core.parseRunBatch(runEntries([
+    ['run-1.json', texts[0][1]],
+    ['broken.json', '{"schemaVersion": "1.0", ']
+  ]));
+  assert.equal(corrupt.ok, false);
+  assert.equal(corrupt.entries, undefined);
+  assert.equal(corrupt.errors.length, 1);
+  assert.equal(corrupt.errors[0].path, 'broken.json');
+  assert.match(corrupt.errors[0].message, /JSON 解析失败/);
+
+  const wrongVersion = clone(compareRunFiles[0]);
+  wrongVersion.schemaVersion = '2.0';
+  const badSchema = core.parseRunBatch(runEntries([
+    ['run-1.json', texts[0][1]],
+    ['v2.json', JSON.stringify(wrongVersion)]
+  ]));
+  assert.equal(badSchema.ok, false);
+  assert.match(badSchema.errors[0].path, /v2\.json/);
+  assert.match(badSchema.errors[0].message, /不支持的数据格式版本/);
+
+  assert.notEqual(core.canonicalStringify({ b: 1, a: [{ y: 2, x: 1 }] }), core.canonicalStringify({ a: 1 }));
+  assert.equal(
+    core.canonicalStringify({ b: 1, a: [{ y: 2, x: 1 }] }),
+    core.canonicalStringify({ a: [{ x: 1, y: 2 }], b: 1 })
+  );
+  const original = validateFixture(compareRunFiles[0]);
+  const reordered = clone(original);
+  reordered.tasks.reverse();
+  reordered.tasks.forEach((task) => {
+    task.tests.reverse();
+    task.failures.reverse();
+  });
+  reordered.logs.reverse();
+  reordered.resources.samples.reverse();
+  assert.equal(core.fingerprintDataset(original), core.fingerprintDataset(reordered));
+  reordered.meta.note += '（变更）';
+  assert.notEqual(core.fingerprintDataset(original), core.fingerprintDataset(reordered));
+  assert.equal(core.runIdentity(original), core.runIdentity(reordered));
+  reordered.meta.title += '（改名）';
+  assert.notEqual(core.runIdentity(original), core.runIdentity(reordered));
+});
+
+test('W03 数值稳健：小数恰好命中、均值累积误差与明显低于阈值', () => {
+  const edgeBase = validateFixture(compareEdgeA);
+  const edgeCand = validateFixture(compareEdgeB);
+  function makePair(baseCpus, candCpus, baseMems, candMems) {
+    const b = clone(edgeBase);
+    const c = clone(edgeCand);
+    function samples(cpus, mems, startMs) {
+      return cpus.map((cpu, index) => ({
+        at: new Date(startMs + index * 300000).toISOString(),
+        cpuPct: cpu,
+        memoryMB: mems[index]
+      }));
+    }
+    b.resources.samples = samples(baseCpus, baseMems, Date.parse('2026-12-16T10:00:00Z'));
+    c.resources.samples = samples(candCpus, candMems, Date.parse('2026-12-16T11:00:00Z'));
+    return { b, c };
+  }
+
+  let pair = makePair([24.3, 24.3], [32.3, 32.3], [100, 100], [100, 100]);
+  const rawEight = core.compareResourceRuns(pair.b, pair.c, { cpuAvgDeltaPp: 8, cpuPeakDeltaPp: 8 });
+  assert.ok(rawEight.cpuAvgDeltaPp < 8, '原始浮点差值应低于 8，用于证明稳健比较生效');
+  assert.equal(rawEight.cpuAvgAbnormal, true);
+  assert.equal(rawEight.cpuPeakAbnormal, true);
+  const aboveEight = core.compareResourceRuns(pair.b, pair.c, { cpuAvgDeltaPp: 8.01, cpuPeakDeltaPp: 8.01 });
+  assert.equal(aboveEight.cpuAvgAbnormal, false);
+  assert.equal(aboveEight.cpuPeakAbnormal, false);
+  const wellAboveEight = core.compareResourceRuns(pair.b, pair.c, { cpuAvgDeltaPp: 8.1, cpuPeakDeltaPp: 8.1 });
+  assert.equal(wellAboveEight.anyAbnormal, false);
+
+  pair = makePair([22.3, 22.3], [32.3, 32.3], [100, 100], [100, 100]);
+  const rawTen = core.compareResourceRuns(pair.b, pair.c, { cpuAvgDeltaPp: 10, cpuPeakDeltaPp: 10 });
+  assert.ok(rawTen.cpuAvgDeltaPp < 10, '原始浮点差值应低于 10，用于证明稳健比较生效');
+  assert.equal(rawTen.cpuAvgAbnormal, true);
+  assert.equal(rawTen.cpuPeakAbnormal, true);
+  assert.equal(core.compareResourceRuns(pair.b, pair.c, { cpuAvgDeltaPp: 10.01, cpuPeakDeltaPp: 10.01 }).anyAbnormal, false);
+
+  const base96 = Array.from({ length: 96 }, () => 24.3);
+  const cand96 = Array.from({ length: 96 }, () => 32.3);
+  const mem96 = Array.from({ length: 96 }, () => 100.1);
+  pair = makePair(base96, cand96, mem96, mem96);
+  const many = core.compareResourceRuns(pair.b, pair.c, { cpuAvgDeltaPp: 8, cpuPeakDeltaPp: 8 });
+  assert.equal(Math.abs(many.metrics.baseline.cpuAvg - 24.3) < 1e-12, true);
+  assert.equal(Math.abs(many.metrics.candidate.cpuAvg - 32.3) < 1e-12, true);
+  assert.ok(many.cpuAvgDeltaPp < 8, '96 点均值累积后原始差值应低于 8');
+  assert.equal(many.cpuAvgAbnormal, true);
+  assert.equal(many.cpuPeakAbnormal, true);
+  assert.equal(core.compareResourceRuns(pair.b, pair.c, { cpuAvgDeltaPp: 8.01, cpuPeakDeltaPp: 8.01 }).anyAbnormal, false);
+
+  pair = makePair([40, 40], [40, 40], [100.1, 100.1], [115.115, 115.115]);
+  const memoryExact = core.compareResourceRuns(pair.b, pair.c, { memoryPeakPct: 15 });
+  assert.equal(memoryExact.memoryPeakDeltaMB, 15.015);
+  assert.equal(memoryExact.memoryPeakAbnormal, true);
+  assert.equal(core.compareResourceRuns(pair.b, pair.c, { memoryPeakPct: 15.01 }).memoryPeakAbnormal, false);
+  pair = makePair([40, 40], [40, 40], [100.1, 100.1], [115.114, 115.114]);
+  const memoryBelow = core.compareResourceRuns(pair.b, pair.c, { memoryPeakPct: 15 });
+  assert.equal(Math.abs(memoryBelow.memoryPeakDeltaMB - 15.014) < 1e-9, true);
+  assert.equal(memoryBelow.memoryPeakAbnormal, false);
+  pair = makePair([40, 40], [40, 40], [80.2, 80.2], [90.225, 90.225]);
+  assert.equal(core.compareResourceRuns(pair.b, pair.c, { memoryPeakPct: 12.5 }).memoryPeakAbnormal, true);
+  assert.equal(core.compareResourceRuns(pair.b, pair.c, { memoryPeakPct: 12.6 }).memoryPeakAbnormal, false);
+
+  const durationBase = clone(edgeBase);
+  const durationCand = clone(edgeCand);
+  durationBase.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = 250.1;
+  durationCand.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = 300.12;
+  function edgeCategory(rules) {
+    return core.compareDatasets(durationBase, durationCand, rules).tests
+      .find((row) => row.taskId === 'A-E-X1' && row.testId === 'T-EDGE').category;
+  }
+  assert.equal(edgeCategory({ durationSlowerPct: 20, durationSlowerAbsMs: 50.02 }), 'slower');
+  assert.equal(edgeCategory({ durationSlowerPct: 20, durationSlowerAbsMs: 50.03 }), 'unchanged');
+  assert.equal(edgeCategory({ durationSlowerPct: 20.01, durationSlowerAbsMs: 50.02 }), 'unchanged');
+  durationCand.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = 300.119;
+  assert.equal(edgeCategory({ durationSlowerPct: 20, durationSlowerAbsMs: 50.02 }), 'unchanged');
+  assert.equal(edgeCategory({ durationSlowerPct: 19.99, durationSlowerAbsMs: 50.02 }), 'unchanged');
+});
+
+test('W03 零阈值与正增长：持平/下降永不触发，正增长才命中并保留保护', () => {
+  const edgeBase = validateFixture(compareEdgeA);
+  const edgeCand = validateFixture(compareEdgeB);
+  const zeroRules = { cpuAvgDeltaPp: 0, cpuPeakDeltaPp: 0, memoryPeakPct: 0 };
+  const zeroDurationRules = { durationSlowerPct: 0, durationSlowerAbsMs: 0 };
+  function pair(baseCpus, candCpus, baseMems, candMems) {
+    const b = clone(edgeBase);
+    const c = clone(edgeCand);
+    function samples(cpus, mems, startMs) {
+      return cpus.map((cpu, index) => ({
+        at: new Date(startMs + index * 300000).toISOString(),
+        cpuPct: cpu,
+        memoryMB: mems[index]
+      }));
+    }
+    b.resources.samples = samples(baseCpus, baseMems, Date.parse('2026-12-16T10:00:00Z'));
+    c.resources.samples = samples(candCpus, candMems, Date.parse('2026-12-16T11:00:00Z'));
+    return { b, c };
+  }
+
+  let p = pair([40, 40], [40, 40], [100, 100], [100, 100]);
+  let res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.cpuAvgDeltaPp, 0);
+  assert.equal(res.memoryPeakDeltaMB, 0);
+  assert.deepEqual(plain([res.cpuAvgAbnormal, res.cpuPeakAbnormal, res.memoryPeakAbnormal, res.anyAbnormal]), [false, false, false, false]);
+
+  p = pair([40, 40], [39.9, 39.9], [100, 100], [99.9, 99.9]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.cpuAvgDeltaPp < 0, true);
+  assert.equal(res.cpuPeakDeltaPp < 0, true);
+  assert.equal(res.memoryPeakDeltaMB < 0, true);
+  assert.deepEqual(plain([res.cpuAvgAbnormal, res.cpuPeakAbnormal, res.memoryPeakAbnormal]), [false, false, false]);
+
+  p = pair([24.1, 24.5], [24.2, 24.4], [100.1, 100.1], [100.1, 100.1]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(Math.abs(res.metrics.baseline.cpuAvg - 24.3) < 1e-12, true);
+  assert.equal(Math.abs(res.metrics.candidate.cpuAvg - 24.3) < 1e-12, true);
+  assert.equal(res.cpuPeakAbnormal, false);
+  assert.equal(res.memoryPeakAbnormal, false);
+  assert.equal(res.cpuAvgAbnormal, false);
+
+  p = pair([40, 40], [40.001, 40.001], [100, 100], [100.001, 100.001]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.cpuAvgDeltaPp > 0, true);
+  assert.equal(res.memoryPeakDeltaMB > 0, true);
+  assert.deepEqual(plain([res.cpuAvgAbnormal, res.cpuPeakAbnormal, res.memoryPeakAbnormal]), [true, true, true]);
+
+  p = pair([100.1, 100.1], [100.1, 100.1], [100.1, 100.1], [100.1, 100.1]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.anyAbnormal, false);
+  p = pair([100.1, 100.1], [100.09, 100.09], [100.1, 100.1], [100.09, 100.09]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.anyAbnormal, false);
+  p = pair([100.1, 100.1], [100.1001, 100.1001], [100.1, 100.1], [100.1001, 100.1001]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.deepEqual(plain([res.cpuAvgAbnormal, res.cpuPeakAbnormal, res.memoryPeakAbnormal]), [true, true, true]);
+
+  p = pair([40, 40], [41, 41], [0, 0], [100, 100]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.cpuAvgAbnormal, true);
+  assert.equal(res.cpuPeakAbnormal, true);
+  assert.equal(res.memoryPeakDeltaPct, null);
+  assert.equal(res.memoryRelativeApplicable, false);
+  assert.equal(res.memoryPeakAbnormal, false);
+
+  p = pair([40, 40], [41, 41], [100, 100], [110, 110]);
+  p.b.resources.samples = [];
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.anyAbnormal, false);
+  p = pair([40, 40], [41, 41], [100, 100], [110, 110]);
+  p.c.resources.samples.push({ at: '2026-12-16T12:30:00Z', cpuPct: 90, memoryMB: 999 });
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.comparable, false);
+  assert.equal(res.anyAbnormal, false);
+
+  const durationBase = clone(edgeBase);
+  const durationCand = clone(edgeCand);
+  function setEdgeDuration(baseMs, candMs) {
+    durationBase.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = baseMs;
+    durationCand.tasks.find((task) => task.id === 'A-E-X1').tests.find((test) => test.id === 'T-EDGE').durationMs = candMs;
+    return core.compareDatasets(durationBase, durationCand, zeroDurationRules).tests
+      .find((row) => row.taskId === 'A-E-X1' && row.testId === 'T-EDGE').category;
+  }
+  assert.equal(setEdgeDuration(100, 100), 'unchanged');
+  assert.equal(setEdgeDuration(100, 99.9), 'unchanged');
+  assert.equal(setEdgeDuration(250.1, 250.1), 'unchanged');
+  assert.equal(setEdgeDuration(250.1, 250.0), 'unchanged');
+  assert.equal(setEdgeDuration(100, 100.001), 'slower');
+  assert.equal(setEdgeDuration(250.1, 250.1001), 'slower');
+  assert.equal(setEdgeDuration(0, 100), 'unchanged');
+  const zeroRow = core.compareDatasets(durationBase, durationCand, zeroDurationRules).tests
+    .find((row) => row.taskId === 'A-E-X1' && row.testId === 'T-ZERO');
+  assert.equal(zeroRow.category, 'unchanged');
+
+  const negativeZeroRules = core.normalizeCompareRules({
+    durationSlowerPct: -0,
+    durationSlowerAbsMs: -0,
+    cpuAvgDeltaPp: -0,
+    cpuPeakDeltaPp: -0,
+    memoryPeakPct: -0
+  });
+  for (const key of Object.keys(negativeZeroRules)) {
+    assert.equal(Object.is(negativeZeroRules[key], 0), true, key + ' 应归一化为 +0');
+  }
+  p = pair([40, 40], [40, 40], [100.1, 100.1], [100.1, 100.1]);
+  res = core.compareResourceRuns(p.b, p.c, zeroRules);
+  assert.equal(res.anyAbnormal, false);
 });

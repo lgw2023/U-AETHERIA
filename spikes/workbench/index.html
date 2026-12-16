@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="U-AETHERIA W01 离线只读开发者工作台：展示四线任务状态、测试结果、资源趋势、日志与失败定位。">
+  <meta name="description" content="U-AETHERIA 离线只读开发者工作台：四线任务态势、资源趋势、失败日志联合诊断与多次运行性能回归对比。">
   <title>W01 开发者工作台 · U-AETHERIA</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/styles.css">
@@ -52,6 +52,170 @@
   <main class="page-width" id="main">
     <noscript><p class="noscript-note">此工作台需要启用本地 JavaScript 才能运行；不会发起任何网络请求。</p></noscript>
 
+    <section class="panel compare-banner" id="compareBanner" aria-labelledby="compareBannerTitle">
+      <div class="compare-banner-head">
+        <div>
+          <p class="kicker">W03 / 多次运行对比</p>
+          <h2 id="compareBannerTitle">性能回归对比</h2>
+        </div>
+        <div class="compare-banner-actions">
+          <button class="text-btn" id="compareBannerRestoreBtn" type="button" hidden>恢复内置运行组</button>
+          <button class="btn btn-solid btn-small" id="compareOpenBtn" type="button" aria-controls="comparePanel" aria-expanded="false">展开运行对比</button>
+        </div>
+      </div>
+      <div class="compare-banner-summary" id="compareBannerSummary" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="panel compare-panel" id="comparePanel" aria-labelledby="compareTitle" tabindex="-1" hidden>
+      <div class="panel-heading compare-heading">
+        <div>
+          <p class="kicker">03 / 运行对比</p>
+          <h2 id="compareTitle">多次运行对比与性能回归</h2>
+        </div>
+        <div class="compare-head-actions">
+          <button class="btn btn-solid btn-small" id="compareImportBtn" type="button">导入运行 JSON（多选）</button>
+          <input id="compareFileInput" type="file" accept=".json,application/json" multiple hidden>
+          <button class="btn btn-quiet btn-small" id="compareRestoreBtn" type="button">恢复内置运行组</button>
+          <button class="btn btn-quiet btn-small" id="compareClearBtn" type="button">清除对比</button>
+          <button class="btn btn-quiet btn-small" id="compareBackBtn" type="button">返回工作台</button>
+        </div>
+      </div>
+      <p class="compare-scope-note">对比组与当前工作台相互独立：本视图只读取内存中的对比运行组，不修改当前工作台；当前工作台：<span id="compareViewerContext">—</span>。从结果打开运行会在工作台载入该运行的独立副本。</p>
+
+      <div class="compare-notice" id="compareNotice" role="alert" hidden>
+        <div class="compare-notice-body">
+          <p class="compare-notice-title" id="compareNoticeTitle">—</p>
+          <ul class="compare-notice-list" id="compareNoticeList"></ul>
+        </div>
+        <button class="text-btn" id="compareNoticeDismiss" type="button">关闭</button>
+      </div>
+
+      <div class="compare-toolbar">
+        <div class="filter-group">
+          <label class="field-label" for="compareBaseline">基线运行</label>
+          <select id="compareBaseline" class="select-input compare-select"></select>
+        </div>
+        <button class="btn btn-quiet btn-small compare-swap" id="compareSwapBtn" type="button" aria-label="交换基线与候选运行">⇄ 交换</button>
+        <div class="filter-group">
+          <label class="field-label" for="compareCandidate">候选运行</label>
+          <select id="compareCandidate" class="select-input compare-select"></select>
+        </div>
+        <p class="compare-orientation" id="compareOrientation">—</p>
+      </div>
+
+      <div class="diag-empty compare-empty" id="compareEmpty" hidden>
+        <p class="diag-empty-title">对比运行组为空</p>
+        <p class="diag-empty-copy">使用上方「导入运行 JSON（多选）」载入 2–6 份 v1.0 运行快照（单份 ≤1 MiB、合计 ≤4 MiB），或「恢复内置运行组」查看一键合成场景。清除对比不会改变当前工作台数据。</p>
+      </div>
+
+      <div id="compareContent">
+        <section class="compare-conclusion" aria-labelledby="compareConclusionTitle">
+          <div class="compare-section-head">
+            <h3 id="compareConclusionTitle">结论与依据</h3>
+            <span class="scope-chip" id="compareResultScope">—</span>
+          </div>
+          <div id="compareConclusion"></div>
+        </section>
+
+        <section class="compare-resources" aria-labelledby="compareResourcesTitle">
+          <div class="compare-section-head">
+            <h3 id="compareResourcesTitle">资源与采样条件对比</h3>
+            <p class="compare-section-note">CPU 为均值/峰值，内存为峰值；变化单位为 pp / MB / %</p>
+          </div>
+          <div class="compare-resource-grid" id="compareResourceCards"></div>
+        </section>
+
+        <section class="compare-trends" aria-labelledby="compareTrendsTitle">
+          <div class="compare-section-head">
+            <h3 id="compareTrendsTitle">多次运行趋势与来源</h3>
+            <p class="compare-section-note">按生成时间正序排列；基线/候选标记随上方选择更新</p>
+          </div>
+          <ul class="compare-run-list" id="compareRunList" aria-label="对比运行序列"></ul>
+          <div class="compare-trend-grid" id="compareTrendCharts"></div>
+          <details class="compare-trend-table">
+            <summary>查看各次运行指标表</summary>
+            <div class="table-scroll" id="compareTrendTableWrap"></div>
+          </details>
+        </section>
+
+        <section class="compare-rules" aria-labelledby="compareRulesTitle">
+          <div class="compare-section-head">
+            <h3 id="compareRulesTitle">异常判定规则与口径</h3>
+            <button class="text-btn" id="compareRulesResetBtn" type="button">恢复默认规则</button>
+          </div>
+          <div class="compare-rules-grid">
+            <div class="rule-item">
+              <label class="rule-label" for="ruleDurationPct">耗时相对增幅 ≥</label>
+              <input class="rule-input" id="ruleDurationPct" type="number" min="0" max="1000" step="0.1" value="20" inputmode="decimal">
+              <span class="rule-unit">%</span>
+            </div>
+            <div class="rule-item">
+              <label class="rule-label" for="ruleDurationAbs">耗时绝对增加 ≥</label>
+              <input class="rule-input" id="ruleDurationAbs" type="number" min="0" max="3600000" step="1" value="50" inputmode="numeric">
+              <span class="rule-unit">ms</span>
+            </div>
+            <div class="rule-item">
+              <label class="rule-label" for="ruleCpuAvg">CPU 均值上升 ≥</label>
+              <input class="rule-input" id="ruleCpuAvg" type="number" min="0" max="100" step="0.1" value="8" inputmode="decimal">
+              <span class="rule-unit">pp</span>
+            </div>
+            <div class="rule-item">
+              <label class="rule-label" for="ruleCpuPeak">CPU 峰值上升 ≥</label>
+              <input class="rule-input" id="ruleCpuPeak" type="number" min="0" max="100" step="0.1" value="10" inputmode="decimal">
+              <span class="rule-unit">pp</span>
+            </div>
+            <div class="rule-item">
+              <label class="rule-label" for="ruleMemoryPct">内存峰值上升 ≥</label>
+              <input class="rule-input" id="ruleMemoryPct" type="number" min="0" max="1000" step="0.1" value="15" inputmode="decimal">
+              <span class="rule-unit">%</span>
+            </div>
+          </div>
+          <p class="rule-error" id="compareRuleError" role="alert" hidden></p>
+          <p class="compare-caveat">口径与边界：规则阈值可为 0；任何异常或明显变慢都必须实际正向增长（变化值 &gt; 0），持平与下降永不触发，阈值 0 表示任何正向增长均命中；达到阈值（≥）并使用浮点稳健比较吸收小数与均值累积误差，不按界面显示精度取整；耗时变慢需同时满足相对与绝对阈值且基线耗时 &gt; 0；计算使用原始值，展示按四舍五入；CPU 变化为百分点（pp）；内存相对变化仅在基线峰值 &gt; 0 时计算，基线为 0 时显示“相对变化不适用”且不触发；基线与候选的采样点数、采样跨度或相对采样时刻不一致时，仅展示差值并标记“需复核（采样条件不一致）”，不作资源异常判定。新增、缺失、跳过、运行中不参与退化或恢复计数；测试按稳定的“任务 ID + 测试 ID”对齐，同名任务或跨任务重复测试 ID 不会混淆。观测差异不等于代码因果，请结合基线可比性判断。</p>
+        </section>
+
+        <section class="compare-results" aria-labelledby="compareResultsTitle">
+          <div class="compare-section-head">
+            <h3 id="compareResultsTitle">测试对齐结果</h3>
+            <p class="panel-count" id="compareResultSummary" role="status" aria-live="polite">—</p>
+          </div>
+          <div class="compare-filters">
+            <div class="filter-group">
+              <label class="field-label" for="compareCategory">类别</label>
+              <select id="compareCategory" class="select-input select-compact">
+                <option value="all">全部类别</option>
+                <option value="new_failed">新增失败</option>
+                <option value="slower">明显变慢</option>
+                <option value="persistent_failed">持续失败</option>
+                <option value="recovered">恢复</option>
+                <option value="non_comparable">不可比较</option>
+                <option value="added">新增</option>
+                <option value="missing">缺失</option>
+                <option value="unchanged">无显著变化</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label class="field-label" for="compareLine">线别</label>
+              <select id="compareLine" class="select-input select-compact">
+                <option value="all">全部线别</option>
+                <option value="A">A</option>
+                <option value="R">R</option>
+                <option value="H">H</option>
+                <option value="iOS">iOS</option>
+              </select>
+            </div>
+            <div class="filter-group compare-search-group">
+              <label class="field-label" for="compareQuery">关键词</label>
+              <input class="text-input" id="compareQuery" type="search" placeholder="任务/测试 ID、标题、状态或日志 ID" maxlength="80" autocomplete="off" spellcheck="false">
+            </div>
+            <button class="btn btn-quiet btn-small" id="compareResetFilters" type="button">重置对比筛选</button>
+          </div>
+          <div id="compareResultList" class="compare-result-list"></div>
+        </section>
+      </div>
+    </section>
+
+    <div class="workbench-main" id="workbenchMain">
     <div class="overview-grid">
       <section class="panel kpi-panel" aria-labelledby="kpiTitle">
         <div class="panel-heading">
@@ -266,6 +430,7 @@
         <ol class="log-list" id="logList" aria-label="运行日志列表"></ol>
       </section>
     </div>
+    </div>
   </main>
 
   <footer class="site-footer">
@@ -279,6 +444,7 @@
 
   <script src="data/sample.js"></script>
   <script src="assets/workbench-core.js"></script>
+  <script src="data/compare-runs.js"></script>
   <script src="assets/app.js"></script>
 </body>
 </html>
