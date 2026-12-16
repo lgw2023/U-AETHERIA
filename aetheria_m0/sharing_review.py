@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
-    DramaticClause, Play, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
+    DramaticClause, Play, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
@@ -165,8 +165,16 @@ class SharingReview:
         own story is not checked as an update about the user.
         """
         line = act.text[1:-1]
+        # A name can itself be a quotation. Resolve each occurrence
+        # against an admitted name before interpreting the outer line.
+        # All capability checks still see the original text.
+        for mention in _QUOTED.finditer(line):
+            name = mention[mention.lastindex]
+            if not name.isalpha() or not any(name in s for s in self.scene):
+                return False
+        unquoted = _QUOTED.sub('…', line)
         if (not 1 < len(line) <= 96 or not line.endswith(('。', '！', '？', '!', '?'))
-                or outside_quotes(line) != line or _STORAGE.search(line)
+                or outside_quotes(line) != unquoted or _STORAGE.search(line)
                 or any(x in line for x in ('昨天', '亲眼', '亲耳', '用户', '说过', '收到'))):
             return False
         # A possible real third party cannot inherit a role from a
@@ -1118,6 +1126,16 @@ class SharingReview:
                         return Projection(act.text, speech)
                     if _CHOICE.fullmatch(first) and any(x in rest for x in ('一定', '肯定')):
                         return Projection('嗯。', speech)
+            if (self.current_topic and not self.occasion and voice.startswith('听你说')
+                    and present_feeling(voice.partition('，')[2])):
+                if (_NEG.match(tail) or _unsafe_frame(speech) or self._reversal(speech + self.current_topic)
+                        or _QUALIFIER.search(speech + self.current_topic) or _STORAGE.search(speech)):
+                    return Projection('嗯。', speech)
+                act = quoted_reaction(voice, self.current_topic)
+                if not act:
+                    return Projection('嗯。', speech)
+                if self._unsafe(voice) or self._unsafe(tail):
+                    return Projection(act.text, speech)
             # The personal index alone cannot prove assertion scope:
             # it may include a clause inside a quote or a condition.
             if (self.personal and not self.occasion and not _NEG.match(scope)

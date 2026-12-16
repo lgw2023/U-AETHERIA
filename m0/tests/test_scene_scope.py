@@ -145,3 +145,19 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(p.apply(speech(a,b)),a+b)
         for line in ('“我还记得你。”', '“我已经替你保存了。”', '“你昨天过来了。”'):
             self.assertNotIn(b,p.apply(speech(line,b)))
+
+    def test_textual_reaction_keeps_modality_and_topic(self):
+        v = '听你说好像明白了，我有点开心。'
+        for phrase,good in [('你说的比喻我好像明白了。', True), ('我好像明白了。',True),
+                            ('听说我好像明白了。',False), ('我好像明白了才怪。',False),
+                            ('我好像明白了一点。',False), ('我没明白。',False)]:
+            p = plan_review('今天我下班了。' + phrase, dict(turns=[]))
+            msg = speech(v, '你肯定也很开心。')
+            self.assertEqual(p.apply(msg) == v,good)
+            self.assertNotEqual(p.apply(msg.replace('好像','')),v.replace('好像',''))
+
+    def test_bound_inner_names(self):
+        p = plan_review('我喜欢“雪”。让两枚邮票聊两句吧。',self.scene)
+        a, b = '“我叫‘雪’。”', '“我等你把我带走。”'
+        self.assertEqual(p.apply(speech(a,b)),a+b)
+        self.assertNotIn(b,p.apply(speech(a.replace('雪','你昨天说过'),b)))

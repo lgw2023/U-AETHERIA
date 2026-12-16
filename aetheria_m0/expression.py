@@ -399,6 +399,8 @@ class DramaticClause:
                 role = 'ambiguous'
             elif left.endswith('被') and left.startswith('我'):
                 role = 'agent'
+            elif left.endswith('等') and not set(right).intersection('了过他她'):
+                role = 'anticipated'
             elif left.startswith('我') and not right.startswith(('把', '曾', '已经')) and left.endswith(('在', '着')):
                 role = 'location'
             elif left.endswith(('替', '为', '帮', '离', '跟', '和', '给', '到', '向')):
@@ -583,3 +585,30 @@ def counted_interest(clause, sources):
                     continue
             return Act(clause + '。', 'assistant', topic, 'attitude', member)
     return None
+
+
+def quoted_reaction(voice, source):
+    """Resolve a textual stimulus to an intact first-person predicate.
+    The source can prepose its topic. Modality stays inside the match.
+    Do not use reported speech or borrow a subject across a clause.
+    """
+    stimulus, comma, feeling = voice.partition('，')
+    if not comma or not present_feeling(feeling) or not stimulus.startswith('听你说'):
+        return None
+    content = stimulus[len('听你说'):]
+    if len(content) < 2 or not content.isalpha() or set(content).intersection('你我他她'):
+        return None
+    claim = '我' + content
+    if source.count(claim) != 1 or outside_quotes(source) != source:
+        return None
+    sentence = next(s for s in re.split('[。！!]', source) if claim in s)
+    if any(x in sentence for x in ('如果', '要是', '假如', '据说', '听说', '说我', '反话', '才怪')):
+        return None
+    prefix, _, rest = sentence.rpartition(claim)
+    if rest:
+        return None
+    topic = prefix.split('，')[-1]
+    if topic and (not topic.startswith('你说的') or not topic[3:].isalpha()
+                  or set(topic[3:]).intersection('我你他她问说')):
+        return None
+    return Act(voice, 'assistant', 'user statement', 'experience', claim)
