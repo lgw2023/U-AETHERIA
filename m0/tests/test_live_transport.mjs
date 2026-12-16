@@ -842,3 +842,10 @@ test('grounding stays local and does not ask for an echo', () => {
   }
   assert.doesNotMatch(conversationInstructions(archive, q, false, plan), /"basis":/)
 })
+
+test('source annotations carry bounded warnings only and never name the user event', () => {
+  const plan = { mode: 'share', scopes: [['否定', '无效内容'], ['意向'], null] }
+  const prompt = conversationInstructions({ turns: [] }, '我今天没有取到餐券。', true, plan)
+  assert.match(prompt, /1句 否定；2句 意向/)
+  assert.doesNotMatch(prompt, /无效内容|餐券/)
+})

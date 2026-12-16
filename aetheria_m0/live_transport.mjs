@@ -296,7 +296,10 @@ export function conversationInstructions(archive, text = '', structured = false,
   const provenance = structured && archive.turns.length
     ? '你接触到的是对话文字。转述保留来源和范围，不当成亲见或第三人的逐字原话。设想与现实分开，别顺着疑问补结果。有分歧按理由判断。'
     : ''
-  const prompt = identity + provenance + instructions(archive, text, structured, guidance)
+  const chronology = structured && archive.turns.length
+    ? '时长和次数只属于各自的动作与当事人，不能移给同场的另一件东西或另一个人。没亲自看过就直说，别把不知道说成从没提过。'
+    : ''
+  const prompt = identity + provenance + chronology + instructions(archive, text, structured, guidance)
     + (guidance?.intentOnly ? '此处只有想去的理由。回应这份愿望，勿假定成行、追问现场或排除并存的动机。' : '')
     + (archive.memory?.length
       ? '逐项回答。能确定的保留原有时态。缺依据的部分只说自己不清楚，绝不判断对方有没有讲过，也别解释缺失原因。' : '')
@@ -448,8 +451,8 @@ function instructions(archive, text, structured, guidance) {
         + (notes.length ? '本轮按引号外句末分句，有些地方要留意（线索可能不准，回原文核实）' + notes.join('；') + '。' : '')
         + '先弄清此刻发生了什么。谁亲历、谁转告、谁只在想象？把时间、范围、条件留在各自的事上。别把提到过、打算做或必须做当成结果。'
         + '如果刚才还在玩，现在对方却在讲自己，先停在他在意的那一刻。你自己有什么感受、想法，哪里牵动了你？不必迎合，允许有分歧。'
-        + '只输出 JSON {"voice":"","continuation":""}。两栏是连着说的自然口语，不写分析。voice 让你自己的第一反应独立成句，先从自己这边说，别把对方的经历塞进这句。'
-        + 'continuation 留给打动你的具体缘由、你想到的画面或真想问的事，也可以空着。用自己的说法，不复述，不替人猜心，不补现场。条件、转折和结论放在一起。'
+        + '只输出 JSON {"voice":"","continuation":""}。两栏是连着说的自然口语，不写分析。voice 只说你此刻自己的第一反应，独立成句。直接用第一人称说出此刻最鲜明的一点，别把背景、评价对方、引语或原因挤进这句。'
+        + 'continuation 里可以说为何在意，或者接一个你想象的画面、真的好奇的一件事，也可以空着。比起接着演刚才的戏，先顾到人。用自己的说法，不复述，不替人猜心，不补现场。条件、转折和结论放在一起。'
     }
     return chat + evidence
       + '对方在随口分享。只接一个细节，第一句说自己的反应。别复述、分析或预设情节。确实好奇才轻轻问一句。'

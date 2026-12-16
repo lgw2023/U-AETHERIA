@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from . import progress_event as event
 from .expression import discourse
 from .lexical import words
-from .meaning import _FRAME, reference
+from .meaning import _FRAME, reference, present_feeling
 from .response_units import _clauses, Experience
 from .speech import outside_quotes
 
@@ -71,16 +71,12 @@ class TurnSources:
                 sources.append(Source(kind, index, start, sentence, traits, variants))
         collect('current', -1, text)
         if not repair.search(text):
-            for i in range(len(archive.get('turns', ())) - 1, -1, -1):
-                entries = archive['turns'][i]['entries']
-                if len(entries) != 2 or [r['role'] for r in entries] != ['user', 'assistant']:
-                    break
-                if repair.search(entries[0]['text']):
-                    break
+            turns = archive.get('turns', ())
+            entries = turns[-1]['entries'] if turns else ()
+            if ([r['role'] for r in entries] == ['user', 'assistant']
+                    and not repair.search(entries[0]['text'])):
                 for item in entries:
-                    collect(item['role'], i, item['text'])
-                # More distant recollections are not evidence of a current event.
-                break
+                    collect(item['role'], len(turns)-1, item['text'])
         for i, item in enumerate(archive.get('memory', ())):
             collect('memory', i, item['content'])
         return cls(reference(archive, text), tuple(sources))
@@ -105,7 +101,8 @@ class TurnSources:
             return None
         *premises, state = _clauses(line[:-1])
         reaction = Experience.resolve(state)
-        if not premises or not reaction or not reaction.closed() or not all(p.startswith(('你', *event.DAYS)) and '你' in p for p in premises):
+        if (not premises or not reaction or not reaction.closed()
+                or not all(p.startswith(('你', *event.DAYS)) and '你' in p for p in premises)):
             return None
         links = tuple(self.bind(p) for p in premises)
         # The previous turn may support one part of a present conjunction,
@@ -113,3 +110,14 @@ class TurnSources:
         if not all(links) or not any(link.origin == 'current' for link in links):
             return ()
         return links
+
+    def independent(self, text):
+        """After rejecting a dependency, require positive evidence for
+        the survivor. The ability to parse a prefix is not proof of it."""
+        for line in discourse(text):
+            if present_feeling(line) or self.dependencies(line):
+                continue
+            if self.bind(line.rstrip('。！!')):
+                continue
+            return False
+        return True

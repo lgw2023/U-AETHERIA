@@ -43,3 +43,29 @@ class TurnSourcesTests(unittest.TestCase):
             self.assertEqual(p.apply(x+tail), x)
         for tail in ('我收回。','才怪。','如果这是真的。'):
             self.assertNotIn(x, p.apply(x+tail))
+
+    def test_paired_admitted_sources_never_cross_a_missing_reply(self):
+        x = '你收到了聘书，你今天交了钥匙，我很开心。'
+        q = '我今天交了钥匙。'
+        entries = [dict(role='user', text='我收到了聘书。'), dict(role='assistant', text='恭喜。')]
+        for history, valid in ((entries, True), (entries[:1], False),
+                               ([dict(role='user', text='你好吗？'), dict(role='assistant', text='我收到了聘书。')], False)):
+            p = plan_review(q, dict(turns=[dict(entries=history)]))
+            self.assertEqual(p.apply(x) == x, valid)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS lexical tagging')
+    def test_unverified_story_cannot_supply_its_own_cause(self):
+        p = plan_review('今天我领回了小狗。', dict(turns=[]))
+        whole = '医生已经向我保证它彻底好了。你从小就盼着这件事了。'
+        self.assertEqual(p.apply(whole), '嗯。')
+
+    def test_excluded_and_malformed_inputs(self):
+        from aetheria_m0.lexical import words
+        for text in ('', 'a\0b', '🧦', '句' * 121):
+            self.assertEqual(words(text), ())
+        q = '我今天拿到了车票。'
+        a = plan_review(q, dict(turns=[]))
+        b = plan_review(q, dict(turns=[], memory=[dict(content='我拿到了另一张票。')]))
+        self.assertNotEqual(a.sources.revision, b.sources.revision)
+        self.assertIsNone(b.sources.bind('你拿到了另一张票'))
+        self.assertNotIn('车票', str(a.guidance()))

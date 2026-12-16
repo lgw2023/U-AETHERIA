@@ -1028,7 +1028,31 @@ class SharingReview:
     def project(self, draft, sources=None):
         if sources and (result := self._bound_acts(draft, sources)):
             return result
-        return self._project_legacy(draft)
+        result = self._project_legacy(draft)
+        if not sources or not result.spoken or len(result.spoken) > 300:
+            return result
+        if (not result.spoken.startswith(result.text) or self._reversal(result.spoken)
+                or not outside_quotes(result.spoken) or _STORAGE.search(result.spoken)):
+            return result
+        # A tail can inherit a referent, not evidence for a new event.
+        # Check whole assertions even when the narrative reviewer accepted
+        # both fields. No prefix survives a change in governing scope.
+        prefix = ''
+        for act in discourse(result.text):
+            if (prefix and act.startswith('你') and act.endswith('。')
+                    and not sources.bind(act[:-1]) and not sources.dependencies(act)
+                    and not self._grounded_question(act)):
+                from .lexical import words
+                tags = words(act[:-1])
+                if any(t == b'Verb' for _, t in tags):
+                    rest = result.spoken[len(prefix):]
+                    if (sources.independent(prefix) and self._closed_scope(prefix, rest)
+                            and self.apply(prefix) == prefix
+                            and not _CURIOSITY.fullmatch(prefix)):
+                        return Projection(prefix, result.spoken)
+                    return Projection('嗯。', result.spoken)
+            prefix += act
+        return result
 
     def _bound_acts(self, draft, sources):
         record = fields(draft, {'voice', 'continuation'})

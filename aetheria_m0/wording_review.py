@@ -736,6 +736,23 @@ def wording_review(archive, question):
                 and (parts[1].startswith('你是') or '…' in parts[1])
                 and any(kind in parts[1] for kind in ('想象', '联想', '推断', '猜', '比喻', '觉得', '认为', '现编', '在编'))):
             targets = ('assistant', 'user')
+    # Resolve the role of each independently addressed question.
+    # Connectives outside the question do not change its addressee.
+    if (paired and targets == ('user',) and (addressed or feedback(question))
+            and (not _QUOTED.search(question) or
+                 all(replies[0].count(m[m.lastindex]) == 1 for m in _QUOTED.finditer(question)))):
+        from .expression import discourse
+        from .lexical import words
+        questions = [q for q in discourse(outside_quotes(question)) if q.endswith(('？', '?'))]
+        if len(questions) == 2:
+            for i, q in enumerate(questions):
+                if subjects(q) or subjects(questions[1-i]) != ('user',):
+                    continue
+                head = _BOUNDARY.split(q)[0]
+                tokens = words(head)
+                actor = next((s for s, tag in tokens if tag in (b'Pronoun', b'Noun', b'Verb')), '')
+                if actor == '你' and (any(k in q for k in meaning._FIGURE) or meaning._OBSERVATION.search(q)):
+                    targets = ('assistant', 'user') if i == 0 else ('user', 'assistant')
     if paired and targets == ('user',) and challenged_detail(replies[0], question):
         targets = ('assistant', 'user')
     ref = ''
