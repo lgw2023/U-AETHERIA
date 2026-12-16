@@ -1,30 +1,31 @@
-# U-AETHERIA V01 流式语音播放引擎 Spike
+# U-AETHERIA V01/V02 流式语音播放引擎 Spike
 
 **状态：实验性离线原型，不是生产代码。** 所有文件仅位于 `spikes/voice/`，Python 3 标准库，无第三方依赖、无构建步骤。
 
-本切片交付一个可离线验收的流式播放状态机：消费上游给定的文本分段与显式控制，提供可替换的传输/输出边界、模拟流式传输、合成 PCM、确定性无声时钟播放端、播放回执与口型时间轴，并附带一个默认关闭的真实 WebSocket 适配器（栖光固定配置）。
+本切片交付一个可离线验收的流式播放状态机：V01 消费上游给定的固定文本分段与显式控制；V02 增量文本流让 A 上游无需等整轮生成完毕即可逐段提交已定稿文本并显式封口，同时提供可配置的确定性等待/停滞超时与积压限制。提供可替换的传输/输出边界、模拟流式传输、合成 PCM、确定性无声时钟播放端、播放回执与口型时间轴，并附带一个默认关闭的真实 WebSocket 适配器（栖光固定配置）。
 
 ## 1. 边界与非目标
 
-### 属于 V01
+### 属于 V01/V02
 
-- 接收上游已经决定好的轮次、分段顺序、文本和段 ID。
-- 按段严格顺序播放；首块到达即可消费，不等待整段合成结束。
-- 显式打断、主动取消、新轮次替换、关闭释放。
-- 传输事件按内部 `playback_id` 隔离；迟到块/结束/错误回调丢弃，包括业务 `turn_id`/`segment_id` 被复用的情况。
+- 接收上游已经决定好的轮次、分段顺序、文本和段 ID；V02 增量接口只按序追加 A 已定稿的段，不生成/改写文本段。
+- 按段严格顺序播放；首块到达即可消费，不等待整段合成结束；增量轮次首段尽快播放并可续接。
+- 显式打断、主动取消、新轮次替换、关闭释放；增量输入封口前段结束不会提前结束轮次，同一轮只有一次终态。
+- 传输事件按内部 `playback_id` 隔离；迟到块/结束/错误回调与旧代次增量控制丢弃/拒绝，包括业务 `turn_id`/`segment_id` 被复用的情况。
 - 在线性确定性时钟上真实按 PCM 块消费；每块可观察消耗字节、帧数、位置。
 - 输出段/轮次播放回执，区分“传输已收齐”与“输出已播完”，终态唯一。
 - 由实际消费的 PCM 能量近似口型开合，输出时间轴与停止归零。
+- V02 可配置等待/停滞超时（未继续/未封口、已追加无音频、中途停滞）、分阶段判定与异常清理，不自动重试/回退。
 - 模拟流式传输、合成 PCM、离线演示与回归测试。
-- 可选显式启用的 DashScope 真实 WebSocket 适配器（默认关闭，伪 WebSocket 离线测试）。
+- 可选显式启用的 DashScope 真实 WebSocket 适配器（默认关闭，伪 WebSocket 离线测试；V02 同轮单连接增量串行 commit）。
 
-### 不属于 V01（归 A 或后续线）
+### 不属于本 Spike（归 A 或后续线）
 
-- E/M/P/B、对话策略、角色判断、文本分段/改写/润色、情绪或人设决策；V01 不改写上游文本，不生成分段。
+- E/M/P/B、对话策略、角色判断、文本分段/改写/润色、情绪或人设决策；V01/V02 不改写上游文本，不生成分段，V02 也不决定何时/如何分段。
 - 录音、ASR、麦克风权限、真实音频设备播放、自动播音、音量/焦点/设备切换。
 - 模型、音色、服务商的选择或切换逻辑；不自动重试、不自动降级、不切换 Provider。
 - 持久化、归档、历史回放、消息账本、关系事件结算。
-- 真实联网验收与生产级网络健壮性（重连、超时、代理、限流等）。
+- 真实联网验收与生产级网络健壮性（重连、代理、限流等）。
 
 ### 栖光固定配置（不静默变更）
 
@@ -42,16 +43,19 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `voice_engine.py` | 核心状态机、回执/口型数据结构、`DeterministicSilentSink`、传输与输出抽象、PCM 能量计算 |
+| `voice_engine.py` | 核心状态机（V01 固定分段 + V02 增量/超时/积压上限）、回执/口型数据结构、`DeterministicSilentSink`、传输与输出抽象、PCM 能量计算 |
 | `synthetic.py` | 合成 PCM16LE 单声道音频（正弦、静音、按文本确定性的类语音包络） |
-| `simulated_transport.py` | 离线模拟流式传输（计划事件、手动投递、迟到回调注入） |
-| `dashscope_realtime.py` | 默认关闭的 DashScope `qwen3-tts-flash-realtime`/`Momo` 适配器 |
+| `simulated_transport.py` | 离线模拟流式传输（固定/增量追加、计划事件、手动投递、迟到回调注入） |
+| `dashscope_realtime.py` | 默认关闭的 DashScope `qwen3-tts-flash-realtime`/`Momo` 适配器（固定分段 + 增量串行队列） |
 | `ws_client.py` | 标准库最小 RFC 6455 WebSocket 客户端（真实适配器默认连接器） |
-| `demo.py` | 离线可运行演示 |
-| `test_voice_engine.py` | 引擎正常/竞态/错误边界回归 |
-| `test_dashscope_realtime.py` | 伪 WebSocket 协议、PCM、结束、错误、取消、凭据隔离回归 |
+| `demo.py` | V01 固定分段离线演示 |
+| `demo_incremental.py` | V02 增量文本流、封口、超时与异常回收离线演示 |
+| `test_voice_engine.py` | V01 引擎正常/竞态/错误边界回归 |
+| `test_incremental_engine.py` | V02 增量接口、封口、旧代次拒绝、重入、积压上限与分阶段超时回归 |
+| `test_dashscope_realtime.py` | V01 伪 WebSocket 协议、PCM、结束、错误、取消、凭据隔离回归 |
+| `test_incremental_dashscope.py` | V02 增量在 session.updated 前/响应中/响应后追加、封口顺序、finish 一次、断开与超时恢复回归 |
 | `test_ws_client.py` | 帧编解码与假 socket `recv_text`/发送失败/分片/ping/close/TLS pending 离线测试（不建立真实 socket） |
-| `test_readme_example.py` | 提取并离线执行 README 核心样例 |
+| `test_readme_example.py` | 提取并离线执行 README 核心固定样例与增量样例 |
 
 ## 3. 快速运行
 
@@ -60,17 +64,20 @@
 ```bash
 # 离线演示（无网络、无播音、无凭据）
 python3 spikes/voice/demo.py
+python3 spikes/voice/demo_incremental.py
 
 # 全部离线自动化回归
 python3 -m unittest discover -s spikes/voice -p 'test_*.py' -v
 
-# 只跑引擎 / 真实适配器 / 帧编解码
+# 只跑 V01 引擎 / V02 增量 / 真实适配器 / 帧编解码
 python3 -m unittest discover -s spikes/voice -p 'test_voice_engine.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_incremental_engine.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_dashscope_realtime.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_incremental_dashscope.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_ws_client.py' -v
 ```
 
-也可在 `spikes/voice` 目录内运行 `python3 demo.py` / `python3 -m unittest discover -p 'test_*.py' -v`。测试全程不访问真实服务、不打开音频设备；适配器/引擎不读取 `DASHSCOPE_API_KEY` 环境变量（仅测试中临时注入一个伪值以证明其不会被采用）。`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`。
+也可在 `spikes/voice` 目录内运行 `python3 demo.py`、`python3 demo_incremental.py` 或 `python3 -m unittest discover -p 'test_*.py' -v`。测试全程不访问真实服务、不打开音频设备；适配器/引擎不读取 `DASHSCOPE_API_KEY` 环境变量（仅测试中临时注入一个伪值以证明其不会被采用）。`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`。
 
 ## 4. 核心用法（离线）
 
@@ -140,7 +147,7 @@ engine.close()
 
 ### 回调重入规则
 
-- `on_segment_receipt` / `on_turn_receipt` / `on_lipsync` 是**同步观察回调**：回调内可读取回执、时间轴、属性和 `diagnostics()`，但不得调用会改变播放状态或资源的 `start_turn` / `advance` / `interrupt` / `cancel` / `close`；这些重入调用一律立即抛 `EngineReentrancyError`，不会排队、不会覆盖外层调用，也不会生成半启动轮次或孤儿 transport 资源。后续控制请在触发引擎调用的外层 API 返回后再调度。
+- `on_segment_receipt` / `on_turn_receipt` / `on_lipsync` 是**同步观察回调**：回调内可读取回执、时间轴、属性和 `diagnostics()`，但不得调用会改变播放状态或资源的 `start_turn` / `open_turn` / `append_segment` / `end_input` / `advance` / `interrupt` / `cancel` / `close`；这些重入调用一律立即抛 `EngineReentrancyError`，不会排队、不会覆盖外层调用，也不会生成半启动轮次或孤儿 transport 资源。后续控制请在触发引擎调用的外层 API 返回后再调度。
 - 上述重入调用在监听器内部抛 `EngineReentrancyError`（关闭回调内为 `EngineClosedError`）；若监听器未自行捕获，引擎统一捕获并计入 `diagnostics().callback_errors`，继续派发剩余终态回执/口型 reset。监听器内其它异常同样只计入 `callback_errors`，不会阻断终态派发或留下半个轮次。
 - `close()` 在派发终态回调**之前**提交 `_closed=True`：因此关闭回调内再调用 `start_turn` / `advance` 会得到 `EngineClosedError`，`interrupt` / `cancel` 返回 `False`，`close()` 幂等；关闭完成后引擎没有 active 轮次，transport 与 sink 均已关闭。`start_turn` 替换旧轮时若旧轮终态回调试图再 `start_turn`，该内层调用被 `EngineReentrancyError` 拒绝，外层替换正常完成，不会出现孤儿/被覆盖的轮次。
 
@@ -162,7 +169,7 @@ Transport 向 `emit` 发送 `TransportEvent`：
 | `end` | `playback_id`, `seq` | 该段不再有音频 |
 | `error` | `playback_id`, `code`, `message` | 致命传输/合成错误 |
 
-Transport 必须回传 `start` 收到的 `playback_id`。引擎接受未来段提前到达的 `audio`/`end`，在引擎内按段缓存并在前序段播完后才送入输出端；单段缓存超过 `max_buffered_bytes_per_segment` 时以 `buffer_limit_exceeded` 失败。
+Transport 必须回传 `start` 收到的 `playback_id`。引擎接受未来段提前到达的 `audio`/`end`，在引擎内按段缓存并在前序段播完后才送入输出端；单段或单轮未来段提前音频缓存超过 `max_buffered_bytes_per_segment` / `max_buffered_bytes_total` 时以 `buffer_limit_exceeded` 失败。
 
 ### 音频输出边界
 
@@ -170,7 +177,111 @@ Transport 必须回传 `start` 收到的 `playback_id`。引擎接受未来段�
 
 `DeterministicSilentSink` 是无声可控时钟实现：不打开设备，`enqueue` 保留入队分块粒度；`advance(ms)` 推进虚拟时钟，并按该 tick 的完整 PCM 帧预算合并消费队首同段的连续多块（包括跨块拆分半帧字节边界的情况），返回一个 `ConsumedAudio`（含被消费的 `pcm`、`frames`、起止时钟）。因此同一段相同 PCM 无论一次入队还是拆成十个 1ms 块入队，消费字节/帧、播放用时、位置、口型能量与回执完全一致；`flush()` 立即丢弃排队音频并返回丢弃字节数。格式固定为 PCM16LE 单声道（默认 24000 Hz，支持 8000/16000/24000/48000 用于真实适配器），`block_ms` 必须对应整数帧。
 
-## 5. 回执与口型时间轴
+## 5. V02 增量文本流与停滞回收（离线）
+
+V02 让 A 上游无需等整轮生成完毕：`open_turn` 打开唯一播放代次，`append_segment` 按序提交 A 已定稿的文本段，`end_input` 显式封口。分段策略、角色与 E/M/P/B 判断仍归 A，V 只原样传递文本并保留 `segment_id`。固定分段 API `start_turn` 保持 V01 语义，内部同样按封口轮次处理。
+
+以下增量样例由 `test_readme_example.py` 从本文档提取并离线执行：
+
+```python
+from simulated_transport import SimulatedTransport
+from synthetic import tone_pcm
+from voice_engine import DeterministicSilentSink, PcmFormat, PlaybackEngine
+
+sim = SimulatedTransport(chunk_ms=20, plan_on_start=False)
+sink = DeterministicSilentSink(PcmFormat())
+engine = PlaybackEngine(
+    sim, sink, block_ms=10,
+    input_idle_timeout_ms=200,
+    first_audio_timeout_ms=200,
+    stall_timeout_ms=200,
+)
+handle = engine.open_turn("turn-inc")
+assert engine.append_segment(handle, 0, "第一段", "seg-0").segment_id == "seg-0"
+
+# 首段首块即可播放，此时第二段尚未追加、轮次也未封口
+sim.emit_chunk(handle.playback_id, 0, tone_pcm(20))
+engine.advance(10)
+assert engine.segment_receipts[-1].state == "playing"
+assert engine.turn_receipts == []
+
+# 首段结束不会结束未封口的轮次；播完后等待后续输入
+sim.emit_chunk(handle.playback_id, 0, tone_pcm(10, freq_hz=660))
+sim.emit_end(handle.playback_id, 0)
+engine.advance(20)
+assert engine.diagnostics().active
+assert engine.diagnostics().wait_phase == "awaiting_input"
+assert engine.turn_receipts == []
+
+engine.append_segment(handle, 1, "第二段", "seg-1")
+sim.emit_chunk(handle.playback_id, 1, tone_pcm(20, freq_hz=520))
+sim.emit_end(handle.playback_id, 1)
+engine.advance(20)
+assert engine.diagnostics().active  # 仍未封口
+assert engine.turn_receipts == []
+
+assert engine.end_input(handle)
+assert engine.turn_receipts[-1].state == "completed"
+assert [r.segment_id for r in engine.segment_receipts if r.terminal] == ["seg-0", "seg-1"]
+engine.close()
+```
+
+### 增量接口语义
+
+- `open_turn(turn_id, *, transport_credential=None) -> PlaybackHandle`：打开一个未封口的增量轮次；返回带唯一 `playback_id` 的句柄（引擎内单调递增、永不复用）。若已有 V01/V02 活动轮次，先以 `interrupted`/`superseded` 终止旧轮；`transport` 必须实现 `supports_incremental`（默认 `False`，模拟传输与 DashScope 适配器为 `True`），否则在任何状态变更前抛 `IncrementalStreamError`。`transport_credential` 仍仅在本次调用透传，不存储。
+- `append_segment(handle_or_playback_id, seq, text, segment_id=None) -> SegmentSpec`：`seq` 必须等于当前已追加段数（从 0 连续递增）；`text` 非空字符串；`segment_id` 非空且在一轮内唯一（缺省 `seg-{seq}`），原样传给 transport 并保留在 `SegmentReceipt.segment_id`。`handle` 可用 `PlaybackHandle` 或整数 `playback_id`。
+  - 拒绝且不修改活动轮次（不调用 transport）：序号非法/跳号/重复、重复 `segment_id`、非法文本/ID、封口后追加、积压超过上限，抛 `IncrementalStreamError`（同时是 `EngineError` 与 `ValueError`）。
+  - 旧代次/已终止轮次/句柄 `turn_id` 不匹配，抛 `StalePlaybackError`（`IncrementalStreamError` 子类）；新轮次（即使复用同一 `turn_id`/`segment_id`）不受影响。
+  - 合法的追加先登记到活动轮次再通知 `transport.append_segment`；transport 同步抛异常时以 `transport_append_failed` 终止当前轮并抛 `IncrementalStreamError`。
+- `end_input(handle_or_playback_id) -> bool`：显式封口。首次接受返回 `True`；同一已封口活动轮重复封口幂等返回 `False`（不重复通知 transport）；旧代次抛 `StalePlaybackError`。空流封口（未追加任何段）以 `failed` / `empty_stream` 给出唯一终态并清理；未封口时已追加段即使都播完也不会产生轮次终态。
+- 封口时机：播放前封口（后续音频到达/播完才完成）、排空缓冲中封口、全部段播完等待输入时封口（立即完成）均支持；每个已播完段仍有自己的 `completed` 段终态，轮次 `TurnReceipt` 只在封口且全部段完成后发一次。
+- 上游暂停：已收到的段可先播放完；未封口轮次保持 active，`diagnostics().wait_phase == "awaiting_input"`，口型归零；后续 `append_segment` 以新段序号续接。
+- 打断/取消/替换/关闭/迟到：与 V01 一致地清空输出缓冲、终止活动轮、回执唯一终态、`transport.stop(playback_id, reason)` 与 reset 口型；旧代次迟到 transport 事件按 `playback_id` 丢弃，旧句柄 `append_segment`/`end_input` 被拒绝且不伤新轮次。固定 `start_turn` 与 `open_turn` 互相替换均以 `interrupted`/`superseded` 结束旧轮。
+
+### 等待超时、等待阶段与回收
+
+`PlaybackEngine(...)` 新增可配置超时（毫秒，基于确定性 `advance` 时钟；`None` 关闭，正整数启用，非法值抛 `ValueError`）：
+
+| 构造参数 | 默认 | 计时阶段/条件 | 终态错误码 |
+| --- | --- | --- | --- |
+| `input_idle_timeout_ms` | `10000` | 未封口增量轮次已无待播/在播段（或尚未追加任何段），输出队列已空，等待下一次 `append_segment`/`end_input` | `input_idle_timeout` |
+| `first_audio_timeout_ms` | `10000` | 当前段已追加/提交但尚未收到任何音频（覆盖等待连接/session 更新/合成启动）；收到首块音频即清零 | `first_audio_timeout` |
+| `stall_timeout_ms` | `10000` | 当前段已收到过音频但未收到 `end`，且输出缓冲已耗尽、没有新音频/结束进展；收到音频或 `end` 即清零 | `stall_timeout` |
+
+- 超时以 `block_ms` tick 累计（最后一个不足 `block_ms` 的 tick 也计入并可能跨过阈值）；发生段完成/推进的转换 tick 不计入下一等待阶段。
+- **不会误超时的情形**：持续收到新音频/结束进展的长段合成会不断清零 `stall_timeout_ms`；`end` 已收到后的输出排空（`draining`）不参与合成超时；`first_audio` 等待段之前一段的音频排空不计入；当前段缓冲未排空（`playing`）不计入 stall，排空完成后真正饥饿才开始累计；未封口轮次在音频播放/排空期间不计 input idle。
+- 超时后：当前活动轮次以 `failed` 终态唯一失败（`TurnReceipt.error_code == reason == 对应错误码`），未完成段补发 `failed` 终态回执，清空输出与引擎缓冲，调用 `transport.stop(playback_id, reason)`，口型输出 reset 归零；旧代次迟到 chunk/end/error 无害丢弃，新轮次拥有全新计时预算并可正常使用。不自动重试、不自动回退。
+- `diagnostics()` 新增字段：`sealed`, `incremental`, `segment_count`, `wait_phase`, `unplayed_audio_bytes`（当前轮次已接收但尚未被输出消费的字节总数，包含当前段输出队列、未来段引擎缓存与无法消费的半帧尾巴，消费时实时减少）。`wait_phase` 区分：
+  - `awaiting_input`：未封口且当前无段/已追平，等待追加或封口（对应 `input_idle_timeout_ms`）；
+  - `awaiting_first_audio`：当前段尚无任何音频（对应 `first_audio_timeout_ms`）；
+  - `playing`：当前段已有音频且尚有**至少一个完整 PCM 帧**可在输出端消费（不超时）；
+  - `awaiting_continuation`：当前段已有音频、尚未 `end`，但输出端已无完整帧可消费（含仅剩无法消费的 PCM16 单字节尾巴）；对应 `stall_timeout_ms`；
+  - `draining`：当前段已收到 `end`、输出端仍在排空（不超时）；`None` 为无活动轮次（`finalizing` 为极短内部态）。
+  - 诊断与 stall 计时使用同一判定：`unplayed_current = received_bytes - consumed_bytes`，仅当 `unplayed_current >= frame_size` 时视为有完整帧在播/可排空；否则计入 `stall_timeout_ms` 饥饿等待。因此单字节首块、或整帧播尽后残留半帧且传输停更时，诊断显示 `awaiting_continuation` 而非 `playing`，并在 `stall_timeout_ms` 后失败清理；若半帧在时限内补齐为整帧则清零继续正常播放；若传输直接发 `end` 且整段总字节为奇数，仍以 `odd_pcm_byte_count` 失败（不等待超时）。
+- 积压上限（防止上游无限追加文本/缓存音频）：
+  - `max_incremental_segments`（默认 `256`）：单轮增量追加段数**累计**上限；
+  - `max_incremental_text_bytes`（默认 `262144`，按 UTF-8 字节计文本，不含 ID）：单轮文本总量**累计**上限；
+  - 超过这两个累计上限的 `append_segment` 抛 `IncrementalStreamError`，不修改活动轮次；错误信息明确提示“累计上限，需封口后另开新轮次”。**等待播放不会释放段数/文本累计额度**，只能封口后开新轮次或构造引擎时提高上限。
+  - `max_buffered_bytes_total`（默认 16 MiB/轮次）现在统一限制**当前轮次未播放音频积压**：当前段直接送入输出端的队列 + 尚未轮到的未来段引擎缓存 + 半帧尾巴之和。用 O(1) 引擎计数 `unplayed_audio_bytes` 维护（接收新块时增加、输出真实消费时减少、未来段转当前时只移动不重复计数），不会逐块遍历输出队列，也不会把已消费的累计播放量算作积压；实际消费后额度立即释放。超过上限以 `buffer_limit_exceeded` 失败并清空输出/引擎缓冲、停止 transport、归零口型，下一轮次额度重新计算。
+  - `max_buffered_bytes_per_segment`（默认 4 MiB/段）仍限制单个未来段在引擎内提前缓存的音频；触发时同样以 `buffer_limit_exceeded` 失败。
+  - 模拟传输 `plan_on_start=True` 会为每次已追加段排队合成事件，其总量受段数/文本累计上限约束。上述上限不是全进程内存配额，历史回执/口型时间轴仍无上限保留；DashScope 服务端自身限流/文本长度限制未建模。
+- 超时默认 `10000ms` 对 V01 固定分段同样生效于 `first_audio_timeout_ms`/`stall_timeout_ms`（`start_turn` 启动即封口，不涉及 input idle）；需要无限等待测试/离线验证时可显式传 `None`。
+
+### 增量传输边界
+
+`PlaybackTransport` 新增默认非抽象接口，保持 V01 仅实现 `start/poll/stop/close` 的传输兼容：
+
+```python
+class PlaybackTransport:
+    @property
+    def supports_incremental(self) -> bool: ...
+    def append_segment(self, playback_id: int, segment: SegmentSpec) -> None: ...
+    def end_input(self, playback_id: int) -> None: ...
+```
+
+`SynthesisRequest` 新增 `incremental: bool = False`；`open_turn` 以 `incremental=True, segments=()` 调用 `start`，随后每次合法追加调用 `append_segment(playback_id, SegmentSpec)`，首次封口调用一次 `end_input(playback_id)`。`SimulatedTransport` 实现上述接口：`append_segment` 在校验活动轮/未封口/连续 seq/段 ID 后记录段，并在 `plan_on_start=True` 时按该段合成音频排入计划队列；`end_input` 记录一次封口（重复/旧代次直接抛错）；新增 `input_end_calls`、`sealed_playbacks`、`appended_segments(playback_id)` 诊断属性。
+
+## 6. 回执与口型时间轴
 
 ### 回执
 
@@ -181,24 +292,24 @@ Transport 必须回传 `start` 收到的 `playback_id`。引擎接受未来段�
   - 播放量/位置：`consumed_bytes`, `consumed_frames`, `position_ms`（段内实际消费位置，ms），`playback_complete`（仅终态 `completed` 为真）。
   - `terminal`, `reason`。
   - 每段至多一条 `terminal=True` 回执；未开始/未收完的段在打断/取消/失败时也会补发对应终态回执（携带实际已收/已播量）。
-- `TurnReceipt`（`engine.turn_receipts` / `on_turn_receipt`）：仅在终态输出一次，包含 `playback_id`, `turn_id`, `state`, `terminal=True`, 各段终态 `segment_states`, 总 `received_bytes`/`consumed_bytes`/`consumed_frames`, `position_ms`（已消费音频总时长位置）, `reason`, 失败时 `error_code`/`error_message`。
+- `TurnReceipt`（`engine.turn_receipts` / `on_turn_receipt`）：仅在终态输出一次，包含 `playback_id`, `turn_id`, `state`, `terminal=True`, 各段终态 `segment_states`, 总 `received_bytes`/`consumed_bytes`/`consumed_frames`, `position_ms`（已消费音频总时长位置）, `reason`, 失败时 `error_code`/`error_message`。增量轮次未封口时即使已追加段全部终态 `completed`，也不产生 `TurnReceipt`；封口且全部段完成后才产生唯一轮次终态。
 - **接收 ≠ 播放完成**：`end` 到达后段回执先进入 `state="received"`、`received_complete=True`、`terminal=False`、`playback_complete=False`；即使输出此前已消费完，也会先发 `received` 再发 `completed`。只有输出真实消费完该段全部字节且已收到 `end` 才产生 `completed` 终态。
-- 失败原因示例：`empty_segment`（无音频即 end）、`odd_pcm_byte_count`（PCM16 半帧）、`chunk_after_end`、`duplicate_end`、`invalid seq`/`protocol_error`、`buffer_limit_exceeded`、`transport_error`（附服务端错误码）、`transport_start_failed`、`transport_poll_failed`、`audio_output_error`。
+- 失败原因示例：`empty_segment`（无音频即 end）、`empty_stream`（增量空流封口）、`odd_pcm_byte_count`（PCM16 半帧）、`chunk_after_end`、`duplicate_end`、`invalid seq`/`protocol_error`、`buffer_limit_exceeded`、`transport_error`（附服务端错误码）、`transport_start_failed`、`transport_append_failed`、`transport_end_input_failed`、`transport_poll_failed`、`audio_output_error`、`input_idle_timeout`、`first_audio_timeout`、`stall_timeout`。
 
 ### 口型时间轴
 
 `engine.lipsync_timeline` / `on_lipsync` 输出 `LipSyncCue`，由**实际消费的 PCM 块**驱动，而非接收进度：
 
-- `start_ms`/`end_ms`：确定性播放时钟的整数毫秒；`audio`/`underrun` 覆盖 `[start_ms, end_ms)`，`reset` 是 `start_ms == end_ms` 的时刻点。
+- `start_ms`/`end_ms`：确定性播放时钟的整数毫秒；`audio`/`underrun` 通常覆盖 `[start_ms, end_ms)`，`reset` 是 `start_ms == end_ms` 的时刻点；增量轮次某段在未封口状态下播完并进入等待输入时，会额外在 tick 末发出 `start_ms == end_ms` 的 `underrun` 归零点（随即 `current_mouth=0`），后续等待 tick 的正常 `underrun` 区间继续输出 0。
 - `kind`：
   - `audio`：消费了一块 PCM（全零 PCM 的 `openness` 为 0），携带 `seq`；
-  - `underrun`：轮次仍活动但该 tick 无可消费音频（网络/段间空隙），`openness=0`；
-  - `reset`：终态停止/打断/取消/失败时的归零提示，`openness=0`、`rms=0`、`reason` 为停止原因。
+  - `underrun`：轮次仍活动但该 tick 无可消费音频（网络/段间空隙/等待后续增量段），`openness=0`；
+  - `reset`：终态停止/打断/取消/失败/超时时的归零提示，`openness=0`、`rms=0`、`reason` 为停止原因。
 - `rms`：该块 PCM16LE 样本的满量程归一化 RMS，范围 `[0, 1]`（1.0 对应 32768 LSB RMS）；`openness = clamp(rms * openness_gain, 0, 1)`，`openness_gain` 默认 `1.0`。
 - `engine.current_mouth` 始终等于最近一条 cue 的 `openness`；轮次结束/空闲/关闭后为 `0.0`。
 - 这是**能量近似**，不是音素/viseme 真值，也不代表文本语义；块长默认 10ms，静音/音量变化会直接体现为开合变化。
 
-## 6. 真实 DashScope 适配器（默认关闭）
+## 7. 真实 DashScope 适配器（默认关闭）
 
 ```python
 from dashscope_realtime import DashScopeRealtimeTransport
@@ -220,6 +331,12 @@ handle = engine.start_turn(
 - 默认 `DashScopeRealtimeTransport()`：`enabled=False`，`start()` 抛 `TransportDisabledError`，不创建连接、不调用 factory。传入 `enabled=True` 才启用；可注入 `websocket_factory(url, headers)` 用于离线伪 WebSocket 测试。
 - 凭据只在 `start(..., credential=...)` 注入（引擎侧为 `start_turn(..., transport_credential=...)`），用于握手 `Authorization: Bearer <key>`；不读取环境变量、不落盘、不存入适配器/请求/回执，不进入 `repr` 或错误文本。缺少凭据抛 `CredentialRequiredError`；连接失败/发送失败只保留异常类型名，不拼接可能含凭据的异常文本；引擎对 `transport_start_failed` 的错误信息还会按传入凭据字符串做 `[redacted]` 兜底。
 - 固定常量：`DASHSCOPE_SERVICE="dashscope-cn-beijing"`、`DASHSCOPE_MODEL="qwen3-tts-flash-realtime"`、`DASHSCOPE_VOICE="Momo"`、`DASHSCOPE_REALTIME_URL="wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime"`。`DASHSCOPE_COMPATIBLE_BASE_URL` 仅作说明常量，实时适配器不会使用。
+- **V02 增量支持**（`supports_incremental=True`）：`open_turn` 以 `incremental=True, segments=()` 启动同一固定配置的单条 WebSocket 连接；`append_segment` 只把上游原文段加入会话 FIFO 队列，`end_input` 只置封口位，两者不直接并发提交。适配器在任何时机（`session.updated` 前、上一响应进行中、上一响应结束后）收到追加/封口都不丢不重：
+  - 只保留一个活动响应，`response.done` 后才从 FIFO 取下一段执行一次 `input_text_buffer.append` + `input_text_buffer.commit`（同轮单连接串行 commit）；`session.updated` 到达时若已有排队段，立即提交第一段；
+  - 封口仅置位；`session.finish` 只在“输入已封口且无活动响应、无待提交段”时发送，且最多一次；若最后一段 `response.done` 到达时已满足条件，先发送 `session.finish` 再向引擎发 `end`（避免引擎同步完成后立刻关闭连接导致 finish 丢失）；若封口晚于最后 `response.done`（包括排空缓冲期间），由 `end_input` 立即补发一次；
+  - 未封口时即使所有已追加响应完成，也不发送 `session.finish`；之后可继续追加新段并在新响应完成后等待封口；
+  - 连接被对端关闭时：仅当 `session.finish` 已发送且全部已追加段 `end` 均已发出（引擎可能仍在排空）才视为非致命；未封口或尚有响应未完成时关闭连接以 `connection_closed` 失败；超时/取消/打断/替换仍由引擎调用 `stop()` 关闭连接，迟到服务端消息不再被轮询/记账；
+  - 适配器自身也校验增量控制（活动代次、连续 seq、段 ID、封口后拒绝追加、重复封口幂等），错误时不发送重复文本或重复 `session.finish`。
 
 ### 协议依据与消息流
 
@@ -237,16 +354,16 @@ handle = engine.start_turn(
 2. 读取服务端 `session.created`：校验 `session.model == qwen3-tts-flash-realtime`（不拒绝默认 `voice=Cherry`，因为这是 `session.update` 之前的服务端默认值）。
 3. 发送 `session.update`：`voice="Momo"`、`mode="commit"`、`response_format="pcm"`、`sample_rate=24000`（默认引擎格式，也接受 8000/16000/48000），`event_id` 在单连接内唯一。
 4. 读取 `session.updated`：严格校验 `model`/`voice`/`mode`/`response_format`/`sample_rate` 均与固定配置和请求一致；不一致立即以 `model_mismatch`/`voice_mismatch`/`mode_mismatch`/`format_mismatch`/`sample_rate_mismatch` 失败，不静默切换、不发送文本。
-5. 逐段发送 `input_text_buffer.append`（上游原文）+ `input_text_buffer.commit`，每个事件带唯一 `event_id`；在 Commit 模式下显式提交。
+5. 统一 FIFO 逐段发送 `input_text_buffer.append`（上游原文）+ `input_text_buffer.commit`，每个事件带唯一 `event_id`；在 Commit 模式下显式提交。固定分段在 `start` 时全部入队（输入视为已封口）；增量分段由 `append_segment` 动态入队、`end_input` 置封口位。无论追加/封口发生在 `session.updated` 前、响应进行中或上一响应 `response.done` 之后，每段原文只提交一次且顺序不变；同一时刻最多一个活动响应。
 6. `response.created` 校验 `response.id` 非空并记录当前 `response_id`（以及可选的 `voice`）；`response.audio.delta`、`response.audio.done` 及 `response.content_part.*` / `response.output_item.*` 结构性事件必须携带非空且与当前 `response_id` 完全一致的 `response_id`，缺失/空/不匹配一律以 `protocol_error` 失败，不把不明归属音频计入当前段。`response.audio.delta` 必须在当前 response 已创建且尚未收到 `response.audio.done` 时处理，Base64 严格解码后交给引擎；`response.audio.done` 只接受一次并标记当前 response 音频结束，此后的 delta 立即失败。`response.done` 必须满足 `response.id` 非空且等于当前 `response_id`、`status="completed"` 且此前已收到该 response 的 `response.audio.done`，才向引擎发出该段 `end`。
-7. 上一段 `response.done` 后才发送下一段 `append`/`commit`（单连接内逐段顺序发送，匹配上游分段顺序；引擎侧仍支持提前到达的段缓冲）。
-8. 最后一段 `response.done` 后发送 `session.finish`，并处理 `session.finished`；回执终态完成后由引擎调用 `stop(playback_id, "completed")` 关闭连接。
+7. 上一段 `response.done` 后，若有待发段则发送下一段 `append`/`commit`（先向引擎发上一段 `end`，若引擎同步停止则不再发送后续段）；若无待发段且输入已封口，则发送 `session.finish` 并保证只发一次；若尚未封口则等待后续追加或 `end_input`。
+8. 最后一段 `response.done` 且输入已封口时发送 `session.finish`（满足条件时先于 `end` 事件发出），并处理 `session.finished`；回执终态完成后由引擎调用 `stop(playback_id, "completed")` 关闭连接。
 9. 服务端 `error` 事件转为传输 `error` 事件：`error.code` 经安全字符白名单规范化（不符合 `[A-Za-z0-9_.:-]{1,64}` 时归一为 `server_error`），**上游 `error.message` 完全丢弃**，不进入回执、诊断、日志或异常文本；适配器本地协议错误也只带固定说明，不回显上游字段值。非法 JSON、缺字段、错误顺序、非法 Base64、未知事件类型、peer 提前断开等均转为失败。
 10. 中断/取消/替换/失败通过 `stop()` 立即关闭 WebSocket（code 1000，reason 为对应原因），停止继续读取和发送后续段。Qwen3-TTS Realtime 客户端事件文档没有 `response.cancel` 事件；`finish-task` 的 `directive=cancel` 属于 Qwen-Audio-TTS/CosyVoice 路径，因此这里用关闭连接中止合成。由于每段 `append` 后立即 `commit`，不存在未提交文本缓冲，适配器不发送 `input_text_buffer.clear`。
 
 `ws_client.py` 提供标准库最小 RFC 6455 客户端：TLS 校验、握手、掩码客户端帧、文本/分片/控制帧解析，不启用压缩扩展。`recv_text` 把同一批解码出的帧保存在待处理队列中，返回首条文本后继续保留后续文本/ping/close，不丢同一批的后续帧；分片文本可跨多次 `recv_text` 并在中间穿插 ping 控制帧；非阻塞 socket 读取会先检查 SSL `pending()` 已解密缓冲，并把部分 TLS 记录导致的 `SSLWantReadError`/`BlockingIOError` 视为暂时无数据，`timeout=0` 轮询不会阻塞、不会误关连接；发送失败会关闭底层 socket 并标记 closed。帧编解码与假 socket `recv_text`/发送失败/分片/ping/close/TLS pending 行为有离线单测；真实 WSS/TLS 连接未验证。
 
-## 7. 离线回归覆盖
+## 8. 离线回归覆盖
 
 - 多段严格顺序（乱序到达未来段先缓存，前序播完才进输出）、首块早播、真实块消费。
 - 输出粒度一致性：十个 1ms 块一次推进 10ms、跨块奇数半帧字节拼接、同一段相同 PCM 以整块 vs 十块/分次 tick 入队时的消费量、用时、终态回执与口型完全一致。
@@ -259,16 +376,20 @@ handle = engine.start_turn(
 - 口型：正弦 RMS 数值、静音 PCM 归零、underrun 归零、停止 reset 归零、只由输出消费驱动、旧轮次不再输出 cue。
 - 真实适配器：默认关闭不调 factory、凭据仅调用时注入且不读环境变量、固定 URL/模型/音色、`session.update` 字段、Base64 PCM 解码、两段顺序提交、`session.finish`/`session.finished`、服务端 error（错误码规范化、`error.message` 丢弃不泄漏）、语音/模型/模式/格式/采样率不匹配、非法 JSON/Base64/未知事件/failed response/错误顺序、缺/空/错配 `response_id` 的 delta/audio.done/结构事件、`response.audio.done` 后的 delta、重复 audio.done、`response.audio.done` 前的 response.done、`response.done` 缺/错配 id、残缺响应归属不计入当前段、peer 断开（完成前失败、全部 end 后放行排空）、发送失败脱敏、中断/取消关闭 socket 且不再发送后续段、同适配器取消后新轮次复用新 socket。
 - WebSocket：掩码、126/127 长度、拒绝被掩码的服务端帧、非法输入；假 socket 下 `recv_text` 多帧合并保留后续文本/ping/close、跨调用分片与穿插 ping、SSL pending 优先读取、部分 TLS 记录在 `timeout=0` 不阻塞不误关、发送失败关闭底层 socket、ping 回发失败关闭 socket。
-- 文档样例：从 README 提取核心离线代码块实际执行并校验完成、步数与清理。
+- V02 增量：`open_turn`/`append_segment`/`end_input` 首段在第二段追加前播放、段结束不提前结束未封口轮次、播放前/排空中/追平后封口、空流封口 `empty_stream`、段 ID 保留、非法序号/重复段 ID/封口后追加/旧代次/错误句柄拒绝而不伤活动轮次、新代次复用业务 `turn_id`/`segment_id` 隔离、积压段数/文本累计上限错误提示、未播音频积压（当前段持续到达越限清理与新轮次恢复、消费释放额度、未来段转当前不重复计数、长段累计播放不按积压计、未来段单段/总上限）、增量重入拒绝、固定/增量互相替换、打断/取消/关闭回收。
+- V02 超时：`input_idle_timeout`（开轮无输入与段播完未封口）、`first_audio_timeout`（封口前后与进展重置）、`stall_timeout`（中途停滞）；单字节首块与整帧播尽后残留半帧且传输停更时诊断 `awaiting_continuation` 且按时 `stall_timeout` 清理、半帧在时限内补齐为整帧继续播放、半帧直接 `end` 报 `odd_pcm_byte_count`；100ms 缓冲排空超过超时阈值不误报、持续合成超过超时阈值不误报、下一段首音计时不被前段排空误计、转换 tick 不误计、`None` 关闭超时、部分 tick 粒度、失败清理与迟到回调丢弃、新轮次恢复、`wait_phase` 阶段与 `unplayed_audio_bytes` 一致。
+- V02 真实适配器：增量在 `session.updated` 前追加/封口排队后逐段仅提交一次、响应进行中追加/封口延后到 `response.done`、上一响应结束后追加、封口早于/晚于最后 `response.done` 时 `session.finish` 恰好一次、排空中封口、未封口不 finish、对端关闭（未封口失败/已封口 finish 后放行排空）、增量控制校验与重复封口幂等、适配器超时后清理并开新连接恢复。
+- 文档样例：从 README 提取固定分段与 V02 增量两个离线代码块实际执行并校验完成、步数与清理；原演示与新增 `demo_incremental.py` 均离线运行通过。
 
-## 8. 局限与未验证项
+## 9. 局限与未验证项
 
-- **未真连网、未真实验收 DashScope**：所有协议/PCM 测试使用伪 WebSocket 与模拟事件；`StdlibWebSocket.connect` 的 DNS/TLS/HTTP Upgrade/真实网络收发未执行过，真实服务端的字段省略/顺序差异/限流/错误码表现未验证。`?model=...` 查询串按任务给定地址固定，尚未对真实端点抓包核对。
+- **未真连网、未真实验收 DashScope（含 V02 增量）**：所有协议/PCM/增量顺序测试使用伪 WebSocket 与模拟事件；`StdlibWebSocket.connect` 的 DNS/TLS/HTTP Upgrade/真实网络收发未执行过，真实服务端的字段省略/顺序差异/限流/错误码、增量追加/封口时序与 `session.finish` 行为未实连验证。`?model=...` 查询串按任务给定地址固定，尚未对真实端点抓包核对。
 - **无真实播音**：`DeterministicSilentSink` 是虚拟时钟，不打开声卡、不产生声音；没有真实设备时钟、缓冲水位、蓝牙/拔出/睡眠恢复、降噪或自动播音路径。
-- **真实适配器为逐段串行提交**：要等上一段 `response.done` 才发送下一段文本，因此跨段首声延迟高于一次性提交多段；未验证服务端是否支持并发提交及响应归属映射。
+- **真实适配器为逐段串行提交**：固定与增量轮次都要等上一段 `response.done` 才发送下一段文本（同轮单连接），因此跨段首声延迟高于一次性提交多段；未验证服务端是否支持并发提交及响应归属映射，真实端点上的 `session.finish`/`session.finished` 顺序亦未实连验证。
 - **取消语义**：Qwen3-TTS Realtime 文档无 `response.cancel`，适配器以关闭 WebSocket 中止；服务端是否立即停止计费/生成未验证。
 - **口型为能量近似**：块长对齐确定性 tick（默认 10ms），不是音素/viseme 对齐；真实 TTS 音频的能量阈值/开合观感未经实听调参。
-- **无超时/重试/重连**：适配器 `recv_text(timeout=0)` 非阻塞轮询，V01 没有静默超时计时器、重试、Provider 回退或断线恢复；网络半开可能一直等待后续 `advance`。
+- **确定性超时与无自动重试/重连**：等待/停滞超时只在调用方驱动 `advance` 的确定性时钟上累计，按 `block_ms` tick 判定，不是墙钟后台计时器；调用方不 `advance` 就不会超时。为免误杀长段合成/缓冲排空，超时在 `playing`/`draining` 阶段暂停、转换 tick 不计，且输入空闲仅在播放追平后累计。超时失败后不会自动重试、Provider 回退或重连；真实适配器通过关闭 WebSocket 清理，重连需调用方显式开新轮次。适配器 `recv_text(timeout=0)` 仍为单线程非阻塞轮询。
+- **积压边界**：`max_incremental_segments` / `max_incremental_text_bytes` 是单轮**累计**段数/文本上限，等待播放不会释放，只能封口后另开轮次或提高构造上限；`max_buffered_bytes_total` 统一限制当前段输出队列 + 未来段引擎缓存 + 半帧尾巴的未播音频积压（消费即释放、O(1) 计数），`max_buffered_bytes_per_segment` 限制单个未来段缓存。它们不是全进程内存配额，历史回执/口型时间轴仍无上限保留，DashScope 服务端自身限流/文本长度限制未建模。
 - **单线程驱动**：引擎不是线程安全的；`advance`/控制/事件回调应由同一线程调用，回调内不应阻塞，且回调内禁止重入修改引擎状态（见回调重入规则）；真实实时节奏由调用方按 `block_ms` 驱动。
 - **内存历史无上限**：`segment_receipts`/`turn_receipts`/`lipsync_timeline` 为演示/测试保留；生产需按回执回调消费并截断或归档。
 - **模拟传输保留迟到回调**：`SimulatedTransport.stop` 后仍保留 emit 回调直到 `close()`，便于注入迟到事件；仅测试用途。

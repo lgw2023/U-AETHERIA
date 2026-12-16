@@ -1,8 +1,10 @@
-"""Offline simulated streaming transport for V01.
+"""Offline simulated streaming transport for V01 fixed + V02 incremental turns.
 
 Events are queued from synthetic PCM and delivered only when the test/demo
 calls ``deliver_next``/``deliver_all`` or the explicit ``emit_*`` helpers.
-No sockets, threads, timers, or audio devices are used.
+No sockets, threads, timers, or audio devices are used. Incremental input is
+supported through ``append_segment`` (synthetic audio is queued for each
+appended segment when ``plan_on_start=True``) and ``end_input``.
 
 The transport retains the emit callback after ``stop`` on purpose so tests can
 inject late chunks/end/error callbacks (simulating a buggy or slow transport).
@@ -48,6 +50,9 @@ class SimulatedTransport(PlaybackTransport):
         self._emitters: Dict[int, Callable[[TransportEvent], None]] = {}
         self._requests: Dict[int, SynthesisRequest] = {}
         self._active: set[int] = set()
+        self._sealed: set[int] = set()
+        self._appended: Dict[int, List[SegmentSpec]] = {}
+        self._input_end_calls: List[int] = []
         self._started: List[int] = []
         self._stops: List[Tuple[int, str]] = []
         self._credential_flags: List[bool] = []
@@ -72,9 +77,52 @@ class SimulatedTransport(PlaybackTransport):
         self._requests[request.playback_id] = request
         self._emitters[request.playback_id] = emit
         self._active.add(request.playback_id)
+        self._appended[request.playback_id] = list(request.segments)
+        if not request.incremental:
+            self._sealed.add(request.playback_id)
         self._started.append(request.playback_id)
         self._credential_flags.append(credential is not None)
         self._scheduled.extend(planned)
+
+    @property
+    def supports_incremental(self) -> bool:
+        return True
+
+    def append_segment(self, playback_id: int, segment: SegmentSpec) -> None:
+        if self._closed:
+            raise RuntimeError("simulated transport is closed")
+        if playback_id not in self._active:
+            raise RuntimeError("no active turn for appended segment")
+        request = self._requests[playback_id]
+        if not request.incremental:
+            raise RuntimeError("fixed turn does not accept appended segments")
+        if playback_id in self._sealed:
+            raise RuntimeError("input already ended")
+        if not isinstance(segment, SegmentSpec):
+            raise TypeError("segment must be a SegmentSpec")
+        appended = self._appended[playback_id]
+        if segment.seq != len(appended):
+            raise ValueError("appended segments must arrive in contiguous seq order")
+        if any(existing.segment_id == segment.segment_id for existing in appended):
+            raise ValueError("duplicate segment_id in appended input")
+        planned: Deque[TransportEvent] = deque()
+        if self._plan_on_start:
+            planned = self._plan_segment(request, segment)
+        appended.append(segment)
+        self._scheduled.extend(planned)
+
+    def end_input(self, playback_id: int) -> None:
+        if self._closed:
+            raise RuntimeError("simulated transport is closed")
+        if playback_id not in self._active:
+            raise RuntimeError("no active turn to end input")
+        request = self._requests[playback_id]
+        if not request.incremental:
+            raise RuntimeError("fixed turn input is already sealed")
+        if playback_id in self._sealed:
+            raise RuntimeError("input already ended")
+        self._sealed.add(playback_id)
+        self._input_end_calls.append(playback_id)
 
     def poll(self) -> None:
         # Offline transport: explicit deliver_next/emit_* calls drive events.
@@ -83,6 +131,7 @@ class SimulatedTransport(PlaybackTransport):
     def stop(self, playback_id: int, reason: str) -> None:
         self._stops.append((playback_id, reason))
         self._active.discard(playback_id)
+        self._sealed.discard(playback_id)
         # Simulate cancellation freeing queued work, while keeping the emitter
         # available for explicit late-callback race tests.
         if self._scheduled:
@@ -95,6 +144,7 @@ class SimulatedTransport(PlaybackTransport):
             return
         self._closed = True
         self._active.clear()
+        self._sealed.clear()
         self._scheduled.clear()
 
     # ------------------------------------------------------------------ test/demo controls
@@ -122,27 +172,45 @@ class SimulatedTransport(PlaybackTransport):
     def closed(self) -> bool:
         return self._closed
 
-    def _plan(self, request: SynthesisRequest) -> Deque[TransportEvent]:
+    @property
+    def sealed_playbacks(self) -> FrozenSet[int]:
+        return frozenset(self._sealed)
+
+    @property
+    def input_end_calls(self) -> Tuple[int, ...]:
+        return tuple(self._input_end_calls)
+
+    def appended_segments(self, playback_id: int) -> Tuple[SegmentSpec, ...]:
+        return tuple(self._appended.get(playback_id, ()))
+
+    def _plan_segment(
+        self, request: SynthesisRequest, segment: SegmentSpec
+    ) -> Deque[TransportEvent]:
         fmt = request.pcm_format
         chunk_frames = fmt.frames_for_ms(self._chunk_ms)
         chunk_bytes = max(fmt.frame_size, fmt.bytes_for_frames(chunk_frames))
         planned: Deque[TransportEvent] = deque()
-        for segment in request.segments:
-            pcm = self._audio_factory(segment, fmt)
-            if not isinstance(pcm, (bytes, bytearray, memoryview)):
-                raise TypeError("audio_factory must return bytes-like PCM")
-            for chunk in split_pcm(bytes(pcm), chunk_bytes):
-                planned.append(
-                    TransportEvent(
-                        type="audio",
-                        playback_id=request.playback_id,
-                        seq=segment.seq,
-                        pcm=chunk,
-                    )
-                )
+        pcm = self._audio_factory(segment, fmt)
+        if not isinstance(pcm, (bytes, bytearray, memoryview)):
+            raise TypeError("audio_factory must return bytes-like PCM")
+        for chunk in split_pcm(bytes(pcm), chunk_bytes):
             planned.append(
-                TransportEvent(type="end", playback_id=request.playback_id, seq=segment.seq)
+                TransportEvent(
+                    type="audio",
+                    playback_id=request.playback_id,
+                    seq=segment.seq,
+                    pcm=chunk,
+                )
             )
+        planned.append(
+            TransportEvent(type="end", playback_id=request.playback_id, seq=segment.seq)
+        )
+        return planned
+
+    def _plan(self, request: SynthesisRequest) -> Deque[TransportEvent]:
+        planned: Deque[TransportEvent] = deque()
+        for segment in request.segments:
+            planned.extend(self._plan_segment(request, segment))
         return planned
 
     def _dispatch(self, event: TransportEvent) -> bool:

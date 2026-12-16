@@ -25,12 +25,13 @@ Protocol reference (checked 2026-07, official Alibaba Cloud docs):
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 import json
 import re
-from typing import Callable, Dict, Optional
+from typing import Callable, Deque, Dict, Optional, Set
 
-from voice_engine import PlaybackTransport, SynthesisRequest, TransportEvent
+from voice_engine import PlaybackTransport, SegmentSpec, SynthesisRequest, TransportEvent
 from ws_client import StdlibWebSocket, WebSocketClosedError
 
 DASHSCOPE_SERVICE = "dashscope-cn-beijing"
@@ -81,7 +82,11 @@ class _ActiveSession:
     event_counter: int = 0
     session_created: bool = False
     session_updated: bool = False
-    next_segment_index: int = 0
+    pending: Deque["SegmentSpec"] = field(default_factory=deque)
+    sealed: bool = True
+    next_append_seq: int = 0
+    segment_count: int = 0
+    segment_ids: Set[str] = field(default_factory=set)
     active_seq: Optional[int] = None
     response_id: Optional[str] = None
     audio_done: bool = False
@@ -165,7 +170,7 @@ class DashScopeRealtimeTransport(PlaybackTransport):
             raise DashScopeTransportError(
                 "unsupported PCM format: need mono PCM16 at 8000/16000/24000/48000 Hz"
             )
-        if not request.segments:
+        if not request.segments and not request.incremental:
             raise DashScopeTransportError("request has no segments")
         if (
             not isinstance(credential, str)
@@ -201,7 +206,66 @@ class DashScopeRealtimeTransport(PlaybackTransport):
             raise DashScopeTransportError(
                 "websocket factory returned an object without send_text/recv_text/close"
             )
-        self._active = _ActiveSession(request=request, emit=emit, ws=ws)
+        initial = tuple(request.segments)
+        segment_ids = {
+            (segment.segment_id if segment.segment_id is not None else f"seg-{segment.seq}")
+            for segment in initial
+        }
+        self._active = _ActiveSession(
+            request=request,
+            emit=emit,
+            ws=ws,
+            pending=deque(initial),
+            sealed=not request.incremental,
+            next_append_seq=len(initial),
+            segment_count=len(initial),
+            segment_ids=segment_ids,
+        )
+
+    @property
+    def supports_incremental(self) -> bool:
+        return True
+
+    def append_segment(self, playback_id: int, segment: SegmentSpec) -> None:
+        session = self._active
+        if session is None or session.request.playback_id != playback_id:
+            raise DashScopeTransportError("no matching active DashScope turn")
+        if session.closed or session.failed:
+            raise DashScopeTransportError("DashScope session is closed or failed")
+        if session.sealed:
+            raise DashScopeTransportError("input already ended")
+        if not isinstance(segment, SegmentSpec):
+            raise DashScopeTransportError("segment must be a SegmentSpec")
+        if segment.seq != session.next_append_seq:
+            raise DashScopeTransportError(
+                "segments must be appended in contiguous seq order"
+            )
+        if not isinstance(segment.text, str) or not segment.text:
+            raise DashScopeTransportError("segment text must be a non-empty string")
+        segment_id = (
+            segment.segment_id if segment.segment_id is not None else f"seg-{segment.seq}"
+        )
+        if not isinstance(segment_id, str) or not segment_id:
+            raise DashScopeTransportError("segment_id must be a non-empty string")
+        if segment_id in session.segment_ids:
+            raise DashScopeTransportError("duplicate segment_id")
+        normalized = SegmentSpec(segment.seq, segment.text, segment_id)
+        session.pending.append(normalized)
+        session.segment_ids.add(segment_id)
+        session.segment_count += 1
+        session.next_append_seq += 1
+        self._maybe_advance(session)
+
+    def end_input(self, playback_id: int) -> None:
+        session = self._active
+        if session is None or session.request.playback_id != playback_id:
+            raise DashScopeTransportError("no matching active DashScope turn")
+        if session.closed or session.failed:
+            raise DashScopeTransportError("DashScope session is closed or failed")
+        if session.sealed:
+            return
+        session.sealed = True
+        self._maybe_advance(session)
 
     def poll(self) -> None:
         if self._closed:
@@ -217,9 +281,13 @@ class DashScopeRealtimeTransport(PlaybackTransport):
             try:
                 raw = session.ws.recv_text(timeout=0.0)
             except WebSocketClosedError:
-                if session.segment_ends_emitted >= len(session.request.segments):
-                    # All audio/end events were already emitted; the peer
-                    # closing after completion is not a playback failure.
+                if (
+                    session.finish_sent
+                    and session.segment_ends_emitted >= session.segment_count
+                ):
+                    # Input was sealed, finish was sent, and every appended
+                    # segment end was already emitted; a peer close now is not
+                    # a playback failure (engine may still be draining).
                     session.ws_closed = True
                     return
                 self._abort_session(
@@ -348,7 +416,7 @@ class DashScopeRealtimeTransport(PlaybackTransport):
                 )
                 return
             session.session_updated = True
-            self._send_next_segment(session)
+            self._maybe_advance(session)
             return
 
         if event_type in _IGNORED_SERVER_EVENTS:
@@ -531,66 +599,85 @@ class DashScopeRealtimeTransport(PlaybackTransport):
                 return candidate
         return "server_error"
 
-    def _send_next_segment(self, session: _ActiveSession) -> None:
+    def _maybe_advance(self, session: _ActiveSession) -> None:
+        """Send the next queued segment or session.finish when due.
+
+        Invariants:
+        * At most one segment response is in flight (serial commit).
+        * Appends before session.updated or during an active response stay
+          queued in FIFO order and are sent exactly once when idle.
+        * session.finish is sent at most once, only when input is sealed and
+          no active response or queued segment remains.
+        """
+
         if self._active is not session or session.failed or session.closed:
             return
-        index = session.next_segment_index
-        if index >= len(session.request.segments):
-            self._abort_session(session, "protocol_error", "no segment left to send")
+        if session.finish_sent or not session.session_updated:
             return
-        segment = session.request.segments[index]
         if session.active_seq is not None:
-            self._abort_session(session, "protocol_error", "segment already active")
             return
-        append_event = {
-            "event_id": self._next_event_id(session),
-            "type": "input_text_buffer.append",
-            "text": segment.text,
-        }
-        if not self._send(session, append_event):
+        if session.pending:
+            segment = session.pending.popleft()
+            append_event = {
+                "event_id": self._next_event_id(session),
+                "type": "input_text_buffer.append",
+                "text": segment.text,
+            }
+            if not self._send(session, append_event):
+                return
+            commit_event = {
+                "event_id": self._next_event_id(session),
+                "type": "input_text_buffer.commit",
+            }
+            if not self._send(session, commit_event):
+                return
+            if self._active is not session or session.failed or session.closed:
+                return
+            session.active_seq = segment.seq
+            session.response_id = None
+            session.audio_done = False
             return
-        commit_event = {
-            "event_id": self._next_event_id(session),
-            "type": "input_text_buffer.commit",
-        }
-        if not self._send(session, commit_event):
-            return
-        session.active_seq = segment.seq
-        session.response_id = None
-        session.audio_done = False
+        if session.sealed:
+            if not self._send(
+                session,
+                {
+                    "event_id": self._next_event_id(session),
+                    "type": "session.finish",
+                },
+            ):
+                return
+            session.finish_sent = True
 
     def _complete_segment(self, session: _ActiveSession) -> None:
-        index = session.next_segment_index
-        if index >= len(session.request.segments) or session.active_seq is None:
+        seq = session.active_seq
+        if seq is None:
             self._abort_session(session, "protocol_error", "no active segment to complete")
             return
-        segment = session.request.segments[index]
-        seq = session.active_seq
-        is_last = index + 1 >= len(session.request.segments)
-        session.next_segment_index = index + 1
         session.active_seq = None
         session.response_id = None
         session.audio_done = False
-        if is_last:
-            if not session.finish_sent:
-                if not self._send(
-                    session,
-                    {
-                        "event_id": self._next_event_id(session),
-                        "type": "session.finish",
-                    },
-                ):
-                    return
-                session.finish_sent = True
         session.segment_ends_emitted += 1
+        finish_due = session.sealed and len(session.pending) == 0
+        if finish_due and not session.finish_sent:
+            # Send finish before emitting end: an engine listener/consumer may
+            # complete and stop the transport synchronously when end arrives.
+            if not self._send(
+                session,
+                {
+                    "event_id": self._next_event_id(session),
+                    "type": "session.finish",
+                },
+            ):
+                return
+            session.finish_sent = True
         self._emit(
             session,
             TransportEvent(
                 type="end", playback_id=session.request.playback_id, seq=seq
             ),
         )
-        if not is_last and self._active is session and not session.failed:
-            self._send_next_segment(session)
+        if self._active is session and not session.failed and not session.closed:
+            self._maybe_advance(session)
 
     def _send(self, session: _ActiveSession, payload: dict) -> bool:
         if session.closed or session.failed or self._active is not session:

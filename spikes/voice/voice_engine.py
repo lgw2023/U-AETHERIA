@@ -1,11 +1,14 @@
-"""Offline-testable streaming voice playback engine (V01).
+"""Offline-testable streaming voice playback engine (V01 fixed + V02 incremental).
 
-V01 consumes already-decided upstream turn/segment text and explicit controls.
-It does not perform dialogue, emotion, persona, policy, segmentation, or
-model/voice selection. Those decisions belong to A. This module owns only:
+The engine consumes already-decided upstream turn/segment text and explicit
+controls. It does not perform dialogue, emotion, persona, policy, segmentation,
+or model/voice selection. Those decisions belong to A. This module owns only:
 
 * strict segment ordering and early first-chunk playback,
+* V01 fixed ``start_turn`` plus V02 incremental ``open_turn`` /
+  ``append_segment`` / ``end_input`` input,
 * interrupt / cancel / supersession semantics,
+* configurable deterministic wait/stall timeouts and backlog bounds,
 * stale transport-event rejection using an internal playback generation id,
 * deterministic silent-clock PCM block consumption,
 * playback receipts and an RMS-based lip-sync timeline.
@@ -20,7 +23,7 @@ from collections import deque
 from dataclasses import dataclass, field
 import math
 import struct
-from typing import Callable, Deque, List, Optional, Sequence, Tuple
+from typing import Callable, Deque, List, Optional, Sequence, Set, Tuple, Union
 
 TERMINAL_STATES = frozenset({"completed", "interrupted", "cancelled", "failed"})
 DEFAULT_SAMPLE_RATE = 24000
@@ -41,6 +44,14 @@ class EngineReentrancyError(EngineError):
     work (starting/stopping/advancing the engine) must happen after the
     callback returns to the caller that invoked the engine API.
     """
+
+
+class IncrementalStreamError(EngineError, ValueError):
+    """Invalid incremental control; the active turn is left untouched."""
+
+
+class StalePlaybackError(IncrementalStreamError):
+    """Incremental control referenced an old/terminal playback generation."""
 
 
 @dataclass(frozen=True)
@@ -86,12 +97,18 @@ class SegmentSpec:
 
 @dataclass(frozen=True)
 class SynthesisRequest:
-    """Transport-facing turn request. Credentials are deliberately absent."""
+    """Transport-facing turn request. Credentials are deliberately absent.
+
+    ``incremental=False`` is the V01 fixed-turn contract: ``segments`` is the
+    complete sealed input. ``incremental=True`` opens an unsealed input stream
+    whose segments arrive through ``transport.append_segment``/``end_input``.
+    """
 
     playback_id: int
     turn_id: str
     segments: Tuple[SegmentSpec, ...]
     pcm_format: PcmFormat
+    incremental: bool = False
 
 
 @dataclass(frozen=True)
@@ -177,7 +194,9 @@ class LipSyncCue:
         approximation, not phoneme/viseme ground truth.
       * kind:
           - "audio": a consumed PCM block (silent PCM yields openness == 0),
-          - "underrun": an active playback tick with no PCM available,
+          - "underrun": an active playback tick with no PCM available, or a
+            zero-length point when a segment completes in an unsealed
+            incremental turn that is waiting for further input,
           - "reset": mouth forced closed on terminal stop/interrupt/cancel/fail.
     """
 
@@ -267,6 +286,21 @@ class PlaybackTransport(ABC):
     @abstractmethod
     def close(self) -> None:
         raise NotImplementedError
+
+    @property
+    def supports_incremental(self) -> bool:
+        """Whether append_segment/end_input are implemented by this transport."""
+
+        return (
+            type(self).append_segment is not PlaybackTransport.append_segment
+            and type(self).end_input is not PlaybackTransport.end_input
+        )
+
+    def append_segment(self, playback_id: int, segment: SegmentSpec) -> None:
+        raise NotImplementedError("transport does not support incremental input")
+
+    def end_input(self, playback_id: int) -> None:
+        raise NotImplementedError("transport does not support incremental input")
 
 
 @dataclass
@@ -423,6 +457,8 @@ class _SegmentState:
     buffered: Deque[bytes] = field(default_factory=deque)
     buffered_bytes: int = 0
     reason: Optional[str] = None
+    first_audio_wait_ms: int = 0
+    stall_wait_ms: int = 0
 
 
 @dataclass
@@ -432,6 +468,12 @@ class _ActiveTurn:
     segments: List[_SegmentState]
     current_seq: int = 0
     terminal: bool = False
+    sealed: bool = True
+    incremental: bool = False
+    input_idle_wait_ms: int = 0
+    text_bytes: int = 0
+    segment_ids: Set[str] = field(default_factory=set)
+    unplayed_audio_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -451,6 +493,11 @@ class EngineDiagnostics:
     last_error_message: Optional[str]
     callback_errors: int
     transport_stop_errors: int
+    sealed: Optional[bool] = None
+    incremental: Optional[bool] = None
+    segment_count: Optional[int] = None
+    wait_phase: Optional[str] = None
+    unplayed_audio_bytes: int = 0
 
 
 def _validate_turn_input(
@@ -505,6 +552,12 @@ class PlaybackEngine:
         block_ms: int = 10,
         openness_gain: float = 1.0,
         max_buffered_bytes_per_segment: int = 4 * 1024 * 1024,
+        max_buffered_bytes_total: int = 16 * 1024 * 1024,
+        input_idle_timeout_ms: Optional[int] = 10_000,
+        first_audio_timeout_ms: Optional[int] = 10_000,
+        stall_timeout_ms: Optional[int] = 10_000,
+        max_incremental_segments: int = 256,
+        max_incremental_text_bytes: int = 256 * 1024,
         on_segment_receipt: Optional[Callable[[SegmentReceipt], None]] = None,
         on_turn_receipt: Optional[Callable[[TurnReceipt], None]] = None,
         on_lipsync: Optional[Callable[[LipSyncCue], None]] = None,
@@ -524,11 +577,38 @@ class PlaybackEngine:
             or max_buffered_bytes_per_segment <= 0
         ):
             raise ValueError("max_buffered_bytes_per_segment must be positive")
+        if (
+            not isinstance(max_buffered_bytes_total, int)
+            or isinstance(max_buffered_bytes_total, bool)
+            or max_buffered_bytes_total <= 0
+        ):
+            raise ValueError("max_buffered_bytes_total must be positive")
+        for name, value in (
+            ("input_idle_timeout_ms", input_idle_timeout_ms),
+            ("first_audio_timeout_ms", first_audio_timeout_ms),
+            ("stall_timeout_ms", stall_timeout_ms),
+        ):
+            if value is not None and (
+                not isinstance(value, int) or isinstance(value, bool) or value <= 0
+            ):
+                raise ValueError(f"{name} must be a positive integer or None")
+        for name, value in (
+            ("max_incremental_segments", max_incremental_segments),
+            ("max_incremental_text_bytes", max_incremental_text_bytes),
+        ):
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
         self._transport = transport
         self._sink = sink
         self._block_ms = block_ms
         self._openness_gain = float(openness_gain)
         self._max_buffered_bytes = max_buffered_bytes_per_segment
+        self._max_buffered_bytes_total = max_buffered_bytes_total
+        self._input_idle_timeout = input_idle_timeout_ms
+        self._first_audio_timeout = first_audio_timeout_ms
+        self._stall_timeout = stall_timeout_ms
+        self._max_incremental_segments = max_incremental_segments
+        self._max_incremental_text_bytes = max_incremental_text_bytes
         self._on_segment_receipt = on_segment_receipt
         self._on_turn_receipt = on_turn_receipt
         self._on_lipsync = on_lipsync
@@ -595,6 +675,10 @@ class PlaybackEngine:
             playback_id=playback_id,
             turn_id=turn_id,
             segments=[_SegmentState(spec=spec) for spec in normalized],
+            sealed=True,
+            incremental=False,
+            text_bytes=sum(len(spec.text.encode("utf-8")) for spec in normalized),
+            segment_ids={spec.segment_id or f"seg-{spec.seq}" for spec in normalized},
         )
         self._active = active
         self._last_error_code = None
@@ -613,6 +697,161 @@ class PlaybackEngine:
             message = self._sanitize_exception(exc, transport_credential)
             self._fail_active("transport_start_failed", message)
         return PlaybackHandle(playback_id, turn_id)
+
+    def open_turn(
+        self,
+        turn_id: str,
+        *,
+        transport_credential: Optional[str] = None,
+    ) -> PlaybackHandle:
+        """Open an unsealed incremental turn by a unique playback generation.
+
+        The returned handle identifies the generation for ``append_segment`` and
+        ``end_input``. Opening a new turn supersedes any active V01/V02 turn
+        with ``interrupted`` / ``superseded``. The transport must implement the
+        incremental boundary (``supports_incremental``).
+        """
+
+        if self._closed:
+            raise EngineClosedError("engine is closed")
+        self._reject_callback_mutation("open_turn")
+        if not isinstance(turn_id, str) or not turn_id:
+            raise IncrementalStreamError("turn_id must be a non-empty string")
+        if not bool(getattr(self._transport, "supports_incremental", False)):
+            raise IncrementalStreamError(
+                "transport does not support incremental input (append_segment/end_input)"
+            )
+        if self._active is not None:
+            self._finalize_active("interrupted", "superseded")
+
+        playback_id = self._next_playback_id
+        self._next_playback_id += 1
+        active = _ActiveTurn(
+            playback_id=playback_id,
+            turn_id=turn_id,
+            segments=[],
+            sealed=False,
+            incremental=True,
+        )
+        self._active = active
+        self._last_error_code = None
+        self._last_error_message = None
+        request = SynthesisRequest(
+            playback_id=playback_id,
+            turn_id=turn_id,
+            segments=(),
+            pcm_format=self._sink.format,
+            incremental=True,
+        )
+        try:
+            self._transport.start(
+                request, self._on_transport_event, credential=transport_credential
+            )
+        except Exception as exc:
+            message = self._sanitize_exception(exc, transport_credential)
+            self._fail_active("transport_start_failed", message)
+        return PlaybackHandle(playback_id, turn_id)
+
+    def append_segment(
+        self,
+        handle: Union[PlaybackHandle, int],
+        seq: int,
+        text: str,
+        segment_id: Optional[str] = None,
+    ) -> SegmentSpec:
+        """Append the next upstream-finalized text segment to an open turn.
+
+        The operation is generation-scoped: stale handles, wrong/duplicate seq,
+        duplicate segment_id, appends after ``end_input`` and backlog-limit
+        violations are rejected with ``IncrementalStreamError`` (stale handles
+        use ``StalePlaybackError``) without mutating or harming the active turn.
+        """
+
+        if self._closed:
+            raise EngineClosedError("engine is closed")
+        self._reject_callback_mutation("append_segment")
+        active = self._require_active_for_incremental(handle, "append_segment")
+        if active.sealed:
+            raise IncrementalStreamError("input is already sealed for this turn")
+        expected_seq = len(active.segments)
+        if not isinstance(seq, int) or isinstance(seq, bool) or seq != expected_seq:
+            raise IncrementalStreamError(
+                f"segment seq must be the next contiguous seq ({expected_seq})"
+            )
+        if not isinstance(text, str) or not text:
+            raise IncrementalStreamError("segment text must be a non-empty string")
+        resolved_id = segment_id
+        if resolved_id is None:
+            resolved_id = f"seg-{seq}"
+        if not isinstance(resolved_id, str) or not resolved_id:
+            raise IncrementalStreamError(
+                "segment_id must be a non-empty string when supplied"
+            )
+        if resolved_id in active.segment_ids:
+            raise IncrementalStreamError("segment_id must be unique within a turn")
+        try:
+            text_bytes = len(text.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise IncrementalStreamError("segment text is not valid Unicode") from None
+        if len(active.segments) >= self._max_incremental_segments:
+            raise IncrementalStreamError(
+                "incremental cumulative segment limit reached for this turn; "
+                "end input and start a new turn"
+            )
+        if active.text_bytes + text_bytes > self._max_incremental_text_bytes:
+            raise IncrementalStreamError(
+                "incremental cumulative text limit reached for this turn; "
+                "end input and start a new turn"
+            )
+
+        spec = SegmentSpec(seq=seq, text=text, segment_id=resolved_id)
+        active.segments.append(_SegmentState(spec=spec))
+        active.segment_ids.add(resolved_id)
+        active.text_bytes += text_bytes
+        active.input_idle_wait_ms = 0
+        try:
+            self._transport.append_segment(active.playback_id, spec)
+        except Exception as exc:
+            message = self._sanitize_exception(exc, None)
+            self._fail_active("transport_append_failed", message)
+            raise IncrementalStreamError(
+                "transport failed to accept appended segment"
+            ) from None
+        return spec
+
+    def end_input(self, handle: Union[PlaybackHandle, int]) -> bool:
+        """Explicitly seal incremental input.
+
+        Returns True on the first accepted seal and False if the active turn's
+        input was already sealed (idempotent duplicate seal). Stale generations
+        raise ``StalePlaybackError``. Sealing an empty incremental stream
+        terminates it once with ``failed`` / ``empty_stream``. Sealing a turn
+        whose already-appended segments finished playback completes it.
+        """
+
+        if self._closed:
+            raise EngineClosedError("engine is closed")
+        self._reject_callback_mutation("end_input")
+        active = self._require_active_for_incremental(handle, "end_input")
+        if active.sealed:
+            return False
+        active.sealed = True
+        active.input_idle_wait_ms = 0
+        try:
+            self._transport.end_input(active.playback_id)
+        except Exception as exc:
+            message = self._sanitize_exception(exc, None)
+            self._fail_active("transport_end_input_failed", message)
+            raise IncrementalStreamError("transport failed to end input") from None
+        if self._active is not active or active.terminal:
+            return True
+        if not active.segments:
+            self._fail_active(
+                "empty_stream", "incremental input sealed with no segments"
+            )
+            return True
+        self._maybe_complete_current(active)
+        return True
 
     def advance(self, ms: int) -> None:
         """Advance the silent clock and consume queued PCM block by block."""
@@ -705,6 +944,13 @@ class PlaybackEngine:
             last_error_message=self._last_error_message,
             callback_errors=self._callback_errors,
             transport_stop_errors=self._transport_stop_errors,
+            sealed=active.sealed if active else None,
+            incremental=active.incremental if active else None,
+            segment_count=len(active.segments) if active else None,
+            wait_phase=(
+                self._wait_phase(active) if active is not None else None
+            ),
+            unplayed_audio_bytes=active.unplayed_audio_bytes if active else 0,
         )
 
     # ------------------------------------------------------------------ controls
@@ -730,6 +976,52 @@ class PlaybackEngine:
             reason = state
         self._finalize_active(state, reason)
         return True
+
+    def _require_active_for_incremental(
+        self, handle: Union[PlaybackHandle, int], operation: str
+    ) -> _ActiveTurn:
+        if isinstance(handle, PlaybackHandle):
+            playback_id = handle.playback_id
+            handle_turn_id: Optional[str] = handle.turn_id
+        elif isinstance(handle, int) and not isinstance(handle, bool):
+            playback_id = handle
+            handle_turn_id = None
+        else:
+            raise IncrementalStreamError(
+                "handle must be a PlaybackHandle or integer playback_id"
+            )
+        active = self._active
+        if (
+            active is None
+            or active.terminal
+            or active.playback_id != playback_id
+            or not isinstance(active.playback_id, int)
+            or (handle_turn_id is not None and handle_turn_id != active.turn_id)
+        ):
+            raise StalePlaybackError(
+                f"{operation} rejected: playback generation {playback_id!r} is no longer active"
+            )
+        if not active.incremental:
+            raise IncrementalStreamError(
+                "turn was started with fixed segments and cannot be incrementally extended"
+            )
+        return active
+
+    def _wait_phase(self, active: _ActiveTurn) -> str:
+        if active.current_seq >= len(active.segments):
+            return "awaiting_input" if not active.sealed else "finalizing"
+        seg = active.segments[active.current_seq]
+        if seg.received_end:
+            return "draining"
+        if seg.received_bytes == 0:
+            return "awaiting_first_audio"
+        # Only complete frames actually playable by the sink count as buffered
+        # playback; an unconsumable 1-byte PCM16 tail is starvation, not
+        # "playing", and matches stall-timeout accounting below.
+        unplayed_current = seg.received_bytes - seg.consumed_bytes
+        if unplayed_current >= self._sink.format.frame_size:
+            return "playing"
+        return "awaiting_continuation"
 
     # ------------------------------------------------------------------ transport events
     def _on_transport_event(self, event: TransportEvent) -> None:
@@ -780,6 +1072,13 @@ class PlaybackEngine:
         if seq < active.current_seq:
             self._fail_active("chunk_after_end", "audio chunk arrived for completed segment")
             return
+        incoming = len(pcm)
+        if active.unplayed_audio_bytes + incoming > self._max_buffered_bytes_total:
+            self._fail_active(
+                "buffer_limit_exceeded",
+                "unplayed audio backlog limit exceeded",
+            )
+            return
         if seq == active.current_seq:
             try:
                 self._sink.enqueue(active.playback_id, seq, pcm)
@@ -788,19 +1087,25 @@ class PlaybackEngine:
                     "audio_output_error", self._sanitize_exception(exc, None)
                 )
                 return
-            seg.received_bytes += len(pcm)
+            seg.received_bytes += incoming
+            active.unplayed_audio_bytes += incoming
+            seg.first_audio_wait_ms = 0
+            seg.stall_wait_ms = 0
             seg.state = "playing" if seg.consumed_bytes > 0 else "buffered"
             self._emit_segment_receipt(active, seg, seg.state, terminal=False)
         else:
-            if seg.buffered_bytes + len(pcm) > self._max_buffered_bytes:
+            if seg.buffered_bytes + incoming > self._max_buffered_bytes:
                 self._fail_active(
                     "buffer_limit_exceeded",
-                    f"segment {seq} exceeded early-audio buffer limit",
+                    "early-audio buffer limit exceeded",
                 )
                 return
             seg.buffered.append(pcm)
-            seg.buffered_bytes += len(pcm)
-            seg.received_bytes += len(pcm)
+            seg.buffered_bytes += incoming
+            seg.received_bytes += incoming
+            active.unplayed_audio_bytes += incoming
+            seg.first_audio_wait_ms = 0
+            seg.stall_wait_ms = 0
             seg.state = "buffered"
             self._emit_segment_receipt(active, seg, seg.state, terminal=False)
 
@@ -830,6 +1135,8 @@ class PlaybackEngine:
             )
             return
         seg.received_end = True
+        seg.first_audio_wait_ms = 0
+        seg.stall_wait_ms = 0
         seg.state = "received"
         self._emit_segment_receipt(active, seg, "received", terminal=False)
         if self._active is not active or active.terminal:
@@ -855,6 +1162,9 @@ class PlaybackEngine:
             self._fail_active("transport_poll_failed", self._sanitize_exception(exc, None))
 
     def _advance_tick(self, tick_ms: int) -> None:
+        seq_before_tick = (
+            self._active.current_seq if self._active is not None else None
+        )
         if self._active is not None:
             self._poll_transport()
         tick_start = self._sink.now_ms
@@ -888,8 +1198,20 @@ class PlaybackEngine:
                 self._dropped_events += 1
                 continue
             pcm = bytes(block.pcm)
+            frame_size = self._sink.format.frame_size
+            if len(pcm) != block.frames * frame_size:
+                self._fail_active(
+                    "audio_output_error", "audio output returned an invalid block length"
+                )
+                return
+            if len(pcm) > seg.received_bytes - seg.consumed_bytes:
+                self._fail_active(
+                    "audio_output_error", "audio output consumed more bytes than received"
+                )
+                return
             seg.consumed_bytes += len(pcm)
             seg.consumed_frames += block.frames
+            active.unplayed_audio_bytes -= len(pcm)
             seg.state = "received" if seg.received_end else "playing"
             rms, openness = pcm_rms_and_openness(pcm, openness_gain=self._openness_gain)
             self._emit_lipsync(
@@ -908,30 +1230,109 @@ class PlaybackEngine:
             consumed_any = True
             if self._active is active:
                 self._maybe_complete_current(active)
-        if self._active is active and not active.terminal and not consumed_any:
-            seq = (
-                active.current_seq
-                if active.current_seq < len(active.segments)
-                else None
+        if self._active is active and not active.terminal:
+            waiting_input = (
+                not active.sealed
+                and active.current_seq >= len(active.segments)
+                and self._sink.pending_bytes() == 0
             )
-            self._emit_lipsync(
-                LipSyncCue(
-                    playback_id=active.playback_id,
-                    turn_id=active.turn_id,
-                    seq=seq,
-                    kind="underrun",
-                    start_ms=tick_start,
-                    end_ms=tick_end,
-                    openness=0.0,
-                    rms=0.0,
+            if not consumed_any:
+                seq = (
+                    active.current_seq
+                    if active.current_seq < len(active.segments)
+                    else None
                 )
-            )
+                self._emit_lipsync(
+                    LipSyncCue(
+                        playback_id=active.playback_id,
+                        turn_id=active.turn_id,
+                        seq=seq,
+                        kind="underrun",
+                        start_ms=tick_start,
+                        end_ms=tick_end,
+                        openness=0.0,
+                        rms=0.0,
+                    )
+                )
+            elif waiting_input:
+                # The just-consumed segment finished an unsealed turn: close the
+                # mouth immediately while waiting for the next segment or seal.
+                self._emit_lipsync(
+                    LipSyncCue(
+                        playback_id=active.playback_id,
+                        turn_id=active.turn_id,
+                        seq=None,
+                        kind="underrun",
+                        start_ms=tick_end,
+                        end_ms=tick_end,
+                        openness=0.0,
+                        rms=0.0,
+                    )
+                )
+            phase_changed = active.current_seq != seq_before_tick
+            self._check_timeouts(active, tick_ms, consumed_any, phase_changed)
+
+    def _check_timeouts(
+        self,
+        active: _ActiveTurn,
+        tick_ms: int,
+        consumed_any: bool,
+        phase_changed: bool,
+    ) -> None:
+        if self._active is not active or active.terminal:
+            return
+        if phase_changed:
+            # A tick in which a segment completed/advanced is a transition
+            # tick; do not charge its duration to the next waiting phase.
+            return
+        if active.current_seq < len(active.segments):
+            seg = active.segments[active.current_seq]
+            if seg.received_end:
+                # Draining received audio; completion is driven by advance,
+                # never failed by synthesis wait timeouts.
+                return
+            if seg.received_bytes == 0:
+                if self._first_audio_timeout is not None:
+                    seg.first_audio_wait_ms += tick_ms
+                    if seg.first_audio_wait_ms >= self._first_audio_timeout:
+                        self._fail_active(
+                            "first_audio_timeout",
+                            f"no audio received for segment {seg.spec.seq} within timeout",
+                        )
+                return
+            if consumed_any:
+                seg.stall_wait_ms = 0
+                return
+            unplayed_current = seg.received_bytes - seg.consumed_bytes
+            if unplayed_current >= self._sink.format.frame_size:
+                # At least one complete frame is still buffered and playable;
+                # do not count drain time as stall.
+                return
+            if self._stall_timeout is not None:
+                seg.stall_wait_ms += tick_ms
+                if seg.stall_wait_ms >= self._stall_timeout:
+                    self._fail_active(
+                        "stall_timeout",
+                        f"segment {seg.spec.seq} stalled without audio continuation",
+                    )
+            return
+        if not active.sealed:
+            if consumed_any or self._sink.pending_bytes() > 0:
+                return
+            if self._input_idle_timeout is not None:
+                active.input_idle_wait_ms += tick_ms
+                if active.input_idle_wait_ms >= self._input_idle_timeout:
+                    self._fail_active(
+                        "input_idle_timeout",
+                        "incremental input idle: waiting for append_segment or end_input",
+                    )
 
     def _maybe_complete_current(self, active: _ActiveTurn) -> None:
         if self._active is not active or active.terminal:
             return
         if active.current_seq >= len(active.segments):
-            self._finalize_active("completed", "completed")
+            if active.sealed:
+                self._finalize_active("completed", "completed")
             return
         seg = active.segments[active.current_seq]
         if not seg.received_end:
@@ -947,7 +1348,8 @@ class PlaybackEngine:
             return
         active.current_seq += 1
         if active.current_seq >= len(active.segments):
-            self._finalize_active("completed", "completed")
+            if active.sealed:
+                self._finalize_active("completed", "completed")
             return
         self._activate_current(active)
 
@@ -955,7 +1357,8 @@ class PlaybackEngine:
         if self._active is not active or active.terminal:
             return
         if active.current_seq >= len(active.segments):
-            self._finalize_active("completed", "completed")
+            if active.sealed:
+                self._finalize_active("completed", "completed")
             return
         seg = active.segments[active.current_seq]
         if seg.buffered_bytes > 0:
