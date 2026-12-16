@@ -237,7 +237,7 @@ def praise_object(question, previous):
     return ''
 
 
-def present_feeling(sentence, praise=''):
+def present_feeling(sentence, praise='', *, cited=False):
     """Recognize an entire experience with a closed predicate.
 
     Split off a *textual* stimulus only if the visible speaker supplied
@@ -257,7 +257,7 @@ def present_feeling(sentence, praise=''):
             if residual != predicate:
                 body = '我' + residual
     if comma:
-        if not praise:
+        if not (praise or cited):
             return False
         trigger = _remove_one(stimulus.removeprefix('我'), ('听到', '听', '看到', '读到'))
         if trigger == stimulus.removeprefix('我'):
@@ -265,12 +265,14 @@ def present_feeling(sentence, praise=''):
         # A narrower cited word must occur inside the actual object
         # of praise. It cannot license the rest of a reported sentence.
         if trigger.startswith(('你说喜欢', '你喜欢')):
+            if not praise:
+                return False
             obj = trigger.partition('喜欢')[2]
             if obj not in ('', '这个名字', '这个词', '这句', '这个说法'):
                 span = _TITLE.fullmatch(_remove_one(obj, ('那个', '这个')))
                 if not span or span[span.lastindex] not in praise:
                     return False
-        elif trigger not in ('你这么说', '你这么一说', '这句喜欢', '你这样说'):
+        elif trigger not in ('你这么说', '你这么一说', '你这样说') and not (praise and trigger == '这句喜欢'):
             return False
         body = state if state.startswith('我') else '我' + state
     elif praise and body.startswith('被夸得'):

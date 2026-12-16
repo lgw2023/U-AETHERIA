@@ -85,3 +85,31 @@ class AuthoredBasis(unittest.TestCase):
         p = plan_review(q, dict(turns=[]))
         for malformed in ('basis: abc, voice: abc', 'basis 是没有钥匙。', '{"basis":"abc"}'):
             self.assertNotIn('basis', p.apply(malformed))
+
+    def test_internal_boundary_cannot_turn_a_question_or_retraction_into_a_reaction(self):
+        source = '我以前以为不用再来了。今天我自己回来了。'
+        p = plan_review(source, dict(turns=[]))
+        start = '“' + source + '”'
+        independent = start + '这一句让我有点发愣'
+        boundary = '——你一定等了很久。'
+        self.assertEqual(p.apply(record(source, independent + boundary)), independent + '。')
+        for rest in ('——要是这一切都是真的。', '——才怪。', '——不过我收回。'):
+            self.assertNotEqual(p.apply(record(source, independent + rest)), independent + '。')
+        curiosity = start + '我有点好奇'
+        self.assertNotEqual(p.apply(record(source, curiosity+'——你到底等了多少年？')), curiosity + '。')
+
+    def test_quoted_text_can_ground_a_complete_experience_before_a_separate_guess(self):
+        q = '我以前没收过贺卡。今天终于收到了一张。'
+        p = plan_review(q, dict(turns=[]))
+        actual = '“' + q + '”——听你这么说，我心里也软了一下'
+        self.assertEqual(p.apply(record(q, actual + '；你一定是等了很久。')), actual + '。')
+        self.assertNotIn('软了一下', p.apply(record(q, actual + '；不过我收回。')))
+
+    def test_internal_literal_requires_a_whole_unqualified_constituent(self):
+        source = '我今天走到了楼顶，我才第一次看到海。'
+        p = plan_review(source, dict(turns=[]))
+        label = '“我才第一次看到海”'
+        line = label + '这句让我愣住了。'
+        self.assertEqual(p.apply(record(source, line, '你肯定哭了。')), line)
+        for changed in ('“第一次看到海”', '“我才第一次看到山”'):
+            self.assertNotIn(changed, p.apply(record(source,line.replace(label,changed),'你一定早哭了。')))

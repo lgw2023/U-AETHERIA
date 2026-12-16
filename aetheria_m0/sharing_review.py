@@ -1053,14 +1053,14 @@ class SharingReview:
         # An observation about another participant has no support
         # merely because a preceding quotation was genuine. Treat the
         # whole claim as a gap unless the current source also proves it.
-        for unit in discourse(ordinary.text[len(opening):] if frame and ordinary.text.startswith(opening) else ''):
+        following = ordinary.text[len(opening):] if frame and ordinary.text.startswith(opening) else ''
+        for unit in discourse(following):
             residual = outside_quotes(unit)
             if (set(residual).intersection('你他她') and _OBSERVATION.search(residual)
                     and unit not in act.source):
                 ordinary = Projection('嗯。', act.speech)
                 break
-        # Find the untouched
-        # prefix first. A shortened or rewritten phrase is not a seam.
+        # Find the untouched prefix first. A shortened or rewritten phrase is not a seam.
         if ordinary.text == act.speech:
             return ordinary
         prefix = '' if ordinary.text == '嗯。' else ordinary.text
@@ -1077,13 +1077,14 @@ class SharingReview:
             # A gap cannot lend a subject, a quote or a premise. The
             # surviving act must itself name its exact conversational
             # object; test the *whole* new combination with it abstracted.
-            frame = act.frame(line, _QUOTED)
-            if frame:
-                if not self._independent_frame(frame, cited=True):
+            for surface, frame, loss in act.projections(line, _QUOTED):
+                if not frame or not self._independent_frame(frame, cited=True):
+                    continue
+                if loss and (not self._separable(act.speech, loss) or _CURIOSITY.fullmatch(frame)):
                     continue
                 if prefix and self.apply(prefix + frame) != prefix + frame:
                     continue
-                return Projection(prefix + line, act.speech)
+                return Projection(prefix + surface, act.speech)
             if not before and not _QUOTED.search(line) and not self.reacting:
                 # An unquoted opening also has to survive both restricted
                 # sources and a standalone review in the real exchange.
@@ -1098,6 +1099,8 @@ class SharingReview:
     def _independent_frame(frame, *, cited=False):
         # This review has no facts to borrow from, not even the cited
         # text. It can license a response to words, never a witness.
+        if cited and present_feeling(frame, cited=True):
+            return True
         owned = '我' in frame if cited else frame.startswith('我')
         if (not owned or set(frame).intersection('你他她')
                 or any(test.search(frame) for test in

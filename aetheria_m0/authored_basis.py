@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from itertools import accumulate
 
 from .expression import discourse
+from .response_units import Exchange, _clauses
 from .speech import outside_quotes
 
 
@@ -51,6 +52,26 @@ class Basis:
             return None
         return self.speech.partition(core)
 
+    def projections(self, line, quoted):
+        """Whole act first. An outer dash may introduce a new clause.
+        Do not cut inside an argument, or a question and its object.
+        """
+        if line.endswith(('；', ';')):
+            line = line[:-1] + '。'
+        yield line, self.frame(line, quoted), ''
+        if not line.endswith(('。', '！', '!')):
+            return
+        for end in range(len(line) - 2, 0, -1):
+            if not line.startswith('——', end):
+                continue
+            first, rest = line[:end], line[end+2:]
+            if not outside_quotes(first) or not outside_quotes(rest):
+                continue
+            short = first + '。'
+            frame = self.frame(short, quoted)
+            if frame and '我' in frame and set(rest).intersection('你他她'):
+                yield short, frame, rest
+
     def frame(self, line, quoted):
         """Mask exactly one cited topic, never a different person's speech.
 
@@ -62,8 +83,11 @@ class Basis:
             return None
         citation, = matches
         literal = citation[citation.lastindex]
-        if not any(literal in (part, part.rstrip('。！!')) for part in discourse(self.source)):
-            return None
+        parts = (self.source, *discourse(self.source))
+        if not any(literal in (part, part.rstrip('。！!')) for part in parts):
+            if not (Exchange(self.source, '').mentions(literal)
+                    and any(literal in _clauses(part.rstrip('。！!')) for part in parts)):
+                return None
         before, after = line[:citation.start()], line[citation.end():]
         if outside_quotes(line) != before + '…' + after:
             return None
