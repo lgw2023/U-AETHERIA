@@ -474,6 +474,7 @@ class _ActiveTurn:
     text_bytes: int = 0
     segment_ids: Set[str] = field(default_factory=set)
     unplayed_audio_bytes: int = 0
+    lip_binding_generation: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -561,6 +562,7 @@ class PlaybackEngine:
         on_segment_receipt: Optional[Callable[[SegmentReceipt], None]] = None,
         on_turn_receipt: Optional[Callable[[TurnReceipt], None]] = None,
         on_lipsync: Optional[Callable[[LipSyncCue], None]] = None,
+        lip_sync_processor: Optional[object] = None,
     ) -> None:
         if not isinstance(block_ms, int) or isinstance(block_ms, bool) or block_ms <= 0:
             raise ValueError("block_ms must be a positive integer")
@@ -598,6 +600,10 @@ class PlaybackEngine:
         ):
             if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+        if lip_sync_processor is not None and not callable(
+            getattr(lip_sync_processor, "observe_cue", None)
+        ):
+            raise TypeError("lip_sync_processor must provide callable observe_cue")
         self._transport = transport
         self._sink = sink
         self._block_ms = block_ms
@@ -612,6 +618,7 @@ class PlaybackEngine:
         self._on_segment_receipt = on_segment_receipt
         self._on_turn_receipt = on_turn_receipt
         self._on_lipsync = on_lipsync
+        self._lip_sync_processor = lip_sync_processor
 
         self._next_playback_id = 1
         self._active: Optional[_ActiveTurn] = None
@@ -683,6 +690,7 @@ class PlaybackEngine:
         self._active = active
         self._last_error_code = None
         self._last_error_message = None
+        self._notify_lip_playback_started(active)
         request = SynthesisRequest(
             playback_id=playback_id,
             turn_id=turn_id,
@@ -736,6 +744,7 @@ class PlaybackEngine:
         self._active = active
         self._last_error_code = None
         self._last_error_message = None
+        self._notify_lip_playback_started(active)
         request = SynthesisRequest(
             playback_id=playback_id,
             turn_id=turn_id,
@@ -1224,7 +1233,11 @@ class PlaybackEngine:
                     end_ms=block.clock_end_ms,
                     openness=openness,
                     rms=rms,
-                )
+                ),
+                pcm=pcm,
+                frames=block.frames,
+                sample_rate=self._sink.format.sample_rate,
+                binding_generation=active.lip_binding_generation,
             )
             self._emit_segment_receipt(active, seg, seg.state, terminal=False)
             consumed_any = True
@@ -1252,7 +1265,8 @@ class PlaybackEngine:
                         end_ms=tick_end,
                         openness=0.0,
                         rms=0.0,
-                    )
+                    ),
+                    binding_generation=active.lip_binding_generation,
                 )
             elif waiting_input:
                 # The just-consumed segment finished an unsealed turn: close the
@@ -1267,7 +1281,8 @@ class PlaybackEngine:
                         end_ms=tick_end,
                         openness=0.0,
                         rms=0.0,
-                    )
+                    ),
+                    binding_generation=active.lip_binding_generation,
                 )
             phase_changed = active.current_seq != seq_before_tick
             self._check_timeouts(active, tick_ms, consumed_any, phase_changed)
@@ -1417,10 +1432,96 @@ class PlaybackEngine:
         self.turn_receipts.append(receipt)
         self._invoke_callback(self._on_turn_receipt, receipt)
 
-    def _emit_lipsync(self, cue: LipSyncCue) -> None:
+    def _notify_lip_playback_started(self, active: _ActiveTurn) -> None:
+        processor = self._lip_sync_processor
+        if processor is None:
+            return
+        try:
+            raw_clock = self._sink.now_ms
+        except Exception:
+            self._callback_errors += 1
+            return
+        if (
+            not isinstance(raw_clock, (int, float))
+            or isinstance(raw_clock, bool)
+            or not math.isfinite(float(raw_clock))
+            or float(raw_clock) < 0.0
+        ):
+            self._callback_errors += 1
+            return
+        hook = getattr(processor, "on_playback_started", None)
+        if callable(hook):
+            self._invoke_processor(
+                active.playback_id, active.turn_id, raw_clock, hook=hook
+            )
+        if getattr(processor, "requires_binding_generation", False):
+            try:
+                token = getattr(processor, "binding_generation", None)
+            except Exception:
+                self._callback_errors += 1
+                token = None
+            if isinstance(token, int) and not isinstance(token, bool) and token > 0:
+                active.lip_binding_generation = token
+            else:
+                active.lip_binding_generation = None
+
+    def _invoke_processor(
+        self,
+        *args: object,
+        hook: Callable,
+        **kwargs: object,
+    ) -> None:
+        """Run a lip-processor hook inside engine callback reentrancy guard."""
+
+        self._callback_depth += 1
+        try:
+            hook(*args, **kwargs)
+        except Exception:
+            self._callback_errors += 1
+        finally:
+            self._callback_depth -= 1
+
+    @staticmethod
+    def _valid_lipsync_clock(cue: LipSyncCue) -> bool:
+        for value in (cue.start_ms, cue.end_ms):
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not math.isfinite(float(value))
+                or float(value) < 0.0
+            ):
+                return False
+        return float(cue.end_ms) >= float(cue.start_ms)
+
+    def _emit_lipsync(
+        self,
+        cue: LipSyncCue,
+        *,
+        pcm: Optional[bytes] = None,
+        frames: int = 0,
+        sample_rate: Optional[int] = None,
+        binding_generation: Optional[int] = None,
+    ) -> None:
         self._current_mouth = cue.openness
         self.lipsync_timeline.append(cue)
         self._invoke_callback(self._on_lipsync, cue)
+        processor = self._lip_sync_processor
+        if processor is not None:
+            if not self._valid_lipsync_clock(cue):
+                self._callback_errors += 1
+            else:
+                kwargs: Dict[str, object] = {
+                    "pcm": pcm,
+                    "frames": frames,
+                    "sample_rate": sample_rate,
+                }
+                if getattr(processor, "requires_binding_generation", False):
+                    kwargs["binding_generation"] = binding_generation
+                self._invoke_processor(
+                    cue,
+                    **kwargs,
+                    hook=processor.observe_cue,  # type: ignore[attr-defined]
+                )
 
     def _invoke_callback(self, callback: Optional[Callable], argument: object) -> None:
         if callback is None:
@@ -1507,7 +1608,8 @@ class PlaybackEngine:
                 openness=0.0,
                 rms=0.0,
                 reason=reason,
-            )
+            ),
+            binding_generation=active.lip_binding_generation,
         )
 
         total_received = sum(seg.received_bytes for seg in active.segments)
