@@ -1,8 +1,8 @@
-# U-AETHERIA V 系列语音 Spike（V01–V03）
+# U-AETHERIA V 系列语音 Spike（V01–V04）
 
 **状态：实验性离线原型，不是生产代码。** 所有文件仅位于 `spikes/voice/`，Python 3 标准库，无第三方依赖、无构建步骤。
 
-本切片交付可离线验收的 V 系列语音工程基础：V01 固定文本分段流式播放状态机；V02 增量文本流、可配置确定性等待/停滞超时与积压限制；V03 任意分块 PCM16LE 输入、采样准确分帧、可配置能量 VAD、可替换流式 ASR 传输接口与确定性脚本模拟器，以及显式启用的 VAD 起说 → V02 播放代次打断联动。所有真实实现均为离线、本地、合成数据；仓库不提供真实 ASR 模型或真实 ASR 服务，TTS 真实适配器默认关闭且仅以伪 WebSocket 验证。
+本切片交付可离线验收的 V 系列语音工程基础：V01 固定文本分段流式播放状态机；V02 增量文本流、可配置确定性等待/停滞超时与积压限制；V03 任意分块 PCM16LE 输入、采样准确分帧、可配置能量 VAD、可替换流式 ASR 传输接口与确定性脚本模拟器，以及显式启用的 VAD 起说 → V02 播放代次打断联动；V04 固定配置的真实 TTS 静默探针 CLI（默认离线确定性模拟，仅显式 `--live` 才读取环境凭据并复用现有 `DashScopeRealtimeTransport` + V02 `PlaybackEngine`，成功导出可复核 WAV 与脱敏 JSON 报告）。所有自动测试与仓库内离线验收均为离线、本地、合成数据；仓库不提供真实 ASR 模型或真实 ASR 服务，TTS 真实适配器默认关闭。V04 的真实 `--live` 路径已由一次独立实测（2026-12-16 macOS arm64，单次样本，脱敏摘要见第 9 节）验证；自动回归仍不联网，也不把单次实测当作稳定性能或主观听感结论。
 
 ### V 系列六项范围真实状态
 
@@ -10,14 +10,14 @@
 | --- | --- | --- |
 | 音频处理 | **已实现离线真实基础处理** | 真实代码：PCM16LE 单声道 8/16/24/48 kHz（含 16 kHz）分帧、任意分块/奇数字节拼接、样本级时间定位、结束残帧/不完整样本规则、能量 VAD（起说确认、噪声抑制、短停顿、前滚、尾静音、连续多句、最长句/缓冲上限、明确事件）。**不是**降噪/AEC/神经网络 VAD；不录音、不开设备。 |
 | ASR（语音识别） | **仅接口与确定性脚本模拟器** | 真实代码：可替换流式 ASR 传输接口、`AsrSession` 会话管理、起说即 open 边输入边按序送 PCM、句末前 partial/final 与唯一终态、取消/替换/关闭/超时/错误/有界多句队列/迟到乱序隔离。模拟：`ScriptedAsrTransport` 只输出调用方脚本给定的文本，**不做音频推断**；未选择、未接入任何真实 ASR 服务或模型，未联网验证。 |
-| TTS（语音合成） | **离线模拟 + 可选真实适配器（默认关闭）** | 真实代码：V01/V02 播放状态机与模拟流式传输、可选 `DashScopeRealtimeTransport`（固定 `qwen3-tts-flash-realtime`/`Momo`/北京端点，默认 `enabled=False`）；仅用伪 WebSocket 离线测试，**未真连真实服务**。栖光 TTS 固定配置未改动。 |
-| 流式播放 | **已实现离线真实状态机** | 真实代码：`PlaybackEngine` 固定/增量按序消费、确定性无声时钟 `DeterministicSilentSink`、回执、口型、超时/积压限制、显式打断/取消/替换/关闭；传输为模拟或默认关闭适配器。无真实声卡播音。 |
+| TTS（语音合成） | **离线模拟 + 可选真实适配器（默认关闭）+ V04 静默探针（离线自动验证；真实 `--live` 已独立实测一次）** | 真实代码：V01/V02 播放状态机与模拟流式传输、可选 `DashScopeRealtimeTransport`（固定 `qwen3-tts-flash-realtime`/`Momo`/北京端点，默认 `enabled=False`）、V04 `tts_probe.py`（复用现有适配器与 V02 引擎；默认离线，仅显式 `--live` 读 `DASHSCOPE_API_KEY` 并注入调用凭据；输出目录独占锁/同名文件与软链拒绝、不覆盖历史）。2026-12-16 macOS arm64 一次独立 `--live` 实测：WSS 鉴权/握手/两段 commit/11 个 PCM delta/2 次 response.done/1 次 session.finished/正常关闭、WAV/回执/口型校验通过（脱敏摘要见第 9 节）。自动测试仍仅用伪 WebSocket/离线场景，不联网；单次样本不构成稳定性能或主观听感结论。栖光 TTS 固定配置未改动。 |
+| 流式播放 | **已实现离线真实状态机** | 真实代码：`PlaybackEngine` 固定/增量按序消费、确定性无声时钟 `DeterministicSilentSink`、回执、口型、超时/积压限制、显式打断/取消/替换/关闭；V04 探针用 `RecordingSilentSink` 记录并复核实际消费字节、WAV、回执和口型。传输为模拟或默认关闭适配器。无真实声卡播音。 |
 | 打断 | **V01/V02 引擎控制 + V03 显式联动（默认关闭）** | 真实代码：`engine.interrupt/cancel`；V03 `BargeInController` 默认关闭，必须显式启用并由外部把精确 `input_generation` 绑定到 V02 `playback_id`，仅 VAD 确认的 `speech_start` 可发起一次打断；不按复用的 `turn_id` 打断，不判断角色/对话策略。离线测试覆盖缓冲回收、唯一 `interrupted` 终态与口型复位；真实回声/半双工未验。 |
-| 口型时间轴 | **已实现离线能量近似** | 真实代码：V01/V02 由实际消费 PCM 能量驱动 `LipSyncCue`（audio/underrun/reset），终态/打断归零；非音素/viseme 真值，未实听调参。 |
+| 口型时间轴 | **已实现离线能量近似（V04 导出校验）** | 真实代码：V01/V02 由实际消费 PCM 能量驱动 `LipSyncCue`（audio/underrun/reset），终态/打断/超时清理归零；V04 成功报告导出完整时间轴并验证末尾 `reset` 归零；非音素/viseme 真值，未实听调参。 |
 
 ## 1. 边界与非目标
 
-### 属于 V 系列（V01/V02/V03）
+### 属于 V 系列（V01/V02/V03/V04）
 
 - 接收上游已经决定好的轮次、分段顺序、文本和段 ID；V02 增量接口只按序追加 A 已定稿的段，不生成/改写文本段。
 - 按段严格顺序播放；首块到达即可消费，不等待整段合成结束；增量轮次首段尽快播放并可续接。
@@ -33,6 +33,7 @@
 - V03 可配置能量 VAD：起说确认、瞬时噪声拒绝事件、突发内短暂停顿不碎句、前滚保留、尾静音结束、连续多句、最长句兜底、时长/缓冲有界与明确事件；不声称降噪/回声消除/真模型识别。
 - V03 可替换流式 ASR 传输接口 + 确定性脚本模拟器：实际检测到的语句按序送 PCM 分块，接收临时/最终文本（脚本模拟、非音频推断）；结果/回执含 `turn_id`、唯一内部识别代次、句 ID、样本/时间范围与唯一终态；取消/替换/关闭、确定性超时、服务/协议/传输错误、重复/乱序/迟到事件与相同业务 ID 复用安全，资源清理后可继续；有界并发与等待队列；partial 不当作最终提交，不自动转入对话，不写日志或持久化。
 - V03 显式打断联动：默认关闭；外部提供精确 `input_generation` ↔ V02 `playback_id` 绑定，仅在 VAD 确认起说（`speech_start`）后对匹配播放代次发起一次打断；静音/短噪声/迟到回调/已替换播放/复用 `turn_id` 不误伤；不判断角色或策略。
+- V04 静默 TTS 探针：固定两条短文本、单次会话；默认离线确定性模拟（无网络/无凭据读取）；仅 `--live` 经环境变量注入凭据并复用现有 DashScope 适配器 + V02 引擎；`session.updated` 后追加第一段，第一段开始返回有效音频后追加第二段，显式 `end_input` 封口一次、不自动重试；真实墙钟总时限与超时/异常清理；成功导出通过校验的 WAV + 脱敏 JSON 报告（时序、音频质量、协议白名单观察、回执/口型摘要），无输出冲突时失败仅留脱敏诊断报告且非零退出、不留下伪成功音频；已有同名输出/软链或锁占用时直接非零拒绝且不改历史。
 
 ### 不属于本 Spike（归 A 或后续线）
 
@@ -41,6 +42,7 @@
 - 模型、音色、服务商的选择或切换逻辑；不自动重试、不自动降级、不切换 Provider；栖光 TTS 固定配置不因 V03 改动。
 - 持久化、归档、历史回放、消息账本、关系事件结算；ASR 文本/音频不写日志或磁盘。
 - 真实联网验收与生产级网络健壮性（真实 DashScope TTS/ASR、重连、代理、限流等）。
+- V04 的主观听感质量判断、真实声学播放/录音，或把真实 `--live` 单次实测纳入自动测试/稳定性能承诺；自动回归仍离线，真实服务重复性、其他网络/异常路径与主观听感不在本次单次实测结论内。
 
 ### 栖光固定配置（不静默变更）
 
@@ -52,7 +54,7 @@
 | 实时 WebSocket | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime` |
 | 兼容接口基址 | `https://dashscope.aliyuncs.com/compatible-mode/v1` **仅兼容接口基址，不用于实时语音** |
 
-适配器把上述模型/音色/端点写成常量，不提供静默覆盖或回退；服务端回报的 `model`/`voice`/`mode`/`response_format`/`sample_rate` 与预期不符时直接失败并输出错误回执。默认 `enabled=False`，不会触发任何连接。V03 不改变以上 TTS 模型/音色/端点，也没有配置任何真实 ASR 服务。
+适配器把上述模型/音色/端点写成常量，不提供静默覆盖或回退；服务端回报的 `model`/`voice`/`mode`/`response_format`/`sample_rate` 与预期不符时直接失败并输出错误回执。默认 `enabled=False`，不会触发任何连接。V03/V04 不改变以上 TTS 模型/音色/端点，也没有配置任何真实 ASR 服务；V04 探针在打开会话前再次校验上述固定常量、启用状态与单声道 24 kHz PCM16LE 格式，真实 `--live` 仍使用现有 `StdlibWebSocket` 的默认 TLS 证书校验，不回退服务/模型/音色或跳过证书校验。
 
 ## 2. 文件
 
@@ -61,8 +63,9 @@
 | `voice_engine.py` | 核心状态机（V01 固定分段 + V02 增量/超时/积压上限）、回执/口型数据结构、`DeterministicSilentSink`、传输与输出抽象、PCM 能量计算 |
 | `synthetic.py` | 合成 PCM16LE 单声道音频（正弦、静音、按文本确定性的类语音包络） |
 | `simulated_transport.py` | 离线模拟流式传输（固定/增量追加、计划事件、手动投递、迟到回调注入） |
-| `dashscope_realtime.py` | 默认关闭的 DashScope `qwen3-tts-flash-realtime`/`Momo` 适配器（固定分段 + 增量串行队列） |
-| `ws_client.py` | 标准库最小 RFC 6455 WebSocket 客户端（真实适配器默认连接器） |
+| `dashscope_realtime.py` | 默认关闭的 DashScope `qwen3-tts-flash-realtime`/`Momo` 适配器（固定分段 + 增量串行队列；V04 可选脱敏 `observer` 诊断钩子） |
+| `ws_client.py` | 标准库最小 RFC 6455 WebSocket 客户端（真实适配器默认连接器；默认 TLS 校验） |
+| `tts_probe.py` | V04 静默 TTS 探针 CLI/API：固定两条文本的两段增量流程、真实墙钟总时限、离线模拟/显式 `--live`、质量/回执/口型校验、WAV + 脱敏 JSON 报告、协议白名单观察；显式输出目录独占锁、同名文件/软链拒绝、原子不覆盖发布与本次文件所有权清理 |
 | `demo.py` | V01 固定分段离线演示 |
 | `demo_incremental.py` | V02 增量文本流、封口、超时与异常回收离线演示 |
 | `audio_input.py` | V03 PCM16LE 分帧器、结束残帧/不完整样本规则、能量 VAD 与输入流事件 |
@@ -77,6 +80,7 @@
 | `test_audio_input.py` | V03 分帧/结束残帧/分块不变性/格式拒绝、能量 VAD 起说/噪声/停顿/前滚/尾静音/多句/最长句/缓冲上限回归 |
 | `test_streaming_asr.py` | V03 整句与边输入边送脚本传输、partial/final 结果与唯一终态、句末前 partial/未知终点、并发/排队/overload、超时/错误/取消/替换/关闭/换轮、旧代次与非法 generation 隔离回归 |
 | `test_barge_in.py` | V03 默认关闭/显式启用、精确绑定与一次打断、噪声/迟到/替换/复用 `turn_id` 安全、缓冲回收与口型复位回归 |
+| `test_tts_probe.py` | V04 探针离线正常两段/WAV/报告流程、固定文本单会话、首段 handshake 后追加与第二段首音后追加、超时/错误/异常清理、缺失凭据、静音/空/奇数 PCM/仅一段拒绝、默认无网络无凭据、live 环境变量注入/连接失败脱敏/无重试、配置不匹配、CLI 不泄露参数值；以及已有 WAV/报告/目录/有效与悬空软链拒绝不改历史、独占锁/并发拒绝、异常只清本次创建文件等输出安全回归 |
 | `test_readme_example.py` | 提取并离线执行 README 固定、增量与 V03 输入/打断样例 |
 
 ## 3. 快速运行
@@ -92,7 +96,7 @@ python3 spikes/voice/demo_voice_input.py
 # 全部离线自动化回归（-W error 将警告视为失败）
 python3 -W error -m unittest discover -s spikes/voice -p 'test_*.py' -v
 
-# 只跑 V01 引擎 / V02 增量 / V03 音频输入与 ASR / V03 打断 / 真实适配器 / 帧编解码
+# 只跑 V01 引擎 / V02 增量 / V03 音频输入与 ASR / V03 打断 / 真实适配器 / 帧编解码 / V04 探针
 python3 -m unittest discover -s spikes/voice -p 'test_voice_engine.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_incremental_engine.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_audio_input.py' -v
@@ -101,9 +105,18 @@ python3 -m unittest discover -s spikes/voice -p 'test_barge_in.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_dashscope_realtime.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_incremental_dashscope.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_ws_client.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_tts_probe.py' -v
+
+# V04 静默探针离线模式（默认离线：不读环境凭据、不联网、无声卡；输出目录必须显式指定）
+python3 spikes/voice/tts_probe.py --offline --output-dir <显式输出目录>
+python3 spikes/voice/tts_probe.py --offline --scenario timeout --timeout-seconds 0.1 --output-dir <显式输出目录>
+
+# V04 真实 --live 已于 2026-12-16 macOS arm64 独立实测一次（单次样本，脱敏摘要见第 9 节）；
+# 自动测试不联网仍不执行真实 --live；运行前环境已有 DASHSCOPE_API_KEY：
+# python3 spikes/voice/tts_probe.py --live --output-dir /Volumes/SSD1/<显式输出目录> --timeout-seconds 45
 ```
 
-也可在 `spikes/voice` 目录内运行 `python3 demo.py`、`python3 demo_incremental.py`、`python3 demo_voice_input.py` 或 `python3 -m unittest discover -p 'test_*.py' -v`。测试全程不访问真实服务、不打开音频设备、不录音；PCM 为合成数据，ASR 文本由脚本提供而非音频推断。TTS 适配器/引擎不读取 `DASHSCOPE_API_KEY` 环境变量（仅测试中临时注入一个伪值以证明其不会被采用）。`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`。
+也可在 `spikes/voice` 目录内运行 `python3 demo.py`、`python3 demo_incremental.py`、`python3 demo_voice_input.py` 或 `python3 -m unittest discover -p 'test_*.py' -v`。自动测试全程不访问真实服务、不打开音频设备、不录音；PCM 为合成数据，ASR 文本由脚本提供而非音频推断。TTS 适配器/引擎本身不读取 `DASHSCOPE_API_KEY` 环境变量；V04 默认离线路径也不读取环境凭据或联网，只有显式 `--live` 分支由 CLI 读取 `DASHSCOPE_API_KEY` 并只在本次调用注入，自动测试用临时伪值验证其不泄漏、不落盘、不打印。V04 输出目录若已有同名 `tts_probe.wav`/`tts_probe_report.json`（含软链/目录）或存在锁文件，会在任何传输/联网前非零拒绝且不改历史；复用路径请改用新目录或先人工归档移走旧证据。真实 `--live` 的单次独立实测记录见第 9 节，不属于自动回归。`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`。
 
 ## 4. 核心用法（离线）
 
@@ -526,6 +539,8 @@ handle = engine.start_turn(
   - 连接被对端关闭时：仅当 `session.finish` 已发送且全部已追加段 `end` 均已发出（引擎可能仍在排空）才视为非致命；未封口或尚有响应未完成时关闭连接以 `connection_closed` 失败；超时/取消/打断/替换仍由引擎调用 `stop()` 关闭连接，迟到服务端消息不再被轮询/记账；
   - 适配器自身也校验增量控制（活动代次、连续 seq、段 ID、封口后拒绝追加、重复封口幂等），错误时不发送重复文本或重复 `session.finish`。
 
+- **V04 脱敏诊断观察钩子（可选）**：`DashScopeRealtimeTransport(..., observer=callable|None)` 仅向观察者上报握手状态（connected/session_created/session_updated/finish_sent/session_finished/closed）、白名单客户端/服务端事件名顺序、已知字段是否存在与安全枚举、白名单化 abort 码；不上报原始 JSON、ID、文本、Base64 音频、`error.message` 或凭据。观察者异常被内部吞掉，不影响合成、错误处理或资源清理；V04 探针用该钩子生成可诊断真实协议差异的脱敏报告。
+
 ### 协议依据与消息流
 
 官方文档（本次开发会话核对）：
@@ -536,7 +551,7 @@ handle = engine.start_turn(
 - Qwen-TTS 音色列表（确认实时模型支持 `Momo`）：<https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list>
 - 实时语音合成用户指南（模型列表、取消任务说明）：<https://help.aliyun.com/zh/model-studio/realtime-tts-user-guide>
 
-适配器实现的协议路径（全部由离线伪 WebSocket 测试覆盖）：
+适配器实现的协议路径（离线回归由伪 WebSocket 覆盖；V04 真实 `--live` 单次独立实测脱敏摘要见第 9 节）：
 
 1. 以固定 URL 和 `Authorization: Bearer <call-time key>`（附 `User-Agent`）完成 WebSocket 握手；不发送 `compatible-mode` 请求。
 2. 读取服务端 `session.created`：校验 `session.model == qwen3-tts-flash-realtime`（不拒绝默认 `voice=Cherry`，因为这是 `session.update` 之前的服务端默认值）。
@@ -549,9 +564,47 @@ handle = engine.start_turn(
 9. 服务端 `error` 事件转为传输 `error` 事件：`error.code` 经安全字符白名单规范化（不符合 `[A-Za-z0-9_.:-]{1,64}` 时归一为 `server_error`），**上游 `error.message` 完全丢弃**，不进入回执、诊断、日志或异常文本；适配器本地协议错误也只带固定说明，不回显上游字段值。非法 JSON、缺字段、错误顺序、非法 Base64、未知事件类型、peer 提前断开等均转为失败。
 10. 中断/取消/替换/失败通过 `stop()` 立即关闭 WebSocket（code 1000，reason 为对应原因），停止继续读取和发送后续段。Qwen3-TTS Realtime 客户端事件文档没有 `response.cancel` 事件；`finish-task` 的 `directive=cancel` 属于 Qwen-Audio-TTS/CosyVoice 路径，因此这里用关闭连接中止合成。由于每段 `append` 后立即 `commit`，不存在未提交文本缓冲，适配器不发送 `input_text_buffer.clear`。
 
-`ws_client.py` 提供标准库最小 RFC 6455 客户端：TLS 校验、握手、掩码客户端帧、文本/分片/控制帧解析，不启用压缩扩展。`recv_text` 把同一批解码出的帧保存在待处理队列中，返回首条文本后继续保留后续文本/ping/close，不丢同一批的后续帧；分片文本可跨多次 `recv_text` 并在中间穿插 ping 控制帧；非阻塞 socket 读取会先检查 SSL `pending()` 已解密缓冲，并把部分 TLS 记录导致的 `SSLWantReadError`/`BlockingIOError` 视为暂时无数据，`timeout=0` 轮询不会阻塞、不会误关连接；发送失败会关闭底层 socket 并标记 closed。帧编解码与假 socket `recv_text`/发送失败/分片/ping/close/TLS pending 行为有离线单测；真实 WSS/TLS 连接未验证。
+`ws_client.py` 提供标准库最小 RFC 6455 客户端：TLS 校验、握手、掩码客户端帧、文本/分片/控制帧解析，不启用压缩扩展。`recv_text` 把同一批解码出的帧保存在待处理队列中，返回首条文本后继续保留后续文本/ping/close，不丢同一批的后续帧；分片文本可跨多次 `recv_text` 并在中间穿插 ping 控制帧；非阻塞 socket 读取会先检查 SSL `pending()` 已解密缓冲，并把部分 TLS 记录导致的 `SSLWantReadError`/`BlockingIOError` 视为暂时无数据，`timeout=0` 轮询不会阻塞、不会误关连接；发送失败会关闭底层 socket 并标记 closed。帧编解码与假 socket `recv_text`/发送失败/分片/ping/close/TLS pending 行为有离线单测；自动测试不建立真实连接。V04 在 2026-12-16 macOS arm64 的单次独立 `--live` 实测中已走通当前 stdlib WSS/TLS 握手与收发（见第 9 节），但仅一次样本，不代表其他网络环境、重复性或稳定性。
 
-## 9. 离线回归覆盖
+## 9. V04 静默 TTS 探针（离线默认 / 显式 `--live`）
+
+`tts_probe.py` 复用现有 `DashScopeRealtimeTransport` 与 V02 增量 `PlaybackEngine`，不另起播放或合成实现；不打开音频设备、不录音、不播放声音。固定只发送两条文本：`你好，今天阳光很好。` 与 `我们出发吧。`；固定模型 `qwen3-tts-flash-realtime`、音色 `Momo`、北京实时端点、commit 模式、24 kHz 单声道 PCM16LE。CLI 不接受 key/文本/模型/音色参数；`--output-dir` 必须显式指定，工具只写该目录下的固定文件名 `tts_probe.wav` 与 `tts_probe_report.json`。
+
+**输出目录安全（不删除历史、拒绝并发/冲突）**：在读取/注入凭据之后的传输构建与任何联网之前，先以独占创建锁文件 `.tts_probe.lock` 预留目录并检查两个固定输出名；若 `tts_probe.wav` 或 `tts_probe_report.json` 已存在（普通文件、目录、有效或悬空软链）则直接非零退出（失败阶段 `output`、错误码 `output_conflict`），若锁已存在/残留则错误码 `output_busy`，输出路径不可用则 `output_path_invalid`。拒绝时不写报告或 WAV、不改动任何既有文件/软链/锁、不调用 transport builder/网络；历史证据保持不变。最终 WAV/报告使用临时文件 + 不覆盖的原子硬链发布；异常只会清理本次创建且 inode 仍属于本次的文件（临时文件、锁、已发布的本次 WAV/报告），不会删除其他运行或用户文件。同一目录的并发运行被锁拒绝；需要重跑同一目录时请改用新目录，或先人工归档移走旧证据（工具不自动删除/覆盖）。失败运行（无输出冲突时）仍只写脱敏诊断报告且不留 WAV。
+
+### 接口与运行
+
+```bash
+# 默认离线；显式 --offline 等效。绝不读取 DASHSCOPE_API_KEY、不调用网络。
+# 输出目录不得已有同名 WAV/报告/软链或 .tts_probe.lock；重跑请换新目录或先人工归档旧证据。
+python3 spikes/voice/tts_probe.py --offline --output-dir /path/to/explicit-output
+python3 spikes/voice/tts_probe.py --offline --scenario timeout --timeout-seconds 0.1 --output-dir /path/to/explicit-output
+
+# 仅显式 --live 才由 CLI 读取环境变量 DASHSCOPE_API_KEY，并注入 engine.open_turn(..., transport_credential=...)
+# 真实 --live 已于 2026-12-16 macOS arm64 独立实测一次（单次样本，脱敏摘要见本节末尾）；自动测试仍不联网。
+# 运行前环境需已安全设置 DASHSCOPE_API_KEY（不要作为命令行参数/写入文件/日志/报告）。
+python3 spikes/voice/tts_probe.py --live --output-dir /Volumes/SSD1/<explicit-output> --timeout-seconds 45
+```
+
+- CLI 参数：`--output-dir`（必填显式目录）；`--offline` / `--live` 互斥（默认离线）；`--scenario` 仅离线（`normal`、`timeout`、`error`、`silent`、`empty`、`odd_pcm`、`one_segment`、`missing_credential`）；`--timeout-seconds`（真实墙钟总时限，默认 45）；`--connect-timeout-seconds`（live 连接超时，且受总时限剩余时间截断，默认 10）。参数解析错误不回声任意参数值，避免误传的 key 进入 stderr。
+- Python API：`run_offline_probe(output_dir, *, scenario="normal", timeout_seconds=45.0, ...)`；`run_live_probe(output_dir, *, credential=None, timeout_seconds=45.0, connect_timeout_seconds=10.0, ...)`（不自行读环境）；`run_probe(...)` 支持注入 transport builder/clock/sleep；`validate_probe_evidence(...)` 可单独校验回执/音频/口型/协议/清理证据。`RecordingSilentSink` 继承 `DeterministicSilentSink` 记录实际消费块；`ObservingTransport` 仅委托现有传输并记录脱敏事件。
+- 流程保证：单次会话；先等待 `session.updated` 握手（`advance(0)` 轮询，不推进虚拟播放时钟），再追加第一段；第一段至少收到一个非空偶数字节 PCM16 音频事件（记为 first valid PCM）后才追加第二段；随后立即显式调用一次 `end_input(handle)` 封口；不自动重试。真实墙钟总时限由单调时钟 `time.monotonic()` 判定，轮询间隔默认 5ms（离线测试可注入更小值）；引擎自身的确定性等待/停滞超时在探针中关闭，由墙钟总时限接管；超时/异常/引擎失败在 `finally` 中 `engine.close()` 关闭传输与 WebSocket（失败报告记录清理字段）。
+- 成功条件（任一不满足即失败、非零退出、不写 WAV）：两段均非空且通过有声阈值；收到与消费字节完全一致且按段顺序 `0 → 1` 消费；两段都有唯一 `completed` 终态回执且轮次唯一 `completed`；`session.updated` 后追加第一段、首音后才追加第二段、`end_input` 恰好一次；协议出现单会话、两次 append/commit、一次 finish、两次 `response.done`；口型时间轴含两段 audio cue、末尾 `reset` 且 open/rms 归零、`current_mouth == 0.0`；引擎/传输/WebSocket 清理完成且无丢弃/回调/停止错误。静音、空音频、奇数 PCM、仅一段、错误/超时回执一律拒绝。
+- 脱敏报告：只保留固定配置与阈值、墙钟/虚拟时钟时序、质量指标、回执摘要（不含 playback/turn/segment 内部 ID 与 error_message）、口型时间轴（失败时只留摘要）、白名单协议事件名顺序与字段存在/安全枚举/握手状态、失败阶段与白名单/归类错误码；不回显测试文本、API key、上游 `error.message`、上游 ID、原始协议包或任意异常消息（异常仅保留安全类型名）。失败退出码 1（CLI 参数错误 2），成功退出码 0；成功报告 `wav_written=true`，失败 `wav_written=false` 且无 WAV 文件。输出冲突/锁占用属于预检拒绝：返回 `success=false`、`report_written=false`、不写报告或 WAV 文件；CLI 摘要显示 `report=none` 并非零退出。报告仅用于离线/实测诊断，不宣称主观听感质量。
+
+### 指标含义（墙钟 vs 虚拟播放时钟）
+
+- **墙钟（`timing.wall_clock`，`time.monotonic`，单位 ms）**：`connection_establishment_ms` 为 `transport.start` 内部 WebSocket 连接+适配器建立耗时；`open_turn_total_ms` 为 `engine.open_turn` 总耗时；`startup_to_first_valid_pcm_ms` 从探针开始到首个非空偶数字节 PCM16 音频事件（经现有适配器转发）的墙钟时间；`first_segment_submit_to_first_valid_pcm_ms` 从 `session.updated` 后调用第一段 `append_segment` 到首个有效 PCM 的墙钟时间（包含 commit、网络返回与轮询粒度）；`handshake_ready_to_first_valid_pcm_ms` 从观察到 `session.updated` 到首个有效 PCM；`second_append_after_first_valid_pcm_ms` 验证第二段追加晚于首音；`wall_total_ms` 为探针总墙钟耗时；`network_receive.per_segment[]` 给出每段首/末有效 PCM 时刻、接收跨度、事件数、字节数与到达间隔（`inter_arrival`），并给出跨段首音间隔/音频间隙与全局到达间隔。墙钟时间为相对探针开始的单调时间戳，且量化到轮询周期，表示“观察到的到达时间”，不等同于实际网络发送/播放时间。
+- **虚拟播放时钟（`timing.virtual_playback` / 回执 `position_ms` / 口型 `start_ms`/`end_ms`）**：`DeterministicSilentSink` 由 `engine.advance(10)` 推进的确定性虚拟毫秒，与墙钟/网络时间分离； `total_consumed_ms` 为实际消费 PCM 时长（两段合成离线为 220ms），`engine_now_ms`、口型时间轴、WAV 帧数都按该虚拟/采样时钟计算。探针循环可能比真实时间更快或更慢；无声卡输出，不能用虚拟播放时长推断真实播放/网络耗时。
+- **音频质量（`audio`）**：每段与合并给出 `frames`、`bytes`、`duration_ms`、`rms_lsb`/`rms_normalized`（满幅 32768 归一）、`peak_lsb`/`peak_normalized`、`silence_ratio`（`|sample| <= 32` LSB，约 -60.2 dBFS 的帧/样本占比）、`non_silent_ratio`、`clipping_ratio`（`|sample| >= 32760` LSB 占比）与 `has_sound`（Rms 归一化 ≥ 0.002、非静音比例 ≥ 0.02 且峰值 > 0）。`clipping_ratio > 0.5` 拒绝为过度削波；`clipping_ratio > 0.01` 与高静音比例仅产生 warning。指标只做基本声学/完整性验收，不代表自然度、清晰度或听感质量。
+
+### 离线自动验证、独立真实实测与边界
+
+- 离线场景由确定性伪 WebSocket 驱动现有适配器，不建立真实网络：`normal` 成功并导出 WAV/报告；`timeout` 触发真实墙钟 `wall_timeout` 并清理；`error` 注入上游错误并验证报告/CLI 不泄漏错误消息/ID/错误码；`silent` 协议完成但音频静音被 validation 拒绝；`empty`/`odd_pcm` 被引擎以 `empty_segment`/`odd_pcm_byte_count` 拒绝；`one_segment` 仅一段后断连失败且 validation 仍报缺段；`missing_credential` 在构建传输前失败（不调用工厂、不联网）。输出目录已有同名 WAV/报告/软链或存在锁时在任何 builder/联网前拒绝且历史不变；同一目录并发运行仅一个持锁，其他 `output_busy` 拒绝。
+- **独立真实 `--live` 实测（独立执行，不属于自动回归；2026-12-16，macOS arm64，单次样本）**：北京 DashScope `qwen3-tts-flash-realtime` / `Momo`；WSS 鉴权成功，`session.updated` 参数吻合；单连接逐段 commit 两次，收到 11 个 PCM delta、2 次 `response.done`、1 次 `session.finished`，正常关闭、零重试。连接含初始化 221.123ms；启动到首有效 PCM 495.469ms；第一段提交到首有效 PCM 203.627ms。导出 24 kHz mono PCM16 WAV 共 76800 帧 / 3.20 秒（两段 2.08 秒与 1.12 秒），两段削波比例均 0；收发与消费匹配、唯一完成回执、口型 320 个 audio cue 并在末尾 reset 归零。
+- **边界与未验项**：上述为单次网络接收指标样本，不能视作稳定性能或重复性证明；虚拟时钟不是声卡，未自动播音，无主观听感结论。未覆盖其他网络/代理环境、限流/错误码/鉴权失败/中断取消、并发提交、长期稳定性及真实听感；自动测试仍只使用离线伪 WebSocket 与 mock 连接失败，未把真实服务成功/失败路径纳入自动回归，也未记录任何路径、标识或密钥。
+
+## 10. 离线回归覆盖
 
 - 多段严格顺序（乱序到达未来段先缓存，前序播完才进输出）、首块早播、真实块消费。
 - 输出粒度一致性：十个 1ms 块一次推进 10ms、跨块奇数半帧字节拼接、同一段相同 PCM 以整块 vs 十块/分次 tick 入队时的消费量、用时、终态回执与口型完全一致。
@@ -570,13 +623,14 @@ handle = engine.start_turn(
 - V03 音频输入/VAD：支持格式与显式拒绝（非法采样率/立体声/非 PCM16/非法 `frame_ms`/非 bytes）、整块 vs 1 字节/奇偶分块分帧与 VAD 事件/语句完全一致、跨块奇数字节拼接、结束残帧（完整尾样本不补零短帧、仅一个不完整样本字节丢弃计数、仅 1 字节不产帧、空流/精确整帧/重复 finish/关闭后喂入拒绝）、样本范围与 ms 时间定位、能量阈值可配置、直接 VAD 配置/帧校验；起说确认、瞬态噪声 `noise_rejected`、噪声不产句、短停顿不碎句/等于阈值切句、前滚保留与流起点截断/零前滚、连续多句不重叠、最长句强制切分不丢音不重叠、持续长语音时长/缓冲有界、`input_end` 收尾、末尾未确认候选拒绝、末帧含语音时尾样本规则；`feed_updates` 有序音频 chunk 与整句 PCM 一致、初始/续传 chunk 样本连续、尾静音暂存后恢复一次/结束丢弃、partial frame 在 `speech_end` 前提交、`begin_new_turn` 候选/活跃句 `turn_change` 清理不混入下一轮、未成帧旧字节丢弃。
 - V03 ASR 接口/模拟器：配置与传输校验、脚本 partial/error/final 顺序与 `auto_emit`/手动投递、`partial_at_bytes` 句末前 partial 且 final 仅在 `end_audio` 后、结果字段（`turn_id`/唯一识别代次/句 ID/样本与 ms 范围/revision）、句末前 partial `end_sample/end_ms=None`、partial 非终态且不提交、唯一终态、提前 final 按 `protocol_error` 拒绝、迟到/重复/低序号/乱序/无序号重复 final 与 text 丢弃、并发多句乱序 final、整句与流式 PCM 分块按序完整送达、起说即 open 并发送前滚+确认音频、后续帧持续发送、暂存尾静音恢复/丢弃/不重复漏发、句末只 `end_audio` 一次、流式最长句切分、有界并发/等待队列（前句等待 final 后句不丢音、排队已结束补发并带已知终点、排队未结束实时续流、队列满显式 `overload` 且不重提、恢复）、确定性超时从 `end_audio` 起算（长句说话期间 `advance` 不误超时、句末前 partial 不重置、`None` 关闭、迟到丢弃、恢复）、服务/协议/传输打开·发送·轮询错误清理恢复、取消活动/排队/`cancel_all` 中途丢音不重提、`supersede_all`、`replace_with` 校验与替换、`close` 终止/关闭/拒绝新提交、`begin_turn` 候选/前滚重置与活跃旧句 `turn_change` 原轮归属、相同业务 `turn_id`/`utterance_id` 复用与旧代次隔离、bool/float/不可哈希非法事件 generation 不命中有效 int 不抛异常、回调异常计数、pipeline 分块 VAD+ASR 边输入边送端到端/`begin_turn` 复用/超时回收/关闭清理。
 - V03 打断联动：默认关闭不打断且禁用起说消耗绑定防迟到启用、显式启用、仅确认 `speech_start` 且绑定与输入代次匹配触发一次、噪声/静音/`speech_end`/错输入/旧绑定/重复事件忽略、替换播放与复用 `turn_id` 不误伤、真实 VAD 噪声拒绝后起说端到端、V02 播放缓冲清空/唯一 `interrupted` 终态/transport stop/口型 `reset` cue/`current_mouth=0.0`、新播放新绑定恢复、旧绑定迟到回调失效、`disarm/close`/校验。
-- 文档样例：从 README 提取 V01 固定分段、V02 增量与 V03 边输入边送/打断三个离线代码块实际执行并校验完成、步数与清理；原演示与新增 `demo_incremental.py`、`demo_voice_input.py` 均离线运行通过。
+- V04 静默探针：默认/无 `--live` 不读环境凭据（仅拦截凭据键访问）、不调用网络连接；离线正常两段在 `session.updated` 后提交第一段、首音后追加第二段、显式封口一次、单次会话/固定两文本/无重试；WAV 头与 PCM 字节、每段/合并帧数时长 RMS 峰值静音/削波比例、接收/消费字节一致与消费顺序、唯一终态回执、口型时间轴末尾 reset/current_mouth 归零、墙钟字段与虚拟播放时钟分离；离线 `timeout` 真实墙钟截止与清理；`error`/静音/空/奇数 PCM/仅一段/缺失凭据失败且无 WAV、仅脱敏诊断报告；`silent` 即使引擎 completed 也被 validation 拒绝；异常/意外异常 abort 清理且异常消息不泄漏；CLI 参数错误与误传 key 不回声；`--live` 缺失环境凭据不联网失败、环境凭据只注入一次且连接失败不泄漏/不重试/清理、新行凭据在工厂前拒绝；配置不匹配在联网前失败；`observer` 仅输出白名单事件名/字段存在/安全枚举，绝不输出原始 ID/文本/错误消息。输出安全：已有同名 WAV 或报告（普通文件）在任何 builder/网络前以 `output_conflict` 拒绝且内容不变、无新文件/锁；有效与悬空软链、同名目录同样拒绝且目标/软链不变；已有锁以 `output_busy` 拒绝且不删他锁；同目录真实并发仅持锁首轮继续、次轮拒绝，首轮失败报告未被覆盖；输出路径为普通文件安全拒绝 `output_path_invalid`；WAV 已创建后抛异常或报告写入失败时只清理本次创建文件与锁，保留无关用户文件且不泄漏异常文本。
+- 文档样例：从 README 提取 V01 固定分段、V02 增量与 V03 边输入边送/打断三个离线代码块实际执行并校验完成、步数与清理；V04 离线 CLI/API 场景由 `test_tts_probe.py` 覆盖；原演示与 `demo_incremental.py`、`demo_voice_input.py` 均离线运行通过。
 
-## 10. 局限与未验证项
+## 11. 局限与未验证项
 
-- **未真连网、未真实验收 DashScope（含 V02 增量）**：所有协议/PCM/增量顺序测试使用伪 WebSocket 与模拟事件；`StdlibWebSocket.connect` 的 DNS/TLS/HTTP Upgrade/真实网络收发未执行过，真实服务端的字段省略/顺序差异/限流/错误码、增量追加/封口时序与 `session.finish` 行为未实连验证。`?model=...` 查询串按任务给定地址固定，尚未对真实端点抓包核对。
+- **自动测试不联网；真实服务结论仅一次 V04 独立实测**：所有自动协议/PCM/增量顺序测试仍使用伪 WebSocket 与模拟事件，`StdlibWebSocket.connect` 的 DNS/TLS/HTTP Upgrade/真实网络收发不纳入自动回归。V04 在 2026-12-16 macOS arm64 的单次独立 `--live` 实测已走通 WSS 鉴权、`session.updated`、两段串行 commit、11 个 PCM delta/2 次 `response.done`/1 次 `session.finished`、正常关闭与 WAV/回执/口型校验（脱敏摘要见第 9 节）。除此单次样本外，其他网络/代理环境、重复性/稳定性、真实服务字段省略/顺序差异、限流/错误码/鉴权失败、V02 增量其他时序与 `session.finish` 其他行为未验证；`?model=...` 查询串按任务给定地址固定，尚未对真实端点抓包核对。
 - **无真实播音**：`DeterministicSilentSink` 是虚拟时钟，不打开声卡、不产生声音；没有真实设备时钟、缓冲水位、蓝牙/拔出/睡眠恢复、降噪或自动播音路径。
-- **真实适配器为逐段串行提交**：固定与增量轮次都要等上一段 `response.done` 才发送下一段文本（同轮单连接），因此跨段首声延迟高于一次性提交多段；未验证服务端是否支持并发提交及响应归属映射，真实端点上的 `session.finish`/`session.finished` 顺序亦未实连验证。
+- **真实适配器为逐段串行提交**：固定与增量轮次都要等上一段 `response.done` 才发送下一段文本（同轮单连接），因此跨段首声延迟高于一次性提交多段；未验证服务端是否支持并发提交及响应归属映射。真实端点仅在 2026-12-16 单次 V04 独立实测中观察到一次 `session.finished`/正常关闭，其他关闭时序未验证。
 - **取消语义**：Qwen3-TTS Realtime 文档无 `response.cancel`，适配器以关闭 WebSocket 中止；服务端是否立即停止计费/生成未验证。
 - **口型为能量近似**：块长对齐确定性 tick（默认 10ms），不是音素/viseme 对齐；真实 TTS 音频的能量阈值/开合观感未经实听调参。
 - **确定性超时与无自动重试/重连**：等待/停滞超时只在调用方驱动 `advance` 的确定性时钟上累计，按 `block_ms` tick 判定，不是墙钟后台计时器；调用方不 `advance` 就不会超时。为免误杀长段合成/缓冲排空，超时在 `playing`/`draining` 阶段暂停、转换 tick 不计，且输入空闲仅在播放追平后累计。超时失败后不会自动重试、Provider 回退或重连；真实适配器通过关闭 WebSocket 清理，重连需调用方显式开新轮次。适配器 `recv_text(timeout=0)` 仍为单线程非阻塞轮询。
@@ -588,4 +642,5 @@ handle = engine.start_turn(
 - **V03 真实 ASR 未实现/未验证**：`StreamingAsrTransport` + `ScriptedAsrTransport` 仅接口与脚本模拟；无真实 ASR 服务/模型/音频推断，未验证真实流式时延、端点、置信度、网络背压或服务端限流；脚本 partial 由 `partial_at_bytes`/手动投递触发，不代表真实解码进度；未选择真实 ASR 服务商；ASR 文本不会自动进入对话，A 仍负责对话策略与文本用途。
 - **V03 能量 VAD 的能力边界**：仅基于分帧 RMS 能量与确定性规则，不是降噪/AEC/神经网络 VAD/真实语音检测；不支持非单声道、非 PCM16LE 或其他采样率；`max_utterance_ms` 从当前句首语音帧起算（单句总跨度可再加 `pre_roll_ms`）；未确认末尾候选按噪声抑制；尾静音暂存待判定期间不送 ASR；`begin_turn` 会在边界以 `turn_change` 结束活跃旧句；真实麦克风采集/设备时钟/混响/远场噪声未验。
 - **V03 边输入边送与终点/调度边界**：`open_utterance`/`open` 在句末前以 `end_sample=None` 表示未知终点，句末前 partial 的 `end_sample/end_ms=None`，只有 `end_audio` 后才有最终范围；`final_timeout_ms` 只从 `end_audio` 发出起算，说话中/排队中不计时；`AsrSession`/`VoiceInputPipeline` 的 `advance(ms)` 是单线程确定性时钟，无自动重试/重连/Provider 回退；`max_active_recognitions=2`、`max_pending_utterances=8` 为默认有界策略，队列满时显式 `overload` 失败而非背压；真实 ASR 服务端是否接受未知终点的 open 语义/并发限制/流式背压未建模。
+- **V04 真实 `--live` 仅有一次独立实测（2026-12-16 macOS arm64，单次样本）**：已记录于第 9 节脱敏摘要；自动测试仍只以离线伪 WebSocket 与 mock 连接失败覆盖流程/脱敏/清理，不联网。单次样本不能视作稳定性能或重复性证明；未验证其他网络/代理环境、限流/错误码/鉴权失败/中断取消、真实服务压力、并发提交及主观听感/自然度（本次为网络接收指标与虚拟时钟，不是声卡输出；未自动播音、无听感结论）。V04 真实墙钟总时限默认 45s、连接调用受剩余时间截断，但底层 socket/TLS/发送调用仍受操作系统/网络阻塞边界影响；第一段音频只在 `session.updated` 后提交、第二段只在首个有效 PCM 后追加并由现有适配器串行 commit，因此不代表并发提交或最低延迟；离线质量阈值只针对合成数据基本验收，不是听感/自然度评估。报告为脱敏诊断，不含原始上游内容；失败/超时报告可能只含摘要与协议白名单观察，不能替代完整协议抓包（且本工具禁止导出原始包）。输出目录安全拒绝/独占锁防止并发覆盖与历史删除；锁文件若因异常终止残留需人工确认无运行后清理（工具不会删除非本次创建的锁或旧证据）。
 - **V03 资源与打断边界**：管理器不写日志/磁盘、不读凭据；结果列表与测试模拟器的合成音频/事件仅内存保留（模拟器保留到 `close()`），生产需按回调消费并截断历史；`BargeInController` 默认关闭，必须由外部显式启用并精确绑定唯一 `input_generation` 与 V02 `playback_id`、把对应输入事件只投递给该绑定；不做回声消除、半双工或声卡延迟建模，未验证真实设备上的打断观感。

@@ -1,8 +1,10 @@
 """Minimal dependency-free RFC 6455 WebSocket client for the DashScope adapter.
 
-Only stdlib modules are used. The live WSS/TLS path is intentionally not
-exercised by offline tests; framing helpers and an injected fake WebSocket are
-tested offline instead. The live path is explicitly unverified in README.md.
+Only stdlib modules are used. Automated tests exercise framing helpers and an
+injected fake WebSocket offline and never open live sockets. V04's live WSS/TLS
+path completed one independent single run on 2026-12-16 macOS arm64 (see the
+sanitized summary in README.md); that single sample is not a stability,
+performance, or other-network-environment guarantee.
 """
 
 from __future__ import annotations

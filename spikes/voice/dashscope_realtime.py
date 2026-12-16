@@ -12,8 +12,10 @@ is NOT used for realtime WebSocket synthesis.
 Default is disabled (enabled=False): start() fails before any factory or network
 call. Credentials are injected only into start(..., credential=...), used for
 the Authorization header, and never stored on the adapter, in requests,
-receipts, logs, or error strings. The live stdlib WSS path is not exercised by
-offline tests; tests inject a fake WebSocket factory.
+receipts, logs, or error strings. Automated tests inject a fake WebSocket
+factory and do not open sockets. V04's independent live run on 2026-12-16
+macOS arm64 exercised the live stdlib WSS path once (sanitized summary in
+README.md); this is a single sample, not a stability/performance guarantee.
 
 Protocol reference (checked 2026-07, official Alibaba Cloud docs):
   * https://help.aliyun.com/zh/model-studio/interactive-process-of-qwen-tts-realtime-synthesis
@@ -60,6 +62,158 @@ _STRUCTURAL_RESPONSE_EVENTS = frozenset(
 _SAFE_ERROR_CODE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _SAFE_RESPONSE_STATUSES = frozenset({"failed", "incomplete", "cancelled"})
 WebSocketFactory = Callable[[str, Dict[str, str]], object]
+ProtocolObserver = Callable[[Dict[str, object]], None]
+
+_OBSERVER_SERVER_EVENTS = frozenset(
+    {
+        "session.created",
+        "session.updated",
+        "session.finished",
+        "response.created",
+        "response.done",
+        "response.audio.delta",
+        "response.audio.done",
+        "response.content_part.added",
+        "response.content_part.done",
+        "response.output_item.added",
+        "response.output_item.done",
+        "input_text_buffer.committed",
+        "input_text_buffer.cleared",
+        "error",
+    }
+)
+_OBSERVER_CLIENT_EVENTS = frozenset(
+    {
+        "session.update",
+        "input_text_buffer.append",
+        "input_text_buffer.commit",
+        "session.finish",
+    }
+)
+_OBSERVER_SAFE_STATUSES = frozenset(
+    {"in_progress", "completed", "failed", "incomplete", "cancelled"}
+)
+_OBSERVER_ABORT_CODES = frozenset(
+    {
+        "connection_closed",
+        "duplicate_session_created",
+        "duplicate_session_updated",
+        "error",
+        "format_mismatch",
+        "invalid_audio_chunk",
+        "invalid_json",
+        "invalid_state",
+        "model_mismatch",
+        "mode_mismatch",
+        "no_active_segment",
+        "protocol_error",
+        "response_cancelled",
+        "response_failed",
+        "response_incomplete",
+        "response_not_completed",
+        "sample_rate_mismatch",
+        "server_error",
+        "unexpected_server_event",
+        "voice_mismatch",
+        "websocket_receive_failed",
+        "websocket_send_failed",
+    }
+)
+_SAFE_ERROR_CODE_TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
+def _observer_enum(value: object, allowed: frozenset[str]) -> str:
+    if isinstance(value, str) and value in allowed:
+        return value
+    return "other" if value is not None else "absent"
+
+
+def _observer_server_facts(
+    event_type: str, payload: dict, sample_rate: int
+) -> Dict[str, object]:
+    """Return only whitelisted field-presence booleans and safe enums.
+
+    Never copies raw IDs, text, base64 payloads, error messages, or any other
+    upstream string/value into observer notifications.
+    """
+
+    fields: Dict[str, bool] = {"event_id_present": "event_id" in payload}
+    enums: Dict[str, object] = {}
+    if event_type in ("session.created", "session.updated"):
+        info = payload.get("session")
+        fields["session_present"] = isinstance(info, dict)
+        session = info if isinstance(info, dict) else {}
+        for name in ("id", "model", "voice", "mode", "response_format", "sample_rate"):
+            fields[f"session_{name}_present"] = name in session
+        enums["session_model_matches_fixed"] = session.get("model") == DASHSCOPE_MODEL
+        enums["session_voice_matches_fixed"] = session.get("voice") == DASHSCOPE_VOICE
+        enums["session_mode_is_commit"] = session.get("mode") == "commit"
+        enums["session_format_is_pcm"] = session.get("response_format") == "pcm"
+        enums["session_sample_rate_matches"] = session.get("sample_rate") == sample_rate
+    elif event_type == "response.created":
+        response = payload.get("response")
+        fields["response_present"] = isinstance(response, dict)
+        resp = response if isinstance(response, dict) else {}
+        for name in ("id", "voice", "status", "output"):
+            fields[f"response_{name}_present"] = name in resp
+        enums["response_status"] = _observer_enum(
+            resp.get("status"), _OBSERVER_SAFE_STATUSES
+        )
+        enums["response_voice_matches_fixed"] = resp.get("voice") == DASHSCOPE_VOICE
+        enums["response_id_is_nonempty_str"] = (
+            isinstance(resp.get("id"), str) and bool(resp.get("id"))
+        )
+    elif event_type == "response.audio.delta":
+        fields["response_id_present"] = "response_id" in payload
+        fields["delta_present"] = "delta" in payload
+        enums["response_id_is_str"] = isinstance(payload.get("response_id"), str)
+        enums["delta_is_str"] = isinstance(payload.get("delta"), str)
+    elif event_type == "response.audio.done":
+        fields["response_id_present"] = "response_id" in payload
+        enums["response_id_is_str"] = isinstance(payload.get("response_id"), str)
+    elif event_type == "response.done":
+        fields["response_present"] = isinstance(payload.get("response"), dict)
+        fields["response_id_present"] = "response_id" in payload
+        response = payload.get("response")
+        resp = response if isinstance(response, dict) else {}
+        for name in ("id", "status", "voice", "output", "usage"):
+            fields[f"response_{name}_present"] = name in resp
+        enums["response_status"] = _observer_enum(
+            resp.get("status"), _OBSERVER_SAFE_STATUSES
+        )
+        enums["response_voice_matches_fixed"] = resp.get("voice") == DASHSCOPE_VOICE
+        enums["response_id_is_nonempty_str"] = (
+            isinstance(resp.get("id"), str) and bool(resp.get("id"))
+        )
+        enums["top_response_id_matches_type"] = (
+            payload.get("response_id") is None
+            or isinstance(payload.get("response_id"), str)
+        )
+    elif event_type in _STRUCTURAL_RESPONSE_EVENTS:
+        fields["response_id_present"] = "response_id" in payload
+        enums["response_id_is_str"] = isinstance(payload.get("response_id"), str)
+        fields["part_present"] = isinstance(payload.get("part"), dict)
+        fields["item_present"] = isinstance(payload.get("item"), dict)
+    elif event_type in ("input_text_buffer.committed", "input_text_buffer.cleared"):
+        fields["event_id_present"] = "event_id" in payload
+    elif event_type == "session.finished":
+        fields["event_id_present"] = "event_id" in payload
+    elif event_type == "error":
+        error = payload.get("error")
+        fields["error_present"] = isinstance(error, dict)
+        err = error if isinstance(error, dict) else {}
+        fields["error_code_present"] = "code" in err
+        fields["error_message_present"] = "message" in err
+        code = err.get("code")
+        enums["error_code_is_str"] = isinstance(code, str)
+        enums["error_code_is_safe_token"] = (
+            isinstance(code, str)
+            and _SAFE_ERROR_CODE_TOKEN.fullmatch(code.strip()) is not None
+        )
+        enums["error_message_is_str"] = isinstance(err.get("message"), str)
+    else:
+        fields["unexpected_type_present"] = "type" in payload
+    return {"fields": fields, "enums": enums}
 
 
 class DashScopeTransportError(RuntimeError):
@@ -110,13 +264,17 @@ class DashScopeRealtimeTransport(PlaybackTransport):
         *,
         enabled: bool = False,
         websocket_factory: Optional[WebSocketFactory] = None,
+        observer: Optional[ProtocolObserver] = None,
     ) -> None:
         if not isinstance(enabled, bool):
             raise ValueError("enabled must be a bool")
+        if observer is not None and not callable(observer):
+            raise TypeError("observer must be callable or None")
         self._enabled = enabled
         self._websocket_factory: WebSocketFactory = (
             websocket_factory or _default_websocket_factory
         )
+        self._observer = observer
         self._active: Optional[_ActiveSession] = None
         self._closed = False
 
@@ -142,6 +300,15 @@ class DashScopeRealtimeTransport(PlaybackTransport):
             f"service={DASHSCOPE_SERVICE!r}, model={DASHSCOPE_MODEL!r}, "
             f"voice={DASHSCOPE_VOICE!r}, endpoint={DASHSCOPE_REALTIME_URL!r})"
         )
+
+    def _notify_observer(self, event: Dict[str, object]) -> None:
+        if self._observer is None:
+            return
+        try:
+            self._observer(event)
+        except Exception:
+            # Diagnostics must never affect synthesis or leak through errors.
+            pass
 
     # ------------------------------------------------------------------ transport API
     def start(
@@ -221,6 +388,7 @@ class DashScopeRealtimeTransport(PlaybackTransport):
             segment_count=len(initial),
             segment_ids=segment_ids,
         )
+        self._notify_observer({"kind": "handshake", "state": "websocket_connected"})
 
     @property
     def supports_incremental(self) -> bool:
@@ -343,6 +511,15 @@ class DashScopeRealtimeTransport(PlaybackTransport):
     # ------------------------------------------------------------------ protocol handling
     def _handle_server_event(self, session: _ActiveSession, payload: dict) -> None:
         event_type = payload["type"]
+        self._notify_observer(
+            {
+                "kind": "server_event",
+                "name": event_type if event_type in _OBSERVER_SERVER_EVENTS else "<unexpected>",
+                "facts": _observer_server_facts(
+                    event_type, payload, session.request.pcm_format.sample_rate
+                ),
+            }
+        )
         if event_type == "session.created":
             if session.session_created:
                 self._abort_session(session, "protocol_error", "duplicate session.created")
@@ -359,6 +536,7 @@ class DashScopeRealtimeTransport(PlaybackTransport):
                 )
                 return
             session.session_created = True
+            self._notify_observer({"kind": "handshake", "state": "session_created"})
             update = {
                 "event_id": self._next_event_id(session),
                 "type": "session.update",
@@ -416,6 +594,7 @@ class DashScopeRealtimeTransport(PlaybackTransport):
                 )
                 return
             session.session_updated = True
+            self._notify_observer({"kind": "handshake", "state": "session_updated"})
             self._maybe_advance(session)
             return
 
@@ -549,6 +728,7 @@ class DashScopeRealtimeTransport(PlaybackTransport):
                 )
                 return
             session.session_finished = True
+            self._notify_observer({"kind": "handshake", "state": "session_finished"})
             self._close_ws(session, 1000, "finished")
             return
 
@@ -690,6 +870,11 @@ class DashScopeRealtimeTransport(PlaybackTransport):
                 session, "websocket_send_failed", type(exc).__name__
             )
             return False
+        payload_type = payload.get("type")
+        if isinstance(payload_type, str) and payload_type in _OBSERVER_CLIENT_EVENTS:
+            self._notify_observer({"kind": "client_event", "name": payload_type})
+            if payload_type == "session.finish":
+                self._notify_observer({"kind": "handshake", "state": "finish_sent"})
         return True
 
     def _emit(self, session: _ActiveSession, event: TransportEvent) -> None:
@@ -705,6 +890,12 @@ class DashScopeRealtimeTransport(PlaybackTransport):
         if session.failed:
             return
         session.failed = True
+        self._notify_observer(
+            {
+                "kind": "abort",
+                "code": code if code in _OBSERVER_ABORT_CODES else "other",
+            }
+        )
         self._emit(
             session,
             TransportEvent(
@@ -732,6 +923,7 @@ class DashScopeRealtimeTransport(PlaybackTransport):
             session.ws.close(code, reason[:123])
         except Exception:
             pass
+        self._notify_observer({"kind": "handshake", "state": "websocket_closed"})
 
     @staticmethod
     def _stop_reason(reason: str) -> str:
