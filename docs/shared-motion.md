@@ -86,3 +86,27 @@ pad = seam_backing(upper, lower, allowed, max_gap=3)
 - 坐标向下为正。每列取上片最后一行与下片第一行满足 Alpha 阈值的像素。默认阈值为 192，每端在列内须有至少 3 行持续覆盖。许可区必须容纳整个缺口。相邻列须有至少一行缺口重叠。缺片、重合、长缺口和孤立列输出透明。
 - 返回同尺寸衬底，使用下片对应列最靠上的合格像素。调用者将衬底放在原合成层之后，保留原覆盖与抗锯齿。输出 Alpha 非零的位置可作检查候选。原合成图可能已有其他层遮挡，应另查实际透明度。测试见 `python -m unittest discover -s tests -p test_seams.py`。
 - 区域、最大长度和适用角度依赖具体绑定。以不同背景回读完整画面，比较前后支撑点、允许区以外像素及相邻帧波动。插值和复制不能证明隐藏原画正确。本工具只用于离线审阅，不会更改 Recipe 或生产能力。
+
+## 多视角裁片配准与遮挡检查
+
+[studio.registration](../studio/registration.py) 用于离线制作与逐帧验收。调用方提供经过核对的同一部件、局部坐标、可修改区和有意留白。输入为相同尺寸的非预乘 RGBA8，遮罩为同宽高的布尔数组。接口只依赖 NumPy。
+
+```python
+import numpy as np
+from studio.registration import register_views, protect, audit
+
+# 两幅 9 × 7 裁片的特征点分别在 (3, 2)、(5, 4)
+front = [[0, 0, 3, 8], [2, 0, 3, 8], [6, 0, 3, 8]]
+side  = [[0, 0, 3, 8], [4, 0, 5, 8], [6, 0, 3, 8]]
+a, b = register_views(view_a, view_b, front, side, phase=0.5)
+# 角色提供可见性和绘序。这里演示同深度二选一。
+candidate = np.where(owns_a[..., None], a, b)
+result = protect(reference, candidate, allowed & ~openings)
+report = audit(reference, result, required=required, openings=openings)
+```
+
+- 每行记录 y 和从左到右的 x 锚点，含两端。网格覆盖完整像素中心范围。两幅网格行列对应，行高和每行横坐标严格递增。每个条带内按行插值，用预乘 Alpha 双线性反采样，端点保留对应原图。已有目标网格时用 `register(image, source, target)`。翻转、折叠、缺失对应点会报错。
+- 两幅视角各自返回，便于按材质取舍。空裁片保持透明。对不相交或没有可用底图的结构保留缺项，禁止借其他部件填补。裁片在视角间显露或消失时，需要独立定义可用角度、前后遮挡和过渡节奏。
+- `protect` 用同一姿态的参考合成保住许可区内原有实心样本，默认 Alpha 255。候选低于原覆盖时按缺失比例保留参考色，许可区外逐字节沿用参考。角色移动形成的合法轮廓变化需要重新选定同姿态基准。
+- `audit` 默认按 Alpha 128 分割。lost、gained 是跨阈值变化，solid_loss 是达到实心标准后发生的 Alpha 下降。newly_enclosed 用八邻域计算与外界失联的新透明位置。required 和 openings 可指定应实和应空的区域，分别产生 missing、blocked。四周边界视为外界，请用完整画面复核连通性。新增封闭区也可能来自合理遮挡，需追溯原层。
+- 测试命令为 `python -m unittest discover -s tests -p test_registration.py -v`。配准工具不修改 Recipe、运行时参数或默认动作。每个新角色应另做实绘配准、不同底色的帧间比较和宿主验收。
