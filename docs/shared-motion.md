@@ -110,3 +110,14 @@ report = audit(reference, result, required=required, openings=openings)
 - `protect` 用同一姿态的参考合成保住许可区内原有实心样本，默认 Alpha 255。候选低于原覆盖时按缺失比例保留参考色，许可区外逐字节沿用参考。角色移动形成的合法轮廓变化需要重新选定同姿态基准。
 - `audit` 默认按 Alpha 128 分割。lost、gained 是跨阈值变化，solid_loss 是达到实心标准后发生的 Alpha 下降。newly_enclosed 用八邻域计算与外界失联的新透明位置。required 和 openings 可指定应实和应空的区域，分别产生 missing、blocked。四周边界视为外界，请用完整画面复核连通性。新增封闭区也可能来自合理遮挡，需追溯原层。
 - 测试命令为 `python -m unittest discover -s tests -p test_registration.py -v`。配准工具不修改 Recipe、运行时参数或默认动作。每个新角色应另做实绘配准、不同底色的帧间比较和宿主验收。
+
+## 工坊中的裁片配准
+
+运行 `python -m studio serve` 后从工坊顶栏打开「裁片配准」。默认用选中的中性图做零位校验，两侧图像相同。选「导入双图」同时选择两张 5–512 px 的同尺寸静态 PNG，顺序对应文件选择器返回的 A、B。首次加载以 A 为参考。已有序列可用「打开方案」，也可通过 `python -m studio serve --registration panels.json` 预载。此时方案优先于工坊所选的中性图。
+
+1. 选择两边相同的结构，拖动网格内点或改 X、Y。点按半像素移动，纵向拖动会移动整行。边界固定，锚点不能互相越过。
+2. 滑块定义两个网格之间的目标位置。取材选择 A 或 B 其中一张的注册结果。位置处于端点时，同侧图像无需形变。修改后本地服务重算当前帧，遮罩外维持参考图。
+3. 「标记差异」以金色显示实际变化，蓝色标出覆盖原透明处的候选，红色标出缺失、实心下降和新增封闭位置。指标显示启用保护前后的像素计数。Alpha 是覆盖检查阈值，独立于实心保护下限。画面边缘当作外界，裁片级误挡和封闭情况应回到全身画面复核。
+4. 时间轴柱高是裁片在固定浅底上的相邻帧平均 RGB 绝对差，换预览底色不改统计。峰值按修复后整块区域定位，正常移动也会命中。下一处异常优先找仍有覆盖问题的帧，再循环找保护前的异常。播放为 5 fps 慢放。导出当前 PNG 得到实际裁片，导出方案保留原图、控制值和当前帧。刷新前请导出。不会覆盖 Recipe 或素材。
+
+方案为 UTF-8 JSON。顶层含 version（1）、name、index（从 0 起）与 frames（1–86 帧，统一尺寸，合计不超过 400 万像素，文件不超过 32 MB）。每帧含 name、a、b、gridA、gridB、phase、owner、guard、threshold。图片为 PNG 的 Base64 本文，省略 data URL 前缀。网格使用上节横向条带坐标，3–32 行，每行含 y、两端和至少一个内部 x 坐标，总共 4–32 个数。phase 为 0–1，owner 为 a 或 b，guard 为布尔值，threshold 通常取 64、128、192。可选 reference 默认为 a，mask 使用 PNG 的 Alpha 作为修改权重，solid 默认为 255 且不小于 threshold。导出一份双图方案即可获得模板。素材和方案只经本机回环服务处理。

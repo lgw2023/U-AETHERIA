@@ -7,11 +7,17 @@ import tempfile
 from urllib.parse import urlsplit
 from zipfile import BadZipFile, ZipFile
 
+from PIL import Image
+
+from .panel_preview import preview
 from .compiler import compile_recipe
 from .io import MAX_FILE, digest, json_bytes, read_json, zip_members
 
 ROOT = Path(__file__).absolute().parents[1]
 STATIC = {
+    "/registration": ("registration.html", "text/html; charset=utf-8"),
+    "/registration.js": ("registration.js", "text/javascript; charset=utf-8"),
+    "/registration.css": ("registration.css", "text/css; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/studio.css": ("studio.css", "text/css; charset=utf-8"),
     "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
@@ -42,8 +48,9 @@ def compile_zip(blob):
 
 
 class Workshop(BaseHTTPRequestHandler):
-    def __init__(self, *args, catalog, **kwargs):
+    def __init__(self, *args, catalog, panels=None, **kwargs):
         self.catalog = catalog
+        self.panels = panels
         super().__init__(*args, **kwargs)
 
     def send_data(self, data, content_type="application/json; charset=utf-8", status=200):
@@ -71,6 +78,9 @@ class Workshop(BaseHTTPRequestHandler):
             name, content_type = STATIC[path]
             self.send_data((ROOT / "web" / name).read_bytes(), content_type)
             return
+        if path == "/registration/project":
+            self.send_data(self.panels or b"null")
+            return
         if path == "/catalog":
             self.send_data(json_bytes({key: pack["name"] for key, pack in self.catalog.items()}))
             return
@@ -83,6 +93,20 @@ class Workshop(BaseHTTPRequestHandler):
         self.send_data(b'{"error":"resource unavailable"}', status=404)
 
     def do_POST(self):
+        if self.path == "/registration/preview":
+            if not self.local() or self.headers.get("Content-Type") != "application/json":
+                self.send_data(b'{"error":"local JSON required"}', status=403)
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "-1"))
+                if not 1 <= size <= 7_000_000:
+                    raise ValueError("Invalid preview size")
+                result = preview(read_json(self.rfile.read(size)))
+                self.send_data(json_bytes(result))
+            except (ValueError, KeyError, TypeError, OSError, OverflowError, RecursionError,
+                    Image.DecompressionBombError, SyntaxError) as error:
+                self.send_data(json_bytes({"error": str(error)}), status=400)
+            return
         if not self.local() or self.path != "/import" or self.headers.get("Content-Type") != "application/zip":
             self.send_data(b'{"error":"local ZIP required"}', status=403)
             return
@@ -99,7 +123,7 @@ class Workshop(BaseHTTPRequestHandler):
             self.send_data(json_bytes({"error": str(error)}), status=400)
 
 
-def run(port, inputs):
+def run(port, inputs, registration=None):
     (ROOT / "out").mkdir(exist_ok=True)
     items = [ROOT / "fixtures" / name / "recipe.json" for name in ("wide", "tall")]
     catalog = {}
@@ -108,7 +132,15 @@ def run(port, inputs):
         files = compile_recipe(recipe, item.parent)
         key = digest(files["manifest.json"])[:24]
         catalog[key] = {"name": recipe["package_id"], "files": files}
-    handler = partial(Workshop, catalog=catalog)
+    panels = None
+    if registration:
+        if registration.stat().st_size > 32_000_000:
+            raise ValueError("Panel file too large")
+        project = read_json(registration.read_bytes())
+        if not isinstance(project, dict) or project.get("version") != 1 or not project.get("frames"):
+            raise ValueError("Expected registration project v1")
+        panels = json_bytes(project)
+    handler = partial(Workshop, catalog=catalog, panels=panels)
     with HTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Workshop http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()

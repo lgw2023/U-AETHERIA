@@ -161,6 +161,7 @@ async function loadModel(key) {
   );
   if (ticket !== revision) return;
   model = {key, recipe, geometry, report};
+  el("registration").href = "/registration?model=" + encodeURIComponent(key);
   mode = 'neutral';
   const metrics = el('metrics');
   metrics.replaceChildren();

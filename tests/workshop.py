@@ -65,6 +65,16 @@ def run(base, output, chrome):
         page.set_viewport_size({"width": 390, "height": 820})
         assert page.evaluate("document.documentElement.scrollWidth") == 390
         page.screenshot(path=output / "workshop-mobile.png")
+        page.locator("#registration").click()
+        expect(page.locator("#size")).to_have_text("132 × 316")
+        expect(page.locator("#changed")).to_have_text("0 px 变化")
+        page.locator("#x").fill("50")
+        page.locator("#x").press("Enter")
+        expect(page.locator("#changed")).not_to_have_text("0 px 变化")
+        page.locator("#undo").click()
+        expect(page.locator("#changed")).to_have_text("0 px 变化")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        page.screenshot(path=output / "registration-mobile.png", full_page=True)
         assert not external and not errors, (external, errors)
         browser.close()
 
