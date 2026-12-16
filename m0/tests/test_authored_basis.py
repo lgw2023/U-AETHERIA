@@ -68,3 +68,20 @@ class AuthoredBasis(unittest.TestCase):
         for blocked in ('我收回。', '其实不对。', '如果是真的。'):
             self.assertNotIn(closing, p.apply(record(q, opener, gap + blocked + closing)))
         self.assertNotIn(closing, p.apply(record('', opener, gap + closing)))
+
+    def test_an_experiencer_is_not_a_character_offset(self):
+        source = '她说要等到最后，可车已经开了。'
+        p = plan_review('我今天去了车站。' + source, dict(turns=[]))
+        line = '“' + source + '”——这一句让我停了一下。'
+        self.assertEqual(p.apply(record(source, line, '她一定是故意的。')), line)
+        # A model cannot point to a subclause in order to change the source.
+        self.assertNotEqual(p.apply(record('可车已经开了。', line, '她一定是故意的。')), line)
+        for owner in ('你', '他', '她'):
+            self.assertNotEqual(p.apply(record(source, line.replace('让我', '让'+owner),
+                                                '她一定是故意的。')), line.replace('让我','让'+owner))
+
+    def test_neither_malformed_pointer_nor_protocol_prose_can_be_spoken(self):
+        q = '我今天忘带钥匙了。'
+        p = plan_review(q, dict(turns=[]))
+        for malformed in ('basis: abc, voice: abc', 'basis 是没有钥匙。', '{"basis":"abc"}'):
+            self.assertNotIn('basis', p.apply(malformed))

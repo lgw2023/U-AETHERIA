@@ -1030,6 +1030,8 @@ class SharingReview:
         # nor subsequent history may include material used only as evidence.
         annotated = fields(draft, {'basis', 'voice', 'continuation'})
         if annotated is None:
+            if draft.lstrip().startswith('basis'):
+                return Projection('嗯。')
             return self._ordinary(draft)
         basis = annotated.pop('basis')
         plain = json.dumps(annotated, ensure_ascii=False)
@@ -1048,7 +1050,16 @@ class SharingReview:
             if (_OBSERVATION.search(frame) or _REPORT.search(frame)
                     or set(frame.partition('…')[0]).intersection('他她')):
                 return Projection('嗯。', act.speech)
-        # Never weaken a complete accepted reply. Find the untouched
+        # An observation about another participant has no support
+        # merely because a preceding quotation was genuine. Treat the
+        # whole claim as a gap unless the current source also proves it.
+        for unit in discourse(ordinary.text[len(opening):] if frame and ordinary.text.startswith(opening) else ''):
+            residual = outside_quotes(unit)
+            if (set(residual).intersection('你他她') and _OBSERVATION.search(residual)
+                    and unit not in act.source):
+                ordinary = Projection('嗯。', act.speech)
+                break
+        # Find the untouched
         # prefix first. A shortened or rewritten phrase is not a seam.
         if ordinary.text == act.speech:
             return ordinary
@@ -1068,7 +1079,7 @@ class SharingReview:
             # object; test the *whole* new combination with it abstracted.
             frame = act.frame(line, _QUOTED)
             if frame:
-                if not self._independent_frame(frame):
+                if not self._independent_frame(frame, cited=True):
                     continue
                 if prefix and self.apply(prefix + frame) != prefix + frame:
                     continue
@@ -1084,10 +1095,11 @@ class SharingReview:
         return ordinary
 
     @staticmethod
-    def _independent_frame(frame):
+    def _independent_frame(frame, *, cited=False):
         # This review has no facts to borrow from, not even the cited
         # text. It can license a response to words, never a witness.
-        if (not frame.startswith('我') or set(frame).intersection('你他她')
+        owned = '我' in frame if cited else frame.startswith('我')
+        if (not owned or set(frame).intersection('你他她')
                 or any(test.search(frame) for test in
                        (_PAST, _HABIT, _DURATION, _REPORT, _OBSERVATION, _DETAIL, _STORAGE))):
             return False
