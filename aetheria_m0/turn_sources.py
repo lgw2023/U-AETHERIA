@@ -20,6 +20,13 @@ class Source:
     readings: frozenset
 
 
+def _boundaries(tokens):
+    offset = 0
+    for term, _ in tokens:
+        yield offset
+        offset += len(term)
+
+
 def readings(text):
     """Direction is source -> expression, never the converse. Keep all
     arguments in order. A time adjunct can move across the subject, but
@@ -139,7 +146,7 @@ class TurnSources:
         parts = list(_clauses(line[:-1]))
         if not parts or not all(parts):
             return False
-        lead, *states = parts
+        states = parts[1:]
         unit = reaction_unit(line)
         if not unit or not unit.object_text:
             return False
@@ -152,25 +159,24 @@ class TurnSources:
         if not word or self.roles.current.count(word) != 1:
             return False
         links = [s for s in self.sources if s.origin == 'current' and word in s.text]
-        if len(links) != 1 or {'引用', '否定', '条件', '疑问', '更正'}.intersection(links[0].limits) or _FRAME.search(links[0].text):
+        if len(links) != 1:
             return False
         source = links[0]
-        def aligned(part):
-            tokens = words(part)
-            boundaries = {0}
-            offset = 0
-            for token, _ in tokens:
-                offset += len(token)
-                boundaries.add(offset)
-            start = part.find(word)
-            return start in boundaries and start + len(word) in boundaries
-
-        if (not Exchange(source.text, '').mentions(word)
-                and not any(aligned(part)
-                            and not event.THIRD.search(part)
-                            and not event.UNCERTAIN.search(part)
-                            for part in _clauses(source.text.rstrip('。！!')))):
+        if ({'引用', '否定', '条件', '疑问', '更正'}.intersection(source.limits)
+                or _FRAME.search(source.text)):
             return False
+        if not Exchange(source.text, '').contains(word):
+            # A fragment may be the object of attention, never a shortened
+            # proposition. Don't discard an actor, an adjunct, an
+            # unfinished contrast or an aspect marker from an event.
+            part = list(_clauses(source.text.rstrip('。！!')))[-1]
+            if (not part.endswith(word) or event.THIRD.search(part)
+                    or event.UNCERTAIN.search(part) or set(word).intersection('你我他她')
+                    or event.INTENT.search(part) or not word.isalpha()):
+                return False
+            tokens = words(part)
+            if not tokens or len(part) - len(word) not in _boundaries(tokens):
+                return False
         if literal:
             return True
         for i, state in enumerate(states):
