@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import re
 import json
 
+from .authored_basis import Basis
 from .response_units import Exchange, choice_unit, independent_units
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
@@ -10,7 +11,7 @@ from .expression import (
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
-from .meaning import _AFFECT, _FEELING, present_feeling
+from .meaning import _OBSERVATION, _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
 from .progress_event import MOTIVE, ABSENCE
 from .utterance import Projection, fields
@@ -1024,6 +1025,46 @@ class SharingReview:
         return None
 
     def project(self, draft):
+        # Untrusted evidence is not speech. Verify the ordinary projection
+        # first, including source and capability checks. Neither receipts
+        # nor subsequent history may include material used only as evidence.
+        annotated = fields(draft, {'basis', 'voice', 'continuation'})
+        if annotated is None:
+            return self._ordinary(draft)
+        basis = annotated.pop('basis')
+        plain = json.dumps(annotated, ensure_ascii=False)
+        ordinary = self._ordinary(plain)
+        if self.occasion or self.dialogue or self.rationale:
+            return ordinary
+        act = Basis.bind(self.prompt or self.current_topic, basis,
+                         annotated['voice'].strip(), annotated['continuation'].strip())
+        if act is None:
+            return ordinary
+        opening = next(discourse(act.voice), '')
+        frame = act.frame(opening, _QUOTED)
+        if frame and ordinary.text.startswith(opening):
+            # A bound mention establishes words only, not a sensory
+            # observation or a report by a different participant.
+            if (_OBSERVATION.search(frame) or _REPORT.search(frame)
+                    or set(frame.partition('…')[0]).intersection('他她')):
+                return Projection('嗯。', act.speech)
+        if (ordinary.text != '嗯。' or not frame or not self._independent_frame(frame)
+                or not self._separable(act.speech, act.speech[len(opening):])):
+            return ordinary
+        return Projection(opening, act.speech)
+
+    def _independent_frame(self, frame):
+        # This review has no facts to borrow from, not even the cited
+        # text. It can license a response to words, never a witness.
+        if (not frame.startswith('我') or set(frame).intersection('你他她')
+                or any(test.search(frame) for test in
+                       (_PAST, _HABIT, _DURATION, _REPORT, _OBSERVATION, _DETAIL, _STORAGE))):
+            return False
+        empty = SharingReview((), ())
+        return not empty._unsafe(frame) and empty.apply(frame) == frame
+
+
+    def _ordinary(self, draft):
         if self.rationale and self.rationale.sentence in draft:
             citation = self.rationale.citation(draft)
             if citation:
@@ -1071,6 +1112,15 @@ class SharingReview:
                 return Projection('嗯。', text)
         return result
 
+    def _separable(self, speech, tail):
+        scope = outside_quotes(speech)
+        if (not scope or self._reversal(scope) or _unsafe_frame(scope)
+                or _QUALIFIER.search(scope.rstrip('？?')) or _STORAGE.search(speech)
+                or any(c in speech for c in '{}[]`') or _NEG.match(tail)
+                or any(op in scope for op in ('只有', '即使', '万一', '才算', '的话', '否则', '开玩笑'))):
+            return False
+        return True
+
     def _compose(self, record, draft):
         voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
         speech = voice + tail
@@ -1087,11 +1137,7 @@ class SharingReview:
             return Projection('嗯。', speech)
         if not units:
             return None
-        scope = outside_quotes(speech)
-        if (not scope or self._reversal(scope) or _unsafe_frame(scope)
-                or _QUALIFIER.search(scope.rstrip('？?')) or _STORAGE.search(speech)
-                or any(c in speech for c in '{}[]`') or _NEG.match(tail)
-                or any(op in scope for op in ('只有', '即使', '万一', '才算', '的话', '否则', '开玩笑'))):
+        if not self._separable(speech, tail):
             return None
         accepted = ''.join(u.text for u in units)
         # A more specific proof can bind a complement to the same
