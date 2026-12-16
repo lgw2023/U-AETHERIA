@@ -161,6 +161,43 @@
     return node;
   }
 
+  function isWCollectionMeta(meta) {
+    return !!(meta && meta.collection && meta.collection.line === 'W');
+  }
+
+  function usesMsTime() {
+    return !!(state.data && isWCollectionMeta(state.data.meta));
+  }
+
+  function sampleSpanMs(samples) {
+    if (!Array.isArray(samples) || samples.length < 2) return 0;
+    var first = core.parseTimeMs(samples[0].at);
+    var last = core.parseTimeMs(samples[samples.length - 1].at);
+    if (!Number.isFinite(first) || !Number.isFinite(last)) return 0;
+    return Math.max(0, last - first);
+  }
+
+  function formatFullClock(iso, timeZone, withMs) {
+    var base = core.formatTimeSeconds(iso, timeZone);
+    if (!withMs) return base;
+    var ms = new Date(iso).getUTCMilliseconds();
+    return base + '.' + String(Number.isFinite(ms) ? ms : 0).padStart(3, '0');
+  }
+
+  function formatFullTimestamp(iso, timeZone, withMs) {
+    var base = core.formatDateTimeSeconds(iso, timeZone);
+    if (!withMs) return base;
+    var ms = new Date(iso).getUTCMilliseconds();
+    return base + '.' + String(Number.isFinite(ms) ? ms : 0).padStart(3, '0');
+  }
+
+  function formatShortSpan(spanMs) {
+    if (typeof spanMs !== 'number' || !Number.isFinite(spanMs) || spanMs < 0) return '—';
+    if (spanMs < 1000) return core.formatNumber(spanMs, 0) + ' 毫秒';
+    if (spanMs < 60000) return core.formatNumber(spanMs / 1000, 1) + ' 秒';
+    return core.formatNumber(spanMs / 60000, 1) + ' 分钟';
+  }
+
   function cacheDom() {
     var ids = [
       'sourcePill', 'sourceText', 'importBtn', 'fileInput', 'restoreSampleBtn',
@@ -185,7 +222,7 @@
       'compareRunList', 'compareTrendCharts', 'compareTrendTableWrap', 'compareRulesResetBtn',
       'ruleDurationPct', 'ruleDurationAbs', 'ruleCpuAvg', 'ruleCpuPeak', 'ruleMemoryPct',
       'compareRuleError', 'compareResultSummary', 'compareCategory', 'compareLine',
-      'compareQuery', 'compareResetFilters', 'compareResultList'
+      'compareQuery', 'compareResetFilters', 'compareResultList', 'w04Badge', 'compareLineWOption'
     ];
     ids.forEach(function (id) {
       dom[id] = document.getElementById(id);
@@ -268,9 +305,63 @@
     dom.sourcePill.dataset.source = meta.source;
     dom.sourcePill.title = '数据来源：' + sourceLabel;
     dom.sourceText.textContent = '来源：' + sourceLabel;
-    dom.datasetMeta.textContent = '快照 ' + core.formatDateTime(meta.generatedAt, meta.timezone) + ' · 数据格式 v' + state.data.schemaVersion;
+    var collection = meta.collection;
+    var isW = !!(collection && collection.line === 'W');
+    dom.datasetMeta.textContent = '快照 ' + (isW
+      ? formatFullTimestamp(meta.generatedAt, meta.timezone, true)
+      : core.formatDateTime(meta.generatedAt, meta.timezone)) + ' · 数据格式 v' + state.data.schemaVersion;
     dom.datasetNote.textContent = meta.title + '：' + meta.note;
     dom.footerMeta.textContent = 'W01 本地只读工作台 · 格式 v' + state.data.schemaVersion + ' · 无远端依赖';
+    if (dom.w04Badge) {
+      if (isW) {
+        var isSyntheticW = meta.source === 'synthetic';
+        dom.w04Badge.hidden = false;
+        dom.w04Badge.textContent = isSyntheticW
+          ? 'W 受控合成夹具 · 非真实项目运行'
+          : 'W 工作台自检 · 非 A/R/H/iOS 真实运行';
+        dom.w04Badge.dataset.target = collection.target;
+        dom.w04Badge.dataset.kind = isSyntheticW ? 'synthetic-fixture' : 'w-selftest';
+        dom.w04Badge.title = 'W04 本地实测 · 目标 ' + collection.target +
+          ' · 采集范围 ' + collection.scope +
+          ' · CPU 基准 ' + collection.cpuBasis +
+          ' · RSS 单位 ' + collection.rssUnit +
+          ' · 逻辑核 ' + collection.logicalCpus +
+          ' · 采样 ' + collection.sampleIntervalMs + 'ms · 超时 ' + collection.timeoutMs + 'ms';
+      } else {
+        dom.w04Badge.hidden = true;
+        dom.w04Badge.textContent = '';
+        dom.w04Badge.removeAttribute('title');
+        delete dom.w04Badge.dataset.target;
+        delete dom.w04Badge.dataset.kind;
+      }
+    }
+  }
+
+  function ensureWLineTab(show, count) {
+    var existing = dom.lineTabs.querySelector('button[data-line="W"]');
+    if (show && !existing) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'seg-btn';
+      button.dataset.line = 'W';
+      button.setAttribute('aria-pressed', 'false');
+      button.append(document.createTextNode('W '));
+      var countSpan = document.createElement('span');
+      countSpan.className = 'seg-count';
+      countSpan.dataset.countFor = 'W';
+      countSpan.textContent = String(count);
+      button.append(countSpan);
+      var iosButton = dom.lineTabs.querySelector('button[data-line="iOS"]');
+      if (iosButton && iosButton.nextSibling) dom.lineTabs.insertBefore(button, iosButton.nextSibling);
+      else dom.lineTabs.append(button);
+      lineCountSpans.W = countSpan;
+      lineButtons = Array.prototype.slice.call(dom.lineTabs.querySelectorAll('button[data-line]'));
+    } else if (!show && existing) {
+      existing.remove();
+      delete lineCountSpans.W;
+      lineButtons = Array.prototype.slice.call(dom.lineTabs.querySelectorAll('button[data-line]'));
+    }
+    if (show && lineCountSpans.W) lineCountSpans.W.textContent = String(count);
   }
 
   function renderLineCounts() {
@@ -279,6 +370,9 @@
     core.LINES.forEach(function (line) {
       if (lineCountSpans[line]) lineCountSpans[line].textContent = String(stats.tasksByLine[line] || 0);
     });
+    var wCount = stats.tasksByLine.W || 0;
+    ensureWLineTab(wCount > 0, wCount);
+    updateLineButtons();
   }
 
   function updateLineButtons() {
@@ -300,7 +394,19 @@
   function renderOverview() {
     var stats = core.summarizeDataset(state.data);
     dom.kpiTotal.textContent = String(stats.tasksTotal);
-    dom.kpiTotalNote.textContent = 'A ' + stats.tasksByLine.A + ' · R ' + stats.tasksByLine.R + ' · H ' + stats.tasksByLine.H + ' · iOS ' + stats.tasksByLine.iOS;
+    var lineParts = [
+      'A ' + stats.tasksByLine.A,
+      'R ' + stats.tasksByLine.R,
+      'H ' + stats.tasksByLine.H,
+      'iOS ' + stats.tasksByLine.iOS
+    ];
+    if (stats.tasksByLine.W) {
+      var wLabel = (isWCollectionMeta(state.data.meta) && state.data.meta.source === 'synthetic')
+        ? '受控合成夹具'
+        : '工作台自检';
+      lineParts.push('W ' + stats.tasksByLine.W + '（' + wLabel + '）');
+    }
+    dom.kpiTotalNote.textContent = lineParts.join(' · ');
     dom.kpiFail.textContent = stats.tasksByStatus.failed + ' / ' + stats.tasksByStatus.blocked;
     dom.kpiFailNote.textContent = stats.tasksByStatus.failed > 0 ? '优先定位失败任务' : '暂无失败项';
     dom.kpiFlow.textContent = stats.tasksByStatus.running + ' / ' + stats.tasksByStatus.queued;
@@ -371,6 +477,7 @@
   }
 
   function buildLineChart(samples, field, metric, title, timeZone, scale) {
+    var withMs = usesMsTime();
     var width = CHART_GEOMETRY.width;
     var height = CHART_GEOMETRY.height;
     var left = CHART_GEOMETRY.left;
@@ -463,15 +570,16 @@
         'tabindex': '0',
         'role': 'button',
         'data-sample-index': index,
-        'aria-label': title + '图 ' + core.formatTimeSeconds(samples[index].at, timeZone) + ' 采样点，CPU ' + formatMetric('cpu', samples[index].cpuPct) + '，内存 ' + formatMetric('memory', samples[index].memoryMB) + '；按回车设为诊断锚点'
+        'aria-label': title + '图 ' + formatFullClock(samples[index].at, timeZone, withMs) + ' 采样点，CPU ' + formatMetric('cpu', samples[index].cpuPct) + '，内存 ' + formatMetric('memory', samples[index].memoryMB) + '；按回车设为诊断锚点'
       });
-      hit.append(svgEl('title', {}, core.formatDateTime(samples[index].at, timeZone) + ' · CPU ' + formatMetric('cpu', samples[index].cpuPct) + ' · 内存 ' + formatMetric('memory', samples[index].memoryMB)));
+      hit.append(svgEl('title', {}, (withMs ? formatFullTimestamp(samples[index].at, timeZone, true) : core.formatDateTime(samples[index].at, timeZone)) + ' · CPU ' + formatMetric('cpu', samples[index].cpuPct) + ' · 内存 ' + formatMetric('memory', samples[index].memoryMB)));
       root.append(hit);
     });
 
     var labelIndices;
     if (n === 1) labelIndices = [0];
     else if (n === 2) labelIndices = [0, 1];
+    else if (withMs) labelIndices = [0, n - 1];
     else labelIndices = [0, Math.floor((n - 1) / 2), n - 1];
     labelIndices.forEach(function (index) {
       var anchor = 'middle';
@@ -482,7 +590,7 @@
         'x': points[index].x.toFixed(1),
         'y': height - 8,
         'text-anchor': anchor
-      }, core.formatTimeShort(samples[index].at, timeZone)));
+      }, withMs ? formatFullClock(samples[index].at, timeZone, true) : core.formatTimeShort(samples[index].at, timeZone)));
     });
     return root;
   }
@@ -509,6 +617,7 @@
   }
 
   function buildResourceTable(samples, timeZone) {
+    var withMs = usesMsTime();
     var details = h('details', 'resource-table');
     details.setAttribute('data-testid', 'resource-table');
     details.append(h('summary', '', '查看采样数据表（' + samples.length + ' 点）'));
@@ -531,7 +640,7 @@
       var row = h('tr');
       row.dataset.sampleIndex = String(index);
       row.append(
-        h('td', '', core.formatDateTime(sample.at, timeZone)),
+        h('td', '', withMs ? formatFullTimestamp(sample.at, timeZone, true) : core.formatDateTime(sample.at, timeZone)),
         h('td', '', formatMetric('cpu', sample.cpuPct)),
         h('td', '', formatMetric('memory', sample.memoryMB))
       );
@@ -540,7 +649,7 @@
       selectButton.type = 'button';
       selectButton.dataset.action = 'diagnose-sample';
       selectButton.dataset.sampleIndex = String(index);
-      selectButton.setAttribute('aria-label', '选择采样点 ' + core.formatTimeSeconds(sample.at, timeZone) + ' 进行联合诊断');
+      selectButton.setAttribute('aria-label', '选择采样点 ' + formatFullClock(sample.at, timeZone, withMs) + ' 进行联合诊断');
       actionCell.append(selectButton);
       row.append(actionCell);
       tbody.append(row);
@@ -552,12 +661,13 @@
   }
 
   function populateDiagnosisSampleSelect(samples, timeZone) {
+    var withMs = usesMsTime();
     dom.diagnosisSampleSelect.replaceChildren();
     var placeholder = h('option', '', samples.length ? '选择采样点…' : '暂无采样点');
     placeholder.value = '';
     dom.diagnosisSampleSelect.append(placeholder);
     samples.forEach(function (sample, index) {
-      var option = h('option', '', core.formatTimeSeconds(sample.at, timeZone) + ' · CPU ' + formatMetric('cpu', sample.cpuPct) + ' / 内存 ' + formatMetric('memory', sample.memoryMB));
+      var option = h('option', '', formatFullClock(sample.at, timeZone, withMs) + ' · CPU ' + formatMetric('cpu', sample.cpuPct) + ' / 内存 ' + formatMetric('memory', sample.memoryMB));
       option.value = String(index);
       dom.diagnosisSampleSelect.append(option);
     });
@@ -599,10 +709,15 @@
       return;
     }
 
-    var minutes = Math.round((Date.parse(summary.endAt) - Date.parse(summary.startAt)) / 60000);
+    var spanMs = Date.parse(summary.endAt) - Date.parse(summary.startAt);
     if (summary.count === 1) {
-      dom.resourceWindow.textContent = '单个采样点 · ' + core.formatDateTime(summary.startAt, meta.timezone);
+      dom.resourceWindow.textContent = '单个采样点 · ' + (usesMsTime()
+        ? formatFullTimestamp(summary.startAt, meta.timezone, true)
+        : core.formatDateTime(summary.startAt, meta.timezone));
+    } else if (usesMsTime()) {
+      dom.resourceWindow.textContent = '最近 ' + formatShortSpan(spanMs) + ' · ' + summary.count + ' 个采样点';
     } else {
+      var minutes = Math.round(spanMs / 60000);
       dom.resourceWindow.textContent = '最近 ' + minutes + ' 分钟 · ' + summary.count + ' 个采样点';
     }
 
@@ -614,10 +729,10 @@
     var cpuPeak = core.findResourcePeak(samples, 'cpu');
     var memoryPeak = core.findResourcePeak(samples, 'memory');
     if (cpuPeak) {
-      dom.peakCpuBtn.title = 'CPU 峰值 ' + core.formatTimeSeconds(cpuPeak.sample.at, meta.timezone) + ' · ' + formatMetric('cpu', cpuPeak.value);
+      dom.peakCpuBtn.title = 'CPU 峰值 ' + formatFullClock(cpuPeak.sample.at, meta.timezone, usesMsTime()) + ' · ' + formatMetric('cpu', cpuPeak.value);
     }
     if (memoryPeak) {
-      dom.peakMemoryBtn.title = '内存峰值 ' + core.formatTimeSeconds(memoryPeak.sample.at, meta.timezone) + ' · ' + formatMetric('memory', memoryPeak.value);
+      dom.peakMemoryBtn.title = '内存峰值 ' + formatFullClock(memoryPeak.sample.at, meta.timezone, usesMsTime()) + ' · ' + formatMetric('memory', memoryPeak.value);
     }
     updateChartHighlights();
   }
@@ -629,8 +744,9 @@
   }
 
   function formatWindowRange(window, timeZone) {
-    var start = core.formatDateTimeSeconds(new Date(window.startMs).toISOString(), timeZone);
-    var end = core.formatDateTimeSeconds(new Date(window.endMs).toISOString(), timeZone);
+    var withMs = usesMsTime();
+    var start = formatFullTimestamp(new Date(window.startMs).toISOString(), timeZone, withMs);
+    var end = formatFullTimestamp(new Date(window.endMs).toISOString(), timeZone, withMs);
     if (start.slice(0, 10) === end.slice(0, 10)) {
       return start + ' – ' + end.slice(11);
     }
@@ -638,9 +754,11 @@
   }
 
   function timeElement(iso, timeZone, withSeconds) {
-    var time = h('time', 'diag-time', withSeconds ? core.formatTimeSeconds(iso, timeZone) : core.formatTimeShort(iso, timeZone));
+    var withMs = usesMsTime();
+    var text = withSeconds ? formatFullClock(iso, timeZone, withMs) : (withMs ? formatFullClock(iso, timeZone, true) : core.formatTimeShort(iso, timeZone));
+    var time = h('time', 'diag-time', text);
     time.dateTime = iso;
-    time.title = core.formatDateTimeSeconds(iso, timeZone);
+    time.title = formatFullTimestamp(iso, timeZone, withMs);
     return time;
   }
 
@@ -772,6 +890,7 @@
     var meta = state.data.meta;
     var timeZone = meta.timezone;
     var samples = state.data.resources.samples;
+    var withMs = usesMsTime();
     var row = h('div', 'diagnosis-anchor-row');
     var badges = h('div', 'diagnosis-badges');
     var details = [];
@@ -780,7 +899,7 @@
     if (diagnosis.mode === 'full') {
       badges.append(h('span', 'diag-badge diag-badge-full', '全时段'));
       if (samples.length) {
-        details.push('时间范围 ' + core.formatDateTimeSeconds(samples[0].at, timeZone) + ' – ' + core.formatDateTimeSeconds(samples[samples.length - 1].at, timeZone));
+        details.push('时间范围 ' + formatFullTimestamp(samples[0].at, timeZone, withMs) + ' – ' + formatFullTimestamp(samples[samples.length - 1].at, timeZone, withMs));
         details.push('全局资源 ' + samples.length + ' 点');
       } else {
         details.push('暂无全局资源采样');
@@ -788,7 +907,7 @@
       details.push('未限定时间窗');
     } else {
       var sourceLabel = DIAGNOSIS_SOURCE_LABELS[diagnosis.anchorSource] || '诊断锚点';
-      badges.append(h('span', 'diag-badge', '锚点 ' + core.formatDateTimeSeconds(diagnosis.anchorAt, timeZone)));
+      badges.append(h('span', 'diag-badge', '锚点 ' + formatFullTimestamp(diagnosis.anchorAt, timeZone, withMs)));
       badges.append(h('span', 'diag-badge diag-badge-source', '来源：' + sourceLabel));
       if (resources.window) {
         badges.append(h('span', 'diag-badge diag-badge-window', '前后 ' + resources.window.minutes + ' 分钟'));
@@ -812,7 +931,7 @@
         }
       }
       if (resources.nearest) {
-        notes.push('锚点最近样本 ' + core.formatDateTimeSeconds(resources.nearest.sample.at, timeZone) + '（' + core.formatRelativeTime(resources.nearest.deltaMs) + '）');
+        notes.push('锚点最近样本 ' + formatFullTimestamp(resources.nearest.sample.at, timeZone, withMs) + '（' + core.formatRelativeTime(resources.nearest.deltaMs) + '）');
       } else {
         notes.push('当前数据暂无全局资源采样');
       }
@@ -827,6 +946,7 @@
 
   function renderDiagnosisSampleResults(resources, diagnosis) {
     var timeZone = state.data.meta.timezone;
+    var withMs = usesMsTime();
     var selected = resources.samples;
     var allSamples = state.data.resources.samples;
     var modeLabel = resources.mode === 'full' ? '全时段' : '窗口内';
@@ -839,7 +959,7 @@
         dom.diagnosisSamplesList.append(buildDiagEmpty('暂无资源采样数据', '当前数据没有 resources.samples，无法计算资源统计或峰值诊断。'));
       } else if (resources.nearest) {
         var copy = '锚点前后 ' + diagnosis.windowMinutes + ' 分钟内没有采样点；最近全局样本 ' +
-          core.formatDateTimeSeconds(resources.nearest.sample.at, timeZone) +
+          formatFullTimestamp(resources.nearest.sample.at, timeZone, withMs) +
           '（' + core.formatRelativeTime(resources.nearest.deltaMs) + '）。可扩大时间窗或恢复全时段。';
         dom.diagnosisSamplesList.append(buildDiagEmpty('窗口内无资源样本', copy));
       } else {
@@ -891,7 +1011,7 @@
         button.type = 'button';
         button.dataset.action = 'diagnose-sample';
         button.dataset.sampleIndex = String(sampleIndex);
-        button.setAttribute('aria-label', '将 ' + core.formatTimeSeconds(sample.at, timeZone) + ' 采样点设为诊断锚点');
+        button.setAttribute('aria-label', '将 ' + formatFullClock(sample.at, timeZone, withMs) + ' 采样点设为诊断锚点');
         actionCell.append(button);
       }
       row.append(actionCell);
@@ -1172,8 +1292,13 @@
 
       var metaLine = h('div', 'task-meta');
       metaLine.append(h('span', '', '测试 ' + task.tests.length + ' · 日志 ' + (logCounts[task.id] || 0)));
-      var updated = h('span', '', '更新 ' + core.formatDateTime(task.updatedAt, tz).slice(5));
-      updated.title = '更新时间 ' + core.formatDateTime(task.updatedAt, tz);
+      var updatedWithMs = usesMsTime();
+      var updated = h('span', '', '更新 ' + (updatedWithMs
+        ? formatFullTimestamp(task.updatedAt, tz, true).slice(5)
+        : core.formatDateTime(task.updatedAt, tz).slice(5)));
+      updated.title = '更新时间 ' + (updatedWithMs
+        ? formatFullTimestamp(task.updatedAt, tz, true)
+        : core.formatDateTime(task.updatedAt, tz));
       metaLine.append(updated);
       button.append(metaLine);
 
@@ -1250,7 +1375,9 @@
 
     var metaLine = h('div', 'detail-meta');
     metaLine.append(
-      h('span', '', '更新 ' + core.formatDateTime(task.updatedAt, tz)),
+      h('span', '', '更新 ' + (usesMsTime()
+        ? formatFullTimestamp(task.updatedAt, tz, true)
+        : core.formatDateTime(task.updatedAt, tz))),
       h('span', '', '线别 ' + task.line),
       h('span', '', '测试 ' + task.tests.length),
       h('span', '', '失败定位 ' + task.failures.length),
@@ -1450,8 +1577,10 @@
       if (isDiagnosisAnchor) entry.classList.add('is-anchor-log');
       var head = h('div', 'log-head');
       head.append(h('span', 'log-level level-' + log.level, LOG_LEVEL_LABELS[log.level] || log.level));
-      var time = h('time', 'log-time', core.formatTimeShort(log.at, tz));
+      var logMs = usesMsTime();
+      var time = h('time', 'log-time', logMs ? formatFullClock(log.at, tz, true) : core.formatTimeShort(log.at, tz));
       time.dateTime = log.at;
+      if (logMs) time.title = formatFullTimestamp(log.at, tz, true);
       head.append(time);
       head.append(h('span', 'log-task', log.taskId + (log.testId ? ' · ' + log.testId : '')));
       if (focused) head.append(h('span', 'log-focused-badge', '已定位'));
@@ -1736,6 +1865,7 @@
 
   function formatSpan(metrics) {
     if (!metrics || metrics.sampleCount === 0 || metrics.spanMinutes === null) return '—';
+    if (metrics.spanMs < 60000) return core.formatNumber(metrics.spanMs, 0) + ' 毫秒';
     return core.formatNumber(metrics.spanMinutes, 1) + ' 分';
   }
 
@@ -1768,6 +1898,12 @@
   }
 
   function makeRunDescriptor(dataset, fileName, originKind, inputOrder) {
+    var collection = dataset.meta.collection;
+    var isW = !!(collection && collection.line === 'W');
+    var isSyntheticW = isW && dataset.meta.source === 'synthetic';
+    var timeDisplay = isW
+      ? formatFullTimestamp(dataset.meta.generatedAt, dataset.meta.timezone, true)
+      : core.formatDateTimeSeconds(dataset.meta.generatedAt, dataset.meta.timezone);
     return {
       id: null,
       index: 0,
@@ -1778,8 +1914,11 @@
       title: dataset.meta.title,
       sourceLabel: SOURCE_LABELS[dataset.meta.source] || dataset.meta.source,
       timeMs: core.parseTimeMs(dataset.meta.generatedAt),
-      timeDisplay: core.formatDateTimeSeconds(dataset.meta.generatedAt, dataset.meta.timezone),
-      timeZone: dataset.meta.timezone
+      timeDisplay: timeDisplay,
+      timeZone: dataset.meta.timezone,
+      isW: isW,
+      isSyntheticW: isSyntheticW,
+      collectionTarget: collection && collection.target ? collection.target : null
     };
   }
 
@@ -1823,7 +1962,7 @@
         return;
       }
       runs.forEach(function (run) {
-        var option = h('option', '', '#' + run.index + ' · ' + run.title + ' · ' + run.timeDisplay);
+        var option = h('option', '', (run.isW ? '[W] ' : '') + '#' + run.index + ' · ' + run.title + ' · ' + run.timeDisplay);
         option.value = run.id;
         select.append(option);
       });
@@ -2038,7 +2177,7 @@
     var text = '采样条件：基线 ' + base.sampleCount + ' 点 / ' + formatSpan(base) +
       '，候选 ' + cand.sampleCount + ' 点 / ' + formatSpan(cand) + ' · ';
     if (resources.comparable) {
-      text += '样本点数、跨度与相对采样时刻一致，可作异常判定';
+      text += (resources.collectionChecked ? '采集口径、' : '') + '样本点数、跨度与相对采样时刻一致，可作异常判定';
     } else if (resources.hasBothSamples) {
       text += '不一致（' + resources.mismatchReasons.join('；') + '），仅展示差值，不作异常判定';
     } else {
@@ -2354,6 +2493,7 @@
       top.append(h('span', 'compare-run-index', '#' + run.index));
       if (role !== '对比运行') top.append(h('span', 'compare-run-role', role));
       top.append(h('span', 'compare-run-origin', run.originKind === 'builtin' ? '内置' : '导入'));
+      if (run.isW) top.append(h('span', 'compare-run-w', run.isSyntheticW ? 'W 合成夹具' : 'W 自检'));
       if (state.viewer && state.viewer.kind === 'run' && state.viewer.runId === run.id) {
         top.append(h('span', 'compare-run-viewing', '当前工作台'));
       }
@@ -2361,7 +2501,10 @@
       li.append(h('p', 'compare-run-title', run.title));
       li.append(h('p', 'compare-run-meta',
         run.sourceLabel + ' · ' + run.timeDisplay + ' · ' + run.timeZone + ' · ' +
-        (run.originKind === 'builtin' ? '内置样例 ' : '文件 ') + run.fileName));
+        (run.originKind === 'builtin' ? '内置样例 ' : '文件 ') + run.fileName +
+        (run.isW
+          ? (run.isSyntheticW ? ' · W 受控合成夹具（非真实项目）' : ' · W 工作台自检（非 A/R/H/iOS）')
+          : '')));
       li.append(h('p', 'compare-run-stats',
         '任务 ' + stats.tasksTotal + ' · 测试 ' + stats.testsTotal + ' · 日志 ' + stats.logsTotal +
         ' · 采样 ' + item.metrics.sampleCount + ' 点' +
@@ -2609,6 +2752,11 @@
     dom.compareCandidate.value = state.compare.candidateId || '';
     dom.compareEmpty.hidden = hasCompare;
     dom.compareContent.hidden = !hasCompare;
+    if (dom.compareLineWOption) {
+      var hasWLine = runs.some(function (run) { return run.isW; }) ||
+        !!(result && result.comparison.tests.some(function (row) { return row.line === 'W'; }));
+      dom.compareLineWOption.hidden = !hasWLine;
+    }
     dom.compareCategory.disabled = !hasCompare;
     dom.compareLine.disabled = !hasCompare;
     dom.compareQuery.disabled = !hasCompare;

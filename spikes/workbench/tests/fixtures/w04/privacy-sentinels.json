@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "purpose": "W04 脱敏与隐私哨兵验证（全部为虚构字符串，不来自任何真实数据、账号、路径或日志）",
+  "sentinels": [
+    "SYNTH_W04_SENTINEL_NAME_9f3a",
+    "SYNTH_W04_SENTINEL_HEADER_c81d",
+    "SYNTH_W04_SENTINEL_ERROR_72be",
+    "SYNTH_W04_SENTINEL_STDERR_44aa",
+    "SYNTH_W04_SENTINEL_SKIP_1c7e",
+    "SYNTH_W04_SENTINEL_ENV_5d02",
+    "/SYNTHETIC/PRIVATE/PATH/DO_NOT_LEAK"
+  ]
+}

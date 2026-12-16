@@ -35,7 +35,7 @@
   <div class="status-strip">
     <div class="page-width strip-inner">
       <p class="strip-note"><span class="strip-mark">只读</span>离线运行 · 不连接真实服务 · 导入数据仅在内存中校验，不保存、不落盘</p>
-      <p class="strip-meta" id="datasetMeta">—</p>
+      <p class="strip-meta"><span class="w04-badge" id="w04Badge" hidden></span><span id="datasetMeta">—</span></p>
     </div>
   </div>
 
@@ -202,6 +202,7 @@
                 <option value="R">R</option>
                 <option value="H">H</option>
                 <option value="iOS">iOS</option>
+                <option value="W" id="compareLineWOption" hidden>W</option>
               </select>
             </div>
             <div class="filter-group compare-search-group">
@@ -247,7 +248,7 @@
             <p class="kpi-note" id="kpiPassNote">—</p>
           </article>
         </div>
-        <p class="kpi-foot">A 线包含 E / M / P / B 归入项；工作台仅展示快照，不改写任务状态或策略判断。</p>
+        <p class="kpi-foot">A 线包含 E / M / P / B 归入项；W 仅标注 W04 工作台自检，不属于 A/R/H/iOS 四线真实运行；工作台仅展示快照，不改写任务状态或策略判断。</p>
       </section>
 
       <section class="panel resource-panel" aria-labelledby="resourceTitle">

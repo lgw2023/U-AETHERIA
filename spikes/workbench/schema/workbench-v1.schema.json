@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:u-aetheria:workbench:schema:1.0",
   "title": "U-AETHERIA W01 开发者工作台数据格式 v1.0",
-  "description": "离线只读工作台的独立小型数据格式。运行时由 assets/workbench-core.js 按同等约束在本地校验；本文件供格式说明与外部工具参考。",
+  "description": "离线只读工作台的独立小型数据格式。运行时由 assets/workbench-core.js 按同等约束在本地校验；本文件供格式说明与外部工具参考。v1.0 兼容扩展：可选 meta.collection 标识 W04 本地实测来源与采样口径，任务 line 允许 W（工作台自检线，不属于 A/R/H/iOS）。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "meta", "tasks", "logs", "resources"],
@@ -29,13 +29,14 @@
           "maxLength": 64,
           "description": "IANA 时区名，例如 Asia/Shanghai。"
         },
-        "note": { "type": "string", "minLength": 1, "maxLength": 240 }
+        "note": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "collection": { "$ref": "#/$defs/collection" }
       }
     },
     "tasks": {
       "type": "array",
       "maxItems": 60,
-      "description": "任务列表。line 允许 A/R/H/iOS，也兼容 E/M/P/B；E/M/P/B 在展示与筛选时一律归入 A 线。",
+      "description": "任务列表。line 允许 A/R/H/iOS，也兼容 E/M/P/B（E/M/P/B 在展示与筛选时一律归入 A 线）；W 仅用于 W04 工作台自检回执，不属于 A/R/H/iOS 真实运行。",
       "items": { "$ref": "#/$defs/task" }
     },
     "logs": {
@@ -74,7 +75,24 @@
     },
     "line": {
       "type": "string",
-      "enum": ["A", "R", "H", "iOS", "E", "M", "P", "B"]
+      "enum": ["A", "R", "H", "iOS", "E", "M", "P", "B", "W"]
+    },
+    "collection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "tool", "target", "scope", "cpuBasis", "rssUnit", "logicalCpus", "sampleIntervalMs", "timeoutMs"],
+      "description": "可选的 W04 本地实测采集元数据；旧 v1.0 文件可不含此字段。line=W 表明这是工作台自检，不冒充 A/R/H/iOS 真实运行；包含此字段时所有任务 line 必须为 W，且 source 必须与 target 一致（W-UNIT 为 redacted-local，W-FIXTURE/W-SLOW 为 synthetic 受控合成夹具）；不包含命令行、真实路径、环境变量或原始日志。",
+      "properties": {
+        "line": { "const": "W" },
+        "tool": { "const": "w04-collector" },
+        "target": { "type": "string", "enum": ["W-UNIT", "W-FIXTURE", "W-SLOW"], "description": "白名单 W 采集目标；W-FIXTURE/W-SLOW 为受控合成夹具，不可标为真实运行。" },
+        "scope": { "type": "string", "enum": ["target-test-process"], "description": "仅目标 Node 测试进程自身（采集外壳不计入）。" },
+        "cpuBasis": { "type": "string", "enum": ["logical-cpu-capacity-share"], "description": "CPU% = 目标进程 CPU 时间增量 / (墙钟增量 × 逻辑 CPU 数) × 100，100% 表示占满全部逻辑核。" },
+        "rssUnit": { "type": "string", "enum": ["MB"], "description": "memoryMB 按十进制 MB 换算（1 MB = 1,000,000 字节）；旧 W04 MiB 回执会被拒绝，需重新采集。" },
+        "logicalCpus": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "sampleIntervalMs": { "type": "number", "minimum": 50, "maximum": 5000 },
+        "timeoutMs": { "type": "number", "minimum": 100, "maximum": 600000 }
+      }
     },
     "taskStatus": {
       "type": "string",

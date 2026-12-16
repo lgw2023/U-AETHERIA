@@ -30,13 +30,21 @@
     metaNote: 240
   });
 
-  var RAW_LINES = Object.freeze(['A', 'R', 'H', 'iOS', 'E', 'M', 'P', 'B']);
+  var RAW_LINES = Object.freeze(['A', 'R', 'H', 'iOS', 'E', 'M', 'P', 'B', 'W']);
   var LINES = Object.freeze(['A', 'R', 'H', 'iOS']);
   var LINE_ALIASES = Object.freeze({ E: 'A', M: 'A', P: 'A', B: 'A' });
   var TASK_STATUSES = Object.freeze(['queued', 'running', 'passed', 'failed', 'blocked']);
   var TEST_STATUSES = Object.freeze(['passed', 'failed', 'running', 'skipped']);
   var LOG_LEVELS = Object.freeze(['error', 'warn', 'info', 'debug']);
   var SOURCES = Object.freeze(['synthetic', 'redacted-local']);
+  var COLLECTION_SCOPES = Object.freeze(['target-test-process']);
+  var COLLECTION_CPU_BASES = Object.freeze(['logical-cpu-capacity-share']);
+  var COLLECTION_RSS_UNITS = Object.freeze(['MB']);
+  var COLLECTION_TARGET_SOURCES = Object.freeze({
+    'W-UNIT': 'redacted-local',
+    'W-FIXTURE': 'synthetic',
+    'W-SLOW': 'synthetic'
+  });
   var DIAGNOSIS_WINDOW_OPTIONS = Object.freeze([5, 10, 15, 30]);
   var DEFAULT_DIAGNOSIS_WINDOW = 5;
   var DIAGNOSIS_LOG_SCOPES = Object.freeze(['filtered', 'task', 'global']);
@@ -85,6 +93,11 @@
 
   var ROOT_KEYS = ['schemaVersion', 'meta', 'tasks', 'logs', 'resources'];
   var META_KEYS = ['title', 'source', 'generatedAt', 'timezone', 'note'];
+  var META_KEYS_OPTIONAL = ['collection'];
+  var COLLECTION_KEYS = [
+    'line', 'tool', 'target', 'scope', 'cpuBasis', 'rssUnit',
+    'logicalCpus', 'sampleIntervalMs', 'timeoutMs'
+  ];
   var TASK_KEYS = ['id', 'line', 'title', 'status', 'updatedAt', 'summary', 'tags', 'tests', 'failures'];
   var TEST_KEYS = ['id', 'name', 'status', 'durationMs', 'summary'];
   var FAILURE_KEYS = ['id', 'testId', 'logId', 'location', 'reason'];
@@ -111,6 +124,7 @@
   function normalizeLine(line) {
     if (typeof line !== 'string') return null;
     if (includes(LINES, line)) return line;
+    if (line === 'W') return 'W';
     if (hasOwn(LINE_ALIASES, line)) return LINE_ALIASES[line];
     return null;
   }
@@ -149,10 +163,11 @@
     return String(key).replace(/[^A-Za-z0-9_-]/g, '?').slice(0, 32);
   }
 
-  function checkKeys(obj, allowedKeys, path, collector) {
+  function checkKeys(obj, allowedKeys, path, collector, optionalKeys) {
+    var optional = optionalKeys || [];
     var i;
     for (i = 0; i < allowedKeys.length; i += 1) {
-      if (!hasOwn(obj, allowedKeys[i])) {
+      if (!hasOwn(obj, allowedKeys[i]) && !includes(optional, allowedKeys[i])) {
         collector.add(path + '.' + allowedKeys[i], '缺少必填字段。');
       }
     }
@@ -220,9 +235,10 @@
       collector.add('$.meta', '必须是对象。');
       return null;
     }
-    checkKeys(raw, META_KEYS, '$.meta', collector);
+    checkKeys(raw, META_KEYS.concat(META_KEYS_OPTIONAL), '$.meta', collector, META_KEYS_OPTIONAL);
     var ok = true;
     var copy = {};
+    var collection = null;
     if (checkText(raw.title, '$.meta.title', 1, LIMITS.metaTitle, collector)) {
       copy.title = raw.title;
     } else {
@@ -248,6 +264,51 @@
     if (checkText(raw.note, '$.meta.note', 1, LIMITS.metaNote, collector)) {
       copy.note = raw.note;
     } else {
+      ok = false;
+    }
+    if (hasOwn(raw, 'collection')) {
+      collection = validateCollection(raw.collection, collector);
+      if (!collection) ok = false;
+      else copy.collection = collection;
+    }
+    return ok ? copy : null;
+  }
+
+  function validateCollection(raw, collector) {
+    if (!isPlainObject(raw)) {
+      collector.add('$.meta.collection', '必须是对象。');
+      return null;
+    }
+    var path = '$.meta.collection';
+    checkKeys(raw, COLLECTION_KEYS, path, collector);
+    var ok = true;
+    var copy = {};
+    if (raw.line === 'W') copy.line = 'W';
+    else { collector.add(path + '.line', '必须是 "W"（工作台自检线，不属于 A/R/H/iOS）。'); ok = false; }
+    if (raw.tool === 'w04-collector') copy.tool = 'w04-collector';
+    else { collector.add(path + '.tool', '必须是 "w04-collector"。'); ok = false; }
+    if (checkId(raw.target, path + '.target', collector)) {
+      if (hasOwn(COLLECTION_TARGET_SOURCES, raw.target)) copy.target = raw.target;
+      else { collector.add(path + '.target', '必须是白名单 W 采集目标（W-UNIT、W-FIXTURE 或 W-SLOW）。'); ok = false; }
+    } else ok = false;
+    if (typeof raw.scope === 'string' && includes(COLLECTION_SCOPES, raw.scope)) copy.scope = raw.scope;
+    else { collector.add(path + '.scope', '必须是 "target-test-process"。'); ok = false; }
+    if (typeof raw.cpuBasis === 'string' && includes(COLLECTION_CPU_BASES, raw.cpuBasis)) copy.cpuBasis = raw.cpuBasis;
+    else { collector.add(path + '.cpuBasis', '必须是 "logical-cpu-capacity-share"。'); ok = false; }
+    if (typeof raw.rssUnit === 'string' && includes(COLLECTION_RSS_UNITS, raw.rssUnit)) copy.rssUnit = raw.rssUnit;
+    else { collector.add(path + '.rssUnit', '必须是 "MB"（十进制 MB：1 MB = 1,000,000 字节；旧 W04 MiB 回执需重新采集）。'); ok = false; }
+    if (typeof raw.logicalCpus === 'number' && Number.isInteger(raw.logicalCpus) && raw.logicalCpus >= 1 && raw.logicalCpus <= 1024) {
+      copy.logicalCpus = raw.logicalCpus;
+    } else {
+      collector.add(path + '.logicalCpus', '必须是 1 至 1024 的整数。');
+      ok = false;
+    }
+    if (checkNumber(raw.sampleIntervalMs, path + '.sampleIntervalMs', 50, 5000, collector)) copy.sampleIntervalMs = raw.sampleIntervalMs;
+    else ok = false;
+    if (checkNumber(raw.timeoutMs, path + '.timeoutMs', 100, 600000, collector)) copy.timeoutMs = raw.timeoutMs;
+    else ok = false;
+    if (typeof copy.sampleIntervalMs === 'number' && typeof copy.timeoutMs === 'number' && copy.timeoutMs < copy.sampleIntervalMs) {
+      collector.add(path + '.timeoutMs', '不能小于 sampleIntervalMs。');
       ok = false;
     }
     return ok ? copy : null;
@@ -377,7 +438,7 @@
         normalizedLine = normalizeLine(raw.line);
         lineOk = normalizedLine !== null;
       } else {
-        collector.add(taskPath + '.line', '线别必须是 A、R、H、iOS，或兼容别名 E、M、P、B（归入 A）。');
+        collector.add(taskPath + '.line', '线别必须是 A、R、H、iOS、W，或兼容别名 E、M、P、B（归入 A）。');
       }
       var titleOk = checkText(raw.title, taskPath + '.title', 1, LIMITS.title, collector);
       var statusOk = false;
@@ -617,6 +678,7 @@
     var logValidation = validateLogs(input.logs, collector);
     var sampleOut = validateResources(input.resources, collector);
     validateReferences(taskValidation, logValidation, collector);
+    validateCollectionConsistency(meta, taskValidation, collector);
 
     if (collector.hasErrors()) {
       return fail(collector.errors(), collector.count());
@@ -643,6 +705,34 @@
       return validateDatasetInner(input);
     } catch (error) {
       return fail([{ path: '$', message: '数据校验发生意外错误，已停止加载并保留当前数据。' }], 1);
+    }
+  }
+
+  function validateCollectionConsistency(meta, taskValidation, collector) {
+    if (!meta) return;
+    var collection = meta.collection || null;
+    var entries = taskValidation.entries || [];
+    var i;
+    if (collection) {
+      var expectedSource = COLLECTION_TARGET_SOURCES[collection.target];
+      if (expectedSource && meta.source !== expectedSource) {
+        collector.add('$.meta.source', '与 meta.collection.target 矛盾：' + collection.target +
+          ' 回执的 source 必须为 "' + expectedSource + '"（真实 W 单测为 redacted-local，受控合成夹具为 synthetic）。');
+      }
+      if (entries.length === 0) {
+        collector.add('$.meta.collection', 'W 采集回执至少需要一个 W 线任务。');
+      }
+      for (i = 0; i < entries.length; i += 1) {
+        if (entries[i].task.line !== 'W') {
+          collector.add(entries[i].path + '.line', '与 meta.collection 矛盾：W 采集回执的所有任务线别必须为 "W"，不可混入 A/R/H/iOS。');
+        }
+      }
+      return;
+    }
+    for (i = 0; i < entries.length; i += 1) {
+      if (entries[i].task.line === 'W') {
+        collector.add(entries[i].path + '.line', 'W 线任务必须附带 meta.collection（W04 工作台自检元数据），不可与普通数据混用。');
+      }
     }
   }
 
@@ -693,7 +783,7 @@
 
   function normalizeFilters(filters) {
     var f = isPlainObject(filters) ? filters : {};
-    var line = f.line === 'all' || includes(LINES, f.line) ? f.line : 'all';
+    var line = f.line === 'all' || f.line === 'W' || includes(LINES, f.line) ? f.line : 'all';
     var status = f.status === 'all' || includes(TASK_STATUSES, f.status) ? f.status : 'all';
     var query = typeof f.query === 'string' ? f.query.trim().slice(0, 80) : '';
     return { line: line, status: status, query: query };
@@ -1036,6 +1126,7 @@
     for (i = 0; i < dataset.tasks.length; i += 1) {
       var task = dataset.tasks[i];
       if (hasOwn(tasksByLine, task.line)) tasksByLine[task.line] += 1;
+      else if (task.line === 'W') tasksByLine.W = (tasksByLine.W || 0) + 1;
       if (hasOwn(tasksByStatus, task.status)) tasksByStatus[task.status] += 1;
       for (j = 0; j < task.tests.length; j += 1) {
         var status = task.tests[j].status;
@@ -1259,15 +1350,29 @@
     }).sort(function (a, b) {
       return parseTimeMs(a.at) - parseTimeMs(b.at);
     });
+    var metaFingerprint = {
+      title: dataset.meta.title,
+      source: dataset.meta.source,
+      generatedAt: dataset.meta.generatedAt,
+      timezone: dataset.meta.timezone,
+      note: dataset.meta.note
+    };
+    if (dataset.meta.collection) {
+      metaFingerprint.collection = {
+        line: dataset.meta.collection.line,
+        tool: dataset.meta.collection.tool,
+        target: dataset.meta.collection.target,
+        scope: dataset.meta.collection.scope,
+        cpuBasis: dataset.meta.collection.cpuBasis,
+        rssUnit: dataset.meta.collection.rssUnit,
+        logicalCpus: dataset.meta.collection.logicalCpus,
+        sampleIntervalMs: dataset.meta.collection.sampleIntervalMs,
+        timeoutMs: dataset.meta.collection.timeoutMs
+      };
+    }
     return canonicalStringify({
       schemaVersion: dataset.schemaVersion,
-      meta: {
-        title: dataset.meta.title,
-        source: dataset.meta.source,
-        generatedAt: dataset.meta.generatedAt,
-        timezone: dataset.meta.timezone,
-        note: dataset.meta.note
-      },
+      meta: metaFingerprint,
       tasks: tasks,
       logs: logs,
       samples: samples
@@ -1405,13 +1510,58 @@
         mismatchReasons.push('样本点数不同（' + baseline.sampleCount + ' vs ' + candidate.sampleCount + '）');
       }
       if (baseline.spanMs !== candidate.spanMs) {
-        mismatchReasons.push('采样跨度不同（' + formatNumber(baseline.spanMinutes, 1) + ' 分 vs ' + formatNumber(candidate.spanMinutes, 1) + ' 分）');
+        var baselineSpanText = baseline.spanMs < 60000
+          ? formatNumber(baseline.spanMs, 0) + ' 毫秒'
+          : formatNumber(baseline.spanMinutes, 1) + ' 分';
+        var candidateSpanText = candidate.spanMs < 60000
+          ? formatNumber(candidate.spanMs, 0) + ' 毫秒'
+          : formatNumber(candidate.spanMinutes, 1) + ' 分';
+        mismatchReasons.push('采样跨度不同（' + baselineSpanText + ' vs ' + candidateSpanText + '）');
       }
       if (baseline.sampleCount === candidate.sampleCount && !sameOffsets(baseline.relativeOffsetsMs, candidate.relativeOffsetsMs)) {
         mismatchReasons.push('相对采样时刻不一致');
       }
-      comparable = mismatchReasons.length === 0;
     }
+    var baseCollection = baselineDataset.meta && baselineDataset.meta.collection ? baselineDataset.meta.collection : null;
+    var candCollection = candidateDataset.meta && candidateDataset.meta.collection ? candidateDataset.meta.collection : null;
+    var collectionChecked = !!(baseCollection || candCollection);
+    if (collectionChecked) {
+      if (!baseCollection || !candCollection) {
+        mismatchReasons.push('采集口径不一致（仅' + (baseCollection ? '基线' : '候选') + '为 W04 本地采集）');
+      } else {
+        if (baseCollection.tool !== candCollection.tool) {
+          mismatchReasons.push('采集工具不同（' + baseCollection.tool + ' vs ' + candCollection.tool + '）');
+        }
+        if (baseCollection.line !== candCollection.line) {
+          mismatchReasons.push('采集线别不同（' + baseCollection.line + ' vs ' + candCollection.line + '）');
+        }
+        if (baseCollection.target !== candCollection.target) {
+          mismatchReasons.push('采集目标不同（' + baseCollection.target + ' vs ' + candCollection.target + '）');
+        }
+        if (baseCollection.scope !== candCollection.scope) {
+          mismatchReasons.push('采集范围不同（' + baseCollection.scope + ' vs ' + candCollection.scope + '）');
+        }
+        if (baseCollection.cpuBasis !== candCollection.cpuBasis) {
+          mismatchReasons.push('CPU 基准不同（' + baseCollection.cpuBasis + ' vs ' + candCollection.cpuBasis + '）');
+        }
+        if (baseCollection.rssUnit !== candCollection.rssUnit) {
+          mismatchReasons.push('内存单位不同（' + baseCollection.rssUnit + ' vs ' + candCollection.rssUnit + '）');
+        }
+        if (baseCollection.logicalCpus !== candCollection.logicalCpus) {
+          mismatchReasons.push('逻辑核数不同（' + baseCollection.logicalCpus + ' vs ' + candCollection.logicalCpus + '）');
+        }
+        if (baseCollection.sampleIntervalMs !== candCollection.sampleIntervalMs) {
+          mismatchReasons.push('采样间隔不同（' + formatNumber(baseCollection.sampleIntervalMs, 0) + ' ms vs ' + formatNumber(candCollection.sampleIntervalMs, 0) + ' ms）');
+        }
+        if (baseCollection.timeoutMs !== candCollection.timeoutMs) {
+          mismatchReasons.push('采样超时配置不同（' + formatNumber(baseCollection.timeoutMs, 0) + ' ms vs ' + formatNumber(candCollection.timeoutMs, 0) + ' ms）');
+        }
+        if (baselineDataset.meta.source !== candidateDataset.meta.source) {
+          mismatchReasons.push('数据来源不同（' + baselineDataset.meta.source + ' vs ' + candidateDataset.meta.source + '）');
+        }
+      }
+    }
+    comparable = hasBothSamples && mismatchReasons.length === 0;
     var cpuAvgDeltaPp = hasBothSamples ? candidate.cpuAvg - baseline.cpuAvg : null;
     var cpuPeakDeltaPp = hasBothSamples ? candidate.cpuPeak - baseline.cpuPeak : null;
     var memoryPeakDeltaMB = hasBothSamples ? candidate.memoryPeak - baseline.memoryPeak : null;
@@ -1432,6 +1582,7 @@
       metrics: { baseline: baseline, candidate: candidate },
       hasBothSamples: hasBothSamples,
       comparable: comparable,
+      collectionChecked: collectionChecked,
       mismatchReasons: mismatchReasons,
       memoryRelativeApplicable: memoryRelativeApplicable,
       cpuAvgDeltaPp: cpuAvgDeltaPp,
@@ -1660,7 +1811,7 @@
   function normalizeCompareFilters(filters) {
     var raw = isPlainObject(filters) ? filters : {};
     var category = includes(COMPARE_CATEGORIES, raw.category) ? raw.category : 'all';
-    var line = raw.line === 'all' || includes(LINES, raw.line) ? raw.line : 'all';
+    var line = raw.line === 'all' || raw.line === 'W' || includes(LINES, raw.line) ? raw.line : 'all';
     var query = typeof raw.query === 'string' ? raw.query.trim().slice(0, 80) : '';
     return { category: category, line: line, query: query };
   }

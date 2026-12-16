@@ -1,10 +1,59 @@
-# W01 开发者工作台 · W02 联合诊断 · W03 多次运行对比（离线只读）
+# W01 开发者工作台 · W02 联合诊断 · W03 多次运行对比 · W04 本地采集与脱敏接入（离线只读）
 
 U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`，不依赖其他线接口、后端服务、CDN 或远端字体。直接用现代浏览器以 `file://` 打开 `index.html` 即可使用；无构建步骤、无网络请求、无数据落盘。
 
 在 W01 四线任务、测试、资源、日志与失败定位，以及 W02 性能/日志联合诊断之上，W03 新增可一键体验的**多运行快照对比与性能回归分析**：打开页面顶部即显示默认对比摘要；展开后可按稳定的「任务 ID + 测试 ID」对齐，查看新增失败、持续失败、恢复、耗时明显变慢、无显著变化、新增、缺失、不可比较项，以及 CPU 均值/峰值（百分点）与内存峰值（MB / 相对百分比）变化、可调异常规则、多次运行趋势、各次来源/时间，并从结果打开对应运行的失败日志、测试详情或峰值诊断。
 
-**E / M / P / B 在展示与筛选时一律归入 A 线**（显示为 `E→A`、`M→A`、`P→A`、`B→A`）。工作台不修改核心策略、角色判断、任务数据或其他线代码；Schema 与 `schemaVersion` 保持 `"1.0"` 不变。
+W04 在离线工作台之外新增**显式调用的本地采集 CLI**（仅本机 Node 内置能力，无联网、无新依赖）：实际运行本目录受控 W 测试（`tests/unit.test.mjs` 36 项真实单测；另含受控合成隐私/失败夹具），在目标 Node 测试进程内真实采集 CPU/RSS，按白名单构造最小字段脱敏回执并做 v1.0 兼容扩展以明确标注 **W 线工作台自检（不冒充 A/R/H/iOS 真实运行）**。生成的实测回执可直接单份导入工作台查看结果/日志、使用 W02 诊断，并在 W03 中导入两份进行跨次对齐与资源对比。
+
+**E / M / P / B 在展示与筛选时一律归入 A 线**（显示为 `E→A`、`M→A`、`P→A`、`B→A`）。W 仅用于 W04 工作台自检，不属于 A/R/H/iOS 四线，也不计入四线真实运行。工作台不修改核心策略、角色判断、任务数据或其他线代码；`schemaVersion` 保持 `"1.0"`，旧 v1.0 文件无需修改。
+
+## W04 本地测试采集与脱敏接入
+
+### 简短命令与退出码
+
+在仓库根目录显式调用（目标与输出均为必填；仅允许白名单目标；不覆盖已有文件；生成回执位于被忽略的 `evidence/`）：
+
+```bash
+node spikes/workbench/tools/collect-run.mjs --target w-unit --out spikes/workbench/evidence/w04-real-run-1.json
+node spikes/workbench/tools/collect-run.mjs --target w-unit --out spikes/workbench/evidence/w04-real-run-2.json
+node spikes/workbench/tools/collect-run.mjs --target w-fixture --out spikes/workbench/evidence/w04-fixture-fail.json
+node spikes/workbench/tools/collect-run.mjs --help
+```
+
+以上证据文件名若已被上次验收生成，CLI 会按「不覆盖已有文件」拒绝；请换用新文件名，或直接运行统一验收脚本（脚本仅清理并重建这 3 个自有忽略证据文件，同时运行 CLI 双快照与失败夹具验收）。
+
+- `w-unit`：实际直接运行 `tests/unit.test.mjs`（36 项真实 W 单测；不嵌套调用采集器/浏览器验收），按每组 12 项生成 3 个任务 `W-UNIT-01/02/03`（每任务失败上限同为 12，全部测试失败时仍能保留完整有效诊断），稳定测试 ID `T-W04-UNIT-001..036`，当前实际结果 36 通过、0 失败、0 跳过，36 条脱敏事件日志；通常因任务很短只有 2 个真实采样点。
+- `w-fixture`：运行受控合成夹具 `tests/fixtures/w04/privacy-fixture-tests.mjs`（测试名、错误、stdout/stderr、跳过原因与环境变量含虚构隐私哨兵）；实际结果 1 通过 / 1 失败 / 1 跳过；退出码 `2` 且写出保留脱敏失败诊断的有效回执；虚构哨兵绝不进入回执或 CLI 输出。
+- `w-slow`：受控合成延迟夹具，仅用于验证超时/取消清理，不用于正常产出。
+- `w-partial`：受控合成残缺夹具 `tests/fixtures/w04/incomplete-fixture-tests.mjs`（白名单预期 3 项、实际仅运行 2 项），用于验证预期测试集合不完整时以采集错误 `4` 退出且不写回执。
+- 选项：`--interval-ms`（默认 100，50–1000）、`--timeout-ms`（默认 8000，100–60000）；要求 `ceil(timeoutMs/intervalMs)+2 <= 96`，避免超过回执采样上限；`--out` 必须是 `spikes/workbench/` 内已存在目录下的新 `.json` 文件，越界/非 `.json`/已存在均拒绝且不回显输入路径。
+- 退出码：`0` 成功（无失败测试，回执已写）；`2` 目标测试有失败但保留脱敏诊断回执；`3` 采集超时（终止进程组、清理临时产物、不写回执）；`4` 采集/采样/白名单映射/预期测试集合不完整/完整性标记缺失或事件/采样写入失败/格式校验失败（清理、不写回执）；`1` 参数、写入边界或不覆盖等用法错误；`130`/`143` 收到 SIGINT/SIGTERM 取消（清理后退出）。成功提示只输出目标与计数，不回显任何 `--out` 文件名或路径。
+
+### 实际采样口径与限制（不是整机、也不是采集外壳）
+
+- **覆盖范围**：目标 Node 测试进程**自身**。采集器通过 `--import tools/w04-sampler-hook.mjs` 把采样钩子注入受控子进程；`w-unit`/`w-fixture`/`w-slow` 不派生子进程或后台常驻任务，因此只采目标测试进程自身，采集器父进程**不计入**。目标进程若自行派生子进程，其子进程不在采样内（受控白名单目标不这样做）。采样钩子与 Node 运行时本身带来的少量开销计入目标进程指标。
+- **CPU 基准**：在目标进程内用 `process.cpuUsage()`（user+system 微秒增量）除以墙钟毫秒增量与 `os.availableParallelism()` 逻辑核数，得到 `cpuPct`；**100% 表示占满本机全部逻辑核**，单核满载约为 `100/逻辑核数%`；`meta.collection.logicalCpus` 记录逻辑核数，`cpuBasis="logical-cpu-capacity-share"`。不使用整机 CPU 或 `ps`/外部命令。首个采样点为进程启动至首次采样的平均 CPU 占比，其后每个采样点为相邻采样区间增量均值。
+- **RSS 单位**：`process.memoryUsage.rss()` 字节数除以 `1,000,000`（十进制 MB，1 MB = 1,000,000 字节），写入既有 `memoryMB` 字段并在 `meta.collection.rssUnit` 标为 `"MB"`；工作台图表、采样表、W02 诊断、W03 资源卡/趋势/表均统一显示十进制 `MB`，与 W01-W03 既有 `memoryMB` 的 MB 口径一致。**旧 W04 MiB 回执（`rssUnit="MiB"`）会被 Schema/核心校验明确拒绝并提示重新采集**，不做静默换算或混用。包含 Node 运行时、测试文件与已加载数据，不是子进程或整机内存。文件大小上限中的 `1 MiB` / `4 MiB` 仍指文件字节上限，与内存计量无关。
+- **采样时间与短任务**：采样点时间为真实 ISO 8601 UTC 毫秒时间戳；钩子加载时记录首个采样点，之后按 `--interval-ms` 间隔采样，目标进程退出时若时间戳推进则记录末个采样点。**不补点、不伪造时间戳、不延长任务来凑样本**；短任务可能只有 1–2 个点（本机 36 项 W 单测约 80ms，常见为初始点+退出点 2 个点）。日志时间戳为报告器真实观察到测试完成事件的时刻；`meta.generatedAt` 为进程退出后的采集结束时刻，`meta.timezone="UTC"`。
+- **W03 可比性保持严格**：除了采样点数、跨度与相对采样时刻外，W03 还校验 W04 `meta.collection` 采集口径：仅一侧为 W04 本地采集、或双方采集目标/tool/line/scope/cpuBasis/rssUnit/逻辑核数/采样间隔/超时配置/数据来源不同，即使采样时刻完全一致也会标记「需复核（采样条件不一致）」、省略异常结论（不判超阈值/不判回归），并展示差值。两次独立真实快照的采样点数、跨度或相对时刻常因短任务而有毫秒差异，W03 会如实标为「需复核（采样条件不一致）」；测试结果仍按稳定任务/测试 ID 对齐。不会为通过 W03 资源异常判定而放松采样条件或补点。
+- **毫秒级时间展示**：针对 W04 短任务，工作台资源窗口显示真实采样跨度（如「最近 61 毫秒 · 2 个采样点」，不再显示「最近 0 分钟」）；资源图轴标签、图点提示、采样数据表、采样点下拉、W02 锚点/窗口/最近样本/窗口日志/Sample 表/日志时间与主日志时间均显示 `HH:mm:ss.SSS`（UTC）并按毫秒给出相对时间；W04 对比运行卡、选项与趋势表显示毫秒级生成时间。W04 图表在 3 点以上只标首尾时间避免轴标签重叠，390px 窄屏已验证不横向溢出；普通 W01-W03 样例的秒/分钟显示保持原样。
+- **完整性标记与写入失败保护**：报告器写 `event` 记录且仅在全部写入正常时追加脱敏完整性标记 `events_complete`（profile/target/count）；采样钩子写带连续 `seq` 的 `sample` 记录且仅在无写入错误时追加 `samples_complete`（profile/count/intervalMs）。任何事件/采样/完整性标记写入失败都会标记失败状态并停止写标记；采集器严格校验标记唯一且在末尾、计数/序号/profile/target/间隔一致，并校验白名单预期测试集合完整（`w-unit` 36 项、`w-fixture` 3 项等），缺失/重复/额外/损坏记录均以采集错误 `4` 退出且不写回执。正常失败夹具仍保留有效诊断并退出 `2`；超时 `3` 与取消 `130/143` 行为保持不变。
+- **限制**：采样点数 ≤ 96；测试事件 ≤ 120、单任务测试 ≤ 30、日志 ≤ 240、回执 ≤ 1 MiB；超时默认 8 秒、取消由信号触发并强杀目标进程组；临时目录建在工作台 `evidence/.w04-tmp-*`（SSD1、权限 `0700`、被忽略目录，正常/超时/取消/错误路径均清理）；只支持白名单受控目标，不接受任意命令/文件/后台运行；改测试名或新增测试需同步更新 `tools/w04-profiles.mjs` 白名单，否则明确以采集错误退出而不输出未映射名称；错误详情、堆栈、原始测试名、路径、标准输出/错误与环境变量均被丢弃，失败回执只保留通用脱敏原因与安全定位 `w04://<taskId>/<testId>`。
+
+### 隐私白名单与可复用接入路径
+
+- `tools/w04-profiles.mjs`：白名单目标、任务与测试静态映射（`w-unit` 按受控静态测试名映射；合成夹具按顺序映射为安全名称），不内嵌任何哨兵；`tools/w04-reporter.mjs`：自定义 Node 测试报告器，只输出已映射的安全测试字段与脱敏完整性标记，忽略 `details.error`、文件路径、stdout/stderr 等原始事件，写入失败时不再写完成标记导致采集失败；未映射测试只输出安全占位导致采集失败，不回显原始名称。
+- `tools/collect-run.mjs`：固定 argv 启动目标子进程（无 shell、无命令拼接、`detached` 进程组、`stdio:'ignore'` 丢弃原始标准输出/错误、最小白名单环境变量且不传递调用方任意环境），输出前用 `assets/workbench-core.js` 校验格式，再以 `openSync(..., 'wx')` 独占创建（不覆盖）。成功与错误输出均不回显用户传入的 `--out` 文件名/路径。超时/取消终止整个自建目标进程组并在 finally 清理工作台 `evidence/.w04-tmp-*` 临时目录。
+- `tools/w04-receipt.mjs`：可复用的白名单回执构造器，不接收原始文本/错误/路径，只按安全事件与真实采样重建 v1.0 回执并校验长度、引用、时间窗口、上限与白名单预期测试集合完整；`w04-sampler-hook.mjs` 只写带序号的真实采样与脱敏完整性标记（写入失败不写完成标记）。`tools/w04-integrity.mjs` 提供写入失败状态与事件/采样完整性日志严格校验。后续自有 W 工具接入可新增白名单 profile 与受控映射，不扫描其他工程或真实日志，不执行导入数据。
+- 错误与日志不回显敏感数据：所有 CLI 错误消息为通用描述，不回显传入目标/路径/文件名/测试名/异常文本；回执仅含白名单固定标题/摘要/标签/安全测试名、通用失败原因、安全定位与数值/时间，无命令行、路径、环境变量、堆栈、stdout/stderr。
+- 浏览器保持 `file://` 离线只读、无持久化、无动态 HTML、导入数据不执行；采集工具不被页面加载。实测回执与证据均位于被忽略的 `spikes/workbench/evidence/`，不进入 Git；未读取真实桌面、浏览器资料、凭据或真实私有日志。
+
+### 工作台中的 W 标注与 W04 实测复验
+
+- `meta.collection` 是 v1.0 的**可选向后兼容扩展**（严格闭合字段：`line="W"`、`tool="w04-collector"`、`target` 仅 `W-UNIT`/`W-FIXTURE`/`W-SLOW`、`scope="target-test-process"`、`cpuBasis="logical-cpu-capacity-share"`、`rssUnit="MB"`、`logicalCpus`、`sampleIntervalMs`、`timeoutMs`），任务 `line` 新增 `W`；旧数据无 `collection` 时校验、展示、W03 对比均保持不变。一致性约束：含 `collection` 时至少一个任务且所有任务线别必须为 `W`，`W-UNIT` 必须配 `source="redacted-local"`（真实 W 自检），`W-FIXTURE`/`W-SLOW` 必须配 `source="synthetic"`（受控合成夹具）；`W` 线任务不得缺少 `collection`；禁止将合成夹具标为真实运行。
+- 工作台检测到 W 采集回执后：真实回执显示 `W 工作台自检 · 非 A/R/H/iOS 真实运行` 徽标与 `W n（工作台自检）`，受控合成夹具显示 `W 受控合成夹具 · 非真实项目运行` 徽标与 `W n（受控合成夹具）`；徽标标题含目标/范围/CPU 基准/RSS 单位（十进制 MB）/采样与超时；动态出现 `W` 线别筛选页签，任务/测试与详情线别显示 `W`；W03 真实回执运行卡显示 `W 自检` 与「W 工作台自检（非 A/R/H/iOS）」，合成 W 夹具显示 `W 合成夹具` 与「W 受控合成夹具（非真实项目）」，选择项前缀 `[W]`。真实 W 回执 `source="redacted-local"`、标题 `W04 本机实测 · W 工作台单元测试`；合成隐私夹具 `source="synthetic"`、标题 `W04 受控合成夹具 · 脱敏与失败路径`，明确区分。
+- 复验：用单份导入 `evidence/w04-real-run-1.json`，应见 W 标注、3 个任务（每组 12 项测试）、36 条脱敏日志、资源图与真实采样点、毫秒采样跨度与毫秒时间（图轴、采样表、采样选择、日志、W02 诊断）；W02「CPU 峰值」诊断可联动采样与日志；在对比视图多选导入 `w04-real-run-1.json` 与 `w04-real-run-2.json`，应按生成时间排序、36 项稳定任务/测试 ID 全部对齐（当前无失败/新增/缺失），资源卡以 MB 展示实测 CPU/RSS 差值，短任务采样跨度/时刻不同则显示「需复核（采样条件不一致）」并保留差值；单份导入 `evidence/w04-fixture-fail.json`，应见 `W 受控合成夹具` 非真实标注、1 个 `W-FIXTURE` 任务（1 通过/1 失败/1 跳过）、失败卡定位到 `L-W04-FIX-002`、W02 诊断可用，且页面与回执中不出现任何虚构隐私哨兵；导入旧 `rssUnit="MiB"` 回执会被拒绝并提示重新采集；混合 W 与无采集元数据快照（即使采样时刻相同）或不同逻辑核数 W 回执对比时均标记需复核且不出现「超阈值」/回归判定。
 
 ## 直接打开与本地加载
 
@@ -23,6 +72,9 @@ U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`�
 - `data/compare-runs.js`：内置运行组的 `file://` 静态镜像；修改 `samples/runs/run-*.json` 后运行 `node spikes/workbench/tools/embed-runs.mjs` 重新生成，单测会检查同步。
 - `tests/fixtures/compare-edge-a.json` / `compare-edge-b.json` / `compare-edge-c.json`：W03 边界夹具（同名任务、跨任务重复测试 ID、零基线耗时/内存、阈值恰好命中、乱序采样、空样本、无交集），仅用于验证。
 - `tests/fixtures/time-edges.json`、`tests/fixtures/injection.json`：W02 时间边界与安全验收夹具。
+- `tests/fixtures/w04/privacy-fixture-tests.mjs`、`tests/fixtures/w04/privacy-sentinels.json`、`tests/fixtures/w04/slow-fixture-tests.mjs`、`tests/fixtures/w04/incomplete-fixture-tests.mjs`：W04 受控合成隐私/失败/超时/残缺测试集夹具；其中哨兵均为明确标注的虚构字符串，不是真实路径、账号或日志。
+- `tools/collect-run.mjs`、`tools/w04-profiles.mjs`、`tools/w04-reporter.mjs`、`tools/w04-sampler-hook.mjs`、`tools/w04-receipt.mjs`、`tools/w04-integrity.mjs`：W04 本地采集 CLI 与可复用白名单脱敏回执构造/完整性校验路径。
+- `evidence/w04-real-run-1.json`、`evidence/w04-real-run-2.json`、`evidence/w04-fixture-fail.json`：由本地采集/验收生成的两份独立真实 W 单测回执与一份失败夹具回执（位于忽略目录，不进入 Git；首次使用先运行下方 CLI 命令或统一验收脚本生成）。
 
 `data/sample.js` 仍用 `node spikes/workbench/tools/embed-sample.mjs` 生成与校验。
 
@@ -98,15 +150,15 @@ U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`�
 - 窗口为对称闭区间 `[锚点 - 窗口, 锚点 + 窗口]`，可选 `5 / 10 / 15 / 30` 分钟，端点计入；日志与采样可同刻，多条同刻日志按时间再按 ID 稳定排序；资源采样同一绝对时刻重复会被校验拒绝（不同时区写法同样视为重复）。
 - 资源采样导入按时间升序，允许乱序/不等间距，图表横轴按真实时间比例，窗口阴影按时间裁剪；窗口无样本显示最近全局样本与相对时间，锚点越界不画锚点线，无日志/空数据有明确空态。
 
-### 4. 键盘与窄屏（W01/W02/W03）
+### 4. 键盘与窄屏（W01/W02/W03/W04）
 
 - W02 图上采样点 `role="button"` 可 `Tab` 聚焦、`Enter`/`Space` 设为锚点；诊断日志「设为锚点」替换按钮时焦点移入诊断面板；收起后回 `CPU 峰值`。
 - W03 对比面板所有选择/交换/规则/筛查/操作按钮为原生控件；结果打开运行后焦点落在对应日志/测试项/诊断面板；清除、恢复、规则错误与焦点上下文均有测试。
-- 390px 下 W01 单份视图与 W03 对比视图均单列排布、无横向溢出；W03 运行卡片、资源卡、趋势卡、结果项与按钮自动换行，指标表在自身滚动容器内横向滚动，不撑开页面。
+- 390px 下 W01 单份视图、W03 对比视图与 W04 实测回执（含动态 `W` 线别页签）均单列排布、无横向溢出；W03 运行卡片、资源卡、趋势卡、结果项与按钮自动换行，指标表在自身滚动容器内横向滚动，不撑开页面。
 
 ## 数据格式 v1.0（保持兼容）
 
-参考独立 Schema：`schema/workbench-v1.schema.json`（JSON Schema 2020-12 风格）。**W02/W03 均未改动 Schema 或 `schemaVersion`，仍为 `"1.0"`，W01 v1.0 数据文件无需修改即可作为单份数据或对比运行。** 对比与诊断均由现有 `tasks.failures`、`logs`、`resources.samples` 推导，运行时由 `assets/workbench-core.js` 本地校验。
+参考独立 Schema：`schema/workbench-v1.schema.json`（JSON Schema 2020-12 风格）。**`schemaVersion` 仍为 `"1.0"`**；W02/W03 未改动格式，W04 仅做最小向后兼容扩展：`meta.collection` 为**可选**闭合对象（旧文件不要求），任务 `line` 允许 `W`（只用于 W 线工作台自检，不属于 A/R/H/iOS），旧 W01/W02/W03 数据文件无需修改即可继续校验、单份查看、批量对比与 W02 诊断。对比与诊断均由现有 `tasks.failures`、`logs`、`resources.samples` 推导，运行时由 `assets/workbench-core.js` 本地校验。
 
 ```json
 {
@@ -116,12 +168,23 @@ U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`�
     "source": "synthetic | redacted-local",
     "generatedAt": "2026-12-16T06:50:00Z",
     "timezone": "Asia/Shanghai",
-    "note": "来源与脱敏说明（1–240 字符）"
+    "note": "来源与脱敏说明（1–240 字符）",
+    "collection": {
+      "line": "W",
+      "tool": "w04-collector",
+      "target": "W-UNIT",
+      "scope": "target-test-process",
+      "cpuBasis": "logical-cpu-capacity-share",
+      "rssUnit": "MB",
+      "logicalCpus": 10,
+      "sampleIntervalMs": 100,
+      "timeoutMs": 8000
+    }
   },
   "tasks": [
     {
       "id": "A-E-01",
-      "line": "A | R | H | iOS | E | M | P | B",
+      "line": "A | R | H | iOS | E | M | P | B | W",
       "title": "任务标题",
       "status": "queued | running | passed | failed | blocked",
       "updatedAt": "2026-12-16T06:42:00Z",
@@ -168,21 +231,24 @@ U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`�
 
 关键约束（详见 Schema 与 `assets/workbench-core.js`）：
 
-- **严格闭合**：根节点、`meta`、任务、测试、failure、日志、资源采样均不允许未定义字段；`schemaVersion` 仅接受 `"1.0"`。
+- **严格闭合**：根节点、`meta`、任务、测试、failure、日志、资源采样与 `meta.collection` 均不允许未定义字段；`schemaVersion` 仅接受 `"1.0"`；`meta.collection` 可省略（旧文件兼容），出现时必须包含全部 9 个白名单字段且值符合枚举/范围（`line="W"`、`tool="w04-collector"`、`target` 仅 `W-UNIT`/`W-FIXTURE`/`W-SLOW`、`scope` 仅 `target-test-process`、`cpuBasis` 仅 `logical-cpu-capacity-share`、`rssUnit` 仅 `MB`（旧 `MiB` 拒绝）、`logicalCpus` 1–1024 整数、`sampleIntervalMs` 50–5000、`timeoutMs` 100–600000 且不小于采样间隔）。
 - **ID**：`[A-Za-z0-9][A-Za-z0-9._-]+`，2–40 字符；任务 ID、failure ID、日志 ID 全局唯一；同一任务内测试 ID 唯一（跨任务可重复，W03 按任务 ID + 测试 ID 对齐）。
 - **时间**：带时区 ISO 8601（`Z` 或 `±HH:MM`）；`meta.timezone` 需为有效 IANA 时区名（如 `Asia/Shanghai`），仅用于显示。
-- **线别归一化**：接受 A/R/H/iOS 与兼容别名 E/M/P/B；运行时写入归一化 `line`（E/M/P/B → A）并保留 `sourceLine`。
+- **线别归一化**：接受 A/R/H/iOS 与兼容别名 E/M/P/B；运行时写入归一化 `line`（E/M/P/B → A）并保留 `sourceLine`；`W` 为独立的工作台自检线，不归入 A/R/H/iOS，仅用于 W04 回执并在界面明确标注。含 `meta.collection` 的回执所有任务线别必须为 `W`，`W` 线任务也必须附带 `collection`，且 `source` 与白名单 `target` 对应（`W-UNIT` → `redacted-local`；`W-FIXTURE`/`W-SLOW` → `synthetic`），互相矛盾的数据在校验阶段拒绝。
 - **引用完整性**：failure 必须指向本任务状态为 `failed` 的测试；日志必须存在且同属当前任务，日志 `testId` 非空时需与 failure 的测试一致；每个 `failed` 测试至少有一条 failure；日志的 `taskId`/非空 `testId` 必须存在。W03 每个运行各自维护 failure→log 映射，打开运行时只解析该运行副本。
-- **单位与范围**：`cpuPct` 为 `%`（0–100）；`memoryMB` 为 `MB`（0–65536）；资源采样按绝对时刻不可重复，运行时按时间升序。
+- **单位与范围**：`cpuPct` 为 `%`（0–100）；`memoryMB` 为数值范围 0–65536 的十进制 MB 内存口径（1 MB = 1,000,000 字节；W04 回执在 `meta.collection.rssUnit="MB"` 明确 `process.memoryUsage().rss() / 1,000,000`，旧 W04 `MiB` 值被拒绝）；资源采样按绝对时刻不可重复，运行时按时间升序。W04 的 `cpuPct` 基为全逻辑核容量占比（`100%` 占满全部逻辑核，`meta.collection.logicalCpus` 给出核数），不是单核百分比或整机采样。
 - **单文件上限**：任务 ≤ 60；每任务测试 ≤ 30、failure ≤ 12、标签 ≤ 6；日志 ≤ 240；资源采样 ≤ 96；单份 JSON ≤ 1 MiB；字符串有明确长度上限。
 - **W03 对比组上限**：一次多选 2–6 份运行；单份 ≤ 1 MiB；合计 ≤ 4 MiB；整批原子校验，按规范化内容指纹与「标题 + 生成时间 + 时区 + 来源」身份去重；超限/重复/错误整批拒绝并明确列出，不静默丢弃、不残留旧结果。
 
 ## 合成样例与脱敏边界
 
-- 随附样例（含 `samples/runs/run-*.json` 与边界夹具）中的任务、测试、日志、路径、时间与资源数值**全部为合成内容**，不含真实账号、真实日志、真实桌面内容、窗口标题、凭据或浏览器资料。
+- 随附 W01/W02/W03 样例（含 `samples/runs/run-*.json` 与边界夹具）中的任务、测试、日志、路径、时间与资源数值**全部为合成内容**，不含真实账号、真实日志、真实桌面内容、窗口标题、凭据或浏览器资料。
+- W04 **真实回执**（`w04-real-run-1/2.json`）来自本机实际执行 W 工具自有单测 `tests/unit.test.mjs`：只保留白名单纯 W 测试的静态名称、稳定 ID、真实通过状态与耗时、实际进程 CPU/RSS 采样和真实时间；原始错误/路径/命令/环境变量/标准输出等不采集，不含 A/R/H/iOS 真实运行数据，也不冒充四线真实运行。
+- W04 **受控合成夹具**（`w-fixture` / `w-slow` / `w-partial` 与 `privacy-sentinels.json`）刻意包含虚构哨兵名称、路径、错误、stdout/stderr、跳过原因与环境变量，仅用于验证白名单脱敏、失败定位、超时/取消清理与不完整集合拒绝；夹具回执 `source="synthetic"`、目标为 `W-FIXTURE`/`W-SLOW` 并明确标注受控合成实测，不来自真实项目，不得标为真实运行。
 - `meta.source` 是数据自声明字段：`synthetic` 显示「合成样例」，`redacted-local` 显示「本地脱敏回执」；工作台不联网核验来源，也不保证导入文件完成真实脱敏；请勿把未脱敏的真实数据放入离线页面或证据。
 - 单份数据与 W03 对比组都只在当前页面内存中存在；不使用 `localStorage` / `sessionStorage` / `IndexedDB` / Cookie，不下载、不上传、不写文件；刷新后恢复内置样例与内置运行组。
-- 测试与截图只使用合成样例、合成边界夹具与合成注入夹具；未读取真实桌面、真实日志或现有浏览器配置。
+- 测试与截图使用合成样例、合成边界/注入夹具、受控合成隐私哨兵夹具与 W 工具自有单测的真实脱敏回执；未读取真实桌面、其他工程、真实私有日志或现有浏览器配置。
+- 证据与生成回执位于被 `.gitignore` 忽略的 `spikes/workbench/evidence/`，不进入 Git。
 
 ## 安全设计
 
@@ -191,6 +257,7 @@ U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`�
 - **无网络能力**：不调用 `fetch`、XHR、WebSocket、EventSource、sendBeacon；不引用外部字体、CSS、JS、图片或链接；CSP `connect-src 'none'` 阻止连接。`assets/app.js` 中 `http://www.w3.org/2000/svg` 仅是 SVG 命名空间字符串；Schema 中 `$schema` 不会被运行时加载。
 - **不受控文件防护**：单份导入仅接受 `.json` ≤ 1 MiB；W03 多选导入先校验数量/总大小/扩展名/单份大小，再按 UTF-8 文本读取并逐个做 JSON 解析与严格 Schema 校验、重复指纹/身份检查；全部错误在对比面板内以纯文本列表显示（最多展示 12 条并明确标注剩余数量），当前对比组与工作台不受影响。
 - **恶意字段处理**：运行标题/来源/文件名、任务标题、测试名、摘要、日志、失败原因等一律纯文本渲染；即使包含 `<img onerror>`、`<b onmouseover>`、`<script>` 也只显示字面文本；ID 经正则校验后才进入 `data-*` 属性；W03 恶意输入验收覆盖对比面板与打开运行后的详情。
+- **W04 本地采集边界**：仅显式白名单目标（`w-unit` / `w-fixture` / `w-slow` / `w-partial`），固定 argv 无 shell/无命令拼接，不接受任意路径或用户命令；检测到 `W04_COLLECTOR_ACTIVE=1` 时拒绝嵌套调用。目标子进程 `stdio:'ignore'` 丢弃原始 stdout/stderr，只传最小内部环境变量；报告器只按白名单文件写出安全事件与脱敏完整性标记，不写原始名称/错误/路径/堆栈；回执构造器再按白名单重建并调用 `workbench-core.js` 校验格式/长度/引用/时间窗口/上限/预期测试集合完整，失败只回通用错误。输出限定在 `spikes/workbench/` 内且使用独占 `wx` 创建，不覆盖已有文件；成功与错误提示均不回显用户传入输出文件名/路径；临时目录仅含白名单事件/采样/完整性标记，位于工作台 `evidence/.w04-tmp-*`（权限 `0700`、忽略目录），在正常、超时、取消与错误路径清理；超时/取消强杀自建目标进程组。采集工具不被浏览器页面加载，不引入脚本/网络能力；虚构隐私哨兵测试验证回执、CLI 输出、错误与页面均不回显敏感原值。核心校验拒绝旧 W04 `MiB` 内存单位、`collection` 与任务线别/来源矛盾以及合成夹具冒充真实目标。
 
 ## 测试与复验
 
@@ -206,29 +273,36 @@ bash spikes/workbench/tests/run-acceptance.sh
 
 ```bash
 node --test spikes/workbench/tests/unit.test.mjs
+node --test spikes/workbench/tests/w04-core.test.mjs
+node --test spikes/workbench/tests/w04-cli.test.mjs
 NODE_PATH="$(npm root -g)" node spikes/workbench/tests/browser-acceptance.cjs
 ```
 
-验收覆盖：
+W04 浏览器验收依赖 CLI 阶段生成的 `evidence/w04-real-run-1.json`、`w04-real-run-2.json`、`w04-fixture-fail.json`（CLI 测试会清理并重新生成这些自有忽略产物；单独运行浏览器验收前请先运行 CLI 或直接使用统一验收脚本）。`w04-cli.test.mjs` 独立清理其固定证据产物后调用采集器直接运行白名单 `tests/unit.test.mjs`；`tests/unit.test.mjs` 不调用采集器或浏览器验收，且嵌套调用会被 `W04_COLLECTOR_ACTIVE=1` 保护拒绝。
 
-- **数据/静态单测（36 项）**：完整保留 W01/W02 的数据校验、E/M/P/B 归一化、fail/日志引用、BOM/坏 JSON/超大/非 JSON、筛选/回落/日志范围/失败定位/资源摘要、静态安全审计、时间工具/峰值/诊断/边界/global 日志/反查；W03 新增合成运行组与内置镜像同步、默认分类/对齐/计数与失败日志映射、跨任务重复测试 ID、同名任务、交换方向、规则阈值精确命中与可调、零基线耗时/内存、空样本/采样条件不一致、无交集、运行中/跳过/缺失/新增不计入退化恢复、筛查组合、批量导入校验（数量/单份/总量/扩展名/重复/错误/原子拒绝/BOM/乱序指纹）、`locateTestFailure` 与无 `NaN`/`Infinity` 检查；新增数值稳健与零阈值边界（CPU 小数 24.3→32.3 / 22.3→32.3、96 点均值累积、内存与耗时小数、明显低于阈值不误报、阈值 0 下正增长命中且持平/下降不触发、+0/-0、无样本/零分母/采样不一致保护）。
-- **浏览器验收（43 项）**：完整保留 W01/W02 的离线启动、KPI、四线别名、双图与数据表、详情/日志、安全 DOM、失败定位、筛选一致性与空态、键盘、单份导入/刷新/错误/注入/空数据、390px 窄屏、双向诊断、窗口/级别/搜索/全范围、失败前后资源、键盘选点、同刻/跨时区/越界、清理旧诊断、已筛掉目标失败定位、窄屏诊断；W03 新增默认对比横幅与 3 次趋势、资源卡与采样条件、筛查/空态/重置、键盘交换方向反转与阈值内、规则调整/非法输入/恢复默认、零阈值 UI（输入 0、正向增长命中、同运行持平/交换下降不触发、横幅/卡片/说明文案与数值一致）、小数稳健 UI（24.3→32.3 命中 8 pp、22.3→32.3 命中 10 pp、内存 100.1→115.115 命中 15%、耗时 250.1→300.12 ms 命中 +20%/+50.02 ms，以及 8.01/15.01/50.03 等高于阈值不误报）、回归/持续失败/恢复结果打开对应运行日志与详情（核对运行标题、任务集合、日志 ID 与失败原因无跨运行错配）、按运行峰值诊断（CPU/内存各自采样与日志）、多份导入乱序排序/错误/重复/错误版本/数量/单份/总大小原子拒绝与旧组保持、边界夹具（无采样/无交集、零基线、恰好阈值、同名任务、重复测试 ID、采样条件不一致）、恢复内置组、单份导入与对比组隔离、恶意对比输入、清除/恢复/独立快照、桌面与 390px 窄屏对比布局。
-- **离线与安全收尾**：仅本地 `file://` 资源请求（含新增 `data/compare-runs.js`），零非文件请求、零网络尝试、零失败文件请求、零页面错误、零控制台错误、零 CSP 违规、无持久化存储。
+验收共 98 项（保留原 79 项 + W04 新增 19 项：核心 9 + CLI 5 + 浏览器 5），19 张全页截图：
+
+- **数据/静态单测（原 36 项完整保留）**：W01/W02 的数据校验、E/M/P/B 归一化、fail/日志引用、BOM/坏 JSON/超大/非 JSON、筛选/回落/日志范围/失败定位/资源摘要、静态安全审计、时间工具/峰值/诊断/边界/global 日志/反查；W03 合成运行组与内置镜像同步、默认分类/对齐/计数与失败日志映射、跨任务重复测试 ID、同名任务、交换方向、规则阈值精确命中与可调、零基线耗时/内存、空样本/采样条件不一致、无交集、运行中/跳过/缺失/新增不计入退化恢复、筛查组合、批量导入校验（数量/单份/总量/扩展名/重复/错误/原子拒绝/BOM/乱序指纹）、`locateTestFailure` 与无 `NaN`/`Infinity` 检查、数值稳健与零阈值边界（CPU 小数 24.3→32.3 / 22.3→32.3、96 点均值累积、内存与耗时小数、明显低于阈值不误报、阈值 0 下正增长命中且持平/下降不触发、+0/-0、无样本/零分母/采样不一致保护）。W04 仅同步 W 线枚举与可选 `collection` Schema 断言，未减少原覆盖。
+- **W04 核心/脱敏/一致性单测（9 项）**：旧 v1.0 无 `collection` 兼容、W 线/可选 `collection` 校验与字段约束拒绝（不回显非法原值；旧 `MiB`、未知 target、source 与 target 矛盾、W 线/任务混用、无任务回执均拒绝）、白名单目标与稳定测试 ID/受控静态名称（36 项分为 3×12，全部失败仍满足每任务 failure≤12）、回执白名单构造与失败引用/日志定位、未映射/原值不回显、边界与上限保护（无事件/无样本/预期集合缺失/重复/耗时/时间窗/采样倒序/CPU 内存越界/逻辑核/间隔超时/97 点/非有限值）、W 线指纹与 W03 跨次 36 项对齐/过滤器/W 线与无 collection 混合对比及目标/核数/间隔/超时不同需复核、完整性写入失败状态/事件与采样标记校验/序号与计数及白名单集合完整、工具静态审计（无联网/shell/任意命令/原始 HOME/哨兵内嵌/临时目录位于 evidence）。
+- **W04 CLI 端到端（5 项）**：参数与写入边界（显式白名单目标、越界/非 `.json`/已存在文件拒绝且不覆盖、不回显哨兵、非法间隔/超时/采样上限、嵌套保护、拒绝伪命令）；真实采集运行 `w-unit` 两次生成独立快照（回执 Schema 校验、36 通过/3 任务/36 日志、真实耗时/时间/CPU/RSS 十进制 MB 采样、元数据口径、两次对齐与资源指标、成功提示不回显输出路径/文件名、无路径/原值/哨兵）；`w-fixture` 失败退出码 `2` 且回执保留失败定位/日志/跳过并彻底丢弃含哨兵名称/错误/路径/stdout/stderr/环境值，含哨兵 `--out` 文件名成功提示与回执均不回显哨兵；`w-partial` 预期测试集合缺失退出码 `4`、不写回执、无临时残留；`w-slow` 超时退出码 `3`、SIGTERM 取消退出码 `143`、不写回执、观察 `evidence/.w04-tmp-*` 权限 `0700` 且清理无残留。
+- **浏览器验收（原 43 项完整保留 + W04 5 项 = 48 项）**：完整保留 W01/W02 的离线启动、KPI、四线别名、双图与数据表、详情/日志、安全 DOM、失败定位、筛选一致性与空态、键盘、单份导入/刷新/错误/注入/空数据、390px 窄屏、双向诊断、窗口/级别/搜索/全范围、失败前后资源、键盘选点、同刻/跨时区/越界、清理旧诊断、已筛掉目标失败定位、窄屏诊断；W03 默认对比横幅与 3 次趋势、资源卡与采样条件、筛查/空态/重置、键盘交换方向反转与阈值内、规则调整/非法输入/恢复默认、零阈值 UI、小数稳健 UI、回归/持续失败/恢复结果打开对应运行日志与详情、按运行峰值诊断、多份导入乱序/错误/重复/版本/数量/单份/总大小原子拒绝与旧组保持、边界夹具、恢复内置组、单份导入与对比组隔离、恶意对比输入、清除/恢复/独立快照、桌面与 390px 窄屏对比布局；W04 新增：单份真实回执 W 标注/W 线页签/36 项日志/图点/W02 CPU 峰值诊断、毫秒采样跨度/图轴不重叠/采样表与下拉/主日志与诊断毫秒时间（`desktop-w04-real.png`）；两份真实回执批量导入、按时间排序与毫秒生成时间、`[W]`/`W 自检` 标记、36 项稳定对齐无新增/持续/恢复/缺失/不可比较、筛选 W 线、真实 MB 资源卡与短任务采样需复核口径、趋势与指标表（`desktop-w04-compare.png`）；失败夹具回执 `W 受控合成夹具` 标注、1 通过/1 失败/1 跳过、失败卡定位 `L-W04-FIX-002`、脱敏日志/W02 诊断且虚构哨兵不在 DOM（`desktop-w04-failure.png`）；旧 `MiB` 回执被拒、无采集元数据对照快照与 W 回执采样完全一致仍标需复核、逻辑核数不同 W 回执需复核且资源卡统一 MB 不出现超阈值；390px W 实测回执窄屏无溢出/毫秒图轴/日志时间/W 页签/诊断与旧样本不显示 W 的兼容验证（`narrow-w04.png`）。
+- **离线与安全收尾**：仅本地 `file://` 资源请求（仍为 6 个：`index.html`、`styles.css`、`data/sample.js`、`workbench-core.js`、`compare-runs.js`、`app.js`），零非文件请求、零网络尝试、零失败文件请求、零页面错误、零控制台错误、零 CSP 违规、无持久化存储。
 
 证据产物位于 `spikes/workbench/evidence/`（由该目录下 `.gitignore` 单独忽略）：
 
-- `unit-tests.log`、`browser-acceptance.log`：最近一次运行日志；
+- `unit-tests.log`、`w04-core-tests.log`、`w04-cli-tests.log`、`browser-acceptance.log`：最近一次运行日志；
 - `browser-report.json`：逐项检查结果、请求记录、错误与截图清单；
-- 桌面（1440×1000 全页，15 张中的桌面部分）：`desktop-initial.png`、`desktop-failure-located.png`、`desktop-filtered.png`、`desktop-empty-filter.png`、`desktop-injection.png`、`desktop-diagnosis-peak.png`、`desktop-diagnosis-failure.png`、`desktop-diagnosis-scenario.png`、`desktop-diagnosis-time-edges.png`、`desktop-compare-default.png`、`desktop-compare-edge.png`；
-- 窄屏（390×844 全页）：`narrow-initial.png`、`narrow-failure-located.png`、`narrow-diagnosis.png`、`narrow-compare.png`。
+- 可直接打开/导入的脱敏实测 JSON：`w04-real-run-1.json`、`w04-real-run-2.json`（两份独立真实 `w-unit` 快照）、`w04-fixture-fail.json`（受控合成失败夹具回执，回执有效但 CLI 退出码 `2`）；
+- 桌面（1440×1000 全页，19 张中的 14 张）：`desktop-initial.png`、`desktop-failure-located.png`、`desktop-filtered.png`、`desktop-empty-filter.png`、`desktop-injection.png`、`desktop-diagnosis-peak.png`、`desktop-diagnosis-failure.png`、`desktop-diagnosis-scenario.png`、`desktop-diagnosis-time-edges.png`、`desktop-compare-default.png`、`desktop-compare-edge.png`、`desktop-w04-real.png`、`desktop-w04-compare.png`、`desktop-w04-failure.png`；
+- 窄屏（390×844 全页，5 张）：`narrow-initial.png`、`narrow-failure-located.png`、`narrow-diagnosis.png`、`narrow-compare.png`、`narrow-w04.png`。
 
 ## 限制与未验证项
 
-- 仅在本机 macOS 的 headless Google Chrome（Playwright）实测，桌面 1440×1000、窄屏 390×844；未实测 Firefox、Safari、真实手机/触屏或完整 WCAG/读屏人工验收。
-- 文件导入（单份与多份对比）验证经 Playwright 注入文件选择事件（隐藏 `input[type=file]` 与 `File.text()` 路径），未测试真实操作系统文件对话框的鼠标交互；不支持拖放导入；共 15 张截图为合成页面全页截图。
+- 仅在本机 macOS 的 headless Google Chrome（Playwright）实测，桌面 1440×1000、窄屏 390×844；未实测 Firefox、Safari、真实手机/触屏或完整 WCAG/读屏人工验收；W04 进程组超时/取消清理在 POSIX 信号与进程组路径实测，未覆盖 Windows。
+- 文件导入（单份与多份对比）验证经 Playwright 注入文件选择事件（隐藏 `input[type=file]` 与 `File.text()` 路径），未测试真实操作系统文件对话框的鼠标交互；不支持拖放导入；共 19 张截图为本地页面全页截图（含真实 W 单测脱敏回执页面）。
 - 工作台与对比均为静态快照分析，不做实时轮询/同步/刷新/编辑/导出/持久化；刷新会重置为内置样例与内置运行组；规则与筛查不持久化。
 - 对比组一次最多 6 份运行、单份 ≤ 1 MiB、合计 ≤ 4 MiB；不做超过 6 份的全量趋势或跨多次历史归档；对比只选一个基线与一个候选，趋势图展示当前对比组内全部运行（最多 6 个点）。
 - 对齐仅按任务 ID + 测试 ID；不尝试猜测改名任务/测试的对应关系，也不对齐跨运行的绝对时间点或日志正文；新增/缺失/跳过/运行中/无交集不纳入退化或恢复统计。
-- 采样条件判定采用严格一致（点数、跨度、相对时刻数组完全相同），因此不同采样窗口/频率会被保守标为「需复核」而不判异常；异常规则是启发式阈值而非统计显著性检验，不能证明代码因果；未实现置信区间、多样本显著性检验或跨运行方差分析。数值稳健比较采用相对 `1e-12` 容差以吸收浮点/均值累积误差，仍不等同于任意精度十进制算术；容差内的差异会按持平处理。
+- 采样条件判定采用严格一致（点数、跨度、相对时刻数组完全相同，且 W04 采集口径/目标/范围/CPU 基准/内存单位/逻辑核数/采样间隔/超时配置/来源一致）；仅一侧为 W 采集、目标/核数/配置等不同或采样窗口/频率不同都会被保守标为「需复核」而不判异常（即便采样时刻完全一致也不判回归）；异常规则是启发式阈值而非统计显著性检验，不能证明代码因果；未实现置信区间、多样本显著性检验或跨运行方差分析。数值稳健比较采用相对 `1e-12` 容差以吸收浮点/均值累积误差，仍不等同于任意精度十进制算术；容差内的差异会按持平处理。
 - 基线 CPU/内存/耗时为 0、空采样、单侧缺失、无交集、采样条件不一致等边界返回 `null`/空态/降级标记，不产生假零、`NaN` 或 `Infinity`，但也不会给出超出规则范围的推断。
-- `meta.source` 为数据自声明，不校验脱敏真实性；不支持真实回执生成/脱敏流程；大文件直接拒绝而非流式处理；仅面向现代浏览器（依赖 `File.text()`、`Intl`、`TextEncoder`、CSS Grid、SVG）。
+- W04 采集仅覆盖本目录白名单 W 工具测试与受控合成夹具：不扫描其他工程或真实日志，不接受任意命令/目标/路径，不读取其他线数据；仅采样目标 Node 测试进程自身（不含其可能派生的子进程/整机/采集器外壳），首点为进程启动至首次采样均值，短任务常见仅 1–2 个采样点；CPU 为逻辑核容量占比（100%=全部逻辑核），RSS 字段 `memoryMB` 按十进制 MB（1 MB = 1,000,000 字节）计算，旧 W04 MiB 回执不支持并已被明确拒绝；因隐私策略只保留白名单静态测试名与通用失败原因，不保留原始错误/堆栈（需原始调试信息请在本工具之外排查）；`w-unit` 当前固定映射 36 项真实单测，测试重命名/新增需同步白名单 profile，否则安全失败退出而不输出未映射名称；写入失败/事件或采样记录不完整/预期测试集合缺失均拒绝产出回执（依赖脱敏完整性标记），但无法避免操作系统在致命崩溃/断电时留下空临时目录之外的全部极端场景（正常、错误、超时与取消路径已清理）。W04 真实回执只是 W 工作台自检的本地实测数据，不代表 A/R/H/iOS 或其他线真实运行，合成夹具明确标为非真实项目运行且不能冒充真实目标；浏览器 W04 验收依赖 CLI 阶段生成的证据回执；`meta.source` 为数据自声明，不校验脱敏真实性，请勿把未脱敏原始数据放入页面或证据；大文件直接拒绝而非流式处理；仅面向现代浏览器（依赖 `File.text()`、`Intl`、`TextEncoder`、CSS Grid、SVG）。

@@ -1823,6 +1823,339 @@ async function main() {
       assert.equal(await page.locator('#diagnosisWindow').inputValue(), '5');
     });
 
+    await check('W04 实测回执单份：W 标注、真实 36 项、脱敏日志与 W02 诊断', async () => {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.reload();
+      await waitReady(page);
+      assert.equal(await page.locator('#w04Badge').isHidden(), true);
+      assert.equal(await page.locator('#lineTabs button[data-line="W"]').count(), 0);
+
+      const receiptRel = 'evidence/w04-real-run-1.json';
+      const receipt = loadFixture(receiptRel);
+      const sentinels = loadFixture('tests/fixtures/w04/privacy-sentinels.json').sentinels;
+      const raw = fs.readFileSync(path.join(ROOT, receiptRel), 'utf8');
+      for (const sentinel of sentinels) assert.equal(raw.includes(sentinel), false);
+      await page.locator('#fileInput').setInputFiles(path.join(ROOT, receiptRel));
+      await page.waitForFunction(() => document.querySelector('#sourceText').textContent === '来源：本地脱敏回执' &&
+        document.querySelector('#w04Badge').hidden === false &&
+        document.querySelectorAll('.task-item').length === 3);
+      assert.equal(await page.locator('#sourcePill').getAttribute('data-source'), 'redacted-local');
+      const badge = await innerTextOf(page, '#w04Badge');
+      assert.match(badge, /W 工作台自检/);
+      assert.match(badge, /非 A\/R\/H\/iOS 真实运行/);
+      assert.equal(await page.locator('#w04Badge').getAttribute('data-target'), 'W-UNIT');
+      const badgeTitle = await page.locator('#w04Badge').getAttribute('title');
+      assert.match(badgeTitle, /target-test-process/);
+      assert.match(badgeTitle, /logical-cpu-capacity-share/);
+      assert.match(badgeTitle, /RSS 单位 MB/);
+      assert.equal(badgeTitle.includes('MiB'), false);
+      assert.match(badgeTitle, /采样 100ms/);
+      const note = await textOf(page, '#datasetNote');
+      assert.match(note, /W04 本机实测/);
+      assert.match(note, /W 线工作台自检/);
+      assert.match(note, /非 A\/R\/H\/iOS 真实运行/);
+      assert.match(note, /CPU%=占本机逻辑核容量/);
+      assert.match(note, /RSS=MB/);
+      assert.match(note, /1,000,000 字节|十进制/);
+      assert.match(note, /短任务不补点/);
+      assert.match(await textOf(page, '#kpiTotalNote'), /W 3（工作台自检）/);
+      assert.equal(await page.locator('.task-item').count(), 3);
+      assert.deepEqual(await page.locator('.task-item').evaluateAll((items) => items.map((item) => item.dataset.taskId)), ['W-UNIT-01', 'W-UNIT-02', 'W-UNIT-03']);
+      assert.equal(await page.locator('.task-item[data-line="W"]').count(), 3);
+      assert.deepEqual(await page.locator('.task-item .line-chip').evaluateAll((chips) => chips.map((chip) => chip.textContent.trim())), ['W', 'W', 'W']);
+      assert.equal(await page.locator('#lineTabs button[data-line="W"]').count(), 1);
+      assert.equal(await textOf(page, '#lineTabs button[data-line="W"] [data-count-for="W"]'), '3');
+      assert.equal(await textOf(page, '#taskCount'), '3 / 3 项');
+      assert.equal(await textOf(page, '[data-testid="kpi-pass"]'), '100%');
+      assert.match(await textOf(page, '[data-testid="kpi-total"] ~ .kpi-note'), /W 3（工作台自检）/);
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'W-UNIT-01');
+      assert.equal(await page.locator('#taskDetail .test-item').count(), 12);
+      assert.match(await textOf(page, '#taskDetail .detail-meta'), /线别 W/);
+      assert.match(await textOf(page, '#taskDetail .detail-meta'), /测试 12/);
+      assert.equal(await page.locator('#taskDetail .failure-card').count(), 0);
+
+      await page.locator('#lineTabs button[data-line="W"]').click();
+      assert.equal(await page.locator('#lineTabs button[data-line="W"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('.task-item').count(), 3);
+      await page.locator('#lineTabs button[data-line="all"]').click();
+      await page.locator('.task-item[data-task-id="W-UNIT-02"]').click();
+      assert.equal(await page.locator('#taskDetail .test-item').count(), 12);
+      assert.equal(await textOf(page, '#scopeTaskCount'), '12');
+      await page.locator('.task-item[data-task-id="W-UNIT-03"]').click();
+      assert.equal(await page.locator('#taskDetail .test-item').count(), 12);
+      assert.equal(await textOf(page, '#scopeTaskCount'), '12');
+      await page.locator('.task-item[data-task-id="W-UNIT-01"]').click();
+      assert.equal(await page.locator('#taskDetail .test-item').count(), 12);
+      assert.equal(await textOf(page, '#scopeTaskCount'), '12');
+      assert.equal(await textOf(page, '#scopeAllCount'), '36');
+      assert.equal(await page.locator('#logList .log-entry').count(), 12);
+      assert.match(await textOf(page, '#resourceWindow'), new RegExp('^最近 \\d+(\\.\\d+)? (毫秒|秒) · ' + receipt.resources.samples.length + ' 个采样点$'));
+      assert.match(await textOf(page, '#resourceWindow'), /毫秒/);
+      const axisInfo = await page.locator('[data-testid="chart-cpu"] .chart-axis-label').evaluateAll((nodes) => nodes.map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { text: node.textContent, left: rect.left, right: rect.right };
+      }).filter((item) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(item.text)));
+      assert.equal(axisInfo.length, 2);
+      assert.notEqual(axisInfo[0].text, axisInfo[1].text);
+      assert.equal(axisInfo[0].right <= axisInfo[1].left + 1, true);
+      const tableTimes = await page.locator('[data-testid="resource-table"] tbody tr td:first-child').evaluateAll((cells) => cells.map((cell) => cell.textContent.trim()));
+      assert.equal(tableTimes.length, receipt.resources.samples.length);
+      assert.equal(tableTimes.every((text) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/.test(text)), true);
+      assert.notEqual(tableTimes[0], tableTimes[1]);
+      const sampleOptions = await page.locator('#diagnosisSampleSelect option').evaluateAll((options) => options.slice(1).map((option) => option.textContent));
+      assert.equal(sampleOptions.length, receipt.resources.samples.length);
+      assert.equal(sampleOptions.every((text) => /\d{2}:\d{2}:\d{2}\.\d{3}/.test(text)), true);
+      const logTimes = await page.locator('#logList .log-time').evaluateAll((nodes) => nodes.map((node) => node.textContent));
+      assert.equal(logTimes.every((text) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(text)), true);
+      assert.equal(logTimes[0], receipt.logs[0].at.slice(11, 23));
+      assert.equal(new Set(logTimes).size >= 2, true);
+      const logText = await innerTextOf(page, '#logList');
+      assert.match(logText, /脱敏事件：测试通过/);
+      assert.equal(/\/Volumes\/|unit\.test\.mjs|w04-real-run/.test(logText), false);
+      assert.equal(await page.locator('[data-testid="chart-cpu"] .chart-point').count(), receipt.resources.samples.length);
+      assert.equal(await page.locator('[data-testid="chart-memory"] .chart-point').count(), receipt.resources.samples.length);
+
+      await page.locator('#peakCpuBtn').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /来源：CPU 峰值/);
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), new RegExp('窗口内 ' + receipt.resources.samples.length + ' / ' + receipt.resources.samples.length + ' 点'));
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /\d{2}:\d{2}:\d{2}\.\d{3}/);
+      const diagSampleTimes = await page.locator('[data-testid="diagnosis-samples-table"] .diag-time').evaluateAll((nodes) => nodes.map((node) => node.textContent));
+      assert.equal(diagSampleTimes.length, receipt.resources.samples.length);
+      assert.equal(diagSampleTimes.every((text) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(text)), true);
+      assert.match(await innerTextOf(page, '#diagnosisSamplesList'), /毫秒/);
+      assert.equal(await page.locator('#diagnosisLogList .diag-time').evaluateAll((nodes) => nodes.every((node) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(node.textContent))), true);
+      assert.match(await innerTextOf(page, '#diagnosisLogList'), /毫秒/);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), receipt.logs.length);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /CPU/);
+      assert.equal(await page.locator('#w04Badge').isVisible(), true);
+      await screenshot(page, 'desktop-w04-real.png');
+    });
+
+    await check('W04 实测回执对比：两份真实快照导入、36 项稳定对齐、资源口径与趋势', async () => {
+      await page.reload();
+      await waitReady(page);
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      const run1 = loadFixture('evidence/w04-real-run-1.json');
+      const run2 = loadFixture('evidence/w04-real-run-2.json');
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('evidence/w04-real-run-1.json'),
+        filePayload('evidence/w04-real-run-2.json')
+      ]);
+      await waitCompareNotice(page, '已载入 2 份运行快照（仅内存，未替换当前工作台）', '#1 w04-real-run-1.json');
+      assert.equal(await page.locator('.compare-run-item').count(), 2);
+      const runTexts = await page.locator('.compare-run-item').evaluateAll((items) => items.map((item) => item.innerText.replace(/\s+/g, ' ').trim()));
+      assert.match(runTexts[0], /基线/);
+      assert.match(runTexts[0], /本地脱敏回执/);
+      assert.match(runTexts[0], /W 自检/);
+      assert.match(runTexts[0], /W 工作台自检（非 A\/R\/H\/iOS）/);
+      assert.match(runTexts[0], /2026-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} · UTC/);
+      assert.match(runTexts[1], /候选/);
+      assert.match(runTexts[1], /本地脱敏回执/);
+      assert.match(runTexts[1], /W 自检/);
+      assert.match(runTexts[1], /2026-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} · UTC/);
+      assert.match(await textOf(page, '#compareBaseline option:checked'), /^\[W\] #1/);
+      assert.match(await textOf(page, '#compareCandidate option:checked'), /^\[W\] #2/);
+      assert.match(await innerTextOf(page, '#compareOrientation'), /基线 #1 → 候选 #2（时间正序）/);
+      assert.equal(await page.locator('#compareContent').isVisible(), true);
+      assert.equal(await page.locator('.compare-result-item').count(), 36);
+      assert.equal(await page.locator('.compare-result-item[data-line="W"]').count(), 36);
+      assert.deepEqual(await page.locator('.compare-result-item .line-chip').evaluateAll((chips) => Array.from(new Set(chips.map((chip) => chip.textContent.trim())))), ['W']);
+      const items = await page.locator('.compare-result-item').evaluateAll((nodes) => nodes.map((node) => ({
+        taskId: node.dataset.taskId,
+        testId: node.dataset.testId,
+        category: node.dataset.category,
+        text: node.innerText.replace(/\s+/g, ' ').trim()
+      })));
+      assert.equal(items.filter((item) => item.taskId === 'W-UNIT-01').length, 12);
+      assert.equal(items.filter((item) => item.taskId === 'W-UNIT-02').length, 12);
+      assert.equal(items.filter((item) => item.taskId === 'W-UNIT-03').length, 12);
+      assert.equal(new Set(items.map((item) => item.testId)).size, 36);
+      assert.equal(items.every((item) => item.category === 'unchanged' || item.category === 'slower'), true);
+      assert.equal(items.some((item) => item.text.includes('基线 #1') && item.text.includes('候选 #2')), true);
+      const summary = await innerTextOf(page, '#compareResultSummary');
+      const summaryMatch = summary.match(/共 36 项 · 退化 (\d+)（新增失败 (\d+) · 明显变慢 (\d+)） · 持续失败 (\d+) · 恢复 (\d+) · 新增 (\d+) · 缺失 (\d+) · 不可比较 (\d+) · 无显著变化 (\d+)/);
+      assert.ok(summaryMatch, summary);
+      assert.equal(summaryMatch[2], '0');
+      assert.equal(summaryMatch[4], '0');
+      assert.equal(summaryMatch[5], '0');
+      assert.equal(summaryMatch[6], '0');
+      assert.equal(summaryMatch[7], '0');
+      assert.equal(summaryMatch[8], '0');
+      assert.equal(Number(summaryMatch[3]) + Number(summaryMatch[9]), 36);
+      assert.equal(await page.locator('#compareLineWOption').evaluate((el) => el.hidden), false);
+      await page.locator('#compareLine').selectOption('W');
+      assert.equal(await page.locator('.compare-result-item').count(), 36);
+      await page.locator('#compareLine').selectOption('all');
+
+      const cards = await innerTextOf(page, '#compareResourceCards');
+      assert.equal(/NaN|Infinity|undefined/.test(cards), false, cards);
+      assert.match(cards, new RegExp('基线 ' + run1.resources.samples.length + ' 点'));
+      assert.match(cards, new RegExp('候选 ' + run2.resources.samples.length + ' 点'));
+      assert.match(cards, /基线 .* 点.*候选 .* 点/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-before"]'), /^\d+(\.\d+)?%$/);
+      assert.match(await textOf(page, '[data-testid="compare-cpu-avg-after"]'), /^\d+(\.\d+)?%$/);
+      assert.match(await textOf(page, '[data-testid="compare-memory-before"]'), /^[\d,]+(\.\d+)? MB$/);
+      assert.match(await textOf(page, '[data-testid="compare-memory-after"]'), /^[\d,]+(\.\d+)? MB$/);
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /可作异常判定|不一致（.*），仅展示差值，不作异常判定/);
+      assert.match(await textOf(page, '[data-testid="compare-sampling-note"]'), /毫秒/);
+      assert.equal((await innerTextOf(page, '#compareResourceCards')).includes('MiB'), false);
+      const cpuFlag = await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag');
+      const memFlag = await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag');
+      assert.equal(['review', 'normal', 'abnormal'].includes(cpuFlag), true, cpuFlag);
+      assert.equal(['review', 'normal', 'abnormal'].includes(memFlag), true, memFlag);
+      if (cpuFlag === 'review' || memFlag === 'review') {
+        assert.equal(/超阈值/.test(cards), false);
+        assert.match(await textOf(page, '[data-testid="compare-cpu-flag"]'), /需复核|阈值内|超阈值/);
+      }
+      assert.equal(await page.locator('.compare-trend-svg').count(), 2);
+      assert.equal(await page.locator('[data-testid="compare-trend-cpu-svg"] .compare-trend-point').count(), 4);
+      assert.equal(await page.locator('[data-testid="compare-trend-memory-svg"] .compare-trend-point').count(), 2);
+      await page.locator('.compare-trend-table summary').click();
+      const trendRows = await page.locator('.compare-trend-table-el tbody tr').evaluateAll((rows) => rows.map((row) => row.innerText.replace(/\s+/g, ' ').trim()));
+      assert.equal(trendRows.length, 2);
+      assert.match(trendRows[0], /#1 .*W04 本机实测/);
+      assert.match(trendRows[1], /#2 .*W04 本机实测/);
+      assert.match(trendRows[0], /2026-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} · UTC/);
+      assert.equal(/NaN|Infinity|undefined/.test(trendRows.join(' ')), false);
+      await screenshot(page, 'desktop-w04-compare.png');
+    });
+
+    await check('W04 失败夹具：失败定位、跳过状态、W 标注与虚构哨兵不外泄', async () => {
+      await page.reload();
+      await waitReady(page);
+      const sentinels = loadFixture('tests/fixtures/w04/privacy-sentinels.json').sentinels;
+      const raw = fs.readFileSync(path.join(ROOT, 'evidence/w04-fixture-fail.json'), 'utf8');
+      for (const sentinel of sentinels) assert.equal(raw.includes(sentinel), false);
+      const receipt = loadFixture('evidence/w04-fixture-fail.json');
+      await page.locator('#fileInput').setInputFiles(path.join(ROOT, 'evidence/w04-fixture-fail.json'));
+      await page.waitForFunction(() => {
+        const note = document.querySelector('#datasetNote');
+        return note && note.textContent.includes('W04 受控合成夹具') &&
+          document.querySelector('#w04Badge').hidden === false &&
+          document.querySelectorAll('.task-item').length === 1;
+      });
+      assert.equal(await page.locator('#sourcePill').getAttribute('data-source'), 'synthetic');
+      assert.equal(await page.locator('#w04Badge').isVisible(), true);
+      assert.match(await innerTextOf(page, '#w04Badge'), /W 受控合成夹具/);
+      assert.match(await innerTextOf(page, '#w04Badge'), /非真实项目运行/);
+      assert.equal(await page.locator('#w04Badge').getAttribute('data-kind'), 'synthetic-fixture');
+      assert.match(await page.locator('#w04Badge').getAttribute('title'), /RSS 单位 MB/);
+      assert.match(await textOf(page, '#kpiTotalNote'), /W 1（受控合成夹具）/);
+      assert.match(await textOf(page, '#datasetNote'), /受控合成夹具实测/);
+      assert.match(await textOf(page, '#datasetNote'), /非真实项目运行/);
+      assert.equal(await textOf(page, '#taskCount'), '1 / 1 项');
+      assert.equal(await textOf(page, '[data-testid="kpi-pass"]'), '50%');
+      assert.match(await textOf(page, '[data-testid="kpi-pass"] ~ .kpi-note'), /1 通过 · 1 失败 · 0 运行 · 1 跳过/);
+      assert.equal(await page.locator('.task-item[data-task-id="W-FIXTURE"]').getAttribute('data-status'), 'failed');
+      assert.equal(await page.locator('.task-item[data-task-id="W-FIXTURE"]').getAttribute('data-line'), 'W');
+      assert.equal(await page.locator('.task-item .line-chip').first().textContent(), 'W');
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'W-FIXTURE');
+      assert.equal(await page.locator('#taskDetail .test-item').count(), 3);
+      assert.equal(await page.locator('#taskDetail .test-item[data-test-id="T-W04-FIX-001"]').getAttribute('data-status'), 'passed');
+      assert.equal(await page.locator('#taskDetail .test-item[data-test-id="T-W04-FIX-002"]').getAttribute('data-status'), 'failed');
+      assert.equal(await page.locator('#taskDetail .test-item[data-test-id="T-W04-FIX-003"]').getAttribute('data-status'), 'skipped');
+      assert.equal(await page.locator('#taskDetail .failure-card').count(), 1);
+      const failureText = await innerTextOf(page, '#taskDetail .failure-card');
+      assert.match(failureText, /受控测试失败/);
+      assert.match(failureText, /脱敏丢弃/);
+      assert.match(failureText, /w04:\/\/W-FIXTURE\/T-W04-FIX-002/);
+      assert.equal(/Error:|SYNTH|\/SYNTHETIC\/|raw-stdout|raw-stderr/.test(failureText), false);
+      await page.locator('#taskDetail .failure-card .btn-locate').click();
+      await page.waitForSelector('#logList .log-entry.is-focused');
+      assert.equal(await page.locator('#logList .log-entry.is-focused').getAttribute('data-log-id'), 'L-W04-FIX-002');
+      assert.match(await innerTextOf(page, '#locatorText'), /w04:\/\/W-FIXTURE\/T-W04-FIX-002/);
+      assert.equal(await page.locator('#logList .log-entry').count(), 3);
+      assert.equal(await page.locator('#logList .log-time').evaluateAll((nodes) => nodes.every((node) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(node.textContent))), true);
+      const logText = await innerTextOf(page, '#logList');
+      assert.match(logText, /脱敏事件：测试通过 合成通过用例/);
+      assert.match(logText, /脱敏事件：测试失败 合成失败用例（错误详情已丢弃）/);
+      assert.match(logText, /脱敏事件：测试跳过 合成跳过用例/);
+      await screenshot(page, 'desktop-w04-failure.png');
+      await page.locator('#peakMemoryBtn').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /来源：内存峰值/);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /\d{2}:\d{2}:\d{2}\.\d{3}/);
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), new RegExp('窗口内 ' + receipt.resources.samples.length + ' / ' + receipt.resources.samples.length + ' 点'));
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 3);
+      assert.equal(await page.locator('#diagnosisLogList .diag-time').evaluateAll((nodes) => nodes.every((node) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(node.textContent))), true);
+      assert.match(await innerTextOf(page, '#diagnosisLogList'), /毫秒/);
+      const bodyText = await page.evaluate(() => document.body.innerText);
+      for (const sentinel of sentinels) assert.equal(bodyText.includes(sentinel), false);
+      assert.equal(/\/Volumes\/|\/Users\/|privacy-fixture/.test(bodyText), false);
+    });
+
+    await check('W04 单位与采集口径：旧 MiB 拒绝、混合与配置差异对比需复核且统一 MB', async () => {
+      await page.reload();
+      await waitReady(page);
+      const real1 = loadFixture('evidence/w04-real-run-1.json');
+      const real2 = loadFixture('evidence/w04-real-run-2.json');
+
+      const oldMiB = JSON.parse(JSON.stringify(real1));
+      oldMiB.meta.collection.rssUnit = 'MiB';
+      await page.locator('#fileInput').setInputFiles(jsonPayload('w04-old-mib.json', oldMiB));
+      await page.waitForSelector('#alertBanner:not([hidden])');
+      assert.equal(await textOf(page, '#alertTitle'), '导入失败 · 当前数据保持不变');
+      const alertText = await innerTextOf(page, '#alertBanner');
+      assert.match(alertText, /rssUnit/);
+      assert.match(alertText, /MB/);
+      assert.match(alertText, /MiB|重新采集/);
+      assert.equal(await page.locator('#w04Badge').isHidden(), true);
+      assert.equal(await textOf(page, '#taskCount'), '9 / 9 项');
+      await page.locator('#alertDismiss').click();
+
+      const syntheticControl = JSON.parse(JSON.stringify(real1));
+      delete syntheticControl.meta.collection;
+      syntheticControl.meta.source = 'synthetic';
+      syntheticControl.meta.title = '对照：无采集元数据的合成快照';
+      syntheticControl.meta.note = '对照合成快照（无 W04 采集元数据），用于验证混合对比需复核。';
+      syntheticControl.meta.generatedAt = new Date(Date.parse(real1.meta.generatedAt) - 1000).toISOString();
+      syntheticControl.tasks.forEach((task) => { task.line = 'A'; });
+      await page.locator('#compareOpenBtn').click();
+      await page.waitForSelector('#comparePanel:not([hidden])');
+      await page.locator('#compareFileInput').setInputFiles([
+        jsonPayload('control-no-collection.json', syntheticControl),
+        filePayload('evidence/w04-real-run-1.json')
+      ]);
+      await waitCompareNotice(page, '已载入 2 份运行快照（仅内存，未替换当前工作台）', 'control-no-collection.json');
+      assert.equal(await page.locator('.compare-result-item').count(), 36);
+      let cards = await innerTextOf(page, '#compareResourceCards');
+      let samplingNote = await textOf(page, '[data-testid="compare-sampling-note"]');
+      assert.match(samplingNote, /采集口径不一致（仅候选为 W04 本地采集）/);
+      assert.match(samplingNote, /仅展示差值，不作异常判定/);
+      assert.equal(samplingNote.includes('MiB'), false);
+      assert.match(cards, /需复核（采样条件不一致）/);
+      assert.equal(/超阈值/.test(cards), false);
+      assert.match(cards, /MB/);
+      assert.equal(cards.includes('MiB'), false);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'review');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'review');
+
+      await dismissCompareNotice(page);
+      const diffCores = JSON.parse(JSON.stringify(real2));
+      diffCores.meta.collection.logicalCpus = diffCores.meta.collection.logicalCpus + 1;
+      await page.locator('#compareFileInput').setInputFiles([
+        filePayload('evidence/w04-real-run-1.json'),
+        jsonPayload('w04-diff-cores.json', diffCores)
+      ]);
+      await waitCompareNotice(page, '已载入 2 份运行快照（仅内存，未替换当前工作台）', 'w04-diff-cores.json');
+      assert.equal(await page.locator('.compare-result-item').count(), 36);
+      samplingNote = await textOf(page, '[data-testid="compare-sampling-note"]');
+      assert.match(samplingNote, /逻辑核数不同/);
+      assert.match(samplingNote, /仅展示差值，不作异常判定/);
+      cards = await innerTextOf(page, '#compareResourceCards');
+      assert.match(cards, /需复核（采样条件不一致）/);
+      assert.equal(/超阈值/.test(cards), false);
+      assert.match(cards, /MB/);
+      assert.equal(cards.includes('MiB'), false);
+      assert.equal(await page.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'review');
+      assert.equal(await page.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'review');
+      const runTexts = await page.locator('.compare-run-item').evaluateAll((items) => items.map((item) => item.innerText.replace(/\s+/g, ' ').trim()));
+      assert.equal(runTexts.length, 2);
+      assert.equal(runTexts.every((text) => /W 自检/.test(text) && /W04 本机实测/.test(text)), true);
+    });
+
     await check('窄屏 390px：无横向溢出，任务/详情/日志纵向堆叠，控件可见', async () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.reload();
@@ -2004,6 +2337,89 @@ async function main() {
       assert.equal(overflow.scrollWidth <= overflow.innerWidth + 1, true);
     });
 
+    await check('W04 窄屏实测与旧格式兼容：390px 无横向溢出、W 标识可见、旧样本不显示 W', async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.reload();
+      await waitReady(page);
+      assert.equal(await page.locator('#w04Badge').isHidden(), true);
+      assert.equal(await page.locator('#lineTabs button[data-line="W"]').count(), 0);
+      const initialLayout = await page.evaluate(() => ({
+        innerWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        lineTabs: (() => {
+          const rect = document.querySelector('#lineTabs').getBoundingClientRect();
+          return { x: rect.x, right: rect.right, width: rect.width };
+        })()
+      }));
+      assert.equal(initialLayout.innerWidth, 390);
+      assert.equal(initialLayout.scrollWidth <= initialLayout.innerWidth + 1, true);
+      assert.equal(initialLayout.bodyScrollWidth <= initialLayout.innerWidth + 1, true);
+      assert.equal(initialLayout.lineTabs.x >= 0 && initialLayout.lineTabs.right <= initialLayout.innerWidth + 1, true);
+
+      await page.locator('#fileInput').setInputFiles(path.join(ROOT, 'evidence/w04-real-run-1.json'));
+      await page.waitForFunction(() => !document.querySelector('#w04Badge').hidden &&
+        document.querySelectorAll('.task-item').length === 3 &&
+        document.querySelectorAll('#lineTabs button[data-line="W"]').length === 1);
+      const layout = await page.evaluate(() => {
+        const rect = (selector) => {
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+        };
+        const tabRects = Array.from(document.querySelectorAll('#lineTabs button[data-line]')).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { line: el.dataset.line, x: r.x, right: r.right, width: r.width };
+        });
+        return {
+          innerWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          bodyScrollWidth: document.body.scrollWidth,
+          badge: rect('#w04Badge'),
+          lineTabs: rect('#lineTabs'),
+          tabRects
+        };
+      });
+      assert.equal(layout.innerWidth, 390);
+      assert.equal(layout.scrollWidth <= layout.innerWidth + 1, true, 'scrollWidth=' + layout.scrollWidth);
+      assert.equal(layout.bodyScrollWidth <= layout.innerWidth + 1, true, 'bodyScrollWidth=' + layout.bodyScrollWidth);
+      assert.equal(layout.badge.x >= 0 && layout.badge.right <= layout.innerWidth + 1, true);
+      assert.equal(layout.lineTabs.x >= 0 && layout.lineTabs.right <= layout.innerWidth + 1, true);
+      assert.equal(layout.tabRects.length, 6);
+      assert.equal(layout.tabRects.every((tab) => tab.x >= 0 && tab.right <= layout.innerWidth + 1), true);
+      assert.equal(layout.tabRects.some((tab) => tab.line === 'W'), true);
+      assert.match(await textOf(page, '#resourceWindow'), /毫秒/);
+      const narrowAxis = await page.locator('[data-testid="chart-cpu"] .chart-axis-label').evaluateAll((nodes) => {
+        const cardRect = document.querySelector('[data-testid="chart-cpu"]').getBoundingClientRect();
+        return nodes.map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { text: node.textContent, left: rect.left, right: rect.right, cardLeft: cardRect.left, cardRight: cardRect.right };
+        }).filter((item) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(item.text));
+      });
+      assert.equal(narrowAxis.length, 2);
+      assert.equal(narrowAxis.every((item) => item.left >= item.cardLeft - 1 && item.right <= item.cardRight + 1), true);
+      assert.equal(narrowAxis[0].right <= narrowAxis[1].left + 1, true);
+      assert.equal(await page.locator('#logList .log-time').evaluateAll((nodes) => nodes.every((node) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(node.textContent))), true);
+      await page.locator('#lineTabs button[data-line="W"]').click();
+      assert.equal(await page.locator('.task-item').count(), 3);
+      await page.locator('.task-item[data-task-id="W-UNIT-02"]').click();
+      assert.equal(await page.locator('#taskDetail .test-item').count(), 12);
+      await page.locator('#peakCpuBtn').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /来源：CPU 峰值/);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /\d{2}:\d{2}:\d{2}\.\d{3}/);
+      assert.equal(await page.locator('[data-testid="diagnosis-samples-table"] .diag-time').evaluateAll((nodes) => nodes.every((node) => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(node.textContent))), true);
+      assert.equal(await page.locator('#diagnosisLogList .diag-log-head').evaluateAll((nodes) => nodes.every((node) => {
+        const time = node.querySelector('.diag-time');
+        return time && /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(time.textContent);
+      })), true);
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      }));
+      assert.equal(overflow.scrollWidth <= overflow.innerWidth + 1, true);
+      await screenshot(page, 'narrow-w04.png');
+    });
+
     await check('离线与安全收尾：零网络请求、零外部尝试、零脚本错误、零 CSP 违规', async () => {
       const nonFileRequests = REQUESTS.filter((url) => !url.startsWith('file://'));
       assert.deepEqual(nonFileRequests, []);
@@ -2044,10 +2460,14 @@ async function main() {
         'desktop-filtered.png',
         'desktop-initial.png',
         'desktop-injection.png',
+        'desktop-w04-compare.png',
+        'desktop-w04-failure.png',
+        'desktop-w04-real.png',
         'narrow-compare.png',
         'narrow-diagnosis.png',
         'narrow-failure-located.png',
-        'narrow-initial.png'
+        'narrow-initial.png',
+        'narrow-w04.png'
       ]);
       for (const shot of SCREENSHOTS) {
         assert.equal(shot.bytes > 10000, true, shot.file + ' 截图过小');

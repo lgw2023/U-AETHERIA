@@ -385,7 +385,8 @@ test('独立格式：JSON Schema 标明版本、字段约束与别名归一化',
   assert.equal(schema.$id, 'urn:u-aetheria:workbench:schema:1.0');
   assert.equal(schema.properties.schemaVersion.const, '1.0');
   assert.equal(schema.additionalProperties, false);
-  assert.deepEqual(schema.$defs.line.enum, ['A', 'R', 'H', 'iOS', 'E', 'M', 'P', 'B']);
+  assert.deepEqual(schema.$defs.line.enum, ['A', 'R', 'H', 'iOS', 'E', 'M', 'P', 'B', 'W']);
+  assert.equal(schema.properties.meta.properties.collection.$ref, '#/$defs/collection');
   assert.equal(schema.$defs.failure.description.includes('同一任务'), true);
   assert.equal(schema.$defs.resourceSample.properties.memoryMB.maximum, 65536);
   assert.equal(schema.$defs.logEntry.required.includes('location'), true);
