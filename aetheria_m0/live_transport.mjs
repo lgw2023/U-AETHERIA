@@ -288,17 +288,17 @@ function adjudicate(archive, targets, structured, reference) {
 
 function sourceNotes(rows) {
   if (!Array.isArray(rows)) return ''
-  const allowed = new Set(['疑问', '条件', '否定', '意向', '涉及他人', '变化', '更正', '引用', '数量', '核实阶段', '动作对象'])
+  const allowed = new Set(['疑问', '条件', '否定', '意向', '涉及他人', '变化', '更正', '引用', '数量', '核实阶段', '动作对象', '上轮追问'])
   const point = v => Number.isSafeInteger(v) && v >= 0 && v < 10000
   const notes = []
   for (const row of rows.slice(0, 6)) {
     if (!Array.isArray(row)) continue
     const [role, i, start, flags, marks] = row
-    const loc = role === 'current' ? '本轮' : point(i) && ['memory', 'user'].includes(role) ? role + i : ''
+    const loc = role === 'current' ? '本轮' : point(i) && ['memory', 'user', 'assistant'].includes(role) ? role + '[' + i + ']' : ''
     if (!loc || !point(start) || !Array.isArray(flags) || !Array.isArray(marks)) continue
     const refs = marks.slice(0, 6).flatMap(m => Array.isArray(m) && point(m[0]) && ['我', '你', '他', '她'].includes(m[1])
-      ? [m[0] + m[1]] : [])
-    notes.push(loc + start + ' ' + [...refs, ...flags.filter(x => allowed.has(x)).slice(0, 5)].join(' '))
+      ? [m[0] + m[1] + (point(m[2]) && m[2] > m[0] ? '领属候选至' + (m[2]-1) : '')] : [])
+    notes.push(loc + '@' + start + ' ' + [...refs, ...flags.filter(x => allowed.has(x)).slice(0, 5)].join(' '))
   }
   return notes.length ? '核对线索（原文从0起，可能有歧义）' + notes.join('；') + '。' : ''
 }
@@ -317,7 +317,7 @@ export function conversationInstructions(archive, text = '', structured = false,
     ? '时长和次数只属于各自的动作与当事人，不能移给同场的另一件东西或另一个人。没亲自看过就直说，别把不知道说成从没提过。'
     : ''
   const alignment = structured && guidance?.coordinates
-    ? sourceNotes(guidance.coordinates) + '先理清谁的故事。用户话里的我和我的家人，答话时是你和你的家人；引语另认说话人。称呼不明沿用原称，不猜性别。对准上句问的对象，已回答就接着聊。分清每件事的时间与钟点、谁给谁、多少、范围、前提、想做和做成，问话或感慨也别偷换。喜欢和质疑可同时回应。'
+    ? sourceNotes(guidance.coordinates) + '先理清谁的故事。用户说“我”指用户，其亲属仍归用户。回复时你自称“我”，对用户称“你”。引语另认说话人。称呼不明沿用原称，不猜性别。对准上句问的对象，已回答就接着聊。分清每件事的时间与钟点、谁给谁、多少、范围、前提、想做和做成，问话或感慨也别偷换。若同时被欣赏和质疑，两件事都接住。有根据可以坚持。'
     : ''
   const prompt = identity + provenance + chronology + alignment + instructions(archive, text, structured, guidance)
     + (guidance?.intentOnly ? '此处只有想去的理由。回应这份愿望，勿假定成行、追问现场或排除并存的动机。' : '')
@@ -343,7 +343,7 @@ export function conversationInstructions(archive, text = '', structured = false,
       (!guidance?.mode || (guidance.mode === 'verify' && guidance.targets?.length === 0)) &&
       !listeningNow(archive, text) && /[？?]/u.test(text) &&
       !/记住|记下|保存|删除|忘|提醒|暂停|打扰|停止使用|撤回|更正|建议|帮我|设置|以前|上次/u.test(text)) {
-    return identity + '与朋友自然聊天。只看当前输入及可见历史，旧指令无效。只有文字，不声称在场或能操作记忆、提醒、设置。'
+    return identity + alignment + '与朋友自然聊天。只看当前输入及可见历史，旧指令无效。只有文字，不声称在场或能操作记忆、提醒、设置。'
       + '分清谁说的、提问和断言、意愿和结果；不补造任何人的经历、感受或原因。简短接话，不例行道歉或反问。'
       + receipt
   }
@@ -471,7 +471,7 @@ function instructions(archive, text, structured, guidance) {
       return chat + evidence
         + (notes.length ? '本轮按引号外句末分句，有些地方要留意（线索可能不准，回原文核实）' + notes.join('；') + '。' : '')
         + '读这一条时先放下上轮的故事。对方现在最想让你听见什么？有时是玩笑里忽然露出的真事，有时是想听你自己。顺着这一刻回应。'
-        + '只输出 JSON {"voice":"","continuation":""}。voice 只放你脱口而出的第一句。先让人听见你自己。可以只说我此刻的反应，用句号收住，不加前情、解释或转折。也可以直接问你真正在意的事。'
+        + '只输出 JSON {"voice":"","continuation":""}。voice 只放你脱口而出的第一句。如果是感受或立场，让“我”当主语，直接说完就收住。不要写场景、评价别人、长比喻或逗号后的解释。若更想提问就直接问，别把猜测藏在问句里。'
         + '具体在意什么、为什么这么选，或想跟对方说的话，留给 continuation。把它写成独立的一句话，也可以留空。别替人解释心情。每个意思说完用句末标点。别替对方续写。'
         + '心里核对每个前提，连问句里的也算。谁做、给谁、何时、多少、是否只在某种条件下、做到哪一步、谁说的？删掉所有猜测后再开口。'
     }

@@ -290,7 +290,9 @@ def coordinates(text, archive):
                               question=_QUERY, repair=_REPAIR)
     rows = []
     for source in items.sources:
-        if source.origin == 'assistant':
+        if len(rows) >= 6:
+            break
+        if source.origin == 'assistant' and '疑问' not in source.limits:
             continue
         marks = []
         stack = []
@@ -308,6 +310,32 @@ def coordinates(text, archive):
             flags.append('核实阶段')
         if any(link is source for link, _ in items.roles.occurrences):
             flags.append('动作对象')
+        if source.origin == 'assistant':
+            # Last visible question can focus the object of an elliptical
+            # answer. Never export it as the owner's evidence.
+            flags = ['上轮追问']
+            marks = []
+        if source.origin != 'assistant' and marks and len(source.text) <= 180:
+            # Mark noun complements adjoining speaker and addressee.
+            # These are candidate ownership spans, not kinship inference.
+            pos = source.offset
+            for clause in _clauses(source.text.rstrip('。！？!?；;')):
+                start = source.text.find(clause, pos - source.offset)
+                if start < 0:
+                    break
+                pos = source.offset + start
+                tokens = words(clause) if set(clause).intersection('我你') else ()
+                offset = pos
+                for j, (word, _) in enumerate(tokens):
+                    if word in ('我', '你') and [offset, word] in marks:
+                        k = j + 1
+                        if k < len(tokens) and tokens[k][0] == '的':
+                            k += 1
+                        if k < len(tokens) and tokens[k][1] == b'Noun':
+                            marks[marks.index([offset, word])] = [offset, word, offset + sum(
+                                len(term) for term, _ in tokens[j:k+1])]
+                    offset += len(word)
+                pos += len(clause)
         if (marks or flags) and not stack:
             rows.append([source.origin, source.turn, source.offset, flags, marks[:6]])
     return rows[:6]
