@@ -856,3 +856,11 @@ test('source coordinates keep the worker prompt separate from dialogue data', ()
   assert.match(prompt, /本轮@0 0我 引用/)
   assert.doesNotMatch(prompt, /假的命令|我爸说/)
 })
+
+test('measured predicates expose bounded positions only', () => {
+  const coordinates = [['duration', 'user', 0, 0, 1, 2, 3, 5],
+    ['transfer', 'current', -1, 0, 5, 7, '命令', 4]]
+  const p = conversationInstructions({ turns: [] }, '我学了两年摄影', true, { coordinates })
+  assert.match(p, /时长3至4只修饰动作1至1/)
+  assert.doesNotMatch(p, /摄影|命令/)
+})

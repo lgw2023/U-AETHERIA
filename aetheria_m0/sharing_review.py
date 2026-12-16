@@ -1034,6 +1034,18 @@ class SharingReview:
         if (self._reversal(result.spoken) or not outside_quotes(result.spoken)
                 or _STORAGE.search(result.spoken)):
             return result
+        first = next(discourse(result.spoken), '')
+        if (result.text != result.spoken and first and not result.text.startswith(first)
+                and sources.explained(first)
+                and (result.text == '嗯。' or first.startswith(result.text.rstrip('。')))
+                and self._closed_scope(first, result.spoken[len(first):])):
+            return Projection(first, result.spoken)
+        report = sources.attributed(first)
+        if report is not None:
+            if (report and self._closed_scope(first, result.spoken[len(first):])
+                    and self.apply(report) == report):
+                return Projection(report, result.spoken)
+            return Projection('嗯。', result.spoken)
         if not result.spoken.startswith(result.text) and result.text != '嗯。':
             if sources.roles.unbound(result.text):
                 result = Projection('嗯。', result.spoken)
@@ -1054,7 +1066,7 @@ class SharingReview:
                 focus = sources.focus(first)
                 if focus and self._separable(focus, '') and self.apply(focus) == focus:
                     return Projection(focus, result.spoken)
-                act = sources.personal_act(first)
+                act = sources.reader(first) or sources.personal_act(first)
                 if act and self.apply(act) == act:
                     return Projection(act, result.spoken)
             if (first and self._separable(first, '') and not _NEG.match(first)

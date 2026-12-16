@@ -8,6 +8,7 @@ from .utterance import Projection, fields
 from .progress_event import lookup, visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
 from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, quoted_attitude, wording_review
 from .turn_sources import TurnSources
+from .event_links import links, constrain
 from .sharing_review import _NEG, _REPAIR, SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
 
@@ -193,6 +194,7 @@ _UNKNOWN = re.compile(r'我(?:现在|这边|还|暂时)?(?:不清楚|不知道|�
 class DeliveryReview:
     content: object
     sources: TurnSources | None = None
+    bindings: tuple = ()
 
     def guidance(self):
         """Only send a bounded task and positions to the local text worker.
@@ -216,12 +218,18 @@ class DeliveryReview:
             if self.content.occasion:
                 return dict(mode='share', occasion=True)
             return dict(mode='share', scopes=self.sources.hints()) if self.sources else dict(mode='share')
+        if self.bindings and not self.content:
+            return {}
         return dict(mode='other')
 
     def apply(self, draft):
         return self.project(draft).text
 
     def project(self, draft):
+        result = self._project(draft)
+        return constrain(result, self.bindings) if self.bindings else result
+
+    def _project(self, draft):
         if isinstance(self.content, SharingReview):
             result = self.content.project(draft, self.sources)
             delivered = self._read_only(result.text)
@@ -232,7 +240,7 @@ class DeliveryReview:
                 delivered = ''.join(discourse(delivered)).strip() or '嗯。'
             return Projection(delivered, result.spoken)
         result = self.content.apply(draft) if self.content else draft
-        return Projection(self._read_only(result))
+        return Projection(self._read_only(result), draft if self.bindings and not self.content else None)
 
     @staticmethod
     def _read_only(result):
@@ -295,11 +303,12 @@ def plan_review(text, archive):
                 and query.phase in ('purpose', 'absence')):
             return DeliveryReview(OpenOccasion(query.cue))
     check = _content_review(text, archive)
+    bindings = tuple(links(text, archive)) if not check or isinstance(check, SharingReview) else ()
     if isinstance(check, SharingReview) and not (check.reacting or check.occasion) and check.current_topic:
         return DeliveryReview(check, TurnSources.build(text, archive, negative=_NEG,
-                              conditional=_MODAL, question=_QUERY, repair=_REPAIR))
-    if check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
-        return DeliveryReview(check)
+                              conditional=_MODAL, question=_QUERY, repair=_REPAIR), bindings)
+    if bindings or check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
+        return DeliveryReview(check, bindings=bindings)
     return None
 
 

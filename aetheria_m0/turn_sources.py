@@ -251,6 +251,104 @@ class TurnSources:
             # independent warrant for an agentless event assertion.
             return state + '。'
 
+    def attributed(self, line):
+        """A reported complement does not belong to the listener.
+
+        Identify the entire governor before trusting even a previously
+        accepted quotation. An indirect report can ground a reaction to
+        the telling, never a quotation ascribed to the owner.
+        """
+        from .wording_review import _OWNER_REPORT, _QUOTED
+        from .response_units import reading_object
+        unit = reaction_unit(line)
+        if not unit or 'stimulus' not in unit.requires or not unit.object_text:
+            return
+        match = _QUOTED.search(line)
+        if not match or not _OWNER_REPORT.fullmatch(reading_object(line[:match.start()])):
+            return
+        obj = unit.object_text
+        if self.roles.current.count(obj) != 1:
+            return
+        source = next((s for s in self.sources if s.origin == 'current' and obj in s.text), None)
+        if not source or Exchange(source.text, '').contains(obj):
+            return
+        before, _, after = source.text.rstrip('。！!').partition(obj)
+        if not before or after:
+            return
+        if not set(before).intersection('我你他她') and not any(
+                label in source.limits for label in ('否定', '疑问', '条件', '更正')):
+            # A fragment of the user's own first-person disclosure is
+            # not an embedded speech report.
+            if not _OWNER_REPORT.fullmatch('你'+before) and not _FRAME.search(before):
+                return
+        # Explicit speaker, preposition, listener and speech predicate.
+        # Reject extra governors, including embedding under belief.
+        if ',' in before or '，' in before:
+            return self.focus(line) or ''
+        tokens = words(before)
+        if (len(tokens) == 4 and tokens[0][0] in ('她', '他')
+                and tokens[1][1] == b'Preposition' and tokens[2][0] == '我'
+                and _OWNER_REPORT.fullmatch('你' + tokens[3][0])
+                and not event.UNCERTAIN.search(before[:-len(tokens[3][0])])):
+            return unit.text
+        return ''
+
+    def explained(self, line):
+        """Account for a reason attached to the speaker's own experience.
+
+        A reason can depend on a full owner proposition or another
+        independently closed experience. It cannot introduce a motive for
+        the owner. Require every argument and leave the connective intact.
+        """
+        if not line.endswith('。') or outside_quotes(line) != line or self.roles.corrected:
+            return
+        state, marker, reason = line[:-1].partition('因为')
+        if not marker or not reason:
+            return
+        first = Experience.resolve(state.removesuffix('，').removesuffix('是'))
+        if not first or not first.closed():
+            return
+        for clause in _clauses(reason):
+            inner = Experience.resolve(clause)
+            if inner and inner.closed() and not inner.beneficiary:
+                continue
+            source = self.bind(clause)
+            if not source or source.origin != 'current' or source.limits:
+                return
+        return line
+
+    def reader(self, line):
+        """Only retain a full response to reading the current message.
+        A shared span locates a topic, never authenticates the paraphrase.
+        """
+        if not line.endswith('。') or outside_quotes(line) != line or self.roles.corrected:
+            return
+        parts = list(_clauses(line[:-1]))
+        if len(parts) != 2:
+            return
+        topic, state = parts
+        effect = Experience.resolve(state)
+        if (not effect or not effect.closed() or effect.beneficiary
+                or not state.startswith(('我听着','我读着'))
+                or not topic.isalpha() or _FRAME.search(topic) or event.UNCERTAIN.search(topic)
+                or set(topic).intersection('我你他她')):
+            return
+        # Anchor the complete object up to its first adjunct. Do not
+        # inherit an actor, causation or an implicit comparison.
+        tokens = words(topic)
+        if not tokens:
+            return
+        start = 1 if tokens[0][1] == b'Adverb' else 0
+        for i, (_, tag) in enumerate(tokens[start:], start):
+            if i > start and tag == b'Adverb' and tokens[i-1][1] == b'Noun':
+                obj = ''.join(w for w, _ in tokens[start:i])
+                if len(obj) >= 2 and self.roles.current.count(obj) == 1:
+                    for source in self.sources:
+                        if (source.origin == 'current' and obj in source.text and not source.limits
+                                and not _FRAME.search(source.text) and not event.UNCERTAIN.search(source.text)):
+                            return state + '。'
+                return
+
     def personal_act(self, line):
         """Discharge a present reaction or open offer with no factual object.
 
@@ -387,4 +485,10 @@ def coordinates(text, archive):
                 pos += len(clause)
         if (marks or flags) and not stack:
             rows.append([source.origin, source.turn, source.offset, flags, marks[:6]])
-    return rows[:6]
+    from .event_links import links
+    for link in links(text, archive):
+        if point := link.coordinates():
+            rows.append(point)
+        if len(rows) >= 10:
+            break
+    return rows[:10]

@@ -291,8 +291,19 @@ function sourceNotes(rows) {
   const allowed = new Set(['疑问', '条件', '否定', '意向', '涉及他人', '变化', '更正', '引用', '数量', '核实阶段', '动作对象', '上轮追问'])
   const point = v => Number.isSafeInteger(v) && v >= 0 && v < 10000
   const notes = []
-  for (const row of rows.slice(0, 6)) {
+  for (const row of rows.slice(0, 10)) {
     if (!Array.isArray(row)) continue
+    if (row[0] === 'duration' || row[0] === 'transfer') {
+      const [kind, origin, index, offset, a, b, c, d] = row
+      const loc = origin === 'current' ? '本轮' : point(index) && ['memory', 'user'].includes(origin) ? origin + '[' + index + ']' : ''
+      if (!loc || ![offset,a,b,c,d].every(point) || a < offset || c < offset || b <= a || d <= c) continue
+      const verb = a + '至' + (b-1)
+      const measure = c + '至' + (d-1)
+      notes.push(loc + '@' + offset + (kind === 'duration'
+        ? ' 时长' + measure + '只修饰动作' + verb + '。经历持续多久不等于某件物品一直在用，连陪伴的比喻也会暗示这一点。没有使用起点就保留未知'
+        : ' 数量' + measure + '随对象转移，动作' + verb + '前后分清送出者和接收者'))
+      continue
+    }
     const [role, i, start, flags, marks] = row
     const loc = role === 'current' ? '本轮' : point(i) && ['memory', 'user', 'assistant'].includes(role) ? role + '[' + i + ']' : ''
     if (!loc || !point(start) || !Array.isArray(flags) || !Array.isArray(marks)) continue
@@ -471,8 +482,8 @@ function instructions(archive, text, structured, guidance) {
       return chat + evidence
         + (notes.length ? '本轮按引号外句末分句，有些地方要留意（线索可能不准，回原文核实）' + notes.join('；') + '。' : '')
         + '读这一条时先放下上轮的故事。对方现在最想让你听见什么？有时是玩笑里忽然露出的真事，有时是想听你自己。顺着这一刻回应。'
-        + '只输出 JSON {"voice":"","continuation":""}。voice 只放你脱口而出的第一句。如果是感受或立场，让“我”当主语，直接说完就收住。不要写场景、评价别人、长比喻或逗号后的解释。若更想提问就直接问，别把猜测藏在问句里。'
-        + '具体在意什么、为什么这么选，或想跟对方说的话，留给 continuation。把它写成独立的一句话，也可以留空。别替人解释心情。每个意思说完用句末标点。别替对方续写。'
+        + '只输出 JSON {"voice":"","continuation":""}。voice 是你此刻真正想对朋友说的一句话。可以讲自己的偏爱和缘由，可以直接问。先让人听见你的声音，不用开头复述，不替对方解释。'
+        + '如果还有话，continuation 用独立的句子接着说，也可以留空。说你为什么在意时，从自己的感受或对方确实做的那一步出发。每个意思说完用句末标点。'
         + '心里核对每个前提，连问句里的也算。谁做、给谁、何时、多少、是否只在某种条件下、做到哪一步、谁说的？删掉所有猜测后再开口。'
     }
     return chat + evidence
