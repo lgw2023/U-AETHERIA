@@ -69,3 +69,18 @@ class TurnSourcesTests(unittest.TestCase):
         self.assertNotEqual(a.sources.revision, b.sources.revision)
         self.assertIsNone(b.sources.bind('你拿到了另一张票'))
         self.assertNotIn('车票', str(a.guidance()))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS lexical tagging')
+    def test_cross_turn_reaction_survives_without_adopting_the_image_as_fact(self):
+        q = '我今天在医院听到这话可能就不哭了。'
+        prior = '冰箱在等你开门。'
+        opening = '那句话从冰箱挪到医院，分量就完全不一样了，我听着心里发沉。'
+        question = '你在病房里的时候也这么想吗？'
+        def answer(previous, tail):
+            ar = dict(turns=[dict(entries=[dict(role='user', text='继续。'),
+                                           dict(role='assistant', text=previous)])])
+            return plan_review(q, ar).apply(json.dumps(dict(voice=opening, continuation=tail)))
+        self.assertEqual(answer(prior, question), '我听着心里发沉。')
+        for invalid in ('如果这是真的。', '我收回。', '才怪。'):
+            self.assertNotIn('心里发沉', answer(prior, invalid))
+        self.assertNotIn('心里发沉', answer('嗯。', question))

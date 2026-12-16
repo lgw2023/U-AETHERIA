@@ -1031,9 +1031,24 @@ class SharingReview:
         result = self._project_legacy(draft)
         if not sources or not result.spoken or len(result.spoken) > 300:
             return result
-        if (not result.spoken.startswith(result.text) or self._reversal(result.spoken)
+        if ((result.text != '嗯。' and not result.spoken.startswith(result.text)) or self._reversal(result.spoken)
                 or not outside_quotes(result.spoken) or _STORAGE.search(result.spoken)):
             return result
+        # A change of topic can be the stimulus for a complete reaction.
+        # Never certify the imagined bridge, the discarded follow-up or a
+        # dependent reply on that basis. Recheck the surviving predicate
+        # in isolation, including polarity and operator attachment.
+        if result.text == '嗯。':
+            first = next(discourse(result.spoken), '')
+            tail = result.spoken[len(first):]
+            if (first and self._separable(first, '') and not _NEG.match(first)
+                    and all(not _QUALIFIER.search(outside_quotes(s).rstrip('？?吗呢'))
+                            and not _unsafe_frame(s) and not _NEG.match(s)
+                            and s.endswith(('。', '！', '!', '？', '?', '；', ';'))
+                            for s in discourse(tail))
+                    and (emotion := sources.reaction(first))
+                    and self._separable(emotion, '') and not _NEG.search(emotion)):
+                return Projection(emotion, result.spoken)
         # A tail can inherit a referent, not evidence for a new event.
         # Check whole assertions even when the narrative reviewer accepted
         # both fields. No prefix survives a change in governing scope.

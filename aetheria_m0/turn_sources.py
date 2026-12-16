@@ -121,3 +121,30 @@ class TurnSources:
                 continue
             return False
         return True
+
+    def reaction(self, line):
+        """Look for a self-contained affect, never a leading fragment.
+        Two distinct noun links can ground attention across speakers,
+        not the relation imagined between them. Emit only the affect.
+        """
+        if outside_quotes(line) != line or not line.endswith(('。', '！', '!')):
+            return ''
+        *topics, effect = _clauses(line[:-1])
+        state = Experience.resolve(effect)
+        if not state or not state.inner or not state.closed():
+            return ''
+        if not topics:
+            return line
+        if any(set(topic).intersection('我你他她') or _FRAME.search(topic) for topic in topics):
+            return ''
+        origins = set()
+        for topic in topics:
+            for term, tag in words(topic):
+                if tag != b'Noun' or len(term) < 2:
+                    continue
+                matches = [s for s in self.sources if term in s.text]
+                if len(matches) == 1 and matches[0].text.count(term) == 1:
+                    origins.add(matches[0].origin)
+        if origins == {'current', 'assistant'}:
+            return effect + line[-1]
+        return ''
