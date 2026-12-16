@@ -14,7 +14,7 @@ from .response_units import _clauses, Exchange, Experience, reading_object
 from .meaning import _FRAME
 from .speech import outside_quotes
 from .utterance import Projection
-from .wording_review import _QUOTED, _ACK, _UNCERTAIN
+from .wording_review import _QUOTED, _ACK, _UNCERTAIN, _REPORT
 
 
 def assertions(lines):
@@ -31,6 +31,7 @@ def assertions(lines):
 class Relations:
     addressed: tuple
     delivered: tuple
+    wording: tuple
     quotes: tuple
     current: str
     temporal: tuple
@@ -64,13 +65,21 @@ class Relations:
                                         for r in turn['entries'] if r['role'] == 'user'))
         thin = '你' in text and any(r['role'] == 'assistant' and (_ACK.fullmatch(r['text'])
                    or _UNCERTAIN.fullmatch(r['text'].removeprefix('我').rstrip('。'))) for r in recent)
-        if not (has_recipient(text) or thin or transfers or distributed or restrictions or sources or temporal
+        # Earlier reports can be disputed indirectly, even when the
+        # speaker did not repeat the words in the challenge.
+        from .fact_review import _QUERY
+        dispute = recent and '你' in text and _QUERY.search(text) and any(
+            '我' in c and c.endswith('的') for c in _clauses(text))
+        feeling_query = any(queried_states(text))
+        if not (dispute or feeling_query or has_recipient(text) or thin or transfers or distributed or restrictions or sources or temporal
                 or report or addressed or ('我' in text and '知道' in text)
                 or any(r['role'] == 'user' and '你说的' in r['text'] for r in rows)):
             return
-        delivered = tuple(s for r in rows if r['role'] == 'assistant'
-                          for s in discourse(r['text']) if not _FRAME.search(outside_quotes(s)))
-        return cls(addressed, delivered, sources.citations if sources else tuple(sayings(text)), text, temporal, sources,
+        # A question is a receipt for having used those words, never
+        # a receipt for the event it asks about.
+        wording = tuple(s for r in rows if r['role'] == 'assistant' for s in discourse(r['text']))
+        delivered = tuple(s for s in wording if not _FRAME.search(outside_quotes(s)))
+        return cls(addressed, delivered, wording, sources.citations if sources else tuple(sayings(text)), text, temporal, sources,
                    restrictions, distributed, transfers)
 
     def unsupported(self, line):
@@ -99,6 +108,12 @@ class Relations:
                         owner == s.speaker and s.contains(span[0][1:-1]) for s in self.quotes):
                     return True
             before = line[:span.start()]
+            # Corrections are themselves reports. A quoted error can
+            # precede or follow the predicate taking responsibility for
+            # it. Do not let the listener supply the assistant's words.
+            if owns_literal(before, line[span.end():]):
+                if not any(span[span.lastindex] in turn for turn in self.wording):
+                    return True
             if before.endswith(('保留','留着')) and not Exchange(self.current, '').contains(span[0][1:-1]):
                 return True
             if before.endswith('说过的') and not any(
@@ -115,6 +130,8 @@ class Relations:
         for line in discourse(result.text):
             # Unstructured answers can also presuppose the delivery
             # of something only requested, intended or asked about.
+            if '也' in line and (echo := perspective_predicate(line)) and echo in queried_states(self.current):
+                return Projection('我不确定。', result.spoken)
             if has_recipient(self.current) and relative_claim(line, self.current):
                 return Projection('我不确定。', result.spoken)
             for event in self.transfers:
@@ -626,6 +643,68 @@ class Relative:
         return ('full' if scope == self.modifier and not self.adjunct
                 and self.actor == '我' and not self.origin.limits
                 and re.fullmatch(CLASSIFIER, obj[1]) else 'topic')
+
+
+def owns_literal(before, after):
+    *_, lead = _clauses(before)
+    report = _REPORT.search(lead)
+    if report and report.end() == len(lead) and report[0].startswith('说成'):
+        prefix = lead[:report.start()]
+        return (prefix.startswith('我') and not _FRAME.search(prefix)
+                and not UNCERTAIN.search(prefix))
+    # A focused subject in the retrospective 是…的 construction must
+    # own the whole predicate. A topic or intention alone is insufficient.
+    if not after.startswith('是我'):
+        return False
+    predicate = next(_clauses(after)).rstrip('。！!；;')
+    verb = predicate[2:-1].removeprefix('自己')
+    return predicate.endswith('的') and bool(verb) and verb.isalpha() and not UNCERTAIN.search(verb)
+
+
+def queried_states(text):
+    if '?' not in text and '？' not in text:
+        return
+    for line in discourse(text):
+        if line.endswith(('?', '？')):
+            clause = line[:-1].removesuffix('吗')
+            state = Experience.resolve(clause)
+            if state and state.predicate and (state.closed() or clause.startswith(('我有点', '我有些'))):
+                yield state.predicate
+
+
+def perspective_predicate(line):
+    """Verify the two sides of a role substitution as a single act.
+    It cannot license facts about the other person or a second reaction.
+    """
+    if not line.endswith('。') or outside_quotes(line) != line:
+        return False
+    pieces = tuple(_clauses(line[:-1]))
+    if len(pieces) != 2 or pieces[0] != '我要是你':
+        return False
+    degree, also, predicate = pieces[1].partition('也')
+    if degree not in ('', '这会儿', '现在') or not also or not predicate.startswith(('得', '会')):
+        return False
+    state = predicate[1:]
+    if not state.isalpha() or len(state) < 2 or UNCERTAIN.search(state):
+        return False
+    return state
+
+
+def shared_perspective(line, sources):
+    state = perspective_predicate(line)
+    if not state:
+        return False
+    matches = []
+    for source in sources:
+        if source.origin != 'current' or source.limits or _FRAME.search(source.text):
+            continue
+        utterance = source.text.rstrip('。！!')
+        experience = Experience.resolve(utterance)
+        if (experience and not experience.beneficiary and experience.predicate == state
+                and (experience.closed() or utterance in ('我有点'+state, '我有些'+state))
+                and not set(state).intersection('我你他她')):
+            matches.append(source)
+    return len(matches) == 1
 
 
 def has_recipient(text):

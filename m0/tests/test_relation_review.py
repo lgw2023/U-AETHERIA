@@ -182,3 +182,30 @@ class RelativeTests(unittest.TestCase):
                       '那姑娘在等车。','那姑娘等她朋友。小张说'):
             q='我今天到了。'+prior+'她又跟我要了双手套。'
             self.assertNotIn('发紧', deliver(q, packet(a)))
+
+
+class ContinuityTests(unittest.TestCase):
+    def test_reports_on_either_side_of_a_quote_require_an_assistant_witness(self):
+        q = '这明明是我刻的，你也刻了？'
+        for past, gloss in [('我刻完了。', '我刻完'), ('我选了左边。', '左边')]:
+            for response in (f'我给说成了“{gloss}”。', f'那句“{gloss}”是我自己添的。'):
+                for prior in ('嗯。', '我不确定。', '我还在听。'):
+                    self.assertNotIn(gloss, deliver(q, response, ('印章', prior)))
+                self.assertEqual(deliver(q, response, ('印章', past)), response)
+
+    def test_alleged_gloss_does_not_attest_itself_one_turn_later(self):
+        turns = [('俩人各买了一本。', '我不确定。'), ('你说同一本？', '我不确定当时的原话。')]
+        reply = '“同一本”是我自己添的，你们一人一本。'
+        self.assertNotIn('同一本', deliver('一本大，一本小。你猜猜谁买的？', reply, *turns))
+        self.assertEqual(deliver('怎么讲？', '“同一本”是你说的。', *turns), '“同一本”是你说的。')
+
+    def test_perspective_must_keep_subject_scope_and_explicitly_shared_predicate(self):
+        first = '我要是你，这会儿也得窝火。'
+        rest = '你从小就没等到过他。'
+        q = '我今天白等了半天。他刚说已经走了。我有点窝火。'
+        self.assertEqual(deliver(q, packet(first, rest)), first)
+        for tail in ('才怪。', '我收回。', '如果你还没出发。', '这句是反话。'):
+            self.assertNotIn(first, deliver(q, packet(first, tail)))
+        for state in ('他有点窝火。', '我不窝火。', '我有点窝火吗？', '他说“我有点窝火”。'):
+            altered = q.replace('我有点窝火。', state)
+            self.assertNotIn(first, deliver(altered, first + rest))

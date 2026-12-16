@@ -1059,6 +1059,26 @@ class SharingReview:
             return Projection(stance+'。', speech)
 
     def project(self, draft, sources=None):
+        result = self._review(draft, sources)
+        # A conditional can belong entirely to the first act. Verify
+        # both roles before separating it from a rejected subsequent
+        # claim. Never promote an unreviewed predicate or a bare protasis.
+        if (result.text != '嗯。' or not sources or sources.roles.corrected
+                or not result.spoken or len(result.spoken) > 300
+                or self._reversal(result.spoken) or _STORAGE.search(result.spoken)
+                or set(result.spoken).intersection('{}[]`')):
+            return result
+        from .relation_review import shared_perspective
+        first = next(discourse(result.spoken), '')
+        tail = result.spoken[len(first):]
+        if (tail and shared_perspective(first, sources.sources)
+                and self._closed_scope(first.replace(',', '，').partition('，')[2], tail)
+                and self._project_legacy(first).text == first
+                and self._review(first, sources).text == first):
+            return Projection(first, result.spoken)
+        return result
+
+    def _review(self, draft, sources):
         if sources and (result := self._bound_acts(draft, sources)):
             return result
         result = self._project_legacy(draft)
@@ -1095,7 +1115,9 @@ class SharingReview:
         if result.text == '嗯。':
             first = next(discourse(result.spoken), '')
             tail = result.spoken[len(first):]
-            from .relation_review import attention, evaluation, editorial_choice, relative_reaction
+            from .relation_review import (
+                attention, evaluation, editorial_choice, relative_reaction,
+            )
             if (not sources.roles.corrected and first and self._closed_scope(first, tail)
                     and (feeling := relative_reaction(first, sources.relatives))):
                 # Only an independent reaction can survive a weaker
