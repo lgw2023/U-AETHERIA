@@ -1,3 +1,4 @@
+import {unpack,validatePackage} from './avatar.mjs';
 import {SurfaceRig,neutral} from './actors/surface.mjs';
 import {TurnWalker} from './shared-turn.mjs';
 import {solve} from './actors/motion.mjs';
@@ -7,7 +8,12 @@ import {signals,bind} from './actors/shared-response.mjs';
 import {leftRig,sideRig} from './actors/views.mjs';
 
 const $=id=>document.getElementById(id);
-const test=location.hash==='#test';
+const offline=document.documentElement.hasAttribute('data-player');
+const native=offline&&window.webkit?.messageHandlers?.preview;
+const test=location.hash==='#test'||!!window.verifyHost;
+let interaction={touch:['front','left'],wave:['front'],hitAlpha:128,resumeWalk:true};
+const single=()=>offline&&$('pair').classList.contains('solo');
+const notify=event=>{if(native)native.postMessage(event)};
 const query=new URLSearchParams(location.search);
 const key=query.get('model'),revision=query.get('revision');
 const views=[];
@@ -48,7 +54,7 @@ function look(x){
  }
 }
 function wave(){
- if(actor.turn||actor.pose.facing!=='front')return;
+ if(actor.turn||!interaction.wave.includes(actor.pose.facing))return;
  overlay.greet();
 }
 function fadeLayers(){
@@ -147,12 +153,12 @@ function clearTouch(){
 }
 function touch(x,y){
  const p=actor.pose;
- if(p.turn||!charts[p.facing]){
+ if(p.turn||!interaction.touch.includes(p.facing)||!charts[p.facing]){
    notice='该视图未绑定轻触';return;
  }
  notice='';
  const previous=pending;
- pending=previous??(actor.active&&goal?[...goal]:null);
+ pending=previous??(interaction.resumeWalk&&actor.active&&goal?[...goal]:null);
  if(actor.active){
    serial++;actor.stop(serial);
  }
@@ -220,7 +226,8 @@ function person(p,{rig,leftDraw,bank,ink,ctx,paint,stage}){
    if(lastPalm)lastPalm.matrix=rig.arms.bones.L.palm;
    ink.drawImage(stage,sx-275.75,sy-661,543,724);
  }
- ctx.drawImage(sky,0,0);
+ if(single())ctx.clearRect(0,0,1020,776);
+ else ctx.drawImage(sky,0,0);
  if(goal){
    ctx.strokeStyle='#764c87';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(...goal,35,12,0,0,Math.PI*2);ctx.stroke();
    star(ctx,...goal,12,'#764c87');
@@ -245,15 +252,19 @@ const support=p=>p.feet.every(f=>!f.lift)?'双脚支撑':p.feet[0].lift?'右脚�
 const running=()=>scripted||overlay.running||response.active||release||actor.active;
 function render(){
  const p=actor.pose,shown=visiblePose(p);
- for(const view of views)person(shown,view);
+ for(const view of views){
+  if(single()&&view.ctx.canvas.id==='before')continue;
+  person(shown,view);
+ }
  $('status').textContent=(paused?'暂停 · ':'')+status(p);
  $('support').textContent=support(shown);
  $('direction').textContent=p.turn?.side==='left'?'左侧端点切换':p.turn?'右转画键 '+p.turn.frame+' / 42':
    {front:'正面',right:'右侧',left:'左侧'}[p.facing];
  $('feedback').textContent=notice||(response.active?(pending?'轻触回应中 · 稍后续走':'轻触回应中'):
-   p.turn||p.facing==='right'?'此视角仅支持移动与转向':lastPalm?'招手 · 抬手 '+Math.round(lastPalm.amount*100)+'%':'点角色轻触，点空地行走');
- $('wave').disabled=!!p.turn||p.facing!=='front';
- $('touch').disabled=$('look').disabled=!!p.turn||!charts[p.facing]?.overlay;
+   p.turn||!interaction.touch.includes(p.facing)?'此视角未绑定轻触':lastPalm?'招手 · 抬手 '+Math.round(lastPalm.amount*100)+'%':'点角色轻触，点空地行走');
+ $('wave').disabled=!!p.turn||!interaction.wave.includes(p.facing);
+ $('touch').disabled=!!p.turn||!interaction.touch.includes(p.facing);
+ $('look').disabled=!!p.turn||!charts[p.facing]?.overlay;
  $('pause').textContent=paused?'继续':'暂停';
  $('frame').textContent='F '+String(tick).padStart(3,'0');
  $('cue').textContent=scripted?(recital?'招手与注视':tour?'触碰与续走':'行走与转身'):action;
@@ -272,7 +283,7 @@ function setup(){
   c.onclick=e=>input(()=>{
     const rect=c.getBoundingClientRect();
     const x=(e.clientX-rect.left)*c.width/rect.width,y=(e.clientY-rect.top)*c.height/rect.height;
-    if(ink.getImageData(Math.floor(x),Math.floor(y),1,1).data[3]>=128)touch(x,y);
+    if(ink.getImageData(Math.floor(x),Math.floor(y),1,1).data[3]>=interaction.hitAlpha)touch(x,y);
     else move(x,y);
   });
   c.onkeydown=e=>{
@@ -294,7 +305,12 @@ function setup(){
  };
  $('compare').onclick=()=>{
   const solo=$('pair').classList.toggle('solo');
-  $('compare').textContent=solo?'双屏对照':'仅看修改版';
+  $('compare').textContent=solo?'双屏对照':offline?'桌宠模式':'仅看修改版';
+  if(offline){
+   document.body.classList.toggle('compact',solo);
+   notify({kind:'layout',solo});
+   render();
+  }
  };
  $('versions').onchange=()=>{
   const url=new URL(location.href);
@@ -344,11 +360,15 @@ async function load(){
  const variant=await get(endpoint+revision);
  if(variant.revision!==revision||variant.base!==info.base)throw Error('版本校验失败');
  $('loading').textContent='正在准备行走与转身画面…';
- const source=await get(endpoint+'rig');
+ $('package').href=endpoint+revision+'.avatar';
+ $('package').hidden=false;
+ await mount(await get(endpoint+'rig'),variant);
+ $('edit').href=back+'&part='+encodeURIComponent(variant.selected);
+}
+async function mount(source,variant){
  ({charts,link,tracks:binding}=source);
  $('title').textContent=variant.name;
  $('parts').textContent=Object.keys(variant.textures).join(' · ');
- $('edit').href=back+'&part='+encodeURIComponent(variant.selected);
  sideDraw=await sideRig(source.right);
  const bank={};
  for(const [route,urls] of Object.entries(source.bank))bank[route]=await Promise.all(urls.map(image));
@@ -367,4 +387,46 @@ async function load(){
  setup();
  $('loading').hidden=true;
 }
-load().catch(error=>{$('loading').textContent=error.message;console.error(error)});
+
+function failed(error){
+ $('loading').hidden=false;
+ $('loading').textContent=error.message||'载入失败';
+ notify({kind:'failed',reason:$('loading').textContent});
+}
+async function openPlayer(data){
+ const {rig,variant}=validatePackage(data);
+ interaction=data.interaction;
+ $('loading').textContent='正在准备模型与动作…';
+ if(native){
+  $('pair').classList.add('solo');
+  document.body.classList.add('compact');
+ }
+ $('compare').textContent=single()?'双屏对照':'桌宠模式';
+ await mount(rig,variant);
+ $('pair').dataset.revision=variant.revision;
+ $('identity').textContent=variant.name+' · '+variant.revision.slice(0,7);
+ notify({kind:'ready',revision:variant.revision,name:variant.name});
+}
+if(!offline)load().catch(failed);
+else if(native){
+ // Only the signed host supplies text chunks, after checking the file hash.
+ const chunks=[];
+ window.acceptChunk=(chunk,final)=>{
+  chunks.push(chunk);
+  if(final){
+   const text=chunks.join('');chunks.length=0;
+   try{openPlayer(JSON.parse(text)).catch(failed)}catch(error){failed(error)}
+  }
+ };
+ $('open').onclick=()=>notify({kind:'open'});
+ notify({kind:'request'});
+}else{
+ $('open').onclick=()=>views.length?location.reload():$('file').click();
+ $('file').onchange=async()=>{
+  const file=$('file').files[0];if(!file)return;
+  $('file').value='';$('open').disabled=true;
+  try{
+   await openPlayer(await unpack(file));$('open').textContent='重新加载';
+  }catch(error){failed(error)}finally{$('open').disabled=false}
+ };
+}

@@ -46,6 +46,9 @@ function lock(on){
     const missing=Object.keys(current.patches).filter(id=>!stageInfo.slots.includes(id));
     $('perform').hidden=$('stageHint').hidden=false;
     $('perform').disabled=!count()||missing.length>0;
+    $('exportAvatar').hidden=false;
+    $('exportAvatar').disabled=!active||missing.length>0;
+    $('exportAvatar').title=active?'导出已保存版本':'请先保存版本';
     $('perform').textContent=active||!count()?'进入动作舞台':'保存并上台';
     $('stageHint').textContent=missing.length?'动作包未绑定 '+missing.join('、'):
       count()?'动作舞台将对照原版和已保存的修改。':'选择已保存版本，或替换已绑定部件后上台。';
@@ -288,6 +291,12 @@ async function saveVersion(){
   report('已保存 '+data.name+' · '+active.slice(0,8));
 }
 $('save').onclick=()=>run(saveVersion);
+$('exportAvatar').onclick=()=>run(async()=>{
+  const response=await fetch('/stage-data/'+key+'/'+active+'.avatar');
+  if(!response.ok)throw Error('无法导出桌宠包，请检查动作绑定');
+  download(await response.blob(),'Avatar-'+active.slice(0,12)+'.avatar');
+  report('已导出桌宠包 · '+active.slice(0,8));
+});
 $('perform').onclick=()=>run(async()=>{
   if(!active)await saveVersion();
   stop();

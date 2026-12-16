@@ -9,7 +9,7 @@ from zipfile import BadZipFile, ZipFile
 
 from PIL import Image
 
-from . import model_edit
+from . import avatar, model_edit
 from .action_stage import ActionStage
 from .panel_preview import preview
 from .compiler import compile_recipe
@@ -40,7 +40,7 @@ STATIC = {
 }
 
 
-for module in ("stage", "shared-motion", "attention", "shared-gait", "shared-turn",
+for module in ("stage", "avatar", "shared-motion", "attention", "shared-gait", "shared-turn",
                "actors/surface", "actors/eyelid", "actors/brows", "actors/mouth", "actors/motion",
                "actors/sway", "actors/gait", "actors/views", "actors/blend", "actors/shared-response"):
     STATIC["/" + module + ".mjs"] = (module + ".mjs", "text/javascript; charset=utf-8")
@@ -68,8 +68,10 @@ class Workshop(BaseHTTPRequestHandler):
         self.panels = panels
         super().__init__(*args, **kwargs)
 
-    def send_data(self, data, content_type="application/json; charset=utf-8", status=200):
+    def send_data(self, data, content_type="application/json; charset=utf-8", status=200, filename=None):
         self.send_response(status)
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -104,6 +106,11 @@ class Workshop(BaseHTTPRequestHandler):
                 _, _, model, key = path.split("/")
                 if model != self.stage.base[:24]:
                     raise ValueError("动作包不属于此模型")
+                if key.endswith(".avatar"):
+                    revision = key[:-7]
+                    payload = avatar.export(self.stage, self.versions, revision)
+                    self.send_data(payload, "application/octet-stream", filename=f"Avatar-{revision[:12]}.avatar")
+                    return
                 result = self.stage.rig if key == "rig" else self.stage.variant(self.versions, key)
                 self.send_data(json_bytes(result))
             except (OSError, ValueError, KeyError, TypeError, IndexError):

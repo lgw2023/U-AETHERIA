@@ -148,3 +148,29 @@ report = audit(reference, result, required=required, openings=openings)
 * `rig` 提供前视模型 model、profile、link，左右步态材质 left 和 right，转向画键 bank、支撑 tracks 和互动 charts。当前 web/actors 适配器使用 C03 的坐标、裁片和动作约定。未配套的角色需要独立适配。
 * `maps` 按 left、outN 或 inN 记录可见材质与正面部件的对应。每部件为 Base64 小端 uint32 索引对，依次为目标图像、原裁片的行优先像素序号。仅传递这些位置的 RGB 差量，原透明度不变。未映射处沿用该视角原图。侧面配色无法传递任意图案与新增几何。
 * 配置和演示角色素材保留在本机。动作包通过命令行加载，HTTP 接口只接受模型与版本标识。舞台需要 WebGL2。
+
+## 导出桌宠包与独立预览
+
+载入已绑定的模型并保存修改，点击模型编辑器或动作舞台的「导出桌宠包」。每个 .avatar 文件包含一份已保存的版本、原版对照、绑定和互动配置。宿主不需要工坊、版本目录或网络。要进一步编辑，仍需保留工坊原始模型和版本 JSON。
+
+命令行也能导出相同的文件。--revision 为完整的 64 位版本摘要，--out 指向新文件。--interaction 可省略。
+
+```sh
+python -m studio pack-avatar recipe.json --stage model.json --versions versions \
+  --revision "$revision" --interaction interaction.json --out preview.avatar
+bash adapters/preview/build.sh "Avatar Preview.app" preview.avatar
+```
+
+在 macOS 上使用已安装的 Python、Clang、AppKit 和 WebKit 构建本机预览。应用内置指定的初始角色包。双击应用打开透明浮窗，通过标题栏拖动或关闭。点「打开桌宠包」载入新包，点「双屏对照」同步检查原始与修改版。点空地走动或轻触角色。应用只访问随附的播放器和指定的角色文件，不需要读取桌面。可用 `python3 adapters/preview/player.py player.html` 生成独立离线对照页，在支持 WebGL2 的浏览器中打开并选择角色包。
+
+### 播放格式 1
+
+第一行 AVATAR-STUDIO/1，第二行是正文 SHA-256 小写十六进制摘要，均以 LF 结尾。余下内容是 UTF-8 JSON，整个文件最大 96 MiB。摘要供完整性检查，不能证明作者身份。使用来源可信的本机文件。包内仅提供数据，程序代码随播放器分发。
+
+* adapter 为 c03-stage-v1，fps 为 30。base 和 revision 必须与 variant 的模型和版本摘要一致。
+* rig 提供正面模型、裁片纹理、两个方向的行走与转身资料、局部保护及身体动作映射。variant 存放完成配准的替换纹理和各视角变化。播放器支持上一节的 C03 标定范围。
+* interaction 的默认值为 `{"touch":["front","left"],"wave":["front"],"hitAlpha":128,"resumeWalk":true}`。视角列表可缩小，不能越过适配器已绑定的范围。hitAlpha 为 1–255 的整数。resumeWalk 决定触碰回应结束后是否恢复旧目标。
+
+### 本机验收
+
+在新的输出目录执行应用的可执行文件。`--verify` 在应用自己的 WebKit 内容中检查姿态、覆盖、双屏与透明模式，写出 JSON 和视图快照。可追加 `--reject <损坏文件> --swap <另一版本>` 检查拒绝损坏包和替换。`--live-check` 使用正常显示时钟测试互动，自动关闭。测试均不读取其他应用或屏幕。仅在本机临时签名运行，未做发行签名、公证或长期常驻验收。

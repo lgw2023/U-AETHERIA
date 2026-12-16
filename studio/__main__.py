@@ -21,6 +21,13 @@ def main():
             sub.add_argument("--out", type=Path, required=True)
     inspect = commands.add_parser("inventory")
     inspect.add_argument("input", type=Path)
+    package = commands.add_parser("pack-avatar", help="export a saved revision for offline playback")
+    package.add_argument("recipe", type=Path)
+    package.add_argument("--stage", type=Path, required=True)
+    package.add_argument("--versions", type=Path, required=True)
+    package.add_argument("--revision", required=True)
+    package.add_argument("--interaction", type=Path)
+    package.add_argument("--out", type=Path, required=True)
     serve = commands.add_parser("serve")
     serve.add_argument("--stage", type=Path, help="registered local action package")
     serve.add_argument("--versions", type=Path, help="local model edit revisions")
@@ -42,6 +49,9 @@ def main():
             sys.stdout.buffer.write(json_bytes(compare(args.model, args.out)))
         elif args.command == "inventory":
             sys.stdout.buffer.write(json_bytes(inventory(args.input)))
+        elif args.command == "pack-avatar":
+            from .avatar import build
+            sys.stdout.buffer.write(json_bytes(build(args)))
         elif args.command == "serve":
             from .server import run
             run(args.port, args.catalog, args.registration, args.versions, args.stage)
