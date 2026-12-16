@@ -1,6 +1,6 @@
-# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移）
+# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移 + D03/D04 合成导出导入与空间回收）
 
-本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练。
+本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收。
 
 ## D 线六方向本线状态
 
@@ -10,8 +10,8 @@
 | 迁移 | 仓库实际 `aetheria_m0/migrations/001..025.sql` 与 `Store.migrate` 的单步事务/外键检查/版本语义（仅作参考，未运行 Store） | D02 固定 SHA-256 清单、v23→25 与 v24→25 隔离演练、v25 幂等、未来/错版/不兼容拒绝、SQL 失败回滚、确定性中断与重试 | 仅覆盖 SQL 迁移层；未运行 Host/Core 或业务初始化，不支持 v1..v22 升级，不激活生产、不原地升级 |
 | 备份 | migration policy 要求一致性备份；SQLite 在线备份 API | D01 可验证在线备份/摘要/元数据/WAL/并发忙锁/发布后中断；D02 旧版备份含 fixture、SQL 清单、旧快照与水位元数据并原子发布 | 未做生产备份调度、保留轮转、增量/压缩/加密/远程复制 |
 | 恢复 | migration policy 要求保留快照直到恢复验证通过 | D01 隔离恢复、拒绝覆盖原库/已有目标/别名/链接/sidecar；D02 验证备份后独立恢复旧版、失败后恢复与重试 | 未做生产自动回滚、跨设备恢复或大规模恢复演练 |
-| 导入导出 | 仓库有数据模型/同步/生命周期等设计文档；本线未据此验证导入导出实现 | D01/D02 仅内部合成库与 JSON 报告，不提供外部数据导入导出 | 未做 CSV/JSON 导入导出、quarantine 导出、设备同步包导入导出 |
-| 存储优化 | 仓库有 retention/lifecycle 等文档与既有索引设计 | 本线暂无 VACUUM、归档、索引重建或压缩证据 | 未做存储优化、清理作业、FTS/索引重建、空间回收 |
+| 导入导出 | `docs/specifications/portable-export.md`（Proposed，正式格式/类别待产品确认）、`data-lifecycle.md`、`retention-policy.md` | D03 严格测试格式包：固定目录/JSON/JSONL、字段/类别白名单、预览不泄露内容、排除凭据/授权状态/已删除/受限/跨作用域数据、校验摘要与墓碑水位、以当前已验证源库同作用域删除状态为独立基准拒绝旧包回放/水位回退/漏墓碑/回退墓碑/复活已删 ID、严格拒绝重复 JSON 键与布尔冒充整数、暂存事务导入全新隔离库后才不覆盖发布；拒绝错版/篡改/缺件/链接/多余字段/重复/跨域并验证失败/中断清理 | 未实现正式 portable-export 格式或兼容承诺、ZIP/资源文件/加密、用户可选类别 UI、身份合并/重映射、设备同步包、quarantine 导出；未把 Proposed 擅定为正式策略 |
+| 存储优化 | `data-lifecycle.md`/`retention-policy.md` 的派生数据/资源边界；SQLite `VACUUM INTO` | D04 在共享合成库副本上只删除可丢弃 `disposable_fill` 行，空间预检后 `VACUUM INTO` 新副本，实测记录前后文件字节/page_count/freelist_count，校验结构/索引/逻辑记录/关系/墓碑/完整性/外键及源不变，失败/中断不发布 | 未做生产清理、保留期决策、自动 VACUUM/归档/压缩、FTS/索引重建、性能基准；填充样例的回收指标不外推生产承诺 |
 
 ## 安全边界
 
@@ -21,6 +21,7 @@
 - **恢复目标隔离**：恢复目标只能是当前工作区 `restore/` 的直接子文件；拒绝覆盖原库、已有目标、路径别名、符号链接、硬链接以及 `-wal`/`-shm`/`-journal` 残留。
 - **工作区变更串行化**：同一工作区的备份、恢复、暂存清理和工作区清理通过根目录 `.lock` 上的非阻塞独占 `flock` 串行化；活跃操作期间其他进程立即收到 `WorkspaceBusyError`，不会清理或覆盖活跃暂存。
 - **D02 隔离迁移边界**：工作区固定创建在 `spikes/data-integrity/.runtime/mig-*`；CLI 同样无路径参数。只把仓库实际 SQL `001..025` 执行到新建临时合成库，合成样例与期望值由本工具生成；不运行 Host/Core/业务服务，不改仓库 SQL 或应用 schema；只把通过完整校验的隔离副本发布到工作区 `targets/`，旧版恢复只发布到 `restores/`。
+- **D03/D04 合成链路边界**：工作区固定创建在 `spikes/data-integrity/.runtime/life-*`；CLI 同样无路径参数。D03 包是 `test-only` 固定目录/JSON/JSONL 格式，`format_id` 明确带 `test-only`、`format_status=test-only-not-a-production-format`，不是 `uaetheria.portable-export` 正式包；导入只接受本工作区 `exports/`/`packages/` 内的合成包。D04 只在丢弃副本上删除合成 `disposable_fill` 行，不删除业务记录、不决定保留期、不修改源库。
 - 不搜索、不探测、不读取任何真实库、日用数据库或私有数据；测试只使用本工具生成的临时合成库。
 
 ## 文件清单
@@ -32,6 +33,8 @@
 | `migration_drill.py` | D02 隔离迁移演练：清单校验、合成旧版样例、预检、验证备份、按步事务迁移、旧版恢复、失败/中断恢复与测试入口 |
 | `migration_manifest.json` | 固定迁移编号 `001..025`、目标版本 25、支持起点 23/24 及每份实际 SQL 的 SHA-256 清单 |
 | `test_migration_drill.py` | 14 个 D02 专项测试（多起点端到端、幂等、版本/结构拒绝、清单漂移、空间/备份、SQL 回滚、确定性中断、损坏/篡改、水位回退、无覆盖、清理、CLI） |
+| `lifecycle_drill.py` | D03/D04 共用合成数据模型与工具：预览、导出包、严格校验、暂存事务导入、空间回收、验证与 JSON 演练/测试入口（复用 `migration_drill` 低层摘要/fsync/SQLite 只读辅助） |
+| `test_lifecycle_drill.py` | 16 个 D03/D04 专项测试（共享样例/预览、导出白名单/排除内容、隔离导入、包篡改/链接/字段/重复/跨域/水位/复活拒绝、自洽旧包回放/同最大水位漏墓碑/回退墓碑、重复 JSON 键/布尔冒充整数、导出失败/导入中断、无覆盖、D04 空间指标/记录保持/预检/失败/中断、清理、CLI） |
 | `README.md` | 本文档 |
 | `.gitignore` | 忽略 `.runtime/` 与 `__pycache__/` 等生成物 |
 
@@ -44,6 +47,8 @@ python3 -B spikes/data-integrity/integrity_drill.py drill
 python3 -B spikes/data-integrity/integrity_drill.py test
 python3 -B spikes/data-integrity/migration_drill.py drill
 python3 -B spikes/data-integrity/migration_drill.py test
+python3 -B spikes/data-integrity/lifecycle_drill.py drill
+python3 -B spikes/data-integrity/lifecycle_drill.py test
 ```
 
 也可直接运行测试文件（同样建议加 `-B`）：
@@ -61,10 +66,14 @@ PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/integrity
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/integrity_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/migration_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/migration_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/lifecycle_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/lifecycle_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/lifecycle_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/lifecycle_drill.py drill
 ```
 
 退出码：
@@ -255,6 +264,66 @@ D02 只覆盖 **SQL 迁移层**：读取仓库 `aetheria_m0/migrations/001..025.
 6. SQL 失败步骤回滚且可恢复旧版并重试；子进程确定性中断不发布目标，可识别暂存只在本工作区清理且重复清理幂等，源/备份不变。
 7. 原 D01 命令、18 个测试、11 个演练场景与来源安全边界保持不变；运行后无 `.runtime/`、`.runtime/mig-*`、`__pycache__` 或孤儿进程残留。
 
+## D03/D04 合成导出导入与副本空间回收
+
+### 共用合成模型与仅测试格式声明
+
+D03/D04 共用 `lifecycle_drill.py` 中的纯临时合成库、工作区、摘要/fsync/SQLite 只读辅助（复用 `migration_drill` 的低层工具）和同一份合成数据：`owners`、`characters`、`contacts`、`memories`、`tombstones`，以及明确不导出的 `sensitive_credentials`、`permission_grants` 和可丢弃填充 `disposable_fill`（450 行、约 700 字节/行，仅用于 D04 制造空闲页）。不引用应用 schema、不运行 Host/Core。
+
+**重要：D03 包是 test-only 格式，不是正式 portable-export 格式。** `format_id` 固定为 `u-aetheria.test-only.d03-fixture-export`，`format_status` 固定为 `test-only-not-a-production-format`，`format_version=1`；`docs/specifications/portable-export.md` 仍是 Proposed，本实现不据此确定正式格式、字段、类别或兼容承诺。校验器显式拒绝 `uaetheria.portable-export` ID 与测试格式之外的版本。
+
+合成样例包含可核对内容与排除哨兵：
+
+- 允许导出：`owner-alpha`/`char-alpha` 作用域下的 owner、character、active contact `contact-1`、2 条 ordinary/active memory（`mem-1`、`mem-2`）、2 条最小 tombstone（`mem-deleted` 水位 1700000000900、`contact-deleted` 水位 1700000000800）；
+- 必须排除：`sensitive_credentials` 凭据哨兵、`permission_grants` 授权状态哨兵、restricted memory 哨兵、status=deleted 的已删除内容哨兵、同 Owner 另一角色与其他 Owner 作用域哨兵、`disposable_fill` 填充。
+
+### D03 导出、校验与隔离导入
+
+固定测试包布局（仅 5 个类别/目录，禁止额外文件/目录）：
+
+```text
+manifest.json                      # 版本/作用域/类别/字段白名单/统计/大小/摘要/水位
+owner/owner.json
+characters/character.json
+data/contacts.jsonl
+data/memories.jsonl
+tombstones/tombstones.jsonl        # 仅最小标识/时间，不含已删除内容
+checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小校验
+```
+
+- **预览不泄露内容**：`preview_export()` 仅返回测试格式标识、作用域 ID、类别、计数、payload 大小、排除计数和墓碑水位，`contains_content=false`；测试断言 JSON 中不出现任何允许内容字符串，也不出现凭据/受限/已删除/跨作用域/授权哨兵。
+- **字段/类别白名单**：`ALLOWED_FIELDS` 固定每类允许字段；manifest 的 `allowed_fields` 必须与之一致，记录/JSONL 行出现多余或缺失字段直接拒绝。包中固定 5 个 payload 文件；源库的凭据、授权、受限/已删除记忆、其他作用域与 `disposable_fill` 表不在类别中，导出后全包扫描确认无排除哨兵。
+- **清单/摘要/水位**：`manifest.json` 含 `format_id/format_status/format_version/export_kind/export_id/created_at/owner_scope/character_ids/included_categories/excluded_categories/allowed_fields/counts/payload_size_bytes/files/payload_sha256/tombstone_watermark`。`files` 记录 5 个 payload 文件的大小和 SHA-256；`checksums/sha256sums.txt` 逐行对应；`payload_sha256` 是 checksums 文件的 SHA-256；`tombstone_watermark` 必须等于墓碑最大 `deleted_at`。
+- **严格校验**：`validate_package()` 拒绝格式错版/非测试格式 ID、清单多余字段、缺件/多件、payload 篡改、checksum/size 摘要不符、符号链接文件/包目录、硬链接别名、工作区外/非 `exports/` 或 `packages/` 路径、记录多余字段、重复主键/墓碑、跨 owner/character 作用域、墓碑水位回退或不一致，以及活跃记录与被墓碑标识同一实体（删除内容复活）。JSON/JSONL 解析使用严格重复键检测（`_strict_json_loads`，拒绝任意层级重复键）；所有整数字段/计数/摘要大小/水位使用 `_is_int` 排除 `True/False` 冒充 `1/0`。
+- **以本地可信源库删除状态为独立基准**：`validate_package()` 先通过 `_validate_source()` 验证当前工作区合成源库（来源/结构/完整性与水位），并读取同 `owner_scope`/`character_ids` 的当前墓碑映射作为基准。即使旧包自身清单、摘要、checksum 和 `tombstone_watermark` 完全自洽，也拒绝：包水位小于本地基准水位；漏掉任一本地当前墓碑；任一本地当前墓碑的 `deleted_at` 被回退（即使最大水位不变）；包内活跃 memory/contact 命中本地当前已删 ID（删除内容复活）。只拒绝，不把本地墓碑合并进导入库，不执行身份映射或正式保留策略决定。测试通过 `_simulate_source_deletion()` 仅更新合成源库与源水位，验证旧包回放被拒且源/旧包不变，再导出新包验证正常通过。
+- **暂存事务导入**：`import_package()` 先完整校验包并保护包与源；把数据写入当前工作区 `imports/.staging-import-*.partial` 的新 SQLite 库，在单个 `BEGIN IMMEDIATE` 事务中按 FK 顺序插入 owner/character/contacts/memories/tombstones 和 `import_meta`，提交前执行 `foreign_key_check`/`integrity_check`；只读复核导入库 schema/摘要/字段/关系/计数/水位/无排除哨兵后才用 `os.link` 不覆盖发布到 `imports/<name>.sqlite3`，删除暂存并再次复核。导入库只含测试导入 schema（`import_meta`、`owners`、`characters`、`contacts`、`memories`、`tombstones`）和无排除内容；已有目标/sidecar 拒绝覆盖；重复导入到独立新目标产生相同摘要，不产生重复记录。
+- **失败/中断**：`export_package()` 在暂存目录完整校验/摘要通过后 `os.rename` 原子发布，失败清理本次暂存，已有导出和源不变；`import_package()` 失败/中断不发布目标。子进程在导入发布前 `os._exit(95)` 的测试/演练验证目标不存在、仅当前工作区可识别 `.staging-import-*` 残留，由 `Workspace.cleanup_staging()` 清理且重复清理幂等，之后重试成功。
+- **JSON 演练关键结论**：`d03_rejections` 输出 `self_consistent_old_package_rejected`、`same_max_tombstone_omission_rejected`、`duplicate_json_keys_rejected`、`boolean_integers_rejected`、`new_package_after_source_deletion_ok`、`new_package_after_same_max_tombstone_ok`、`old_package_unchanged`、`no_rejected_import_published` 等布尔结论，并在 `rejected_cases` 列出对应拒绝项。
+
+### D04 副本空间回收
+
+- **只处理副本与可丢弃填充**：`optimize_storage()` 只读取合成源，复制到当前工作区 `work/.staging-optimize-*` 副本；在副本上仅执行 `DELETE FROM disposable_fill` 制造空闲页（不触碰任何业务/核心表，不决定保留期）。源库字节和目录快照前后不变。
+- **空间预检与拒绝覆盖**：预检可用空间（`2×源大小 + 1 MiB` 余量，可注入检查失败），不足抛 `StorageSpaceError` 且不产生暂存/目标；已有目标或 `-wal`/`-shm`/`-journal` sidecar 时拒绝且不改动。
+- **VACUUM INTO 与验证**：删除填充行后确认 work 副本 `freelist_count>0`，使用 `VACUUM INTO ?` 写入新暂存副本；验证 `integrity_check=ok`、`foreign_key_check` 为空、schema/索引指纹与源完全一致、除 `disposable_fill` 外所有核心表记录/关系/墓碑/水位逐行一致、填充表已空、`freelist_count=0`，且文件字节数和 `page_count` 均小于回收前。验证通过后 `os.link` 不覆盖发布到 `optimized/<name>.sqlite3` 并再次只读复核；失败或发布前中断清理暂存、不发布半成品。
+- **实测样例指标（仅本机当前合成样例，非生产承诺）**：`source_size_bytes=before_vacuum_size_bytes=450560`，`optimized_size_bytes=81920`，`reclaimed_bytes=368640`；`page_count` 110→20，`reclaimed_pages=90`，`freelist_count` 90→0；3 个索引、所有业务表/墓碑/关系与源一致。实际值以 `drill` JSON 输出为准。
+- **拒绝/中断**：空间不足、暂存副本损坏（`after_vacuum_hook`）、源库损坏、已有目标、子进程在发布前 `os._exit(94)` 均拒绝/不发布；中断后仅当前工作区可识别 `work/.staging-optimize-*` 被精准清理且重复清理幂等，已有优化目标/其他结果/源不变，重试成功。
+
+### D03/D04 限制与未验项
+
+- 仅测试格式和临时合成数据模型；不是 `uaetheria.portable-export` 正式实现，不支持 ZIP/资源文件/加密/签名、正式格式版本迁移、用户选择类别/预览 UI、身份映射/同名角色冲突合并、设备同步包或 quarantine 导出；不访问真实包或真实库。
+- D04 只用合成 `disposable_fill` 制造空洞并测量回收；不执行生产记录删除、不制定保留期、不自动运行 VACUUM/清理作业、不做 FTS/索引重建/归档压缩或大规模性能/并发测试；样例字节/页数指标不可外推为生产承诺。
+- 无持久化签名防护：摘要/清单/校验只能发现相对包内容的错误与篡改；能同时重写 payload、manifest、checksums 并保持语义自洽的恶意包不在签名防护范围。未验证断电/内核崩溃、磁盘满中途写入、Windows/网络文件系统。
+
+### D03/D04 验收标准
+
+1. 执行 `python3 -B spikes/data-integrity/lifecycle_drill.py drill` 退出码 `0`，`status="ok"`、`test_only_format=true`，5 个场景全部 `passed=true`，并输出真实的 D04 前后字节/页/freelist 指标。
+2. 执行 `python3 -B spikes/data-integrity/lifecycle_drill.py test` 退出码 `0`，16 个专项测试全部通过（`python3.12` 与默认 `python3` 均以 `-B -W error` 重复验证）。
+3. 预览、导出包和导入库均不泄露任何排除哨兵；导出包字段/类别严格在白名单内，摘要与墓碑水位可独立复算；导入库关系、旧数据、墓碑水位正确且无凭据/授权/受限/已删除/其他作用域数据。
+4. 错版/正式格式 ID、篡改、缺件/多件、符号链接/硬链接/越界、多余字段、重复、跨作用域、墓碑水位回退、已删除内容复活均拒绝且不发布；源和已有结果不变。完全自洽的旧包在源库新增同水位删除、推进水位或回退单个旧墓碑时间后均被本地基准拒绝；重复 JSON 键与布尔冒充整数均被严格拒绝；源更新后的新包仍可校验、导入。
+5. D03 导出失败/导入中途中断不发布半成品、不污染源/已有包；清理幂等后可重试成功。
+6. D04 实测 `optimized_size < before_vacuum_size`、`page_count` 下降、`freelist_count` 从正值降为 0，结构/索引/逻辑记录/关系/墓碑/完整性与外键一致、源不变；空间不足/损坏副本/已有目标/中断不发布且可清理重试。
+7. 保留 D01/D02 的命令、测试（18/14）与演练（11/6）；运行后无 `.runtime/life-*`、`.runtime/mig-*`、`.runtime/ws-*`、`__pycache__` 或孤儿进程残留。
+
 ## D01 限制与非目标
 
 - 仅支持本工具固定生成的合成 schema（`drill_meta`、`parents`、`children`）；不是通用数据库检查器，不提供外部数据库路径入口，也不做修复。
@@ -280,7 +349,6 @@ D02 只覆盖 **SQL 迁移层**：读取仓库 `aetheria_m0/migrations/001..025.
 
 ## 已验证环境
 
-- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D02 基线 `91f903e`）
+- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D03/D04 基线 `3bcb526`）
 - Python `3.15.2` 与 `3.12.13`（标准库），均在 `-B -W error` 下验证；默认 Python 对应 SQLite `3.54.1`
-- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；均仅使用本工具生成的临时合成库，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
-- 测试方式：仅临时合成库，未接触任何日用/真实数据库
+- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
