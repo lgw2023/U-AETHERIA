@@ -4,7 +4,7 @@ import re
 
 from .response_scope import independent_response, textual_stimulus
 from .expression import (
-    DramaticClause, Play, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
+    DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
@@ -564,6 +564,16 @@ class SharingReview:
         """
         if not self.occasion or not voice.startswith('我'):
             return None
+        # An optional example following a complete indirect question
+        # cannot establish prior possession or completion of the goal.
+        query, dash, example = voice.rstrip('。').partition('——')
+        if (self.goal and not tail and voice.endswith('。')
+                and (not dash or (example.startswith('是') and '，还是' in example))
+                and not self._reversal(voice) and not _QUALIFIER.search(voice)
+                and not _unsafe_frame(voice) and not _STORAGE.search(voice)
+                and outside_quotes(voice) == voice and not set(voice[:-1]).intersection('。；;！!')):
+            if imagined_object(query, self.goal):
+                return query + '。'
         head, verb, complement = voice.partition('好奇')
         predicate = head + verb + '。'
         if (not verb or not complement or complement.startswith(('怪', '心')) or not present_feeling(predicate)

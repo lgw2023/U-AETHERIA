@@ -192,3 +192,42 @@ def praise_response(text, praise, qualifier):
                 '你', '他', '她', '不', '没', '但', '才', '只', '除非', '因为', '反悔', '改口', '玩笑'))):
         return head + '。'
     return text
+
+
+def modal_report(source, draft):
+    """Quote a possibility as a possibility, independently of its truth.
+
+    A real-world yes/no isn't warranted by a conversational record. Only
+    project a complete metalinguistic clause with the original operator
+    in scope, directly from the immediately paired user turn.
+    """
+    if not outside_quotes(draft) or any(w in draft + source for w in (
+            '才怪', '收回', '说反', '开玩笑', '并非', '反话', '除非', '更正', '说错', '不对')):
+        return None
+    units = list(discourse(draft))
+    if not units or ''.join(units) != draft:
+        return None
+    if units[0] in ('没发生过。', '没有发生过。', '没有。'):
+        units.pop(0)
+    if not units or not units[0].endswith(('。', '；', ';')):
+        return None
+    clause = units[0][:-1]
+    quote = _TITLE.search(clause)
+    if (not quote or clause[:quote.start()] not in ('你说的是', '你刚才说的是', '你刚才说')
+            or clause[quote.end():] not in ('，那是假设', '，这是假设', '，那是猜测', '，这是一种可能')):
+        return None
+    item = quote[quote.lastindex]
+    # Locate on the outer record: earlier quotes change offsets but
+    # cannot lend their own speaker to this unquoted speculation.
+    span = Span.locate(outside_quotes(source), item)
+    if not span or not item.startswith(('也许', '可能', '说不定', '没准', '或许')) or len(item) < 5:
+        return None
+    before, after = span.context()
+    if before not in ('', '可', '但', '不过', '但是'):
+        return None
+    follow = after.removeprefix('呢')
+    if follow not in ('', '。', '！', '，你觉得呢？', '，你怎么看？'):
+        if (not follow.startswith(('，你觉得', '，你还觉得', '，你认为'))
+                or not follow.endswith('吗？') or not follow[2:-1].isalpha()):
+            return None
+    return clause + '。'

@@ -4,7 +4,7 @@ import re
 
 from . import meaning
 from .expression import reaction
-from .response_scope import Observation, praise_response
+from .response_scope import Observation, modal_report, praise_response
 from .utterance import fields as decode_fields
 from .speech import outside_quotes, subjects
 
@@ -498,6 +498,10 @@ class WordingReview:
                 if answer:
                     return answer
         result = self._verify(draft)
+        if result == self.fallback() and self.paired and self.targets == ('user',):
+            report = modal_report(self.request, draft)
+            if report:
+                return report
         # A short, intact question can show exactly what was asked.
         # Keep its punctuation and never extract a premise from it.
         if (result == self.fallback() and self.subject == 'assistant' and self.paired and 1 < len(self.previous) <= 32

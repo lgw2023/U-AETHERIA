@@ -45,6 +45,23 @@ def reaction(voice, praise, explanation, owner, question, qualifier):
     return Act(voice, 'assistant', 'praise', 'experience', praise)
 
 
+def imagined_object(text, goal):
+    lead, comma, body = text.partition('，')
+    if not comma or lead not in ('我想知道', '我好奇', '我有点好奇'):
+        return None
+    # A question about the user's image of a proposed object does
+    # not entail its existence. Keep every modifier of the object,
+    # allowing only an indefinite determiner to be omitted.
+    if goal.startswith(('想看', '想尝', '想找', '想买', '想听', '想喝', '想闻')):
+        noun = re.sub('^一[件个只张本把幅碗杯首块朵座]', '', goal[2:])
+        subject, frame, unknown = body.partition('在你心里')
+        if (frame and subject == noun and noun.isalpha() and len(noun) >= 2
+                and not set(noun).intersection('你我他她了过')
+                and unknown in ('是什么样子的', '是什么样子', '是什么样的', '是什么颜色', '是什么味道')):
+            return Act(text, 'assistant', noun, 'question', goal)
+    return None
+
+
 def event_interest(text, occasion, goal, season, constraint):
     """Accept an indirect open question only if its entire subject is
     the occasion, and its complement has no room for another event.

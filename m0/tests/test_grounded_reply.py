@@ -85,3 +85,23 @@ class GroundedReplyTests(unittest.TestCase):
                                            self='这句话把花盆比作“借住”的旅馆，是打比方，并没有说真有旅馆。')))
         self.assertIn('打比方', answer('花盆就成了“借住”的旅馆。'))
         self.assertNotIn('打比方', answer('你说花盆就成了“借住”的旅馆。'))
+
+    def test_report_a_hypothesis_without_deciding_whether_it_happened(self):
+        q = '这是真的发生过吗？我刚才说的是哪种情况？'
+        h = '也许对面还在排练'
+        def read(line, quote=h):
+            p = plan_review(q, history(line, '对面还在排练。'))
+            return p.apply('没发生过。你刚才说的是“' + quote + '”，那是假设；我把“他们还在排练”当真了。')
+        self.assertEqual(read('刚听见有响声。可' + h + '呢，你觉得呢？'), '你刚才说的是“' + h + '”，那是假设。')
+        for shift in ('小唐说', '我不同意', '假如', '我不认为', '他们猜'):
+            self.assertNotIn(h, read(shift + h + '。'))
+        self.assertNotIn('对面还在排练', read(h + '。', h[2:]))
+        self.assertNotIn(h, read(h + '才怪。'))
+
+    def test_an_open_question_about_the_goal_cannot_import_its_own_example(self):
+        p = plan_review('春天那场陶艺展，我想去，是因为想看一只青花瓷碗。', dict(turns=[]))
+        first = '我想知道，青花瓷碗在你心里是什么样子的'
+        self.assertEqual(p.apply(speech(first + '——是上次你买的那只，还是别的什么。')), first + '。')
+        for obj in ('花瓷碗', '青花瓷盘', '你买的青花瓷碗'):
+            self.assertNotIn(obj, p.apply(speech(first.replace('青花瓷碗', obj) + '。')))
+        self.assertNotIn(first, p.apply(speech(first + '——才怪。')))
