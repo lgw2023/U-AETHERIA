@@ -13,6 +13,7 @@ from .models import (
     ToolRequest,
     valid_request_id,
 )
+from .json_strict import StrictJSONError, decode_strict_json
 from .runtime import ToolRuntime
 
 PROTOCOL_VERSION = 1
@@ -220,87 +221,17 @@ class ToolInterfaceAdapter:
             )
 
     def _parse_message(self, message: Any) -> dict[str, Any]:
-        if isinstance(message, bytes):
-            if len(message) > self._max_message_bytes:
-                raise _InterfaceError("MESSAGE_TOO_LARGE")
-            try:
-                text = message.decode("utf-8", errors="strict")
-            except UnicodeDecodeError:
-                raise _InterfaceError("INVALID_ENCODING") from None
-        elif isinstance(message, str):
-            if len(message) > self._max_message_bytes:
-                raise _InterfaceError("MESSAGE_TOO_LARGE")
-            try:
-                encoded = message.encode("utf-8", errors="strict")
-            except UnicodeEncodeError:
-                raise _InterfaceError("INVALID_ENCODING") from None
-            if len(encoded) > self._max_message_bytes:
-                raise _InterfaceError("MESSAGE_TOO_LARGE")
-            text = message
-        else:
-            raise _InterfaceError("INVALID_MESSAGE_TYPE")
-        if self._exceeds_depth(text):
-            raise _InterfaceError("MESSAGE_TOO_DEEP")
         try:
-            parsed = json.loads(
-                text,
-                object_pairs_hook=self._pairs_hook,
-                parse_constant=self._reject_constant,
-                parse_float=self._parse_float,
+            parsed = decode_strict_json(
+                message,
+                max_bytes=self._max_message_bytes,
+                max_depth=self._max_depth,
             )
-        except _InterfaceError:
-            raise
-        except json.JSONDecodeError:
-            raise _InterfaceError("MALFORMED_JSON") from None
-        except RecursionError:
-            raise _InterfaceError("MESSAGE_TOO_DEEP") from None
-        except (ValueError, OverflowError):
-            raise _InterfaceError("MALFORMED_JSON") from None
+        except StrictJSONError as exc:
+            raise _InterfaceError(exc.code) from None
         if not isinstance(parsed, dict):
             raise _InterfaceError("INVALID_MESSAGE")
         return parsed
-
-    def _exceeds_depth(self, text: str) -> bool:
-        depth = 0
-        in_string = False
-        escaped = False
-        for character in text:
-            if in_string:
-                if escaped:
-                    escaped = False
-                elif character == "\\":
-                    escaped = True
-                elif character == '"':
-                    in_string = False
-            elif character == '"':
-                in_string = True
-            elif character in "[{":
-                depth += 1
-                if depth > self._max_depth:
-                    return True
-            elif character in "]}":
-                depth -= 1
-        return False
-
-    @staticmethod
-    def _pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise _InterfaceError("DUPLICATE_KEY")
-            result[key] = value
-        return result
-
-    @staticmethod
-    def _parse_float(token: str) -> float:
-        value = float(token)
-        if not math.isfinite(value):
-            raise _InterfaceError("NON_FINITE_NUMBER")
-        return value
-
-    @staticmethod
-    def _reject_constant(token: str) -> Any:
-        raise _InterfaceError("NON_FINITE_NUMBER")
 
     @staticmethod
     def _safe_response_ids(

@@ -341,6 +341,7 @@ class _PluginRecord:
     definition: _PluginDefinition
     state: str
     tool_ids: tuple[str, ...]
+    generation: int = 0
     active: set["_RequestRecord"] = field(default_factory=set)
 
 
@@ -359,6 +360,21 @@ class _RequestRecord:
     handler_result: Any = None
     receipt: ToolReceipt | None = None
     finalized: bool = False
+    worker_started: bool = False
+    worker_exited: threading.Event | None = None
+
+
+@dataclass(frozen=True)
+class _PreparedTask:
+    request_id: str
+    tool_id: str
+    plugin_id: str
+    plugin_generation: int
+    required_permissions: frozenset[str]
+    fingerprint: str
+    normalized_arguments: dict[str, Any]
+    timeout_s: float
+    authorization: Authorization
 
 
 class ToolRuntime:
@@ -390,6 +406,36 @@ class ToolRuntime:
         self._tools: dict[str, _Tool] = {}
         self._reserved_tool_ids: set[str] = set()
         self._requests: dict[str, _RequestRecord] = {}
+        self._lifecycle_listeners: list[
+            Callable[[str, str, tuple[str, ...]], None]
+        ] = []
+
+    def _add_lifecycle_listener(
+        self, listener: Callable[[str, str, tuple[str, ...]], None]
+    ) -> None:
+        with self._cond:
+            if listener not in self._lifecycle_listeners:
+                self._lifecycle_listeners.append(listener)
+
+    def _remove_lifecycle_listener(
+        self, listener: Callable[[str, str, tuple[str, ...]], None]
+    ) -> None:
+        with self._cond:
+            try:
+                self._lifecycle_listeners.remove(listener)
+            except ValueError:
+                pass
+
+    def _notify_lifecycle_listeners(
+        self, event: str, plugin_id: str, tool_ids: tuple[str, ...]
+    ) -> None:
+        with self._cond:
+            listeners = tuple(self._lifecycle_listeners)
+        for listener in listeners:
+            try:
+                listener(event, plugin_id, tool_ids)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------
     # Plugin lifecycle
@@ -465,6 +511,7 @@ class ToolRuntime:
                 return _lifecycle_receipt(
                     pid, "PLUGIN_START_FAILED", record.state, tools
                 )
+            record.generation += 1
             record.state = PluginState.RUNNING
             return _lifecycle_receipt(pid, "STARTED", record.state, tools)
 
@@ -486,8 +533,10 @@ class ToolRuntime:
             if record.state != PluginState.RUNNING:
                 return _lifecycle_receipt(pid, "PLUGIN_BUSY", record.state, tools)
             record.state = PluginState.DISABLING
+            record.generation += 1
             hook = record.definition.on_disable
 
+        self._notify_lifecycle_listeners("plugin_stopping", pid, tools)
         self._stop_in_flight(record)
         failed = False
         if hook is not None:
@@ -515,9 +564,11 @@ class ToolRuntime:
                 return _lifecycle_receipt(pid, "PLUGIN_BUSY", record.state, tools)
             was_running = record.state == PluginState.RUNNING
             record.state = PluginState.UNINSTALLING
+            record.generation += 1
             disable_hook = record.definition.on_disable if was_running else None
             uninstall_hook = record.definition.on_uninstall
 
+        self._notify_lifecycle_listeners("plugin_stopping", pid, tools)
         self._stop_in_flight(record)
         failed = False
         for hook in (disable_hook, uninstall_hook):
@@ -571,6 +622,170 @@ class ToolRuntime:
     # Invocation
     # ------------------------------------------------------------------
 
+    def _validate_call_envelope(
+        self,
+        request: Any,
+        authorization: Any,
+        timeout_s: Any,
+        cancel_token: Any,
+    ) -> tuple[str | None, str | None, ToolReceipt | None]:
+        if not isinstance(request, ToolRequest):
+            return None, None, _tool_receipt(None, None, "INVALID_REQUEST")
+
+        safe_request_id = (
+            request.request_id if _valid_request_id(request.request_id) else None
+        )
+        safe_tool_id = request.tool_id if _valid_id(request.tool_id) else None
+        if safe_request_id is None or safe_tool_id is None:
+            return (
+                safe_request_id,
+                safe_tool_id,
+                _tool_receipt(safe_request_id, safe_tool_id, "INVALID_REQUEST"),
+            )
+        if timeout_s is not None and not _valid_timeout(timeout_s):
+            return (
+                safe_request_id,
+                safe_tool_id,
+                _tool_receipt(safe_request_id, safe_tool_id, "INVALID_REQUEST"),
+            )
+        if cancel_token is not None and not isinstance(cancel_token, CancellationToken):
+            return (
+                safe_request_id,
+                safe_tool_id,
+                _tool_receipt(safe_request_id, safe_tool_id, "INVALID_REQUEST"),
+            )
+        if not isinstance(authorization, Authorization):
+            return (
+                safe_request_id,
+                safe_tool_id,
+                _tool_receipt(safe_request_id, safe_tool_id, "PERMISSION_DENIED"),
+            )
+        return safe_request_id, safe_tool_id, None
+
+    def _validate_call_locked(
+        self,
+        safe_request_id: str,
+        safe_tool_id: str,
+        authorization: Authorization,
+        arguments: Any,
+        *,
+        expected_generation: int | None = None,
+    ) -> tuple[
+        ToolReceipt | None,
+        _Tool | None,
+        _PluginRecord | None,
+        dict[str, Any] | None,
+        str | None,
+    ]:
+        tool = self._tools.get(safe_tool_id)
+        if tool is None:
+            return (
+                _tool_receipt(safe_request_id, safe_tool_id, "TOOL_NOT_FOUND"),
+                None,
+                None,
+                None,
+                None,
+            )
+        plugin = self._plugins[tool.plugin_id]
+        if plugin.state != PluginState.RUNNING:
+            return (
+                _tool_receipt(safe_request_id, safe_tool_id, "TOOL_UNAVAILABLE"),
+                None,
+                None,
+                None,
+                None,
+            )
+        if expected_generation is not None and plugin.generation != expected_generation:
+            return (
+                _tool_receipt(safe_request_id, safe_tool_id, "PLUGIN_STOPPED"),
+                None,
+                None,
+                None,
+                None,
+            )
+        if not authorization.allows(tool.permissions):
+            return (
+                _tool_receipt(safe_request_id, safe_tool_id, "PERMISSION_DENIED"),
+                None,
+                None,
+                None,
+                None,
+            )
+        try:
+            normalized = validate_arguments(tool.parameters, arguments)
+        except Exception:
+            normalized = None
+        if normalized is None:
+            return (
+                _tool_receipt(safe_request_id, safe_tool_id, "INVALID_ARGUMENTS"),
+                None,
+                None,
+                None,
+                None,
+            )
+        try:
+            fingerprint = canonical_arguments(normalized)
+        except (TypeError, ValueError, UnicodeEncodeError):
+            return (
+                _tool_receipt(safe_request_id, safe_tool_id, "INVALID_ARGUMENTS"),
+                None,
+                None,
+                None,
+                None,
+            )
+        return None, tool, plugin, normalized, fingerprint
+
+    def _prepare_task_submission(
+        self,
+        request: Any,
+        authorization: Any,
+        timeout_s: Any,
+    ) -> tuple[ToolReceipt | None, _PreparedTask | None]:
+        safe_request_id, safe_tool_id, failure = self._validate_call_envelope(
+            request, authorization, timeout_s, None
+        )
+        if failure is not None:
+            return failure, None
+        assert safe_request_id is not None and safe_tool_id is not None
+        with self._cond:
+            (
+                failure,
+                tool,
+                plugin,
+                normalized,
+                fingerprint,
+            ) = self._validate_call_locked(
+                safe_request_id,
+                safe_tool_id,
+                authorization,
+                request.arguments,
+            )
+            if failure is not None:
+                return failure, None
+            assert (
+                tool is not None
+                and plugin is not None
+                and normalized is not None
+                and fingerprint is not None
+            )
+            selected_timeout = float(
+                timeout_s
+                if timeout_s is not None
+                else tool.default_timeout_s
+            )
+            prepared = _PreparedTask(
+                request_id=safe_request_id,
+                tool_id=safe_tool_id,
+                plugin_id=tool.plugin_id,
+                plugin_generation=plugin.generation,
+                required_permissions=tool.permissions,
+                fingerprint=fingerprint,
+                normalized_arguments=clone_json_result(normalized),
+                timeout_s=selected_timeout,
+                authorization=authorization,
+            )
+            return None, prepared
+
     def invoke(
         self,
         request: ToolRequest,
@@ -579,84 +794,111 @@ class ToolRuntime:
         timeout_s: float | None = None,
         cancel_token: CancellationToken | None = None,
     ) -> ToolReceipt:
-        if not isinstance(request, ToolRequest):
-            return _tool_receipt(None, None, "INVALID_REQUEST")
-
-        safe_request_id = (
-            request.request_id if _valid_request_id(request.request_id) else None
+        return self._invoke_impl(
+            request,
+            authorization,
+            timeout_s=timeout_s,
+            cancel_token=cancel_token,
         )
-        safe_tool_id = request.tool_id if _valid_id(request.tool_id) else None
-        if safe_request_id is None or safe_tool_id is None:
-            return _tool_receipt(safe_request_id, safe_tool_id, "INVALID_REQUEST")
-        if timeout_s is not None and not _valid_timeout(timeout_s):
-            return _tool_receipt(safe_request_id, safe_tool_id, "INVALID_REQUEST")
-        if cancel_token is not None and not isinstance(cancel_token, CancellationToken):
-            return _tool_receipt(safe_request_id, safe_tool_id, "INVALID_REQUEST")
-        if not isinstance(authorization, Authorization):
-            return _tool_receipt(safe_request_id, safe_tool_id, "PERMISSION_DENIED")
 
-        record: _RequestRecord | None = None
-        handler: ToolHandler | None = None
-        normalized: dict[str, Any] | None = None
+    def _invoke_impl(
+        self,
+        request: Any,
+        authorization: Any,
+        *,
+        timeout_s: Any = None,
+        cancel_token: Any = None,
+        worker_exited: threading.Event | None = None,
+        expected_generation: int | None = None,
+    ) -> ToolReceipt:
+        delegated = False
+        try:
+            safe_request_id, safe_tool_id, failure = self._validate_call_envelope(
+                request, authorization, timeout_s, cancel_token
+            )
+            if failure is not None:
+                return failure
+            assert safe_request_id is not None and safe_tool_id is not None
 
-        with self._cond:
-            tool = self._tools.get(safe_tool_id)
-            if tool is None:
-                return _tool_receipt(safe_request_id, safe_tool_id, "TOOL_NOT_FOUND")
-            plugin = self._plugins[tool.plugin_id]
-            if plugin.state != PluginState.RUNNING:
-                return _tool_receipt(safe_request_id, safe_tool_id, "TOOL_UNAVAILABLE")
-            if not authorization.allows(tool.permissions):
-                return _tool_receipt(safe_request_id, safe_tool_id, "PERMISSION_DENIED")
+            record: _RequestRecord | None = None
+            handler: ToolHandler | None = None
+            normalized: dict[str, Any] | None = None
 
-            try:
-                normalized = validate_arguments(tool.parameters, request.arguments)
-            except Exception:
-                normalized = None
-            if normalized is None:
-                return _tool_receipt(
-                    safe_request_id, safe_tool_id, "INVALID_ARGUMENTS"
+            with self._cond:
+                (
+                    failure,
+                    tool,
+                    plugin,
+                    normalized,
+                    fingerprint,
+                ) = self._validate_call_locked(
+                    safe_request_id,
+                    safe_tool_id,
+                    authorization,
+                    request.arguments,
+                    expected_generation=expected_generation,
                 )
-            store = self._store
-            try:
-                fingerprint = canonical_arguments(normalized)
-                store_fingerprint = (
-                    _fingerprint_digest(fingerprint) if store is not None else None
+                if failure is not None:
+                    return failure
+                assert (
+                    tool is not None
+                    and plugin is not None
+                    and normalized is not None
+                    and fingerprint is not None
                 )
-            except (TypeError, ValueError, UnicodeEncodeError):
-                return _tool_receipt(
-                    safe_request_id, safe_tool_id, "INVALID_ARGUMENTS"
-                )
-
-            existing = self._requests.get(safe_request_id)
-            if existing is not None:
-                if existing.tool_id != safe_tool_id or existing.fingerprint != fingerprint:
-                    return _tool_receipt(
-                        safe_request_id, safe_tool_id, "REQUEST_CONFLICT"
+                store = self._store
+                try:
+                    store_fingerprint = (
+                        _fingerprint_digest(fingerprint) if store is not None else None
                     )
-                while not existing.finalized:
-                    self._cond.wait()
-                cached = existing.receipt
-                if cached is None:  # defensive; finalized records always have one
-                    return _tool_receipt(safe_request_id, safe_tool_id, "TOOL_FAILED")
-                return self._clone_receipt(cached)
+                except (TypeError, ValueError, UnicodeEncodeError):
+                    return _tool_receipt(
+                        safe_request_id, safe_tool_id, "INVALID_ARGUMENTS"
+                    )
 
-            selected_timeout = float(
-                timeout_s if timeout_s is not None else tool.default_timeout_s
-            )
-            record = _RequestRecord(
-                request_id=safe_request_id,
-                tool_id=safe_tool_id,
-                plugin_id=tool.plugin_id,
-                fingerprint=fingerprint,
-                token=CancellationToken(),
-                deadline=_monotonic() + selected_timeout,
-                store_fingerprint=store_fingerprint,
-            )
-            self._requests[safe_request_id] = record
-            plugin.active.add(record)
-            handler = tool.handler
+                existing = self._requests.get(safe_request_id)
+                if existing is not None:
+                    if (
+                        existing.tool_id != safe_tool_id
+                        or existing.fingerprint != fingerprint
+                    ):
+                        return _tool_receipt(
+                            safe_request_id, safe_tool_id, "REQUEST_CONFLICT"
+                        )
+                    while not existing.finalized:
+                        self._cond.wait()
+                    cached = existing.receipt
+                    if cached is None:  # defensive; finalized records always have one
+                        return _tool_receipt(
+                            safe_request_id, safe_tool_id, "TOOL_FAILED"
+                        )
+                    return self._clone_receipt(cached)
 
+                selected_timeout = float(
+                    timeout_s if timeout_s is not None else tool.default_timeout_s
+                )
+                record = _RequestRecord(
+                    request_id=safe_request_id,
+                    tool_id=safe_tool_id,
+                    plugin_id=tool.plugin_id,
+                    fingerprint=fingerprint,
+                    token=CancellationToken(),
+                    deadline=_monotonic() + selected_timeout,
+                    store_fingerprint=store_fingerprint,
+                    worker_exited=worker_exited,
+                )
+                self._requests[safe_request_id] = record
+                plugin.active.add(record)
+                handler = tool.handler
+                delegated = True
+
+        finally:
+            if not delegated and worker_exited is not None:
+                worker_exited.set()
+
+        # The try/finally above only covers pre-delegation returns; the normal
+        # path below is reached only after `delegated = True`, so this block is
+        # split out to keep the worker-exit signal ownership clear.
         callback = None
         if cancel_token is not None:
             callback = lambda: self._request_abort(record, "cancelled")
@@ -668,6 +910,14 @@ class ToolRuntime:
                     record, handler, normalized, store
                 )
             return self._run_owned(record, handler, normalized, None)
+        except BaseException:
+            if (
+                record is not None
+                and not record.worker_started
+                and record.worker_exited is not None
+            ):
+                record.worker_exited.set()
+            raise
         finally:
             if cancel_token is not None and callback is not None:
                 cancel_token.remove_callback(callback)
@@ -822,6 +1072,11 @@ class ToolRuntime:
                 with self._cond:
                     if not record.finalized:
                         self._finish_locked(record, receipt)
+                    if (
+                        not record.worker_started
+                        and record.worker_exited is not None
+                    ):
+                        record.worker_exited.set()
                 return receipt
 
         if (
@@ -862,6 +1117,8 @@ class ToolRuntime:
         with self._cond:
             if record.abort_reason is not None:
                 pre_abort_reason = record.abort_reason
+                if record.worker_exited is not None:
+                    record.worker_exited.set()
             else:
                 context = ToolContext(
                     tool_id=record.tool_id,
@@ -874,11 +1131,14 @@ class ToolRuntime:
                     name="tools-runtime-call",
                     daemon=True,
                 )
+                record.worker_started = True
                 try:
                     worker.start()
                 except BaseException:
                     record.worker_done = True
                     record.handler_failed = True
+                    if record.worker_exited is not None:
+                        record.worker_exited.set()
                     self._cond.notify_all()
         if pre_abort_reason is not None:
             return self._complete_owned(
@@ -991,6 +1251,8 @@ class ToolRuntime:
                 record.worker_done = True
                 record.handler_failed = failed
                 record.handler_result = result
+                if record.worker_exited is not None:
+                    record.worker_exited.set()
                 self._cond.notify_all()
 
     def _request_abort(self, record: _RequestRecord, reason: str) -> None:
@@ -1125,6 +1387,8 @@ class ToolRuntime:
     ) -> None:
         record.receipt = receipt
         record.finalized = True
+        if record.worker_exited is not None:
+            record.worker_exited.set()
         if self._requests.get(record.request_id) is record:
             del self._requests[record.request_id]
         plugin = self._plugins.get(record.plugin_id)

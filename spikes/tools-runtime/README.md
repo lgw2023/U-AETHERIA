@@ -1,6 +1,6 @@
 # tools-runtime 执行机制尖刺
 
-独立、零外部依赖的 Python 标准库实现，全部文件位于 `spikes/tools-runtime/`。只负责执行机制：工具注册、权限声明、严格参数校验、同步调用回执、超时/取消、幂等去重、插件生命周期，以及显式启用的本地 SQLite 持久占用与只读回执查询；另提供 T 系列实验性的进程内版本化 JSON 接口适配器与只读工具目录。不决定何时或是否使用工具，也不接入现有产品。默认 `ToolRuntime()` 仍是纯内存实现，不触碰磁盘。
+独立、零外部依赖的 Python 标准库实现，全部文件位于 `spikes/tools-runtime/`。只负责执行机制：工具注册、权限声明、严格参数校验、同步/异步调用回执、超时/取消、幂等去重、插件生命周期、声明式 Manifest 受控加载，以及显式启用的本地 SQLite 持久占用与只读回执查询；另提供 T 系列实验性的进程内版本化 JSON 接口适配器与只读工具目录。不决定何时或是否使用工具，也不接入现有产品。默认 `ToolRuntime()` 仍是纯内存实现，不触碰磁盘。
 
 ## 运行与测试
 
@@ -10,25 +10,32 @@
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/durable_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/interface_example.py
+PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/p0_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/tests -v
 ```
 
 - `example.py`：纯内存完整生命周期与调用示例。
 - `durable_example.py`：在隔离临时目录中用 SQLite 展示同实例重试、重开后摘要查询/重试、权限拒绝、冲突，以及真实子进程发生合成计数后崩溃时保持 `unknown` 且不重复执行；退出时自动清理临时目录。
 - `interface_example.py`：纯内存 JSON 接口演示，串起目录发现、调用、重复、查询、撤权、伪造授权拒绝与停用；不涉及磁盘、网络或真实副作用。
-- 测试共 53 项：原有 25 项内存测试保持通过；17 项持久化、并发、崩溃、存储故障、路径/编码与脱敏回归；11 项目录快照、注册元数据校验、严格 JSON 解析与接口适配语义测试（含并发去重、取消/超时、响应序列化失败与 SQLite 重启）。测试和示例只使用 `tempfile.TemporaryDirectory()`、合成计数与无害内存数据，不访问网络、私有数据或真实桌面。已在本机 Python 3.12 与 3.15 运行；其他版本/平台未验证。
+- `p0_example.py`：纯内存串联 Manifest 声明加载/拒绝/启动、异步提交/排队/队满/取消/查询/重复/撤权/关闭、插件停用与卸载；不涉及磁盘、网络或真实副作用。
+- 测试共 67 项：原有 53 项保持通过；新增 10 项异步任务（FIFO、并发、队满、快照、重复/冲突、权限、缺失/错工具安全回退、阻塞取消回调、取消/超时/不合作线程、停用/卸载/重启代际、关闭、SQLite 重启）与 4 项 Manifest（严格校验、绑定白名单、钩子阶段契约、无钩子插件、原子拒绝、冲突与生命周期）。测试和示例只使用 `tempfile.TemporaryDirectory()`、合成计数与无害内存数据，不访问网络、私有数据或真实桌面。已在本机 Python 3.12 与 3.15 运行；其他版本/平台未验证。
 
 ## 文件
 
 - `tools_runtime/schema.py`：`ParamSpec`、严格参数校验、规范化指纹与 JSON 结果快照。
 - `tools_runtime/models.py`：请求、授权、取消令牌、插件/工具声明、回执与 `ReceiptQuery`。
 - `tools_runtime/runtime.py`：注册、生命周期、调用、超时取消、幂等记录、持久调用与只读查询。
+- `tools_runtime/json_strict.py`：JSON 接口与 Manifest 共用的严格 UTF-8/JSON 解析上限（大小、深度、重复键、非有限数）。
+- `tools_runtime/async_tasks.py`：宿主侧异步任务管理器（有界 FIFO、固定并发槽、状态/取消/关闭与不合作线程占槽）。
+- `tools_runtime/manifest.py`：版本化 Manifest 严格校验、宿主白名单绑定与受控注册。
 - `tools_runtime/store.py`：显式 SQLite 存储后端、schema/行校验与错误分类。
 - `tools_runtime/interface.py`：只读目录、严格 JSON 解析与版本化进程内接口适配器。
-- `example.py` / `durable_example.py` / `interface_example.py`：内存示例 / 本地恢复示例 / JSON 接口示例。
+- `example.py` / `durable_example.py` / `interface_example.py` / `p0_example.py`：内存示例 / 本地恢复示例 / JSON 接口示例 / Manifest+异步综合示例。
 - `tests/test_tools_runtime.py`：原 25 项内存与并发回归。
 - `tests/test_durable_*.py`、`tests/durable_child.py`、`tests/durable_test_support.py`：持久化、查询、故障、路径/编码回归与真实子进程测试。
 - `tests/test_interface_*.py`：目录快照、权限/生命周期过滤、严格解析拒绝与适配器语义测试。
+- `tests/test_async_tasks.py`：异步队列、并发、快照、权限、取消/超时/关闭、生命周期与持久化回归。
+- `tests/test_manifest.py`：Manifest 严格解析、绑定不匹配、注入拒绝、原子注册冲突与生命周期测试。
 
 ## 接入接口
 
@@ -219,6 +226,71 @@ response = json.loads(response_text)
 
 上游是受信的同进程调用方：它负责认证调用身份、选择当前授权并实施本地访问控制。适配器不提供传输层认证、签名、加密、多租户隔离、服务端口、跨进程/跨主机传输或正式 JSON-RPC 规范；消息正文按不可信输入严格解析。适配器不改变运行时边界：取消为协作式，超时/取消不能证明无副作用，持久化 `unknown` 不自动重放，SQLite 查询/调用语义与前述章节一致。
 
+## 异步任务执行管理（宿主 API）
+
+`AsyncTaskManager` 是宿主进程内公共 API；JSON v1 适配器不暴露异步管理或 Manifest 管理操作。管理器复用 `ToolRuntime` 的参数/权限校验、执行、幂等、SQLite 与生命周期逻辑，不建立第二套幂等或持久化存储。
+
+```python
+from tools_runtime import AsyncTaskManager, Authorization, ToolRequest
+
+manager = AsyncTaskManager(
+    runtime,
+    max_concurrency=2,       # 1..256，固定工作线程数
+    max_queue_size=16,       # 正整数，等待队列上限
+    shutdown_timeout_s=1.0,  # 关闭等待上限
+)
+submitted = manager.submit_task(
+    ToolRequest("req-1", "demo.echo", {"text": "hi"}),
+    Authorization.of("demo.write"),   # 仅宿主显式传入
+    timeout_s=None,                   # 可选执行超时覆盖
+)
+status = manager.query_task("req-1", "demo.echo", Authorization.of("demo.write"))
+status = manager.wait_task("req-1", "demo.echo", Authorization.of("demo.write"), timeout_s=2.0)
+cancelled = manager.cancel_task("req-1", "demo.echo", Authorization.of("demo.write"))
+shutdown = manager.shutdown(timeout_s=1.0)
+```
+
+- **提交与快照**：`submit_task` 非阻塞。校验请求标识、宿主显式 `Authorization`、超时、工具/插件当前 `running`、权限与参数；提交时复制规范化参数、选定超时、宿主授权、所需权限快照及插件代际（generation）。执行时由运行时重新校验工具可用性、权限、参数与插件代际。拒绝不占用 `request_id`/队列/线程：`TaskStatus.state="rejected"`，`accepted=False`，保留稳定 `code`（`INVALID_REQUEST`、`INVALID_ARGUMENTS`、`PERMISSION_DENIED`、`TOOL_NOT_FOUND`、`TOOL_UNAVAILABLE`、`REQUEST_CONFLICT`、`QUEUE_FULL`、`SHUTTING_DOWN`）。
+- **FIFO、队列与并发**：固定 `max_concurrency` 个守护工作线程从有界 FIFO 队列取任务，不为每次提交新建管理线程；未完成任务总数上限为 `max_concurrency + max_queue_size`，并发槽全忙时等待队列最多 `max_queue_size`。队满明确返回 `QUEUE_FULL`，不调用处理函数。管理锁只在入队、状态转换和队列操作时短持，绝不在处理函数运行期间持有。
+- **重复与冲突**：管理器已知的相同 `request_id`、相同工具与规范化参数指纹返回当前状态且 `accepted=True, duplicate=True`，不新增队列项、不重复执行；相同 `request_id` 不同工具/参数立即拒绝为 `REQUEST_CONFLICT`。与同步调用或 SQLite 已有占用的同键语义继续由运行时幂等/冲突/摘要机制决定。处理函数异常返回脱敏的 `failed/TOOL_FAILED` 终态回执，不重复执行。
+- **状态与权限**：`TaskStatus` 含 `request_id`、`tool_id`、`state`（`queued`/`running`/`terminal`/`rejected`/`denied`/`not_found`/`tool_not_found`/`tool_unavailable` 或运行时查询状态）、`status`、`code`、`message`、`accepted`、`duplicate`、`cancel_requested`、`result_available`、`receipt`（终态回执副本或 `null`）。`query_task`/`wait_task`/`cancel_task` 只在请求的 `tool_id` 与本管理器任务记录精确匹配时按任务权限快照鉴权：无权返回 `denied/PERMISSION_DENIED` 且不带任务详情或回执；`tool_id` 不匹配或本管理器没有该 `request_id` 记录时，绝不使用另一工具的权限判断存在性，而是以 `(request_id, 请求 tool_id, 显式 authorization)` 安全回退到只读 `runtime.query_receipt`（按请求工具当前可用性/权限得到 `denied`/`not_found`/`tool_not_found`/`tool_unavailable`/`terminal`/`unknown`/`storage_error` 摘要，不带正文、不等待、不修改或取消任何任务）。因此未提交、队满拒绝、错工具、缺权限以及仅 SQLite 有记录时取消都只是安全回退，不会出现缺失索引异常、误取消或泄露后来提交的新任务详情。`wait_task` 等待到终态或 `timeout_s` 到期，到期返回当前非终态快照且不取消任务。管理器保留终态任务记录与完整回执副本（`ok` 全量回执 `result_available=True`，返回时深拷贝）直到管理器对象销毁，不做自动清理。
+- **取消与生命周期**：排队任务取消立即移出队列并进入 `terminal/cancelled/CANCELLED`，释放队列容量；运行中取消设置 `cancel_requested=True`，`cancel_task` 非阻塞返回当前状态，并把取消回调派发到管理器启动时固定的取消工作线程（最多 `max_concurrency` 个，随管理器关闭回收，不按调用/关闭次数无限建线程）。停用或卸载插件时，管理器立即将对应排队任务原子取消为 `terminal/cancelled/PLUGIN_STOPPED`，运行中任务由运行时 `_stop_in_flight` 取消；插件代际守卫保证已取出但尚未进入运行时的旧任务在停用/重启后返回 `PLUGIN_STOPPED` 而绝不执行，卸载后工具不存在也不会执行旧任务。任务记录在插件停用/卸载后仍可按权限快照查询既有终态。
+- **不合作/阻塞回调与并发上限**：运行时的超时/取消回执可能先于不合作处理线程退出返回；插件的 `context.cancellation.add_callback(...)` 也可能阻塞同步取消回调链。管理器的并发槽会一直占用到真实运行时处理线程退出（`worker_exited`）且已排队的取消回调派发返回（`cancel_done`），因此阻塞回调或未退出线程都不会让槽位提前释放、实际执行线程数突破 `max_concurrency`。此时任务可先显示 `TIMEOUT`/`CANCELLED` 终态，但对应槽位被隔离，后续任务保持在队列中；处理线程退出且回调放行后槽位自动恢复。不会强制杀死 Python 线程。
+- **有界关闭**：`shutdown(timeout_s=None)` 幂等；先建立 deadline，再关闭提交、取消全部排队任务，并在管理锁内为运行中任务设置 `cancel_requested=True`、排入固定取消工作线程异步执行取消回调，绝不在关闭调用线程同步执行可能阻塞的插件回调。`ShutdownReceipt` 字段：`status`（`ok`/`timeout`）、`code`（`SHUTDOWN_COMPLETE`/`SHUTDOWN_TIMEOUT`）、`message`、`canceled_queued`、`canceled_running`、`unfinished_tasks`、`lingering_workers`。`unfinished_tasks` 是尚未收尾的活动执行槽；`lingering_workers` 统计处理线程未退出、取消回调派发未返回或任务仍 `running` 的滞留项。取消回调阻塞时在期限内返回 `SHUTDOWN_TIMEOUT`（`cancel_requested` 仍准确为真）；回调放行后可再次调用 `shutdown` 有界等待任务/线程收尾并返回 `SHUTDOWN_COMPLETE`。关闭移除生命周期监听，重复调用不再派生线程。
+- **SQLite 重启与 Unknown**：异步任务复用运行时持久占用/终态写入；新运行时/管理器提交相同 `request_id` 时由 SQLite 返回 `terminal_summary` 不重放，不同参数返回 `REQUEST_CONFLICT`，已有 `claimed` 占用返回 `OUTCOME_UNKNOWN`；`query_task` 无内存记录时回退只读查询得到摘要/Unknown。排队任务和任务记录不落库，重启后不会恢复或执行旧队列。
+
+## 声明式版本化 Manifest 与受控加载（宿主 API）
+
+```python
+from tools_runtime import (
+    ManifestHookBinding, ManifestLoader, ManifestPluginBinding,
+    ManifestToolBinding,
+)
+
+binding = ManifestPluginBinding(
+    plugin_id="synthetic.manifest",
+    plugin_version="1.0.0",
+    tools={
+        "echo": ManifestToolBinding(
+            tool_id="synthetic.echo",
+            permissions=frozenset({"synthetic.run"}),
+            handler=echo_handler,
+        ),
+    },
+    hooks={
+        "start": ManifestHookBinding("on_start", on_start),
+    },
+)
+loader = ManifestLoader(runtime, max_manifest_bytes=65536, max_depth=32)
+receipt = loader.load_manifest(manifest_json_text_or_bytes, binding)
+runtime.start_plugin("synthetic.manifest")  # 加载与启动分离
+```
+
+- **Manifest 结构（版本 1）**：顶层严格字段 `manifest_version`（整数 `1`）、`plugin`（`id`、`version`）、`compatibility`（`runtime_api_min`、`runtime_api_max`，必须覆盖 `RUNTIME_API_VERSION=1`）、`tools` 非空数组、可选 `hooks`（`on_start`/`on_disable`/`on_uninstall`）；任何未知字段、缺失字段、重复键（含嵌套）、非有限数、非法 UTF-8/代理码位、超字节/深度上限均拒绝。插件与绑定版本采用 `MAJOR.MINOR.PATCH` 无前导零格式；工具声明字段为 `id`、`description`、`binding`、`permissions`（唯一合法权限标识数组）、`parameters`（与目录相同的完整描述符：顶层 `type: "object"`、`unknown_fields: "reject"`、`fields` 映射；嵌套支持 `required`、`choices`、边界、长度、`items`、`fields` 及对象 `unknown_fields: "reject"`）、可选 `default_timeout_s`（默认 5.0）。工具 ID 重复、非法参数约束或越界超时返回 `INVALID_MANIFEST`；`manifest_version` 非 1 整数返回 `UNSUPPORTED_MANIFEST_VERSION`；运行时不兼容返回 `INCOMPATIBLE_RUNTIME`。
+- **宿主白名单与不可篡改性**：`ManifestPluginBinding` 是宿主显式提供的可信白名单，固定插件 `plugin_id`/`plugin_version`、每个工具绑定键对应的 `ManifestToolBinding(tool_id, permissions, handler)` 以及 `ManifestHookBinding(stage, hook)`（`stage` 必须是 `on_start`/`on_disable`/`on_uninstall`）。清单只能以标识字符串引用这些键；插件身份/版本、工具 ID、权限集合必须与宿主绑定完全一致，否则返回 `BINDING_MISMATCH`。清单工具不能重复引用同一工具绑定键，宿主白名单不能以两个绑定键指向同一 `tool_id`；钩子绑定在宿主白名单中同一生命周期阶段只能出现一次。清单 `hooks` 必须与宿主提供的钩子阶段一一对应：每个宿主声明的钩子阶段都必须在清单中出现且绑定到同阶段键，不能调换阶段、复用同一键或省略（换阶段/复用/漏配返回 `BINDING_MISMATCH`）；宿主绑定自身非法、阶段重复或同一工具 ID 歧义绑定返回 `INVALID_BINDING`。宿主 `hooks` 为空且清单省略/使用空 `hooks` 时支持无钩子插件，不执行任何钩子。实际注册的身份、权限、处理函数、阶段与钩子取自宿主绑定，清单不能扩大/缩小/替换权限、身份、工具绑定或钩子阶段；未知字段如 `module`/`path`/`command`/`handler`/`authorization` 一律拒绝。加载器不读取文件路径、不导入模块、不执行命令、不做动态加载；只处理传入的 JSON 文本/字节和宿主提供的 Python 可调用对象。
+- **清单声明字段与来源可信要求**：工具的描述（`description`）、参数约束（`parameters`）与默认超时（`default_timeout_s`）由清单声明并直接生效（例如进入工具目录、参数校验和默认超时），宿主绑定只固定插件/工具身份、权限、handler 与钩子阶段/函数，并不固定这些字段。宿主必须保证清单来源的完整性与可信性（例如仅从受信任的只读包/受控本地来源读取、发布前审查，或在本地尖刺之外校验签名/摘要）；被篡改的清单即使不能替换 handler、权限或身份，也可能放宽参数约束、修改默认超时或描述。`ManifestLoader` 只做严格语法、结构和绑定一致性校验，不做来源认证或签名校验。
+- **加载与启动、原子性**：`load_manifest` 只校验并注册插件，返回 `ManifestReceipt(status, code, message, plugin_id, plugin_version, state, tools)`，成功为 `MANIFEST_LOADED` 且状态 `registered`，不会自动启动；宿主随后复用 `runtime.start_plugin`、`disable_plugin`、`uninstall_plugin`、目录与回执。任何解析/校验/绑定错误及运行时插件或工具 ID 冲突都在注册前或运行时原子检查中拒绝，不留下半注册；已占用冲突返回 `PLUGIN_ALREADY_REGISTERED`/`TOOL_ALREADY_REGISTERED`。校验失败不占用插件/工具 ID，之后可用相同 ID 重新加载合法清单。管理入口仅宿主 Python API；JSON v1 不提供 Manifest 加载或异步任务管理操作，也不会从不可信消息读取授权。
+
 ## 超时、取消与可信假设
 
 默认超时、调用覆盖 `timeout_s` 与 `cleanup_grace_s` 统一要求为正值、有限且不超过 `threading.TIMEOUT_MAX`。非法默认超时使声明返回 `INVALID_DECLARATION`，非法调用覆盖返回 `INVALID_REQUEST`，非法 `cleanup_grace_s` 在构造运行时抛出 `ValueError`；这些校验都在请求认领/记录创建前完成，等待时长在进入 `Condition.wait` 前也会截断到该安全上限。截止时间在认领请求时确定；worker 在锁内检查启动前是否已到截止时间（已到则不调用处理函数），并在锁内记录完成时再次检查。即使 worker 先于调用线程拿到锁，过了 deadline 的启动或完成也只会得到 `TIMEOUT`，不会返回 `OK`。
@@ -233,4 +305,6 @@ response = json.loads(response_text)
 - 不提供跨数据库、跨重启自动对账、分布式 exactly-once 或 Unknown 自动解决；不会自动重放 `unknown`，也不会因过期自动接管占用。数据库损坏/不可信时拒绝执行，不静默退回内存。
 - 不持久化插件声明/注册表，只持久化请求占用与状态摘要；每个新实例需自行注册/启动工具后才可调用或查询。不持久化结果正文，摘要回执不能替代原始结果。
 - JSON 接口是进程内 T 实验适配层，不是正式 Core/DSH/JSON-RPC 协议；未验证真实 IPC/传输层、跨进程认证、模糊测试/性能压测或与 A/核心策略的集成。
+- 异步任务管理器只管理经其提交的任务，不同步限制同一运行时上的直接 `invoke` 调用并发；终态任务记录保留在管理器内存中且无自动清理/持久化，队列与任务记录跨重启丢失。不合作处理线程或阻塞的取消回调无法被强制终止，超时/取消/关闭只返回有界回执并隔离占用的并发槽，不会回滚已发生副作用或自动重放 Unknown；不提供业务调度、优先级或用户策略。
+- Manifest 是单一插件声明文件，不提供安装仓库、文件读取、签名/信任链、多文件事务或跨重启插件注册持久化；兼容性仅校验 `manifest_version=1` 与显式 `runtime_api_min/max` 范围，宿主绑定必须由可信代码提供并自行保管。未做不可信清单模糊测试、性能/压测或真实产品插件生态集成验证。
 - 未接入 A 的调用决策、认知或产品流程；调用时机、是否换新 `request_id` 及副作用对账完全由上游决定。未涉及真实桌面、系统权限、网络或其他外部副作用，示例与测试仅使用临时文件、SQLite 临时库和合成计数。
