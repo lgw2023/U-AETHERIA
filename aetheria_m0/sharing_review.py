@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 import json
 
-from .response_units import Exchange, reaction_unit
+from .response_units import Exchange, choice_unit, reaction_unit
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
@@ -1039,15 +1039,7 @@ class SharingReview:
             single = fields(draft, {'voice'})
             if single:
                 line = single['voice'].strip()
-                labels = list(_QUOTED.finditer(line))
-                if (len(labels) != 1 or len(line) > 80 or not line.startswith('我')
-                        or not line.endswith('。') or labels[0].end() != len(line)-1
-                        or not line[:labels[0].start()].isalpha()):
-                    return Projection('嗯。')
-                label = labels[0]
-                item = label[label.lastindex]
-                if not item.isalpha() or not any(
-                        q[q.lastindex] == item for q in _QUOTED.finditer(self.last_reply)):
+                if not choice_unit(line, self.last_reply):
                     return Projection('嗯。')
                 reviewed = self._project(json.dumps(dict(voice=line, continuation='')))
                 return reviewed if reviewed.intact else Projection('嗯。')
@@ -1100,11 +1092,11 @@ class SharingReview:
                 or any(op in scope for op in ('只有', '即使', '万一', '才算', '的话', '否则', '开玩笑'))):
             return Projection('嗯。', speech) if invalid else None
         accepted = [u.text for u in units if u and u.supported(exchange)]
-        if not invalid and units[0] and voice == units[0].text:
+        if not invalid and units[0] and voice == units[0].text and not units[1]:
             whole = self._project(draft)
             if whole.intact:
                 return whole
-            if whole.spoken and whole.text.startswith(voice) and not units[1]:
+            if whole.spoken and whole.text.startswith(voice):
                 return whole
         if not accepted:
             return Projection('嗯。', speech)

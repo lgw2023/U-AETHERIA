@@ -33,9 +33,7 @@ class Exchange:
             return True
         for sentence in discourse(self.current):
             body = sentence.rstrip('。！!')
-            if words == body:
-                return True
-            if words in body.split('，') and words.isalpha() and body.startswith(words):
+            if words in (body, sentence):
                 return True
         return False
 
@@ -50,7 +48,6 @@ class Exchange:
 class Unit:
     text: str
     requires: tuple[str, ...]
-
     object_text: str = ''
 
     def supported(self, exchange):
@@ -60,6 +57,23 @@ class Unit:
         if self.object_text and exchange.contains(self.object_text):
             evidence.add('literal')
         return all(edge in evidence for edge in self.requires)
+
+
+def choice_unit(text, previous):
+    """A standalone ballot has a closed predicate and a visible option."""
+    matches = list(_TITLE.finditer(text))
+    if len(matches) != 1 or not text.startswith('我') or not text.endswith('。'):
+        return None
+    name, = matches
+    if name.end() != len(text) - 1:
+        return None
+    verb = _remove_one(text[1:name.start()], ('更', '还是', '想', '会', '愿意'))
+    if verb not in ('选', '投', '喜欢', '偏爱', '选择', '支持'):
+        return None
+    item = name[name.lastindex]
+    if item.isalpha() and any(m[m.lastindex] == item for m in _TITLE.finditer(previous)):
+        return text
+    return None
 
 
 def _experience(text):
@@ -93,7 +107,7 @@ def _mention(body):
         if predicate.removesuffix('的是') in ('在意', '喜欢', '看重', '好奇', '惦记', '心疼', '偏爱'):
             return target
     # A quoted topic and an explicitly subjective response.
-    if not left and right.startswith('，') and _experience(right[1:] + '。'):
+    if left in ('', '读到', '我读到') and right.startswith('，') and _experience(right[1:] + '。'):
         return target
     return None
 
@@ -106,20 +120,37 @@ def reaction_unit(voice):
     if target:
         return Unit(voice, ('current', 'literal'), target)
     parts = voice[:-1].split('，')
-    if len(parts) > 3 or not all(parts):
+    if not all(parts):
         return None
-    for i, part in enumerate(parts):
+    for i, part in enumerate(parts[:2]):
         if not _experience(part + voice[-1]):
             continue
         edges = ['current']
         if i:
-            # A free interpretation is not evidence. An explicit response
-            # to *reading* can bind directly to the words echoed by the user.
-            if (i != 1 or not part.startswith(('我读着', '我听着'))
-                    or not parts[0].isalpha()):
+            if not parts[0].isalpha():
                 continue
-            edges.append('echo')
+            # Resolve a textual adjunct rather than promoting a quoted
+            # speaker, a conditional premise or an earlier state to "me".
+            lead = _remove_one(parts[0], ('听到', '读到', '看到', '听', '读'))
+            complement = _remove_one(lead, ('你说', '你讲', '你写'))
+            deixis = _remove_one(complement, ('起', '到', '了'))
+            current = (lead != parts[0] and complement != lead
+                       and deixis in ('这个', '这些', '这件事', '这句话', '这几句'))
+            if not current:
+                # A cross-turn reference needs a demonstrative text subject.
+                # A person as the subject would introduce another speaker.
+                topic = _remove_one(parts[0], ('原来', '看来', '其实'))
+                if (not part.startswith(('我读着', '我听着'))
+                        or not topic.startswith(('这', '那'))
+                        or not any(word in topic for word in ('句', '字', '词', '话'))
+                        or set(topic).intersection('他她我没不')):
+                    continue
+                edges.append('echo')
         if i + 1 != len(parts):
-            continue
+            # An isolated nucleus may precede an elaboration, not an
+            # argument, a negation or the second half of a contrast.
+            if not i or not current or any(rest.startswith(('不', '没', '但', '却', '才', '可', '而'))
+                                           for rest in parts[i + 1:]):
+                continue
         return Unit(part + voice[-1], tuple(edges))
     return None

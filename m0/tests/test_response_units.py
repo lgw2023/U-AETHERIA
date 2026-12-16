@@ -45,3 +45,35 @@ class ResponseUnits(unittest.TestCase):
             self.assertNotIn(line, p.apply(speech(lead, line)))
         for change in ('你', '妈妈', '我以前', '我听见你'):
             self.assertNotIn(change + '听着心里一紧', p.apply(speech('他们故意的。', line.replace('我', change))))
+
+    def test_decouple_textual_object_from_scope_of_its_words(self):
+        text = '今天我在最后一班车上发了会儿呆。我想回去，但我怕又扑空。'
+        p = plan_review(text, dict(turns=[]))
+        target = '我想回去，但我怕又扑空。'
+        v = '读到“' + target + '”，我心里也有点难受。'
+        self.assertEqual(p.apply(speech(v, '你一定去了很多次。')), v)
+        for bad in ('我想回去', '我又扑空了', '我想回去，但我又扑空。'):
+            self.assertNotIn(bad, p.apply(speech(v.replace(target, bad))))
+        for tail in ('要是你也这么想。','才怪。','我收回。', '但是这是反话。'):
+            self.assertNotIn(v, p.apply(speech(v, tail)))
+
+    def test_no_implicit_ownership_of_a_preceding_voice(self):
+        ar = history('别管我，我来试试。', '我有点担心。')
+        p = plan_review('今天我接受了这个工作。我有点担心。', ar)
+        v = '听你说起这些，我心里忽然亮了一下，接下来的事我都猜到了。'
+        self.assertEqual(p.apply(speech(v)), '我心里忽然亮了一下。')
+        for lead in ('别人说', '我以前说过', '如果你再提起', '你回来了才会', '妈妈觉得', '我猜他知道'):
+            self.assertNotIn('我心里忽然亮了一下', p.apply(speech(v.replace('听你说起这些', lead))))
+
+    def test_named_object_cannot_grant_witness_or_prediction(self):
+        p = plan_review('我反对，我想改成“回音”。你要投哪一个？',
+                        history('店起个什么名？', '那就叫「回声」。'))
+        for subject in ('我证明你叫', '我亲眼见过', '我听他讲过', '我永远记住'):
+            self.assertEqual(p.apply('{"voice":"' + subject + '「回声」。"}'), '嗯。')
+
+    def test_echo_cannot_reassign_an_actor_or_drop_a_condition(self):
+        p = plan_review('“慢一点”，我听了有点难过。今天我送走了家里最后一盆花。',
+                        history('叫啥', '叫“慢一点”。'))
+        reaction = '我读着心里也颤了一下。'
+        for lead in ('他跟你说', '假如你说', '你才告诉我', '你说如果', '他以前说给你的', '只要你说', '我根本没听你说'):
+            self.assertNotEqual(p.apply(speech(lead + '，' + reaction)), reaction)
