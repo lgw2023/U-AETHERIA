@@ -39,6 +39,7 @@ from tools_runtime import (  # noqa: E402
     ToolSpec,
 )
 import tools_runtime.process_backend as process_backend  # noqa: E402
+from durable_test_support import ControlledRuntimeClock  # noqa: E402
 
 AUTH = Authorization(frozenset())
 PROC_PERMISSION = "proc.run"
@@ -51,6 +52,7 @@ PARAMS = {
     "value": ParamSpec("integer", required=False),
     "payload": ParamSpec("string", required=False),
     "trace_path": ParamSpec("string", required=False),
+    "startup_delay_s": ParamSpec("number", required=False),
 }
 
 
@@ -172,6 +174,7 @@ class ProcessBackendTests(unittest.TestCase):
         value: int | None = None,
         payload: str | None = None,
         trace_path: str | None = None,
+        startup_delay_s: float | None = None,
     ) -> ToolRequest:
         arguments: dict[str, Any] = {
             "mode": mode,
@@ -183,6 +186,8 @@ class ProcessBackendTests(unittest.TestCase):
             arguments["value"] = value
         if payload is not None:
             arguments["payload"] = payload
+        if startup_delay_s is not None:
+            arguments["startup_delay_s"] = startup_delay_s
         return ToolRequest(request_id, TOOL_ID, arguments)
 
     def _trace_lines(self) -> list[tuple[int, str]]:
@@ -814,11 +819,22 @@ class ProcessBackendTests(unittest.TestCase):
         handler = self._bind(executor)
         runtime = self._make_runtime(handler, cleanup_grace_s=0.5)
 
-        timed_out = runtime.invoke(
-            self._request("req-timeout", mode="sleep_ignore_term"),
-            AUTH,
-            timeout_s=0.12,
-        )
+        with ControlledRuntimeClock() as clock:
+            thread, holder = self._start_thread(
+                lambda: runtime.invoke(
+                    self._request(
+                        "req-timeout",
+                        mode="sleep_ignore_term",
+                        startup_delay_s=0.2,
+                    ),
+                    AUTH,
+                    timeout_s=0.12,
+                )
+            )
+            lines = self._wait_trace_count(1)
+            self.assertEqual(lines[0][1], "sleep_ignore_term")
+            clock.release(advance_s=1.0)
+            timed_out = self._join_thread(thread, holder)
         self.assertEqual(
             (timed_out.status, timed_out.code, timed_out.result),
             ("timeout", "TIMEOUT", None),
@@ -915,17 +931,23 @@ class ProcessBackendTests(unittest.TestCase):
             message="executor slot recovery after async cancel",
         )
 
-        submitted = manager.submit_task(
-            self._request(
-                "req-async-timeout", mode="sleep_ignore_term"
-            ),
-            AUTH,
-            timeout_s=0.12,
-        )
-        self.assertTrue(submitted.accepted)
-        timed_out = manager.wait_task(
-            "req-async-timeout", TOOL_ID, AUTH, timeout_s=3.0
-        )
+        with ControlledRuntimeClock() as clock:
+            submitted = manager.submit_task(
+                self._request(
+                    "req-async-timeout",
+                    mode="sleep_ignore_term",
+                    startup_delay_s=0.2,
+                ),
+                AUTH,
+                timeout_s=0.12,
+            )
+            self.assertTrue(submitted.accepted)
+            lines = self._wait_trace_count(3)
+            self.assertEqual(lines[2][1], "sleep_ignore_term")
+            clock.release(advance_s=1.0)
+            timed_out = manager.wait_task(
+                "req-async-timeout", TOOL_ID, AUTH, timeout_s=3.0
+            )
         self.assertEqual(
             (timed_out.status, timed_out.code, timed_out.receipt.result),
             ("timeout", "TIMEOUT", None),

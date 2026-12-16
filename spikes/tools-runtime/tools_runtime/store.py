@@ -67,6 +67,16 @@ class LookupResult:
     outcome_code: str | None = None
 
 
+@dataclass(frozen=True)
+class StoredInvocation:
+    """Read-only identity/fingerprint/phase projection for one request id."""
+
+    tool_id: str
+    fingerprint: str
+    phase: str
+    outcome_code: str | None = None
+
+
 def _map_sqlite_error(exc: BaseException) -> StoreError:
     if isinstance(exc, sqlite3.OperationalError):
         return StoreUnavailableError()
@@ -256,6 +266,59 @@ class SqliteStore:
             raise
         except (sqlite3.Error, OSError) as exc:
             raise _map_sqlite_error(exc) from None
+
+    def lookup_invocation(
+        self, request_id: str
+    ) -> StoredInvocation | None:
+        """Read tool id, fingerprint, phase and outcome for routing/precheck.
+
+        This helper is strictly read-only and never creates the database or
+        schema. It returns no result body.
+        """
+        if not valid_request_id(request_id):
+            raise ValueError("invalid request identifier")
+        if not os.path.exists(self._path):
+            parent = os.path.dirname(os.path.abspath(self._path)) or "."
+            if not os.path.isdir(parent):
+                raise StoreUnavailableError()
+            return None
+        try:
+            conn = self._connect(read_only=True)
+            try:
+                if not self._ensure_schema(conn, create=False):
+                    return None
+                row = conn.execute(
+                    "SELECT tool_id, fingerprint, phase, outcome_code "
+                    "FROM tool_requests WHERE request_id = ?",
+                    (request_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                self._validate_row(*row)
+                return StoredInvocation(
+                    tool_id=str(row[0]),
+                    fingerprint=str(row[1]),
+                    phase=str(row[2]),
+                    outcome_code=(
+                        str(row[3]) if row[3] is not None else None
+                    ),
+                )
+            finally:
+                conn.close()
+        except StoreError:
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            raise _map_sqlite_error(exc) from None
+
+    def lookup_tool_id(self, request_id: str) -> str | None:
+        """Resolve only the tool id for a trusted request identity mapping.
+
+        Read-only routing helper; it returns no outcome or result body and
+        does not create or modify the database.
+        """
+
+        stored = self.lookup_invocation(request_id)
+        return stored.tool_id if stored is not None else None
 
     def _connect(self, *, read_only: bool = False) -> sqlite3.Connection:
         conn: sqlite3.Connection | None = None

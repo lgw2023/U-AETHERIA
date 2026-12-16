@@ -543,6 +543,28 @@ class AsyncTaskManager:
                 canceled_running=canceled_running,
             )
 
+    def task_authorization_valid(self, grant: Any) -> bool:
+        """Host-side validity check for a manager-issued task authorization."""
+
+        if not isinstance(grant, TaskAuthorization):
+            return False
+        with self._cond:
+            if self._closing:
+                return False
+            self._expire_due_grants_locked()
+            return self._task_grant_valid_locked(grant)
+
+    def task_tool_id(self, request_id: Any) -> str | None:
+        """Host-side routing hint for a current in-process task record."""
+
+        if not valid_request_id(request_id):
+            return None
+        with self._cond:
+            record = self._tasks.get(request_id)
+            if record is None or not valid_identifier(record.tool_id):
+                return None
+            return record.tool_id
+
     def maintain(self) -> GovernanceStats:
         with self._cond:
             self._expire_due_grants_locked()

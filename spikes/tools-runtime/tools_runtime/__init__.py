@@ -39,6 +39,17 @@ from .process_backend import (
     ProcessPluginSpec,
     ProcessToolHandler,
 )
+from .local_ipc import IpcError, JsonFrameClient
+from .core_contract import (
+    CORE_PROTOCOL_VERSION,
+    CoreHostBinding,
+    CoreToolContract,
+    LocalCoreService,
+    LocalServiceShutdownReceipt,
+    SyntheticCore,
+    SyntheticCoreClient,
+    derive_core_request_id,
+)
 from .schema import ParamSpec
 from .store import (
     SqliteStore,
@@ -51,9 +62,16 @@ __all__ = [
     "AsyncTaskManager",
     "Authorization",
     "CancellationToken",
+    "CORE_PROTOCOL_VERSION",
+    "CoreHostBinding",
+    "CoreToolContract",
     "GovernanceStats",
     "GrantRevocationReceipt",
+    "IpcError",
+    "JsonFrameClient",
     "LifecycleReceipt",
+    "LocalCoreService",
+    "LocalServiceShutdownReceipt",
     "ManifestHookBinding",
     "ManifestLoader",
     "ManifestPluginBinding",
@@ -74,6 +92,8 @@ __all__ = [
     "StoreError",
     "StoreUnavailableError",
     "StoreUntrustedError",
+    "SyntheticCore",
+    "SyntheticCoreClient",
     "TaskAuthorization",
     "TaskStatus",
     "ToolInterfaceAdapter",
@@ -84,4 +104,5 @@ __all__ = [
     "ToolRequest",
     "ToolRuntime",
     "ToolSpec",
+    "derive_core_request_id",
 ]

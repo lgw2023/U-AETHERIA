@@ -1,6 +1,6 @@
 # tools-runtime 执行机制尖刺
 
-独立、零外部依赖的 Python 标准库实现，全部文件位于 `spikes/tools-runtime/`。只负责执行机制：工具注册、权限声明、严格参数校验、同步/异步调用回执、超时/取消、幂等去重、插件生命周期、声明式 Manifest 受控加载、宿主可选的异步任务授权与资源治理、显式启用的本地 SQLite 持久占用与只读回执查询，以及可选的受信本地 Python 插件独立子进程执行后端（进程级故障隔离与强制终止）；另提供 T 系列实验性的进程内版本化 JSON 接口适配器与只读工具目录。不决定何时或是否使用工具，也不接入现有产品。默认 `ToolRuntime()` 仍是纯内存实现，不触碰磁盘；子进程后端仅在宿主显式创建 `ProcessExecutor` 并绑定 handler 时启用。
+独立、零外部依赖的 Python 标准库实现，全部文件位于 `spikes/tools-runtime/`。只负责执行机制：工具注册、权限声明、严格参数校验、同步/异步调用回执、超时/取消、幂等去重、插件生命周期、声明式 Manifest 受控加载、宿主可选的异步任务授权与资源治理、显式启用的本地 SQLite 持久占用与只读回执查询、可选的受信本地 Python 插件独立子进程执行后端（进程级故障隔离与强制终止），以及 T 系列实验性的进程内 JSON v1 适配器、只读工具目录与本地跨进程合成 Core 工具调用契约/Unix socket IPC 适配器。不决定何时或是否使用工具，也不接入现有产品。默认 `ToolRuntime()` 仍是纯内存实现，不触碰磁盘；子进程后端仅在宿主显式创建 `ProcessExecutor` 并绑定 handler 时启用；本地 IPC 仅在宿主显式创建 `LocalCoreService` 并启动时监听隔离目录下的私有 Unix socket。
 
 ## 运行与测试
 
@@ -13,6 +13,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/interface_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/p0_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/p1_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/p2_example.py
+PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/core_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/tests -v
 ```
 
@@ -20,7 +21,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/t
 
 ```bash
 for PY in python3.12 python3.15; do
-  for EXAMPLE in example durable_example interface_example p0_example p1_example p2_example; do
+  for EXAMPLE in example durable_example interface_example p0_example p1_example p2_example core_example; do
     PYTHONDONTWRITEBYTECODE=1 "$PY" -W error::ResourceWarning \
       "spikes/tools-runtime/${EXAMPLE}.py" || exit 1
   done
@@ -34,8 +35,9 @@ done
 - `interface_example.py`：纯内存 JSON 接口演示，串起目录发现、调用、重复、查询、撤权、伪造授权拒绝与停用；不涉及磁盘、网络或真实副作用。
 - `p0_example.py`：纯内存串联 Manifest 声明加载/拒绝/启动、异步提交/排队/队满/取消/查询/重复/撤权/关闭、插件停用与卸载；不涉及磁盘、网络或真实副作用。
 - `p1_example.py`：纯内存串联可撤销/过期任务授权、同名不同授权隔离、自动终态正文回收、撤权后拒绝访问、容量上限拒绝与主动回收；不涉及磁盘、网络或真实副作用。
-- `p2_example.py`：使用本机受信示例插件 `process_example_plugin.py`，在独立子进程中串联正常调用/重复不重放、超时后 SIGTERM→SIGKILL 强杀忽略信号子进程与槽位恢复、异步取消、崩溃后 `unknown` 不重放、失败脱敏、最终统计与可重复关闭；不写磁盘、不访问网络、不产生真实外部副作用。
-- 测试共 108 项：原 90 项保持通过；新增 18 项真实合成子进程后端回归（正常同步/JSON/隔离环境与 FD/PID 回收、并发上限拒绝零执行与槽位恢复、输入上限拒绝零执行、输出/标准错误上限强杀与脱敏、协议错误/异常退出/崩溃不重放与不泄露、SQLite 崩溃重试仅执行一次并保持 Unknown、超时/显式取消忽略信号强杀与回收、异步成功/取消/超时/关闭强停、任务授权撤销/到期强停、插件停用/卸载强停运行与排队任务、执行器有界关闭超时/重复关闭/回收后才放槽、Manifest 绑定/白名单校验/启动与 spawn 失败；以及唤醒管道部分初始化失败无 FD 泄漏、selector 创建/注册/select 异常真实子进程回收与槽位复用、超过管道容量的大输入和暂时 I/O 故障成功、永久标准输入/输出/错误 I/O 故障保持 Unknown/claimed/不重放、startup_error 提前退出遇到 stdin 断管仍按 TOOL_FAILED 约定、`ToolExecutionError` 不可变与伪造/异常子类边界）。测试和示例只使用 `tempfile.TemporaryDirectory()`、合成计数与无害内存数据，不访问网络、私有数据或真实桌面。已在本机 Python 3.12 与 3.15 运行；其他版本/平台未验证。
+- `p2_example.py`：使用本机受信示例插件 `process_example_plugin.py`，在独立子进程中串联正常调用/重复不重放、超时后 SIGTERM→SIGKILL 强杀忽略信号子进程与槽位恢复、异步取消、崩溃后 `unknown` 不重放、失败脱敏、最终统计与可重复关闭；超时/取消示例用受控运行时时钟并等待子进程写完 PID trace 就绪标志后再触发。调用方参数/工具目录只暴露 `text`/`mode`；宿主在独占临时目录选定固定 trace 文件并由宿主绑定处理器注入 `_host_trace_path`，不把写入路径交给调用方；示例同时验证伪造 `trace_path` 参数被拒且零执行。trace 仅在隔离临时目录写入并在退出清理，不访问网络、不产生真实外部副作用。
+- `core_example.py`：实际启动两个本机进程——主进程作为 T 服务宿主，在 `spikes/tools-runtime/` 下创建独占 0700 的短路径私有临时目录并经其中的 Unix socket 启动 `LocalCoreService` 绑定进程后端工具（不依赖 `TMPDIR` 长度、不修改全局 cwd，退出仅清理本进程创建的目录）；子进程作为合成 Core，通过 `SyntheticCore` 完成按授权列目录、异步派发/查询/取消（取消忽略 SIGTERM 的合成子进程）、断开重连后按原 `(operation, tool_call_id)` 重查同一回执、模拟丢失回包后只读重查，以及进程 PID 回收、服务/管理器/执行器清理。Core 消息、工具目录与工具可选参数不包含 `trace_path`；宿主绑定处理器在独占临时目录选定并注入固定写入 trace/就绪文件路径，子进程仅收到宿主选定的只读就绪标记路径用于同步等待，不决定任意写入路径；示例验证伪造 `trace_path` 被拒、零执行且不改变进程计数/回收，重连/取消/强杀/丢回包流程保持原行为；不访问网络或真实 A/Core。
+- 测试共 121 项：原 90 项、进程后端 18 项保持通过；新增 13 项合成 Core 契约与本地 IPC 回归（身份映射稳定与可信作用域/operation/tool_call_id 隔离、伪造字段与严格协议拒绝、任务生命周期/取消/冲突/进程证据、真实跨进程 Core 子进程 + 进程后端 + 重连、异常帧/超长/慢半帧/连接上限/响应超限/清理、多连接同键争用与真实丢回包不重放、SQLite 重启摘要/Unknown/冲突/错参错工具预检不遮蔽且正确重试不重放与作用域边界、本管理器已有受管任务时原始授权相同/不同参数和工具均拒绝且不因存储损坏掩盖已确认进程任务、受管任务授权撤销/到期/换授权/换连接隔离与重启不读取 SQLite 摘要及跨重启原始授权边界、Manifest 工具复用同一契约、绑定切换令旧连接和半帧失效及新连接正常、socket 路径/父目录安全/替换保护/身份核对/thread.start 失败回滚、客户端不自动重试且严格校验响应信封/关联/关键结果结构（含状态等数组/对象畸形值不逃逸 TypeError）及超时不重发）。进程后端超时回归使用可控运行时时钟并注入 0.2s 启动延迟，先确认真实子进程已忽略 SIGTERM 且写完 PID 就绪 trace，再触发 0.12s 运行时超时，保留强杀/回收/计数断言。测试和示例使用 `spikes/tools-runtime/` 下独占 0700 短路径临时目录（不依赖长 `TMPDIR`，无全局 cwd 变更；仅清理自建目录/文件）、隔离 Unix socket、合成计数与无害内存数据，不访问网络、私有数据或真实桌面。已在本机 Python 3.12 与 3.15 运行；其他版本/平台未验证。
 
 ## 文件
 
@@ -49,7 +51,9 @@ done
 - `tools_runtime/interface.py`：只读目录、严格 JSON 解析与版本化进程内接口适配器。
 - `tools_runtime/process_backend.py`：可选进程执行后端（宿主白名单绑定、并发槽、大小限制、非阻塞管道读取、SIGTERM→SIGKILL 升级、同步 `wait` 回收、统计、可重复关闭与取消控制）。
 - `tools_runtime/process_worker.py`：固定子进程引导脚本（`-I -B`、严格单行 JSON 协议、受信插件模块加载、固定通用错误回包、无原始堆栈/日志输出）。
-- `example.py` / `durable_example.py` / `interface_example.py` / `p0_example.py` / `p1_example.py` / `p2_example.py`：内存示例 / 本地恢复示例 / JSON 接口示例 / Manifest+异步综合示例 / 任务授权与资源治理示例 / 进程后端示例；`process_example_plugin.py` 为 `p2_example.py` 的无害受信本地插件。
+- `tools_runtime/local_ipc.py`：有界本地 Unix socket JSON 帧编解码、带总超时与停止唤醒的发送/接收、严格帧错误、私有 socket 路径校验/绑定/连接（总路径字节上限 100、拒绝共享/他人父目录、永不改 cwd）、socket dev/inode 类型身份核对清理与 `JsonFrameClient`（不自动重试）。
+- `tools_runtime/core_contract.py`：版本化合成 Core 契约（`CoreHostBinding`、`derive_core_request_id`、`CoreToolContract`、`LocalCoreService`、`SyntheticCore`）与字段/状态/证据/脱敏映射。
+- `example.py` / `durable_example.py` / `interface_example.py` / `p0_example.py` / `p1_example.py` / `p2_example.py` / `core_example.py`：内存示例 / 本地恢复示例 / JSON 接口示例 / Manifest+异步综合示例 / 任务授权与资源治理示例 / 进程后端示例 / 跨进程合成 Core 联调示例；`process_example_plugin.py` 为 `p2_example.py` 与 `core_example.py` 的无害受信本地插件，仅使用宿主绑定处理器在参数校验后注入的固定 trace/就绪文件路径，不接受调用方选择路径。
 - `tests/test_tools_runtime.py`：原 25 项内存与并发回归。
 - `tests/test_durable_*.py`、`tests/durable_child.py`、`tests/durable_test_support.py`：持久化、查询、故障、路径/编码回归与真实子进程测试。
 - `tests/test_interface_*.py`：目录快照、权限/生命周期过滤、严格解析拒绝与适配器语义测试。
@@ -58,6 +62,7 @@ done
 - `tests/test_async_resources.py`：自动/主动回收、活动/清理/等待者保护、容量拒绝、运行时缓存压缩、SQLite 历史与 Unknown 保留、失败/超时不重放回归。
 - `tests/test_manifest.py`：Manifest 严格解析、绑定不匹配、注入拒绝、原子注册冲突与生命周期测试。
 - `tests/test_process_backend.py`、`tests/process_synthetic_plugin.py`：真实合成子进程后端正常/并发/限制/故障注入（selector 创建/注册/select、管道暂时/永久 I/O、唤醒管道部分初始化、异常子类）/取消超时/撤权到期/启停/关闭/SQLite 不重放/资源回收回归与受信合成插件。
+- `tests/test_core_contract.py`、`tests/core_ipc_worker.py`：合成 Core 契约与真实跨进程 IPC、异常帧、多连接同键争用、丢回包、SQLite 重启预检/不遮蔽/不重放、受管授权隔离、绑定代际失效/半帧、路径与 socket 身份/启动回滚、严格响应校验回归及 Core 子进程工作脚本。
 
 ## 接入接口
 
@@ -250,7 +255,7 @@ response = json.loads(response_text)
 
 ### 信任边界与接口限制
 
-上游是受信的同进程调用方：它负责认证调用身份、选择当前授权并实施本地访问控制。适配器不提供传输层认证、签名、加密、多租户隔离、服务端口、跨进程/跨主机传输或正式 JSON-RPC 规范；消息正文按不可信输入严格解析。适配器不改变运行时边界：取消为协作式，超时/取消不能证明无副作用，持久化 `unknown` 不自动重放，SQLite 查询/调用语义与前述章节一致。
+上游是受信的同进程调用方：它负责认证调用身份、选择当前授权并实施本地访问控制。该进程内 JSON v1 适配器本身不提供传输层认证、签名、加密、多租户隔离、服务端口、跨进程/跨主机传输或正式 JSON-RPC 规范（本地跨进程合成 Core 契约见 P3 章节，其本身仍非正式 A–T/Core 协议）；消息正文按不可信输入严格解析。适配器不改变运行时边界：取消为协作式，超时/取消不能证明无副作用，持久化 `unknown` 不自动重放，SQLite 查询/调用语义与前述章节一致。
 
 ## 异步任务执行管理（宿主 API）
 
@@ -466,6 +471,145 @@ closed = executor.close(timeout_s=2.0)   # shutdown() 同义；可重复调用
 
 说明：`TOOL_FAILED` 与 `OUTCOME_UNKNOWN` 都不代表“绝无副作用”，`TOOL_FAILED` 是明确业务/宿主失败回执，`OUTCOME_UNKNOWN` 专门保留“已启动但无可信结果”的不确定性；回执/统计不包含子进程原始日志、堆栈、参数或内部 stderr，只有插件正常返回的成功结果按工具语义交付给调用方。进程后端在 SQLite 模式下不改变 `tool_requests` 表五列/校验规则；不确定性通过“保持 claimed 行 + 查询/重试 Unknown”表达，旧 90 项行为不变。
 
+## 合成 Core 工具调用契约与本地跨进程 IPC（P3 实验契约）
+
+> 本节是 T 系列的**实验契约**，不声称是正式 Core/DSH 协议，也没有接入真实 A、Core 或 DSH。T 只提供宿主可调用的本地接口与执行机制；是否发起调用、授权依据、调用身份记录、业务对账与最终副作用判定仍由 A/上游负责。示例与测试中的「Core」是本地合成的轻量客户端。
+
+`CoreToolContract` 在既有 `ToolRuntime`、`AsyncTaskManager`、`SqliteStore`、Manifest 与进程后端之上，提供版本化工具调用契约：按授权列目录、异步提交、查询状态与回执、取消、重连查询。`LocalCoreService` 将其暴露到隔离目录下的私有 Unix domain socket；`SyntheticCore` 是可运行在另一本机进程中的合成 Core 客户端。消息中的 `message_id` 只是请求关联 ID，与幂等调用身份严格分开。
+
+### 身份、授权与信任边界
+
+- 幂等调用身份为 `(trusted_host_scope, operation, tool_call_id)`：
+  - `scope_id` 由宿主在 `CoreHostBinding` 中提供，**不在来信中传递**；`operation` 与 `tool_call_id` 按 M01 `(operation, tool_call_id)` 语义在请求中携带。
+  - `derive_core_request_id(scope_id, operation, tool_call_id)` 使用域分离 SHA-256 映射为稳定的运行时 `request_id`：`tc1.` + 64 位十六进制摘要（`valid_request_id`，长度 68）。相同身份跨消息、连接、进程与重启得到同一内部 ID；不同受信作用域、不同 `operation` 或不同 `tool_call_id` 得到不同内部 ID（SHA-256 碰撞假设）。内部 `request_id` 是运行时/SQLite 现有幂等键，**不是第二套幂等机制**。
+  - 请求中的 `message_id` 只回显关联，不参与身份、不参与去重；换 `message_id` 或换连接不改变同一调用身份；同一 `message_id` 用在其他调用上不会串任务。
+  - 相同身份换 `tool_id` 或换 `arguments` 必须冲突：当前进程内管理器在提交时返回 `rejected/REQUEST_CONFLICT`；重启后由 SQLite 原认领/指纹冲突拒绝，不执行 handler；结果不明或冲突都不会自动重派。同一身份查询/取消没有可伪造的 `tool_id`/参数入口。
+- 授权只能由宿主绑定：`CoreHostBinding(scope_id, authorization)` 的 `authorization` 是合法 `Authorization` 或管理器签发的 `TaskAuthorization`；`scope_id` 是合法受信作用域标识。`LocalCoreService` 一个监听端点固定绑定一个受信作用域与一个当前绑定，宿主可通过 `set_host_binding(...)` 在进程内切换/拒绝后续请求；每次切换递增连接绑定代际并令已有连接/未完成半帧收到 `STALE_CONNECTION` 后失效，新连接使用新绑定，旧客户端不能借切换获得新作用域/权限；已捕获旧绑定快照并已派发的已受理调用按旧绑定完成。来信不能声明 `authorization`、`permissions`、`scope`、`request_id`、`grant_id`、`plugin_id`、`module`、`path`、`command`、`timeout_s` 等字段，出现即为 `UNKNOWN_FIELD` 且零调用/不改变状态。
+- **端点信任而非消息自证**：Unix socket 是宿主私有本地入口；任何能访问该 socket 文件的本机进程都会继承该端点宿主绑定的受信作用域与授权。宿主必须把 socket 放在访问受控的隔离临时目录（建议目录 0700，服务还会将 socket chmod 0600），不得暴露给不受信本机用户/进程。本契约不做 TLS、远端认证、SO_PEERCRED、租户隔离或正式 A–T 身份认证；它不是跨机器/多租户安全边界。
+- `list_tools` 只返回当前宿主绑定授权在运行时中可见（工具存在、插件 `running`、满足权限）的目录；`TaskAuthorization` 已撤销/过期或无效时目录为空，不读取/回传其他授权信息。任务执行、权限、队列、取消、插件生命周期与 Manifest 工具均复用既有运行时/管理器；进程后端工具、SQLite 和 Manifest 宿主绑定无需特殊分支（只要 handler 绑定到 `ToolSpec`/Manifest 即可）。
+
+### 公共接口
+
+```python
+from tools_runtime import (
+    AsyncTaskManager, Authorization, CoreHostBinding, CoreToolContract,
+    LocalCoreService, SyntheticCore, ToolRuntime,
+)
+
+core_tool = CoreToolContract(runtime, manager)  # 可选：进程内直接调用/测试
+service = LocalCoreService(
+    "/abs/isolated/dir/core.sock",   # 仅 AF_UNIX；0700 私有目录；总路径 <=100 字节
+    runtime,
+    manager,
+    CoreHostBinding("scope-a", Authorization.of("core.run")),
+    max_frame_bytes=65536,          # >= 256
+    max_depth=32,
+    max_connections=8,              # 1..256
+    frame_timeout_s=2.0,            # 单个帧收齐的总期限
+    io_timeout_s=2.0,               # 单次响应发送/关闭等待期限
+)
+service.start()                     # 也可 with LocalCoreService(...) as service:
+service.set_host_binding(CoreHostBinding("scope-a", new_grant))  # 宿主侧；旧连接失效，需新连接
+
+# 另一个本机进程 / 连接
+core = SyntheticCore(".../core.sock", request_timeout_s=2.0)
+listed = core.list_tools()
+submitted = core.submit_task(
+    "op-1", "call-1", "core.echo", {"value": 7}
+)
+queried = core.query_task("op-1", "call-1")
+core.reconnect()                    # 断开后重连；不重发旧请求
+queried_again = core.query_task("op-1", "call-1")
+cancelled = core.cancel_task("op-1", "call-1")
+core.close()
+receipt = service.stop(timeout_s=1.0)  # 可重复；也支持 close()/上下文管理器
+```
+
+- `CoreHostBinding(scope_id, authorization)`：冻结数据类；校验范围/类型；授权与作用域只存在于宿主机内存，不写入 socket 消息、SQLite 或结果。
+- `derive_core_request_id(scope_id, operation, tool_call_id) -> str`：公开的稳定身份映射函数；参数非法抛 `ValueError`。查询/响应不会暴露此内部 ID。
+- `CoreToolContract(runtime, manager, *, max_message_bytes=65536, max_depth=32)`：`handle(parsed_dict, binding)` 与 `handle_json(message, binding)` 返回固定响应 dict；要求 manager 绑定同一 runtime。服务内部使用同一契约。`max_message_bytes` 为直接 `handle_json` 的严格 JSON 字节上限。
+- `LocalCoreService(socket_path, runtime, manager, host_binding, *, max_frame_bytes=65536, max_depth=32, max_connections=8, frame_timeout_s=2.0, io_timeout_s=2.0)`：
+  - `start()`（幂等；关闭后不可重启；失败时回滚 listener/socket/连接登记）、`stop(timeout_s=None)`/`close(timeout_s=None)`（可重复，返回 `LocalServiceShutdownReceipt`）、`set_host_binding(binding)`（仅宿主；递增绑定代际并令既有连接失效）、`host_binding`、`socket_path`、上下文管理器。
+  - `LocalServiceShutdownReceipt` 字段：`status`（`ok`/`timeout`）、`code`（`CLOSED`/`CLOSE_TIMEOUT`）、`message`、`active_connections`、`lingering_threads`；`to_dict()` 可 JSON 序列化。
+  - `socket_path` 必须是已有父目录下、总绝对路径 UTF-8 编码不超过 100 字节的路径；父目录必须属当前用户且不得 group/other 可写（拒绝 `/tmp` 等共享父目录），超长路径/不安全父目录在构造时明确抛出 `ValueError`，**永不修改进程 cwd**；路径已存在时拒绝启动并抛出 `FileExistsError`（不覆盖已有文件）；绑定时 `chmod 0600`，并记录 socket 的 `(st_dev, st_ino)` 与 `S_IFSOCK` 类型身份。`stop()`/失败回滚只核对并删除仍与记录身份完全一致的 socket；若同名路径已被替换为普通文件、符号链接或其他 socket，则保留该无关路径。
+  - 关闭会停止接收、标记停止事件并关闭活动连接；连接线程在 50ms 轮询分片内响应停止/绑定切换事件，即使客户端阻塞在 `recv` 或服务端阻塞在向不读取的客户端 `send` 也能在 `frame_timeout_s`/`io_timeout_s` 与 `stop` 期限内退出；`start()` 或连接线程 `thread.start()` 失败会关闭 listener/连接、撤销 socket（按身份核对）与线程/连接登记，`stop()` 不会 join 从未启动的线程；超期返回 `CLOSE_TIMEOUT`（槽/线程不谎报已清理），再次 `stop()` 可继续等待；正常清理后 `active_connections=lingering_threads=0` 且本服务 socket 被删除。
+  - `LocalCoreService` 不拥有 `runtime`/`manager`/进程执行器：`stop()` 只停止监听与连接，不会自动 `shutdown()` 管理器、停用插件或关闭进程执行器；宿主应按序清理服务、管理器与执行器（示例展示该顺序）。
+- `SyntheticCore`（别名 `SyntheticCoreClient`）：`list_tools(*, timeout_s=None)`、`submit_task(operation, tool_call_id, tool_id, arguments, *, timeout_s=None)`、`query_task(operation, tool_call_id, *, timeout_s=None)`、`cancel_task(operation, tool_call_id, *, timeout_s=None)`、`connect()`、`reconnect()`、`close()`、`connected`、上下文管理器。每次显式方法调用生成新的 `message_id`；响应必须通过严格结构与类型校验（固定 8 字段信封、`version=1`、`ok` 为布尔、`message_id`/`method`/`operation`/`tool_call_id` 类型安全且与请求 method/身份逐项一致、错误码/固定文案合法、成功任务视图字段/布尔/证据/回执结构合法且结果内 `operation`/`tool_call_id` 与请求一致、目录列表项结构合法，任何 `method` 或任务视图字段（如 `state`/`evidence`/`receipt.status`）为数组/对象等畸形值均不会抛未包装 `TypeError`），错配或畸形统一关闭连接并抛 `IpcError("INVALID_MESSAGE")`。明确的**无关联错误回包**（`ok=false`、`message_id`/`method`/`operation`/`tool_call_id` 均为 `null` 且错误合法，如 `SERVER_BUSY` 或 `STALE_CONNECTION`）仍被支持：关闭连接并抛对应稳定 `IpcError(code)`；带合法关联的错误信封（如 `RESPONSE_TOO_LARGE`）校验后原样返回，不抛异常。传输失败抛 `IpcError`，**绝不自动重试任何请求**；调用方必须显式 `reconnect()` 后对原身份执行只读 `query_task`。
+- 低层导出：`JsonFrameClient(socket_path, *, max_frame_bytes=65536, max_depth=32, connect_timeout_s=2.0, request_timeout_s=2.0)` 提供一次一请求的 `request(payload, timeout_s=None)`/`connect`/`reconnect`/`close`；`IpcError.code` 为稳定错误码。直接使用 `JsonFrameClient` 时不校验业务响应信封，`SyntheticCore` 才做契约关联校验。
+
+### 请求消息字段
+
+请求是严格 JSON object（`decode_strict_json` 校验大小/深度/重复键/非有限数/UTF-8），固定公共字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `version` | 整数 `1` | 协议版本；非 1 返回 `UNSUPPORTED_VERSION` |
+| `message_id` | 合法请求标识字符串 | 仅请求关联与响应回显；不参与幂等/身份 |
+| `method` | 字符串 | `list_tools` / `submit_task` / `query_task` / `cancel_task`，其他为 `UNSUPPORTED_METHOD` |
+
+按 method 的严格字段集合（多字段一律 `UNKNOWN_FIELD`，字段类型/格式错误 `INVALID_MESSAGE`）：
+
+- `list_tools`：仅公共三字段。
+- `submit_task`：公共三字段 + `operation`、`tool_call_id`（合法请求标识）、`tool_id`（合法工具标识）、`arguments`（JSON object；内部仍由运行时按 `ParamSpec` 严格校验，非法参数成为 `rejected/INVALID_ARGUMENTS` 结果）。
+- `query_task` / `cancel_task`：公共三字段 + `operation`、`tool_call_id`（只按身份定位，不接受 `tool_id`、`arguments`、内部 `request_id` 或授权声明）。
+
+协议/宿主边界错误使用固定响应信封：
+
+`{"version":1,"ok":false,"message_id":...,"method":...,"operation":...,"tool_call_id":...,"result":null,"error":{"code":...,"message":...}}`
+
+`message_id`/`method`/`operation`/`tool_call_id` 仅在值合法时回显（保证可关联），否则 `null`；绝不回显未知字段值、参数、授权、内部异常文本或堆栈。稳定错误码：`INVALID_MESSAGE`、`UNSUPPORTED_VERSION`、`UNSUPPORTED_METHOD`、`UNKNOWN_FIELD`、`MALFORMED_JSON`、`DUPLICATE_KEY`、`NON_FINITE_NUMBER`、`MESSAGE_TOO_DEEP`、`MESSAGE_TOO_LARGE`、`INVALID_ENCODING`、`FRAME_TOO_LARGE`、`FRAME_INVALID`、`FRAME_TIMEOUT`、`RESPONSE_TOO_LARGE`、`SERVER_BUSY`、`STALE_CONNECTION`、`CONNECTION_CLOSED`、`REQUEST_TIMEOUT`、`INTERNAL_ERROR`。运行时级结果（拒绝、失败、取消、未知、未找到、权限不足、存储故障）仍以 `ok=true` 的固定结果视图返回，与协议错误明确区分。
+
+### 响应字段、状态与证据
+
+成功响应信封固定 8 字段：`version`、`ok`、`message_id`、`method`、`operation`、`tool_call_id`、`result`、`error`（成功时 `error=null`，失败时 `ok=false, result=null, error={code,message}`）。`list_tools` 的 `result` 为运行时目录列表（按 `tool_id` 排序、仅当前宿主授权可见的工具）；任务方法（`submit_task`/`query_task`/`cancel_task`）的 `result` 为任务视图：
+
+| 字段 | 说明 |
+| --- | --- |
+| `operation` / `tool_call_id` | 本次身份字段回显 |
+| `tool_id` | 已知/已授权时的工具标识；`denied`/`not_found`/`tool_not_found`/`tool_unavailable`/`storage_error` 时为 `null`，避免未授权探测 |
+| `state` | `queued` / `running` / `terminal` / `rejected` / `denied` / `not_found` / `tool_not_found` / `tool_unavailable` / `unknown` / `storage_error` |
+| `status` / `code` / `message` | 复用既有异步/运行时/工具稳定状态与固定文案 |
+| `accepted` | 管理器是否接受了该任务；当前进程内记录为 `true`，拒绝/拒绝访问/未找到/持久摘要回退为 `false` |
+| `duplicate` | 同进程重复提交命中 |
+| `cancel_requested` | 是否已请求取消（取消是非阻塞派发；运行中任务需继续查询到终态） |
+| `result_available` | 当前视图是否携带可用结果正文 |
+| `receipt` | 当前进程任务的脱敏回执视图 `{status, code, message, result}` 或 `null`；不含内部 `request_id`；持久摘要/Unknown/拒绝/未找到时为 `null` |
+| `reclaimed` | 管理器终态重数据是否已回收 |
+| `evidence` | 证据来源：`process` / `persistent` / `persistent_unknown` / `none` |
+
+- `evidence="process"`：结果来自**当前进程** `AsyncTaskManager` 的任务记录（`accepted=true`，含 queued/running/terminal/unknown/reclaimed）；`receipt` 可含本次进程完整结果（成功且未回收时可含 `result`），`result_available` 与之对应。重启后同进程显式重复提交产生的任务记录也算进程证据，其 `receipt.status="terminal_summary"` 表示底层证据来自持久摘要。
+- `evidence="persistent"`：当前进程没有该任务记录，但共享原 SQLite 中存在**可信终态**行（仅原始 `Authorization` 回退模式）；只返回 `state="terminal"`、原 `status`/`code`/固定文案、`result_available=false`、`receipt=null`，绝不返回结果正文。
+- `evidence="persistent_unknown"`：当前进程没有任务记录，共享 SQLite 中存在 `claimed` 未结算行；返回 `state="unknown"`、`code="OUTCOME_UNKNOWN"`、`receipt=null`、`result_available=false`。不会自动接管、重放或补写终态。
+- `evidence="none"`：无当前可访问证据（`not_found`、`denied`、提交拒绝、`storage_error` 等）；不泄露其他作用域/授权/进程是否存在记录。
+- 常见结果：成功 `terminal/ok/OK`；业务失败 `terminal/failed/TOOL_FAILED`；取消 `terminal/cancelled/CANCELLED` 或插件停止 `PLUGIN_STOPPED`；超时 `terminal/timeout/TIMEOUT`；结果不明 `terminal/unknown/OUTCOME_UNKNOWN` 或持久 `unknown/OUTCOME_UNKNOWN`；参数错误/工具不可用/权限拒绝/队列满/冲突等 `rejected/<原 code>`（`INVALID_ARGUMENTS`、`TOOL_NOT_FOUND`、`TOOL_UNAVAILABLE`、`PERMISSION_DENIED`、`REQUEST_CONFLICT`、`QUEUE_FULL`、`CAPACITY_EXCEEDED`、`SHUTTING_DOWN`）；查询/取消的授权拒绝 `denied/PERMISSION_DENIED`；未找到 `not_found/REQUEST_NOT_FOUND`；存储故障 `storage_error/STORAGE_UNAVAILABLE` 或 `STORE_UNTRUSTED`。`cancel_task` 对排队任务可立即 `terminal/cancelled/CANCELLED`，对运行中任务返回 `running` + `cancel_requested=true`（或竞态下已终态），随后 `query_task` 得到最终取消/失败/未知结果；取消/超时/失败/Unknown 回执均不保证无副作用。
+
+### 本地 IPC 帧协议与资源边界
+
+- 仅使用 `AF_UNIX/SOCK_STREAM` 私有本地 Unix domain socket；不使用 TCP、UDP、公网或任何网络地址；每个连接一次只处理一个请求-响应对（当前不支持单连接流水线并发；并发通过多连接与固定数量连接线程，受 `max_connections` 限制）。
+- 帧格式：4 字节无符号大端长度前缀 + 严格 UTF-8 JSON body。空 body/长度 0/截断/EOF 为 `FRAME_INVALID` 或 `CONNECTION_CLOSED`；长度超过 `max_frame_bytes` 为 `FRAME_TOO_LARGE`（不读取剩余 body，回错误后关闭连接）；请求/响应 JSON 都受 `max_frame_bytes` 与 `max_depth` 约束，重复键、`NaN`/`Infinity`、非法 UTF-8、超深嵌套分别返回稳定错误码，不回显 raw body。
+- 所有发送/读取在独立总期限内用非阻塞式分片超时控制：慢客户端/半帧/半头到 `frame_timeout_s` 总期限返回 `FRAME_TIMEOUT` 并关闭连接（连接线程停止事件每 50ms 检查，`stop()` 期间可在期限内退出）；客户端不读取响应时服务端发送循环按 `io_timeout_s` 与停止事件分片，不会无限阻塞或无限缓冲；服务端响应编码先按 `max_frame_bytes` 截断检查，超限只发送有界 `RESPONSE_TOO_LARGE`（保留可关联 `message_id` 等安全字段），不会输出超大帧。JSON 请求解码错误（畸形/重复键/非有限数/超深/非法编码）在帧边界完整吃入后回错误并允许同连接继续下一帧；帧长度/超时/截断错误关闭连接。
+- 服务端监听线程与连接线程有界且可停止；`max_connections` 达到上限的新连接收到 `SERVER_BUSY` 错误后关闭（不创建新连接线程）；`stop()` 关闭 listener/活动连接并等待接受线程与连接线程，不产生孤儿线程或 socket 文件；重复 `stop` 返回清理结果。
+- socket 路径规则与私有端点：总路径字节数上限 100，超长路径在任何 `LocalCoreService`/`JsonFrameClient`/绑定/连接操作前明确拒绝（`ValueError`），**不存在 chdir、相对路径回退或任何全局 cwd 变更**。父目录必须已存在、属当前用户且不得 group/other 可写；服务端 socket 文件 chmod 0600。宿主/测试/示例应在受控短路径位置创建独占 0700 目录；本仓测试与示例统一在 `spikes/tools-runtime/` 下创建独占 0700 短路径临时目录并仅清理自建目录，因此在很长的 `TMPDIR` 下也能运行。绑定记录 socket 的 `(dev, ino, S_IFSOCK)` 身份；清理只核对并删除仍为该身份的自建 socket，不删除被替换的普通文件、符号链接或其他 socket。`start()` 或连接线程 `thread.start()` 失败会回滚 listener/连接/登记/自建 socket，`stop()` 不 join 未启动线程。
+- 连接绑定代际：每个已接受连接在 accept 时捕获当前绑定代际与连接事件；`set_host_binding` 在同一宿主锁内递增代际并设置所有既有连接事件。旧连接立即失效：其阻塞中的半帧/空闲读在 50ms 轮询分片内唤醒并收到 `STALE_CONNECTION` 错误后关闭；已完整到达但尚未派发的帧同样被拒绝为 `STALE_CONNECTION`，绝不按新绑定解析/执行。已经捕获旧绑定快照并开始派发的已受理调用继续按旧快照完成（若旧授权已撤销/过期由管理器鉴权拒绝），其响应后旧连接仍失效；随后新建的连接使用新绑定/新作用域/新授权。旧客户端无法借切换获得新权限。
+- 禁止 TCP loopback 端口、文件系统之外的入口或未授权 socket；服务不读取文件内容、不导入请求指定模块、不执行命令；它只把受信工具调用转交给既有运行时/管理器。
+
+### 授权撤销/过期、重连、丢回包与跨重启边界
+
+- **连接/消息 ID 与身份分离**：客户端每次显式请求生成新的 `message_id`；`SyntheticCore`/`JsonFrameClient` 在连接断开、超时或收到错关联/畸形响应时关闭当前连接并抛错，**绝不自动重发**。`reconnect()`/`connect()` 只建立新连接；调用方必须用原 `(operation, tool_call_id)` 显式执行 `query_task`，服务端 `query_task` 只读、不提交/不重派任务。测试包含真实 Unix socket 原始帧发送后立即关闭模拟丢失回包，并通过新连接按原身份查询：合成计数保持恰一次。
+- **受管 `TaskAuthorization`**：任务绑定到管理器签发的特定 `grant_id` 与权限快照；撤销/过期由既有管理器在同一锁内取消排队/运行任务、拒绝后续提交与访问，立即取消运行中进程后端任务；`list_tools` 返回空目录；同一作用域换另一个 grant、换原始 `Authorization`、换连接或换 `message_id` 都不能读取/取消/执行原任务（查询/取消返回 `denied/PERMISSION_DENIED`、`receipt=null`、`evidence=none`）。`TaskAuthorization` 查询永不回退到 SQLite，不使用旧回执缓存绕过授权；服务端不缓存响应，换连接使用当前宿主绑定重新鉴权。**跨重启**：任务记录、grant 撤销/到期状态只在管理器内存；新进程/新管理器无法验证旧 grant，新 grant 查询旧身份返回 `not_found/REQUEST_NOT_FOUND`、`receipt=null`、`evidence=none`（即使 SQLite 存在同内部 ID 行也绝不读取摘要），旧授权对象/旧任务不会恢复，也不会自动重派。
+- **原始 `Authorization` 模式与 SQLite 持久证据**：`CoreHostBinding` 也可绑定非受管的 `Authorization`（兼容既有运行时的权限快照语义，无独立撤销/到期对象；宿主切换绑定即令旧连接失效并按新权限建立后续连接）。`Authorization` 只有权限集合、没有授权对象身份：任意具备任务所需权限的原始 `Authorization` 按既有权限语义可访问该原始任务；需要按授权对象隔离与撤销/到期时应使用 `TaskAuthorization`。当前进程任务查询返回完整进程回执/结果与 `evidence="process"`；重启后新进程/新管理器对同一作用域与身份执行只读 `query_task` 时，路由只读查询共享 SQLite：`terminal` 行返回无正文摘要（`evidence="persistent"`、`receipt=null`、`result_available=false`），`claimed` 未结算行返回 Unknown（`evidence="persistent_unknown"`），无行返回 `not_found`/`none`，损坏/不可用存储返回 `storage_error`/`none`；绝不调用 handler、绝不写入伪终态、绝不把摘要变成完整结果。**提交前只读预检（仅原始 `Authorization`）**：在交给管理器发起任务前，先由运行时只读校验当前权限、工具可用性、参数并计算规范化参数指纹，再由 `SqliteStore.lookup_invocation` 只读读取该身份已有行的 `tool_id/fingerprint/phase/outcome_code`（不建库、不写库、不返回正文）；若已有行但工具或指纹不匹配，立即返回 `rejected/REQUEST_CONFLICT`（`accepted=false`、`evidence="none"`、`receipt=null`），不占用管理器任务记录、不更新 `_tool_ids`、不调用 handler，因此原调用的 `evidence="persistent"`/`"persistent_unknown"`、正确 `tool_id` 与旧可信摘要/Unknown 始终可查询，先错参/错工具再正确重试不会被毒化；权限/参数/插件/存储错误按各自稳定拒绝/`storage_error` 返回且零执行。预检严格匹配后才调用管理器，运行时 SQLite 原子 `claim` 仍是最终并发保底。**本管理器已有记录优先**：若当前管理器已拥有该 `request_id` 的任务记录（尤其受管任务），不得先做 SQLite 指纹预检，直接按管理器原有授权/幂等/冲突检查处理，避免预检越权。因此同作用域受管任务完成后切换为原始 `Authorization`，相同参数、不同参数、相同工具、不同工具的所有提交均统一返回 `rejected/PERMISSION_DENIED`（`accepted=false`、`evidence="none"`、`receipt=null`，不泄露参数是否匹配），查询/取消返回 `denied/PERMISSION_DENIED` 且无回执；即使 SQLite 随后损坏/不可用，也不会用存储错误掩盖管理器已确认的进程任务，切回原受管授权仍可查询/重复命中该任务且不重放 handler。显式同身份同参数再次 `submit_task` 只复用运行时 SQLite 幂等/终态摘要（`terminal_summary`，无正文、不执行 handler）；同身份同参数不同 `message_id` 仍返回同一任务/摘要。`TaskAuthorization` 路径跳过该 SQLite 预检，本契约不借预检让受管授权读取 SQLite 旧证据；`TaskAuthorization` 查询/等待/取消仍不回退 SQLite，提交碰撞已有行只得到 `REQUEST_CONFLICT` 而不接管旧摘要/Unknown。**跨重启边界与宿主作用域隔离**：SQLite 行只保存 `tool_id/fingerprint/phase/outcome_code`，**不保存授权、grant、所有权或任何持久授权信息**；重启后新管理器/新原始 `Authorization` 在相同作用域下无法识别该行曾属于受管任务，只能按既有原始 `Authorization` 语义看到同 SQLite 的无正文终态摘要/Unknown（`receipt=null`、`result_available=false`，绝不返回结果正文或恢复任务），或预检拒绝冲突参数。`scope_id` 是宿主选择的信任/路由命名空间，不是持久授权凭据；宿主必须实施**持久的跨重启作用域隔离**：为受管授权域与原始授权域、不同信任域分配独立且不重用的 `scope_id`，不得重启后把受管任务作用域改绑为原始授权，不得依靠 SQLite 行或作用域本身恢复旧授权；`TaskAuthorization` 与所有权/撤销/到期状态只在管理器进程内存有效，不是持久授权。原始 `Authorization` 模式当前作用域内仍保留原有权限快照/无正文摘要语义。任务结果正文从不落 SQLite；SQLite schema 与旧 90 项/108 项语义保持不变；T 不建立第二套幂等表或第二套结果存储。
+- **取消竞态与超时/失败/Unknown**：`cancel_task` 复用管理器非阻塞取消；取消与任务完成竞态时以管理器最终终态为准，可能已成功/已失败/已取消；超时、取消、进程强杀、崩溃、缺失/畸形回包都保留明确错误/Unknown，不自动重放、不保证无副作用；业务对账与是否使用新身份重试由 A/上游决定。
+- 兼容性：运行时与 JSON v1、Manifest、异步管理、SQLite、进程后端均保持原接口/行为；`CoreToolContract` 只新增宿主侧只读辅助 `AsyncTaskManager.task_authorization_valid`/`task_tool_id` 与 `SqliteStore.lookup_invocation`（`lookup_tool_id` 的底层投影）；HTTP/网络协议、正式 Core/DSH 集成、跨机器认证、多租户或远端多进程环境不在本阶段范围内。
+
+### 运行与验证
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -W error::ResourceWarning spikes/tools-runtime/core_example.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/tests -v
+```
+
+`core_example.py` 实际创建 T 服务主进程与合成 Core 子进程，在 `spikes/tools-runtime/` 下独占 0700 短路径临时目录中通过 Unix socket 完成列目录、异步派发/查询、取消忽略 SIGTERM 的进程后端子任务、断开重连后按原身份重查、丢弃一次提交回包后的只读重查，并打印 PID 回收、服务/管理器/执行器关闭结果；不依赖 `TMPDIR` 长度、不改 cwd。`tests/test_core_contract.py` 覆盖身份映射、作用域隔离、伪造字段、异常帧/超长/慢半帧/连接上限/响应上限、真实跨进程 IPC 与进程后端、多连接同键争用、丢失回包不重放、SQLite 重启摘要/Unknown/错参错工具预检后仍可查询且正确重试不重放、存储故障（查询与提交）、受管授权撤销/到期/换授权/换连接隔离与重启不读取 SQLite、本管理器已有受管任务时原始授权相同/不同参数/工具均拒绝且 SQLite 损坏不掩盖已确认进程任务、重启后原始授权边界、Manifest 工具复用同一契约、绑定切换使既有连接/半帧收到 `STALE_CONNECTION` 且新连接正常、超长/共享父目录拒绝、socket 替换保护/身份核对/启动与 thread.start 失败回滚、客户端严格响应信封/关联/结果结构（含状态等字段为数组/对象不逃逸 `TypeError`）与无关联错误处理、不自动重试及超时不重发。
+
 ## 超时、取消与可信假设
 
 默认超时、调用覆盖 `timeout_s` 与 `cleanup_grace_s` 统一要求为正值、有限且不超过 `threading.TIMEOUT_MAX`。非法默认超时使声明返回 `INVALID_DECLARATION`，非法调用覆盖返回 `INVALID_REQUEST`，非法 `cleanup_grace_s` 在构造运行时抛出 `ValueError`；这些校验都在请求认领/记录创建前完成，等待时长在进入 `Condition.wait` 前也会截断到该安全上限。截止时间在认领请求时确定；worker 在锁内检查启动前是否已到截止时间（已到则不调用处理函数），并在锁内记录完成时再次检查。即使 worker 先于调用线程拿到锁，过了 deadline 的启动或完成也只会得到 `TIMEOUT`，不会返回 `OK`。
@@ -484,4 +628,5 @@ closed = executor.close(timeout_s=2.0)   # shutdown() 同义；可重复调用
 - 任务授权的到期判定依赖管理器单调/注入时钟与调度时机，自定义时钟需要宿主推进后调用 `maintain()` 或管理器 API；不提供墙钟到期、跨重启授权撤销、SQLite 授权绑定、管理员回执查询后门、强制线程终止或副作用回滚。回收后的最小墓碑仍永久占用管理器内存并计费 `max_tracked_tasks`；`TaskAuthorization` 查询不读取 SQLite/运行时旧摘要，而原始 `Authorization` 旧调用仍保留原有权限/摘要查询语义，两者边界如上。未做多进程/多管理器共享同一运行时的授权/回收并发压测、超大结果体积压测或恶意插件资源耗尽验证。
 - Manifest 是单一插件声明文件，不提供安装仓库、文件读取、签名/信任链、多文件事务或跨重启插件注册持久化；兼容性仅校验 `manifest_version=1` 与显式 `runtime_api_min/max` 范围，宿主绑定必须由可信代码提供并自行保管。未做不可信清单模糊测试、性能/压测或真实产品插件生态集成验证。
 - 进程后端（P2）只支持并已在本机 macOS（POSIX）与 Python 3.12/3.15 验证；Windows、Linux 其他环境、非 POSIX 进程组/信号语义未验证。它是受信本地 Python 插件的进程级故障隔离，不是安全沙箱：无 OS 级资源/权限约束，子进程继承同一用户文件系统与网络访问能力；插件模块顶层代码会在子进程启动时执行；`max_input_bytes`/`max_output_bytes`/`max_stderr_bytes`/`max_processes` 不是 CPU/内存/磁盘/后代进程配额，不限制插件在子进程内或自行派生的资源使用。不支持后代进程追踪/限制/回收，逃逸或已退出直接子进程遗留的后代可能存活并持有管道；要求受信插件自行清理后代、不得 daemonize。每次调用按需启动新子进程（非常驻 worker 池），启动延迟与进程数随调用变化；selector 创建/注册/select 与暂时/永久管道 I/O 故障通过受控 mock 注入真实合成子进程验证，未做真实内核 FD 耗尽、硬件 EIO、不可信插件模糊测试、长时间稳定性、高并发/大量输出性能压测或跨平台验证；`protocol_errors` 是协议与传输故障的聚合计数。`cleanup_grace_s` 短于执行器终止宽限期时同步回执可先返回，此期间真实执行器槽和异步管理器槽仍占用至 `wait` 回收；`close` 超时只保证不提前放槽，不保证在返回时已回收仍在强杀中的孤儿/异常内核态进程（SIGKILL 后 `wait` 会阻塞到直接子进程被回收）。
+- 合成 Core 契约与本地 IPC（P3）是 T 实验契约，不是正式 Core/DSH 集成、A–T 协议或真实 A 联调；只在本机 macOS（POSIX）与 Python 3.12/3.15 验证，Windows/其他 Unix 变体未验证。仅使用本地 Unix domain socket；不存在 TLS、网络、跨机器、SO_PEERCRED/对端认证、多租户或正式密钥体系；socket 访问者继承端点宿主绑定的作用域/授权，因此必须由宿主控制隔离临时目录与 socket 权限（还受宿主进程/同用户其他进程信任边界影响），未做不可信本机客户端隔离。socket 绝对路径总字节数不得超过 100；超长路径直接拒绝，不提供 chdir/相对路径回退，永不改变宿主进程 cwd；父目录必须属当前用户且不可 group/other 写（拒绝共享父目录），测试与示例需在受控位置创建独占 0700 短路径目录（本仓实现位于 `spikes/tools-runtime/` 下并只清理自建路径）。socket 清理在 lstat 身份核对与 unlink 之间仍有同用户极小竞态窗口，身份不匹配一律不删；只保证不误删已观察到的普通文件/符号链接/其他 socket，不防同用户恶意抢占父目录（父目录私有与属主校验是前提）。支持多连接到单服务端点（每连接一次一个请求，不支持单连接流水线、跨连接共享流式订阅或服务端主动推送）；并发连接/线程数受 `max_connections` 限制，未做高并发、长时间稳定性、慢速/洪泛或模糊测试。绑定切换使既有连接/未完成半帧失效，新连接使用新绑定；已捕获绑定快照并开始派发的已受理调用按旧快照完成（不是原子中止已受理调用），未做跨进程/多宿主绑定切换并发验证。原始 `Authorization` 提交前预检是只读优化，与运行时 SQLite 原子 claim 之间仍可能有跨进程竞态：claim 始终保证冲突时不执行 handler；本进程若在预检后才遇到另一进程抢先占用，管理器仍可能记录该冲突任务的进程视图，查询旧持久证据应使用其正确身份/授权；单进程重启后先错参/错工具再查询/正确重试的路径已由该身份预检保证不遮蔽；本管理器已有任务记录时预检不运行，直接由管理器鉴权/幂等处理。任务授权/撤销/到期、异步任务记录与队列只在管理器进程内存；重启后受管任务不可访问、不读取 SQLite 摘要、不恢复运行/队列，SQLite 不保存授权/所有权/持久授权信息，跨重启无正文摘要（不返回结果正文、不恢复任务）或冲突预检是原始 `Authorization` 模式下的既有 SQLite 行为；宿主必须用不重用的持久 `scope_id` 隔离受管授权域、原始授权域与不同信任域，不能把 SQLite 行或 `scope_id` 当作持久授权凭据，也不能通过改绑原始授权绕过受管隔离；没有跨重启任务恢复协议或与真实 Core 对话历史/业务对账集成。`stop` 超时返回 `CLOSE_TIMEOUT` 时不声称线程已回收；原子请求帧/响应上限为配置值，不是系统级带宽/内存配额；未验证正式 Core 插件生态、超长会话历史、多进程共享同一管理器/执行器或真实 A 集成。
 - 未接入 A 的调用决策、认知或产品流程；调用时机、是否换新 `request_id` 及副作用对账完全由上游决定。未涉及真实桌面、系统权限、网络或其他外部副作用，示例与测试仅使用临时文件、SQLite 临时库和合成计数。

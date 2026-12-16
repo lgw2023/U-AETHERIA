@@ -29,6 +29,13 @@ def handler(arguments: dict, context: object) -> object:
     value = arguments.get("value", 0)
     payload = arguments.get("payload", "")
     trace_path = arguments.get("trace_path")
+    startup_delay_s = arguments.get("startup_delay_s")
+    if (
+        isinstance(startup_delay_s, (int, float))
+        and not isinstance(startup_delay_s, bool)
+        and startup_delay_s > 0
+    ):
+        time.sleep(float(startup_delay_s))
     if mode == "sleep_ignore_term":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     _trace(trace_path, str(mode))
@@ -46,6 +53,8 @@ def handler(arguments: dict, context: object) -> object:
             "length": len(text),
             "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         }
+    if mode == "clean":
+        return {"value": value, "mode": "clean"}
     if mode == "raise":
         raise RuntimeError(
             "SYNTHETIC_CHILD_STACK_SECRET " + str(payload)
