@@ -836,7 +836,7 @@ test('formation evidence points only at the current input on admitted updates', 
   const prompt = conversationInstructions(archive, q, true, plan)
   assert.match(prompt, /"basis":""/)
   assert.doesNotMatch(prompt, /游泳证/)
-  for (const other of [undefined, { mode: 'share', occasion: true }, { mode: 'verify' }]) {
+  for (const other of [undefined, { mode: 'share', occasion: true }, { mode: 'verify', targets: ['assistant'] }]) {
     assert.doesNotMatch(conversationInstructions(archive, q, true, other), /"basis":/)
   }
   assert.doesNotMatch(conversationInstructions(archive, q, false, plan), /"basis":/)
