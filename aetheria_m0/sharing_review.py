@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .response_scope import dependent_assessment, independent_response, textual_stimulus
+from .response_scope import Rationale, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
@@ -146,6 +146,7 @@ class SharingReview:
     season: str = ''
     constraint: str = ''
     prompt: str = ''
+    rationale: Rationale | None = None
 
     @property
     def play(self):
@@ -1021,6 +1022,8 @@ class SharingReview:
         return None
 
     def project(self, draft):
+        if self.rationale and self.rationale.citation(draft):
+            return Projection(draft, draft)
         result = self._project(draft)
         text = result.spoken
         if (text and len(text) <= 300 and self.current_topic
@@ -1339,6 +1342,8 @@ def sharing_review(text, archive):
                              personal, last_reply, ref[0] if ref else None,
                              single_quote=len(list(_QUOTED.finditer(text))) == 1, prompt=text,
                              current_topic=outside_quotes(text),
+                             rationale=(None if archive.get('memory') or archive.get('persona')
+                                        else Rationale.find(text, turns)),
                              options=alternatives(text, _QUOTED),
                              scene=tuple(e['text'] for turn in turns[-2:] for e in turn['entries']))
     if not text or len(text) > 150:

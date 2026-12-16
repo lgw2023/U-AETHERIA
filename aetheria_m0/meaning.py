@@ -278,7 +278,7 @@ def present_feeling(sentence, praise=''):
     if not body.startswith('我'):
         return False
     state = _remove_one(body[1:], ('现在', '此刻'))
-    state = _remove_one(state, ('听着', '听了', '读了', '读着', '听得', '读得'))
+    state = _remove_one(state, ('听着', '听了', '读了', '读着', '听得', '读得', '听完', '读完'))
     if praise and not comma:
         # A finite textual object can bind either the stimulus of a
         # feeling or the object of a reciprocal evaluation. Never infer

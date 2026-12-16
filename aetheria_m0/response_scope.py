@@ -300,3 +300,61 @@ def dependent_assessment(text, kept, source):
             and not set(topic).intersection('你我他她谁说来去没过了才')):
         return Act(kept + tail, 'assistant', item, 'preference', '我选' + item)
     return None
+
+
+@dataclass(frozen=True)
+class Rationale:
+    """A past reason is evidence about my speech, never about the world.
+
+    The last question can own a different object than the preceding
+    feedback. Only a unique, complete causal choice from an admitted
+    assistant turn can support an attributed citation. A position is a
+    generation hint; delivery requires the actual selected words.
+    """
+    index: int
+    sentence: str
+
+    @classmethod
+    def find(cls, question, turns):
+        parts = re.split('[。！？!?]', outside_quotes(question).rstrip('？?'))
+        if len(parts) < 2 or not question.endswith(('？', '?')):
+            return None
+        tail = parts[-1]
+        if (not tail.startswith(('你还记得', '你记得', '你当时', '你那时'))
+                or not any(x in tail for x in ('为什么', '怎么会', '什么原因'))
+                or not any(x in tail for x in ('改', '换', '选', '决定'))
+                or set(tail).intersection('我他她谁…')):
+            return None
+        found = []
+        for i, turn in enumerate(turns):
+            entries = turn['entries']
+            if [e['role'] for e in entries] != ['user', 'assistant']:
+                continue
+            text = entries[-1]['text']
+            if (outside_quotes(text) != text or any(x in text for x in
+                    ('假如', '如果', '要是', '除非', '才怪', '反话', '收回', '说错', '玩笑', '撤销', '更正'))):
+                continue
+            units = list(discourse(text))
+            for position, unit in enumerate(units):
+                line = unit.strip()
+                reason, link, choice = line.partition('，所以')
+                # Do not stop at a plausible first choice if the same
+                # turn continues with a correction or a later outcome.
+                if (position == len(units) - 1 and link and reason and line.endswith('。')
+                        and len(line) <= 100 and text.count(line) == 1
+                        and line[:-1].replace('，', '').isalpha()
+                        and not set(line).intersection('你他她说问讲听看')
+                        and choice.count('我') == 1 and '我' not in reason
+                        and choice.rpartition('我')[2].startswith(('选', '改选', '改投', '改用', '决定', '换成'))
+                        and not any(w in line for w in ('记忆', '已经', '之前', '可能', '不选', '指令'))):
+                    found.append(cls(i, line))
+        return found[0] if len(found) == 1 else None
+
+    def citation(self, draft):
+        for quote in ('“' + self.sentence + '”', '「' + self.sentence + '」'):
+            before, sep, after = draft.partition(quote)
+            if (sep and after in ('', '。') and before.rstrip('：:') in
+                    ('我当时说的是', '我那时说的是', '我当时说', '我之前说过', '我当时的理由是',
+                     '我当时是这么说的', '当时我说', '当时我说的是', '我说的是')):
+                return draft
+        return None

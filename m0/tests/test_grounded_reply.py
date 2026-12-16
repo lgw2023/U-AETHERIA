@@ -138,3 +138,25 @@ class GroundedReplyTests(unittest.TestCase):
             return plan_review(q, dict(turns=[])).apply(speech(v, tail))
         self.assertEqual(answer(first, more), first + '款式新不新我倒没那么在意。')
         self.assertNotIn('不新', answer(first, '如果你明天才回来——款式新不新我倒没那么在意。'))
+
+    def test_completed_reading_is_a_present_reaction_not_a_visit(self):
+        from aetheria_m0.meaning import present_feeling
+        self.assertTrue(present_feeling('我听完有点开心。'))
+        self.assertTrue(present_feeling('我读完有点高兴。'))
+        self.assertFalse(present_feeling('我听完音乐会有点开心。'))
+
+    def test_feedback_can_end_in_a_question_about_an_earlier_choice(self):
+        q = '我不同意“哪有那么好”。你还记得为什么改了主意吗？'
+        prior = '茶壶装不下，所以我改选杯子。'
+        def prompt(line):
+            ar = history('你想选哪个？', line)
+            ar['turns'] += history('杯子挺好。', '哪有那么好。')['turns']
+            return plan_review(q, ar)
+        plan = prompt(prior)
+        self.assertEqual(plan.guidance().get('rationale'), 0)
+        answer = '我当时说的是“' + prior + '”'
+        self.assertEqual(plan.apply(answer), answer)
+        self.assertNotIn('改选盘子', plan.apply(answer.replace('杯子', '盘子')))
+        for bad in ('我没说过。', '如果' + prior, '他说' + prior, '你说' + prior,
+                    '“' + prior + '”', prior + '刚才是反话。', prior + '后来又换回来了。', prior + prior):
+            self.assertNotIn('rationale', prompt(bad).guidance())

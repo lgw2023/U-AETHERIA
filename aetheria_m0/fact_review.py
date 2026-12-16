@@ -208,7 +208,9 @@ class DeliveryReview:
             if self.content.dialogue:
                 return dict(mode='feedback', anchor=self.content.anchor, dialogue=True)
             if self.content.reacting:
-                return dict(mode='feedback', anchor=self.content.anchor)
+                hint = self.content.rationale
+                return dict(mode='feedback', anchor=self.content.anchor,
+                            **({'rationale': hint.index} if hint else {}))
             if self.content.occasion:
                 return dict(mode='share', occasion=True)
             return dict(mode='share')

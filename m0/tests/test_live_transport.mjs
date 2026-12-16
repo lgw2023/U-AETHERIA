@@ -808,3 +808,14 @@ test('a recipient of a report does not become its author', () => {
   assert.deepEqual(speechSubjects('他有没有告诉我时间？'), ['third'])
   assert.deepEqual(speechSubjects('她问“我有告诉你时间吗？”'), [])
 })
+
+test('mixed feedback may ask for a past choice from a visible paired reply', () => {
+  const history = { ...doc, turns: [{ entries: [
+    {role:'user', text:'怎么选？'}, {role:'assistant', text:'茶壶装不下，所以我改选杯子。'}
+  ] }] }
+  const hint = index => conversationInstructions(history, '我不同意“无所谓”。你还记得为什么改选吗？',
+    true, {mode:'feedback', rationale:index})
+  assert.match(hint(0), /turns\[0\].*那个选择/u)
+  assert.doesNotMatch(hint(0), /茶壶装不下/u)
+  assert.doesNotMatch(hint(1), /那个选择/u)
+})
