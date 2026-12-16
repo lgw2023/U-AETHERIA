@@ -45,7 +45,7 @@ function invariant(condition, message) {
 }
 
 export class WebGLPoseRenderer {
-  constructor(canvas, {maxTextureBytes = budget, clipAtlasSize = null, sharedCoverage = false} = {}) {
+  constructor(canvas, {maxTextureBytes = budget, clipAtlasSize = null, sharedCoverage = false, blendTransitions = new Map()} = {}) {
     const gl = canvas.getContext('webgl2', {alpha: true, premultipliedAlpha: true, antialias: false});
     invariant(gl, 'WebGL2 is unavailable');
     this.canvas = canvas;
@@ -56,6 +56,7 @@ export class WebGLPoseRenderer {
     // filtering splits one coverage between textures. Source-over would
     // multiply the shared edge by its own partial transparency a second time.
     this.sharedCoverage = sharedCoverage;
+    this.blendTransitions = blendTransitions;
     this.resources = new Map();
     this.layers = new Map();
     this.textures = new Map();
@@ -327,6 +328,11 @@ export class WebGLPoseRenderer {
         this.report.clipUploads = (this.report.clipUploads ?? 0) + uploads.length;
       }
       for (const {id, matrix, opacity, clip} of frame.parts) {
+        // A backing layer may sit behind previously drawn pixels. Transitions
+        // also apply when that layer happens to be hidden in the current pose.
+        const blend = this.blendTransitions.get(id);
+        if (blend === 'behind') gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ONE);
+        if (blend === 'over') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         if (!opacity) continue;
         const part = this.layers.get(id);
         const mesh = meshes?.get(id);

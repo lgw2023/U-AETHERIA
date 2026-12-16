@@ -3,7 +3,7 @@ import {WebGLPoseRenderer} from './webgl-adapter.mjs';
 
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
-let key, base, parts, visible, selected, current, active, busy = true;
+let stageInfo, key, base, parts, visible, selected, current, active, busy = true;
 let evaluator, tracks, timeline, frame, views, clock, channel;
 const undo = [], originals = new Map();
 const api = op => '/model-edit/'+key+'/'+op;
@@ -42,6 +42,16 @@ function lock(on){
   $('undo').disabled=!undo.length;
   $('revert').disabled=!Object.hasOwn(current.patches,selected.id);
   $('save').disabled=!count();
+  if(stageInfo?.base===base){
+    const missing=Object.keys(current.patches).filter(id=>!stageInfo.slots.includes(id));
+    $('perform').hidden=$('stageHint').hidden=false;
+    $('perform').disabled=!count()||missing.length>0;
+    $('perform').textContent=active||!count()?'进入动作舞台':'保存并上台';
+    $('stageHint').textContent=missing.length?'动作包未绑定 '+missing.join('、'):
+      count()?'动作舞台将对照原版和已保存的修改。':'选择已保存版本，或替换已绑定部件后上台。';
+    $('stageHint').title=stageInfo.slots.join(' · ');
+    $('stageHint').textContent+=' '+selected.id+(stageInfo.slots.includes(selected.id)?' 已绑定。':' 未绑定。');
+  }
   $('align').disabled=$('tile').width>512||$('tile').height>512||Math.min($('tile').width,$('tile').height)<5;
   $('play').disabled=!Object.keys(tracks).length;
 }
@@ -219,6 +229,7 @@ let approved;
 async function start(){
   lock(true);
   const catalog=await request('/catalog');
+  stageInfo=await request('/stage-info');
   for(const [id,name] of Object.entries(catalog))$('catalog').add(new Option(name,id));
   key=Object.hasOwn(catalog,query.get('model'))?query.get('model'):Object.keys(catalog)[0];
   $('catalog').value=key;
@@ -270,11 +281,17 @@ $('undo').onclick=()=>run(async()=>{
   const entry=undo.at(-1);await apply(entry.data,entry.id,false);undo.pop();
   if(entry.id)$('name').value=entry.data.name;
 });
-$('save').onclick=()=>run(async()=>{
+async function saveVersion(){
   const data=revision();
   const result=await request(api('save'),data);
   active=result.id;current=data;permalink(active);await refresh();
   report('已保存 '+data.name+' · '+active.slice(0,8));
+}
+$('save').onclick=()=>run(saveVersion);
+$('perform').onclick=()=>run(async()=>{
+  if(!active)await saveVersion();
+  stop();
+  location.href='/stage?'+new URLSearchParams({model:key,revision:active});
 });
 $('download').onclick=()=>download(new Blob([JSON.stringify(revision())],{type:'application/json'}),'avatar-version.json');
 for(const id of ['file','png'])$(id).onchange=e=>{

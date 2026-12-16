@@ -7,7 +7,7 @@
 <header>
  <a class="brand" href="/"><i></i>Avatar Studio</a><span class="crumb">/　模型编辑</span>
  <select id="catalog" aria-label="切换模型"></select>
- <nav><button id="open">导入版本</button><button id="download">导出版本</button><button id="save" class="gold">保存新版本</button></nav>
+ <nav><button id="perform" hidden>动作舞台</button><button id="open">导入版本</button><button id="download">导出版本</button><button id="save" class="gold">保存新版本</button></nav>
 </header>
 <main>
  <aside class="list"><h2>可见部件 <span id="count"></span></h2>
@@ -35,6 +35,7 @@
   <div class="bar"><h2>本机版本</h2><span id="saved"></span></div>
   <input id="name" maxlength="64" placeholder="新版本名称" aria-label="版本名">
   <div id="versions"></div>
+  <p id="stageHint" hidden></p>
   <button id="reset">返回原始模型</button>
  </aside>
 </main>

@@ -104,7 +104,8 @@ def versions(folder):
     for file in sorted(folder.glob("*.json"), key=lambda x: x.stat().st_mtime_ns, reverse=True):
         try:
             model = load(folder, file.stem)
-            rows.append(dict(id=file.stem, name=model["name"], parts=len(model["patches"])))
+            rows.append(dict(id=file.stem, name=model["name"], parts=len(model["patches"]),
+                             layers=sorted(model["patches"])))
         except (ValueError, KeyError, OSError, TypeError):
             continue
     return rows

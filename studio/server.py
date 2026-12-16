@@ -10,12 +10,15 @@ from zipfile import BadZipFile, ZipFile
 from PIL import Image
 
 from . import model_edit
+from .action_stage import ActionStage
 from .panel_preview import preview
 from .compiler import compile_recipe
 from .io import MAX_FILE, digest, json_bytes, read_json, zip_members
 
 ROOT = Path(__file__).absolute().parents[1]
 STATIC = {
+    "/stage": ("stage.html", "text/html; charset=utf-8"),
+    "/stage.css": ("stage.css", "text/css; charset=utf-8"),
     "/editor": ("editor.html", "text/html; charset=utf-8"),
     "/editor.js": ("editor.js", "text/javascript; charset=utf-8"),
     "/editor.css": ("editor.css", "text/css; charset=utf-8"),
@@ -37,6 +40,12 @@ STATIC = {
 }
 
 
+for module in ("stage", "shared-motion", "attention", "shared-gait", "shared-turn",
+               "actors/surface", "actors/eyelid", "actors/brows", "actors/mouth", "actors/motion",
+               "actors/sway", "actors/gait", "actors/views", "actors/blend", "actors/shared-response"):
+    STATIC["/" + module + ".mjs"] = (module + ".mjs", "text/javascript; charset=utf-8")
+
+
 def compile_zip(blob):
     with ZipFile(BytesIO(blob)) as archive, tempfile.TemporaryDirectory(prefix="import-", dir=ROOT / "out") as temp:
         root = Path(temp)
@@ -52,7 +61,8 @@ def compile_zip(blob):
 
 
 class Workshop(BaseHTTPRequestHandler):
-    def __init__(self, *args, catalog, panels=None, versions=None, **kwargs):
+    def __init__(self, *args, catalog, panels=None, versions=None, stage=None, **kwargs):
+        self.stage = stage
         self.versions = versions or ROOT / "out" / "versions"
         self.catalog = catalog
         self.panels = panels
@@ -64,7 +74,10 @@ class Workshop(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'")
+        policy = "default-src 'self'; object-src 'none'; frame-ancestors 'none'"
+        if urlsplit(self.path).path == "/stage":
+            policy += "; img-src 'self' data:; connect-src 'self' data:"
+        self.send_header("Content-Security-Policy", policy)
         self.end_headers()
         self.wfile.write(data)
 
@@ -81,6 +94,20 @@ class Workshop(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path.startswith("/model-edit/"):
             self.edit(path, write=False)
+            return
+        if path == "/stage-info":
+            self.send_data(json_bytes(dict(base=self.stage.base, slots=list(self.stage.slots))
+                                      if self.stage else None))
+            return
+        if path.startswith("/stage-data/") and self.stage:
+            try:
+                _, _, model, key = path.split("/")
+                if model != self.stage.base[:24]:
+                    raise ValueError("动作包不属于此模型")
+                result = self.stage.rig if key == "rig" else self.stage.variant(self.versions, key)
+                self.send_data(json_bytes(result))
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                self.send_data(json_bytes({"error": "无法载入动作版本，请检查版本和部件绑定"}), status=400)
             return
         if path in STATIC:
             name, content_type = STATIC[path]
@@ -155,7 +182,7 @@ class Workshop(BaseHTTPRequestHandler):
             self.send_data(json_bytes({"error": str(error)}), status=400)
 
 
-def run(port, inputs, registration=None, versions=None):
+def run(port, inputs, registration=None, versions=None, stage=None):
     (ROOT / "out").mkdir(exist_ok=True)
     items = [ROOT / "fixtures" / name / "recipe.json" for name in ("wide", "tall")]
     catalog = {}
@@ -172,7 +199,8 @@ def run(port, inputs, registration=None, versions=None):
         if not isinstance(project, dict) or project.get("version") != 1 or not project.get("frames"):
             raise ValueError("Expected registration project v1")
         panels = json_bytes(project)
-    handler = partial(Workshop, catalog=catalog, panels=panels, versions=versions)
+    actions = ActionStage(stage, catalog) if stage else None
+    handler = partial(Workshop, stage=actions, catalog=catalog, panels=panels, versions=versions)
     with HTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Workshop http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()
