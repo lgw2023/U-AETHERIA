@@ -180,7 +180,7 @@ export class WebGLPoseRenderer {
             bitmap.close();
           }
         }
-        this.layers.set(part.id, {...this.geometry(part), texture});
+        this.layers.set(part.id, {...this.geometry(part), texture, original: texture, bounds: part.bounds});
         if (part.deformation) this.dynamicLayers = true;
       }
       invariant(gl.getError() === gl.NO_ERROR, 'WebGL package upload failed');
@@ -188,6 +188,46 @@ export class WebGLPoseRenderer {
       this.dispose();
       throw error;
     }
+  }
+
+  // Swap a complete revision without touching geometry or shared source textures.
+  // Callers own the decoded, premultiplied bitmaps.
+  replaceLayers(bitmaps) {
+    const gl = this.gl;
+    invariant(this.program && !this.disposed && !gl.isContextLost(), 'Renderer unavailable');
+    for (const [id, bitmap] of bitmaps) {
+      const layer = this.layers.get(id);
+      invariant(layer, 'Unknown part');
+      const [x, y, r, b] = layer.bounds;
+      invariant(bitmap.width === r-x && bitmap.height === b-y, 'Texture registration mismatch');
+    }
+    const fresh = new Map();
+    const previous = new Set(this.resources.keys());
+    const initialBytes = this.report.textureBytes;
+    gl.activeTexture(gl.TEXTURE0);
+    try {
+      for (const [id, bitmap] of bitmaps)
+        fresh.set(id, this.allocateTexture(bitmap.width, bitmap.height, bitmap));
+    } catch (error) {
+      for (const resource of this.resources.keys()) {
+        if (!previous.has(resource)) {
+          gl.deleteTexture(resource);
+          this.resources.delete(resource);
+        }
+      }
+      this.report.textureBytes = initialBytes;
+      throw error;
+    }
+    for (const [id, layer] of this.layers) {
+      if (layer.texture !== layer.original) {
+        const [x, y, r, b] = layer.bounds;
+        this.report.textureBytes -= (r-x)*(b-y)*4;
+        gl.deleteTexture(layer.texture);
+        this.resources.delete(layer.texture);
+      }
+      layer.texture = fresh.get(id) ?? layer.original;
+    }
+    this.frameKey = null;
   }
 
   initializeClips() {

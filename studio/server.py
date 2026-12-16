@@ -9,12 +9,16 @@ from zipfile import BadZipFile, ZipFile
 
 from PIL import Image
 
+from . import model_edit
 from .panel_preview import preview
 from .compiler import compile_recipe
 from .io import MAX_FILE, digest, json_bytes, read_json, zip_members
 
 ROOT = Path(__file__).absolute().parents[1]
 STATIC = {
+    "/editor": ("editor.html", "text/html; charset=utf-8"),
+    "/editor.js": ("editor.js", "text/javascript; charset=utf-8"),
+    "/editor.css": ("editor.css", "text/css; charset=utf-8"),
     "/registration": ("registration.html", "text/html; charset=utf-8"),
     "/registration.js": ("registration.js", "text/javascript; charset=utf-8"),
     "/registration.css": ("registration.css", "text/css; charset=utf-8"),
@@ -48,7 +52,8 @@ def compile_zip(blob):
 
 
 class Workshop(BaseHTTPRequestHandler):
-    def __init__(self, *args, catalog, panels=None, **kwargs):
+    def __init__(self, *args, catalog, panels=None, versions=None, **kwargs):
+        self.versions = versions or ROOT / "out" / "versions"
         self.catalog = catalog
         self.panels = panels
         super().__init__(*args, **kwargs)
@@ -74,6 +79,9 @@ class Workshop(BaseHTTPRequestHandler):
             self.send_data(b'{"error":"loopback host required"}', status=403)
             return
         path = urlsplit(self.path).path
+        if path.startswith("/model-edit/"):
+            self.edit(path, write=False)
+            return
         if path in STATIC:
             name, content_type = STATIC[path]
             self.send_data((ROOT / "web" / name).read_bytes(), content_type)
@@ -92,7 +100,31 @@ class Workshop(BaseHTTPRequestHandler):
                 return
         self.send_data(b'{"error":"resource unavailable"}', status=404)
 
+    def edit(self, path, *, write):
+        try:
+            _, _, key, operation = path.split("/")
+            files = self.catalog[key]["files"]
+            folder = self.versions / digest(files["manifest.json"])
+            if not write:
+                result = (model_edit.versions(folder) if operation == "versions"
+                          else model_edit.load(folder, operation))
+            else:
+                size = int(self.headers.get("Content-Length", "-1"))
+                if (operation not in ("check", "save", "fit") or not 1 <= size <= model_edit.LIMIT
+                        or self.headers.get("Content-Type") != "application/json"):
+                    raise ValueError("需要有效的本机版本数据")
+                result = model_edit.resolve(files, read_json(self.rfile.read(size)), fit=operation == "fit")
+                if operation == "save":
+                    result = {"id": model_edit.save(folder, result)}
+            self.send_data(json_bytes(result))
+        except (ValueError, KeyError, TypeError, OSError, OverflowError, RecursionError,
+                Image.DecompressionBombError, SyntaxError) as error:
+            self.send_data(json_bytes({"error": str(error)}), status=400)
+
     def do_POST(self):
+        if self.local() and self.path.startswith("/model-edit/"):
+            self.edit(self.path, write=True)
+            return
         if self.path == "/registration/preview":
             if not self.local() or self.headers.get("Content-Type") != "application/json":
                 self.send_data(b'{"error":"local JSON required"}', status=403)
@@ -123,7 +155,7 @@ class Workshop(BaseHTTPRequestHandler):
             self.send_data(json_bytes({"error": str(error)}), status=400)
 
 
-def run(port, inputs, registration=None):
+def run(port, inputs, registration=None, versions=None):
     (ROOT / "out").mkdir(exist_ok=True)
     items = [ROOT / "fixtures" / name / "recipe.json" for name in ("wide", "tall")]
     catalog = {}
@@ -140,7 +172,7 @@ def run(port, inputs, registration=None):
         if not isinstance(project, dict) or project.get("version") != 1 or not project.get("frames"):
             raise ValueError("Expected registration project v1")
         panels = json_bytes(project)
-    handler = partial(Workshop, catalog=catalog, panels=panels)
+    handler = partial(Workshop, catalog=catalog, panels=panels, versions=versions)
     with HTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Workshop http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()

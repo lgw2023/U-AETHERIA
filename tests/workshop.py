@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import zipfile
 
+from PIL import Image, ImageOps
 from playwright.sync_api import sync_playwright, expect
 
 
@@ -65,6 +66,7 @@ def run(base, output, chrome):
         page.set_viewport_size({"width": 390, "height": 820})
         assert page.evaluate("document.documentElement.scrollWidth") == 390
         page.screenshot(path=output / "workshop-mobile.png")
+        editor = page.locator("#editor").get_attribute("href")
         page.locator("#registration").click()
         expect(page.locator("#size")).to_have_text("132 × 316")
         expect(page.locator("#changed")).to_have_text("0 px 变化")
@@ -75,6 +77,32 @@ def run(base, output, chrome):
         expect(page.locator("#changed")).to_have_text("0 px 变化")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
         page.screenshot(path=output / "registration-mobile.png", full_page=True)
+        # Edit the imported fixture, exercising the real GL cache even when paused.
+        page.goto(base + editor)
+        expect(page.locator("#stage")).to_have_attribute("data-ready", "true", timeout=15000)
+        expect(page.locator("#part")).to_have_text("iris-l")
+        def export(button, name):
+            with page.expect_download() as event:
+                page.locator("#" + button).click()
+            path = output / (name + ".png")
+            event.value.save_as(path)
+            return Image.open(path).convert("RGBA")
+        original = export("capture", "original")
+        assert original.getbbox() and original.size == (132, 316)
+        tile = export("source", "iris")
+        alpha = tile.getchannel("A")
+        tile = ImageOps.invert(tile.convert("RGB"))
+        tile.putalpha(alpha)
+        replacement = Path(directory) / "replacement.png"
+        tile.save(replacement)
+        page.locator("#png").set_input_files(replacement)
+        expect(page.locator("#difference")).to_have_text("1 处替换")
+        edited = export("capture", "edited")
+        assert edited.tobytes() != original.tobytes()
+        assert edited.getchannel("A").tobytes() == original.getchannel("A").tobytes()
+        page.locator("#undo").click()
+        expect(page.locator("#difference")).to_have_text("0 处替换")
+        assert original.tobytes() == export("capture", "restored").tobytes()
         assert not external and not errors, (external, errors)
         browser.close()
 

@@ -49,6 +49,7 @@ function listItem(container, label, ok) {
 
 function selectPart(part) {
   selection = part;
+  el('editor').href = '/editor?' + new URLSearchParams({model:model.key,part:part.id});
   for (const button of el('tree').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', button.dataset.id === part.id);
   }

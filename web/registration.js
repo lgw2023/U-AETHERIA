@@ -299,8 +299,33 @@ window.addEventListener('keydown',e=>{
   if(loading||!plan||/INPUT|SELECT/.test(e.target.tagName))return;
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(index+(e.key==='ArrowLeft'?-1:1))}
 });
+async function linkPart(token) {
+  const connection=new BroadcastChannel('panel-'+token);
+  const data=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('模型编辑会话已失效，请重新打开')),5000);
+    connection.onmessage=e=>{clearTimeout(timer);resolve(e.data)};
+    connection.postMessage('ready');
+  });
+  await pair(data.original,data.edited||data.original,'模型部件 · '+data.part);
+  if(data.edited){current().owner='b';$('owner').value='b';update()}
+  const apply=document.createElement('button');
+  apply.id='apply';apply.textContent='保留原轮廓并应用';apply.className='gold';
+  document.querySelector('nav').append(apply);
+  apply.onclick=()=>{
+    if(items[index].revision)return message('请等待预览结束',true);
+    apply.disabled=true;
+    connection.postMessage({png:items[index].result.image});
+  };
+  connection.onmessage=({data})=>{
+    if(data.ok){message('已应用，请回到模型编辑查看全身');apply.remove();connection.close()}
+    else {message(data.error,true);apply.disabled=false}
+  };
+}
 lock(true);
 try{
+  const token=new URLSearchParams(location.search).get('edit');
+  if(token)await linkPart(token);
+  else {
   const project=await (await fetch('/registration/project')).json();
   if(project)await load(project);
   else {
@@ -309,6 +334,7 @@ try{
     const key=Object.hasOwn(catalog,selected)?selected:Object.keys(catalog)[0];
     const neutral=await base64(await (await fetch('/package/'+key+'/neutral.png')).blob());
     await pair(neutral,neutral,catalog[key]+' · 中性校验');
+  }
   }
 }catch(e){
   lock(false);message('加载失败 · '+e.message,true);

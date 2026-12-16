@@ -22,6 +22,7 @@ def main():
     inspect = commands.add_parser("inventory")
     inspect.add_argument("input", type=Path)
     serve = commands.add_parser("serve")
+    serve.add_argument("--versions", type=Path, help="local model edit revisions")
     serve.add_argument("--registration", type=Path, help="local panel project JSON")
     serve.add_argument("--port", type=int, default=18960)
     serve.add_argument("--catalog", type=Path, action="append", default=[])
@@ -42,7 +43,7 @@ def main():
             sys.stdout.buffer.write(json_bytes(inventory(args.input)))
         elif args.command == "serve":
             from .server import run
-            run(args.port, args.catalog, args.registration)
+            run(args.port, args.catalog, args.registration, args.versions)
         else:
             recipe = read_json(args.recipe.read_bytes())
             if args.command == "validate":

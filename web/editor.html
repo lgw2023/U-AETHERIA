@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模型编辑 · Avatar Studio</title>
+<link rel="stylesheet" href="/editor.css">
+<script type="module" src="/editor.js"></script>
+<header>
+ <a class="brand" href="/"><i></i>Avatar Studio</a><span class="crumb">/　模型编辑</span>
+ <select id="catalog" aria-label="切换模型"></select>
+ <nav><button id="open">导入版本</button><button id="download">导出版本</button><button id="save" class="gold">保存新版本</button></nav>
+</header>
+<main>
+ <aside class="list"><h2>可见部件 <span id="count"></span></h2>
+ <input id="query" type="search" placeholder="查找名称或部位" aria-label="查找部件">
+ <div id="parts"></div>
+ <div class="tip">点选全身图或部件列表。金点表示已替换。</div></aside>
+ <section>
+  <div class="bar"><h1>全身对照</h1><div class="row"><button id="zoom">查看局部</button><select id="bg" aria-label="画布底色"><option value="paper">浅底</option><option value="dark">深底</option><option value="green">高对比</option></select></div></div>
+  <div id="stage" class="paper">
+   <figure><figcaption>原始模型 <small>BASE</small></figcaption><div class="port"><canvas id="before" aria-label="原始全身"></canvas></div></figure>
+   <figure><figcaption>当前版本 <small id="difference">0 处替换</small></figcaption><div class="port"><canvas id="after" aria-label="修改后全身"></canvas></div></figure>
+  </div>
+  <div class="transport">
+   <div class="bar"><div class="row"><button id="play">▶ 播放</button><button id="stop">回中</button><select id="motion" aria-label="动作"></select></div><output id="time">00 / 78</output></div>
+   <input type="range" id="timeline" aria-label="动作时间轴" min="0" max="78" value="0">
+   <div class="bar"><span id="binding"></span><button id="capture">导出全身 PNG</button></div>
+  </div>
+ </section>
+ <aside class="tools">
+  <div class="bar"><h2>裁片替换</h2><button id="undo">撤销</button></div>
+  <h3 id="part"></h3><p id="size"></p>
+  <div class="tiles"><div><canvas id="oldTile"></canvas>原始</div><div><canvas id="tile"></canvas>当前</div></div>
+  <div class="actions"><button id="replace">替换 PNG</button><button id="source">导出裁片</button><button id="align">打开配准</button><button id="revert">还原部件</button></div>
+  <p>沿用原始透明轮廓、绘序、网格及关节绑定。</p>
+  <div class="bar"><h2>本机版本</h2><span id="saved"></span></div>
+  <input id="name" maxlength="64" placeholder="新版本名称" aria-label="版本名">
+  <div id="versions"></div>
+  <button id="reset">返回原始模型</button>
+ </aside>
+</main>
+<footer><span id="status" role="status">正在准备模型…</span><a href="/">返回工坊 ↗</a></footer>
+<input id="png" type="file" accept="image/png" hidden>
+<input id="file" type="file" accept=".json,application/json" hidden>
+</html>
