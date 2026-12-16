@@ -1,6 +1,6 @@
-# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移 + D03/D04 合成导出导入与空间回收）
+# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移 + D03/D04 导出导入与空间回收 + D05/D06 删除撤权传播与恢复故障演练）
 
-本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收。
+本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收；D05/D06 共用一条合成删除/撤权传播与旧快照恢复链路，D05 验证旧备份防复活与逐项权威覆盖，D06 在同一链路注入真实 SQLite 失败与确定性中断。
 
 ## D 线六方向本线状态
 
@@ -9,7 +9,8 @@
 | 数据校验 | `docs/database/migration-policy.md` 要求 `integrity_check`/`foreign_key_check` 与水位校验；SQLite 提供只读 PRAGMA | D01 合成库一致性、WAL、外键、忙锁/并发检查；D02 预检含版本、结构指纹、`integrity_check`、`foreign_key_check`、旧数据快照和墓碑/撤权水位 | 未做通用业务不变量校验、真实/日用库校验或自动修复 |
 | 迁移 | 仓库实际 `aetheria_m0/migrations/001..025.sql` 与 `Store.migrate` 的单步事务/外键检查/版本语义（仅作参考，未运行 Store） | D02 固定 SHA-256 清单、v23→25 与 v24→25 隔离演练、v25 幂等、未来/错版/不兼容拒绝、SQL 失败回滚、确定性中断与重试 | 仅覆盖 SQL 迁移层；未运行 Host/Core 或业务初始化，不支持 v1..v22 升级，不激活生产、不原地升级 |
 | 备份 | migration policy 要求一致性备份；SQLite 在线备份 API | D01 可验证在线备份/摘要/元数据/WAL/并发忙锁/发布后中断；D02 旧版备份含 fixture、SQL 清单、旧快照与水位元数据并原子发布 | 未做生产备份调度、保留轮转、增量/压缩/加密/远程复制 |
-| 恢复 | migration policy 要求保留快照直到恢复验证通过 | D01 隔离恢复、拒绝覆盖原库/已有目标/别名/链接/sidecar；D02 验证备份后独立恢复旧版、失败后恢复与重试 | 未做生产自动回滚、跨设备恢复或大规模恢复演练 |
+| 恢复 | migration policy 要求保留快照直到恢复验证通过；`backup-and-restore.md`、`data-lifecycle.md` | D01 隔离恢复、拒绝覆盖原库/已有目标/别名/链接/sidecar；D02 验证备份后独立恢复旧版、失败后恢复与重试；D05 旧 SQLite 快照在隔离副本按作用域/逐项版本覆盖可信删除与撤权后，移除恢复目标两个作用域全部 active grant/paired pairing（保留已撤销标记/版本，不伪造撤权事实），关联缓存/队列不可用并精确按预期验证；拒绝复活、历史授权重启与篡改；D06 在同一恢复链路注入 SQLITE_FULL、ENOSPC/EIO、事务中/提交后/发布后中断并验证清理、发布后篡改移除与重试 | 未做生产自动回滚、跨设备恢复、真实权限/配对激活、物理擦除或大规模恢复演练 |
+| 删除/撤权传播 | `docs/database/deletion-and-propagation-matrix.md`、`data-lifecycle.md`、`backup-and-restore.md` | D05 用合成源→证据→记忆→可检索文档/摘要/上下文/队列/设备缓存多跳传播，含多来源共享、同 ID 其他作用域隔离、幂等重复操作、最小无内容墓碑；权威库保留无关授权/配对/缓存/队列以便验证传播不误伤；只拒绝权威缺失/无法核实/回退/作用域错配/资料损坏，不回写正式策略 | 未实现真实激活/撤权、真实设备同步、OS 权限、生产保留期或物理擦除；不决定身份/正式策略 |
 | 导入导出 | `docs/specifications/portable-export.md`（Proposed，正式格式/类别待产品确认）、`data-lifecycle.md`、`retention-policy.md` | D03 严格测试格式包：固定目录/JSON/JSONL、字段/类别白名单、预览不泄露内容、排除凭据/授权状态/已删除/受限/跨作用域数据、校验摘要与墓碑水位、以当前已验证源库同作用域删除状态为独立基准拒绝旧包回放/水位回退/漏墓碑/回退墓碑/复活已删 ID、严格拒绝重复 JSON 键与布尔冒充整数、暂存事务导入全新隔离库后才不覆盖发布；拒绝错版/篡改/缺件/链接/多余字段/重复/跨域并验证失败/中断清理 | 未实现正式 portable-export 格式或兼容承诺、ZIP/资源文件/加密、用户可选类别 UI、身份合并/重映射、设备同步包、quarantine 导出；未把 Proposed 擅定为正式策略 |
 | 存储优化 | `data-lifecycle.md`/`retention-policy.md` 的派生数据/资源边界；SQLite `VACUUM INTO` | D04 在共享合成库副本上只删除可丢弃 `disposable_fill` 行，空间预检后 `VACUUM INTO` 新副本，实测记录前后文件字节/page_count/freelist_count，校验结构/索引/逻辑记录/关系/墓碑/完整性/外键及源不变，失败/中断不发布 | 未做生产清理、保留期决策、自动 VACUUM/归档/压缩、FTS/索引重建、性能基准；填充样例的回收指标不外推生产承诺 |
 
@@ -22,6 +23,7 @@
 - **工作区变更串行化**：同一工作区的备份、恢复、暂存清理和工作区清理通过根目录 `.lock` 上的非阻塞独占 `flock` 串行化；活跃操作期间其他进程立即收到 `WorkspaceBusyError`，不会清理或覆盖活跃暂存。
 - **D02 隔离迁移边界**：工作区固定创建在 `spikes/data-integrity/.runtime/mig-*`；CLI 同样无路径参数。只把仓库实际 SQL `001..025` 执行到新建临时合成库，合成样例与期望值由本工具生成；不运行 Host/Core/业务服务，不改仓库 SQL 或应用 schema；只把通过完整校验的隔离副本发布到工作区 `targets/`，旧版恢复只发布到 `restores/`。
 - **D03/D04 合成链路边界**：工作区固定创建在 `spikes/data-integrity/.runtime/life-*`；CLI 同样无路径参数。D03 包是 `test-only` 固定目录/JSON/JSONL 格式，`format_id` 明确带 `test-only`、`format_status=test-only-not-a-production-format`，不是 `uaetheria.portable-export` 正式包；导入只接受本工作区 `exports/`/`packages/` 内的合成包。D04 只在丢弃副本上删除合成 `disposable_fill` 行，不删除业务记录、不决定保留期、不修改源库。
+- **D05/D06 合成恢复边界**：复用 `lifecycle_drill.Workspace`（`.runtime/life-*`，无外部路径参数），不读取真实库。当前工作区 `source/synthetic.sqlite3` 由本工具创建并带 `authority_meta`（随机 nonce/workspace_id、固定作用域、账本摘要）作为唯一合成权威；旧快照 `work/legacy-snapshot.sqlite3` 及 `legacy-snapshot.json` 是旧数据备份，只经哈希/结构/完整性校验后被覆盖，不反向覆盖权威。恢复目标只写入当前工作区 `imports/<name>.sqlite3`；恢复产物固定隔离：两个作用域均不留 active grant 或 paired pairing，活跃项移除并在无内容 `recovery_isolation` 记需重新授权，已撤销标记/版本及账本原样保留，相关设备缓存/队列不可用；权威库和旧快照不改。拒绝覆盖、符号链接、硬链接别名、遗留 sidecar 和越界路径。D06 的 SQLITE_FULL 只在临时暂存库用 `PRAGMA max_page_count` 触发真实 SQLite 错误码 13，不填满磁盘；ENOSPC/EIO 由测试钩子在实际暂存写入阶段注入；中断使用真实子进程 `os._exit`，不杀系统进程、不改机器电源/权限。
 - 不搜索、不探测、不读取任何真实库、日用数据库或私有数据；测试只使用本工具生成的临时合成库。
 
 ## 文件清单
@@ -35,6 +37,8 @@
 | `test_migration_drill.py` | 14 个 D02 专项测试（多起点端到端、幂等、版本/结构拒绝、清单漂移、空间/备份、SQL 回滚、确定性中断、损坏/篡改、水位回退、无覆盖、清理、CLI） |
 | `lifecycle_drill.py` | D03/D04 共用合成数据模型与工具：预览、导出包、严格校验、暂存事务导入、空间回收、验证与 JSON 演练/测试入口（复用 `migration_drill` 低层摘要/fsync/SQLite 只读辅助） |
 | `test_lifecycle_drill.py` | 16 个 D03/D04 专项测试（共享样例/预览、导出白名单/排除内容、隔离导入、包篡改/链接/字段/重复/跨域/水位/复活拒绝、自洽旧包回放/同最大水位漏墓碑/回退墓碑、重复 JSON 键/布尔冒充整数、导出失败/导入中断、无覆盖、D04 空间指标/记录保持/预检/失败/中断、清理、CLI） |
+| `recovery_drill.py` | D05/D06 共用合成删除/撤权传播与旧快照恢复链路：旧 SQLite 快照、权威账本校验、多跳失效、逐项作用域覆盖、查询/关系复核、拒绝路径、JSON 演练与测试入口；D06 故障注入复用同一 `recover_snapshot()` 链路 |
+| `test_recovery_drill.py` | 13 个 D05/D06 专项测试（多跳传播/多来源共享/作用域同 ID 隔离/幂等、权威无关授权/配对保持、恢复产物双作用域授权/配对/缓存/队列隔离与 18 项显式转换、逐项覆盖与同最大水位漏单/回退/错配/损坏/缺失拒绝、恢复防复活与历史授权不重启、注入恢复副本重新开启授权/配对拒绝发布、SQLITE_FULL 错误码 13、ENOSPC/EIO 暂存写入失败、子进程事务中/提交后/发布后中断清理、发布后保留成功目标与篡改移除不合规目标、覆盖/路径/sidecar 守卫、CLI JSON 与无内容泄露） |
 | `README.md` | 本文档 |
 | `.gitignore` | 忽略 `.runtime/` 与 `__pycache__/` 等生成物 |
 
@@ -49,6 +53,8 @@ python3 -B spikes/data-integrity/migration_drill.py drill
 python3 -B spikes/data-integrity/migration_drill.py test
 python3 -B spikes/data-integrity/lifecycle_drill.py drill
 python3 -B spikes/data-integrity/lifecycle_drill.py test
+python3 -B spikes/data-integrity/recovery_drill.py drill
+python3 -B spikes/data-integrity/recovery_drill.py test
 ```
 
 也可直接运行测试文件（同样建议加 `-B`）：
@@ -68,12 +74,16 @@ PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/migration
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/migration_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/lifecycle_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/lifecycle_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/recovery_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/recovery_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/lifecycle_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/lifecycle_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/recovery_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/recovery_drill.py drill
 ```
 
 退出码：
@@ -324,6 +334,59 @@ checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小�
 6. D04 实测 `optimized_size < before_vacuum_size`、`page_count` 下降、`freelist_count` 从正值降为 0，结构/索引/逻辑记录/关系/墓碑/完整性与外键一致、源不变；空间不足/损坏副本/已有目标/中断不发布且可清理重试。
 7. 保留 D01/D02 的命令、测试（18/14）与演练（11/6）；运行后无 `.runtime/life-*`、`.runtime/mig-*`、`.runtime/ws-*`、`__pycache__` 或孤儿进程残留。
 
+## D05/D06 删除/撤权传播、旧备份防复活与恢复故障演练
+
+### 复用、范围与信任假设
+
+- **共用链路**：`recovery_drill.py` 复用 `lifecycle_drill.Workspace`、`migration_drill` 的 SHA-256/fsync/只读 SQLite/路径守卫，以及 `lifecycle_drill` 的严格 JSON、工作区清理和测试辅助；不复制 D01–D04 的备份、迁移、包格式或空间回收实现。D05 和 D06 使用同一个 `recover_snapshot()` 链路，`drill` 与 `test_recovery_drill.py` 共用场景函数和同一合成模型。
+- **仅合成事件与模型**：只模拟固定合成作用域 `A=(owner-alpha,char-alpha)`、`B=(owner-beta,char-beta)` 中的显式事件（删除 `src-main`、撤销 `grant-main`、撤销 `pair-main`）及历史账本条目；恢复隔离转换规则固定为“恢复副本两作用域不留 active 授权/paired 配对，历史仍活跃项移除并需重新授权”，不决定真实保留期/权限策略/身份合并/设备重配对，不调用真实激活或访问外部权威/网络/真实库。
+- **信任假设**：当前工作区由本工具生成且带 `authority_meta`（格式、workspace_id、nonce、固定作用域、账本摘要）并通过结构/完整性/外键/逐条操作核对的源库，是唯一可信的当前删除/撤权权威。旧快照是不可信旧数据来源，只按哈希/元数据/结构与完整性校验后作为恢复输入，不能覆盖权威账本。权威缺失、损坏或无法核实时拒绝发布并保持隔离，不推断“没有删除”。`authority_meta` 摘要不是数字签名；若外部攻击者能同时把权威库与 attestation 重写为一个与旧快照不矛盾的全旧自洽状态，仅靠旧快照无法检测，生产需要外部可信单调水位/签名锚点。
+
+### D05 实际覆盖（合成传播与旧快照恢复）
+
+- 初始 SQLite 旧库含真实合成行，再以 `VACUUM INTO` 生成 `work/legacy-snapshot.sqlite3` 和摘要元数据 `legacy-snapshot.json`；随后当前权威库发生上述删除与撤权。旧快照故意保留删除前源内容及派生内容哨兵，证明“真实含数据”且不由工具物理擦除。
+- 多跳传播沿 `sources → evidences → memories → search_docs / summaries / context_items / queue_items / device_cache` 执行：直接删除源内容；直接依赖记忆和**多来源共享记忆** `mem-shared`（同时依赖被删源证据与仍活跃的第二来源证据）都失效且清除内容；可检索文档、摘要、上下文失效；相关队列取消；设备缓存失效。撤销授权 `grant-main` 使旧快照中的活跃授权变为 revoked；撤销配对 `pair-main` 使配对撤销、对应设备缓存失效、设备待处理队列取消。**权威库**中未撤销的 `grant-unrelated`、`pair-unrelated`、无关记录与设备缓存/队列（`src-unrelated`/`mem-unrelated`/`doc-unrelated`/`ctx-unrelated`/device-b 缓存 valid/队列 pending）保持活跃；另一作用域 B 中**同 ID** 的全部表行（含授权/配对/缓存/队列）与旧快照逐行摘要一致。这是权威库传播状态，不等同于恢复产物。
+- 重复提交相同 `operation_id` 返回 `duplicate_noop` 且权威逻辑快照/账本不变；同 ID 冲突目标被 `OperationConflictError` 拒绝且不写入。最小墓碑/撤权记录只含作用域、目标引用、时间、操作号与版本，schema 无 `content`/`text`/`payload`/`body` 字段，账本行无内容哨兵。
+- 恢复先校验当前权威（`authority_meta`、schema、`integrity_check`、`foreign_key_check`、操作↔墓碑/撤权逐条一一对应、作用域、作用域水位）与旧快照（元数据、大小、SHA-256、schema、完整性、账本摘要/水位），再按快照到权威的**逐项**水位/时间/版本单调包含检查（不能只比最大水位）；在隔离暂存副本中按作用域逐条应用**所有**权威墓碑与撤权（含同一最大时间戳的多条记录以及 `record_version=5` 的配对逐项版本），生成无内容 `recovery_receipts`。
+- **恢复副本显式隔离转换**：按 `backup-and-restore.md`，旧授权/活动配对不因恢复重新生效，因此只在恢复副本中移除全部 **active grant** 与 **paired pairing**（两个作用域均如此），不向权威写回、不改旧快照、不在 `revocations/operations/tombstones` 伪造新撤权事实或改水位；已撤销标记/版本原样保留。随后对因移除活跃配对而失去配对的设备，使关联有效缓存不可用（`invalidated`、内容清空、版本+1）并取消待发送队列（`cancelled`、版本+1）；无内容 `recovery_isolation` 精确记录转换（`removed`/`unavailable` 与 `requires_reauthorization`/`no_active_pairing`）。样例恰好 18 项：4 个活跃授权移除（A `grant-unrelated`；B `grant-main`/`grant-old`/`grant-unrelated`）、3 个活跃配对移除（A `pair-unrelated`；B `pair-main`/`pair-unrelated`）、5 个缓存不可用（A `device-b/cache-device-b`；B `device-a/cache-direct|shared|source` 与 `device-b/cache-device-b`）、6 个队列取消（A `queue-unrelated-b`；B `queue-direct/shared/source/unrelated-a/unrelated-b`）。恢复目标保留的撤销标记为 A `grant-main` v2、`grant-old` v1 与 `pair-main` v5；B 无撤销记录。目标 schema v2 仅新增无内容的 `recovery_receipts` 与 `recovery_isolation`。
+- **预期构造与精确逐表校验**：从校验时捕获的当前权威逐表构造预期恢复结果并精确比对，不跳过整表：7 个业务表（sources/evidences/memories/memory_evidences/search_docs/summaries/context_items）与权威逐行一致（不因隔离改写无关业务数据）；账本表/authority_meta/watermarks 与权威一致（无伪造撤权）；permission_grants 仅保留预期已撤销行、pairings 仅保留预期已撤销行；device_cache/queue_items 为显式转换后的预期行；recovery_receipts/recovery_isolation 为预期元数据行。另实际 SQL 查库要求两个作用域 active grant=0、paired pairing=0、pending queue=0、valid cache=0，`historical_authorization_not_reactivated` 与 `unpaired_caches_and_queues_unavailable` 由查库零值计算；完整性/外键/语义/查询/关系通过后，再用 `os.link` 不覆盖发布到当前工作区新的 `imports/<name>.sqlite3`。源库与旧快照前后哈希不变，已有成功恢复目标不被修改。
+- 查询与关系验证：权威仍保留无关授权/配对/缓存/队列与 B 作用域同 ID 数据；恢复目标两个作用域无任何 active 授权或 paired 配对，所有设备缓存不可用且队列取消，历史撤销授权/配对版本不变；活动可检索项 A 只有 `doc-unrelated`、B 业务数据仍活跃且同 ID 保留；活动记忆不关联已删源/失效证据；活动派生项不指向失效记忆；待处理队列不指向失效目标；失效行内容为空；业务表逐项与权威一致。
+- 拒绝与篡改路径（10 项演练 + 单测）：权威缺失；账本摘要篡改（无法核实）；同一最大水位仍漏掉旧快照历史墓碑；同一最大水位仍漏掉历史撤权；作用域水位回退；墓碑/操作作用域错配；权威文件损坏；旧快照文件损坏；已有目标覆盖；目标 sidecar 残留。单测另覆盖 `nonce` 篡改、权威 sidecar、快照/权威符号链接、非法目标名、同最大水位下单条墓碑时间回退。还通过 `after_commit_hook` 在隔离恢复副本中重新开启授权/配对（A 把已撤销 `grant-main`/`pair-main` 改回 active/paired；B 插入 active grant/paired pairing），全部在发布前拒绝且无目标/暂存/源/快照/已有结果变化；`after_publish_hook` 在已发布目标注入 active grant（无论正常返回还是随后抛错），发布后校验均识别并移除该不合规新目标。
+- 无真实激活、无物理擦除承诺：恢复目标是仅测试的隔离合成库，不调用任何激活/配对/OS 权限接口；逻辑内容清除不等于 SQLite 空闲页/旧备份的物理擦除。
+
+### D05 JSON 演练结论
+
+`recovery_drill.py drill` 输出 `format="u-aetheria.recovery-drill-report-v1"`、`synthetic_only=true`、`test_only_model=true`、`status="ok"`，3 个场景：
+
+- `d05_propagation_recovery`：事件列表、权威逐表状态、墓碑/撤权/水位、`unrelated_business_preserved`、`other_scope_business_preserved`、`active_grants`/`active_pairings`/`pending_queues`/`valid_caches`（均为**权威库**保留状态）、`old_snapshot_had_deleted_content`、`tombstones_minimal_no_content_columns`；恢复结果含 `authorization_isolation_applied`、`isolation_policy`、`per_record_overlay`、`isolation_items`/`isolation_breakdown`、`recovered_matches_expected_state`、`ledger_matches_authority`、`business_tables_match_authority`、`authorization_isolation_matches_expected`、`recovered_active_grants`/`recovered_active_pairings`/`recovered_pending_queues`/`recovered_valid_caches`（两作用域均为空列表）、`revoked_grants_preserved`/`revoked_pairings_preserved`、`historical_authorization_not_reactivated`、`unpaired_caches_and_queues_unavailable`、`deleted_content_not_resurrected`、`derived_content_not_resurrected`、`unrelated_business_preserved`、`other_scope_business_preserved`、`source_unchanged`、`snapshot_unchanged`、信任假设与非承诺标志；对比字段明确区分权威一致项与显式隔离预期，不再用单一模糊布尔概括恢复结果。
+- `d05_authority_rejections`：`all_rejected=true`、`rejected_count=10`、各拒绝项类别与 `no_target_published`/`existing_preserved`。
+- `d06_fault_recovery`：见下节。
+
+### D06 实际覆盖、模拟与未验证区别
+
+- **真实 SQLite 失败（仅临时暂存库）**：在恢复写入事务内，通过临时暂存库 `PRAGMA max_page_count=<当前 page_count>` 制造真实 `sqlite3.OperationalError`，确认 `sqlite_errorcode=13`、`sqlite_errorname="SQLITE_FULL"`、`error_class="OperationalError"`；失败发生在实际事务写入（创建无内容回执表/写入期间），不是预检抛错。JSON 记录临时库 `page_count`/`max_page_count`（当前样例均为 36），**不填满实际磁盘**。目标未发布、暂存已清理、源/快照/已有成功结果不变，之后重试成功。
+- **ENOSPC/EIO 模拟**：演练在隔离副本复制阶段实际写入首个 4096 字节块后，由私有测试钩子抛出 `OSError(errno.ENOSPC)`，包装为 `RecoveryStagingWriteError`；单测另验证 `EIO`。这是写入阶段故障模拟，不是真实磁盘满或硬件/文件系统 EIO。失败后部分暂存文件被清理、无目标发布、源/快照/已有结果不变，重试成功。
+- **确定性进程中断与发布后篡改**：真实子进程在三个边界执行 `os._exit`：事务中提交前（96）、提交后发布前（97）、`os.link` 发布成功后删除暂存硬链接前（98）。父进程同步等待并设 15 秒超时，超时会 kill 并回收子进程；不随机杀进程、不改电源。96/97 均无目标，暂存残留由当前工作区 `cleanup_staging()` 精准清理且重复清理幂等；98 留下已发布目标与暂存硬链接，清理仅移除暂存，目标保持 `nlink=1`、完整性/账本/隔离/语义复核通过，不被错误删除。单测另验证：发布后钩子抛异常但目标仍合规时保留成功目标；发布后钩子篡改目标（重新注入 active 授权，正常返回或随后抛错）时，发布后校验失败并按发布 inode 只移除本次不合规新目标，不留下半成品或坏目标。所有场景最后重试发布成功。
+- **不变量与 JSON 复核**：D06 报告含 `steps`（`step`、`stage`、`error_class`、`error_category`、`sqlite_errorcode`/`sqlite_errorname` 或 `errno`、`target_published`、`staging_cleaned`、`exit_code`、`cleanup_idempotent`、`published_target_preserved`、`target_nlink_after_cleanup`、`target_reverified` 等）、`invariants`（源/快照/已有结果不变、无半成品、发布目标保留、重试成功）、`verification`（权威/快照/已有目标/重试目标/发布边界目标复核与摘要，含 `*_historical_authorization_not_reactivated` 与 `*_isolation_items=18`）及 `simulation_scope` 声明。报告不含任何原文或内容哨兵。
+- **未验证/模拟边界**：未执行真实磁盘填满、真实 OS ENOSPC/EIO 注入、随机 SIGKILL/断电/内核崩溃、真实设备同步或配对/授权激活、真实权限/OS 缓存清理、物理擦除、网络文件系统/Windows、并发大规模压力或性能基准；SQLITE_FULL 是实际 SQLite 错误码但由临时库页上限触发，ENOSPC/EIO 是应用层写入钩子模拟，中断是真实子进程确定性边界而非任意时序崩溃。本次专项验收运行 D05/D06 的 13 个测试与 3 个场景；D01–D04 文件、命令、测试与场景未改动。
+
+### D05/D06 限制与未验项
+
+- 仅固定合成 schema/事件/ID 与小型数据；不是正式生命周期策略、正式可移植包格式、真实 Host/Core 或生产备份恢复实现；不覆盖身份映射、同名冲突合并、多设备真实同步、网络传输或外部权威。
+- 恢复副本的授权/配对隔离转换是合成测试方案（移除历史活跃项并记需重新授权，保留已撤销记录/版本与账本），不代表正式产品重新授权流程、设备管理 UX 或保留策略。
+- 无持久化签名防护或外部单调锚点：旧快照相对当前权威的回退/漏单可被拒绝，但能同时自洽重写权威与 attestation 的全旧状态不在旧快照单独可检测范围；`authority_meta` 只用于合成演练的来源/账本一致性校验。
+- 无真实激活、无物理擦除承诺：不调用激活/配对/权限/系统缓存接口；不保证 SQLite 空闲页、日志或旧快照中的已删字节被物理擦除。
+- D06 仅模拟指定的写入/中断故障；未验证磁盘满、真实 OS 错误、断电、并发写入竞争、跨文件系统链接/fsync 语义差异或大规模数据恢复性能。
+
+### D05/D06 验收标准
+
+1. 执行 `python3 -B spikes/data-integrity/recovery_drill.py drill` 退出码 `0`，JSON `format="u-aetheria.recovery-drill-report-v1"`、`status="ok"`、`synthetic_only=true`，3 个场景全部 `passed=true`；D05 传播/恢复/拒绝标志为真，D06 含真实 `SQLITE_FULL` 错误码 `13`、ENOSPC 写入失败、96/97/98 子进程中断与最终复核。
+2. 执行 `python3 -B spikes/data-integrity/recovery_drill.py test` 退出码 `0`，13 个专项测试全部通过（`python3.12` 与默认 `python3` 均以 `-B -W error` 重复验证）。
+3. 旧快照真实含旧内容，当前权威传播保留无关授权/配对/缓存/队列和其他作用域同 ID 数据；恢复目标两个作用域均无 active grant、无 paired pairing、无 pending queue、无 valid cache，实际查库计数为零；已撤销标记/版本与账本原样保留且无伪造撤权；18 项显式隔离转换（4 授权、3 配对、5 缓存、6 队列）精确记录；业务表/账本逐表精确等于预期，不跳过整表；被删内容/派生物不复活；幂等重复操作无变化；最小墓碑/回执/隔离表无内容列/内容哨兵；源与旧快照哈希不变。
+4. 权威缺失/无法核实/回退（含同一最大水位漏单条墓碑或撤权、水位回退、单条时间回退）/作用域错配/权威或快照资料损坏/已有目标覆盖/路径或 sidecar/符号链接均拒绝发布且不破坏已有结果；恢复副本中重新开启任一授权或配对（两个作用域）在发布前拒绝，无目标/暂存残留；发布后篡改目标被识别并移除不合规新目标；已撤销授权/配对不重启。
+5. `SQLITE_FULL`（错误码 13）、ENOSPC/EIO 写入模拟、事务中/提交后/发布后子进程中断均不发布半成品；残留仅限当前工作区 `.staging-*` 且清理幂等；发布后合规成功目标保留且复核通过（含隔离与历史授权未重启）；重试成功；同类故障注入全部走同一 `recover_snapshot()`。
+6. 保留 D01–D04 的命令、场景/测试计数（18/11、14/6、16/5），运行后无 `.runtime/`、`__pycache__`、孤儿进程或生成物残留；仅改 `spikes/data-integrity/`。
+
 ## D01 限制与非目标
 
 - 仅支持本工具固定生成的合成 schema（`drill_meta`、`parents`、`children`）；不是通用数据库检查器，不提供外部数据库路径入口，也不做修复。
@@ -349,6 +412,6 @@ checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小�
 
 ## 已验证环境
 
-- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D03/D04 基线 `3bcb526`）
+- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D05/D06 基线 `cecac13f9b07ebd571fbb1317cf716a2e83e06b0`；D03/D04 基线 `3bcb526`）
 - Python `3.15.2` 与 `3.12.13`（标准库），均在 `-B -W error` 下验证；默认 Python 对应 SQLite `3.54.1`
-- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
+- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；D05/D06：13 个测试、3 个场景；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
