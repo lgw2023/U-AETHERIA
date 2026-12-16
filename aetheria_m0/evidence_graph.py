@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from .expression import discourse
+from .expression import LOCATION_ENDINGS, discourse, resolve_determiner
 from .meaning import _TITLE
 from .response_units import _clauses, Exchange, Experience
 from .speech import outside_quotes
@@ -88,8 +88,11 @@ class Evidence:
                 if blocks[-1].a + blocks[-1].size != len(topic):
                     continue
                 ends = [0] + [m.a+m.size for m in blocks]
-                if any(m.a - start > 2 or len(set(topic[start:m.a]) - set(sentence)) > 1
-                       for start, m in zip(ends, blocks)):
+                # Every unmatched slot needs an independent analysis.
+                # Reuse the same deixis and location roles as creation.
+                if not all(self._binding(topic[start:m.a], sentence, m.b,
+                                         sentence[m.b:m.b+m.size], start)
+                           for start, m in zip(ends, blocks)):
                     continue
                 candidates.append(tuple(links))
         return candidates[0] if len(candidates) == 1 else ()
@@ -104,3 +107,15 @@ class Evidence:
         left, right = line[:spans[0].start()], line[spans[-1].end():]
         return tuple((self.mention(m[m.lastindex]), left + m[0] + right)
                      for m in spans)
+
+    @staticmethod
+    def _binding(gap, source, pos, words, start):
+        if not gap:
+            return True
+        if not start:
+            return gap == '在' and source[pos+len(words):].startswith(LOCATION_ENDINGS)
+        if gap in LOCATION_ENDINGS:
+            return gap in source[:pos]
+        obj = source[pos-1:pos+len(words)]
+        return (gap.startswith('的') and '的' in source[:pos]
+                and resolve_determiner(obj, gap[1:] + words) == obj)

@@ -5,7 +5,7 @@ import json
 
 from .authored_basis import Basis
 from .evidence_graph import Evidence
-from .response_units import Exchange, choice_unit, independent_units
+from .response_units import Exchange, choice_unit, independent_units, reaction_unit
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
@@ -1031,10 +1031,11 @@ class SharingReview:
             return result
         record = fields(draft, {'voice', 'continuation'}) or fields(
             draft, {'basis', 'voice', 'continuation'})
-        if not record:
-            return result
-        speech = record['voice'].strip() + record['continuation'].strip()
-        if speech != result.spoken or len(speech) > 300:
+        speech = (record['voice'].strip() + record['continuation'].strip()
+                  if record else draft.strip())
+        if (speech != result.spoken or len(speech) > 300 or not outside_quotes(speech)
+                or not speech.endswith(('。', '！', '!', '？', '?'))
+                or set(speech).intersection('{}[]`') or _STORAGE.search(speech)):
             return result
         first = next(discourse(speech), '')
         graph = Evidence(self.current_topic, self.last_reply)
@@ -1048,57 +1049,83 @@ class SharingReview:
             frame = outside_quotes(line)
             valid = (self._independent_frame(frame, cited=True)
                      and all(link and self.apply(view) == view for link, view in objects))
-            if result.text.startswith(line) and (not valid or self._reversal(speech)):
+            if line in result.text and (not valid or self._reversal(speech)):
                 return Projection('嗯。', speech)
             if (valid and result.text == '嗯。' and line != first
-                    and not _FRAME.search(outside_quotes(first))
+                    and speech.count(line) == 1
+                    and not _FRAME.search(outside_quotes(speech.partition(line)[0]))
                     and self._separable(speech, speech.partition(line)[-1])
-                    and all(link.source == 'current' for link, _ in objects)
+                    and all(link.source == 'current' and reaction_unit(view)
+                            for link, view in objects)
                     and self.apply(line) == line):
                 return Projection(line, speech)
         tail = speech[len(first):]
-        if (result.text == '嗯。' and self._separable(first, '')
-                and independent_intention(tail, scoped=True) and not self._reversal(tail)
-                and not _STORAGE.search(tail) and not _QUALIFIER.search(tail[2:])
-                and self._independent_frame(first) and self.apply(first) == first):
-            return Projection(first, speech)
         if (result.text == '嗯。' and tail and self._closed_scope(first, tail)
                 and not _QUALIFIER.search(first) and not _NEG.search(first)
-                and self._independent_frame(first, cited=True) and self.apply(first) == first):
-            topic, _, response = first.partition('，')
-
-            def unsafe(text):
-                return any(check.search(text) for check in (
-                    _NEG, _UNRELIABLE, _REPORT, _QUALIFIER, _STORAGE, _FRAME))
-
-            if (self._independent_frame(response, cited=True)
-                    and graph.attention(topic, unsafe)):
-                return Projection(first, speech)
+                and self._standalone_act(first, graph)):
+            return Projection(first, speech)
         proof = graph.assessment(first)
-        if proof and result.text.startswith(first) and not all(proof):
+        if proof and first in result.text and not all(proof):
             return Projection('嗯。', speech)
         if (proof and all(proof) and result.text == '嗯。'
                 and self._separable(speech, speech[len(first):])):
             return Projection(first, speech)
         return result
 
-    def _closed_scope(self, first, tail):
-        """A reason can be negated independently of a verified attitude.
-        Retractions and dangling conditions always have wider scope.
+    def _standalone_act(self, line, graph):
+        """Test the same wording in the full and minimum evidence views.
+
+        A topical object needs its own links. A bare experience must
+        survive removal of all facts. Neither can certify its neighbour.
         """
-        if self._separable(first + tail, tail):
+        unit = reaction_unit(line)
+        if (unit and unit.text == line and unit.supported(
+                Exchange(graph.current, graph.reply), lambda _: False)):
             return True
-        if (not self._separable(first, '') or self._reversal(tail)
-                or _STORAGE.search(tail) or _unsafe_frame(tail)):
+        if not line.endswith(('。', '！', '!')) or self.apply(line) != line:
             return False
-        # When the second sentence rejects a cause, require an explicit
-        # alternative with a distinct subject, not a revised self-report.
-        reason, sep, rest = outside_quotes(tail).partition('，')
-        if not (sep and _NEG.match(reason) and _CAUSE.search(reason)):
+        if not self._independent_frame(line, cited=True):
             return False
-        return (bool(set(rest).intersection('你他她')) and '我' not in rest
-                and not _QUALIFIER.search(reason)
-                and all(not _QUALIFIER.match(piece) for piece in discourse(rest)))
+
+        def unsafe(text):
+            return any(check.search(text) for check in (
+                _NEG, _UNRELIABLE, _REPORT, _QUALIFIER, _STORAGE, _FRAME))
+
+        topic, _, response = line.partition('，')
+        if not self._independent_frame(response, cited=True):
+            return False
+        links = graph.attention(topic, unsafe)
+        if not links:
+            return False
+        isolated = json.dumps(dict(voice=line, continuation=''), ensure_ascii=False)
+        reduced = SharingReview(tuple(edge.words for edge in links), (),
+                                current_topic='。'.join(edge.words for edge in links)+'。')
+        return all(view._ordinary(isolated).text == line for view in (self, reduced))
+
+    def _closed_scope(self, first, tail):
+        """Scope over complete outer acts, including separate questions.
+        A conditional with no consequent or a retraction anywhere binds
+        the opening, even when the worker put it in a different field.
+        """
+        if not self._separable(first, '') or self._reversal(tail) or _STORAGE.search(tail):
+            return False
+        for act in discourse(tail):
+            scope = outside_quotes(act)
+            if not scope or _unsafe_frame(scope):
+                return False
+            if independent_intention(scope, scoped=True) and not _QUALIFIER.search(scope[2:]):
+                continue
+            if self._separable(act, act):
+                continue
+            # A negated reason under a different subject is evidence
+            # about that reason only. Never license the reason itself.
+            reason, sep, rest = scope.partition('，')
+            if not (sep and _NEG.match(reason) and _CAUSE.search(reason)
+                    and set(rest).intersection('你他她') and '我' not in rest
+                    and not _QUALIFIER.search(reason)
+                    and all(not _QUALIFIER.match(piece) for piece in discourse(rest))):
+                return False
+        return True
 
     def _legacy(self, draft):
         # Untrusted evidence is not speech. Verify the ordinary projection

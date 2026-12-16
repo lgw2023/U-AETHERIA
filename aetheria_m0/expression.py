@@ -62,6 +62,12 @@ def imagined_object(text, goal):
     return None
 
 
+def resolve_determiner(obj, body):
+    if len(obj) > 2 and obj.startswith('一') and body.startswith(('那', '这')):
+        return '一' + body[1:]
+    return body
+
+
 def event_interest(text, occasion, goal, season, constraint):
     """Accept an indirect open question only if its entire subject is
     the occasion, and its complement has no room for another event.
@@ -82,8 +88,7 @@ def event_interest(text, occasion, goal, season, constraint):
     # may instead be the complete intended object. No actor or outcome.
     if goal.startswith(('想看', '想尝', '想找', '想买', '想听', '想喝', '想闻')):
         obj = goal[2:]
-        if len(obj) > 2 and obj.startswith('一') and body.startswith(('那', '这')):
-            body = '一' + body[1:]
+        body = resolve_determiner(obj, body)
         if (len(obj) >= 2 and body.startswith(obj) and not set(obj).intersection('你我他她了过')
                 and not any(x in obj for x in ('因为', '后来', '已经', '觉得'))):
             rest = body[len(obj):]
@@ -433,6 +438,9 @@ class DramaticClause:
             yield cls(clause, act.speaker, act.target, role)
 
 
+LOCATION_ENDINGS = ('里', '外', '上', '下', '边')
+
+
 @dataclass(frozen=True)
 class Play:
     invitation: str
@@ -467,7 +475,7 @@ class Play:
             return None
         location, marker, unit = noun.partition('那')
         located = (marker and len(unit) == 1 and '两' + unit in self.invitation
-                   and location.endswith(('里', '外', '上', '下', '边'))
+                   and location.endswith(LOCATION_ENDINGS)
                    and any(location in s or (location[:-1] and location[:-1] in s
                            and any(location[-1] in other for other in self.scene))
                            for s in self.scene))

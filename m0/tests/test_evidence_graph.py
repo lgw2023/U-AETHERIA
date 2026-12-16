@@ -70,3 +70,25 @@ class EvidenceGraphTests(unittest.TestCase):
         self.assertEqual(deliver(user, voice, tail).text, tail)
         for dependent in ('你要是已经搬完。', '她说。', '我收回。'):
             self.assertNotEqual(deliver(user, dependent, tail).text, tail)
+
+    def test_one_quoted_word_does_not_make_an_observation_a_fact(self):
+        s = '今天我终于把冰箱里的“红梅”和“绿豆”取出来了。'
+        for v in ('我喜欢“红梅”和“绿豆”，你已经吃过了。', '我喜欢“红梅”，她喜欢“绿豆”。'):
+            self.assertNotIn(v, deliver(s, v).text)
+
+    def test_reaction_must_not_lose_its_object_after_clipping(self):
+        user = '我今天终于拿到了通知。我原本想知道结果。'
+        self.assertNotEqual(deliver(user, '我想知道你看到通知以后怎么想。', '我收回。').text, '我想知道。')
+
+    def test_beneficiary_is_not_a_source_for_a_new_fact(self):
+        user = '今天我终于收到了一张自己的照片。'
+        v = '我替你高兴。'
+        tail = '如果你愿意，我想知道是谁拍的。'
+        self.assertEqual(deliver(user, v, tail).text, v)
+        self.assertNotEqual(deliver(user, '我替你决定了。', tail).text, '我替你决定了。')
+
+    def test_topic_alignment_may_not_hide_new_modifiers(self):
+        q = '我今天在屋顶的花盆里发现了一颗糖。'
+        for topic in ('屋顶蓝花盆里的那颗糖', '屋顶花盆里的两颗糖', '花盆里的屋顶糖'):
+            line = topic + '，这个细节我挺喜欢的。'
+            self.assertNotEqual(deliver(q, line, '不是因为它甜，而是你每天都会去找它。').text, line)
