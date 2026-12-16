@@ -89,3 +89,51 @@ class RelationReviewTests(unittest.TestCase):
         source = '我拿了个凳子，搭了个架子。'
         answer = '扶手是在我搭完之后才安上去的吗？'
         self.assertNotEqual(deliver('是小李安的扶手。', answer, (source,'稳吗？')), answer)
+
+    def test_open_alternatives_bind_classified_object_its_use_and_recipient(self):
+        first = ('今天我送出去了一把刷子。', '你送给谁了？')
+        q = '买家是我哥。我从前拿旧刷子给他刷鞋。我今天带了一把给他。'
+        question = '那把刷子后来是拿去刷鞋了，还是你哥就那么收下了？'
+        raw = packet('你们家肯定一直这样。', question)
+        self.assertEqual(deliver(q, raw, first), question)
+        for changed in ('我姐','邻居','我朋友'):
+            self.assertNotIn(question, deliver(q.replace('我哥', changed), raw, first))
+        for changed in (question.replace('刷鞋','洗衣'),question.replace('刷子','扇子'),
+                        question.replace('收下','又收下'),question.replace('？','。')):
+            self.assertNotIn(changed, deliver(q, packet('你们家肯定一直这样。', changed), first))
+        for changed in (q.replace('一把','一双'),q.replace('带了','没带'), q.replace('带了','想带')):
+            self.assertNotIn(question, deliver(changed, question, first))
+
+    def test_identity_stays_on_the_compared_dimension(self):
+        q = '我和姐姐各订了一辆车，刚核对完日期，一天都没差。'
+        same = '你们订到了同一辆车。'
+        self.assertNotEqual(deliver(q, same), same)
+        explicit = '我和姐姐各订了一辆车，刚发现订到了同一辆车。'
+        self.assertEqual(deliver(explicit, same), same)
+
+    def test_prohibition_cannot_lose_its_restriction_in_a_question(self):
+        context = ('我哥哥说“别提前开门”。', '好。')
+        q = '我还是有点担心，你觉得呢？'
+        wrong = '他不是让你别开门吗？'
+        self.assertNotEqual(deliver(q, wrong, context), wrong)
+        right = wrong.replace('别开门','别提前开门')
+        self.assertEqual(deliver(q, right, context), right)
+
+    def test_recipient_and_count_follow_the_object_across_word_order(self):
+        q = '我今天把三盒彩笔寄给了舅舅。'
+        line = '你今天给舅舅寄了三盒彩笔，我挺高兴。'
+        self.assertEqual(deliver(q, packet(line)), line)
+        for other in (q.replace('三', '四'), q.replace('舅舅', '阿姨'), q.replace('寄', '卖'),
+                      q.replace('我今天','他今天'),q.replace('把','想把'),q.replace('把','没把')):
+            self.assertNotIn('寄了三盒彩笔', deliver(other, line))
+
+    def test_an_unprompted_retrospective_claim_still_needs_the_delivered_text(self):
+        reply = '我说的归宿是回到故乡。'
+        for prior in ('嗯。','我不确定。','我不知道。'):
+            self.assertNotEqual(deliver('你刚才指的是什么？', reply, ('问路。',prior)),reply)
+
+    def test_unrelated_follow_up_is_not_evidence_of_an_attitude(self):
+        line = '我想留着“水下的星星”。'
+        q = '今天我回来了。她给书起名叫“水下的星星”。'
+        for tail in ('才怪。','这是反话。','我收回。'):
+            self.assertNotIn(line, deliver(q,packet(line,tail)))

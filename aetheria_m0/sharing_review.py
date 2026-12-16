@@ -1097,7 +1097,8 @@ class SharingReview:
             tail = result.spoken[len(first):]
             from .relation_review import attention, evaluation, editorial_choice
             if (first and self._separable(first, '') and not sources.roles.corrected
-                    and tuple(discourse(tail)) == (tail,) and evaluation(tail, sources.sources)):
+                    and tuple(discourse(tail)) == (tail,) and (
+                        evaluation(tail, sources.sources) or any(t.asks(tail) for t in sources.transfers))):
                 return Projection(tail, result.spoken)
             if first and (attention(first, sources.citations)
                           or editorial_choice(first, sources.roles.current)):

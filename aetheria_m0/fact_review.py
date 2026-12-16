@@ -230,7 +230,10 @@ class DeliveryReview:
     def project(self, draft):
         result = self._project(draft)
         if self.relations:
-            result = self.relations.check(result)
+            def independent(text):
+                return (isinstance(self.content, SharingReview)
+                        and self.content._separable(text, '') and self._project(text).text == text)
+            result = self.relations.check(result, independent)
         return constrain(result, self.bindings) if self.bindings else result
 
     def _project(self, draft):
@@ -311,11 +314,15 @@ def plan_review(text, archive):
     # ordinary conversation through. Apply the same event constraints.
     conversational = not check or isinstance(check, SharingReview) or (
         isinstance(check, WordingReview) and not check.targets)
-    relations = Relations.build(text, archive) if conversational else None
+    sharing = isinstance(check, SharingReview) and not (check.reacting or check.occasion) and check.current_topic
+    sources = None
+    if sharing or (conversational and '给' in text and '一' in text and archive.get('turns')):
+        sources = TurnSources.build(text, archive, negative=_NEG, conditional=_MODAL,
+                                    question=_QUERY, repair=_REPAIR)
+    relations = Relations.build(text, archive, sources) if conversational else None
     bindings = tuple(links(text, archive)) if conversational else ()
-    if isinstance(check, SharingReview) and not (check.reacting or check.occasion) and check.current_topic:
-        return DeliveryReview(check, TurnSources.build(text, archive, negative=_NEG,
-                              conditional=_MODAL, question=_QUERY, repair=_REPAIR), bindings, relations)
+    if sharing:
+        return DeliveryReview(check, sources, bindings, relations)
     if bindings or relations or check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
         return DeliveryReview(check, bindings=bindings, relations=relations)
     return None

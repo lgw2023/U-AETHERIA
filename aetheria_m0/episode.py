@@ -146,3 +146,50 @@ class Roles:
 
     def unbound(self, line):
         return set(references(line)) - self.participants
+
+
+@dataclass(frozen=True)
+class Transfer:
+    """A completed handoff with an explicit goal.
+
+    A pre-verbal dative is ambiguous (beneficiary vs goal). Project
+    toward that reading only. Never reverse it to infer the recipient.
+    """
+    actor: str
+    when: str
+    action: str
+    patient: str
+    recipient: str
+
+    @classmethod
+    def derive(cls, text):
+        if '把' not in text or '给了' not in text or not text.isalpha():
+            return
+        head, _, rest = text.partition('把')
+        when = next((day for day in event.DAYS if day in head), '')
+        actor = head.replace(when, '') if when else head
+        if actor not in ('我', '他', '她'):
+            return
+        if head not in (actor + when, when + actor):
+            return
+        left, _, recipient = rest.partition('给了')
+        if not left or not recipient or event.UNCERTAIN.search(rest) or '了' in left:
+            return
+        tokens = words(text)
+        if not tokens or tokens[-1] != (recipient, b'Noun'):
+            return
+        # Require a unique full parse, with no space for a second
+        # predicate, a scope modifier, or an extra argument.
+        middle = tokens[2 + bool(when):-3]
+        if len(middle) < 3 or middle[-1][1] != b'Verb' or middle[-2][1] != b'Noun':
+            return
+        action = middle[-1][0]
+        quantity = ''.join(w for w,_ in middle[:-2])
+        patient = quantity + middle[-2][0]
+        if (not quantity or not quantity[:-1].isnumeric() or patient + action != left
+                or not quantity[-1].isalpha() or text.count(action) != 1):
+            return
+        return cls(actor, when, action, patient, recipient)
+
+    def fronted(self):
+        return self.actor + self.when + '给' + self.recipient + self.action + '了' + self.patient

@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from .lexical import words
 from .progress_event import DAYS, INTENT, UNCERTAIN
 from .expression import discourse
+from .episode import Transfer
 from .response_units import _clauses, Exchange, reading_object
 from .meaning import _FRAME
 from .speech import outside_quotes
 from .utterance import Projection
-from .wording_review import _QUOTED
+from .wording_review import _QUOTED, _ACK, _UNCERTAIN
 
 
 def assertions(lines):
@@ -32,9 +33,13 @@ class Relations:
     quotes: tuple
     current: str
     temporal: tuple
+    sources: object
+    restrictions: tuple
+    distributed: tuple
+    transfers: tuple
 
     @classmethod
-    def build(cls, text, archive):
+    def build(cls, text, archive, sources):
         rows = [r for turn in archive.get('turns', ()) for r in turn['entries']]
         # Restrict retrospective interpretation to the actual assistant
         # channel. A user supplying a term, even verbatim, is not a receipt.
@@ -43,22 +48,41 @@ class Relations:
         report = _QUOTED.search(text) and '说' in text and '我' in text
         recent = [r for turn in archive.get('turns', ())[-2:] for r in turn['entries']]
         temporal = tuple(intervals(recent))
+        # A lone completed verb in an old sentence should not hold
+        # streaming indefinitely. Keep open questions, unresolved actor
+        # chains and predicates which actually recur in the new message.
+        if not any(t.status in ('query', 'inherited') or t.action in text
+                   or any(r['role'] == 'assistant' and t.action+'完' in r['text'] for r in recent)
+                   for t in temporal):
+            temporal = ()
         if temporal:
             temporal += tuple(intervals([dict(role='user', text=text)]))
-        if not (temporal or report or addressed or ('我' in text and '知道' in text)
+        transfers = tuple(event for c in assertions([text]) if (event := Transfer.derive(c)))
+        distributed = tuple(distributions(text))
+        restrictions = tuple(directives(r['text'] for turn in archive.get('turns', ())[-4:]
+                                        for r in turn['entries'] if r['role'] == 'user'))
+        thin = '你' in text and any(r['role'] == 'assistant' and (_ACK.fullmatch(r['text'])
+                   or _UNCERTAIN.fullmatch(r['text'].removeprefix('我').rstrip('。'))) for r in recent)
+        if not (thin or transfers or distributed or restrictions or sources or temporal
+                or report or addressed or ('我' in text and '知道' in text)
                 or any(r['role'] == 'user' and '你说的' in r['text'] for r in rows)):
             return
         delivered = tuple(s for r in rows if r['role'] == 'assistant'
                           for s in discourse(r['text']) if not _FRAME.search(outside_quotes(s)))
-        return cls(addressed, delivered, tuple(sayings(text)), text, temporal)
+        return cls(addressed, delivered, sources.citations if sources else tuple(sayings(text)), text, temporal, sources,
+                   restrictions, distributed, transfers)
 
     def unsupported(self, line):
         for clause in _clauses(line.rstrip('。！!')):
             # The gloss must attach to the same assertion as the term.
             # A similar adjective elsewhere is insufficient.
-            lead, speech, rest = outside_quotes(clause).partition('我说的')
+            _, speech, rest = outside_quotes(clause).partition('我说的')
             if not speech:
                 continue
+            term, copula, gloss = rest.partition('是')
+            if term and copula and gloss and not any(term.startswith(t) for t in self.addressed if t):
+                if not any(term in c and gloss in c for c in map(outside_quotes, self.delivered)):
+                    return True
             for term in self.addressed:
                 if not term or not rest.startswith(term):
                     continue
@@ -85,17 +109,40 @@ class Relations:
                     return True
         return False
 
-    def check(self, result):
-        if any(self.unsupported(line) for line in discourse(result.text)):
-            return Projection('我不确定当时的原话。', result.spoken)
+    def check(self, result, independent=None):
+        from .sharing_review import SharingReview, _QUALIFIER
         for line in discourse(result.text):
-            if any(edge.conflicts(outside_quotes(line), self.temporal) for edge in self.temporal):
-                from .sharing_review import SharingReview, _QUALIFIER
+            for event in self.transfers:
+                if event.actor != '我' and '你' + event.fronted()[1:] in outside_quotes(line):
+                    return Projection('我不确定。', result.spoken)
+            if any('同一'+unit in outside_quotes(line) for unit in self.distributed):
+                return Projection('我不确定。', result.spoken)
+            if lost_scope(line, self.restrictions):
+                # Do not treat the second act as an answer to a question
+                # we just discarded. Require a new, explicit first-person
+                # judgment and re-run review in its own right.
+                rest = result.text[len(line):]
+                if (independent and line.endswith('？') and result.text.startswith(line)
+                        and rest.startswith('我') and result.spoken == result.text
+                        and not SharingReview._reversal(result.text)
+                        and not _QUALIFIER.search(rest) and independent(rest)):
+                    return self.check(Projection(rest, result.spoken))
+                return Projection('我不确定。', result.spoken)
+        if '说' in result.text or _QUOTED.search(result.text):
+            if any(self.unsupported(line) for line in discourse(result.text)):
+                return Projection('我不确定当时的原话。', result.spoken)
+        for line in discourse(result.text):
+            if '完' in line and any(edge.conflicts(outside_quotes(line), self.temporal)
+                                   for edge in self.temporal):
                 prefix = result.text[:result.text.index(line)]
                 if (not prefix.endswith('。') or _QUALIFIER.search(prefix)
                         or SharingReview._reversal(result.spoken or result.text)):
                     prefix = ''
                 return Projection(prefix or '我不确定。', result.spoken)
+            if (self.sources and line.startswith(('这', '那')) and '收下' in line
+                    and '还是' in line and '给' in self.current
+                    and not any(t.asks(line) for t in self.sources.transfers)):
+                return Projection('我不确定。', result.spoken)
             if line.endswith('？') and '觉得' in line:
                 *presupposed, _ = _clauses(line)
                 for fact in presupposed:
@@ -122,7 +169,9 @@ class Saying:
         if not term.startswith('我') or not body.endswith('，' + term):
             return False
         context = body[:-len(term)-1]
-        return '别' in context and not _FRAME.search(context) and not INTENT.search(context)
+        directive = context.rsplit('，', 1)[-1]
+        return (directive.removeprefix('千万').removeprefix('先').startswith('别') and not _FRAME.search(context)
+                and not INTENT.search(context) and not UNCERTAIN.search(context))
 
 
 def sayings(text):
@@ -169,7 +218,9 @@ def sayings(text):
             if (len(focus) < 4 or focus[-3][0] != '是'
                     or any(t in ('我','你','他','她') for t,_ in focus[:-2])):
                 continue
-            tokens = words(''.join(w for w,_ in focus[-2:]) + verb)[:-1]
+            # Re-segment the identified subject under the report verb.
+            # This can only nominate a speaker, never prove the content.
+            tokens = words(''.join(w for w, _ in focus[-2:]) + verb)[:-1]
         if len(tokens) != 2 or tokens[0][0] != '我' or tokens[1][1] != b'Noun':
             continue
         yield Saying(start+span.start(), '你'+tokens[1][0], listener, span[0][1:-1])
@@ -278,7 +329,7 @@ class Interval:
         for actor, action, boundary in time_points(claim):
             if self.action != action:
                 continue
-            if actor == '我' and self.status == 'owner':
+            if actor == '我' and self.status in ('owner', 'inherited'):
                 return True
             if (self.status == 'query' and self.boundary == boundary
                     and not claim.endswith(('？', '?')) and not _FRAME.search(claim)
@@ -333,7 +384,7 @@ def intervals(rows):
                     verb, found, obj = rest.partition(aspect)
                     if (found and (obj or aspect == '的') and verb.isalpha()
                             and len(verb) <= 2 and not UNCERTAIN.search(verb)):
-                        yield Interval(turn, verb, '', 'owner')
+                        yield Interval(turn, verb, '', 'owner' if subject else 'inherited')
                         break
 
 
@@ -365,3 +416,124 @@ def editorial_choice(line, source):
     from .meaning import _remove_one
     action = _remove_one(body, ('想', '更想', '愿意', '该', '应该'))
     return action != body and action.removeprefix('先') in ('保留', '留着', '留下')
+
+
+@dataclass(frozen=True)
+class Handoff:
+    """A role, a classified object, and its potential recipient.
+
+    The transaction is not proof of acceptance. A previously described
+    use is only available as an alternative, not a fact about this item.
+    """
+    role: str
+    reference: str
+    uses: tuple
+    witnesses: tuple
+
+    @classmethod
+    def derive(cls, sources):
+        if not any(s.origin == 'current' and '给' in s.text and '一' in s.text for s in sources):
+            return
+        explicit, objects, purposes, offers = [], [], [], []
+        for s in sources:
+            if s.origin not in ('user', 'current') or set(s.limits) - {'涉及他人'}:
+                continue
+            for c in _clauses(s.text.rstrip('。！!')):
+                if _FRAME.search(c) or UNCERTAIN.search(c) or not c.isalpha():
+                    continue
+                if s.origin == 'user':
+                    _, number, obj = c.rpartition('一')
+                    if number and 2 <= len(obj) <= 8:
+                        objects.append((s, obj))
+                    continue
+                terms = words(c)
+                if (len(terms) == 4 and terms[1][0] == '是' and terms[2][0] == '我'
+                        and terms[0][1] == terms[3][1] == b'Noun'):
+                    explicit.append((s, '你'+terms[-1][0]))
+                if not c.startswith('我'):
+                    continue
+                left, give, right = c.partition('给')
+                if not give or right[:1] not in ('他','她'):
+                    continue
+                if len(right) == 1:
+                    action, aspect, amount = left.partition('了')
+                    if aspect and len(amount) == 2 and amount.startswith('一'):
+                        offers.append((s, amount[1], right))
+                else:
+                    purposes.append((s, left, right[0], right[1:]))
+        if len(explicit) != 1 or len(offers) != 1:
+            return
+        person, role = explicit[0]
+        transfer, measure, pronoun = offers[0]
+        matches = [(s, obj) for s, obj in objects if obj.startswith(measure)]
+        if len(matches) != 1 or person.offset >= transfer.offset:
+            return
+        introduction, reference = matches[0]
+        uses = [(s, purpose) for s, obj, who, purpose in purposes
+                if who == pronoun and obj.endswith(reference[1:]) and s.offset < transfer.offset]
+        yield cls(role, reference, tuple(p for _,p in uses),
+                  (introduction, person, transfer, *(s for s,_ in uses)))
+
+    def asks(self, line):
+        if not line.endswith('？') or not line.startswith(('这', '那')):
+            return False
+        if not line[1:].startswith(self.reference):
+            return False
+        remainder = line[len(self.reference)+1:-1].removeprefix('后来')
+        predicates = remainder.removeprefix('是').split('还是')
+        if len(predicates) == 1:
+            if not predicates[0].endswith('吗'):
+                return False
+            predicates[0] = predicates[0][:-1]
+        roles = set()
+        for part in predicates:
+            part = part.rstrip('，,').removesuffix('了')
+            if part.startswith(self.role):
+                if part[len(self.role):].removeprefix('就').removeprefix('那么') != '收下':
+                    return False
+                roles.add('acceptance')
+            elif part.removeprefix('拿去') in self.uses:
+                roles.add('purpose')
+            else:
+                return False
+        return len(roles) == len(predicates)
+
+
+def distributions(text):
+    # A distributive quantifier licenses a count per participant, not
+    # shared identity. Compare the classifier, not another nearby number.
+    if '各' not in text:
+        return
+    for clause in assertions([outside_quotes(text)]):
+        _, each, amount = clause.partition('各')
+        if not each:
+            continue
+        _, one, obj = amount.partition('一')
+        if one and len(obj) > 1 and '同一' + obj[0] not in text:
+            yield obj[0]
+
+
+def directives(messages):
+    for message in messages:
+        if '别' not in message:
+            continue
+        for source in sayings(message):
+            for clause in _clauses(source.literal.rstrip('。！!')):
+                _, negative, action = clause.partition('别')
+                if negative and len(action) > 1:
+                    yield source, action
+
+
+def lost_scope(line, restrictions):
+    if not restrictions or '别' not in line:
+        return False
+    for clause in _clauses(outside_quotes(line).rstrip('。！？!?吗呢')):
+        _, negative, action = clause.partition('别')
+        if not negative or not action:
+            continue
+        if any(act == action for _, act in restrictions):
+            continue
+        for source, act in restrictions:
+            if act.endswith(action) and len(act) > len(action):
+                return True
+    return False

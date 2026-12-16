@@ -2,8 +2,8 @@
 from dataclasses import dataclass
 
 from . import progress_event as event
-from .episode import Roles
-from .relation_review import sayings
+from .episode import Roles, Transfer
+from .relation_review import sayings, Handoff
 from .expression import discourse
 from .lexical import words
 from .meaning import _FRAME, reference, present_feeling
@@ -56,6 +56,7 @@ class TurnSources:
     sources: tuple[Source, ...]
     roles: Roles
     citations: tuple = ()
+    transfers: tuple = ()
 
     @classmethod
     def build(cls, text, archive, *, negative, conditional, question, repair):
@@ -79,6 +80,8 @@ class TurnSources:
                         and not {'疑问','条件','引用','更正'}.intersection(traits)
                         and (kind == 'current' or not any(k in body for k in event.DAYS))):
                     variants = readings(body)
+                    if kind == 'current' and not traits and (event_link := Transfer.derive(body)):
+                        variants = variants | {event_link.fronted()}
                 sources.append(Source(kind, index, start, sentence, traits, variants))
         collect('current', -1, text)
         if not repair.search(text):
@@ -90,7 +93,8 @@ class TurnSources:
                     collect(item['role'], len(turns)-1, item['text'])
         for i, item in enumerate(archive.get('memory', ())):
             collect('memory', i, item['content'])
-        return cls(reference(archive, text), tuple(sources), Roles.derive(sources), tuple(sayings(text)))
+        return cls(reference(archive, text), tuple(sources), Roles.derive(sources), tuple(sayings(text)),
+                   tuple(Handoff.derive(sources)))
 
     def hints(self):
         # No quotes, source identifiers or free-form instructions cross
