@@ -202,12 +202,43 @@ SPECS: tuple[GroupSpec, ...] = (
         expected_tests=15,
         aliases=("d11",),
     ),
+    GroupSpec(
+        group="d12",
+        title="D12 continuous stress + resource observation (quick drill; fixed 1800s soak separate)",
+        test_entry="stress_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_stress_drill.py",
+        expected_tests=9,
+        drill_entry="stress_drill.py",
+        drill_format="u-aetheria.stress-drill-report-v1",
+        expected_scenarios=("d12_quick_stress",),
+        aliases=("d12",),
+    ),
+    GroupSpec(
+        group="d13",
+        title="D13 cross-version backup compatibility + migration recovery",
+        test_entry="compat_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_compat_drill.py",
+        expected_tests=8,
+        drill_entry="compat_drill.py",
+        drill_format="u-aetheria.compat-drill-report-v1",
+        expected_scenarios=(
+            "v23_roundtrip",
+            "v24_roundtrip",
+            "v25_roundtrip",
+            "rejections",
+            "interruption_retry",
+        ),
+        aliases=("d13",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + ("d10", "d11")
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13")
+REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:
@@ -868,9 +899,19 @@ def list_tasks_report(*, started: float | None = None) -> dict[str, Any]:
     report["tasks"] = [
         {"task": "list", "description": "list available fixed groups and tasks"},
         {"task": "test", "description": "run selected or all test groups (JSON)"},
-        {"task": "drill", "description": "run selected or all D01-D09 drill groups (JSON)"},
+        {
+            "task": "drill",
+            "description": "run selected or all D01-D09, D12 and D13 drill groups (JSON)",
+        },
         {"task": "benchmark", "description": "run fixed 120000-row benchmark (JSON)"},
         {"task": "accept", "description": "run all tests, drills and benchmark acceptance"},
+        {
+            "task": "d12_soak",
+            "description": (
+                "run fixed 1800-second D12 long soak separately, outside accept "
+                "(stress_drill.py soak; not shortened, not part of accept)"
+            ),
+        },
     ]
     report["groups"] = [
         {
@@ -888,6 +929,15 @@ def list_tasks_report(*, started: float | None = None) -> dict[str, Any]:
     report["drill_groups"] = list(DRILL_GROUPS)
     report["required_original_tests"] = REQUIRED_ORIGINAL_TESTS
     report["required_original_scenarios"] = REQUIRED_ORIGINAL_SCENARIOS
+    report["long_soak"] = {
+        "task": "d12_soak",
+        "entry": "stress_drill.py",
+        "subcommand": "soak",
+        "fixed_duration_seconds": 1800,
+        "included_in_accept": False,
+        "requires_explicit_run": True,
+        "report_format": "u-aetheria.stress-drill-report-v1",
+    }
     report["error_codes"] = dict(ERROR_EXIT_CODES)
     return _finalize(report, [], started)
 
@@ -1055,10 +1105,10 @@ def run_acceptance(
         "original_scenarios_run": original_scenarios_actual,
         "original_scenarios_passed": original_scenarios_passed,
         "new_tests_run": sum(
-            g["tests_run"] for g in test_groups if g["group"] in ("d10", "d11")
+            g["tests_run"] for g in test_groups if g["group"] in NEW_TEST_GROUPS
         ),
         "new_tests_passed": sum(
-            g["tests_passed"] for g in test_groups if g["group"] in ("d10", "d11")
+            g["tests_passed"] for g in test_groups if g["group"] in NEW_TEST_GROUPS
         ),
         "benchmark_status": benchmark["status"],
         "benchmark_rows": (
@@ -1096,7 +1146,9 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "U-AETHERIA synthetic data-integrity drills unified entry: "
             "list tasks, run fixed test/drill groups, the 120000-row benchmark, "
-            "or complete acceptance. Restricted to tool-created synthetic workspaces."
+            "or complete acceptance; D12 fixed 1800s long soak is a separate "
+            "explicit command and never runs inside accept. Restricted to "
+            "tool-created synthetic workspaces."
         ),
         epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
