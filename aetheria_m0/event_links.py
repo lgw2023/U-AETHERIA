@@ -59,6 +59,7 @@ class Link:
     kind: str
     measure: str
     offset: int
+    asserted: bool = True
 
     def coordinates(self):
         # A duration can be embedded inside a displaced object. Find the
@@ -95,7 +96,7 @@ class Link:
                 if s.startswith(day+'我'):
                     return '我'+day+s[len(day)+1:]
             return s
-        if self.sentence.endswith(('？', '?')) or '你' in self.clause:
+        if not self.asserted or self.sentence.endswith(('？', '?')) or '你' in self.clause:
             return False
         if '我' in clause:
             return False
@@ -104,20 +105,37 @@ class Link:
 
 def links(text, archive):
     from .sharing_review import _DURATION
+    from .fact_review import _MODAL, _REPAIR
+    from .progress_event import INTENT
+
+    def repairs_duration(fragment):
+        repair = _REPAIR.search(outside_quotes(fragment))
+        return bool(repair and _DURATION.search(outside_quotes(fragment)[repair.end():]))
+
+    latest = len(archive.get('turns', ())) - 1
     for origin, index, message in admitted(text, archive):
         if not (_DURATION.search(message) or ('把' in message and '给' in message)):
             continue
         for start, clause, sentence in spans(message):
             for kind, measure in markers(clause):
+                asserted = True
                 if kind == 'duration':
                     # Only bind a measured predicate with its own following
                     # complement. Deictic intervals ("that minute") and bare
                     # lengths have no trustworthy argument boundary here.
                     before, after = clause[:measure.start()], clause[measure.end():]
-                    if ('我' not in before or not before.endswith('了')
+                    planned = INTENT.search(before)
+                    if ('我' not in before or not (before.endswith('了') or planned)
                             or not after.removeprefix('的')):
                         continue
-                yield Link(origin, index, start, sentence, clause, kind, measure[0], measure.start())
+                    # A corrected interval no longer warrants a completed
+                    # claim. Never infer which event the replacement covers.
+                    asserted = not (planned or _MODAL.search(before)
+                                    or repairs_duration(message[start+len(clause):])
+                                    or (origin == 'user' and index == latest
+                                        and repairs_duration(text)))
+                yield Link(origin, index, start, sentence, clause, kind, measure[0],
+                           measure.start(), asserted)
 
 
 def conflict(clause, bindings):
@@ -132,6 +150,8 @@ def conflict(clause, bindings):
                     return True
         if not related or any(b.supports(clause) for b in related):
             continue
+        if kind == 'duration' and all(not b.asserted for b in related) and '了' in clause[:match.start()]:
+            return True
         # A bare interval is not itself a new assignment. Check both
         # orders and stacked verbs (e.g. another participant joining).
         if kind == 'transfer':

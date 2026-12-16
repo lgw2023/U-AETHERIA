@@ -56,7 +56,9 @@ async def run(dsh, point):
         else:
             s.driver.launch()
             await s.join()
-            assert s.event(eid)["message"]
+            event = s.event(eid)
+            assert event["message"], (point, event["status"], event["outcome"],
+                                      s.endpoint.requested[text], len(s.endpoint.requests))
             if point in ("before_draw","displayed"):
                 assert s.delivery("claim",event_id=eid)["status"] == "claimed"
             if point == "displayed":

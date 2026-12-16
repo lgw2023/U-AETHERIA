@@ -101,3 +101,11 @@ class LinkTests(unittest.TestCase):
         claim = '你修了八年钟。'
         self.assertEqual(review('你怎么看？', claim, source), claim)
         self.assertNotEqual(review('你怎么看？', claim, '我没修了八年钟。'), claim)
+
+    def test_interval_in_intent_or_correction_does_not_establish_experience(self):
+        claim = '你练了五年拳击。'
+        for earlier in ('我打算练五年拳击。', '我练了五年拳击。说错了，只学了三年。',
+                        '假如我练了五年拳击。'):
+            self.assertNotEqual(review('你怎么看？', claim, earlier), claim)
+        self.assertNotEqual(review('说错了，只学了三年。', claim, '我练了五年拳击。'), claim)
+        self.assertEqual(review('你怎么看？', claim, '我练了五年拳击。说错地点了。'), claim)
