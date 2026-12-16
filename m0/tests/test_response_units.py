@@ -123,3 +123,23 @@ class ResponseUnits(unittest.TestCase):
             p = plan_review('我今天有点累。' + source, dict(turns=[]))
             if p:
                 self.assertNotEqual(p.apply(speech(v)), '我心里动了一下。')
+
+    def test_experiencer_is_not_the_beneficiary_or_a_reporter(self):
+        p = plan_review('今天我终于拿到了证书。我没敢给家里看。', dict(turns=[]))
+        for predicate in ('有点替你难受', '心里发酸', '替你急得慌', '心里也有点发紧'):
+            line = '我读着' + predicate + '。'
+            self.assertEqual(p.apply(speech(line, '他们肯定早就知道了。')), line)
+        for body in ('你替我难受', '我听着你心里发酸', '我替你收下了', '我读着心里发紧才怪',
+                     '我听着你说他急得慌', '我听着有点替你害怕她回来'):
+            self.assertNotIn(body, p.apply(speech(body+'。', '你一定哭了。')))
+
+    def test_quoted_source_is_bound_inside_the_predicate(self):
+        p = plan_review('我今天到家了。我终于找到了。', dict(turns=[]))
+        for stem in ('我读到', '我听你说', '我听到你说'):
+            line = stem+'“我终于找到了”也跟着松了口气。'
+            self.assertEqual(p.apply(speech(line, '你一定已经找到她了。')),line)
+        from aetheria_m0.response_units import reaction_unit
+        for v in ('我读着心里发短信。', '我听他讲“我终于找到了”松了口气。','我听见“我终于找到了”很高兴。',
+                  '我读到“我终于找到了”就知道你喜欢她。'):
+            self.assertIsNone(reaction_unit(v))
+        self.assertNotIn('终于找到你',p.apply(speech('我读到“终于找到你”有点难过。')))

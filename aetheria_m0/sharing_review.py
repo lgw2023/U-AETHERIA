@@ -1094,6 +1094,13 @@ class SharingReview:
                 or any(op in scope for op in ('只有', '即使', '万一', '才算', '的话', '否则', '开玩笑'))):
             return None
         accepted = ''.join(u.text for u in units)
+        # A more specific proof can bind a complement to the same
+        # predicate. Prefer that whole act to its shorter closed core.
+        if len(units) == 1 and len(accepted) < len(voice):
+            enriched = independent_response(speech, self.current_topic, _QUALIFIER)
+            if (enriched and enriched.text.startswith(accepted[:-1] + '，')
+                    and voice.startswith(enriched.text)):
+                return Projection(enriched.text, speech)
         # Retain a richer jointly reviewed answer only when its opening
         # is itself established. A valid later unit must not save a
         # speculative first sentence, nor license a narrative by itself.

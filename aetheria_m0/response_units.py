@@ -103,21 +103,65 @@ def choice_unit(text, previous):
     return None
 
 
+# Derive a predicate after binding the subject and the optional semantic
+# roles. None of the roles can license a free complement. In particular
+# an affect on someone's behalf says nothing about that person's state.
+_INNER = '震颤动紧沉松揪缩痛酸暖凉热软亮轻晃跳顿停空'
+
+
+@dataclass(frozen=True)
+class Experience:
+    inner: bool
+    beneficiary: str
+    predicate: str
+
+    @classmethod
+    def resolve(cls, body):
+        if not body.startswith('我'):
+            return None
+        rest = _remove_one(body[1:], ('现在', '此刻'))
+        rest = _remove_one(rest, ('听着', '读着', '听了', '读了', '听完', '读完'))
+        inner = rest.startswith('心里')
+        rest = rest.removeprefix('心里')
+        rest = _remove_one(rest, ('也', '还', '倒', '先'))
+        rest = _remove_one(rest, ('稍微', '轻轻', '悄悄', '忽然', '一下子', '跟着'))
+        degree = ('有些', '有点', '很', '挺', '真')
+        rest = _remove_one(rest, degree)
+        other = rest.startswith('替你')
+        if other:
+            rest = _remove_one(rest[2:], degree)
+        return cls(inner, '你' if other else '', rest)
+
+    def closed(self):
+        state = self.predicate
+        if not state or set(state).intersection('我你他她'):
+            return False
+        # Validate the remaining head with the original affect grammar.
+        # Benefactives cannot introduce e.g. an act of making a decision.
+        if self.beneficiary:
+            if state in ('高兴', '开心', '难过', '难受', '心酸', '担心', '松了口气', '松了一口气'):
+                return True
+        elif present_feeling('我' + state + '。'):
+            return True
+        # Degree complements on a single sensation root and inchoatives
+        # with an explicit internal locus. No external object or agent.
+        if len(state) == 3 and state.endswith('得慌'):
+            return state[0] in _INNER + '累疼急慌闷堵憋愁烦'
+        if not self.inner or self.beneficiary:
+            return False
+        if len(state) == 2 and state.startswith('发'):
+            return state[1] in _INNER + '闷疼慌'
+        root = state[1:] if len(state) == 2 and state.startswith('一') else state.removesuffix('了一下')
+        return len(root) == 1 and root != state and root in _INNER
+
+
 def _experience(text):
     if present_feeling(text):
         return True
-    # Inner change, not transitive perception. Require the mental locus,
-    # a single intransitive event and no free complement or other actor.
-    if not text.startswith('我') or not text.endswith(('。', '！', '!')):
+    if not text.endswith(('。', '！', '!')):
         return False
-    body = _remove_one(text[1:-1], ('现在', '此刻'))
-    body = _remove_one(body, ('听着', '读着', '听了', '读了'))
-    if not body.startswith('心里'):
-        return False
-    state = _remove_one(body[2:], ('也', '还', '倒'))
-    state = _remove_one(state, ('稍微', '轻轻', '悄悄', '忽然', '一下子', '跟着'))
-    root = state[1:] if len(state) == 2 and state.startswith('一') else state.removesuffix('了一下')
-    return len(root) == 1 and root != state and root in '震颤动紧沉松揪缩痛酸暖凉热软亮轻晃跳顿停空'
+    state = Experience.resolve(text[:-1])
+    return state is not None and state.closed()
 
 
 def _mention(body):
@@ -128,6 +172,14 @@ def _mention(body):
     title, = matches
     left, right = body[:title.start()], body[title.end():]
     target = title[title.lastindex]
+    # A stimulus inside the clause is still an argument of a
+    # present experience. Check the quote separately and leave the
+    # original sentence intact. No third-party source or observation.
+    if left.startswith('我') and right:
+        source = _remove_one(left[1:], ('读到', '听到', '听', '读'))
+        if source != left[1:] and source in ('', '你说', '你写', '你讲'):
+            if _experience('我' + right + '。'):
+                return target
     if left.startswith('我') and right in ('', '这句', '这句话', '这几个字'):
         predicate = _remove_one(left[1:], ('此刻', '现在', '倒是', '还是', '也'))
         predicate = _remove_one(predicate, ('最', '更', '有点', '挺', '很', '特别'))
