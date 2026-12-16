@@ -195,3 +195,46 @@ class GroundedReplyTests(unittest.TestCase):
         for opening in ('那封信是你现编的还是以为我收到过', '你刚才是在编故事，还是觉得我写信了'):
             q = '我喜欢“明日来信”。' + opening + '？我有提过信吗？'
             self.assertEqual(plan_review(q, ar).guidance()['targets'], ['assistant', 'user'])
+
+    def test_benefactive_experience_survives_unverified_reasons(self):
+        q = '我也没吭声。回家后才觉得有点委屈，我在这里干了三年了。'
+        v = '我听着有点替你委屈'
+        p = plan_review(q, dict(turns=[]))
+        self.assertEqual(p.apply(speech(v + '，三年了，领导肯定早就知道。')), v + '。')
+        for rest in ('，才怪。', '，如果你没骗我。', '，但那只是个玩笑。', '，只要你当真。'):
+            self.assertNotIn(v, p.apply(speech(v + rest)))
+
+    def test_changing_emotion_has_two_distinct_stimuli(self):
+        user = '今天赢的其实就是海鸥队。你别激动，我看错了。'
+        v = '我本来还为海鸥队高兴了一下，听你说看错了，就先不那么兴奋了。'
+        def check(q):
+            p = plan_review(q, dict(turns=[]))
+            return p.apply(speech(v, '你早就买票了。'))
+        self.assertEqual(check(user), v)
+        for q in (user.replace('我看错了', '他说我看错了'), user.replace('我看错了', '我没看错了'),
+                  user.replace('海鸥队', '海狮队')):
+            self.assertNotIn(v, check(q))
+
+    def test_recalled_reason_belongs_to_a_reporting_clause_not_the_entire_paragraph(self):
+        line = '风很大，所以我改选内场。'
+        ar = history('哪里好？', line)
+        ar['turns'] += history('后来呢？', '我忘了。')['turns']
+        p = plan_review('我不同意“忘了”。你还记得为什么换场地吗？', ar)
+        quote = '“' + line + '”'
+        for lead in ('我明确说过', '我当时的答复是', '我当时的理由是'):
+            self.assertTrue(p.apply('你先提起去内场，' + lead + '：' + quote + '后来我亲眼看见了。').endswith(quote))
+        for lead in ('他明确说过', '我根本没说过', '如果我说过', '你问我说过'):
+            self.assertNotIn(line, p.apply(lead + '：' + quote))
+
+    def test_evidence_question_can_precede_praise_and_an_owner_check(self):
+        q = '“专门来看”是怎么知道的？我喜欢你说的“惊喜”，但我说过她来是为了看比赛吗？'
+        previous = '你姐专门来看了你的比赛，真是个惊喜。'
+        p = plan_review(q, history('我姐顺路看了下比赛。', previous))
+        self.assertEqual(p.guidance()['targets'], ['assistant', 'user'])
+        detail = '“专门来看”把来访目的说成了确定事实，这一步多推了；她是否专门为比赛而来仍未知。'
+        def answer(line):
+            review = plan_review(q, history('我姐顺路看了下比赛。', line))
+            return review.apply(json.dumps(dict(source=line, decision='revise', owner='你没有说过目的。', self=detail)))
+        self.assertIn('多推了', answer(previous))
+        for shift in ('我没说', '你说', '也许', '要是'):
+            self.assertNotIn('多推了', answer(shift + previous))

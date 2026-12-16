@@ -92,20 +92,18 @@ def independent_response(text, source, qualifier):
     if not lines or ''.join(lines) != text:
         return None
     rest = outside_quotes(text[len(lines[0]):])
-    # A separate request about a third party has its own question
-    # operator. It cannot turn an earlier, closed evaluation into a
-    # question. It is not itself evidence of what that party said.
-    if (len(lines) == 2 and rest.startswith(('他', '她')) and rest.endswith(('？', '?'))
-            and '什么' in rest and not qualifier.search(rest[:-1])
-            and not any(x in rest for x in ('说反', '收回', '开玩笑', '骗你', '并非'))):
-        reaction = attributed_reaction(lines[0], source)
-        if reaction:
-            return reaction
-    if (qualifier.search(rest) or rest.startswith(('不', '没', '但', '可', '只有', '只要', '除非'))
-            or any(x in rest for x in ('才算', '才会', '收回', '说反', '开玩笑', '骗你', '并非'))):
+    # Only the interrogative operator of an independent question
+    # scopes locally. A condition, a retraction or a dependent tail
+    # still binds the entire response, regardless of wire fields.
+    question = (len(lines) == 2 and rest.endswith(('？', '?'))
+                and rest.startswith(('你', '他', '她')) and ('有没有' in rest or '什么' in rest))
+    scope = rest[:-1] if question else rest
+    if (qualifier.search(scope) or scope.startswith(('不', '没', '但', '可', '只有', '只要', '除非'))
+            or any(x in scope for x in ('才算', '才会', '收回', '说反', '玩笑', '骗你', '并非'))):
         return None
-    act = (response_act(lines[0], source) or sympathetic_act(lines[0], source)
-           or attributed_reaction(lines[0], source) or depicted_subject(lines[0], source))
+    act = (response_act(lines[0], source) or sympathetic_act(lines[0], source, qualifier)
+           or change_of_heart(lines[0], source) or attributed_reaction(lines[0], source)
+           or depicted_subject(lines[0], source))
     if act:
         return act
     # A following reaction can be grounded directly in a change of
@@ -243,7 +241,7 @@ def modal_report(source, draft):
     return clause + '。'
 
 
-def sympathetic_act(sentence, source):
+def sympathetic_act(sentence, source, qualifier):
     """The beneficiary of an emotion isn't its experiencer.
 
     Bind an optional duration to an explicit user-owned action in
@@ -260,23 +258,68 @@ def sympathetic_act(sentence, source):
     manner = _remove_one(subject[1:], ('听着', '听了', '读着', '读了'))
     additive = _remove_one(manner, ('也', '还', '倒'))
     degree = _remove_one(additive, ('有点', '挺', '很'))
-    if degree or affect not in ('高兴', '开心', '遗憾', '可惜', '难过', '难受', '惋惜'):
+    if degree or not (_FEELING.fullmatch(affect) or affect in ('可惜', '惋惜')):
         return None
-    disclosures = []
+    # An attitudinal benefactive never attributes that emotion to
+    # the other person. A following reason is a separate assertion.
+    if (qualifier.search(adjunct) or adjunct.startswith(('不', '没', '但', '可', '只', '要', '是因为'))
+            or any(x in adjunct for x in ('除非', '只要', '才算', '才会', '收回', '说反', '玩笑', '骗你', '并非'))):
+        return None
     for unit in discourse(source):
         state, _, reason = unit.rstrip('。！!').partition('，')
-        if unit.endswith(('。', '！', '!')) and _AFFECT.fullmatch(state.replace('我其实', '我', 1)):
-            disclosures.append((unit, reason))
-    if len(disclosures) != 1:
-        return None
-    evidence, reason = disclosures[0]
-    if sep:
+        # An omitted experiencer is resolved only after a first-person
+        # statement and without another potential subject in this unit.
+        prior, changed, feeling = state.partition('才觉得')
+        if (changed and ('了' in prior or prior.endswith('后')) and prior.isalpha() and source.startswith('我')
+                and not set(prior).intersection('他她你说问没不')):
+            state = '我' + feeling
+        if not unit.endswith(('。', '！', '!')) or not _AFFECT.fullmatch(state.replace('我其实', '我', 1)):
+            continue
         verb = adjunct.removesuffix('了那么久')
-        if (verb == adjunct or not 1 <= len(verb) <= 2 or not verb.isalpha()
-                or not reason.startswith(verb) or not reason.endswith(verb + '了很久')
-                or not reason.isalpha() or set(reason).intersection('没不才问说')):
-            return None
-    return Act(sentence, 'assistant', 'user', 'sympathy', evidence)
+        bound = (sep and verb != adjunct and 1 <= len(verb) <= 2 and verb.isalpha()
+                 and reason.startswith(verb) and reason.endswith(verb + '了很久')
+                 and reason.isalpha() and not set(reason).intersection('没不才问说'))
+        return Act(sentence if bound else lead + '。', 'assistant', 'user', 'sympathy', unit)
+    return None
+
+
+def change_of_heart(sentence, source):
+    """A whole trajectory with two distinct, current stimuli.
+
+    Neither the initial affect nor the qualification stands on its own.
+    The trigger has to be a complete first-person disclosure, not a
+    clause embedded in a report, negation, question or future plan.
+    """
+    parts = sentence.rstrip('。').split('，')
+    if (len(parts) != 3 or not sentence.endswith('。') or outside_quotes(source) != source
+            or outside_quotes(sentence) != sentence):
+        return None
+    initial, stimulus, outcome = parts
+    subject, link, reaction = initial.partition('为')
+    if (subject not in ('我本来', '我原本', '我本来还', '我原本还')
+            or not link or not reaction.endswith('了一下') or not stimulus.startswith('听你说')):
+        return None
+    mood = next((m for m in _FEELING.finditer(reaction) if reaction[m.end():] == '了一下'), None)
+    if not mood:
+        return None
+    object_ = reaction[:mood.start()]
+    literal = stimulus[3:]
+    if (not object_.isalpha() or not literal.isalpha() or len(object_) < 2 or len(literal) < 2
+            or set(object_ + literal).intersection('你我他她说问')
+            or source.count(object_) != 1 or source.count(literal) != 1):
+        return None
+    earlier, _, later = source.partition(object_)
+    if (not earlier.endswith(('选了', '是'))
+            or not later.startswith(('。', '！', '，')) or '我' + literal not in later
+            or any(x in earlier + later for x in ('要是', '假如', '如果', '才怪', '反话', '不是', '可能', '没说'))
+            or not any(c == '我' + literal for c in re.split('[，。！]', later))):
+        return None
+    result = outcome.removeprefix('就').removeprefix('先')
+    if not result.startswith('不那么') or not result.endswith('了'):
+        return None
+    if not (_FEELING.fullmatch(result[3:-1]) or result[3:-1] == '得意'):
+        return None
+    return Act(sentence, 'assistant', object_, 'transition', source)
 
 
 def dependent_assessment(text, kept, source):
@@ -362,7 +405,7 @@ class Rationale:
 
     def citation(self, draft):
         # A reply can contrast several moments. The attribution has
-        # to start a new sentence and be closed by this exact quote.
+        # to start a new clause and be closed by this exact quote.
         if (len(draft) > 500 or not outside_quotes(draft) or draft.count(self.sentence) != 1
                 or any(w in draft for w in ('如果', '假设', '要是', '才怪', '反话', '说反', '并非'))
                 or set(draft).intersection('{}[]`')):
@@ -371,12 +414,19 @@ class Rationale:
             before, sep, after = draft.partition(quote)
             if not sep or not outside_quotes(before):
                 continue
-            boundary = max(before.rfind(c) for c in '。！？!?')
+            boundary = max(before.rfind(c) for c in '。！？!?，,；;')
             lead = before[boundary+1:].strip()
-            if (lead.rstrip('：:') in ('我当时说的是', '我那时说的是', '我当时说', '我之前说过', '我当时的理由是',
-                                       '我当时是这么说的', '当时我说', '当时我说的是', '我说的是', '当时的理由是',
-                                       '从记录里能看到当时写下的理由')
-                    and not after.lstrip().startswith(('，', '才', '只', '的话', '不对', '是错', '并不'))):
+            if (after.lstrip().startswith(('，', '才', '只', '的话', '不对', '是错', '并不'))
+                    or any(x in before[before.rfind('。')+1:] for x in ('他说', '她说', '否认', '假装', '并不'))):
+                continue
+            # Identify the reporting predicate independently of the
+            # adverb and the optional location of the visible record.
+            attribution = _remove_one(lead.rstrip('：:'), ('归档里', '对话里', '记录里', '当时'))
+            if attribution.startswith('我'):
+                predicate = _remove_one(attribution[1:], ('当时', '那时', '之前', '明确', '当初'))
+                if predicate in ('说的是', '说', '说过', '是这么说的', '的答复是', '的理由是', '的回答是'):
+                    return lead + quote + ('。' if after.startswith('。') else '')
+            if attribution in ('的理由是', '从记录里能看到当时写下的理由'):
                 return lead + quote + ('。' if after.startswith('。') else '')
         return None
 

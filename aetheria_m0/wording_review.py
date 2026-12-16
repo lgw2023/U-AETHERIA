@@ -368,6 +368,18 @@ class WordingReview:
         visible = outside_quotes(self.previous)
         if visible.count(detail) != 1 or self.previous.count(detail) != 1:
             return False
+        if span.start() == 0 and challenged_detail(self.previous, self.question) == detail:
+            # A recantation can name the disputed wording as its topic.
+            # The remainder must expressly withdraw certainty, leaving
+            # any unverified purpose or outcome open.
+            claim, sep, tail = reply[span.end():].partition('，')
+            error, _, remainder = tail.partition('；')
+            if (sep and claim.startswith('把') and claim.endswith(('说成了确定事实', '说成了事实'))
+                    and claim.isalpha() and len(claim) <= 20 and not _SCOPE.search(claim.partition('说成了')[0])
+                    and error.rstrip('。') in ('这一步多推了', '是我多推了', '我多推了一步')
+                    and (not remainder or (remainder.endswith('仍未知。') and '是否' in remainder
+                         and remainder[:-1].isalpha() and not _QUALIFIER.search(remainder)))):
+                return True
         sentence = next(part for part in re.split(r'(?<=[。！？!?；;])', visible)
                         if detail in part)
         if (not sentence.endswith(('。', '！', '!')) or _SCOPE.search(sentence)
@@ -623,6 +635,10 @@ class WordingReview:
             if (quote and correction == draft and self._cites_inference(draft)
                     and report.end() == _QUOTED.search(draft).start()):
                 continue
+            if (not quote and correction == draft and _QUOTED.match(draft)
+                    and report[0] == '说成了' and claim in ('确定事实', '事实')
+                    and self._cites_inference(draft)):
+                continue
             if not quote and self._corrects_modality(draft, report, claim):
                 continue
             # A correction may contrast two *types* of proposition
@@ -641,6 +657,33 @@ class WordingReview:
             if not supported(claim, self.previous, bool(quote)):
                 return self.fallback()
         return draft
+
+
+def challenged_detail(previous, question):
+    """A leading request for grounds can precede a separate check
+    about the user. Identify the challenged assertion locally, without
+    treating the quotation as the user's own testimony.
+    """
+    quote = _QUOTED.match(question)
+    if not quote or not question[quote.end():].startswith((
+            '是怎么知道的？', '有什么依据？', '是怎么得出的？', '有依据吗？')):
+        return None
+    detail = quote[quote.lastindex]
+    visible = outside_quotes(previous)
+    if (not 3 <= len(detail) <= 32 or not detail.isalpha()
+            or previous.count(detail) != 1 or visible.count(detail) != 1):
+        return None
+    before, _, after = visible.partition(detail)
+    lead = re.split('[。！？!?]', before)[-1]
+    end = re.split('[，,。！？!?]', after)[0]
+    # A subject can mark whose visit it was. It cannot introduce
+    # another speaker, a conditional, or a denied proposition.
+    subject = lead.removeprefix('你').removeprefix('的')
+    if (not lead.isalpha() or len(lead) > 8 or _SCOPE.search(subject + detail + end.replace('你', ''))
+            or _QUALIFIER.search(lead + detail + end)
+            or set(end).intersection('我她他') or not after[len(end):].startswith(('，', '。', '！'))):
+        return None
+    return detail
 
 
 def wording_review(archive, question):
@@ -687,6 +730,8 @@ def wording_review(archive, question):
                 and (parts[1].startswith('你是') or '…' in parts[1])
                 and any(kind in parts[1] for kind in ('想象', '联想', '推断', '猜', '比喻', '觉得', '认为', '现编', '在编'))):
             targets = ('assistant', 'user')
+    if paired and targets == ('user',) and challenged_detail(replies[0], question):
+        targets = ('assistant', 'user')
     ref = ''
     if paired and set(targets) == {'assistant', 'user'} and not archive.get('memory') and not archive.get('persona'):
         ref = meaning.reference(archive, question)
