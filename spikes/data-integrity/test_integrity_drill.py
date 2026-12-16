@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -58,6 +59,20 @@ class IntegrityDrillTests(unittest.TestCase):
         ws = drill.Workspace.create()
         self.addCleanup(ws.cleanup)
         return ws
+
+    def start_child(
+        self, script: str, args: list[str]
+    ) -> subprocess.Popen[str]:
+        proc = drill._start_child_script(script, args)
+        self.addCleanup(drill._terminate_child, proc)
+        return proc
+
+    def run_child_json(self, script: str, args: list[str]) -> dict[str, object]:
+        proc = drill._run_child_script(script, args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = [line for line in proc.stdout.splitlines() if line.strip()]
+        self.assertTrue(lines, proc.stdout + proc.stderr)
+        return json.loads(lines[-1])
 
     def test_normal_check_backup_restore_source_unchanged(self) -> None:
         ws = self.new_ws()
@@ -562,6 +577,283 @@ class IntegrityDrillTests(unittest.TestCase):
             drill.backup_database(ws, "non-synthetic")
         self.assertEqual(list(ws.backup_root.iterdir()), [])
 
+    def test_concurrent_same_backup_only_one_wins_and_busy_refused(self) -> None:
+        ws = self.new_ws()
+        drill.seed_source(ws)
+        drill.backup_database(ws, "keep")
+        source_before = drill._source_file_hashes(ws)
+        keep_before = drill._tree_snapshot(ws.backup_root / "keep")
+        proc = self.start_child(
+            drill._gated_backup_child_script(),
+            [str(HERE), str(ws.root), "race"],
+        )
+        self.assertEqual(drill._read_child_line(proc), "READY")
+        active = list(ws.backup_root.glob(f"{drill.STAGING_BACKUP_PREFIX}*"))
+        self.assertEqual(len(active), 1)
+        self.assertFalse(os.path.lexists(ws.backup_root / "race"))
+
+        contender = self.run_child_json(
+            drill._contend_backup_child_script(),
+            [str(HERE), str(ws.root), "race"],
+        )
+        self.assertEqual(
+            contender,
+            {
+                "backup": "busy",
+                "cleanup_staging": "busy",
+                "active_backup_staging": 1,
+                "published": False,
+            },
+        )
+        self.assertEqual(
+            len(list(ws.backup_root.glob(f"{drill.STAGING_BACKUP_PREFIX}*"))), 1
+        )
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+
+        drill._send_child_line(proc, "GO")
+        line = drill._read_child_line(proc)
+        self.assertTrue(line.startswith("OK "), line)
+        winner_sha = line[3:]
+        self.assertEqual(proc.wait(timeout=drill.CHILD_TIMEOUT_SECONDS), 0)
+
+        verification = drill.verify_backup(ws, "race")
+        self.assertTrue(verification.ok, verification.errors)
+        assert verification.metadata is not None
+        self.assertEqual(verification.metadata["sha256"], winner_sha)
+        published = ws.backup_root / "race"
+        self.assertEqual(
+            sorted(p.name for p in published.iterdir()),
+            ["backup.json", "backup.sqlite3"],
+        )
+        self.assertEqual((published / "backup.sqlite3").stat().st_nlink, 1)
+        self.assertEqual(list(ws.backup_root.glob(f"{drill.STAGING_BACKUP_PREFIX}*")), [])
+        race_before = drill._tree_snapshot(published)
+        with self.assertRaises(drill.SafetyError):
+            drill.backup_database(ws, "race")
+        self.assertEqual(drill._tree_snapshot(published), race_before)
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+        self.assertEqual(ws.cleanup_staging(), [])
+
+    def test_concurrent_same_restore_only_one_wins_and_busy_refused(self) -> None:
+        ws = self.new_ws()
+        drill.seed_source(ws)
+        drill.backup_database(ws, "keep")
+        source_before = drill._source_file_hashes(ws)
+        backup_before = drill._tree_snapshot(ws.backup_root / "keep")
+        meta = drill.verify_backup(ws, "keep").metadata
+        assert meta is not None
+        expected_sha = meta["sha256"]
+        target = ws.restore_root / "race.sqlite3"
+        proc = self.start_child(
+            drill._gated_restore_child_script(),
+            [str(HERE), str(ws.root), "keep", str(target)],
+        )
+        self.assertEqual(drill._read_child_line(proc), "READY")
+        self.assertFalse(os.path.lexists(target))
+        self.assertEqual(
+            len(list(ws.restore_root.glob(f"{drill.STAGING_RESTORE_PREFIX}*"))), 1
+        )
+
+        contender = self.run_child_json(
+            drill._contend_restore_child_script(),
+            [str(HERE), str(ws.root), "keep", str(target)],
+        )
+        self.assertEqual(
+            contender,
+            {
+                "restore": "busy",
+                "cleanup_staging": "busy",
+                "active_restore_staging": 1,
+                "target_exists": False,
+            },
+        )
+        self.assertEqual(
+            len(list(ws.restore_root.glob(f"{drill.STAGING_RESTORE_PREFIX}*"))), 1
+        )
+        self.assertFalse(os.path.lexists(target))
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), backup_before)
+
+        drill._send_child_line(proc, "GO")
+        line = drill._read_child_line(proc)
+        self.assertTrue(line.startswith("OK "), line)
+        self.assertEqual(line[3:], expected_sha)
+        self.assertEqual(proc.wait(timeout=drill.CHILD_TIMEOUT_SECONDS), 0)
+
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.stat().st_nlink, 1)
+        self.assertEqual(drill._sha256_file(target), expected_sha)
+        check = drill.check_database(ws, target)
+        self.assertTrue(check.ok, check.error)
+        for suffix in drill.SIDECAR_SUFFIXES:
+            self.assertFalse(os.path.lexists(str(target) + suffix))
+        self.assertEqual(
+            list(ws.restore_root.glob(f"{drill.STAGING_RESTORE_PREFIX}*")), []
+        )
+        target_before = drill._sha256_file(target)
+        with self.assertRaises(drill.SafetyError):
+            drill.restore_backup(ws, "keep", target)
+        self.assertEqual(drill._sha256_file(target), target_before)
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), backup_before)
+
+    def test_sqlite_busy_backup_bounded_and_preserves_state(self) -> None:
+        ws = self.new_ws()
+        drill.seed_source(ws)
+        drill.backup_database(ws, "keep")
+        source_before = drill._source_file_hashes(ws)
+        keep_before = drill._tree_snapshot(ws.backup_root / "keep")
+        holder: dict[str, sqlite3.Connection] = {}
+
+        def lock_source() -> None:
+            conn = sqlite3.connect(ws.source_path, isolation_level=None)
+            try:
+                conn.execute("BEGIN EXCLUSIVE")
+            except BaseException:
+                conn.close()
+                raise
+            holder["conn"] = conn
+
+        started = time.monotonic()
+        try:
+            with self.assertRaises(drill.SqliteBusyError):
+                drill.backup_database(ws, "busy", _before_copy_hook=lock_source)
+            elapsed = time.monotonic() - started
+        finally:
+            locker = holder.pop("conn", None)
+            if locker is not None:
+                try:
+                    locker.rollback()
+                finally:
+                    locker.close()
+        self.assertLess(elapsed, 5.0)
+        self.assertFalse(os.path.lexists(ws.backup_root / "busy"))
+        self.assertEqual(list(ws.backup_root.glob(f"{drill.STAGING_BACKUP_PREFIX}*")), [])
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+
+        locker = sqlite3.connect(ws.source_path, isolation_level=None)
+        try:
+            locker.execute("BEGIN EXCLUSIVE")
+            started_check = time.monotonic()
+            check = drill.check_database(ws)
+            elapsed_check = time.monotonic() - started_check
+        finally:
+            locker.rollback()
+            locker.close()
+        self.assertFalse(check.ok)
+        self.assertIn("locked", check.error or "")
+        self.assertLess(elapsed_check, 5.0)
+
+        retry = drill.backup_database(ws, "busy")
+        retry_verification = drill.verify_backup(ws, "busy")
+        self.assertTrue(retry_verification.ok, retry_verification.errors)
+        assert retry_verification.metadata is not None
+        self.assertEqual(retry.metadata["sha256"], retry_verification.metadata["sha256"])
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+
+    def test_post_publish_interrupt_backup_reopen_and_cleanup(self) -> None:
+        ws = self.new_ws()
+        drill.seed_source(ws)
+        drill.backup_database(ws, "keep")
+        source_before = drill._source_file_hashes(ws)
+        keep_before = drill._tree_snapshot(ws.backup_root / "keep")
+        crashed = drill._run_child_script(
+            drill._post_publish_backup_child_script(),
+            [str(HERE), str(ws.root), "published"],
+        )
+        self.assertEqual(
+            crashed.returncode, drill.PUBLISH_CRASH_BACKUP_CODE, crashed.stderr
+        )
+        reopened = drill.Workspace.open(ws.root)
+        published = reopened.backup_root / "published"
+        self.assertTrue(published.is_dir())
+        verification = drill.verify_backup(reopened, "published")
+        self.assertTrue(verification.ok, verification.errors)
+        assert verification.metadata is not None
+        self.assertEqual(
+            verification.metadata["sha256"],
+            drill._sha256_file(published / "backup.sqlite3"),
+        )
+        self.assertEqual((published / "backup.sqlite3").stat().st_nlink, 1)
+        self.assertEqual((published / "backup.json").stat().st_nlink, 1)
+        published_before = drill._tree_snapshot(published)
+        self.assertEqual(reopened.cleanup_staging(), [])
+        self.assertEqual(reopened.cleanup_staging(), [])
+        self.assertEqual(drill._tree_snapshot(published), published_before)
+        self.assertTrue(drill.verify_backup(reopened, "published").ok)
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+        with self.assertRaises(drill.SafetyError):
+            drill.backup_database(reopened, "published")
+        self.assertEqual(drill._tree_snapshot(published), published_before)
+        drill.backup_database(reopened, "after-crash")
+        self.assertTrue(drill.verify_backup(reopened, "after-crash").ok)
+        self.assertEqual(drill._tree_snapshot(published), published_before)
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+
+    def test_post_publish_interrupt_restore_between_link_and_unlink(self) -> None:
+        ws = self.new_ws()
+        drill.seed_source(ws)
+        drill.backup_database(ws, "keep")
+        source_before = drill._source_file_hashes(ws)
+        keep_before = drill._tree_snapshot(ws.backup_root / "keep")
+        meta = drill.verify_backup(ws, "keep").metadata
+        assert meta is not None
+        expected_sha = meta["sha256"]
+        target = ws.restore_root / "published.sqlite3"
+        crashed = drill._run_child_script(
+            drill._post_publish_restore_child_script(),
+            [str(HERE), str(ws.root), "keep", str(target)],
+        )
+        self.assertEqual(
+            crashed.returncode, drill.PUBLISH_CRASH_RESTORE_CODE, crashed.stderr
+        )
+        self.assertTrue(target.is_file())
+        stagings = sorted(ws.restore_root.glob(f"{drill.STAGING_RESTORE_PREFIX}*"))
+        self.assertEqual(len(stagings), 1)
+        staging = stagings[0]
+        self.assertTrue(os.path.samefile(target, staging))
+        self.assertEqual(target.stat().st_nlink, 2)
+        self.assertEqual(staging.stat().st_nlink, 2)
+        self.assertEqual(drill._sha256_file(target), expected_sha)
+        self.assertEqual(drill._sha256_file(staging), expected_sha)
+        self.assertEqual(restored_facts(target)["counts"]["children"], drill.BASE_CHILD_COUNT)
+
+        reopened = drill.Workspace.open(ws.root)
+        removed_1 = reopened.cleanup_staging()
+        self.assertEqual(removed_1, [str(staging.relative_to(reopened.root))])
+        self.assertFalse(os.path.lexists(staging))
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.stat().st_nlink, 1)
+        self.assertEqual(drill._sha256_file(target), expected_sha)
+        check = drill.check_database(reopened, target)
+        self.assertTrue(check.ok, check.error)
+        for suffix in drill.SIDECAR_SUFFIXES:
+            self.assertFalse(os.path.lexists(str(target) + suffix))
+        removed_2 = reopened.cleanup_staging()
+        self.assertEqual(removed_2, [])
+        self.assertEqual(target.stat().st_nlink, 1)
+        self.assertEqual(drill._sha256_file(target), expected_sha)
+        self.assertTrue(drill.verify_backup(reopened, "keep").ok)
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+        with self.assertRaises(drill.SafetyError):
+            drill.restore_backup(reopened, "keep", target)
+        self.assertEqual(drill._sha256_file(target), expected_sha)
+        fresh = drill.restore_backup(reopened, "keep")
+        self.assertTrue(fresh.check.ok, fresh.check.error)
+        self.assertNotEqual(fresh.target, target)
+        self.assertEqual(fresh.sha256, expected_sha)
+        self.assertEqual(target.stat().st_nlink, 1)
+        self.assertEqual(drill._sha256_file(target), expected_sha)
+        self.assertEqual(drill._source_file_hashes(ws), source_before)
+        self.assertEqual(drill._tree_snapshot(ws.backup_root / "keep"), keep_before)
+
     def test_cli_drill_one_command(self) -> None:
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -585,6 +877,10 @@ class IntegrityDrillTests(unittest.TestCase):
             "foreign_key",
             "interrupted",
             "overwrite_refusal",
+            "concurrent_backup",
+            "concurrent_restore",
+            "sqlite_busy",
+            "post_publish_interrupt",
         }
         self.assertEqual(set(report["scenarios"]), expected)
         for name, detail in report["scenarios"].items():

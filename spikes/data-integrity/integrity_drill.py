@@ -11,22 +11,28 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import datetime as _dt
+import errno
+import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
+import select
 import shutil
 import sqlite3
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 sys.dont_write_bytecode = True
 
@@ -41,11 +47,21 @@ FORMAT_VERSION = 1
 
 BACKUP_DB_NAME = "backup.sqlite3"
 BACKUP_META_NAME = "backup.json"
+WORKSPACE_LOCK_NAME = ".lock"
 SAFE_BACKUP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 SAFE_RESTORE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.sqlite3$")
 STAGING_BACKUP_PREFIX = ".staging-backup-"
 STAGING_RESTORE_PREFIX = ".staging-restore-"
 SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
+
+SQLITE_BUSY = 5
+SQLITE_LOCKED = 6
+SQLITE_TIMEOUT_SECONDS = 0.25
+BACKUP_BUSY_TIMEOUT_SECONDS = 0.5
+BACKUP_BUSY_SLEEP_SECONDS = 0.01
+CHILD_TIMEOUT_SECONDS = 10.0
+PUBLISH_CRASH_BACKUP_CODE = 91
+PUBLISH_CRASH_RESTORE_CODE = 92
 
 PAGE_SIZE = 1024
 BASE_PARENT_COUNT = 3
@@ -71,6 +87,14 @@ class VerificationError(DrillError):
 
 class DrillInterrupted(DrillError):
     """测试注入的中断信号。"""
+
+
+class WorkspaceBusyError(DrillError):
+    """另一进程持有同一合成工作区的变更锁。"""
+
+
+class SqliteBusyError(DrillError):
+    """SQLite 在线备份在限定时间内持续忙锁。"""
 
 
 @dataclasses.dataclass
@@ -238,6 +262,10 @@ class Workspace:
     def restore_root(self) -> Path:
         return self.root / "restore"
 
+    @property
+    def lock_path(self) -> Path:
+        return self.root / WORKSPACE_LOCK_NAME
+
     @classmethod
     def create(cls) -> "Workspace":
         if RUNTIME_DIR.is_symlink():
@@ -311,8 +339,53 @@ class Workspace:
                 raise SafetyError(f"workspace subdirectory is unsafe: {sub}")
         return cls(real, manifest)
 
-    def cleanup_staging(self) -> list[str]:
-        """删除本工作区遗留的隐藏暂存项；它们从未被发布为可用结果。"""
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        """获取本工作区的非阻塞独占变更锁；冲突立即明确拒绝。"""
+        opened = Workspace.open(self.root)
+        lock_path = opened.lock_path
+        if os.path.islink(lock_path):
+            raise SafetyError("workspace lock must not be a symlink")
+        if os.path.lexists(lock_path):
+            _lstat_regular_no_alias(lock_path, "workspace lock")
+        flags = os.O_RDWR | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            fd = os.open(lock_path, flags, 0o600)
+        except OSError as exc:
+            raise SafetyError(f"cannot open workspace lock: {exc}") from exc
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise SafetyError(
+                    "workspace lock must be a regular file without aliases"
+                )
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                busy_errnos = {
+                    errno.EACCES,
+                    errno.EAGAIN,
+                    getattr(errno, "EWOULDBLOCK", errno.EAGAIN),
+                }
+                if exc.errno in busy_errnos:
+                    raise WorkspaceBusyError(
+                        "workspace is busy: another backup/restore/cleanup "
+                        "holds the mutation lock"
+                    ) from exc
+                raise
+            try:
+                yield
+            finally:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+        finally:
+            os.close(fd)
+
+    def _cleanup_staging_locked(self) -> list[str]:
         opened = Workspace.open(self.root)
         removed: list[str] = []
         for base in (opened.backup_root, opened.restore_root):
@@ -326,6 +399,12 @@ class Workspace:
                     removed.append(str(entry.relative_to(opened.root)))
         return removed
 
+    def cleanup_staging(self) -> list[str]:
+        """仅清理本工作区中可识别的遗留暂存项；活跃操作时拒绝执行。"""
+        opened = Workspace.open(self.root)
+        with opened.lock():
+            return opened._cleanup_staging_locked()
+
     def cleanup(self) -> None:
         if not os.path.lexists(self.root):
             prune_runtime_root()
@@ -333,8 +412,9 @@ class Workspace:
         opened = Workspace.open(self.root)
         if opened.workspace_id != self.workspace_id or opened.nonce != self.nonce:
             raise SafetyError("workspace identity changed; refusing cleanup")
-        opened.cleanup_staging()
-        shutil.rmtree(opened.root)
+        with opened.lock():
+            opened._cleanup_staging_locked()
+            shutil.rmtree(opened.root)
         prune_runtime_root()
 
 
@@ -527,7 +607,7 @@ def inject_foreign_key_orphan(ws: Workspace) -> None:
 
 def _open_readonly(path: Path) -> sqlite3.Connection:
     uri = Path(path).resolve().as_uri() + "?mode=ro"
-    return sqlite3.connect(uri, uri=True, timeout=5.0)
+    return sqlite3.connect(uri, uri=True, timeout=SQLITE_TIMEOUT_SECONDS)
 
 
 def _verify_synthetic_identity(ws: Workspace, conn: sqlite3.Connection) -> None:
@@ -922,9 +1002,29 @@ def backup_database(
     name: str = "backup",
     *,
     _progress_hook: Callable[[int, int, int], None] | None = None,
+    _before_copy_hook: Callable[[], None] | None = None,
+    _after_publish_hook: Callable[[], None] | None = None,
 ) -> BackupResult:
     """在线备份合成源库；验证通过后原子发布，失败不留下可用结果。"""
     _validate_backup_name(name)
+    with ws.lock():
+        return _backup_database_locked(
+            ws,
+            name,
+            _progress_hook=_progress_hook,
+            _before_copy_hook=_before_copy_hook,
+            _after_publish_hook=_after_publish_hook,
+        )
+
+
+def _backup_database_locked(
+    ws: Workspace,
+    name: str,
+    *,
+    _progress_hook: Callable[[int, int, int], None] | None = None,
+    _before_copy_hook: Callable[[], None] | None = None,
+    _after_publish_hook: Callable[[], None] | None = None,
+) -> BackupResult:
     final_dir = _validate_backup_dir_path(
         ws, ws.backup_root / name, allow_staging=False
     )
@@ -935,6 +1035,8 @@ def backup_database(
         raise VerificationError(
             "synthetic source check failed: " + (source_check.error or "unknown failure")
         )
+    if _before_copy_hook is not None:
+        _before_copy_hook()
     staging: Path | None = Path(
         tempfile.mkdtemp(prefix=STAGING_BACKUP_PREFIX, dir=str(ws.backup_root))
     )
@@ -950,11 +1052,27 @@ def backup_database(
                 source_journal_mode = "unknown"
             dest_conn = sqlite3.connect(str(staged_db))
             try:
+                started = time.monotonic()
+                busy_deadline = started + BACKUP_BUSY_TIMEOUT_SECONDS
+
                 def progress(status: int, remaining: int, total: int) -> None:
+                    if status in (SQLITE_BUSY, SQLITE_LOCKED) and (
+                        time.monotonic() >= busy_deadline
+                    ):
+                        raise SqliteBusyError(
+                            "SQLite online backup remained busy for more than "
+                            f"{BACKUP_BUSY_TIMEOUT_SECONDS:.2f}s "
+                            f"(status={status}); giving up without publishing"
+                        )
                     if _progress_hook is not None:
                         _progress_hook(status, remaining, total)
 
-                source_conn.backup(dest_conn, pages=1, progress=progress, sleep=0)
+                source_conn.backup(
+                    dest_conn,
+                    pages=1,
+                    progress=progress,
+                    sleep=BACKUP_BUSY_SLEEP_SECONDS,
+                )
                 normalized = dest_conn.execute(
                     "PRAGMA journal_mode=DELETE"
                 ).fetchone()[0]
@@ -1021,6 +1139,8 @@ def backup_database(
         os.rename(staging, final_dir)
         staging = None
         _fsync_dir(ws.backup_root)
+        if _after_publish_hook is not None:
+            _after_publish_hook()
         published = verify_backup(ws, name)
         if not published.ok:
             _remove_path(final_dir)
@@ -1088,8 +1208,27 @@ def restore_backup(
     target_path: Path | str | None = None,
     *,
     _before_publish_hook: Callable[[], None] | None = None,
+    _after_publish_hook: Callable[[], None] | None = None,
 ) -> RestoreResult:
     """隔离恢复备份到新位置，验证数据并禁止覆盖任何已有目标。"""
+    with ws.lock():
+        return _restore_backup_locked(
+            ws,
+            backup_name,
+            target_path,
+            _before_publish_hook=_before_publish_hook,
+            _after_publish_hook=_after_publish_hook,
+        )
+
+
+def _restore_backup_locked(
+    ws: Workspace,
+    backup_name: str,
+    target_path: Path | str | None,
+    *,
+    _before_publish_hook: Callable[[], None] | None = None,
+    _after_publish_hook: Callable[[], None] | None = None,
+) -> RestoreResult:
     verification = verify_backup(ws, backup_name)
     if not verification.ok or verification.metadata is None:
         raise VerificationError(
@@ -1162,6 +1301,8 @@ def restore_backup(
         st = os.lstat(target)
         published_identity = (st.st_dev, st.st_ino)
         _fsync_dir(ws.restore_root)
+        if _after_publish_hook is not None:
+            _after_publish_hook()
         os.unlink(staging)
         _fsync_dir(ws.restore_root)
         post_check = check_database(ws, target)
@@ -1258,6 +1399,237 @@ def _restored_facts(ws: Workspace, path: Path) -> dict[str, Any]:
         return {"counts": counts, "nonce": nonce, "special_ids": ids}
     finally:
         conn.close()
+
+
+def _child_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def _start_child_script(script: str, args: list[str]) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [sys.executable, "-B", "-c", script, *args],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        env=_child_env(),
+    )
+
+
+def _run_child_script(
+    script: str, args: list[str], timeout: float = CHILD_TIMEOUT_SECONDS
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-B", "-c", script, *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=_child_env(),
+        check=False,
+    )
+
+
+def _read_child_line(
+    proc: subprocess.Popen[str], timeout: float = CHILD_TIMEOUT_SECONDS
+) -> str:
+    if proc.stdout is None:
+        raise DrillError("child stdout pipe is unavailable")
+    ready, _, _ = select.select([proc.stdout], [], [], timeout)
+    if not ready:
+        raise DrillError(f"timed out after {timeout:.1f}s waiting for child process")
+    line = proc.stdout.readline()
+    if line == "":
+        rc = proc.poll()
+        if rc is None:
+            try:
+                rc = proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                rc = None
+        stderr = ""
+        if proc.stderr is not None and proc.poll() is not None:
+            try:
+                stderr = proc.stderr.read().strip()
+            except OSError:
+                stderr = ""
+        raise DrillError(
+            f"child process ended before expected output (returncode={rc}): {stderr}"
+        )
+    return line.rstrip("\r\n")
+
+
+def _send_child_line(proc: subprocess.Popen[str], line: str) -> None:
+    if proc.stdin is None:
+        raise DrillError("child stdin pipe is unavailable")
+    try:
+        proc.stdin.write(line + "\n")
+        proc.stdin.flush()
+    except BrokenPipeError as exc:
+        raise DrillError("child process exited before receiving gate release") from exc
+
+
+def _terminate_child(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                pass
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+
+_CHILD_HEADER = """\
+import json, os, select, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import integrity_drill as d
+ws = d.Workspace.open(sys.argv[2])
+"""
+
+_GATE_FUNCTION = """\
+def wait_gate():
+    print("READY", flush=True)
+    ready, _, _ = select.select([sys.stdin], [], [], 10.0)
+    if not ready:
+        raise d.DrillInterrupted("gate timeout")
+    if sys.stdin.readline().strip() != "GO":
+        raise d.DrillInterrupted("gate abort")
+"""
+
+
+def _gated_backup_child_script() -> str:
+    return (
+        _CHILD_HEADER
+        + _GATE_FUNCTION
+        + """\
+state = {"gated": False}
+def hook(status, remaining, total):
+    if not state["gated"] and remaining < total:
+        state["gated"] = True
+        wait_gate()
+try:
+    result = d.backup_database(ws, sys.argv[3], _progress_hook=hook)
+except BaseException as exc:
+    print(f"ERR {type(exc).__name__}: {exc}", flush=True)
+    raise SystemExit(1)
+print("OK " + result.metadata["sha256"], flush=True)
+"""
+    )
+
+
+def _contend_backup_child_script() -> str:
+    return (
+        _CHILD_HEADER
+        + """\
+name = sys.argv[3]
+out = {}
+try:
+    d.backup_database(ws, name)
+    out["backup"] = "unexpected-success"
+except d.WorkspaceBusyError:
+    out["backup"] = "busy"
+except d.DrillError as exc:
+    out["backup"] = type(exc).__name__
+try:
+    ws.cleanup_staging()
+    out["cleanup_staging"] = "unexpected-success"
+except d.WorkspaceBusyError:
+    out["cleanup_staging"] = "busy"
+except d.DrillError as exc:
+    out["cleanup_staging"] = type(exc).__name__
+out["active_backup_staging"] = len(
+    list(ws.backup_root.glob(d.STAGING_BACKUP_PREFIX + "*"))
+)
+out["published"] = os.path.lexists(ws.backup_root / name)
+print(json.dumps(out), flush=True)
+"""
+    )
+
+
+def _gated_restore_child_script() -> str:
+    return (
+        _CHILD_HEADER
+        + _GATE_FUNCTION
+        + """\
+try:
+    result = d.restore_backup(
+        ws, sys.argv[3], sys.argv[4], _before_publish_hook=wait_gate
+    )
+except BaseException as exc:
+    print(f"ERR {type(exc).__name__}: {exc}", flush=True)
+    raise SystemExit(1)
+print("OK " + result.sha256, flush=True)
+"""
+    )
+
+
+def _contend_restore_child_script() -> str:
+    return (
+        _CHILD_HEADER
+        + """\
+backup_name, target = sys.argv[3], sys.argv[4]
+out = {}
+try:
+    d.restore_backup(ws, backup_name, target)
+    out["restore"] = "unexpected-success"
+except d.WorkspaceBusyError:
+    out["restore"] = "busy"
+except d.DrillError as exc:
+    out["restore"] = type(exc).__name__
+try:
+    ws.cleanup_staging()
+    out["cleanup_staging"] = "unexpected-success"
+except d.WorkspaceBusyError:
+    out["cleanup_staging"] = "busy"
+except d.DrillError as exc:
+    out["cleanup_staging"] = type(exc).__name__
+out["active_restore_staging"] = len(
+    list(ws.restore_root.glob(d.STAGING_RESTORE_PREFIX + "*"))
+)
+out["target_exists"] = os.path.lexists(target)
+print(json.dumps(out), flush=True)
+"""
+    )
+
+
+def _post_publish_backup_child_script() -> str:
+    return (
+        _CHILD_HEADER
+        + f"""\
+d.backup_database(
+    ws,
+    sys.argv[3],
+    _after_publish_hook=lambda: os._exit({PUBLISH_CRASH_BACKUP_CODE}),
+)
+os._exit(0)
+"""
+    )
+
+
+def _post_publish_restore_child_script() -> str:
+    return (
+        _CHILD_HEADER
+        + f"""\
+d.restore_backup(
+    ws,
+    sys.argv[3],
+    sys.argv[4],
+    _after_publish_hook=lambda: os._exit({PUBLISH_CRASH_RESTORE_CODE}),
+)
+os._exit(0)
+"""
+    )
 
 
 def _drill_normal() -> dict[str, Any]:
@@ -1581,6 +1953,447 @@ def _drill_overwrite_refusal() -> dict[str, Any]:
         ws.cleanup()
 
 
+def _child_json_output(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    if proc.returncode != 0:
+        raise DrillError(
+            f"child process failed with rc={proc.returncode}: {proc.stderr.strip()}"
+        )
+    lines = [line for line in proc.stdout.splitlines() if line.strip()]
+    if not lines:
+        raise DrillError("child process produced no JSON output")
+    try:
+        parsed = json.loads(lines[-1])
+    except json.JSONDecodeError as exc:
+        raise DrillError(f"invalid child JSON output: {lines[-1]!r}") from exc
+    if not isinstance(parsed, dict):
+        raise DrillError("child JSON output is not an object")
+    return parsed
+
+
+def _drill_concurrent_backup() -> dict[str, Any]:
+    ws = Workspace.create()
+    proc: subprocess.Popen[str] | None = None
+    try:
+        seed_source(ws)
+        backup_database(ws, "keep")
+        source_before = _source_file_hashes(ws)
+        keep_before = _tree_snapshot(ws.backup_root / "keep")
+        proc = _start_child_script(
+            _gated_backup_child_script(),
+            [str(HERE), str(ws.root), "race"],
+        )
+        try:
+            line = _read_child_line(proc)
+            if line != "READY":
+                raise DrillError(f"backup winner did not reach READY: {line!r}")
+            active = list(ws.backup_root.glob(f"{STAGING_BACKUP_PREFIX}*"))
+            if len(active) != 1:
+                raise DrillError(f"active backup staging count mismatch: {len(active)}")
+            contender = _child_json_output(
+                _run_child_script(
+                    _contend_backup_child_script(),
+                    [str(HERE), str(ws.root), "race"],
+                )
+            )
+            if (
+                contender.get("backup") != "busy"
+                or contender.get("cleanup_staging") != "busy"
+                or contender.get("active_backup_staging") != 1
+                or contender.get("published") is not False
+            ):
+                raise DrillError(f"unexpected backup contender result: {contender}")
+            if len(list(ws.backup_root.glob(f"{STAGING_BACKUP_PREFIX}*"))) != 1:
+                raise DrillError("contender cleared active backup staging")
+            _send_child_line(proc, "GO")
+            line = _read_child_line(proc)
+            if not line.startswith("OK "):
+                raise DrillError(f"backup winner failed: {line!r}")
+            winner_sha = line[3:]
+            rc = proc.wait(timeout=CHILD_TIMEOUT_SECONDS)
+            if rc != 0:
+                raise DrillError(f"backup winner exited with rc={rc}")
+        finally:
+            _terminate_child(proc)
+            proc = None
+        verification = verify_backup(ws, "race")
+        if not verification.ok or verification.metadata is None:
+            raise DrillError(
+                "race backup verification failed: " + "; ".join(verification.errors)
+            )
+        if verification.metadata["sha256"] != winner_sha:
+            raise DrillError("winner digest does not match published backup metadata")
+        published_dir = ws.backup_root / "race"
+        if sorted(p.name for p in published_dir.iterdir()) != [
+            "backup.json",
+            "backup.sqlite3",
+        ]:
+            raise DrillError("race backup published with unexpected entries")
+        if (published_dir / "backup.sqlite3").stat().st_nlink != 1:
+            raise DrillError("race backup database link count is not 1")
+        if list(ws.backup_root.glob(f"{STAGING_BACKUP_PREFIX}*")):
+            raise DrillError("race backup left staging residue")
+        race_before = _tree_snapshot(published_dir)
+        _expect_safety_refusal(
+            lambda: backup_database(ws, "race"), "post-completion same-name backup"
+        )
+        if _tree_snapshot(published_dir) != race_before:
+            raise DrillError("post-completion backup attempt overwrote published data")
+        if _source_file_hashes(ws) != source_before:
+            raise DrillError("source changed during concurrent backup drill")
+        if _tree_snapshot(ws.backup_root / "keep") != keep_before:
+            raise DrillError("existing backup changed during concurrent backup drill")
+        return {
+            "winner_sha256": winner_sha,
+            "loser_error": "WorkspaceBusyError",
+            "active_staging_preserved": True,
+            "only_one_published": True,
+            "post_completion_refused": True,
+            "source_unchanged": True,
+            "existing_backup_unchanged": True,
+        }
+    finally:
+        if proc is not None:
+            _terminate_child(proc)
+        ws.cleanup()
+
+
+def _drill_concurrent_restore() -> dict[str, Any]:
+    ws = Workspace.create()
+    proc: subprocess.Popen[str] | None = None
+    try:
+        seed_source(ws)
+        backup_database(ws, "keep")
+        source_before = _source_file_hashes(ws)
+        backup_before = _tree_snapshot(ws.backup_root / "keep")
+        verification = verify_backup(ws, "keep")
+        if not verification.ok or verification.metadata is None:
+            raise DrillError("restore race setup backup failed verification")
+        expected_sha = verification.metadata["sha256"]
+        target = ws.restore_root / "race.sqlite3"
+        proc = _start_child_script(
+            _gated_restore_child_script(),
+            [str(HERE), str(ws.root), "keep", str(target)],
+        )
+        try:
+            line = _read_child_line(proc)
+            if line != "READY":
+                raise DrillError(f"restore winner did not reach READY: {line!r}")
+            if os.path.lexists(target):
+                raise DrillError("gated restore published before release")
+            active = list(ws.restore_root.glob(f"{STAGING_RESTORE_PREFIX}*"))
+            if len(active) != 1:
+                raise DrillError(f"active restore staging count mismatch: {len(active)}")
+            contender = _child_json_output(
+                _run_child_script(
+                    _contend_restore_child_script(),
+                    [str(HERE), str(ws.root), "keep", str(target)],
+                )
+            )
+            if (
+                contender.get("restore") != "busy"
+                or contender.get("cleanup_staging") != "busy"
+                or contender.get("active_restore_staging") != 1
+                or contender.get("target_exists") is not False
+            ):
+                raise DrillError(f"unexpected restore contender result: {contender}")
+            if len(list(ws.restore_root.glob(f"{STAGING_RESTORE_PREFIX}*"))) != 1:
+                raise DrillError("contender cleared active restore staging")
+            if os.path.lexists(target):
+                raise DrillError("contender published restore target")
+            _send_child_line(proc, "GO")
+            line = _read_child_line(proc)
+            if not line.startswith("OK "):
+                raise DrillError(f"restore winner failed: {line!r}")
+            winner_sha = line[3:]
+            rc = proc.wait(timeout=CHILD_TIMEOUT_SECONDS)
+            if rc != 0:
+                raise DrillError(f"restore winner exited with rc={rc}")
+        finally:
+            _terminate_child(proc)
+            proc = None
+        if winner_sha != expected_sha:
+            raise DrillError("restore winner digest mismatch")
+        if not os.path.isfile(target) or target.stat().st_nlink != 1:
+            raise DrillError("restore race target missing or has unexpected link count")
+        if _sha256_file(target) != expected_sha:
+            raise DrillError("restore race target digest mismatch")
+        check = check_database(ws, target)
+        if not check.ok:
+            raise DrillError(f"restore race target check failed: {check.error}")
+        for suffix in SIDECAR_SUFFIXES:
+            if os.path.lexists(str(target) + suffix):
+                raise DrillError("restore race target has unexpected sidecar")
+        if list(ws.restore_root.glob(f"{STAGING_RESTORE_PREFIX}*")):
+            raise DrillError("restore race left staging residue")
+        target_before = _sha256_file(target)
+        _expect_safety_refusal(
+            lambda: restore_backup(ws, "keep", target),
+            "post-completion same-target restore",
+        )
+        if _sha256_file(target) != target_before:
+            raise DrillError("post-completion restore attempt overwrote target")
+        if _source_file_hashes(ws) != source_before:
+            raise DrillError("source changed during concurrent restore drill")
+        if _tree_snapshot(ws.backup_root / "keep") != backup_before:
+            raise DrillError("existing backup changed during concurrent restore drill")
+        return {
+            "winner_sha256": winner_sha,
+            "loser_error": "WorkspaceBusyError",
+            "active_staging_preserved": True,
+            "only_one_published": True,
+            "post_completion_refused": True,
+            "source_unchanged": True,
+            "existing_backup_unchanged": True,
+        }
+    finally:
+        if proc is not None:
+            _terminate_child(proc)
+        ws.cleanup()
+
+
+def _drill_sqlite_busy() -> dict[str, Any]:
+    ws = Workspace.create()
+    holder: dict[str, sqlite3.Connection] = {}
+    try:
+        seed_source(ws)
+        backup_database(ws, "keep")
+        source_before = _source_file_hashes(ws)
+        keep_before = _tree_snapshot(ws.backup_root / "keep")
+
+        def lock_source():
+            conn = sqlite3.connect(ws.source_path, isolation_level=None)
+            try:
+                conn.execute("BEGIN EXCLUSIVE")
+            except BaseException:
+                conn.close()
+                raise
+            holder["conn"] = conn
+
+        started = time.monotonic()
+        try:
+            backup_database(ws, "busy", _before_copy_hook=lock_source)
+        except SqliteBusyError:
+            pass
+        except DrillError as exc:
+            raise DrillError(
+                f"expected SqliteBusyError, got {type(exc).__name__}: {exc}"
+            ) from exc
+        else:
+            raise DrillError("backup unexpectedly succeeded under exclusive SQLite lock")
+        finally:
+            locker = holder.pop("conn", None)
+            if locker is not None:
+                try:
+                    locker.rollback()
+                finally:
+                    locker.close()
+        busy_seconds = time.monotonic() - started
+        if busy_seconds > 5.0:
+            raise DrillError(
+                f"SQLite busy backup exceeded bounded wait: {busy_seconds:.2f}s"
+            )
+        if os.path.lexists(ws.backup_root / "busy"):
+            raise DrillError("SQLite busy backup published a result")
+        if list(ws.backup_root.glob(f"{STAGING_BACKUP_PREFIX}*")):
+            raise DrillError("SQLite busy backup left staging residue")
+        if _source_file_hashes(ws) != source_before:
+            raise DrillError("source changed during SQLite busy backup")
+        if _tree_snapshot(ws.backup_root / "keep") != keep_before:
+            raise DrillError("existing backup changed during SQLite busy backup")
+
+        locker = sqlite3.connect(ws.source_path, isolation_level=None)
+        try:
+            locker.execute("BEGIN EXCLUSIVE")
+            started_check = time.monotonic()
+            check = check_database(ws)
+            check_seconds = time.monotonic() - started_check
+        finally:
+            locker.rollback()
+            locker.close()
+        if check.ok:
+            raise DrillError("check_database succeeded under exclusive SQLite lock")
+        if check_seconds > 5.0:
+            raise DrillError(
+                f"SQLite busy check exceeded bounded wait: {check_seconds:.2f}s"
+            )
+
+        retry = backup_database(ws, "busy")
+        if not verify_backup(ws, "busy").ok:
+            raise DrillError("backup retry after SQLite busy failed verification")
+        if retry.metadata["sha256"] != verify_backup(ws, "busy").metadata["sha256"]:
+            raise DrillError("backup retry digest mismatch")
+        if _source_file_hashes(ws) != source_before:
+            raise DrillError("source changed after SQLite busy retry")
+        if _tree_snapshot(ws.backup_root / "keep") != keep_before:
+            raise DrillError("existing backup changed after SQLite busy retry")
+        return {
+            "busy_backup_rejected": True,
+            "busy_backup_seconds": round(busy_seconds, 3),
+            "check_under_busy_ok": False,
+            "check_seconds": round(check_seconds, 3),
+            "bounded": True,
+            "no_publish": True,
+            "retry_ok": True,
+            "source_unchanged": True,
+            "existing_backup_unchanged": True,
+        }
+    finally:
+        locker = holder.pop("conn", None)
+        if locker is not None:
+            try:
+                locker.rollback()
+            finally:
+                locker.close()
+        ws.cleanup()
+
+
+def _drill_post_publish_interrupt() -> dict[str, Any]:
+    ws = Workspace.create()
+    try:
+        seed_source(ws)
+        backup_database(ws, "keep")
+        source_before = _source_file_hashes(ws)
+        keep_before = _tree_snapshot(ws.backup_root / "keep")
+        keep_meta = verify_backup(ws, "keep").metadata
+        if keep_meta is None:
+            raise DrillError("keep backup metadata unavailable")
+        expected_sha = keep_meta["sha256"]
+
+        crashed_backup = _run_child_script(
+            _post_publish_backup_child_script(),
+            [str(HERE), str(ws.root), "published"],
+        )
+        if crashed_backup.returncode != PUBLISH_CRASH_BACKUP_CODE:
+            raise DrillError(
+                "backup publish crash child returned "
+                f"{crashed_backup.returncode}: {crashed_backup.stderr.strip()}"
+            )
+        reopened = Workspace.open(ws.root)
+        published_dir = reopened.backup_root / "published"
+        if not published_dir.is_dir():
+            raise DrillError("backup interrupted after publish is missing")
+        verification = verify_backup(reopened, "published")
+        if not verification.ok or verification.metadata is None:
+            raise DrillError(
+                "post-publish backup failed verification: "
+                + "; ".join(verification.errors)
+            )
+        published_db = published_dir / BACKUP_DB_NAME
+        if verification.metadata["sha256"] != _sha256_file(published_db):
+            raise DrillError("post-publish backup digest mismatch")
+        if (
+            published_db.stat().st_nlink != 1
+            or (published_dir / BACKUP_META_NAME).stat().st_nlink != 1
+        ):
+            raise DrillError("post-publish backup file link count is not 1")
+        published_before = _tree_snapshot(published_dir)
+        cleanup_backup_1 = reopened.cleanup_staging()
+        cleanup_backup_2 = reopened.cleanup_staging()
+        if cleanup_backup_1 or cleanup_backup_2:
+            raise DrillError("repeated cleanup removed published backup residue")
+        if _tree_snapshot(published_dir) != published_before:
+            raise DrillError("repeated cleanup altered published backup")
+        if not verify_backup(reopened, "published").ok:
+            raise DrillError("published backup invalid after repeated cleanup")
+        _expect_safety_refusal(
+            lambda: backup_database(reopened, "published"),
+            "backup crash retry using existing name",
+        )
+        if _tree_snapshot(published_dir) != published_before:
+            raise DrillError("refused retry altered published backup")
+        backup_database(reopened, "after-crash")
+        if not verify_backup(reopened, "after-crash").ok:
+            raise DrillError("new backup after publish crash failed verification")
+        if _tree_snapshot(published_dir) != published_before:
+            raise DrillError("new backup altered earlier published backup")
+
+        target = reopened.restore_root / "published.sqlite3"
+        crashed_restore = _run_child_script(
+            _post_publish_restore_child_script(),
+            [str(HERE), str(reopened.root), "keep", str(target)],
+        )
+        if crashed_restore.returncode != PUBLISH_CRASH_RESTORE_CODE:
+            raise DrillError(
+                "restore publish crash child returned "
+                f"{crashed_restore.returncode}: {crashed_restore.stderr.strip()}"
+            )
+        if not target.is_file():
+            raise DrillError("restore interrupted between link and unlink lost target")
+        stagings = sorted(reopened.restore_root.glob(f"{STAGING_RESTORE_PREFIX}*"))
+        if len(stagings) != 1:
+            raise DrillError(f"expected one restore staging hardlink, got {len(stagings)}")
+        staging = stagings[0]
+        if (
+            not os.path.samefile(target, staging)
+            or target.stat().st_nlink != 2
+            or staging.stat().st_nlink != 2
+        ):
+            raise DrillError("restore publish crash did not leave expected hardlink pair")
+        if _sha256_file(target) != expected_sha:
+            raise DrillError("restore publish crash target digest mismatch")
+        if _restored_facts(ws, target)["counts"]["children"] != BASE_CHILD_COUNT:
+            raise DrillError("restore publish crash target synthetic data mismatch")
+
+        reopened_after_restore = Workspace.open(ws.root)
+        removed_restore_1 = reopened_after_restore.cleanup_staging()
+        if len(removed_restore_1) != 1:
+            raise DrillError(
+                f"restore staging cleanup removed unexpected entries: {removed_restore_1}"
+            )
+        if os.path.lexists(staging) or not target.is_file():
+            raise DrillError("restore staging cleanup damaged target or left staging")
+        if target.stat().st_nlink != 1:
+            raise DrillError("target link count did not return to 1 after cleanup")
+        target_after_cleanup = _sha256_file(target)
+        if target_after_cleanup != expected_sha:
+            raise DrillError("target digest changed after staging cleanup")
+        post_check = check_database(reopened_after_restore, target)
+        if not post_check.ok:
+            raise DrillError(f"cleaned restore target check failed: {post_check.error}")
+        removed_restore_2 = reopened_after_restore.cleanup_staging()
+        if removed_restore_2:
+            raise DrillError(
+                f"repeated restore cleanup removed unexpected entries: {removed_restore_2}"
+            )
+        if target.stat().st_nlink != 1 or _sha256_file(target) != target_after_cleanup:
+            raise DrillError("repeated cleanup altered final restore target")
+        for suffix in SIDECAR_SUFFIXES:
+            if os.path.lexists(str(target) + suffix):
+                raise DrillError("final restore target has unexpected sidecar")
+        _expect_safety_refusal(
+            lambda: restore_backup(reopened_after_restore, "keep", target),
+            "restore crash retry using existing target",
+        )
+        if _sha256_file(target) != expected_sha:
+            raise DrillError("refused retry overwrote restored target")
+        retried_restore = restore_backup(reopened_after_restore, "keep")
+        if not retried_restore.check.ok:
+            raise DrillError("new restore after crash cleanup failed")
+        if _source_file_hashes(ws) != source_before:
+            raise DrillError("source changed during post-publish interruption drill")
+        if _tree_snapshot(ws.backup_root / "keep") != keep_before:
+            raise DrillError("existing backup changed during post-publish interruption")
+        if _tree_snapshot(published_dir) != published_before:
+            raise DrillError("published backup changed after post-publish interruption")
+        return {
+            "backup_published_survived_crash": True,
+            "backup_reopen_verified": True,
+            "backup_repeated_cleanup_noop": True,
+            "backup_retry_new_name_ok": True,
+            "restore_crashed_between_link_and_unlink": True,
+            "restore_crash_hardlink_nlink": 2,
+            "restore_cleanup_removed_staging_only": True,
+            "restore_repeated_cleanup_noop": True,
+            "final_target_nlink": 1,
+            "final_target_verified": True,
+            "restore_retry_new_target_ok": True,
+            "source_unchanged": True,
+            "existing_backup_unchanged": True,
+        }
+    finally:
+        ws.cleanup()
+
+
 def run_acceptance_drill() -> dict[str, Any]:
     scenarios: tuple[tuple[str, Callable[[], dict[str, Any]]], ...] = (
         ("normal", _drill_normal),
@@ -1590,6 +2403,10 @@ def run_acceptance_drill() -> dict[str, Any]:
         ("foreign_key", _drill_foreign_key),
         ("interrupted", _drill_interrupted),
         ("overwrite_refusal", _drill_overwrite_refusal),
+        ("concurrent_backup", _drill_concurrent_backup),
+        ("concurrent_restore", _drill_concurrent_restore),
+        ("sqlite_busy", _drill_sqlite_busy),
+        ("post_publish_interrupt", _drill_post_publish_interrupt),
     )
     report: dict[str, Any] = {
         "format": REPORT_FORMAT,
