@@ -79,7 +79,7 @@ def resumed_sharing(text):
 
 _SPEAKER = re.compile(
     r'(?:^|[，,。！？；;])([你我他她])(?:刚才|刚刚|上一?[轮句条]|当时)?(?:确实|真的|只|只是|并|也)?'
-    r'(?:没(?:有)?|不曾|有)?(?:这么|这样)?(?:[向跟对][你我他她])?(?:说|讲|提(?:到)?|写)(?!错)')
+    r'(?:没(?:有)?|不曾|有)?(?:这么|这样)?(?:[向跟对][你我他她])?(?:告诉[我你他她]|说|讲|提(?:到)?|写)(?!错)')
 
 
 def disputed(text):
@@ -236,7 +236,9 @@ class WordingReview:
                     topical = (self.paired and len(quotes) == 1 and meaning.explains(
                         self.previous, self.request, self.question, reply, quotes[0]))
                     if not topical and not agent._mentions_modality(reply):
-                        reply = agent._contextual_mention(reply)
+                        example = (self.paired and len(quotes) == 1 and meaning.offered_example(
+                            self.previous, self.question, reply, quotes[0]))
+                        reply = example or agent._contextual_mention(reply)
                 else:
                     reply = None
             if (reply and self._complete(reply)

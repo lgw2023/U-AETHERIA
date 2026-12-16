@@ -347,3 +347,37 @@ def promotes_question(answer, sources):
         if matches and all(line.endswith(('？', '?')) for line in matches):
             return True
     return False
+
+
+def offered_example(previous, question, answer, quote):
+    """A member of an explicit list of options is not an observation.
+
+    Bind the title, the challenged word and the enumerated alternatives
+    in the same proposal. The explanation must itself remain hypothetical.
+    """
+    title = praise_object(question, previous)
+    word = quote[quote.lastindex]
+    if (not title or not word.isalpha() or len(word) < 2 or question.count(word) != 1
+            or quote.start() or previous.count(word) != 1 or previous.count(title) != 1
+            or not answer.endswith('。') or not outside_quotes(previous)
+            or re.search(r'我(?:亲眼|亲耳|确实)?(?:看见|看到|听到|听见|尝过)', outside_quotes(previous))):
+        return None
+    proposed, dash, options = previous.partition('——')
+    clause = re.split('[。！!?？]', options)[0]
+    if (not dash or title not in proposed or _OBSERVATION.search(outside_quotes(proposed))
+            or not any(x in clause for x in ('或者', '或是', '还是'))
+            or not any(word == option for option in re.split(r'、|，(?:或者|或是|还是)', clause))
+            or set(clause).intersection('你我他她“”「」')):
+        return None
+    example, comma, reading = answer[quote.end():-1].partition('，')
+    prefix = '只是给' + title + '举的'
+    if (not comma or not example.startswith(prefix) or not example.endswith('例子')
+            or len(example) > len(prefix) + 4 or not example.isalpha()):
+        return None
+    modal, _, rest = reading.partition('，')
+    if modal not in ('是想象出来的可能性', '只是举例', '是想象', '是设想'):
+        return None
+    if rest and (not rest.startswith(('不是对', '并不是对')) or
+                 any(w in rest for w in ('但是', '不过', '反话', '其实', '才怪', '说反', '收回'))):
+        return None
+    return quote[0] + example + '，' + modal + '。'

@@ -105,3 +105,36 @@ class GroundedReplyTests(unittest.TestCase):
         for obj in ('花瓷碗', '青花瓷盘', '你买的青花瓷碗'):
             self.assertNotIn(obj, p.apply(speech(first.replace('青花瓷碗', obj) + '。')))
         self.assertNotIn(first, p.apply(speech(first + '——才怪。')))
+
+    def test_beneficiary_does_not_own_the_experience(self):
+        q = '新车到了。我其实有点开心，盼这个颜色盼了很久。'
+        def respond(first, more=''):
+            return plan_review(q, dict(turns=[])).apply(speech(first, more))
+        v = '我听着也替你高兴'
+        self.assertEqual(respond(v + '，盼了那么久。', '你昨天开车回来了。'), v + '，盼了那么久。')
+        self.assertNotIn('等了那么久', respond(v + '，等了那么久。'))
+        for added in ('才怪。', '要是你也这么想。', '其实我收回。'):
+            self.assertNotIn(v, respond(v + '。', added))
+        for bad in ('我看见你开心。', '我知道你替我高兴。', '我听她说你很开心。'):
+            self.assertNotIn(bad, respond(bad))
+
+    def test_illustration_answers_both_speakers(self):
+        q = '我喜欢“雨夜”。你说微甜，是举例还是尝过了？我有告诉你味道吗？'
+        def check(line, detail):
+            p = plan_review(q, history('给这瓶汽水起个名字吧。', line))
+            self.assertEqual(p.guidance()['targets'], ['assistant', 'user'])
+            return p.apply(json.dumps(dict(source=line,decision='stand',owner='你没告诉我味道。',self=detail)))
+        line = '叫“雨夜”。说说它是什么味道——微甜、微酸，或者很淡。'
+        detail = '“微甜”只是给雨夜举的例子，是想象出来的可能性。'
+        self.assertEqual(check(line, detail), detail + '你没告诉我味道。')
+        for bad in ('叫“雨夜”。我尝过了，微甜。', '叫“雨夜”。微酸、微苦，或者很淡。'):
+            self.assertNotIn('微甜', check(bad, detail))
+
+    def test_subjective_assessment_depends_on_the_kept_preference(self):
+        q = '我有点失落。第二件是新的，不过我选第一件，袖口磨毛了。'
+        first = '我也喜欢你选第一件。'
+        more = '第一件袖口磨毛了——款式新不新我倒没那么在意。'
+        def answer(v, tail):
+            return plan_review(q, dict(turns=[])).apply(speech(v, tail))
+        self.assertEqual(answer(first, more), first + '款式新不新我倒没那么在意。')
+        self.assertNotIn('不新', answer(first, '如果你明天才回来——款式新不新我倒没那么在意。'))

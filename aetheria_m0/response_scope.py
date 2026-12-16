@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import Act, discourse
-from .meaning import _TITLE, _FEELING, present_feeling
+from .meaning import _remove_one, _AFFECT, _TITLE, _FEELING, present_feeling
 from .speech import outside_quotes
 
 
@@ -95,7 +95,7 @@ def independent_response(text, source, qualifier):
     if (qualifier.search(rest) or rest.startswith(('不', '没', '但', '可', '只有', '只要', '除非'))
             or any(x in rest for x in ('才算', '才会', '收回', '说反', '开玩笑', '骗你', '并非'))):
         return None
-    act = response_act(lines[0], source)
+    act = response_act(lines[0], source) or sympathetic_act(lines[0], source)
     if act:
         return act
     # A following reaction can be grounded directly in a change of
@@ -231,3 +231,72 @@ def modal_report(source, draft):
                 or not follow.endswith('吗？') or not follow[2:-1].isalpha()):
             return None
     return clause + '。'
+
+
+def sympathetic_act(sentence, source):
+    """The beneficiary of an emotion isn't its experiencer.
+
+    Bind an optional duration to an explicit user-owned action in
+    the same sentence as the disclosed state. No new duration, actor
+    or inference of a completed plan is licensed by the reaction.
+    """
+    if (not sentence.endswith('。') or outside_quotes(source) != source
+            or outside_quotes(sentence) != sentence):
+        return None
+    lead, sep, adjunct = sentence[:-1].partition('，')
+    subject, benefactive, affect = lead.partition('替你')
+    if not benefactive or not subject.startswith('我'):
+        return None
+    manner = _remove_one(subject[1:], ('听着', '听了', '读着', '读了'))
+    additive = _remove_one(manner, ('也', '还', '倒'))
+    degree = _remove_one(additive, ('有点', '挺', '很'))
+    if degree or affect not in ('高兴', '开心', '遗憾', '可惜', '难过', '难受', '惋惜'):
+        return None
+    disclosures = []
+    for unit in discourse(source):
+        state, _, reason = unit.rstrip('。！!').partition('，')
+        if unit.endswith(('。', '！', '!')) and _AFFECT.fullmatch(state.replace('我其实', '我', 1)):
+            disclosures.append((unit, reason))
+    if len(disclosures) != 1:
+        return None
+    evidence, reason = disclosures[0]
+    if sep:
+        verb = adjunct.removesuffix('了那么久')
+        if (verb == adjunct or not 1 <= len(verb) <= 2 or not verb.isalpha()
+                or not reason.startswith(verb) or not reason.endswith(verb + '了很久')
+                or not reason.isalpha() or set(reason).intersection('没不才问说')):
+            return None
+    return Act(sentence, 'assistant', 'user', 'sympathy', evidence)
+
+
+def dependent_assessment(text, kept, source):
+    """Keep a preference and an independent first-person criterion.
+
+    The criterion is an embedded A-not-A question, with no positive
+    assertion about the quality. Its anchor must survive verbatim.
+    """
+    if (not kept.startswith('我') or not kept.endswith('。') or not text.startswith(kept)
+            or not source or outside_quotes(text) != text or outside_quotes(source) != source):
+        return None
+    _, selected, item = kept[:-1].partition('你选')
+    if (not selected or not item.isalpha() or source.count('我选' + item) != 1
+            or not any(c in ('我选' + item, '不过我选' + item) for c in re.split('[，。！]', source))
+            or kept.partition('你选')[0] not in ('我喜欢', '我也喜欢', '我偏爱', '我有点偏爱', '我更喜欢')):
+        return None
+    frame, dash, tail = text[len(kept):].partition('——')
+    if (not dash or not frame or not tail.endswith('。') or not tail[:-1].isalpha()
+            or any(x in text + source for x in ('只要', '如果', '假如', '要是', '除非', '收回', '才怪',
+                                               '其实不', '开玩笑', '说反', '反话', '不喜欢', '不选'))
+            or set(frame).intersection('。！？；;?!但却')):
+        return None
+    topic, person, evaluation = tail[:-1].partition('我')
+    if not person or evaluation.removeprefix('倒') not in ('没那么在意', '不怎么在意', '不太在意', '不在意'):
+        return None
+    left, neg, right = topic.partition('不')
+    # Disyllabic predicates can repeat just the first syllable before
+    # the negation. Neither reading decides the embedded question.
+    repeat = right if left.endswith(right) else right[:1]
+    if (neg and 1 <= len(right) <= 2 and left.endswith(repeat) and 2 <= len(left)-len(repeat) <= 4
+            and not set(topic).intersection('你我他她谁说来去没过了才')):
+        return Act(kept + tail, 'assistant', item, 'preference', '我选' + item)
+    return None

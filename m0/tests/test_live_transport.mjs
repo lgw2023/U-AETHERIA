@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conversationInstructions, validateArchive } from '../../aetheria_m0/live_transport.mjs'
+import { conversationInstructions, validateArchive, speechSubjects } from '../../aetheria_m0/live_transport.mjs'
 
 const doc = { version: 1, identity: { display_name: '测试', description: '', language: 'zh' }, turns: [] }
 const field = { field: 'values', value: '求真', scene: '讨论时' }
@@ -801,4 +801,10 @@ test('an acknowledgment without a verified receipt does not establish attitude',
   assert.match(prompt, /不足以判断/)
   assert.match(prompt, /无法确认发送/)
   assert.doesNotMatch(prompt, /系统缩短/)
+})
+
+test('a recipient of a report does not become its author', () => {
+  assert.deepEqual(speechSubjects('你说微甜，是想象还是亲自尝过？我有告诉你味道吗？'), ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('他有没有告诉我时间？'), ['third'])
+  assert.deepEqual(speechSubjects('她问“我有告诉你时间吗？”'), [])
 })
