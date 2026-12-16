@@ -563,6 +563,9 @@ class PlaybackEngine:
         on_turn_receipt: Optional[Callable[[TurnReceipt], None]] = None,
         on_lipsync: Optional[Callable[[LipSyncCue], None]] = None,
         lip_sync_processor: Optional[object] = None,
+        max_lipsync_history: Optional[int] = None,
+        max_segment_receipts: Optional[int] = None,
+        max_turn_receipts: Optional[int] = None,
     ) -> None:
         if not isinstance(block_ms, int) or isinstance(block_ms, bool) or block_ms <= 0:
             raise ValueError("block_ms must be a positive integer")
@@ -600,6 +603,15 @@ class PlaybackEngine:
         ):
             if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+        for name, value in (
+            ("max_lipsync_history", max_lipsync_history),
+            ("max_segment_receipts", max_segment_receipts),
+            ("max_turn_receipts", max_turn_receipts),
+        ):
+            if value is not None and (
+                not isinstance(value, int) or isinstance(value, bool) or value <= 0
+            ):
+                raise ValueError(f"{name} must be a positive integer or None")
         if lip_sync_processor is not None and not callable(
             getattr(lip_sync_processor, "observe_cue", None)
         ):
@@ -615,6 +627,9 @@ class PlaybackEngine:
         self._stall_timeout = stall_timeout_ms
         self._max_incremental_segments = max_incremental_segments
         self._max_incremental_text_bytes = max_incremental_text_bytes
+        self._max_lipsync_history = max_lipsync_history
+        self._max_segment_receipts = max_segment_receipts
+        self._max_turn_receipts = max_turn_receipts
         self._on_segment_receipt = on_segment_receipt
         self._on_turn_receipt = on_turn_receipt
         self._on_lipsync = on_lipsync
@@ -631,6 +646,9 @@ class PlaybackEngine:
         self._callback_errors = 0
         self._callback_depth = 0
         self._transport_stop_errors = 0
+        self._lipsync_history_truncated = 0
+        self._segment_receipts_truncated = 0
+        self._turn_receipts_truncated = 0
         self.segment_receipts: List[SegmentReceipt] = []
         self.turn_receipts: List[TurnReceipt] = []
         self.lipsync_timeline: List[LipSyncCue] = []
@@ -647,6 +665,26 @@ class PlaybackEngine:
     @property
     def current_mouth(self) -> float:
         return self._current_mouth
+
+    @property
+    def lipsync_history_truncated(self) -> int:
+        return self._lipsync_history_truncated
+
+    @property
+    def segment_receipts_truncated(self) -> int:
+        return self._segment_receipts_truncated
+
+    @property
+    def turn_receipts_truncated(self) -> int:
+        return self._turn_receipts_truncated
+
+    @staticmethod
+    def _trim_bounded_history(items: List[object], limit: Optional[int]) -> int:
+        if limit is None or len(items) <= limit:
+            return 0
+        excess = len(items) - limit
+        del items[:excess]
+        return excess
 
     @property
     def active_handle(self) -> Optional[PlaybackHandle]:
@@ -1426,10 +1464,16 @@ class PlaybackEngine:
             reason=seg.reason if terminal else None,
         )
         self.segment_receipts.append(receipt)
+        self._segment_receipts_truncated += self._trim_bounded_history(
+            self.segment_receipts, self._max_segment_receipts
+        )
         self._invoke_callback(self._on_segment_receipt, receipt)
 
     def _emit_turn_receipt(self, receipt: TurnReceipt) -> None:
         self.turn_receipts.append(receipt)
+        self._turn_receipts_truncated += self._trim_bounded_history(
+            self.turn_receipts, self._max_turn_receipts
+        )
         self._invoke_callback(self._on_turn_receipt, receipt)
 
     def _notify_lip_playback_started(self, active: _ActiveTurn) -> None:
@@ -1504,6 +1548,9 @@ class PlaybackEngine:
     ) -> None:
         self._current_mouth = cue.openness
         self.lipsync_timeline.append(cue)
+        self._lipsync_history_truncated += self._trim_bounded_history(
+            self.lipsync_timeline, self._max_lipsync_history
+        )
         self._invoke_callback(self._on_lipsync, cue)
         processor = self._lip_sync_processor
         if processor is not None:

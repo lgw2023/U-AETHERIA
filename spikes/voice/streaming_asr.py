@@ -584,6 +584,7 @@ class AsrSession:
         *,
         config: Optional[AsrConfig] = None,
         on_result: Optional[Callable[[AsrResult], None]] = None,
+        max_results_history: Optional[int] = None,
     ) -> None:
         for name in ("open", "send_audio", "end_audio", "poll", "cancel", "close"):
             if not callable(getattr(transport, name, None)):
@@ -596,12 +597,22 @@ class AsrSession:
         self._chunk_bytes = self._chunk_frames * pcm_format.frame_size
         if on_result is not None and not callable(on_result):
             raise TypeError("on_result must be callable or None")
+        if max_results_history is not None and (
+            not isinstance(max_results_history, int)
+            or isinstance(max_results_history, bool)
+            or max_results_history <= 0
+        ):
+            raise ValueError("max_results_history must be a positive integer or None")
         self._transport = transport
         self._on_result = on_result
+        self._max_results_history = max_results_history
         self._next_generation = 1
         self._active: Dict[int, _Recognition] = {}
         self._pending: Deque[_Recognition] = deque()
         self._results: List[AsrResult] = []
+        self._results_truncated = 0
+        self._results_emitted_total = 0
+        self._terminal_results_total = 0
         self._inbox: Deque[AsrResult] = deque()
         self._now_ms = 0
         self._closed = False
@@ -627,6 +638,18 @@ class AsrSession:
     def pcm_format(self) -> PcmFormat:
         return self._pcm_format
 
+    @property
+    def results_truncated(self) -> int:
+        return self._results_truncated
+
+    @property
+    def results_emitted_total(self) -> int:
+        return self._results_emitted_total
+
+    @property
+    def terminal_results_total(self) -> int:
+        return self._terminal_results_total
+
     def diagnostics(self) -> AsrDiagnostics:
         return AsrDiagnostics(
             closed=self._closed,
@@ -634,8 +657,8 @@ class AsrSession:
             next_generation=self._next_generation,
             active_generations=tuple(sorted(self._active)),
             pending_utterances=len(self._pending),
-            results_emitted=len(self._results),
-            terminal_results=sum(1 for result in self._results if result.terminal),
+            results_emitted=self._results_emitted_total,
+            terminal_results=self._terminal_results_total,
             dropped_events=self._dropped_events,
             callback_errors=self._callback_errors,
         )
@@ -731,7 +754,17 @@ class AsrSession:
             reason=reason,
             error_code=error_code,
         )
+        self._results_emitted_total += 1
+        if result.terminal:
+            self._terminal_results_total += 1
         self._results.append(result)
+        if (
+            self._max_results_history is not None
+            and len(self._results) > self._max_results_history
+        ):
+            excess = len(self._results) - self._max_results_history
+            del self._results[:excess]
+            self._results_truncated += excess
         self._inbox.append(result)
         if self._on_result is not None:
             try:
@@ -1341,6 +1374,7 @@ class VoiceInputPipeline:
         input_generation: int = 1,
         on_vad_event: Optional[Callable[[VadEvent], None]] = None,
         on_asr_result: Optional[Callable[[AsrResult], None]] = None,
+        max_results_history: Optional[int] = None,
     ) -> None:
         if not isinstance(turn_id, str) or not turn_id:
             raise ValueError("turn_id must be a non-empty string")
@@ -1369,6 +1403,7 @@ class VoiceInputPipeline:
             pcm_format,
             config=asr_config,
             on_result=self._handle_asr_result,
+            max_results_history=max_results_history,
         )
 
     @property
