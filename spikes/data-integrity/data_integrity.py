@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D11 数据可靠性演练统一入口与一键验收。
 
-固定白名单仅允许运行本目录已绑定的本地任务组（D01–D15）和固定 120000 行基准；
+固定白名单仅允许运行本目录已绑定的本地任务组（D01–D17）和固定 120000 行基准；
 CLI 不接受外部路径、脚本、任意命令或 shell 参数。所有子进程均为固定本地入口，
 带超时、进程组清理与字节码禁用；输出仅为机读、版本化 JSON，不回显原始日志。
 """
@@ -266,13 +266,47 @@ SPECS: tuple[GroupSpec, ...] = (
         ),
         aliases=("d15",),
     ),
+    GroupSpec(
+        group="d16",
+        title="D16 managed WAL isolated snapshot diagnosis",
+        test_entry="wal_snapshot_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_wal_snapshot_drill.py",
+        expected_tests=9,
+        drill_entry="wal_snapshot_drill.py",
+        drill_format="u-aetheria.wal-snapshot-drill-report-v1",
+        expected_scenarios=(
+            "wal_snapshot_isolation",
+            "d15_snapshot_diagnosis",
+            "source_path_and_failure_protection",
+            "busy_timeout_and_cleanup",
+        ),
+        aliases=("d16",),
+    ),
+    GroupSpec(
+        group="d17",
+        title="D17 independent logical consistency diagnosis",
+        test_entry="logical_consistency_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_logical_consistency_drill.py",
+        expected_tests=10,
+        drill_entry="logical_consistency_drill.py",
+        drill_format="u-aetheria.logical-consistency-drill-report-v1",
+        expected_scenarios=(
+            "baseline_healthy_and_watermark",
+            "logical_corruption_with_physical_ok",
+            "baseline_rejections_and_version_scope",
+            "d16_snapshot_logical_handoff",
+        ),
+        aliases=("d17",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15")
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17")
 REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15")
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:
@@ -935,7 +969,7 @@ def list_tasks_report(*, started: float | None = None) -> dict[str, Any]:
         {"task": "test", "description": "run selected or all test groups (JSON)"},
         {
             "task": "drill",
-            "description": "run selected or all D01-D09 and D12-D15 drill groups (JSON)",
+            "description": "run selected or all D01-D09 and D12-D17 drill groups (JSON)",
         },
         {"task": "benchmark", "description": "run fixed 120000-row benchmark (JSON)"},
         {"task": "accept", "description": "run all tests, drills and benchmark acceptance"},
