@@ -24,9 +24,20 @@ def main():
     serve = commands.add_parser("serve")
     serve.add_argument("--port", type=int, default=18960)
     serve.add_argument("--catalog", type=Path, action="append", default=[])
+    profile = commands.add_parser("motion-profile", help="draft shared motion bindings")
+    profile.add_argument("recipe", type=Path)
+    review = commands.add_parser("compare", help="build a local offline motion comparison")
+    review.add_argument("--model", action="append", nargs=2, metavar=("RECIPE", "PROFILE"), required=True)
+    review.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
-        if args.command == "inventory":
+        if args.command == "motion-profile":
+            from .shared_motion import template
+            sys.stdout.buffer.write(json_bytes(template(read_json(args.recipe.read_bytes()))))
+        elif args.command == "compare":
+            from .shared_motion import compare
+            sys.stdout.buffer.write(json_bytes(compare(args.model, args.out)))
+        elif args.command == "inventory":
             sys.stdout.buffer.write(json_bytes(inventory(args.input)))
         elif args.command == "serve":
             from .server import run

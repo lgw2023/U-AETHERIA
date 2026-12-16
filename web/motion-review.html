@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; connect-src data:">
+<title>Q 版动作对照 · Avatar Studio</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#142d40;background:#f4f6f5;font:14px system-ui,sans-serif;--green:#11665c;--line:#d8e0df}
+body{max-width:1360px;margin:auto;padding:0 clamp(14px,4vw,60px) 26px}
+header,nav,.row,footer,label{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;height:64px;border-bottom:1px solid var(--line)}
+header b{font-size:17px;letter-spacing:-.5px}
+small,footer{font:12px ui-monospace,monospace;letter-spacing:.06em;color:#526d72}
+h1{font-size:clamp(21px,2vw,30px);letter-spacing:-.03em;margin:0}
+nav{justify-content:space-between;flex-wrap:wrap;margin:20px 0 12px}
+label{cursor:pointer;gap:7px}input{accent-color:var(--green);margin:0}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+article{min-width:0;background:white;border:1px solid var(--line);border-radius:15px;overflow:hidden}
+h2{display:flex;align-items:center;justify-content:space-between;font:600 14px ui-monospace,monospace;padding:13px 15px;margin:0;gap:12px;overflow-wrap:anywhere}
+h2 small{flex-shrink:0}
+.stage{display:grid;place-items:center;padding:10px;background:radial-gradient(#bfd4d5 .8px,transparent 1px) 0 0/17px 17px,#e8f1f2}
+canvas{display:block;width:100%;height:clamp(240px,46vh,540px);object-fit:contain}
+.channels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 16px;padding:14px 16px}
+.channel{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.state{color:#788389;font-weight:500;font-size:12px}
+.checked{color:#11665c}.probe{color:#995b0e}
+.row{margin:16px 0 10px;background:white;padding:12px;border:1px solid var(--line);border-radius:12px}
+button{font:inherit;font-weight:600;padding:8px 14px;border:none;border-radius:8px;cursor:pointer;background:#edf2f1;color:#29494a}
+#play{background:var(--green);color:white;min-width:83px}
+button:hover{filter:brightness(.93)}button:disabled{opacity:.5}
+#time{flex:1;min-width:0;cursor:pointer}output{font:13px ui-monospace,monospace}
+footer{justify-content:space-between;line-height:1.6;letter-spacing:0}
+#message{color:#90471a}
+@media(max-width:620px){header small,footer small{display:none}nav{gap:8px}.row{position:sticky;bottom:5px;gap:7px;padding:9px}output{font-size:11px}#play{min-width:56px}button{padding:8px}}
+</style>
+<header><b>Avatar Studio　<span style="color:#11665c">∿</span></b><small>R　/　MOTION REVIEW</small></header>
+<nav><h1>Q 版动作对照</h1><label><input type="checkbox" id="research" disabled>包含实验参数</label></nav>
+<main id="panels"></main>
+<div class="row">
+  <button id="play" disabled>播放</button>
+  <input id="time" aria-label="共用时间轴" type="range" min="0" max="8" value="0" step=".001" disabled>
+  <output id="clock">0.00 / 8 s</output>
+  <button id="reset" disabled>回中</button>
+</div>
+<footer><span id="hint">正在读取本地图层…</span><small>WEBGL 2　·　本机审阅</small></footer>
+<p id="message" role="alert"></p>
+<script type="application/json" id="models">@models@</script>
+<script type="module">
+import {PoseEvaluator} from '@pose-runtime@';
+import {WebGLPoseRenderer} from '@webgl-adapter@';
+import {idle, targets, duration, controls} from '@shared-motion@';
+
+const $ = id => document.getElementById(id);
+const names = {head:'歪头', breath:'呼吸', gaze:'注视', blink:'眨眼'};
+const sessions = [];
+let time = 0, start = 0, tick = null;
+const add = (parent, tag, text, style='') => {
+  const el = document.createElement(tag);
+  el.className = style;
+  el.textContent = text;
+  parent.append(el);
+  return el;
+};
+function stop() {
+  cancelAnimationFrame(tick);
+  tick = null;
+  $('play').textContent = '播放';
+}
+function release() {
+  stop();
+  for (const s of sessions) s.renderer.dispose();
+  sessions.length = 0;
+}
+function fail(error) {
+  release();
+  $('message').textContent = '无法预览 · ' + error.message;
+  $('hint').textContent = '请检查 WebGL2 支持和模型配置。';
+  for (const el of document.querySelectorAll('button,input')) el.disabled = true;
+}
+async function mount(m) {
+  const panel = add($('panels'), 'article', '');
+  const title = add(panel, 'h2', m.id);
+  add(title, 'small', m.geometry.parts.length+' 层');
+  const canvas = add(add(panel,'div','','stage'),'canvas','');
+  canvas.setAttribute('aria-label',m.id);
+  const list = add(panel,'div','','channels');
+  for (const k of controls) {
+    const row = add(list,'div','','channel');
+    add(row,'span',names[k]);
+    const b = m.bindings[k];
+    if (!b) {add(row,'span','未绑定','state');continue}
+    const [lo,hi] = b.checked;
+    const partial = lo !== b.limits[0] || hi !== b.limits[1];
+    const state = !lo && !hi ? '实验' : partial ? '部分范围' : '通过';
+    const badge = add(row,'span',state,'state '+(state==='通过'?'checked':'probe'));
+    badge.title = b.parameter+' · 已检范围 ['+b.checked.join(', ')+']';
+  }
+  const renderer = new WebGLPoseRenderer(canvas,{sharedCoverage:m.sharedCoverage});
+  sessions.push({renderer,evaluator:new PoseEvaluator(m.recipe,m.geometry),bindings:m.bindings});
+  await renderer.load(m.recipe.canvas.size,m.geometry.parts,p=>({key:p.id,url:m.textures[p.id]}));
+}
+function seek(t) {
+  time = t;
+  const controlsIn = idle(t), research = $('research').checked;
+  for (const {bindings,renderer,evaluator} of sessions) {
+    const values = targets(bindings,controlsIn,{research});
+    renderer.draw(evaluator.evaluate(values,t));
+  }
+  $('time').value = t;
+  $('clock').textContent = t.toFixed(2)+' / '+duration+' s';
+  $('hint').textContent = research ? '实验预览已开启。未绑定的部位保持中性。' :
+    '仅播放通过连续检查的参数范围。实验与未绑定项保持中性。';
+}
+function animate(now) {
+  try {
+    seek(Math.max(0,now-start)/1000%duration);
+    tick=requestAnimationFrame(animate);
+  } catch(error) { fail(error) }
+}
+try {
+  for (const m of JSON.parse($('models').textContent)) await mount(m);
+  seek(0);
+  for (const el of document.querySelectorAll('button,input')) el.disabled = false;
+  $('play').onclick = () => {
+    if (tick !== null) return stop();
+    start=performance.now()-time*1000;
+    $('play').textContent='暂停';
+    tick=requestAnimationFrame(animate);
+  };
+  const scrub = t => {stop();try {seek(t)} catch(error) {fail(error)}};
+  $('time').oninput = () => scrub($('time').valueAsNumber);
+  $('reset').onclick = () => scrub(0);
+  $('research').onchange = () => scrub(time);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+  window.addEventListener('pagehide',release,{once:true});
+  if (location.hash==='#test') window.probe={sessions,seek,release};
+} catch(error) { fail(error) }
+</script>
+</html>
