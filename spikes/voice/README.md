@@ -1,23 +1,23 @@
-# U-AETHERIA V 系列语音 Spike（V01–V06）
+# U-AETHERIA V 系列语音 Spike（V01–V07）
 
 **状态：实验性离线原型，不是生产代码。** 所有文件仅位于 `spikes/voice/`，Python 3 标准库，无第三方依赖；V01–V05 无构建步骤，V06 可选 macOS 原生后端需本地 Swift 工具链编译（构建/模块缓存/临时产物限定在 `spikes/voice/` 内忽略目录，不联网、不安装）。
 
-本切片交付可离线验收的 V 系列语音工程基础：V01 固定文本分段流式播放状态机；V02 增量文本流、可配置确定性等待/停滞超时与积压限制；V03 任意分块 PCM16LE 输入、采样准确分帧、可配置能量 VAD、可替换流式 ASR 传输接口与确定性脚本模拟器，以及显式启用的 VAD 起说 → V02 播放代次打断联动；V04 固定配置的真实 TTS 静默探针 CLI（默认离线确定性模拟，仅显式 `--live` 才读取环境凭据并复用现有 `DashScopeRealtimeTransport` + V02 `PlaybackEngine`，成功导出可复核 WAV 与脱敏 JSON 报告）；V05 固定配置的真实流式 ASR 适配器（默认关闭）与验证探针 CLI（默认离线；`--live` 仅允许两份已知 V04 合成样本 SHA256，24k→16k 低通转换后经 V03 `AsrSession` 边送边识别并输出脱敏时序/唯一终态/归一化 CER 对照报告）。所有自动测试与仓库内离线验收均为离线、本地、合成数据；仓库不提供本地 ASR 模型，V03 脚本模拟器不做音频推断，TTS/ASR 真实适配器默认关闭。V04 的真实 `--live` 路径已由一次独立实测（2026-12-16 macOS arm64，单次样本，脱敏摘要见第 9 节）验证；V05 在 2026-12-16 同北京端点的实连尝试均在握手阶段被 HTTP 401 InvalidApiKey 阻断，两份样本零音频上传，真实转写/CER/延迟尚未验证；V06 增加显式可选的 macOS 原生离线音频输出后端（Swift AVFoundation `AVAudioEngine` offline manual rendering，绝不打开硬件 I/O），按原生实际渲染帧驱动消费/回执/口型并打通无声双向 V03 输入/VAD/显式绑定打断/脚本 ASR 演示，默认纯 Python 输出路径不变；自动回归仍不联网，也不把单次实测当作稳定性能或主观听感结论。
+本切片交付可离线验收的 V 系列语音工程基础：V01 固定文本分段流式播放状态机；V02 增量文本流、可配置确定性等待/停滞超时与积压限制；V03 任意分块 PCM16LE 输入、采样准确分帧、可配置能量 VAD、可替换流式 ASR 传输接口与确定性脚本模拟器，以及显式启用的 VAD 起说 → V02 播放代次打断联动；V04 固定配置的真实 TTS 静默探针 CLI（默认离线确定性模拟，仅显式 `--live` 才读取环境凭据并复用现有 `DashScopeRealtimeTransport` + V02 `PlaybackEngine`，成功导出可复核 WAV 与脱敏 JSON 报告）；V05 固定配置的真实流式 ASR 适配器（默认关闭）与验证探针 CLI（默认离线；`--live` 仅允许两份已知 V04 合成样本 SHA256，24k→16k 低通转换后经 V03 `AsrSession` 边送边识别并输出脱敏时序/唯一终态/归一化 CER 对照报告）。所有自动测试与仓库内离线验收均为离线、本地、合成数据；仓库不提供本地 ASR 模型，V03 脚本模拟器不做音频推断，TTS/ASR 真实适配器默认关闭。V04 的真实 `--live` 路径已由一次独立实测（2026-12-16 macOS arm64，单次样本，脱敏摘要见第 9 节）验证；V05 在 2026-12-16 同北京端点的实连尝试均在握手阶段被 HTTP 401 InvalidApiKey 阻断，两份样本零音频上传，真实转写/CER/延迟尚未验证；V06 增加显式可选的 macOS 原生离线音频输出后端（Swift AVFoundation `AVAudioEngine` offline manual rendering，绝不打开硬件 I/O），按原生实际渲染帧驱动消费/回执/口型并打通无声双向 V03 输入/VAD/显式绑定打断/脚本 ASR 演示，默认纯 Python 输出路径不变；V07 新增显式启用的 16 kHz 帧流式回声抑制/双讲处理器、基于 V06 实际渲染参考的无声端到端联调（复用 V03 VAD、显式绑定打断与脚本 ASR）及离线对照 CLI（无真实硬件/无真实 AEC）；自动回归仍不联网，也不把单次实测当作稳定性能或主观听感结论。
 
-### V 系列六项范围真实状态
+### V 系列范围真实状态
 
 | 范围 | 当前状态 | 真实实现 / 模拟与未验边界 |
 | --- | --- | --- |
-| 音频处理 | **已实现离线真实基础处理** | 真实代码：PCM16LE 单声道 8/16/24/48 kHz（含 16 kHz）分帧、任意分块/奇数字节拼接、样本级时间定位、结束残帧/不完整样本规则、能量 VAD（起说确认、噪声抑制、短停顿、前滚、尾静音、连续多句、最长句/缓冲上限、明确事件）。**不是**降噪/AEC/神经网络 VAD；不录音、不开设备。 |
+| 音频处理 | **已实现离线真实基础处理** | 真实代码：PCM16LE 单声道 8/16/24/48 kHz（含 16 kHz）分帧、任意分块/奇数字节拼接、样本级时间定位、结束残帧/不完整样本规则、能量 VAD（起说确认、噪声抑制、短停顿、前滚、尾静音、连续多句、最长句/缓冲上限、明确事件）。**不是**真实设备 AEC/神经网络 VAD；不录音、不开设备。V07 另增显式启用的离线回声抑制/双讲处理原型（在合成矩阵/两份 gitignored 开发回归 WAV 材料/离线原生渲染参考上验证，见第 12 节）。 |
 | ASR（语音识别） | **V03 脚本模拟器 + V05 可选真实流式适配器（默认关闭）与验证探针（离线自动验证；真实握手 401 未打通）** | 真实代码：V03 可替换流式 ASR 传输接口、`AsrSession` 会话管理（边输入边送、partial/final、唯一终态、取消/替换/关闭/超时/错误/有界队列/迟到隔离；V05 扩展仅调用时凭据透传且 `_Recognition` repr 隐藏/队列与终止清理）；V05 `DashScopeAsrRealtimeTransport`（固定北京 `qwen3-asr-flash-realtime`、16 kHz mono PCM16LE、Manual 模式 `turn_detection=null`/语言 `zh`/`pcm`，单活动识别，默认 `enabled=False`，严格 TLS，不自动切模型/域名/重试；失败握手只传递合法结构化 HTTP 状态码并由 observer/报告映射安全分类）；`asr_probe.py`（V04 WAV→24k/16k 低通转换→按真实节奏分块送 `AsrSession`→脱敏 JSON/时序/唯一终态/CER 对照；固定两份 live SHA256 白名单不可绕过；首因主错误不级联；敏感/过长转写报告脱敏）。自动测试仅用伪 WebSocket、合成音频与 mock 握手/连接/环境，**不联网不接触真实凭据**；V03 `ScriptedAsrTransport` 仍仅脚本、不做音频推断。2026-12-16 北京同端点实连在握手阶段被 HTTP 401 InvalidApiKey 阻断（独立 CLI 握手校验证实），两份样本零上传，真实 CER/延迟未验。 |
 | TTS（语音合成） | **离线模拟 + 可选真实适配器（默认关闭）+ V04 静默探针（离线自动验证；真实 `--live` 已独立实测一次）** | 真实代码：V01/V02 播放状态机与模拟流式传输、可选 `DashScopeRealtimeTransport`（固定 `qwen3-tts-flash-realtime`/`Momo`/北京端点，默认 `enabled=False`）、V04 `tts_probe.py`（复用现有适配器与 V02 引擎；默认离线，仅显式 `--live` 读 `DASHSCOPE_API_KEY` 并注入调用凭据；输出目录独占锁/同名文件与软链拒绝、不覆盖历史）。2026-12-16 macOS arm64 一次独立 `--live` 实测：WSS 鉴权/握手/两段 commit/11 个 PCM delta/2 次 response.done/1 次 session.finished/正常关闭、WAV/回执/口型校验通过（脱敏摘要见第 9 节）。自动测试仍仅用伪 WebSocket/离线场景，不联网；单次样本不构成稳定性能或主观听感结论。栖光 TTS 固定配置未改动。 |
 | 流式播放 | **已实现离线真实状态机 + V06 可选 macOS 原生离线渲染后端（默认 Python 路径不变）** | 真实代码：`PlaybackEngine` 固定/增量按序消费、确定性无声时钟 `DeterministicSilentSink`、回执、口型、超时/积压限制、显式打断/取消/替换/关闭；V04 探针用 `RecordingSilentSink` 记录并复核实际消费字节、WAV、回执和口型；V06 新增显式选择的 `MacOSNativeAudioOutput`（Swift `AVAudioEngine` offline manual rendering，无硬件 I/O、无静默回退），按实际渲染样本帧驱动消费/回执/口型，区分累计渲染时钟（含欠载/暂停静音）与每播放代次实际消费源帧，支持任意碎片、非整 tick 末块、暂停/恢复、清队列、超限/异常清理和原生波形误差复核。传输为模拟或默认关闭适配器；**未开真实声卡、未播音**。 |
-| 打断 | **V01/V02 引擎控制 + V03 显式联动（默认关闭）+ V06 无声双向联调** | 真实代码：`engine.interrupt/cancel`；V03 `BargeInController` 默认关闭，必须显式启用并由外部把精确 `input_generation` 绑定到 V02 `playback_id`，仅 VAD 确认的 `speech_start` 可发起一次打断；不按复用的 `turn_id` 打断，不判断角色/对话策略。V06 无声双向场景在原生离线输出播放中同步喂入独立 16k 合成 PCM，复用能量 VAD、显式绑定控制器与脚本 ASR：静音/短噪声不误打断、确认起说只打断匹配代次一次、口型清零、新播放恢复、迟到旧事件无害。离线测试覆盖缓冲回收、唯一 `interrupted` 终态与口型复位；**无真实双工设备、无麦克风/扬声器、无 AEC/回声消除**，未验真实声学双工。 |
+| 打断 | **V01/V02 引擎控制 + V03 显式联动（默认关闭）+ V06 无声双向联调（V07 增加离线回声抑制/双讲保护原型）** | 真实代码：`engine.interrupt/cancel`；V03 `BargeInController` 默认关闭，必须显式启用并由外部把精确 `input_generation` 绑定到 V02 `playback_id`，仅 VAD 确认的 `speech_start` 可发起一次打断；不按复用的 `turn_id` 打断，不判断角色/对话策略。V06 无声双向场景在原生离线输出播放中同步喂入独立 16k 合成 PCM，复用能量 VAD、显式绑定控制器与脚本 ASR：静音/短噪声不误打断、确认起说只打断匹配代次一次、口型清零、新播放恢复、迟到旧事件无害。离线测试覆盖缓冲回收、唯一 `interrupted` 终态与口型复位；**无真实双工设备、无麦克风/扬声器、无 AEC/回声消除**，未验真实声学双工。 |
 | 口型时间轴 | **已实现离线能量近似（V04 导出校验 + V06 原生渲染源帧驱动）** | 真实代码：V01/V02 由实际消费 PCM 能量驱动 `LipSyncCue`（audio/underrun/reset），终态/打断/超时清理归零；V04 成功报告导出完整时间轴并验证末尾 `reset` 归零；V06 口型由原生渲染出的源 PCM 帧驱动，欠载/暂停静音不计入源帧，打断/暂停/恢复/完成均归零；非音素/viseme 真值，未实听调参，无真实声卡输出验证。 |
 
 ## 1. 边界与非目标
 
-### 属于 V 系列（V01/V02/V03/V04/V05/V06）
+### 属于 V 系列（V01/V02/V03/V04/V05/V06/V07）
 
 - 接收上游已经决定好的轮次、分段顺序、文本和段 ID；V02 增量接口只按序追加 A 已定稿的段，不生成/改写文本段。
 - 按段严格顺序播放；首块到达即可消费，不等待整段合成结束；增量轮次首段尽快播放并可续接。
@@ -36,10 +36,11 @@
 - V04 静默 TTS 探针：固定两条短文本、单次会话；默认离线确定性模拟（无网络/无凭据读取）；仅 `--live` 经环境变量注入凭据并复用现有 DashScope 适配器 + V02 引擎；`session.updated` 后追加第一段，第一段开始返回有效音频后追加第二段，显式 `end_input` 封口一次、不自动重试；真实墙钟总时限与超时/异常清理；成功导出通过校验的 WAV + 脱敏 JSON 报告（时序、音频质量、协议白名单观察、回执/口型摘要），无输出冲突时失败仅留脱敏诊断报告且非零退出、不留下伪成功音频；已有同名输出/软链或锁占用时直接非零拒绝且不改历史。
 - V05 真实流式 ASR 适配器与验证探针：默认关闭、固定北京 `qwen3-asr-flash-realtime`/16 kHz mono PCM16LE/Manual `turn_detection=null`/`zh`/`pcm` 配置，严格 TLS，无自动切换/重试；单适配器同一时间仅一个活动识别（与 `AsrSession` 组合使用 `max_active_recognitions=1`，待处理队列可另行有界）；默认离线完全不读凭据/不联网；仅显式 `--live` 读取 `DASHSCOPE_API_KEY` 注入调用凭据，并仅接受固定两份已知 V04 合成样本 SHA256 白名单（无公开自定义白名单入口，单次有界读取→SHA256→同字节解 WAV，未知文件在联网前拒绝）；24 kHz→16 kHz 低通防混叠转换与长度校验；整句按真实墙钟节奏分块送入 V03 `AsrSession` 流式 open/send/poll/end，等待 `session.updated` 后 append，结束发送 commit 一次、`session.finish` 一次；Manual 模式即使 `.text` 在 commit 前到达也仅作为临时 partial，不提前 final；处理 `committed`/`item.created`、`text+stash` 预览（不累加）、唯一 `completed`（空白不得成功）与 `session.finished` 后关闭；最终回调不早于服务结束事件；墙钟总时限/清理；失败握手结构化 HTTP 状态码经 observer/报告映射安全分类（如 401→`http_401`/`authentication_failed`，403/429/一般握手/TLS/连接分开），首因作为主错误且不合成未达阶段级联故障，区分从未建连与建连后未清理；报告只保留受限已知合成样本中文转写，可疑凭据/标识/过长文本脱敏；输出脱敏 JSON 汇总单调时序（区分服务端事件观测与本地派发）、送音帧数/事件计数、关闭、唯一终态、链路成功与文本吻合分离、归一化/编辑距离/CER；输出目录复用防覆盖安全机制；不自动进入对话。
 - V06 macOS 原生离线音频输出与无声双向联调：默认 `DeterministicSilentSink` 路径不改；显式选择 `MacOSNativeAudioOutput` 时通过本地编译的 Swift helper 调用系统 `AVFoundation`/`AVAudioEngine` 的 offline manual rendering（绝不打开音频硬件 I/O、不联网、无第三方依赖、不可用时显式失败且不静默回退）；PCM 由原生端实际渲染并返回原生 PCM/波形统计，Python 侧校验帧数/状态/base64/波形误差（tolerance LSB）后按实际渲染源帧驱动 `PlaybackEngine` 消费、回执和口型；累计渲染时钟包含欠载/暂停静音，源帧按播放代次独立计账，非整 tick 末块只计真实源帧；支持顺序分块、任意字节碎片、pause/resume 模拟输出中断、flush 清队列、打断/换轮旧音频无残留、迟到旧事件隔离、队列/帧数限制与 helper 异常/超时/kill 清理；无声双向场景复用 V03 16k 合成输入、能量 VAD、显式 `BargeInController` 绑定与脚本 ASR，验证短噪声不误打断、确认起说只打断匹配代次一次、口型清零、新播放恢复、迟到旧事件无害；无真实双工设备/AEC/声卡播音。
+- V07 播放回声抑制与双讲打断离线原型：默认关闭的显式启用 16 kHz 单声道 PCM16LE 10 ms 帧流式 `DuplexEchoSuppressor`（FFT 块自适应回声估计/线性抑制 + 双讲冻结；输入仅麦克风帧与实际渲染远端参考帧，不含通道参数/近端真值/未来样本/队列未播数据）；V06 `MacOSNativeAudioOutput` 可选 `rendered_observer` 输出校验后的完整实际渲染块（含欠载/暂停静音）；无声端到端场景用实际渲染参考合成未知延迟/增益/噪声/轻度多径回声与独立近端，复用 V03 能量 VAD/显式绑定 `BargeInController`/脚本 ASR 对照未处理与处理后；离线 CLI 支持合成矩阵与显式 `--input-wav` 只读 24k WAV 充当远端（复用已有 24k→16k 重采样）；无真实设备硬件 AEC/真实声学双工/真实 ASR 推断。
 
 ### 不属于本 Spike（归 A 或后续线）
 
-- E/M/P/B、对话策略、角色判断、文本分段/改写/润色、情绪或人设决策；V01–V06 不改写上游文本、不生成分段、不决定 VAD/ASR 结果何时进入对话、不自动把 ASR 文本路由到对话或角色；V05 只固定对接北京 DashScope 流式 ASR，不自动选择/切换服务商、模型或域名，也不把参考文本作为 ASR 提示词；V06 不因原生输出/打断改变角色、对话策略或播放文本。
+- E/M/P/B、对话策略、角色判断、文本分段/改写/润色、情绪或人设决策；V01–V07 不改写上游文本、不生成分段、不决定 VAD/ASR 结果何时进入对话、不自动把 ASR 文本路由到对话或角色；V05 只固定对接北京 DashScope 流式 ASR，不自动选择/切换服务商、模型或域名，也不把参考文本作为 ASR 提示词；V06 不因原生输出/打断改变角色、对话策略或播放文本。
 - 真实录音、麦克风权限、真实 ASR 模型本地推理（V03 脚本模拟器不做音频推断；V05 仅显式 `--live` 调远端适配器，自动测试不联网）、真实音频设备播放、自动播音、音量/焦点/设备切换、真实声学降噪/AEC/神经 VAD。V06 只做 macOS 系统音频框架的离线 manual rendering，不打开声卡/麦克风/扬声器，不验证真实硬件输出、真实双工设备或声学回声消除。
 - 模型、音色、服务商的选择或切换逻辑；不自动重试、不自动降级、不切换 Provider；栖光 TTS 固定配置不因 V03 改动。
 - 持久化、归档、历史回放、消息账本、关系事件结算；ASR 文本/音频不写日志或磁盘。
@@ -92,10 +93,17 @@ V04/V05 探针在打开会话前再次校验固定常量、启用状态与音频
 | `demo_voice_input.py` | V03 分帧/分块不变性、能量 VAD、边输入边送脚本 ASR（句末前 partial）、显式打断与超时恢复离线演示 |
 | `native_audio_renderer.swift` | V06 Swift 原生离线渲染 helper：`AVAudioEngine.enableManualRenderingMode(.offline)`、`AVAudioPlayerNode`→主混音→输出节点离线渲染、JSON-lines 协议、原生 PCM16/波形统计、每次 `renderOffline` 前后 `manualRenderingSampleTime` 采集与增量校验；无硬件 I/O、无网络 |
 | `build_native_audio.py` | V06 helper 本地构建脚本：`swiftc` + AVFoundation/Foundation，默认输出/模块缓存/临时目录全部限定在 `spikes/voice/.build_v06/`（gitignored），可显式指定 SSD1 构建目录 |
-| `native_audio.py` | V06 `MacOSNativeAudioOutput(AudioOutput)` 与 JSON-lines helper 桥接、显式不可用/异常（无静默回退）、非阻塞写入/读取统一单调截止时间、有界关闭清理、队列/限制/暂停恢复/flush/清理、`max_advance_ms` 限制与分块填充、原生渲染波形/`manualRenderingSampleTime` 连续性校验、渲染时钟/每代次源帧统计 |
+| `native_audio.py` | V06 `MacOSNativeAudioOutput(AudioOutput)` 与 JSON-lines helper 桥接、显式不可用/异常（无静默回退）、非阻塞写入/读取统一单调截止时间、有界关闭清理、队列/限制/暂停恢复/flush/清理、`max_advance_ms` 限制与分块填充、原生渲染波形/`manualRenderingSampleTime` 连续性校验、渲染时钟/每代次源帧统计；V07 可选 `rendered_observer`（默认 `None`；仅显式提供时收集并输出校验后的完整实际渲染块含填充/暂停静音，默认不收集，保持 V06 内存行为；回调同步只读不可重入） |
 | `native_scene.py` | V06 可复用原生离线验证（合成/显式只读 WAV）、暂停/中断验证、无声双向场景（独立 16k 输入+能量 VAD+显式打断+脚本 ASR） |
 | `demo_v06_native_audio.py` | V06 本机离线验收/演示 CLI（默认合成；`--input-wav` 只读显式 24k WAV；输出原生渲染帧数/源帧/欠载填充/时钟/口型/清理指标） |
 | `test_native_audio.py` | V06 原生专项与离线回归（真实编译 helper 正常/碎片/非整 tick/暂停恢复/打断换轮/超限清理/双向场景/显式 WAV，及缺失/假 helper 异常/超时/波形不匹配/错误收据/资源回收） |
+| `echo_canceller.py` | V07 显式启用 16 kHz 帧流式回声抑制/双讲处理器（默认关闭；overlap-save FFT 块归一化 LMS，832 taps=52 ms 路径，功率谱平滑+块均功率下限防有色语音/低电平失稳，步长 0.4、前 12 块 5 次后每次 2 次迭代；能量/估计比/残差跳变+迟滞释放双讲冻结；10 ms 帧因果、缺参考旁路、重置/单步撤销/换代/过期代次拒绝/有界缓冲/关闭释放） |
+| `echo_eval.py` | V07 合成独立宽带远端/近端、确定性有色类语音+前置静音回归流、因果分数延迟+增益+噪声+多径仿真通道、波形/能量/ERLE/相关性/VAD 指标与合成矩阵（参数/真值仅评估用，不传处理器）、只读 24k WAV 远端加载与既有重采样复用 |
+| `echo_scene.py` | V07 无声端到端场景：V06 实际原生渲染参考（`rendered_observer`，含欠载/暂停填充）→合成回声+独立近端→V07 处理器→V03 VAD/显式绑定打断/脚本 ASR；回声单独+短噪声、双讲、换代恢复（旧回声尾巴/迟到事件）、近端单独四阶段 |
+| `demo_v07_echo_barge.py` | V07 离线 CLI：默认合成矩阵+V06 原生无声端到端场景；`--input-wav` 只读 24k WAV 远端精简矩阵；`--json` 简洁指标；返回码 0/1/2/3（通过/门限或场景失败/用法或 WAV 错/原生不可用或运行错） |
+| `test_echo_canceller.py` | V07 处理器契约回归：默认关/显式开/资源回收、帧校验、缺参考旁路、帧时钟、重置/换代/过期输入/保留回声路径、撤销、因果前缀不变性 |
+| `test_echo_eval.py` | V07 合成通道/矩阵回归：非整帧延迟/增益/噪声/多径回声单独零误触发与基线误触发、ERLE、双讲检出/延迟/近端相关与能量保留、近端单独、短噪声、前置静音+有色类语音/音量变化回归、口径字段、只读合成 WAV 哈希不变 |
+| `test_echo_scene.py` | V07 原生 observer 完整填充/暂停块/回调失败清理/默认 None 不收集块 PCM、原生无声四阶段场景、原生不可用显式失败、CLI 默认 JSON/只读 WAV/非法输入/失败码与脱敏回归；本地 `v07-checked-wav` 两份 gitignored 开发回归材料存在时额外只读复验 CLI 返回 0（不存在则明确 skip） |
 | `test_voice_engine.py` | V01 引擎正常/竞态/错误边界回归 |
 | `test_incremental_engine.py` | V02 增量接口、封口、旧代次拒绝、重入、积压上限与分阶段超时回归 |
 | `test_dashscope_realtime.py` | V01 伪 WebSocket 协议、PCM、结束、错误、取消、凭据隔离回归 |
@@ -130,8 +138,13 @@ python3 spikes/voice/build_native_audio.py --build-dir spikes/voice/.build_v06 -
 python3 -m unittest discover -s spikes/voice -p 'test_native_audio.py' -v
 python3 spikes/voice/demo_v06_native_audio.py
 python3 spikes/voice/demo_v06_native_audio.py --input-wav <24k单声道PCM16LE WAV>
+# V07 离线回声抑制/双讲对照 CLI（默认合成矩阵 + V06 原生无声场景；--input-wav 只读 24k WAV）
+python3 spikes/voice/demo_v07_echo_barge.py
+python3 spikes/voice/demo_v07_echo_barge.py --json
+python3 spikes/voice/demo_v07_echo_barge.py --input-wav <只读24k_mono_PCM16LE_WAV> --json
 # 自定义 build-dir 时把 helper 路径显式传给 demo/API：
 # python3 spikes/voice/demo_v06_native_audio.py --native-helper <build目录>/macos_audio_renderer
+# python3 spikes/voice/demo_v07_echo_barge.py --native-helper <build目录>/macos_audio_renderer --json
 
 # 只跑 V01 引擎 / V02 增量 / V03 音频输入与 ASR / V03 打断 / 真实 TTS 适配器 / 帧编解码 / V04 探针 / V05 ASR 适配器与探针 / V06 原生
 python3 -m unittest discover -s spikes/voice -p 'test_voice_engine.py' -v
@@ -146,6 +159,9 @@ python3 -m unittest discover -s spikes/voice -p 'test_tts_probe.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_dashscope_asr.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_asr_probe.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_native_audio.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_echo_canceller.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_echo_eval.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_echo_scene.py' -v
 
 # V04 静默探针离线模式（默认离线：不读环境凭据、不联网、无声卡；输出目录必须显式指定）
 python3 spikes/voice/tts_probe.py --offline --output-dir <显式输出目录>
@@ -165,7 +181,7 @@ python3 spikes/voice/asr_probe.py --offline --scenario timeout --timeout-seconds
 # python3 spikes/voice/asr_probe.py --live --input-wav <已知V04合成样本.wav> --output-dir <显式输出目录> --timeout-seconds 45
 ```
 
-也可在 `spikes/voice` 目录内运行 `python3 demo.py`、`python3 demo_incremental.py`、`python3 demo_voice_input.py`、`python3 demo_v06_native_audio.py` 或 `python3 -m unittest discover -p 'test_*.py' -v`。自动测试全程不访问真实服务、不打开音频设备、不录音、不播音；PCM 为合成数据，V03 ASR 文本由脚本提供而非音频推断，V05 离线探针用确定性伪 WebSocket 与合成音频；V06 原生离线测试只调用本地编译的 AVFoundation `AVAudioEngine` manual rendering helper（无硬件 I/O）；未编译 helper 时 V06 原生测试会明确 skip 并提示构建命令，不能视为原生测试通过。TTS/ASR 适配器本身不读取 `DASHSCOPE_API_KEY` 环境变量；V04/V05 默认离线路径也不读取环境凭据或联网，只有显式 `--live` 分支由 CLI 读取 `DASHSCOPE_API_KEY` 并只在本次调用注入，自动测试用临时伪值验证其不泄漏、不落盘、不打印。V04 输出目录若已有同名 `tts_probe.wav`/`tts_probe_report.json`（含软链/目录）或存在锁文件，V05 输出目录若已有同名 `asr_probe_report.json`（含软链/目录）或存在 `.asr_probe.lock`，会在任何传输/联网前非零拒绝且不改历史；复用路径请改用新目录或先人工归档移走旧证据。V04 真实 `--live` 单次独立实测见第 9 节，不属于自动回归；V05 2026-12-16 北京实连在握手 HTTP 401 InvalidApiKey 阻断（零音频上传），真实 CER/延迟未验。V06 构建输出、Swift 模块缓存和临时产物默认全部位于 `spikes/voice/.build_v06/`（不提交）；`.gitignore` 忽略 `__pycache__/`、`*.pyc` 与 `.build_v06/`。
+也可在 `spikes/voice` 目录内运行 `python3 demo.py`、`python3 demo_incremental.py`、`python3 demo_voice_input.py`、`python3 demo_v06_native_audio.py`、`python3 demo_v07_echo_barge.py` 或 `python3 -m unittest discover -p 'test_*.py' -v`。自动测试全程不访问真实服务、不打开音频设备、不录音、不播音；PCM 为合成数据，V03 ASR 文本由脚本提供而非音频推断，V05 离线探针用确定性伪 WebSocket 与合成音频；V06 原生离线测试只调用本地编译的 AVFoundation `AVAudioEngine` manual rendering helper（无硬件 I/O）；未编译 helper 时 V06 原生测试会明确 skip 并提示构建命令，不能视为原生测试通过。TTS/ASR 适配器本身不读取 `DASHSCOPE_API_KEY` 环境变量；V04/V05 默认离线路径也不读取环境凭据或联网，只有显式 `--live` 分支由 CLI 读取 `DASHSCOPE_API_KEY` 并只在本次调用注入，自动测试用临时伪值验证其不泄漏、不落盘、不打印。V04 输出目录若已有同名 `tts_probe.wav`/`tts_probe_report.json`（含软链/目录）或存在锁文件，V05 输出目录若已有同名 `asr_probe_report.json`（含软链/目录）或存在 `.asr_probe.lock`，会在任何传输/联网前非零拒绝且不改历史；复用路径请改用新目录或先人工归档移走旧证据。V04 真实 `--live` 单次独立实测见第 9 节，不属于自动回归；V05 2026-12-16 北京实连在握手 HTTP 401 InvalidApiKey 阻断（零音频上传），真实 CER/延迟未验。V06 构建输出、Swift 模块缓存和临时产物默认全部位于 `spikes/voice/.build_v06/`（不提交）；`.gitignore` 忽略 `__pycache__/`、`*.pyc` 与 `.build_v06/`。
 
 ## 4. 核心用法（离线）
 
@@ -772,7 +788,44 @@ python3 spikes/voice/demo_v06_native_audio.py --input-wav <24k单声道PCM16LE W
 - **原生构建与平台边界**：helper 二进制不提交，需本机 Swift 6.3.3 + macOS AVFoundation 构建；未构建时 demo 明确失败、原生单测明确 skip；仅在当前 macOS arm64 本机实测，未验证其他 macOS/Xcode 版本、Intel、转译环境或长期并发；helper JSON-lines 每 tick 一次 IPC，未优化真实设备低延迟音频回调；仅支持单声道 PCM16LE 且由调用方提供输入缓冲/分块；原生 24k/16k 支持由 `AVAudioFormat` 单声道 Float32 创建决定，未覆盖所有采样率/声道/设备格式。
 - **显式 WAV 模式**：只支持 24k 单声道未压缩 PCM16LE，最多 8 MiB；只读校验并原样作为合成单段送入原生离线渲染，不修改/上传文件，不验证录音/编码元数据/真实 V04 内容合规性；不执行 V04 探针流程。
 
-## 12. 离线回归覆盖
+## 12. V07 播放回声抑制与双讲打断离线原型
+
+### 接口与语义
+
+- 核心：`echo_canceller.DuplexEchoSuppressor(*, enabled=False)`（默认关闭/显式启用）；输入/输出为 16 kHz 单声道 PCM16LE，固定 10 ms 帧（160 帧/320 字节），帧因果、无未来样本依赖，无内部音频队列；缓冲上限由 832 taps 滤波器与 831 帧参考历史（固定约 1.6 KB）界定，帧长不符显式 `EchoProcessorError`。
+- `process_frame(mic_pcm, reference_pcm=None, *, reference_present=True, generation=None) -> EchoFrameResult`：返回 `accepted/pcm/mode/reason/frame_index/frame_clock_frames/generation/adapted/frozen/near_end_suspected/reference_present`。`mode` 为 `disabled`/`active`/`missing_reference`/`stale_generation`。
+- 控制：`set_enabled(bool)`（关闭即释放回声缓冲并旁路）、`reset(*, reset_clock=True)`（清滤波/历史/检测器/快照并重置帧时钟）、`begin_generation(gen, *, preserve_echo_path=False)`（严格递增代数；默认清空回声路径；`preserve_echo_path=True` 仅保留有界历史实际渲染参考与已学房间滤波以抵消上一播放代次声学尾音，仍清检测器/快照并重置代次时钟、拒绝旧代次带标签输入；全局帧时钟单调）、`undo_last_update()`（单步恢复更新前滤波/功率/收敛快照）、`close()`/上下文管理器（幂等释放）；`diagnostics()` 输出有界缓冲/帧时钟/代次/冻结/缺参考/过期拒绝/撤销等计数。
+- 缺参考行为：`reference_pcm=None` 或 `reference_present=False` 时**不估计回声/不更新滤波/不减旧回声**，参考历史按静音推进以保持样本对齐，麦克风原样旁路并计数（不能消除此时的实际回声）；`reference_present=True` 且全零有限参考仍作为“存在静音参考”处理（可消除尾音）。旧代次带标签输入被无害拒绝，不改状态/时钟。
+- V06 扩展：`MacOSNativeAudioOutput(..., rendered_observer=callable)` 默认 `None`；仅当显式提供 observer 时才收集每块校验后的完整实际渲染块（`NativeRenderedChunk(pcm, frames, sample_time_before, sample_time_after, source_frames, playback_id, seq)`，含欠载/暂停静音），`None` 时不创建/不收集块 PCM、保持 V06 原有内存行为（长 advance 不再持有所有填充静音）；回调同步**只读、不能重入**（不得在回调内调用 `enqueue/advance/pause/resume/flush/close` 等 sink 方法）；回调异常显式 `native_render_observer_failed` 并回收 helper/管道。
+- 算法：overlap-save FFT 块归一化 LMS（FFT 1024，832 taps=52 ms 最大建模回声路径，块 10 ms）。每频点功率平滑并设置块均功率下限（`POWER_FLOOR_FRACTION=0.20`，正则以 `1e-3`）避免有色语音/低电平起声时低能量频点放大失稳；步长 0.4，前 12 个有效块 5 次约束迭代、其后每块 2 次。双讲保护采用迟滞：维持慢速残差基线 EMA（0.85/0.15），当残差相对回声估计 >0.80 且超过基线 8 倍（并超过 σ=0.012 残差门限、已积累 12 个有效块）或已持续收敛时进入双讲保持并冻结更新；仅当残差连续 2 块回落到回声估计 0.5 倍以下或基线 2 倍以下才释放。输出线性残差（不靠播放期间静音/禁用 VAD），不含文件/延迟/增益/标签/真值硬编码。支持有限噪声、非整样本延迟、不同增益、轻度多径/尾音、前置静音+有色类语音/音量变化及播放中近端/双讲；**失败边界**：路径延迟+尾音超过约 52 ms、非线性/削波/强混响、非 16 kHz/多声道、参考错位或缺失、双讲与远端同时从零起声（无残差基线/预热）或极低电平近端在跳变门限下保护变弱；不是真实设备 AEC。
+
+### CLI 与对照口径
+
+```bash
+python3 spikes/voice/demo_v07_echo_barge.py          # 合成矩阵 + V06 原生无声四阶段场景
+python3 spikes/voice/demo_v07_echo_barge.py --json   # 简洁 JSON 指标
+python3 spikes/voice/demo_v07_echo_barge.py --input-wav <24k mono PCM16LE WAV> --json
+```
+- 返回码：`0` 全部门限通过；`1` 矩阵/场景门限或场景断言失败；`2` 用法错误或 WAV 输入错误；`3` 原生 helper 不可用/运行失败（明确 `native_unavailable`/`native_audio`，不伪装原生通过）。`--input-wav` 模式不运行原生场景（`native_scene: null` 并明确说明），不要求原生 helper。
+- `--input-wav`：定位为可选只读远端输入，使用 V06 `load_pcm16_wav_24k_readonly` 单次有界读取（24k mono PCM16LE ≤8 MiB，只校验不修改），复用既有 `asr_probe.resample_24k_to_16k` 低通多相重采样后作为远端，运行代表性回声单独+双讲压缩矩阵（另含同一套近端单独/短噪声/前置静音+有色类语音确定性合成回归）；整文件处理、不联网/不上传/不打开硬件。自动测试始终用本地合成 24k 800 ms WAV 验证哈希不变；另在本机 `.build_v06/v07-checked-wav/` 内两份 gitignored 只读开发回归材料 `live01.wav`/`live-final.wav`（用户提供的固定两句合成文本 V04 Momo 副本，无私人音频；本轮只读复验，未修改/删除/提交）上运行 `--input-wav --json`，文件哈希前后不变。**两份材料仅为开发回归材料，不是独立泛化证明，也不作真实 V04 内容合规/用户确认/签认依据**；真实 V04 只读复验由本地 Codex 在显式路径上执行；自动测试中该开发材料用例在文件不存在时明确 skip，不伪装通过。
+- 口径（详见 JSON `units`/`analysis_window`/`doubletalk_window`）：能量为归一化样本 `[-1,1]` 平方和，RMS 为归一化幅度均方根；ERLE dB=`10log10(unprocessed_mic_energy/processed_energy)`，窗口为完整回声单独混音（`0..N` 样本）；确认延迟=处理后首个 VAD `speech_start.end_ms` − 合成近端 onset ms（真值仅评估，不传处理器）；近端保真报告双讲窗口内处理后输出与干净近端的 Pearson 相关系数、能量比与投影增益 `20log10(|<out,near>/<near,near>|)`；所有窗口/样本数/门限在 JSON 中显式记录。矩阵 5 组通道（非整帧延迟 0.6/3.7/11.3/19.6/27.4 ms，增益 0.25–0.60，噪声幅度 0.002–0.012，含 0/1/2 个多径 tap）同一混音未处理/处理后对照；远端/近端均为独立种子的宽带类语音合成（非纯音、非同轨）；脚本 ASR 仅验证管线接线/结果路由，不用文本证明准确率。
+
+### 本轮量化结果（本机 macOS arm64 / Swift 6.3.3 / 合成数据 + 两份本地开发回归材料）
+
+- **复验前阻断与根因**：初始版本在 `--input-wav` 对两份开发回归 WAV 均返回 1：`live01` 处理后误起说 360/3080 ms、ERLE 12.173 dB、双讲相关 0.7441、投影增益 -3.119 dB；`live-final` 误起说 260/1540 ms、ERLE 8.623 dB、插话前 40 ms 误触发、相关 0.467。根因是原逐频点归一化在有色语音/低电平起声时放大低能量频点、初始 4 次大迭代易过冲，且原双讲冻结依赖持续 ERLE 收敛门限，真实语音在近端起声前尚未稳健收敛或残余跳变误触发冻结。已改为通用功率下限归一化/有界步长/更多初始约束迭代 + 基线跳变迟滞双讲冻结（参数为通用信号统计量，未按文件/延迟/增益/标签硬编码，不向处理器提供真值/未来音频/队列未播数据）。
+- 合成矩阵（16 kHz，每场景 12800 样本=0.8 s，VAD 20 ms 帧/阈值 0.02/起说确认 2 帧）：5 组回声单独全部**未处理基线 VAD 触发 2 次起说（误触发）**、处理后 `speech_start=0`；ERLE 分别 **26.07 / 23.94 / 22.07 / 22.64 / 18.27 dB**（典型 4 组 22.07–26.07 dB，含噪低增益压力组 18.27 dB）。5 组双讲：未处理基线在 40–60 ms（近端 300 ms 前）误触发，处理后首次检测 340 ms（确认延迟均 **40 ms**），近端相关系数 **0.9895–0.9980**、能量比 **0.9839–0.9985**、投影增益 **-0.162–-0.024 dB**，冻结块均 >0；近端单独（全零参考）能量保留 **1.0**、相关 **1.0**、检测延迟差 0 ms；20 ms 短噪声未处理/处理后起说均 0、`noise_rejected=1`。
+- 前置静音+有色类语音合成回归（14400 样本=0.9 s；前 180 ms 真零静音后起声、低中频有色类语音/音量变化/轻声间隙；确定性合成）：回声单独基线误触发 1 次、处理后起说 0、ERLE **17.336 dB**；双讲确认延迟 **40 ms**、近端相关 **0.9603**、能量比 **0.9630**、投影增益 **-0.517 dB**、冻结块 >0；前 180 ms RMS=0、过零数 349（非纯音/非平坦白噪），全部门限通过。
+- 两份开发回归 WAV（仅只读；`--input-wav --json`，文件 SHA256 前后未变，原始门槛未改）：
+  - `live01.wav`（24k 76800 帧→16k 51200 帧）：退出码 **0**；回声单独 ERLE **21.219 dB**、处理后起说 **0**、未处理基线误触发；双讲未处理首起说 280 ms，处理后首起说 340 ms（确认延迟 **40 ms**），近端相关 **0.9934**、能量比 **1.0115**、投影增益 **-0.008 dB**；本地运行约 4.7 s。
+  - `live-final.wav`（24k 80640 帧→16k 53760 帧）：退出码 **0**；回声单独 ERLE **18.237 dB**、处理后起说 **0**（2 次 `noise_rejected`）、未处理基线误触发；双讲未处理首起说 180 ms，处理后首起说 340 ms（确认延迟 **40 ms**），近端相关 **0.9784**、能量比 **0.9968**、投影增益 **-0.204 dB**；本地运行约 4.9 s。
+- 无声原生场景（V06 offline helper，10 ms tick）：实际渲染 observer 收到 **170 块 / 40800 帧 24k（重采样 27200 帧 16k，170 tick，样本时钟 40800 连续、无硬件时钟）**，等于 sink 实际渲染帧并逐 tick 喂给处理器；总渲染 40800=源帧 33960+欠载静音 6360+暂停静音 480。阶段 A（回声单独+20 ms 短噪声+2 tick 暂停+120 帧欠载填充，61 ticks）完成：未处理起说 2、基线误打断 1，处理起说 0/`noise_rejected=1`/误打断 0/脚本 ASR final 0，最大口型 0.3345、结束 0；阶段 B 双讲（近端 300 ms 起）在 340 ms（延迟 40 ms）打断一次，未处理 40 ms 误触发并基线误打断 1，缓冲清空 `pending=0`、丢弃 12480 B、口型打断后 0、重复起说不二次打断；阶段 C 换代恢复（旧远端被中断后立即新播放，信道 18 ms 尾音跨代进入首 tick，保留房间滤波/实历史参考抵消）完成满 8400 帧：处理起说 0、未处理基线起说 1、打断 0、旧绑定 `stale_binding`、旧 transport 3 个迟到事件全丢弃、口型恢复后归 0；阶段 D 全零参考近端单独在 140 ms（延迟 40 ms）打断一次、口型 0、脚本 ASR final 计数 ≥1（仅接线）；总打断 2、总丢弃 24960 B、helper/管道/处理器清理通过。
+- CLI 默认 `--json` 本机运行约 6.4 s、返回 0；合成 24k 800 ms WAV `--input-wav --json` 返回 0（哈希不变）；非法 WAV 返回 2、缺失 helper 返回 3 且 JSON 明确 `native_unavailable`。
+
+### V07 未验项与边界
+
+未验证真实设备/声卡/麦克风/扬声器/真实硬件时钟、真实声学回声路径、非线性/削波/强混响/扬声器失真、超过约 52 ms 延迟+尾音、非 16 kHz/多声道、真实背景音乐/移动或变化房间、双讲与参考从零同时起声或极低电平近端在跳变门限下的强保护、真实设备延迟/并发实时性能（当前为纯 Python 离线原型，带 10 ms 块算法处理，不是低延迟实时实现）、与真实 ASR/AEC 引擎的对照。`.build_v06/v07-checked-wav/live01.wav` 与 `live-final.wav` 两份材料仅是本机 gitignored 开发回归材料（固定两句合成文本 V04 Momo 副本；只读、未修改/删除/提交），通过与失败结果只说明这两个开发回归样例及合成矩阵；**不构成独立泛化证明**、不代表其他语音/音色/语速/音量/房间/噪声/设备上的表现，也不作为用户确认/签认或真实 V04 内容合规证据；脚本 ASR 文本不是识别准确率证据。
+
+## 13. 离线回归覆盖
 
 - 多段严格顺序（乱序到达未来段先缓存，前序播完才进输出）、首块早播、真实块消费。
 - 输出粒度一致性：十个 1ms 块一次推进 10ms、跨块奇数半帧字节拼接、同一段相同 PCM 以整块 vs 十块/分次 tick 入队时的消费量、用时、终态回执与口型完全一致。
@@ -794,9 +847,10 @@ python3 spikes/voice/demo_v06_native_audio.py --input-wav <24k单声道PCM16LE W
 - V04 静默探针：默认/无 `--live` 不读环境凭据（仅拦截凭据键访问）、不调用网络连接；离线正常两段在 `session.updated` 后提交第一段、首音后追加第二段、显式封口一次、单次会话/固定两文本/无重试；WAV 头与 PCM 字节、每段/合并帧数时长 RMS 峰值静音/削波比例、接收/消费字节一致与消费顺序、唯一终态回执、口型时间轴末尾 reset/current_mouth 归零、墙钟字段与虚拟播放时钟分离；离线 `timeout` 真实墙钟截止与清理；`error`/静音/空/奇数 PCM/仅一段/缺失凭据失败且无 WAV、仅脱敏诊断报告；`silent` 即使引擎 completed 也被 validation 拒绝；异常/意外异常 abort 清理且异常消息不泄漏；CLI 参数错误与误传 key 不回声；`--live` 缺失环境凭据不联网失败、环境凭据只注入一次且连接失败不泄漏/不重试/清理、新行凭据在工厂前拒绝；配置不匹配在联网前失败；`observer` 仅输出白名单事件名/字段存在/安全枚举，绝不输出原始 ID/文本/错误消息。输出安全：已有同名 WAV 或报告（普通文件）在任何 builder/网络前以 `output_conflict` 拒绝且内容不变、无新文件/锁；有效与悬空软链、同名目录同样拒绝且目标/软链不变；已有锁以 `output_busy` 拒绝且不删他锁；同目录真实并发仅持锁首轮继续、次轮拒绝，首轮失败报告未被覆盖；输出路径为普通文件安全拒绝 `output_path_invalid`；WAV 已创建后抛异常或报告写入失败时只清理本次创建文件与锁，保留无关用户文件且不泄漏异常文本。
 - V05 真实 ASR 适配器与探针：默认关闭/固定配置/不读环境与工厂不调用；凭据/工厂/输出错误脱敏、默认连接器固定 URL/Bearer/严格 TLS 接线、observer 异常隔离与白名单事实；假握手 socket 验证非 101 仅保留合法 401/403/429/其他数字状态码、非法状态/过大/提前关闭/accept 不匹配无原文泄漏、TLS/连接异常分类隐藏原始异常（V04 兼容）；ASR observer 将 401→`http_401`/`authentication_failed`、403/429/其他 HTTP/一般握手/TLS/连接/超时映射安全分类，close 失败只报 `cleanup_error`；探针 live 路径 mock 握手失败验证首因主错误、未达阶段无级联错误、从未建连 vs 建连后未清理（`connection`/`cleanup_ok`）、标准库假 socket 端到端 401、CLI 摘要脱敏；`session.created` 默认值兼容与 model 校验、`session.updated` 配置匹配/缺失字段容错及不匹配拒绝、commit 前 `.text` 仅临时 partial（不提前 final）、completed-before-commit 拒绝、append 在 updated 前排队、commit/finish 恰好一次、committed/item.created 处理、`text+stash` 不累加预览、唯一 completed（空/空白不成功）与 `session.finished` 后最终回调顺序、缓冲上限/空音频/非法 PCM/发送后追加/取消/关闭/断开/接收发送错误/重复完成/迟到预览/跨代次隔离、单活动识别约束；V03 `AsrSession` 队列 overload、`final_timeout_ms` 超时取消关闭、仅调用时凭据透传不落请求/结果/诊断且 `_Recognition` repr/队列等待/取消/终止不泄露；探针离线正常 24k→16k 低通/长度校验/送音字节与真实节奏/poll/时序区分/CER=0/唯一终态/清理，文本不匹配链路成功文本不吻合，commit 前 partial 场景、仅 partial/空与空白 final/无 finish/超时/错误/断开/迟到事件均不成功且脱敏，凭据/标识/路径/非样本中文/过长转写报告脱敏但保留数值 CER，单次有界读取与固定 live SHA256 白名单（无自定义参数、公开常量改写不可绕过，mock 私有校验路径）、mock 环境凭据注入/缺失/新行/连接失败无重试且联网前拒绝未授权输入，默认离线 CLI 不读凭据/不联网，输出报告冲突/软链/独占锁/并发/异常清理与 CLI 不回显参数值。
 - V06 macOS 原生离线输出与无声双向：`test_native_audio.py` 覆盖真实编译 Swift helper 的 `AVAudioEngine` offline manual rendering / 原生 PCM 非静音波形误差与原生统计、顺序分块/1 字节任意碎片/非整 tick 末块（250 帧=240 源帧 + 10 源帧 + 230 欠载填充，渲染时钟 20 ms vs 回执位置 10.417 ms）、超过 `max_render_frames` 的 advance 原子分块、`max_advance_ms` 超限前拒绝不分配大缓冲与正常 72000 帧大 advance（65536+6464 分块）、`manualRenderingSampleTime` 前后位置/增量/连续性与累计帧校验（正常/欠载/暂停/打断换代/双向场景，无硬件时钟字段，假 helper 不连续 time 明确 `native_sample_time_mismatch` 失败清理）、暂停/恢复原生静音不消费源帧与恢复连续、flush/打断换轮无旧音频残留与迟到旧 transport 事件隔离、队列字节/块数超限与 `PlaybackEngine` failed 收据、缺失 helper/非 macOS 显式不可用无回退、假 helper init/render 失败/意外退出/非法 JSON/错误 requestId/错误帧数/静音伪造/超时终止/清理指标、init 成功后停读大报文（65536 帧）受控超时含线程时间兜底且源帧不误记、停读 helper 有界关闭回收、多轮 helper 生命周期、默认 `DeterministicSilentSink` 路径不变；显式只读 24k WAV 校验/非整 tick 250 帧只读不改/非法格式在 helper 之前拒绝；双向静音场景验证静音/短噪声不打断、确认起说一次匹配代次打断、口型清零与 reset、新播放恢复完成、旧绑定 `stale_binding`/旧 transport 3 个迟到事件丢弃、脚本 ASR final 仅留 V03 结果；demo CLI 默认合成/`--input-wav`/非法 WAV/缺失 helper 显式失败与输出脱敏。
-- 文档样例：从 README 提取 V01 固定分段、V02 增量与 V03 边输入边送/打断三个离线代码块实际执行并校验完成、步数与清理；V04 离线 CLI/API 场景由 `test_tts_probe.py` 覆盖；V05 离线 CLI/API 场景由 `test_asr_probe.py` 覆盖；V06 命令行/原生场景由 `test_native_audio.py` 覆盖；原演示与 `demo_incremental.py`、`demo_voice_input.py` 均离线运行通过。
+- V07 回声抑制与双讲打断：`test_echo_canceller.py` 覆盖默认关/显式开/关闭释放、帧长与类型拒绝、缺参考旁路与计数、固定帧时钟、重置/换代/旧代次无害拒绝/保留回声路径、单步撤销、因果前缀不变性；`test_echo_eval.py` 覆盖独立宽带合成信号非纯音、因果分数延迟/增益/多径/有界通道、5 组非整帧延迟/不同增益/含噪/多径回声单独 ERLE 与零误触发/未处理基线误触发、5 组双讲确认延迟/近端相关与能量保留/冻结、近端单独保留、短噪声拒绝、确定性前置静音+有色类语音/音量变化回归、口径字段与只读合成 WAV 哈希不变；`test_echo_scene.py` 覆盖 V06 observer 实际完整渲染块（欠载/暂停静音）、回调失败显式清理、默认 `rendered_observer=None` 不构造/收集块 PCM、V06 原生无声四阶段（回声单独+短噪声+暂停/欠载、双讲打断一次、换代恢复+旧尾音/旧绑定/旧 transport 迟到、全零参考近端单独打断）、原生不可用显式失败、CLI 默认合成 JSON/只读合成 WAV/非法 WAV/缺失 helper 返回码与脱敏；本机 `.build_v06/v07-checked-wav/` 两份 gitignored 开发回归材料存在时额外只读复验 `--input-wav --json` 返回 0 且哈希不变（不存在时明确 skip，不作为干净环境通过依据）；V06 既有 18 项原生与全部 V01–V06 回归保持通过。
+- 文档样例：从 README 提取 V01 固定分段、V02 增量与 V03 边输入边送/打断三个离线代码块实际执行并校验完成、步数与清理；V04 离线 CLI/API 场景由 `test_tts_probe.py` 覆盖；V05 离线 CLI/API 场景由 `test_asr_probe.py` 覆盖；V06 命令行/原生场景由 `test_native_audio.py` 覆盖；V07 由 `test_echo_*` 与 `demo_v07_echo_barge.py` 覆盖；原演示与 `demo_incremental.py`、`demo_voice_input.py` 均离线运行通过。
 
-## 13. 局限与未验证项
+## 14. 局限与未验证项
 
 - **自动测试不联网；真实服务结论仅一次 V04 独立实测**：所有自动协议/PCM/增量顺序测试仍使用伪 WebSocket 与模拟事件，`StdlibWebSocket.connect` 的 DNS/TLS/HTTP Upgrade/真实网络收发不纳入自动回归。V04 在 2026-12-16 macOS arm64 的单次独立 `--live` 实测已走通 WSS 鉴权、`session.updated`、两段串行 commit、11 个 PCM delta/2 次 `response.done`/1 次 `session.finished`、正常关闭与 WAV/回执/口型校验（脱敏摘要见第 9 节）。除此单次样本外，其他网络/代理环境、重复性/稳定性、真实服务字段省略/顺序差异、限流/错误码/鉴权失败、V02 增量其他时序与 `session.finish` 其他行为未验证；`?model=...` 查询串按任务给定地址固定，尚未对真实端点抓包核对。
 - **无真实播音**：`DeterministicSilentSink` 是虚拟时钟，不打开声卡、不产生声音；没有真实设备时钟、缓冲水位、蓝牙/拔出/睡眠恢复、降噪或自动播音路径。
@@ -815,4 +869,5 @@ python3 spikes/voice/demo_v06_native_audio.py --input-wav <24k单声道PCM16LE W
 - **V04 真实 `--live` 仅有一次独立实测（2026-12-16 macOS arm64，单次样本）**：已记录于第 9 节脱敏摘要；自动测试仍只以离线伪 WebSocket 与 mock 连接失败覆盖流程/脱敏/清理，不联网。单次样本不能视作稳定性能或重复性证明；未验证其他网络/代理环境、限流/错误码/鉴权失败/中断取消、真实服务压力、并发提交及主观听感/自然度（本次为网络接收指标与虚拟时钟，不是声卡输出；未自动播音、无听感结论）。V04 真实墙钟总时限默认 45s、连接调用受剩余时间截断，但底层 socket/TLS/发送调用仍受操作系统/网络阻塞边界影响；第一段音频只在 `session.updated` 后提交、第二段只在首个有效 PCM 后追加并由现有适配器串行 commit，因此不代表并发提交或最低延迟；离线质量阈值只针对合成数据基本验收，不是听感/自然度评估。报告为脱敏诊断，不含原始上游内容；失败/超时报告可能只含摘要与协议白名单观察，不能替代完整协议抓包（且本工具禁止导出原始包）。输出目录安全拒绝/独占锁防止并发覆盖与历史删除；锁文件若因异常终止残留需人工确认无运行后清理（工具不会删除非本次创建的锁或旧证据）。
 - **V05 真实 `--live` 未打通（2026-12-16 北京实连握手 401）**：两份 V05 北京实连尝试均在连接期失败，零音频上传；独立 CLI 对北京同一端点的握手校验证实 HTTP 401 `InvalidApiKey`。真实鉴权成功后的 WSS/流式协议回显与缺失字段、`input_audio_buffer.committed`/`conversation.item.created` 出现与顺序、`text+stash` 真实预览节奏、`.completed`/`session.finished` 顺序、`session.finish` 实际触发时机、真实转写文本/CER、首 partial/末块到 final 延迟、限流/取消/断连/重连/稳定性及后台策略均未验证；自动测试仅以伪 WebSocket、假握手 socket、合成音频与 mock 环境/连接覆盖，不联网不接触真实凭据，不将离线/模拟结果当作真实服务结论。V05 live 上传仅允许固定两份已知 V04 合成样本 SHA256（字面量校验，无 `allowed_hashes` 等公开定制入口，测试不能以自定义白名单变成实发绕过），单次有界读取并在联网前拒绝未知文件；固定北京域名，不自动切换 workspace 域名/模型/服务/重试；`session.created` 默认字段及 `session.updated` 缺失可选字段按存在情况兼容，但已出现配置不匹配即失败；适配器同一时间只支持一个活动识别，与 `AsrSession` 组合使用 `max_active_recognitions=1`（探针为 1/0）；Manual 模式 `.text` 在 commit 前到达仅作为临时 partial，不提前 final，空白 `.completed` 不成功；禁止凭 partial/空白/错误/超时/不完整伪造成功；`reference_text` 仅本地对照不作为提示词；报告脱敏不含凭据/路径/ID/原始包/错误文本/partial 文本，且不受控/凭据/标识/过长转写只以受限合成中文词表回显，其余 `[redacted]` 并保留数值 CER；`_Recognition.transport_credential` 不参与 repr 且启动/队列终止清空；失败握手只保留结构化合法状态码与安全分类、默认隐藏原始异常，首因主错误不合成未达阶段级联故障，区分从未建连与建连后未清理；输出目录独占锁 `.asr_probe.lock` 防覆盖，异常终止残留锁需人工确认无运行后清理；离线内置合成样本与 live 白名单相互独立，不能把离线通过视为真实服务验收。
 - **V06 原生离线渲染不等同真实声卡/双工**：V06 通过本地编译 Swift helper 调用 `AVAudioEngine.enableManualRenderingMode(.offline)` 实际离线渲染 PCM（无硬件 I/O、不联网、无第三方依赖）；已验证原生返回 PCM 与提交输入的波形误差（真实 helper 0 LSB；本地 Codex 独立复验两份 V04 WAV 亦为 0 LSB、76800/80640 帧、哈希未变）、非静音原生统计、`manualRenderingSampleTime` 前后位置连续且增量与累计源+填充帧一致（无硬件时钟）、累计渲染时钟含欠载/暂停静音而每播放代次源帧只计实际消费、任意碎片与非整 tick 末块、暂停/恢复/flush/打断换轮/迟到事件隔离、非阻塞写入/读取统一单调截止时间与有界关闭/失败回收、超限与失败清理，以及无声双向 V03 输入+能量 VAD+显式绑定打断+脚本 ASR。**未验证**：真实声卡/扬声器/麦克风播音、真实设备硬件时钟/缓冲/延迟/时钟漂移/热插拔/系统中断与路由变化、真实全双工设备、声学回声消除（AEC）、真实语音/ASR 推断、主观听感；`pause()` 仅为 sink 层模拟输出中断并渲染原生静音；原生 helper 二进制和缓存位于 gitignored `.build_v06/` 不提交，需本机 Swift 工具链运行 `build_native_audio.py`，未构建时 demo 明确 `native_unavailable` 失败且原生测试明确 skip（不能算原生通过）；仅在当前 macOS arm64 / Swift 6.3.3 / 本机 AVFoundation 实测，未覆盖其他系统版本、Intel、转译、长期并发压力、真实设备格式/采样率或低延迟实时回调；helper 每 10 ms tick 一次 JSON-lines IPC，单次 `advance` 受 `max_advance_ms` 默认 60s 限制（分块按需生成静音）；显式 WAV 只读支持 24k 单声道未压缩 PCM16LE、≤8 MiB，不包含真实 V04 探针流程或上传；默认 `DeterministicSilentSink` 与 V01–V05 路径保持不变。
+- **V07 回声抑制原型不等同真实设备 AEC**：`DuplexEchoSuppressor` 是离线纯 Python 10 ms 帧因果线性回声估计/抑制 + 迟滞双讲冻结原型，只在确定性合成独立宽带/有色类语音、前置静音、有限噪声、非整样本延迟、不同增益、轻度多径、V06 离线原生渲染参考及两份 gitignored 开发回归 WAV 材料上验证；不验证真实声卡/麦克风/扬声器/硬件时钟、非线性/削波/强混响、>52 ms 回声路径、非 16 kHz/多声道、真实声学移动/变化房间、强背景音乐、双讲与参考同时从零起声或极低电平近端在跳变门限下的强保护、真实设备延迟与实时性能（不是低延迟实时实现）、真实 ASR/AEC 对照；`reference_pcm=None`/错位时明确旁路且无法消回声；`preserve_echo_path=True` 仅复用有界已实际渲染的过去参考与已学房间滤波（绝不读取未播队列/未来帧），默认换代清空回声状态；无声场景的脚本 ASR 只验证管线接线，其占位文本不作为识别准确率证据；`--input-wav` 只读 24k mono PCM16LE WAV 由调用方显式提供，两份本地开发回归材料仅为开发回归材料而非独立泛化证明，不假称用户确认/签认；`rendered_observer` 仅在显式提供时收集完整渲染块（默认 `None` 不收集，保持 V06 内存行为），回调只读不可重入；原生场景无硬件 I/O，helper 未构建时显式失败/跳过，不把未构建当作原生通过。
 - **V03 资源与打断边界**：管理器不写日志/磁盘、不读凭据；结果列表与测试模拟器的合成音频/事件仅内存保留（模拟器保留到 `close()`），生产需按回调消费并截断历史；`BargeInController` 默认关闭，必须由外部显式启用并精确绑定唯一 `input_generation` 与 V02 `playback_id`、把对应输入事件只投递给该绑定；不做回声消除、半双工或声卡延迟建模，未验证真实设备上的打断观感。

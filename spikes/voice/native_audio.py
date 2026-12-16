@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import base64
 from collections import deque
+from dataclasses import dataclass
 import json
 import math
 import os
@@ -37,7 +38,7 @@ import struct
 import subprocess
 import sys
 import time
-from typing import Deque, Dict, List, Optional, Tuple
+from typing import Callable, Deque, Dict, List, Optional, Tuple
 
 from voice_engine import (
     AudioOutput,
@@ -109,6 +110,28 @@ def _max_abs_pcm_error(expected: bytes, rendered: bytes) -> int:
     expected_samples = struct.unpack("<%dh" % frames, expected)
     rendered_samples = struct.unpack("<%dh" % frames, rendered)
     return max(abs(a - b) for a, b in zip(expected_samples, rendered_samples))
+
+
+@dataclass(frozen=True)
+class NativeRenderedChunk:
+    """One validated actual native-rendered chunk (source + silence fill).
+
+    Emitted through the optional ``rendered_observer`` after the native
+    renderOffline call and waveform/sample-time validation succeeded. ``pcm``
+    is the complete rendered PCM16LE block including underrun/pause silence,
+    aligned to ``sample_time_before``..``sample_time_after``. It is never
+    built from queued/unplayed source audio. The value is read-only for the
+    observer; callbacks must be synchronous/read-only and must not re-enter
+    the sink (no enqueue/advance/pause/resume/flush/close from the callback).
+    """
+
+    pcm: bytes
+    frames: int
+    sample_time_before: int
+    sample_time_after: int
+    source_frames: int
+    playback_id: Optional[int]
+    seq: Optional[int]
 
 
 class _NativeRendererBridge:
@@ -531,6 +554,12 @@ class MacOSNativeAudioOutput(AudioOutput):
     ``NativeAudioUnavailableError``; runtime helper failures raise
     ``NativeAudioError`` and never fall back to ``DeterministicSilentSink``.
     No audio hardware device is opened.
+
+    Optional ``rendered_observer`` is a synchronous read-only callback that
+    receives each validated full rendered chunk; it must not call sink methods
+    or re-enter the sink. When it is ``None`` (the default), complete per-chunk
+    rendered PCM is not collected at all, preserving the original V06 memory
+    behavior (long advances never retain all fill silence in memory).
     """
 
     def __init__(
@@ -544,6 +573,7 @@ class MacOSNativeAudioOutput(AudioOutput):
         max_advance_ms: int = DEFAULT_MAX_ADVANCE_MS,
         helper_timeout_seconds: float = DEFAULT_HELPER_TIMEOUT_SECONDS,
         waveform_tolerance_lsb: int = DEFAULT_WAVEFORM_TOLERANCE_LSB,
+        rendered_observer: Optional[Callable[[NativeRenderedChunk], None]] = None,
     ) -> None:
         if pcm_format is not None and not isinstance(pcm_format, PcmFormat):
             raise TypeError("pcm_format must be a PcmFormat or None")
@@ -568,12 +598,15 @@ class MacOSNativeAudioOutput(AudioOutput):
             raise ValueError("helper_timeout_seconds must be positive finite")
         if not math.isfinite(float(helper_timeout_seconds)) or helper_timeout_seconds <= 0:
             raise ValueError("helper_timeout_seconds must be positive finite")
+        if rendered_observer is not None and not callable(rendered_observer):
+            raise TypeError("rendered_observer must be callable or None")
 
         self._max_buffered_bytes = max_buffered_bytes
+        self._waveform_tolerance_lsb = waveform_tolerance_lsb
+        self._rendered_observer = rendered_observer
         self._max_pending_chunks = max_pending_chunks
         self._max_render_frames = max_render_frames
         self._max_advance_ms = max_advance_ms
-        self._waveform_tolerance_lsb = waveform_tolerance_lsb
         helper = Path(helper_path) if helper_path is not None else DEFAULT_HELPER_PATH
         self._queue: Deque[_QueuedChunk] = deque()
         self._queued_bytes = 0
@@ -711,6 +744,21 @@ class MacOSNativeAudioOutput(AudioOutput):
             del self._queue[1]
             self._queued_chunks -= 1
 
+    def _emit_rendered_chunks(
+        self, chunks: List[NativeRenderedChunk]
+    ) -> None:
+        observer = self._rendered_observer
+        if observer is None:
+            return
+        try:
+            for chunk in chunks:
+                observer(chunk)
+        except Exception:
+            raise self._fail_native(
+                "native_render_observer_failed",
+                "native rendered chunk observer failed",
+            ) from None
+
     # ------------------------------------------------------------------ AudioOutput API
     def enqueue(self, playback_id: int, seq: int, pcm: bytes) -> None:
         self._ensure_usable()
@@ -778,6 +826,9 @@ class MacOSNativeAudioOutput(AudioOutput):
         local_native_calls = 0
         local_last_before: Optional[int] = None
         local_last_after: Optional[int] = None
+        local_rendered_chunks: Optional[List[NativeRenderedChunk]] = (
+            [] if self._rendered_observer is not None else None
+        )
         try:
             while offset_frames < requested_frames:
                 chunk_frames = min(
@@ -889,6 +940,26 @@ class MacOSNativeAudioOutput(AudioOutput):
                         "native_sample_time_mismatch",
                         "native manual rendering sample time mismatch",
                     )
+                if local_rendered_chunks is not None:
+                    local_rendered_chunks.append(
+                        NativeRenderedChunk(
+                            pcm=rendered_pcm,
+                            frames=chunk_frames,
+                            sample_time_before=sample_before,
+                            sample_time_after=sample_after,
+                            source_frames=source_in_chunk,
+                            playback_id=(
+                                head.playback_id
+                                if source_in_chunk > 0 and head is not None
+                                else None
+                            ),
+                            seq=(
+                                head.seq
+                                if source_in_chunk > 0 and head is not None
+                                else None
+                            ),
+                        )
+                    )
                 if source_in_chunk > 0:
                     rendered_source_parts.append(
                         rendered_pcm[: source_in_chunk * frame_size]
@@ -921,6 +992,8 @@ class MacOSNativeAudioOutput(AudioOutput):
         self._native_sample_time_last_after = local_last_after
         self._native_sample_time_tick_start = start_rendered_frames
         self._native_sample_time_tick_end = self._rendered_frames_total
+        if local_rendered_chunks is not None:
+            self._emit_rendered_chunks(local_rendered_chunks)
         if self._paused:
             self._paused_silence_frames_total += requested_frames
             return []
