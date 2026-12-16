@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from . import progress_event as event
 from .episode import Roles, Transfer
-from .relation_review import sayings, Handoff
+from .relation_review import sayings, Handoff, Relative
 from .expression import discourse
 from .lexical import words
 from .meaning import _FRAME, reference, present_feeling
@@ -57,6 +57,7 @@ class TurnSources:
     roles: Roles
     citations: tuple = ()
     transfers: tuple = ()
+    relatives: tuple = ()
 
     @classmethod
     def build(cls, text, archive, *, negative, conditional, question, repair):
@@ -94,7 +95,7 @@ class TurnSources:
         for i, item in enumerate(archive.get('memory', ())):
             collect('memory', i, item['content'])
         return cls(reference(archive, text), tuple(sources), Roles.derive(sources), tuple(sayings(text)),
-                   tuple(Handoff.derive(sources)))
+                   tuple(Handoff.derive(sources)), tuple(Relative.derive(sources)))
 
     def hints(self):
         # No quotes, source identifiers or free-form instructions cross
@@ -128,7 +129,12 @@ class TurnSources:
         links = []
         for premise in premises:
             if '你' in premise and premise.startswith(('你', *event.DAYS)):
-                links.append(self.bind(premise))
+                bound = self.bind(premise)
+                if not bound and not self.roles.corrected and len(premises) == 1:
+                    matches = [item for item in self.relatives if item.bind(premise)]
+                    if len(matches) == 1 and matches[0].bind(premise) == 'full':
+                        bound = matches[0].origin
+                links.append(bound)
             elif stimulus := self.roles.stimulus(premise):
                 links.append(stimulus)
             else:

@@ -4,12 +4,13 @@ A term may be available as text, attributed to a speaker, or predicated of
 an event. These are different obligations even for the same character span.
 """
 from dataclasses import dataclass
+import re
 
 from .lexical import words
-from .progress_event import DAYS, INTENT, UNCERTAIN
+from .progress_event import DAYS, INTENT, UNCERTAIN, CLASSIFIER
 from .expression import discourse
 from .episode import Transfer
-from .response_units import _clauses, Exchange, reading_object
+from .response_units import _clauses, Exchange, Experience, reading_object
 from .meaning import _FRAME
 from .speech import outside_quotes
 from .utterance import Projection
@@ -63,7 +64,7 @@ class Relations:
                                         for r in turn['entries'] if r['role'] == 'user'))
         thin = '你' in text and any(r['role'] == 'assistant' and (_ACK.fullmatch(r['text'])
                    or _UNCERTAIN.fullmatch(r['text'].removeprefix('我').rstrip('。'))) for r in recent)
-        if not (thin or transfers or distributed or restrictions or sources or temporal
+        if not (has_recipient(text) or thin or transfers or distributed or restrictions or sources or temporal
                 or report or addressed or ('我' in text and '知道' in text)
                 or any(r['role'] == 'user' and '你说的' in r['text'] for r in rows)):
             return
@@ -112,6 +113,10 @@ class Relations:
     def check(self, result, independent=None):
         from .sharing_review import SharingReview, _QUALIFIER
         for line in discourse(result.text):
+            # Unstructured answers can also presuppose the delivery
+            # of something only requested, intended or asked about.
+            if has_recipient(self.current) and relative_claim(line, self.current):
+                return Projection('我不确定。', result.spoken)
             for event in self.transfers:
                 if event.actor != '我' and '你' + event.fronted()[1:] in outside_quotes(line):
                     return Projection('我不确定。', result.spoken)
@@ -216,7 +221,7 @@ def sayings(text):
                 continue
             focus = words(context[0])
             if (len(focus) < 4 or focus[-3][0] != '是'
-                    or any(t in ('我','你','他','她') for t,_ in focus[:-2])):
+                    or any(t in ('我', '你','他','她') for t,_ in focus[:-2])):
                 continue
             # Re-segment the identified subject under the report verb.
             # This can only nominate a speaker, never prove the content.
@@ -453,7 +458,7 @@ class Handoff:
                 if not c.startswith('我'):
                     continue
                 left, give, right = c.partition('给')
-                if not give or right[:1] not in ('他','她'):
+                if not give or right[:1] not in ('他', '她'):
                     continue
                 if len(right) == 1:
                     action, aspect, amount = left.partition('了')
@@ -537,3 +542,121 @@ def lost_scope(line, restrictions):
             if act.endswith(action) and len(act) > len(action):
                 return True
     return False
+
+
+@dataclass(frozen=True)
+class Relative:
+    """Argument continuity between an event and a relative clause.
+
+    Separate the object of a current feeling from the feeling itself.
+    A speaker's interpretation of an iterative as a surplus is a weaker
+    link than identity. It may identify the issue, not establish quantity.
+    """
+    origin: object
+    actor: str
+    modifier: str
+    action: str
+    patient: str
+    adjunct: str
+    antecedent: object = None
+
+    @classmethod
+    def derive(cls, sources):
+        previous = None
+        for s in sources:
+            if s.origin != 'current':
+                continue
+            # A different governor in an earlier clause may lower
+            # the proof to a topic. It never certifies a new event.
+            if set(s.limits) - {'涉及他人', '否定'} or _FRAME.search(s.text):
+                previous = None
+                continue
+            parts = tuple(_clauses(s.text.rstrip('。！!')))
+            c = parts[-1]
+            before, aspect, obj = c.partition('了')
+            if '的' in obj or not obj.isalpha():
+                previous = s if len(parts) == 1 else None
+                continue
+            # The subject must be explicit on this predicate. The
+            # previous sentence may locate it but cannot supply its act.
+            if (aspect and before.startswith(('我', '她', '他')) and len(obj) >= 2
+                    and '了' not in obj
+                    and (len(parts) == 1 or before[0] in ('他', '她'))):
+                subject = before[0]
+                ant = previous if subject != '我' else None
+                if subject == '我' or (ant and subject in ant.text and ant.text.count(subject) == 1):
+                    tokens = words(c)
+                    predicate = next((w for w,t in reversed(tokens) if t == b'Verb'), '')
+                    if predicate and before.endswith(predicate):
+                        rest = before[1:-len(predicate)]
+                        modifier = rest[:1] if rest.startswith(('又', '多')) else ''
+                        adjunct = rest[len(modifier):]
+                        if adjunct in ('', '跟我', '向我') and not UNCERTAIN.search(rest):
+                            yield cls(s, subject, modifier, predicate, obj, adjunct, ant)
+            previous = s if len(parts) == 1 else None
+
+    def bind(self, topic):
+        # Keep the entire classifier and patient. Neither a common noun
+        # suffix nor a shared recipient is proof of object identity.
+        action, rel, obj = topic.rpartition('的')
+        if not rel or not obj.startswith(('这', '那')) or not action.endswith(self.action):
+            return
+        if not obj[1:] or obj[1:] != self.patient.removeprefix('一'):
+            return
+        if obj[1].isnumeric() or len(obj) < 3:
+            return
+        agent = action[:-len(self.action)]
+        if self.adjunct:
+            agent = agent.removesuffix(self.adjunct.replace('我', '你'))
+        scope = agent[-1:] if agent.endswith(('又', '多')) else ''
+        if scope:
+            agent = agent[:-1]
+        if scope != self.modifier and (self.modifier, scope) != ('又', '多'):
+            return
+        if self.actor == '我':
+            if agent != '你':
+                return
+        elif agent != self.actor:
+            # A resumed name inside a possessive is only a candidate.
+            # Never deliver it as an identified agent.
+            if (not agent.startswith(('那', '这')) or len(agent) < 2
+                    or not self.antecedent.text.startswith(agent)):
+                return
+            return 'topic'
+        return ('full' if scope == self.modifier and not self.adjunct
+                and self.actor == '我' and not self.origin.limits
+                and re.fullmatch(CLASSIFIER, obj[1]) else 'topic')
+
+
+def has_recipient(text):
+    return ('他' in text or '她' in text) and ('跟我' in text or '向我' in text)
+
+
+def relative_claim(line, current):
+    if outside_quotes(line) != line or not line.endswith('。'):
+        return False
+    parts = tuple(_clauses(line[:-1]))
+    if len(parts) != 2:
+        return False
+    topic, body = parts
+    actor, _, patient = topic.rpartition('的')
+    # A third-party name or pronoun remains unproved even for a
+    # plausible match. Never treat topical continuity as ownership.
+    state = Experience.resolve(body)
+    return (actor.startswith(('这', '那', '他', '她')) and patient.startswith(('这', '那'))
+            and len(patient) >= 3 and patient[1:] in current and state and state.closed())
+
+
+def relative_reaction(line, events):
+    if not events or not line.endswith('。') or outside_quotes(line) != line:
+        return
+    parts = tuple(_clauses(line[:-1]))
+    if len(parts) != 2:
+        return
+    topic, reaction = parts
+    state = Experience.resolve(reaction)
+    if not state or not state.closed() or state.beneficiary:
+        return
+    proofs = [proof for event in events if (proof := event.bind(topic))]
+    if len(proofs) == 1:
+        return line if proofs[0] == 'full' else reaction + '。'

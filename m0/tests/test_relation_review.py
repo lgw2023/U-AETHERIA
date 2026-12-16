@@ -137,3 +137,48 @@ class RelationReviewTests(unittest.TestCase):
         q = '今天我回来了。她给书起名叫“水下的星星”。'
         for tail in ('才怪。','这是反话。','我收回。'):
             self.assertNotIn(line, deliver(q,packet(line,tail)))
+
+
+class RelativeTests(unittest.TestCase):
+    def test_known_actor_and_classified_object_in_an_emotional_response(self):
+        q='我今天在店里。那位客人等他的朋友。他又跟我要了张地图。'
+        first='那位客人多要的那张地图，我听着心里发紧。'
+        self.assertEqual(deliver(q, packet(first)), '我听着心里发紧。')
+        for replacement in ('她又跟我要了张地图', '他跟我要了张地图', '他没跟我要地图',
+                            '他又跟我要了两张地图','他又跟我借了张地图','他又跟我要了张邮票',
+                            '他又跟她要了张地图','他又跟我要了一百张地图'):
+            self.assertNotIn('我听着心里发紧', deliver(q.replace('他又跟我要了张地图',replacement), packet(first)))
+        self.assertNotIn('发紧', deliver(q, packet(first, '我收回。')))
+        from dataclasses import replace
+        from aetheria_m0.relation_review import Relative
+        *lead, act = plan_review(q, {}).sources.sources
+        query = replace(act, limits=act.limits + ('疑问',))
+        self.assertFalse(list(Relative.derive([*lead, query])))
+
+    def test_prospective_or_queried_request_cannot_become_past_even_in_plain_speech(self):
+        line = '那位客人多要的那张地图，我听着心里发紧。'
+        for closing in ('他想跟我要张地图。', '他又跟我要了张地图吗？', '他明天向我要张地图。'):
+            q = '我今天在店里。那位客人等他的朋友。' + closing
+            self.assertNotIn('多要的那张地图', deliver(q, line))
+
+    def test_source_argument_must_still_match_when_the_subject_is_dropped(self):
+        q='今天我到了车站。我又买了一本杂志。'
+        first='你又买的那本杂志，我听着有点舍不得。'
+        self.assertEqual(deliver(q, packet(first, '你从小就盼着这一天了。')),first)
+        for other in ('我又卖了一本杂志','哥哥又买了一本杂志','我又买了一本画册','我买了一本杂志'):
+            self.assertNotIn(first,deliver(q.replace('我又买了一本杂志',other),packet(first)))
+
+    def test_only_combine_a_complete_reaction_with_an_independently_supported_tail(self):
+        q='我今天去了山上。那姑娘等她朋友。她又跟我要了双手套。'
+        v='那姑娘多要的那双手套，我听着心里发紧。'
+        for w in ('我有点难过。', '我也很高兴。'):
+            self.assertEqual(deliver(q, packet(v,w)), '我听着心里发紧。'+w)
+        for w in ('我这是反话。', '我收回。','才怪。'):
+            self.assertNotIn('发紧', deliver(q, packet(v,w)))
+
+    def test_unique_argument_required(self):
+        a='那姑娘多要的那双手套，我听着心里发紧。'
+        for prior in ('那姑娘等她朋友。另一位姑娘在门口。','那姑娘等她朋友。她妹妹进门了。',
+                      '那姑娘在等车。','那姑娘等她朋友。小张说'):
+            q='我今天到了。'+prior+'她又跟我要了双手套。'
+            self.assertNotIn('发紧', deliver(q, packet(a)))

@@ -5,7 +5,7 @@ import json
 
 from .authored_basis import Basis
 from .evidence_graph import Evidence
-from .response_units import Exchange, choice_unit, independent_units, reaction_unit
+from .response_units import Exchange, Experience, choice_unit, independent_units, reaction_unit
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
@@ -1095,7 +1095,16 @@ class SharingReview:
         if result.text == '嗯。':
             first = next(discourse(result.spoken), '')
             tail = result.spoken[len(first):]
-            from .relation_review import attention, evaluation, editorial_choice
+            from .relation_review import attention, evaluation, editorial_choice, relative_reaction
+            if (not sources.roles.corrected and first and self._closed_scope(first, tail)
+                    and (feeling := relative_reaction(first, sources.relatives))):
+                # Only an independent reaction can survive a weaker
+                # topical link. Never attach an explanation to a new
+                # object or vouch for another act on that basis.
+                if self._separable(feeling, ''):
+                    if self._independent_tail(tail, sources):
+                        return Projection(feeling + tail, result.spoken)
+                    return Projection(feeling, result.spoken)
             if (first and self._separable(first, '') and not sources.roles.corrected
                     and tuple(discourse(tail)) == (tail,) and (
                         evaluation(tail, sources.sources) or any(t.asks(tail) for t in sources.transfers))):
@@ -1156,6 +1165,24 @@ class SharingReview:
                     return Projection('嗯。', result.spoken)
             prefix += act
         return result
+
+    def _independent_tail(self, line, sources):
+        if not line or tuple(discourse(line)) != (line,):
+            return False
+        # Require a closed experience or an explicit change to a
+        # separately identified object, never an implicit explanation.
+        if quote := _QUOTED.match(line):
+            title = quote[quote.lastindex]
+            if len(title) < 2 or sum(
+                    item[item.lastindex] == title
+                    for s in sources.sources if s.origin in ('current', 'user')
+                    for item in _QUOTED.finditer(s.text)) != 1:
+                return False
+        else:
+            state = Experience.resolve(line[:-1])
+            if not (line.endswith('。') and state and state.closed() and not state.beneficiary):
+                return False
+        return self._project_legacy(line).text == line and self.project(line, sources).text == line
 
     def _bound_acts(self, draft, sources):
         record = fields(draft, {'voice', 'continuation'})
