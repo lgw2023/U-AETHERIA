@@ -5,7 +5,7 @@ import json
 
 from .authored_basis import Basis
 from .evidence_graph import Evidence
-from .response_units import _clauses, Exchange, choice_unit, independent_units, reaction_unit
+from .response_units import Exchange, choice_unit, independent_units, reaction_unit
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
@@ -1029,20 +1029,6 @@ class SharingReview:
         if sources and (result := self._bound_acts(draft, sources)):
             return result
         result = self._project_legacy(draft)
-        if sources and result.spoken and len(result.spoken) <= 300:
-            # Presuppositions inside a question count too. Once a new
-            # participant enters, later anaphora may depend on that act.
-            # A prefix needs an independent reading under the same review.
-            prefix = ''
-            for act in discourse(result.text):
-                if sources.roles.unbound(act):
-                    rest = result.spoken[len(prefix):]
-                    if (prefix and result.spoken.startswith(prefix)
-                            and self._closed_scope(prefix, rest)
-                            and self._project_legacy(prefix).text == prefix):
-                        return Projection(prefix, result.spoken)
-                    return Projection('嗯。', result.spoken)
-                prefix += act
         if not sources or not result.spoken or len(result.spoken) > 300:
             return result
         if ((result.text != '嗯。' and not result.spoken.startswith(result.text)) or self._reversal(result.spoken)
@@ -1068,6 +1054,15 @@ class SharingReview:
         # both fields. No prefix survives a change in governing scope.
         prefix = ''
         for act in discourse(result.text):
+            # A presupposition in a question can introduce a new person.
+            # Re-run the full prefix review so that removing this question
+            # cannot restore an unsupported claim earlier in the answer.
+            if sources.roles.unbound(act):
+                rest = result.spoken[len(prefix):]
+                if (prefix and self._closed_scope(prefix, rest)
+                        and self.project(prefix, sources).text == prefix):
+                    return Projection(prefix, result.spoken)
+                return Projection('嗯。', result.spoken)
             if (prefix and act.startswith('你') and act.endswith('。')
                     and not sources.bind(act[:-1]) and not sources.dependencies(act)
                     and not self._grounded_question(act)):
@@ -1099,23 +1094,34 @@ class SharingReview:
             return None
         if self._reversal(speech) or any(_QUALIFIER.match(a) for a in acts[1:]):
             return Projection('嗯。', speech)
-        if (sources.dependencies(acts[0]) and len(acts) > 1
-                and sources.roles.stimulus(next(_clauses(acts[0][:-1])))
-                and self._closed_scope(acts[0], speech[len(acts[0]):])):
-            legacy = self._project_legacy(draft)
-            if legacy.text == '嗯。':
-                return Projection(acts[0], speech)
         # Never separate a correction, conditional or ironic answer.
-        if not self._separable(speech, ''):
-            return None
         kept = []
         for line in acts:
             links = sources.dependencies(line)
+            if links is not None and not self._separable(line, ''):
+                return None
             if links is None:
                 # Once the draft leaves the verified conjunction, a new
                 # assertion about the listener requires its own witness.
-                if line.startswith('你') and line.endswith('。') and not sources.bind(line[:-1]):
+                if (line.startswith('你') and line.endswith('。') and not sources.bind(line[:-1])
+                        and self._separable(speech, '')):
                     break
+                # If another act has no analysis, it must not vouch for or
+                # invalidate a fully proved prefix. Do not discard additional
+                # material that the ordinary review already established.
+                prefix = ''.join(kept)
+                if prefix and speech.startswith(prefix):
+                    suffix = speech[len(prefix):]
+                    # A final polar question can carry a new, unproved
+                    # presupposition. Test the remaining scope operators
+                    # before detaching it; never deliver the stripped form.
+                    if (suffix == line and line.endswith(('？', '?'))
+                            and self._closed_scope(prefix, line.rstrip('？?吗呢') + '。')
+                            and not self._grounded_question(line)):
+                        return Projection(prefix, speech)
+                    if (self._closed_scope(prefix, suffix)
+                            and self._project_legacy(draft).text == '嗯。'):
+                        return Projection(prefix, speech)
                 return None
             if links:
                 kept.append(line)

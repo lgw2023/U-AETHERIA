@@ -1,8 +1,10 @@
+import sys
 import json
 import unittest
 from aetheria_m0.fact_review import plan_review
 
 
+@unittest.skipUnless(sys.platform == "darwin", "System Chinese segmentation")
 class RoleTests(unittest.TestCase):
     def test_same_result_different_order(self):
         a = '你今天注销了邮箱，我心里沉了一下。'
@@ -38,3 +40,18 @@ class RoleTests(unittest.TestCase):
                                      dict(role='assistant',text='香味躲起来了。')])])
         q='“躲起来”我很喜欢。你说它藏起来了，你真觉得还有味道吗，还是另有所指？我刚才说我闻见了什么？'
         self.assertEqual(plan_review(q,ar).guidance()['targets'],['assistant','user'])
+
+    def test_scope_and_sibling_acts(self):
+        text = '今天我把用了十年的邮箱注销了。'
+        statement = '听到你真的注销了，我心里沉了一下。'
+        p = plan_review(text, {})
+        for tail, want in [('我想知道，你是在点确认前写的吗？', statement),
+                           ('你从小就盼着这件事了。', statement),
+                           ('如果这是真的。', ''), ('我收回。', '')]:
+            for raw in (statement + tail, json.dumps(dict(voice=statement, continuation=tail))):
+                self.assertEqual(p.apply(raw) == statement, bool(want), raw)
+
+    def test_instrument_is_not_a_person(self):
+        from aetheria_m0.episode import references
+        self.assertFalse(list(references('光是窗外的吉他声和你这会儿的高兴。')))
+        self.assertEqual(list(references('你说剩下的他自己写。')), ['他'])

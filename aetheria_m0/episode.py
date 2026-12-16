@@ -8,10 +8,9 @@ from dataclasses import dataclass
 
 from . import progress_event as event
 from .lexical import words
-from .meaning import _FRAME
+from .meaning import _FRAME, _OBSERVATION
 from .speech import outside_quotes
 from .response_units import _clauses, reading_object
-from .meaning import _OBSERVATION
 
 
 def references(line):
@@ -58,7 +57,7 @@ class Occurrence:
                 return
         else:
             action, aspect, patient = predicate.partition('了')
-            if not aspect or '了' in patient:
+            if not aspect or '了' in patient or (action, b'Verb') not in words(text):
                 return
         if len(action) < 2 or not patient:
             return
@@ -77,6 +76,7 @@ class Roles:
     occurrences: tuple
     participants: frozenset
     current: str
+    corrected: bool
 
     @classmethod
     def derive(cls, sources):
@@ -94,10 +94,11 @@ class Roles:
                     facts.append((source, occurrence))
                     break
         return cls(tuple(facts), frozenset(participants),
-                   ''.join(s.text for s in sources if s.origin == 'current'))
+                   ''.join(s.text for s in sources if s.origin == 'current'),
+                   any('更正' in s.limits for s in sources if s.origin == 'current'))
 
     def match(self, shifted):
-        if not self.occurrences:
+        if self.corrected or not self.occurrences:
             return
         target = Occurrence.completed(shifted)
         if not target:
@@ -110,7 +111,7 @@ class Roles:
         """Resolve a dropped patient only inside an affect's stimulus.
         An ambiguous event cannot license the same apparent result.
         """
-        if not self.occurrences:
+        if self.corrected or not self.occurrences:
             return
         frame, actor, event_text = clause.partition('你')
         if not actor or not frame or not event_text.endswith('了'):
