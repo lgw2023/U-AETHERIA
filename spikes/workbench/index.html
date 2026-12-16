@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="U-AETHERIA W01 离线只读开发者工作台：展示四线任务状态、测试结果、资源趋势、日志与失败定位。">
+  <title>W01 开发者工作台 · U-AETHERIA</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="page-width masthead-inner">
+      <div class="brand">
+        <div class="brand-stamp" aria-hidden="true"><span>W01</span></div>
+        <div class="brand-text">
+          <p class="eyebrow">U-AETHERIA · 开发者工作台</p>
+          <h1>四线任务态势台</h1>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="source-pill" id="sourcePill" data-source="synthetic" title="数据来源">
+          <span class="source-pulse" aria-hidden="true"></span>
+          <span id="sourceText">来源：合成样例</span>
+        </div>
+        <button class="btn btn-solid" id="importBtn" type="button">导入本地 JSON</button>
+        <input id="fileInput" type="file" accept=".json,application/json" hidden>
+        <button class="btn btn-outline" id="restoreSampleBtn" type="button">恢复样例</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="status-strip">
+    <div class="page-width strip-inner">
+      <p class="strip-note"><span class="strip-mark">只读</span>离线运行 · 不连接真实服务 · 导入数据仅在内存中校验，不保存、不落盘</p>
+      <p class="strip-meta" id="datasetMeta">—</p>
+    </div>
+  </div>
+
+  <div class="page-width">
+    <div class="alert-banner" id="alertBanner" role="alert" tabindex="-1" hidden>
+      <div class="alert-body">
+        <p class="alert-title" id="alertTitle">导入失败 · 当前数据保持不变</p>
+        <ul class="alert-list" id="alertList"></ul>
+      </div>
+      <button class="btn btn-small btn-solid" id="alertDismiss" type="button">关闭提示</button>
+    </div>
+  </div>
+
+  <main class="page-width" id="main">
+    <noscript><p class="noscript-note">此工作台需要启用本地 JavaScript 才能运行；不会发起任何网络请求。</p></noscript>
+
+    <div class="overview-grid">
+      <section class="panel kpi-panel" aria-labelledby="kpiTitle">
+        <div class="panel-heading">
+          <div>
+            <p class="kicker">01 / 态势总览</p>
+            <h2 id="kpiTitle">四线任务快照</h2>
+          </div>
+          <span class="head-chip">只读</span>
+        </div>
+        <div class="kpi-grid">
+          <article class="kpi-card kpi-total">
+            <p class="kpi-label">任务总数</p>
+            <p class="kpi-value" id="kpiTotal" data-testid="kpi-total">—</p>
+            <p class="kpi-note" id="kpiTotalNote">—</p>
+          </article>
+          <article class="kpi-card kpi-fail">
+            <p class="kpi-label">失败 / 阻塞</p>
+            <p class="kpi-value" id="kpiFail" data-testid="kpi-fail">—</p>
+            <p class="kpi-note" id="kpiFailNote">—</p>
+          </article>
+          <article class="kpi-card kpi-flow">
+            <p class="kpi-label">运行 / 排队</p>
+            <p class="kpi-value" id="kpiFlow" data-testid="kpi-flow">—</p>
+            <p class="kpi-note" id="kpiFlowNote">—</p>
+          </article>
+          <article class="kpi-card kpi-pass">
+            <p class="kpi-label">测试通过率</p>
+            <p class="kpi-value" id="kpiPass" data-testid="kpi-pass">—</p>
+            <p class="kpi-note" id="kpiPassNote">—</p>
+          </article>
+        </div>
+        <p class="kpi-foot">A 线包含 E / M / P / B 归入项；工作台仅展示快照，不改写任务状态或策略判断。</p>
+      </section>
+
+      <section class="panel resource-panel" aria-labelledby="resourceTitle">
+        <div class="panel-heading">
+          <div>
+            <p class="kicker">02 / 资源趋势</p>
+            <h2 id="resourceTitle">CPU 与内存采样</h2>
+          </div>
+          <p class="panel-note" id="resourceWindow">—</p>
+        </div>
+        <div class="resource-charts" id="resourceCharts"></div>
+        <div class="resource-table-wrap" id="resourceTableWrap"></div>
+      </section>
+    </div>
+
+    <section class="panel filter-panel" aria-labelledby="filterTitle">
+      <div class="filter-heading">
+        <div class="filter-title-group">
+          <p class="kicker">筛选 / 定位</p>
+          <h2 id="filterTitle">任务检索</h2>
+        </div>
+        <p class="filter-summary" id="filterSummary" role="status" aria-live="polite">—</p>
+      </div>
+      <div class="filter-controls">
+        <div class="filter-group line-group">
+          <span class="field-label" id="lineFilterLabel">线别</span>
+          <div class="segmented" id="lineTabs" role="group" aria-labelledby="lineFilterLabel">
+            <button class="seg-btn is-active" type="button" data-line="all" aria-pressed="true">全部 <span class="seg-count" data-count-for="all">0</span></button>
+            <button class="seg-btn" type="button" data-line="A" aria-pressed="false">A <span class="seg-count" data-count-for="A">0</span></button>
+            <button class="seg-btn" type="button" data-line="R" aria-pressed="false">R <span class="seg-count" data-count-for="R">0</span></button>
+            <button class="seg-btn" type="button" data-line="H" aria-pressed="false">H <span class="seg-count" data-count-for="H">0</span></button>
+            <button class="seg-btn" type="button" data-line="iOS" aria-pressed="false">iOS <span class="seg-count" data-count-for="iOS">0</span></button>
+          </div>
+          <span class="alias-hint">E / M / P / B 归入 A</span>
+        </div>
+        <div class="filter-group">
+          <label class="field-label" for="statusFilter">状态</label>
+          <select id="statusFilter" class="select-input">
+            <option value="all">全部状态</option>
+            <option value="failed">失败</option>
+            <option value="blocked">阻塞</option>
+            <option value="running">运行中</option>
+            <option value="queued">排队中</option>
+            <option value="passed">通过</option>
+          </select>
+        </div>
+        <div class="filter-group search-group">
+          <label class="field-label" for="searchInput">关键词</label>
+          <input class="text-input" id="searchInput" type="search" placeholder="任务 ID、标题、标签或测试名" maxlength="80" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="btn btn-quiet" id="resetFilters" type="button">重置筛选</button>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <section class="panel tasks-panel" aria-labelledby="tasksTitle">
+        <div class="panel-heading">
+          <div>
+            <p class="kicker">03 / 队列</p>
+            <h2 id="tasksTitle">任务队列</h2>
+          </div>
+          <span class="panel-count" id="taskCount">—</span>
+        </div>
+        <ul class="task-list" id="taskList" aria-label="任务列表"></ul>
+      </section>
+
+      <section class="panel detail-panel" id="detailPanel" aria-labelledby="detailTitle" tabindex="-1">
+        <div class="panel-heading">
+          <div>
+            <p class="kicker">04 / 详情</p>
+            <h2 id="detailTitle">任务详情</h2>
+          </div>
+          <span class="panel-count" id="detailIdBadge">—</span>
+        </div>
+        <div class="detail-body" id="taskDetail"></div>
+      </section>
+
+      <section class="panel logs-panel" aria-labelledby="logsTitle">
+        <div class="panel-heading logs-heading">
+          <div>
+            <p class="kicker">05 / 日志</p>
+            <h2 id="logsTitle">运行日志</h2>
+          </div>
+          <div class="log-controls">
+            <div class="scope-toggle" role="group" aria-label="日志范围">
+              <button class="scope-btn is-active" type="button" data-log-scope="task" aria-pressed="true">当前任务 <span class="scope-count" id="scopeTaskCount">0</span></button>
+              <button class="scope-btn" type="button" data-log-scope="all" aria-pressed="false">筛选范围 <span class="scope-count" id="scopeAllCount">0</span></button>
+            </div>
+            <button class="text-btn" id="clearLocateBtn" type="button" hidden>清除定位</button>
+          </div>
+        </div>
+        <p class="logs-meta" id="logMeta">—</p>
+        <div class="locator-banner" id="locatorBanner" hidden>
+          <span class="locator-tag">已定位</span>
+          <p id="locatorText"></p>
+        </div>
+        <ol class="log-list" id="logList" aria-label="运行日志列表"></ol>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="page-width footer-inner">
+      <p class="footer-note"><span class="footer-label">数据说明</span><span id="datasetNote">—</span></p>
+      <p class="footer-meta" id="footerMeta">W01 本地只读工作台 · 格式 v1.0 · 无远端依赖</p>
+    </div>
+  </footer>
+
+  <div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="data/sample.js"></script>
+  <script src="assets/workbench-core.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

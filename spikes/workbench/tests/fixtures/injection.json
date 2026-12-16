@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "<img src=x onerror=\"window.__w01Xss=1\"> 注入样例",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T06:50:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "<script>window.__w01Xss=2</script> 合成注入测试字段，仅以纯文本展示。"
+  },
+  "tasks": [
+    {
+      "id": "A-INJ-01",
+      "line": "E",
+      "title": "<img src=x onerror=\"window.__w01Xss=3\"> 任务标题",
+      "status": "failed",
+      "updatedAt": "2026-12-16T06:42:00Z",
+      "summary": "<svg onload=\"window.__w01Xss=4\"> 摘要 <b>不应成为标签</b>",
+      "tags": ["<svg/onload=alert(5)>", "<b>标签</b>"],
+      "tests": [
+        {
+          "id": "T-INJ-01",
+          "name": "<b onmouseover=\"window.__w01Xss=7\">测试名</b>",
+          "status": "failed",
+          "durationMs": 12,
+          "summary": "<a href=\"javascript:window.__w01Xss=8\">测试摘要</a>"
+        }
+      ],
+      "failures": [
+        {
+          "id": "F-INJ-01",
+          "testId": "T-INJ-01",
+          "logId": "L-INJ-01",
+          "location": "<img src=x onerror=\"window.__w01Xss=9\">",
+          "reason": "<script>window.__w01Xss=10</script> 失败原因以文本呈现"
+        }
+      ]
+    },
+    {
+      "id": "R-INJ-02",
+      "line": "R",
+      "title": "正常对照任务",
+      "status": "passed",
+      "updatedAt": "2026-12-16T06:43:00Z",
+      "summary": "用于对照合成注入字段不会影响其余数据展示。",
+      "tags": ["对照"],
+      "tests": [
+        {
+          "id": "T-INJ-02",
+          "name": "对照测试",
+          "status": "passed",
+          "durationMs": 8,
+          "summary": "通过。"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-INJ-01",
+      "taskId": "A-INJ-01",
+      "testId": "T-INJ-01",
+      "at": "2026-12-16T06:41:55Z",
+      "level": "error",
+      "message": "<img src=x onerror=\"window.__w01Xss=11\"> <script>window.__w01Xss=12</script> 日志消息",
+      "location": "<img src=x onerror=\"window.__w01Xss=13\">"
+    },
+    {
+      "id": "L-INJ-02",
+      "taskId": "R-INJ-02",
+      "testId": "T-INJ-02",
+      "at": "2026-12-16T06:43:00Z",
+      "level": "info",
+      "message": "普通日志",
+      "location": null
+    }
+  ],
+  "resources": {
+    "samples": [
+      { "at": "2026-12-16T06:40:00Z", "cpuPct": 10, "memoryMB": 512 },
+      { "at": "2026-12-16T06:50:00Z", "cpuPct": 20, "memoryMB": 768 }
+    ]
+  }
+}

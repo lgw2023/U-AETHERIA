@@ -1,0 +1,130 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "W01 脱敏回执格式样例",
+    "source": "redacted-local",
+    "generatedAt": "2026-12-16T07:10:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "本地脱敏回执的格式示例：内容均为合成替换值，不含真实路径、账号、日志或桌面信息。"
+  },
+  "tasks": [
+    {
+      "id": "A-E-R1",
+      "line": "E",
+      "title": "回声采样回归（脱敏回执示例）",
+      "status": "failed",
+      "updatedAt": "2026-12-16T07:04:00Z",
+      "summary": "脱敏回执示例中的失败任务，用于验证本地导入与失败日志定位。",
+      "tags": ["回执示例", "E→A"],
+      "tests": [
+        {
+          "id": "T-R1-01",
+          "name": "回声边界采样",
+          "status": "failed",
+          "durationMs": 318,
+          "summary": "边界样本与脱敏基线不一致。"
+        },
+        {
+          "id": "T-R1-02",
+          "name": "空样本兜底",
+          "status": "passed",
+          "durationMs": 52,
+          "summary": "空样本返回安全默认值。"
+        }
+      ],
+      "failures": [
+        {
+          "id": "F-R1-01",
+          "testId": "T-R1-01",
+          "logId": "L-R1-02",
+          "location": "redacted/echo/check.ts:21:9",
+          "reason": "脱敏边界样本期望值不匹配。"
+        }
+      ]
+    },
+    {
+      "id": "R-R2",
+      "line": "R",
+      "title": "材质预览缓存（脱敏回执示例）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T07:02:00Z",
+      "summary": "合成替换值展示 R 线通过状态。",
+      "tags": ["回执示例"],
+      "tests": [
+        {
+          "id": "T-R2-01",
+          "name": "缓存命中校验",
+          "status": "passed",
+          "durationMs": 77,
+          "summary": "两次请求返回一致。"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "iOS-R3",
+      "line": "iOS",
+      "title": "窄屏详情回归（脱敏回执示例）",
+      "status": "running",
+      "updatedAt": "2026-12-16T07:08:00Z",
+      "summary": "合成替换值展示 iOS 线运行中状态。",
+      "tags": ["回执示例"],
+      "tests": [
+        {
+          "id": "T-R3-01",
+          "name": "窄屏布局检查",
+          "status": "running",
+          "durationMs": 0,
+          "summary": "正在核对合成截图的段落换行。"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-R2-01",
+      "taskId": "R-R2",
+      "testId": "T-R2-01",
+      "at": "2026-12-16T07:01:40Z",
+      "level": "info",
+      "message": "脱敏回执：缓存命中 2/2。",
+      "location": "redacted/material/check.ts:14:3"
+    },
+    {
+      "id": "L-R3-01",
+      "taskId": "iOS-R3",
+      "testId": "T-R3-01",
+      "at": "2026-12-16T07:07:30Z",
+      "level": "info",
+      "message": "脱敏回执：窄屏布局检查进行中。",
+      "location": "redacted/ios/layout.ts:8:3"
+    },
+    {
+      "id": "L-R1-01",
+      "taskId": "A-E-R1",
+      "testId": "T-R1-02",
+      "at": "2026-12-16T07:03:10Z",
+      "level": "info",
+      "message": "脱敏回执：开始回声边界采样。",
+      "location": "redacted/echo/check.ts:9:5"
+    },
+    {
+      "id": "L-R1-02",
+      "taskId": "A-E-R1",
+      "testId": "T-R1-01",
+      "at": "2026-12-16T07:03:58Z",
+      "level": "error",
+      "message": "脱敏回执：边界样本断言失败。",
+      "location": "redacted/echo/check.ts:21:9"
+    }
+  ],
+  "resources": {
+    "samples": [
+      { "at": "2026-12-16T06:55:00Z", "cpuPct": 34.0, "memoryMB": 1420 },
+      { "at": "2026-12-16T07:00:00Z", "cpuPct": 41.5, "memoryMB": 1496 },
+      { "at": "2026-12-16T07:05:00Z", "cpuPct": 58.2, "memoryMB": 1604 },
+      { "at": "2026-12-16T07:10:00Z", "cpuPct": 44.8, "memoryMB": 1532 }
+    ]
+  }
+}
