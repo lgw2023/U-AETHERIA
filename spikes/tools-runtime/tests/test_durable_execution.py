@@ -15,6 +15,7 @@ if str(TESTS_DIR) not in sys.path:
 
 from durable_test_support import (  # noqa: E402
     AUTH,
+    ControlledRuntimeClock,
     append_count,
     async_call,
     count_lines,
@@ -151,18 +152,27 @@ class DurableExecutionTests(unittest.TestCase):
 
     def test_timeout_and_cancel_summaries_preserve_side_effect_ambiguity(self) -> None:
         side_effects = 0
+        started = threading.Event()
 
         def handler(arguments: dict[str, Any], context: Any) -> Any:
             nonlocal side_effects
             side_effects += 1
             if arguments["value"] == 1:
+                started.set()
                 context.cancellation.wait(1.0)
             return {"committed": True}
 
         runtime1 = self._runtime()
         start_plugin(runtime1, make_spec(handler=handler))
         timeout_req = ToolRequest("req-timeout", "demo.count", {"value": 1})
-        timed_out = runtime1.invoke(timeout_req, AUTH, timeout_s=0.03)
+        with ControlledRuntimeClock() as clock:
+            thread, box = async_call(
+                lambda: runtime1.invoke(timeout_req, AUTH, timeout_s=0.03)
+            )
+            self.assertTrue(started.wait(2.0))
+            self.assertEqual(side_effects, 1)
+            clock.release()
+            timed_out = join_call(self, thread, box)
         self.assertEqual((timed_out.status, timed_out.code), ("timeout", "TIMEOUT"))
         self.assertEqual(side_effects, 1)
 

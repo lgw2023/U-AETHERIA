@@ -12,6 +12,7 @@ from .models import (
     ToolRequest,
     ToolSpec,
 )
+from .interface import ToolInterfaceAdapter
 from .runtime import ToolRuntime
 from .schema import ParamSpec
 from .store import (
@@ -32,6 +33,7 @@ __all__ = [
     "StoreError",
     "StoreUnavailableError",
     "StoreUntrustedError",
+    "ToolInterfaceAdapter",
     "ToolCancelled",
     "ToolContext",
     "ToolReceipt",

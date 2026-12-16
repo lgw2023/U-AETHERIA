@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -103,3 +104,42 @@ def join_call(
         raise box["error"]
     test.assertTrue(box["done"].is_set())
     return box["value"]
+
+
+class ControlledRuntimeClock:
+    """Freeze runtime._monotonic until the handler is ready, then advance it."""
+
+    def __init__(self, start: float = 0.0) -> None:
+        self._lock = threading.Lock()
+        self._value = start
+        self._real_origin: float | None = None
+        self._patch: Any = None
+
+    def __enter__(self) -> "ControlledRuntimeClock":
+        from unittest import mock
+
+        import tools_runtime.runtime as runtime_module
+
+        self._patch = mock.patch.object(
+            runtime_module, "_monotonic", self.now
+        )
+        self._patch.start()
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._patch is not None:
+            self._patch.stop()
+            self._patch = None
+
+    def now(self) -> float:
+        with self._lock:
+            if self._real_origin is None:
+                return self._value
+            return self._value + (time.monotonic() - self._real_origin)
+
+    def release(self, advance_s: float = 1.0) -> None:
+        with self._lock:
+            if self._real_origin is not None:
+                return
+            self._value += advance_s
+            self._real_origin = time.monotonic()

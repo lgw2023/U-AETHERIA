@@ -13,6 +13,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
 
 from tools_runtime import (  # noqa: E402
     Authorization,
@@ -25,6 +28,7 @@ from tools_runtime import (  # noqa: E402
     ToolSpec,
 )
 import tools_runtime.runtime as runtime_module  # noqa: E402
+from durable_test_support import ControlledRuntimeClock  # noqa: E402
 
 
 def _async_call(fn: Callable[[], Any]) -> tuple[threading.Thread, dict[str, Any]]:
@@ -1384,7 +1388,14 @@ class TimeoutCancellationTests(unittest.TestCase):
 
         request = ToolRequest("req-timeout", "slow.wait", {"delay": 5.0})
         started_at = time.monotonic()
-        timed_out = runtime.invoke(request, auth, timeout_s=0.05)
+        with ControlledRuntimeClock() as clock:
+            thread, box = _async_call(
+                lambda: runtime.invoke(request, auth, timeout_s=0.05)
+            )
+            self.assertTrue(plugin.started.wait(2.0))
+            self.assertEqual(plugin.calls, 1)
+            clock.release()
+            timed_out = _join_call(self, thread, box)
         elapsed = time.monotonic() - started_at
         self.assertEqual((timed_out.status, timed_out.code), ("timeout", "TIMEOUT"))
         self.assertIsNone(timed_out.result)
@@ -1423,18 +1434,20 @@ class TimeoutCancellationTests(unittest.TestCase):
         self.assertEqual(runtime.start_plugin("slow").code, "STARTED")
         request = ToolRequest("req-dup-timeout", "slow.wait", {"delay": 5.0})
 
-        first_thread, first_box = _async_call(
-            lambda: runtime.invoke(request, auth, timeout_s=0.05)
-        )
-        self.assertTrue(plugin.started.wait(2.0))
-        second_thread, second_box = _async_call(
-            lambda: runtime.invoke(request, auth, timeout_s=2.0)
-        )
-        second_thread.join(0.02)
-        self.assertTrue(second_thread.is_alive())
-
-        first_receipt = _join_call(self, first_thread, first_box)
-        second_receipt = _join_call(self, second_thread, second_box)
+        with ControlledRuntimeClock() as clock:
+            first_thread, first_box = _async_call(
+                lambda: runtime.invoke(request, auth, timeout_s=0.05)
+            )
+            self.assertTrue(plugin.started.wait(2.0))
+            self.assertEqual(plugin.calls, 1)
+            second_thread, second_box = _async_call(
+                lambda: runtime.invoke(request, auth, timeout_s=2.0)
+            )
+            second_thread.join(0.02)
+            self.assertTrue(second_thread.is_alive())
+            clock.release()
+            first_receipt = _join_call(self, first_thread, first_box)
+            second_receipt = _join_call(self, second_thread, second_box)
         self.assertEqual((first_receipt.status, first_receipt.code), ("timeout", "TIMEOUT"))
         self.assertEqual(second_receipt, first_receipt)
         self.assertEqual(plugin.calls, 1)
@@ -1532,6 +1545,7 @@ class TimeoutCancellationTests(unittest.TestCase):
         calls = 0
         effects = 0
         lock = threading.Lock()
+        started = threading.Event()
         release = threading.Event()
         finished = threading.Event()
         self.addCleanup(release.set)
@@ -1540,6 +1554,7 @@ class TimeoutCancellationTests(unittest.TestCase):
             nonlocal calls, effects
             with lock:
                 calls += 1
+            started.set()
             release.wait(2.0)
             with lock:
                 effects += 1
@@ -1556,7 +1571,16 @@ class TimeoutCancellationTests(unittest.TestCase):
         self.assertEqual(runtime.start_plugin("demo").code, "STARTED")
         request = ToolRequest("req-uncooperative", "demo.echo", {})
         started_at = time.monotonic()
-        timed_out = runtime.invoke(request, Authorization(), timeout_s=0.02)
+        with ControlledRuntimeClock() as clock:
+            thread, box = _async_call(
+                lambda: runtime.invoke(
+                    request, Authorization(), timeout_s=0.02
+                )
+            )
+            self.assertTrue(started.wait(2.0))
+            self.assertEqual(calls, 1)
+            clock.release()
+            timed_out = _join_call(self, thread, box)
         elapsed = time.monotonic() - started_at
         self.assertEqual((timed_out.status, timed_out.code), ("timeout", "TIMEOUT"))
         self.assertGreaterEqual(elapsed, 0.04)

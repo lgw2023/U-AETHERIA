@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import threading
 from collections.abc import Callable
@@ -196,10 +197,76 @@ def _lifecycle_receipt(
 class _Tool:
     plugin_id: str
     tool_id: str
+    description: str
     parameters: dict[str, ParamSpec]
     permissions: frozenset[str]
     handler: ToolHandler
     default_timeout_s: float
+
+
+def _parameter_descriptor(spec: ParamSpec) -> dict[str, Any]:
+    return {
+        "type": spec.kind,
+        "required": spec.required,
+        "choices": list(spec.choices) if spec.choices is not None else None,
+        "min_value": spec.min_value,
+        "max_value": spec.max_value,
+        "min_length": spec.min_length,
+        "max_length": spec.max_length,
+        "items": (
+            _parameter_descriptor(spec.items)
+            if spec.items is not None
+            else None
+        ),
+        "fields": (
+            {
+                name: _parameter_descriptor(child)
+                for name, child in sorted(spec.fields.items())
+            }
+            if spec.fields is not None
+            else None
+        ),
+        "unknown_fields": "reject" if spec.kind == "object" else None,
+    }
+
+
+def _catalog_entry(tool: _Tool) -> dict[str, Any]:
+    return {
+        "tool_id": tool.tool_id,
+        "description": tool.description,
+        "plugin_id": tool.plugin_id,
+        "permissions": sorted(tool.permissions),
+        "default_timeout_s": tool.default_timeout_s,
+        "parameters": {
+            "type": "object",
+            "unknown_fields": "reject",
+            "fields": {
+                name: _parameter_descriptor(spec)
+                for name, spec in sorted(tool.parameters.items())
+            },
+        },
+    }
+
+
+def _strict_json_encodable(value: Any) -> bool:
+    try:
+        text = json.dumps(
+            value,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        text.encode("utf-8", errors="strict")
+        return True
+    except (
+        TypeError,
+        ValueError,
+        OverflowError,
+        UnicodeEncodeError,
+        RecursionError,
+    ):
+        return False
 
 
 @dataclass(frozen=True)
@@ -228,14 +295,18 @@ def _compile_tool(plugin_id: str, raw: Any) -> _Tool | None:
     schema = compile_parameter_schema(raw.parameters)
     if schema is None:
         return None
-    return _Tool(
+    tool = _Tool(
         plugin_id=plugin_id,
         tool_id=raw.tool_id,
+        description=str(raw.description),
         parameters=schema,
         permissions=permissions,
         handler=raw.handler,
         default_timeout_s=float(raw.default_timeout_s),
     )
+    if not _strict_json_encodable(_catalog_entry(tool)):
+        return None
+    return tool
 
 
 def _compile_plugin(raw: Any) -> _PluginDefinition | None:
@@ -474,6 +545,27 @@ class ToolRuntime:
             token.cancel("plugin_stopped")
         with self._cond:
             self._cond.wait_for(lambda: not plugin.active)
+
+    # ------------------------------------------------------------------
+    # Read-only catalog
+    # ------------------------------------------------------------------
+
+    def list_tools(self, authorization: Authorization) -> list[dict[str, Any]]:
+        """Return a fresh, sorted catalog snapshot allowed by current state."""
+
+        if not isinstance(authorization, Authorization):
+            return []
+        with self._cond:
+            entries = []
+            for tool in self._tools.values():
+                plugin = self._plugins[tool.plugin_id]
+                if plugin.state != PluginState.RUNNING:
+                    continue
+                if not authorization.allows(tool.permissions):
+                    continue
+                entries.append(_catalog_entry(tool))
+        entries.sort(key=lambda item: item["tool_id"])
+        return entries
 
     # ------------------------------------------------------------------
     # Invocation
