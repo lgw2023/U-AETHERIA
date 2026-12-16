@@ -1,6 +1,17 @@
-# SQLite 一致性检查、可验证备份与隔离恢复演练（D01 Spike）
+# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移）
 
-本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite 自带的在线备份接口。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。
+本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练。
+
+## D 线六方向本线状态
+
+| 方向 | 仓库已有参考/能力 | D 线证据（本目录） | 未做/边界 |
+| --- | --- | --- | --- |
+| 数据校验 | `docs/database/migration-policy.md` 要求 `integrity_check`/`foreign_key_check` 与水位校验；SQLite 提供只读 PRAGMA | D01 合成库一致性、WAL、外键、忙锁/并发检查；D02 预检含版本、结构指纹、`integrity_check`、`foreign_key_check`、旧数据快照和墓碑/撤权水位 | 未做通用业务不变量校验、真实/日用库校验或自动修复 |
+| 迁移 | 仓库实际 `aetheria_m0/migrations/001..025.sql` 与 `Store.migrate` 的单步事务/外键检查/版本语义（仅作参考，未运行 Store） | D02 固定 SHA-256 清单、v23→25 与 v24→25 隔离演练、v25 幂等、未来/错版/不兼容拒绝、SQL 失败回滚、确定性中断与重试 | 仅覆盖 SQL 迁移层；未运行 Host/Core 或业务初始化，不支持 v1..v22 升级，不激活生产、不原地升级 |
+| 备份 | migration policy 要求一致性备份；SQLite 在线备份 API | D01 可验证在线备份/摘要/元数据/WAL/并发忙锁/发布后中断；D02 旧版备份含 fixture、SQL 清单、旧快照与水位元数据并原子发布 | 未做生产备份调度、保留轮转、增量/压缩/加密/远程复制 |
+| 恢复 | migration policy 要求保留快照直到恢复验证通过 | D01 隔离恢复、拒绝覆盖原库/已有目标/别名/链接/sidecar；D02 验证备份后独立恢复旧版、失败后恢复与重试 | 未做生产自动回滚、跨设备恢复或大规模恢复演练 |
+| 导入导出 | 仓库有数据模型/同步/生命周期等设计文档；本线未据此验证导入导出实现 | D01/D02 仅内部合成库与 JSON 报告，不提供外部数据导入导出 | 未做 CSV/JSON 导入导出、quarantine 导出、设备同步包导入导出 |
+| 存储优化 | 仓库有 retention/lifecycle 等文档与既有索引设计 | 本线暂无 VACUUM、归档、索引重建或压缩证据 | 未做存储优化、清理作业、FTS/索引重建、空间回收 |
 
 ## 安全边界
 
@@ -9,6 +20,7 @@
 - **来源校验**：`source/source.sqlite3` 内含与 `workspace.json` 一致的随机 nonce 和合成格式标记；工作区清单、目录、文件均拒绝符号链接、硬链接别名和工作区外路径。校验不通过的数据库不会被当作合成库继续处理。
 - **恢复目标隔离**：恢复目标只能是当前工作区 `restore/` 的直接子文件；拒绝覆盖原库、已有目标、路径别名、符号链接、硬链接以及 `-wal`/`-shm`/`-journal` 残留。
 - **工作区变更串行化**：同一工作区的备份、恢复、暂存清理和工作区清理通过根目录 `.lock` 上的非阻塞独占 `flock` 串行化；活跃操作期间其他进程立即收到 `WorkspaceBusyError`，不会清理或覆盖活跃暂存。
+- **D02 隔离迁移边界**：工作区固定创建在 `spikes/data-integrity/.runtime/mig-*`；CLI 同样无路径参数。只把仓库实际 SQL `001..025` 执行到新建临时合成库，合成样例与期望值由本工具生成；不运行 Host/Core/业务服务，不改仓库 SQL 或应用 schema；只把通过完整校验的隔离副本发布到工作区 `targets/`，旧版恢复只发布到 `restores/`。
 - 不搜索、不探测、不读取任何真实库、日用数据库或私有数据；测试只使用本工具生成的临时合成库。
 
 ## 文件清单
@@ -17,6 +29,9 @@
 | --- | --- |
 | `integrity_drill.py` | 合成库生成、一致性检查、在线备份与摘要、备份校验、隔离恢复、演练与测试入口 |
 | `test_integrity_drill.py` | 18 个专项单元测试（正常、WAL、损坏、截断、外键、篡改、中断/硬杀、覆盖拒绝、隔离恢复、来源守卫、并发同名校验、SQLite 忙锁、发布后中断、CLI） |
+| `migration_drill.py` | D02 隔离迁移演练：清单校验、合成旧版样例、预检、验证备份、按步事务迁移、旧版恢复、失败/中断恢复与测试入口 |
+| `migration_manifest.json` | 固定迁移编号 `001..025`、目标版本 25、支持起点 23/24 及每份实际 SQL 的 SHA-256 清单 |
+| `test_migration_drill.py` | 14 个 D02 专项测试（多起点端到端、幂等、版本/结构拒绝、清单漂移、空间/备份、SQL 回滚、确定性中断、损坏/篡改、水位回退、无覆盖、清理、CLI） |
 | `README.md` | 本文档 |
 | `.gitignore` | 忽略 `.runtime/` 与 `__pycache__/` 等生成物 |
 
@@ -27,6 +42,8 @@
 ```bash
 python3 -B spikes/data-integrity/integrity_drill.py drill
 python3 -B spikes/data-integrity/integrity_drill.py test
+python3 -B spikes/data-integrity/migration_drill.py drill
+python3 -B spikes/data-integrity/migration_drill.py test
 ```
 
 也可直接运行测试文件（同样建议加 `-B`）：
@@ -42,8 +59,12 @@ python3 -B spikes/data-integrity/test_integrity_drill.py
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/integrity_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/integrity_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/migration_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/migration_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py drill
 ```
 
 退出码：
@@ -73,7 +94,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_dr
 - 备份/恢复/来源/覆盖失败：分别抛出 `VerificationError`、`SafetyError`、`WorkspaceBusyError`、`SqliteBusyError` 或 `DrillInterrupted`（均继承自 `DrillError`）；失败调用不会发布可用结果。
 - 备份校验：`verify_backup()` 返回 `BackupVerification(ok=False, errors=[...])`，不误报成功。
 
-## 实现要点
+## D01 实现要点
 
 ### 1. 一致性与 WAL
 
@@ -178,7 +199,63 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_dr
 - **SQLite 忙锁**：只读连接默认 `timeout=0.25s`；在线备份使用 `pages=1`、`sleep=0.01s`，并在进度回调中检查 0.5s 截止时间。若 SQLite 持续返回 `SQLITE_BUSY`/`SQLITE_LOCKED`（例如另一连接持有 `BEGIN EXCLUSIVE`），达到截止时间即抛出 `SqliteBusyError`，清理本次暂存且不发布；不会进入无限重试或忙等循环。释放 SQLite 锁后同名重试成功。
 - **有界收尾**：测试/演练子进程通过 stdin/stdout 管道和 `select` 做确定性闸门同步，子进程自身带 10s 闸门超时，父进程读取/等待带超时，异常路径 `terminate` 后超时升级 `kill` 并 `wait` 回收；不使用随机 `sleep` 碰运气，不留孤儿进程。
 
-## 限制与非目标（首版）
+## D02 隔离迁移演练
+
+D02 只覆盖 **SQL 迁移层**：读取仓库 `aetheria_m0/migrations/001..025.sql`，把实际编号 SQL 执行到工具新建的临时合成库；不运行 `Store`、`Host`、`Core` 或业务初始化，不修改仓库 SQL、应用 schema、记忆策略或任何真实数据。
+
+### 1. 迁移清单与固定版本
+
+- `migration_manifest.json` 固定目标版本 25、支持升级起点 `[23, 24]`、幂等版本 25，以及 `001.sql..025.sql` 的编号/文件名/SHA-256。
+- `load_migration_catalog()` 要求 25 个编号严格连续、文件名匹配、没有缺失/多余 `.sql`、文件非符号链接、内容 UTF-8 且实际 SHA-256 与清单完全一致；任何缺号、多号、改写或清单字段异常都抛出 `ManifestError` 并在产生备份/目标前拒绝。
+- 参考结构由 `_reference_info()` 在同一进程内存库中从 0 顺序执行实际 SQL 到 v23/v24/v25 得到；以 `sqlite_schema` 规范化 SHA-256 作为结构指纹，不复用待测结果反推期望。v23/v24 源库和 v25 目标都分别与对应全新参考结构比对，错版或多余/缺失对象会抛出 `IncompatibleSchemaError`。
+
+### 2. 非空合成样例与校验
+
+`create_legacy_fixture()` 先执行实际 SQL 到指定起点，再用直接 SQL 写入非空合成样例并写入 `fixture.json`（仅合成工作区内部）：
+
+- 历史对话：`conversation_history` 4 行、2 个 operation/turn，1 个带 `withdrawn_at` 的撤回轮次，`experience_sources` 关联到 history/turn/actor/conversation；
+- 记忆与删除墓碑：`memory_items` 2 行（活跃/已遗忘）、`memory_versions` 3 版（含历史版本与当前活跃版本）、`memory_reviews` 3 行、`memory_tombstones` seq 1 指向 `mem-forgotten`、`memory_suppressed_sources` 引用 `ev-2`、`memory_invalidations` 保留 superseded/forgotten 水位；
+- 权限撤销与版本水位：`characters.permission_version=2`、`conversations.version=3`、`proactive_settings.version=5`、`perception_grants` 的 `perm-frontmost-revoked` 为 `revoked/version=3`、`memory_evidence` 保留 perm 1/2、`sqlite_sequence` 记录 `memory_reviews=3`、`memory_tombstones=1`、`memory_invalidations=2`；`proactive_followups` 保留历史行；
+- 新列/新表：v23 经 024 后 `proactive_settings.adaptive_pacing` 必须为默认值 `0`；v24 原有值 `1` 必须保留；025 的 `local_auto_followup_plans/items` 必须存在且为空。
+
+旧行校验采用两层：`validate_fixture_explicit()` 对上述历史内容、关系、墓碑、撤权/版本和 `sqlite_sequence` 做显式断言；`legacy_snapshot_sha256()` 按**源版本参考结构**截取旧表和旧列（忽略目标新增列/新表），对所有行做规范编码排序摘要。目标/备份/恢复旧库必须同时通过结构指纹、`integrity_check`、`foreign_key_check`、显式样例与旧快照摘要检查。测试另行逐表逐旧列比较源与目标行，并显式断言字面历史值，避免用待测结果反推期待值。
+
+### 3. 迁移流程与发布边界
+
+1. `check_preconditions()`：检查工作区/来源安全、空间（按源大小预留 6 份副本 + 1 MiB 余量，可用空间不足抛 `DiskSpaceError`）、版本（未来版本 >25 或不在 23/24/25 抛 `UnsupportedVersionError`）、声明版本与 fixture/实际结构一致、只读 `integrity_check`/`foreign_key_check`、显式样例与旧快照摘要。
+2. `create_verified_backup()`：仅对通过预检的合成旧库用 SQLite 在线备份 API 写入暂存目录，归一化 `DELETE` 日志模式，校验版本/结构/样例/旧快照/`integrity_check`/`foreign_key_check`；写入 `backup.json`（含 `sha256`、大小、`sqlite_user_version`、结构指纹、旧快照、fixture 摘要、迁移清单摘要、水位）并对文件/目录 `fsync`，再校验并 `os.rename` 原子发布到 `backups/<name>/`。已有备份目标拒绝覆盖；失败不发布。
+3. `run_isolated_migration()`：先核对源预检结果，并在创建隔离副本前验证备份（缺失/篡改/摘要不符/版本不符直接拒绝，不产生目标或工作副本）；随后把已验证备份复制到 `work/.staging-migration-*`，**只在此副本**执行迁移。
+4. 按步事务（`_apply_single_step` / `apply_migration_chain`）：每一步 `BEGIN IMMEDIATE` 执行对应编号 SQL，在事务内执行 `PRAGMA foreign_key_check`、`PRAGMA integrity_check`、写入 `PRAGMA user_version=<step>`，再提交；某步 SQL/检查失败时回滚该步事务并抛 `MigrationExecutionError`，不会留下该步的 DDL/数据/版本推进。测试用带破坏语句的 step 025 直接证明 `user_version` 停在 24、探针表不存在且结构仍等于 v24。
+5. 全部步骤结束后验证最终库：`user_version=25`、结构指纹等于全新 25 参考、`integrity_check`/`foreign_key_check` 通过、显式样例与旧快照摘要保持、新列默认值/旧值正确、025 新表为空。验证通过前不发布任何目标；确认源/备份快照未变后，用 `os.link` 不覆盖发布到 `targets/<name>.sqlite3`，`fsync` 后删除暂存工作副本并再次只读复核目标；若发布后复核失败只删除本次刚发布目标。
+6. `restore_from_backup()`：重新校验备份，原始复制到 `restores/.staging-restore-*.partial`，验证大小/摘要/版本/结构/fixture/旧快照后，以 `os.link` 不覆盖发布到独立 `restores/<name>.sqlite3`，并再次校验摘要与内容。源库、备份与已发布目标始终保留且不被改写。
+
+### 4. 失败、确定性中断与拒绝路径
+
+- **SQL 失败回滚**：`sql_failure_rollback_recover` 场景/测试在 v24 副本的 step 025 注入失败 SQL，断言 step 025 回滚、无目标发布、无暂存残留、源和备份不变；从已验证备份独立恢复 v24 旧版成功，再用正常 SQL 重试 v25 成功。
+- **确定性中断**：`deterministic_interruption_recover` 场景/测试用真实子进程在 step 025 的 `before_commit` 阶段执行 `os._exit(93)`；目标未发布，`work/.staging-migration-*` 可识别残留；重新打开工作区只清理本工作区暂存（重复清理返回空列表），源/备份不变；从备份独立恢复 v24 后重试迁移成功。子进程由父进程带超时运行，超时由 `subprocess.run` 杀死并回收。
+- **拒绝场景**：未来版本 26、过旧/不支持版本 22、v24 结构冒称 25、v25 结构含多余不兼容对象、缺失/篡改备份、损坏源/隔离副本、数据内容或权限/墓碑/版本水位回退、已有备份/目标/恢复目标或 sidecar 残留均拒绝且不覆盖。数据/水位回退由 `after_migration_hook` 在发布前篡改隔离副本，验证阶段拦截并清理，不产生目标。
+- **清理边界**：`Workspace.cleanup_staging()` 只扫描当前工作区的 `work/`、`backups/`、`targets/`、`restores/` 下 `.staging-*` 前缀项，不扫描其他工作区，不删除已发布目标、已有备份或 `fixture.json`；重复调用幂等。失败/中断后的临时工作副本只位于当前工作区；`Workspace.cleanup()` 正常清空工作区并在 `.runtime/` 为空时删除该目录。
+- `migration_drill.py drill` 输出 JSON 报告，场景：`v23_to_25`、`v24_to_25`、`v25_idempotent`、`sql_failure_rollback_recover`、`deterministic_interruption_recover`、`rejections`；顶层含 `status`、`synthetic_only: true`、`sql_layer_only: true`，场景包含应用步骤编号和 SQL SHA-256 清单摘要/步骤哈希。`migration_drill.py test` 运行 14 个 D02 专项测试。
+
+### D02 限制与未验项
+
+- 仅覆盖 SQL 迁移层；不运行 `Store`/`Host`/`Core`/业务初始化，不验证业务服务、IPC、Host/Core 行为或应用整体兼容性。
+- 只支持 v23→25、v24→25 升级与 v25 幂等重跑；不覆盖 v1..v22 的迁移链，也不实现生产发布激活、原地升级、迁移编排/回滚服务或灰度。
+- 合成 fixture 固定且非空，只覆盖 024/025 新增列/新表与旧数据保留路径；不对未来迁移做通用数据回填/性能/长时间压力验证。
+- 顺序执行、单工作区无并发锁（D02 未引入并发迁移调度）；不包含断电、内核崩溃、磁盘满中途写入或网络文件系统语义验证。
+- 依赖 POSIX `os.link`/`os.rename`/目录 `fsync`；未在 Windows、网络文件系统或分布式环境验证。
+
+### D02 验收标准
+
+1. 执行 `python3 -B spikes/data-integrity/migration_drill.py drill` 退出码 `0`，`status="ok"`、`sql_layer_only=true`，6 个场景全部 `passed=true`。
+2. 执行 `python3 -B spikes/data-integrity/migration_drill.py test` 退出码 `0`，14 个测试全部通过（`python3.12` 与默认 `python3` 均以 `-B -W error` 重复验证）。
+3. v23→25 与 v24→25：旧行、关系、历史内容、墓碑、撤权/版本水位和旧快照摘要保持；v23 新列 `adaptive_pacing=0` 默认、v24 原值 `1` 保留；目标结构指纹等于全新 25 参考；`integrity_check=ok`、`foreign_key_check` 为空；源/备份字节不变；旧版可从备份独立恢复。
+4. v25 重跑不执行迁移 SQL、摘要/结构保持不变；同名目标/备份/恢复目标拒绝覆盖。
+5. manifest 缺号、多号、哈希漂移、未来版本、错版/不兼容结构、缺失/损坏/篡改备份、数据或水位回退、空间不足均拒绝且不发布。
+6. SQL 失败步骤回滚且可恢复旧版并重试；子进程确定性中断不发布目标，可识别暂存只在本工作区清理且重复清理幂等，源/备份不变。
+7. 原 D01 命令、18 个测试、11 个演练场景与来源安全边界保持不变；运行后无 `.runtime/`、`.runtime/mig-*`、`__pycache__` 或孤儿进程残留。
+
+## D01 限制与非目标
 
 - 仅支持本工具固定生成的合成 schema（`drill_meta`、`parents`、`children`）；不是通用数据库检查器，不提供外部数据库路径入口，也不做修复。
 - 锁只在同一本地工作区内串行化变更操作，且为立即失败策略（没有排队/阻塞等待或超时等待队列）；不协调多个工作区，不提供备份保留/轮转/清理、增量备份、压缩、加密、远程复制或 UI。
@@ -188,7 +265,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_dr
 - 依赖 POSIX 文件系统与本地 `flock` 语义（同目录 `os.link`、目录 `fsync`、`os.rename`、`fcntl.flock`）；未在 Windows、网络文件系统或分布式锁环境验证。
 - 仅在本机当前登录会话的 SSD1 工作树上用 Python 标准库 SQLite 验证；未做长时间高并发压力、随机 SIGKILL 时序扫描、断电/内核崩溃恢复，未接入真实应用或日用数据。
 
-## 验收标准
+## D01 验收标准
 
 1. 执行 `python3 -B spikes/data-integrity/integrity_drill.py drill` 退出码 `0`，JSON 中 `status` 为 `ok` 且 11 个场景全部 `passed: true`。
 2. 执行 `python3 -B spikes/data-integrity/integrity_drill.py test` 退出码 `0`，18 个测试全部通过（`python3.12` 与默认 `python3` 均以 `-B -W error` 重复验证）。
@@ -203,6 +280,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_dr
 
 ## 已验证环境
 
-- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，增量基线 `2d7534f`）
+- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D02 基线 `91f903e`）
 - Python `3.15.2` 与 `3.12.13`（标准库），均在 `-B -W error` 下验证；默认 Python 对应 SQLite `3.54.1`
+- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；均仅使用本工具生成的临时合成库，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
 - 测试方式：仅临时合成库，未接触任何日用/真实数据库

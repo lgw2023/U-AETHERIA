@@ -1,0 +1,137 @@
+{
+  "format": "u-aetheria-sqlite-migration-manifest-v1",
+  "format_version": 1,
+  "target_version": 25,
+  "supported_upgrade_from": [
+    23,
+    24
+  ],
+  "idempotent_version": 25,
+  "migrations": [
+    {
+      "number": 1,
+      "filename": "001.sql",
+      "sha256": "be1c324b9492933b7e3b253112467772a6da6d295a2dabcf0957c511abb1dd05"
+    },
+    {
+      "number": 2,
+      "filename": "002.sql",
+      "sha256": "7ceabdb9a0eaa5d5b84baa28f553b60b7ea6271b4db85756303078e96b3fc49b"
+    },
+    {
+      "number": 3,
+      "filename": "003.sql",
+      "sha256": "b3c41446a9bf370e8ffd3d4481c89bb939c28a21d0f524086e193523522ecb2f"
+    },
+    {
+      "number": 4,
+      "filename": "004.sql",
+      "sha256": "5f8d18dbbfcd6f56608c7ecf6bfd31fb45409de106fc6a5e8a3ac14404bb2577"
+    },
+    {
+      "number": 5,
+      "filename": "005.sql",
+      "sha256": "7870d3712e0329d18c5834b74e08dc3345ec0a9bf3740b9f93e13da2affaef91"
+    },
+    {
+      "number": 6,
+      "filename": "006.sql",
+      "sha256": "bcfa488b02cd294959fb80beb3cc00506421baaacf8264ba35fd1bb32c69381b"
+    },
+    {
+      "number": 7,
+      "filename": "007.sql",
+      "sha256": "492125c985a6d69f3a958646be5664646b0559631c690b7b7e94ae7877395c12"
+    },
+    {
+      "number": 8,
+      "filename": "008.sql",
+      "sha256": "4af8c70581d45b9e979b523fc1e28092921f23c1173886fce8918030b2fb3218"
+    },
+    {
+      "number": 9,
+      "filename": "009.sql",
+      "sha256": "e8a3b6c615a6302a5adefea8864486a239f1e88a020dd19b8195a89ab93b1ae6"
+    },
+    {
+      "number": 10,
+      "filename": "010.sql",
+      "sha256": "8898e87191f0b30701107f79c88d7c3085977d62d46fdeb9e56a759955c9b727"
+    },
+    {
+      "number": 11,
+      "filename": "011.sql",
+      "sha256": "6a69cc557d1e9d7da2f2bbb783d8709f918d9783921670450b351163a9b155af"
+    },
+    {
+      "number": 12,
+      "filename": "012.sql",
+      "sha256": "966f1e97f0bfbb0551fc35cf7131f3cb0047a377f71c7e2be09c1969ce74b856"
+    },
+    {
+      "number": 13,
+      "filename": "013.sql",
+      "sha256": "b48706da82d9a0437265d48c746ad0b66328c5dbd2548456dde457395014917b"
+    },
+    {
+      "number": 14,
+      "filename": "014.sql",
+      "sha256": "42d49c78af0779f21f65baa3d89532e16511e8ec61931666ebd357ae0881647a"
+    },
+    {
+      "number": 15,
+      "filename": "015.sql",
+      "sha256": "c0d06d5e8badc23321d55b39785d3c9d9f534ec4728c3edf9f18c36980332d30"
+    },
+    {
+      "number": 16,
+      "filename": "016.sql",
+      "sha256": "89f9cf9dcfe6db43809d6327b3d72ae726ea21275633bc82caf949015c109e78"
+    },
+    {
+      "number": 17,
+      "filename": "017.sql",
+      "sha256": "f8104710e41b341db93c1cbbbc7b98be8076d52def8534c47009cfaa8f5e4093"
+    },
+    {
+      "number": 18,
+      "filename": "018.sql",
+      "sha256": "abb83b438441af7068c946260d62793654e3a906090fb3ed6a274d2f56e9fa03"
+    },
+    {
+      "number": 19,
+      "filename": "019.sql",
+      "sha256": "a142f6098d3a917d620b7ac46f1d89ab30bc0e4c497e8c5e24337f7928de93c7"
+    },
+    {
+      "number": 20,
+      "filename": "020.sql",
+      "sha256": "6e4584e00c28d5723e40cf9cef657ceba84bbc2fa43fe66ceb93ab95eaee5588"
+    },
+    {
+      "number": 21,
+      "filename": "021.sql",
+      "sha256": "1f43173efdb4c8cafb72b9981c15d73825a94e63ed251735fbad836f5f5d4d7c"
+    },
+    {
+      "number": 22,
+      "filename": "022.sql",
+      "sha256": "5188f0db95a34a7e12dae9502060e769a29caf04857b6a7df754a5a3018c5053"
+    },
+    {
+      "number": 23,
+      "filename": "023.sql",
+      "sha256": "c8d9c7ed6e147305b17649722ee6b550e1350987e98857a63d0cb7b441a416a1"
+    },
+    {
+      "number": 24,
+      "filename": "024.sql",
+      "sha256": "dbcf80d99f49402fbd450fbc4cd38724ecd29f70ca39d4898ae3db178ae5ff2f"
+    },
+    {
+      "number": 25,
+      "filename": "025.sql",
+      "sha256": "972eeabbc064cb7da4640d4e85c00898a7106a0c59460e98d929546b7db4aa9c"
+    }
+  ]
+}

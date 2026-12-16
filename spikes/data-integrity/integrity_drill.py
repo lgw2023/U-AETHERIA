@@ -2433,7 +2433,9 @@ def run_unit_tests() -> int:
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
     loader = unittest.TestLoader()
-    suite = loader.discover(str(HERE), pattern="test_*.py", top_level_dir=str(HERE))
+    suite = loader.discover(
+        str(HERE), pattern="test_integrity_drill.py", top_level_dir=str(HERE)
+    )
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     prune_runtime_root()
     return 0 if result.wasSuccessful() else 1
