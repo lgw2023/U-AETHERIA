@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .response_scope import Rationale, dependent_assessment, independent_response, textual_stimulus
+from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
@@ -1044,7 +1044,8 @@ class SharingReview:
             if act and (result.text == '嗯。' or act.mode in ('experience', 'preference')
                         or (act.mode == 'sympathy' and act.text.startswith(result.text[:-1] + '，'))):
                 return Projection(act.text, text)
-            if not act and textual_stimulus(result.text):
+            if not act and (textual_stimulus(result.text)
+                            or Stimulus.unbound(result.text, self.current_topic)):
                 return Projection('嗯。', text)
         return result
 

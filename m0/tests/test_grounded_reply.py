@@ -238,3 +238,23 @@ class GroundedReplyTests(unittest.TestCase):
         self.assertIn('多推了', answer(previous))
         for shift in ('我没说', '你说', '也许', '要是'):
             self.assertNotIn('多推了', answer(shift + previous))
+
+    def test_effect_is_not_a_verbatim_record_of_its_stimulus(self):
+        q = '我第一次有点觉得，离开的时候会有人惦记我。'
+        v = '我心里也跟着暖了一下。'
+        def answer(stimulus, effect=v):
+            return plan_review(q, dict(turns=[])).apply(speech('听你说' + stimulus + '，' + effect))
+        self.assertEqual(answer('第一次觉得离开时会有人惦记'), v)
+        for bad in ('没人惦记', '她说有人惦记', '肯定有人惦记', '我真舍不得', '报纸上登了消息'):
+            self.assertNotIn(v, answer(bad))
+        for effect in ('我心里也跟着暖了一下，才怪。', '我看见你笑了。', '我心里也跟着暖了一下，前提是你来。'):
+            self.assertNotIn(v, answer('第一次觉得离开时会有人惦记', effect))
+
+    def test_self_expectation_and_present_reading_share_a_reaction_target(self):
+        q = '我其实有点庆幸自己落选了，没赶上跟大家一起忙。'
+        v = '我本来以为你会说落选有多难受，听到“庆幸”两个字，反倒觉得这份庆幸比赶上了还真实。'
+        p = plan_review(q, dict(turns=[]))
+        self.assertEqual(p.apply(speech(v)), v)
+        for bad in (v.replace('我本来以为', '我知道'), v.replace('庆幸', '悲伤'), v.replace('落选', '失业'),
+                    v.replace('赶上', '入职'), v.replace('还真实', '还真实，你已经答应了')):
+            self.assertNotIn('反倒觉得', p.apply(speech(bad)))

@@ -103,7 +103,8 @@ def independent_response(text, source, qualifier):
         return None
     act = (response_act(lines[0], source) or sympathetic_act(lines[0], source, qualifier)
            or change_of_heart(lines[0], source) or attributed_reaction(lines[0], source)
-           or depicted_subject(lines[0], source))
+           or depicted_subject(lines[0], source) or Stimulus.effect(lines[0], source)
+           or changed_expectation(lines[0], source))
     if act:
         return act
     # A following reaction can be grounded directly in a change of
@@ -486,3 +487,103 @@ def depicted_subject(line, source):
                 and _remove_one(obj.removeprefix('一')[1:], ('特别', '很', '挺')) == noun[2:]):
             return Act(line, 'assistant', noun, 'question', unit)
     return None
+
+
+@dataclass(frozen=True)
+class Stimulus:
+    """An aligned reference to a disclosure is weaker than a quotation.
+
+    Matching here can license the effect on the speaker only. Never use
+    it to attest the stimulus as reported fact, evidence or a quotation.
+    """
+    source: str
+    content: str
+
+    @classmethod
+    def indirect(cls, sentence, source):
+        if (outside_quotes(source) != source
+                or not sentence.startswith(('听你说', '读到你说', '听你讲'))):
+            return None
+        item = _remove_one(sentence, ('读到你说', '听你说', '听你讲'))
+        if not item.isalpha() or not 5 <= len(item) <= 48:
+            return None
+        normalized = []
+        for unit in discourse(source):
+            if not unit.startswith('我') or not unit.endswith(('。', '！', '!')):
+                continue
+            # Only compress a degree on the matrix attitude and a
+            # temporal connective. Never skip negation or change tense.
+            phrase = unit[1:-1].replace('的时候', '时')
+            before, stance, complement = phrase.partition('觉得')
+            if not stance or before.count('，') or not complement:
+                continue
+            if any(t in phrase for t in ('她', '他', '你', '问', '听说', '转述', '原话', '如果', '才怪')):
+                continue
+            body = before.removesuffix('有点') + stance + complement.removeprefix('，')
+            if item in (body, body.removesuffix('我')):
+                normalized.append(cls(unit, item))
+        return normalized[0] if len(normalized) == 1 else None
+
+    @staticmethod
+    def unbound(sentence, source):
+        prefix, sep, effect = sentence.partition('，')
+        return (sep and prefix.startswith(('听你说', '读到你说', '听你讲'))
+                and effect.startswith('我心里也跟着') and not Stimulus.indirect(prefix, source)
+                and _TITLE.search(prefix) is None)
+
+    @staticmethod
+    def effect(sentence, source):
+        stimulus, sep, reaction = sentence.partition('，')
+        if not sep or not reaction.startswith('我心里') or not reaction.endswith('。'):
+            return None
+        if not present_feeling(reaction.replace('心里也跟着', '心里', 1)):
+            return None
+        witness = Stimulus.indirect(stimulus, source)
+        if witness:
+            return Act(reaction, 'assistant', witness.content, 'experience', witness.source)
+        return None
+
+
+def changed_expectation(sentence, source):
+    """Resolve a counter-expectation as a unit, including both sides of
+    its comparison. An anticipated utterance is not a report of one.
+    """
+    clauses = sentence.rstrip('。').split('，')
+    if len(clauses) != 3 or not sentence.endswith('。') or outside_quotes(source) != source:
+        return None
+    expectation, stimulus, judgement = clauses
+    thought, modal, prediction = expectation.partition('你会说')
+    if not modal or thought not in ('我本来以为', '我原以为', '我还以为'):
+        return None
+    topic, degree, imagined = prediction.partition('有多')
+    if (not degree or not topic.isalpha() or not 2 <= len(topic) <= 12
+            or not (_FEELING.fullmatch(imagined) or imagined in ('懊恼', '沮丧', '失望'))):
+        return None
+    quote = _TITLE.search(stimulus)
+    if (not quote or stimulus[:quote.start()] not in ('听到', '读到', '看到')
+            or stimulus[quote.end():] not in ('两个字', '这个词', '这几个字')):
+        return None
+    word = quote[quote.lastindex]
+    span = Span.locate(source, word)
+    if not span or (stimulus.endswith('两个字') and len(word) != 2):
+        return None
+    before, after = span.context()
+    # Discovery can introduce the speaker's own reported state,
+    # never a third person's claim about that state.
+    frame, _, state = re.split('[，,]', before)[-1].rpartition('才发现')
+    disclosure = _remove_one(state, ('我其实', '我'))
+    if (not state.startswith('我') or set(frame).intersection('他她你谁说问没不')
+            or disclosure not in ('有点', '很', '挺', '')
+            or not after.removeprefix('自己').startswith(topic)
+            or any(k in before + after for k in ('要是', '如果', '才怪', '假如', '听说', '反话', '？'))):
+        return None
+    subject, contrast, predicate = judgement.partition('比')
+    alternative, scalar, evaluation = predicate.partition('还')
+    if (not contrast or not scalar or evaluation not in ('真实', '诚实', '真切', '动人', '重要', '难得')
+            or not alternative.isalpha() or not 2 <= len(alternative) <= 10
+            or not any(t == '没' + alternative.removesuffix('了') or
+                       t.startswith('没' + alternative.removesuffix('了') + '跟')
+                       for t in re.split('[，。！]', after))
+            or _remove_one(subject, ('反倒觉得', '反而觉得', '我倒觉得')) != '这份' + word):
+        return None
+    return Act(sentence, 'assistant', word, 'perspective', before + word + after)

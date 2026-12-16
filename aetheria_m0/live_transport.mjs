@@ -259,8 +259,8 @@ function adjudicate(archive, targets, structured, reference) {
       /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
     return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
       + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
-      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清命名、转述、假设、提问和断言。虚构角色的台词只属于故事，不足以推断人的真实经历。对方可以喜欢一个说法又质疑推断。逐项回答，推错时直接点明哪个结论没有依据，别用把什么说成什么的转述，也别猜对方的立场。计划不证明结果。'
-      + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 以表达本身为主语直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。'
+      + 'decision 只填一个英文值，不加解释。stand 无错、revise 确实推错、unsure 未知。分清命名、转述、假设、提问和断言。虚构角色的台词只属于故事，不足以推断人的真实经历。对方可以喜欢一个说法又质疑推断。逐项回答，推错时直接点明哪个结论没有依据，别用把什么说成什么的转述，也别猜对方的立场。计划不证明结果。'
+      + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 以表达本身为主语直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。未给你图片或原件就不能描述上面有什么或没有什么。'
       + 'owner 只用你作主语简答对方此前有没有明说所问的事，范围只限眼前有依据的对话，缺证据保留未知，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }
   // Only the text worker has the atomic projection/recovery path. Use
@@ -276,7 +276,7 @@ function adjudicate(archive, targets, structured, reference) {
     const source = 'turns[' + reply[0] + '].entries[' + reply[1] + '].text'
     const speechAct = '再对照上一条 assistant 原话。分清提问、前提、断言和谁的感受。质疑不自证。只纠正无据的断言或前提，撤回断言不能断定相反结果。'
     return task + event + speechAct
-      + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
+      + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 只填一个英文值，不加解释。stand 无错、revise 确实推错、unsure 未知。'
       + '用助手本人的视角。owner 仅在被问到时用第二人称答对方说过什么。self 说明自己的判断，没问且无错留空。不要把对方写成断言者。'
       + 'source 负责引述。self 负责解释，以表达本身为主语，直接点明它的性质和对象，避免用我说、我写、我的原话等转述结构。联想不等于观察或对方自述。不要猜当时心理。'
       + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错只说多推了哪一步、哪一步未知，不回放原话或重新引述。两栏各自成句，说完整，别省掉否定或条件的对象。直接说判断，不重复核对经过。比喻、想象、个人感受无需当作亲眼所见或事实错误。'
@@ -438,7 +438,7 @@ function instructions(archive, text, structured, guidance) {
     }
     if (structured) {
       return chat + evidence
-        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇，好奇时只问一个已提过的对象，别预设它的属性。一句短句，句号收住。对方从小事说到自己时，接住这个转折。可以说你在意的具体一点，区分自己的感受和对方的。让这句话单独听也知道你在回应什么，不把背景、转述和结论都挤在一句。'
+        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇，好奇时只问一个已提过的对象，别预设它的属性。一句短句，句号收住。对方从小事说到自己时，接住这个转折。可以说你在意的具体一点，区分自己的感受和对方的。让这句话单独听也知道你在回应什么，不把背景、转述和结论都挤在一句。感受可以很短。别为了交代来龙去脉，替对方重写一遍内心独白。'
         + '想多说时才填 continuation，可以接一个明说的细节。别补情节，别把先后顺序猜成动机。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
     }
     return chat + evidence
