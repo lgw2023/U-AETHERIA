@@ -40,6 +40,9 @@ from .store import SqliteStore, StoreError
 
 _MAX_TIMEOUT_S = float(threading.TIMEOUT_MAX)
 _SUMMARY_MESSAGE = "Persisted terminal summary; result body is not stored."
+_RECLAIMED_SUMMARY_MESSAGE = (
+    "Terminal summary after result reclamation; result body is not stored."
+)
 _UNKNOWN_QUERY_MESSAGE = (
     "No trusted terminal receipt is available; outcome is unknown."
 )
@@ -174,6 +177,15 @@ def _summary_receipt(
 
 def _fingerprint_digest(canonical: str) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _guard_allows(guard: object | None) -> bool:
+    if guard is None:
+        return True
+    try:
+        return bool(guard())  # type: ignore[operator]
+    except Exception:
+        return False
 
 
 def _lifecycle_receipt(
@@ -350,7 +362,7 @@ class _RequestRecord:
     request_id: str
     tool_id: str
     plugin_id: str
-    fingerprint: str
+    fingerprint: str  # fixed-length canonical-arguments SHA-256 digest
     token: CancellationToken
     deadline: float
     store_fingerprint: str | None = None
@@ -362,6 +374,12 @@ class _RequestRecord:
     finalized: bool = False
     worker_started: bool = False
     worker_exited: threading.Event | None = None
+    execution_guard: object | None = None
+    compacted: bool = False
+    task_owner: object | None = None
+    task_owner_protected: bool = False
+    waiters: int = 0
+    compaction_pending: bool = False
 
 
 @dataclass(frozen=True)
@@ -371,7 +389,7 @@ class _PreparedTask:
     plugin_id: str
     plugin_generation: int
     required_permissions: frozenset[str]
-    fingerprint: str
+    fingerprint: str  # fixed-length canonical-arguments SHA-256 digest
     normalized_arguments: dict[str, Any]
     timeout_s: float
     authorization: Authorization
@@ -773,13 +791,24 @@ class ToolRuntime:
                 if timeout_s is not None
                 else tool.default_timeout_s
             )
+            try:
+                fingerprint_digest = _fingerprint_digest(fingerprint)
+            except (TypeError, ValueError, UnicodeEncodeError):
+                return (
+                    _tool_receipt(
+                        safe_request_id,
+                        safe_tool_id,
+                        "INVALID_ARGUMENTS",
+                    ),
+                    None,
+                )
             prepared = _PreparedTask(
                 request_id=safe_request_id,
                 tool_id=safe_tool_id,
                 plugin_id=tool.plugin_id,
                 plugin_generation=plugin.generation,
                 required_permissions=tool.permissions,
-                fingerprint=fingerprint,
+                fingerprint=fingerprint_digest,
                 normalized_arguments=clone_json_result(normalized),
                 timeout_s=selected_timeout,
                 authorization=authorization,
@@ -810,8 +839,13 @@ class ToolRuntime:
         cancel_token: Any = None,
         worker_exited: threading.Event | None = None,
         expected_generation: int | None = None,
+        authorization_guard: object | None = None,
+        task_owner: object | None = None,
+        task_owner_protected: bool = False,
     ) -> ToolReceipt:
         delegated = False
+        duplicate_record: _RequestRecord | None = None
+        cached_duplicate: ToolReceipt | None = None
         try:
             safe_request_id, safe_tool_id, failure = self._validate_call_envelope(
                 request, authorization, timeout_s, cancel_token
@@ -819,6 +853,10 @@ class ToolRuntime:
             if failure is not None:
                 return failure
             assert safe_request_id is not None and safe_tool_id is not None
+            if not _guard_allows(authorization_guard):
+                return _tool_receipt(
+                    safe_request_id, safe_tool_id, "CANCELLED"
+                )
 
             record: _RequestRecord | None = None
             handler: ToolHandler | None = None
@@ -848,8 +886,9 @@ class ToolRuntime:
                 )
                 store = self._store
                 try:
+                    fingerprint_digest = _fingerprint_digest(fingerprint)
                     store_fingerprint = (
-                        _fingerprint_digest(fingerprint) if store is not None else None
+                        fingerprint_digest if store is not None else None
                     )
                 except (TypeError, ValueError, UnicodeEncodeError):
                     return _tool_receipt(
@@ -858,39 +897,75 @@ class ToolRuntime:
 
                 existing = self._requests.get(safe_request_id)
                 if existing is not None:
+                    if task_owner_protected or existing.task_owner_protected:
+                        same_protected_owner = (
+                            task_owner_protected
+                            and existing.task_owner_protected
+                            and task_owner is not None
+                            and existing.task_owner is task_owner
+                        )
+                        if not same_protected_owner:
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                "REQUEST_CONFLICT",
+                            )
                     if (
                         existing.tool_id != safe_tool_id
-                        or existing.fingerprint != fingerprint
+                        or existing.fingerprint != fingerprint_digest
                     ):
                         return _tool_receipt(
                             safe_request_id, safe_tool_id, "REQUEST_CONFLICT"
                         )
-                    while not existing.finalized:
-                        self._cond.wait()
-                    cached = existing.receipt
-                    if cached is None:  # defensive; finalized records always have one
+                    existing.waiters += 1
+                    self._cond.notify_all()
+                    try:
+                        while not existing.finalized:
+                            self._cond.wait()
+                        cached = existing.receipt
+                    except BaseException:
+                        self._release_waiter_locked(existing)
+                        raise
+                    if cached is None:
+                        self._release_waiter_locked(existing)
                         return _tool_receipt(
                             safe_request_id, safe_tool_id, "TOOL_FAILED"
                         )
-                    return self._clone_receipt(cached)
+                    duplicate_record = existing
+                    cached_duplicate = cached
+                else:
+                    selected_timeout = float(
+                        timeout_s if timeout_s is not None else tool.default_timeout_s
+                    )
+                    record = _RequestRecord(
+                        request_id=safe_request_id,
+                        tool_id=safe_tool_id,
+                        plugin_id=tool.plugin_id,
+                        fingerprint=fingerprint_digest,
+                        token=CancellationToken(),
+                        deadline=_monotonic() + selected_timeout,
+                        store_fingerprint=store_fingerprint,
+                        worker_exited=worker_exited,
+                        execution_guard=authorization_guard,
+                        task_owner=task_owner,
+                        task_owner_protected=task_owner_protected,
+                    )
+                    self._requests[safe_request_id] = record
+                    plugin.active.add(record)
+                    handler = tool.handler
+                    delegated = True
 
-                selected_timeout = float(
-                    timeout_s if timeout_s is not None else tool.default_timeout_s
-                )
-                record = _RequestRecord(
-                    request_id=safe_request_id,
-                    tool_id=safe_tool_id,
-                    plugin_id=tool.plugin_id,
-                    fingerprint=fingerprint,
-                    token=CancellationToken(),
-                    deadline=_monotonic() + selected_timeout,
-                    store_fingerprint=store_fingerprint,
-                    worker_exited=worker_exited,
-                )
-                self._requests[safe_request_id] = record
-                plugin.active.add(record)
-                handler = tool.handler
-                delegated = True
+            if duplicate_record is not None:
+                try:
+                    assert cached_duplicate is not None
+                    # Clone outside the runtime lock so an owner compaction
+                    # request can record deferred-compaction state while this
+                    # waiter is still cloning; the last waiter then compacts
+                    # under the runtime lock after obtaining its deep copy.
+                    return self._clone_receipt(cached_duplicate)
+                finally:
+                    with self._cond:
+                        self._release_waiter_locked(duplicate_record)
 
         finally:
             if not delegated and worker_exited is not None:
@@ -968,14 +1043,38 @@ class ToolRuntime:
                 )
             if not authorization.allows(tool.permissions):
                 return self._query_denied(safe_request_id, safe_tool_id)
+            existing_memory = self._requests.get(safe_request_id)
+            if (
+                existing_memory is not None
+                and existing_memory.tool_id == safe_tool_id
+                and existing_memory.task_owner_protected
+            ):
+                return self._query_not_found(
+                    safe_request_id, safe_tool_id
+                )
             store = self._store
             if store is None:
-                existing = self._requests.get(safe_request_id)
+                existing = existing_memory
                 if existing is None or existing.tool_id != safe_tool_id:
                     return self._query_not_found(safe_request_id, safe_tool_id)
                 if not existing.finalized or existing.receipt is None:
                     return self._query_unknown(safe_request_id, safe_tool_id)
                 receipt = existing.receipt
+                if receipt.status == "terminal_summary":
+                    outcome_status = TERMINAL_OUTCOME_STATUS.get(receipt.code)
+                    if outcome_status is None:
+                        return self._query_unknown(
+                            safe_request_id, safe_tool_id
+                        )
+                    return ReceiptQuery(
+                        safe_request_id,
+                        safe_tool_id,
+                        "terminal",
+                        outcome_status,
+                        receipt.code,
+                        receipt.message,
+                        False,
+                    )
                 if receipt.status in ("ok", "failed", "timeout", "cancelled"):
                     return ReceiptQuery(
                         safe_request_id,
@@ -1064,6 +1163,21 @@ class ToolRuntime:
 
         if claim.kind == "claimed":
             try:
+                if (
+                    record.execution_guard is not None
+                    and not _guard_allows(record.execution_guard)
+                ):
+                    if record.worker_exited is not None:
+                        record.worker_exited.set()
+                    return self._complete_owned(
+                        record,
+                        _tool_receipt(
+                            record.request_id,
+                            record.tool_id,
+                            "CANCELLED",
+                        ),
+                        store,
+                    )
                 return self._run_owned(record, handler, arguments, store)
             except Exception:
                 receipt = _tool_receipt(
@@ -1079,7 +1193,11 @@ class ToolRuntime:
                         record.worker_exited.set()
                 return receipt
 
-        if (
+        if record.task_owner_protected:
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "REQUEST_CONFLICT"
+            )
+        elif (
             claim.kind == "terminal"
             and claim.outcome_code in TERMINAL_OUTCOME_STATUS
         ):
@@ -1230,8 +1348,17 @@ class ToolRuntime:
         result: Any = None
         skip = False
         try:
+            guard_blocked = (
+                record.execution_guard is not None
+                and not _guard_allows(record.execution_guard)
+            )
             with self._cond:
-                if record.abort_reason is not None or record.finalized:
+                if guard_blocked:
+                    if record.abort_reason is None:
+                        record.abort_reason = "cancelled"
+                    self._cond.notify_all()
+                    skip = True
+                elif record.abort_reason is not None or record.finalized:
                     skip = True
                 elif _monotonic() >= record.deadline:
                     record.abort_reason = "timeout"
@@ -1250,7 +1377,10 @@ class ToolRuntime:
                     record.abort_reason = "timeout"
                 record.worker_done = True
                 record.handler_failed = failed
-                record.handler_result = result
+                record.handler_result = (
+                    None if record.finalized else result
+                )
+                record.execution_guard = None
                 if record.worker_exited is not None:
                     record.worker_exited.set()
                 self._cond.notify_all()
@@ -1377,6 +1507,9 @@ class ToolRuntime:
     def _finish_locked(self, record: _RequestRecord, receipt: ToolReceipt) -> None:
         record.receipt = receipt
         record.finalized = True
+        record.handler_result = None
+        record.execution_guard = None
+        record.token._clear_callbacks()
         plugin = self._plugins.get(record.plugin_id)
         if plugin is not None:
             plugin.active.discard(record)
@@ -1387,6 +1520,9 @@ class ToolRuntime:
     ) -> None:
         record.receipt = receipt
         record.finalized = True
+        record.handler_result = None
+        record.execution_guard = None
+        record.token._clear_callbacks()
         if record.worker_exited is not None:
             record.worker_exited.set()
         if self._requests.get(record.request_id) is record:
@@ -1395,3 +1531,95 @@ class ToolRuntime:
         if plugin is not None:
             plugin.active.discard(record)
         self._cond.notify_all()
+
+    def _cached_request_count(self) -> int:
+        with self._cond:
+            return len(self._requests)
+
+    def _pending_compaction_count(self) -> int:
+        with self._cond:
+            return sum(
+                1
+                for record in self._requests.values()
+                if record.compaction_pending
+            )
+
+    def _release_waiter_locked(self, record: _RequestRecord) -> None:
+        record.waiters -= 1
+        if (
+            record.waiters == 0
+            and record.compaction_pending
+            and not record.compacted
+        ):
+            self._compact_record_locked(record)
+        self._cond.notify_all()
+
+    def _compact_record_locked(self, record: _RequestRecord) -> bool:
+        if (
+            record.compacted
+            or not record.finalized
+            or record.receipt is None
+            or record.waiters > 0
+            or (record.worker_started and not record.worker_done)
+            or (
+                record.worker_exited is not None
+                and not record.worker_exited.is_set()
+            )
+        ):
+            return False
+        record.compacted = True
+        record.compaction_pending = False
+        record.handler_result = None
+        receipt = record.receipt
+        if receipt.status in ("ok", "failed", "timeout", "cancelled"):
+            record.receipt = ToolReceipt(
+                request_id=receipt.request_id,
+                tool_id=receipt.tool_id,
+                status="terminal_summary",
+                code=receipt.code,
+                message=_RECLAIMED_SUMMARY_MESSAGE,
+                result=None,
+            )
+        elif receipt.result is not None:
+            record.receipt = ToolReceipt(
+                request_id=receipt.request_id,
+                tool_id=receipt.tool_id,
+                status=receipt.status,
+                code=receipt.code,
+                message=receipt.message,
+                result=None,
+            )
+        return True
+
+    def _compact_request(
+        self,
+        request_id: str,
+        tool_id: str,
+        *,
+        owner_token: object | None,
+    ) -> str:
+        with self._cond:
+            record = self._requests.get(request_id)
+            if (
+                owner_token is None
+                or record is None
+                or record.task_owner is not owner_token
+                or record.tool_id != tool_id
+                or not record.finalized
+                or record.receipt is None
+                or record.compacted
+                or (record.worker_started and not record.worker_done)
+                or (
+                    record.worker_exited is not None
+                    and not record.worker_exited.is_set()
+                )
+            ):
+                return "skipped"
+            if record.waiters > 0:
+                record.compaction_pending = True
+                self._cond.notify_all()
+                return "deferred"
+            if self._compact_record_locked(record):
+                self._cond.notify_all()
+                return "compacted"
+            return "skipped"

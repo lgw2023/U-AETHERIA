@@ -112,6 +112,10 @@ class CancellationToken:
             except ValueError:
                 pass
 
+    def _clear_callbacks(self) -> None:
+        with self._lock:
+            self._callbacks.clear()
+
     def wait(self, timeout: float | None = None) -> bool:
         """Block until cancelled or timeout; return True when cancelled."""
 

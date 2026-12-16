@@ -13,7 +13,15 @@ from .models import (
     ToolSpec,
 )
 from .interface import ToolInterfaceAdapter
-from .async_tasks import AsyncTaskManager, ShutdownReceipt, TaskStatus
+from .async_tasks import (
+    AsyncTaskManager,
+    GovernanceStats,
+    GrantRevocationReceipt,
+    ReclaimReceipt,
+    ShutdownReceipt,
+    TaskAuthorization,
+    TaskStatus,
+)
 from .manifest import (
     ManifestHookBinding,
     ManifestLoader,
@@ -35,6 +43,8 @@ __all__ = [
     "AsyncTaskManager",
     "Authorization",
     "CancellationToken",
+    "GovernanceStats",
+    "GrantRevocationReceipt",
     "LifecycleReceipt",
     "ManifestHookBinding",
     "ManifestLoader",
@@ -45,11 +55,13 @@ __all__ = [
     "PluginSpec",
     "RUNTIME_API_VERSION",
     "ReceiptQuery",
+    "ReclaimReceipt",
     "ShutdownReceipt",
     "SqliteStore",
     "StoreError",
     "StoreUnavailableError",
     "StoreUntrustedError",
+    "TaskAuthorization",
     "TaskStatus",
     "ToolInterfaceAdapter",
     "ToolCancelled",
