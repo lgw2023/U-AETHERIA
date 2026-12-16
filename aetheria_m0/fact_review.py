@@ -7,7 +7,8 @@ from .speech import outside_quotes
 from .utterance import Projection, fields
 from .progress_event import lookup, visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
 from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, quoted_attitude, wording_review
-from .sharing_review import SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
+from .turn_sources import TurnSources
+from .sharing_review import _NEG, _REPAIR, SharingReview, _STORAGE, motive_review, sharing_review, sharing_statement
 
 
 # Match a *short* prospective phrase. Keep its surface form, not surrounding
@@ -191,6 +192,7 @@ _UNKNOWN = re.compile(r'我(?:现在|这边|还|暂时)?(?:不清楚|不知道|�
 @dataclass(frozen=True)
 class DeliveryReview:
     content: object
+    sources: TurnSources | None = None
 
     def guidance(self):
         """Only send a bounded task and positions to the local text worker.
@@ -213,7 +215,7 @@ class DeliveryReview:
                             **({'rationale': hint.index} if hint else {}))
             if self.content.occasion:
                 return dict(mode='share', occasion=True)
-            return dict(mode='share')
+            return dict(mode='share', scopes=self.sources.hints()) if self.sources else dict(mode='share')
         return dict(mode='other')
 
     def apply(self, draft):
@@ -221,7 +223,7 @@ class DeliveryReview:
 
     def project(self, draft):
         if isinstance(self.content, SharingReview):
-            result = self.content.project(draft)
+            result = self.content.project(draft, self.sources)
             delivered = self._read_only(result.text)
             # No sub-review may turn a literal or a character's line into
             # an unfinished assertion. Keep only whole outer utterances.
@@ -293,6 +295,9 @@ def plan_review(text, archive):
                 and query.phase in ('purpose', 'absence')):
             return DeliveryReview(OpenOccasion(query.cue))
     check = _content_review(text, archive)
+    if isinstance(check, SharingReview) and not (check.reacting or check.occasion) and check.current_topic:
+        return DeliveryReview(check, TurnSources.build(text, archive, negative=_NEG,
+                              conditional=_MODAL, question=_QUERY, repair=_REPAIR))
     if check or (len(text) <= 420 and re.search(r'记住|记下|保存|遗忘|忘掉|删除|停止使用|撤回|更正', text)):
         return DeliveryReview(check)
     return None

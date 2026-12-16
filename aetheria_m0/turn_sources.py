@@ -1,0 +1,115 @@
+"""Ephemeral provenance of one admitted request, independent of any draft."""
+from dataclasses import dataclass
+
+from . import progress_event as event
+from .expression import discourse
+from .lexical import words
+from .meaning import _FRAME, reference
+from .response_units import _clauses, Experience
+from .speech import outside_quotes
+
+
+@dataclass(frozen=True)
+class Source:
+    origin: str
+    turn: int
+    offset: int
+    text: str
+    limits: tuple
+    readings: frozenset
+
+
+def readings(text):
+    """Direction is source -> expression, never the converse. Keep all
+    arguments in order. A time adjunct can move across the subject, but
+    cannot disappear. Only omit grammatical aspect after a resultative.
+    """
+    if not text.isalpha() or text.count('我') != 1 or set(text).intersection('你他她'):
+        return frozenset()
+    day = next((d for d in event.DAYS if text.startswith((d+'我', '我'+d))), '')
+    if day:
+        text = '我' + day + text[len(day)+1:]
+    if not text.startswith('我'):
+        return frozenset()
+    forms = {text}
+    if '了' in text and not event.UNCERTAIN.search(text):
+        tokens = words(text)
+        for i, token in enumerate(tokens):
+            if (token == ('了', b'Particle') and i and i+1 < len(tokens)
+                    and tokens[i-1][1] == b'Verb' and tokens[i-1][0].endswith('到')):
+                forms.add(''.join(s for j, (s, _) in enumerate(tokens) if i != j))
+    return frozenset(forms)
+
+
+@dataclass(frozen=True)
+class TurnSources:
+    revision: str
+    sources: tuple[Source, ...]
+
+    @classmethod
+    def build(cls, text, archive, *, negative, conditional, question, repair):
+        sources = []
+        def collect(kind, index, message):
+            offset = 0
+            for sentence in discourse(message):
+                start = message.index(sentence, offset)
+                offset = start + len(sentence)
+                body = sentence.rstrip('。！!')
+                traits = tuple(label for label, op in (
+                    ('疑问', question), ('条件', conditional), ('否定', negative),
+                    ('意向', event.INTENT), ('涉及他人', event.THIRD),
+                    ('变化', event.CHANGE), ('更正', repair)) if op.search(sentence))
+                if outside_quotes(sentence) != sentence:
+                    traits += ('引用',)
+                # Full utterances only. A quoted, hypothetical or reported
+                # span is evidence of words, not an asserted owner event.
+                variants = frozenset()
+                if (kind in ('current', 'user') and not _FRAME.search(sentence)
+                        and not {'疑问','条件','引用','更正'}.intersection(traits)
+                        and (kind == 'current' or not any(k in body for k in event.DAYS))):
+                    variants = readings(body)
+                sources.append(Source(kind, index, start, sentence, traits, variants))
+        collect('current', -1, text)
+        if not repair.search(text):
+            for i in range(len(archive.get('turns', ())) - 1, -1, -1):
+                entries = archive['turns'][i]['entries']
+                if len(entries) != 2 or [r['role'] for r in entries] != ['user', 'assistant']:
+                    break
+                if repair.search(entries[0]['text']):
+                    break
+                for item in entries:
+                    collect(item['role'], i, item['text'])
+                # More distant recollections are not evidence of a current event.
+                break
+        for i, item in enumerate(archive.get('memory', ())):
+            collect('memory', i, item['content'])
+        return cls(reference(archive, text), tuple(sources))
+
+    def hints(self):
+        # No quotes, source identifiers or free-form instructions cross
+        # this boundary. Marker positions refer to whole current sentences.
+        return [list(s.limits) for s in self.sources if s.origin == 'current'][:8]
+
+    def bind(self, premise):
+        if premise.count('你') != 1 or '我' in premise:
+            return None
+        shifted = premise.replace('你', '我')
+        # Never delete aspect from the draft to manufacture completion.
+        if any(shifted.startswith(day+'我') for day in event.DAYS):
+            shifted = '我' + shifted.replace('我', '')
+        matches = [s for s in self.sources if shifted in s.readings]
+        return matches[0] if len(matches) == 1 else None
+
+    def dependencies(self, line):
+        if not line.endswith(('。','！','!')) or outside_quotes(line) != line:
+            return None
+        *premises, state = _clauses(line[:-1])
+        reaction = Experience.resolve(state)
+        if not premises or not reaction or not reaction.closed() or not all(p.startswith(('你', *event.DAYS)) and '你' in p for p in premises):
+            return None
+        links = tuple(self.bind(p) for p in premises)
+        # The previous turn may support one part of a present conjunction,
+        # never license an old fact presented alone as today's news.
+        if not all(links) or not any(link.origin == 'current' for link in links):
+            return ()
+        return links

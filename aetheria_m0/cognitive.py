@@ -527,7 +527,8 @@ class CognitiveContextOrchestrator:
                     and not original["blocks"]["conversation"]["trimmed"]):
                 return RecallQuery((), (), (), progress=progress_event.Query("occasion", phase="question_only"))
         if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
-                and (progress_event.RETURN.match(text) or progress_event.RESUME_PAIR.match(text))
+                and (progress_event.RETURN.match(text) or progress_event.RESUME_PAIR.match(text)
+                     or terms.progress.phase in ("purpose", "absence"))
                 and not refs and len(conversation.units) > 1
                 and progress_dialogue.interlude(previous["text"])):
             # Every intervening turn must have actually carried the

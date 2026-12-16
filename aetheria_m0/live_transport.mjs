@@ -259,7 +259,7 @@ function adjudicate(archive, targets, structured, reference) {
       /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
     return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
       + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
-      + 'decision 只填一个英文值，不加解释。stand 无错、revise 确实推错、unsure 未知。分清命名、转述、假设、提问和断言。虚构角色的台词只属于故事，不足以推断人的真实经历。对方可以喜欢一个说法又质疑推断。逐项回答，推错时直接点明哪个结论没有依据，别用把什么说成什么的转述，也别猜对方的立场。计划不证明结果。'
+      + 'decision 只填一个英文值，不加解释。stand 无错、revise 确实推错、unsure 未知。分清命名、转述、假设、提问和断言。虚构角色的台词只属于故事，不足以推断人的真实经历。欣赏、质疑你的理解、核实对方说过什么是三件事。可以接住欣赏并坚持有根据的看法。逐项回答，推错时直接点明哪个结论没有依据，别用把什么说成什么的转述，也别猜对方的立场。计划不证明结果。'
       + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 以表达本身为主语直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。未给你图片或原件就不能描述上面有什么或没有什么。'
       + 'owner 只用你作主语简答对方此前有没有明说所问的事，范围只限眼前有依据的对话，缺证据保留未知，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }
@@ -309,7 +309,7 @@ export function conversationInstructions(archive, text = '', structured = false,
     : delivery === 'original' ? '助手只生成了可见的这段话，照原样发出。'
       : '只有可见文字，无法确认发送时有无改动。'
   const uncertainAck = /^(?:嗯|好|哦)[。！!]?$/u.test(prior)
-  const receipt = '\n【可信交付事实】仅对应历史数组最末一轮的最后一条 assistant，也就是你刚刚发出的那条。绝不适用于更早的回复。' + fact
+  const receipt = '\n【可信交付事实】仅对应历史数组最末一轮的最后一条 assistant，也就是你刚刚发出的那条。绝不适用于更早的回复。更早的每一条是否缩短都未知，哪怕它们看起来完全相同。' + fact
     + (uncertainAck ? '那一句不足以判断当时同意或反对。被问立场，只谈此刻怎样看及原因，不解释短应声是什么意思，不替它补写情绪。只问这句应声时，不代答更早的问题。' : '')
     + '\n若被问起经过或长短，先回答原样、缩短或不确定，再简短说清这条事实；对方明确提过的要求也可说。'
     + '交付长度不能证明当时想怎样回复。不猜当时的动机、兴趣或用意，不还原其他内容。此刻的喜好可以自在表达，别当成在追问过去。其他时候不提交付。'
@@ -439,11 +439,17 @@ function instructions(archive, text, structured, guidance) {
         + '意愿和需要都不证明做过。好奇可以直接说想了解的对象，不预设结果。此轮不展开，continuation 留空。'
     }
     if (structured) {
+      const roles = ['疑问', '条件', '否定', '意向', '涉及他人', '变化', '更正', '引用']
+      const notes = Array.isArray(guidance.scopes) ? guidance.scopes.slice(0, 8).flatMap((row, i) => {
+        const found = roles.filter(role => Array.isArray(row) && row.includes(role))
+        return found.length ? [(i + 1) + '句 ' + found.join('、')] : []
+      }) : []
       return chat + evidence
-        + '只输出 JSON {"voice":"","continuation":""}。两栏连起来就是你要说的话，不写分析或依据，不必复述对方。'
-        + '听听现在说的和刚才有什么不同。玩笑或创作可以慢慢变成对方正在经历的事。顺着此刻最想分享的地方聊，别急着替人总结、猜心或出主意。'
-        + 'voice 是你最想让对方先听见的独立回应。说你自己的感受、好奇、想象或看法，具体到打动你的地方。别把对方的处境变成对人的评判。'
-        + '理由、对刚才话题的呼应或想再问的放在 continuation，也可以留空。分清各自的感受、原话和猜想，条件和结论要在一起。只给前述 JSON。'
+        + (notes.length ? '本轮按引号外句末分句，有些地方要留意（线索可能不准，回原文核实）' + notes.join('；') + '。' : '')
+        + '先弄清此刻发生了什么。谁亲历、谁转告、谁只在想象？把时间、范围、条件留在各自的事上。别把提到过、打算做或必须做当成结果。'
+        + '如果刚才还在玩，现在对方却在讲自己，先停在他在意的那一刻。你自己有什么感受、想法，哪里牵动了你？不必迎合，允许有分歧。'
+        + '只输出 JSON {"voice":"","continuation":""}。两栏是连着说的自然口语，不写分析。voice 让你自己的第一反应独立成句，先从自己这边说，别把对方的经历塞进这句。'
+        + 'continuation 留给打动你的具体缘由、你想到的画面或真想问的事，也可以空着。用自己的说法，不复述，不替人猜心，不补现场。条件、转折和结论放在一起。'
     }
     return chat + evidence
       + '对方在随口分享。只接一个细节，第一句说自己的反应。别复述、分析或预设情节。确实好奇才轻轻问一句。'

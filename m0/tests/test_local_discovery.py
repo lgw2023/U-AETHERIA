@@ -1372,6 +1372,20 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("上次那件事，当初为什么想去？")
         self.ask_account("冬天那场画展，后来怎么没去？", other, new=True)
 
+    async def test_implicit_return_only_across_connected_interruptions(self):
+        want, miss, other = await self.narrative(
+            "春天那场画展，我想去，是因为想看版画。",
+            "春天那场画展，我没去，因为得去接同学。",
+            "冬天那场画展，我没去，因为要出差。")
+        for barrier in (None, "小宋说他去跑步了。", "只看本条。我去开个门。", "revoke"):
+            self.ask_account("春天那场画展，后来怎么没去？", miss, new=True)
+            for aside in ("刚洗完手。", "我去开个门。" if barrier in (None, "revoke") else barrier,
+                          "我去倒杯水。", "刚换好衣服。"):
+                self.ask_account(aside)
+            if barrier == "revoke":
+                self.recall(miss[0], 1, False)
+            self.ask_account("当初为什么想去？", *([] if barrier else [want]))
+
     async def test_explicit_return_requires_one_continuous_edition(self):
         want, miss, other = await self.narrative(
             "春天那场画展，我想去，是因为想看版画。",

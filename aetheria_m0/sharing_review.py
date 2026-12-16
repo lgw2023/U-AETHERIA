@@ -1025,7 +1025,44 @@ class SharingReview:
             return act.text
         return None
 
-    def project(self, draft):
+    def project(self, draft, sources=None):
+        if sources and (result := self._bound_acts(draft, sources)):
+            return result
+        return self._project_legacy(draft)
+
+    def _bound_acts(self, draft, sources):
+        record = fields(draft, {'voice', 'continuation'})
+        speech = draft.strip()
+        if record:
+            voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
+            if not voice or any(s and not s.endswith(('。', '！', '!', '？', '?')) for s in (voice, tail)):
+                return None
+            speech = voice + tail
+        if (not speech or len(speech) > 300 or set(speech).intersection('{}[]`')
+                or outside_quotes(speech) != speech or _STORAGE.search(speech)):
+            return None
+        acts = tuple(discourse(speech))
+        if not acts or ''.join(acts) != speech or sources.dependencies(acts[0]) is None:
+            return None
+        if self._reversal(speech) or any(_QUALIFIER.match(a) for a in acts[1:]):
+            return Projection('嗯。', speech)
+        # Never separate a correction, conditional or ironic answer.
+        if not self._separable(speech, ''):
+            return None
+        kept = []
+        for line in acts:
+            links = sources.dependencies(line)
+            if links is None:
+                # Once the draft leaves the verified conjunction, a new
+                # assertion about the listener requires its own witness.
+                if line.startswith('你') and line.endswith('。') and not sources.bind(line[:-1]):
+                    break
+                return None
+            if links:
+                kept.append(line)
+        return Projection(''.join(kept) or '嗯。', speech)
+
+    def _project_legacy(self, draft):
         result = self._legacy(draft)
         if self.occasion or self.reacting or not self.current_topic or not result.spoken:
             return result

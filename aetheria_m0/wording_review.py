@@ -710,7 +710,13 @@ def wording_review(archive, question):
     # A contrast can ask how an expression came about without
     # repeating a speech verb. Only inherit authorship from a uniquely
     # located, explicitly appreciated span in the preceding answer.
-    if (paired and targets == ('user',) and meaning.praise_object(question, replies[0])):
+    # An unquoted evaluation can establish the addressee of a question,
+    # never the content of a quotation or the truth of the evaluation.
+    opening = _BOUNDARY.split(question, maxsplit=1)[0]
+    evaluation, addressee, _ = opening.partition('你')
+    addressed = (addressee and not _QUOTED.search(question) and
+                 _PERSONAL.fullmatch(evaluation + addressee))
+    if paired and targets == ('user',) and (meaning.praise_object(question, replies[0]) or addressed):
         parts = [s for s in re.split('[。？！?!；;]', outside_quotes(question)) if s]
         if len(parts) == 3:
             contrast = meaning._remove_one(parts[1], ('不过', '但是', '可是', '但')).lstrip('，,')
