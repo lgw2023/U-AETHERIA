@@ -18,8 +18,9 @@ class CoordinateTests(unittest.TestCase):
             self.assertIsNotNone(p)
             return p.apply(json.dumps(dict(voice='听到搬家这事取消了，我心里有点空，院子里那棵树还等你呢。', continuation=tail)))
         current = '今天我刚回来，我把搬家这事取消了。'
-        self.assertEqual(deliver(current), '听到搬家这事取消了，我心里有点空。')
-        for subject in ('我没把', '我差点把', '朋友把', '我想把'):
+        self.assertEqual(deliver(current), '我心里有点空。')
+        for subject in ('我没把', '我差点把', '朋友把', '我想把',
+                        '他以为我把', '朋友让我把', '爸爸怀疑我把', '大家都误以为我把'):
             self.assertNotIn('心里', deliver(current.replace('我把', subject)))
         # Conditional prompts currently stream. Check the evidence layer separately.
         from aetheria_m0.fact_review import _NEG, _MODAL, _QUERY, _REPAIR
@@ -36,5 +37,15 @@ class CoordinateTests(unittest.TestCase):
         def deliver(source):
             return plan_review(source, {'turns': []}).apply(value)
         self.assertEqual('我心里酸了一下。', deliver('我今天去了车站。她跟我说以后不用等了。'))
-        for q in ('她没跟我说以后不用等了。', '她差点跟我说以后不用等了。', '招牌上写着以后不用等了。'):
+        for q in ('她让我说以后不用等了。', '她没跟我说以后不用等了。', '她差点跟我说以后不用等了。', '招牌上写着以后不用等了。'):
             self.assertNotIn('心里', deliver('我今天去了车站。' + q))
+
+    def test_present_offer_and_reading_cannot_certify_a_neighbour(self):
+        p = plan_review('我今天总算拿到了第一张合照。', {'turns': []})
+        for line, expected in [('我听到这儿心里软了一下。', '我心里软了一下。'),
+                               ('我想听你讲。', '我想听你讲。')]:
+            self.assertEqual(p.apply(line+'你从小就盼着这件事了。'), expected)
+            self.assertEqual(p.apply(line+'才怪。'), '嗯。')
+        for line in ('我听到他心里软了一下。', '我听到楼下心里软了一下。',
+                     '我想听你讲那次逃课的事。', '我想听你说过。', '我想听你讲你爸的葬礼。'):
+            self.assertIsNone(p.sources.personal_act(line))

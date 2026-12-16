@@ -196,8 +196,8 @@ class TurnSources:
         """Prove the stimulus of a closed reaction before losing an adjunct.
 
         The text of an indirect report may locate a reaction. It cannot
-        be repeated as a direct quote. By contrast a complete displaced
-        object plus unchanged result can retain its original wording.
+        be repeated as a direct quote. For a displaced object the entire
+        patient and result must remain together in the proof.
         """
         from .response_units import reading_object
         from .wording_review import _REPORT
@@ -227,21 +227,70 @@ class TurnSources:
         before, _, after = source.text.rstrip('。！!').partition(obj)
         if after or not before or event.UNCERTAIN.search(before.removesuffix('说')) or _FRAME.search(before) or event.INTENT.search(before):
             return
+        *context, governor = _clauses(before)
+        # The immediately governing clause must be consumed in full.
+        # A matching suffix under someone else's belief, instruction or
+        # question does not supply the event. Omit the attributed words.
         if literal:
-            report = _REPORT.search(before)
-            if (report and report.end() == len(before) and before.endswith('说')
-                    and not event.UNSAFE.search(before) and not event.INTENT.search(before)):
+            report = _REPORT.search(governor)
+            if (not report or report.end() != len(governor)
+                    or event.UNSAFE.search(before) or event.INTENT.search(before)):
+                return
+            tokens = words(governor)
+            if not tokens or len(tokens) < 3 or tokens[-2:] != (('我', b'Pronoun'), (report[0][1:], b'Verb')):
+                return
+            prefix = list(tokens[:-2])
+            if prefix and prefix[0][0] in ('他', '她'):
+                prefix.pop(0)
+            if len(prefix) == 1 and prefix[0][1] == b'Preposition' and '我' == report[0][0]:
                 return unit.text
-        elif (before.endswith('我把') and obj.endswith('了') and not set(obj).intersection('我你他她')
-              and not event.UNCERTAIN.search(obj) and not event.INTENT.search(before)
-              and outside_quotes(lead) == lead and len(parts) > 2):
-            return lead + '，' + state + '。'
+        elif (governor == '我把' and obj.endswith('了') and not set(obj).intersection('我你他她')
+              and not event.UNCERTAIN.search(obj) and outside_quotes(lead) == lead
+              and len(parts) > 2 and not any(_FRAME.search(c) for c in context)):
+            # Preserve the feeling only. A displaced agent is not an
+            # independent warrant for an agentless event assertion.
+            return state + '。'
+
+    def personal_act(self, line):
+        """Discharge a present reaction or open offer with no factual object.
+
+        Admit only the complete predicate. A sensory object, reported
+        proposition, participant, temporal claim or reason left over after
+        consuming its arguments invalidates the proof.
+        """
+        from .response_units import reading_object
+        from .wording_review import _OWNER_REPORT
+        if not line.startswith('我') or not line.endswith(('。', '！', '!')):
+            return
+        body = line[1:-1]
+        if not self.roles.current or not body.isalpha():
+            return
+        # An offer to hear the addressee speak has no complement. Bind
+        # both argument slots and require the infinitive, without aspect.
+        want = body.removeprefix('想')
+        if want != body:
+            complement = reading_object(want)
+            if (complement != want and _OWNER_REPORT.fullmatch(complement)
+                    and len(complement) == 2 and want[0] == '听'):
+                return line
+        # Separate a proximal reading adjunct from the actual experience.
+        # A pronoun alone cannot establish an actor or a sensory source.
+        rest = reading_object(body)
+        if rest == body or not rest.startswith('这'):
+            return
+        topic, inner, predicate = rest.partition('心里')
+        if not inner or words(topic) != ((topic, b'Pronoun'),):
+            return
+        state = '我' + inner + predicate
+        exp = Experience.resolve(state)
+        if exp and exp.sensation(state):
+            return state + line[-1]
 
     def independent(self, text):
         """After rejecting a dependency, require positive evidence for
         the survivor. The ability to parse a prefix is not proof of it."""
         for line in discourse(text):
-            if present_feeling(line) or self.dependencies(line):
+            if present_feeling(line) or self.dependencies(line) or self.personal_act(line) == line:
                 continue
             if self.bind(line.rstrip('。！!')):
                 continue

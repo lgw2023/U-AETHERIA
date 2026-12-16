@@ -1048,12 +1048,15 @@ class SharingReview:
         if result.text == '嗯。':
             first = next(discourse(result.spoken), '')
             tail = result.spoken[len(first):]
-            if (first and self._closed_scope(first, tail)
-                    and (sources.heard(first) or present_feeling(first, cited=True))):
-                return Projection(first, result.spoken)
-            if (first and self._closed_scope(first, tail)
-                    and (focus := sources.focus(first)) and self._separable(focus, '')):
-                return Projection(focus, result.spoken)
+            if first and self._closed_scope(first, tail):
+                if sources.heard(first) or present_feeling(first, cited=True):
+                    return Projection(first, result.spoken)
+                focus = sources.focus(first)
+                if focus and self._separable(focus, '') and self.apply(focus) == focus:
+                    return Projection(focus, result.spoken)
+                act = sources.personal_act(first)
+                if act and self.apply(act) == act:
+                    return Projection(act, result.spoken)
             if (first and self._separable(first, '') and not _NEG.match(first)
                     and all(not _QUALIFIER.search(outside_quotes(s).rstrip('？?吗呢'))
                             and not _unsafe_frame(s) and not _NEG.match(s)
