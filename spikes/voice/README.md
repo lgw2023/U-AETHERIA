@@ -1,12 +1,23 @@
-# U-AETHERIA V01/V02 流式语音播放引擎 Spike
+# U-AETHERIA V 系列语音 Spike（V01–V03）
 
 **状态：实验性离线原型，不是生产代码。** 所有文件仅位于 `spikes/voice/`，Python 3 标准库，无第三方依赖、无构建步骤。
 
-本切片交付一个可离线验收的流式播放状态机：V01 消费上游给定的固定文本分段与显式控制；V02 增量文本流让 A 上游无需等整轮生成完毕即可逐段提交已定稿文本并显式封口，同时提供可配置的确定性等待/停滞超时与积压限制。提供可替换的传输/输出边界、模拟流式传输、合成 PCM、确定性无声时钟播放端、播放回执与口型时间轴，并附带一个默认关闭的真实 WebSocket 适配器（栖光固定配置）。
+本切片交付可离线验收的 V 系列语音工程基础：V01 固定文本分段流式播放状态机；V02 增量文本流、可配置确定性等待/停滞超时与积压限制；V03 任意分块 PCM16LE 输入、采样准确分帧、可配置能量 VAD、可替换流式 ASR 传输接口与确定性脚本模拟器，以及显式启用的 VAD 起说 → V02 播放代次打断联动。所有真实实现均为离线、本地、合成数据；仓库不提供真实 ASR 模型或真实 ASR 服务，TTS 真实适配器默认关闭且仅以伪 WebSocket 验证。
+
+### V 系列六项范围真实状态
+
+| 范围 | 当前状态 | 真实实现 / 模拟与未验边界 |
+| --- | --- | --- |
+| 音频处理 | **已实现离线真实基础处理** | 真实代码：PCM16LE 单声道 8/16/24/48 kHz（含 16 kHz）分帧、任意分块/奇数字节拼接、样本级时间定位、结束残帧/不完整样本规则、能量 VAD（起说确认、噪声抑制、短停顿、前滚、尾静音、连续多句、最长句/缓冲上限、明确事件）。**不是**降噪/AEC/神经网络 VAD；不录音、不开设备。 |
+| ASR（语音识别） | **仅接口与确定性脚本模拟器** | 真实代码：可替换流式 ASR 传输接口、`AsrSession` 会话管理、起说即 open 边输入边按序送 PCM、句末前 partial/final 与唯一终态、取消/替换/关闭/超时/错误/有界多句队列/迟到乱序隔离。模拟：`ScriptedAsrTransport` 只输出调用方脚本给定的文本，**不做音频推断**；未选择、未接入任何真实 ASR 服务或模型，未联网验证。 |
+| TTS（语音合成） | **离线模拟 + 可选真实适配器（默认关闭）** | 真实代码：V01/V02 播放状态机与模拟流式传输、可选 `DashScopeRealtimeTransport`（固定 `qwen3-tts-flash-realtime`/`Momo`/北京端点，默认 `enabled=False`）；仅用伪 WebSocket 离线测试，**未真连真实服务**。栖光 TTS 固定配置未改动。 |
+| 流式播放 | **已实现离线真实状态机** | 真实代码：`PlaybackEngine` 固定/增量按序消费、确定性无声时钟 `DeterministicSilentSink`、回执、口型、超时/积压限制、显式打断/取消/替换/关闭；传输为模拟或默认关闭适配器。无真实声卡播音。 |
+| 打断 | **V01/V02 引擎控制 + V03 显式联动（默认关闭）** | 真实代码：`engine.interrupt/cancel`；V03 `BargeInController` 默认关闭，必须显式启用并由外部把精确 `input_generation` 绑定到 V02 `playback_id`，仅 VAD 确认的 `speech_start` 可发起一次打断；不按复用的 `turn_id` 打断，不判断角色/对话策略。离线测试覆盖缓冲回收、唯一 `interrupted` 终态与口型复位；真实回声/半双工未验。 |
+| 口型时间轴 | **已实现离线能量近似** | 真实代码：V01/V02 由实际消费 PCM 能量驱动 `LipSyncCue`（audio/underrun/reset），终态/打断归零；非音素/viseme 真值，未实听调参。 |
 
 ## 1. 边界与非目标
 
-### 属于 V01/V02
+### 属于 V 系列（V01/V02/V03）
 
 - 接收上游已经决定好的轮次、分段顺序、文本和段 ID；V02 增量接口只按序追加 A 已定稿的段，不生成/改写文本段。
 - 按段严格顺序播放；首块到达即可消费，不等待整段合成结束；增量轮次首段尽快播放并可续接。
@@ -18,14 +29,18 @@
 - V02 可配置等待/停滞超时（未继续/未封口、已追加无音频、中途停滞）、分阶段判定与异常清理，不自动重试/回退。
 - 模拟流式传输、合成 PCM、离线演示与回归测试。
 - 可选显式启用的 DashScope 真实 WebSocket 适配器（默认关闭，伪 WebSocket 离线测试；V02 同轮单连接增量串行 commit）。
+- V03 音频输入：接收外部任意分块的合成 PCM16LE 单声道流（支持 8000/16000/24000/48000 Hz，至少含 16 kHz），按样本准确分帧与时间定位；跨块/奇数字节拼接；`finish()` 完整尾样本输出不补零短帧、单个不完整样本字节丢弃并计数；不合支持格式显式拒绝。
+- V03 可配置能量 VAD：起说确认、瞬时噪声拒绝事件、突发内短暂停顿不碎句、前滚保留、尾静音结束、连续多句、最长句兜底、时长/缓冲有界与明确事件；不声称降噪/回声消除/真模型识别。
+- V03 可替换流式 ASR 传输接口 + 确定性脚本模拟器：实际检测到的语句按序送 PCM 分块，接收临时/最终文本（脚本模拟、非音频推断）；结果/回执含 `turn_id`、唯一内部识别代次、句 ID、样本/时间范围与唯一终态；取消/替换/关闭、确定性超时、服务/协议/传输错误、重复/乱序/迟到事件与相同业务 ID 复用安全，资源清理后可继续；有界并发与等待队列；partial 不当作最终提交，不自动转入对话，不写日志或持久化。
+- V03 显式打断联动：默认关闭；外部提供精确 `input_generation` ↔ V02 `playback_id` 绑定，仅在 VAD 确认起说（`speech_start`）后对匹配播放代次发起一次打断；静音/短噪声/迟到回调/已替换播放/复用 `turn_id` 不误伤；不判断角色或策略。
 
 ### 不属于本 Spike（归 A 或后续线）
 
-- E/M/P/B、对话策略、角色判断、文本分段/改写/润色、情绪或人设决策；V01/V02 不改写上游文本，不生成分段，V02 也不决定何时/如何分段。
-- 录音、ASR、麦克风权限、真实音频设备播放、自动播音、音量/焦点/设备切换。
-- 模型、音色、服务商的选择或切换逻辑；不自动重试、不自动降级、不切换 Provider。
-- 持久化、归档、历史回放、消息账本、关系事件结算。
-- 真实联网验收与生产级网络健壮性（重连、代理、限流等）。
+- E/M/P/B、对话策略、角色判断、文本分段/改写/润色、情绪或人设决策；V01/V02/V03 不改写上游文本、不生成分段、不决定 VAD 结果何时进入对话、不自动把 ASR 文本路由到对话或角色，不选择任何真实 ASR 服务商/模型。
+- 真实录音、麦克风权限、真实 ASR 服务接入或模型推理（V03 的 ASR 仅为接口与脚本模拟器）、真实音频设备播放、自动播音、音量/焦点/设备切换、真实声学降噪/AEC/神经 VAD。
+- 模型、音色、服务商的选择或切换逻辑；不自动重试、不自动降级、不切换 Provider；栖光 TTS 固定配置不因 V03 改动。
+- 持久化、归档、历史回放、消息账本、关系事件结算；ASR 文本/音频不写日志或磁盘。
+- 真实联网验收与生产级网络健壮性（真实 DashScope TTS/ASR、重连、代理、限流等）。
 
 ### 栖光固定配置（不静默变更）
 
@@ -37,7 +52,7 @@
 | 实时 WebSocket | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime` |
 | 兼容接口基址 | `https://dashscope.aliyuncs.com/compatible-mode/v1` **仅兼容接口基址，不用于实时语音** |
 
-适配器把上述模型/音色/端点写成常量，不提供静默覆盖或回退；服务端回报的 `model`/`voice`/`mode`/`response_format`/`sample_rate` 与预期不符时直接失败并输出错误回执。默认 `enabled=False`，不会触发任何连接。
+适配器把上述模型/音色/端点写成常量，不提供静默覆盖或回退；服务端回报的 `model`/`voice`/`mode`/`response_format`/`sample_rate` 与预期不符时直接失败并输出错误回执。默认 `enabled=False`，不会触发任何连接。V03 不改变以上 TTS 模型/音色/端点，也没有配置任何真实 ASR 服务。
 
 ## 2. 文件
 
@@ -50,12 +65,19 @@
 | `ws_client.py` | 标准库最小 RFC 6455 WebSocket 客户端（真实适配器默认连接器） |
 | `demo.py` | V01 固定分段离线演示 |
 | `demo_incremental.py` | V02 增量文本流、封口、超时与异常回收离线演示 |
+| `audio_input.py` | V03 PCM16LE 分帧器、结束残帧/不完整样本规则、能量 VAD 与输入流事件 |
+| `streaming_asr.py` | V03 可替换流式 ASR 传输接口、确定性脚本模拟器、`AsrSession` 与 `VoiceInputPipeline` |
+| `barge_in.py` | V03 显式 opt-in 的 `BargeInController`（输入代次 ↔ V02 playback_id，一次打断） |
+| `demo_voice_input.py` | V03 分帧/分块不变性、能量 VAD、边输入边送脚本 ASR（句末前 partial）、显式打断与超时恢复离线演示 |
 | `test_voice_engine.py` | V01 引擎正常/竞态/错误边界回归 |
 | `test_incremental_engine.py` | V02 增量接口、封口、旧代次拒绝、重入、积压上限与分阶段超时回归 |
 | `test_dashscope_realtime.py` | V01 伪 WebSocket 协议、PCM、结束、错误、取消、凭据隔离回归 |
 | `test_incremental_dashscope.py` | V02 增量在 session.updated 前/响应中/响应后追加、封口顺序、finish 一次、断开与超时恢复回归 |
 | `test_ws_client.py` | 帧编解码与假 socket `recv_text`/发送失败/分片/ping/close/TLS pending 离线测试（不建立真实 socket） |
-| `test_readme_example.py` | 提取并离线执行 README 核心固定样例与增量样例 |
+| `test_audio_input.py` | V03 分帧/结束残帧/分块不变性/格式拒绝、能量 VAD 起说/噪声/停顿/前滚/尾静音/多句/最长句/缓冲上限回归 |
+| `test_streaming_asr.py` | V03 整句与边输入边送脚本传输、partial/final 结果与唯一终态、句末前 partial/未知终点、并发/排队/overload、超时/错误/取消/替换/关闭/换轮、旧代次与非法 generation 隔离回归 |
+| `test_barge_in.py` | V03 默认关闭/显式启用、精确绑定与一次打断、噪声/迟到/替换/复用 `turn_id` 安全、缓冲回收与口型复位回归 |
+| `test_readme_example.py` | 提取并离线执行 README 固定、增量与 V03 输入/打断样例 |
 
 ## 3. 快速运行
 
@@ -65,19 +87,23 @@
 # 离线演示（无网络、无播音、无凭据）
 python3 spikes/voice/demo.py
 python3 spikes/voice/demo_incremental.py
+python3 spikes/voice/demo_voice_input.py
 
-# 全部离线自动化回归
-python3 -m unittest discover -s spikes/voice -p 'test_*.py' -v
+# 全部离线自动化回归（-W error 将警告视为失败）
+python3 -W error -m unittest discover -s spikes/voice -p 'test_*.py' -v
 
-# 只跑 V01 引擎 / V02 增量 / 真实适配器 / 帧编解码
+# 只跑 V01 引擎 / V02 增量 / V03 音频输入与 ASR / V03 打断 / 真实适配器 / 帧编解码
 python3 -m unittest discover -s spikes/voice -p 'test_voice_engine.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_incremental_engine.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_audio_input.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_streaming_asr.py' -v
+python3 -m unittest discover -s spikes/voice -p 'test_barge_in.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_dashscope_realtime.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_incremental_dashscope.py' -v
 python3 -m unittest discover -s spikes/voice -p 'test_ws_client.py' -v
 ```
 
-也可在 `spikes/voice` 目录内运行 `python3 demo.py`、`python3 demo_incremental.py` 或 `python3 -m unittest discover -p 'test_*.py' -v`。测试全程不访问真实服务、不打开音频设备；适配器/引擎不读取 `DASHSCOPE_API_KEY` 环境变量（仅测试中临时注入一个伪值以证明其不会被采用）。`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`。
+也可在 `spikes/voice` 目录内运行 `python3 demo.py`、`python3 demo_incremental.py`、`python3 demo_voice_input.py` 或 `python3 -m unittest discover -p 'test_*.py' -v`。测试全程不访问真实服务、不打开音频设备、不录音；PCM 为合成数据，ASR 文本由脚本提供而非音频推断。TTS 适配器/引擎不读取 `DASHSCOPE_API_KEY` 环境变量（仅测试中临时注入一个伪值以证明其不会被采用）。`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`。
 
 ## 4. 核心用法（离线）
 
@@ -281,7 +307,169 @@ class PlaybackTransport:
 
 `SynthesisRequest` 新增 `incremental: bool = False`；`open_turn` 以 `incremental=True, segments=()` 调用 `start`，随后每次合法追加调用 `append_segment(playback_id, SegmentSpec)`，首次封口调用一次 `end_input(playback_id)`。`SimulatedTransport` 实现上述接口：`append_segment` 在校验活动轮/未封口/连续 seq/段 ID 后记录段，并在 `plan_on_start=True` 时按该段合成音频排入计划队列；`end_input` 记录一次封口（重复/旧代次直接抛错）；新增 `input_end_calls`、`sealed_playbacks`、`appended_segments(playback_id)` 诊断属性。
 
-## 6. 回执与口型时间轴
+## 6. V03 离线语音输入、流式 ASR 与可控打断（离线）
+
+以下样例由 `test_readme_example.py` 提取并离线执行（根目录手动运行时需设置 `PYTHONPATH=spikes/voice`，或进入 `spikes/voice` 目录运行）。ASR 文本由脚本提供，**不是音频推断**；样例只做音频工程，不接对话/角色策略。
+
+```python
+from audio_input import VadConfig
+from barge_in import BargeInController
+from simulated_transport import SimulatedTransport
+from streaming_asr import (
+    AsrConfig, AsrScript, ScriptedAsrTransport, VoiceInputPipeline,
+)
+from synthetic import silence_pcm, tone_pcm
+from voice_engine import (
+    DeterministicSilentSink, PcmFormat, PlaybackEngine, SegmentSpec,
+)
+
+fmt16 = PcmFormat(sample_rate=16000)
+vad_cfg = VadConfig(
+    onset_frames=2, min_silence_ms=60, pre_roll_ms=40, max_utterance_ms=2000,
+)
+stream = (
+    silence_pcm(20, sample_rate=16000)
+    + tone_pcm(20, amplitude=0.8, sample_rate=16000)  # one-frame transient noise
+    + silence_pcm(60, sample_rate=16000)
+    + tone_pcm(40, sample_rate=16000)
+    + silence_pcm(80, sample_rate=16000)
+)
+transport = ScriptedAsrTransport(
+    [AsrScript(partials=("syn",), final="SYNTHETIC", partial_at_bytes=(640,))],
+    auto_emit=True,
+)
+vad_events, results = [], []
+pipeline = VoiceInputPipeline(
+    fmt16, vad_config=vad_cfg, asr_transport=transport,
+    asr_config=AsrConfig(final_timeout_ms=None),
+    turn_id="turn-1", input_generation=1,
+    on_vad_event=vad_events.append, on_asr_result=results.append,
+)
+fed = []
+# Feed through the confirmation frame (7 frames at 16 kHz / 20 ms = 640 B each).
+prefix = stream[: 7 * 640]
+for offset in range(0, len(prefix), 7):  # odd chunking is input-chunk invariant
+    fed.extend(pipeline.feed(prefix[offset : offset + 7]))
+assert [e.type for e in fed] == ["noise_rejected", "speech_start"]
+assert transport.opened_generations == (1,)
+assert transport.end_audio_counts == ((1, 0),)  # end_audio not sent yet
+assert transport.request(1).end_sample is None  # endpoint still unknown
+assert len(transport.audio_bytes(1)) == 2560  # pre-roll + confirmation sent now
+pre_end = pipeline.poll_asr()
+assert [(r.state, r.is_final, r.text, r.end_sample) for r in pre_end] == [
+    ("partial", False, "syn", None),
+]
+for offset in range(len(prefix), len(stream), 7):
+    fed.extend(pipeline.feed(stream[offset : offset + 7]))
+fed.extend(pipeline.finish_input())
+collected = pipeline.poll_asr()
+assert fed == vad_events
+assert [e.type for e in vad_events] == ["noise_rejected", "speech_start", "speech_end"]
+assert results == pre_end + collected
+assert [(r.state, r.terminal, r.is_final, r.text) for r in results] == [
+    ("partial", False, False, "syn"),
+    ("completed", True, True, "SYNTHETIC"),
+]
+assert transport.request(1).end_sample is None
+assert transport.end_audio_counts == ((1, 1),)
+assert results[-1].turn_id == "turn-1" and results[-1].recognition_generation == 1
+assert results[-1].start_sample == vad_events[-1].utterance.start_sample
+assert results[-1].end_sample == vad_events[-1].utterance.end_sample
+assert transport.audio_bytes(1) == vad_events[-1].utterance.pcm
+
+# Explicit opt-in barge-in: default disabled, then enabled with exact binding.
+sim = SimulatedTransport(plan_on_start=True)
+sink = DeterministicSilentSink(PcmFormat(sample_rate=24000))
+engine = PlaybackEngine(sim, sink)
+handle = engine.start_turn("turn-1", [SegmentSpec(0, "SYNTHETIC_PLAYBACK")])
+sim.deliver_all()
+engine.advance(20)  # playback active, sink has unplayed audio, mouth open
+barge = BargeInController(engine)  # default enabled=False
+binding = barge.arm(input_generation=2, playback_id=handle.playback_id)
+barge.set_enabled(True)  # explicit opt-in
+barge_pipeline = VoiceInputPipeline(
+    fmt16, vad_config=vad_cfg, input_generation=2,
+    asr_transport=ScriptedAsrTransport([AsrScript(final="SYNTHETIC_BARGE")], auto_emit=True),
+)
+barge_events = barge_pipeline.feed(
+    tone_pcm(40, sample_rate=16000) + silence_pcm(100, sample_rate=16000)
+)
+for event in barge_events:
+    barge.on_vad_event(binding, event)
+assert engine.active_handle is None
+assert sink.pending_bytes() == 0
+assert engine.current_mouth == 0.0
+assert engine.turn_receipts[-1].state == "interrupted"
+assert engine.lipsync_timeline[-1].kind == "reset"
+barge_pipeline.finish_input()
+pipeline.close()
+barge_pipeline.close()
+engine.close()
+```
+
+### 6.1 音频输入与能量 VAD
+
+- **支持格式与拒绝**：`PcmFormat(sample_rate=...)` 单声道 PCM16LE，采样率 `8000/16000/24000/48000` Hz（至少含 16 kHz）；非法采样率（如 44100）、立体声、非 16-bit、非 `PcmFormat`、`frame_ms` 非正整数/无法整除帧样本，均在构造时抛 `AudioFormatError(ValueError)`；非 bytes-like 分块抛 `TypeError`；`finish()`/关闭后再喂入抛 `AudioInputClosedError`。
+- **分帧与样本规则**：`Pcm16Framer` / `StreamingVoiceInput` 接受任意字节分块（含 1 字节分块跨样本边界），内部拼接奇数尾巴；每个 `AudioFrame` 有 `index`, `pcm`, `start_sample/end_sample`（样本左闭右开）, `start_ms/end_ms`, `partial`, `rms`, `sample_rate`。同一流整块/1 字节/任意奇偶分块产生的帧、VAD 事件与 `VadUtterance` 完全一致（分块不变性）。`finish()` 规则：遗留在缓冲区中的完整样本即使不足一个 `frame_ms` 帧，也作为**最后一个短帧**输出（`partial=True`，按实际样本数，不补零）；若还剩单个不完整样本字节，则丢弃并计入 `finish_report.dropped_incomplete_bytes`；仅 1 字节不产生帧；`finish()` 幂等（第二次返回空帧/0 丢弃，总样本/帧数保留）；`Pcm16Framer.discard()` / `StreamingVoiceInput.close()` 丢弃未完成状态；`Pcm16Framer.discard_pending()` 丢弃未成帧字节（保留已输出帧的样本位置）。
+- **流式音频提交**：`StreamingVoiceInput.feed_updates(pcm)` / `finish_updates()` 按精确顺序返回 `VadEvent` 与 `SpeechAudioChunk`（`utterance_id`, `input_generation`, `sample_rate`, `pcm`, `start_sample/end_sample`, `start_ms/end_ms`, `initial`）。`feed(pcm)` / `finish()` 是保留的整句事件接口（仅返回 `VadEvent`；完整语句音频仍在 `speech_end.utterance.pcm`）。确认起说时的初始提交包含前滚 + 确认语音帧（`initial=True`）；之后每次有效语音帧立即提交（含紧邻其前已暂存的短停顿静音）；**尾静音暂存待判定**：若后续语音在 `min_silence_ms` 内恢复，暂存静音随恢复帧提交一次；若触发尾静音结束/`max_duration`/`turn_change`/`input_end`，暂存尾静音丢弃且不进入语句与已提交音频。所有已提交 chunk 按序拼接严格等于最终 `VadUtterance.pcm`，不重复/不漏发，且与输入分块方式无关。
+- **`VadConfig`**（能量 VAD，全部基于确定性帧/RMS，无模型）：
+  - `energy_threshold`（默认 `0.02`，满量程 RMS 归一化 `[0,1]`，`rms >= threshold` 视为语音帧）；
+  - `onset_frames`（默认 `2`）：连续语音帧达到该数量才确认起说；未达确认前遇静音/结束则抑制为瞬态噪声，发 `noise_rejected` 事件（`reason="onset_not_confirmed"` 或 `"input_end"`），不产生语句；
+  - `min_silence_ms`（默认 `200`）：语音中短于该时长的静音停顿不切句（停顿帧保留在句内音频中）；尾随静音累计达到该时长才以 `reason="silence"` 结束，`end_sample` 为最后一个语音帧结尾，不把尾静音包含进语句；等于阈值即切句；
+  - `pre_roll_ms`（默认 `120`）：确认起说时保留起说前最近最多该时长的原始帧进入语句音频，`start_sample` 相应前移（流起点截断，实际 `pre_roll_ms` 记录在事件与 `VadUtterance` 中）；`0` 关闭前滚；被拒绝的瞬态噪声帧可作为后续语句前滚保留的原始近期帧；
+  - `max_utterance_ms`（默认 `15000`）：最长句兜底，按**从当前句首个语音帧（trigger）到当前帧结尾的语音活动跨度**判定，不含前滚；即将超过上限时在帧边界切分上一句（`reason="max_duration"`，结束于最后语音帧），若仍在连续说话则下一帧立即开启新句（无前滚、不重叠、不丢音）；首句总跨度上界约为 `pre_roll_ms + max_utterance_ms`（帧粒度，缓冲有界）。
+  - 缓冲上界：活跃句帧数 + 未确认候选帧 + 前滚环形缓冲均受上述参数约束，`StreamingVoiceInput.buffered_frames` 可观察；持续长语音会被切分为有界语句。
+- **事件与语句**：`StreamingVoiceInput.feed(pcm) -> List[VadEvent]`、`finish() -> List[VadEvent]`；事件类型：
+  - `speech_start`：确认起说，含 `utterance_id`, `input_generation`, `sample_rate`, `start_sample/end_sample`（含前滚至确认帧末）, `start_ms/end_ms`, `pre_roll_ms`；
+  - `speech_end`：语句结束，含 `utterance: VadUtterance`（`utterance_id`, `format`, `pcm`, `start_sample/end_sample`, `start_ms/end_ms`, `sample_count`, `reason`, `pre_roll_ms`, `input_generation`），`reason` 为 `silence` / `max_duration` / `input_end` / `turn_change`；`pcm` 长度严格等于 `sample_count * 2` 且与该样本范围对应，不含尾静音；`turn_change` 由换轮边界触发（见 6.2）。
+  - `noise_rejected`：瞬态/未确认声音被抑制（`utterance_id=None`），含候选样本范围与 `reason`（`onset_not_confirmed` / `input_end` / `turn_change`）。
+  - `finish()` 会把活跃句以 `reason="input_end"` 结束；未确认的末尾语音候选按噪声抑制（`reason="input_end"`）；末尾不完整样本字节按上述规则丢弃计数。连续多句按样本范围单调不重叠输出。
+  - `begin_new_turn()` 换轮边界：若有活跃旧句，立即在最后语音帧以 `reason="turn_change"` 结束并返回 `speech_end`（已提交 chunk 与语句一一对应，暂存尾静音丢弃）；若只有未确认候选，丢弃并发 `noise_rejected`/`turn_change`；清空旧前滚历史与未成帧旧字节，下一轮不会混入上轮候选/前滚。
+- **明确非目标**：能量阈值 VAD 不是降噪、回声消除、神经网络 VAD 或真实语音识别；不支持非单声道/非 PCM16LE/其他采样率；不打开麦克风或音频设备；不声称对真实混响/背景音/远场识别准确。
+
+### 6.2 流式 ASR 接口与确定性脚本模拟器
+
+- **可替换传输接口** `StreamingAsrTransport`（`streaming_asr.py`）：`open(request: AsrRequest, emit)` 注册一个识别代次与事件回调；`send_audio(recognition_generation, pcm)` 按序发送 PCM 分块；`end_audio(recognition_generation)` 标记输入结束；`poll()` 可选非阻塞轮询；`cancel(generation, reason)` 释放/中止且须可重复安全；`close()` 释放全部资源。`AsrRequest` 带 `recognition_generation`, `turn_id`, `utterance_id`, `start_sample/end_sample`, `start_ms/end_ms`, `pcm_format`。边输入边送时在 `speech_start` 即以未知终点打开：`end_sample=None`、`end_ms=None`；结束送音后结果/回执带上已知终点。
+- **事件** `AsrTransportEvent`：`type` 为 `partial` / `final` / `error`，带 `recognition_generation`、`text`（partial/final）、`code`（error）与可选 `sequence`。`ScriptedAsrTransport(scripts, auto_emit=False)` 是确定性离线模拟器：按 `open()` 顺序消费 `AsrScript(partials, final, error_code, partial_at_bytes=())`，**文本完全来自脚本，不做音频推断**。默认（`partial_at_bytes=()`）保持整句行为：`auto_emit=True` 在 `end_audio()` 同步发出全部 partial→error→final；否则排队由 `deliver_next()/deliver_all()` 投递。若 `partial_at_bytes` 与 `partials` 等长给出累计已发 PCM 字节阈值，则在 `send_audio()` 收到足够字节时即可同步/排队发出对应 partial（早于 `end_audio`；`auto_emit=False` 时仍在计划队列中由调用方递送）；`error_code`/`final` 始终只在 `end_audio()` 发出，且 `end_audio()` 只允许一次。`emit_partial/emit_final/emit_error/emit_event` 可注入精确的重复/乱序/迟到/提前回调；`send_log`、`audio_chunks/audio_bytes`、`end_audio_counts`、`ended_generations`、`cancelled_calls` 等供离线断言。模拟器测试替身保留合成音频与迟到 emitter 直到 `close()`；不写日志/磁盘。
+- **`AsrSession(transport, pcm_format, config=AsrConfig(), on_result=...)`**：同时保留两种提交方式——`submit_utterance(VadUtterance)` 整句接口（已知范围，按 `audio_chunk_ms` 分块后一次性发送并结束）与流式接口 `open_utterance(turn_id=..., utterance_id=..., start_sample=...) -> generation`、`send_audio_chunk(generation, pcm) -> bool`、`end_utterance_audio(generation, end_sample=...) -> bool`（起说即 open，按序增量送 PCM，`end_audio` 恰好一次）。`open_utterance` 在可用槽位立即 `open`；无槽位按现有 FIFO 有界队列缓存音频，空出槽位后按序补发（尚未说完继续实时流，已说完则补发后只 `end_audio` 一次），队列满立即生成 `failed/overload` 终态（未知终点为 `None`，不触达 transport）。`AsrConfig`：`audio_chunk_ms`（默认 `40`，整句提交分块；须使采样率对应整帧）、`final_timeout_ms`（默认 `5000`，`None` 关闭）、`max_active_recognitions`（默认 `2`）、`max_pending_utterances`（默认 `8`）。`send_audio_chunk` 要求整 PCM16LE 样本且字节累计与 `end_utterance_audio(end_sample=...)` 的样本范围严格匹配。
+- **等待超时**：`final_timeout_ms` **从 `end_audio` 发出起算**（整句提交在送完分块并 `end_audio` 后；流式提交在 `end_utterance_audio` 真正送出 `end_audio` 后），由 `advance(ms)` 驱动确定性时钟。说话过程中 `advance` 再久也不会计时/误超时；在途等待队列中的识别不计时；partial 不重置/延长计时。超时以 `failed/asr_timeout` 清理（终点若已知则保留）并调用 `transport.cancel`；`None` 关闭超时。
+- **结果 `AsrResult`**（回调 `on_result`、`session.results` 内存列表、`poll_results()`/`advance(ms)` 返回未取结果）：含 `recognition_generation`（会话内单调递增、永不复用，独立于业务 ID）、`turn_id`（业务轮次 ID，可复用）、`utterance_id`（VAD 句 ID）、`state`, `terminal`, `is_final`, `text`, `revision`, `start_sample/end_sample`, `start_ms/end_ms`, `reason`, `error_code`。流式 partial 在句末前发出时 `end_sample/end_ms` 为 `None`（合理表示尚未知终点）；`end_audio` 后的事件/终态携带已知终点。
+  - `state="partial"`：临时文本，`terminal=False, is_final=False`；**绝不**当作最终提交；`end_audio` 前收到的 `final` 事件按 `protocol_error` 失败处理，不会提交为最终文本。
+  - 终态恰有一种且每个识别代次唯一：`completed`（`is_final=True`，`text=final`，必须已完成 `end_audio` 且终点已知）、`failed`（`error_code` 如 `asr_timeout` / `service_error` / `overload` / `protocol_error` / `transport_error`）、`cancelled`、`superseded`；失败/取消/替换终态的 `text=None`，不会把此前 partial 提升为最终文本。终态后重复/迟到事件全部丢弃并计数 `dropped_events`。
+- **句代次精准隔离**：`AsrTransportEvent.recognition_generation` 只接受严格 `int`（排除 `bool`、`float`、字符串、`None`、列表/字典等不可哈希值）；非法/未知/旧代次事件被丢弃并计入 `dropped_events`，既不命中有效整型代次也不抛异常。相同业务 `turn_id`/`utterance_id` 复用安全，隔离靠内部 `recognition_generation`；带 `sequence` 的事件必须严格递增（重复或乱序低序号丢弃），无 `sequence` 时重复 partial 文本与终态后事件安全；未知事件类型/非法 sequence/非法文本转 `protocol_error`，只终止对应代次。
+- **中途取消/出错/关闭/换轮规则**：
+  - 中途 `cancel(generation)`/`cancel_all()`/`supersede_all()`：立即生成唯一终态（`cancelled`/`superseded`，取消时终点未定则为 `None`，已结束送音则带已知终点），向已启动 transport 发 `cancel`，丢弃该句后续音频；VAD 之后到达的 `speech_end` 不会重新提交、不会再次 `end_audio`、也不会归给新 turn。
+  - 中途服务 error / 协议错误 / `send_audio` 或 `end_audio` 异常：该识别终态 `failed`（`end_sample=None` 若尚未结束），清理 transport；后续音频/句末仅丢弃，不重提；同会话新句用新代次恢复正常。`transport.poll` 异常使当前活动识别 `transport_error` 并清理。
+  - `close()`：以 `cancelled/session_closed` 终止所有活动/排队识别并关闭 transport/输入，之后拒绝新提交、丢弃迟到事件；幂等。
+  - `begin_turn(new_turn_id)`（`VoiceInputPipeline`）：先由 `StreamingVoiceInput.begin_new_turn()` 结束/清理旧轮——活跃旧句立即在最后语音帧以 `reason="turn_change"` 结束、已打开的旧 ASR 识别按其**原 `turn_id`** 结束 `end_audio` 一次并保留结果归属；未确认候选丢弃（`noise_rejected/turn_change`）；旧前滚历史与未成帧旧字节清空。`begin_turn` 返回本次产生的 VAD 事件（已接线 ASR）；之后的新句使用新 `turn_id`，绝不混入上轮候选/前滚，老句在结束时不会再提交或改归新 turn。
+- **`VoiceInputPipeline(pcm_format, ..., vad_config, asr_transport, asr_config, turn_id, input_generation, on_vad_event, on_asr_result)`**：组合 `StreamingVoiceInput` 与 `AsrSession`，真正边输入边送——`feed(pcm)` 仍只返回 VAD 事件（保留整句事件接口），内部按 `feed_updates` 顺序处理：`speech_start` 立即 `open_utterance`（未知终点），随后的 `SpeechAudioChunk` 按序 `send_audio_chunk`（含前滚、确认帧、有效后续语音；暂存尾静音不提前发送），说完前可经回调/`poll_asr()` 收到脚本 partial；`speech_end` 只调用一次 `end_utterance_audio`（不再调用 `submit_utterance`，不二次提交）；`finish_input()` 用 `finish_updates` 收尾 VAD（幂等，活跃句 `input_end` 前先提交末尾有效 partial frame 音频）；`poll_asr()` / `advance(ms)` 返回未取 ASR 结果；`cancel/cancel_all/replace_with/close` 委托会话并清除/丢弃旧流映射，旧句不串音不重提。**不自动**把 ASR 文本送进对话、不判断是否回复、不选择角色/策略、不记录私有内容（不写日志/磁盘；结果仅内存）。`results` 历史列表用于调用方/测试读取，生产需按回调消费或截断；等待队列 PCM 与引擎缓冲有界。
+
+### 6.3 显式打断联动（`BargeInController`，默认关闭）
+
+```python
+from barge_in import BargeInController
+controller = BargeInController(engine)  # enabled=False 默认关闭；不自行启用
+binding = controller.arm(input_generation=pipeline.input_generation,
+                         playback_id=playback_handle.playback_id)
+controller.set_enabled(True)  # 外部显式启用
+for event in pipeline.feed(chunk):
+    outcome = controller.on_vad_event(binding, event)
+```
+
+- **显式启用、默认关闭**：`BargeInController(playback_engine, enabled=False, reason="barge_in")` 默认不打断；`set_enabled(True)` 或构造函数 `enabled=True` 显式启用。禁用期间若收到与绑定匹配的确认 `speech_start`，会消费一次该绑定并返回 `ignored/disabled`，之后即使启用也不能用同一迟到事件误打断。
+- **精确绑定输入与播放代次**：外部调用 `arm(input_generation=..., playback_id=...)` 返回带唯一 `binding_generation` 的 `BargeInBinding`；只匹配当前绑定、`event.input_generation` 相等且事件为 `speech_start` 的**起说确认**事件。`playback_id` 与 `input_generation` 是唯一匹配依据，**从不按 `turn_id` 打断**；重新 `arm`/`disarm` 使旧绑定失效，外部应为新的输入流提供新的 `input_generation`/binding。`noise_rejected`、`speech_end`、静音、错误输入代次、旧绑定、已消费绑定、已替换播放（`engine.interrupt(playback_id=old)` 无操作）均不会误伤当前播放。
+- **一次打断与结果**：确认后最多向 V02 引擎调用一次 `engine.interrupt(reason, playback_id=binding.playback_id)`；返回 `BargeInResult(action, reason, ..., interrupt_returned)`：`interrupted` / `noop/playback_not_active` / `ignored`（`disabled`, `stale_binding`, `input_generation_mismatch`, `not_confirmed_speech_start`, `already_triggered`, `closed`）。成功时由 V02 引擎完成：清空播放输出缓冲、停止模拟/适配器传输、唯一 `interrupted` 轮/段终态回执、口型 `reset` cue 与 `current_mouth=0.0`。可 `disarm()`、`close()`；`close` 后忽略事件并拒绝重新绑定/启用。
+- **职责边界**：控制器不判断角色/对话/情绪/策略，不自行启用或选择目标；是否打断、何时绑定、把哪个输入流/播放代次配对由调用方（A/外部）显式决定。不做回声消除/半双工/真实声卡延迟建模；真实语音打断未验证。
+
+### 6.4 V03 边界与未验项
+
+- **真实 ASR 未接入**：只实现传输接口、会话管理与脚本模拟器；没有真实 ASR 服务、模型、音频推断、置信度、语种/标点恢复或真实网络/流式延迟验证；`partial/final/error/timeout` 与 `partial_at_bytes` 触发时刻均由脚本/确定性字节计数/时钟给出，不代表真实 ASR 解码进度。未擅自选择真实 ASR 服务商。A 负责 E/M/P/B、对话策略以及是否/如何使用识别文本；V03 不自动转入对话。
+- **音频处理边界**：能量 RMS 阈值、帧/起说确认/停顿/前滚/最长句规则均为确定性离线近似；不是降噪、AEC、神经网络 VAD 或真实语音检测；只支持单声道 PCM16LE 8/16/24/48 kHz；`max_utterance_ms` 从当前句首语音帧计起（不含前滚），因此单句总跨度上界可再加前滚；未确认候选在流结束或换轮按噪声抑制；尾静音暂存期间不送 ASR，若结束则丢弃；真实麦克风采集、时钟漂移、丢包、背景噪声阈值调参未验证。
+- **边输入边送与终点**：流式识别在 `speech_start` 打开且 `AsrRequest.end_sample=None`，partial 在句末前 `end_sample/end_ms=None`；仅当 `end_audio` 发出后才有已知终点与最终文本；该“流式”是本地 VAD 帧/chunk 级音频增量提交（并非真实网络服务确认/重连/流式响应），真实服务端是否支持未知终点的 open 语义未验证。`final_timeout_ms` 只从 `end_audio` 起算，说话期间不计时；在途队列不计时。
+- **调度/单线程/超时**：`AsrSession.advance(ms)` 与 `VoiceInputPipeline.advance(ms)` 使用调用方驱动的确定性毫秒时钟；不 `advance` 不会触发 `asr_timeout`；超时为终态等待总时长，partial 不延长。不做自动重试/重连/Provider 回退；真实网络背压、ASR 服务端并发限制未建模。等待队列满时明确返回 `failed/overload` 结果而非背压；`begin_turn` 会在换轮边界立即以 `turn_change` 结束旧句，调用方如需保留完整旧句应在换轮前让它自然说完。
+- **资源/隐私边界**：管理器不写日志/磁盘，不读取环境变量/凭据；结果列表、测试用 `ScriptedAsrTransport` 的合成音频、计划/迟到事件仅在内存中保留（模拟器测试替身保留到 `close()`），生产接入需按回调消费并自行截断历史。V03 不做持久化/归档/录音/设备播放。
+
+## 7. 回执与口型时间轴
 
 ### 回执
 
@@ -309,7 +497,7 @@ class PlaybackTransport:
 - `engine.current_mouth` 始终等于最近一条 cue 的 `openness`；轮次结束/空闲/关闭后为 `0.0`。
 - 这是**能量近似**，不是音素/viseme 真值，也不代表文本语义；块长默认 10ms，静音/音量变化会直接体现为开合变化。
 
-## 7. 真实 DashScope 适配器（默认关闭）
+## 8. 真实 DashScope 适配器（默认关闭）
 
 ```python
 from dashscope_realtime import DashScopeRealtimeTransport
@@ -363,7 +551,7 @@ handle = engine.start_turn(
 
 `ws_client.py` 提供标准库最小 RFC 6455 客户端：TLS 校验、握手、掩码客户端帧、文本/分片/控制帧解析，不启用压缩扩展。`recv_text` 把同一批解码出的帧保存在待处理队列中，返回首条文本后继续保留后续文本/ping/close，不丢同一批的后续帧；分片文本可跨多次 `recv_text` 并在中间穿插 ping 控制帧；非阻塞 socket 读取会先检查 SSL `pending()` 已解密缓冲，并把部分 TLS 记录导致的 `SSLWantReadError`/`BlockingIOError` 视为暂时无数据，`timeout=0` 轮询不会阻塞、不会误关连接；发送失败会关闭底层 socket 并标记 closed。帧编解码与假 socket `recv_text`/发送失败/分片/ping/close/TLS pending 行为有离线单测；真实 WSS/TLS 连接未验证。
 
-## 8. 离线回归覆盖
+## 9. 离线回归覆盖
 
 - 多段严格顺序（乱序到达未来段先缓存，前序播完才进输出）、首块早播、真实块消费。
 - 输出粒度一致性：十个 1ms 块一次推进 10ms、跨块奇数半帧字节拼接、同一段相同 PCM 以整块 vs 十块/分次 tick 入队时的消费量、用时、终态回执与口型完全一致。
@@ -379,9 +567,12 @@ handle = engine.start_turn(
 - V02 增量：`open_turn`/`append_segment`/`end_input` 首段在第二段追加前播放、段结束不提前结束未封口轮次、播放前/排空中/追平后封口、空流封口 `empty_stream`、段 ID 保留、非法序号/重复段 ID/封口后追加/旧代次/错误句柄拒绝而不伤活动轮次、新代次复用业务 `turn_id`/`segment_id` 隔离、积压段数/文本累计上限错误提示、未播音频积压（当前段持续到达越限清理与新轮次恢复、消费释放额度、未来段转当前不重复计数、长段累计播放不按积压计、未来段单段/总上限）、增量重入拒绝、固定/增量互相替换、打断/取消/关闭回收。
 - V02 超时：`input_idle_timeout`（开轮无输入与段播完未封口）、`first_audio_timeout`（封口前后与进展重置）、`stall_timeout`（中途停滞）；单字节首块与整帧播尽后残留半帧且传输停更时诊断 `awaiting_continuation` 且按时 `stall_timeout` 清理、半帧在时限内补齐为整帧继续播放、半帧直接 `end` 报 `odd_pcm_byte_count`；100ms 缓冲排空超过超时阈值不误报、持续合成超过超时阈值不误报、下一段首音计时不被前段排空误计、转换 tick 不误计、`None` 关闭超时、部分 tick 粒度、失败清理与迟到回调丢弃、新轮次恢复、`wait_phase` 阶段与 `unplayed_audio_bytes` 一致。
 - V02 真实适配器：增量在 `session.updated` 前追加/封口排队后逐段仅提交一次、响应进行中追加/封口延后到 `response.done`、上一响应结束后追加、封口早于/晚于最后 `response.done` 时 `session.finish` 恰好一次、排空中封口、未封口不 finish、对端关闭（未封口失败/已封口 finish 后放行排空）、增量控制校验与重复封口幂等、适配器超时后清理并开新连接恢复。
-- 文档样例：从 README 提取固定分段与 V02 增量两个离线代码块实际执行并校验完成、步数与清理；原演示与新增 `demo_incremental.py` 均离线运行通过。
+- V03 音频输入/VAD：支持格式与显式拒绝（非法采样率/立体声/非 PCM16/非法 `frame_ms`/非 bytes）、整块 vs 1 字节/奇偶分块分帧与 VAD 事件/语句完全一致、跨块奇数字节拼接、结束残帧（完整尾样本不补零短帧、仅一个不完整样本字节丢弃计数、仅 1 字节不产帧、空流/精确整帧/重复 finish/关闭后喂入拒绝）、样本范围与 ms 时间定位、能量阈值可配置、直接 VAD 配置/帧校验；起说确认、瞬态噪声 `noise_rejected`、噪声不产句、短停顿不碎句/等于阈值切句、前滚保留与流起点截断/零前滚、连续多句不重叠、最长句强制切分不丢音不重叠、持续长语音时长/缓冲有界、`input_end` 收尾、末尾未确认候选拒绝、末帧含语音时尾样本规则；`feed_updates` 有序音频 chunk 与整句 PCM 一致、初始/续传 chunk 样本连续、尾静音暂存后恢复一次/结束丢弃、partial frame 在 `speech_end` 前提交、`begin_new_turn` 候选/活跃句 `turn_change` 清理不混入下一轮、未成帧旧字节丢弃。
+- V03 ASR 接口/模拟器：配置与传输校验、脚本 partial/error/final 顺序与 `auto_emit`/手动投递、`partial_at_bytes` 句末前 partial 且 final 仅在 `end_audio` 后、结果字段（`turn_id`/唯一识别代次/句 ID/样本与 ms 范围/revision）、句末前 partial `end_sample/end_ms=None`、partial 非终态且不提交、唯一终态、提前 final 按 `protocol_error` 拒绝、迟到/重复/低序号/乱序/无序号重复 final 与 text 丢弃、并发多句乱序 final、整句与流式 PCM 分块按序完整送达、起说即 open 并发送前滚+确认音频、后续帧持续发送、暂存尾静音恢复/丢弃/不重复漏发、句末只 `end_audio` 一次、流式最长句切分、有界并发/等待队列（前句等待 final 后句不丢音、排队已结束补发并带已知终点、排队未结束实时续流、队列满显式 `overload` 且不重提、恢复）、确定性超时从 `end_audio` 起算（长句说话期间 `advance` 不误超时、句末前 partial 不重置、`None` 关闭、迟到丢弃、恢复）、服务/协议/传输打开·发送·轮询错误清理恢复、取消活动/排队/`cancel_all` 中途丢音不重提、`supersede_all`、`replace_with` 校验与替换、`close` 终止/关闭/拒绝新提交、`begin_turn` 候选/前滚重置与活跃旧句 `turn_change` 原轮归属、相同业务 `turn_id`/`utterance_id` 复用与旧代次隔离、bool/float/不可哈希非法事件 generation 不命中有效 int 不抛异常、回调异常计数、pipeline 分块 VAD+ASR 边输入边送端到端/`begin_turn` 复用/超时回收/关闭清理。
+- V03 打断联动：默认关闭不打断且禁用起说消耗绑定防迟到启用、显式启用、仅确认 `speech_start` 且绑定与输入代次匹配触发一次、噪声/静音/`speech_end`/错输入/旧绑定/重复事件忽略、替换播放与复用 `turn_id` 不误伤、真实 VAD 噪声拒绝后起说端到端、V02 播放缓冲清空/唯一 `interrupted` 终态/transport stop/口型 `reset` cue/`current_mouth=0.0`、新播放新绑定恢复、旧绑定迟到回调失效、`disarm/close`/校验。
+- 文档样例：从 README 提取 V01 固定分段、V02 增量与 V03 边输入边送/打断三个离线代码块实际执行并校验完成、步数与清理；原演示与新增 `demo_incremental.py`、`demo_voice_input.py` 均离线运行通过。
 
-## 9. 局限与未验证项
+## 10. 局限与未验证项
 
 - **未真连网、未真实验收 DashScope（含 V02 增量）**：所有协议/PCM/增量顺序测试使用伪 WebSocket 与模拟事件；`StdlibWebSocket.connect` 的 DNS/TLS/HTTP Upgrade/真实网络收发未执行过，真实服务端的字段省略/顺序差异/限流/错误码、增量追加/封口时序与 `session.finish` 行为未实连验证。`?model=...` 查询串按任务给定地址固定，尚未对真实端点抓包核对。
 - **无真实播音**：`DeterministicSilentSink` 是虚拟时钟，不打开声卡、不产生声音；没有真实设备时钟、缓冲水位、蓝牙/拔出/睡眠恢复、降噪或自动播音路径。
@@ -394,3 +585,7 @@ handle = engine.start_turn(
 - **内存历史无上限**：`segment_receipts`/`turn_receipts`/`lipsync_timeline` 为演示/测试保留；生产需按回执回调消费并截断或归档。
 - **模拟传输保留迟到回调**：`SimulatedTransport.stop` 后仍保留 emit 回调直到 `close()`，便于注入迟到事件；仅测试用途。
 - **凭据与日志**：调用方负责安全获取并传入 API Key；适配器不记录日志、不存凭据；DashScope 上游 `error.message` 被完全丢弃，失败回执/诊断只保留归一化错误码（适配器本地协议错误使用固定说明文本，不回显上游字段值）。接入侧仍应避免将整个回执对象原样写入外部日志或上报。
+- **V03 真实 ASR 未实现/未验证**：`StreamingAsrTransport` + `ScriptedAsrTransport` 仅接口与脚本模拟；无真实 ASR 服务/模型/音频推断，未验证真实流式时延、端点、置信度、网络背压或服务端限流；脚本 partial 由 `partial_at_bytes`/手动投递触发，不代表真实解码进度；未选择真实 ASR 服务商；ASR 文本不会自动进入对话，A 仍负责对话策略与文本用途。
+- **V03 能量 VAD 的能力边界**：仅基于分帧 RMS 能量与确定性规则，不是降噪/AEC/神经网络 VAD/真实语音检测；不支持非单声道、非 PCM16LE 或其他采样率；`max_utterance_ms` 从当前句首语音帧起算（单句总跨度可再加 `pre_roll_ms`）；未确认末尾候选按噪声抑制；尾静音暂存待判定期间不送 ASR；`begin_turn` 会在边界以 `turn_change` 结束活跃旧句；真实麦克风采集/设备时钟/混响/远场噪声未验。
+- **V03 边输入边送与终点/调度边界**：`open_utterance`/`open` 在句末前以 `end_sample=None` 表示未知终点，句末前 partial 的 `end_sample/end_ms=None`，只有 `end_audio` 后才有最终范围；`final_timeout_ms` 只从 `end_audio` 发出起算，说话中/排队中不计时；`AsrSession`/`VoiceInputPipeline` 的 `advance(ms)` 是单线程确定性时钟，无自动重试/重连/Provider 回退；`max_active_recognitions=2`、`max_pending_utterances=8` 为默认有界策略，队列满时显式 `overload` 失败而非背压；真实 ASR 服务端是否接受未知终点的 open 语义/并发限制/流式背压未建模。
+- **V03 资源与打断边界**：管理器不写日志/磁盘、不读凭据；结果列表与测试模拟器的合成音频/事件仅内存保留（模拟器保留到 `close()`），生产需按回调消费并截断历史；`BargeInController` 默认关闭，必须由外部显式启用并精确绑定唯一 `input_generation` 与 V02 `playback_id`、把对应输入事件只投递给该绑定；不做回声消除、半双工或声卡延迟建模，未验证真实设备上的打断观感。
