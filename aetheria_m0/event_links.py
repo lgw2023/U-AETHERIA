@@ -117,6 +117,12 @@ def conflict(clause, bindings):
     for kind, match in markers(clause):
         related = [b for b in bindings if b.kind == kind and
                    (kind == 'transfer' or b.measure == match[0])]
+        if kind == 'duration' and not related:
+            # Changing just the duration must break a copied assertion
+            # even if no other event in the message uses that duration.
+            for b in bindings:
+                if (b.kind == kind and b.supports(clause[:match.start()]+b.measure+clause[match.end():])):
+                    return True
         if not related or any(b.supports(clause) for b in related):
             continue
         # A bare interval is not itself a new assignment. Check both
@@ -124,8 +130,6 @@ def conflict(clause, bindings):
         if kind == 'transfer':
             return True
         before = clause[:match.start()]
-        if not before:
-            continue
         # Test for an actual reassignment. A different surface form
         # alone (such as an omitted object) is not a conflict.
         for link in related:
@@ -140,14 +144,31 @@ def conflict(clause, bindings):
             frame = before.removesuffix(verb+'了')
             if _OWNER_REPORT.fullmatch(frame):
                 continue
-            if not frame and clause in link.clause:
+            if not frame and clause in link.clause and link.clause.startswith(('我'+verb, verb)):
                 continue
-            if frame in ('', '你') and link.clause.startswith('我'+verb+'了'):
+            if before and frame in ('', '你') and link.clause.startswith('我'+verb+'了'):
                 if clause[match.end():] in ('', link.clause[link.offset+len(link.measure):]):
                     continue
                 return True
+            # With a fronted interval, inspect the entire governed
+            # phrase, including following actors and stacked predicates.
+            after = clause[match.end():]
+            if after.startswith('里'):
+                following = words(after[1:])
+                predicates = [w for w, tag in following if tag == b'Verb']
+                if (any(w in ('你','他','她','它') for w,_ in following) or verb in predicates) and any(
+                        w not in link.clause for w in predicates):
+                    return True
+            if not before:
+                continue
             tokens = words(before)
             nouns = [w for w,t in tokens if t == b'Noun']
+            if (not frame and before.endswith(verb+'了') and verb+'了' in link.clause
+                    and '我' in link.clause and link.clause.startswith('我')
+                    and link.clause.split(verb+'了', 1)[0] != '我'):
+                from .progress_event import UNCERTAIN
+                if UNCERTAIN.search(link.clause.split(verb+'了', 1)[0]):
+                    return True
             if (before.endswith('你') and '了' in before
                     or frame in ('你', '他', '她')
                     or before.endswith('了') and before.startswith('你') and not nouns

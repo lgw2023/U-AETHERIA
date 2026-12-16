@@ -1025,10 +1025,45 @@ class SharingReview:
             return act.text
         return None
 
+    def _response_to_words(self, result):
+        """A present preference can refer to the words both sides see.
+        Do not infer agreement, intention or motivation from that overlap.
+        """
+        from .wording_review import _PERSONAL
+        speech = result.spoken
+        if (not self.reacting or self.dialogue or self.rationale or not self.single_quote
+                or not speech or result.text != '嗯。' or self._reversal(speech)
+                or _STORAGE.search(speech) or len(speech) > 300):
+            return
+        first = next(discourse(self.prompt), '')
+        quote = _QUOTED.search(first)
+        if not quote or first[quote.end():] not in ('。', '！'):
+            return
+        frame = first[:quote.start()]
+        if not _PERSONAL.fullmatch(frame.removesuffix('说')):
+            return
+        topic = quote[quote.lastindex]
+        if (len(topic) < 2 or outside_quotes(self.last_reply).count(topic) != 1
+                or self.prompt.count(topic) != 1
+                or _QUALIFIER.search(outside_quotes(self.prompt).rstrip('？?吗呢'))):
+            return
+        line = next(discourse(speech), '')
+        stance, sep, reason = line.partition('，')
+        if (not sep or not reason.startswith('因为') or not line.endswith('。')
+                or not self._closed_scope(line, speech[len(line):])
+                or not present_feeling(stance.replace('那个', '这个')+'。', praise=topic)):
+            return
+        # Only keep what the independent preference reviewer accepts.
+        # A reason has to be independently grounded, even in voice.
+        if self._project_legacy(stance+'。').text == stance+'。':
+            return Projection(stance+'。', speech)
+
     def project(self, draft, sources=None):
         if sources and (result := self._bound_acts(draft, sources)):
             return result
         result = self._project_legacy(draft)
+        if response := self._response_to_words(result):
+            return response
         if not sources or not result.spoken or len(result.spoken) > 300:
             return result
         if (self._reversal(result.spoken) or not outside_quotes(result.spoken)

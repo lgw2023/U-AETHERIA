@@ -56,3 +56,26 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(review(q, line+'你从小就盼着它了。'), line)
         self.assertNotIn('因为', review(q.replace('取回','寄出'), line))
         self.assertNotIn('因为', review(q, line+'我收回。'))
+
+    def test_praise_is_about_shared_words_only(self):
+        q = '我喜欢你说“还给她”。可是她真的想知道吗？'
+        prior = '我愿意还给她。'
+        a = dict(turns=[dict(entries=[dict(role='user', text='你怎么想？'),
+                                     dict(role='assistant', text=prior)])])
+        p = plan_review(q, a)
+        raw = '我喜欢那个说法，因为她从小就在等你。'
+        self.assertEqual(p.apply(raw), '我喜欢那个说法。')
+        self.assertNotIn('喜欢', p.apply(raw+'我收回。'))
+
+    def test_changed_duration_and_fronting(self):
+        q = '你觉得怎么样？'
+        source = '我练了八年滑雪。'
+        for raw in ('你练了五年滑雪。', '八年里它陪着你练习。'):
+            self.assertNotEqual(review(q, raw, source), raw)
+        self.assertEqual(review(q, '我舍不得。雪板陪了你八年。', source), '我舍不得。')
+        self.assertNotIn('舍不得', review(q, '我舍不得。雪板陪了你八年。我收回。', source))
+
+    def test_worker_receives_positions_only(self):
+        hints = coordinates('我练了八年滑雪。今天卖掉了雪板。', {})
+        self.assertIn(['duration', 'current', -1, 0, 1, 2, 3, 5], hints)
+        self.assertNotIn('滑雪', str(hints))
