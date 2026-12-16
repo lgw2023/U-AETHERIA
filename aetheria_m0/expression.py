@@ -525,7 +525,7 @@ def elicited_reaction(voice, source):
     return None
 
 
-def independent_intention(tail):
+def independent_intention(tail, *, scoped=False):
     """A hypothetical with its own first-person volitional consequent
     cannot be an unfinished condition on the preceding present reaction.
     No part of the hypothesis itself is projected by this check.
@@ -537,7 +537,8 @@ def independent_intention(tail):
         return False
     action = result.partition('想')[2]
     return (len(action) >= 2 and premise.isalpha() and action.isalpha()
-            and not any(x in tail for x in ('才', '收回', '喜欢', '好奇', '选择', '偏爱', '你', '他', '她'))
+            and not any(x in tail for x in ('才', '收回', '喜欢', '好奇', '选择', '偏爱'))
+            and not set('你他她').intersection(result if scoped else tail)
             and not _FEELING.search(tail))
 
 

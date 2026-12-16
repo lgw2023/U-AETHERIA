@@ -4,6 +4,7 @@ import re
 import json
 
 from .authored_basis import Basis
+from .evidence_graph import Evidence
 from .response_units import Exchange, choice_unit, independent_units
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
@@ -1025,6 +1026,40 @@ class SharingReview:
         return None
 
     def project(self, draft):
+        result = self._legacy(draft)
+        if self.occasion or self.reacting or not self.current_topic or not result.spoken:
+            return result
+        record = fields(draft, {'voice', 'continuation'}) or fields(
+            draft, {'basis', 'voice', 'continuation'})
+        if not record:
+            return result
+        speech = record['voice'].strip() + record['continuation'].strip()
+        if speech != result.spoken or len(speech) > 300:
+            return result
+        first = next(discourse(speech), '')
+        graph = Evidence(self.current_topic, self.last_reply)
+        citations = list(_QUOTED.finditer(first))
+        if len(citations) > 1 and result.text.startswith(first):
+            links = [graph.mention(m[m.lastindex]) for m in citations]
+            frame = outside_quotes(first)
+            if (not all(links) or not self._independent_frame(frame, cited=True)
+                    or not self._separable(speech, speech[len(first):])):
+                return Projection('嗯。', speech)
+        tail = speech[len(first):]
+        if (result.text == '嗯。' and self._separable(first, '')
+                and independent_intention(tail, scoped=True) and not self._reversal(tail)
+                and not _STORAGE.search(tail) and not _QUALIFIER.search(tail[2:])
+                and self._independent_frame(first) and self.apply(first) == first):
+            return Projection(first, speech)
+        proof = graph.assessment(first)
+        if proof and result.text.startswith(first) and not all(proof):
+            return Projection('嗯。', speech)
+        if (proof and all(proof) and result.text == '嗯。'
+                and self._separable(speech, speech[len(first):])):
+            return Projection(first, speech)
+        return result
+
+    def _legacy(self, draft):
         # Untrusted evidence is not speech. Verify the ordinary projection
         # first, including source and capability checks. Neither receipts
         # nor subsequent history may include material used only as evidence.

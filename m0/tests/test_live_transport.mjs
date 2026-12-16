@@ -829,12 +829,12 @@ test('the admitted sharing route keeps the user update in focus across embedded 
   assert.doesNotMatch(conversationInstructions(a, q, false, { mode: 'share' }), /continuation/)
 })
 
-test('formation evidence points only at the current input on admitted updates', () => {
+test('grounding stays local and does not ask for an echo', () => {
   const archive = { turns: [] }
   const q = '今天我把那张没用过的游泳证送人了。'
   const plan = { mode: 'share' }
   const prompt = conversationInstructions(archive, q, true, plan)
-  assert.match(prompt, /"basis":""/)
+  assert.doesNotMatch(prompt, /"basis":|逐字复制|引进 voice/)
   assert.doesNotMatch(prompt, /"core":/)
   assert.doesNotMatch(prompt, /游泳证/)
   for (const other of [undefined, { mode: 'share', occasion: true }, { mode: 'verify', targets: ['assistant'] }]) {
