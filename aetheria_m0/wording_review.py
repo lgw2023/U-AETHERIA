@@ -670,12 +670,22 @@ def wording_review(archive, question):
     if (paired and targets == ('user',) and meaning.praise_object(question, replies[0])):
         parts = [s for s in re.split('[。？！?!；;]', outside_quotes(question)) if s]
         if len(parts) == 3:
-            parts[1] = meaning._remove_one(parts[1], ('不过', '但是', '可是', '但')).lstrip('，,')
+            contrast = meaning._remove_one(parts[1], ('不过', '但是', '可是', '但')).lstrip('，,')
+            # In a cleft the focused object precedes its author.
+            # Restore the subject for routing only. No quotation is
+            # validated or reconstructed from this normalized form.
+            topic, attribution, predicate = contrast.partition('是你')
+            if (attribution and topic.startswith(('那', '这')) and topic.isalpha()
+                    and not set(topic).intersection('你我他她不没说问')):
+                contrast = '你是' + predicate
+            if contrast.startswith('你'):
+                contrast = '你' + meaning._remove_one(contrast[1:], ('刚才', '刚刚', '当时'))
+            parts[1] = contrast
         if (len(parts) == 3 and subjects(parts[-1] + '?') == targets
                 and parts[1].startswith('你') and not _SPEAKER.search(parts[1])
                 and any(link in parts[1] for link in ('还是', '或是', '或者'))
                 and (parts[1].startswith('你是') or '…' in parts[1])
-                and any(kind in parts[1] for kind in ('想象', '联想', '推断', '猜', '比喻', '觉得', '认为'))):
+                and any(kind in parts[1] for kind in ('想象', '联想', '推断', '猜', '比喻', '觉得', '认为', '现编', '在编'))):
             targets = ('assistant', 'user')
     ref = ''
     if paired and set(targets) == {'assistant', 'user'} and not archive.get('memory') and not archive.get('persona'):

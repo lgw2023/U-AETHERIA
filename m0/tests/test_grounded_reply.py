@@ -160,3 +160,38 @@ class GroundedReplyTests(unittest.TestCase):
         for bad in ('我没说过。', '如果' + prior, '他说' + prior, '你说' + prior,
                     '“' + prior + '”', prior + '刚才是反话。', prior + '后来又换回来了。', prior + prior):
             self.assertNotIn('rationale', prompt(bad).guidance())
+
+    def test_exact_reason_is_independent_of_an_unsourced_gloss(self):
+        line = '天黑得快，所以我改走大路。'
+        ar = history('走哪条？', line)
+        ar['turns'] += history('后来呢？', '我忘了。')['turns']
+        p = plan_review('我不同意“忘了”。你还记得为什么换路吗？', ar)
+        quote = '当时的理由是：“' + line + '”'
+        for before, after in (('以前我走过那里。', ''), ('', '我刚看过路牌。')):
+            self.assertEqual(p.apply(before + quote + after), quote)
+        for negative in ('他说', '不是', '如果'):
+            self.assertNotIn(line, p.apply(negative + quote))
+
+    def test_the_wording_of_an_explicitly_attributed_invitation(self):
+        line = '小南那句“来听歌，车我开”听着挺暖的'
+        def hear(name, words, draft=line):
+            q = '上周' + name + '叫我去，原话是“' + words + '”。我当时没去。'
+            return plan_review(q, dict(turns=[])).apply(speech(draft + '，好像路都变短了。'))
+        self.assertEqual(hear('小南', '来听歌，车我开'), line + '。')
+        self.assertNotIn(line, hear('小北', '来听歌，车我开'))
+        self.assertNotIn(line, hear('小南', '来听歌，车他开'))
+
+    def test_curiosity_keeps_the_descriptor_but_does_not_assert_a_past_action(self):
+        q = '我刚捡到一张卡片。正面是只特别威风的熊，我差点扔了。'
+        p = plan_review(q, dict(turns=[]))
+        line = '我有点好奇那只威风的熊摆了什么姿势。'
+        self.assertEqual(p.apply(speech(line)), line)
+        for other in ('那只悲伤的熊', '那只威风的猫', '你昨天买的熊'):
+            bad = line.replace('那只威风的熊', other)
+            self.assertNotIn(bad, p.apply(speech(bad)))
+
+    def test_focus_can_precede_the_author_or_contain_a_time_adjunct(self):
+        ar = history('写句广告。', '我叫它“明日来信”。')
+        for opening in ('那封信是你现编的还是以为我收到过', '你刚才是在编故事，还是觉得我写信了'):
+            q = '我喜欢“明日来信”。' + opening + '？我有提过信吗？'
+            self.assertEqual(plan_review(q, ar).guidance()['targets'], ['assistant', 'user'])

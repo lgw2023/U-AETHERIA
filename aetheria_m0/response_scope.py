@@ -92,10 +92,20 @@ def independent_response(text, source, qualifier):
     if not lines or ''.join(lines) != text:
         return None
     rest = outside_quotes(text[len(lines[0]):])
+    # A separate request about a third party has its own question
+    # operator. It cannot turn an earlier, closed evaluation into a
+    # question. It is not itself evidence of what that party said.
+    if (len(lines) == 2 and rest.startswith(('他', '她')) and rest.endswith(('？', '?'))
+            and '什么' in rest and not qualifier.search(rest[:-1])
+            and not any(x in rest for x in ('说反', '收回', '开玩笑', '骗你', '并非'))):
+        reaction = attributed_reaction(lines[0], source)
+        if reaction:
+            return reaction
     if (qualifier.search(rest) or rest.startswith(('不', '没', '但', '可', '只有', '只要', '除非'))
             or any(x in rest for x in ('才算', '才会', '收回', '说反', '开玩笑', '骗你', '并非'))):
         return None
-    act = response_act(lines[0], source) or sympathetic_act(lines[0], source)
+    act = (response_act(lines[0], source) or sympathetic_act(lines[0], source)
+           or attributed_reaction(lines[0], source) or depicted_subject(lines[0], source))
     if act:
         return act
     # A following reaction can be grounded directly in a change of
@@ -345,16 +355,84 @@ class Rationale:
                         and line[:-1].replace('，', '').isalpha()
                         and not set(line).intersection('你他她说问讲听看')
                         and choice.count('我') == 1 and '我' not in reason
-                        and choice.rpartition('我')[2].startswith(('选', '改选', '改投', '改用', '决定', '换成'))
+                        and choice.rpartition('我')[2].startswith(('选', '改选', '改投', '改用', '改走', '决定', '换成'))
                         and not any(w in line for w in ('记忆', '已经', '之前', '可能', '不选', '指令'))):
                     found.append(cls(i, line))
         return found[0] if len(found) == 1 else None
 
     def citation(self, draft):
+        # A reply can contrast several moments. The attribution has
+        # to start a new sentence and be closed by this exact quote.
+        if (len(draft) > 500 or not outside_quotes(draft) or draft.count(self.sentence) != 1
+                or any(w in draft for w in ('如果', '假设', '要是', '才怪', '反话', '说反', '并非'))
+                or set(draft).intersection('{}[]`')):
+            return None
         for quote in ('“' + self.sentence + '”', '「' + self.sentence + '」'):
             before, sep, after = draft.partition(quote)
-            if (sep and after in ('', '。') and before.rstrip('：:') in
-                    ('我当时说的是', '我那时说的是', '我当时说', '我之前说过', '我当时的理由是',
-                     '我当时是这么说的', '当时我说', '当时我说的是', '我说的是')):
-                return draft
+            if not sep or not outside_quotes(before):
+                continue
+            boundary = max(before.rfind(c) for c in '。！？!?')
+            lead = before[boundary+1:].strip()
+            if (lead.rstrip('：:') in ('我当时说的是', '我那时说的是', '我当时说', '我之前说过', '我当时的理由是',
+                                       '我当时是这么说的', '当时我说', '当时我说的是', '我说的是', '当时的理由是',
+                                       '从记录里能看到当时写下的理由')
+                    and not after.lstrip().startswith(('，', '才', '只', '的话', '不对', '是错', '并不'))):
+                return lead + quote + ('。' if after.startswith('。') else '')
         return None
+
+
+def attributed_reaction(line, source):
+    """The partner explicitly supplied a direct quote. Preserve
+    its speaker, wording and immediate evaluation together. An
+    embedded first person belongs to the original speaker.
+    """
+    words = list(_TITLE.finditer(line))
+    if len(words) != 1 or not outside_quotes(source) or not line.endswith('。'):
+        return None
+    quote, = words
+    speaker, mention, rest = line[:quote.start()].partition('那句')
+    if (not mention or rest or not speaker.isalpha() or not 2 <= len(speaker) <= 5
+            or set(speaker).intersection('你我他说她') or source.count(speaker) != 1
+            or source.count(quote[0]) != 1 or set(quote[0]).intersection('。！？；;')):
+        return None
+    before, _, after = source.partition(quote[0])
+    context = re.split('[。！!？?]', before)[-1]
+    if (not after.startswith(('。', '！', '!')) or not context.endswith(('原话是', '原话是：'))
+            or not outside_quotes(before) or any(w in source for w in
+                ('如果', '猜', '大概', '好像', '假如', '转述', '可能', '编的', '不记得', '反话', '不是'))):
+        return None
+    intro, _, predicate = context.partition(speaker)
+    if (intro not in ('', '上回', '上次', '昨天', '刚才', '上周', '今天', '后来')
+            or not predicate.startswith(('说', '告诉我', '叫我', '问我', '邀请我', '的原话是'))
+            or predicate.count('，') > 1 or any(w in predicate for w in ('他', '她', '转', '听', '别人'))):
+        return None
+    reading, sep, elaboration = line[quote.end():-1].partition('，')
+    if (not reading.startswith(('听着', '读着')) or not reading.endswith('的')
+            or _remove_one(reading[2:-1], ('挺', '很', '有点', '还挺')) not in
+            ('轻松', '松快', '暖', '暖和', '温柔', '亲切', '有趣', '可爱', '心酸', '难受', '踏实')
+            or (sep and (not elaboration.startswith(('像', '好像')) or not elaboration.isalpha()))):
+        return None
+    return Act(line[:quote.end()] + reading + '。', 'assistant', speaker, 'wording', context + quote[0])
+
+
+def depicted_subject(line, source):
+    """Resolve a question about an image by its classifier and
+    descriptive noun phrase. No past action by the user is implied.
+    """
+    head, verb, complement = line.partition('好奇')
+    if not verb or not present_feeling(head + verb + '。') or not line.endswith('。'):
+        return None
+    topic, wh, attribute = complement[:-1].partition('什么')
+    if not wh or attribute not in ('姿势', '架势', '表情', '样子') or not topic.startswith(('那', '这')):
+        return None
+    noun = topic.removesuffix('摆了').removesuffix('做了').removesuffix('是').removesuffix('到底')
+    if (not noun.isalpha() or len(noun) < 4 or noun[1] not in '只个条匹头位'
+            or set(noun).intersection('你我他她们过了') or source.count(noun[2:]) != 1):
+        return None
+    for unit in re.split('[，,。！!]', outside_quotes(source)):
+        location, copula, obj = unit.partition('是')
+        if (copula and location in ('正面', '背面', '上面', '图上', '画上', '封面', '里面')
+                and obj.removeprefix('一').startswith(noun[1])
+                and _remove_one(obj.removeprefix('一')[1:], ('特别', '很', '挺')) == noun[2:]):
+            return Act(line, 'assistant', noun, 'question', unit)
+    return None

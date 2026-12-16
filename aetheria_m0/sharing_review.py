@@ -1022,8 +1022,13 @@ class SharingReview:
         return None
 
     def project(self, draft):
-        if self.rationale and self.rationale.citation(draft):
-            return Projection(draft, draft)
+        if self.rationale and self.rationale.sentence in draft:
+            citation = self.rationale.citation(draft)
+            if citation:
+                return Projection(citation, draft)
+            # The same sentence under the wrong speaker must not fall
+            # through to the generic feedback path.
+            return Projection('嗯。')
         result = self._project(draft)
         text = result.spoken
         if (text and len(text) <= 300 and self.current_topic
