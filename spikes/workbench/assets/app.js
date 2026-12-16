@@ -98,6 +98,21 @@
     };
   }
 
+  function createDefaultDebugState() {
+    return {
+      filters: { category: 'all', line: 'all', taskId: null },
+      selectedEventAlias: null,
+      reportScope: 'single',
+      model: null,
+      detail: null,
+      report: null,
+      reportMarkdown: '',
+      reportJson: '',
+      reportRevision: 0,
+      stale: false
+    };
+  }
+
   var state = {
     data: null,
     filters: core ? core.defaultFilters() : { line: 'all', status: 'all', query: '' },
@@ -108,6 +123,7 @@
     importSeq: 0,
     view: 'workbench',
     viewer: { kind: 'embedded', label: '内置合成样例' },
+    debug: createDefaultDebugState(),
     compare: {
       runs: [],
       baselineId: null,
@@ -231,6 +247,14 @@
       'ruleDurationPct', 'ruleDurationAbs', 'ruleCpuAvg', 'ruleCpuPeak', 'ruleMemoryPct',
       'compareRuleError', 'compareResultSummary', 'compareCategory', 'compareLine',
       'compareQuery', 'compareResetFilters', 'compareResultList', 'w04Badge', 'compareLineWOption'
+      ,'debugOpenTopBtn', 'w06Entry', 'debugOpenBtn', 'debugPanel', 'debugBackBtn', 'debugScopeSummary',
+      'debugLimits', 'debugLimitsList', 'debugCategory', 'debugLine', 'debugTask', 'debugResetFilters',
+      'debugEmpty', 'debugEmptyTitle', 'debugEmptyCopy', 'debugEmptyResetBtn', 'debugEventSummary',
+      'debugEventList', 'debugDetailEmpty', 'debugDetail', 'debugDetailAlias', 'debugEventDetail',
+      'debugTestFailure', 'debugAssociatedLog', 'debugAdjacentLogs', 'debugSamplesWrap', 'debugGapInfo',
+      'debugLinkW02Btn', 'debugLinkNote', 'debugReportScope', 'debugReportScopeInfo', 'debugReportStatus',
+      'debugDownloadMdBtn', 'debugDownloadJsonBtn', 'debugConclusionList', 'debugSuggestionList',
+      'debugConfidence', 'debugReportPreview', 'debugReportJsonPreview'
     ];
     ids.forEach(function (id) {
       dom[id] = document.getElementById(id);
@@ -1776,12 +1800,21 @@
   }
 
   function setView(view) {
-    state.view = view === 'compare' ? 'compare' : 'workbench';
+    state.view = view === 'compare' ? 'compare' : (view === 'debug' ? 'debug' : 'workbench');
     if (dom.workbenchMain) dom.workbenchMain.hidden = state.view !== 'workbench';
     if (dom.comparePanel) dom.comparePanel.hidden = state.view !== 'compare';
+    if (dom.debugPanel) dom.debugPanel.hidden = state.view !== 'debug';
+    if (dom.w06Entry) dom.w06Entry.hidden = state.view !== 'workbench';
+    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug';
     if (dom.compareOpenBtn) {
       dom.compareOpenBtn.textContent = state.view === 'compare' ? '返回工作台' : '展开运行对比';
       dom.compareOpenBtn.setAttribute('aria-expanded', state.view === 'compare' ? 'true' : 'false');
+    }
+    if (dom.debugOpenTopBtn) {
+      dom.debugOpenTopBtn.setAttribute('aria-expanded', state.view === 'debug' ? 'true' : 'false');
+    }
+    if (dom.debugOpenBtn) {
+      dom.debugOpenBtn.setAttribute('aria-expanded', state.view === 'debug' ? 'true' : 'false');
     }
   }
 
@@ -1799,6 +1832,7 @@
     state.focusedLogId = null;
     state.logScope = 'task';
     state.diagnosis = createDefaultDiagnosis();
+    resetDebugStateForDataset();
     state.viewer = { kind: viewer.kind || 'dataset', label: viewer.label || '内置合成样例', runId: viewer.runId || null };
     syncDiagnosisControls();
     setFilterControls();
@@ -1967,6 +2001,7 @@
     var candidateRun = findCompareRun(state.compare.candidateId);
     if (!baselineRun || !candidateRun) {
       state.compare.result = null;
+      handleCompareChangedForDebug();
       return null;
     }
     var comparison = core.compareDatasets(baselineRun.dataset, candidateRun.dataset, state.compare.rules);
@@ -1980,6 +2015,7 @@
       filteredTests: filteredTests,
       filters: filters
     };
+    handleCompareChangedForDebug();
     return state.compare.result;
   }
 
@@ -3136,7 +3172,612 @@
     renderCompareResults(result);
   }
 
+  function clearDebugDom() {
+    if (!dom || !dom.debugReportPreview) return;
+    dom.debugScopeSummary.textContent = '—';
+    dom.debugLimitsList.replaceChildren();
+    dom.debugEventSummary.textContent = '—';
+    dom.debugEventList.replaceChildren();
+    dom.debugEmpty.hidden = true;
+    dom.debugDetail.hidden = true;
+    dom.debugDetailEmpty.hidden = false;
+    dom.debugDetailAlias.textContent = '—';
+    dom.debugEventDetail.replaceChildren();
+    dom.debugTestFailure.replaceChildren();
+    dom.debugAssociatedLog.replaceChildren();
+    dom.debugAdjacentLogs.replaceChildren();
+    dom.debugSamplesWrap.replaceChildren();
+    dom.debugGapInfo.textContent = '';
+    dom.debugLinkW02Btn.disabled = true;
+    dom.debugLinkNote.textContent = '—';
+    dom.debugCategory.value = 'all';
+    dom.debugLine.value = 'all';
+    dom.debugTask.replaceChildren();
+    var allTasks = h('option', '', '全部任务');
+    allTasks.value = '';
+    dom.debugTask.append(allTasks);
+    dom.debugTask.value = '';
+    dom.debugReportScope.value = 'single';
+    dom.debugReportScopeInfo.textContent = '—';
+    dom.debugReportStatus.textContent = '视图已切换 · 等待生成新报告';
+    dom.debugDownloadMdBtn.disabled = true;
+    dom.debugDownloadJsonBtn.disabled = true;
+    dom.debugConclusionList.replaceChildren();
+    dom.debugSuggestionList.replaceChildren();
+    dom.debugConfidence.textContent = '';
+    dom.debugReportPreview.textContent = '';
+    dom.debugReportPreview.dataset.reportRevision = '0';
+    delete dom.debugReportPreview.dataset.reportKind;
+    dom.debugReportJsonPreview.textContent = '';
+  }
+
+  function resetDebugStateForDataset() {
+    state.debug = createDefaultDebugState();
+    clearDebugDom();
+  }
+
+  function debugTimeSourceLabel(source) {
+    if (source === 'failure_log') return '关联失败日志时间';
+    if (source === 'task_updated_at') return '任务更新时间（失败精确时间未知）';
+    if (source === 'log') return '日志时间';
+    if (source === 'sample') return '采样点时间';
+    if (source === 'monitor_metadata') return '监控元数据时间';
+    return '元数据时间';
+  }
+
+  function debugSignedDelta(ms) {
+    if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—';
+    var rounded = Math.round(ms);
+    if (rounded === 0) return '0 ms（同刻）';
+    return (rounded > 0 ? '+' : '') + rounded + ' ms';
+  }
+
+  function debugRelationLabel(relation) {
+    if (relation === 'same-time') return '同刻';
+    if (relation === 'before') return '前序';
+    if (relation === 'after') return '后继';
+    return relation || '—';
+  }
+
+  function debugFilterIsActive(filters) {
+    return !!(filters && (filters.category !== 'all' || filters.line !== 'all' || filters.taskId));
+  }
+
+  function debugFilterLabelText(filters) {
+    var cat = filters.category === 'all' ? '全部类别' : (core.W06_EVENT_LABELS[filters.category] || filters.category);
+    var line = filters.line === 'all' ? '全部线别' : (filters.line === 'W' ? 'W 监控' : filters.line);
+    var task = '全部任务';
+    if (filters.taskId && state.debug.model) {
+      var alias = state.debug.model.aliasContext.taskAliasById.get(filters.taskId);
+      task = alias || '未映射任务';
+    }
+    return '类别=' + cat + '，线别=' + line + '，任务=' + task;
+  }
+
+  function syncDebugFilterControls(model) {
+    var ctx = model.aliasContext;
+    var filters = core.normalizeW06Filters(state.debug.filters);
+    if (filters.taskId && !ctx.tasksById.has(filters.taskId)) filters.taskId = null;
+    state.debug.filters = filters;
+    dom.debugCategory.value = filters.category;
+    dom.debugLine.value = filters.line;
+    dom.debugTask.replaceChildren();
+    var allOption = h('option', '', '全部任务');
+    allOption.value = '';
+    dom.debugTask.append(allOption);
+    ctx.tasksSorted.forEach(function (task) {
+      var option = h('option', '', (ctx.taskAliasById.get(task.id) || '任务-未知') + ' · ' +
+        (task.line === 'W' ? 'W 监控' : task.line) + ' · ' + task.title);
+      option.value = task.id;
+      dom.debugTask.append(option);
+    });
+    dom.debugTask.value = filters.taskId || '';
+  }
+
+  function debugFilterModelEvents(model, filters) {
+    return model.events.filter(function (event) {
+      if (filters.category !== 'all' && event.category !== filters.category) return false;
+      if (filters.line !== 'all' && event.line !== filters.line) return false;
+      if (filters.taskId && event.taskRef !== filters.taskId) return false;
+      return true;
+    });
+  }
+
+  function renderDebugChrome(model, filters, events) {
+    dom.debugScopeSummary.textContent = '当前工作台快照：' + model.kindLabel + ' · 来源 ' + model.sourceLabel +
+      ' · 时区 ' + model.timezone + ' · 关键事件 ' + events.length + ' / ' + model.events.length +
+      ' 条 · 稳定本地别名用于界面与报告关联（不显示原始文件名）';
+    dom.debugLimitsList.replaceChildren();
+    if (debugFilterIsActive(filters)) {
+      dom.debugLimitsList.append(h('li', '', '当前筛选：' + debugFilterLabelText(filters) + '；未纳入被筛除事件，不等同完整快照。'));
+    }
+    model.dataLimits.forEach(function (item) {
+      dom.debugLimitsList.append(h('li', '', item.text));
+    });
+    var counts = { failure: 0, error_log: 0, warn_log: 0, resource_anomaly: 0, resource_peak: 0, monitor_state: 0 };
+    events.forEach(function (event) { counts[event.category] += 1; });
+    dom.debugEventSummary.textContent = '显示 ' + events.length + ' / ' + model.events.length +
+      ' 条 · 失败 ' + counts.failure + ' · 错误/警告日志 ' + (counts.error_log + counts.warn_log) +
+      ' · 阈值命中 ' + counts.resource_anomaly + ' · 资源峰值 ' + counts.resource_peak +
+      (counts.monitor_state ? ' · 监控状态 ' + counts.monitor_state : '');
+  }
+
+  function renderDebugTimeline(events) {
+    dom.debugEventList.replaceChildren();
+    var active = debugFilterIsActive(state.debug.filters);
+    if (!events.length) {
+      dom.debugEmpty.hidden = false;
+      dom.debugEmptyTitle.textContent = active ? '当前筛选范围内没有关键事件' : '快照中没有可展示的关键事件';
+      dom.debugEmptyCopy.textContent = active
+        ? '当前筛选（' + debugFilterLabelText(state.debug.filters) + '）没有匹配事件；重置筛选可查看其他事件，报告将随筛选同步更新。'
+        : '快照未包含失败、错误/警告日志或资源采样等关键事件；请查看上方数据限制或切换快照。';
+      return;
+    }
+    dom.debugEmpty.hidden = true;
+    events.forEach(function (event) {
+      var li = h('li');
+      var btn = h('button', 'debug-event-btn');
+      btn.type = 'button';
+      btn.dataset.eventAlias = event.alias;
+      btn.dataset.category = event.category;
+      btn.setAttribute('aria-pressed', state.debug.selectedEventAlias === event.alias ? 'true' : 'false');
+      var meta = h('div', 'debug-event-meta');
+      meta.append(h('span', 'debug-event-alias', event.alias));
+      meta.append(h('span', '', event.atLocal));
+      meta.append(h('span', '', event.lineLabel));
+      var chip = h('span', 'debug-cat-chip', event.categoryLabel);
+      chip.dataset.category = event.category;
+      meta.append(chip);
+      if (event.isPeak) {
+        meta.append(h('span', 'debug-flag-chip', event.thresholdStatus === 'hit'
+          ? '该指标命中阈值'
+          : (event.thresholdStatus === 'below' ? '该指标未命中阈值' : '未设阈值')));
+      } else if (event.isAnomaly) {
+        meta.append(h('span', 'debug-flag-chip', '阈值命中'));
+      }
+      if (event.sameTimeCount > 1) meta.append(h('span', 'debug-flag-chip', '同刻 ' + event.sameTimeCount + ' 项'));
+      btn.append(meta);
+      btn.append(h('p', 'debug-event-desc', event.description));
+      var subParts = [];
+      if (event.taskAlias) subParts.push('任务 ' + event.taskAlias);
+      if (event.testAlias) subParts.push('测试 ' + event.testAlias);
+      if (event.failureAlias) subParts.push('失败 ' + event.failureAlias);
+      if (event.logAlias) subParts.push('日志 ' + event.logAlias);
+      if (event.sampleAlias) subParts.push('采样 ' + event.sampleAlias);
+      if (event.timeSource === 'task_updated_at') subParts.push('时间依据：任务更新时间（精度较低）');
+      if (subParts.length) btn.append(h('p', 'debug-event-sub', subParts.join(' · ')));
+      li.append(btn);
+      dom.debugEventList.append(li);
+    });
+  }
+
+  function renderDebugDetail() {
+    var detail = state.debug.detail;
+    if (!detail) {
+      dom.debugDetailEmpty.hidden = false;
+      dom.debugDetail.hidden = true;
+      dom.debugDetailAlias.textContent = '—';
+      dom.debugLinkW02Btn.disabled = true;
+      dom.debugLinkNote.textContent = '—';
+      return;
+    }
+    dom.debugDetailEmpty.hidden = true;
+    dom.debugDetail.hidden = false;
+    var event = detail.event;
+    dom.debugDetailAlias.textContent = event.alias;
+    dom.debugEventDetail.replaceChildren();
+    dom.debugEventDetail.append(h('p', 'debug-conclusion-title',
+      event.alias + ' · ' + event.categoryLabel + ' · ' + event.lineLabel +
+      (event.isPeak
+        ? ' · 资源峰值（' + (event.thresholdStatus === 'hit'
+          ? '该指标命中阈值'
+          : (event.thresholdStatus === 'below' ? '该指标未命中阈值' : '未设阈值')) + '）'
+        : (event.isAnomaly ? ' · 阈值命中' : ''))));
+    dom.debugEventDetail.append(h('p', '', '本地时间：' + event.atLocal + ' · UTC：' + event.at));
+    dom.debugEventDetail.append(h('p', '', '时间依据：' + debugTimeSourceLabel(event.timeSource) +
+      ' · 时间置信度：' + core.W06_CONFIDENCE_LABELS[event.timeConfidence]));
+    dom.debugEventDetail.append(h('p', '', '摘要：' + event.description));
+    if (event.isPeak) {
+      dom.debugEventDetail.append(h('p', '', '资源峰值阈值状态：' + event.thresholdBasis +
+        (event.thresholdHit ? '，对应资源阈值命中事件' : '；普通峰值不据此判为异常')));
+    }
+    if (detail.sameTimeEvents.length > 1) {
+      dom.debugEventDetail.append(h('p', '', '同刻事件（' + detail.sameTimeEvents.length + ' 项）：' +
+        detail.sameTimeEvents.map(function (item) { return item.alias; }).join('、') +
+        '（按时间、类别与稳定次序排列）'));
+    }
+    dom.debugEventDetail.append(h('p', '', '当前选中事件变化会同步更新下方自动报告预览与下载内容。'));
+
+    dom.debugTestFailure.replaceChildren();
+    if (detail.task || detail.test || detail.failure) {
+      if (detail.task) {
+        var taskCard = h('div', 'debug-raw-card');
+        taskCard.append(h('p', '', '任务别名：' + (detail.task.alias || '—') + ' · 线别：' + detail.task.line +
+          ' · 状态：' + detail.task.status + ' · 更新时间：' + detail.task.rawUpdatedAt));
+        taskCard.append(h('p', 'debug-raw-label', '原始任务标题（仅本地界面显示，不进入报告）'));
+        taskCard.append(h('p', '', detail.task.rawTitle));
+        dom.debugTestFailure.append(taskCard);
+      }
+      if (detail.test) {
+        var testCard = h('div', 'debug-raw-card');
+        testCard.append(h('p', '', '测试别名：' + detail.test.alias + ' · 状态：' + detail.test.status +
+          ' · 耗时：' + detail.test.durationMs + ' ms'));
+        testCard.append(h('p', 'debug-raw-label', '原始测试名 / 摘要（仅本地界面显示，不进入报告）'));
+        testCard.append(h('p', '', detail.test.rawName + ' · ' + detail.test.rawSummary));
+        dom.debugTestFailure.append(testCard);
+      }
+      if (detail.failure) {
+        var failureCard = h('div', 'debug-raw-card');
+        failureCard.append(h('p', '', '失败记录别名：' + detail.failure.alias + ' · 关联日志：' +
+          (detail.failure.logAlias || '—')));
+        failureCard.append(h('p', 'debug-raw-label', '原始失败原因 / 位置（仅本地界面显示，不进入报告）'));
+        failureCard.append(h('p', '', detail.failure.rawReason));
+        failureCard.append(h('p', '', detail.failure.rawLocation));
+        dom.debugTestFailure.append(failureCard);
+      }
+    } else {
+      dom.debugTestFailure.append(h('p', 'debug-raw-card', '该事件没有关联测试或失败记录（资源/监控类事件）。'));
+    }
+
+    dom.debugAssociatedLog.replaceChildren();
+    if (detail.associatedLog) {
+      var log = detail.associatedLog;
+      var logCard = h('div', 'debug-raw-card');
+      logCard.append(h('p', '', '关联日志别名：' + log.alias + ' · 级别：' + log.level + ' · ' + log.atLocal +
+        ' · 时间差：' + debugSignedDelta(log.deltaMs)));
+      logCard.append(h('p', 'debug-raw-label', '原始日志消息 / 位置（仅本地界面显示，不进入报告）'));
+      logCard.append(h('p', '', log.rawMessage));
+      if (log.rawLocation) logCard.append(h('p', '', log.rawLocation));
+      dom.debugAssociatedLog.append(logCard);
+    } else {
+      dom.debugAssociatedLog.append(h('p', 'debug-raw-card', '无直接关联日志。'));
+    }
+    dom.debugAdjacentLogs.replaceChildren();
+    if (detail.adjacentLogs.length) {
+      detail.adjacentLogs.forEach(function (item) {
+        var li = h('li', 'debug-log-item');
+        li.append(h('p', 'debug-log-meta', item.alias + ' · 级别 ' + item.level + ' · ' + item.atLocal +
+          ' · 时间差 ' + debugSignedDelta(item.deltaMs) + '（' + debugRelationLabel(item.relation) + '）' +
+          (item.taskAlias ? ' · 任务 ' + item.taskAlias : '') + (item.testAlias ? ' / 测试 ' + item.testAlias : '')));
+        li.append(h('p', '', item.rawMessage));
+        if (item.rawLocation) li.append(h('p', 'debug-raw-label', item.rawLocation));
+        dom.debugAdjacentLogs.append(li);
+      });
+    } else {
+      dom.debugAdjacentLogs.append(h('li', 'debug-log-item', '无可用相邻日志（可能为空、被截断或筛选排除）。'));
+    }
+
+    dom.debugSamplesWrap.replaceChildren();
+    if (detail.nearbySamples.length) {
+      var table = h('table', 'debug-sample-table');
+      var thead = h('thead');
+      var headRow = h('tr');
+      ['采样别名', '时间', '时间差', 'CPU %', 'RSS MB', '标记'].forEach(function (label) {
+        headRow.append(h('th', '', label));
+      });
+      thead.append(headRow);
+      var tbody = h('tbody');
+      detail.nearbySamples.forEach(function (sample) {
+        var row = h('tr');
+        row.append(h('td', '', sample.alias));
+        row.append(h('td', '', sample.atLocal));
+        row.append(h('td', '', debugSignedDelta(sample.deltaMs)));
+        row.append(h('td', '', core.formatNumber(sample.cpuPct, 4)));
+        row.append(h('td', '', core.formatNumber(sample.memoryMB, 2)));
+        var flags = [];
+        if (sample.cpuThresholdHit) flags.push('CPU 命中阈值');
+        if (sample.memoryThresholdHit) flags.push('内存命中阈值');
+        if (sample.isCpuPeak) flags.push('CPU 峰值');
+        if (sample.isMemoryPeak) flags.push('内存峰值');
+        if (!flags.length) flags.push('普通采样');
+        row.append(h('td', '', flags.join(' / ')));
+        tbody.append(row);
+      });
+      table.append(thead, tbody);
+      dom.debugSamplesWrap.append(table);
+    } else {
+      dom.debugSamplesWrap.append(h('p', 'debug-raw-card', '无附近 CPU/RSS 资源采样；不能评估资源峰值、阈值命中或采样缺口。'));
+    }
+    var gapText = detail.gapNote;
+    if (detail.containingGap) {
+      gapText += ' 当前事件位于采样缺口内：' + detail.containingGap.startAt + '–' + detail.containingGap.endAt +
+        '（间隔 ' + detail.containingGap.gapMs + ' ms，估算缺失约 ' + detail.containingGap.missingEstimate + ' 点）。';
+    }
+    if (detail.gaps.length) {
+      gapText += ' 快照内共检测到 ' + detail.gaps.length + ' 处采样缺口（明细见报告与 JSON）。';
+    }
+    dom.debugGapInfo.textContent = gapText;
+    var link = detail.link;
+    var linkable = (link.kind === 'failure' && link.taskId && link.failureId) ||
+      (link.kind === 'log' && link.logId) ||
+      (link.kind === 'sample' && link.sampleIndex !== null);
+    dom.debugLinkW02Btn.disabled = !linkable;
+    if (link.kind === 'failure') {
+      dom.debugLinkNote.textContent = '将返回工作台、定位关联失败日志并打开 W02 联合诊断时间窗。';
+    } else if (link.kind === 'log') {
+      dom.debugLinkNote.textContent = '将返回工作台、选中关联日志并打开 W02 联合诊断时间窗。';
+    } else if (link.kind === 'sample') {
+      dom.debugLinkNote.textContent = '将返回工作台并打开对应采样点的 W02 联合诊断时间窗。';
+    } else {
+      dom.debugLinkNote.textContent = '当前事件缺少可定位日志/采样引用，无法直接打开 W02。';
+    }
+  }
+
+  function syncDebugReportScopeControls() {
+    var hasCompare = !!(state.compare.result && state.compare.result.baselineRun && state.compare.result.candidateRun);
+    var option = dom.debugReportScope.querySelector('option[value="comparison"]');
+    if (option) option.disabled = !hasCompare;
+    if (state.debug.reportScope === 'comparison' && !hasCompare) state.debug.reportScope = 'single';
+    dom.debugReportScope.value = state.debug.reportScope;
+    if (state.debug.reportScope === 'comparison' && hasCompare) {
+      var result = state.compare.result;
+      var baseAlias = '运行-' + String(result.baselineRun.index).padStart(2, '0');
+      var candAlias = '运行-' + String(result.candidateRun.index).padStart(2, '0');
+      dom.debugReportScopeInfo.textContent = 'W03 当前选中：基线 ' + baseAlias + ' → 候选 ' + candAlias +
+        '；报告覆盖完整选中对比（不随 W03 列表筛选裁剪），不混入无关默认运行。';
+    } else if (hasCompare) {
+      var currentBase = '运行-' + String(state.compare.result.baselineRun.index).padStart(2, '0');
+      var currentCand = '运行-' + String(state.compare.result.candidateRun.index).padStart(2, '0');
+      dom.debugReportScopeInfo.textContent = '当前为单份快照报告：只使用工作台当前快照，不混入 W03 运行组（当前可用对比：' +
+        currentBase + ' → ' + currentCand + '）。';
+    } else {
+      dom.debugReportScopeInfo.textContent = '当前 W03 对比组没有可用的基线/候选运行，仅生成当前单份快照报告。';
+    }
+  }
+
+  function renderDebugConclusionCards(report) {
+    dom.debugConclusionList.replaceChildren();
+    report.conclusions.forEach(function (item) {
+      var card = h('article', 'debug-conclusion-card');
+      card.dataset.severity = item.severity;
+      card.append(h('p', 'debug-conclusion-title', item.id + ' · ' + item.title + ' · 置信度 ' + item.confidenceLabel));
+      card.append(h('p', 'debug-conclusion-body', item.detail));
+      card.append(h('p', 'debug-conclusion-refs', '证据引用：' + (item.evidenceRefs.length ? item.evidenceRefs.join('、') : '—')));
+      dom.debugConclusionList.append(card);
+    });
+    dom.debugSuggestionList.replaceChildren();
+    report.suggestions.forEach(function (item) {
+      var node = h('p', 'debug-suggestion-item', item.id + ' · ' + item.text + '（依据：' +
+        (item.basedOn.length ? item.basedOn.join('、') : '—') + '；置信度：' + item.confidenceLabel + '）');
+      dom.debugSuggestionList.append(node);
+    });
+    dom.debugConfidence.textContent = '总体置信度：' + report.confidence.label + '（' + report.confidence.level + '）· ' +
+      report.confidence.boundary;
+  }
+
+  function renderDebugReport() {
+    if (!state.data || !dom.debugReportPreview) return;
+    syncDebugReportScopeControls();
+    var report = null;
+    var hasCompare = !!(state.compare.result && state.compare.result.baselineRun && state.compare.result.candidateRun);
+    if (state.debug.reportScope === 'comparison' && hasCompare) {
+      var selected = state.compare.result;
+      report = core.buildW06ComparisonReport(selected.baselineRun.dataset, selected.candidateRun.dataset, {
+        baselineAlias: '运行-' + String(selected.baselineRun.index).padStart(2, '0'),
+        candidateAlias: '运行-' + String(selected.candidateRun.index).padStart(2, '0'),
+        rules: state.compare.rules
+      });
+    } else {
+      report = core.buildW06SingleReport(state.data, {
+        filters: state.debug.filters,
+        selectedEventAlias: state.debug.selectedEventAlias
+      });
+    }
+    if (!report) {
+      clearDebugDom();
+      dom.debugReportStatus.textContent = '报告不可用 · 请重新打开调试视图';
+      return;
+    }
+    var markdown = core.renderW06Markdown(report);
+    var json = core.serializeW06ReportJson(report);
+    state.debug.report = report;
+    state.debug.reportMarkdown = markdown;
+    state.debug.reportJson = json;
+    state.debug.reportRevision += 1;
+    state.debug.stale = false;
+    dom.debugReportPreview.textContent = markdown;
+    dom.debugReportJsonPreview.textContent = json;
+    dom.debugReportPreview.dataset.reportRevision = String(state.debug.reportRevision);
+    dom.debugReportPreview.dataset.reportKind = report.kind;
+    dom.debugReportStatus.textContent = '已更新 · ' + (report.kind === 'comparison' ? 'W03 基线→候选对比' : '当前单份快照') +
+      ' · 结论 ' + report.conclusions.length + ' · 建议 ' + report.suggestions.length +
+      ' · 格式 ' + report.formatVersion + ' · 修订 ' + state.debug.reportRevision;
+    dom.debugDownloadMdBtn.disabled = false;
+    dom.debugDownloadJsonBtn.disabled = false;
+    renderDebugConclusionCards(report);
+  }
+
+  function renderDebugFilteredView() {
+    var model = state.debug.model;
+    if (!model) return;
+    var filters = core.normalizeW06Filters(state.debug.filters);
+    state.debug.filters = filters;
+    var events = debugFilterModelEvents(model, filters);
+    var stillVisible = events.some(function (event) {
+      return event.alias === state.debug.selectedEventAlias;
+    });
+    if (!stillVisible) {
+      state.debug.selectedEventAlias = events.length ? events[0].alias : null;
+    }
+    renderDebugChrome(model, filters, events);
+    renderDebugTimeline(events);
+    if (state.debug.selectedEventAlias) {
+      state.debug.detail = core.getW06EventDetail(state.data, state.debug.selectedEventAlias, model);
+    } else {
+      state.debug.detail = null;
+    }
+    renderDebugDetail();
+    renderDebugReport();
+  }
+
+  function refreshDebugView() {
+    if (!state.data) return;
+    state.debug.model = core.buildW06DebugModel(state.data);
+    syncDebugFilterControls(state.debug.model);
+    renderDebugFilteredView();
+  }
+
+  function openDebugView() {
+    if (!state.data) return;
+    setView('debug');
+    refreshDebugView();
+    dom.debugPanel.focus({ preventScroll: true });
+  }
+
+  function closeDebugView() {
+    setView('workbench');
+    if (dom.debugOpenBtn && !dom.debugOpenBtn.hidden) dom.debugOpenBtn.focus({ preventScroll: true });
+    else if (dom.debugOpenTopBtn) dom.debugOpenTopBtn.focus({ preventScroll: true });
+  }
+
+  function selectDebugEvent(alias) {
+    if (!state.debug.model || !state.data) return;
+    var event = core.getW06EventDetail(state.data, alias, state.debug.model);
+    if (!event) return;
+    state.debug.selectedEventAlias = alias;
+    state.debug.detail = event;
+    Array.prototype.forEach.call(dom.debugEventList.querySelectorAll('.debug-event-btn'), function (button) {
+      button.setAttribute('aria-pressed', button.dataset.eventAlias === alias ? 'true' : 'false');
+    });
+    renderDebugDetail();
+    renderDebugReport();
+  }
+
+  function resetDebugFilters(focusReset) {
+    state.debug.filters = { category: 'all', line: 'all', taskId: null };
+    state.debug.selectedEventAlias = null;
+    syncDebugFilterControls(state.debug.model);
+    renderDebugFilteredView();
+    if (focusReset) {
+      dom.debugResetFilters.focus({ preventScroll: true });
+    }
+  }
+
+  function openDebugW02Link() {
+    var detail = state.debug.detail;
+    if (!detail || !state.data) return;
+    var link = detail.link;
+    if (link.kind === 'failure' && link.taskId && link.failureId) {
+      setView('workbench');
+      locateLog(link.taskId, link.failureId);
+      diagnoseFailure(link.taskId, link.failureId);
+      if (!dom.diagnosisPanel.hidden) dom.diagnosisPanel.focus({ preventScroll: true });
+      showToast('已从 W06 返回工作台，定位失败日志并打开 W02 联合诊断');
+      return;
+    }
+    if (link.kind === 'log' && link.logId) {
+      var log = findLogById(link.logId);
+      if (!log) {
+        showToast('未找到关联日志，无法打开 W02 联合诊断');
+        return;
+      }
+      setView('workbench');
+      var visible = core.filterTasks(state.data, state.filters);
+      var targetVisible = visible.some(function (task) { return task.id === log.taskId; });
+      if (!targetVisible) clearTaskFiltersState();
+      state.selectedTaskId = log.taskId;
+      state.logScope = 'task';
+      state.focusedLogId = log.id;
+      renderResults();
+      setDiagnosisAnchorFromLog(log.id, true);
+      if (!dom.diagnosisPanel.hidden) dom.diagnosisPanel.focus({ preventScroll: true });
+      showToast('已从 W06 返回工作台，定位日志并打开 W02 联合诊断');
+      return;
+    }
+    if (link.kind === 'sample' && link.sampleIndex !== null) {
+      setView('workbench');
+      var source = detail.event.category === 'resource_peak'
+        ? (link.metric === 'memory' ? 'peak-memory' : 'peak-cpu')
+        : 'sample-table';
+      setDiagnosisAnchorFromSample(link.sampleIndex, source, true);
+      if (!dom.diagnosisPanel.hidden) dom.diagnosisPanel.focus({ preventScroll: true });
+      showToast('已从 W06 返回工作台，打开对应采样点的 W02 联合诊断');
+    }
+  }
+
+  function triggerDebugDownload(format) {
+    if (!state.debug.report || !state.debug.reportMarkdown || !state.debug.reportJson) return;
+    var isJson = format === 'json';
+    var text = isJson ? state.debug.reportJson : state.debug.reportMarkdown;
+    var names = core.getW06ReportFileNames(state.debug.report.kind);
+    var filename = isJson ? names.json : names.markdown;
+    var blob = new Blob([text], { type: isJson ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    document.body.append(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    showToast('已由你主动导出脱敏报告：' + filename);
+  }
+
+  function markDebugReportStale() {
+    if (!dom || !dom.debugReportPreview) return;
+    state.debug.report = null;
+    state.debug.reportMarkdown = '';
+    state.debug.reportJson = '';
+    state.debug.reportRevision += 1;
+    state.debug.stale = true;
+    dom.debugReportPreview.textContent = '';
+    dom.debugReportJsonPreview.textContent = '';
+    dom.debugReportPreview.dataset.reportRevision = String(state.debug.reportRevision);
+    dom.debugReportStatus.textContent = '视图已变化 · 旧结论已废弃，重新打开调试视图后生成新报告';
+    dom.debugDownloadMdBtn.disabled = true;
+    dom.debugDownloadJsonBtn.disabled = true;
+    dom.debugConclusionList.replaceChildren();
+    dom.debugSuggestionList.replaceChildren();
+    dom.debugConfidence.textContent = '';
+    dom.debugReportScopeInfo.textContent = '—';
+  }
+
+  function handleCompareChangedForDebug() {
+    if (!dom || !dom.debugReportPreview || !state.data) return;
+    if (state.view === 'debug') {
+      renderDebugReport();
+    } else {
+      markDebugReportStale();
+    }
+  }
+
   function bindEvents() {
+    dom.debugOpenTopBtn.addEventListener('click', function () {
+      if (state.view === 'debug') {
+        setView('workbench');
+      } else {
+        openDebugView();
+      }
+    });
+    dom.debugOpenBtn.addEventListener('click', openDebugView);
+    dom.debugBackBtn.addEventListener('click', closeDebugView);
+    dom.debugEventList.addEventListener('click', function (event) {
+      var button = event.target && event.target.closest ? event.target.closest('.debug-event-btn') : null;
+      if (!button) return;
+      selectDebugEvent(button.dataset.eventAlias);
+    });
+    function readDebugFiltersFromControls() {
+      state.debug.filters = {
+        category: dom.debugCategory.value,
+        line: dom.debugLine.value,
+        taskId: dom.debugTask.value || null
+      };
+      state.debug.selectedEventAlias = null;
+      renderDebugFilteredView();
+    }
+    dom.debugCategory.addEventListener('change', readDebugFiltersFromControls);
+    dom.debugLine.addEventListener('change', readDebugFiltersFromControls);
+    dom.debugTask.addEventListener('change', readDebugFiltersFromControls);
+    dom.debugResetFilters.addEventListener('click', function () { resetDebugFilters(true); });
+    dom.debugEmptyResetBtn.addEventListener('click', function () { resetDebugFilters('empty'); });
+    dom.debugLinkW02Btn.addEventListener('click', openDebugW02Link);
+    dom.debugReportScope.addEventListener('change', function () {
+      state.debug.reportScope = dom.debugReportScope.value === 'comparison' ? 'comparison' : 'single';
+      renderDebugReport();
+    });
+    dom.debugDownloadMdBtn.addEventListener('click', function () { triggerDebugDownload('md'); });
+    dom.debugDownloadJsonBtn.addEventListener('click', function () { triggerDebugDownload('json'); });
     dom.importBtn.addEventListener('click', function () {
       dom.fileInput.click();
     });

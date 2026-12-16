@@ -25,6 +25,7 @@
           <span class="source-pulse" aria-hidden="true"></span>
           <span id="sourceText">来源：合成样例</span>
         </div>
+        <button class="btn btn-outline" id="debugOpenTopBtn" type="button" aria-controls="debugPanel" aria-expanded="false">可视化调试</button>
         <button class="btn btn-solid" id="importBtn" type="button">导入本地 JSON</button>
         <input id="fileInput" type="file" accept=".json,application/json" hidden>
         <button class="btn btn-outline" id="restoreSampleBtn" type="button">恢复样例</button>
@@ -214,6 +215,149 @@
           <div id="compareResultList" class="compare-result-list"></div>
         </section>
       </div>
+    </section>
+
+    <section class="panel debug-entry" id="w06Entry" aria-labelledby="w06EntryTitle">
+      <div class="debug-entry-head">
+        <div>
+          <p class="kicker">W06 / 可视化调试与自动诊断</p>
+          <h2 id="w06EntryTitle">从快照时间线到可复核的脱敏报告</h2>
+        </div>
+        <span class="head-chip">离线 · 确定性 · 仅内存</span>
+      </div>
+      <p class="debug-entry-copy">按真实时间筛选失败、错误/警告、资源阈值命中与普通峰值，查看关联测试/失败记录、相邻日志、附近 CPU/RSS 采样与数据缺口，并联动 W02 联合定位。自动诊断结论、证据引用、排查建议与置信边界可预览，并由你主动下载脱敏 Markdown 与结构化 JSON。</p>
+      <div class="debug-entry-actions">
+        <button class="btn btn-solid" id="debugOpenBtn" type="button" aria-controls="debugPanel" aria-expanded="false">打开可视化调试</button>
+        <span class="debug-entry-note">普通峰值不等于异常；时间邻近不等于因果；报告不推断责任归属。</span>
+      </div>
+    </section>
+
+    <section class="panel debug-panel" id="debugPanel" aria-labelledby="debugTitle" tabindex="-1" hidden>
+      <div class="panel-heading debug-heading">
+        <div>
+          <p class="kicker">06 / 可视化调试与自动诊断</p>
+          <h2 id="debugTitle">时间线调试与脱敏诊断报告</h2>
+        </div>
+        <div class="debug-head-actions">
+          <span class="scope-chip">离线确定性</span>
+          <button class="btn btn-quiet btn-small" id="debugBackBtn" type="button">返回工作台</button>
+        </div>
+      </div>
+      <p class="debug-scope-note" id="debugScopeSummary">—</p>
+      <div class="debug-limits" id="debugLimits" role="status" aria-live="polite">
+        <p class="debug-limits-title">当前快照数据限制与置信边界</p>
+        <ul id="debugLimitsList"></ul>
+      </div>
+
+      <div class="debug-grid">
+        <section class="debug-timeline-section" aria-labelledby="debugTimelineTitle">
+          <div class="debug-section-head">
+            <h3 id="debugTimelineTitle">关键事件时间线</h3>
+            <p class="panel-count" id="debugEventSummary" role="status" aria-live="polite">—</p>
+          </div>
+          <div class="debug-filters" role="search" aria-label="调试事件筛选">
+            <div class="filter-group">
+              <label class="field-label" for="debugCategory">类别</label>
+              <select id="debugCategory" class="select-input select-compact">
+                <option value="all">全部类别</option>
+                <option value="failure">失败 / 阻塞</option>
+                <option value="error_log">错误日志</option>
+                <option value="warn_log">警告日志</option>
+                <option value="resource_anomaly">资源阈值命中</option>
+                <option value="resource_peak">资源峰值</option>
+                <option value="monitor_state">监控状态</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label class="field-label" for="debugLine">线别</label>
+              <select id="debugLine" class="select-input select-compact">
+                <option value="all">全部线别</option>
+                <option value="A">A</option>
+                <option value="R">R</option>
+                <option value="H">H</option>
+                <option value="iOS">iOS</option>
+                <option value="W">W 监控</option>
+              </select>
+            </div>
+            <div class="filter-group debug-task-group">
+              <label class="field-label" for="debugTask">任务</label>
+              <select id="debugTask" class="select-input select-compact">
+                <option value="">全部任务</option>
+              </select>
+            </div>
+            <button class="btn btn-quiet btn-small" id="debugResetFilters" type="button">重置筛选</button>
+          </div>
+          <p class="debug-hint" id="debugTimelineHint">按绝对时间排序，同刻事件按类别与稳定次序排列；跨时区时间戳统一到当前快照时区展示。</p>
+          <div class="debug-empty" id="debugEmpty" hidden>
+            <p class="debug-empty-title" id="debugEmptyTitle">当前筛选没有关键事件</p>
+            <p class="debug-empty-copy" id="debugEmptyCopy">调整或重置筛选查看其他事件。</p>
+            <button class="btn btn-solid btn-small" id="debugEmptyResetBtn" type="button">重置筛选</button>
+          </div>
+          <ol class="debug-event-list" id="debugEventList" aria-label="调试事件时间线"></ol>
+        </section>
+
+        <section class="debug-detail-section" aria-labelledby="debugDetailTitle">
+          <div class="debug-section-head">
+            <h3 id="debugDetailTitle">事件详情与联动证据</h3>
+            <span class="scope-chip" id="debugDetailAlias">—</span>
+          </div>
+          <div id="debugDetailEmpty" class="debug-empty">选择左侧事件查看关联测试/失败记录、相邻日志、附近采样与时间差。</div>
+          <div id="debugDetail" class="debug-detail" hidden>
+            <div id="debugEventDetail" class="debug-event-detail"></div>
+            <div class="debug-detail-block">
+              <h4>关联测试 / 失败记录（界面本地显示，报告仅使用别名与结构化字段）</h4>
+              <div id="debugTestFailure"></div>
+            </div>
+            <div class="debug-detail-block">
+              <h4>关联日志与相邻日志</h4>
+              <div id="debugAssociatedLog"></div>
+              <ul id="debugAdjacentLogs" class="debug-log-list"></ul>
+            </div>
+            <div class="debug-detail-block">
+              <h4>附近 CPU / RSS 采样与时间差</h4>
+              <div id="debugSamplesWrap"></div>
+              <p id="debugGapInfo" class="debug-gap-note"></p>
+            </div>
+            <div class="debug-detail-actions">
+              <button class="btn btn-solid btn-small" id="debugLinkW02Btn" type="button" data-action="debug-open-w02">在工作台打开 W02 联合诊断</button>
+              <p class="debug-link-note" id="debugLinkNote">—</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="debug-report-section" aria-labelledby="debugReportTitle">
+        <div class="debug-section-head">
+          <h3 id="debugReportTitle">自动诊断报告与脱敏导出</h3>
+          <p class="panel-count" id="debugReportStatus" role="status" aria-live="polite">—</p>
+        </div>
+        <div class="debug-report-controls">
+          <div class="filter-group">
+            <label class="field-label" for="debugReportScope">报告范围</label>
+            <select id="debugReportScope" class="select-input select-compact">
+              <option value="single">当前单份快照（含当前筛选与选中事件）</option>
+              <option value="comparison">W03 选中的基线 → 候选对比</option>
+            </select>
+          </div>
+          <p class="debug-report-scope-note" id="debugReportScopeInfo">—</p>
+        </div>
+        <p class="debug-report-caveat">报告为确定性离线生成、白名单重建；仅在点击下载按钮时由浏览器生成文件，不自动写盘、不联网、不持久化。视图、筛选、选中事件、W03 基线/候选或规则变化会立即更新预览并废弃旧结论。</p>
+        <div class="debug-report-actions">
+          <button class="btn btn-solid btn-small" id="debugDownloadMdBtn" type="button">下载 Markdown 报告（脱敏）</button>
+          <button class="btn btn-outline btn-small" id="debugDownloadJsonBtn" type="button">下载结构化 JSON（脱敏）</button>
+        </div>
+        <div id="debugConclusionList" class="debug-conclusions" aria-label="诊断结论摘要"></div>
+        <div id="debugSuggestionList" class="debug-suggestions"></div>
+        <p id="debugConfidence" class="debug-confidence"></p>
+        <details class="debug-report-preview-wrap" open>
+          <summary>Markdown 报告预览</summary>
+          <pre id="debugReportPreview" class="debug-report-preview" data-report-revision="0" tabindex="0" aria-label="诊断报告 Markdown 预览"></pre>
+        </details>
+        <details class="debug-report-preview-wrap">
+          <summary>结构化 JSON 预览</summary>
+          <pre id="debugReportJsonPreview" class="debug-report-preview" tabindex="0" aria-label="诊断报告 JSON 预览"></pre>
+        </details>
+      </section>
     </section>
 
     <div class="workbench-main" id="workbenchMain">
