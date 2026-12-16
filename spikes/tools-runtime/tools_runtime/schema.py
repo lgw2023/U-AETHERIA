@@ -171,6 +171,10 @@ def _validate_value(spec: ParamSpec, value: Any) -> tuple[bool, Any]:
         if not isinstance(value, str):
             return False, None
         normalized: Any = str(value)
+        try:
+            normalized.encode("utf-8")
+        except UnicodeEncodeError:
+            return False, None
         if spec.min_length is not None and len(normalized) < spec.min_length:
             return False, None
         if spec.max_length is not None and len(normalized) > spec.max_length:

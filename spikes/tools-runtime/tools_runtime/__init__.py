@@ -5,6 +5,7 @@ from .models import (
     CancellationToken,
     LifecycleReceipt,
     PluginSpec,
+    ReceiptQuery,
     ToolCancelled,
     ToolContext,
     ToolReceipt,
@@ -13,6 +14,12 @@ from .models import (
 )
 from .runtime import ToolRuntime
 from .schema import ParamSpec
+from .store import (
+    SqliteStore,
+    StoreError,
+    StoreUnavailableError,
+    StoreUntrustedError,
+)
 
 __all__ = [
     "Authorization",
@@ -20,6 +27,11 @@ __all__ = [
     "LifecycleReceipt",
     "ParamSpec",
     "PluginSpec",
+    "ReceiptQuery",
+    "SqliteStore",
+    "StoreError",
+    "StoreUnavailableError",
+    "StoreUntrustedError",
     "ToolCancelled",
     "ToolContext",
     "ToolReceipt",

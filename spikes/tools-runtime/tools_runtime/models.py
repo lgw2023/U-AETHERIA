@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import threading
 import re
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -11,10 +11,24 @@ from typing import Any
 from .schema import ParamSpec
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,127}$")
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+
+TERMINAL_OUTCOME_STATUS: dict[str, str] = {
+    "OK": "ok",
+    "TOOL_FAILED": "failed",
+    "TIMEOUT": "timeout",
+    "CANCELLED": "cancelled",
+    "PLUGIN_STOPPED": "cancelled",
+}
+TERMINAL_OUTCOME_CODES = frozenset(TERMINAL_OUTCOME_STATUS)
 
 
 def valid_identifier(value: Any) -> bool:
     return isinstance(value, str) and bool(_IDENTIFIER_RE.fullmatch(value))
+
+
+def valid_request_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(_REQUEST_ID_RE.fullmatch(value))
 
 
 def normalize_permissions(raw: Any) -> frozenset[str] | None:
@@ -197,4 +211,28 @@ class LifecycleReceipt:
             "message": self.message,
             "state": self.state,
             "tools": list(self.tools),
+        }
+
+
+@dataclass(frozen=True)
+class ReceiptQuery:
+    """Read-only receipt status summary; never carries a result body."""
+
+    request_id: str | None
+    tool_id: str | None
+    state: str
+    status: str | None
+    code: str | None
+    message: str
+    result_available: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "request_id": self.request_id,
+            "tool_id": self.tool_id,
+            "state": self.state,
+            "status": self.status,
+            "code": self.code,
+            "message": self.message,
+            "result_available": self.result_available,
         }

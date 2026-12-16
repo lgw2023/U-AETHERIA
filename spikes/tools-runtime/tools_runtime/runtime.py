@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
-import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -16,6 +16,8 @@ from .models import (
     LifecycleHook,
     LifecycleReceipt,
     PluginSpec,
+    ReceiptQuery,
+    TERMINAL_OUTCOME_STATUS,
     ToolContext,
     ToolHandler,
     ToolReceipt,
@@ -23,6 +25,7 @@ from .models import (
     ToolSpec,
     normalize_permissions,
     valid_identifier,
+    valid_request_id,
 )
 from .schema import (
     ParamSpec,
@@ -32,9 +35,20 @@ from .schema import (
     snapshot_json_result,
     validate_arguments,
 )
+from .store import SqliteStore, StoreError
 
-_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _MAX_TIMEOUT_S = float(threading.TIMEOUT_MAX)
+_SUMMARY_MESSAGE = "Persisted terminal summary; result body is not stored."
+_UNKNOWN_QUERY_MESSAGE = (
+    "No trusted terminal receipt is available; outcome is unknown."
+)
+_NOT_FOUND_QUERY_MESSAGE = "No receipt was found for this tool and request."
+_STORAGE_UNAVAILABLE_QUERY_MESSAGE = (
+    "Receipt storage is unavailable; no receipt can be read."
+)
+_STORE_UNTRUSTED_QUERY_MESSAGE = (
+    "Receipt storage data is untrusted; no receipt can be read."
+)
 
 
 class PluginState:
@@ -73,6 +87,22 @@ _TOOL_CODES: dict[str, tuple[str, str]] = {
         "cancelled",
         "Tool call was cancelled because its plugin stopped.",
     ),
+    "OUTCOME_UNKNOWN": (
+        "unknown",
+        "Outcome is unknown; no trusted terminal receipt is available.",
+    ),
+    "TERMINAL_WRITE_FAILED": (
+        "unknown",
+        "Tool outcome is unknown; terminal receipt could not be persisted.",
+    ),
+    "STORAGE_UNAVAILABLE": (
+        "storage_error",
+        "Receipt storage is unavailable; tool was not executed.",
+    ),
+    "STORE_UNTRUSTED": (
+        "storage_error",
+        "Receipt storage data is untrusted; tool was not executed.",
+    ),
 }
 
 _LIFECYCLE_CODES: dict[str, tuple[str, str]] = {
@@ -100,7 +130,7 @@ def _valid_id(value: Any) -> bool:
 
 
 def _valid_request_id(value: Any) -> bool:
-    return isinstance(value, str) and bool(_REQUEST_ID_RE.fullmatch(value))
+    return valid_request_id(value)
 
 
 def _valid_timeout(value: Any) -> bool:
@@ -126,6 +156,23 @@ def _tool_receipt(
         message=message,
         result=result,
     )
+
+
+def _summary_receipt(
+    request_id: str | None, tool_id: str | None, outcome_code: str
+) -> ToolReceipt:
+    return ToolReceipt(
+        request_id=request_id,
+        tool_id=tool_id,
+        status="terminal_summary",
+        code=outcome_code,
+        message=_SUMMARY_MESSAGE,
+        result=None,
+    )
+
+
+def _fingerprint_digest(canonical: str) -> str:
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _lifecycle_receipt(
@@ -234,6 +281,7 @@ class _RequestRecord:
     fingerprint: str
     token: CancellationToken
     deadline: float
+    store_fingerprint: str | None = None
     abort_reason: str | None = None
     worker_done: bool = False
     handler_failed: bool = False
@@ -245,16 +293,27 @@ class _RequestRecord:
 class ToolRuntime:
     """Owns plugins, tool declarations, lifecycle and idempotent calls.
 
-    All state is in-memory and scoped to one runtime instance. Handlers are
-    trusted plugin code and must cooperate with cancellation tokens.
+    By default all state is in-memory and scoped to one runtime instance.
+    Passing ``store=SqliteStore(path)`` explicitly enables local durable
+    request claims and read-only receipt summaries across instances/restarts.
+    Handlers are trusted plugin code and must cooperate with cancellation
+    tokens.
     """
 
-    def __init__(self, *, cleanup_grace_s: float = 0.5) -> None:
+    def __init__(
+        self,
+        *,
+        cleanup_grace_s: float = 0.5,
+        store: SqliteStore | None = None,
+    ) -> None:
         if not _valid_timeout(cleanup_grace_s):
             raise ValueError(
                 "cleanup_grace_s must be positive and within threading.TIMEOUT_MAX"
             )
+        if store is not None and not isinstance(store, SqliteStore):
+            raise TypeError("store must be a SqliteStore or None")
         self._cleanup_grace_s = float(cleanup_grace_s)
+        self._store = store
         self._cond = threading.Condition(threading.RLock())
         self._plugins: dict[str, _PluginRecord] = {}
         self._tools: dict[str, _Tool] = {}
@@ -466,9 +525,13 @@ class ToolRuntime:
                 return _tool_receipt(
                     safe_request_id, safe_tool_id, "INVALID_ARGUMENTS"
                 )
+            store = self._store
             try:
                 fingerprint = canonical_arguments(normalized)
-            except (TypeError, ValueError):
+                store_fingerprint = (
+                    _fingerprint_digest(fingerprint) if store is not None else None
+                )
+            except (TypeError, ValueError, UnicodeEncodeError):
                 return _tool_receipt(
                     safe_request_id, safe_tool_id, "INVALID_ARGUMENTS"
                 )
@@ -496,6 +559,7 @@ class ToolRuntime:
                 fingerprint=fingerprint,
                 token=CancellationToken(),
                 deadline=_monotonic() + selected_timeout,
+                store_fingerprint=store_fingerprint,
             )
             self._requests[safe_request_id] = record
             plugin.active.add(record)
@@ -507,48 +571,238 @@ class ToolRuntime:
             cancel_token.add_callback(callback)
         try:
             assert handler is not None and normalized is not None
-            return self._run_owned(record, handler, normalized)
+            if store is not None:
+                return self._run_persistent_invocation(
+                    record, handler, normalized, store
+                )
+            return self._run_owned(record, handler, normalized, None)
         finally:
             if cancel_token is not None and callback is not None:
                 cancel_token.remove_callback(callback)
+
+    def query_receipt(
+        self,
+        request_id: str,
+        tool_id: str,
+        authorization: Authorization,
+    ) -> ReceiptQuery:
+        safe_request_id = request_id if _valid_request_id(request_id) else None
+        safe_tool_id = tool_id if _valid_id(tool_id) else None
+        if safe_request_id is None or safe_tool_id is None:
+            return ReceiptQuery(
+                safe_request_id,
+                safe_tool_id,
+                "invalid_request",
+                "invalid",
+                "INVALID_REQUEST",
+                _TOOL_CODES["INVALID_REQUEST"][1],
+                False,
+            )
+        if not isinstance(authorization, Authorization):
+            return self._query_denied(safe_request_id, safe_tool_id)
+
+        with self._cond:
+            tool = self._tools.get(safe_tool_id)
+            if tool is None:
+                return ReceiptQuery(
+                    safe_request_id,
+                    safe_tool_id,
+                    "tool_not_found",
+                    "not_found",
+                    "TOOL_NOT_FOUND",
+                    _TOOL_CODES["TOOL_NOT_FOUND"][1],
+                    False,
+                )
+            plugin = self._plugins[tool.plugin_id]
+            if plugin.state != PluginState.RUNNING:
+                return ReceiptQuery(
+                    safe_request_id,
+                    safe_tool_id,
+                    "tool_unavailable",
+                    "unavailable",
+                    "TOOL_UNAVAILABLE",
+                    _TOOL_CODES["TOOL_UNAVAILABLE"][1],
+                    False,
+                )
+            if not authorization.allows(tool.permissions):
+                return self._query_denied(safe_request_id, safe_tool_id)
+            store = self._store
+            if store is None:
+                existing = self._requests.get(safe_request_id)
+                if existing is None or existing.tool_id != safe_tool_id:
+                    return self._query_not_found(safe_request_id, safe_tool_id)
+                if not existing.finalized or existing.receipt is None:
+                    return self._query_unknown(safe_request_id, safe_tool_id)
+                receipt = existing.receipt
+                if receipt.status in ("ok", "failed", "timeout", "cancelled"):
+                    return ReceiptQuery(
+                        safe_request_id,
+                        safe_tool_id,
+                        "terminal",
+                        receipt.status,
+                        receipt.code,
+                        _SUMMARY_MESSAGE,
+                        False,
+                    )
+                if receipt.status == "unknown":
+                    return ReceiptQuery(
+                        safe_request_id,
+                        safe_tool_id,
+                        "unknown",
+                        "unknown",
+                        receipt.code,
+                        _UNKNOWN_QUERY_MESSAGE,
+                        False,
+                    )
+                if receipt.status == "storage_error":
+                    return self._query_storage_error(
+                        safe_request_id,
+                        safe_tool_id,
+                        receipt.code,
+                    )
+                return self._query_unknown(safe_request_id, safe_tool_id)
+
+        try:
+            lookup = store.lookup(safe_request_id, safe_tool_id)
+        except StoreError as exc:
+            return self._query_storage_error(
+                safe_request_id, safe_tool_id, exc.code
+            )
+        except Exception:
+            return self._query_storage_error(safe_request_id, safe_tool_id)
+
+        if lookup.kind == "terminal":
+            code = lookup.outcome_code
+            status = TERMINAL_OUTCOME_STATUS.get(code) if code else None
+            if status is None:
+                return self._query_storage_error(
+                    safe_request_id, safe_tool_id, "STORE_UNTRUSTED"
+                )
+            return ReceiptQuery(
+                safe_request_id,
+                safe_tool_id,
+                "terminal",
+                status,
+                code,
+                _SUMMARY_MESSAGE,
+                False,
+            )
+        if lookup.kind == "unknown":
+            return self._query_unknown(safe_request_id, safe_tool_id)
+        return self._query_not_found(safe_request_id, safe_tool_id)
+
+    def _run_persistent_invocation(
+        self,
+        record: _RequestRecord,
+        handler: ToolHandler,
+        arguments: dict[str, Any],
+        store: SqliteStore,
+    ) -> ToolReceipt:
+        assert record.store_fingerprint is not None
+        try:
+            claim = store.claim(
+                record.request_id, record.tool_id, record.store_fingerprint
+            )
+        except StoreError as exc:
+            receipt = _tool_receipt(
+                record.request_id,
+                record.tool_id,
+                self._storage_error_code(exc),
+            )
+            with self._cond:
+                self._finish_placeholder_locked(record, receipt)
+            return receipt
+        except Exception:
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "STORAGE_UNAVAILABLE"
+            )
+            with self._cond:
+                self._finish_placeholder_locked(record, receipt)
+            return receipt
+
+        if claim.kind == "claimed":
+            try:
+                return self._run_owned(record, handler, arguments, store)
+            except Exception:
+                receipt = _tool_receipt(
+                    record.request_id, record.tool_id, "OUTCOME_UNKNOWN"
+                )
+                with self._cond:
+                    if not record.finalized:
+                        self._finish_locked(record, receipt)
+                return receipt
+
+        if (
+            claim.kind == "terminal"
+            and claim.outcome_code in TERMINAL_OUTCOME_STATUS
+        ):
+            receipt = _summary_receipt(
+                record.request_id, record.tool_id, claim.outcome_code
+            )
+        elif claim.kind == "conflict":
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "REQUEST_CONFLICT"
+            )
+        elif claim.kind == "unknown":
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "OUTCOME_UNKNOWN"
+            )
+        elif claim.kind == "terminal":
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "STORE_UNTRUSTED"
+            )
+        else:
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "STORAGE_UNAVAILABLE"
+            )
+        with self._cond:
+            self._finish_placeholder_locked(record, receipt)
+        return self._clone_receipt(receipt)
 
     def _run_owned(
         self,
         record: _RequestRecord,
         handler: ToolHandler,
         arguments: dict[str, Any],
+        persist_store: SqliteStore | None,
     ) -> ToolReceipt:
+        pre_abort_reason: str | None = None
         with self._cond:
             if record.abort_reason is not None:
-                receipt = self._abort_receipt(record, record.abort_reason)
-                self._finish_locked(record, receipt)
-                return receipt
-            context = ToolContext(
-                tool_id=record.tool_id,
-                request_id=record.request_id,
-                cancellation=record.token,
+                pre_abort_reason = record.abort_reason
+            else:
+                context = ToolContext(
+                    tool_id=record.tool_id,
+                    request_id=record.request_id,
+                    cancellation=record.token,
+                )
+                worker = threading.Thread(
+                    target=self._worker_main,
+                    args=(record, handler, arguments, context),
+                    name="tools-runtime-call",
+                    daemon=True,
+                )
+                try:
+                    worker.start()
+                except BaseException:
+                    record.worker_done = True
+                    record.handler_failed = True
+                    self._cond.notify_all()
+        if pre_abort_reason is not None:
+            return self._complete_owned(
+                record,
+                self._abort_receipt(record, pre_abort_reason),
+                persist_store,
             )
-            worker = threading.Thread(
-                target=self._worker_main,
-                args=(record, handler, arguments, context),
-                name="tools-runtime-call",
-                daemon=True,
-            )
-            try:
-                worker.start()
-            except BaseException:
-                record.worker_done = True
-                record.handler_failed = True
-                self._cond.notify_all()
 
+        outcome_receipt: ToolReceipt | None = None
         abort_reason: str | None = None
         with self._cond:
             while True:
                 if record.worker_done:
                     if record.abort_reason is None:
-                        receipt = self._result_receipt_locked(record)
-                        self._finish_locked(record, receipt)
-                        return self._clone_receipt(receipt)
+                        outcome_receipt = self._result_receipt_locked(record)
+                        break
                     abort_reason = record.abort_reason
                     break
                 if record.abort_reason is not None:
@@ -562,6 +816,8 @@ class ToolRuntime:
                     continue
                 self._cond.wait(min(remaining, _MAX_TIMEOUT_S))
 
+        if outcome_receipt is not None:
+            return self._complete_owned(record, outcome_receipt, persist_store)
         assert abort_reason is not None
         record.token.cancel(abort_reason)
         with self._cond:
@@ -569,9 +825,47 @@ class ToolRuntime:
                 self._wait_for_locked(
                     lambda: record.worker_done, self._cleanup_grace_s
                 )
-            receipt = self._abort_receipt(record, abort_reason)
-            self._finish_locked(record, receipt)
-            return receipt
+        return self._complete_owned(
+            record,
+            self._abort_receipt(record, abort_reason),
+            persist_store,
+        )
+
+    def _complete_owned(
+        self,
+        record: _RequestRecord,
+        receipt: ToolReceipt,
+        persist_store: SqliteStore | None,
+    ) -> ToolReceipt:
+        final_receipt = receipt
+        if persist_store is not None:
+            assert record.store_fingerprint is not None
+            try:
+                persist_store.finish_terminal(
+                    record.request_id,
+                    record.tool_id,
+                    record.store_fingerprint,
+                    receipt.code,
+                )
+            except StoreError:
+                final_receipt = _tool_receipt(
+                    record.request_id, record.tool_id, "TERMINAL_WRITE_FAILED"
+                )
+            except Exception:
+                final_receipt = _tool_receipt(
+                    record.request_id, record.tool_id, "TERMINAL_WRITE_FAILED"
+                )
+        with self._cond:
+            self._finish_locked(record, final_receipt)
+        return self._clone_receipt(final_receipt)
+
+    @staticmethod
+    def _storage_error_code(error: StoreError) -> str:
+        return (
+            error.code
+            if error.code in ("STORAGE_UNAVAILABLE", "STORE_UNTRUSTED")
+            else "STORAGE_UNAVAILABLE"
+        )
 
     def _worker_main(
         self,
@@ -666,9 +960,81 @@ class ToolRuntime:
             result=result,
         )
 
+    @staticmethod
+    def _query_denied(request_id: str, tool_id: str) -> ReceiptQuery:
+        return ReceiptQuery(
+            request_id,
+            tool_id,
+            "denied",
+            "denied",
+            "PERMISSION_DENIED",
+            _TOOL_CODES["PERMISSION_DENIED"][1],
+            False,
+        )
+
+    @staticmethod
+    def _query_not_found(request_id: str, tool_id: str) -> ReceiptQuery:
+        return ReceiptQuery(
+            request_id,
+            tool_id,
+            "not_found",
+            "not_found",
+            "REQUEST_NOT_FOUND",
+            _NOT_FOUND_QUERY_MESSAGE,
+            False,
+        )
+
+    @staticmethod
+    def _query_unknown(request_id: str, tool_id: str) -> ReceiptQuery:
+        return ReceiptQuery(
+            request_id,
+            tool_id,
+            "unknown",
+            "unknown",
+            "OUTCOME_UNKNOWN",
+            _UNKNOWN_QUERY_MESSAGE,
+            False,
+        )
+
+    @staticmethod
+    def _query_storage_error(
+        request_id: str, tool_id: str, code: str | None = None
+    ) -> ReceiptQuery:
+        if code == "STORE_UNTRUSTED":
+            return ReceiptQuery(
+                request_id,
+                tool_id,
+                "storage_error",
+                "storage_error",
+                "STORE_UNTRUSTED",
+                _STORE_UNTRUSTED_QUERY_MESSAGE,
+                False,
+            )
+        return ReceiptQuery(
+            request_id,
+            tool_id,
+            "storage_error",
+            "storage_error",
+            "STORAGE_UNAVAILABLE",
+            _STORAGE_UNAVAILABLE_QUERY_MESSAGE,
+            False,
+        )
+
     def _finish_locked(self, record: _RequestRecord, receipt: ToolReceipt) -> None:
         record.receipt = receipt
         record.finalized = True
+        plugin = self._plugins.get(record.plugin_id)
+        if plugin is not None:
+            plugin.active.discard(record)
+        self._cond.notify_all()
+
+    def _finish_placeholder_locked(
+        self, record: _RequestRecord, receipt: ToolReceipt
+    ) -> None:
+        record.receipt = receipt
+        record.finalized = True
+        if self._requests.get(record.request_id) is record:
+            del self._requests[record.request_id]
         plugin = self._plugins.get(record.plugin_id)
         if plugin is not None:
             plugin.active.discard(record)
