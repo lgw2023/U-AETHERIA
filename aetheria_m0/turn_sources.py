@@ -192,6 +192,51 @@ class TurnSources:
                 return False
         return True
 
+    def focus(self, line):
+        """Prove the stimulus of a closed reaction before losing an adjunct.
+
+        The text of an indirect report may locate a reaction. It cannot
+        be repeated as a direct quote. By contrast a complete displaced
+        object plus unchanged result can retain its original wording.
+        """
+        from .response_units import reading_object
+        from .wording_review import _REPORT
+        if not line.endswith(('。', '！', '!')) or self.roles.corrected:
+            return
+        parts = list(_clauses(line[:-1]))
+        if not all(parts) or len(parts) < 2:
+            return
+        lead, state, *rest = parts
+        effect = Experience.resolve(state)
+        if not (effect and effect.sensation(state)):
+            return
+        # Don't detach another member of an affect coordination.
+        if any(Experience.resolve(part) or Experience.resolve('我'+part).closed() for part in rest):
+            return
+        unit = reaction_unit(line)
+        literal = unit and 'stimulus' in unit.requires
+        obj = unit.object_text if literal else reading_object(lead)
+        if not obj or obj == lead or not obj.isalpha() or self.roles.current.count(obj) != 1:
+            return
+        links = [s for s in self.sources if s.origin == 'current' and obj in s.text]
+        if len(links) != 1:
+            return
+        source, = links
+        if {'引用', '条件', '更正', '疑问'}.intersection(source.limits):
+            return
+        before, _, after = source.text.rstrip('。！!').partition(obj)
+        if after or not before or event.UNCERTAIN.search(before.removesuffix('说')) or _FRAME.search(before) or event.INTENT.search(before):
+            return
+        if literal:
+            report = _REPORT.search(before)
+            if (report and report.end() == len(before) and before.endswith('说')
+                    and not event.UNSAFE.search(before) and not event.INTENT.search(before)):
+                return unit.text
+        elif (before.endswith('我把') and obj.endswith('了') and not set(obj).intersection('我你他她')
+              and not event.UNCERTAIN.search(obj) and not event.INTENT.search(before)
+              and outside_quotes(lead) == lead and len(parts) > 2):
+            return lead + '，' + state + '。'
+
     def independent(self, text):
         """After rejecting a dependency, require positive evidence for
         the survivor. The ability to parse a prefix is not proof of it."""
@@ -229,3 +274,40 @@ class TurnSources:
         if origins == {'current', 'assistant'}:
             return effect + line[-1]
         return ''
+
+
+def coordinates(text, archive):
+    """A positional reading of admitted messages, also for streaming replies.
+
+    Offsets refer to original Unicode scalars. Never interpolate the words
+    themselves into system instructions. A mention or an ambiguous modifier
+    calls for inspection, not permission to assert a fact.
+    """
+    from .fact_review import _NEG, _MODAL, _QUERY, _REPAIR
+    from .speech import _QUOTES
+    from .progress_event import COUNT, UNCERTAIN
+    items = TurnSources.build(text, archive, negative=_NEG, conditional=_MODAL,
+                              question=_QUERY, repair=_REPAIR)
+    rows = []
+    for source in items.sources:
+        if source.origin == 'assistant':
+            continue
+        marks = []
+        stack = []
+        for i, char in enumerate(source.text):
+            if stack and char == stack[-1]:
+                stack.pop()
+            elif char in _QUOTES:
+                stack.append(_QUOTES[char])
+            elif not stack and char in '我你他她':
+                marks.append([source.offset + i, char])
+        flags = list(source.limits)
+        if COUNT.search(source.text):
+            flags.append('数量')
+        if UNCERTAIN.search(source.text):
+            flags.append('核实阶段')
+        if any(link is source for link, _ in items.roles.occurrences):
+            flags.append('动作对象')
+        if (marks or flags) and not stack:
+            rows.append([source.origin, source.turn, source.offset, flags, marks[:6]])
+    return rows[:6]

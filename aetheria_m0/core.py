@@ -504,6 +504,8 @@ class Core:
                         self.review_operation = op if review else None
                         if adapter is self.text_worker:
                             guidance = review.guidance() if review else {}
+                            from .turn_sources import coordinates
+                            guidance["coordinates"] = coordinates(content, adapter.history)
                             # Reuse the event parser for an initial wish.
                             # Never turn this prompt hint into a memory grant.
                             if (not adapter.history.get("turns") and not adapter.history.get("memory")

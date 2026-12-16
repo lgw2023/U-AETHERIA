@@ -405,6 +405,19 @@ class Proactive:
         tail = re.split(r'[。！!？?\n]', outside_quotes(text).rstrip("。！! \t\r\n"))[-1]
         if _NO_REPLY.fullmatch("".join(tail.split())):
             return "silent"
+        # The final act can be independent of another request in the
+        # same sentence. A reported instruction is not addressed to us.
+        from .response_units import _clauses
+        from .meaning import _FRAME
+        from .progress_event import UNCERTAIN
+        from .wording_review import _REPORT
+        parts = list(_clauses("".join(tail.split())))
+        if len(parts) > 1 and _NO_REPLY.fullmatch(parts[-1]):
+            context = ''.join(parts[:-1])
+            if (context and '…' not in context and not set(context).intersection('他她：:')
+                    and not any(check.search(context) for check in (_FRAME, UNCERTAIN, _REPORT))
+                    and not context.endswith(('说', '问', '写', '翻译'))):
+                return "silent"
         if len(text) > 64:
             return None
         text = "".join(text.split())

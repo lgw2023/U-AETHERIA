@@ -132,6 +132,13 @@ class Experience:
             rest = _remove_one(rest[2:], degree)
         return cls(inner, '你' if other else '', rest)
 
+    def sensation(self, clause):
+        # A graded inner state can have a bare sensation root. Require
+        # the degree operator on that root, not on an omitted complement.
+        return self.inner and (self.closed() or (
+            not self.beneficiary and len(self.predicate) == 1 and self.predicate in _INNER
+            and clause[:-1].endswith(('有点', '有些', '很', '挺', '真'))))
+
     def closed(self):
         state = self.predicate
         if not state or set(state).intersection('我你他她'):

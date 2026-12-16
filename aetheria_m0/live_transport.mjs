@@ -286,6 +286,23 @@ function adjudicate(archive, targets, structured, reference) {
     + '以上判断只在心里做。像朋友聊天，短短一两句就停，别编号、复述或谈核对过程。没错就不自评，不揣测自己当时的内心。除非索要原话，不用引号。'
 }
 
+function sourceNotes(rows) {
+  if (!Array.isArray(rows)) return ''
+  const allowed = new Set(['疑问', '条件', '否定', '意向', '涉及他人', '变化', '更正', '引用', '数量', '核实阶段', '动作对象'])
+  const point = v => Number.isSafeInteger(v) && v >= 0 && v < 10000
+  const notes = []
+  for (const row of rows.slice(0, 6)) {
+    if (!Array.isArray(row)) continue
+    const [role, i, start, flags, marks] = row
+    const loc = role === 'current' ? '本轮' : point(i) && ['memory', 'user'].includes(role) ? role + i : ''
+    if (!loc || !point(start) || !Array.isArray(flags) || !Array.isArray(marks)) continue
+    const refs = marks.slice(0, 6).flatMap(m => Array.isArray(m) && point(m[0]) && ['我', '你', '他', '她'].includes(m[1])
+      ? [m[0] + m[1]] : [])
+    notes.push(loc + start + ' ' + [...refs, ...flags.filter(x => allowed.has(x)).slice(0, 5)].join(' '))
+  }
+  return notes.length ? '核对线索（原文从0起，可能有歧义）' + notes.join('；') + '。' : ''
+}
+
 export function conversationInstructions(archive, text = '', structured = false, guidance = null) {
   // All recall projections are partial. Never signal the presence of
   // another version, an excluded source or the cause of its absence.
@@ -299,7 +316,10 @@ export function conversationInstructions(archive, text = '', structured = false,
   const chronology = structured && archive.turns.length
     ? '时长和次数只属于各自的动作与当事人，不能移给同场的另一件东西或另一个人。没亲自看过就直说，别把不知道说成从没提过。'
     : ''
-  const prompt = identity + provenance + chronology + instructions(archive, text, structured, guidance)
+  const alignment = structured && guidance?.coordinates
+    ? sourceNotes(guidance.coordinates) + '先理清谁的故事。用户话里的我和我的家人，答话时是你和你的家人；引语另认说话人。称呼不明沿用原称，不猜性别。对准上句问的对象，已回答就接着聊。分清每件事的时间与钟点、谁给谁、多少、范围、前提、想做和做成，问话或感慨也别偷换。喜欢和质疑可同时回应。'
+    : ''
+  const prompt = identity + provenance + chronology + alignment + instructions(archive, text, structured, guidance)
     + (guidance?.intentOnly ? '此处只有想去的理由。回应这份愿望，勿假定成行、追问现场或排除并存的动机。' : '')
     + (archive.memory?.length
       ? '逐项回答。能确定的保留原有时态。缺依据的部分只说自己不清楚，绝不判断对方有没有讲过，也别解释缺失原因。' : '')
@@ -451,8 +471,8 @@ function instructions(archive, text, structured, guidance) {
       return chat + evidence
         + (notes.length ? '本轮按引号外句末分句，有些地方要留意（线索可能不准，回原文核实）' + notes.join('；') + '。' : '')
         + '读这一条时先放下上轮的故事。对方现在最想让你听见什么？有时是玩笑里忽然露出的真事，有时是想听你自己。顺着这一刻回应。'
-        + '只输出 JSON {"voice":"","continuation":""}。voice 放一句能独立说完的心里话。从我出发，直接说自己的感受、喜欢什么、想问什么或不同意见，别分析对方。想让人知道是被哪里打动，可以在意原话里的一个细节。不要写成一段评论。'
-        + '若想说为什么，可以放进 continuation，也可以留空。理由从自己看重的东西里找，别替人解释心情。每个意思说完用句末标点。别替对方续写。'
+        + '只输出 JSON {"voice":"","continuation":""}。voice 只放你脱口而出的第一句。先让人听见你自己。可以只说我此刻的反应，用句号收住，不加前情、解释或转折。也可以直接问你真正在意的事。'
+        + '具体在意什么、为什么这么选，或想跟对方说的话，留给 continuation。把它写成独立的一句话，也可以留空。别替人解释心情。每个意思说完用句末标点。别替对方续写。'
         + '心里核对每个前提，连问句里的也算。谁做、给谁、何时、多少、是否只在某种条件下、做到哪一步、谁说的？删掉所有猜测后再开口。'
     }
     return chat + evidence

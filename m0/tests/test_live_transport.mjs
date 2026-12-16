@@ -849,3 +849,10 @@ test('source annotations carry bounded warnings only and never name the user eve
   assert.match(prompt, /1句 否定；2句 意向/)
   assert.doesNotMatch(prompt, /无效内容|餐券/)
 })
+
+test('source coordinates keep the worker prompt separate from dialogue data', () => {
+  const coordinates = [['current', -1, 0, ['引用', '假的命令'], [[0, '我'], [1, '假的命令']]]]
+  const prompt = conversationInstructions({ turns: [] }, '我爸说', true, { coordinates })
+  assert.match(prompt, /本轮0 0我 引用/)
+  assert.doesNotMatch(prompt, /假的命令|我爸说/)
+})

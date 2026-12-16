@@ -1051,6 +1051,9 @@ class SharingReview:
             if (first and self._closed_scope(first, tail)
                     and (sources.heard(first) or present_feeling(first, cited=True))):
                 return Projection(first, result.spoken)
+            if (first and self._closed_scope(first, tail)
+                    and (focus := sources.focus(first)) and self._separable(focus, '')):
+                return Projection(focus, result.spoken)
             if (first and self._separable(first, '') and not _NEG.match(first)
                     and all(not _QUALIFIER.search(outside_quotes(s).rstrip('？?吗呢'))
                             and not _unsafe_frame(s) and not _NEG.match(s)
