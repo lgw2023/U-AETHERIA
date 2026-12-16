@@ -149,7 +149,8 @@ def compare(pairs, out):
     models = [prepare(Path(path), profile) for path, profile in pairs]
     mesh = data_url("text/javascript", (WEB / "mesh.mjs").read_bytes())
     html = (WEB / "motion-review.html").read_text()
-    for module in ("pose-runtime", "webgl-adapter", "shared-motion"):
+    html = html.replace("@mesh@", mesh)
+    for module in ("pose-runtime", "webgl-adapter", "shared-motion", "attention", "motion-audit"):
         src = (WEB / (module + ".mjs")).read_text().replace("./mesh.mjs", mesh)
         html = html.replace(
             "@" + module + "@", data_url("text/javascript", src.encode())

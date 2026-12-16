@@ -33,9 +33,31 @@ button:hover{filter:brightness(.93)}button:disabled{opacity:.5}
 footer{justify-content:space-between;line-height:1.6;letter-spacing:0}
 #message{color:#90471a}
 @media(max-width:620px){header small,footer small{display:none}nav{gap:8px}.row{position:sticky;bottom:5px;gap:7px;padding:9px}output{font-size:11px}#play{min-width:56px}button{padding:8px}}
+
+:root{background:#f9f7f0;color:#243e47;--green:#16635c}
+header{height:54px}nav{margin:15px 0}
+h1{font-family:'Songti SC',serif;letter-spacing:.05em}
+.result:not(:empty){font-size:13px;padding:9px 14px;color:#145f54;background:#e6f0e8;overflow-wrap:anywhere}
+.result.warn:not(:empty){background:#fff0de;color:#894619}
+article{border-radius:8px}h2{padding:10px 15px}
+.stage{position:relative;padding:0;background:radial-gradient(#90b7b34d .85px,transparent 1px) 0 0/22px 22px,linear-gradient(#d4e8e7,#f2f1e4)}
+article:nth-child(even) .stage{background-color:#f6e7ca;background-image:radial-gradient(#c7a26e44 .85px,transparent 1px),linear-gradient(#f5e6ce,#f3f0e5)}
+canvas{cursor:crosshair;height:clamp(230px,49vh,575px)}
+.marker{position:absolute;pointer-events:none;transform:translate(-50%,-50%);font:32px Georgia;color:#c87f2e;text-shadow:0 0 4px #fff}
+.channel output{margin-left:auto;font-size:12px;color:#14685f}
+.channels{padding:12px 14px;gap:9px 20px}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.tools button{background:#e0ebe6;border-radius:5px;font-weight:500}
+#event{margin-left:auto;color:var(--green);font-weight:600}
+.row{margin:12px 0;border-radius:7px}#message:empty{display:none}
+@media(max-width:760px){.tools{font-size:12px}#event{margin-left:0}header{height:42px}.row{z-index:1}h2{font-size:12px}}
 </style>
-<header><b>Avatar Studio　<span style="color:#11665c">∿</span></b><small>R　/　MOTION REVIEW</small></header>
-<nav><h1>Q 版动作对照</h1><label><input type="checkbox" id="research" disabled>包含实验参数</label></nav>
+<header><b>Avatar Studio　<span style="color:#11665c">∿</span></b><small>R　/　INTERACTION</small></header>
+<nav><h1>Q 版互动对照</h1><label><input type="checkbox" id="research" disabled>包含实验参数</label></nav>
+<div class="tools">
+<button id="left" disabled>← 看左边</button><button id="tap" disabled>轻触</button><button id="right" disabled>看右边 →</button><button id="audit" disabled>检查组合</button>
+<span>点击画面引导视线，点到角色触发轻触。可连续改点。</span>
+<span id="event" role="status">等待点选</span></div>
 <main id="panels"></main>
 <div class="row">
   <button id="play" disabled>播放</button>
@@ -51,10 +73,15 @@ import {PoseEvaluator} from '@pose-runtime@';
 import {WebGLPoseRenderer} from '@webgl-adapter@';
 import {idle, targets, duration, controls} from '@shared-motion@';
 
+import {audit} from '@motion-audit@';
+import {meshGuard} from '@mesh@';
+import {Attention,pick} from '@attention@';
 const $ = id => document.getElementById(id);
 const names = {head:'歪头', breath:'呼吸', gaze:'注视', blink:'眨眼'};
 const sessions = [];
-let time = 0, start = 0, tick = null;
+let time = 0, tick = null, last = 0, playing = false, paused = false;
+const attention = new Attention();
+let signal = idle(0);
 const add = (parent, tag, text, style='') => {
   const el = document.createElement(tag);
   el.className = style;
@@ -65,7 +92,8 @@ const add = (parent, tag, text, style='') => {
 function stop() {
   cancelAnimationFrame(tick);
   tick = null;
-  $('play').textContent = '播放';
+  paused = playing || attention.active;
+  $('play').textContent = paused ? '继续' : '播放';
 }
 function release() {
   stop();
@@ -84,10 +112,21 @@ async function mount(m) {
   add(title, 'small', m.geometry.parts.length+' 层');
   const canvas = add(add(panel,'div','','stage'),'canvas','');
   canvas.setAttribute('aria-label',m.id);
+  const marker=add(canvas.parentNode,'span','✦','marker');
+  marker.hidden=true;
+  canvas.onclick = e => {
+    if (!$('reset').disabled) {
+      const rect=canvas.getBoundingClientRect();
+      const hit=pick(rect,canvas.width,canvas.height,e.clientX,e.clientY,renderer.read());
+      interact(hit.x,hit.touch,hit.y);
+    }
+  };
+  const meters={};
   const list = add(panel,'div','','channels');
   for (const k of controls) {
     const row = add(list,'div','','channel');
     add(row,'span',names[k]);
+    meters[k]=add(row,'output','—');
     const b = m.bindings[k];
     if (!b) {add(row,'span','未绑定','state');continue}
     const [lo,hi] = b.checked;
@@ -97,44 +136,108 @@ async function mount(m) {
     badge.title = b.parameter+' · 已检范围 ['+b.checked.join(', ')+']';
   }
   const renderer = new WebGLPoseRenderer(canvas,{sharedCoverage:m.sharedCoverage});
-  sessions.push({renderer,evaluator:new PoseEvaluator(m.recipe,m.geometry),bindings:m.bindings});
+  const result=add(panel,'div','','result');
+  sessions.push({result,marker,meters,renderer,evaluator:new PoseEvaluator(m.recipe,m.geometry),bindings:m.bindings});
   await renderer.load(m.recipe.canvas.size,m.geometry.parts,p=>({key:p.id,url:m.textures[p.id]}));
 }
-function seek(t) {
-  time = t;
-  const controlsIn = idle(t), research = $('research').checked;
-  for (const {bindings,renderer,evaluator} of sessions) {
-    const values = targets(bindings,controlsIn,{research});
-    renderer.draw(evaluator.evaluate(values,t));
+function draw() {
+  const research = $('research').checked;
+  for (const s of sessions) {
+    const {bindings,renderer,evaluator,meters,marker} = s;
+    const values = targets(bindings,signal,{research});
+    const frame = evaluator.evaluate(values,time);
+    renderer.draw(frame);
+    s.values=values;
+    for (const [k,b] of Object.entries(bindings))
+      meters[k].textContent=(values[b.parameter]??0).toFixed(2);
+    marker.hidden=!attention.active;
+    if (attention.active) {
+      const c=renderer.canvas, scale=Math.min(c.clientWidth/c.width,c.clientHeight/c.height);
+      marker.style.left=(c.clientWidth+attention.x*scale*c.width)/2+'px';
+      marker.style.top=(c.clientHeight/2+(attention.y-.5)*scale*c.height)+'px';
+      marker.style.opacity=1-Math.min(1,attention.age/.72);
+    }
   }
-  $('time').value = t;
-  $('clock').textContent = t.toFixed(2)+' / '+duration+' s';
-  $('hint').textContent = research ? '实验预览已开启。未绑定的部位保持中性。' :
-    '仅播放通过连续检查的参数范围。实验与未绑定项保持中性。';
+  const event=attention.touch?'轻触':'注视';
+  $('event').textContent=attention.active ?
+    (attention.age>1.08?'恢复中':event+(attention.x<-.05?' · 左':attention.x>.05?' · 右':' · 中')) :
+    playing?'待机循环':'等待点选';
+  $('time').value=time;
+  $('clock').textContent=time.toFixed(2)+' / '+duration+' s';
+  $('hint').textContent=research?'实验预览 · 未绑定项保持中性，数值为模型参数。':
+    '仅使用已检范围。实验项保持中性，勾选「包含实验参数」可查看试验效果。';
+}
+function seek(t) {
+  playing=false;
+  attention.active=false;
+  stop();
+  time=t;
+  signal=idle(time);
+  draw();
+}
+function advance(dt) {
+  if (playing) time=(time+dt)%duration;
+  signal=attention.advance(dt,idle(time));
+  draw();
 }
 function animate(now) {
+  tick=null;
   try {
-    seek(Math.max(0,now-start)/1000%duration);
-    tick=requestAnimationFrame(animate);
+    advance(Math.max(0,now-last)/1000);
+    last=now;
+    if (playing || attention.active) tick=requestAnimationFrame(animate);
+    else stop();
+  } catch(error) { fail(error) }
+}
+function run() {
+  paused=false;
+  $('play').textContent='暂停';
+  last=performance.now();
+  if (tick===null) tick=requestAnimationFrame(animate);
+}
+function interact(x,touch,y=.34) {
+  try {
+    attention.point(x,touch,signal);
+    attention.y=y;
+    draw();
+    if (!paused && tick===null) run();
   } catch(error) { fail(error) }
 }
 try {
   for (const m of JSON.parse($('models').textContent)) await mount(m);
+  $('models').remove();
   seek(0);
   for (const el of document.querySelectorAll('button,input')) el.disabled = false;
   $('play').onclick = () => {
-    if (tick !== null) return stop();
-    start=performance.now()-time*1000;
-    $('play').textContent='暂停';
-    tick=requestAnimationFrame(animate);
+    if (tick!==null) return stop();
+    if (!paused) playing=true;
+    run();
   };
-  const scrub = t => {stop();try {seek(t)} catch(error) {fail(error)}};
-  $('time').oninput = () => scrub($('time').valueAsNumber);
-  $('reset').onclick = () => scrub(0);
-  $('research').onchange = () => scrub(time);
+  $('left').onclick=()=>interact(-.9,false);
+  $('right').onclick=()=>interact(.9,false);
+  $('tap').onclick=()=>interact(.38,true);
+  const scrub=t=>{try {seek(t)} catch(error) {fail(error)}};
+  $('time').oninput=()=>scrub($('time').valueAsNumber);
+  $('reset').onclick=()=>scrub(0);
+  $('research').onchange=()=>{
+    for (const s of sessions) { s.result.textContent=''; s.report=null }
+    scrub(time);
+  };
+  $('audit').onclick=()=>{
+    for (const s of sessions) {
+      const r=s.report=audit(s,$('research').checked,targets,meshGuard);
+      s.result.classList.toggle('warn',Boolean(r.failures));
+      const shared=r.sharedPairs?' · 共点 '+r.sharedPairs+' 对，最大偏差 '+r.maxGap.toFixed(4)+' px':'';
+      s.result.textContent=r.failures?
+        r.failures+' / '+r.samples+' 组异常 · 首例 '+JSON.stringify(r.first.values)+' · '+r.first.reason :
+        (r.samples===1?'仅中性姿态':r.samples+' 组端点')+' · 网格未见翻折'+shared;
+    }
+  };
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
   window.addEventListener('pagehide',release,{once:true});
-  if (location.hash==='#test') window.probe={sessions,seek,release};
+  if (location.hash==='#test') window.probe={sessions,seek,release,advance,attention,
+    point(x,touch,y=.34){attention.point(x,touch,signal);attention.y=y;draw()},
+    get signal(){return signal},get time(){return time}};
 } catch(error) { fail(error) }
 </script>
 </html>
