@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {audit} from '../web/motion-audit.mjs';
+import {audit,coverageLoss} from '../web/motion-audit.mjs';
 import {targets} from '../web/shared-motion.mjs';
 import {meshGuard} from '../web/mesh.mjs';
 import {PoseEvaluator} from '../web/pose-runtime.mjs';
@@ -36,4 +36,16 @@ test('only shared partitions must keep coincident vertices together',()=>{
   assert.equal(r.failures,3);
   assert.equal(r.maxGap,.2);
   assert.equal(r.sharedPairs,4);
+});
+
+test('blink coverage distinguishes a silhouette change from an interior hole',()=>{
+  const rgba=new Uint8Array(9*9*4).fill(255),moved=rgba.slice();
+  const at=(x,y)=>4*(9*y+x)+3;
+  moved[at(0,4)]=0;
+  assert.deepEqual(coverageLoss(rgba,moved,9,9),{lost:1,interior:0});
+  moved[at(4,4)]=127;
+  assert.deepEqual(coverageLoss(rgba,moved,9,9),{lost:2,interior:1});
+  rgba[at(3,3)]=200;
+  assert.equal(coverageLoss(rgba,moved,9,9).interior,0);
+  assert.throws(()=>coverageLoss(rgba,moved,10,9));
 });

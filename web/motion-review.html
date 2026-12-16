@@ -73,7 +73,7 @@ import {PoseEvaluator} from '@pose-runtime@';
 import {WebGLPoseRenderer} from '@webgl-adapter@';
 import {idle, targets, duration, controls} from '@shared-motion@';
 
-import {audit} from '@motion-audit@';
+import {audit,blinkCoverage} from '@motion-audit@';
 import {meshGuard} from '@mesh@';
 import {Attention,pick} from '@attention@';
 const $ = id => document.getElementById(id);
@@ -121,7 +121,7 @@ async function mount(m) {
       interact(hit.x,hit.touch,hit.y);
     }
   };
-  const meters={};
+  const meters={},badges={};
   const list = add(panel,'div','','channels');
   for (const k of controls) {
     const row = add(list,'div','','channel');
@@ -133,12 +133,24 @@ async function mount(m) {
     const partial = lo !== b.limits[0] || hi !== b.limits[1];
     const state = !lo && !hi ? '实验' : partial ? '部分范围' : '通过';
     const badge = add(row,'span',state,'state '+(state==='通过'?'checked':'probe'));
+    badges[k]=badge;
     badge.title = b.parameter+' · 已检范围 ['+b.checked.join(', ')+']';
   }
   const renderer = new WebGLPoseRenderer(canvas,{sharedCoverage:m.sharedCoverage});
   const result=add(panel,'div','','result');
-  sessions.push({result,marker,meters,renderer,evaluator:new PoseEvaluator(m.recipe,m.geometry),bindings:m.bindings});
+  const session={result,marker,meters,renderer,evaluator:new PoseEvaluator(m.recipe,m.geometry),bindings:{...m.bindings}};
+  sessions.push(session);
   await renderer.load(m.recipe.canvas.size,m.geometry.parts,p=>({key:p.id,url:m.textures[p.id]}));
+  const coverage=session.coverage=blinkCoverage(session,targets);
+  if (coverage?.blocked) {
+    delete session.bindings.blink;
+    badges.blink.textContent='已停用';
+    badges.blink.className='state probe';
+    const count=Math.max(0,...coverage.samples.map(p=>p.interior));
+    const warning=coverage.error?'眨眼求值失败':'眨眼时内部失去遮挡，最多 '+count+' 像素';
+    badges.blink.title=warning;
+    add(panel,'div',warning+' · 本次保持睁眼','result warn');
+  }
 }
 function draw() {
   const research = $('research').checked;

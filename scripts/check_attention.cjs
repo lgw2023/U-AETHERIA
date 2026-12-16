@@ -24,7 +24,7 @@ async function verify(browser,file){
         let y=0;
         while(y<pixels.length/4&&pixels[y*4+3]<128)y++;
         if(y===pixels.length/4)throw Error('invisible neutral');
-        return {id:s.renderer.canvas.getAttribute('aria-label'),audit:s.report,
+        return {id:s.renderer.canvas.getAttribute('aria-label'),audit:s.report,coverage:s.coverage,
           active:false,changed:0,bottomRow:Math.floor(y/w),bottomChanges:0};
       });
       const impulses=new Map([[0,[.93,false]],[28,[-.8,true]],[33,[.46,true]],
@@ -37,6 +37,7 @@ async function verify(browser,file){
         previous=probe.signal;
         for(const [j,s] of sessions.entries()){
           const m=models[j];
+          if(s.coverage?.blocked && s.bindings.blink)throw Error('Blink was not isolated');
           const key=document.querySelector('#research').checked?'limits':'checked';
           for(const b of Object.values(s.bindings)){
             const v=s.values[b.parameter]??0;
