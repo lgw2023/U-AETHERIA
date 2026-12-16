@@ -21,6 +21,7 @@ TERMINAL_OUTCOME_STATUS: dict[str, str] = {
     "PLUGIN_STOPPED": "cancelled",
 }
 TERMINAL_OUTCOME_CODES = frozenset(TERMINAL_OUTCOME_STATUS)
+_TOOL_EXECUTION_FAILURE_CODES = frozenset({"TOOL_FAILED", "OUTCOME_UNKNOWN"})
 
 
 def valid_identifier(value: Any) -> bool:
@@ -57,6 +58,22 @@ class ToolCancelled(Exception):
     def __init__(self, reason: str = "cancelled") -> None:
         super().__init__("tool execution cancelled")
         self.reason = reason
+
+
+class ToolExecutionError(Exception):
+    """Fixed handler failure signal without raw logs, details or arguments."""
+
+    allowed_codes = _TOOL_EXECUTION_FAILURE_CODES
+
+    def __init__(self, code: str = "TOOL_FAILED") -> None:
+        if type(code) is not str or code not in _TOOL_EXECUTION_FAILURE_CODES:
+            raise ValueError("unsupported tool execution error code")
+        super().__init__(code)
+        self._code = code
+
+    @property
+    def code(self) -> str:
+        return self._code
 
 
 class CancellationToken:

@@ -20,6 +20,7 @@ from .models import (
     ReceiptQuery,
     TERMINAL_OUTCOME_STATUS,
     ToolContext,
+    ToolExecutionError,
     ToolHandler,
     ToolReceipt,
     ToolRequest,
@@ -39,6 +40,7 @@ from .schema import (
 from .store import SqliteStore, StoreError
 
 _MAX_TIMEOUT_S = float(threading.TIMEOUT_MAX)
+_HANDLER_FAILURE_CODES = frozenset({"TOOL_FAILED", "OUTCOME_UNKNOWN"})
 _SUMMARY_MESSAGE = "Persisted terminal summary; result body is not stored."
 _RECLAIMED_SUMMARY_MESSAGE = (
     "Terminal summary after result reclamation; result body is not stored."
@@ -108,6 +110,18 @@ _TOOL_CODES: dict[str, tuple[str, str]] = {
         "Receipt storage data is untrusted; tool was not executed.",
     ),
 }
+
+
+def _safe_handler_failure_code(exc: BaseException) -> str:
+    """Never trust mutable/subclass-overridable error attributes at runtime."""
+
+    try:
+        candidate = exc.code
+    except BaseException:
+        return "TOOL_FAILED"
+    if type(candidate) is str and candidate in _HANDLER_FAILURE_CODES:
+        return candidate
+    return "TOOL_FAILED"
 
 _LIFECYCLE_CODES: dict[str, tuple[str, str]] = {
     "PLUGIN_REGISTERED": ("ok", "Plugin registered."),
@@ -369,6 +383,7 @@ class _RequestRecord:
     abort_reason: str | None = None
     worker_done: bool = False
     handler_failed: bool = False
+    handler_failure_code: str | None = None
     handler_result: Any = None
     receipt: ToolReceipt | None = None
     finalized: bool = False
@@ -1309,22 +1324,27 @@ class ToolRuntime:
     ) -> ToolReceipt:
         final_receipt = receipt
         if persist_store is not None:
-            assert record.store_fingerprint is not None
-            try:
-                persist_store.finish_terminal(
-                    record.request_id,
-                    record.tool_id,
-                    record.store_fingerprint,
-                    receipt.code,
-                )
-            except StoreError:
-                final_receipt = _tool_receipt(
-                    record.request_id, record.tool_id, "TERMINAL_WRITE_FAILED"
-                )
-            except Exception:
-                final_receipt = _tool_receipt(
-                    record.request_id, record.tool_id, "TERMINAL_WRITE_FAILED"
-                )
+            if receipt.code == "OUTCOME_UNKNOWN":
+                # Preserve uncertainty: leave the claimed row unknown rather
+                # than persisting a terminal outcome or replaying the handler.
+                final_receipt = receipt
+            else:
+                assert record.store_fingerprint is not None
+                try:
+                    persist_store.finish_terminal(
+                        record.request_id,
+                        record.tool_id,
+                        record.store_fingerprint,
+                        receipt.code,
+                    )
+                except StoreError:
+                    final_receipt = _tool_receipt(
+                        record.request_id, record.tool_id, "TERMINAL_WRITE_FAILED"
+                    )
+                except Exception:
+                    final_receipt = _tool_receipt(
+                        record.request_id, record.tool_id, "TERMINAL_WRITE_FAILED"
+                    )
         with self._cond:
             self._finish_locked(record, final_receipt)
         return self._clone_receipt(final_receipt)
@@ -1345,6 +1365,7 @@ class ToolRuntime:
         context: ToolContext,
     ) -> None:
         failed = False
+        failure_code: str | None = None
         result: Any = None
         skip = False
         try:
@@ -1368,6 +1389,10 @@ class ToolRuntime:
                 try:
                     raw_result = handler(arguments, context)
                     result = snapshot_json_result(raw_result)
+                except ToolExecutionError as exc:
+                    failed = True
+                    failure_code = _safe_handler_failure_code(exc)
+                    result = None
                 except BaseException:
                     failed = True
                     result = None
@@ -1377,6 +1402,7 @@ class ToolRuntime:
                     record.abort_reason = "timeout"
                 record.worker_done = True
                 record.handler_failed = failed
+                record.handler_failure_code = failure_code
                 record.handler_result = (
                     None if record.finalized else result
                 )
@@ -1401,7 +1427,10 @@ class ToolRuntime:
     @staticmethod
     def _result_receipt_locked(record: _RequestRecord) -> ToolReceipt:
         if record.handler_failed:
-            return _tool_receipt(record.request_id, record.tool_id, "TOOL_FAILED")
+            code = record.handler_failure_code
+            if type(code) is not str or code not in _HANDLER_FAILURE_CODES:
+                code = "TOOL_FAILED"
+            return _tool_receipt(record.request_id, record.tool_id, code)
         return _tool_receipt(
             record.request_id,
             record.tool_id,
@@ -1508,6 +1537,7 @@ class ToolRuntime:
         record.receipt = receipt
         record.finalized = True
         record.handler_result = None
+        record.handler_failure_code = None
         record.execution_guard = None
         record.token._clear_callbacks()
         plugin = self._plugins.get(record.plugin_id)
@@ -1521,6 +1551,7 @@ class ToolRuntime:
         record.receipt = receipt
         record.finalized = True
         record.handler_result = None
+        record.handler_failure_code = None
         record.execution_guard = None
         record.token._clear_callbacks()
         if record.worker_exited is not None:
@@ -1570,6 +1601,7 @@ class ToolRuntime:
         record.compacted = True
         record.compaction_pending = False
         record.handler_result = None
+        record.handler_failure_code = None
         receipt = record.receipt
         if receipt.status in ("ok", "failed", "timeout", "cancelled"):
             record.receipt = ToolReceipt(

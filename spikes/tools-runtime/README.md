@@ -1,6 +1,6 @@
 # tools-runtime 执行机制尖刺
 
-独立、零外部依赖的 Python 标准库实现，全部文件位于 `spikes/tools-runtime/`。只负责执行机制：工具注册、权限声明、严格参数校验、同步/异步调用回执、超时/取消、幂等去重、插件生命周期、声明式 Manifest 受控加载、宿主可选的异步任务授权与资源治理，以及显式启用的本地 SQLite 持久占用与只读回执查询；另提供 T 系列实验性的进程内版本化 JSON 接口适配器与只读工具目录。不决定何时或是否使用工具，也不接入现有产品。默认 `ToolRuntime()` 仍是纯内存实现，不触碰磁盘。
+独立、零外部依赖的 Python 标准库实现，全部文件位于 `spikes/tools-runtime/`。只负责执行机制：工具注册、权限声明、严格参数校验、同步/异步调用回执、超时/取消、幂等去重、插件生命周期、声明式 Manifest 受控加载、宿主可选的异步任务授权与资源治理、显式启用的本地 SQLite 持久占用与只读回执查询，以及可选的受信本地 Python 插件独立子进程执行后端（进程级故障隔离与强制终止）；另提供 T 系列实验性的进程内版本化 JSON 接口适配器与只读工具目录。不决定何时或是否使用工具，也不接入现有产品。默认 `ToolRuntime()` 仍是纯内存实现，不触碰磁盘；子进程后端仅在宿主显式创建 `ProcessExecutor` 并绑定 handler 时启用。
 
 ## 运行与测试
 
@@ -12,7 +12,21 @@ PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/durable_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/interface_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/p0_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/p1_example.py
+PYTHONDONTWRITEBYTECODE=1 python3 spikes/tools-runtime/p2_example.py
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/tests -v
+```
+
+双 Python 与 `ResourceWarning` 严格复验（本机 Python 3.12/3.15，临时目录隔离）：
+
+```bash
+for PY in python3.12 python3.15; do
+  for EXAMPLE in example durable_example interface_example p0_example p1_example p2_example; do
+    PYTHONDONTWRITEBYTECODE=1 "$PY" -W error::ResourceWarning \
+      "spikes/tools-runtime/${EXAMPLE}.py" || exit 1
+  done
+  PYTHONDONTWRITEBYTECODE=1 "$PY" -W error::ResourceWarning \
+    -m unittest discover -s spikes/tools-runtime/tests || exit 1
+done
 ```
 
 - `example.py`：纯内存完整生命周期与调用示例。
@@ -20,7 +34,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/t
 - `interface_example.py`：纯内存 JSON 接口演示，串起目录发现、调用、重复、查询、撤权、伪造授权拒绝与停用；不涉及磁盘、网络或真实副作用。
 - `p0_example.py`：纯内存串联 Manifest 声明加载/拒绝/启动、异步提交/排队/队满/取消/查询/重复/撤权/关闭、插件停用与卸载；不涉及磁盘、网络或真实副作用。
 - `p1_example.py`：纯内存串联可撤销/过期任务授权、同名不同授权隔离、自动终态正文回收、撤权后拒绝访问、容量上限拒绝与主动回收；不涉及磁盘、网络或真实副作用。
-- 测试共 90 项：原有 67 项保持通过；新增 11 项任务授权（授权校验/隔离、撤销/到期、等待返回、排队容量释放、SQLite 认领期间拦截、阻塞取消回调占槽、错工具、回收后绑定、自动监控过期、跨管理器/直调缓存隔离）与 12 项资源治理（构造校验/计数、自动终态历史回收、等待者完整回执、主动回收与活动/清理/等待者保护、容量拒绝、SQLite 历史保留与 Unknown、失败/超时回收不重放、定长指纹与敏感参数/引用清理、所有者绑定运行时回收、关闭后管理器 GC、治理并发与统计收敛、真实并发直调等待者与延期自动压缩）。测试和示例只使用 `tempfile.TemporaryDirectory()`、合成计数与无害内存数据，不访问网络、私有数据或真实桌面。已在本机 Python 3.12 与 3.15 运行；其他版本/平台未验证。
+- `p2_example.py`：使用本机受信示例插件 `process_example_plugin.py`，在独立子进程中串联正常调用/重复不重放、超时后 SIGTERM→SIGKILL 强杀忽略信号子进程与槽位恢复、异步取消、崩溃后 `unknown` 不重放、失败脱敏、最终统计与可重复关闭；不写磁盘、不访问网络、不产生真实外部副作用。
+- 测试共 108 项：原 90 项保持通过；新增 18 项真实合成子进程后端回归（正常同步/JSON/隔离环境与 FD/PID 回收、并发上限拒绝零执行与槽位恢复、输入上限拒绝零执行、输出/标准错误上限强杀与脱敏、协议错误/异常退出/崩溃不重放与不泄露、SQLite 崩溃重试仅执行一次并保持 Unknown、超时/显式取消忽略信号强杀与回收、异步成功/取消/超时/关闭强停、任务授权撤销/到期强停、插件停用/卸载强停运行与排队任务、执行器有界关闭超时/重复关闭/回收后才放槽、Manifest 绑定/白名单校验/启动与 spawn 失败；以及唤醒管道部分初始化失败无 FD 泄漏、selector 创建/注册/select 异常真实子进程回收与槽位复用、超过管道容量的大输入和暂时 I/O 故障成功、永久标准输入/输出/错误 I/O 故障保持 Unknown/claimed/不重放、startup_error 提前退出遇到 stdin 断管仍按 TOOL_FAILED 约定、`ToolExecutionError` 不可变与伪造/异常子类边界）。测试和示例只使用 `tempfile.TemporaryDirectory()`、合成计数与无害内存数据，不访问网络、私有数据或真实桌面。已在本机 Python 3.12 与 3.15 运行；其他版本/平台未验证。
 
 ## 文件
 
@@ -32,7 +47,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/t
 - `tools_runtime/manifest.py`：版本化 Manifest 严格校验、宿主白名单绑定与受控注册。
 - `tools_runtime/store.py`：显式 SQLite 存储后端、schema/行校验与错误分类。
 - `tools_runtime/interface.py`：只读目录、严格 JSON 解析与版本化进程内接口适配器。
-- `example.py` / `durable_example.py` / `interface_example.py` / `p0_example.py` / `p1_example.py`：内存示例 / 本地恢复示例 / JSON 接口示例 / Manifest+异步综合示例 / 任务授权与资源治理示例。
+- `tools_runtime/process_backend.py`：可选进程执行后端（宿主白名单绑定、并发槽、大小限制、非阻塞管道读取、SIGTERM→SIGKILL 升级、同步 `wait` 回收、统计、可重复关闭与取消控制）。
+- `tools_runtime/process_worker.py`：固定子进程引导脚本（`-I -B`、严格单行 JSON 协议、受信插件模块加载、固定通用错误回包、无原始堆栈/日志输出）。
+- `example.py` / `durable_example.py` / `interface_example.py` / `p0_example.py` / `p1_example.py` / `p2_example.py`：内存示例 / 本地恢复示例 / JSON 接口示例 / Manifest+异步综合示例 / 任务授权与资源治理示例 / 进程后端示例；`process_example_plugin.py` 为 `p2_example.py` 的无害受信本地插件。
 - `tests/test_tools_runtime.py`：原 25 项内存与并发回归。
 - `tests/test_durable_*.py`、`tests/durable_child.py`、`tests/durable_test_support.py`：持久化、查询、故障、路径/编码回归与真实子进程测试。
 - `tests/test_interface_*.py`：目录快照、权限/生命周期过滤、严格解析拒绝与适配器语义测试。
@@ -40,6 +57,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s spikes/tools-runtime/t
 - `tests/test_async_grants.py`：任务授权校验与隔离、撤销/到期、等待/取消/重复拒绝、SQLite 认领阻断、阻塞回调、自动监控与错工具回归。
 - `tests/test_async_resources.py`：自动/主动回收、活动/清理/等待者保护、容量拒绝、运行时缓存压缩、SQLite 历史与 Unknown 保留、失败/超时不重放回归。
 - `tests/test_manifest.py`：Manifest 严格解析、绑定不匹配、注入拒绝、原子注册冲突与生命周期测试。
+- `tests/test_process_backend.py`、`tests/process_synthetic_plugin.py`：真实合成子进程后端正常/并发/限制/故障注入（selector 创建/注册/select、管道暂时/永久 I/O、唤醒管道部分初始化、异常子类）/取消超时/撤权到期/启停/关闭/SQLite 不重放/资源回收回归与受信合成插件。
 
 ## 接入接口
 
@@ -109,6 +127,8 @@ runtime = ToolRuntime(store=SqliteStore("/path/to/dedicated-tools.sqlite3"))
 
 成功 `result` 限定为 JSON 数据：`None`、`bool`、`int`、有限 `float`、`str`、`list`，以及键全为字符串的 `dict`。处理函数返回时立即校验并生成独立快照；每次回执（包括首次调用、并发重复和缓存重放）都重新深拷贝该快照，处理函数继续持有原对象或任一调用方修改自己的 `result` 都不会影响缓存与其他回执。不支持的结果（元组、集合、非字符串键、NaN/Infinity、自定义对象、循环引用等）按 `TOOL_FAILED` 稳定失败并缓存，重试同一 `request_id` 不会再次执行处理函数。
 
+受信 handler/后端可抛出 `ToolExecutionError("TOOL_FAILED")` 或 `ToolExecutionError("OUTCOME_UNKNOWN")`（仅允许这两个内置固定字符串码，不携带原始详情）选择固定失败或不确定回执；`code` 是只读属性，构造时拒绝其他值/类型。运行时边界不信任可变/子类覆盖属性：仅接纳 `type(code) is str` 且属于上述固定码的值，其余（`"OK"`、非法码、属性读取抛异常、绕过构造的实例等）统一安全归为 `TOOL_FAILED`，不会伪造成功、触发回执查表异常或阻止请求 finalize；重试与停用均可退出。其他异常仍统一为 `TOOL_FAILED`。P2 进程后端内部使用该固定信号区分明确业务失败与结果不明。
+
 `status/code`（内存及持久执行）：`ok/OK`、`denied/PERMISSION_DENIED`、`invalid/INVALID_REQUEST` 或 `INVALID_ARGUMENTS`、`not_found/TOOL_NOT_FOUND`、`unavailable/TOOL_UNAVAILABLE`、`conflict/REQUEST_CONFLICT`、`failed/TOOL_FAILED`、`timeout/TIMEOUT`、`cancelled/CANCELLED` 或 `PLUGIN_STOPPED`。结果正文被回收后的内存记录重复命中返回 `terminal_summary/<原终态码>`（`result=None`、固定回收摘要文案，保留原终态 `code`，不伪装成普通 `ok/null`、绝不重放）；持久模式另有：`terminal_summary/<已存终态码>`、`unknown/OUTCOME_UNKNOWN`（已有持久占用但无可信终态）、`unknown/TERMINAL_WRITE_FAILED`（本实例已执行但终态写入失败）、`storage_error/STORAGE_UNAVAILABLE` 或 `STORE_UNTRUSTED`（认领/读取失败，未执行）。
 
 `LifecycleReceipt` 固定字段：`plugin_id`、`status`、`code`、`message`、`state`、`tools`；`status` 为 `ok` 或 `error`，`to_dict()` 将 `tools` 转为列表。
@@ -136,7 +156,7 @@ runtime = ToolRuntime(store=SqliteStore("/path/to/dedicated-tools.sqlite3"))
 
 1. 通过前述权限、参数、工具可用性校验后，实例先在本地登记占位记录；随后在短 `BEGIN IMMEDIATE` 事务中检查并插入 `phase='claimed'` 行（或读取已有行），提交后**才**启动处理函数。处理函数运行期间不持有数据库连接或锁。
 2. 同一 `request_id` 在共享同一数据库的多个实例/进程间原子竞争：仅认领成功者执行；已有 `claimed` 行返回 `unknown/OUTCOME_UNKNOWN`，不等待、不接管、不执行。已有 `terminal` 行返回终态摘要，不执行。相同 `request_id` 不同工具或不同参数返回 `REQUEST_CONFLICT`。
-3. 处理函数结束（成功、失败、超时、取消、插件停止）后，先在短事务中写入 `phase='terminal'` 与稳定终态码（`OK`、`TOOL_FAILED`、`TIMEOUT`、`CANCELLED`、`PLUGIN_STOPPED`），再完成本实例回执与等待者唤醒。写入失败不能返回成功/失败终态：本实例返回并缓存 `unknown/TERMINAL_WRITE_FAILED`，持久行仍为 `claimed`。
+3. 处理函数结束（成功、失败、超时、取消、插件停止）后，先在短事务中写入 `phase='terminal'` 与稳定终态码（`OK`、`TOOL_FAILED`、`TIMEOUT`、`CANCELLED`、`PLUGIN_STOPPED`），再完成本实例回执与等待者唤醒。写入失败不能返回成功/失败终态：本实例返回并缓存 `unknown/TERMINAL_WRITE_FAILED`，持久行仍为 `claimed`。进程后端遇到异常退出/协议错误等结果不明时，运行时不写入终态（不伪造 `TOOL_FAILED`），直接返回 `unknown/OUTCOME_UNKNOWN` 并保留 `claimed` 行，见后文 P2 章节；重试只得到 Unknown，不会自动重放。
 4. 不设租约、过期或自动接管：实例崩溃、重启、超时或终态写入失败导致缺少可信终态时，该行保持 `claimed`；查询返回 `state="unknown"`，重试返回 `unknown/OUTCOME_UNKNOWN`，绝不会自动再次运行处理函数。需要再次尝试副作用时必须由上游明确决定并使用新 `request_id`；本机制不能解决那个新请求可能带来的重复副作用。
 5. 同实例的既有行为尽量保留：同实例在途重复调用仍等待并拿到本实例完整结果（含 `result`）；同实例已完成重试仍返回本地完整成功回执。跨实例/重启后只返回状态摘要，原结果正文从不落库。持久模式同实例已持久化的本地终态缓存仍保持该语义；新请求、新实例调用及只读查询均以存储为准，存储故障不会启动处理函数或退回内存执行。
 
@@ -332,13 +352,127 @@ runtime.start_plugin("synthetic.manifest")  # 加载与启动分离
 - **清单声明字段与来源可信要求**：工具的描述（`description`）、参数约束（`parameters`）与默认超时（`default_timeout_s`）由清单声明并直接生效（例如进入工具目录、参数校验和默认超时），宿主绑定只固定插件/工具身份、权限、handler 与钩子阶段/函数，并不固定这些字段。宿主必须保证清单来源的完整性与可信性（例如仅从受信任的只读包/受控本地来源读取、发布前审查，或在本地尖刺之外校验签名/摘要）；被篡改的清单即使不能替换 handler、权限或身份，也可能放宽参数约束、修改默认超时或描述。`ManifestLoader` 只做严格语法、结构和绑定一致性校验，不做来源认证或签名校验。Manifest 与 JSON v1 均不提供任务授权颁发/撤销或异步任务管理：清单中的 `authorization` 等未知字段仍被拒绝，消息不能创建、扩展或代替 `TaskAuthorization`；所有任务授权只能由宿主 Python API 调用管理器颁发与管理。
 - **加载与启动、原子性**：`load_manifest` 只校验并注册插件，返回 `ManifestReceipt(status, code, message, plugin_id, plugin_version, state, tools)`，成功为 `MANIFEST_LOADED` 且状态 `registered`，不会自动启动；宿主随后复用 `runtime.start_plugin`、`disable_plugin`、`uninstall_plugin`、目录与回执。任何解析/校验/绑定错误及运行时插件或工具 ID 冲突都在注册前或运行时原子检查中拒绝，不留下半注册；已占用冲突返回 `PLUGIN_ALREADY_REGISTERED`/`TOOL_ALREADY_REGISTERED`。校验失败不占用插件/工具 ID，之后可用相同 ID 重新加载合法清单。管理入口仅宿主 Python API；JSON v1 不提供 Manifest 加载或异步任务管理操作，也不会从不可信消息读取授权。
 
+## 可选本地子进程执行后端（P2）
+
+`ProcessExecutor` 为宿主提供**可选的进程级执行后端**：受信本地 Python 插件的 handler 在独立子进程中运行，异常退出不拖垮宿主，可由宿主强制终止并回收。它不建立第二套运行时、幂等表或存储：`ProcessToolHandler` 只是普通的 `ToolHandler` 可调用对象，绑定到既有 `ToolSpec` 或 `ManifestToolBinding` 后，同步 `invoke`、JSON v1 `invoke`、`AsyncTaskManager`、权限/任务授权（撤销/到期）、插件启停/卸载、超时/取消、SQLite 与查询全部复用原有运行时路径。默认不创建任何进程；只有宿主显式构造执行器并绑定 handler 才启用。
+
+> 这是**进程级故障隔离**，不是安全沙箱。子进程运行宿主机上同一用户的受信 Python 代码，仍可访问同一文件系统、网络、其他进程和系统资源；没有容器、namespace、seccomp、rlimit、CPU/内存/磁盘配额或恶意代码防护。宿主必须把 `ProcessPluginSpec` 指向自己审计并信任的本地 Python 模块；JSON、Manifest、工具参数与请求不能选择插件模块、脚本、命令或可执行路径。
+
+### 宿主白名单绑定与接口
+
+```python
+from tools_runtime import (
+    Authorization, ParamSpec, PluginSpec, ProcessExecutor,
+    ProcessPluginSpec, ToolRequest, ToolRuntime, ToolSpec,
+)
+
+executor = ProcessExecutor(
+    max_processes=2,          # 1..256，真实并发进程槽上限
+    max_input_bytes=65536,    # 请求 JSON 行 UTF-8 字节上限（含换行）
+    max_output_bytes=65536,   # 子进程标准输出总字节上限
+    max_stderr_bytes=16384,   # 子进程标准错误排空/计数上限（不保留内容）
+    max_json_depth=32,        # 本地协议严格 JSON 嵌套深度上限（1..128）
+    terminate_grace_s=0.2,    # SIGTERM 后等待期限，超时升级 SIGKILL
+    close_timeout_s=2.0,      # close() 默认等待回收期限
+)
+
+# 仅宿主代码构造白名单：name 是绑定键；module 是受信本地点分模块名，
+# handler 是模块内的可调用属性；search_paths 是宿主明确提供的已有目录。
+handler = executor.bind_plugin(ProcessPluginSpec(
+    name="synthetic",
+    module="my_trusted_local_plugin",
+    handler="handler",
+    search_paths=("/abs/path/to/trusted/plugin/dir",),
+))
+
+runtime = ToolRuntime(cleanup_grace_s=0.5)
+runtime.register_plugin(PluginSpec(
+    plugin_id="demo",
+    tools=(ToolSpec(
+        tool_id="demo.echo",
+        description="Process-backed synthetic echo.",
+        parameters={"text": ParamSpec("string", min_length=1)},
+        permissions=frozenset({"demo.run"}),
+        handler=handler,                 # 也可用于 ManifestToolBinding(handler=handler)
+        default_timeout_s=1.0,
+    ),),
+))
+runtime.start_plugin("demo")
+receipt = runtime.invoke(
+    ToolRequest("req-1", "demo.echo", {"text": "hello"}),
+    Authorization.of("demo.run"),
+    timeout_s=0.5,
+)
+stats = executor.stats()
+closed = executor.close(timeout_s=2.0)   # shutdown() 同义；可重复调用
+```
+
+- `ProcessPluginSpec(name, module, handler, search_paths=())`：`name` 是执行器内唯一的合法标识绑定键（重复绑定抛 `ValueError`）；`module` 只接受点分 Python 模块名（拒绝 `/`、`..`、绝对/相对路径、`__...` 段等）；`handler` 只接受 ASCII Python 标识符（非 `__...`）；`search_paths` 必须是宿主显式传入的已有目录序列（字符串不是序列；不是从请求/Manifest 解析），构造时绑定为绝对路径快照。`bind_plugin` 返回 `ProcessToolHandler(binding_name=...)`；同一 handler 可绑定多个 `ToolSpec`/Manifest 工具，实际 `tool_id`/`request_id` 来自运行时上下文。执行器关闭后不能再绑定。
+- `ProcessExecutor` 构造参数均严格校验：`max_processes` 为 `1..256` 整数；三个字节上限为正整数；`max_json_depth` 为 `1..128`；超时为正、有限、不超过 `threading.TIMEOUT_MAX`。可执行文件**固定**为当前解释器 `sys.executable`，引导脚本固定为包内 `tools_runtime/process_worker.py`，不提供请求/Manifest/选项可配置的可执行路径。
+- Manifest 仍只通过宿主 `ManifestToolBinding(tool_id, permissions, handler=process_handler)` 绑定；清单未知字段（包括 `module`/`path`/`command`/`handler`/`authorization`）仍一律 `INVALID_MANIFEST`。JSON v1 的 `arguments` 只作为该工具的普通 JSON 参数传入子进程，无法指定模块/命令/环境/路径/插件。
+
+### 子进程启动、环境与本地 JSON 协议
+
+- **启动方式**：`subprocess.Popen([sys.executable, "-I", "-B", worker_script, "--module", ..., "--handler", ..., "--search-path", ...], shell=False, stdin=PIPE, stdout=PIPE, stderr=PIPE, close_fds=True, env=minimal_env, start_new_session=POSIX)`。不使用 shell、不执行字符串命令、不通过 pickle/marshal/cloudpickle 反序列化对象、不继承宿主 `os.environ`：POSIX 传入空环境（解释器自身可能注入最小 locale/编码变量，如 `LC_CTYPE`），Windows 仅保留最小 `SYSTEMROOT`（Windows 未验证）；不传授权对象、权限集合、Token、会话或数据库凭据；只开放 0/1/2 三个标准管道，其他父进程 FD（即使被标记可继承）由 `close_fds=True` 关闭。`-I` 隔离模式阻止宿主 `PYTHON*` 环境与用户 site 生效；`-B` 阻止写 `.pyc`。
+- 子进程入口由固定 worker 脚本显式加入包根与宿主白名单 `search_paths` 后导入受信模块并解析可调用 `handler`。`handler(arguments, context)` 的子进程上下文提供 `tool_id`/`request_id`/`cancellation`（子进程令牌本身不接收父进程事件；取消由父进程信号/强杀执行，插件可自行处理 SIGTERM）。插件模块顶层代码在子进程启动时执行一次；模块导入或 handler 解析失败返回 `startup_error`，不会调用 handler。
+- **协议**：父→子 `stdin` 仅写入一行严格 UTF-8 JSON：`{"version":1,"request_id":...,"tool_id":...,"arguments":{...}}`，写入完成即关闭 stdin；子→父 `stdout` 只允许一行严格 UTF-8 JSON：成功 `{"version":1,"status":"ok","result":...}`；固定错误状态 `error`（handler 抛异常/结果不可 JSON 化）、`startup_error`（导入/解析失败）、`output_limit`（结果行超过输出上限）、`protocol_error`（请求非法）。父进程用项目共用 `decode_strict_json` 对整段 stdout 校验大小、深度、重复键、非有限数、非法 UTF-8 与多余尾随输出，并验证字段集合、版本整数与状态白名单；结果再次 `snapshot_json_result` 校验。没有 `eval`/`exec`/动态代码选择。
+- **stdout/stderr 边界与传输故障**：stdout 是协议通道；受信插件不应向 stdout 打印日志，否则额外输出会按协议错误处理为 `OUTCOME_UNKNOWN`。stderr 被持续非阻塞排空、只计数并在超过 `max_stderr_bytes` 时终止子进程，**不保留、不回执、不写统计、不写日志**；插件异常堆栈由 worker 捕获且不输出，父进程异常只抛固定错误码。管道使用 `selectors` 非阻塞读写并同时排空 stdout/stderr，不调用会无限缓冲的 `communicate()`，因此不会因单侧管道写满而死锁。非阻塞 stdin 的暂时不可用（`BlockingIOError`/`EINTR`，含 `OSError` 的 `EAGAIN`/`EWOULDBLOCK`/`EINTR`）只重试、不当作断管；`BrokenPipeError` 关闭 stdin 但继续读取响应（保留子进程提前返回 `startup_error` 等正常约定）；其他 stdin 写错误、stdout/stderr 非暂时性读错误不会当作 EOF，统一作为不确定传输故障 `OUTCOME_UNKNOWN` 终止并回收、增加 `protocol_errors`，不会把已读到的残缺/看似完整响应当作成功。只有 `read` 返回 `b""` 才是 EOF。Popen 成功后所有可恢复异常（唤醒管道准备、selector 创建/注册/select、管道读写、响应解析准备等）都进入统一且仅一次的收尾：关闭 selector/管道、终止/强杀并同步 `wait` 回收、更新 `started/exited/live_children/active`；原始资源/selector 异常不会上浮误记 `TOOL_FAILED`，也不会提前释放槽位。`_ActiveRun` 唤醒管道创建或设置非阻塞部分失败时关闭已分配的全部 FD 并按启动失败返回 `TOOL_FAILED`（`spawn_failures`）。输入大于管道容量的正常请求通过非阻塞分块写入完成完整传输，stderr/stdout 持续排空。
+
+### 并发、大小限制与取消/强制终止
+
+- **有界并发与零执行拒绝**：每个被接受的调用在启动前占用一个执行器槽（`max_processes` 上限），一个槽对应一个专用直接子进程；槽一直保留到 `Popen.wait()` 真正回收子进程后。`max_processes` 是单个 `ProcessExecutor` 实例的上限；多个执行器互不共享总配额，宿主应复用一个执行器绑定所有进程工具。槽满时新调用立即得到 `failed/TOOL_FAILED`（固定文案），不创建子进程、不执行插件，统计增加 `rejected_capacity`；执行器关闭后新调用同样零启动并增加 `rejected_closed`；序列化后的请求行超过 `max_input_bytes` 时在占槽/启动前拒绝并增加 `rejected_input_limit`。这三种宿主拒绝不排队、不阻塞；由于运行时幂等，相同 `request_id` 的该失败会按 `TOOL_FAILED` 缓存，槽恢复后要重试应使用新的 `request_id`。
+- **输入/输出上限**：输入先按严格 JSON 编码逐块累计检查（含末尾换行）不超过 `max_input_bytes`，超限零启动。子进程 stdout 总字节超过 `max_output_bytes`、stderr 超过 `max_stderr_bytes` 或 worker 返回 `output_limit` 时，父进程终止子进程并返回不确定结果，不返回截断数据；父进程缓冲区上限为配置值（读取块可短暂超出单块后立即丢弃，不追加超限数据），stderr 从不缓存内容。参数/结果在宿主中的原始对象、插件子进程内存与插件自身磁盘写入不设额外配额；子进程构造超大结果时可能先在子进程内分配内存，再由 worker 判定超限并回固定小错误包。
+- **取消、超时、撤权/到期、停用/卸载与关闭**：运行时超时、上游 `CancellationToken`、异步取消、任务授权撤销/到期、插件 `disable_plugin`/`uninstall_plugin`、管理器 `shutdown`、执行器 `close` 都会触发对应取消控制；父进程的取消回调只做非阻塞事件标记并写唤醒管道，不阻塞运行时取消线程/撤权/关闭调用。处理线程被唤醒后向本次创建的子进程组发送 `SIGTERM`（POSIX `start_new_session` 隔离出的自有进程组；非 POSIX 使用 `terminate()`），最多等待 `terminate_grace_s`，仍未退出则升级 `SIGKILL`，并在释放执行器槽前同步 `wait()` 回收直接子进程。忽略 SIGTERM 甚至无限静默的子进程都会被强杀；普通退出/超时/取消/失败收尾都不留下本执行器创建的直接子进程。`terminate_requests` 统计发送 SIGTERM 的次数，`force_kills` 统计升级 SIGKILL 的次数，`exited` 统计实际完成 wait 回收的次数。
+- **槽位与实际回收**：执行器 `active` 是已占用的执行槽数（从启动前到子进程回收/失败收尾），`live_children` 是已启动但尚未回收的直接子进程数。处理线程只在 `wait()` 回收后才移除活动槽并唤醒关闭等待者；异步管理器的真实并发槽又额外等待运行时 worker 线程退出（`worker_exited`），因此不会因为回执先返回而提前放行实际子进程槽。注意 `ToolRuntime.cleanup_grace_s` 只控制运行时等待处理线程的宽限：若它短于执行器的 `terminate_grace_s`+强杀回收时间，同步/异步回执可能先返回 `TIMEOUT`/`CANCELLED`，但执行器槽与异步管理器槽仍保持占用，`stats()/close()` 可观察并等待回收；重启/新调用不会绕过该占用。插件停用/卸载同理等待运行时终态落定，进程执行器槽仍按真实回收释放。
+- **执行器关闭**：`close(timeout_s=None)`（`shutdown()` 别名）可重复调用。首次调用置关闭标志、拒绝后续绑定与新调用、对全部活动调用触发非阻塞取消，并在 `timeout_s`（默认构造参数 `close_timeout_s`）内等待所有活动槽收尾；若期限内全部回收返回 `ProcessExecutorShutdownReceipt(status="ok", code="CLOSED", ...)`，否则返回 `status="timeout", code="CLOSE_TIMEOUT"`，此活动槽不会提前释放，处理线程继续按 SIGTERM→SIGKILL→wait 清理，再次调用 `close` 可继续等待并返回 `CLOSED`。关闭无活动槽时幂等立即返回；关闭后调用绑定 handler 得到零启动 `failed/TOOL_FAILED`（`rejected_closed` 增加）。`ProcessExecutor` 也可作为上下文管理器，退出时调用 `close()`。
+- **只处理本次创建且归属明确的直接子进程**：只向本执行器持有 `Popen` 句柄且尚未回收的直接子进程/其隔离进程组发信号；当直接子进程已经被 `poll()` 回收后不再按可能复用的 PID/PGID 发信号，避免误伤其他服务。**不支持子进程再派生后代的追踪、限制、回收或保证**：没有 pid namespace/cgroup/进程树遍历，也不强制禁止插件调用 `subprocess`/`fork`/double-fork；插件必须在返回或被杀前自行清理所有后代，不得 daemonize/脱离进程组。直接子进程尚未回收时终止会尝试向其自有进程组发送信号，可覆盖仍留在同组的简单后代，但这不是保证；逃逸或由已退出父进程遗留的后代可能存活并占用管道，导致协议等待到超时/取消（最终只保证直接子进程被回收）。这是明确边界，不是安全隔离承诺。
+
+### 统计与回执语义
+
+`executor.stats() -> ProcessExecutorStats`（`to_dict()` 为纯整数 JSON 字典）字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `max_processes` | 配置的并发槽上限 |
+| `active` | 当前占用的执行槽数（含启动前预留与回收收尾） |
+| `live_children` | 已启动但尚未 `wait` 回收的直接子进程数 |
+| `started` | 成功 `Popen` 的子进程累计数 |
+| `exited` | 成功 `wait` 回收的直接子进程累计数（正常/失败/被强杀都计入） |
+| `rejected_total` | 所有显式零启动拒绝（容量/关闭/输入）的合计 |
+| `rejected_capacity` / `rejected_closed` / `rejected_input_limit` | 槽满 / 执行器已关闭 / 输入超限或输入非法拒绝数 |
+| `spawn_failures` | `Popen` 自身抛异常或 `_ActiveRun` 唤醒管道准备失败的启动前失败数 |
+| `startup_failures` | 子进程报告插件导入/handler 解析失败数 |
+| `handler_failures` | 子进程报告 handler 抛异常、结果不可 JSON 化等业务失败数 |
+| `protocol_errors` | 输出缺行/畸形/多余输出/非法字段/子进程报告请求协议错误，以及 selector 创建/注册/select 失败、非暂时性管道 I/O 故障等传输错误数 |
+| `output_limit_errors` | stdout 超限或子进程报告结果超限导致的不确定失败数 |
+| `stderr_limit_errors` | stderr 超限导致的不确定失败数 |
+| `abnormal_exits` | 子进程非零退出或被信号终止的直接子进程数 |
+| `terminate_requests` | 向自有子进程（组）发送 SIGTERM 的次数 |
+| `force_kills` | 升级发送 SIGKILL 的次数 |
+
+统计只含整数计数，不含参数、命令、模块路径、子进程 stdout/stderr、异常文本、堆栈或 PID。`ProcessExecutorShutdownReceipt` 字段为 `status`、`code`、`message`、`active`、`live_children`、`started`、`exited`、`force_kills`。
+
+进程后端复用运行时既有回执与幂等语义，不新增 SQLite schema 版本或终态码：
+
+| 场景 | 运行时回执语义 | 幂等 / SQLite 边界 |
+| --- | --- | --- |
+| 子进程正常返回合法 JSON 且 exit code 0 | `ok/OK` + 结果（运行时按常规快照/深拷贝） | 常规成功终态；重试返回缓存/摘要，不重放 |
+| 宿主零启动拒绝（槽满、已关闭、输入超限）、`Popen` 失败、子进程 `startup_error` | `failed/TOOL_FAILED`，固定通用文案、`result=None` | 普通失败终态；同 `request_id` 不再执行；槽满/关闭等重试需换新 ID；`startup_error` 表示 handler 未调用（模块顶层导入可能已执行） |
+| 子进程 handler 抛异常或返回不可 JSON 化结果（worker 明确回报 `error`） | `failed/TOOL_FAILED`，固定通用文案、`result=None` | 普通失败终态；缓存/持久 `TOOL_FAILED`，不重放；不泄露堆栈/参数 |
+| 子进程异常退出、非零退出/信号终止、崩溃、无回包、stdout 畸形/缺失/多余、协议字段非法、结果/输出超限、stderr 超限、selector 创建/注册/select 或非暂时性管道 I/O 故障 | `unknown/OUTCOME_UNKNOWN`，固定文案、`result=None` | 不写 SQLite 终态行（保持 `claimed`），内存/重启查询均 `unknown/OUTCOME_UNKNOWN`；同 `request_id` 重试只返回 Unknown，绝不自动重放；不保证无副作用，可能已执行部分或全部副作用 |
+| 超时（运行时 deadline） | `timeout/TIMEOUT`，`result=None` | 超时终态由运行时写入/缓存，不重放；强杀忽略信号的子进程需要时间，回执不是“零副作用”证明 |
+| 上游取消/任务撤销或到期/管理器关闭 | `cancelled/CANCELLED` 或插件停止相关 `cancelled/PLUGIN_STOPPED` | 运行时 abort 回执优先于进程错误码；不重放；不保证副作用回滚 |
+| 插件停用/卸载 | 运行中请求 `cancelled/PLUGIN_STOPPED`；排队异步任务 `PLUGIN_STOPPED` | 子进程被杀并回收后才释放执行器槽；不重放 |
+
+说明：`TOOL_FAILED` 与 `OUTCOME_UNKNOWN` 都不代表“绝无副作用”，`TOOL_FAILED` 是明确业务/宿主失败回执，`OUTCOME_UNKNOWN` 专门保留“已启动但无可信结果”的不确定性；回执/统计不包含子进程原始日志、堆栈、参数或内部 stderr，只有插件正常返回的成功结果按工具语义交付给调用方。进程后端在 SQLite 模式下不改变 `tool_requests` 表五列/校验规则；不确定性通过“保持 claimed 行 + 查询/重试 Unknown”表达，旧 90 项行为不变。
+
 ## 超时、取消与可信假设
 
 默认超时、调用覆盖 `timeout_s` 与 `cleanup_grace_s` 统一要求为正值、有限且不超过 `threading.TIMEOUT_MAX`。非法默认超时使声明返回 `INVALID_DECLARATION`，非法调用覆盖返回 `INVALID_REQUEST`，非法 `cleanup_grace_s` 在构造运行时抛出 `ValueError`；这些校验都在请求认领/记录创建前完成，等待时长在进入 `Condition.wait` 前也会截断到该安全上限。截止时间在认领请求时确定；worker 在锁内检查启动前是否已到截止时间（已到则不调用处理函数），并在锁内记录完成时再次检查。即使 worker 先于调用线程拿到锁，过了 deadline 的启动或完成也只会得到 `TIMEOUT`，不会返回 `OK`。
 
 处理函数在后台守护线程执行。超时、上游 `CancellationToken.cancel()` 或插件停用/卸载会设置取消原因并触发发给处理函数的令牌。处理函数可通过 `is_cancelled`、`wait(timeout)`、`raise_if_cancelled()`（抛出 `ToolCancelled`）协作退出，并在 `finally` 中清理。运行时会等待处理函数结束至多 `cleanup_grace_s`，然后写入终态回执/持久终态并移除活动记录；所有等待者都会在占位完成、终态写入失败或存储错误后退出。
 
-取消边界：只有处理函数协作检查令牌才能保证及时清理和停止。超时/取消回执不保证已发生的副作用被回滚；若处理函数忽略令牌，运行时无法强制终止 Python 线程，回执可能在处理函数仍运行时返回，之后仍可能发生迟到副作用。生命周期停用/卸载会先拒绝新调用，向在途调用发送 `PLUGIN_STOPPED` 取消，等待在途回执落定后再执行钩子。插件、钩子和数据库写入方均为同进程/本机可信代码，不提供沙箱、权限隔离、资源配额或恶意代码防护；声明校验、异常捕获和存储校验用于保持接口一致与回执安全，不是安全边界。
+取消边界：只有处理函数协作检查令牌才能保证及时清理和停止。超时/取消回执不保证已发生的副作用被回滚；若默认进程内处理函数忽略令牌，运行时无法强制终止 Python 线程，回执可能在处理函数仍运行时返回，之后仍可能发生迟到副作用。可选的 P2 进程后端仅对受信本地插件使用独立子进程，可在取消/超时/停用/关闭时按 SIGTERM→限时升级 SIGKILL 强制终止并 `wait` 回收直接子进程，但同样不回滚已发生副作用、不保证后代进程被清理，且不是安全沙箱。生命周期停用/卸载会先拒绝新调用，向在途调用发送 `PLUGIN_STOPPED` 取消，等待在途回执落定后再执行钩子。插件、钩子和数据库写入方均为本机可信代码，不提供沙箱、权限隔离、资源配额或恶意代码防护；声明校验、异常捕获和存储校验用于保持接口一致与回执安全，不是安全边界。
 
 ## 限制与未验证项
 
@@ -349,4 +483,5 @@ runtime.start_plugin("synthetic.manifest")  # 加载与启动分离
 - 异步任务管理器只管理经其提交的任务，不同步限制同一运行时上的直接 `invoke` 调用并发；任务记录与授权状态只在管理器内存中，队列、任务记录、撤销/到期状态与授权跨重启丢失。默认配置保留完整终态历史；可选的 `max_terminal_history`、`max_tracked_tasks` 与 `reclaim` 只约束管理器/对应运行时内存缓存中的任务条目与终态重数据，不是进程硬内存上限：最小墓碑、运行时 `_requests` 条目、授权表与 SQLite 行不会自动删除，保留完整数据的任务正文大小不设字节上限，内存参数比较指纹恒为定长 SHA-256 摘要且回收后不再保留原始参数/结果正文，清理中/等待中的终态任务可能暂时超过 `max_terminal_history`，存在运行时并发直调等待者时对应正文在最后一个等待者取得深拷贝后自动延期压缩。不合作处理线程或阻塞的取消回调无法被强制终止，超时/取消/撤权/到期/关闭只返回有界回执并隔离占用的并发槽，不会回滚已发生副作用或自动重放；不提供业务调度、优先级或用户策略。
 - 任务授权的到期判定依赖管理器单调/注入时钟与调度时机，自定义时钟需要宿主推进后调用 `maintain()` 或管理器 API；不提供墙钟到期、跨重启授权撤销、SQLite 授权绑定、管理员回执查询后门、强制线程终止或副作用回滚。回收后的最小墓碑仍永久占用管理器内存并计费 `max_tracked_tasks`；`TaskAuthorization` 查询不读取 SQLite/运行时旧摘要，而原始 `Authorization` 旧调用仍保留原有权限/摘要查询语义，两者边界如上。未做多进程/多管理器共享同一运行时的授权/回收并发压测、超大结果体积压测或恶意插件资源耗尽验证。
 - Manifest 是单一插件声明文件，不提供安装仓库、文件读取、签名/信任链、多文件事务或跨重启插件注册持久化；兼容性仅校验 `manifest_version=1` 与显式 `runtime_api_min/max` 范围，宿主绑定必须由可信代码提供并自行保管。未做不可信清单模糊测试、性能/压测或真实产品插件生态集成验证。
+- 进程后端（P2）只支持并已在本机 macOS（POSIX）与 Python 3.12/3.15 验证；Windows、Linux 其他环境、非 POSIX 进程组/信号语义未验证。它是受信本地 Python 插件的进程级故障隔离，不是安全沙箱：无 OS 级资源/权限约束，子进程继承同一用户文件系统与网络访问能力；插件模块顶层代码会在子进程启动时执行；`max_input_bytes`/`max_output_bytes`/`max_stderr_bytes`/`max_processes` 不是 CPU/内存/磁盘/后代进程配额，不限制插件在子进程内或自行派生的资源使用。不支持后代进程追踪/限制/回收，逃逸或已退出直接子进程遗留的后代可能存活并持有管道；要求受信插件自行清理后代、不得 daemonize。每次调用按需启动新子进程（非常驻 worker 池），启动延迟与进程数随调用变化；selector 创建/注册/select 与暂时/永久管道 I/O 故障通过受控 mock 注入真实合成子进程验证，未做真实内核 FD 耗尽、硬件 EIO、不可信插件模糊测试、长时间稳定性、高并发/大量输出性能压测或跨平台验证；`protocol_errors` 是协议与传输故障的聚合计数。`cleanup_grace_s` 短于执行器终止宽限期时同步回执可先返回，此期间真实执行器槽和异步管理器槽仍占用至 `wait` 回收；`close` 超时只保证不提前放槽，不保证在返回时已回收仍在强杀中的孤儿/异常内核态进程（SIGKILL 后 `wait` 会阻塞到直接子进程被回收）。
 - 未接入 A 的调用决策、认知或产品流程；调用时机、是否换新 `request_id` 及副作用对账完全由上游决定。未涉及真实桌面、系统权限、网络或其他外部副作用，示例与测试仅使用临时文件、SQLite 临时库和合成计数。

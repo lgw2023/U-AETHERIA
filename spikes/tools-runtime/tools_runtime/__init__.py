@@ -8,6 +8,7 @@ from .models import (
     ReceiptQuery,
     ToolCancelled,
     ToolContext,
+    ToolExecutionError,
     ToolReceipt,
     ToolRequest,
     ToolSpec,
@@ -31,6 +32,13 @@ from .manifest import (
     RUNTIME_API_VERSION,
 )
 from .runtime import ToolRuntime
+from .process_backend import (
+    ProcessExecutor,
+    ProcessExecutorShutdownReceipt,
+    ProcessExecutorStats,
+    ProcessPluginSpec,
+    ProcessToolHandler,
+)
 from .schema import ParamSpec
 from .store import (
     SqliteStore,
@@ -53,6 +61,11 @@ __all__ = [
     "ManifestToolBinding",
     "ParamSpec",
     "PluginSpec",
+    "ProcessExecutor",
+    "ProcessExecutorShutdownReceipt",
+    "ProcessExecutorStats",
+    "ProcessPluginSpec",
+    "ProcessToolHandler",
     "RUNTIME_API_VERSION",
     "ReceiptQuery",
     "ReclaimReceipt",
@@ -66,6 +79,7 @@ __all__ = [
     "ToolInterfaceAdapter",
     "ToolCancelled",
     "ToolContext",
+    "ToolExecutionError",
     "ToolReceipt",
     "ToolRequest",
     "ToolRuntime",
