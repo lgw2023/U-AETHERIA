@@ -121,7 +121,7 @@ def crossed_anchors(reason, query):
     return False
 
 
-def direct_chain(query, reason, occasion):
+def direct_chain(query, reason, occasion, *, planned):
     """Bind the omitted speaker only at a complete causal boundary.
 
     Compare the full ordered predicate. A directional marker before an
@@ -138,7 +138,7 @@ def direct_chain(query, reason, occasion):
     # The causal question can topicalize its inner object, independently
     # of how the subsequent absence is worded. Reconstruct the predicate
     # before comparing it, preserving every participant and result.
-    link = question[:event.start()]
+    link = question[:event.start()].removeprefix("我")
     for prefix in ('结果', '后来'):
         link = link.removeprefix(prefix)
     if link not in ('所以没去的是', '没去的是', '耽搁了', '错过了', '错过的是'):
@@ -155,8 +155,10 @@ def direct_chain(query, reason, occasion):
         statement = predicate + patient
     else:
         statement = statement.removeprefix('我')
-        phase = re.fullmatch(r'(?:原本|本来)(?:需要|要|得)([一-鿿]+)', statement)
+        phase = re.fullmatch(r'(?:原本|本来)?(?:需要|要|得)([一-鿿]+)', statement)
         if phase:
+            if not planned:
+                return False
             statement = phase[1]
     if not _ACTION.match(statement) or re.search(r'没|不|未|或|也许|可能|如果', statement):
         return False
@@ -186,7 +188,7 @@ def cause_binding(query, reason, occasion):
     reason = re.sub(r'^(?:需要|得|要)', '', reason)
     if not planned and query.removeprefix('我').startswith(('原本', '本来')):
         return False
-    bound = direct_chain(query, reason, occasion)
+    bound = direct_chain(query, reason, occasion, planned=planned)
     if bound is not None:
         return bound
     # A cause offered as a yes/no hypothesis must match the whole
