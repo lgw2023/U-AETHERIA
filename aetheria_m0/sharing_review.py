@@ -5,7 +5,7 @@ import json
 
 from .authored_basis import Basis
 from .evidence_graph import Evidence
-from .response_units import Exchange, choice_unit, independent_units, reaction_unit
+from .response_units import _clauses, Exchange, choice_unit, independent_units, reaction_unit
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
@@ -1029,6 +1029,20 @@ class SharingReview:
         if sources and (result := self._bound_acts(draft, sources)):
             return result
         result = self._project_legacy(draft)
+        if sources and result.spoken and len(result.spoken) <= 300:
+            # Presuppositions inside a question count too. Once a new
+            # participant enters, later anaphora may depend on that act.
+            # A prefix needs an independent reading under the same review.
+            prefix = ''
+            for act in discourse(result.text):
+                if sources.roles.unbound(act):
+                    rest = result.spoken[len(prefix):]
+                    if (prefix and result.spoken.startswith(prefix)
+                            and self._closed_scope(prefix, rest)
+                            and self._project_legacy(prefix).text == prefix):
+                        return Projection(prefix, result.spoken)
+                    return Projection('嗯。', result.spoken)
+                prefix += act
         if not sources or not result.spoken or len(result.spoken) > 300:
             return result
         if ((result.text != '嗯。' and not result.spoken.startswith(result.text)) or self._reversal(result.spoken)
@@ -1085,6 +1099,12 @@ class SharingReview:
             return None
         if self._reversal(speech) or any(_QUALIFIER.match(a) for a in acts[1:]):
             return Projection('嗯。', speech)
+        if (sources.dependencies(acts[0]) and len(acts) > 1
+                and sources.roles.stimulus(next(_clauses(acts[0][:-1])))
+                and self._closed_scope(acts[0], speech[len(acts[0]):])):
+            legacy = self._project_legacy(draft)
+            if legacy.text == '嗯。':
+                return Projection(acts[0], speech)
         # Never separate a correction, conditional or ironic answer.
         if not self._separable(speech, ''):
             return None

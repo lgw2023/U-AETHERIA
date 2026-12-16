@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from . import progress_event as event
+from .episode import Roles
 from .expression import discourse
 from .lexical import words
 from .meaning import _FRAME, reference, present_feeling
@@ -45,6 +46,7 @@ def readings(text):
 class TurnSources:
     revision: str
     sources: tuple[Source, ...]
+    roles: Roles
 
     @classmethod
     def build(cls, text, archive, *, negative, conditional, question, repair):
@@ -79,12 +81,17 @@ class TurnSources:
                     collect(item['role'], len(turns)-1, item['text'])
         for i, item in enumerate(archive.get('memory', ())):
             collect('memory', i, item['content'])
-        return cls(reference(archive, text), tuple(sources))
+        return cls(reference(archive, text), tuple(sources), Roles.derive(sources))
 
     def hints(self):
         # No quotes, source identifiers or free-form instructions cross
         # this boundary. Marker positions refer to whole current sentences.
-        return [list(s.limits) for s in self.sources if s.origin == 'current'][:8]
+        def roles(source):
+            for link, item in self.roles.occurrences:
+                if link == source:
+                    return ['本人完成', *(['数量'] if item.quantities else [])]
+            return []
+        return [list(s.limits) + roles(s) for s in self.sources if s.origin == 'current'][:8]
 
     def bind(self, premise):
         if premise.count('你') != 1 or '我' in premise:
@@ -94,17 +101,26 @@ class TurnSources:
         if any(shifted.startswith(day+'我') for day in event.DAYS):
             shifted = '我' + shifted.replace('我', '')
         matches = [s for s in self.sources if shifted in s.readings]
-        return matches[0] if len(matches) == 1 else None
+        if matches:
+            return matches[0] if len(matches) == 1 else None
+        return self.roles.match(shifted)
 
     def dependencies(self, line):
         if not line.endswith(('。','！','!')) or outside_quotes(line) != line:
             return None
         *premises, state = _clauses(line[:-1])
         reaction = Experience.resolve(state)
-        if (not premises or not reaction or not reaction.closed()
-                or not all(p.startswith(('你', *event.DAYS)) and '你' in p for p in premises)):
+        if not premises or not reaction or not reaction.closed():
             return None
-        links = tuple(self.bind(p) for p in premises)
+        links = []
+        for premise in premises:
+            if '你' in premise and premise.startswith(('你', *event.DAYS)):
+                links.append(self.bind(premise))
+            elif stimulus := self.roles.stimulus(premise):
+                links.append(stimulus)
+            else:
+                return None
+        links = tuple(links)
         # The previous turn may support one part of a present conjunction,
         # never license an old fact presented alone as today's news.
         if not all(links) or not any(link.origin == 'current' for link in links):

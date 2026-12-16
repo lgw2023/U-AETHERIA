@@ -748,7 +748,23 @@ def wording_review(archive, question):
             for i, q in enumerate(questions):
                 if subjects(q) or subjects(questions[1-i]) != ('user',):
                     continue
-                head = _BOUNDARY.split(q)[0]
+                # A speech predicate can have a full clause as object.
+                # Recover the speaker inside the addressed question without
+                # treating the embedded proposition as a statement.
+                clauses = _BOUNDARY.split(q)
+                addressed_roles = []
+                for clause in clauses:
+                    # A connective does not supply a speaker. Do not infer
+                    # agency by hunting for a pronoun inside a complement.
+                    tokens = words(clause)
+                    if tokens and tokens[0][1] == b'Conjunction':
+                        clause = clause[len(tokens[0][0]):]
+                    if speaker := _SPEAKER.match(clause):
+                        addressed_roles.append(speaker[1])
+                if addressed_roles == ['你'] and sum(c.startswith('你') for c in clauses[1:]) == 1:
+                    targets = ('assistant', 'user') if i == 0 else ('user', 'assistant')
+                    break
+                head = clauses[0]
                 tokens = words(head)
                 actor = next((s for s, tag in tokens if tag in (b'Pronoun', b'Noun', b'Verb')), '')
                 if actor == '你' and (any(k in q for k in meaning._FIGURE) or meaning._OBSERVATION.search(q)):

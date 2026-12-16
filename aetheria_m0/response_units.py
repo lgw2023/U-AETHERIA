@@ -208,11 +208,15 @@ def _clauses(text):
     yield text[start:]
 
 
+def reading_object(lead):
+    return _remove_one(lead, ('听到', '读到', '看到', '听', '读'))
+
+
 def _dependency(lead, effect):
     """What needs to be true before this predicate belongs to the reply?"""
     if not lead:
         return Unit(effect, ('current',))
-    verb = _remove_one(lead, ('听到', '读到', '看到', '听', '读'))
+    verb = reading_object(lead)
     if verb != lead:
         complement = _remove_one(verb, ('你说', '你讲', '你写'))
         obj = _remove_one(complement, ('起', '到', '了'))

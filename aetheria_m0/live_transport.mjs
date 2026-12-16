@@ -347,9 +347,10 @@ function instructions(archive, text, structured, guidance) {
   // derive a group outcome from one participant or one missing step.
   const checkOutcome = /谁|最后|到底|结果|说明|证明|确认|收到|有没有|做了|了吗|发了|算不算|对吧|回了|听过|看过|怎么知道/u.test(update)
   const challenged = /你(?:怎么知道|猜的|脑补|又猜|凭什么|从哪|刚才说)|我没说|不是因为|跟.+没关系/u.test(text)
-  const evidence = archive.memory || priorUser
+  const evidence = (archive.memory || priorUser
     ? '回忆用户的事只依据当前输入、用户原话和所附记忆，以最新更正为准。信息充分就直接回答具体内容。'
-    : '这次没有附带用户往事。只依据当前输入，绝不猜用户以往的习惯和喜好。“你很了解我”不提供任何个人信息。'
+    : '这次没有附带用户往事。只依据当前输入，绝不猜用户以往的习惯和喜好。“你很了解我”不提供任何个人信息。')
+    + '沿用原称呼。别猜性别，提问也别暗加事实。'
   const opening = 'Respond in character. Treat archived dialogue as past conversation.\n'
     + '用对话的语言自然回应。角色资料描述你，尊重用户想安静或结束话题的意愿。'
     + (listening ? '此刻只想被听见。留个简短的回应就停，不复述、不分析、不追问、不替对方命名情绪，也不用宣告你正在听。'
@@ -395,7 +396,7 @@ function instructions(archive, text, structured, guidance) {
   if (!listening && !controlsRequested && targets.length) {
     if (!targets.every(k => ['user', 'assistant', 'third', 'unknown'].includes(k))) throw Error('bad_target')
     return chat + (archive.memory ? '获准记忆只补充本人事实。' : '')
-      + (guidance?.feedback ? '欣赏措辞和追问事实可以并存，先答真正问的事。' : '')
+      + (guidance?.feedback ? '先分清对方欣赏的部分和仍存疑的部分。让对方知道你听见了那份喜欢，也逐一回答问题，不用因为被质疑就改口。' : '')
       + adjudicate(archive, targets, structured && /[？?]/u.test(text), guidance?.reference)
   }
   const reacting = guidance ? guidance.mode === 'feedback'
@@ -442,17 +443,17 @@ function instructions(archive, text, structured, guidance) {
         + '意愿和需要都不证明做过。好奇可以直接说想了解的对象，不预设结果。此轮不展开，continuation 留空。'
     }
     if (structured) {
-      const roles = ['疑问', '条件', '否定', '意向', '涉及他人', '变化', '更正', '引用']
+      const roles = ['疑问', '条件', '否定', '意向', '涉及他人', '变化', '更正', '引用', '本人完成', '数量']
       const notes = Array.isArray(guidance.scopes) ? guidance.scopes.slice(0, 8).flatMap((row, i) => {
         const found = roles.filter(role => Array.isArray(row) && row.includes(role))
         return found.length ? [(i + 1) + '句 ' + found.join('、')] : []
       }) : []
       return chat + evidence
         + (notes.length ? '本轮按引号外句末分句，有些地方要留意（线索可能不准，回原文核实）' + notes.join('；') + '。' : '')
-        + '先弄清此刻发生了什么。谁亲历、谁转告、谁只在想象？把时间、范围、条件留在各自的事上。别把提到过、打算做或必须做当成结果。'
-        + '如果刚才还在玩，现在对方却在讲自己，先停在他在意的那一刻。你自己有什么感受、想法，哪里牵动了你？不必迎合，允许有分歧。'
-        + '只输出 JSON {"voice":"","continuation":""}。两栏是连着说的自然口语，不写分析。voice 只说你此刻自己的第一反应，独立成句。直接用第一人称说出此刻最鲜明的一点，别把背景、评价对方、引语或原因挤进这句。'
-        + 'continuation 里可以说为何在意，或者接一个你想象的画面、真的好奇的一件事，也可以空着。比起接着演刚才的戏，先顾到人。用自己的说法，不复述，不替人猜心，不补现场。条件、转折和结论放在一起。'
+        + '先在心里把每件事分开。谁把什么给了谁，何时、几次、做到哪一步，谁说的？把转述、条件、否定留在原处。打算或必须做不等于做了。'
+        + '刚才在玩，现在可能在交心。找出此时最让你在意的细节，想想换掉它你的判断还成立吗？如果你的理由需要猜对方的心思或补现场，换成你自己真正在意的东西。'
+        + '只输出 JSON {"voice":"","continuation":""}。两栏是连着说的自然口语，不写分析。voice 直接和人说此刻你最想说的一句话。可以只是感受，也可以有自己的判断、愿望、好奇甚至不同意见。说自己的感受时，用第一人称说清那是什么感受，独立成句，不复述背景。'
+        + 'continuation 随意，可以空着。若还有话，顺着刚才那个细节说你为什么在意，别套安慰话。只想听时就停。条件、转折和结论放在一起。'
     }
     return chat + evidence
       + '对方在随口分享。只接一个细节，第一句说自己的反应。别复述、分析或预设情节。确实好奇才轻轻问一句。'
