@@ -198,7 +198,7 @@ function command(frame) {
     }
     case 'submitText': {
       if (active || !history || frame.sessionId !== session || typeof frame.text !== 'string') throw Error('bad_prompt')
-      admit(frame.text, history, selectedSource)
+      admit(frame.text, history, selectedSource, undefined, frame.guidance)
       const turn = { sessionId: session, messageId: uid(), turn: 1, attemptId: uid(),
         prefix: '', prefixCount: 0, skipped: 0, abort: new AbortController() }
       active = turn

@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 
 from .social_signals import shared_topic
+from .turn_privacy import private
 from .identity import Rejected, new_id, now_ms, version_check
 from .memory_extractor import LocalChineseExtractor, RULES_VERSION, Source, admitted_claim, allowed_edit
 
@@ -68,6 +69,10 @@ class Memory:
         """, (*scope, source_event_id)).fetchone()
         if row is None:
             raise Rejected("not_found")
+        # Both sides of a one-turn exchange are unavailable as evidence.
+        original = self.db.execute("SELECT input FROM operations WHERE id=?", (row["operation"],)).fetchone()
+        if original and private(original["input"]):
+            raise Rejected("evidence_unavailable")
         # A source blocked for a forgotten memory stays out of the extractor,
         # including when it shares a turn with another linked source.
         if self.db.execute("""
@@ -429,7 +434,19 @@ class Memory:
             from .role_observation import eligible
             return eligible(row["topic"], content)
         if local and assisted:
-            from .full_message_claim import editable
+            from . import named_event, progress_event
+            from .full_message_claim import editable, eligible_source
+            if row["memory_type"] == "summary" and eligible_source(content):
+                if row["topic"].startswith(progress_event.TOPIC + "."):
+                    entry = progress_event.parse(content)
+                    if not entry or not row["topic"].startswith(entry.prefix):
+                        return False
+                    if entry.cue:
+                        before = progress_event.parse(row["content"])
+                        return bool(before and before.cue == entry.cue)
+                    return True
+                event = named_event.parse(content)
+                return bool(event and event.topic == row["topic"] and event.content == content)
             return row["memory_type"] == "fact" and editable(row["topic"], content)
         if assisted:
             from .assisted_claim import editable

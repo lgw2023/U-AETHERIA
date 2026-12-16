@@ -10,9 +10,9 @@ import stat
 from .full_message_claim import PURPOSE
 
 PROVIDERS = {
+    "openai": ("https://api.openai.com/v1/responses", "OPENAI_API_KEY", "gpt-6.3-astra", 4096),
     "dashscope": ("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
                   "huawei_dashscope", "deepseek-v4.1-flash", 4096),
-    "openai": ("https://api.openai.com/v1/responses", "OPENAI_API_KEY", "gpt-6.2-sol", 4096),
 }
 CONFIG = "memory-api.json"
 MANAGED = "memory-api-managed.json"

@@ -38,7 +38,13 @@ def preflight(pet, core, endpoint, scope, out, *, growth=False):
             act(pet,"source",index=pos)
             row = act(pet,"observe")
             assert row["observation_sheet"],row
-            memory(pet,"confirm_observation",index=2*index+offset)
+            if not index and not offset:
+                assert row["observation_topic"] == "observation.expression_style.summary", row
+                memory(pet,"confirm_observation")
+            else:
+                if not index:
+                    assert not row["observation_topic"], row  # both example and conclusion
+                memory(pet,"confirm_observation",index=2*index+offset)
             row = settled(pet,lambda r:r["target"] and quote in r["evidence"] and not r["observation_sheet"])
             assert "已接受" in act(pet,"accept")["notice"]
             memory(pet,"close")

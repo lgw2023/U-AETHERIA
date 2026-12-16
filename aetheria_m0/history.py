@@ -4,6 +4,7 @@ import json
 
 from .identity import LEGACY
 from .memory import digest
+from .turn_privacy import private
 
 VERSION = 1
 ESTIMATOR_VERSION = "ascii-json-bytes-v1"
@@ -88,13 +89,17 @@ def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
             and store.social_projection.live(scope, metadata, dispatch=dispatch))
 
 
-def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None):
+def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None, restricted=False, adjacent=False):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
     identity = store.conversations.identity_projection(scope) if scoped else {}
     persona, social, social_metadata = None, {}, {}
-    if scoped:
+    if restricted:
+        identity = {**identity, "description": ""}
+        include_persona = include_social = False
+        total, high, candidates = 0, 0, ()
+    elif scoped:
         if include_persona:
             persona = store.persona.projection(scope, identity["permission_version"])
         if include_social:
@@ -132,6 +137,8 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
         if len(encode([group, *result])) + overhead > TOKEN_BUDGET:
             break
         result.insert(0, group)
+    if adjacent and result and result[-1]["seq"] != last_user_seq(store, scope):
+        result.clear()
     document = {"version": VERSION, "as_of_seq": high,
                 "first_seq": result[0]["seq"] if result else None,
                 "last_seq": result[-1]["seq"] if result else None,
@@ -168,6 +175,7 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
 
 def scoped_history(store, scope):
     eligible = """(q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+        AND t.session IS NOT 'local-control'
         AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
                        WHERE (s.owner_id,s.character_id,s.operation)=(q.owner_id,q.character_id,q.operation))"""
@@ -191,4 +199,16 @@ def scoped_history(store, scope):
         WHERE {eligible} AND h.kind='user'
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
-    return total, high, candidates
+    return total, high, [row for row in candidates if not private(row["content"])]
+
+
+def last_user_seq(store, scope):
+    """Check adjacency by sequence alone, even if the last exchange was private."""
+    return store.db.execute("""
+        SELECT max(h.seq) FROM conversation_turns q
+        JOIN conversation_history h USING(operation)
+        LEFT JOIN turns t USING(operation)
+        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
+        AND q.context_generation=(SELECT context_generation FROM conversations WHERE id=q.conversation_id)
+        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+    """, (*scope, *TERMINAL)).fetchone()[0]

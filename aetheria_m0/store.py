@@ -76,7 +76,7 @@ class Store:
         if inserted.rowcount and kind in {"user", "assistant", "tool_result"}:
             self.conversations.record_experience(op, inserted.lastrowid, kind, occurred_at)
 
-    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False, live=None):
+    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False, live=None, local_reply=None):
         point = fault["point"] if fault else None
         call = fault["callId"] if fault else None
         with self.db:
@@ -93,10 +93,10 @@ class Store:
                 return False
             if not self.conversations.active(scope):
                 raise Rejected("archived")
-            if self.queued() >= QUEUE_LIMIT:
+            if local_reply is None and self.queued() >= QUEUE_LIMIT:
                 raise Rejected("queue_full")
             self.db.execute("INSERT INTO operations VALUES (?,?,?,?)", (operation, content, point, call))
-            if live is not None:
+            if live is not None and local_reply is None:
                 count = self.db.execute("SELECT count(*) FROM live_admissions WHERE grant_id=?",
                                         (live.grant,)).fetchone()[0]
                 if count >= live.public["max_calls"]:
@@ -108,8 +108,18 @@ class Store:
                     INSERT INTO conversation_turns(id,operation,owner_id,character_id,conversation_id,interrupt)
                     VALUES (?,?,?,?,?,?)
                 """, (new_id(), operation, *scope, interrupt))
-            self.db.execute("INSERT INTO queue(operation) VALUES (?)", (operation,))
             self.record(operation, "user", "user", "core", content=content)
+            if local_reply is not None:
+                # Operation identity is the replay fence. Persist the setting
+                # and its reply together, without admitting a provider turn.
+                reply = local_reply(scope)
+                self.db.execute("INSERT INTO turns(operation,session,state) VALUES (?,?,'dispatching')",
+                                (operation, "local-control"))
+                # A request for silence has a terminal receipt but no invented assistant message.
+                messages = [] if reply is None else [{"messageId": new_id(), "text": reply}]
+                self.settle(operation, "completed", messages, source="core", join=True)
+            else:
+                self.db.execute("INSERT INTO queue(operation) VALUES (?)", (operation,))
             return True
 
     def queued(self):
@@ -309,7 +319,7 @@ class Store:
             self.record(op, "terminal:" + state, "terminal", source, session=turn["session"],
                         native_id=turn["message"], native_seq=native_seq, state=state, content=cause)
             self.db.execute("UPDATE turns SET state=? WHERE operation=?", (state, op))
-            if state == "completed" and self.schema_version >= 21:
+            if state == "completed" and self.schema_version >= 21 and turn["session"] != "local-control":
                 from .cognition import discover
                 discover(self, op, self.cognition_clock)
 

@@ -211,9 +211,10 @@ class DSHAdapter:
         await self.bridge.call("admitProactive", dict(text=text, instruction=instruction, deadline=deadline))
         return await self.prompt(text)
 
-    async def submit(self, text):
+    async def submit(self, text, *, guidance=None):
         if self.sdk is None:
-            return (await self.bridge.call("submitText", {"sessionId": self.session, "text": text}))["messageId"]
+            return (await self.bridge.call("submitText", {"sessionId": self.session, "text": text,
+                                                          "guidance": guidance}))["messageId"]
         if self.live:
             await self.bridge.call("admitText", {"text": text})
         return await self.prompt(text)
@@ -306,7 +307,7 @@ class TextWorker:
     def seed_history(self, session, history):
         self.session, self.history = session, history
 
-    async def submit(self, text):
+    async def submit(self, text, *, guidance=None):
         if self.process is None:
             manager = DSHAdapter.open(self.config, self.session, text_epoch=self.epoch)
             self.process = await manager.__aenter__()
@@ -319,7 +320,7 @@ class TextWorker:
             self.process.session = self.session
         await self.process.seed_history(self.history)
         self.history = None
-        return await self.process.submit(text)
+        return await self.process.submit(text, guidance=guidance)
 
     async def next_event(self):
         await self.available.wait()

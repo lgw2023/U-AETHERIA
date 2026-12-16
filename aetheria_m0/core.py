@@ -12,6 +12,9 @@ import uuid
 
 from .credential_binding import loaded
 from . import text_authority
+from .fact_review import plan_review
+from .progress_event import MOTIVE
+from .wording_review import disputed
 from .text_authority import SOURCE as TEXT_SOURCE
 from .text_recovery import reconcile_formats, settle_text
 from . import history_search, memory_api, memory_overview
@@ -23,15 +26,17 @@ from .continuous_memory import ContinuousMemory, COMMANDS as COGNITION_COMMANDS
 from .assisted_persona import AssistedPersona, COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
-from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive
+from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested, decline_requested
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
-from .live import read_route, route_memory_enabled, route_persona_enabled
+from .live import VALID_CATEGORIES, read_route, route_memory_enabled, route_persona_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, context_generation_live, conversation_generation_live, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope, valid_id
-from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
+from .memory_relevance import current_only
+from .turn_privacy import local_only, local_receipt
+from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command, forget_guidance, forget_requested
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
@@ -63,6 +68,7 @@ class Core:
             self.text_database = text_authority.database_identity(config.state / "core.sqlite")
             self.text_data_version = text_authority.data_version(store)
             self.text_wall_offset = time.time_ns() - time.monotonic_ns()
+            self.idle_text_clock = text_authority.IdleTextClock(self.text_wall_offset)
             config.observe_dedicated_write = self.observe_dedicated_write
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
@@ -89,6 +95,7 @@ class Core:
         self.wake = asyncio.Event()
         self.offset = 0
         self.deltas = deque(maxlen=64)
+        self.review_operation = None
         self.checkpoint = None
         self.deadline = None
         self.context = None
@@ -134,6 +141,18 @@ class Core:
     @property
     def live_cognition(self):
         return bool(self.live and self.live.enabled and (self.live.memory_enabled or self.live.persona_enabled))
+
+    @property
+    def can_sample_text_clock(self):
+        # Sampling while idle grants nothing. A combined route may or may
+        # not include time-limited evidence on the next turn.
+        return (self.live and self.live.public.get("data_categories") in VALID_CATEGORIES
+                and not (self.preview or self.config.persona_context or self.config.social_context))
+
+    def text_clock_anchor(self, expiry):
+        if expiry is None and self.can_sample_text_clock:
+            return self.idle_text_clock.offset
+        return self.text_wall_offset
 
     @property
     def effective_recipient(self):
@@ -362,8 +381,15 @@ class Core:
                 history, metadata = snapshot.document, snapshot.metadata
                 self.context_operation = pending[1]
             else:
-                history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context,
-                                                 include_social=self.config.social_context, recipient=self.recipient, live=self.live)
+                restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
+                adjacent = bool(self.live and pending and scope != LEGACY and disputed(pending[2]))
+                if restricted or adjacent:
+                    self.context_operation = pending[1]
+                history, metadata = build_context(
+                    self.store, scope, include_persona=self.config.persona_context,
+                    include_social=self.config.social_context, recipient=self.recipient, live=self.live,
+                    restricted=restricted, adjacent=adjacent,
+                )
             return scope, history, metadata
 
     def stop_live(self, cause, *, revoked):
@@ -443,12 +469,18 @@ class Core:
                         await self.text_worker.close()
                         event = asyncio.create_task(adapter.next_event())
                     pending = self.store.next_input()
+                    if self.can_sample_text_clock:
+                        if pending is None:
+                            # No active permit or queued input can cross this boundary.
+                            self.idle_text_clock.observe(time.monotonic_ns(), time.time_ns())
+                        else:
+                            self.idle_text_clock.dispatch()
                     if pending:
                         await self.continuous.stop()
                         await self.assisted.stop()
                         await self.reflection.stop()
                         await self.generation_driver.stop()
-                    if pending and not self.can_dispatch(scope, pending[0], used, pending[1]):
+                    if pending and not self.can_dispatch(scope, pending[0], used, pending[1], pending[2]):
                         return True
                     if not self.store.conversations.active(scope):
                         return True
@@ -463,10 +495,28 @@ class Core:
                         if self.live:
                             self.live.check(self.config.state)
                             self.connection = "authenticating"
-                        if self.store.context_reset(op):
+                        if self.store.context_reset(op) or (scope != LEGACY and local_only(content)):
                             self.discard_context_turn(op)
                             return True
-                        message = await adapter.submit(content)
+                        # Only an operation ID survives dispatch. Never publish a
+                        # draft via either stream API while awaiting review.
+                        review = plan_review(content, adapter.history) if adapter is self.text_worker else None
+                        self.review_operation = op if review else None
+                        if adapter is self.text_worker:
+                            guidance = review.guidance() if review else {}
+                            from .turn_sources import coordinates
+                            guidance["coordinates"] = coordinates(content, adapter.history)
+                            # Reuse the event parser for an initial wish.
+                            # Never turn this prompt hint into a memory grant.
+                            if (not adapter.history.get("turns") and not adapter.history.get("memory")
+                                    and MOTIVE.fullmatch(content)):
+                                guidance["intentOnly"] = True
+                            receipt = text_authority.previous_delivery(self.store, scope, self.context, adapter.history)
+                            if receipt:
+                                guidance["delivery"] = receipt
+                            message = await adapter.submit(content, guidance=guidance)
+                        else:
+                            message = await adapter.submit(content)
                         if self.text_worker and self.active != op:
                             self.retire_session = True
                         if not valid_id(message):
@@ -515,7 +565,7 @@ class Core:
             event.cancel()
             await asyncio.gather(event, return_exceptions=True)
 
-    def can_dispatch(self, scope, pending, used, operation=None):
+    def can_dispatch(self, scope, pending, used, operation=None, text=""):
         if pending != scope or (scope != LEGACY and used):
             return False
         if scope == LEGACY:
@@ -525,6 +575,10 @@ class Core:
         if self.preview or self.live_cognition:
             return (self.context_operation == operation and "cognitive_manifest" in self.context
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
+        # A warm plain session may already have seeded the previous history.
+        # Bind a clean replacement to this operation, even after queue cancellation.
+        if self.context_operation != (operation if current_only(text) or (self.live and disputed(text)) else None):
+            return False
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
         return (self.context.get("memory_suppression_epoch", 0) == self.store.memory.suppression_epoch(scope[:2])
@@ -601,6 +655,8 @@ class Core:
             adapter.used_at = time.monotonic()
             self.active = self.checkpoint = self.interrupt_target = None
         elif kind == "delta":
+            if self.review_operation == op:
+                return
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]
                 if self.live:
@@ -678,6 +734,8 @@ class Core:
         envelope = {"operation": op, "turn_id": row["turn_id"], "generation": self.generation}
 
         def eligible(current):
+            if self.review_operation == op:
+                return False
             if (adapter is None or adapter is not self.backend or self.active != op or self.scope != scope
                     or current["turn_state"] != "running" or target["attemptId"] is None
                     or self.target(current) != target):
@@ -971,13 +1029,29 @@ class Core:
             interrupt = request.get("interrupt", False)
             if type(interrupt) is not bool or (interrupt and scope == LEGACY):
                 raise Rejected("invalid_request")
-            if self.live and not self.store.get(op):
+            local_reply = None
+            if scope != LEGACY:
+                quiet = self.proactive.quiet_turn(scope, content)
+                if local_only(content):
+                    local_reply = local_receipt
+                elif chat_pause_requested(content):
+                    local_reply = self.proactive.pause_from_chat
+                elif decline_requested(content):
+                    local_reply = self.proactive.decline_from_chat
+                elif forget_requested(content):
+                    local_reply = forget_guidance
+                elif quiet in ("silent", "continue"):
+                    local_reply = lambda _: None
+            if self.live and local_reply is None and not self.store.get(op):
                 if scope == LEGACY:
                     raise Rejected("scoped_conversation_required")
                 if self.runtime_state != "ready" or (self.settings and (self.settings.switching or self.settings.deferred_receipt)):
                     raise Rejected("live_unavailable")
                 self.live.check(self.config.state)
-            created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live)
+            created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live,
+                                        local_reply=local_reply)
+            if created and scope != LEGACY:
+                self.proactive.accepted_turn(scope, op, quiet)
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()
@@ -1027,7 +1101,8 @@ class Core:
             if not valid_id(outfit):
                 raise Rejected("invalid_request")
             item = presentation_intent(self.store, scope, row, request.get("generation"), outfit,
-                                       self.effective_recipient, any(d["id"] == op for d in self.deltas), self.generation)
+                                       self.effective_recipient, any(d["id"] == op for d in self.deltas), self.generation,
+                                       quiet=self.proactive.quiet_pose(scope, op))
             command_id = item["command_id"]
             delivery = self.presentation_deliveries.get(command_id)
             if method == "presentation_intent":

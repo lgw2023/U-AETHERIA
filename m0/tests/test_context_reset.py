@@ -26,6 +26,20 @@ class ContextResetTests(unittest.TestCase):
         _, self.scope = new_conversation(self.store)
         self.core = Core(SimpleNamespace(adapter="mock"), self.store)
 
+    def test_plain_warm_session_rotates_for_current_only_turn(self):
+        complete(self.store, self.scope, "past", "旧输入", "旧回答")
+        core = self.core
+        core.config.persona_context = core.config.social_context = False
+        core.scope = self.scope
+        scope, doc, core.context = core.prepare_context()
+        self.assertTrue(doc["turns"])
+        self.store.submit("private", "只看这条消息，给我出一道题", scope=scope)
+        self.assertFalse(core.can_dispatch(scope, scope, False, "private", "只看这条消息，给我出一道题"))
+        scope, doc, core.context = core.prepare_context()
+        self.assertFalse(doc["turns"])
+        self.assertTrue(core.can_dispatch(scope, scope, False, "private", "只看这条消息，给我出一道题"))
+        self.assertFalse(core.can_dispatch(scope, scope, False, "other", "普通问题"))
+
     def preview(self, key="reset"):
         return confirmation(self.store.conversations.reset_preview(self.scope), key)
 

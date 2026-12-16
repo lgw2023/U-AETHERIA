@@ -6,7 +6,7 @@ from . import assisted_claim
 from .identity import Rejected
 from .memory_extractor import SENSITIVE
 
-RULES = "owner-behavior-zh-1"
+RULES = "owner-behavior-zh-2"
 TOPICS = {
     "observation.expression_style.summary": ("expression_style", "概括重点", r"概括|总结|结论|重点|归纳"),
     "observation.expression_style.explanation": ("expression_style", "展开说明", r"举例|例子|解释|说明|分步|逐条"),
@@ -19,6 +19,18 @@ TOPICS = {
 }
 EXCLUDED = re.compile(r"希望|要求你|想让你|盼望|明天|将会|请先|你应该|下次|将来|以后|应该|我喜欢|我想要|我更喜欢|我宁愿|请你|能否|会不会|好像|似乎|大概|猜|转述|据说|假如|如果|第三方|朋友|同事|他们|她|他说|拒绝|离线|付费|频率|桌面|屏幕|心情|关系|自称|自述")
 END = "。！!"
+REPORT = ("我注意到你", "我观察到你", "刚才你", "刚刚你", "这次你", "这回你",
+          "你刚才", "你刚刚", "你刚听完", "你这次", "你这回")
+# Do not turn a direction or a report of the owner's instruction into
+# evidence of the character's behavior. Preserve actual negative reports.
+DIRECTION = re.compile(
+    r"(?:我|刚才)(?:刚才|刚刚|曾经|之前|已经)?(?:请|要|想让|让|叫|要求|命令|指示|拜托)你|"
+    r"麻烦你|请你|能不能|可不可以|你(?:可以帮|务必|可得|必须|不妨|最好|记得要|帮我)|"
+    r"你(?:先|直接|再|就)?(?:给我|帮我)(?:讲|说|举|提|解释|分析|建议|总结)|"
+    r"你(?:先|直接|再|就)?(?:举|打|换|提)个|(?:解释|讲|说|总结|概括|分析)一下|"
+    r"你(?:再|先|就)?用[^，。！？]{1,24}(?:给我|讲一遍|说一遍|来讲|来解释)|"
+    r"(?:吧|行吗|好不好|好吗|行不行)[。！!]*$"
+)
 
 
 def selection(source, start, end, topic):
@@ -30,7 +42,8 @@ def selection(source, start, end, topic):
         raise Rejected("invalid_selection")
     quote = source[start:end]
     # Never detach a report from quotation, hypothetical or reported framing.
-    if not eligible(topic, quote) or EXCLUDED.search(source) or re.search(r"""[「」『』“”‘’"']""", source):
+    if (not eligible(topic, quote) or EXCLUDED.search(source) or DIRECTION.search("".join(source.split()))
+            or re.search(r"""[「」『』“”‘’"']""", source)):
         raise Rejected("ineligible_selection")
     return quote
 
@@ -47,14 +60,35 @@ def behavior_text_safe(text):
     return assisted_claim.safe(checked)
 
 
+def category(topic):
+    # Existing observations use the bare category. New reports are
+    # independent occurrences, including repeated behavior in the same field.
+    return re.sub(r"\.[0-9a-f]{64}$", "", topic)
+
+
 def eligible(topic, text):
+    topic = category(topic)
     if topic not in TOPICS or not isinstance(text, str) or not 1 <= len(text) <= 180:
         return False
     normal = unicodedata.normalize("NFKC", text)
     return (behavior_text_safe(normal)
-            and not SENSITIVE.search(normal) and not EXCLUDED.search(normal)
+            and not SENSITIVE.search(normal) and not EXCLUDED.search(normal) and not DIRECTION.search("".join(normal.split()))
             and "你" in normal and not re.search(r"[。！？!?;；]", normal.rstrip(END))
             and not normal.endswith(("?", "？")) and bool(re.search(TOPICS[topic][2], normal)))
+
+
+def report_topics(text):
+    """Whole owner statements only. Previewing a match never creates evidence."""
+    if not text.startswith(REPORT) or len(text) > 180:
+        return ()
+    matches = []
+    for topic in TOPICS:
+        try:
+            selection(text, 0, len(text), topic)
+        except Rejected:
+            continue
+        matches.append(topic)
+    return tuple(matches)
 
 
 def command(service, scope, method, req):
@@ -88,7 +122,9 @@ def command(service, scope, method, req):
             raise Rejected("evidence_unavailable")
         review = digest([*scope, raw["source_event_id"], *stamp, text, *tuple(reply[0]), RULES])
         if method == "observation_source":
+            matches = report_topics(text)
             return {"text": text, "reply": reply[0]["content"], "review": review,
+                    "suggested_topic": matches[0] if len(matches) == 1 else None,
                     "topics": [{"id": key, "field": field, "label": label}
                                for key, (field, label, _) in TOPICS.items()]}
         if req["confirmed"] is not True or req["review"] != review:
@@ -102,7 +138,10 @@ def command(service, scope, method, req):
                        (eid, *scope[:2], raw["source_event_id"], stamp[0], VISIBILITY, owner, now_ms()))
             db.execute("INSERT INTO memory_extractions VALUES (?,?,?,?,?,?,?,?,?)",
                        (*scope[:2], eid, None, ledger.extractor.name, ledger.extractor.model, RULES_VERSION, 0, now_ms()))
-        cid = ledger.propose(scope[:2], stamp[0], raw, Claim("fact", "character", topic, quote), creator="role_observation")
+        if ledger.topic_suppressed(scope[:2], ledger.identity.get(scope.character_id)["actor_id"], topic):
+            raise Rejected("evidence_unavailable")
+        occurrence = topic + "." + digest(raw["source_event_id"])
+        cid = ledger.propose(scope[:2], stamp[0], raw, Claim("fact", "character", occurrence, quote), creator="role_observation")
         if not cid or ledger.candidate(scope[:2], cid)["status"] != "pending":
             raise Rejected("source_already_reviewed")
         db.execute("INSERT INTO role_observations VALUES (?,?,?,?,?,?,?,?,?)",

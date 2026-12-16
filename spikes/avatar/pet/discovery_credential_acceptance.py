@@ -189,6 +189,8 @@ def run(opts):
                 (Path(profile["ui"]) / "chat-binding.json").write_text(json.dumps(dict(core=str(core), **scope._asdict())))
                 accounts = [config.account(config.target({k:owner[k] for k in ("owner_id", "host_id")}, name)) for name in PROVIDERS]
                 native.open(launcher)
+                fresh = native.wait("尚未配置")
+                assert fresh["selection"] == PROVIDERS["openai"]
                 native.act("close")
                 assert not (core / config.CONFIG).exists()
                 native.open(launcher)
@@ -308,7 +310,9 @@ def run(opts):
                         native.open(launcher)
                         view = native.wait("外部 Host 管理")
                         assert not view["buttons"]["停止本机连接并管理发现服务"]
-                        assert config.PROVIDERS["dashscope"][0] in "\n".join(view["labels"])
+                        labels = "\n".join(view["labels"])
+                        assert view["selection"] == PROVIDERS["openai"]
+                        assert config.PROVIDERS["openai"][0] in labels and "gpt-6.3-astra" in labels
                         assert status(external)["host_pid"] == host.pid
                     assert host.poll() is None and not (external / config.MANAGED).exists()
                 if opts.older:

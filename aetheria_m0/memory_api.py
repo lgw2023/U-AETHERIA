@@ -96,10 +96,14 @@ def binding(state):
         raise Rejected("memory_api_unconfigured") from None
 
 
+ASTRA_EFFORT = "low"
+
+
 def payload(plan, instruction, source):
     messages = [{"role": "system", "content": instruction}, {"role": "user", "content": source}]
     if plan["provider"] == "openai":
-        return dict(model=plan["model"], input=messages, store=False, reasoning={"effort": "high"},
+        return dict(model=plan["model"], input=messages, store=False,
+                    reasoning={"effort": ASTRA_EFFORT if plan["model"] == "gpt-6.3-astra" else "high"},
                     text={"format": {"type": "json_object"}}, max_output_tokens=plan["max_tokens"])
     return dict(model=plan["model"], messages=messages, stream=False, temperature=0,
                 max_tokens=plan["max_tokens"], enable_thinking=True, response_format={"type": "json_object"})
@@ -160,7 +164,12 @@ async def infer(plan, instruction, source, before_send):
                     reply.begin()
                     if reply.status != 200:
                         raise Rejected("memory_api_unavailable")
-                    return result_text(plan["provider"], json.loads(reply.read()))
+                    data = json.loads(reply.read())
+                    if plan["provider"] == "openai" and plan["model"] == "gpt-6.3-astra":
+                        if (data.get("model") != plan["model"] or data.get("store") is not False
+                                or data.get("reasoning", {}).get("effort") != ASTRA_EFFORT):
+                            raise ValueError
+                    return result_text(plan["provider"], data)
             finally:
                 writer.close()
     except TimeoutError:

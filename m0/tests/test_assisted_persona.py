@@ -40,6 +40,19 @@ class ObservationTests(unittest.TestCase):
             with self.assertRaisesRegex(Rejected,"invalid_output"):
                 contract.result(json.dumps(dict(obj,**changes)),obj["field"],2)
 
+    def test_requests_are_not_reports_of_character_behavior(self):
+        for suffix, phrases in (
+                ("expression_style.explanation", ("你先举个例子。", "你给我举个例子。", "你用类比解释一下。")),
+                ("expression_style.analogy", ("你刚刚能不能再换个比喻。", "你用比喻给我讲一遍。", "我要你用类比解释。", "你能不能用个比喻。",
+                                             "刚才我让你用比喻。", "你刚才那个例子换个比喻吧。")),
+                ("interaction_preference.respond", ("你直接给我建议吧。", "我让你给建议。", "麻烦你先倾听。"))):
+            for text in phrases:
+                with self.subTest(text=text), self.assertRaisesRegex(Rejected, "ineligible_selection"):
+                    selection(text, 0, len(text), "observation."+suffix)
+        topic = "observation.expression_style.analogy"
+        for text in ("你刚才那个比喻我一下就听懂了。", "这回你又打了个比喻，挺清楚的。"):
+            self.assertEqual(selection(text, 0, len(text), topic), text)
+
     def test_ledger_lifecycle_and_scope(self):
         with TemporaryDirectory() as folder, closing(Store(":memory:")) as store:
             service=Core(SimpleNamespace(state=Path(folder),adapter="mock"),store).assisted

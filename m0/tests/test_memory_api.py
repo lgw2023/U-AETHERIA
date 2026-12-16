@@ -21,7 +21,7 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
 
     def test_binds_only_official_recipient_and_its_credential(self):
         plan = memory_api.binding(self.state)
-        self.assertEqual((plan["provider"], plan["credential_ref"]), ("dashscope", "huawei_dashscope"))
+        self.assertEqual((plan["provider"], plan["model"]), ("openai", "gpt-6.3-astra"))
         config = self.state / "memory-api.json"
         config.write_text('{"provider":"openai"}')
         plan = memory_api.binding(self.state)
@@ -48,7 +48,7 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_projection_and_chunked_response(self):
         (self.state / "memory-api.json").write_text('{"provider":"openai"}')
         plan = memory_api.binding(self.state)
-        data = json.dumps(dict(status="completed", output=[
+        data = json.dumps(dict(status="completed", model="gpt-6.3-astra", store=False, reasoning={"effort":"low"}, output=[
             dict(type="reasoning"), dict(type="message", role="assistant", content=[
                 dict(type="output_text", text='{"kind":"no_candidate"}')])])).encode()
         writer, opener = self.connection(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -60,6 +60,8 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"Authorization: Bearer fixture-openai", header)
         self.assertNotIn(b"fixture-bailian", header)
         request = json.loads(body)
+        self.assertEqual(request["model"], "gpt-6.3-astra")
+        self.assertEqual(request["reasoning"], {"effort": "low"})
         self.assertFalse(request["store"])
         self.assertEqual(request["input"], [{"role": "system", "content": "固定指令"},
                                            {"role": "user", "content": "合成原文"}])
@@ -88,7 +90,7 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(Rejected, "memory_api_unconfigured"):
                     await memory_api.infer(binding, "instructions", "synthetic source", Mock())
             opener.assert_not_called()
-            response = dict(status="completed", output=[dict(type="message", role="assistant",
+            response = dict(status="completed", model="gpt-6.3-astra", store=False, reasoning={"effort":"low"}, output=[dict(type="message", role="assistant",
                 content=[dict(type="output_text", text='{"kind":"no_candidate"}')])])
             body = json.dumps(response).encode()
             writer, _ = self.connection(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + body)
@@ -97,6 +99,15 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(b"Authorization: Bearer fixture-managed-openai", head)
             self.assertNotIn(b"Authorization: Bearer fixture-openai", head)
             self.assertEqual(json.loads(raw)["input"][-1]["content"], "synthetic source")
+
+    async def test_astra_requires_matching_response_identity_effort_and_storage(self):
+        plan = memory_api.binding(self.state)
+        for change in ({"model": "different"}, {"reasoning": {"effort": "high"}}, {"reasoning": {}}, {"store": True}, {"model": None}):
+            response = dict(model=plan["model"], reasoning={"effort": "low"}, store=False, status="completed",
+                            output=[dict(type="message", role="assistant", content=[dict(type="output_text", text="{}")])])
+            self.connection(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + json.dumps(response | change).encode())
+            with self.assertRaisesRegex(Rejected, "memory_api_invalid_output"):
+                await memory_api.infer(plan, "instruction", "source", lambda: None)
 
     async def test_revoked_after_connect_sends_nothing(self):
         plan = memory_api.binding(self.state)

@@ -1,5 +1,9 @@
 """Regression cases for the private relevance scorer and its resource limits."""
 from contextlib import closing
+from datetime import datetime
+import json
+
+from aetheria_m0.full_message_claim import parse_result
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -11,6 +15,68 @@ from m0.tests.test_memory import source
 
 
 class RelevanceTests(TestCase):
+    def test_event_titles_do_not_capture_personal_questions(self):
+        planner = LocalKeywordQuery()
+        for q, topic in (("我提过的晚间活动是什么？", "schedule.routine"), ("纠正后的那款茶是什么？", "preference.drink")):
+            self.assertGreater(planner.plan(q).score(topic, "我喜欢喝红茶。"), 0)
+
+    def test_four_character_title_needs_correct_calendar_day(self):
+        quote = "灯塔晚风，喜欢。记住今天这个小标题吧。"
+        result = json.dumps(dict(kind="fact", topic="interaction.named", quote=quote, value=quote, qualifiers=[]))
+        claim = parse_result(result, quote + "你明天真的还会记得吗？").claim
+        query = LocalKeywordQuery().plan("早呀栖光，昨天那四个字还记得不？")
+        received = datetime(2026, 12, 10, 23, 59).timestamp() * 1000
+        self.assertEqual(query, LocalKeywordQuery().plan("昨天那四个字还记得不？"))
+        for day in (10, 11, 12):
+            now = datetime(2026, 12, day, 23, 59).timestamp() * 1000
+            self.assertEqual(bool(query.score(claim.topic, claim.content, received_at=received, now=now)), day == 11)
+        for q in ("咱俩起的标题叫什么？", "还记得「灯塔晚风」是指什么吗？", "还记得灯塔晚风吗？"):
+            self.assertGreater(LocalKeywordQuery().plan(q).score(claim.topic, claim.content), 0)
+
+    def test_one_turn_exclusions_and_communication_requests(self):
+        planner = LocalKeywordQuery()
+        for text in (
+            "别调我的长期记忆。你知道我喜欢什么回复方式吗？",
+            "不用以前的偏好，只看这句话。你觉得我平时喜欢什么回复方式？",
+            "别用记忆。你记得我平时喜欢什么回复方式吗？",
+            "别翻记录，你觉得我喜欢什么回复方式？",
+            "不要使用我的记忆。你觉得我平时喜欢什么回复方式？",
+            "这次别参考我的历史偏好，猜猜我喜欢什么回复方式？",
+            "请不要检索长期记忆，你觉得我喜欢什么回复方式？",
+            "先别查，我喜欢怎样的回复方式？",
+            "只看这一条消息，不要带上任何过去的内容。猜猜我喜欢什么回复方式？",
+            "我喜欢什么回复方式？这次不要用记忆。",
+            "我喜欢什么回复方式？这次不要读取记忆。",
+            "我喜欢什么回复方式？别把我的偏好发给模型。",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(planner.plan(text))
+        for text in (
+            "你记得我平时喜欢什么回复方式吗？",
+            "我平常喜欢你怎么跟我说话？",
+            "我喜欢你怎么回我？",
+            "我对你的回答有什么偏好？",
+            "按我喜欢的回复方式，直接告诉我今天要不要收工。",
+            "咱们之前聊过我喜欢你先说什么，还记得吗？",
+        ):
+            with self.subTest(text=text):
+                self.assertIn("preference.communication", planner.plan(text).topics)
+
+    def test_natural_preference_questions_and_corrections(self):
+        planner = LocalKeywordQuery()
+        for question, topic, content in (
+            ("你知道我希望你回复得详细点，还是短一点吗？", "preference.communication", "我喜欢简短的回复"),
+            ("我希望你说话是什么风格来着？", "preference.communication", "我喜欢详细的解释"),
+            ("我一周通常哪几天上班？", "schedule.workday", "工作日：周二"),
+            ("我最近改口了，现在喜欢喝什么？", "preference.drink", "我喜欢喝红茶"),
+        ):
+            with self.subTest(question=question):
+                self.assertGreater(planner.plan(question).score(topic, content), 0)
+        for question in ("我喜欢详细的回答吗？", "详细回答一下这个问题", "我朋友希望你说话是什么风格？",
+                         "我希望你说话像谁？", "你自己喜欢简短还是详细的回复？"):
+            with self.subTest(question=question):
+                self.assertEqual(planner.plan(question).score("preference.communication", "我喜欢简短的回复"), 0)
+
     def test_rank_discriminative_value_then_topic_then_time(self):
         plan = LocalKeywordQuery().plan("我的工作日和最爱喝的红茶")
         exact = plan.score("preference.drink", "喜欢：红茶")

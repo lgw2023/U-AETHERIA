@@ -61,7 +61,7 @@ class ManagedDiscoveryTests(unittest.TestCase):
     def test_pending_incomplete_mismatch_and_foreign_accounts_fail_closed(self):
         legacy = memory_api.binding(self.root)
         self.assertNotIn("managed_revision", legacy)
-        self.assertEqual(legacy["provider"], "dashscope")
+        self.assertEqual(legacy["provider"], "openai")
         pending = self.stage("openai")
         self.assertEqual(memory_api.status(self.root, self.owner)["credential_state"], "pending")
         with self.assertRaisesRegex(Rejected, "memory_api_unconfigured"):

@@ -12,7 +12,7 @@ static NSString *reason(NSString *code) {
         @"busy": @"文字服务正在处理其他任务，请稍后再确认",
         @"source_already_reviewed": @"此来源已有处理记录，请查看原审核结果",
         @"source_ineligible": @"这条消息不符合角色行为观察条件",
-        @"ineligible_selection": @"请选择符合所选观察主题的本人完整陈述",
+        @"ineligible_selection": @"请选择你对她实际做法的完整描述。单纯要求她怎样做不算行为观察。",
         @"subject_unresolved": @"主体尚未确认",
         @"sensitive": @"受限信息无法晋升",
         @"proposal_unverified": @"未保存。此值超出当前主题可校验范围，草稿已保留",
@@ -271,8 +271,15 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     _recall.enabled = chosen && !self.candidates && [_target[@"assisted"] boolValue] &&
         ([_target[@"memory_type"] isEqual:@"fact"] || [_target[@"memory_type"] isEqual:@"summary"]);
     _followup.hidden = ![_binding[@"proactive_followup"] boolValue] || self.candidates;
-    _followup.enabled = chosen && [@[@"preference.drink", @"preference.food", @"interest.reading"]
-        containsObject:stringValue(_target[@"topic"])] &&
+    BOOL namedEvent = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.named."] &&
+        [_target[@"memory_type"] isEqual:@"summary"];
+    BOOL sharedScene = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.scene."];
+    BOOL progressEvent = !sharedScene && ![stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.narrative."] && [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress."] &&
+        [_target[@"memory_type"] isEqual:@"summary"];
+    BOOL closedOrLinked = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.done."] ||
+        [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.linked."];
+    _followup.enabled = chosen && !closedOrLinked && (namedEvent || progressEvent || [@[@"preference.drink", @"preference.food", @"interest.reading"]
+        containsObject:stringValue(_target[@"topic"])]) &&
         [@[@"fact", @"summary"] containsObject:stringValue(_target[@"memory_type"])];
     BOOL autoSupported = [_binding[@"proactive_auto_followup"] boolValue];
     _autoItem.hidden = _autoConfirm.hidden = _autoClear.hidden = !autoSupported || self.candidates;
@@ -280,7 +287,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     NSDictionary *selection = [self autoSelection];
     BOOL included = selection && [_autoDraft containsObject:selection];
     _autoItem.title = included ? @"移出自动续聊草稿" : @"加入自动续聊草稿";
-    _autoItem.enabled = _followup.enabled && (included || _autoDraft.count < 3);
+    _autoItem.enabled = _followup.enabled && !namedEvent && !progressEvent && (included || _autoDraft.count < 3);
     _autoConfirm.enabled = _autoClear.enabled = ready && _autoDraft.count > 0;
     _autoConfirm.title = [NSString stringWithFormat:@"核对自动续聊（%lu）…", (unsigned long)_autoDraft.count];
     _autoView.enabled = ready;
@@ -1142,7 +1149,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         self->_cognitionSheet=sheet;
         sheet.messageText=api ? @"授权云端 API 发现待审记忆" : @"授权后台提取待审记忆";
         if (api) {
-            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
+            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选，包括日常事实、共同命名、单次进展和共同经历中本人当时的感受。进展会保留整条原话，可能包含他人的安排，请逐条核对。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
                 self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],r[@"maximum"],r[@"days"]];
         } else sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
@@ -1161,6 +1168,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     }];
 }
 
+- (void)observationTopicChanged:(NSPopUpButton *)sender {
+    _observationSheet.buttons.firstObject.enabled = (sender.selectedItem.representedObject != nil);
+}
+
 - (void)observe:(id)sender {
     NSDictionary *src = _source.selectedItem.representedObject;
     if (!src) return;
@@ -1169,7 +1180,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"记录角色行为观察";
-        alert.informativeText = @"在本人原文中选择完整陈述，并核对同回合回复。确认后，以你对当前角色已发生行为的报告提交审核。";
+        NSString *suggestion = stringValue(r[@"suggested_topic"]);
+        alert.informativeText = suggestion.length
+            ? @"本机根据你的原话预选了一个主题。请核对她实际做过的事和原文，主题可以改。确认后只提交待审。"
+            : @"选择你描述她实际做法的完整陈述，核对回复和主题。确认后只提交待审。";
         [alert addButtonWithTitle:@"我确认并提交待审"];
         [alert addButtonWithTitle:@"取消"];
         NSTextView *(^reader)(NSString *) = ^NSTextView *(NSString *content) {
@@ -1185,7 +1199,14 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
             NSString *field = [topic[@"field"] isEqual:@"expression_style"] ? @"表达风格" : @"互动偏好";
             [topics addItemWithTitle:[NSString stringWithFormat:@"%@ · %@",field,topic[@"label"]]];
             topics.lastItem.representedObject = topic[@"id"];
+            if ([suggestion isEqual:topic[@"id"]]) [topics selectItem:topics.lastItem];
         }
+        if (!suggestion.length) {
+            [topics addItemWithTitle:@"请选择观察主题"];
+            [topics selectItem:topics.lastItem];
+        }
+        topics.target = self;
+        topics.action = @selector(observationTopicChanged:);
         NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0,0,440,227)];
         NSArray *views = @[reader(r[@"reply"]), original];
         for (NSUInteger n=0; n<2; n++) {
@@ -1202,11 +1223,13 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         alert.accessoryView = panel;
         self->_observationSheet = alert;
         self->_observationTopics = topics;
+        [self observationTopicChanged:topics];
         [original setSelectedRange:NSMakeRange(0,original.string.length)];
         NSUInteger generation = self->_revision;
         [alert beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse response) {
             self->_observationSheet = nil; self->_observationTopics = nil;
             if (response != NSAlertFirstButtonReturn || generation != self->_revision || !self->_window.visible) return;
+            if (!topics.selectedItem.representedObject) return;
             NSRange range = original.selectedRange;
             if (!range.length) { self->_notice.stringValue = @"请选择完整观察原文"; return; }
             NSUInteger start = [[original.string substringToIndex:range.location] lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
@@ -1572,17 +1595,18 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     for (NSDictionary *conflict in item[@"conflicts"])
         if ([conflict[@"kind"] isEqual:@"different_value"] && (item[@"proposal"] || [item[@"topic"] hasPrefix:@"observation."] || [item[@"topic"] isEqual:@"interaction.shared"])) replace = YES;
     _accept.title = replace ? ((item[@"proposal"] || [item[@"topic"] hasPrefix:@"observation."]) ? @"更新此记忆" : @"更新共同经历") : @"接受";
+    BOOL namedEvent = [stringValue(item[@"topic"]) hasPrefix:@"interaction.named."];
     NSString *content = stringValue(item[@"content"]);
     NSString *subject = stringValue(item[@"subject_actor_id"]);
     NSDictionary *kinds = @{@"fact":@"事实", @"summary":@"摘要", @"reflection":@"反思", @"model":@"自述模型"};
     NSMutableArray *blocks = [NSMutableArray new];
     for (NSString *code in item[@"blocks"]) [blocks addObject:reason(code)];
     if ([item[@"conflicts"] count]) [blocks addObject:@"存在同主题冲突"];
-    _summary.stringValue = [NSString stringWithFormat:@"%@　·　%@ v%@\n主体 %@　%@",content,kinds[item[@"memory_type"]] ?: item[@"memory_type"],
+    _summary.stringValue = [NSString stringWithFormat:@"%@　·　%@ v%@\n主体 %@　%@",content,namedEvent ? @"共同经历" : (kinds[item[@"memory_type"]] ?: item[@"memory_type"]),
         item[@"version"],subject.length ? subject : @"未确认",[blocks componentsJoinedByString:@"，"]];
     if (NSDictionary *proposal = item[@"proposal"]) {
         _evidence.string = [NSString stringWithFormat:@"原文　%@\n主题　%@　主体　Owner\n模型提议　%@\n限定　%@\n%@%@\n",
-            proposal[@"quote"],item[@"topic"],proposal[@"proposed_value"],[proposal[@"qualifiers"] componentsJoinedByString:@"、"],
+            proposal[@"quote"],namedEvent ? @"共同经历命名" : ([item[@"topic"] hasPrefix:@"interaction.progress.scene."] ? @"共同经历（含原话）" : [item[@"topic"] hasPrefix:@"interaction.progress."] ? @"单次进展（含原话）" : item[@"topic"]),proposal[@"proposed_value"],[proposal[@"qualifiers"] componentsJoinedByString:@"、"],
             [item[@"owner_edited"] boolValue] ? @"当前值经 Owner 编辑。 " : @"",
             item[@"current_content"] ? [@"现有记忆　" stringByAppendingString:item[@"current_content"]] : @""];
     }
@@ -1677,7 +1701,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     NSString *action = command[@"memory"];
     if ([action isEqual:@"captureAccepted"] && _accepted) captureGuidance(@[_notice,_viewAccepted,_reviewAccepted], @"accepted.png");
     if ([action isEqual:@"confirm_observation"] && _observationSheet) {
-        [_observationTopics selectItemAtIndex:[command[@"index"] integerValue]];
+        if (command[@"index"]) {
+            [_observationTopics selectItemAtIndex:[command[@"index"] integerValue]];
+            [self observationTopicChanged:_observationTopics];
+        }
         [_observationSheet.buttons.firstObject performClick:nil];
     } else if ([action isEqual:@"measure"] && _window.visible) {
         NSUInteger index = [command[@"screen"] unsignedIntegerValue];
@@ -1721,7 +1748,8 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         if ([command[@"double"] boolValue] && button.enabled) [button performClick:nil];
     }
     @synchronized(self) {
-        return @{@"cognition_sheet":_cognitionSheet.messageText ?: @"", @"cognition_state":_cognitionSheet.informativeText ?: @"", @"observation_sheet":@(_observationSheet != nil), @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
+        return @{@"cognition_sheet":_cognitionSheet.messageText ?: @"", @"cognition_state":_cognitionSheet.informativeText ?: @"", @"observation_sheet":@(_observationSheet != nil),
+            @"observation_topic":_observationTopics.selectedItem.representedObject ?: @"", @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
             @"service_revision":_serviceRevision ?: @"", @"can_view":@(_viewAccepted.enabled), @"can_review":@(_reviewAccepted.enabled), @"use_preview":@(_recallPlan != nil),
             @"title":_role.stringValue ?: @"", @"summary":_summary.stringValue ?: @"", @"notice":_notice.stringValue ?: @"",
             @"sources":_source.itemTitles ?: @[], @"items":_items.itemTitles ?: @[], @"target":_target[@"id"] ?: @"",

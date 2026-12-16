@@ -1,4 +1,6 @@
 """Private Host socket validation for M1.1 Memory commands."""
+import re
+
 from .identity import Rejected
 from . import memory_review_authority
 
@@ -18,6 +20,24 @@ REVIEW_FIELDS = {
     "correct": {"content"},
     "forget": set(),
 }
+
+
+# A chat reference such as "that preference" has no reviewed item/version.
+# Keep it local and point to the existing scoped, version-checked action.
+_FORGET = re.compile(
+    r"(?:栖光[，,]?)?(?:请你?|麻烦你?|帮我)?(?:把)?"
+    r"(?:(?:忘掉|忘记|删除|删掉|停止使用)(?:我|刚才|之前|上次|这|那|关于|所有|全部|有关|记忆|偏好)"
+    r"|(?:刚才|之前|上次|这|那)[^，。！？]{0,20}(?:记忆|偏好|消息|件事)(?:请你?)?(?:忘掉|忘记|删除|删掉|停止使用))"
+)
+
+
+def forget_requested(text):
+    return bool(_FORGET.match("".join(text.split())))
+
+
+def forget_guidance(scope):
+    return ("还没有删除。请到「角色记忆」的「有效记忆」里选中那一条，点「停止使用」。"
+            "这会停止本机使用该记忆，原聊天记录仍会保留。")
 
 
 def command(store, method, request, valid_id):

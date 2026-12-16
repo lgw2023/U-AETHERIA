@@ -7,6 +7,7 @@ import json
 import re
 import time
 
+from . import named_event, progress_event
 from .auto_followup import AutoFollowup, MESSAGES as FOLLOWUP_MESSAGES, REASON as AUTO_FOLLOWUP, STAMP as BINDING_STAMP
 from .contextual_companion import ContextualCompanion
 from .social_evidence import write_transaction
@@ -19,12 +20,57 @@ MAX_LATENESS = 20_000
 TTL = 90_000
 EVENT_LIMIT = 256
 BUBBLE_PAUSE_MS = 60 * 60_000
+PROGRESS_INVITATION = "想接着聊聊上次的事吗？"
+EVENT_INVITATION = "想聊聊我们一起取过的那个名字吗？想安静一会儿也好。"
 FOLLOWUP_TTL = 24 * 60 * 60_000
 VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
                     "work/E01", "work/W01", "work/E07"}
 POLICY_VERSION = 1
 FREQUENCIES = {"hourly": 3_600_000, "occasional": 10_800_000, "rare": 21_600_000}
 MESSAGES = ("我在这里。想聊的话，随时叫我。", "今天过得怎么样？", "有空的话，要不要聊一会儿？")
+# Only a complete first-person request can change a setting. Never parse
+# model output, pasted dialogue, bare durations or ambiguous mood cues.
+_HOUR = r"(?:(?:一|1|１)个?小时|(?:60|六十)分钟)"
+_PROACTIVE = r"主动(?:消息|陪伴|搭话|问候)"
+_PAUSE_CHAT = re.compile(
+    r"(?:栖光[，,。！!]?)?(?:好了[，,]到这里就好[。！])?"
+    r"(?:(?:今天|今晚|今晚上)?我(?:想)?(?:一个人|自己)?(?:安静|待)一?会儿?[，,。]?"
+    r"(?:你?别主动来找我[。！])?)?"
+    r"(?:请|麻烦)?你?(?:能不能|能|可以)?(?:帮我|替我)?把?"
+    rf"(?:{_PROACTIVE}暂停{_HOUR}|暂停{_PROACTIVE}{_HOUR}|暂停{_HOUR}{_PROACTIVE}|"
+    rf"(?:接下来|未来|从现在起)?{_HOUR}内?先?(?:别|不要)"
+    r"(?:打扰我|主动(?:来)?找我|主动给我发消息|主动搭话)(?:[，,。]能帮我暂停一下)?)"
+    r"(?:吧|好吗|吗|可以吗)?[。！？!?]?"
+)
+
+
+_COMPANY = r"(?:栖光[，,]?)?(?:别分析了[，,。])?(?:请|就|先)?(?:安静|静静)(?:地)?陪(?:着)?我(?:一?小?会儿?|一下)?(?:吧|就好)?"
+_QUIET_COMPANY = re.compile(_COMPANY + r"[。！!]?")
+_NO_REPLY = re.compile(rf"(?:{_COMPANY}[，,。])?(?:这条|这次|现在)?(?:请)?(?:先)?(?:别|不用|不要)(?:回复|回我|说话)(?:了)?[。！!]?")
+_ACK = re.compile(r"(?:嗯嗯?|好的?|唔|谢谢你?)[。…]*")
+
+
+def single_event(topic):
+    return (topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + "."))
+            and not topic.startswith((progress_event.TOPIC + ".scene.", progress_event.TOPIC + ".narrative.")))
+
+
+def invitation(topic):
+    if topic.startswith(progress_event.TOPIC + "."):
+        return PROGRESS_INVITATION
+    return EVENT_INVITATION if topic.startswith(named_event.TOPIC + ".") else FOLLOWUP_MESSAGES[topic]
+
+
+def decline_requested(text):
+    return len(text) <= 80 and bool(re.fullmatch(
+        r"(?:这?件?事(?:情)?(?:已经)?解决了[，,。])?(?:请)?(?:取消这次续聊|(?:不用|不要|别)再(?:跟进|续聊|提醒我这件事)了?)[。！!]?",
+        "".join(text.split())))
+
+
+def chat_pause_requested(text):
+    return len(text) <= 120 and bool(_PAUSE_CHAT.fullmatch("".join(text.split())))
+
+
 STAGES = ["accepted", "started", "visual_committed", "completed"]
 OPEN = ("pending", "claimed", "displayed")
 SCOPE = {"character_id", "conversation_id"}
@@ -62,6 +108,7 @@ class Proactive:
         self.auto_followup = AutoFollowup(self)
         self.generator = None
         self.presence = None
+        self.quiet_until = {}
         self.last_sample = None
         self.ticks = 0
         self.counts = {}
@@ -108,10 +155,23 @@ class Proactive:
             "character": character["display_name"], "conversation": conversation["title"] or f"会话 {conversation['number']}"
         }
 
-    def followup_memory(self, scope, permission, memory_id, version, now, *, metadata_only=False):
+    def followup_memory(self, scope, permission, memory_id, version, now, *, metadata_only=False, single=False):
         memory = self.store.memory_projection.approved(
             scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now,
             metadata_only=metadata_only)
+        if single and memory["memory_type"] == "summary" and single_event(memory["topic"]):
+            if memory["topic"].startswith(progress_event.TOPIC + "."):
+                # Don't follow a closed or overtaken balance. Check metadata
+                # only, never read later accounts for the invitation.
+                kind, unit, _ = memory["topic"][len(progress_event.TOPIC)+1:].split(".")
+                if kind in ("done", "linked") or self.db.execute("""
+                    SELECT 1 FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+                    WHERE (i.owner_id,i.character_id)=(?,?) AND i.topic GLOB ? AND v.status='active'
+                    AND i.id<>? AND v.received_at >= (SELECT received_at FROM memory_versions
+                        WHERE memory_id=? AND version=?) LIMIT 1
+                """, (*scope[:2], f"{progress_event.TOPIC}.*.{unit}.*", memory_id, memory_id, version)).fetchone():
+                    raise Rejected("followup_topic_unavailable")
+            return memory
         if memory["topic"] not in FOLLOWUP_MESSAGES:
             raise Rejected("followup_topic_unavailable")
         return memory
@@ -123,9 +183,9 @@ class Proactive:
             raise Rejected("archived")
         if not settings["enabled"] or settings["content_mode"] != "local":
             raise Rejected("followup_requires_local")
-        memory = self.followup_memory(scope, stamp[0], memory_id, version, self.clock())
+        memory = self.followup_memory(scope, stamp[0], memory_id, version, self.clock(), single=True)
         return {**names, "stamp": list(stamp), "settings_version": settings["version"],
-                "message": FOLLOWUP_MESSAGES[memory["topic"]]}
+                "message": invitation(memory["topic"])}
 
     def followup(self, scope, stamp, now):
         state, row, memory = self.checked_followup(scope, stamp, now)
@@ -148,7 +208,7 @@ class Proactive:
             return "invalid", row, None
         try:
             memory = self.followup_memory(scope, stamp[0], row["memory_id"], row["memory_version"], now,
-                                          metadata_only=metadata_only)
+                                          metadata_only=metadata_only, single=True)
         except Rejected:
             return "invalid", row, None
         return ("offered" if row["offered_event_id"] else "waiting"), row, memory
@@ -166,7 +226,7 @@ class Proactive:
         memory_id, version = change["followup_memory"], change["followup_version"]
         if not settings["enabled"] or settings["content_mode"] != "local":
             raise Rejected("followup_requires_local")
-        memory = self.followup_memory(scope, stamp[0], memory_id, version, now)
+        memory = self.followup_memory(scope, stamp[0], memory_id, version, now, single=True)
         expires = min(now + FOLLOWUP_TTL, memory["valid_until"] or now + FOLLOWUP_TTL)
         self.db.execute("""
             INSERT OR REPLACE INTO proactive_followups VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)
@@ -336,6 +396,66 @@ class Proactive:
         minute = calendar.hour * 60 + calendar.minute
         return start <= minute < end if start < end else minute >= start or minute < end
 
+    def quiet_turn(self, scope, text):
+        """Classify only explicit requests and short unambiguous acknowledgments."""
+        # A final independent instruction may follow a full message.
+        # Never match across quotes or inside a clause (reported speech,
+        # a conditional, or the object of a translation request).
+        from .speech import outside_quotes
+        tail = re.split(r'[。！!？?\n]', outside_quotes(text).rstrip("。！! \t\r\n"))[-1]
+        if _NO_REPLY.fullmatch("".join(tail.split())):
+            return "silent"
+        # The final act can be independent of another request in the
+        # same sentence. A reported instruction is not addressed to us.
+        from .response_units import _clauses
+        from .meaning import _FRAME
+        from .fact_review import _MODAL, _QUERY
+        from .wording_review import _REPORT
+        parts = list(_clauses("".join(tail.split())))
+        if len(parts) > 1 and _NO_REPLY.fullmatch(parts[-1]):
+            context = ''.join(parts[:-1])
+            if (context and '…' not in context and not set(context).intersection('他她：:')
+                    and not any(check.search(context) for check in (_FRAME, _MODAL, _QUERY, _REPORT))
+                    and not context.endswith(('说', '问', '写', '翻译'))):
+                return "silent"
+        if len(text) > 64:
+            return None
+        text = "".join(text.split())
+        if _NO_REPLY.fullmatch(text):
+            return "silent"
+        if _QUIET_COMPANY.fullmatch(text):
+            return "acknowledge"
+        if _ACK.fullmatch(text) and scope in self.quiet_until:
+            active, stamp, _ = self.target(scope)
+            if active and self.still_quiet(scope, stamp, self.monotonic()):
+                return "continue"
+        return None
+
+    def accepted_turn(self, scope, operation, action):
+        # The lease is ephemeral, scoped to this conversation generation, and
+        # never extended by a replay or an acknowledgment.
+        if action == "continue":
+            stamp, until, _ = self.quiet_until[scope]
+            self.quiet_until[scope] = (stamp, until, operation)
+            return
+        self.quiet_until.pop(scope, None)
+        if action in ("silent", "acknowledge"):
+            now = self.monotonic()
+            self.quiet_until = {k: v for k, v in self.quiet_until.items() if v[1] > now}
+            _, stamp, _ = self.target(scope)
+            self.quiet_until[scope] = (stamp, now + 300, operation)
+
+    def quiet_pose(self, scope, operation):
+        saved = self.quiet_until.get(scope)
+        if not saved or saved[2] != operation:
+            return False
+        active, stamp, _ = self.target(scope)
+        return active and self.still_quiet(scope, stamp, self.monotonic())
+
+    def still_quiet(self, scope, stamp, mono):
+        saved = self.quiet_until.get(scope)
+        return saved is not None and saved[0] == stamp and mono < saved[1]
+
     def gate(self, presence, settings, now, mono):
         active, stamp, _ = self.target(presence.scope)
         if not active or stamp != presence.stamp:
@@ -348,7 +468,7 @@ class Proactive:
             return "quiet_hours"
         if mono >= presence.lease_until:
             return "surface_lost"
-        if not presence.available or self.busy():
+        if not presence.available or self.busy() or self.still_quiet(presence.scope, stamp, mono):
             return "busy"
         return self.context.gate(presence.scope)
 
@@ -437,6 +557,14 @@ class Proactive:
         mode = settings["content_mode"]
         message = None
         reason = "scheduled_check_in"
+        if not outcome and mode == "local":
+            state, row, _ = self.checked_followup(presence.scope, presence.stamp, now, metadata_only=True)
+            if (state == "invalid" and not row["offered_event_id"]
+                    and presence.stamp == tuple(row[k] for k in BINDING_STAMP)):
+                # An invalidated invitation must not become a generic greeting.
+                self.change_followup(presence.scope, presence.stamp, settings,
+                                     {"cancel_followup": row["request_key"]}, None, now)
+                outcome = "followup_unavailable"
         if not outcome:
             if mode == "model":
                 try:
@@ -456,7 +584,7 @@ class Proactive:
                 row, memory = self.followup(presence.scope, presence.stamp, now)
                 if row and not row["offered_event_id"]:
                     reason = "memory_followup"
-                    message = FOLLOWUP_MESSAGES[memory["topic"]]
+                    message = invitation(memory["topic"])
                     expires = min(expires, row["expires_at"])
                     self.db.execute("""
                         UPDATE proactive_followups SET offered_event_id=?
@@ -517,8 +645,11 @@ class Proactive:
                                       (event["event_id"],)).fetchone()
             if attempt:
                 info.update(categories=json.loads(attempt["categories"]), generation=attempt["generation"])
-        if event["reason"] == "memory_followup" and not self.live_followup(event, self.clock()):
-            info["message"] = None
+        if event["reason"] == "memory_followup":
+            if not self.live_followup(event, self.clock()):
+                info["message"] = None
+            elif event["message"] in (EVENT_INVITATION, PROGRESS_INVITATION):
+                info["presentation"] = "reflective"
         if event["reason"] == AUTO_FOLLOWUP:
             detail = self.auto_followup.event_detail(event, self.clock())
             if detail is None:
@@ -615,6 +746,44 @@ class Proactive:
     def pause_receipt(event_id, settled_at):
         return {"event_id": event_id, "status": "closed", "outcome": "paused_hour",
                 "paused_until": settled_at + BUBBLE_PAUSE_MS}
+
+    def decline_from_chat(self, scope):
+        """Retire only this chat's explicit invitation in the submit transaction."""
+        removed = self.db.execute("""
+            DELETE FROM proactive_followups WHERE (owner_id,character_id,conversation_id)=(?,?,?)
+        """, scope)
+        if not removed.rowcount:
+            return "这个会话没有安排单次续聊。"
+        settings = self.settings(scope)
+        if settings["enabled"]:
+            # Do not immediately replace the declined offer with a generic greeting.
+            self.db.execute("""
+                UPDATE proactive_settings SET version=version+1, next_due=next_due+?
+                WHERE (owner_id,character_id)=(?,?)
+            """, (self.frequencies[settings["frequency"]], *scope[:2]))
+        event = self.open_event()
+        if event and tuple(event[k] for k in Scope._fields) == tuple(scope):
+            self.end(event, self.clock(), "suppressed", "settings_changed")
+        return "这次续聊已取消。下一次主动问候也会跳过。"
+
+    def pause_from_chat(self, scope):
+        """Called inside the same immediate transaction as the local reply."""
+        settings = self.settings(scope)
+        if not settings["enabled"]:
+            return "主动陪伴已关闭，不会主动发消息。"
+        now = self.clock()
+        until = max(settings["paused_until"] or 0, now + BUBBLE_PAUSE_MS)
+        if until != settings["paused_until"]:
+            changed = self.db.execute("""
+                UPDATE proactive_settings SET version=version+1,paused_until=?
+                WHERE owner_id=? AND character_id=? AND enabled=1 AND version=?
+            """, (until, *scope[:2], settings["version"]))
+            if changed.rowcount != 1:
+                raise Rejected("version_conflict")
+            event = self.open_event()
+            if event and (event["owner_id"], event["character_id"]) == scope[:2]:
+                self.end(event, now, "suppressed", "settings_changed")
+        return f"主动陪伴已暂停到{self.calendar(until):%m月%d日 %H:%M:%S}。想聊时随时叫我。"
 
     def settle(self, event, request, now):
         action, stages = request["action"], request["stages"]
