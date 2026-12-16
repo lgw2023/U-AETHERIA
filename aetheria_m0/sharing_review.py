@@ -1103,6 +1103,10 @@ class SharingReview:
         independent = not tail or (
             (not people or self._grounded_question(tail) or _neutral_question(tail))
             and not _QUOTED.search(tail) and self.apply(tail) == tail)
+        if (voice.startswith(accepted.rstrip('。！!')) and len(accepted) < len(voice)
+                and not units[0].object_text and not self._unsafe(voice)
+                and self.apply(voice) == voice):
+            return None  # keep a complete, already accepted experience
         if independent and accepted.startswith(voice) and not any(u.residual for u in units):
             whole = self._project(draft)
             if whole.spoken and whole.text.startswith(accepted):

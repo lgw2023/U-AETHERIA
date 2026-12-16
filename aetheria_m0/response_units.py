@@ -8,8 +8,8 @@ the loss of that interpretation. Never edit inside the predicate.
 from dataclasses import dataclass
 
 from .expression import discourse
-from .meaning import _TITLE, _remove_one, present_feeling
-from .speech import outside_quotes
+from .meaning import _FRAME, _TITLE, _remove_one, present_feeling
+from .speech import _QUOTES, outside_quotes
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,28 @@ class Exchange:
                 return True
         return False
 
+    def mentions(self, words):
+        # We can ground an act of reading a fragment, never reuse the
+        # fragment as testimony. The visible reaction omits the fragment.
+        if not (2 <= len(words) <= 48 and self.current.count(words) == 1
+                and outside_quotes(words) == words and outside_quotes(self.current)):
+            return False
+        for sentence in discourse(self.current):
+            if words not in sentence:
+                continue
+            prefix, _, suffix = sentence.partition(words)
+            if _FRAME.search(prefix + suffix):
+                return False
+            if self.contains(words):
+                return True
+            # Excerpt boundaries can discard discourse time and aspect,
+            # never a different speaker, negation, condition or modal.
+            for clause in _clauses(sentence.rstrip('。！!')):
+                start, found, end = clause.partition(words)
+                if found and start in ('', '我', '我也', '终于', '今天', '今天我', '现在', '刚刚') and end in ('', '了'):
+                    return True
+        return False
+
     def echoes(self):
         """An overt reference across speakers. Not evidence of a real event."""
         return any(len(item := match[match.lastindex]) >= 2
@@ -57,6 +79,8 @@ class Unit:
             evidence.add('echo')
         if self.object_text and exchange.contains(self.object_text):
             evidence.add('literal')
+        if self.object_text and 'stimulus' in self.requires and exchange.mentions(self.object_text):
+            evidence.add('stimulus')
         if self.residual and review(self.residual):
             evidence.add('interpretation')
         return all(edge in evidence for edge in self.requires)
@@ -115,47 +139,74 @@ def _mention(body):
     return None
 
 
+def _clauses(text):
+    """Separate outer adjuncts only. A boundary inside a title, reported
+    speech or a direct quotation belongs to the embedded speaker.
+    """
+    stack = []
+    start = 0
+    for i, ch in enumerate(text):
+        if stack and ch == stack[-1]:
+            stack.pop()
+        elif ch in _QUOTES:
+            stack.append(_QUOTES[ch])
+        elif not stack and (ch in '，,' or text.startswith('——', i)):
+            yield text[start:i]
+            start = i + (1 if ch in '，,' else 2)
+    yield text[start:]
+
+
+def _dependency(lead, effect):
+    """What needs to be true before this predicate belongs to the reply?"""
+    if not lead:
+        return Unit(effect, ('current',))
+    verb = _remove_one(lead, ('听到', '读到', '看到', '听', '读'))
+    if verb != lead:
+        complement = _remove_one(verb, ('你说', '你讲', '你写'))
+        obj = _remove_one(complement, ('起', '到', '了'))
+        if complement != verb and obj in ('这个', '这些', '这件事', '这句话', '这几句'):
+            return Unit(effect, ('current',))
+        # A suppressed citation is insufficient to restart after a gap.
+        # It proves the response is to the user's words, not that anyone
+        # else said those words or that the proposition is true.
+        quote = _TITLE.fullmatch(obj)
+        if quote:
+            return Unit(effect, ('current', 'stimulus'), quote[quote.lastindex])
+        return None
+    # A cross-turn reference needs a demonstrative text subject. A
+    # person as the subject would introduce another speaker.
+    topic = _remove_one(lead, ('原来', '看来', '其实'))
+    if (effect.startswith(('我读着', '我听着')) and topic.isalpha()
+            and topic.startswith(('这', '那')) and any(word in topic for word in ('句', '字', '词', '话'))
+            and not set(topic).intersection('他她我没不')):
+        return Unit(effect, ('current', 'echo'))
+    return None
+
+
 def reaction_unit(voice):
-    """Preserve a complete predicate and its subject as a single span."""
-    if not voice.endswith(('。', '！', '!')) or list(discourse(voice)) != [voice]:
+    """Find a closed experience anywhere in an outer clause chain.
+
+    The only acceptable parent is the current exchange or a textual
+    adjunct it supports. A list of unattached claims cannot become a
+    premise. Conditions and rescissions still bind across all fields.
+    """
+    if not voice.endswith(('。', '！', '!')):
         return None
     target = _mention(voice[:-1])
     if target:
         return Unit(voice, ('current', 'literal'), target)
-    parts = voice[:-1].split('，')
+    parts = list(_clauses(voice[:-1]))
     if not all(parts):
         return None
-    for i, part in enumerate(parts[:2]):
+    for i, part in enumerate(parts):
         if not _experience(part + voice[-1]):
             continue
-        edges = ['current']
-        if i:
-            if not parts[0].isalpha():
-                continue
-            # Resolve a textual adjunct rather than promoting a quoted
-            # speaker, a conditional premise or an earlier state to "me".
-            lead = _remove_one(parts[0], ('听到', '读到', '看到', '听', '读'))
-            complement = _remove_one(lead, ('你说', '你讲', '你写'))
-            deixis = _remove_one(complement, ('起', '到', '了'))
-            current = (lead != parts[0] and complement != lead
-                       and deixis in ('这个', '这些', '这件事', '这句话', '这几句'))
-            if not current:
-                # A cross-turn reference needs a demonstrative text subject.
-                # A person as the subject would introduce another speaker.
-                topic = _remove_one(parts[0], ('原来', '看来', '其实'))
-                if (not part.startswith(('我读着', '我听着'))
-                        or not topic.startswith(('这', '那'))
-                        or not any(word in topic for word in ('句', '字', '词', '话'))
-                        or set(topic).intersection('他她我没不')):
-                    continue
-                edges.append('echo')
-        if i + 1 != len(parts):
-            # An isolated nucleus may precede an elaboration, not an
-            # argument, a negation or the second half of a contrast.
-            if not i or not current or any(rest.startswith(('不', '没', '但', '却', '才', '可', '而'))
-                                           for rest in parts[i + 1:]):
-                continue
-        return Unit(part + voice[-1], tuple(edges))
+        if i + 1 < len(parts) and '好奇' in part:
+            return None  # a missing complement changes the question
+        if i > 1 or any(rest.startswith(('不', '没', '但', '却', '可', '而', '要', '只是'))
+                        for rest in parts[i+1:]):
+            return None
+        return _dependency(parts[0] if i else '', part + voice[-1])
     return None
 
 
@@ -202,8 +253,8 @@ def independent_units(voice, tail, exchange, review):
                 gap = True
                 continue
             if not unit.supported(exchange, review):
-                return (), True
-            if not gap or unit.object_text:
+                return (), 'literal' in unit.requires
+            if not gap or 'literal' in unit.requires:
                 result.append(unit)
             gap |= unit.text != line
     return tuple(result), False

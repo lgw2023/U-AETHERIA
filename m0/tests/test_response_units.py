@@ -102,3 +102,24 @@ class ResponseUnits(unittest.TestCase):
         v = '我有点在意“我想回家”。'
         for t in ('你其实想留在这里。', '“我想回家”是她亲口告诉我的。', '她其实最想躲开我。'):
             self.assertEqual(p.apply(speech(v, t)), v)
+
+    def test_position_of_the_experience_is_not_its_dependency(self):
+        p = plan_review('我今天在花房里写了一句“终于轮到我了”。', dict(turns=[]))
+        effect = '我心里忽然一紧'
+        assertion = '你一定等了很久'
+        for line in (effect + '——' + assertion, effect + '，' + assertion,
+                     '听你说“终于轮到我了”，' + effect + '，' + assertion,
+                     '读到“终于轮到我了”——' + effect + '——' + assertion):
+            self.assertIn(effect, p.apply(speech(line + '。')), line)
+            self.assertNotIn(assertion, p.apply(speech(line + '。')))
+        for lead in ('她说', '听他说', '你说如果', '要是听到', '我没说', '有人写道'):
+            self.assertNotEqual(p.apply(speech(lead+'“终于轮到我了”，'+effect+'。')), effect+'。')
+        for tail in ('除非我弄错了。', '才怪。','这可是假设。', '假如我相信的话。'):
+            self.assertNotEqual(p.apply(speech(effect+'——'+tail)), effect+'。')
+
+    def test_mention_does_not_lift_a_clause_out_of_a_condition(self):
+        v = '听你说“打算下周回来”，我心里动了一下。'
+        for source in ('我没说打算下周回来。', '要是打算下周回来就好了。', '同学说他打算下周回来。'):
+            p = plan_review('我今天有点累。' + source, dict(turns=[]))
+            if p:
+                self.assertNotEqual(p.apply(speech(v)), '我心里动了一下。')
