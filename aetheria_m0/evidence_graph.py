@@ -1,7 +1,9 @@
 """Derive support from admitted text. No worker label can mint evidence."""
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from .expression import discourse
+from .meaning import _TITLE
 from .response_units import _clauses, Exchange, Experience
 from .speech import outside_quotes
 
@@ -47,6 +49,58 @@ class Evidence:
     def mention(self, words):
         """A name can be discussed, but never imply who asserted a fact."""
         for role, source in (('current', self.current), ('assistant', self.reply)):
+            named = [m for m in _TITLE.finditer(source) if m[m.lastindex] == words]
+            if len(named) == 1 and outside_quotes(source):
+                return Link(role, named[0].start()+1, words, 'mention')
             if source.count(words) == 1 and Exchange(source, '').contains(words):
                 return Link(role, source.index(words), words, 'mention')
         return None
+
+    def attention(self, topic, unsafe):
+        """Locate anchors for an attitude, never for a factual assertion.
+
+        Only unambiguous runs in the same sentence, in the same order.
+        Check uniqueness in both views, so repeated names cannot change
+        referents. Reject a qualification anywhere in the governing
+        sentence, not just inside the matched words.
+        """
+        if (not topic.isalpha() or unsafe(topic) or set(topic).intersection('我你他她')
+                or len(topic) > 64):
+            return ()
+        candidates = []
+        for sentence in discourse(self.current):
+            if (unsafe(sentence) or outside_quotes(sentence) != sentence
+                    or set(sentence).intersection('你他她')):
+                continue
+            matches = SequenceMatcher(None, topic, sentence, autojunk=False)
+            blocks = [m for m in matches.get_matching_blocks() if m.size >= 2]
+            if len(blocks) < 2:
+                continue
+            links = []
+            for m in blocks:
+                words = topic[m.a:m.a+m.size]
+                if self.current.count(words) != 1 or topic.count(words) != 1:
+                    break
+                links.append(Link('current', self.current.index(words), words, 'topic'))
+            else:
+                # Evidence of attention requires the object head and
+                # coverage of every content span, not just overall overlap.
+                if blocks[-1].a + blocks[-1].size != len(topic):
+                    continue
+                ends = [0] + [m.a+m.size for m in blocks]
+                if any(m.a - start > 2 or len(set(topic[start:m.a]) - set(sentence)) > 1
+                       for start, m in zip(ends, blocks)):
+                    continue
+                candidates.append(tuple(links))
+        return candidates[0] if len(candidates) == 1 else ()
+
+    def objects(self, line, quoted):
+        """Resolve sibling objects independently. Test the predicate with
+        each sibling in isolation, preserving its original speaker.
+        """
+        spans = tuple(quoted.finditer(line))
+        if len(spans) < 2 or spans[0].start() == 0:
+            return None
+        left, right = line[:spans[0].start()], line[spans[-1].end():]
+        return tuple((self.mention(m[m.lastindex]), left + m[0] + right)
+                     for m in spans)

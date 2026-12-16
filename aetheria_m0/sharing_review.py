@@ -12,7 +12,7 @@ from .expression import (
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
-from .meaning import _OBSERVATION, _AFFECT, _FEELING, present_feeling
+from .meaning import _FRAME, _OBSERVATION, _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
 from .progress_event import MOTIVE, ABSENCE
 from .utterance import Projection, fields
@@ -1038,19 +1038,42 @@ class SharingReview:
             return result
         first = next(discourse(speech), '')
         graph = Evidence(self.current_topic, self.last_reply)
-        citations = list(_QUOTED.finditer(first))
-        if len(citations) > 1 and result.text.startswith(first):
-            links = [graph.mention(m[m.lastindex]) for m in citations]
-            frame = outside_quotes(first)
-            if (not all(links) or not self._independent_frame(frame, cited=True)
-                    or not self._separable(speech, speech[len(first):])):
+        # Extract the support of each complete act independent of wire
+        # position. A gap invalidates an implicit topic, not an explicit
+        # reference to a surviving object in the current exchange.
+        for line in discourse(speech):
+            objects = graph.objects(line, _QUOTED)
+            if not objects:
+                continue
+            frame = outside_quotes(line)
+            valid = (self._independent_frame(frame, cited=True)
+                     and all(link and self.apply(view) == view for link, view in objects))
+            if result.text.startswith(line) and (not valid or self._reversal(speech)):
                 return Projection('嗯。', speech)
+            if (valid and result.text == '嗯。' and line != first
+                    and not _FRAME.search(outside_quotes(first))
+                    and self._separable(speech, speech.partition(line)[-1])
+                    and all(link.source == 'current' for link, _ in objects)
+                    and self.apply(line) == line):
+                return Projection(line, speech)
         tail = speech[len(first):]
         if (result.text == '嗯。' and self._separable(first, '')
                 and independent_intention(tail, scoped=True) and not self._reversal(tail)
                 and not _STORAGE.search(tail) and not _QUALIFIER.search(tail[2:])
                 and self._independent_frame(first) and self.apply(first) == first):
             return Projection(first, speech)
+        if (result.text == '嗯。' and tail and self._closed_scope(first, tail)
+                and not _QUALIFIER.search(first) and not _NEG.search(first)
+                and self._independent_frame(first, cited=True) and self.apply(first) == first):
+            topic, _, response = first.partition('，')
+
+            def unsafe(text):
+                return any(check.search(text) for check in (
+                    _NEG, _UNRELIABLE, _REPORT, _QUALIFIER, _STORAGE, _FRAME))
+
+            if (self._independent_frame(response, cited=True)
+                    and graph.attention(topic, unsafe)):
+                return Projection(first, speech)
         proof = graph.assessment(first)
         if proof and result.text.startswith(first) and not all(proof):
             return Projection('嗯。', speech)
@@ -1058,6 +1081,24 @@ class SharingReview:
                 and self._separable(speech, speech[len(first):])):
             return Projection(first, speech)
         return result
+
+    def _closed_scope(self, first, tail):
+        """A reason can be negated independently of a verified attitude.
+        Retractions and dangling conditions always have wider scope.
+        """
+        if self._separable(first + tail, tail):
+            return True
+        if (not self._separable(first, '') or self._reversal(tail)
+                or _STORAGE.search(tail) or _unsafe_frame(tail)):
+            return False
+        # When the second sentence rejects a cause, require an explicit
+        # alternative with a distinct subject, not a revised self-report.
+        reason, sep, rest = outside_quotes(tail).partition('，')
+        if not (sep and _NEG.match(reason) and _CAUSE.search(reason)):
+            return False
+        return (bool(set(rest).intersection('你他她')) and '我' not in rest
+                and not _QUALIFIER.search(reason)
+                and all(not _QUALIFIER.match(piece) for piece in discourse(rest)))
 
     def _legacy(self, draft):
         # Untrusted evidence is not speech. Verify the ordinary projection

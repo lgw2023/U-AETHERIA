@@ -49,3 +49,24 @@ class EvidenceGraphTests(unittest.TestCase):
         self.assertEqual(deliver(source, v, '如果你愿意，我想听听后来发生了什么。').text, v)
         for tail in ('如果你愿意。', '如果你也难过，我才难过。', '如果你愿意，我收回。'):
             self.assertNotIn(v, deliver(source, v, tail).text)
+
+    def test_attention_to_distinct_details_survives_but_cannot_invent_them(self):
+        user = '我今天在屋顶的花盆里发现了一颗糖。'
+        v = '屋顶花盆里的那颗糖，这个细节我挺喜欢的。'
+        tail = '不是因为它甜，而是你每天都会去找它。'
+        self.assertEqual(deliver(user, v, tail).text, v)
+        for changed in ('我今天在屋顶的花盆里没有发现糖。', '我今天在屋顶的水池里发现了一颗糖。',
+                        '我今天在屋顶的花盆里发现了一支笔。'):
+            self.assertNotIn(v, deliver(changed, v, tail).text)
+        for rest in ('不，我收回。', '这只是反话。', '如果这是真的。'):
+            self.assertNotIn(v, deliver(user, v, rest).text)
+
+    def test_an_unrelated_guess_cannot_silence_a_later_complete_reaction(self):
+        user = '今天我终于拿到了自己的钥匙。“新家”有了“钥匙”和“窗”。'
+        voice = '你已经住进去一周了。'
+        # A bare emotion after a gap may still refer to the guess.
+        self.assertNotEqual(deliver(user, voice, '我也替你高兴。').text, '我也替你高兴。')
+        tail = '我喜欢“钥匙”和“窗”。'
+        self.assertEqual(deliver(user, voice, tail).text, tail)
+        for dependent in ('你要是已经搬完。', '她说。', '我收回。'):
+            self.assertNotEqual(deliver(user, dependent, tail).text, tail)
