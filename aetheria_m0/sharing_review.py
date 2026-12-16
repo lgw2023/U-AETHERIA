@@ -1028,13 +1028,10 @@ class SharingReview:
         # Untrusted evidence is not speech. Verify the ordinary projection
         # first, including source and capability checks. Neither receipts
         # nor subsequent history may include material used only as evidence.
-        annotated = fields(draft, {'basis', 'core', 'voice', 'continuation'})
-        if annotated is None:
-            annotated = fields(draft, {'basis', 'voice', 'continuation'})
+        annotated = fields(draft, {'basis', 'voice', 'continuation'})
         if annotated is None:
             return self._ordinary(draft)
         basis = annotated.pop('basis')
-        core = annotated.pop('core', None)
         plain = json.dumps(annotated, ensure_ascii=False)
         ordinary = self._ordinary(plain)
         if self.occasion or self.dialogue or self.rationale:
@@ -1051,29 +1048,39 @@ class SharingReview:
             if (_OBSERVATION.search(frame) or _REPORT.search(frame)
                     or set(frame.partition('…')[0]).intersection('他她')):
                 return Projection('嗯。', act.speech)
-        if ordinary.text != '嗯。':
+        # Never weaken a complete accepted reply. Find the untouched
+        # prefix first. A shortened or rewritten phrase is not a seam.
+        if ordinary.text == act.speech:
             return ordinary
-        span = act.locate(opening if core is None else core)
-        if not span:
+        prefix = '' if ordinary.text == '嗯。' else ordinary.text
+        if prefix and (not act.speech.startswith(prefix) or
+                       not self._separable(prefix, '')):
             return ordinary
-        before, line, after = span
-        if not self._separable(act.speech, after):
-            return ordinary
-        # Across a gap an exact textual argument is mandatory. Without a
-        # citation, only the first independent act can stand on its own.
-        frame = act.frame(line, _QUOTED)
-        if frame:
-            if self._independent_frame(frame):
-                return Projection(line, act.speech)
-        elif not before and not _QUOTED.search(line) and not self.reacting:
-            # Differential review. A bare self response must survive with
-            # and without its nominated context, *and* as a standalone
-            # response in the real exchange. No inference from a label.
-            isolated = json.dumps(dict(voice=line, continuation=''), ensure_ascii=False)
-            limited = SharingReview(tuple(_parts(act.source)), (), current_topic=act.source)
-            if (self._independent_frame(line) and self._ordinary(isolated).text == line
-                    and limited._ordinary(isolated).text == line):
-                return Projection(line, act.speech)
+        for candidate in discourse(act.speech):
+            span = act.locate(candidate)
+            if not span:
+                continue
+            before, line, after = span
+            if not before.startswith(prefix) or not self._separable(act.speech, after):
+                continue
+            # A gap cannot lend a subject, a quote or a premise. The
+            # surviving act must itself name its exact conversational
+            # object; test the *whole* new combination with it abstracted.
+            frame = act.frame(line, _QUOTED)
+            if frame:
+                if not self._independent_frame(frame):
+                    continue
+                if prefix and self.apply(prefix + frame) != prefix + frame:
+                    continue
+                return Projection(prefix + line, act.speech)
+            if not before and not _QUOTED.search(line) and not self.reacting:
+                # An unquoted opening also has to survive both restricted
+                # sources and a standalone review in the real exchange.
+                isolated = json.dumps(dict(voice=line, continuation=''), ensure_ascii=False)
+                limited = SharingReview(tuple(_parts(act.source)), (), current_topic=act.source)
+                if (self._independent_frame(line) and self._ordinary(isolated).text == line
+                        and limited._ordinary(isolated).text == line):
+                    return Projection(line, act.speech)
         return ordinary
 
     @staticmethod

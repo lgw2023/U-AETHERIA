@@ -6,6 +6,7 @@ with every previous source and the text of that argument taken away.
 Never substitute in delivered speech or use the pointer as testimony.
 """
 from dataclasses import dataclass
+from itertools import accumulate
 
 from .expression import discourse
 from .speech import outside_quotes
@@ -24,9 +25,7 @@ class Basis:
         # Match a contiguous group of whole sentences. Never cut
         # through a negation, quote or clause to create evidence.
         parts = tuple(discourse(current))
-        edges = {0}
-        for part in parts:
-            edges.add(max(edges) + len(part))
+        edges = set(accumulate(map(len, parts), initial=0))
         start = current.index(source)
         if (not outside_quotes(current) or ''.join(parts) != current
                 or start not in edges or start + len(source) not in edges):

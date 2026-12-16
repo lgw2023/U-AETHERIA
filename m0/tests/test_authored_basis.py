@@ -51,8 +51,20 @@ class AuthoredBasis(unittest.TestCase):
         lead = '你一定难过极了。'
         core = '我觉得“' + source + '”像给一整年合上了盖子。'
         def generate(first, focus, end=''):
-            return json.dumps(dict(basis=source, core=focus, voice=first + core, continuation=end))
+            return record(source, first + focus, end)
         self.assertEqual(p.apply(generate(lead, core)), core)
-        self.assertNotEqual(p.apply(generate(lead, '我很高兴。')), '我很高兴。')
+        forged = json.dumps(dict(basis=source, core='我很高兴。', voice=lead, continuation=''))
+        self.assertEqual(p.apply(forged), '嗯。')
         for first, last in [('要是你点头。',''), ('', '其实不对。'), ('', '我收回。')]:
             self.assertIn(p.apply(generate(first, core, last)), (first + core + last, "嗯。"))
+
+    def test_return_to_the_same_topic_does_not_revive_the_intervening_claim(self):
+        q = '我今天坐上火车去报到了。'
+        p = plan_review(q, dict(turns=[]))
+        opener = '我有点舍不得。'
+        closing = '我觉得“' + q + '”像是新书的第一页。'
+        gap = '你一定激动坏了。'
+        self.assertEqual(p.apply(record(q, opener, gap + closing)), opener + closing)
+        for blocked in ('我收回。', '其实不对。', '如果是真的。'):
+            self.assertNotIn(closing, p.apply(record(q, opener, gap + blocked + closing)))
+        self.assertNotIn(closing, p.apply(record('', opener, gap + closing)))
