@@ -4,7 +4,12 @@ Only stdlib modules are used. Automated tests exercise framing helpers and an
 injected fake WebSocket offline and never open live sockets. V04's live WSS/TLS
 path completed one independent single run on 2026-12-16 macOS arm64 (see the
 sanitized summary in README.md); that single sample is not a stability,
-performance, or other-network-environment guarantee.
+performance, or other-network-environment guarantee. V05 reuses the same
+client/strict TLS path. On 2026-12-16 V05 Beijing live attempts were blocked at
+the handshake by HTTP 401 InvalidApiKey before any audio upload; V05 real
+transcription/CER/latency remain unverified. Failed handshakes retain only a
+legal structured integer status (100..599, else None) and fixed sanitized
+messages; raw response bodies/headers/reason text/URLs/exceptions are hidden.
 """
 
 from __future__ import annotations
@@ -35,7 +40,31 @@ class WebSocketClosedError(WebSocketError):
 
 
 class WebSocketHandshakeError(WebSocketError):
-    """Opening WebSocket handshake failed."""
+    """Opening WebSocket handshake failed.
+
+    ``http_status`` is the only structured detail retained from a failed HTTP
+    upgrade: a legal integer status (100..599) or None. Response reason text,
+    body, headers, request URL, and raw exception messages are never included.
+    """
+
+    def __init__(self, message: str, *, http_status: Optional[int] = None) -> None:
+        super().__init__(message)
+        if (
+            isinstance(http_status, int)
+            and not isinstance(http_status, bool)
+            and 100 <= http_status <= 599
+        ):
+            self.http_status: Optional[int] = http_status
+        else:
+            self.http_status = None
+
+
+class WebSocketConnectionError(WebSocketError):
+    """TCP/TLS connection failure classified as ``tls`` or ``connection``."""
+
+    def __init__(self, message: str, *, kind: str = "connection") -> None:
+        super().__init__(message)
+        self.kind = kind if kind in ("tls", "connection") else "connection"
 
 
 def encode_client_frame(
@@ -176,10 +205,12 @@ class StdlibWebSocket:
             header_text = header_bytes.decode("iso-8859-1")
             header_lines = header_text.split("\r\n")
             status_parts = header_lines[0].split(" ", 2)
-            status = int(status_parts[1]) if len(status_parts) > 1 and status_parts[1].isdigit() else 0
+            status_text = status_parts[1] if len(status_parts) > 1 else ""
+            status = int(status_text) if status_text.isdigit() else 0
             if status != 101:
+                valid_status = status if 100 <= status <= 599 else None
                 raise WebSocketHandshakeError(
-                    f"WebSocket handshake failed with HTTP {status}"
+                    "WebSocket handshake failed", http_status=valid_status
                 )
             response_headers: Dict[str, str] = {}
             for line in header_lines[1:]:
@@ -205,15 +236,25 @@ class StdlibWebSocket:
                 except OSError:
                     pass
             raise
-        except Exception as exc:
+        except ssl.SSLError:
             if raw_sock is not None:
                 try:
                     raw_sock.close()
                 except OSError:
                     pass
-            # Never include request headers/credentials in the error text.
-            raise WebSocketError(
-                f"WebSocket connection failed: {type(exc).__name__}"
+            raise WebSocketConnectionError(
+                "WebSocket TLS connection failed", kind="tls"
+            ) from None
+        except Exception:
+            if raw_sock is not None:
+                try:
+                    raw_sock.close()
+                except OSError:
+                    pass
+            # Never include exception text, request headers/credentials, URL,
+            # server response, or packet content in the error text.
+            raise WebSocketConnectionError(
+                "WebSocket connection failed", kind="connection"
             ) from None
 
     def _send_frame(self, opcode: int, payload: bytes) -> None:

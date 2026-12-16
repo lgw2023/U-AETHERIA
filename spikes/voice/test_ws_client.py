@@ -7,7 +7,9 @@ from unittest import mock
 from ws_client import (
     StdlibWebSocket,
     WebSocketClosedError,
+    WebSocketConnectionError,
     WebSocketError,
+    WebSocketHandshakeError,
     decode_server_frames,
     encode_client_frame,
 )
@@ -293,6 +295,178 @@ class StdlibWebSocketRecvTests(unittest.TestCase):
         self.assertEqual(fake.close_count, 1)
         with self.assertRaises(WebSocketClosedError):
             ws.recv_text(0.0)
+
+
+class ConnectHandshakeTests(unittest.TestCase):
+    class FakeConnectSocket:
+        def __init__(self, chunks=()):
+            self.chunks = deque(chunks if isinstance(chunks, (list, tuple)) else [chunks])
+            self.sent = []
+            self.closed = False
+            self.close_count = 0
+            self.timeouts = []
+            self.blocking = []
+
+        def settimeout(self, value):
+            self.timeouts.append(value)
+
+        def setblocking(self, value):
+            self.blocking.append(value)
+
+        def sendall(self, data):
+            self.sent.append(data)
+
+        def recv(self, n):
+            if self.chunks:
+                return self.chunks.popleft()
+            return b""
+
+        def close(self):
+            self.closed = True
+            self.close_count += 1
+
+    def _connect_raises(self, response, *, url="ws://example.test/private?token=SECRET_URL"):
+        fake = self.FakeConnectSocket([response])
+        with mock.patch.object(
+            __import__("ws_client").socket,
+            "create_connection",
+            return_value=fake,
+        ) as create:
+            with self.assertRaises(WebSocketError) as ctx:
+                StdlibWebSocket.connect(
+                    url,
+                    {"Authorization": "Bearer SECRET_HEADER"},
+                    timeout=0.5,
+                )
+        self.assertEqual(create.call_count, 1)
+        self.assertTrue(fake.closed)
+        self.assertEqual(fake.close_count, 1)
+        return ctx.exception, fake
+
+    def test_failed_http_handshake_exposes_only_legal_status_digit(self):
+        cases = [
+            (401, "authentication_failed"),
+            (403, "Forbidden"),
+            (429, "Too Many Requests"),
+            (500, "Internal Server Error"),
+            (302, "Found"),
+            (100, "Continue"),
+        ]
+        for status, reason in cases:
+            with self.subTest(status=status):
+                response = (
+                    f"HTTP/1.1 {status} {reason} SECRET_REASON\r\n"
+                    "X-Secret: SECRET_HEADER\r\n"
+                    "Content-Type: text/plain\r\n\r\n"
+                    "SECRET_BODY"
+                ).encode("iso-8859-1")
+                exc, _ = self._connect_raises(response)
+                self.assertIsInstance(exc, WebSocketHandshakeError)
+                self.assertIsInstance(exc.http_status, int)
+                self.assertEqual(exc.http_status, status)
+                message = str(exc)
+                for forbidden in (
+                    "SECRET",
+                    "Bearer",
+                    "example.test",
+                    "SECRET_URL",
+                    "SECRET_REASON",
+                    "SECRET_HEADER",
+                    "SECRET_BODY",
+                    "InvalidApiKey",
+                ):
+                    self.assertNotIn(forbidden, message)
+                self.assertNotIn("http", message.lower())
+                self.assertNotIn(str(status), message)
+
+        invalid_lines = [
+            b"HTTP/1.1 abc SecretReason\r\nX: SECRET_HEADER\r\n\r\nSECRET_BODY",
+            b"HTTP/1.1 999 SecretReason\r\nX: SECRET_HEADER\r\n\r\nSECRET_BODY",
+            b"HTTP/1.1 600 SecretReason\r\nX: SECRET_HEADER\r\n\r\nSECRET_BODY",
+            b"HTTP/1.1 0 SecretReason\r\nX: SECRET_HEADER\r\n\r\nSECRET_BODY",
+            b"GARBAGE SECRET_REASON\r\nX: SECRET_HEADER\r\n\r\nSECRET_BODY",
+        ]
+        for response in invalid_lines:
+            with self.subTest(line=response[:20]):
+                exc, _ = self._connect_raises(response)
+                self.assertIsInstance(exc, WebSocketHandshakeError)
+                self.assertIsNone(exc.http_status)
+                message = str(exc)
+                self.assertNotIn("SECRET", message)
+                self.assertNotIn("Bearer", message)
+                self.assertNotIn("example.test", message)
+                self.assertNotIn("http", message.lower())
+
+    def test_other_handshake_failures_hide_raw_details(self):
+        # 101 with wrong accept header, secret in trailing header/body.
+        response = (
+            b"HTTP/1.1 101 Switching Protocols\r\n"
+            b"Upgrade: websocket\r\n"
+            b"Sec-WebSocket-Accept: WRONG_SECRET_ACCEPT\r\n"
+            b"X-Secret: SECRET_HEADER\r\n\r\nSECRET_BODY"
+        )
+        exc, _ = self._connect_raises(response)
+        self.assertIsInstance(exc, WebSocketHandshakeError)
+        self.assertIsNone(exc.http_status)
+        for forbidden in ("SECRET", "WRONG", "Bearer", "example.test"):
+            self.assertNotIn(forbidden, str(exc))
+
+        # Closed early.
+        exc, _ = self._connect_raises(b"")
+        self.assertIsInstance(exc, WebSocketHandshakeError)
+        self.assertIsNone(exc.http_status)
+        self.assertNotIn("SECRET", str(exc))
+
+        # Oversized header response with secret payload.
+        big = (
+            b"HTTP/1.1 401 SecretReason\r\n"
+            + b"X-Secret: SECRET_HEADER\r\n" * 3000
+            + b"\r\nSECRET_BODY"
+        )
+        chunks = [big[i : i + 4096] for i in range(0, len(big), 4096)]
+        fake = self.FakeConnectSocket(chunks)
+        with mock.patch.object(
+            __import__("ws_client").socket,
+            "create_connection",
+            return_value=fake,
+        ):
+            with self.assertRaises(WebSocketHandshakeError) as ctx:
+                StdlibWebSocket.connect("ws://example.test/secret-url", timeout=0.5)
+        self.assertIsNone(ctx.exception.http_status)
+        for forbidden in ("SECRET", "Bearer", "example.test", "secret-url"):
+            self.assertNotIn(forbidden, str(ctx.exception))
+
+    def test_tls_and_connection_exceptions_are_classified_without_raw_text(self):
+        cases = [
+            (ssl.SSLError("SECRET_TLS_DETAIL"), "tls"),
+            (OSError("SECRET_CONN_DETAIL"), "connection"),
+            (RuntimeError("SECRET_RAW_DETAIL"), "connection"),
+        ]
+        for error, expected_kind in cases:
+            with self.subTest(kind=expected_kind, error=type(error).__name__):
+                with mock.patch.object(
+                    __import__("ws_client").socket,
+                    "create_connection",
+                    side_effect=error,
+                ):
+                    with self.assertRaises(WebSocketConnectionError) as ctx:
+                        StdlibWebSocket.connect(
+                            "wss://example.test/secret-url?token=SECRET_URL",
+                            {"Authorization": "Bearer SECRET_HEADER"},
+                            timeout=0.5,
+                        )
+                self.assertEqual(ctx.exception.kind, expected_kind)
+                message = str(ctx.exception)
+                for forbidden in (
+                    "SECRET",
+                    "Bearer",
+                    "example.test",
+                    "SSLError",
+                    "OSError",
+                    "RuntimeError",
+                ):
+                    self.assertNotIn(forbidden, message)
+                self.assertIsNone(getattr(ctx.exception, "http_status", None))
 
 
 if __name__ == "__main__":

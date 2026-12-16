@@ -7,6 +7,11 @@ character decisions, logging, or persistence happen here. Results are held only
 in memory for the caller and include business turn_id, internal unique
 recognition_generation, utterance_id, sample/time ranges, and exactly one
 terminal state per recognition.
+
+Call-time credentials are optional and forwarded only to a transport that
+explicitly declares ``accepts_call_credential = True`` (via the optional
+``transport_credential`` keyword on admission methods); they are never stored in
+AsrRequest, results, diagnostics, or retained after the transport.open call.
 """
 
 from __future__ import annotations
@@ -553,6 +558,9 @@ class _Recognition:
     audio_ended: bool = False
     end_audio_sent: bool = False
     received_bytes: int = 0
+    # Transient call-time credential used only when starting recognition;
+    # excluded from repr/compare and cleared on start or termination.
+    transport_credential: Optional[str] = field(default=None, repr=False, compare=False)
 
 
 class AsrSession:
@@ -631,6 +639,23 @@ class AsrSession:
             dropped_events=self._dropped_events,
             callback_errors=self._callback_errors,
         )
+
+    def _validate_transport_credential(
+        self, transport_credential: Optional[str]
+    ) -> Optional[str]:
+        if transport_credential is None:
+            return None
+        if (
+            not isinstance(transport_credential, str)
+            or not transport_credential.strip()
+            or any(ch in transport_credential for ch in "\r\n")
+        ):
+            raise ValueError(
+                "transport_credential must be a non-empty single-line string"
+            )
+        if not bool(getattr(self._transport, "accepts_call_credential", False)):
+            raise TypeError("transport does not accept call-time credential")
+        return transport_credential
 
     def _validate_utterance(
         self,
@@ -737,6 +762,7 @@ class AsrSession:
             transport_cancel_reason = "protocol_error"
         rec.terminal_emitted = True
         rec.state = "terminal"
+        rec.transport_credential = None
         self._active.pop(rec.generation, None)
         try:
             self._pending.remove(rec)
@@ -792,10 +818,17 @@ class AsrSession:
         )
         chunks = rec.queued_chunks
         rec.queued_chunks = []
+        credential = rec.transport_credential
+        rec.transport_credential = None
         try:
             self._call_depth += 1
             try:
-                self._transport.open(request, self._on_transport_event)
+                if credential is not None:
+                    self._transport.open(
+                        request, self._on_transport_event, credential=credential
+                    )
+                else:
+                    self._transport.open(request, self._on_transport_event)
                 if self._active.get(gen) is not rec:
                     return
                 for chunk in chunks:
@@ -963,6 +996,7 @@ class AsrSession:
         turn_id: str,
         utterance_id: int,
         start_sample: int,
+        transport_credential: Optional[str] = None,
     ) -> int:
         """Open one streaming recognition before its audio endpoint is known.
 
@@ -979,6 +1013,7 @@ class AsrSession:
             raise ValueError("utterance_id must be a non-negative integer")
         if not _is_strict_int(start_sample) or start_sample < 0:
             raise ValueError("start_sample must be a non-negative integer")
+        credential = self._validate_transport_credential(transport_credential)
         rate = self._pcm_format.sample_rate
         start_ms = start_sample * 1000.0 / rate
         generation = self._next_generation
@@ -992,6 +1027,7 @@ class AsrSession:
             start_ms=start_ms,
             end_ms=None,
             streaming=True,
+            transport_credential=credential,
         )
         self._admit(rec)
         return generation
@@ -1082,12 +1118,19 @@ class AsrSession:
         self._pump_if_safe()
         return True
 
-    def submit_utterance(self, utterance: VadUtterance, *, turn_id: str) -> int:
+    def submit_utterance(
+        self,
+        utterance: VadUtterance,
+        *,
+        turn_id: str,
+        transport_credential: Optional[str] = None,
+    ) -> int:
         if self._closed:
             raise AsrSessionClosedError("ASR session is closed")
         start_sample, end_sample, start_ms, end_ms, pcm = self._validate_utterance(
             utterance, turn_id
         )
+        credential = self._validate_transport_credential(transport_credential)
         generation = self._next_generation
         self._next_generation += 1
         chunks = [
@@ -1106,6 +1149,7 @@ class AsrSession:
             queued_chunks=chunks,
             audio_ended=True,
             received_bytes=len(pcm),
+            transport_credential=credential,
         )
         self._admit(rec)
         return generation
@@ -1251,12 +1295,16 @@ class AsrSession:
         *,
         turn_id: str,
         reason: str = "superseded",
+        transport_credential: Optional[str] = None,
     ) -> int:
         if self._closed:
             raise AsrSessionClosedError("ASR session is closed")
         self._validate_utterance(utterance, turn_id)
+        credential = self._validate_transport_credential(transport_credential)
         self.supersede_all(reason)
-        return self.submit_utterance(utterance, turn_id=turn_id)
+        return self.submit_utterance(
+            utterance, turn_id=turn_id, transport_credential=credential
+        )
 
     def close(self) -> None:
         if self._closed:
