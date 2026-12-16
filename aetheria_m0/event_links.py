@@ -75,7 +75,14 @@ class Link:
             end = self.clause.index('给', self.offset)+1
             head = (min((a for a,b in actions if self.offset < a < end), default=end-1), end)
         if not head:
-            return
+            # The system tokenizer may supply boundaries without ANY
+            # lexical classes. A measured phrase can still be localized
+            # between the explicit subject and perfective boundary.
+            left = self.clause[:self.offset]
+            if (self.kind != 'duration' or not left.startswith('我')
+                    or not left.endswith('了') or len(left) <= 2):
+                return
+            head = (1, len(left)-1)
         return [self.kind, self.origin, self.index, self.start,
                 self.start+head[0], self.start+head[1],
                 self.start+self.offset, self.start+self.offset+len(self.measure)]
@@ -146,6 +153,17 @@ def conflict(clause, bindings):
                 continue
             if not frame and clause in link.clause and link.clause.startswith(('我'+verb, verb)):
                 continue
+            if frame == '你' and link.clause.startswith('我') and before.endswith(verb+'了'):
+                # The recipient may be left implicit. The same action,
+                # agent and complete measured object must still match.
+                terms = words(link.clause)
+                adjunct = terms[1:3]
+                if ''.join(t for t, _ in terms[:3]) != link.clause[:point[4]-link.start]:
+                    adjunct = ()
+                if (len(adjunct) == 2 and adjunct[0][1] == b'Preposition'
+                        and adjunct[1][1] == b'Noun'
+                        and clause[1:] == link.clause[point[4]-link.start:]):
+                    continue
             if before and frame in ('', '你') and link.clause.startswith('我'+verb+'了'):
                 if clause[match.end():] in ('', link.clause[link.offset+len(link.measure):]):
                     continue
@@ -153,6 +171,14 @@ def conflict(clause, bindings):
             # With a fronted interval, inspect the entire governed
             # phrase, including following actors and stacked predicates.
             after = clause[match.end():]
+            # An interval in a nominal predicate still relates the
+            # subject to the owner. Keep that edge even without aspect.
+            # Evaluate the full complement, not just the verb to the left.
+            participants = set(before).intersection('他她它')
+            subject, copula, owner = before.rpartition('是')
+            if (after and subject and copula and owner == '你'
+                    and participants.difference(link.clause) and verb not in before):
+                return True
             if after.startswith('里'):
                 following = words(after[1:])
                 predicates = [w for w, tag in following if tag == b'Verb']

@@ -79,3 +79,25 @@ class LinkTests(unittest.TestCase):
         hints = coordinates('我练了八年滑雪。今天卖掉了雪板。', {})
         self.assertIn(['duration', 'current', -1, 0, 1, 2, 3, 5], hints)
         self.assertNotIn('滑雪', str(hints))
+
+    def test_fallback_preserves_action_span_without_lexical_tags(self):
+        from unittest.mock import patch
+        source = '我做了十二年巧克力，今天把小秤送给学徒了。'
+        with patch('aetheria_m0.event_links.words', return_value=()):
+            self.assertIn(['duration','current',-1,0,1,2,3,6], coordinates(source, {}))
+            claim = '我觉得它是你十二年手艺的见证者。'
+            self.assertNotEqual(review('你说的是什么？', claim, source), claim)
+            ok = '你做了十二年巧克力。'
+            self.assertEqual(review('你怎么看？', ok, source), ok)
+
+    def test_reading_adjunct_keeps_the_experience(self):
+        q = '我今天把合照寄走了。'
+        first = '我听着这话，心里有点发沉。'
+        self.assertEqual(review(q, first+'你从小就盼着这一天了。'), first)
+        self.assertNotEqual(review(q, first+'我收回。'), first)
+
+    def test_implicit_beneficiary_does_not_replace_actor(self):
+        source = '我给人修了八年钟。'
+        claim = '你修了八年钟。'
+        self.assertEqual(review('你怎么看？', claim, source), claim)
+        self.assertNotEqual(review('你怎么看？', claim, '我没修了八年钟。'), claim)

@@ -1101,7 +1101,10 @@ class SharingReview:
                 focus = sources.focus(first)
                 if focus and self._separable(focus, '') and self.apply(focus) == focus:
                     return Projection(focus, result.spoken)
-                act = sources.reader(first) or sources.personal_act(first)
+                act = sources.reader(first)
+                if act == first:
+                    return Projection(first, result.spoken)
+                act = act or sources.personal_act(first)
                 if act and self.apply(act) == act:
                     return Projection(act, result.spoken)
             if (first and self._separable(first, '') and not _NEG.match(first)

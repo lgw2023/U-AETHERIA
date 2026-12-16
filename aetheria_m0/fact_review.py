@@ -303,7 +303,11 @@ def plan_review(text, archive):
                 and query.phase in ('purpose', 'absence')):
             return DeliveryReview(OpenOccasion(query.cue))
     check = _content_review(text, archive)
-    bindings = tuple(links(text, archive)) if not check or isinstance(check, SharingReview) else ()
+    # A wording challenge with no named historical target still passes
+    # ordinary conversation through. Apply the same event constraints.
+    conversational = not check or isinstance(check, SharingReview) or (
+        isinstance(check, WordingReview) and not check.targets)
+    bindings = tuple(links(text, archive)) if conversational else ()
     if isinstance(check, SharingReview) and not (check.reacting or check.occasion) and check.current_topic:
         return DeliveryReview(check, TurnSources.build(text, archive, negative=_NEG,
                               conditional=_MODAL, question=_QUERY, repair=_REPAIR), bindings)

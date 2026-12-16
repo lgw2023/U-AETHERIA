@@ -327,6 +327,16 @@ class TurnSources:
         if len(parts) != 2:
             return
         topic, state = parts
+        if topic.startswith('我') and not state.startswith('我'):
+            # The subject of a textual adjunct can govern the following
+            # experience. Keep both clauses and require an empty referent
+            # slot except for deixis to the message itself.
+            tokens = words(topic)
+            if (len(tokens) == 4 and tokens[0][0] == '我'
+                    and tokens[1][0] in ('听', '读') and tokens[2][0] == '着'
+                    and tokens[3][1] == b'Pronoun' and tokens[3][0].startswith('这')
+                    and state.startswith('心里') and Experience.resolve('我'+state).closed()):
+                return line
         effect = Experience.resolve(state)
         if (not effect or not effect.closed() or effect.beneficiary
                 or not state.startswith(('我听着','我读着'))
