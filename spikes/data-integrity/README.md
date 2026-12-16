@@ -1,6 +1,6 @@
-# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移 + D03/D04 导出导入与空间回收 + D05/D06 删除撤权传播与恢复故障演练）
+# D 系列数据可靠性演练（D01 备份恢复 + D02 隔离迁移 + D03/D04 导出导入与空间回收 + D05/D06 删除撤权传播与恢复故障演练 + D07/D08/D09 基准、备份轮转与索引维护）
 
-本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收；D05/D06 共用一条合成删除/撤权传播与旧快照恢复链路，D05 验证旧备份防复活与逐项权威覆盖，D06 在同一链路注入真实 SQLite 失败与确定性中断。
+本目录是独立轻量 spike，仅使用 Python 3 标准库和 SQLite。所有仓库改动都限定在 `spikes/data-integrity/`，不接入应用运行时，不改变应用 schema、记忆策略或任何现有数据。D01 覆盖一致性检查、可验证备份与隔离恢复；D02 复用仓库实际编号 SQL `001..025` 做隔离迁移演练；D03/D04 共用同一套纯临时合成数据模型，演示仅测试格式的导出/隔离导入与 SQLite 副本空间回收；D05/D06 共用一条合成删除/撤权传播与旧快照恢复链路，D05 验证旧备份防复活与逐项权威覆盖，D06 在同一链路注入真实 SQLite 失败与确定性中断；D07/D08/D09 复用同一小型合成数据模型与工作区辅助函数，分别覆盖 12 万行 WAL 并发基准、多代备份保留轮转与旧快照禁复活恢复、隔离副本复合 B-tree/FTS5 索引维护与 ANALYZE。
 
 ## D 线六方向本线状态
 
@@ -13,6 +13,7 @@
 | 删除/撤权传播 | `docs/database/deletion-and-propagation-matrix.md`、`data-lifecycle.md`、`backup-and-restore.md` | D05 用合成源→证据→记忆→可检索文档/摘要/上下文/队列/设备缓存多跳传播，含多来源共享、同 ID 其他作用域隔离、幂等重复操作、最小无内容墓碑；权威库保留无关授权/配对/缓存/队列以便验证传播不误伤；只拒绝权威缺失/无法核实/回退/作用域错配/资料损坏，不回写正式策略 | 未实现真实激活/撤权、真实设备同步、OS 权限、生产保留期或物理擦除；不决定身份/正式策略 |
 | 导入导出 | `docs/specifications/portable-export.md`（Proposed，正式格式/类别待产品确认）、`data-lifecycle.md`、`retention-policy.md` | D03 严格测试格式包：固定目录/JSON/JSONL、字段/类别白名单、预览不泄露内容、排除凭据/授权状态/已删除/受限/跨作用域数据、校验摘要与墓碑水位、以当前已验证源库同作用域删除状态为独立基准拒绝旧包回放/水位回退/漏墓碑/回退墓碑/复活已删 ID、严格拒绝重复 JSON 键与布尔冒充整数、暂存事务导入全新隔离库后才不覆盖发布；拒绝错版/篡改/缺件/链接/多余字段/重复/跨域并验证失败/中断清理 | 未实现正式 portable-export 格式或兼容承诺、ZIP/资源文件/加密、用户可选类别 UI、身份合并/重映射、设备同步包、quarantine 导出；未把 Proposed 擅定为正式策略 |
 | 存储优化 | `data-lifecycle.md`/`retention-policy.md` 的派生数据/资源边界；SQLite `VACUUM INTO` | D04 在共享合成库副本上只删除可丢弃 `disposable_fill` 行，空间预检后 `VACUUM INTO` 新副本，实测记录前后文件字节/page_count/freelist_count，校验结构/索引/逻辑记录/关系/墓碑/完整性/外键及源不变，失败/中断不发布 | 未做生产清理、保留期决策、自动 VACUUM/归档/压缩、FTS/索引重建、性能基准；填充样例的回收指标不外推生产承诺 |
+| 基准与维护 | `data-lifecycle.md`、`backup-and-restore.md`、`migration-policy.md` | D07 固定合成 12 万行/多作用域基准含真实 WAL 并发读写、结果断言、P50/P95/P99、吞吐、平台 RSS 单位、WAL checkpoint 前后、在线备份/独立恢复耗时与摘要；D08 多代备份序号/摘要、数量与字节预算预览、先验证新备份/恢复探针再轮转、最新损坏回退与当前删除集合覆盖恢复、空间/篡改/失败/中断拒绝；D09 隔离副本复合 B-tree 缺失检测/重建、ANALYZE、查询计划与延迟前后、逻辑/完整性/外键/删除过滤复核、可用时 FTS5 过期/缺失检测重建与删除召回验证 | 参数仅为合成实验；无生产基准门槛/SLA、保留策略或索引迁移；D08 仅是 D05 权威验证的简化合成演示；FTS5 仅在 SQLite 编译可用时验证 |
 
 ## 安全边界
 
@@ -24,6 +25,7 @@
 - **D02 隔离迁移边界**：工作区固定创建在 `spikes/data-integrity/.runtime/mig-*`；CLI 同样无路径参数。只把仓库实际 SQL `001..025` 执行到新建临时合成库，合成样例与期望值由本工具生成；不运行 Host/Core/业务服务，不改仓库 SQL 或应用 schema；只把通过完整校验的隔离副本发布到工作区 `targets/`，旧版恢复只发布到 `restores/`。
 - **D03/D04 合成链路边界**：工作区固定创建在 `spikes/data-integrity/.runtime/life-*`；CLI 同样无路径参数。D03 包是 `test-only` 固定目录/JSON/JSONL 格式，`format_id` 明确带 `test-only`、`format_status=test-only-not-a-production-format`，不是 `uaetheria.portable-export` 正式包；导入只接受本工作区 `exports/`/`packages/` 内的合成包。D04 只在丢弃副本上删除合成 `disposable_fill` 行，不删除业务记录、不决定保留期、不修改源库。
 - **D05/D06 合成恢复边界**：复用 `lifecycle_drill.Workspace`（`.runtime/life-*`，无外部路径参数），不读取真实库。当前工作区 `source/synthetic.sqlite3` 由本工具创建并带 `authority_meta`（随机 nonce/workspace_id、固定作用域、账本摘要）作为唯一合成权威；旧快照 `work/legacy-snapshot.sqlite3` 及 `legacy-snapshot.json` 是旧数据备份，只经哈希/结构/完整性校验后被覆盖，不反向覆盖权威。恢复目标只写入当前工作区 `imports/<name>.sqlite3`；恢复产物固定隔离：两个作用域均不留 active grant 或 paired pairing，活跃项移除并在无内容 `recovery_isolation` 记需重新授权，已撤销标记/版本及账本原样保留，相关设备缓存/队列不可用；权威库和旧快照不改。拒绝覆盖、符号链接、硬链接别名、遗留 sidecar 和越界路径。D06 的 SQLITE_FULL 只在临时暂存库用 `PRAGMA max_page_count` 触发真实 SQLite 错误码 13，不填满磁盘；ENOSPC/EIO 由测试钩子在实际暂存写入阶段注入；中断使用真实子进程 `os._exit`，不杀系统进程、不改机器电源/权限。
+- **D07/D08/D09 合成维护边界**：复用 `lifecycle_drill.Workspace`（`.runtime/life-*`），CLI 无任何外部数据库或目录路径参数；测试表只包含 `maint_meta`、`items`、`deletions` 与可选 FTS5 表，不改应用 schema/索引/策略。所有入口先做空间预检（测试可注入可用字节数，不填盘），仅在本工作区临时文件/导出/导入目录操作，结束清理工作区；工作区按单进程串行使用。D08 仅识别规范文件名 `backup-gNNN.sqlite3/.json`（1≤NNN≤999）并删除本工作区已验证的旧代备份对；删除前在 `work/rotation-intent.json` 记录精确文件 SHA/大小，不根据前缀推断或清理未知/未验证孤立文件；未知文件、活动 `.staging-*`、符号链接/硬链接别名、损坏或未批准的不完整代保留或拒绝轮转。D09 只在 `work/.staging-index-*` 副本上重建索引，源库不改；FTS5 仅在 SQLite 支持时验证。
 - 不搜索、不探测、不读取任何真实库、日用数据库或私有数据；测试只使用本工具生成的临时合成库。
 
 ## 文件清单
@@ -39,6 +41,8 @@
 | `test_lifecycle_drill.py` | 16 个 D03/D04 专项测试（共享样例/预览、导出白名单/排除内容、隔离导入、包篡改/链接/字段/重复/跨域/水位/复活拒绝、自洽旧包回放/同最大水位漏墓碑/回退墓碑、重复 JSON 键/布尔冒充整数、导出失败/导入中断、无覆盖、D04 空间指标/记录保持/预检/失败/中断、清理、CLI） |
 | `recovery_drill.py` | D05/D06 共用合成删除/撤权传播与旧快照恢复链路：旧 SQLite 快照、权威账本校验、多跳失效、逐项作用域覆盖、查询/关系复核、拒绝路径、JSON 演练与测试入口；D06 故障注入复用同一 `recover_snapshot()` 链路 |
 | `test_recovery_drill.py` | 13 个 D05/D06 专项测试（多跳传播/多来源共享/作用域同 ID 隔离/幂等、权威无关授权/配对保持、恢复产物双作用域授权/配对/缓存/队列隔离与 18 项显式转换、逐项覆盖与同最大水位漏单/回退/错配/损坏/缺失拒绝、恢复防复活与历史授权不重启、注入恢复副本重新开启授权/配对拒绝发布、SQLITE_FULL 错误码 13、ENOSPC/EIO 暂存写入失败、子进程事务中/提交后/发布后中断清理、发布后保留成功目标与篡改移除不合规目标、覆盖/路径/sidecar 守卫、CLI JSON 与无内容泄露） |
+| `maintenance_drill.py` | D07/D08/D09 共用合成模型与入口：D07 固定小规模演练/120000 行完整基准、真实 WAL 并发读写与在线备份恢复；D08 多代备份创建/验证/恢复探针、保留预览与安全轮转、最新损坏回退与当前删除集合恢复；D09 隔离副本复合 B-tree 重建、ANALYZE、FTS5 检测/重建、计划/延迟/数据复核；JSON 演练/基准与测试入口 |
+| `test_maintenance_drill.py` | 11 个 D07–D09 专项测试（确定性 WAL 交握/线程出错唤醒/基准指标与摘要/空间预检、多代备份预览/预算/轮转中断重试/幂等、删除对中断的 intent 残留清理/未批准与最高代不完整/严格规范文件名/元数据布尔浮点类型拒绝、别名/篡改/空间/备份失败/最新损坏回退与禁复活恢复/不覆盖、D09 索引/FTS5 计划/延迟/数据/删除过滤/ANALYZE 复核、失败与子进程中断清理重试、覆盖/路径/sidecar 守卫、CLI JSON 与无原始记录） |
 | `README.md` | 本文档 |
 | `.gitignore` | 忽略 `.runtime/` 与 `__pycache__/` 等生成物 |
 
@@ -55,6 +59,9 @@ python3 -B spikes/data-integrity/lifecycle_drill.py drill
 python3 -B spikes/data-integrity/lifecycle_drill.py test
 python3 -B spikes/data-integrity/recovery_drill.py drill
 python3 -B spikes/data-integrity/recovery_drill.py test
+python3 -B spikes/data-integrity/maintenance_drill.py drill
+python3 -B spikes/data-integrity/maintenance_drill.py test
+python3 -B spikes/data-integrity/maintenance_drill.py benchmark
 ```
 
 也可直接运行测试文件（同样建议加 `-B`）：
@@ -76,6 +83,9 @@ PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/lifecycle
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/lifecycle_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/recovery_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/recovery_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/maintenance_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/maintenance_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3.12 -B -W error spikes/data-integrity/maintenance_drill.py benchmark
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/integrity_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/migration_drill.py test
@@ -84,6 +94,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/lifecycle_dr
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/lifecycle_drill.py drill
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/recovery_drill.py test
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/recovery_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/maintenance_drill.py test
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/maintenance_drill.py drill
+PYTHONDONTWRITEBYTECODE=1 python3 -B -W error spikes/data-integrity/maintenance_drill.py benchmark
 ```
 
 退出码：
@@ -387,6 +400,46 @@ checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小�
 5. `SQLITE_FULL`（错误码 13）、ENOSPC/EIO 写入模拟、事务中/提交后/发布后子进程中断均不发布半成品；残留仅限当前工作区 `.staging-*` 且清理幂等；发布后合规成功目标保留且复核通过（含隔离与历史授权未重启）；重试成功；同类故障注入全部走同一 `recover_snapshot()`。
 6. 保留 D01–D04 的命令、场景/测试计数（18/11、14/6、16/5），运行后无 `.runtime/`、`__pycache__`、孤儿进程或生成物残留；仅改 `spikes/data-integrity/`。
 
+## D07/D08/D09 合成基准、多代备份轮转与索引维护
+
+### 共用模型、命令与参数
+
+- 共用小型合成模型：`maint_meta`、`items`（6 个 `(owner, character)` 作用域、同 ID、`active/deleted`、`payload/search_text/version/updated_at`）与 `deletions`（最小删除集合）；`items` 默认有必需复合索引 `idx_items_scope_state_updated(owner_id, character_id, state, updated_at, item_id)` 与无关索引 `idx_items_kind(owner_id, character_id, kind)`，D09 另建可选 FTS5 表。D07/D08 不建 FTS5；D09 仅在其可用时启用。
+- 命令：`python3 -B spikes/data-integrity/maintenance_drill.py test` 跑 11 个专项测试；`drill` 快速运行 D07 小规模、D08、D09 三个场景并输出 JSON（`format="u-aetheria.maintenance-drill-report-v1"`）；`benchmark` 跑固定完整规模 D07 并输出 `format="u-aetheria.maintenance-benchmark-report-v1"`。所有测试/演练/基准只操作 `.runtime/life-*` 临时工作区，运行前空间预检，结束清理；无外部路径参数、无原始记录输出。
+- 所有规模、预算、保留数量、索引/FTS 模拟均为合成实验参数，不是生产保留策略、索引迁移或性能门槛。
+
+### D07 基准指标与边界
+
+- **规模**：完整 `benchmark` 固定 6 作用域 × 20000 = **120000 行**（3 个 owner、2 个 character、跨作用域同 ID、约 9% 已删除且不参与活跃检索）；`drill`/单测使用固定 1800 行小规模保持回归快速，JSON 明确 `scale.mode`、`total_rows` 与 `scale_note`。**D09 索引维护固定 6 × 280 = 1680 行**，其延迟/结果只代表该小模型，不与 D07 120000 行负载混用；D09 JSON 的 `scale`/`setup.scale` 明示 1680 行与 D07 120000 行基准分离。
+- **固定并发负载与确定性交握**：完整基准 **1200 次读查询**（2 次交握读 + 1198 次固定混合点查/活跃计数/`LIKE` 检索过滤/updated 范围聚合）与 **240 次单行活跃更新**（其中 1 次交握写 + 239 次稳态事务；只更新 `payload/version`，保持作用域/状态/检索文本/updated_at 稳定）。读写使用两个独立 SQLite 连接，WAL 模式、`wal_autocheckpoint=0`，**无任何 `time.sleep`**：`threading.Barrier` 释放后，写线程在首个 `BEGIN IMMEDIATE` 内更新并发出 `tx_open`；读线程用独立连接在写事务尚未提交时读取旧版本/旧载荷，发出 `precommit_done`；写线程等待该信号（超时 5s）后提交并发出 `commit_done`；读线程随后读取新版本/新载荷，再执行剩余固定查询与写线程剩余事务并发；事件/屏障超时 5s、线程 `join` 超时 30s。时间线强制校验：旧读开始于首个更新之后、完成于提交开始前；首个提交落在读线程读窗口内；提交后读在提交完成后完成；并核对旧版本由 1→新版本 2、新载荷一致。任一读写线程异常或超时都会设置 abort 并唤醒所有事件，使对端线程快速退出、回滚未提交事务、关闭连接并由主线程抛出 `BenchmarkError`（测试注入读写两端错误并断言快速唤醒与清理）。小规模 drill 固定 48 读/12 写。
+- **指标定义与单位**：计时用 `time.perf_counter_ns()`；延迟/耗时单位 `ms`，P50/P95/P99 使用 nearest-rank（非插值），另记 min/max/mean 与样本数。**读延迟**为每次查询 SQLite `execute`+`fetch` 耗时，结果断言与协调等待不计入；**写事务延迟**为稳态每次 `BEGIN IMMEDIATE+UPDATE+COMMIT` 耗时（样本数 `write_updates-1`），交握事务与协调等待排除并单独在 `synchronization.handshake_writer_transaction` 报告（含 `open_to_commit_ms_includes_coordination`、`coordination_wait_ms`、`update_sql_ms`、`commit_sql_ms`）；吞吐分别为读查询数/读活跃时间窗秒与写次数/写活跃时间窗秒，活跃时间窗 = 线程总窗口 - 显式事件同步等待；报告同时给出线程总窗口、同步等待、活跃窗口、相对起始时间线（ns/ms）、握手旧/新版本验证与不变式。进程峰值 RSS 取 `resource.getrusage(RUSAGE_SELF).ru_maxrss`，macOS 原始单位 bytes，Linux KiB 换算 bytes，未知平台保留原始单位；JSON 记录 Python 版本、SQLite 版本、OS/machine；WAL 记录负载前、后、`PRAGMA wal_checkpoint(TRUNCATE)` 后的实际 WAL 字节数及 checkpoint 返回计数；在线备份与独立恢复用 `sqlite3.Connection.backup` 写入新文件并计时，比较源/备份/恢复摘要、计数、完整性/外键。不设性能通过阈值，结果不外推生产 SLA。
+- **边界**：单进程、本机 SSD、小到中等固定负载，计时含本地 OS 页缓存暖态影响，不设性能通过阈值、不外推生产 SLA；摘要校验不输出原始行；仅代表固定合成模型与当前机器/Python/SQLite 组合。
+
+### D08 多代备份、轮转与禁复活恢复
+
+- **代次与可核验元数据**：在当前工作区生成 5 代递增内容（基础、追加、删除并追加、追加、再删除并追加），备份在 `exports/backup-gNNN.sqlite3` 与同名 `.json`；元数据含格式/工作区 nonce、序号 `seq`、文件名、大小、SHA-256、schema 指纹、完整性/外键、内容摘要、活跃/删除/删除集合计数与恢复探针结果；验证逐项复核元数据、文件 SHA/大小、结构/完整性/外键、数据一致性、内容摘要，以及可选 `sqlite3` 内存恢复探针（实际 backup API 恢复并复核摘要/计数）。
+- **严格扫描与残留 intent**：`exports/` 只把严格规范的 `backup-gNNN.sqlite3`/`.json`（1≤NNN≤999，序号三位且文件名精确匹配，非符号链接、普通文件 `nlink=1`）识别为备份；`backup-g000.*`、`backup-g2.*`、带后缀/临时文件等非规范名称一律归为未知文件并保留。删除已验证旧代备份对前，先原子写入并 fsync `work/rotation-intent.json`（绑定格式版本/工作区 id/nonce/序号/两文件精确 SHA-256 与大小），再依次 unlink 数据库与元数据并 fsync；两者之间中断会留下单个规范文件与 intent。预览/重试只对 intent 中精确匹配（规范文件名、剩余文件 SHA/大小一致、`nlink=1`）且不在保留集合的已验证旧代残留执行清理；无 intent、哈希不符、非规范前缀孤儿、未批准不完整代均绝不删除，且安全条件不满足时拒绝轮转。若删除前写入 intent 后未 unlink 则视为 stale intent，仅清除 intent 本身，不删备份。`incomplete_generations`/`incomplete_bytes`/`approved_cleanup_residue_bytes`/`preserved_incomplete_bytes`/`required_bytes`/`delete_bytes`/`current_recognized_bytes`/`budget_range_bytes` 准确报告不完整代与预算范围（预算包含所有保留的损坏/未批准不完整/别名文件；经批准待清理的残留计入待删字节、不计入保留预算）。
+- **保留预览/轮转安全字段**：`preview_rotation(max_keep>=2, max_bytes)` 仅统计已验证备份对，保留最新可用及上一可用兜底（至少 2 代；不足 2 代则保留现有）。`safety_ok` 表示无别名/未验证 intent/未批准不完整/最高规范序号代不完整或损坏；`within_budget` 单独表示保留预算是否满足；`blocking_reasons` 明确列出原因（如 `latest_generation_incomplete_or_corrupt`、`budget_insufficient`），`safe_to_rotate = safety_ok and within_budget`——最高规范序号代不完整/损坏时始终为 false，预算不足时 `safety_ok=true`、`within_budget=false` 且 blockers 明确区分。轮转在安全且预算满足时，先完成匹配 intent 的残留清理并清除 stale intent，再用恢复探针复核最新备份，删除旧代后对保留代（最新+兜底）逐个用恢复探针复核；预算不足抛 `RetentionBudgetError` 且不删任何文件，支持 `delete_hook`（整对删除后）与 `unlink_hook`（单文件 unlink 后）注入中断，重试安全且再次运行零删除（幂等）。只有带有效元数据且验证通过的旧代才会删除，无任意路径清理接口。
+- **最新损坏回退与禁复活**：破坏最新代（序号 5）后验证失败；自动恢复从高到低跳过损坏代，选中上一可用代（序号 4）复制到 `imports/.staging-restore-*` 的隔离库，读取当前合成源库的不可变删除集合覆盖旧快照（写入删除标记/清空内容、补齐缺失的删除集合行，发现旧备份删除集合超出当前权威则拒绝），按“选中代 + 当前删除集合”构造预期内容摘要并逐项校验，再以 `os.link` 不覆盖发布到新的 `imports/<target>.sqlite3`；已有目标/sidecar/非法名称拒绝，源库与选中备份哈希不变，删除内容逻辑上不存在（不承诺物理擦除）。JSON 明示 `synthetic_current_deletion_authority_only` 与真实恢复仍需 D05 权威验证的说明；只追加业务/删除事件由合成辅助函数维护。
+- **元数据严格类型**：`verify_backup` 要求 `format_version` 与 `sqlite_user_version` 为真正 JSON 整数（拒绝布尔 `true/false` 与浮点 `1.0` 冒充），同时保持序号/大小/计数的严格整数校验；回归覆盖 JSON 篡改后验证、显式代恢复拒绝、预览标记最新代损坏/拒绝轮转，以及恢复原元数据后复核通过。
+- **拒绝与故障**：测试覆盖元数据/文件摘要篡改、严格类型冒充、最新与最高代不完整/损坏检测、空间预检不足（创建/轮转前拒绝且无残留）、备份复制/验证失败清理（无新备份/暂存残留）、整对删除中断与两文件之间 unlink 中断（intent 证实安全后清理重试；未批准残留/最高代不完整/哈希不符 intent 保留并拒绝）、未知/暂存/别名与非规范文件名保护、恢复覆盖/sidecar 拒绝与错误序号拒绝。
+
+### D09 隔离副本索引维护
+
+- **流程**：从健康合成源复制到 `work/.staging-index-*` 隔离副本；在副本上模拟复合 B-tree 缺失（删除 `idx_items_scope_state_updated`）和 FTS5 过期/缺失；检测后重建复合索引、重建 FTS5（仅活跃行）、执行 `ANALYZE`；验证通过才不覆盖发布到 `imports/<target>.sqlite3`。源库只读且前后 SHA 不变，不改任何应用索引。
+- **验证**：记录修复前后 `EXPLAIN QUERY PLAN`（缺失时走主键/其他索引与临时排序，重建后出现 `USING INDEX idx_items_scope_state_updated`）；固定活跃范围查询在前后各跑固定样本（nearest-rank P50/P95 等 ms，不设阈值）并断言结果逐项相同、仅活跃且未返回已删除项；比较逻辑数据摘要、行数、`integrity_check`、`foreign_key_check`、保留无关索引 SQL/列定义；确认 `sqlite_stat1` 已由 ANALYZE 填充且查询计划/索引可用。
+- **FTS5**：仅在当前 Python/SQLite 支持 FTS5 时测试；检测缺失/过期（索引行集合与活跃行不一致），重建为仅活跃行，验证删除 token 在修复前可被旧索引召回（样例 1 行）而修复后为 0、各作用域活跃 token 计数一致；不提供 FTS 时报告 `fts5_available=false`、`fts5_tested=false` 并跳过，不做虚假声明。
+- **失败/中断与守卫**：`fault_hook` 在重建后/ANALYZE 前注入失败会回滚/清理暂存且不发布；子进程在发布前执行 `os._exit(91)` 的测试验证源/已有目标不变、仅当前工作区`.staging-index-*` 残留可由 `cleanup_staging()` 精准清理且重复清理幂等、重试成功；空间不足预检、已有目标/目标 sidecar/非法名称拒绝均覆盖。
+- **未覆盖项**：仅固定合成表/查询/FTS5 默认 tokenizer；D09 规模固定 1680 行、延迟仅作同机同规模前后对比，不与 D07 120000 行负载混用；不验证应用真实索引、复杂查询回归、部分/表达式/覆盖索引、其他虚拟表、迁移并发、FTS5 外部内容表/触发器或性能 SLA；修复/统计变更仅作用于隔离副本，结果字段不含原始行。
+
+### D07/D08/D09 验收标准
+
+1. `python3 -B spikes/data-integrity/maintenance_drill.py drill` 退出码 0，`status="ok"`，3 个场景全部 `passed=true`，无原始记录/内容泄露。
+2. `python3 -B spikes/data-integrity/maintenance_drill.py test` 退出码 0，11 个专项测试通过；`python3.12` 与默认 `python3` 均以 `-B -W error` 验证。
+3. `python3 -B spikes/data-integrity/maintenance_drill.py benchmark` 退出码 0，`status="ok"`，固定 120000 行，1200 读/240 写（无 sleep），旧值/新值跨连接交握、提交在读窗口内且提交后仍有读，结果断言、读/写事务 P50/P95/P99、吞吐、窗口/同步等待、RSS/WAL/备份恢复指标与摘要一致。
+4. D08 5 代备份摘要不同且可验证；预览/预算/轮转先验新备份与可恢复性、保留最新+兜底并复核、拒绝空间不足/篡改/别名/未知文件误删、最高代不完整/损坏与预算不足预览安全字段区分，未批准残留不删、已批准 intent 残留安全清理；两文件间 unlink 中断可清理重试且幂等；最新损坏回退上一可用代，应用当前删除集合后不复活已删内容且不覆盖已有目标。
+5. D09 复合 B-tree 缺失检测/重建/ANALYZE、计划与查询延迟前后、查询结果/逻辑数据/完整性/外键/删除过滤/无关索引保留通过；可用 FTS5 时检测/重建并验证删除 token 零召回；失败或中断不改变源库并可重试；运行后无生成物/暂存残留。
+
 ## D01 限制与非目标
 
 - 仅支持本工具固定生成的合成 schema（`drill_meta`、`parents`、`children`）；不是通用数据库检查器，不提供外部数据库路径入口，也不做修复。
@@ -412,6 +465,6 @@ checksums/sha256sums.txt           # 5 个 payload 文件的 SHA-256 与大小�
 
 ## 已验证环境
 
-- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D05/D06 基线 `cecac13f9b07ebd571fbb1317cf716a2e83e06b0`；D03/D04 基线 `3bcb526`）
+- 系统：macOS，工作树位于 `/Volumes/SSD1/.codex/worktrees/dsh-d01/U-AETHERIA`（分支 `lgw/dsh-d01`，D07–D09 基线 `a9240032f54f79e1ea9297e5a0ec9e7dbdc51184`；D05/D06 基线 `cecac13f9b07ebd571fbb1317cf716a2e83e06b0`）
 - Python `3.15.2` 与 `3.12.13`（标准库），均在 `-B -W error` 下验证；默认 Python 对应 SQLite `3.54.1`
-- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；D05/D06：13 个测试、3 个场景；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
+- D01：18 个测试、11 个场景；D02：14 个测试、6 个场景；D03/D04：16 个测试、5 个场景；D05/D06：13 个测试、3 个场景；D07–D09：11 个测试、3 个演练场景 + 1 个 120000 行固定完整基准（D09 演练固定 1680 行，独立于该基准）；均仅使用本工具生成的临时合成库/合成包，未接触任何日用/真实数据库，未运行 Host/Core/业务初始化。
