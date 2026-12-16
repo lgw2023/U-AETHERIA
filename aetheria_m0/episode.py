@@ -23,6 +23,18 @@ def references(line):
                         yield token
 
 
+def _predicate(tokens):
+    """Keep a resultative cluster intact across object movement.
+
+    Only use this as an equality key. Do not infer a result from the first
+    verb, or treat the complement as a new event with an elided actor.
+    """
+    end = len(tokens)
+    while end and tokens[end-1][1] == b'Verb':
+        end -= 1
+    return ''.join(word for word, _ in tokens[end:]), tokens[:end]
+
+
 @dataclass(frozen=True)
 class Occurrence:
     actor: str
@@ -49,15 +61,19 @@ class Occurrence:
             parts = words(text)
             if len(parts) < 5 or parts[-2][1] != b'Verb' or parts[-1][0] != '了':
                 return
-            action = parts[-2][0]
+            action, subject = _predicate(parts[:-1])
             patient = predicate[1:-len(action)-1]
             # The end of the noun phrase must be identifiable. Do not
             # attach a serial verb, degree or scope operator to the patient.
-            if parts[-3][1] != b'Noun':
+            if not subject or subject[-1][1] != b'Noun':
                 return
         else:
             action, aspect, patient = predicate.partition('了')
-            if not aspect or '了' in patient or (action, b'Verb') not in words(text):
+            if not aspect or '了' in patient:
+                return
+            tokens = words(text)
+            boundary = next((i for i, (word, _) in enumerate(tokens) if word == aspect), None)
+            if boundary is None or _predicate(tokens[:boundary])[0] != action:
                 return
         if len(action) < 2 or not patient:
             return

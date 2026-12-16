@@ -1031,8 +1031,15 @@ class SharingReview:
         result = self._project_legacy(draft)
         if not sources or not result.spoken or len(result.spoken) > 300:
             return result
-        if ((result.text != '嗯。' and not result.spoken.startswith(result.text)) or self._reversal(result.spoken)
-                or not outside_quotes(result.spoken) or _STORAGE.search(result.spoken)):
+        if (self._reversal(result.spoken) or not outside_quotes(result.spoken)
+                or _STORAGE.search(result.spoken)):
+            return result
+        if not result.spoken.startswith(result.text) and result.text != '嗯。':
+            if sources.roles.unbound(result.text):
+                result = Projection('嗯。', result.spoken)
+            else:
+                return result
+        if any(c in result.spoken for c in '{}[]`'):
             return result
         # A change of topic can be the stimulus for a complete reaction.
         # Never certify the imagined bridge, the discarded follow-up or a
@@ -1041,6 +1048,9 @@ class SharingReview:
         if result.text == '嗯。':
             first = next(discourse(result.spoken), '')
             tail = result.spoken[len(first):]
+            if (first and self._closed_scope(first, tail)
+                    and (sources.heard(first) or present_feeling(first, cited=True))):
+                return Projection(first, result.spoken)
             if (first and self._separable(first, '') and not _NEG.match(first)
                     and all(not _QUALIFIER.search(outside_quotes(s).rstrip('？?吗呢'))
                             and not _unsafe_frame(s) and not _NEG.match(s)
@@ -1070,13 +1080,30 @@ class SharingReview:
                 tags = words(act[:-1])
                 if any(t == b'Verb' for _, t in tags):
                     rest = result.spoken[len(prefix):]
-                    if (sources.independent(prefix) and self._closed_scope(prefix, rest)
+                    if ((sources.independent(prefix) or self._independent_account(prefix, sources))
+                            and self._closed_scope(prefix, rest)
                             and self.apply(prefix) == prefix
                             and not _CURIOSITY.fullmatch(prefix)):
                         return Projection(prefix, result.spoken)
                     return Projection('嗯。', result.spoken)
             prefix += act
         return result
+
+    def _independent_account(self, prefix, sources):
+        # Prove a prefix on its own terms. A later user-directed
+        # proposition is neither testimony for it nor a reason to drop
+        # an unrelated acknowledgement of the limits of the conversation.
+        if (not prefix.startswith('我') or outside_quotes(prefix) != prefix
+                or any(check.search(prefix) for check in
+                       (_REPORT, _PAST, _DETAIL, _STORAGE, _CAUSE, _QUALIFIER, _HABIT, _NEG))
+                or set(prefix).intersection('他她了过着')
+                or not sources.conversation_only(prefix)):
+            return False
+        # A free external proposition cannot be established by a token
+        # overlap. Re-run both the full review and a view with the
+        # listener's history, properties and event evidence removed.
+        return (self.project(prefix, sources).text == prefix
+                and SharingReview((), ()).apply(prefix) == prefix)
 
     def _bound_acts(self, draft, sources):
         record = fields(draft, {'voice', 'continuation'})

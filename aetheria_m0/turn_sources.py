@@ -6,7 +6,7 @@ from .episode import Roles
 from .expression import discourse
 from .lexical import words
 from .meaning import _FRAME, reference, present_feeling
-from .response_units import _clauses, Experience
+from .response_units import _clauses, Experience, reaction_unit, Exchange
 from .speech import outside_quotes
 
 
@@ -126,6 +126,81 @@ class TurnSources:
         if not all(links) or not any(link.origin == 'current' for link in links):
             return ()
         return links
+
+    def conversation_only(self, text):
+        from .wording_review import _OWNER_REPORT
+        # A listener in a speech complement has to be the interlocutor
+        # and the object of the main predicate must be in the message.
+        if text.count('你') != 1:
+            return False
+        head, *rest = _clauses(text[:-1])
+        if not rest:
+            return False
+        frame, _, speaker = rest[-1].partition('你')
+        if not _OWNER_REPORT.fullmatch('你' + speaker) or not frame:
+            return False
+        # Resolve each preceding topic against a distinct, ordered
+        # mention in the admitted message. Do not combine separate turns.
+        cursor = 0
+        for clause in (head, *rest[:-1]):
+            matches = [term for term, _ in words(clause) if len(term) > 1
+                       and self.roles.current.count(term) == 1]
+            if not matches:
+                return False
+            for term in matches:
+                offset = self.roles.current.find(term, cursor)
+                if offset < 0:
+                    return False
+                cursor = offset + len(term)
+        return len(rest) > 1
+
+    def heard(self, line):
+        """Bind an experiential adjunct to a mention, not to its truth.
+
+        Every coordinated reaction needs its own closed predicate. A
+        quotation licenses attention to a span, never an observation of
+        the event. A predicate outside that scope is not a second feeling.
+        """
+        if not line.endswith(('。', '！', '!')):
+            return False
+        parts = list(_clauses(line[:-1]))
+        if len(parts) < 2 or not all(parts):
+            return False
+        lead, *states = parts
+        unit = reaction_unit(lead + '，' + states[0] + line[-1])
+        if not unit or 'stimulus' not in unit.requires:
+            return False
+        # Binding is unique within the original, unabridged utterance.
+        word = unit.object_text
+        if not word or self.roles.current.count(word) != 1:
+            return False
+        links = [s for s in self.sources if s.origin == 'current' and word in s.text]
+        if len(links) != 1 or {'引用', '否定', '条件', '疑问', '更正'}.intersection(links[0].limits) or _FRAME.search(links[0].text):
+            return False
+        source = links[0]
+        def _suffixes(part):
+            tokens = words(part)
+            for i in range(len(tokens)):
+                yield ''.join(value for value, _ in tokens[i:])
+
+        if (not Exchange(source.text, '').mentions(word)
+                and not any(part.endswith(word) and word in _suffixes(part)
+                            and not event.THIRD.search(part)
+                            and not event.UNCERTAIN.search(part)
+                            for part in _clauses(source.text.rstrip('。！!')))):
+            return False
+        for i, state in enumerate(states):
+            # A coordination can inherit a subject, not a free
+            # complement. Preserve the conjunct itself in the delivery.
+            if i and not state.startswith('我'):
+                join = event.FOLLOW_ON.match(state)
+                if not join or len(join[0]) != 1:
+                    return False
+                state = '我' + state[join.end():]
+            exp = Experience.resolve(state)
+            if not exp or not exp.closed():
+                return False
+        return True
 
     def independent(self, text):
         """After rejecting a dependency, require positive evidence for
