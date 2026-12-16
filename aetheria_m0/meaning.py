@@ -260,7 +260,7 @@ def present_feeling(sentence, praise=''):
     if not body.startswith('我'):
         return False
     state = _remove_one(body[1:], ('现在', '此刻'))
-    state = _remove_one(state, ('听着', '听了', '读着', '听得', '读得'))
+    state = _remove_one(state, ('听着', '听了', '读了', '读着', '听得', '读得'))
     if praise and not comma:
         # A finite textual object can bind either the stimulus of a
         # feeling or the object of a reciprocal evaluation. Never infer
@@ -282,7 +282,7 @@ def present_feeling(sentence, praise=''):
     if state in ('笑了', '笑了一下', '笑起来了'):
         return True
     if inner:
-        change = _remove_one(state, ('一下子', '悄悄', '轻轻'))
+        change = _remove_one(state, ('一下子', '悄悄', '轻轻', '稍微'))
         # Inner sensations can be a change of state or a reduplicated
         # quality (AA / ABB). Require the mental locus and an entire
         # predicate, never a following event, actor or reported clause.
@@ -290,7 +290,8 @@ def present_feeling(sentence, praise=''):
         quality = change.removesuffix('的')
         if len(quality) in (2, 3) and quality[-1] == quality[-2]:
             return quality[0] in roots and quality[-1] in (*roots, '乎', '飘', '洋', '绵', '滋', '融', '腾', '堂', '酥')
-        return change.removesuffix('了一下').removesuffix('了') in roots
+        return any(change == root + ending for root in roots
+                   for ending in ('', '了', '了一下', '了一点', '了些'))
     return False
 
 

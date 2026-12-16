@@ -259,7 +259,7 @@ function adjudicate(archive, targets, structured, reference) {
       /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
     return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
       + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
-      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清命名、转述、假设、提问和断言。虚构角色的台词只属于故事，不足以推断人的真实经历。对方可以喜欢一个说法又质疑推断。推错时直接点明哪个结论没有依据，别用把什么说成什么的转述，也别猜对方的立场。计划不证明结果。'
+      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清命名、转述、假设、提问和断言。虚构角色的台词只属于故事，不足以推断人的真实经历。对方可以喜欢一个说法又质疑推断。逐项回答，推错时直接点明哪个结论没有依据，别用把什么说成什么的转述，也别猜对方的立场。计划不证明结果。'
       + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 以表达本身为主语直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。'
       + 'owner 只用你作主语简答对方此前有没有明说所问的事，范围只限眼前有依据的对话，缺证据保留未知，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }
@@ -292,7 +292,11 @@ export function conversationInstructions(archive, text = '', structured = false,
   // Bind conversational roles without interpolating a user-defined
   // display name or copying any identity field into the instruction.
   const identity = structured && archive.identity ? 'identity 是你自己的角色，不用它称呼用户。用第一人称回应对方。' : ''
-  const prompt = identity + instructions(archive, text, structured, guidance)
+  // History is a transcript, not access to the objects it describes.
+  const provenance = structured && archive.turns.length
+    ? '你接触到的是对话文字。转述保留来源和范围，不当成亲见或第三人的逐字原话。设想与现实分开，别顺着疑问补结果。有分歧按理由判断。'
+    : ''
+  const prompt = identity + provenance + instructions(archive, text, structured, guidance)
     + (guidance?.intentOnly ? '此处只有想去的理由。回应这份愿望，勿假定成行、追问现场或排除并存的动机。' : '')
     + (archive.memory?.length
       ? '逐项回答。能确定的保留原有时态。缺依据的部分只说自己不清楚，绝不判断对方有没有讲过，也别解释缺失原因。' : '')
@@ -426,7 +430,7 @@ function instructions(archive, text, structured, guidance) {
     }
     if (structured) {
       return chat + evidence
-        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇，好奇时只问一个已提过的对象，别预设它的属性。一句短句，句号收住。把背景和解释留给下一栏，别把对方的处境写进这一句。'
+        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇，好奇时只问一个已提过的对象，别预设它的属性。一句短句，句号收住。对方从小事说到自己时，接住这个转折。可以说你在意的具体一点，区分自己的感受和对方的。'
         + '想多说时才填 continuation，轻轻接一个明说的细节，别补情节。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
     }
     return chat + evidence

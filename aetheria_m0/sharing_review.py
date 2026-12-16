@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 
+from .response_scope import independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
@@ -1010,6 +1011,19 @@ class SharingReview:
         return None
 
     def project(self, draft):
+        result = self._project(draft)
+        text = result.spoken
+        if (text and len(text) <= 300 and self.current_topic
+                and not self.reacting and not self.occasion and not self._reversal(text)
+                and not _STORAGE.search(text) and not set(text).intersection('{}[]`')):
+            act = independent_response(text, self.current_topic, _QUALIFIER)
+            if act and (result.text == '嗯。' or act.mode == 'experience'):
+                return Projection(act.text, text)
+            if not act and textual_stimulus(result.text):
+                return Projection('嗯。', text)
+        return result
+
+    def _project(self, draft):
         """Keep speech separate from protocol data and independent of its elaboration.
 
         Fields define composition, not trust. Each part and their joint

@@ -4,6 +4,7 @@ import re
 
 from . import meaning
 from .expression import reaction
+from .response_scope import Observation, praise_response
 from .utterance import fields as decode_fields
 from .speech import outside_quotes, subjects
 
@@ -78,7 +79,7 @@ def resumed_sharing(text):
 
 _SPEAKER = re.compile(
     r'(?:^|[，,。！？；;])([你我他她])(?:刚才|刚刚|上一?[轮句条]|当时)?(?:确实|真的|只|只是|并|也)?'
-    r'(?:没(?:有)?|不曾|有)?(?:这么|这样)?(?:说|讲|提(?:到)?|写)(?!错)')
+    r'(?:没(?:有)?|不曾|有)?(?:这么|这样)?(?:[向跟对][你我他她])?(?:说|讲|提(?:到)?|写)(?!错)')
 
 
 def disputed(text):
@@ -158,8 +159,9 @@ class WordingReview:
         praise = meaning.praise_object(self.question, self.previous) if voice else ''
         # An explicit denial of an inference in self has its own scope.
         # Only a qualification of the reaction can retract the first act.
-        qualified = any(m[0] != '并不' or not reply.startswith(('是说', '是在说'), m.end())
-                        for m in _QUALIFIER.finditer(reply))
+        if self.reference and answer != self.fallback():
+            voice = praise_response(voice, praise, _QUALIFIER)
+        qualified = _QUALIFIER.search(reply)
         # Only an authenticated present reaction to an independently
         # resolved compliment may outlive a failed historical answer.
         grounded = (self.reference and praise and decision == 'stand'
@@ -489,6 +491,12 @@ class WordingReview:
                 if mismatch or (report and self._verify(draft) == self.fallback()):
                     return self._verify(lead.rstrip('；;。') + '。')
                 break
+        if self.paired and not set(self.targets) - {'assistant'}:
+            observed = Observation.disputed(self.previous, self.question)
+            if observed:
+                answer = observed.correction(draft, self.question)
+                if answer:
+                    return answer
         result = self._verify(draft)
         # A short, intact question can show exactly what was asked.
         # Keep its punctuation and never extract a premise from it.
@@ -583,6 +591,13 @@ class WordingReview:
                     and re.search(r"猜|推断|脑补|以为|理解", draft) and words not in self.previous):
                 return self.fallback()
         for report in _REPORT.finditer(draft):
+            # An indirect object inside "you told me" is not a new
+            # first-person report. Do not let it introduce a literal.
+            if (self.subject == 'user' and not _QUOTED.search(draft)
+                    and any(m[1] == '你' and m.start() < report.start() < m.end()
+                            and m[0].endswith(('跟我说', '对我说', '向我说'))
+                            for m in _SPEAKER.finditer(draft))):
+                continue
             tail = draft[report.end():].lstrip()
             # A complete acknowledgment of the act of speaking has no
             # reported object. Do not turn the following correction into

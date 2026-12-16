@@ -1,0 +1,194 @@
+"""Local evidence for a reaction. No authority beyond the submitted text.
+
+An embedded phrase can be an object of attention without being testimony.
+Resolve it before interpreting verbs inside the phrase. Never use a quoted
+fragment as proof that the event it describes occurred.
+"""
+from dataclasses import dataclass
+import re
+
+from .expression import Act, discourse
+from .meaning import _TITLE, _FEELING, present_feeling
+from .speech import outside_quotes
+
+
+@dataclass(frozen=True)
+class Span:
+    source: str
+    start: int
+    end: int
+
+    @classmethod
+    def locate(cls, source, item):
+        if not 2 <= len(item) <= 40 or not item.isalpha() or source.count(item) != 1:
+            return None
+        start = source.index(item)
+        end = start + len(item)
+        if outside_quotes(source[:start]) != source[:start] or not outside_quotes(source):
+            return None
+        return cls(source, start, end)
+
+    def context(self):
+        # Keep the entire governing sentence, including a preceding
+        # condition or a later qualification within that sentence.
+        before = re.split('[。！!？?]', self.source[:self.start])[-1]
+        after = re.split('(?<=[。！!？?])', self.source[self.end:], 1)[0]
+        return before, after
+
+
+def textual_stimulus(line):
+    """A citation governed by a perception/report and a finite reaction.
+    If this shape is present, require a binding even on the legacy path.
+    """
+    words = _TITLE.search(line)
+    if not words:
+        return False
+    nominal, comma, state = line[words.end():].partition('，')
+    return (comma and nominal in ('这句', '这句话', '这几个字') and present_feeling(state)
+            and line[:words.start()].endswith(('到', '过', '见', '告诉我', '说')))
+
+
+def response_act(line, source):
+    quoted = list(_TITLE.finditer(line))
+    if len(quoted) != 1 or not line.endswith(('。', '！', '!')):
+        return None
+    q, = quoted
+    item = q[q.lastindex]
+    span = Span.locate(source, item)
+    if not span:
+        return None
+    head, tail = line[:q.start()], line[q.end():]
+    before, after = span.context()
+    # Confirming an interpretation of my stance isn't agreeing with
+    # somebody else's claim or a report of the user's feelings.
+    if tail[:-1] in ('这件事', '这一点', '这个说法', '') and head.startswith('我'):
+        predicate = head[1:].removeprefix('确实').removeprefix('也')
+        for degree in ('很', '挺', '特别', '有点'):
+            predicate = predicate.removeprefix(degree)
+        if (predicate in ('在意', '喜欢', '看重', '欣赏', '好奇', '偏爱', '关心')
+                and before == '你' + predicate + '的是' and after in ('。', '！', '!', '')
+                and not set(item).intersection('你我他她') and '收回' not in source):
+            return Act(line, 'assistant', item, 'stance', before + item)
+    # A reading of the current message may refer to words in a report.
+    # The pronoun is an optional subject, never a dropped modal. Preserve
+    # scope on both sides and refuse embedded or fragmentary predicates.
+    nominal, comma, state = tail.partition('，')
+    if (head in ('听到', '读到', '看到') and comma and nominal in ('这句', '这句话', '这几个字')
+            and present_feeling(state) and not set(item).intersection('我你他她')
+            and after.startswith(('，', '。', '！', '!'))
+            and not any(x in before + after for x in ('如果', '假如', '要是', '才怪', '反话', '收回', '？'))):
+        frame, _, actor = before.rpartition('，')
+        if actor in ('', '他', '她', '我', '他们', '她们') and (
+                not frame or frame.endswith(('说', '告诉我', '说了', '转述'))):
+            return Act(line, 'assistant', item, 'wording', before + item + after)
+    return None
+
+
+def independent_response(text, source, qualifier):
+    """Recover a whole, evidenced first act only. A later correction,
+    dependency or broken boundary prevents independent projection.
+    """
+    lines = list(discourse(text))
+    if not lines or ''.join(lines) != text:
+        return None
+    rest = outside_quotes(text[len(lines[0]):])
+    if (qualifier.search(rest) or rest.startswith(('不', '没', '但', '可', '只有', '只要', '除非'))
+            or any(x in rest for x in ('才算', '才会', '收回', '说反', '开玩笑', '骗你', '并非'))):
+        return None
+    act = response_act(lines[0], source)
+    if act:
+        return act
+    # A following reaction can be grounded directly in a change of
+    # understanding supplied by the user. Do not project either a lost
+    # premise or the assistant's independent imagined completion.
+    if len(lines) > 2 or qualifier.search(text) or not lines[-1].endswith('。'):
+        return None
+    earlier, transition, outcome = source.partition('结果')
+    state, comma, belief = lines[-1][:-1].partition('，')
+    if (not transition or not outcome or '以为' not in earlier or not comma
+            or not belief.startswith('以为') or not belief.isalpha()
+            or not state.startswith('我') or not state.endswith('了一下')
+            or any(x in text + source for x in ('没有以为', '才怪', '反话', '只有', '除非', '只要'))
+            or outside_quotes(source) != source or outside_quotes(text) != text):
+        return None
+    subject = re.split('[，,。]', earlier.partition('以为')[0])[-1]
+    emotion = state[1:-3].removeprefix('也').removeprefix('还').removeprefix('跟着')
+    if (subject.startswith('我') and subject[1:] in ('', '刚才', '还', '刚刚', '本来')
+            and _FEELING.fullmatch(emotion)):
+        return Act(state + '。', 'assistant', transition + outcome, 'experience', source)
+    return None
+
+
+@dataclass(frozen=True)
+class Observation:
+    predicate: str
+    object: str
+
+    @classmethod
+    def disputed(cls, previous, question):
+        """Bind a perceptual predicate to an affirmative *assistant*
+        clause. An embedded speaker, conditional or question won't do.
+        """
+        for verb in ('看过', '读过', '听过', '见过', '看见', '听见', '看到', '听到'):
+            if verb not in question or previous.count(verb) != 1:
+                continue
+            sentence = next((s for s in discourse(previous) if verb in s), '')
+            if not sentence.endswith(('。', '！', '!')) or outside_quotes(sentence).count(verb) != 1:
+                return None
+            subject, _, rest = sentence.partition(verb)
+            if subject.removeprefix('不过').removeprefix('但是') not in ('我', '我只', '我确实', '我已经'):
+                return None
+            obj = re.split('[，,。！!]', rest, 1)[0].removeprefix('了').removeprefix('你说的')
+            title = _TITLE.fullmatch(obj)
+            if title:
+                obj = title[title.lastindex]
+            if (obj.isalpha() and 2 <= len(obj) <= 20 and '才怪' not in sentence
+                    and not set(obj).intersection('我你他她吗呢')):
+                return cls(verb, obj)
+        return None
+
+    def correction(self, draft, question):
+        """A denial of access can stand without the reported content.
+        A separate recantation may quote the predicate (not a whole
+        historical assertion). Do not reconstruct the missing original.
+        """
+        lines = list(discourse(draft))
+        if (not lines or ''.join(lines) != draft or not outside_quotes(draft)
+                or any(w in outside_quotes(draft) for w in
+                       ('如果', '要是', '反话', '只是说笑', '收回', '才怪', '开玩笑', '说反', '除非', '不过', '其实'))):
+            return None
+        first = lines[0]
+        if not first.endswith(('。', '！', '!')):
+            return None
+        denial, sep, attribution = first[:-1].removeprefix('没有，').partition('，')
+        prefix, _, item = denial.partition(self.predicate)
+        if (prefix not in ('我没', '我没有', '我并没', '我并没有', '我未曾')
+                or len(item) < 2 or not self.object.endswith(item)
+                or self.predicate + item not in question):
+            return None
+        if sep and not attribution.startswith(('只听', '只是听', '只知道', '只是你', '只是看', '是听')):
+            return None
+        kept = first[:len(first)-len(attribution)-int(bool(sep))-1] + '。'
+        if len(lines) > 1:
+            line = lines[1]
+            quote = _TITLE.search(line)
+            if (quote and quote[quote.lastindex] == self.predicate
+                    and line[:quote.start()] in ('说', '我说', '刚才说', '我刚才说')
+                    and line[quote.end():] in ('是我说过头了。', '是我说错了。', '不准确。', '没有依据。')):
+                kept += line
+        return kept
+
+
+def praise_response(text, praise, qualifier):
+    """Only a complete evaluation of the specifically praised wording can
+    stand without its elaboration. Never detach a bare emotional predicate.
+    """
+    if not praise or present_feeling(text, praise):
+        return text
+    head, sep, tail = text.partition('，')
+    if (sep and head.startswith('我') and '喜欢' in head and head.endswith(('说法', '词', '名字', '句话'))
+            and tail.endswith('。') and tail[:-1].isalpha()
+            and not qualifier.search(tail) and not any(x in tail for x in (
+                '你', '他', '她', '不', '没', '但', '才', '只', '除非', '因为', '反悔', '改口', '玩笑'))):
+        return head + '。'
+    return text

@@ -1,0 +1,77 @@
+"""Only admitted text can anchor an embedded reply."""
+import json
+import unittest
+
+from aetheria_m0.fact_review import plan_review
+from m0.tests.test_expression_scope import history, speech
+
+
+class GroundedReplyTests(unittest.TestCase):
+    def test_stance_has_its_own_experiencer(self):
+        user = '你在意的是有选择的余地。其实我这次也有点犹豫。'
+        v = '我确实很在意“有选择的余地”这件事。'
+        p = plan_review(user, dict(turns=[]))
+        for raw in (v, speech(v), speech(v, '你肯定已经答应了。'), v + '你肯定已经答应了。'):
+            self.assertEqual(p.apply(raw), v)
+        for tail in ('其实是反话。', '只有你也这么想才算。', '但我收回。', '如果你也在意。'):
+            self.assertNotIn(v, p.apply(speech(v, tail)))
+        for q in ('你不在意的是有选择的余地。', '如果你在意的是有选择的余地。', '他说你在意的是有选择的余地。'):
+            shifted = plan_review(q + '其实我这次也有点犹豫。', dict(turns=[]))
+            if shifted:
+                self.assertNotIn(v, shifted.apply(speech(v)))
+
+    def test_mention_of_relayed_words_is_not_a_witness_claim(self):
+        v = '听到“又问了一遍”这句，我心里稍微松了一点。'
+        q = '后来店员说，她又问了一遍。我也不知道真假。'
+        p = plan_review(q, dict(turns=[]))
+        for tail in ('', '她肯定已经回来了。', '到底是真是假，我没法确认；不过她肯定已经回来了。'):
+            self.assertTrue(p.apply(speech(v, tail)).startswith(v))
+        for other in ('没又问了一遍', '想再问一遍', '又问了一遍才怪', '可能又问了一遍'):
+            changed = plan_review(q.replace('又问了一遍', other), dict(turns=[]))
+            self.assertNotIn(v, changed.apply(speech(v)))
+        for bad in ('她亲口告诉我', '我亲眼看见', '你说过'):
+            self.assertNotIn('又问了一遍', p.apply(speech(v.replace('听到', bad))))
+
+    def test_only_negation_of_the_reaction_retracts_it(self):
+        q = '我喜欢“夜航”。你说窗外，是在想象还是认为我看见了海？我跟你说过我住在哪里吗？'
+        p = plan_review(q, history('给小船起个名字吧。', '我想叫它“夜航”。'))
+        self.assertEqual(p.guidance()['targets'], ['assistant', 'user'])
+        v = '我读了心里挺高兴。'
+        owner = '你没跟我说过住在哪里。'
+        def send(explanation, voice=v):
+            return p.apply(json.dumps(dict(reference=p.guidance()['reference'], decision='stand',
+                                           owner=owner, self=explanation, voice=voice)))
+        body = '这是想象，并不是在判断你实际看见了什么。'
+        self.assertEqual(send(body), v + body + owner)
+        for wrong in ('我也喜欢这个说法，昨天你来过。', '我很高兴，如果你也喜欢。'):
+            self.assertNotIn('我', send(body, wrong).split(body)[0])
+        for change in ('并不是在说我很高兴。', '其实不高兴。', '才怪。'):
+            self.assertNotIn(v, send(change))
+
+    def test_correction_keeps_the_denial_not_a_simulated_literal(self):
+        q = '你刚才说看过名单，真看过吗？我只是转述了大概吧。'
+        said = '我只看过你说的“报名名单”，具体要求我不知道。'
+        ar = history('组长发了名单。', said)
+        p = plan_review(q, ar)
+        denial = '没有，我并没看过名单'
+        correction = '说“看过”是我说过头了。'
+        draft = denial + '，只听了你转述“组长已经发了名单”。' + correction
+        self.assertEqual(p.apply(draft), denial + '。' + correction)
+        for other in ('我没看过名单。', '你看过名单。', '你说我看过名单。', '要是我看过名单就好了。', '我看过名单吗？'):
+            self.assertNotIn(correction, plan_review(q, history('发了名单。', other)).apply(draft))
+        self.assertNotIn(correction, p.apply(draft + '刚才是反话。'))
+
+    def test_praise_object_can_survive_an_unverified_elaboration(self):
+        from m0.tests.test_personal_voice import duet
+        v = '我挺喜欢这个说法'
+        self.assertTrue(duet()(v + '，想起来有点得意。').startswith(v + '。'))
+        for tail in ('，如果你也喜欢。', '，才怪。', '，但其实并不喜欢。', '，除非你反对。'):
+            self.assertNotIn(v, duet()(v + tail))
+        self.assertNotIn(v, duet()(v + '，我知道了。', '我收回。'))
+
+    def test_later_reaction_need_not_borrow_a_claim_from_a_lost_sentence(self):
+        p = plan_review('我刚才以为火车来了，结果只是风。', dict(turns=[]))
+        v = '我也跟着紧张了一下'
+        self.assertEqual(p.apply('原来那不是火车，是风。' + v + '，以为真要出发了。'), v + '。')
+        for bad in ('他也跟着紧张了一下', '我也跟着走了一段', '我看见你紧张了'):
+            self.assertNotIn(bad, p.apply('原来那不是火车，是风。' + bad + '，以为真要出发了。'))

@@ -787,3 +787,9 @@ test('an admitted single reason does not request both phases', () => {
   assert.match(response, /只回答对方后来没去的原因/u)
   assert.doesNotMatch(response, /purpose|absence/u)
 })
+
+test('the addressee of a report does not replace its author', async () => {
+  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
+  assert.deepEqual(speechSubjects('你说等车，是比喻还是在猜？我跟你说过去哪儿吗？'), ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('他对我说过吗？'), ['third'])
+})

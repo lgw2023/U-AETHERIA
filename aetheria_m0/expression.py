@@ -27,14 +27,18 @@ def reaction(voice, praise, explanation, owner, question, qualifier):
         if not qualifier.search(clause):
             continue
         # Demand a closed propositional complement in a different domain.
-        relation = next((x for x in ('并不表示', '并不意味着', '并不代表', '并不等于')
+        relation = next((x for x in ('并不表示', '并不意味着', '并不代表', '并不等于',
+                                       '并不是在判断', '并不是在说', '并不是说', '并不是断言')
                          if clause.startswith(x)), None)
         if not relation:
             return None
         proposition = clause[len(relation):]
-        if (not proposition or qualifier.search(proposition) or '我' in proposition or _FEELING.search(proposition)
-                or any(x in proposition for x in ('心情', '感受', '反应', '心里', '真的', '才怪'))):
+        if (not proposition or qualifier.search(proposition) or '我' in proposition
+                or (not proposition.startswith('你') and _FEELING.search(proposition))
+                or any(x in proposition for x in ('心情', '感受', '反应', '心里', '才怪'))):
             return None
+        if proposition.startswith('你') and len(proposition) > 2:
+            continue
         if not any(proposition[i:i+2] in explanation.split(relation, 1)[0] + owner + outside_quotes(question)
                    for i in range(len(proposition) - 1)):
             return None
