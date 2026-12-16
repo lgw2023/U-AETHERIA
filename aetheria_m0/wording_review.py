@@ -454,7 +454,69 @@ class WordingReview:
                 and not _BOUNDARY.search(self.previous.rstrip('。！!'))
                 and not _QUOTED.search(self.previous))
 
+    def _contrast(self, draft):
+        """Project a challenged word as a *mention* by the right speaker.
+
+        No historical proposition or explanation is certified here. Require
+        both ends of a lexical substitution in the visible pair. Use only
+        the two speech heads and their literal objects from the answer.
+        """
+        if (not self.paired or self.targets or not self.request or not self.previous
+                or not _CHALLENGE.search(self.question) or len(draft) > 420
+                or set(draft).intersection('{}[]`') or not outside_quotes(draft)
+                or _QUALIFIER.search(draft)):
+            return
+        from .lexical import words
+        from .expression import discourse
+        from .response_units import _clauses
+        opening = next(discourse(draft), '')
+        if not opening.endswith('。'):
+            return
+        clauses = list(_clauses(opening[:-1]))
+        quoted = [(c, m) for c in clauses for m in _QUOTED.finditer(c)]
+        if len(quoted) != 2:
+            return
+        reports = []
+        for (clause, span), actor, source, other in zip(
+                quoted, '你我', (self.request, self.previous), (self.previous, self.request)):
+            obj = span[span.lastindex]
+            if (span.end() != len(clause) or not obj.isalpha() or source.count(obj) != 1
+                    or obj in other or outside_quotes(source).count(obj) != 1
+                    or _NEGATED_REPORT.search(clause[:span.start()])):
+                return
+            # A bare quoted token must be an entire lexical item, not a
+            # character in an unrelated name or the end of a compound.
+            tokens = [token for piece in _BOUNDARY.split(outside_quotes(source))
+                      for token, _ in words(piece)]
+            if tokens.count(obj) != 1:
+                return
+            frame = clause[:span.start()]
+            if frame.count(actor) != 1 or set(frame).intersection(set('你我他她') - {actor}):
+                return
+            rest = frame.partition(actor)[2]
+            # Verify the lexical citation independent of time, focus and
+            # manner. Neither an adverb nor a missing field can prove it.
+            heads = [actor + rest[i:] for i in range(len(rest))
+                     if (_OWNER_REPORT if actor == '你' else _REPORT).fullmatch(actor + rest[i:])]
+            if not heads or meaning._FRAME.search(frame[:-len(heads[-1])+1]):
+                return
+            reports.append(heads[-1] + span[0])
+        # A new assertion in the challenge isn't evidence for the old
+        # reply. It must actually ask about the disputed item.
+        question = list(discourse(outside_quotes(self.question)))
+        disputed_word = quoted[-1][1]
+        if (not question or not question[-1].endswith(('？', '?'))
+                or disputed_word[disputed_word.lastindex] not in question[-1]):
+            return
+        return '，'.join(reports) + '。'
+
     def apply(self, draft):
+        answer = self._review(draft)
+        if answer == self.fallback() and not self.targets:
+            return self._contrast(draft) or answer
+        return answer
+
+    def _review(self, draft):
         if self.targets and ('{' in draft or draft.lstrip().startswith(('[', '```'))):
             if not draft.lstrip().startswith('{') or len(draft) > 2048:
                 return self.fallback()

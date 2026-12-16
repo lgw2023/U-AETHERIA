@@ -1080,7 +1080,7 @@ class SharingReview:
                 tags = words(act[:-1])
                 if any(t == b'Verb' for _, t in tags):
                     rest = result.spoken[len(prefix):]
-                    if ((sources.independent(prefix) or self._independent_account(prefix, sources))
+                    if (sources.independent(prefix)
                             and self._closed_scope(prefix, rest)
                             and self.apply(prefix) == prefix
                             and not _CURIOSITY.fullmatch(prefix)):
@@ -1088,22 +1088,6 @@ class SharingReview:
                     return Projection('嗯。', result.spoken)
             prefix += act
         return result
-
-    def _independent_account(self, prefix, sources):
-        # Prove a prefix on its own terms. A later user-directed
-        # proposition is neither testimony for it nor a reason to drop
-        # an unrelated acknowledgement of the limits of the conversation.
-        if (not prefix.startswith('我') or outside_quotes(prefix) != prefix
-                or any(check.search(prefix) for check in
-                       (_REPORT, _PAST, _DETAIL, _STORAGE, _CAUSE, _QUALIFIER, _HABIT, _NEG))
-                or set(prefix).intersection('他她了过着')
-                or not sources.conversation_only(prefix)):
-            return False
-        # A free external proposition cannot be established by a token
-        # overlap. Re-run both the full review and a view with the
-        # listener's history, properties and event evidence removed.
-        return (self.project(prefix, sources).text == prefix
-                and SharingReview((), ()).apply(prefix) == prefix)
 
     def _bound_acts(self, draft, sources):
         record = fields(draft, {'voice', 'continuation'})

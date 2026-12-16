@@ -31,6 +31,29 @@ class SpokenDependencies(unittest.TestCase):
     def test_standing_invitation_has_no_occurrence(self):
         p = plan_review('我们第一次一起去那家茶馆，我只在门外等了一会儿。', {})
         a = '我只能在文字里认识那家茶馆，门外那会儿的事，都得听你讲。'
-        self.assertTrue(p.apply(a + '你想说就说。').startswith(a))
+        # Two topical links cannot prove a property of either object.
+        for claim in ('我确定茶馆免费，门外很脏，都得听你讲。',
+                      '我保证那家茶馆，门外很热闹，都得听你讲。'):
+            self.assertNotIn(claim, p.apply(claim + '你想说就说。'))
         for t in ('你想说就说了。', '你想说就说你去过。', '你从小就爱说。'):
             self.assertNotIn(t, p.apply(a+t))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'system segmentation')
+    def test_citation_contrast_requires_a_visible_pair(self):
+        def answer(user, reply, draft):
+            ar = dict(turns=[dict(entries=[dict(role='user', text=user),
+                                           dict(role='assistant', text=reply)])])
+            p = plan_review('她想换个时间。但你刚刚为什么说他呀？', ar)
+            return p.apply(draft)
+
+        user = '我今天把剧本还给了搭档。'
+        reply = '他想自己写完吗？'
+        draft = '前一轮你只说“搭档”，我顺口写了“他”，是我弄错了。你们从小就认识。'
+        match = '你说“搭档”，我写了“他”。'
+        self.assertEqual(answer(user, reply, draft), match)
+        for u, a, d in [(user, '吉他想自己写完吗？', draft),
+                        (user, '她怎么想？', draft),
+                        (user.replace('搭档', '朋友'), reply, draft),
+                        (user, reply, draft.replace('顺口', '没有')),
+                        (user, reply, draft + '我收回。')]:
+            self.assertNotEqual(answer(u, a, d), match)

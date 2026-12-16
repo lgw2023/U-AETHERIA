@@ -127,33 +127,6 @@ class TurnSources:
             return ()
         return links
 
-    def conversation_only(self, text):
-        from .wording_review import _OWNER_REPORT
-        # A listener in a speech complement has to be the interlocutor
-        # and the object of the main predicate must be in the message.
-        if text.count('你') != 1:
-            return False
-        head, *rest = _clauses(text[:-1])
-        if not rest:
-            return False
-        frame, _, speaker = rest[-1].partition('你')
-        if not _OWNER_REPORT.fullmatch('你' + speaker) or not frame:
-            return False
-        # Resolve each preceding topic against a distinct, ordered
-        # mention in the admitted message. Do not combine separate turns.
-        cursor = 0
-        for clause in (head, *rest[:-1]):
-            matches = [term for term, _ in words(clause) if len(term) > 1
-                       and self.roles.current.count(term) == 1]
-            if not matches:
-                return False
-            for term in matches:
-                offset = self.roles.current.find(term, cursor)
-                if offset < 0:
-                    return False
-                cursor = offset + len(term)
-        return len(rest) > 1
-
     def heard(self, line):
         """Bind an experiential adjunct to a mention, not to its truth.
 
@@ -164,11 +137,15 @@ class TurnSources:
         if not line.endswith(('。', '！', '!')):
             return False
         parts = list(_clauses(line[:-1]))
-        if len(parts) < 2 or not all(parts):
+        if not parts or not all(parts):
             return False
         lead, *states = parts
-        unit = reaction_unit(lead + '，' + states[0] + line[-1])
-        if not unit or 'stimulus' not in unit.requires:
+        unit = reaction_unit(line)
+        if not unit or not unit.object_text:
+            return False
+        literal = unit.text == line and 'literal' in unit.requires
+        if not literal and ('stimulus' not in unit.requires or not states
+                            or unit.text != states[0] + line[-1]):
             return False
         # Binding is unique within the original, unabridged utterance.
         word = unit.object_text
@@ -178,17 +155,24 @@ class TurnSources:
         if len(links) != 1 or {'引用', '否定', '条件', '疑问', '更正'}.intersection(links[0].limits) or _FRAME.search(links[0].text):
             return False
         source = links[0]
-        def _suffixes(part):
+        def aligned(part):
             tokens = words(part)
-            for i in range(len(tokens)):
-                yield ''.join(value for value, _ in tokens[i:])
+            boundaries = {0}
+            offset = 0
+            for token, _ in tokens:
+                offset += len(token)
+                boundaries.add(offset)
+            start = part.find(word)
+            return start in boundaries and start + len(word) in boundaries
 
         if (not Exchange(source.text, '').mentions(word)
-                and not any(part.endswith(word) and word in _suffixes(part)
+                and not any(aligned(part)
                             and not event.THIRD.search(part)
                             and not event.UNCERTAIN.search(part)
                             for part in _clauses(source.text.rstrip('。！!')))):
             return False
+        if literal:
+            return True
         for i, state in enumerate(states):
             # A coordination can inherit a subject, not a free
             # complement. Preserve the conjunct itself in the delivery.
