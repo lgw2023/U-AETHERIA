@@ -21,7 +21,15 @@ class Basis:
     def bind(cls, current, source, voice, continuation):
         if not source or not current or len(current) > 150 or current.count(source) != 1:
             return None
-        if not outside_quotes(current) or source not in tuple(discourse(current)):
+        # Match a contiguous group of whole sentences. Never cut
+        # through a negation, quote or clause to create evidence.
+        parts = tuple(discourse(current))
+        edges = {0}
+        for part in parts:
+            edges.add(max(edges) + len(part))
+        start = current.index(source)
+        if (not outside_quotes(current) or ''.join(parts) != current
+                or start not in edges or start + len(source) not in edges):
             return None
         if not voice or len(voice + continuation) > 300:
             return None
@@ -35,6 +43,15 @@ class Basis:
     def speech(self):
         return self.voice + self.continuation
 
+    def locate(self, core):
+        # A proposed independent act is a *pointer* to a spoken span,
+        # not a separate (easier) answer to substitute on failure.
+        parts = tuple(discourse(self.speech))
+        if (not core or self.speech.count(core) != 1 or core not in parts
+                or ''.join(parts) != self.speech):
+            return None
+        return self.speech.partition(core)
+
     def frame(self, line, quoted):
         """Mask exactly one cited topic, never a different person's speech.
 
@@ -46,7 +63,7 @@ class Basis:
             return None
         citation, = matches
         literal = citation[citation.lastindex]
-        if literal != self.source and literal != self.source.rstrip('。！!'):
+        if not any(literal in (part, part.rstrip('。！!')) for part in discourse(self.source)):
             return None
         before, after = line[:citation.start()], line[citation.end():]
         if outside_quotes(line) != before + '…' + after:

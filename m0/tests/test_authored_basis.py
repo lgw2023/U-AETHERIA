@@ -44,3 +44,15 @@ class AuthoredBasis(unittest.TestCase):
         for v in ('我亲眼看到“' + q + '”。', '我昨天听她说“' + q + '”。',
                   '“' + q + '”你肯定天天在那里等。', '我也想知道“' + q + '”他是不是走了。'):
             self.assertNotIn(v, p.apply(record(q, v, tail)))
+
+    def test_contrastive_core_is_authored_and_globally_scoped(self):
+        source = '我今天收起了最后一张贴纸。'
+        p = plan_review(source, dict(turns=[]))
+        lead = '你一定难过极了。'
+        core = '我觉得“' + source + '”像给一整年合上了盖子。'
+        def generate(first, focus, end=''):
+            return json.dumps(dict(basis=source, core=focus, voice=first + core, continuation=end))
+        self.assertEqual(p.apply(generate(lead, core)), core)
+        self.assertNotEqual(p.apply(generate(lead, '我很高兴。')), '我很高兴。')
+        for first, last in [('要是你点头。',''), ('', '其实不对。'), ('', '我收回。')]:
+            self.assertIn(p.apply(generate(first, core, last)), (first + core + last, "嗯。"))

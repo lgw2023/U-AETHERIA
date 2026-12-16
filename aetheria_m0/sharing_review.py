@@ -1028,10 +1028,13 @@ class SharingReview:
         # Untrusted evidence is not speech. Verify the ordinary projection
         # first, including source and capability checks. Neither receipts
         # nor subsequent history may include material used only as evidence.
-        annotated = fields(draft, {'basis', 'voice', 'continuation'})
+        annotated = fields(draft, {'basis', 'core', 'voice', 'continuation'})
+        if annotated is None:
+            annotated = fields(draft, {'basis', 'voice', 'continuation'})
         if annotated is None:
             return self._ordinary(draft)
         basis = annotated.pop('basis')
+        core = annotated.pop('core', None)
         plain = json.dumps(annotated, ensure_ascii=False)
         ordinary = self._ordinary(plain)
         if self.occasion or self.dialogue or self.rationale:
@@ -1048,12 +1051,33 @@ class SharingReview:
             if (_OBSERVATION.search(frame) or _REPORT.search(frame)
                     or set(frame.partition('…')[0]).intersection('他她')):
                 return Projection('嗯。', act.speech)
-        if (ordinary.text != '嗯。' or not frame or not self._independent_frame(frame)
-                or not self._separable(act.speech, act.speech[len(opening):])):
+        if ordinary.text != '嗯。':
             return ordinary
-        return Projection(opening, act.speech)
+        span = act.locate(opening if core is None else core)
+        if not span:
+            return ordinary
+        before, line, after = span
+        if not self._separable(act.speech, after):
+            return ordinary
+        # Across a gap an exact textual argument is mandatory. Without a
+        # citation, only the first independent act can stand on its own.
+        frame = act.frame(line, _QUOTED)
+        if frame:
+            if self._independent_frame(frame):
+                return Projection(line, act.speech)
+        elif not before and not _QUOTED.search(line) and not self.reacting:
+            # Differential review. A bare self response must survive with
+            # and without its nominated context, *and* as a standalone
+            # response in the real exchange. No inference from a label.
+            isolated = json.dumps(dict(voice=line, continuation=''), ensure_ascii=False)
+            limited = SharingReview(tuple(_parts(act.source)), (), current_topic=act.source)
+            if (self._independent_frame(line) and self._ordinary(isolated).text == line
+                    and limited._ordinary(isolated).text == line):
+                return Projection(line, act.speech)
+        return ordinary
 
-    def _independent_frame(self, frame):
+    @staticmethod
+    def _independent_frame(frame):
         # This review has no facts to borrow from, not even the cited
         # text. It can license a response to words, never a witness.
         if (not frame.startswith('我') or set(frame).intersection('你他她')
@@ -1062,7 +1086,6 @@ class SharingReview:
             return False
         empty = SharingReview((), ())
         return not empty._unsafe(frame) and empty.apply(frame) == frame
-
 
     def _ordinary(self, draft):
         if self.rationale and self.rationale.sentence in draft:
