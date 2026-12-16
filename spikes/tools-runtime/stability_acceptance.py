@@ -1,0 +1,2970 @@
+#!/usr/bin/env python3
+"""Repeatable local stability/fault acceptance CLI.
+
+This tool is intentionally *not* part of the quick unittest suite.  It starts
+real local synthetic Core IPC services, AsyncTaskManager instances, SQLite
+stores and a ProcessExecutor using a private temporary directory, then keeps
+real-time workloads running for the requested full duration (default 1800 s).
+Evidence JSON is written to the external --output path.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import math
+import os
+import platform
+import resource
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tools_runtime.local_ipc as local_ipc  # noqa: E402
+from tools_runtime import (  # noqa: E402
+    AsyncTaskManager,
+    Authorization,
+    CoreHostBinding,
+    LocalCoreService,
+    ParamSpec,
+    PluginSpec,
+    ProcessExecutor,
+    ProcessPluginSpec,
+    SqliteStore,
+    SyntheticCore,
+    ToolRequest,
+    ToolRuntime,
+    ToolSpec,
+    derive_core_request_id,
+)
+
+PERMISSION = "soak.run"
+AUTH = Authorization.of(PERMISSION)
+CYCLE_INTERVAL_S = 0.5
+AUTH_INTERVAL_S = 1.0
+QUEUE_INTERVAL_S = 3.0
+SQLITE_INTERVAL_S = 1.0
+PROCESS_INTERVAL_S = 3.0
+SAMPLE_INTERVAL_S = 5.0
+MAX_FRAME_BYTES = 65536
+TRACE_MODES = frozenset(
+    {"normal", "hold_ignore_term", "crash", "fail"}
+)
+
+REQUIRED_WORKLOADS = (
+    "contention",
+    "lost_reply",
+    "malformed_frame",
+    "auth_revoke",
+    "auth_expire",
+    "queue_capacity",
+    "sqlite_fault",
+    "process_normal",
+    "process_cancel",
+    "process_crash",
+    "process_fail",
+)
+
+
+class _AcceptanceFailure(Exception):
+    pass
+
+
+class _ManualClock:
+    def __init__(self, start: float = 0.0) -> None:
+        self._lock = threading.Lock()
+        self._value = float(start)
+
+    def __call__(self) -> float:
+        with self._lock:
+            return self._value
+
+    def advance(self, seconds: float) -> None:
+        with self._lock:
+            self._value += float(seconds)
+
+
+class _ProcTaskInfo(ctypes.Structure):
+    _fields_ = [
+        ("pti_virtual_size", ctypes.c_uint64),
+        ("pti_resident_size", ctypes.c_uint64),
+        ("pti_total_user", ctypes.c_uint64),
+        ("pti_total_system", ctypes.c_uint64),
+        ("pti_threads_user", ctypes.c_uint64),
+        ("pti_threads_system", ctypes.c_uint64),
+        ("pti_policy", ctypes.c_int32),
+        ("pti_faults", ctypes.c_int32),
+        ("pti_pageins", ctypes.c_int32),
+        ("pti_cow_faults", ctypes.c_int32),
+        ("pti_messages_sent", ctypes.c_int32),
+        ("pti_messages_received", ctypes.c_int32),
+        ("pti_syscalls_mach", ctypes.c_int32),
+        ("pti_syscalls_unix", ctypes.c_int32),
+        ("pti_csw", ctypes.c_int32),
+        ("pti_threadnum", ctypes.c_int32),
+        ("pti_numrunning", ctypes.c_int32),
+        ("pti_priority", ctypes.c_int32),
+    ]
+
+
+class _SelfMetrics:
+    """Read only our own process metrics; never scans other processes."""
+
+    def __init__(self) -> None:
+        self._pid = os.getpid()
+        self._proc_pidinfo: Any = None
+        self._proc_taskinfo: Any = None
+        if sys.platform == "darwin":
+            for library in ("/usr/lib/libproc.dylib", None):
+                try:
+                    lib = (
+                        ctypes.CDLL(library)
+                        if library is not None
+                        else ctypes.CDLL(None)
+                    )
+                    proc_pidinfo = lib.proc_pidinfo
+                    proc_pidinfo.restype = ctypes.c_int
+                    proc_pidinfo.argtypes = [
+                        ctypes.c_int,
+                        ctypes.c_int,
+                        ctypes.c_uint64,
+                        ctypes.c_void_p,
+                        ctypes.c_int,
+                    ]
+                    if (
+                        ctypes.sizeof(_ProcTaskInfo) == 96
+                    ):
+                        self._proc_pidinfo = proc_pidinfo
+                        self._proc_taskinfo = _ProcTaskInfo
+                        break
+                except Exception:
+                    continue
+
+    def source(self) -> dict[str, Any]:
+        return {
+            "platform": sys.platform,
+            "macos_proc_pidinfo_available": self._proc_pidinfo is not None,
+            "rss_source": (
+                "libproc.proc_pidinfo(PROC_PIDTASKINFO=4).pti_resident_size"
+                if self._proc_pidinfo is not None
+                else "resource.ru_maxrss fallback (current RSS unavailable)"
+            ),
+            "peak_rss_source": (
+                "resource.getrusage(RUSAGE_SELF).ru_maxrss (bytes on macOS)"
+            ),
+            "cpu_source": "resource.getrusage(RUSAGE_SELF) user/sys seconds",
+            "threads_source": (
+                "proc_pidinfo pti_threadnum + threading.active_count()"
+            ),
+            "fd_source": "len(os.listdir('/dev/fd')) minus the listing fd",
+            "children_source": (
+                "ProcessExecutorStats live_children + self-owned trace PIDs "
+                "(os.kill(pid, 0)); no external process inspection"
+            ),
+        }
+
+    def _darwin_task_metrics(self) -> tuple[int | None, int | None]:
+        if self._proc_pidinfo is None or self._proc_taskinfo is None:
+            return None, None
+        info = self._proc_taskinfo()
+        try:
+            result = self._proc_pidinfo(
+                self._pid,
+                4,
+                0,
+                ctypes.byref(info),
+                ctypes.sizeof(info),
+            )
+        except Exception:
+            return None, None
+        if result != ctypes.sizeof(info):
+            return None, None
+        return int(info.pti_resident_size), int(info.pti_threadnum)
+
+    @staticmethod
+    def _fd_count() -> int | None:
+        try:
+            entries = os.listdir("/dev/fd")
+        except OSError:
+            return None
+        return max(0, len(entries) - 1)
+
+    def sample(self) -> dict[str, Any]:
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        ru_maxrss = int(usage.ru_maxrss)
+        peak_bytes = (
+            ru_maxrss if sys.platform == "darwin" else ru_maxrss * 1024
+        )
+        rss_bytes, os_threads = self._darwin_task_metrics()
+        if rss_bytes is None:
+            rss_bytes = peak_bytes
+        return {
+            "rss_bytes": int(rss_bytes),
+            "peak_rss_bytes": int(max(peak_bytes, rss_bytes)),
+            "ru_maxrss_peak_bytes": peak_bytes,
+            "cpu_user_s": round(float(usage.ru_utime), 6),
+            "cpu_sys_s": round(float(usage.ru_stime), 6),
+            "cpu_total_s": round(
+                float(usage.ru_utime) + float(usage.ru_stime), 6
+            ),
+            "threads_os": os_threads,
+            "threads_python": threading.active_count(),
+            "fds": self._fd_count(),
+        }
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.executions: Counter[str] = Counter()
+        self.execution_values: Counter[tuple[str, int]] = Counter()
+        self.expected_executions: Counter[str] = Counter()
+        self.expected_values: set[tuple[str, int]] = set()
+        self.expected_process_modes: Counter[str] = Counter()
+        self.expected_faults: Counter[str] = Counter()
+        self.workload_counts: Counter[str] = Counter()
+        self.observed_peaks: Counter[str] = Counter()
+        self.first_run: dict[str, float] = {}
+        self.last_run: dict[str, float] = {}
+        self.events: dict[tuple[str, int], threading.Event] = {}
+        self.process_children: list[dict[str, Any]] = []
+        self.reaped_process_count = 0
+
+    def expect_execution(self, key: str, value: int) -> None:
+        with self.lock:
+            self.expected_executions[key] += 1
+            self.expected_values.add((key, int(value)))
+
+    def record_execution(self, key: str, value: int) -> int:
+        with self.lock:
+            self.executions[key] += 1
+            self.execution_values[(key, int(value))] += 1
+            return self.executions[key]
+
+    def expect_process(self, mode: str) -> None:
+        with self.lock:
+            self.expected_process_modes[mode] += 1
+
+    def expect_fault(self, name: str) -> None:
+        with self.lock:
+            self.expected_faults[name] += 1
+
+    def mark_workload(
+        self, name: str, *, rel_time: float, count: int = 1
+    ) -> None:
+        with self.lock:
+            self.workload_counts[name] += count
+            self.first_run.setdefault(name, rel_time)
+            self.last_run[name] = rel_time
+
+    def observe_peak(self, name: str, value: int) -> None:
+        with self.lock:
+            if value > self.observed_peaks[name]:
+                self.observed_peaks[name] = int(value)
+
+    def event(
+        self, key: tuple[str, int], *, reset: bool = False
+    ) -> threading.Event:
+        with self.lock:
+            existing = self.events.get(key)
+            if existing is None or reset:
+                existing = threading.Event()
+                self.events[key] = existing
+            if len(self.events) > self.observed_peaks["pending_events"]:
+                self.observed_peaks["pending_events"] = len(
+                    self.events
+                )
+            return existing
+
+    def set_event(self, key: tuple[str, int]) -> None:
+        with self.lock:
+            existing = self.events.get(key)
+        if existing is not None:
+            existing.set()
+
+    def wait_event(self, key: tuple[str, int], timeout: float) -> bool:
+        with self.lock:
+            existing = self.events.get(key)
+        if existing is None:
+            return False
+        return existing.wait(timeout)
+
+    def discard_events(self, keys: list[tuple[str, int]]) -> None:
+        with self.lock:
+            for key in keys:
+                self.events.pop(key, None)
+
+    def pending_event_count(self) -> int:
+        with self.lock:
+            return len(self.events)
+
+    def register_process_child(
+        self, pid: int, mode: str
+    ) -> dict[str, Any]:
+        with self.lock:
+            entry: dict[str, Any] = {
+                "trace_index": len(self.process_children) + 1,
+                "pid": int(pid),
+                "mode": mode,
+                "reaped": False,
+                "reaped_at_rel_s": None,
+                "reaped_at_utc": None,
+            }
+            self.process_children.append(entry)
+            return entry
+
+    def mark_process_child_reaped(
+        self, entry: dict[str, Any], rel_time: float
+    ) -> None:
+        with self.lock:
+            if entry.get("reaped"):
+                raise AssertionError("process child reaped twice")
+            entry["reaped"] = True
+            entry["reaped_at_rel_s"] = round(float(rel_time), 6)
+            entry["reaped_at_utc"] = _utc_now_iso()
+            self.reaped_process_count += 1
+
+    def snapshot_process_children(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return [dict(entry) for entry in self.process_children]
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _git_sha() -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+            check=False,
+        )
+    except Exception:
+        return None
+    if result.returncode != 0:
+        return None
+    sha = result.stdout.strip()
+    if len(sha) == 40 and all(ch in "0123456789abcdef" for ch in sha):
+        return sha
+    return None
+
+
+def _raw_trace_lines(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [
+        raw.strip()
+        for raw in text.splitlines()
+        if raw.strip()
+    ]
+
+
+def _parse_trace_line(raw: str) -> tuple[int, str] | None:
+    parts = raw.split()
+    if (
+        len(parts) == 2
+        and parts[0].isdigit()
+        and parts[1] in TRACE_MODES
+    ):
+        return int(parts[0]), parts[1]
+    return None
+
+
+def _parse_trace_lines(path: Path) -> list[tuple[int, str]]:
+    lines: list[tuple[int, str]] = []
+    for raw in _raw_trace_lines(path):
+        parsed = _parse_trace_line(raw)
+        if parsed is not None:
+            lines.append(parsed)
+    return lines
+
+
+def _invalid_trace_lines(path: Path) -> list[str]:
+    return [
+        raw
+        for raw in _raw_trace_lines(path)
+        if _parse_trace_line(raw) is None
+    ]
+
+
+def _summarize_samples(
+    samples: list[dict[str, Any]]
+) -> dict[str, Any]:
+    if not samples:
+        return {"first": None, "last": None, "peaks": {}}
+
+    def peak(key: str) -> Any:
+        values = [
+            sample[key]
+            for sample in samples
+            if isinstance(sample.get(key), (int, float))
+            and not isinstance(sample.get(key), bool)
+        ]
+        return max(values) if values else None
+
+    first = samples[0]
+    last = samples[-1]
+    return {
+        "first": first,
+        "last": last,
+        "peaks": {
+            "rss_bytes": peak("rss_bytes"),
+            "peak_rss_bytes": peak("peak_rss_bytes"),
+            "threads_os": peak("threads_os"),
+            "threads_python": peak("threads_python"),
+            "fds": peak("fds"),
+            "live_children": peak("live_children"),
+            "service_connections": peak("total_service_connections"),
+            "queued_tasks": peak("queued_tasks"),
+            "running_tasks": peak("running_tasks"),
+            "active_dispatches": peak("active_dispatches"),
+            "tracked_tasks": peak("tracked_tasks"),
+            "active_grants": peak("active_grants"),
+            "pending_events": peak("pending_events"),
+            "confirmed_reaped_children": peak(
+                "confirmed_reaped_children"
+            ),
+        },
+        "cpu_end_minus_first_s": round(
+            float(last["cpu_total_s"]) - float(first["cpu_total_s"]),
+            6,
+        ),
+    }
+
+
+def _write_evidence(
+    output_path: Path, evidence: dict[str, Any]
+) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temp_name = tempfile.mkstemp(
+        prefix=".soak-evidence-",
+        dir=str(output_path.parent),
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(
+                evidence,
+                handle,
+                ensure_ascii=False,
+                sort_keys=True,
+                indent=2,
+            )
+            handle.write("\n")
+        os.replace(temp_name, output_path)
+    except BaseException:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run real-time synthetic Core IPC/SQLite/ProcessExecutor "
+            "stability and fault acceptance and write evidence JSON."
+        )
+    )
+    parser.add_argument(
+        "--duration",
+        type=float,
+        default=1800.0,
+        help="Real monotonic workload duration in seconds (default: 1800).",
+    )
+    parser.add_argument(
+        "--output",
+        required=True,
+        help="External evidence JSON path (must not be committed).",
+    )
+    parser.add_argument(
+        "--sample-interval",
+        type=float,
+        default=SAMPLE_INTERVAL_S,
+        help="Seconds between self-metric samples (default: 5).",
+    )
+    parser.add_argument(
+        "--cycle-interval",
+        type=float,
+        default=CYCLE_INTERVAL_S,
+        help="Seconds between contention/lost-reply cycles (default: 0.5).",
+    )
+    parser.add_argument(
+        "--auth-interval",
+        type=float,
+        default=AUTH_INTERVAL_S,
+        help="Seconds between authorization revoke/expire cycles (default: 1).",
+    )
+    parser.add_argument(
+        "--queue-interval",
+        type=float,
+        default=QUEUE_INTERVAL_S,
+        help="Seconds between queue capacity cycles (default: 3).",
+    )
+    parser.add_argument(
+        "--sqlite-interval",
+        type=float,
+        default=SQLITE_INTERVAL_S,
+        help="Seconds between SQLite fault/recovery cycles (default: 1).",
+    )
+    parser.add_argument(
+        "--process-interval",
+        type=float,
+        default=PROCESS_INTERVAL_S,
+        help="Seconds between process lifecycle cycles (default: 3).",
+    )
+    return parser
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    positive = {
+        "--duration": args.duration,
+        "--cycle-interval": args.cycle_interval,
+        "--auth-interval": args.auth_interval,
+        "--queue-interval": args.queue_interval,
+        "--sqlite-interval": args.sqlite_interval,
+        "--process-interval": args.process_interval,
+    }
+    for flag, value in positive.items():
+        if not math.isfinite(value) or value <= 0:
+            parser.error(f"{flag} must be positive and finite")
+    if (
+        not math.isfinite(args.sample_interval)
+        or args.sample_interval < 0.1
+    ):
+        parser.error("--sample-interval must be finite and at least 0.1")
+    if not str(args.output).strip():
+        parser.error("--output must be a non-empty path")
+    if Path(args.output).expanduser().is_dir():
+        parser.error("--output must not be an existing directory")
+    return args
+
+
+def run_acceptance(args: argparse.Namespace) -> int:
+    requested_duration = float(args.duration)
+    output_path = Path(args.output).expanduser()
+    if not output_path.is_absolute():
+        output_path = Path.cwd() / output_path
+    output_path = output_path.resolve(strict=False)
+    temp_root = Path(
+        tempfile.mkdtemp(prefix=".sa-", dir=str(ROOT))
+    )
+    os.chmod(temp_root, 0o700)
+    try:
+        if (
+            output_path == temp_root.resolve()
+            or temp_root.resolve() in output_path.parents
+        ):
+            raise _AcceptanceFailure(
+                "--output must not be inside the private temporary "
+                "work directory"
+            )
+    except Exception as exc:
+        shutil.rmtree(temp_root, ignore_errors=True)
+        print(f"stability_acceptance: {exc}", file=sys.stderr)
+        return 2
+
+    process_log = temp_root / "process.log"
+    sqlite_db = temp_root / "soak.sqlite3"
+    main_socket = temp_root / "main.sock"
+    auth_socket = temp_root / "auth.sock"
+    sqlite_socket = temp_root / "sqlite.sock"
+
+    recorder = _Recorder()
+    metrics = _SelfMetrics()
+    failed_checks: list[dict[str, Any]] = []
+    passed_check_counts: Counter[str] = Counter()
+    anomalies: list[str] = []
+    samples: list[dict[str, Any]] = []
+    cleanup_info: dict[str, Any] = {}
+    cleanup_done = False
+    setup_complete = False
+    started_at_iso = _utc_now_iso()
+    finished_at_iso: str | None = None
+    start_mono: float | None = None
+    end_mono: float | None = None
+    start_wall: float | None = None
+    end_wall: float | None = None
+    actual_elapsed = 0.0
+    wall_elapsed = 0.0
+    failure: dict[str, Any] | None = None
+    current_stage = "setup"
+    cleanup_lock = threading.Lock()
+    clients_lock = threading.Lock()
+    clients: list[SyntheticCore] = []
+    services: dict[str, LocalCoreService] = {}
+    managers: dict[str, AsyncTaskManager] = {}
+    executor: ProcessExecutor | None = None
+    sql_lock_conn: sqlite3.Connection | None = None
+    baseline_thread_ids = {
+        thread.ident
+        for thread in threading.enumerate()
+        if thread.ident is not None
+    }
+    baseline_metrics = metrics.sample()
+    baseline_fds = baseline_metrics.get("fds")
+
+    def check(condition: bool, name: str, detail: str = "") -> None:
+        if not condition:
+            failed_checks.append(
+                {
+                    "check": name,
+                    "ok": False,
+                    **({"detail": detail} if detail else {}),
+                }
+            )
+            raise _AcceptanceFailure(
+                f"{name}: {detail}" if detail else name
+            )
+        passed_check_counts[name] += 1
+
+    def close_core(core: SyntheticCore | None) -> None:
+        if core is None:
+            return
+        try:
+            core.close()
+        finally:
+            with clients_lock:
+                try:
+                    clients.remove(core)
+                except ValueError:
+                    pass
+
+    def open_core(socket_path: str) -> SyntheticCore:
+        core = SyntheticCore(
+            socket_path,
+            max_frame_bytes=MAX_FRAME_BYTES,
+            request_timeout_s=4.0,
+        )
+        with clients_lock:
+            clients.append(core)
+        return core
+
+    def wait_terminal(
+        core: SyntheticCore,
+        operation: str,
+        tool_call_id: str,
+        *,
+        timeout: float = 5.0,
+        accept_states: tuple[str, ...] = (
+            "terminal",
+            "unknown",
+            "denied",
+            "storage_error",
+        ),
+    ) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        last: dict[str, Any] | None = None
+        while time.monotonic() < deadline:
+            response = core.query_task(
+                operation, tool_call_id, timeout_s=2.5
+            )
+            if response.get("ok") is not True:
+                raise _AcceptanceFailure(
+                    f"query_task envelope not ok: op={operation} "
+                    f"call={tool_call_id} response={response!r}"
+                )
+            last = response
+            view = response.get("result")
+            if (
+                isinstance(view, dict)
+                and view.get("state") in accept_states
+            ):
+                return response
+            time.sleep(0.01)
+        raise _AcceptanceFailure(
+            f"task did not settle: op={operation} call={tool_call_id} "
+            f"last={last}"
+        )
+
+    def wait_manager_idle(
+        manager: AsyncTaskManager,
+        label: str,
+        *,
+        timeout: float = 4.0,
+    ) -> None:
+        deadline = time.monotonic() + timeout
+        last: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            stats = manager.stats()
+            last = {
+                "queued_tasks": stats.queued_tasks,
+                "running_tasks": stats.running_tasks,
+                "active_dispatches": stats.active_dispatches,
+                "cleaning_tasks": stats.cleaning_tasks,
+            }
+            if (
+                stats.queued_tasks == 0
+                and stats.running_tasks == 0
+                and stats.active_dispatches == 0
+                and stats.cleaning_tasks == 0
+            ):
+                return
+            time.sleep(0.01)
+        raise _AcceptanceFailure(
+            f"manager {label} did not settle: {last}"
+        )
+
+    def wait_executor_idle(timeout: float = 4.0) -> None:
+        assert executor is not None
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            stats = executor.stats()
+            if stats.active == 0 and stats.live_children == 0:
+                return
+            time.sleep(0.01)
+        raise _AcceptanceFailure(
+            f"process executor did not settle: {executor.stats().to_dict()}"
+        )
+
+    def wait_pid_reaped(pid: int, timeout: float = 4.0) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                # Cannot happen for our own child, but do not misreport.
+                pass
+            time.sleep(0.01)
+        raise _AcceptanceFailure(
+            f"self-owned child pid {pid} still present after exit"
+        )
+
+    def trace_lines() -> list[tuple[int, str]]:
+        return _parse_trace_lines(process_log)
+
+    def wait_trace_count(
+        expected: int, *, timeout: float = 5.0
+    ) -> list[tuple[int, str]]:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            lines = trace_lines()
+            if len(lines) > expected:
+                raise _AcceptanceFailure(
+                    f"process trace exceeded expected {expected} lines: "
+                    f"{lines} invalid={_invalid_trace_lines(process_log)}"
+                )
+            if len(lines) == expected:
+                return lines
+            time.sleep(0.01)
+        raise _AcceptanceFailure(
+            f"process trace did not reach {expected} lines: "
+            f"{trace_lines()} invalid={_invalid_trace_lines(process_log)}"
+        )
+
+    def next_value() -> int:
+        state["next_value"] += 1
+        return state["next_value"]
+
+    def rel_now() -> float:
+        if start_mono is None:
+            return 0.0
+        return time.monotonic() - start_mono
+
+    state: dict[str, Any] = {
+        "next_value": 0,
+        "cycle_seq": 0,
+        "auth_seq": 0,
+        "queue_seq": 0,
+        "sqlite_seq": 0,
+        "process_seq": 0,
+        "loop_iterations": 0,
+    }
+
+    def make_runtime(
+        store: SqliteStore | None,
+        tools: tuple[ToolSpec, ...],
+        plugin_id: str,
+    ) -> ToolRuntime:
+        runtime = ToolRuntime(cleanup_grace_s=0.2, store=store)
+        registration = runtime.register_plugin(
+            PluginSpec(plugin_id, tools)
+        )
+        check(
+            registration.code == "PLUGIN_REGISTERED",
+            "setup.plugin_registered",
+            f"plugin={plugin_id} code={registration.code}",
+        )
+        started = runtime.start_plugin(plugin_id)
+        check(
+            started.code == "STARTED",
+            "setup.plugin_started",
+            f"plugin={plugin_id} code={started.code}",
+        )
+        return runtime
+
+    def sample_process_metrics() -> dict[str, Any]:
+        assert executor is not None
+        metrics_now = metrics.sample()
+        executor_stats = executor.stats()
+        service_connections: dict[str, int] = {}
+        service_threads: dict[str, int] = {}
+        for name, service in services.items():
+            with service._cond:
+                service_connections[name] = len(service._conns)
+                service_threads[name] = len(service._threads)
+        manager_stats = {
+            name: manager.stats().to_dict()
+            for name, manager in managers.items()
+        }
+        queued = sum(
+            item["queued_tasks"] for item in manager_stats.values()
+        )
+        running = sum(
+            item["running_tasks"] for item in manager_stats.values()
+        )
+        dispatches = sum(
+            item["active_dispatches"] for item in manager_stats.values()
+        )
+        tracked = sum(
+            item["tracked_tasks"] for item in manager_stats.values()
+        )
+        active_grants = sum(
+            item["active_grants"] for item in manager_stats.values()
+        )
+        recorder.observe_peak("queued_tasks", queued)
+        recorder.observe_peak("running_tasks", running)
+        recorder.observe_peak("active_dispatches", dispatches)
+        recorder.observe_peak(
+            "service_connections",
+            sum(service_connections.values()),
+        )
+        recorder.observe_peak("live_children", executor_stats.live_children)
+        recorder.observe_peak("active_grants", active_grants)
+        pending_events = recorder.pending_event_count()
+        with recorder.lock:
+            reaped_children = recorder.reaped_process_count
+        recorder.observe_peak("pending_events", pending_events)
+        return {
+            "rss_bytes": metrics_now["rss_bytes"],
+            "peak_rss_bytes": metrics_now["peak_rss_bytes"],
+            "ru_maxrss_peak_bytes": metrics_now["ru_maxrss_peak_bytes"],
+            "cpu_user_s": metrics_now["cpu_user_s"],
+            "cpu_sys_s": metrics_now["cpu_sys_s"],
+            "cpu_total_s": metrics_now["cpu_total_s"],
+            "threads_os": metrics_now["threads_os"],
+            "threads_python": metrics_now["threads_python"],
+            "fds": metrics_now["fds"],
+            "executor_active": executor_stats.active,
+            "executor_started": executor_stats.started,
+            "executor_exited": executor_stats.exited,
+            "live_children": executor_stats.live_children,
+            "force_kills": executor_stats.force_kills,
+            "service_connections": service_connections,
+            "total_service_connections": sum(
+                service_connections.values()
+            ),
+            "service_threads": service_threads,
+            "queued_tasks": queued,
+            "running_tasks": running,
+            "active_dispatches": dispatches,
+            "tracked_tasks": tracked,
+            "active_grants": active_grants,
+            "pending_events": pending_events,
+            "confirmed_reaped_children": reaped_children,
+            "managers": manager_stats,
+        }
+
+    def take_sample(
+        label: str,
+        *,
+        start: float | None = None,
+        manager_snapshot: bool = True,
+    ) -> dict[str, Any]:
+        if manager_snapshot:
+            sample = sample_process_metrics()
+        else:
+            sample = {
+                **metrics.sample(),
+                "executor_active": None,
+                "live_children": None,
+                "service_connections": {},
+                "total_service_connections": None,
+                "queued_tasks": None,
+                "running_tasks": None,
+                "tracked_tasks": None,
+            }
+        now = time.monotonic()
+        sample.update(
+            {
+                "label": label,
+                "wall_utc": _utc_now_iso(),
+                "t_rel_s": (
+                    round(now - start, 6) if start is not None else 0.0
+                ),
+                "loop_iterations": state["loop_iterations"],
+                "cycles": recorder.workload_counts.get("cycles", 0),
+                "workload_counts": dict(
+                    recorder.workload_counts
+                ),
+                "actual_executions": dict(
+                    recorder.executions
+                ),
+                "expected_faults_seen": dict(
+                    recorder.expected_faults
+                ),
+            }
+        )
+        return sample
+
+    # ------------------------------------------------------------------
+    # Workloads
+
+    def workload_malformed_frame(rel: float) -> None:
+        nonlocal current_stage
+        current_stage = "workload:malformed_frame"
+        sock = None
+        try:
+            sock = local_ipc.connect_unix_socket(
+                main_socket, timeout_s=2.0
+            )
+            local_ipc.send_frame(sock, b"{", timeout_s=2.0)
+            response = local_ipc.recv_json_frame(
+                sock,
+                max_frame_bytes=MAX_FRAME_BYTES,
+                timeout_s=2.0,
+                max_depth=32,
+            )
+        finally:
+            if sock is not None:
+                sock.close()
+        check(
+            isinstance(response, dict)
+            and response.get("ok") is False
+            and isinstance(response.get("error"), dict)
+            and response["error"].get("code") == "MALFORMED_JSON",
+            "malformed_frame.expected_error",
+            f"response={response!r}",
+        )
+        recorder.expect_fault("ipc_malformed_json")
+        recorder.mark_workload(
+            "malformed_frame", rel_time=rel
+        )
+
+    def workload_contention(rel: float) -> None:
+        nonlocal current_stage
+        current_stage = "workload:contention"
+        state["cycle_seq"] += 1
+        seq = state["cycle_seq"]
+        value = next_value()
+        operation = "soak-contention-op"
+        call = f"contention-{seq}"
+        arguments = {"value": value}
+        recorder.expect_execution("soak.echo", value)
+        barrier = threading.Barrier(2)
+        responses: list[Any] = [None, None]
+        errors: list[str] = []
+
+        def racer(index: int) -> None:
+            core: SyntheticCore | None = None
+            try:
+                core = SyntheticCore(
+                    str(main_socket),
+                    max_frame_bytes=MAX_FRAME_BYTES,
+                    request_timeout_s=4.0,
+                )
+                barrier.wait(timeout=3.0)
+                responses[index] = core.submit_task(
+                    operation,
+                    call,
+                    "soak.echo",
+                    arguments,
+                    timeout_s=3.0,
+                )
+            except BaseException as exc:  # pragma: no cover - surfaced below
+                errors.append(f"{index}:{type(exc).__name__}:{exc}")
+            finally:
+                if core is not None:
+                    core.close()
+
+        threads = [
+            threading.Thread(target=racer, args=(0,)),
+            threading.Thread(target=racer, args=(1,)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5.0)
+            check(
+                not thread.is_alive(),
+                "contention.racer_joined",
+            )
+        check(
+            not errors,
+            "contention.racer_no_errors",
+            f"errors={errors}",
+        )
+        for index, response in enumerate(responses):
+            check(
+                isinstance(response, dict)
+                and response.get("ok") is True
+                and isinstance(response.get("result"), dict)
+                and response["result"].get("accepted") is True,
+                "contention.concurrent_submit_accepted",
+                f"index={index} response={response!r}",
+            )
+        settled = wait_terminal(
+            main_core, operation, call, timeout=5.0
+        )
+        view = settled["result"]
+        result = view.get("receipt", {}).get("result")
+        check(
+            (
+                view.get("state"),
+                view.get("status"),
+                view.get("code"),
+            )
+            == ("terminal", "ok", "OK")
+            and isinstance(result, dict)
+            and result.get("value") == value
+            and isinstance(result.get("execution"), int)
+            and result["execution"] >= 1,
+            "contention.single_terminal_result",
+            f"view={view!r}",
+        )
+        check(
+            recorder.execution_values[("soak.echo", value)] == 1,
+            "contention.executed_exactly_once",
+            f"value={value} count="
+            f"{recorder.execution_values[('soak.echo', value)]}",
+        )
+        conflict = main_core.submit_task(
+            operation,
+            call,
+            "soak.echo",
+            {"value": value + 1_000_007},
+        )
+        check(
+            conflict.get("ok") is True
+            and conflict["result"].get("accepted") is False
+            and conflict["result"].get("state") == "rejected"
+            and conflict["result"].get("code") == "REQUEST_CONFLICT"
+            and conflict["result"].get("evidence") == "none"
+            and conflict["result"].get("receipt") is None,
+            "contention.wrong_arguments_conflict",
+            f"conflict={conflict!r}",
+        )
+        recorder.expect_fault("same_key_conflict")
+        recorder.mark_workload("contention", rel_time=rel)
+
+    def workload_lost_reply(rel: float) -> None:
+        nonlocal current_stage
+        current_stage = "workload:lost_reply"
+        value = next_value()
+        operation = "soak-lost-op"
+        call = f"lost-{state['cycle_seq']}"
+        arguments = {"value": value}
+        recorder.expect_execution("soak.echo", value)
+        sock = None
+        try:
+            sock = local_ipc.connect_unix_socket(
+                main_socket, timeout_s=2.0
+            )
+            body = local_ipc.encode_json_payload(
+                {
+                    "version": 1,
+                    "message_id": f"lost-msg-{state['cycle_seq']}",
+                    "method": "submit_task",
+                    "operation": operation,
+                    "tool_call_id": call,
+                    "tool_id": "soak.echo",
+                    "arguments": arguments,
+                },
+                max_bytes=MAX_FRAME_BYTES,
+            )
+            local_ipc.send_frame(sock, body, timeout_s=2.0)
+        finally:
+            if sock is not None:
+                sock.close()
+        query_core = open_core(str(main_socket))
+        try:
+            settled = wait_terminal(
+                query_core, operation, call, timeout=5.0
+            )
+            view = settled["result"]
+            result = view.get("receipt", {}).get("result")
+            check(
+                (
+                    view.get("state"),
+                    view.get("status"),
+                    view.get("code"),
+                )
+                == ("terminal", "ok", "OK")
+                and isinstance(result, dict)
+                and result.get("value") == value
+                and isinstance(result.get("execution"), int)
+                and result["execution"] >= 1,
+                "lost_reply.read_only_requery_recovers",
+                f"view={view!r}",
+            )
+            second = query_core.query_task(operation, call)
+            check(
+                second.get("ok") is True
+                and second["result"].get("receipt")
+                == view.get("receipt"),
+                "lost_reply.repeated_query_same_summary",
+            )
+        finally:
+            close_core(query_core)
+        check(
+            recorder.execution_values[("soak.echo", value)] == 1,
+            "lost_reply.no_replay_on_requery",
+            f"value={value}",
+        )
+        recorder.expect_fault("lost_reply_requeried")
+        recorder.mark_workload("lost_reply", rel_time=rel)
+
+    def workload_auth(rel: float) -> None:
+        nonlocal current_stage
+        current_stage = "workload:auth"
+        seq = state["auth_seq"]
+        state["auth_seq"] += 1
+        modes = (
+            ("revoke", "expire")
+            if seq == 0
+            else (("revoke" if seq % 2 == 0 else "expire"),)
+        )
+        operation = "soak-auth-op"
+        for mode in modes:
+            current_stage = f"workload:auth_{mode}"
+            value = next_value()
+            call = f"auth-{mode}-{seq}"
+            recorder.expect_execution("soak.auth_hold", value)
+            recorder.event(("auth-start", value), reset=True)
+            recorder.event(("auth-finish", value), reset=True)
+            grant = manager_auth.issue_task_authorization(
+                AUTH,
+                name=f"{mode}-{seq}",
+                expires_in_s=5.0 if mode == "expire" else None,
+            )
+            recorder.observe_peak(
+                "active_grants",
+                manager_auth.stats().active_grants,
+            )
+            service_auth.set_host_binding(
+                CoreHostBinding("soak-auth", grant)
+            )
+            auth_core = open_core(str(auth_socket))
+            try:
+                submitted = auth_core.submit_task(
+                    operation,
+                    call,
+                    "soak.auth_hold",
+                    {"value": value},
+                )
+                check(
+                    submitted.get("ok") is True
+                    and submitted["result"].get("accepted") is True,
+                    "auth.submit_accepted",
+                    f"mode={mode} response={submitted!r}",
+                )
+                check(
+                    recorder.wait_event(
+                        ("auth-start", value), 4.0
+                    ),
+                    "auth.handler_started",
+                    f"mode={mode} value={value}",
+                )
+                if mode == "revoke":
+                    receipt = manager_auth.revoke_task_authorization(
+                        grant
+                    )
+                    check(
+                        (
+                            receipt.code,
+                            receipt.canceled_running,
+                        )
+                        == ("REVOKED", 1),
+                        "auth.revoke_cancels_running",
+                        f"receipt={receipt.to_dict()}",
+                    )
+                else:
+                    clock.advance(5.0)
+                    maintained = manager_auth.maintain()
+                    check(
+                        maintained.expired_grants >= 1,
+                        "auth.expiry_maintained",
+                        f"stats={maintained.to_dict()}",
+                    )
+                query = auth_core.query_task(operation, call)
+                query_view = query.get("result", {})
+                check(
+                    query.get("ok") is True
+                    and (
+                        query_view.get("state"),
+                        query_view.get("code"),
+                        query_view.get("evidence"),
+                        query_view.get("receipt"),
+                        query_view.get("tool_id"),
+                        query_view.get("result_available"),
+                    )
+                    == (
+                        "denied",
+                        "PERMISSION_DENIED",
+                        "none",
+                        None,
+                        None,
+                        False,
+                    ),
+                    "auth.revoked_or_expired_query_denied",
+                    f"mode={mode} query={query!r}",
+                )
+                cancelled = auth_core.cancel_task(operation, call)
+                cancel_view = cancelled.get("result", {})
+                check(
+                    cancelled.get("ok") is True
+                    and (
+                        cancel_view.get("state"),
+                        cancel_view.get("code"),
+                        cancel_view.get("evidence"),
+                        cancel_view.get("receipt"),
+                    )
+                    == (
+                        "denied",
+                        "PERMISSION_DENIED",
+                        "none",
+                        None,
+                    ),
+                    "auth.revoked_or_expired_cancel_denied",
+                    f"mode={mode} cancel={cancelled!r}",
+                )
+                check(
+                    recorder.wait_event(
+                        ("auth-finish", value), 4.0
+                    ),
+                    "auth.handler_cancelled",
+                    f"mode={mode} value={value}",
+                )
+            finally:
+                close_core(auth_core)
+            check(
+                recorder.execution_values[
+                    ("soak.auth_hold", value)
+                ]
+                == 1,
+                "auth.single_execution",
+                f"mode={mode} value={value}",
+            )
+            service_auth.set_host_binding(
+                CoreHostBinding("soak-auth", AUTH)
+            )
+            raw_core = open_core(str(auth_socket))
+            try:
+                raw_query = raw_core.query_task(operation, call)
+                raw_view = raw_query.get("result", {})
+                check(
+                    raw_query.get("ok") is True
+                    and (
+                        raw_view.get("state"),
+                        raw_view.get("code"),
+                        raw_view.get("evidence"),
+                        raw_view.get("receipt"),
+                        raw_view.get("tool_id"),
+                        raw_view.get("result_available"),
+                    )
+                    == (
+                        "denied",
+                        "PERMISSION_DENIED",
+                        "none",
+                        None,
+                        None,
+                        False,
+                    ),
+                    "auth.raw_switch_cannot_query_managed",
+                    f"mode={mode} query={raw_query!r}",
+                )
+                raw_cancel = raw_core.cancel_task(operation, call)
+                raw_cancel_view = raw_cancel.get("result", {})
+                check(
+                    raw_cancel.get("ok") is True
+                    and (
+                        raw_cancel_view.get("state"),
+                        raw_cancel_view.get("code"),
+                        raw_cancel_view.get("evidence"),
+                        raw_cancel_view.get("receipt"),
+                    )
+                    == (
+                        "denied",
+                        "PERMISSION_DENIED",
+                        "none",
+                        None,
+                    ),
+                    "auth.raw_switch_cannot_cancel_managed",
+                    f"mode={mode} cancel={raw_cancel!r}",
+                )
+            finally:
+                close_core(raw_core)
+            wait_manager_idle(manager_auth, f"auth:{mode}")
+            recorder.discard_events(
+                [
+                    ("auth-start", value),
+                    ("auth-finish", value),
+                ]
+            )
+            recorder.expect_fault(
+                f"auth_{'revoked' if mode == 'revoke' else 'expired'}_denied"
+            )
+            recorder.expect_fault("auth_switch_denied")
+            recorder.mark_workload(
+                f"auth_{mode}", rel_time=rel
+            )
+
+    def workload_queue(rel: float) -> None:
+        nonlocal current_stage
+        current_stage = "workload:queue_capacity"
+        wait_manager_idle(manager_main, "main:before_queue")
+        state["queue_seq"] += 1
+        seq = state["queue_seq"]
+        operation = "soak-queue-op"
+        values = [next_value() for _ in range(6)]
+        overflow_value = next_value()
+        for index in range(2):
+            recorder.expect_execution("soak.hold", values[index])
+        event_keys: list[tuple[str, int]] = []
+        for value in values:
+            for kind in ("hold-start", "hold-finish"):
+                key = (kind, value)
+                recorder.event(key, reset=True)
+                event_keys.append(key)
+        before_exec = recorder.executions["soak.hold"]
+        for index, value in enumerate(values):
+            call = f"queue-{seq}-{index}"
+            response = main_core.submit_task(
+                operation,
+                call,
+                "soak.hold",
+                {"value": value},
+            )
+            check(
+                response.get("ok") is True
+                and response["result"].get("accepted") is True,
+                "queue.fill_accepted",
+                f"index={index} response={response!r}",
+            )
+        for value in values[:2]:
+            check(
+                recorder.wait_event(("hold-start", value), 4.0),
+                "queue.running_handlers_started",
+                f"value={value}",
+            )
+        queue_stats = manager_main.stats()
+        recorder.observe_peak(
+            "queued_tasks", queue_stats.queued_tasks
+        )
+        recorder.observe_peak(
+            "running_tasks", queue_stats.running_tasks
+        )
+        recorder.observe_peak(
+            "active_dispatches", queue_stats.active_dispatches
+        )
+        check(
+            recorder.executions["soak.hold"] - before_exec == 2,
+            "queue.exactly_two_running",
+            f"delta={recorder.executions['soak.hold'] - before_exec}",
+        )
+        overflow_call = f"queue-{seq}-overflow"
+        overflow = main_core.submit_task(
+            operation,
+            overflow_call,
+            "soak.hold",
+            {"value": overflow_value},
+        )
+        check(
+            overflow.get("ok") is True
+            and overflow["result"].get("accepted") is False
+            and overflow["result"].get("state") == "rejected"
+            and overflow["result"].get("code") == "QUEUE_FULL"
+            and overflow["result"].get("evidence") == "none"
+            and overflow["result"].get("receipt") is None,
+            "queue.overflow_rejected",
+            f"overflow={overflow!r}",
+        )
+        overflow_query = main_core.query_task(
+            operation, overflow_call
+        )
+        check(
+            overflow_query.get("ok") is True
+            and overflow_query["result"].get("state") == "not_found"
+            and overflow_query["result"].get("evidence") == "none",
+            "queue.overflow_not_executed",
+            f"query={overflow_query!r}",
+        )
+        recorder.expect_fault("queue_full")
+        # Cancel queued tasks first while the concurrency slots are still
+        # occupied by the two blocked running handlers, then cancel running
+        # tasks.  This deterministically verifies queued work never starts.
+        for index in (2, 3, 4, 5, 0, 1):
+            call = f"queue-{seq}-{index}"
+            cancel_response = main_core.cancel_task(
+                operation, call
+            )
+            check(
+                cancel_response.get("ok") is True,
+                "queue.cancel_envelope_ok",
+                f"call={call}",
+            )
+        for index in range(6):
+            call = f"queue-{seq}-{index}"
+            settled = wait_terminal(
+                main_core, operation, call, timeout=5.0
+            )
+            view = settled["result"]
+            check(
+                (
+                    view.get("state"),
+                    view.get("code"),
+                    view.get("receipt", {}).get("result"),
+                )
+                == ("terminal", "CANCELLED", None),
+                "queue.cancel_terminal",
+                f"call={call} view={view!r}",
+            )
+        for value in values[:2]:
+            check(
+                recorder.wait_event(("hold-finish", value), 4.0),
+                "queue.running_handlers_finished",
+                f"value={value}",
+            )
+        wait_manager_idle(manager_main, "main:after_queue")
+        check(
+            recorder.executions["soak.hold"] - before_exec == 2,
+            "queue.no_queued_or_overflow_execution",
+            f"delta={recorder.executions['soak.hold'] - before_exec}",
+        )
+        for index, value in enumerate(values):
+            expected = 1 if index < 2 else 0
+            check(
+                recorder.execution_values[("soak.hold", value)]
+                == expected,
+                "queue.requested_execution_count",
+                f"value={value} expected={expected}",
+            )
+        check(
+            recorder.execution_values[
+                ("soak.hold", overflow_value)
+            ]
+            == 0,
+            "queue.overflow_zero_execution",
+        )
+        recorder.discard_events(event_keys)
+        recorder.mark_workload(
+            "queue_capacity", rel_time=rel
+        )
+
+    def workload_sqlite(rel: float) -> None:
+        nonlocal current_stage, sql_lock_conn
+        current_stage = "workload:sqlite_fault"
+        state["sqlite_seq"] += 1
+        seq = state["sqlite_seq"]
+        value = next_value()
+        call = f"sql-{seq}"
+        operation = "soak-sql-op"
+        recorder.expect_execution("soak.sqlite", value)
+        before_exec = recorder.executions["soak.sqlite"]
+        sql_lock_conn = sqlite3.connect(
+            str(sqlite_db), timeout=0.05
+        )
+        try:
+            sql_lock_conn.execute("BEGIN EXCLUSIVE")
+            failed_submit = sql_core.submit_task(
+                operation,
+                call,
+                "soak.sqlite",
+                {"value": value},
+            )
+            check(
+                failed_submit.get("ok") is True
+                and (
+                    failed_submit["result"].get("accepted"),
+                    failed_submit["result"].get("state"),
+                    failed_submit["result"].get("code"),
+                    failed_submit["result"].get("evidence"),
+                    failed_submit["result"].get("receipt"),
+                    failed_submit["result"].get("tool_id"),
+                )
+                == (
+                    False,
+                    "storage_error",
+                    "STORAGE_UNAVAILABLE",
+                    "none",
+                    None,
+                    None,
+                ),
+                "sqlite.fault_submit_storage_error",
+                f"response={failed_submit!r}",
+            )
+            recorder.expect_fault("sqlite_unavailable_submit")
+            failed_query = sql_core.query_task(
+                operation, "setup"
+            )
+            check(
+                failed_query.get("ok") is True
+                and (
+                    failed_query["result"].get("state"),
+                    failed_query["result"].get("code"),
+                    failed_query["result"].get("evidence"),
+                    failed_query["result"].get("receipt"),
+                    failed_query["result"].get("tool_id"),
+                )
+                == (
+                    "storage_error",
+                    "STORAGE_UNAVAILABLE",
+                    "none",
+                    None,
+                    None,
+                ),
+                "sqlite.fault_query_storage_error",
+                f"response={failed_query!r}",
+            )
+            recorder.expect_fault("sqlite_unavailable_query")
+            check(
+                recorder.executions["soak.sqlite"]
+                == before_exec,
+                "sqlite.fault_zero_execution",
+                f"before={before_exec} "
+                f"after={recorder.executions['soak.sqlite']}",
+            )
+        finally:
+            conn = sql_lock_conn
+            sql_lock_conn = None
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except sqlite3.Error:
+                    pass
+                conn.close()
+        recovered = sql_core.submit_task(
+            operation,
+            call,
+            "soak.sqlite",
+            {"value": value},
+        )
+        check(
+            recovered.get("ok") is True
+            and recovered["result"].get("accepted") is True,
+            "sqlite.recovery_submit_accepted",
+            f"response={recovered!r}",
+        )
+        settled = wait_terminal(
+            sql_core, operation, call, timeout=5.0
+        )
+        view = settled["result"]
+        check(
+            (
+                view.get("state"),
+                view.get("status"),
+                view.get("code"),
+                view.get("receipt", {}).get("result"),
+            )
+            == ("terminal", "ok", "OK", {"value": value}),
+            "sqlite.recovery_terminal_result",
+            f"view={view!r}",
+        )
+        baseline_query = sql_core.query_task(
+            operation, "setup"
+        )
+        baseline_view = baseline_query.get("result", {})
+        check(
+            baseline_query.get("ok") is True
+            and (
+                baseline_view.get("state"),
+                baseline_view.get("status"),
+                baseline_view.get("code"),
+                baseline_view.get("evidence"),
+                baseline_view.get("receipt"),
+                baseline_view.get("tool_id"),
+                baseline_view.get("result_available"),
+            )
+            == (
+                "terminal",
+                "ok",
+                "OK",
+                "persistent",
+                None,
+                "soak.sqlite",
+                False,
+            ),
+            "sqlite.recovery_unmanaged_persistent_summary",
+            f"query={baseline_query!r}",
+        )
+        check(
+            recorder.execution_values[("soak.sqlite", value)] == 1,
+            "sqlite.recovery_executed_once",
+            f"value={value}",
+        )
+        wait_manager_idle(manager_sql, "sqlite:after_cycle")
+        recorder.mark_workload(
+            "sqlite_fault", rel_time=rel
+        )
+
+    def workload_process(rel: float) -> None:
+        nonlocal current_stage
+        state["process_seq"] += 1
+        seq = state["process_seq"]
+        operation = "soak-proc-op"
+        lines = trace_lines()
+
+        # normal success
+        current_stage = "workload:process_normal"
+        value = next_value()
+        call = f"proc-normal-{seq}"
+        recorder.expect_process("normal")
+        response = main_core.submit_task(
+            operation,
+            call,
+            "soak.proc",
+            {"mode": "normal", "value": value},
+        )
+        check(
+            response.get("ok") is True
+            and response["result"].get("accepted") is True,
+            "process.normal_accepted",
+            f"response={response!r}",
+        )
+        settled = wait_terminal(
+            main_core, operation, call, timeout=6.0
+        )
+        view = settled["result"]
+        check(
+            (
+                view.get("state"),
+                view.get("status"),
+                view.get("code"),
+                view.get("receipt", {}).get("result"),
+            )
+            == (
+                "terminal",
+                "ok",
+                "OK",
+                {"mode": "normal", "value": value},
+            ),
+            "process.normal_result",
+            f"view={view!r}",
+        )
+        lines = wait_trace_count(len(lines) + 1)
+        check(
+            lines[-1][1] == "normal",
+            "process.normal_trace",
+            f"lines={lines}",
+        )
+        normal_child = recorder.register_process_child(
+            lines[-1][0], lines[-1][1]
+        )
+        wait_pid_reaped(normal_child["pid"])
+        wait_executor_idle()
+        wait_manager_idle(manager_main, "main:process_normal")
+        recorder.mark_process_child_reaped(
+            normal_child, rel_now()
+        )
+        recorder.mark_workload("process_normal", rel_time=rel)
+
+        # hold ignoring SIGTERM, then cancel/force-kill
+        current_stage = "workload:process_cancel"
+        value = next_value()
+        call = f"proc-hold-{seq}"
+        recorder.expect_process("hold_ignore_term")
+        prev_count = len(lines)
+        response = main_core.submit_task(
+            operation,
+            call,
+            "soak.proc",
+            {"mode": "hold_ignore_term", "value": value},
+        )
+        check(
+            response.get("ok") is True
+            and response["result"].get("accepted") is True,
+            "process.hold_accepted",
+            f"response={response!r}",
+        )
+        lines = wait_trace_count(prev_count + 1, timeout=6.0)
+        check(
+            lines[-1][1] == "hold_ignore_term",
+            "process.hold_trace_ready",
+            f"lines={lines}",
+        )
+        assert executor is not None
+        live_stats = executor.stats()
+        recorder.observe_peak("live_children", live_stats.live_children)
+        recorder.observe_peak("active_dispatches", live_stats.active)
+        hold_child = recorder.register_process_child(
+            lines[-1][0], lines[-1][1]
+        )
+        hold_pid = hold_child["pid"]
+        cancelled = main_core.cancel_task(operation, call)
+        check(
+            cancelled.get("ok") is True,
+            "process.hold_cancel_envelope_ok",
+        )
+        settled = wait_terminal(
+            main_core, operation, call, timeout=6.0
+        )
+        view = settled["result"]
+        check(
+            (
+                view.get("state"),
+                view.get("code"),
+                view.get("receipt", {}).get("result"),
+            )
+            == ("terminal", "CANCELLED", None),
+            "process.hold_cancelled",
+            f"view={view!r}",
+        )
+        check(
+            len(trace_lines()) == prev_count + 1,
+            "process.hold_no_reexecution",
+        )
+        wait_pid_reaped(hold_pid)
+        wait_executor_idle()
+        wait_manager_idle(manager_main, "main:process_cancel")
+        recorder.mark_process_child_reaped(
+            hold_child, rel_now()
+        )
+        recorder.expect_fault("process_cancel")
+        recorder.mark_workload("process_cancel", rel_time=rel)
+
+        # crash yields terminal unknown and no replay on duplicate submit
+        current_stage = "workload:process_crash"
+        value = next_value()
+        call = f"proc-crash-{seq}"
+        recorder.expect_process("crash")
+        prev_count = len(trace_lines())
+        arguments = {"mode": "crash", "value": value}
+        response = main_core.submit_task(
+            operation, call, "soak.proc", arguments
+        )
+        check(
+            response.get("ok") is True
+            and response["result"].get("accepted") is True,
+            "process.crash_accepted",
+            f"response={response!r}",
+        )
+        settled = wait_terminal(
+            main_core, operation, call, timeout=6.0
+        )
+        view = settled["result"]
+        check(
+            (
+                view.get("state"),
+                view.get("status"),
+                view.get("code"),
+                view.get("receipt", {}).get("result"),
+            )
+            == ("terminal", "unknown", "OUTCOME_UNKNOWN", None),
+            "process.crash_unknown",
+            f"view={view!r}",
+        )
+        lines = wait_trace_count(prev_count + 1, timeout=6.0)
+        check(
+            lines[-1][1] == "crash",
+            "process.crash_trace",
+            f"lines={lines}",
+        )
+        crash_child = recorder.register_process_child(
+            lines[-1][0], lines[-1][1]
+        )
+        wait_pid_reaped(crash_child["pid"])
+        wait_executor_idle()
+        wait_manager_idle(manager_main, "main:process_crash")
+        duplicate = main_core.submit_task(
+            operation, call, "soak.proc", arguments
+        )
+        check(
+            duplicate.get("ok") is True
+            and duplicate["result"].get("accepted") is True
+            and duplicate["result"].get("duplicate") is True
+            and duplicate["result"].get("code") == "OUTCOME_UNKNOWN",
+            "process.crash_duplicate_no_replay",
+            f"duplicate={duplicate!r}",
+        )
+        check(
+            len(trace_lines()) == prev_count + 1,
+            "process.crash_trace_unchanged",
+        )
+        recorder.mark_process_child_reaped(
+            crash_child, rel_now()
+        )
+        recorder.expect_fault("process_crash_unknown")
+        recorder.mark_workload("process_crash", rel_time=rel)
+
+        # handler failure returns sanitized TOOL_FAILED
+        current_stage = "workload:process_fail"
+        value = next_value()
+        call = f"proc-fail-{seq}"
+        recorder.expect_process("fail")
+        prev_count = len(trace_lines())
+        response = main_core.submit_task(
+            operation,
+            call,
+            "soak.proc",
+            {"mode": "fail", "value": value},
+        )
+        check(
+            response.get("ok") is True
+            and response["result"].get("accepted") is True,
+            "process.fail_accepted",
+            f"response={response!r}",
+        )
+        settled = wait_terminal(
+            main_core, operation, call, timeout=6.0
+        )
+        view = settled["result"]
+        check(
+            (
+                view.get("state"),
+                view.get("code"),
+                view.get("receipt", {}).get("result"),
+            )
+            == ("terminal", "TOOL_FAILED", None)
+            and "SYNTHETIC_STABILITY_SECRET_DETAIL"
+            not in json.dumps(settled),
+            "process.fail_sanitized",
+            f"view={view!r}",
+        )
+        lines = wait_trace_count(prev_count + 1, timeout=6.0)
+        check(
+            lines[-1][1] == "fail",
+            "process.fail_trace",
+            f"lines={lines}",
+        )
+        fail_child = recorder.register_process_child(
+            lines[-1][0], lines[-1][1]
+        )
+        wait_pid_reaped(fail_child["pid"])
+        wait_executor_idle()
+        wait_manager_idle(manager_main, "main:process_fail")
+        recorder.mark_process_child_reaped(
+            fail_child, rel_now()
+        )
+        recorder.expect_fault("process_fail_tool_failed")
+        recorder.mark_workload("process_fail", rel_time=rel)
+
+    # ------------------------------------------------------------------
+    # Cleanup
+
+    def cleanup_all() -> dict[str, Any]:
+        nonlocal cleanup_done, cleanup_info, sql_lock_conn
+        with cleanup_lock:
+            if cleanup_done:
+                return cleanup_info
+            cleanup_done = True
+            errors: list[str] = []
+            cleanup_info = {"errors": errors}
+            with clients_lock:
+                pending_clients = list(clients)
+                clients.clear()
+            for core in pending_clients:
+                try:
+                    core.close()
+                except Exception as exc:
+                    errors.append(
+                        f"client close: {type(exc).__name__}: {exc}"
+                    )
+            if sql_lock_conn is not None:
+                try:
+                    sql_lock_conn.rollback()
+                except sqlite3.Error:
+                    pass
+                try:
+                    sql_lock_conn.close()
+                except sqlite3.Error as exc:
+                    errors.append(
+                        f"sqlite lock close: {type(exc).__name__}: {exc}"
+                    )
+                sql_lock_conn = None
+            if process_log.exists():
+                lines = trace_lines()
+                children_at_cleanup = (
+                    recorder.snapshot_process_children()
+                )
+                cleanup_info["process_trace"] = {
+                    "line_count": len(lines),
+                    "invalid_line_count": len(
+                        _invalid_trace_lines(process_log)
+                    ),
+                    "modes": dict(Counter(mode for _, mode in lines)),
+                    "registered_children": len(
+                        children_at_cleanup
+                    ),
+                    "confirmed_reaped_children": sum(
+                        1
+                        for entry in children_at_cleanup
+                        if entry["reaped"]
+                    ),
+                    "unreaped_pids": [
+                        entry["pid"]
+                        for entry in children_at_cleanup
+                        if not entry["reaped"]
+                    ],
+                }
+            service_receipts: dict[str, Any] = {}
+            socket_paths: list[str] = []
+            for name in ("main", "auth", "sqlite"):
+                service = services.get(name)
+                if service is None:
+                    continue
+                socket_paths.append(service.socket_path)
+                try:
+                    receipt = service.stop(timeout_s=3.0)
+                    service_receipts[name] = receipt.to_dict()
+                except Exception as exc:
+                    service_receipts[name] = {
+                        "error": f"{type(exc).__name__}: {exc}"
+                    }
+                    errors.append(
+                        f"service {name} stop: {type(exc).__name__}: {exc}"
+                    )
+            cleanup_info["services"] = service_receipts
+            cleanup_info["socket_paths_after_stop"] = {
+                path: os.path.exists(path) for path in socket_paths
+            }
+            manager_receipts: dict[str, Any] = {}
+            for name in ("main", "auth", "sqlite"):
+                manager = managers.get(name)
+                if manager is None:
+                    continue
+                try:
+                    receipt = manager.shutdown(timeout_s=3.0)
+                    manager_receipts[name] = receipt.to_dict()
+                except Exception as exc:
+                    manager_receipts[name] = {
+                        "error": f"{type(exc).__name__}: {exc}"
+                    }
+                    errors.append(
+                        f"manager {name} shutdown: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
+            cleanup_info["managers"] = manager_receipts
+            if executor is not None:
+                try:
+                    receipt = executor.close(timeout_s=2.0)
+                    cleanup_info["executor"] = receipt.to_dict()
+                except Exception as exc:
+                    cleanup_info["executor"] = {
+                        "error": f"{type(exc).__name__}: {exc}"
+                    }
+                    errors.append(
+                        f"executor close: {type(exc).__name__}: {exc}"
+                    )
+            try:
+                shutil.rmtree(temp_root)
+            except Exception as exc:
+                if temp_root.exists():
+                    errors.append(
+                        f"temp cleanup: {type(exc).__name__}: {exc}"
+                    )
+            cleanup_info["temp_dir_removed"] = not temp_root.exists()
+            return cleanup_info
+
+    # ------------------------------------------------------------------
+
+    try:
+        clock = _ManualClock()
+        main_tools: list[ToolSpec] = []
+
+        def echo_handler(
+            arguments: dict[str, Any], context: Any
+        ) -> Any:
+            value = int(arguments["value"])
+            seq = recorder.record_execution("soak.echo", value)
+            return {"value": value, "execution": seq}
+
+        def hold_handler(
+            arguments: dict[str, Any], context: Any
+        ) -> Any:
+            value = int(arguments["value"])
+            recorder.record_execution("soak.hold", value)
+            recorder.set_event(("hold-start", value))
+            cancelled = context.cancellation.wait(5.0)
+            recorder.set_event(("hold-finish", value))
+            return {"value": value, "cancelled": bool(cancelled)}
+
+        def auth_hold_handler(
+            arguments: dict[str, Any], context: Any
+        ) -> Any:
+            value = int(arguments["value"])
+            recorder.record_execution("soak.auth_hold", value)
+            recorder.set_event(("auth-start", value))
+            cancelled = context.cancellation.wait(5.0)
+            recorder.set_event(("auth-finish", value))
+            return {"value": value, "cancelled": bool(cancelled)}
+
+        def sql_handler(
+            arguments: dict[str, Any], context: Any
+        ) -> Any:
+            value = int(arguments["value"])
+            recorder.record_execution("soak.sqlite", value)
+            return {"value": value}
+
+        main_tools.append(
+            ToolSpec(
+                "soak.echo",
+                "Echo",
+                {"value": ParamSpec("integer")},
+                frozenset({PERMISSION}),
+                echo_handler,
+            )
+        )
+        main_tools.append(
+            ToolSpec(
+                "soak.hold",
+                "Hold",
+                {"value": ParamSpec("integer")},
+                frozenset({PERMISSION}),
+                hold_handler,
+            )
+        )
+        executor = ProcessExecutor(
+            max_processes=2,
+            max_input_bytes=4096,
+            max_output_bytes=4096,
+            max_stderr_bytes=512,
+            terminate_grace_s=0.05,
+            close_timeout_s=2.0,
+        )
+        process_handler = executor.bind_plugin(
+            ProcessPluginSpec(
+                "stability-fixture",
+                "stability_fixture_plugin",
+                "handler",
+                (str(ROOT),),
+            )
+        )
+
+        def process_tool_handler(
+            arguments: dict[str, Any], context: Any
+        ) -> Any:
+            forwarded = dict(arguments)
+            forwarded["_host_fixture_log"] = str(process_log)
+            return process_handler(forwarded, context)
+
+        main_tools.append(
+            ToolSpec(
+                "soak.proc",
+                "Process fixture",
+                {
+                    "mode": ParamSpec("string"),
+                    "value": ParamSpec("integer", required=False),
+                },
+                frozenset({PERMISSION}),
+                process_tool_handler,
+            )
+        )
+        runtime_main = make_runtime(
+            None, tuple(main_tools), "soak-main"
+        )
+        manager_main = AsyncTaskManager(
+            runtime_main,
+            max_concurrency=2,
+            max_queue_size=4,
+            shutdown_timeout_s=2.0,
+            max_terminal_history=64,
+        )
+        managers["main"] = manager_main
+        service_main = LocalCoreService(
+            str(main_socket),
+            runtime_main,
+            manager_main,
+            CoreHostBinding("soak-main", AUTH),
+            max_frame_bytes=MAX_FRAME_BYTES,
+            max_connections=16,
+            frame_timeout_s=2.0,
+            io_timeout_s=1.0,
+        )
+        services["main"] = service_main
+        service_main.start()
+        main_core = open_core(str(main_socket))
+
+        runtime_auth = make_runtime(
+            None,
+            (
+                ToolSpec(
+                    "soak.auth_hold",
+                    "Auth hold",
+                    {"value": ParamSpec("integer")},
+                    frozenset({PERMISSION}),
+                    auth_hold_handler,
+                ),
+            ),
+            "soak-auth",
+        )
+        manager_auth = AsyncTaskManager(
+            runtime_auth,
+            max_concurrency=2,
+            max_queue_size=4,
+            shutdown_timeout_s=2.0,
+            max_terminal_history=32,
+            clock=clock,
+        )
+        managers["auth"] = manager_auth
+        service_auth = LocalCoreService(
+            str(auth_socket),
+            runtime_auth,
+            manager_auth,
+            CoreHostBinding("soak-auth", AUTH),
+            max_frame_bytes=MAX_FRAME_BYTES,
+            max_connections=16,
+            frame_timeout_s=2.0,
+            io_timeout_s=1.0,
+        )
+        services["auth"] = service_auth
+        service_auth.start()
+
+        baseline_request_id = derive_core_request_id(
+            "soak-sql", "soak-sql-op", "setup"
+        )
+        recorder.expect_execution("soak.sqlite", 0)
+        runtime_sql_baseline = make_runtime(
+            SqliteStore(sqlite_db, busy_timeout_s=0.05),
+            (
+                ToolSpec(
+                    "soak.sqlite",
+                    "SQLite fixture",
+                    {"value": ParamSpec("integer")},
+                    frozenset({PERMISSION}),
+                    sql_handler,
+                ),
+            ),
+            "soak-sql-baseline",
+        )
+        baseline_receipt = runtime_sql_baseline.invoke(
+            ToolRequest(
+                baseline_request_id,
+                "soak.sqlite",
+                {"value": 0},
+            ),
+            AUTH,
+        )
+        check(
+            (
+                baseline_receipt.status,
+                baseline_receipt.code,
+                baseline_receipt.result,
+            )
+            == ("ok", "OK", {"value": 0}),
+            "setup.sqlite_baseline_ok",
+            f"receipt={baseline_receipt.to_dict()}",
+        )
+        runtime_sql = make_runtime(
+            SqliteStore(sqlite_db, busy_timeout_s=0.05),
+            (
+                ToolSpec(
+                    "soak.sqlite",
+                    "SQLite fixture",
+                    {"value": ParamSpec("integer")},
+                    frozenset({PERMISSION}),
+                    sql_handler,
+                ),
+            ),
+            "soak-sql",
+        )
+        manager_sql = AsyncTaskManager(
+            runtime_sql,
+            max_concurrency=1,
+            max_queue_size=2,
+            shutdown_timeout_s=2.0,
+            max_terminal_history=32,
+        )
+        managers["sqlite"] = manager_sql
+        service_sql = LocalCoreService(
+            str(sqlite_socket),
+            runtime_sql,
+            manager_sql,
+            CoreHostBinding("soak-sql", AUTH),
+            max_frame_bytes=MAX_FRAME_BYTES,
+            max_connections=8,
+            frame_timeout_s=2.0,
+            io_timeout_s=1.0,
+        )
+        services["sqlite"] = service_sql
+        service_sql.start()
+        sql_core = open_core(str(sqlite_socket))
+        setup_complete = True
+
+        start_mono = time.monotonic()
+        start_wall = time.time()
+        started_at_iso = _utc_now_iso()
+        samples.append(
+            take_sample("start", start=start_mono)
+        )
+        next_cycle = start_mono
+        next_auth = start_mono
+        next_queue = start_mono
+        next_sqlite = start_mono
+        next_process = start_mono
+        next_sample = start_mono + float(args.sample_interval)
+        current_stage = "workload_loop"
+
+        def advance_due(
+            due: float, interval: float, now: float
+        ) -> float:
+            due += interval
+            if due <= now:
+                due = now + interval
+            return due
+
+        while True:
+            now = time.monotonic()
+            if start_mono is None:
+                raise AssertionError("start time missing")
+            if now - start_mono >= requested_duration:
+                break
+            state["loop_iterations"] += 1
+            if now >= next_cycle:
+                rel = now - start_mono
+                workload_malformed_frame(rel)
+                workload_contention(rel)
+                workload_lost_reply(rel)
+                recorder.mark_workload(
+                    "cycles", rel_time=rel
+                )
+                next_cycle = advance_due(
+                    next_cycle,
+                    float(args.cycle_interval),
+                    time.monotonic(),
+                )
+            now = time.monotonic()
+            if now >= next_auth:
+                workload_auth(now - start_mono)
+                next_auth = advance_due(
+                    next_auth,
+                    float(args.auth_interval),
+                    time.monotonic(),
+                )
+            now = time.monotonic()
+            if now >= next_queue:
+                workload_queue(now - start_mono)
+                next_queue = advance_due(
+                    next_queue,
+                    float(args.queue_interval),
+                    time.monotonic(),
+                )
+            now = time.monotonic()
+            if now >= next_sqlite:
+                workload_sqlite(now - start_mono)
+                next_sqlite = advance_due(
+                    next_sqlite,
+                    float(args.sqlite_interval),
+                    time.monotonic(),
+                )
+            now = time.monotonic()
+            if now >= next_process:
+                workload_process(now - start_mono)
+                next_process = advance_due(
+                    next_process,
+                    float(args.process_interval),
+                    time.monotonic(),
+                )
+            now = time.monotonic()
+            if now >= next_sample:
+                samples.append(
+                    take_sample(
+                        "periodic", start=start_mono
+                    )
+                )
+                next_sample = advance_due(
+                    next_sample,
+                    float(args.sample_interval),
+                    now,
+                )
+            now = time.monotonic()
+            remaining = (
+                start_mono + requested_duration - now
+            )
+            if remaining <= 0:
+                break
+            wake = min(
+                next_cycle,
+                next_auth,
+                next_queue,
+                next_sqlite,
+                next_process,
+                next_sample,
+            )
+            sleep_for = min(
+                remaining,
+                max(0.0, wake - now),
+                0.1,
+            )
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+
+        current_stage = "post_workload"
+        end_mono = time.monotonic()
+        end_wall = time.time()
+        finished_at_iso = _utc_now_iso()
+        assert start_mono is not None and start_wall is not None
+        actual_elapsed = end_mono - start_mono
+        wall_elapsed = end_wall - start_wall
+        samples.append(
+            take_sample("end", start=start_mono)
+        )
+
+        check(
+            actual_elapsed >= requested_duration - 1e-6,
+            "timing.real_elapsed_at_least_requested",
+            f"actual={actual_elapsed} requested={requested_duration}",
+        )
+        check(
+            wall_elapsed >= requested_duration * 0.9,
+            "timing.wall_elapsed_consistent",
+            f"wall={wall_elapsed} requested={requested_duration}",
+        )
+        check(
+            state["loop_iterations"] >= 1
+            and recorder.workload_counts.get("cycles", 0) >= 1,
+            "workload.non_empty_repeated_cycles",
+            f"iterations={state['loop_iterations']} "
+            f"cycles={recorder.workload_counts.get('cycles', 0)}",
+        )
+        check(
+            len(samples) >= 2,
+            "metrics.samples_present",
+            f"samples={len(samples)}",
+        )
+        for name in REQUIRED_WORKLOADS:
+            check(
+                recorder.workload_counts.get(name, 0) > 0,
+                "workload.required_present",
+                f"name={name}",
+            )
+        cycle_interval = float(args.cycle_interval)
+
+        def freshness_window(interval: float) -> float:
+            return max(
+                3.0 * interval + 2.0 * cycle_interval + 1.0,
+                2.0,
+            )
+
+        freshness_slack = {
+            "contention": freshness_window(cycle_interval),
+            "lost_reply": freshness_window(cycle_interval),
+            "malformed_frame": freshness_window(cycle_interval),
+            "auth_revoke": freshness_window(
+                float(args.auth_interval) * 2.0
+            ),
+            "auth_expire": freshness_window(
+                float(args.auth_interval) * 2.0
+            ),
+            "queue_capacity": freshness_window(
+                float(args.queue_interval)
+            ),
+            "sqlite_fault": freshness_window(
+                float(args.sqlite_interval)
+            ),
+            "process_normal": freshness_window(
+                float(args.process_interval)
+            ),
+            "process_cancel": freshness_window(
+                float(args.process_interval)
+            ),
+            "process_crash": freshness_window(
+                float(args.process_interval)
+            ),
+            "process_fail": freshness_window(
+                float(args.process_interval)
+            ),
+        }
+        for name in REQUIRED_WORKLOADS:
+            last_rel = recorder.last_run.get(name, -1.0)
+            threshold = requested_duration - freshness_slack[name]
+            check(
+                last_rel >= threshold,
+                "workload.active_through_end",
+                f"name={name} last_rel={last_rel:.3f} "
+                f"threshold={threshold:.3f}",
+            )
+        wait_manager_idle(manager_main, "main:final")
+        wait_manager_idle(manager_auth, "auth:final")
+        wait_manager_idle(manager_sql, "sqlite:final")
+        wait_executor_idle()
+        check(
+            recorder.pending_event_count() == 0,
+            "events.discarded_after_rounds",
+            f"pending={recorder.pending_event_count()}",
+        )
+
+        actual_exec = dict(recorder.executions)
+        expected_exec = dict(recorder.expected_executions)
+        check(
+            actual_exec == expected_exec,
+            "side_effects.tool_execution_totals_match",
+            f"actual={actual_exec} expected={expected_exec}",
+        )
+        actual_values = dict(recorder.execution_values)
+        expected_values = set(recorder.expected_values)
+        duplicate_violations = {
+            f"{key}:{value}": count
+            for (key, value), count in actual_values.items()
+            if count != 1
+        }
+        check(
+            set(actual_values) == expected_values
+            and not duplicate_violations,
+            "side_effects.exact_once_per_identity",
+            f"actual_values={actual_values} "
+            f"expected={sorted(expected_values)}",
+        )
+        final_trace = trace_lines()
+        raw_trace = _raw_trace_lines(process_log)
+        invalid_trace = _invalid_trace_lines(process_log)
+        final_modes = Counter(mode for _, mode in final_trace)
+        expected_modes = dict(
+            recorder.expected_process_modes
+        )
+        expected_process_total = sum(expected_modes.values())
+        check(
+            not invalid_trace
+            and len(final_trace) == len(raw_trace),
+            "process.trace_strictly_parsed",
+            f"invalid={invalid_trace} raw={len(raw_trace)} "
+            f"parsed={len(final_trace)}",
+        )
+        check(
+            dict(final_modes) == expected_modes,
+            "process.trace_modes_match_expected",
+            f"actual={dict(final_modes)} expected={expected_modes}",
+        )
+        check(
+            len(final_trace) == expected_process_total,
+            "process.trace_count_matches_expected",
+            f"trace={len(final_trace)} "
+            f"expected_total={expected_process_total}",
+        )
+        children_at_end = recorder.snapshot_process_children()
+        children_trace = [
+            (entry["pid"], entry["mode"])
+            for entry in children_at_end
+        ]
+        unreaped_at_end = [
+            entry
+            for entry in children_at_end
+            if not entry["reaped"]
+            or entry["reaped_at_rel_s"] is None
+        ]
+        with recorder.lock:
+            reaped_count_at_end = recorder.reaped_process_count
+        check(
+            len(children_at_end) == expected_process_total
+            and children_trace == final_trace,
+            "process.children_registered_one_to_one",
+            f"children={children_at_end} trace={final_trace}",
+        )
+        check(
+            not unreaped_at_end
+            and reaped_count_at_end == len(children_at_end),
+            "process.children_reaped_promptly",
+            f"unreaped={unreaped_at_end} "
+            f"reaped_count={reaped_count_at_end}",
+        )
+        assert executor is not None
+        process_stats = executor.stats()
+        check(
+            process_stats.started == expected_process_total
+            and process_stats.exited == expected_process_total
+            and process_stats.active == 0
+            and process_stats.live_children == 0,
+            "process.executor_started_exited_clean",
+            f"stats={process_stats.to_dict()} "
+            f"expected_total={expected_process_total}",
+        )
+        check(
+            process_stats.force_kills
+            == recorder.expected_process_modes.get(
+                "hold_ignore_term", 0
+            ),
+            "process.force_kill_count_matches_cancellations",
+            f"stats={process_stats.to_dict()}",
+        )
+        reclamation: dict[str, Any] = {}
+        for name, manager in managers.items():
+            receipt = manager.reclaim(keep_terminal=0)
+            reclamation[name] = receipt.to_dict()
+            check(
+                receipt.status == "ok"
+                and receipt.skipped_active_tasks == 0,
+                "reclamation.manager_reclaim_ok",
+                f"name={name} receipt={receipt.to_dict()}",
+            )
+        cleanup_info = cleanup_all()
+        cleanup_info["reclamation"] = reclamation
+    except _AcceptanceFailure as exc:
+        failure = {
+            "stage": current_stage,
+            "type": "AcceptanceFailure",
+            "message": str(exc),
+        }
+    except BaseException as exc:
+        failure = {
+            "stage": current_stage,
+            "type": type(exc).__name__,
+            "message": str(exc),
+            "traceback_tail": traceback.format_exc()[-3000:],
+        }
+    finally:
+        if not cleanup_done:
+            try:
+                cleanup_all()
+            except BaseException as exc:
+                anomalies.append(
+                    f"cleanup_failure: {type(exc).__name__}: {exc}"
+                )
+        finished_at_iso = finished_at_iso or _utc_now_iso()
+        if end_mono is None:
+            end_mono = time.monotonic()
+        if end_wall is None:
+            end_wall = time.time()
+        if start_mono is not None:
+            actual_elapsed = end_mono - start_mono
+            wall_elapsed = (
+                end_wall - start_wall
+                if start_wall is not None
+                else 0.0
+            )
+
+    # Post-exit checks and final evidence (always run after cleanup).
+    post_cleanup: dict[str, Any] = {}
+    try:
+        current_stage = "post_cleanup"
+        final_metrics = metrics.sample()
+        remaining_threads = sorted(
+            thread.name
+            for thread in threading.enumerate()
+            if thread.is_alive()
+            and thread.ident not in baseline_thread_ids
+        )
+        deadline = time.monotonic() + 1.0
+        while remaining_threads and time.monotonic() < deadline:
+            time.sleep(0.02)
+            remaining_threads = sorted(
+                thread.name
+                for thread in threading.enumerate()
+                if thread.is_alive()
+                and thread.ident not in baseline_thread_ids
+            )
+        post_cleanup = {
+            "metrics": final_metrics,
+            "remaining_threads": remaining_threads,
+            "baseline_fds": baseline_fds,
+            "final_fds": final_metrics.get("fds"),
+            "temp_dir_removed": not temp_root.exists(),
+        }
+        cleanup_info["post_exit"] = post_cleanup
+        if setup_complete:
+            service_receipts = cleanup_info.get("services", {})
+            for name in ("main", "auth", "sqlite"):
+                receipt = service_receipts.get(name)
+                check(
+                    isinstance(receipt, dict)
+                    and receipt.get("status") == "ok"
+                    and receipt.get("code") == "CLOSED"
+                    and receipt.get("active_connections") == 0
+                    and receipt.get("lingering_threads") == 0,
+                    "cleanup.service_closed",
+                    f"name={name} receipt={receipt}",
+                )
+            manager_receipts = cleanup_info.get("managers", {})
+            for name in ("main", "auth", "sqlite"):
+                receipt = manager_receipts.get(name)
+                check(
+                    isinstance(receipt, dict)
+                    and receipt.get("status") == "ok"
+                    and receipt.get("code") == "SHUTDOWN_COMPLETE"
+                    and receipt.get("lingering_workers") == 0
+                    and receipt.get("unfinished_tasks") == 0,
+                    "cleanup.manager_shutdown_complete",
+                    f"name={name} receipt={receipt}",
+                )
+            with recorder.lock:
+                expected_process_total = sum(
+                    recorder.expected_process_modes.values()
+                )
+            exec_receipt = cleanup_info.get("executor")
+            check(
+                isinstance(exec_receipt, dict)
+                and exec_receipt.get("status") == "ok"
+                and exec_receipt.get("code") == "CLOSED"
+                and exec_receipt.get("active") == 0
+                and exec_receipt.get("live_children") == 0
+                and exec_receipt.get("started")
+                == expected_process_total
+                and exec_receipt.get("exited")
+                == expected_process_total,
+                "cleanup.executor_closed",
+                f"receipt={exec_receipt} "
+                f"expected_total={expected_process_total}",
+            )
+            check(
+                not any(
+                    value
+                    for value in cleanup_info.get(
+                        "socket_paths_after_stop", {}
+                    ).values()
+                ),
+                "cleanup.sockets_removed",
+                f"paths={cleanup_info.get('socket_paths_after_stop')}",
+            )
+            check(
+                not cleanup_info.get("errors"),
+                "cleanup.no_errors",
+                f"errors={cleanup_info.get('errors')}",
+            )
+            trace_info = cleanup_info.get("process_trace", {})
+            children_post = recorder.snapshot_process_children()
+            unreaped_post = [
+                entry
+                for entry in children_post
+                if not entry["reaped"]
+                or entry["reaped_at_rel_s"] is None
+            ]
+            leftover_pids = []
+            # Only probe recently-created children that were NOT already
+            # confirmed reaped while the run was active.  Never probe
+            # historical reaped PIDs, which may have been reused by the OS.
+            for entry in unreaped_post:
+                pid = int(entry["pid"])
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    continue
+                except PermissionError:
+                    leftover_pids.append(pid)
+                    continue
+                leftover_pids.append(pid)
+            post_cleanup["confirmed_reaped_children"] = sum(
+                1 for entry in children_post if entry["reaped"]
+            )
+            post_cleanup["unconfirmed_children_after_exit"] = len(
+                unreaped_post
+            )
+            post_cleanup["leftover_trace_pids"] = leftover_pids
+            check(
+                not leftover_pids,
+                "cleanup.no_self_owned_child_pids",
+                f"leftover={leftover_pids}",
+            )
+            if failure is None:
+                with recorder.lock:
+                    reaped_post = recorder.reaped_process_count
+                check(
+                    not unreaped_post
+                    and reaped_post == len(children_post)
+                    and trace_info.get("invalid_line_count") == 0
+                    and trace_info.get("line_count")
+                    == expected_process_total
+                    and trace_info.get("registered_children")
+                    == expected_process_total
+                    and trace_info.get(
+                        "confirmed_reaped_children"
+                    )
+                    == expected_process_total
+                    and trace_info.get("unreaped_pids") == [],
+                    "cleanup.all_children_confirmed_reaped",
+                    f"post={post_cleanup} trace={trace_info} "
+                    f"reaped={reaped_post} "
+                    f"expected_total={expected_process_total}",
+                )
+        check(
+            cleanup_info.get("temp_dir_removed") is True,
+            "cleanup.temp_dir_removed",
+        )
+        check(
+            not remaining_threads,
+            "cleanup.no_lingering_threads",
+            f"threads={remaining_threads}",
+        )
+        final_fds = final_metrics.get("fds")
+        check(
+            baseline_fds is not None
+            and final_fds is not None
+            and final_fds <= baseline_fds + 4,
+            "cleanup.fd_count_returns_near_baseline",
+            f"baseline={baseline_fds} final={final_fds}",
+        )
+        if setup_complete and not failure:
+            check(
+                len(samples) >= 2
+                and recorder.workload_counts.get("cycles", 0) >= 1,
+                "completion.workload_completed",
+            )
+    except _AcceptanceFailure as exc:
+        message = str(exc)
+        if failure is None:
+            failure = {
+                "stage": "post_cleanup",
+                "type": "AcceptanceFailure",
+                "message": message,
+            }
+        else:
+            anomalies.append(message)
+    except BaseException as exc:
+        anomalies.append(
+            f"post_cleanup_exception: {type(exc).__name__}: {exc}"
+        )
+        if failure is None:
+            failure = {
+                "stage": "post_cleanup",
+                "type": type(exc).__name__,
+                "message": str(exc),
+                "traceback_tail": traceback.format_exc()[-3000:],
+            }
+        finished_at_iso = _utc_now_iso()
+
+    # Gather final summary data from recorder (thread-safe snapshot).
+    with recorder.lock:
+        workload_counts = dict(recorder.workload_counts)
+        actual_executions = dict(recorder.executions)
+        expected_executions = dict(
+            recorder.expected_executions
+        )
+        expected_faults = dict(recorder.expected_faults)
+        expected_modes = dict(recorder.expected_process_modes)
+        first_run = dict(recorder.first_run)
+        last_run = dict(recorder.last_run)
+        actual_values = dict(recorder.execution_values)
+        observed_peaks = dict(recorder.observed_peaks)
+        children_snapshot = [
+            dict(entry) for entry in recorder.process_children
+        ]
+        reaped_process_count = recorder.reaped_process_count
+        pending_events_end = len(recorder.events)
+    trace_info = cleanup_info.get("process_trace", {})
+    actual_modes = trace_info.get(
+        "modes", {}
+    )
+    duplicate_violations = {
+        f"{key}:{value}": count
+        for (key, value), count in actual_values.items()
+        if count != 1
+    }
+    sample_summary = _summarize_samples(samples)
+    sampled_peaks = dict(sample_summary.get("peaks", {}))
+    merged_peaks = dict(sampled_peaks)
+    for key in (
+        "queued_tasks",
+        "running_tasks",
+        "active_dispatches",
+        "live_children",
+        "service_connections",
+        "active_grants",
+        "pending_events",
+    ):
+        observed_value = observed_peaks.get(key)
+        if observed_value is not None:
+            merged_peaks[key] = max(
+                merged_peaks.get(key) or 0,
+                observed_value,
+            )
+    sample_summary["sampled_peaks"] = sampled_peaks
+    sample_summary["peaks"] = merged_peaks
+    sample_summary["observed_workload_peaks"] = observed_peaks
+    if anomalies:
+        failed_checks.append(
+            {
+                "check": "judgment.no_anomalies",
+                "ok": False,
+                "detail": f"{anomalies}",
+            }
+        )
+    status = (
+        "passed"
+        if failure is None
+        and not anomalies
+        and not failed_checks
+        else "failed"
+    )
+    evidence: dict[str, Any] = {
+        "schema_version": 1,
+        "tool": "tools-runtime-stability-fault-acceptance",
+        "status": status,
+        "started_at_utc": started_at_iso,
+        "finished_at_utc": finished_at_iso or _utc_now_iso(),
+        "environment": {
+            "platform": platform.platform(),
+            "system": platform.system(),
+            "release": platform.release(),
+            "machine": platform.machine(),
+            "python_version": sys.version,
+            "python_implementation": platform.python_implementation(),
+            "python_executable": sys.executable,
+            "pid": os.getpid(),
+            "cpu_count": os.cpu_count(),
+            "git_sha": _git_sha(),
+            "metrics_source": metrics.source(),
+            "isolation": (
+                "Only self process metrics and self-created synthetic "
+                "temp directory/child processes; no external process "
+                "scanning or private data."
+            ),
+        },
+        "parameters": {
+            "requested_duration_s": requested_duration,
+            "sample_interval_s": float(args.sample_interval),
+            "cycle_interval_s": float(args.cycle_interval),
+            "auth_interval_s": float(args.auth_interval),
+            "queue_interval_s": float(args.queue_interval),
+            "sqlite_interval_s": float(args.sqlite_interval),
+            "process_interval_s": float(args.process_interval),
+            "loop_iterations": state["loop_iterations"],
+            "max_frame_bytes": MAX_FRAME_BYTES,
+            "manager_main": {
+                "max_concurrency": 2,
+                "max_queue_size": 4,
+                "max_terminal_history": 64,
+            },
+            "manager_auth": {
+                "max_concurrency": 2,
+                "max_queue_size": 4,
+                "max_terminal_history": 32,
+            },
+            "manager_sqlite": {
+                "max_concurrency": 1,
+                "max_queue_size": 2,
+                "max_terminal_history": 32,
+            },
+            "process_executor": {
+                "max_processes": 2,
+                "terminate_grace_s": 0.05,
+                "max_input_bytes": 4096,
+                "max_output_bytes": 4096,
+            },
+        },
+        "timing": {
+            "monotonic_start": start_mono,
+            "monotonic_end": end_mono,
+            "monotonic_elapsed_s": round(actual_elapsed, 6),
+            "wall_start_epoch_s": start_wall,
+            "wall_end_epoch_s": end_wall,
+            "wall_elapsed_s": round(wall_elapsed, 6),
+            "clock": (
+                "time.monotonic for duration/sampling; "
+                "time.time + UTC ISO for wall start/end"
+            ),
+            "covered_requested_duration": (
+                actual_elapsed >= requested_duration - 1e-6
+            ),
+        },
+        "workloads": {
+            "workload_counts": workload_counts,
+            "actual_executions": actual_executions,
+            "expected_executions": expected_executions,
+            "expected_faults": expected_faults,
+            "process_modes_expected": expected_modes,
+            "process_modes_actual": actual_modes,
+            "process_trace_line_count": trace_info.get(
+                "line_count", 0
+            ),
+            "process_children": children_snapshot,
+            "process_children_summary": {
+                "traced": len(children_snapshot),
+                "confirmed_reaped": reaped_process_count,
+                "unconfirmed": sum(
+                    1
+                    for entry in children_snapshot
+                    if not entry["reaped"]
+                ),
+            },
+            "pending_events_end": pending_events_end,
+            "observed_peaks": observed_peaks,
+            "first_run_rel_s": first_run,
+            "last_run_rel_s": last_run,
+            "repeat_checks": {
+                "unique_executed_values": len(actual_values),
+                "max_executions_per_value": (
+                    max(actual_values.values())
+                    if actual_values
+                    else 0
+                ),
+                "duplicate_execution_violations": duplicate_violations,
+            },
+            "anomalies": anomalies,
+        },
+        "metrics": {
+            "sample_count": len(samples),
+            "samples": samples,
+            "summary": sample_summary,
+            "post_exit": post_cleanup,
+        },
+        "reclamation": cleanup_info.get("reclamation", {}),
+        "cleanup": cleanup_info,
+        "judgment": {
+            "status": status,
+            "failure": failure,
+            "anomalies": anomalies,
+            "check_counts": dict(passed_check_counts),
+            "failed_checks": failed_checks,
+            "basis": [
+                "Real time.monotonic elapsed duration meets requested "
+                "duration and wall clock is consistent.",
+                "Every required workload category ran repeatedly from "
+                "start through near the end of the run.",
+                "Side-effect handler counts and trace process mode counts "
+                "match expected counts exactly once per identity.",
+                "Expected faults were asserted and separated from "
+                "unexpected anomalies.",
+                "Cleanup receipts show services closed, managers shut "
+                "down, executor closed, temp/socket removed, threads and "
+                "self-owned child PIDs reaped, and FD count returned near "
+                "baseline.",
+                "Metrics include first/last/peaks of RSS, CPU, threads, "
+                "FDs, children/connections, queues, calls and faults.",
+            ],
+        },
+    }
+    try:
+        _write_evidence(output_path, evidence)
+    except BaseException as exc:
+        print(
+            f"stability_acceptance: failed to write evidence "
+            f"{output_path}: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+    summary = (
+        f"status={status} duration={actual_elapsed:.3f}s/"
+        f"{requested_duration:.3f}s cycles="
+        f"{workload_counts.get('cycles', 0)} "
+        f"samples={len(samples)} evidence={output_path}"
+    )
+    print(summary)
+    if status != "passed":
+        detail = failure or {"anomalies": anomalies}
+        print(
+            f"stability_acceptance: FAILED {detail}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    return run_acceptance(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

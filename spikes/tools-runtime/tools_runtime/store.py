@@ -20,12 +20,13 @@ from .models import (
 
 _FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_BUSY_TIMEOUT_S = float(threading.TIMEOUT_MAX)
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
+_LEGACY_SCHEMA_VERSION = 1
 _AUTOINDEX_NAME = "sqlite_autoindex_tool_requests_1"
 _OUTCOME_CODES_SQL = ", ".join(
     f"'{code}'" for code in sorted(TERMINAL_OUTCOME_STATUS)
 )
-_TABLE_DDL = (
+_TABLE_DDL_V1 = (
     "CREATE TABLE tool_requests ("
     "request_id TEXT PRIMARY KEY NOT NULL, "
     "tool_id TEXT NOT NULL, "
@@ -36,6 +37,21 @@ _TABLE_DDL = (
     f"(phase = 'terminal' AND outcome_code IN ({_OUTCOME_CODES_SQL})))"
     ")"
 )
+_TABLE_DDL_V2 = (
+    "CREATE TABLE tool_requests ("
+    "request_id TEXT PRIMARY KEY NOT NULL, "
+    "tool_id TEXT NOT NULL, "
+    "fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64), "
+    "phase TEXT NOT NULL CHECK (phase IN ('claimed', 'terminal')), "
+    "outcome_code TEXT, "
+    "ownership TEXT CHECK (ownership IS NULL OR "
+    "ownership IN ('unmanaged','managed')), "
+    "CHECK ((phase = 'claimed' AND outcome_code IS NULL) OR "
+    f"(phase = 'terminal' AND outcome_code IN ({_OUTCOME_CODES_SQL})))"
+    ")"
+)
+_TABLE_DDL = _TABLE_DDL_V2
+_OWNERSHIP_VALUES = frozenset({"unmanaged", "managed"})
 
 
 class StoreError(Exception):
@@ -59,22 +75,25 @@ class StoreUntrustedError(StoreError):
 class ClaimResult:
     kind: str
     outcome_code: str | None = None
+    ownership: str | None = None
 
 
 @dataclass(frozen=True)
 class LookupResult:
     kind: str
     outcome_code: str | None = None
+    ownership: str | None = None
 
 
 @dataclass(frozen=True)
 class StoredInvocation:
     """Read-only identity/fingerprint/phase projection for one request id."""
 
-    tool_id: str
-    fingerprint: str
-    phase: str
+    tool_id: str | None
+    fingerprint: str | None
+    phase: str | None
     outcome_code: str | None = None
+    ownership: str = "unmanaged"
 
 
 def _map_sqlite_error(exc: BaseException) -> StoreError:
@@ -134,9 +153,16 @@ class SqliteStore:
         return self._path
 
     def claim(
-        self, request_id: str, tool_id: str, fingerprint: str
+        self,
+        request_id: str,
+        tool_id: str,
+        fingerprint: str,
+        *,
+        ownership: str = "unmanaged",
     ) -> ClaimResult:
         self._validate_key_inputs(request_id, tool_id, fingerprint)
+        if ownership not in _OWNERSHIP_VALUES:
+            raise ValueError("ownership must be 'unmanaged' or 'managed'")
         try:
             conn = self._connect()
             try:
@@ -144,27 +170,67 @@ class SqliteStore:
                 conn.execute("BEGIN IMMEDIATE")
                 try:
                     row = conn.execute(
-                        "SELECT tool_id, fingerprint, phase, outcome_code "
+                        "SELECT tool_id, fingerprint, phase, outcome_code, "
+                        "ownership "
                         "FROM tool_requests WHERE request_id = ?",
                         (request_id,),
                     ).fetchone()
                     if row is None:
                         conn.execute(
                             "INSERT INTO tool_requests "
-                            "(request_id, tool_id, fingerprint, phase, outcome_code) "
-                            "VALUES (?, ?, ?, 'claimed', NULL)",
-                            (request_id, tool_id, fingerprint),
+                            "(request_id, tool_id, fingerprint, phase, "
+                            "outcome_code, ownership) "
+                            "VALUES (?, ?, ?, 'claimed', NULL, ?)",
+                            (
+                                request_id,
+                                tool_id,
+                                fingerprint,
+                                ownership,
+                            ),
                         )
                         conn.execute("COMMIT")
-                        return ClaimResult("claimed")
+                        return ClaimResult(
+                            "claimed", ownership=ownership
+                        )
                     self._validate_row(*row)
-                    row_tool_id, row_fingerprint, phase, outcome_code = row
+                    (
+                        row_tool_id,
+                        row_fingerprint,
+                        phase,
+                        outcome_code,
+                        row_ownership,
+                    ) = row
+                    existing = (
+                        row_ownership
+                        if row_ownership in _OWNERSHIP_VALUES
+                        else "legacy"
+                    )
                     conn.execute("ROLLBACK")
+                    if existing == "managed":
+                        return ClaimResult(
+                            "protected", ownership="managed"
+                        )
+                    if existing == "legacy":
+                        return ClaimResult(
+                            "legacy", ownership="legacy"
+                        )
+                    if ownership == "managed":
+                        return ClaimResult(
+                            "conflict", ownership="unmanaged"
+                        )
                     if row_tool_id != tool_id or row_fingerprint != fingerprint:
-                        return ClaimResult("conflict")
+                        return ClaimResult(
+                            "conflict", ownership="unmanaged"
+                        )
                     if phase == "terminal":
-                        return ClaimResult("terminal", str(outcome_code))
-                    return ClaimResult("unknown")
+                        return ClaimResult(
+                            "terminal",
+                            str(outcome_code),
+                            ownership="unmanaged",
+                        )
+                    return ClaimResult(
+                        "unknown", ownership="unmanaged"
+                    )
                 except StoreError:
                     self._rollback(conn)
                     raise
@@ -184,40 +250,72 @@ class SqliteStore:
         tool_id: str,
         fingerprint: str,
         outcome_code: str,
+        *,
+        ownership: str | None = None,
     ) -> None:
+        """Write a terminal outcome only for the matching owned claim.
+
+        ``ownership=None`` is a legacy-call compatibility default that only
+        matches ``unmanaged`` rows; it is never a wildcard.  Managed rows must
+        be completed with an explicit ``ownership="managed"``.  This is a
+        storage-consistency guard, not authentication against a caller with
+        direct write access to the SQLite file.
+        """
         self._validate_key_inputs(request_id, tool_id, fingerprint)
         if outcome_code not in TERMINAL_OUTCOME_CODES:
             raise ValueError("unsupported terminal outcome code")
+        if ownership is None:
+            expected_ownership = "unmanaged"
+        elif ownership in _OWNERSHIP_VALUES:
+            expected_ownership = ownership
+        else:
+            raise ValueError("ownership must be 'unmanaged' or 'managed'")
         if not os.path.exists(self._path):
             raise StoreUnavailableError()
         try:
             conn = self._connect()
             try:
-                if not self._ensure_schema(conn, create=False):
+                schema = self._ensure_schema(conn, create=False)
+                if schema != "valid":
                     raise StoreUntrustedError()
                 conn.execute("BEGIN IMMEDIATE")
                 try:
                     row = conn.execute(
-                        "SELECT tool_id, fingerprint, phase, outcome_code "
+                        "SELECT tool_id, fingerprint, phase, outcome_code, "
+                        "ownership "
                         "FROM tool_requests WHERE request_id = ?",
                         (request_id,),
                     ).fetchone()
                     if row is None:
                         raise StoreUntrustedError()
                     self._validate_row(*row)
-                    row_tool_id, row_fingerprint, phase, _ = row
+                    (
+                        row_tool_id,
+                        row_fingerprint,
+                        phase,
+                        _,
+                        row_ownership,
+                    ) = row
                     if (
                         row_tool_id != tool_id
                         or row_fingerprint != fingerprint
                         or phase != "claimed"
+                        or row_ownership != expected_ownership
                     ):
                         raise StoreUntrustedError()
                     cursor = conn.execute(
                         "UPDATE tool_requests "
                         "SET phase = 'terminal', outcome_code = ? "
                         "WHERE request_id = ? AND tool_id = ? "
-                        "AND fingerprint = ? AND phase = 'claimed'",
-                        (outcome_code, request_id, tool_id, fingerprint),
+                        "AND fingerprint = ? AND phase = 'claimed' "
+                        "AND ownership = ?",
+                        (
+                            outcome_code,
+                            request_id,
+                            tool_id,
+                            fingerprint,
+                            expected_ownership,
+                        ),
                     )
                     if cursor.rowcount != 1:
                         raise StoreUntrustedError()
@@ -246,20 +344,56 @@ class SqliteStore:
         try:
             conn = self._connect(read_only=True)
             try:
-                if not self._ensure_schema(conn, create=False):
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
                     return LookupResult("not_found")
+                if schema == "v1":
+                    row = conn.execute(
+                        "SELECT tool_id, fingerprint, phase, outcome_code "
+                        "FROM tool_requests WHERE request_id = ?",
+                        (request_id,),
+                    ).fetchone()
+                    if row is None:
+                        return LookupResult("not_found")
+                    self._validate_row(*row, None)
+                    return LookupResult(
+                        "legacy", None, ownership="legacy"
+                    )
                 row = conn.execute(
-                    "SELECT tool_id, fingerprint, phase, outcome_code "
-                    "FROM tool_requests WHERE request_id = ? AND tool_id = ?",
-                    (request_id, tool_id),
+                    "SELECT tool_id, fingerprint, phase, outcome_code, "
+                    "ownership "
+                    "FROM tool_requests WHERE request_id = ?",
+                    (request_id,),
                 ).fetchone()
                 if row is None:
                     return LookupResult("not_found")
                 self._validate_row(*row)
-                _, _, phase, outcome_code = row
+                (
+                    row_tool_id,
+                    _,
+                    phase,
+                    outcome_code,
+                    row_ownership,
+                ) = row
+                if row_ownership == "managed":
+                    return LookupResult(
+                        "protected", None, ownership="managed"
+                    )
+                if row_ownership not in _OWNERSHIP_VALUES:
+                    return LookupResult(
+                        "legacy", None, ownership="legacy"
+                    )
+                if row_tool_id != tool_id:
+                    return LookupResult("not_found")
                 if phase == "terminal":
-                    return LookupResult("terminal", str(outcome_code))
-                return LookupResult("unknown")
+                    return LookupResult(
+                        "terminal",
+                        str(outcome_code),
+                        ownership="unmanaged",
+                    )
+                return LookupResult(
+                    "unknown", ownership="unmanaged"
+                )
             finally:
                 conn.close()
         except StoreError:
@@ -285,23 +419,55 @@ class SqliteStore:
         try:
             conn = self._connect(read_only=True)
             try:
-                if not self._ensure_schema(conn, create=False):
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
                     return None
+                if schema == "v1":
+                    row = conn.execute(
+                        "SELECT tool_id, fingerprint, phase, outcome_code "
+                        "FROM tool_requests WHERE request_id = ?",
+                        (request_id,),
+                    ).fetchone()
+                    if row is None:
+                        return None
+                    self._validate_row(*row, None)
+                    return StoredInvocation(
+                        None, None, None, None, ownership="legacy"
+                    )
                 row = conn.execute(
-                    "SELECT tool_id, fingerprint, phase, outcome_code "
+                    "SELECT tool_id, fingerprint, phase, outcome_code, "
+                    "ownership "
                     "FROM tool_requests WHERE request_id = ?",
                     (request_id,),
                 ).fetchone()
                 if row is None:
                     return None
                 self._validate_row(*row)
+                (
+                    row_tool_id,
+                    row_fingerprint,
+                    row_phase,
+                    row_outcome,
+                    row_ownership,
+                ) = row
+                if row_ownership == "managed":
+                    return StoredInvocation(
+                        None, None, None, None, ownership="managed"
+                    )
+                if row_ownership not in _OWNERSHIP_VALUES:
+                    return StoredInvocation(
+                        None, None, None, None, ownership="legacy"
+                    )
                 return StoredInvocation(
-                    tool_id=str(row[0]),
-                    fingerprint=str(row[1]),
-                    phase=str(row[2]),
+                    tool_id=str(row_tool_id),
+                    fingerprint=str(row_fingerprint),
+                    phase=str(row_phase),
                     outcome_code=(
-                        str(row[3]) if row[3] is not None else None
+                        str(row_outcome)
+                        if row_outcome is not None
+                        else None
                     ),
+                    ownership="unmanaged",
                 )
             finally:
                 conn.close()
@@ -318,7 +484,9 @@ class SqliteStore:
         """
 
         stored = self.lookup_invocation(request_id)
-        return stored.tool_id if stored is not None else None
+        if stored is None or stored.ownership != "unmanaged":
+            return None
+        return stored.tool_id
 
     def _connect(self, *, read_only: bool = False) -> sqlite3.Connection:
         conn: sqlite3.Connection | None = None
@@ -349,22 +517,39 @@ class SqliteStore:
                     pass
             raise
 
-    def _ensure_schema(self, conn: sqlite3.Connection, *, create: bool) -> bool:
+    def _ensure_schema(self, conn: sqlite3.Connection, *, create: bool) -> str:
         state = self._schema_snapshot(conn)
         if state == "valid":
-            return True
+            return "valid"
+        if not create and state == "v1":
+            return "v1"
+        if not create and state == "empty":
+            return "empty"
         if not create:
-            return False
+            raise StoreUntrustedError()
         conn.execute("BEGIN IMMEDIATE")
         try:
             state = self._schema_state(conn)
             if state == "valid":
                 conn.execute("ROLLBACK")
-                return True
-            conn.execute(_TABLE_DDL)
+                return "valid"
+            if state == "v1":
+                conn.execute(
+                    "ALTER TABLE tool_requests ADD COLUMN ownership TEXT "
+                    "CHECK (ownership IS NULL OR ownership IN "
+                    "('unmanaged','managed'))"
+                )
+                conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+                if self._schema_state(conn) != "valid":
+                    raise StoreUntrustedError()
+                conn.execute("COMMIT")
+                return "valid"
+            if state != "empty":
+                raise StoreUntrustedError()
+            conn.execute(_TABLE_DDL_V2)
             conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
             conn.execute("COMMIT")
-            return True
+            return "valid"
         except StoreError:
             self._rollback(conn)
             raise
@@ -410,12 +595,16 @@ class SqliteStore:
             if not objects:
                 return "empty"
             raise StoreUntrustedError()
+        if not isinstance(table_sql, str):
+            raise StoreUntrustedError()
+        normalized = _normalize_sql(table_sql)
+        if version == _LEGACY_SCHEMA_VERSION:
+            if normalized != _normalize_sql(_TABLE_DDL_V1):
+                raise StoreUntrustedError()
+            return "v1"
         if version != _SCHEMA_VERSION:
             raise StoreUntrustedError()
-        if (
-            not isinstance(table_sql, str)
-            or _normalize_sql(table_sql) != _normalize_sql(_TABLE_DDL)
-        ):
+        if normalized != _normalize_sql(_TABLE_DDL_V2):
             raise StoreUntrustedError()
         return "valid"
 
@@ -444,8 +633,14 @@ class SqliteStore:
 
     @staticmethod
     def _validate_row(
-        tool_id: Any, fingerprint: Any, phase: Any, outcome_code: Any
+        tool_id: Any,
+        fingerprint: Any,
+        phase: Any,
+        outcome_code: Any,
+        ownership: Any = None,
     ) -> None:
+        if ownership not in (None, "unmanaged", "managed"):
+            raise StoreUntrustedError()
         if not valid_identifier(tool_id):
             raise StoreUntrustedError()
         if not isinstance(fingerprint, str) or not _FINGERPRINT_RE.fullmatch(

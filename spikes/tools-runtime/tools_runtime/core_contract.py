@@ -678,13 +678,26 @@ class CoreToolContract:
             or self._manager.closed
         ):
             return self._manager.submit_task(request, authorization)
+        existing = self._lookup_persistent_invocation(request_id)
+        if existing is not None:
+            if existing.ownership == "managed":
+                return self._rejected_from_receipt(
+                    _tool_receipt(
+                        request_id,
+                        request.tool_id,
+                        "PERMISSION_DENIED",
+                    )
+                )
+            if existing.ownership == "legacy":
+                return self._storage_status(
+                    request_id, "STORE_UNTRUSTED"
+                )
         failure, prepared = self._runtime._prepare_task_submission(
             request, authorization, None
         )
         if failure is not None or prepared is None:
             assert failure is not None
             return self._rejected_from_receipt(failure)
-        existing = self._lookup_persistent_invocation(request_id)
         if existing is not None and (
             existing.tool_id != prepared.tool_id
             or existing.fingerprint != prepared.fingerprint
@@ -731,15 +744,29 @@ class CoreToolContract:
                     status = self._managed_missing_status(request_id, auth)
                     evidence = "none"
                 else:
-                    resolved = self._resolve_persistent_tool_id(request_id)
+                    resolved = self._lookup_persistent_invocation(
+                        request_id
+                    )
                     if resolved is None:
                         status = self._not_found_status(request_id)
                         evidence = "none"
                     else:
-                        status = self._manager.query_task(
-                            request_id, resolved, auth
-                        )
-                        evidence = self._evidence_for_status(status)
+                        if resolved.ownership == "managed":
+                            status = self._not_found_status(request_id)
+                            evidence = "none"
+                        elif resolved.ownership == "legacy":
+                            status = self._storage_status(
+                                request_id, "STORE_UNTRUSTED"
+                            )
+                            evidence = "none"
+                        elif resolved.tool_id is None:
+                            status = self._not_found_status(request_id)
+                            evidence = "none"
+                        else:
+                            status = self._manager.query_task(
+                                request_id, resolved.tool_id, auth
+                            )
+                            evidence = self._evidence_for_status(status)
             except _StorageFailure as exc:
                 status = self._storage_status(request_id, exc.code)
                 evidence = "none"
@@ -774,15 +801,29 @@ class CoreToolContract:
                     status = self._managed_missing_status(request_id, auth)
                     evidence = "none"
                 else:
-                    resolved = self._resolve_persistent_tool_id(request_id)
+                    resolved = self._lookup_persistent_invocation(
+                        request_id
+                    )
                     if resolved is None:
                         status = self._not_found_status(request_id)
                         evidence = "none"
                     else:
-                        status = self._manager.cancel_task(
-                            request_id, resolved, auth
-                        )
-                        evidence = self._evidence_for_status(status)
+                        if resolved.ownership == "managed":
+                            status = self._not_found_status(request_id)
+                            evidence = "none"
+                        elif resolved.ownership == "legacy":
+                            status = self._storage_status(
+                                request_id, "STORE_UNTRUSTED"
+                            )
+                            evidence = "none"
+                        elif resolved.tool_id is None:
+                            status = self._not_found_status(request_id)
+                            evidence = "none"
+                        else:
+                            status = self._manager.cancel_task(
+                                request_id, resolved.tool_id, auth
+                            )
+                            evidence = self._evidence_for_status(status)
             except _StorageFailure as exc:
                 status = self._storage_status(request_id, exc.code)
                 evidence = "none"

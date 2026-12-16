@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -536,13 +537,26 @@ class AsyncGrantTests(unittest.TestCase):
                 release.set()
                 self._wait_settled(manager, "req-claim")
                 self.assertEqual(calls, [])
+                # Managed rows are ownership-protected in SQLite: the
+                # store lookup API no longer exposes their outcome without
+                # in-process grant ownership. Persistence is checked via raw
+                # SQLite in the trusted test harness.
+                lookup = store.lookup("req-claim", "demo.count")
                 self.assertEqual(
-                    store.lookup("req-claim", "demo.count").kind,
-                    "terminal",
+                    (lookup.kind, lookup.outcome_code, lookup.ownership),
+                    ("protected", None, "managed"),
                 )
+                conn = sqlite3.connect(db)
+                try:
+                    row = conn.execute(
+                        "SELECT phase, outcome_code, ownership "
+                        "FROM tool_requests WHERE request_id = ?",
+                        ("req-claim",),
+                    ).fetchone()
+                finally:
+                    conn.close()
                 self.assertEqual(
-                    store.lookup("req-claim", "demo.count").outcome_code,
-                    "CANCELLED",
+                    row, ("terminal", "CANCELLED", "managed")
                 )
                 self.assertEqual(
                     manager.query_task(
@@ -564,8 +578,9 @@ class AsyncGrantTests(unittest.TestCase):
                 self.assertEqual(manager.shutdown(timeout_s=0.2).code, "SHUTDOWN_COMPLETE")
                 self.assertEqual(calls, [])
 
-                # Fresh runtime observes the persisted CANCELLED summary and
-                # never replays the handler.
+                # Fresh runtime/raw Authorization must not observe the
+                # persisted managed summary; the v2 ownership marker makes
+                # the SQLite row protected and the handler never replays.
                 fresh_calls: list[int] = []
                 fresh_runtime = ToolRuntime(store=SqliteStore(db))
                 start_plugin(
@@ -594,7 +609,15 @@ class AsyncGrantTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     (summary.status, summary.code),
-                    ("terminal_summary", "CANCELLED"),
+                    ("conflict", "REQUEST_CONFLICT"),
+                )
+                assert summary.receipt is not None
+                self.assertIsNone(summary.receipt.result)
+                self.assertEqual(
+                    fresh_runtime.query_receipt(
+                        "req-claim", "demo.count", AUTH
+                    ).state,
+                    "not_found",
                 )
                 self.assertEqual(fresh_calls, [])
 

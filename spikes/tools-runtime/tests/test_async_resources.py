@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import gc
 import json
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -619,9 +620,22 @@ class AsyncResourceTests(unittest.TestCase):
                 (
                     store.lookup("req-sql", "demo.count").kind,
                     store.lookup("req-sql", "demo.count").outcome_code,
+                    store.lookup("req-sql", "demo.count").ownership,
                 ),
-                ("terminal", "OK"),
+                ("protected", None, "managed"),
             )
+            conn = sqlite3.connect(db)
+            try:
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT phase, outcome_code, ownership "
+                        "FROM tool_requests WHERE request_id = ?",
+                        ("req-sql",),
+                    ).fetchone(),
+                    ("terminal", "OK", "managed"),
+                )
+            finally:
+                conn.close()
             summary = manager.query_task("req-sql", "demo.count", grant)
             self.assertTrue(summary.reclaimed)
             self.assertEqual(summary.status, "terminal_summary")
@@ -641,8 +655,16 @@ class AsyncResourceTests(unittest.TestCase):
                 manager.query_task("req-sql", "demo.count", grant).code,
                 "PERMISSION_DENIED",
             )
+            protected_after_revoke = store.lookup(
+                "req-sql", "demo.count"
+            )
             self.assertEqual(
-                store.lookup("req-sql", "demo.count").outcome_code, "OK"
+                (
+                    protected_after_revoke.kind,
+                    protected_after_revoke.outcome_code,
+                    protected_after_revoke.ownership,
+                ),
+                ("protected", None, "managed"),
             )
             manager.shutdown()
 
@@ -688,11 +710,16 @@ class AsyncResourceTests(unittest.TestCase):
             assert governed_conflict.receipt is not None
             self.assertIsNone(governed_conflict.receipt.result)
             self.assertEqual(governed_again_calls, [])
+            governed_lookup = SqliteStore(db).lookup(
+                "req-sql", "demo.count"
+            )
             self.assertEqual(
-                SqliteStore(db).lookup(
-                    "req-sql", "demo.count"
-                ).outcome_code,
-                "OK",
+                (
+                    governed_lookup.kind,
+                    governed_lookup.outcome_code,
+                    governed_lookup.ownership,
+                ),
+                ("protected", None, "managed"),
             )
             governed_again_manager.shutdown()
 

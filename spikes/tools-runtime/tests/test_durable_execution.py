@@ -293,8 +293,32 @@ class DurableExecutionTests(unittest.TestCase):
         runtime1 = ToolRuntime(store=store1)
         start_plugin(runtime1, make_spec(handler=handler))
         request = ToolRequest("req-write-fail", "demo.count", {"value": 1})
+        finish_calls: list[tuple[str, str, str, str, str | None]] = []
+
+        def fail_finish(
+            request_id: str,
+            tool_id: str,
+            fingerprint: str,
+            outcome_code: str,
+            *,
+            ownership: str | None = None,
+        ) -> None:
+            # Explicit signature plus recorded call proves the runtime reached
+            # the intended store failure point with the new ownership keyword,
+            # rather than a signature TypeError being swallowed as failure.
+            finish_calls.append(
+                (
+                    request_id,
+                    tool_id,
+                    fingerprint,
+                    outcome_code,
+                    ownership,
+                )
+            )
+            raise StoreUnavailableError()
+
         with mock.patch.object(
-            store1, "finish_terminal", side_effect=StoreUnavailableError()
+            store1, "finish_terminal", side_effect=fail_finish
         ):
             failed_write = runtime1.invoke(request, AUTH)
         self.assertEqual(
@@ -302,6 +326,49 @@ class DurableExecutionTests(unittest.TestCase):
             ("unknown", "TERMINAL_WRITE_FAILED", None),
         )
         self.assertEqual(count_lines(count_path), 1)
+        self.assertEqual(len(finish_calls), 1)
+        (
+            finish_request_id,
+            finish_tool_id,
+            finish_fingerprint,
+            finish_outcome,
+            finish_ownership,
+        ) = finish_calls[0]
+        self.assertEqual(
+            (
+                finish_request_id,
+                finish_tool_id,
+                finish_outcome,
+                finish_ownership,
+            ),
+            ("req-write-fail", "demo.count", "OK", "unmanaged"),
+        )
+        self.assertEqual(len(finish_fingerprint), 64)
+        self.assertTrue(
+            all(
+                ch in "0123456789abcdef"
+                for ch in finish_fingerprint
+            )
+        )
+        claimed_row = store1.lookup_invocation("req-write-fail")
+        self.assertIsNotNone(claimed_row)
+        assert claimed_row is not None
+        self.assertEqual(
+            (
+                claimed_row.tool_id,
+                claimed_row.fingerprint,
+                claimed_row.phase,
+                claimed_row.outcome_code,
+                claimed_row.ownership,
+            ),
+            (
+                "demo.count",
+                finish_fingerprint,
+                "claimed",
+                None,
+                "unmanaged",
+            ),
+        )
 
         query1 = runtime1.query_receipt("req-write-fail", "demo.count", AUTH)
         self.assertEqual((query1.state, query1.code), ("unknown", "OUTCOME_UNKNOWN"))

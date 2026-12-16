@@ -1127,6 +1127,12 @@ class ToolRuntime:
         except Exception:
             return self._query_storage_error(safe_request_id, safe_tool_id)
 
+        if lookup.kind == "protected":
+            return self._query_not_found(safe_request_id, safe_tool_id)
+        if lookup.kind == "legacy":
+            return self._query_storage_error(
+                safe_request_id, safe_tool_id, "STORE_UNTRUSTED"
+            )
         if lookup.kind == "terminal":
             code = lookup.outcome_code
             status = TERMINAL_OUTCOME_STATUS.get(code) if code else None
@@ -1157,7 +1163,14 @@ class ToolRuntime:
         assert record.store_fingerprint is not None
         try:
             claim = store.claim(
-                record.request_id, record.tool_id, record.store_fingerprint
+                record.request_id,
+                record.tool_id,
+                record.store_fingerprint,
+                ownership=(
+                    "managed"
+                    if record.task_owner_protected
+                    else "unmanaged"
+                ),
             )
         except StoreError as exc:
             receipt = _tool_receipt(
@@ -1208,7 +1221,15 @@ class ToolRuntime:
                         record.worker_exited.set()
                 return receipt
 
-        if record.task_owner_protected:
+        if claim.kind == "protected":
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "REQUEST_CONFLICT"
+            )
+        elif claim.kind == "legacy":
+            receipt = _tool_receipt(
+                record.request_id, record.tool_id, "STORE_UNTRUSTED"
+            )
+        elif record.task_owner_protected:
             receipt = _tool_receipt(
                 record.request_id, record.tool_id, "REQUEST_CONFLICT"
             )
@@ -1336,6 +1357,11 @@ class ToolRuntime:
                         record.tool_id,
                         record.store_fingerprint,
                         receipt.code,
+                        ownership=(
+                            "managed"
+                            if record.task_owner_protected
+                            else "unmanaged"
+                        ),
                     )
                 except StoreError:
                     final_receipt = _tool_receipt(

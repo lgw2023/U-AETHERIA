@@ -528,12 +528,26 @@ class DurableQueryAndStorageTests(unittest.TestCase):
                 "SELECT request_id, tool_id, fingerprint, phase, outcome_code "
                 "FROM tool_requests ORDER BY request_id"
             ).fetchall()
+            ownerships = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT ownership FROM tool_requests ORDER BY request_id"
+                )
+            ]
         finally:
             conn.close()
         self.assertEqual(
             columns,
-            ["request_id", "tool_id", "fingerprint", "phase", "outcome_code"],
+            [
+                "request_id",
+                "tool_id",
+                "fingerprint",
+                "phase",
+                "outcome_code",
+                "ownership",
+            ],
         )
+        self.assertEqual(ownerships, ["unmanaged", "unmanaged"])
         self.assertEqual(len(rows), 2)
         for row in rows:
             self.assertEqual(row[2][0:64], row[2])

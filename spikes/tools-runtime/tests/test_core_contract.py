@@ -2308,6 +2308,9 @@ class CoreContractTests(unittest.TestCase):
             ),
             ("not_found", "REQUEST_NOT_FOUND", None, "none"),
         )
+        # New v2 SQLite rows persist a minimal managed-ownership marker at
+        # atomic claim time; a fresh manager's raw Authorization can no
+        # longer observe the old managed summary/Unknown or tool id.
         raw_after_restart = contract_b.handle(
             self._request(
                 "query_task",
@@ -2327,12 +2330,12 @@ class CoreContractTests(unittest.TestCase):
                 raw_after_restart["result"]["tool_id"],
             ),
             (
-                "terminal",
-                "OK",
+                "not_found",
+                "REQUEST_NOT_FOUND",
                 None,
                 False,
-                "persistent",
-                "core.echo",
+                "none",
+                None,
             ),
         )
         self.assertEqual(restart_counts["phase2"], 0)
