@@ -37,6 +37,9 @@
   var TEST_STATUSES = Object.freeze(['passed', 'failed', 'running', 'skipped']);
   var LOG_LEVELS = Object.freeze(['error', 'warn', 'info', 'debug']);
   var SOURCES = Object.freeze(['synthetic', 'redacted-local']);
+  var DIAGNOSIS_WINDOW_OPTIONS = Object.freeze([5, 10, 15, 30]);
+  var DEFAULT_DIAGNOSIS_WINDOW = 5;
+  var DIAGNOSIS_LOG_SCOPES = Object.freeze(['filtered', 'task', 'global']);
   var TIMEZONE_RE = /^[A-Za-z0-9_+\-/]{1,64}$/;
   var ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
   var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]+$/;
@@ -467,10 +470,11 @@
       checkKeys(rawSample, SAMPLE_KEYS, samplePath, collector);
       var atOk = checkIsoTime(rawSample.at, samplePath + '.at', collector);
       if (atOk) {
-        if (hasOwn(seenTimes, rawSample.at)) {
+        var atKey = String(Date.parse(rawSample.at));
+        if (hasOwn(seenTimes, atKey)) {
           collector.add(samplePath + '.at', '资源采样时间戳重复："' + truncate(rawSample.at, 32) + '"。');
         } else {
-          seenTimes[rawSample.at] = true;
+          seenTimes[atKey] = true;
         }
       }
       var cpuOk = checkNumber(rawSample.cpuPct, samplePath + '.cpuPct', 0, 100, collector);
@@ -699,6 +703,9 @@
   }
 
   function getVisibleLogs(dataset, filters, selectedTaskId, scope) {
+    if (scope === 'global') {
+      return dataset.logs.slice().sort(compareLogs);
+    }
     var visible = filterTasks(dataset, filters);
     var allowed = {};
     var i;
@@ -758,6 +765,227 @@
     }
     if (!log || log.taskId !== taskId) return null;
     return { task: task, test: test, failure: failure, log: log };
+  }
+
+  function findFailureByLog(dataset, logId) {
+    var i;
+    var j;
+    for (i = 0; i < dataset.tasks.length; i += 1) {
+      var task = dataset.tasks[i];
+      for (j = 0; j < task.failures.length; j += 1) {
+        var failure = task.failures[j];
+        if (failure.logId !== logId) continue;
+        var test = null;
+        for (var k = 0; k < task.tests.length; k += 1) {
+          if (task.tests[k].id === failure.testId) {
+            test = task.tests[k];
+            break;
+          }
+        }
+        var log = null;
+        for (var l = 0; l < dataset.logs.length; l += 1) {
+          if (dataset.logs[l].id === logId) {
+            log = dataset.logs[l];
+            break;
+          }
+        }
+        if (test && log && log.taskId === task.id) {
+          return { task: task, test: test, failure: failure, log: log };
+        }
+      }
+    }
+    return null;
+  }
+
+  function parseTimeMs(iso) {
+    if (typeof iso !== 'string') return NaN;
+    var ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : NaN;
+  }
+
+  function normalizeDiagnosisWindow(minutes) {
+    return includes(DIAGNOSIS_WINDOW_OPTIONS, minutes) ? minutes : DEFAULT_DIAGNOSIS_WINDOW;
+  }
+
+  function buildTimeWindow(anchorAt, windowMinutes) {
+    var anchorMs = parseTimeMs(anchorAt);
+    if (!Number.isFinite(anchorMs)) return null;
+    var minutes = typeof windowMinutes === 'number' && Number.isFinite(windowMinutes) && windowMinutes > 0
+      ? windowMinutes
+      : DEFAULT_DIAGNOSIS_WINDOW;
+    var halfMs = minutes * 60000;
+    return {
+      anchorAt: anchorAt,
+      anchorMs: anchorMs,
+      minutes: minutes,
+      startMs: anchorMs - halfMs,
+      endMs: anchorMs + halfMs
+    };
+  }
+
+  function sortSamplesByTime(samples) {
+    return samples.map(function (sample, index) {
+      return { sample: sample, index: index, ms: parseTimeMs(sample.at) };
+    }).sort(function (a, b) {
+      if (a.ms !== b.ms) return a.ms - b.ms;
+      return a.index - b.index;
+    }).map(function (entry) {
+      return entry.sample;
+    });
+  }
+
+  function findResourcePeak(samples, metric) {
+    if (!Array.isArray(samples) || samples.length === 0) return null;
+    var field = metric === 'cpu' ? 'cpuPct' : (metric === 'memory' ? 'memoryMB' : null);
+    if (!field) return null;
+    var sorted = sortSamplesByTime(samples);
+    var best = sorted[0];
+    for (var i = 1; i < sorted.length; i += 1) {
+      if (sorted[i][field] > best[field]) best = sorted[i];
+    }
+    return {
+      index: samples.indexOf(best),
+      sample: best,
+      value: best[field]
+    };
+  }
+
+  function selectSamplesInWindow(samples, window) {
+    if (!window || !Array.isArray(samples)) return [];
+    return sortSamplesByTime(samples).filter(function (sample) {
+      var ms = parseTimeMs(sample.at);
+      return Number.isFinite(ms) && ms >= window.startMs && ms <= window.endMs;
+    });
+  }
+
+  function findNearestSample(samples, anchorMs) {
+    if (!Array.isArray(samples) || samples.length === 0 || !Number.isFinite(anchorMs)) return null;
+    var sorted = sortSamplesByTime(samples);
+    var best = null;
+    for (var i = 0; i < sorted.length; i += 1) {
+      var ms = parseTimeMs(sorted[i].at);
+      if (!Number.isFinite(ms)) continue;
+      var deltaMs = ms - anchorMs;
+      if (!best || Math.abs(deltaMs) < Math.abs(best.deltaMs)) {
+        best = { sample: sorted[i], ms: ms, deltaMs: deltaMs };
+      }
+    }
+    return best;
+  }
+
+  function getDiagnosisResources(dataset, diagnosis) {
+    var samples = dataset.resources.samples;
+    var mode = diagnosis && diagnosis.mode === 'window' ? 'window' : 'full';
+    if (mode === 'full') {
+      var allSamples = sortSamplesByTime(samples);
+      return {
+        mode: 'full',
+        window: null,
+        anchorMs: null,
+        samples: allSamples,
+        summary: summarizeResources(allSamples),
+        nearest: null
+      };
+    }
+    var window = buildTimeWindow(diagnosis.anchorAt, diagnosis.windowMinutes);
+    if (!window) {
+      return {
+        mode: 'window',
+        window: null,
+        anchorMs: null,
+        samples: [],
+        summary: null,
+        nearest: null
+      };
+    }
+    var selected = selectSamplesInWindow(samples, window);
+    return {
+      mode: 'window',
+      window: window,
+      anchorMs: window.anchorMs,
+      samples: selected,
+      summary: summarizeResources(selected),
+      nearest: findNearestSample(samples, window.anchorMs)
+    };
+  }
+
+  function countLogsByLevel(logs) {
+    var counts = { error: 0, warn: 0, info: 0, debug: 0 };
+    for (var i = 0; i < logs.length; i += 1) {
+      if (hasOwn(counts, logs[i].level)) counts[logs[i].level] += 1;
+    }
+    return counts;
+  }
+
+  function getDiagnosisLogs(dataset, filters, selectedTaskId, diagnosis) {
+    var d = diagnosis || {};
+    var requestedScope = includes(DIAGNOSIS_LOG_SCOPES, d.logScope) ? d.logScope : 'filtered';
+    var sortedLogs = dataset.logs.slice().sort(compareLogs);
+    var scopeLogs;
+    var i;
+    if (requestedScope === 'global') {
+      scopeLogs = sortedLogs;
+    } else if (requestedScope === 'task') {
+      scopeLogs = selectedTaskId ? sortedLogs.filter(function (entry) {
+        return entry.taskId === selectedTaskId;
+      }) : [];
+    } else {
+      var visible = filterTasks(dataset, filters);
+      var allowed = {};
+      for (i = 0; i < visible.length; i += 1) allowed[visible[i].id] = true;
+      scopeLogs = sortedLogs.filter(function (entry) {
+        return hasOwn(allowed, entry.taskId);
+      });
+    }
+
+    var mode = d.mode === 'window' ? 'window' : 'full';
+    var window = null;
+    var timeScoped = scopeLogs;
+    if (mode === 'window') {
+      window = buildTimeWindow(d.anchorAt, d.windowMinutes);
+      if (!window) {
+        timeScoped = [];
+      } else {
+        timeScoped = scopeLogs.filter(function (entry) {
+          var ms = parseTimeMs(entry.at);
+          return Number.isFinite(ms) && ms >= window.startMs && ms <= window.endMs;
+        });
+      }
+    }
+
+    var level = d.logLevel === 'all' || includes(LOG_LEVELS, d.logLevel) ? d.logLevel : 'all';
+    var query = typeof d.query === 'string' ? d.query.trim().slice(0, 80) : '';
+    var queryLower = query.toLowerCase();
+    var taskTitleById = {};
+    for (i = 0; i < dataset.tasks.length; i += 1) taskTitleById[dataset.tasks[i].id] = dataset.tasks[i].title;
+    var filtered = timeScoped.filter(function (entry) {
+      if (level !== 'all' && entry.level !== level) return false;
+      if (!queryLower) return true;
+      var haystack = [
+        entry.id,
+        entry.taskId,
+        entry.testId || '',
+        entry.level,
+        entry.message,
+        entry.location || '',
+        taskTitleById[entry.taskId] || ''
+      ].join('\n').toLowerCase();
+      return haystack.indexOf(queryLower) !== -1;
+    });
+
+    return {
+      mode: mode,
+      window: window,
+      scope: requestedScope,
+      logs: filtered,
+      timeScopedCount: timeScoped.length,
+      totalInScope: scopeLogs.length,
+      levelCounts: countLogsByLevel(timeScoped),
+      filteredLevelCounts: countLogsByLevel(filtered),
+      level: level,
+      query: query,
+      timeScopedAll: timeScoped
+    };
   }
 
   function summarizeDataset(dataset) {
@@ -846,6 +1074,7 @@
         day: '2-digit',
         hour: '2-digit',
         minute: '2-digit',
+        second: '2-digit',
         hourCycle: 'h23'
       }).formatToParts(date);
       var map = {};
@@ -864,10 +1093,45 @@
     return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
   }
 
+  function formatDateTimeSeconds(iso, timeZone) {
+    var parts = zonedParts(iso, timeZone);
+    if (!parts) return typeof iso === 'string' ? iso : '—';
+    return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute + ':' + parts.second;
+  }
+
   function formatTimeShort(iso, timeZone) {
     var parts = zonedParts(iso, timeZone);
     if (!parts) return typeof iso === 'string' ? iso : '—';
     return parts.hour + ':' + parts.minute;
+  }
+
+  function formatTimeSeconds(iso, timeZone) {
+    var parts = zonedParts(iso, timeZone);
+    if (!parts) return typeof iso === 'string' ? iso : '—';
+    return parts.hour + ':' + parts.minute + ':' + parts.second;
+  }
+
+  function formatRelativeTime(deltaMs) {
+    if (typeof deltaMs !== 'number' || !Number.isFinite(deltaMs)) return '—';
+    if (deltaMs === 0) return '同刻';
+    var direction = deltaMs < 0 ? '早 ' : '晚 ';
+    var abs = Math.abs(deltaMs);
+    if (abs < 1000) return direction + abs + ' 毫秒';
+    var totalSeconds = Math.round(abs / 1000);
+    if (totalSeconds < 60) return direction + totalSeconds + ' 秒';
+    var totalMinutes = Math.floor(totalSeconds / 60);
+    var seconds = totalSeconds % 60;
+    if (totalMinutes < 60) {
+      return direction + totalMinutes + ' 分' + (seconds ? ' ' + seconds + ' 秒' : '');
+    }
+    var hours = Math.floor(totalMinutes / 60);
+    var minutes = totalMinutes % 60;
+    if (hours < 24) {
+      return direction + hours + ' 小时' + (minutes ? ' ' + minutes + ' 分' : '');
+    }
+    var days = Math.floor(hours / 24);
+    var remainingHours = hours % 24;
+    return direction + days + ' 天' + (remainingHours ? ' ' + remainingHours + ' 小时' : '');
   }
 
   function formatDuration(ms, status) {
@@ -888,6 +1152,9 @@
     TEST_STATUSES: TEST_STATUSES,
     LOG_LEVELS: LOG_LEVELS,
     SOURCES: SOURCES,
+    DIAGNOSIS_WINDOW_OPTIONS: DIAGNOSIS_WINDOW_OPTIONS,
+    DEFAULT_DIAGNOSIS_WINDOW: DEFAULT_DIAGNOSIS_WINDOW,
+    DIAGNOSIS_LOG_SCOPES: DIAGNOSIS_LOG_SCOPES,
     normalizeLine: normalizeLine,
     isAliasLine: isAliasLine,
     validateDataset: validateDataset,
@@ -899,11 +1166,23 @@
     reconcileSelection: reconcileSelection,
     getVisibleLogs: getVisibleLogs,
     locateFailure: locateFailure,
+    findFailureByLog: findFailureByLog,
+    parseTimeMs: parseTimeMs,
+    normalizeDiagnosisWindow: normalizeDiagnosisWindow,
+    buildTimeWindow: buildTimeWindow,
+    findResourcePeak: findResourcePeak,
+    selectSamplesInWindow: selectSamplesInWindow,
+    findNearestSample: findNearestSample,
+    getDiagnosisResources: getDiagnosisResources,
+    getDiagnosisLogs: getDiagnosisLogs,
     summarizeDataset: summarizeDataset,
     summarizeResources: summarizeResources,
     formatNumber: formatNumber,
     formatDateTime: formatDateTime,
+    formatDateTimeSeconds: formatDateTimeSeconds,
     formatTimeShort: formatTimeShort,
+    formatTimeSeconds: formatTimeSeconds,
+    formatRelativeTime: formatRelativeTime,
     formatDuration: formatDuration
   };
 

@@ -1,0 +1,160 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "W02 联合诊断合成场景",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T07:10:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "合成诊断场景：CPU 与内存峰值分离，峰值附近含警告与错误，全部为合成数据。"
+  },
+  "tasks": [
+    {
+      "id": "A-E-D1",
+      "line": "E",
+      "title": "回声队列恢复回归（诊断样例）",
+      "status": "failed",
+      "updatedAt": "2026-12-16T06:42:10Z",
+      "summary": "队列恢复后合成回声顺序与基线不一致，已关联错误日志与资源窗口。",
+      "tags": ["诊断", "回声"],
+      "tests": [
+        {
+          "id": "T-D1-01",
+          "name": "恢复后顺序校验",
+          "status": "failed",
+          "durationMs": 420,
+          "summary": "第 3 帧回声顺序与合成基线不一致。"
+        }
+      ],
+      "failures": [
+        {
+          "id": "F-D1-01",
+          "testId": "T-D1-01",
+          "logId": "L-D-ERR",
+          "location": "src/emotion/echo_queue.ts:77:12",
+          "reason": "恢复后第 3 帧回声顺序错位（合成诊断样例）。"
+        }
+      ]
+    },
+    {
+      "id": "A-M-D2",
+      "line": "M",
+      "title": "记忆索引重建观察（诊断样例）",
+      "status": "running",
+      "updatedAt": "2026-12-16T06:43:00Z",
+      "summary": "合成记忆索引重建中，扩容与调度队列出现警告日志。",
+      "tags": ["诊断", "索引"],
+      "tests": [
+        {
+          "id": "T-D2-01",
+          "name": "索引分片读取",
+          "status": "passed",
+          "durationMs": 180,
+          "summary": "合成索引分片可读取。"
+        },
+        {
+          "id": "T-D2-02",
+          "name": "重建回放",
+          "status": "running",
+          "durationMs": 0,
+          "summary": "正在回放合成索引片段。"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "R-D3",
+      "line": "R",
+      "title": "渲染缓存预热巡检（诊断样例）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T06:52:00Z",
+      "summary": "合成材质预览缓存预热完成，无失败测试。",
+      "tags": ["诊断", "缓存"],
+      "tests": [
+        {
+          "id": "T-D3-01",
+          "name": "缓存预热",
+          "status": "passed",
+          "durationMs": 96,
+          "summary": "合成缓存预热成功。"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-D-WARN-MEM",
+      "taskId": "A-M-D2",
+      "testId": "T-D2-02",
+      "at": "2026-12-16T06:35:40Z",
+      "level": "warn",
+      "message": "内存池扩容完成，缓存暂存偏高。",
+      "location": "tests/memory/index.spec.ts:41:3"
+    },
+    {
+      "id": "L-D-INFO-R",
+      "taskId": "R-D3",
+      "testId": "T-D3-01",
+      "at": "2026-12-16T06:38:00Z",
+      "level": "info",
+      "message": "开始预热合成材质缓存。",
+      "location": "tests/material/warm.spec.ts:12:5"
+    },
+    {
+      "id": "L-D-ERR",
+      "taskId": "A-E-D1",
+      "testId": "T-D1-01",
+      "at": "2026-12-16T06:40:45Z",
+      "level": "error",
+      "message": "回声队列恢复失败：顺序校验不一致。",
+      "location": "src/emotion/echo_queue.ts:77:12"
+    },
+    {
+      "id": "L-D-DBG",
+      "taskId": "A-E-D1",
+      "testId": null,
+      "at": "2026-12-16T06:41:00Z",
+      "level": "debug",
+      "message": "记录失败时刻的合成调度队列快照。",
+      "location": null
+    },
+    {
+      "id": "L-D-WARN-CPU",
+      "taskId": "A-M-D2",
+      "testId": null,
+      "at": "2026-12-16T06:41:20Z",
+      "level": "warn",
+      "message": "调度队列积压 12 项，重试延迟上升。",
+      "location": "tests/memory/index.spec.ts:58:5"
+    },
+    {
+      "id": "L-D-INFO-AFTER",
+      "taskId": "R-D3",
+      "testId": null,
+      "at": "2026-12-16T06:42:30Z",
+      "level": "info",
+      "message": "缓存预热完成，合成命中率 100%。",
+      "location": "tests/material/warm.spec.ts:44:3"
+    },
+    {
+      "id": "L-D-INFO-LAST",
+      "taskId": "R-D3",
+      "testId": null,
+      "at": "2026-12-16T06:52:00Z",
+      "level": "info",
+      "message": "巡检任务结束。",
+      "location": null
+    }
+  ],
+  "resources": {
+    "samples": [
+      { "at": "2026-12-16T06:30:00Z", "cpuPct": 42.0, "memoryMB": 1600 },
+      { "at": "2026-12-16T06:36:00Z", "cpuPct": 55.0, "memoryMB": 2480 },
+      { "at": "2026-12-16T06:40:00Z", "cpuPct": 78.0, "memoryMB": 2150 },
+      { "at": "2026-12-16T06:41:00Z", "cpuPct": 91.0, "memoryMB": 2240 },
+      { "at": "2026-12-16T06:46:00Z", "cpuPct": 62.0, "memoryMB": 1980 },
+      { "at": "2026-12-16T06:51:00Z", "cpuPct": 48.0, "memoryMB": 1850 },
+      { "at": "2026-12-16T07:06:00Z", "cpuPct": 39.0, "memoryMB": 1760 }
+    ]
+  }
+}

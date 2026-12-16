@@ -24,6 +24,8 @@ function loadRuntime() {
 const { core, embeddedSample } = loadRuntime();
 const sampleJson = JSON.parse(read('data/sample.json'));
 const redactedSample = JSON.parse(read('samples/redacted-receipt-sample.json'));
+const diagnosisScenario = JSON.parse(read('samples/diagnosis-scenario.json'));
+const timeEdgesFixture = JSON.parse(read('tests/fixtures/time-edges.json'));
 const injectionFixture = JSON.parse(read('tests/fixtures/injection.json'));
 
 function clone(value) {
@@ -439,8 +441,375 @@ test('静态审计：CSS 与数据文件不引入远端资源或外部链接', (
   assert.equal(/@import\b/i.test(css), false);
   assert.equal(/\burl\s*\(/i.test(css), false);
   assert.equal(/https?:\/\//i.test(css), false);
-  for (const rel of ['data/sample.js', 'data/sample.json', 'samples/redacted-receipt-sample.json']) {
+  for (const rel of ['data/sample.js', 'data/sample.json', 'samples/redacted-receipt-sample.json', 'samples/diagnosis-scenario.json', 'tests/fixtures/time-edges.json']) {
     const source = read(rel);
     assert.equal(/https?:\/\//i.test(source), false, `${rel} 不应包含外部 URL`);
   }
+});
+
+test('W02 时间工具：跨时区按绝对时刻比较，相对时间带方向与单位', () => {
+  assert.equal(core.parseTimeMs('2026-12-16T15:00:00+08:00'), core.parseTimeMs('2026-12-16T07:00:00Z'));
+  assert.equal(core.parseTimeMs('not-a-time'), NaN);
+  assert.equal(core.formatDateTimeSeconds('2026-12-16T06:50:00Z', 'Asia/Shanghai'), '2026-12-16 14:50:00');
+  assert.equal(core.formatTimeSeconds('2026-12-16T06:50:00Z', 'Asia/Shanghai'), '14:50:00');
+  assert.equal(core.formatDateTimeSeconds('2026-12-16T15:00:00+08:00', 'Asia/Shanghai'), '2026-12-16 15:00:00');
+  assert.equal(core.formatRelativeTime(0), '同刻');
+  assert.equal(core.formatRelativeTime(-115000), '早 1 分 55 秒');
+  assert.equal(core.formatRelativeTime(185000), '晚 3 分 5 秒');
+  assert.equal(core.formatRelativeTime(-6000000), '早 1 小时 40 分');
+  assert.equal(core.formatRelativeTime(90000), '晚 1 分 30 秒');
+  assert.equal(core.formatRelativeTime(90000000), '晚 1 天 1 小时');
+  assert.equal(core.normalizeDiagnosisWindow(10), 10);
+  assert.equal(core.normalizeDiagnosisWindow(7), 5);
+  assert.equal(core.normalizeDiagnosisWindow('10'), 5);
+  const window = core.buildTimeWindow('2026-12-16T07:00:00Z', 10);
+  assert.equal(window.startMs, core.parseTimeMs('2026-12-16T06:50:00Z'));
+  assert.equal(window.endMs, core.parseTimeMs('2026-12-16T07:10:00Z'));
+  assert.equal(core.buildTimeWindow('bad', 10), null);
+});
+
+test('W02 峰值识别：按时间顺序取最大值，并列保留最早，空数据返回 null', () => {
+  const dataset = validDataset();
+  const cpuPeak = core.findResourcePeak(dataset.resources.samples, 'cpu');
+  assert.equal(cpuPeak.value, 82.3);
+  assert.equal(cpuPeak.sample.at, '2026-12-16T06:40:00Z');
+  assert.equal(cpuPeak.index, 9);
+  const memoryPeak = core.findResourcePeak(dataset.resources.samples, 'memory');
+  assert.equal(memoryPeak.value, 2320);
+  assert.equal(memoryPeak.sample.at, '2026-12-16T06:40:00Z');
+  assert.equal(core.findResourcePeak([], 'cpu'), null);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'disk'), null);
+  const tied = [
+    { at: '2026-12-16T00:10:00Z', cpuPct: 40, memoryMB: 100 },
+    { at: '2026-12-16T00:00:00Z', cpuPct: 55, memoryMB: 100 },
+    { at: '2026-12-16T00:05:00Z', cpuPct: 55, memoryMB: 200 }
+  ];
+  assert.equal(core.findResourcePeak(tied, 'cpu').sample.at, '2026-12-16T00:00:00Z');
+  assert.equal(core.findResourcePeak(tied, 'memory').sample.at, '2026-12-16T00:05:00Z');
+});
+
+test('W02 样例：诊断场景峰值分离且失败日志在峰值附近', () => {
+  const result = core.validateDataset(clone(diagnosisScenario));
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const dataset = result.dataset;
+  assert.equal(dataset.tasks.length, 3);
+  assert.equal(dataset.logs.length, 7);
+  assert.equal(dataset.resources.samples.length, 7);
+  const stats = core.summarizeDataset(dataset);
+  assert.equal(stats.tasksByLine.A, 2);
+  assert.equal(stats.tasksByLine.R, 1);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'cpu').value, 91);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'cpu').sample.at, '2026-12-16T06:41:00Z');
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'memory').value, 2480);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'memory').sample.at, '2026-12-16T06:36:00Z');
+
+  const cpuWindow = core.getDiagnosisResources(dataset, {
+    mode: 'window',
+    anchorAt: '2026-12-16T06:41:00Z',
+    windowMinutes: 5
+  });
+  assert.equal(cpuWindow.samples.length, 4);
+  assert.equal(cpuWindow.samples.map((item) => item.at).join(','), [
+    '2026-12-16T06:36:00Z',
+    '2026-12-16T06:40:00Z',
+    '2026-12-16T06:41:00Z',
+    '2026-12-16T06:46:00Z'
+  ].join(','));
+  const cpuLogs = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-D1', {
+    mode: 'window',
+    anchorAt: '2026-12-16T06:41:00Z',
+    windowMinutes: 5,
+    logScope: 'filtered',
+    logLevel: 'all',
+    query: ''
+  });
+  assert.equal(cpuLogs.timeScopedCount, 5);
+  assert.deepEqual(plain(cpuLogs.levelCounts), { error: 1, warn: 1, info: 2, debug: 1 });
+  assert.deepEqual(plain(cpuLogs.logs.map((entry) => entry.id)), ['L-D-INFO-R', 'L-D-ERR', 'L-D-DBG', 'L-D-WARN-CPU', 'L-D-INFO-AFTER']);
+});
+
+test('W02 失败前后资源：窗口样本、时间差与无样本时最近样本', () => {
+  const dataset = validDataset();
+  const failureLog = core.locateFailure(dataset, 'A-E-01', 'F-AE-01').log;
+  assert.equal(failureLog.at, '2026-12-16T06:41:55Z');
+
+  const five = core.getDiagnosisResources(dataset, {
+    mode: 'window',
+    anchorAt: failureLog.at,
+    windowMinutes: 5
+  });
+  assert.equal(five.mode, 'window');
+  assert.equal(five.samples.length, 2);
+  assert.deepEqual(plain(five.samples.map((item) => item.at)), ['2026-12-16T06:40:00Z', '2026-12-16T06:45:00Z']);
+  assert.equal(five.nearest.sample.at, '2026-12-16T06:40:00Z');
+  assert.equal(five.nearest.deltaMs, -115000);
+  assert.equal(core.formatRelativeTime(five.samples[0].at ? core.parseTimeMs(five.samples[0].at) - five.window.anchorMs : 0), '早 1 分 55 秒');
+  assert.equal(core.formatRelativeTime(core.parseTimeMs(five.samples[1].at) - five.window.anchorMs), '晚 3 分 5 秒');
+  assert.equal(five.summary.count, 2);
+  assert.equal(five.summary.cpu.min, 61.3);
+  assert.equal(five.summary.cpu.max, 82.3);
+  assert.equal(five.summary.memory.min, 2188);
+  assert.equal(five.summary.memory.max, 2320);
+
+  const ten = core.getDiagnosisResources(dataset, {
+    mode: 'window',
+    anchorAt: failureLog.at,
+    windowMinutes: 10
+  });
+  assert.equal(ten.samples.length, 4);
+  assert.deepEqual(plain(ten.samples.map((item) => item.at)), [
+    '2026-12-16T06:35:00Z',
+    '2026-12-16T06:40:00Z',
+    '2026-12-16T06:45:00Z',
+    '2026-12-16T06:50:00Z'
+  ]);
+
+  const full = core.getDiagnosisResources(dataset, { mode: 'full' });
+  assert.equal(full.samples.length, 12);
+  assert.equal(full.window, null);
+  assert.equal(full.summary.count, 12);
+
+  const far = core.getDiagnosisResources(dataset, {
+    mode: 'window',
+    anchorAt: '2026-12-16T05:00:00Z',
+    windowMinutes: 5
+  });
+  assert.equal(far.samples.length, 0);
+  assert.equal(far.summary, null);
+  assert.equal(far.nearest.sample.at, '2026-12-16T05:55:00Z');
+  assert.equal(core.formatRelativeTime(far.nearest.deltaMs), '晚 55 分');
+
+  const emptyDataset = core.validateDataset({
+    schemaVersion: '1.0',
+    meta: clone(sampleJson.meta),
+    tasks: [],
+    logs: [],
+    resources: { samples: [] }
+  }).dataset;
+  const emptyRes = core.getDiagnosisResources(emptyDataset, {
+    mode: 'window',
+    anchorAt: '2026-12-16T06:40:00Z',
+    windowMinutes: 5
+  });
+  assert.equal(emptyRes.samples.length, 0);
+  assert.equal(emptyRes.nearest, null);
+  assert.equal(core.getDiagnosisResources(emptyDataset, { mode: 'full' }).summary, null);
+});
+
+test('W02 联合日志：范围、级别、文本、全时段与清除条件语义', () => {
+  const dataset = validDataset();
+  const diagnosis = {
+    mode: 'window',
+    anchorAt: '2026-12-16T06:41:55Z',
+    windowMinutes: 5,
+    logScope: 'filtered',
+    logLevel: 'all',
+    query: ''
+  };
+  const filtered = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', diagnosis);
+  assert.equal(filtered.timeScopedCount, 11);
+  assert.deepEqual(plain(filtered.levelCounts), { error: 2, warn: 2, info: 6, debug: 1 });
+  assert.equal(filtered.logs.length, 11);
+  assert.deepEqual(plain(filtered.logs.map((entry) => entry.at)), [
+    '2026-12-16T06:37:10Z',
+    '2026-12-16T06:38:00Z',
+    '2026-12-16T06:40:10Z',
+    '2026-12-16T06:41:02Z',
+    '2026-12-16T06:41:55Z',
+    '2026-12-16T06:42:00Z',
+    '2026-12-16T06:43:12Z',
+    '2026-12-16T06:44:40Z',
+    '2026-12-16T06:45:10Z',
+    '2026-12-16T06:45:48Z',
+    '2026-12-16T06:46:00Z'
+  ]);
+
+  const taskScope = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', Object.assign({}, diagnosis, { logScope: 'task' }));
+  assert.deepEqual(plain(taskScope.logs.map((entry) => entry.id)), ['L-AE-01', 'L-AE-02', 'L-AE-03', 'L-AE-04']);
+  const emptyTaskScope = core.getDiagnosisLogs(dataset, core.defaultFilters(), null, Object.assign({}, diagnosis, { logScope: 'task' }));
+  assert.equal(emptyTaskScope.logs.length, 0);
+
+  const rFilter = { line: 'R', status: 'failed', query: '' };
+  const rFiltered = core.getDiagnosisLogs(dataset, rFilter, 'R-06', diagnosis);
+  assert.deepEqual(plain(rFiltered.logs.map((entry) => entry.id)), ['L-R06-01', 'L-R06-02', 'L-R06-03']);
+  const rGlobal = core.getDiagnosisLogs(dataset, rFilter, 'R-06', Object.assign({}, diagnosis, { logScope: 'global' }));
+  assert.equal(rGlobal.timeScopedCount, 11);
+
+  const hFilter = { line: 'H', status: 'all', query: '' };
+  const hFiltered = core.getDiagnosisLogs(dataset, hFilter, 'H-08', diagnosis);
+  assert.equal(hFiltered.timeScopedCount, 0);
+  const hGlobal = core.getDiagnosisLogs(dataset, hFilter, 'H-08', Object.assign({}, diagnosis, { logScope: 'global' }));
+  assert.equal(hGlobal.timeScopedCount, 11);
+
+  const levelError = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', Object.assign({}, diagnosis, { logLevel: 'error' }));
+  assert.deepEqual(plain(levelError.logs.map((entry) => entry.id)), ['L-AE-03', 'L-R06-02']);
+  assert.equal(levelError.timeScopedCount, 11);
+  assert.deepEqual(plain(levelError.levelCounts), { error: 2, warn: 2, info: 6, debug: 1 });
+  assert.equal(levelError.filteredLevelCounts.error, 2);
+
+  const queryOnly = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', Object.assign({}, diagnosis, { query: '肩部' }));
+  assert.deepEqual(plain(queryOnly.logs.map((entry) => entry.id)), ['L-R06-02']);
+  const levelAndQuery = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', Object.assign({}, diagnosis, { logLevel: 'warn', query: '非零' }));
+  assert.deepEqual(plain(levelAndQuery.logs.map((entry) => entry.id)), ['L-AE-04']);
+  const queryTaskTitle = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', Object.assign({}, diagnosis, { query: '回声' }));
+  assert.equal(queryTaskTitle.logs.every((entry) => entry.taskId === 'A-E-01'), true);
+  assert.equal(queryTaskTitle.logs.length, 4);
+  const noMatch = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', Object.assign({}, diagnosis, { query: '完全不存在' }));
+  assert.equal(noMatch.logs.length, 0);
+  assert.equal(noMatch.timeScopedCount, 11);
+
+  const full = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', {
+    mode: 'full',
+    logScope: 'filtered',
+    logLevel: 'all',
+    query: ''
+  });
+  assert.equal(full.timeScopedCount, 19);
+  assert.equal(full.logs.length, 19);
+  const fullErrors = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', {
+    mode: 'full',
+    logScope: 'global',
+    logLevel: 'error',
+    query: ''
+  });
+  assert.deepEqual(plain(fullErrors.logs.map((entry) => entry.id)), ['L-AE-03', 'L-R06-02']);
+  assert.equal(fullErrors.timeScopedCount, 19);
+
+  const invalidAnchor = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-01', {
+    mode: 'window',
+    anchorAt: 'bad',
+    windowMinutes: 5,
+    logScope: 'filtered',
+    logLevel: 'all',
+    query: ''
+  });
+  assert.equal(invalidAnchor.logs.length, 0);
+  assert.equal(invalidAnchor.window, null);
+});
+
+test('W02 时间边界夹具：乱序排序、不等间距、同刻、跨时区与窗口边界', () => {
+  const result = core.validateDataset(clone(timeEdgesFixture));
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const dataset = result.dataset;
+  assert.deepEqual(plain(dataset.resources.samples.map((item) => item.at)), [
+    '2026-12-16T06:40:00Z',
+    '2026-12-16T07:00:00Z',
+    '2026-12-16T15:10:00+08:00',
+    '2026-12-16T15:25:00+08:00',
+    '2026-12-16T07:55:00Z'
+  ]);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'cpu').value, 92);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'cpu').index, 2);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'memory').value, 2100);
+  assert.equal(core.findResourcePeak(dataset.resources.samples, 'memory').index, 0);
+
+  const located = core.findFailureByLog(dataset, 'L-T1-ERR');
+  assert.ok(located);
+  assert.equal(located.task.id, 'A-E-T1');
+  assert.equal(located.failure.id, 'F-T1-01');
+  assert.equal(core.findFailureByLog(dataset, 'L-T2-INFO'), null);
+
+  const windowDiagnosis = {
+    mode: 'window',
+    anchorAt: located.log.at,
+    windowMinutes: 10,
+    logScope: 'global',
+    logLevel: 'all',
+    query: ''
+  };
+  const resources = core.getDiagnosisResources(dataset, windowDiagnosis);
+  assert.deepEqual(plain(resources.samples.map((item) => item.at)), ['2026-12-16T07:00:00Z', '2026-12-16T15:10:00+08:00']);
+  assert.equal(resources.window.anchorMs, core.parseTimeMs('2026-12-16T07:00:00Z'));
+  assert.equal(core.parseTimeMs(resources.samples[0].at) - resources.window.anchorMs, 0);
+  assert.equal(core.formatRelativeTime(core.parseTimeMs(resources.samples[0].at) - resources.window.anchorMs), '同刻');
+  assert.equal(core.formatRelativeTime(core.parseTimeMs(resources.samples[1].at) - resources.window.anchorMs), '晚 10 分');
+  assert.equal(resources.nearest.deltaMs, 0);
+
+  const logs = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'A-E-T1', windowDiagnosis);
+  assert.deepEqual(plain(logs.logs.map((entry) => entry.id)), ['L-T1-ERR', 'L-T1-WARN', 'L-T2-INFO']);
+  assert.equal(logs.timeScopedCount, 3);
+  assert.deepEqual(plain(logs.levelCounts), { error: 1, warn: 1, info: 1, debug: 0 });
+  assert.equal(logs.logs[0].at, '2026-12-16T15:00:00+08:00');
+  assert.equal(logs.logs[1].at, '2026-12-16T07:00:00Z');
+  assert.equal(core.formatTimeSeconds(logs.logs[0].at, 'Asia/Shanghai'), '15:00:00');
+  assert.equal(core.formatRelativeTime(core.parseTimeMs(logs.logs[2].at) - logs.window.anchorMs), '晚 10 分');
+
+  const farLogs = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'R-T2', {
+    mode: 'window',
+    anchorAt: '2026-12-16T05:00:00Z',
+    windowMinutes: 5,
+    logScope: 'global',
+    logLevel: 'all',
+    query: ''
+  });
+  assert.deepEqual(plain(farLogs.logs.map((entry) => entry.id)), ['L-T2-FAR']);
+  const farResources = core.getDiagnosisResources(dataset, {
+    mode: 'window',
+    anchorAt: '2026-12-16T05:00:00Z',
+    windowMinutes: 5
+  });
+  assert.equal(farResources.samples.length, 0);
+  assert.equal(farResources.nearest.sample.at, '2026-12-16T06:40:00Z');
+  assert.equal(core.formatRelativeTime(farResources.nearest.deltaMs), '晚 1 小时 40 分');
+
+  const quietPeak = core.getDiagnosisResources(dataset, {
+    mode: 'window',
+    anchorAt: '2026-12-16T07:55:00Z',
+    windowMinutes: 5
+  });
+  assert.equal(quietPeak.samples.length, 1);
+  const quietLogs = core.getDiagnosisLogs(dataset, core.defaultFilters(), 'R-T2', {
+    mode: 'window',
+    anchorAt: '2026-12-16T07:55:00Z',
+    windowMinutes: 5,
+    logScope: 'global',
+    logLevel: 'all',
+    query: ''
+  });
+  assert.equal(quietLogs.logs.length, 0);
+  assert.equal(quietLogs.timeScopedCount, 0);
+
+  const dupInstant = clone(timeEdgesFixture);
+  dupInstant.resources.samples.push({
+    at: '2026-12-16T15:00:00+08:00',
+    cpuPct: 12,
+    memoryMB: 800
+  });
+  dupInstant.resources.samples.push({
+    at: '2026-12-16T07:00:00Z',
+    cpuPct: 12,
+    memoryMB: 800
+  });
+  assert.match(errorMessages(core.validateDataset(dupInstant)), /资源采样时间戳重复/);
+});
+
+test('W02 日志范围与失败反查辅助：global 不受筛选影响，failure 可按日志反查', () => {
+  const dataset = validDataset();
+  const rFailed = { line: 'R', status: 'failed', query: '' };
+  assert.equal(core.getVisibleLogs(dataset, rFailed, 'R-06', 'global').length, 19);
+  assert.deepEqual(plain(core.getVisibleLogs(dataset, rFailed, 'R-06', 'all').map((entry) => entry.id)), ['L-R06-01', 'L-R06-02', 'L-R06-03']);
+  assert.deepEqual(plain(core.getVisibleLogs(dataset, rFailed, 'R-06', 'task').map((entry) => entry.id)), ['L-R06-01', 'L-R06-02', 'L-R06-03']);
+  assert.equal(core.getVisibleLogs(dataset, core.defaultFilters(), 'A-E-01', 'unknown').length, 0);
+
+  const ae = core.findFailureByLog(dataset, 'L-AE-03');
+  assert.equal(ae.task.id, 'A-E-01');
+  assert.equal(ae.test.id, 'T-AE-02');
+  assert.equal(ae.failure.id, 'F-AE-01');
+  const r = core.findFailureByLog(dataset, 'L-R06-02');
+  assert.equal(r.task.id, 'R-06');
+  assert.equal(r.failure.id, 'F-R06-01');
+  assert.equal(core.findFailureByLog(dataset, 'L-AE-01'), null);
+  assert.equal(core.findFailureByLog(dataset, 'NO-SUCH-LOG'), null);
+
+  const scenario = core.validateDataset(clone(diagnosisScenario)).dataset;
+  const scenarioFailure = core.findFailureByLog(scenario, 'L-D-ERR');
+  assert.equal(scenarioFailure.failure.id, 'F-D1-01');
+  const failureWindow = core.getDiagnosisResources(scenario, {
+    mode: 'window',
+    anchorAt: scenarioFailure.log.at,
+    windowMinutes: 5
+  });
+  assert.equal(failureWindow.samples.length, 3);
+  assert.equal(failureWindow.nearest.deltaMs, 15000);
+  assert.equal(core.formatRelativeTime(failureWindow.nearest.deltaMs), '晚 15 秒');
 });

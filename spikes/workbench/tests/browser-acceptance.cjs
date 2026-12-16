@@ -206,7 +206,8 @@ async function main() {
       await page.locator('[data-testid="resource-table"] summary').click();
       assert.equal(await page.locator('[data-testid="resource-table"] tbody tr').count(), 12);
       const tableHeaders = await page.locator('[data-testid="resource-table"] thead th').allTextContents();
-      assert.deepEqual(tableHeaders, ['时间', 'CPU 使用率（%）', '内存占用（MB）']);
+      assert.deepEqual(tableHeaders, ['时间', 'CPU 使用率（%）', '内存占用（MB）', '诊断']);
+      assert.equal(await page.locator('[data-testid="resource-table"] tbody [data-action="diagnose-sample"]').count(), 12);
       assert.match(await page.locator('[data-testid="resource-table"] tbody tr').first().textContent(), /38\.4%.*1,482 MB/);
       await page.locator('[data-testid="resource-table"] summary').click();
     });
@@ -293,6 +294,243 @@ async function main() {
       assert.equal(active.logId, 'L-AE-03');
       assert.equal(active.tag, 'LI');
       await screenshot(page, 'desktop-failure-located.png');
+    });
+
+    await check('W02 失败反查资源：失败前后 CPU/内存、时间差、全局资源与日志统计', async () => {
+      await page.locator('#taskDetail .failure-card [data-action="diagnose-failure"]').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      const anchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(anchor, /锚点 2026-12-16 14:41:55/);
+      assert.match(anchor, /来源：失败定位/);
+      assert.match(anchor, /失败测试 T-AE-02「断句切换一致性」→ 日志 L-AE-03/);
+      assert.match(anchor, /窗口 2026-12-16 14:36:55 – 14:46:55（含端点）/);
+      assert.match(anchor, /全局资源命中 2 \/ 12 点/);
+      assert.match(anchor, /锚点最近样本 2026-12-16 14:40:00（早 1 分 55 秒）/);
+      assert.match(anchor, /资源为全局采样，不受任务筛选影响；日志范围：筛选范围/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 2 / 12 点');
+      const sampleRows = await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').allTextContents();
+      assert.equal(sampleRows.length, 2);
+      assert.match(sampleRows[0], /14:40:00.*82\.3%.*2,320 MB.*早 1 分 55 秒/);
+      assert.match(sampleRows[1], /14:45:00.*61\.3%.*2,188 MB.*晚 3 分 5 秒/);
+      const summary = await textOf(page, '#diagnosisSamplesSummary');
+      assert.match(summary, /CPU：区间 61\.3%–82\.3%/);
+      assert.match(summary, /内存：区间 2,188–2,320 MB/);
+      assert.match(summary, /统计基于窗口内采样（全局资源）/);
+      assert.equal(await textOf(page, '#diagnosisLogsMeta'), '筛选范围 · 窗口内 11 条（错误 2 · 警告 2 · 信息 6 · 调试 1）');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 11);
+      const anchorItem = page.locator('#diagnosisLogList .diagnosis-log-item.is-anchor-log');
+      assert.equal(await anchorItem.getAttribute('data-log-id'), 'L-AE-03');
+      assert.match(await anchorItem.textContent(), /锚点日志/);
+      assert.equal(await page.locator('#logList .log-entry[data-log-id="L-AE-03"]').getAttribute('class'), 'log-entry is-focused is-anchor-log');
+      assert.equal(await page.locator('#logList .log-entry[data-log-id="L-AE-03"] .log-anchor-badge').isVisible(), true);
+      assert.equal(await page.locator('.chart-band').count(), 2);
+      assert.equal(await page.locator('.chart-anchor').count(), 2);
+      assert.equal(await page.locator('.chart-sample-dot.is-anchor').count(), 0);
+      await screenshot(page, 'desktop-diagnosis-failure.png');
+    });
+
+    await check('W02 日志反查资源：从窗口日志设为锚点并保持键盘焦点上下文', async () => {
+      await page.locator('#diagnosisLogList .diagnosis-log-item[data-log-id="L-AE-04"] [data-action="diagnose-log"]').click();
+      const anchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(anchor, /锚点 2026-12-16 14:42:00/);
+      assert.match(anchor, /来源：日志反查/);
+      assert.match(anchor, /日志 L-AE-04 · 任务 A-E-01/);
+      assert.match(anchor, /窗口 2026-12-16 14:37:00 – 14:47:00/);
+      const rows = await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').allTextContents();
+      assert.equal(rows.length, 2);
+      assert.match(rows[0], /14:40:00.*早 2 分/);
+      assert.match(rows[1], /14:45:00.*晚 3 分/);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item.is-anchor-log').getAttribute('data-log-id'), 'L-AE-04');
+      assert.equal(await page.locator('#logList .log-entry[data-log-id="L-AE-04"] .log-anchor-badge').isVisible(), true);
+      const active = await page.evaluate(() => document.activeElement ? document.activeElement.id : null);
+      assert.equal(active, 'diagnosisPanel');
+    });
+
+    await check('W02 峰值诊断：点击 CPU 峰值联动采样/日志，窗口可调，级别与文本可筛', async () => {
+      await page.locator('#diagnosisCloseBtn').click();
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), false);
+      assert.equal(await page.locator('.chart-band').count(), 0);
+      assert.equal(await page.locator('.chart-anchor').count(), 0);
+      assert.equal(await page.evaluate(() => document.activeElement ? document.activeElement.id : null), 'peakCpuBtn');
+
+      await page.locator('#peakCpuBtn').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      const anchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(anchor, /锚点 2026-12-16 14:40:00/);
+      assert.match(anchor, /来源：CPU 峰值/);
+      assert.match(anchor, /前后 5 分钟/);
+      assert.match(anchor, /窗口 2026-12-16 14:35:00 – 14:45:00（含端点）/);
+      assert.match(anchor, /全局资源命中 3 \/ 12 点/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 3 / 12 点');
+      const sampleRows = await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').allTextContents();
+      assert.equal(sampleRows.length, 3);
+      assert.match(sampleRows[0], /14:35:00.*76\.5%.*2,130 MB.*早 5 分/);
+      assert.match(sampleRows[1], /14:40:00.*82\.3%.*2,320 MB.*同刻.*当前锚点/);
+      assert.match(sampleRows[2], /14:45:00.*61\.3%.*2,188 MB.*晚 5 分/);
+      assert.match(await textOf(page, '#diagnosisSamplesSummary'), /CPU：区间 61\.3%–82\.3% · 均值 73\.4%/);
+      assert.match(await textOf(page, '#diagnosisSamplesSummary'), /内存：区间 2,130–2,320 MB · 均值 2,213 MB/);
+      assert.equal(await textOf(page, '#diagnosisLogsMeta'), '筛选范围 · 窗口内 10 条（错误 1 · 警告 2 · 信息 6 · 调试 1）');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+      assert.equal(await page.locator('.chart-band').count(), 2);
+      assert.equal(await page.locator('.chart-anchor').count(), 2);
+      assert.equal(await page.locator('.chart-sample-dot.is-anchor').count(), 2);
+      assert.equal(await page.locator('.resource-table tbody tr.is-selected').count(), 1);
+      assert.equal(await page.locator('#diagnosisSampleSelect').inputValue(), '9');
+      await screenshot(page, 'desktop-diagnosis-peak.png');
+
+      await page.locator('#diagnosisWindow').selectOption('10');
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 5 / 12 点');
+      assert.equal(await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').count(), 5);
+      assert.equal(await textOf(page, '#diagnosisLogsMeta'), '筛选范围 · 窗口内 19 条（错误 2 · 警告 3 · 信息 13 · 调试 1）');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 19);
+
+      await page.locator('#diagnosisWindow').selectOption('5');
+      await page.locator('#diagnosisLevel').selectOption('error');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 1);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').getAttribute('data-log-id'), 'L-AE-03');
+      assert.match(await textOf(page, '#diagnosisLogsMeta'), /条件命中 1 条/);
+      await page.locator('#diagnosisClearBtn').click();
+      assert.equal(await page.locator('#diagnosisWindow').inputValue(), '5');
+      assert.equal(await page.locator('#diagnosisLevel').inputValue(), 'all');
+      assert.equal(await page.locator('#diagnosisQuery').inputValue(), '');
+      assert.equal(await page.locator('#diagnosisScopeTabs button[aria-pressed="true"]').getAttribute('data-diag-scope'), 'filtered');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+
+      await page.locator('#diagnosisLevel').selectOption('warn');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 2);
+      await page.locator('#diagnosisQuery').fill('基线');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 1);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').getAttribute('data-log-id'), 'L-A04-01');
+      assert.match(await textOf(page, '#diagnosisLogsMeta'), /条件命中 1 条/);
+      await page.locator('#diagnosisClearBtn').click();
+
+      await page.locator('#diagnosisScopeTabs [data-diag-scope="task"]').click();
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 4);
+      assert.match(await textOf(page, '#diagnosisLogsMeta'), /^当前任务 · 窗口内 4 条/);
+      await page.locator('#diagnosisScopeTabs [data-diag-scope="global"]').click();
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+      await page.locator('#diagnosisScopeTabs [data-diag-scope="filtered"]').click();
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+    });
+
+    await check('W02 键盘诊断与边缘窗口：Enter 选择图上采样点，窗口无日志且阴影按时间裁剪', async () => {
+      await page.locator('#diagnosisCloseBtn').click();
+      const firstPoint = page.locator('[data-testid="chart-cpu"] .chart-point[data-sample-index="0"]');
+      await firstPoint.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      const anchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(anchor, /锚点 2026-12-16 13:55:00/);
+      assert.match(anchor, /来源：图表采样点/);
+      assert.match(anchor, /窗口 2026-12-16 13:50:00 – 14:00:00（含端点）/);
+      assert.match(anchor, /全局资源命中 2 \/ 12 点/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 2 / 12 点');
+      assert.equal(await page.locator('#diagnosisSampleSelect').inputValue(), '0');
+      assert.equal(await textOf(page, '#diagnosisLogList .diag-empty-title'), '窗口内无日志');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 0);
+      assert.equal(await page.locator('.chart-band').count(), 2);
+      const active = await page.evaluate(() => ({
+        className: document.activeElement ? document.activeElement.getAttribute('class') : '',
+        sampleIndex: document.activeElement ? document.activeElement.getAttribute('data-sample-index') : null
+      }));
+      assert.match(active.className, /chart-point/);
+      assert.equal(active.sampleIndex, '0');
+      const bandGeometry = await page.evaluate(() => {
+        const band = document.querySelector('.chart-band');
+        const rect = band.getBoundingClientRect();
+        return { width: rect.width };
+      });
+      assert.equal(bandGeometry.width > 10, true);
+      await page.locator('#diagnosisCloseBtn').click();
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), false);
+    });
+
+    await check('W02 范围隔离与全时段：任务筛选不改变全局资源，日志范围独立切换', async () => {
+      await page.locator('#peakCpuBtn').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      await page.locator('#lineTabs button[data-line="R"]').click();
+      await page.locator('#statusFilter').selectOption('failed');
+      assert.equal(await page.locator('.task-item').count(), 1);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 3 / 12 点');
+      assert.equal(await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').count(), 3);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 0);
+      assert.equal(await textOf(page, '#diagnosisLogList .diag-empty-title'), '窗口内无日志');
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /日志范围：筛选范围/);
+      await page.locator('#diagnosisScopeTabs [data-diag-scope="global"]').click();
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /日志范围：全部日志/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 3 / 12 点');
+      await page.locator('#resetFilters').click();
+      assert.equal(await page.locator('.task-item').count(), 9);
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'R-06');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+      await page.locator('#diagnosisScopeTabs [data-diag-scope="filtered"]').click();
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+
+      await page.locator('#diagnosisFullBtn').click();
+      assert.equal(await page.locator('#diagnosisWindow').isDisabled(), true);
+      const fullAnchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(fullAnchor, /全时段/);
+      assert.match(fullAnchor, /时间范围 2026-12-16 13:55:00 – 2026-12-16 14:50:00/);
+      assert.match(fullAnchor, /全局资源 12 点/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '全时段 12 点');
+      assert.equal(await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').count(), 12);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 19);
+      assert.equal(await textOf(page, '#diagnosisLogsMeta'), '筛选范围 · 全时段 19 条（错误 2 · 警告 3 · 信息 13 · 调试 1）');
+      assert.equal(await page.locator('.chart-band').count(), 0);
+      assert.equal(await page.locator('.chart-anchor').count(), 0);
+      assert.match(await textOf(page, '#diagnosisHint'), /全时段诊断/);
+      await page.locator('#diagnosisLevel').selectOption('error');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 2);
+      await page.locator('#diagnosisClearBtn').click();
+      assert.equal(await page.locator('#diagnosisLevel').inputValue(), 'all');
+      assert.equal(await page.locator('#diagnosisScopeTabs button[aria-pressed="true"]').getAttribute('data-diag-scope'), 'filtered');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 19);
+      await page.locator('#diagnosisCloseBtn').click();
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), false);
+      assert.equal(await page.locator('.chart-band').count(), 0);
+      assert.equal(await page.evaluate(() => document.activeElement ? document.activeElement.id : null), 'peakCpuBtn');
+    });
+
+    await check('W02 已筛掉目标后仍可失败定位：诊断面板与主日志全局范围均重置筛选并聚焦正确日志', async () => {
+      await page.locator('#lineTabs button[data-line="R"]').click();
+      await page.locator('#statusFilter').selectOption('failed');
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'R-06');
+      await page.locator('#peakCpuBtn').click();
+      await page.locator('#diagnosisScopeTabs [data-diag-scope="global"]').click();
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+      await page.locator('#diagnosisLogList .diagnosis-log-item[data-log-id="L-AE-03"] [data-action="locate-log"]').click();
+      assert.equal(await page.locator('.task-item').count(), 9);
+      assert.equal(await page.locator('#lineTabs button[aria-pressed="true"]').getAttribute('data-line'), 'all');
+      assert.equal(await page.locator('#statusFilter').inputValue(), 'all');
+      assert.equal(await page.locator('#searchInput').inputValue(), '');
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'A-E-01');
+      assert.equal(await textOf(page, '#detailIdBadge'), 'A-E-01');
+      assert.equal(await page.locator('#logList .log-entry').count(), 4);
+      assert.equal(await page.locator('#logList .log-entry.is-focused').getAttribute('data-log-id'), 'L-AE-03');
+      assert.equal(await page.locator('#locatorBanner').isVisible(), true);
+      assert.match(await textOf(page, '#locatorText'), /L-AE-03/);
+      assert.match(await textOf(page, '.toast'), /已清除任务筛选以显示失败任务 A-E-01 的日志/);
+      const activeLog = await page.evaluate(() => document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.logId : null);
+      assert.equal(activeLog, 'L-AE-03');
+
+      await page.locator('#diagnosisCloseBtn').click();
+      await page.locator('#lineTabs button[data-line="R"]').click();
+      await page.locator('#statusFilter').selectOption('failed');
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'R-06');
+      await page.locator('button[data-log-scope="global"]').click();
+      assert.equal(await page.locator('#logList .log-entry').count(), 19);
+      await page.locator('#logList .log-entry[data-log-id="L-AE-03"] [data-action="locate-log"]').click();
+      assert.equal(await page.locator('.task-item').count(), 9);
+      assert.equal(await page.locator('#lineTabs button[aria-pressed="true"]').getAttribute('data-line'), 'all');
+      assert.equal(await page.locator('#statusFilter').inputValue(), 'all');
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'A-E-01');
+      assert.equal(await textOf(page, '#detailIdBadge'), 'A-E-01');
+      assert.equal(await page.locator('#logList .log-entry').count(), 4);
+      assert.equal(await page.locator('#logList .log-entry.is-focused').getAttribute('data-log-id'), 'L-AE-03');
+      assert.equal(await page.locator('#locatorBanner').isVisible(), true);
+      const activeMain = await page.evaluate(() => document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.logId : null);
+      assert.equal(activeMain, 'L-AE-03');
     });
 
     await check('筛选-详情一致：选中任务可见时保留详情与定位', async () => {
@@ -404,6 +642,161 @@ async function main() {
       assert.match(await textOf(page, '#taskDetail .test-item[data-test-id="T-A04-02"]'), /已跳过/);
       assert.match(await textOf(page, '#taskDetail .test-item[data-test-id="T-A04-02"]'), /等待更新后的合成基线/);
       assert.equal(await page.locator('#logList .log-entry').count(), 2);
+    });
+
+    await check('W02 合成诊断场景：导入清理旧诊断、CPU/内存峰值分离、恢复样例再清理', async () => {
+      await page.reload();
+      await waitReady(page);
+      await page.locator('#peakCpuBtn').click();
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), true);
+      assert.equal(await page.locator('.chart-band').count(), 2);
+      await page.locator('#fileInput').setInputFiles(path.join(ROOT, 'samples', 'diagnosis-scenario.json'));
+      await page.waitForFunction(() => document.querySelector('#taskCount').textContent === '3 / 3 项');
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), false);
+      assert.equal(await page.locator('.chart-band').count(), 0);
+      assert.equal(await page.locator('.chart-anchor').count(), 0);
+      assert.equal(await page.locator('#diagnosisWindow').inputValue(), '5');
+      assert.equal(await page.locator('#diagnosisSampleSelect').inputValue(), '');
+      assert.equal(await page.locator('#diagnosisLevel').inputValue(), 'all');
+      assert.equal(await page.locator('#diagnosisQuery').inputValue(), '');
+      assert.equal(await page.locator('.task-item').count(), 3);
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'A-E-D1');
+      assert.equal(await page.locator('#diagnosisSampleSelect option').count(), 8);
+
+      await page.locator('#peakCpuBtn').click();
+      const cpuAnchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(cpuAnchor, /锚点 2026-12-16 14:41:00/);
+      assert.match(cpuAnchor, /来源：CPU 峰值/);
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), /窗口内 4 \/ 7 点/);
+      const cpuRows = await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').allTextContents();
+      assert.equal(cpuRows.length, 4);
+      assert.equal(await textOf(page, '#diagnosisLogsMeta'), '筛选范围 · 窗口内 5 条（错误 1 · 警告 1 · 信息 2 · 调试 1）');
+      assert.deepEqual(await page.locator('#diagnosisLogList .diagnosis-log-item').evaluateAll((items) => items.map((item) => item.dataset.logId)), [
+        'L-D-INFO-R',
+        'L-D-ERR',
+        'L-D-DBG',
+        'L-D-WARN-CPU',
+        'L-D-INFO-AFTER'
+      ]);
+      await screenshot(page, 'desktop-diagnosis-scenario.png');
+
+      await page.locator('#peakMemoryBtn').click();
+      const memAnchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(memAnchor, /锚点 2026-12-16 14:36:00/);
+      assert.match(memAnchor, /来源：内存峰值/);
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), /窗口内 3 \/ 7 点/);
+      assert.equal(await textOf(page, '#diagnosisLogsMeta'), '筛选范围 · 窗口内 4 条（错误 1 · 警告 1 · 信息 1 · 调试 1）');
+      assert.deepEqual(await page.locator('#diagnosisLogList .diagnosis-log-item').evaluateAll((items) => items.map((item) => item.dataset.logId)), [
+        'L-D-WARN-MEM',
+        'L-D-INFO-R',
+        'L-D-ERR',
+        'L-D-DBG'
+      ]);
+
+      await page.locator('#taskDetail .failure-card [data-action="diagnose-failure"]').click();
+      const failureAnchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(failureAnchor, /锚点 2026-12-16 14:40:45/);
+      assert.match(failureAnchor, /来源：失败定位/);
+      assert.match(failureAnchor, /失败测试 T-D1-01「恢复后顺序校验」→ 日志 L-D-ERR/);
+      assert.match(failureAnchor, /锚点最近样本 2026-12-16 14:41:00（晚 15 秒）/);
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), /窗口内 3 \/ 7 点/);
+
+      await page.locator('#restoreSampleBtn').click();
+      await page.waitForFunction(() => document.querySelectorAll('.task-item').length === 9);
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), false);
+      assert.equal(await page.locator('.chart-band').count(), 0);
+      assert.equal(await page.locator('.chart-anchor').count(), 0);
+      assert.equal(await page.locator('#diagnosisWindow').inputValue(), '5');
+      assert.equal(await page.locator('#diagnosisSampleSelect').inputValue(), '');
+      assert.equal(await page.locator('#diagnosisScopeTabs button[aria-pressed="true"]').getAttribute('data-diag-scope'), 'filtered');
+      assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'A-E-01');
+    });
+
+    await check('W02 时间边界夹具：乱序/不等间距/同刻/跨时区/越界与窗口无日志', async () => {
+      await page.locator('#fileInput').setInputFiles(path.join(ROOT, 'tests', 'fixtures', 'time-edges.json'));
+      await page.waitForFunction(() => document.querySelector('#taskCount').textContent === '2 / 2 项');
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), false);
+      assert.equal(await page.locator('.task-item').count(), 2);
+      assert.equal(await page.locator('.chart-point').count(), 10);
+
+      const geometry = await page.evaluate(() => {
+        const points = Array.from(document.querySelectorAll('[data-testid="chart-cpu"] .chart-point'));
+        const xs = points.map((point) => Number(point.getAttribute('cx')));
+        const total = xs[xs.length - 1] - xs[0];
+        return {
+          xs,
+          ratios: xs.slice(1).map((x, index) => Number(((x - xs[index]) / total).toFixed(3)))
+        };
+      });
+      assert.equal(geometry.xs.length, 5);
+      assert.deepEqual(geometry.ratios, [0.267, 0.133, 0.2, 0.4]);
+      const tableTimes = await page.locator('[data-testid="resource-table"] tbody tr td:first-child').allTextContents();
+      assert.deepEqual(tableTimes, [
+        '2026-12-16 14:40',
+        '2026-12-16 15:00',
+        '2026-12-16 15:10',
+        '2026-12-16 15:25',
+        '2026-12-16 15:55'
+      ]);
+
+      await page.locator('button[data-log-scope="global"]').click();
+      const globalLogOrder = await page.locator('#logList .log-entry').evaluateAll((entries) => entries.map((entry) => entry.dataset.logId));
+      assert.deepEqual(globalLogOrder, ['L-T2-FAR', 'L-T1-ERR', 'L-T1-WARN', 'L-T2-INFO']);
+      const sameTimeLogs = await page.locator('#logList .log-entry').evaluateAll((entries) => entries.filter((entry) => entry.querySelector('.log-time').textContent === '15:00').map((entry) => entry.dataset.logId));
+      assert.deepEqual(sameTimeLogs, ['L-T1-ERR', 'L-T1-WARN']);
+
+      await page.locator('#logList .log-entry[data-log-id="L-T1-ERR"] [data-action="diagnose-log"]').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      assert.equal(await page.evaluate(() => document.activeElement ? document.activeElement.id : null), 'diagnosisPanel');
+      const anchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(anchor, /锚点 2026-12-16 15:00:00/);
+      assert.match(anchor, /来源：失败定位/);
+      assert.match(anchor, /失败测试 T-T1-01「同刻与右边界校验」→ 日志 L-T1-ERR/);
+      assert.match(anchor, /锚点最近样本 2026-12-16 15:00:00（同刻）/);
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), /窗口内 1 \/ 5 点/);
+      assert.equal(await page.locator('.chart-sample-dot.is-anchor').count(), 2);
+      assert.equal(await page.locator('.resource-table tbody tr.is-selected').count(), 1);
+      assert.equal(await page.locator('#diagnosisSampleSelect').inputValue(), '1');
+      const firstRows = await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').allTextContents();
+      assert.equal(firstRows.length, 1);
+      assert.match(firstRows[0], /15:00:00.*60%.*1,000 MB.*同刻.*当前锚点/);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 2);
+
+      await page.locator('#diagnosisWindow').selectOption('10');
+      const boundaryRows = await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').allTextContents();
+      assert.equal(boundaryRows.length, 2);
+      assert.match(boundaryRows[0], /15:00:00.*60%.*1,000 MB.*同刻/);
+      assert.match(boundaryRows[1], /15:10:00.*92%.*1,500 MB.*晚 10 分/);
+      assert.equal(await textOf(page, '#diagnosisLogsMeta'), '筛选范围 · 窗口内 3 条（错误 1 · 警告 1 · 信息 1 · 调试 0）');
+      assert.deepEqual(await page.locator('#diagnosisLogList .diagnosis-log-item').evaluateAll((items) => items.map((item) => item.dataset.logId)), [
+        'L-T1-ERR',
+        'L-T1-WARN',
+        'L-T2-INFO'
+      ]);
+      await screenshot(page, 'desktop-diagnosis-time-edges.png');
+
+      await page.locator('#logList .log-entry[data-log-id="L-T2-FAR"] [data-action="diagnose-log"]').click();
+      const farAnchor = await textOf(page, '#diagnosisAnchorRow');
+      assert.match(farAnchor, /锚点 2026-12-16 13:00:00/);
+      assert.match(farAnchor, /来源：日志反查/);
+      assert.match(farAnchor, /锚点超出全局采样时段，图中不绘制锚点线/);
+      assert.match(farAnchor, /锚点最近样本 2026-12-16 14:40:00（晚 1 小时 40 分）/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 0 / 5 点');
+      assert.equal(await textOf(page, '#diagnosisSamplesList .diag-empty-title'), '窗口内无资源样本');
+      assert.match(await textOf(page, '#diagnosisSamplesList .diag-empty-copy'), /最近全局样本 2026-12-16 14:40:00（晚 1 小时 40 分）/);
+      assert.equal(await page.locator('.chart-band').count(), 0);
+      assert.equal(await page.locator('.chart-anchor').count(), 0);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 1);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').getAttribute('data-log-id'), 'L-T2-FAR');
+
+      await page.locator('#diagnosisSampleSelect').selectOption('4');
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /来源：采样点下拉/);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /锚点 2026-12-16 15:55:00/);
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '窗口内 1 / 5 点');
+      assert.equal(await page.locator('[data-testid="diagnosis-samples-table"] tbody tr').count(), 1);
+      assert.equal(await textOf(page, '#diagnosisLogList .diag-empty-title'), '窗口内无日志');
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 0);
+      await page.locator('#resetFilters').click();
     });
 
     await check('本地导入脱敏回执：切换来源标识、重置筛选、保持只为内存读取', async () => {
@@ -614,12 +1007,26 @@ async function main() {
       assert.match(await textOf(page, '#logList .empty-copy'), /当前数据没有可展示的日志/);
       assert.match(await textOf(page, '#datasetNote'), /空快照样例/);
 
+      await page.locator('#diagnoseFullEntryBtn').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      assert.equal(await textOf(page, '#diagnosisSamplesMeta'), '全时段 0 点');
+      assert.equal(await textOf(page, '#diagnosisSamplesSummary'), '暂无可用采样统计');
+      assert.equal(await textOf(page, '#diagnosisSamplesList .diag-empty-title'), '暂无资源采样数据');
+      assert.equal(await textOf(page, '#diagnosisLogList .diag-empty-title'), '暂无日志数据');
+      assert.match(await textOf(page, '#diagnosisLogsMeta'), /^筛选范围 · 全时段 0 条/);
+      assert.equal(await page.locator('.chart-band').count(), 0);
+
       await page.locator('.task-list [data-action="restore-sample"]').click();
       await page.waitForFunction(() => document.querySelectorAll('.task-item').length === 9);
       assert.equal(await textOf(page, '#sourceText'), '来源：合成样例');
       assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'A-E-01');
       assert.equal(await page.locator('#logList .log-entry').count(), 4);
       assert.equal(await page.locator('#resourceCharts .chart-card').count(), 2);
+      assert.equal(await page.locator('#diagnosisPanel').isVisible(), false);
+      assert.equal(await page.locator('.chart-band').count(), 0);
+      assert.equal(await page.locator('.chart-anchor').count(), 0);
+      assert.equal(await page.locator('#diagnosisSampleSelect').inputValue(), '');
+      assert.equal(await page.locator('#diagnosisWindow').inputValue(), '5');
     });
 
     await check('窄屏 390px：无横向溢出，任务/详情/日志纵向堆叠，控件可见', async () => {
@@ -685,6 +1092,51 @@ async function main() {
       assert.equal(await page.locator('.task-item[aria-current="true"]').getAttribute('data-task-id'), 'R-06');
     });
 
+    await check('W02 窄屏联合诊断：面板可滚动到达、单列布局、无横向溢出，窗口可调', async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator('#peakCpuBtn').click();
+      await page.waitForSelector('#diagnosisPanel:not([hidden])');
+      const layout = await page.evaluate(() => {
+        const panel = document.querySelector('#diagnosisPanel');
+        const panelRect = panel.getBoundingClientRect();
+        const sections = Array.from(document.querySelectorAll('#diagnosisPanel .diagnosis-section')).map((section) => {
+          const rect = section.getBoundingClientRect();
+          return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        });
+        return {
+          innerWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          panelTop: panelRect.top,
+          panelLeft: panelRect.left,
+          panelRight: panelRect.right,
+          sections,
+          sampleTableWrapWidth: document.querySelector('.diagnosis-table-wrap').getBoundingClientRect().width,
+          sampleTableFits: document.querySelector('.diagnosis-table-wrap').scrollWidth <= document.querySelector('.diagnosis-table-wrap').clientWidth + 1
+        };
+      });
+      assert.equal(layout.innerWidth, 390);
+      assert.equal(layout.scrollWidth <= layout.innerWidth + 1, true, 'scrollWidth=' + layout.scrollWidth);
+      assert.equal(layout.panelTop >= -2 && layout.panelTop < 844, true, 'panelTop=' + layout.panelTop);
+      assert.equal(layout.panelLeft >= 0 && layout.panelRight <= layout.innerWidth + 1, true);
+      assert.equal(layout.sections.length, 2);
+      assert.equal(layout.sections[1].y >= layout.sections[0].y + layout.sections[0].height - 1, true);
+      assert.equal(layout.sections[0].width <= layout.innerWidth - 24, true);
+      assert.equal(layout.sampleTableWrapWidth <= layout.innerWidth - 48, true);
+      assert.equal(layout.sampleTableFits, true);
+      assert.match(await textOf(page, '#diagnosisAnchorRow'), /来源：CPU 峰值/);
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), /窗口内 3 \/ 12 点/);
+      assert.equal(await page.locator('#diagnosisLogList .diagnosis-log-item').count(), 10);
+      assert.equal(await page.locator('.chart-band').count(), 2);
+      await screenshot(page, 'narrow-diagnosis.png');
+      await page.locator('#diagnosisWindow').selectOption('10');
+      assert.match(await textOf(page, '#diagnosisSamplesMeta'), /窗口内 5 \/ 12 点/);
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      }));
+      assert.equal(overflow.scrollWidth <= overflow.innerWidth + 1, true);
+    });
+
     await check('离线与安全收尾：零网络请求、零外部尝试、零脚本错误、零 CSP 违规', async () => {
       const nonFileRequests = REQUESTS.filter((url) => !url.startsWith('file://'));
       assert.deepEqual(nonFileRequests, []);
@@ -713,11 +1165,16 @@ async function main() {
       assert.match(cspMeta, /connect-src 'none'/);
       assert.match(cspMeta, /script-src 'self'/);
       assert.deepEqual(SCREENSHOTS.map((item) => item.file).sort(), [
+        'desktop-diagnosis-failure.png',
+        'desktop-diagnosis-peak.png',
+        'desktop-diagnosis-scenario.png',
+        'desktop-diagnosis-time-edges.png',
         'desktop-empty-filter.png',
         'desktop-failure-located.png',
         'desktop-filtered.png',
         'desktop-initial.png',
         'desktop-injection.png',
+        'narrow-diagnosis.png',
         'narrow-failure-located.png',
         'narrow-initial.png'
       ]);

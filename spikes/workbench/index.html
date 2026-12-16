@@ -94,6 +94,19 @@
           </div>
           <p class="panel-note" id="resourceWindow">—</p>
         </div>
+        <div class="resource-toolbar" aria-label="联合诊断入口">
+          <div class="resource-tool-group">
+            <span class="toolbar-label">联合诊断</span>
+            <button class="mini-btn" id="peakCpuBtn" type="button" data-action="diagnose-peak" data-metric="cpu">CPU 峰值</button>
+            <button class="mini-btn" id="peakMemoryBtn" type="button" data-action="diagnose-peak" data-metric="memory">内存峰值</button>
+            <label class="visually-hidden" for="diagnosisSampleSelect">选择采样点</label>
+            <select id="diagnosisSampleSelect" class="select-input select-compact" aria-label="选择采样点">
+              <option value="">选择采样点…</option>
+            </select>
+            <button class="mini-btn" id="diagnoseFullEntryBtn" type="button" data-action="diagnose-full">全时段</button>
+          </div>
+          <p class="resource-hint" id="diagnosisHint">点选图上采样点、峰值或下表行联动日志</p>
+        </div>
         <div class="resource-charts" id="resourceCharts"></div>
         <div class="resource-table-wrap" id="resourceTableWrap"></div>
       </section>
@@ -138,6 +151,75 @@
       </div>
     </section>
 
+    <section class="panel diagnosis-panel" id="diagnosisPanel" aria-labelledby="diagnosisTitle" tabindex="-1" hidden>
+      <div class="panel-heading diagnosis-heading">
+        <div>
+          <p class="kicker">诊断 / 时间窗</p>
+          <h2 id="diagnosisTitle">性能与日志联合诊断</h2>
+        </div>
+        <div class="diagnosis-head-actions">
+          <span class="scope-chip">资源：全局采样</span>
+          <button class="text-btn" id="diagnosisCloseBtn" type="button">收起诊断</button>
+        </div>
+      </div>
+      <div class="diagnosis-anchor" id="diagnosisAnchorRow"></div>
+      <div class="diagnosis-controls">
+        <div class="filter-group">
+          <label class="field-label" for="diagnosisWindow">时间窗</label>
+          <select id="diagnosisWindow" class="select-input select-compact">
+            <option value="5">前后 5 分钟</option>
+            <option value="10">前后 10 分钟</option>
+            <option value="15">前后 15 分钟</option>
+            <option value="30">前后 30 分钟</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <span class="field-label" id="diagnosisScopeLabel">日志范围</span>
+          <div class="segmented segmented-compact" id="diagnosisScopeTabs" role="group" aria-labelledby="diagnosisScopeLabel">
+            <button class="seg-btn is-active" type="button" data-diag-scope="filtered" aria-pressed="true">筛选范围</button>
+            <button class="seg-btn" type="button" data-diag-scope="task" aria-pressed="false">当前任务</button>
+            <button class="seg-btn" type="button" data-diag-scope="global" aria-pressed="false">全部日志</button>
+          </div>
+        </div>
+        <div class="filter-group">
+          <label class="field-label" for="diagnosisLevel">日志级别</label>
+          <select id="diagnosisLevel" class="select-input select-compact">
+            <option value="all">全部级别</option>
+            <option value="error">错误</option>
+            <option value="warn">警告</option>
+            <option value="info">信息</option>
+            <option value="debug">调试</option>
+          </select>
+        </div>
+        <div class="filter-group diagnosis-search-group">
+          <label class="field-label" for="diagnosisQuery">日志搜索</label>
+          <input id="diagnosisQuery" class="text-input" type="search" placeholder="搜索消息、任务、测试或位置" maxlength="80" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="diagnosis-control-buttons">
+          <button class="btn btn-quiet btn-small" id="diagnosisClearBtn" type="button">清除条件</button>
+          <button class="btn btn-quiet btn-small" id="diagnosisFullBtn" type="button">恢复全时段</button>
+        </div>
+      </div>
+      <p class="diagnosis-caveat">时间邻近仅表示相关，不表示因果；资源采样为全局范围，日志按所选范围统计，请勿直接归因。</p>
+      <div class="diagnosis-grid">
+        <section class="diagnosis-section" aria-labelledby="diagnosisSamplesTitle">
+          <div class="diagnosis-section-head">
+            <h3 id="diagnosisSamplesTitle">窗口内资源采样</h3>
+            <p class="diagnosis-count" id="diagnosisSamplesMeta">—</p>
+          </div>
+          <p class="diagnosis-summary" id="diagnosisSamplesSummary">—</p>
+          <div class="diagnosis-table-wrap" id="diagnosisSamplesList"></div>
+        </section>
+        <section class="diagnosis-section" aria-labelledby="diagnosisLogsHeadTitle">
+          <div class="diagnosis-section-head">
+            <h3 id="diagnosisLogsHeadTitle">窗口内日志</h3>
+            <p class="diagnosis-count" id="diagnosisLogsMeta">—</p>
+          </div>
+          <div class="diagnosis-logs-list" id="diagnosisLogList"></div>
+        </section>
+      </div>
+    </section>
+
     <div class="workspace">
       <section class="panel tasks-panel" aria-labelledby="tasksTitle">
         <div class="panel-heading">
@@ -171,6 +253,7 @@
             <div class="scope-toggle" role="group" aria-label="日志范围">
               <button class="scope-btn is-active" type="button" data-log-scope="task" aria-pressed="true">当前任务 <span class="scope-count" id="scopeTaskCount">0</span></button>
               <button class="scope-btn" type="button" data-log-scope="all" aria-pressed="false">筛选范围 <span class="scope-count" id="scopeAllCount">0</span></button>
+              <button class="scope-btn" type="button" data-log-scope="global" aria-pressed="false">全部日志 <span class="scope-count" id="scopeGlobalCount">0</span></button>
             </div>
             <button class="text-btn" id="clearLocateBtn" type="button" hidden>清除定位</button>
           </div>

@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "时间边界合成夹具",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T08:00:00Z",
+    "timezone": "Asia/Shanghai",
+    "note": "合成时间边界夹具：乱序、不等间距、同刻与跨时区偏移；不含真实数据。"
+  },
+  "tasks": [
+    {
+      "id": "A-E-T1",
+      "line": "E",
+      "title": "跨时区同刻校验（边界样例）",
+      "status": "failed",
+      "updatedAt": "2026-12-16T07:00:00Z",
+      "summary": "失败日志使用 +08:00 偏移，与 UTC 采样处于同一时刻。",
+      "tags": ["边界"],
+      "tests": [
+        {
+          "id": "T-T1-01",
+          "name": "同刻与右边界校验",
+          "status": "failed",
+          "durationMs": 120,
+          "summary": "同刻比较未按预期通过。"
+        }
+      ],
+      "failures": [
+        {
+          "id": "F-T1-01",
+          "testId": "T-T1-01",
+          "logId": "L-T1-ERR",
+          "location": "src/emotion/edge.ts:12:4",
+          "reason": "同刻与跨时区基准校验失败（合成边界样例）。"
+        }
+      ]
+    },
+    {
+      "id": "R-T2",
+      "line": "R",
+      "title": "不等间距采样巡检（边界样例）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T07:25:00Z",
+      "summary": "测试乱序输入、不等间距采样与远距离日志。",
+      "tags": ["边界"],
+      "tests": [
+        {
+          "id": "T-T2-01",
+          "name": "边界窗口采样",
+          "status": "passed",
+          "durationMs": 25,
+          "summary": "合成边界测试通过。"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "L-T2-FAR",
+      "taskId": "R-T2",
+      "testId": null,
+      "at": "2026-12-16T05:00:00Z",
+      "level": "info",
+      "message": "远离采样时段的日志（本地 13:00）。",
+      "location": null
+    },
+    {
+      "id": "L-T1-WARN",
+      "taskId": "A-E-T1",
+      "testId": null,
+      "at": "2026-12-16T07:00:00Z",
+      "level": "warn",
+      "message": "同刻警告：队列回压。",
+      "location": null
+    },
+    {
+      "id": "L-T1-ERR",
+      "taskId": "A-E-T1",
+      "testId": "T-T1-01",
+      "at": "2026-12-16T15:00:00+08:00",
+      "level": "error",
+      "message": "失败：与采样同刻（本地 15:00）。",
+      "location": "src/emotion/edge.ts:12:4"
+    },
+    {
+      "id": "L-T2-INFO",
+      "taskId": "R-T2",
+      "testId": "T-T2-01",
+      "at": "2026-12-16T15:10:00+08:00",
+      "level": "info",
+      "message": "窗口右边界上的信息日志。",
+      "location": "src/render/edge.ts:8:2"
+    }
+  ],
+  "resources": {
+    "samples": [
+      { "at": "2026-12-16T15:10:00+08:00", "cpuPct": 92, "memoryMB": 1500 },
+      { "at": "2026-12-16T06:40:00Z", "cpuPct": 55, "memoryMB": 2100 },
+      { "at": "2026-12-16T07:55:00Z", "cpuPct": 30, "memoryMB": 1100 },
+      { "at": "2026-12-16T07:00:00Z", "cpuPct": 60, "memoryMB": 1000 },
+      { "at": "2026-12-16T15:25:00+08:00", "cpuPct": 70, "memoryMB": 1200 }
+    ]
+  }
+}
