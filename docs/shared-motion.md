@@ -65,3 +65,11 @@ const motion = gait.pose;
 - step 为相邻落点原点的横纵步长上限，按椭圆距离平分。ticks 为起步、正常、收脚的帧数。身体在前后落点的中点之间走二次曲线。lift、spread、sway、bob 分别为抬高、摆脚外扩、重心横移和上提，按摆脚距离与 powerDistance 的比值衰减。脚底偏置 soles 包含各脚的投影高差。
 - feet 的 world 已含鞋底偏置与抬高，local 是相对 rootOffset 和中性脚底的位移。相同像素单位的独立足部平移通道可交给 PoseEvaluator.evaluateMotion，传入独立保存的当前 time 与 generation 拦截旧姿势。其他比例需在适配层换算。缺少有效配置时 go 返回 false，姿势为 unbound，保留中性绘制。实际模型缺少对应绑定、参数范围不足或求值失败时，调用方也必须保持原位，不能单独应用根位移。
 - 仅规划固定朝向的平面落脚。调用方约束可达舞台、核对鞋底标定与关节范围，另行验证转身、腿部形变、遮挡和画面接触。用 `node --test tests/shared-gait.test.mjs` 复核支撑、连续换点与刹停。
+
+### 转身与步态接续试验
+
+[TurnWalker](../web/shared-turn.mjs) 使用与 Gait 相同的 30 Hz 时钟和舞台单位。传入 `{front, left?, right?}`。front 是正面步态配置，每个侧向需要单独的 `{gait,out,back}`。两段数组分别从正面到该侧、从该侧回正。每帧给出 `{yaw,left,right}`，左右按角色自身区分，每脚记录 `{xy,yaw,lift}`。xy 相对固定根，包含抬脚与投影行差。正面角度为 0，向画面左转到 −90°，右转到 90°。R13 的 270° 需展开到 −90°。相邻帧至少共用一个支撑脚，连续支撑的坐标和角度保持不变，两端对齐相应站姿。校验只涉及采样接触和端点，画键、角速度、关节范围及遮挡需另验。
+
+- `go([x,y],view,id)` 在目标朝向走到给定站姿原点。缺少该方向的任一段或侧向步态无效时，退回正面并记录 fallback。未绑定正面时拒绝移动。`face(view,id)` 只转向，缺项时返回 false，不替换旧意图。缺少实绘的绑定应省略该侧，几何夹具独立使用。
+- `stop(id)` 取消待办，已开始的转身走完当前段，行走先收脚。所有操作只接受严格递增的安全正整数。切向先站稳，左右互换经过正面。调用方决定何时回正。复位重建对象并取消旧时钟。暂停时停止调用 step。
+- 转动中 pose.turn 给出 side、route 和 frame，pose.yaw 是绑定角度。此时没有固定朝向的局部步态输入。首尾帧直接使用站姿渲染器，中间帧使用相应的绘制轨道。调用方还需验证实际素材和绑定为同一版本。测试见 `node --test tests/shared-turn.test.mjs tests/shared-gait.test.mjs`。
