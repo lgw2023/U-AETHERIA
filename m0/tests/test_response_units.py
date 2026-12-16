@@ -77,3 +77,28 @@ class ResponseUnits(unittest.TestCase):
         reaction = '我读着心里也颤了一下。'
         for lead in ('他跟你说', '假如你说', '你才告诉我', '你说如果', '他以前说给你的', '只要你说', '我根本没听你说'):
             self.assertNotEqual(p.apply(speech(lead + '，' + reaction)), reaction)
+
+    def test_one_sentence_can_be_the_object_of_a_figurative_reading(self):
+        statement = '我上次还在问她怎么写，她今天来问我了。'
+        p = plan_review('今天我收到一张明信片。' + statement, dict(turns=[]))
+        voice = '“' + statement + '”读起来，像两个人隔着一张桌子换了座位。'
+        for tail in ('她一直很羡慕你。', '你一定觉得自己很了不起。'):
+            self.assertEqual(p.apply(speech(voice, tail)), voice)
+        for changed in ('她今天来问我了。', statement.replace('写','画')):
+            self.assertNotIn(changed, p.apply(speech(voice.replace(statement, changed))))
+        for raw in ('所以你一直在教她。', '我亲眼看见了你们。', '说明你已经辞职了。'):
+            self.assertNotIn(raw, p.apply(speech('“' + statement + '”' + raw)))
+
+    def test_independent_acts_inside_an_elaboration(self):
+        ar = history('画什么呢？', '给门口画个月亮吧。')
+        p = plan_review('我有点害怕。我第一次一个人过节。', ar)
+        line = '我很在意“我第一次一个人过节”。'
+        for lead in ('你一定哭了。', '你肯定不开心。'):
+            self.assertEqual(p.apply(speech(lead, line + '你一定每天都不开心。')), line)
+            self.assertNotIn(line, p.apply(speech(lead, line + '我是说反话。')))
+
+    def test_supported_opening_cannot_authorize_another_speaker(self):
+        p = plan_review('“我想回家”，我今天突然有点难受。', history('写一行台词。', '我想回家。'))
+        v = '我有点在意“我想回家”。'
+        for t in ('你其实想留在这里。', '“我想回家”是她亲口告诉我的。', '她其实最想躲开我。'):
+            self.assertEqual(p.apply(speech(v, t)), v)

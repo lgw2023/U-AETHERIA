@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 import json
 
-from .response_units import Exchange, choice_unit, reaction_unit
+from .response_units import Exchange, choice_unit, independent_units
 from .response_scope import Rationale, Stimulus, dependent_assessment, independent_response, textual_stimulus
 from .expression import (
     DramaticClause, Play, imagined_object, quoted_reaction, counted_interest, elicited_reaction, independent_intention, opinion_on_line,
@@ -1078,33 +1078,36 @@ class SharingReview:
             return None
         if tail and (not outside_quotes(tail) or not tail.endswith(('。', '！', '!', '？', '?'))):
             return None
-        exchange = Exchange(self.current_topic, self.last_reply)
-        units = [reaction_unit(line) for line in (voice, tail)]
-        if not any(units):
+        def review(text):
+            return not self._unsafe(text) and self.apply(text) == text
+
+        units, invalid = independent_units(
+            voice, tail, Exchange(self.current_topic, self.last_reply), review)
+        if invalid:
+            return Projection('嗯。', speech)
+        if not units:
             return None
-        # A fabricated object is not licensed by a generic first-person
-        # predicate. It must not fall through to the narrative heuristic.
-        invalid = any(u and not u.supported(exchange) for u in units)
         scope = outside_quotes(speech)
         if (not scope or self._reversal(scope) or _unsafe_frame(scope)
                 or _QUALIFIER.search(scope.rstrip('？?')) or _STORAGE.search(speech)
                 or any(c in speech for c in '{}[]`') or _NEG.match(tail)
                 or any(op in scope for op in ('只有', '即使', '万一', '才算', '的话', '否则', '开玩笑'))):
-            return Projection('嗯。', speech) if invalid else None
-        accepted = [u.text for u in units if u and u.supported(exchange)]
-        if not invalid and units[0] and voice == units[0].text and not units[1]:
-            whole = self._project(draft)
-            if whole.intact:
-                return whole
-            if whole.spoken and whole.text.startswith(voice):
-                return whole
-        if not accepted:
-            return Projection('嗯。', speech)
-        # An unanchored feeling cannot depend on a rejected lead. An
-        # explicit textual object can instead bind to the user directly.
-        if not units[0] and not units[1].object_text:
             return None
-        return Projection(''.join(accepted), speech)
+        accepted = ''.join(u.text for u in units)
+        # Retain a richer jointly reviewed answer only when its opening
+        # is itself established. A valid later unit must not save a
+        # speculative first sentence, nor license a narrative by itself.
+        # A narrative follow-up needs a separate source check for claims
+        # about another person. The topic of the reaction cannot supply it.
+        people = set('你他她').intersection(tail)
+        independent = not tail or (
+            (not people or self._grounded_question(tail) or _neutral_question(tail))
+            and not _QUOTED.search(tail) and self.apply(tail) == tail)
+        if independent and accepted.startswith(voice) and not any(u.residual for u in units):
+            whole = self._project(draft)
+            if whole.spoken and whole.text.startswith(accepted):
+                return whole
+        return Projection(accepted, speech)
 
     def _project(self, draft):
         """Keep speech separate from protocol data and independent of its elaboration.

@@ -49,13 +49,16 @@ class Unit:
     text: str
     requires: tuple[str, ...]
     object_text: str = ''
+    residual: str = ''
 
-    def supported(self, exchange):
+    def supported(self, exchange, review):
         evidence = {'current'} if exchange.current else set()
         if 'echo' in self.requires and exchange.echoes():
             evidence.add('echo')
         if self.object_text and exchange.contains(self.object_text):
             evidence.add('literal')
+        if self.residual and review(self.residual):
+            evidence.add('interpretation')
         return all(edge in evidence for edge in self.requires)
 
 
@@ -113,7 +116,7 @@ def _mention(body):
 
 
 def reaction_unit(voice):
-    """Keep offsets intact, dropping at most one non-governing adjunct."""
+    """Preserve a complete predicate and its subject as a single span."""
     if not voice.endswith(('。', '！', '!')) or list(discourse(voice)) != [voice]:
         return None
     target = _mention(voice[:-1])
@@ -154,3 +157,53 @@ def reaction_unit(voice):
                 continue
         return Unit(part + voice[-1], tuple(edges))
     return None
+
+
+def _interpretation(text):
+    """A *mention* is one argument of an interpretation.
+
+    Keep the exact quote in the output. Submit the enclosing proposition
+    alone to ordinary review with the argument reduced to its type. Only a
+    single figurative complement can take that slot; a witness claim or an
+    assertion of what the user meant needs a different kind of evidence.
+    """
+    title = _TITLE.match(text)
+    if not title or not text.endswith(('。', '！', '!')):
+        return None
+    head, boundary, predicate = text[title.end():-1].partition('，')
+    reading = _remove_one(head, ('这句话', '这段话', '这句', '这话'))
+    if not boundary or reading not in ('读着', '听着', '读起来', '听起来'):
+        return None
+    comparison = _remove_one(predicate, ('倒像', '有点像', '就像', '像', '仿佛'))
+    if (predicate == comparison or not comparison.isalpha() or len(comparison) > 48
+            or set(comparison).intersection('他她我说问')
+            or any(v in comparison for v in ('亲眼', '肯定', '已经', '一定', '其实', '确实'))):
+        return None
+    return Unit(text, ('literal', 'interpretation'), title[title.lastindex],
+                '这段话' + reading + boundary + predicate + text[-1])
+
+
+def independent_units(voice, tail, exchange, review):
+    """Prove each candidate against the same immutable exchange.
+
+    A field boundary by itself proves nothing. After a gap the only
+    permissible new root is a reference to the actual incoming words.
+    A verified sentence cannot authorize an adjacent unsupported claim.
+    """
+    result = []
+    gap = False
+    for field in (voice, tail):
+        lines = list(discourse(field))
+        if ''.join(lines) != field:
+            return (), True
+        for line in lines:
+            unit = reaction_unit(line) or _interpretation(line)
+            if not unit:
+                gap = True
+                continue
+            if not unit.supported(exchange, review):
+                return (), True
+            if not gap or unit.object_text:
+                result.append(unit)
+            gap |= unit.text != line
+    return tuple(result), False
