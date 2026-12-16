@@ -45,6 +45,14 @@
     'W-FIXTURE': 'synthetic',
     'W-SLOW': 'synthetic'
   });
+  var MONITOR_TOOLS = Object.freeze(['w05-monitor']);
+  var MONITOR_TARGETS = Object.freeze(['W-MONITOR']);
+  var MONITOR_SCOPES = Object.freeze(['target-process']);
+  var MONITOR_CPU_BASES = Object.freeze(['logical-cpu-capacity-share']);
+  var MONITOR_RSS_UNITS = Object.freeze(['MB']);
+  var MONITOR_STATUSES = Object.freeze(['completed', 'limit-reached', 'stopped', 'window-closed', 'interrupted', 'failed']);
+  var MONITOR_THRESHOLD_KEYS = ['cpuPct', 'memoryMB'];
+  var MONITOR_SHA256_RE = /^[a-f0-9]{64}$/;
   var DIAGNOSIS_WINDOW_OPTIONS = Object.freeze([5, 10, 15, 30]);
   var DEFAULT_DIAGNOSIS_WINDOW = 5;
   var DIAGNOSIS_LOG_SCOPES = Object.freeze(['filtered', 'task', 'global']);
@@ -93,10 +101,16 @@
 
   var ROOT_KEYS = ['schemaVersion', 'meta', 'tasks', 'logs', 'resources'];
   var META_KEYS = ['title', 'source', 'generatedAt', 'timezone', 'note'];
-  var META_KEYS_OPTIONAL = ['collection'];
+  var META_KEYS_OPTIONAL = ['collection', 'monitor'];
   var COLLECTION_KEYS = [
     'line', 'tool', 'target', 'scope', 'cpuBasis', 'rssUnit',
     'logicalCpus', 'sampleIntervalMs', 'timeoutMs'
+  ];
+  var MONITOR_KEYS = [
+    'line', 'tool', 'target', 'scope', 'cpuBasis', 'rssUnit',
+    'logicalCpus', 'intervalMs', 'startedAt', 'endedAt', 'durationMs',
+    'status', 'complete', 'thresholds', 'sampleCount', 'snapshotSampleCount',
+    'downsampled', 'downsamplePolicy', 'anomalyCount', 'pauseCount', 'rawSamplesSha256'
   ];
   var TASK_KEYS = ['id', 'line', 'title', 'status', 'updatedAt', 'summary', 'tags', 'tests', 'failures'];
   var TEST_KEYS = ['id', 'name', 'status', 'durationMs', 'summary'];
@@ -220,14 +234,28 @@
     return true;
   }
 
+  // 时区校验需要构造 Intl.DateTimeFormat；重复校验固定数据集时该构造开销昂贵且会
+  // 造成原生内存持续增长。这里只缓存布尔校验结果，并以固定上限 FIFO 淘汰，
+  // 保证任意输入不会让缓存无限增长；校验语义与原实现完全一致。
+  var TIMEZONE_VALIDATION_CACHE_LIMIT = 32;
+  var timezoneValidationCache = new Map();
+
   function isValidTimeZone(value) {
     if (typeof value !== 'string' || value.length < 1 || value.length > 64 || !TIMEZONE_RE.test(value)) return false;
+    if (timezoneValidationCache.has(value)) return timezoneValidationCache.get(value);
+    var valid = false;
     try {
       new Intl.DateTimeFormat('zh-CN', { timeZone: value }).format(new Date(0));
-      return true;
+      valid = true;
     } catch (error) {
-      return false;
+      valid = false;
     }
+    if (timezoneValidationCache.size >= TIMEZONE_VALIDATION_CACHE_LIMIT) {
+      var oldestKey = timezoneValidationCache.keys().next().value;
+      timezoneValidationCache.delete(oldestKey);
+    }
+    timezoneValidationCache.set(value, valid);
+    return valid;
   }
 
   function validateMeta(raw, collector) {
@@ -239,6 +267,7 @@
     var ok = true;
     var copy = {};
     var collection = null;
+    var monitor = null;
     if (checkText(raw.title, '$.meta.title', 1, LIMITS.metaTitle, collector)) {
       copy.title = raw.title;
     } else {
@@ -271,6 +300,106 @@
       if (!collection) ok = false;
       else copy.collection = collection;
     }
+    if (hasOwn(raw, 'monitor')) {
+      monitor = validateMonitor(raw.monitor, collector);
+      if (!monitor) ok = false;
+      else copy.monitor = monitor;
+    }
+    return ok ? copy : null;
+  }
+
+  function validateMonitor(raw, collector) {
+    if (!isPlainObject(raw)) {
+      collector.add('$.meta.monitor', '必须是对象。');
+      return null;
+    }
+    var path = '$.meta.monitor';
+    checkKeys(raw, MONITOR_KEYS, path, collector);
+    var ok = true;
+    var copy = {};
+    if (raw.line === 'W') copy.line = 'W';
+    else { collector.add(path + '.line', '必须是 "W"。'); ok = false; }
+    if (typeof raw.tool === 'string' && includes(MONITOR_TOOLS, raw.tool)) copy.tool = raw.tool;
+    else { collector.add(path + '.tool', '必须是 "w05-monitor"。'); ok = false; }
+    if (typeof raw.target === 'string' && includes(MONITOR_TARGETS, raw.target)) copy.target = raw.target;
+    else { collector.add(path + '.target', '必须是白名单 W05 监控目标 "W-MONITOR"。'); ok = false; }
+    if (typeof raw.scope === 'string' && includes(MONITOR_SCOPES, raw.scope)) copy.scope = raw.scope;
+    else { collector.add(path + '.scope', '必须是 "target-process"。'); ok = false; }
+    if (typeof raw.cpuBasis === 'string' && includes(MONITOR_CPU_BASES, raw.cpuBasis)) copy.cpuBasis = raw.cpuBasis;
+    else { collector.add(path + '.cpuBasis', '必须是 "logical-cpu-capacity-share"。'); ok = false; }
+    if (typeof raw.rssUnit === 'string' && includes(MONITOR_RSS_UNITS, raw.rssUnit)) copy.rssUnit = raw.rssUnit;
+    else { collector.add(path + '.rssUnit', '必须是 "MB"。'); ok = false; }
+    if (typeof raw.logicalCpus === 'number' && Number.isInteger(raw.logicalCpus) && raw.logicalCpus >= 1 && raw.logicalCpus <= 1024) {
+      copy.logicalCpus = raw.logicalCpus;
+    } else { collector.add(path + '.logicalCpus', '必须是 1 至 1024 的整数。'); ok = false; }
+    if (checkNumber(raw.intervalMs, path + '.intervalMs', 100, 60000, collector)) copy.intervalMs = raw.intervalMs;
+    else ok = false;
+    var startedOk = checkIsoTime(raw.startedAt, path + '.startedAt', collector);
+    var endedOk = checkIsoTime(raw.endedAt, path + '.endedAt', collector);
+    if (startedOk) copy.startedAt = raw.startedAt;
+    else ok = false;
+    if (endedOk) copy.endedAt = raw.endedAt;
+    else ok = false;
+    if (startedOk && endedOk && Date.parse(raw.endedAt) < Date.parse(raw.startedAt)) {
+      collector.add(path + '.endedAt', '不能早于 startedAt。');
+      ok = false;
+    }
+    if (checkNumber(raw.durationMs, path + '.durationMs', 0, 3600000, collector)) copy.durationMs = raw.durationMs;
+    else ok = false;
+    if (typeof raw.status === 'string' && includes(MONITOR_STATUSES, raw.status)) {
+      copy.status = raw.status;
+      if (typeof raw.complete !== 'boolean') {
+        collector.add(path + '.complete', '必须是布尔值。');
+        ok = false;
+      } else {
+        copy.complete = raw.complete;
+        if ((raw.status === 'limit-reached' || raw.status === 'completed') && raw.complete !== true) {
+          collector.add(path + '.complete', '状态 ' + raw.status + ' 时必须为 true。');
+          ok = false;
+        }
+        if ((raw.status === 'window-closed' || raw.status === 'interrupted' || raw.status === 'failed') && raw.complete !== false) {
+          collector.add(path + '.complete', '状态 ' + raw.status + ' 时必须为 false。');
+          ok = false;
+        }
+      }
+    } else {
+      collector.add(path + '.status', '状态必须是 completed、limit-reached、stopped、window-closed、interrupted 或 failed。');
+      ok = false;
+    }
+    if (!isPlainObject(raw.thresholds)) {
+      collector.add(path + '.thresholds', '必须是包含 cpuPct 与 memoryMB 的对象。');
+      ok = false;
+    } else {
+      checkKeys(raw.thresholds, MONITOR_THRESHOLD_KEYS, path + '.thresholds', collector);
+      if (checkNumber(raw.thresholds.cpuPct, path + '.thresholds.cpuPct', 0, 100, collector)) {
+        if (!copy.thresholds) copy.thresholds = {};
+        copy.thresholds.cpuPct = raw.thresholds.cpuPct;
+      } else ok = false;
+      if (checkNumber(raw.thresholds.memoryMB, path + '.thresholds.memoryMB', 0, 65536, collector)) {
+        if (!copy.thresholds) copy.thresholds = {};
+        copy.thresholds.memoryMB = raw.thresholds.memoryMB;
+      } else ok = false;
+    }
+    if (typeof raw.sampleCount === 'number' && Number.isInteger(raw.sampleCount) && raw.sampleCount >= 1 && raw.sampleCount <= 1000000) {
+      copy.sampleCount = raw.sampleCount;
+    } else { collector.add(path + '.sampleCount', '必须是 1 至 1000000 的整数。'); ok = false; }
+    if (typeof raw.snapshotSampleCount === 'number' && Number.isInteger(raw.snapshotSampleCount) && raw.snapshotSampleCount >= 1 && raw.snapshotSampleCount <= 96) {
+      copy.snapshotSampleCount = raw.snapshotSampleCount;
+    } else { collector.add(path + '.snapshotSampleCount', '必须是 1 至 96 的整数。'); ok = false; }
+    if (typeof raw.downsampled === 'boolean') copy.downsampled = raw.downsampled;
+    else { collector.add(path + '.downsampled', '必须是布尔值。'); ok = false; }
+    if (raw.downsamplePolicy === 'none' || raw.downsamplePolicy === 'preserve-first-last-peaks-gap-fill') {
+      copy.downsamplePolicy = raw.downsamplePolicy;
+    } else { collector.add(path + '.downsamplePolicy', '必须是 "none" 或 "preserve-first-last-peaks-gap-fill"。'); ok = false; }
+    if (typeof raw.anomalyCount === 'number' && Number.isInteger(raw.anomalyCount) && raw.anomalyCount >= 0 && raw.anomalyCount <= 1000000) {
+      copy.anomalyCount = raw.anomalyCount;
+    } else { collector.add(path + '.anomalyCount', '必须是 0 至 1000000 的整数。'); ok = false; }
+    if (typeof raw.pauseCount === 'number' && Number.isInteger(raw.pauseCount) && raw.pauseCount >= 0 && raw.pauseCount <= 1000000) {
+      copy.pauseCount = raw.pauseCount;
+    } else { collector.add(path + '.pauseCount', '必须是 0 至 1000000 的整数。'); ok = false; }
+    if (typeof raw.rawSamplesSha256 === 'string' && MONITOR_SHA256_RE.test(raw.rawSamplesSha256)) {
+      copy.rawSamplesSha256 = raw.rawSamplesSha256;
+    } else { collector.add(path + '.rawSamplesSha256', '必须是 64 位小写十六进制 SHA-256。'); ok = false; }
     return ok ? copy : null;
   }
 
@@ -678,7 +807,7 @@
     var logValidation = validateLogs(input.logs, collector);
     var sampleOut = validateResources(input.resources, collector);
     validateReferences(taskValidation, logValidation, collector);
-    validateCollectionConsistency(meta, taskValidation, collector);
+    validateCollectionConsistency(meta, taskValidation, sampleOut, collector);
 
     if (collector.hasErrors()) {
       return fail(collector.errors(), collector.count());
@@ -708,11 +837,16 @@
     }
   }
 
-  function validateCollectionConsistency(meta, taskValidation, collector) {
+  function validateCollectionConsistency(meta, taskValidation, sampleOut, collector) {
     if (!meta) return;
     var collection = meta.collection || null;
+    var monitor = meta.monitor || null;
     var entries = taskValidation.entries || [];
     var i;
+    if (collection && monitor) {
+      collector.add('$.meta.monitor', '与 meta.collection 互斥：同一回执不能同时是 W04 采集与 W05 实时监控。');
+      return;
+    }
     if (collection) {
       var expectedSource = COLLECTION_TARGET_SOURCES[collection.target];
       if (expectedSource && meta.source !== expectedSource) {
@@ -729,9 +863,40 @@
       }
       return;
     }
+    if (monitor) {
+      if (meta.source !== 'redacted-local') {
+        collector.add('$.meta.source', '与 meta.monitor 矛盾：W05 实时监控快照的 source 必须为 "redacted-local"（真实本机受控监控）。');
+      }
+      if (entries.length === 0) {
+        collector.add('$.meta.monitor', 'W05 监控快照至少需要一个 W 线任务。');
+      }
+      for (i = 0; i < entries.length; i += 1) {
+        if (entries[i].task.line !== 'W') {
+          collector.add(entries[i].path + '.line', '与 meta.monitor 矛盾：W05 监控快照的所有任务线别必须为 "W"，不可混入 A/R/H/iOS。');
+        }
+      }
+      var snapshotCount = Array.isArray(sampleOut) ? sampleOut.length : 0;
+      if (monitor.snapshotSampleCount !== snapshotCount) {
+        collector.add('$.meta.monitor.snapshotSampleCount', '必须等于 resources.samples 数量（' + snapshotCount + '）。');
+      }
+      if (monitor.sampleCount < monitor.snapshotSampleCount) {
+        collector.add('$.meta.monitor.sampleCount', '原始样本数不能小于快照样本数。');
+      }
+      var shouldDownsample = monitor.sampleCount > monitor.snapshotSampleCount;
+      if (monitor.downsampled !== shouldDownsample) {
+        collector.add('$.meta.monitor.downsampled', '必须与 sampleCount > snapshotSampleCount 一致。');
+      }
+      if (monitor.downsampled && monitor.downsamplePolicy !== 'preserve-first-last-peaks-gap-fill') {
+        collector.add('$.meta.monitor.downsamplePolicy', '下采样时必须为 "preserve-first-last-peaks-gap-fill"。');
+      }
+      if (!monitor.downsampled && monitor.downsamplePolicy !== 'none') {
+        collector.add('$.meta.monitor.downsamplePolicy', '未下采样时必须为 "none"。');
+      }
+      return;
+    }
     for (i = 0; i < entries.length; i += 1) {
       if (entries[i].task.line === 'W') {
-        collector.add(entries[i].path + '.line', 'W 线任务必须附带 meta.collection（W04 工作台自检元数据），不可与普通数据混用。');
+        collector.add(entries[i].path + '.line', 'W 线任务必须附带 meta.collection 或 meta.monitor（W04/W05 元数据），不可与普通数据混用。');
       }
     }
   }
@@ -1370,6 +1535,32 @@
         timeoutMs: dataset.meta.collection.timeoutMs
       };
     }
+    if (dataset.meta.monitor) {
+      var m = dataset.meta.monitor;
+      metaFingerprint.monitor = {
+        line: m.line,
+        tool: m.tool,
+        target: m.target,
+        scope: m.scope,
+        cpuBasis: m.cpuBasis,
+        rssUnit: m.rssUnit,
+        logicalCpus: m.logicalCpus,
+        intervalMs: m.intervalMs,
+        startedAt: m.startedAt,
+        endedAt: m.endedAt,
+        durationMs: m.durationMs,
+        status: m.status,
+        complete: m.complete,
+        thresholds: { cpuPct: m.thresholds.cpuPct, memoryMB: m.thresholds.memoryMB },
+        sampleCount: m.sampleCount,
+        snapshotSampleCount: m.snapshotSampleCount,
+        downsampled: m.downsampled,
+        downsamplePolicy: m.downsamplePolicy,
+        anomalyCount: m.anomalyCount,
+        pauseCount: m.pauseCount,
+        rawSamplesSha256: m.rawSamplesSha256
+      };
+    }
     return canonicalStringify({
       schemaVersion: dataset.schemaVersion,
       meta: metaFingerprint,
@@ -1524,11 +1715,23 @@
     }
     var baseCollection = baselineDataset.meta && baselineDataset.meta.collection ? baselineDataset.meta.collection : null;
     var candCollection = candidateDataset.meta && candidateDataset.meta.collection ? candidateDataset.meta.collection : null;
-    var collectionChecked = !!(baseCollection || candCollection);
+    var baseMonitor = baselineDataset.meta && baselineDataset.meta.monitor ? baselineDataset.meta.monitor : null;
+    var candMonitor = candidateDataset.meta && candidateDataset.meta.monitor ? candidateDataset.meta.monitor : null;
+    var baseKind = baseCollection ? 'collection' : (baseMonitor ? 'monitor' : null);
+    var candKind = candCollection ? 'collection' : (candMonitor ? 'monitor' : null);
+    var collectionChecked = !!(baseKind || candKind);
     if (collectionChecked) {
-      if (!baseCollection || !candCollection) {
-        mismatchReasons.push('采集口径不一致（仅' + (baseCollection ? '基线' : '候选') + '为 W04 本地采集）');
-      } else {
+      if (!baseKind || !candKind) {
+        if (baseCollection || candCollection) {
+          mismatchReasons.push('采集口径不一致（仅' + (baseCollection ? '基线' : '候选') + '为 W04 本地采集）');
+        } else {
+          mismatchReasons.push('采集口径不一致（仅' + (baseMonitor ? '基线' : '候选') + '为 W05 实时监控）');
+        }
+      } else if (baseKind !== candKind) {
+        mismatchReasons.push('采集口径不一致（基线与候选分别为 ' +
+          (baseKind === 'collection' ? 'W04 本地采集' : 'W05 实时监控') + ' 与 ' +
+          (candKind === 'collection' ? 'W04 本地采集' : 'W05 实时监控') + '）');
+      } else if (baseKind === 'collection') {
         if (baseCollection.tool !== candCollection.tool) {
           mismatchReasons.push('采集工具不同（' + baseCollection.tool + ' vs ' + candCollection.tool + '）');
         }
@@ -1559,8 +1762,122 @@
         if (baselineDataset.meta.source !== candidateDataset.meta.source) {
           mismatchReasons.push('数据来源不同（' + baselineDataset.meta.source + ' vs ' + candidateDataset.meta.source + '）');
         }
+      } else {
+        if (baseMonitor.tool !== candMonitor.tool) {
+          mismatchReasons.push('采集工具不同（' + baseMonitor.tool + ' vs ' + candMonitor.tool + '）');
+        }
+        if (baseMonitor.line !== candMonitor.line) {
+          mismatchReasons.push('采集线别不同（' + baseMonitor.line + ' vs ' + candMonitor.line + '）');
+        }
+        if (baseMonitor.target !== candMonitor.target) {
+          mismatchReasons.push('采集目标不同（' + baseMonitor.target + ' vs ' + candMonitor.target + '）');
+        }
+        if (baseMonitor.scope !== candMonitor.scope) {
+          mismatchReasons.push('采集范围不同（' + baseMonitor.scope + ' vs ' + candMonitor.scope + '）');
+        }
+        if (baseMonitor.cpuBasis !== candMonitor.cpuBasis) {
+          mismatchReasons.push('CPU 基准不同（' + baseMonitor.cpuBasis + ' vs ' + candMonitor.cpuBasis + '）');
+        }
+        if (baseMonitor.rssUnit !== candMonitor.rssUnit) {
+          mismatchReasons.push('内存单位不同（' + baseMonitor.rssUnit + ' vs ' + candMonitor.rssUnit + '）');
+        }
+        if (baseMonitor.logicalCpus !== candMonitor.logicalCpus) {
+          mismatchReasons.push('逻辑核数不同（' + baseMonitor.logicalCpus + ' vs ' + candMonitor.logicalCpus + '）');
+        }
+        if (baseMonitor.intervalMs !== candMonitor.intervalMs) {
+          mismatchReasons.push('采样间隔不同（' + formatNumber(baseMonitor.intervalMs, 0) + ' ms vs ' + formatNumber(candMonitor.intervalMs, 0) + ' ms）');
+        }
+        if (baseMonitor.thresholds.cpuPct !== candMonitor.thresholds.cpuPct ||
+            baseMonitor.thresholds.memoryMB !== candMonitor.thresholds.memoryMB) {
+          mismatchReasons.push('监控阈值不同（CPU ≥ ' + formatNumber(baseMonitor.thresholds.cpuPct, 1) + '% / RSS ≥ ' +
+            formatNumber(baseMonitor.thresholds.memoryMB, 1) + ' MB vs CPU ≥ ' +
+            formatNumber(candMonitor.thresholds.cpuPct, 1) + '% / RSS ≥ ' +
+            formatNumber(candMonitor.thresholds.memoryMB, 1) + ' MB）');
+        }
+        if (baseMonitor.downsamplePolicy !== candMonitor.downsamplePolicy) {
+          mismatchReasons.push('下采样策略不同（' + baseMonitor.downsamplePolicy + ' vs ' + candMonitor.downsamplePolicy + '）');
+        }
+        var baseMonitorIncomplete = baseMonitor.complete !== true ||
+          (baseMonitor.status !== 'limit-reached' && baseMonitor.status !== 'completed');
+        var candMonitorIncomplete = candMonitor.complete !== true ||
+          (candMonitor.status !== 'limit-reached' && candMonitor.status !== 'completed');
+        if (baseMonitorIncomplete || candMonitorIncomplete) {
+          mismatchReasons.push('监控会话不完整（基线 status=' + baseMonitor.status + ', complete=' + baseMonitor.complete +
+            ' vs 候选 status=' + candMonitor.status + ', complete=' + candMonitor.complete + '），不可作完整会话资源异常判定');
+        }
+        if (baseMonitor.pauseCount > 0 || candMonitor.pauseCount > 0) {
+          mismatchReasons.push('监控会话含暂停（基线 ' + baseMonitor.pauseCount + ' 次 vs 候选 ' + candMonitor.pauseCount +
+            ' 次），采样不连续，不可作连续会话资源异常判定');
+        }
+        if (baseMonitor.sampleCount !== candMonitor.sampleCount) {
+          mismatchReasons.push('监控原始样本数不同（' + baseMonitor.sampleCount + ' vs ' + candMonitor.sampleCount + '）');
+        }
+        var baseMonitorDownsampled = baseMonitor.downsampled === true ||
+          baseMonitor.downsamplePolicy !== 'none' || baseMonitor.sampleCount > baseMonitor.snapshotSampleCount;
+        var candMonitorDownsampled = candMonitor.downsampled === true ||
+          candMonitor.downsamplePolicy !== 'none' || candMonitor.sampleCount > candMonitor.snapshotSampleCount;
+        if (baseMonitorDownsampled || candMonitorDownsampled) {
+          mismatchReasons.push('保峰下采样快照均值仅代表快照统计范围（基线 ' +
+            baseMonitor.snapshotSampleCount + '/' + baseMonitor.sampleCount + ' 点' +
+            (baseMonitorDownsampled ? '，策略 ' + baseMonitor.downsamplePolicy : '，全量') +
+            ' vs 候选 ' + candMonitor.snapshotSampleCount + '/' + candMonitor.sampleCount + ' 点' +
+            (candMonitorDownsampled ? '，策略 ' + candMonitor.downsamplePolicy : '，全量') +
+            '），不代表全程真均值，不作异常判定');
+        }
+        if (baselineDataset.meta.source !== candidateDataset.meta.source) {
+          mismatchReasons.push('数据来源不同（' + baselineDataset.meta.source + ' vs ' + candidateDataset.meta.source + '）');
+        }
       }
     }
+    function describeMonitorScope(monitor, snapshotPoints) {
+      if (!monitor) {
+        return {
+          monitor: false,
+          snapshotPoints: snapshotPoints,
+          rawSampleCount: null,
+          downsampled: false,
+          downsamplePolicy: null,
+          meanScope: 'legacy-snapshot',
+          status: null,
+          complete: null,
+          pauseCount: null,
+          completeFullSession: false
+        };
+      }
+      var downsampled = monitor.downsampled === true ||
+        monitor.downsamplePolicy !== 'none' || monitor.sampleCount > monitor.snapshotSampleCount;
+      var completeFull = monitor.complete === true &&
+        (monitor.status === 'limit-reached' || monitor.status === 'completed') &&
+        monitor.pauseCount === 0 && !downsampled;
+      return {
+        monitor: true,
+        snapshotPoints: snapshotPoints,
+        rawSampleCount: monitor.sampleCount,
+        downsampled: downsampled,
+        downsamplePolicy: monitor.downsamplePolicy,
+        meanScope: downsampled ? 'snapshot-downsampled' : (completeFull ? 'full-session' : 'snapshot-partial'),
+        status: monitor.status,
+        complete: monitor.complete,
+        pauseCount: monitor.pauseCount,
+        completeFullSession: completeFull
+      };
+    }
+    var baseMonitorScope = describeMonitorScope(baseMonitor, baseline.sampleCount);
+    var candMonitorScope = describeMonitorScope(candMonitor, candidate.sampleCount);
+    var monitorScope = {
+      anyMonitor: !!(baseMonitor || candMonitor),
+      anyDownsampled: baseMonitorScope.downsampled || candMonitorScope.downsampled,
+      anyIncomplete: !!(baseMonitor && !baseMonitorScope.completeFullSession) ||
+        !!(candMonitor && !candMonitorScope.completeFullSession),
+      anyPaused: !!(baseMonitor && baseMonitor.pauseCount > 0) ||
+        !!(candMonitor && candMonitor.pauseCount > 0),
+      baseline: baseMonitorScope,
+      candidate: candMonitorScope,
+      fullSessionMeansComparable: baseMonitorScope.completeFullSession &&
+        candMonitorScope.completeFullSession &&
+        baseKind === 'monitor' && candKind === 'monitor' &&
+        baseMonitorScope.rawSampleCount === candMonitorScope.rawSampleCount
+    };
     comparable = hasBothSamples && mismatchReasons.length === 0;
     var cpuAvgDeltaPp = hasBothSamples ? candidate.cpuAvg - baseline.cpuAvg : null;
     var cpuPeakDeltaPp = hasBothSamples ? candidate.cpuPeak - baseline.cpuPeak : null;
@@ -1583,6 +1900,8 @@
       hasBothSamples: hasBothSamples,
       comparable: comparable,
       collectionChecked: collectionChecked,
+      monitorChecked: !!(baseMonitor || candMonitor),
+      monitorScope: monitorScope,
       mismatchReasons: mismatchReasons,
       memoryRelativeApplicable: memoryRelativeApplicable,
       cpuAvgDeltaPp: cpuAvgDeltaPp,
@@ -1660,8 +1979,15 @@
       (baseStatus === 'failed' ? '，不判为恢复。' : '，不判为退化。');
   }
 
+  function isMonitorDataset(dataset) {
+    return !!(dataset && dataset.meta && dataset.meta.monitor && dataset.meta.monitor.line === 'W');
+  }
+
   function compareDatasets(baselineDataset, candidateDataset, rawRules) {
     var rules = normalizeCompareRules(rawRules);
+    var baseMonitorDataset = isMonitorDataset(baselineDataset);
+    var candMonitorDataset = isMonitorDataset(candidateDataset);
+    var monitorDurationNote = 'W05 实时监控会话时长仅展示，不参与明显变慢判定（会话时长非单测耗时）';
     var entries = Object.create(null);
     var keys = [];
     var baseTaskIds = Object.create(null);
@@ -1717,6 +2043,9 @@
       if (presence === 'candidate-only') presenceKind = hasOwn(baseTaskIds, entry.taskId) ? 'test' : 'task';
       var durationDeltaMs = null;
       var durationDeltaPct = null;
+      var baseMonitorTask = !!(entry.baseTask && entry.baseTask.line === 'W' && baseMonitorDataset);
+      var candMonitorTask = !!(entry.candTask && entry.candTask.line === 'W' && candMonitorDataset);
+      var monitorSession = baseMonitorTask || candMonitorTask;
       var bothTimed = baseline && candidate &&
         (baseline.status === 'passed' || baseline.status === 'failed') &&
         (candidate.status === 'passed' || candidate.status === 'failed') &&
@@ -1741,16 +2070,26 @@
       } else if (baseline.status === 'failed' && candidate.status === 'passed') {
         category = 'recovered';
       } else if (baseline.status === 'passed' && candidate.status === 'passed') {
-        slower = baseline.durationMs > 0 &&
+        var slowerByDuration = baseline.durationMs > 0 &&
           durationDeltaMs !== null && durationDeltaPct !== null &&
           Number.isFinite(durationDeltaMs) && Number.isFinite(durationDeltaPct) &&
           robustPositive(durationDeltaMs) &&
           robustAtLeast(durationDeltaMs, rules.durationSlowerAbsMs) &&
           robustAtLeast(durationDeltaPct, rules.durationSlowerPct);
-        category = slower ? 'slower' : 'unchanged';
+        if (monitorSession) {
+          slower = false;
+          category = 'unchanged';
+          note = monitorDurationNote + '；资源均值仅按快照统计范围解读。';
+        } else {
+          slower = slowerByDuration;
+          category = slower ? 'slower' : 'unchanged';
+        }
       } else {
         category = 'non_comparable';
         note = buildNonComparableNote(baseline.status, candidate.status);
+      }
+      if (monitorSession && category !== 'unchanged') {
+        note = note ? note + ' ' + monitorDurationNote + '。' : monitorDurationNote + '。';
       }
       return {
         key: entry.taskId + '::' + entry.testId,
@@ -1769,7 +2108,10 @@
         note: note,
         slower: slower,
         durationDeltaMs: durationDeltaMs,
-        durationDeltaPct: durationDeltaPct
+        durationDeltaPct: durationDeltaPct,
+        monitorSession: monitorSession,
+        durationRegressionExcluded: monitorSession,
+        durationBasisNote: monitorSession ? monitorDurationNote : ''
       };
     });
     rows.sort(function (a, b) {

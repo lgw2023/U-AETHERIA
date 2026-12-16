@@ -217,6 +217,27 @@
     </section>
 
     <div class="workbench-main" id="workbenchMain">
+    <section class="panel w05-entry" id="w05Entry" aria-labelledby="w05EntryTitle">
+      <div class="w05-entry-head">
+        <div>
+          <p class="kicker">W05 / 实时性能监控（独立本机模式）</p>
+          <h2 id="w05EntryTitle">实时监控入口与离线/合成数据区分</h2>
+        </div>
+        <span class="head-chip">独立显式启动</span>
+      </div>
+      <p class="w05-entry-copy">此静态页是离线只读工作台（W01–W04，展示受控合成样例、内置运行组或导入的脱敏快照；不联网、不自动采集）。W05 实时性能监控需在终端显式启动独立本机模式：由隔离临时 Chrome 打开本地 <code>monitor.html</code>，只接受本机监控驱动推送的受控事件；停止或到达时限后自动生成脱敏 <code>snapshot.json</code>（≤96 点，保留首尾与异常峰值），可用上方「导入快照」载入 W02 诊断与 W03 对比。实时视图与离线/合成数据始终显式区分，不互相冒充。</p>
+      <div class="w05-entry-grid">
+        <div class="w05-entry-cmd">
+          <p class="w05-cmd-label">可视化启动（独立隔离有头 Chrome；暂停/恢复/停止；默认 60 秒）</p>
+          <pre><code>node spikes/workbench/tools/monitor-run.mjs --duration 30</code></pre>
+        </div>
+        <div class="w05-entry-cmd">
+          <p class="w05-cmd-label">无头短测 / 1800 秒无人值守长测（控制锁定、真实单调计时）</p>
+          <pre><code>node spikes/workbench/tools/w05-long-run.mjs</code></pre>
+        </div>
+      </div>
+      <p class="w05-entry-note">实时监控不在此静态页内运行、不写入本页状态，也不读取真实桌面或现有浏览器配置，不冒充 A/R/H/iOS 真实运行。采样范围、CPU/RSS 口径、阈值、暂停/异常判定、96 点下采样策略、限制与证据路径见 <code>spikes/workbench/README.md</code> 的 W05 章。</p>
+    </section>
     <div class="overview-grid">
       <section class="panel kpi-panel" aria-labelledby="kpiTitle">
         <div class="panel-heading">

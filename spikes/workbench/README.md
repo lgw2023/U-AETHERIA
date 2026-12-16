@@ -1,4 +1,4 @@
-# W01 开发者工作台 · W02 联合诊断 · W03 多次运行对比 · W04 本地采集与脱敏接入（离线只读）
+# W01 开发者工作台 · W02 联合诊断 · W03 多次运行对比 · W04 本地采集与脱敏接入 · W05 实时性能监控与异常检测（离线只读 + 独立本机实时模式）
 
 U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`，不依赖其他线接口、后端服务、CDN 或远端字体。直接用现代浏览器以 `file://` 打开 `index.html` 即可使用；无构建步骤、无网络请求、无数据落盘。
 
@@ -6,7 +6,9 @@ U-AETHERIA 的独立离线只读开发者工作台，位于 `spikes/workbench/`�
 
 W04 在离线工作台之外新增**显式调用的本地采集 CLI**（仅本机 Node 内置能力，无联网、无新依赖）：实际运行本目录受控 W 测试（`tests/unit.test.mjs` 36 项真实单测；另含受控合成隐私/失败夹具），在目标 Node 测试进程内真实采集 CPU/RSS，按白名单构造最小字段脱敏回执并做 v1.0 兼容扩展以明确标注 **W 线工作台自检（不冒充 A/R/H/iOS 真实运行）**。生成的实测回执可直接单份导入工作台查看结果/日志、使用 W02 诊断，并在 W03 中导入两份进行跨次对齐与资源对比。
 
-**E / M / P / B 在展示与筛选时一律归入 A 线**（显示为 `E→A`、`M→A`、`P→A`、`B→A`）。W 仅用于 W04 工作台自检，不属于 A/R/H/iOS 四线，也不计入四线真实运行。工作台不修改核心策略、角色判断、任务数据或其他线代码；`schemaVersion` 保持 `"1.0"`，旧 v1.0 文件无需修改。
+W05 新增**显式启动的本机受控实时性能监控**：独立 Node 负载进程 `W-MONITOR` 低负载周期执行真实 W 工作台逻辑并真实采样自身 CPU/RSS；由隔离临时 Chrome 通过 `file://` 打开本地 `monitor.html` 实时视图，只接受本机驱动推送的受控帧（无网络服务、无监听端口、无持久化）。支持可配置阈值异常区间、暂停/恢复/停止、时限自动结束、窗口关闭/信号/失败清理；结束时自动生成脱敏快照（v1.0 + 可选 `meta.monitor`，≤96 点保留首尾、全局峰值与异常起止/CPU/RSS 峰值，完整真实样本与异常区间另存 JSONL 并记录 SHA-256）供离线工作台 W02 诊断与 W03 对比。另提供独立无人值守长测命令（默认 1800 秒，隔离 headless，控制锁定，真实单调计时，足时且首末样本覆盖足时后自动退出并报告完整/不完整）。
+
+**E / M / P / B 在展示与筛选时一律归入 A 线**（显示为 `E→A`、`M→A`、`P→A`、`B→A`）。W 用于 W04 工作台自检与 W05 实时监控快照，不属于 A/R/H/iOS 四线，也不计入四线真实运行。工作台不修改核心策略、角色判断、任务数据或其他线代码；`schemaVersion` 保持 `"1.0"`，旧 v1.0 文件无需修改。
 
 ## W04 本地测试采集与脱敏接入
 
@@ -55,9 +57,112 @@ node spikes/workbench/tools/collect-run.mjs --help
 - 工作台检测到 W 采集回执后：真实回执显示 `W 工作台自检 · 非 A/R/H/iOS 真实运行` 徽标与 `W n（工作台自检）`，受控合成夹具显示 `W 受控合成夹具 · 非真实项目运行` 徽标与 `W n（受控合成夹具）`；徽标标题含目标/范围/CPU 基准/RSS 单位（十进制 MB）/采样与超时；动态出现 `W` 线别筛选页签，任务/测试与详情线别显示 `W`；W03 真实回执运行卡显示 `W 自检` 与「W 工作台自检（非 A/R/H/iOS）」，合成 W 夹具显示 `W 合成夹具` 与「W 受控合成夹具（非真实项目）」，选择项前缀 `[W]`。真实 W 回执 `source="redacted-local"`、标题 `W04 本机实测 · W 工作台单元测试`；合成隐私夹具 `source="synthetic"`、标题 `W04 受控合成夹具 · 脱敏与失败路径`，明确区分。
 - 复验：用单份导入 `evidence/w04-real-run-1.json`，应见 W 标注、3 个任务（每组 12 项测试）、36 条脱敏日志、资源图与真实采样点、毫秒采样跨度与毫秒时间（图轴、采样表、采样选择、日志、W02 诊断）；W02「CPU 峰值」诊断可联动采样与日志；在对比视图多选导入 `w04-real-run-1.json` 与 `w04-real-run-2.json`，应按生成时间排序、36 项稳定任务/测试 ID 全部对齐（当前无失败/新增/缺失），资源卡以 MB 展示实测 CPU/RSS 差值，短任务采样跨度/时刻不同则显示「需复核（采样条件不一致）」并保留差值；单份导入 `evidence/w04-fixture-fail.json`，应见 `W 受控合成夹具` 非真实标注、1 个 `W-FIXTURE` 任务（1 通过/1 失败/1 跳过）、失败卡定位到 `L-W04-FIX-002`、W02 诊断可用，且页面与回执中不出现任何虚构隐私哨兵；导入旧 `rssUnit="MiB"` 回执会被拒绝并提示重新采集；混合 W 与无采集元数据快照（即使采样时刻相同）或不同逻辑核数 W 回执对比时均标记需复核且不出现「超阈值」/回归判定。
 
+## W05 实时性能监控与异常检测
+
+### 显式启动、实时/离线区分与关键接口
+
+W05 **不在离线静态页内自动运行**：`index.html` 仍是纯离线只读工作台，但默认单份视图顶部新增常显的 `#w05Entry`「实时监控入口与离线/合成数据区分」，写明以下命令与实时/离线/合成数据的边界。W05 实时视图是独立的本地 `monitor.html`（严格 CSP、仅加载本地 `assets/monitor.css` 与 `assets/monitor.js`），由显式启动的本机命令使用已安装 Playwright 的隔离临时 Chrome/Chromium 以 `file://` 打开；Node 驱动仅通过 Playwright 受控函数 `window.w05SendControl`（Playwright `exposeFunction('w05SendControl', ...)`）与 `window.W05Monitor.applyFrame` 推送白名单事件与白名单帧，**无网络服务、无监听端口、不读取现有浏览器 profile、不持久化**。页面标注「实时 · 本机受控 W 负载（非离线合成）」；未收到受控帧时显示等待态，不绘制任何合成曲线或伪造样本；离线静态工作台样例/夹具/导入快照仍明确标注离线/合成/本地脱敏回执，不冒充实时采样。
+
+从仓库根目录运行：
+
+```bash
+# 普通桌面可视化（默认打开独立隔离有头 Chrome；暂停/恢复/停止；默认 60 秒）
+node spikes/workbench/tools/monitor-run.mjs --duration 30
+
+# 隔离无头短测（自动化/CI 风格；结束后自动保存桌面/窄屏实时截图）
+node spikes/workbench/tools/monitor-run.mjs --headless --duration 10 --interval-ms 500 \
+  --cpu-threshold 10 --mem-threshold 256 --screenshots
+
+# 指定新目录（必须位于 spikes/workbench/ 内且不存在；缺省自动创建 evidence/w05-session-<随机>）
+node spikes/workbench/tools/monitor-run.mjs --headless --duration 10 \
+  --out-dir spikes/workbench/evidence/w05-my-run
+
+node spikes/workbench/tools/monitor-run.mjs --help
+```
+
+- 可视化命令默认启动隔离的有头 Chrome 窗口（自动解析本机 Playwright；若本机全局模块不在常见位置，可执行 `NODE_PATH="$(npm root -g)" node spikes/workbench/tools/monitor-run.mjs --duration 30`）。隔离临时配置由 Playwright 自动创建并清理，不读取真实桌面或现有浏览器配置。日常自动验收只运行 `--headless`，不弹出/操作真实桌面窗口。
+- `--stdio-control` 是供无头自动化测试使用的受控本机 stdin 单行白名单控制（只接受 `pause` / `resume` / `stop`，其余行忽略），不是任意命令接口；页面按钮/键盘（Tab 聚焦 + Enter/Space）走 Playwright 受控绑定调用同一控制逻辑。
+- 输出目录禁止覆盖：`--out-dir` 必须是 `spikes/workbench/` 内已存在父目录下的新目录（无 shell、无递归创建、拒绝已存在/越界/符号链接逃逸），文件以 `wx` 独占创建（权限 `0600`）；缺省路径为 `evidence/w05-session-<随机>`。成功与错误提示不回显调用方传入的路径/文件名；快照、报告与原始证据均不包含调用方路径、原始命令或环境变量。
+- 退出码：`0` 正常结束且清理完成（达到时限 `limit-reached` 或人工停止 `stopped`）；`1` 参数/输出边界错误；`2` 窗口关闭等不完整结束（已清理，报告/快照 `complete=false`）；`4` 运行/目标/清理失败或采样停滞/覆盖不足/时钟回退/时长超出格式上限（已清理，报告 `complete=false`、`status=failed` 并记录 `errorCode`）；`130`/`143` 收到 SIGINT/SIGTERM 中断（已清理，写不完整报告/快照，退出码保留）。
+
+### 受控目标与真实采样口径
+
+- **白名单真实目标 `W-MONITOR`**：`tools/w05-target.mjs` 是由驱动以固定脚本路径、固定数值参数（`--interval-ms`）和最小环境变量启动的独立 Node 进程（`stdio:['ignore','ignore','ignore','ipc']`，仅通过受限 IPC 上报白名单消息；不派生其他进程）。它低负载周期（`workIntervalMs = clamp(intervalMs/2, 50…250ms)`）执行真实 W 工作台核心逻辑：克隆并校验 `data/sample.json`、`samples/runs/run-1.json`、`samples/runs/run-2.json`，运行 `summarizeDataset`、`compareDatasets`、`getResourceMetrics`、`fingerprintDataset`；在自身进程内用 `process.cpuUsage()` 与 `process.memoryUsage.rss()` 采样。不支持任意命令、任意脚本、PID 扫描、其他线数据或桌宠目标。
+- **范围**：仅目标 Node 负载进程自身，不含监控驱动、隔离 Chrome、浏览器页面或整机；目标进程内的工作负载与 Node 运行时本身计入。
+- **CPU 基准**：`cpuPct = 目标进程 cpuUsage(user+system 微秒增量) / (墙钟毫秒增量 × 逻辑 CPU 数) × 100`；`cpuBasis="logical-cpu-capacity-share"`，**100% 表示占满全部逻辑核**；`meta.monitor.logicalCpus` 记录本机逻辑核数。首个样本为进程启动到首次采样的平均占比，其后为相邻采样区间增量；暂停恢复后重置基线，只计算恢复后的真实区间。不是整机 CPU，不是单核百分比。
+- **RSS 单位**：`memoryMB = process.memoryUsage.rss() / 1,000,000`（十进制 MB，1 MB = 1,000,000 字节）；`rssUnit="MB"`。包含 Node 运行时、W 核心、样例数据与目标工作负载。
+- **采样时间与数量**：每个样本带真实 ISO 8601 UTC 毫秒时间戳，驱动校验严格递增后分配连续 `seq` 与监控分段 `segment`；间隔默认 500ms（长测默认 1000ms），范围 100–60000ms。**不补点、不伪造时间、不加速、不模拟时钟**。前端曲线只显示最近有界的 180 个真实样本（帧最多 240 点）；完整真实样本始终逐行流式写入 `samples.jsonl`，驱动内存不随长测样本总量线性增长。
+- **真实目标负载**：本机实测初始样本约 12–14% CPU（进程启动阶段），之后低负载约 0.1–0.4% CPU（按全部 10 逻辑核容量计），RSS 约 62–66 MB（十进制，随 Node/W 核心加载缓慢上升）；具体值随机器/运行时波动，均来自目标进程真实采样。
+
+### 可配置阈值、异常区间与暂停/恢复/停止语义
+
+- **阈值配置**：`--cpu-threshold`（0–100，默认 70，单位 %）与 `--mem-threshold`（0–65536，默认 256，单位十进制 MB）；有效判定为逻辑「或」：样本 `cpuPct ≥ cpu 阈值` **或** `memoryMB ≥ memory 阈值`（**含等号**）。阈值为 0 时任何非负样本都会命中；非法/越界值在启动前以用法错误拒绝。
+- **异常区间**：同一区间从第一个命中样本开始、到连续命中的最后一个样本结束（起止均为实际命中样本时间，单点区间起止相同）；峰值是区间内最大真实 CPU/RSS 值及对应实际样本时间（并列取最早样本）。区间记录含 `id`、`startAt/endAt`、`startSeq/endSeq`、`sampleCount`、实际阈值、`cpuPeak`、`memoryPeak`、`cpuBreached`/`memoryBreached`（区间内是否有该指标命中）、`ongoing`。页面与日志明确展示起止、两个峰值、命中指标与阈值依据。
+- **连续性规则（有明确依据）**：仅当样本属于**同一分段 `segment`**、序号连续（`seq = 上一命中样本 seq + 1`）、时间严格递增且相邻实际采样间隔不超过 `max(2 × intervalMs, intervalMs + 250ms)` 时才延续同一异常区间；否则关闭旧区间并开启新分段区间。超容差采样间断、缺失序号、恢复后的新分段都会切断异常区间，不把间断当作连续异常。
+- **暂停**：向目标发送暂停后目标清除采样定时器并确认；驱动增加 `pauseCount`，立即关闭仍开启的异常区间（截止到最后真实命中样本），不产生任何补点；暂停期间不接收/写入样本，状态为「已暂停采样」，`sampleCount` 不增长。**时限按单调墙钟继续计时**（暂停不延长截止时间）；暂停期间到达时限会正常结束并如实标记 `durationSatisfied` 可能为 false。恢复时目标重置 CPU 基线、启动新采样计时，驱动递增 `segment`（`segmentCount`），恢复后的命中属于新异常区间，不跨暂停合并；页面曲线在分段/超容差间断处断线，不连接成连续折线。目标低负载 W 工作循环在暂停期间继续运行（暂停仅停止采样与异常连续性；页面/README 明确说明）。
+- **停止**：页面「停止并结束」（或受控 stdin `stop`）触发 `stopped`：停止目标、关闭活动异常区间、保留真实样本生成快照（`complete=true`，`durationSatisfied` 按实际覆盖判定）并清理；显式不完整原因（窗口关闭/信号/目标失败）写 `complete=false`，快照任务/测试标记失败并保留真实样本，不伪造完成。
+- **时限自动结束与单调上限/采样停滞保护**：`elapsedMs` 为驱动单调计时（`performance.now()`）到结束请求时刻。真实首末覆盖分别记录为 `coverageMs = 最后样本时间 − 首样本时间`（样本时间戳跨度）与 `monotonicCoverageMs = 最后样本到达单调时刻 − 首样本到达单调时刻`（驱动接收单调跨度，防墙钟跳变虚增覆盖）；`durationSatisfied = elapsedMs ≥ duration && coverageMs ≥ duration && monotonicCoverageMs ≥ duration`。正常采样时在单调计时达到 `--duration` 且双覆盖均足时自动结束为 `limit-reached`（通常约时长加不足一个采样间隔；若时刻容差边缘会等到下一真实样本，不补点）。为避免无限等待：
+  - **覆盖收尾宽限上限**：`finishGraceMs(intervalMs) = min(1500, max(500, intervalMs + 250))` 毫秒；到时限后若仍运行且双覆盖未足，最多等待该宽限（加 500ms 状态轮询），超过即异常结束为 `failed`、`errorCode="w05-coverage-incomplete"` 并清理；采样间隔大于短会话时不会再等到下一个间隔或无限阻塞，常规短监控按时（有界）结束，覆盖不足不伪造补点/不判完整；暂停中到时限按 `limit-reached` 结束且 `durationSatisfied=false`。
+  - **采样停滞保护**：目标 ready 后首样本超过 `initialSampleStallMs(intervalMs) = max(600, min(1500, intervalMs + 500))` 毫秒未到，或运行中（非暂停）距上次收到样本超过 `sampleStagnationLimitMs(intervalMs) = max(2 × intervalMs + 250, 1200)` 毫秒，异常结束为 `failed`、`errorCode="w05-sample-stagnant"` 并清理；目标未 ready 总体启动等待上限 5000ms（`w05-target-start-timeout`）。
+  - **系统钟回退/顺序保护**：样本时间戳必须严格递增，否则失败 `w05-sample-order`；结束请求时若墙钟早于会话开始或早于末样本超过 1s，标记 `clockRegression=true`、状态 `failed`、`errorCode="w05-clock-regression"`，不尝试导出时间窗矛盾快照，仅保留真实原始证据与不完整报告；单调覆盖判定确保墙钟向前跳变也不能代替真实时长。
+  - 所有异常结束路径都停止/终止目标、关闭隔离浏览器与文件句柄并写不完整报告/已有真实样本快照；长测完成判定额外要求 `elapsedMs/coverageMs/monotonicCoverageMs ≥ requiredDurationMs`、`pauseCount=0`，覆盖不足或停滞绝不能通过长测。
+  - **时长上限与收尾余量**：CLI 可请求时长明确收窄为 `1–3500` 秒（`--duration`；长测正式时长 `1800–3500` 秒），快照/schema 格式上限保持 `durationMs ≤ 3,600,000` 毫秒（3600 秒）；预留 100 秒余量覆盖最大 1500ms 收尾宽限 + 500ms 状态轮询，因此 `elapsedMs` 记录真实值、不截断也不会因到时限后的正常收尾超出格式上限。极端外部停顿导致真实 `elapsedMs > 3,600,000` 时标记 `durationExceedsFormat=true`、`errorCode="w05-duration-exceeds-format"`、状态 `failed` 并跳过快照（不截断、不伪造），报告保留实际值；1800 秒及最大 3500 秒输入均可用。`startedAt/endedAt` 为真实 UTC 时间，`endedAt` 取结束请求时刻（不含清理耗时）。
+- **窗口关闭 / 信号 / 失败清理**：驱动监听 Playwright 页面关闭/浏览器断开、SIGINT/SIGTERM、目标异常退出/错误消息、控制超时与帧拒绝。所有路径统一停止/强制终止目标进程组（IPC `stop` → SIGTERM → SIGKILL 兜底）、关闭隔离浏览器、关闭原始 JSONL 文件句柄、移除信号监听；清理字段写入报告 `cleanup`。窗口关闭/信号/失败在已有真实样本时仍导出实际快照（状态 `window-closed`/`interrupted`/`failed`，`complete=false`，任务失败），不写完成假象；无样本时只写不完整报告。
+
+### 96 点限制、完整证据、下采样与完整性哈希
+
+- **不丢头尾与峰值**：`--duration 1800 --interval-ms 1000` 原始样本约 1800+ 点，超过 v1.0 快照 96 点上限。快照仍为严格 v1.0 + 可选 `meta.monitor` 兼容扩展，最多 96 点；选择算法固定可复现：强制保留 `seq=0`（首）、`seq=N−1`（尾）、全局 CPU 峰值样本、全局内存峰值样本，以及**每个异常区间的起点、终点、CPU 峰值、内存峰值**对应真实样本；不足 96 点时按最大序号间隔中点均匀补齐，优先靠近大空档中心；所有选中点均按原始 `seq` 从真实样本读取，**不插值、不生成假时间戳或假数值**，按时间升序输出。强制点超过 96 时按「首、尾、全局峰值、各异常 CPU/内存峰值、异常起止」优先级截断并在报告 `snapshotSelection` 记录 `mandatoryCount`、`preservedMandatoryCount`、`omittedMandatoryCount`；完整异常峰值/起止同时保留在快照日志 `w05://W-MONITOR/anomaly/<id>`（日志上限 240）与完整证据中。常规实测/自检均 `omittedMandatoryCount=0`。
+- **完整原始证据**：输出目录中 `samples.jsonl` 逐行保存**全部真实样本**（`seq,segment,at,cpuPct,memoryMB`），`anomalies.jsonl` 逐行保存**全部已关闭异常区间**；`report.json` 记录 `sampleCount`、`anomalyCount`、`anomalies`（最多 300 段完整记录，超出时 `anomaliesTruncated=true`，完整记录仍在 `anomalies.jsonl`）、全局 `metrics`（CPU 均值/峰值/峰值时间、RSS 均值/峰值/峰值时间）、起止/单调时长/覆盖、阈值、目标工作周期计数、`liveView`（页帧数/本地请求/外部拦截/错误/CSP/截图）、`cleanup` 与 SHA-256 完整性。快照 `meta.monitor.rawSamplesSha256` 等于 `samples.jsonl` 文件 SHA-256；报告 `integrity` 同时给出 `rawSamplesSha256`、`anomaliesSha256`、`snapshotSha256`。
+- **下采样策略口径**：`meta.monitor` 记录 `sampleCount`、`snapshotSampleCount`、`downsampled`、`downsamplePolicy`（未下采样为 `"none"`；下采样为 `"preserve-first-last-peaks-gap-fill"`）、`anomalyCount`、`pauseCount`、`status`、`complete`、阈值、逻辑核数、间隔、起止/时长与原始哈希。核心校验强制 `snapshotSampleCount === resources.samples.length`、`downsampled === (sampleCount > snapshotSampleCount)`、策略与下采样一致、`sampleCount/snapshotSampleCount` 与样本上限一致。
+- **快照内容**：`source="redacted-local"`、`line="W"`、唯一任务 `W-MONITOR`、唯一测试 `T-W05-MONITOR-01`、`meta.timezone="UTC"`、`meta.generatedAt=endedAt`；完整会话写入一条脱敏 info 日志 `L-W05-SESSION`，每个异常一条 warn 日志（显示起止、CPU/RSS 峰值与阈值依据，最多 239 条异常日志）；不完整会话则任务/测试 `failed`，`L-W05-SESSION` 为 error 并产生通用脱敏 failure（`F-W05-MONITOR-01`）定位到该日志。快照最大 96 点、≤1 MiB，可直接导入离线工作台。
+- **W02/W03 兼容与会话/资源统计保护**：工作台识别 `meta.monitor` 后显示徽标 `W 实时监控快照 · 非 A/R/H/iOS 真实运行`（标题含目标/范围/CPU 基准/RSS 单位/采样间隔/阈值/快照点数/下采样/状态/暂停次数）、`W n（实时监控快照）`、毫秒时间显示与 W02 资源图/诊断/日志；W03 运行卡显示 `W 监控` 与「W05 实时监控快照（非 A/R/H/iOS）」。`meta.monitor` 与 `meta.collection` 互斥；仅一侧为 W05 实时监控、W05 与 W04 混合、或双方 `tool/line/target/scope/cpuBasis/rssUnit/logicalCpus/intervalMs/thresholds/downsamplePolicy/数据来源` 不同均触发「需复核（采样条件不一致）」且不判超阈值；同口径但真实采样跨度/时刻/点数不同也保守标需复核，保持 W03 可比性保护；旧 v1.0/W04 语义不变。
+  - **监控会话时长不判明显变慢**：W03 对齐行带 `monitorSession=true`、`durationRegressionExcluded=true`、`durationBasisNote`。按 `(taskId,testId)` 对齐、状态翻转（新增失败/持续失败/恢复）与失败日志定位完全保留；通过→通过即使会话时长从 10 秒变 30 秒也保持「无显著变化」、`slower=false`，不计入明显变慢与退化；行内仍展示双方真实时长与差值/百分比，但文案明确为「监控会话时长（仅展示）…不参与明显变慢判定」，并给出原因注释「会话时长非单测耗时」；W03 结论附加监控会话说明。普通 W01-W04 测试耗时规则不变。
+  - **快照资源统计范围与降级复核**：`compareResourceRuns` 返回 `monitorScope`（基线/候选的 `snapshotPoints/rawSampleCount/downsampled/downsamplePolicy/status/complete/pauseCount/meanScope/completeFullSession` 及 `anyMonitor/anyDownsampled/anyIncomplete/anyPaused/fullSessionMeansComparable`），资源横幅显式追加「快照统计范围：基线 …；候选 …」。对 `meta.monitor` 额外保护：任一侧不完整（`complete!==true` 或状态非 `limit-reached/completed`，如中断/窗口关闭/失败/人工提前停止）、任一侧 `pauseCount>0`、原始样本数 `sampleCount` 不同、或任一侧为保峰下采样快照（`downsampled`/策略非 `none`/原始样本数>快照点数，含双方均下采样，即使原始样本数相同）时，资源对比降级为「需复核」并列出明确原因，`comparable=false`、全部资源异常判定为 false（`anyAbnormal=false`），仅展示快照范围差值；下采样时均值标签标为「均值（快照点）」、明细标注「快照点均值非全程真均值」「保峰下采样按快照样本统计」，绝不将保峰快照均值当全程真均值作异常判断。只有双方均为完整 `limit-reached/completed`、无暂停、未下采样、原始样本数一致且通过既有采样点数/跨度/相对时刻/口径检查的监控快照才可判资源异常；常规 W04 旧快照资源语义保持原样。
+
+### 实时页面与证据
+
+- `monitor.html` + `assets/monitor.js` + `assets/monitor.css`：独立实时页；CPU/RSS 双 SVG 曲线（真实时间轴、阈值虚线、异常区间阴影、暂停/分段/超容差断线、点 `<title>` 显示真实时间与数值、点数/异常数/异常列表/最近样本表均设上限，DOM 与内存有界）；状态/单调时长/目标时限/样本数/异常数/阈值/当前值与全局摘要卡；异常区间列表显示起止、持续时长、CPU/RSS 峰值与是否达到阈值、命中依据与样本序号范围；最近 8 个真实样本表；控制按钮与键盘焦点样式；390px 窄屏单列不横向溢出。页面 `window.W05Monitor` 仅暴露 `applyFrame` 与 `getDiagnostics`，帧校验严格白名单字段/范围/枚举/数组上限，拒绝畸形/注入/超长帧且不抛异常、不改变已显示状态；无 `innerHTML`/动态脚本/`eval`/网络 API/存储/`postMessage`/当前挂钟计时。
+- 输出目录（每次新建）包含：`snapshot.json`、`report.json`、`samples.jsonl`、`anomalies.jsonl`；可选 `live-desktop.png`、`live-narrow.png`（`--screenshots` 或长测默认开启，真实隔离 headless 页面结束时截取）。页面/快照/报告/日志均为白名单字段与纯文本/数值，不含原始路径、PID、命令、环境或目标原始输出（目标 `stdio` 丢弃，仅 IPC 白名单消息）。
+
+### W 目标负载资源排查与最小优化
+
+- **排查对象与工作量**：`W-MONITOR` 的 `runWorkCycle` 每个周期对固定的 `data/sample.json`、`samples/runs/run-1.json`、`samples/runs/run-2.json` 各做一次 `validateDataset`（克隆输入），随后 `summarizeDataset`、`compareDatasets`、`getResourceMetrics`、`fingerprintDataset`；长测默认 `intervalMs=1000` 时 `workIntervalMs=250ms`（4 周期/秒，约 3×4=12 次校验/秒）。仪器计数确认旧实现每个校验周期恰好构造 **3 次 `Intl.DateTimeFormat`**（分别来自 3 个固定快照 `meta.timezone` 校验，均为 `Asia/Shanghai`），`Intl.NumberFormat` 为 0 次；无减少/跳过任何校验或数据。
+- **受控等量短基准证据**（脚本 `evidence/w05-target-perf-bench.mjs`，结果 `evidence/w05-target-perf-bench.json`，受控独立 Node 进程，全部运行同一份工作量并核对 `tasksTotal/compareTotal/compareHash/fingerprintLength` 完全一致；短基准不等同于 1800 秒实测）：
+  - 直接微基准：重复 6000 次 `new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai'}).format(...)` → RSS `+194.18 MB`（JS `heapUsed +1.38 MB`、`external/arrayBuffers 0`）；复用单个 formatter 做 6000 次 `format` → RSS `+8.6 MB`。
+  - 等工作量 2000 周期（同步）：旧路径（禁用缓存命中，每次构造 Intl）`dtfCalls=6000`、RSS `+218.92 MB`、耗时 987ms；优化后 `dtfCalls=1`、RSS `+25.54 MB`（约 400 周期后进入平台，随后仅约 `+2.7 MB`）、耗时 884ms；两者工作量校验和完全一致（`tasksTotal=18000`、`compareTotal=26000`、`compareHash=52000`、`fingerprintLength=3366`）。
+  - 等工作量 500 周期（4ms 定时节奏）：旧路径 `dtfCalls=1500`、RSS `+67.80 MB`；优化后 `dtfCalls=1`、RSS `+17.88 MB`；校验和仍完全一致。
+  - 结论边界：等量对照和高频直接微基准把增长来源指向重复构造 `Intl.DateTimeFormat` 的原生（非 JS 堆）内存开销，而不是 JS 对象图；但不据此把相关性说成已确定的底层泄漏机制，也不把短基准结果当作正式 1800 秒长测数据或静态阈值调优依据。
+- **最小优化**：仅修改 `assets/workbench-core.js:isValidTimeZone`，用 `Map` 缓存该时区名的布尔校验结果，最多 **32** 条、满时 FIFO 淘汰最旧条目；命中缓存直接返回布尔结果、不再构造 `Intl.DateTimeFormat`；非法时区仍构造一次并判 false 后缓存，结果与错误语义不变。缓存为私有闭包、仅保存至多 32 个长度 ≤64 的时区字符串与布尔值，任意用户输入都不会造成缓存无限增长；不修改输入数据、校验字段、日志、错误文案、隐私边界、采样频率、阈值或真实样本；不强制 GC、不引入依赖/网络/持久化。优化后同一初始化/校验/对比/指纹工作量仅首周期首次时区构造 1 次 Intl，后续复用缓存。
+- **回归**：`tests/w05-core.test.mjs` 增加时区缓存回归，使用隔离 VM 计数 `Intl` 构造：固定样例重复校验 200 次仅构造 1 次 `DateTimeFormat`，结果与正常核心一致且 0 次 `NumberFormat`；非法时区重复 5 次仍拒绝且错误不含原值、仅首次构造；80 个不同合法时区后最早条目已被 32 条 FIFO 淘汰（再次校验新增 1 次构造）、最近条目仍命中（0 次新增），证明缓存有界且语义不变。W01-W04 原 98 项回归、隐私与校验全部保留通过。
+
+### 独立 1800 秒无人值守长测
+
+正式长测命令（可复制，从仓库根目录运行；**默认恰好要求 1800 秒，控制锁定，无暂停/提前停止，强制隔离 headless，不加速/不模拟时钟**）：
+
+```bash
+node spikes/workbench/tools/w05-long-run.mjs
+```
+
+- 默认时长 1800 秒（可显式 `--duration-seconds <1800–3500>`，不可低于 1800 或高于 3500，除非明确 `--self-test --duration-seconds <1–60>`）；采样间隔默认 1000ms（`--interval-ms` 可按 100–60000 调整，样本数更多时仍由 96 点下采样 + 完整 JSONL 保留）；阈值选项同 monitor-run；`--headless` 恒启用；每 500ms 向实时页推送有界状态帧。
+- 运行中页面与驱动均锁定控制（`locked=true`，暂停/恢复/停止按钮禁用、忽略控制），不调用暂停；`pauseCount` 必须为 0。结束条件同时要求真实单调计时达到时长、样本时间戳跨度与接收单调跨度均覆盖达到时长（且真实采样流无停滞；收尾宽限有明确上限），通常约 1800 秒 + 不足一个采样间隔（约 1800–1802 秒），**不会提前结束、不会无限等待或用模拟时钟凑时**；采样停滞/覆盖不足/时钟回退会失败清理并报告不完整。
+- 自动在 `evidence/` 新建唯一目录 `w05-long-<随机>`（不覆盖已有文件；权限 `0700`），输出 `report.json`（完整异常记录与完整性哈希）、`long-run-report.json`（长测结论 `complete`、要求/实际单调时长、首末覆盖、样本/异常数、CPU/RSS 指标、清理证据、失败原因列表）、`snapshot.json`（≤96 点脱敏快照）、`samples.jsonl`、`anomalies.jsonl`、`live-desktop.png`、`live-narrow.png`。若被信号中断、窗口关闭或运行失败，同样清理并写出 `complete=false` 的 `long-run-report.json`，明确报告「不完整」并非零退出。
+- 判定函数（`tools/w05-core.mjs:evaluateLongRunCompletion`）要求全部满足：`report.complete=true`、`status="limit-reached"`、`elapsedMs ≥ 要求时长`、`coverageMs ≥ 要求时长`、`monotonicCoverageMs ≥ 要求时长`、`durationSatisfied=true`、`pauseCount=0`、清理字段 `targetExited/browserClosed/rawFilesClosed/temporaryArtifactsRemoved=true`。不完整时报告具体原因（如「单调计时不足」「首末样本实际覆盖不足」「单调首末样本覆盖不足」「清理证据不完整」）。`long-run-report.json` 同时记录 `coverageMs`、`monotonicCoverageMs`、`metrics`、`anomalies`、`integrity`、`liveView`、`cleanup` 与 `evaluation.reasons`。
+- **短时等价验证**（仅验证同一条长测链路，不冒充 1800 秒认证，且**不放进日常短回归**）：
+
+```bash
+node spikes/workbench/tools/w05-long-run.mjs --self-test --duration-seconds 4 --interval-ms 500
+```
+
+自检输出明确标注 `selfTest=true`、`certifies1800Seconds=false`，只验证与正式长测相同的隔离 headless、真实目标采样、单调计时、流式证据、快照导出与清理链路，不冒充 1800 秒认证；每次运行新建 `evidence/w05-long-selftest-<随机>/` 目录，不覆盖已有长测/证据、不参与日常自动回归。最近一次自检口径示例：退出码 `0`，`long-run-report.json` 中 `complete=true`、要求 `4000 ms`、单调计时 `4179 ms`、时间戳/单调首末样本覆盖 `4008 / 4007 ms`、真实样本 9 点、暂停 0 次、异常 0 段、CPU 均值/峰值 `1.3572% / 11.6482%`、RSS 均值/峰值 `57.78 MB / 64.14 MB`、清理四项全 true，证据在 `spikes/workbench/evidence/w05-long-selftest-TtHEBX/`。正式 1800 秒长测由操作者运行上方命令并等待自然结束（自动回归不运行正式长测；`run-acceptance.sh` 不启动、不读取、不覆盖任何正式长测目录）。
+
+### 工具与限制清单
+
+- `tools/w05-core.mjs`：无 I/O/时钟/随机纯逻辑（阈值、异常跟踪、连续性切断、96 点选择、长测完成判定）；`tools/w05-target.mjs`：白名单 `W-MONITOR` 真负载与进程内真实采样；`tools/w05-browser.mjs`：隔离 Playwright/Chrome 打开本地 `monitor.html`、拦截所有外部请求并计数、受控推送/截图；`tools/w05-session.mjs`：会话生命周期/流式证据/异常与暂停/清理/报告编排（支持依赖注入以在单测验证窗口关闭与目标失败路径）；`tools/w05-snapshot.mjs`：脱敏快照构造并调用工作台核心校验；`tools/monitor-run.mjs`：可视化/无头 CLI；`tools/w05-long-run.mjs`：独立长测 CLI。
+- **限制**：W05 目标是本机 W 自有低负载 Node 进程，不监控整机/A/R/H/iOS/桌宠/其他线，也不接收任意命令或 PID 扫描；CPU 为全部逻辑核容量占比（目标单线程低负载时数值较小，页面按阈值/实际值自动取纵轴上限，阈值可按需调低观察告警），RSS 为进程十进制 MB，不包含子进程/整机；异常规则是单样本绝对值阈值（CPU/RSS 或关系、含等号、同分段连续序号与容差内才合并），不是统计显著性检测，且阈值跨暂停/恢复不会合并；暂停仅停采样，目标 W 负载仍运行，时限按墙钟继续；常规采样在时限+有界收尾宽限内取得真实首末覆盖，目标停止采样/覆盖不足/时钟回退/顺序错误会在单调上限/停滞上限内异常失败清理，不补点不判完整；CLI 时长输入上限 3500 秒、格式上限 3600 秒（100 秒收尾余量），不静默截断实际值（极端超格式时失败并跳过快照）；快照 96 点下采样在极端情况（强制点 >96，如极多异常区间）按优先级截断并完整记录于报告/异常 JSONL/日志，常规场景强制点均保留；报告 `anomalies` 数组最多 300 段（其余在 `anomalies.jsonl`），快照异常日志最多 239 段 + 1 会话日志；原始 JSONL 文件随运行时长线性增长（1800 秒×1 秒约 1800 行，内存/前端有界）；前端只显示最近 180 点/最近 20 段异常/最近 8 样本；W03 对监控会话时长只展示不判明显变慢（非单测耗时），不完整/暂停/不同原始样本数/保峰下采样快照资源对比降级需复核并明确标记快照统计范围，不把快照点均值当全程真均值；默认有头 Chrome 可视化需本地桌面会话与已安装 Playwright（本机自动解析常见全局路径，否则设置 `NODE_PATH="$(npm root -g)"`），自动化验收仅覆盖隔离 headless，未实测真实有头窗口人工拖拽/关闭；窗口关闭清理通过注入依赖单测覆盖，SIGTERM/暂停/恢复/停止/目标失败/采样停滞/覆盖不足/时钟回退与真实 headless 采样已实测；首次启动/每 500ms 状态帧由驱动推进，不依赖页面挂钟；仅支持 macOS/Node 当前环境，未覆盖 Windows；正式 1800 秒长测不在日常自动回归内，需操作者运行正式命令等待完成，自动化只验证同链路 4 秒自检并明确不冒充 1800 秒结果；实时监控与离线工作台数据域显式分离，快照/报告为本地脱敏 W 监控数据，不代表 A/R/H/iOS 或其他线真实运行。
+
 ## 直接打开与本地加载
 
-1. 用本地浏览器直接打开 `spikes/workbench/index.html`（`file://` 静态页面）。启动即加载内置合成样例作为「当前工作台」，并预置 W03 内置合成运行组（3 次运行）作为「对比组」；顶部对比横幅立即显示默认基线 `#1 → 候选 #3` 的退化、CPU 与内存摘要。
+1. 用本地浏览器直接打开 `spikes/workbench/index.html`（`file://` 静态页面）。启动即加载内置合成样例作为「当前工作台」，并预置 W03 内置合成运行组（3 次运行）作为「对比组」；顶部对比横幅立即显示默认基线 `#1 → 候选 #3` 的退化、CPU 与内存摘要。默认工作台顶部常显 W05 实时监控入口 `#w05Entry`（仅静态说明与可复制命令，不在本页内采集、不写本页状态）；实时监控由上文 W05 CLI 独立启动并在独立 `monitor.html` 展示。
 2. 点击顶部「展开运行对比」进入对比视图，点击「返回工作台」/「收起」回到单份查看；对比横幅始终可见并显示「当前工作台」上下文，两者数据相互独立。
 3. 单份查看：点击右上角「导入本地 JSON」选择 `.json`（≤ 1 MiB），仅内存校验与展示；成功后切换回工作台视图、重置筛选与旧诊断、更新「当前工作台」标签，但**不改变对比组**。错误文件保持当前单份数据与诊断不变；刷新页面恢复内置单份样例与内置运行组。
 4. 「恢复样例」回到 W01 内置单份样例并清理旧诊断；W03 对比组的恢复使用对比面板内的「恢复内置运行组」。
@@ -231,10 +336,10 @@ node spikes/workbench/tools/collect-run.mjs --help
 
 关键约束（详见 Schema 与 `assets/workbench-core.js`）：
 
-- **严格闭合**：根节点、`meta`、任务、测试、failure、日志、资源采样与 `meta.collection` 均不允许未定义字段；`schemaVersion` 仅接受 `"1.0"`；`meta.collection` 可省略（旧文件兼容），出现时必须包含全部 9 个白名单字段且值符合枚举/范围（`line="W"`、`tool="w04-collector"`、`target` 仅 `W-UNIT`/`W-FIXTURE`/`W-SLOW`、`scope` 仅 `target-test-process`、`cpuBasis` 仅 `logical-cpu-capacity-share`、`rssUnit` 仅 `MB`（旧 `MiB` 拒绝）、`logicalCpus` 1–1024 整数、`sampleIntervalMs` 50–5000、`timeoutMs` 100–600000 且不小于采样间隔）。
+- **严格闭合**：根节点、`meta`、任务、测试、failure、日志、资源采样、`meta.collection` 与 `meta.monitor` 均不允许未定义字段；`schemaVersion` 仅接受 `"1.0"`；`meta.collection` 可省略（旧文件兼容），出现时必须包含全部 9 个白名单字段且值符合枚举/范围（`line="W"`、`tool="w04-collector"`、`target` 仅 `W-UNIT`/`W-FIXTURE`/`W-SLOW`、`scope` 仅 `target-test-process`、`cpuBasis` 仅 `logical-cpu-capacity-share`、`rssUnit` 仅 `MB`（旧 `MiB` 拒绝）、`logicalCpus` 1–1024 整数、`sampleIntervalMs` 50–5000、`timeoutMs` 100–600000 且不小于采样间隔）。`meta.monitor` 可省略（旧文件/W04 兼容），出现时包含全部 21 个白名单字段（`line="W"`、`tool="w05-monitor"`、`target="W-MONITOR"`、`scope="target-process"`、`cpuBasis="logical-cpu-capacity-share"`、`rssUnit="MB"`、`logicalCpus` 1–1024、`intervalMs` 100–60000、`startedAt/endedAt`、`durationMs` 0–3600000（3600 秒为格式上限；CLI 请求上限 3500 秒预留收尾余量，实际 `elapsedMs` 不静默截断）、`status` 枚举、`complete`、`thresholds{cpuPct 0–100, memoryMB 0–65536}`、`sampleCount` 1–1000000、`snapshotSampleCount` 1–96、`downsampled`、`downsamplePolicy` 枚举、`anomalyCount`、`pauseCount`、`rawSamplesSha256` 64 位小写十六进制）；`meta.collection` 与 `meta.monitor` **互斥**。
 - **ID**：`[A-Za-z0-9][A-Za-z0-9._-]+`，2–40 字符；任务 ID、failure ID、日志 ID 全局唯一；同一任务内测试 ID 唯一（跨任务可重复，W03 按任务 ID + 测试 ID 对齐）。
 - **时间**：带时区 ISO 8601（`Z` 或 `±HH:MM`）；`meta.timezone` 需为有效 IANA 时区名（如 `Asia/Shanghai`），仅用于显示。
-- **线别归一化**：接受 A/R/H/iOS 与兼容别名 E/M/P/B；运行时写入归一化 `line`（E/M/P/B → A）并保留 `sourceLine`；`W` 为独立的工作台自检线，不归入 A/R/H/iOS，仅用于 W04 回执并在界面明确标注。含 `meta.collection` 的回执所有任务线别必须为 `W`，`W` 线任务也必须附带 `collection`，且 `source` 与白名单 `target` 对应（`W-UNIT` → `redacted-local`；`W-FIXTURE`/`W-SLOW` → `synthetic`），互相矛盾的数据在校验阶段拒绝。
+- **线别归一化**：接受 A/R/H/iOS 与兼容别名 E/M/P/B；运行时写入归一化 `line`（E/M/P/B → A）并保留 `sourceLine`；`W` 为独立的工作台/监控自检线，不归入 A/R/H/iOS，仅用于 W04/W05 回执并在界面明确标注。含 `meta.collection` 的回执所有任务线别必须为 `W`，且 `source` 与白名单 `target` 对应（`W-UNIT` → `redacted-local`；`W-FIXTURE`/`W-SLOW` → `synthetic`）；含 `meta.monitor` 的快照所有任务线别必须为 `W` 且 `source` 必须为 `redacted-local`；`W` 线任务必须附带 `meta.collection` 或 `meta.monitor`，二者不可同时出现；`meta.monitor.snapshotSampleCount` 必须等于 `resources.samples` 数量且满足 `downsampled/sampleCount/策略` 一致性，状态 `limit-reached/completed` 必须 `complete=true`，`window-closed/interrupted/failed` 必须 `complete=false`；互相矛盾的数据在校验阶段拒绝。
 - **引用完整性**：failure 必须指向本任务状态为 `failed` 的测试；日志必须存在且同属当前任务，日志 `testId` 非空时需与 failure 的测试一致；每个 `failed` 测试至少有一条 failure；日志的 `taskId`/非空 `testId` 必须存在。W03 每个运行各自维护 failure→log 映射，打开运行时只解析该运行副本。
 - **单位与范围**：`cpuPct` 为 `%`（0–100）；`memoryMB` 为数值范围 0–65536 的十进制 MB 内存口径（1 MB = 1,000,000 字节；W04 回执在 `meta.collection.rssUnit="MB"` 明确 `process.memoryUsage().rss() / 1,000,000`，旧 W04 `MiB` 值被拒绝）；资源采样按绝对时刻不可重复，运行时按时间升序。W04 的 `cpuPct` 基为全逻辑核容量占比（`100%` 占满全部逻辑核，`meta.collection.logicalCpus` 给出核数），不是单核百分比或整机采样。
 - **单文件上限**：任务 ≤ 60；每任务测试 ≤ 30、failure ≤ 12、标签 ≤ 6；日志 ≤ 240；资源采样 ≤ 96；单份 JSON ≤ 1 MiB；字符串有明确长度上限。
@@ -258,6 +363,7 @@ node spikes/workbench/tools/collect-run.mjs --help
 - **不受控文件防护**：单份导入仅接受 `.json` ≤ 1 MiB；W03 多选导入先校验数量/总大小/扩展名/单份大小，再按 UTF-8 文本读取并逐个做 JSON 解析与严格 Schema 校验、重复指纹/身份检查；全部错误在对比面板内以纯文本列表显示（最多展示 12 条并明确标注剩余数量），当前对比组与工作台不受影响。
 - **恶意字段处理**：运行标题/来源/文件名、任务标题、测试名、摘要、日志、失败原因等一律纯文本渲染；即使包含 `<img onerror>`、`<b onmouseover>`、`<script>` 也只显示字面文本；ID 经正则校验后才进入 `data-*` 属性；W03 恶意输入验收覆盖对比面板与打开运行后的详情。
 - **W04 本地采集边界**：仅显式白名单目标（`w-unit` / `w-fixture` / `w-slow` / `w-partial`），固定 argv 无 shell/无命令拼接，不接受任意路径或用户命令；检测到 `W04_COLLECTOR_ACTIVE=1` 时拒绝嵌套调用。目标子进程 `stdio:'ignore'` 丢弃原始 stdout/stderr，只传最小内部环境变量；报告器只按白名单文件写出安全事件与脱敏完整性标记，不写原始名称/错误/路径/堆栈；回执构造器再按白名单重建并调用 `workbench-core.js` 校验格式/长度/引用/时间窗口/上限/预期测试集合完整，失败只回通用错误。输出限定在 `spikes/workbench/` 内且使用独占 `wx` 创建，不覆盖已有文件；成功与错误提示均不回显用户传入输出文件名/路径；临时目录仅含白名单事件/采样/完整性标记，位于工作台 `evidence/.w04-tmp-*`（权限 `0700`、忽略目录），在正常、超时、取消与错误路径清理；超时/取消强杀自建目标进程组。采集工具不被浏览器页面加载，不引入脚本/网络能力；虚构隐私哨兵测试验证回执、CLI 输出、错误与页面均不回显敏感原值。核心校验拒绝旧 W04 `MiB` 内存单位、`collection` 与任务线别/来源矛盾以及合成夹具冒充真实目标。
+- **W05 实时监控边界**：`monitor.html` 使用与静态页同等严格的 CSP（`default-src 'none'`、`script-src 'self'`、`style-src 'self'`、`connect-src 'none'` 等），仅加载本地 `assets/monitor.css` 与 `assets/monitor.js`，无内联脚本/样式/事件、无 `<a>`/iframe/object/embed/外链/URL；`monitor.js` 不含 `innerHTML`/动态代码/网络 API/存储/`postMessage`/当前挂钟计时，全部动态内容通过 `createElement(NS)` 与 `textContent` 构建；只暴露受控 `applyFrame` 与 `getDiagnostics`，严格白名单校验帧字段/类型/范围/枚举/数组上限（样本/帧 ≤240 点、异常 ≤60 段，畸形帧返回 false 且不改状态），图表/异常列表/样本表各有界（180/20/8）。隔离 Chrome 由 Playwright 以 `file://` 打开，无 HTTP 服务器/监听端口，上下文 `offline` 且拦截所有 `http(s)/ws(s)` 并计数，外部请求零容忍；不读取现有浏览器 profile、不操作真实桌面。白名单目标 `tools/w05-target.mjs` 由固定脚本路径 + 单一数值间隔参数启动，`stdio` 忽略原始输出，仅受控 IPC 白名单消息；驱动不接受任意命令、不扫描 PID、不调用其他线；输出目录限 `spikes/workbench/` 内不存在的新目录、文件 `wx`/`0600`、拒绝覆盖，失败/取消/窗口关闭/目标失败统一清理目标进程组、隔离浏览器与文件句柄；报告/快照/日志仅白名单固定字段与非敏感数值/时间，聚合哈希核对完整证据；不自动加载任何外部数据或写持久化。`--stdio-control` 只接受 `pause/resume/stop` 三词白名单。`w05-long-run.mjs` 默认强制 1800 秒、headless、锁定控制；`--self-test` 须显式传入且仅用于短时链路验证，不宣称 1800 秒认证。
 
 ## 测试与复验
 
@@ -276,25 +382,35 @@ node --test spikes/workbench/tests/unit.test.mjs
 node --test spikes/workbench/tests/w04-core.test.mjs
 node --test spikes/workbench/tests/w04-cli.test.mjs
 NODE_PATH="$(npm root -g)" node spikes/workbench/tests/browser-acceptance.cjs
+node --test spikes/workbench/tests/w05-core.test.mjs
+node --test spikes/workbench/tests/w05-cli.test.mjs
+NODE_PATH="$(npm root -g)" node spikes/workbench/tests/w05-browser-acceptance.cjs
 ```
 
 W04 浏览器验收依赖 CLI 阶段生成的 `evidence/w04-real-run-1.json`、`w04-real-run-2.json`、`w04-fixture-fail.json`（CLI 测试会清理并重新生成这些自有忽略产物；单独运行浏览器验收前请先运行 CLI 或直接使用统一验收脚本）。`w04-cli.test.mjs` 独立清理其固定证据产物后调用采集器直接运行白名单 `tests/unit.test.mjs`；`tests/unit.test.mjs` 不调用采集器或浏览器验收，且嵌套调用会被 `W04_COLLECTOR_ACTIVE=1` 保护拒绝。
 
-验收共 98 项（保留原 79 项 + W04 新增 19 项：核心 9 + CLI 5 + 浏览器 5），19 张全页截图：
+W05 浏览器验收依赖 W05 CLI 阶段生成的真实快照 `evidence/w05-run-a/snapshot.json`、`w05-run-b/snapshot.json`（W05 CLI 测试会先清理并重新生成自有目录 `w05-run-a`/`w05-run-b`/`w05-run-interrupted`；单独运行 W05 浏览器验收前请先运行 W05 CLI 测试或直接使用统一验收脚本）。W05 CLI 端到端会真实启动隔离 headless Chrome 与受控目标，不使用 `NODE_PATH`（验证本机全局 Playwright 自动解析）；测试前不清除 W04 或既有长测目录；`w05-run-interrupted` 保留为信号清理证据，暂停/停止测试的哨兵目录在断言后清理，不留下敏感路径命名产物。正式 1800 秒长测与 `--self-test` 均不在 `run-acceptance.sh` 内。
+
+验收共 **122 项**（完整保留原 98 项 = 原 79 项 + W04 19 项：核心 9 + CLI 5 + 浏览器 5；新增 W05 24 项：核心 11 + CLI 6 + 浏览器 7）。根证据目录共 23 张浏览器全页截图（原 19 张 + W05 4 张），另有真实 W05 CLI 输出目录内 2 张实时截图及短时长测自检目录内 2 张截图：
 
 - **数据/静态单测（原 36 项完整保留）**：W01/W02 的数据校验、E/M/P/B 归一化、fail/日志引用、BOM/坏 JSON/超大/非 JSON、筛选/回落/日志范围/失败定位/资源摘要、静态安全审计、时间工具/峰值/诊断/边界/global 日志/反查；W03 合成运行组与内置镜像同步、默认分类/对齐/计数与失败日志映射、跨任务重复测试 ID、同名任务、交换方向、规则阈值精确命中与可调、零基线耗时/内存、空样本/采样条件不一致、无交集、运行中/跳过/缺失/新增不计入退化恢复、筛查组合、批量导入校验（数量/单份/总量/扩展名/重复/错误/原子拒绝/BOM/乱序指纹）、`locateTestFailure` 与无 `NaN`/`Infinity` 检查、数值稳健与零阈值边界（CPU 小数 24.3→32.3 / 22.3→32.3、96 点均值累积、内存与耗时小数、明显低于阈值不误报、阈值 0 下正增长命中且持平/下降不触发、+0/-0、无样本/零分母/采样不一致保护）。W04 仅同步 W 线枚举与可选 `collection` Schema 断言，未减少原覆盖。
 - **W04 核心/脱敏/一致性单测（9 项）**：旧 v1.0 无 `collection` 兼容、W 线/可选 `collection` 校验与字段约束拒绝（不回显非法原值；旧 `MiB`、未知 target、source 与 target 矛盾、W 线/任务混用、无任务回执均拒绝）、白名单目标与稳定测试 ID/受控静态名称（36 项分为 3×12，全部失败仍满足每任务 failure≤12）、回执白名单构造与失败引用/日志定位、未映射/原值不回显、边界与上限保护（无事件/无样本/预期集合缺失/重复/耗时/时间窗/采样倒序/CPU 内存越界/逻辑核/间隔超时/97 点/非有限值）、W 线指纹与 W03 跨次 36 项对齐/过滤器/W 线与无 collection 混合对比及目标/核数/间隔/超时不同需复核、完整性写入失败状态/事件与采样标记校验/序号与计数及白名单集合完整、工具静态审计（无联网/shell/任意命令/原始 HOME/哨兵内嵌/临时目录位于 evidence）。
 - **W04 CLI 端到端（5 项）**：参数与写入边界（显式白名单目标、越界/非 `.json`/已存在文件拒绝且不覆盖、不回显哨兵、非法间隔/超时/采样上限、嵌套保护、拒绝伪命令）；真实采集运行 `w-unit` 两次生成独立快照（回执 Schema 校验、36 通过/3 任务/36 日志、真实耗时/时间/CPU/RSS 十进制 MB 采样、元数据口径、两次对齐与资源指标、成功提示不回显输出路径/文件名、无路径/原值/哨兵）；`w-fixture` 失败退出码 `2` 且回执保留失败定位/日志/跳过并彻底丢弃含哨兵名称/错误/路径/stdout/stderr/环境值，含哨兵 `--out` 文件名成功提示与回执均不回显哨兵；`w-partial` 预期测试集合缺失退出码 `4`、不写回执、无临时残留；`w-slow` 超时退出码 `3`、SIGTERM 取消退出码 `143`、不写回执、观察 `evidence/.w04-tmp-*` 权限 `0700` 且清理无残留。
 - **浏览器验收（原 43 项完整保留 + W04 5 项 = 48 项）**：完整保留 W01/W02 的离线启动、KPI、四线别名、双图与数据表、详情/日志、安全 DOM、失败定位、筛选一致性与空态、键盘、单份导入/刷新/错误/注入/空数据、390px 窄屏、双向诊断、窗口/级别/搜索/全范围、失败前后资源、键盘选点、同刻/跨时区/越界、清理旧诊断、已筛掉目标失败定位、窄屏诊断；W03 默认对比横幅与 3 次趋势、资源卡与采样条件、筛查/空态/重置、键盘交换方向反转与阈值内、规则调整/非法输入/恢复默认、零阈值 UI、小数稳健 UI、回归/持续失败/恢复结果打开对应运行日志与详情、按运行峰值诊断、多份导入乱序/错误/重复/版本/数量/单份/总大小原子拒绝与旧组保持、边界夹具、恢复内置组、单份导入与对比组隔离、恶意对比输入、清除/恢复/独立快照、桌面与 390px 窄屏对比布局；W04 新增：单份真实回执 W 标注/W 线页签/36 项日志/图点/W02 CPU 峰值诊断、毫秒采样跨度/图轴不重叠/采样表与下拉/主日志与诊断毫秒时间（`desktop-w04-real.png`）；两份真实回执批量导入、按时间排序与毫秒生成时间、`[W]`/`W 自检` 标记、36 项稳定对齐无新增/持续/恢复/缺失/不可比较、筛选 W 线、真实 MB 资源卡与短任务采样需复核口径、趋势与指标表（`desktop-w04-compare.png`）；失败夹具回执 `W 受控合成夹具` 标注、1 通过/1 失败/1 跳过、失败卡定位 `L-W04-FIX-002`、脱敏日志/W02 诊断且虚构哨兵不在 DOM（`desktop-w04-failure.png`）；旧 `MiB` 回执被拒、无采集元数据对照快照与 W 回执采样完全一致仍标需复核、逻辑核数不同 W 回执需复核且资源卡统一 MB 不出现超阈值；390px W 实测回执窄屏无溢出/毫秒图轴/日志时间/W 页签/诊断与旧样本不显示 W 的兼容验证（`narrow-w04.png`）。
-- **离线与安全收尾**：仅本地 `file://` 资源请求（仍为 6 个：`index.html`、`styles.css`、`data/sample.js`、`workbench-core.js`、`compare-runs.js`、`app.js`），零非文件请求、零网络尝试、零失败文件请求、零页面错误、零控制台错误、零 CSP 违规、无持久化存储。
+- **W05 核心/异常/下采样/快照/W03 保护/时序/边界/时区缓存单测（11 项）**：阈值归一化/非法拒绝/CPU 与 RSS 恰好等号命中/阈值 0/边界下方不命中；异常连续合并、起止/CPU 与内存峰值依据、并列取最早、超容差/序号不连续/分段变化/暂停显式关闭均切断区间、不跨暂停合并、批次与流式一致；1800 点下采样严格保留首尾、全局峰值、3 段异常起止/CPU/RSS 峰值、只选真实点、确定性、最多 96 点、小样本全量与强制点 >96 优先级截断；快照构造调用核心校验（v1.0+`meta.monitor`、下采样 96 点、脱敏字段、note≤240、日志 warn/info、原始哈希、不完整快照 failed/failure/error 日志、非法 monitor/tool/target/source/count/哈希/status/互斥/线别拒绝、旧 v1.0 兼容、Schema 定义）；W03 可比性保护（W-MONITOR 会话时长 10s→30s 仅展示且不判明显变慢、`slower=false`、无退化；失败/持续失败/恢复仍按状态并保留失败日志定位；完整全量快照可比且可按规则判异常；保峰下采样快照均值变化不判异常并降级复核；不完整/含暂停/不同原始样本数/阈值/间隔/逻辑核数/跨 W04 或普通快照混合均复核且不误报；`monitorScope` 范围字段）；注入依赖验证窗口关闭与目标异常退出均清理依赖、保留真实快照并标记 `complete=false`、目录不泄露；会话单调上限与采样停滞保护（无首样本/中途停滞/短会话间隔过大覆盖不足/样本时间回退均在可控上限内失败清理且不补点，正常短监控按时完整结束、真实时间戳与单调覆盖均足）；长测完成判定默认 1800 秒、严格单调/双覆盖/无暂停/状态/清理逐项失败原因；最大时长与收尾余量边界（输入上限 3500 秒、最大收尾/轮询余量仍可导出合法 3600 秒格式内快照、超格式拒绝且不截断）；核心校验时区缓存（重复固定样例 200 次仅 1 次 `Intl.DateTimeFormat` 构造、结果一致、0 次 `Intl.NumberFormat`，非法时区仍拒绝且错误不泄露原值，80 个不同合法时区验证 32 条 FIFO 上界及最早淘汰/最近命中）；W05 静态安全审计（`monitor.html` CSP/单本地脚本/无内联/无外链；`monitor.js` 无动态 HTML/联网/存储/`postMessage`/挂钟/随机；CSS 无 `@import`/`url()`/外链；工作台 W05 入口常显且区分实时/离线/合成；目标与驱动无 shell/外网模块/监听端口）。
+- **W05 CLI 端到端（6 项）**：参数/输出边界（帮助含 1–3500 与 3600 格式上限说明、未知/缺值/越界时长（3501/3600/3601）/间隔/阈值拒绝、工作台外/已存在目录/不存在父级拒绝、哨兵路径不回显、长测不可缩短/自检上限/无目录残留）；实采 A（真实 headless 隔离 Chrome + W-MONITOR 目标、真实样本严格递增/CPU% 范围/十进制 RSS、全局均值/峰值与原始行一致、异常起止与峰值逐项匹配真实样本、阈值等号、快照核心校验/W02 资源指标与日志、真实目标 W 工作循环执行、完整性三哈希、时间戳与单调覆盖 ≥2s、桌面/窄屏实际实时页 PNG 签名与大小、外部请求/页面错误/CSP 为 0、清理全 true、产物与输出无路径/哨兵）；实采 B 与 W03 对比（A 2 秒 / B 3 秒不同会话时长：1 项 W 稳定对齐、时长差 >500ms 且 >20% 仍 `unchanged`/`slower=false`/0 退化、带不参与变慢原因；原始样本数不同等资源差异降级复核且无超阈值；阈值/间隔/核数/W04 混合/无 metadata 混合均复核）；真实暂停/恢复/停止（stdin 白名单控制、无效行忽略不执行、暂停期间样本数不增长、恢复后新分段、暂停真实间隔 >800ms 无补点、异常区间均不跨暂停分段且分别存在于两段、停止快照校验、哨兵目录名不回显于输出/报告/快照/原始证据）；SIGTERM 清理（退出码 143、不完整报告/快照核心校验、任务失败/error 日志、完整性哈希、清理四项 true、目标/浏览器/文件句柄真实关闭、无路径泄露）；最大时长边界（`--duration 3500` 可启动并保留实际 `requestedDurationMs=3500000`，SIGTERM 后不完整快照核心校验且实际时长在格式范围内，日志/输出不泄露路径；上限外参数启动前拒绝）。
+- **W05 浏览器验收（7 项，独立隔离 headless 上下文离线）**：监控页初始等待态/CSP/无合成曲线/控制禁用/明确区分离线与合成；受控帧真实窗口曲线、阈值/峰值/异常起止与依据、键盘 Enter 暂停、暂停不补点且状态保持；恢复新分段断线图（两个独立 path 段 5+2 点不连接）、进行中异常与已结束异常分离、键盘 Space 恢复/Enter 停止、6 类畸形/注入/超长帧全部拒绝且不改状态/不生成元素；390px 监控页无横向溢出、图表/异常列表宽度、表格滚动容器、键盘焦点可见、窄屏截图；离线工作台 W05 入口与命令断言、真实快照 A 导入后的 W 徽标/标题/线别/日志/资源窗口/毫秒图轴/采样表/W02 CPU 峰值诊断/无路径或 NaN 泄漏、桌面与窄屏截图；真实快照 A(2s)/B(3s) 在 W03 对比（W 监控卡片、`[W]` 选项、T-W05-MONITOR-01 对齐、会话时长展示且 `data-category=unchanged`、无退化/新增/缺失、结论说明、资源卡 MB/% 与原始样本数差异复核保护、快照统计范围显示、不含协议/阈值/间隔/核数口径误报、无超阈值/NaN），并导入合成构造的 9/1800 保峰下采样候选验证「均值（快照点）」「快照点均值非全程真均值」「保峰下采样按快照样本统计」「需复核」及无异常判定；收口（零网络/零失败文件请求/零页面/控制台/CSP 错误、9 个本地 `file://` 请求覆盖 monitor.html/css/js 与工作台 6 个本地资源、无持久化、4 张截图字节数校验）。
+- **离线与安全收尾（原浏览器验收）**：仅本地 `file://` 资源请求（仍为 6 个：`index.html`、`styles.css`、`data/sample.js`、`workbench-core.js`、`compare-runs.js`、`app.js`），零非文件请求、零网络尝试、零失败文件请求、零页面错误、零控制台错误、零 CSP 违规、无持久化存储；W05 浏览器收口另行验证监控页与工作台共 9 个本地文件零外部请求。
 
 证据产物位于 `spikes/workbench/evidence/`（由该目录下 `.gitignore` 单独忽略）：
 
-- `unit-tests.log`、`w04-core-tests.log`、`w04-cli-tests.log`、`browser-acceptance.log`：最近一次运行日志；
-- `browser-report.json`：逐项检查结果、请求记录、错误与截图清单；
+- `unit-tests.log`、`w04-core-tests.log`、`w04-cli-tests.log`、`browser-acceptance.log`、`w05-core-tests.log`、`w05-cli-tests.log`、`w05-browser-acceptance.log`：最近一次运行日志；
+- `browser-report.json`、`w05-browser-report.json`：旧浏览器验收与 W05 浏览器验收的逐项检查结果、本地请求记录、错误与截图清单；
 - 可直接打开/导入的脱敏实测 JSON：`w04-real-run-1.json`、`w04-real-run-2.json`（两份独立真实 `w-unit` 快照）、`w04-fixture-fail.json`（受控合成失败夹具回执，回执有效但 CLI 退出码 `2`）；
+- W05 证据目录：`w05-run-a/`、`w05-run-b/`（真实短时实采，含 `snapshot.json`、`report.json`、`samples.jsonl`、`anomalies.jsonl`，A 另含 `live-desktop.png`/`live-narrow.png`）、`w05-run-interrupted/`（SIGTERM 不完整清理证据）；`w05-browser-report.json` 与 4 张 W05 浏览器全页截图：`desktop-w05-monitor.png`、`narrow-w05-monitor.png`、`desktop-w05-workbench.png`、`narrow-w05-workbench.png`；短时等价长测自检目录 `w05-long-selftest-TtHEBX/`（含 `long-run-report.json`、`report.json`、`snapshot.json`、`samples.jsonl`、`anomalies.jsonl`、`live-desktop.png`、`live-narrow.png`）；目标负载短基准脚本与结果 `w05-target-perf-bench.mjs`、`w05-target-perf-bench.json`。正式 1800 秒长测运行后会在 `evidence/w05-long-<随机>/` 新增同类证据，不覆盖任何已有长测或上述目录。
 - 桌面（1440×1000 全页，19 张中的 14 张）：`desktop-initial.png`、`desktop-failure-located.png`、`desktop-filtered.png`、`desktop-empty-filter.png`、`desktop-injection.png`、`desktop-diagnosis-peak.png`、`desktop-diagnosis-failure.png`、`desktop-diagnosis-scenario.png`、`desktop-diagnosis-time-edges.png`、`desktop-compare-default.png`、`desktop-compare-edge.png`、`desktop-w04-real.png`、`desktop-w04-compare.png`、`desktop-w04-failure.png`；
 - 窄屏（390×844 全页，5 张）：`narrow-initial.png`、`narrow-failure-located.png`、`narrow-diagnosis.png`、`narrow-compare.png`、`narrow-w04.png`。
+- W05 浏览器全页截图（4 张）：`desktop-w05-monitor.png`、`narrow-w05-monitor.png`、`desktop-w05-workbench.png`、`narrow-w05-workbench.png`；另有真实 headless 监控运行生成的 `w05-run-a/live-desktop.png`、`w05-run-a/live-narrow.png` 与短时自检 `w05-long-selftest-TtHEBX/live-desktop.png`、`live-narrow.png`。
 
 ## 限制与未验证项
 
@@ -306,3 +422,4 @@ W04 浏览器验收依赖 CLI 阶段生成的 `evidence/w04-real-run-1.json`、`
 - 采样条件判定采用严格一致（点数、跨度、相对时刻数组完全相同，且 W04 采集口径/目标/范围/CPU 基准/内存单位/逻辑核数/采样间隔/超时配置/来源一致）；仅一侧为 W 采集、目标/核数/配置等不同或采样窗口/频率不同都会被保守标为「需复核」而不判异常（即便采样时刻完全一致也不判回归）；异常规则是启发式阈值而非统计显著性检验，不能证明代码因果；未实现置信区间、多样本显著性检验或跨运行方差分析。数值稳健比较采用相对 `1e-12` 容差以吸收浮点/均值累积误差，仍不等同于任意精度十进制算术；容差内的差异会按持平处理。
 - 基线 CPU/内存/耗时为 0、空采样、单侧缺失、无交集、采样条件不一致等边界返回 `null`/空态/降级标记，不产生假零、`NaN` 或 `Infinity`，但也不会给出超出规则范围的推断。
 - W04 采集仅覆盖本目录白名单 W 工具测试与受控合成夹具：不扫描其他工程或真实日志，不接受任意命令/目标/路径，不读取其他线数据；仅采样目标 Node 测试进程自身（不含其可能派生的子进程/整机/采集器外壳），首点为进程启动至首次采样均值，短任务常见仅 1–2 个采样点；CPU 为逻辑核容量占比（100%=全部逻辑核），RSS 字段 `memoryMB` 按十进制 MB（1 MB = 1,000,000 字节）计算，旧 W04 MiB 回执不支持并已被明确拒绝；因隐私策略只保留白名单静态测试名与通用失败原因，不保留原始错误/堆栈（需原始调试信息请在本工具之外排查）；`w-unit` 当前固定映射 36 项真实单测，测试重命名/新增需同步白名单 profile，否则安全失败退出而不输出未映射名称；写入失败/事件或采样记录不完整/预期测试集合缺失均拒绝产出回执（依赖脱敏完整性标记），但无法避免操作系统在致命崩溃/断电时留下空临时目录之外的全部极端场景（正常、错误、超时与取消路径已清理）。W04 真实回执只是 W 工作台自检的本地实测数据，不代表 A/R/H/iOS 或其他线真实运行，合成夹具明确标为非真实项目运行且不能冒充真实目标；浏览器 W04 验收依赖 CLI 阶段生成的证据回执；`meta.source` 为数据自声明，不校验脱敏真实性，请勿把未脱敏原始数据放入页面或证据；大文件直接拒绝而非流式处理；仅面向现代浏览器（依赖 `File.text()`、`Intl`、`TextEncoder`、CSS Grid、SVG）。
+- W05 实时监控只监控白名单 `W-MONITOR` 本机 Node 负载进程自身（不监控整机、浏览器、驱动、其他线或桌宠，不扫描 PID/不接受任意命令/不联网/不监听端口/不持久化）；CPU 为全逻辑核容量占比（100%=全核，目标低负载时数值很小，页面按阈值/实测值自适应纵轴），RSS 为十进制 MB 进程内存；异常为单样本绝对值阈值（CPU/RSS 或关系、含等号），仅当同分段、序号连续且相邻真实间隔 ≤`max(2×interval, interval+250ms)` 才合并区间；暂停只停止采样（目标 W 负载继续），不补点、不延长墙钟时限，恢复开启新分段并切断异常区间；常规采样在时限+有界收尾宽限内取得真实时间戳与单调首末覆盖，目标停止采样/覆盖不足/时钟回退/顺序错误在单调上限或停滞上限内异常失败清理，不补点、不判完整；CLI 输入上限 3500 秒、格式上限 3600 秒预留 100 秒收尾余量，不静默截断实际值（极端超格式则失败跳过快照并保留真实报告）；完整原始样本/异常流式写入 JSONL（随运行时长线性增长），内存与前端图表/列表/表格有界（窗口 180 点/20 段/8 行，帧上限 240 点/60 段）；快照 96 点下采样保留首尾/全局峰值/异常起止与 CPU/RSS 峰值，常规强制点均保留，极端强制点 >96 时按优先级截断并记录 omitted 计数（完整数据在 JSONL/报告/日志）；报告 `anomalies` 最多 300 段（完整在 `anomalies.jsonl`），快照异常日志最多 239 段+1 会话日志；核心时区校验使用最多 32 条 FIFO 布尔结果缓存，避免重复构造 Intl.DateTimeFormat，非法时区仍拒绝且错误语义/隐私不变，任意输入缓存有界；W03 对监控会话时长仅展示不判明显变慢（会话时长非单测耗时），不完整/含暂停/不同原始样本数/保峰下采样快照资源对比降级需复核并明确标记快照统计范围，不把快照点均值当全程真均值；默认有头可视化命令复用本机全局 Playwright 打开隔离 Chrome（自动解析本机常见全局路径，否则需 `NODE_PATH="$(npm root -g)"`），自动验收只覆盖隔离 headless，未人工验证真实桌面有头窗口关闭/交互，窗口关闭清理由依赖注入单测覆盖，信号/暂停/恢复/停止/目标失败/采样停滞/覆盖不足/时钟回退/真实实采已实测；`--stdio-control` 是显式测试/自动化控制，不是任意命令通道；正式 1800 秒长测不在日常自动回归内，由操作者运行 `node spikes/workbench/tools/w05-long-run.mjs` 等待完成，自动化只运行同链路 4 秒自检（证据 `w05-long-selftest-TtHEBX/`，明确非 1800 秒认证）；W05 快照/日志为本地 W 监控脱敏数据，不代表 A/R/H/iOS 真实运行；仅支持 macOS/Node 当前环境，未覆盖 Windows。

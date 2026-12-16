@@ -165,8 +165,16 @@
     return !!(meta && meta.collection && meta.collection.line === 'W');
   }
 
+  function isWMonitorMeta(meta) {
+    return !!(meta && meta.monitor && meta.monitor.line === 'W');
+  }
+
+  function isWAnyMeta(meta) {
+    return isWCollectionMeta(meta) || isWMonitorMeta(meta);
+  }
+
   function usesMsTime() {
-    return !!(state.data && isWCollectionMeta(state.data.meta));
+    return !!(state.data && isWAnyMeta(state.data.meta));
   }
 
   function sampleSpanMs(samples) {
@@ -306,14 +314,32 @@
     dom.sourcePill.title = '数据来源：' + sourceLabel;
     dom.sourceText.textContent = '来源：' + sourceLabel;
     var collection = meta.collection;
-    var isW = !!(collection && collection.line === 'W');
+    var monitor = meta.monitor;
+    var isWCollection = !!(collection && collection.line === 'W');
+    var isWMonitor = !!(monitor && monitor.line === 'W');
+    var isW = isWCollection || isWMonitor;
     dom.datasetMeta.textContent = '快照 ' + (isW
       ? formatFullTimestamp(meta.generatedAt, meta.timezone, true)
       : core.formatDateTime(meta.generatedAt, meta.timezone)) + ' · 数据格式 v' + state.data.schemaVersion;
     dom.datasetNote.textContent = meta.title + '：' + meta.note;
     dom.footerMeta.textContent = 'W01 本地只读工作台 · 格式 v' + state.data.schemaVersion + ' · 无远端依赖';
     if (dom.w04Badge) {
-      if (isW) {
+      if (isWMonitor) {
+        dom.w04Badge.hidden = false;
+        dom.w04Badge.textContent = 'W 实时监控快照 · 非 A/R/H/iOS 真实运行';
+        dom.w04Badge.dataset.target = monitor.target;
+        dom.w04Badge.dataset.kind = 'w05-monitor';
+        dom.w04Badge.title = 'W05 实时监控 · 目标 ' + monitor.target +
+          ' · 采集范围 ' + monitor.scope +
+          ' · CPU 基准 ' + monitor.cpuBasis +
+          ' · RSS 单位 ' + monitor.rssUnit +
+          ' · 逻辑核 ' + monitor.logicalCpus +
+          ' · 采样 ' + monitor.intervalMs + 'ms' +
+          ' · 阈值 CPU≥' + monitor.thresholds.cpuPct + '% / RSS≥' + monitor.thresholds.memoryMB + 'MB' +
+          ' · 快照 ' + monitor.snapshotSampleCount + '/' + monitor.sampleCount + ' 点' +
+          (monitor.downsampled ? '（下采样，保留首尾/峰值）' : '') +
+          ' · 状态 ' + monitor.status + (monitor.pauseCount > 0 ? ' · 暂停 ' + monitor.pauseCount + ' 次' : '');
+      } else if (isWCollection) {
         var isSyntheticW = meta.source === 'synthetic';
         dom.w04Badge.hidden = false;
         dom.w04Badge.textContent = isSyntheticW
@@ -401,9 +427,11 @@
       'iOS ' + stats.tasksByLine.iOS
     ];
     if (stats.tasksByLine.W) {
-      var wLabel = (isWCollectionMeta(state.data.meta) && state.data.meta.source === 'synthetic')
-        ? '受控合成夹具'
-        : '工作台自检';
+      var wLabel = isWMonitorMeta(state.data.meta)
+        ? '实时监控快照'
+        : ((isWCollectionMeta(state.data.meta) && state.data.meta.source === 'synthetic')
+          ? '受控合成夹具'
+          : '工作台自检');
       lineParts.push('W ' + stats.tasksByLine.W + '（' + wLabel + '）');
     }
     dom.kpiTotalNote.textContent = lineParts.join(' · ');
@@ -1899,8 +1927,11 @@
 
   function makeRunDescriptor(dataset, fileName, originKind, inputOrder) {
     var collection = dataset.meta.collection;
-    var isW = !!(collection && collection.line === 'W');
-    var isSyntheticW = isW && dataset.meta.source === 'synthetic';
+    var monitor = dataset.meta.monitor;
+    var isWCollection = !!(collection && collection.line === 'W');
+    var isWMonitor = !!(monitor && monitor.line === 'W');
+    var isW = isWCollection || isWMonitor;
+    var isSyntheticW = isWCollection && dataset.meta.source === 'synthetic';
     var timeDisplay = isW
       ? formatFullTimestamp(dataset.meta.generatedAt, dataset.meta.timezone, true)
       : core.formatDateTimeSeconds(dataset.meta.generatedAt, dataset.meta.timezone);
@@ -1918,7 +1949,9 @@
       timeZone: dataset.meta.timezone,
       isW: isW,
       isSyntheticW: isSyntheticW,
-      collectionTarget: collection && collection.target ? collection.target : null
+      isWMonitor: isWMonitor,
+      collectionTarget: collection && collection.target ? collection.target : null,
+      monitorTarget: monitor && monitor.target ? monitor.target : null
     };
   }
 
@@ -2165,8 +2198,29 @@
       chips.append(chip);
     });
     dom.compareConclusion.append(chips);
+    var hasMonitorRows = comparison.tests.some(function (row) { return row.monitorSession === true; });
     dom.compareConclusion.append(h('p', 'compare-conclusion-note',
-      '判定依据：失败/恢复按状态翻转；明显变慢与资源异常按下方可调规则；“退化”= 新增失败 + 明显变慢；新增/缺失/跳过/运行中不参与退化或恢复统计。'));
+      '判定依据：失败/恢复按状态翻转；明显变慢与资源异常按下方可调规则；“退化”= 新增失败 + 明显变慢；新增/缺失/跳过/运行中不参与退化或恢复统计。' +
+      (hasMonitorRows
+        ? ' 监控会话时长仅展示，不参与“明显变慢/退化”判定；不完整、含暂停、原始样本数不同或保峰下采样快照的资源对比降级为需复核。'
+        : '')));
+  }
+
+  function describeMonitorScope(scope) {
+    if (!scope || !scope.monitor) return '非监控快照';
+    var parts = [scope.snapshotPoints + '/' + scope.rawSampleCount + ' 点'];
+    if (scope.downsampled) {
+      parts.push('保峰下采样，均值仅快照点、非全程真均值');
+    } else if (scope.completeFullSession) {
+      parts.push('全量快照（均值覆盖全部原始样本）');
+    } else {
+      parts.push('全量快照（会话不完整或含暂停）');
+    }
+    if (scope.pauseCount > 0) parts.push('暂停 ' + scope.pauseCount + ' 次');
+    if (!scope.completeFullSession) {
+      parts.push('status=' + scope.status + '/complete=' + String(scope.complete));
+    }
+    return parts.join('，');
   }
 
   function resourceSamplingBanner(resources) {
@@ -2182,6 +2236,10 @@
       text += '不一致（' + resources.mismatchReasons.join('；') + '），仅展示差值，不作异常判定';
     } else {
       text += '不可比较（' + resources.mismatchReasons.join('；') + '），不计算资源异常';
+    }
+    if (resources.monitorScope && resources.monitorScope.anyMonitor) {
+      text += '；快照统计范围：基线 ' + describeMonitorScope(resources.monitorScope.baseline) +
+        '；候选 ' + describeMonitorScope(resources.monitorScope.candidate);
     }
     wrap.textContent = text;
     return wrap;
@@ -2269,7 +2327,13 @@
     function cpuDetail(baseVal, candVal, delta, key, abnormal) {
       if (!resources.hasBothSamples || delta === null) return '缺少采样，不可比较';
       var deltaText = formatPpDelta(delta);
-      if (!resources.comparable) return deltaText + ' · 采样条件不一致，仅展示差值，不作异常判定';
+      if (!resources.comparable) {
+        if (resources.monitorScope && resources.monitorScope.anyMonitor) {
+          return deltaText + ' · 监控快照口径需复核，仅展示快照范围差值，不作异常判定' +
+            (resources.monitorScope.anyDownsampled ? '（快照点均值非全程真均值）' : '');
+        }
+        return deltaText + ' · 采样条件不一致，仅展示差值，不作异常判定';
+      }
       var threshold = key === 'cpuAvg' ? resources.rules.cpuAvgDeltaPp : resources.rules.cpuPeakDeltaPp;
       if (threshold === 0) {
         return deltaText + ' · 阈值 0：仅变化 >0 时命中 · ' +
@@ -2277,8 +2341,10 @@
       }
       return deltaText + ' · 阈值 ≥' + formatRuleValue(threshold) + ' pp · ' + (abnormal ? '超过阈值' : '阈值内');
     }
+    var monitorDownsampled = !!(resources.monitorScope && resources.monitorScope.anyMonitor &&
+      resources.monitorScope.anyDownsampled);
     cpuCard.append(buildMetricRow(
-      '均值',
+      monitorDownsampled ? '均值（快照点）' : '均值',
       formatPercentValue(baseMetrics.cpuAvg),
       formatPercentValue(candMetrics.cpuAvg),
       formatPpDelta(resources.cpuAvgDeltaPp),
@@ -2323,7 +2389,12 @@
       var mbText = formatMemoryDelta(resources.memoryPeakDeltaMB) +
         (resources.memoryRelativeApplicable ? '（' + relativeText + '）' : '');
       if (!resources.comparable) {
-        memoryDetail = mbText + ' · 采样条件不一致，仅展示差值，不作异常判定';
+        if (resources.monitorScope && resources.monitorScope.anyMonitor) {
+          memoryDetail = mbText + ' · 监控快照口径需复核，仅展示快照范围差值，不作异常判定' +
+            (resources.monitorScope.anyDownsampled ? '（保峰下采样按快照样本统计）' : '');
+        } else {
+          memoryDetail = mbText + ' · 采样条件不一致，仅展示差值，不作异常判定';
+        }
       } else if (!resources.memoryRelativeApplicable) {
         memoryDetail = mbText + ' · 基线峰值为 0，相对变化不适用；不触发内存相对上升异常';
       } else {
@@ -2493,7 +2564,7 @@
       top.append(h('span', 'compare-run-index', '#' + run.index));
       if (role !== '对比运行') top.append(h('span', 'compare-run-role', role));
       top.append(h('span', 'compare-run-origin', run.originKind === 'builtin' ? '内置' : '导入'));
-      if (run.isW) top.append(h('span', 'compare-run-w', run.isSyntheticW ? 'W 合成夹具' : 'W 自检'));
+      if (run.isW) top.append(h('span', 'compare-run-w', run.isWMonitor ? 'W 监控' : (run.isSyntheticW ? 'W 合成夹具' : 'W 自检')));
       if (state.viewer && state.viewer.kind === 'run' && state.viewer.runId === run.id) {
         top.append(h('span', 'compare-run-viewing', '当前工作台'));
       }
@@ -2503,7 +2574,9 @@
         run.sourceLabel + ' · ' + run.timeDisplay + ' · ' + run.timeZone + ' · ' +
         (run.originKind === 'builtin' ? '内置样例 ' : '文件 ') + run.fileName +
         (run.isW
-          ? (run.isSyntheticW ? ' · W 受控合成夹具（非真实项目）' : ' · W 工作台自检（非 A/R/H/iOS）')
+          ? (run.isWMonitor
+            ? ' · W05 实时监控快照（非 A/R/H/iOS）'
+            : (run.isSyntheticW ? ' · W 受控合成夹具（非真实项目）' : ' · W 工作台自检（非 A/R/H/iOS）'))
           : '')));
       li.append(h('p', 'compare-run-stats',
         '任务 ' + stats.tasksTotal + ' · 测试 ' + stats.testsTotal + ' · 日志 ' + stats.logsTotal +
@@ -2711,16 +2784,22 @@
         var pctText = row.durationDeltaPct !== null
           ? formatSignedNumber(row.durationDeltaPct, 1, '%')
           : '相对变化不适用（基线 0 ms）';
-        var text = '耗时 ' + beforeDuration + ' → ' + afterDuration + ' · ' + formatSignedNumber(row.durationDeltaMs, 1, ' ms') +
-          '（' + pctText + '）';
-        if (row.category === 'slower') {
-          text += ' · ' + durationThresholdText(comparison.rules);
-        } else if (row.category === 'unchanged' && row.baseline && row.candidate &&
-          row.baseline.status === 'passed' && row.candidate.status === 'passed') {
-          if (comparison.rules.durationSlowerPct === 0 && comparison.rules.durationSlowerAbsMs === 0) {
-            text += ' · 阈值 0 下需正向增长，持平/下降不触发';
-          } else {
-            text += ' · 未达变慢阈值';
+        var text;
+        if (row.monitorSession) {
+          text = '监控会话时长（仅展示） ' + beforeDuration + ' → ' + afterDuration + ' · ' +
+            formatSignedNumber(row.durationDeltaMs, 1, ' ms') + '（' + pctText + '） · 不参与明显变慢判定';
+        } else {
+          text = '耗时 ' + beforeDuration + ' → ' + afterDuration + ' · ' + formatSignedNumber(row.durationDeltaMs, 1, ' ms') +
+            '（' + pctText + '）';
+          if (row.category === 'slower') {
+            text += ' · ' + durationThresholdText(comparison.rules);
+          } else if (row.category === 'unchanged' && row.baseline && row.candidate &&
+            row.baseline.status === 'passed' && row.candidate.status === 'passed') {
+            if (comparison.rules.durationSlowerPct === 0 && comparison.rules.durationSlowerAbsMs === 0) {
+              text += ' · 阈值 0 下需正向增长，持平/下降不触发';
+            } else {
+              text += ' · 未达变慢阈值';
+            }
           }
         }
         deltaLine.textContent = text;

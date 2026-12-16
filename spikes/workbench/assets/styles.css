@@ -3691,3 +3691,99 @@ main.page-width {
     scroll-behavior: auto !important;
   }
 }
+
+/* W05 实时监控入口（离线静态页仅说明与命令，不在此页内采集） */
+.w05-entry {
+  margin-bottom: 18px;
+  padding: 16px 18px;
+  border-left: 4px solid var(--teal);
+  background: var(--surface-raised);
+}
+
+.w05-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.w05-entry-copy {
+  margin: 0 0 10px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.w05-entry-copy code,
+.w05-entry-note code {
+  padding: 1px 5px;
+  color: var(--teal-deep);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.w05-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.w05-entry-cmd {
+  min-width: 0;
+  padding: 9px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+
+.w05-cmd-label {
+  margin: 0 0 5px;
+  color: var(--ink-faint);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.w05-entry-cmd pre {
+  margin: 0;
+  padding: 7px 8px;
+  color: var(--cream);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--dark);
+  border: 1px solid var(--dark-2);
+}
+
+.w05-entry-cmd code {
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.w05-entry-note {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 10.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .w05-entry {
+    padding: 13px 12px;
+  }
+
+  .w05-entry-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

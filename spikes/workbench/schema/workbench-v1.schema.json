@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:u-aetheria:workbench:schema:1.0",
   "title": "U-AETHERIA W01 开发者工作台数据格式 v1.0",
-  "description": "离线只读工作台的独立小型数据格式。运行时由 assets/workbench-core.js 按同等约束在本地校验；本文件供格式说明与外部工具参考。v1.0 兼容扩展：可选 meta.collection 标识 W04 本地实测来源与采样口径，任务 line 允许 W（工作台自检线，不属于 A/R/H/iOS）。",
+  "description": "离线只读工作台的独立小型数据格式。运行时由 assets/workbench-core.js 按同等约束在本地校验；本文件供格式说明与外部工具参考。v1.0 兼容扩展：可选 meta.collection 标识 W04 本地实测来源与采样口径，可选 meta.monitor 标识 W05 实时性能监控脱敏快照（真实受控 W 负载、下采样保留首尾/峰值、完整证据在运行报告），任务 line 允许 W（W 线工作台/实时监控自检，不属于 A/R/H/iOS）；旧 v1.0 文件无需修改。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "meta", "tasks", "logs", "resources"],
@@ -30,7 +30,8 @@
           "description": "IANA 时区名，例如 Asia/Shanghai。"
         },
         "note": { "type": "string", "minLength": 1, "maxLength": 240 },
-        "collection": { "$ref": "#/$defs/collection" }
+        "collection": { "$ref": "#/$defs/collection" },
+        "monitor": { "$ref": "#/$defs/monitor" }
       }
     },
     "tasks": {
@@ -92,6 +93,43 @@
         "logicalCpus": { "type": "integer", "minimum": 1, "maximum": 1024 },
         "sampleIntervalMs": { "type": "number", "minimum": 50, "maximum": 5000 },
         "timeoutMs": { "type": "number", "minimum": 100, "maximum": 600000 }
+      }
+    },
+    "monitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "tool", "target", "scope", "cpuBasis", "rssUnit", "logicalCpus", "intervalMs", "startedAt", "endedAt", "durationMs", "status", "complete", "thresholds", "sampleCount", "snapshotSampleCount", "downsampled", "downsamplePolicy", "anomalyCount", "pauseCount", "rawSamplesSha256"],
+      "description": "可选的 W05 实时性能监控脱敏快照元数据；与 meta.collection 互斥。包含真实受控目标监控口径、阈值、时长、下采样策略与完整原始证据完整性哈希；所有时间来自真实采样/单调计时，不伪造。",
+      "properties": {
+        "line": { "const": "W" },
+        "tool": { "const": "w05-monitor" },
+        "target": { "type": "string", "enum": ["W-MONITOR"], "description": "白名单 W05 受控负载目标。" },
+        "scope": { "type": "string", "enum": ["target-process"], "description": "仅目标 Node 负载进程自身（不含驱动/浏览器/整机）。" },
+        "cpuBasis": { "type": "string", "enum": ["logical-cpu-capacity-share"], "description": "CPU% = 目标进程 CPU 时间增量 / (墙钟增量 × 逻辑 CPU 数) × 100，100% 表示占满全部逻辑核。" },
+        "rssUnit": { "type": "string", "enum": ["MB"], "description": "memoryMB 为十进制 MB（1 MB = 1,000,000 字节）。" },
+        "logicalCpus": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "intervalMs": { "type": "number", "minimum": 100, "maximum": 60000 },
+        "startedAt": { "$ref": "#/$defs/isoTime" },
+        "endedAt": { "$ref": "#/$defs/isoTime" },
+        "durationMs": { "type": "number", "minimum": 0, "maximum": 3600000 },
+        "status": { "type": "string", "enum": ["completed", "limit-reached", "stopped", "window-closed", "interrupted", "failed"] },
+        "complete": { "type": "boolean" },
+        "thresholds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpuPct", "memoryMB"],
+          "properties": {
+            "cpuPct": { "type": "number", "minimum": 0, "maximum": 100 },
+            "memoryMB": { "type": "number", "minimum": 0, "maximum": 65536 }
+          }
+        },
+        "sampleCount": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "snapshotSampleCount": { "type": "integer", "minimum": 1, "maximum": 96 },
+        "downsampled": { "type": "boolean" },
+        "downsamplePolicy": { "type": "string", "enum": ["none", "preserve-first-last-peaks-gap-fill"] },
+        "anomalyCount": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "pauseCount": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "rawSamplesSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "完整真实原始样本 JSONL 文件 SHA-256，用于完整性核对；完整证据由运行报告指向。" }
       }
     },
     "taskStatus": {
