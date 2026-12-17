@@ -21,6 +21,7 @@ import re
 import sqlite3
 import stat
 import sys
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -175,6 +176,7 @@ CURSOR_TOKEN_RE = re.compile(r"^cur\.[A-Za-z0-9_-]+\.[0-9a-f]{32}$")
 SQLITE_INT_MAX = 2**63 - 1
 MAX_PAGE_SIZE = 5
 MAX_PAGE_SIZE_DEFAULT = 2
+BEGIN_RETRY_TOTAL_SECONDS = 0.5
 MAX_SNAPSHOT_ENTITIES = 32
 MAX_SNAPSHOT_LEDGER = 64
 CURSOR_MAX_LENGTH = 512
@@ -368,6 +370,8 @@ CREATE TABLE sync_state(
 
 _STORE_REGISTRY: dict[object, dict[str, Any]] = {}
 _CONNECTION_REGISTRY: dict[int, tuple[object, Path, sqlite3.Connection]] = {}
+_WRITE_TX_REGISTRY: dict[int, dict[str, Any]] = {}
+_STATE_LOCK = threading.Lock()
 
 
 class PaginationDrillError(Exception):
@@ -380,6 +384,18 @@ class PaginationValidationError(PaginationDrillError):
 
 class PaginationSafetyError(PaginationDrillError):
     pass
+
+
+class PaginationBusyError(PaginationSafetyError):
+    """有界 SQLite 锁等待/冲突（固定脱敏信息，不携带原始错误文本）。"""
+
+
+def _sqlite_error(exc: sqlite3.Error, message: str) -> PaginationSafetyError:
+    code = getattr(exc, "sqlite_errorcode", None)
+    name = getattr(exc, "sqlite_errorname", None)
+    if code in (5, 6) or name in ("SQLITE_BUSY", "SQLITE_LOCKED"):
+        return PaginationBusyError(message)
+    return PaginationSafetyError(message)
 
 
 class _RequestError(Exception):
@@ -718,13 +734,61 @@ def _guard_sidecars_none(path: Path) -> bool:
     return True
 
 
+def _guard_sidecars_guard(handle: dict[str, Any], path: Path) -> bool:
+    for suffix in ("-wal", "-shm"):
+        if os.path.lexists(str(path) + suffix):
+            return False
+    journal = Path(str(path) + "-journal")
+    if not os.path.lexists(journal):
+        return True
+    try:
+        st = os.lstat(journal)
+        main_st = os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    if (
+        stat.S_ISLNK(st.st_mode)
+        or not stat.S_ISREG(st.st_mode)
+        or st.st_nlink != 1
+        or st.st_uid != os.geteuid()
+        or main_st.st_uid != os.geteuid()
+        or st.st_dev != main_st.st_dev
+        or journal.parent != path.parent
+        or Path(os.path.realpath(journal.parent)) != path.parent
+        or Path(os.path.realpath(journal)) != journal
+    ):
+        return False
+    identity = (st.st_dev, st.st_ino)
+    token = handle["token"]
+    with _STATE_LOCK:
+        records = list(_WRITE_TX_REGISTRY.values())
+        for record in records:
+            if (
+                record.get("token") is not token
+                or record.get("path") != path
+                or record.get("journal_identity") != identity
+            ):
+                continue
+            entry = _CONNECTION_REGISTRY.get(record.get("conn_id"))
+            if (
+                isinstance(entry, tuple)
+                and len(entry) == 3
+                and entry[0] is token
+                and entry[1] == path
+            ):
+                return True
+    return False
+
+
 def _verify_store_meta(conn: sqlite3.Connection, handle: dict[str, Any]) -> None:
     try:
         rows = conn.execute(
             "SELECT key,value FROM contract_meta ORDER BY key"
         ).fetchall()
-    except sqlite3.Error:
-        raise PaginationSafetyError("store metadata unreadable") from None
+    except sqlite3.Error as exc:
+        raise _sqlite_error(exc, "store metadata unreadable") from None
     meta = {
         str(row[0]): row[1]
         for row in rows
@@ -872,7 +936,8 @@ def _create_store(
             "main_identity": main_identity,
             "token": object(),
         }
-        _STORE_REGISTRY[handle["token"]] = handle
+        with _STATE_LOCK:
+            _STORE_REGISTRY[handle["token"]] = handle
         return handle
     except BaseException:
         if main_identity is not None:
@@ -924,11 +989,13 @@ def guard_store(handle: Any) -> dict[str, Any]:
         or st.st_nlink != 1
         or (st.st_dev, st.st_ino) != handle["main_identity"]
         or Path(os.path.realpath(path)) != path
-        or not _guard_sidecars_none(path)
+        or not _guard_sidecars_guard(handle, path)
     ):
         raise PaginationSafetyError("synthetic store identity or alias unsafe")
     token = handle["token"]
-    if type(token) is not object or _STORE_REGISTRY.get(token) is not handle:
+    with _STATE_LOCK:
+        registered = _STORE_REGISTRY.get(token)
+    if type(token) is not object or registered is not handle:
         raise PaginationSafetyError("store handle not issued by this run")
     if opened.nonce != ws.nonce:
         raise PaginationSafetyError("workspace identity mismatch")
@@ -952,10 +1019,19 @@ def open_connection(handle: Any, *, timeout: float = 0.25) -> sqlite3.Connection
             isolation_level=None,
             timeout=float(timeout),
         )
-    except sqlite3.Error:
-        raise PaginationSafetyError("synthetic connection failed") from None
+    except sqlite3.Error as exc:
+        raise _sqlite_error(exc, "synthetic connection failed") from None
+    busy_ms = max(1, int(round(float(timeout) * 1000)))
     try:
-        conn.execute("PRAGMA busy_timeout=250")
+        conn.execute(f"PRAGMA busy_timeout={busy_ms}")
+        busy_row = conn.execute("PRAGMA busy_timeout").fetchone()
+        if (
+            type(busy_row) is not tuple
+            or len(busy_row) != 1
+            or type(busy_row[0]) is not int
+            or busy_row[0] != busy_ms
+        ):
+            raise PaginationSafetyError("synthetic store busy timeout mismatch")
         conn.execute("PRAGMA foreign_keys=ON")
         rows = conn.execute("PRAGMA database_list").fetchall()
         files = [
@@ -973,14 +1049,21 @@ def open_connection(handle: Any, *, timeout: float = 0.25) -> sqlite3.Connection
         if type(mode) is not tuple or len(mode) != 1 or str(mode[0]).lower() != "delete":
             raise PaginationSafetyError("synthetic store journal mode mismatch")
         _verify_store_meta(conn, checked)
-        _CONNECTION_REGISTRY[id(conn)] = (checked["token"], checked["path"], conn)
+        with _STATE_LOCK:
+            _CONNECTION_REGISTRY[id(conn)] = (checked["token"], checked["path"], conn)
     except PaginationDrillError:
         try:
             conn.close()
         except sqlite3.Error:
             pass
         raise
-    except (sqlite3.Error, TypeError, ValueError, OSError):
+    except sqlite3.Error as exc:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+        raise _sqlite_error(exc, "synthetic connection invalid") from None
+    except (TypeError, ValueError, OSError):
         try:
             conn.close()
         except sqlite3.Error:
@@ -995,7 +1078,8 @@ def guard_connection(
     checked = guard_store(handle)
     if not isinstance(conn, sqlite3.Connection):
         raise PaginationValidationError("controlled connection required")
-    entry = _CONNECTION_REGISTRY.get(id(conn))
+    with _STATE_LOCK:
+        entry = _CONNECTION_REGISTRY.get(id(conn))
     if (
         not isinstance(entry, tuple)
         or len(entry) != 3
@@ -1023,7 +1107,9 @@ def guard_connection(
         _verify_store_meta(conn, checked)
     except PaginationDrillError:
         raise
-    except (sqlite3.Error, TypeError, ValueError, UnicodeError):
+    except sqlite3.Error as exc:
+        raise _sqlite_error(exc, "controlled connection invalid") from None
+    except (TypeError, ValueError, UnicodeError):
         raise PaginationSafetyError("controlled connection invalid") from None
     return checked
 
@@ -1040,7 +1126,9 @@ def _require_idle_store_conn(
 def close_connection(conn: sqlite3.Connection | None) -> None:
     if conn is None:
         return
-    _CONNECTION_REGISTRY.pop(id(conn), None)
+    _clear_write_transaction(conn)
+    with _STATE_LOCK:
+        _CONNECTION_REGISTRY.pop(id(conn), None)
     try:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
@@ -1058,7 +1146,11 @@ def cleanup_store(handle: dict[str, Any] | None) -> bool:
     if type(handle) is not dict:
         return False
     token = handle.get("token")
-    if any(entry[0] is token for entry in _CONNECTION_REGISTRY.values()):
+    with _STATE_LOCK:
+        open_conn = any(
+            entry[0] is token for entry in _CONNECTION_REGISTRY.values()
+        )
+    if open_conn:
         return False
     try:
         checked = guard_store(handle)
@@ -1079,7 +1171,8 @@ def cleanup_store(handle: dict[str, Any] | None) -> bool:
         cd.fsync_dir(path.parent)
     except OSError:
         return False
-    _STORE_REGISTRY.pop(token, None)
+    with _STATE_LOCK:
+        _STORE_REGISTRY.pop(token, None)
     return True
 
 
@@ -1100,31 +1193,147 @@ def _rollback_quietly(conn: sqlite3.Connection) -> None:
             conn.execute("ROLLBACK")
     except sqlite3.Error:
         pass
+    finally:
+        _clear_write_transaction(conn)
+
+
+def _clear_write_transaction(conn: sqlite3.Connection) -> None:
+    with _STATE_LOCK:
+        _WRITE_TX_REGISTRY.pop(id(conn), None)
+
+
+def _register_write_transaction(conn: sqlite3.Connection) -> None:
+    with _STATE_LOCK:
+        entry = _CONNECTION_REGISTRY.get(id(conn))
+        if (
+            not isinstance(entry, tuple)
+            or len(entry) != 3
+            or entry[2] is not conn
+            or id(conn) in _WRITE_TX_REGISTRY
+        ):
+            raise PaginationSafetyError("synthetic write transaction not registered")
+        _WRITE_TX_REGISTRY[id(conn)] = {
+            "conn_id": id(conn),
+            "token": entry[0],
+            "path": entry[1],
+            "journal_identity": None,
+        }
+
+
+def _note_write_journal(conn: sqlite3.Connection) -> None:
+    with _STATE_LOCK:
+        record = _WRITE_TX_REGISTRY.get(id(conn))
+        entry = _CONNECTION_REGISTRY.get(id(conn))
+        if (
+            record is None
+            or not isinstance(entry, tuple)
+            or len(entry) != 3
+            or entry[2] is not conn
+            or entry[0] is not record["token"]
+            or entry[1] != record["path"]
+        ):
+            raise PaginationSafetyError("synthetic write journal not tracked")
+        path = record["path"]
+    try:
+        main_st = os.lstat(path)
+    except OSError:
+        raise PaginationSafetyError("synthetic store unavailable") from None
+    journal = Path(str(path) + "-journal")
+    if not os.path.lexists(journal):
+        with _STATE_LOCK:
+            active = _WRITE_TX_REGISTRY.get(id(conn))
+            if active is record:
+                active["journal_identity"] = None
+        return
+    try:
+        st = os.lstat(journal)
+    except OSError:
+        raise PaginationSafetyError("synthetic store journal unavailable") from None
+    if (
+        stat.S_ISLNK(st.st_mode)
+        or not stat.S_ISREG(st.st_mode)
+        or st.st_nlink != 1
+        or st.st_uid != os.geteuid()
+        or main_st.st_uid != os.geteuid()
+        or st.st_dev != main_st.st_dev
+        or journal.parent != path.parent
+        or Path(os.path.realpath(journal.parent)) != path.parent
+        or Path(os.path.realpath(journal)) != journal
+    ):
+        raise PaginationSafetyError("synthetic store journal unsafe")
+    with _STATE_LOCK:
+        active = _WRITE_TX_REGISTRY.get(id(conn))
+        if active is not record:
+            raise PaginationSafetyError("synthetic write transaction ended")
+        active["journal_identity"] = (st.st_dev, st.st_ino)
+
+
+def _commit_write_transaction(conn: sqlite3.Connection) -> None:
+    conn.execute("COMMIT")
+    _clear_write_transaction(conn)
 
 
 def _begin_immediate(conn: sqlite3.Connection) -> None:
+    # Single SQLite wait is bounded by this connection's PRAGMA busy_timeout
+    # (from open_connection(timeout=...)); this loop adds a separate upper
+    # retry budget BEGIN_RETRY_TOTAL_SECONDS checked between failed attempts.
+    # A single attempt may still consume up to the connection timeout, so the
+    # loop wall-clock bound is at most approximately budget + single-timeout.
     if conn.in_transaction:
         raise PaginationSafetyError("connection must be idle")
     started = time.monotonic()
     while True:
         try:
             conn.execute("BEGIN IMMEDIATE")
+            try:
+                _register_write_transaction(conn)
+            except BaseException:
+                _rollback_quietly(conn)
+                raise
             return
         except sqlite3.Error as exc:
             code = getattr(exc, "sqlite_errorcode", None)
             name = getattr(exc, "sqlite_errorname", None)
             if code == sqlite3.SQLITE_BUSY and name == "SQLITE_BUSY":
-                if time.monotonic() - started >= 0.5:
-                    raise PaginationSafetyError("synthetic transaction busy") from None
-                time.sleep(0.01)
+                elapsed = time.monotonic() - started
+                if elapsed >= BEGIN_RETRY_TOTAL_SECONDS:
+                    raise PaginationBusyError(
+                        "synthetic transaction retry budget exhausted"
+                    ) from None
+                sleep_for = min(0.01, BEGIN_RETRY_TOTAL_SECONDS - elapsed)
+                if sleep_for > 0:
+                    time.sleep(sleep_for)
                 continue
-            raise PaginationSafetyError("cannot begin synthetic transaction") from None
+            raise _sqlite_error(exc, "cannot begin synthetic transaction") from None
+
+
+def _begin_read_transaction(conn: sqlite3.Connection) -> None:
+    if conn.in_transaction:
+        raise PaginationSafetyError("connection must be idle")
+    try:
+        conn.execute("BEGIN")
+    except sqlite3.Error as exc:
+        raise _sqlite_error(exc, "synthetic read transaction failed") from None
+
+
+def _invoke_read_hook(read_hook: Callable[[str], Any] | None, stage: str) -> None:
+    if read_hook is None:
+        return
+    try:
+        read_hook(stage)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:
+        raise PaginationSafetyError("synthetic read aborted") from None
 
 
 def _store_meta(conn: sqlite3.Connection, key: str) -> str:
-    row = conn.execute(
-        "SELECT value FROM contract_meta WHERE key=?", (key,)
-    ).fetchone()
+    try:
+        row = conn.execute(
+            "SELECT value FROM contract_meta WHERE key=?", (key,)
+        ).fetchone()
+    except sqlite3.Error as exc:
+        raise _sqlite_error(exc, "store metadata unreadable") from None
     if row is None or type(row) is not tuple or len(row) != 1 or type(row[0]) is not str:
         raise PaginationSafetyError("store metadata missing")
     return row[0]
@@ -1159,8 +1368,8 @@ def _stream_state(
                 context["stream_scope"],
             ),
         ).fetchone()
-    except sqlite3.Error:
-        raise PaginationSafetyError("stream state query failed") from None
+    except sqlite3.Error as exc:
+        raise _sqlite_error(exc, "stream state query failed") from None
     if row is None:
         return 0, 0
     if (
@@ -1273,65 +1482,64 @@ def _append_event(
     source_principal_id: str = "principal-alpha",
     source_instance_id: str = "source-01",
     permission_version: int = 1,
+    write_hook: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
     _require_idle_store_conn(stream_handle, stream_conn, "stream")
     auth = validate_context(context)
-    instance_id, generation = _stream_instance(stream_conn)
-    max_seq, _watermark = _stream_state(stream_conn, instance_id, auth)
-    if sequence_no is None:
-        sequence_no = max_seq + 1
-    if not _is_pos_int(sequence_no) or sequence_no != max_seq + 1:
-        raise PaginationValidationError("stream sequence must be contiguous")
-    if event_id is None:
-        event_id = "evt-" + hashlib.sha256(
-            f"{instance_id}|{auth['owner_id']}|{auth['character_id']}|"
-            f"{auth['pairing_id']}|{auth['stream_scope']}|{sequence_no}".encode(
-                "utf-8"
-            )
-        ).hexdigest()[:12]
-    if event_type not in EVENT_TYPES:
-        raise PaginationValidationError("event type invalid")
-    raw_payload: dict[str, Any] = {
-        "entity_id": entity_id,
-        "version": version,
-    }
-    if event_type == "entity.upsert":
-        if value is None:
-            raise PaginationValidationError("upsert value required")
-        raw_payload["value"] = value
-    envelope = {
-        "schema_version": "1.0",
-        "event_id": event_id,
-        "event_type": event_type,
-        "source": {
-            "principal_id": source_principal_id,
-            "instance_id": source_instance_id,
-        },
-        "owner_id": auth["owner_id"],
-        "character_id": auth["character_id"],
-        "permission_version": permission_version,
-        "occurred_at": SNAPSHOT_FIXED_TIME,
-        "received_at": SNAPSHOT_FIXED_TIME,
-        "payload": raw_payload,
-        "payload_hash": "0" * 64,
-    }
-    # Build canonical payload first then set concrete hash and validate envelope.
-    payload_json = _canonical_bytes(
-        {
-            "entity_id": entity_id,
-            "version": version,
-            **({"value": value} if event_type == "entity.upsert" else {}),
-        }
-    ).decode("utf-8")
-    envelope["payload_hash"] = hashlib.sha256(
-        payload_json.encode("utf-8")
-    ).hexdigest()
-    error, info = _validate_envelope(envelope, auth)
-    if error is not None or info is None:
-        raise PaginationValidationError("synthetic event invalid")
-    now = cd.utc_now()
     try:
         _begin_immediate(stream_conn)
+        instance_id, generation = _stream_instance(stream_conn)
+        max_seq, _watermark = _stream_state(stream_conn, instance_id, auth)
+        if sequence_no is None:
+            sequence_no = max_seq + 1
+        if not _is_pos_int(sequence_no) or sequence_no != max_seq + 1:
+            raise PaginationValidationError("stream sequence must be contiguous")
+        if event_id is None:
+            event_id = "evt-" + hashlib.sha256(
+                f"{instance_id}|{auth['owner_id']}|{auth['character_id']}|"
+                f"{auth['pairing_id']}|{auth['stream_scope']}|{sequence_no}".encode(
+                    "utf-8"
+                )
+            ).hexdigest()[:12]
+        if event_type not in EVENT_TYPES:
+            raise PaginationValidationError("event type invalid")
+        raw_payload: dict[str, Any] = {
+            "entity_id": entity_id,
+            "version": version,
+        }
+        if event_type == "entity.upsert":
+            if value is None:
+                raise PaginationValidationError("upsert value required")
+            raw_payload["value"] = value
+        envelope = {
+            "schema_version": "1.0",
+            "event_id": event_id,
+            "event_type": event_type,
+            "source": {
+                "principal_id": source_principal_id,
+                "instance_id": source_instance_id,
+            },
+            "owner_id": auth["owner_id"],
+            "character_id": auth["character_id"],
+            "permission_version": permission_version,
+            "occurred_at": SNAPSHOT_FIXED_TIME,
+            "received_at": SNAPSHOT_FIXED_TIME,
+            "payload": raw_payload,
+            "payload_hash": "0" * 64,
+        }
+        payload_json = _canonical_bytes(
+            {
+                "entity_id": entity_id,
+                "version": version,
+                **({"value": value} if event_type == "entity.upsert" else {}),
+            }
+        ).decode("utf-8")
+        envelope["payload_hash"] = hashlib.sha256(
+            payload_json.encode("utf-8")
+        ).hexdigest()
+        error, info = _validate_envelope(envelope, auth)
+        if error is not None or info is None:
+            raise PaginationValidationError("synthetic event invalid")
         global_identities = stream_conn.execute(
             "SELECT DISTINCT event_type,payload_hash FROM stream_event_identities "
             "WHERE event_id=?",
@@ -1491,7 +1699,9 @@ def _append_event(
                     info["payload_hash"],
                 ),
             )
-        stream_conn.execute("COMMIT")
+        _note_write_journal(stream_conn)
+        _invoke_hook(write_hook, "before_commit")
+        _commit_write_transaction(stream_conn)
         return envelope
     except KeyboardInterrupt:
         _rollback_quietly(stream_conn)
@@ -1499,9 +1709,9 @@ def _append_event(
     except PaginationDrillError:
         _rollback_quietly(stream_conn)
         raise
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
         _rollback_quietly(stream_conn)
-        raise PaginationSafetyError("synthetic stream fixture write failed") from None
+        raise _sqlite_error(exc, "synthetic stream fixture write failed") from None
 
 
 def append_event(
@@ -1515,6 +1725,7 @@ def append_event(
     value: str | None = None,
     event_id: str | None = None,
     sequence_no: int | None = None,
+    write_hook: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
     return _append_event(
         stream_handle,
@@ -1526,6 +1737,7 @@ def append_event(
         value=value,
         event_id=event_id,
         sequence_no=sequence_no,
+        write_hook=write_hook,
     )
 
 
@@ -1536,17 +1748,18 @@ def set_deletion_watermark(
     watermark: int,
     *,
     purge_events: bool = True,
+    write_hook: Callable[[str], Any] | None = None,
 ) -> int:
     _require_idle_store_conn(stream_handle, stream_conn, "stream")
     auth = validate_context(context)
     if not _is_nonneg_int(watermark):
         raise PaginationValidationError("deletion watermark invalid")
-    instance_id, _generation = _stream_instance(stream_conn)
-    max_seq, current = _stream_state(stream_conn, instance_id, auth)
-    if watermark < current or watermark > max_seq:
-        raise PaginationValidationError("deletion watermark discontinuity")
     try:
         _begin_immediate(stream_conn)
+        instance_id, _generation = _stream_instance(stream_conn)
+        max_seq, current = _stream_state(stream_conn, instance_id, auth)
+        if watermark < current or watermark > max_seq:
+            raise PaginationValidationError("deletion watermark discontinuity")
         stream_conn.execute(
             "UPDATE stream_streams SET deletion_watermark=? "
             "WHERE server_instance_id=? AND owner_id=? AND character_id=? "
@@ -1574,7 +1787,9 @@ def set_deletion_watermark(
                     watermark,
                 ),
             )
-        stream_conn.execute("COMMIT")
+        _note_write_journal(stream_conn)
+        _invoke_hook(write_hook, "before_commit")
+        _commit_write_transaction(stream_conn)
         return watermark
     except KeyboardInterrupt:
         _rollback_quietly(stream_conn)
@@ -1582,23 +1797,25 @@ def set_deletion_watermark(
     except PaginationDrillError:
         _rollback_quietly(stream_conn)
         raise
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
         _rollback_quietly(stream_conn)
-        raise PaginationSafetyError("synthetic watermark fixture write failed") from None
+        raise _sqlite_error(exc, "synthetic watermark fixture write failed") from None
 
 
 def rotate_server_instance(
     stream_handle: dict[str, Any],
     stream_conn: sqlite3.Connection,
     new_instance_id: str,
+    *,
+    write_hook: Callable[[str], Any] | None = None,
 ) -> int:
     _require_idle_store_conn(stream_handle, stream_conn, "stream")
     if type(new_instance_id) is not str or not INSTANCE_ID_RE.fullmatch(new_instance_id):
         raise PaginationValidationError("server instance id invalid")
-    _instance_id, generation = _stream_instance(stream_conn)
-    new_generation = generation + 1
     try:
         _begin_immediate(stream_conn)
+        _instance_id, generation = _stream_instance(stream_conn)
+        new_generation = generation + 1
         stream_conn.execute(
             "UPDATE contract_meta SET value=? WHERE key='server_instance_id'",
             (new_instance_id,),
@@ -1607,14 +1824,19 @@ def rotate_server_instance(
             "UPDATE contract_meta SET value=? WHERE key='instance_generation'",
             (str(new_generation),),
         )
-        stream_conn.execute("COMMIT")
+        _note_write_journal(stream_conn)
+        _invoke_hook(write_hook, "before_commit")
+        _commit_write_transaction(stream_conn)
         return new_generation
     except KeyboardInterrupt:
         _rollback_quietly(stream_conn)
         raise
-    except sqlite3.Error:
+    except PaginationDrillError:
         _rollback_quietly(stream_conn)
-        raise PaginationSafetyError("synthetic instance rotation failed") from None
+        raise
+    except sqlite3.Error as exc:
+        _rollback_quietly(stream_conn)
+        raise _sqlite_error(exc, "synthetic instance rotation failed") from None
 
 
 def _stream_row_to_envelope(
@@ -1675,6 +1897,7 @@ def fetch_page(
     *,
     cursor: Any = None,
     page_size: int = MAX_PAGE_SIZE_DEFAULT,
+    read_hook: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
     _require_idle_store_conn(stream_handle, stream_conn, "stream")
     try:
@@ -1689,94 +1912,110 @@ def fetch_page(
     except _RequestError as exc:
         return _error_result(exc)
     try:
+        _begin_read_transaction(stream_conn)
         cursor_key = _store_meta(stream_conn, "cursor_key")
+        _invoke_read_hook(read_hook, "after_cursor_key")
         instance_id, generation = _stream_instance(stream_conn)
+        _invoke_read_hook(read_hook, "after_instance")
         max_seq, watermark = _stream_state(stream_conn, instance_id, auth)
-    except PaginationDrillError:
-        raise
-    if cursor is None:
-        if watermark > 0:
+        _invoke_read_hook(read_hook, "after_state")
+        if cursor is None:
+            if watermark > 0:
+                return _snapshot_required_error()
+            after_seq = 0
+        else:
+            decoded = _decode_cursor(cursor, cursor_key)
+            if decoded is None:
+                return _snapshot_required_error()
+            if not _cursor_binding_matches(
+                decoded,
+                auth,
+                server_instance_id=instance_id,
+                instance_generation=generation,
+            ):
+                return _snapshot_required_error()
+            if (
+                decoded["deletion_watermark"] != watermark
+                or decoded["after_sequence_no"] < watermark
+                or decoded["after_sequence_no"] > max_seq
+            ):
+                return _snapshot_required_error()
+            after_seq = decoded["after_sequence_no"]
+        try:
+            rows = stream_conn.execute(
+                "SELECT sequence_no,event_id,event_type,source_principal_id,"
+                "source_instance_id,permission_version,occurred_at,received_at,"
+                "payload_json,payload_hash FROM stream_events WHERE "
+                "server_instance_id=? AND owner_id=? AND character_id=? "
+                "AND pairing_id=? AND stream_scope=? AND sequence_no>? "
+                "ORDER BY sequence_no LIMIT ?",
+                (
+                    instance_id,
+                    auth["owner_id"],
+                    auth["character_id"],
+                    auth["pairing_id"],
+                    auth["stream_scope"],
+                    after_seq,
+                    page_size + 1,
+                ),
+            ).fetchall()
+        except sqlite3.Error as exc:
+            raise _sqlite_error(exc, "stream page query failed") from None
+        _invoke_read_hook(read_hook, "after_events")
+        expected = after_seq + 1
+        items: list[dict[str, Any]] = []
+        for row in rows[:page_size]:
+            if type(row) is not tuple or len(row) != 10 or row[0] != expected:
+                return _snapshot_required_error()
+            error, item = _stream_row_to_envelope(row, auth)
+            if error is not None or item is None:
+                return _snapshot_required_error()
+            items.append(item)
+            expected += 1
+        if len(rows) <= page_size:
+            if not items and after_seq < max_seq:
+                return _snapshot_required_error()
+            if items and items[-1]["sequence_no"] < max_seq:
+                return _snapshot_required_error()
+        if not items and after_seq != max_seq:
             return _snapshot_required_error()
-        after_seq = 0
-    else:
-        decoded = _decode_cursor(cursor, cursor_key)
-        if decoded is None:
-            return _snapshot_required_error()
-        if not _cursor_binding_matches(
-            decoded,
+        next_after = items[-1]["sequence_no"] if items else after_seq
+        next_cursor = _encode_cursor(
+            cursor_key,
             auth,
-            server_instance_id=instance_id,
-            instance_generation=generation,
-        ):
-            return _snapshot_required_error()
-        if (
-            decoded["deletion_watermark"] != watermark
-            or decoded["after_sequence_no"] < watermark
-            or decoded["after_sequence_no"] > max_seq
-        ):
-            return _snapshot_required_error()
-        after_seq = decoded["after_sequence_no"]
-    try:
-        rows = stream_conn.execute(
-            "SELECT sequence_no,event_id,event_type,source_principal_id,"
-            "source_instance_id,permission_version,occurred_at,received_at,"
-            "payload_json,payload_hash FROM stream_events WHERE "
-            "server_instance_id=? AND owner_id=? AND character_id=? "
-            "AND pairing_id=? AND stream_scope=? AND sequence_no>? "
-            "ORDER BY sequence_no LIMIT ?",
-            (
-                instance_id,
-                auth["owner_id"],
-                auth["character_id"],
-                auth["pairing_id"],
-                auth["stream_scope"],
-                after_seq,
-                page_size + 1,
-            ),
-        ).fetchall()
-    except sqlite3.Error:
-        raise PaginationSafetyError("stream page query failed") from None
-    expected = after_seq + 1
-    items: list[dict[str, Any]] = []
-    for row in rows[:page_size]:
-        if type(row) is not tuple or len(row) != 10 or row[0] != expected:
-            return _snapshot_required_error()
-        error, item = _stream_row_to_envelope(row, auth)
-        if error is not None or item is None:
-            return _snapshot_required_error()
-        items.append(item)
-        expected += 1
-    if len(rows) <= page_size:
-        if not items and after_seq < max_seq:
-            return _snapshot_required_error()
-        if items and items[-1]["sequence_no"] < max_seq:
-            return _snapshot_required_error()
-    if not items and after_seq != max_seq:
-        return _snapshot_required_error()
-    next_after = items[-1]["sequence_no"] if items else after_seq
-    next_cursor = _encode_cursor(
-        cursor_key,
-        auth,
-        instance_id,
-        generation,
-        next_after,
-        watermark,
-    )
-    page = {
-        "ok": True,
-        "code": "ok",
-        "http_status": 200,
-        "retryable": False,
-        "server_instance_id": instance_id,
-        "instance_generation": generation,
-        "events": items,
-        "next_cursor": next_cursor,
-        "has_more": len(rows) > page_size,
-        "page_size": page_size,
-        "deletion_watermark": watermark,
-    }
-    page["page_binding"] = _page_binding(cursor_key, auth, page)
-    return page
+            instance_id,
+            generation,
+            next_after,
+            watermark,
+        )
+        page = {
+            "ok": True,
+            "code": "ok",
+            "http_status": 200,
+            "retryable": False,
+            "server_instance_id": instance_id,
+            "instance_generation": generation,
+            "events": items,
+            "next_cursor": next_cursor,
+            "has_more": len(rows) > page_size,
+            "page_size": page_size,
+            "deletion_watermark": watermark,
+        }
+        page["page_binding"] = _page_binding(cursor_key, auth, page)
+        _invoke_read_hook(read_hook, "before_return")
+        return page
+    except KeyboardInterrupt:
+        _rollback_quietly(stream_conn)
+        raise
+    except PaginationDrillError:
+        _rollback_quietly(stream_conn)
+        raise
+    except sqlite3.Error as exc:
+        _rollback_quietly(stream_conn)
+        raise _sqlite_error(exc, "stream page read failed") from None
+    finally:
+        if stream_conn.in_transaction:
+            _rollback_quietly(stream_conn)
 
 
 def _snapshot_digest(cursor_key: str, body: dict[str, Any]) -> str:
@@ -1790,6 +2029,8 @@ def fetch_snapshot(
     stream_handle: dict[str, Any],
     stream_conn: sqlite3.Connection,
     context: Any,
+    *,
+    read_hook: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
     _require_idle_store_conn(stream_handle, stream_conn, "stream")
     try:
@@ -1797,9 +2038,13 @@ def fetch_snapshot(
     except _RequestError as exc:
         return _error_result(exc)
     try:
+        _begin_read_transaction(stream_conn)
         cursor_key = _store_meta(stream_conn, "cursor_key")
+        _invoke_read_hook(read_hook, "after_cursor_key")
         instance_id, generation = _stream_instance(stream_conn)
+        _invoke_read_hook(read_hook, "after_instance")
         max_seq, watermark = _stream_state(stream_conn, instance_id, auth)
+        _invoke_read_hook(read_hook, "after_state")
         rows = stream_conn.execute(
             "SELECT entity_id,version,state,value,last_event_id,last_sequence_no,"
             "last_event_type,last_payload_hash FROM stream_snapshot_entities "
@@ -1813,6 +2058,7 @@ def fetch_snapshot(
                 auth["stream_scope"],
             ),
         ).fetchall()
+        _invoke_read_hook(read_hook, "after_entities")
         ledger_rows = stream_conn.execute(
             "SELECT event_id,event_type,payload_hash,sequence_no FROM "
             "stream_event_identities WHERE server_instance_id=? AND owner_id=? "
@@ -1826,6 +2072,7 @@ def fetch_snapshot(
                 auth["stream_scope"],
             ),
         ).fetchall()
+        _invoke_read_hook(read_hook, "after_ledger")
         event_rows = stream_conn.execute(
             "SELECT event_id,event_type,payload_hash FROM stream_events "
             "WHERE server_instance_id=? AND owner_id=? AND character_id=? "
@@ -1839,86 +2086,98 @@ def fetch_snapshot(
                 max_seq,
             ),
         ).fetchall()
-    except sqlite3.Error:
-        raise PaginationSafetyError("snapshot query failed") from None
-    raw_ledger = []
-    for row in ledger_rows:
-        if type(row) is not tuple or len(row) != 4:
-            raise PaginationSafetyError("snapshot ledger invalid")
-        raw_ledger.append(
-            {
-                "event_id": row[0],
-                "event_type": row[1],
-                "payload_hash": row[2],
-                "sequence_no": row[3],
-            }
+        _invoke_read_hook(read_hook, "after_event_rows")
+        raw_ledger = []
+        for row in ledger_rows:
+            if type(row) is not tuple or len(row) != 4:
+                raise PaginationSafetyError("snapshot ledger invalid")
+            raw_ledger.append(
+                {
+                    "event_id": row[0],
+                    "event_type": row[1],
+                    "payload_hash": row[2],
+                    "sequence_no": row[3],
+                }
+            )
+        ledger = _parse_ledger(raw_ledger, max_seq)
+        if ledger is None:
+            return _error_result(_RequestError("payload_too_large", 413, False))
+        ledger_by_id = {entry["event_id"]: entry for entry in ledger}
+        for row in event_rows:
+            if type(row) is not tuple or len(row) != 3:
+                return _error_result(_RequestError("schema_validation_failed", 400))
+            entry = ledger_by_id.get(row[0])
+            if (
+                entry is None
+                or entry["event_type"] != row[1]
+                or entry["payload_hash"] != row[2]
+            ):
+                return _error_result(_RequestError("event_conflict", 409, False))
+        entities: list[dict[str, Any]] = []
+        for row in rows:
+            if type(row) is not tuple or len(row) != 8:
+                raise PaginationSafetyError("snapshot entity invalid")
+            entities.append(
+                {
+                    "entity_id": row[0],
+                    "version": row[1],
+                    "state": row[2],
+                    "value": row[3],
+                    "last_event_id": row[4],
+                    "last_sequence_no": row[5],
+                    "last_event_type": row[6],
+                    "last_payload_hash": row[7],
+                }
+            )
+            if len(entities) > MAX_SNAPSHOT_ENTITIES:
+                raise PaginationSafetyError("snapshot entity limit exceeded")
+            entry = ledger_by_id.get(row[4])
+            if (
+                entry is None
+                or entry["event_type"] != row[6]
+                or entry["payload_hash"] != row[7]
+                or entry["sequence_no"] != row[5]
+            ):
+                return _error_result(_RequestError("schema_validation_failed", 400))
+        next_cursor = _encode_cursor(
+            cursor_key, auth, instance_id, generation, max_seq, watermark
         )
-    ledger = _parse_ledger(raw_ledger, max_seq)
-    if ledger is None:
-        return _error_result(_RequestError("payload_too_large", 413, False))
-    ledger_by_id = {entry["event_id"]: entry for entry in ledger}
-    for row in event_rows:
-        if type(row) is not tuple or len(row) != 3:
-            return _error_result(_RequestError("schema_validation_failed", 400))
-        entry = ledger_by_id.get(row[0])
-        if (
-            entry is None
-            or entry["event_type"] != row[1]
-            or entry["payload_hash"] != row[2]
-        ):
-            return _error_result(_RequestError("event_conflict", 409, False))
-    entities: list[dict[str, Any]] = []
-    for row in rows:
-        if type(row) is not tuple or len(row) != 8:
-            raise PaginationSafetyError("snapshot entity invalid")
-        entities.append(
-            {
-                "entity_id": row[0],
-                "version": row[1],
-                "state": row[2],
-                "value": row[3],
-                "last_event_id": row[4],
-                "last_sequence_no": row[5],
-                "last_event_type": row[6],
-                "last_payload_hash": row[7],
-            }
-        )
-        if len(entities) > MAX_SNAPSHOT_ENTITIES:
-            raise PaginationSafetyError("snapshot entity limit exceeded")
-        entry = ledger_by_id.get(row[4])
-        if (
-            entry is None
-            or entry["event_type"] != row[6]
-            or entry["payload_hash"] != row[7]
-            or entry["sequence_no"] != row[5]
-        ):
-            return _error_result(_RequestError("schema_validation_failed", 400))
-    next_cursor = _encode_cursor(
-        cursor_key, auth, instance_id, generation, max_seq, watermark
-    )
-    body = {
-        "format": SNAPSHOT_FORMAT,
-        "format_version": SNAPSHOT_VERSION,
-        "owner_id": auth["owner_id"],
-        "character_id": auth["character_id"],
-        "pairing_id": auth["pairing_id"],
-        "stream_scope": auth["stream_scope"],
-        "server_instance_id": instance_id,
-        "instance_generation": generation,
-        "captured_sequence_no": max_seq,
-        "deletion_watermark": watermark,
-        "entities": entities,
-        "event_ledger": ledger,
-        "next_cursor": next_cursor,
-    }
-    snapshot = {**body, "snapshot_digest": _snapshot_digest(cursor_key, body)}
-    return {
-        "ok": True,
-        "code": "ok",
-        "http_status": 200,
-        "retryable": False,
-        "snapshot": snapshot,
-    }
+        body = {
+            "format": SNAPSHOT_FORMAT,
+            "format_version": SNAPSHOT_VERSION,
+            "owner_id": auth["owner_id"],
+            "character_id": auth["character_id"],
+            "pairing_id": auth["pairing_id"],
+            "stream_scope": auth["stream_scope"],
+            "server_instance_id": instance_id,
+            "instance_generation": generation,
+            "captured_sequence_no": max_seq,
+            "deletion_watermark": watermark,
+            "entities": entities,
+            "event_ledger": ledger,
+            "next_cursor": next_cursor,
+        }
+        snapshot = {**body, "snapshot_digest": _snapshot_digest(cursor_key, body)}
+        _invoke_read_hook(read_hook, "before_return")
+        return {
+            "ok": True,
+            "code": "ok",
+            "http_status": 200,
+            "retryable": False,
+            "snapshot": snapshot,
+        }
+    except KeyboardInterrupt:
+        _rollback_quietly(stream_conn)
+        raise
+    except PaginationDrillError:
+        _rollback_quietly(stream_conn)
+        raise
+    except sqlite3.Error as exc:
+        _rollback_quietly(stream_conn)
+        raise _sqlite_error(exc, "snapshot read failed") from None
+    finally:
+        if stream_conn.in_transaction:
+            _rollback_quietly(stream_conn)
 
 
 def _validate_page_for_context(
@@ -2224,7 +2483,7 @@ def apply_page(
                     raise _resync_error()
                 if parsed["binding_ok"] is not True:
                     raise _resync_error()
-                receiver_conn.execute("ROLLBACK")
+                _rollback_quietly(receiver_conn)
                 return _page_success(
                     applied=0,
                     duplicates=0,
@@ -2250,7 +2509,7 @@ def apply_page(
                         raise _RequestError("event_conflict", 409, False)
                 if parsed["binding_ok"] is not True or missing:
                     raise _resync_error()
-                receiver_conn.execute("ROLLBACK")
+                _rollback_quietly(receiver_conn)
                 return _page_success(
                     applied=0,
                     duplicates=len(events),
@@ -2334,6 +2593,7 @@ def apply_page(
                     cd.utc_now(),
                 ),
             )
+            _note_write_journal(receiver_conn)
             applied += 1
             _invoke_hook(fault_hook, "after_event_apply")
         if parsed["binding_ok"] is not True:
@@ -2348,8 +2608,9 @@ def apply_page(
             cursor=next_cursor,
             snapshot_digest=None,
         )
+        _note_write_journal(receiver_conn)
         _invoke_hook(fault_hook, "before_commit")
-        receiver_conn.execute("COMMIT")
+        _commit_write_transaction(receiver_conn)
     except KeyboardInterrupt:
         _rollback_quietly(receiver_conn)
         raise
@@ -2650,6 +2911,7 @@ def apply_snapshot(
                 auth["stream_scope"],
             ),
         )
+        _note_write_journal(receiver_conn)
         _invoke_hook(fault_hook, "snapshot_after_clear")
         now = cd.utc_now()
         for entity in parsed["entities"]:
@@ -2701,9 +2963,10 @@ def apply_snapshot(
             cursor=parsed["next_cursor"],
             snapshot_digest=parsed["snapshot_digest"],
         )
+        _note_write_journal(receiver_conn)
         _invoke_hook(fault_hook, "snapshot_after_insert")
         _invoke_hook(fault_hook, "before_commit")
-        receiver_conn.execute("COMMIT")
+        _commit_write_transaction(receiver_conn)
     except KeyboardInterrupt:
         _rollback_quietly(receiver_conn)
         raise
