@@ -928,4 +928,8 @@ test('private thinking never reaches v2 witness even across fragmented UTF-8 and
   assert.deepEqual(output.trim().split('\n\n').map(e => JSON.parse(e.split('data: ')[1])), events)
   await assert.rejects(filter('data: {"type":"message_stop"}\n'))
   await assert.rejects(filter('data: {bad}\n\n'))
+  const stop = 'data: {"type":"message_stop"}'
+  await assert.rejects(filter(stop + '\r\r'))
+  assert.equal(await filter(stop + '\r\r: close\n'), stop + '\n\n')
+  assert.equal(await filter(': heartbeat\r\r' + stop + '\r\n\r\n'), stop + '\n\n')
 })

@@ -74,15 +74,21 @@ export function publicEvents() {
       rawBytes += chunk.byteLength
       if (rawBytes > 1024 * 1024) throw Error('response_size_limit')
       for (const ch of decoder.decode(chunk, { stream: true })) {
-        if (cr && ch === '\n') { cr = false; continue }
-        cr = ch === '\r'
-        if (cr || ch === '\n') finishLine(controller)
+        // The pinned eventsource parser defers a CR until it sees the
+        // next character. Never manufacture an EOF boundary for a stop.
+        if (cr) {
+          finishLine(controller)
+          cr = false
+          if (ch === '\n') continue
+        }
+        if (ch === '\r') cr = true
+        else if (ch === '\n') finishLine(controller)
         else line += ch
       }
     },
     flush() {
       decoder.decode()
-      if (line || lines.length) throw Error('incomplete_event')
+      if ([...lines, line].some(s => s && !s.startsWith(':'))) throw Error('incomplete_event')
     }
   })
 }
