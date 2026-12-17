@@ -1,0 +1,64 @@
+<style>
+body{padding:0;max-width:none;background:#211e2e;color:#f9f4ec;font-family:system-ui}
+body>header,body>footer,body>main{display:none!important}
+#room{display:flex;align-items:center;justify-content:center;gap:clamp(30px,6vw,100px);min-height:100dvh;padding:24px}
+#portrait{background:radial-gradient(ellipse at 55% 38%,#fffdf7,#e6dff0 85%);border-radius:36% 36% 12px 12px/22% 22% 12px 12px;overflow:hidden}
+#portrait.dark{background:#353148}#portrait.paper{background:white}
+#figure{display:block;width:min(58vw,calc(75dvh - 36px));height:auto}
+#desk{width:326px;color:#ddd5e9;font-size:13px}
+#desk h2{font:42px 'Songti SC',serif;letter-spacing:6px;color:#ffefd3;margin:5px 0 13px}
+#desk small{letter-spacing:3px;color:#e7ba82;font-size:11px}
+#desk button{font:14px system-ui;cursor:pointer;color:inherit;min-width:0;padding:9px 8px;width:auto;height:auto;background:#363046;border-radius:10px;border:1px solid #494059}
+#desk button[aria-pressed=true]{background:#f1d399;color:#2a2033}
+#desk button:hover{border-color:#ebc78a}
+#desk div{display:flex;gap:7px;margin:8px 0}#desk button{flex:1}
+#desk hr{border:none;border-top:1px solid #494059;margin:23px 0}
+#desk p{line-height:1.85;color:#bdb4ce;margin-top:16px}
+#phase03{font:20px "Songti SC",serif;color:#ffe5af;display:block;margin:7px 0}
+#desk output{font:12px system-ui;color:#baadcb;font-variant-numeric:tabular-nums}
+#desk .status{display:block;padding:10px 16px 16px;border-left:2px solid #d6ab75;background:#2c273c;border-radius:0 10px 10px 0;margin-bottom:17px}
+#desk hr{margin:15px 0}#desk .tones button{font-size:12px;padding:6px}
+#desk .stop{color:#fac2ae;border-color:#975f63}
+#desk button:focus-visible{outline:2px solid #ffe3ac;outline-offset:2px}
+#desk button:disabled{opacity:.55}
+@media(max-width:760px){#room{flex-direction:column;gap:15px;padding:16px}#figure{width:min(86vw,43dvh)}#desk{width:min(90vw,400px)}#desk h2,#desk p,#desk hr,#desk small{display:none}#desk .status{margin:0;padding:6px 15px}#desk button{padding:8px}}
+#portrait{cursor:pointer}
+#desk .field{color:#cbbadf;font-size:12px;letter-spacing:2px;margin:17px 0 9px}
+#desk .call{border-color:#ad9268;color:#ffdda6}
+#desk p{font-size:12px;margin:12px 0}
+#desk .call[aria-pressed=true]{color:#231927}
+@media(max-height:790px){#desk h2{font-size:30px}#desk .field{margin:8px 0}#desk button{padding:7px 5px}#desk .status{padding:4px 14px 9px;margin:8px 0}#desk p{margin:5px 0}#desk hr{margin:8px 0}}
+#room{box-sizing:border-box;padding:16px}
+#desk h2{display:inline-block;font-size:32px;margin:0 0 6px}
+#desk small{float:right;margin-top:13px}
+#desk .field{margin:6px 0 4px}#desk div{margin:6px 0}
+#desk .status{clear:both;margin:6px 0 12px;padding:6px 14px 10px}
+#desk button{padding:8px 5px}
+#desk .welcome{color:#ffe4b2;border-color:#9c805c;background:#47374a}
+@media(max-height:760px){#desk button{padding:5px 4px}#desk div{margin:5px 0}#desk p{line-height:1.4}#desk .field{margin:6px 0}#desk hr{margin:6px 0}}
+@media(max-width:950px) and (min-width:761px){#figure{width:min(48vw,62dvh)}#room{gap:20px}}
+@media(max-width:760px){#desk h2{display:none}}
+@media(min-width:761px) and (max-height:770px){#desk p,#desk hr{display:none}#desk div{margin:4px 0}}
+</style>
+<div id="room">
+<div id="portrait"><canvas aria-label="栖光实时预览" id="figure" width="1200" height="1600"></canvas></div>
+<div id="desk">
+<small>H10　✦　R11</small><h2>栖光</h2>
+<div class="status"><canvas id="caption" width="876" height="162" style="width:100%;height:54px;display:block"><span id="phase03" aria-live="polite"></span><output id="readout"></output></canvas></div>
+<div><button id="closedBook" aria-pressed="false">抱书 · P03</button><button id="openBook" aria-pressed="true">开书 · P02</button><button id="soft" aria-pressed="false">无书 · R03</button><button hidden id="pinned" aria-pressed="false">R02</button><button hidden id="torsoOnly" aria-pressed="false">仅披肩</button></div><div><button class="welcome" data-event="study">持续阅读</button><button class="call" data-event="chapter">唤回与接读 ♫</button></div>
+<div><button class="welcome" data-event="embrace">抱书回应 ♫</button><button class="call" data-event="drape">侧耳倾听</button><button class="call" data-event="reading">读书回望</button></div>
+<div><button class="welcome" data-event="arrive">我来了</button><button data-event="leave">暂时离开</button><button data-event="reply">我接话</button></div>
+<div><button data-event="invite">试演搭话</button><button data-event="end">先聊到这</button><button class="call" data-event="together">相伴示范</button></div>
+<div class="field">日常陪伴</div>
+<div><button data-event="auto">自由陪伴</button><button data-event="quiet">放松休息</button></div>
+<div><button data-event="wander">短暂走神</button><button class="call" data-event="recall">叫她一声</button></div>
+<div class="field">倾听情境</div>
+<div><button data-event="focus">专注听讲</button><button data-event="listen">轻松闲聊</button><button data-event="care">耐心听诉</button></div>
+<div class="field">与你互动</div>
+<div><button data-event="nod">点点头</button><button data-event="short">短句回应</button><button data-event="tell">讲故事</button></div>
+<div><button data-event="interrupt" class="stop">打断她</button><button id="hold">暂停</button></div>
+<hr>
+<div><button data-event="attention">注意力示范</button><button data-event="exchange">有声示范</button></div>
+<p id="hint03">点画像叫她，她听完会接着读。<br>切换姿态会结束示范。暂停可同帧对照。</p>
+<div class="tones"><button data-tone="" aria-pressed="true">柔光</button><button data-tone="dark">深色</button><button data-tone="paper">白底</button></div>
+</div></div>
