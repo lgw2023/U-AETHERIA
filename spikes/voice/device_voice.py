@@ -2940,6 +2940,34 @@ class DeviceVoiceSession:
             duplex_diag = self._call_external(
                 session.duplex_diagnostics
             )
+            last_step_raw = duplex_diag.get("last_step")
+            last_step_summary: Optional[Dict[str, object]] = None
+            if isinstance(last_step_raw, Mapping):
+                last_step_summary = _select(
+                    last_step_raw,
+                    (
+                        "step_index",
+                        "clock_ms",
+                        "rendered_frames_24k",
+                        "source_frames_24k",
+                        "silence_fill_frames_24k",
+                        "paused",
+                    ),
+                )
+            last_drain_raw = duplex_diag.get("last_drain_tick")
+            last_drain_summary: Optional[Dict[str, object]] = None
+            if isinstance(last_drain_raw, Mapping):
+                last_drain_summary = _select(
+                    last_drain_raw,
+                    (
+                        "drain_tick_index",
+                        "clock_ms",
+                        "rendered_frames_24k",
+                        "source_frames_24k",
+                        "silence_fill_frames_24k",
+                        "paused",
+                    ),
+                )
             acct = buffer_diag.get("input_accounting", {})
             frames = buffer_diag.get("frames", {})
             resampler = buffer_diag.get("resampler", {})
@@ -3023,6 +3051,12 @@ class DeviceVoiceSession:
                     "rendered_24k_frames_total": duplex_diag.get(
                         "rendered_24k_frames_total"
                     ),
+                    "rendered_source_frames_total": _as_int(
+                        duplex_diag.get("rendered_source_frames_total"), 0
+                    ),
+                    "rendered_silence_frames_total": _as_int(
+                        duplex_diag.get("rendered_silence_frames_total"), 0
+                    ),
                     "reference_16k_frames_total": duplex_diag.get(
                         "reference_16k_frames_total"
                     ),
@@ -3040,6 +3074,8 @@ class DeviceVoiceSession:
                         duplex_diag.get("clock", {}),
                         ("engine_now_ms", "asr_now_ms", "unified"),
                     ),
+                    "last_step": last_step_summary,
+                    "last_drain_tick": last_drain_summary,
                 },
                 "current_mouth": round(
                     _safe_float(
@@ -3070,6 +3106,17 @@ class DeviceVoiceSession:
             "recent_errors": len(self._recent_errors),
             "recent_errors_capacity": self._max_recent_errors,
         }
+        current_session = self._current_session_summary()
+        current_duplex = (
+            current_session.get("duplex", {})
+            if isinstance(current_session, Mapping)
+            else {}
+        )
+        if not isinstance(current_duplex, Mapping):
+            current_duplex = {}
+        current_last_step = current_duplex.get("last_step")
+        if not isinstance(current_last_step, Mapping):
+            current_last_step = {}
         return {
             "schema": DEVICE_DIAGNOSTICS_SCHEMA,
             "owner_id": self._owner_id,
@@ -3112,6 +3159,60 @@ class DeviceVoiceSession:
                 )
                 for key, value in self._metrics.items()
             },
+            "consumption": {
+                "scope": (
+                    "terminal_receipt_consumed_frames_total counts actual "
+                    "played source frames added only when a terminal replay "
+                    "receipt is produced; rendered_source_frames_current_session "
+                    "is the cumulative actual source frames consumed by the "
+                    "current session render sink per advance/drain step; "
+                    "last_step_source_frames_24k is only the latest 10ms step"
+                ),
+                "terminal_receipt_consumed_frames_total": _as_int(
+                    self._metrics.get("consumed_frames_total"), 0
+                ),
+                "terminal_receipt_consumed_frames_by_state": {
+                    "completed": _as_int(
+                        self._counters.get(
+                            "completed_consumed_frames_total"
+                        ),
+                        0,
+                    ),
+                    "interrupted": _as_int(
+                        self._counters.get(
+                            "interrupted_consumed_frames_total"
+                        ),
+                        0,
+                    ),
+                    "cancelled": _as_int(
+                        self._counters.get(
+                            "cancelled_consumed_frames_total"
+                        ),
+                        0,
+                    ),
+                    "failed": _as_int(
+                        self._counters.get(
+                            "failed_consumed_frames_total"
+                        ),
+                        0,
+                    ),
+                },
+                "rendered_source_frames_current_session": _as_int(
+                    current_duplex.get("rendered_source_frames_total"), 0
+                ),
+                "rendered_24k_frames_current_session": _as_int(
+                    current_duplex.get("rendered_24k_frames_total"), 0
+                ),
+                "rendered_silence_frames_current_session": _as_int(
+                    current_duplex.get("rendered_silence_frames_total"), 0
+                ),
+                "last_step_source_frames_24k": _as_int(
+                    current_last_step.get("source_frames_24k"), 0
+                ),
+                "last_step_rendered_frames_24k": _as_int(
+                    current_last_step.get("rendered_frames_24k"), 0
+                ),
+            },
             "lip_max_value": round(self._max_lip_value, 6),
             "histories": history_lengths,
             "recent_errors": list(self._recent_errors),
@@ -3123,7 +3224,7 @@ class DeviceVoiceSession:
             ],
             "last_transition": last_transition,
             "last_session_cleanup": self._last_session_cleanup,
-            "current_session": self._current_session_summary(),
+            "current_session": current_session,
         }
 
 

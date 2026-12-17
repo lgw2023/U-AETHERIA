@@ -1,11 +1,14 @@
-"""V15 single-owner, bounded, stoppable voice runtime for V13 + V14.
+"""V15/V16 single-owner, bounded, stoppable voice runtime for V13 + V14.
 
-V15 does not build a new audio engine or event bridge.  One worker thread is
-the sole owner of a ``DeviceVoiceSession`` (V13) and a
+V15/V16 does not build a new audio engine or event bridge.  One worker thread
+is the sole owner of a ``DeviceVoiceSession`` (V13) and a
 ``NativeDeviceEventBridge`` (V14) after ``DeviceVoiceRuntime.start()``.
 Producers submit bounded commands to that worker; the worker serially drives
 V13 audio/control and V14 native events, and stops cleanly on ``stop`` /
-``revoke`` / ``close``.
+``revoke`` / ``close``.  V16 adds an explicit, default-off ``auto_advance``
+mode in which that same worker advances V13 from an absolute monotonic
+wall-clock schedule and publishes sanitized results into a bounded output
+queue consumed via ``poll_output()``; the default manual mode is unchanged.
 
 Key semantics (controlled offline validation only; no live OS listeners,
 audio devices, hardware I/O, network, credentials or permissions are touched):
@@ -34,11 +37,16 @@ audio devices, hardware I/O, network, credentials or permissions are touched):
   foreign, old-playback or reconstructed tokens/handles cannot affect a new
   generation or another instance.  V15 never serializes or reconstructs
   tokens across processes.
-* Clock/render ownership: only the worker calls V13.  The host submits
+* Clock/render ownership: only the worker calls V13.  By default (manual
+  mode, ``auto_advance=False``) the host submits
   ``advance_output(ms, device_clock_ms=...)`` commands; the worker executes
   them serially and returns V13 events.  The worker does not autonomously
   advance audio clock; idle event polling never advances the device clock.
-  V13 remains the per-generation clock continuity and receipt/lip authority.
+  With explicit ``auto_advance=True`` (V16) the same worker executes the
+  wall-clock advance lane instead, and every manual advance submission
+  (including generic ``submit("advance_output", ...)``) is rejected with
+  ``runtime_auto_advance_enabled``.  V13 remains the per-generation clock
+  continuity, render, receipt and lip authority in both modes.
 * Completion/cancel/timeout: ``RuntimeTask.result()`` waits for completion.
   ``cancel()`` before dispatch removes the queued task so it can never
   execute later.  A host wait timeout on an undispatched normal/event task
@@ -56,6 +64,18 @@ audio devices, hardware I/O, network, credentials or permissions are touched):
   tasks fail explicitly, normal/event submissions are rejected until explicit
   ``recover()`` / ``resubscribe_native()``; bridge failures never auto-resume
   old playback.
+* V16 auto-drive/output: ``auto_advance=False`` by default (manual mode
+  unchanged); explicit ``auto_advance=True`` drives V13 with absolute
+  monotonic deadlines, bounded catch-up, resync/long-pause/clock fault
+  fail-closed suspension requiring ``resume_auto()``, generation/playback/
+  interrupt/recover baseline resets, and no automatic playback or fake input.
+  Output is a bounded queue (``max_output_pending``): normal advance items are
+  evicted oldest-first under pressure; critical terminal/transition receipts
+  displace normal items and pause auto on an all-critical full queue.  Old
+  normal output is invalidated on generation/cancel/revoke/stop/close and
+  never crosses generation boundaries.  Output items are sanitized metadata
+  (generation, times, actual V13 render/consumption/lip deltas, receipts), not
+  raw PCM/text.
 * Diagnostics are bounded and sanitized: counters, recent task summaries
   (no raw PCM/raw event bodies), queue depths/peaks, worker state, and V13/V14
   bounded snapshots.  Raw content is never retained in diagnostics/history.
@@ -63,13 +83,14 @@ audio devices, hardware I/O, network, credentials or permissions are touched):
 
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 import copy
+import math
 import os
 from pathlib import Path
 import threading
 import time
-from typing import Any, Deque, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Sequence, Tuple
 import weakref
 
 from device_event_bridge import (
@@ -88,12 +109,19 @@ from device_voice import (
 RUNTIME_DIAGNOSTICS_SCHEMA = "v15.voice-runtime.diagnostics.v1"
 RUNTIME_RESULT_SCHEMA = "v15.voice-runtime.result.v1"
 RUNTIME_TASK_SCHEMA = "v15.voice-runtime.task.v1"
+OUTPUT_ITEM_SCHEMA = "v16.voice-runtime-output-item.v1"
+AUTO_DIAGNOSTICS_SCHEMA = "v16.voice-runtime-auto.v1"
+OUTPUT_DIAGNOSTICS_SCHEMA = "v16.voice-runtime-output.v1"
 DEFAULT_DEVICE_VOICE_RUNTIME_ENABLED = False
 DEFAULT_MAX_PENDING_COMMANDS = 16
 DEFAULT_IDLE_POLL_MS = 25
 DEFAULT_EVENT_TIMEOUT_MS = 1500
 DEFAULT_EVENT_BURST_LIMIT = 8
 DEFAULT_MAX_CONTROL_PENDING = 4
+DEFAULT_AUTO_TICK_MS = 10
+DEFAULT_AUTO_MAX_CATCHUP_TICKS = 4
+DEFAULT_AUTO_LONG_PAUSE_MS = 1000
+DEFAULT_MAX_OUTPUT_PENDING = 32
 DEFAULT_MAX_RECENT_TASKS = 32
 DEFAULT_MAX_RECENT_ERRORS = 16
 WORKER_THREAD_NAME = "v15.voice-runtime"
@@ -222,6 +250,31 @@ _COUNTER_KEYS = (
     "diagnostics_requests",
     "worker_crash",
     "start_failures",
+    "manual_advance_rejected",
+    "auto_ticks_executed",
+    "auto_catchup_ticks",
+    "auto_resync_skipped_ticks",
+    "auto_backpressure_skipped_ticks",
+    "auto_tick_errors",
+    "auto_baseline_resets",
+    "auto_generation_resets",
+    "auto_playback_resets",
+    "auto_clock_faults",
+    "auto_faults",
+    "output_items_emitted",
+    "output_items_consumed",
+    "output_dropped_oldest",
+    "output_dropped_incoming",
+    "output_evicted_normal_for_critical",
+    "output_stale_dropped",
+    "output_critical_evicted",
+    "output_faults",
+    "output_receipts_preserved",
+    "output_receipts_delivered",
+    "output_critical_receipts_dropped",
+    "output_receipts_deduplicated",
+    "auto_safety_end_actions",
+    "auto_safety_end_cancelled",
 )
 _OWNERSHIP_LOCK = threading.Lock()
 _OWNER_ATTR = "_v15_voice_runtime_owner_ref"
@@ -439,6 +492,12 @@ class DeviceVoiceRuntime:
         event_burst_limit: int = DEFAULT_EVENT_BURST_LIMIT,
         max_recent_tasks: int = DEFAULT_MAX_RECENT_TASKS,
         max_recent_errors: int = DEFAULT_MAX_RECENT_ERRORS,
+        auto_advance: bool = False,
+        auto_tick_ms: int = DEFAULT_AUTO_TICK_MS,
+        auto_max_catchup_ticks: int = DEFAULT_AUTO_MAX_CATCHUP_TICKS,
+        auto_long_pause_ms: int = DEFAULT_AUTO_LONG_PAUSE_MS,
+        max_output_pending: int = DEFAULT_MAX_OUTPUT_PENDING,
+        monotonic_fn: Optional[Callable[[], float]] = None,
     ) -> None:
         if not isinstance(device, DeviceVoiceSession):
             raise TypeError("device must be a DeviceVoiceSession")
@@ -464,6 +523,8 @@ class DeviceVoiceRuntime:
                 raise ValueError(
                     "explicit bridge must be bound to the same device object"
                 )
+        if not isinstance(auto_advance, bool):
+            raise TypeError("auto_advance must be a bool")
         for name, value, upper in (
             ("max_pending_commands", max_pending_commands, 4096),
             ("max_control_pending", max_control_pending, 64),
@@ -482,6 +543,31 @@ class DeviceVoiceRuntime:
                 raise ValueError(
                     "%s must be an integer in [1, %d]" % (name, upper)
                 )
+        for name, value, upper in (
+            ("auto_tick_ms", auto_tick_ms, 1000),
+            ("auto_long_pause_ms", auto_long_pause_ms, 600_000),
+            ("max_output_pending", max_output_pending, 4096),
+        ):
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value <= 0
+                or value > upper
+            ):
+                raise ValueError(
+                    "%s must be an integer in [1, %d]" % (name, upper)
+                )
+        if (
+            not isinstance(auto_max_catchup_ticks, int)
+            or isinstance(auto_max_catchup_ticks, bool)
+            or auto_max_catchup_ticks < 0
+            or auto_max_catchup_ticks > 64
+        ):
+            raise ValueError(
+                "auto_max_catchup_ticks must be an integer in [0, 64]"
+            )
+        if monotonic_fn is not None and not callable(monotonic_fn):
+            raise TypeError("monotonic_fn must be callable or None")
         self._device = device
         if bridge is None:
             bridge = NativeDeviceEventBridge(
@@ -498,6 +584,14 @@ class DeviceVoiceRuntime:
         self._event_burst_limit = event_burst_limit
         self._max_recent_tasks = max_recent_tasks
         self._max_recent_errors = max_recent_errors
+        self._auto_enabled = auto_advance
+        self._auto_tick_ms = auto_tick_ms
+        self._auto_tick_interval_s = auto_tick_ms / 1000.0
+        self._auto_max_catchup_ticks = auto_max_catchup_ticks
+        self._auto_long_pause_s = auto_long_pause_ms / 1000.0
+        self._output_capacity = max_output_pending
+        self._monotonic_fn = monotonic_fn or time.monotonic
+        self._monotonic_injected = monotonic_fn is not None
         self._cond = threading.Condition()
         self._state = "created"
         self._enabled = False
@@ -543,6 +637,41 @@ class DeviceVoiceRuntime:
         self._recent_errors: Deque[str] = deque(maxlen=max_recent_errors)
         self._queue_peak = 0
         self._cached_diagnostics: Optional[Dict[str, object]] = None
+        self._output_queue: Deque[Dict[str, object]] = deque()
+        self._output_peak = 0
+        self._output_seq = 0
+        self._output_receipt_ledger: "OrderedDict[Tuple[int, int], str]" = (
+            OrderedDict()
+        )
+        self._output_receipt_ledger_capacity = min(
+            16384, max(256, max_output_pending * 4)
+        )
+        self._auto_next_deadline_s: Optional[float] = None
+        self._auto_baseline_s: Optional[float] = None
+        self._auto_last_clock_s: Optional[float] = None
+        self._auto_last_tick_s: Optional[float] = None
+        self._auto_last_generation: Optional[int] = None
+        self._auto_last_token_id: Optional[int] = None
+        self._auto_last_device_state: Optional[str] = None
+        self._auto_last_runtime_state: Optional[str] = None
+        self._auto_last_handle_key: Optional[Tuple[object, ...]] = None
+        self._auto_fault_code: Optional[str] = None
+        self._auto_fault_detail: Optional[str] = None
+        self._auto_last_fault: Optional[Dict[str, object]] = None
+        self._auto_last_baseline_reason: Optional[str] = None
+        self._auto_output_backpressure = False
+        self._auto_last_lateness_s = 0.0
+        self._auto_max_lateness_s = 0.0
+        self._auto_prev_generation: Optional[int] = None
+        self._auto_prev_rendered_24k = 0
+        self._auto_prev_rendered_ticks = 0
+        self._auto_prev_mapped_samples = 0
+        self._auto_prev_source_frames = 0
+        self._auto_prev_consumed_frames = 0
+        self._auto_prev_initialized = False
+        self._auto_last_device_clock_ms = 0
+        self._auto_safe_end_pending = False
+        self._auto_safe_end_reason: Optional[str] = None
         self._terminal_pending_rejected = {
             "close": 0,
             "stop": 0,
@@ -750,6 +879,8 @@ class DeviceVoiceRuntime:
         self._device_revoked = bool(dev.revoked)
         self._device_closed = bool(dev.closed)
         self._active_handle = handle is not None
+        if self._auto_enabled:
+            self._v16_sync_state_locked()
 
     def _record_error_locked(self, code: str) -> None:
         safe = code[:64] if isinstance(code, str) and code else "runtime_error"
@@ -811,6 +942,1523 @@ class DeviceVoiceRuntime:
                     except AttributeError:
                         pass
             self._owns_resources = False
+
+    # ------------------------------------------------------------------ V16 auto advance / output helpers
+    def _v16_clock_read(self) -> Tuple[Optional[float], Optional[str]]:
+        try:
+            raw = self._monotonic_fn()
+        except BaseException:
+            return None, "auto_clock_invalid"
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            return None, "auto_clock_invalid"
+        value = float(raw)
+        if not math.isfinite(value):
+            return None, "auto_clock_invalid"
+        return value, None
+
+    def _v16_playback_key_locked(self) -> Optional[Tuple[object, ...]]:
+        handle = self._current_handle
+        if handle is None:
+            return None
+        return (
+            id(handle),
+            handle.playback_id,
+            handle.turn_id,
+            handle.generation,
+        )
+
+    def _v16_auto_state_locked(self) -> str:
+        if not self._auto_enabled:
+            return "disabled"
+        if self._state in ("closing", "closed"):
+            return "closed"
+        if self._state in ("stopped", "revoked", "failed"):
+            return self._state
+        if self._auto_fault_code is not None:
+            return "suspended"
+        if self._state != "running":
+            return "inactive"
+        if self._device_state != "running" or self._current_token is None:
+            return "paused_device"
+        if self._bridge_failed:
+            return "paused_bridge_failure"
+        if self._auto_output_backpressure:
+            return "paused_output_backpressure"
+        return "running"
+
+    def _v16_request_safe_end_locked(self, reason: str) -> None:
+        if not self._auto_enabled:
+            return
+        if (
+            self._state != "running"
+            or self._device_state != "running"
+            or self._bridge_failed
+            or self._current_token is None
+            or self._current_handle is None
+        ):
+            return
+        if not self._auto_safe_end_pending:
+            self._auto_safe_end_pending = True
+            self._auto_safe_end_reason = reason[:64]
+        elif reason.startswith("auto_fault_"):
+            self._auto_safe_end_reason = reason[:64]
+        self._cond.notify_all()
+
+    def _v16_set_auto_fault_locked(self, code: str, detail: str) -> None:
+        if not self._auto_enabled:
+            return
+        self._counters["auto_faults"] += 1
+        if code.startswith("auto_clock"):
+            self._counters["auto_clock_faults"] += 1
+        if code == "output_critical_overflow":
+            self._counters["output_faults"] += 1
+        self._record_error_locked(code)
+        first_fault = self._auto_fault_code is None
+        if first_fault:
+            now = self._auto_last_clock_s
+            self._auto_fault_code = code[:64]
+            self._auto_fault_detail = detail[:128]
+            self._auto_last_fault = {
+                "code": code[:64],
+                "detail": detail[:128],
+                "monotonic_time_s": round(now, 6) if now is not None else None,
+            }
+        # Fail closed immediately: purge old normal audio/lip output, keep
+        # critical receipts, and schedule V13-gated cancellation of any active
+        # playback outside the lock (never call external transports here).
+        self._auto_output_backpressure = False
+        self._v16_invalidate_output_locked(
+            "auto_fault_" + code[:48], purge_critical=False
+        )
+        self._v16_request_safe_end_locked("auto_fault_" + code)
+        self._cond.notify_all()
+
+    def _v16_take_auto_safety_action_locked(
+        self,
+    ) -> Optional[Tuple[DeviceToken, DevicePlaybackHandle, str]]:
+        if not self._auto_enabled or not self._auto_safe_end_pending:
+            return None
+        if self._urgent_queue:
+            return None
+        reason = self._auto_safe_end_reason or "auto_safe_end"
+        if (
+            self._state != "running"
+            or self._device_state != "running"
+            or self._bridge_failed
+            or self._current_token is None
+            or self._current_handle is None
+        ):
+            self._auto_safe_end_pending = False
+            self._auto_safe_end_reason = None
+            return None
+        token = self._current_token
+        handle = self._current_handle
+        self._auto_safe_end_pending = False
+        self._auto_safe_end_reason = None
+        return (token, handle, reason)
+
+    def _v16_execute_auto_safety_action_worker(
+        self,
+        action: Tuple[DeviceToken, DevicePlaybackHandle, str],
+    ) -> None:
+        token, handle, reason = action
+        error: Optional[BaseException] = None
+        cancelled = False
+        try:
+            cancelled = bool(
+                self._device.cancel_playback(
+                    token,
+                    reason=reason[:64],
+                    handle=handle,
+                )
+            )
+        except Exception as exc:
+            error = exc
+        diag = self._v16_device_diag_safe_locked()
+        error_transition = (
+            getattr(error, "transition", None)
+            if error is not None
+            else None
+        )
+        with self._cond:
+            self._counters["auto_safety_end_actions"] += 1
+            if cancelled:
+                self._counters["auto_safety_end_cancelled"] += 1
+            error_code = (
+                _safe_error_code(error) if error is not None else None
+            )
+            if error_code is not None:
+                self._record_error_locked(error_code)
+            clock_ms = self._auto_last_device_clock_ms
+            if isinstance(diag, Mapping):
+                clock_raw = diag.get("clock")
+                if isinstance(clock_raw, Mapping):
+                    try:
+                        clock_ms = int(
+                            clock_raw.get("device_clock_ms", 0) or 0
+                        )
+                    except (TypeError, ValueError):
+                        clock_ms = self._auto_last_device_clock_ms
+            self._auto_last_device_clock_ms = clock_ms
+            if isinstance(error_transition, Mapping):
+                self._v16_enqueue_transition_locked(
+                    error_transition,
+                    operation="auto_safe_end",
+                    outcome="device_error",
+                    error_code=error_code,
+                    now=self._auto_last_clock_s or 0.0,
+                    device_clock_ms=clock_ms,
+                )
+            self._update_shared_locked()
+            self._v16_invalidate_output_locked(
+                reason, purge_critical=False
+            )
+            self._v16_collect_receipts_from_diag_locked(
+                diag,
+                now=self._auto_last_clock_s or 0.0,
+                reason=reason,
+                device_clock_ms=clock_ms,
+                lip_value=0.0,
+            )
+            self._cond.notify_all()
+
+    def _v16_process_auto_safety_actions_worker(self) -> None:
+        while True:
+            action: Optional[
+                Tuple[DeviceToken, DevicePlaybackHandle, str]
+            ] = None
+            with self._cond:
+                action = self._v16_take_auto_safety_action_locked()
+            if action is None:
+                return
+            try:
+                self._v16_execute_auto_safety_action_worker(action)
+            except Exception as exc:
+                with self._cond:
+                    self._record_error_locked(_safe_error_code(exc))
+                    self._cond.notify_all()
+
+    def _v16_baseline_reset_locked(
+        self, now: float, reason: str
+    ) -> None:
+        if not self._auto_enabled:
+            return
+        self._auto_baseline_s = now
+        self._auto_next_deadline_s = now + self._auto_tick_interval_s
+        self._auto_last_baseline_reason = reason
+        self._auto_last_lateness_s = 0.0
+        self._auto_output_backpressure = False
+        self._counters["auto_baseline_resets"] += 1
+
+    def _v16_output_can_accept_locked(self) -> bool:
+        if len(self._output_queue) < self._output_capacity:
+            return True
+        return any(
+            not bool(item.get("critical", False))
+            for item in self._output_queue
+        )
+
+    def _v16_assign_seq_locked(
+        self, item: Dict[str, object]
+    ) -> Dict[str, object]:
+        self._output_seq += 1
+        item["seq"] = self._output_seq
+        return item
+
+    def _v16_enqueue_output_item_locked(
+        self, item: Dict[str, object]
+    ) -> bool:
+        if not self._auto_enabled:
+            return False
+        item.setdefault("schema", OUTPUT_ITEM_SCHEMA)
+        item["critical"] = bool(item.get("critical", False))
+        if not item["critical"] and not self._v16_output_can_accept_locked():
+            # Queue is full of critical terminal/transition items; never
+            # drop them for a normal advance item. Auto scheduling pauses
+            # via output backpressure until the consumer drains.
+            self._counters["output_dropped_incoming"] += 1
+            self._record_error_locked("output_backpressure_critical_full")
+            self._cond.notify_all()
+            return False
+        self._v16_assign_seq_locked(item)
+        if len(self._output_queue) >= self._output_capacity:
+            # Prefer evicting oldest normal item.
+            normal_index = next(
+                (
+                    idx
+                    for idx, existing in enumerate(self._output_queue)
+                    if not bool(existing.get("critical", False))
+                ),
+                None,
+            )
+            if normal_index is not None:
+                del self._output_queue[normal_index]
+                self._counters["output_dropped_oldest"] += 1
+                if item["critical"]:
+                    self._counters[
+                        "output_evicted_normal_for_critical"
+                    ] += 1
+            elif item["critical"]:
+                # Hard bound reached with only critical items; preserve the
+                # newest critical item, mark evicted receipts explicitly
+                # dropped, record the failure and fail closed.
+                if self._output_queue:
+                    evicted = self._output_queue.popleft()
+                    for receipt in self._v16_top_receipts(evicted):
+                        self._v16_mark_receipt_dropped_locked(receipt)
+                self._counters["output_critical_evicted"] += 1
+                self._record_error_locked("output_critical_overflow")
+                self._v16_set_auto_fault_locked(
+                    "output_critical_overflow",
+                    "critical_output_queue_evicted_oldest",
+                )
+            else:
+                self._counters["output_dropped_incoming"] += 1
+                self._record_error_locked("output_normal_dropped_critical_full")
+                self._cond.notify_all()
+                return False
+        self._output_queue.append(item)
+        self._counters["output_items_emitted"] += 1
+        depth = len(self._output_queue)
+        if depth > self._output_peak:
+            self._output_peak = depth
+        self._cond.notify_all()
+        return True
+
+    @staticmethod
+    def _v16_receipt_key(
+        receipt: Mapping[str, object],
+    ) -> Optional[Tuple[int, int]]:
+        if (
+            "generation" not in receipt
+            or "playback_id" not in receipt
+        ):
+            return None
+        try:
+            generation = int(receipt.get("generation", 0) or 0)
+            playback_id = int(receipt.get("playback_id", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        if generation <= 0 or playback_id <= 0:
+            return None
+        return (generation, playback_id)
+
+    @staticmethod
+    def _v16_top_receipts(
+        item: Mapping[str, object],
+    ) -> List[Dict[str, object]]:
+        result: List[Dict[str, object]] = []
+        raw = item.get("terminal_receipts")
+        if isinstance(raw, list):
+            for receipt in raw:
+                if isinstance(receipt, Mapping):
+                    result.append(dict(receipt))
+        return result
+
+    @staticmethod
+    def _v16_all_item_receipts(
+        item: Mapping[str, object],
+    ) -> List[Dict[str, object]]:
+        result: List[Dict[str, object]] = []
+        seen: set = set()
+        for receipt in DeviceVoiceRuntime._v16_top_receipts(item):
+            key = DeviceVoiceRuntime._v16_receipt_key(receipt)
+            if key is None or key in seen:
+                continue
+            seen.add(key)
+            result.append(receipt)
+        transition = item.get("transition")
+        if isinstance(transition, Mapping):
+            embedded = transition.get("terminal_receipt")
+            if isinstance(embedded, Mapping):
+                receipt = dict(embedded)
+                key = DeviceVoiceRuntime._v16_receipt_key(receipt)
+                if key is not None and key not in seen:
+                    seen.add(key)
+                    result.append(receipt)
+        return result
+
+    def _v16_trim_receipt_ledger_locked(self) -> None:
+        while len(self._output_receipt_ledger) > self._output_receipt_ledger_capacity:
+            victim: Optional[Tuple[int, int]] = None
+            for key, state in self._output_receipt_ledger.items():
+                if state != "pending":
+                    victim = key
+                    break
+            if victim is None:
+                victim = next(iter(self._output_receipt_ledger))
+            del self._output_receipt_ledger[victim]
+
+    def _v16_claim_receipt_locked(
+        self, receipt: Mapping[str, object]
+    ) -> bool:
+        key = self._v16_receipt_key(receipt)
+        if key is None:
+            return False
+        if key in self._output_receipt_ledger:
+            self._counters["output_receipts_deduplicated"] += 1
+            return False
+        self._output_receipt_ledger[key] = "pending"
+        self._v16_trim_receipt_ledger_locked()
+        return True
+
+    def _v16_receipt_unread_locked(
+        self, receipt: Mapping[str, object]
+    ) -> bool:
+        key = self._v16_receipt_key(receipt)
+        if key is None:
+            return False
+        state = self._output_receipt_ledger.get(key)
+        if state is None:
+            self._output_receipt_ledger[key] = "pending"
+            self._v16_trim_receipt_ledger_locked()
+            return True
+        return state == "pending"
+
+    def _v16_mark_receipt_delivered_locked(
+        self, receipt: Mapping[str, object]
+    ) -> bool:
+        key = self._v16_receipt_key(receipt)
+        if key is None:
+            return False
+        state = self._output_receipt_ledger.get(key)
+        if state == "delivered":
+            return False
+        if state == "dropped":
+            return False
+        self._output_receipt_ledger[key] = "delivered"
+        self._counters["output_receipts_delivered"] += 1
+        self._v16_trim_receipt_ledger_locked()
+        return True
+
+    def _v16_mark_receipt_dropped_locked(
+        self, receipt: Mapping[str, object]
+    ) -> bool:
+        key = self._v16_receipt_key(receipt)
+        if key is None:
+            return False
+        state = self._output_receipt_ledger.get(key)
+        if state in ("dropped", "delivered"):
+            return False
+        self._output_receipt_ledger[key] = "dropped"
+        self._counters["output_critical_receipts_dropped"] += 1
+        self._v16_trim_receipt_ledger_locked()
+        return True
+
+    def _v16_mark_item_delivered_locked(
+        self, item: Mapping[str, object]
+    ) -> None:
+        if not bool(item.get("critical", False)):
+            return
+        for receipt in self._v16_top_receipts(item):
+            self._v16_mark_receipt_delivered_locked(receipt)
+
+    def _v16_invalidate_output_locked(
+        self,
+        reason: str,
+        *,
+        old_generation: Optional[int] = None,
+        new_generation: Optional[int] = None,
+        purge_critical: bool,
+    ) -> int:
+        if not self._auto_enabled or not self._output_queue:
+            return 0
+        kept: Deque[Dict[str, object]] = deque()
+        purged_critical: List[Dict[str, object]] = []
+        dropped = 0
+        for item in self._output_queue:
+            critical = bool(item.get("critical", False))
+            gen = item.get("generation")
+            if not critical:
+                dropped += 1
+                continue
+            purge = False
+            if purge_critical:
+                purge = (
+                    old_generation is None
+                    or gen == old_generation
+                    or (
+                        new_generation is not None
+                        and gen != new_generation
+                    )
+                )
+            if purge:
+                dropped += 1
+                purged_critical.append(item)
+            else:
+                kept.append(item)
+        kept_receipt_keys: set = set()
+        for item in kept:
+            if not bool(item.get("critical", False)):
+                continue
+            for receipt in self._v16_all_item_receipts(item):
+                key = self._v16_receipt_key(receipt)
+                if key is not None:
+                    kept_receipt_keys.add(key)
+        preserved: "OrderedDict[Tuple[int, int], Dict[str, object]]" = (
+            OrderedDict()
+        )
+        for item in purged_critical:
+            for receipt in self._v16_all_item_receipts(item):
+                key = self._v16_receipt_key(receipt)
+                if key is None:
+                    continue
+                if key in kept_receipt_keys or key in preserved:
+                    continue
+                if not self._v16_receipt_unread_locked(receipt):
+                    continue
+                preserved[key] = receipt
+        self._output_queue = kept
+        if dropped:
+            self._counters["output_stale_dropped"] += dropped
+        now = self._auto_last_clock_s or 0.0
+        wrapper_generation = (
+            new_generation
+            if new_generation is not None
+            else self._generation
+        )
+        token_generation = (
+            self._current_token.generation
+            if self._current_token is not None
+            else None
+        )
+        # Preserve each unread critical receipt as its own bounded critical
+        # item. This avoids unbounded "splice" receipt lists across repeated
+        # generation invalidations; queue capacity and critical hard-overflow
+        # rules remain the sole bound (and fail explicitly when exceeded).
+        for receipt in list(preserved.values()):
+            error_code = receipt.get("error_code")
+            summary: Dict[str, object] = {
+                "kind": "terminal",
+                "critical": True,
+                "generation": wrapper_generation,
+                "token_generation": token_generation,
+                "device_clock_ms": self._auto_last_device_clock_ms,
+                "monotonic_time_s": round(now, 6),
+                "source_generation": receipt.get("generation"),
+                "invalidated_reason": reason[:64],
+                "terminal_receipts": [copy.deepcopy(receipt)],
+                "error_codes": (
+                    [str(error_code)[:64]]
+                    if isinstance(error_code, str) and error_code
+                    else []
+                ),
+                "lip_value": 0.0,
+                "preserved_unread": True,
+            }
+            self._counters["output_receipts_preserved"] += 1
+            self._v16_enqueue_output_item_locked(summary)
+        return dropped
+
+    def _v16_invalidate_for_terminal_request_locked(
+        self, reason: str
+    ) -> None:
+        if not self._auto_enabled:
+            return
+        self._v16_invalidate_output_locked(
+            reason, purge_critical=False
+        )
+        self._auto_output_backpressure = False
+
+    def _v16_sync_state_locked(
+        self, now: Optional[float] = None
+    ) -> None:
+        if not self._auto_enabled:
+            return
+        if now is None:
+            read_now, read_error = self._v16_clock_read()
+            if read_now is not None:
+                now = read_now
+            else:
+                now = self._auto_last_clock_s or 0.0
+        gen = self._generation
+        token_id = id(self._current_token) if self._current_token else None
+        dev_state = self._device_state
+        runtime_state = self._state
+        handle_key = self._v16_playback_key_locked()
+        first = self._auto_last_generation is None
+        if first:
+            self._auto_last_generation = gen
+            self._auto_last_token_id = token_id
+            self._auto_last_device_state = dev_state
+            self._auto_last_runtime_state = runtime_state
+            self._auto_last_handle_key = handle_key
+            if (
+                runtime_state == "running"
+                and dev_state == "running"
+                and self._current_token is not None
+            ):
+                self._v16_baseline_reset_locked(now, "initial")
+            return
+        did_reset = False
+        if runtime_state != self._auto_last_runtime_state:
+            old_runtime_state = self._auto_last_runtime_state
+            self._auto_last_runtime_state = runtime_state
+            if runtime_state in (
+                "closing", "closed", "stopping", "stopped",
+                "revoking", "revoked", "failed",
+            ):
+                self._v16_invalidate_output_locked(
+                    "runtime_" + runtime_state,
+                    purge_critical=False,
+                )
+                self._auto_output_backpressure = False
+                self._auto_safe_end_pending = False
+                self._auto_safe_end_reason = None
+            elif (
+                runtime_state == "running"
+                and old_runtime_state != "running"
+                and dev_state == "running"
+                and self._current_token is not None
+            ):
+                self._v16_baseline_reset_locked(now, "runtime_running")
+                did_reset = True
+        gen_changed = gen != self._auto_last_generation
+        token_changed = token_id != self._auto_last_token_id
+        if gen_changed or token_changed:
+            old_generation = self._auto_last_generation
+            reason = (
+                "generation_changed" if gen_changed else "token_changed"
+            )
+            self._v16_invalidate_output_locked(
+                reason,
+                old_generation=(
+                    old_generation if gen_changed else None
+                ),
+                new_generation=gen,
+                purge_critical=True,
+            )
+            if gen_changed:
+                self._counters["auto_generation_resets"] += 1
+            self._auto_last_generation = gen
+            self._auto_last_token_id = token_id
+            self._auto_prev_initialized = False
+            self._auto_prev_generation = None
+            self._auto_prev_source_frames = 0
+            self._auto_prev_consumed_frames = 0
+            self._auto_last_device_clock_ms = 0
+            if runtime_state == "running" and dev_state == "running":
+                self._v16_baseline_reset_locked(now, reason)
+                did_reset = True
+        if dev_state != self._auto_last_device_state:
+            old_dev_state = self._auto_last_device_state
+            self._auto_last_device_state = dev_state
+            if dev_state != "running":
+                self._v16_invalidate_output_locked(
+                    "device_" + str(dev_state),
+                    purge_critical=False,
+                )
+                self._auto_output_backpressure = False
+            elif (
+                runtime_state == "running"
+                and old_dev_state not in (None, "running")
+                and not did_reset
+            ):
+                self._v16_baseline_reset_locked(now, "device_running")
+                did_reset = True
+        if handle_key != self._auto_last_handle_key:
+            old_handle_key = self._auto_last_handle_key
+            self._auto_last_handle_key = handle_key
+            if (
+                handle_key is not None
+                and old_handle_key != handle_key
+                and runtime_state == "running"
+                and dev_state == "running"
+            ):
+                self._counters["auto_playback_resets"] += 1
+                if not did_reset:
+                    self._v16_baseline_reset_locked(now, "new_playback")
+
+    def _v16_sanitize_event(self, event: object) -> Optional[Dict[str, object]]:
+        if isinstance(event, Mapping):
+            raw = dict(event)
+        else:
+            to_dict = getattr(event, "to_dict", None)
+            if not callable(to_dict):
+                return None
+            try:
+                raw = to_dict()
+            except Exception:
+                return None
+            if not isinstance(raw, Mapping):
+                return None
+            raw = dict(raw)
+        etype = raw.get("type")
+        if not isinstance(etype, str) or not etype:
+            return None
+        safe: Dict[str, object] = {"type": etype[:64]}
+        for key in (
+            "at_ms",
+            "state",
+            "reason",
+            "error_code",
+            "playback_id",
+            "turn_id",
+            "segment_id",
+            "seq",
+            "binding_generation",
+            "terminal",
+            "consumed_frames",
+            "consumed_bytes",
+            "received_bytes",
+            "position_ms",
+            "playback_complete",
+            "received_complete",
+            "lip_value",
+            "lip_ms",
+        ):
+            if key not in raw or raw.get(key) is None:
+                continue
+            value = raw.get(key)
+            if isinstance(value, float):
+                safe[key] = round(value, 6)
+            elif isinstance(value, (str, int, bool)):
+                safe[key] = value[:128] if isinstance(value, str) else value
+        return safe
+
+    def _v16_receipt_from_event(
+        self, event: Mapping[str, object], generation: int
+    ) -> Optional[Dict[str, object]]:
+        if event.get("type") != "turn_receipt" or event.get("terminal") is not True:
+            return None
+        receipt: Dict[str, object] = {
+            "generation": generation,
+            "playback_id": int(event.get("playback_id", 0) or 0),
+            "turn_id": str(event.get("turn_id") or ""),
+            "state": str(event.get("state") or ""),
+            "terminal": True,
+            "reason": str(event.get("reason") or ""),
+            "consumed_frames": int(event.get("consumed_frames", 0) or 0),
+            "position_ms": round(
+                float(event.get("position_ms", 0.0) or 0.0), 3
+            ),
+            "error_code": str(event.get("error_code") or ""),
+        }
+        return receipt
+
+    def _v16_sanitize_terminal_receipt(
+        self, receipt: object, generation: int
+    ) -> Optional[Dict[str, object]]:
+        if not isinstance(receipt, Mapping):
+            return None
+        try:
+            return {
+                "generation": int(
+                    receipt.get("generation", generation) or generation
+                ),
+                "playback_id": int(receipt.get("playback_id", 0) or 0),
+                "turn_id": str(receipt.get("turn_id") or ""),
+                "state": str(receipt.get("state") or ""),
+                "terminal": True,
+                "reason": str(receipt.get("reason") or ""),
+                "consumed_frames": int(
+                    receipt.get("consumed_frames", 0) or 0
+                ),
+                "position_ms": round(
+                    float(receipt.get("position_ms", 0.0) or 0.0), 3
+                ),
+                "error_code": str(receipt.get("error_code") or ""),
+            }
+        except (TypeError, ValueError):
+            return None
+
+    def _v16_device_diag_safe_locked(self) -> Dict[str, object]:
+        try:
+            diag = self._device.diagnostics()
+        except BaseException:
+            return {}
+        return dict(diag) if isinstance(diag, Mapping) else {}
+
+    def _v16_collect_receipts_from_diag_locked(
+        self,
+        diag: Mapping[str, object],
+        *,
+        now: float,
+        reason: str,
+        generation: Optional[int] = None,
+        device_clock_ms: Optional[int] = None,
+        lip_value: Optional[float] = None,
+    ) -> int:
+        receipts_raw = diag.get("terminal_receipts")
+        if not isinstance(receipts_raw, list):
+            return 0
+        gen = self._generation if generation is None else generation
+        clock_ms = (
+            self._auto_last_device_clock_ms
+            if device_clock_ms is None
+            else device_clock_ms
+        )
+        new_receipts: List[Dict[str, object]] = []
+        seen_in_batch: set = set()
+        for raw in receipts_raw:
+            receipt = self._v16_sanitize_terminal_receipt(raw, gen)
+            if receipt is None:
+                continue
+            key = self._v16_receipt_key(receipt)
+            if key is not None and key in seen_in_batch:
+                continue
+            if not self._v16_claim_receipt_locked(receipt):
+                continue
+            if key is not None:
+                seen_in_batch.add(key)
+            new_receipts.append(receipt)
+            self._auto_last_device_clock_ms = clock_ms
+            self._v16_enqueue_output_item_locked(
+                {
+                    "kind": "terminal",
+                    "critical": True,
+                    "generation": gen,
+                    "token_generation": (
+                        self._current_token.generation
+                        if self._current_token is not None
+                        else None
+                    ),
+                    "device_clock_ms": clock_ms,
+                    "monotonic_time_s": round(now, 6),
+                    "reason": reason[:64],
+                    "terminal_receipts": [copy.deepcopy(receipt)],
+                    "error_codes": sorted(
+                        {
+                            str(code)[:64]
+                            for code in [receipt.get("error_code")]
+                            if isinstance(code, str) and code
+                        }
+                    ),
+                    "lip_value": (
+                        round(float(lip_value), 6)
+                        if lip_value is not None
+                        else 0.0
+                    ),
+                }
+            )
+        return len(new_receipts)
+
+    def _v16_resolve_transition_receipt_locked(
+        self,
+        transition: Mapping[str, object],
+        diag: Optional[Mapping[str, object]],
+        used_keys: Optional[set] = None,
+    ) -> Optional[Dict[str, object]]:
+        raw = transition.get("terminal_receipt")
+        if not isinstance(raw, Mapping):
+            return None
+        if "generation" in raw and "playback_id" in raw:
+            return self._v16_sanitize_terminal_receipt(
+                raw, self._generation
+            )
+        if not isinstance(diag, Mapping) or not isinstance(
+            diag.get("terminal_receipts"), list
+        ):
+            return None
+        try:
+            target_state = str(raw.get("state") or "")
+            target_reason = str(raw.get("reason") or "")
+            target_consumed = int(raw.get("consumed_frames", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        target_terminal = bool(raw.get("terminal", True))
+        for candidate_raw in reversed(diag["terminal_receipts"]):  # type: ignore[union-attr]
+            candidate = self._v16_sanitize_terminal_receipt(
+                candidate_raw, self._generation
+            )
+            if candidate is None:
+                continue
+            key = self._v16_receipt_key(candidate)
+            if key is None:
+                continue
+            if used_keys is not None and key in used_keys:
+                continue
+            ledger_state = self._output_receipt_ledger.get(key)
+            if ledger_state in ("pending", "delivered", "dropped"):
+                continue
+            if (
+                bool(candidate.get("terminal"))
+                == target_terminal
+                and str(candidate.get("state") or "") == target_state
+                and str(candidate.get("reason") or "") == target_reason
+                and int(candidate.get("consumed_frames", 0) or 0)
+                == target_consumed
+            ):
+                if used_keys is not None:
+                    used_keys.add(key)
+                return candidate
+        return None
+
+    def _v16_enqueue_transition_locked(
+        self,
+        transition: Mapping[str, object],
+        *,
+        operation: str,
+        outcome: str,
+        error_code: Optional[str],
+        now: float,
+        device_clock_ms: int,
+        receipt_override: Optional[Mapping[str, object]] = None,
+    ) -> bool:
+        if not self._auto_enabled:
+            return False
+        if not isinstance(transition, Mapping) or not transition:
+            return False
+        sanitized = _sanitize_transition(transition)
+        if not isinstance(sanitized, Mapping):
+            return False
+        raw_receipt = transition.get("terminal_receipt")
+        if receipt_override is not None:
+            receipt = self._v16_sanitize_terminal_receipt(
+                receipt_override, self._generation
+            )
+        elif (
+            isinstance(raw_receipt, Mapping)
+            and "generation" in raw_receipt
+            and "playback_id" in raw_receipt
+        ):
+            receipt = self._v16_sanitize_terminal_receipt(
+                raw_receipt, self._generation
+            )
+        else:
+            # V14 normalized native-event transitions intentionally carry a
+            # reduced receipt (no generation/playback_id). Never fabricate an
+            # identity here; the canonical V13 receipt is resolved from the
+            # device diagnostics snapshot by the observer.
+            receipt = None
+        receipt_is_new = False
+        if receipt is not None:
+            receipt_is_new = self._v16_claim_receipt_locked(receipt)
+        if outcome in (
+            "suppressed",
+            "rejected_state",
+            "stale_subscription",
+            "stale_generation",
+        ) and receipt is None and raw_receipt is None:
+            return False
+        terminal_receipts = (
+            [receipt] if receipt is not None and receipt_is_new else []
+        )
+        error_codes: List[str] = []
+        if isinstance(error_code, str) and error_code:
+            error_codes.append(error_code[:64])
+        failure_code = sanitized.get("failure_code")
+        if isinstance(failure_code, str) and failure_code:
+            if failure_code[:64] not in error_codes:
+                error_codes.append(failure_code[:64])
+        item: Dict[str, object] = {
+            "kind": "transition",
+            "critical": True,
+            "generation": self._generation,
+            "token_generation": (
+                self._current_token.generation
+                if self._current_token is not None
+                else None
+            ),
+            "device_clock_ms": int(device_clock_ms),
+            "monotonic_time_s": round(now, 6),
+            "operation": operation[:64],
+            "outcome": outcome[:64],
+            "error_code": (
+                str(error_code)[:64] if error_code else None
+            ),
+            "transition": copy.deepcopy(dict(sanitized)),
+            "terminal_receipts": terminal_receipts,
+            "error_codes": sorted(set(error_codes)),
+        }
+        return self._v16_enqueue_output_item_locked(item)
+
+    def _v16_observe_task_locked(
+        self,
+        task: RuntimeTask,
+        result: object,
+        error: Optional[BaseException],
+    ) -> None:
+        if not self._auto_enabled:
+            return
+        now = self._auto_last_clock_s or 0.0
+        error_code = (
+            _safe_error_code(error) if error is not None else None
+        )
+        transitions: List[Tuple[Mapping[str, object], str, str, Optional[str]]] = []
+        error_transition = (
+            getattr(error, "transition", None)
+            if error is not None
+            else None
+        )
+        if isinstance(error_transition, Mapping):
+            transitions.append(
+                (
+                    error_transition,
+                    task.operation,
+                    "device_error",
+                    error_code,
+                )
+            )
+        if error is None and isinstance(result, Mapping):
+            if task.operation == "recover":
+                transition = result.get("transition")
+                if isinstance(transition, Mapping):
+                    transitions.append(
+                        (transition, "recover", "applied", None)
+                    )
+            elif task.operation in ("stop", "revoke", "close"):
+                transition = result.get("device_transition")
+                if isinstance(transition, Mapping):
+                    transitions.append(
+                        (
+                            transition,
+                            task.operation,
+                            "applied",
+                            result.get("device_error_code"),  # type: ignore[arg-type]
+                        )
+                    )
+        if error is None and task.operation == "native_event":
+            if isinstance(result, list):
+                for item in result:
+                    if not isinstance(item, Mapping):
+                        continue
+                    transition = item.get("transition")
+                    if not isinstance(transition, Mapping):
+                        continue
+                    transitions.append(
+                        (
+                            transition,
+                            str(item.get("operation") or "native_event"),
+                            str(item.get("outcome") or ""),
+                            (
+                                str(item.get("error_code"))
+                                if item.get("error_code")
+                                else None
+                            ),
+                        )
+                    )
+        diag: Optional[Dict[str, object]] = None
+        collect_ops = frozenset(
+            {
+                "set_voice_enabled",
+                "interrupt_playback",
+                "cancel_playback",
+                "stop",
+                "revoke",
+                "close",
+                "recover",
+                "resubscribe_native",
+                "native_event",
+            }
+        )
+        if transitions or task.operation in collect_ops:
+            diag = self._v16_device_diag_safe_locked()
+        clock_ms = self._auto_last_device_clock_ms
+        if isinstance(diag, Mapping):
+            clock = diag.get("clock")
+            if isinstance(clock, Mapping):
+                try:
+                    clock_ms = int(
+                        clock.get("device_clock_ms", 0) or 0
+                    )
+                except (TypeError, ValueError):
+                    clock_ms = self._auto_last_device_clock_ms
+        if diag is not None:
+            self._auto_last_device_clock_ms = clock_ms
+        if transitions:
+            used_transition_keys: set = set()
+            for transition, operation, outcome, code in transitions:
+                resolved = self._v16_resolve_transition_receipt_locked(
+                    transition, diag, used_transition_keys
+                )
+                self._v16_enqueue_transition_locked(
+                    transition,
+                    operation=operation,
+                    outcome=outcome,
+                    error_code=code,
+                    now=now,
+                    device_clock_ms=clock_ms,
+                    receipt_override=resolved,
+                )
+        if (
+            error is None
+            and task.operation in ("interrupt_playback", "cancel_playback")
+            and result is True
+        ):
+            reason = (
+                "playback_cancelled"
+                if task.operation == "cancel_playback"
+                else "playback_interrupted"
+            )
+            self._v16_invalidate_output_locked(
+                reason, purge_critical=False
+            )
+        if diag is not None:
+            self._v16_collect_receipts_from_diag_locked(
+                diag,
+                now=now,
+                reason=task.operation,
+                device_clock_ms=clock_ms,
+            )
+        if error is None and task.operation == "resubscribe_native":
+            if self._state == "running" and self._device_state == "running":
+                self._v16_baseline_reset_locked(now, "resubscribe_native")
+        if error is None and task.operation == "recover":
+            if self._state == "running" and self._device_state == "running":
+                self._v16_baseline_reset_locked(now, "recover_success")
+
+    def _v16_observe_bridge_results_locked(
+        self, results: Sequence[Mapping[str, object]]
+    ) -> None:
+        if not self._auto_enabled or not results:
+            return
+        now = self._auto_last_clock_s or 0.0
+        diag = self._v16_device_diag_safe_locked()
+        clock_ms = 0
+        if isinstance(diag, Mapping):
+            clock = diag.get("clock")
+            if isinstance(clock, Mapping):
+                try:
+                    clock_ms = int(clock.get("device_clock_ms", 0) or 0)
+                except (TypeError, ValueError):
+                    clock_ms = 0
+        self._auto_last_device_clock_ms = clock_ms
+        used_transition_keys: set = set()
+        for item in results:
+            if not isinstance(item, Mapping):
+                continue
+            transition = item.get("transition")
+            if not isinstance(transition, Mapping):
+                continue
+            resolved = self._v16_resolve_transition_receipt_locked(
+                transition, diag, used_transition_keys
+            )
+            self._v16_enqueue_transition_locked(
+                transition,
+                operation=str(item.get("operation") or "native_event"),
+                outcome=str(item.get("outcome") or ""),
+                error_code=(
+                    str(item.get("error_code"))
+                    if item.get("error_code")
+                    else None
+                ),
+                now=now,
+                device_clock_ms=clock_ms,
+                receipt_override=resolved,
+            )
+        self._v16_collect_receipts_from_diag_locked(
+            diag,
+            now=now,
+            reason="bridge_event",
+            device_clock_ms=clock_ms,
+        )
+
+    def _v16_auto_prepare_locked(
+        self, now: float
+    ) -> Tuple[bool, Optional[float], Optional[float]]:
+        """Return (due, wait_s, deadline_s) for the auto advance lane."""
+        if not self._auto_enabled:
+            return False, None, None
+        if self._auto_fault_code is not None:
+            return False, None, None
+        if (
+            self._state != "running"
+            or self._device_state != "running"
+            or self._current_token is None
+            or self._bridge_failed
+        ):
+            return False, None, None
+        if self._auto_next_deadline_s is None:
+            self._v16_baseline_reset_locked(now, "runtime_running")
+        deadline = self._auto_next_deadline_s
+        if deadline is None:
+            self._v16_baseline_reset_locked(now, "runtime_running")
+            deadline = self._auto_next_deadline_s
+            if deadline is None:
+                return False, None, None
+        overdue = now - deadline
+        if overdue < 0.0:
+            return False, max(0.0, -overdue), deadline
+        if overdue > self._auto_long_pause_s:
+            self._auto_max_lateness_s = max(
+                self._auto_max_lateness_s, overdue
+            )
+            self._auto_last_lateness_s = overdue
+            self._v16_set_auto_fault_locked(
+                "auto_long_pause",
+                "monotonic_gap_exceeds_%.3fs" % self._auto_long_pause_s,
+            )
+            return False, None, None
+        missed_ticks = int(math.floor(overdue / self._auto_tick_interval_s)) + 1
+        extra_missed = max(0, missed_ticks - 1)
+        if extra_missed > self._auto_max_catchup_ticks:
+            self._counters["auto_resync_skipped_ticks"] += missed_ticks
+            self._auto_max_lateness_s = max(
+                self._auto_max_lateness_s, overdue
+            )
+            self._auto_last_lateness_s = overdue
+            self._auto_next_deadline_s = now + self._auto_tick_interval_s
+            self._auto_output_backpressure = False
+            return False, self._auto_tick_interval_s, self._auto_next_deadline_s
+        if not self._v16_output_can_accept_locked():
+            self._auto_output_backpressure = True
+            self._auto_last_lateness_s = overdue
+            self._auto_max_lateness_s = max(
+                self._auto_max_lateness_s, overdue
+            )
+            self._counters["auto_backpressure_skipped_ticks"] += missed_ticks
+            self._auto_next_deadline_s = now + self._auto_tick_interval_s
+            self._record_error_locked("output_backpressure_critical_full")
+            return False, self._auto_tick_interval_s, self._auto_next_deadline_s
+        if self._auto_output_backpressure:
+            self._auto_output_backpressure = False
+            self._v16_baseline_reset_locked(
+                now, "output_backpressure_cleared"
+            )
+            return False, self._auto_tick_interval_s, self._auto_next_deadline_s
+        self._auto_last_lateness_s = overdue
+        self._auto_max_lateness_s = max(
+            self._auto_max_lateness_s, overdue
+        )
+        if extra_missed > 0:
+            self._counters["auto_catchup_ticks"] += extra_missed
+        return True, None, deadline
+
+    def _v16_execute_auto_tick_worker(self) -> None:
+        with self._cond:
+            if not self._auto_enabled or self._auto_fault_code is not None:
+                return
+            token = self._current_token
+            generation = self._generation
+            deadline = self._auto_next_deadline_s
+            if (
+                token is None
+                or deadline is None
+                or self._state != "running"
+                or self._device_state != "running"
+            ):
+                return
+            prev_initialized = self._auto_prev_initialized
+            prev_generation = self._auto_prev_generation
+            prev_rendered_24k = self._auto_prev_rendered_24k
+            prev_rendered_ticks = self._auto_prev_rendered_ticks
+            prev_mapped = self._auto_prev_mapped_samples
+            prev_source = self._auto_prev_source_frames
+            prev_consumed = self._auto_prev_consumed_frames
+            scheduled_latency = self._auto_last_lateness_s
+        if (
+            not prev_initialized
+            or prev_generation != generation
+        ):
+            before_diag = self._v16_device_diag_safe_locked()
+            self._v16_update_prev_from_diag_locked(
+                before_diag, generation
+            )
+            with self._cond:
+                prev_rendered_24k = self._auto_prev_rendered_24k
+                prev_rendered_ticks = self._auto_prev_rendered_ticks
+                prev_mapped = self._auto_prev_mapped_samples
+                prev_source = self._auto_prev_source_frames
+                prev_consumed = self._auto_prev_consumed_frames
+        try:
+            events = self._device.advance_output(
+                self._auto_tick_ms, token=token
+            )
+        except Exception as exc:
+            self._v16_handle_auto_tick_exception(
+                exc, generation=generation, deadline=deadline
+            )
+            return
+        after_diag = self._v16_device_diag_safe_locked()
+        clock_ms = 0
+        rendered_24k = 0
+        rendered_ticks = 0
+        mapped = 0
+        source_consumed = 0
+        consumed_metric = 0
+        lip_value = 0.0
+        if isinstance(after_diag, Mapping):
+            clock_raw = after_diag.get("clock")
+            if isinstance(clock_raw, Mapping):
+                try:
+                    clock_ms = int(clock_raw.get("device_clock_ms", 0) or 0)
+                except (TypeError, ValueError):
+                    clock_ms = 0
+            session = after_diag.get("current_session")
+            if isinstance(session, Mapping):
+                try:
+                    lip_value = round(
+                        float(session.get("current_mouth", 0.0) or 0.0),
+                        6,
+                    )
+                except (TypeError, ValueError):
+                    lip_value = 0.0
+                buffer_diag = session.get("buffer")
+                if isinstance(buffer_diag, Mapping):
+                    frames = buffer_diag.get("frames")
+                    if isinstance(frames, Mapping):
+                        try:
+                            rendered_ticks = int(
+                                frames.get("rendered_total", 0) or 0
+                            )
+                            mapped = int(
+                                frames.get("mapped_output_samples_total", 0)
+                                or 0
+                            )
+                        except (TypeError, ValueError):
+                            rendered_ticks = 0
+                            mapped = 0
+                duplex = session.get("duplex")
+                if isinstance(duplex, Mapping):
+                    try:
+                        rendered_24k = int(
+                            duplex.get("rendered_24k_frames_total", 0)
+                            or 0
+                        )
+                    except (TypeError, ValueError):
+                        rendered_24k = 0
+                    try:
+                        source_consumed = int(
+                            duplex.get(
+                                "rendered_source_frames_total", 0
+                            )
+                            or 0
+                        )
+                    except (TypeError, ValueError):
+                        source_consumed = 0
+            metrics = after_diag.get("metrics")
+            if isinstance(metrics, Mapping):
+                try:
+                    consumed_metric = int(
+                        metrics.get("consumed_frames_total", 0) or 0
+                    )
+                except (TypeError, ValueError):
+                    consumed_metric = 0
+        rendered_24k_delta = max(0, rendered_24k - prev_rendered_24k)
+        rendered_ticks_delta = max(
+            0, rendered_ticks - prev_rendered_ticks
+        )
+        mapped_delta = max(0, mapped - prev_mapped)
+        # Actual per-advance source frames consumed from the V13 render sink
+        # (silence/underrun and idle ticks are zero). Terminal receipt
+        # cumulative frames are a different scope and reported separately.
+        consumed_delta = max(0, source_consumed - prev_source)
+        safe_events: List[Dict[str, object]] = []
+        terminal_receipts: List[Dict[str, object]] = []
+        error_codes: List[str] = []
+        normal_events: List[Dict[str, object]] = []
+        for raw_event in events if isinstance(events, (list, tuple)) else []:
+            safe = self._v16_sanitize_event(raw_event)
+            if safe is None:
+                continue
+            safe_events.append(safe)
+            if safe.get("type") == "turn_receipt" and safe.get("terminal"):
+                receipt = self._v16_receipt_from_event(
+                    safe, generation
+                )
+                if receipt is not None:
+                    terminal_receipts.append(receipt)
+                continue
+            if safe.get("type") == "error":
+                code = str(safe.get("error_code") or "error")[:64]
+                if code not in error_codes:
+                    error_codes.append(code)
+                continue
+            normal_events.append(safe)
+        with self._cond:
+            now_after, clock_error = self._v16_clock_read()
+            if now_after is None:
+                now_after = self._auto_last_clock_s or 0.0
+            self._auto_prev_initialized = True
+            self._auto_prev_generation = generation
+            self._auto_prev_rendered_24k = rendered_24k
+            self._auto_prev_rendered_ticks = rendered_ticks
+            self._auto_prev_mapped_samples = mapped
+            self._auto_prev_source_frames = source_consumed
+            self._auto_prev_consumed_frames = consumed_metric
+            self._auto_last_device_clock_ms = clock_ms
+            if self._auto_next_deadline_s is not None:
+                self._auto_next_deadline_s += self._auto_tick_interval_s
+            self._auto_last_tick_s = now_after
+            self._counters["auto_ticks_executed"] += 1
+            self._update_shared_locked()
+            if self._generation != generation:
+                self._counters["output_stale_dropped"] += 1
+                self._cond.notify_all()
+                return
+            new_terminal_receipts: List[Dict[str, object]] = []
+            for receipt in terminal_receipts:
+                if self._v16_claim_receipt_locked(receipt):
+                    new_terminal_receipts.append(receipt)
+            terminal_receipts = new_terminal_receipts
+            base_item: Dict[str, object] = {
+                "generation": generation,
+                "token_generation": token.generation,
+                "device_clock_ms": clock_ms,
+                "monotonic_time_s": round(now_after, 6),
+                "scheduled_deadline_monotonic_s": (
+                    round(deadline, 6)
+                    if deadline is not None
+                    else None
+                ),
+                "latency_s": round(
+                    max(0.0, scheduled_latency), 6
+                ),
+                "rendered_ms": self._auto_tick_ms,
+                "rendered_frames_24k_delta": rendered_24k_delta,
+                "rendered_ticks_delta": rendered_ticks_delta,
+                "mapped_source_frames_delta": mapped_delta,
+                "consumed_frames_delta": consumed_delta,
+                "terminal_consumed_frames_total": consumed_metric,
+                "lip_value": lip_value,
+                "events": normal_events,
+                "event_count": len(safe_events),
+            }
+            advance_item = dict(base_item)
+            advance_item.update(
+                {
+                    "kind": "advance",
+                    "critical": False,
+                }
+            )
+            self._v16_enqueue_output_item_locked(advance_item)
+            if terminal_receipts or error_codes:
+                terminal_item = {
+                    "kind": "terminal",
+                    "critical": True,
+                    "generation": generation,
+                    "token_generation": token.generation,
+                    "device_clock_ms": clock_ms,
+                    "monotonic_time_s": round(now_after, 6),
+                    "terminal_receipts": terminal_receipts,
+                    "error_codes": sorted(set(error_codes)),
+                    "lip_value": lip_value,
+                }
+                self._v16_enqueue_output_item_locked(terminal_item)
+            if clock_error is not None:
+                self._v16_set_auto_fault_locked(
+                    clock_error, "clock_read_failed_after_tick"
+                )
+            self._cond.notify_all()
+
+    def _v16_update_prev_from_diag_locked(
+        self, diag: Mapping[str, object], generation: int
+    ) -> None:
+        rendered_24k = 0
+        rendered_ticks = 0
+        mapped = 0
+        source_frames = 0
+        consumed_metric = 0
+        if isinstance(diag, Mapping):
+            session = diag.get("current_session")
+            if isinstance(session, Mapping):
+                buffer_diag = session.get("buffer")
+                if isinstance(buffer_diag, Mapping):
+                    frames = buffer_diag.get("frames")
+                    if isinstance(frames, Mapping):
+                        try:
+                            rendered_ticks = int(
+                                frames.get("rendered_total", 0) or 0
+                            )
+                            mapped = int(
+                                frames.get("mapped_output_samples_total", 0)
+                                or 0
+                            )
+                        except (TypeError, ValueError):
+                            rendered_ticks = 0
+                            mapped = 0
+                duplex = session.get("duplex")
+                if isinstance(duplex, Mapping):
+                    try:
+                        rendered_24k = int(
+                            duplex.get("rendered_24k_frames_total", 0)
+                            or 0
+                        )
+                    except (TypeError, ValueError):
+                        rendered_24k = 0
+                    try:
+                        source_frames = int(
+                            duplex.get(
+                                "rendered_source_frames_total", 0
+                            )
+                            or 0
+                        )
+                    except (TypeError, ValueError):
+                        source_frames = 0
+            metrics = diag.get("metrics")
+            if isinstance(metrics, Mapping):
+                try:
+                    consumed_metric = int(
+                        metrics.get("consumed_frames_total", 0) or 0
+                    )
+                except (TypeError, ValueError):
+                    consumed_metric = 0
+            clock_raw = diag.get("clock")
+            if isinstance(clock_raw, Mapping):
+                try:
+                    self._auto_last_device_clock_ms = int(
+                        clock_raw.get("device_clock_ms", 0) or 0
+                    )
+                except (TypeError, ValueError):
+                    self._auto_last_device_clock_ms = 0
+        with self._cond:
+            self._auto_prev_initialized = True
+            self._auto_prev_generation = generation
+            self._auto_prev_rendered_24k = rendered_24k
+            self._auto_prev_rendered_ticks = rendered_ticks
+            self._auto_prev_mapped_samples = mapped
+            self._auto_prev_source_frames = source_frames
+            self._auto_prev_consumed_frames = consumed_metric
+
+    def _v16_handle_auto_tick_exception(
+        self, exc: BaseException, *, generation: int, deadline: Optional[float]
+    ) -> None:
+        code = _safe_error_code(exc)
+        now = self._auto_last_clock_s or 0.0
+        transition = getattr(exc, "transition", None)
+        diag = self._v16_device_diag_safe_locked()
+        clock_ms = self._auto_last_device_clock_ms
+        if isinstance(diag, Mapping):
+            clock_raw = diag.get("clock")
+            if isinstance(clock_raw, Mapping):
+                try:
+                    clock_ms = int(
+                        clock_raw.get("device_clock_ms", 0) or 0
+                    )
+                except (TypeError, ValueError):
+                    clock_ms = self._auto_last_device_clock_ms
+        with self._cond:
+            self._auto_last_clock_s = now
+            self._counters["auto_tick_errors"] += 1
+            self._record_error_locked(code)
+            self._auto_last_device_clock_ms = clock_ms
+            self._update_shared_locked()
+            if isinstance(transition, Mapping):
+                self._v16_enqueue_transition_locked(
+                    transition,
+                    operation="advance_output",
+                    outcome="device_error",
+                    error_code=code,
+                    now=now,
+                    device_clock_ms=clock_ms,
+                )
+                receipt = transition.get("terminal_receipt")
+                if isinstance(receipt, Mapping):
+                    sanitized_receipt = self._v16_sanitize_terminal_receipt(
+                        receipt, generation
+                    )
+                    if sanitized_receipt is not None:
+                        self._v16_claim_receipt_locked(sanitized_receipt)
+            self._v16_collect_receipts_from_diag_locked(
+                diag,
+                now=now,
+                reason="auto_tick_error",
+                device_clock_ms=clock_ms,
+            )
+            if (
+                self._state != "running"
+                or self._device_state != "running"
+                or self._bridge_failed
+            ):
+                # Device/bridge failure uses existing V15 explicit recovery
+                # path; auto drive stays paused until device runs again.
+                self._auto_next_deadline_s = None
+            else:
+                self._v16_set_auto_fault_locked(
+                    "auto_advance_failed", code
+                )
+            self._cond.notify_all()
 
     # ------------------------------------------------------------------ public lifecycle
     def _wait_worker_event(
@@ -876,6 +2524,9 @@ class DeviceVoiceRuntime:
                 self._boot_cancel_reason = operation + "_during_start"
             if operation == "close":
                 self._close_requested = True
+            self._v16_invalidate_for_terminal_request_locked(
+                operation + "_requested"
+            )
             counter_key = {
                 "close": "pending_rejected_close",
                 "stop": "pending_rejected_stop",
@@ -1083,6 +2734,9 @@ class DeviceVoiceRuntime:
                 raise VoiceRuntimeError("runtime_not_ready", "stop_" + st)
             else:
                 self._state = "stopping"
+                self._v16_invalidate_for_terminal_request_locked(
+                    "stop_requested"
+                )
                 cleared = self._clear_queues_locked(
                     include_controls=True,
                     code="runtime_stopped",
@@ -1173,6 +2827,9 @@ class DeviceVoiceRuntime:
                         self._counters["pending_rejected_revoke"] += 1
                         self._terminal_pending_rejected["revoke"] += 1
                 self._state = "revoking"
+                self._v16_invalidate_for_terminal_request_locked(
+                    "revoke_requested"
+                )
                 cleared = self._clear_queues_locked(
                     include_controls=True,
                     code="runtime_revoked",
@@ -1253,6 +2910,9 @@ class DeviceVoiceRuntime:
                 )
                 if can_queue:
                     self._state = "closing"
+                    self._v16_invalidate_for_terminal_request_locked(
+                        "close_requested"
+                    )
                     self._close_requested = True
                     cleared = self._clear_queues_locked(
                         include_controls=True,
@@ -1278,6 +2938,9 @@ class DeviceVoiceRuntime:
                     # closing this instance must not touch another owner's
                     # device or bridge.
                     self._state = "closing"
+                    self._v16_invalidate_for_terminal_request_locked(
+                        "close_requested"
+                    )
                     self._close_requested = True
                     cleared = self._clear_queues_locked(
                         include_controls=True,
@@ -1295,6 +2958,9 @@ class DeviceVoiceRuntime:
                     self._cond.notify_all()
                 else:
                     self._state = "closing"
+                    self._v16_invalidate_for_terminal_request_locked(
+                        "close_requested"
+                    )
                     self._close_requested = True
                     cleared = self._clear_queues_locked(
                         include_controls=True,
@@ -1476,6 +3142,13 @@ class DeviceVoiceRuntime:
                 raise VoiceRuntimeError(
                     "runtime_control_method_required",
                     "use dedicated lifecycle method",
+                    operation=operation,
+                )
+            if self._auto_enabled and operation == "advance_output":
+                self._counters["manual_advance_rejected"] += 1
+                raise VoiceRuntimeError(
+                    "runtime_auto_advance_enabled",
+                    "manual_advance_forbidden_in_auto_mode",
                     operation=operation,
                 )
             if self._state != "running":
@@ -2074,6 +3747,175 @@ class DeviceVoiceRuntime:
                     return False
                 self._cond.wait(min(remaining, 0.05))
 
+    @property
+    def output_pending(self) -> int:
+        with self._cond:
+            return len(self._output_queue)
+
+    @property
+    def auto_enabled(self) -> bool:
+        return bool(self._auto_enabled)
+
+    @property
+    def auto_state(self) -> str:
+        with self._cond:
+            return self._v16_auto_state_locked()
+
+    def poll_output(
+        self,
+        *,
+        timeout_ms: Optional[int] = None,
+        max_items: int = 1,
+    ) -> List[Dict[str, object]]:
+        """Consume bounded auto-drive output items (oldest first)."""
+        timeout_ms = self._validate_timeout(timeout_ms)
+        if (
+            not isinstance(max_items, int)
+            or isinstance(max_items, bool)
+            or max_items <= 0
+            or max_items > 256
+        ):
+            raise ValueError("max_items must be an integer in [1, 256]")
+        deadline = (
+            None
+            if timeout_ms is None
+            else time.monotonic() + timeout_ms / 1000.0
+        )
+        with self._cond:
+            self._check_reentrant_locked()
+            if not self._auto_enabled:
+                raise VoiceRuntimeError(
+                    "runtime_auto_disabled",
+                    "auto_advance_not_enabled",
+                    operation="poll_output",
+                )
+            while True:
+                if self._output_queue:
+                    terminal_state = self._state in (
+                        "closing", "closed", "stopping", "stopped",
+                        "revoking", "revoked", "failed",
+                    )
+                    items: List[Dict[str, object]] = []
+                    while self._output_queue:
+                        item = self._output_queue.popleft()
+                        if not bool(item.get("critical", False)) and (
+                            terminal_state
+                            or item.get("generation") != self._generation
+                        ):
+                            self._counters["output_stale_dropped"] += 1
+                            continue
+                        self._counters["output_items_consumed"] += 1
+                        self._v16_mark_item_delivered_locked(item)
+                        items.append(copy.deepcopy(item))
+                        if len(items) >= max_items:
+                            break
+                    if (
+                        self._auto_output_backpressure
+                        and self._v16_output_can_accept_locked()
+                    ):
+                        now_clear, clock_err = self._v16_clock_read()
+                        if now_clear is not None and clock_err is None:
+                            self._auto_last_clock_s = max(
+                                now_clear,
+                                self._auto_last_clock_s or now_clear,
+                            )
+                            self._auto_output_backpressure = False
+                            self._v16_baseline_reset_locked(
+                                now_clear, "output_backpressure_cleared"
+                            )
+                    self._cond.notify_all()
+                    if items:
+                        return items
+                    continue
+                if timeout_ms == 0:
+                    return []
+                auto_state = self._v16_auto_state_locked()
+                if auto_state in (
+                    "suspended",
+                    "closed",
+                    "stopped",
+                    "revoked",
+                    "failed",
+                    "inactive",
+                    "disabled",
+                ):
+                    return []
+                if deadline is None:
+                    self._cond.wait()
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    return []
+                self._cond.wait(min(remaining, 0.05))
+
+    def resume_auto(self) -> Dict[str, object]:
+        """Explicitly clear a V16 auto-drive fault and reset the baseline."""
+        with self._cond:
+            self._check_reentrant_locked()
+            if not self._auto_enabled:
+                raise VoiceRuntimeError(
+                    "runtime_auto_disabled",
+                    "auto_advance_not_enabled",
+                    operation="resume_auto",
+                )
+            st = self._state
+            if st in ("created",):
+                raise VoiceRuntimeError(
+                    "runtime_not_started",
+                    "start_required",
+                    operation="resume_auto",
+                )
+            if st in ("closed", "closing"):
+                raise VoiceRuntimeError(
+                    "runtime_closed",
+                    "resume_auto_after_close",
+                    operation="resume_auto",
+                )
+            if st in ("stopped", "revoked"):
+                raise VoiceRuntimeError(
+                    "runtime_stopped",
+                    "resume_auto_after_terminal_" + st,
+                    operation="resume_auto",
+                )
+            if st != "running":
+                raise VoiceRuntimeError(
+                    "runtime_not_ready",
+                    "resume_auto_" + st,
+                    operation="resume_auto",
+                )
+            now, clock_error = self._v16_clock_read()
+            if now is None or clock_error is not None:
+                self._v16_set_auto_fault_locked(
+                    clock_error or "auto_clock_invalid",
+                    "resume_auto_invalid_clock",
+                )
+                raise VoiceRuntimeError(
+                    "auto_clock_invalid", "monotonic_clock_invalid"
+                )
+            cleared = self._auto_fault_code
+            self._auto_fault_code = None
+            self._auto_fault_detail = None
+            self._auto_output_backpressure = False
+            self._auto_last_clock_s = now
+            self._v16_sync_state_locked(now)
+            self._v16_baseline_reset_locked(now, "explicit_resume_auto")
+            self._auto_prev_initialized = False
+            self._auto_next_deadline_s = now + self._auto_tick_interval_s
+            self._cond.notify_all()
+            return {
+                "schema": AUTO_DIAGNOSTICS_SCHEMA,
+                "operation": "resume_auto",
+                "ok": True,
+                "enabled": True,
+                "state": self._v16_auto_state_locked(),
+                "fault_cleared": cleared,
+                "baseline_monotonic_s": round(now, 6),
+                "next_deadline_monotonic_s": round(
+                    self._auto_next_deadline_s, 6
+                ),
+                "tick_ms": self._auto_tick_ms,
+            }
+
     def diagnostics(
         self, *, timeout_ms: Optional[int] = None
     ) -> Dict[str, object]:
@@ -2388,52 +4230,80 @@ class DeviceVoiceRuntime:
             )
         return result
 
-    def _pop_next_task_locked(self) -> Optional[RuntimeTask]:
+    def _pop_next_action_locked(
+        self, *, auto_ready: bool
+    ) -> Tuple[Optional[RuntimeTask], bool]:
         while True:
             while self._urgent_queue:
                 task = self._urgent_queue.pop(0)
                 if self._prepare_task_locked(task):
                     self._counters["urgent_processed"] += 1
-                    return task
+                    return task, False
             event_pending = bool(self._event_queue)
             aux_pending = bool(self._aux_queue)
             normal_pending = bool(self._normal_queue)
-            if not event_pending and not aux_pending and not normal_pending:
-                return None
-            lane: Optional[str] = None
+            auto_pending = bool(auto_ready and self._auto_enabled)
+            if (
+                not event_pending
+                and not aux_pending
+                and not normal_pending
+                and not auto_pending
+            ):
+                return None, False
+            other_pending = aux_pending or normal_pending or auto_pending
             if event_pending and (
-                not (aux_pending or normal_pending)
+                not other_pending
                 or self._event_streak < self._event_burst_limit
             ):
                 task = self._event_queue.popleft()
-                lane = "event"
-                if aux_pending or normal_pending:
+                if other_pending:
                     self._event_streak += 1
                 else:
                     self._event_streak = 0
-            else:
-                if aux_pending and normal_pending:
-                    pick_aux = self._yield_last != "aux"
-                elif aux_pending:
-                    pick_aux = True
-                else:
-                    pick_aux = False
-                if pick_aux:
-                    task = self._aux_queue.popleft()
-                    lane = "aux"
-                    self._yield_last = "aux"
-                elif normal_pending:
-                    task = self._normal_queue.popleft()
-                    lane = "normal"
-                    self._yield_last = "normal"
-                else:
+                if self._prepare_task_locked(task):
+                    return task, False
+                continue
+            lanes: List[str] = []
+            if aux_pending:
+                lanes.append("aux")
+            if normal_pending:
+                lanes.append("normal")
+            if auto_pending:
+                lanes.append("auto")
+            if not lanes:
+                if event_pending:
                     task = self._event_queue.popleft()
-                    lane = "event"
-                self._event_streak = 0
-            if self._prepare_task_locked(task):
-                if lane == "aux":
+                    self._event_streak = 0
+                    if self._prepare_task_locked(task):
+                        return task, False
+                    continue
+                return None, False
+            order = ["aux", "normal", "auto"]
+            chosen: Optional[str] = None
+            if self._yield_last in order:
+                start_index = order.index(self._yield_last)
+                for offset in range(1, 4):
+                    candidate = order[(start_index + offset) % 3]
+                    if candidate in lanes:
+                        chosen = candidate
+                        break
+            if chosen is None:
+                chosen = lanes[0]
+            self._event_streak = 0
+            if chosen == "auto":
+                self._yield_last = "auto"
+                return None, True
+            if chosen == "aux":
+                task = self._aux_queue.popleft()
+                self._yield_last = "aux"
+                if self._prepare_task_locked(task):
                     self._counters["aux_processed"] += 1
-                return task
+                    return task, False
+                continue
+            task = self._normal_queue.popleft()
+            self._yield_last = "normal"
+            if self._prepare_task_locked(task):
+                return task, False
 
     def _prepare_task_locked(self, task: RuntimeTask) -> bool:
         now = time.monotonic()
@@ -2500,11 +4370,12 @@ class DeviceVoiceRuntime:
         if task.operation == "native_event" and error is None:
             if isinstance(result, list):
                 self._counters["native_events_applied"] += len(result)
-        task._done_event.set()
         self._record_task_summary_locked(task)
         if self._in_flight_task is task:
             self._in_flight_task = None
         self._update_shared_locked()
+        self._v16_observe_task_locked(task, result, error)
+        task._done_event.set()
         self._cond.notify_all()
 
     def _handle_bridge_failure(self, exc: BaseException) -> None:
@@ -2515,6 +4386,12 @@ class DeviceVoiceRuntime:
             self._counters["bridge_failures"] += 1
             self._record_error_locked(code)
             self._update_shared_locked()
+            if self._auto_enabled:
+                self._v16_collect_receipts_from_diag_locked(
+                    self._v16_device_diag_safe_locked(),
+                    now=self._auto_last_clock_s or 0.0,
+                    reason="bridge_failure",
+                )
             self._clear_queues_locked(
                 include_controls=False,
                 code=code,
@@ -2727,7 +4604,9 @@ class DeviceVoiceRuntime:
         if operation == "close":
             result["closed"] = True
             result["worker"]["clock_owner"] = (
-                "worker_executes_host_advance_commands"
+                "worker_executes_monotonic_wallclock_advance"
+                if self._auto_enabled
+                else "worker_executes_host_advance_commands"
             )
         return result
 
@@ -2845,7 +4724,14 @@ class DeviceVoiceRuntime:
                         "thread_name": WORKER_THREAD_NAME,
                         "single_owner": True,
                         "alive": True,
-                        "clock_owner": "worker_executes_host_advance_commands",
+                        "clock_owner": (
+                            "worker_executes_monotonic_wallclock_advance"
+                            if self._auto_enabled
+                            else "worker_executes_host_advance_commands"
+                        ),
+                        "auto_advance": bool(self._auto_enabled),
+                        "auto_tick_ms": self._auto_tick_ms,
+                        "output_capacity": self._output_capacity,
                     },
                 }
                 self._start_result = copy.deepcopy(result)
@@ -2930,50 +4816,141 @@ class DeviceVoiceRuntime:
     def _worker_loop(self) -> None:
         while True:
             do_poll = False
+            wait_s = 0.0
+            safety_action: Optional[
+                Tuple[DeviceToken, DevicePlaybackHandle, str]
+            ] = None
             with self._cond:
                 if self._exit_flag:
                     break
+                urgent_present = bool(self._urgent_queue)
+                if not urgent_present:
+                    safety_action = self._v16_take_auto_safety_action_locked()
+                if safety_action is not None:
+                    has_queued = False
+                else:
+                    has_queued = bool(
+                        self._urgent_queue
+                        or self._aux_queue
+                        or self._event_queue
+                        or self._normal_queue
+                    )
+                    if self._terminal_task_executed and not has_queued:
+                        self._worker_exiting = True
+                        break
+                    do_poll = (
+                        not urgent_present
+                        and not self._bridge_failed
+                        and self._state == "running"
+                    )
+                    if not has_queued:
+                        wait_s = self._idle_poll_s
+                        if (
+                            self._auto_enabled
+                            and self._auto_fault_code is None
+                            and self._state == "running"
+                            and self._device_state == "running"
+                            and self._auto_next_deadline_s is not None
+                        ):
+                            now_phase_a, clock_error_a = self._v16_clock_read()
+                            if now_phase_a is not None and clock_error_a is None:
+                                next_deadline = self._auto_next_deadline_s
+                                if next_deadline is not None:
+                                    if self._auto_last_clock_s is not None and (
+                                        now_phase_a < self._auto_last_clock_s
+                                    ):
+                                        wait_s = 0.0
+                                    else:
+                                        remaining_auto = (
+                                            next_deadline - now_phase_a
+                                        )
+                                        if remaining_auto <= 0.0:
+                                            wait_s = 0.0
+                                        else:
+                                            wait_s = min(
+                                                wait_s, remaining_auto
+                                            )
+                            else:
+                                wait_s = 0.0
+                        if wait_s > 0.0:
+                            self._counters["idle_waits"] += 1
+                            self._cond.wait(wait_s)
+                    else:
+                        wait_s = 0.0
+            if safety_action is not None:
+                try:
+                    self._v16_execute_auto_safety_action_worker(
+                        safety_action
+                    )
+                except Exception as exc:
+                    with self._cond:
+                        self._record_error_locked(_safe_error_code(exc))
+                        self._cond.notify_all()
+                continue
+            if do_poll:
+                self._poll_bridge_nonblocking()
+            auto_ready = False
+            with self._cond:
+                if self._exit_flag:
+                    break
+                if self._auto_enabled:
+                    if self._auto_fault_code is None:
+                        now_phase_b, clock_error_b = self._v16_clock_read()
+                        if (
+                            now_phase_b is None
+                            or clock_error_b is not None
+                        ):
+                            self._v16_set_auto_fault_locked(
+                                clock_error_b or "auto_clock_invalid",
+                                "invalid_monotonic_clock_read",
+                            )
+                            self._v16_sync_state_locked()
+                            auto_ready = False
+                        elif (
+                            self._auto_last_clock_s is not None
+                            and now_phase_b < self._auto_last_clock_s
+                        ):
+                            self._v16_set_auto_fault_locked(
+                                "auto_clock_regression",
+                                "monotonic_clock_went_backwards",
+                            )
+                            self._v16_sync_state_locked()
+                            auto_ready = False
+                        else:
+                            self._auto_last_clock_s = now_phase_b
+                            self._v16_sync_state_locked(now_phase_b)
+                            auto_ready, _auto_wait, _auto_deadline = (
+                                self._v16_auto_prepare_locked(now_phase_b)
+                            )
+                    else:
+                        self._v16_sync_state_locked()
+                        auto_ready = False
+                urgent_present = bool(self._urgent_queue)
                 has_queued = bool(
                     self._urgent_queue
                     or self._aux_queue
                     or self._event_queue
                     or self._normal_queue
                 )
-                if not has_queued:
-                    if self._terminal_task_executed:
-                        self._worker_exiting = True
-                        break
-                    self._counters["idle_waits"] += 1
-                    self._cond.wait(self._idle_poll_s)
-                    do_poll = (
-                        not self._bridge_failed
-                        and not self._urgent_queue
-                        and self._state == "running"
-                    )
-                else:
-                    do_poll = (
-                        not self._bridge_failed
-                        and not self._urgent_queue
-                        and self._state == "running"
-                    )
-            if do_poll:
-                self._poll_bridge_nonblocking()
-            with self._cond:
-                if self._exit_flag:
+                if self._terminal_task_executed and not has_queued:
+                    self._worker_exiting = True
                     break
-                task = self._pop_next_task_locked()
-                if task is None:
-                    if (
-                        self._terminal_task_executed
-                        and not self._urgent_queue
-                        and not self._aux_queue
-                        and not self._event_queue
-                        and not self._normal_queue
-                    ):
+                if not has_queued and not auto_ready:
+                    continue
+                task, run_auto = self._pop_next_action_locked(
+                    auto_ready=auto_ready
+                )
+                if task is None and not run_auto:
+                    if self._terminal_task_executed and not has_queued:
                         self._worker_exiting = True
                         break
                     continue
-            self._run_task(task)
+            if run_auto:
+                self._v16_execute_auto_tick_worker()
+                self._v16_process_auto_safety_actions_worker()
+            elif task is not None:
+                self._run_task(task)
+                self._v16_process_auto_safety_actions_worker()
 
     def _poll_bridge_nonblocking(self) -> None:
         with self._cond:
@@ -3001,11 +4978,13 @@ class DeviceVoiceRuntime:
             with self._cond:
                 self._counters["bridge_poll_events"] += len(results)
                 self._update_shared_locked()
+                self._v16_observe_bridge_results_locked(results)
                 self._cond.notify_all()
 
     def _run_task(self, task: RuntimeTask) -> None:
         try:
             result = self._execute_operation(task)
+            self._v16_process_auto_safety_actions_worker()
         except Exception as exc:
             if isinstance(exc, DeviceEventBridgeError) and (
                 exc.code in _BRIDGE_FAILURE_CODES
@@ -3063,9 +5042,20 @@ class DeviceVoiceRuntime:
                 args[0], token=kw["token"]  # type: ignore[arg-type]
             )
         if op == "set_voice_enabled":
-            return device.set_voice_enabled(
+            result = device.set_voice_enabled(
                 args[0], token=kw["token"]  # type: ignore[arg-type]
             )
+            if self._auto_enabled and args and args[0] is False:
+                with self._cond:
+                    if (
+                        self._state == "running"
+                        and self._device_state == "running"
+                        and not self._bridge_failed
+                        and self._current_token is not None
+                        and self._current_handle is not None
+                    ):
+                        self._v16_request_safe_end_locked("voice_disabled")
+            return result
         if op == "start_text_turn":
             turn_id = args[0] if args else None
             return device.start_text_turn(
@@ -3415,7 +5405,11 @@ class DeviceVoiceRuntime:
                 "worker": {
                     "thread_name": WORKER_THREAD_NAME,
                     "single_owner": True,
-                    "clock_owner": "worker_executes_host_advance_commands",
+                    "clock_owner": (
+                        "worker_executes_monotonic_wallclock_advance"
+                        if self._auto_enabled
+                        else "worker_executes_host_advance_commands"
+                    ),
                 },
             }
             self._close_result = copy.deepcopy(result)
@@ -3532,6 +5526,171 @@ class DeviceVoiceRuntime:
                 self._cond.notify_all()
 
     # ------------------------------------------------------------------ diagnostics helpers
+    def _v16_auto_diagnostics_locked(self) -> Dict[str, object]:
+        state = self._v16_auto_state_locked()
+        return {
+            "schema": AUTO_DIAGNOSTICS_SCHEMA,
+            "enabled": bool(self._auto_enabled),
+            "state": state,
+            "active": state == "running",
+            "manual_advance_allowed": not self._auto_enabled,
+            "resume_required": self._auto_fault_code is not None,
+            "fault_code": self._auto_fault_code,
+            "fault_detail": self._auto_fault_detail,
+            "last_fault": (
+                copy.deepcopy(self._auto_last_fault)
+                if self._auto_last_fault is not None
+                else None
+            ),
+            "tick_ms": self._auto_tick_ms,
+            "max_catchup_ticks": self._auto_max_catchup_ticks,
+            "long_pause_ms": int(round(self._auto_long_pause_s * 1000)),
+            "clock_source": (
+                "injected_monotonic_fn"
+                if self._monotonic_injected
+                else "time.monotonic"
+            ),
+            "baseline_monotonic_s": (
+                round(self._auto_baseline_s, 6)
+                if self._auto_baseline_s is not None
+                else None
+            ),
+            "next_deadline_monotonic_s": (
+                round(self._auto_next_deadline_s, 6)
+                if self._auto_next_deadline_s is not None
+                else None
+            ),
+            "last_clock_monotonic_s": (
+                round(self._auto_last_clock_s, 6)
+                if self._auto_last_clock_s is not None
+                else None
+            ),
+            "last_tick_monotonic_s": (
+                round(self._auto_last_tick_s, 6)
+                if self._auto_last_tick_s is not None
+                else None
+            ),
+            "last_generation": self._auto_last_generation,
+            "last_device_clock_ms": self._auto_last_device_clock_ms,
+            "last_baseline_reason": self._auto_last_baseline_reason,
+            "last_lateness_s": round(self._auto_last_lateness_s, 6),
+            "max_lateness_s": round(self._auto_max_lateness_s, 6),
+            "output_backpressure": bool(self._auto_output_backpressure),
+            "ticks_executed": self._counters["auto_ticks_executed"],
+            "catchup_ticks": self._counters["auto_catchup_ticks"],
+            "resync_skipped_ticks": self._counters[
+                "auto_resync_skipped_ticks"
+            ],
+            "backpressure_skipped_ticks": self._counters[
+                "auto_backpressure_skipped_ticks"
+            ],
+            "tick_errors": self._counters["auto_tick_errors"],
+            "baseline_resets": self._counters["auto_baseline_resets"],
+            "generation_resets": self._counters[
+                "auto_generation_resets"
+            ],
+            "playback_resets": self._counters["auto_playback_resets"],
+            "clock_faults": self._counters["auto_clock_faults"],
+            "faults": self._counters["auto_faults"],
+            "manual_advance_rejected": self._counters[
+                "manual_advance_rejected"
+            ],
+        }
+
+    def _v16_output_diagnostics_locked(self) -> Dict[str, object]:
+        current = len(self._output_queue)
+        critical_current = sum(
+            1 for item in self._output_queue if bool(item.get("critical"))
+        )
+        normal_current = current - critical_current
+        dropped_total = (
+            self._counters["output_dropped_oldest"]
+            + self._counters["output_dropped_incoming"]
+            + self._counters["output_critical_evicted"]
+            + self._counters["output_stale_dropped"]
+        )
+        return {
+            "schema": OUTPUT_DIAGNOSTICS_SCHEMA,
+            "enabled": bool(self._auto_enabled),
+            "item_schema": OUTPUT_ITEM_SCHEMA,
+            "policy": {
+                "overflow": (
+                    "drop_oldest_normal_evict_normal_for_critical; "
+                    "all-critical-full pauses auto backpressure; "
+                    "critical hard-overflow explicit fail-closed"
+                ),
+                "raw_content_stored": False,
+                "critical_preserved": True,
+                "stale_normal_invalidated_on_generation_cancel_revoke_close": True,
+                "manual_advance_forbidden_in_auto_mode": bool(
+                    self._auto_enabled
+                ),
+                "explicit_consume_api": "poll_output(timeout_ms,max_items)",
+            },
+            "queue": {
+                "capacity": self._output_capacity,
+                "current": current,
+                "normal_current": normal_current,
+                "critical_current": critical_current,
+                "peak": self._output_peak,
+                "watermark": self._output_peak,
+                "utilization": round(
+                    current / float(self._output_capacity), 6
+                ),
+            },
+            "emitted": self._counters["output_items_emitted"],
+            "consumed": self._counters["output_items_consumed"],
+            "dropped_total": dropped_total,
+            "dropped_oldest_normal": self._counters[
+                "output_dropped_oldest"
+            ],
+            "dropped_incoming_normal": self._counters[
+                "output_dropped_incoming"
+            ],
+            "evicted_normal_for_critical": self._counters[
+                "output_evicted_normal_for_critical"
+            ],
+            "stale_dropped": self._counters["output_stale_dropped"],
+            "critical_evicted": self._counters[
+                "output_critical_evicted"
+            ],
+            "faults": self._counters["output_faults"],
+            "last_seq": self._output_seq,
+            "receipts": {
+                "identity": "(generation, playback_id)",
+                "states": ["pending", "delivered", "dropped"],
+                "ledger_capacity": self._output_receipt_ledger_capacity,
+                "tracked": len(self._output_receipt_ledger),
+                "pending": sum(
+                    1
+                    for state in self._output_receipt_ledger.values()
+                    if state == "pending"
+                ),
+                "delivered": sum(
+                    1
+                    for state in self._output_receipt_ledger.values()
+                    if state == "delivered"
+                ),
+                "dropped": sum(
+                    1
+                    for state in self._output_receipt_ledger.values()
+                    if state == "dropped"
+                ),
+                "preserved_total": self._counters[
+                    "output_receipts_preserved"
+                ],
+                "delivered_total": self._counters[
+                    "output_receipts_delivered"
+                ],
+                "dropped_overflow_total": self._counters[
+                    "output_critical_receipts_dropped"
+                ],
+                "deduplicated_total": self._counters[
+                    "output_receipts_deduplicated"
+                ],
+            },
+        }
+
     def _compose_diagnostics_locked(
         self,
         device_diag: Optional[Mapping[str, object]],
@@ -3554,7 +5713,11 @@ class DeviceVoiceRuntime:
                 "alive": worker_alive,
                 "exited": self._worker_exited,
                 "daemon": bool(thread is not None and thread.daemon),
-                "clock_owner": "worker_executes_host_advance_commands",
+                "clock_owner": (
+                    "worker_executes_monotonic_wallclock_advance"
+                    if self._auto_enabled
+                    else "worker_executes_host_advance_commands"
+                ),
                 "idle_poll_ms": self._idle_poll_ms,
                 "busy_wait": False,
             },
@@ -3566,6 +5729,18 @@ class DeviceVoiceRuntime:
                 "event_burst_limit": self._event_burst_limit,
                 "max_recent_tasks": self._max_recent_tasks,
                 "max_recent_errors": self._max_recent_errors,
+                "max_output_pending": self._output_capacity,
+                "auto_advance": bool(self._auto_enabled),
+                "auto_tick_ms": self._auto_tick_ms,
+                "auto_max_catchup_ticks": self._auto_max_catchup_ticks,
+                "auto_long_pause_ms": int(
+                    round(self._auto_long_pause_s * 1000)
+                ),
+                "auto_clock_source": (
+                    "injected_monotonic_fn"
+                    if self._monotonic_injected
+                    else "time.monotonic"
+                ),
                 "native_mode": bridge.native_mode if bridge is not None else None,
                 "helper_configured": True,
                 "raw_content_stored_in_diagnostics": False,
@@ -3591,6 +5766,23 @@ class DeviceVoiceRuntime:
                 ),
                 "cross_process_token_reconstruction": False,
                 "auto_resume_playback": False,
+                "manual_advance_allowed": not self._auto_enabled,
+                "drive_mode": (
+                    "monotonic_wallclock_auto_advance"
+                    if self._auto_enabled
+                    else "manual_host_advance"
+                ),
+                "auto_priority": (
+                    "urgent controls > native events (bounded burst) > "
+                    "aux controls/normal commands/auto advance fair rotation; "
+                    "bridge poll before auto tick"
+                ),
+                "auto_fairness_lanes": ["aux", "normal", "auto"],
+                "auto_output_overflow": (
+                    "drop_oldest_normal; evict normal for critical; "
+                    "pause auto when all-critical full"
+                ),
+                "auto_no_burst_catchup": True,
             },
             "queue": {
                 "capacity": self._max_pending_commands,
@@ -3633,6 +5825,8 @@ class DeviceVoiceRuntime:
             "counters": dict(self._counters),
             "recent_tasks": [dict(item) for item in self._recent_tasks],
             "recent_errors": list(self._recent_errors),
+            "auto": self._v16_auto_diagnostics_locked(),
+            "output": self._v16_output_diagnostics_locked(),
             "pending_rejected": dict(self._terminal_pending_rejected),
             "device": (
                 copy.deepcopy(dict(device_diag))
