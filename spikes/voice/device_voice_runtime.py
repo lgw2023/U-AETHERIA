@@ -1,0 +1,3699 @@
+"""V15 single-owner, bounded, stoppable voice runtime for V13 + V14.
+
+V15 does not build a new audio engine or event bridge.  One worker thread is
+the sole owner of a ``DeviceVoiceSession`` (V13) and a
+``NativeDeviceEventBridge`` (V14) after ``DeviceVoiceRuntime.start()``.
+Producers submit bounded commands to that worker; the worker serially drives
+V13 audio/control and V14 native events, and stops cleanly on ``stop`` /
+``revoke`` / ``close``.
+
+Key semantics (controlled offline validation only; no live OS listeners,
+audio devices, hardware I/O, network, credentials or permissions are touched):
+
+* Default disabled: constructing a runtime starts no thread/helper/device.
+  ``start()`` explicitly starts the device if needed and the bridge under the
+  worker thread.
+* One worker thread owns all V13/V14 calls.  Calls from inside a worker-thread
+  callback (for example V13's ``frame_observer``) are rejected with
+  ``runtime_reentrant``; there is no blocking wait on the worker itself.
+* Bounded shared command capacity for normal audio + native-event queues.
+  Control commands (close/stop/revoke/recover/resubscribe/diagnostics) bypass
+  that capacity so close/revoke/stop are never blocked by a full queue.
+* Priority/ordering: pending control commands first (close > revoke > stop >
+  diagnostics > recover > resubscribe_native), then queued native events,
+  then normal audio/control commands.  Native events are processed before
+  subsequent normal audio commands.  A command already executing on the
+  worker completes atomically before the next priority boundary; observable
+  ordering is the completion order recorded in bounded task summaries.
+  A fairness burst limit prevents an event storm from starving normal
+  commands indefinitely.
+* Queue binding/ownership: token-gated commands capture the runtime's current
+  ``DeviceToken`` at submission; handle controls capture the current
+  ``DevicePlaybackHandle`` unless one is passed explicitly.  V13 still
+  validates the original object, owner, generation and state, so stale,
+  foreign, old-playback or reconstructed tokens/handles cannot affect a new
+  generation or another instance.  V15 never serializes or reconstructs
+  tokens across processes.
+* Clock/render ownership: only the worker calls V13.  The host submits
+  ``advance_output(ms, device_clock_ms=...)`` commands; the worker executes
+  them serially and returns V13 events.  The worker does not autonomously
+  advance audio clock; idle event polling never advances the device clock.
+  V13 remains the per-generation clock continuity and receipt/lip authority.
+* Completion/cancel/timeout: ``RuntimeTask.result()`` waits for completion.
+  ``cancel()`` before dispatch removes the queued task so it can never
+  execute later.  A host wait timeout on an undispatched normal/event task
+  removes it (``timed_out``, no effect); a task deadline expires queued
+  tasks in the worker before dispatch.  An already-dispatched operation is
+  atomic and is not cancelled mid-call (timeout reports ``dispatched=True``).
+  Control/lifecycle commands are never silently dropped by a wait timeout.
+* Close/stop/revoke priority: pending normal/event tasks are cleared and
+  completed with explicit errors; late submissions are rejected; close/stop
+  close the bridge (reaping the Swift helper) and stop/close the device.
+  ``stop``/``close``/``revoke`` are idempotent at the runtime boundary.
+* Bridge/V14 reliability semantics are preserved: queue overflow, helper
+  abnormal exit/timeout/protocol error or ``reliability_lost`` fail closed in
+  V14 (V13 safety interrupt, one terminal receipt, lip zero), pending runtime
+  tasks fail explicitly, normal/event submissions are rejected until explicit
+  ``recover()`` / ``resubscribe_native()``; bridge failures never auto-resume
+  old playback.
+* Diagnostics are bounded and sanitized: counters, recent task summaries
+  (no raw PCM/raw event bodies), queue depths/peaks, worker state, and V13/V14
+  bounded snapshots.  Raw content is never retained in diagnostics/history.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+import copy
+import os
+from pathlib import Path
+import threading
+import time
+from typing import Any, Deque, Dict, List, Mapping, Optional, Sequence, Tuple
+import weakref
+
+from device_event_bridge import (
+    NATIVE_MODE_OFFLINE,
+    DeviceEventBridgeError,
+    NativeDeviceEventBridge,
+)
+from device_voice import (
+    DevicePlaybackHandle,
+    DeviceToken,
+    DeviceVoiceError,
+    DeviceVoiceSession,
+)
+
+
+RUNTIME_DIAGNOSTICS_SCHEMA = "v15.voice-runtime.diagnostics.v1"
+RUNTIME_RESULT_SCHEMA = "v15.voice-runtime.result.v1"
+RUNTIME_TASK_SCHEMA = "v15.voice-runtime.task.v1"
+DEFAULT_DEVICE_VOICE_RUNTIME_ENABLED = False
+DEFAULT_MAX_PENDING_COMMANDS = 16
+DEFAULT_IDLE_POLL_MS = 25
+DEFAULT_EVENT_TIMEOUT_MS = 1500
+DEFAULT_EVENT_BURST_LIMIT = 8
+DEFAULT_MAX_CONTROL_PENDING = 4
+DEFAULT_MAX_RECENT_TASKS = 32
+DEFAULT_MAX_RECENT_ERRORS = 16
+WORKER_THREAD_NAME = "v15.voice-runtime"
+
+_CONTROL_PRIORITY = {
+    "close": 0,
+    "revoke": 1,
+    "stop": 2,
+}
+_CONTROL_OPS = frozenset(_CONTROL_PRIORITY)
+_URGENT_CONTROL_OPS = frozenset({"close", "revoke", "stop"})
+_AUX_CONTROL_OPS = frozenset(
+    {"diagnostics", "recover", "resubscribe_native"}
+)
+_EVENT_OPS = frozenset({"native_event"})
+_NORMAL_OPS = frozenset(
+    {
+        "push_input",
+        "advance_output",
+        "finish_input",
+        "drain_events",
+        "cancel_input",
+        "begin_input_turn",
+        "set_voice_enabled",
+        "start_text_turn",
+        "append_text_segment",
+        "end_text_input",
+        "interrupt_playback",
+        "cancel_playback",
+    }
+)
+_ALL_OPS = _NORMAL_OPS | _EVENT_OPS | _CONTROL_OPS
+_TOKEN_OPS = frozenset(
+    {
+        "push_input",
+        "advance_output",
+        "finish_input",
+        "drain_events",
+        "cancel_input",
+        "begin_input_turn",
+        "set_voice_enabled",
+        "start_text_turn",
+        "interrupt_playback",
+        "cancel_playback",
+    }
+)
+_HANDLE_OPS = frozenset(
+    {
+        "append_text_segment",
+        "end_text_input",
+        "interrupt_playback",
+        "cancel_playback",
+    }
+)
+_REQUIRED_HANDLE_OPS = frozenset({"append_text_segment", "end_text_input"})
+_BRIDGE_FAILURE_CODES = frozenset(
+    {
+        "native_unavailable",
+        "native_protocol_error",
+        "native_helper_exited",
+        "native_handshake_timeout",
+        "native_event_timeout",
+        "native_write_timeout",
+        "native_listener_install_failed",
+        "event_reliability_lost",
+    }
+)
+_BRIDGE_INPUT_ERROR_CODES = frozenset(
+    {
+        "invalid_raw_event_argument",
+        "raw_event_too_large",
+        "raw_inflight_overflow",
+        "live_mode_injection_disabled",
+        "bridge_closed",
+        "bridge_not_started",
+        "device_closed",
+        "device_revoked",
+    }
+)
+_COUNTER_KEYS = (
+    "submitted",
+    "dispatched",
+    "completed",
+    "failed",
+    "cancelled",
+    "timed_out_queued",
+    "skipped_cancelled",
+    "skipped_expired",
+    "rejected_queue_full",
+    "rejected_closed",
+    "rejected_stopped",
+    "rejected_revoked",
+    "rejected_not_started",
+    "rejected_reentrant",
+    "rejected_native_failed",
+    "rejected_unknown_operation",
+    "pending_rejected_close",
+    "pending_rejected_stop",
+    "pending_rejected_revoke",
+    "pending_rejected_recovery",
+    "native_failures_pending_cleared",
+    "worker_crash_pending_cleared",
+    "worker_exited_pending_cleared",
+    "bridge_failures",
+    "bridge_poll_events",
+    "native_events_applied",
+    "controls_processed",
+    "events_processed",
+    "normal_processed",
+    "idle_waits",
+    "recoveries",
+    "resubscribes",
+    "stops",
+    "revokes",
+    "closes",
+    "queue_full_backpressure",
+    "control_queue_rejected",
+    "control_coalesced",
+    "control_in_progress_rejected",
+    "diagnostics_coalesced",
+    "control_peak",
+    "urgent_processed",
+    "aux_processed",
+    "task_timeouts",
+    "task_cancellations",
+    "diagnostics_requests",
+    "worker_crash",
+    "start_failures",
+)
+_OWNERSHIP_LOCK = threading.Lock()
+_OWNER_ATTR = "_v15_voice_runtime_owner_ref"
+
+
+def _freeze_native_raw(
+    value: object, *, depth: int = 0
+) -> object:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if depth > 8:
+        raise VoiceRuntimeError(
+            "invalid_native_event_argument", "raw_nesting_too_deep"
+        )
+    if isinstance(value, Mapping):
+        frozen: Dict[str, object] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise VoiceRuntimeError(
+                    "invalid_native_event_argument",
+                    "raw_key_must_be_string",
+                )
+            frozen[key] = _freeze_native_raw(item, depth=depth + 1)
+        return frozen
+    if isinstance(value, (list, tuple)):
+        return [
+            _freeze_native_raw(item, depth=depth + 1) for item in value
+        ]
+    raise VoiceRuntimeError(
+        "invalid_native_event_argument", "raw_value_not_immutable_json"
+    )
+
+
+class VoiceRuntimeError(RuntimeError):
+    """Stable V15 runtime-boundary error with safe code/detail metadata."""
+
+    def __init__(
+        self,
+        code: str,
+        detail: Optional[str] = None,
+        *,
+        operation: Optional[str] = None,
+        task_id: Optional[int] = None,
+        dispatched: bool = False,
+    ) -> None:
+        self.code = code
+        self.detail = detail
+        self.operation = operation
+        self.task_id = task_id
+        self.dispatched = bool(dispatched)
+        text = "V15 voice runtime error: %s" % code
+        if detail:
+            text += " (%s)" % detail
+        super().__init__(text)
+
+
+def _safe_error_code(exc: BaseException) -> str:
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code:
+        return code[:64]
+    name = type(exc).__name__
+    if name and len(name) <= 64:
+        return name
+    return "runtime_error"
+
+
+def _sanitize_transition(transition: object) -> object:
+    if not isinstance(transition, Mapping):
+        return None
+    result: Dict[str, object] = {}
+    for key in (
+        "schema",
+        "operation",
+        "state",
+        "generation",
+        "device_id",
+        "route_id",
+        "duplicate",
+        "failure_code",
+        "cleanup_ok",
+        "cleanup_failed",
+    ):
+        if key in transition:
+            value = transition.get(key)
+            if isinstance(value, (str, int, bool)) or value is None:
+                result[key] = value
+    token = transition.get("token")
+    if isinstance(token, DeviceToken):
+        result["token"] = token.to_dict()
+    else:
+        result["token"] = None
+    receipt = transition.get("terminal_receipt")
+    result["terminal_receipt"] = (
+        copy.deepcopy(dict(receipt)) if isinstance(receipt, Mapping) else None
+    )
+    cleanup = transition.get("cleanup")
+    if isinstance(cleanup, Mapping):
+        safe_cleanup: Dict[str, object] = {}
+        for key, value in cleanup.items():
+            if key in (
+                "cleanup_ok",
+                "close_errors",
+                "session_closed",
+                "transport_stop_errors",
+                "native_helper_exit_code",
+                "native_helper_forced_kill",
+                "native_helper_cleanup_ok",
+            ) and isinstance(value, (str, int, bool, float)):
+                safe_cleanup[key] = value
+        result["cleanup"] = safe_cleanup
+    return result
+
+
+class RuntimeTask:
+    """Bounded task handle returned by async runtime submissions."""
+
+    schema = RUNTIME_TASK_SCHEMA
+
+    def __init__(
+        self,
+        runtime: "DeviceVoiceRuntime",
+        task_id: int,
+        operation: str,
+        args: Tuple[object, ...],
+        kwargs: Dict[str, object],
+        *,
+        timeout_ms: Optional[int],
+        priority_class: str,
+        cancelable: bool,
+    ) -> None:
+        self._runtime = runtime
+        self.task_id = task_id
+        self.operation = operation
+        self.priority_class = priority_class
+        self._args = args
+        self._kwargs = kwargs
+        self._cancelable = cancelable
+        now = time.monotonic()
+        self._enqueued_at = now
+        self._deadline = (
+            now + timeout_ms / 1000.0
+            if timeout_ms is not None
+            else None
+        )
+        self._started_at: Optional[float] = None
+        self._finished_at: Optional[float] = None
+        self._status = "queued"
+        self._result: object = None
+        self._error: Optional[BaseException] = None
+        self._done_event = threading.Event()
+        self._dispatched = False
+
+    @property
+    def status(self) -> str:
+        with self._runtime._cond:
+            return self._status
+
+    @property
+    def error_code(self) -> Optional[str]:
+        with self._runtime._cond:
+            if self._error is None:
+                return None
+            return _safe_error_code(self._error)
+
+    @property
+    def dispatched(self) -> bool:
+        with self._runtime._cond:
+            return self._dispatched
+
+    @property
+    def timeout_ms(self) -> Optional[int]:
+        return self._runtime._task_timeout_ms(self)
+
+    def done(self) -> bool:
+        return self._done_event.is_set()
+
+    def cancel(self) -> bool:
+        return self._runtime._cancel_task(self)
+
+    def result(self, *, timeout_ms: Optional[int] = None) -> object:
+        return self._runtime._wait_task(self, timeout_ms)
+
+    def to_dict(self) -> Dict[str, object]:
+        with self._runtime._cond:
+            return {
+                "schema": self.schema,
+                "task_id": self.task_id,
+                "operation": self.operation,
+                "priority_class": self.priority_class,
+                "status": self._status,
+                "dispatched": self._dispatched,
+                "error_code": (
+                    _safe_error_code(self._error)
+                    if self._error is not None
+                    else None
+                ),
+                "done": self._done_event.is_set(),
+            }
+
+
+class DeviceVoiceRuntime:
+    """Single-owner bounded worker loop around V13 + V14 (default disabled)."""
+
+    def __init__(
+        self,
+        device: DeviceVoiceSession,
+        *,
+        bridge: Optional[NativeDeviceEventBridge] = None,
+        helper_path: Optional[object] = None,
+        native_mode: str = NATIVE_MODE_OFFLINE,
+        max_pending_commands: int = DEFAULT_MAX_PENDING_COMMANDS,
+        max_control_pending: int = DEFAULT_MAX_CONTROL_PENDING,
+        idle_poll_ms: int = DEFAULT_IDLE_POLL_MS,
+        event_timeout_ms: int = DEFAULT_EVENT_TIMEOUT_MS,
+        event_burst_limit: int = DEFAULT_EVENT_BURST_LIMIT,
+        max_recent_tasks: int = DEFAULT_MAX_RECENT_TASKS,
+        max_recent_errors: int = DEFAULT_MAX_RECENT_ERRORS,
+    ) -> None:
+        if not isinstance(device, DeviceVoiceSession):
+            raise TypeError("device must be a DeviceVoiceSession")
+        if bridge is not None and not isinstance(bridge, NativeDeviceEventBridge):
+            raise TypeError(
+                "bridge must be a NativeDeviceEventBridge or None"
+            )
+        if bridge is not None and helper_path is not None:
+            raise ValueError(
+                "helper_path cannot be combined with an explicit bridge"
+            )
+        if bridge is None and native_mode != NATIVE_MODE_OFFLINE:
+            raise ValueError(
+                "V15 runtime supports controlled offline_synthetic native events only"
+            )
+        if bridge is not None and bridge.native_mode != NATIVE_MODE_OFFLINE:
+            raise ValueError(
+                "V15 runtime supports controlled offline_synthetic native events only"
+            )
+        if bridge is not None:
+            bridge_device = getattr(bridge, "_device", None)
+            if bridge_device is not device:
+                raise ValueError(
+                    "explicit bridge must be bound to the same device object"
+                )
+        for name, value, upper in (
+            ("max_pending_commands", max_pending_commands, 4096),
+            ("max_control_pending", max_control_pending, 64),
+            ("idle_poll_ms", idle_poll_ms, 1000),
+            ("event_timeout_ms", event_timeout_ms, 60_000),
+            ("event_burst_limit", event_burst_limit, 256),
+            ("max_recent_tasks", max_recent_tasks, 256),
+            ("max_recent_errors", max_recent_errors, 128),
+        ):
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value <= 0
+                or value > upper
+            ):
+                raise ValueError(
+                    "%s must be an integer in [1, %d]" % (name, upper)
+                )
+        self._device = device
+        if bridge is None:
+            bridge = NativeDeviceEventBridge(
+                device,
+                helper_path=helper_path,  # type: ignore[arg-type]
+                native_mode=native_mode,
+            )
+        self._bridge = bridge
+        self._max_pending_commands = max_pending_commands
+        self._max_control_pending = max_control_pending
+        self._idle_poll_s = idle_poll_ms / 1000.0
+        self._idle_poll_ms = idle_poll_ms
+        self._event_timeout_ms = event_timeout_ms
+        self._event_burst_limit = event_burst_limit
+        self._max_recent_tasks = max_recent_tasks
+        self._max_recent_errors = max_recent_errors
+        self._cond = threading.Condition()
+        self._state = "created"
+        self._enabled = False
+        self._owns_resources = False
+        self._boot_cancel_requested = False
+        self._boot_cancel_reason: Optional[str] = None
+        self._boot_terminal_op: Optional[str] = None
+        self._boot_terminal_reason: Optional[str] = None
+        self._boot_terminal_results: Dict[str, Dict[str, object]] = {}
+        self._start_cleanup_summary: Dict[str, object] = {}
+        self._boot_device_was_active = False
+        self._boot_bridge_was_active = False
+        self._worker_thread: Optional[threading.Thread] = None
+        self._worker_exited = False
+        self._worker_exiting = False
+        self._worker_done = threading.Event()
+        self._init_done = threading.Event()
+        self._init_error: Optional[BaseException] = None
+        self._exit_flag = False
+        self._terminal_task_executed = False
+        self._close_requested = False
+        self._close_task: Optional[RuntimeTask] = None
+        self._close_result: Optional[Dict[str, object]] = None
+        self._stop_task: Optional[RuntimeTask] = None
+        self._stop_result: Optional[Dict[str, object]] = None
+        self._revoke_task: Optional[RuntimeTask] = None
+        self._revoke_result: Optional[Dict[str, object]] = None
+        self._start_result: Optional[Dict[str, object]] = None
+
+        self._urgent_queue: List[RuntimeTask] = []
+        self._aux_queue: Deque[RuntimeTask] = deque()
+        self._event_queue: Deque[RuntimeTask] = deque()
+        self._normal_queue: Deque[RuntimeTask] = deque()
+        self._in_flight_task: Optional[RuntimeTask] = None
+        self._event_streak = 0
+        self._yield_last = ""
+        self._control_peak = 0
+        self._next_task_id = 1
+        self._counters: Dict[str, int] = {key: 0 for key in _COUNTER_KEYS}
+        self._recent_tasks: Deque[Dict[str, object]] = deque(
+            maxlen=max_recent_tasks
+        )
+        self._recent_errors: Deque[str] = deque(maxlen=max_recent_errors)
+        self._queue_peak = 0
+        self._cached_diagnostics: Optional[Dict[str, object]] = None
+        self._terminal_pending_rejected = {
+            "close": 0,
+            "stop": 0,
+            "revoke": 0,
+        }
+        self._started_at: Optional[float] = None
+        self._stopped_at: Optional[float] = None
+        self._worker_started_wall: Optional[float] = None
+        self._bridge_adopted = False
+        self._device_adopted = False
+
+        self._current_token: Optional[DeviceToken] = None
+        self._current_handle: Optional[DevicePlaybackHandle] = None
+        self._device_state = device.state
+        self._generation = device.generation
+        self._route_id = device.route_id
+        self._device_failure_code = device.failure_code
+        self._current_mouth = 0.0
+        self._buffered_samples = 0
+        self._voice_enabled = device.voice_enabled
+        self._device_revoked = device.revoked
+        self._device_closed = device.closed
+        self._active_handle = False
+        self._native_failure_code: Optional[str] = None
+        self._bridge_failed = False
+
+    # ------------------------------------------------------------------ properties
+    @property
+    def enabled(self) -> bool:
+        with self._cond:
+            return self._enabled and self._state == "running"
+
+    @property
+    def running(self) -> bool:
+        with self._cond:
+            return self._state == "running"
+
+    @property
+    def stopped(self) -> bool:
+        with self._cond:
+            return self._state == "stopped"
+
+    @property
+    def closed(self) -> bool:
+        with self._cond:
+            return self._state == "closed"
+
+    @property
+    def revoked(self) -> bool:
+        with self._cond:
+            return self._state in ("revoking", "revoked")
+
+    @property
+    def state(self) -> str:
+        with self._cond:
+            return self._state
+
+    @property
+    def device_state(self) -> str:
+        with self._cond:
+            return self._device_state
+
+    @property
+    def generation(self) -> int:
+        with self._cond:
+            return self._generation
+
+    @property
+    def route_id(self) -> str:
+        with self._cond:
+            return self._route_id
+
+    @property
+    def failure_code(self) -> Optional[str]:
+        with self._cond:
+            return self._device_failure_code
+
+    @property
+    def native_failure_code(self) -> Optional[str]:
+        with self._cond:
+            return self._native_failure_code
+
+    @property
+    def bridge_failed(self) -> bool:
+        with self._cond:
+            return self._bridge_failed
+
+    @property
+    def current_token(self) -> Optional[DeviceToken]:
+        with self._cond:
+            return self._current_token
+
+    @property
+    def current_handle(self) -> Optional[DevicePlaybackHandle]:
+        with self._cond:
+            return self._current_handle
+
+    @property
+    def current_mouth(self) -> float:
+        with self._cond:
+            return self._current_mouth
+
+    @property
+    def buffered_samples(self) -> int:
+        with self._cond:
+            return self._buffered_samples
+
+    @property
+    def worker_thread_name(self) -> str:
+        return WORKER_THREAD_NAME
+
+    @property
+    def worker_thread_alive(self) -> bool:
+        with self._cond:
+            thread = self._worker_thread
+        return bool(thread is not None and thread.is_alive())
+
+    @property
+    def worker_exited(self) -> bool:
+        with self._cond:
+            return self._worker_exited
+
+    @property
+    def bridge(self) -> NativeDeviceEventBridge:
+        # Descriptive access for diagnostics/ownership checks; hosts must not
+        # call bridge operations directly while the runtime owns it.
+        return self._bridge
+
+    @property
+    def device(self) -> DeviceVoiceSession:
+        return self._device
+
+    def _task_timeout_ms(self, task: RuntimeTask) -> Optional[int]:
+        if task._deadline is None:
+            return None
+        remaining = task._deadline - task._enqueued_at
+        return int(round(remaining * 1000.0))
+
+    # ------------------------------------------------------------------ validation / helpers
+    @staticmethod
+    def _validate_timeout(timeout_ms: Optional[int]) -> Optional[int]:
+        if timeout_ms is None:
+            return None
+        if (
+            not isinstance(timeout_ms, int)
+            or isinstance(timeout_ms, bool)
+            or timeout_ms < 0
+            or timeout_ms > 86_400_000
+        ):
+            raise ValueError(
+                "timeout_ms must be a non-negative integer <= 86400000 or None"
+            )
+        return timeout_ms
+
+    def _check_reentrant_locked(self) -> None:
+        if threading.current_thread() is self._worker_thread:
+            self._counters["rejected_reentrant"] += 1
+            raise VoiceRuntimeError(
+                "runtime_reentrant", "call_from_worker_callback"
+            )
+
+    def _lifecycle_rejection_locked(self, operation: str) -> VoiceRuntimeError:
+        if self._state == "created":
+            self._counters["rejected_not_started"] += 1
+            return VoiceRuntimeError(
+                "runtime_not_started", "start_required", operation=operation
+            )
+        if self._state in ("closed", "closing"):
+            self._counters["rejected_closed"] += 1
+            return VoiceRuntimeError(
+                "runtime_closed", "runtime_closed", operation=operation
+            )
+        if self._state in ("stopped",):
+            self._counters["rejected_stopped"] += 1
+            return VoiceRuntimeError(
+                "runtime_stopped", "runtime_stopped", operation=operation
+            )
+        if self._state in ("revoked", "revoking"):
+            self._counters["rejected_revoked"] += 1
+            return VoiceRuntimeError(
+                "runtime_revoked", "runtime_revoked", operation=operation
+            )
+        if self._state in ("starting", "failed"):
+            self._counters["rejected_not_started"] += 1
+            return VoiceRuntimeError(
+                "runtime_not_ready", self._state, operation=operation
+            )
+        return VoiceRuntimeError(
+            "runtime_not_ready", self._state, operation=operation
+        )
+
+    def _update_shared_locked(self) -> None:
+        dev = self._device
+        token = dev.token
+        handle = dev.active_playback_handle
+        self._current_token = token
+        self._current_handle = handle
+        self._device_state = dev.state
+        self._generation = dev.generation
+        self._route_id = dev.route_id
+        self._device_failure_code = dev.failure_code
+        self._current_mouth = round(float(dev.current_mouth), 6)
+        self._buffered_samples = int(dev.buffered_samples)
+        self._voice_enabled = bool(dev.voice_enabled)
+        self._device_revoked = bool(dev.revoked)
+        self._device_closed = bool(dev.closed)
+        self._active_handle = handle is not None
+
+    def _record_error_locked(self, code: str) -> None:
+        safe = code[:64] if isinstance(code, str) and code else "runtime_error"
+        if safe and safe not in self._recent_errors:
+            self._recent_errors.append(safe)
+
+    def _record_task_summary_locked(
+        self, task: RuntimeTask, *, status_override: Optional[str] = None
+    ) -> None:
+        status = status_override or task._status
+        started = task._started_at if task._started_at is not None else task._enqueued_at
+        finished = task._finished_at if task._finished_at is not None else time.monotonic()
+        summary: Dict[str, object] = {
+            "task_id": task.task_id,
+            "operation": task.operation,
+            "priority_class": task.priority_class,
+            "status": status,
+            "dispatched": task._dispatched,
+            "generation": self._generation,
+            "duration_ms": round(max(0.0, finished - started) * 1000.0, 3),
+            "error_code": (
+                _safe_error_code(task._error)
+                if task._error is not None
+                else None
+            ),
+        }
+        self._recent_tasks.append(summary)
+
+    def _token_dict(
+        self, token: Optional[DeviceToken]
+    ) -> Optional[Dict[str, object]]:
+        if isinstance(token, DeviceToken):
+            return token.to_dict()
+        return None
+
+    def _claim_ownership(self) -> None:
+        owner_ref = weakref.ref(self)
+        with _OWNERSHIP_LOCK:
+            for resource in (self._device, self._bridge):
+                current_ref = getattr(resource, _OWNER_ATTR, None)
+                if current_ref is not None:
+                    current = current_ref()
+                    if current is not None and current is not self:
+                        raise VoiceRuntimeError(
+                            "runtime_ownership_conflict",
+                            "resource_already_owned_by_another_runtime",
+                        )
+            for resource in (self._device, self._bridge):
+                setattr(resource, _OWNER_ATTR, owner_ref)
+            self._owns_resources = True
+
+    def _release_ownership(self) -> None:
+        with _OWNERSHIP_LOCK:
+            for resource in (self._device, self._bridge):
+                current_ref = getattr(resource, _OWNER_ATTR, None)
+                if current_ref is not None and current_ref() is self:
+                    try:
+                        delattr(resource, _OWNER_ATTR)
+                    except AttributeError:
+                        pass
+            self._owns_resources = False
+
+    # ------------------------------------------------------------------ public lifecycle
+    def _wait_worker_event(
+        self, event: threading.Event, timeout_ms: Optional[int]
+    ) -> bool:
+        wait_s = 5.0 if timeout_ms is None else timeout_ms / 1000.0
+        return bool(event.wait(wait_s))
+
+    def _make_unowned_close_result_locked(
+        self, *, duplicate: bool = False
+    ) -> Dict[str, object]:
+        thread = self._worker_thread
+        exited = not bool(thread is not None and thread.is_alive())
+        return {
+            "schema": RUNTIME_RESULT_SCHEMA,
+            "operation": "close",
+            "ok": True,
+            "closed": True,
+            "state": "closed",
+            "duplicate": duplicate,
+            "cleanup_ok": True,
+            "resources_owned": False,
+            "device_touched": False,
+            "device_error_code": None,
+            "device_transition": None,
+            "bridge_close": {},
+            "pending_rejected": self._terminal_pending_rejected["close"],
+            "worker_exited": exited,
+            "worker": {
+                "thread_name": WORKER_THREAD_NAME,
+                "single_owner": True,
+                "exited": exited,
+                "alive": not exited,
+            },
+        }
+
+    def _request_boot_terminal(
+        self,
+        operation: str,
+        timeout_ms: Optional[int],
+        *,
+        reason: Optional[str] = None,
+    ) -> Dict[str, object]:
+        with self._cond:
+            existing = self._boot_terminal_op
+            if existing is not None and existing != operation:
+                if existing == "close":
+                    raise VoiceRuntimeError(
+                        "runtime_closed",
+                        operation + "_after_close",
+                        operation=operation,
+                    )
+                raise VoiceRuntimeError(
+                    "runtime_control_in_progress",
+                    "boot_terminal_already_pending",
+                    operation=operation,
+                )
+            duplicate = existing == operation
+            self._boot_terminal_op = operation
+            self._boot_terminal_reason = reason
+            self._boot_cancel_requested = True
+            if self._boot_cancel_reason is None:
+                self._boot_cancel_reason = operation + "_during_start"
+            if operation == "close":
+                self._close_requested = True
+            counter_key = {
+                "close": "pending_rejected_close",
+                "stop": "pending_rejected_stop",
+                "revoke": "pending_rejected_revoke",
+            }[operation]
+            cleared = self._clear_queues_locked(
+                include_controls=True,
+                code="runtime_" + ("closed" if operation == "close" else operation + "ped"),
+                detail="pending_cleared_by_boot_" + operation,
+                counter_key=counter_key,
+                preserve_ops=frozenset(),
+                exclude_task=None,
+                return_count=True,
+            )
+            if operation in self._terminal_pending_rejected:
+                self._terminal_pending_rejected[operation] += int(cleared)
+            self._cond.notify_all()
+        if not self._wait_worker_event(self._worker_done, timeout_ms):
+            raise VoiceRuntimeError(
+                "runtime_timeout",
+                "external_start_call_still_running",
+                operation=operation,
+                dispatched=True,
+            )
+        self._join_worker(1.0)
+        with self._cond:
+            result = self._boot_terminal_results.get(operation)
+            if result is None:
+                if operation == "close":
+                    if self._owns_resources:
+                        owner_result: Optional[Dict[str, object]] = None
+                    else:
+                        owner_result = self._make_unowned_close_result_locked()
+                else:
+                    owner_result = None
+            else:
+                owner_result = copy.deepcopy(result)
+        if owner_result is None and operation == "close":
+            # Worker finished/failed without a boot close result while this
+            # instance still owns resources; no worker is alive now.
+            if self._owns_resources:
+                owner_result = self._close_without_worker(duplicate=duplicate)
+                return owner_result
+            with self._cond:
+                owner_result = self._make_unowned_close_result_locked(
+                    duplicate=duplicate
+                )
+                self._state = "closed"
+                self._enabled = False
+                self._close_result = copy.deepcopy(owner_result)
+                self._cached_diagnostics = self._compose_diagnostics_locked(
+                    None, None
+                )
+        if owner_result is None:
+            raise VoiceRuntimeError(
+                "runtime_failed",
+                "start_failed_before_" + operation,
+                operation=operation,
+            )
+        result = self._mark_worker_exit_result(owner_result)
+        if duplicate:
+            result["duplicate"] = True
+        with self._cond:
+            if operation == "close":
+                self._state = "closed"
+                self._enabled = False
+                self._close_result = copy.deepcopy(result)
+                if self._owns_resources:
+                    self._release_ownership()
+                if self._cached_diagnostics is None:
+                    self._cached_diagnostics = self._compose_diagnostics_locked(
+                        None, None
+                    )
+            elif operation == "stop":
+                self._stop_result = copy.deepcopy(result)
+            elif operation == "revoke":
+                self._revoke_result = copy.deepcopy(result)
+            self._update_shared_locked()
+            self._cond.notify_all()
+        return copy.deepcopy(result)
+
+    # ------------------------------------------------------------------ public lifecycle
+    def start(self, *, timeout_ms: Optional[int] = None) -> Dict[str, object]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        with self._cond:
+            self._check_reentrant_locked()
+            if self._state == "running":
+                raise VoiceRuntimeError(
+                    "runtime_already_started", "runtime_already_started"
+                )
+            if self._state == "starting":
+                raise VoiceRuntimeError(
+                    "runtime_starting", "runtime_starting"
+                )
+            if self._state == "closed":
+                raise VoiceRuntimeError("runtime_closed", "start_after_close")
+            if self._state in ("stopped", "revoked"):
+                raise VoiceRuntimeError(
+                    "runtime_stopped", "start_after_terminal_" + self._state
+                )
+            if self._state != "created":
+                raise VoiceRuntimeError(
+                    "runtime_not_ready", "start_not_allowed_" + self._state
+                )
+            boot_device_was_active = bool(
+                self._device.state == "running"
+                and self._device.token is not None
+            )
+            boot_bridge_was_active = bool(self._bridge.started)
+            self._claim_ownership()
+            self._state = "starting"
+            self._enabled = False
+            self._worker_exited = False
+            self._worker_exiting = False
+            self._worker_done.clear()
+            self._init_done.clear()
+            self._init_error = None
+            self._start_result = None
+            self._boot_cancel_requested = False
+            self._boot_cancel_reason = None
+            self._boot_terminal_op = None
+            self._boot_terminal_reason = None
+            self._boot_terminal_results = {}
+            self._start_cleanup_summary = {}
+            self._device_adopted = False
+            self._bridge_adopted = False
+            self._boot_device_was_active = boot_device_was_active
+            self._boot_bridge_was_active = boot_bridge_was_active
+            thread = threading.Thread(
+                target=self._worker_main,
+                name=WORKER_THREAD_NAME,
+                daemon=True,
+            )
+            self._worker_thread = thread
+            try:
+                thread.start()
+            except BaseException:
+                self._state = "failed"
+                self._worker_thread = None
+                self._release_ownership()
+                raise
+        if timeout_ms is None:
+            self._init_done.wait()
+            timed_out = False
+        else:
+            timed_out = not self._init_done.wait(timeout_ms / 1000.0)
+        if timed_out:
+            with self._cond:
+                if not self._init_done.is_set():
+                    self._boot_cancel_requested = True
+                    if self._boot_cancel_reason is None:
+                        self._boot_cancel_reason = "start_timeout"
+                    self._cond.notify_all()
+                    raise VoiceRuntimeError(
+                        "runtime_start_timeout",
+                        "startup_timed_out_cancelled",
+                        operation="start",
+                        dispatched=True,
+                    )
+        with self._cond:
+            error = self._init_error
+            result = self._start_result
+        if error is not None:
+            if not isinstance(error, VoiceRuntimeError):
+                self._join_worker(5.0)
+            else:
+                self._join_worker(5.0)
+            raise error
+        if result is None:
+            self._join_worker(5.0)
+            raise VoiceRuntimeError(
+                "runtime_start_failed",
+                "missing_start_result",
+                operation="start",
+            )
+        return copy.deepcopy(result)
+
+    def stop(self, *, timeout_ms: Optional[int] = None) -> Dict[str, object]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        duplicate = False
+        with self._cond:
+            self._check_reentrant_locked()
+            st = self._state
+            if st == "stopped" and self._stop_result is not None:
+                duplicate_result = copy.deepcopy(self._stop_result)
+                duplicate_result["duplicate"] = True
+                return duplicate_result
+            if st == "starting":
+                boot_op = "stop"
+            elif st == "stopping" and self._stop_task is not None:
+                task = self._stop_task
+                duplicate = True
+                boot_op = None
+            elif st in ("closed", "closing"):
+                raise VoiceRuntimeError("runtime_closed", "stop_after_close")
+            elif st in ("revoking", "revoked"):
+                raise VoiceRuntimeError("runtime_revoked", "stop_after_revoke")
+            elif st == "created":
+                raise VoiceRuntimeError("runtime_not_started", "stop")
+            elif st == "failed":
+                raise VoiceRuntimeError(
+                    "runtime_not_ready", "stop_not_allowed_failed"
+                )
+            elif st != "running":
+                raise VoiceRuntimeError("runtime_not_ready", "stop_" + st)
+            else:
+                self._state = "stopping"
+                cleared = self._clear_queues_locked(
+                    include_controls=True,
+                    code="runtime_stopped",
+                    detail="pending_cleared_by_stop",
+                    counter_key="pending_rejected_stop",
+                    preserve_ops=frozenset({"close"}),
+                    exclude_task=None,
+                    return_count=True,
+                )
+                self._terminal_pending_rejected["stop"] += int(cleared)
+                task = self._make_task_locked(
+                    "stop", (), {}, timeout_ms=None,
+                    priority_class="control", cancelable=False,
+                )
+                self._stop_task = task
+                self._enqueue_urgent_locked(task)
+                boot_op = None
+                self._cond.notify_all()
+        if boot_op == "stop":
+            return self._request_boot_terminal("stop", timeout_ms)
+        result = self._wait_task(task, timeout_ms)
+        self._join_worker(5.0)
+        result = self._mark_worker_exit_result(result)
+        if duplicate:
+            result = copy.deepcopy(result)
+            result["duplicate"] = True
+        with self._cond:
+            if self._stop_result is not None:
+                self._stop_result["worker_exited"] = result.get(
+                    "worker_exited"
+                )
+                if isinstance(self._stop_result.get("worker"), dict):
+                    self._stop_result["worker"]["exited"] = result.get(
+                        "worker_exited"
+                    )
+                    self._stop_result["worker"]["alive"] = not bool(
+                        result.get("worker_exited")
+                    )
+        return copy.deepcopy(result)
+
+    def revoke(
+        self, reason: str = "host_revoked", *, timeout_ms: Optional[int] = None
+    ) -> Dict[str, object]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        if not isinstance(reason, str) or not reason:
+            raise ValueError("reason must be a non-empty string")
+        duplicate = False
+        with self._cond:
+            self._check_reentrant_locked()
+            st = self._state
+            if st == "revoked" and self._revoke_result is not None:
+                duplicate_result = copy.deepcopy(self._revoke_result)
+                duplicate_result["duplicate"] = True
+                return duplicate_result
+            if st == "starting":
+                boot_op = "revoke"
+            elif st == "revoking" and self._revoke_task is not None:
+                task = self._revoke_task
+                duplicate = True
+                boot_op = None
+            elif st in ("closed", "closing"):
+                raise VoiceRuntimeError("runtime_closed", "revoke_after_close")
+            elif st == "created":
+                raise VoiceRuntimeError("runtime_not_started", "revoke")
+            elif st == "failed":
+                raise VoiceRuntimeError(
+                    "runtime_not_ready", "revoke_not_allowed_failed"
+                )
+            elif st in ("stopped",):
+                raise VoiceRuntimeError("runtime_stopped", "revoke_after_stop")
+            elif st not in ("running", "stopping"):
+                raise VoiceRuntimeError("runtime_not_ready", "revoke_" + st)
+            else:
+                boot_op = None
+                if st == "stopping" and self._stop_task is not None:
+                    if self._stop_task._status == "queued":
+                        self._remove_queued_task_locked(self._stop_task)
+                        self._fail_task_locked(
+                            self._stop_task,
+                            VoiceRuntimeError(
+                                "runtime_revoked",
+                                "stop_superseded_by_revoke",
+                                operation="stop",
+                                task_id=self._stop_task.task_id,
+                            ),
+                            status="rejected",
+                        )
+                        self._counters["pending_rejected_revoke"] += 1
+                        self._terminal_pending_rejected["revoke"] += 1
+                self._state = "revoking"
+                cleared = self._clear_queues_locked(
+                    include_controls=True,
+                    code="runtime_revoked",
+                    detail="pending_cleared_by_revoke",
+                    counter_key="pending_rejected_revoke",
+                    preserve_ops=frozenset({"close"}),
+                    exclude_task=self._stop_task
+                    if self._stop_task is not None
+                    and self._stop_task._status == "running"
+                    else None,
+                    return_count=True,
+                )
+                self._terminal_pending_rejected["revoke"] += int(cleared)
+                task = self._make_task_locked(
+                    "revoke",
+                    (),
+                    {"reason": reason},
+                    timeout_ms=None,
+                    priority_class="control",
+                    cancelable=False,
+                )
+                self._revoke_task = task
+                self._enqueue_urgent_locked(task)
+                self._cond.notify_all()
+        if boot_op == "revoke":
+            return self._request_boot_terminal(
+                "revoke", timeout_ms, reason=reason
+            )
+        result = self._wait_task(task, timeout_ms)
+        self._join_worker(5.0)
+        result = self._mark_worker_exit_result(result)
+        if duplicate:
+            result = copy.deepcopy(result)
+            result["duplicate"] = True
+        with self._cond:
+            if self._revoke_result is not None:
+                self._revoke_result["worker_exited"] = result.get(
+                    "worker_exited"
+                )
+                if isinstance(self._revoke_result.get("worker"), dict):
+                    self._revoke_result["worker"]["exited"] = result.get(
+                        "worker_exited"
+                    )
+                    self._revoke_result["worker"]["alive"] = not bool(
+                        result.get("worker_exited")
+                    )
+        return copy.deepcopy(result)
+
+    def close(self, *, timeout_ms: Optional[int] = None) -> Dict[str, object]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        duplicate = False
+        creator = False
+        boot_close = False
+        with self._cond:
+            self._check_reentrant_locked()
+            st = self._state
+            if st == "closed" and self._close_result is not None:
+                duplicate_result = copy.deepcopy(self._close_result)
+                duplicate_result["duplicate"] = True
+                return duplicate_result
+            if st == "starting" or (
+                self._boot_terminal_op == "close" and not self._worker_done.is_set()
+            ):
+                boot_close = True
+                task = None
+                queued_close = False
+            elif st == "closing" and self._close_task is not None:
+                task = self._close_task
+                duplicate = True
+                queued_close = True
+            else:
+                thread = self._worker_thread
+                worker_alive = bool(thread is not None and thread.is_alive())
+                can_queue = (
+                    st in ("running", "stopping", "stopped", "revoking", "revoked")
+                    and worker_alive
+                    and not self._worker_exiting
+                )
+                if can_queue:
+                    self._state = "closing"
+                    self._close_requested = True
+                    cleared = self._clear_queues_locked(
+                        include_controls=True,
+                        code="runtime_closed",
+                        detail="pending_cleared_by_close",
+                        counter_key="pending_rejected_close",
+                        preserve_ops=frozenset(),
+                        exclude_task=None,
+                        return_count=True,
+                    )
+                    self._terminal_pending_rejected["close"] += int(cleared)
+                    task = self._make_task_locked(
+                        "close", (), {}, timeout_ms=None,
+                        priority_class="control", cancelable=False,
+                    )
+                    self._close_task = task
+                    self._enqueue_urgent_locked(task)
+                    creator = True
+                    queued_close = True
+                    self._cond.notify_all()
+                elif not self._owns_resources:
+                    # Never acquired ownership / failed before taking over:
+                    # closing this instance must not touch another owner's
+                    # device or bridge.
+                    self._state = "closing"
+                    self._close_requested = True
+                    cleared = self._clear_queues_locked(
+                        include_controls=True,
+                        code="runtime_closed",
+                        detail="pending_cleared_by_close",
+                        counter_key="pending_rejected_close",
+                        preserve_ops=frozenset(),
+                        exclude_task=None,
+                        return_count=True,
+                    )
+                    self._terminal_pending_rejected["close"] += int(cleared)
+                    task = None
+                    queued_close = False
+                    creator = True
+                    self._cond.notify_all()
+                else:
+                    self._state = "closing"
+                    self._close_requested = True
+                    cleared = self._clear_queues_locked(
+                        include_controls=True,
+                        code="runtime_closed",
+                        detail="pending_cleared_by_close",
+                        counter_key="pending_rejected_close",
+                        preserve_ops=frozenset(),
+                        exclude_task=None,
+                        return_count=True,
+                    )
+                    self._terminal_pending_rejected["close"] += int(cleared)
+                    task = None
+                    queued_close = False
+                    creator = True
+                    self._cond.notify_all()
+        if boot_close:
+            return self._request_boot_terminal("close", timeout_ms)
+        if queued_close:
+            if task is None:
+                raise VoiceRuntimeError(
+                    "runtime_failed", "close_task_missing", operation="close"
+                )
+            result = self._wait_task(task, timeout_ms)
+            self._join_worker(5.0)
+            result = self._mark_worker_exit_result(result)
+            if duplicate or not creator:
+                result = copy.deepcopy(result)
+                result["duplicate"] = True
+            with self._cond:
+                if self._close_result is not None:
+                    self._close_result["worker_exited"] = result.get(
+                        "worker_exited"
+                    )
+                    if isinstance(self._close_result.get("worker"), dict):
+                        self._close_result["worker"]["exited"] = result.get(
+                            "worker_exited"
+                        )
+                        self._close_result["worker"]["alive"] = not bool(
+                            result.get("worker_exited")
+                        )
+                self._release_ownership()
+            return copy.deepcopy(result)
+        # Caller-side final cleanup path (no active worker).
+        self._join_worker(5.0)
+        if not self._owns_resources:
+            with self._cond:
+                result = self._make_unowned_close_result_locked(
+                    duplicate=duplicate
+                )
+                self._state = "closed"
+                self._enabled = False
+                self._owns_resources = False
+                self._close_result = copy.deepcopy(result)
+                self._cached_diagnostics = self._compose_diagnostics_locked(
+                    None, None
+                )
+                self._update_shared_locked()
+                self._cond.notify_all()
+            return copy.deepcopy(result)
+        return self._close_without_worker(duplicate=duplicate)
+
+    def _join_worker(self, timeout_s: float) -> None:
+        with self._cond:
+            thread = self._worker_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=timeout_s)
+
+    def _mark_worker_exit_result(
+        self, result: Dict[str, object]
+    ) -> Dict[str, object]:
+        copy_result = copy.deepcopy(result)
+        with self._cond:
+            thread = self._worker_thread
+            exited = not bool(thread is not None and thread.is_alive())
+        copy_result["worker_exited"] = exited
+        worker_info = copy_result.get("worker")
+        if isinstance(worker_info, dict):
+            worker_info["exited"] = exited
+            worker_info["alive"] = not exited
+        return copy_result
+
+    def _close_without_worker(self, *, duplicate: bool) -> Dict[str, object]:
+        device_error_code: Optional[str] = None
+        device_transition: Optional[Dict[str, object]] = None
+        bridge_close: Dict[str, object] = self._bridge_close_summary()
+        device_cleanup_ok = True
+        transition: Optional[Dict[str, object]] = None
+        try:
+            transition = self._device.close()
+        except DeviceVoiceError as exc:
+            device_error_code = exc.code
+            transition = exc.transition
+            if transition is None:
+                device_transition = None
+                device_cleanup_ok = exc.code != "cleanup_failed"
+            else:
+                device_cleanup_ok = bool(
+                    transition.get("cleanup_ok", True)
+                )
+        except BaseException as exc:
+            device_error_code = _safe_error_code(exc)
+            device_cleanup_ok = False
+        sanitized = _sanitize_transition(transition)
+        if isinstance(sanitized, Mapping):
+            device_transition = dict(sanitized)
+        bridge_cleanup_ok = bool(
+            bridge_close.get(
+                "cleanup_ok", not bool(bridge_close.get("cleanup_errors"))
+            )
+        )
+        cleanup_ok = (
+            device_cleanup_ok
+            and bridge_cleanup_ok
+            and device_error_code != "cleanup_failed"
+        )
+        with self._cond:
+            thread = self._worker_thread
+            worker_alive = bool(thread is not None and thread.is_alive())
+            result: Dict[str, object] = {
+                "schema": RUNTIME_RESULT_SCHEMA,
+                "operation": "close",
+                "ok": True,
+                "closed": True,
+                "state": "closed",
+                "duplicate": False,
+                "resources_owned": True,
+                "device_touched": True,
+                "device_adopted": self._device_adopted,
+                "bridge_adopted": self._bridge_adopted,
+                "cleanup_ok": cleanup_ok,
+                "device_error_code": device_error_code,
+                "device_transition": device_transition,
+                "bridge_close": copy.deepcopy(bridge_close),
+                "pending_rejected": self._terminal_pending_rejected["close"],
+                "worker": {
+                    "thread_name": WORKER_THREAD_NAME,
+                    "single_owner": True,
+                    "exited": not worker_alive,
+                    "alive": worker_alive,
+                },
+                "worker_exited": not worker_alive,
+            }
+            self._state = "closed"
+            self._enabled = False
+            self._worker_exited = not worker_alive
+            self._counters["closes"] += 1
+            if not cleanup_ok:
+                self._record_error_locked("close_cleanup_failed")
+            self._update_shared_locked()
+            self._close_result = copy.deepcopy(result)
+            self._cached_diagnostics = self._build_full_diagnostics_now()
+            self._release_ownership()
+            self._cond.notify_all()
+        if duplicate:
+            result["duplicate"] = True
+            self._close_result["duplicate"] = True
+        return copy.deepcopy(result)
+
+    # ------------------------------------------------------------------ public submission / sync API
+    def submit(
+        self,
+        operation: str,
+        /,
+        *args: object,
+        timeout_ms: Optional[int] = None,
+        **kwargs: object,
+    ) -> RuntimeTask:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        with self._cond:
+            self._check_reentrant_locked()
+            if not isinstance(operation, str) or operation not in _ALL_OPS:
+                self._counters["rejected_unknown_operation"] += 1
+                raise VoiceRuntimeError(
+                    "runtime_unknown_operation",
+                    "unknown_operation",
+                    operation=str(operation)[:64],
+                )
+            if operation in _CONTROL_OPS:
+                raise VoiceRuntimeError(
+                    "runtime_control_method_required",
+                    "use dedicated lifecycle method",
+                    operation=operation,
+                )
+            if self._state != "running":
+                raise self._lifecycle_rejection_locked(operation)
+            if self._bridge_failed and operation not in _CONTROL_OPS:
+                self._counters["rejected_native_failed"] += 1
+                raise VoiceRuntimeError(
+                    self._native_failure_code or "event_reliability_lost",
+                    "explicit_recovery_required",
+                    operation=operation,
+                )
+            is_event = operation in _EVENT_OPS
+            queued = len(self._event_queue) + len(self._normal_queue)
+            if queued >= self._max_pending_commands:
+                self._counters["rejected_queue_full"] += 1
+                self._counters["queue_full_backpressure"] += 1
+                raise VoiceRuntimeError(
+                    "runtime_queue_full",
+                    "bounded_command_queue_full",
+                    operation=operation,
+                )
+            bound_kwargs = dict(kwargs)
+            bound_args = tuple(args)
+            if operation in _TOKEN_OPS and "token" not in bound_kwargs:
+                bound_kwargs["token"] = self._current_token
+            if operation in ("interrupt_playback", "cancel_playback"):
+                supplied = bound_kwargs.get("handle", None)
+                if supplied is None:
+                    if self._current_handle is None:
+                        bound_kwargs["handle"] = None
+                        bound_kwargs["_v15_no_handle_target"] = True
+                    else:
+                        bound_kwargs["handle"] = self._current_handle
+            elif operation in _HANDLE_OPS and "handle" not in bound_kwargs:
+                bound_kwargs["handle"] = self._current_handle
+            if (
+                operation in _REQUIRED_HANDLE_OPS
+                and bound_kwargs.get("handle") is None
+            ):
+                raise VoiceRuntimeError(
+                    "runtime_no_active_handle",
+                    "no_current_playback_handle",
+                    operation=operation,
+                )
+            if operation == "push_input":
+                pcm = bound_args[0] if bound_args else None
+                if isinstance(pcm, bytes):
+                    frozen_pcm: object = pcm
+                elif isinstance(pcm, (bytearray, memoryview)):
+                    try:
+                        frozen_pcm = bytes(pcm)
+                    except (BufferError, TypeError, ValueError):
+                        raise VoiceRuntimeError(
+                            "invalid_audio_payload",
+                            "pcm_snapshot_failed",
+                            operation=operation,
+                        ) from None
+                else:
+                    raise VoiceRuntimeError(
+                        "invalid_audio_payload",
+                        "pcm_must_be_bytes_like",
+                        operation=operation,
+                    )
+                if not bound_args:
+                    raise VoiceRuntimeError(
+                        "invalid_audio_payload",
+                        "pcm_argument_missing",
+                        operation=operation,
+                    )
+                bound_args = (frozen_pcm,) + bound_args[1:]
+            if operation == "native_event":
+                if not bound_args:
+                    raise VoiceRuntimeError(
+                        "invalid_native_event_argument",
+                        "raw_argument_missing",
+                        operation=operation,
+                    )
+                raw = bound_args[0]
+                if not isinstance(raw, Mapping):
+                    raise VoiceRuntimeError(
+                        "invalid_native_event_argument",
+                        "raw_event_must_be_object",
+                        operation=operation,
+                    )
+                bound_args = (
+                    _freeze_native_raw(raw),
+                ) + bound_args[1:]
+            task = self._make_task_locked(
+                operation,
+                bound_args,
+                bound_kwargs,
+                timeout_ms=timeout_ms,
+                priority_class="event" if is_event else "normal",
+                cancelable=True,
+            )
+            if is_event:
+                self._event_queue.append(task)
+            else:
+                self._normal_queue.append(task)
+            depth = len(self._event_queue) + len(self._normal_queue)
+            if depth > self._queue_peak:
+                self._queue_peak = depth
+            self._counters["submitted"] += 1
+            self._cond.notify_all()
+            return task
+
+    def _sync_submit(
+        self,
+        operation: str,
+        /,
+        *args: object,
+        timeout_ms: Optional[int] = None,
+        **kwargs: object,
+    ) -> object:
+        task = self.submit(
+            operation, *args, timeout_ms=timeout_ms, **kwargs
+        )
+        return self._wait_task(task, timeout_ms)
+
+    def push_input(
+        self, pcm: object, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> int:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self._sync_submit(
+            "push_input", pcm, timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_push_input(
+        self, pcm: object, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self.submit(
+            "push_input", pcm, timeout_ms=timeout_ms, **kw
+        )
+
+    def advance_output(
+        self,
+        ms: int,
+        *,
+        token: Optional[DeviceToken] = None,
+        device_clock_ms: Optional[int] = None,
+        clock_ms: Optional[int] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> List[object]:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        if device_clock_ms is not None:
+            kw["device_clock_ms"] = device_clock_ms
+        if clock_ms is not None:
+            kw["clock_ms"] = clock_ms
+        return self._sync_submit(
+            "advance_output", ms, timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_advance_output(
+        self,
+        ms: int,
+        *,
+        token: Optional[DeviceToken] = None,
+        device_clock_ms: Optional[int] = None,
+        clock_ms: Optional[int] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        if device_clock_ms is not None:
+            kw["device_clock_ms"] = device_clock_ms
+        if clock_ms is not None:
+            kw["clock_ms"] = clock_ms
+        return self.submit(
+            "advance_output", ms, timeout_ms=timeout_ms, **kw
+        )
+
+    def finish_input(
+        self, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> List[object]:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self._sync_submit(
+            "finish_input", timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_finish_input(
+        self, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self.submit("finish_input", timeout_ms=timeout_ms, **kw)
+
+    def drain_events(
+        self, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> List[object]:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self._sync_submit(
+            "drain_events", timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_drain_events(
+        self, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self.submit("drain_events", timeout_ms=timeout_ms, **kw)
+
+    def cancel_input(
+        self, *, token: Optional[DeviceToken] = None,
+        reason: str = "runtime_cancel_input",
+        timeout_ms: Optional[int] = None,
+    ) -> int:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self._sync_submit(
+            "cancel_input", reason, timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_cancel_input(
+        self, *, token: Optional[DeviceToken] = None,
+        reason: str = "runtime_cancel_input",
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self.submit(
+            "cancel_input", reason, timeout_ms=timeout_ms, **kw
+        )
+
+    def begin_input_turn(
+        self, turn_id: str, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> List[object]:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self._sync_submit(
+            "begin_input_turn", turn_id, timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_begin_input_turn(
+        self, turn_id: str, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self.submit(
+            "begin_input_turn", turn_id, timeout_ms=timeout_ms, **kw
+        )
+
+    def set_voice_enabled(
+        self, enabled: bool, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> None:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        self._sync_submit(
+            "set_voice_enabled", enabled, timeout_ms=timeout_ms, **kw
+        )
+
+    def submit_set_voice_enabled(
+        self, enabled: bool, *, token: Optional[DeviceToken] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        return self.submit(
+            "set_voice_enabled", enabled, timeout_ms=timeout_ms, **kw
+        )
+
+    def start_text_turn(
+        self,
+        turn_id: Optional[str] = None,
+        *,
+        token: Optional[DeviceToken] = None,
+        arm_barge_in: bool = False,
+        timeout_ms: Optional[int] = None,
+    ) -> DevicePlaybackHandle:
+        kw: Dict[str, object] = {"arm_barge_in": arm_barge_in}
+        if token is not None:
+            kw["token"] = token
+        return self._sync_submit(
+            "start_text_turn", turn_id, timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_start_text_turn(
+        self,
+        turn_id: Optional[str] = None,
+        *,
+        token: Optional[DeviceToken] = None,
+        arm_barge_in: bool = False,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {"arm_barge_in": arm_barge_in}
+        if token is not None:
+            kw["token"] = token
+        return self.submit(
+            "start_text_turn", turn_id, timeout_ms=timeout_ms, **kw
+        )
+
+    def append_text_segment(
+        self,
+        text: str,
+        segment_id: Optional[str] = None,
+        *,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> object:
+        kw: Dict[str, object] = {}
+        if handle is not None:
+            kw["handle"] = handle
+        return self._sync_submit(
+            "append_text_segment",
+            text,
+            segment_id,
+            timeout_ms=timeout_ms,
+            **kw,
+        )
+
+    def submit_append_text_segment(
+        self,
+        text: str,
+        segment_id: Optional[str] = None,
+        *,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if handle is not None:
+            kw["handle"] = handle
+        return self.submit(
+            "append_text_segment",
+            text,
+            segment_id,
+            timeout_ms=timeout_ms,
+            **kw,
+        )
+
+    def end_text_input(
+        self,
+        *,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> bool:
+        kw: Dict[str, object] = {}
+        if handle is not None:
+            kw["handle"] = handle
+        return self._sync_submit(
+            "end_text_input", timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_end_text_input(
+        self,
+        *,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if handle is not None:
+            kw["handle"] = handle
+        return self.submit("end_text_input", timeout_ms=timeout_ms, **kw)
+
+    def interrupt_playback(
+        self,
+        reason: str = "runtime_interrupt",
+        *,
+        token: Optional[DeviceToken] = None,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> bool:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        if handle is not None:
+            kw["handle"] = handle
+        return self._sync_submit(
+            "interrupt_playback", reason, timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_interrupt_playback(
+        self,
+        reason: str = "runtime_interrupt",
+        *,
+        token: Optional[DeviceToken] = None,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        if handle is not None:
+            kw["handle"] = handle
+        return self.submit(
+            "interrupt_playback", reason, timeout_ms=timeout_ms, **kw
+        )
+
+    def cancel_playback(
+        self,
+        reason: str = "runtime_cancel",
+        *,
+        token: Optional[DeviceToken] = None,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> bool:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        if handle is not None:
+            kw["handle"] = handle
+        return self._sync_submit(
+            "cancel_playback", reason, timeout_ms=timeout_ms, **kw
+        )  # type: ignore[return-value]
+
+    def submit_cancel_playback(
+        self,
+        reason: str = "runtime_cancel",
+        *,
+        token: Optional[DeviceToken] = None,
+        handle: Optional[DevicePlaybackHandle] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        kw: Dict[str, object] = {}
+        if token is not None:
+            kw["token"] = token
+        if handle is not None:
+            kw["handle"] = handle
+        return self.submit(
+            "cancel_playback", reason, timeout_ms=timeout_ms, **kw
+        )
+
+    def native_event(
+        self,
+        raw: Mapping[str, object],
+        *,
+        timeout_ms: Optional[int] = None,
+    ) -> List[Dict[str, object]]:
+        return self._sync_submit(
+            "native_event", raw, timeout_ms=timeout_ms
+        )  # type: ignore[return-value]
+
+    def submit_native_event(
+        self,
+        raw: Mapping[str, object],
+        *,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        return self.submit("native_event", raw, timeout_ms=timeout_ms)
+
+    def _aux_control_in_progress_locked(self, operation: str) -> bool:
+        if (
+            self._in_flight_task is not None
+            and self._in_flight_task.operation == operation
+        ):
+            return True
+        return any(
+            task.operation == operation for task in self._aux_queue
+        )
+
+    def submit_recover(
+        self,
+        *,
+        route_id: Optional[str] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> RuntimeTask:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        with self._cond:
+            self._check_reentrant_locked()
+            if self._state != "running":
+                raise self._lifecycle_rejection_locked("recover")
+            if self._aux_control_in_progress_locked("recover"):
+                self._counters["control_in_progress_rejected"] += 1
+                raise VoiceRuntimeError(
+                    "runtime_control_in_progress",
+                    "recover_already_pending",
+                    operation="recover",
+                )
+            if len(self._aux_queue) >= self._max_control_pending:
+                self._counters["control_queue_rejected"] += 1
+                raise VoiceRuntimeError(
+                    "runtime_control_queue_full",
+                    "bounded_control_queue_full",
+                    operation="recover",
+                )
+            task = self._make_task_locked(
+                "recover",
+                (),
+                {"route_id": route_id},
+                timeout_ms=timeout_ms,
+                priority_class="control",
+                cancelable=False,
+            )
+            self._enqueue_aux_locked(task)
+            self._cond.notify_all()
+            return task
+
+    def recover(
+        self,
+        *,
+        route_id: Optional[str] = None,
+        timeout_ms: Optional[int] = None,
+    ) -> Dict[str, object]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        task = self.submit_recover(
+            route_id=route_id, timeout_ms=timeout_ms
+        )
+        return self._wait_task(task, timeout_ms)  # type: ignore[return-value]
+
+    def submit_resubscribe_native(
+        self, *, timeout_ms: Optional[int] = None
+    ) -> RuntimeTask:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        with self._cond:
+            self._check_reentrant_locked()
+            if self._state != "running":
+                raise self._lifecycle_rejection_locked(
+                    "resubscribe_native"
+                )
+            if self._aux_control_in_progress_locked("resubscribe_native"):
+                self._counters["control_in_progress_rejected"] += 1
+                raise VoiceRuntimeError(
+                    "runtime_control_in_progress",
+                    "resubscribe_native_already_pending",
+                    operation="resubscribe_native",
+                )
+            if len(self._aux_queue) >= self._max_control_pending:
+                self._counters["control_queue_rejected"] += 1
+                raise VoiceRuntimeError(
+                    "runtime_control_queue_full",
+                    "bounded_control_queue_full",
+                    operation="resubscribe_native",
+                )
+            task = self._make_task_locked(
+                "resubscribe_native",
+                (),
+                {},
+                timeout_ms=timeout_ms,
+                priority_class="control",
+                cancelable=False,
+            )
+            self._enqueue_aux_locked(task)
+            self._cond.notify_all()
+            return task
+
+    def resubscribe_native(
+        self, *, timeout_ms: Optional[int] = None
+    ) -> Dict[str, object]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        task = self.submit_resubscribe_native(timeout_ms=timeout_ms)
+        return self._wait_task(task, timeout_ms)  # type: ignore[return-value]
+
+    def wait_until_idle(self, *, timeout_ms: Optional[int] = None) -> bool:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        if threading.current_thread() is self._worker_thread:
+            raise VoiceRuntimeError(
+                "runtime_reentrant", "wait_until_idle_from_worker"
+            )
+        deadline = (
+            None
+            if timeout_ms is None
+            else time.monotonic() + timeout_ms / 1000.0
+        )
+        with self._cond:
+            while True:
+                if (
+                    self._in_flight_task is None
+                    and not self._urgent_queue
+                    and not self._aux_queue
+                    and not self._event_queue
+                    and not self._normal_queue
+                ):
+                    return True
+                if deadline is None:
+                    self._cond.wait(0.05)
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._cond.wait(min(remaining, 0.05))
+
+    def diagnostics(
+        self, *, timeout_ms: Optional[int] = None
+    ) -> Dict[str, object]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        if threading.current_thread() is self._worker_thread:
+            with self._cond:
+                cached = self._cached_diagnostics
+                if cached is not None:
+                    return copy.deepcopy(cached)
+                return self._compose_diagnostics_locked(None, None)
+        queued_task: Optional[RuntimeTask] = None
+        with self._cond:
+            self._check_reentrant_locked()
+            st = self._state
+            thread = self._worker_thread
+            worker_alive = bool(thread is not None and thread.is_alive())
+            if st == "created":
+                pass
+            elif st == "running":
+                self._counters["diagnostics_requests"] += 1
+                for existing in self._aux_queue:
+                    if existing.operation == "diagnostics":
+                        self._counters["diagnostics_coalesced"] += 1
+                        self._counters["control_coalesced"] += 1
+                        queued_task = existing
+                        self._cond.notify_all()
+                        break
+                if queued_task is None:
+                    if len(self._aux_queue) >= self._max_control_pending:
+                        self._counters["control_queue_rejected"] += 1
+                        raise VoiceRuntimeError(
+                            "runtime_control_queue_full",
+                            "bounded_control_queue_full",
+                            operation="diagnostics",
+                        )
+                    task = self._make_task_locked(
+                        "diagnostics",
+                        (),
+                        {},
+                        timeout_ms=timeout_ms,
+                        priority_class="control",
+                        cancelable=False,
+                    )
+                    self._enqueue_aux_locked(task)
+                    self._cond.notify_all()
+                    queued_task = task
+            elif (
+                st in ("closed", "stopped", "revoked", "failed")
+                or not worker_alive
+                or self._worker_exiting
+            ):
+                if self._cached_diagnostics is not None:
+                    return copy.deepcopy(self._cached_diagnostics)
+                if not worker_alive and self._owns_resources:
+                    return self._build_full_diagnostics_now()
+                return self._compose_diagnostics_locked(None, None)
+            else:
+                cached = self._cached_diagnostics
+                if cached is not None:
+                    return copy.deepcopy(cached)
+                return self._compose_diagnostics_locked(None, None)
+        if st == "created":
+            if self._owns_resources and not self._worker_exiting:
+                return self._build_full_diagnostics_now()
+            return self._compose_diagnostics_locked(None, None)
+        if queued_task is None:
+            return self._compose_diagnostics_locked(None, None)
+        result = self._wait_task(queued_task, timeout_ms)
+        return result  # type: ignore[return-value]
+
+    # ------------------------------------------------------------------ task queue helpers
+    def _make_task_locked(
+        self,
+        operation: str,
+        args: Tuple[object, ...],
+        kwargs: Dict[str, object],
+        *,
+        timeout_ms: Optional[int],
+        priority_class: str,
+        cancelable: bool,
+    ) -> RuntimeTask:
+        task_id = self._next_task_id
+        self._next_task_id += 1
+        return RuntimeTask(
+            self,
+            task_id,
+            operation,
+            args,
+            kwargs,
+            timeout_ms=timeout_ms,
+            priority_class=priority_class,
+            cancelable=cancelable,
+        )
+
+    def _update_control_peak_locked(self) -> None:
+        depth = len(self._urgent_queue) + len(self._aux_queue)
+        if depth > self._control_peak:
+            self._control_peak = depth
+            self._counters["control_peak"] = depth
+
+    def _enqueue_urgent_locked(self, task: RuntimeTask) -> None:
+        priority = _CONTROL_PRIORITY.get(task.operation, 99)
+        index = 0
+        while index < len(self._urgent_queue):
+            existing = self._urgent_queue[index]
+            existing_key = (
+                _CONTROL_PRIORITY.get(existing.operation, 99),
+                existing.task_id,
+            )
+            if (priority, task.task_id) < existing_key:
+                break
+            index += 1
+        self._urgent_queue.insert(index, task)
+        self._counters["submitted"] += 1
+        self._update_control_peak_locked()
+
+    def _enqueue_aux_locked(self, task: RuntimeTask) -> None:
+        self._aux_queue.append(task)
+        self._counters["submitted"] += 1
+        self._update_control_peak_locked()
+
+    def _remove_queued_task_locked(self, task: RuntimeTask) -> bool:
+        for queue in (self._normal_queue, self._event_queue):
+            try:
+                queue.remove(task)
+                return True
+            except ValueError:
+                pass
+        for index, existing in enumerate(self._urgent_queue):
+            if existing is task:
+                del self._urgent_queue[index]
+                return True
+        try:
+            self._aux_queue.remove(task)
+            return True
+        except ValueError:
+            pass
+        return False
+
+    def _fail_task_locked(
+        self,
+        task: RuntimeTask,
+        error: BaseException,
+        *,
+        status: str,
+    ) -> None:
+        task._args = ()
+        task._kwargs = {}
+        task._status = status
+        task._error = error
+        task._finished_at = time.monotonic()
+        task._done_event.set()
+        self._record_task_summary_locked(task)
+        self._record_error_locked(_safe_error_code(error))
+
+    def _clear_queues_locked(
+        self,
+        *,
+        include_controls: bool,
+        code: str,
+        detail: str,
+        counter_key: str,
+        preserve_ops: frozenset[str],
+        exclude_task: Optional[RuntimeTask],
+        return_count: bool = False,
+    ) -> object:
+        removed: List[RuntimeTask] = []
+        for queue in (self._normal_queue, self._event_queue):
+            while queue:
+                removed.append(queue.popleft())
+        if include_controls:
+            kept_urgent: List[RuntimeTask] = []
+            for task in self._urgent_queue:
+                if task is exclude_task or task.operation in preserve_ops:
+                    kept_urgent.append(task)
+                else:
+                    removed.append(task)
+            self._urgent_queue = kept_urgent
+            kept_aux: Deque[RuntimeTask] = deque()
+            for task in self._aux_queue:
+                if task is exclude_task or task.operation in preserve_ops:
+                    kept_aux.append(task)
+                else:
+                    removed.append(task)
+            self._aux_queue = kept_aux
+        now = time.monotonic()
+        for task in removed:
+            if task._status != "queued":
+                continue
+            task._args = ()
+            task._kwargs = {}
+            task._status = "rejected"
+            task._dispatched = False
+            task._error = VoiceRuntimeError(
+                code,
+                detail,
+                operation=task.operation,
+                task_id=task.task_id,
+            )
+            task._finished_at = now
+            task._done_event.set()
+            self._record_task_summary_locked(task)
+        count = len(removed)
+        if count:
+            self._counters[counter_key] = (
+                self._counters.get(counter_key, 0) + count
+            )
+            self._record_error_locked(code)
+        return count if return_count else None
+
+    def _cancel_task(self, task: RuntimeTask) -> bool:
+        with self._cond:
+            if task._status != "queued" or not task._cancelable:
+                return False
+            if not self._remove_queued_task_locked(task):
+                return False
+            task._args = ()
+            task._kwargs = {}
+            task._status = "cancelled"
+            task._error = VoiceRuntimeError(
+                "runtime_cancelled",
+                "cancelled_before_dispatch",
+                operation=task.operation,
+                task_id=task.task_id,
+            )
+            task._finished_at = time.monotonic()
+            task._done_event.set()
+            self._counters["cancelled"] += 1
+            self._counters["task_cancellations"] += 1
+            self._record_task_summary_locked(task)
+            self._cond.notify_all()
+            return True
+
+    def _expire_task_locked(self, task: RuntimeTask) -> VoiceRuntimeError:
+        error = VoiceRuntimeError(
+            "runtime_timeout",
+            "timed_out_before_dispatch",
+            operation=task.operation,
+            task_id=task.task_id,
+            dispatched=False,
+        )
+        task._args = ()
+        task._kwargs = {}
+        task._status = "timed_out"
+        task._error = error
+        task._finished_at = time.monotonic()
+        task._done_event.set()
+        self._counters["timed_out_queued"] += 1
+        self._counters["task_timeouts"] += 1
+        self._record_task_summary_locked(task)
+        return error
+
+    def _wait_task(
+        self, task: RuntimeTask, timeout_ms: Optional[int]
+    ) -> object:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        if (
+            threading.current_thread() is self._worker_thread
+            and not task._done_event.is_set()
+        ):
+            with self._cond:
+                self._check_reentrant_locked()
+            raise VoiceRuntimeError(
+                "runtime_reentrant",
+                "result_wait_from_worker",
+                operation=task.operation,
+                task_id=task.task_id,
+            )
+        if timeout_ms is None:
+            task._done_event.wait()
+        else:
+            deadline = time.monotonic() + timeout_ms / 1000.0
+            while not task._done_event.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                task._done_event.wait(remaining)
+            if not task._done_event.is_set():
+                with self._cond:
+                    if task._done_event.is_set():
+                        pass
+                    elif task._status == "queued" and task._cancelable:
+                        if self._remove_queued_task_locked(task):
+                            error = self._expire_task_locked(task)
+                            self._cond.notify_all()
+                            raise error
+                    if not task._done_event.is_set():
+                        raise VoiceRuntimeError(
+                            "runtime_timeout",
+                            (
+                                "dispatched_operation_not_cancelled"
+                                if task._dispatched
+                                else "queued_control_not_cancelled"
+                            ),
+                            operation=task.operation,
+                            task_id=task.task_id,
+                            dispatched=task._dispatched,
+                        )
+        with self._cond:
+            error = task._error
+            result = task._result
+            status = task._status
+        if error is not None:
+            raise error
+        if status == "failed":
+            raise VoiceRuntimeError(
+                "runtime_failed",
+                "task_failed_without_error",
+                operation=task.operation,
+                task_id=task.task_id,
+                dispatched=True,
+            )
+        return result
+
+    def _pop_next_task_locked(self) -> Optional[RuntimeTask]:
+        while True:
+            while self._urgent_queue:
+                task = self._urgent_queue.pop(0)
+                if self._prepare_task_locked(task):
+                    self._counters["urgent_processed"] += 1
+                    return task
+            event_pending = bool(self._event_queue)
+            aux_pending = bool(self._aux_queue)
+            normal_pending = bool(self._normal_queue)
+            if not event_pending and not aux_pending and not normal_pending:
+                return None
+            lane: Optional[str] = None
+            if event_pending and (
+                not (aux_pending or normal_pending)
+                or self._event_streak < self._event_burst_limit
+            ):
+                task = self._event_queue.popleft()
+                lane = "event"
+                if aux_pending or normal_pending:
+                    self._event_streak += 1
+                else:
+                    self._event_streak = 0
+            else:
+                if aux_pending and normal_pending:
+                    pick_aux = self._yield_last != "aux"
+                elif aux_pending:
+                    pick_aux = True
+                else:
+                    pick_aux = False
+                if pick_aux:
+                    task = self._aux_queue.popleft()
+                    lane = "aux"
+                    self._yield_last = "aux"
+                elif normal_pending:
+                    task = self._normal_queue.popleft()
+                    lane = "normal"
+                    self._yield_last = "normal"
+                else:
+                    task = self._event_queue.popleft()
+                    lane = "event"
+                self._event_streak = 0
+            if self._prepare_task_locked(task):
+                if lane == "aux":
+                    self._counters["aux_processed"] += 1
+                return task
+
+    def _prepare_task_locked(self, task: RuntimeTask) -> bool:
+        now = time.monotonic()
+        if task._status != "queued":
+            self._counters["skipped_cancelled"] += 1
+            return False
+        if (
+            task._cancelable
+            and task._deadline is not None
+            and now >= task._deadline
+        ):
+            error = VoiceRuntimeError(
+                "runtime_timeout",
+                "expired_before_dispatch",
+                operation=task.operation,
+                task_id=task.task_id,
+                dispatched=False,
+            )
+            task._args = ()
+            task._kwargs = {}
+            task._status = "timed_out"
+            task._error = error
+            task._finished_at = now
+            task._done_event.set()
+            self._counters["timed_out_queued"] += 1
+            self._counters["skipped_expired"] += 1
+            self._counters["task_timeouts"] += 1
+            self._record_task_summary_locked(task)
+            self._record_error_locked("runtime_timeout")
+            return False
+        task._status = "running"
+        task._dispatched = True
+        task._started_at = now
+        self._in_flight_task = task
+        self._counters["dispatched"] += 1
+        return True
+
+    def _complete_task_locked(
+        self,
+        task: RuntimeTask,
+        *,
+        result: object = None,
+        error: Optional[BaseException] = None,
+    ) -> None:
+        task._args = ()
+        task._kwargs = {}
+        task._finished_at = time.monotonic()
+        if error is None:
+            task._status = "completed"
+            task._result = result
+            task._error = None
+            self._counters["completed"] += 1
+        else:
+            task._status = "failed"
+            task._error = error
+            self._counters["failed"] += 1
+            self._record_error_locked(_safe_error_code(error))
+        if task.operation in _CONTROL_OPS:
+            self._counters["controls_processed"] += 1
+        elif task.operation in _EVENT_OPS:
+            self._counters["events_processed"] += 1
+        else:
+            self._counters["normal_processed"] += 1
+        if task.operation == "native_event" and error is None:
+            if isinstance(result, list):
+                self._counters["native_events_applied"] += len(result)
+        task._done_event.set()
+        self._record_task_summary_locked(task)
+        if self._in_flight_task is task:
+            self._in_flight_task = None
+        self._update_shared_locked()
+        self._cond.notify_all()
+
+    def _handle_bridge_failure(self, exc: BaseException) -> None:
+        code = _safe_error_code(exc)
+        with self._cond:
+            self._bridge_failed = True
+            self._native_failure_code = code
+            self._counters["bridge_failures"] += 1
+            self._record_error_locked(code)
+            self._update_shared_locked()
+            self._clear_queues_locked(
+                include_controls=False,
+                code=code,
+                detail="native_failure_pending_cleared",
+                counter_key="native_failures_pending_cleared",
+                preserve_ops=frozenset(),
+                exclude_task=None,
+            )
+            self._cond.notify_all()
+
+    # ------------------------------------------------------------------ worker lifecycle
+    def _worker_main(self) -> None:
+        initialized = False
+        try:
+            initialized = self._worker_init()
+            if initialized:
+                self._worker_loop()
+        except BaseException as exc:
+            try:
+                self._worker_crash(exc)
+            except BaseException:
+                pass
+        finally:
+            try:
+                self._worker_finalize(initialized=initialized)
+            except BaseException:
+                with self._cond:
+                    self._state = "failed"
+                    self._worker_exited = True
+                    self._worker_exiting = True
+                    self._enabled = False
+                    self._worker_done.set()
+                    self._init_done.set()
+                    self._cond.notify_all()
+
+    def _boot_cleanup(self) -> Dict[str, object]:
+        device = self._device
+        cleanup_errors: List[str] = []
+        with self._cond:
+            op = self._boot_terminal_op
+            reason = self._boot_terminal_reason
+            device_adopted = (
+                self._device_adopted or self._boot_device_was_active
+            )
+            bridge_was_active = (
+                self._bridge_adopted or self._boot_bridge_was_active
+            )
+        device_transition: Optional[Dict[str, object]] = None
+        device_error_code: Optional[str] = None
+        device_cleanup_ok = True
+        try:
+            if device is not None:
+                if op == "close":
+                    if device.state != "closed" or not device.closed:
+                        try:
+                            device_transition = _sanitize_transition(
+                                device.close()
+                            )  # type: ignore[assignment]
+                        except DeviceVoiceError as exc:
+                            device_error_code = _safe_error_code(exc)
+                            device_transition = _sanitize_transition(
+                                exc.transition
+                            )  # type: ignore[assignment]
+                            if device_error_code == "cleanup_failed":
+                                device_cleanup_ok = False
+                        except BaseException as exc:
+                            device_error_code = _safe_error_code(exc)
+                            device_cleanup_ok = False
+                            cleanup_errors.append(device_error_code)
+                elif op == "revoke":
+                    token = None
+                    try:
+                        token = device.token
+                    except BaseException:
+                        token = None
+                    if token is not None and device.state != "closed":
+                        try:
+                            device_transition = _sanitize_transition(
+                                device.revoke(
+                                    str(reason or "host_revoked")
+                                )
+                            )  # type: ignore[assignment]
+                        except DeviceVoiceError as exc:
+                            device_error_code = _safe_error_code(exc)
+                            device_transition = _sanitize_transition(
+                                exc.transition
+                            )  # type: ignore[assignment]
+                            if device_error_code == "cleanup_failed":
+                                device_cleanup_ok = False
+                        except BaseException as exc:
+                            device_error_code = _safe_error_code(exc)
+                            device_cleanup_ok = False
+                            cleanup_errors.append(device_error_code)
+                elif op == "stop":
+                    token = None
+                    try:
+                        token = device.token
+                    except BaseException:
+                        token = None
+                    if token is not None and device.state in (
+                        "running", "interrupted", "error", "stopped"
+                    ):
+                        try:
+                            device_transition = _sanitize_transition(
+                                device.stop(token)
+                            )  # type: ignore[assignment]
+                        except DeviceVoiceError as exc:
+                            device_error_code = _safe_error_code(exc)
+                            device_transition = _sanitize_transition(
+                                exc.transition
+                            )  # type: ignore[assignment]
+                            if device_error_code == "cleanup_failed":
+                                device_cleanup_ok = False
+                        except BaseException as exc:
+                            device_error_code = _safe_error_code(exc)
+                            device_cleanup_ok = False
+                            cleanup_errors.append(device_error_code)
+                elif not device_adopted and device.state != "closed":
+                    # Timeout/startup failure: clean up owned non-active
+                    # device; never close a pre-existing active adopted one.
+                    try:
+                        device_transition = _sanitize_transition(
+                            device.close()
+                        )  # type: ignore[assignment]
+                    except DeviceVoiceError as exc:
+                        device_error_code = _safe_error_code(exc)
+                        device_transition = _sanitize_transition(
+                            exc.transition
+                        )  # type: ignore[assignment]
+                        if device_error_code == "cleanup_failed":
+                            device_cleanup_ok = False
+                    except BaseException as exc:
+                        device_error_code = _safe_error_code(exc)
+                        device_cleanup_ok = False
+                        cleanup_errors.append(device_error_code)
+        except BaseException as exc:
+            device_error_code = _safe_error_code(exc)
+            device_cleanup_ok = False
+            cleanup_errors.append(device_error_code)
+        try:
+            if op in ("close", "stop", "revoke") or not bridge_was_active:
+                bridge_close = self._bridge_close_summary()
+            else:
+                bridge_close = {}
+        except BaseException as exc:
+            code = _safe_error_code(exc)
+            cleanup_errors.append(code)
+            bridge_close = {
+                "cleanup_ok": False,
+                "cleanup_errors": 1,
+                "error_code": code,
+            }
+        if isinstance(device_transition, Mapping):
+            device_cleanup_ok = bool(
+                device_transition.get("cleanup_ok", True)
+            ) and device_cleanup_ok
+        if device_error_code == "cleanup_failed":
+            device_cleanup_ok = False
+        bridge_cleanup_ok = bool(
+            bridge_close.get(
+                "cleanup_ok", not bool(bridge_close.get("cleanup_errors"))
+            )
+        )
+        cleanup_ok = (
+            device_cleanup_ok
+            and bridge_cleanup_ok
+            and device_error_code != "cleanup_failed"
+            and not cleanup_errors
+        )
+        return {
+            "device_transition": copy.deepcopy(device_transition),
+            "device_error_code": device_error_code,
+            "bridge_close": copy.deepcopy(bridge_close),
+            "cleanup_ok": cleanup_ok,
+            "cleanup_errors": list(cleanup_errors),
+            "device_adopted": bool(device_adopted),
+        }
+
+    def _build_boot_terminal_result(
+        self, operation: str, summary: Mapping[str, object]
+    ) -> Dict[str, object]:
+        state = {
+            "close": "closed",
+            "stop": "stopped",
+            "revoke": "revoked",
+        }[operation]
+        result: Dict[str, object] = {
+            "schema": RUNTIME_RESULT_SCHEMA,
+            "operation": operation,
+            "ok": True,
+            "state": state,
+            "duplicate": False,
+            "cleanup_ok": bool(summary.get("cleanup_ok", False)),
+            "device_error_code": summary.get("device_error_code"),
+            "device_transition": copy.deepcopy(
+                summary.get("device_transition")
+            ),
+            "bridge_close": copy.deepcopy(summary.get("bridge_close")),
+            "pending_rejected": self._terminal_pending_rejected.get(
+                operation, 0
+            ),
+            "worker_exited": False,
+            "worker": {
+                "thread_name": WORKER_THREAD_NAME,
+                "single_owner": True,
+                "exited": False,
+                "alive": True,
+            },
+        }
+        if operation == "close":
+            result["closed"] = True
+            result["worker"]["clock_owner"] = (
+                "worker_executes_host_advance_commands"
+            )
+        return result
+
+    def _worker_init(self) -> bool:
+        device = self._device
+        bridge = self._bridge
+
+        def cancellation_reason() -> Optional[str]:
+            with self._cond:
+                if (
+                    self._boot_cancel_requested
+                    or self._close_requested
+                    or self._boot_terminal_op is not None
+                ):
+                    return self._boot_cancel_reason or (
+                        "close_during_start"
+                        if self._close_requested
+                        else "start_cancelled"
+                    )
+            return None
+
+        def check_cancel() -> None:
+            reason = cancellation_reason()
+            if reason is not None:
+                raise VoiceRuntimeError(
+                    "runtime_start_cancelled",
+                    reason,
+                    operation="start",
+                    dispatched=True,
+                )
+
+        try:
+            with self._cond:
+                self._worker_started_wall = time.time()
+            check_cancel()
+            if device.state in ("initialized", "stopped"):
+                transition = device.start()
+                self._device_adopted = False
+            elif device.state == "running" and device.token is not None:
+                transition = None
+                self._device_adopted = True
+            else:
+                raise VoiceRuntimeError(
+                    "runtime_device_not_startable",
+                    "device_state_" + device.state,
+                    operation="start",
+                )
+            check_cancel()
+            if device.token is None:
+                raise VoiceRuntimeError(
+                    "runtime_no_device_token",
+                    "device_start_no_token",
+                    operation="start",
+                )
+            if bridge.closed:
+                raise VoiceRuntimeError(
+                    "runtime_bridge_closed",
+                    "bridge_already_closed",
+                    operation="start",
+                )
+            if bridge.started:
+                handshake = None
+                self._bridge_adopted = True
+            else:
+                handshake = bridge.start()
+                self._bridge_adopted = False
+            check_cancel()
+            if handshake is None:
+                bridge_diag = bridge.diagnostics()
+                raw_handshake = bridge_diag.get("handshake")
+                handshake = (
+                    copy.deepcopy(raw_handshake)
+                    if isinstance(raw_handshake, Mapping)
+                    else {}
+                )
+            sanitized_transition = _sanitize_transition(transition)
+            with self._cond:
+                if (
+                    self._boot_cancel_requested
+                    or self._close_requested
+                    or self._boot_terminal_op is not None
+                ):
+                    raise VoiceRuntimeError(
+                        "runtime_start_cancelled",
+                        self._boot_cancel_reason
+                        or (
+                            "close_during_start"
+                            if self._close_requested
+                            else "start_cancelled"
+                        ),
+                        operation="start",
+                        dispatched=True,
+                    )
+                self._started_at = time.monotonic()
+                self._bridge_failed = False
+                self._native_failure_code = None
+                self._update_shared_locked()
+                result: Dict[str, object] = {
+                    "schema": RUNTIME_RESULT_SCHEMA,
+                    "operation": "start",
+                    "ok": True,
+                    "state": "running",
+                    "device_state": self._device_state,
+                    "generation": self._generation,
+                    "route_id": self._route_id,
+                    "duplicate": False,
+                    "cleanup_ok": True,
+                    "device_adopted": self._device_adopted,
+                    "bridge_adopted": self._bridge_adopted,
+                    "device_transition": sanitized_transition,
+                    "bridge_handshake": copy.deepcopy(handshake),
+                    "bridge_native_mode": bridge.native_mode,
+                    "token": self._token_dict(self._current_token),
+                    "worker": {
+                        "thread_name": WORKER_THREAD_NAME,
+                        "single_owner": True,
+                        "alive": True,
+                        "clock_owner": "worker_executes_host_advance_commands",
+                    },
+                }
+                self._start_result = copy.deepcopy(result)
+                self._state = "running"
+                self._enabled = True
+                self._init_error = None
+                self._init_done.set()
+                self._cond.notify_all()
+            return True
+        except BaseException as exc:
+            with self._cond:
+                boot_op = self._boot_terminal_op
+            summary = self._boot_cleanup()
+            with self._cond:
+                cleanup_error = None
+                if boot_op == "close":
+                    result = self._build_boot_terminal_result(
+                        "close", summary
+                    )
+                    self._boot_terminal_results["close"] = copy.deepcopy(
+                        result
+                    )
+                    self._close_result = copy.deepcopy(result)
+                    self._state = "closed"
+                    self._init_error = VoiceRuntimeError(
+                        "runtime_closed",
+                        "closed_during_start",
+                        operation="start",
+                        dispatched=True,
+                    )
+                    cleanup_error = self._init_error
+                elif boot_op == "stop":
+                    result = self._build_boot_terminal_result(
+                        "stop", summary
+                    )
+                    self._boot_terminal_results["stop"] = copy.deepcopy(
+                        result
+                    )
+                    self._stop_result = copy.deepcopy(result)
+                    self._state = "stopped"
+                    self._init_error = VoiceRuntimeError(
+                        "runtime_stopped",
+                        "stopped_during_start",
+                        operation="start",
+                        dispatched=True,
+                    )
+                    cleanup_error = self._init_error
+                elif boot_op == "revoke":
+                    result = self._build_boot_terminal_result(
+                        "revoke", summary
+                    )
+                    self._boot_terminal_results["revoke"] = copy.deepcopy(
+                        result
+                    )
+                    self._revoke_result = copy.deepcopy(result)
+                    self._state = "revoked"
+                    self._init_error = VoiceRuntimeError(
+                        "runtime_revoked",
+                        "revoked_during_start",
+                        operation="start",
+                        dispatched=True,
+                    )
+                    cleanup_error = self._init_error
+                else:
+                    self._state = "failed"
+                    self._init_error = exc
+                    cleanup_error = exc
+                self._start_cleanup_summary = copy.deepcopy(summary)
+                self._enabled = False
+                self._started_at = None
+                self._start_result = None
+                self._counters["start_failures"] += 1
+                if cleanup_error is not None:
+                    self._record_error_locked(
+                        _safe_error_code(cleanup_error)
+                    )
+                self._update_shared_locked()
+                self._cond.notify_all()
+                self._init_done.set()
+            return False
+
+    def _worker_loop(self) -> None:
+        while True:
+            do_poll = False
+            with self._cond:
+                if self._exit_flag:
+                    break
+                has_queued = bool(
+                    self._urgent_queue
+                    or self._aux_queue
+                    or self._event_queue
+                    or self._normal_queue
+                )
+                if not has_queued:
+                    if self._terminal_task_executed:
+                        self._worker_exiting = True
+                        break
+                    self._counters["idle_waits"] += 1
+                    self._cond.wait(self._idle_poll_s)
+                    do_poll = (
+                        not self._bridge_failed
+                        and not self._urgent_queue
+                        and self._state == "running"
+                    )
+                else:
+                    do_poll = (
+                        not self._bridge_failed
+                        and not self._urgent_queue
+                        and self._state == "running"
+                    )
+            if do_poll:
+                self._poll_bridge_nonblocking()
+            with self._cond:
+                if self._exit_flag:
+                    break
+                task = self._pop_next_task_locked()
+                if task is None:
+                    if (
+                        self._terminal_task_executed
+                        and not self._urgent_queue
+                        and not self._aux_queue
+                        and not self._event_queue
+                        and not self._normal_queue
+                    ):
+                        self._worker_exiting = True
+                        break
+                    continue
+            self._run_task(task)
+
+    def _poll_bridge_nonblocking(self) -> None:
+        with self._cond:
+            if self._bridge_failed:
+                return
+            if self._state != "running":
+                return
+        bridge = self._bridge
+        if bridge is None or bridge.closed or not bridge.started:
+            return
+        try:
+            results = bridge.pump(wait_ms=0)
+        except BaseException as exc:
+            if isinstance(exc, DeviceEventBridgeError) and (
+                exc.code in _BRIDGE_FAILURE_CODES
+            ):
+                self._handle_bridge_failure(exc)
+            elif isinstance(exc, DeviceEventBridgeError):
+                with self._cond:
+                    self._record_error_locked(_safe_error_code(exc))
+            else:
+                self._handle_bridge_failure(exc)
+            return
+        if results:
+            with self._cond:
+                self._counters["bridge_poll_events"] += len(results)
+                self._update_shared_locked()
+                self._cond.notify_all()
+
+    def _run_task(self, task: RuntimeTask) -> None:
+        try:
+            result = self._execute_operation(task)
+        except Exception as exc:
+            if isinstance(exc, DeviceEventBridgeError) and (
+                exc.code in _BRIDGE_FAILURE_CODES
+            ):
+                self._handle_bridge_failure(exc)
+            elif (
+                not isinstance(exc, (DeviceVoiceError, DeviceEventBridgeError))
+                and not isinstance(exc, VoiceRuntimeError)
+                and task.operation == "native_event"
+            ):
+                # Unexpected bridge-side failure: fail closed at runtime level.
+                self._handle_bridge_failure(exc)
+            with self._cond:
+                self._complete_task_locked(task, error=exc)
+        else:
+            with self._cond:
+                self._complete_task_locked(task, result=result)
+
+    def _execute_operation(self, task: RuntimeTask) -> object:
+        op = task.operation
+        args = task._args
+        kw = task._kwargs
+        device = self._device
+        if op == "native_event":
+            bridge = self._bridge
+            if bridge is None:
+                raise VoiceRuntimeError(
+                    "runtime_bridge_missing", "native_event",
+                    operation=op, task_id=task.task_id
+                )
+            raw = args[0] if args else {}
+            bridge.inject_raw_event(raw)  # type: ignore[arg-type]
+            results = bridge.pump(wait_ms=self._event_timeout_ms)
+            return results
+        if op == "push_input":
+            return device.push_input(args[0], token=kw["token"])  # type: ignore[arg-type]
+        if op == "advance_output":
+            return device.advance_output(
+                args[0],  # type: ignore[arg-type]
+                token=kw["token"],  # type: ignore[arg-type]
+                device_clock_ms=kw.get("device_clock_ms"),  # type: ignore[arg-type]
+                clock_ms=kw.get("clock_ms"),  # type: ignore[arg-type]
+            )
+        if op == "finish_input":
+            return device.finish_input(token=kw["token"])  # type: ignore[arg-type]
+        if op == "drain_events":
+            return device.drain_events(kw["token"])  # type: ignore[arg-type]
+        if op == "cancel_input":
+            return device.cancel_input(
+                kw["token"],  # type: ignore[arg-type]
+                reason=args[0] if args else "runtime_cancel_input",  # type: ignore[arg-type]
+            )
+        if op == "begin_input_turn":
+            return device.begin_input_turn(
+                args[0], token=kw["token"]  # type: ignore[arg-type]
+            )
+        if op == "set_voice_enabled":
+            return device.set_voice_enabled(
+                args[0], token=kw["token"]  # type: ignore[arg-type]
+            )
+        if op == "start_text_turn":
+            turn_id = args[0] if args else None
+            return device.start_text_turn(
+                turn_id,  # type: ignore[arg-type]
+                token=kw["token"],  # type: ignore[arg-type]
+                arm_barge_in=bool(kw.get("arm_barge_in", False)),
+            )
+        if op == "append_text_segment":
+            text = args[0]
+            segment_id = args[1] if len(args) > 1 else None
+            return device.append_text_segment(
+                text, segment_id, handle=kw["handle"]  # type: ignore[arg-type]
+            )
+        if op == "end_text_input":
+            return device.end_text_input(handle=kw["handle"])  # type: ignore[arg-type]
+        if op == "interrupt_playback":
+            if kw.get("_v15_no_handle_target"):
+                return False
+            return device.interrupt_playback(
+                kw["token"],  # type: ignore[arg-type]
+                args[0] if args else "runtime_interrupt",  # type: ignore[arg-type]
+                handle=kw.get("handle"),  # type: ignore[arg-type]
+            )
+        if op == "cancel_playback":
+            if kw.get("_v15_no_handle_target"):
+                return False
+            return device.cancel_playback(
+                kw["token"],  # type: ignore[arg-type]
+                args[0] if args else "runtime_cancel",  # type: ignore[arg-type]
+                handle=kw.get("handle"),  # type: ignore[arg-type]
+            )
+        if op == "stop":
+            return self._execute_stop(task)
+        if op == "revoke":
+            return self._execute_revoke(task)
+        if op == "close":
+            return self._execute_close(task)
+        if op == "recover":
+            return self._execute_recover(task)
+        if op == "resubscribe_native":
+            return self._execute_resubscribe_native(task)
+        if op == "diagnostics":
+            diag = self._build_full_diagnostics_worker()
+            with self._cond:
+                self._cached_diagnostics = copy.deepcopy(diag)
+            return diag
+        raise VoiceRuntimeError(
+            "runtime_unknown_operation",
+            "unknown_operation",
+            operation=op,
+            task_id=task.task_id,
+        )
+
+    def _execute_recover(self, task: RuntimeTask) -> Dict[str, object]:
+        bridge = self._bridge
+        if bridge is None:
+            raise VoiceRuntimeError(
+                "runtime_bridge_missing", "recover",
+                operation="recover", task_id=task.task_id
+            )
+        route_id = task._kwargs.get("route_id")
+        transition = bridge.recover(route_id=route_id)  # type: ignore[arg-type]
+        with self._cond:
+            self._bridge_failed = False
+            self._native_failure_code = None
+            self._counters["recoveries"] += 1
+            self._update_shared_locked()
+            self._clear_queues_locked(
+                include_controls=False,
+                code="stale_generation",
+                detail="pending_before_recovery",
+                counter_key="pending_rejected_recovery",
+                preserve_ops=frozenset(),
+                exclude_task=None,
+            )
+            result: Dict[str, object] = {
+                "schema": RUNTIME_RESULT_SCHEMA,
+                "operation": "recover",
+                "ok": True,
+                "state": self._device_state,
+                "generation": self._generation,
+                "route_id": self._route_id,
+                "duplicate": False,
+                "cleanup_ok": (
+                    bool(transition.get("cleanup_ok", True))
+                    if isinstance(transition, Mapping)
+                    else bool(self._device_state == "running")
+                ),
+                "transition": _sanitize_transition(transition),
+                "token": self._token_dict(self._current_token),
+            }
+            self._cond.notify_all()
+            return result
+
+    def _execute_resubscribe_native(
+        self, task: RuntimeTask
+    ) -> Dict[str, object]:
+        bridge = self._bridge
+        if bridge is None:
+            raise VoiceRuntimeError(
+                "runtime_bridge_missing", "resubscribe_native",
+                operation="resubscribe_native", task_id=task.task_id
+            )
+        summary = bridge.resubscribe()
+        with self._cond:
+            self._bridge_failed = False
+            self._native_failure_code = None
+            self._counters["resubscribes"] += 1
+            self._update_shared_locked()
+            self._clear_queues_locked(
+                include_controls=False,
+                code="stale_generation",
+                detail="pending_before_resubscribe",
+                counter_key="pending_rejected_recovery",
+                preserve_ops=frozenset(),
+                exclude_task=None,
+            )
+            result: Dict[str, object] = {
+                "schema": RUNTIME_RESULT_SCHEMA,
+                "operation": "resubscribe_native",
+                "ok": True,
+                "state": self._device_state,
+                "generation": self._generation,
+                "route_id": self._route_id,
+                "resubscribed": bool(summary.get("resubscribed", True)),
+                "duplicate": False,
+                "cleanup_ok": True,
+                "bridge_handshake": copy.deepcopy(summary),
+            }
+            self._cond.notify_all()
+            return result
+
+    def _bridge_close_summary(self) -> Dict[str, object]:
+        bridge = self._bridge
+        if bridge is None:
+            return {}
+        if bridge.closed:
+            diag = bridge.diagnostics()
+            helper = diag.get("helper") if isinstance(diag, Mapping) else {}
+            if not isinstance(helper, Mapping):
+                helper = {}
+            return {
+                "closed": True,
+                "cleanup_ok": bool(helper.get("cleanup_ok", True)),
+                "cleanup_errors": int(helper.get("cleanup_errors", 0) or 0),
+                "helper_exited": bool(helper.get("helper_exited", True)),
+                "helper_exit_code": helper.get("helper_exit_code"),
+                "helper_forced_kill": bool(
+                    helper.get("helper_forced_kill", False)
+                ),
+                "pipes_closed": bool(helper.get("pipes_closed", True)),
+                "duplicate": True,
+            }
+        try:
+            return bridge.close()
+        except BaseException as exc:
+            return {
+                "cleanup_ok": False,
+                "cleanup_errors": 1,
+                "error_code": _safe_error_code(exc),
+            }
+
+    def _execute_stop(self, task: RuntimeTask) -> Dict[str, object]:
+        device = self._device
+        device_transition: Optional[Dict[str, object]] = None
+        device_error_code: Optional[str] = None
+        token = None
+        try:
+            token = device.token
+        except BaseException:
+            token = None
+        if token is not None and device.state in (
+            "running", "interrupted", "error", "stopped"
+        ):
+            try:
+                device_transition = _sanitize_transition(
+                    device.stop(token)
+                )  # type: ignore[assignment]
+            except DeviceVoiceError as exc:
+                device_error_code = _safe_error_code(exc)
+                device_transition = _sanitize_transition(exc.transition)  # type: ignore[assignment]
+            except BaseException as exc:
+                device_error_code = _safe_error_code(exc)
+        bridge_close = self._bridge_close_summary()
+        bridge_cleanup_ok = bool(
+            bridge_close.get(
+                "cleanup_ok", not bool(bridge_close.get("cleanup_errors"))
+            )
+        )
+        device_cleanup_ok = True
+        if isinstance(device_transition, Mapping):
+            device_cleanup_ok = bool(
+                device_transition.get("cleanup_ok", True)
+            )
+        if device_error_code == "cleanup_failed":
+            device_cleanup_ok = False
+        cleanup_ok = (
+            device_cleanup_ok
+            and bridge_cleanup_ok
+            and device_error_code != "cleanup_failed"
+        )
+        with self._cond:
+            self._counters["stops"] += 1
+            if not cleanup_ok:
+                self._record_error_locked("stop_cleanup_failed")
+            self._stopped_at = time.monotonic()
+            if self._state == "stopping":
+                self._state = "stopped"
+            self._terminal_task_executed = True
+            self._update_shared_locked()
+            result: Dict[str, object] = {
+                "schema": RUNTIME_RESULT_SCHEMA,
+                "operation": "stop",
+                "ok": True,
+                "state": "stopped",
+                "duplicate": False,
+                "cleanup_ok": cleanup_ok,
+                "device_error_code": device_error_code,
+                "device_transition": copy.deepcopy(device_transition),
+                "bridge_close": copy.deepcopy(bridge_close),
+                "pending_rejected": self._terminal_pending_rejected["stop"],
+                "worker_exited": False,
+                "worker": {
+                    "thread_name": WORKER_THREAD_NAME,
+                    "single_owner": True,
+                },
+            }
+            self._stop_result = copy.deepcopy(result)
+            self._cond.notify_all()
+            return result
+
+    def _execute_revoke(self, task: RuntimeTask) -> Dict[str, object]:
+        device = self._device
+        reason = task._kwargs.get("reason", "host_revoked")
+        device_transition: Optional[Dict[str, object]] = None
+        device_error_code: Optional[str] = None
+        try:
+            device_transition = _sanitize_transition(
+                device.revoke(str(reason))
+            )  # type: ignore[assignment]
+        except DeviceVoiceError as exc:
+            device_error_code = _safe_error_code(exc)
+            device_transition = _sanitize_transition(exc.transition)  # type: ignore[assignment]
+        except BaseException as exc:
+            device_error_code = _safe_error_code(exc)
+        bridge_close = self._bridge_close_summary()
+        bridge_cleanup_ok = bool(
+            bridge_close.get(
+                "cleanup_ok", not bool(bridge_close.get("cleanup_errors"))
+            )
+        )
+        device_cleanup_ok = True
+        if isinstance(device_transition, Mapping):
+            device_cleanup_ok = bool(
+                device_transition.get("cleanup_ok", True)
+            )
+        if device_error_code == "cleanup_failed":
+            device_cleanup_ok = False
+        cleanup_ok = (
+            device_cleanup_ok
+            and bridge_cleanup_ok
+            and device_error_code != "cleanup_failed"
+        )
+        with self._cond:
+            self._counters["revokes"] += 1
+            if not cleanup_ok:
+                self._record_error_locked("revoke_cleanup_failed")
+            self._stopped_at = time.monotonic()
+            if self._state == "revoking":
+                self._state = "revoked"
+            self._terminal_task_executed = True
+            self._update_shared_locked()
+            result: Dict[str, object] = {
+                "schema": RUNTIME_RESULT_SCHEMA,
+                "operation": "revoke",
+                "ok": True,
+                "state": "revoked",
+                "duplicate": False,
+                "cleanup_ok": cleanup_ok,
+                "device_error_code": device_error_code,
+                "device_transition": copy.deepcopy(device_transition),
+                "bridge_close": copy.deepcopy(bridge_close),
+                "pending_rejected": self._terminal_pending_rejected["revoke"],
+                "worker_exited": False,
+                "worker": {
+                    "thread_name": WORKER_THREAD_NAME,
+                    "single_owner": True,
+                },
+            }
+            self._revoke_result = copy.deepcopy(result)
+            self._cond.notify_all()
+            return result
+
+    def _execute_close(self, task: RuntimeTask) -> Dict[str, object]:
+        device = self._device
+        device_transition: Optional[Dict[str, object]] = None
+        device_error_code: Optional[str] = None
+        try:
+            device_transition = _sanitize_transition(
+                device.close()
+            )  # type: ignore[assignment]
+        except DeviceVoiceError as exc:
+            device_error_code = _safe_error_code(exc)
+            device_transition = _sanitize_transition(exc.transition)  # type: ignore[assignment]
+        except BaseException as exc:
+            device_error_code = _safe_error_code(exc)
+        bridge_close = self._bridge_close_summary()
+        bridge_cleanup_ok = bool(
+            bridge_close.get(
+                "cleanup_ok", not bool(bridge_close.get("cleanup_errors"))
+            )
+        )
+        device_cleanup_ok = True
+        if isinstance(device_transition, Mapping):
+            device_cleanup_ok = bool(
+                device_transition.get("cleanup_ok", True)
+            )
+        if device_error_code == "cleanup_failed":
+            device_cleanup_ok = False
+        cleanup_ok = (
+            device_cleanup_ok
+            and bridge_cleanup_ok
+            and device_error_code != "cleanup_failed"
+        )
+        with self._cond:
+            self._counters["closes"] += 1
+            if not cleanup_ok:
+                self._record_error_locked("close_cleanup_failed")
+            self._stopped_at = time.monotonic()
+            self._state = "closed"
+            self._enabled = False
+            self._exit_flag = True
+            self._update_shared_locked()
+            result: Dict[str, object] = {
+                "schema": RUNTIME_RESULT_SCHEMA,
+                "operation": "close",
+                "ok": True,
+                "closed": True,
+                "state": "closed",
+                "duplicate": False,
+                "cleanup_ok": cleanup_ok,
+                "device_error_code": device_error_code,
+                "device_transition": copy.deepcopy(device_transition),
+                "bridge_close": copy.deepcopy(bridge_close),
+                "pending_rejected": self._terminal_pending_rejected["close"],
+                "worker_exited": False,
+                "worker": {
+                    "thread_name": WORKER_THREAD_NAME,
+                    "single_owner": True,
+                    "clock_owner": "worker_executes_host_advance_commands",
+                },
+            }
+            self._close_result = copy.deepcopy(result)
+            self._cond.notify_all()
+            return result
+
+    def _worker_crash(self, exc: BaseException) -> None:
+        crash_detail = "worker_base_exception_" + type(exc).__name__[:32]
+        with self._cond:
+            self._counters["worker_crash"] += 1
+            self._record_error_locked(_safe_error_code(exc))
+            self._state = "failed"
+            self._enabled = False
+            self._worker_exiting = True
+            task = self._in_flight_task
+            if task is not None and not task._done_event.is_set():
+                crash_error = VoiceRuntimeError(
+                    "runtime_worker_crashed",
+                    crash_detail,
+                    operation=task.operation,
+                    task_id=task.task_id,
+                    dispatched=task._dispatched,
+                )
+                self._complete_task_locked(task, error=crash_error)
+            self._clear_queues_locked(
+                include_controls=True,
+                code="runtime_worker_exited",
+                detail="worker_crash_pending_cleared",
+                counter_key="worker_crash_pending_cleared",
+                preserve_ops=frozenset(),
+                exclude_task=None,
+            )
+            self._update_shared_locked()
+            self._cond.notify_all()
+        try:
+            if self._bridge is not None and not self._bridge.closed:
+                self._bridge.close()
+        except BaseException:
+            pass
+        try:
+            if self._device is not None and not self._device.closed:
+                self._device.close()
+        except BaseException:
+            pass
+
+    def _worker_finalize(self, *, initialized: bool) -> None:
+        try:
+            # Reject anything still queued (including if init failed before loop).
+            with self._cond:
+                if self._init_error is not None:
+                    self._init_done.set()
+                if not self._worker_exited:
+                    self._clear_queues_locked(
+                        include_controls=True,
+                        code="runtime_worker_exited",
+                        detail="worker_exited_pending_cleared",
+                        counter_key="worker_exited_pending_cleared",
+                        preserve_ops=frozenset(),
+                        exclude_task=None,
+                    )
+                    self._worker_exited = True
+            try:
+                final_diag = self._build_full_diagnostics_worker()
+            except BaseException:
+                final_diag = None
+            with self._cond:
+                if final_diag is not None:
+                    self._cached_diagnostics = copy.deepcopy(final_diag)
+                elif self._cached_diagnostics is None:
+                    self._cached_diagnostics = (
+                        self._compose_diagnostics_locked(None, None)
+                    )
+                self._worker_exiting = True
+                self._enabled = False
+                if self._state not in (
+                    "closed", "stopped", "revoked", "failed"
+                ):
+                    self._state = "failed"
+                if self._owns_resources and self._state in (
+                    "closed", "failed"
+                ):
+                    self._release_ownership()
+                stored_results: List[Dict[str, object]] = []
+                for stored in (
+                    self._close_result,
+                    self._stop_result,
+                    self._revoke_result,
+                ):
+                    if isinstance(stored, dict):
+                        stored_results.append(stored)
+                for stored in self._boot_terminal_results.values():
+                    if isinstance(stored, dict):
+                        stored_results.append(stored)
+                for stored in stored_results:
+                    stored["worker_exited"] = True
+                    worker_info = stored.get("worker")
+                    if isinstance(worker_info, dict):
+                        worker_info["exited"] = True
+                        worker_info["alive"] = False
+                self._update_shared_locked()
+                self._worker_done.set()
+                self._init_done.set()
+                self._cond.notify_all()
+        except BaseException:
+            with self._cond:
+                self._state = "failed"
+                self._worker_exited = True
+                self._worker_exiting = True
+                self._enabled = False
+                if self._owns_resources:
+                    self._release_ownership()
+                self._worker_done.set()
+                self._init_done.set()
+                self._cond.notify_all()
+
+    # ------------------------------------------------------------------ diagnostics helpers
+    def _compose_diagnostics_locked(
+        self,
+        device_diag: Optional[Mapping[str, object]],
+        bridge_diag: Optional[Mapping[str, object]],
+    ) -> Dict[str, object]:
+        thread = self._worker_thread
+        worker_alive = bool(
+            thread is not None and thread.is_alive() and not self._worker_exited
+        )
+        queue_depth = len(self._event_queue) + len(self._normal_queue)
+        bridge = self._bridge
+        return {
+            "schema": RUNTIME_DIAGNOSTICS_SCHEMA,
+            "default_enabled": DEFAULT_DEVICE_VOICE_RUNTIME_ENABLED,
+            "enabled": self._enabled and self._state == "running",
+            "state": self._state,
+            "worker": {
+                "thread_name": WORKER_THREAD_NAME,
+                "single_owner": True,
+                "alive": worker_alive,
+                "exited": self._worker_exited,
+                "daemon": bool(thread is not None and thread.daemon),
+                "clock_owner": "worker_executes_host_advance_commands",
+                "idle_poll_ms": self._idle_poll_ms,
+                "busy_wait": False,
+            },
+            "config": {
+                "max_pending_commands": self._max_pending_commands,
+                "max_control_pending": self._max_control_pending,
+                "idle_poll_ms": self._idle_poll_ms,
+                "event_timeout_ms": self._event_timeout_ms,
+                "event_burst_limit": self._event_burst_limit,
+                "max_recent_tasks": self._max_recent_tasks,
+                "max_recent_errors": self._max_recent_errors,
+                "native_mode": bridge.native_mode if bridge is not None else None,
+                "helper_configured": True,
+                "raw_content_stored_in_diagnostics": False,
+            },
+            "policy": {
+                "control_order": [
+                    "urgent:close", "urgent:revoke", "urgent:stop",
+                    "aux_fifo:diagnostics/recover/resubscribe_native",
+                ],
+                "urgent_channel_bounded": True,
+                "aux_control_capacity": self._max_control_pending,
+                "aux_controls_fifo": True,
+                "diagnostics_coalesce_queued": True,
+                "recover_resubscribe_single_in_progress": True,
+                "fair_scheduler": "event_burst_then_aux_normal_round_robin_yield",
+                "event_priority_over_normal": True,
+                "fairness_event_burst_limit": self._event_burst_limit,
+                "completion_unit": "one_worker_task_atomic",
+                "event_order_boundary": (
+                    "urgent lifecycle controls > native events (bounded burst) "
+                    "> aux controls/normal (alternating yield); in-flight task "
+                    "completes atomically before next boundary"
+                ),
+                "cross_process_token_reconstruction": False,
+                "auto_resume_playback": False,
+            },
+            "queue": {
+                "capacity": self._max_pending_commands,
+                "normal_current": len(self._normal_queue),
+                "event_current": len(self._event_queue),
+                "current": queue_depth,
+                "peak": max(self._queue_peak, queue_depth),
+                "controls_current": (
+                    len(self._urgent_queue) + len(self._aux_queue)
+                ),
+                "aux_controls_current": len(self._aux_queue),
+                "urgent_controls_current": len(self._urgent_queue),
+                "controls_peak": self._control_peak,
+                "aux_control_capacity": self._max_control_pending,
+                "in_flight": (
+                    self._in_flight_task.operation
+                    if self._in_flight_task is not None
+                    else None
+                ),
+                "event_streak": self._event_streak,
+                "yield_last": self._yield_last,
+            },
+            "snapshot": {
+                "device_state": self._device_state,
+                "generation": self._generation,
+                "route_id": self._route_id,
+                "device_failure_code": self._device_failure_code,
+                "native_failure_code": self._native_failure_code,
+                "bridge_failed": self._bridge_failed,
+                "has_token": self._current_token is not None,
+                "token_state": self._token_dict(self._current_token),
+                "has_handle": self._current_handle is not None,
+                "active_handle": self._active_handle,
+                "current_mouth": self._current_mouth,
+                "buffered_samples": self._buffered_samples,
+                "voice_enabled": self._voice_enabled,
+                "device_revoked": self._device_revoked,
+                "device_closed": self._device_closed,
+            },
+            "counters": dict(self._counters),
+            "recent_tasks": [dict(item) for item in self._recent_tasks],
+            "recent_errors": list(self._recent_errors),
+            "pending_rejected": dict(self._terminal_pending_rejected),
+            "device": (
+                copy.deepcopy(dict(device_diag))
+                if isinstance(device_diag, Mapping)
+                else None
+            ),
+            "bridge": (
+                copy.deepcopy(dict(bridge_diag))
+                if isinstance(bridge_diag, Mapping)
+                else None
+            ),
+        }
+
+    def _build_full_diagnostics_worker(self) -> Dict[str, object]:
+        device_diag = self._device.diagnostics()
+        bridge_diag = (
+            self._bridge.diagnostics()
+            if self._bridge is not None
+            else None
+        )
+        with self._cond:
+            return self._compose_diagnostics_locked(device_diag, bridge_diag)
+
+    def _build_full_diagnostics_now(self) -> Dict[str, object]:
+        try:
+            device_diag = self._device.diagnostics()
+        except Exception:
+            device_diag = None
+        try:
+            bridge_diag = (
+                self._bridge.diagnostics()
+                if self._bridge is not None
+                else None
+            )
+        except Exception:
+            bridge_diag = None
+        with self._cond:
+            return self._compose_diagnostics_locked(
+                device_diag, bridge_diag
+            )
+
+    def __enter__(self) -> "DeviceVoiceRuntime":
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        try:
+            self.close(timeout_ms=5000)
+        except Exception:
+            pass
+
+
+__all__ = [
+    "DEFAULT_DEVICE_VOICE_RUNTIME_ENABLED",
+    "DEFAULT_EVENT_BURST_LIMIT",
+    "DEFAULT_EVENT_TIMEOUT_MS",
+    "DEFAULT_IDLE_POLL_MS",
+    "DEFAULT_MAX_PENDING_COMMANDS",
+    "RUNTIME_DIAGNOSTICS_SCHEMA",
+    "RUNTIME_RESULT_SCHEMA",
+    "RUNTIME_TASK_SCHEMA",
+    "RuntimeTask",
+    "VoiceRuntimeError",
+    "DeviceVoiceRuntime",
+]
