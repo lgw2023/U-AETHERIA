@@ -776,6 +776,58 @@ class _Recorder:
             }
 
 
+def _sqlite_failure_probe(db_path: Path) -> dict[str, Any]:
+    """Sanitized read-only failure diagnostics; never contains paths."""
+
+    db_text = str(db_path)
+    info: dict[str, Any] = {
+        "db_exists": os.path.exists(db_text),
+        "journal_present": os.path.exists(db_text + "-journal"),
+        "wal_present": os.path.exists(db_text + "-wal"),
+        "shm_present": os.path.exists(db_text + "-shm"),
+        "probe_opened": False,
+        "probe_read_ok": False,
+    }
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = sqlite3.connect(
+            Path(db_text).as_uri() + "?mode=ro",
+            uri=True,
+            timeout=0.0,
+            isolation_level=None,
+        )
+        info["probe_opened"] = True
+        conn.execute("PRAGMA query_only = ON")
+        conn.execute("BEGIN")
+        conn.execute(
+            "SELECT COUNT(*) FROM sqlite_master"
+        ).fetchone()
+        info["probe_read_ok"] = True
+    except Exception as exc:
+        info["probe_error_type"] = type(exc).__name__
+        error_name = getattr(exc, "sqlite_errorname", None)
+        error_code = getattr(exc, "sqlite_errorcode", None)
+        if error_name is not None:
+            info["probe_sqlite_errorname"] = str(error_name)
+        if error_code is not None:
+            info["probe_sqlite_errorcode"] = int(error_code)
+        store_code = getattr(exc, "code", None)
+        if isinstance(store_code, str):
+            info["probe_store_code"] = store_code
+    finally:
+        if conn is not None:
+            try:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+            except Exception:
+                pass
+            try:
+                conn.close()
+            except Exception:
+                pass
+    return info
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -2400,6 +2452,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         operation = "soak-sql-op"
         recorder.expect_execution("soak.sqlite", value)
         before_exec = recorder.executions["soak.sqlite"]
+        lock_closed_mono: float | None = None
         sql_lock_conn = sqlite3.connect(
             str(sqlite_db), timeout=0.05
         )
@@ -2472,17 +2525,43 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 except sqlite3.Error:
                     pass
                 conn.close()
+            lock_closed_mono = time.monotonic()
+        recovery_started = time.monotonic()
         recovered = sqlite_core.submit_task(
             operation,
             call,
             "soak.sqlite",
             {"value": value},
         )
-        check(
+        recovery_elapsed = time.monotonic() - recovery_started
+        recovery_ok = (
             recovered.get("ok") is True
-            and recovered["result"].get("accepted") is True,
+            and recovered["result"].get("accepted") is True
+        )
+        recovery_detail = f"response={recovered!r}"
+        if not recovery_ok:
+            diagnostic = {
+                "recovery_elapsed_s": round(
+                    recovery_elapsed, 6
+                ),
+                "since_lock_close_s": (
+                    round(
+                        recovery_started - lock_closed_mono,
+                        6,
+                    )
+                    if lock_closed_mono is not None
+                    else None
+                ),
+                "probe": _sqlite_failure_probe(sqlite_db),
+            }
+            recovery_detail = (
+                f"{recovery_detail} "
+                f"diagnostic={diagnostic!r}"
+            )
+        check(
+            recovery_ok,
             "sqlite.recovery_submit_accepted",
-            f"response={recovered!r}",
+            recovery_detail,
         )
         settled = wait_terminal(
             sqlite_core, operation, call, timeout=5.0
