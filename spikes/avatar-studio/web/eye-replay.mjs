@@ -1,3 +1,4 @@
+import {eyeDetail} from './eye-detail.mjs';
 import {eyeAtlas} from './eye-atlas.mjs';
 import {eyeBinding,eyeMotion,eyeCoverage} from './eye-coverage.mjs';
 
@@ -32,7 +33,8 @@ export async function eyeReplay(model,profile,renderer,evaluate){
     const passes={centered:sample(center,active),moving:sample(frame,active),
       stationary:sample(frame,still),backing:sample(frame,under),composite:sample(frame)};
     const basis=center.parts.find(p=>p.id===moving[0]).matrix;
-    const {pixels,stats}=inspect({...passes,project:atlas.stationary(basis)});
+    const {pixels:coverage,stats}=inspect({...passes,project:atlas.stationary(basis)});
+    const pixels=profile.inkDetail===true?eyeDetail(w,h,passes,coverage):coverage;
     let image;
     if(save){
       image=renderer.read().slice();
@@ -40,7 +42,7 @@ export async function eyeReplay(model,profile,renderer,evaluate){
         image.set(pixels.subarray(row*w*4,(row+1)*w*4),((height-y-h+row)*width+x)*4);
       }
     }
-    return {motion,stats,passes,pixels,image};
+    return {motion,stats,passes,coverage,pixels,image};
   };
   return Object.assign(replay,{counts:atlas.counts,owner:atlas.owner});
 }
