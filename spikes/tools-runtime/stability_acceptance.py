@@ -3233,6 +3233,18 @@ def run_acceptance(args: argparse.Namespace) -> int:
                             )
                         }
                 cleanup_info["cold_history"] = cold_final
+                try:
+                    # Deterministic close after final stats were captured and
+                    # before the self-owned temp directory is removed; claim
+                    # guards are not released here by design.
+                    cold_history_store.close()
+                    cleanup_info["cold_history_closed"] = True
+                except Exception as exc:
+                    cleanup_info["cold_history_closed"] = False
+                    errors.append(
+                        "cold history close: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
             try:
                 shutil.rmtree(temp_root)
             except Exception as exc:
@@ -4244,8 +4256,8 @@ def run_acceptance(args: argparse.Namespace) -> int:
         check(
             baseline_fds is not None
             and final_fds is not None
-            and final_fds <= baseline_fds + 4,
-            "cleanup.fd_count_returns_near_baseline",
+            and final_fds == baseline_fds,
+            "cleanup.fd_count_returns_to_baseline",
             f"baseline={baseline_fds} final={final_fds}",
         )
         if setup_complete and not failure:
@@ -4629,6 +4641,9 @@ def run_acceptance(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+
+    import warnings as _warnings
+    _warnings.filterwarnings("error", category=ResourceWarning)
     args = _parse_args(argv)
     return run_acceptance(args)
 

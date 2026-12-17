@@ -17,12 +17,32 @@ import sqlite3
 import stat as _stat
 import threading
 import time
+import atexit
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 _GUARD_REGISTRY_LOCK = threading.Lock()
 _GUARD_REGISTRY: dict[str, int] = {}
+_OPEN_HISTORY_STORES: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+def _close_open_history_stores() -> None:
+    for store in list(_OPEN_HISTORY_STORES):
+        try:
+            lock = getattr(store, "_lock", None)
+            if lock is None or not lock.acquire(timeout=0.5):
+                continue
+            try:
+                store._close_cached_connection_locked()
+            finally:
+                lock.release()
+        except Exception:
+            pass
+
+
+atexit.register(_close_open_history_stores)
 
 
 def _register_local_guard(path: str) -> None:
@@ -71,6 +91,7 @@ from .store import (
     StoreError,
     StoreUnavailableError,
     StoreUntrustedError,
+    _readonly_sqlite_uri,
 )
 
 _FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -129,9 +150,13 @@ _TERMINAL_SUMMARY_MESSAGES = frozenset(
     {_SUMMARY_MESSAGE, _RECLAIMED_SUMMARY_MESSAGE}
 )
 _CLAIM_CODE = "TERMINAL_WRITE_FAILED"
-_CLAIM_MESSAGE = (
+_LEGACY_CLAIM_MESSAGE = (
     "Claim reservation held; terminal outcome is not yet persisted. "
 ).ljust(256, "R")
+_CLAIM_MESSAGE = "Claim held; terminal outcome not yet persisted.".ljust(
+    48, "R"
+)
+_CLAIM_MESSAGES = frozenset({_CLAIM_MESSAGE, _LEGACY_CLAIM_MESSAGE})
 _CLAIM_TOKEN_HASH_PREFIX = b"tools-runtime/claim-token/v1\x00"
 _HISTORY_TABLE_DDL = (
     "CREATE TABLE cold_history ("
@@ -211,9 +236,22 @@ _HISTORY_TABLE_DDL_V2 = (
 
 
 def _sqlite_varint_len(value: int) -> int:
-    for index in range(1, 10):
-        if value < (1 << (7 * index)):
-            return index
+    if value < 1 << 7:
+        return 1
+    if value < 1 << 14:
+        return 2
+    if value < 1 << 21:
+        return 3
+    if value < 1 << 28:
+        return 4
+    if value < 1 << 35:
+        return 5
+    if value < 1 << 42:
+        return 6
+    if value < 1 << 49:
+        return 7
+    if value < 1 << 56:
+        return 8
     return 9
 
 
@@ -266,15 +304,12 @@ def _sqlite_serial_and_len(value: Any) -> tuple[int, int]:
 def _sqlite_record_payload_size(values: tuple[Any, ...]) -> int:
     """Exact SQLite record payload length (header + serialized values)."""
 
-    serials: list[int] = []
+    header_without_size = 0
     value_bytes = 0
     for value in values:
         serial, length = _sqlite_serial_and_len(value)
-        serials.append(serial)
+        header_without_size += _sqlite_varint_len(serial)
         value_bytes += length
-    header_without_size = sum(
-        _sqlite_varint_len(serial) for serial in serials
-    )
     header_size = header_without_size
     for _ in range(4):
         candidate = header_without_size + _sqlite_varint_len(
@@ -545,9 +580,169 @@ class SqliteHistoryStore:
         self._reliable_finishes_total = 0
         self._reliable_finish_failures_total = 0
         self._reliable_unknowns_sealed_total = 0
+        self._reliable_reconciled_total = 0
+        self._read_only_handle = False
+        self._conn_cache: dict[bool, dict[str, Any]] = {
+            False: {
+                "conn": None,
+                "pid": None,
+                "identity": None,
+                "schema_state": None,
+                "schema_key": None,
+            },
+            True: {
+                "conn": None,
+                "pid": None,
+                "identity": None,
+                "schema_state": None,
+                "schema_key": None,
+            },
+        }
+        self._stats_counts_cache: dict[str, int] | None = None
+        self._stats_data_version: int | None = None
         self._initialized = False
         with self._lock:
             self._initialize_database()
+        _OPEN_HISTORY_STORES.add(self)
+
+    @classmethod
+    def open_existing(
+        cls,
+        path: str | os.PathLike[str],
+        *,
+        writable: bool = False,
+        busy_timeout_s: float = 5.0,
+    ) -> "SqliteHistoryStore":
+        """Open an existing v1/v2 cold-history file without initialization.
+
+        Unlike the normal constructor this never creates an empty file,
+        never creates/migrates schema, never switches ``journal_mode`` and
+        never writes connection PRAGMAs.  ``writable=False`` returns a
+        strictly read-only handle (``mode=ro`` + ``query_only=ON``);
+        ``writable=True`` performs the same read-only validation first and
+        only then permits explicit repair writes.  Missing, non-regular or
+        zero-byte files and unsupported schema formats fail closed.
+        """
+        try:
+            raw_path = os.fspath(path)
+        except TypeError:
+            raise ValueError("path must be a filesystem path") from None
+        if (
+            not isinstance(raw_path, str)
+            or not raw_path.strip()
+            or "\x00" in raw_path
+            or raw_path.strip().lower() == ":memory:"
+            or raw_path.strip().lower().startswith("file:")
+        ):
+            raise ValueError("path must be a dedicated SQLite filesystem path")
+        if isinstance(busy_timeout_s, bool) or not isinstance(
+            busy_timeout_s, (int, float)
+        ):
+            raise ValueError("busy_timeout_s must be positive and finite")
+        if isinstance(busy_timeout_s, float) and not busy_timeout_s > 0:
+            raise ValueError("busy_timeout_s must be positive and finite")
+        if not 0 < busy_timeout_s <= _MAX_BUSY_TIMEOUT_S:
+            raise ValueError("busy_timeout_s must be positive and finite")
+        if not isinstance(writable, bool):
+            raise TypeError("writable must be a bool")
+        abs_path = os.path.abspath(raw_path)
+        try:
+            info = os.stat(abs_path)
+        except OSError:
+            raise StoreUnavailableError() from None
+        if not _stat.S_ISREG(info.st_mode):
+            raise StoreUnavailableError()
+        if info.st_size == 0:
+            raise StoreUntrustedError()
+        obj = cls.__new__(cls)
+        obj._path = abs_path
+        obj._busy_timeout_s = float(busy_timeout_s)
+        obj._busy_timeout_ms = min(
+            int(obj._busy_timeout_s * 1000), 2_147_483_647
+        )
+        obj._page_size_configured = None
+        obj._max_bytes = None
+        obj._max_pages = None
+        obj._journal_reserve_pages = 8
+        obj._insert_headroom_pages = 2
+        obj._capacity_configured = False
+        obj._reliable_requested = False
+        obj._schema_version = _HISTORY_SCHEMA_VERSION
+        obj._claim_guards = {}
+        obj._capacity = None
+        obj._page_size = DEFAULT_PAGE_SIZE
+        obj._lock = threading.RLock()
+        obj._inserts = 0
+        obj._existing = 0
+        obj._conflicts = 0
+        obj._capacity_rejections = 0
+        obj._capacity_recoveries = 0
+        obj._maintenance_runs = 0
+        obj._cached_row_count = 0
+        obj._last_error_code = None
+        obj._reliable_claims_total = 0
+        obj._reliable_claim_existing_total = 0
+        obj._reliable_claim_conflicts_total = 0
+        obj._reliable_finishes_total = 0
+        obj._reliable_finish_failures_total = 0
+        obj._reliable_unknowns_sealed_total = 0
+        obj._reliable_reconciled_total = 0
+        # Validation always uses the no-side-effect immutable read-only
+        # view, even for a writable handle, so unsupported/corrupt WAL-format
+        # files cannot create sidecars before failing closed.
+        obj._read_only_handle = True
+        obj._conn_cache = {
+            False: {
+                "conn": None,
+                "pid": None,
+                "identity": None,
+                "schema_state": None,
+                "schema_key": None,
+            },
+            True: {
+                "conn": None,
+                "pid": None,
+                "identity": None,
+                "schema_state": None,
+                "schema_key": None,
+            },
+        }
+        obj._stats_counts_cache = None
+        obj._stats_data_version = None
+        obj._initialized = True
+        try:
+            with obj._lock:
+                conn = obj._connect(read_only=True)
+                schema = obj._ensure_schema(conn, create=False)
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                obj._page_size = int(
+                    conn.execute("PRAGMA page_size").fetchone()[0]
+                )
+                obj._schema_version = (
+                    _RELIABLE_SCHEMA_VERSION
+                    if schema == "v2"
+                    else _HISTORY_SCHEMA_VERSION
+                )
+                obj._capacity = obj._compute_capacity(obj._page_size)
+                obj._cached_row_count = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM cold_history"
+                    ).fetchone()[0]
+                )
+                # Drop the immutable validation connection before a writable
+                # handle starts serving reads/writes (or a preview handle
+                # reopens its own one-shot immutable read-only view).
+                obj._close_cached_connection_locked()
+                obj._read_only_handle = not writable
+            _OPEN_HISTORY_STORES.add(obj)
+            return obj
+        except BaseException:
+            try:
+                obj._close_cached_connection_locked()
+            except Exception:
+                pass
+            raise
 
     @property
     def path(self) -> str:
@@ -561,13 +756,28 @@ class SqliteHistoryStore:
         try:
             guards = getattr(self, "_claim_guards", None)
             lock = getattr(self, "_lock", None)
-            if not guards or lock is None:
+            if lock is None:
                 return
             with lock:
-                for request_id in list(guards):
-                    self._release_claim_guard_locked(request_id)
+                if guards:
+                    for request_id in list(guards):
+                        self._release_claim_guard_locked(request_id)
+                self._close_cached_connection_locked()
         except Exception:
             pass
+
+    def close(self) -> None:
+        """Deterministically close cached SQLite connections.
+
+        Claim execution guard file descriptors are deliberately not released
+        here: an in-flight claim guard proves handler execution and must stay
+        open until ``finish_claim``/``release_claim_guard``/process exit.
+        The object remains usable (a later operation may reopen a connection)
+        and ``close`` is idempotent; callers such as CLIs should call it after
+        saving final statistics and before deleting temporary directories.
+        """
+        with self._lock:
+            self._close_cached_connection_locked()
 
     @property
     def reliable_history(self) -> bool:
@@ -596,11 +806,10 @@ class SqliteHistoryStore:
     def _refresh_schema_version_locked(self) -> None:
         if not self._initialized:
             return
-        conn: sqlite3.Connection | None = None
         try:
             self._require_file()
             conn = self._connect(read_only=True)
-            state = self._schema_state(conn)
+            state = self._ensure_schema(conn, create=False)
             if state == "v2":
                 self._schema_version = _RELIABLE_SCHEMA_VERSION
             elif state == "v1":
@@ -609,12 +818,6 @@ class SqliteHistoryStore:
             # Leave the cached version for subsequent operations to report
             # their precise storage error; the upgrade only moves 1 -> 2.
             return
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except sqlite3.Error:
-                    pass
 
     def cached_row_count(self) -> int:
         with self._lock:
@@ -852,48 +1055,170 @@ class SqliteHistoryStore:
             limit = max(int(effective), current)
         conn.execute(f"PRAGMA max_page_count = {limit}")
 
-    def _require_file(self) -> None:
-        parent = os.path.dirname(self._path) or "."
-        if not os.path.exists(self._path):
-            if not os.path.isdir(parent):
-                raise StoreUnavailableError()
+    def _require_file(self) -> os.stat_result:
+        try:
+            info = os.stat(self._path)
+        except OSError:
+            if getattr(self, "_initialized", False) and (
+                getattr(self, "_conn_cache", None) is not None
+            ):
+                self._close_cached_connection_locked()
+            raise StoreUnavailableError() from None
+        if not _stat.S_ISREG(info.st_mode):
+            if getattr(self, "_initialized", False) and (
+                getattr(self, "_conn_cache", None) is not None
+            ):
+                self._close_cached_connection_locked()
             raise StoreUnavailableError()
-        if not os.path.isdir(parent):
-            raise StoreUnavailableError()
+        if (
+            info.st_size == 0
+            and getattr(self, "_initialized", False)
+            and getattr(self, "_conn_cache", None) is not None
+        ):
+            self._close_cached_connection_locked()
+            raise StoreUntrustedError()
+        return info
+
+    def _close_cached_connection_locked(
+        self, read_only: bool | None = None
+    ) -> None:
+        modes = (
+            (False, True)
+            if read_only is None
+            else (bool(read_only),)
+        )
+        closed = False
+        for mode in modes:
+            slot = self._conn_cache.get(mode)
+            if slot is None:
+                continue
+            conn = slot["conn"]
+            slot["conn"] = None
+            slot["pid"] = None
+            slot["identity"] = None
+            slot["schema_state"] = None
+            slot["schema_key"] = None
+            if conn is not None:
+                closed = True
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+        if closed:
+            self._invalidate_stats_cache_locked()
+
+    def _conn_slot_for_conn(
+        self, conn: sqlite3.Connection
+    ) -> dict[str, Any] | None:
+        for slot in self._conn_cache.values():
+            if slot["conn"] is conn:
+                return slot
+        return None
+
+    def _release_connection(self, conn: sqlite3.Connection) -> None:
+        if self._conn_slot_for_conn(conn) is not None:
+            return
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+
+    def _finish_maintenance_conn(
+        self, conn: sqlite3.Connection | None
+    ) -> None:
+        # Maintenance operations (integrity check / VACUUM snapshots) use
+        # fresh connection boundaries; close both cached modes so stale
+        # snapshots/sidecar handles are never retained across VACUUM.
+        if conn is None:
+            return
+        if self._conn_slot_for_conn(conn) is not None:
+            self._close_cached_connection_locked()
+        else:
+            self._release_connection(conn)
+
+    def _invalidate_stats_cache_locked(self) -> None:
+        self._stats_counts_cache = None
+        self._stats_data_version = None
+
+    def _adjust_stats_count_locked(
+        self, status: str, delta: int
+    ) -> None:
+        cache = self._stats_counts_cache
+        if cache is None or delta == 0:
+            return
+        updated = cache.get(status, 0) + delta
+        if updated <= 0:
+            cache.pop(status, None)
+        else:
+            cache[status] = updated
 
     def _connect(
         self, *, read_only: bool = False
     ) -> sqlite3.Connection:
+        mode = bool(read_only)
+        if not mode and self._read_only_handle:
+            raise StoreUnavailableError()
+        info: os.stat_result | None = None
         if self._initialized:
-            self._require_file()
+            info = self._require_file()
+        pid = os.getpid()
+        identity = (
+            (info.st_dev, info.st_ino) if info is not None else None
+        )
+        stale = False
+        for slot in self._conn_cache.values():
+            if slot["conn"] is not None and (
+                slot["pid"] != pid or slot["identity"] != identity
+            ):
+                stale = True
+                break
+        if stale:
+            self._close_cached_connection_locked()
+        slot = self._conn_cache[mode]
+        if (
+            slot["conn"] is not None
+            and slot["pid"] == pid
+            and slot["identity"] == identity
+        ):
+            return slot["conn"]
+        if slot["conn"] is not None:
+            self._close_cached_connection_locked(mode)
         conn: sqlite3.Connection | None = None
         try:
-            if read_only:
-                uri = (
-                    Path(os.path.abspath(self._path)).as_uri()
-                    + "?mode=ro"
+            if mode:
+                uri = _readonly_sqlite_uri(
+                    self._path,
+                    immutable_wal=self._read_only_handle,
                 )
                 conn = sqlite3.connect(
                     uri,
                     uri=True,
                     timeout=self._busy_timeout_s,
                     isolation_level=None,
+                    check_same_thread=False,
                 )
+                conn.execute(
+                    f"PRAGMA busy_timeout = {self._busy_timeout_ms}"
+                )
+                conn.execute("PRAGMA query_only = ON")
             else:
                 conn = sqlite3.connect(
                     self._path,
                     timeout=self._busy_timeout_s,
                     isolation_level=None,
+                    check_same_thread=False,
                 )
-            conn.execute(
-                f"PRAGMA busy_timeout = {self._busy_timeout_ms}"
-            )
-            if read_only:
-                conn.execute("PRAGMA query_only = ON")
-            else:
+                conn.execute(
+                    f"PRAGMA busy_timeout = {self._busy_timeout_ms}"
+                )
                 conn.execute("PRAGMA temp_store = MEMORY")
                 conn.execute("PRAGMA synchronous = FULL")
                 self._apply_hard_page_limit(conn)
+            slot["conn"] = conn
+            slot["pid"] = pid
+            slot["identity"] = identity
+            slot["schema_state"] = None
+            slot["schema_key"] = None
             return conn
         except (sqlite3.Error, OSError, ValueError):
             if conn is not None:
@@ -970,55 +1295,93 @@ class SqliteHistoryStore:
         raise StoreUntrustedError()
 
     def _ensure_schema(
-        self, conn: sqlite3.Connection, *, create: bool
+        self,
+        conn: sqlite3.Connection,
+        *,
+        create: bool,
+        force: bool = False,
     ) -> str:
-        state = self._schema_snapshot(conn)
-        if state == "v2" and _fcntl is None:
-            raise StoreUnavailableError()
-        if (
-            state == "empty"
-            and create
-            and self._reliable_requested
-            and _fcntl is None
-        ):
-            raise StoreUnavailableError()
-        if state in ("v1", "v2"):
-            if state == "v2":
-                self._schema_version = _RELIABLE_SCHEMA_VERSION
-            return state
-        if state == "empty" and create:
-            if self._page_size_configured is not None:
-                conn.execute(
-                    f"PRAGMA page_size = {self._page_size_configured}"
+        slot = self._conn_slot_for_conn(conn) if not create else None
+        started = not conn.in_transaction
+        if started:
+            conn.execute("BEGIN")
+        try:
+            # Bind the cached DDL validation to one consistent SQLite read
+            # snapshot containing schema_version, user_version and
+            # data_version.  A plain schema_version cookie alone misses
+            # external ``PRAGMA user_version`` changes; data_version also
+            # notices external commits that do not change schema_version.
+            key = (
+                int(
+                    conn.execute(
+                        "PRAGMA schema_version"
+                    ).fetchone()[0]
+                ),
+                int(
+                    conn.execute(
+                        "PRAGMA user_version"
+                    ).fetchone()[0]
+                ),
+                int(
+                    conn.execute(
+                        "PRAGMA data_version"
+                    ).fetchone()[0]
+                ),
+            )
+            state: str | None = None
+            if (
+                not force
+                and slot is not None
+                and slot["schema_key"] == key
+                and slot["schema_state"] in ("empty", "v1", "v2")
+            ):
+                state = slot["schema_state"]
+            if state is None:
+                # Full exact DDL/user_version validation runs inside the
+                # same snapshot when the cache is cold, any component of the
+                # key changed, or a write transaction forces revalidation.
+                try:
+                    state = self._schema_state(conn)
+                except StoreError:
+                    if slot is not None:
+                        slot["schema_key"] = None
+                        slot["schema_state"] = None
+                    self._invalidate_stats_cache_locked()
+                    raise
+                if slot is not None:
+                    slot["schema_key"] = key
+                    slot["schema_state"] = state
+            if state == "v2" and _fcntl is None:
+                raise StoreUnavailableError()
+            if state in ("v1", "v2"):
+                if slot is not None:
+                    slot["schema_key"] = key
+                    slot["schema_state"] = state
+                target = (
+                    _RELIABLE_SCHEMA_VERSION
+                    if state == "v2"
+                    else _HISTORY_SCHEMA_VERSION
                 )
-            conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                if self._reliable_requested:
-                    conn.execute(_HISTORY_TABLE_DDL_V2)
-                    conn.execute(
-                        f"PRAGMA user_version = {_RELIABLE_SCHEMA_VERSION}"
+                if self._schema_version != target:
+                    self._invalidate_stats_cache_locked()
+                    self._schema_version = target
+                return state
+            if state == "empty":
+                if create:
+                    raise StoreUnavailableError(
+                        "schema creation is not supported via read path"
                     )
-                    created = "v2"
-                    self._schema_version = _RELIABLE_SCHEMA_VERSION
-                else:
-                    conn.execute(_HISTORY_TABLE_DDL)
-                    conn.execute(
-                        f"PRAGMA user_version = {_HISTORY_SCHEMA_VERSION}"
-                    )
-                    created = "v1"
-                    self._schema_version = _HISTORY_SCHEMA_VERSION
-                conn.execute("COMMIT")
-                return created
-            except BaseException:
+                if slot is not None:
+                    slot["schema_key"] = key
+                    slot["schema_state"] = "empty"
+                return "empty"
+            raise StoreUntrustedError()
+        finally:
+            if started and conn.in_transaction:
                 try:
                     conn.execute("ROLLBACK")
                 except sqlite3.Error:
                     pass
-                raise
-        if state == "empty":
-            return "empty"
-        raise StoreUntrustedError()
 
     @staticmethod
     def _normalize_record(record: ColdHistoryRecord) -> tuple[Any, ...]:
@@ -1223,7 +1586,7 @@ class SqliteHistoryStore:
                 not isinstance(claim_token_hash, bytes)
                 or len(claim_token_hash) != 32
                 or receipt_code != _CLAIM_CODE
-                or receipt_message != _CLAIM_MESSAGE
+                or receipt_message not in _CLAIM_MESSAGES
                 or reclaimed != 1
                 or cancel_requested != 0
                 or completed_seq != 0
@@ -1327,7 +1690,7 @@ class SqliteHistoryStore:
         conn: sqlite3.Connection | None = None
         try:
             conn = self._connect(read_only=True)
-            schema = self._ensure_schema(conn, create=False)
+            schema = self._ensure_schema(conn, create=False, force=True)
             if schema == "empty":
                 return self._admission_for_empty()
             if schema not in ("v1", "v2"):
@@ -1357,70 +1720,74 @@ class SqliteHistoryStore:
                 + SQLITE_PREFLIGHT_PROBE_SLACK_PAGES
             ):
                 return True
-            conn.close()
+            if self._read_only_handle:
+                # A read-only preview handle must never write a rollback
+                # probe near the quota; fail conservatively without error.
+                return False
+            self._release_connection(conn)
             conn = self._connect()
-            schema = self._ensure_schema(conn, create=False)
-            if schema not in ("v1", "v2"):
-                raise StoreUntrustedError()
-            expect_v2 = schema == "v2"
-            reliable_probe = expect_v2
-            if reliable_probe:
-                columns = _HISTORY_COLUMNS_V2
-                probe = (
-                    "\x01probe-capacity-request",
-                    "probe.tool",
-                    b"\x00" * 32,
-                    "unmanaged",
-                    None,
-                    None,
-                    json.dumps(
-                        ["probe.run"],
-                        sort_keys=True,
-                        separators=(",", ":"),
-                    ),
-                    "claimed",
-                    _CLAIM_CODE,
-                    _CLAIM_MESSAGE,
-                    1,
-                    0,
-                    0,
-                    "manager",
-                    b"\x00" * 32,
-                    None,
-                )
-            else:
-                columns = (
-                    _HISTORY_COLUMNS_V2
-                    if expect_v2
-                    else _HISTORY_COLUMNS
-                )
-                probe14 = (
-                    "\x01probe-capacity-request",
-                    "probe.tool",
-                    b"\x00" * 32,
-                    "unmanaged",
-                    None,
-                    None,
-                    json.dumps(
-                        ["probe.run"],
-                        sort_keys=True,
-                        separators=(",", ":"),
-                    ),
-                    "terminal_summary",
-                    "OK",
-                    _RECLAIMED_SUMMARY_MESSAGE,
-                    1,
-                    0,
-                    0,
-                    "manager",
-                )
-                probe = (
-                    probe14 + (None, None)
-                    if expect_v2
-                    else probe14
-                )
             conn.execute("BEGIN IMMEDIATE")
             try:
+                schema = self._ensure_schema(conn, create=False, force=True)
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                expect_v2 = schema == "v2"
+                reliable_probe = expect_v2
+                if reliable_probe:
+                    columns = _HISTORY_COLUMNS_V2
+                    probe = (
+                        "\x01probe-capacity-request",
+                        "probe.tool",
+                        b"\x00" * 32,
+                        "unmanaged",
+                        None,
+                        None,
+                        json.dumps(
+                            ["probe.run"],
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                        "claimed",
+                        _CLAIM_CODE,
+                        _CLAIM_MESSAGE,
+                        1,
+                        0,
+                        0,
+                        "manager",
+                        b"\x00" * 32,
+                        None,
+                    )
+                else:
+                    columns = (
+                        _HISTORY_COLUMNS_V2
+                        if expect_v2
+                        else _HISTORY_COLUMNS
+                    )
+                    probe14 = (
+                        "\x01probe-capacity-request",
+                        "probe.tool",
+                        b"\x00" * 32,
+                        "unmanaged",
+                        None,
+                        None,
+                        json.dumps(
+                            ["probe.run"],
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                        "terminal_summary",
+                        "OK",
+                        _RECLAIMED_SUMMARY_MESSAGE,
+                        1,
+                        0,
+                        0,
+                        "manager",
+                    )
+                    probe = (
+                        probe14 + (None, None)
+                        if expect_v2
+                        else probe14
+                    )
                 if not self._admission_available(conn):
                     return False
                 try:
@@ -1451,33 +1818,37 @@ class SqliteHistoryStore:
         finally:
             if conn is not None:
                 try:
-                    conn.close()
+                    self._release_connection(conn)
                 except sqlite3.Error:
                     pass
 
     def insert(self, record: ColdHistoryRecord) -> str:
         values = self._normalize_record(record)
         with self._lock:
+            if self._read_only_handle:
+                raise StoreUnavailableError()
             self._require_file()
             conn: sqlite3.Connection | None = None
             try:
                 conn = self._connect()
-                schema = self._ensure_schema(conn, create=False)
-                if schema not in ("v1", "v2"):
-                    raise StoreUntrustedError()
-                expect_v2 = schema == "v2"
-                columns = (
-                    _HISTORY_COLUMNS_V2
-                    if expect_v2
-                    else _HISTORY_COLUMNS
-                )
-                insert_values = (
-                    values + (None, None)
-                    if expect_v2
-                    else values
-                )
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    schema = self._ensure_schema(
+                        conn, create=False, force=True
+                    )
+                    if schema not in ("v1", "v2"):
+                        raise StoreUntrustedError()
+                    expect_v2 = schema == "v2"
+                    columns = (
+                        _HISTORY_COLUMNS_V2
+                        if expect_v2
+                        else _HISTORY_COLUMNS
+                    )
+                    insert_values = (
+                        values + (None, None)
+                        if expect_v2
+                        else values
+                    )
                     row = conn.execute(
                         "SELECT "
                         + ", ".join(columns)
@@ -1513,6 +1884,9 @@ class SqliteHistoryStore:
                     conn.execute("COMMIT")
                     self._inserts += 1
                     self._cached_row_count += 1
+                    self._adjust_stats_count_locked(
+                        record.receipt_status, 1
+                    )
                     self._note_health_error(None)
                     return "inserted"
                 except StoreError as exc:
@@ -1541,7 +1915,7 @@ class SqliteHistoryStore:
             finally:
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
 
@@ -1596,6 +1970,8 @@ class SqliteHistoryStore:
         exclusive: bool,
         blocking: bool,
     ) -> int | None:
+        if self._read_only_handle:
+            raise StoreUnavailableError()
         if _fcntl is None:
             raise StoreUnavailableError()
         flags = _fcntl.LOCK_EX if exclusive else _fcntl.LOCK_SH
@@ -1747,10 +2123,11 @@ class SqliteHistoryStore:
                 padding = candidate_padding
                 break
         if padding is None:
-            # Monotonic fallback for unusual threshold cases: pick the
-            # largest padding whose payload fits inside the old payload.
+            # Monotonic exact search for header/serial threshold cases.
+            # Never accept a shorter record: if no padding length yields
+            # exactly the original payload length, fail closed as capacity
+            # refusal so the claimed row rolls back untouched.
             low, high = 0, max(guess * 2, old_payload_size + 64)
-            best: bytes | None = None
             while low <= high:
                 middle = (low + high) // 2
                 candidate_padding = b"\x00" * middle
@@ -1758,16 +2135,14 @@ class SqliteHistoryStore:
                     base_values[:-1] + (candidate_padding,)
                 )
                 if size == old_payload_size:
-                    best = candidate_padding
+                    padding = candidate_padding
                     break
                 if size < old_payload_size:
-                    best = candidate_padding
                     low = middle + 1
                 else:
                     high = middle - 1
-            if best is None:
+            if padding is None:
                 raise StoreCapacityError()
-            padding = best
         cursor = conn.execute(
             "UPDATE cold_history SET "
             "receipt_status = ?, receipt_code = ?, "
@@ -1806,8 +2181,10 @@ class SqliteHistoryStore:
 
         The transaction is serialized by ``BEGIN IMMEDIATE`` across all
         processes sharing this SQLite file.  A newly committed row is padded
-        with a fixed 256-byte claim message and a max-length placeholder code;
-        terminalization replaces it with a strictly smaller row.  Existing
+        with a fixed compact claim message (legacy 256-byte claim rows from
+        older v2 binaries remain decodable/updatable) and a max-length
+        placeholder code; terminalization preserves the exact record payload
+        length via ``terminal_padding``.  Existing
         terminal/claimed rows are returned without touching the handler or
         rewriting evidence.  A shared process guard file is held from before
         commit until finish/release/exit; safe explicit sealing proves no
@@ -1843,6 +2220,8 @@ class SqliteHistoryStore:
         except (TypeError, ValueError):
             raise
         with self._lock:
+            if self._read_only_handle:
+                raise StoreUnavailableError()
             self._require_file()
             conn: sqlite3.Connection | None = None
             guard_fd: int | None = None
@@ -1855,11 +2234,13 @@ class SqliteHistoryStore:
                 _register_local_guard(self._path)
                 guard_registered = True
                 conn = self._connect()
-                schema = self._ensure_schema(conn, create=False)
-                if schema != "v2":
-                    raise StoreUntrustedError()
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    schema = self._ensure_schema(
+                        conn, create=False, force=True
+                    )
+                    if schema != "v2":
+                        raise StoreUntrustedError()
                     row = conn.execute(
                         "SELECT "
                         + ", ".join(_HISTORY_COLUMNS_V2)
@@ -1962,6 +2343,7 @@ class SqliteHistoryStore:
                     conn.execute("COMMIT")
                     self._reliable_claims_total += 1
                     self._cached_row_count += 1
+                    self._adjust_stats_count_locked("claimed", 1)
                     self._note_health_error(None)
                     self._claim_guards[request_id] = (
                         guard_fd,
@@ -2002,7 +2384,7 @@ class SqliteHistoryStore:
                     self._release_guard_fd(guard_fd)
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
 
@@ -2043,15 +2425,19 @@ class SqliteHistoryStore:
             raise ValueError("invalid terminal summary message")
         expected_hash = self._token_hash(claim_token)
         with self._lock:
+            if self._read_only_handle:
+                raise StoreUnavailableError()
             self._require_file()
             conn: sqlite3.Connection | None = None
             try:
                 conn = self._connect()
-                schema = self._ensure_schema(conn, create=False)
-                if schema != "v2":
-                    raise StoreUntrustedError()
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    schema = self._ensure_schema(
+                        conn, create=False, force=True
+                    )
+                    if schema != "v2":
+                        raise StoreUntrustedError()
                     row = conn.execute(
                         "SELECT "
                         + ", ".join(_HISTORY_COLUMNS_V2)
@@ -2089,6 +2475,10 @@ class SqliteHistoryStore:
                         raise StoreUntrustedError()
                     conn.execute("COMMIT")
                     self._reliable_finishes_total += 1
+                    self._adjust_stats_count_locked("claimed", -1)
+                    self._adjust_stats_count_locked(
+                        "terminal_summary", 1
+                    )
                     self._note_health_error(None)
                     return "updated"
                 except StoreError as exc:
@@ -2120,7 +2510,7 @@ class SqliteHistoryStore:
                 )
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
 
@@ -2148,6 +2538,8 @@ class SqliteHistoryStore:
             if not valid_request_id(request_id):
                 raise ValueError("invalid request identifier")
         with self._lock:
+            if self._read_only_handle:
+                raise StoreUnavailableError()
             self._require_file()
             if self._claim_guards or _has_local_guard(self._path):
                 return 0
@@ -2164,11 +2556,14 @@ class SqliteHistoryStore:
                 ):
                     return 0
                 conn = self._connect()
-                schema = self._ensure_schema(conn, create=False)
-                if schema != "v2":
-                    return 0
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    schema = self._ensure_schema(
+                        conn, create=False, force=True
+                    )
+                    if schema != "v2":
+                        conn.execute("ROLLBACK")
+                        return 0
                     rows = []
                     for request_id in dict.fromkeys(request_ids):
                         row = conn.execute(
@@ -2203,6 +2598,12 @@ class SqliteHistoryStore:
                         conn.execute("ROLLBACK")
                     else:
                         conn.execute("COMMIT")
+                        self._adjust_stats_count_locked(
+                            "claimed", -sealed
+                        )
+                        self._adjust_stats_count_locked(
+                            "unknown", sealed
+                        )
                     self._reliable_unknowns_sealed_total += sealed
                     self._note_health_error(None)
                     return sealed
@@ -2233,7 +2634,7 @@ class SqliteHistoryStore:
                     self._release_guard_fd(exclusive_fd)
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
 
@@ -2280,9 +2681,261 @@ class SqliteHistoryStore:
             finally:
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
+
+    # ------------------------------------------------------------------
+    # Host-only reconciliation helpers.  These are deliberately not
+    # reachable through Core IPC, manager task APIs or public routing
+    # projections.  Managed identities and bindings must never be copied
+    # into reports.
+    # ------------------------------------------------------------------
+
+    def _reconcile_list_ids(
+        self, after_id: str | None, limit: int
+    ) -> list[str]:
+        if after_id is not None and not valid_request_id(after_id):
+            raise ValueError("invalid cursor request identifier")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > 8192
+        ):
+            raise ValueError("limit must be between 1 and 8192")
+        with self._lock:
+            self._require_file()
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._connect(read_only=True)
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    return []
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                if after_id is None:
+                    rows = conn.execute(
+                        "SELECT request_id FROM cold_history "
+                        "ORDER BY request_id LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT request_id FROM cold_history "
+                        "WHERE request_id > ? "
+                        "ORDER BY request_id LIMIT ?",
+                        (after_id, limit),
+                    ).fetchall()
+                result: list[str] = []
+                for (request_id,) in rows:
+                    if not isinstance(request_id, str) or not valid_request_id(
+                        request_id
+                    ):
+                        raise StoreUntrustedError()
+                    result.append(request_id)
+                return result
+            except StoreError as exc:
+                self._note_health_error(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                if conn is not None:
+                    try:
+                        self._release_connection(conn)
+                    except sqlite3.Error:
+                        pass
+
+    def _reconcile_list_ids_offset(
+        self, offset: int, limit: int
+    ) -> list[str]:
+        """Read a bounded sorted identity window using SQL LIMIT/OFFSET.
+
+        Memory is bounded by ``limit`` even for a large ``offset``.  The
+        dual-store merge cursor records per-store consumed counts so pages
+        never materialize an offset-sized prefix set.
+        """
+        if (
+            isinstance(offset, bool)
+            or not isinstance(offset, int)
+            or offset < 0
+            or offset > (1 << 63) - 1
+        ):
+            raise ValueError("offset out of range")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > 8192
+        ):
+            raise ValueError("limit must be between 1 and 8192")
+        with self._lock:
+            self._require_file()
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._connect(read_only=True)
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    return []
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                rows = conn.execute(
+                    "SELECT request_id FROM cold_history "
+                    "ORDER BY request_id LIMIT ? OFFSET ?",
+                    (limit, offset),
+                ).fetchall()
+                result: list[str] = []
+                for (request_id,) in rows:
+                    if not isinstance(
+                        request_id, str
+                    ) or not valid_request_id(request_id):
+                        raise StoreUntrustedError()
+                    result.append(request_id)
+                return result
+            except StoreError as exc:
+                self._note_health_error(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                if conn is not None:
+                    try:
+                        self._release_connection(conn)
+                    except sqlite3.Error:
+                        pass
+
+    def _reconcile_validate_existing(self) -> str:
+        """Read-only validation of an existing cold-history file.
+
+        Missing/non-regular/zero-byte/corrupt/unsupported files fail closed
+        without creating or initializing anything.
+        """
+        with self._lock:
+            self._require_file()
+            try:
+                info = os.stat(self._path)
+            except OSError:
+                raise StoreUnavailableError() from None
+            if info.st_size == 0:
+                raise StoreUntrustedError()
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._connect(read_only=True)
+                schema = self._ensure_schema(conn, create=False)
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                return schema
+            except StoreError as exc:
+                self._note_health_error(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                if conn is not None:
+                    try:
+                        self._release_connection(conn)
+                    except sqlite3.Error:
+                        pass
+
+    def _reconcile_inspect_row(
+        self, request_id: str
+    ) -> tuple[str, _RawHistoryRow | None]:
+        if not valid_request_id(request_id):
+            raise ValueError("invalid request identifier")
+        with self._lock:
+            self._require_file()
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._connect(read_only=True)
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    return ("empty", None)
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                columns = (
+                    _HISTORY_COLUMNS_V2
+                    if schema == "v2"
+                    else _HISTORY_COLUMNS
+                )
+                row = conn.execute(
+                    "SELECT "
+                    + ", ".join(columns)
+                    + " FROM cold_history WHERE request_id = ?",
+                    (request_id,),
+                ).fetchone()
+                if row is None:
+                    return (schema, None)
+                raw = self._decode_raw_row(
+                    row, expect_v2=schema == "v2"
+                )
+                self._note_health_error(None)
+                return (schema, raw)
+            except StoreError as exc:
+                self._note_health_error(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                if conn is not None:
+                    try:
+                        self._release_connection(conn)
+                    except sqlite3.Error:
+                        pass
+
+    def _reconcile_guard_active_peek(self) -> bool:
+        """Read-only conservative active-guard probe for preview reports.
+
+        Never creates the lock file: a missing lock path means no cooperating
+        claim guard has ever been opened for this store path (subject to the
+        usual same-real-path contract).  Existing lock files are tested with
+        a non-blocking shared/exclusive lock; any error is treated as active
+        so preview never claims repairability it cannot prove.
+        """
+        with self._lock:
+            self._require_file()
+            if self._claim_guards or _has_local_guard(self._path):
+                return True
+            if _fcntl is None:
+                raise StoreUnavailableError()
+            lock_path = self._guard_lock_path()
+            try:
+                fd = os.open(
+                    lock_path,
+                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+                )
+            except FileNotFoundError:
+                return False
+            except OSError:
+                return True
+            try:
+                info = os.fstat(fd)
+                if not _stat.S_ISREG(info.st_mode):
+                    return True
+                try:
+                    _fcntl.flock(
+                        fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB
+                    )
+                except OSError:
+                    return True
+                try:
+                    _fcntl.flock(fd, _fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                return False
+            finally:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     def lookup_record(
         self, request_id: str
@@ -2330,7 +2983,7 @@ class SqliteHistoryStore:
             finally:
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
 
@@ -2385,7 +3038,7 @@ class SqliteHistoryStore:
             finally:
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
 
@@ -2421,100 +3074,163 @@ class SqliteHistoryStore:
 
     def stats(self) -> dict[str, Any]:
         with self._lock:
-            self._require_file()
+            file_bytes = int(self._require_file().st_size)
             capacity = self._capacity
             assert capacity is not None
             sidecars = sidecar_sizes(self._path)
             conn: sqlite3.Connection | None = None
             try:
-                conn = self._connect(read_only=True)
-                schema = self._ensure_schema(conn, create=False)
-                if schema not in ("empty", "v1", "v2"):
-                    raise StoreUntrustedError()
-                page_count = int(
-                    conn.execute("PRAGMA page_count").fetchone()[0]
+                # A normal writable handle samples/validates on its cached
+                # RW connection inside a read-only transaction.  Own writes
+                # use that same connection, so ``PRAGMA data_version`` is
+                # unchanged by own commits and the incrementally maintained
+                # counts cache stays valid.  External commits (another
+                # connection/handle) change data_version and trigger full
+                # decode/revalidation.  A genuine read-only handle keeps its
+                # strict mode=ro connection and never opens RW.
+                conn = (
+                    self._connect(read_only=True)
+                    if self._read_only_handle
+                    else self._connect()
                 )
-                freelist_count = int(
-                    conn.execute(
-                        "PRAGMA freelist_count"
-                    ).fetchone()[0]
-                )
-                row_count = 0
-                claimed_rows = 0
-                terminal_rows = 0
-                unknown_rows = 0
-                conflict_rows = 0
-                storage_error_rows = 0
-                if schema != "empty":
-                    expect_v2 = schema == "v2"
-                    columns = (
-                        _HISTORY_COLUMNS_V2
-                        if expect_v2
-                        else _HISTORY_COLUMNS
+                started_tx = not conn.in_transaction
+                if started_tx:
+                    conn.execute("BEGIN")
+                try:
+                    schema = self._ensure_schema(
+                        conn, create=False
                     )
-                    rows = conn.execute(
-                        "SELECT "
-                        + ", ".join(columns)
-                        + " FROM cold_history"
-                    ).fetchall()
-                    row_count = len(rows)
-                    for row in rows:
-                        raw = self._decode_raw_row(
-                            row, expect_v2=expect_v2
+                    if schema not in ("empty", "v1", "v2"):
+                        raise StoreUntrustedError()
+                    page_count = int(
+                        conn.execute(
+                            "PRAGMA page_count"
+                        ).fetchone()[0]
+                    )
+                    freelist_count = int(
+                        conn.execute(
+                            "PRAGMA freelist_count"
+                        ).fetchone()[0]
+                    )
+                    row_count = 0
+                    claimed_rows = 0
+                    terminal_rows = 0
+                    unknown_rows = 0
+                    conflict_rows = 0
+                    storage_error_rows = 0
+                    if schema != "empty":
+                        data_version = int(
+                            conn.execute(
+                                "PRAGMA data_version"
+                            ).fetchone()[0]
                         )
-                        if raw.claimed:
-                            claimed_rows += 1
-                        elif raw.receipt_status == "unknown":
-                            unknown_rows += 1
-                        elif raw.receipt_status == "conflict":
-                            conflict_rows += 1
-                        elif raw.receipt_status == "storage_error":
-                            storage_error_rows += 1
-                    terminal_rows = row_count - claimed_rows
-                db_bytes = max(
-                    file_size(self._path),
-                    page_count * self._page_size,
-                )
-                can_accept = True
-                if self._capacity_configured:
-                    can_accept = (
-                        self._admission_for_empty()
-                        if schema == "empty"
-                        else admission_available(
-                            page_count=page_count,
-                            freelist_count=freelist_count,
-                            db_file_bytes=db_bytes,
-                            capacity=capacity,
-                            headroom_pages=(
+                        counts = self._stats_counts_cache
+                        if (
+                            counts is None
+                            or self._stats_data_version
+                            != data_version
+                        ):
+                            expect_v2 = schema == "v2"
+                            columns = (
+                                _HISTORY_COLUMNS_V2
+                                if expect_v2
+                                else _HISTORY_COLUMNS
+                            )
+                            rows = conn.execute(
+                                "SELECT "
+                                + ", ".join(columns)
+                                + " FROM cold_history"
+                            ).fetchall()
+                            counts = {}
+                            for row in rows:
+                                raw = self._decode_raw_row(
+                                    row, expect_v2=expect_v2
+                                )
+                                counts[raw.receipt_status] = (
+                                    counts.get(
+                                        raw.receipt_status, 0
+                                    )
+                                    + 1
+                                )
+                            self._stats_counts_cache = dict(
+                                counts
+                            )
+                            self._stats_data_version = data_version
+                        row_count = sum(counts.values())
+                        claimed_rows = counts.get("claimed", 0)
+                        unknown_rows = counts.get("unknown", 0)
+                        conflict_rows = counts.get("conflict", 0)
+                        storage_error_rows = counts.get(
+                            "storage_error", 0
+                        )
+                        terminal_rows = (
+                            row_count - claimed_rows
+                        )
+                    db_bytes = max(
+                        file_bytes,
+                        page_count * self._page_size,
+                    )
+                    can_accept = True
+                    if self._capacity_configured:
+                        can_accept = (
+                            self._admission_for_empty()
+                            if schema == "empty"
+                            else admission_available(
+                                page_count=page_count,
+                                freelist_count=freelist_count,
+                                db_file_bytes=db_bytes,
+                                capacity=capacity,
+                                headroom_pages=(
+                                    self._admission_headroom_pages()
+                                ),
+                            )
+                        )
+                    max_page_count = capacity[
+                        "effective_page_limit"
+                    ]
+                    try:
+                        auto_vacuum = int(
+                            conn.execute(
+                                "PRAGMA auto_vacuum"
+                            ).fetchone()[0]
+                        )
+                    except sqlite3.Error:
+                        auto_vacuum = None
+                    try:
+                        journal_mode = str(
+                            conn.execute(
+                                "PRAGMA journal_mode"
+                            ).fetchone()[0]
+                        ).lower()
+                    except sqlite3.Error:
+                        journal_mode = None
+                    probe_needed = False
+                    if (
+                        can_accept
+                        and self._capacity_configured
+                        and schema in ("v1", "v2")
+                    ):
+                        effective = capacity[
+                            "effective_page_limit"
+                        ]
+                        if effective is not None:
+                            remaining = (
+                                int(effective)
+                                - page_count
+                                + max(0, freelist_count)
+                            )
+                            if remaining <= (
                                 self._admission_headroom_pages()
-                            ),
-                        )
-                    )
-                max_page_count = capacity["effective_page_limit"]
-                try:
-                    auto_vacuum = int(
-                        conn.execute(
-                            "PRAGMA auto_vacuum"
-                        ).fetchone()[0]
-                    )
-                except sqlite3.Error:
-                    auto_vacuum = None
-                try:
-                    journal_mode = str(
-                        conn.execute(
-                            "PRAGMA journal_mode"
-                        ).fetchone()[0]
-                    ).lower()
-                except sqlite3.Error:
-                    journal_mode = None
-                if (
-                    can_accept
-                    and self._capacity_configured
-                    and schema in ("v1", "v2")
-                ):
-                    if conn is not None:
-                        conn.close()
-                        conn = None
+                                + SQLITE_PREFLIGHT_PROBE_SLACK_PAGES
+                            ):
+                                probe_needed = True
+                finally:
+                    if started_tx and conn.in_transaction:
+                        try:
+                            conn.execute("ROLLBACK")
+                        except sqlite3.Error:
+                            pass
+                if probe_needed:
                     can_accept = self._probe_admission_locked()
                 self._note_health_error(None)
                 return {
@@ -2528,7 +3244,7 @@ class SqliteHistoryStore:
                         self._reliable_requested
                     ),
                     "claim_rows": claimed_rows,
-                    "terminal_rows": row_count - claimed_rows,
+                    "terminal_rows": terminal_rows,
                     "unknown_rows": unknown_rows,
                     "conflict_rows": conflict_rows,
                     "storage_error_rows": storage_error_rows,
@@ -2550,11 +3266,14 @@ class SqliteHistoryStore:
                     "reliable_unknowns_sealed_total": (
                         self._reliable_unknowns_sealed_total
                     ),
+                    "reliable_reconciled_total": (
+                        self._reliable_reconciled_total
+                    ),
                     "page_size": self._page_size,
                     "page_count": page_count,
                     "freelist_count": freelist_count,
                     "db_bytes": db_bytes,
-                    "file_bytes": file_size(self._path),
+                    "file_bytes": file_bytes,
                     "journal_bytes": sidecars["journal"],
                     "wal_bytes": sidecars["wal"],
                     "shm_bytes": sidecars["shm"],
@@ -2601,16 +3320,18 @@ class SqliteHistoryStore:
                     "maintenance_runs": self._maintenance_runs,
                 }
             except StoreError as exc:
+                self._invalidate_stats_cache_locked()
                 self._note_health_error(exc.code)
                 raise
             except (sqlite3.Error, OSError) as exc:
+                self._invalidate_stats_cache_locked()
                 mapped = self._map_error(exc)
                 self._note_health_error(mapped.code)
                 raise mapped from None
             finally:
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._release_connection(conn)
                     except sqlite3.Error:
                         pass
 
@@ -2630,6 +3351,8 @@ class SqliteHistoryStore:
                 "at least one capacity limit must be provided"
             )
         with self._lock:
+            if self._read_only_handle:
+                raise StoreUnavailableError()
             new_max_bytes = (
                 self._max_bytes
                 if max_bytes is _UNSET
@@ -2673,7 +3396,7 @@ class SqliteHistoryStore:
             try:
                 self._apply_hard_page_limit(conn)
             finally:
-                conn.close()
+                self._release_connection(conn)
             self._capacity_recoveries += 1
         return self.stats()
 
@@ -2819,6 +3542,8 @@ class SqliteHistoryStore:
         ):
             raise TypeError("maintenance flags must be bool")
         with self._lock:
+            if self._read_only_handle:
+                raise StoreUnavailableError()
             self._require_file()
             before = self._maintenance_stats_safe()
             vacuum_temp_required = 0
@@ -2945,8 +3670,8 @@ class SqliteHistoryStore:
             if not vacuum:
                 try:
                     conn = self._connect()
-                    self._ensure_schema(conn, create=False)
                     conn.execute("BEGIN IMMEDIATE")
+                    self._ensure_schema(conn, create=False, force=True)
                     integrity = conn.execute(
                         "PRAGMA integrity_check"
                     ).fetchone()
@@ -2989,7 +3714,7 @@ class SqliteHistoryStore:
                         if incremental_pages > 0
                         else "ROLLBACK"
                     )
-                    conn.close()
+                    self._finish_maintenance_conn(conn)
                     conn = None
                 except StoreError as exc:
                     if conn is not None:
@@ -2998,7 +3723,7 @@ class SqliteHistoryStore:
                         except sqlite3.Error:
                             pass
                         try:
-                            conn.close()
+                            self._finish_maintenance_conn(conn)
                         except sqlite3.Error:
                             pass
                     self._note_health_error(exc.code)
@@ -3010,7 +3735,7 @@ class SqliteHistoryStore:
                         except sqlite3.Error:
                             pass
                         try:
-                            conn.close()
+                            self._finish_maintenance_conn(conn)
                         except sqlite3.Error:
                             pass
                     if is_busy_error(exc):
@@ -3046,8 +3771,8 @@ class SqliteHistoryStore:
             digest_before: str | None = None
             try:
                 conn = self._connect()
-                self._ensure_schema(conn, create=False)
                 conn.execute("BEGIN IMMEDIATE")
+                self._ensure_schema(conn, create=False, force=True)
                 integrity = conn.execute(
                     "PRAGMA integrity_check"
                 ).fetchone()
@@ -3055,7 +3780,7 @@ class SqliteHistoryStore:
                     raise StoreUntrustedError()
                 rows_before, digest_before = self._row_summary(conn)
                 conn.execute("ROLLBACK")
-                conn.close()
+                self._finish_maintenance_conn(conn)
                 conn = None
             except StoreError as exc:
                 if conn is not None:
@@ -3064,7 +3789,7 @@ class SqliteHistoryStore:
                     except sqlite3.Error:
                         pass
                     try:
-                        conn.close()
+                        self._finish_maintenance_conn(conn)
                     except sqlite3.Error:
                         pass
                 self._note_health_error(exc.code)
@@ -3076,7 +3801,7 @@ class SqliteHistoryStore:
                     except sqlite3.Error:
                         pass
                     try:
-                        conn.close()
+                        self._finish_maintenance_conn(conn)
                     except sqlite3.Error:
                         pass
                 if is_busy_error(exc):
@@ -3092,12 +3817,12 @@ class SqliteHistoryStore:
             try:
                 conn = self._connect()
                 conn.execute("VACUUM")
-                conn.close()
+                self._finish_maintenance_conn(conn)
                 conn = None
             except StoreError as exc:
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._finish_maintenance_conn(conn)
                     except sqlite3.Error:
                         pass
                 self._note_health_error(exc.code)
@@ -3105,7 +3830,7 @@ class SqliteHistoryStore:
             except (sqlite3.Error, OSError) as exc:
                 if conn is not None:
                     try:
-                        conn.close()
+                        self._finish_maintenance_conn(conn)
                     except sqlite3.Error:
                         pass
                 if is_busy_error(exc):
@@ -3123,8 +3848,8 @@ class SqliteHistoryStore:
             digest_after: str | None = None
             try:
                 conn = self._connect()
-                self._ensure_schema(conn, create=False)
                 conn.execute("BEGIN IMMEDIATE")
+                self._ensure_schema(conn, create=False, force=True)
                 integrity = conn.execute(
                     "PRAGMA integrity_check"
                 ).fetchone()
@@ -3132,7 +3857,7 @@ class SqliteHistoryStore:
                     raise StoreUntrustedError()
                 rows_after, digest_after = self._row_summary(conn)
                 conn.execute("ROLLBACK")
-                conn.close()
+                self._finish_maintenance_conn(conn)
                 conn = None
             except StoreError as exc:
                 if conn is not None:
@@ -3141,7 +3866,7 @@ class SqliteHistoryStore:
                     except sqlite3.Error:
                         pass
                     try:
-                        conn.close()
+                        self._finish_maintenance_conn(conn)
                     except sqlite3.Error:
                         pass
                 self._note_health_error(exc.code)
@@ -3153,7 +3878,7 @@ class SqliteHistoryStore:
                     except sqlite3.Error:
                         pass
                     try:
-                        conn.close()
+                        self._finish_maintenance_conn(conn)
                     except sqlite3.Error:
                         pass
                 if is_busy_error(exc):

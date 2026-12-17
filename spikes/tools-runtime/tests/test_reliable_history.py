@@ -475,7 +475,7 @@ class ReliableHistoryStoreTests(_ReliableBase):
     ) -> None:
         history = self._history(
             "cap.sqlite3",
-            max_pages=18,
+            max_pages=12,
             insert_headroom_pages=1,
             reliable_history=True,
             busy_timeout_s=4.0,
@@ -2556,7 +2556,7 @@ print("NO_FCNTL_OK")
                 "--quota-contenders",
                 "10",
                 "--quota-max-pages",
-                "12",
+                "6",
                 "--child-timeout",
                 "10",
             ],

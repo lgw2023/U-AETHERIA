@@ -824,8 +824,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--quota-max-pages",
         type=int,
-        default=18,
-        help="Small reliable store page quota (default: 18).",
+        default=7,
+        help="Small reliable store page quota (default: 7).",
     )
     parser.add_argument(
         "--child-timeout",
@@ -860,8 +860,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.contenders < 2 or args.quota_contenders < 2:
         print("contenders must be >= 2", file=sys.stderr)
         return 2
-    if args.quota_max_pages < 12:
-        print("quota_max_pages must be >= 12", file=sys.stderr)
+    if args.quota_max_pages < 6:
+        print("quota_max_pages must be >= 6", file=sys.stderr)
         return 2
     if not args.child_timeout > 0:
         print("child_timeout must be positive", file=sys.stderr)
