@@ -6,6 +6,7 @@ import math
 import os
 import re
 import hashlib
+import stat
 import json
 import sqlite3
 import threading
@@ -143,6 +144,43 @@ def _normalize_sql(sql: str) -> str:
     return " ".join(sql.split())
 
 
+def _readonly_sqlite_uri(
+    path: str, *, immutable_wal: bool = False
+) -> str:
+    """Build a strict read-only SQLite URI.
+
+    Ordinary rollback-journal databases use ``mode=ro``.  For live writable
+    store handles that also open read-only connections, WAL reads must see
+    committed WAL changes, so plain ``mode=ro`` is used.  Only a dedicated
+    one-shot read-only preview handle (``immutable_wal=True``) uses
+    ``mode=ro&immutable=1`` for a clean WAL database (no pending non-empty
+    ``-wal`` file), avoiding creation/touching of ``-wal``/``-shm`` sidecars
+    during maintenance-window preview.  If a non-empty WAL exists in that
+    mode, read-only preview without side effects cannot prove a consistent
+    view, so it fails closed until the writer checkpoints/quiesces.
+    """
+    abs_path = os.path.abspath(path)
+    try:
+        with open(abs_path, "rb") as handle:
+            header = handle.read(20)
+    except OSError:
+        raise StoreUnavailableError() from None
+    uri = Path(abs_path).as_uri() + "?mode=ro"
+    is_wal = len(header) >= 20 and (
+        header[18] == 2 or header[19] == 2
+    )
+    if is_wal and immutable_wal:
+        wal_path = abs_path + "-wal"
+        try:
+            wal_info = os.stat(wal_path)
+        except OSError:
+            wal_info = None
+        if wal_info is not None and wal_info.st_size > 0:
+            raise StoreUnavailableError()
+        uri += "&immutable=1"
+    return uri
+
+
 class SqliteStore:
     """Dedicated local SQLite database for durable request idempotency rows.
 
@@ -192,6 +230,7 @@ class SqliteStore:
             insert_headroom_pages, "insert_headroom_pages"
         )
         self._path = os.path.abspath(raw_path)
+        self._read_only_handle = False
         self._busy_timeout_s = float(busy_timeout_s)
         self._busy_timeout_ms = min(
             int(self._busy_timeout_s * 1000), 2_147_483_647
@@ -209,6 +248,33 @@ class SqliteStore:
         self._capacity_rejections = 0
         self._capacity_recoveries = 0
         self._last_error_code: str | None = None
+
+    @classmethod
+    def open_existing_readonly(
+        cls,
+        path: str | os.PathLike[str],
+        *,
+        busy_timeout_s: float = 5.0,
+    ) -> "SqliteStore":
+        """Open a strictly read-only handle for an existing host store.
+
+        The constructor itself never touches SQLite.  This method validates
+        that the target is an existing non-empty regular file and marks the
+        handle read-only so it can serve maintenance previews (mode=ro, with
+        immutable WAL reads for a clean WAL database) without creating
+        sidecars or migrating schema; write methods fail closed.
+        """
+        obj = cls(path, busy_timeout_s=busy_timeout_s)
+        try:
+            info = os.stat(obj._path)
+        except OSError:
+            raise StoreUnavailableError() from None
+        if not stat.S_ISREG(info.st_mode):
+            raise StoreUnavailableError()
+        if info.st_size == 0:
+            raise StoreUntrustedError()
+        obj._read_only_handle = True
+        return obj
 
     @property
     def path(self) -> str:
@@ -242,9 +308,11 @@ class SqliteStore:
         try:
             conn = self._connect()
             try:
-                self._ensure_schema(conn, create=True)
+                schema = self._ensure_schema(conn, create=True)
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    if self._schema_state(conn) != schema:
+                        raise StoreUntrustedError()
                     row = conn.execute(
                         "SELECT tool_id, fingerprint, phase, outcome_code, "
                         "ownership "
@@ -363,6 +431,8 @@ class SqliteStore:
                     raise StoreUntrustedError()
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    if self._schema_state(conn) != "valid":
+                        raise StoreUntrustedError()
                     row = conn.execute(
                         "SELECT tool_id, fingerprint, phase, outcome_code, "
                         "ownership "
@@ -646,10 +716,15 @@ class SqliteStore:
             raise _map_sqlite_error(exc) from None
 
     def _connect(self, *, read_only: bool = False) -> sqlite3.Connection:
+        if not read_only and self._read_only_handle:
+            raise StoreUnavailableError()
         conn: sqlite3.Connection | None = None
         try:
             if read_only:
-                uri = Path(os.path.abspath(self._path)).as_uri() + "?mode=ro"
+                uri = _readonly_sqlite_uri(
+                    self._path,
+                    immutable_wal=self._read_only_handle,
+                )
                 conn = sqlite3.connect(
                     uri,
                     uri=True,
@@ -937,6 +1012,209 @@ class SqliteStore:
                 mapped = _map_sqlite_error(exc)
                 self._note_capacity_health(mapped.code)
                 raise mapped from None
+
+    def _reconcile_validate_existing(self) -> str:
+        """Read-only validation of an existing host SQLite file.
+
+        Never creates a missing file or schema; missing/non-regular files are
+        unavailable, zero-byte/empty/corrupt/unsupported schemas are
+        untrusted.  Valid legacy v1 schemas are returned as ``v1`` (preserved
+        for legacy classification, never migrated by reconciliation).
+        """
+        try:
+            info = os.stat(self._path)
+        except OSError:
+            raise StoreUnavailableError() from None
+        if not stat.S_ISREG(info.st_mode):
+            raise StoreUnavailableError()
+        if info.st_size == 0:
+            raise StoreUntrustedError()
+        try:
+            conn = self._connect(read_only=True)
+            try:
+                schema = self._ensure_schema(conn, create=False)
+                if schema not in ("valid", "v1"):
+                    raise StoreUntrustedError()
+                return schema
+            finally:
+                conn.close()
+        except StoreError:
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            raise _map_sqlite_error(exc) from None
+
+    def _reconcile_list_ids(
+        self, after_id: str | None, limit: int
+    ) -> list[str]:
+        """Host-only bounded identity scan for dual-store reconciliation."""
+
+        if after_id is not None and not valid_request_id(after_id):
+            raise ValueError("invalid cursor request identifier")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > 8192
+        ):
+            raise ValueError("limit must be between 1 and 2048")
+        if not os.path.exists(self._path):
+            parent = (
+                os.path.dirname(os.path.abspath(self._path))
+                or "."
+            )
+            if not os.path.isdir(parent):
+                raise StoreUnavailableError()
+            return []
+        try:
+            conn = self._connect(read_only=True)
+            try:
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    return []
+                if schema not in ("valid", "v1"):
+                    raise StoreUntrustedError()
+                if after_id is None:
+                    rows = conn.execute(
+                        "SELECT request_id FROM tool_requests "
+                        "ORDER BY request_id LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT request_id FROM tool_requests "
+                        "WHERE request_id > ? "
+                        "ORDER BY request_id LIMIT ?",
+                        (after_id, limit),
+                    ).fetchall()
+                result: list[str] = []
+                for (request_id,) in rows:
+                    if not isinstance(request_id, str) or not valid_request_id(
+                        request_id
+                    ):
+                        raise StoreUntrustedError()
+                    result.append(request_id)
+                return result
+            finally:
+                conn.close()
+        except StoreError:
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            raise _map_sqlite_error(exc) from None
+
+    def _reconcile_list_ids_offset(
+        self, offset: int, limit: int
+    ) -> list[str]:
+        """Read a bounded sorted identity window using SQL LIMIT/OFFSET.
+
+        Returns at most ``limit`` request ids starting after ``offset``
+        consumed rows; memory is bounded by ``limit`` regardless of how
+        large ``offset`` is.  Used by the dual-store offset merge cursor.
+        """
+        if (
+            isinstance(offset, bool)
+            or not isinstance(offset, int)
+            or offset < 0
+            or offset > (1 << 63) - 1
+        ):
+            raise ValueError("offset out of range")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > 8192
+        ):
+            raise ValueError("limit must be between 1 and 8192")
+        if not os.path.exists(self._path):
+            parent = (
+                os.path.dirname(os.path.abspath(self._path))
+                or "."
+            )
+            if not os.path.isdir(parent):
+                raise StoreUnavailableError()
+            return []
+        try:
+            conn = self._connect(read_only=True)
+            try:
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    return []
+                if schema not in ("valid", "v1"):
+                    raise StoreUntrustedError()
+                rows = conn.execute(
+                    "SELECT request_id FROM tool_requests "
+                    "ORDER BY request_id LIMIT ? OFFSET ?",
+                    (limit, offset),
+                ).fetchall()
+                result: list[str] = []
+                for (request_id,) in rows:
+                    if not isinstance(
+                        request_id, str
+                    ) or not valid_request_id(request_id):
+                        raise StoreUntrustedError()
+                    result.append(request_id)
+                return result
+            finally:
+                conn.close()
+        except StoreError:
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            raise _map_sqlite_error(exc) from None
+
+    def _reconcile_read_row_on_conn(
+        self,
+        conn: sqlite3.Connection,
+        request_id: str,
+        *,
+        schema: str | None = None,
+    ) -> _HostConsistencyRow | None:
+        """Host-only full row read inside an existing validated connection."""
+
+        if not valid_request_id(request_id):
+            raise ValueError("invalid request identifier")
+        if schema is None:
+            schema = self._ensure_schema(conn, create=False)
+        if schema == "empty":
+            return None
+        if schema == "v1":
+            row = conn.execute(
+                "SELECT tool_id, fingerprint, phase, outcome_code "
+                "FROM tool_requests WHERE request_id = ?",
+                (request_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            self._validate_row(*row, None)
+            return _HostConsistencyRow(
+                None, None, None, None, "legacy"
+            )
+        if schema != "valid":
+            raise StoreUntrustedError()
+        row = conn.execute(
+            "SELECT tool_id, fingerprint, phase, outcome_code, "
+            "ownership FROM tool_requests WHERE request_id = ?",
+            (request_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        self._validate_row(*row)
+        (
+            row_tool_id,
+            row_fingerprint,
+            row_phase,
+            row_outcome,
+            row_ownership,
+        ) = row
+        if row_ownership not in _OWNERSHIP_VALUES:
+            return _HostConsistencyRow(
+                None, None, None, None, "legacy"
+            )
+        return _HostConsistencyRow(
+            str(row_tool_id),
+            str(row_fingerprint),
+            str(row_phase),
+            str(row_outcome) if row_outcome is not None else None,
+            str(row_ownership),
+        )
 
     def _probe_capacity_admission_locked(self) -> bool:
         conn: sqlite3.Connection | None = None

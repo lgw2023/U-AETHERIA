@@ -64,6 +64,7 @@ from .history_store import (
     ReliableClaimResult,
     SqliteHistoryStore,
 )
+from .reconcile import reconcile_dual_stores
 
 __all__ = [
     "AsyncTaskManager",
@@ -97,6 +98,7 @@ __all__ = [
     "ReceiptQuery",
     "ReclaimReceipt",
     "ReliableClaimResult",
+    "reconcile_dual_stores",
     "ShutdownReceipt",
     "SqliteStore",
     "SqliteHistoryStore",
