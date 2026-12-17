@@ -675,19 +675,24 @@ async function main() {
       assert.match(await textOf(page, '#diagnosisAnchorRow'), /采样/);
       assert.equal(await page.locator('#diagnosisPanel').isVisible(), true);
 
-      // 下采样 W05 快照（复用真实 A 数据但声明 1800 原始点/9 快照点）。
+      // 下采样 W05 快照（复用真实 A 数据但声明 1800 原始点；快照点数按输入样本数组长度动态计算）。
       await openDebug();
       const downsampled = JSON.parse(JSON.stringify(w05A));
+      const downsampledSnapshotPoints = downsampled.resources.samples.length;
+      const downsampledRawSampleCount = 1800;
       downsampled.meta.title = 'W06 下采样 W05 对照';
-      downsampled.meta.monitor.sampleCount = 1800;
+      downsampled.meta.monitor.sampleCount = downsampledRawSampleCount;
+      downsampled.meta.monitor.snapshotSampleCount = downsampledSnapshotPoints;
       downsampled.meta.monitor.downsampled = true;
       downsampled.meta.monitor.downsamplePolicy = 'preserve-first-last-peaks-gap-fill';
       await page.locator('#restoreSampleBtn').click();
       await waitReady(page, 'appReady');
       await importWorkbenchValid('w06-downsampled-fixture.json', Buffer.from(JSON.stringify(downsampled), 'utf8'), 'W06 下采样 W05 对照');
       await openDebug();
-      assert.match(await innerTextOf(page, '#debugLimits'), /保峰下采样快照：9 快照点 \/ 1800 原始样本/);
-      assert.match(await innerTextOf(page, '#debugLimits'), /不是全程真均值/);
+      const downLimits = await innerTextOf(page, '#debugLimits');
+      const expectedDownsampledLimit = '保峰下采样快照：' + downsampledSnapshotPoints + ' 快照点 / ' + downsampledRawSampleCount + ' 原始样本';
+      assert.equal(downLimits.includes(expectedDownsampledLimit), true, downLimits);
+      assert.match(downLimits, /不是全程真均值/);
       await page.locator('.debug-event-btn[data-category="resource_anomaly"]').first().click();
       await waitFor(async () => (await page.locator('#debugDetailAlias').textContent()).length > 0);
       assert.match(await textOf(page, '#debugReportPreview'), /真实起止边界不确定/);
