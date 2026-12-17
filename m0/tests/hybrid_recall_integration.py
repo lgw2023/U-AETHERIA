@@ -55,7 +55,15 @@ async def scenario(dsh, encoder, stage, expire):
                 with s.db:
                     args = dict(binding=binding, recipient=host.effective_recipient)
                     parent = seed(host.store, source, 1, parent_text, payload=payload, **args)
-                    mid = seed(host.store, source, 2, NEEDLE, parents=[(parent, 1, "context")], **args)
+                    mid = seed(
+                        host.store,
+                        source,
+                        2,
+                        NEEDLE,
+                        reviewed_object="流星雨",
+                        parents=[(parent, 1, "context")],
+                        **args,
+                    )
                 host.hybrid_recall = Recall(os.environ["AETHERIA_MEMORY_ONNX_DIR"])
                 host.hybrid_recall.worker.encoder = encoder
                 original, settle = text_authority.handoff, core.settle_text
@@ -141,8 +149,43 @@ async def scenario(dsh, encoder, stage, expire):
             )
 
 
+async def reviewed(dsh, encoder, kind):
+    """Real synthetic submission, extraction, review, explicit grant, restart and retrieval."""
+    from m0.tests.typed_memory_integration import step, transitions, call
+    from aetheria_m0.identity import new_id
+
+    with tempfile.TemporaryDirectory() as tmp, provider() as endpoint:
+        root = Path(tmp).resolve()
+        cfg = route(root, endpoint)
+        with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}):
+            async with boot(root, endpoint, dsh) as s:
+                source = s.scope
+                text, fields = next(transitions(kind, 0))
+                mid, _ = await step(s, kind, text, fields, None, 0, None)
+                key = dict(memory_id=mid, memory_version=1)
+                grant = await call(s, "assisted_recall_review", **key)
+                await call(s, "assisted_recall_set", **key, review=grant["review"], allow=True)
+            async with boot(root, endpoint, dsh, source.character_id) as s:
+                assert source.conversation_id != s.scope.conversation_id
+                endpoint.responder = response
+                s.core.hybrid_recall = Recall(os.environ["AETHERIA_MEMORY_ONNX_DIR"])
+                s.core.hybrid_recall.worker.encoder = encoder
+                op = new_id()
+                s.core.config.selected_objects = {op: ("阿桐", "木刻")}
+                query = "我和阿桐之前提过木刻的什么事？"
+                await call(s, "submit", operation=op, text=query)
+                await completed(s, op)
+                assert endpoint.archives[query]["memory"] == [dict(type="summary", content=text)]
+                manifest = s.core.store.context_for_turn(op)[1]["cognitive_manifest"]
+                assert manifest["memory_versions"] == [dict(memory_id=mid, version=1)]
+                assert len(endpoint.requests) == 3
+                print(json.dumps(dict(stage="reviewed", kind=kind, posts=3, exact=True)), flush=True)
+
+
 async def main(dsh):
     encoder = Encoder(os.environ["AETHERIA_MEMORY_ONNX_DIR"])
+    for kind in ("event", "relation", "open_loop"):
+        await reviewed(dsh, encoder, kind)
     for stage in ("history", "handoff", "flight", "settle", "cold"):
         for expiry in (False, True):
             await scenario(dsh, encoder, stage, expiry)

@@ -210,3 +210,27 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
         engine.worker.encode = capture
         self.assertIsNone(await engine.prepare(self.store, self.request, Decision()))
         self.assertEqual(sent, ["许可项"])
+
+    def test_corroboration_uses_whole_reviewed_field_only(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        from types import SimpleNamespace
+
+        inputs = []
+
+        def embed(text, query=False):
+            inputs.append((text, query))
+            return np.eye(1, 512, k=int(text == "other"), dtype=np.float32)[0]
+
+        encoder = SimpleNamespace(embed=embed)
+        x = hr.Entry(Candidate("x", 1, "subject report"), b"", (), "subject")
+        y = hr.Entry(Candidate("y", 1, "other report"), b"", (), "other")
+        matrix = np.eye(2, 512, dtype=np.float32)
+        index = hr.Index(self.access, 0, hr.END, ((0, (x, y), matrix),), 2, frozenset(), False)
+        result = hr.rank(index, "paraphrase", (), encoder)
+        self.assertEqual(result.selected, (x,))
+        self.assertEqual(inputs, [("paraphrase", True), ("subject", False), ("other", False)])
+        missing = replace(index, pages=((0, (replace(x, anchor=None), y), matrix),))
+        self.assertFalse(hr.rank(missing, "paraphrase", (), encoder).selected)

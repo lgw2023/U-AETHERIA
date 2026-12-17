@@ -206,6 +206,9 @@ def admit(db, access, key, now, boundaries):
             candidate = Candidate(*key, row[0])
             labels = tuple({v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v})
             anchor = data.get("object") or data.get("commitment") or data.get("relation")
+            # Never encode an annotation outside the approved outbound text.
+            if anchor and (anchor not in row[0] or anchor == row[0]):
+                anchor = None
     expiry = min(n[1] for n in nodes.values())
     boundaries.append(expiry)
     proof = digest(
@@ -301,12 +304,29 @@ def rank(index, text, objects, encoder):
     selected = ()
     if ordered:
         best = ordered[0]
-        confidence = (
-            dense
+        # The raw sentence alone cannot distinguish role reversal or a different
+        # occasion. Open lookup requires a second, reviewed field. Score the
+        # whole field, never a locally guessed fragment of the question.
+        confidence = False
+        if (
+            not objects
+            and best.anchor
+            and dense
             and dense[0][0] == best
-            and dense[0][1] >= 0.72
-            and (len(dense) == 1 or dense[0][1] - dense[1][1] >= 0.06)
-        )
+            and dense[0][1] >= 0.56
+            and (len(dense) == 1 or dense[0][1] - dense[1][1] >= 0.04)
+        ):
+            if len(structure) == 1 and structure[0] == best:
+                confidence = True
+            elif not structure:
+                field_scores = [(e, float(encoder.embed(e.anchor) @ query)) for e in vector[:8] if e.anchor]
+                # Corroboration can only veto the sentence winner. Missing
+                # fields are not negative votes about the other candidates.
+                confidence = (
+                    len(field_scores) >= 2
+                    and field_scores[0][1] >= 0.48
+                    and all(field_scores[0][1] - other >= 0.035 for _, other in field_scores[1:])
+                )
         exact = len(literal) == 1 and literal[0] == best
         ambiguous = (
             len(literal) > 1
