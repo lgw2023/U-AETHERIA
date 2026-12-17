@@ -2,6 +2,32 @@
 
 项目在开发者已有的机器上执行自动检查。仓库级 GitHub Actions 保持关闭，PR、推送、定时任务和发行均使用本地计算。所有开放任务和未来任务采用同一合并条件。
 
+## 公开开发分支
+
+GitHub 上的[分支列表](https://github.com/lgw2023/U-AETHERIA/branches/all)展示各线进度。完成一个可独立说明的改动后，检查暂存内容，提交并推送到同名开发分支。交付时提供分支链接和提交 SHA。推送不代表通过验收，合入主干仍需下文的本地检查。
+
+本机共享 Git 钩子在提交和合并后运行，覆盖该仓库的所有关联工作树。新克隆如需启用，请确认 `origin` 的推送地址为 `https://github.com/lgw2023/U-AETHERIA.git`，安装 Python 3 和 Gitleaks（本机验证版本为 8.30.1）。在仓库根目录执行以下命令。若已有钩子或自定义钩子目录，先检查现有逻辑，避免覆盖。
+
+```sh
+(
+  set -eu
+  if git config --get core.hooksPath >/dev/null; then exit 1; fi
+  hooks="$(git rev-parse --git-common-dir)/hooks"
+  mkdir -p "$hooks"
+  for file in post-commit post-merge gitleaks; do
+    test ! -e "$hooks/$file" && test ! -L "$hooks/$file" || exit 1
+  done
+  install -m 755 "$(command -v gitleaks)" "$hooks/gitleaks"
+  for file in post-commit post-merge; do
+    install -m 755 scripts/publish_branch.py "$hooks/$file"
+  done
+)
+```
+
+钩子只推送已提交的内容。它检查待公开的路径、差异和提交消息，按扫描时的 SHA 推送，再读取远端分支核对。自动扫描有漏报和误报的可能，提交前仍需人工检查。直接在本机 `main` 产生的新提交先推到 `lgw/main-review`。分离 HEAD 用于验收，需要发布时先创建具名开发分支。
+
+网络错误、扫描告警或历史分叉会保留本地提交。Git 提交成功也要检查推送结果。解决原因后，在对应分支运行 `git hook run post-commit` 补推。未安装钩子时，检查全部待公开提交后在开发分支执行 `git push -u origin HEAD`。用 `git rev-parse HEAD` 和 `git ls-remote --heads origin "refs/heads/$(git branch --show-current)"` 比对提交。禁止强制覆盖公开历史。
+
 ## 运行与取证
 
 在当前 macOS 登录会话中准备 Git、Python 3.12、Node.js 22.12+（含 npm）、C++ 编译器和带 macOS SDK 的 Xcode 工具链。首次运行会下载公开开发依赖和 Playwright Chromium。将 Python 虚拟环境置于仓库外，从仓库根执行：
