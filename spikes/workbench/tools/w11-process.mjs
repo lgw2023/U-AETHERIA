@@ -171,6 +171,9 @@ export function runBoundedProcess(options = {}) {
       return;
     }
     ACTIVE_CHILDREN.add(child);
+    if (typeof globalThis.__uAetheriaW13RegisterChildProcess === 'function') {
+      try { globalThis.__uAetheriaW13RegisterChildProcess(child, 'w11-supervised-child'); } catch (error) { /* W13 钩子隔离 */ }
+    }
     child.once('spawn', () => { spawned = true; });
     child.on('error', (error) => {
       if (!spawned) finish({ spawnError: { code: (error && error.code) ? String(error.code) : 'SPAWN' } });

@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { W12Engine, W12Error, W12_MAX_BODY_BYTES, W12_MAX_EXPORT_BYTES, W12_TASK_ID_RE, validateActionRequest, isPlainObject, verifyW12Snapshot, renderW12SnapshotMarkdown, W12_SNAPSHOT_FORMAT } from './w12-core.mjs';
 import { runW12Task } from './w12-runner.mjs';
+import { W13MonitorCenter, W13_TASK_ID_RE, W13_MAX_EXPORT_BYTES, buildW13Snapshot, verifyW13Snapshot, renderW13ReportMarkdown } from './w13-core.mjs';
 import { loadW11Core } from './w11-core-loader.mjs';
 import { verifyTaskEvidenceOwnership, W12EvidenceError } from './w12-evidence.mjs';
 
@@ -26,6 +27,8 @@ const STATIC_FILES = Object.freeze({
   '/assets/styles.css': { file: 'assets/styles.css', type: 'text/css; charset=utf-8' },
   '/assets/w12.css': { file: 'assets/w12.css', type: 'text/css; charset=utf-8' },
   '/assets/w12.js': { file: 'assets/w12.js', type: 'text/javascript; charset=utf-8' },
+  '/assets/w13.css': { file: 'assets/w13.css', type: 'text/css; charset=utf-8' },
+  '/assets/w13.js': { file: 'assets/w13.js', type: 'text/javascript; charset=utf-8' },
   '/assets/workbench-core.js': { file: 'assets/workbench-core.js', type: 'text/javascript; charset=utf-8' },
   '/assets/w11-core.js': { file: 'assets/w11-core.js', type: 'text/javascript; charset=utf-8' }
 });
@@ -140,10 +143,22 @@ export async function createW12Server(options = {}) {
   if (options.maxQueued !== undefined) limits.maxQueued = options.maxQueued;
   if (options.historyLimit !== undefined) limits.historyLimit = options.historyLimit;
   if (options.shutdownWaitMs !== undefined) limits.shutdownWaitMs = options.shutdownWaitMs;
+  const w13Monitor = options.w13Monitor || new W13MonitorCenter({
+    provider: options.w13Provider,
+    platform: options.w13Platform,
+    sampleIntervalMs: options.w13SampleIntervalMs,
+    maxSamplesPerTask: options.w13MaxSamplesPerTask,
+    historyLimit: options.w13HistoryLimit,
+    budgets: options.w13Budgets,
+    logicalCpus: options.w13LogicalCpus,
+    nowMs: options.w13NowMs,
+    monoNowMs: options.w13MonoNowMs
+  });
   const engine = new W12Engine({
     runner, persistRoot, evidenceRoot, repoRoot, artifactParentReal, limits,
     now: options.now, idFactory: options.idFactory,
-    onStateChange: options.onStateChange, onEvent: options.onEvent
+    onStateChange: options.onStateChange, onEvent: options.onEvent,
+    w13Monitor
   });
   const sessionId = crypto.randomBytes(32).toString('base64url');
   const csrfToken = crypto.randomBytes(32).toString('base64url');
@@ -293,6 +308,46 @@ export async function createW12Server(options = {}) {
       sendText(res, 200, md, 'text/markdown; charset=utf-8', { 'Content-Disposition': `attachment; filename="w12-w11-receipt-${id}.md"` });
       return;
     }
+    if (pathname === '/api/w13/state') {
+      sendJson(res, 200, Object.assign({ ok: true }, w13Monitor.getSummaryState()));
+      return;
+    }
+    const w13TaskMatch = pathname.match(/^\/api\/w13\/tasks\/(w12t-[0-9a-f]{16})$/);
+    if (w13TaskMatch) {
+      const record = w13Monitor.getTask(w13TaskMatch[1]);
+      if (!record) { sendError(res, 404, 'w13-task-not-found', 'W13 实时观测记录不存在或已超出内存历史'); return; }
+      sendJson(res, 200, { ok: true, task: record });
+      return;
+    }
+    const w13ExportMatch = pathname.match(/^\/api\/w13\/tasks\/(w12t-[0-9a-f]{16})\/export\.(json|md)$/);
+    if (w13ExportMatch) {
+      const id = w13ExportMatch[1]; const format = w13ExportMatch[2];
+      const record = w13Monitor.getTask(id);
+      if (!record) { sendError(res, 404, 'w13-task-not-found', 'W13 实时观测记录不存在或已超出内存历史'); return; }
+      let snapshot;
+      try { snapshot = buildW13Snapshot(w13Monitor, id, engine.now()); } catch (error) { sendError(res, 404, 'w13-task-not-found', 'W13 实时观测记录不存在或已超出内存历史'); return; }
+      const check = verifyW13Snapshot(snapshot);
+      if (!check.ok) { sendError(res, 500, 'w13-snapshot-invalid', 'W13 脱敏报告回读校验失败（拒绝导出）'); return; }
+      if (format === 'json') {
+        const text = JSON.stringify(snapshot, null, 2) + '\n';
+        if (Buffer.byteLength(text, 'utf8') > W13_MAX_EXPORT_BYTES) { sendError(res, 413, 'export-too-large', 'W13 导出超过有界大小'); return; }
+        sendText(res, 200, text, 'application/json; charset=utf-8', { 'Content-Disposition': `attachment; filename="w13-monitor-${id}.json"` });
+        return;
+      }
+      const md = renderW13ReportMarkdown(snapshot);
+      if (!md) { sendError(res, 500, 'w13-report-render-failed', 'W13 脱敏报告 Markdown 渲染失败'); return; }
+      if (Buffer.byteLength(md, 'utf8') > W13_MAX_EXPORT_BYTES) { sendError(res, 413, 'export-too-large', 'W13 导出超过有界大小'); return; }
+      sendText(res, 200, md, 'text/markdown; charset=utf-8', { 'Content-Disposition': `attachment; filename="w13-monitor-${id}.md"` });
+      return;
+    }
+    const w13CompareMatch = pathname.match(/^\/api\/w13\/compare\/(w12t-[0-9a-f]{16})\/(w12t-[0-9a-f]{16})$/);
+    if (w13CompareMatch) {
+      const comparison = w13Monitor.compareTaskIds(w13CompareMatch[1], w13CompareMatch[2]);
+      if (!comparison) { sendError(res, 404, 'w13-task-not-found', 'W13 基线/候选观测记录不存在或已超出内存历史'); return; }
+      sendJson(res, 200, Object.assign({ ok: true }, comparison));
+      return;
+    }
+    if (pathname.startsWith('/api/w13/')) { sendError(res, 404, 'not-found', 'W13 只读接口不存在（固定白名单，不接受任意 PID/命令/路径）'); return; }
     sendError(res, 404, 'not-found', '接口不存在（固定有限接口）');
   }
 
@@ -306,6 +361,10 @@ export async function createW12Server(options = {}) {
   }
 
   async function handlePostApi(req, res, pathname) {
+    if (pathname.startsWith('/api/w13/')) {
+      sendError(res, 405, 'method-not-allowed', 'W13 接口只读，不接受写动作/任意 PID/命令/路径', { Allow: 'GET' });
+      return;
+    }
     if (pathname !== '/api/actions' && pathname !== '/api/cancel' && pathname !== '/api/retry') {
       if (pathname === '/api/state' || pathname.startsWith('/api/tasks/')) {
         sendError(res, 405, 'method-not-allowed', '只读接口仅允许 GET（防止 GET/POST 混用触发任务）', { Allow: 'GET' });
@@ -388,6 +447,7 @@ export async function createW12Server(options = {}) {
     shutdownPromise = (async () => {
       if (maxTimer) { clearTimeout(maxTimer); maxTimer = null; }
       await engine.shutdown(reason);
+      try { await w13Monitor.shutdown(); } catch (error) { /* 采样器清理隔离 */ }
       if (server) {
         await new Promise((resolve) => {
           try {
@@ -407,40 +467,60 @@ export async function createW12Server(options = {}) {
 
   const api = {
     engine,
+    w13: w13Monitor,
     async start() {
       if (started) throw new Error('W12 服务已启动');
-      server = http.createServer({ maxHeaderSize: 8192 }, (req, res) => {
-        handleRequest(req, res).catch(() => {
-          if (!res.writableEnded) sendError(res, 500, 'internal-error', '服务内部错误（已脱敏）');
+      let listenAttempt = false;
+      try {
+        if (w13Monitor && typeof w13Monitor.warmup === 'function') {
+          try { await w13Monitor.warmup(); } catch (error) { /* 采样器不可用时缺测，不影响 W12 启动 */ }
+        }
+        server = http.createServer({ maxHeaderSize: 8192 }, (req, res) => {
+          handleRequest(req, res).catch(() => {
+            if (!res.writableEnded) sendError(res, 500, 'internal-error', '服务内部错误（已脱敏）');
+          });
         });
-      });
-      server.requestTimeout = 15000;
-      server.headersTimeout = 8000;
-      server.keepAliveTimeout = 1000;
-      server.on('clientError', (err, socket) => {
-        try { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); } catch (error) { /* 已关闭 */ }
-      });
-      await new Promise((resolve, reject) => {
-        server.once('error', (error) => reject(new Error(error && error.code === 'EADDRINUSE' ? '本机回环端口已被占用（请改用默认 --port 0 临时端口）' : '无法监听本机回环地址')));
-        server.listen(port, '127.0.0.1', () => resolve());
-      });
-      const addr = server.address();
-      if (!addr || typeof addr !== 'object' || addr.address !== '127.0.0.1') {
-        try { server.close(); } catch (error) { /* 已关闭 */ }
-        throw new Error('W12 仅允许绑定 127.0.0.1 回环地址');
+        server.requestTimeout = 15000;
+        server.headersTimeout = 8000;
+        server.keepAliveTimeout = 1000;
+        server.on('clientError', (err, socket) => {
+          try { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); } catch (error) { /* 已关闭 */ }
+        });
+        listenAttempt = true;
+        await new Promise((resolve, reject) => {
+          server.once('error', (error) => reject(new Error(error && error.code === 'EADDRINUSE' ? '本机回环端口已被占用（请改用默认 --port 0 临时端口）' : '无法监听本机回环地址')));
+          server.listen(port, '127.0.0.1', () => resolve());
+        });
+        const addr = server.address();
+        if (!addr || typeof addr !== 'object' || addr.address !== '127.0.0.1') {
+          throw new Error('W12 仅允许绑定 127.0.0.1 回环地址');
+        }
+        actualPort = addr.port;
+        cookieName = 'w12_session_p' + actualPort;
+        started = true;
+        maxTimer = setTimeout(() => {
+          if (closed || autoShutdownRequested) return;
+          autoShutdownRequested = true;
+          shutdown('max-duration').then(() => {
+            if (typeof options.onAutoShutdown === 'function') { try { options.onAutoShutdown(); } catch (error) { /* 回调隔离 */ } }
+          });
+        }, maxDurationMs);
+        if (typeof maxTimer.unref === 'function') maxTimer.unref();
+        return { port: actualPort, url: `http://127.0.0.1:${actualPort}/w12.html`, origin: `http://127.0.0.1:${actualPort}` };
+      } catch (error) {
+        // 启动/监听失败（如端口占用/非回环）必须清理已预热的 W13 采样助手，不能遗留子进程或队列。
+        if (maxTimer) { clearTimeout(maxTimer); maxTimer = null; }
+        if (server) {
+          try { if (listenAttempt) server.close(); } catch (closeError) { /* 已关闭 */ }
+          server = null;
+        }
+        actualPort = null;
+        cookieName = null;
+        try {
+          if (w13Monitor && typeof w13Monitor.shutdown === 'function') await w13Monitor.shutdown();
+        } catch (cleanupError) { /* 清理隔离 */ }
+        throw error;
       }
-      actualPort = addr.port;
-      cookieName = 'w12_session_p' + actualPort;
-      started = true;
-      maxTimer = setTimeout(() => {
-        if (closed || autoShutdownRequested) return;
-        autoShutdownRequested = true;
-        shutdown('max-duration').then(() => {
-          if (typeof options.onAutoShutdown === 'function') { try { options.onAutoShutdown(); } catch (error) { /* 回调隔离 */ } }
-        });
-      }, maxDurationMs);
-      if (typeof maxTimer.unref === 'function') maxTimer.unref();
-      return { port: actualPort, url: `http://127.0.0.1:${actualPort}/w12.html`, origin: `http://127.0.0.1:${actualPort}` };
     },
     shutdown,
     get port() { return actualPort; },

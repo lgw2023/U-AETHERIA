@@ -323,6 +323,9 @@ export function createRealExecutor(runtime) {
         return;
       }
       if (runtime.activeChildren) runtime.activeChildren.add(child);
+      if (typeof globalThis.__uAetheriaW13RegisterChildProcess === 'function') {
+        try { globalThis.__uAetheriaW13RegisterChildProcess(child, 'w07-target'); } catch (error) { /* W13 钩子隔离 */ }
+      }
       child.on('spawn', () => { spawned = true; });
       child.on('error', (error) => {
         cleanupAndResolve({ exitCode: null, signal: null, spawnError: { code: error && error.code ? error.code : 'SPAWN' } });

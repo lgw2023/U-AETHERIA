@@ -360,6 +360,14 @@
     fold.appendChild(dl);
   }
 
+  function notifyW13() {
+    try {
+      if (window.W13Console && typeof window.W13Console.sync === 'function') {
+        window.W13Console.sync({ connected: connected, sessionInvalid: sessionInvalid, demoMode: demoMode, isLoopbackHttp: isLoopbackHttp, state: state });
+      }
+    } catch (error) { /* W13 前端隔离，不影响 W12 状态 */ }
+  }
+
   function showAlert(title, messages) {
     if (!els.alert) return;
     els.alertTitle.textContent = title || '操作未完成';
@@ -955,6 +963,7 @@
     }
     updateLiveElapsedLabels();
     updateActionButtons();
+    notifyW13();
   }
 
   function handleSessionInvalid(message) {
@@ -964,6 +973,7 @@
     setConnection('invalid', '旧会话失效');
     showAlert('会话无效或已失效', [message || '请重新从终端打开新启动的本机控制台地址（旧服务会话不再有效）。']);
     updateActionButtons();
+    notifyW13();
   }
 
   function handleConnectionError(error) {
@@ -972,6 +982,7 @@
     setText('w12ServiceMeta', '本机回环连接中断：请确认终端 W12 服务仍在运行（任务记录为本次进程内存态）');
     showAlert('无法读取本机服务状态', [error && error.safeMessage ? error.safeMessage : '连接本机回环服务失败；不会向外部网络发送请求。']);
     updateActionButtons();
+    notifyW13();
   }
 
   function handleApiFailure(result) {
@@ -1301,6 +1312,7 @@
     els.exitDemoBtn.hidden = false;
     els.taskCount.textContent = '受控演示（非真实执行）';
     renderDemoPanel();
+    notifyW13();
   }
 
   function exitDemo() {
@@ -1321,6 +1333,7 @@
     } else {
       renderOfflineBase();
     }
+    notifyW13();
   }
 
   function renderOfflineBase() {
@@ -1346,6 +1359,7 @@
     els.eventsEmpty.hidden = false;
     setText('w12EventsMeta', '离线模式无事件');
     updateActionButtons();
+    notifyW13();
   }
 
   function initElements() {

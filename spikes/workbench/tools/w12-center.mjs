@@ -37,6 +37,7 @@ const USAGE = `W12 跨工程统一控制台与开发运行中心（本机回环�
 
 启动后：
   - 只打印不含令牌的本机回环地址（形如 http://127.0.0.1:<临时端口>/w12.html），用浏览器打开即可操作；
+  - W13 实时性能监控随本服务自动启用并集成于 w12.html（仅采样显式白名单任务自有子进程树，/api/w13/* 只读；与 W12/W07 任务后 rusage 严格区分，缺测保持 null 不补零；不联网、不安装、不采样整机/任意 PID）；
   - 会话 cookie（HttpOnly/SameSite=Strict）与 CSRF 令牌自动下发/注入，不打印、不写 URL 查询、不落回执/仓库/日志；
   - 默认不运行任何任务；点击才启动预定义动作；Ctrl+C（SIGINT/SIGTERM/SIGHUP）会取消任务、终止子进程树并仅清理可核验归属的本次资源；
   - 任务记录与历史为本次进程内存态，服务重启后旧会话失效；磁盘旧证据不被覆盖/删除。
@@ -267,6 +268,7 @@ async function main() {
       const opened = openDefaultBrowser(info.url);
       process.stdout.write('  默认浏览器：' + (opened ? '已请求打开本次 127.0.0.1 页面（如未弹出请手动复制上方地址；自动测试请使用 --dry-run）' : '未找到可用系统打开方式，请手动打开上方地址') + '\n');
     }
+    process.stdout.write('  W13 实时监控：已随本服务启用（仅自有子进程树；实时序列与任务后 rusage 分开；V/T/D 未接入不伪造；/api/w13/* 只读）\n');
     process.stdout.write('  按 Ctrl+C 或关闭终端退出；任务记录为本次进程内存态，磁盘旧证据保留\n');
     let stopping = false;
     const onSignal = (signal) => {

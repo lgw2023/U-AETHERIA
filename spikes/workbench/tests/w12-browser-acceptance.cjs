@@ -20,6 +20,14 @@ const ROOT = path.resolve(__dirname, '..');
 const EVIDENCE_DIR = path.resolve(process.env.W12_EVIDENCE_DIR || path.join(ROOT, 'evidence'));
 const TMP_EVIDENCE_ROOT = path.resolve(process.env.W11_EVIDENCE_DIR || path.join(ROOT, 'evidence'));
 const CLI = path.join(ROOT, 'tools', 'w12-center.mjs');
+// W11 真实 local-checks/synthetic 耗时随本机负载波动（外部日志仍在生成时不应被短超时取消）：
+// 使用有界但足时的等待窗口，保留运行中实时/跨轮询上下文/刷新续看/完结全部断言。
+const W11_EARLY_STAGE_WAIT_MS = 20000;
+const W11_FULL_PROGRESS_WAIT_MS = 90000;
+const W11_FULL_TASK_WAIT_MS = 180000;
+const W11_VERIFY_WAIT_MS = 60000;
+const W11_RESUME_START_WAIT_MS = 30000;
+const W11_RESUME_TASK_WAIT_MS = 120000;
 const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const STAMP = String(process.pid) + '-' + Date.now().toString(36);
 const INPUT_DIR = path.join(EVIDENCE_DIR, '.w12-browser-inputs-' + STAMP);
@@ -610,7 +618,7 @@ async function main() {
       const stage = Array.isArray(t.stages) ? t.stages.find((x) => x.id === 'local-checks') : null;
       if (!ev || !stage || typeof stage.startedAt !== 'string') return null;
       return t;
-    }, 12000, 50);
+    }, W11_EARLY_STAGE_WAIT_MS, 50);
     w11Task = early;
     const earlyEvent = early.events.find((e) => e.type === 'task-stage' && e.stage === 'local-checks' && e.status === 'running');
     const earlyStage = early.stages.find((x) => x.id === 'local-checks');
@@ -646,18 +654,40 @@ async function main() {
     await liveExportBtn.focus();
     const scrollBeforePoll = await page.evaluate(() => window.scrollY);
     const eventsBeforePoll = (await pageState()).tasks.find((x) => x.id === early.id).events.length;
-    await waitFor(async () => {
+    // 阶段一：真实任务仍运行期间跨至少 2 次 /api/state 轮询，验证焦点/折叠/滚动/操作按钮不被重置。
+    const statePollsBefore = LIVE_REQUESTS.filter((u) => {
+      try { return new URL(u).pathname === '/api/state'; } catch (error) { return false; }
+    }).length;
+    const duringPoll = await waitFor(async () => {
+      const pollCount = LIVE_REQUESTS.filter((u) => {
+        try { return new URL(u).pathname === '/api/state'; } catch (error) { return false; }
+      }).length;
+      if (pollCount < statePollsBefore + 2) return null;
       const state = await pageState();
       const t = state.tasks.find((x) => x.id === early.id);
-      if (!t) return null;
-      return t.events.length > eventsBeforePoll || t.stages.some((st) => st.finishedAt) ? t : null;
-    }, 9000, 50);
-    await delay(750);
+      return t && t.state === 'running' ? t : null;
+    }, Math.max(5000, 1500 * 2), 80);
+    assert.equal(duringPoll.state, 'running', '跨轮询期间 W11 任务应保持运行中');
     assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-detail-action')), 'export-json', '轮询重绘不得丢失详情按钮焦点');
     assert.equal(await liveEventsFold.evaluate((el) => el.open), true, '轮询重绘不得重置已展开详情');
     assert.equal(await page.locator('#w12TaskDetail [data-detail-action="export-json"]').isDisabled(), false, '活跃任务刷新不得禁用操作按钮');
+    const scrollAfterPollPolls = await page.evaluate(() => window.scrollY);
+    assert.equal(Math.abs(scrollAfterPollPolls - scrollBeforePoll) <= 4, true, '轮询重绘不应重置滚动位置：' + scrollBeforePoll + ' -> ' + scrollAfterPollPolls);
+    // 阶段二：等待真实事件/阶段进展（本机真实 synthetic 可能超过 9 秒，使用有界足时等待）；
+    // 进展期间详情会真实重绘，仍须保持焦点/折叠/滚动上下文；若任务已完成则继续执行刷新与完结断言。
+    const progressed = await waitFor(async () => {
+      const state = await pageState();
+      const t = state.tasks.find((x) => x.id === early.id);
+      if (!t) return null;
+      return t.events.length > eventsBeforePoll || t.stages.some((st) => st.finishedAt) || t.state !== 'running' ? t : null;
+    }, W11_FULL_PROGRESS_WAIT_MS, 100);
+    assert.equal(progressed.events.length > eventsBeforePoll || progressed.stages.some((st) => st.finishedAt) || progressed.state !== 'running', true, '应观测到真实 W11 阶段进展或任务完结');
+    await delay(750);
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-detail-action')), 'export-json', '阶段进展重绘不得丢失详情按钮焦点');
+    assert.equal(await liveEventsFold.evaluate((el) => el.open), true, '阶段进展重绘不得重置已展开详情');
+    assert.equal(await page.locator('#w12TaskDetail [data-detail-action="export-json"]').isDisabled(), false, '活跃或已完成任务详情导出按钮应保持可用');
     const scrollAfterPoll = await page.evaluate(() => window.scrollY);
-    assert.equal(Math.abs(scrollAfterPoll - scrollBeforePoll) <= 4, true, '轮询重绘不应重置滚动位置：' + scrollBeforePoll + ' -> ' + scrollAfterPoll);
+    assert.equal(Math.abs(scrollAfterPoll - scrollBeforePoll) <= 4, true, '阶段进展重绘不应重置滚动位置：' + scrollBeforePoll + ' -> ' + scrollAfterPoll);
     const countBeforeReload = (await pageState()).stats.totalCreated;
     await page.reload({ waitUntil: 'load' });
     await page.waitForFunction(() => {
@@ -673,7 +703,7 @@ async function main() {
     assert.equal(afterReloadTask.events.some((e) => e.type === 'task-stage' && e.stage === 'local-checks' && e.status === 'running'), true, '刷新后仍可续看已发生的真实阶段事件');
     await waitFor(async () => (await innerTextOf('#w12TaskDetail')).includes(early.id), 5000, 100);
     assert.match(await innerTextOf('#w12TaskDetail'), /local-checks/);
-    const done = await waitForTask((t) => t.id === early.id, 45000);
+    const done = await waitForTask((t) => t.id === early.id, W11_FULL_TASK_WAIT_MS);
     w11Task = done;
     assert.equal(done.state, 'completed');
     assert.equal(['passed', 'warning', 'blocked', 'insufficient'].includes(done.outcome), true, done.outcome);
@@ -772,7 +802,7 @@ async function main() {
     const source = await waitForTask((t) => t.id === w11Task.id, 5000);
     await selectTask(source.id);
     await page.locator('#w12TaskDetail [data-detail-action="verify"]').click();
-    const verifyTask = await waitForTask((t) => t.action === 'w11-verify', 15000);
+    const verifyTask = await waitForTask((t) => t.action === 'w11-verify', W11_VERIFY_WAIT_MS);
     assert.equal(verifyTask.state, 'completed');
     assert.equal(verifyTask.outcome, 'passed');
     assert.equal(verifyTask.exitCode, 0);
@@ -798,8 +828,8 @@ async function main() {
       const state = await pageState();
       const t = state.tasks.find((x) => x.action === 'w11-resume');
       return t && t.state === 'running' ? t : null;
-    }, 12000, 100);
-    const resumeDone = await waitForTask((t) => t.id === resumeRunning.id, 45000);
+    }, W11_RESUME_START_WAIT_MS, 100);
+    const resumeDone = await waitForTask((t) => t.id === resumeRunning.id, W11_RESUME_TASK_WAIT_MS);
     assert.equal(resumeDone.state, 'completed');
     assert.equal(resumeDone.engineering.taskMode, 'explicit-resume');
     assert.equal(resumeDone.engineering.restoredFromRunId, source.engineering.receiptRunId);

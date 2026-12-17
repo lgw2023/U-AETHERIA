@@ -11,6 +11,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/styles.css">
   <link rel="stylesheet" href="assets/w12.css">
+  <link rel="stylesheet" href="assets/w13.css">
 </head>
 <body>
   <header class="masthead">
@@ -136,6 +137,83 @@
       <p id="w12EventsEmpty" class="w12-empty">暂无事件。</p>
     </section>
 
+    <details class="panel w13-panel" id="w13Section" aria-labelledby="w13Title">
+      <summary id="w13Summary">
+        <span class="w13-summary-title" id="w13Title">W13 实时性能监控与跨工程可观测性中心（点击展开/收起）</span>
+        <span class="w13-summary-meta" id="w13SummaryMeta" role="status" aria-live="polite">等待本机回环连接…</span>
+      </summary>
+      <div class="w13-body">
+        <p class="w13-scope-note" id="w13ScopeNote">范围：本次 W12 本机回环服务显式启动的白名单任务自有子进程树（A/R/H/iOS/W；V/T/D 未接入不伪造）；仅实时观测，不接受任意 PID/命令/路径或扩权；实时采样与 W12 任务后 rusage 严格分开，缺测保持 null 不补零。</p>
+        <p class="w13-scope-note" id="w13ScopeMeta"></p>
+        <div class="w13-top-grid">
+          <section class="w13-projects-wrap" aria-label="W13 工程归因">
+            <h3>按工程归因（仅 W12 白名单任务；V/T/D 缺适配器不伪造）</h3>
+            <div class="w13-projects" id="w13Projects"></div>
+          </section>
+          <section class="w13-source-wrap" aria-label="W13 采样源、时钟、单位与平台限制">
+            <h3>采样来源 / 时钟 / 实际间隔 / 单位 / 预算 / 平台限制</h3>
+            <div id="w13SourceInfo"></div>
+          </section>
+        </div>
+        <div class="w13-toolbar" role="group" aria-label="W13 可比基线对比与导出">
+          <label class="w13-field" for="w13BaselineSelect"><span>可比基线任务（同动作/线别/平台/口径/间隔）</span>
+            <select id="w13BaselineSelect" class="select-input"><option value="">暂无历史任务</option></select>
+          </label>
+          <label class="w13-field" for="w13CandidateSelect"><span>候选基线任务</span>
+            <select id="w13CandidateSelect" class="select-input"><option value="">暂无历史任务</option></select>
+          </label>
+          <button class="btn btn-small btn-outline" id="w13CompareBtn" type="button">对比基线</button>
+          <button class="btn btn-small btn-outline" id="w13ExportJsonBtn" type="button">导出 W13 快照 JSON</button>
+          <button class="btn btn-small btn-outline" id="w13ExportMdBtn" type="button">导出 W13 报告 MD</button>
+        </div>
+        <p class="w13-action-status" id="w13ActionStatus" role="status" aria-live="polite"></p>
+        <div class="w13-compare-result" id="w13CompareResult" role="status" aria-live="polite"></div>
+        <div class="w13-live-grid">
+          <section class="w13-history-wrap" aria-label="W13 历史记录">
+            <h3>历史记录（有界内存历史；点击选择后查看/回放；终态可导出）</h3>
+            <div id="w13HistoryList" class="w13-history-list" role="list"></div>
+          </section>
+          <section class="w13-detail-wrap" aria-label="W13 任务实时观测详情">
+            <div id="w13SelectedMeta" class="w13-selected-meta" role="region" aria-live="polite"></div>
+            <div id="w13PeakCards" class="w13-peak-cards"></div>
+            <h3>实时时间序列（真实样本；单位见上；缺测断开不补零）</h3>
+            <div id="w13Chart" class="w13-chart" role="img" aria-label="W13 实时 CPU 与 RSS 时间序列"></div>
+            <div class="w13-replay-bar" role="group" aria-label="W13 历史样本回放">
+              <button class="btn btn-small btn-outline" id="w13ReplayPlayBtn" type="button" aria-pressed="false">播放回放</button>
+              <button class="btn btn-small btn-outline" id="w13ReplayStepBtn" type="button">下一样本</button>
+              <label for="w13ReplaySlider"><span>回放样本</span>
+                <input id="w13ReplaySlider" type="range" min="0" max="0" value="0" step="1" aria-label="W13 历史回放样本序号" />
+              </label>
+              <span id="w13ReplayStatus" class="w13-replay-status" role="status" aria-live="polite">暂无可回放样本</span>
+            </div>
+            <h3>真实样本表（上限内存储；缺测显示缺测/不补零；表格可键盘滚动）</h3>
+            <div id="w13SampleTableWrap" class="w13-table-wrap" tabindex="0" role="region" aria-label="W13 实时样本表（可键盘滚动）"></div>
+            <h3>预算告警降噪（每任务/指标聚合 1 条，缺测聚合 1 条）</h3>
+            <div id="w13Alerts"></div>
+            <h3>疑似持续增长观察（仅趋势提示，不能断言内存泄漏）</h3>
+            <div id="w13Growth"></div>
+            <h3>实时采样与 W12 任务后 rusage 明确区分</h3>
+            <div id="w13Rusage"></div>
+            <h3>并发资源竞争观察（仅窗口重叠/合计上界提示，不作因果断言）</h3>
+            <div id="w13Concurrency"></div>
+            <h3>完整性拒绝计数与平台/数据限制</h3>
+            <div id="w13Limits"></div>
+          </section>
+        </div>
+        <section class="w13-offline-wrap" aria-labelledby="w13OfflineTitle">
+          <h3 id="w13OfflineTitle">W13 离线快照只读校验（严格字段白名单 + SHA-256 指纹；只读，不写入任务/不连接服务）</h3>
+          <div class="w12-offline-toolbar">
+            <label class="w12-field" for="w13OfflineInput"><span>选择 W13 脱敏快照 JSON（仅在页面内存读取，≤2 MiB）</span>
+              <input id="w13OfflineInput" class="text-input" type="file" accept=".json,application/json" />
+            </label>
+            <button class="btn btn-small btn-outline" id="w13OfflineClearBtn" type="button">清除离线快照</button>
+          </div>
+          <p class="w08-entry-summary" id="w13OfflineMeta">校验格式/字段白名单与 SHA-256 指纹；篡改/损坏/未知字段/缺测补零拒绝</p>
+          <div id="w13OfflineResult" class="w12-offline-result" aria-live="polite"></div>
+        </section>
+      </div>
+    </details>
+
     <section class="panel w12-offline-panel" id="w12OfflineSection" aria-labelledby="w12OfflineTitle">
       <div class="w12-section-head">
         <div>
@@ -161,6 +239,7 @@
         <li>W09 巡检与 W11 完整/恢复/回读的逐线测试计数、任务后 CPU/内存与警告/失败/缺口来自已校验实际日报/回执（缺失显式保留为未提供）；W11 JSONL 进度在运行中实时增量显示阶段/依赖/当前节点，刷新可从服务内存态续看。</li>
         <li>口径区分：W12 监督耗时为本机墙钟；单线/多线 CPU 与峰值内存为 W07 目标 rusage 任务结束后的汇总快照（非实时采样、非整机监控，缺测不补零）。原始子进程输出不落盘，仅保留脱敏摘要与旧证据目录引用；取消/关闭只清理可核验归属的本次资源，无法证明归属的同前缀临时目录保留不误删。</li>
         <li>W11 回执导出为 W11 既有脱敏格式，可在 W11 离线工作台导入查看；W12 快照 JSON/Markdown 可离线查看或用本页下方离线快照入口校验回读。</li>
+        <li>W13 实时性能监控仅采样本次 W12 显式白名单任务的自有子进程树（CPU 容量占比 / RSS 十进制 MB / 线程 / 平台可用磁盘 I/O），不读取任意 PID/全机私有信息、不联网、缺测保持 null 不补零；实时序列与 W12 任务后 rusage 分开；疑似持续增长仅趋势提示，不能断言内存泄漏；V/T/D 未接入不伪造；W13 快照可导出并在下方离线校验只读查看。</li>
       </ul>
     </details>
   </main>
@@ -175,5 +254,6 @@
   <script src="assets/workbench-core.js"></script>
   <script src="assets/w11-core.js"></script>
   <script src="assets/w12.js"></script>
+  <script src="assets/w13.js"></script>
 </body>
 </html>

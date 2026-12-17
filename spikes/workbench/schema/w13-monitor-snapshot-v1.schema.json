@@ -1,0 +1,1131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "U-AETHERIA W13 Realtime Monitor Snapshot v1",
+  "description": "W13 实时性能监控单任务脱敏快照（仅 W12 白名单任务自有子进程树；严格嵌套字段白名单与值域；不含 PID/命令行/路径/凭据；与 W12 任务后 rusage 分开；首个有效样本为累计基线 cpuPct=null/quality=partial，后续为各进程单调间隔增量速率；缺测/不可用字段保持 null 不补零；采样错误/截断/缺根/磁盘不可用标 partial；snapshotFingerprint 为完整性校验非加密签名）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "kind",
+    "syntheticDemo",
+    "generatedAt",
+    "source",
+    "scope",
+    "task",
+    "concurrency",
+    "limitations",
+    "snapshotFingerprint"
+  ],
+  "properties": {
+    "format": {
+      "const": "u-aetheria-w13-monitor-snapshot"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "kind": {
+      "const": "w13-task-monitor-snapshot"
+    },
+    "syntheticDemo": {
+      "const": false
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "const": "w12-w13-realtime-sampler"
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "taskId",
+        "action",
+        "line",
+        "project",
+        "projects",
+        "label",
+        "state",
+        "outcome",
+        "startedAt",
+        "finishedAt",
+        "durationMs",
+        "stopReason",
+        "source",
+        "limits",
+        "budgets",
+        "samples",
+        "sampleCountObserved",
+        "sampleCountStored",
+        "missingSampleCount",
+        "partialSampleCount",
+        "validSampleCount",
+        "samplesTruncated",
+        "peaks",
+        "aggregates",
+        "growth",
+        "alerts",
+        "alertStats",
+        "integrity",
+        "postRunResource",
+        "limitations",
+        "updatedAt"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^w12t-[0-9a-f]{16}$"
+        },
+        "action": {
+          "enum": [
+            "run-line",
+            "run-patrol",
+            "run-w11-full",
+            "w11-resume",
+            "w11-verify"
+          ]
+        },
+        "line": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "A",
+            "R",
+            "H",
+            "iOS",
+            "W",
+            "V",
+            "T",
+            "D",
+            null
+          ]
+        },
+        "project": {
+          "enum": [
+            "A",
+            "R",
+            "H",
+            "iOS",
+            "W",
+            "V",
+            "T",
+            "D"
+          ]
+        },
+        "projects": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "A",
+              "R",
+              "H",
+              "iOS",
+              "W",
+              "V",
+              "T",
+              "D"
+            ]
+          }
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "state": {
+          "enum": [
+            "queued",
+            "running",
+            "completed",
+            "canceled",
+            "timed-out",
+            "error"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "pending",
+            "passed",
+            "warning",
+            "blocked",
+            "insufficient",
+            "check-failed",
+            "canceled",
+            "timed-out",
+            "error"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finishedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "durationMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stopReason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "completed",
+            "canceled",
+            "timed-out",
+            "error",
+            "server-shutdown",
+            null
+          ]
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "platform",
+            "method",
+            "scope",
+            "cpuBasis",
+            "rssUnit",
+            "clock",
+            "logicalCpus",
+            "plannedIntervalMs",
+            "diskCapability"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "platform": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "method": {
+              "type": "string",
+              "maxLength": 140
+            },
+            "scope": {
+              "const": "task-owned-process-tree"
+            },
+            "cpuBasis": {
+              "const": "logical-cpu-capacity-share"
+            },
+            "rssUnit": {
+              "const": "MB"
+            },
+            "clock": {
+              "const": "monotonic(hrtime.bigint)+wall(Date.now)"
+            },
+            "logicalCpus": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "plannedIntervalMs": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 5000
+            },
+            "diskCapability": {
+              "type": "boolean"
+            }
+          },
+          "description": "平台采样源与口径；macOS 使用真实 ppid/startToken/timebase 查询与库调用（不猜换算），Linux 使用真实 stat ppid/starttime/VmRSS 与真实 CLK_TCK（不可得则显式缺测）；不读取命令行/环境/路径"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxSamplesPerTask",
+            "maxAlertsPerTask",
+            "maxRootsPerTask"
+          ],
+          "properties": {
+            "maxSamplesPerTask": {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 2000
+            },
+            "maxAlertsPerTask": {
+              "const": 8
+            },
+            "maxRootsPerTask": {
+              "const": 16
+            }
+          }
+        },
+        "budgets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cpuPct",
+            "rssMB",
+            "threads"
+          ],
+          "properties": {
+            "cpuPct": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "rssMB": {
+              "type": "number",
+              "minimum": 1
+            },
+            "threads": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "samples": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "seq",
+              "at",
+              "monoMs",
+              "actualIntervalMs",
+              "quality",
+              "missingReason",
+              "processCount",
+              "rootCount",
+              "threadCount",
+              "cpuPct",
+              "cpuTimeMs",
+              "rssMB",
+              "diskAvailable",
+              "diskReadBytes",
+              "diskWriteBytes"
+            ],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "monoMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "actualIntervalMs": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "quality": {
+                "enum": [
+                  "ok",
+                  "partial",
+                  "missing"
+                ],
+                "description": "ok=全部字段与完整树观测成功；partial=有效资源数据但存在首样本基线/缺根/采样错误截断/磁盘不可用等；missing=缺测且数值字段全部 null（不补零）"
+              },
+              "missingReason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "缺测或 partial 的结构化原因码（如 cpu-baseline、partial-sampler-errors、disk-io-unavailable、root-process-unavailable、invalid-owned-result 等）；ok 时为 null"
+              },
+              "processCount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "rootCount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "threadCount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "cpuPct": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100,
+                "description": "进程树逻辑核容量占比（0..100）；首个有效基线样本为 null，partial 允许 null，ok 必须为数值"
+              },
+              "cpuTimeMs": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "rssMB": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "diskAvailable": {
+                "type": "boolean"
+              },
+              "diskReadBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "diskWriteBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "description": "真实时间序列样本；首个有效样本 quality=partial、missingReason=cpu-baseline、cpuPct=null；后续 cpuPct 按已见进程 CPU 增量/自身单调间隔/逻辑核容量求和；非 missing 样本必须有真实数值（partial 允许 cpuPct null），missing 样本全部指标/磁盘字段必须为 null/false；磁盘不可用样本磁盘字节必须 null"
+        },
+        "sampleCountObserved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sampleCountStored": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missingSampleCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partialSampleCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "validSampleCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "samplesTruncated": {
+          "type": "boolean"
+        },
+        "peaks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cpuPct",
+            "cpuAt",
+            "rssMB",
+            "rssAt",
+            "threads",
+            "threadsAt",
+            "processCount",
+            "processAt",
+            "cpuTimeMs",
+            "diskReadBytes",
+            "diskWriteBytes",
+            "diskAvailable"
+          ],
+          "properties": {
+            "cpuPct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "cpuAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rssMB": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "rssAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "threads": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "threadsAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "processCount": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "processAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cpuTimeMs": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "diskReadBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "diskWriteBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "diskAvailable": {
+              "type": "boolean"
+            }
+          }
+        },
+        "aggregates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "observedSampleCount",
+            "storedSampleCount",
+            "validSampleCount",
+            "okSampleCount",
+            "partialSampleCount",
+            "missingSampleCount",
+            "diskAvailableSampleCount",
+            "diskMissingSampleCount",
+            "samplesTruncated",
+            "actualIntervalMinMs",
+            "actualIntervalMaxMs",
+            "actualIntervalMeanMs",
+            "maxGapMs",
+            "coverageMs",
+            "coverageRatio",
+            "taskDurationMs",
+            "cpuMeanPct",
+            "rssMeanMB"
+          ],
+          "properties": {
+            "observedSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "storedSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "validSampleCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "validSampleCount = okSampleCount + partialSampleCount（含首个 CPU 基线 partial 样本）；missingSampleCount + validSampleCount = observedSampleCount"
+            },
+            "okSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "partialSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "missingSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "diskAvailableSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "diskMissingSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "samplesTruncated": {
+              "type": "boolean"
+            },
+            "actualIntervalMinMs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "actualIntervalMaxMs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "actualIntervalMeanMs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxGapMs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "coverageMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "coverageRatio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "taskDurationMs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cpuMeanPct": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rssMeanMB": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "growth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "suspected",
+            "metric",
+            "sampleCount",
+            "validSampleCount",
+            "spanMs",
+            "startMB",
+            "endMB",
+            "deltaMB",
+            "slopeMBPerSec",
+            "positiveDeltaRatio",
+            "r2",
+            "basis",
+            "note"
+          ],
+          "properties": {
+            "suspected": {
+              "type": "boolean"
+            },
+            "metric": {
+              "const": "rssMB"
+            },
+            "sampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "validSampleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "spanMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "startMB": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "endMB": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "deltaMB": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "slopeMBPerSec": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "positiveDeltaRatio": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "r2": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "basis": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        "alerts": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "metric",
+              "severity",
+              "threshold",
+              "peak",
+              "exceedSampleCount",
+              "firstAt",
+              "lastAt",
+              "message",
+              "deduped"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{1,48}$"
+              },
+              "kind": {
+                "enum": [
+                  "cpu-budget",
+                  "memory-budget",
+                  "thread-budget",
+                  "sampling-degraded"
+                ]
+              },
+              "metric": {
+                "enum": [
+                  "cpuPct",
+                  "rssMB",
+                  "threads",
+                  "sampleQuality"
+                ]
+              },
+              "severity": {
+                "const": "warning"
+              },
+              "threshold": {
+                "type": "number",
+                "minimum": 0
+              },
+              "peak": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "exceedSampleCount": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "firstAt": {
+                "type": "string"
+              },
+              "lastAt": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 260
+              },
+              "deduped": {
+                "const": true
+              }
+            }
+          }
+        },
+        "alertStats": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rawExceedances",
+            "rawMissingSamples",
+            "rawEvents",
+            "emittedAlerts",
+            "suppressed",
+            "policy"
+          ],
+          "properties": {
+            "rawExceedances": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rawMissingSamples": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rawEvents": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "emittedAlerts": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "suppressed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "policy": {
+              "type": "string"
+            }
+          }
+        },
+        "integrity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rejectedPidReuse",
+            "rejectedCrossTask",
+            "rejectedForeignProcesses",
+            "providerErrors"
+          ],
+          "properties": {
+            "rejectedPidReuse": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rejectedCrossTask": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rejectedForeignProcesses": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "providerErrors": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "postRunResource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "basis",
+            "measurementTiming",
+            "durationMs",
+            "cpuAvailable",
+            "cpuBasis",
+            "cpuAvgPct",
+            "cpuTimeMs",
+            "logicalCpus",
+            "memoryAvailable",
+            "memoryBasis",
+            "memoryPeakMB",
+            "rssUnit",
+            "resourceScope",
+            "resourceMethod",
+            "note"
+          ],
+          "properties": {
+            "basis": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "measurementTiming": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "durationMs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cpuAvailable": {
+              "type": "boolean"
+            },
+            "cpuBasis": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cpuAvgPct": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cpuTimeMs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "logicalCpus": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "memoryAvailable": {
+              "type": "boolean"
+            },
+            "memoryBasis": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "memoryPeakMB": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rssUnit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resourceScope": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resourceMethod": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "note": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string"
+          }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "concurrency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observedTasks",
+        "overlappingPairs",
+        "suspectedPairs",
+        "pairs",
+        "note",
+        "pairsTruncated"
+      ],
+      "properties": {
+        "observedTasks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overlappingPairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "suspectedPairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pairs": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "taskIds",
+              "actions",
+              "projects",
+              "overlapMs",
+              "combinedPeakCpuPct",
+              "combinedPeakRssMB",
+              "combinedPeakIsUpperBound",
+              "suspected",
+              "note"
+            ],
+            "properties": {
+              "taskIds": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "string",
+                  "pattern": "^w12t-[0-9a-f]{16}$"
+                }
+              },
+              "actions": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "enum": [
+                    "run-line",
+                    "run-patrol",
+                    "run-w11-full",
+                    "w11-resume",
+                    "w11-verify"
+                  ]
+                }
+              },
+              "projects": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "enum": [
+                    "A",
+                    "R",
+                    "H",
+                    "iOS",
+                    "W",
+                    "V",
+                    "T",
+                    "D"
+                  ]
+                }
+              },
+              "overlapMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "combinedPeakCpuPct": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "combinedPeakRssMB": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "combinedPeakIsUpperBound": {
+                "const": true
+              },
+              "suspected": {
+                "type": "boolean",
+                "description": "是否为有资源压力上界依据的疑似竞争提示；false 仅表示单纯重叠或指标不足，不构成无竞争证明"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "pairsTruncated": {
+          "type": "boolean"
+        }
+      },
+      "description": "并发观察；仅记录窗口重叠事实与合计峰值上界；suspected 仅在重叠且合计峰值上界达到资源压力观察阈值（CPU≥max(5%,50%预算) 或 RSS≥50%预算）时为 true，低用量单纯重叠为 false；taskIds 排序后 actions/projects 同步对应；不推断竞争/性能退化/泄漏"
+    },
+    "limitations": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "string"
+      }
+    },
+    "snapshotFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

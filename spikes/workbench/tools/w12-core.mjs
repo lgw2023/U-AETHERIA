@@ -588,6 +588,7 @@ export class W12Engine {
     this.artifactParentReal = options.artifactParentReal || null;
     this.onStateChange = typeof options.onStateChange === 'function' ? options.onStateChange : null;
     this.onEvent = typeof options.onEvent === 'function' ? options.onEvent : null;
+    this.w13 = options.w13Monitor || options.w13 || null;
     const custom = options.limits || {};
     const rate = Object.assign({}, W12_DEFAULT_LIMITS.rateLimit, custom.rateLimit || {});
     const timeouts = Object.assign({}, W12_DEFAULT_LIMITS.taskTimeoutsMs, custom.taskTimeoutsMs || {});
@@ -982,6 +983,7 @@ export class W12Engine {
     task.advice = '可等待完成或请求取消；取消将终止子进程树，仅清理可核验归属的本任务资源。';
     task.impact = '运行中，尚未产生工程结论。';
     this._emit('task-started', task, '任务开始执行（本机白名单执行器，无 shell/无外网）');
+    if (this.w13) { try { this.w13.beginTask(task); } catch (error) { /* W13 采样器异常不影响 W12 任务 */ } }
     const controller = new AbortController();
     const runState = { task, controller, promise: null, startedAt: this.now() };
     this.active.set(task.id, runState);
@@ -999,8 +1001,9 @@ export class W12Engine {
       }
     };
     const publicTask = clone(task);
+    const invokeRunner = () => this.runner(publicTask, context);
     const resultPromise = Promise.resolve()
-      .then(() => this.runner(publicTask, context))
+      .then(() => (this.w13 && typeof this.w13.runTask === 'function' ? this.w13.runTask(task, invokeRunner) : invokeRunner()))
       .catch((error) => {
         if (error instanceof W12Error) {
           return {
@@ -1034,6 +1037,7 @@ export class W12Engine {
         task.reasonCodes = ['finalize-error'];
         task.waitReason = null;
         task.waitDetail = null;
+        if (this.w13) { try { this.w13.finishTask(task); } catch (error) { /* 采样器清理隔离 */ } }
         this._emit('task-error', task, task.diagnosis);
       }
     }).finally(() => {
@@ -1084,6 +1088,7 @@ export class W12Engine {
         }
       }
     }
+    if (this.w13) { try { this.w13.finishTask(task); } catch (error) { /* 采样器清理隔离 */ } }
     await this._persistTaskResult(task);
     this._emit(state === 'canceled' ? 'task-canceled' : (state === 'timed-out' ? 'task-timed-out' : (state === 'completed' ? 'task-completed' : 'task-error')), task,
       state === 'canceled' ? '任务已取消：子进程树已终止；仅清理可核验归属的本次资源，无法证明归属的外部临时目录保留'
@@ -1162,6 +1167,7 @@ export class W12Engine {
       notIntegratedLines: W12_NOT_INTEGRATED_LINES.slice(),
       tasks,
       events: clone(this.events),
+      w13: this.w13 && typeof this.w13.getSummaryState === 'function' ? this.w13.getSummaryState() : null,
       limitations: W12_LIMITATIONS.slice()
     };
   }
@@ -1203,6 +1209,9 @@ export class W12Engine {
       settled,
       new Promise((resolve) => { const timer = setTimeout(resolve, waitMs); if (typeof timer.unref === 'function') timer.unref(); })
     ]);
+    if (this.w13 && typeof this.w13.shutdown === 'function') {
+      try { await this.w13.shutdown(); } catch (error) { /* 采样器清理隔离 */ }
+    }
     this._trimHistory();
   }
 }
