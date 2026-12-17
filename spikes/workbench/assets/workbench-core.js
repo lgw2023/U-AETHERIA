@@ -13419,6 +13419,3533 @@
   }
 
 
+
+  // ===== W10 工程质量门禁与自动化决策中心 =====
+  var W10_POLICY_FORMAT = 'u-aetheria-w10-gate-policy';
+  var W10_POLICY_VERSION = '1.0';
+  var W10_WAIVERS_FORMAT = 'u-aetheria-w10-waiver-declarations';
+  var W10_WAIVERS_VERSION = '1.0';
+  var W10_REPORT_FORMAT = 'u-aetheria-w10-gate-report';
+  var W10_REPORT_VERSION = '1.0';
+  var W10_RULES_VERSION = 'w10-rules/1';
+  var W10_MAX_POLICY_BYTES = 64 * 1024;
+  var W10_MAX_WAIVERS_BYTES = 256 * 1024;
+  var W10_MAX_REPORT_BYTES = 4 * 1024 * 1024;
+  var W10_EXIT_CODES = Object.freeze({ pass: 0, warn: 10, blocked: 20, insufficient: 30 });
+  var W10_DECISION_LABELS = Object.freeze({
+    pass: '通过（仅本地建议，不授予合并权限）',
+    warn: '警告（需关注/已豁免，豁免不改变原始事实）',
+    blocked: '阻断',
+    insufficient: '证据不足'
+  });
+  var W10_MODE_LABELS = Object.freeze({
+    precheck: '提交前预检（仅开发参考）',
+    merge: '合并前评估（仅本地建议，不授予合并权限）'
+  });
+  var W10_SEVERITIES = ['blocker', 'insufficient', 'warning', 'info'];
+  var W10_SEVERITY_LABELS = Object.freeze({
+    blocker: '阻断',
+    insufficient: '证据不足/缺口',
+    warning: '警告',
+    info: '信息'
+  });
+  var W10_LINE_ORDER = ['A', 'R', 'H', 'iOS', 'V', 'T', 'D', 'W'];
+  var W10_LINE_LABELS = Object.freeze({
+    A: 'A 线', R: 'R 线', H: 'H 线', iOS: 'iOS 线',
+    V: 'V 线（已知未接入缺口）', T: 'T 线（已知未接入缺口）',
+    D: 'D 线（已知未接入缺口）', W: 'W 线（工作台自观测已知缺口）',
+    ALL: '全工程/跨线'
+  });
+  var W10_KNOWN_GAP_LINES = ['V', 'T', 'D', 'W'];
+  var W10_PRIMARY_LINES = ['A', 'R', 'H', 'iOS'];
+  var W10_BUDGET_METRICS = Object.freeze({
+    'test-duration-ms': { unit: 'ms', scope: 'per-test', label: '测试耗时' },
+    'cpu-avg-pct': { unit: 'pct', scope: 'per-line-run', label: '平均 CPU 占用' },
+    'memory-peak-mb': { unit: 'MB', scope: 'per-line-run', label: '峰值 RSS 内存' },
+    'cpu-time-ms': { unit: 'ms', scope: 'per-line-run', label: '累计 CPU 时间' }
+  });
+  var W10_WAIVABLE_SLOWDOWN_RULE = 'W09-SLOWDOWN';
+  var W10_KNOWN_GAP_LABELS = Object.freeze({
+    V: 'V 线未接入/未运行缺口（非失败）',
+    T: 'T 线未接入/未运行缺口（非失败）',
+    D: 'D 线未接入/未运行缺口（非失败）',
+    W: 'W 工作台无法自观测缺口（非失败）'
+  });
+  var W10_NOTICE = '本报告仅作本地工程门禁建议，绝不授予合并、发布或审批权限；声明完整度不代表已核验实际日志、签名或真实运行；真实与合成证据严格隔离，合成演示永不产生真实放行退出信号。';
+  var W10_POLICY_BOUNDARIES = Object.freeze([
+    'W09 分线巡检为 A/R/H/iOS 小型白名单套件，不是全项目检查，不能替代四组 scripts/local_checks.py 项目检查。',
+    'V/T/D/W 为既有已知未接入/未运行/不可自观测缺口：明确列出但不计为失败、不授予通过分、也不冒充已覆盖。',
+    '四组本地检查 summary 仅表示声明字段完整度，未独立核验实际日志、签名或真实运行；W10 不运行项目脚本或任意命令。',
+    '本地检查、版本完整性、真实测试失败、兼容性问题、关键缺证、时间完整性（过期/未来）为硬规则，不可被限时豁免绕过。',
+    '限时豁免为显式本地声明，不代表真正审批；豁免不改变原始事实、不计为修复，且受策略时长上限与到期提醒约束。',
+    '性能/资源预算仅按实际可比指标、单位与范围评估：测试耗时来自 W09 目标初始轮次测试 durationMs(ms)；CPU/RSS/CPU 时间来自 W09 选中日目标初始轮次行级 resource（要求单位/口径兼容且范围一致）；缺失、无效或口径不兼容标记缺口，不补零、不计通过分。',
+    '跨报告复核必须同目标/同策略/同对象且由晚于上次报告评估时刻的新鲜有效复验证据支持才可确证修复或复发；旧证据重放、时间更早/相同、过期、未来、错目标、关键缺测、合成/演示报告、换对象或仅豁免均不确证修复/不判复发；禁止上次报告评估时刻晚于本次的时间倒流。',
+    'W09 新鲜度按最新有效目标提交主巡检实际执行时间计算，UTC 日末截止线仅用于所选日切片；错版本、固定基线/历史参照轮次、复验、回放、合成、未来轮次不能刷新新鲜度，避免同日负年龄；历史输入按所选 UTC 日当时证据评估。',
+    '合法跨干净提交基线仅认可 W09 明确授权且绑定干净固定基线提交的参考轮次（并需存在新鲜真实目标主轮次）：只作参考，不计入当前缺证补齐、预算/时效或目标通过；真正错 SHA/脏树/未授权/无实际目标轮次仍严格拒绝。',
+    '目标提交需显式完整 40/64 位 Git SHA；短前缀、通配与未知版本不接受。真实/合成隔离；合成演示最高只能给出证据不足/阻断，不产生真实放行退出码 0。'
+  ]);
+  var W10_LIMITATIONS = Object.freeze([
+    '离线只读本地门禁评估：只读取显式普通文件或内存样例，不扫描目录、不联网、不执行项目检查脚本或任意命令、不安装 Git hooks/守护进程。',
+    '结果仅作本地建议，不授予合并或发行权限；实际合并/发行仍需人工复核并按仓库既有本地检查流程在干净最终提交执行。',
+    '时间口径统一 UTC ISO 时间；需显式评估时刻（CLI --now 或即时本地时钟）；本地摘要按起止时间、W09 按最新有效目标主巡检执行时间判新旧，过期与未来证据均不视为当前有效证据；历史输入只使用所选 UTC 日当时证据。',
+    'W09 日报输入只使用所选日报 day 的日末快照字段与所选日轮次对应的脱敏档案行数据；不使用未选日/未来内嵌状态字段，不将完整状态快照当当前证据；W09 新鲜度不采用日末 cutoff 伪年龄。',
+    'W09 状态输入先通过 W09 核心按所选 UTC 日（默认 lastDay）构建日末快照；历史不可还原时明确证据不足。',
+    '性能和资源预算覆盖当前可实际支持的指标；本地检查摘要不含资源指标，缺失或口径不兼容时标记缺口，不补零。',
+    '报告 JSON 内嵌归一化输入切片（不含原始日志/路径/账号/密钥，也不含完整未来 W09 状态），可确定性重算回读；UI 仅内存处理，无存储/网络/动态 HTML。',
+    '容量：策略 ≤64 KiB、豁免声明 ≤256 KiB、本地检查摘要 ≤1 MiB、W09 状态/报告按 W09 上限、门禁报告 ≤4 MiB；超限拒绝且不留半成品。'
+  ]);
+
+  function w10Fail(message) {
+    return w08Fail(message);
+  }
+
+  function w10IsFiniteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function w10IsPlainObjectValue(value) {
+    return w08IsPlainObject(value);
+  }
+
+  function w10Clone(value) {
+    return w09Clone(value);
+  }
+
+  function w10NormalizeFullSha(raw) {
+    if (typeof raw !== 'string') return { status: 'invalid', value: null };
+    var trimmed = raw.trim();
+    if (trimmed === '') return { status: 'missing', value: null };
+    if (!(/^[0-9a-fA-F]{40}$/.test(trimmed) || /^[0-9a-fA-F]{64}$/.test(trimmed))) {
+      return { status: 'invalid', value: null };
+    }
+    return { status: 'valid', value: trimmed.toLowerCase() };
+  }
+
+  function w10DefaultBudgets() {
+    return [
+      { budgetId: 'BUDGET-TEST-DURATION', metric: 'test-duration-ms', unit: 'ms', scope: 'per-test', line: 'ALL', threshold: 2000, severity: 'blocker' },
+      { budgetId: 'BUDGET-CPU-AVG', metric: 'cpu-avg-pct', unit: 'pct', scope: 'per-line-run', line: 'ALL', threshold: 80, severity: 'blocker' },
+      { budgetId: 'BUDGET-RSS', metric: 'memory-peak-mb', unit: 'MB', scope: 'per-line-run', line: 'ALL', threshold: 512, severity: 'blocker' },
+      { budgetId: 'BUDGET-CPU-TIME', metric: 'cpu-time-ms', unit: 'ms', scope: 'per-line-run', line: 'ALL', threshold: 60000, severity: 'warning' }
+    ];
+  }
+
+  function w10BuildPolicyObject(policyId, freshness, waiver, budgets) {
+    return {
+      format: W10_POLICY_FORMAT,
+      formatVersion: W10_POLICY_VERSION,
+      policyId: policyId,
+      rulesVersion: W10_RULES_VERSION,
+      timezone: 'UTC',
+      freshness: w10Clone(freshness),
+      waiver: w10Clone(waiver),
+      budgets: budgets.map(function (item) { return w10Clone(item); })
+    };
+  }
+
+  function w10DefaultPolicy() {
+    return w10BuildPolicyObject('w10-default-local-gate',
+      { maxLocalSummaryAgeHours: 24, maxW09AgeHours: 48, maxFutureSkewSeconds: 60 },
+      { maxDurationDays: 30, reminderHours: 72 },
+      w10DefaultBudgets());
+  }
+
+  function w10StrictPolicy() {
+    return w10BuildPolicyObject('w10-strict-local-gate',
+      { maxLocalSummaryAgeHours: 12, maxW09AgeHours: 24, maxFutureSkewSeconds: 30 },
+      { maxDurationDays: 14, reminderHours: 48 },
+      [
+        { budgetId: 'BUDGET-TEST-DURATION', metric: 'test-duration-ms', unit: 'ms', scope: 'per-test', line: 'ALL', threshold: 1000, severity: 'blocker' },
+        { budgetId: 'BUDGET-CPU-AVG', metric: 'cpu-avg-pct', unit: 'pct', scope: 'per-line-run', line: 'ALL', threshold: 60, severity: 'blocker' },
+        { budgetId: 'BUDGET-RSS', metric: 'memory-peak-mb', unit: 'MB', scope: 'per-line-run', line: 'ALL', threshold: 256, severity: 'blocker' },
+        { budgetId: 'BUDGET-CPU-TIME', metric: 'cpu-time-ms', unit: 'ms', scope: 'per-line-run', line: 'ALL', threshold: 30000, severity: 'warning' }
+      ]);
+  }
+
+  function w10PolicyFingerprint(policyBase) {
+    return w08Sha256(canonicalStringify(policyBase));
+  }
+
+  function w10ValidatePolicy(raw) {
+    if (!w10IsPlainObjectValue(raw)) return w10Fail('W10 策略不是对象');
+    var hasFingerprint = w09HasOwn(raw, 'policyFingerprint');
+    var keys = ['format', 'formatVersion', 'policyId', 'rulesVersion', 'timezone', 'freshness', 'waiver', 'budgets'];
+    if (hasFingerprint) keys.push('policyFingerprint');
+    if (!w08SameKeys(raw, keys)) return w10Fail('W10 策略字段无效');
+    if (raw.format !== W10_POLICY_FORMAT || raw.formatVersion !== W10_POLICY_VERSION) return w10Fail('W10 策略格式或版本不受支持');
+    if (raw.rulesVersion !== W10_RULES_VERSION) return w10Fail('W10 策略规则版本不受支持');
+    if (raw.timezone !== 'UTC') return w10Fail('W10 策略时区必须为 UTC');
+    if (typeof raw.policyId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{2,48}$/.test(raw.policyId)) return w10Fail('W10 策略标识无效');
+    if (!w10IsPlainObjectValue(raw.freshness) || !w08SameKeys(raw.freshness, ['maxLocalSummaryAgeHours', 'maxW09AgeHours', 'maxFutureSkewSeconds'])) {
+      return w10Fail('W10 策略时效配置无效');
+    }
+    var f = raw.freshness;
+    if (!w10IsFiniteNumber(f.maxLocalSummaryAgeHours) || f.maxLocalSummaryAgeHours < 1 || f.maxLocalSummaryAgeHours > 720 ||
+        !w10IsFiniteNumber(f.maxW09AgeHours) || f.maxW09AgeHours < 1 || f.maxW09AgeHours > 1440 ||
+        !w10IsFiniteNumber(f.maxFutureSkewSeconds) || f.maxFutureSkewSeconds < 0 || f.maxFutureSkewSeconds > 3600) {
+      return w10Fail('W10 策略时效范围无效');
+    }
+    if (!w10IsPlainObjectValue(raw.waiver) || !w08SameKeys(raw.waiver, ['maxDurationDays', 'reminderHours'])) {
+      return w10Fail('W10 策略豁免配置无效');
+    }
+    var w = raw.waiver;
+    if (!w10IsFiniteNumber(w.maxDurationDays) || w.maxDurationDays < 1 || w.maxDurationDays > 180 ||
+        !w10IsFiniteNumber(w.reminderHours) || w.reminderHours < 1 || w.reminderHours > 720) {
+      return w10Fail('W10 策略豁免范围无效');
+    }
+    if (!Array.isArray(raw.budgets) || raw.budgets.length < 1 || raw.budgets.length > 12) return w10Fail('W10 策略预算列表无效');
+    var seenIds = Object.create(null);
+    var budgets = [];
+    for (var i = 0; i < raw.budgets.length; i += 1) {
+      var b = raw.budgets[i];
+      if (!w10IsPlainObjectValue(b) || !w08SameKeys(b, ['budgetId', 'metric', 'unit', 'scope', 'line', 'threshold', 'severity'])) {
+        return w10Fail('W10 策略预算条目字段无效');
+      }
+      if (typeof b.budgetId !== 'string' || !/^BUDGET-[A-Z0-9][A-Z0-9_-]{0,40}$/.test(b.budgetId)) return w10Fail('W10 预算编号无效');
+      if (seenIds[b.budgetId]) return w10Fail('W10 预算编号重复');
+      seenIds[b.budgetId] = true;
+      if (!w09HasOwn(W10_BUDGET_METRICS, b.metric)) return w10Fail('W10 预算指标不受支持');
+      var metricInfo = W10_BUDGET_METRICS[b.metric];
+      if (b.unit !== metricInfo.unit || b.scope !== metricInfo.scope) return w10Fail('W10 预算单位或范围与指标不兼容');
+      if (['ALL', 'A', 'R', 'H', 'iOS'].indexOf(b.line) === -1) return w10Fail('W10 预算线别无效（仅支持 ALL/A/R/H/iOS）');
+      if (!w10IsFiniteNumber(b.threshold) || b.threshold <= 0 || b.threshold > 1000000000) return w10Fail('W10 预算阈值无效');
+      if (b.severity !== 'blocker' && b.severity !== 'warning') return w10Fail('W10 预算严重度无效');
+      budgets.push({
+        budgetId: b.budgetId, metric: b.metric, unit: b.unit, scope: b.scope,
+        line: b.line, threshold: b.threshold, severity: b.severity
+      });
+    }
+    budgets.sort(function (a, b) { return a.budgetId < b.budgetId ? -1 : (a.budgetId > b.budgetId ? 1 : 0); });
+    var base = {
+      format: W10_POLICY_FORMAT,
+      formatVersion: W10_POLICY_VERSION,
+      policyId: raw.policyId,
+      rulesVersion: W10_RULES_VERSION,
+      timezone: 'UTC',
+      freshness: { maxLocalSummaryAgeHours: f.maxLocalSummaryAgeHours, maxW09AgeHours: f.maxW09AgeHours, maxFutureSkewSeconds: f.maxFutureSkewSeconds },
+      waiver: { maxDurationDays: w.maxDurationDays, reminderHours: w.reminderHours },
+      budgets: budgets
+    };
+    var fingerprint = w10PolicyFingerprint(base);
+    if (hasFingerprint && raw.policyFingerprint !== fingerprint) return w10Fail('W10 策略指纹不一致');
+    base.policyFingerprint = fingerprint;
+    return { ok: true, policy: base };
+  }
+
+  function parseW10PolicyText(text) {
+    if (typeof text !== 'string') return w10Fail('W10 策略内容无法读取为文本');
+    if (utf8ByteLength(text) > W10_MAX_POLICY_BYTES) return w10Fail('W10 策略超过 64 KiB 上限');
+    var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    var raw;
+    try { raw = JSON.parse(source); } catch (error) { return w10Fail('W10 策略不是有效 JSON'); }
+    return w10ValidatePolicy(raw);
+  }
+
+  function w10SerializePolicyJson(policy) {
+    var checked = w10ValidatePolicy(policy);
+    if (!checked.ok) return null;
+    var normalized = w10Clone(checked.policy);
+    var text = JSON.stringify(normalized, null, 2) + '\n';
+    if (utf8ByteLength(text) > W10_MAX_POLICY_BYTES) return null;
+    return text;
+  }
+
+  function w10EmptyWaivers() {
+    return { format: W10_WAIVERS_FORMAT, formatVersion: W10_WAIVERS_VERSION, declarations: [] };
+  }
+
+  function w10SafeTextPattern(value, maxLen, allowUnicode, allowWildcard) {
+    if (typeof value !== 'string' || value.length === 0 || value.length > maxLen) return false;
+    var re = allowUnicode
+      ? (allowWildcard ? /^[\u4e00-\u9fffA-Za-z0-9._*?\-]+$/ : /^[\u4e00-\u9fffA-Za-z0-9._\-]+$/)
+      : (allowWildcard ? /^[A-Za-z0-9._*?\-]+$/ : /^[A-Za-z0-9._\-]+$/);
+    return re.test(value);
+  }
+
+  function w10NormalizeWaiversFile(raw) {
+    if (!w10IsPlainObjectValue(raw) || !w08SameKeys(raw, ['format', 'formatVersion', 'declarations'])) {
+      return w10Fail('W10 豁免声明文件结构无效');
+    }
+    if (raw.format !== W10_WAIVERS_FORMAT || raw.formatVersion !== W10_WAIVERS_VERSION) return w10Fail('W10 豁免声明格式或版本不受支持');
+    if (!Array.isArray(raw.declarations) || raw.declarations.length > 60) return w10Fail('W10 豁免声明列表无效或超过上限');
+    var declarations = [];
+    for (var i = 0; i < raw.declarations.length; i += 1) {
+      var d = raw.declarations[i];
+      if (!w10IsPlainObjectValue(d) || !w08SameKeys(d, ['waiverId', 'ruleId', 'line', 'targetAlias', 'testAlias', 'scope', 'targetCommit', 'startAt', 'endAt', 'reason'])) {
+        return w10Fail('W10 豁免声明字段无效');
+      }
+      if (!w10SafeTextPattern(d.waiverId, 40, true, true)) return w10Fail('W10 豁免声明标识包含非法字符');
+      if (!w10SafeTextPattern(d.ruleId, 50, false, true)) return w10Fail('W10 豁免规则标识包含非法字符');
+      if (!w10SafeTextPattern(d.line, 20, false, true)) return w10Fail('W10 豁免线别包含非法字符');
+      if (!w10SafeTextPattern(d.targetAlias, 100, true, true)) return w10Fail('W10 豁免目标对象包含非法字符');
+      if (d.testAlias !== null && !w10SafeTextPattern(d.testAlias, 100, true, true)) return w10Fail('W10 豁免测试对象包含非法字符');
+      if (!w10SafeTextPattern(d.scope, 40, false, true)) return w10Fail('W10 豁免范围包含非法字符');
+      if (typeof d.targetCommit !== 'string' || d.targetCommit.length === 0 || d.targetCommit.length > 80 || !/^[0-9a-fA-F*?]+$/.test(d.targetCommit)) {
+        return w10Fail('W10 豁免目标提交格式无效');
+      }
+      if (typeof d.startAt !== 'string' || d.startAt.length < 4 || d.startAt.length > 40 || !/^[0-9T:.+\-Zz]+$/.test(d.startAt) ||
+          typeof d.endAt !== 'string' || d.endAt.length < 4 || d.endAt.length > 40 || !/^[0-9T:.+\-Zz]+$/.test(d.endAt)) {
+        return w10Fail('W10 豁免有效期时间格式无效');
+      }
+      if (typeof d.reason !== 'string' || d.reason.length < 4 || d.reason.length > 160 ||
+          !/^[\u4e00-\u9fffA-Za-z0-9 _.,:;()\-，。；：（）]{4,160}$/.test(d.reason)) {
+        return w10Fail('W10 豁免原因无效（需 4–160 个安全字符，不含路径/标记）');
+      }
+      declarations.push({
+        waiverId: d.waiverId, ruleId: d.ruleId, line: d.line, targetAlias: d.targetAlias,
+        testAlias: d.testAlias, scope: d.scope, targetCommit: d.targetCommit,
+        startAt: d.startAt, endAt: d.endAt, reason: d.reason
+      });
+    }
+    return { ok: true, waivers: { format: W10_WAIVERS_FORMAT, formatVersion: W10_WAIVERS_VERSION, declarations: declarations } };
+  }
+
+  function parseW10WaiversText(text) {
+    if (typeof text !== 'string') return w10Fail('W10 豁免声明内容无法读取为文本');
+    if (utf8ByteLength(text) > W10_MAX_WAIVERS_BYTES) return w10Fail('W10 豁免声明超过 256 KiB 上限');
+    var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    var raw;
+    try { raw = JSON.parse(source); } catch (error) { return w10Fail('W10 豁免声明不是有效 JSON'); }
+    return w10NormalizeWaiversFile(raw);
+  }
+
+  function w10ValidateWaiverNormalized(raw) {
+    if (!w10IsPlainObjectValue(raw) || !w08SameKeys(raw, ['format', 'formatVersion', 'declarations'])) return w10Fail('W10 归一化豁免结构无效');
+    if (raw.format !== W10_WAIVERS_FORMAT || raw.formatVersion !== W10_WAIVERS_VERSION) return w10Fail('W10 归一化豁免格式无效');
+    if (!Array.isArray(raw.declarations) || raw.declarations.length > 60) return w10Fail('W10 归一化豁免列表无效');
+    for (var i = 0; i < raw.declarations.length; i += 1) {
+      var d = raw.declarations[i];
+      if (!w10IsPlainObjectValue(d) || !w08SameKeys(d, ['waiverId', 'ruleId', 'line', 'targetAlias', 'testAlias', 'scope', 'targetCommit', 'startAt', 'endAt', 'reason'])) {
+        return w10Fail('W10 归一化豁免条目无效');
+      }
+      if (!w10SafeTextPattern(d.waiverId, 40, true, true) || !w10SafeTextPattern(d.ruleId, 50, false, true) ||
+          !w10SafeTextPattern(d.line, 20, false, true) || !w10SafeTextPattern(d.targetAlias, 100, true, true) ||
+          (d.testAlias !== null && !w10SafeTextPattern(d.testAlias, 100, true, true)) ||
+          !w10SafeTextPattern(d.scope, 40, false, true) ||
+          typeof d.targetCommit !== 'string' || d.targetCommit.length === 0 || d.targetCommit.length > 80 || !/^[0-9a-fA-F*?]+$/.test(d.targetCommit) ||
+          typeof d.startAt !== 'string' || d.startAt.length < 4 || d.startAt.length > 40 || !/^[0-9T:.+\-Zz]+$/.test(d.startAt) ||
+          typeof d.endAt !== 'string' || d.endAt.length < 4 || d.endAt.length > 40 || !/^[0-9T:.+\-Zz]+$/.test(d.endAt) ||
+          typeof d.reason !== 'string' || !/^[\u4e00-\u9fffA-Za-z0-9 _.,:;()\-，。；：（）]{4,160}$/.test(d.reason)) {
+        return w10Fail('W10 归一化豁免条目字段无效');
+      }
+    }
+    return { ok: true, waivers: raw };
+  }
+
+  function w10CompactAlertForEvidence(alert) {
+    var initial = alert.initialJudgement || {};
+    return {
+      alertId: alert.alertId,
+      type: alert.type,
+      line: alert.line,
+      targetAlias: alert.targetAlias === undefined ? null : alert.targetAlias,
+      testAlias: alert.testAlias === undefined ? null : alert.testAlias,
+      status: alert.status,
+      classification: alert.classification,
+      currentState: alert.currentState,
+      occurrences: alert.occurrences,
+      confirmationCount: alert.confirmationCount,
+      confirmed: alert.confirmed === true,
+      transientNoise: alert.transientNoise === true,
+      requiresFollowUp: alert.requiresFollowUp === true,
+      recurrenceCount: alert.recurrenceCount,
+      recoveredAt: alert.recoveredAt === undefined ? null : alert.recoveredAt,
+      recoveredDay: alert.recoveredDay === undefined ? null : alert.recoveredDay,
+      recoveredRunKey: alert.recoveredRunKey === undefined ? null : alert.recoveredRunKey,
+      firstSeenAt: alert.firstSeenAt,
+      firstSeenDay: alert.firstSeenDay,
+      lastSeenAt: alert.lastSeenAt,
+      lastSeenDay: alert.lastSeenDay,
+      updatedAt: alert.updatedAt,
+      updatedDay: alert.updatedDay,
+      blockedByGap: alert.blockedByGap === true,
+      lastGapReason: alert.lastGapReason === undefined ? null : alert.lastGapReason,
+      asOfRestorable: alert.asOfRestorable !== false,
+      asOfHistoryIssues: Array.isArray(alert.asOfHistoryIssues) ? alert.asOfHistoryIssues.slice() : [],
+      initialJudgement: {
+        roundKey: initial.roundKey || null,
+        day: initial.day || null,
+        at: initial.at || null,
+        execution: initial.execution || null,
+        executed: initial.executed === true,
+        synthetic: initial.synthetic === true,
+        category: initial.category || null,
+        state: initial.state || null,
+        durationMs: w10IsFiniteNumber(initial.durationMs) ? initial.durationMs : null,
+        baselineMedianMs: w10IsFiniteNumber(initial.baselineMedianMs) ? initial.baselineMedianMs : null,
+        baselineSamples: w10IsFiniteNumber(initial.baselineSamples) ? initial.baselineSamples : null,
+        thresholdPct: w10IsFiniteNumber(initial.thresholdPct) ? initial.thresholdPct : null,
+        thresholdAbsMs: w10IsFiniteNumber(initial.thresholdAbsMs) ? initial.thresholdAbsMs : null,
+        reasonCodes: Array.isArray(initial.reasonCodes) ? initial.reasonCodes.slice() : []
+      },
+      retests: (alert.retests || []).map(function (rt) {
+        return {
+          roundKey: rt.roundKey || null,
+          parentRoundKey: rt.parentRoundKey || null,
+          day: rt.day || null,
+          at: rt.at || null,
+          execution: rt.execution || null,
+          executed: rt.executed === true,
+          synthetic: rt.synthetic === true,
+          outcome: rt.outcome || null,
+          state: rt.state || null,
+          durationMs: w10IsFiniteNumber(rt.durationMs) ? rt.durationMs : null,
+          baselineMedianMs: w10IsFiniteNumber(rt.baselineMedianMs) ? rt.baselineMedianMs : null,
+          reasonCodes: Array.isArray(rt.reasonCodes) ? rt.reasonCodes.slice() : []
+        };
+      }),
+      retestSummary: {
+        total: alert.retestSummary ? alert.retestSummary.total : 0,
+        stillAnomalous: alert.retestSummary ? alert.retestSummary.stillAnomalous : 0,
+        notReproduced: alert.retestSummary ? alert.retestSummary.notReproduced : 0,
+        inconclusive: alert.retestSummary ? alert.retestSummary.inconclusive : 0,
+        incompatible: alert.retestSummary ? alert.retestSummary.incompatible : 0
+      },
+      evidenceRefs: (alert.evidenceRefs || []).map(function (ref) {
+        return {
+          roundKey: ref.roundKey || null,
+          day: ref.day || null,
+          role: ref.role || null,
+          line: ref.line || alert.line,
+          targetAlias: ref.targetAlias || null,
+          testAlias: ref.testAlias || null,
+          sourceHash: ref.sourceHash || null,
+          state: ref.state || null,
+          failureRef: ref.failureRef || null,
+          logRef: ref.logRef || null,
+          roundAlias: ref.roundAlias || null,
+          roundPresent: ref.roundPresent !== false
+        };
+      })
+    };
+  }
+
+  function w10CompactLineForEvidence(snap) {
+    var resource = snap.resource && w10IsPlainObjectValue(snap.resource) ? snap.resource : null;
+    var summary = resource && resource.summary && w10IsPlainObjectValue(resource.summary) ? resource.summary : null;
+    return {
+      line: snap.line,
+      status: snap.status,
+      sourceType: snap.sourceType || null,
+      targetAlias: snap.targetAlias || null,
+      tests: Array.isArray(snap.tests) ? snap.tests.map(function (t) {
+        return {
+          testAlias: t.testAlias || null,
+          status: t.status || null,
+          durationMs: w10IsFiniteNumber(t.durationMs) ? t.durationMs : null
+        };
+      }) : [],
+      resource: resource ? {
+        available: resource.available === true,
+        scope: typeof resource.scope === 'string' ? resource.scope : null,
+        rssUnit: typeof resource.rssUnit === 'string' ? resource.rssUnit : null,
+        cpuBasis: typeof resource.cpuBasis === 'string' ? resource.cpuBasis : null,
+        logicalCpus: w10IsFiniteNumber(resource.logicalCpus) ? resource.logicalCpus : null,
+        summary: summary ? {
+          cpuAvgPct: w10IsFiniteNumber(summary.cpuAvgPct) ? summary.cpuAvgPct : null,
+          memoryPeakMB: w10IsFiniteNumber(summary.memoryPeakMB) ? summary.memoryPeakMB : null,
+          cpuTimeMs: w10IsFiniteNumber(summary.cpuTimeMs) ? summary.cpuTimeMs : null
+        } : null,
+        reasonCode: typeof resource.reasonCode === 'string' ? resource.reasonCode : null
+      } : null
+    };
+  }
+
+  function w10ExtractW09Evidence(report, state, inputKind) {
+    var archiveByKey = Object.create(null);
+    state.archive.rounds.forEach(function (round) { archiveByKey[round.roundKey] = round; });
+    var alerts = (report.alerts || []).map(w10CompactAlertForEvidence);
+    var runs = (report.runs || []).map(function (run) {
+      var archiveRound = archiveByKey[run.roundKey] || null;
+      var archiveFound = !!(archiveRound && archiveRound.generatedAt === run.generatedAt);
+      var lines = [];
+      if (archiveFound) {
+        for (var li = 0; li < W10_PRIMARY_LINES.length; li += 1) {
+          var line = W10_PRIMARY_LINES[li];
+          var snap = null;
+          for (var ai = 0; ai < archiveRound.lines.length; ai += 1) {
+            if (archiveRound.lines[ai].line === line) { snap = archiveRound.lines[ai]; break; }
+          }
+          if (snap) lines.push(w10CompactLineForEvidence(snap));
+        }
+      }
+      return {
+        roundKey: run.roundKey,
+        roundAlias: run.roundAlias || null,
+        kind: run.kind,
+        parentRoundKey: run.parentRoundKey || null,
+        parentRoundAlias: run.parentRoundAlias || null,
+        generatedAt: run.generatedAt,
+        day: run.day,
+        sourceHash: run.sourceHash || null,
+        version: {
+          source: run.version ? run.version.source : null,
+          gitAvailable: run.version ? run.version.gitAvailable === true : false,
+          gitCommit: run.version ? (run.version.gitCommit || null) : null,
+          gitDirty: run.version ? (run.version.gitDirty === true ? true : (run.version.gitDirty === false ? false : null)) : null
+        },
+        executed: run.executed === true,
+        synthetic: run.synthetic === true,
+        collectionQuality: {
+          status: run.collectionQuality ? run.collectionQuality.status : null,
+          passed: run.collectionQuality ? run.collectionQuality.passed === true : false,
+          issues: run.collectionQuality && Array.isArray(run.collectionQuality.issues) ? run.collectionQuality.issues.slice() : []
+        },
+        knownGaps: Array.isArray(run.knownGaps) ? run.knownGaps.slice() : [],
+        gaps: Array.isArray(run.gaps) ? run.gaps.slice() : [],
+        isBaselineRun: run.isBaselineRun === true,
+        archiveFound: archiveFound,
+        lines: lines
+      };
+    });
+    var base = {
+      format: 'u-aetheria-w10-w09-evidence-slice',
+      formatVersion: '1.0',
+      inputKind: inputKind,
+      day: report.day,
+      asOfCutoff: report.asOfCutoff,
+      generatedAt: report.generatedAt,
+      timezone: report.timezone,
+      sourceLabel: report.sourceLabel,
+      sourceMode: report.sourceMode,
+      synthetic: report.synthetic === true,
+      executionSummary: w10Clone(report.executionSummary),
+      comparisonCommits: w10Clone(report.comparisonCommits),
+      baseline: w10Clone(report.baseline),
+      patrolHealth: w10Clone(report.patrolHealth),
+      summary: w10Clone(report.summary),
+      gaps: w10Clone(report.gaps),
+      gapCodes: report.gapCodes.slice(),
+      knownGaps: w10Clone(report.knownGaps),
+      historyRestorable: report.historyRestorable === true,
+      historyRestoreIssues: report.historyRestoreIssues.slice(),
+      historyRestoreNote: report.historyRestoreNote,
+      unrestorableAlertCount: report.unrestorableAlertCount,
+      alerts: alerts,
+      runs: runs,
+      w09ReportFingerprint: w08Sha256(canonicalStringify(report))
+    };
+    base.evidenceFingerprint = w08Sha256(canonicalStringify(base));
+    return base;
+  }
+
+  function w10NormalizeW09Input(input, options) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return w10Fail('W09 证据输入无效');
+    if (input.reportType === W09_REPORT_FORMAT) {
+      var checkedReport = w09ValidateDailyReport(input);
+      if (!checkedReport.ok) return checkedReport;
+      var stateFromReport = checkedReport.state;
+      var report = checkedReport.report;
+      return { ok: true, evidence: w10ExtractW09Evidence(report, stateFromReport, 'report'), report: report };
+    }
+    if (input.format === W09_STATE_FORMAT) {
+      var checkedState = w09ValidateState(input);
+      if (!checkedState.ok) return checkedState;
+      var state = checkedState.state;
+      var day = options && options.day ? options.day : state.lastDay;
+      if (!w09IsDayString(day)) return w10Fail('W09 状态缺少可用 UTC 日期（需显式指定 --w09-day）');
+      var built = w09BuildDailyReport(state, day);
+      if (!built.ok) return built;
+      return { ok: true, evidence: w10ExtractW09Evidence(built.report, state, 'state'), report: built.report };
+    }
+    return w10Fail('W09 输入既不是 W09 日报也不是 W09 状态');
+  }
+
+  function w10ParseW09InputText(text, options) {
+    if (typeof text !== 'string') return w10Fail('W09 证据输入无法读取为文本');
+    if (utf8ByteLength(text) > W09_MAX_REPORT_BYTES) return w10Fail('W09 证据输入超过上限');
+    var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    var raw;
+    try { raw = JSON.parse(source); } catch (error) { return w10Fail('W09 证据输入不是有效 JSON'); }
+    return w10NormalizeW09Input(raw, options || {});
+  }
+
+  function w10ValidateW09Evidence(raw) {
+    if (!w10IsPlainObjectValue(raw)) return w10Fail('W10 归一化 W09 证据不是对象');
+    var keys = ['format', 'formatVersion', 'inputKind', 'day', 'asOfCutoff', 'generatedAt', 'timezone', 'sourceLabel', 'sourceMode', 'synthetic', 'executionSummary', 'comparisonCommits', 'baseline', 'patrolHealth', 'summary', 'gaps', 'gapCodes', 'knownGaps', 'historyRestorable', 'historyRestoreIssues', 'historyRestoreNote', 'unrestorableAlertCount', 'alerts', 'runs', 'w09ReportFingerprint', 'evidenceFingerprint'];
+    if (!w08SameKeys(raw, keys)) return w10Fail('W10 归一化 W09 证据字段无效');
+    if (raw.format !== 'u-aetheria-w10-w09-evidence-slice' || raw.formatVersion !== '1.0') return w10Fail('W10 归一化 W09 证据版本无效');
+    if (raw.inputKind !== 'report' && raw.inputKind !== 'state') return w10Fail('W10 W09 证据输入类型无效');
+    if (!w09IsDayString(raw.day) || raw.timezone !== 'UTC' || !w08IsIsoTimestamp(raw.asOfCutoff) || !w08IsIsoTimestamp(raw.generatedAt)) return w10Fail('W10 W09 证据时间/日期无效');
+    if (raw.asOfCutoff !== raw.day + 'T23:59:59.999Z') return w10Fail('W10 W09 证据截止时刻与日期不一致');
+    if (!w10SafeEvidenceText(raw.sourceLabel, 240) || raw.sourceLabel.length === 0) return w10Fail('W10 W09 证据来源标签无效');
+    if (raw.sourceMode !== 'redacted-local' && raw.sourceMode !== 'synthetic') return w10Fail('W10 W09 证据来源模式无效');
+    if (typeof raw.synthetic !== 'boolean' || typeof raw.historyRestorable !== 'boolean') return w10Fail('W10 W09 证据标记无效');
+    if (!w10IsPlainObjectValue(raw.executionSummary) || !w10IsPlainObjectValue(raw.comparisonCommits) ||
+        !w10IsPlainObjectValue(raw.baseline) || !w10IsPlainObjectValue(raw.patrolHealth) || !w10IsPlainObjectValue(raw.summary)) {
+      return w10Fail('W10 W09 证据摘要结构无效');
+    }
+    if (!Array.isArray(raw.gaps) || !Array.isArray(raw.gapCodes) || !Array.isArray(raw.knownGaps) ||
+        !Array.isArray(raw.historyRestoreIssues) || !Array.isArray(raw.alerts) || !Array.isArray(raw.runs)) {
+      return w10Fail('W10 W09 证据列表结构无效');
+    }
+    if (!w10IsFiniteNumber(raw.unrestorableAlertCount) || raw.unrestorableAlertCount < 0) return w10Fail('W10 W09 不可还原计数无效');
+    if (raw.alerts.length > 200 || raw.runs.length > 32 || raw.gaps.length > 64 || raw.gapCodes.length > 64 || raw.knownGaps.length > 16 || raw.historyRestoreIssues.length > 32) {
+      return w10Fail('W10 W09 证据列表超过上限');
+    }
+    var safeTree = w10ValidateSafeTree(raw, 0, 12, 4000);
+    if (!safeTree.ok) return safeTree;
+    var runKeys = ['roundKey', 'roundAlias', 'kind', 'parentRoundKey', 'parentRoundAlias', 'generatedAt', 'day', 'sourceHash', 'version', 'executed', 'synthetic', 'collectionQuality', 'knownGaps', 'gaps', 'isBaselineRun', 'archiveFound', 'lines'];
+    var versionKeys = ['source', 'gitAvailable', 'gitCommit', 'gitDirty'];
+    var qualityKeys = ['status', 'passed', 'issues'];
+    var lineKeys = ['line', 'status', 'sourceType', 'targetAlias', 'tests', 'resource'];
+    var testKeys = ['testAlias', 'status', 'durationMs'];
+    var resourceKeys = ['available', 'scope', 'rssUnit', 'cpuBasis', 'logicalCpus', 'summary', 'reasonCode'];
+    var resSummaryKeys = ['cpuAvgPct', 'memoryPeakMB', 'cpuTimeMs'];
+    var alertKeys = ['alertId', 'type', 'line', 'targetAlias', 'testAlias', 'status', 'classification', 'currentState', 'occurrences', 'confirmationCount', 'confirmed', 'transientNoise', 'requiresFollowUp', 'recurrenceCount', 'recoveredAt', 'recoveredDay', 'recoveredRunKey', 'firstSeenAt', 'firstSeenDay', 'lastSeenAt', 'lastSeenDay', 'updatedAt', 'updatedDay', 'blockedByGap', 'lastGapReason', 'asOfRestorable', 'asOfHistoryIssues', 'initialJudgement', 'retests', 'retestSummary', 'evidenceRefs'];
+    var initialKeys = ['roundKey', 'day', 'at', 'execution', 'executed', 'synthetic', 'category', 'state', 'durationMs', 'baselineMedianMs', 'baselineSamples', 'thresholdPct', 'thresholdAbsMs', 'reasonCodes'];
+    var retestKeys = ['roundKey', 'parentRoundKey', 'day', 'at', 'execution', 'executed', 'synthetic', 'outcome', 'state', 'durationMs', 'baselineMedianMs', 'reasonCodes'];
+    var retestSummaryKeys = ['total', 'stillAnomalous', 'notReproduced', 'inconclusive', 'incompatible'];
+    var refKeys = ['roundKey', 'day', 'role', 'line', 'targetAlias', 'testAlias', 'sourceHash', 'state', 'failureRef', 'logRef', 'roundAlias', 'roundPresent'];
+    var knownGapKeys = ['line', 'lineLabel', 'label', 'count', 'roundKeys', 'roundAliases'];
+    var gapKeysSet = null;
+    for (var gi = 0; gi < raw.gaps.length; gi += 1) {
+      var g = raw.gaps[gi];
+      if (w10IsPlainObjectValue(g)) {
+        if (!gapKeysSet) gapKeysSet = ['code', 'label'];
+        if (!w08SameKeys(g, gapKeysSet)) return w10Fail('W10 W09 数据缺口条目无效');
+      } else if (typeof g !== 'string') return w10Fail('W10 W09 数据缺口条目无效');
+    }
+    for (var kgi = 0; kgi < raw.knownGaps.length; kgi += 1) {
+      if (!w10IsPlainObjectValue(raw.knownGaps[kgi]) || !w08SameKeys(raw.knownGaps[kgi], knownGapKeys)) return w10Fail('W10 W09 已知缺口条目无效');
+    }
+    for (var ai = 0; ai < raw.alerts.length; ai += 1) {
+      var a = raw.alerts[ai];
+      if (!w10IsPlainObjectValue(a) || !w08SameKeys(a, alertKeys)) return w10Fail('W10 W09 告警切片字段无效');
+      if (typeof a.alertId !== 'string' || !/^告警-[A-Za-z]+-[0-9A-F]{8}$/.test(a.alertId)) return w10Fail('W10 W09 告警标识无效');
+      if (['failure', 'slowdown', 'coverage_missing', 'compatibility'].indexOf(a.type) === -1) return w10Fail('W10 W09 告警类型无效');
+      if (['A', 'R', 'H', 'iOS', 'ALL'].indexOf(a.line) === -1) return w10Fail('W10 W09 告警线别无效');
+      if (['pending', 'persistent', 'recovered', 'recurrence', 'coverage_missing'].indexOf(a.status) === -1) return w10Fail('W10 W09 告警状态无效');
+      if ((a.targetAlias !== null && !w10SafeEvidenceText(a.targetAlias, 120)) || (a.testAlias !== null && !w10SafeEvidenceText(a.testAlias, 120))) return w10Fail('W10 W09 告警对象无效');
+      if (a.occurrences !== undefined && (!w10IsFiniteNumber(a.occurrences) || a.occurrences < 0)) return w10Fail('W10 W09 告警计数无效');
+      if (typeof a.confirmed !== 'boolean' || typeof a.transientNoise !== 'boolean' || typeof a.requiresFollowUp !== 'boolean' || typeof a.blockedByGap !== 'boolean' || typeof a.asOfRestorable !== 'boolean') return w10Fail('W10 W09 告警标记无效');
+      if (!Array.isArray(a.asOfHistoryIssues) || !Array.isArray(a.retests) || !Array.isArray(a.evidenceRefs) || a.retests.length > 16 || a.evidenceRefs.length > 32) return w10Fail('W10 W09 告警列表无效');
+      if (!w10IsPlainObjectValue(a.initialJudgement) || !w08SameKeys(a.initialJudgement, initialKeys)) return w10Fail('W10 W09 告警初判结构无效');
+      if (!w10IsPlainObjectValue(a.retestSummary) || !w08SameKeys(a.retestSummary, retestSummaryKeys)) return w10Fail('W10 W09 告警复验摘要无效');
+      for (var rk in a.retestSummary) {
+        if (w09HasOwn(a.retestSummary, rk) && (!w10IsFiniteNumber(a.retestSummary[rk]) || a.retestSummary[rk] < 0)) return w10Fail('W10 W09 告警复验计数无效');
+      }
+      for (var rti = 0; rti < a.retests.length; rti += 1) {
+        if (!w10IsPlainObjectValue(a.retests[rti]) || !w08SameKeys(a.retests[rti], retestKeys)) return w10Fail('W10 W09 告警复验条目无效');
+      }
+      for (var eri = 0; eri < a.evidenceRefs.length; eri += 1) {
+        if (!w10IsPlainObjectValue(a.evidenceRefs[eri]) || !w08SameKeys(a.evidenceRefs[eri], refKeys)) return w10Fail('W10 W09 告警证据引用无效');
+      }
+    }
+    for (var ri = 0; ri < raw.runs.length; ri += 1) {
+      var run = raw.runs[ri];
+      if (!w10IsPlainObjectValue(run) || !w08SameKeys(run, runKeys)) return w10Fail('W10 W09 轮次切片字段无效');
+      if (typeof run.roundKey !== 'string' || !w08IsHash64(run.roundKey)) return w10Fail('W10 W09 轮次键无效');
+      if ((run.roundAlias !== null && !w10SafeEvidenceText(run.roundAlias, 80)) ||
+          (run.parentRoundKey !== null && (typeof run.parentRoundKey !== 'string' || !w08IsHash64(run.parentRoundKey))) ||
+          (run.parentRoundAlias !== null && !w10SafeEvidenceText(run.parentRoundAlias, 80))) return w10Fail('W10 W09 轮次别名无效');
+      if (run.kind !== 'initial' && run.kind !== 'retest') return w10Fail('W10 W09 轮次类型无效');
+      if (!w09IsDayString(run.day) || !w08IsIsoTimestamp(run.generatedAt)) return w10Fail('W10 W09 轮次时间无效');
+      if (!w10IsPlainObjectValue(run.version) || !w08SameKeys(run.version, versionKeys)) return w10Fail('W10 W09 轮次版本结构无效');
+      if (run.version.source !== null && !w10SafeEvidenceText(run.version.source, 64)) return w10Fail('W10 W09 轮次版本来源无效');
+      if (run.version.gitCommit !== null && (typeof run.version.gitCommit !== 'string' || !(/^[0-9a-f]{40}$/.test(run.version.gitCommit) || w08IsHash64(run.version.gitCommit)))) return w10Fail('W10 W09 轮次版本提交无效');
+      if (typeof run.version.gitAvailable !== 'boolean' || (run.version.gitDirty !== null && typeof run.version.gitDirty !== 'boolean')) return w10Fail('W10 W09 轮次版本标记无效');
+      if (typeof run.executed !== 'boolean' || typeof run.synthetic !== 'boolean' || typeof run.isBaselineRun !== 'boolean' || typeof run.archiveFound !== 'boolean') return w10Fail('W10 W09 轮次标记无效');
+      if (!w10IsPlainObjectValue(run.collectionQuality) || !w08SameKeys(run.collectionQuality, qualityKeys)) return w10Fail('W10 W09 轮次采集质量结构无效');
+      if (typeof run.collectionQuality.passed !== 'boolean' || !Array.isArray(run.collectionQuality.issues) || run.collectionQuality.issues.length > 64) return w10Fail('W10 W09 轮次采集质量无效');
+      if (!Array.isArray(run.gaps) || run.gaps.length > 64 || !Array.isArray(run.knownGaps) || run.knownGaps.length > 16) return w10Fail('W10 W09 轮次缺口列表无效');
+      if (!Array.isArray(run.lines) || run.lines.length > 8) return w10Fail('W10 W09 轮次行切片无效');
+      if (run.sourceHash !== null && (typeof run.sourceHash !== 'string' || !w08IsHash64(run.sourceHash))) return w10Fail('W10 W09 轮次来源哈希无效');
+      for (var li = 0; li < run.lines.length; li += 1) {
+        var line = run.lines[li];
+        if (!w10IsPlainObjectValue(line) || !w08SameKeys(line, lineKeys)) return w10Fail('W10 W09 行切片字段无效');
+        if (['A', 'R', 'H', 'iOS'].indexOf(line.line) === -1) return w10Fail('W10 W09 行切片线别无效');
+        if (typeof line.status !== 'string' || typeof line.sourceType !== 'string') return w10Fail('W10 W09 行切片状态无效');
+        if (line.targetAlias !== null && !w10SafeEvidenceText(line.targetAlias, 120)) return w10Fail('W10 W09 行切片目标对象无效');
+        if (!Array.isArray(line.tests) || line.tests.length > 200) return w10Fail('W10 W09 行测试切片无效');
+        for (var ti = 0; ti < line.tests.length; ti += 1) {
+          var tt = line.tests[ti];
+          if (!w10IsPlainObjectValue(tt) || !w08SameKeys(tt, testKeys)) return w10Fail('W10 W09 测试切片字段无效');
+          if (tt.testAlias !== null && !w10SafeEvidenceText(tt.testAlias, 120)) return w10Fail('W10 W09 测试对象无效');
+          if (tt.durationMs !== null && (!w10IsFiniteNumber(tt.durationMs) || tt.durationMs < 0)) return w10Fail('W10 W09 测试耗时无效');
+        }
+        if (line.resource !== null) {
+          var res = line.resource;
+          if (!w10IsPlainObjectValue(res) || !w08SameKeys(res, resourceKeys)) return w10Fail('W10 W09 资源切片字段无效');
+          if (typeof res.available !== 'boolean') return w10Fail('W10 W09 资源可用标记无效');
+          if (['scope', 'rssUnit', 'cpuBasis', 'reasonCode'].some(function (k) { return res[k] !== null && !w10SafeEvidenceText(res[k], 120); })) return w10Fail('W10 W09 资源口径标签无效');
+          if (res.logicalCpus !== null && (!w10IsFiniteNumber(res.logicalCpus) || res.logicalCpus <= 0)) return w10Fail('W10 W09 资源逻辑核数无效');
+          if (res.summary !== null) {
+            if (!w10IsPlainObjectValue(res.summary) || !w08SameKeys(res.summary, resSummaryKeys)) return w10Fail('W10 W09 资源摘要字段无效');
+            for (var sk in res.summary) {
+              if (w09HasOwn(res.summary, sk) && res.summary[sk] !== null && (!w10IsFiniteNumber(res.summary[sk]) || res.summary[sk] < 0)) return w10Fail('W10 W09 资源摘要数值无效');
+            }
+          }
+        }
+      }
+    }
+    if (typeof raw.w09ReportFingerprint !== 'string' || !w08IsHash64(raw.w09ReportFingerprint) ||
+        typeof raw.evidenceFingerprint !== 'string' || !w08IsHash64(raw.evidenceFingerprint)) {
+      return w10Fail('W10 W09 证据指纹无效');
+    }
+    var base = w10Clone(raw);
+    delete base.evidenceFingerprint;
+    if (w08Sha256(canonicalStringify(base)) !== raw.evidenceFingerprint) return w10Fail('W10 W09 证据指纹不一致');
+    return { ok: true, evidence: raw };
+  }
+
+  function w10ExtractPreviousContextFromReport(report) {
+    var chronicle = report.crossReportReview && Array.isArray(report.crossReportReview.chronicle)
+      ? w10Clone(report.crossReportReview.chronicle) : [];
+    var findings = (report.findings || []).map(function (f) {
+      return {
+        findingId: f.findingId, findingKey: f.findingKey, ruleId: f.ruleId, line: f.line,
+        scope: f.scope, targetAlias: f.targetAlias, testAlias: f.testAlias, objectAlias: f.objectAlias,
+        title: f.title, rawSeverity: f.rawSeverity, waived: f.waived === true,
+        reviewStatus: f.reviewStatus === undefined ? null : f.reviewStatus
+      };
+    });
+    return {
+      reportFingerprint: typeof report.reportFingerprint === 'string' ? report.reportFingerprint : w08Sha256(canonicalStringify(report)),
+      policyId: report.policy.policyId,
+      policyFingerprint: report.policy.policyFingerprint,
+      targetCommit: report.targetCommit,
+      mode: report.mode,
+      decision: report.decision,
+      evaluatedAt: report.evaluatedAt,
+      findings: findings,
+      chronicle: chronicle
+    };
+  }
+
+  function w10ValidatePreviousContext(raw) {
+    if (!w10IsPlainObjectValue(raw)) return w10Fail('W10 上次报告上下文不是对象');
+    if (!w08SameKeys(raw, ['reportFingerprint', 'policyId', 'policyFingerprint', 'targetCommit', 'mode', 'decision', 'evaluatedAt', 'findings', 'chronicle'])) {
+      return w10Fail('W10 上次报告上下文字段无效');
+    }
+    if (typeof raw.reportFingerprint !== 'string' || !w08IsHash64(raw.reportFingerprint) ||
+        typeof raw.policyFingerprint !== 'string' || !w08IsHash64(raw.policyFingerprint) ||
+        typeof raw.policyId !== 'string' || !w08IsIsoTimestamp(raw.evaluatedAt)) return w10Fail('W10 上次报告上下文标识无效');
+    if (raw.targetCommit !== null && (typeof raw.targetCommit !== 'string' || !(/^[0-9a-f]{40}$/.test(raw.targetCommit) || w08IsHash64(raw.targetCommit)))) {
+      return w10Fail('W10 上次报告上下文目标提交无效');
+    }
+    if (raw.mode !== 'precheck' && raw.mode !== 'merge') return w10Fail('W10 上次报告模式无效');
+    if (['pass', 'warn', 'blocked', 'insufficient'].indexOf(raw.decision) === -1) return w10Fail('W10 上次报告决策无效');
+    if (!Array.isArray(raw.findings) || raw.findings.length > 200 || !Array.isArray(raw.chronicle) || raw.chronicle.length > 200) {
+      return w10Fail('W10 上次报告上下文列表无效');
+    }
+    var allowedLines = ['A', 'R', 'H', 'iOS', 'V', 'T', 'D', 'W', 'ALL'];
+    var allowedSeverities = ['blocker', 'insufficient', 'warning', 'info'];
+    var allowedReview = [null, 'new', 'ongoing', 'confirmed-fixed', 'recurrence', 'untested'];
+    var chronicleStatuses = ['present', 'waived', 'confirmed-fixed', 'untested'];
+    for (var fi = 0; fi < raw.findings.length; fi += 1) {
+      var pf = raw.findings[fi];
+      if (!w10IsPlainObjectValue(pf) || !w08SameKeys(pf, ['findingId', 'findingKey', 'ruleId', 'line', 'scope', 'targetAlias', 'testAlias', 'objectAlias', 'title', 'rawSeverity', 'waived', 'reviewStatus'])) {
+        return w10Fail('W10 上次报告上下文发现字段无效');
+      }
+      if (typeof pf.findingId !== 'string' || !/^W10-[0-9A-F]{8}$/.test(pf.findingId) ||
+          typeof pf.findingKey !== 'string' || !w08IsHash64(pf.findingKey) ||
+          typeof pf.ruleId !== 'string' || !w10SafeEvidenceText(pf.ruleId, 64) ||
+          allowedLines.indexOf(pf.line) === -1 ||
+          typeof pf.scope !== 'string' || !w10SafeEvidenceText(pf.scope, 120) ||
+          (pf.targetAlias !== null && (typeof pf.targetAlias !== 'string' || !w10SafeEvidenceText(pf.targetAlias, 120))) ||
+          (pf.testAlias !== null && (typeof pf.testAlias !== 'string' || !w10SafeEvidenceText(pf.testAlias, 120))) ||
+          (pf.objectAlias !== null && (typeof pf.objectAlias !== 'string' || !w10SafeEvidenceText(pf.objectAlias, 160))) ||
+          typeof pf.title !== 'string' || !w10SafeEvidenceText(pf.title, 240) ||
+          allowedSeverities.indexOf(pf.rawSeverity) === -1 ||
+          typeof pf.waived !== 'boolean' || allowedReview.indexOf(pf.reviewStatus) === -1) {
+        return w10Fail('W10 上次报告上下文发现内容无效');
+      }
+    }
+    for (var ci = 0; ci < raw.chronicle.length; ci += 1) {
+      var ce = raw.chronicle[ci];
+      if (!w10IsPlainObjectValue(ce) || !w08SameKeys(ce, ['findingKey', 'findingId', 'ruleId', 'line', 'scope', 'targetAlias', 'testAlias', 'objectAlias', 'title', 'status', 'firstSeenAt', 'lastSeenAt', 'reportCount', 'targetCommit', 'policyFingerprint'])) {
+        return w10Fail('W10 上次报告上下文历史字段无效');
+      }
+      if (typeof ce.findingKey !== 'string' || !w08IsHash64(ce.findingKey) ||
+          typeof ce.findingId !== 'string' || !/^W10-[0-9A-F]{8}$/.test(ce.findingId) ||
+          typeof ce.ruleId !== 'string' || !w10SafeEvidenceText(ce.ruleId, 64) ||
+          allowedLines.indexOf(ce.line) === -1 ||
+          typeof ce.scope !== 'string' || !w10SafeEvidenceText(ce.scope, 120) ||
+          (ce.targetAlias !== null && (typeof ce.targetAlias !== 'string' || !w10SafeEvidenceText(ce.targetAlias, 120))) ||
+          (ce.testAlias !== null && (typeof ce.testAlias !== 'string' || !w10SafeEvidenceText(ce.testAlias, 120))) ||
+          (ce.objectAlias !== null && (typeof ce.objectAlias !== 'string' || !w10SafeEvidenceText(ce.objectAlias, 160))) ||
+          typeof ce.title !== 'string' || !w10SafeEvidenceText(ce.title, 240) ||
+          chronicleStatuses.indexOf(ce.status) === -1 ||
+          typeof ce.firstSeenAt !== 'string' || !w08IsIsoTimestamp(ce.firstSeenAt) ||
+          typeof ce.lastSeenAt !== 'string' || !w08IsIsoTimestamp(ce.lastSeenAt) ||
+          typeof ce.reportCount !== 'number' || !Number.isFinite(ce.reportCount) || ce.reportCount < 1 || ce.reportCount > 100000 ||
+          (ce.targetCommit !== null && (typeof ce.targetCommit !== 'string' || !(/^[0-9a-f]{40}$/.test(ce.targetCommit) || w08IsHash64(ce.targetCommit)))) ||
+          typeof ce.policyFingerprint !== 'string' || !w08IsHash64(ce.policyFingerprint)) {
+        return w10Fail('W10 上次报告上下文历史内容无效');
+      }
+      if (Date.parse(ce.firstSeenAt) > Date.parse(ce.lastSeenAt) || Date.parse(ce.lastSeenAt) > Date.parse(raw.evaluatedAt)) {
+        return w10Fail('W10 上次报告上下文历史时间链无效');
+      }
+    }
+    return { ok: true, context: raw };
+  }
+
+  function w10NormalizePreviousReport(reportRaw) {
+    var checked = w10ValidateGateReport(reportRaw);
+    if (!checked.ok) return checked;
+    return { ok: true, context: w10ExtractPreviousContextFromReport(checked.report) };
+  }
+
+  function w10NormalizeRawInputs(raw) {
+    if (!w10IsPlainObjectValue(raw)) return w10Fail('W10 评估输入结构无效');
+    if (raw.mode !== 'precheck' && raw.mode !== 'merge') return w10Fail('W10 运行模式无效（仅支持 precheck/merge）');
+    if (!w08IsIsoTimestamp(raw.evaluatedAt)) return w10Fail('W10 评估时刻无效（需 UTC ISO 时间）');
+    var evaluatedAtIso = new Date(Date.parse(raw.evaluatedAt)).toISOString();
+    var target = w10NormalizeFullSha(raw.targetSha === undefined ? null : raw.targetSha);
+    var policyChecked = raw.policy === null || raw.policy === undefined ? { ok: true, policy: w10DefaultPolicy() } : w10ValidatePolicy(raw.policy);
+    if (!policyChecked.ok) return policyChecked;
+    var localSummary = null;
+    if (raw.localSummary !== null && raw.localSummary !== undefined) {
+      var localChecked = w08CanonicalizeSummarySource(raw.localSummary);
+      if (!localChecked.ok) return localChecked;
+      if (localChecked.summary) localSummary = w10Clone(localChecked.summary);
+    }
+    var w09Evidence = null;
+    if (raw.w09Input !== null && raw.w09Input !== undefined) {
+      var w09Normalized = w10NormalizeW09Input(raw.w09Input, { day: raw.w09Day || null });
+      if (!w09Normalized.ok) return w09Normalized;
+      w09Evidence = w09Normalized.evidence;
+    }
+    var waivers;
+    if (raw.waivers === null || raw.waivers === undefined) waivers = w10EmptyWaivers();
+    else {
+      var wv = w10NormalizeWaiversFile(raw.waivers);
+      if (!wv.ok) return wv;
+      waivers = wv.waivers;
+    }
+    var previousContext = null;
+    if (raw.previousReport !== null && raw.previousReport !== undefined) {
+      var prev = w10NormalizePreviousReport(raw.previousReport);
+      if (!prev.ok) return prev;
+      previousContext = prev.context;
+    }
+    if (previousContext && Date.parse(previousContext.evaluatedAt) > Date.parse(evaluatedAtIso)) {
+      return w10Fail('W10 上次报告评估时刻晚于本次评估时刻（禁止未来报告与时间倒流）');
+    }
+    return { ok: true, inputs: {
+      targetCommit: target.value,
+      targetStatus: target.status,
+      mode: raw.mode,
+      evaluatedAt: evaluatedAtIso,
+      policy: policyChecked.policy,
+      localSummary: localSummary,
+      w09Evidence: w09Evidence,
+      waivers: waivers,
+      previousContext: previousContext
+    } };
+  }
+
+  function w10ValidateNormalizedInputs(raw) {
+    if (!w10IsPlainObjectValue(raw) || !w08SameKeys(raw, ['targetCommit', 'targetStatus', 'mode', 'evaluatedAt', 'policy', 'localSummary', 'w09Evidence', 'waivers', 'previousContext'])) {
+      return w10Fail('W10 归一化输入字段无效');
+    }
+    if (raw.mode !== 'precheck' && raw.mode !== 'merge') return w10Fail('W10 归一化输入模式无效');
+    if (!w08IsIsoTimestamp(raw.evaluatedAt)) return w10Fail('W10 归一化输入时间无效');
+    if (['valid', 'missing', 'invalid'].indexOf(raw.targetStatus) === -1) return w10Fail('W10 归一化目标状态无效');
+    if (raw.targetStatus === 'valid') {
+      if (typeof raw.targetCommit !== 'string' || !(/^[0-9a-f]{40}$/.test(raw.targetCommit) || w08IsHash64(raw.targetCommit))) return w10Fail('W10 归一化目标提交无效');
+    } else if (raw.targetCommit !== null) return w10Fail('W10 归一化目标提交状态不一致');
+    var p = w10ValidatePolicy(raw.policy);
+    if (!p.ok) return p;
+    if (canonicalStringify(p.policy) !== canonicalStringify(raw.policy)) return w10Fail('W10 归一化策略不一致');
+    if (raw.localSummary !== null) {
+      var ls = w08ValidateSummarySnapshot(raw.localSummary);
+      if (!ls.ok) return ls;
+      if (canonicalStringify(ls.summary) !== canonicalStringify(raw.localSummary)) return w10Fail('W10 归一化本地摘要不一致');
+    }
+    if (raw.w09Evidence !== null) {
+      var we = w10ValidateW09Evidence(raw.w09Evidence);
+      if (!we.ok) return we;
+    }
+    var wv = w10ValidateWaiverNormalized(raw.waivers);
+    if (!wv.ok) return wv;
+    if (raw.previousContext !== null) {
+      var pc = w10ValidatePreviousContext(raw.previousContext);
+      if (!pc.ok) return pc;
+      if (Date.parse(raw.previousContext.evaluatedAt) > Date.parse(raw.evaluatedAt)) {
+        return w10Fail('W10 上次报告评估时刻晚于本次评估时刻（禁止未来报告与时间倒流）');
+      }
+    }
+    return { ok: true, inputs: raw };
+  }
+
+
+  var W10_HARD_RULE_IDS = Object.freeze([
+    'W10-TARGET-COMMIT', 'W10-METRIC-GAP',
+    'LOCAL-SUMMARY-MISSING', 'LOCAL-SUITE-MISSING', 'LOCAL-SUITE-FAILED',
+    'LOCAL-TARGET-MISMATCH', 'LOCAL-CHECKOUT-CLEAN', 'LOCAL-SUMMARY-CONTRADICTION',
+    'LOCAL-SCRIPT-FINGERPRINT', 'LOCAL-SUMMARY-SYNTHETIC', 'LOCAL-SUMMARY-STALE',
+    'EVIDENCE-FUTURE',
+    'W09-SYNTHETIC-DEMO', 'W09-NOT-EXECUTED', 'W09-TARGET-MISMATCH', 'W09-DIRTY-TREE',
+    'W09-VERSION-UNVERIFIED', 'W09-TIME-MISALIGNED', 'W09-FUTURE-EVIDENCE', 'W09-STALE-EVIDENCE',
+    'W09-HISTORY-UNRESTORABLE', 'W09-BASELINE', 'W09-BASELINE-VERSION', 'W09-BASELINE-INSUFFICIENT',
+    'W09-REAL-FAILURE', 'W09-COVERAGE-GAP', 'W09-COMPATIBILITY', 'W09-COLLECTION-QUALITY',
+    'W09-COLLECTION-GAP', 'W09-TARGET-RUN',
+    'W10-WAIVER-INVALID', 'W10-WAIVER-EXPIRED', 'W10-WAIVER-INACTIVE', 'W10-WAIVER-EXPIRING'
+  ]);
+
+  function w10RoundHours(value) {
+    return Math.round(value * 100) / 100;
+  }
+
+  function w10RoundScore(value) {
+    return Math.round(value * 100) / 100;
+  }
+
+  function w10FindingKeyFor(ruleId, line, scope, targetAlias, testAlias, objectAlias) {
+    return w08Sha256(canonicalStringify({
+      ruleId: ruleId, line: line, scope: scope,
+      targetAlias: targetAlias || null, testAlias: testAlias || null, objectAlias: objectAlias || null
+    }));
+  }
+
+  function w10FindingIdFromKey(findingKey) {
+    return 'W10-' + findingKey.slice(0, 8).toUpperCase();
+  }
+
+  function w10SafeEvidenceRefs(list) {
+    var out = [];
+    (list || []).forEach(function (item) {
+      if (!item || typeof item !== 'object') return;
+      out.push({
+        source: typeof item.source === 'string' ? item.source : 'unknown',
+        label: typeof item.label === 'string' ? item.label : '证据',
+        roundAlias: typeof item.roundAlias === 'string' ? item.roundAlias : null,
+        roundKey: typeof item.roundKey === 'string' ? item.roundKey : null,
+        alertId: typeof item.alertId === 'string' ? item.alertId : null,
+        suite: typeof item.suite === 'string' ? item.suite : null,
+        day: typeof item.day === 'string' ? item.day : null
+      });
+    });
+    return out;
+  }
+
+  function w10DedupeEvidenceRefs(refs) {
+    var seen = Object.create(null);
+    var out = [];
+    (refs || []).forEach(function (ref) {
+      var key = canonicalStringify(ref);
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(ref);
+    });
+    return out;
+  }
+
+  function w10SortFindings(findings) {
+    function rank(f) {
+      return W10_SEVERITIES.indexOf(f.severity);
+    }
+    function lineRank(f) {
+      var idx = W10_LINE_ORDER.indexOf(f.line);
+      return idx === -1 ? 99 : idx;
+    }
+    return findings.slice().sort(function (a, b) {
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      if (lineRank(a) !== lineRank(b)) return lineRank(a) - lineRank(b);
+      if (a.findingId !== b.findingId) return a.findingId < b.findingId ? -1 : 1;
+      return 0;
+    });
+  }
+
+  function w10SortEvidenceChecks(list) {
+    return list.slice().sort(function (a, b) {
+      var ka = canonicalStringify(a);
+      var kb = canonicalStringify(b);
+      return ka < kb ? -1 : (ka > kb ? 1 : 0);
+    });
+  }
+
+  function w10RunVersionLabel(version) {
+    if (!version) return '未记录版本';
+    if (version.source === 'git-worktree' && version.gitAvailable) {
+      return 'Git ' + String(version.gitCommit || '').slice(0, 12) + ' · ' + (version.gitDirty ? '工作树脏' : '工作树干净');
+    }
+    if (version.source === 'git-worktree-unavailable') return 'Git 版本不可用';
+    if (version.source === 'replay-archive-unbound' || version.source === 'replay-synthetic-unbound') return '离线回放未绑定版本';
+    if (version.source === 'synthetic-demo') return '合成演示时间线（非真实版本）';
+    return '未知版本';
+  }
+
+  function w10W09CleanGitVersion(version) {
+    return !!version && version.source === 'git-worktree' && version.gitAvailable === true &&
+      version.gitDirty === false && typeof version.gitCommit === 'string' &&
+      (/^[0-9a-f]{40}$/.test(version.gitCommit) || w08IsHash64(version.gitCommit));
+  }
+
+  function w10W09RunPrimaryCoverageOk(run) {
+    if (!run || !Array.isArray(run.lines)) return false;
+    var seen = Object.create(null);
+    for (var li = 0; li < W10_PRIMARY_LINES.length; li += 1) {
+      var lineName = W10_PRIMARY_LINES[li];
+      var snap = null;
+      for (var ri = 0; ri < run.lines.length; ri += 1) {
+        if (run.lines[ri].line === lineName) { snap = run.lines[ri]; break; }
+      }
+      if (!snap) return false;
+      if (snap.sourceType !== 'redacted-local' || snap.status !== 'passed') return false;
+      if (!Array.isArray(snap.tests) || snap.tests.length === 0) return false;
+      for (var ti = 0; ti < snap.tests.length; ti += 1) {
+        if (!snap.tests[ti] || snap.tests[ti].status !== 'passed') return false;
+      }
+      seen[lineName] = true;
+    }
+    return W10_PRIMARY_LINES.every(function (lineName) { return seen[lineName] === true; });
+  }
+
+  function w10SafeEvidenceText(value, maxLen) {
+    if (typeof value !== 'string' || value.length > maxLen) return false;
+    if (/[\u0000-\u001f\u007f\\"'`]/.test(value)) return false;
+    if (/<[A-Za-z/!?]/.test(value) || value.indexOf('>') !== -1) return false;
+    if (/(?:^|[\s（(：:，,;；])\/(?:Volumes|Users|home|tmp|var|etc|private|Applications|Library|System|proc|dev)\b/i.test(value)) return false;
+    if (/(^|\/)\.\.(\/|$)/.test(value) || /\.\.\//.test(value) || /\/\.\./.test(value)) return false;
+    if (/^(?:file|https?|ftp|data):\/\//i.test(value)) return false;
+    return true;
+  }
+
+  function w10ValidateSafeTree(value, depth, maxDepth, maxStringLen) {
+    if (depth > maxDepth) return w10Fail('W10 输入嵌套层级超限');
+    if (value === null || typeof value === 'boolean') return { ok: true };
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) return w10Fail('W10 输入包含非有限数值');
+      return { ok: true };
+    }
+    if (typeof value === 'string') {
+      if (!w10SafeEvidenceText(value, maxStringLen)) return w10Fail('W10 输入包含非法字符、路径或超长文本');
+      return { ok: true };
+    }
+    if (Array.isArray(value)) {
+      if (value.length > 2000) return w10Fail('W10 输入数组超限');
+      for (var i = 0; i < value.length; i += 1) {
+        var ar = w10ValidateSafeTree(value[i], depth + 1, maxDepth, maxStringLen);
+        if (!ar.ok) return ar;
+      }
+      return { ok: true };
+    }
+    if (!w10IsPlainObjectValue(value)) return w10Fail('W10 输入结构无效');
+    var keys = Object.keys(value);
+    if (keys.length > 128) return w10Fail('W10 输入对象字段过多');
+    for (var ki = 0; ki < keys.length; ki += 1) {
+      var k = keys[ki];
+      if (k === '__proto__' || k === 'prototype' || k === 'constructor') return w10Fail('W10 输入包含非法字段名');
+      if (!w10SafeEvidenceText(k, 80)) return w10Fail('W10 输入字段名无效');
+      var vr = w10ValidateSafeTree(value[k], depth + 1, maxDepth, maxStringLen);
+      if (!vr.ok) return vr;
+    }
+    return { ok: true };
+  }
+
+  function w10EvaluateNormalizedInputs(rawInputs) {
+    var checkedInputs = w10ValidateNormalizedInputs(rawInputs);
+    if (!checkedInputs.ok) return checkedInputs;
+    var inputs = w10Clone(rawInputs);
+    var policy = inputs.policy;
+    var targetCommit = inputs.targetCommit;
+    var targetStatus = inputs.targetStatus;
+    var mode = inputs.mode;
+    var evaluatedAt = inputs.evaluatedAt;
+    var evalMs = Date.parse(evaluatedAt);
+    var skewMs = policy.freshness.maxFutureSkewSeconds * 1000;
+    var findings = [];
+    var findingMap = Object.create(null);
+    var evidenceChecks = [];
+    var evidenceCheckMap = Object.create(null);
+    var budgetStats = Object.create(null);
+    policy.budgets.forEach(function (b) {
+      budgetStats[b.budgetId] = { budgetId: b.budgetId, metric: b.metric, unit: b.unit, scope: b.scope, line: b.line, threshold: b.threshold, severity: b.severity, observations: 0, checksPassed: 0, exceeded: false, gaps: 0, waived: 0, findingIds: [] };
+    });
+
+    function addFinding(spec) {
+      var line = W10_LINE_ORDER.indexOf(spec.line) !== -1 || spec.line === 'ALL' ? spec.line : 'ALL';
+      var targetAlias = spec.targetAlias === undefined ? null : spec.targetAlias;
+      var testAlias = spec.testAlias === undefined ? null : spec.testAlias;
+      var objectAlias = spec.objectAlias === undefined ? null : spec.objectAlias;
+      var findingKey = w10FindingKeyFor(spec.ruleId, line, spec.scope, targetAlias, testAlias, objectAlias);
+      if (findingMap[findingKey]) return findingMap[findingKey];
+      var rawSeverity = ['blocker', 'insufficient', 'warning', 'info'].indexOf(spec.rawSeverity) !== -1 ? spec.rawSeverity : 'warning';
+      var finding = {
+        findingId: w10FindingIdFromKey(findingKey),
+        findingKey: findingKey,
+        ruleId: spec.ruleId,
+        category: spec.category,
+        line: line,
+        lineLabel: W10_LINE_LABELS[line] || line,
+        scope: spec.scope,
+        targetAlias: targetAlias,
+        testAlias: testAlias,
+        objectAlias: objectAlias,
+        title: spec.title,
+        rawSeverity: rawSeverity,
+        rawSeverityLabel: W10_SEVERITY_LABELS[rawSeverity],
+        severity: rawSeverity,
+        severityLabel: W10_SEVERITY_LABELS[rawSeverity],
+        waived: false,
+        waiverId: null,
+        hardRule: spec.hardRule === true,
+        waivable: spec.waivable === true,
+        reviewStatus: null,
+        observed: spec.observed ? w10Clone(spec.observed) : null,
+        threshold: spec.threshold ? w10Clone(spec.threshold) : null,
+        facts: spec.facts ? w10Clone(spec.facts) : {},
+        evidenceRefs: w10DedupeEvidenceRefs(w10SafeEvidenceRefs(spec.evidenceRefs)),
+        action: spec.action,
+        reviewSuggestion: spec.reviewSuggestion
+      };
+      findings.push(finding);
+      findingMap[findingKey] = finding;
+      if (finding.category === 'budget' && budgetStats[finding.ruleId]) {
+        budgetStats[finding.ruleId].exceeded = true;
+        budgetStats[finding.ruleId].findingIds.push(finding.findingId);
+      }
+      if (spec.category === 'budget' && spec.ruleId === 'W10-METRIC-GAP' && spec.facts && spec.facts.budgetId && budgetStats[spec.facts.budgetId]) {
+        budgetStats[spec.facts.budgetId].gaps += 1;
+      }
+      return finding;
+    }
+
+    function addEvidenceCheck(spec) {
+      var line = W10_LINE_ORDER.indexOf(spec.line) !== -1 || spec.line === 'ALL' ? spec.line : 'ALL';
+      var item = {
+        ruleId: spec.ruleId,
+        line: line,
+        scope: spec.scope,
+        targetAlias: spec.targetAlias === undefined ? null : spec.targetAlias,
+        testAlias: spec.testAlias === undefined ? null : spec.testAlias,
+        objectAlias: spec.objectAlias === undefined ? null : spec.objectAlias,
+        status: spec.status || 'passed',
+        evidenceRefs: w10DedupeEvidenceRefs(w10SafeEvidenceRefs(spec.evidenceRefs)),
+        note: spec.note || ''
+      };
+      if (typeof spec.observedAt === 'string' && w08IsIsoTimestamp(spec.observedAt)) item.observedAt = spec.observedAt;
+      var key = canonicalStringify({ ruleId: item.ruleId, line: item.line, scope: item.scope, targetAlias: item.targetAlias, testAlias: item.testAlias, objectAlias: item.objectAlias });
+      if (evidenceCheckMap[key]) {
+        if (evidenceCheckMap[key].status === 'passed' && item.status !== 'passed') return evidenceCheckMap[key];
+        if (item.status === 'passed') evidenceCheckMap[key] = item;
+        return evidenceCheckMap[key];
+      }
+      evidenceCheckMap[key] = item;
+      evidenceChecks.push(item);
+      return item;
+    }
+
+    function localRef(suiteName, extra) {
+      return {
+        source: 'local-summary',
+        label: suiteName ? '本地检查摘要 · ' + suiteName : '本地检查摘要',
+        roundAlias: null, roundKey: null, alertId: null, suite: suiteName || null, day: null
+      };
+    }
+
+    function w09Ref(label, extra) {
+      extra = extra || {};
+      return {
+        source: 'w09-evidence',
+        label: label,
+        roundAlias: extra.roundAlias || null,
+        roundKey: extra.roundKey || null,
+        alertId: extra.alertId || null,
+        suite: null,
+        day: extra.day || null
+      };
+    }
+
+    // 1) Target commit
+    if (targetStatus !== 'valid') {
+      addFinding({
+        ruleId: 'W10-TARGET-COMMIT', category: 'target', line: 'ALL', scope: 'target',
+        targetAlias: null, testAlias: null, objectAlias: 'target',
+        title: targetStatus === 'missing' ? '缺少显式完整目标提交 SHA' : '目标提交 SHA 无效（需完整 40/64 位十六进制）',
+        rawSeverity: targetStatus === 'missing' ? 'insufficient' : 'blocker',
+        hardRule: true, waivable: false,
+        observed: { targetStatus: targetStatus },
+        threshold: null,
+        facts: { targetStatus: targetStatus },
+        evidenceRefs: [],
+        action: '显式提供完整目标 Git SHA（40/64 位，不接受短前缀/通配）后重新评估',
+        reviewSuggestion: '确认目标提交与待合并/待验证提交完全一致，不使用短前缀或未知版本'
+      });
+    }
+
+    // 2) Local project checks
+    var localSummary = inputs.localSummary;
+    var localAnalysis = null;
+    var localLedger = {
+      provided: false, syntheticDemo: false, syntheticDemoLabel: null,
+      targetStatus: 'not-provided', targetMatched: false,
+      startedAt: null, finishedAt: null, durationMs: null,
+      ageHours: null, stale: false, future: false,
+      checkoutConsistent: false, dirty: false, cleanCommitDeclared: false, cleanCommitComputed: false, cleanCommitConsistent: false,
+      contradictions: [], suites: [], blockers: [], readinessBasis: 'declared-summary-fields-only',
+      localEvidenceReady: false, localBaseValid: false
+    };
+    var localBaseValid = false;
+    if (!localSummary) {
+      addFinding({
+        ruleId: 'LOCAL-SUMMARY-MISSING', category: 'local-check', line: 'ALL', scope: 'project-local-summary',
+        targetAlias: null, testAlias: null, objectAlias: 'summary',
+        title: '缺少四组项目级本地检查 summary.json（contracts/synthetic/art-preview/native-workshop）',
+        rawSeverity: 'insufficient', hardRule: true, waivable: false,
+        observed: { suiteCount: 0 },
+        threshold: { requiredSuites: W08_SUITE_NAMES.slice() },
+        facts: { missingSuites: W08_SUITE_NAMES.slice() },
+        evidenceRefs: [],
+        action: '在完整目标提交的干净工作树运行四组本地检查并显式导入原始 summary.json（不可豁免）',
+        reviewSuggestion: '四组检查须完整通过且 summary 目标 SHA 精确匹配；summary 仅声明完整度，未核验日志/签名'
+      });
+      W08_SUITE_NAMES.forEach(function (suite) {
+        localLedger.suites.push({ name: suite, declared: false, resultPresent: false, exitCode: null, status: 'missing-summary', statusLabel: '缺少摘要', scriptFingerprintShort: null, evidenceValid: false });
+      });
+    } else {
+      var analyzed = w08AnalyzeLocalChecks(localSummary, targetStatus === 'valid' ? targetCommit : null);
+      if (!analyzed.ok) return analyzed;
+      localAnalysis = analyzed.analysis;
+      localLedger.provided = true;
+      localLedger.syntheticDemo = localAnalysis.syntheticDemo === true;
+      localLedger.syntheticDemoLabel = localAnalysis.syntheticDemoLabel;
+      localLedger.targetStatus = localAnalysis.targetCommit.status;
+      localLedger.targetMatched = localAnalysis.targetCommit.matched === true;
+      localLedger.startedAt = localAnalysis.sourceSummary.startedAt;
+      localLedger.finishedAt = localAnalysis.sourceSummary.finishedAt;
+      localLedger.durationMs = localAnalysis.sourceSummary.durationMs;
+      localLedger.checkoutConsistent = localAnalysis.checkout.consistent === true;
+      localLedger.dirty = localAnalysis.checkout.start.dirty === true || localAnalysis.checkout.final.dirty === true;
+      localLedger.cleanCommitDeclared = localAnalysis.cleanCommit.declared === true;
+      localLedger.cleanCommitComputed = localAnalysis.cleanCommit.computed === true;
+      localLedger.cleanCommitConsistent = localAnalysis.cleanCommit.consistent === true;
+      localLedger.contradictions = localAnalysis.contradictions.map(function (item) { return item.code; });
+      localLedger.blockers = localAnalysis.blockers.map(function (item) { return item.code; });
+      localLedger.localEvidenceReady = localAnalysis.localEvidenceReady === true;
+      var localStartMs = Date.parse(localAnalysis.sourceSummary.startedAt);
+      var localEndMs = Date.parse(localAnalysis.sourceSummary.finishedAt);
+      var localFuture = localStartMs > evalMs + skewMs || localEndMs > evalMs + skewMs;
+      localLedger.future = localFuture;
+      var localAgeMs = localFuture ? null : evalMs - localEndMs;
+      localLedger.ageHours = localAgeMs === null ? null : w10RoundHours(localAgeMs / 3600000);
+      var localStale = localAgeMs !== null && localAgeMs > policy.freshness.maxLocalSummaryAgeHours * 3600000;
+      localLedger.stale = localStale;
+      if (localFuture) {
+        addFinding({
+          ruleId: 'EVIDENCE-FUTURE', category: 'freshness', line: 'ALL', scope: 'project-local-summary',
+          targetAlias: null, testAlias: null, objectAlias: 'local-summary-time',
+          title: '本地检查摘要时间晚于评估时刻（未来证据）',
+          rawSeverity: 'blocker', hardRule: true, waivable: false,
+          observed: { startedAt: localLedger.startedAt, finishedAt: localLedger.finishedAt, evaluatedAt: evaluatedAt },
+          threshold: { maxFutureSkewSeconds: policy.freshness.maxFutureSkewSeconds },
+          facts: { startedAt: localLedger.startedAt, finishedAt: localLedger.finishedAt, evaluatedAt: evaluatedAt },
+          evidenceRefs: [localRef(null)],
+          action: '使用不晚于当前评估时刻的真实本地检查摘要；不得使用未来时间证据',
+          reviewSuggestion: '核对本机 UTC 时钟与 summary 时间字段后重新运行检查'
+        });
+      } else if (localStale) {
+        addFinding({
+          ruleId: 'LOCAL-SUMMARY-STALE', category: 'freshness', line: 'ALL', scope: 'project-local-summary',
+          targetAlias: null, testAlias: null, objectAlias: 'local-summary-time',
+          title: '本地检查摘要已过期（超过策略时效）',
+          rawSeverity: mode === 'merge' ? 'blocker' : 'warning', hardRule: true, waivable: false,
+          observed: { ageHours: localLedger.ageHours, finishedAt: localLedger.finishedAt },
+          threshold: { maxAgeHours: policy.freshness.maxLocalSummaryAgeHours },
+          facts: { ageHours: localLedger.ageHours, finishedAt: localLedger.finishedAt, maxAgeHours: policy.freshness.maxLocalSummaryAgeHours },
+          evidenceRefs: [localRef(null)],
+          action: '在完整目标提交上重新运行四组本地检查并导入新鲜摘要',
+          reviewSuggestion: '过期摘要不能代表当前提交；合并前必须使用新鲜且目标匹配的摘要'
+        });
+      }
+      if (localAnalysis.syntheticDemo) {
+        addFinding({
+          ruleId: 'LOCAL-SUMMARY-SYNTHETIC', category: 'local-check', line: 'ALL', scope: 'project-local-summary',
+          targetAlias: null, testAlias: null, objectAlias: 'summary',
+          title: '本地检查摘要为合成演示（非真实证据）',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { syntheticDemo: true },
+          threshold: null,
+          facts: { sourceHash: localAnalysis.sourceSummary.sourceHash, syntheticDemo: true },
+          evidenceRefs: [localRef(null)],
+          action: '提供真实 scripts/local_checks.py 原始 summary.json 并重新评估；合成演示不产生真实通过退出码',
+          reviewSuggestion: '严格区分合成样例与真实项目检查摘要'
+        });
+      }
+      if (localAnalysis.targetCommit.status !== 'matched') {
+        addFinding({
+          ruleId: 'LOCAL-TARGET-MISMATCH', category: 'local-check', line: 'ALL', scope: 'project-local-summary',
+          targetAlias: null, testAlias: null, objectAlias: 'summary',
+          title: '本地检查摘要目标提交未精确匹配完整目标 SHA',
+          rawSeverity: 'blocker', hardRule: true, waivable: false,
+          observed: { targetStatus: localAnalysis.targetCommit.status, matchedStart: localAnalysis.targetCommit.matchedStart, matchedFinal: localAnalysis.targetCommit.matchedFinal },
+          threshold: { targetCommit: targetCommit, algorithm: 'exact-full-sha' },
+          facts: { targetStatus: localAnalysis.targetCommit.status, provided: localAnalysis.targetCommit.provided, valid: localAnalysis.targetCommit.valid, matchedStart: localAnalysis.targetCommit.matchedStart, matchedFinal: localAnalysis.targetCommit.matchedFinal },
+          evidenceRefs: [localRef(null)],
+          action: '在完整目标提交的干净工作树上重新运行四组本地检查生成 summary.json',
+          reviewSuggestion: '不接受短前缀、脏树、起止不同提交或目标不符的摘要'
+        });
+      }
+      if (!localAnalysis.checkout.consistent || localAnalysis.checkout.start.dirty || localAnalysis.checkout.final.dirty ||
+          !localAnalysis.cleanCommit.consistent || !localAnalysis.cleanCommit.computed || !localAnalysis.cleanCommit.declared) {
+        addFinding({
+          ruleId: 'LOCAL-CHECKOUT-CLEAN', category: 'local-check', line: 'ALL', scope: 'project-local-summary',
+          targetAlias: null, testAlias: null, objectAlias: 'summary',
+          title: '本地检查工作树不干净，或起止 checkout / clean_commit 不一致',
+          rawSeverity: 'blocker', hardRule: true, waivable: false,
+          observed: {
+            checkoutConsistent: localAnalysis.checkout.consistent,
+            startDirty: localAnalysis.checkout.start.dirty,
+            finalDirty: localAnalysis.checkout.final.dirty,
+            cleanCommitDeclared: localAnalysis.cleanCommit.declared,
+            cleanCommitComputed: localAnalysis.cleanCommit.computed,
+            cleanCommitConsistent: localAnalysis.cleanCommit.consistent
+          },
+          threshold: { requireClean: true },
+          facts: {
+            checkoutConsistent: localAnalysis.checkout.consistent,
+            cleanCommitConsistent: localAnalysis.cleanCommit.consistent,
+            dirty: localLedger.dirty
+          },
+          evidenceRefs: [localRef(null)],
+          action: '清理/提交工作树后在干净最终提交上重新运行四组本地检查',
+          reviewSuggestion: '起止提交必须一致、dirty=false 且 clean_commit=true；脏树/跨提交摘要不可作为干净证据'
+        });
+      }
+      if (localAnalysis.contradictions.length > 0) {
+        addFinding({
+          ruleId: 'LOCAL-SUMMARY-CONTRADICTION', category: 'local-check', line: 'ALL', scope: 'project-local-summary',
+          targetAlias: null, testAlias: null, objectAlias: 'summary',
+          title: '本地检查摘要存在矛盾/重复冲突标记',
+          rawSeverity: 'blocker', hardRule: true, waivable: false,
+          observed: { contradictionCount: localAnalysis.contradictions.length },
+          threshold: { maximum: 0 },
+          facts: { codes: localAnalysis.contradictions.map(function (item) { return item.code; }) },
+          evidenceRefs: [localRef(null)],
+          action: '重新运行四组本地检查并修复 summary 声明与结果/脚本指纹/checkout 的矛盾',
+          reviewSuggestion: '声明与结果必须一致：不得声明通过却缺结果、缺脚本指纹或时间倒置'
+        });
+      }
+      localBaseValid = !localAnalysis.syntheticDemo && localAnalysis.targetCommit.status === 'matched' &&
+        localAnalysis.checkout.consistent && !localAnalysis.checkout.start.dirty && !localAnalysis.checkout.final.dirty &&
+        localAnalysis.cleanCommit.consistent && localAnalysis.cleanCommit.computed && localAnalysis.cleanCommit.declared &&
+        localAnalysis.contradictions.length === 0 && !localFuture && !localStale;
+      for (var sIdx = 0; sIdx < localAnalysis.suites.length; sIdx += 1) {
+        var suiteInfo = localAnalysis.suites[sIdx];
+        var suiteName = suiteInfo.name;
+        var suiteStatus = 'missing';
+        var suitePassed = false;
+        if (!suiteInfo.declared || !suiteInfo.resultPresent) {
+          suiteStatus = 'missing';
+          addFinding({
+            ruleId: 'LOCAL-SUITE-MISSING', category: 'local-check', line: 'ALL', scope: 'project-local-suite',
+            targetAlias: null, testAlias: null, objectAlias: suiteName,
+            title: (suiteInfo.declared ? '本地检查组未运行/缺少结果：' : '缺少本地检查组：') + suiteName,
+            rawSeverity: 'insufficient', hardRule: true, waivable: false,
+            observed: { suite: suiteName, declared: suiteInfo.declared, resultPresent: suiteInfo.resultPresent, exitCode: suiteInfo.exitCode },
+            threshold: { requiredExitCode: 0, requiredSuites: W08_SUITE_NAMES.slice() },
+            facts: { suite: suiteName, declared: suiteInfo.declared, resultPresent: suiteInfo.resultPresent, status: suiteStatus },
+            evidenceRefs: [localRef(suiteName)],
+            action: '运行检查组 ' + suiteName + ' 并将退出码结果写入 summary.json（不可豁免）',
+            reviewSuggestion: '四组 contracts/synthetic/art-preview/native-workshop 均必须声明且存在结果'
+          });
+        } else if (suiteInfo.exitCode !== 0) {
+          suiteStatus = 'failed';
+          addFinding({
+            ruleId: 'LOCAL-SUITE-FAILED', category: 'local-check', line: 'ALL', scope: 'project-local-suite',
+            targetAlias: null, testAlias: null, objectAlias: suiteName,
+            title: '本地检查组未通过：' + suiteName,
+            rawSeverity: 'blocker', hardRule: true, waivable: false,
+            observed: { suite: suiteName, exitCode: suiteInfo.exitCode, exitStatus: suiteInfo.exitStatus },
+            threshold: { requiredExitCode: 0 },
+            facts: { suite: suiteName, exitCode: suiteInfo.exitCode, exitStatus: suiteInfo.exitStatus },
+            evidenceRefs: [localRef(suiteName)],
+            action: '修复 ' + suiteName + ' 失败（退出码/信号）后在干净目标提交重跑全部四组检查并更新 summary.json（不可豁免）',
+            reviewSuggestion: '失败检查组必须在目标提交上真实通过；豁免不适用于硬性项目检查'
+          });
+        } else {
+          suiteStatus = 'passed';
+          suitePassed = true;
+        }
+        if (suiteInfo.declared && !suiteInfo.scriptSha256) {
+          suitePassed = suiteInfo.resultPresent && suiteInfo.exitCode === 0;
+          addFinding({
+            ruleId: 'LOCAL-SCRIPT-FINGERPRINT', category: 'local-check', line: 'ALL', scope: 'project-local-suite',
+            targetAlias: null, testAlias: null, objectAlias: suiteName,
+            title: '本地检查组缺少脚本 SHA-256 指纹：' + suiteName,
+            rawSeverity: 'blocker', hardRule: true, waivable: false,
+            observed: { suite: suiteName, scriptFingerprintShort: null },
+            threshold: { requireScriptSha256: true },
+            facts: { suite: suiteName, declared: suiteInfo.declared, resultPresent: suiteInfo.resultPresent, exitCode: suiteInfo.exitCode },
+            evidenceRefs: [localRef(suiteName)],
+            action: '按 scripts/local_checks.py 原始格式提供声明组的 script_sha256 后重跑检查',
+            reviewSuggestion: '声明通过的检查组必须提供脚本指纹；缺失时不可视为完整证据'
+          });
+        }
+        var suiteEvidenceValid = localBaseValid && suitePassed && !!suiteInfo.scriptSha256;
+        if (suiteEvidenceValid) {
+          addEvidenceCheck({ ruleId: 'LOCAL-SUITE-MISSING', line: 'ALL', scope: 'project-local-suite', targetAlias: null, testAlias: null, objectAlias: suiteName, status: 'passed', evidenceRefs: [localRef(suiteName)], note: '当前摘要该组已声明且通过' });
+          addEvidenceCheck({ ruleId: 'LOCAL-SUITE-FAILED', line: 'ALL', scope: 'project-local-suite', targetAlias: null, testAlias: null, objectAlias: suiteName, status: 'passed', evidenceRefs: [localRef(suiteName)], note: '当前摘要该组退出码 0' });
+          addEvidenceCheck({ ruleId: 'LOCAL-SCRIPT-FINGERPRINT', line: 'ALL', scope: 'project-local-suite', targetAlias: null, testAlias: null, objectAlias: suiteName, status: 'passed', evidenceRefs: [localRef(suiteName)], note: '当前摘要该组脚本指纹存在' });
+        }
+        localLedger.suites.push({
+          name: suiteName, declared: suiteInfo.declared, resultPresent: suiteInfo.resultPresent,
+          exitCode: suiteInfo.exitCode, status: suiteStatus, statusLabel: suiteInfo.statusLabel,
+          scriptFingerprintShort: suiteInfo.scriptFingerprintShort,
+          evidenceValid: suiteEvidenceValid
+        });
+      }
+      var allLocalSuitesPassed = localAnalysis.suites.length === W08_SUITE_NAMES.length &&
+        localAnalysis.suites.every(function (suite) { return suite.declared && suite.resultPresent && suite.exitCode === 0 && !!suite.scriptSha256; });
+      localLedger.localBaseValid = localBaseValid;
+      localLedger.localEvidenceReady = localBaseValid && allLocalSuitesPassed;
+      if (localBaseValid) {
+        addEvidenceCheck({ ruleId: 'LOCAL-TARGET-MISMATCH', line: 'ALL', scope: 'project-local-summary', targetAlias: null, testAlias: null, objectAlias: 'summary', status: 'passed', evidenceRefs: [localRef(null)], note: '当前摘要目标提交精确匹配' });
+        addEvidenceCheck({ ruleId: 'LOCAL-CHECKOUT-CLEAN', line: 'ALL', scope: 'project-local-summary', targetAlias: null, testAlias: null, objectAlias: 'summary', status: 'passed', evidenceRefs: [localRef(null)], note: '当前摘要 checkout/clean_commit 干净一致' });
+        addEvidenceCheck({ ruleId: 'LOCAL-SUMMARY-CONTRADICTION', line: 'ALL', scope: 'project-local-summary', targetAlias: null, testAlias: null, objectAlias: 'summary', status: 'passed', evidenceRefs: [localRef(null)], note: '当前摘要无矛盾标记' });
+      }
+      if (localLedger.localEvidenceReady) {
+        addEvidenceCheck({ ruleId: 'LOCAL-SUMMARY-MISSING', line: 'ALL', scope: 'project-local-summary', targetAlias: null, testAlias: null, objectAlias: 'summary', status: 'passed', evidenceRefs: [localRef(null)], note: '当前摘要已提供且四组完整有效' });
+        addEvidenceCheck({ ruleId: 'LOCAL-SUMMARY-SYNTHETIC', line: 'ALL', scope: 'project-local-summary', targetAlias: null, testAlias: null, objectAlias: 'summary', status: 'passed', evidenceRefs: [localRef(null)], note: '当前摘要为真实证据，非合成演示' });
+        addEvidenceCheck({ ruleId: 'LOCAL-SUMMARY-STALE', line: 'ALL', scope: 'project-local-summary', targetAlias: null, testAlias: null, objectAlias: 'summary', status: 'passed', evidenceRefs: [localRef(null)], note: '当前摘要新鲜且在策略时效内' });
+        addEvidenceCheck({ ruleId: 'EVIDENCE-FUTURE', line: 'ALL', scope: 'project-local-summary', targetAlias: null, testAlias: null, objectAlias: 'summary', status: 'passed', evidenceRefs: [localRef(null)], note: '当前摘要时间不晚于评估时刻' });
+      }
+    }
+
+    // 3) W09 patrol evidence (strict selected-day cutoff slice)
+    var w09 = inputs.w09Evidence;
+    var w09Ledger = {
+      provided: false, inputKind: null, day: null, asOfCutoff: null, generatedAt: null,
+      sourceLabel: null, synthetic: false, executionSummary: null,
+      comparison: null, baseline: null, historyRestorable: false, historyRestoreIssues: [],
+      unrestorableAlertCount: 0, gapCodes: [], knownGaps: [],
+      alertCounts: { total: 0, active: 0, recovered: 0, pending: 0, persistent: 0, recurrence: 0, coverage_missing: 0, coverageMissing: 0, failure: 0, slowdown: 0, compatibility: 0 },
+      alertLedger: [], retests: [], targetInitialRuns: [], validTargetInitialRuns: [], retestRuns: [], invalidRuns: [], referenceRuns: [],
+      freshnessAt: null, freshnessAgeHours: null, freshnessAgeMs: null, freshnessStale: false, freshnessFuture: false, freshnessBasis: 'unavailable',
+      metrics: { validTargetInitialRunCount: 0, testObservationCount: 0, resourceObservationCount: 0 },
+      baselineVersionMatch: 'not-evaluated'
+    };
+    var w09TargetValid = false;
+    var w09Healthy = false;
+    var validTargetInitialRuns = [];
+    var targetInitialRunsAll = [];
+    if (!w09) {
+      addFinding({
+        ruleId: 'W09-EVIDENCE-MISSING', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+        targetAlias: null, testAlias: null, objectAlias: 'w09',
+        title: '缺少 W09 巡检证据（状态或按日日报）',
+        rawSeverity: 'insufficient', hardRule: true, waivable: false,
+        observed: { provided: false },
+        threshold: null,
+        facts: { provided: false },
+        evidenceRefs: [],
+        action: '显式导入真实 W09 日末快照状态/日报（需有效目标轮次、固定基线与完整覆盖）；W09 小套件不能替代本地项目检查',
+        reviewSuggestion: '确认使用所选 UTC 日末快照而非未来内嵌完整状态；真实/合成严格隔离'
+      });
+    } else {
+      w09Ledger.provided = true;
+      w09Ledger.inputKind = w09.inputKind;
+      w09Ledger.day = w09.day;
+      w09Ledger.asOfCutoff = w09.asOfCutoff;
+      w09Ledger.generatedAt = w09.generatedAt;
+      w09Ledger.sourceLabel = w09.sourceLabel;
+      w09Ledger.synthetic = w09.synthetic;
+      w09Ledger.executionSummary = w10Clone(w09.executionSummary);
+      var cmp = w09.comparisonCommits || {};
+      w09Ledger.comparison = {
+        crossCommit: cmp.crossCommit === true,
+        baseline: cmp.baseline ? { gitCommit: cmp.baseline.gitCommit || null, gitDirty: cmp.baseline.gitDirty, gitAvailable: cmp.baseline.gitAvailable, versionLabel: cmp.baseline.versionLabel || null } : null,
+        runs: Array.isArray(cmp.runs) ? cmp.runs.map(function (r) {
+          return { gitCommit: r.gitCommit || null, gitDirty: r.gitDirty, gitAvailable: r.gitAvailable, versionLabel: r.versionLabel || null, crossCommitAuthorized: r.crossCommitAuthorized === true, roundAliases: Array.isArray(r.roundAliases) ? r.roundAliases.slice() : [] };
+        }) : [],
+        note: typeof cmp.note === 'string' ? cmp.note : null
+      };
+      w09Ledger.baseline = w09.baseline ? {
+        status: w09.baseline.status, statusLabel: w09.baseline.statusLabel,
+        sampleRuns: w09.baseline.sampleRuns, requiredRuns: w09.baseline.requiredRuns,
+        versionLabel: w09.baseline.versionLabel || null,
+        version: w09.baseline.version ? {
+          source: w09.baseline.version.source, gitAvailable: w09.baseline.version.gitAvailable === true,
+          gitCommit: w09.baseline.version.gitCommit || null,
+          gitDirty: w09.baseline.version.gitDirty === true ? true : (w09.baseline.version.gitDirty === false ? false : null)
+        } : null,
+        fixedAt: w09.baseline.fixedAt || null,
+        startedAt: w09.baseline.startedAt || null
+      } : null;
+      w09Ledger.historyRestorable = w09.historyRestorable === true;
+      w09Ledger.historyRestoreIssues = w09.historyRestoreIssues.slice();
+      w09Ledger.unrestorableAlertCount = w09.unrestorableAlertCount;
+      w09Ledger.gapCodes = w09.gapCodes.slice();
+      w09Ledger.knownGaps = w10Clone(w09.knownGaps);
+      var cutoffMs = Date.parse(w09.asOfCutoff);
+      var generatedMs = Date.parse(w09.generatedAt);
+      var evalUtcDay = evaluatedAt.slice(0, 10);
+      var anyFutureRun = w09.runs.some(function (r) {
+        var g = Date.parse(r.generatedAt);
+        return Number.isFinite(g) && g > evalMs + skewMs;
+      });
+      var w09Future = generatedMs > evalMs + skewMs || anyFutureRun || w09.day > evalUtcDay;
+      w09Ledger.freshnessFuture = w09Future;
+      if (w09Future) {
+        addFinding({
+          ruleId: 'W09-FUTURE-EVIDENCE', category: 'freshness', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'time',
+          title: 'W09 证据生成/目标主巡检执行时间晚于评估时刻（未来证据）',
+          rawSeverity: 'blocker', hardRule: true, waivable: false,
+          observed: { day: w09.day, asOfCutoff: w09.asOfCutoff, generatedAt: w09.generatedAt, evaluatedAt: evaluatedAt, futureRunDetected: anyFutureRun },
+          threshold: { maxFutureSkewSeconds: policy.freshness.maxFutureSkewSeconds },
+          facts: { day: w09.day, asOfCutoff: w09.asOfCutoff, generatedAt: w09.generatedAt, evaluatedAt: evaluatedAt, futureRunDetected: anyFutureRun },
+          evidenceRefs: [w09Ref('W09 证据时间', { day: w09.day })],
+          action: '使用目标主巡检实际执行时间不晚于当前评估时刻的 W09 日报/状态并重新评估（未来轮次不能刷新新鲜度）',
+          reviewSuggestion: '未来时间证据不能冒充当前巡检通过'
+        });
+      }
+      if (w09.synthetic) {
+        addFinding({
+          ruleId: 'W09-SYNTHETIC-DEMO', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'demo',
+          title: 'W09 证据为合成演示（非实测，不产生真实通过）',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { synthetic: true, executionSummary: w10Clone(w09.executionSummary) },
+          threshold: null,
+          facts: { synthetic: true, sourceMode: w09.sourceMode },
+          evidenceRefs: [w09Ref('W09 合成演示状态/日报', { day: w09.day })],
+          action: '导入真实执行且目标匹配的 W09 状态/日报；合成演示永不产生真实放行退出信号',
+          reviewSuggestion: '真实与合成严格隔离，演示结果仅用于体验规则'
+        });
+      }
+      if (!w09.historyRestorable || w09.unrestorableAlertCount > 0) {
+        addFinding({
+          ruleId: 'W09-HISTORY-UNRESTORABLE', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'history',
+          title: 'W09 所选日报历史不可完整还原（容量裁剪/旧格式缺快照）',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { historyRestorable: w09.historyRestorable, unrestorableAlertCount: w09.unrestorableAlertCount },
+          threshold: { requireHistoryRestorable: true },
+          facts: { historyRestoreIssues: w09.historyRestoreIssues.slice(), unrestorableAlertCount: w09.unrestorableAlertCount },
+          evidenceRefs: [w09Ref('W09 日报历史还原', { day: w09.day })],
+          action: '保留完整事件快照并重新生成所选 UTC 日 W09 日报后再评估（不可豁免）',
+          reviewSuggestion: '历史不可还原时不能证明当日告警/恢复/复验完整'
+        });
+      }
+      // baseline checks
+      if (w09.baseline && w09.baseline.status === 'fixed' && w09.synthetic) {
+        w09Ledger.baselineVersionMatch = 'synthetic-demo';
+      } else if (w09.baseline && w09.baseline.status === 'fixed') {
+        var baseVersion = w09.baseline.version;
+        var baseClean = baseVersion && baseVersion.source === 'git-worktree' && baseVersion.gitAvailable === true &&
+          baseVersion.gitDirty === false && typeof baseVersion.gitCommit === 'string' && /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(baseVersion.gitCommit);
+        if (!baseClean) {
+          w09Ledger.baselineVersionMatch = 'unverified';
+          addFinding({
+            ruleId: 'W09-BASELINE-VERSION', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'baseline-version',
+            title: 'W09 固定基线未绑定干净可验证的 Git 提交',
+            rawSeverity: 'insufficient', hardRule: true, waivable: false,
+            observed: { source: baseVersion ? baseVersion.source : null, gitAvailable: baseVersion ? baseVersion.gitAvailable : null, gitDirty: baseVersion ? baseVersion.gitDirty : null },
+            threshold: { requireCleanGitWorktree: true },
+            facts: { baselineCommit: baseVersion ? baseVersion.gitCommit : null, source: baseVersion ? baseVersion.source : null },
+            evidenceRefs: [w09Ref('W09 固定基线版本', { day: w09.day })],
+            action: '使用干净可验证 Git 提交重新建立/导入 W09 固定基线证据',
+            reviewSuggestion: '离线回放/合成/脏树/未知版本基线不能作为真实目标通过证据'
+          });
+        } else if (targetStatus === 'valid') {
+          var sameBase = baseVersion.gitCommit === targetCommit;
+          var crossAuthorized = !!(cmp && cmp.crossCommit === true && cmp.baseline && cmp.baseline.gitCommit === baseVersion.gitCommit &&
+            Array.isArray(cmp.runs) && cmp.runs.some(function (r) { return r.gitCommit === targetCommit && r.crossCommitAuthorized === true; }));
+          if (sameBase) w09Ledger.baselineVersionMatch = 'exact';
+          else if (crossAuthorized) w09Ledger.baselineVersionMatch = 'cross-commit-authorized';
+          else {
+            w09Ledger.baselineVersionMatch = 'mismatch';
+            addFinding({
+              ruleId: 'W09-BASELINE-VERSION', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+              targetAlias: null, testAlias: null, objectAlias: 'baseline-version',
+              title: 'W09 固定基线提交与目标/授权提交不一致',
+              rawSeverity: 'blocker', hardRule: true, waivable: false,
+              observed: { baselineCommit: baseVersion.gitCommit, targetCommit: targetCommit, crossCommit: !!(cmp && cmp.crossCommit) },
+              threshold: { accepted: ['exact-match', 'explicit-cross-clean-commit'] },
+              facts: { baselineCommit: baseVersion.gitCommit, targetCommit: targetCommit, crossCommit: !!(cmp && cmp.crossCommit) },
+              evidenceRefs: [w09Ref('W09 固定基线版本', { day: w09.day })],
+              action: '使用与固定基线一致的目标提交，或通过 W09 --baseline-sha 显式授权跨干净提交比较后重新生成日报',
+              reviewSuggestion: '不接受未授权跨提交、脏树、短前缀或未知版本基线'
+            });
+          }
+        } else if (targetStatus !== 'valid') {
+          w09Ledger.baselineVersionMatch = 'target-unavailable';
+        }
+      } else {
+        w09Ledger.baselineVersionMatch = 'collecting-or-missing';
+        addFinding({
+          ruleId: 'W09-BASELINE', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'baseline',
+          title: 'W09 固定基线尚未完成（性能/回归比较基线不足）',
+          rawSeverity: mode === 'merge' ? 'insufficient' : 'warning', hardRule: true, waivable: false,
+          observed: w09.baseline ? { status: w09.baseline.status, sampleRuns: w09.baseline.sampleRuns, requiredRuns: w09.baseline.requiredRuns } : { status: 'missing' },
+          threshold: { requiredRuns: W09_RULES.baselineRuns, requiredStatus: 'fixed' },
+          facts: { baselineStatus: w09.baseline ? w09.baseline.status : 'missing', sampleRuns: w09.baseline ? w09.baseline.sampleRuns : 0 },
+          evidenceRefs: [w09Ref('W09 基线', { day: w09.day })],
+          action: '完成连续 3 轮完整兼容通过样本固定基线后再评估目标轮次',
+          reviewSuggestion: '基线收集阶段不做性能退化结论；有效目标轮次与历史基线须分清'
+        });
+      }
+
+      // gap codes check
+      var gapSet = Object.create(null);
+      w09.gapCodes.forEach(function (code) { gapSet[code] = true; });
+      var compatGaps = ['line-incompatible', 'version-changed'].filter(function (c) { return gapSet[c]; });
+      if (compatGaps.length > 0) {
+        addFinding({
+          ruleId: 'W09-COMPATIBILITY', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'compatibility',
+          title: 'W09 存在版本或目标口径不兼容缺口',
+          rawSeverity: 'blocker', hardRule: true, waivable: false,
+          observed: { gapCodes: compatGaps },
+          threshold: null,
+          facts: { gapCodes: compatGaps },
+          evidenceRefs: [w09Ref('W09 数据缺口/兼容性', { day: w09.day })],
+          action: '核对目标版本/适配器/配置/资源口径；仅在允许的显式跨干净提交授权下重新巡检，不兼容期间不做恢复/性能结论',
+          reviewSuggestion: '版本或口径不兼容不能作为目标通过证据'
+        });
+      }
+      var coverageGaps = ['coverage-gap', 'coverage-missing', 'missing-line', 'line-unavailable', 'line-incomplete', 'line-skipped', 'line-no-tests'].filter(function (c) { return gapSet[c]; });
+      if (coverageGaps.length > 0) {
+        addFinding({
+          ruleId: 'W09-COVERAGE-GAP', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'summary',
+          title: 'W09 数据缺口包含缺测/跳过/未覆盖/不完整',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { gapCodes: coverageGaps },
+          threshold: { requireCompletePrimaryCoverage: true },
+          facts: { gapCodes: coverageGaps },
+          evidenceRefs: [w09Ref('W09 覆盖缺口', { day: w09.day })],
+          action: '补齐 A/R/H/iOS 主覆盖与测试真实采集后重跑 W09 目标轮次（不可豁免）',
+          reviewSuggestion: '缺测/跳过/未覆盖不得冒充真实通过'
+        });
+      }
+      if (gapSet['insufficient-baseline']) {
+        addFinding({
+          ruleId: 'W09-BASELINE-INSUFFICIENT', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'baseline-insufficient',
+          title: 'W09 部分测试性能基线样本不足（<3 样本）',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { gap: 'insufficient-baseline' },
+          threshold: { minBaselineSamples: W09_RULES.minBaselineSamples },
+          facts: { gapCode: 'insufficient-baseline' },
+          evidenceRefs: [w09Ref('W09 基线样本缺口', { day: w09.day })],
+          action: '补足固定基线样本覆盖后再进行性能预算判定（缺失不可补零/不可豁免）',
+          reviewSuggestion: '基线样本不足不判定性能退化，也不能算作通过'
+        });
+      }
+      var runGapCollection = ['collection-failed', 'collection-incomplete', 'collection-skipped', 'collection-no-tests'].filter(function (c) { return gapSet[c]; });
+      if (runGapCollection.length > 0) {
+        addFinding({
+          ruleId: 'W09-COLLECTION-GAP', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'collection-gap',
+          title: 'W09 轮次采集质量存在失败/不完整/跳过/无测试结果',
+          rawSeverity: runGapCollection.indexOf('collection-failed') !== -1 ? 'blocker' : 'insufficient',
+          hardRule: true, waivable: false,
+          observed: { gapCodes: runGapCollection },
+          threshold: { requireCollectionPassed: true },
+          facts: { gapCodes: runGapCollection },
+          evidenceRefs: [w09Ref('W09 采集质量缺口', { day: w09.day })],
+          action: '修复采集失败/不完整后在完整目标提交上重跑 W09 巡检（不可豁免）',
+          reviewSuggestion: '不完整采集不能冒充通过'
+        });
+      }
+
+      // runs classification
+      var anySyntheticRun = w09.runs.some(function (r) { return r.synthetic === true; });
+      if (anySyntheticRun && !w09.synthetic) {
+        addFinding({
+          ruleId: 'W09-SYNTHETIC-DEMO', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'demo',
+          title: 'W09 证据包含合成轮次，非真实执行',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { syntheticRunCount: w09.runs.filter(function (r) { return r.synthetic === true; }).length },
+          threshold: null,
+          facts: { synthetic: true },
+          evidenceRefs: [w09Ref('W09 合成轮次', { day: w09.day })],
+          action: '导入真实执行且目标匹配的 W09 证据',
+          reviewSuggestion: '合成轮次不计入真实通过'
+        });
+      }
+      if (w09.runs.length === 0) {
+        addFinding({
+          ruleId: 'W09-NOT-EXECUTED', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'execution',
+          title: '所选 UTC 日 W09 无巡检轮次记录（未运行/无数据）',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { runsOnDay: 0 },
+          threshold: { requireTargetInitialRun: true },
+          facts: { runsOnDay: 0 },
+          evidenceRefs: [w09Ref('W09 所选日轮次', { day: w09.day })],
+          action: '在目标提交上真实运行 W09 并导入对应 UTC 日日报',
+          reviewSuggestion: '无巡检记录不能冒充真实通过'
+        });
+      }
+      var w09BaselineVersion = w09.baseline && w09.baseline.version ? w09.baseline.version : null;
+      var w09BaselineFixedClean = !!(w09.baseline && w09.baseline.status === 'fixed' && w10W09CleanGitVersion(w09BaselineVersion));
+      var w09CmpBaseline = cmp && cmp.baseline ? cmp.baseline : null;
+      var w09CmpBaselineClean = !!(w09CmpBaseline && w09CmpBaseline.source === 'git-worktree' &&
+        w09CmpBaseline.gitAvailable === true && w09CmpBaseline.gitDirty === false &&
+        typeof w09CmpBaseline.gitCommit === 'string' &&
+        (/^[0-9a-f]{40}$/.test(w09CmpBaseline.gitCommit) || w08IsHash64(w09CmpBaseline.gitCommit)));
+      var w09TargetCommitAuthorized = !!(cmp && cmp.crossCommit === true && targetStatus === 'valid' &&
+        Array.isArray(cmp.runs) &&
+        cmp.runs.some(function (r) {
+          return r && r.gitCommit === targetCommit && r.crossCommitAuthorized === true &&
+            r.source === 'git-worktree' && r.gitAvailable === true && r.gitDirty === false;
+        }) &&
+        cmp.runs.some(function (r) {
+          return r && r.gitCommit === w09BaselineVersion.gitCommit && r.gitAvailable === true && r.gitDirty === false;
+        }));
+      var w09CrossAuthEffective = !!(w09BaselineFixedClean && w09CmpBaselineClean && cmp.crossCommit === true &&
+        cmp.baseline.gitCommit === w09BaselineVersion.gitCommit && w09BaselineVersion.gitCommit !== targetCommit &&
+        w09TargetCommitAuthorized);
+      var w09FreshTargetMainRuns = [];
+      if (targetStatus === 'valid' && !w09.synthetic) {
+        for (var fmIdx = 0; fmIdx < w09.runs.length; fmIdx += 1) {
+          var fmRun = w09.runs[fmIdx];
+          if (!fmRun || fmRun.kind !== 'initial' || fmRun.isBaselineRun === true || fmRun.executed !== true || fmRun.synthetic === true) continue;
+          if (!fmRun.archiveFound || !fmRun.collectionQuality || fmRun.collectionQuality.passed !== true) continue;
+          if (!w10W09CleanGitVersion(fmRun.version) || fmRun.version.gitCommit !== targetCommit) continue;
+          if (fmRun.day !== w09.day) continue;
+          var fmMs = Date.parse(fmRun.generatedAt);
+          if (!Number.isFinite(fmMs) || fmMs > cutoffMs || fmMs > evalMs + skewMs) continue;
+          if (evalMs - fmMs > policy.freshness.maxW09AgeHours * 3600000) continue;
+          if (!w10W09RunPrimaryCoverageOk(fmRun)) continue;
+          w09FreshTargetMainRuns.push(fmRun);
+        }
+      }
+      var w09FreshTargetMainExists = w09FreshTargetMainRuns.length > 0;
+      function w10IsLegalW09ReferenceRun(refRun) {
+        if (!w09BaselineFixedClean || !refRun || !w10W09CleanGitVersion(refRun.version)) return false;
+        if (refRun.version.gitCommit !== w09BaselineVersion.gitCommit) return false;
+        if (refRun.kind !== 'initial' || refRun.executed !== true || refRun.synthetic === true) return false;
+        if (refRun.day !== w09.day) return false;
+        var refMs = Date.parse(refRun.generatedAt);
+        if (!Number.isFinite(refMs) || refMs > cutoffMs || refMs > evalMs + skewMs) return false;
+        if (!refRun.collectionQuality || refRun.collectionQuality.passed !== true) return false;
+        if (!refRun.archiveFound || !w10W09RunPrimaryCoverageOk(refRun)) return false;
+        if (refRun.version.gitCommit === targetCommit) {
+          return targetStatus === 'valid' && refRun.isBaselineRun === true;
+        }
+        return w09CrossAuthEffective && w09FreshTargetMainExists;
+      }
+      for (var runIdx = 0; runIdx < w09.runs.length; runIdx += 1) {
+        var run = w09.runs[runIdx];
+        var runSummary = {
+          roundKey: run.roundKey, roundAlias: run.roundAlias, kind: run.kind,
+          generatedAt: run.generatedAt, day: run.day, executed: run.executed, synthetic: run.synthetic,
+          version: w10Clone(run.version), versionLabel: w10RunVersionLabel(run.version),
+          quality: run.collectionQuality ? run.collectionQuality.status : null,
+          qualityPassed: run.collectionQuality ? run.collectionQuality.passed === true : false,
+          archiveFound: run.archiveFound === true
+        };
+        if (run.day !== w09.day || Date.parse(run.generatedAt) > Date.parse(w09.asOfCutoff)) {
+          addFinding({
+            ruleId: 'W09-TIME-MISALIGNED', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'run-time',
+            title: 'W09 选中日轮次时间与日报截止时刻错位',
+            rawSeverity: 'blocker', hardRule: true, waivable: false,
+            observed: { roundAlias: run.roundAlias, runDay: run.day, generatedAt: run.generatedAt, reportDay: w09.day, asOfCutoff: w09.asOfCutoff },
+            threshold: { dayMustEqual: w09.day, mustNotExceed: w09.asOfCutoff },
+            facts: { roundAlias: run.roundAlias, runDay: run.day, generatedAt: run.generatedAt, reportDay: w09.day },
+            evidenceRefs: [w09Ref('W09 轮次时间', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+            action: '使用所选 UTC 日的有效轮次重新生成 W09 日报',
+            reviewSuggestion: '时间错位的轮次/未来轮次不能冒充所选日证据'
+          });
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['time-misaligned'] });
+          continue;
+        }
+        if (run.synthetic) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['synthetic'] });
+          continue;
+        }
+        if (!run.executed) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['not-executed'] });
+          addFinding({
+            ruleId: 'W09-NOT-EXECUTED', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'execution',
+            title: 'W09 证据包含未执行/离线回放轮次，不计为真实通过',
+            rawSeverity: 'insufficient', hardRule: true, waivable: false,
+            observed: { roundAlias: run.roundAlias, kind: run.kind, executed: run.executed, synthetic: run.synthetic },
+            threshold: { requireExecutedReal: true },
+            facts: { roundAlias: run.roundAlias, kind: run.kind, executed: run.executed },
+            evidenceRefs: [w09Ref('W09 未执行轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+            action: '导入真实执行的目标轮次证据（离线回放不执行采集，不能冒充真实通过）',
+            reviewSuggestion: 'unexecuted/replay 轮次不计入有效目标初始轮次'
+          });
+          continue;
+        }
+        if (run.version.source !== 'git-worktree' || !run.version.gitAvailable || !run.version.gitCommit) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['version-unverified'] });
+          addFinding({
+            ruleId: 'W09-VERSION-UNVERIFIED', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'version',
+            title: 'W09 轮次版本未绑定可验证 Git 提交',
+            rawSeverity: 'insufficient', hardRule: true, waivable: false,
+            observed: { roundAlias: run.roundAlias, versionLabel: runSummary.versionLabel },
+            threshold: { requireGitWorktree: true },
+            facts: { roundAlias: run.roundAlias, source: run.version.source },
+            evidenceRefs: [w09Ref('W09 轮次版本', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+            action: '使用真实 Git 工作树版本执行 W09 巡检',
+            reviewSuggestion: '未知/未绑定版本不能冒充目标提交通过'
+          });
+          continue;
+        }
+        if (run.version.gitDirty !== false) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['dirty-tree'] });
+          addFinding({
+            ruleId: 'W09-DIRTY-TREE', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'dirty-tree',
+            title: 'W09 轮次工作树脏（dirty），不能作为干净目标通过证据',
+            rawSeverity: 'blocker', hardRule: true, waivable: false,
+            observed: { roundAlias: run.roundAlias, gitCommit: run.version.gitCommit, gitDirty: run.version.gitDirty },
+            threshold: { requireGitDirty: false },
+            facts: { roundAlias: run.roundAlias, gitCommit: run.version.gitCommit, gitDirty: run.version.gitDirty },
+            evidenceRefs: [w09Ref('W09 脏树轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+            action: '提交/清理工作树后在干净目标提交上重新运行 W09 巡检',
+            reviewSuggestion: '脏树轮次不满足版本完整性，不可豁免'
+          });
+          continue;
+        }
+        var runGenMs = Date.parse(run.generatedAt);
+        if (run.day > evalUtcDay || runGenMs > evalMs + skewMs) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['future-evidence'] });
+          continue;
+        }
+        if (w10IsLegalW09ReferenceRun(run)) {
+          var refReason = run.version.gitCommit === targetCommit ? 'fixed-baseline-reference' : 'authorized-cross-commit-baseline-reference';
+          w09Ledger.referenceRuns.push({
+            roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind,
+            generatedAt: run.generatedAt, version: w10Clone(run.version),
+            versionLabel: w10RunVersionLabel(run.version), reason: refReason
+          });
+          continue;
+        }
+        if (run.isBaselineRun === true && targetStatus !== 'valid') {
+          w09Ledger.referenceRuns.push({
+            roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind,
+            generatedAt: run.generatedAt, version: w10Clone(run.version),
+            versionLabel: w10RunVersionLabel(run.version), reason: 'fixed-baseline-reference-unverified-target'
+          });
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['baseline-reference'] });
+          continue;
+        }
+        if (targetStatus === 'valid' && run.version.gitCommit !== targetCommit) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['target-mismatch'] });
+          addFinding({
+            ruleId: 'W09-TARGET-MISMATCH', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'target-mismatch',
+            title: 'W09 轮次提交与显式目标完整 SHA 不匹配',
+            rawSeverity: 'blocker', hardRule: true, waivable: false,
+            observed: { roundAlias: run.roundAlias, runCommit: run.version.gitCommit, targetCommit: targetCommit },
+            threshold: { requireExactCommit: targetCommit },
+            facts: { roundAlias: run.roundAlias, runCommit: run.version.gitCommit, targetCommit: targetCommit },
+            evidenceRefs: [w09Ref('W09 错误提交轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+            action: '在显式目标完整提交上重新运行 W09 巡检并导入对应日报',
+            reviewSuggestion: '错 SHA 轮次不得冒充目标通过'
+          });
+          continue;
+        }
+        if (run.kind === 'retest') {
+          w09Ledger.retestRuns.push(runSummary);
+          continue;
+        }
+        if (run.kind !== 'initial') {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['non-initial'] });
+          continue;
+        }
+        targetInitialRunsAll.push(runSummary);
+        if (!run.collectionQuality || run.collectionQuality.passed !== true) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['collection-quality'] });
+          addFinding({
+            ruleId: 'W09-COLLECTION-QUALITY', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'collection-quality',
+            title: 'W09 目标初始轮次采集质量未通过',
+            rawSeverity: run.collectionQuality && run.collectionQuality.status === 'failed' ? 'blocker' : 'insufficient',
+            hardRule: true, waivable: false,
+            observed: { roundAlias: run.roundAlias, collectionStatus: run.collectionQuality ? run.collectionQuality.status : null, passed: false },
+            threshold: { requireCollectionPassed: true },
+            facts: { roundAlias: run.roundAlias, collectionStatus: run.collectionQuality ? run.collectionQuality.status : null, issues: run.collectionQuality ? run.collectionQuality.issues.slice() : [] },
+            evidenceRefs: [w09Ref('W09 采集质量失败轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+            action: '修复采集失败/不完整后在干净目标提交上重跑 W09 目标轮次',
+            reviewSuggestion: '采集质量未通过的目标轮次不算有效通过'
+          });
+          continue;
+        }
+        if (!run.archiveFound) {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['archive-missing'] });
+          addFinding({
+            ruleId: 'W09-HISTORY-UNRESTORABLE', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'run-archive',
+            title: 'W09 目标初始轮次缺少可核验的脱敏档案行数据',
+            rawSeverity: 'insufficient', hardRule: true, waivable: false,
+            observed: { roundAlias: run.roundAlias, archiveFound: false },
+            threshold: { requireArchiveFound: true },
+            facts: { roundAlias: run.roundAlias },
+            evidenceRefs: [w09Ref('W09 缺失档案轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+            action: '保留完整脱敏档案后重新生成日报再评估',
+            reviewSuggestion: '无档案行数据无法核验覆盖与预算指标，不视为通过'
+          });
+          continue;
+        }
+        var lineCoverageOk = true;
+        for (var lineIdx = 0; lineIdx < W10_PRIMARY_LINES.length; lineIdx += 1) {
+          var primaryLine = W10_PRIMARY_LINES[lineIdx];
+          var lineSnap = null;
+          for (var lsi = 0; lsi < run.lines.length; lsi += 1) {
+            if (run.lines[lsi].line === primaryLine) { lineSnap = run.lines[lsi]; break; }
+          }
+          if (!lineSnap) {
+            lineCoverageOk = false;
+            addFinding({
+              ruleId: 'W09-COVERAGE-GAP', category: 'w09', line: primaryLine, scope: 'w09-line',
+              targetAlias: null, testAlias: null, objectAlias: 'line:' + primaryLine,
+              title: primaryLine + ' 线缺少 W09 目标轮次覆盖',
+              rawSeverity: 'insufficient', hardRule: true, waivable: false,
+              observed: { roundAlias: run.roundAlias, line: primaryLine, reason: 'line-missing' },
+              threshold: { requireLineStatus: 'passed' },
+              facts: { roundAlias: run.roundAlias, line: primaryLine, reason: 'line-missing' },
+              evidenceRefs: [w09Ref('W09 缺线轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+              action: '补齐 ' + primaryLine + ' 线真实采集并重跑目标轮次（不可豁免）',
+              reviewSuggestion: '未覆盖线不能冒充通过'
+            });
+            continue;
+          }
+          var lineTargetAlias = lineSnap.targetAlias || null;
+          if (lineSnap.sourceType === 'synthetic' || lineSnap.sourceType === 'unavailable' || lineSnap.status !== 'passed') {
+            lineCoverageOk = false;
+            addFinding({
+              ruleId: 'W09-COVERAGE-GAP', category: 'w09', line: primaryLine, scope: 'w09-line',
+              targetAlias: lineTargetAlias, testAlias: null, objectAlias: 'line:' + primaryLine,
+              title: primaryLine + ' 线目标轮次未完整通过',
+              rawSeverity: 'insufficient', hardRule: true, waivable: false,
+              observed: { roundAlias: run.roundAlias, line: primaryLine, lineStatus: lineSnap.status, sourceType: lineSnap.sourceType },
+              threshold: { requireLineStatus: 'passed', requireSourceType: 'redacted-local' },
+              facts: { roundAlias: run.roundAlias, line: primaryLine, lineStatus: lineSnap.status, sourceType: lineSnap.sourceType },
+              evidenceRefs: [w09Ref('W09 未通过线轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+              action: '补齐并修复 ' + primaryLine + ' 线真实采集后重跑目标轮次（不可豁免）',
+              reviewSuggestion: '线未通过/不可用/合成均不算有效覆盖'
+            });
+            continue;
+          }
+          if (!lineSnap.tests || lineSnap.tests.length === 0) {
+            lineCoverageOk = false;
+            addFinding({
+              ruleId: 'W09-COVERAGE-GAP', category: 'w09', line: primaryLine, scope: 'w09-line',
+              targetAlias: lineTargetAlias, testAlias: null, objectAlias: 'tests:' + primaryLine,
+              title: primaryLine + ' 线目标轮次没有测试结果',
+              rawSeverity: 'insufficient', hardRule: true, waivable: false,
+              observed: { roundAlias: run.roundAlias, line: primaryLine, testCount: 0 },
+              threshold: { minimumTests: 1 },
+              facts: { roundAlias: run.roundAlias, line: primaryLine, testCount: 0 },
+              evidenceRefs: [w09Ref('W09 无测试轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+              action: '补齐 ' + primaryLine + ' 线测试真实采集并重跑目标轮次（不可豁免）',
+              reviewSuggestion: '空测试结果不视为覆盖通过'
+            });
+            continue;
+          }
+          for (var testIdx = 0; testIdx < lineSnap.tests.length; testIdx += 1) {
+            var testSnap = lineSnap.tests[testIdx];
+            if (testSnap.status !== 'passed') {
+              lineCoverageOk = false;
+              addFinding({
+                ruleId: 'W09-COVERAGE-GAP', category: 'w09', line: primaryLine, scope: 'w09-test',
+                targetAlias: lineTargetAlias, testAlias: testSnap.testAlias || null, objectAlias: testSnap.testAlias || ('test:' + primaryLine),
+                title: primaryLine + ' 线测试未通过/未完整执行',
+                rawSeverity: 'insufficient', hardRule: true, waivable: false,
+                observed: { roundAlias: run.roundAlias, line: primaryLine, testAlias: testSnap.testAlias, testStatus: testSnap.status },
+                threshold: { requireTestStatus: 'passed' },
+                facts: { roundAlias: run.roundAlias, line: primaryLine, testAlias: testSnap.testAlias, testStatus: testSnap.status },
+                evidenceRefs: [w09Ref('W09 未通过测试轮次', { roundAlias: run.roundAlias, roundKey: run.roundKey, day: w09.day })],
+                action: '修复并补齐该测试真实采集后重跑目标轮次（不可豁免）',
+                reviewSuggestion: '跳过/缺失/失败测试均不得冒充真实通过'
+              });
+            }
+          }
+        }
+        if (lineCoverageOk) {
+          validTargetInitialRuns.push(runSummary);
+          w09Ledger.validTargetInitialRuns.push(runSummary);
+        } else {
+          w09Ledger.invalidRuns.push({ roundAlias: run.roundAlias, roundKey: run.roundKey, kind: run.kind, reasonCodes: ['coverage-incomplete'] });
+        }
+      }
+      w09Ledger.targetInitialRuns = targetInitialRunsAll;
+      if (!w09.synthetic && targetInitialRunsAll.length === 0 && w09.runs.length > 0) {
+        addFinding({
+          ruleId: 'W09-TARGET-RUN', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'target-run',
+          title: '缺少完整有效的真实目标初始轮次（复验/回放/演示不能替代）',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { runsOnDay: w09.runs.length, retestRuns: w09Ledger.retestRuns.length, invalidRuns: w09Ledger.invalidRuns.length },
+          threshold: { requireValidTargetInitialRun: true },
+          facts: { targetInitialRuns: 0, retestRuns: w09Ledger.retestRuns.length },
+          evidenceRefs: [w09Ref('W09 目标轮次', { day: w09.day })],
+          action: '在目标干净提交上运行真实初始巡检轮次（复验仅作为异常后复采，不替代初始目标轮次）',
+          reviewSuggestion: '有效目标初始轮次、复验与历史基线须分清'
+        });
+      }
+      if (!w09.synthetic && validTargetInitialRuns.length === 0 && targetInitialRunsAll.length > 0) {
+        addFinding({
+          ruleId: 'W09-TARGET-RUN', category: 'w09', line: 'ALL', scope: 'w09-evidence',
+          targetAlias: null, testAlias: null, objectAlias: 'target-run',
+          title: '目标初始轮次存在，但无完整有效通过轮次',
+          rawSeverity: 'insufficient', hardRule: true, waivable: false,
+          observed: { targetInitialRuns: targetInitialRunsAll.length, validTargetInitialRuns: 0 },
+          threshold: { requireValidTargetInitialRun: true },
+          facts: { targetInitialRuns: targetInitialRunsAll.length, validTargetInitialRuns: 0 },
+          evidenceRefs: [w09Ref('W09 目标轮次', { day: w09.day })],
+          action: '修复覆盖/采集质量问题后重跑目标初始轮次',
+          reviewSuggestion: '存在目标初始轮次但覆盖/采集不完整时不能算有效通过'
+        });
+      }
+
+      // W09 freshness: latest real valid target main initial run execution time (cutoff only slices day)
+      if (validTargetInitialRuns.length > 0) {
+        var latestFreshnessRun = validTargetInitialRuns[0];
+        var latestFreshnessMs = Date.parse(latestFreshnessRun.generatedAt);
+        for (var frIdx = 1; frIdx < validTargetInitialRuns.length; frIdx += 1) {
+          var frMs = Date.parse(validTargetInitialRuns[frIdx].generatedAt);
+          if (frMs > latestFreshnessMs) { latestFreshnessMs = frMs; latestFreshnessRun = validTargetInitialRuns[frIdx]; }
+        }
+        var freshnessRawAgeMs = evalMs - latestFreshnessMs;
+        var freshnessAgeMs = Math.max(0, freshnessRawAgeMs);
+        var freshnessAgeHours = w10RoundHours(freshnessAgeMs / 3600000);
+        var freshnessStale = freshnessRawAgeMs > policy.freshness.maxW09AgeHours * 3600000;
+        w09Ledger.freshnessBasis = 'latest-valid-target-main-initial-run';
+        w09Ledger.freshnessAt = new Date(latestFreshnessMs).toISOString();
+        w09Ledger.freshnessAgeHours = freshnessAgeHours;
+        w09Ledger.freshnessAgeMs = freshnessAgeMs;
+        w09Ledger.freshnessStale = freshnessStale;
+        if (freshnessStale) {
+          addFinding({
+            ruleId: 'W09-STALE-EVIDENCE', category: 'freshness', line: 'ALL', scope: 'w09-evidence',
+            targetAlias: null, testAlias: null, objectAlias: 'time',
+            title: 'W09 目标主巡检证据已过期（按实际执行时间超过策略时效）',
+            rawSeverity: mode === 'merge' ? 'blocker' : 'warning', hardRule: true, waivable: false,
+            observed: { freshnessAt: w09Ledger.freshnessAt, ageHours: freshnessAgeHours, ageMs: freshnessAgeMs, asOfCutoff: w09.asOfCutoff, roundAlias: latestFreshnessRun.roundAlias },
+            threshold: { maxAgeHours: policy.freshness.maxW09AgeHours, maxAgeMs: policy.freshness.maxW09AgeHours * 3600000, freshnessBasis: 'latest-valid-target-main-initial-run' },
+            facts: {
+              freshnessAt: w09Ledger.freshnessAt, ageHours: freshnessAgeHours, ageMs: freshnessAgeMs, asOfCutoff: w09.asOfCutoff,
+              maxAgeHours: policy.freshness.maxW09AgeHours, freshnessBasis: 'latest-valid-target-main-initial-run',
+              targetRunAlias: latestFreshnessRun.roundAlias, targetRunKey: latestFreshnessRun.roundKey || null,
+              targetRunGeneratedAt: latestFreshnessRun.generatedAt
+            },
+            evidenceRefs: [w09Ref('W09 目标主巡检时间', { roundAlias: latestFreshnessRun.roundAlias, roundKey: latestFreshnessRun.roundKey, day: w09.day })],
+            action: '在目标提交上重新真实执行 W09 目标主巡检并导入所选 UTC 日日报后评估（基线/复验/回放/错版本/未来不能刷新新鲜度）',
+            reviewSuggestion: '新鲜度按最新有效目标主巡检实际执行时间计算，截止线仅用于所选日切片，不用日末 cutoff 或同日负年龄'
+          });
+        }
+      } else {
+        w09Ledger.freshnessBasis = 'unavailable';
+      }
+
+      // alerts handling
+      var alertCounts = w09Ledger.alertCounts;
+      for (var alertIdx = 0; alertIdx < w09.alerts.length; alertIdx += 1) {
+        var alert = w09.alerts[alertIdx];
+        alertCounts.total += 1;
+        if (alert.status === 'recovered') alertCounts.recovered += 1; else alertCounts.active += 1;
+        if (alert.status === 'pending') alertCounts.pending += 1;
+        else if (alert.status === 'persistent') alertCounts.persistent += 1;
+        else if (alert.status === 'recurrence') alertCounts.recurrence += 1;
+        else if (alert.status === 'coverage_missing') alertCounts.coverageMissing += 1;
+        if (alert.type === 'failure') alertCounts.failure += 1;
+        else if (alert.type === 'slowdown') alertCounts.slowdown += 1;
+        else if (alert.type === 'coverage_missing') alertCounts.coverage_missing += 1;
+        else if (alert.type === 'compatibility') alertCounts.compatibility += 1;
+        var alertObjectAlias = alert.testAlias || alert.targetAlias || alert.alertId;
+        var alertRefs = alert.evidenceRefs.length ? alert.evidenceRefs.map(function (ref) {
+          return w09Ref('W09 告警 ' + alert.alertId + ' / ' + (ref.roundAlias || '已裁剪轮次') + ' / ' + (ref.role || '证据'), {
+            roundAlias: ref.roundAlias, roundKey: ref.roundKey, alertId: alert.alertId, day: ref.day
+          });
+        }) : [w09Ref('W09 告警 ' + alert.alertId, { alertId: alert.alertId, day: alert.lastSeenDay, roundKey: alert.recoveredRunKey || null })];
+        var recoveryEvidenceValid = w09.historyRestorable === true && alert.asOfRestorable === true && alert.status === 'recovered' && !!alert.recoveredAt;
+        var alertHandling = 'info';
+        if (alert.type === 'failure') {
+          if (alert.status !== 'recovered') {
+            alertHandling = 'blocked-failure';
+            addFinding({
+              ruleId: 'W09-REAL-FAILURE', category: 'w09', line: alert.line, scope: 'w09-alert',
+              targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias,
+              title: 'W09 真实测试失败（' + alert.status + '）',
+              rawSeverity: 'blocker', hardRule: true, waivable: false,
+              observed: {
+                alertStatus: alert.status, classification: alert.classification, targetAlias: alert.targetAlias, testAlias: alert.testAlias,
+                occurrences: alert.occurrences, confirmationCount: alert.confirmationCount,
+                durationMs: alert.initialJudgement.durationMs, baselineMedianMs: alert.initialJudgement.baselineMedianMs
+              },
+              threshold: null,
+              facts: {
+                alertId: alert.alertId, alertType: 'failure', alertStatus: alert.status, classification: alert.classification,
+                recurrenceCount: alert.recurrenceCount, retestTotal: alert.retestSummary.total,
+                retestStillAnomalous: alert.retestSummary.stillAnomalous, retestNotReproduced: alert.retestSummary.notReproduced,
+                blockedByGap: alert.blockedByGap, lastGapReason: alert.lastGapReason, currentState: alert.currentState
+              },
+              evidenceRefs: alertRefs,
+              action: '定位并修复真实测试失败后，在干净目标提交上重跑 W09 目标初始轮次（真实测试失败不可豁免）',
+              reviewSuggestion: '复验通过不抹除初判；必须重新执行真实目标轮次并确认告警恢复，且不能以小型套件替代全项目检查'
+            });
+          } else {
+            alertHandling = 'recovered-info';
+            if (recoveryEvidenceValid) {
+              addEvidenceCheck({ ruleId: 'W09-REAL-FAILURE', line: alert.line, scope: 'w09-alert', targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias, status: 'passed', evidenceRefs: alertRefs, observedAt: alert.recoveredAt || null, note: 'W09 告警已恢复且所选日快照可还原' });
+            }
+          }
+        } else if (alert.type === 'slowdown') {
+          if (alert.status !== 'recovered') {
+            var slowPending = alert.status === 'pending';
+            alertHandling = slowPending ? 'warning-slowdown-pending' : 'blocked-slowdown-confirmed';
+            addFinding({
+              ruleId: 'W09-SLOWDOWN', category: 'w09', line: alert.line, scope: 'w09-alert',
+              targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias,
+              title: slowPending ? 'W09 性能变慢待确认（未确认回归）' : (alert.status === 'recurrence' ? 'W09 确认性能回归（复发）' : 'W09 确认性能回归（持续）'),
+              rawSeverity: slowPending ? 'warning' : 'blocker', hardRule: false, waivable: true,
+              observed: {
+                alertStatus: alert.status, classification: alert.classification,
+                durationMs: alert.initialJudgement.durationMs, baselineMedianMs: alert.initialJudgement.baselineMedianMs,
+                baselineSamples: alert.initialJudgement.baselineSamples, confirmationCount: alert.confirmationCount, occurrences: alert.occurrences
+              },
+              threshold: {
+                kind: 'w09-slowdown', baselineMedianMs: alert.initialJudgement.baselineMedianMs,
+                relativePct: alert.initialJudgement.thresholdPct === null ? W09_RULES.slowdownPct : alert.initialJudgement.thresholdPct,
+                absoluteMs: alert.initialJudgement.thresholdAbsMs === null ? W09_RULES.slowdownAbsMs : alert.initialJudgement.thresholdAbsMs
+              },
+              facts: {
+                alertId: alert.alertId, alertType: 'slowdown', alertStatus: alert.status, classification: alert.classification,
+                recurrenceCount: alert.recurrenceCount, retestTotal: alert.retestSummary.total,
+                retestStillAnomalous: alert.retestSummary.stillAnomalous, retestNotReproduced: alert.retestSummary.notReproduced,
+                targetAlias: alert.targetAlias, testAlias: alert.testAlias
+              },
+              evidenceRefs: alertRefs,
+              action: slowPending
+                ? '安排独立复验/后续真实巡检确认是否持续；未确认前不视为确认回归'
+                : '修复性能回归并重跑目标轮次；仅在策略允许时可由精确对象限时豁免（豁免非修复、不改变原始事实）',
+              reviewSuggestion: slowPending
+                ? '单次性能抖动先观察/复验，不直接确认回归；复验通过不抹除初判'
+                : '复核耗时与基线中位数；若为已知问题需在豁免范围/版本/有效期内精确声明并到期提醒，到期后重新评估'
+            });
+          } else {
+            alertHandling = 'recovered-info';
+            if (recoveryEvidenceValid) {
+              addEvidenceCheck({ ruleId: 'W09-SLOWDOWN', line: alert.line, scope: 'w09-alert', targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias, status: 'passed', evidenceRefs: alertRefs, observedAt: alert.recoveredAt || null, note: 'W09 性能告警已恢复且所选日快照可还原' });
+            }
+          }
+        } else if (alert.type === 'coverage_missing') {
+          if (alert.status !== 'recovered') {
+            alertHandling = 'gap-coverage';
+            addFinding({
+              ruleId: 'W09-COVERAGE-GAP', category: 'w09', line: alert.line, scope: 'w09-alert',
+              targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias,
+              title: 'W09 覆盖/数据缺失（' + (alert.testAlias ? '测试' : '线别') + '）',
+              rawSeverity: 'insufficient', hardRule: true, waivable: false,
+              observed: { alertStatus: alert.status, classification: alert.classification, currentState: alert.currentState, targetAlias: alert.targetAlias, testAlias: alert.testAlias },
+              threshold: { requireCompleteCoverage: true },
+              facts: { alertId: alert.alertId, alertType: 'coverage_missing', alertStatus: alert.status, blockedByGap: alert.blockedByGap, lastGapReason: alert.lastGapReason },
+              evidenceRefs: alertRefs,
+              action: '补齐对应线/测试的真实采集并重跑目标轮次（缺测/覆盖缺口不可豁免）',
+              reviewSuggestion: '缺测/跳过/未覆盖不能冒充通过，也不能算作修复'
+            });
+          } else {
+            alertHandling = 'recovered-info';
+            if (recoveryEvidenceValid) {
+              addEvidenceCheck({ ruleId: 'W09-COVERAGE-GAP', line: alert.line, scope: 'w09-alert', targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias, status: 'passed', evidenceRefs: alertRefs, observedAt: alert.recoveredAt || null, note: 'W09 覆盖告警已恢复且所选日快照可还原' });
+            }
+          }
+        } else if (alert.type === 'compatibility') {
+          if (alert.status !== 'recovered') {
+            alertHandling = 'blocked-compatibility';
+            addFinding({
+              ruleId: 'W09-COMPATIBILITY', category: 'w09', line: alert.line, scope: 'w09-alert',
+              targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias,
+              title: 'W09 兼容性告警待复核（' + alert.status + '）',
+              rawSeverity: 'blocker', hardRule: true, waivable: false,
+              observed: { alertStatus: alert.status, classification: alert.classification, currentState: alert.currentState },
+              threshold: { requireCompatible: true },
+              facts: { alertId: alert.alertId, alertType: 'compatibility', alertStatus: alert.status, blockedByGap: alert.blockedByGap, lastGapReason: alert.lastGapReason },
+              evidenceRefs: alertRefs,
+              action: '核对目标/适配器/配置/资源口径与基线兼容性，必要时显式授权跨干净提交或重新建立基线后重跑（不可豁免）',
+              reviewSuggestion: '版本/口径不兼容期间不做恢复/性能结论，也不得冒充真实通过'
+            });
+          } else {
+            alertHandling = 'recovered-info';
+            if (recoveryEvidenceValid) {
+              addEvidenceCheck({ ruleId: 'W09-COMPATIBILITY', line: alert.line, scope: 'w09-alert', targetAlias: alert.targetAlias, testAlias: alert.testAlias, objectAlias: alertObjectAlias, status: 'passed', evidenceRefs: alertRefs, observedAt: alert.recoveredAt || null, note: 'W09 兼容性告警已恢复且所选日快照可还原' });
+            }
+          }
+        }
+        w09Ledger.alertLedger.push({
+          alertId: alert.alertId, type: alert.type, line: alert.line,
+          targetAlias: alert.targetAlias, testAlias: alert.testAlias,
+          status: alert.status, classification: alert.classification,
+          handling: alertHandling, asOfRestorable: alert.asOfRestorable,
+          retestTotal: alert.retestSummary.total,
+          evidenceRefs: alertRefs.slice(0, 4)
+        });
+        for (var rtIdx = 0; rtIdx < alert.retests.length; rtIdx += 1) {
+          var rt = alert.retests[rtIdx];
+          w09Ledger.retests.push({
+            alertId: alert.alertId, type: alert.type, line: alert.line,
+            targetAlias: alert.targetAlias, testAlias: alert.testAlias,
+            roundKey: rt.roundKey, parentRoundKey: rt.parentRoundKey,
+            day: rt.day, at: rt.at, execution: rt.execution, executed: rt.executed, synthetic: rt.synthetic,
+            outcome: rt.outcome, state: rt.state, durationMs: rt.durationMs, baselineMedianMs: rt.baselineMedianMs
+          });
+        }
+      }
+      w09Ledger.retests.sort(function (a, b) {
+        if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+        if (a.alertId !== b.alertId) return a.alertId < b.alertId ? -1 : 1;
+        return 0;
+      });
+      w09Ledger.metrics.validTargetInitialRunCount = validTargetInitialRuns.length;
+    }
+
+    // W09 target/health validity used by scoring and line risk
+    var w09IntegrationRules = ['W09-SYNTHETIC-DEMO', 'W09-NOT-EXECUTED', 'W09-TARGET-MISMATCH', 'W09-DIRTY-TREE', 'W09-VERSION-UNVERIFIED',
+      'W09-FUTURE-EVIDENCE', 'W09-STALE-EVIDENCE', 'W09-TIME-MISALIGNED', 'W09-TARGET-RUN', 'W09-COLLECTION-QUALITY',
+      'W09-HISTORY-UNRESTORABLE', 'W09-COVERAGE-GAP', 'W09-BASELINE', 'W09-BASELINE-VERSION', 'W09-BASELINE-INSUFFICIENT',
+      'W09-COMPATIBILITY', 'W09-COLLECTION-GAP'];
+    w09TargetValid = !!w09 && targetStatus === 'valid' && validTargetInitialRuns.length > 0 &&
+      !findings.some(function (f) { return f.category === 'w09' && w09IntegrationRules.indexOf(f.ruleId) !== -1; });
+    var w09HealthRules = ['W09-REAL-FAILURE', 'W09-SLOWDOWN', 'W09-COVERAGE-GAP', 'W09-COMPATIBILITY'];
+    w09Healthy = w09TargetValid && !findings.some(function (f) { return f.category === 'w09' && w09HealthRules.indexOf(f.ruleId) !== -1; });
+
+    // 4) Performance/resource budgets (actual comparable metrics; gaps not zero-filled)
+    function addMetricGap(budget, line, targetAlias, testAlias, reason, extraFacts, evidenceRunAliases) {
+      var metricInfo = W10_BUDGET_METRICS[budget.metric];
+      var objectAlias = 'metric:' + budget.budgetId + ':' + line + ':' + (testAlias || targetAlias || 'none');
+      var facts = {
+        budgetId: budget.budgetId, metric: budget.metric, unit: budget.unit, scope: budget.scope,
+        line: line, targetAlias: targetAlias || null, testAlias: testAlias || null, reason: reason
+      };
+      if (extraFacts) Object.keys(extraFacts).forEach(function (k) { facts[k] = extraFacts[k]; });
+      var refs = [];
+      if (Array.isArray(evidenceRunAliases) && evidenceRunAliases.length) {
+        evidenceRunAliases.forEach(function (rr) {
+          refs.push(w09Ref('W09 指标缺口 ' + (rr.roundAlias || ''), { roundAlias: rr.roundAlias, roundKey: rr.roundKey, day: w09 ? w09.day : null }));
+        });
+      } else if (w09) refs.push(w09Ref('W09 指标缺口', { day: w09.day }));
+      addFinding({
+        ruleId: 'W10-METRIC-GAP', category: 'budget', line: line, scope: budget.scope,
+        targetAlias: targetAlias || null, testAlias: testAlias || null, objectAlias: objectAlias,
+        title: metricInfo.label + '预算缺少可比指标（' + reason + '）',
+        rawSeverity: 'insufficient', hardRule: true, waivable: false,
+        observed: null,
+        threshold: { budgetId: budget.budgetId, operator: 'lte', value: budget.threshold, unit: budget.unit },
+        facts: facts,
+        evidenceRefs: refs,
+        action: '提供单位/范围兼容的实际指标证据；缺失、无效或口径不兼容标记缺口，不补零、不计通过分，也不可豁免',
+        reviewSuggestion: '核对 W09 目标初始轮次的测试耗时/行级 resource 单位（MB/pct/ms）、CPU 口径与资源范围一致性后重跑'
+      });
+    }
+    var budgetEvaluationAvailable = validTargetInitialRuns.length > 0;
+    for (var bIdx = 0; bIdx < policy.budgets.length; bIdx += 1) {
+      var budget = policy.budgets[bIdx];
+      var budgetLines = budget.line === 'ALL' ? W10_PRIMARY_LINES.slice() : [budget.line];
+      var stat = budgetStats[budget.budgetId];
+      if (!budgetEvaluationAvailable) {
+        addMetricGap(budget, budget.line, null, null, 'no-valid-target-initial-run', { validTargetInitialRuns: 0 }, null);
+        continue;
+      }
+      for (var blIdx = 0; blIdx < budgetLines.length; blIdx += 1) {
+        var bLine = budgetLines[blIdx];
+        if (budget.metric === 'test-duration-ms') {
+          var testObs = [];
+          var testLineFound = false;
+          var testGapAdded = false;
+          for (var trIdx = 0; trIdx < validTargetInitialRuns.length; trIdx += 1) {
+            var tRun = validTargetInitialRuns[trIdx];
+            var fullRun = null;
+            for (var fr = 0; fr < w09.runs.length; fr += 1) {
+              if (w09.runs[fr].roundKey === tRun.roundKey) { fullRun = w09.runs[fr]; break; }
+            }
+            if (!fullRun) continue;
+            var tLine = null;
+            for (var tl = 0; tl < fullRun.lines.length; tl += 1) {
+              if (fullRun.lines[tl].line === bLine) { tLine = fullRun.lines[tl]; break; }
+            }
+            if (!tLine) continue;
+            testLineFound = true;
+            var tLineAlias = tLine.targetAlias || null;
+            if (!Array.isArray(tLine.tests) || tLine.tests.length === 0) {
+              if (!testGapAdded) {
+                addMetricGap(budget, bLine, tLineAlias, null, 'no-test-observations', { roundAlias: tRun.roundAlias }, [tRun]);
+                testGapAdded = true;
+              }
+              continue;
+            }
+            for (var ttIdx = 0; ttIdx < tLine.tests.length; ttIdx += 1) {
+              var obsTest = tLine.tests[ttIdx];
+              if (typeof obsTest.durationMs !== 'number' || !Number.isFinite(obsTest.durationMs) || obsTest.durationMs < 0) {
+                addMetricGap(budget, bLine, tLineAlias, obsTest.testAlias || null, 'invalid-test-duration', { roundAlias: tRun.roundAlias, observedValue: obsTest.durationMs }, [tRun]);
+                testGapAdded = true;
+                continue;
+              }
+              testObs.push({ line: bLine, targetAlias: tLineAlias, testAlias: obsTest.testAlias || null, value: obsTest.durationMs, runAlias: tRun.roundAlias, roundKey: tRun.roundKey });
+              stat.observations += 1;
+              w09Ledger.metrics.testObservationCount += 1;
+            }
+          }
+          if (!testLineFound) {
+            addMetricGap(budget, bLine, null, null, 'line-missing-in-target-runs', { validTargetInitialRuns: validTargetInitialRuns.length }, null);
+            continue;
+          }
+          if (testObs.length === 0) {
+            if (!testGapAdded) addMetricGap(budget, bLine, null, null, 'no-test-observations', {}, null);
+            continue;
+          }
+          var testGroups = Object.create(null);
+          testObs.forEach(function (obs) {
+            var key = (obs.targetAlias || '') + '|' + (obs.testAlias || '');
+            if (!testGroups[key]) testGroups[key] = { targetAlias: obs.targetAlias, testAlias: obs.testAlias, values: [], runAliases: [], runKeys: [] };
+            testGroups[key].values.push(obs.value);
+            if (testGroups[key].runAliases.indexOf(obs.runAlias) === -1) testGroups[key].runAliases.push(obs.runAlias);
+            testGroups[key].runKeys.push(obs.roundKey);
+          });
+          var testGroupKeys = Object.keys(testGroups).sort();
+          for (var tgIdx = 0; tgIdx < testGroupKeys.length; tgIdx += 1) {
+            var tg = testGroups[testGroupKeys[tgIdx]];
+            var maxVal = Math.max.apply(null, tg.values);
+            var minVal = Math.min.apply(null, tg.values);
+            var worstRunAlias = tg.runAliases[0] || null;
+            var testRefs = tg.runAliases.map(function (ra, idx) {
+              return w09Ref('W09 测试耗时 ' + ra, { roundAlias: ra, roundKey: tg.runKeys[idx] || null, day: w09.day });
+            });
+            if (maxVal > budget.threshold) {
+              addFinding({
+                ruleId: budget.budgetId, category: 'budget', line: bLine, scope: budget.scope,
+                targetAlias: tg.targetAlias, testAlias: tg.testAlias, objectAlias: tg.testAlias || tg.targetAlias || ('line:' + bLine),
+                title: W10_BUDGET_METRICS[budget.metric].label + '超过预算' + (tg.testAlias ? '（' + tg.testAlias + '）' : ''),
+                rawSeverity: budget.severity, hardRule: false, waivable: true,
+                observed: { metric: budget.metric, unit: budget.unit, scope: budget.scope, value: maxVal, min: minVal, runCount: tg.runAliases.length, targetAlias: tg.targetAlias, testAlias: tg.testAlias, runAliases: tg.runAliases.slice() },
+                threshold: { budgetId: budget.budgetId, operator: 'lte', value: budget.threshold, unit: budget.unit },
+                facts: { budgetId: budget.budgetId, metric: budget.metric, unit: budget.unit, scope: budget.scope, line: bLine, targetAlias: tg.targetAlias, testAlias: tg.testAlias, worstRunAlias: worstRunAlias, runCount: tg.runAliases.length },
+                evidenceRefs: testRefs,
+                action: '优化耗时至阈值内（≤' + budget.threshold + ' ' + budget.unit + '）并重跑目标轮次；若属已知问题可在策略允许范围内为精确对象/版本/有效期申请限时豁免（豁免非修复）',
+                reviewSuggestion: '在相同测试/目标/单位口径下复测并确认耗时回到阈值内；不要用平均值或缺失值抵消超标'
+              });
+            } else {
+              stat.checksPassed += 1;
+              addEvidenceCheck({ ruleId: budget.budgetId, line: bLine, scope: budget.scope, targetAlias: tg.targetAlias, testAlias: tg.testAlias, objectAlias: tg.testAlias || tg.targetAlias || ('line:' + bLine), status: 'passed', evidenceRefs: testRefs, note: '测试耗时在预算阈值内' });
+            }
+          }
+        } else {
+          var valueField = budget.metric === 'cpu-avg-pct' ? 'cpuAvgPct' : (budget.metric === 'memory-peak-mb' ? 'memoryPeakMB' : 'cpuTimeMs');
+          var resObs = [];
+          var resLineFound = false;
+          var resGapAdded = false;
+          for (var rrIdx = 0; rrIdx < validTargetInitialRuns.length; rrIdx += 1) {
+            var rRun = validTargetInitialRuns[rrIdx];
+            var rFullRun = null;
+            for (var rfr = 0; rfr < w09.runs.length; rfr += 1) {
+              if (w09.runs[rfr].roundKey === rRun.roundKey) { rFullRun = w09.runs[rfr]; break; }
+            }
+            if (!rFullRun) continue;
+            var rLine = null;
+            for (var rl = 0; rl < rFullRun.lines.length; rl += 1) {
+              if (rFullRun.lines[rl].line === bLine) { rLine = rFullRun.lines[rl]; break; }
+            }
+            if (!rLine) continue;
+            resLineFound = true;
+            var rLineAlias = rLine.targetAlias || null;
+            var res = rLine.resource;
+            if (!res || res.available !== true || !res.summary) {
+              addMetricGap(budget, bLine, rLineAlias, null, 'resource-unavailable', { roundAlias: rRun.roundAlias }, [rRun]);
+              resGapAdded = true;
+              continue;
+            }
+            if (budget.metric === 'memory-peak-mb') {
+              if (res.rssUnit !== 'MB') {
+                addMetricGap(budget, bLine, rLineAlias, null, 'unit-mismatch', { roundAlias: rRun.roundAlias, expectedUnit: 'MB', observedUnit: res.rssUnit }, [rRun]);
+                resGapAdded = true;
+                continue;
+              }
+            } else {
+              if (res.cpuBasis !== 'logical-cpu-capacity-share') {
+                addMetricGap(budget, bLine, rLineAlias, null, 'cpu-basis-mismatch', { roundAlias: rRun.roundAlias, expectedCpuBasis: 'logical-cpu-capacity-share', observedCpuBasis: res.cpuBasis }, [rRun]);
+                resGapAdded = true;
+                continue;
+              }
+              if (typeof res.logicalCpus !== 'number' || !Number.isFinite(res.logicalCpus) || res.logicalCpus <= 0) {
+                addMetricGap(budget, bLine, rLineAlias, null, 'logical-cpus-invalid', { roundAlias: rRun.roundAlias, logicalCpus: res.logicalCpus }, [rRun]);
+                resGapAdded = true;
+                continue;
+              }
+            }
+            if (typeof res.scope !== 'string' || res.scope.length === 0) {
+              addMetricGap(budget, bLine, rLineAlias, null, 'scope-missing', { roundAlias: rRun.roundAlias }, [rRun]);
+              resGapAdded = true;
+              continue;
+            }
+            var val = res.summary[valueField];
+            if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
+              addMetricGap(budget, bLine, rLineAlias, null, 'invalid-value', { roundAlias: rRun.roundAlias, observedValue: val }, [rRun]);
+              resGapAdded = true;
+              continue;
+            }
+            resObs.push({
+              line: bLine, targetAlias: rLineAlias, value: val, resourceScope: res.scope,
+              rssUnit: res.rssUnit, cpuBasis: res.cpuBasis, logicalCpus: res.logicalCpus,
+              runAlias: rRun.roundAlias, roundKey: rRun.roundKey
+            });
+            stat.observations += 1;
+            w09Ledger.metrics.resourceObservationCount += 1;
+          }
+          if (!resLineFound) {
+            addMetricGap(budget, bLine, null, null, 'line-missing-in-target-runs', { validTargetInitialRuns: validTargetInitialRuns.length }, null);
+            continue;
+          }
+          if (resObs.length === 0) {
+            if (!resGapAdded) addMetricGap(budget, bLine, null, null, 'resource-unavailable', {}, null);
+            continue;
+          }
+          var resGroups = Object.create(null);
+          resObs.forEach(function (obs) {
+            var key = obs.targetAlias || 'line:' + obs.line;
+            if (!resGroups[key]) resGroups[key] = { targetAlias: obs.targetAlias, values: [], scopes: [], runAliases: [], runKeys: [], logicalCpus: [], rssUnit: obs.rssUnit, cpuBasis: obs.cpuBasis, line: obs.line };
+            resGroups[key].values.push(obs.value);
+            if (resGroups[key].scopes.indexOf(obs.resourceScope) === -1) resGroups[key].scopes.push(obs.resourceScope);
+            if (resGroups[key].runAliases.indexOf(obs.runAlias) === -1) resGroups[key].runAliases.push(obs.runAlias);
+            resGroups[key].runKeys.push(obs.roundKey);
+            resGroups[key].logicalCpus.push(obs.logicalCpus);
+          });
+          var resGroupKeys = Object.keys(resGroups).sort();
+          for (var rgIdx = 0; rgIdx < resGroupKeys.length; rgIdx += 1) {
+            var rg = resGroups[resGroupKeys[rgIdx]];
+            var resRefs = rg.runAliases.map(function (ra, idx) {
+              return w09Ref('W09 资源指标 ' + ra, { roundAlias: ra, roundKey: rg.runKeys[idx] || null, day: w09.day });
+            });
+            if (rg.scopes.length !== 1) {
+              addMetricGap(budget, bLine, rg.targetAlias, null, 'scope-inconsistent', { resourceScopes: rg.scopes.slice(), runAliases: rg.runAliases.slice() }, rg.runAliases.map(function (ra, idx) { return { roundAlias: ra, roundKey: rg.runKeys[idx] || null }; }));
+              continue;
+            }
+            var maxRes = Math.max.apply(null, rg.values);
+            var minRes = Math.min.apply(null, rg.values);
+            var resScope = rg.scopes[0];
+            if (maxRes > budget.threshold) {
+              addFinding({
+                ruleId: budget.budgetId, category: 'budget', line: bLine, scope: budget.scope,
+                targetAlias: rg.targetAlias, testAlias: null, objectAlias: rg.targetAlias || ('line:' + bLine),
+                title: W10_BUDGET_METRICS[budget.metric].label + '超过预算（' + bLine + ' 线）',
+                rawSeverity: budget.severity, hardRule: false, waivable: true,
+                observed: { metric: budget.metric, unit: budget.unit, scope: budget.scope, resourceScope: resScope, value: maxRes, min: minRes, runCount: rg.runAliases.length, targetAlias: rg.targetAlias, testAlias: null, logicalCpus: rg.logicalCpus[0] },
+                threshold: { budgetId: budget.budgetId, operator: 'lte', value: budget.threshold, unit: budget.unit },
+                facts: { budgetId: budget.budgetId, metric: budget.metric, unit: budget.unit, scope: budget.scope, resourceScope: resScope, line: bLine, targetAlias: rg.targetAlias, testAlias: null, runCount: rg.runAliases.length },
+                evidenceRefs: resRefs,
+                action: '降低资源占用至阈值内（≤' + budget.threshold + ' ' + budget.unit + '）并重跑目标轮次；若属已知问题可按精确对象/版本/有效期申请限时豁免（豁免非修复）',
+                reviewSuggestion: '在相同单位/口径与资源范围内复测确认；缺失或范围不一致不能补零或判定通过'
+              });
+            } else {
+              stat.checksPassed += 1;
+              addEvidenceCheck({ ruleId: budget.budgetId, line: bLine, scope: budget.scope, targetAlias: rg.targetAlias, testAlias: null, objectAlias: rg.targetAlias || ('line:' + bLine), status: 'passed', evidenceRefs: resRefs, note: '资源指标在预算阈值内（scope=' + resScope + '）' });
+            }
+          }
+        }
+      }
+    }
+
+    // 5) Waivers (explicit local declarations; never alter facts; hard rules never waivable)
+    var waivers = inputs.waivers || w10EmptyWaivers();
+    var waiverRules = Object.create(null);
+    waiverRules[W10_WAIVABLE_SLOWDOWN_RULE] = 'w09-alert';
+    policy.budgets.forEach(function (b) { waiverRules[b.budgetId] = b.scope; });
+    var auditEntries = [];
+    var declCount = waivers.declarations.length;
+    var idCounts = Object.create(null);
+    waivers.declarations.forEach(function (d) { idCounts[d.waiverId] = (idCounts[d.waiverId] || 0) + 1; });
+    for (var wi = 0; wi < waivers.declarations.length; wi += 1) {
+      var decl = waivers.declarations[wi];
+      var codes = [];
+      if (idCounts[decl.waiverId] > 1) codes.push('duplicate-waiver-id');
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$/.test(decl.waiverId)) codes.push('waiver-id-invalid');
+      if (/[*?]/.test(decl.ruleId)) codes.push('wildcard-not-allowed');
+      else if (!w09HasOwn(waiverRules, decl.ruleId)) {
+        codes.push(W10_HARD_RULE_IDS.indexOf(decl.ruleId) !== -1 ? 'hard-rule-not-waivable' : 'unknown-rule-not-waivable');
+      }
+      var expectedScope = w09HasOwn(waiverRules, decl.ruleId) ? waiverRules[decl.ruleId] : null;
+      if (/[*?]/.test(decl.line)) codes.push('wildcard-not-allowed');
+      else if (decl.line === 'ALL') codes.push('line-overreach');
+      else if (W10_PRIMARY_LINES.indexOf(decl.line) === -1) codes.push('line-invalid');
+      if (/[*?]/.test(decl.targetAlias) || decl.targetAlias === 'ALL') codes.push(decl.targetAlias === 'ALL' ? 'object-overreach' : 'wildcard-not-allowed');
+      if (decl.testAlias !== null && (/[*?]/.test(decl.testAlias) || decl.testAlias === 'ALL')) codes.push(decl.testAlias === 'ALL' ? 'object-overreach' : 'wildcard-not-allowed');
+      if (/[*?]/.test(decl.scope)) codes.push('wildcard-not-allowed');
+      else if (expectedScope && decl.scope !== expectedScope) codes.push('scope-mismatch');
+      else if (['per-test', 'per-line-run', 'w09-alert'].indexOf(decl.scope) === -1) codes.push('scope-invalid');
+      if (/[*?]/.test(decl.targetCommit)) codes.push('wildcard-not-allowed');
+      else if (!(/^[0-9a-fA-F]{40}$/.test(decl.targetCommit) || /^[0-9a-fA-F]{64}$/.test(decl.targetCommit))) codes.push('target-commit-invalid');
+      else if (targetStatus !== 'valid' || decl.targetCommit.toLowerCase() !== targetCommit) codes.push('target-commit-mismatch');
+      var startMs = w08IsIsoTimestamp(decl.startAt) ? Date.parse(decl.startAt) : NaN;
+      var endMs = w08IsIsoTimestamp(decl.endAt) ? Date.parse(decl.endAt) : NaN;
+      var timeInvalid = !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs;
+      if (timeInvalid) codes.push('time-invalid-or-reversed');
+      else if ((endMs - startMs) / 3600000 > policy.waiver.maxDurationDays * 24) codes.push('duration-exceeds-policy');
+      var remainingHours = timeInvalid ? null : w10RoundHours((endMs - evalMs) / 3600000);
+      var expiringSoon = false;
+      if (!timeInvalid) {
+        if (evalMs < startMs) {
+          if (codes.length === 0) codes.push('not-yet-valid');
+        } else if (evalMs > endMs) {
+          if (codes.length === 0) codes.push('expired');
+        } else {
+          expiringSoon = remainingHours <= policy.waiver.reminderHours;
+        }
+      }
+      var entryStatus = codes.length === 0 ? 'active' : (codes.length === 1 && codes[0] === 'expired' ? 'expired' : (codes.length === 1 && codes[0] === 'not-yet-valid' ? 'not-yet-valid' : 'invalid'));
+      auditEntries.push({
+        entryIndex: wi + 1,
+        waiverId: decl.waiverId,
+        ruleId: decl.ruleId,
+        line: decl.line,
+        scope: decl.scope,
+        targetAlias: decl.targetAlias,
+        testAlias: decl.testAlias,
+        targetCommit: decl.targetCommit,
+        startAt: decl.startAt,
+        endAt: decl.endAt,
+        reason: decl.reason,
+        status: entryStatus,
+        statusLabel: '',
+        codes: codes.slice(),
+        appliedFindingIds: [],
+        expiringSoon: expiringSoon,
+        remainingHours: remainingHours,
+        reminder: remainingHours === null ? null : (remainingHours < 0 ? '已过期' : ('到期剩余 ' + remainingHours + ' 小时'))
+      });
+    }
+    // conflicts: overlapping valid declarations with same rule/object/version/scope
+    for (var c1 = 0; c1 < auditEntries.length; c1 += 1) {
+      var a1 = auditEntries[c1];
+      if (a1.codes.some(function (code) { return code !== 'expired' && code !== 'not-yet-valid'; })) continue;
+      var s1 = Date.parse(a1.startAt);
+      var e1 = Date.parse(a1.endAt);
+      for (var c2 = c1 + 1; c2 < auditEntries.length; c2 += 1) {
+        var a2 = auditEntries[c2];
+        if (a2.codes.some(function (code) { return code !== 'expired' && code !== 'not-yet-valid'; })) continue;
+        if (a1.ruleId !== a2.ruleId || a1.line !== a2.line || a1.scope !== a2.scope ||
+            a1.targetAlias !== a2.targetAlias || (a1.testAlias || null) !== (a2.testAlias || null) ||
+            a1.targetCommit.toLowerCase() !== a2.targetCommit.toLowerCase()) continue;
+        var s2 = Date.parse(a2.startAt);
+        var e2 = Date.parse(a2.endAt);
+        if (s1 < e2 && s2 < e1) {
+          if (a1.codes.indexOf('conflicting-waivers') === -1) a1.codes.push('conflicting-waivers');
+          if (a2.codes.indexOf('conflicting-waivers') === -1) a2.codes.push('conflicting-waivers');
+          a1.status = 'conflict';
+          a2.status = 'conflict';
+        }
+      }
+    }
+    // apply valid active declarations to findings
+    var appliedWaiverCount = 0;
+    for (var ai = 0; ai < auditEntries.length; ai += 1) {
+      var audit = auditEntries[ai];
+      if (audit.status === 'active') {
+        var matched = [];
+        for (var fi = 0; fi < findings.length; fi += 1) {
+          var finding = findings[fi];
+          if (!finding.waivable || finding.ruleId !== audit.ruleId || finding.line !== audit.line ||
+              finding.scope !== audit.scope || finding.targetAlias !== audit.targetAlias ||
+              (finding.testAlias || null) !== (audit.testAlias || null)) continue;
+          if (finding.waived) continue;
+          finding.waived = true;
+          finding.waiverId = audit.waiverId;
+          finding.severity = 'warning';
+          finding.severityLabel = W10_SEVERITY_LABELS.warning;
+          matched.push(finding.findingId);
+          appliedWaiverCount += 1;
+        }
+        if (matched.length > 0) {
+          audit.status = 'applied';
+          audit.appliedFindingIds = matched.sort();
+        } else {
+          audit.status = 'not-matched';
+        }
+      }
+      if (audit.status === 'applied' || audit.status === 'not-matched') {
+        if (audit.expiringSoon) {
+          addFinding({
+            ruleId: 'W10-WAIVER-EXPIRING', category: 'waiver', line: audit.line, scope: 'waiver',
+            targetAlias: audit.targetAlias, testAlias: audit.testAlias,
+            objectAlias: 'waiver:' + audit.waiverId + ':' + audit.entryIndex,
+            title: '限时豁免即将到期（剩余 ' + audit.remainingHours + ' 小时）',
+            rawSeverity: 'warning', hardRule: false, waivable: false,
+            observed: { waiverId: audit.waiverId, ruleId: audit.ruleId, remainingHours: audit.remainingHours, endAt: audit.endAt },
+            threshold: { reminderHours: policy.waiver.reminderHours, endAt: audit.endAt },
+            facts: { waiverId: audit.waiverId, ruleId: audit.ruleId, remainingHours: audit.remainingHours, endAt: audit.endAt, status: audit.status },
+            evidenceRefs: [{ source: 'local-waiver', label: '限时豁免声明 ' + audit.waiverId, roundAlias: null, roundKey: null, alertId: null, suite: null, day: null }],
+            action: '在到期前完成修复并复核关闭，或按策略更新限时豁免；到期后豁免自动失效（原始事实不改变）',
+            reviewSuggestion: '到期提醒不延长豁免；豁免绝非修复，仍需当前通过证据'
+          });
+        }
+      } else if (audit.status === 'expired') {
+        addFinding({
+          ruleId: 'W10-WAIVER-EXPIRED', category: 'waiver', line: W10_PRIMARY_LINES.indexOf(audit.line) !== -1 ? audit.line : 'ALL', scope: 'waiver',
+          targetAlias: audit.targetAlias, testAlias: audit.testAlias,
+          objectAlias: 'waiver:' + audit.waiverId + ':' + audit.entryIndex,
+          title: '限时豁免已过期（不再生效，原始问题未修复）',
+          rawSeverity: 'warning', hardRule: false, waivable: false,
+          observed: { waiverId: audit.waiverId, ruleId: audit.ruleId, endAt: audit.endAt, remainingHours: audit.remainingHours },
+          threshold: { endAt: audit.endAt },
+          facts: { waiverId: audit.waiverId, ruleId: audit.ruleId, endAt: audit.endAt, reason: audit.reason },
+          evidenceRefs: [{ source: 'local-waiver', label: '限时豁免声明 ' + audit.waiverId, roundAlias: null, roundKey: null, alertId: null, suite: null, day: null }],
+          action: '重新修复问题或按策略重新申请限时豁免；过期豁免不算修复',
+          reviewSuggestion: '检查原问题是否仍存在并被阻断；不要将豁免到期当作修复'
+        });
+      } else if (audit.status === 'not-yet-valid') {
+        addFinding({
+          ruleId: 'W10-WAIVER-INACTIVE', category: 'waiver', line: W10_PRIMARY_LINES.indexOf(audit.line) !== -1 ? audit.line : 'ALL', scope: 'waiver',
+          targetAlias: audit.targetAlias, testAlias: audit.testAlias,
+          objectAlias: 'waiver:' + audit.waiverId + ':' + audit.entryIndex,
+          title: '限时豁免尚未生效',
+          rawSeverity: 'warning', hardRule: false, waivable: false,
+          observed: { waiverId: audit.waiverId, ruleId: audit.ruleId, startAt: audit.startAt, remainingHours: audit.remainingHours },
+          threshold: { startAt: audit.startAt },
+          facts: { waiverId: audit.waiverId, ruleId: audit.ruleId, startAt: audit.startAt },
+          evidenceRefs: [{ source: 'local-waiver', label: '限时豁免声明 ' + audit.waiverId, roundAlias: null, roundKey: null, alertId: null, suite: null, day: null }],
+          action: '在生效时间前先按正常流程处理；未生效豁免不抑制阻断',
+          reviewSuggestion: '确认有效期起止时间与评估时钟（UTC）'
+        });
+      } else if (audit.status === 'invalid' || audit.status === 'conflict') {
+        addFinding({
+          ruleId: 'W10-WAIVER-INVALID', category: 'waiver', line: W10_PRIMARY_LINES.indexOf(audit.line) !== -1 ? audit.line : 'ALL', scope: 'waiver',
+          targetAlias: audit.targetAlias, testAlias: audit.testAlias,
+          objectAlias: 'waiver:' + audit.waiverId + ':' + audit.entryIndex,
+          title: (audit.status === 'conflict' ? '限时豁免声明冲突（未生效）' : '限时豁免声明无效（未生效）'),
+          rawSeverity: 'warning', hardRule: false, waivable: false,
+          observed: { waiverId: audit.waiverId, ruleId: audit.ruleId, entryIndex: audit.entryIndex, codes: audit.codes.slice() },
+          threshold: null,
+          facts: { waiverId: audit.waiverId, ruleId: audit.ruleId, line: audit.line, scope: audit.scope, codes: audit.codes.slice(), status: audit.status },
+          evidenceRefs: [{ source: 'local-waiver', label: '无效豁免声明 ' + audit.waiverId, roundAlias: null, roundKey: null, alertId: null, suite: null, day: null }],
+          action: '修正豁免声明：仅可豁免策略预算或已确认性能回归；必须精确匹配规则/线/对象/范围/目标完整 SHA/有效期，不得重复冲突、通配或越权',
+          reviewSuggestion: '硬性项目检查、版本完整性、真实测试失败、关键缺证与时间完整性不可豁免；修正后重新评估'
+        });
+      }
+      var statusLabels = {
+        active: '生效中', applied: '已生效应用', 'not-matched': '有效但未匹配当前问题',
+        expired: '已过期', 'not-yet-valid': '尚未生效', invalid: '无效未生效', conflict: '冲突未生效'
+      };
+      audit.statusLabel = statusLabels[audit.status] || audit.status;
+    }
+
+    // 6) finalize severity/waiver counts, decision, scoring
+    findings.forEach(function (f) {
+      if (f.waived) {
+        f.severity = 'warning';
+        f.severityLabel = W10_SEVERITY_LABELS.warning;
+      } else {
+        f.severity = f.rawSeverity;
+        f.severityLabel = W10_SEVERITY_LABELS[f.rawSeverity];
+      }
+    });
+    // budget stats finalize waived counts
+    Object.keys(budgetStats).forEach(function (budgetId) {
+      var bs = budgetStats[budgetId];
+      findings.forEach(function (f) {
+        if (f.ruleId === budgetId && f.waived) bs.waived += 1;
+      });
+    });
+    // record waiver audit entries count applied etc
+    var waiverAudit = {
+      declarationCount: declCount,
+      activeCount: auditEntries.filter(function (a) { return a.status === 'active' || a.status === 'applied' || a.status === 'not-matched'; }).length,
+      appliedCount: auditEntries.filter(function (a) { return a.status === 'applied'; }).length,
+      expiredCount: auditEntries.filter(function (a) { return a.status === 'expired'; }).length,
+      invalidCount: auditEntries.filter(function (a) { return a.status === 'invalid' || a.status === 'conflict'; }).length,
+      conflictCount: auditEntries.filter(function (a) { return a.status === 'conflict'; }).length,
+      notMatchedCount: auditEntries.filter(function (a) { return a.status === 'not-matched'; }).length,
+      expiringSoonCount: auditEntries.filter(function (a) { return a.expiringSoon; }).length,
+      appliedFindingCount: appliedWaiverCount,
+      audit: auditEntries
+    };
+
+    // scoring
+    var decisionHasBlocker = findings.some(function (f) { return f.severity === 'blocker'; });
+    var decisionHasInsufficient = findings.some(function (f) { return f.severity === 'insufficient'; });
+    var warningFindings = findings.filter(function (f) { return f.severity === 'warning'; });
+    var decision = decisionHasBlocker ? 'blocked' : (decisionHasInsufficient ? 'insufficient' : (warningFindings.length > 0 ? 'warn' : 'pass'));
+    var decisionLabel = W10_DECISION_LABELS[decision];
+    var exitCode = W10_EXIT_CODES[decision];
+
+    var localPassedSuites = 0;
+    localLedger.suites.forEach(function (suite) { if (suite.evidenceValid) localPassedSuites += 1; });
+    var localIntegrityValid = localLedger.provided && localBaseValid && localLedger.suites.length === W08_SUITE_NAMES.length &&
+      localLedger.suites.every(function (s) { return s.declared && s.resultPresent && s.exitCode === 0 && s.evidenceValid; });
+    var budgetWeight = 20 / policy.budgets.length;
+    var scoreComponents = [];
+    W08_SUITE_NAMES.forEach(function (suiteName) {
+      var suiteEntry = null;
+      localLedger.suites.forEach(function (s) { if (s.name === suiteName) suiteEntry = s; });
+      var earned = suiteEntry && suiteEntry.evidenceValid ? 10 : 0;
+      scoreComponents.push({
+        component: 'local-' + suiteName, label: '本地检查组 ' + suiteName, maxPoints: 10, earnedPoints: earned,
+        status: earned === 10 ? 'passed' : (suiteEntry ? suiteEntry.status : 'missing'),
+        note: earned === 10 ? '真实目标干净提交且该组声明结果退出码为 0、脚本指纹存在，记 10 分' : '未获得该组证据分（缺失/失败/合成/过期/目标不符不得分）'
+      });
+    });
+    scoreComponents.push({
+      component: 'local-integrity', label: '本地检查完整性（目标/干净/无矛盾/四组齐全）', maxPoints: 15,
+      earnedPoints: localIntegrityValid ? 15 : 0,
+      status: localIntegrityValid ? 'passed' : (localLedger.provided ? 'incomplete' : 'missing'),
+      note: localIntegrityValid ? '目标匹配、干净一致、无矛盾、四组结果与脚本指纹齐全且新鲜，记 15 分' : '缺失/矛盾/脏树/目标不符/过期/合成均不得分，且硬阻断不靠其他得分抵消'
+    });
+    scoreComponents.push({
+      component: 'w09-target', label: 'W09 有效真实目标轮次与基线/覆盖/历史', maxPoints: 15,
+      earnedPoints: w09TargetValid ? 15 : 0,
+      status: w09TargetValid ? 'passed' : (w09 ? 'incomplete' : 'missing'),
+      note: w09TargetValid ? '存在有效真实目标初始轮次、固定基线版本兼容、历史可还原且主覆盖完整，记 15 分' : '复验/演示/回放/错 SHA/脏树/缺测/不兼容/历史不可还原/无有效目标初始轮次不得分'
+    });
+    scoreComponents.push({
+      component: 'w09-health', label: 'W09 目标活动告警健康（失败/变慢/覆盖/兼容性）', maxPoints: 10,
+      earnedPoints: w09Healthy ? 10 : 0,
+      status: w09Healthy ? 'passed' : (w09 ? 'attention' : 'missing'),
+      note: w09Healthy ? '无活动失败/变慢/覆盖/兼容性告警（已恢复历史不扣分但保留记录），记 10 分' : '存在活动失败/未确认或确认变慢/覆盖/兼容性告警或缺少有效 W09 证据时不得分'
+    });
+    policy.budgets.forEach(function (budget) {
+      var bs = budgetStats[budget.budgetId];
+      var passed = !bs.exceeded && bs.gaps === 0 && bs.checksPassed > 0;
+      scoreComponents.push({
+        component: 'budget-' + budget.budgetId,
+        label: '预算 ' + budget.budgetId + '（' + W10_BUDGET_METRICS[budget.metric].label + ' ≤ ' + budget.threshold + ' ' + budget.unit + '）',
+        maxPoints: w10RoundScore(budgetWeight),
+        earnedPoints: passed ? w10RoundScore(budgetWeight) : 0,
+        status: passed ? 'passed' : (bs.gaps > 0 ? 'gap' : (bs.exceeded ? 'exceeded' : 'missing')),
+        note: passed ? '同口径实际观测均有效且在阈值内，得分' : '缺失/单位或范围不兼容/超阈值/仅豁免均不得分，不补零、不靠其他项抵消'
+      });
+    });
+    var baseEarned = 0;
+    scoreComponents.forEach(function (c) { baseEarned += c.earnedPoints; });
+    baseEarned = w10RoundScore(baseEarned);
+    var warningPenalty = w10RoundScore(Math.min(100, warningFindings.length * 5));
+    var riskScore = decision === 'blocked' ? 0
+      : (decision === 'insufficient' ? Math.min(59, Math.round(baseEarned))
+        : Math.max(0, w10RoundScore(baseEarned - warningPenalty)));
+    if (decision === 'pass' && riskScore < 100) riskScore = Math.min(riskScore, 99);
+    var grade;
+    var gradeLabel;
+    if (decision === 'blocked') { grade = 'F'; gradeLabel = '阻断'; }
+    else if (decision === 'insufficient') { grade = 'D'; gradeLabel = '证据不足'; }
+    else if (decision === 'warn') { grade = riskScore >= 85 ? 'B' : 'C'; gradeLabel = '警告/需关注'; }
+    else { grade = 'A'; gradeLabel = '通过'; }
+    var scoreExplanation = '风险评分按可验证通过项计分：四组本地检查各10分+本地完整性15分+W09有效目标轮次/基线/覆盖/历史15分+W09活动健康10分+预算合规20分（按预算条数均分）。缺失/无效/口径不兼容/超阈值/仅豁免均不得分，不补零；硬阻断最终得分归零，不被其他得分抵消；证据不足上限59分；警告每条扣5分。V/T/D/W 已知缺口与 W09 小型套件不代表全项目通过。';
+    var scoring = {
+      riskScore: riskScore,
+      grade: grade,
+      gradeLabel: gradeLabel,
+      baseEarned: baseEarned,
+      warningPenalty: warningPenalty,
+      components: scoreComponents,
+      explanation: scoreExplanation
+    };
+
+    var blockerCount = findings.filter(function (f) { return f.severity === 'blocker'; }).length;
+    var insufficientCount = findings.filter(function (f) { return f.severity === 'insufficient'; }).length;
+    var waivedCount = findings.filter(function (f) { return f.waived; }).length;
+    var infoCount = findings.filter(function (f) { return f.severity === 'info'; }).length;
+    var counts = {
+      findingsTotal: findings.length,
+      blockers: blockerCount,
+      insufficient: insufficientCount,
+      warnings: warningFindings.length,
+      waived: waivedCount,
+      info: infoCount
+    };
+
+    // 7) Cross-report continuity (strict new-evidence / same-target-policy-object confirmation)
+    var previousContext = inputs.previousContext;
+    var previousProvided = !!previousContext;
+    var targetChanged = previousProvided && previousContext.targetCommit !== targetCommit;
+    var policyChanged = previousProvided && previousContext.policyFingerprint !== policy.policyFingerprint;
+    var findingByKey = Object.create(null);
+    findings.forEach(function (f) { findingByKey[f.findingKey] = f; });
+    var evidenceCheckKey = function (ruleId, line, scope, targetAlias, testAlias, objectAlias) {
+      return canonicalStringify({ ruleId: ruleId, line: line, scope: scope, targetAlias: targetAlias || null, testAlias: testAlias || null, objectAlias: objectAlias || null });
+    };
+    var passedCheckMap = Object.create(null);
+    evidenceChecks.forEach(function (c) {
+      if (c.status === 'passed') passedCheckMap[evidenceCheckKey(c.ruleId, c.line, c.scope, c.targetAlias, c.testAlias, c.objectAlias)] = c;
+    });
+    var previousSynthetic = previousProvided && previousContext.findings.concat(previousContext.chronicle).some(function (x) {
+      return x && (x.ruleId === 'LOCAL-SUMMARY-SYNTHETIC' || x.ruleId === 'W09-SYNTHETIC-DEMO');
+    });
+    var currentSynthetic = !!(localLedger.syntheticDemo === true || (w09 && w09.synthetic === true));
+    var previousEvaluatedMs = previousProvided ? Date.parse(previousContext.evaluatedAt) : null;
+    var criticalMissingRules = ['W10-METRIC-GAP', 'LOCAL-SUMMARY-MISSING', 'LOCAL-SUITE-MISSING', 'LOCAL-SUMMARY-SYNTHETIC', 'LOCAL-SUMMARY-STALE', 'EVIDENCE-FUTURE'];
+    var currentCriticalMissingFinding = findings.some(function (f) {
+      return f.category === 'target' || criticalMissingRules.indexOf(f.ruleId) !== -1;
+    });
+    var localVerificationComplete = localLedger.provided === true && localLedger.localEvidenceReady === true && localLedger.syntheticDemo !== true &&
+      localLedger.targetStatus === 'matched' && localLedger.stale !== true && localLedger.future !== true;
+    var w09VerificationComplete = !!w09 && w09.synthetic !== true && w09TargetValid === true && !!w09Ledger.freshnessAt &&
+      w09Ledger.freshnessStale !== true && w09Ledger.freshnessFuture !== true && validTargetInitialRuns.length > 0;
+    var currentVerificationComplete = !currentSynthetic && targetStatus === 'valid' &&
+      localVerificationComplete && w09VerificationComplete && !currentCriticalMissingFinding;
+    var currentVerificationReason = null;
+    if (currentSynthetic) currentVerificationReason = 'synthetic-evidence';
+    else if (targetStatus !== 'valid') currentVerificationReason = 'target-unverified';
+    else if (!localVerificationComplete) {
+      if (!localLedger.provided) currentVerificationReason = 'critical-missing';
+      else if (localLedger.syntheticDemo === true) currentVerificationReason = 'synthetic-evidence';
+      else if (localLedger.stale === true) currentVerificationReason = 'stale-evidence';
+      else if (localLedger.future === true) currentVerificationReason = 'future-evidence';
+      else currentVerificationReason = 'critical-missing';
+    } else if (!w09VerificationComplete) {
+      if (!w09) currentVerificationReason = 'critical-missing';
+      else if (w09.synthetic === true) currentVerificationReason = 'synthetic-evidence';
+      else if (w09Ledger.freshnessFuture === true) currentVerificationReason = 'future-evidence';
+      else if (w09Ledger.freshnessStale === true) currentVerificationReason = 'stale-evidence';
+      else currentVerificationReason = 'critical-missing';
+    } else if (currentCriticalMissingFinding) currentVerificationReason = 'critical-missing';
+    function w10CrossSourceForRule(ruleId, scope) {
+      if (/^LOCAL-/.test(ruleId) || (ruleId === 'EVIDENCE-FUTURE' && scope === 'project-local-summary')) return 'local';
+      if (/^W09-/.test(ruleId) || /^BUDGET-/.test(ruleId) || ruleId === 'W10-METRIC-GAP' || /^w09-/.test(scope)) return 'w09';
+      return 'other';
+    }
+    function w10SourceEvidenceTime(source) {
+      if (source === 'local') {
+        if (!localLedger.provided || !localLedger.localEvidenceReady || localLedger.syntheticDemo === true ||
+            localLedger.stale === true || localLedger.future === true || localLedger.targetStatus !== 'matched') return null;
+        var lms = Date.parse(localLedger.finishedAt);
+        return Number.isFinite(lms) ? lms : null;
+      }
+      if (source === 'w09') {
+        if (!w09 || w09.synthetic === true || w09TargetValid !== true || !w09Ledger.freshnessAt ||
+            w09Ledger.freshnessFuture === true || w09Ledger.freshnessStale === true) return null;
+        var wms = Date.parse(w09Ledger.freshnessAt);
+        return Number.isFinite(wms) ? wms : null;
+      }
+      return null;
+    }
+    function w10UntestedReason(reason) {
+      var map = {
+        'evidence-not-new': '当前通过/异常证据时间不晚于上次报告评估时刻（旧证据重放或相同证据），不确证修复、不判复发',
+        'stale-evidence': '当前证据已过期，不确证修复、不判复发',
+        'future-evidence': '当前证据为未来时间，不确证修复、不判复发',
+        'synthetic-evidence': '当前或上次报告含合成/演示证据，不确证修复、不判复发',
+        'critical-missing': '当前存在关键缺测/缺证或未通过的核心证据，不确证修复、不判复发',
+        'target-mismatch': '目标提交不一致或未验证，不沿用旧结论',
+        'target-unverified': '当前目标提交未有效验证，不确证修复、不判复发',
+        'context-mismatch': '历史记录的目标/策略上下文与当前不一致，不确证修复、不判复发',
+        'target-changed': '目标/版本已变化，不能沿用旧对象的修复结论',
+        'policy-changed': '策略已变化，不能宣称旧策略下问题已修复',
+        'evidence-missing': '当前缺少同一规则/对象的有效通过证据（缺测/换对象/未复验等），不视为修复'
+      };
+      return map[reason] || '当前缺少满足同目标/同策略/同对象且时间更新的有效复验证据，不确证修复、不判复发';
+    }
+    function w10CanConfirmFixed(ruleId, scope, matchedCheck, chronEntry) {
+      if (!previousProvided) return { ok: false, reason: 'evidence-missing' };
+      if (chronEntry && (chronEntry.targetCommit !== targetCommit || chronEntry.policyFingerprint !== policy.policyFingerprint)) return { ok: false, reason: 'context-mismatch' };
+      if (previousSynthetic || currentSynthetic) return { ok: false, reason: 'synthetic-evidence' };
+      if (targetChanged) return { ok: false, reason: 'target-changed' };
+      if (policyChanged) return { ok: false, reason: 'policy-changed' };
+      if (targetStatus !== 'valid' || previousContext.targetCommit !== targetCommit) return { ok: false, reason: 'target-mismatch' };
+      if (previousContext.policyFingerprint !== policy.policyFingerprint) return { ok: false, reason: 'policy-changed' };
+      if (!currentVerificationComplete) return { ok: false, reason: currentVerificationReason || 'critical-missing' };
+      if (!matchedCheck || matchedCheck.status !== 'passed') return { ok: false, reason: 'evidence-missing' };
+      var source = w10CrossSourceForRule(ruleId, scope);
+      if (source === 'other') return { ok: false, reason: 'evidence-missing' };
+      var evidenceTime = w10SourceEvidenceTime(source);
+      if (evidenceTime === null) {
+        if (source === 'local') return { ok: false, reason: localLedger.stale ? 'stale-evidence' : (localLedger.future ? 'future-evidence' : 'critical-missing') };
+        return { ok: false, reason: w09Ledger.freshnessStale ? 'stale-evidence' : (w09Ledger.freshnessFuture ? 'future-evidence' : 'critical-missing') };
+      }
+      if (evidenceTime > evalMs) return { ok: false, reason: 'future-evidence' };
+      if (!(evidenceTime > previousEvaluatedMs)) return { ok: false, reason: 'evidence-not-new' };
+      if (matchedCheck.observedAt) {
+        var observedMs = Date.parse(matchedCheck.observedAt);
+        if (!Number.isFinite(observedMs)) return { ok: false, reason: 'evidence-not-new' };
+        if (observedMs > evalMs) return { ok: false, reason: 'future-evidence' };
+        if (!(observedMs > previousEvaluatedMs)) return { ok: false, reason: 'evidence-not-new' };
+      }
+      return { ok: true, reason: null, source: source, evidenceTime: new Date(evidenceTime).toISOString() };
+    }
+    function w10CanRecur(ruleId, scope, chronEntry) {
+      if (!previousProvided) return { ok: false, reason: 'evidence-missing' };
+      if (chronEntry && (chronEntry.targetCommit !== targetCommit || chronEntry.policyFingerprint !== policy.policyFingerprint)) return { ok: false, reason: 'context-mismatch' };
+      if (previousSynthetic || currentSynthetic) return { ok: false, reason: 'synthetic-evidence' };
+      if (targetChanged) return { ok: false, reason: 'target-changed' };
+      if (policyChanged) return { ok: false, reason: 'policy-changed' };
+      if (targetStatus !== 'valid' || previousContext.targetCommit !== targetCommit) return { ok: false, reason: 'target-mismatch' };
+      if (previousContext.policyFingerprint !== policy.policyFingerprint) return { ok: false, reason: 'policy-changed' };
+      if (!currentVerificationComplete) return { ok: false, reason: currentVerificationReason || 'critical-missing' };
+      var source = w10CrossSourceForRule(ruleId, scope);
+      if (source === 'other') return { ok: false, reason: 'evidence-missing' };
+      var evidenceTime = w10SourceEvidenceTime(source);
+      if (evidenceTime === null) {
+        if (source === 'local') return { ok: false, reason: localLedger.stale ? 'stale-evidence' : (localLedger.future ? 'future-evidence' : 'critical-missing') };
+        return { ok: false, reason: w09Ledger.freshnessStale ? 'stale-evidence' : (w09Ledger.freshnessFuture ? 'future-evidence' : 'critical-missing') };
+      }
+      if (evidenceTime > evalMs) return { ok: false, reason: 'future-evidence' };
+      if (!(evidenceTime > previousEvaluatedMs)) return { ok: false, reason: 'evidence-not-new' };
+      return { ok: true, reason: null, source: source, evidenceTime: new Date(evidenceTime).toISOString() };
+    }
+    var chronicleMap = Object.create(null);
+    var crossItems = [];
+    if (previousProvided) {
+      var prevEntries = [];
+      var prevSeen = Object.create(null);
+      previousContext.chronicle.forEach(function (e) {
+        if (!e || typeof e !== 'object' || typeof e.findingKey !== 'string' || prevSeen[e.findingKey]) return;
+        prevSeen[e.findingKey] = true;
+        prevEntries.push(e);
+      });
+      previousContext.findings.forEach(function (f) {
+        if (!f || typeof f.findingKey !== 'string' || prevSeen[f.findingKey]) return;
+        prevSeen[f.findingKey] = true;
+        prevEntries.push({
+          findingKey: f.findingKey, findingId: f.findingId, ruleId: f.ruleId, line: f.line, scope: f.scope,
+          targetAlias: f.targetAlias, testAlias: f.testAlias, objectAlias: f.objectAlias, title: f.title,
+          status: f.waived ? 'waived' : 'present', firstSeenAt: previousContext.evaluatedAt,
+          lastSeenAt: previousContext.evaluatedAt, reportCount: 1,
+          targetCommit: previousContext.targetCommit, policyFingerprint: previousContext.policyFingerprint
+        });
+      });
+      prevEntries.sort(function (a, b) { return a.findingKey < b.findingKey ? -1 : (a.findingKey > b.findingKey ? 1 : 0); });
+      for (var peIdx = 0; peIdx < prevEntries.length; peIdx += 1) {
+        var prevEntry = prevEntries[peIdx];
+        var prevStatus = ['present', 'waived', 'confirmed-fixed', 'untested'].indexOf(prevEntry.status) !== -1 ? prevEntry.status : 'present';
+        var currentFinding = findingByKey[prevEntry.findingKey] || null;
+        var chronEntry = {
+          findingKey: prevEntry.findingKey,
+          findingId: prevEntry.findingId || w10FindingIdFromKey(prevEntry.findingKey),
+          ruleId: prevEntry.ruleId,
+          line: prevEntry.line,
+          scope: prevEntry.scope,
+          targetAlias: prevEntry.targetAlias === undefined ? null : prevEntry.targetAlias,
+          testAlias: prevEntry.testAlias === undefined ? null : prevEntry.testAlias,
+          objectAlias: prevEntry.objectAlias === undefined ? null : prevEntry.objectAlias,
+          title: prevEntry.title || prevEntry.ruleId,
+          status: prevStatus,
+          firstSeenAt: prevEntry.firstSeenAt || previousContext.evaluatedAt,
+          lastSeenAt: prevEntry.lastSeenAt || previousContext.evaluatedAt,
+          reportCount: prevEntry.reportCount || 1,
+          targetCommit: prevEntry.targetCommit || previousContext.targetCommit,
+          policyFingerprint: prevEntry.policyFingerprint || previousContext.policyFingerprint
+        };
+        if (currentFinding) {
+          var statusWhenPresent;
+          var reasonWhenPresent = null;
+          var noteWhenPresent;
+          if (prevStatus === 'confirmed-fixed') {
+            if (targetChanged) {
+              statusWhenPresent = 'new';
+              reasonWhenPresent = 'target-changed';
+              noteWhenPresent = '目标/版本已变化后再次出现（不沿用旧修复结论，不判同对象复发）';
+            } else if (policyChanged) {
+              statusWhenPresent = 'new';
+              reasonWhenPresent = 'policy-changed';
+              noteWhenPresent = '策略变化后再次出现（不沿用旧修复结论，不判同对象复发）';
+            } else {
+              var recurCheck = w10CanRecur(chronEntry.ruleId, chronEntry.scope, chronEntry);
+              if (recurCheck.ok) {
+                statusWhenPresent = 'recurrence';
+                noteWhenPresent = '此前已确证修复，同目标/同策略下出现时间更新的有效复验证据再次异常';
+              } else {
+                statusWhenPresent = 'untested';
+                reasonWhenPresent = recurCheck.reason;
+                noteWhenPresent = w10UntestedReason(recurCheck.reason);
+              }
+            }
+          } else {
+            statusWhenPresent = 'ongoing';
+            noteWhenPresent = currentFinding.waived
+              ? '上次报告已存在且当前仍存在（当前限时豁免仅降级、不改变事实，不算修复）'
+              : '上次报告已存在且当前仍存在（持续，不算修复）';
+          }
+          crossItems.push({
+            findingId: currentFinding.findingId, findingKey: currentFinding.findingKey,
+            ruleId: currentFinding.ruleId, line: currentFinding.line, scope: currentFinding.scope,
+            targetAlias: currentFinding.targetAlias, testAlias: currentFinding.testAlias,
+            objectAlias: currentFinding.objectAlias, title: currentFinding.title,
+            status: statusWhenPresent, reason: reasonWhenPresent,
+            evidenceRefs: w10Clone(currentFinding.evidenceRefs.slice(0, 3)),
+            note: noteWhenPresent
+          });
+          currentFinding.reviewStatus = statusWhenPresent;
+          if (statusWhenPresent === 'untested' && prevStatus === 'confirmed-fixed') {
+            // Preserve previous confirmed-fixed chronicle state; old/replayed evidence cannot fabricate recurrence.
+            chronicleMap[chronEntry.findingKey] = chronEntry;
+          } else {
+            chronEntry.findingId = currentFinding.findingId;
+            chronEntry.title = currentFinding.title;
+            chronEntry.status = currentFinding.waived ? 'waived' : 'present';
+            chronEntry.lastSeenAt = evaluatedAt;
+            chronEntry.reportCount = (chronEntry.reportCount || 0) + 1;
+            chronEntry.targetCommit = targetCommit;
+            chronEntry.policyFingerprint = policy.policyFingerprint;
+            chronicleMap[chronEntry.findingKey] = chronEntry;
+          }
+        } else {
+          var absentStatus;
+          var absentReason = null;
+          var absentRefs = [];
+          if (prevStatus === 'confirmed-fixed') {
+            chronicleMap[chronEntry.findingKey] = chronEntry;
+            continue;
+          }
+          if (targetChanged) {
+            absentStatus = 'untested';
+            absentReason = 'target-changed';
+          } else if (policyChanged) {
+            absentStatus = 'untested';
+            absentReason = 'policy-changed';
+          } else {
+            if (previousSynthetic || currentSynthetic) {
+              absentStatus = 'untested';
+              absentReason = 'synthetic-evidence';
+            } else if (!currentVerificationComplete) {
+              absentStatus = 'untested';
+              absentReason = currentVerificationReason || 'critical-missing';
+            } else {
+              var matchedCheck = passedCheckMap[evidenceCheckKey(chronEntry.ruleId, chronEntry.line, chronEntry.scope, chronEntry.targetAlias, chronEntry.testAlias, chronEntry.objectAlias)];
+              if (!matchedCheck) {
+                absentStatus = 'untested';
+                absentReason = 'evidence-missing';
+              } else {
+                var confirmCheck = w10CanConfirmFixed(chronEntry.ruleId, chronEntry.scope, matchedCheck, chronEntry);
+                if (confirmCheck.ok) {
+                  absentStatus = 'confirmed-fixed';
+                  absentRefs = w10Clone(matchedCheck.evidenceRefs.slice(0, 3));
+                } else {
+                  absentStatus = 'untested';
+                  absentReason = confirmCheck.reason;
+                }
+              }
+            }
+          }
+          var absentNote = absentStatus === 'confirmed-fixed'
+            ? ('同一目标/同策略/同对象下由时间更新的有效复验证据确证修复（证据时间 ' + (w10SourceEvidenceTime(w10CrossSourceForRule(chronEntry.ruleId, chronEntry.scope)) !== null ? new Date(w10SourceEvidenceTime(w10CrossSourceForRule(chronEntry.ruleId, chronEntry.scope))).toISOString() : '—') + '；豁免/缺测/旧证据重放/换对象不计）')
+            : w10UntestedReason(absentReason);
+          crossItems.push({
+            findingId: chronEntry.findingId, findingKey: chronEntry.findingKey,
+            ruleId: chronEntry.ruleId, line: chronEntry.line, scope: chronEntry.scope,
+            targetAlias: chronEntry.targetAlias, testAlias: chronEntry.testAlias,
+            objectAlias: chronEntry.objectAlias, title: chronEntry.title,
+            status: absentStatus, reason: absentReason, evidenceRefs: absentRefs,
+            note: absentNote
+          });
+          chronEntry.status = absentStatus === 'confirmed-fixed' ? 'confirmed-fixed' : 'untested';
+          chronEntry.lastSeenAt = prevEntry.lastSeenAt || previousContext.evaluatedAt;
+          if (absentStatus === 'confirmed-fixed') {
+            chronEntry.lastSeenAt = evaluatedAt;
+            chronEntry.targetCommit = targetCommit;
+            chronEntry.policyFingerprint = policy.policyFingerprint;
+          }
+          chronicleMap[chronEntry.findingKey] = chronEntry;
+        }
+      }
+    }
+    findings.forEach(function (f) {
+      if (chronicleMap[f.findingKey]) return;
+      if (previousProvided && f.reviewStatus === null) {
+        crossItems.push({
+          findingId: f.findingId, findingKey: f.findingKey, ruleId: f.ruleId, line: f.line, scope: f.scope,
+          targetAlias: f.targetAlias, testAlias: f.testAlias, objectAlias: f.objectAlias, title: f.title,
+          status: 'new', reason: null, evidenceRefs: w10Clone(f.evidenceRefs.slice(0, 3)),
+          note: '上次报告未出现的新增问题'
+        });
+        f.reviewStatus = 'new';
+      }
+      chronicleMap[f.findingKey] = {
+        findingKey: f.findingKey, findingId: f.findingId, ruleId: f.ruleId, line: f.line, scope: f.scope,
+        targetAlias: f.targetAlias, testAlias: f.testAlias, objectAlias: f.objectAlias, title: f.title,
+        status: f.waived ? 'waived' : 'present', firstSeenAt: evaluatedAt, lastSeenAt: evaluatedAt, reportCount: 1,
+        targetCommit: targetCommit, policyFingerprint: policy.policyFingerprint
+      };
+    });
+    var chronicle = Object.keys(chronicleMap).map(function (key) { return chronicleMap[key]; });
+    chronicle.sort(function (a, b) { return a.findingKey < b.findingKey ? -1 : (a.findingKey > b.findingKey ? 1 : 0); });
+    if (chronicle.length > 160) chronicle = chronicle.slice(chronicle.length - 160);
+    crossItems.sort(function (a, b) {
+      var order = ['new', 'ongoing', 'recurrence', 'confirmed-fixed', 'untested'];
+      var sa = order.indexOf(a.status); var sb = order.indexOf(b.status);
+      if (sa !== sb) return sa - sb;
+      return a.findingId < b.findingId ? -1 : (a.findingId > b.findingId ? 1 : 0);
+    });
+    var crossSummary = { new: 0, ongoing: 0, confirmedFixed: 0, recurrence: 0, untested: 0 };
+    crossItems.forEach(function (item) {
+      if (item.status === 'new') crossSummary.new += 1;
+      else if (item.status === 'ongoing') crossSummary.ongoing += 1;
+      else if (item.status === 'confirmed-fixed') crossSummary.confirmedFixed += 1;
+      else if (item.status === 'recurrence') crossSummary.recurrence += 1;
+      else if (item.status === 'untested') crossSummary.untested += 1;
+    });
+    var crossReportReview = {
+      available: previousProvided,
+      previousReportFingerprint: previousProvided ? previousContext.reportFingerprint : null,
+      previousEvaluatedAt: previousProvided ? previousContext.evaluatedAt : null,
+      previousTargetCommit: previousProvided ? previousContext.targetCommit : null,
+      previousPolicyId: previousProvided ? previousContext.policyId : null,
+      previousPolicyFingerprint: previousProvided ? previousContext.policyFingerprint : null,
+      targetChanged: targetChanged,
+      policyChanged: policyChanged,
+      summary: crossSummary,
+      items: crossItems,
+      chronicle: chronicle,
+      note: previousProvided
+        ? '接续上次报告复核：必须同目标/同策略/同对象且来自时间更新（晚于上次报告评估时刻）的新鲜有效复验证据才可确证修复或复发；旧证据重放/时间更早或相同、过期、未来、错目标、关键缺测、合成/演示报告、换对象或仅豁免（豁免不改变事实）均判未复验/未确认，不伪造修复或复发。'
+        : '未导入上次 W10 报告：仅建立本次问题基线，后续导入本报告作为上次报告可区分新增/持续/确证修复/复发/未复验。'
+    };
+
+    // final sorting & labels
+    findings = w10SortFindings(findings);
+    evidenceChecks = w10SortEvidenceChecks(evidenceChecks);
+
+    // ledger budgets/waivers final summaries
+    var budgetLedger = policy.budgets.map(function (budget) {
+      var bs = budgetStats[budget.budgetId];
+      var passed = !bs.exceeded && bs.gaps === 0 && bs.checksPassed > 0;
+      return {
+        budgetId: budget.budgetId, metric: budget.metric, unit: budget.unit, scope: budget.scope,
+        line: budget.line, threshold: budget.threshold, severity: budget.severity,
+        status: passed ? 'passed' : (bs.gaps > 0 ? 'gap' : (bs.exceeded ? 'exceeded' : 'missing')),
+        observations: bs.observations, checksPassed: bs.checksPassed,
+        exceeded: bs.exceeded, gaps: bs.gaps, waived: bs.waived, findingIds: bs.findingIds.slice()
+      };
+    });
+    var budgetSummary = {
+      policyBudgetCount: policy.budgets.length,
+      passedCount: budgetLedger.filter(function (b) { return b.status === 'passed'; }).length,
+      exceededCount: budgetLedger.filter(function (b) { return b.status === 'exceeded'; }).length,
+      gapCount: budgetLedger.filter(function (b) { return b.status === 'gap'; }).length,
+      missingCount: budgetLedger.filter(function (b) { return b.status === 'missing'; }).length,
+      waivedFindingCount: budgetLedger.reduce(function (acc, b) { return acc + b.waived; }, 0),
+      testObservationCount: w09Ledger.metrics.testObservationCount,
+      resourceObservationCount: w09Ledger.metrics.resourceObservationCount,
+      entries: budgetLedger
+    };
+
+    // known gaps explicit
+    var knownGapMap = Object.create(null);
+    w09Ledger.knownGaps.forEach(function (g) {
+      if (!g || typeof g.line !== 'string') return;
+      knownGapMap[g.line] = { count: typeof g.count === 'number' ? g.count : 0 };
+    });
+    var knownGaps = W10_KNOWN_GAP_LINES.map(function (line) {
+      var found = knownGapMap[line];
+      return {
+        line: line,
+        lineLabel: W10_LINE_LABELS[line],
+        label: W10_KNOWN_GAP_LABELS[line],
+        count: found ? found.count : 0,
+        presentInEvidence: !!found,
+        note: found ? '既有已知缺口（W09 已明确，非失败/非告警），不冒充已覆盖、不计通过分' : '既有已知缺口（本次证据未列，仍明确为未覆盖/未接入边界，不冒充已覆盖）'
+      };
+    });
+
+    // risk summary by line
+    var projectWideFindings = findings.filter(function (f) { return f.line === 'ALL'; });
+    var lineRisk = W10_LINE_ORDER.map(function (line) {
+      if (W10_KNOWN_GAP_LINES.indexOf(line) !== -1) {
+        var kg = knownGaps.filter(function (g) { return g.line === line; })[0];
+        return {
+          line: line, lineLabel: W10_LINE_LABELS[line], status: 'known-gap', statusLabel: '已知缺口（非失败，不冒充通过）',
+          blockers: 0, insufficient: 0, warnings: 0, waived: 0, findingIds: [],
+          note: kg ? kg.note : W10_KNOWN_GAP_LABELS[line]
+        };
+      }
+      var lineFindings = findings.filter(function (f) { return f.line === line; });
+      var lb = lineFindings.filter(function (f) { return f.severity === 'blocker'; }).length;
+      var li = lineFindings.filter(function (f) { return f.severity === 'insufficient'; }).length;
+      var lw = lineFindings.filter(function (f) { return f.severity === 'warning'; }).length;
+      var lwa = lineFindings.filter(function (f) { return f.waived; }).length;
+      var state;
+      var stateLabel;
+      if (lb > 0) { state = 'blocked'; stateLabel = '阻断'; }
+      else if (li > 0) { state = 'insufficient'; stateLabel = '证据不足'; }
+      else if (lw > 0) { state = 'warning'; stateLabel = '警告'; }
+      else if (w09TargetValid) { state = 'ok'; stateLabel = '未发现该线问题'; }
+      else { state = 'insufficient'; stateLabel = '无有效目标巡检证据/待补证'; }
+      return {
+        line: line, lineLabel: W10_LINE_LABELS[line], status: state, statusLabel: stateLabel,
+        blockers: lb, insufficient: li, warnings: lw, waived: lwa,
+        findingIds: lineFindings.map(function (f) { return f.findingId; }),
+        note: 'W09 小型白名单套件仅代表该线小范围检查，不代表整线或全项目通过'
+      };
+    });
+    var localSuiteRisk = localLedger.suites.map(function (s) {
+      return { name: s.name, status: s.status, statusLabel: s.statusLabel, evidenceValid: s.evidenceValid };
+    });
+    var riskSummary = {
+      decision: decision,
+      decisionLabel: decisionLabel,
+      exitCode: exitCode,
+      riskScore: riskScore,
+      grade: grade,
+      gradeLabel: gradeLabel,
+      counts: counts,
+      byLine: lineRisk,
+      localSuites: localSuiteRisk,
+      projectWide: {
+        findingCount: projectWideFindings.length,
+        blockers: projectWideFindings.filter(function (f) { return f.severity === 'blocker'; }).length,
+        insufficient: projectWideFindings.filter(function (f) { return f.severity === 'insufficient'; }).length,
+        warnings: projectWideFindings.filter(function (f) { return f.severity === 'warning'; }).length,
+        waived: projectWideFindings.filter(function (f) { return f.waived; }).length,
+        findingIds: projectWideFindings.map(function (f) { return f.findingId; })
+      },
+      knownGaps: knownGaps,
+      explanation: scoreExplanation + ' 跨线风险按 A/R/H/iOS 活动发现与 V/T/D/W 已知缺口单列；项目级硬阻断/缺失不能被单线通过或豁免抵消。'
+    };
+
+    // policy metadata & ledger assembly
+    var evidenceLedger = {
+      localSummary: localLedger,
+      w09: w09Ledger,
+      budgets: budgetSummary,
+      waivers: waiverAudit,
+      crossReport: {
+        available: crossReportReview.available,
+        previousReportFingerprint: crossReportReview.previousReportFingerprint,
+        previousEvaluatedAt: crossReportReview.previousEvaluatedAt,
+        targetChanged: crossReportReview.targetChanged,
+        policyChanged: crossReportReview.policyChanged,
+        summary: crossReportReview.summary
+      }
+    };
+
+    var report = {
+      reportType: W10_REPORT_FORMAT,
+      formatVersion: W10_REPORT_VERSION,
+      deterministic: true,
+      rulesVersion: W10_RULES_VERSION,
+      evaluatedAt: evaluatedAt,
+      mode: mode,
+      modeLabel: W10_MODE_LABELS[mode],
+      decision: decision,
+      decisionLabel: decisionLabel,
+      exitCode: exitCode,
+      localAdviceOnly: true,
+      mergeAuthority: 'not-granted',
+      precheckOnly: mode === 'precheck',
+      notice: W10_NOTICE,
+      targetCommit: targetCommit,
+      targetStatus: targetStatus,
+      policy: w10Clone(policy),
+      scoring: scoring,
+      riskSummary: riskSummary,
+      findings: findings,
+      evidenceChecks: evidenceChecks,
+      waiverAudit: waiverAudit,
+      crossReportReview: crossReportReview,
+      evidenceLedger: evidenceLedger,
+      knownGaps: knownGaps,
+      policyBoundaries: W10_POLICY_BOUNDARIES.slice(),
+      limitations: W10_LIMITATIONS.slice(),
+      inputs: inputs
+    };
+    report.reportFingerprint = w08Sha256(canonicalStringify(report));
+    return { ok: true, report: report };
+  }
+
+  function w10EvaluateFromRawInputs(raw) {
+    var normalized = w10NormalizeRawInputs(raw);
+    if (!normalized.ok) return normalized;
+    return w10EvaluateNormalizedInputs(normalized.inputs);
+  }
+
+
+  var W10_REPORT_KEYS = Object.freeze([
+    'reportType', 'formatVersion', 'deterministic', 'rulesVersion', 'evaluatedAt', 'mode', 'modeLabel',
+    'decision', 'decisionLabel', 'exitCode', 'localAdviceOnly', 'mergeAuthority', 'precheckOnly', 'notice',
+    'targetCommit', 'targetStatus', 'policy', 'scoring', 'riskSummary', 'findings', 'evidenceChecks',
+    'waiverAudit', 'crossReportReview', 'evidenceLedger', 'knownGaps', 'policyBoundaries', 'limitations',
+    'inputs', 'reportFingerprint'
+  ]);
+
+  function w10ValidateGateReport(raw) {
+    if (typeof raw === 'string') {
+      if (utf8ByteLength(raw) > W10_MAX_REPORT_BYTES) return w10Fail('W10 门禁报告超过 4 MiB 上限');
+      var parsed;
+      try { parsed = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw); } catch (error) {
+        return w10Fail('W10 门禁报告不是有效 JSON');
+      }
+      raw = parsed;
+    }
+    if (!w10IsPlainObjectValue(raw) || !w08SameKeys(raw, W10_REPORT_KEYS)) return w10Fail('W10 门禁报告字段无效');
+    if (raw.reportType !== W10_REPORT_FORMAT || raw.formatVersion !== W10_REPORT_VERSION) return w10Fail('W10 门禁报告格式或版本不受支持');
+    if (raw.deterministic !== true || raw.rulesVersion !== W10_RULES_VERSION) return w10Fail('W10 门禁报告确定性或规则版本无效');
+    if (!w08IsIsoTimestamp(raw.evaluatedAt)) return w10Fail('W10 门禁报告评估时刻无效');
+    if (raw.mode !== 'precheck' && raw.mode !== 'merge') return w10Fail('W10 门禁报告模式无效');
+    if (['pass', 'warn', 'blocked', 'insufficient'].indexOf(raw.decision) === -1) return w10Fail('W10 门禁报告决策无效');
+    if (typeof raw.exitCode !== 'number' || raw.exitCode !== W10_EXIT_CODES[raw.decision]) return w10Fail('W10 门禁报告退出码与决策不一致');
+    if (raw.localAdviceOnly !== true || raw.mergeAuthority !== 'not-granted') return w10Fail('W10 门禁报告授权声明无效');
+    if (typeof raw.precheckOnly !== 'boolean' || raw.precheckOnly !== (raw.mode === 'precheck')) return w10Fail('W10 门禁报告预检标记不一致');
+    if (typeof raw.reportFingerprint !== 'string' || !w08IsHash64(raw.reportFingerprint)) return w10Fail('W10 门禁报告指纹无效');
+    var inputsChecked = w10ValidateNormalizedInputs(raw.inputs);
+    if (!inputsChecked.ok) return inputsChecked;
+    var rebuilt = w10EvaluateNormalizedInputs(raw.inputs);
+    if (!rebuilt.ok) return rebuilt;
+    if (canonicalStringify(rebuilt.report) !== canonicalStringify(raw)) return w10Fail('W10 门禁报告与内嵌归一化输入不一致（回读校验失败）');
+    return { ok: true, report: raw, inputs: raw.inputs };
+  }
+
+  function parseW10GateReportText(text) {
+    if (typeof text !== 'string') return w10Fail('W10 门禁报告无法读取为文本');
+    if (utf8ByteLength(text) > W10_MAX_REPORT_BYTES) return w10Fail('W10 门禁报告超过 4 MiB 上限');
+    var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    var raw;
+    try { raw = JSON.parse(source); } catch (error) { return w10Fail('W10 门禁报告不是有效 JSON'); }
+    return w10ValidateGateReport(raw);
+  }
+
+  function w10SerializeGateReportJson(report) {
+    var checked = w10ValidateGateReport(report);
+    if (!checked.ok) return null;
+    var text = JSON.stringify(checked.report, null, 2) + '\n';
+    if (utf8ByteLength(text) > W10_MAX_REPORT_BYTES) return null;
+    return text;
+  }
+
+  function w10GateReportFileNames() {
+    return { json: 'w10-gate-report.redacted.json', markdown: 'w10-gate-report.redacted.md' };
+  }
+
+  function w10MdCell(value) {
+    return String(value === null || value === undefined ? '—' : value).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  }
+
+  function w10FormatObserved(observed) {
+    if (!observed) return '—';
+    if (w10IsFiniteNumber(observed.value) && observed.metric) {
+      return observed.value + ' ' + (observed.unit || '') + '（范围 ' + (observed.scope || '—') + '）';
+    }
+    if (observed.alertStatus) return '告警状态 ' + observed.alertStatus + (observed.durationMs !== null && observed.durationMs !== undefined ? '，耗时 ' + observed.durationMs + ' ms' : '');
+    if (observed.suite) return 'suite=' + observed.suite + (observed.exitCode !== null && observed.exitCode !== undefined ? '，exit=' + observed.exitCode : '');
+    if (observed.targetStatus) return 'targetStatus=' + observed.targetStatus;
+    return JSON.stringify(observed);
+  }
+
+  function w10FormatThreshold(threshold) {
+    if (!threshold) return '—';
+    if (threshold.operator && threshold.value !== undefined) return threshold.operator + ' ' + threshold.value + ' ' + (threshold.unit || '');
+    if (threshold.kind === 'w09-slowdown') return '相对 +' + threshold.relativePct + '% 且绝对 +' + threshold.absoluteMs + ' ms（基线中位数 ' + threshold.baselineMedianMs + ' ms）';
+    if (threshold.requiredExitCode !== undefined) return '退出码=' + threshold.requiredExitCode;
+    return JSON.stringify(threshold);
+  }
+
+  function w10RenderGateReportMarkdown(report) {
+    var checked = w10ValidateGateReport(report);
+    if (!checked.ok) return null;
+    var r = checked.report;
+    var lines = [];
+    lines.push('# U-AETHERIA W10 工程质量门禁与自动化决策报告');
+    lines.push('');
+    lines.push('- 报告格式：`' + W10_REPORT_FORMAT + '` / 版本 `' + W10_REPORT_VERSION + '` / 规则 `' + r.rulesVersion + '`（确定性离线生成）');
+    lines.push('- 评估时刻（UTC）：`' + r.evaluatedAt + '`；模式：' + r.modeLabel);
+    lines.push('- 目标提交：`' + (r.targetCommit || '未提供/无效') + '`（状态 `' + r.targetStatus + '`）');
+    lines.push('- 策略：`' + r.policy.policyId + '` / 指纹 `' + r.policy.policyFingerprint + '`；时效：本地摘要≤' + r.policy.freshness.maxLocalSummaryAgeHours + 'h、W09≤' + r.policy.freshness.maxW09AgeHours + 'h、未来偏移≤' + r.policy.freshness.maxFutureSkewSeconds + 's；豁免上限 ' + r.policy.waiver.maxDurationDays + ' 天、到期提醒 ' + r.policy.waiver.reminderHours + 'h');
+    lines.push('- 决策：**' + r.decisionLabel + '**（`' + r.decision + '`，本地建议退出码 `' + r.exitCode + '`）');
+    lines.push('- 授权声明：`localAdviceOnly=true`，`mergeAuthority=not-granted`，本报告绝不授予合并/发布/审批权限。');
+    lines.push('- 声明：' + r.notice);
+    if (r.precheckOnly) lines.push('- 预检提示：当前为提交前预检模式（仅开发参考）；合并前请使用 merge 模式重新评估。');
+    lines.push('');
+    lines.push('## 评分与风险摘要');
+    lines.push('');
+    lines.push('- 风险评分：' + r.scoring.riskScore + ' / 100；等级：' + r.scoring.grade + '（' + r.scoring.gradeLabel + '）');
+    lines.push('- 基础得分：' + r.scoring.baseEarned + '；警告扣分：' + r.scoring.warningPenalty + '（每条有效警告扣 5 分，上限 100）');
+    lines.push('- 评分说明：' + r.scoring.explanation);
+    lines.push('- 问题计数：' + '阻断 ' + r.riskSummary.counts.blockers + '，证据不足 ' + r.riskSummary.counts.insufficient + '，警告 ' + r.riskSummary.counts.warnings + '，已豁免 ' + r.riskSummary.counts.waived + '，信息 ' + r.riskSummary.counts.info);
+    lines.push('- 评分构成：');
+    r.scoring.components.forEach(function (c) {
+      lines.push('  - ' + c.component + '（' + c.label + '）：' + c.earnedPoints + '/' + c.maxPoints + ' [' + c.status + '] — ' + c.note);
+    });
+    lines.push('- 跨线风险：');
+    r.riskSummary.byLine.forEach(function (l) {
+      lines.push('  - ' + l.line + '：' + l.statusLabel + '（阻断 ' + l.blockers + ' / 证据不足 ' + l.insufficient + ' / 警告 ' + l.warnings + ' / 豁免 ' + l.waived + '）— ' + l.note);
+    });
+    lines.push('- 项目级/跨线发现：' + r.riskSummary.projectWide.findingCount + '（阻断 ' + r.riskSummary.projectWide.blockers + ' / 证据不足 ' + r.riskSummary.projectWide.insufficient + ' / 警告 ' + r.riskSummary.projectWide.warnings + ' / 豁免 ' + r.riskSummary.projectWide.waived + '）');
+    lines.push('- V/T/D/W 已知缺口：' + r.knownGaps.map(function (g) { return g.line + '（' + g.label + '，证据计数 ' + g.count + '）'; }).join('；'));
+    lines.push('');
+    lines.push('## 本地项目检查（四组：contracts / synthetic / art-preview / native-workshop）');
+    lines.push('');
+    var l = r.evidenceLedger.localSummary;
+    if (!l.provided) {
+      lines.push('- 未提供本地检查摘要：证据不足（硬阻断规则，不可豁免）。');
+    } else {
+      lines.push('- 来源摘要指纹（哈希声明）：`' + r.inputs.localSummary.sourceHash + '`；声明完整度仅来自 summary.json，未核验实际日志/签名/真实运行。');
+      lines.push('- 目标核对：`' + (r.inputs.localSummary.checkout.head || '') + '`（状态 ' + l.targetStatus + '）；checkout 一致=' + (l.checkoutConsistent ? '是' : '否') + '，dirty=' + (l.dirty ? '是' : '否') + '，clean_commit=' + (l.cleanCommitConsistent && l.cleanCommitComputed && l.cleanCommitDeclared ? '有效' : '无效') + '。');
+      lines.push('- 时间窗口（UTC）：`' + l.startedAt + '` → `' + l.finishedAt + '`，时长 ' + (l.durationMs === null ? '—' : l.durationMs + ' ms') + '，距评估时刻 ' + (l.ageHours === null ? '—' : l.ageHours + ' h') + '；过期=' + (l.stale ? '是' : '否') + '，未来=' + (l.future ? '是' : '否') + '；合成演示=' + (l.syntheticDemo ? '是' : '否') + '。');
+      lines.push('- 声明矛盾：' + (l.contradictions.length ? l.contradictions.join('、') : '无'));
+      l.suites.forEach(function (s) {
+        lines.push('  - ' + s.name + '：' + s.statusLabel + '（声明=' + (s.declared ? '是' : '否') + '，结果=' + (s.resultPresent ? '是' : '否') + '，exit=' + (s.exitCode === null ? '—' : s.exitCode) + '，脚本指纹=' + (s.scriptFingerprintShort || '缺失') + '，证据有效=' + (s.evidenceValid ? '是' : '否') + '）');
+      });
+    }
+    lines.push('');
+    lines.push('## W09 巡检证据（所选 UTC 日末快照，非未来内嵌状态）');
+    lines.push('');
+    var w = r.evidenceLedger.w09;
+    if (!w.provided) {
+      lines.push('- 未提供 W09 状态或按日日报：证据不足（硬规则，不可豁免）；W09 小套件即使通过也不能替代四组项目检查。');
+    } else {
+      lines.push('- 输入类型：`' + w.inputKind + '`；所选 UTC 日：`' + w.day + '`；日末切片截止（仅切日）：`' + w.asOfCutoff + '`；生成：`' + w.generatedAt + '`；来源：' + w.sourceLabel + '；合成演示=' + (w.synthetic ? '是' : '否') + '。');
+      lines.push('- 新鲜度（按最新有效目标主巡检实际执行时间）：`' + (w.freshnessAt || '不可用') + '`；年龄 ' + (w.freshnessAgeHours === null ? '—' : w.freshnessAgeHours + ' h') + '；过期=' + (w.freshnessStale ? '是' : '否') + '，未来=' + (w.freshnessFuture ? '是' : '否') + '，口径 `' + w.freshnessBasis + '`（不使用日末 cutoff 年龄，基线/历史参照/复验/回放/错版本/未来不刷新新鲜度）。');
+      lines.push('- 目标初始轮次：' + w.targetInitialRuns.length + ' 个，有效完整通过 ' + w.validTargetInitialRuns.length + ' 个；复验轮次 ' + w.retestRuns.length + ' 个（复验不替代初始轮次）；固定基线/历史参照轮次 ' + w.referenceRuns.length + ' 个（仅参考，不计入当前缺证/预算/时效/目标通过）；无效/不计入轮次 ' + w.invalidRuns.length + ' 个。');
+      if (w.referenceRuns.length) lines.push('  - 合法参考轮次：' + w.referenceRuns.map(function (x) { return (x.roundAlias || x.roundKey.slice(0, 12)) + '(' + x.reason + ',' + x.versionLabel + ')'; }).join('；'));
+      if (w.targetInitialRuns.length) lines.push('  - 目标初始轮次：' + w.targetInitialRuns.map(function (x) { return (x.roundAlias || x.roundKey.slice(0, 12)) + '(' + x.kind + ',' + x.versionLabel + ',quality=' + x.quality + ')'; }).join('；'));
+      if (w.validTargetInitialRuns.length) lines.push('  - 有效完整目标初始轮次：' + w.validTargetInitialRuns.map(function (x) { return (x.roundAlias || x.roundKey.slice(0, 12)); }).join('、'));
+      if (w.retestRuns.length) lines.push('  - 复验轮次：' + w.retestRuns.map(function (x) { return (x.roundAlias || x.roundKey.slice(0, 12)) + '(' + x.kind + ',' + x.versionLabel + ')'; }).join('；'));
+      if (w.retests.length) lines.push('  - 复验记录：' + w.retests.map(function (rt) { return (rt.alertId + ' / ' + (rt.testAlias || rt.targetAlias || rt.line) + ' / ' + rt.outcome + ' / ' + (rt.at || '')); }).join('；'));
+      if (w.invalidRuns.length) lines.push('  - 无效/不计入轮次：' + w.invalidRuns.map(function (x) { return (x.roundAlias || x.roundKey.slice(0, 12)) + '[' + (x.reasonCodes || []).join(',') + ']'; }).join('；'));
+      lines.push('- 基线：' + (w.baseline ? (w.baseline.statusLabel + '，样本 ' + w.baseline.sampleRuns + '/' + w.baseline.requiredRuns + '，版本 ' + (w.baseline.versionLabel || '—') + '，版本匹配=' + w.baselineVersionMatch) : '缺失'));
+      if (w.comparison) {
+        lines.push('- 比较提交/跨提交：crossCommit=' + (w.comparison.crossCommit ? '是' : '否') + '；固定基线=' + (w.comparison.baseline && w.comparison.baseline.gitCommit ? w.comparison.baseline.gitCommit : '—') + '；当前轮次提交=' + ((w.comparison.runs || []).map(function (x) { return x.gitCommit || '—'; }).join('、') || '—'));
+      }
+      lines.push('- 历史可还原：' + (w.historyRestorable ? '是' : '否') + '（问题：' + (w.historyRestoreIssues.length ? w.historyRestoreIssues.join('、') : '无') + '；不可还原告警 ' + w.unrestorableAlertCount + '）');
+      lines.push('- 数据缺口：' + (w.gapCodes.length ? w.gapCodes.join('、') : '无'));
+      lines.push('- 告警处理：总数 ' + w.alertCounts.total + '（活动 ' + w.alertCounts.active + ' / 已恢复 ' + w.alertCounts.recovered + '）；失败 ' + w.alertCounts.failure + '，变慢 ' + w.alertCounts.slowdown + '，覆盖缺失 ' + w.alertCounts.coverage_missing + '，兼容性 ' + w.alertCounts.compatibility);
+      w.alertLedger.forEach(function (a) {
+        lines.push('  - ' + a.alertId + ' · ' + a.type + ' · ' + a.line + ' · ' + (a.testAlias || a.targetAlias || '—') + ' · 状态 ' + a.status + ' → 处理 `' + a.handling + '`（快照可还原=' + (a.asOfRestorable ? '是' : '否') + '）');
+      });
+      lines.push('- 指标观测：有效目标初始轮次 ' + w.metrics.validTargetInitialRunCount + '；测试耗时观测 ' + w.metrics.testObservationCount + '；资源观测 ' + w.metrics.resourceObservationCount + '。');
+      lines.push('- W09 已知缺口（V/T/D/W 非失败、不计通过分）：' + (w.knownGaps.length ? w.knownGaps.map(function (g) { return g.line + ' x' + g.count; }).join('、') : '本次摘要未列（仍明确为边界）'));
+    }
+    lines.push('');
+    lines.push('## 性能/资源预算');
+    lines.push('');
+    lines.push('- 支持指标：测试耗时 `ms`（per-test，来自 W09 目标初始轮次测试 durationMs）；平均 CPU `pct`、峰值 RSS `MB`、CPU 时间 `ms`（per-line-run，来自 W09 行级 resource，要求单位/CPU 口径兼容且资源范围一致）。缺失/无效/口径不兼容记缺口，不补零、不计分、不可豁免。');
+    r.evidenceLedger.budgets.entries.forEach(function (b) {
+      lines.push('- `' + b.budgetId + '`：' + b.metric + ' ≤ ' + b.threshold + ' ' + b.unit + '（' + b.scope + '，line=' + b.line + '，severity=' + b.severity + '）→ `' + b.status + '`，观测 ' + b.observations + '，通过项 ' + b.checksPassed + '，超阈=' + (b.exceeded ? '是' : '否') + '，缺口=' + b.gaps + '，豁免=' + b.waived);
+    });
+    lines.push('- 预算汇总：通过 ' + r.evidenceLedger.budgets.passedCount + ' / 超阈 ' + r.evidenceLedger.budgets.exceededCount + ' / 缺口 ' + r.evidenceLedger.budgets.gapCount + ' / 缺失 ' + r.evidenceLedger.budgets.missingCount + ' / 已豁免发现 ' + r.evidenceLedger.budgets.waivedFindingCount);
+    lines.push('');
+    lines.push('## 限时已知问题豁免审计（本地声明，不代表真正审批）');
+    lines.push('');
+    if (!r.waiverAudit.declarationCount) {
+      lines.push('- 未提供本地豁免声明。');
+    } else {
+      lines.push('- 声明数 ' + r.waiverAudit.declarationCount + '；生效/应用 ' + r.waiverAudit.appliedCount + '；过期 ' + r.waiverAudit.expiredCount + '；无效/冲突 ' + r.waiverAudit.invalidCount + '；未匹配 ' + r.waiverAudit.notMatchedCount + '；即将到期 ' + r.waiverAudit.expiringSoonCount + '；已豁免发现 ' + r.waiverAudit.appliedFindingCount + '。');
+      r.waiverAudit.audit.forEach(function (a) {
+        lines.push('  - #' + a.entryIndex + ' `' + a.waiverId + '`：规则 `' + a.ruleId + '`，线 ' + a.line + '，范围 ' + a.scope + '，目标 `' + a.targetAlias + '` / 测试 `' + (a.testAlias || '—') + '`，目标提交 `' + a.targetCommit + '`，有效期 `' + a.startAt + '` → `' + a.endAt + '`，状态 ' + a.status + '（' + a.statusLabel + '），原因：' + a.reason + (a.codes.length ? '；代码：' + a.codes.join('、') : '') + (a.appliedFindingIds.length ? '；已应用发现：' + a.appliedFindingIds.join('、') : '') + (a.reminder ? '；' + a.reminder : ''));
+      });
+    }
+    lines.push('- 说明：豁免不改变原始事实、不计为修复；硬性项目检查、版本完整性、真实测试失败、关键缺证、时间完整性（过期/未来）不可豁免；即将到期提醒不延长豁免；撤权/越权/通配/重复冲突声明无效。');
+    lines.push('');
+    lines.push('## 跨报告复核（新增 / 持续 / 确证修复 / 复发 / 未复验）');
+    lines.push('');
+    var cr = r.crossReportReview;
+    if (!cr.available) {
+      lines.push('- 未导入上次 W10 门禁报告：' + cr.note);
+    } else {
+      lines.push('- 上次报告指纹：`' + cr.previousReportFingerprint + '`；评估时刻：`' + cr.previousEvaluatedAt + '`；目标/策略变化：targetChanged=' + (cr.targetChanged ? '是' : '否') + '，policyChanged=' + (cr.policyChanged ? '是' : '否') + '。');
+      lines.push('- 复核计数：新增 ' + cr.summary.new + '，持续 ' + cr.summary.ongoing + '，确证修复 ' + cr.summary.confirmedFixed + '，复发 ' + cr.summary.recurrence + '，未复验/未确认 ' + cr.summary.untested + '。');
+      lines.push('- 说明：' + cr.note);
+      cr.items.forEach(function (item) {
+        lines.push('  - [' + item.status + '] `' + item.findingId + '` · ' + item.ruleId + ' · ' + item.line + ' · ' + item.title + (item.reason ? '（原因：' + item.reason + '）' : '') + ' — ' + item.note + (item.evidenceRefs.length ? '；证据：' + item.evidenceRefs.map(function (e) { return e.label; }).join('、') : ''));
+      });
+    }
+    lines.push('');
+    lines.push('## 发现明细（稳定编号 / 线 / 证据 / 实测 / 阈值 / 严重度 / 处置 / 复核建议）');
+    lines.push('');
+    if (!r.findings.length) {
+      lines.push('- 未发现阻断/警告/缺口。');
+    } else {
+      r.findings.forEach(function (f) {
+        lines.push('### ' + f.findingId + ' · ' + f.severityLabel + ' · ' + f.line + ' · ' + f.title);
+        lines.push('');
+        lines.push('- 规则/范围：`' + f.ruleId + '`（' + f.category + '）；范围 `' + f.scope + '`；对象 `' + (f.objectAlias || '—') + '`；目标 `' + (f.targetAlias || '—') + '` / 测试 `' + (f.testAlias || '—') + '`。');
+        lines.push('- 原始严重度/有效严重度：`' + f.rawSeverity + '` → `' + f.severity + '`；硬规则=' + (f.hardRule ? '是' : '否') + '；可豁免=' + (f.waivable ? '是' : '否') + '；已豁免=' + (f.waived ? '是' : '否') + (f.waiverId ? '（' + f.waiverId + '）' : '') + '；跨报告复核=' + (f.reviewStatus || '无上次报告') + '。');
+        lines.push('- 实测：' + w10MdCell(w10FormatObserved(f.observed)) + '；阈值：' + w10MdCell(w10FormatThreshold(f.threshold)));
+        lines.push('- 事实/原因：' + w10MdCell(JSON.stringify(f.facts)));
+        lines.push('- 证据：' + (f.evidenceRefs.length ? f.evidenceRefs.map(function (e) { return w10MdCell(e.label + (e.roundAlias ? '（' + e.roundAlias + '）' : '') + (e.alertId ? ' [' + e.alertId + ']' : '')); }).join('；') : '无'));
+        lines.push('- 处置：' + f.action);
+        lines.push('- 复核建议：' + f.reviewSuggestion);
+        lines.push('');
+      });
+    }
+    lines.push('## 策略边界与限制');
+    lines.push('');
+    r.policyBoundaries.forEach(function (item) { lines.push('- ' + item); });
+    r.limitations.forEach(function (item) { lines.push('- ' + item); });
+    lines.push('');
+    var md = lines.join('\n');
+    if (utf8ByteLength(md) > W10_MAX_REPORT_BYTES) return null;
+    return md;
+  }
+
+  function w10SyntheticLocalSummary(targetSha) {
+    var scriptHashes = {};
+    W08_SUITE_NAMES.forEach(function (suite) {
+      scriptHashes[suite] = w08Sha256('w10-synthetic-script-' + suite + '-v1');
+    });
+    return {
+      checkout: { head: targetSha, dirty: false },
+      final_checkout: { head: targetSha, dirty: false },
+      platform: 'Darwin synthetic-demo',
+      python: '3.12.4',
+      started_at: '2026-12-20T10:00:00.000Z',
+      finished_at: '2026-12-20T10:10:00.000Z',
+      suites: W08_SUITE_NAMES.slice(),
+      results: { contracts: 0, synthetic: 0, 'art-preview': 0, 'native-workshop': 0 },
+      script_sha256: scriptHashes,
+      clean_commit: true,
+      w08_synthetic_demo: true
+    };
+  }
+
+  function w10BuildSyntheticBundle() {
+    var targetSha = w08Sha256('w10-synthetic-target-commit-v1').slice(0, 40);
+    var evaluatedAt = '2026-12-20T12:00:00.000Z';
+    var previousEvaluatedAt = '2026-12-20T11:00:00.000Z';
+    var state = w09BuildSyntheticState();
+    var builtReport = w09BuildDailyReport(state, '2026-12-19');
+    if (!builtReport.ok) return null;
+    var w09Report = builtReport.report;
+    var slowdownAlert = w09Report.alerts.filter(function (a) {
+      return a.type === 'slowdown' && (a.status === 'persistent' || a.status === 'recurrence') && a.targetAlias && a.testAlias;
+    })[0] || w09Report.alerts.filter(function (a) {
+      return a.type === 'slowdown' && a.status !== 'recovered' && a.targetAlias && a.testAlias;
+    })[0] || null;
+    var declarations = [];
+    if (slowdownAlert) {
+      declarations.push({
+        waiverId: 'WV-DEMO-ACTIVE',
+        ruleId: 'W09-SLOWDOWN', line: slowdownAlert.line,
+        targetAlias: slowdownAlert.targetAlias, testAlias: slowdownAlert.testAlias,
+        scope: 'w09-alert', targetCommit: targetSha,
+        startAt: '2026-12-19T00:00:00.000Z', endAt: '2026-12-22T00:00:00.000Z',
+        reason: '合成演示：已知性能问题限时观察与复验计划'
+      });
+    }
+    declarations.push({
+      waiverId: 'WV-DEMO-EXPIRED',
+      ruleId: 'W09-SLOWDOWN', line: slowdownAlert ? slowdownAlert.line : 'A',
+      targetAlias: slowdownAlert ? slowdownAlert.targetAlias : '目标-A-DEMO',
+      testAlias: slowdownAlert ? slowdownAlert.testAlias : '检查项-A-DEMO',
+      scope: 'w09-alert', targetCommit: targetSha,
+      startAt: '2026-12-16T00:00:00.000Z', endAt: '2026-12-18T00:00:00.000Z',
+      reason: '合成演示：已过期豁免不生效'
+    });
+    declarations.push({
+      waiverId: 'WV-DEMO-OVERREACH',
+      ruleId: 'LOCAL-SUITE-FAILED', line: 'ALL',
+      targetAlias: 'ALL', testAlias: null,
+      scope: 'project-local-suite', targetCommit: targetSha,
+      startAt: '2026-12-19T00:00:00.000Z', endAt: '2026-12-22T00:00:00.000Z',
+      reason: '合成演示：越权硬性项目检查声明应无效'
+    });
+    var waivers = { format: W10_WAIVERS_FORMAT, formatVersion: W10_WAIVERS_VERSION, declarations: declarations };
+    var localSummary = w10SyntheticLocalSummary(targetSha);
+    var baseRaw = {
+      mode: 'precheck',
+      policy: w10DefaultPolicy(),
+      targetSha: targetSha,
+      evaluatedAt: previousEvaluatedAt,
+      localSummary: localSummary,
+      w09Input: w09Report,
+      waivers: waivers,
+      previousReport: null
+    };
+    var previous = w10EvaluateFromRawInputs(baseRaw);
+    if (!previous.ok) return null;
+    return {
+      mode: 'precheck',
+      policy: w10DefaultPolicy(),
+      targetSha: targetSha,
+      evaluatedAt: evaluatedAt,
+      nowFixed: true,
+      localSummary: localSummary,
+      w09Input: w09Report,
+      waivers: waivers,
+      previousReport: previous.report
+    };
+  }
+
   var api = {
     SCHEMA_VERSION: SCHEMA_VERSION,
     MAX_FILE_BYTES: MAX_FILE_BYTES,
@@ -13606,7 +17133,47 @@
     w09AlertAction: w09AlertAction,
     w09AlertPriority: w09AlertPriority,
     w09ReasonLabel: w09ReasonLabel,
-    w09StateLabel: w09StateLabel
+    w09StateLabel: w09StateLabel,
+    W10_POLICY_FORMAT: W10_POLICY_FORMAT,
+    W10_POLICY_VERSION: W10_POLICY_VERSION,
+    W10_WAIVERS_FORMAT: W10_WAIVERS_FORMAT,
+    W10_WAIVERS_VERSION: W10_WAIVERS_VERSION,
+    W10_REPORT_FORMAT: W10_REPORT_FORMAT,
+    W10_REPORT_VERSION: W10_REPORT_VERSION,
+    W10_RULES_VERSION: W10_RULES_VERSION,
+    W10_MAX_POLICY_BYTES: W10_MAX_POLICY_BYTES,
+    W10_MAX_WAIVERS_BYTES: W10_MAX_WAIVERS_BYTES,
+    W10_MAX_REPORT_BYTES: W10_MAX_REPORT_BYTES,
+    W10_EXIT_CODES: W10_EXIT_CODES,
+    W10_DECISION_LABELS: W10_DECISION_LABELS,
+    W10_MODE_LABELS: W10_MODE_LABELS,
+    W10_LINE_ORDER: W10_LINE_ORDER,
+    W10_LINE_LABELS: W10_LINE_LABELS,
+    W10_PRIMARY_LINES: W10_PRIMARY_LINES,
+    W10_KNOWN_GAP_LINES: W10_KNOWN_GAP_LINES,
+    W10_BUDGET_METRICS: W10_BUDGET_METRICS,
+    W10_WAIVABLE_SLOWDOWN_RULE: W10_WAIVABLE_SLOWDOWN_RULE,
+    W10_POLICY_BOUNDARIES: W10_POLICY_BOUNDARIES,
+    W10_LIMITATIONS: W10_LIMITATIONS,
+    w10DefaultPolicy: w10DefaultPolicy,
+    w10StrictPolicy: w10StrictPolicy,
+    w10ValidatePolicy: w10ValidatePolicy,
+    parseW10PolicyText: parseW10PolicyText,
+    w10SerializePolicyJson: w10SerializePolicyJson,
+    w10EmptyWaivers: w10EmptyWaivers,
+    w10NormalizeWaiversFile: w10NormalizeWaiversFile,
+    parseW10WaiversText: parseW10WaiversText,
+    w10NormalizeW09Input: w10NormalizeW09Input,
+    w10ParseW09InputText: w10ParseW09InputText,
+    w10NormalizeRawInputs: w10NormalizeRawInputs,
+    w10EvaluateNormalizedInputs: w10EvaluateNormalizedInputs,
+    w10EvaluateFromRawInputs: w10EvaluateFromRawInputs,
+    w10ValidateGateReport: w10ValidateGateReport,
+    parseW10GateReportText: parseW10GateReportText,
+    w10SerializeGateReportJson: w10SerializeGateReportJson,
+    w10RenderGateReportMarkdown: w10RenderGateReportMarkdown,
+    w10GateReportFileNames: w10GateReportFileNames,
+    w10BuildSyntheticBundle: w10BuildSyntheticBundle
   };
 
   root.WorkbenchCore = api;

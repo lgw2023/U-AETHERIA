@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "u-aetheria-w10-waivers-v1",
+  "title": "U-AETHERIA W10 Time-Limited Waiver Declarations v1",
+  "description": "显式本地限时已知问题声明，不代表真正审批；必须精确匹配规则/线/对象/范围/完整目标 SHA/有效期，重复冲突/通配/越权/硬规则/过期无效，硬规则不可豁免。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "declarations"
+  ],
+  "properties": {
+    "format": {
+      "const": "u-aetheria-w10-waiver-declarations"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "declarations": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "waiverId",
+          "ruleId",
+          "line",
+          "targetAlias",
+          "testAlias",
+          "scope",
+          "targetCommit",
+          "startAt",
+          "endAt",
+          "reason"
+        ],
+        "properties": {
+          "waiverId": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "ruleId": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "仅策略预算编号 BUDGET-* 或 W09-SLOWDOWN 可豁免；硬规则无效"
+          },
+          "line": {
+            "enum": [
+              "A",
+              "R",
+              "H",
+              "iOS"
+            ],
+            "description": "不接受 ALL 或通配"
+          },
+          "targetAlias": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "精确脱敏目标别名，不接受通配"
+          },
+          "testAlias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "测试级精确别名；行级预算为 null"
+          },
+          "scope": {
+            "enum": [
+              "per-test",
+              "per-line-run",
+              "w09-alert"
+            ]
+          },
+          "targetCommit": {
+            "type": "string",
+            "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$",
+            "description": "完整目标 Git SHA"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 160
+          }
+        }
+      }
+    }
+  }
+}

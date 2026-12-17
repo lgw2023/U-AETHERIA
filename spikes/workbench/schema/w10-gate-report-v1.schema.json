@@ -1,0 +1,438 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "u-aetheria-w10-gate-report-v1",
+  "title": "U-AETHERIA W10 Engineering Gate Report v1",
+  "description": "离线确定性可验证回读的 W10 本地门禁建议报告。仅本地建议，不授予合并/发布权限；展示/判定使用归一化输入切片（W09 严格使用所选 UTC 日末快照字段，不嵌入未来完整状态），JSON 回读由核心重算并比对全量字段与指纹。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reportType",
+    "formatVersion",
+    "deterministic",
+    "rulesVersion",
+    "evaluatedAt",
+    "mode",
+    "modeLabel",
+    "decision",
+    "decisionLabel",
+    "exitCode",
+    "localAdviceOnly",
+    "mergeAuthority",
+    "precheckOnly",
+    "notice",
+    "targetCommit",
+    "targetStatus",
+    "policy",
+    "scoring",
+    "riskSummary",
+    "findings",
+    "evidenceChecks",
+    "waiverAudit",
+    "crossReportReview",
+    "evidenceLedger",
+    "knownGaps",
+    "policyBoundaries",
+    "limitations",
+    "inputs",
+    "reportFingerprint"
+  ],
+  "properties": {
+    "reportType": {
+      "const": "u-aetheria-w10-gate-report"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "deterministic": {
+      "const": true
+    },
+    "rulesVersion": {
+      "const": "w10-rules/1"
+    },
+    "evaluatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "mode": {
+      "enum": [
+        "precheck",
+        "merge"
+      ]
+    },
+    "modeLabel": {
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "warn",
+        "blocked",
+        "insufficient"
+      ]
+    },
+    "decisionLabel": {
+      "type": "string"
+    },
+    "exitCode": {
+      "enum": [
+        0,
+        10,
+        20,
+        30
+      ]
+    },
+    "localAdviceOnly": {
+      "const": true
+    },
+    "mergeAuthority": {
+      "const": "not-granted"
+    },
+    "precheckOnly": {
+      "type": "boolean"
+    },
+    "notice": {
+      "type": "string"
+    },
+    "targetCommit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "targetStatus": {
+      "enum": [
+        "valid",
+        "missing",
+        "invalid"
+      ]
+    },
+    "policy": {
+      "type": "object"
+    },
+    "scoring": {
+      "type": "object",
+      "required": [
+        "riskScore",
+        "grade",
+        "gradeLabel",
+        "baseEarned",
+        "warningPenalty",
+        "components",
+        "explanation"
+      ]
+    },
+    "riskSummary": {
+      "type": "object",
+      "required": [
+        "decision",
+        "decisionLabel",
+        "exitCode",
+        "riskScore",
+        "grade",
+        "gradeLabel",
+        "counts",
+        "byLine",
+        "localSuites",
+        "projectWide",
+        "knownGaps",
+        "explanation"
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "findingId",
+          "findingKey",
+          "ruleId",
+          "category",
+          "line",
+          "lineLabel",
+          "scope",
+          "targetAlias",
+          "testAlias",
+          "objectAlias",
+          "title",
+          "rawSeverity",
+          "rawSeverityLabel",
+          "severity",
+          "severityLabel",
+          "waived",
+          "waiverId",
+          "hardRule",
+          "waivable",
+          "reviewStatus",
+          "observed",
+          "threshold",
+          "facts",
+          "evidenceRefs",
+          "action",
+          "reviewSuggestion"
+        ],
+        "properties": {
+          "findingId": {
+            "type": "string",
+            "pattern": "^W10-[0-9A-F]{8}$"
+          },
+          "findingKey": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "ruleId": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "local-check",
+              "w09",
+              "budget",
+              "freshness",
+              "waiver",
+              "target",
+              "cross-report"
+            ]
+          },
+          "line": {
+            "enum": [
+              "A",
+              "R",
+              "H",
+              "iOS",
+              "V",
+              "T",
+              "D",
+              "W",
+              "ALL"
+            ]
+          },
+          "lineLabel": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "targetAlias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "testAlias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objectAlias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "rawSeverity": {
+            "enum": [
+              "blocker",
+              "insufficient",
+              "warning",
+              "info"
+            ]
+          },
+          "rawSeverityLabel": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "insufficient",
+              "warning",
+              "info"
+            ]
+          },
+          "severityLabel": {
+            "type": "string"
+          },
+          "waived": {
+            "type": "boolean"
+          },
+          "waiverId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hardRule": {
+            "type": "boolean"
+          },
+          "waivable": {
+            "type": "boolean"
+          },
+          "reviewStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "observed": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "threshold": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "facts": {
+            "type": "object"
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "action": {
+            "type": "string"
+          },
+          "reviewSuggestion": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidenceChecks": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "waiverAudit": {
+      "type": "object",
+      "required": [
+        "declarationCount",
+        "appliedCount",
+        "expiredCount",
+        "invalidCount",
+        "conflictCount",
+        "expiringSoonCount",
+        "audit"
+      ]
+    },
+    "crossReportReview": {
+      "type": "object",
+      "required": [
+        "available",
+        "summary",
+        "items",
+        "chronicle",
+        "note"
+      ]
+    },
+    "evidenceLedger": {
+      "type": "object",
+      "required": [
+        "localSummary",
+        "w09",
+        "budgets",
+        "waivers",
+        "crossReport"
+      ]
+    },
+    "knownGaps": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "policyBoundaries": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "targetCommit",
+        "targetStatus",
+        "mode",
+        "evaluatedAt",
+        "policy",
+        "localSummary",
+        "w09Evidence",
+        "waivers",
+        "previousContext"
+      ],
+      "properties": {
+        "targetCommit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targetStatus": {
+          "enum": [
+            "valid",
+            "missing",
+            "invalid"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "precheck",
+            "merge"
+          ]
+        },
+        "evaluatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "policy": {
+          "type": "object"
+        },
+        "localSummary": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "w09Evidence": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "waivers": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "previousContext": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "reportFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

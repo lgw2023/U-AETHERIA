@@ -25,6 +25,7 @@
           <span class="source-pulse" aria-hidden="true"></span>
           <span id="sourceText">来源：合成样例</span>
         </div>
+        <button class="btn btn-outline" id="w10OpenTopBtn" type="button" aria-controls="w10Panel" aria-expanded="false">质量门禁</button>
         <button class="btn btn-outline" id="w09OpenTopBtn" type="button" aria-controls="w09Panel" aria-expanded="false">巡检告警</button>
         <button class="btn btn-outline" id="w08OpenTopBtn" type="button" aria-controls="w08Panel" aria-expanded="false">质量中心</button>
         <button class="btn btn-outline" id="w07OpenTopBtn" type="button" aria-controls="w07Panel" aria-expanded="false">统一可观测性</button>
@@ -89,6 +90,17 @@
       </div>
       <div class="w08-entry-actions">
         <button class="btn btn-solid btn-small" id="w09OpenBtn" type="button" aria-controls="w09Panel" aria-expanded="false">打开巡检告警</button>
+      </div>
+    </section>
+
+    <section class="w08-entry-bar w09-entry-bar w10-entry-bar" id="w10Entry" aria-labelledby="w10EntryTitle">
+      <div class="w08-entry-main">
+        <p class="kicker">W10 / 工程质量门禁与决策</p>
+        <h2 id="w10EntryTitle">工程质量门禁、预算阈值、限时豁免与跨报告复核</h2>
+        <span class="w08-entry-summary" id="w10EntrySummary" role="status" aria-live="polite">尚未评估门禁 · 仅显式本地输入 / 本地建议</span>
+      </div>
+      <div class="w08-entry-actions">
+        <button class="btn btn-solid btn-small" id="w10OpenBtn" type="button" aria-controls="w10Panel" aria-expanded="false">打开质量门禁</button>
       </div>
     </section>
 
@@ -658,6 +670,170 @@
           <button class="btn btn-outline btn-small" id="w09ExportStateBtn" type="button" disabled>导出巡检状态（JSON）</button>
         </div>
         <p class="w08-download-note" id="w09DownloadNote">固定脱敏文件名：w09-daily-YYYY-MM-DD.redacted.md / .json 与 w09-patrol-state.redacted.json；JSON 日报内嵌同指纹状态，可重新导入回读。</p>
+      </section>
+    </section>
+
+    <section class="panel w08-panel w10-panel" id="w10Panel" aria-labelledby="w10Title" tabindex="-1" hidden>
+      <div class="panel-heading w08-heading">
+        <div>
+          <p class="kicker">10 / 工程质量门禁与自动化决策</p>
+          <h2 id="w10Title">W10 门禁决策、预算阈值、限时豁免与跨报告复核</h2>
+        </div>
+        <div class="w08-head-actions">
+          <span class="head-chip">离线 · 只读 · 仅内存 · 本地建议</span>
+          <button class="btn btn-quiet btn-small" id="w10BackBtn" type="button">返回工作台</button>
+        </div>
+      </div>
+      <p class="w08-scope-note" id="w10ScopeSummary">显式导入四组本地检查 summary.json、W09 状态/按日日报、可选策略/限时豁免/上次 W10 报告或载入合成演示；所有输入仅在内存校验，不联网、不执行命令、不保存。结果仅作本地建议，绝不授予合并或发布权限。</p>
+      <div class="w08-toolbar">
+        <button class="btn btn-solid btn-small" id="w10ImportBtn" type="button">导入证据/策略/豁免 JSON</button>
+        <input id="w10FileInput" type="file" accept=".json,application/json" multiple hidden>
+        <button class="btn btn-outline btn-small" id="w10PreviousBtn" type="button">导入上次 W10 报告</button>
+        <input id="w10PreviousInput" type="file" accept=".json,application/json" hidden>
+        <button class="btn btn-outline btn-small" id="w10SampleBtn" type="button">载入合成演示样例</button>
+        <button class="btn btn-solid btn-small" id="w10EvaluateBtn" type="button">重新评估</button>
+        <button class="btn btn-quiet btn-small" id="w10ClearBtn" type="button">清空门禁</button>
+        <span class="w08-toolbar-note">策略 ≤64 KiB · 豁免 ≤256 KiB · 本地摘要 ≤1 MiB · 报告 ≤4 MiB · 拒绝链接/越界/覆盖</span>
+      </div>
+      <div class="w08-alert" id="w10Alert" role="alert" hidden>
+        <p id="w10AlertText"></p>
+        <button class="text-btn" id="w10AlertDismiss" type="button">关闭</button>
+      </div>
+      <p class="w08-status" id="w10Status" role="status" aria-live="polite">—</p>
+
+      <section class="w08-section" aria-labelledby="w10DecisionTitle">
+        <div class="w08-section-head">
+          <h3 id="w10DecisionTitle">决策摘要与评分（本地建议，不授予合并权限）</h3>
+          <span class="scope-chip" id="w10ModeChip">模式：提交前预检</span>
+        </div>
+        <div class="w10-controls">
+          <div class="filter-group">
+            <label class="field-label" for="w10ModeSelect">评估模式</label>
+            <select id="w10ModeSelect" class="select-input select-compact">
+              <option value="precheck">提交前预检（仅开发参考）</option>
+              <option value="merge">合并前评估（本地建议）</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w10PolicySelect">门禁策略</label>
+            <select id="w10PolicySelect" class="select-input select-compact">
+              <option value="default">默认策略（w10-default-local-gate）</option>
+              <option value="strict">严格策略（w10-strict-local-gate）</option>
+              <option value="custom" disabled>导入的自定义策略</option>
+            </select>
+          </div>
+          <div class="filter-group w10-target-group">
+            <label class="field-label" for="w10TargetInput">目标完整 Git SHA（40/64 位，不接受短前缀）</label>
+            <input id="w10TargetInput" class="text-input w10-target-input" type="text" maxlength="64" placeholder="完整目标提交 SHA" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="w09-controls">
+          <span class="scope-chip" id="w10DecisionChip" data-decision="none">决策：尚未评估</span>
+          <span class="scope-chip" id="w10ScoreChip">评分：—</span>
+          <span class="scope-chip" id="w10SourceChip">来源：未载入</span>
+          <span class="scope-chip" id="w10TargetChip">目标：—</span>
+          <span class="w08-note" id="w10Meta">需显式导入证据并确认完整目标提交；预检仅开发参考，合并前须使用 merge 模式评估。</span>
+        </div>
+        <div class="w08-demo-banner" id="w10DemoBanner" hidden>合成演示/本地样例：非真实项目证据，不产生真实放行结论（exit 0）；真实与合成严格隔离。</div>
+        <p class="w08-note" id="w10AdviceNote">本地建议声明：W10 仅评估显式输入并输出建议，绝不授予合并/发布/审批权限；声明完整度不代表已核验实际日志/签名；硬性检查/版本完整性/真实测试失败/关键缺证/时间完整性不可豁免。</p>
+        <div class="w08-summary-strip" id="w10SummaryStrip"></div>
+        <div class="w10-risk-box" id="w10RiskSummary"></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w10FindingsTitle">
+        <div class="w08-section-head">
+          <h3 id="w10FindingsTitle">发现、风险与复核建议</h3>
+          <span class="scope-chip" id="w10FindingsChip">0 条发现</span>
+        </div>
+        <p class="w08-note" id="w10FindingsMeta">每条发现包含稳定编号、线别、规则、证据、实测值、阈值/口径、严重度、处置与复核建议。预算缺失/单位或范围不兼容标缺口不补零；硬阻断不被得分或豁免抵消。</p>
+        <div class="w08-filters">
+          <div class="filter-group">
+            <label class="field-label" for="w10LineFilter">线别</label>
+            <select id="w10LineFilter" class="select-input select-compact">
+              <option value="all">全部线别</option>
+              <option value="A">A</option>
+              <option value="R">R</option>
+              <option value="H">H</option>
+              <option value="iOS">iOS</option>
+              <option value="V">V（已知缺口）</option>
+              <option value="T">T（已知缺口）</option>
+              <option value="D">D（已知缺口）</option>
+              <option value="W">W（已知缺口）</option>
+              <option value="ALL">项目级/跨线</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w10SeverityFilter">严重度</label>
+            <select id="w10SeverityFilter" class="select-input select-compact">
+              <option value="all">全部严重度</option>
+              <option value="blocker">阻断</option>
+              <option value="insufficient">证据不足/缺口</option>
+              <option value="warning">警告</option>
+              <option value="info">信息</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w10CategoryFilter">类别</label>
+            <select id="w10CategoryFilter" class="select-input select-compact">
+              <option value="all">全部类别</option>
+              <option value="local-check">本地项目检查</option>
+              <option value="w09">W09 巡检</option>
+              <option value="budget">性能/资源预算</option>
+              <option value="freshness">时效/时间完整性</option>
+              <option value="waiver">豁免审计</option>
+              <option value="target">目标提交</option>
+            </select>
+          </div>
+          <div class="filter-group w10-query-group">
+            <label class="field-label" for="w10QueryInput">关键词</label>
+            <input id="w10QueryInput" class="text-input select-compact" type="text" maxlength="120" placeholder="编号/规则/线/对象/建议">
+          </div>
+          <button class="btn btn-quiet btn-small" id="w10ResetFilters" type="button">重置筛选</button>
+        </div>
+        <p class="w08-note" id="w10FilterMeta">尚未评估。</p>
+        <div class="w10-finding-list" id="w10FindingList"></div>
+        <div class="w10-finding-detail" id="w10FindingDetail" tabindex="-1" hidden></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w10WaiverTitle">
+        <div class="w08-section-head">
+          <h3 id="w10WaiverTitle">限时已知问题豁免审计（本地声明，不代表真正审批）</h3>
+          <span class="scope-chip" id="w10WaiverChip">0 条声明</span>
+        </div>
+        <p class="w08-note" id="w10WaiverNote">本地声明不代表真正审批，也不授予合并/审批权限；豁免仅可针对策略预算或已确认性能回归，必须精确匹配规则/线/对象/范围/完整目标 SHA/有效期；重复冲突、通配、越权、硬规则、过期或未生效声明无效。豁免不改变原始事实、不计为修复，到期自动失效并提醒。</p>
+        <div class="w10-audit-box" id="w10WaiverAudit"></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w10ContinuityTitle">
+        <div class="w08-section-head">
+          <h3 id="w10ContinuityTitle">跨报告复核（新增 / 持续 / 确证修复 / 复发 / 未复验）</h3>
+          <span class="scope-chip" id="w10ContinuityChip">未导入上次报告</span>
+        </div>
+        <p class="w08-note" id="w10ContinuityNote">导入上次 W10 报告 JSON 后可区分新增、持续、确证修复、复发与未复验；仅同目标/同策略/同对象且由晚于上次报告评估时刻的新鲜有效复验证据才可确证修复或复发；旧证据重放、时间更早/相同、过期、未来、错目标、关键缺测、合成/演示、换对象、仅豁免或未复验均不算修复，禁止上次报告晚于本次的时间倒流。</p>
+        <div class="w10-audit-box" id="w10Continuity"></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w10EvidenceTitle">
+        <div class="w08-section-head">
+          <h3 id="w10EvidenceTitle">证据定位、策略边界与已知缺口</h3>
+          <span class="scope-chip" id="w10EvidenceChip">未载入证据</span>
+        </div>
+        <div class="w10-evidence-box" id="w10EvidenceList"></div>
+        <p class="w08-note" id="w10PolicySummary">策略：—</p>
+        <ul class="w10-boundary-list" id="w10BoundaryNote"></ul>
+        <p class="w08-note" id="w10KnownGapsNote">已知缺口 V/T/D/W：既有未接入/未运行/不可自观测边界，非失败、非告警、不计通过分，不冒充已覆盖。</p>
+      </section>
+
+      <section class="w08-section w08-export" aria-labelledby="w10ExportTitle">
+        <div class="w08-section-head">
+          <h3 id="w10ExportTitle">脱敏门禁报告导出与回读</h3>
+          <span class="scope-chip">仅显式点击触发</span>
+        </div>
+        <div class="w08-export-actions">
+          <button class="btn btn-solid btn-small" id="w10ExportMdBtn" type="button" disabled>导出门禁报告（Markdown）</button>
+          <button class="btn btn-outline btn-small" id="w10ExportJsonBtn" type="button" disabled>导出门禁报告（JSON）</button>
+        </div>
+        <p class="w08-download-note" id="w10DownloadNote">固定脱敏文件名：w10-gate-report.redacted.md / w10-gate-report.redacted.json；JSON 内嵌归一化输入切片（不含未来完整 W09 状态/原始日志/路径/账号/密钥），回读时由核心确定性重算校验。</p>
       </section>
     </section>
 

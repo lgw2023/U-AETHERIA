@@ -10,7 +10,7 @@ import path from 'node:path';
 import { WORKBENCH_ROOT, EVIDENCE_ROOT, SafeCliError, failSafe } from './w06-safe-io.mjs';
 
 export const W08_PROTECTED_OUTPUT_PREFIXES = Object.freeze([
-  'w05-long-', 'w06-independent', 'w07-independent-', 'w08-independent-', 'w09-independent-'
+  'w05-long-', 'w06-independent', 'w07-independent-', 'w08-independent-', 'w09-independent-', 'w10-independent-'
 ]);
 const EVIDENCE_OUTPUT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.json$/;
 const DIR_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;

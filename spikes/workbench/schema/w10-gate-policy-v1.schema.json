@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "u-aetheria-w10-gate-policy-v1",
+  "title": "U-AETHERIA W10 Engineering Gate Policy v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "policyId",
+    "rulesVersion",
+    "timezone",
+    "freshness",
+    "waiver",
+    "budgets"
+  ],
+  "properties": {
+    "format": {
+      "const": "u-aetheria-w10-gate-policy"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "policyId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,48}$"
+    },
+    "rulesVersion": {
+      "const": "w10-rules/1"
+    },
+    "timezone": {
+      "const": "UTC"
+    },
+    "freshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxLocalSummaryAgeHours",
+        "maxW09AgeHours",
+        "maxFutureSkewSeconds"
+      ],
+      "properties": {
+        "maxLocalSummaryAgeHours": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 720
+        },
+        "maxW09AgeHours": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "maxFutureSkewSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600
+        }
+      }
+    },
+    "waiver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxDurationDays",
+        "reminderHours"
+      ],
+      "properties": {
+        "maxDurationDays": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 180
+        },
+        "reminderHours": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 720
+        }
+      }
+    },
+    "budgets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "budgetId",
+          "metric",
+          "unit",
+          "scope",
+          "line",
+          "threshold",
+          "severity"
+        ],
+        "properties": {
+          "budgetId": {
+            "type": "string",
+            "pattern": "^BUDGET-[A-Z0-9][A-Z0-9_-]{0,40}$"
+          },
+          "metric": {
+            "enum": [
+              "test-duration-ms",
+              "cpu-avg-pct",
+              "memory-peak-mb",
+              "cpu-time-ms"
+            ]
+          },
+          "unit": {
+            "enum": [
+              "ms",
+              "pct",
+              "MB"
+            ]
+          },
+          "scope": {
+            "enum": [
+              "per-test",
+              "per-line-run"
+            ]
+          },
+          "line": {
+            "enum": [
+              "ALL",
+              "A",
+              "R",
+              "H",
+              "iOS"
+            ]
+          },
+          "threshold": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "warning"
+            ]
+          }
+        }
+      }
+    },
+    "policyFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "可选：策略基础字段规范化 SHA-256；若提供必须与重算一致（输入文件可省略，报告/规范化策略始终包含）。"
+    }
+  }
+}

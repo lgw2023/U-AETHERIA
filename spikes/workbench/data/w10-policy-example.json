@@ -1,0 +1,54 @@
+{
+  "format": "u-aetheria-w10-gate-policy",
+  "formatVersion": "1.0",
+  "policyId": "w10-default-local-gate",
+  "rulesVersion": "w10-rules/1",
+  "timezone": "UTC",
+  "freshness": {
+    "maxLocalSummaryAgeHours": 24,
+    "maxW09AgeHours": 48,
+    "maxFutureSkewSeconds": 60
+  },
+  "waiver": {
+    "maxDurationDays": 30,
+    "reminderHours": 72
+  },
+  "budgets": [
+    {
+      "budgetId": "BUDGET-TEST-DURATION",
+      "metric": "test-duration-ms",
+      "unit": "ms",
+      "scope": "per-test",
+      "line": "ALL",
+      "threshold": 2000,
+      "severity": "blocker"
+    },
+    {
+      "budgetId": "BUDGET-CPU-AVG",
+      "metric": "cpu-avg-pct",
+      "unit": "pct",
+      "scope": "per-line-run",
+      "line": "ALL",
+      "threshold": 80,
+      "severity": "blocker"
+    },
+    {
+      "budgetId": "BUDGET-RSS",
+      "metric": "memory-peak-mb",
+      "unit": "MB",
+      "scope": "per-line-run",
+      "line": "ALL",
+      "threshold": 512,
+      "severity": "blocker"
+    },
+    {
+      "budgetId": "BUDGET-CPU-TIME",
+      "metric": "cpu-time-ms",
+      "unit": "ms",
+      "scope": "per-line-run",
+      "line": "ALL",
+      "threshold": 60000,
+      "severity": "warning"
+    }
+  ]
+}

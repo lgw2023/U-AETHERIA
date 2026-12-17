@@ -153,6 +153,24 @@
     };
   }
 
+  function createDefaultW10State() {
+    return {
+      mode: 'precheck',
+      policyChoice: 'default',
+      customPolicy: null,
+      targetInput: '',
+      inputs: { localSummary: null, w09Input: null, w09Day: null, waivers: null, previousReport: null },
+      normalizedBase: null,
+      nowFixed: null,
+      sample: false,
+      lastReport: null,
+      selectedFindingId: null,
+      filter: { line: 'all', severity: 'all', category: 'all', query: '' },
+      importSeq: 0,
+      previousImportSeq: 0
+    };
+  }
+
   var state = {
     data: null,
     filters: core ? core.defaultFilters() : { line: 'all', status: 'all', query: '' },
@@ -167,6 +185,7 @@
     w07: createDefaultW07State(),
     w08: createDefaultW08State(),
     w09: createDefaultW09State(),
+    w10: createDefaultW10State(),
     compare: {
       runs: [],
       baselineId: null,
@@ -328,7 +347,18 @@
       'w09LineFilter', 'w09StatusFilter', 'w09TypeFilter', 'w09QueryInput', 'w09ResetFilters',
       'w09FilterMeta', 'w09AlertList', 'w09AlertDetail', 'w09GapsChip', 'w09GapSummary',
       'w09KnownGapList', 'w09RunsChip', 'w09RunTable', 'w09ExportMdBtn', 'w09ExportJsonBtn',
-      'w09ExportStateBtn', 'w09DownloadNote', 'w09BoundaryChip'
+      'w09ExportStateBtn', 'w09DownloadNote', 'w09BoundaryChip',
+      'w10OpenTopBtn', 'w10Entry', 'w10EntrySummary', 'w10OpenBtn', 'w10Panel', 'w10BackBtn',
+      'w10ScopeSummary', 'w10ImportBtn', 'w10FileInput', 'w10PreviousBtn', 'w10PreviousInput',
+      'w10SampleBtn', 'w10EvaluateBtn', 'w10ClearBtn', 'w10Alert', 'w10AlertText', 'w10AlertDismiss',
+      'w10Status', 'w10ModeChip', 'w10ModeSelect', 'w10PolicySelect', 'w10TargetInput',
+      'w10DecisionChip', 'w10ScoreChip', 'w10SourceChip', 'w10TargetChip', 'w10Meta', 'w10DemoBanner',
+      'w10AdviceNote', 'w10SummaryStrip', 'w10RiskSummary', 'w10FindingsChip', 'w10FindingsMeta',
+      'w10LineFilter', 'w10SeverityFilter', 'w10CategoryFilter', 'w10QueryInput', 'w10ResetFilters',
+      'w10FilterMeta', 'w10FindingList', 'w10FindingDetail', 'w10WaiverChip', 'w10WaiverNote',
+      'w10WaiverAudit', 'w10ContinuityChip', 'w10ContinuityNote', 'w10Continuity', 'w10EvidenceChip',
+      'w10EvidenceList', 'w10PolicySummary', 'w10BoundaryNote', 'w10KnownGapsNote',
+      'w10ExportMdBtn', 'w10ExportJsonBtn', 'w10DownloadNote'
     ];
     ids.forEach(function (id) {
       dom[id] = document.getElementById(id);
@@ -1877,18 +1907,20 @@
     state.view = view === 'compare' ? 'compare'
       : (view === 'debug' ? 'debug'
         : (view === 'w07' ? 'w07'
-          : (view === 'w08' ? 'w08' : (view === 'w09' ? 'w09' : 'workbench'))));
+          : (view === 'w08' ? 'w08' : (view === 'w09' ? 'w09' : (view === 'w10' ? 'w10' : 'workbench')))));
     if (dom.workbenchMain) dom.workbenchMain.hidden = state.view !== 'workbench';
     if (dom.comparePanel) dom.comparePanel.hidden = state.view !== 'compare';
     if (dom.debugPanel) dom.debugPanel.hidden = state.view !== 'debug';
     if (dom.w07Panel) dom.w07Panel.hidden = state.view !== 'w07';
     if (dom.w08Panel) dom.w08Panel.hidden = state.view !== 'w08';
     if (dom.w09Panel) dom.w09Panel.hidden = state.view !== 'w09';
+    if (dom.w10Panel) dom.w10Panel.hidden = state.view !== 'w10';
     if (dom.w06Entry) dom.w06Entry.hidden = state.view !== 'workbench';
     if (dom.w07Entry) dom.w07Entry.hidden = state.view !== 'workbench';
     if (dom.w08Entry) dom.w08Entry.hidden = state.view !== 'workbench';
     if (dom.w09Entry) dom.w09Entry.hidden = state.view !== 'workbench';
-    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07' || state.view === 'w08' || state.view === 'w09';
+    if (dom.w10Entry) dom.w10Entry.hidden = state.view !== 'workbench';
+    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07' || state.view === 'w08' || state.view === 'w09' || state.view === 'w10';
     if (dom.compareOpenBtn) {
       dom.compareOpenBtn.textContent = state.view === 'compare' ? '返回工作台' : '展开运行对比';
       dom.compareOpenBtn.setAttribute('aria-expanded', state.view === 'compare' ? 'true' : 'false');
@@ -1916,6 +1948,12 @@
     }
     if (dom.w09OpenBtn) {
       dom.w09OpenBtn.setAttribute('aria-expanded', state.view === 'w09' ? 'true' : 'false');
+    }
+    if (dom.w10OpenTopBtn) {
+      dom.w10OpenTopBtn.setAttribute('aria-expanded', state.view === 'w10' ? 'true' : 'false');
+    }
+    if (dom.w10OpenBtn) {
+      dom.w10OpenBtn.setAttribute('aria-expanded', state.view === 'w10' ? 'true' : 'false');
     }
   }
 
@@ -6522,6 +6560,909 @@
     });
   }
 
+  // ===== W10 工程质量门禁与自动化决策（只读内存视图、显式本地输入、脱敏导出） =====
+  function w10SetAlert(message) {
+    if (!dom.w10Alert) return;
+    if (!message) {
+      dom.w10Alert.hidden = true;
+      dom.w10AlertText.textContent = '';
+      return;
+    }
+    dom.w10AlertText.textContent = message;
+    dom.w10Alert.hidden = false;
+  }
+
+  function w10SetStatus(message) {
+    if (dom.w10Status) dom.w10Status.textContent = message || '—';
+  }
+
+  function w10Badge(text, kind) {
+    var badge = h('span', 'w08-badge', text);
+    badge.dataset.kind = kind || '';
+    return badge;
+  }
+
+  function w10DecisionKind(decision) {
+    if (decision === 'blocked') return 'error';
+    if (decision === 'insufficient') return 'warning';
+    if (decision === 'warn') return 'warning';
+    if (decision === 'pass') return 'passed';
+    return '';
+  }
+
+  function w10SeverityKind(severity) {
+    if (severity === 'blocker') return 'error';
+    if (severity === 'insufficient') return 'warning';
+    if (severity === 'warning') return 'warning';
+    return 'info';
+  }
+
+  function w10SyncPolicyOptions() {
+    if (!dom.w10PolicySelect) return;
+    var custom = dom.w10PolicySelect.querySelector('option[value="custom"]');
+    if (custom) {
+      custom.disabled = !state.w10.customPolicy;
+      custom.textContent = state.w10.customPolicy ? ('自定义策略（' + state.w10.customPolicy.policyId + '）') : '导入的自定义策略（未载入）';
+    }
+  }
+
+  function w10IsDemoReport(report) {
+    if (!report || !report.inputs) return false;
+    if (state.w10.sample) return true;
+    if (report.inputs.localSummary && report.inputs.localSummary.syntheticDemo === true) return true;
+    if (report.inputs.w09Evidence && report.inputs.w09Evidence.synthetic === true) return true;
+    return false;
+  }
+
+  function updateW10EntrySummary() {
+    if (!dom.w10EntrySummary) return;
+    var report = state.w10.lastReport;
+    if (!report) {
+      dom.w10EntrySummary.textContent = '尚未评估门禁 · 仅显式本地输入 / 本地建议';
+      return;
+    }
+    var c = report.riskSummary.counts;
+    dom.w10EntrySummary.textContent = [
+      report.decisionLabel,
+      '退出码 ' + report.exitCode,
+      '评分 ' + report.scoring.riskScore + '/' + report.scoring.grade,
+      '阻断 ' + c.blockers,
+      '证据不足 ' + c.insufficient,
+      '警告 ' + c.warnings,
+      '豁免 ' + c.waived,
+      report.mode === 'merge' ? '合并前评估' : '提交前预检'
+    ].join(' · ');
+  }
+
+  function w10FilteredFindings(report) {
+    if (!report) return [];
+    var filter = state.w10.filter;
+    var query = String(filter.query || '').trim().toLowerCase();
+    return report.findings.filter(function (f) {
+      if (filter.line !== 'all' && f.line !== filter.line) return false;
+      if (filter.severity !== 'all' && f.severity !== filter.severity) return false;
+      if (filter.category !== 'all' && f.category !== filter.category) return false;
+      if (!query) return true;
+      var haystack = [
+        f.findingId, f.ruleId, f.category, f.line, f.lineLabel, f.scope,
+        f.targetAlias || '', f.testAlias || '', f.objectAlias || '',
+        f.title, f.severityLabel, f.rawSeverityLabel, f.waiverId || '',
+        f.reviewStatus || '', f.action, f.reviewSuggestion
+      ].join(' ').toLowerCase();
+      return haystack.indexOf(query) !== -1;
+    });
+  }
+
+  function renderW10SummaryStrip(report) {
+    if (!dom.w10SummaryStrip) return;
+    dom.w10SummaryStrip.textContent = '';
+    if (!report) return;
+    var c = report.riskSummary.counts;
+    var cr = report.crossReportReview.summary;
+    var items = [
+      ['blockers', '阻断', c.blockers],
+      ['insufficient', '证据不足', c.insufficient],
+      ['warnings', '警告', c.warnings],
+      ['waived', '已豁免', c.waived],
+      ['score', '风险评分', report.scoring.riskScore],
+      ['grade', '等级', report.scoring.grade],
+      ['new', '新增', cr.new],
+      ['ongoing', '持续', cr.ongoing],
+      ['confirmedFixed', '确证修复', cr.confirmedFixed],
+      ['recurrence', '复发', cr.recurrence],
+      ['untested', '未复验/未确认', cr.untested]
+    ];
+    items.forEach(function (item) {
+      var pill = h('span', 'w08-summary-pill w09-summary-pill');
+      pill.dataset.metric = item[0];
+      pill.append(h('span', '', item[1]), h('strong', '', String(item[2])));
+      dom.w10SummaryStrip.append(pill);
+    });
+  }
+
+  function renderW10Risk(report) {
+    if (!dom.w10RiskSummary) return;
+    dom.w10RiskSummary.textContent = '';
+    if (!report) {
+      dom.w10RiskSummary.append(h('p', 'w08-note', '尚未评估：请显式导入本地检查摘要与 W09 证据（并显式提供完整目标提交 SHA），或载入合成演示样例。'));
+      return;
+    }
+    dom.w10RiskSummary.append(h('p', '', '评分：' + report.scoring.riskScore + ' / 100 · 等级 ' + report.scoring.grade + '（' + report.scoring.gradeLabel + '）· ' + report.decisionLabel));
+    dom.w10RiskSummary.append(h('p', '', '评分构成：基础得分 ' + report.scoring.baseEarned + '，警告扣分 ' + report.scoring.warningPenalty));
+    dom.w10RiskSummary.append(h('p', 'w08-note', report.scoring.explanation));
+    var compList = document.createElement('ul');
+    compList.className = 'w10-compact-list';
+    report.scoring.components.forEach(function (c) {
+      compList.append(h('li', '', c.component + '（' + c.label + '）：' + c.earnedPoints + '/' + c.maxPoints + ' [' + c.status + '] — ' + c.note));
+    });
+    dom.w10RiskSummary.append(compList);
+    dom.w10RiskSummary.append(h('p', '', '跨线风险：'));
+    var lineList = document.createElement('ul');
+    lineList.className = 'w10-line-risk-list';
+    report.riskSummary.byLine.forEach(function (l) {
+      var li = h('li', '', l.line + ' · ' + l.statusLabel + '：阻断 ' + l.blockers + ' / 证据不足 ' + l.insufficient + ' / 警告 ' + l.warnings + ' / 豁免 ' + l.waived + ' — ' + l.note);
+      li.dataset.line = l.line;
+      li.dataset.status = l.status;
+      lineList.append(li);
+    });
+    dom.w10RiskSummary.append(lineList);
+    var suites = report.riskSummary.localSuites.map(function (s) { return s.name + '=' + s.status; }).join('；');
+    dom.w10RiskSummary.append(h('p', '', '本地四组状态：' + (suites || '无')));
+    dom.w10RiskSummary.append(h('p', 'w08-note', '项目级/跨线发现 ' + report.riskSummary.projectWide.findingCount + ' 条（阻断 ' + report.riskSummary.projectWide.blockers + ' / 证据不足 ' + report.riskSummary.projectWide.insufficient + ' / 警告 ' + report.riskSummary.projectWide.warnings + ' / 豁免 ' + report.riskSummary.projectWide.waived + '）。'));
+  }
+
+  function renderW10Findings(report) {
+    if (!dom.w10FindingList) return;
+    dom.w10FindingList.textContent = '';
+    dom.w10FindingsChip.textContent = report ? (report.findings.length + ' 条发现') : '0 条发现';
+    if (!report) {
+      if (dom.w10FilterMeta) dom.w10FilterMeta.textContent = '尚未评估。';
+      dom.w10FindingList.append(h('p', 'w08-note', '尚未生成 W10 门禁报告；请导入证据或载入合成演示样例。'));
+      return;
+    }
+    var filtered = w10FilteredFindings(report);
+    dom.w10FilterMeta.textContent = '当前筛选显示 ' + filtered.length + ' / ' + report.findings.length + ' 条；稳定编号基于规则/线/范围/对象，重复评估保持稳定；豁免不改变原始事实与严重度来源。';
+    if (!report.findings.length) {
+      dom.w10FindingList.append(h('p', 'w08-note', '当前未发现阻断、证据不足或警告；仍仅作本地建议，不授予合并权限。'));
+      return;
+    }
+    if (!filtered.length) {
+      dom.w10FindingList.append(h('p', 'w08-note', '当前筛选条件下没有匹配发现；可重置筛选。'));
+      return;
+    }
+    filtered.forEach(function (f) {
+      var row = h('article', 'w08-finding-row w10-finding-row');
+      row.dataset.findingId = f.findingId;
+      row.dataset.severity = f.severity;
+      row.dataset.rawSeverity = f.rawSeverity;
+      row.dataset.line = f.line;
+      row.dataset.category = f.category;
+      row.dataset.ruleId = f.ruleId;
+      row.dataset.selected = state.w10.selectedFindingId === f.findingId ? 'true' : 'false';
+      var head = h('div', 'w08-finding-head');
+      head.append(
+        w10Badge(f.findingId, 'id'),
+        w10Badge(f.severityLabel, w10SeverityKind(f.severity)),
+        w10Badge(f.lineLabel, f.line === 'ALL' ? 'info' : 'line'),
+        h('span', 'w08-finding-id', f.ruleId),
+        h('span', '', f.title)
+      );
+      row.append(head);
+      row.append(h('p', '', '范围：' + f.scope + ' · 目标 ' + (f.targetAlias || '—') + ' / 测试 ' + (f.testAlias || '—') +
+        ' · 对象 ' + (f.objectAlias || '—') + ' · 实测：' + w10FormatObservedText(f.observed) + ' · 阈值：' + w10FormatThresholdText(f.threshold)));
+      if (f.waived) {
+        row.append(h('p', '', '限时豁免：' + (f.waiverId || '—') + '（仅将有效严重度降为警告；原始事实仍保留，不计为修复）'));
+      }
+      if (f.reviewStatus) {
+        row.append(h('p', '', '跨报告复核：' + w10ContinuityLabel(f.reviewStatus)));
+      }
+      row.append(h('p', '', '处置：' + f.action));
+      row.append(h('p', 'w08-note', '复核建议：' + f.reviewSuggestion));
+      var actions = h('div', 'w08-finding-actions');
+      var detailBtn = h('button', 'btn btn-quiet btn-small', state.w10.selectedFindingId === f.findingId ? '收起详情与证据' : '查看详情与证据');
+      detailBtn.type = 'button';
+      detailBtn.dataset.w10Action = 'select-finding';
+      detailBtn.dataset.findingId = f.findingId;
+      detailBtn.setAttribute('aria-expanded', state.w10.selectedFindingId === f.findingId ? 'true' : 'false');
+      actions.append(detailBtn);
+      row.append(actions);
+      dom.w10FindingList.append(row);
+    });
+  }
+
+  function w10FormatObservedText(observed) {
+    if (!observed) return '—';
+    try { return JSON.stringify(observed); } catch (error) { return '—'; }
+  }
+
+  function w10FormatThresholdText(threshold) {
+    if (!threshold) return '—';
+    try { return JSON.stringify(threshold); } catch (error) { return '—'; }
+  }
+
+  function w10ContinuityLabel(status) {
+    return {
+      'new': '新增', ongoing: '持续', 'confirmed-fixed': '确证修复', recurrence: '复发', untested: '未复验/未确认'
+    }[status] || status || '—';
+  }
+
+  function renderW10FindingDetail(report) {
+    if (!dom.w10FindingDetail) return;
+    dom.w10FindingDetail.textContent = '';
+    if (!report || !state.w10.selectedFindingId) {
+      dom.w10FindingDetail.hidden = true;
+      return;
+    }
+    var f = report.findings.filter(function (item) { return item.findingId === state.w10.selectedFindingId; })[0];
+    if (!f) {
+      dom.w10FindingDetail.hidden = true;
+      return;
+    }
+    dom.w10FindingDetail.hidden = false;
+    var head = h('div', 'w08-finding-head');
+    head.append(h('h4', '', '发现详情 · ' + f.findingId + ' · ' + f.title), w10Badge(f.severityLabel, w10SeverityKind(f.severity)), w10Badge(f.lineLabel, 'line'));
+    var closeBtn = h('button', 'btn btn-quiet btn-small', '关闭详情');
+    closeBtn.type = 'button';
+    closeBtn.dataset.w10Action = 'close-detail';
+    head.append(closeBtn);
+    dom.w10FindingDetail.append(head);
+    dom.w10FindingDetail.append(h('p', 'w09-mono', '稳定编号：' + f.findingId + ' · 发现键：' + f.findingKey));
+    dom.w10FindingDetail.append(h('p', '', '规则：' + f.ruleId + '（' + f.category + '）· 线别：' + f.lineLabel + ' · 范围：' + f.scope +
+      ' · 目标：' + (f.targetAlias || '—') + ' / 测试：' + (f.testAlias || '—') + ' · 对象：' + (f.objectAlias || '—')));
+    dom.w10FindingDetail.append(h('p', '', '严重度：原始 ' + f.rawSeverityLabel + '（' + f.rawSeverity + '）→ 有效 ' + f.severityLabel + '（' + f.severity + '）· 硬规则：' + (f.hardRule ? '是' : '否') +
+      ' · 可豁免：' + (f.waivable ? '是' : '否') + ' · 已豁免：' + (f.waived ? '是（' + (f.waiverId || '—') + '）' : '否') +
+      ' · 跨报告复核：' + (f.reviewStatus ? w10ContinuityLabel(f.reviewStatus) : '无上次报告')));
+    dom.w10FindingDetail.append(h('p', '', '实测：' + w10FormatObservedText(f.observed) + ' · 阈值：' + w10FormatThresholdText(f.threshold)));
+    dom.w10FindingDetail.append(h('p', 'w09-mono', '事实：' + JSON.stringify(f.facts)));
+    dom.w10FindingDetail.append(h('p', '', '处置：' + f.action));
+    dom.w10FindingDetail.append(h('p', '', '复核建议：' + f.reviewSuggestion));
+    dom.w10FindingDetail.append(h('p', '', '证据定位（脱敏标签/轮次别名/告警或分组；不含路径或原始日志）：'));
+    var ul = document.createElement('ul');
+    ul.className = 'w09-evidence-list';
+    (f.evidenceRefs || []).forEach(function (ref) {
+      ul.append(h('li', '', ref.label + (ref.roundAlias ? ' · 轮次 ' + ref.roundAlias : '') + (ref.alertId ? ' · 告警 ' + ref.alertId : '') + (ref.day ? ' · UTC 日 ' + ref.day : '')));
+    });
+    if (!f.evidenceRefs || !f.evidenceRefs.length) ul.append(h('li', '', '无外部证据引用（目标/策略规则本身）'));
+    dom.w10FindingDetail.append(ul);
+  }
+
+  function renderW10Waivers(report) {
+    if (!dom.w10WaiverAudit) return;
+    dom.w10WaiverAudit.textContent = '';
+    if (!report) {
+      dom.w10WaiverChip.textContent = '0 条声明';
+      dom.w10WaiverAudit.append(h('p', 'w08-note', '尚未评估。'));
+      return;
+    }
+    var wa = report.waiverAudit;
+    dom.w10WaiverChip.textContent = wa.declarationCount + ' 条声明 · 应用 ' + wa.appliedCount + ' · 到期提醒 ' + wa.expiringSoonCount + ' · 无效 ' + wa.invalidCount;
+    if (!wa.declarationCount) {
+      dom.w10WaiverAudit.append(h('p', 'w08-note', '未提供本地豁免声明。'));
+      return;
+    }
+    dom.w10WaiverAudit.append(h('p', '', '声明 ' + wa.declarationCount + '：生效/应用 ' + wa.appliedCount + '，未匹配 ' + wa.notMatchedCount + '，过期 ' + wa.expiredCount + '，无效/冲突 ' + wa.invalidCount + '，即将到期 ' + wa.expiringSoonCount + '；已豁免发现 ' + wa.appliedFindingCount + '。'));
+    var ul = document.createElement('ul');
+    ul.className = 'w10-audit-list';
+    wa.audit.forEach(function (a) {
+      var li = h('li', '');
+      li.dataset.waiverId = a.waiverId;
+      li.dataset.status = a.status;
+      li.append(
+        w10Badge('#' + a.entryIndex + ' ' + a.waiverId, a.status === 'applied' ? 'passed' : (a.status === 'invalid' || a.status === 'conflict' ? 'error' : 'warning')),
+        h('span', '', ' ' + a.statusLabel + ' · 规则 ' + a.ruleId + ' · 线 ' + a.line + ' · 范围 ' + a.scope +
+          ' · 目标 ' + a.targetAlias + ' / 测试 ' + (a.testAlias || '—') + ' · 目标提交 ' + a.targetCommit +
+          ' · 有效期 ' + a.startAt + ' → ' + a.endAt + ' · 原因：' + a.reason +
+          (a.codes.length ? ' · 代码：' + a.codes.join('、') : '') +
+          (a.appliedFindingIds.length ? ' · 已应用发现：' + a.appliedFindingIds.join('、') : '') +
+          (a.reminder ? ' · ' + a.reminder : ''))
+      );
+      ul.append(li);
+    });
+    dom.w10WaiverAudit.append(ul);
+  }
+
+  function renderW10Continuity(report) {
+    if (!dom.w10Continuity) return;
+    dom.w10Continuity.textContent = '';
+    if (!report) {
+      dom.w10ContinuityChip.textContent = '未导入上次报告';
+      dom.w10Continuity.append(h('p', 'w08-note', '尚未评估。'));
+      return;
+    }
+    var cr = report.crossReportReview;
+    if (!cr.available) {
+      dom.w10ContinuityChip.textContent = '未导入上次报告';
+      dom.w10Continuity.append(h('p', 'w08-note', cr.note));
+      return;
+    }
+    dom.w10ContinuityChip.textContent = '新增 ' + cr.summary.new + ' · 持续 ' + cr.summary.ongoing + ' · 确证修复 ' + cr.summary.confirmedFixed + ' · 复发 ' + cr.summary.recurrence + ' · 未确认 ' + cr.summary.untested;
+    dom.w10Continuity.append(h('p', '', '跨报告摘要：新增 ' + cr.summary.new + ' · 持续 ' + cr.summary.ongoing + ' · 确证修复 ' + cr.summary.confirmedFixed + ' · 复发 ' + cr.summary.recurrence + ' · 未复验/未确认 ' + cr.summary.untested));
+    dom.w10Continuity.append(h('p', '', '上次报告指纹：' + cr.previousReportFingerprint + '；评估时刻：' + cr.previousEvaluatedAt + '；目标变化：' + (cr.targetChanged ? '是' : '否') + '，策略变化：' + (cr.policyChanged ? '是' : '否')));
+    if (cr.targetChanged || cr.policyChanged) {
+      dom.w10Continuity.append(h('p', 'w08-note', '目标或策略变化：上次发现不自动判为确证修复，旧证据基准已变化，需按当前目标/策略重新复验（旧问题记为未复验/未确认）。'));
+    }
+    dom.w10Continuity.append(h('p', 'w08-note', cr.note));
+    if (!cr.items.length) {
+      dom.w10Continuity.append(h('p', 'w08-note', '无新增/变化项。'));
+      return;
+    }
+    var ul = document.createElement('ul');
+    ul.className = 'w10-audit-list';
+    cr.items.forEach(function (item) {
+      var li = h('li', '');
+      li.dataset.continuityStatus = item.status;
+      li.append(w10Badge(w10ContinuityLabel(item.status), item.status === 'confirmed-fixed' ? 'passed' : (item.status === 'recurrence' ? 'error' : 'warning')),
+        h('span', '', ' ' + item.findingId + ' · ' + item.ruleId + ' · ' + item.line + ' · ' + item.title + (item.reason ? '（' + item.reason + '）' : '') + ' — ' + item.note +
+          (item.evidenceRefs && item.evidenceRefs.length ? '；证据：' + item.evidenceRefs.map(function (e) { return e.label; }).join('、') : '')));
+      ul.append(li);
+    });
+    dom.w10Continuity.append(ul);
+  }
+
+  function renderW10Evidence(report) {
+    if (!dom.w10EvidenceList) return;
+    dom.w10EvidenceList.textContent = '';
+    if (!report) {
+      dom.w10EvidenceChip.textContent = '未载入证据';
+      dom.w10EvidenceList.append(h('p', 'w08-note', '尚未载入证据。'));
+      return;
+    }
+    var l = report.evidenceLedger.localSummary;
+    var w = report.evidenceLedger.w09;
+    dom.w10EvidenceChip.textContent = '本地摘要 ' + (l.provided ? '已载入' : '缺失') + ' · W09 ' + (w.provided ? ('已载入（' + w.day + '）') : '缺失') + ' · 预算 ' + report.evidenceLedger.budgets.policyBudgetCount + ' 项';
+    var localBox = h('div', 'w10-evidence-card');
+    localBox.dataset.evidence = 'local-summary';
+    localBox.append(h('h4', '', '本地项目检查（四组声明完整度）'));
+    if (!l.provided) localBox.append(h('p', 'w08-note', '未提供 summary.json（证据不足，不可豁免）。'));
+    else {
+      localBox.append(h('p', '', '目标状态：' + l.targetStatus + ' · checkout 一致=' + (l.checkoutConsistent ? '是' : '否') + ' · dirty=' + (l.dirty ? '是' : '否') +
+        ' · 时间 ' + l.startedAt + ' → ' + l.finishedAt + ' · 年龄 ' + (l.ageHours === null ? '—' : l.ageHours + ' h') + ' · 过期=' + (l.stale ? '是' : '否') +
+        ' · 未来=' + (l.future ? '是' : '否') + ' · 合成演示=' + (l.syntheticDemo ? '是' : '否')));
+      l.suites.forEach(function (s) {
+        localBox.append(h('p', 'w09-mono', s.name + '：' + s.statusLabel + ' · exit=' + (s.exitCode === null ? '—' : s.exitCode) + ' · 脚本指纹=' + (s.scriptFingerprintShort || '缺失') + ' · 证据有效=' + (s.evidenceValid ? '是' : '否')));
+      });
+    }
+    dom.w10EvidenceList.append(localBox);
+    var w09Box = h('div', 'w10-evidence-card');
+    w09Box.dataset.evidence = 'w09';
+    w09Box.append(h('h4', '', 'W09 巡检证据（所选 UTC 日末快照，严格截止）'));
+    w09Box.append(h('p', 'w08-note', 'W09 为小型白名单套件，仅代表该线小范围检查，不代表整线或全项目通过，不能替代四组项目检查。'));
+    if (!w.provided) w09Box.append(h('p', 'w08-note', '未提供 W09 状态/日报；W09 小型套件不能替代四组项目检查。'));
+    else {
+      w09Box.append(h('p', '', '输入类型：' + w.inputKind + ' · 所选 UTC 日：' + w.day + ' · 日末切片截止（仅切日）：' + w.asOfCutoff + ' · 生成：' + w.generatedAt +
+        ' · 来源：' + w.sourceLabel + ' · 合成演示=' + (w.synthetic ? '是' : '否') + ' · 历史可还原=' + (w.historyRestorable ? '是' : '否')));
+      w09Box.append(h('p', '', '新鲜度（最新有效目标主巡检实际执行时间）：' + (w.freshnessAt || '不可用') +
+        ' · 年龄 ' + (w.freshnessAgeHours === null ? '—' : w.freshnessAgeHours + ' h') +
+        ' · 过期=' + (w.freshnessStale ? '是' : '否') + ' · 未来=' + (w.freshnessFuture ? '是' : '否') +
+        ' · 口径 ' + w.freshnessBasis + '（日末 cutoff 仅切日；基线/历史参照/复验/回放/错版本/未来不刷新新鲜度，无同日负年龄）'));
+      w09Box.append(h('p', '', '目标初始轮次 ' + w.targetInitialRuns.length + '（有效完整 ' + w.validTargetInitialRuns.length + '）；复验轮次 ' + w.retestRuns.length +
+        '；固定基线/历史参照轮次 ' + w.referenceRuns.length + '（仅参考，不计入当前缺证/预算/时效/目标通过）；无效/不计入 ' + w.invalidRuns.length +
+        ' · 基线：' + (w.baseline ? (w.baseline.status + '，样本 ' + w.baseline.sampleRuns + '/' + w.baseline.requiredRuns + '，版本匹配=' + w.baselineVersionMatch) : '缺失')));
+      if (w.referenceRuns.length) {
+        w09Box.append(h('p', 'w08-note', '合法参考轮次：' + w.referenceRuns.map(function (x) { return (x.roundAlias || x.roundKey.slice(0, 12)) + '[' + x.reason + ' · ' + x.versionLabel + ']'; }).join('；')));
+      }
+      if (w.invalidRuns.length) {
+        w09Box.append(h('p', 'w08-note', '无效/不计入轮次：' + w.invalidRuns.map(function (x) { return (x.roundAlias || x.roundKey.slice(0, 12)) + '[' + (x.reasonCodes || []).join(',') + ']'; }).join('；')));
+      }
+      if (w.retests.length) {
+        w09Box.append(h('p', 'w08-note', '复验记录（与初始轮次/基线分开）：' + w.retests.map(function (rt) { return (rt.alertId + ':' + (rt.testAlias || rt.targetAlias || rt.line) + '=' + rt.outcome); }).join('；')));
+      }
+      w09Box.append(h('p', '', '告警计数：总 ' + w.alertCounts.total + '（活动 ' + w.alertCounts.active + ' / 恢复 ' + w.alertCounts.recovered +
+        '；失败 ' + w.alertCounts.failure + '，变慢 ' + w.alertCounts.slowdown + '，覆盖 ' + w.alertCounts.coverage_missing + '，兼容性 ' + w.alertCounts.compatibility + '）'));
+      w09Box.append(h('p', 'w08-note', '数据缺口：' + (w.gapCodes.length ? w.gapCodes.join('、') : '无') + '；已知缺口：' + (w.knownGaps.length ? w.knownGaps.map(function (g) { return g.line + ' x' + g.count; }).join('、') : '未列（仍为边界）')));
+      w09Box.append(h('p', 'w08-note', '指标观测：测试耗时 ' + w.metrics.testObservationCount + '，资源 ' + w.metrics.resourceObservationCount + '；有效目标初始轮次 ' + w.metrics.validTargetInitialRunCount));
+    }
+    dom.w10EvidenceList.append(w09Box);
+    var policyBox = h('div', 'w10-evidence-card');
+    policyBox.dataset.evidence = 'policy';
+    policyBox.append(h('h4', '', '策略、预算与比较提交'));
+    policyBox.append(h('p', '', '策略 ' + report.policy.policyId + ' · 指纹 ' + report.policy.policyFingerprint + ' · 时效 本地≤' + report.policy.freshness.maxLocalSummaryAgeHours + 'h / W09≤' + report.policy.freshness.maxW09AgeHours + 'h / 未来偏移≤' + report.policy.freshness.maxFutureSkewSeconds + 's · 豁免上限 ' + report.policy.waiver.maxDurationDays + ' 天 / 提醒 ' + report.policy.waiver.reminderHours + 'h'));
+    policyBox.append(h('p', 'w08-note', '预算指标：' + report.policy.budgets.map(function (b) { return b.budgetId + '=' + b.metric + '≤' + b.threshold + b.unit + '(' + b.severity + ')'; }).join('；')));
+    if (w.provided && w.comparison) {
+      policyBox.append(h('p', 'w08-note', '比较提交/跨提交：crossCommit=' + (w.comparison.crossCommit ? '是' : '否') + '；固定基线=' + (w.comparison.baseline && w.comparison.baseline.gitCommit ? w.comparison.baseline.gitCommit : '—') + '；当前轮次=' + ((w.comparison.runs || []).map(function (x) { return x.gitCommit || '—'; }).join('、') || '—')));
+    }
+    dom.w10EvidenceList.append(policyBox);
+  }
+
+  function w10BoundaryTexts(report) {
+    return report ? report.policyBoundaries.concat(report.limitations) : core.W10_POLICY_BOUNDARIES.concat(core.W10_LIMITATIONS);
+  }
+
+  function renderW10View() {
+    if (!dom.w10Panel) return;
+    w10SyncPolicyOptions();
+    if (dom.w10ModeSelect) dom.w10ModeSelect.value = state.w10.mode;
+    if (dom.w10PolicySelect) dom.w10PolicySelect.value = state.w10.policyChoice;
+    if (dom.w10ModeChip) dom.w10ModeChip.textContent = '模式：' + (state.w10.mode === 'merge' ? '合并前评估（本地建议）' : '提交前预检（仅开发参考）');
+    updateW10EntrySummary();
+    var report = state.w10.lastReport;
+    if (dom.w10BoundaryNote) {
+      dom.w10BoundaryNote.textContent = '';
+      w10BoundaryTexts(report).forEach(function (text) { dom.w10BoundaryNote.append(h('li', '', text)); });
+    }
+    if (!report) {
+      if (dom.w10DecisionChip) { dom.w10DecisionChip.textContent = '决策：尚未评估'; dom.w10DecisionChip.dataset.decision = 'none'; }
+      if (dom.w10ScoreChip) dom.w10ScoreChip.textContent = '评分：—';
+      if (dom.w10SourceChip) dom.w10SourceChip.textContent = '来源：未载入';
+      if (dom.w10TargetChip) dom.w10TargetChip.textContent = '目标：—';
+      if (dom.w10Meta) dom.w10Meta.textContent = '需显式导入证据并确认完整目标提交；预检仅开发参考，合并前须使用 merge 模式评估。';
+      if (dom.w10DemoBanner) dom.w10DemoBanner.hidden = true;
+      if (dom.w10ExportMdBtn) dom.w10ExportMdBtn.disabled = true;
+      if (dom.w10ExportJsonBtn) dom.w10ExportJsonBtn.disabled = true;
+      if (dom.w10AdviceNote) dom.w10AdviceNote.textContent = '本地建议声明：W10 仅评估显式输入并输出建议，绝不授予合并/发布/审批权限；声明完整度不代表已核验实际日志/签名；硬性检查/版本完整性/真实测试失败/关键缺证/时间完整性不可豁免。';
+      renderW10SummaryStrip(null);
+      renderW10Risk(null);
+      renderW10Findings(null);
+      renderW10FindingDetail(null);
+      renderW10Waivers(null);
+      renderW10Continuity(null);
+      renderW10Evidence(null);
+      if (dom.w10PolicySummary) dom.w10PolicySummary.textContent = '策略：未载入（评估时使用所选默认/严格策略或导入自定义策略）。';
+      if (dom.w10KnownGapsNote) dom.w10KnownGapsNote.textContent = '已知缺口 V/T/D/W：既有未接入/未运行/不可自观测边界，非失败、非告警、不计通过分，不冒充已覆盖。';
+      return;
+    }
+    if (dom.w10TargetInput && document.activeElement !== dom.w10TargetInput) {
+      dom.w10TargetInput.value = report.targetCommit || state.w10.targetInput || '';
+    }
+    if (dom.w10ModeSelect) dom.w10ModeSelect.value = report.mode;
+    if (dom.w10PolicySelect) {
+      dom.w10PolicySelect.value = state.w10.policyChoice;
+    }
+    if (dom.w10DecisionChip) {
+      dom.w10DecisionChip.textContent = '决策：' + report.decisionLabel + '（退出码 ' + report.exitCode + '）';
+      dom.w10DecisionChip.dataset.decision = report.decision;
+    }
+    if (dom.w10ScoreChip) dom.w10ScoreChip.textContent = '评分：' + report.scoring.riskScore + ' / 100 · ' + report.scoring.grade + '（' + report.scoring.gradeLabel + '）';
+    var demo = w10IsDemoReport(report);
+    if (dom.w10SourceChip) dom.w10SourceChip.textContent = demo ? '来源：合成演示/非真实证据' : '来源：显式本地证据（仅本地建议）';
+    if (dom.w10TargetChip) dom.w10TargetChip.textContent = '目标：' + (report.targetCommit || '未提供/无效') + (report.targetStatus === 'valid' ? '' : '（' + report.targetStatus + '）');
+    if (dom.w10ModeChip) dom.w10ModeChip.textContent = '模式：' + report.modeLabel;
+    if (dom.w10Meta) {
+      dom.w10Meta.textContent = '评估时刻（UTC）' + report.evaluatedAt + ' · 模式 ' + report.modeLabel + ' · 规则 ' + report.rulesVersion + ' · 策略 ' + report.policy.policyId + '（' + report.policy.policyFingerprint.slice(0, 12) + '…）· localAdviceOnly=true · mergeAuthority=not-granted' + (report.precheckOnly ? ' · 预检仅开发参考' : '');
+    }
+    if (dom.w10DemoBanner) {
+      dom.w10DemoBanner.hidden = !demo;
+      if (demo) dom.w10DemoBanner.textContent = '合成演示/非真实证据：合成与真实严格隔离，不产生真实放行结论（永不 exit 0）；当前决策 ' + report.decision + ' / 退出码 ' + report.exitCode + '。';
+    }
+    if (dom.w10AdviceNote) dom.w10AdviceNote.textContent = report.notice + '（localAdviceOnly=' + report.localAdviceOnly + '，mergeAuthority=' + report.mergeAuthority + '）';
+    if (dom.w10ScopeSummary) dom.w10ScopeSummary.textContent = report.modeLabel + ' · 目标 ' + (report.targetCommit || '未提供/无效') + ' · 决策 ' + report.decisionLabel + '（exit ' + report.exitCode + '）· 仅本地显式输入/合成样例，不联网、不执行命令、不保存、不授予合并权限。';
+    if (dom.w10PolicySummary) dom.w10PolicySummary.textContent = '策略：' + report.policy.policyId + ' / 指纹 ' + report.policy.policyFingerprint + '；预算 ' + report.policy.budgets.map(function (b) { return b.budgetId + '=' + b.metric + '≤' + b.threshold + b.unit; }).join('、');
+    if (dom.w10KnownGapsNote) dom.w10KnownGapsNote.textContent = '已知缺口 V/T/D/W（非失败、非告警、不计通过分）：' + report.knownGaps.map(function (g) { return g.line + '=' + g.label + '（证据计数 ' + g.count + '）'; }).join('；');
+    renderW10SummaryStrip(report);
+    renderW10Risk(report);
+    renderW10Findings(report);
+    renderW10FindingDetail(report);
+    renderW10Waivers(report);
+    renderW10Continuity(report);
+    renderW10Evidence(report);
+    if (dom.w10ExportMdBtn) dom.w10ExportMdBtn.disabled = false;
+    if (dom.w10ExportJsonBtn) dom.w10ExportJsonBtn.disabled = false;
+    var names = core.w10GateReportFileNames();
+    if (dom.w10DownloadNote) dom.w10DownloadNote.textContent = '固定脱敏文件名：' + names.markdown + ' / ' + names.json + '；JSON 内嵌归一化输入切片，回读时由核心确定性重算校验；展示仅含脱敏别名/哈希/数值，不含原始日志、路径、账号或密钥。';
+  }
+
+  function openW10View() {
+    setView('w10');
+    renderW10View();
+    if (dom.w10Panel) dom.w10Panel.focus({ preventScroll: true });
+  }
+
+  function closeW10View() {
+    setView('workbench');
+    if (dom.w10OpenBtn && !dom.w10OpenBtn.hidden) dom.w10OpenBtn.focus({ preventScroll: true });
+    else if (dom.w10OpenTopBtn) dom.w10OpenTopBtn.focus({ preventScroll: true });
+  }
+
+  function w10LoadReportReadback(report, message, toastText) {
+    state.w10 = createDefaultW10State();
+    state.w10.normalizedBase = report.inputs;
+    state.w10.mode = report.mode;
+    state.w10.targetInput = report.targetCommit || '';
+    state.w10.nowFixed = report.evaluatedAt;
+    var defaultChecked = core.w10ValidatePolicy(core.w10DefaultPolicy());
+    var strictChecked = core.w10ValidatePolicy(core.w10StrictPolicy());
+    if (defaultChecked.ok && core.canonicalStringify(report.policy) === core.canonicalStringify(defaultChecked.policy)) {
+      state.w10.policyChoice = 'default';
+    } else if (strictChecked.ok && core.canonicalStringify(report.policy) === core.canonicalStringify(strictChecked.policy)) {
+      state.w10.policyChoice = 'strict';
+    } else {
+      state.w10.policyChoice = 'custom';
+      state.w10.customPolicy = report.policy;
+    }
+    state.w10.lastReport = report;
+    if (dom.w10TargetInput) dom.w10TargetInput.value = report.targetCommit || '';
+    w10SetAlert(null);
+    renderW10View();
+    w10SetStatus(message);
+    if (toastText) showToast(toastText);
+  }
+
+  function evaluateW10() {
+    var sel = state.w10;
+    var policy;
+    if (sel.policyChoice === 'strict') policy = core.w10StrictPolicy();
+    else if (sel.policyChoice === 'custom') {
+      if (!sel.customPolicy) {
+        w10SetAlert('尚未载入有效自定义策略；请先导入策略 JSON 或选择默认/严格策略。');
+        return false;
+      }
+      policy = sel.customPolicy;
+    } else policy = core.w10DefaultPolicy();
+    var mode = sel.mode;
+    var targetRaw = dom.w10TargetInput ? dom.w10TargetInput.value : (sel.targetInput || '');
+    var evaluatedAt;
+    var res;
+    if (sel.normalizedBase) {
+      var target = targetRaw && targetRaw.trim() ? core.w08NormalizeTargetCommit(targetRaw.trim()) : { provided: false, valid: true, value: null };
+      var targetStatus = !target.valid ? 'invalid' : (target.provided ? 'valid' : 'missing');
+      var checkedPolicy = core.w10ValidatePolicy(policy);
+      if (!checkedPolicy.ok) {
+        w10SetAlert('门禁策略校验失败（脱敏错误）；当前报告保持不变。');
+        return false;
+      }
+      evaluatedAt = sel.nowFixed || sel.normalizedBase.evaluatedAt;
+      var overrides = Object.assign({}, sel.normalizedBase, {
+        mode: mode, policy: checkedPolicy.policy, evaluatedAt: evaluatedAt,
+        targetCommit: target.valid ? target.value : null, targetStatus: targetStatus
+      });
+      res = core.w10EvaluateNormalizedInputs(overrides);
+    } else {
+      evaluatedAt = sel.nowFixed || new Date().toISOString();
+      res = core.w10EvaluateFromRawInputs({
+        mode: mode, policy: policy, targetSha: targetRaw, evaluatedAt: evaluatedAt,
+        localSummary: sel.inputs.localSummary,
+        w09Input: sel.inputs.w09Input,
+        w09Day: sel.inputs.w09Day,
+        waivers: sel.inputs.waivers,
+        previousReport: sel.inputs.previousReport
+      });
+    }
+    if (!res.ok) {
+      w10SetAlert('门禁评估失败：输入/策略校验未通过（脱敏错误）；当前报告与输入保持不变。');
+      w10SetStatus('评估失败：请检查输入文件与完整目标提交 SHA。');
+      return false;
+    }
+    sel.lastReport = res.report;
+    if (sel.selectedFindingId && !res.report.findings.some(function (f) { return f.findingId === sel.selectedFindingId; })) {
+      sel.selectedFindingId = null;
+    }
+    w10SetAlert(null);
+    renderW10View();
+    w10SetStatus('已生成 W10 门禁报告：' + res.report.decisionLabel + '（退出码 ' + res.report.exitCode + '，评分 ' + res.report.scoring.riskScore + '，' + res.report.findings.length + ' 条发现）；仅本地建议，不授予合并权限。');
+    return true;
+  }
+
+  function parseW10FileText(text) {
+    var trimmed = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    var raw;
+    try { raw = JSON.parse(trimmed); } catch (error) { return { ok: false }; }
+    if (raw && raw.reportType === core.W10_REPORT_FORMAT) {
+      var parsedW10 = core.parseW10GateReportText(trimmed);
+      if (!parsedW10.ok) return { ok: false };
+      return { ok: true, kind: 'w10Report', report: parsedW10.report };
+    }
+    if (raw && raw.format === core.W10_POLICY_FORMAT) {
+      var parsedPolicy = core.parseW10PolicyText(trimmed);
+      if (!parsedPolicy.ok) return { ok: false };
+      return { ok: true, kind: 'policy', policy: parsedPolicy.policy };
+    }
+    if (raw && raw.format === core.W10_WAIVERS_FORMAT) {
+      var parsedWaivers = core.parseW10WaiversText(trimmed);
+      if (!parsedWaivers.ok) return { ok: false };
+      return { ok: true, kind: 'waivers', waivers: parsedWaivers.waivers };
+    }
+    if (raw && raw.reportType === core.W09_REPORT_FORMAT) {
+      var parsedW09Report = core.parseW09DailyReportText(trimmed);
+      if (!parsedW09Report.ok) return { ok: false };
+      return { ok: true, kind: 'w09Report', w09Input: parsedW09Report.report, label: 'W09 日报 ' + parsedW09Report.report.day };
+    }
+    if (raw && raw.format === core.W09_STATE_FORMAT) {
+      var parsedW09State = core.parseW09StateText(trimmed);
+      if (!parsedW09State.ok) return { ok: false };
+      return { ok: true, kind: 'w09State', w09Input: parsedW09State.state, label: 'W09 状态（按 lastDay 日末快照）' };
+    }
+    var parsedLocal = core.parseW08LocalChecksSummaryText(trimmed);
+    if (parsedLocal.ok) return { ok: true, kind: 'localSummary', localSummary: parsedLocal.summary };
+    return { ok: false };
+  }
+
+  async function handleW10FileSelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    var seq = state.w10.importSeq + 1;
+    state.w10.importSeq = seq;
+    if (list.length > 8) {
+      w10SetAlert('导入失败：一次最多选择 8 份显式 W10 输入 JSON；当前状态保持不变。');
+      return;
+    }
+    var total = 0;
+    for (var si = 0; si < list.length; si += 1) {
+      if (typeof list[si].size !== 'number' || list[si].size < 0 || list[si].size > core.W09_MAX_REPORT_BYTES) {
+        w10SetAlert('导入失败：单份文件需不超过 W09 报告上限（6 MiB）；当前状态保持不变。');
+        return;
+      }
+      total += list[si].size;
+      if (total > 8 * 1024 * 1024) {
+        w10SetAlert('导入失败：所选文件合计超过 8 MiB；当前状态保持不变。');
+        return;
+      }
+    }
+    try {
+      var parsedList = [];
+      for (var i = 0; i < list.length; i += 1) {
+        var text = await list[i].text();
+        if (seq !== state.w10.importSeq) return;
+        var parsed = parseW10FileText(text);
+        if (!parsed.ok) {
+          w10SetAlert('导入失败：存在无法识别的格式、篡改或校验未通过的 W10/W09/W08 输入（脱敏错误）；当前状态保持不变。');
+          return;
+        }
+        parsedList.push(parsed);
+      }
+      if (seq !== state.w10.importSeq) return;
+      var counts = { w10Report: 0, policy: 0, waivers: 0, w09Report: 0, w09State: 0, localSummary: 0 };
+      parsedList.forEach(function (item) { counts[item.kind] = (counts[item.kind] || 0) + 1; });
+      if (counts.w10Report > 0) {
+        if (list.length !== 1) {
+          w10SetAlert('导入失败：W10 报告回读需单独选择 1 份报告 JSON；当前状态保持不变。');
+          return;
+        }
+        w10LoadReportReadback(parsedList[0].report, '已回读 W10 门禁报告（校验通过：归一化输入重算与指纹一致；仅内存，不保存）。', '已回读 W10 门禁报告');
+        return;
+      }
+      if (counts.policy > 1 || counts.waivers > 1 || counts.w09Report + counts.w09State > 1 || counts.localSummary > 1) {
+        w10SetAlert('导入失败：同类型输入一次只能选择一份（策略/豁免/W09/本地摘要各至多 1 份）；当前状态保持不变。');
+        return;
+      }
+      var sel = state.w10;
+      var snapshot = {
+        inputs: Object.assign({}, sel.inputs),
+        customPolicy: sel.customPolicy,
+        policyChoice: sel.policyChoice,
+        sample: sel.sample,
+        normalizedBase: sel.normalizedBase,
+        nowFixed: sel.nowFixed,
+        selectedFindingId: sel.selectedFindingId
+      };
+      var loadedLabels = [];
+      parsedList.forEach(function (item) {
+        if (item.kind === 'localSummary') { sel.inputs.localSummary = item.localSummary; loadedLabels.push('本地检查摘要'); }
+        else if (item.kind === 'w09Report') { sel.inputs.w09Input = item.w09Input; sel.inputs.w09Day = null; loadedLabels.push(item.label); }
+        else if (item.kind === 'w09State') { sel.inputs.w09Input = item.w09Input; sel.inputs.w09Day = null; loadedLabels.push(item.label); }
+        else if (item.kind === 'policy') { sel.customPolicy = item.policy; sel.policyChoice = 'custom'; loadedLabels.push('自定义策略 ' + item.policy.policyId); }
+        else if (item.kind === 'waivers') { sel.inputs.waivers = item.waivers; loadedLabels.push('限时豁免声明'); }
+      });
+      sel.sample = false;
+      sel.normalizedBase = null;
+      sel.nowFixed = null;
+      sel.selectedFindingId = null;
+      w10SetAlert(null);
+      if (!evaluateW10()) {
+        sel.inputs = snapshot.inputs;
+        sel.customPolicy = snapshot.customPolicy;
+        sel.policyChoice = snapshot.policyChoice;
+        sel.sample = snapshot.sample;
+        sel.normalizedBase = snapshot.normalizedBase;
+        sel.nowFixed = snapshot.nowFixed;
+        sel.selectedFindingId = snapshot.selectedFindingId;
+        renderW10View();
+        w10SetAlert('门禁评估失败：输入/策略/时间链校验未通过（脱敏错误）；已恢复原输入与报告，当前状态保持不变。');
+        return;
+      }
+      w10SetStatus('已载入：' + loadedLabels.join('、') + '（仅内存，不保存）；已按当前模式/策略/目标评估。');
+    } catch (error) {
+      if (seq !== state.w10.importSeq) return;
+      w10SetAlert('导入失败：无法读取所选本地文件；当前状态保持不变。');
+    }
+  }
+
+  async function handleW10PreviousSelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    var seq = state.w10.previousImportSeq + 1;
+    state.w10.previousImportSeq = seq;
+    if (list.length !== 1 || typeof list[0].size !== 'number' || list[0].size < 0 || list[0].size > core.W10_MAX_REPORT_BYTES) {
+      w10SetAlert('导入上次报告失败：仅选择 1 份不超过 4 MiB 的 W10 报告 JSON；当前状态保持不变。');
+      return;
+    }
+    if (state.w10.normalizedBase) {
+      w10SetAlert('当前为 W10 报告回读视图；如需接续复核，请导入当前证据后用「导入上次 W10 报告」选择上次报告。');
+      return;
+    }
+    try {
+      var text = await list[0].text();
+      if (seq !== state.w10.previousImportSeq) return;
+      var parsed = core.parseW10GateReportText(text);
+      if (!parsed.ok) {
+        w10SetAlert('导入上次报告失败：W10 报告回读校验未通过（脱敏错误）；当前状态保持不变。');
+        return;
+      }
+      var prevBefore = state.w10.inputs.previousReport;
+      var sampleBefore = state.w10.sample;
+      var selectedBefore = state.w10.selectedFindingId;
+      state.w10.inputs.previousReport = parsed.report;
+      state.w10.sample = false;
+      state.w10.selectedFindingId = null;
+      w10SetAlert(null);
+      if (!evaluateW10()) {
+        state.w10.inputs.previousReport = prevBefore;
+        state.w10.sample = sampleBefore;
+        state.w10.selectedFindingId = selectedBefore;
+        renderW10View();
+        w10SetAlert('导入上次报告失败：时间链校验未通过（上次报告评估时刻晚于本次评估时刻，禁止时间倒流/未来报告；脱敏错误）；当前报告与输入保持不变。');
+        return;
+      }
+      w10SetStatus('已载入上次 W10 报告并完成跨报告复核（新增/持续/确证修复/复发/未确认；严格时间链与新证据）；仅内存，不保存。');
+    } catch (error) {
+      if (seq !== state.w10.previousImportSeq) return;
+      w10SetAlert('导入上次报告失败：无法读取所选本地文件；当前状态保持不变。');
+    }
+  }
+
+  function loadW10SyntheticSample() {
+    var bundle = core.w10BuildSyntheticBundle();
+    if (!bundle) {
+      w10SetAlert('无法载入 W10 合成演示样例（脱敏错误）；当前状态保持不变。');
+      return;
+    }
+    var sel = createDefaultW10State();
+    sel.mode = bundle.mode;
+    sel.policyChoice = 'default';
+    sel.targetInput = bundle.targetSha;
+    sel.inputs.localSummary = bundle.localSummary;
+    sel.inputs.w09Input = bundle.w09Input;
+    sel.inputs.w09Day = null;
+    sel.inputs.waivers = bundle.waivers;
+    sel.inputs.previousReport = bundle.previousReport;
+    sel.nowFixed = bundle.evaluatedAt;
+    sel.sample = true;
+    state.w10 = sel;
+    if (dom.w10TargetInput) dom.w10TargetInput.value = bundle.targetSha;
+    w10SetAlert(null);
+    evaluateW10();
+    w10SetStatus('已载入 W10 合成演示样例（非真实证据）：合成本地检查摘要 + W09 合成演示日报 + 限时豁免审计 + 上次报告复核；永不产生真实放行。');
+    showToast('已载入 W10 合成演示样例（非真实证据）');
+  }
+
+  function clearW10State() {
+    state.w10.importSeq += 1;
+    state.w10.previousImportSeq += 1;
+    state.w10 = createDefaultW10State();
+    w10SetAlert(null);
+    renderW10View();
+    w10SetStatus('已清空 W10 门禁输入与报告（仅内存；不影响 W09/W08 状态或工作台数据）。');
+  }
+
+  function w10Export(kind) {
+    var report = state.w10.lastReport;
+    if (!report) return;
+    var names = core.w10GateReportFileNames();
+    var text = null;
+    var filename = null;
+    var mime = 'application/json;charset=utf-8';
+    if (kind === 'md') {
+      text = core.w10RenderGateReportMarkdown(report);
+      filename = names.markdown;
+      mime = 'text/markdown;charset=utf-8';
+    } else {
+      text = core.w10SerializeGateReportJson(report);
+      filename = names.json;
+    }
+    if (text === null || text === undefined) {
+      w10SetAlert('导出门禁报告失败：报告序列化/回读校验未通过（脱敏错误）。');
+      return;
+    }
+    triggerW08Download(filename, text, mime);
+    w10SetAlert(null);
+    w10SetStatus('已导出 ' + filename + '（' + report.decisionLabel + ' / 退出码 ' + report.exitCode + '；仅本地建议，不授予合并权限；仅显式点击触发，未上传网络）。');
+    showToast('已导出 ' + filename);
+  }
+
+  function bindW10Events() {
+    if (!dom.w10Panel) return;
+    dom.w10OpenTopBtn.addEventListener('click', function () {
+      if (state.view === 'w10') closeW10View();
+      else openW10View();
+    });
+    dom.w10OpenBtn.addEventListener('click', openW10View);
+    dom.w10BackBtn.addEventListener('click', closeW10View);
+    dom.w10ImportBtn.addEventListener('click', function () { dom.w10FileInput.click(); });
+    dom.w10FileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.w10FileInput.files || []);
+      dom.w10FileInput.value = '';
+      handleW10FileSelection(files);
+    });
+    dom.w10PreviousBtn.addEventListener('click', function () { dom.w10PreviousInput.click(); });
+    dom.w10PreviousInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.w10PreviousInput.files || []);
+      dom.w10PreviousInput.value = '';
+      handleW10PreviousSelection(files);
+    });
+    dom.w10SampleBtn.addEventListener('click', loadW10SyntheticSample);
+    dom.w10EvaluateBtn.addEventListener('click', function () { evaluateW10(); });
+    dom.w10ClearBtn.addEventListener('click', clearW10State);
+    dom.w10AlertDismiss.addEventListener('click', function () { w10SetAlert(null); });
+    dom.w10ModeSelect.addEventListener('change', function () {
+      state.w10.mode = dom.w10ModeSelect.value;
+      if (dom.w10ModeChip) dom.w10ModeChip.textContent = '模式：' + (state.w10.mode === 'merge' ? '合并前评估（本地建议）' : '提交前预检（仅开发参考）');
+      evaluateW10();
+    });
+    dom.w10PolicySelect.addEventListener('change', function () {
+      if (dom.w10PolicySelect.value === 'custom' && !state.w10.customPolicy) {
+        dom.w10PolicySelect.value = state.w10.policyChoice;
+        w10SetAlert('尚未载入自定义策略 JSON；保持原策略。');
+        return;
+      }
+      state.w10.policyChoice = dom.w10PolicySelect.value;
+      evaluateW10();
+    });
+    dom.w10TargetInput.addEventListener('input', function () { state.w10.targetInput = dom.w10TargetInput.value; });
+    dom.w10TargetInput.addEventListener('change', function () {
+      state.w10.targetInput = dom.w10TargetInput.value;
+      if (state.w10.lastReport) evaluateW10();
+    });
+    dom.w10TargetInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        state.w10.targetInput = dom.w10TargetInput.value;
+        evaluateW10();
+      }
+    });
+    dom.w10LineFilter.addEventListener('change', function () {
+      state.w10.filter.line = dom.w10LineFilter.value;
+      renderW10Findings(state.w10.lastReport);
+      renderW10FindingDetail(state.w10.lastReport);
+    });
+    dom.w10SeverityFilter.addEventListener('change', function () {
+      state.w10.filter.severity = dom.w10SeverityFilter.value;
+      renderW10Findings(state.w10.lastReport);
+      renderW10FindingDetail(state.w10.lastReport);
+    });
+    dom.w10CategoryFilter.addEventListener('change', function () {
+      state.w10.filter.category = dom.w10CategoryFilter.value;
+      renderW10Findings(state.w10.lastReport);
+      renderW10FindingDetail(state.w10.lastReport);
+    });
+    dom.w10QueryInput.addEventListener('input', function () {
+      state.w10.filter.query = dom.w10QueryInput.value;
+      renderW10Findings(state.w10.lastReport);
+      renderW10FindingDetail(state.w10.lastReport);
+    });
+    dom.w10ResetFilters.addEventListener('click', function () {
+      state.w10.filter = { line: 'all', severity: 'all', category: 'all', query: '' };
+      dom.w10LineFilter.value = 'all';
+      dom.w10SeverityFilter.value = 'all';
+      dom.w10CategoryFilter.value = 'all';
+      dom.w10QueryInput.value = '';
+      renderW10Findings(state.w10.lastReport);
+      renderW10FindingDetail(state.w10.lastReport);
+    });
+    dom.w10ExportMdBtn.addEventListener('click', function () { w10Export('md'); });
+    dom.w10ExportJsonBtn.addEventListener('click', function () { w10Export('json'); });
+    dom.w10Panel.addEventListener('click', function (event) {
+      var target = event.target && event.target.closest ? event.target.closest('[data-w10-action]') : null;
+      if (!target) return;
+      var action = target.dataset.w10Action;
+      if (action === 'select-finding') {
+        var id = target.dataset.findingId || null;
+        state.w10.selectedFindingId = state.w10.selectedFindingId === id ? null : id;
+        renderW10Findings(state.w10.lastReport);
+        renderW10FindingDetail(state.w10.lastReport);
+        if (state.w10.selectedFindingId && dom.w10FindingDetail && !dom.w10FindingDetail.hidden) {
+          dom.w10FindingDetail.focus({ preventScroll: true });
+        }
+      } else if (action === 'close-detail') {
+        state.w10.selectedFindingId = null;
+        renderW10Findings(state.w10.lastReport);
+        renderW10FindingDetail(state.w10.lastReport);
+        if (dom.w10FindingList) {
+          var firstBtn = dom.w10FindingList.querySelector('button[data-w10-action="select-finding"]');
+          if (firstBtn) firstBtn.focus({ preventScroll: true });
+        }
+      }
+    });
+  }
+
   function bindEvents() {
     dom.w08OpenTopBtn.addEventListener('click', function () {
       if (state.view === 'w08') closeW08View();
@@ -6964,6 +7905,7 @@
     }
     bindEvents();
     bindW09Events();
+    bindW10Events();
     if (!window.W01_SAMPLE_DATA) {
       showAlert('内置样例不可用 · 当前无数据', [{ path: 'sample', message: 'data/sample.js 未加载。' }], 1);
       document.documentElement.dataset.appReady = 'true';
@@ -6986,6 +7928,7 @@
     updateW07EntrySummary();
     updateW08EntrySummary(null);
     renderW09View();
+    renderW10View();
     document.documentElement.dataset.appReady = 'true';
   }
 
