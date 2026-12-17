@@ -2,15 +2,47 @@
 
 from __future__ import annotations
 
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - exercised via synthetic regression
+    _fcntl = None
+
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import sqlite3
+import stat as _stat
 import threading
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+_GUARD_REGISTRY_LOCK = threading.Lock()
+_GUARD_REGISTRY: dict[str, int] = {}
+
+
+def _register_local_guard(path: str) -> None:
+    with _GUARD_REGISTRY_LOCK:
+        _GUARD_REGISTRY[path] = _GUARD_REGISTRY.get(path, 0) + 1
+
+
+def _unregister_local_guard(path: str) -> None:
+    with _GUARD_REGISTRY_LOCK:
+        current = _GUARD_REGISTRY.get(path, 0) - 1
+        if current <= 0:
+            _GUARD_REGISTRY.pop(path, None)
+        else:
+            _GUARD_REGISTRY[path] = current
+
+
+def _has_local_guard(path: str) -> bool:
+    with _GUARD_REGISTRY_LOCK:
+        return _GUARD_REGISTRY.get(path, 0) > 0
+
 
 from .capacity import (
     DEFAULT_PAGE_SIZE,
@@ -44,6 +76,7 @@ from .store import (
 _FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_BUSY_TIMEOUT_S = float(threading.TIMEOUT_MAX)
 _HISTORY_SCHEMA_VERSION = 1
+_RELIABLE_SCHEMA_VERSION = 2
 _HISTORY_TABLE_NAME = "cold_history"
 _UNSET = object()
 _DEFAULT_MAX_PAGE_COUNT = 1073741823
@@ -64,6 +97,7 @@ _HISTORY_COLUMNS = (
     "completed_seq",
     "source",
 )
+_HISTORY_COLUMNS_V2 = _HISTORY_COLUMNS + ("claim_token_hash", "terminal_padding")
 _SUMMARY_MESSAGE = (
     "Persisted terminal summary; result body is not stored."
 )
@@ -94,6 +128,11 @@ _STORAGE_MESSAGES = {
 _TERMINAL_SUMMARY_MESSAGES = frozenset(
     {_SUMMARY_MESSAGE, _RECLAIMED_SUMMARY_MESSAGE}
 )
+_CLAIM_CODE = "TERMINAL_WRITE_FAILED"
+_CLAIM_MESSAGE = (
+    "Claim reservation held; terminal outcome is not yet persisted. "
+).ljust(256, "R")
+_CLAIM_TOKEN_HASH_PREFIX = b"tools-runtime/claim-token/v1\x00"
 _HISTORY_TABLE_DDL = (
     "CREATE TABLE cold_history ("
     "request_id TEXT PRIMARY KEY NOT NULL, "
@@ -127,6 +166,124 @@ _HISTORY_TABLE_DDL = (
     "))"
     ") WITHOUT ROWID"
 )
+_HISTORY_TABLE_DDL_V2 = (
+    "CREATE TABLE cold_history ("
+    "request_id TEXT PRIMARY KEY NOT NULL, "
+    "tool_id TEXT NOT NULL, "
+    "fingerprint BLOB NOT NULL CHECK (length(fingerprint) = 32), "
+    "ownership TEXT NOT NULL CHECK (ownership IN ('unmanaged','managed')), "
+    "manager_binding BLOB, "
+    "grant_binding BLOB, "
+    "required_permissions TEXT, "
+    "receipt_status TEXT NOT NULL CHECK (receipt_status IN "
+    "('claimed','terminal_summary','unknown','conflict','storage_error')), "
+    "receipt_code TEXT NOT NULL, "
+    "receipt_message TEXT NOT NULL CHECK ("
+    "length(receipt_message) BETWEEN 1 AND 256), "
+    "reclaimed INTEGER NOT NULL CHECK (reclaimed IN (0,1)), "
+    "cancel_requested INTEGER NOT NULL CHECK (cancel_requested IN (0,1)), "
+    "completed_seq INTEGER CHECK ("
+    "completed_seq IS NULL OR completed_seq >= 0), "
+    "source TEXT NOT NULL CHECK (source IN ('manager','runtime')), "
+    "claim_token_hash BLOB, "
+    "terminal_padding BLOB, "
+    "CHECK (("
+    "ownership = 'managed' AND manager_binding IS NOT NULL "
+    "AND length(manager_binding) = 32 AND grant_binding IS NOT NULL "
+    "AND length(grant_binding) = 32"
+    ") OR ("
+    "ownership = 'unmanaged' AND manager_binding IS NULL "
+    "AND grant_binding IS NULL"
+    ")), "
+    "CHECK (("
+    "source = 'manager' AND required_permissions IS NOT NULL"
+    ") OR ("
+    "source = 'runtime' AND required_permissions IS NULL"
+    ")), "
+    "CHECK (("
+    "receipt_status = 'claimed' AND claim_token_hash IS NOT NULL "
+    "AND length(claim_token_hash) = 32 AND terminal_padding IS NULL"
+    ") OR ("
+    "receipt_status != 'claimed' AND claim_token_hash IS NULL"
+    "))"
+    ") WITHOUT ROWID"
+)
+
+
+def _sqlite_varint_len(value: int) -> int:
+    for index in range(1, 10):
+        if value < (1 << (7 * index)):
+            return index
+    return 9
+
+
+def _sqlite_serial_and_len(value: Any) -> tuple[int, int]:
+    if value is None:
+        return (0, 0)
+    if isinstance(value, bool):
+        raise TypeError("bool is not a serialized SQLite value")
+    if isinstance(value, int):
+        if value == 0:
+            return (8, 0)
+        if value == 1:
+            return (9, 0)
+        if value < 0:
+            # Not used by reliable schema values; keep a bounded fallback.
+            if value >= -(1 << 7):
+                return (1, 1)
+            if value >= -(1 << 15):
+                return (2, 2)
+            if value >= -(1 << 23):
+                return (3, 3)
+            if value >= -(1 << 31):
+                return (4, 4)
+            if value >= -(1 << 47):
+                return (5, 6)
+            return (6, 8)
+        if value <= (1 << 7) - 1:
+            return (1, 1)
+        if value <= (1 << 15) - 1:
+            return (2, 2)
+        if value <= (1 << 23) - 1:
+            return (3, 3)
+        if value <= (1 << 31) - 1:
+            return (4, 4)
+        if value <= (1 << 47) - 1:
+            return (5, 6)
+        if value <= (1 << 63) - 1:
+            return (6, 8)
+        raise ValueError("integer too large for SQLite record")
+    if isinstance(value, str):
+        encoded = value.encode("utf-8")
+        length = len(encoded)
+        return (13 + 2 * length, length)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        length = len(bytes(value))
+        return (12 + 2 * length, length)
+    raise TypeError("unsupported SQLite record value")
+
+
+def _sqlite_record_payload_size(values: tuple[Any, ...]) -> int:
+    """Exact SQLite record payload length (header + serialized values)."""
+
+    serials: list[int] = []
+    value_bytes = 0
+    for value in values:
+        serial, length = _sqlite_serial_and_len(value)
+        serials.append(serial)
+        value_bytes += length
+    header_without_size = sum(
+        _sqlite_varint_len(serial) for serial in serials
+    )
+    header_size = header_without_size
+    for _ in range(4):
+        candidate = header_without_size + _sqlite_varint_len(
+            header_size
+        )
+        if candidate == header_size:
+            break
+        header_size = candidate
+    return header_size + value_bytes
 
 
 def _normalize_sql(sql: str) -> str:
@@ -230,6 +387,77 @@ class ColdInvocation:
     source: str | None
 
 
+@dataclass(frozen=True)
+class ReliableClaimResult:
+    """Result of an atomic durable claim attempt.
+
+    ``claim_token`` is returned only for a newly committed reservation and
+    is never persisted (only its SHA-256 digest is stored).
+    """
+
+    kind: str
+    receipt_code: str | None = None
+    receipt_message: str | None = None
+    cancel_requested: bool = False
+    claim_token: bytes | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class _RawHistoryRow:
+    request_id: str
+    tool_id: str
+    fingerprint: str
+    ownership: str
+    manager_binding: bytes | None
+    grant_binding: bytes | None
+    required_permissions: frozenset[str] | None
+    receipt_status: str
+    receipt_code: str
+    receipt_message: str
+    reclaimed: bool
+    cancel_requested: bool
+    completed_seq: int | None
+    source: str
+    claim_token_hash: bytes | None
+    terminal_padding: bytes | None
+    claimed: bool
+
+    def project(self) -> ColdHistoryRecord:
+        if self.claimed:
+            return ColdHistoryRecord(
+                request_id=self.request_id,
+                tool_id=self.tool_id,
+                fingerprint=self.fingerprint,
+                ownership=self.ownership,
+                manager_binding=self.manager_binding,
+                grant_binding=self.grant_binding,
+                required_permissions=self.required_permissions,
+                receipt_status="unknown",
+                receipt_code="OUTCOME_UNKNOWN",
+                receipt_message=_UNKNOWN_MESSAGE,
+                reclaimed=True,
+                cancel_requested=self.cancel_requested,
+                completed_seq=None,
+                source=self.source,
+            )
+        return ColdHistoryRecord(
+            request_id=self.request_id,
+            tool_id=self.tool_id,
+            fingerprint=self.fingerprint,
+            ownership=self.ownership,
+            manager_binding=self.manager_binding,
+            grant_binding=self.grant_binding,
+            required_permissions=self.required_permissions,
+            receipt_status=self.receipt_status,
+            receipt_code=self.receipt_code,
+            receipt_message=self.receipt_message,
+            reclaimed=self.reclaimed,
+            cancel_requested=self.cancel_requested,
+            completed_seq=self.completed_seq,
+            source=self.source,
+        )
+
+
 class SqliteHistoryStore:
     """Bounded SQLite cold tier for eligible cleaned terminal history.
 
@@ -249,6 +477,7 @@ class SqliteHistoryStore:
         max_pages: int | None = None,
         journal_reserve_pages: int = 8,
         insert_headroom_pages: int = 2,
+        reliable_history: bool = False,
     ) -> None:
         try:
             raw_path = os.fspath(path)
@@ -279,6 +508,10 @@ class SqliteHistoryStore:
         insert_headroom_pages = validate_reserve_pages(
             insert_headroom_pages, "insert_headroom_pages"
         )
+        if not isinstance(reliable_history, bool):
+            raise TypeError("reliable_history must be a bool")
+        if reliable_history and _fcntl is None:
+            raise StoreUnavailableError()
         self._path = os.path.abspath(raw_path)
         self._busy_timeout_s = float(busy_timeout_s)
         self._busy_timeout_ms = min(
@@ -292,6 +525,9 @@ class SqliteHistoryStore:
         self._capacity_configured = (
             max_bytes is not None or max_pages is not None
         )
+        self._reliable_requested = reliable_history
+        self._schema_version = _HISTORY_SCHEMA_VERSION
+        self._claim_guards: dict[str, tuple[int, bytes]] = {}
         self._capacity: dict[str, Any] | None = None
         self._page_size = int(page_size or DEFAULT_PAGE_SIZE)
         self._lock = threading.RLock()
@@ -303,6 +539,12 @@ class SqliteHistoryStore:
         self._maintenance_runs = 0
         self._cached_row_count = 0
         self._last_error_code: str | None = None
+        self._reliable_claims_total = 0
+        self._reliable_claim_existing_total = 0
+        self._reliable_claim_conflicts_total = 0
+        self._reliable_finishes_total = 0
+        self._reliable_finish_failures_total = 0
+        self._reliable_unknowns_sealed_total = 0
         self._initialized = False
         with self._lock:
             self._initialize_database()
@@ -314,6 +556,65 @@ class SqliteHistoryStore:
     @property
     def capacity_configured(self) -> bool:
         return self._capacity_configured
+
+    def __del__(self) -> None:
+        try:
+            guards = getattr(self, "_claim_guards", None)
+            lock = getattr(self, "_lock", None)
+            if not guards or lock is None:
+                return
+            with lock:
+                for request_id in list(guards):
+                    self._release_claim_guard_locked(request_id)
+        except Exception:
+            pass
+
+    @property
+    def reliable_history(self) -> bool:
+        with self._lock:
+            if (
+                self._schema_version < _RELIABLE_SCHEMA_VERSION
+                and self._initialized
+            ):
+                self._refresh_schema_version_locked()
+            return self._schema_version >= _RELIABLE_SCHEMA_VERSION
+
+    @property
+    def reliable_history_requested(self) -> bool:
+        return self._reliable_requested
+
+    @property
+    def schema_version(self) -> int:
+        with self._lock:
+            if (
+                self._schema_version < _RELIABLE_SCHEMA_VERSION
+                and self._initialized
+            ):
+                self._refresh_schema_version_locked()
+            return self._schema_version
+
+    def _refresh_schema_version_locked(self) -> None:
+        if not self._initialized:
+            return
+        conn: sqlite3.Connection | None = None
+        try:
+            self._require_file()
+            conn = self._connect(read_only=True)
+            state = self._schema_state(conn)
+            if state == "v2":
+                self._schema_version = _RELIABLE_SCHEMA_VERSION
+            elif state == "v1":
+                self._schema_version = _HISTORY_SCHEMA_VERSION
+        except (StoreError, sqlite3.Error, OSError):
+            # Leave the cached version for subsequent operations to report
+            # their precise storage error; the upgrade only moves 1 -> 2.
+            return
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
 
     def cached_row_count(self) -> int:
         with self._lock:
@@ -339,96 +640,194 @@ class SqliteHistoryStore:
         parent = os.path.dirname(self._path) or "."
         if not os.path.isdir(parent):
             raise StoreUnavailableError()
-        existed = os.path.exists(self._path)
-        conn: sqlite3.Connection | None = None
-        try:
-            conn = sqlite3.connect(
-                self._path,
-                timeout=self._busy_timeout_s,
-                isolation_level=None,
-            )
-            conn.execute(
-                f"PRAGMA busy_timeout = {self._busy_timeout_ms}"
-            )
-            state = self._schema_snapshot(conn)
-            if state == "empty":
-                if self._page_size_configured is not None:
-                    conn.execute(
-                        f"PRAGMA page_size = {self._page_size_configured}"
-                    )
-                conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
-                conn.execute("PRAGMA journal_mode = DELETE")
-                conn.execute("PRAGMA temp_store = MEMORY")
-                conn.execute("PRAGMA synchronous = FULL")
-                self._page_size = int(
-                    conn.execute("PRAGMA page_size").fetchone()[0]
+        last_error: Exception | None = None
+        for attempt in range(5):
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = sqlite3.connect(
+                    self._path,
+                    timeout=self._busy_timeout_s,
+                    isolation_level=None,
                 )
-                self._capacity = self._compute_capacity(
-                    self._page_size
+                conn.execute(
+                    f"PRAGMA busy_timeout = {self._busy_timeout_ms}"
                 )
-                self._apply_hard_page_limit(conn)
-                conn.execute("BEGIN IMMEDIATE")
-                try:
-                    conn.execute(_HISTORY_TABLE_DDL)
-                    conn.execute(
-                        f"PRAGMA user_version = {_HISTORY_SCHEMA_VERSION}"
+                state = self._schema_snapshot(conn)
+                if state == "v2" and _fcntl is None:
+                    raise StoreUnavailableError()
+                if (
+                    state == "v1"
+                    and self._reliable_requested
+                    and _fcntl is None
+                ):
+                    raise StoreUnavailableError()
+                if state == "empty":
+                    if self._page_size_configured is not None:
+                        conn.execute(
+                            f"PRAGMA page_size = {self._page_size_configured}"
+                        )
+                    conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
+                    conn.execute("PRAGMA journal_mode = DELETE")
+                    conn.execute("PRAGMA temp_store = MEMORY")
+                    conn.execute("PRAGMA synchronous = FULL")
+                    self._page_size = int(
+                        conn.execute(
+                            "PRAGMA page_size"
+                        ).fetchone()[0]
                     )
-                    conn.execute("COMMIT")
-                except BaseException:
+                    self._capacity = self._compute_capacity(
+                        self._page_size
+                    )
+                    self._apply_hard_page_limit(conn)
+                    if self._reliable_requested and _fcntl is None:
+                        raise StoreUnavailableError()
+                    target_schema = (
+                        "v2" if self._reliable_requested else "v1"
+                    )
+                    target_version = (
+                        _RELIABLE_SCHEMA_VERSION
+                        if self._reliable_requested
+                        else _HISTORY_SCHEMA_VERSION
+                    )
+                    target_ddl = (
+                        _HISTORY_TABLE_DDL_V2
+                        if self._reliable_requested
+                        else _HISTORY_TABLE_DDL
+                    )
+                    conn.execute("BEGIN IMMEDIATE")
                     try:
-                        conn.execute("ROLLBACK")
+                        if self._schema_state(conn) != "empty":
+                            conn.execute("ROLLBACK")
+                            last_error = StoreUnavailableError()
+                            continue
+                        conn.execute(target_ddl)
+                        conn.execute(
+                            f"PRAGMA user_version = {target_version}"
+                        )
+                        conn.execute("COMMIT")
+                    except BaseException:
+                        try:
+                            conn.execute("ROLLBACK")
+                        except sqlite3.Error:
+                            pass
+                        raise
+                    if self._schema_snapshot(conn) != target_schema:
+                        raise StoreUntrustedError()
+                    self._schema_version = target_version
+                    self._initialized = True
+                    self._safe_schema_snapshot(conn)
+                    return
+                if state in ("v1", "v2"):
+                    actual_page_size = int(
+                        conn.execute(
+                            "PRAGMA page_size"
+                        ).fetchone()[0]
+                    )
+                    if (
+                        self._page_size_configured is not None
+                        and actual_page_size
+                        != self._page_size_configured
+                    ):
+                        raise ValueError(
+                            "configured page_size does not match "
+                            "existing database"
+                        )
+                    self._page_size = actual_page_size
+                    self._schema_version = (
+                        _RELIABLE_SCHEMA_VERSION
+                        if state == "v2"
+                        else _HISTORY_SCHEMA_VERSION
+                    )
+                    self._capacity = self._compute_capacity(
+                        self._page_size
+                    )
+                    mode = str(
+                        conn.execute(
+                            "PRAGMA journal_mode"
+                        ).fetchone()[0]
+                    ).lower()
+                    if mode != "delete":
+                        conn.execute(
+                            "PRAGMA journal_mode = DELETE"
+                        )
+                    conn.execute("PRAGMA temp_store = MEMORY")
+                    conn.execute("PRAGMA synchronous = FULL")
+                    self._apply_hard_page_limit(conn)
+                    if state == "v1" and self._reliable_requested:
+                        self._migrate_v1_to_v2(conn)
+                        self._schema_version = (
+                            _RELIABLE_SCHEMA_VERSION
+                        )
+                        self._apply_hard_page_limit(conn)
+                    self._cached_row_count = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM cold_history"
+                        ).fetchone()[0]
+                    )
+                    self._initialized = True
+                    self._safe_schema_snapshot(conn)
+                    return
+                raise StoreUntrustedError()
+            except StoreError:
+                raise
+            except ValueError:
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                last_error = mapped
+                if (
+                    attempt < 4
+                    and is_busy_error(exc)
+                ):
+                    time.sleep(0.02 * (attempt + 1))
+                    continue
+                raise mapped from None
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
                     except sqlite3.Error:
                         pass
-                    raise
-                if self._schema_snapshot(conn) != "valid":
-                    raise StoreUntrustedError()
-            elif state == "valid":
-                actual_page_size = int(
-                    conn.execute("PRAGMA page_size").fetchone()[0]
-                )
-                if (
-                    self._page_size_configured is not None
-                    and actual_page_size
-                    != self._page_size_configured
-                ):
-                    raise ValueError(
-                        "configured page_size does not match existing database"
-                    )
-                self._page_size = actual_page_size
-                self._capacity = self._compute_capacity(
-                    self._page_size
-                )
-                mode = str(
-                    conn.execute(
-                        "PRAGMA journal_mode"
-                    ).fetchone()[0]
-                ).lower()
-                if mode != "delete":
-                    conn.execute("PRAGMA journal_mode = DELETE")
-                conn.execute("PRAGMA temp_store = MEMORY")
-                conn.execute("PRAGMA synchronous = FULL")
-                self._apply_hard_page_limit(conn)
-                self._cached_row_count = int(
-                    conn.execute(
-                        "SELECT COUNT(*) FROM cold_history"
-                    ).fetchone()[0]
-                )
-            else:
+        if isinstance(last_error, StoreError):
+            raise last_error
+        raise StoreUnavailableError()
+
+    def _migrate_v1_to_v2(self, conn: sqlite3.Connection) -> None:
+        if _fcntl is None:
+            raise StoreUnavailableError()
+        if self._schema_state(conn) != "v1":
+            raise StoreUntrustedError()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current_state = self._schema_state(conn)
+            if current_state == "v2":
+                conn.execute("ROLLBACK")
+                return
+            if current_state != "v1":
                 raise StoreUntrustedError()
-            self._initialized = True
-            self._safe_schema_snapshot(conn)
-        except StoreError:
+            conn.execute(
+                "ALTER TABLE cold_history RENAME TO "
+                "cold_history_v1_backup"
+            )
+            conn.execute(_HISTORY_TABLE_DDL_V2)
+            columns = ", ".join(_HISTORY_COLUMNS)
+            conn.execute(
+                f"INSERT INTO cold_history ({columns}) "
+                f"SELECT {columns} FROM cold_history_v1_backup"
+            )
+            conn.execute("DROP TABLE cold_history_v1_backup")
+            conn.execute(
+                f"PRAGMA user_version = {_RELIABLE_SCHEMA_VERSION}"
+            )
+            if self._schema_state(conn) != "v2":
+                raise StoreUntrustedError()
+            conn.execute("COMMIT")
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
             raise
-        except ValueError:
-            raise
-        except (sqlite3.Error, OSError) as exc:
-            raise self._map_error(exc) from None
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except sqlite3.Error:
-                    pass
 
     def _compute_capacity(self, page_size: int) -> dict[str, Any]:
         return compute_capacity(
@@ -557,23 +956,36 @@ class SqliteHistoryStore:
             if not objects:
                 return "empty"
             raise StoreUntrustedError()
-        if version != _HISTORY_SCHEMA_VERSION:
-            raise StoreUntrustedError()
         if not isinstance(table_sql, str):
             raise StoreUntrustedError()
-        if (
-            _normalize_sql(table_sql)
-            != _normalize_sql(_HISTORY_TABLE_DDL)
-        ):
-            raise StoreUntrustedError()
-        return "valid"
+        normalized = _normalize_sql(table_sql)
+        if version == _HISTORY_SCHEMA_VERSION:
+            if normalized != _normalize_sql(_HISTORY_TABLE_DDL):
+                raise StoreUntrustedError()
+            return "v1"
+        if version == _RELIABLE_SCHEMA_VERSION:
+            if normalized != _normalize_sql(_HISTORY_TABLE_DDL_V2):
+                raise StoreUntrustedError()
+            return "v2"
+        raise StoreUntrustedError()
 
     def _ensure_schema(
         self, conn: sqlite3.Connection, *, create: bool
     ) -> str:
         state = self._schema_snapshot(conn)
-        if state == "valid":
-            return "valid"
+        if state == "v2" and _fcntl is None:
+            raise StoreUnavailableError()
+        if (
+            state == "empty"
+            and create
+            and self._reliable_requested
+            and _fcntl is None
+        ):
+            raise StoreUnavailableError()
+        if state in ("v1", "v2"):
+            if state == "v2":
+                self._schema_version = _RELIABLE_SCHEMA_VERSION
+            return state
         if state == "empty" and create:
             if self._page_size_configured is not None:
                 conn.execute(
@@ -582,12 +994,22 @@ class SqliteHistoryStore:
             conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
             conn.execute("BEGIN IMMEDIATE")
             try:
-                conn.execute(_HISTORY_TABLE_DDL)
-                conn.execute(
-                    f"PRAGMA user_version = {_HISTORY_SCHEMA_VERSION}"
-                )
+                if self._reliable_requested:
+                    conn.execute(_HISTORY_TABLE_DDL_V2)
+                    conn.execute(
+                        f"PRAGMA user_version = {_RELIABLE_SCHEMA_VERSION}"
+                    )
+                    created = "v2"
+                    self._schema_version = _RELIABLE_SCHEMA_VERSION
+                else:
+                    conn.execute(_HISTORY_TABLE_DDL)
+                    conn.execute(
+                        f"PRAGMA user_version = {_HISTORY_SCHEMA_VERSION}"
+                    )
+                    created = "v1"
+                    self._schema_version = _HISTORY_SCHEMA_VERSION
                 conn.execute("COMMIT")
-                return "valid"
+                return created
             except BaseException:
                 try:
                     conn.execute("ROLLBACK")
@@ -687,24 +1109,46 @@ class SqliteHistoryStore:
         )
 
     @staticmethod
-    def _decode_row(row: Any) -> ColdHistoryRecord:
+    def _decode_raw_row(row: Any, *, expect_v2: bool) -> _RawHistoryRow:
         try:
-            (
-                request_id,
-                tool_id,
-                fingerprint,
-                ownership,
-                manager_binding,
-                grant_binding,
-                required_permissions,
-                receipt_status,
-                receipt_code,
-                receipt_message,
-                reclaimed,
-                cancel_requested,
-                completed_seq,
-                source,
-            ) = row
+            if expect_v2:
+                (
+                    request_id,
+                    tool_id,
+                    fingerprint,
+                    ownership,
+                    manager_binding,
+                    grant_binding,
+                    required_permissions,
+                    receipt_status,
+                    receipt_code,
+                    receipt_message,
+                    reclaimed,
+                    cancel_requested,
+                    completed_seq,
+                    source,
+                    claim_token_hash,
+                    terminal_padding,
+                ) = row
+            else:
+                (
+                    request_id,
+                    tool_id,
+                    fingerprint,
+                    ownership,
+                    manager_binding,
+                    grant_binding,
+                    required_permissions,
+                    receipt_status,
+                    receipt_code,
+                    receipt_message,
+                    reclaimed,
+                    cancel_requested,
+                    completed_seq,
+                    source,
+                ) = row
+                claim_token_hash = None
+                terminal_padding = None
         except (TypeError, ValueError):
             raise StoreUntrustedError() from None
         if not valid_request_id(request_id):
@@ -764,26 +1208,83 @@ class SqliteHistoryStore:
             or completed_seq < 0
         ):
             raise StoreUntrustedError()
-        if not _valid_receipt(
-            receipt_status, receipt_code, receipt_message
-        ):
+        if not expect_v2 and terminal_padding is not None:
             raise StoreUntrustedError()
-        return ColdHistoryRecord(
-            request_id=request_id,
-            tool_id=tool_id,
+        if terminal_padding is not None:
+            if (
+                not isinstance(terminal_padding, bytes)
+                or any(terminal_padding)
+            ):
+                raise StoreUntrustedError()
+        if receipt_status == "claimed":
+            if not expect_v2:
+                raise StoreUntrustedError()
+            if (
+                not isinstance(claim_token_hash, bytes)
+                or len(claim_token_hash) != 32
+                or receipt_code != _CLAIM_CODE
+                or receipt_message != _CLAIM_MESSAGE
+                or reclaimed != 1
+                or cancel_requested != 0
+                or completed_seq != 0
+                or terminal_padding is not None
+            ):
+                raise StoreUntrustedError()
+            claimed = True
+        else:
+            if not expect_v2 and claim_token_hash is not None:
+                raise StoreUntrustedError()
+            if expect_v2 and claim_token_hash is not None:
+                raise StoreUntrustedError()
+            if not _valid_receipt(
+                receipt_status, receipt_code, receipt_message
+            ):
+                raise StoreUntrustedError()
+            claimed = False
+        return _RawHistoryRow(
+            request_id=str(request_id),
+            tool_id=str(tool_id),
             fingerprint=fingerprint.hex(),
-            ownership=ownership,
+            ownership=str(ownership),
             manager_binding=manager_binding,
             grant_binding=grant_binding,
             required_permissions=parsed_permissions,
-            receipt_status=receipt_status,
-            receipt_code=receipt_code,
-            receipt_message=receipt_message,
+            receipt_status=str(receipt_status),
+            receipt_code=str(receipt_code),
+            receipt_message=str(receipt_message),
             reclaimed=bool(reclaimed),
             cancel_requested=bool(cancel_requested),
             completed_seq=completed_seq,
-            source=source,
+            source=str(source),
+            claim_token_hash=claim_token_hash,
+            terminal_padding=terminal_padding,
+            claimed=claimed,
         )
+
+    @staticmethod
+    def _decode_row(row: Any) -> ColdHistoryRecord:
+        try:
+            length = len(row)
+        except TypeError:
+            raise StoreUntrustedError() from None
+        if length not in (
+            len(_HISTORY_COLUMNS),
+            len(_HISTORY_COLUMNS_V2),
+        ):
+            raise StoreUntrustedError()
+        return SqliteHistoryStore._decode_raw_row(
+            row, expect_v2=(length == len(_HISTORY_COLUMNS_V2))
+        ).project()
+
+    def _admission_headroom_pages(self) -> int:
+        # Reliable terminalization replaces a claimed row with a strictly
+        # smaller row, but SQLite WITHOUT ROWID local/overflow layout can
+        # transiently need one extra page during the in-transaction
+        # delete/reinsert.  Keep at least two slots of admission headroom in
+        # v2 so one free page remains for that transition at a full quota.
+        if self._schema_version >= _RELIABLE_SCHEMA_VERSION:
+            return max(2, self._insert_headroom_pages)
+        return self._insert_headroom_pages
 
     def _admission_available(
         self, conn: sqlite3.Connection
@@ -807,7 +1308,7 @@ class SqliteHistoryStore:
             freelist_count=freelist_count,
             db_file_bytes=db_bytes,
             capacity=capacity,
-            headroom_pages=self._insert_headroom_pages,
+            headroom_pages=self._admission_headroom_pages(),
         )
 
     def _probe_admission_locked(self) -> bool:
@@ -817,6 +1318,8 @@ class SqliteHistoryStore:
         SQLite can require extra transient pages for a B-tree split.  Near
         the limit, verify one representative INSERT inside a transaction and
         roll it back so preflight never executes a handler optimistically.
+        In reliable mode the probe uses a full-size padded claim row so the
+        terminal reservation is tested, not just a short terminal row.
         """
 
         if not self._capacity_configured:
@@ -827,6 +1330,8 @@ class SqliteHistoryStore:
             schema = self._ensure_schema(conn, create=False)
             if schema == "empty":
                 return self._admission_for_empty()
+            if schema not in ("v1", "v2"):
+                raise StoreUntrustedError()
             if not self._admission_available(conn):
                 return False
             capacity = self._capacity
@@ -848,18 +1353,48 @@ class SqliteHistoryStore:
                 + max(0, freelist_count)
             )
             if remaining > (
-                self._insert_headroom_pages
+                self._admission_headroom_pages()
                 + SQLITE_PREFLIGHT_PROBE_SLACK_PAGES
             ):
                 return True
             conn.close()
             conn = self._connect()
-            self._ensure_schema(conn, create=False)
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                if not self._admission_available(conn):
-                    return False
+            schema = self._ensure_schema(conn, create=False)
+            if schema not in ("v1", "v2"):
+                raise StoreUntrustedError()
+            expect_v2 = schema == "v2"
+            reliable_probe = expect_v2
+            if reliable_probe:
+                columns = _HISTORY_COLUMNS_V2
                 probe = (
+                    "\x01probe-capacity-request",
+                    "probe.tool",
+                    b"\x00" * 32,
+                    "unmanaged",
+                    None,
+                    None,
+                    json.dumps(
+                        ["probe.run"],
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                    "claimed",
+                    _CLAIM_CODE,
+                    _CLAIM_MESSAGE,
+                    1,
+                    0,
+                    0,
+                    "manager",
+                    b"\x00" * 32,
+                    None,
+                )
+            else:
+                columns = (
+                    _HISTORY_COLUMNS_V2
+                    if expect_v2
+                    else _HISTORY_COLUMNS
+                )
+                probe14 = (
                     "\x01probe-capacity-request",
                     "probe.tool",
                     b"\x00" * 32,
@@ -879,13 +1414,22 @@ class SqliteHistoryStore:
                     0,
                     "manager",
                 )
+                probe = (
+                    probe14 + (None, None)
+                    if expect_v2
+                    else probe14
+                )
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if not self._admission_available(conn):
+                    return False
                 try:
                     conn.execute(
                         "INSERT INTO cold_history ("
-                        + ", ".join(_HISTORY_COLUMNS)
+                        + ", ".join(columns)
                         + ") VALUES ("
                         + ", ".join(
-                            "?" for _ in _HISTORY_COLUMNS
+                            "?" for _ in columns
                         )
                         + ")",
                         probe,
@@ -918,19 +1462,37 @@ class SqliteHistoryStore:
             conn: sqlite3.Connection | None = None
             try:
                 conn = self._connect()
-                self._ensure_schema(conn, create=False)
+                schema = self._ensure_schema(conn, create=False)
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                expect_v2 = schema == "v2"
+                columns = (
+                    _HISTORY_COLUMNS_V2
+                    if expect_v2
+                    else _HISTORY_COLUMNS
+                )
+                insert_values = (
+                    values + (None, None)
+                    if expect_v2
+                    else values
+                )
                 conn.execute("BEGIN IMMEDIATE")
                 try:
                     row = conn.execute(
                         "SELECT "
-                        + ", ".join(_HISTORY_COLUMNS)
+                        + ", ".join(columns)
                         + " FROM cold_history WHERE request_id = ?",
                         (record.request_id,),
                     ).fetchone()
                     if row is not None:
-                        existing = self._decode_row(row)
+                        raw = self._decode_raw_row(
+                            row, expect_v2=expect_v2
+                        )
                         conn.execute("ROLLBACK")
-                        if existing == record:
+                        if (
+                            not raw.claimed
+                            and raw.project() == record
+                        ):
                             self._existing += 1
                             self._note_health_error(None)
                             return "existing"
@@ -942,11 +1504,11 @@ class SqliteHistoryStore:
                         raise StoreCapacityError()
                     conn.execute(
                         "INSERT INTO cold_history ("
-                        + ", ".join(_HISTORY_COLUMNS)
+                        + ", ".join(columns)
                         + ") VALUES ("
-                        + ", ".join("?" for _ in _HISTORY_COLUMNS)
+                        + ", ".join("?" for _ in columns)
                         + ")",
-                        values,
+                        insert_values,
                     )
                     conn.execute("COMMIT")
                     self._inserts += 1
@@ -983,6 +1545,745 @@ class SqliteHistoryStore:
                     except sqlite3.Error:
                         pass
 
+    @staticmethod
+    def _claim_identity(
+        tool_id: str,
+        fingerprint: str,
+        ownership: str,
+        manager_binding: bytes | None,
+        grant_binding: bytes | None,
+        required_permissions: frozenset[str] | None,
+        source: str,
+    ) -> tuple[Any, ...]:
+        return (
+            tool_id,
+            fingerprint,
+            ownership,
+            manager_binding,
+            grant_binding,
+            (
+                frozenset(required_permissions)
+                if required_permissions is not None
+                else None
+            ),
+            source,
+        )
+
+    @staticmethod
+    def _raw_identity(raw: _RawHistoryRow) -> tuple[Any, ...]:
+        return (
+            raw.tool_id,
+            raw.fingerprint,
+            raw.ownership,
+            raw.manager_binding,
+            raw.grant_binding,
+            raw.required_permissions,
+            raw.source,
+        )
+
+    @staticmethod
+    def _token_hash(token: bytes) -> bytes:
+        return hashlib.sha256(
+            _CLAIM_TOKEN_HASH_PREFIX + token
+        ).digest()
+
+    def _guard_lock_path(self) -> str:
+        return self._path + ".reliable.lock"
+
+    def _acquire_guard_lock(
+        self,
+        *,
+        exclusive: bool,
+        blocking: bool,
+    ) -> int | None:
+        if _fcntl is None:
+            raise StoreUnavailableError()
+        flags = _fcntl.LOCK_EX if exclusive else _fcntl.LOCK_SH
+        if not blocking:
+            flags |= _fcntl.LOCK_NB
+        try:
+            fd = os.open(
+                self._guard_lock_path(),
+                os.O_RDWR
+                | os.O_CREAT
+                | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
+        except OSError as exc:
+            if not blocking:
+                return None
+            raise self._map_error(exc) from None
+        try:
+            info = os.fstat(fd)
+            if not _stat.S_ISREG(info.st_mode):
+                raise StoreUnavailableError()
+            _fcntl.flock(fd, flags)
+            return fd
+        except (BlockingIOError, OSError) as exc:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            if not blocking:
+                return None
+            raise self._map_error(exc) from None
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
+    def _release_guard_fd(fd: int) -> None:
+        if _fcntl is not None:
+            try:
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+            except OSError:
+                pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+    def _release_claim_guard_locked(
+        self,
+        request_id: str,
+        expected_hash: bytes | None = None,
+    ) -> bool:
+        entry = self._claim_guards.get(request_id)
+        if entry is None:
+            return False
+        fd, guard_hash = entry
+        if expected_hash is not None and not hmac.compare_digest(
+            guard_hash, expected_hash
+        ):
+            return False
+        del self._claim_guards[request_id]
+        _unregister_local_guard(self._path)
+        self._release_guard_fd(fd)
+        return True
+
+    def release_claim_guard(
+        self, request_id: str, claim_token: bytes
+    ) -> bool:
+        """Release the local execution guard for a claim this handle made.
+
+        This does not alter the persistent row: a claim that is released
+        without ``finish_claim`` remains a durable Unknown (projected
+        ``OUTCOME_UNKNOWN``).  It only proves no handler in this process is
+        still executing, allowing a later explicit safe maintenance recovery
+        (``seal_unknown_claims(request_ids=[...])``) to convert it once all
+        cooperating processes have also stopped/released their guards.
+        """
+        if not valid_request_id(request_id):
+            raise ValueError("invalid request identifier")
+        if not isinstance(claim_token, bytes) or len(claim_token) != 32:
+            raise ValueError("claim_token must be 32 bytes")
+        expected_hash = self._token_hash(claim_token)
+        with self._lock:
+            return self._release_claim_guard_locked(
+                request_id, expected_hash
+            )
+
+    def _update_claimed_row_locked(
+        self,
+        conn: sqlite3.Connection,
+        original_values: tuple[Any, ...],
+        raw: _RawHistoryRow,
+        *,
+        receipt_status: str,
+        receipt_code: str,
+        receipt_message: str,
+        cancel_requested: bool,
+        completed_seq: int | None,
+    ) -> bool:
+        """Replace a claimed row with a same-payload-size terminal row.
+
+        SQLite WITHOUT ROWID UPDATEs that shrink a variable-length record can
+        rebalance/split pages and transiently require extra pages even though
+        the row is smaller.  Keeping the exact SQLite record payload length
+        constant (by filling the terminal padding column) lets SQLite replace
+        the cell in place at a hard page quota without any new page, tested
+        across page sizes, long identities/permission snapshots and arbitrary
+        completion orders.  The surrounding transaction rolls back to the
+        original claimed row on any failure.
+        """
+        if len(original_values) != len(_HISTORY_COLUMNS_V2):
+            raise StoreUntrustedError()
+        old_payload_size = _sqlite_record_payload_size(
+            tuple(original_values)
+        )
+        base_values: tuple[Any, ...] = tuple(
+            original_values[:7]
+        ) + (
+            receipt_status,
+            receipt_code,
+            receipt_message,
+            1,
+            1 if cancel_requested else 0,
+            completed_seq,
+            original_values[13],
+            None,
+            None,
+        )
+        base_payload_size = _sqlite_record_payload_size(base_values)
+        if base_payload_size > old_payload_size:
+            raise StoreCapacityError()
+        guess = old_payload_size - base_payload_size
+        padding: bytes | None = None
+        for delta in range(-8, 24):
+            candidate_len = guess + delta
+            if candidate_len < 0:
+                continue
+            candidate_padding = b"\x00" * candidate_len
+            candidate_values = (
+                base_values[:-1] + (candidate_padding,)
+            )
+            if (
+                _sqlite_record_payload_size(candidate_values)
+                == old_payload_size
+            ):
+                padding = candidate_padding
+                break
+        if padding is None:
+            # Monotonic fallback for unusual threshold cases: pick the
+            # largest padding whose payload fits inside the old payload.
+            low, high = 0, max(guess * 2, old_payload_size + 64)
+            best: bytes | None = None
+            while low <= high:
+                middle = (low + high) // 2
+                candidate_padding = b"\x00" * middle
+                size = _sqlite_record_payload_size(
+                    base_values[:-1] + (candidate_padding,)
+                )
+                if size == old_payload_size:
+                    best = candidate_padding
+                    break
+                if size < old_payload_size:
+                    best = candidate_padding
+                    low = middle + 1
+                else:
+                    high = middle - 1
+            if best is None:
+                raise StoreCapacityError()
+            padding = best
+        cursor = conn.execute(
+            "UPDATE cold_history SET "
+            "receipt_status = ?, receipt_code = ?, "
+            "receipt_message = ?, reclaimed = 1, "
+            "cancel_requested = ?, completed_seq = ?, "
+            "claim_token_hash = NULL, terminal_padding = ? "
+            "WHERE request_id = ? "
+            "AND receipt_status = 'claimed' "
+            "AND claim_token_hash = ?",
+            (
+                receipt_status,
+                receipt_code,
+                receipt_message,
+                1 if cancel_requested else 0,
+                completed_seq,
+                padding,
+                raw.request_id,
+                raw.claim_token_hash,
+            ),
+        )
+        return cursor.rowcount == 1
+
+    def claim_reliable(
+        self,
+        *,
+        request_id: str,
+        tool_id: str,
+        fingerprint: str,
+        ownership: str,
+        manager_binding: bytes | None,
+        grant_binding: bytes | None,
+        required_permissions: frozenset[str] | None,
+        source: str,
+    ) -> ReliableClaimResult:
+        """Atomically claim an identity and reserve a full-size terminal slot.
+
+        The transaction is serialized by ``BEGIN IMMEDIATE`` across all
+        processes sharing this SQLite file.  A newly committed row is padded
+        with a fixed 256-byte claim message and a max-length placeholder code;
+        terminalization replaces it with a strictly smaller row.  Existing
+        terminal/claimed rows are returned without touching the handler or
+        rewriting evidence.  A shared process guard file is held from before
+        commit until finish/release/exit; safe explicit sealing proves no
+        active execution by acquiring its exclusive lock.
+        """
+        try:
+            identity = self._claim_identity(
+                tool_id,
+                fingerprint,
+                ownership,
+                manager_binding,
+                grant_binding,
+                required_permissions,
+                source,
+            )
+            probe_record = ColdHistoryRecord(
+                request_id=request_id,
+                tool_id=tool_id,
+                fingerprint=fingerprint,
+                ownership=ownership,
+                manager_binding=manager_binding,
+                grant_binding=grant_binding,
+                required_permissions=required_permissions,
+                receipt_status="terminal_summary",
+                receipt_code="OK",
+                receipt_message=_RECLAIMED_SUMMARY_MESSAGE,
+                reclaimed=True,
+                cancel_requested=False,
+                completed_seq=None,
+                source=source,
+            )
+            normalized = self._normalize_record(probe_record)
+        except (TypeError, ValueError):
+            raise
+        with self._lock:
+            self._require_file()
+            conn: sqlite3.Connection | None = None
+            guard_fd: int | None = None
+            guard_registered = False
+            try:
+                guard_fd = self._acquire_guard_lock(
+                    exclusive=False, blocking=True
+                )
+                assert guard_fd is not None
+                _register_local_guard(self._path)
+                guard_registered = True
+                conn = self._connect()
+                schema = self._ensure_schema(conn, create=False)
+                if schema != "v2":
+                    raise StoreUntrustedError()
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    row = conn.execute(
+                        "SELECT "
+                        + ", ".join(_HISTORY_COLUMNS_V2)
+                        + " FROM cold_history WHERE request_id = ?",
+                        (request_id,),
+                    ).fetchone()
+                    if row is not None:
+                        raw = self._decode_raw_row(
+                            row, expect_v2=True
+                        )
+                        conn.execute("ROLLBACK")
+                        if self._raw_identity(raw) != identity:
+                            self._reliable_claim_conflicts_total += 1
+                            self._note_health_error(None)
+                            return ReliableClaimResult(
+                                kind="conflict"
+                            )
+                        self._reliable_claim_existing_total += 1
+                        self._note_health_error(None)
+                        if raw.claimed:
+                            return ReliableClaimResult(
+                                kind="unknown",
+                                receipt_code="OUTCOME_UNKNOWN",
+                                receipt_message=_UNKNOWN_MESSAGE,
+                                cancel_requested=(
+                                    raw.cancel_requested
+                                ),
+                            )
+                        if raw.receipt_status == "terminal_summary":
+                            return ReliableClaimResult(
+                                kind="terminal",
+                                receipt_code=raw.receipt_code,
+                                receipt_message=raw.receipt_message,
+                                cancel_requested=(
+                                    raw.cancel_requested
+                                ),
+                            )
+                        if raw.receipt_status == "unknown":
+                            return ReliableClaimResult(
+                                kind="unknown",
+                                receipt_code=raw.receipt_code,
+                                receipt_message=raw.receipt_message,
+                                cancel_requested=(
+                                    raw.cancel_requested
+                                ),
+                            )
+                        if raw.receipt_status == "conflict":
+                            return ReliableClaimResult(
+                                kind="conflict",
+                                receipt_code=raw.receipt_code,
+                                receipt_message=raw.receipt_message,
+                                cancel_requested=(
+                                    raw.cancel_requested
+                                ),
+                            )
+                        if raw.receipt_status == "storage_error":
+                            return ReliableClaimResult(
+                                kind="storage_error",
+                                receipt_code=raw.receipt_code,
+                                receipt_message=raw.receipt_message,
+                                cancel_requested=(
+                                    raw.cancel_requested
+                                ),
+                            )
+                        raise StoreUntrustedError()
+                    if not self._admission_available(conn):
+                        self._capacity_rejections += 1
+                        raise StoreCapacityError()
+                    token = secrets.token_bytes(32)
+                    token_hash = self._token_hash(token)
+                    values = (
+                        normalized[:7]
+                        + (
+                            "claimed",
+                            _CLAIM_CODE,
+                            _CLAIM_MESSAGE,
+                            1,
+                            0,
+                            0,
+                            source,
+                            token_hash,
+                            None,
+                        )
+                    )
+                    try:
+                        conn.execute(
+                            "INSERT INTO cold_history ("
+                            + ", ".join(_HISTORY_COLUMNS_V2)
+                            + ") VALUES ("
+                            + ", ".join(
+                                "?" for _ in _HISTORY_COLUMNS_V2
+                            )
+                            + ")",
+                            values,
+                        )
+                    except sqlite3.OperationalError as exc:
+                        if "full" in str(exc).lower():
+                            raise StoreCapacityError() from None
+                        raise
+                    conn.execute("COMMIT")
+                    self._reliable_claims_total += 1
+                    self._cached_row_count += 1
+                    self._note_health_error(None)
+                    self._claim_guards[request_id] = (
+                        guard_fd,
+                        token_hash,
+                    )
+                    guard_fd = None
+                    guard_registered = False
+                    return ReliableClaimResult(
+                        kind="claimed", claim_token=token
+                    )
+                except StoreError as exc:
+                    self._note_health_error(exc.code)
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    raise
+                except (sqlite3.Error, OSError) as exc:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    mapped = self._map_error(exc)
+                    if isinstance(mapped, StoreCapacityError):
+                        self._capacity_rejections += 1
+                    raise mapped from None
+            except StoreError as exc:
+                self._note_health_error(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                if guard_fd is not None:
+                    if guard_registered:
+                        _unregister_local_guard(self._path)
+                    self._release_guard_fd(guard_fd)
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+
+    def finish_claim(
+        self,
+        request_id: str,
+        claim_token: bytes,
+        *,
+        outcome_code: str,
+        cancel_requested: bool = False,
+        completed_seq: int | None = None,
+        receipt_message: str = _RECLAIMED_SUMMARY_MESSAGE,
+    ) -> str:
+        """Atomically convert a matching claimed row to terminal summary.
+
+        Returns ``"updated"`` on success, ``"conflict"`` for a missing token
+        match/non-claimed row, or ``"missing"`` when no row exists.  Any
+        SQLite/storage failure rolls back and leaves the claim row claimed so
+        it remains a durable Unknown; callers must not re-execute.
+        """
+        if not valid_request_id(request_id):
+            raise ValueError("invalid request identifier")
+        if not isinstance(claim_token, bytes) or len(claim_token) != 32:
+            raise ValueError("claim_token must be 32 bytes")
+        if outcome_code not in TERMINAL_OUTCOME_STATUS:
+            raise ValueError("unsupported terminal outcome code")
+        if not isinstance(cancel_requested, bool):
+            raise ValueError("cancel_requested must be bool")
+        if completed_seq is not None and (
+            isinstance(completed_seq, bool)
+            or not isinstance(completed_seq, int)
+            or completed_seq < 0
+        ):
+            raise ValueError(
+                "completed_seq must be a non-negative integer or None"
+            )
+        if receipt_message not in _TERMINAL_SUMMARY_MESSAGES:
+            raise ValueError("invalid terminal summary message")
+        expected_hash = self._token_hash(claim_token)
+        with self._lock:
+            self._require_file()
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._connect()
+                schema = self._ensure_schema(conn, create=False)
+                if schema != "v2":
+                    raise StoreUntrustedError()
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    row = conn.execute(
+                        "SELECT "
+                        + ", ".join(_HISTORY_COLUMNS_V2)
+                        + " FROM cold_history WHERE request_id = ?",
+                        (request_id,),
+                    ).fetchone()
+                    if row is None:
+                        conn.execute("ROLLBACK")
+                        self._reliable_finish_failures_total += 1
+                        return "missing"
+                    raw = self._decode_raw_row(
+                        row, expect_v2=True
+                    )
+                    if (
+                        not raw.claimed
+                        or raw.claim_token_hash is None
+                        or not hmac.compare_digest(
+                            raw.claim_token_hash, expected_hash
+                        )
+                    ):
+                        conn.execute("ROLLBACK")
+                        self._reliable_finish_failures_total += 1
+                        self._note_health_error(None)
+                        return "conflict"
+                    if not self._update_claimed_row_locked(
+                        conn,
+                        row,
+                        raw,
+                        receipt_status="terminal_summary",
+                        receipt_code=outcome_code,
+                        receipt_message=receipt_message,
+                        cancel_requested=cancel_requested,
+                        completed_seq=completed_seq,
+                    ):
+                        raise StoreUntrustedError()
+                    conn.execute("COMMIT")
+                    self._reliable_finishes_total += 1
+                    self._note_health_error(None)
+                    return "updated"
+                except StoreError as exc:
+                    self._reliable_finish_failures_total += 1
+                    self._note_health_error(exc.code)
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    raise
+                except (sqlite3.Error, OSError) as exc:
+                    self._reliable_finish_failures_total += 1
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    mapped = self._map_error(exc)
+                    self._note_health_error(mapped.code)
+                    raise mapped from None
+            except StoreError:
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                self._release_claim_guard_locked(
+                    request_id, expected_hash
+                )
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+
+    def seal_unknown_claims(
+        self, request_ids: list[str] | None = None
+    ) -> int:
+        """Explicit, guarded conversion of inactive claimed rows to Unknown.
+
+        The old bulk no-argument behavior is disabled (returns 0 without
+        touching rows) because claimed rows already project as durable
+        Unknown.  Callers must name explicit request IDs, and the operation
+        only runs after acquiring the exclusive guard lock proving no
+        cooperating process/thread still holds an active claim execution
+        guard.  If any active guard exists it changes nothing and returns 0.
+        Identity, ownership, bindings, permissions and source are preserved;
+        no handler runs and no row is deleted or re-claimed.
+        """
+        if request_ids is None:
+            return 0
+        if not isinstance(request_ids, list):
+            raise TypeError("request_ids must be a list or None")
+        if not request_ids:
+            return 0
+        for request_id in request_ids:
+            if not valid_request_id(request_id):
+                raise ValueError("invalid request identifier")
+        with self._lock:
+            self._require_file()
+            if self._claim_guards or _has_local_guard(self._path):
+                return 0
+            exclusive_fd: int | None = None
+            conn: sqlite3.Connection | None = None
+            try:
+                exclusive_fd = self._acquire_guard_lock(
+                    exclusive=True, blocking=False
+                )
+                if exclusive_fd is None:
+                    return 0
+                if self._claim_guards or _has_local_guard(
+                    self._path
+                ):
+                    return 0
+                conn = self._connect()
+                schema = self._ensure_schema(conn, create=False)
+                if schema != "v2":
+                    return 0
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    rows = []
+                    for request_id in dict.fromkeys(request_ids):
+                        row = conn.execute(
+                            "SELECT "
+                            + ", ".join(_HISTORY_COLUMNS_V2)
+                            + " FROM cold_history "
+                            "WHERE request_id = ?",
+                            (request_id,),
+                        ).fetchone()
+                        if row is not None:
+                            rows.append(row)
+                    sealed = 0
+                    for row in rows:
+                        raw = self._decode_raw_row(
+                            row, expect_v2=True
+                        )
+                        if not raw.claimed:
+                            continue
+                        if not self._update_claimed_row_locked(
+                            conn,
+                            row,
+                            raw,
+                            receipt_status="unknown",
+                            receipt_code="OUTCOME_UNKNOWN",
+                            receipt_message=_UNKNOWN_MESSAGE,
+                            cancel_requested=raw.cancel_requested,
+                            completed_seq=0,
+                        ):
+                            raise StoreUntrustedError()
+                        sealed += 1
+                    if sealed == 0:
+                        conn.execute("ROLLBACK")
+                    else:
+                        conn.execute("COMMIT")
+                    self._reliable_unknowns_sealed_total += sealed
+                    self._note_health_error(None)
+                    return sealed
+                except StoreError as exc:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    self._note_health_error(exc.code)
+                    raise
+                except (sqlite3.Error, OSError) as exc:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    mapped = self._map_error(exc)
+                    self._note_health_error(mapped.code)
+                    raise mapped from None
+            except StoreError as exc:
+                self._note_health_error(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                if exclusive_fd is not None:
+                    self._release_guard_fd(exclusive_fd)
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+
+    def lookup_reliable_status(
+        self, request_id: str
+    ) -> str | None:
+        """Return the raw reliable schema status without projection."""
+        if not valid_request_id(request_id):
+            raise ValueError("invalid request identifier")
+        with self._lock:
+            self._require_file()
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._connect(read_only=True)
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    return None
+                if schema != "v2":
+                    return None
+                row = conn.execute(
+                    "SELECT receipt_status FROM cold_history "
+                    "WHERE request_id = ?",
+                    (request_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                raw = self._decode_raw_row(
+                    conn.execute(
+                        "SELECT "
+                        + ", ".join(_HISTORY_COLUMNS_V2)
+                        + " FROM cold_history WHERE request_id = ?",
+                        (request_id,),
+                    ).fetchone(),
+                    expect_v2=True,
+                )
+                return raw.receipt_status
+            except StoreError as exc:
+                self._note_health_error(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = self._map_error(exc)
+                self._note_health_error(mapped.code)
+                raise mapped from None
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+
     def lookup_record(
         self, request_id: str
     ) -> ColdHistoryRecord | None:
@@ -997,18 +2298,28 @@ class SqliteHistoryStore:
                 if schema == "empty":
                     self._note_health_error(None)
                     return None
+                if schema not in ("v1", "v2"):
+                    raise StoreUntrustedError()
+                expect_v2 = schema == "v2"
+                columns = (
+                    _HISTORY_COLUMNS_V2
+                    if expect_v2
+                    else _HISTORY_COLUMNS
+                )
                 row = conn.execute(
                     "SELECT "
-                    + ", ".join(_HISTORY_COLUMNS)
+                    + ", ".join(columns)
                     + " FROM cold_history WHERE request_id = ?",
                     (request_id,),
                 ).fetchone()
                 if row is None:
                     self._note_health_error(None)
                     return None
-                record = self._decode_row(row)
+                raw = self._decode_raw_row(
+                    row, expect_v2=expect_v2
+                )
                 self._note_health_error(None)
-                return record
+                return raw.project()
             except StoreError as exc:
                 self._note_health_error(exc.code)
                 raise
@@ -1088,7 +2399,7 @@ class SqliteHistoryStore:
             freelist_count=0,
             db_file_bytes=3 * self._page_size,
             capacity=capacity,
-            headroom_pages=self._insert_headroom_pages,
+            headroom_pages=self._admission_headroom_pages(),
         )
 
     def can_accept_new(self) -> bool:
@@ -1118,6 +2429,8 @@ class SqliteHistoryStore:
             try:
                 conn = self._connect(read_only=True)
                 schema = self._ensure_schema(conn, create=False)
+                if schema not in ("empty", "v1", "v2"):
+                    raise StoreUntrustedError()
                 page_count = int(
                     conn.execute("PRAGMA page_count").fetchone()[0]
                 )
@@ -1126,15 +2439,38 @@ class SqliteHistoryStore:
                         "PRAGMA freelist_count"
                     ).fetchone()[0]
                 )
-                row_count = (
-                    0
-                    if schema == "empty"
-                    else int(
-                        conn.execute(
-                            "SELECT COUNT(*) FROM cold_history"
-                        ).fetchone()[0]
+                row_count = 0
+                claimed_rows = 0
+                terminal_rows = 0
+                unknown_rows = 0
+                conflict_rows = 0
+                storage_error_rows = 0
+                if schema != "empty":
+                    expect_v2 = schema == "v2"
+                    columns = (
+                        _HISTORY_COLUMNS_V2
+                        if expect_v2
+                        else _HISTORY_COLUMNS
                     )
-                )
+                    rows = conn.execute(
+                        "SELECT "
+                        + ", ".join(columns)
+                        + " FROM cold_history"
+                    ).fetchall()
+                    row_count = len(rows)
+                    for row in rows:
+                        raw = self._decode_raw_row(
+                            row, expect_v2=expect_v2
+                        )
+                        if raw.claimed:
+                            claimed_rows += 1
+                        elif raw.receipt_status == "unknown":
+                            unknown_rows += 1
+                        elif raw.receipt_status == "conflict":
+                            conflict_rows += 1
+                        elif raw.receipt_status == "storage_error":
+                            storage_error_rows += 1
+                    terminal_rows = row_count - claimed_rows
                 db_bytes = max(
                     file_size(self._path),
                     page_count * self._page_size,
@@ -1149,7 +2485,9 @@ class SqliteHistoryStore:
                             freelist_count=freelist_count,
                             db_file_bytes=db_bytes,
                             capacity=capacity,
-                            headroom_pages=self._insert_headroom_pages,
+                            headroom_pages=(
+                                self._admission_headroom_pages()
+                            ),
                         )
                     )
                 max_page_count = capacity["effective_page_limit"]
@@ -1172,7 +2510,7 @@ class SqliteHistoryStore:
                 if (
                     can_accept
                     and self._capacity_configured
-                    and schema == "valid"
+                    and schema in ("v1", "v2")
                 ):
                     if conn is not None:
                         conn.close()
@@ -1182,8 +2520,36 @@ class SqliteHistoryStore:
                 return {
                     "path": self._path,
                     "exists": True,
-                    "schema": schema,
-                    "schema_version": _HISTORY_SCHEMA_VERSION,
+                    "schema": "valid",
+                    "schema_state": schema,
+                    "schema_version": self._schema_version,
+                    "reliable_history": self.reliable_history,
+                    "reliable_history_requested": (
+                        self._reliable_requested
+                    ),
+                    "claim_rows": claimed_rows,
+                    "terminal_rows": row_count - claimed_rows,
+                    "unknown_rows": unknown_rows,
+                    "conflict_rows": conflict_rows,
+                    "storage_error_rows": storage_error_rows,
+                    "reliable_claims_total": (
+                        self._reliable_claims_total
+                    ),
+                    "reliable_claim_existing_total": (
+                        self._reliable_claim_existing_total
+                    ),
+                    "reliable_claim_conflicts_total": (
+                        self._reliable_claim_conflicts_total
+                    ),
+                    "reliable_finishes_total": (
+                        self._reliable_finishes_total
+                    ),
+                    "reliable_finish_failures_total": (
+                        self._reliable_finish_failures_total
+                    ),
+                    "reliable_unknowns_sealed_total": (
+                        self._reliable_unknowns_sealed_total
+                    ),
                     "page_size": self._page_size,
                     "page_count": page_count,
                     "freelist_count": freelist_count,
@@ -1315,45 +2681,68 @@ class SqliteHistoryStore:
     def _row_summary(
         conn: sqlite3.Connection,
     ) -> tuple[int, str]:
+        schema = SqliteHistoryStore._schema_state(conn)
+        expect_v2 = schema == "v2"
+        columns = (
+            _HISTORY_COLUMNS_V2
+            if expect_v2
+            else _HISTORY_COLUMNS
+        )
         rows = conn.execute(
             "SELECT "
-            + ", ".join(_HISTORY_COLUMNS)
+            + ", ".join(columns)
             + " FROM cold_history ORDER BY request_id"
         ).fetchall()
         digest = hashlib.sha256()
         normalized_rows: list[list[Any]] = []
         for row in rows:
-            record = SqliteHistoryStore._decode_row(row)
-            normalized_rows.append(
-                [
-                    record.request_id,
-                    record.tool_id,
-                    record.fingerprint,
-                    record.ownership,
-                    (
-                        record.manager_binding.hex()
-                        if record.manager_binding is not None
-                        else None
-                    ),
-                    (
-                        record.grant_binding.hex()
-                        if record.grant_binding is not None
-                        else None
-                    ),
-                    (
-                        sorted(record.required_permissions)
-                        if record.required_permissions is not None
-                        else None
-                    ),
-                    record.receipt_status,
-                    record.receipt_code,
-                    record.receipt_message,
-                    record.reclaimed,
-                    record.cancel_requested,
-                    record.completed_seq,
-                    record.source,
-                ]
+            raw = SqliteHistoryStore._decode_raw_row(
+                row, expect_v2=expect_v2
             )
+            normalized = [
+                raw.request_id,
+                raw.tool_id,
+                raw.fingerprint,
+                raw.ownership,
+                (
+                    raw.manager_binding.hex()
+                    if raw.manager_binding is not None
+                    else None
+                ),
+                (
+                    raw.grant_binding.hex()
+                    if raw.grant_binding is not None
+                    else None
+                ),
+                (
+                    sorted(raw.required_permissions)
+                    if raw.required_permissions is not None
+                    else None
+                ),
+                raw.receipt_status,
+                raw.receipt_code,
+                raw.receipt_message,
+                raw.reclaimed,
+                raw.cancel_requested,
+                raw.completed_seq,
+                raw.source,
+            ]
+            if expect_v2:
+                normalized.append(
+                    (
+                        raw.claim_token_hash.hex()
+                        if raw.claim_token_hash is not None
+                        else None
+                    )
+                )
+                normalized.append(
+                    (
+                        raw.terminal_padding.hex()
+                        if raw.terminal_padding is not None
+                        else None
+                    )
+                )
+            normalized_rows.append(normalized)
         encoded = json.dumps(
             normalized_rows,
             ensure_ascii=False,

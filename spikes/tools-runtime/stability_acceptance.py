@@ -185,6 +185,7 @@ def _retention_limits(
                 "journal_mode": "DELETE",
                 "temp_store": "MEMORY",
                 "auto_vacuum": "INCREMENTAL",
+                "reliable_history": True,
             }
             if runtime_governance
             else None
@@ -901,6 +902,19 @@ def _summarize_samples(
                 "route_cache_evictions"
             ),
             "cold_history_rows": peak("cold_history_rows"),
+            "cold_claim_rows": peak("cold_claim_rows"),
+            "cold_terminal_rows": peak(
+                "cold_terminal_rows"
+            ),
+            "cold_unknown_rows": peak(
+                "cold_unknown_rows"
+            ),
+            "reliable_claims_total": peak(
+                "reliable_claims_total"
+            ),
+            "reliable_finishes_total": peak(
+                "reliable_finishes_total"
+            ),
             "cold_spilled_tasks_total": peak(
                 "cold_spilled_tasks_total"
             ),
@@ -1594,6 +1608,48 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "cold_store_error": cold_store_error,
             "cold_spilled_tasks_total": (
                 cold_spilled_tasks_total
+            ),
+            "cold_claim_rows": int(
+                cold_store_stats.get("claim_rows", 0)
+            ),
+            "cold_terminal_rows": int(
+                cold_store_stats.get("terminal_rows", 0)
+            ),
+            "cold_unknown_rows": int(
+                cold_store_stats.get("unknown_rows", 0)
+            ),
+            "reliable_history_enabled": bool(
+                cold_store_stats.get("reliable_history", False)
+            ),
+            "reliable_claims_total": int(
+                cold_store_stats.get(
+                    "reliable_claims_total", 0
+                )
+            ),
+            "reliable_claim_existing_total": int(
+                cold_store_stats.get(
+                    "reliable_claim_existing_total", 0
+                )
+            ),
+            "reliable_claim_conflicts_total": int(
+                cold_store_stats.get(
+                    "reliable_claim_conflicts_total", 0
+                )
+            ),
+            "reliable_finishes_total": int(
+                cold_store_stats.get(
+                    "reliable_finishes_total", 0
+                )
+            ),
+            "reliable_finish_failures_total": int(
+                cold_store_stats.get(
+                    "reliable_finish_failures_total", 0
+                )
+            ),
+            "reliable_unknowns_sealed_total": int(
+                cold_store_stats.get(
+                    "reliable_unknowns_sealed_total", 0
+                )
             ),
             "cold_spill_failures_total": (
                 cold_spill_failures_total
@@ -3204,6 +3260,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 insert_headroom_pages=(
                     COLD_HISTORY_INSERT_HEADROOM_PAGES
                 ),
+                reliable_history=True,
             )
             cold_history_initial = (
                 cold_history_store.stats()
@@ -3887,6 +3944,102 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 "cold_history.no_unexpected_rejections",
                 f"managers={rejection_detail}",
             )
+            reliable_detail = {
+                "schema_version": cold_final_snapshot.get(
+                    "schema_version"
+                ),
+                "reliable_history": (
+                    cold_final_snapshot.get(
+                        "reliable_history"
+                    )
+                ),
+                "row_count": cold_final_snapshot.get(
+                    "row_count"
+                ),
+                "claim_rows": cold_final_snapshot.get(
+                    "claim_rows"
+                ),
+                "terminal_rows": cold_final_snapshot.get(
+                    "terminal_rows"
+                ),
+                "unknown_rows": cold_final_snapshot.get(
+                    "unknown_rows"
+                ),
+                "reliable_claims_total": (
+                    cold_final_snapshot.get(
+                        "reliable_claims_total"
+                    )
+                ),
+                "reliable_finishes_total": (
+                    cold_final_snapshot.get(
+                        "reliable_finishes_total"
+                    )
+                ),
+                "reliable_claim_existing_total": (
+                    cold_final_snapshot.get(
+                        "reliable_claim_existing_total"
+                    )
+                ),
+                "reliable_claim_conflicts_total": (
+                    cold_final_snapshot.get(
+                        "reliable_claim_conflicts_total"
+                    )
+                ),
+                "reliable_finish_failures_total": (
+                    cold_final_snapshot.get(
+                        "reliable_finish_failures_total"
+                    )
+                ),
+                "reliable_unknowns_sealed_total": (
+                    cold_final_snapshot.get(
+                        "reliable_unknowns_sealed_total"
+                    )
+                ),
+            }
+            reliable_claims = int(
+                cold_final_snapshot.get(
+                    "reliable_claims_total", 0
+                )
+            )
+            reliable_finishes = int(
+                cold_final_snapshot.get(
+                    "reliable_finishes_total", 0
+                )
+            )
+            reliable_claims_open = int(
+                cold_final_snapshot.get("claim_rows", 0)
+            )
+            check(
+                cold_final_snapshot.get("reliable_history")
+                is True
+                and cold_final_snapshot.get("schema_version")
+                == 2
+                and reliable_claims > 0
+                and reliable_claims
+                == reliable_finishes
+                + reliable_claims_open
+                and cold_final_snapshot.get(
+                    "reliable_finish_failures_total"
+                )
+                == 0,
+                "cold_history.reliable_reservations_completed",
+                f"reliable={reliable_detail}",
+            )
+            check(
+                reliable_finishes > 0
+                and reliable_claims >= reliable_finishes
+                and cold_final_snapshot.get(
+                    "row_count", 0
+                )
+                == int(
+                    cold_final_snapshot.get(
+                        "terminal_rows", 0
+                    )
+                )
+                + reliable_claims_open,
+                "cold_history.reliable_claim_finish_counts",
+                f"reliable={reliable_detail}",
+            )
             if requested_duration >= 60.0:
                 check(
                     total_spilled > 0
@@ -4165,6 +4318,54 @@ def run_acceptance(args: argparse.Namespace) -> int:
         ).get("sqlite_store", {}),
         "route_cache": {},
     }
+    final_cold_store = (
+        cleanup_info.get("cold_history", {}).get("store", {})
+        if isinstance(cleanup_info.get("cold_history"), dict)
+        else {}
+    )
+    if isinstance(final_cold_store, dict) and final_cold_store:
+        retention_evidence["reliable_history"] = {
+            "enabled": bool(
+                final_cold_store.get("reliable_history", False)
+            ),
+            "schema_version": final_cold_store.get(
+                "schema_version"
+            ),
+            "row_count": final_cold_store.get("row_count"),
+            "claim_rows": final_cold_store.get("claim_rows"),
+            "terminal_rows": final_cold_store.get(
+                "terminal_rows"
+            ),
+            "unknown_rows": final_cold_store.get(
+                "unknown_rows"
+            ),
+            "reliable_claims_total": final_cold_store.get(
+                "reliable_claims_total"
+            ),
+            "reliable_claim_existing_total": (
+                final_cold_store.get(
+                    "reliable_claim_existing_total"
+                )
+            ),
+            "reliable_claim_conflicts_total": (
+                final_cold_store.get(
+                    "reliable_claim_conflicts_total"
+                )
+            ),
+            "reliable_finishes_total": final_cold_store.get(
+                "reliable_finishes_total"
+            ),
+            "reliable_finish_failures_total": (
+                final_cold_store.get(
+                    "reliable_finish_failures_total"
+                )
+            ),
+            "reliable_unknowns_sealed_total": (
+                final_cold_store.get(
+                    "reliable_unknowns_sealed_total"
+                )
+            ),
+        }
     final_manager_stats = cleanup_info.get(
         "manager_stats_final"
     )

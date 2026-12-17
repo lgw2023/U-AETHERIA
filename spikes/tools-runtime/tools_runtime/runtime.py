@@ -40,6 +40,7 @@ from .schema import (
 )
 from .history_store import (
     ColdHistoryRecord,
+    ReliableClaimResult,
     SqliteHistoryStore,
     cold_record_matches_host_row,
 )
@@ -416,6 +417,9 @@ class _RequestRecord:
     waiters: int = 0
     compaction_pending: bool = False
     completion_seq: int = 0
+    reliable_claim_token: bytes | None = None
+    reliable_claim_source: str | None = None
+    reliable_terminal_written: bool = False
 
 
 class _SealedRequest:
@@ -510,6 +514,7 @@ class ToolRuntime:
         evict_durable_requests: bool = False,
         history_store: SqliteHistoryStore | None = None,
         history_keep_terminal: int | None = 0,
+        reliable_step_hook: Callable[[str, str], None] | None = None,
     ) -> None:
         if not _valid_timeout(cleanup_grace_s):
             raise ValueError(
@@ -547,10 +552,12 @@ class ToolRuntime:
             raise ValueError(
                 "history_keep_terminal must be a non-negative integer or None"
             )
-        if history_keep_terminal is not None and history_store is None:
-            # The manager may bind a cold store after runtime construction;
-            # keep the configured direct-retention hint until a store exists.
-            pass
+        if reliable_step_hook is not None and not callable(
+            reliable_step_hook
+        ):
+            raise TypeError(
+                "reliable_step_hook must be callable or None"
+            )
         self._cleanup_grace_s = float(cleanup_grace_s)
         self._store = store
         self._max_full_receipts = max_full_receipts
@@ -558,6 +565,7 @@ class ToolRuntime:
         self._evict_durable_requests = evict_durable_requests
         self._history_store = history_store
         self._history_keep_terminal = history_keep_terminal
+        self._reliable_step_hook = reliable_step_hook
         self._cond = threading.Condition(threading.RLock())
         self._plugins: dict[str, _PluginRecord] = {}
         self._tools: dict[str, _Tool] = {}
@@ -575,6 +583,13 @@ class ToolRuntime:
         self._cold_spilled_requests_total = 0
         self._cold_spill_failures_total = 0
         self._cold_spill_skipped_total = 0
+        self._reliable_claims_total = 0
+        self._reliable_claim_existing_total = 0
+        self._reliable_claim_conflicts_total = 0
+        self._reliable_finishes_total = 0
+        self._reliable_finish_failures_total = 0
+        self._reliable_archived_requests_total = 0
+        self._reliable_hook_errors_total = 0
         self._completion_seq = 0
         self._lifecycle_listeners: list[
             Callable[[str, str, tuple[str, ...]], None]
@@ -994,6 +1009,7 @@ class ToolRuntime:
         authorization_guard: object | None = None,
         task_owner: object | None = None,
         task_owner_protected: bool = False,
+        reliable_context: dict[str, Any] | None = None,
     ) -> ToolReceipt:
         delegated = False
         duplicate_record: _RequestRecord | _SealedRequest | None = None
@@ -1220,8 +1236,163 @@ class ToolRuntime:
                             safe_request_id,
                             safe_tool_id,
                         )
+                    reliable_claim_token: bytes | None = None
+                    reliable_claim_source: str | None = None
                     if host_row is None:
-                        if self._history_store is not None:
+                        if self._reliable_history_enabled():
+                            if (
+                                cancel_token is not None
+                                and getattr(
+                                    cancel_token,
+                                    "is_cancelled",
+                                    False,
+                                )
+                            ):
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    "CANCELLED",
+                                )
+                            if (
+                                (
+                                    task_owner_protected
+                                    or task_owner is not None
+                                )
+                                and reliable_context is None
+                            ):
+                                # A manager task must supply its manager
+                                # binding/permission snapshot; never fall back
+                                # to a runtime-source claim that would lose
+                                # the historical permission snapshot.
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    "STORE_UNTRUSTED",
+                                )
+                            if reliable_context is not None:
+                                ownership = reliable_context.get(
+                                    "ownership"
+                                )
+                                manager_binding = reliable_context.get(
+                                    "manager_binding"
+                                )
+                                grant_binding = reliable_context.get(
+                                    "grant_binding"
+                                )
+                                required_permissions = (
+                                    reliable_context.get(
+                                        "required_permissions"
+                                    )
+                                )
+                                source = reliable_context.get(
+                                    "source", "manager"
+                                )
+                                if (
+                                    ownership
+                                    not in (
+                                        "unmanaged",
+                                        "managed",
+                                    )
+                                    or source
+                                    not in ("manager", "runtime")
+                                ):
+                                    return _tool_receipt(
+                                        safe_request_id,
+                                        safe_tool_id,
+                                        "STORE_UNTRUSTED",
+                                    )
+                            else:
+                                ownership = "unmanaged"
+                                manager_binding = None
+                                grant_binding = None
+                                required_permissions = None
+                                source = "runtime"
+                            if (
+                                store is not None
+                                and getattr(
+                                    store,
+                                    "capacity_configured",
+                                    False,
+                                )
+                            ):
+                                try:
+                                    if not store.can_accept_new():
+                                        return _tool_receipt(
+                                            safe_request_id,
+                                            safe_tool_id,
+                                            "STORAGE_CAPACITY",
+                                        )
+                                except StoreError as exc:
+                                    return _tool_receipt(
+                                        safe_request_id,
+                                        safe_tool_id,
+                                        self._storage_error_code(
+                                            exc
+                                        ),
+                                    )
+                                except Exception:
+                                    return _tool_receipt(
+                                        safe_request_id,
+                                        safe_tool_id,
+                                        "STORAGE_UNAVAILABLE",
+                                    )
+                            try:
+                                claim_result = (
+                                    self._history_store.claim_reliable(
+                                        request_id=safe_request_id,
+                                        tool_id=safe_tool_id,
+                                        fingerprint=fingerprint_digest,
+                                        ownership=ownership,
+                                        manager_binding=(
+                                            manager_binding
+                                        ),
+                                        grant_binding=(
+                                            grant_binding
+                                        ),
+                                        required_permissions=(
+                                            required_permissions
+                                        ),
+                                        source=source,
+                                    )
+                                )
+                            except StoreError as exc:
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    self._storage_error_code(exc),
+                                )
+                            except (TypeError, ValueError):
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    "STORE_UNTRUSTED",
+                                )
+                            except Exception:
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    "STORAGE_UNAVAILABLE",
+                                )
+                            if claim_result.kind != "claimed":
+                                if claim_result.kind == "conflict":
+                                    self._reliable_claim_conflicts_total += 1
+                                else:
+                                    self._reliable_claim_existing_total += 1
+                                return self._reliable_receipt_from_claim(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    claim_result,
+                                )
+                            reliable_claim_token = (
+                                claim_result.claim_token
+                            )
+                            reliable_claim_source = source
+                            self._reliable_claims_total += 1
+                            self._emit_reliable_step(
+                                "claim_committed",
+                                safe_request_id,
+                            )
+                        elif self._history_store is not None:
                             if (
                                 cancel_token is not None
                                 and getattr(
@@ -1284,6 +1455,8 @@ class ToolRuntime:
                         execution_guard=authorization_guard,
                         task_owner=task_owner,
                         task_owner_protected=task_owner_protected,
+                        reliable_claim_token=reliable_claim_token,
+                        reliable_claim_source=reliable_claim_source,
                     )
                     self._requests[safe_request_id] = record
                     if task_owner is not None:
@@ -1322,6 +1495,15 @@ class ToolRuntime:
         if cancel_token is not None:
             callback = lambda: self._request_abort(record, "cancelled")
             cancel_token.add_callback(callback)
+        if (
+            store is None
+            and record is not None
+            and getattr(record, "reliable_claim_token", None)
+            is not None
+        ):
+            self._emit_reliable_step(
+                "before_handler", record.request_id
+            )
         try:
             assert handler is not None and normalized is not None
             if store is not None:
@@ -1684,6 +1866,11 @@ class ToolRuntime:
         store: SqliteStore,
     ) -> ToolReceipt:
         assert record.store_fingerprint is not None
+        if getattr(record, "reliable_claim_token", None) is not None:
+            self._emit_reliable_step(
+                "after_cold_claim_before_sqlite_claim",
+                record.request_id,
+            )
         try:
             claim = store.claim(
                 record.request_id,
@@ -1713,6 +1900,10 @@ class ToolRuntime:
             return receipt
 
         if claim.kind == "claimed":
+            if getattr(record, "reliable_claim_token", None) is not None:
+                self._emit_reliable_step(
+                    "before_handler", record.request_id
+                )
             try:
                 if (
                     record.execution_guard is not None
@@ -1763,6 +1954,21 @@ class ToolRuntime:
             receipt = _summary_receipt(
                 record.request_id, record.tool_id, claim.outcome_code
             )
+            if getattr(
+                record, "reliable_claim_token", None
+            ) is not None:
+                if self._finish_reliable_claim(
+                    record,
+                    str(claim.outcome_code),
+                    False,
+                ):
+                    record.reliable_claim_token = None
+                else:
+                    receipt = _tool_receipt(
+                        record.request_id,
+                        record.tool_id,
+                        "TERMINAL_WRITE_FAILED",
+                    )
         elif claim.kind == "conflict":
             receipt = _tool_receipt(
                 record.request_id, record.tool_id, "REQUEST_CONFLICT"
@@ -1867,7 +2073,87 @@ class ToolRuntime:
         persist_store: SqliteStore | None,
     ) -> ToolReceipt:
         final_receipt = receipt
-        if persist_store is not None:
+        reliable_token = getattr(
+            record, "reliable_claim_token", None
+        )
+        if reliable_token is not None and not self._reliable_history_enabled():
+            reliable_token = None
+        if reliable_token is not None:
+            if receipt.code == "OUTCOME_UNKNOWN":
+                final_receipt = receipt
+                self._emit_reliable_step(
+                    "left_unknown", record.request_id
+                )
+            elif receipt.code in TERMINAL_OUTCOME_STATUS:
+                cancel_flag = self._reliable_cancel_requested(
+                    record, receipt
+                )
+                self._emit_reliable_step(
+                    "before_terminal_write", record.request_id
+                )
+                sqlite_ok = True
+                if persist_store is not None:
+                    assert record.store_fingerprint is not None
+                    try:
+                        persist_store.finish_terminal(
+                            record.request_id,
+                            record.tool_id,
+                            record.store_fingerprint,
+                            receipt.code,
+                            ownership=(
+                                "managed"
+                                if record.task_owner_protected
+                                else "unmanaged"
+                            ),
+                        )
+                    except StoreError:
+                        sqlite_ok = False
+                    except Exception:
+                        sqlite_ok = False
+                if not sqlite_ok:
+                    final_receipt = _tool_receipt(
+                        record.request_id,
+                        record.tool_id,
+                        "TERMINAL_WRITE_FAILED",
+                    )
+                    self._emit_reliable_step(
+                        "terminal_write_failed",
+                        record.request_id,
+                    )
+                else:
+                    if persist_store is not None:
+                        self._emit_reliable_step(
+                            "after_sqlite_terminal_before_cold_finish",
+                            record.request_id,
+                        )
+                    if self._finish_reliable_claim(
+                        record, receipt.code, cancel_flag
+                    ):
+                        final_receipt = receipt
+                        self._emit_reliable_step(
+                            "after_terminal_write",
+                            record.request_id,
+                        )
+                    else:
+                        final_receipt = _tool_receipt(
+                            record.request_id,
+                            record.tool_id,
+                            "TERMINAL_WRITE_FAILED",
+                        )
+                        self._emit_reliable_step(
+                            "terminal_write_failed",
+                            record.request_id,
+                        )
+            else:
+                final_receipt = _tool_receipt(
+                    record.request_id,
+                    record.tool_id,
+                    "TERMINAL_WRITE_FAILED",
+                )
+                self._emit_reliable_step(
+                    "left_unknown", record.request_id
+                )
+        elif persist_store is not None:
             if receipt.code == "OUTCOME_UNKNOWN":
                 # Preserve uncertainty: leave the claimed row unknown rather
                 # than persisting a terminal outcome or replaying the handler.
@@ -2118,6 +2404,7 @@ class ToolRuntime:
         record.handler_result = None
         record.handler_failure_code = None
         record.execution_guard = None
+        self._release_record_claim_guard_locked(record)
         record.token._clear_callbacks()
         plugin = self._plugins.get(record.plugin_id)
         if plugin is not None:
@@ -2147,6 +2434,7 @@ class ToolRuntime:
         record.handler_result = None
         record.handler_failure_code = None
         record.execution_guard = None
+        self._release_record_claim_guard_locked(record)
         record.token._clear_callbacks()
         if record.worker_exited is not None:
             record.worker_exited.set()
@@ -2426,6 +2714,129 @@ class ToolRuntime:
                 )
             return self._history_store
 
+    def _reliable_history_enabled(self) -> bool:
+        store = self._history_store
+        return bool(
+            store is not None
+            and getattr(store, "reliable_history", False)
+        )
+
+    def _emit_reliable_step(
+        self, step: str, request_id: str
+    ) -> None:
+        hook = self._reliable_step_hook
+        if hook is not None:
+            try:
+                hook(step, request_id)
+            except Exception:
+                # Observability must never corrupt request cleanup, waiters,
+                # claim guards or durable state.  Hard process exit in a hook
+                # (os._exit/SIGKILL) is intentionally different and still
+                # simulates a real crash.
+                self._reliable_hook_errors_total += 1
+
+    def _reliable_receipt_from_claim(
+        self,
+        request_id: str,
+        tool_id: str | None,
+        result: ReliableClaimResult,
+    ) -> ToolReceipt:
+        if result.kind == "terminal":
+            code = result.receipt_code or ""
+            if code in TERMINAL_OUTCOME_STATUS:
+                return _summary_receipt(
+                    request_id, tool_id, code
+                )
+            return _tool_receipt(
+                request_id, tool_id, "STORE_UNTRUSTED"
+            )
+        if result.kind == "unknown":
+            code = result.receipt_code
+            if code not in (
+                "OUTCOME_UNKNOWN",
+                "TERMINAL_WRITE_FAILED",
+            ):
+                code = "OUTCOME_UNKNOWN"
+            return _tool_receipt(
+                request_id, tool_id, code
+            )
+        if result.kind == "conflict":
+            return _tool_receipt(
+                request_id, tool_id, "REQUEST_CONFLICT"
+            )
+        if result.kind == "storage_error":
+            code = result.receipt_code
+            if code not in (
+                "STORAGE_UNAVAILABLE",
+                "STORE_UNTRUSTED",
+                "STORAGE_CAPACITY",
+            ):
+                code = "STORAGE_UNAVAILABLE"
+            return _tool_receipt(
+                request_id, tool_id, code
+            )
+        return _tool_receipt(
+            request_id, tool_id, "STORAGE_UNAVAILABLE"
+        )
+
+    @staticmethod
+    def _reliable_cancel_requested(
+        record: _RequestRecord, receipt: ToolReceipt
+    ) -> bool:
+        return bool(
+            receipt.code in ("CANCELLED", "PLUGIN_STOPPED")
+            or getattr(record, "abort_reason", None)
+            in ("cancelled", "plugin_stopped")
+        )
+
+    def _finish_reliable_claim(
+        self,
+        record: _RequestRecord,
+        outcome_code: str,
+        cancel_requested: bool,
+    ) -> bool:
+        store = self._history_store
+        token = getattr(record, "reliable_claim_token", None)
+        if store is None or token is None:
+            return False
+        try:
+            result = store.finish_claim(
+                record.request_id,
+                token,
+                outcome_code=outcome_code,
+                cancel_requested=cancel_requested,
+                completed_seq=None,
+                receipt_message=_RECLAIMED_SUMMARY_MESSAGE,
+            )
+        except StoreError:
+            self._reliable_finish_failures_total += 1
+            return False
+        except Exception:
+            self._reliable_finish_failures_total += 1
+            return False
+        if result != "updated":
+            self._reliable_finish_failures_total += 1
+            return False
+        self._reliable_finishes_total += 1
+        record.reliable_terminal_written = True
+        return True
+
+    def _release_record_claim_guard_locked(
+        self, record: _RequestRecord | _SealedRequest
+    ) -> None:
+        token = getattr(record, "reliable_claim_token", None)
+        if token is not None:
+            store = self._history_store
+            if store is not None:
+                try:
+                    store.release_claim_guard(
+                        record.request_id, token
+                    )
+                except Exception:
+                    pass
+        if hasattr(record, "reliable_claim_token"):
+            record.reliable_claim_token = None
+
     @staticmethod
     def _request_cold_safe(record: Any) -> bool:
         return bool(
@@ -2531,6 +2942,141 @@ class ToolRuntime:
         except (TypeError, ValueError):
             return None
 
+    def _archive_reliable_direct_locked(
+        self, keep_terminal: int
+    ) -> dict[str, int]:
+        store = self._history_store
+        assert store is not None
+        result = {
+            "spilled": 0,
+            "failed": 0,
+            "skipped": 0,
+            "kept": 0,
+        }
+        direct = [
+            record
+            for record in self._requests.values()
+            if record.task_owner is None
+            and not record.task_owner_protected
+            and record.finalized
+            and record.receipt is not None
+        ]
+        direct.sort(
+            key=lambda record: (
+                int(getattr(record, "completion_seq", 0)),
+                record.request_id,
+            ),
+            reverse=True,
+        )
+        keep_count = min(max(0, int(keep_terminal)), len(direct))
+        result["kept"] = keep_count
+        for record in direct[keep_count:]:
+            if not self._request_cold_safe(record):
+                self._cold_spill_skipped_total += 1
+                result["skipped"] += 1
+                continue
+            request_id = record.request_id
+            tool_id = record.tool_id
+            receipt = record.receipt
+            if receipt is None:
+                self._cold_spill_skipped_total += 1
+                result["skipped"] += 1
+                continue
+            try:
+                durable = store.lookup_record(request_id)
+            except StoreError:
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            except Exception:
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            if (
+                durable is None
+                or durable.ownership != "unmanaged"
+                or durable.source != "runtime"
+                or durable.required_permissions is not None
+                or durable.tool_id != tool_id
+                or durable.fingerprint != record.fingerprint
+            ):
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            if (
+                receipt.code in TERMINAL_OUTCOME_STATUS
+                and receipt.status
+                in (
+                    TERMINAL_OUTCOME_STATUS[receipt.code],
+                    "terminal_summary",
+                )
+            ):
+                if not (
+                    durable.receipt_status == "terminal_summary"
+                    and durable.receipt_code == receipt.code
+                ):
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+            elif (
+                receipt.status == "unknown"
+                and receipt.code
+                in ("OUTCOME_UNKNOWN", "TERMINAL_WRITE_FAILED")
+            ):
+                if not (
+                    durable.receipt_status == "unknown"
+                    and durable.receipt_code == receipt.code
+                ):
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+            else:
+                self._cold_spill_skipped_total += 1
+                result["skipped"] += 1
+                continue
+            if self._store is not None:
+                try:
+                    host_row = (
+                        self._store._lookup_consistency_for_host(
+                            request_id
+                        )
+                    )
+                except StoreError:
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+                except Exception:
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+                if not self._runtime_record_matches_host_row(
+                    record, host_row
+                ):
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+            if not record.compacted:
+                if not self._compact_record_locked(record):
+                    self._cold_spill_skipped_total += 1
+                    result["skipped"] += 1
+                    continue
+            current = self._requests.get(request_id)
+            if current is not None:
+                if (
+                    getattr(current, "task_owner", None) is not None
+                    or current.tool_id != tool_id
+                ):
+                    self._cold_spill_skipped_total += 1
+                    result["skipped"] += 1
+                    continue
+                del self._requests[request_id]
+                self._forget_retention_candidate_locked(current)
+            self._cold_spilled_requests_total += 1
+            self._reliable_archived_requests_total += 1
+            result["spilled"] += 1
+            self._cond.notify_all()
+        return result
+
     def _spill_direct_locked(
         self, keep_terminal: int
     ) -> dict[str, int]:
@@ -2543,6 +3089,10 @@ class ToolRuntime:
         }
         if store is None:
             return result
+        if self._reliable_history_enabled():
+            return self._archive_reliable_direct_locked(
+                keep_terminal
+            )
         direct = [
             record
             for record in self._requests.values()
@@ -2838,6 +3388,30 @@ class ToolRuntime:
             ),
             "cold_spill_skipped_total": (
                 self._cold_spill_skipped_total
+            ),
+            "reliable_history_enabled": (
+                self._reliable_history_enabled()
+            ),
+            "reliable_claims_total": (
+                self._reliable_claims_total
+            ),
+            "reliable_claim_existing_total": (
+                self._reliable_claim_existing_total
+            ),
+            "reliable_claim_conflicts_total": (
+                self._reliable_claim_conflicts_total
+            ),
+            "reliable_finishes_total": (
+                self._reliable_finishes_total
+            ),
+            "reliable_finish_failures_total": (
+                self._reliable_finish_failures_total
+            ),
+            "reliable_archived_requests_total": (
+                self._reliable_archived_requests_total
+            ),
+            "reliable_hook_errors_total": (
+                self._reliable_hook_errors_total
             ),
         }
 

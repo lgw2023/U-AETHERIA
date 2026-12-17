@@ -1267,6 +1267,47 @@ class AsyncTaskManager:
             )
             return {"enabled": True, **outcome}
 
+    def _reliable_cold_matches_task_record(
+        self,
+        cold: ColdHistoryRecord | None,
+        record: _TaskRecord | _SealedTask,
+        cold_status: str,
+        owned: bool,
+    ) -> bool:
+        receipt = record.receipt
+        if cold is None or receipt is None:
+            return False
+        if cold.tool_id != record.tool_id:
+            return False
+        if cold.fingerprint != record.fingerprint:
+            return False
+        if cold.ownership != (
+            "managed" if owned else "unmanaged"
+        ):
+            return False
+        if owned:
+            if (
+                cold.manager_binding != self._manager_binding
+                or cold.grant_binding
+                != self._manager_grant_binding(record.grant_id)
+            ):
+                return False
+        elif (
+            cold.manager_binding is not None
+            or cold.grant_binding is not None
+        ):
+            return False
+        if (
+            cold.required_permissions
+            != frozenset(record.required_permissions)
+            or cold.source != "manager"
+        ):
+            return False
+        return (
+            cold.receipt_status == cold_status
+            and cold.receipt_code == receipt.code
+        )
+
     def _spill_one_task_locked(
         self, record: _TaskRecord | _SealedTask
     ) -> str:
@@ -1320,24 +1361,50 @@ class AsyncTaskManager:
         except (TypeError, ValueError):
             self._cold_spill_skipped_total += 1
             return "skipped"
-        try:
-            if not store.can_accept_new():
-                self._cold_spill_blocked_capacity_total += 1
-                return "blocked_capacity"
-        except StoreError:
-            self._cold_spill_failures_total += 1
-            return "failed"
-        except Exception:
-            self._cold_spill_failures_total += 1
-            return "failed"
         expected_outcome_code = (
             cold_record.receipt_code
             if cold_status == "terminal_summary"
             else None
         )
+        reliable = bool(
+            getattr(store, "reliable_history", False)
+        )
+        owner_created = bool(
+            getattr(
+                record.owner_token,
+                "runtime_record_created",
+                False,
+            )
+        )
+        if reliable and owner_created:
+            def writer() -> str:
+                try:
+                    current = store.lookup_record(
+                        record.request_id
+                    )
+                except StoreError as exc:
+                    return f"error:{exc.code}"
+                except Exception:
+                    return "error:STORAGE_UNAVAILABLE"
+                if not self._reliable_cold_matches_task_record(
+                    current, record, cold_status, owned
+                ):
+                    return "conflict"
+                return "existing"
+        else:
+            try:
+                if not store.can_accept_new():
+                    self._cold_spill_blocked_capacity_total += 1
+                    return "blocked_capacity"
+            except StoreError:
+                self._cold_spill_failures_total += 1
+                return "failed"
+            except Exception:
+                self._cold_spill_failures_total += 1
+                return "failed"
 
-        def writer() -> str:
-            return store.insert(cold_record)
+            def writer() -> str:
+                return store.insert(cold_record)
 
         result = self._runtime._archive_task_request_to_cold(
             record.request_id,
@@ -2790,6 +2857,7 @@ class AsyncTaskManager:
             receipt: ToolReceipt | None = None
             authorization_guard: object | None = None
             task_owner: object | None = None
+            reliable_context: dict[str, Any] | None = None
             with self._cond:
                 self._expire_due_grants_locked()
                 while not self._pending and not self._closing:
@@ -2817,6 +2885,39 @@ class AsyncTaskManager:
                             record.required_permissions,
                         )
                     task_owner = record.owner_token
+                    if (
+                        self._history_store is not None
+                        and getattr(
+                            self._history_store,
+                            "reliable_history",
+                            False,
+                        )
+                    ):
+                        managed_task = record.grant_id is not None
+                        reliable_context = {
+                            "ownership": (
+                                "managed"
+                                if managed_task
+                                else "unmanaged"
+                            ),
+                            "manager_binding": (
+                                self._manager_binding
+                                if managed_task
+                                else None
+                            ),
+                            "grant_binding": (
+                                self._manager_grant_binding(
+                                    record.grant_id
+                                )
+                                if managed_task
+                                and record.grant_id is not None
+                                else None
+                            ),
+                            "required_permissions": frozenset(
+                                record.required_permissions
+                            ),
+                            "source": "manager",
+                        }
                     receipt = self._runtime._invoke_impl(
                         ToolRequest(
                             record.request_id,
@@ -2831,6 +2932,7 @@ class AsyncTaskManager:
                         authorization_guard=authorization_guard,
                         task_owner=task_owner,
                         task_owner_protected=record.grant_id is not None,
+                        reliable_context=reliable_context,
                     )
                 except Exception:
                     receipt = _tool_receipt(

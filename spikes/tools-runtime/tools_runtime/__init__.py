@@ -61,6 +61,7 @@ from .store import (
 from .history_store import (
     ColdHistoryRecord,
     ColdInvocation,
+    ReliableClaimResult,
     SqliteHistoryStore,
 )
 
@@ -95,6 +96,7 @@ __all__ = [
     "RUNTIME_API_VERSION",
     "ReceiptQuery",
     "ReclaimReceipt",
+    "ReliableClaimResult",
     "ShutdownReceipt",
     "SqliteStore",
     "SqliteHistoryStore",
