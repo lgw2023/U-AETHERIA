@@ -6,6 +6,7 @@ import os
 from .gateway_transport import Transport, current_transport, stream_text
 from .identity import Rejected, new_id
 from . import schema_v2
+from .local_intent import IntentPort
 from .schema_pipeline import INTENT_INSTRUCTION, Intent, SLOTS, intent_decision
 
 
@@ -13,6 +14,7 @@ class ModelGateway:
     def __init__(self):
         self.transport = Transport()
         self.pending = {}
+        self.intent_jobs = {}
         self.cancellations = {}
 
     def register(self, attempt_id, cancel):
@@ -48,10 +50,54 @@ class ModelGateway:
 
     async def close(self):
         self.transport.close()
-        tasks = list(self.pending.values())
+        tasks = [*self.pending.values(), *self.intent_jobs.values()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    def supersede_intent(self, scope):
+        job = self.intent_jobs.pop(scope, None)
+        if job:
+            job.cancel()
+
+    def start_intent(self, port: IntentPort, ticket, text, current, apply):
+        """Independent work, never awaited by submit. No fallback or retry."""
+        self.supersede_intent(ticket.scope)
+        if self.transport.closed:
+            return
+        deadline = asyncio.get_running_loop().time() + 45
+        consumed = False
+
+        def valid():
+            return (self.intent_jobs.get(ticket.scope) is job and not job.cancelling()
+                    and not self.transport.closed and asyncio.get_running_loop().time() < deadline
+                    and current(ticket) and port.authorized(ticket) is True)
+
+        def before_send():
+            nonlocal consumed
+            if consumed or not valid():
+                raise Rejected("authorization_changed")
+            consumed = True
+
+        async def decide():
+            try:
+                if not valid():
+                    return
+                instruction = schema_v2.INTENT_INSTRUCTION % ", ".join(SLOTS)
+                async with asyncio.timeout_at(deadline):
+                    raw = await self.run(new_id(), lambda: port.infer(instruction, text, before_send))
+                if consumed and valid():
+                    result = schema_v2.classify(raw, text, SLOTS)
+                    if result.action != "none":
+                        apply(ticket, result)
+            except Exception:
+                # Provider and permission failures must not disturb the text worker.
+                return
+            finally:
+                if self.intent_jobs.get(ticket.scope) is job:
+                    del self.intent_jobs[ticket.scope]
+
+        job = self.intent_jobs[ticket.scope] = asyncio.create_task(decide())
 
     async def intent(self, local_infer, text, *, v2=False):
         """The caller supplies a trusted local capability, never a chat/API credential."""

@@ -12,6 +12,7 @@ import uuid
 
 from .credential_binding import loaded
 from . import schema_v2, text_authority
+from .local_intent import IntentTicket, object_query
 from .fact_review import plan_review
 from .progress_event import MOTIVE
 from .wording_review import disputed
@@ -410,6 +411,66 @@ class Core:
                 self.dsh_restarts += 1
                 await asyncio.sleep(0.15 * retries)
 
+    @property
+    def named_chat(self):
+        return self.schema_v2 and self.live and self.live.public.get("reply_schema") == schema_v2.NAMED_REPLY
+
+    def intent_current(self, ticket):
+        scope = ticket.scope
+        if (self.retiring or not self.named_chat or self.generation != ticket.epoch
+                or self.live.revision != ticket.route_revision or read_route(self.config.state) != self.live
+                or self.proactive.target(scope)[:2] != (True, ticket.stamp)
+                or self.proactive.settings(scope)["version"] != ticket.settings_version
+                or not text_authority.valid_database(self)):
+            return False
+        row = self.store.db.execute("""
+            SELECT h.operation, t.state, q.withdrawn_at FROM conversation_history h
+            JOIN conversation_turns q USING(operation) LEFT JOIN turns t USING(operation)
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
+            ORDER BY h.seq DESC LIMIT 1
+        """, scope).fetchone()
+        return (row is not None and row[0] == ticket.operation and row[1] in ("running", "completed")
+                and row[2] is None and not self.store.context_reset(ticket.operation)
+                and not self.store.db.execute("SELECT 1 FROM memory_suppressed_turns WHERE operation=?",
+                                              (ticket.operation,)).fetchone())
+
+    def apply_intent(self, ticket, decision):
+        # No awaits between the final authority check and the policy update.
+        policy, scope = self.proactive, ticket.scope
+        quiet, control = policy.structured_intent(scope, decision)
+        if not quiet and not control:
+            return
+        prior = policy.open_event()
+        with self.store.db:
+            if decision.action in ("pause_proactive", "decline_followup"):
+                control(scope)
+            if quiet:
+                policy.accepted_turn(scope, ticket.operation, quiet)
+            if prior and tuple(prior[k] for k in scope._fields) == scope:
+                policy.reconcile(policy.clock(), policy.monotonic())
+        if prior and not policy.open_event() and self.generation_driver.task:
+            self.generation_driver.task.cancel()
+        if quiet == "silent":
+            self.cancel_text(ticket.operation)
+
+    def start_intent(self, op):
+        port = getattr(self.config, "intent_port", None)
+        if not self.named_chat or port is None:
+            return
+        # M1 installs only a synthetic driver. A real driver needs its own
+        # reviewed send authority and ledger before live activation.
+        if self.live.public["mode"] != "local_fixture":
+            return
+        scope = self.scope
+        ticket = IntentTicket(scope, op, self.proactive.target(scope)[1], self.proactive.settings(scope)["version"],
+                              self.live.revision, self.generation)
+        text = self.store.db.execute("SELECT input FROM operations WHERE id=?", (op,)).fetchone()[0]
+
+        def current(t):
+            return getattr(self.config, "intent_port", None) is port and self.intent_current(t)
+
+        self.gateway.start_intent(port, ticket, text, current, self.apply_intent)
+
     def recall_terms(self, scope, operation):
         request = self.recall_requests.get(operation)
         if request and request[:2] == (scope, self.proactive.target(scope)[1]):
@@ -747,6 +808,7 @@ class Core:
             self.store.attempt(op, frame["attemptId"])
         elif kind == "prepared" and adapter is self.text_worker:
             await text_authority.handoff(self, adapter, frame)
+            self.start_intent(op)
         elif kind == "overflow" and adapter is self.text_worker:
             await self.stream_overflow(adapter, row, frame)
         elif kind == "proof" and adapter is self.text_worker:
@@ -1184,12 +1246,19 @@ class Core:
                         active, stamp, _ = self.proactive.target(scope)
                         if not active:
                             raise Rejected("archived")
-                        self.intent_pending = True
-                        try:
-                            decision = await self.gateway.intent(getattr(self.config, "local_intent", None),
-                                                                 content, v2=self.schema_v2)
-                        finally:
-                            self.intent_pending = False
+                        if self.named_chat:
+                            # Explicit local selection only. M2 ranks authorized
+                            # versions directly from the full query.
+                            selections = getattr(self.config, "selected_objects", None)
+                            selected = selections.get(op) if type(selections) is dict else None
+                            decision = object_query(content, selected)
+                        else:
+                            self.intent_pending = True
+                            try:
+                                decision = await self.gateway.intent(getattr(self.config, "local_intent", None),
+                                                                     content, v2=self.schema_v2)
+                            finally:
+                                self.intent_pending = False
                         self.check_text_database()
                         if self.proactive.target(scope)[:2] != (True, stamp):
                             raise Rejected("stale_binding")
@@ -1213,6 +1282,10 @@ class Core:
             created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live,
                                         local_reply=local_reply)
             if created and scope != LEGACY:
+                if self.named_chat:
+                    self.gateway.supersede_intent(scope)
+                    if not local_reply and self.proactive.still_quiet(scope, stamp, self.proactive.monotonic()):
+                        quiet = "continue"
                 self.proactive.accepted_turn(scope, op, quiet)
                 if self.schema and self.live_cognition:
                     # Ephemeral query plans never survive cancellation, scope changes or restart.

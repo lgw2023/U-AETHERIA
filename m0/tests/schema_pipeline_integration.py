@@ -1,7 +1,7 @@
 """Synthetic loopback requests only. Never accept a credential or profile from the caller."""
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -280,9 +280,16 @@ async def memory(dsh):
 
             counts = []
 
+            def select(op, question):
+                if reply_schema == schema_v2.NAMED_REPLY:
+                    s.core.config.selected_objects = {op: ("榉木",)}
+                    return "榉木，" + question
+                return question
+
             async def ask(i, expected):
                 question = f"我喜欢什么材质？{i}" if schema_v2.ENABLED else f"那块榉木有什么讲究？{i}"
                 op = new_id()
+                question = select(op, question)
                 await s.core.command(dict(method="submit", operation=op, text=question, **other._asdict()))
                 await completed(s, op)
                 archive = s.endpoint.archives[question]
@@ -303,7 +310,7 @@ async def memory(dsh):
             await ask(2, True)
             if schema_v2.ENABLED:
                 op = new_id()
-                question = "我偏爱什么材质？"
+                question = select(op, "我偏爱什么材质？")
                 hold = s.endpoint.hold(question, before_text=True)
                 try:
                     await s.core.command(dict(method="submit", operation=op, text=question, **other._asdict()))
@@ -433,6 +440,89 @@ async def slow_intent(dsh):
         return dict(admission_ms=elapsed, posts=1, late_pause=False, delivered_before_classifier=True)
 
 
+async def named_hot(dsh):
+    async with scenario(dsh) as s:
+        s.enable()
+        entered, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        class Driver:
+            def authorized(self, ticket):
+                return ticket.scope == s.scope and ticket.operation == op
+
+            async def infer(self, instruction, text, before_send):
+                assert "intent_decision_v2" in instruction
+                before_send()
+                calls.append(text)
+                entered.set()
+                await release.wait()
+                return decision(text)
+
+        s.core.config.intent_port = Driver()
+        replies = iter([speech(), "invalid", speech()])
+        s.endpoint.responder = lambda *_: next(replies)
+        op = await submit(s, "想休息一下。")
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            await completed(s, op)
+            assert not s.policy.settings(s.scope)["paused_until"]
+            assert not release.is_set()
+            event = s.due()
+            assert s.policy.open_event()["event_id"] == event
+        finally:
+            release.set()
+        await s.wait(lambda: s.policy.settings(s.scope)["paused_until"], renew=False)
+        assert not s.policy.open_event()
+        assert s.db.execute("SELECT status FROM proactive_events WHERE event_id=?", (event,)).fetchone()[0] == "suppressed"
+        s.core.config.intent_port = None
+        bad = await submit(s, "刚才的风铃。")
+        await s.wait(lambda: s.core.store.get(bad)["turn_state"] == "failed", renew=False)
+        cmd = dict(operation=bad, **s.scope._asdict())
+        row = await s.core.command(dict(method="get", **cmd))
+        assert row["failure"] == "grounded_reply_rejected" and row["retryable"] and not row["response"]
+        assert await s.core.command(dict(method="submit", text="刚才的风铃。", **cmd)) == row
+        await completed(s, await submit(s, "还记得吗？"))
+        archive = s.endpoint.archives["还记得吗？"]
+        assert archive["turns"][-1]["entries"] == [dict(role="user", text="刚才的风铃。")]
+        assert archive["grounding"]["delivery"] is None and "invalid" not in wire(archive)
+        assert len(s.endpoint.requests) == 3 and calls == ["想休息一下。"]
+        assert all(reply_schema in r["system"] for r in s.endpoint.requests)
+        assert s.policy.settings(s.scope)["paused_until"]
+        return dict(posts=3, async_fixture=1, delivered_before_classifier=True, paused=True, replay_posts=0)
+
+
+async def named_quiet(dsh):
+    async with scenario(dsh) as s:
+        s.enable()
+        s.endpoint.responder = lambda *_: speech()
+        text = "这一轮我想安静。"
+        hold = s.endpoint.hold(text, before_text=True)
+
+        class Driver:
+            def authorized(self, ticket):
+                return True
+
+            async def infer(self, instruction, current, before_send):
+                before_send()
+                await s.wait(lambda: s.endpoint.requested[text], renew=False)
+                return decision(current, "no_reply_this_turn")
+
+        s.core.config.intent_port = Driver()
+        try:
+            op = await submit(s, text)
+            await s.wait(lambda: s.core.store.get(op)["turn_state"] == "cancelled", renew=False)
+            assert not s.core.store.get(op)["response"]
+        finally:
+            hold.set()
+        s.core.config.intent_port = None
+        await s.wait(lambda: s.core.runtime_state == "ready" and not s.core.retire_session, renew=False)
+        follow = await submit(s, "想听你说了。")
+        await completed(s, follow)
+        assert s.policy.quiet_pose(s.scope, follow)
+        assert len(s.endpoint.requests) == 2
+        return dict(quiet="cancelled_in_flight", subsequent_chat=True, proactive_quiet=True, posts=2)
+
+
 async def overflow(dsh):
     with tempfile.TemporaryDirectory() as tmp, provider() as endpoint:
         root = Path(tmp).resolve()
@@ -467,19 +557,23 @@ async def main():
     parser.add_argument("--reply-schema", choices=schema_v2.REPLIES, default=schema_v2.REPLY)
     args = parser.parse_args()
     reply_schema = args.reply_schema
+    routing = nullcontext()
     if reply_schema == schema_v2.NAMED_REPLY:
         assert schema_v2.ENABLED
         from m0.tests import proactive_generation_races
-        proactive_generation_races.configure = named_route
+        routing = patch.object(proactive_generation_races, "configure", named_route)
     if os.getenv("AETHERIA_SCHEMA_V2") == "1":
         assert schema_v2.ENABLED, "enable gateway and pipeline before process startup"
     args.output.mkdir(mode=0o700, parents=True)
-    with patch.dict(os.environ, AETHERIA_SCHEMA_PIPELINE="1", AETHERIA_UNIFIED_GATEWAY="1"), (
+    with routing, patch.dict(os.environ, AETHERIA_SCHEMA_PIPELINE="1", AETHERIA_UNIFIED_GATEWAY="1"), (
             args.output / "results.jsonl").open("x") as out:
         if reply_schema == schema_v2.NAMED_REPLY:
             print(wire(await overflow(args.dsh)), file=out, flush=True)
-        print(wire(await hot(args.dsh)), file=out, flush=True)
-        if schema_v2.ENABLED:
+            print(wire(await named_hot(args.dsh)), file=out, flush=True)
+            print(wire(await named_quiet(args.dsh)), file=out, flush=True)
+        else:
+            print(wire(await hot(args.dsh)), file=out, flush=True)
+        if schema_v2.ENABLED and reply_schema != schema_v2.NAMED_REPLY:
             print(wire(await slow_intent(args.dsh)), file=out, flush=True)
         print(wire(await memory(args.dsh)), file=out, flush=True)
         print(wire(await selected(args.dsh)), file=out, flush=True)
