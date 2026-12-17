@@ -1169,7 +1169,17 @@ class _SampleSpool:
         return info
 
     def iter_lines(self):
-        """Yield validated compact JSON sample lines in chronological order."""
+        """Yield validated compact JSON sample lines in chronological order.
+
+        Source presence/regular-file/exact-byte-size checks run eagerly when
+        ``iter_lines()`` is called; line count/digest/first-last checks run
+        before the generator completes and abort evidence publication on any
+        mismatch.
+        """
+        self._check_source()
+        return self._iter_lines_validated()
+
+    def _iter_lines_validated(self):
         self._check_source()
         count = 0
         observed_bytes = 0
@@ -1425,6 +1435,8 @@ def _write_evidence(
     sample_spool: _SampleSpool | None = None,
     process_children_entries: Any = None,
 ) -> None:
+    if sample_spool is not None:
+        sample_spool._check_source()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temp_name = tempfile.mkstemp(
         prefix=".soak-evidence-",
@@ -1599,6 +1611,8 @@ def run_acceptance(args: argparse.Namespace) -> int:
     cleanup_info: dict[str, Any] = {}
     cold_history_store: SqliteHistoryStore | None = None
     sqlite_host_store: SqliteStore | None = None
+    runtime_sql: ToolRuntime | None = None
+    manager_sql: AsyncTaskManager | None = None
     cold_history_initial: dict[str, Any] | None = None
     cleanup_done = False
     setup_complete = False
@@ -2872,6 +2886,256 @@ def run_acceptance(args: argparse.Namespace) -> int:
         with batch_core(str(main_socket)) as queue_core:
             _workload_queue_round(queue_core, rel)
 
+    def _sqlite_recovery_failure_diagnostic(
+        *,
+        seq: int,
+        value: int,
+        operation: str,
+        call: str,
+        sqlite_phase: str,
+        settled: Any,
+        recovered: Any,
+        lock_release: dict[str, Any],
+        recovery_elapsed: float,
+        since_lock_close: float | None,
+    ) -> dict[str, Any]:
+        """Sanitized failure context without paths/IDs/credentials."""
+        if isinstance(settled, dict):
+            query_envelope: dict[str, Any] = {
+                "ok": settled.get("ok"),
+                "error_code": settled.get("error_code"),
+                "error_message": settled.get("error_message"),
+                "view": _project_query_view(settled.get("result")),
+            }
+        else:
+            query_envelope = {
+                "ok": None,
+                "view": _project_query_view(None),
+            }
+        if isinstance(recovered, dict):
+            recovered_projection: dict[str, Any] = {
+                "ok": recovered.get("ok"),
+            }
+            recovered_view = recovered.get("result")
+            if isinstance(recovered_view, dict):
+                recovered_projection["result"] = {
+                    key: recovered_view.get(key)
+                    for key in (
+                        "accepted",
+                        "state",
+                        "status",
+                        "code",
+                        "evidence",
+                        "receipt",
+                        "tool_id",
+                    )
+                    if key in recovered_view
+                }
+        else:
+            recovered_projection = {"ok": None}
+        execution: dict[str, Any] = {
+            "expected_total": recorder.expected_executions.get(
+                "soak.sqlite"
+            ),
+            "actual_total": recorder.executions.get("soak.sqlite"),
+            "actual_this_value": recorder.execution_count(
+                "soak.sqlite", value
+            ),
+            "faults": {
+                key: recorder.expected_faults.get(key, 0)
+                for key in (
+                    "sqlite_unavailable_submit",
+                    "sqlite_unavailable_query",
+                )
+            },
+            "workload_sqlite_fault_count": recorder.workload_counts.get(
+                "sqlite_fault", 0
+            ),
+        }
+        runtime_diagnostic = (
+            runtime_sql.domain_failure_diagnostic()
+            if runtime_sql is not None
+            else None
+        )
+        runtime_snapshot: dict[str, Any] = {
+            "domain_failure": runtime_diagnostic,
+        }
+        if runtime_sql is not None:
+            try:
+                stats = runtime_sql.retention_stats()
+            except Exception as exc:
+                runtime_snapshot["stats_error_type"] = type(
+                    exc
+                ).__name__
+            else:
+                runtime_snapshot["reliable"] = {
+                    key: stats.get(key)
+                    for key in (
+                        "reliable_history_enabled",
+                        "reliable_claims_total",
+                        "reliable_claim_existing_total",
+                        "reliable_claim_conflicts_total",
+                        "reliable_finishes_total",
+                        "reliable_finish_failures_total",
+                        "cold_spilled_requests_total",
+                        "cold_spill_failures_total",
+                    )
+                    if key in stats
+                }
+                runtime_snapshot["cached_requests"] = stats.get(
+                    "cached_requests"
+                )
+        manager_snapshot: dict[str, Any] = {
+            "last_query_diagnostic": (
+                manager_sql.last_query_diagnostic()
+                if manager_sql is not None
+                else None
+            ),
+            "task_record": None,
+        }
+        if manager_sql is not None:
+            try:
+                stats_obj = manager_sql.stats()
+                stats_dict = stats_obj.to_dict()
+            except Exception as exc:
+                manager_snapshot["stats_error_type"] = type(
+                    exc
+                ).__name__
+            else:
+                manager_snapshot["stats"] = {
+                    key: stats_dict.get(key)
+                    for key in (
+                        "queued_tasks",
+                        "running_tasks",
+                        "active_dispatches",
+                        "cleaning_tasks",
+                        "tracked_tasks",
+                        "active_grants",
+                        "sealed_tasks",
+                        "sealed_tasks_total",
+                        "reaped_terminal_tasks",
+                        "reclaimed_terminal_tasks",
+                        "cold_spilled_tasks_total",
+                        "cold_spill_failures_total",
+                    )
+                    if key in stats_dict
+                }
+            request_id = derive_core_request_id(
+                "soak-sql", operation, call
+            )
+            cond = getattr(manager_sql, "_cond", None)
+            acquired = False
+            if cond is not None:
+                try:
+                    acquired = bool(cond.acquire(blocking=False))
+                except Exception:
+                    acquired = False
+            if acquired:
+                try:
+                    tasks = getattr(manager_sql, "_tasks", {})
+                    record = tasks.get(request_id)
+                    if record is None:
+                        manager_snapshot["task_record"] = {
+                            "present": False
+                        }
+                    else:
+                        receipt = getattr(record, "receipt", None)
+                        result = (
+                            getattr(receipt, "result", None)
+                            if receipt is not None
+                            else None
+                        )
+                        if result is None or isinstance(
+                            result,
+                            (dict, list, int, float, bool, str),
+                        ):
+                            projected_result = result
+                        else:
+                            projected_result = (
+                                f"<{type(result).__name__}>"
+                            )
+                        worker_exited = getattr(
+                            record, "worker_exited", None
+                        )
+                        manager_snapshot["task_record"] = {
+                            "present": True,
+                            "state": getattr(record, "state", None),
+                            "reclaimed": getattr(
+                                record, "reclaimed", None
+                            ),
+                            "cleaned": getattr(
+                                record, "cleaned", None
+                            ),
+                            "receipt_present": receipt is not None,
+                            "receipt_status": (
+                                getattr(receipt, "status", None)
+                                if receipt is not None
+                                else None
+                            ),
+                            "receipt_code": (
+                                getattr(receipt, "code", None)
+                                if receipt is not None
+                                else None
+                            ),
+                            "receipt_result": projected_result,
+                            "worker_started": getattr(
+                                record, "worker_started", None
+                            ),
+                            "worker_done": getattr(
+                                record, "worker_done", None
+                            ),
+                            "worker_exited_set": (
+                                worker_exited.is_set()
+                                if worker_exited is not None
+                                else None
+                            ),
+                        }
+                    manager_snapshot["tracked_task_count"] = len(tasks)
+                finally:
+                    cond.release()
+            else:
+                manager_snapshot["task_record"] = {
+                    "present": None,
+                    "lock_acquired": False,
+                }
+        return {
+            "cycle_seq": seq,
+            "stage": current_stage,
+            "sqlite_phase": sqlite_phase,
+            "retention_profile": args.retention_profile,
+            "lock": {
+                "release": dict(lock_release),
+                "lock_closed_seen": since_lock_close is not None,
+                "since_lock_close_s": (
+                    round(since_lock_close, 6)
+                    if since_lock_close is not None
+                    else None
+                ),
+                "recovery_elapsed_s": round(
+                    recovery_elapsed, 6
+                ),
+            },
+            "query": query_envelope,
+            "recovery_submit": recovered_projection,
+            "execution": execution,
+            "domain_check": {
+                "runtime_failure": runtime_diagnostic,
+                "manager_query": (
+                    manager_sql.last_query_diagnostic()
+                    if manager_sql is not None
+                    else None
+                ),
+            },
+            "runtime": runtime_snapshot,
+            "manager_sql": manager_snapshot,
+            "sqlite": {
+                "host_probe": _sqlite_failure_probe(sqlite_db),
+                "cold_probe": _sqlite_failure_probe(
+                    cold_history_db
+                ),
+            },
+        }
+
     def _workload_sqlite_round(
         sqlite_core: SyntheticCore, rel: float
     ) -> None:
@@ -2891,6 +3155,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "rollback_error_type": None,
             "close_error_type": None,
         }
+        sqlite_phase = "fault_setup"
         sql_lock_conn = sqlite3.connect(
             str(sqlite_db), timeout=0.05
         )
@@ -2981,6 +3246,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "sqlite.lock_release_ok",
             f"cycle_seq={seq} lock_release={lock_release!r}",
         )
+        sqlite_phase = "recovery_submit"
         recovery_started = time.monotonic()
         recovered = sqlite_core.submit_task(
             operation,
@@ -2989,14 +3255,41 @@ def run_acceptance(args: argparse.Namespace) -> int:
             {"value": value},
         )
         recovery_elapsed = time.monotonic() - recovery_started
-        recovery_ok = (
-            recovered.get("ok") is True
-            and recovered["result"].get("accepted") is True
+        recovered_result = (
+            recovered.get("result")
+            if isinstance(recovered, dict)
+            else None
         )
-        recovery_detail = f"response={recovered!r}"
+        recovery_ok = (
+            isinstance(recovered, dict)
+            and recovered.get("ok") is True
+            and isinstance(recovered_result, dict)
+            and recovered_result.get("accepted") is True
+        )
+        recovery_detail = (
+            f"response={_project_query_view(recovered_result)!r}"
+        )
         if not recovery_ok:
+            context = _sqlite_recovery_failure_diagnostic(
+                seq=seq,
+                value=value,
+                operation=operation,
+                call=call,
+                sqlite_phase=sqlite_phase,
+                settled=None,
+                recovered=recovered,
+                lock_release=lock_release,
+                recovery_elapsed=recovery_elapsed,
+                since_lock_close=(
+                    recovery_started - lock_closed_mono
+                    if lock_closed_mono is not None
+                    else None
+                ),
+            )
             diagnostic = {
                 "cycle_seq": seq,
+                "stage": context["stage"],
+                "sqlite_phase": context["sqlite_phase"],
                 "recovery_elapsed_s": round(
                     recovery_elapsed, 6
                 ),
@@ -3009,7 +3302,12 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     else None
                 ),
                 "lock_release": dict(lock_release),
-                "probe": _sqlite_failure_probe(sqlite_db),
+                "recovery_submit": context["recovery_submit"],
+                "execution": context["execution"],
+                "domain_check": context["domain_check"],
+                "runtime": context["runtime"],
+                "manager_sql": context["manager_sql"],
+                "probe": context["sqlite"]["host_probe"],
             }
             # Diagnostic-only second read-only probe after a short delay; no
             # submit retry and no change to submit timeout/behavior.
@@ -3019,34 +3317,73 @@ def run_acceptance(args: argparse.Namespace) -> int:
             )
             recovery_detail = (
                 f"{recovery_detail} "
-                f"diagnostic={diagnostic!r}"
+                f"diagnostic={json.dumps(diagnostic, sort_keys=True, ensure_ascii=False)}"
             )
         check(
             recovery_ok,
             "sqlite.recovery_submit_accepted",
             recovery_detail,
         )
+        sqlite_phase = "recovery_query_terminal"
         settled = wait_terminal(
             sqlite_core, operation, call, timeout=5.0
         )
-        view = settled["result"]
-        check(
-            (
+        view = (
+            settled.get("result")
+            if isinstance(settled, dict)
+            else None
+        )
+        terminal_result = _view_receipt_result(view)
+        terminal_ok = bool(
+            isinstance(view, dict)
+            and (
                 view.get("state"),
                 view.get("status"),
                 view.get("code"),
-                _view_receipt_result(view),
+                terminal_result,
             )
-            == ("terminal", "ok", "OK", {"value": value}),
-            "sqlite.recovery_terminal_result",
-            f"view={view!r}",
+            == ("terminal", "ok", "OK", {"value": value})
         )
+        if terminal_ok:
+            check(True, "sqlite.recovery_terminal_result")
+        else:
+            diagnostic = _sqlite_recovery_failure_diagnostic(
+                seq=seq,
+                value=value,
+                operation=operation,
+                call=call,
+                sqlite_phase=sqlite_phase,
+                settled=settled,
+                recovered=recovered,
+                lock_release=lock_release,
+                recovery_elapsed=recovery_elapsed,
+                since_lock_close=(
+                    recovery_started - lock_closed_mono
+                    if lock_closed_mono is not None
+                    else None
+                ),
+            )
+            check(
+                False,
+                "sqlite.recovery_terminal_result",
+                f"view={_project_query_view(view)!r} "
+                "diagnostic="
+                f"{json.dumps(diagnostic, sort_keys=True, ensure_ascii=False)}",
+            )
+        sqlite_phase = "recovery_unmanaged_persistent_summary"
         baseline_query = sqlite_core.query_task(
             operation, "setup"
         )
-        baseline_view = baseline_query.get("result", {})
-        check(
-            baseline_query.get("ok") is True
+        baseline_view = (
+            baseline_query.get("result")
+            if isinstance(baseline_query, dict)
+            else None
+        )
+        if not isinstance(baseline_view, dict):
+            baseline_view = {}
+        baseline_ok = bool(
+            isinstance(baseline_query, dict)
+            and baseline_query.get("ok") is True
             and (
                 baseline_view.get("state"),
                 baseline_view.get("status"),
@@ -3064,14 +3401,50 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 None,
                 "soak.sqlite",
                 False,
-            ),
-            "sqlite.recovery_unmanaged_persistent_summary",
-            f"query={baseline_query!r}",
+            )
         )
+        if baseline_ok:
+            check(
+                True,
+                "sqlite.recovery_unmanaged_persistent_summary",
+            )
+        else:
+            diagnostic = _sqlite_recovery_failure_diagnostic(
+                seq=seq,
+                value=value,
+                operation=operation,
+                call=call,
+                sqlite_phase=sqlite_phase,
+                settled=baseline_query,
+                recovered=recovered,
+                lock_release=lock_release,
+                recovery_elapsed=recovery_elapsed,
+                since_lock_close=(
+                    recovery_started - lock_closed_mono
+                    if lock_closed_mono is not None
+                    else None
+                ),
+            )
+            check(
+                False,
+                "sqlite.recovery_unmanaged_persistent_summary",
+                f"query={_project_query_view(baseline_view)!r} "
+                "diagnostic="
+                f"{json.dumps(diagnostic, sort_keys=True, ensure_ascii=False)}",
+            )
+        sqlite_phase = "recovery_executed_once"
         check(
             recorder.execution_count("soak.sqlite", value) == 1,
             "sqlite.recovery_executed_once",
-            f"value={value}",
+            f"value={value} stage={current_stage} "
+            f"phase={sqlite_phase} "
+            f"expected={recorder.expected_executions.get('soak.sqlite')} "
+            f"actual={recorder.executions.get('soak.sqlite')} "
+            f"this_value={recorder.execution_count('soak.sqlite', value)} "
+            "domain="
+            f"{(runtime_sql.domain_failure_diagnostic() if runtime_sql is not None else None)!r} "
+            "manager_query="
+            f"{(manager_sql.last_query_diagnostic() if manager_sql is not None else None)!r}",
         )
         wait_manager_idle(manager_sql, "sqlite:after_cycle")
         recorder.mark_workload(

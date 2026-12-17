@@ -282,6 +282,7 @@ class SqliteStore:
         self._capacity_cache: dict[str, Any] | None = None
         self._capacity_lock = threading.RLock()
         self._domain_read_lock = threading.RLock()
+        self._domain_io_lock = threading.RLock()
         self._domain_read_conn: sqlite3.Connection | None = None
         self._domain_read_pid: int | None = None
         self._domain_read_identity: tuple[int, ...] | None = None
@@ -496,6 +497,30 @@ class SqliteStore:
         ownership: str = "unmanaged",
         expected_domain: DomainBindingRecord | None = None,
     ) -> ClaimResult:
+        # Same-process host write transactions and cached domain-validation
+        # reads are serialized in-process: the read connection and writer
+        # connections use independent SQLite handles/busy timeouts, and a
+        # slow synchronous=FULL commit can exceed the reader's busy timeout.
+        # External-process contention still uses SQLite busy_timeout and
+        # fail-closed behavior unchanged.
+        with self._domain_io_lock:
+            return self._claim_impl(
+                request_id,
+                tool_id,
+                fingerprint,
+                ownership=ownership,
+                expected_domain=expected_domain,
+            )
+
+    def _claim_impl(
+        self,
+        request_id: str,
+        tool_id: str,
+        fingerprint: str,
+        *,
+        ownership: str = "unmanaged",
+        expected_domain: DomainBindingRecord | None = None,
+    ) -> ClaimResult:
         self._validate_key_inputs(request_id, tool_id, fingerprint)
         if ownership not in _OWNERSHIP_VALUES:
             raise ValueError("ownership must be 'unmanaged' or 'managed'")
@@ -577,6 +602,32 @@ class SqliteStore:
     ) -> None:
         """Write a terminal outcome only for the matching owned claim.
 
+        Serialized with same-process cached domain-validation reads via
+        ``_domain_io_lock``; SQLite busy_timeout/exception semantics for
+        external contention are unchanged.
+        """
+        with self._domain_io_lock:
+            return self._finish_terminal_impl(
+                request_id,
+                tool_id,
+                fingerprint,
+                outcome_code,
+                ownership=ownership,
+                expected_domain=expected_domain,
+            )
+
+    def _finish_terminal_impl(
+        self,
+        request_id: str,
+        tool_id: str,
+        fingerprint: str,
+        outcome_code: str,
+        *,
+        ownership: str | None = None,
+        expected_domain: DomainBindingRecord | None = None,
+    ) -> None:
+        """Write a terminal outcome only for the matching owned claim.
+
         ``expected_domain`` validates the active host binding inside the
         BEGIN IMMEDIATE transaction (and never creates or migrates a missing
         or replaced store).
@@ -647,6 +698,10 @@ class SqliteStore:
             raise _map_sqlite_error(exc) from None
 
     def lookup(self, request_id: str, tool_id: str) -> LookupResult:
+        with self._domain_io_lock:
+            return self._lookup_impl(request_id, tool_id)
+
+    def _lookup_impl(self, request_id: str, tool_id: str) -> LookupResult:
         self._validate_lookup_inputs(request_id, tool_id)
         if not os.path.exists(self._path):
             parent = os.path.dirname(os.path.abspath(self._path)) or "."
@@ -714,6 +769,12 @@ class SqliteStore:
             raise _map_sqlite_error(exc) from None
 
     def lookup_invocation(
+        self, request_id: str
+    ) -> StoredInvocation | None:
+        with self._domain_io_lock:
+            return self._lookup_invocation_impl(request_id)
+
+    def _lookup_invocation_impl(
         self, request_id: str
     ) -> StoredInvocation | None:
         """Read tool id, fingerprint, phase and outcome for routing/precheck.
@@ -801,6 +862,12 @@ class SqliteStore:
         return stored.tool_id
 
     def _lookup_consistency_for_host(
+        self, request_id: str
+    ) -> _HostConsistencyRow | None:
+        with self._domain_io_lock:
+            return self._lookup_consistency_for_host_impl(request_id)
+
+    def _lookup_consistency_for_host_impl(
         self, request_id: str
     ) -> _HostConsistencyRow | None:
         """Host-only full row read used to reconcile cold/SQLite evidence.
@@ -1145,8 +1212,8 @@ class SqliteStore:
         """
         token = _DOMAIN_READ_DIAGNOSTIC.set(diagnostic)
         try:
-            with self._domain_read_lock:
-                if self._read_only_handle:
+            if self._read_only_handle:
+                with self._domain_read_lock:
                     conn: sqlite3.Connection | None = None
                     try:
                         _domain_read_diag_note("readonly_stat")
@@ -1194,21 +1261,29 @@ class SqliteStore:
                                 conn.close()
                             except sqlite3.Error:
                                 pass
-                    return
-                try:
-                    info = self._domain_read_stat_locked()
-                    _domain_read_diag_note("get_connection")
-                    conn = self._domain_read_connection_locked(info)
-                except BaseException as exc:
-                    _domain_read_diag_note(exc=exc)
-                    self._close_domain_read_connection_locked()
-                    raise
-                try:
-                    yield conn
-                except BaseException as exc:
-                    _domain_read_diag_note(exc=exc)
-                    self._close_domain_read_connection_locked()
-                    raise
+                return
+            # Lock order: domain I/O lock (also held by same-process host
+            # write transactions) then domain read-cache lock (also held by
+            # close/invalidate/maintenance). Maintenance holds capacity_lock
+            # then domain_read_lock, and claim holds domain_io_lock then
+            # capacity_lock, so acquiring domain_io_lock before
+            # domain_read_lock avoids a capacity/read/IO cycle.
+            with self._domain_io_lock:
+                with self._domain_read_lock:
+                    try:
+                        info = self._domain_read_stat_locked()
+                        _domain_read_diag_note("get_connection")
+                        conn = self._domain_read_connection_locked(info)
+                    except BaseException as exc:
+                        _domain_read_diag_note(exc=exc)
+                        self._close_domain_read_connection_locked()
+                        raise
+                    try:
+                        yield conn
+                    except BaseException as exc:
+                        _domain_read_diag_note(exc=exc)
+                        self._close_domain_read_connection_locked()
+                        raise
         finally:
             _DOMAIN_READ_DIAGNOSTIC.reset(token)
 

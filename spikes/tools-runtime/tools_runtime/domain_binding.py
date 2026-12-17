@@ -1105,10 +1105,18 @@ def _fast_read_host_active(
                                 )
             finally:
                 if conn.in_transaction:
-                    _domain_diag_update(
-                        diagnostic, stage="rollback"
-                    )
-                    conn.execute("ROLLBACK")
+                    try:
+                        conn.execute("ROLLBACK")
+                    except BaseException as rollback_exc:
+                        _domain_diag_update(
+                            diagnostic,
+                            stage="rollback",
+                            rollback_error=True,
+                        )
+                        _domain_diag_error(
+                            diagnostic, rollback_exc
+                        )
+                        raise
             if failure is not None:
                 raise _FastValidationFailure(failure)
             if outcome is None:
@@ -1363,10 +1371,18 @@ def _fast_read_history_active(
                                 )
             finally:
                 if conn.in_transaction:
-                    _domain_diag_update(
-                        diagnostic, stage="rollback"
-                    )
-                    conn.execute("ROLLBACK")
+                    try:
+                        conn.execute("ROLLBACK")
+                    except BaseException as rollback_exc:
+                        _domain_diag_update(
+                            diagnostic,
+                            stage="rollback",
+                            rollback_error=True,
+                        )
+                        _domain_diag_error(
+                            diagnostic, rollback_exc
+                        )
+                        raise
             if failure is not None:
                 raise _FastValidationFailure(failure)
             if outcome is None:

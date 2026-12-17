@@ -2315,6 +2315,33 @@ class AsyncTaskManager:
                 snapshot["runtime_domain"] = dict(runtime_diag)
             return snapshot
 
+    def _finish_query_status(
+        self,
+        status: TaskStatus,
+        *,
+        source: str,
+        include_runtime_domain: bool = False,
+        extra: dict[str, Any] | None = None,
+    ) -> TaskStatus:
+        payload: dict[str, Any] = {
+            "source": source,
+            "state": status.state,
+            "status": status.status,
+            "code": status.code,
+            "storage_error": status.state == "storage_error",
+            "receipt_present": status.receipt is not None,
+            "result_available": status.result_available,
+            "reclaimed": status.reclaimed,
+        }
+        if include_runtime_domain:
+            payload["runtime_domain"] = (
+                self._runtime.domain_failure_diagnostic()
+            )
+        if extra:
+            payload.update(extra)
+        self._record_query_diagnostic(payload)
+        return status
+
     def query_task(
         self,
         request_id: Any,
@@ -2329,54 +2356,58 @@ class AsyncTaskManager:
             status = self._fallback_status(
                 request_id, tool_id, authorization
             )
-            if status.state == "storage_error":
-                self._record_query_diagnostic(
-                    {
-                        "source": "manager.query_task.invalid_identifier_fallback",
-                        "state": status.state,
-                        "code": status.code,
-                        "storage_error": True,
-                        "receipt_present": status.receipt is not None,
-                        "runtime_domain": (
-                            self._runtime.domain_failure_diagnostic()
-                        ),
-                    }
-                )
-            return status
+            return self._finish_query_status(
+                status,
+                source=(
+                    "manager.query_task.invalid_identifier_fallback"
+                ),
+                include_runtime_domain=(
+                    status.state == "storage_error"
+                ),
+            )
         domain_code = self._runtime._dual_domain_failure(
             auto_new=False
         )
         if domain_code is not None:
-            self._record_query_diagnostic(
-                {
-                    "source": "manager.query_task.domain_precheck",
-                    "state": "storage_error",
-                    "code": domain_code,
-                    "storage_error": True,
-                    "receipt_present": False,
-                    "runtime_domain": (
-                        self._runtime.domain_failure_diagnostic()
-                    ),
-                }
-            )
-            return self._domain_storage_status(
+            status = self._domain_storage_status(
                 safe_request_id, safe_tool_id, domain_code
+            )
+            return self._finish_query_status(
+                status,
+                source="manager.query_task.domain_precheck",
+                include_runtime_domain=True,
             )
         with self._cond:
             self._expire_due_grants_locked()
             if isinstance(
                 authorization, TaskAuthorization
             ) and not self._task_grant_valid_locked(authorization):
-                return _denied_status(
+                status = _denied_status(
                     safe_request_id, safe_tool_id
+                )
+                return self._finish_query_status(
+                    status,
+                    source="manager.query_task.authorization_denied",
                 )
             record = self._tasks.get(safe_request_id)
             if record is not None and record.tool_id == safe_tool_id:
                 if not self._record_accessible_locked(
                     record, authorization
                 ):
-                    return _denied_status(safe_request_id, safe_tool_id)
-                return self._status_for_record_locked(record)
+                    status = _denied_status(
+                        safe_request_id, safe_tool_id
+                    )
+                    return self._finish_query_status(
+                        status,
+                        source=(
+                            "manager.query_task.in_memory_record_denied"
+                        ),
+                    )
+                status = self._status_for_record_locked(record)
+                return self._finish_query_status(
+                    status,
+                    source="manager.query_task.in_memory_record",
+                )
             if self._history_store is not None:
                 cold_state, cold_value = self._cold_lookup_locked(
                     safe_request_id
@@ -2387,22 +2418,15 @@ class AsyncTaskManager:
                         if isinstance(cold_value, str)
                         else None
                     )
-                    self._record_query_diagnostic(
-                        {
-                            "source": "manager.query_task.cold_lookup",
-                            "state": "storage_error",
-                            "code": cold_code,
-                            "storage_error": True,
-                            "receipt_present": False,
-                            "runtime_domain": (
-                                self._runtime.domain_failure_diagnostic()
-                            ),
-                        }
-                    )
-                    return self._cold_storage_status_locked(
+                    cold_status = self._cold_storage_status_locked(
                         safe_request_id,
                         safe_tool_id,
                         cold_code,
+                    )
+                    return self._finish_query_status(
+                        cold_status,
+                        source="manager.query_task.cold_lookup",
+                        include_runtime_domain=True,
                     )
                 if (
                     cold_state == "ok"
@@ -2417,47 +2441,40 @@ class AsyncTaskManager:
                         safe_tool_id,
                         authorization,
                     )
-                    if cold_status.state == "storage_error":
-                        self._record_query_diagnostic(
-                            {
-                                "source": "manager.query_task.cold_access",
-                                "state": cold_status.state,
-                                "code": cold_status.code,
-                                "storage_error": True,
-                                "receipt_present": (
-                                    cold_status.receipt is not None
-                                ),
-                                "runtime_domain": (
-                                    self._runtime.domain_failure_diagnostic()
-                                ),
-                            }
-                        )
-                    return cold_status
+                    return self._finish_query_status(
+                        cold_status,
+                        source="manager.query_task.cold_manager_access",
+                        include_runtime_domain=(
+                            cold_status.state == "storage_error"
+                        ),
+                        extra={"cold_history": True},
+                    )
             if isinstance(authorization, TaskAuthorization):
                 if self._task_grant_valid_locked(authorization):
-                    return _not_found_status(
+                    status = _not_found_status(
                         safe_request_id, safe_tool_id
                     )
-                return _denied_status(safe_request_id, safe_tool_id)
+                    return self._finish_query_status(
+                        status,
+                        source="manager.query_task.managed_not_found",
+                    )
+                status = _denied_status(
+                    safe_request_id, safe_tool_id
+                )
+                return self._finish_query_status(
+                    status,
+                    source="manager.query_task.managed_denied",
+                )
         fallback_status = self._fallback_status(
             safe_request_id, safe_tool_id, authorization
         )
-        if fallback_status.state == "storage_error":
-            self._record_query_diagnostic(
-                {
-                    "source": "manager.query_task.fallback",
-                    "state": fallback_status.state,
-                    "code": fallback_status.code,
-                    "storage_error": True,
-                    "receipt_present": (
-                        fallback_status.receipt is not None
-                    ),
-                    "runtime_domain": (
-                        self._runtime.domain_failure_diagnostic()
-                    ),
-                }
-            )
-        return fallback_status
+        return self._finish_query_status(
+            fallback_status,
+            source="manager.query_task.fallback",
+            include_runtime_domain=(
+                fallback_status.state == "storage_error"
+            ),
+        )
 
     def wait_task(
         self,

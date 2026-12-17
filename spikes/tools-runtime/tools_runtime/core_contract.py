@@ -777,6 +777,16 @@ class CoreToolContract:
             binding.scope_id, operation, tool_call_id
         )
         auth = binding.authorization
+        self._manager._record_query_diagnostic(
+            {
+                "source": "core.query_task.started",
+                "state": None,
+                "status": None,
+                "code": None,
+                "storage_error": False,
+                "receipt_present": False,
+            }
+        )
         with self._lock:
             try:
                 tool_id = self._in_process_tool_id(request_id)

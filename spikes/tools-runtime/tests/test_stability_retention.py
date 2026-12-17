@@ -4,8 +4,11 @@ import gc
 import json
 import os
 import shutil
+import sqlite3
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -265,6 +268,283 @@ class StabilityRetentionTests(unittest.TestCase):
             summary["cpu_end_minus_first_s"], 0.0
         )
         self.assertEqual(single.storage_stats()["retained_sample_dicts"], 1)
+
+    def test_query_view_projection_handles_null_receipt_strictly(self) -> None:
+        terminal_null = {
+            "operation": "soak-sql-op",
+            "tool_call_id": "sql-1",
+            "tool_id": "soak.sqlite",
+            "state": "terminal",
+            "status": "ok",
+            "code": "OK",
+            "message": "ok",
+            "accepted": True,
+            "result_available": False,
+            "reclaimed": True,
+            "evidence": "persistent",
+            "receipt": None,
+        }
+        projected = sa._project_query_view(terminal_null)
+        self.assertEqual(projected["state"], "terminal")
+        self.assertEqual(projected["status"], "ok")
+        self.assertEqual(projected["code"], "OK")
+        self.assertFalse(projected["receipt_present"])
+        self.assertTrue(projected["receipt_null"])
+        self.assertIsNone(sa._view_receipt_result(terminal_null))
+        storage_error = dict(
+            terminal_null,
+            state="storage_error",
+            status="storage_error",
+            code="STORAGE_UNAVAILABLE",
+        )
+        projected_error = sa._project_query_view(storage_error)
+        self.assertEqual(
+            projected_error["state"], "storage_error"
+        )
+        self.assertEqual(
+            projected_error["code"], "STORAGE_UNAVAILABLE"
+        )
+        self.assertTrue(projected_error["receipt_null"])
+        self.assertEqual(
+            sa._view_receipt_result(storage_error), None
+        )
+
+    def test_spool_integrity_failures_abort_evidence_instead_of_passed(
+        self,
+    ) -> None:
+        sample = _sample(0)
+
+        def make_spool(name: str):
+            path = self.tmp / name
+            spool = sa._SampleSpool(path)
+            spool.append(sample)
+            spool.close()
+            return path, spool
+
+        # Missing source (including an empty spool's source) must fail
+        # explicitly and never publish evidence.
+        path, spool = make_spool("missing.jsonl")
+        path.unlink()
+        with self.assertRaises(sa._SampleSpoolIntegrityError) as ctx:
+            list(spool.iter_lines())
+        self.assertIn("missing", str(ctx.exception))
+        evidence = {
+            "schema_version": 1,
+            "metrics": {"sample_count": 1, "samples": None},
+        }
+        output = self.tmp / "missing-evidence.json"
+        with self.assertRaises(sa._SampleSpoolIntegrityError):
+            sa._write_evidence(output, evidence, sample_spool=spool)
+        self.assertFalse(output.exists())
+        self.assertEqual(
+            list(self.tmp.glob(".soak-evidence-*")), []
+        )
+        empty_path = self.tmp / "empty-missing.jsonl"
+        empty_spool = sa._SampleSpool(empty_path)
+        empty_spool.close()
+        empty_path.unlink()
+        with self.assertRaises(sa._SampleSpoolIntegrityError):
+            empty_spool.verify_integrity()
+
+        # Truncated source (byte count mismatch) and extra bytes mismatch.
+        path, spool = make_spool("truncated.jsonl")
+        raw = path.read_bytes()
+        path.write_bytes(raw[:-5])
+        with self.assertRaises(sa._SampleSpoolIntegrityError) as ctx:
+            list(spool.iter_lines())
+        self.assertIn("byte mismatch", str(ctx.exception))
+        with self.assertRaises(sa._SampleSpoolIntegrityError):
+            spool.verify_integrity()
+        output2 = self.tmp / "truncated-evidence.json"
+        with self.assertRaises(sa._SampleSpoolIntegrityError):
+            sa._write_evidence(output2, evidence, sample_spool=spool)
+        self.assertFalse(output2.exists())
+        path.write_bytes(raw + b"x")
+        with self.assertRaises(sa._SampleSpoolIntegrityError) as ctx:
+            spool.verify_integrity()
+        self.assertIn("byte mismatch", str(ctx.exception))
+
+        # Written line count mismatch with matching byte count.
+        path, spool = make_spool("count.jsonl")
+        spool._count = 2
+        with self.assertRaises(sa._SampleSpoolIntegrityError) as ctx:
+            spool.verify_integrity()
+        self.assertIn("line count mismatch", str(ctx.exception))
+        spool._count = 0
+        with self.assertRaises(sa._SampleSpoolIntegrityError) as ctx:
+            spool.verify_integrity()
+        self.assertIn("exceeds written count", str(ctx.exception))
+
+        # Same-byte-count valid JSON modification must be caught by digest.
+        path2 = self.tmp / "digest.jsonl"
+        spool2 = sa._SampleSpool(path2)
+        first_sample = _sample(0)
+        spool2.append(first_sample)
+        spool2.close()
+        raw_line = path2.read_bytes()
+        self.assertIn(b'"cycles":0', raw_line)
+        modified = raw_line.replace(b'"cycles":0', b'"cycles":1', 1)
+        self.assertEqual(len(modified), len(raw_line))
+        path2.write_bytes(modified)
+        with self.assertRaises(sa._SampleSpoolIntegrityError) as ctx:
+            spool2.verify_integrity()
+        self.assertIn("SHA-256", str(ctx.exception))
+
+        # A missing final newline is detected as a truncated line/byte
+        # mismatch and never yields a complete evidence document.
+        path3, spool3 = make_spool("no-newline.jsonl")
+        raw3 = path3.read_bytes()
+        path3.write_bytes(raw3[:-1])
+        with self.assertRaises(sa._SampleSpoolIntegrityError):
+            list(spool3.iter_lines())
+
+        # Unclosed spool cannot be read/published before deterministic close.
+        path4 = self.tmp / "open.jsonl"
+        spool4 = sa._SampleSpool(path4)
+        spool4.append(sample)
+        try:
+            with self.assertRaises(sa._SampleSpoolIntegrityError) as ctx:
+                list(spool4.iter_lines())
+            self.assertIn("must be closed", str(ctx.exception))
+        finally:
+            spool4.close()
+
+    def test_stability_null_receipt_fails_strict_with_sanitized_diagnostic(
+        self,
+    ) -> None:
+        wrapper = self.tmp / "inject_storage_error.py"
+        output = self.tmp / "injected-evidence.json"
+        wrapper.write_text(
+            """
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+out = sys.argv[2]
+sys.path.insert(0, str(root))
+from tools_runtime import AsyncTaskManager, TaskStatus
+
+_original = AsyncTaskManager.query_task
+_fired = {"value": False}
+
+def query_task(self, request_id, tool_id, authorization):
+    status = _original(self, request_id, tool_id, authorization)
+    if (
+        not _fired["value"]
+        and status.state == "terminal"
+        and status.tool_id == "soak.sqlite"
+        and status.status == "ok"
+        and status.receipt is not None
+    ):
+        _fired["value"] = True
+        self._record_query_diagnostic(
+            {
+                "source": "injected.query_storage_error",
+                "state": "storage_error",
+                "code": "STORAGE_UNAVAILABLE",
+                "storage_error": True,
+                "receipt_present": False,
+                "runtime_domain": {
+                    "validation_source": "fast_host",
+                    "stage": "user_version",
+                    "store_stage": "signature_check",
+                    "sqlite_errorname": "SQLITE_BUSY",
+                    "sqlite_errorcode": 5,
+                    "error_text": "database is locked",
+                    "code": "STORAGE_UNAVAILABLE",
+                },
+            }
+        )
+        return TaskStatus(
+            request_id=status.request_id,
+            tool_id=status.tool_id,
+            state="storage_error",
+            status="storage_error",
+            code="STORAGE_UNAVAILABLE",
+            message="Receipt storage is unavailable; no receipt can be read.",
+            accepted=False,
+            cold_history=True,
+        )
+    return status
+
+AsyncTaskManager.query_task = query_task
+import stability_acceptance as sa
+raise SystemExit(
+    sa.main(
+        [
+            "--duration", "2.0",
+            "--sample-interval", "0.5",
+            "--cycle-interval", "0.3",
+            "--auth-interval", "0.5",
+            "--queue-interval", "0.5",
+            "--sqlite-interval", "0.2",
+            "--process-interval", "0.5",
+            "--retention-profile", "governed",
+            "--output", out,
+        ]
+    )
+)
+""",
+            encoding="utf-8",
+        )
+        environment = dict(os.environ)
+        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-W",
+                "error::ResourceWarning",
+                str(wrapper),
+                str(ROOT_DIR),
+                str(output),
+            ],
+            cwd=str(ROOT_DIR),
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=40,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        self.assertTrue(output.is_file(), completed.stderr)
+        text = output.read_text(encoding="utf-8")
+        evidence = json.loads(text)
+        self.assertEqual(evidence["status"], "failed")
+        failure = evidence["judgment"]["failure"]
+        self.assertEqual(failure["type"], "AcceptanceFailure")
+        self.assertNotIn("AttributeError", failure["message"])
+        failed = {
+            entry["check"]: entry
+            for entry in evidence["judgment"]["failed_checks"]
+        }
+        self.assertIn("sqlite.recovery_terminal_result", failed)
+        detail = failed["sqlite.recovery_terminal_result"]["detail"]
+        for needle in (
+            "'state': 'storage_error'",
+            "'code': 'STORAGE_UNAVAILABLE'",
+            '"sqlite_phase": "recovery_query_terminal"',
+            '"stage": "workload:sqlite_fault"',
+            '"lock":',
+            '"rollback_ok": true',
+            '"close_ok": true',
+            '"execution":',
+            '"expected_total":',
+            '"actual_total":',
+            '"actual_this_value":',
+            '"domain_check":',
+            '"source": "injected.query_storage_error"',
+            '"sqlite_errorname": "SQLITE_BUSY"',
+            '"sqlite_errorcode": 5',
+            '"host_probe":',
+            '"cold_probe":',
+            '"receipt_null": true',
+        ):
+            self.assertIn(needle, detail)
+        self.assertNotIn(str(ROOT_DIR), detail)
+        self.assertNotIn(str(self.tmp), detail)
+        self.assertNotIn("/private/", detail)
+        self.assertIn("sqlite.recovery_terminal_result", completed.stderr)
 
 
 if __name__ == "__main__":

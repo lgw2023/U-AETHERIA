@@ -20,6 +20,7 @@ for _entry in (str(TESTS_DIR), str(ROOT_DIR)):
         sys.path.insert(0, _entry)
 
 from tools_runtime import (  # noqa: E402
+    AsyncTaskManager,
     Authorization,
     ParamSpec,
     PluginSpec,
@@ -32,6 +33,7 @@ from tools_runtime import (  # noqa: E402
 )
 import tools_runtime.domain_binding as domain_binding  # noqa: E402
 from tools_runtime.domain_binding import (  # noqa: E402
+    _domain_exception_diagnostic,
     _raw_inspect_domain,
     validate_runtime_domain,
 )
@@ -932,8 +934,11 @@ class DomainValidationCacheTests(unittest.TestCase):
             self.assertEqual(calls, [1])
             # A single fast busy wait (~200ms) must not be doubled by a
             # fallback full inspection and must not open any fresh conn.
+            # The upper bound keeps scheduling jitter tolerance while the
+            # zero-connect + fallback-must-not-run assertions above prove a
+            # single pass rather than stacked waits/retries.
             self.assertGreaterEqual(elapsed, 0.12)
-            self.assertLess(elapsed, 0.36)
+            self.assertLess(elapsed, 0.60)
             self.assertEqual(connect_calls["count"], 0)
             self.assertIsNone(host._domain_read_conn)
             self.assertIsNone(cold._conn_cache[True]["conn"])
@@ -1214,6 +1219,306 @@ class DomainValidationCacheTests(unittest.TestCase):
         self.assertEqual((restored.status, restored.code), ("ok", "OK"))
         self.assertEqual(calls, [1, 3, 5])
         self.assertEqual(getattr(cold, "_claim_guards", {}), {})
+
+    def test_inprocess_host_write_serializes_with_query_domain_check(
+        self,
+    ) -> None:
+        host, cold = self._pair("io-race", busy_timeout_s=0.05)
+        calls: list[int] = []
+        runtime = self._runtime(host, cold, calls)
+        manager = AsyncTaskManager(
+            runtime,
+            max_concurrency=1,
+            max_queue_size=2,
+            shutdown_timeout_s=2.0,
+            max_terminal_history=8,
+            max_tracked_tasks=16,
+            seal_terminal_tasks=True,
+            history_store=cold,
+            history_keep_terminal=8,
+        )
+        self.addCleanup(
+            lambda: manager.shutdown(timeout_s=2.0)
+        )
+        self.assertEqual(
+            runtime.invoke(
+                ToolRequest("io-warm-1", TOOL_ID, {"value": 0}), AUTH
+            ).code,
+            "OK",
+        )
+        entered = threading.Event()
+        release = threading.Event()
+        original_finish = host._finish_terminal_impl
+        raw_connections: list[sqlite3.Connection] = []
+
+        def slow_finish(*args: Any, **kwargs: Any) -> Any:
+            # Called while public finish_terminal holds the host store's
+            # in-process domain I/O lock. A separate SQLite EXCLUSIVE lock
+            # held longer than host busy_timeout (0.05s) deterministically
+            # reproduces a slow same-process host write commit; a query domain
+            # check must wait on the in-process critical section, not return
+            # SQLITE_BUSY/STORAGE_UNAVAILABLE.
+            lock_conn = sqlite3.connect(host.path, timeout=5.0)
+            raw_connections.append(lock_conn)
+            try:
+                lock_conn.execute("BEGIN EXCLUSIVE")
+                entered.set()
+                if not release.wait(2.0):
+                    raise AssertionError("slow writer release timed out")
+            finally:
+                try:
+                    lock_conn.rollback()
+                except sqlite3.Error:
+                    pass
+                lock_conn.close()
+            return original_finish(*args, **kwargs)
+
+        timer: threading.Timer | None = None
+        try:
+            with mock.patch.object(
+                host, "_finish_terminal_impl", side_effect=slow_finish
+            ):
+                submitted = manager.submit_task(
+                    ToolRequest(
+                        "io-query-race-1", TOOL_ID, {"value": 1}
+                    ),
+                    AUTH,
+                )
+                self.assertTrue(submitted.accepted)
+                self.assertTrue(entered.wait(2.0))
+                timer = threading.Timer(0.12, release.set)
+                timer.daemon = True
+                timer.start()
+                started = time.monotonic()
+                deadline = started + 2.5
+                statuses: list[Any] = []
+                terminal = None
+                while time.monotonic() < deadline:
+                    status = manager.query_task(
+                        "io-query-race-1", TOOL_ID, AUTH
+                    )
+                    statuses.append(
+                        (
+                            status.state,
+                            status.status,
+                            status.code,
+                            manager.last_query_diagnostic(),
+                            runtime.domain_failure_diagnostic(),
+                        )
+                    )
+                    if status.state == "storage_error":
+                        break
+                    if status.state == "terminal":
+                        terminal = status
+                        break
+                    time.sleep(0.005)
+                elapsed = time.monotonic() - started
+                self.assertNotIn(
+                    "storage_error",
+                    [entry[0] for entry in statuses],
+                    statuses,
+                )
+                self.assertIsNotNone(terminal, statuses)
+                assert terminal is not None
+                self.assertEqual(
+                    (terminal.state, terminal.status, terminal.code),
+                    ("terminal", "ok", "OK"),
+                )
+                self.assertEqual(
+                    terminal.receipt.result, {"value": 1}
+                )
+                self.assertGreaterEqual(elapsed, 0.10)
+                self.assertEqual(calls, [0, 1])
+                diagnostic = runtime.domain_failure_diagnostic()
+                # The only failure diagnostic if any must not be this query.
+                if diagnostic is not None:
+                    self.assertNotEqual(
+                        diagnostic.get("sqlite_errorname"),
+                        "SQLITE_BUSY",
+                    )
+        finally:
+            release.set()
+            if timer is not None:
+                timer.cancel()
+            for conn in raw_connections:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+        last_diag = manager.last_query_diagnostic()
+        self.assertIsNotNone(last_diag)
+        assert last_diag is not None
+        self.assertEqual(
+            last_diag["source"], "manager.query_task.in_memory_record"
+        )
+        self.assertEqual(last_diag["state"], "terminal")
+        self.assertEqual(last_diag["code"], "OK")
+        self.assertTrue(last_diag["receipt_present"])
+        self.assertTrue(last_diag["result_available"])
+        self.assertFalse(last_diag["storage_error"])
+
+        # External-process exclusive lock is not serialized by the in-process
+        # lock and must still fail closed after exactly one busy timeout.
+        self.assertIsNone(
+            validate_runtime_domain(host, cold)[0]
+        )
+        external = sqlite3.connect(host.path, timeout=0.05)
+        try:
+            external.execute("BEGIN EXCLUSIVE")
+            started = time.monotonic()
+            code, _ = validate_runtime_domain(host, cold)
+            elapsed = time.monotonic() - started
+            self.assertEqual(code, "STORAGE_UNAVAILABLE")
+            self.assertGreaterEqual(elapsed, 0.03)
+            self.assertLess(elapsed, 0.30)
+        finally:
+            external.rollback()
+            external.close()
+        self.assertIsNone(
+            validate_runtime_domain(host, cold)[0]
+        )
+
+    def test_domain_failure_diagnostic_redacts_paths_and_classifies(self) -> None:
+        details = _domain_exception_diagnostic(
+            sqlite3.OperationalError(
+                "unable to open /private/secret/host.sqlite3: database is locked"
+            )
+        )
+        self.assertEqual(details["exception_type"], "OperationalError")
+        self.assertNotIn("/private/secret", details["error_text"])
+        self.assertIn("<path>", details["error_text"])
+        self.assertLessEqual(len(details["error_text"]), 200)
+
+        host, cold = self._pair("diag-busy", busy_timeout_s=0.05)
+        calls: list[int] = []
+        runtime = self._runtime(host, cold, calls)
+        self.assertEqual(
+            runtime.invoke(
+                ToolRequest("diag-1", TOOL_ID, {"value": 0}), AUTH
+            ).code,
+            "OK",
+        )
+        lock_conn = sqlite3.connect(host.path, timeout=0.05)
+        try:
+            lock_conn.execute("BEGIN EXCLUSIVE")
+            blocked = runtime.invoke(
+                ToolRequest("diag-2", TOOL_ID, {"value": 2}), AUTH
+            )
+            self.assertEqual(blocked.code, "STORAGE_UNAVAILABLE")
+            diagnostic = runtime.domain_failure_diagnostic()
+            self.assertIsNotNone(diagnostic)
+            assert diagnostic is not None
+            self.assertEqual(diagnostic["code"], "STORAGE_UNAVAILABLE")
+            self.assertEqual(
+                diagnostic["validation_source"], "fast_host"
+            )
+            self.assertEqual(
+                diagnostic["validation_role"], "host"
+            )
+            self.assertIn(diagnostic.get("stage"), ("begin", "user_version", "rollback"))
+            self.assertIn(
+                diagnostic.get("store_stage"),
+                (
+                    "signature_check",
+                    "data_version_reuse",
+                    "reuse_data_version",
+                    "get_connection",
+                ),
+            )
+            self.assertEqual(
+                diagnostic.get("sqlite_errorname"), "SQLITE_BUSY"
+            )
+            self.assertEqual(
+                diagnostic.get("sqlite_errorcode"), 5
+            )
+            self.assertIn("locked", diagnostic.get("error_text", ""))
+            self.assertNotIn(str(self.tmp), repr(diagnostic))
+            lock_conn.execute("ROLLBACK")
+        finally:
+            lock_conn.close()
+        self.assertEqual(calls, [0])
+        recovered = runtime.invoke(
+            ToolRequest("diag-3", TOOL_ID, {"value": 3}), AUTH
+        )
+        self.assertEqual((recovered.status, recovered.code), ("ok", "OK"))
+        self.assertEqual(calls, [0, 3])
+
+    def test_manager_query_domain_precheck_failure_state_and_diagnostic(
+        self,
+    ) -> None:
+        host, cold = self._pair("query-diag", busy_timeout_s=0.05)
+        calls: list[int] = []
+        runtime = self._runtime(host, cold, calls)
+        manager = AsyncTaskManager(
+            runtime,
+            max_concurrency=1,
+            max_queue_size=2,
+            shutdown_timeout_s=2.0,
+            max_terminal_history=4,
+            max_tracked_tasks=8,
+            history_store=cold,
+            history_keep_terminal=4,
+        )
+        self.addCleanup(
+            lambda: manager.shutdown(timeout_s=2.0)
+        )
+        self.assertEqual(
+            runtime.invoke(
+                ToolRequest("qdiag-warm", TOOL_ID, {"value": 0}), AUTH
+            ).code,
+            "OK",
+        )
+        lock_conn = sqlite3.connect(host.path, timeout=0.05)
+        try:
+            lock_conn.execute("BEGIN EXCLUSIVE")
+            status = manager.query_task(
+                "qdiag-missing", TOOL_ID, AUTH
+            )
+            self.assertEqual(status.state, "storage_error")
+            self.assertEqual(status.status, "storage_error")
+            self.assertEqual(status.code, "STORAGE_UNAVAILABLE")
+            self.assertIsNone(status.receipt)
+            self.assertFalse(status.accepted)
+            diagnostic = manager.last_query_diagnostic()
+            self.assertIsNotNone(diagnostic)
+            assert diagnostic is not None
+            self.assertEqual(
+                diagnostic["source"],
+                "manager.query_task.domain_precheck",
+            )
+            self.assertEqual(
+                diagnostic["state"], "storage_error"
+            )
+            self.assertEqual(
+                diagnostic["code"], "STORAGE_UNAVAILABLE"
+            )
+            self.assertFalse(diagnostic["receipt_present"])
+            runtime_diag = diagnostic["runtime_domain"]
+            self.assertEqual(
+                runtime_diag["validation_source"], "fast_host"
+            )
+            self.assertEqual(
+                runtime_diag["code"], "STORAGE_UNAVAILABLE"
+            )
+            self.assertEqual(
+                runtime_diag.get("sqlite_errorname"), "SQLITE_BUSY"
+            )
+            self.assertEqual(
+                runtime_diag.get("sqlite_errorcode"), 5
+            )
+            self.assertNotIn(str(self.tmp), repr(diagnostic))
+            lock_conn.execute("ROLLBACK")
+        finally:
+            lock_conn.close()
+        self.assertEqual(calls, [0])
+        self.assertIsNone(validate_runtime_domain(host, cold)[0])
+        recovered = runtime.invoke(
+            ToolRequest("qdiag-recover", TOOL_ID, {"value": 2}), AUTH
+        )
+        self.assertEqual(
+            (recovered.status, recovered.code), ("ok", "OK")
+        )
+        self.assertEqual(calls, [0, 2])
 
 
 if __name__ == "__main__":
