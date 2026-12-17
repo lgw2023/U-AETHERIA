@@ -7,7 +7,7 @@ t.update(edge=motion['edge'],spine=motion['spine'])
 for name,data in json.loads((w/'logs/tempo.raw.json').read_text()).items():
  t[name]['rate']=[round(x,5) for x in data['rate']]
 (w/'tempo-data.js').write_text('window.cadence='+json.dumps(t)+'\n')
-html=(w.parent/'QIGUANG-H10-READ-R09/H系列进度.html').read_text().replace('R09','R10').replace('R08　基线','R09　基线')
+html=(w.parent/'QIGUANG-H10-READ-R09/H系列进度.html').read_text().replace('R09','R10').replace('R08','R09')
 html=re.sub('翻一页，从 .*? 秒到 .*? 秒',f"翻一页，从 9.70 秒到 {t['candidate']['duration']:.2f} 秒",html)
 html=re.sub('<p>从补绘量出.*?</p>','<p>纸角离手的时候，还在书脊右边。几何试验让手指更早松开，另用重力和弯曲能量检验纸会落到哪一边。正式阅读保留双手持书。</p>',html)
 html=html.replace('夹页配准.html">查看补绘','松指与回落.html">松指与回落').replace('松手后的纸会继续落下。','定时轨迹让纸落到左页。自由回落另行试算。')
