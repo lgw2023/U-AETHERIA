@@ -50,6 +50,7 @@ STORE_FORMAT_VERSION = "1"
 STORE_SCHEMA_VERSION = "1"
 SNAPSHOT_FORMAT = "u-aetheria.synthetic-event-snapshot-v1"
 SNAPSHOT_VERSION = 1
+AUDIT_VERSION = "1"
 STORE_NAME = "d25"
 STORE_ROLES = ("stream", "receiver")
 STORE_HANDLE_KEYS = {
@@ -304,6 +305,22 @@ CREATE TABLE stream_event_identities(
     payload_hash TEXT NOT NULL,
     sequence_no INTEGER NOT NULL,
     PRIMARY KEY(server_instance_id,owner_id,character_id,pairing_id,stream_scope,event_id)
+);
+CREATE TABLE stream_audit_checkpoints(
+    server_instance_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    character_id TEXT NOT NULL,
+    pairing_id TEXT NOT NULL,
+    stream_scope TEXT NOT NULL,
+    instance_generation INTEGER NOT NULL,
+    audit_version TEXT NOT NULL,
+    max_sequence_no INTEGER NOT NULL,
+    deletion_watermark INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    identity_count INTEGER NOT NULL,
+    retained_event_count INTEGER NOT NULL,
+    entity_count INTEGER NOT NULL,
+    PRIMARY KEY(server_instance_id,owner_id,character_id,pairing_id,stream_scope)
 );
 CREATE TABLE stream_snapshot_entities(
     server_instance_id TEXT NOT NULL,
@@ -1355,11 +1372,14 @@ def _stream_state(
     instance_id: str,
     context: dict[str, Any],
 ) -> tuple[int, int]:
+    current_instance, current_generation = _stream_instance(conn)
+    if current_instance != instance_id:
+        raise PaginationSafetyError("stream instance invalid")
     try:
         row = conn.execute(
-            "SELECT max_sequence_no,deletion_watermark FROM stream_streams "
-            "WHERE server_instance_id=? AND owner_id=? AND character_id=? "
-            "AND pairing_id=? AND stream_scope=?",
+            "SELECT instance_generation,max_sequence_no,deletion_watermark "
+            "FROM stream_streams WHERE server_instance_id=? AND owner_id=? "
+            "AND character_id=? AND pairing_id=? AND stream_scope=?",
             (
                 instance_id,
                 context["owner_id"],
@@ -1374,13 +1394,17 @@ def _stream_state(
         return 0, 0
     if (
         type(row) is not tuple
-        or len(row) != 2
-        or not _is_nonneg_int(row[0])
+        or len(row) != 3
+        or not _is_pos_int(row[0])
+        or row[0] != current_generation
         or not _is_nonneg_int(row[1])
-        or row[1] > row[0]
+        or not _is_nonneg_int(row[2])
+        or row[1] > SQLITE_INT_MAX
+        or row[2] > SQLITE_INT_MAX
+        or row[2] > row[1]
     ):
         raise PaginationSafetyError("stream state invalid")
-    return row[0], row[1]
+    return row[1], row[2]
 
 
 def _validate_envelope(
@@ -1587,6 +1611,7 @@ def _append_event(
                 or identity_count[0] >= MAX_SNAPSHOT_LEDGER
             ):
                 raise PaginationValidationError("synthetic event identity bound exceeded")
+        _ensure_stream_audit_before_write(stream_conn, instance_id, generation, auth)
         stream_conn.execute(
             "INSERT INTO stream_event_identities(server_instance_id,owner_id,"
             "character_id,pairing_id,stream_scope,event_id,event_type,"
@@ -1699,6 +1724,7 @@ def _append_event(
                     info["payload_hash"],
                 ),
             )
+        _refresh_stream_audit_checkpoint(stream_conn, instance_id, generation, auth)
         _note_write_journal(stream_conn)
         _invoke_hook(write_hook, "before_commit")
         _commit_write_transaction(stream_conn)
@@ -1712,6 +1738,12 @@ def _append_event(
     except sqlite3.Error as exc:
         _rollback_quietly(stream_conn)
         raise _sqlite_error(exc, "synthetic stream fixture write failed") from None
+    except _RequestError:
+        _rollback_quietly(stream_conn)
+        raise PaginationSafetyError("synthetic stream audit failed") from None
+    except BaseException:
+        _rollback_quietly(stream_conn)
+        raise PaginationSafetyError("synthetic stream write failed") from None
 
 
 def append_event(
@@ -1756,10 +1788,11 @@ def set_deletion_watermark(
         raise PaginationValidationError("deletion watermark invalid")
     try:
         _begin_immediate(stream_conn)
-        instance_id, _generation = _stream_instance(stream_conn)
+        instance_id, generation = _stream_instance(stream_conn)
         max_seq, current = _stream_state(stream_conn, instance_id, auth)
         if watermark < current or watermark > max_seq:
             raise PaginationValidationError("deletion watermark discontinuity")
+        _ensure_stream_audit_before_write(stream_conn, instance_id, generation, auth)
         stream_conn.execute(
             "UPDATE stream_streams SET deletion_watermark=? "
             "WHERE server_instance_id=? AND owner_id=? AND character_id=? "
@@ -1787,6 +1820,7 @@ def set_deletion_watermark(
                     watermark,
                 ),
             )
+        _refresh_stream_audit_checkpoint(stream_conn, instance_id, generation, auth)
         _note_write_journal(stream_conn)
         _invoke_hook(write_hook, "before_commit")
         _commit_write_transaction(stream_conn)
@@ -1800,6 +1834,12 @@ def set_deletion_watermark(
     except sqlite3.Error as exc:
         _rollback_quietly(stream_conn)
         raise _sqlite_error(exc, "synthetic watermark fixture write failed") from None
+    except _RequestError:
+        _rollback_quietly(stream_conn)
+        raise PaginationSafetyError("synthetic stream audit failed") from None
+    except BaseException:
+        _rollback_quietly(stream_conn)
+        raise PaginationSafetyError("synthetic stream write failed") from None
 
 
 def rotate_server_instance(
@@ -1888,6 +1928,418 @@ def _stream_row_to_envelope(
     if info["payload_json"] != payload_json:
         return _RequestError("schema_validation_failed", 400), None
     return None, {"sequence_no": sequence_no, "envelope": envelope}
+
+
+def _audit_error() -> _RequestError:
+    return _RequestError("schema_validation_failed", 400, False)
+
+
+def _normalize_audit_entities(
+    rows: list[tuple[Any, ...]], ledger_by_id: dict[str, dict[str, Any]], max_seq: int
+) -> list[dict[str, Any]]:
+    if len(rows) > MAX_SNAPSHOT_ENTITIES:
+        raise _RequestError("payload_too_large", 413, False)
+    entities: list[dict[str, Any]] = []
+    seen_events: set[str] = set()
+    previous_id: str | None = None
+    for row in rows:
+        if type(row) is not tuple or len(row) != 8:
+            raise _audit_error()
+        (
+            entity_id,
+            version,
+            state,
+            value,
+            last_event_id,
+            last_sequence_no,
+            last_event_type,
+            last_payload_hash,
+        ) = row
+        if (
+            type(entity_id) is not str
+            or not ENTITY_ID_RE.fullmatch(entity_id)
+            or (previous_id is not None and entity_id <= previous_id)
+            or not _is_pos_int(version)
+            or version > SQLITE_INT_MAX
+            or state not in ("active", "deleted")
+            or type(value) is not str
+            or type(last_event_id) is not str
+            or not EVENT_ID_RE.fullmatch(last_event_id)
+            or not _is_pos_int(last_sequence_no)
+            or last_sequence_no > max_seq
+            or last_event_type not in EVENT_TYPES
+            or not _is_hex64(last_payload_hash)
+            or last_event_id in seen_events
+        ):
+            raise _audit_error()
+        if state == "active":
+            normalized = _validate_text_value(value)
+            if normalized is None or normalized != value or last_event_type != "entity.upsert":
+                raise _audit_error()
+        elif value != "" or last_event_type != "entity.deleted":
+            raise _audit_error()
+        expected_payload = {"entity_id": entity_id, "version": version}
+        if state == "active":
+            expected_payload["value"] = value
+        if _payload_hash(expected_payload) != last_payload_hash:
+            raise _audit_error()
+        ledger_entry = ledger_by_id.get(last_event_id)
+        if (
+            ledger_entry is None
+            or ledger_entry["event_type"] != last_event_type
+            or ledger_entry["payload_hash"] != last_payload_hash
+            or ledger_entry["sequence_no"] != last_sequence_no
+        ):
+            raise _audit_error()
+        seen_events.add(last_event_id)
+        previous_id = entity_id
+        entities.append(
+            {
+                "entity_id": entity_id,
+                "version": version,
+                "state": state,
+                "value": value,
+                "last_event_id": last_event_id,
+                "last_sequence_no": last_sequence_no,
+                "last_event_type": last_event_type,
+                "last_payload_hash": last_payload_hash,
+            }
+        )
+    return entities
+
+
+def _audit_stream_rows(
+    conn: sqlite3.Connection,
+    instance_id: str,
+    generation: int,
+    auth: dict[str, Any],
+    max_seq: int,
+    watermark: int,
+    entity_rows: list[tuple[Any, ...]],
+    ledger_rows: list[tuple[Any, ...]],
+    event_rows: list[tuple[Any, ...]],
+    *,
+    verify_checkpoint: bool,
+) -> dict[str, Any]:
+    if not _is_nonneg_int(max_seq) or not _is_nonneg_int(watermark):
+        raise _audit_error()
+    if max_seq > SQLITE_INT_MAX or watermark > SQLITE_INT_MAX:
+        raise _RequestError("payload_too_large", 413, False)
+    if watermark > max_seq:
+        raise _audit_error()
+    raw_ledger: list[dict[str, Any]] = []
+    for row in ledger_rows:
+        if type(row) is not tuple or len(row) != 4:
+            raise _audit_error()
+        raw_ledger.append(
+            {
+                "event_id": row[0],
+                "event_type": row[1],
+                "payload_hash": row[2],
+                "sequence_no": row[3],
+            }
+        )
+    ledger = _parse_ledger(raw_ledger, max_seq)
+    if ledger is None:
+        raise _RequestError("payload_too_large", 413, False)
+    ledger_by_id = {entry["event_id"]: entry for entry in ledger}
+    retained: list[dict[str, Any]] = []
+    retained_rows: list[tuple[Any, ...]] = []
+    previous_seq = 0
+    for row in event_rows:
+        if type(row) is not tuple or len(row) != 10:
+            raise _audit_error()
+        sequence_no, event_id, event_type = row[0], row[1], row[2]
+        payload_hash = row[9]
+        if not _is_pos_int(sequence_no):
+            raise _audit_error()
+        if sequence_no > SQLITE_INT_MAX:
+            raise _RequestError("payload_too_large", 413, False)
+        if sequence_no <= previous_seq or sequence_no > max_seq:
+            raise _audit_error()
+        previous_seq = sequence_no
+        entry = ledger_by_id.get(event_id)
+        if (
+            entry is None
+            or entry["event_type"] != event_type
+            or entry["payload_hash"] != payload_hash
+        ):
+            raise _RequestError("event_conflict", 409, False)
+        error, item = _stream_row_to_envelope(row, auth)
+        if error is not None or item is None:
+            raise _audit_error()
+        if entry["sequence_no"] > sequence_no:
+            raise _audit_error()
+        retained.append(
+            {
+                "sequence_no": sequence_no,
+                "event_id": event_id,
+                "event_type": event_type,
+                "source_principal_id": row[3],
+                "source_instance_id": row[4],
+                "permission_version": row[5],
+                "occurred_at": row[6],
+                "received_at": row[7],
+                "payload_hash": payload_hash,
+            }
+        )
+        retained_rows.append(row)
+    entities = _normalize_audit_entities(entity_rows, ledger_by_id, max_seq)
+    retained_by_seq = {entry["sequence_no"]: entry for entry in retained}
+    tail_count = 0
+    for entry in retained:
+        sequence_no = entry["sequence_no"]
+        if sequence_no > watermark:
+            if sequence_no != watermark + 1 + tail_count:
+                raise _audit_error()
+            tail_count += 1
+    if tail_count != max_seq - watermark:
+        raise _audit_error()
+    if watermark == 0:
+        expected_ledger: list[dict[str, Any]] = []
+        seen: dict[str, dict[str, Any]] = {}
+        for entry in retained:
+            event_id = entry["event_id"]
+            prior = seen.get(event_id)
+            if prior is not None:
+                if (
+                    prior["event_type"] != entry["event_type"]
+                    or prior["payload_hash"] != entry["payload_hash"]
+                ):
+                    raise _RequestError("event_conflict", 409, False)
+                continue
+            normalized = {
+                key: entry[key]
+                for key in ("event_id", "event_type", "payload_hash", "sequence_no")
+            }
+            seen[event_id] = normalized
+            expected_ledger.append(normalized)
+        if expected_ledger != ledger:
+            raise _audit_error()
+        derived: dict[str, dict[str, Any]] = {}
+        for row, entry in zip(retained_rows, retained):
+            error, item = _stream_row_to_envelope(row, auth)
+            if error is not None or item is None:
+                raise _audit_error()
+            payload = item["envelope"]["payload"]
+            entity_id = payload["entity_id"]
+            version = payload["version"]
+            state = "active" if entry["event_type"] == "entity.upsert" else "deleted"
+            value = payload["value"] if state == "active" else ""
+            current = derived.get(entity_id)
+            should_apply = current is None or (
+                version > current["version"]
+                and not (current["state"] == "deleted" and state == "active")
+            )
+            if should_apply:
+                derived[entity_id] = {
+                    "entity_id": entity_id,
+                    "version": version,
+                    "state": state,
+                    "value": value,
+                    "last_event_id": entry["event_id"],
+                    "last_sequence_no": entry["sequence_no"],
+                    "last_event_type": entry["event_type"],
+                    "last_payload_hash": entry["payload_hash"],
+                }
+        if [derived[key] for key in sorted(derived)] != entities:
+            raise _audit_error()
+    else:
+        for entry in ledger:
+            if entry["sequence_no"] > watermark:
+                retained_entry = retained_by_seq.get(entry["sequence_no"])
+                if (
+                    retained_entry is None
+                    or retained_entry["event_id"] != entry["event_id"]
+                    or retained_entry["event_type"] != entry["event_type"]
+                    or retained_entry["payload_hash"] != entry["payload_hash"]
+                ):
+                    raise _audit_error()
+            else:
+                retained_entry = retained_by_seq.get(entry["sequence_no"])
+                if retained_entry is not None and (
+                    retained_entry["event_id"] != entry["event_id"]
+                    or retained_entry["event_type"] != entry["event_type"]
+                    or retained_entry["payload_hash"] != entry["payload_hash"]
+                ):
+                    raise _audit_error()
+    body = {
+        "audit_version": AUDIT_VERSION,
+        "server_instance_id": instance_id,
+        "instance_generation": generation,
+        "owner_id": auth["owner_id"],
+        "character_id": auth["character_id"],
+        "pairing_id": auth["pairing_id"],
+        "stream_scope": auth["stream_scope"],
+        "max_sequence_no": max_seq,
+        "deletion_watermark": watermark,
+        "event_ledger": ledger,
+        "retained_events": retained,
+        "entities": entities,
+    }
+    digest = hashlib.sha256(_canonical_bytes(body)).hexdigest()
+    checkpoint_exists = False
+    if verify_checkpoint:
+        checkpoint_rows = conn.execute(
+            "SELECT instance_generation,audit_version,max_sequence_no,"
+            "deletion_watermark,digest,identity_count,retained_event_count,"
+            "entity_count FROM stream_audit_checkpoints "
+            "WHERE server_instance_id=? AND owner_id=? AND character_id=? "
+            "AND pairing_id=? AND stream_scope=?",
+            (
+                instance_id,
+                auth["owner_id"],
+                auth["character_id"],
+                auth["pairing_id"],
+                auth["stream_scope"],
+            ),
+        ).fetchall()
+        if len(checkpoint_rows) > 1:
+            raise _audit_error()
+        empty_state = (
+            max_seq == 0
+            and watermark == 0
+            and not ledger
+            and not retained
+            and not entities
+        )
+        if checkpoint_rows:
+            row = checkpoint_rows[0]
+            if (
+                type(row) is not tuple
+                or len(row) != 8
+                or type(row[0]) is not int
+                or row[0] != generation
+                or type(row[1]) is not str
+                or row[1] != AUDIT_VERSION
+                or type(row[2]) is not int
+                or row[2] != max_seq
+                or type(row[3]) is not int
+                or row[3] != watermark
+                or type(row[4]) is not str
+                or row[4] != digest
+                or type(row[5]) is not int
+                or row[5] != len(ledger)
+                or type(row[6]) is not int
+                or row[6] != len(retained)
+                or type(row[7]) is not int
+                or row[7] != len(entities)
+            ):
+                raise _audit_error()
+            checkpoint_exists = True
+        elif not empty_state:
+            raise _audit_error()
+    return {
+        "ledger": ledger,
+        "entities": entities,
+        "retained": retained,
+        "digest": digest,
+        "max_sequence_no": max_seq,
+        "deletion_watermark": watermark,
+        "checkpoint_exists": checkpoint_exists,
+    }
+
+
+def _audit_stream_transaction(
+    conn: sqlite3.Connection,
+    instance_id: str,
+    generation: int,
+    auth: dict[str, Any],
+    *,
+    verify_checkpoint: bool,
+) -> dict[str, Any]:
+    max_seq, watermark = _stream_state(conn, instance_id, auth)
+    params = (
+        instance_id,
+        auth["owner_id"],
+        auth["character_id"],
+        auth["pairing_id"],
+        auth["stream_scope"],
+    )
+    entity_rows = conn.execute(
+        "SELECT entity_id,version,state,value,last_event_id,last_sequence_no,"
+        "last_event_type,last_payload_hash FROM stream_snapshot_entities "
+        "WHERE server_instance_id=? AND owner_id=? AND character_id=? "
+        "AND pairing_id=? AND stream_scope=? ORDER BY entity_id",
+        params,
+    ).fetchall()
+    ledger_rows = conn.execute(
+        "SELECT event_id,event_type,payload_hash,sequence_no FROM "
+        "stream_event_identities WHERE server_instance_id=? AND owner_id=? "
+        "AND character_id=? AND pairing_id=? AND stream_scope=? "
+        "ORDER BY sequence_no,event_id",
+        params,
+    ).fetchall()
+    event_rows = conn.execute(
+        "SELECT sequence_no,event_id,event_type,source_principal_id,"
+        "source_instance_id,permission_version,occurred_at,received_at,"
+        "payload_json,payload_hash FROM stream_events WHERE "
+        "server_instance_id=? AND owner_id=? AND character_id=? "
+        "AND pairing_id=? AND stream_scope=? ORDER BY sequence_no",
+        params,
+    ).fetchall()
+    return _audit_stream_rows(
+        conn,
+        instance_id,
+        generation,
+        auth,
+        max_seq,
+        watermark,
+        entity_rows,
+        ledger_rows,
+        event_rows,
+        verify_checkpoint=verify_checkpoint,
+    )
+
+
+def _ensure_stream_audit_before_write(
+    conn: sqlite3.Connection, instance_id: str, generation: int, auth: dict[str, Any]
+) -> None:
+    try:
+        _audit_stream_transaction(
+            conn, instance_id, generation, auth, verify_checkpoint=True
+        )
+    except _RequestError:
+        raise PaginationSafetyError("synthetic stream audit failed") from None
+
+
+def _refresh_stream_audit_checkpoint(
+    conn: sqlite3.Connection, instance_id: str, generation: int, auth: dict[str, Any]
+) -> None:
+    try:
+        audit = _audit_stream_transaction(
+            conn, instance_id, generation, auth, verify_checkpoint=False
+        )
+    except _RequestError:
+        raise PaginationSafetyError("synthetic stream audit failed") from None
+    conn.execute(
+        "INSERT INTO stream_audit_checkpoints(server_instance_id,owner_id,"
+        "character_id,pairing_id,stream_scope,instance_generation,audit_version,"
+        "max_sequence_no,deletion_watermark,digest,identity_count,"
+        "retained_event_count,entity_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(server_instance_id,owner_id,character_id,pairing_id,"
+        "stream_scope) DO UPDATE SET instance_generation=excluded.instance_generation,"
+        "audit_version=excluded.audit_version,max_sequence_no=excluded.max_sequence_no,"
+        "deletion_watermark=excluded.deletion_watermark,digest=excluded.digest,"
+        "identity_count=excluded.identity_count,"
+        "retained_event_count=excluded.retained_event_count,"
+        "entity_count=excluded.entity_count",
+        (
+            instance_id,
+            auth["owner_id"],
+            auth["character_id"],
+            auth["pairing_id"],
+            auth["stream_scope"],
+            generation,
+            AUDIT_VERSION,
+            audit["max_sequence_no"],
+            audit["deletion_watermark"],
+            audit["digest"],
+            len(audit["ledger"]),
+            len(audit["retained"]),
+            len(audit["entities"]),
+        ),
+    )
 
 
 def fetch_page(
@@ -2074,71 +2526,37 @@ def fetch_snapshot(
         ).fetchall()
         _invoke_read_hook(read_hook, "after_ledger")
         event_rows = stream_conn.execute(
-            "SELECT event_id,event_type,payload_hash FROM stream_events "
-            "WHERE server_instance_id=? AND owner_id=? AND character_id=? "
-            "AND pairing_id=? AND stream_scope=? AND sequence_no<=?",
+            "SELECT sequence_no,event_id,event_type,source_principal_id,"
+            "source_instance_id,permission_version,occurred_at,received_at,"
+            "payload_json,payload_hash FROM stream_events WHERE "
+            "server_instance_id=? AND owner_id=? AND character_id=? "
+            "AND pairing_id=? AND stream_scope=? ORDER BY sequence_no",
             (
                 instance_id,
                 auth["owner_id"],
                 auth["character_id"],
                 auth["pairing_id"],
                 auth["stream_scope"],
-                max_seq,
             ),
         ).fetchall()
         _invoke_read_hook(read_hook, "after_event_rows")
-        raw_ledger = []
-        for row in ledger_rows:
-            if type(row) is not tuple or len(row) != 4:
-                raise PaginationSafetyError("snapshot ledger invalid")
-            raw_ledger.append(
-                {
-                    "event_id": row[0],
-                    "event_type": row[1],
-                    "payload_hash": row[2],
-                    "sequence_no": row[3],
-                }
+        try:
+            audit = _audit_stream_rows(
+                stream_conn,
+                instance_id,
+                generation,
+                auth,
+                max_seq,
+                watermark,
+                rows,
+                ledger_rows,
+                event_rows,
+                verify_checkpoint=True,
             )
-        ledger = _parse_ledger(raw_ledger, max_seq)
-        if ledger is None:
-            return _error_result(_RequestError("payload_too_large", 413, False))
-        ledger_by_id = {entry["event_id"]: entry for entry in ledger}
-        for row in event_rows:
-            if type(row) is not tuple or len(row) != 3:
-                return _error_result(_RequestError("schema_validation_failed", 400))
-            entry = ledger_by_id.get(row[0])
-            if (
-                entry is None
-                or entry["event_type"] != row[1]
-                or entry["payload_hash"] != row[2]
-            ):
-                return _error_result(_RequestError("event_conflict", 409, False))
-        entities: list[dict[str, Any]] = []
-        for row in rows:
-            if type(row) is not tuple or len(row) != 8:
-                raise PaginationSafetyError("snapshot entity invalid")
-            entities.append(
-                {
-                    "entity_id": row[0],
-                    "version": row[1],
-                    "state": row[2],
-                    "value": row[3],
-                    "last_event_id": row[4],
-                    "last_sequence_no": row[5],
-                    "last_event_type": row[6],
-                    "last_payload_hash": row[7],
-                }
-            )
-            if len(entities) > MAX_SNAPSHOT_ENTITIES:
-                raise PaginationSafetyError("snapshot entity limit exceeded")
-            entry = ledger_by_id.get(row[4])
-            if (
-                entry is None
-                or entry["event_type"] != row[6]
-                or entry["payload_hash"] != row[7]
-                or entry["sequence_no"] != row[5]
-            ):
-                return _error_result(_RequestError("schema_validation_failed", 400))
+        except _RequestError as exc:
+            return _error_result(exc)
+        ledger = audit["ledger"]
+        entities = audit["entities"]
         next_cursor = _encode_cursor(
             cursor_key, auth, instance_id, generation, max_seq, watermark
         )
