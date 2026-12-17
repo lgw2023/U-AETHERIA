@@ -26,17 +26,17 @@ h2{font-size:20px;margin:0}#status{color:#206752;margin:6px 0 14px;min-height:24
 footer{border-top:1px solid;padding-top:10px;font-size:13px}#mode{color:#a04424}
 @media(max-width:850px){section{grid-template-columns:1fr}header,nav{gap:7px}h1{font-size:24px}#stage{height:380px}.tools{padding:8px}button{padding:7px}#save{margin-left:0}}
 #retention:not(:empty){display:flex;flex-wrap:wrap;gap:8px 24px;padding:10px 14px;background:#e0ebe4;margin-bottom:12px;font-size:14px}
-#retention:not(:empty)::before{content:'本轨累计幅度保留率';font-weight:bold}
-#track{color:white}#result{overflow-wrap:anywhere;flex:1;min-width:240px;text-align:right;font-size:14px}#result.warn{color:#a04424}
+#retention:not(:empty)::before{content:'候选累计输入保留率';font-weight:bold}
+#track,#version{color:white}#result{overflow-wrap:anywhere;flex:1;min-width:240px;text-align:right;font-size:14px}#result.warn{color:#a04424}
 </style>
-<main><header><h1>动作范围校准</h1><small>AVATAR STUDIO　/　LAB 33　+　30 Hz</small></header>
+<main><header><h1>动作范围校准</h1><small>AVATAR STUDIO　/　LAB 34　+　30 Hz</small></header>
 <nav><select id="model" aria-label="模型"></select><label><input type="checkbox" id="research">包含实验参数</label>
 <button id="scan">检查全部帧</button><button id="fit">校准并复核</button><button id="save" disabled>导出记录</button></nav>
 <div class="row"><div class="tools"><select id="track" disabled aria-label="复核轨道"><option value="mixed">混合动作</option><option value="alternate">连续改向</option><option value="boundary">组合边界</option></select>
-<label><input type="checkbox" id="apply" disabled>预览候选</label></div>
+<label><input type="checkbox" id="apply" disabled>预览候选</label><select id="version" disabled aria-label="候选版本"><option value="current">本轮选择</option><option value="legacy">Lab33</option></select></div>
 <span id="result">校准会复核三条轨道，仅用于离线预览。</span></div>
 <section>
-<figure><div id="stage"><canvas id="actor"></canvas><canvas id="overlay"></canvas></div>
+<figure><div id="stage"><canvas id="actor"></canvas><canvas id="local" hidden></canvas><canvas id="overlay"></canvas></div>
 <div id="plot"></div><input id="seek" aria-label="帧" type="range" min="0" max="240" value="0">
 <div class="tools"><button id="play">播放</button><button id="prev">上一帧</button><button id="next">下一帧</button>
 <output id="clock"></output></div></figure>

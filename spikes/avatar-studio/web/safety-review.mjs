@@ -1,3 +1,4 @@
+import {tiltEvaluator} from './tilt-recovery.mjs';
 import {review} from './calibration-review.mjs';
 import {PoseEvaluator} from './pose-runtime.mjs';
 import {WebGLPoseRenderer} from './webgl-adapter.mjs';
@@ -12,7 +13,7 @@ const add=(el,tag,text)=>{
  const child=document.createElement(tag);
  child.textContent=text;el.append(child);return child;
 };
-let calibration,replayFault,renderer,evaluator,model,profile,track,report,frame=0,raf=0,locked=false;
+let localRenderer,localPose,calibration,replayFault,renderer,evaluator,model,profile,track,report,frame=0,raf=0,locked=false;
 const test=location.hash==='#test';
 function pause(){cancelAnimationFrame(raf);raf=0;$('play').textContent='播放'}
 function lock(b){
@@ -21,9 +22,11 @@ function lock(b){
  $('save').disabled=b||!report;
  $('track').disabled=b||!calibration;
  $('apply').disabled=b||!calibration?.tracks.mixed.candidate;
+ $('version').disabled=b||!$('apply').checked||calibration?.selection!=='restored';
 }
 function reset(){
  calibration=null;
+ $('version').value='current';
  $('track').value='mixed';$('apply').checked=false;
  $('result').textContent='校准会复核三条轨道，仅用于离线预览。';
  $('result').className='';
@@ -41,13 +44,19 @@ function fail(error){
  $('status').textContent='检查中止 · '+error.message;
  $('detail').textContent='当前模型没有完整结果。请核对绑定、网格和 WebGL2 支持。';
 }
+function isLocal(){
+ return calibration?.selection==='restored'&&$('apply').checked&&$('version').value==='current';
+}
 function pose(row){
+ if(isLocal())return localPose(row.values,row.index/rate);
  const f=evaluator.evaluate(row.values,row.index/rate,{meshTargets:true});
  if(report?.probe)replayFault(f,row.index);
  return f;
 }
 function render(i,highlight){
  frame=Math.min(240,Math.max(0,i));
+ const display=isLocal()?localRenderer:renderer;
+ $('actor').hidden=isLocal();$('local').hidden=!isLocal();
  const row=track[frame],events=report?.rows[frame]?.findings??[];
  const issue=highlight??events[0];
  $('seek').value=frame;
@@ -57,7 +66,7 @@ function render(i,highlight){
  $('zoom').hidden=issue?.kind!=='cover';
  const invalid=events.some(r=>r.kind==='mesh');
  // Show an explicit neutral reference for invalid geometry. Never submit a fold.
- renderer.draw(pose(invalid?track[0]:row),{forcePresent:true});
+ display.draw(pose(invalid?track[0]:row),{forcePresent:true});
  if(issue){
    const [x,y]=issue.at,k=Math.max(1,c.height/470);
    ctx.beginPath();ctx.arc(x,y,12*k,0,Math.PI*2);
@@ -70,11 +79,11 @@ function render(i,highlight){
      const z=$('zoom').getContext('2d');
      z.clearRect(0,0,340,112);z.imageSmoothingEnabled=false;
      const sx=Math.floor(x)-20,sy=Math.floor(y)-20;
-     const crop=left=>z.drawImage($('actor'),sx,sy,40,40,left,0,112,112);
+     const crop=left=>z.drawImage(display.canvas,sx,sy,40,40,left,0,112,112);
      crop(114);
-     renderer.draw(pose(track[0]),{forcePresent:true});
+     display.draw(pose(track[0]),{forcePresent:true});
      crop(0);
-     renderer.draw(pose(row),{forcePresent:true});
+     display.draw(pose(row),{forcePresent:true});
      crop(228);
      for(const p of issue.points){
        if(p.x<sx||p.x>=sx+40||p.y<sy||p.y>=sy+40)continue;
@@ -113,22 +122,34 @@ function summary(){
    add($('events'),'button',stamp(index)+'　'+names[kind]+' · '+id).onclick=()=>show(index,{...f,at});
  }
 }
-function inspect(audit,row,inject){
+async function prepare(plan){
+ localPose=tiltEvaluator(model,evaluator,plan);
+ if(localRenderer)return;
+ const old=$('local'),canvas=old.cloneNode();old.replaceWith(canvas);
+ localRenderer=new WebGLPoseRenderer(canvas,{sharedCoverage:model.sharedCoverage});
+ // The renderer needs dynamic position buffers even for originally rigid layers.
+ const parts=model.geometry.parts.map(p=>({...p,deformation:true}));
+ await localRenderer.load(model.recipe.canvas.size,parts,p=>({key:p.id,url:model.textures[p.id]}));
+}
+function inspect(audit,row,inject,{local=false,observe}={}){
  const {index}=row;
- const p=evaluator.evaluate(row.values,index/rate,{meshTargets:true});
+ const draw=local?localRenderer:renderer;
+ const evaluate=values=>local?localPose(values,index/rate):evaluator.evaluate(values,index/rate,{meshTargets:true});
+ const p=evaluate(row.values);
+ observe?.(p,index);
  if(test&&inject)inject(p,index);
  const readCover=ids=>{
-   renderer.draw(ids?{...p,parts:p.parts.map(q=>ids.includes(q.id)?q:{...q,opacity:0})}:p);
-   return renderer.read();
+   draw.draw(ids?{...p,parts:p.parts.map(q=>ids.includes(q.id)?q:{...q,opacity:0})}:p);
+   return draw.read();
  };
- const expected=row.expected?evaluator.evaluate(row.expected,index/rate,{meshTargets:true}):null;
+ const expected=row.expected?evaluate(row.expected):null;
  return audit.inspect(p,{...row,expected,readCover,identify:true});
 }
 function selectTrack(index){
  pause();clear();
- const {raw,candidate,comparison}=calibration.tracks[$('track').value];
+ const {raw,candidate,limited,comparison,baseline}=calibration.tracks[$('track').value];
  const active=$('apply').checked;
- report=active?candidate:raw;
+ report=active?(isLocal()?candidate:limited):raw;
  track=report.rows;
  const labels={neutral:'没有开放方向，保持中性','invalid-neutral':'中性帧异常',
    'no-positive-range':'无法保留非零幅度',unresolved:'组合无解','budget-exhausted':'搜索未完成',
@@ -138,18 +159,27 @@ function selectTrack(index){
  panel.replaceChildren();
  const controls={head:'歪头',gaze:'注视',breath:'呼吸'};
  for(const [key,status] of Object.entries(calibration.availability)){
-   const ratios=(comparison?.motion??[]).filter(m=>m.parameter===model.bindings[key]?.parameter)
+   const ratios=((active&&!isLocal()?baseline:comparison)?.motion??[]).filter(m=>m.parameter===model.bindings[key]?.parameter)
      .map(m=>(m.sign>0?'正向 ':'负向 ')+(m.retained===null?'未采到':(100*m.retained).toFixed(1)+'%'));
    const info=ratios.length?ratios.join(' / '):({neutral:'保持中性',missing:'未绑定'})[status]??'无候选';
    add(panel,'span',controls[key]+'　'+info);
  }
  const changes=calibration.fit.axes.filter(a=>a.cap<a.extent)
    .map(a=>a.parameter+(a.sign>0?' +':' −')+Number(a.cap.toFixed(5)));
+ const selection=calibration.selection;
  const notes=[labels[state]];
- if(comparison)notes.push(changes.join(' / ')||'原幅保留','本轨告警 '+comparison.before+' → '+comparison.after+' 帧');
+ if(selection==='restored'){
+   notes.push('换向平滑 · 局部网格');
+   add(panel,'span','顶点二阶差分峰值　Lab33 '+limited.vertices.acceleration.toFixed(2)+
+     ' → Lab34 '+candidate.vertices.acceleration.toFixed(2)+' px/帧²');
+ }else if(selection!=='none'){
+   const why={limited:'无适用约束',unsafe:'局部网格超限',rougher:'换向峰值增大','less-motion':'幅度降低'};
+   notes.push(why[selection]+'，沿用 Lab33');
+ }
+ if(comparison)notes.push(changes.length?'保护区 '+changes.join(' / '):'原幅保留','本轨告警 '+comparison.before+' → '+comparison.after+' 帧');
  $('result').textContent=notes.join('　·　');
  $('result').className=state==='sampled-clean'?'':'warn';
- $('mode').textContent=(calibration.research?'实验':'已检')+' · '+(active?'候选':'原始');
+ $('mode').textContent=(calibration.research?'实验':'已检')+' · '+(active?(isLocal()?'Lab34 候选':'Lab33 候选'):'原始');
  summary();lock(false);render(index??raw.rows.find(r=>r.findings.length)?.index??0);
 }
 async function fit(){
@@ -159,13 +189,13 @@ async function fit(){
    calibration=await review(items[$('model').selectedIndex],$('research').checked,inspect,async message=>{
      $('status').textContent=message;
      await new Promise(resolve=>setTimeout(resolve,0));
-   });
+   },prepare);
    selectTrack();
    return calibration;
  }catch(error){fail(error);if(test)throw error}
 }
 $('track').onchange=()=>selectTrack();
-$('apply').onchange=()=>selectTrack(frame);
+$('version').onchange=$('apply').onchange=()=>selectTrack(frame);
 $('fit').onclick=fit;
 async function scan(inject){
  if(locked)return;
@@ -201,7 +231,7 @@ async function load(){
  if(locked)return;
  pause();reset();lock(true);
  try{
-   renderer?.dispose();
+   renderer?.dispose();localRenderer?.dispose();localRenderer=null;localPose=null;
    ({model,profile}=items[$('model').selectedIndex]);
    const research=$('research').checked;
    $('mode').textContent=research?'实验范围':'已检范围';
@@ -248,8 +278,11 @@ document.addEventListener('keydown',e=>{
  }
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
-window.addEventListener('pagehide',e=>{if(!e.persisted)renderer?.dispose()});
+window.addEventListener('pagehide',e=>{if(!e.persisted){renderer?.dispose();localRenderer?.dispose()}});
 await load();
 if(test)window.probe={fit,scan,render,select:async(i,research)=>{
  $('model').selectedIndex=i;$('research').checked=research;await load();
-},dispose:()=>{renderer.dispose();return renderer.ownership()}};
+},dispose:()=>{
+ renderer.dispose();localRenderer?.dispose();
+ return {...renderer.ownership(),...Object.fromEntries(Object.entries(localRenderer?.ownership()??{}).map(([k,v])=>['local-'+k,v]))};
+}};

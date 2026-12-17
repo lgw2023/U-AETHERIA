@@ -63,10 +63,19 @@ async function check(page,file,out){
      assert.equal(+await page.inputValue('#seek'),first);
      assert.match(await page.innerText('#mode'),/候选/);
      if(name==='mixed')await page.screenshot({path:path.join(out,key+'.png'),fullPage:true});
+     if(data.selection==='restored'){
+       assert(await page.isVisible('#local'));
+       await page.selectOption('#version','legacy');
+       assert.equal(+await page.inputValue('#seek'),first);
+       assert(await page.isVisible('#actor'));
+       assert.match(await page.innerText('#mode'),/Lab33/);
+       await page.selectOption('#version','current');
+       assert.match(await page.innerText('#mode'),/Lab34/);
+     }else assert(await page.isDisabled('#version'));
      await page.uncheck('#apply');
      assert.equal(+await page.inputValue('#seek'),first);
    }
-   results.push({key,model:data.model,research,status:data.status,axes:data.fit.axes,tracks});
+   results.push({key,model:data.model,research,status:data.status,selection:data.selection,axes:data.fit.axes,tracks});
    console.log(key,data.model,data.status);
  }
  assert.deepEqual(errors,[]);

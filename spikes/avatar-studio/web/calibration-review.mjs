@@ -1,5 +1,6 @@
 import {calibrate,mapTrack,boundaryTrack} from './motion-calibration.mjs';
 import {mixedTrack,rate} from './mixed-track.mjs';
+import {tiltPlan,recoverTrack,vertexMotion,acceptTilt} from './tilt-recovery.mjs';
 import {MotionSafety} from './motion-safety.mjs';
 
 function compare(raw,candidate,axes){
@@ -12,7 +13,7 @@ function compare(raw,candidate,axes){
  return {motion,before:flagged(raw),after:flagged(candidate)};
 }
 
-export async function review(item,research,inspect,progress){
+export async function review(item,research,inspect,progress,prepare){
  const {model,profile,inputHash}=item;
  const availability=Object.fromEntries(['head','gaze','breath'].map(key=>{
    const binding=model.bindings[key];
@@ -28,10 +29,13 @@ export async function review(item,research,inspect,progress){
  const parameters=new Set(fit.axes.map(a=>a.parameter));
  const labels={mixed:'混合动作',alternate:'连续改向',boundary:'组合边界'};
  const tracks={},available=fit.state==='sampled';
+ const plan=available?tiltPlan(model,profile,fit.axes):null;
+ if(plan)await prepare(plan);
  const sources={mixed:mixedTrack(model.bindings,research),
    alternate:mixedTrack(model.bindings,research,true),boundary:boundaryTrack(model.bindings,research)};
  for(const [name,source] of Object.entries(sources)){
-   async function measure(track,label){
+   async function measure(track,label,local=false){
+     const motion=vertexMotion();
      const check=new MotionSafety(model,profile);
      const rows=[];
      let step=0,acceleration=0;
@@ -39,7 +43,7 @@ export async function review(item,research,inspect,progress){
      for(const row of track){
        const {index,values}=row;
        if(index%24===0)await progress(labels[name]+'　'+label+'　'+(index+1)+' / '+track.length);
-       const result=inspect(check,row);
+       const result=inspect(check,row,undefined,{local,observe:motion.observe});
        for(const parameter of parameters){
          const v=values[parameter]??0,d=v-(last[parameter]??0);
          step=Math.max(step,Math.abs(d));
@@ -48,13 +52,23 @@ export async function review(item,research,inspect,progress){
        }
        rows.push({...row,...result});
      }
-     return {rows,first:check.first,peak:check.peak,byPart:[...check.byPart.values()],step,acceleration};
+     return {rows,vertices:motion.peaks,first:check.first,peak:check.peak,byPart:[...check.byPart.values()],step,acceleration};
    }
    const raw=await measure(source,'原始');
-   const candidate=available?await measure(mapTrack(source,fit.axes),'候选'):null;
-   tracks[name]={raw,candidate,comparison:candidate?compare(raw,candidate,fit.axes):null};
+   const limited=available?await measure(mapTrack(source,fit.axes),'Lab33'):null;
+   const restored=plan?await measure(recoverTrack(source,fit.axes,plan,rate),'局部网格',true):null;
+   tracks[name]={raw,limited,restored};
+ }
+ const selection=plan?acceptTilt(tracks,plan.parameter):available?'limited':'none';
+ for(const t of Object.values(tracks)){
+   const {limited,restored,raw}=t;
+   delete t.restored;
+   if(plan&&selection!=='restored')t.rejected=restored;
+   t.candidate=selection==='restored'?restored:limited;
+   t.comparison=available?compare(raw,t.candidate,fit.axes):null;
+   t.baseline=available?compare(raw,limited,fit.axes):null;
  }
  const residual=available&&Object.values(tracks).some(t=>t.comparison.after);
- return {version:1,model:model.id,recipeHash:model.recipeHash,manifest:model.manifest,inputHash,
+ return {version:2,plan,selection,model:model.id,recipeHash:model.recipeHash,manifest:model.manifest,inputHash,
    profile,research,rate,availability,fit,tracks,status:available?(residual?'findings':'sampled-clean'):fit.state};
 }
