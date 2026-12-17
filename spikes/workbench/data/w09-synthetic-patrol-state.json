@@ -1,0 +1,4829 @@
+{
+  "format": "u-aetheria-w09-patrol-state",
+  "formatVersion": "1.0",
+  "generatedAt": "2026-12-19T11:05:02.000Z",
+  "rules": {
+    "rulesVersion": "w09-rules/1",
+    "baselineRuns": 3,
+    "minBaselineSamples": 3,
+    "slowdownPct": 30,
+    "slowdownAbsMs": 0.5,
+    "confirmSamples": 2,
+    "maxRetests": 2,
+    "maxRuns": 24,
+    "maxAlerts": 160,
+    "maxEvents": 480,
+    "timezone": "UTC"
+  },
+  "sourceMode": "synthetic",
+  "synthetic": true,
+  "timezone": "UTC",
+  "baseline": {
+    "status": "fixed",
+    "runKeys": [
+      "256df16dc299ef7de92f0cc55a427d0e4de7fc529ca133a3871c6a2c09e7c96d",
+      "e24a4435b82c14fa2fd350cf64c46d1d691c53cc3de05bd55e71592699ff2877",
+      "78c6dde8e37804fd1ad46d8d04e0185974cadc899a1358eeee42a343bde32bbe"
+    ],
+    "referenceRunKey": "256df16dc299ef7de92f0cc55a427d0e4de7fc529ca133a3871c6a2c09e7c96d",
+    "startedAt": "2026-12-18T08:00:02.000Z",
+    "fixedAt": "2026-12-18T10:00:02.000Z",
+    "version": {
+      "source": "synthetic-demo",
+      "gitAvailable": false,
+      "gitCommit": null,
+      "gitDirty": null,
+      "capturedAt": null
+    }
+  },
+  "runs": [
+    {
+      "roundKey": "256df16dc299ef7de92f0cc55a427d0e4de7fc529ca133a3871c6a2c09e7c96d",
+      "kind": "initial",
+      "parentRoundKey": null,
+      "generatedAt": "2026-12-18T08:00:02.000Z",
+      "day": "2026-12-18",
+      "sourceHash": "c76f8b00020944db1d381ccd857065457dcd114bd0a4a4d136f85a191eb0e3c3",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "baseline-collecting",
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "e24a4435b82c14fa2fd350cf64c46d1d691c53cc3de05bd55e71592699ff2877",
+      "kind": "initial",
+      "parentRoundKey": null,
+      "generatedAt": "2026-12-18T09:00:02.000Z",
+      "day": "2026-12-18",
+      "sourceHash": "340a23f6efc469751f6b589fdd3690ae091e3107e04dd5494bd6b843ca73acf8",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "baseline-collecting",
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "78c6dde8e37804fd1ad46d8d04e0185974cadc899a1358eeee42a343bde32bbe",
+      "kind": "initial",
+      "parentRoundKey": null,
+      "generatedAt": "2026-12-18T10:00:02.000Z",
+      "day": "2026-12-18",
+      "sourceHash": "b4836353e21bfe412fd84527e13dfd0148e27093b12a687444ca9ea459906ce6",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "kind": "initial",
+      "parentRoundKey": null,
+      "generatedAt": "2026-12-18T11:00:02.000Z",
+      "day": "2026-12-18",
+      "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+      "kind": "retest",
+      "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "generatedAt": "2026-12-18T11:05:02.000Z",
+      "day": "2026-12-18",
+      "sourceHash": "c8c02819e2cdd2297a5527e5044ca3018d8ee65853052473043441e75d2dcda9",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+      "kind": "initial",
+      "parentRoundKey": null,
+      "generatedAt": "2026-12-19T09:00:02.000Z",
+      "day": "2026-12-19",
+      "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+      "kind": "initial",
+      "parentRoundKey": null,
+      "generatedAt": "2026-12-19T10:00:02.000Z",
+      "day": "2026-12-19",
+      "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "kind": "initial",
+      "parentRoundKey": null,
+      "generatedAt": "2026-12-19T11:00:02.000Z",
+      "day": "2026-12-19",
+      "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "insufficient-baseline",
+        "line-incompatible",
+        "synthetic-demo"
+      ]
+    },
+    {
+      "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+      "kind": "retest",
+      "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "generatedAt": "2026-12-19T11:05:02.000Z",
+      "day": "2026-12-19",
+      "sourceHash": "0fcb8b2b621a4863335b6392cd7e8a0656a4a77d64839bafdf5119efb8fb953f",
+      "version": {
+        "source": "synthetic-demo",
+        "gitAvailable": false,
+        "gitCommit": null,
+        "gitDirty": null,
+        "capturedAt": null
+      },
+      "executed": false,
+      "synthetic": true,
+      "collectionQuality": {
+        "status": "simulated",
+        "passed": true,
+        "issues": []
+      },
+      "knownGaps": [
+        "D",
+        "T",
+        "V",
+        "W"
+      ],
+      "gaps": [
+        "synthetic-demo"
+      ]
+    }
+  ],
+  "archive": {
+    "format": "u-aetheria-w08-quality-archive",
+    "formatVersion": "1.0",
+    "generatedAt": "2026-12-19T11:05:02.000Z",
+    "rules": {
+      "rulesVersion": "w08-rules/2",
+      "slowdownPct": 30,
+      "slowdownAbsMs": 0.5,
+      "persistentSlowdownTransitions": 2,
+      "minComparisonRounds": 2
+    },
+    "rounds": [
+      {
+        "roundKey": "256df16dc299ef7de92f0cc55a427d0e4de7fc529ca133a3871c6a2c09e7c96d",
+        "generatedAt": "2026-12-18T08:00:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "c76f8b00020944db1d381ccd857065457dcd114bd0a4a4d136f85a191eb0e3c3",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T08:00:00.000Z",
+            "endedAt": "2026-12-18T08:00:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 6,
+              "passed": 6,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 6,
+                "memoryPeakMB": 24,
+                "cpuTimeMs": 26
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 60,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 30,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 40,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "passed",
+                "durationMs": 10,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 20,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T08:00:00.000Z",
+            "endedAt": "2026-12-18T08:00:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 6,
+                "memoryPeakMB": 24,
+                "cpuTimeMs": 26
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T08:00:00.000Z",
+            "endedAt": "2026-12-18T08:00:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 6,
+                "memoryPeakMB": 24,
+                "cpuTimeMs": 26
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "ebbf522b34fb3923e8e3e2cca32b0249eef9456ba171c012ea496a1c8a5ffa32",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T08:00:00.000Z",
+            "endedAt": "2026-12-18T08:00:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 6,
+                "memoryPeakMB": 24,
+                "cpuTimeMs": 26
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "e24a4435b82c14fa2fd350cf64c46d1d691c53cc3de05bd55e71592699ff2877",
+        "generatedAt": "2026-12-18T09:00:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "340a23f6efc469751f6b589fdd3690ae091e3107e04dd5494bd6b843ca73acf8",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T09:00:00.000Z",
+            "endedAt": "2026-12-18T09:00:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 6,
+              "passed": 6,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 7,
+                "memoryPeakMB": 25,
+                "cpuTimeMs": 27
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 60.4,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 30.6,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 40.8,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "passed",
+                "durationMs": 10.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 20.4,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T09:00:00.000Z",
+            "endedAt": "2026-12-18T09:00:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 7,
+                "memoryPeakMB": 25,
+                "cpuTimeMs": 27
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T09:00:00.000Z",
+            "endedAt": "2026-12-18T09:00:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 7,
+                "memoryPeakMB": 25,
+                "cpuTimeMs": 27
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "ebbf522b34fb3923e8e3e2cca32b0249eef9456ba171c012ea496a1c8a5ffa32",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T09:00:00.000Z",
+            "endedAt": "2026-12-18T09:00:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 7,
+                "memoryPeakMB": 25,
+                "cpuTimeMs": 27
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "78c6dde8e37804fd1ad46d8d04e0185974cadc899a1358eeee42a343bde32bbe",
+        "generatedAt": "2026-12-18T10:00:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "b4836353e21bfe412fd84527e13dfd0148e27093b12a687444ca9ea459906ce6",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T10:00:00.000Z",
+            "endedAt": "2026-12-18T10:00:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 6,
+              "passed": 6,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 26,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 49.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 59.6,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 29.4,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 39.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "passed",
+                "durationMs": 9.8,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 19.6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T10:00:00.000Z",
+            "endedAt": "2026-12-18T10:00:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 26,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T10:00:00.000Z",
+            "endedAt": "2026-12-18T10:00:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 26,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "ebbf522b34fb3923e8e3e2cca32b0249eef9456ba171c012ea496a1c8a5ffa32",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T10:00:00.000Z",
+            "endedAt": "2026-12-18T10:00:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 26,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "generatedAt": "2026-12-18T11:00:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "failed",
+            "cause": "none",
+            "exitCode": 1,
+            "startedAt": "2026-12-18T11:00:00.000Z",
+            "endedAt": "2026-12-18T11:00:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 6,
+              "passed": 4,
+              "failed": 2,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 28,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 60.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 95,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "failed",
+                "durationMs": 13,
+                "failureRef": "失败-3ED1F670",
+                "logRef": "日志-3084AB0B"
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "failed",
+                "durationMs": 12,
+                "failureRef": "失败-98C481A0",
+                "logRef": "日志-A971AE5A"
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 60,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T11:00:00.000Z",
+            "endedAt": "2026-12-18T11:00:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 28,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T11:00:00.000Z",
+            "endedAt": "2026-12-18T11:00:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 28,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "ebbf522b34fb3923e8e3e2cca32b0249eef9456ba171c012ea496a1c8a5ffa32",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T11:00:00.000Z",
+            "endedAt": "2026-12-18T11:00:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 28,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+        "generatedAt": "2026-12-18T11:05:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "c8c02819e2cdd2297a5527e5044ca3018d8ee65853052473043441e75d2dcda9",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T11:05:00.000Z",
+            "endedAt": "2026-12-18T11:05:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 6,
+              "passed": 6,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 27,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50.1,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 60.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 96,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 40.1,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "passed",
+                "durationMs": 10.1,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 20.2,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T11:05:00.000Z",
+            "endedAt": "2026-12-18T11:05:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 27,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T11:05:00.000Z",
+            "endedAt": "2026-12-18T11:05:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 27,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "ebbf522b34fb3923e8e3e2cca32b0249eef9456ba171c012ea496a1c8a5ffa32",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-18T11:05:00.000Z",
+            "endedAt": "2026-12-18T11:05:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 27,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+        "generatedAt": "2026-12-19T09:00:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "failed",
+            "cause": "none",
+            "exitCode": 1,
+            "startedAt": "2026-12-19T09:00:00.000Z",
+            "endedAt": "2026-12-19T09:00:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 6,
+              "passed": 5,
+              "failed": 1,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 29,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50.4,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 60.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 94,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 40.3,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "failed",
+                "durationMs": 13,
+                "failureRef": "失败-98C481A0",
+                "logRef": "日志-A971AE5A"
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 20.5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T09:00:00.000Z",
+            "endedAt": "2026-12-19T09:00:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 29,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T09:00:00.000Z",
+            "endedAt": "2026-12-19T09:00:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 29,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "ebbf522b34fb3923e8e3e2cca32b0249eef9456ba171c012ea496a1c8a5ffa32",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T09:00:00.000Z",
+            "endedAt": "2026-12-19T09:00:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 29,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+        "generatedAt": "2026-12-19T10:00:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T10:00:00.000Z",
+            "endedAt": "2026-12-19T10:00:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 6,
+              "passed": 6,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 27,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50.1,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 60.1,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 95,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 40.4,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "passed",
+                "durationMs": 10.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 20.3,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T10:00:00.000Z",
+            "endedAt": "2026-12-19T10:00:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 27,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "ebbf522b34fb3923e8e3e2cca32b0249eef9456ba171c012ea496a1c8a5ffa32",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T10:00:00.000Z",
+            "endedAt": "2026-12-19T10:00:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 8,
+                "memoryPeakMB": 27,
+                "cpuTimeMs": 28
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "generatedAt": "2026-12-19T11:00:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "failed",
+            "cause": "none",
+            "exitCode": 1,
+            "startedAt": "2026-12-19T11:00:00.000Z",
+            "endedAt": "2026-12-19T11:00:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 7,
+              "passed": 6,
+              "failed": 1,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 10,
+                "memoryPeakMB": 31,
+                "cpuTimeMs": 30
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50.3,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "757cf04c6971d1ac358f66991d64c32b58c2089d5dc558893da5c668899de591",
+                "testAlias": "检查项-A-757CF0",
+                "status": "passed",
+                "durationMs": 70,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 180,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 93,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 40.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "failed",
+                "durationMs": 12.5,
+                "failureRef": "失败-98C481A0",
+                "logRef": "日志-A971AE5A"
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 20.2,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T11:00:00.000Z",
+            "endedAt": "2026-12-19T11:00:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 10,
+                "memoryPeakMB": 31,
+                "cpuTimeMs": 30
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T11:00:00.000Z",
+            "endedAt": "2026-12-19T11:00:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 1
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 10,
+                "memoryPeakMB": 31,
+                "cpuTimeMs": 30
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "skipped",
+                "durationMs": 0,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "c8bf91ff69c893375aee48f5c0f8e9e045b16d6f3b67c10fb918139117a58d62",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T11:00:00.000Z",
+            "endedAt": "2026-12-19T11:00:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 10,
+                "memoryPeakMB": 31,
+                "cpuTimeMs": 30
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+        "generatedAt": "2026-12-19T11:05:02.000Z",
+        "sourceType": "synthetic",
+        "kind": "synthetic-protocol",
+        "sourceHash": "0fcb8b2b621a4863335b6392cd7e8a0656a4a77d64839bafdf5119efb8fb953f",
+        "lines": [
+          {
+            "line": "A",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+            "targetAlias": "目标-A-6228DD",
+            "targetIdHash": "4e886f97f6d9d03d916c928e8d3c5175bbc1c401584345390d65fc58b1310a05",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "failed",
+            "cause": "none",
+            "exitCode": 1,
+            "startedAt": "2026-12-19T11:05:00.000Z",
+            "endedAt": "2026-12-19T11:05:01.000Z",
+            "durationMs": 24,
+            "counts": {
+              "total": 7,
+              "passed": 6,
+              "failed": 1,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 30,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+                "testAlias": "检查项-A-4FA39E",
+                "status": "passed",
+                "durationMs": 50.2,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "757cf04c6971d1ac358f66991d64c32b58c2089d5dc558893da5c668899de591",
+                "testAlias": "检查项-A-757CF0",
+                "status": "passed",
+                "durationMs": 70.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+                "testAlias": "检查项-A-8F30CC",
+                "status": "passed",
+                "durationMs": 60,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+                "testAlias": "检查项-A-91D6A7",
+                "status": "passed",
+                "durationMs": 94,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+                "testAlias": "检查项-A-98BC45",
+                "status": "passed",
+                "durationMs": 40.1,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+                "testAlias": "检查项-A-C99668",
+                "status": "failed",
+                "durationMs": 12.8,
+                "failureRef": "失败-98C481A0",
+                "logRef": "日志-A971AE5A"
+              },
+              {
+                "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+                "testAlias": "检查项-A-E95F18",
+                "status": "passed",
+                "durationMs": 20.1,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "R",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+            "targetAlias": "目标-R-B7D779",
+            "targetIdHash": "3ef5b99f10a2aba5f19f1c922340baf76bda086dc3989cf9013521045a411425",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T11:05:00.000Z",
+            "endedAt": "2026-12-19T11:05:01.000Z",
+            "durationMs": 18,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 30,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+                "testAlias": "检查项-R-D13851",
+                "status": "passed",
+                "durationMs": 8,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "H",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+            "targetAlias": "目标-H-716C7C",
+            "targetIdHash": "76185d0cbf86957829f5f8a06516eb92d00ef20d7450b80e82338bd8fde19533",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "25703585b242202e3c9b13153041eb0b0381621629e4ce720e2c2e6f3f07d73b",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T11:05:00.000Z",
+            "endedAt": "2026-12-19T11:05:01.000Z",
+            "durationMs": 14,
+            "counts": {
+              "total": 2,
+              "passed": 2,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 30,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+                "testAlias": "检查项-H-1F93DC",
+                "status": "passed",
+                "durationMs": 5.5,
+                "failureRef": null,
+                "logRef": null
+              },
+              {
+                "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+                "testAlias": "检查项-H-48233A",
+                "status": "passed",
+                "durationMs": 5.1,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          },
+          {
+            "line": "iOS",
+            "sourceType": "synthetic",
+            "attribution": "synthetic-protocol",
+            "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+            "targetAlias": "目标-iOS-329A99",
+            "targetIdHash": "50511577c7921b71d9d061866ea15964c49692201ad2ea5bedfd2fc7a591e34c",
+            "profileHash": null,
+            "targetKind": "protocol-synthetic",
+            "adapterVersionClass": "1.0",
+            "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+            "targetVersionHash": "c8bf91ff69c893375aee48f5c0f8e9e045b16d6f3b67c10fb918139117a58d62",
+            "targetHash": null,
+            "status": "passed",
+            "cause": "none",
+            "exitCode": 0,
+            "startedAt": "2026-12-19T11:05:00.000Z",
+            "endedAt": "2026-12-19T11:05:01.000Z",
+            "durationMs": 16,
+            "counts": {
+              "total": 1,
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "resource": {
+              "available": true,
+              "scope": "synthetic",
+              "method": "synthetic",
+              "rssUnit": "MB",
+              "cpuBasis": "logical-cpu-capacity-share",
+              "logicalCpus": 4,
+              "summary": {
+                "cpuAvgPct": 9,
+                "memoryPeakMB": 30,
+                "cpuTimeMs": 29
+              },
+              "reasonCode": null
+            },
+            "gaps": [
+              "scope-limited",
+              "synthetic-protocol"
+            ],
+            "tests": [
+              {
+                "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+                "testAlias": "检查项-iOS-2EB392",
+                "status": "passed",
+                "durationMs": 6,
+                "failureRef": null,
+                "logRef": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "projectSummary": null,
+    "targetCommit": null
+  },
+  "alerts": [
+    {
+      "alertId": "告警-A-45937F00",
+      "identityKey": "45937f00d79b25f6c0037f17ed54606f03d6e4babbcec15fe63742172c0bd214",
+      "type": "slowdown",
+      "line": "A",
+      "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+      "targetAlias": "目标-A-6228DD",
+      "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+      "testAlias": "检查项-A-E95F18",
+      "status": "recovered",
+      "firstSeenAt": "2026-12-18T11:00:02.000Z",
+      "lastSeenAt": "2026-12-18T11:00:02.000Z",
+      "firstSeenDay": "2026-12-18",
+      "lastSeenDay": "2026-12-18",
+      "occurrences": 1,
+      "confirmationCount": 1,
+      "confirmed": false,
+      "transientNoise": true,
+      "requiresFollowUp": false,
+      "recoveredAt": "2026-12-19T09:00:02.000Z",
+      "recoveredDay": "2026-12-19",
+      "recoveredRunKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+      "recurrenceCount": 0,
+      "classification": "slowdown",
+      "currentState": "passed",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "slowdown",
+        "state": "passed",
+        "reasonCodes": [
+          "slowdown-threshold",
+          "relative-absolute"
+        ],
+        "durationMs": 60,
+        "baselineMedianMs": 20,
+        "baselineSamples": 3,
+        "thresholdPct": 30,
+        "thresholdAbsMs": 0.5
+      },
+      "retests": [
+        {
+          "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+          "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "at": "2026-12-18T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "not-reproduced",
+          "state": "passed",
+          "durationMs": 20.2,
+          "baselineMedianMs": 20,
+          "reasonCodes": [
+            "retest-normal-not-erasing-initial"
+          ]
+        }
+      ],
+      "retestSummary": {
+        "total": 1,
+        "stillAnomalous": 0,
+        "notReproduced": 1,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "role": "initial",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-E95F18",
+          "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        },
+        {
+          "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+          "day": "2026-12-19",
+          "role": "recovered",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-E95F18",
+          "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        }
+      ],
+      "updatedAt": "2026-12-19T09:00:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    },
+    {
+      "alertId": "告警-A-9EB1EAA8",
+      "identityKey": "9eb1eaa8ba08fba5dea664abd364ab8cad906d37386943954ee7ffa42242e8a5",
+      "type": "slowdown",
+      "line": "A",
+      "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+      "targetAlias": "目标-A-6228DD",
+      "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+      "testAlias": "检查项-A-91D6A7",
+      "status": "persistent",
+      "firstSeenAt": "2026-12-18T11:00:02.000Z",
+      "lastSeenAt": "2026-12-19T11:00:02.000Z",
+      "firstSeenDay": "2026-12-18",
+      "lastSeenDay": "2026-12-19",
+      "occurrences": 4,
+      "confirmationCount": 6,
+      "confirmed": true,
+      "transientNoise": false,
+      "requiresFollowUp": true,
+      "recoveredAt": null,
+      "recoveredDay": null,
+      "recoveredRunKey": null,
+      "recurrenceCount": 0,
+      "classification": "slowdown",
+      "currentState": "passed",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "slowdown",
+        "state": "passed",
+        "reasonCodes": [
+          "slowdown-threshold",
+          "relative-absolute"
+        ],
+        "durationMs": 95,
+        "baselineMedianMs": 30,
+        "baselineSamples": 3,
+        "thresholdPct": 30,
+        "thresholdAbsMs": 0.5
+      },
+      "retests": [
+        {
+          "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+          "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "at": "2026-12-18T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "still-anomalous",
+          "state": "passed",
+          "durationMs": 96,
+          "baselineMedianMs": 30,
+          "reasonCodes": [
+            "retest-still-slow",
+            "relative-absolute"
+          ]
+        },
+        {
+          "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+          "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "at": "2026-12-19T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "still-anomalous",
+          "state": "passed",
+          "durationMs": 94,
+          "baselineMedianMs": 30,
+          "reasonCodes": [
+            "retest-still-slow",
+            "relative-absolute"
+          ]
+        }
+      ],
+      "retestSummary": {
+        "total": 2,
+        "stillAnomalous": 2,
+        "notReproduced": 0,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "role": "initial",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-91D6A7",
+          "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        },
+        {
+          "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+          "day": "2026-12-19",
+          "role": "observed",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-91D6A7",
+          "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        },
+        {
+          "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+          "day": "2026-12-19",
+          "role": "observed",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-91D6A7",
+          "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        },
+        {
+          "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "role": "observed",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-91D6A7",
+          "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        }
+      ],
+      "updatedAt": "2026-12-19T11:05:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    },
+    {
+      "alertId": "告警-A-BD985F20",
+      "identityKey": "bd985f204456e512d5d8ec1bba58cb4ba77e8b8a11ae4f3206d526a335254554",
+      "type": "failure",
+      "line": "A",
+      "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+      "targetAlias": "目标-A-6228DD",
+      "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+      "testAlias": "检查项-A-C99668",
+      "status": "recurrence",
+      "firstSeenAt": "2026-12-18T11:00:02.000Z",
+      "lastSeenAt": "2026-12-19T11:00:02.000Z",
+      "firstSeenDay": "2026-12-18",
+      "lastSeenDay": "2026-12-19",
+      "occurrences": 3,
+      "confirmationCount": 3,
+      "confirmed": true,
+      "transientNoise": false,
+      "requiresFollowUp": true,
+      "recoveredAt": null,
+      "recoveredDay": null,
+      "recoveredRunKey": null,
+      "recurrenceCount": 1,
+      "classification": "recurrence",
+      "currentState": "failed",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "new_failure",
+        "state": "failed",
+        "reasonCodes": [
+          "new-failure",
+          "prior-pass"
+        ],
+        "durationMs": 12,
+        "baselineMedianMs": null,
+        "baselineSamples": null,
+        "thresholdPct": null,
+        "thresholdAbsMs": null
+      },
+      "retests": [
+        {
+          "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+          "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "at": "2026-12-18T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "not-reproduced",
+          "state": "passed",
+          "durationMs": 10.1,
+          "baselineMedianMs": null,
+          "reasonCodes": [
+            "retest-passed-not-erasing-initial"
+          ]
+        },
+        {
+          "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+          "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "at": "2026-12-19T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "still-anomalous",
+          "state": "failed",
+          "durationMs": 12.8,
+          "baselineMedianMs": null,
+          "reasonCodes": [
+            "retest-failed"
+          ]
+        }
+      ],
+      "retestSummary": {
+        "total": 2,
+        "stillAnomalous": 1,
+        "notReproduced": 1,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "role": "initial",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-C99668",
+          "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+          "state": "failed",
+          "failureRef": "失败-98C481A0",
+          "logRef": "日志-A971AE5A"
+        },
+        {
+          "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+          "day": "2026-12-19",
+          "role": "observed",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-C99668",
+          "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+          "state": "failed",
+          "failureRef": "失败-98C481A0",
+          "logRef": "日志-A971AE5A"
+        },
+        {
+          "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+          "day": "2026-12-19",
+          "role": "recovered",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-C99668",
+          "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        },
+        {
+          "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "role": "observed",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-C99668",
+          "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+          "state": "failed",
+          "failureRef": "失败-98C481A0",
+          "logRef": "日志-A971AE5A"
+        }
+      ],
+      "updatedAt": "2026-12-19T11:05:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    },
+    {
+      "alertId": "告警-A-C4ECC81F",
+      "identityKey": "c4ecc81f055f0f3ad708d612566bd93c1e79164abeb32590a75339803a861d2e",
+      "type": "failure",
+      "line": "A",
+      "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+      "targetAlias": "目标-A-6228DD",
+      "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+      "testAlias": "检查项-A-98BC45",
+      "status": "recovered",
+      "firstSeenAt": "2026-12-18T11:00:02.000Z",
+      "lastSeenAt": "2026-12-18T11:00:02.000Z",
+      "firstSeenDay": "2026-12-18",
+      "lastSeenDay": "2026-12-18",
+      "occurrences": 1,
+      "confirmationCount": 1,
+      "confirmed": false,
+      "transientNoise": false,
+      "requiresFollowUp": false,
+      "recoveredAt": "2026-12-19T09:00:02.000Z",
+      "recoveredDay": "2026-12-19",
+      "recoveredRunKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+      "recurrenceCount": 0,
+      "classification": "new_failure",
+      "currentState": "passed",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "new_failure",
+        "state": "failed",
+        "reasonCodes": [
+          "new-failure",
+          "prior-pass"
+        ],
+        "durationMs": 13,
+        "baselineMedianMs": null,
+        "baselineSamples": null,
+        "thresholdPct": null,
+        "thresholdAbsMs": null
+      },
+      "retests": [
+        {
+          "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+          "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "at": "2026-12-18T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "not-reproduced",
+          "state": "passed",
+          "durationMs": 40.1,
+          "baselineMedianMs": null,
+          "reasonCodes": [
+            "retest-passed-not-erasing-initial"
+          ]
+        }
+      ],
+      "retestSummary": {
+        "total": 1,
+        "stillAnomalous": 0,
+        "notReproduced": 1,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+          "day": "2026-12-18",
+          "role": "initial",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-98BC45",
+          "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+          "state": "failed",
+          "failureRef": "失败-3ED1F670",
+          "logRef": "日志-3084AB0B"
+        },
+        {
+          "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+          "day": "2026-12-19",
+          "role": "recovered",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-98BC45",
+          "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        }
+      ],
+      "updatedAt": "2026-12-19T09:00:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    },
+    {
+      "alertId": "告警-A-C7601E62",
+      "identityKey": "c7601e62330ada26e5250254aa6d34a8be91f0cad25c4c3632d17aae7f64c0dd",
+      "type": "slowdown",
+      "line": "A",
+      "targetKey": "6228dd3c002489272770ddc0e66c0662e4e8ee50ae4d7352278bad7208c189ec",
+      "targetAlias": "目标-A-6228DD",
+      "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+      "testAlias": "检查项-A-8F30CC",
+      "status": "pending",
+      "firstSeenAt": "2026-12-19T11:00:02.000Z",
+      "lastSeenAt": "2026-12-19T11:00:02.000Z",
+      "firstSeenDay": "2026-12-19",
+      "lastSeenDay": "2026-12-19",
+      "occurrences": 1,
+      "confirmationCount": 1,
+      "confirmed": false,
+      "transientNoise": false,
+      "requiresFollowUp": true,
+      "recoveredAt": null,
+      "recoveredDay": null,
+      "recoveredRunKey": null,
+      "recurrenceCount": 0,
+      "classification": "slowdown",
+      "currentState": "passed",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "at": "2026-12-19T11:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "slowdown",
+        "state": "passed",
+        "reasonCodes": [
+          "slowdown-threshold",
+          "relative-absolute"
+        ],
+        "durationMs": 180,
+        "baselineMedianMs": 60,
+        "baselineSamples": 3,
+        "thresholdPct": 30,
+        "thresholdAbsMs": 0.5
+      },
+      "retests": [
+        {
+          "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+          "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "at": "2026-12-19T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "not-reproduced",
+          "state": "passed",
+          "durationMs": 60,
+          "baselineMedianMs": 60,
+          "reasonCodes": [
+            "retest-normal-not-erasing-initial"
+          ]
+        }
+      ],
+      "retestSummary": {
+        "total": 1,
+        "stillAnomalous": 0,
+        "notReproduced": 1,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "role": "initial",
+          "line": "A",
+          "targetAlias": "目标-A-6228DD",
+          "testAlias": "检查项-A-8F30CC",
+          "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        }
+      ],
+      "updatedAt": "2026-12-19T11:05:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    },
+    {
+      "alertId": "告警-H-0AAD3A7C",
+      "identityKey": "0aad3a7cd11ee9aa99554df46550f3a780c1807e147f8b55226fd1d7e68c3fb1",
+      "type": "coverage_missing",
+      "line": "H",
+      "targetKey": "716c7c90b677c601328753fdfd68df8d59c7ac47a3243fb3f438a526c9f92942",
+      "targetAlias": "目标-H-716C7C",
+      "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+      "testAlias": "检查项-H-48233A",
+      "status": "coverage_missing",
+      "firstSeenAt": "2026-12-19T11:00:02.000Z",
+      "lastSeenAt": "2026-12-19T11:00:02.000Z",
+      "firstSeenDay": "2026-12-19",
+      "lastSeenDay": "2026-12-19",
+      "occurrences": 1,
+      "confirmationCount": 1,
+      "confirmed": false,
+      "transientNoise": false,
+      "requiresFollowUp": true,
+      "recoveredAt": null,
+      "recoveredDay": null,
+      "recoveredRunKey": null,
+      "recurrenceCount": 0,
+      "classification": "coverage_missing",
+      "currentState": "passed",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "at": "2026-12-19T11:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "coverage_missing",
+        "state": "skipped",
+        "reasonCodes": [
+          "skipped"
+        ],
+        "durationMs": null,
+        "baselineMedianMs": null,
+        "baselineSamples": null,
+        "thresholdPct": null,
+        "thresholdAbsMs": null
+      },
+      "retests": [
+        {
+          "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+          "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "at": "2026-12-19T11:05:02.000Z",
+          "execution": "simulated-demo",
+          "executed": false,
+          "synthetic": true,
+          "outcome": "not-reproduced",
+          "state": "passed",
+          "durationMs": 5.1,
+          "baselineMedianMs": null,
+          "reasonCodes": [
+            "coverage-present-in-retest"
+          ]
+        }
+      ],
+      "retestSummary": {
+        "total": 1,
+        "stillAnomalous": 0,
+        "notReproduced": 1,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "role": "gap",
+          "line": "H",
+          "targetAlias": "目标-H-716C7C",
+          "testAlias": "检查项-H-48233A",
+          "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+          "state": "skipped",
+          "failureRef": null,
+          "logRef": null
+        }
+      ],
+      "updatedAt": "2026-12-19T11:05:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    },
+    {
+      "alertId": "告警-R-F63A55B4",
+      "identityKey": "f63a55b4bafeea4d3383377e9e7fc4d9ee019e81ee328a1374240e3574868f47",
+      "type": "coverage_missing",
+      "line": "R",
+      "targetKey": "b7d779a7a9d1aaf288ecf8a53a4be3509ca33a01718a4f49dde9b91c522d672e",
+      "targetAlias": "目标-R-B7D779",
+      "testKey": null,
+      "testAlias": null,
+      "status": "recovered",
+      "firstSeenAt": "2026-12-19T10:00:02.000Z",
+      "lastSeenAt": "2026-12-19T10:00:02.000Z",
+      "firstSeenDay": "2026-12-19",
+      "lastSeenDay": "2026-12-19",
+      "occurrences": 1,
+      "confirmationCount": 1,
+      "confirmed": false,
+      "transientNoise": false,
+      "requiresFollowUp": false,
+      "recoveredAt": "2026-12-19T11:00:02.000Z",
+      "recoveredDay": "2026-12-19",
+      "recoveredRunKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "recurrenceCount": 0,
+      "classification": "coverage_missing",
+      "currentState": "passed",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+        "day": "2026-12-19",
+        "at": "2026-12-19T10:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "coverage_missing",
+        "state": "missing-line",
+        "reasonCodes": [
+          "missing-line"
+        ],
+        "durationMs": null,
+        "baselineMedianMs": null,
+        "baselineSamples": null,
+        "thresholdPct": null,
+        "thresholdAbsMs": null
+      },
+      "retests": [],
+      "retestSummary": {
+        "total": 0,
+        "stillAnomalous": 0,
+        "notReproduced": 0,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+          "day": "2026-12-19",
+          "role": "gap",
+          "line": "R",
+          "targetAlias": "目标-R-B7D779",
+          "testAlias": null,
+          "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+          "state": "missing-line",
+          "failureRef": null,
+          "logRef": null
+        },
+        {
+          "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "role": "recovered",
+          "line": "R",
+          "targetAlias": "目标-R-B7D779",
+          "testAlias": null,
+          "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+          "state": "passed",
+          "failureRef": null,
+          "logRef": null
+        }
+      ],
+      "updatedAt": "2026-12-19T11:00:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    },
+    {
+      "alertId": "告警-iOS-841C0468",
+      "identityKey": "841c04682c586916d72f7a5a2c5d5c0db06e22c4e96a9df8cbcdab8017c09396",
+      "type": "compatibility",
+      "line": "iOS",
+      "targetKey": "329a99d87357d3a00d087617ba663108514753638f7f59f9dd50ac68cd9c91da",
+      "targetAlias": "目标-iOS-329A99",
+      "testKey": null,
+      "testAlias": null,
+      "status": "pending",
+      "firstSeenAt": "2026-12-19T11:00:02.000Z",
+      "lastSeenAt": "2026-12-19T11:00:02.000Z",
+      "firstSeenDay": "2026-12-19",
+      "lastSeenDay": "2026-12-19",
+      "occurrences": 1,
+      "confirmationCount": 1,
+      "confirmed": false,
+      "transientNoise": false,
+      "requiresFollowUp": true,
+      "recoveredAt": null,
+      "recoveredDay": null,
+      "recoveredRunKey": null,
+      "recurrenceCount": 0,
+      "classification": "compatibility",
+      "currentState": "incompatible",
+      "blockedByGap": false,
+      "lastGapReason": null,
+      "initialJudgement": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "at": "2026-12-19T11:00:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "category": "compatibility",
+        "state": "incompatible",
+        "reasonCodes": [
+          "target-version-changed"
+        ],
+        "durationMs": null,
+        "baselineMedianMs": null,
+        "baselineSamples": null,
+        "thresholdPct": null,
+        "thresholdAbsMs": null
+      },
+      "retests": [],
+      "retestSummary": {
+        "total": 0,
+        "stillAnomalous": 0,
+        "notReproduced": 0,
+        "inconclusive": 0,
+        "incompatible": 0
+      },
+      "evidenceRefs": [
+        {
+          "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+          "day": "2026-12-19",
+          "role": "compatibility",
+          "line": "iOS",
+          "targetAlias": "目标-iOS-329A99",
+          "testAlias": null,
+          "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+          "state": "incompatible",
+          "failureRef": null,
+          "logRef": null
+        }
+      ],
+      "updatedAt": "2026-12-19T11:00:02.000Z",
+      "updatedDay": "2026-12-19",
+      "demo": true,
+      "excludedFromReal": true
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "eventKey": "8853b265d02fa40f89bf126a7072b39d55a901494d00dc453fd678713543ba20",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:00:02.000Z",
+      "alertId": "告警-A-9EB1EAA8",
+      "type": "slowdown",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "pending",
+      "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:00:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "role": "initial",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-91D6A7",
+        "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 2,
+      "eventKey": "4d1b8be7a505d7c016ec9f1bdb954006b21a9600b8ea8f0a60e3b5a3f2bcd320",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:00:02.000Z",
+      "alertId": "告警-A-C4ECC81F",
+      "type": "failure",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "pending",
+      "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "new_failure",
+        "currentState": "failed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:00:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "role": "initial",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-98BC45",
+        "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+        "state": "failed",
+        "failureRef": "失败-3ED1F670",
+        "logRef": "日志-3084AB0B"
+      },
+      "retest": null
+    },
+    {
+      "seq": 3,
+      "eventKey": "fe5367dceef3f0bad7b2454f781143b19bccb981b5ebbf2bab881678c4719c27",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:00:02.000Z",
+      "alertId": "告警-A-BD985F20",
+      "type": "failure",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "pending",
+      "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "new_failure",
+        "currentState": "failed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:00:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "role": "initial",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-C99668",
+        "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+        "state": "failed",
+        "failureRef": "失败-98C481A0",
+        "logRef": "日志-A971AE5A"
+      },
+      "retest": null
+    },
+    {
+      "seq": 4,
+      "eventKey": "8bf76f9a511ec50f67ec2bcbbda1f430fd39581424e9832be6ec0a824e53cf57",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:00:02.000Z",
+      "alertId": "告警-A-45937F00",
+      "type": "slowdown",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "pending",
+      "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:00:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": {
+        "roundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "role": "initial",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-E95F18",
+        "sourceHash": "985a666ab3d68ad717c4bfd926a4c5b8a0c50e74ab194dd58095a39e3f39ac48",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 5,
+      "eventKey": "a7d64f80d0e41ac4f1e295e6ad18165a470dde5f0b248ce9db7b4a2e6e891fd9",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:05:02.000Z",
+      "alertId": "告警-A-45937F00",
+      "type": "slowdown",
+      "transition": "retest",
+      "fromStatus": "pending",
+      "toStatus": "pending",
+      "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+      "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "outcome": "not-reproduced",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:05:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+        "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "not-reproduced",
+        "state": "passed",
+        "durationMs": 20.2,
+        "baselineMedianMs": 20,
+        "reasonCodes": [
+          "retest-normal-not-erasing-initial"
+        ]
+      }
+    },
+    {
+      "seq": 6,
+      "eventKey": "cfef9fd5140726cb3e293accc974974616b57713a81ab1959dc100e84fd83942",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:05:02.000Z",
+      "alertId": "告警-A-9EB1EAA8",
+      "type": "slowdown",
+      "transition": "retest",
+      "fromStatus": "pending",
+      "toStatus": "persistent",
+      "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+      "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "outcome": "still-anomalous",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "persistent",
+        "occurrences": 1,
+        "confirmationCount": 2,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:05:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+        "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "still-anomalous",
+        "state": "passed",
+        "durationMs": 96,
+        "baselineMedianMs": 30,
+        "reasonCodes": [
+          "retest-still-slow",
+          "relative-absolute"
+        ]
+      }
+    },
+    {
+      "seq": 7,
+      "eventKey": "fb1e34b1bc446035dfff61780382659480d0dbdbca2fe9cf6c637b8bf87c455e",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:05:02.000Z",
+      "alertId": "告警-A-BD985F20",
+      "type": "failure",
+      "transition": "retest",
+      "fromStatus": "pending",
+      "toStatus": "pending",
+      "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+      "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "outcome": "not-reproduced",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "new_failure",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:05:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+        "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "not-reproduced",
+        "state": "passed",
+        "durationMs": 10.1,
+        "baselineMedianMs": null,
+        "reasonCodes": [
+          "retest-passed-not-erasing-initial"
+        ]
+      }
+    },
+    {
+      "seq": 8,
+      "eventKey": "72c85127696506eda9ba3083a3a533eb05ca2159efc5af740d680dfc60f4c002",
+      "day": "2026-12-18",
+      "at": "2026-12-18T11:05:02.000Z",
+      "alertId": "告警-A-C4ECC81F",
+      "type": "failure",
+      "transition": "retest",
+      "fromStatus": "pending",
+      "toStatus": "pending",
+      "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+      "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+      "outcome": "not-reproduced",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "new_failure",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-18T11:05:02.000Z",
+        "updatedDay": "2026-12-18"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "4f3a396597e986fe510477f7b51cb9a01731167d2ffe6929b1c242f928f83a19",
+        "parentRoundKey": "77b30ea7304e518f7e4c40b24c24d59556fed841ba1cfc849f31a53f18f74b96",
+        "day": "2026-12-18",
+        "at": "2026-12-18T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "not-reproduced",
+        "state": "passed",
+        "durationMs": 40.1,
+        "baselineMedianMs": null,
+        "reasonCodes": [
+          "retest-passed-not-erasing-initial"
+        ]
+      }
+    },
+    {
+      "seq": 9,
+      "eventKey": "56eadb9c360f360fc9ab432df36f9f11842e14badbef53ada3a935726c0c3aa3",
+      "day": "2026-12-19",
+      "at": "2026-12-19T09:00:02.000Z",
+      "alertId": "告警-A-9EB1EAA8",
+      "type": "slowdown",
+      "transition": "observed",
+      "fromStatus": "persistent",
+      "toStatus": "persistent",
+      "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "persistent",
+        "occurrences": 2,
+        "confirmationCount": 3,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T09:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T09:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+        "day": "2026-12-19",
+        "role": "observed",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-91D6A7",
+        "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 10,
+      "eventKey": "176f80b88031d13e6e3e9ba832a875fecde3b0640cc6d6503d029d2b57ef65b9",
+      "day": "2026-12-19",
+      "at": "2026-12-19T09:00:02.000Z",
+      "alertId": "告警-A-C4ECC81F",
+      "type": "failure",
+      "transition": "recovered",
+      "fromStatus": "pending",
+      "toStatus": "recovered",
+      "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "recovered",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": false,
+        "recoveredAt": "2026-12-19T09:00:02.000Z",
+        "recoveredDay": "2026-12-19",
+        "recoveredRunKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+        "recurrenceCount": 0,
+        "classification": "new_failure",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-19T09:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+        "day": "2026-12-19",
+        "role": "recovered",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-98BC45",
+        "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 11,
+      "eventKey": "a5f3395f6587c41277f72f4f4c07f80d6b943b06878b63135cc593fc2339a14f",
+      "day": "2026-12-19",
+      "at": "2026-12-19T09:00:02.000Z",
+      "alertId": "告警-A-BD985F20",
+      "type": "failure",
+      "transition": "observed",
+      "fromStatus": "pending",
+      "toStatus": "persistent",
+      "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "persistent",
+        "occurrences": 2,
+        "confirmationCount": 2,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "persistent_failure",
+        "currentState": "failed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T09:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T09:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+        "day": "2026-12-19",
+        "role": "observed",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-C99668",
+        "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+        "state": "failed",
+        "failureRef": "失败-98C481A0",
+        "logRef": "日志-A971AE5A"
+      },
+      "retest": null
+    },
+    {
+      "seq": 12,
+      "eventKey": "554cf7b83f178c6f3d9e44c23d0acd1db5286a837d306b4c599ef09f7df17afe",
+      "day": "2026-12-19",
+      "at": "2026-12-19T09:00:02.000Z",
+      "alertId": "告警-A-45937F00",
+      "type": "slowdown",
+      "transition": "recovered",
+      "fromStatus": "pending",
+      "toStatus": "recovered",
+      "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "recovered",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": true,
+        "requiresFollowUp": false,
+        "recoveredAt": "2026-12-19T09:00:02.000Z",
+        "recoveredDay": "2026-12-19",
+        "recoveredRunKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-18T11:00:02.000Z",
+        "lastSeenDay": "2026-12-18",
+        "updatedAt": "2026-12-19T09:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "f8aadc0b2e184b9d5c600b2e5e0666134423cbbcbcb5dbedcee69a6aaa522830",
+        "day": "2026-12-19",
+        "role": "recovered",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-E95F18",
+        "sourceHash": "7ad848c697b199a8bc69f74aba3076188d1f776f26efdfdc6a33932e15b8b1e9",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 13,
+      "eventKey": "a79be658a47ae0b96ad71b89e9a3bbc0f36cd82dbfa91231722d35d6d742b28a",
+      "day": "2026-12-19",
+      "at": "2026-12-19T10:00:02.000Z",
+      "alertId": "告警-A-9EB1EAA8",
+      "type": "slowdown",
+      "transition": "observed",
+      "fromStatus": "persistent",
+      "toStatus": "persistent",
+      "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "persistent",
+        "occurrences": 3,
+        "confirmationCount": 4,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T10:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T10:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+        "day": "2026-12-19",
+        "role": "observed",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-91D6A7",
+        "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 14,
+      "eventKey": "382bbc29249bac29d153bd9549786acebbc0e2e8f7ee07b8f63ee6bef4c80e19",
+      "day": "2026-12-19",
+      "at": "2026-12-19T10:00:02.000Z",
+      "alertId": "告警-A-BD985F20",
+      "type": "failure",
+      "transition": "recovered",
+      "fromStatus": "persistent",
+      "toStatus": "recovered",
+      "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "recovered",
+        "occurrences": 2,
+        "confirmationCount": 2,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": false,
+        "recoveredAt": "2026-12-19T10:00:02.000Z",
+        "recoveredDay": "2026-12-19",
+        "recoveredRunKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+        "recurrenceCount": 0,
+        "classification": "persistent_failure",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T09:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T10:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+        "day": "2026-12-19",
+        "role": "recovered",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-C99668",
+        "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 15,
+      "eventKey": "9ea8c4bb04e3e3bd0115f2056ad06a4551919146f9a224cceca19ad3f10eacad",
+      "day": "2026-12-19",
+      "at": "2026-12-19T10:00:02.000Z",
+      "alertId": "告警-R-F63A55B4",
+      "type": "coverage_missing",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "coverage_missing",
+      "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "coverage_missing",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "coverage_missing",
+        "currentState": "missing-line",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T10:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T10:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "8cfb02a06aa3e3f8bb2234a73a1d668cf4e37ee2068fcd8ba9c42933f8752a34",
+        "day": "2026-12-19",
+        "role": "gap",
+        "line": "R",
+        "targetAlias": "目标-R-B7D779",
+        "testAlias": null,
+        "sourceHash": "6122dc85ccb6cb55b911a2e61a58c13afc97fbc8a466914ec635e8b58b0a0d74",
+        "state": "missing-line",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 16,
+      "eventKey": "1392d7236b1181d41d8807721e79254930cde73e2ceb0b78d4aeabf52e7d9e8f",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:00:02.000Z",
+      "alertId": "告警-A-C7601E62",
+      "type": "slowdown",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "pending",
+      "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "role": "initial",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-8F30CC",
+        "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 17,
+      "eventKey": "fb96fbdac7f5052d5f0a5eb9f17a481ac0f1485308d412b240496ef60186ab7b",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:00:02.000Z",
+      "alertId": "告警-A-9EB1EAA8",
+      "type": "slowdown",
+      "transition": "observed",
+      "fromStatus": "persistent",
+      "toStatus": "persistent",
+      "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "persistent",
+        "occurrences": 4,
+        "confirmationCount": 5,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "role": "observed",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-91D6A7",
+        "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 18,
+      "eventKey": "2e46898b666460fdb174a092713341ebc9f6a901fa6024a34d29f6b461c4e53e",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:00:02.000Z",
+      "alertId": "告警-A-BD985F20",
+      "type": "failure",
+      "transition": "recurrence",
+      "fromStatus": "recovered",
+      "toStatus": "recurrence",
+      "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "recurrence",
+        "occurrences": 3,
+        "confirmationCount": 2,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 1,
+        "classification": "recurrence",
+        "currentState": "failed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "role": "observed",
+        "line": "A",
+        "targetAlias": "目标-A-6228DD",
+        "testAlias": "检查项-A-C99668",
+        "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+        "state": "failed",
+        "failureRef": "失败-98C481A0",
+        "logRef": "日志-A971AE5A"
+      },
+      "retest": null
+    },
+    {
+      "seq": 19,
+      "eventKey": "42affbe019d4610157c7065795e8eebfb6a1a8fec745d0c0802aa34e29fe8b87",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:00:02.000Z",
+      "alertId": "告警-R-F63A55B4",
+      "type": "coverage_missing",
+      "transition": "recovered",
+      "fromStatus": "coverage_missing",
+      "toStatus": "recovered",
+      "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "recovered",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": false,
+        "recoveredAt": "2026-12-19T11:00:02.000Z",
+        "recoveredDay": "2026-12-19",
+        "recoveredRunKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "recurrenceCount": 0,
+        "classification": "coverage_missing",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T10:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "role": "recovered",
+        "line": "R",
+        "targetAlias": "目标-R-B7D779",
+        "testAlias": null,
+        "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+        "state": "passed",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 20,
+      "eventKey": "00396914a4840e1593fe88b4d4a92a8b22569be8fb3ca4d3a09b8ce13ca4dfe7",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:00:02.000Z",
+      "alertId": "告警-H-0AAD3A7C",
+      "type": "coverage_missing",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "coverage_missing",
+      "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "coverage_missing",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "coverage_missing",
+        "currentState": "skipped",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "role": "gap",
+        "line": "H",
+        "targetAlias": "目标-H-716C7C",
+        "testAlias": "检查项-H-48233A",
+        "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+        "state": "skipped",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 21,
+      "eventKey": "5afceb59ba1abf0b1ab9c91d4a03c65449b7940ed04e5598a72d8662b9fc83df",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:00:02.000Z",
+      "alertId": "告警-iOS-841C0468",
+      "type": "compatibility",
+      "transition": "created",
+      "fromStatus": null,
+      "toStatus": "pending",
+      "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "parentRoundKey": null,
+      "outcome": null,
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "compatibility",
+        "currentState": "incompatible",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:00:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": {
+        "roundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "role": "compatibility",
+        "line": "iOS",
+        "targetAlias": "目标-iOS-329A99",
+        "testAlias": null,
+        "sourceHash": "393e9d284c0ff4c277080cf5634543794453cbd2abe46f7a6c32167d31e00ab9",
+        "state": "incompatible",
+        "failureRef": null,
+        "logRef": null
+      },
+      "retest": null
+    },
+    {
+      "seq": 22,
+      "eventKey": "e05820bf8437076c8f1eca442f98359b8ef528b76049c5aca770258a02979ea2",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:05:02.000Z",
+      "alertId": "告警-A-9EB1EAA8",
+      "type": "slowdown",
+      "transition": "retest",
+      "fromStatus": "persistent",
+      "toStatus": "persistent",
+      "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+      "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "outcome": "still-anomalous",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "persistent",
+        "occurrences": 4,
+        "confirmationCount": 6,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:05:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+        "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "at": "2026-12-19T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "still-anomalous",
+        "state": "passed",
+        "durationMs": 94,
+        "baselineMedianMs": 30,
+        "reasonCodes": [
+          "retest-still-slow",
+          "relative-absolute"
+        ]
+      }
+    },
+    {
+      "seq": 23,
+      "eventKey": "c3a527fc3ae809b07b859aedefaeb8d37274029e1e9d149fd0ec406235edfb0f",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:05:02.000Z",
+      "alertId": "告警-A-BD985F20",
+      "type": "failure",
+      "transition": "retest",
+      "fromStatus": "recurrence",
+      "toStatus": "recurrence",
+      "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+      "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "outcome": "still-anomalous",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "recurrence",
+        "occurrences": 3,
+        "confirmationCount": 3,
+        "confirmed": true,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 1,
+        "classification": "recurrence",
+        "currentState": "failed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:05:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+        "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "at": "2026-12-19T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "still-anomalous",
+        "state": "failed",
+        "durationMs": 12.8,
+        "baselineMedianMs": null,
+        "reasonCodes": [
+          "retest-failed"
+        ]
+      }
+    },
+    {
+      "seq": 24,
+      "eventKey": "6c22f72a76f35bc9d06e95082145871d9ae1d9ee1aa7be2dbbb26838fa1fac5d",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:05:02.000Z",
+      "alertId": "告警-A-C7601E62",
+      "type": "slowdown",
+      "transition": "retest",
+      "fromStatus": "pending",
+      "toStatus": "pending",
+      "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+      "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "outcome": "not-reproduced",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "pending",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "slowdown",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:05:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+        "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "at": "2026-12-19T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "not-reproduced",
+        "state": "passed",
+        "durationMs": 60,
+        "baselineMedianMs": 60,
+        "reasonCodes": [
+          "retest-normal-not-erasing-initial"
+        ]
+      }
+    },
+    {
+      "seq": 25,
+      "eventKey": "a977a9cd1d967cdc8e6cbfd617db320be9f306a86a9030535f08a5217b04c9f8",
+      "day": "2026-12-19",
+      "at": "2026-12-19T11:05:02.000Z",
+      "alertId": "告警-H-0AAD3A7C",
+      "type": "coverage_missing",
+      "transition": "retest",
+      "fromStatus": "coverage_missing",
+      "toStatus": "coverage_missing",
+      "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+      "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+      "outcome": "not-reproduced",
+      "execution": "simulated-demo",
+      "snapshot": {
+        "status": "coverage_missing",
+        "occurrences": 1,
+        "confirmationCount": 1,
+        "confirmed": false,
+        "transientNoise": false,
+        "requiresFollowUp": true,
+        "recoveredAt": null,
+        "recoveredDay": null,
+        "recoveredRunKey": null,
+        "recurrenceCount": 0,
+        "classification": "coverage_missing",
+        "currentState": "passed",
+        "blockedByGap": false,
+        "lastGapReason": null,
+        "lastSeenAt": "2026-12-19T11:00:02.000Z",
+        "lastSeenDay": "2026-12-19",
+        "updatedAt": "2026-12-19T11:05:02.000Z",
+        "updatedDay": "2026-12-19"
+      },
+      "evidenceRef": null,
+      "retest": {
+        "roundKey": "437ebb3376af3c4ea247b41e31213affdecb79c088f636a14418585c17cf6af6",
+        "parentRoundKey": "12f400e6e6e8e0c8d9de9ad2101eee591500a8812acc9daac0d85b392e4de414",
+        "day": "2026-12-19",
+        "at": "2026-12-19T11:05:02.000Z",
+        "execution": "simulated-demo",
+        "executed": false,
+        "synthetic": true,
+        "outcome": "not-reproduced",
+        "state": "passed",
+        "durationMs": 5.1,
+        "baselineMedianMs": null,
+        "reasonCodes": [
+          "coverage-present-in-retest"
+        ]
+      }
+    }
+  ],
+  "counters": {
+    "prunedRounds": 0,
+    "prunedAlerts": 0,
+    "prunedEvents": 0,
+    "nextEventSeq": 26
+  },
+  "lastDay": "2026-12-19"
+}

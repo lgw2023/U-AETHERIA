@@ -142,6 +142,17 @@
     };
   }
 
+  function createDefaultW09State() {
+    return {
+      state: null,
+      day: null,
+      filter: { line: 'all', status: 'all', type: 'all', query: '' },
+      selectedAlertId: null,
+      lastReport: null,
+      importSeq: 0
+    };
+  }
+
   var state = {
     data: null,
     filters: core ? core.defaultFilters() : { line: 'all', status: 'all', query: '' },
@@ -155,6 +166,7 @@
     debug: createDefaultDebugState(),
     w07: createDefaultW07State(),
     w08: createDefaultW08State(),
+    w09: createDefaultW09State(),
     compare: {
       runs: [],
       baselineId: null,
@@ -307,7 +319,16 @@
       'w08TrendMeta', 'w08TrendTable', 'w08ProjectSection', 'w08ProjectChip', 'w08SummaryImportBtn',
       'w08SummaryFileInput', 'w08SummaryClearBtn', 'w08TargetShaInput', 'w08ProjectResult',
       'w08BoundaryChip', 'w08ExportArchiveBtn', 'w08ExportMdBtn', 'w08ExportJsonBtn',
-      'w08DownloadNote'
+      'w08DownloadNote',
+      'w09OpenTopBtn', 'w09Entry', 'w09EntrySummary', 'w09OpenBtn', 'w09Panel', 'w09BackBtn',
+      'w09ScopeSummary', 'w09ImportBtn', 'w09FileInput', 'w09SampleBtn', 'w09ClearBtn',
+      'w09Alert', 'w09AlertText', 'w09AlertDismiss', 'w09Status', 'w09SourceChip',
+      'w09DaySelect', 'w09BaselineChip', 'w09HealthChip', 'w09DayMeta', 'w09DemoBanner',
+      'w09SummaryStrip', 'w09ProjectIsolationNote', 'w09AlertsChip', 'w09RulesNote',
+      'w09LineFilter', 'w09StatusFilter', 'w09TypeFilter', 'w09QueryInput', 'w09ResetFilters',
+      'w09FilterMeta', 'w09AlertList', 'w09AlertDetail', 'w09GapsChip', 'w09GapSummary',
+      'w09KnownGapList', 'w09RunsChip', 'w09RunTable', 'w09ExportMdBtn', 'w09ExportJsonBtn',
+      'w09ExportStateBtn', 'w09DownloadNote', 'w09BoundaryChip'
     ];
     ids.forEach(function (id) {
       dom[id] = document.getElementById(id);
@@ -1855,16 +1876,19 @@
   function setView(view) {
     state.view = view === 'compare' ? 'compare'
       : (view === 'debug' ? 'debug'
-        : (view === 'w07' ? 'w07' : (view === 'w08' ? 'w08' : 'workbench')));
+        : (view === 'w07' ? 'w07'
+          : (view === 'w08' ? 'w08' : (view === 'w09' ? 'w09' : 'workbench'))));
     if (dom.workbenchMain) dom.workbenchMain.hidden = state.view !== 'workbench';
     if (dom.comparePanel) dom.comparePanel.hidden = state.view !== 'compare';
     if (dom.debugPanel) dom.debugPanel.hidden = state.view !== 'debug';
     if (dom.w07Panel) dom.w07Panel.hidden = state.view !== 'w07';
     if (dom.w08Panel) dom.w08Panel.hidden = state.view !== 'w08';
+    if (dom.w09Panel) dom.w09Panel.hidden = state.view !== 'w09';
     if (dom.w06Entry) dom.w06Entry.hidden = state.view !== 'workbench';
     if (dom.w07Entry) dom.w07Entry.hidden = state.view !== 'workbench';
     if (dom.w08Entry) dom.w08Entry.hidden = state.view !== 'workbench';
-    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07' || state.view === 'w08';
+    if (dom.w09Entry) dom.w09Entry.hidden = state.view !== 'workbench';
+    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07' || state.view === 'w08' || state.view === 'w09';
     if (dom.compareOpenBtn) {
       dom.compareOpenBtn.textContent = state.view === 'compare' ? '返回工作台' : '展开运行对比';
       dom.compareOpenBtn.setAttribute('aria-expanded', state.view === 'compare' ? 'true' : 'false');
@@ -1886,6 +1910,12 @@
     }
     if (dom.w08OpenBtn) {
       dom.w08OpenBtn.setAttribute('aria-expanded', state.view === 'w08' ? 'true' : 'false');
+    }
+    if (dom.w09OpenTopBtn) {
+      dom.w09OpenTopBtn.setAttribute('aria-expanded', state.view === 'w09' ? 'true' : 'false');
+    }
+    if (dom.w09OpenBtn) {
+      dom.w09OpenBtn.setAttribute('aria-expanded', state.view === 'w09' ? 'true' : 'false');
     }
   }
 
@@ -5843,6 +5873,655 @@
     renderW08Findings(state.w08.lastArchive, state.w08.lastReport);
   }
 
+  // ===== W09 分线巡检与告警（只读内存视图、显式本地文件、脱敏导出） =====
+  function w09SetAlert(message) {
+    if (!dom.w09Alert) return;
+    if (!message) {
+      dom.w09Alert.hidden = true;
+      dom.w09AlertText.textContent = '';
+      return;
+    }
+    dom.w09AlertText.textContent = message;
+    dom.w09Alert.hidden = false;
+  }
+
+  function w09SetStatus(message) {
+    if (dom.w09Status) dom.w09Status.textContent = message || '—';
+  }
+
+  function w09Badge(text, kind) {
+    var badge = h('span', 'w08-badge', text);
+    badge.dataset.kind = kind || '';
+    return badge;
+  }
+
+  function w09StatusKind(status) {
+    if (status === 'persistent' || status === 'recurrence') return 'error';
+    if (status === 'recovered') return 'passed';
+    return 'warning';
+  }
+
+  function w09UniqueDays(w09State) {
+    var seen = Object.create(null);
+    var days = [];
+    if (!w09State || !Array.isArray(w09State.runs)) return days;
+    w09State.runs.forEach(function (run) {
+      if (!seen[run.day]) { seen[run.day] = true; days.push(run.day); }
+    });
+    days.sort();
+    return days;
+  }
+
+  function w09CurrentFollowUp(w09State) {
+    if (!w09State) return 0;
+    return w09State.alerts.filter(function (a) { return a.status !== 'recovered'; }).length;
+  }
+
+  function updateW09EntrySummary() {
+    if (!dom.w09EntrySummary) return;
+    var w09State = state.w09.state;
+    if (!w09State) {
+      dom.w09EntrySummary.textContent = '尚未载入巡检状态 · 仅显式本地文件';
+      return;
+    }
+    var days = w09UniqueDays(w09State);
+    var report = state.w09.lastReport;
+    if (!report) {
+      var day = state.w09.day || w09State.lastDay;
+      if (day) {
+        var built = core.w09BuildDailyReport(w09State, day);
+        if (built.ok) report = built.report;
+      }
+    }
+    var parts = [];
+    if (report) {
+      parts.push(report.synthetic ? '合成演示（非实测）' : (report.executionSummary.anyReplay && !report.executionSummary.anyRealExecuted ? '离线回放（未执行）' : '本地脱敏实测'));
+      parts.push(report.day + '（UTC 日末快照）');
+      parts.push('当日轮次 ' + report.runs.length);
+      parts.push('跟进 ' + report.summary.followUpCount);
+      if (report.summary.recoveredCount > 0) parts.push('已恢复 ' + report.summary.recoveredCount);
+      if (report.summary.pendingCount > 0) parts.push('待确认 ' + report.summary.pendingCount);
+      if (report.historyRestorable === false) parts.push('历史不可完整还原');
+    } else {
+      parts.push(w09State.synthetic ? '合成演示（非实测）' : '本地脱敏实测');
+      parts.push(days.length + ' 个 UTC 日');
+      parts.push('跟进 ' + w09CurrentFollowUp(w09State));
+    }
+    dom.w09EntrySummary.textContent = parts.join(' · ');
+  }
+
+  function w09FilteredAlerts(report) {
+    if (!report) return [];
+    var filter = state.w09.filter;
+    var query = String(filter.query || '').trim().toLowerCase();
+    return report.alerts.filter(function (alert) {
+      if (filter.line !== 'all' && alert.line !== filter.line) return false;
+      if (filter.status !== 'all' && alert.status !== filter.status) return false;
+      if (filter.type !== 'all' && alert.type !== filter.type) return false;
+      if (!query) return true;
+      var haystack = [
+        alert.alertId, alert.typeLabel, alert.statusLabel, alert.lineLabel,
+        alert.targetAlias || '', alert.testAlias || '', alert.classification,
+        alert.initialJudgement.summary, alert.action, alert.blockedByGapLabel || '',
+        alert.retestSummaryLabel || ''
+      ].join(' ').toLowerCase();
+      return haystack.indexOf(query) !== -1;
+    });
+  }
+
+  function renderW09SummaryStrip(report) {
+    if (!dom.w09SummaryStrip) return;
+    dom.w09SummaryStrip.textContent = '';
+    if (!report) return;
+    var s = report.summary;
+    var items = [
+      ['new', '当日新增', s.dayNewAlertCount],
+      ['merged', '当日去重合并', s.dayMergedObservationCount],
+      ['recoveredDay', '当日恢复', s.dayRecoveredCount],
+      ['recurrenceDay', '当日复发', s.dayRecurrenceCount],
+      ['coverage', '截至当日覆盖缺失', s.coverageMissingCount],
+      ['followUp', '仍需跟进', s.followUpCount],
+      ['pending', '待确认', s.pendingCount],
+      ['persistent', '持续', s.persistentCount],
+      ['confirmed', '确认回归', s.confirmedRegressionCount],
+      ['transientNoise', '单次抖动消退', s.transientNoiseRecoveredCount],
+      ['retests', '当日复验', s.dayRetestCount],
+      ['stateAlerts', '截至当日末累计告警', s.stateAlertsTotal]
+    ];
+    items.forEach(function (item) {
+      var pill = h('span', 'w08-summary-pill w09-summary-pill');
+      pill.dataset.metric = item[0];
+      pill.append(h('span', '', item[1]), h('strong', '', String(item[2])));
+      dom.w09SummaryStrip.append(pill);
+    });
+  }
+
+  function renderW09Alerts(report) {
+    if (!dom.w09AlertList) return;
+    dom.w09AlertList.textContent = '';
+    if (!report) {
+      if (dom.w09AlertsChip) dom.w09AlertsChip.textContent = '0 条告警';
+      if (dom.w09FilterMeta) dom.w09FilterMeta.textContent = '尚未载入巡检状态。';
+      dom.w09AlertList.append(h('p', 'w08-note', '尚未载入巡检状态；请导入显式本地 W09 巡检状态/日报 JSON 或载入合成演示样例。'));
+      return;
+    }
+    var filtered = w09FilteredAlerts(report);
+    if (dom.w09AlertsChip) dom.w09AlertsChip.textContent = (report.alerts ? report.alerts.length : 0) + ' 条告警（去重稳定身份）';
+    if (dom.w09FilterMeta) {
+      dom.w09FilterMeta.textContent = '当前筛选显示 ' + filtered.length + ' / ' + report.alerts.length + ' 条；告警身份跨轮次/跨日稳定，重复观测合并计数，状态随独立轮次与复验更新。';
+    }
+    if (!report.alerts.length) {
+      dom.w09AlertList.append(h('p', 'w08-note', '当前状态尚无告警记录；继续巡检后将按稳定身份去重与延续历史。'));
+      return;
+    }
+    if (!filtered.length) {
+      dom.w09AlertList.append(h('p', 'w08-note', '当前筛选条件下没有匹配告警；可重置筛选。'));
+      return;
+    }
+    filtered.forEach(function (alert) {
+      var row = h('article', 'w09-alert-row');
+      row.dataset.alertId = alert.alertId;
+      row.dataset.priority = alert.priority;
+      row.dataset.selected = state.w09.selectedAlertId === alert.alertId ? 'true' : 'false';
+      var head = h('div', 'w08-finding-head');
+      head.append(
+        w09Badge(alert.priorityLabel, alert.priority),
+        w09Badge(alert.typeLabel, alert.type === 'failure' ? 'error' : (alert.type === 'slowdown' ? 'warning' : 'info')),
+        w09Badge(alert.statusLabel, w09StatusKind(alert.status)),
+        h('span', 'w08-finding-id', alert.alertId),
+        h('span', '', alert.lineLabel + (alert.targetAlias ? ' · ' + alert.targetAlias : '') + (alert.testAlias ? ' / ' + alert.testAlias : ''))
+      );
+      row.append(head);
+      row.append(h('p', '', '初判：' + alert.initialJudgement.summary));
+      row.append(h('p', '', '首次 ' + alert.firstSeenAt + ' → 最近 ' + alert.lastSeenAt +
+        '（UTC 日 ' + alert.firstSeenDay + '→' + alert.lastSeenDay + '）· 出现 ' + alert.occurrences +
+        ' 次 · 确认 ' + alert.confirmationCount + ' 次 · 复发 ' + alert.recurrenceCount +
+        ' 次 · 复验：' + alert.retestSummaryLabel));
+      if (alert.blockedByGap) row.append(h('p', '', '缺口阻塞（未推断恢复）：' + alert.blockedByGapLabel));
+      if (alert.asOfRestorable === false) row.append(h('p', 'w08-note', '截至当日历史还原：' + alert.asOfHistoryNote));
+      row.append(h('p', '', '建议：' + alert.action));
+      var actions = h('div', 'w08-finding-actions');
+      var detailBtn = h('button', 'btn btn-quiet btn-small', state.w09.selectedAlertId === alert.alertId ? '收起详情' : '查看详情与证据');
+      detailBtn.type = 'button';
+      detailBtn.dataset.w09Action = 'select-alert';
+      detailBtn.dataset.alertId = alert.alertId;
+      detailBtn.setAttribute('aria-expanded', state.w09.selectedAlertId === alert.alertId ? 'true' : 'false');
+      actions.append(detailBtn);
+      row.append(actions);
+      dom.w09AlertList.append(row);
+    });
+  }
+
+  function w09DetailRow(cells) {
+    var tr = document.createElement('tr');
+    cells.forEach(function (cell) { tr.append(h('td', '', cell)); });
+    return tr;
+  }
+
+  function renderW09AlertDetail(report) {
+    if (!dom.w09AlertDetail) return;
+    dom.w09AlertDetail.textContent = '';
+    if (!report || !state.w09.selectedAlertId) {
+      dom.w09AlertDetail.hidden = true;
+      return;
+    }
+    var alert = report.alerts.filter(function (item) { return item.alertId === state.w09.selectedAlertId; })[0];
+    if (!alert) {
+      dom.w09AlertDetail.hidden = true;
+      return;
+    }
+    dom.w09AlertDetail.hidden = false;
+    var head = h('div', 'w08-finding-head');
+    head.append(
+      h('h4', '', '告警详情 · ' + alert.typeLabel + ' · ' + alert.lineLabel),
+      w09Badge(alert.priorityLabel, alert.priority),
+      w09Badge(alert.statusLabel, w09StatusKind(alert.status))
+    );
+    var closeBtn = h('button', 'btn btn-quiet btn-small', '关闭详情');
+    closeBtn.type = 'button';
+    closeBtn.dataset.w09Action = 'close-detail';
+    head.append(closeBtn);
+    dom.w09AlertDetail.append(head);
+    dom.w09AlertDetail.append(h('p', 'w09-mono', '稳定身份：' + alert.alertId + ' · ' + alert.identityKey + ' · 线别 ' + alert.lineLabel +
+      (alert.targetAlias ? ' · 目标 ' + alert.targetAlias : '') + (alert.testAlias ? ' · 测试 ' + alert.testAlias : '')));
+    dom.w09AlertDetail.append(h('p', '', '状态：' + alert.statusLabel + '（' + alert.natureLabel + '）· 当前观测状态：' + alert.currentState +
+      ' · 首次 ' + alert.firstSeenAt + ' · 最近 ' + alert.lastSeenAt + ' · 出现 ' + alert.occurrences + ' 次 · 确认次数 ' + alert.confirmationCount +
+      ' · 复发 ' + alert.recurrenceCount + ' 次'));
+    dom.w09AlertDetail.append(h('p', '', '初判：' + alert.initialJudgement.summary + '（' + alert.initialJudgement.executionLabel + '；轮次 ' +
+      (alert.initialJudgement.roundKey || '—') + '）'));
+    if (alert.blockedByGap) dom.w09AlertDetail.append(h('p', '', '缺口阻塞：' + alert.blockedByGapLabel + '（未据此推断恢复）'));
+    dom.w09AlertDetail.append(h('p', 'w08-note', '截至所选 UTC 日末快照：' + (alert.asOfRestorable === false ? alert.asOfHistoryNote : '状态、计数、复验与证据均按该日截止，不含未来值')));
+    dom.w09AlertDetail.append(h('p', '', '复核建议：' + alert.action));
+    dom.w09AlertDetail.append(h('p', '', '复验前后对照（保留初判与每次复验结果；复验通过不抹除初判失败）：'));
+    var wrap = h('div', 'table-scroll');
+    var table = document.createElement('table');
+    var thead = document.createElement('thead');
+    var hr = document.createElement('tr');
+    ['阶段', '轮次', 'UTC 时间', '状态', '耗时 ms', '基线中位数 ms', '复验结论', '执行来源', '原因'].forEach(function (label) {
+      hr.append(h('th', '', label));
+    });
+    thead.append(hr);
+    var tbody = document.createElement('tbody');
+    var initial = alert.initialJudgement;
+    tbody.append(w09DetailRow([
+      '初判',
+      (initial.roundKey || '—'),
+      initial.at,
+      initial.stateLabel || initial.state,
+      initial.durationMs === null ? '—' : String(initial.durationMs),
+      initial.baselineMedianMs === null ? '—' : String(initial.baselineMedianMs),
+      '初判（不作为已恢复）',
+      initial.executionLabel,
+      (initial.reasonLabels || []).join('、')
+    ]));
+    (alert.retests || []).forEach(function (rt) {
+      tbody.append(w09DetailRow([
+        '复验',
+        (rt.roundAlias ? rt.roundAlias + ' / ' : '') + rt.roundKey,
+        rt.at,
+        rt.stateLabel || rt.state,
+        rt.durationMs === null ? '—' : String(rt.durationMs),
+        rt.baselineMedianMs === null ? '—' : String(rt.baselineMedianMs),
+        rt.outcomeLabel,
+        rt.executionLabel,
+        (rt.reasonLabels || []).join('、')
+      ]));
+    });
+    table.append(thead, tbody);
+    wrap.append(table);
+    dom.w09AlertDetail.append(wrap);
+    if (!alert.retests || !alert.retests.length) {
+      dom.w09AlertDetail.append(h('p', 'w08-note', '该告警尚未执行/模拟复验：仅真实巡检在当轮发现异常且复验次数大于 0 时实际复采；离线回放不执行采集；合成演示中的复验为模拟且标注非实际执行。'));
+    }
+    dom.w09AlertDetail.append(h('p', '', '证据追溯（脱敏轮次/哈希/失败与日志引用；不含原始日志、路径或测试名）：'));
+    var evList = document.createElement('ul');
+    evList.className = 'w09-evidence-list';
+    (alert.evidenceRefs || []).forEach(function (ref) {
+      var text = (ref.roundAlias ? ref.roundAlias + '（' + ref.roundKey.slice(0, 12) + '…）' : '已裁剪轮次 ' + ref.roundKey.slice(0, 12) + '…') +
+        ' · ' + ref.lineLabel + ' · ' + ref.roleLabel + ' · 状态 ' + ref.state +
+        ' · sourceHash ' + ref.sourceHash.slice(0, 12) + '…' +
+        (ref.targetAlias ? ' · 目标 ' + ref.targetAlias : '') +
+        (ref.testAlias ? ' · 测试 ' + ref.testAlias : '') +
+        (ref.failureRef ? ' · ' + ref.failureRef : '') +
+        (ref.logRef ? ' · ' + ref.logRef : '');
+      evList.append(h('li', '', text));
+    });
+    dom.w09AlertDetail.append(evList);
+  }
+
+  function renderW09Gaps(report) {
+    if (!dom.w09GapSummary || !dom.w09KnownGapList) return;
+    dom.w09GapSummary.textContent = '';
+    dom.w09KnownGapList.textContent = '';
+    if (!report) {
+      if (dom.w09GapsChip) dom.w09GapsChip.textContent = '—';
+      return;
+    }
+    if (dom.w09GapsChip) dom.w09GapsChip.textContent = '数据缺口 ' + report.gaps.length + ' · 已知缺口 ' + report.knownGaps.length;
+    dom.w09GapSummary.append(h('p', '', '来源/执行：' + report.sourceLabel + '；真实执行 ' + report.executionSummary.realExecutedRuns +
+      ' 轮，离线回放 ' + report.executionSummary.replayRuns + ' 轮，合成演示 ' + report.executionSummary.simulatedRuns +
+      ' 轮（合成演示不产生真实告警或合并结论）。'));
+    dom.w09GapSummary.append(h('p', '', '基线：' + report.baseline.statusLabel + ' · 版本：' + report.baseline.versionLabel +
+      ' · 参考轮次：' + (report.baseline.referenceRoundAlias || '无') + ' · 基线样本：' + report.baseline.sampleRuns + '/' + report.baseline.requiredRuns));
+    dom.w09GapSummary.append(h('p', 'w08-note', report.baseline.note));
+    var cmp = report.comparisonCommits;
+    if (cmp) {
+      dom.w09GapSummary.append(h('p', 'w08-note', '比较提交/跨提交：' + cmp.note));
+      if (cmp.baseline) {
+        dom.w09GapSummary.append(h('p', 'w09-mono', '固定基线提交：' + (cmp.baseline.gitCommit || '不可用') +
+          '（' + cmp.baseline.versionLabel + '）'));
+      }
+      (cmp.runs || []).forEach(function (item, idx) {
+        dom.w09GapSummary.append(h('p', 'w09-mono', '截至当日轮次提交 ' + (idx + 1) + '：' + (item.gitCommit || '不可用') +
+          '（' + item.versionLabel + '；轮次 ' + ((item.roundAliases || []).join('、') || '—') +
+          '；跨提交授权 ' + (item.crossCommitAuthorized ? '是' : '否') + '）'));
+      });
+    }
+    dom.w09GapSummary.append(h('p', '', '截至 UTC 日末 ' + report.asOfCutoff + '：历史还原=' + (report.historyRestorable ? '可完整还原' : '不可完整还原') +
+      '（' + report.historyRestoreNote + '；不可还原告警数 ' + report.unrestorableAlertCount + '）'));
+    dom.w09GapSummary.append(h('p', 'w08-note', report.stateSnapshotNote));
+    var gapLines = report.gaps.length ? report.gaps.map(function (g) { return g.label + '（' + g.code + '）'; }).join('；') : '无';
+    dom.w09GapSummary.append(h('p', '', '数据缺口：' + gapLines));
+    dom.w09GapSummary.append(h('p', 'w08-note', '项目隔离：' + report.projectSummaryNote + '。'));
+    if (!report.knownGaps.length) {
+      dom.w09KnownGapList.append(h('p', 'w08-note', '已知未接入/未运行缺口（V/T/D/W）：本日无记录。'));
+    } else {
+      dom.w09KnownGapList.append(h('p', '', '已知未接入/未运行缺口（非失败、非告警；不计入恢复）：'));
+      var ul = document.createElement('ul');
+      report.knownGaps.forEach(function (g) {
+        ul.append(h('li', '', g.lineLabel + '：' + g.label + '（' + g.count + ' 轮：' + (g.roundAliases.join('、') || '—') + '）'));
+      });
+      dom.w09KnownGapList.append(ul);
+    }
+  }
+
+  function renderW09Runs(report) {
+    if (!dom.w09RunTable) return;
+    dom.w09RunTable.textContent = '';
+    if (dom.w09RunsChip) dom.w09RunsChip.textContent = report ? (report.runs.length + ' 轮（UTC ' + report.day + '）') : '0 轮';
+    if (!report) return;
+    var wrap = h('div', 'w09-run-table-wrap');
+    if (!report.runs.length) {
+      wrap.append(h('p', 'w08-note', '所选 UTC 日没有巡检记录（如实显示数据缺口，不冒充连续在线观测）。'));
+      dom.w09RunTable.append(wrap);
+      return;
+    }
+    var table = document.createElement('table');
+    var thead = document.createElement('thead');
+    var hr = document.createElement('tr');
+    ['轮次', '时间（UTC）', '类型', '执行来源', '版本', '采集质量', '基线样本', '已知缺口', '缺口', '父轮次'].forEach(function (label) {
+      hr.append(h('th', '', label));
+    });
+    thead.append(hr);
+    var tbody = document.createElement('tbody');
+    report.runs.forEach(function (run) {
+      var tr = document.createElement('tr');
+      tr.dataset.roundKey = run.roundKey;
+      tr.dataset.execution = run.synthetic ? 'synthetic' : (run.executed ? 'executed' : 'replay');
+      [
+        (run.roundAlias || run.roundKey.slice(0, 12)) + ' · ' + run.roundKey.slice(0, 12) + '…',
+        run.generatedAt,
+        run.kindLabel,
+        run.executionLabel,
+        run.versionLabel,
+        run.collectionQualityLabel,
+        run.isBaselineRun ? '是' : '否',
+        run.knownGaps.join('、') || '无',
+        (run.gapDetails || []).map(function (g) { return g.label; }).join('；') || '无',
+        run.parentRoundAlias || '—'
+      ].forEach(function (cell) { tr.append(h('td', '', cell)); });
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    wrap.append(table);
+    dom.w09RunTable.append(wrap);
+  }
+
+  function renderW09View() {
+    if (!dom.w09Panel) return;
+    dom.w09LineFilter.value = state.w09.filter.line;
+    dom.w09StatusFilter.value = state.w09.filter.status;
+    dom.w09TypeFilter.value = state.w09.filter.type;
+    if (dom.w09QueryInput.value !== state.w09.filter.query) dom.w09QueryInput.value = state.w09.filter.query;
+    updateW09EntrySummary();
+    var w09State = state.w09.state;
+    if (!w09State) {
+      state.w09.lastReport = null;
+      if (dom.w09SourceChip) dom.w09SourceChip.textContent = '尚未载入';
+      if (dom.w09BaselineChip) dom.w09BaselineChip.textContent = '基线：—';
+      if (dom.w09HealthChip) dom.w09HealthChip.textContent = '巡检健康：—';
+      if (dom.w09DayMeta) dom.w09DayMeta.textContent = '按明确 UTC 日期汇总；未运行日显示数据缺口。';
+      if (dom.w09DaySelect) { dom.w09DaySelect.textContent = ''; dom.w09DaySelect.disabled = true; }
+      if (dom.w09DemoBanner) dom.w09DemoBanner.hidden = true;
+      renderW09SummaryStrip(null);
+      renderW09Alerts(null);
+      renderW09AlertDetail(null);
+      renderW09Gaps(null);
+      renderW09Runs(null);
+      ['w09ExportMdBtn', 'w09ExportJsonBtn', 'w09ExportStateBtn'].forEach(function (id) {
+        if (dom[id]) dom[id].disabled = true;
+      });
+      dom.w09ScopeSummary.textContent = '仅导入显式本地 W09 巡检状态/日报 JSON 或使用内置合成演示样例；不联网、不扫描目录、不执行导入内容、不保存。UTC 日汇总，未运行区间按数据缺口显示，不冒充连续在线观测。';
+      if (dom.w09DownloadNote) dom.w09DownloadNote.textContent = '固定脱敏文件名：w09-daily-YYYY-MM-DD.redacted.md / .json 与 w09-patrol-state.redacted.json；JSON 日报内嵌同指纹状态，可重新导入回读。';
+      return;
+    }
+    var days = w09UniqueDays(w09State);
+    if (!days.length) days = w09State.lastDay ? [w09State.lastDay] : [];
+    if (dom.w09DaySelect) {
+      dom.w09DaySelect.textContent = '';
+      days.forEach(function (day) {
+        var opt = document.createElement('option');
+        opt.value = day;
+        opt.textContent = day + '（UTC）';
+        dom.w09DaySelect.append(opt);
+      });
+      dom.w09DaySelect.disabled = days.length === 0;
+    }
+    var day = state.w09.day;
+    if (!day || days.indexOf(day) === -1) {
+      day = days.length ? days[days.length - 1] : w09State.lastDay;
+      state.w09.day = day;
+    }
+    if (!day) {
+      w09SetAlert('巡检状态没有可用日期；无法生成日报。');
+      return;
+    }
+    if (dom.w09DaySelect) dom.w09DaySelect.value = day;
+    var built = core.w09BuildDailyReport(w09State, day);
+    if (!built.ok) {
+      if (dom.w09Alert) { dom.w09AlertText.textContent = '生成 W09 日报视图失败（脱敏错误）；当前状态保持不变。'; dom.w09Alert.hidden = false; }
+      return;
+    }
+    var report = built.report;
+    state.w09.lastReport = report;
+    if (dom.w09SourceChip) {
+      dom.w09SourceChip.textContent = report.synthetic ? '合成演示（非实测）' : (report.executionSummary.anyReplay && !report.executionSummary.anyRealExecuted ? '离线回放（未执行）' : '本地脱敏实测');
+      dom.w09SourceChip.dataset.source = report.synthetic ? 'synthetic' : (report.executionSummary.anyRealExecuted ? 'real' : 'replay');
+    }
+    if (dom.w09BaselineChip) dom.w09BaselineChip.textContent = '基线：' + report.baseline.statusLabel;
+    if (dom.w09HealthChip) dom.w09HealthChip.textContent = '巡检健康：' + report.patrolHealth.statusLabel;
+    if (dom.w09DayMeta) {
+      dom.w09DayMeta.textContent = 'UTC 日期 ' + report.day + '（时区 ' + report.timezone + '）· 严格截至 ' + report.asOfCutoff +
+        ' · 当日轮次 ' + report.patrolHealth.runsTotal +
+        '（真实执行 ' + report.patrolHealth.executedRuns + ' / 回放 ' + report.patrolHealth.replayRuns + ' / 合成 ' + report.patrolHealth.simulatedRuns +
+        '）· 历史还原：' + (report.historyRestorable ? '可完整还原' : '不可完整还原') +
+        ' · 内嵌 state 为完整当前状态快照（仅供回读/切日，不参与当日展示/汇总）· 未运行区间按数据缺口显示。';
+    }
+    if (dom.w09DemoBanner) {
+      if (report.synthetic) {
+        dom.w09DemoBanner.hidden = false;
+        dom.w09DemoBanner.textContent = '合成演示（非实测）：模拟复验与告警不计入真实告警/合并结论；executed=false，严格与实测隔离。';
+      } else if (report.executionSummary.anyReplay && !report.executionSummary.anyRealExecuted) {
+        dom.w09DemoBanner.hidden = false;
+        dom.w09DemoBanner.textContent = '离线回放（未执行真实采集）：历史归档不绑定当前 Git 提交，版本未验证；仅用于离线回放/演示，不代表当前在线观测。';
+      } else {
+        dom.w09DemoBanner.hidden = true;
+      }
+    }
+    var upToDayRuns = report.executionSummary.realExecutedRuns + report.executionSummary.simulatedRuns + report.executionSummary.replayRuns;
+    dom.w09ScopeSummary.textContent = [
+      report.sourceLabel,
+      'UTC 日 ' + report.day + ' 日末快照',
+      '截至当日累计轮次 ' + upToDayRuns + '（当日 ' + report.runs.length + '）',
+      '基线 ' + report.baseline.statusLabel,
+      '截至当日跟进 ' + report.summary.followUpCount,
+      '仅内存、不联网、不执行导入内容'
+    ].join(' · ');
+    renderW09SummaryStrip(report);
+    renderW09Alerts(report);
+    renderW09AlertDetail(report);
+    renderW09Gaps(report);
+    renderW09Runs(report);
+    ['w09ExportMdBtn', 'w09ExportJsonBtn', 'w09ExportStateBtn'].forEach(function (id) {
+      if (dom[id]) dom[id].disabled = false;
+    });
+    var names = core.w09DailyReportFileNames(report.day);
+    if (dom.w09DownloadNote) {
+      dom.w09DownloadNote.textContent = '固定脱敏文件名：' + names.markdown + ' / ' + names.json + ' / ' + names.state +
+        '；日报 JSON 展示/汇总/证据严格按 UTC 日末截止并内嵌完整当前状态快照（仅供回读/切日），支持重新导入回读；脱敏不含原始日志/路径/测试名。';
+    }
+  }
+
+  function openW09View() {
+    setView('w09');
+    renderW09View();
+    if (dom.w09Panel) dom.w09Panel.focus({ preventScroll: true });
+  }
+
+  function closeW09View() {
+    setView('workbench');
+    if (dom.w09OpenBtn && !dom.w09OpenBtn.hidden) dom.w09OpenBtn.focus({ preventScroll: true });
+    else if (dom.w09OpenTopBtn) dom.w09OpenTopBtn.focus({ preventScroll: true });
+  }
+
+  function w09LoadState(stateObj, day, message, toastText) {
+    state.w09 = createDefaultW09State();
+    state.w09.state = stateObj;
+    state.w09.day = day || stateObj.lastDay || null;
+    w09SetAlert(null);
+    renderW09View();
+    w09SetStatus(message);
+    if (toastText) showToast(toastText);
+  }
+
+  async function handleW09FileSelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    var seq = state.w09.importSeq + 1;
+    state.w09.importSeq = seq;
+    if (list.length !== 1 || typeof list[0].size !== 'number' || list[0].size < 0 || list[0].size > core.W09_MAX_REPORT_BYTES) {
+      w09SetAlert('导入失败：仅选择 1 份不超过 6 MiB 的 W09 巡检状态或日报 JSON；当前状态保持不变。');
+      return;
+    }
+    try {
+      var text = await list[0].text();
+      if (seq !== state.w09.importSeq) return;
+      var raw;
+      try { raw = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch (error) {
+        w09SetAlert('导入失败：所选文件不是有效 JSON；当前状态保持不变。');
+        return;
+      }
+      if (raw && raw.reportType === core.W09_REPORT_FORMAT) {
+        var parsedReport = core.parseW09DailyReportText(text);
+        if (seq !== state.w09.importSeq) return;
+        if (!parsedReport.ok) {
+          w09SetAlert('导入失败：W09 日报校验/回读一致性未通过（脱敏错误）；当前状态保持不变。');
+          return;
+        }
+        w09LoadState(parsedReport.state, parsedReport.report.day,
+          '已从 W09 日报 JSON 回读状态（已核对状态指纹、日报摘要与嵌入状态一致；仅内存，不保存）。',
+          '已回读 W09 日报 JSON 与一致状态');
+      } else {
+        var parsedState = core.parseW09StateText(text);
+        if (seq !== state.w09.importSeq) return;
+        if (!parsedState.ok) {
+          w09SetAlert('导入失败：W09 巡检状态校验未通过（脱敏错误）；当前状态保持不变。');
+          return;
+        }
+        w09LoadState(parsedState.state, parsedState.state.lastDay,
+          '已载入 W09 巡检状态（仅内存；按 UTF-8/UTC 日期展示；脱敏白名单校验通过，不读取原始日志或路径）。',
+          '已载入 W09 巡检状态（仅内存）');
+      }
+    } catch (error) {
+      if (seq !== state.w09.importSeq) return;
+      w09SetAlert('导入失败：无法读取所选本地文件；当前状态保持不变。');
+    }
+  }
+
+  function loadW09SyntheticSample() {
+    var sample = core.w09BuildSyntheticState();
+    if (!sample) {
+      w09SetAlert('无法载入合成演示样例（脱敏错误）；当前状态保持不变。');
+      return;
+    }
+    w09LoadState(sample, sample.lastDay,
+      '已载入合成演示巡检状态（非实测）：示例含待确认/持续/恢复/复发/覆盖缺失与模拟复验；executed=false，不冒充真实执行或合并结论。',
+      '已载入 W09 合成演示样例（非实测）');
+  }
+
+  function clearW09State() {
+    state.w09.importSeq += 1;
+    state.w09 = createDefaultW09State();
+    w09SetAlert(null);
+    renderW09View();
+    w09SetStatus('已清空 W09 巡检状态（仅内存；不影响 W07/W08 档案或工作台数据）。');
+  }
+
+  function w09Export(kind) {
+    var report = state.w09.lastReport;
+    var w09State = state.w09.state;
+    if (!report || !w09State) return;
+    var names = core.w09DailyReportFileNames(report.day);
+    var text = null;
+    var filename = null;
+    var mime = 'application/json;charset=utf-8';
+    if (kind === 'md') {
+      text = core.w09RenderDailyMarkdown(report);
+      filename = names.markdown;
+      mime = 'text/markdown;charset=utf-8';
+    } else if (kind === 'json') {
+      text = core.w09SerializeDailyReportJson(report);
+      filename = names.json;
+    } else {
+      text = core.w09SerializeState(w09State);
+      filename = names.state;
+    }
+    if (text === null || text === undefined) {
+      w09SetAlert('导出失败：当前 W09 状态或日报序列化校验未通过（脱敏错误）。');
+      return;
+    }
+    triggerW08Download(filename, text, mime);
+    w09SetAlert(null);
+    w09SetStatus('已导出 ' + filename + '（按 UTC 日 ' + report.day + '；脱敏白名单字段；仅显式点击触发，未上传网络）。');
+    showToast('已导出 ' + filename);
+  }
+
+  function bindW09Events() {
+    if (!dom.w09Panel) return;
+    dom.w09OpenTopBtn.addEventListener('click', function () {
+      if (state.view === 'w09') closeW09View();
+      else openW09View();
+    });
+    dom.w09OpenBtn.addEventListener('click', openW09View);
+    dom.w09BackBtn.addEventListener('click', closeW09View);
+    dom.w09ImportBtn.addEventListener('click', function () { dom.w09FileInput.click(); });
+    dom.w09FileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.w09FileInput.files || []);
+      dom.w09FileInput.value = '';
+      handleW09FileSelection(files);
+    });
+    dom.w09SampleBtn.addEventListener('click', loadW09SyntheticSample);
+    dom.w09ClearBtn.addEventListener('click', clearW09State);
+    dom.w09AlertDismiss.addEventListener('click', function () { w09SetAlert(null); });
+    dom.w09DaySelect.addEventListener('change', function () {
+      state.w09.day = dom.w09DaySelect.value;
+      renderW09View();
+    });
+    dom.w09LineFilter.addEventListener('change', function () {
+      state.w09.filter.line = dom.w09LineFilter.value;
+      renderW09View();
+    });
+    dom.w09StatusFilter.addEventListener('change', function () {
+      state.w09.filter.status = dom.w09StatusFilter.value;
+      renderW09View();
+    });
+    dom.w09TypeFilter.addEventListener('change', function () {
+      state.w09.filter.type = dom.w09TypeFilter.value;
+      renderW09View();
+    });
+    dom.w09QueryInput.addEventListener('input', function () {
+      state.w09.filter.query = dom.w09QueryInput.value;
+      renderW09View();
+    });
+    dom.w09ResetFilters.addEventListener('click', function () {
+      state.w09.filter = { line: 'all', status: 'all', type: 'all', query: '' };
+      renderW09View();
+    });
+    dom.w09ExportMdBtn.addEventListener('click', function () { w09Export('md'); });
+    dom.w09ExportJsonBtn.addEventListener('click', function () { w09Export('json'); });
+    dom.w09ExportStateBtn.addEventListener('click', function () { w09Export('state'); });
+    dom.w09Panel.addEventListener('click', function (event) {
+      var target = event.target && event.target.closest ? event.target.closest('[data-w09-action]') : null;
+      if (!target) return;
+      var action = target.dataset.w09Action;
+      if (action === 'select-alert') {
+        var id = target.dataset.alertId || null;
+        state.w09.selectedAlertId = state.w09.selectedAlertId === id ? null : id;
+        renderW09View();
+        if (state.w09.selectedAlertId && dom.w09AlertDetail && !dom.w09AlertDetail.hidden) {
+          dom.w09AlertDetail.focus({ preventScroll: true });
+        }
+      } else if (action === 'close-detail') {
+        state.w09.selectedAlertId = null;
+        renderW09View();
+        if (dom.w09AlertList) {
+          var firstBtn = dom.w09AlertList.querySelector('button[data-w09-action="select-alert"]');
+          if (firstBtn) firstBtn.focus({ preventScroll: true });
+        }
+      }
+    });
+  }
+
   function bindEvents() {
     dom.w08OpenTopBtn.addEventListener('click', function () {
       if (state.view === 'w08') closeW08View();
@@ -6284,6 +6963,7 @@
       return;
     }
     bindEvents();
+    bindW09Events();
     if (!window.W01_SAMPLE_DATA) {
       showAlert('内置样例不可用 · 当前无数据', [{ path: 'sample', message: 'data/sample.js 未加载。' }], 1);
       document.documentElement.dataset.appReady = 'true';
@@ -6305,6 +6985,7 @@
     setView('workbench');
     updateW07EntrySummary();
     updateW08EntrySummary(null);
+    renderW09View();
     document.documentElement.dataset.appReady = 'true';
   }
 

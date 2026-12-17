@@ -1,0 +1,542 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:u-aetheria:workbench:schema:w09-daily-report:1.0",
+  "title": "U-AETHERIA W09 分线巡检与告警按日脱敏日报 1.0",
+  "description": "按明确 UTC 日期（YYYY-MM-DD）生成、确定性可回读的 W09 日报。展示、汇总、健康、基线、复验与证据严格按所选 UTC 日末快照还原（不含未来值）；内嵌 state 为明确标注的完整当前状态快照，仅供回读/切换日期。无法由保留事件快照还原的历史会标记 historyRestorable=false，不回填未来值；合成演示与实测严格隔离；W08 项目 summary 与合并结论不参与。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reportType",
+    "formatVersion",
+    "deterministic",
+    "generatedAt",
+    "day",
+    "timezone",
+    "comparisonCommits",
+    "stateSnapshotNote",
+    "unrestorableAlertCount",
+    "historyRestoreNote",
+    "historyRestoreIssues",
+    "historyRestorable",
+    "asOfCutoff",
+    "asOfMode",
+    "sourceMode",
+    "synthetic",
+    "sourceLabel",
+    "executionSummary",
+    "stateFingerprint",
+    "rules",
+    "baseline",
+    "patrolHealth",
+    "summary",
+    "alerts",
+    "followUpAlerts",
+    "recoveredOnDay",
+    "recurrenceOnDay",
+    "retestsOnDay",
+    "runs",
+    "gaps",
+    "gapCodes",
+    "knownGaps",
+    "projectSummaryNote",
+    "limitations",
+    "state"
+  ],
+  "properties": {
+    "reportType": {
+      "const": "u-aetheria-w09-daily-report"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "deterministic": {
+      "const": true
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "day": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "timezone": {
+      "const": "UTC"
+    },
+    "sourceMode": {
+      "enum": [
+        "redacted-local",
+        "synthetic"
+      ]
+    },
+    "synthetic": {
+      "type": "boolean"
+    },
+    "sourceLabel": {
+      "type": "string"
+    },
+    "executionSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "realExecutedRuns",
+        "simulatedRuns",
+        "replayRuns",
+        "anyRealExecuted",
+        "anyReplay",
+        "anySynthetic"
+      ],
+      "properties": {
+        "realExecutedRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "simulatedRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replayRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "anyRealExecuted": {
+          "type": "boolean"
+        },
+        "anyReplay": {
+          "type": "boolean"
+        },
+        "anySynthetic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "stateFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "rules": {
+      "type": "object"
+    },
+    "baseline": {
+      "type": "object",
+      "required": [
+        "status",
+        "statusLabel",
+        "versionLabel",
+        "sampleRuns",
+        "requiredRuns",
+        "note"
+      ]
+    },
+    "patrolHealth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "statusLabel",
+        "day",
+        "runsTotal",
+        "primaryRuns",
+        "retestRuns",
+        "executedPrimaryRuns",
+        "executedRetestRuns",
+        "executedRuns",
+        "replayRuns",
+        "simulatedRuns",
+        "collectionFailedRuns",
+        "firstRunAt",
+        "lastRunAt"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "attention",
+            "no-data"
+          ]
+        },
+        "statusLabel": {
+          "type": "string"
+        },
+        "day": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "runsTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "primaryRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retestRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "executedPrimaryRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "executedRetestRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "executedRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replayRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "simulatedRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "collectionFailedRuns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "firstRunAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastRunAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alertsTotal",
+        "followUpCount",
+        "activeAlertsCount",
+        "dayNewAlertCount",
+        "dayMergedObservationCount",
+        "dayAlertsTouchedCount",
+        "dayRecoveredCount",
+        "dayRecurrenceCount",
+        "dayCoverageMissingCount",
+        "dayRetestCount",
+        "dayRetestStillAnomalous",
+        "dayRetestNotReproduced",
+        "dayRetestInconclusive",
+        "dayRetestIncompatible",
+        "pendingCount",
+        "persistentCount",
+        "recoveredCount",
+        "recurrenceCount",
+        "coverageMissingCount",
+        "confirmedRegressionCount",
+        "pendingUnconfirmedCount",
+        "transientNoiseRecoveredCount",
+        "blockedAlertCount",
+        "stateTotalOccurrences",
+        "stateMergedOccurrences",
+        "stateFollowUpAlerts",
+        "stateAlertsTotal"
+      ],
+      "properties": {
+        "alertsTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "followUpCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "activeAlertsCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayNewAlertCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayMergedObservationCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayAlertsTouchedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayRecoveredCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayRecurrenceCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayCoverageMissingCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayRetestCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayRetestStillAnomalous": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayRetestNotReproduced": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayRetestInconclusive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dayRetestIncompatible": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pendingCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "persistentCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recoveredCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recurrenceCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "coverageMissingCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "confirmedRegressionCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pendingUnconfirmedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "transientNoiseRecoveredCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blockedAlertCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stateTotalOccurrences": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stateMergedOccurrences": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stateFollowUpAlerts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stateAlertsTotal": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "alerts": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "followUpAlerts": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "recoveredOnDay": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "recurrenceOnDay": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "retestsOnDay": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "label"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "gapCodes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "knownGaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "line",
+          "lineLabel",
+          "label",
+          "count",
+          "roundKeys",
+          "roundAliases"
+        ],
+        "properties": {
+          "line": {
+            "enum": [
+              "V",
+              "T",
+              "D",
+              "W"
+            ]
+          },
+          "lineLabel": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "roundKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roundAliases": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "projectSummaryNote": {
+      "type": "string"
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "state": {
+      "$ref": "u-aetheria-w09-patrol-state-v1"
+    },
+    "asOfMode": {
+      "const": "utc-day-end"
+    },
+    "asOfCutoff": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "historyRestorable": {
+      "type": "boolean"
+    },
+    "historyRestoreIssues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "historyRestoreNote": {
+      "type": "string"
+    },
+    "unrestorableAlertCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stateSnapshotNote": {
+      "type": "string"
+    },
+    "comparisonCommits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "crossCommit",
+        "baseline",
+        "runs",
+        "note"
+      ],
+      "properties": {
+        "crossCommit": {
+          "type": "boolean"
+        },
+        "baseline": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

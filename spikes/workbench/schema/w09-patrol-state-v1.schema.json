@@ -1,0 +1,878 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "u-aetheria-w09-patrol-state-v1",
+  "title": "U-AETHERIA W09 Patrol Alert State v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "generatedAt",
+    "rules",
+    "sourceMode",
+    "synthetic",
+    "timezone",
+    "baseline",
+    "runs",
+    "archive",
+    "alerts",
+    "events",
+    "counters",
+    "lastDay"
+  ],
+  "properties": {
+    "format": {
+      "const": "u-aetheria-w09-patrol-state"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rulesVersion",
+        "baselineRuns",
+        "minBaselineSamples",
+        "slowdownPct",
+        "slowdownAbsMs",
+        "confirmSamples",
+        "maxRetests",
+        "maxRuns",
+        "maxAlerts",
+        "maxEvents",
+        "timezone"
+      ],
+      "properties": {
+        "rulesVersion": {
+          "const": "w09-rules/1"
+        },
+        "baselineRuns": {
+          "const": 3
+        },
+        "minBaselineSamples": {
+          "const": 3
+        },
+        "slowdownPct": {
+          "const": 30
+        },
+        "slowdownAbsMs": {
+          "const": 0.5
+        },
+        "confirmSamples": {
+          "const": 2
+        },
+        "maxRetests": {
+          "const": 2
+        },
+        "maxRuns": {
+          "const": 24
+        },
+        "maxAlerts": {
+          "const": 160
+        },
+        "maxEvents": {
+          "const": 480
+        },
+        "timezone": {
+          "const": "UTC"
+        }
+      }
+    },
+    "sourceMode": {
+      "enum": [
+        "redacted-local",
+        "synthetic"
+      ]
+    },
+    "synthetic": {
+      "type": "boolean"
+    },
+    "timezone": {
+      "const": "UTC"
+    },
+    "baseline": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "runKeys",
+            "referenceRunKey",
+            "startedAt",
+            "fixedAt",
+            "version"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "collecting",
+                "fixed"
+              ]
+            },
+            "runKeys": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "items": {
+                "$ref": "#/$defs/hash64"
+              }
+            },
+            "referenceRunKey": {
+              "$ref": "#/$defs/hash64"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "fixedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "version": {
+              "$ref": "#/$defs/version"
+            }
+          }
+        }
+      ]
+    },
+    "runs": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roundKey",
+          "kind",
+          "parentRoundKey",
+          "generatedAt",
+          "day",
+          "sourceHash",
+          "version",
+          "executed",
+          "synthetic",
+          "collectionQuality",
+          "knownGaps",
+          "gaps"
+        ],
+        "properties": {
+          "roundKey": {
+            "$ref": "#/$defs/hash64"
+          },
+          "kind": {
+            "enum": [
+              "initial",
+              "replay",
+              "retest"
+            ]
+          },
+          "parentRoundKey": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/hash64"
+              }
+            ]
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "day": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sourceHash": {
+            "$ref": "#/$defs/hash64"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "executed": {
+            "type": "boolean"
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "collectionQuality": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "passed",
+              "issues"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "passed",
+                  "failed",
+                  "incomplete",
+                  "skipped",
+                  "no-tests",
+                  "replay",
+                  "simulated"
+                ]
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "issues": {
+                "type": "array",
+                "maxItems": 24,
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "knownGaps": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "enum": [
+                "V",
+                "T",
+                "D",
+                "W"
+              ]
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "enum": [
+                "baseline-collecting",
+                "insufficient-baseline",
+                "git-version-unavailable",
+                "git-version-unverified",
+                "version-changed",
+                "line-incompatible",
+                "replay-not-executed",
+                "synthetic-demo",
+                "history-pruned",
+                "incomplete-history",
+                "event-log-truncated",
+                "no-patrol-runs",
+                "recovery-blocked-gap",
+                "invalid-duration",
+                "current-test-failed",
+                "collection-failed",
+                "collection-incomplete",
+                "collection-skipped",
+                "collection-no-tests",
+                "coverage-gap",
+                "history-unrestorable",
+                "cross-commit-baseline"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "archive": {
+      "type": "object",
+      "description": "W08 脱敏轮次档案（u-aetheria-w08-quality-archive 1.0 / w08-rules/2）；回放时剥离 projectSummary 与 targetCommit，固定为 null。"
+    },
+    "alerts": {
+      "type": "array",
+      "maxItems": 160,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "alertId",
+          "identityKey",
+          "type",
+          "line",
+          "targetKey",
+          "targetAlias",
+          "testKey",
+          "testAlias",
+          "status",
+          "firstSeenAt",
+          "lastSeenAt",
+          "firstSeenDay",
+          "lastSeenDay",
+          "occurrences",
+          "confirmationCount",
+          "confirmed",
+          "transientNoise",
+          "requiresFollowUp",
+          "recoveredAt",
+          "recoveredDay",
+          "recoveredRunKey",
+          "recurrenceCount",
+          "classification",
+          "currentState",
+          "blockedByGap",
+          "lastGapReason",
+          "initialJudgement",
+          "retests",
+          "retestSummary",
+          "evidenceRefs",
+          "updatedAt",
+          "updatedDay",
+          "demo",
+          "excludedFromReal"
+        ],
+        "properties": {
+          "alertId": {
+            "type": "string",
+            "pattern": "^告警-(?:ALL|[A-Za-z]+)-[0-9A-F]{8}$"
+          },
+          "identityKey": {
+            "$ref": "#/$defs/hash64"
+          },
+          "type": {
+            "enum": [
+              "failure",
+              "slowdown",
+              "coverage_missing",
+              "compatibility"
+            ]
+          },
+          "line": {
+            "enum": [
+              "A",
+              "R",
+              "H",
+              "iOS",
+              "ALL"
+            ]
+          },
+          "targetKey": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/hash64"
+              }
+            ]
+          },
+          "targetAlias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "testKey": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/hash64"
+              }
+            ]
+          },
+          "testAlias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "persistent",
+              "recovered",
+              "recurrence",
+              "coverage_missing"
+            ]
+          },
+          "firstSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "firstSeenDay": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "lastSeenDay": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "occurrences": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "confirmationCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "transientNoise": {
+            "type": "boolean"
+          },
+          "requiresFollowUp": {
+            "type": "boolean"
+          },
+          "recoveredAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recoveredDay": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recoveredRunKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recurrenceCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "classification": {
+            "enum": [
+              "new_failure",
+              "persistent_failure",
+              "recurrence",
+              "current_failure",
+              "slowdown",
+              "coverage_missing",
+              "compatibility"
+            ]
+          },
+          "currentState": {
+            "type": "string"
+          },
+          "blockedByGap": {
+            "type": "boolean"
+          },
+          "lastGapReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "initialJudgement": {
+            "type": "object"
+          },
+          "retests": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object"
+            }
+          },
+          "retestSummary": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "total",
+              "stillAnomalous",
+              "notReproduced",
+              "inconclusive",
+              "incompatible"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "stillAnomalous": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "notReproduced": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "inconclusive": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "incompatible": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedDay": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "demo": {
+            "type": "boolean"
+          },
+          "excludedFromReal": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 480,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seq",
+          "eventKey",
+          "day",
+          "at",
+          "alertId",
+          "type",
+          "transition",
+          "fromStatus",
+          "toStatus",
+          "roundKey",
+          "parentRoundKey",
+          "outcome",
+          "execution",
+          "snapshot",
+          "evidenceRef",
+          "retest"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "eventKey": {
+            "$ref": "#/$defs/hash64"
+          },
+          "day": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "alertId": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "failure",
+              "slowdown",
+              "coverage_missing",
+              "compatibility"
+            ]
+          },
+          "transition": {
+            "enum": [
+              "created",
+              "observed",
+              "recovered",
+              "recurrence",
+              "retest",
+              "blocked"
+            ]
+          },
+          "fromStatus": {
+            "enum": [
+              "pending",
+              "persistent",
+              "recovered",
+              "recurrence",
+              "coverage_missing",
+              null
+            ]
+          },
+          "toStatus": {
+            "enum": [
+              "pending",
+              "persistent",
+              "recovered",
+              "recurrence",
+              "coverage_missing"
+            ]
+          },
+          "roundKey": {
+            "$ref": "#/$defs/hash64"
+          },
+          "parentRoundKey": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/hash64"
+              }
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "still-anomalous",
+              "not-reproduced",
+              "inconclusive",
+              "incompatible",
+              null
+            ]
+          },
+          "execution": {
+            "enum": [
+              "actual-w07",
+              "simulated-demo",
+              "replay-evidence",
+              null
+            ]
+          },
+          "snapshot": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "occurrences",
+              "confirmationCount",
+              "confirmed",
+              "transientNoise",
+              "requiresFollowUp",
+              "recoveredAt",
+              "recoveredDay",
+              "recoveredRunKey",
+              "recurrenceCount",
+              "classification",
+              "currentState",
+              "blockedByGap",
+              "lastGapReason",
+              "lastSeenAt",
+              "lastSeenDay",
+              "updatedAt",
+              "updatedDay"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "pending",
+                  "persistent",
+                  "recovered",
+                  "recurrence",
+                  "coverage_missing"
+                ]
+              },
+              "occurrences": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "confirmationCount": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "confirmed": {
+                "type": "boolean"
+              },
+              "transientNoise": {
+                "type": "boolean"
+              },
+              "requiresFollowUp": {
+                "type": "boolean"
+              },
+              "recoveredAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recoveredDay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recoveredRunKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recurrenceCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "classification": {
+                "enum": [
+                  "new_failure",
+                  "persistent_failure",
+                  "recurrence",
+                  "current_failure",
+                  "slowdown",
+                  "coverage_missing",
+                  "compatibility"
+                ]
+              },
+              "currentState": {
+                "type": "string"
+              },
+              "blockedByGap": {
+                "type": "boolean"
+              },
+              "lastGapReason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lastSeenAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "lastSeenDay": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updatedDay": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            }
+          },
+          "evidenceRef": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "retest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "description": "扩展事件包含告警快照/证据/复验记录；核心为兼容历史证据亦接受仅旧 13 键的事件并按日保守还原。"
+      }
+    },
+    "counters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prunedRounds",
+        "prunedAlerts",
+        "prunedEvents",
+        "nextEventSeq"
+      ],
+      "properties": {
+        "prunedRounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prunedAlerts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prunedEvents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nextEventSeq": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "lastDay": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
+  },
+  "$defs": {
+    "hash64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "gitAvailable",
+        "gitCommit",
+        "gitDirty",
+        "capturedAt"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "git-worktree",
+            "git-worktree-unavailable",
+            "replay-archive-unbound",
+            "replay-synthetic-unbound",
+            "synthetic-demo"
+          ]
+        },
+        "gitAvailable": {
+          "type": "boolean"
+        },
+        "gitCommit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gitDirty": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

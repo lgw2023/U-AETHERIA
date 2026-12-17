@@ -5106,3 +5106,129 @@ main.page-width {
 #w08ProjectResult, #w08ProjectResult p, #w08FindingList, #w08ChecklistList, #w08ScopeSummary, #w08RulesNote { overflow-wrap: anywhere; word-break: break-word; }
 
 .w08-target-group .field-label { white-space: normal; line-height: 1.35; }
+
+/* W09 分线巡检与告警：沿用 W08 紧凑布局与浅色按钮，补充详情/复验对照 */
+#w09Entry,
+#w09Panel { --ink-muted: var(--ink-soft); }
+#w09Entry .btn-solid,
+#w09Panel .btn-solid {
+  color: var(--dark);
+  background: var(--cream);
+  border-color: var(--ink-soft);
+}
+#w09Entry .btn-solid:hover,
+#w09Panel .btn-solid:hover {
+  color: var(--dark);
+  background: var(--paper-deep);
+  border-color: var(--ink);
+}
+#w09Entry .btn-outline,
+#w09Panel .btn-outline {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--ink-soft);
+}
+#w09Entry .btn-outline:hover,
+#w09Panel .btn-outline:hover {
+  color: var(--dark);
+  background: var(--paper-deep);
+  border-color: var(--ink);
+}
+#w09Entry .btn-quiet,
+#w09Panel .btn-quiet {
+  color: var(--ink);
+  background: var(--surface-raised);
+  border-color: var(--ink-soft);
+}
+#w09Entry .btn-quiet:hover,
+#w09Panel .btn-quiet:hover {
+  color: var(--dark);
+  background: var(--paper-deep);
+  border-color: var(--ink);
+}
+#w09Entry .btn:focus-visible,
+#w09Panel .btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-color: var(--blue);
+}
+#w09Entry .btn:disabled,
+#w09Panel .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.w09-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  margin: 8px 0;
+}
+.w09-alert-row {
+  padding: 8px 10px;
+  background: rgba(255, 253, 246, 0.8);
+  border: 1px solid rgba(36, 61, 50, 0.18);
+  border-left: 3px solid var(--line-strong);
+  overflow-wrap: anywhere;
+}
+.w09-alert-row[data-priority="P0"] { border-left-color: #a93725; }
+.w09-alert-row[data-priority="P1"] { border-left-color: #a86b1f; }
+.w09-alert-row[data-priority="P2"] { border-left-color: var(--blue); }
+.w09-alert-row[data-priority="P3"] { border-left-color: #2f6b4f; }
+.w09-alert-row p { margin: 3px 0; font-size: 12px; line-height: 1.5; }
+.w09-alert-row[data-selected="true"] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue) inset;
+}
+.w09-alert-detail {
+  margin-top: 8px;
+  padding: 10px;
+  background: rgba(255, 253, 246, 0.9);
+  border: 1px solid rgba(36, 61, 50, 0.22);
+  border-left: 3px solid var(--blue);
+  overflow-wrap: anywhere;
+}
+.w09-alert-detail h4 { margin: 0 0 6px; font-size: 13px; }
+.w09-alert-detail p { margin: 4px 0; font-size: 12px; line-height: 1.5; }
+.w09-alert-detail table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.w09-alert-detail th, .w09-alert-detail td {
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid rgba(36, 61, 50, 0.16);
+  overflow-wrap: anywhere;
+}
+.w09-alert-detail th { background: rgba(236, 236, 226, 0.65); font-weight: 700; }
+.w09-evidence-list { margin: 5px 0 0; padding-left: 18px; font-size: 11.5px; line-height: 1.5; }
+.w09-gap-box, .w09-known-gaps {
+  margin-top: 7px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  background: rgba(255, 253, 246, 0.74);
+  border: 1px solid rgba(36, 61, 50, 0.18);
+  overflow-wrap: anywhere;
+}
+.w09-gap-box p, .w09-known-gaps p { margin: 3px 0; }
+.w09-known-gaps ul { margin: 4px 0 0; padding-left: 18px; }
+.w09-summary-pill[data-metric="followUp"] { border-color: #a86b1f; }
+.w09-summary-pill[data-metric="confirmed"] { border-color: #a93725; }
+.w09-run-table-wrap .table-scroll { margin-top: 6px; }
+.w09-mono { font-family: var(--font-mono); font-size: 11px; overflow-wrap: anywhere; }
+.w09-run-table-wrap table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.w09-run-table-wrap th, .w09-run-table-wrap td {
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid rgba(36, 61, 50, 0.16);
+  overflow-wrap: anywhere;
+}
+.w09-run-table-wrap th { background: rgba(236, 236, 226, 0.65); font-weight: 700; }
+@media (max-width: 560px) {
+  .w09-controls .filter-group { width: 100%; }
+  .w09-controls .select-input { width: 100%; }
+  #w09Panel .w08-toolbar .btn,
+  #w09Panel .w08-export-actions .btn { width: 100%; }
+  #w09Panel .w08-filters .filter-group { width: 100%; }
+  #w09Panel .w08-filters .select-input { width: 100%; }
+}

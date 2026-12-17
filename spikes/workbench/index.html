@@ -25,6 +25,7 @@
           <span class="source-pulse" aria-hidden="true"></span>
           <span id="sourceText">来源：合成样例</span>
         </div>
+        <button class="btn btn-outline" id="w09OpenTopBtn" type="button" aria-controls="w09Panel" aria-expanded="false">巡检告警</button>
         <button class="btn btn-outline" id="w08OpenTopBtn" type="button" aria-controls="w08Panel" aria-expanded="false">质量中心</button>
         <button class="btn btn-outline" id="w07OpenTopBtn" type="button" aria-controls="w07Panel" aria-expanded="false">统一可观测性</button>
         <button class="btn btn-outline" id="debugOpenTopBtn" type="button" aria-controls="debugPanel" aria-expanded="false">可视化调试</button>
@@ -77,6 +78,17 @@
       </div>
       <div class="w08-entry-actions">
         <button class="btn btn-solid btn-small" id="w08OpenBtn" type="button" aria-controls="w08Panel" aria-expanded="false">打开质量中心</button>
+      </div>
+    </section>
+
+    <section class="w08-entry-bar w09-entry-bar" id="w09Entry" aria-labelledby="w09EntryTitle">
+      <div class="w08-entry-main">
+        <p class="kicker">W09 / 分线巡检与告警</p>
+        <h2 id="w09EntryTitle">无人值守本地巡检、告警生命周期与按日日报</h2>
+        <span class="w08-entry-summary" id="w09EntrySummary" role="status" aria-live="polite">尚未载入巡检状态 · 仅显式本地文件</span>
+      </div>
+      <div class="w08-entry-actions">
+        <button class="btn btn-solid btn-small" id="w09OpenBtn" type="button" aria-controls="w09Panel" aria-expanded="false">打开巡检告警</button>
       </div>
     </section>
 
@@ -520,6 +532,132 @@
           <button class="btn btn-outline btn-small" id="w08ExportJsonBtn" type="button" disabled>导出质量报告（JSON）</button>
         </div>
         <p class="w08-download-note" id="w08DownloadNote">固定脱敏文件名：w08-quality-history.redacted.json / w08-quality-report.redacted.md / w08-quality-report.redacted.json</p>
+      </section>
+    </section>
+
+    <section class="panel w08-panel w09-panel" id="w09Panel" aria-labelledby="w09Title" tabindex="-1" hidden>
+      <div class="panel-heading w08-heading">
+        <div>
+          <p class="kicker">09 / 分线巡检与告警</p>
+          <h2 id="w09Title">W09 巡检状态、告警去重与按日脱敏日报</h2>
+        </div>
+        <div class="w08-head-actions">
+          <span class="head-chip">离线 · 只读 · 仅内存</span>
+          <button class="btn btn-quiet btn-small" id="w09BackBtn" type="button">返回工作台</button>
+        </div>
+      </div>
+      <p class="w08-scope-note" id="w09ScopeSummary">仅导入显式本地 W09 巡检状态/日报 JSON 或使用内置合成演示样例；不联网、不扫描目录、不执行导入内容、不保存。UTC 日汇总，未运行区间按数据缺口显示，不冒充连续在线观测。</p>
+      <div class="w08-toolbar">
+        <button class="btn btn-solid btn-small" id="w09ImportBtn" type="button">导入巡检状态/日报 JSON</button>
+        <input id="w09FileInput" type="file" accept=".json,application/json" hidden>
+        <button class="btn btn-outline btn-small" id="w09SampleBtn" type="button">载入合成演示样例</button>
+        <button class="btn btn-quiet btn-small" id="w09ClearBtn" type="button">清空巡检状态</button>
+        <span class="w08-toolbar-note">状态 ≤2 MiB · 日报 ≤6 MiB · 最多 24 轮 · 仅显式文件</span>
+      </div>
+      <div class="w08-alert" id="w09Alert" role="alert" hidden>
+        <p id="w09AlertText"></p>
+        <button class="text-btn" id="w09AlertDismiss" type="button">关闭</button>
+      </div>
+      <p class="w08-status" id="w09Status" role="status" aria-live="polite">—</p>
+
+      <section class="w08-section" aria-labelledby="w09OverviewTitle">
+        <div class="w08-section-head">
+          <h3 id="w09OverviewTitle">巡检总览（明确 UTC 日期）</h3>
+          <span class="scope-chip" id="w09SourceChip">尚未载入</span>
+        </div>
+        <div class="w09-controls">
+          <div class="filter-group">
+            <label class="field-label" for="w09DaySelect">日报日期（UTC）</label>
+            <select id="w09DaySelect" class="select-input select-compact"></select>
+          </div>
+          <span class="scope-chip" id="w09BaselineChip">基线：—</span>
+          <span class="scope-chip" id="w09HealthChip">巡检健康：—</span>
+          <span class="w08-note" id="w09DayMeta">按明确 UTC 日期汇总；未运行日显示数据缺口。</span>
+        </div>
+        <div class="w08-demo-banner" id="w09DemoBanner" hidden>合成演示（非实测）：模拟复验与告警不计入真实告警/合并结论；executed=false，严格与实测隔离。</div>
+        <div class="w08-summary-strip" id="w09SummaryStrip"></div>
+        <p class="w08-note" id="w09ProjectIsolationNote">语义隔离：W08 项目级 summary 与分线巡检独立，不读取项目 summary、不授予合并或发行结论；真实执行/离线回放/合成演示逐轮标注。</p>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w09AlertsTitle">
+        <div class="w08-section-head">
+          <h3 id="w09AlertsTitle">告警生命周期、去重与复验对照</h3>
+          <span class="scope-chip" id="w09AlertsChip">0 条告警</span>
+        </div>
+        <p class="w08-note" id="w09RulesNote">稳定身份 = 线别 + 目标 + 测试 + 类型（完整脱敏哈希键，不按显示名合并、不混线）。状态：待确认（首次单次异常/未确认抖动）→ 持续（独立复现/复验仍异常确认）→ 恢复（仅有效完整通过样本，缺口/不兼容/跳过/超时/空结果/未接入不推断恢复）→ 复发；覆盖缺失单列。复验只针对当轮异常且限次，保留初判与结果；复验通过不抹除测试失败初判；同一输入幂等、历史跨批延续。性能按固定基线中位数及相对 ≥30% + 绝对 ≥0.5 ms 双阈值防抖。</p>
+        <div class="w08-filters">
+          <div class="filter-group">
+            <label class="field-label" for="w09LineFilter">线别</label>
+            <select id="w09LineFilter" class="select-input select-compact">
+              <option value="all">全部线别</option>
+              <option value="A">A</option>
+              <option value="R">R</option>
+              <option value="H">H</option>
+              <option value="iOS">iOS</option>
+              <option value="ALL">全工程版本</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w09StatusFilter">状态</label>
+            <select id="w09StatusFilter" class="select-input select-compact">
+              <option value="all">全部状态</option>
+              <option value="pending">待确认</option>
+              <option value="persistent">持续</option>
+              <option value="recovered">恢复</option>
+              <option value="recurrence">复发</option>
+              <option value="coverage_missing">覆盖缺失</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w09TypeFilter">类型</label>
+            <select id="w09TypeFilter" class="select-input select-compact">
+              <option value="all">全部类型</option>
+              <option value="failure">测试失败</option>
+              <option value="slowdown">性能变慢</option>
+              <option value="coverage_missing">覆盖/数据缺失</option>
+              <option value="compatibility">兼容性待复核</option>
+            </select>
+          </div>
+          <div class="filter-group w08-search-group">
+            <label class="field-label" for="w09QueryInput">关键词</label>
+            <input class="text-input" id="w09QueryInput" type="search" placeholder="告警标识、别名、类型、状态或建议" maxlength="80" autocomplete="off" spellcheck="false">
+          </div>
+          <button class="btn btn-quiet btn-small" id="w09ResetFilters" type="button">重置筛选</button>
+        </div>
+        <p class="w08-note" id="w09FilterMeta">尚未载入巡检状态。</p>
+        <div class="w08-finding-list" id="w09AlertList" aria-label="W09 告警列表"></div>
+        <div class="w08-evidence-detail w09-alert-detail" id="w09AlertDetail" tabindex="-1" hidden></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w09GapsTitle">
+        <div class="w08-section-head">
+          <h3 id="w09GapsTitle">版本基线、数据缺口与未接入线别</h3>
+          <span class="scope-chip" id="w09GapsChip">—</span>
+        </div>
+        <div class="w09-gap-box" id="w09GapSummary"></div>
+        <div class="w09-known-gaps" id="w09KnownGapList"></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w09RunsTitle">
+        <div class="w08-section-head">
+          <h3 id="w09RunsTitle">轮次追溯（真实执行 / 离线回放 / 合成演示）</h3>
+          <span class="scope-chip" id="w09RunsChip">0 轮</span>
+        </div>
+        <p class="w08-note">逐轮标注真实 W07 采集、离线回放（未执行）或合成演示（模拟）；回放归档不绑定当前 Git 提交；真实轮次记录本树 Git 提交与脏状态。缺失/跳过/不兼容/超时按缺口展示，不推断恢复。</p>
+        <div class="table-scroll" id="w09RunTable"></div>
+      </section>
+
+      <section class="w08-section w08-export" aria-labelledby="w09ExportTitle">
+        <div class="w08-section-head">
+          <h3 id="w09ExportTitle">按日脱敏日报导出与回读（仅显式点击）</h3>
+          <span class="scope-chip" id="w09BoundaryChip">脱敏输出</span>
+        </div>
+        <div class="w08-export-actions">
+          <button class="btn btn-solid btn-small" id="w09ExportMdBtn" type="button" disabled>导出当日日报（Markdown）</button>
+          <button class="btn btn-solid btn-small" id="w09ExportJsonBtn" type="button" disabled>导出当日日报（JSON，可回读）</button>
+          <button class="btn btn-outline btn-small" id="w09ExportStateBtn" type="button" disabled>导出巡检状态（JSON）</button>
+        </div>
+        <p class="w08-download-note" id="w09DownloadNote">固定脱敏文件名：w09-daily-YYYY-MM-DD.redacted.md / .json 与 w09-patrol-state.redacted.json；JSON 日报内嵌同指纹状态，可重新导入回读。</p>
       </section>
     </section>
 

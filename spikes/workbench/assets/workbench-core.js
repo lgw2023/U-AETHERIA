@@ -9703,6 +9703,3722 @@
     return w08ValidateArchive(next);
   }
 
+  var W09_STATE_FORMAT = 'u-aetheria-w09-patrol-state';
+  var W09_STATE_VERSION = '1.0';
+  var W09_REPORT_FORMAT = 'u-aetheria-w09-daily-report';
+  var W09_REPORT_VERSION = '1.0';
+  var W09_EMPTY_TIME = '1970-01-01T00:00:00.000Z';
+  var W09_MAX_STATE_BYTES = 2 * 1024 * 1024;
+  var W09_MAX_REPORT_BYTES = 6 * 1024 * 1024;
+  var W09_MAX_RETESTS_PER_ALERT = 6;
+  var W09_RULES = {
+    rulesVersion: 'w09-rules/1',
+    baselineRuns: 3,
+    minBaselineSamples: 3,
+    slowdownPct: 30,
+    slowdownAbsMs: 0.5,
+    confirmSamples: 2,
+    maxRetests: 2,
+    maxRuns: 24,
+    maxAlerts: 160,
+    maxEvents: 480,
+    timezone: 'UTC'
+  };
+  var W09_STATUSES = ['pending', 'persistent', 'recovered', 'recurrence', 'coverage_missing'];
+  var W09_STATUS_LABELS = Object.freeze({
+    pending: '待确认',
+    persistent: '持续',
+    recovered: '恢复',
+    recurrence: '复发',
+    coverage_missing: '覆盖缺失'
+  });
+  var W09_ALERT_TYPES = ['failure', 'slowdown', 'coverage_missing', 'compatibility'];
+  var W09_TYPE_LABELS = Object.freeze({
+    failure: '测试失败',
+    slowdown: '性能变慢',
+    coverage_missing: '覆盖/数据缺失',
+    compatibility: '兼容性待复核'
+  });
+  var W09_VERSION_SOURCES = ['git-worktree', 'git-worktree-unavailable', 'replay-archive-unbound', 'replay-synthetic-unbound', 'synthetic-demo'];
+  var W09_RETEST_OUTCOMES = ['still-anomalous', 'not-reproduced', 'inconclusive', 'incompatible'];
+  var W09_RETEST_EXECUTIONS = ['actual-w07', 'simulated-demo', 'replay-evidence'];
+  var W09_CLASSIFICATIONS = ['new_failure', 'persistent_failure', 'recurrence', 'current_failure', 'slowdown', 'coverage_missing', 'compatibility'];
+  var W09_GAP_CODES = Object.freeze({
+    'baseline-collecting': '基线样本收集中（尚未固定）',
+    'insufficient-baseline': '性能比较基线样本不足（未判定退化）',
+    'git-version-unavailable': '本树 Git 版本信息不可用（未伪造提交）',
+    'git-version-unverified': '回放归档未绑定本树 Git 提交（版本未验证）',
+    'version-changed': '运行版本与本树固定基线不一致（Git 提交或脏状态变化）',
+    'line-incompatible': '线别目标/版本/配置/资源口径与基线不兼容（待复核）',
+    'replay-not-executed': '离线回放（未执行真实采集）',
+    'synthetic-demo': '合成演示（非实测，已排除真实告警）',
+    'history-pruned': '历史轮次/告警/事件超过容量上限已裁剪',
+    'incomplete-history': '最近连续可比证据窗口受缺口/不兼容/裁剪限制（缺口后重新判定，不跨缺口拼接）',
+    'event-log-truncated': '事件日志超过容量上限已裁剪，历史日统计可能不完整',
+    'no-patrol-runs': '指定日期没有巡检记录（如实显示数据缺口）',
+    'recovery-blocked-gap': '恢复判断受缺测/不兼容/不完整历史阻塞（未推断恢复）',
+    'invalid-duration': '耗时缺失或无效（未做性能判定或恢复）',
+    'current-test-failed': '当前测试失败（性能/恢复未成立）',
+    'collection-failed': '本轮采集质量存在实际失败',
+    'collection-incomplete': '本轮采集质量存在超时/中断/不完整',
+    'collection-skipped': '本轮采集存在跳过',
+    'collection-no-tests': '本轮采集无测试结果',
+    'coverage-gap': '主覆盖/测试缺测、跳过或不完整（阻塞恢复判断）',
+    'history-unrestorable': '所选 UTC 日历史因容量裁剪或旧格式缺少快照而不足，不可完整还原（不回填未来值）',
+    'cross-commit-baseline': '已显式授权跨干净 Git 提交比较（固定基线完整 SHA 精确匹配；仍校验目标/配置/资源口径）'
+  });
+  var W09_GAP_CODES_LIST = Object.keys(W09_GAP_CODES);
+  var W09_PROJECT_SUMMARY_NOTE = 'W08 项目级 summary/合并就绪与分线巡检语义隔离；W09 不评估项目 summary，也不授予合并或发行结论';
+  var W09_KNOWN_GAP_LABELS = Object.freeze({ V: 'V 线未接入/未运行缺口（非失败）', T: 'T 线未接入/未运行缺口（非失败）', D: 'D 线未接入/未运行缺口（非失败）', W: 'W 工作台无法自观测缺口（非失败）' });
+  var W09_LIMITATIONS = Object.freeze([
+    '巡检是显式本地前台任务或有界回放，不代表连续在线观测；未运行日期或区间按数据缺口显示。',
+    '日期统一按 UTC（YYYY-MM-DD）聚合，跨时区查看需换算到对应 UTC 日。',
+    '性能按固定基线的稳健中位数及相对+绝对双阈值比较，单次异常仅待确认；不是统计显著性检验。',
+    'Git 提交与脏状态来自本树只读查询；离线回放归档不绑定当前提交，版本未验证。',
+    '自动复验只针对当轮异常且有界执行，保留初判与复验结果；复验通过不能抹除测试失败初判。',
+    '缺测、不兼容、跳过、空结果、超时、未接入线别不作为恢复依据。',
+    'W08 项目级 summary 与分线巡检语义隔离，不参与 W09 告警、也不授予合并或发行结论。',
+    'W09 状态与报告仅包含脱敏别名、哈希与轮次键，不包含原始日志、路径、环境、账号或密钥。'
+  ]);
+
+  function w09Fail(message) {
+    return w08Fail(message);
+  }
+
+  function w09HasOwn(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  function w09ExactKeys(obj, keys) {
+    if (!w08IsPlainObject(obj)) return false;
+    var actual = Object.keys(obj).sort();
+    var expected = keys.slice().sort();
+    if (actual.length !== expected.length) return false;
+    for (var i = 0; i < actual.length; i += 1) {
+      if (actual[i] !== expected[i]) return false;
+    }
+    return true;
+  }
+
+  function w09Clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function w09IsInt(value, min, max) {
+    return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+  }
+
+  function w09IsNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function w09IsDayString(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    var ms = Date.parse(value + 'T00:00:00.000Z');
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+  }
+
+  function w09UtcDay(iso) {
+    if (typeof iso !== 'string') return null;
+    var ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  function w09GitVersionFromSignals(commit, dirty, capturedAt) {
+    var at = w08IsIsoTimestamp(capturedAt) ? capturedAt : new Date(0).toISOString();
+    if (typeof commit === 'string' && typeof dirty === 'boolean' &&
+        (w08IsHash64(commit) || /^[0-9a-f]{40}$/.test(commit))) {
+      return {
+        source: 'git-worktree',
+        gitAvailable: true,
+        gitCommit: commit.toLowerCase(),
+        gitDirty: dirty,
+        capturedAt: at
+      };
+    }
+    return {
+      source: 'git-worktree-unavailable',
+      gitAvailable: false,
+      gitCommit: null,
+      gitDirty: null,
+      capturedAt: at
+    };
+  }
+
+  function w09UnboundVersion(source) {
+    return {
+      source: source,
+      gitAvailable: false,
+      gitCommit: null,
+      gitDirty: null,
+      capturedAt: null
+    };
+  }
+
+  function w09ValidateVersion(raw) {
+    if (!w09ExactKeys(raw, ['source', 'gitAvailable', 'gitCommit', 'gitDirty', 'capturedAt'])) {
+      return w09Fail('W09 版本信息字段无效');
+    }
+    if (W09_VERSION_SOURCES.indexOf(raw.source) === -1) return w09Fail('W09 版本来源无效');
+    if (typeof raw.gitAvailable !== 'boolean' || typeof raw.gitDirty !== 'boolean' && raw.gitDirty !== null) {
+      return w09Fail('W09 版本状态无效');
+    }
+    if (raw.gitCommit !== null && typeof raw.gitCommit !== 'string') return w09Fail('W09 版本提交无效');
+    if (raw.capturedAt !== null && !w08IsIsoTimestamp(raw.capturedAt)) return w09Fail('W09 版本时间无效');
+    if (raw.source === 'git-worktree') {
+      if (raw.gitAvailable === true) {
+        if (typeof raw.gitCommit !== 'string' || !(/^[0-9a-f]{40}$/.test(raw.gitCommit) || w08IsHash64(raw.gitCommit))) {
+          return w09Fail('W09 Git 提交哈希无效');
+        }
+        if (typeof raw.gitDirty !== 'boolean' || raw.capturedAt === null) return w09Fail('W09 Git 脏状态或时间缺失');
+      } else {
+        if (raw.gitCommit !== null || raw.gitDirty !== null || raw.capturedAt === null) {
+          return w09Fail('W09 不可用版本信息的字段不一致');
+        }
+      }
+    } else if (raw.source === 'git-worktree-unavailable') {
+      if (raw.gitAvailable !== false || raw.gitCommit !== null || raw.gitDirty !== null) {
+        return w09Fail('W09 不可用版本信息的字段不一致');
+      }
+    } else {
+      if (raw.gitAvailable !== false || raw.gitCommit !== null || raw.gitDirty !== null || raw.capturedAt !== null) {
+        return w09Fail('W09 回放/合成版本信息不得绑定 Git 提交');
+      }
+    }
+    return { ok: true, version: raw };
+  }
+
+  function w09CompareVersions(base, current) {
+    var reasons = [];
+    var caveats = [];
+    if (!base || !current || base.source !== current.source) {
+      reasons.push('version-source-changed');
+    } else if (current.source === 'git-worktree') {
+      if (base.gitCommit !== current.gitCommit) reasons.push('version-commit-changed');
+      if (base.gitDirty !== current.gitDirty) reasons.push('version-dirty-changed');
+    } else if (current.source === 'git-worktree-unavailable') {
+      caveats.push('git-version-unavailable');
+    } else if (current.source === 'replay-archive-unbound' || current.source === 'replay-synthetic-unbound') {
+      caveats.push('git-version-unverified');
+    } else if (current.source === 'synthetic-demo') {
+      caveats.push('synthetic-demo');
+    }
+    return { compatible: reasons.length === 0, reasons: reasons, caveats: caveats };
+  }
+
+  function w09SameVersionIdentity(a, b) {
+    if (!a || !b) return false;
+    return a.source === b.source && a.gitAvailable === b.gitAvailable &&
+      a.gitCommit === b.gitCommit && a.gitDirty === b.gitDirty;
+  }
+
+  function w09IsCleanGitVersion(version) {
+    return !!version && version.source === 'git-worktree' && version.gitAvailable === true &&
+      version.gitDirty === false && typeof version.gitCommit === 'string' &&
+      (/^[0-9a-f]{40}$/.test(version.gitCommit) || w08IsHash64(version.gitCommit));
+  }
+
+  function w09RunVersionCompatibility(state, run) {
+    if (!state.baseline) return { compatible: true, crossCommit: false, reasons: [], caveats: [] };
+    if (state.baseline.status === 'fixed' && run.gaps && run.gaps.indexOf('cross-commit-baseline') !== -1 &&
+        w09IsCleanGitVersion(state.baseline.version) && w09IsCleanGitVersion(run.version)) {
+      return {
+        compatible: true,
+        crossCommit: run.version.gitCommit !== state.baseline.version.gitCommit,
+        reasons: [],
+        caveats: []
+      };
+    }
+    var cmp = w09CompareVersions(state.baseline.version, run.version);
+    cmp.crossCommit = false;
+    return cmp;
+  }
+
+  function w09RunLineContextReasons(lineSnap, baselineLine) {
+    if (!baselineLine || !lineSnap || lineSnap.sourceType === 'unavailable' || lineSnap.status === 'not-run') return [];
+    return w08ContextReasons([baselineLine, lineSnap]);
+  }
+
+  function w09VersionLabel(version) {
+    if (!version) return '未记录版本';
+    if (version.source === 'git-worktree' && version.gitAvailable) {
+      return 'Git ' + version.gitCommit.slice(0, 12) + ' · ' + (version.gitDirty ? '工作树脏' : '工作树干净');
+    }
+    if (version.source === 'git-worktree-unavailable' || version.source === 'git-worktree') return 'Git 版本不可用（未伪造提交）';
+    if (version.source === 'replay-archive-unbound') return '回放归档未绑定提交（版本未验证）';
+    if (version.source === 'replay-synthetic-unbound') return '合成归档回放（版本未验证）';
+    if (version.source === 'synthetic-demo') return '合成演示时间线（非真实版本）';
+    return '未知版本';
+  }
+
+  function w09ValidateCollectionQuality(raw) {
+    if (!w09ExactKeys(raw, ['status', 'passed', 'issues'])) return w09Fail('W09 采集质量字段无效');
+    if (['passed', 'failed', 'incomplete', 'skipped', 'no-tests', 'replay', 'simulated'].indexOf(raw.status) === -1) {
+      return w09Fail('W09 采集质量状态无效');
+    }
+    if (typeof raw.passed !== 'boolean') return w09Fail('W09 采集质量通过标记无效');
+    var shouldPass = raw.status === 'passed' || raw.status === 'replay' || raw.status === 'simulated';
+    if (raw.passed !== shouldPass) return w09Fail('W09 采集质量通过标记不一致');
+    if (!Array.isArray(raw.issues) || raw.issues.length > 24) return w09Fail('W09 采集质量问题列表无效');
+    for (var i = 0; i < raw.issues.length; i += 1) {
+      if (typeof raw.issues[i] !== 'string' || !/^[A-Za-z0-9-]{1,48}(?::[a-z0-9-]{1,32})?$/.test(raw.issues[i])) {
+        return w09Fail('W09 采集质量问题代码无效');
+      }
+    }
+    return { ok: true, quality: raw };
+  }
+
+  function w09CollectionQualityLabel(quality) {
+    if (!quality) return '未记录采集质量';
+    var labels = {
+      passed: '采集质量通过',
+      failed: '存在实际失败',
+      incomplete: '采集不完整/超时或输出不完整',
+      skipped: '存在跳过',
+      'no-tests': '无测试结果',
+      replay: '离线回放（未执行）',
+      simulated: '合成演示数据（非执行）'
+    };
+    return labels[quality.status] || '采集质量未知';
+  }
+
+  function w09ValidateRun(raw) {
+    if (!w09ExactKeys(raw, ['roundKey', 'kind', 'parentRoundKey', 'generatedAt', 'day', 'sourceHash', 'version', 'executed', 'synthetic', 'collectionQuality', 'knownGaps', 'gaps'])) {
+      return w09Fail('W09 轮次元数据字段无效');
+    }
+    if (!w08IsHash64(raw.roundKey) || !w08IsHash64(raw.sourceHash)) return w09Fail('W09 轮次哈希无效');
+    if (['initial', 'replay', 'retest'].indexOf(raw.kind) === -1) return w09Fail('W09 轮次类型无效');
+    if (raw.kind === 'retest') {
+      if (!w08IsHash64(raw.parentRoundKey)) return w09Fail('W09 复验父轮次无效');
+    } else if (raw.parentRoundKey !== null) {
+      return w09Fail('W09 非复验轮次不得指定父轮次');
+    }
+    if (!w08IsIsoTimestamp(raw.generatedAt)) return w09Fail('W09 轮次时间无效');
+    if (!w09IsDayString(raw.day) || raw.day !== w09UtcDay(raw.generatedAt)) return w09Fail('W09 轮次日期必须为 UTC 日期');
+    if (typeof raw.executed !== 'boolean' || typeof raw.synthetic !== 'boolean') return w09Fail('W09 轮次执行标记无效');
+    var version = w09ValidateVersion(raw.version);
+    if (!version.ok) return version;
+    var quality = w09ValidateCollectionQuality(raw.collectionQuality);
+    if (!quality.ok) return quality;
+    if (!Array.isArray(raw.knownGaps) || raw.knownGaps.length > 4) return w09Fail('W09 已知缺口列表无效');
+    for (var i = 0; i < raw.knownGaps.length; i += 1) {
+      if (['V', 'T', 'D', 'W'].indexOf(raw.knownGaps[i]) === -1) return w09Fail('W09 已知缺口线别无效');
+      if (i > 0 && raw.knownGaps[i - 1] >= raw.knownGaps[i]) return w09Fail('W09 已知缺口列表必须有序且唯一');
+    }
+    if (!Array.isArray(raw.gaps) || raw.gaps.length > 16) return w09Fail('W09 轮次缺口列表无效');
+    for (var gi = 0; gi < raw.gaps.length; gi += 1) {
+      if (W09_GAP_CODES_LIST.indexOf(raw.gaps[gi]) === -1) return w09Fail('W09 轮次缺口代码无效');
+      if (gi > 0 && raw.gaps[gi - 1] >= raw.gaps[gi]) return w09Fail('W09 轮次缺口列表必须有序且唯一');
+    }
+    if (raw.synthetic) {
+      if (raw.version.source !== 'synthetic-demo' && raw.version.source !== 'replay-synthetic-unbound') {
+        return w09Fail('W09 合成轮次版本来源无效');
+      }
+      if (raw.executed !== false) return w09Fail('W09 合成演示不得标记为实际执行');
+    } else if (raw.executed === true) {
+      if (raw.kind !== 'initial' && raw.kind !== 'retest') return w09Fail('W09 回放轮次不得标记为真实执行');
+      if (raw.version.source !== 'git-worktree' && raw.version.source !== 'git-worktree-unavailable') {
+        return w09Fail('W09 真实执行轮次必须记录本树 Git 版本信息');
+      }
+    }
+    return { ok: true, run: raw };
+  }
+
+  function w09ValidateReasonCodes(raw) {
+    if (!Array.isArray(raw) || raw.length > 16) return w09Fail('W09 原因代码列表无效');
+    for (var i = 0; i < raw.length; i += 1) {
+      if (typeof raw[i] !== 'string' || !/^[a-z][a-z0-9-]{1,40}$/.test(raw[i])) return w09Fail('W09 原因代码无效');
+    }
+    return { ok: true };
+  }
+
+  function w09ValidateInitialJudgement(raw) {
+    if (!w09ExactKeys(raw, ['roundKey', 'day', 'at', 'execution', 'executed', 'synthetic', 'category', 'state', 'reasonCodes', 'durationMs', 'baselineMedianMs', 'baselineSamples', 'thresholdPct', 'thresholdAbsMs'])) {
+      return w09Fail('W09 初判字段无效');
+    }
+    if (!w08IsHash64(raw.roundKey) || !w09IsDayString(raw.day) || !w08IsIsoTimestamp(raw.at)) return w09Fail('W09 初判轮次或时间无效');
+    if (W09_RETEST_EXECUTIONS.indexOf(raw.execution) === -1) return w09Fail('W09 初判执行来源无效');
+    if (typeof raw.executed !== 'boolean' || typeof raw.synthetic !== 'boolean') return w09Fail('W09 初判执行标记无效');
+    if (raw.executed !== (raw.execution === 'actual-w07')) return w09Fail('W09 初判执行标记不一致');
+    if (raw.synthetic !== (raw.execution === 'simulated-demo')) return w09Fail('W09 初判合成标记不一致');
+    if (W09_CLASSIFICATIONS.indexOf(raw.category) === -1) return w09Fail('W09 初判分类无效');
+    if (typeof raw.state !== 'string' || !/^[a-z][a-z0-9-]{1,31}$/.test(raw.state)) return w09Fail('W09 初判状态无效');
+    var reasons = w09ValidateReasonCodes(raw.reasonCodes);
+    if (!reasons.ok) return reasons;
+    if (raw.durationMs !== null && (!w09IsNumber(raw.durationMs) || raw.durationMs < 0)) return w09Fail('W09 初判耗时无效');
+    if (raw.baselineMedianMs !== null && (!w09IsNumber(raw.baselineMedianMs) || raw.baselineMedianMs <= 0)) return w09Fail('W09 初判基线耗时无效');
+    if (raw.baselineSamples !== null && !w09IsInt(raw.baselineSamples, 0, 1000)) return w09Fail('W09 初判基线样本数无效');
+    if (raw.thresholdPct !== null && (!w09IsNumber(raw.thresholdPct) || raw.thresholdPct <= 0)) return w09Fail('W09 初判阈值百分比无效');
+    if (raw.thresholdAbsMs !== null && (!w09IsNumber(raw.thresholdAbsMs) || raw.thresholdAbsMs <= 0)) return w09Fail('W09 初判阈值绝对耗时无效');
+    return { ok: true, judgement: raw };
+  }
+
+  function w09ValidateRetest(raw) {
+    if (!w09ExactKeys(raw, ['roundKey', 'parentRoundKey', 'day', 'at', 'execution', 'executed', 'synthetic', 'outcome', 'state', 'durationMs', 'baselineMedianMs', 'reasonCodes'])) {
+      return w09Fail('W09 复验记录字段无效');
+    }
+    if (!w08IsHash64(raw.roundKey) || !w08IsHash64(raw.parentRoundKey) || !w09IsDayString(raw.day) || !w08IsIsoTimestamp(raw.at)) {
+      return w09Fail('W09 复验轮次或时间无效');
+    }
+    if (W09_RETEST_EXECUTIONS.indexOf(raw.execution) === -1) return w09Fail('W09 复验执行来源无效');
+    if (W09_RETEST_OUTCOMES.indexOf(raw.outcome) === -1) return w09Fail('W09 复验结论无效');
+    if (typeof raw.executed !== 'boolean' || typeof raw.synthetic !== 'boolean') return w09Fail('W09 复验执行标记无效');
+    if (raw.executed !== (raw.execution === 'actual-w07')) return w09Fail('W09 复验执行标记不一致');
+    if (raw.synthetic && raw.execution !== 'simulated-demo' && raw.execution !== 'replay-evidence') return w09Fail('W09 复验合成标记不一致');
+    if (typeof raw.state !== 'string' || !/^[a-z][a-z0-9-]{1,31}$/.test(raw.state)) return w09Fail('W09 复验状态无效');
+    if (raw.durationMs !== null && (!w09IsNumber(raw.durationMs) || raw.durationMs < 0)) return w09Fail('W09 复验耗时无效');
+    if (raw.baselineMedianMs !== null && (!w09IsNumber(raw.baselineMedianMs) || raw.baselineMedianMs <= 0)) return w09Fail('W09 复验基线耗时无效');
+    var reasons = w09ValidateReasonCodes(raw.reasonCodes);
+    if (!reasons.ok) return reasons;
+    return { ok: true, retest: raw };
+  }
+
+  function w09ValidateEvidenceRef(raw) {
+    if (!w09ExactKeys(raw, ['roundKey', 'day', 'role', 'line', 'targetAlias', 'testAlias', 'sourceHash', 'state', 'failureRef', 'logRef'])) {
+      return w09Fail('W09 证据引用字段无效');
+    }
+    if (!w08IsHash64(raw.roundKey) || !w09IsDayString(raw.day) || !w08IsHash64(raw.sourceHash)) return w09Fail('W09 证据引用哈希或日期无效');
+    if (['initial', 'observed', 'recovered', 'gap', 'compatibility'].indexOf(raw.role) === -1) return w09Fail('W09 证据引用角色无效');
+    if (['A', 'R', 'H', 'iOS', 'ALL'].indexOf(raw.line) === -1) return w09Fail('W09 证据引用线别无效');
+    if (raw.targetAlias !== null && (typeof raw.targetAlias !== 'string' || !/^目标-[A-Za-z]+-[0-9A-F]{6}$/.test(raw.targetAlias))) return w09Fail('W09 证据目标别名无效');
+    if (raw.testAlias !== null && (typeof raw.testAlias !== 'string' || !/^检查项-[A-Za-z]+-[0-9A-F]{6}$/.test(raw.testAlias))) return w09Fail('W09 证据测试别名无效');
+    if (raw.line === 'ALL' && (raw.targetAlias !== null || raw.testAlias !== null)) return w09Fail('W09 全工程证据不得含别名');
+    if (typeof raw.state !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(raw.state)) return w09Fail('W09 证据状态无效');
+    if (raw.failureRef !== null && (typeof raw.failureRef !== 'string' || !/^失败-[0-9A-F]{8}$/.test(raw.failureRef))) return w09Fail('W09 证据失败引用无效');
+    if (raw.logRef !== null && (typeof raw.logRef !== 'string' || !/^日志-[0-9A-F]{8}$/.test(raw.logRef))) return w09Fail('W09 证据日志引用无效');
+    return { ok: true, ref: raw };
+  }
+
+  function w09ValidateAlert(raw) {
+    if (!w09ExactKeys(raw, ['alertId', 'identityKey', 'type', 'line', 'targetKey', 'targetAlias', 'testKey', 'testAlias', 'status', 'firstSeenAt', 'lastSeenAt', 'firstSeenDay', 'lastSeenDay', 'occurrences', 'confirmationCount', 'confirmed', 'transientNoise', 'requiresFollowUp', 'recoveredAt', 'recoveredDay', 'recoveredRunKey', 'recurrenceCount', 'classification', 'currentState', 'blockedByGap', 'lastGapReason', 'initialJudgement', 'retests', 'retestSummary', 'evidenceRefs', 'updatedAt', 'updatedDay', 'demo', 'excludedFromReal'])) {
+      return w09Fail('W09 告警字段无效');
+    }
+    if (typeof raw.alertId !== 'string' || !/^告警-(?:ALL|[A-Za-z]+)-[0-9A-F]{8}$/.test(raw.alertId)) return w09Fail('W09 告警标识无效');
+    if (!w08IsHash64(raw.identityKey)) return w09Fail('W09 告警身份键无效');
+    if (W09_ALERT_TYPES.indexOf(raw.type) === -1) return w09Fail('W09 告警类型无效');
+    if (['A', 'R', 'H', 'iOS', 'ALL'].indexOf(raw.line) === -1) return w09Fail('W09 告警线别无效');
+    if (raw.targetKey !== null && !w08IsHash64(raw.targetKey)) return w09Fail('W09 告警目标键无效');
+    if (raw.testKey !== null && !w08IsHash64(raw.testKey)) return w09Fail('W09 告警测试键无效');
+    if (raw.targetAlias !== null && (typeof raw.targetAlias !== 'string' || !/^目标-[A-Za-z]+-[0-9A-F]{6}$/.test(raw.targetAlias))) return w09Fail('W09 告警目标别名无效');
+    if (raw.testAlias !== null && (typeof raw.testAlias !== 'string' || !/^检查项-[A-Za-z]+-[0-9A-F]{6}$/.test(raw.testAlias))) return w09Fail('W09 告警测试别名无效');
+    if ((raw.type === 'failure' || raw.type === 'slowdown') && (raw.line === 'ALL' || raw.targetKey === null || raw.testKey === null || raw.targetAlias === null || raw.testAlias === null)) {
+      return w09Fail('W09 失败/性能告警必须绑定线、目标和测试稳定身份');
+    }
+    if (raw.type === 'coverage_missing' && raw.line === 'ALL') return w09Fail('W09 覆盖告警线别无效');
+    if (raw.type === 'compatibility' && raw.line === 'ALL' && (raw.targetKey !== null || raw.testKey !== null || raw.targetAlias !== null || raw.testAlias !== null)) {
+      return w09Fail('W09 版本兼容告警不得绑定线别目标');
+    }
+    if (W09_STATUSES.indexOf(raw.status) === -1) return w09Fail('W09 告警状态无效');
+    if (!w08IsIsoTimestamp(raw.firstSeenAt) || !w08IsIsoTimestamp(raw.lastSeenAt) || !w08IsIsoTimestamp(raw.updatedAt)) return w09Fail('W09 告警时间无效');
+    if (!w09IsDayString(raw.firstSeenDay) || !w09IsDayString(raw.lastSeenDay) || !w09IsDayString(raw.updatedDay)) return w09Fail('W09 告警 UTC 日期无效');
+    if (raw.firstSeenDay !== w09UtcDay(raw.firstSeenAt) || raw.lastSeenDay !== w09UtcDay(raw.lastSeenAt) || raw.updatedDay !== w09UtcDay(raw.updatedAt)) return w09Fail('W09 告警日期与时间不一致');
+    if (raw.lastSeenAt < raw.firstSeenAt || raw.updatedAt < raw.firstSeenAt) return w09Fail('W09 告警时间顺序无效');
+    if (!w09IsInt(raw.occurrences, 1, 100000)) return w09Fail('W09 告警出现次数无效');
+    if (!w09IsInt(raw.confirmationCount, 1, 100000)) return w09Fail('W09 告警确认次数无效');
+    if (typeof raw.confirmed !== 'boolean' || typeof raw.transientNoise !== 'boolean' || typeof raw.requiresFollowUp !== 'boolean' || typeof raw.blockedByGap !== 'boolean') {
+      return w09Fail('W09 告警布尔标记无效');
+    }
+    if (raw.confirmed !== (raw.confirmationCount >= W09_RULES.confirmSamples)) return w09Fail('W09 告警确认标记不一致');
+    if (raw.requiresFollowUp !== (raw.status !== 'recovered')) return w09Fail('W09 告警跟进标记与状态不一致');
+    if (raw.status === 'recovered') {
+      if (!w08IsIsoTimestamp(raw.recoveredAt) || !w09IsDayString(raw.recoveredDay) || !w08IsHash64(raw.recoveredRunKey) || raw.recoveredDay !== w09UtcDay(raw.recoveredAt)) {
+        return w09Fail('W09 已恢复告警缺少有效恢复引用');
+      }
+      if (raw.recoveredAt < raw.lastSeenAt || raw.recoveredAt < raw.firstSeenAt) return w09Fail('W09 告警恢复时间顺序无效');
+    } else if (raw.recoveredAt !== null || raw.recoveredDay !== null || raw.recoveredRunKey !== null) {
+      return w09Fail('W09 未恢复告警不得含恢复引用');
+    }
+    if (!w09IsInt(raw.recurrenceCount, 0, 100000)) return w09Fail('W09 告警复发次数无效');
+    if (W09_CLASSIFICATIONS.indexOf(raw.classification) === -1) return w09Fail('W09 告警分类无效');
+    if (typeof raw.currentState !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(raw.currentState)) return w09Fail('W09 告警当前状态无效');
+    if (raw.lastGapReason !== null && W09_GAP_CODES_LIST.indexOf(raw.lastGapReason) === -1 && !/^[a-z][a-z0-9-]{1,40}$/.test(raw.lastGapReason)) {
+      return w09Fail('W09 告警阻塞原因无效');
+    }
+    if (raw.blockedByGap === false && raw.lastGapReason !== null) return w09Fail('W09 告警阻塞标记不一致');
+    var initial = w09ValidateInitialJudgement(raw.initialJudgement);
+    if (!initial.ok) return initial;
+    if (!Array.isArray(raw.retests) || raw.retests.length > W09_MAX_RETESTS_PER_ALERT) return w09Fail('W09 告警复验列表无效');
+    var summary = { total: raw.retests.length, stillAnomalous: 0, notReproduced: 0, inconclusive: 0, incompatible: 0 };
+    for (var i = 0; i < raw.retests.length; i += 1) {
+      var rt = w09ValidateRetest(raw.retests[i]);
+      if (!rt.ok) return rt;
+      if (raw.retests[i].outcome === 'still-anomalous') summary.stillAnomalous += 1;
+      else if (raw.retests[i].outcome === 'not-reproduced') summary.notReproduced += 1;
+      else if (raw.retests[i].outcome === 'inconclusive') summary.inconclusive += 1;
+      else summary.incompatible += 1;
+    }
+    if (!w09ExactKeys(raw.retestSummary, ['total', 'stillAnomalous', 'notReproduced', 'inconclusive', 'incompatible'])) return w09Fail('W09 复验摘要字段无效');
+    if (raw.retestSummary.total !== summary.total || raw.retestSummary.stillAnomalous !== summary.stillAnomalous ||
+        raw.retestSummary.notReproduced !== summary.notReproduced || raw.retestSummary.inconclusive !== summary.inconclusive ||
+        raw.retestSummary.incompatible !== summary.incompatible) return w09Fail('W09 复验摘要与记录不一致');
+    if (!Array.isArray(raw.evidenceRefs) || raw.evidenceRefs.length < 1 || raw.evidenceRefs.length > 8) return w09Fail('W09 告警证据引用列表无效');
+    for (var ei = 0; ei < raw.evidenceRefs.length; ei += 1) {
+      var ev = w09ValidateEvidenceRef(raw.evidenceRefs[ei]);
+      if (!ev.ok) return ev;
+      if (raw.evidenceRefs[ei].line !== raw.line && raw.line !== 'ALL') return w09Fail('W09 证据引用线别与告警不一致');
+    }
+    if (typeof raw.demo !== 'boolean' || typeof raw.excludedFromReal !== 'boolean' || raw.demo !== raw.excludedFromReal) return w09Fail('W09 合成演示标记无效');
+    if (raw.demo && !initial.judgement.synthetic && !raw.retests.every(function (r) { return r.synthetic; })) return w09Fail('W09 合成演示告警记录不一致');
+    return { ok: true, alert: raw };
+  }
+
+  function w09AlertMutableSnapshot(alert) {
+    return {
+      status: alert.status,
+      occurrences: alert.occurrences,
+      confirmationCount: alert.confirmationCount,
+      confirmed: alert.confirmed,
+      transientNoise: alert.transientNoise,
+      requiresFollowUp: alert.requiresFollowUp,
+      recoveredAt: alert.recoveredAt,
+      recoveredDay: alert.recoveredDay,
+      recoveredRunKey: alert.recoveredRunKey,
+      recurrenceCount: alert.recurrenceCount,
+      classification: alert.classification,
+      currentState: alert.currentState,
+      blockedByGap: alert.blockedByGap,
+      lastGapReason: alert.lastGapReason,
+      lastSeenAt: alert.lastSeenAt,
+      lastSeenDay: alert.lastSeenDay,
+      updatedAt: alert.updatedAt,
+      updatedDay: alert.updatedDay
+    };
+  }
+
+  function w09ValidateAlertSnapshot(raw) {
+    var keys = ['status', 'occurrences', 'confirmationCount', 'confirmed', 'transientNoise', 'requiresFollowUp', 'recoveredAt', 'recoveredDay', 'recoveredRunKey', 'recurrenceCount', 'classification', 'currentState', 'blockedByGap', 'lastGapReason', 'lastSeenAt', 'lastSeenDay', 'updatedAt', 'updatedDay'];
+    if (!w09ExactKeys(raw, keys)) return w09Fail('W09 事件告警快照字段无效');
+    if (W09_STATUSES.indexOf(raw.status) === -1) return w09Fail('W09 事件告警快照状态无效');
+    if (!w09IsInt(raw.occurrences, 1, 100000) || !w09IsInt(raw.confirmationCount, 1, 100000) || !w09IsInt(raw.recurrenceCount, 0, 100000)) {
+      return w09Fail('W09 事件告警快照计数无效');
+    }
+    if (typeof raw.confirmed !== 'boolean' || typeof raw.transientNoise !== 'boolean' || typeof raw.requiresFollowUp !== 'boolean' || typeof raw.blockedByGap !== 'boolean') {
+      return w09Fail('W09 事件告警快照布尔标记无效');
+    }
+    if (raw.confirmed !== (raw.confirmationCount >= W09_RULES.confirmSamples)) return w09Fail('W09 事件告警快照确认标记不一致');
+    if (raw.requiresFollowUp !== (raw.status !== 'recovered')) return w09Fail('W09 事件告警快照跟进标记不一致');
+    if (!w08IsIsoTimestamp(raw.lastSeenAt) || !w08IsIsoTimestamp(raw.updatedAt) || !w09IsDayString(raw.lastSeenDay) || !w09IsDayString(raw.updatedDay)) {
+      return w09Fail('W09 事件告警快照时间无效');
+    }
+    if (raw.lastSeenDay !== w09UtcDay(raw.lastSeenAt) || raw.updatedDay !== w09UtcDay(raw.updatedAt)) return w09Fail('W09 事件告警快照日期不一致');
+    if (raw.updatedAt < raw.lastSeenAt) return w09Fail('W09 事件告警快照时间顺序无效');
+    if (raw.status === 'recovered') {
+      if (!w08IsIsoTimestamp(raw.recoveredAt) || !w09IsDayString(raw.recoveredDay) || !w08IsHash64(raw.recoveredRunKey) ||
+          raw.recoveredDay !== w09UtcDay(raw.recoveredAt) || raw.recoveredAt < raw.lastSeenAt) {
+        return w09Fail('W09 事件告警快照恢复引用无效');
+      }
+    } else if (raw.recoveredAt !== null || raw.recoveredDay !== null || raw.recoveredRunKey !== null) {
+      return w09Fail('W09 事件告警快照未恢复状态不得含恢复引用');
+    }
+    if (W09_CLASSIFICATIONS.indexOf(raw.classification) === -1) return w09Fail('W09 事件告警快照分类无效');
+    if (typeof raw.currentState !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(raw.currentState)) return w09Fail('W09 事件告警快照当前状态无效');
+    if (raw.lastGapReason !== null && W09_GAP_CODES_LIST.indexOf(raw.lastGapReason) === -1 && !/^[a-z][a-z0-9-]{1,40}$/.test(raw.lastGapReason)) {
+      return w09Fail('W09 事件告警快照阻塞原因无效');
+    }
+    if (raw.blockedByGap === false && raw.lastGapReason !== null) return w09Fail('W09 事件告警快照阻塞标记不一致');
+    return { ok: true, snapshot: raw };
+  }
+
+  function w09ValidateEventTransition(raw) {
+    return raw === 'created' || raw === 'observed' || raw === 'recovered' || raw === 'recurrence' || raw === 'retest' || raw === 'blocked';
+  }
+
+  function w09ValidateEvent(raw) {
+    var legacyKeys = ['seq', 'eventKey', 'day', 'at', 'alertId', 'type', 'transition', 'fromStatus', 'toStatus', 'roundKey', 'parentRoundKey', 'outcome', 'execution'];
+    var extendedKeys = legacyKeys.concat(['snapshot', 'evidenceRef', 'retest']);
+    var legacy = w09ExactKeys(raw, legacyKeys);
+    if (!legacy && !w09ExactKeys(raw, extendedKeys)) return w09Fail('W09 事件字段无效');
+    if (!w09IsInt(raw.seq, 1, 1000000)) return w09Fail('W09 事件序号无效');
+    if (!w08IsHash64(raw.eventKey)) return w09Fail('W09 事件键无效');
+    if (!w09IsDayString(raw.day) || !w08IsIsoTimestamp(raw.at) || raw.day !== w09UtcDay(raw.at)) return w09Fail('W09 事件 UTC 日期无效');
+    if (typeof raw.alertId !== 'string' || !/^告警-(?:ALL|[A-Za-z]+)-[0-9A-F]{8}$/.test(raw.alertId)) return w09Fail('W09 事件告警标识无效');
+    if (W09_ALERT_TYPES.indexOf(raw.type) === -1) return w09Fail('W09 事件类型无效');
+    if (!w09ValidateEventTransition(raw.transition)) return w09Fail('W09 事件转换无效');
+    var statuses = W09_STATUSES.concat([null]);
+    if (statuses.indexOf(raw.fromStatus) === -1 || W09_STATUSES.indexOf(raw.toStatus) === -1) return w09Fail('W09 事件状态无效');
+    if (!w08IsHash64(raw.roundKey)) return w09Fail('W09 事件轮次键无效');
+    if (raw.parentRoundKey !== null && !w08IsHash64(raw.parentRoundKey)) return w09Fail('W09 事件父轮次无效');
+    if (raw.transition === 'retest') {
+      if (raw.parentRoundKey === null || W09_RETEST_OUTCOMES.indexOf(raw.outcome) === -1 || W09_RETEST_EXECUTIONS.indexOf(raw.execution) === -1) {
+        return w09Fail('W09 复验事件字段不一致');
+      }
+    } else if (raw.outcome !== null || raw.parentRoundKey !== null ||
+               (raw.execution !== null && W09_RETEST_EXECUTIONS.indexOf(raw.execution) === -1)) {
+      return w09Fail('W09 非复验事件字段无效');
+    }
+    if (raw.transition === 'blocked') {
+      if (raw.fromStatus === null || raw.fromStatus !== raw.toStatus) return w09Fail('W09 阻塞事件状态必须保持不变');
+    }
+    if (!legacy) {
+      if (raw.snapshot === null) return w09Fail('W09 扩展事件缺少告警快照');
+      var snap = w09ValidateAlertSnapshot(raw.snapshot);
+      if (!snap.ok) return snap;
+      if (raw.evidenceRef !== null) {
+        var ev = w09ValidateEvidenceRef(raw.evidenceRef);
+        if (!ev.ok) return ev;
+      }
+      if (raw.retest !== null) {
+        var rt = w09ValidateRetest(raw.retest);
+        if (!rt.ok) return rt;
+      }
+      if (raw.transition === 'retest' && raw.retest === null) return w09Fail('W09 复验事件缺少复验记录');
+      if (raw.transition !== 'retest' && raw.retest !== null) return w09Fail('W09 非复验事件不得含复验记录');
+    }
+    return { ok: true, event: raw };
+  }
+
+  function w09ValidateBaseline(raw, runs) {
+    if (raw === null) return { ok: true, baseline: null };
+    if (!w09ExactKeys(raw, ['status', 'runKeys', 'referenceRunKey', 'startedAt', 'fixedAt', 'version'])) return w09Fail('W09 基线字段无效');
+    if (raw.status !== 'collecting' && raw.status !== 'fixed') return w09Fail('W09 基线状态无效');
+    if (!Array.isArray(raw.runKeys) || raw.runKeys.length < 1 || raw.runKeys.length > W09_RULES.baselineRuns) return w09Fail('W09 基线样本列表无效');
+    if (raw.status === 'fixed' && raw.runKeys.length !== W09_RULES.baselineRuns) return w09Fail('W09 固定基线样本数不足');
+    var seenBaseKey = Object.create(null);
+    for (var i = 0; i < raw.runKeys.length; i += 1) {
+      if (!w08IsHash64(raw.runKeys[i])) return w09Fail('W09 基线轮次键无效');
+      if (seenBaseKey[raw.runKeys[i]]) return w09Fail('W09 基线轮次键重复');
+      seenBaseKey[raw.runKeys[i]] = true;
+    }
+    if (raw.referenceRunKey !== raw.runKeys[0]) return w09Fail('W09 基线参考轮次不一致');
+    if (!w08IsIsoTimestamp(raw.startedAt)) return w09Fail('W09 基线开始时间无效');
+    if (raw.status === 'fixed') {
+      if (!w08IsIsoTimestamp(raw.fixedAt) || raw.fixedAt < raw.startedAt) return w09Fail('W09 固定基线时间无效');
+    } else if (raw.fixedAt !== null) {
+      return w09Fail('W09 未固定基线不得含固定时间');
+    }
+    var ver = w09ValidateVersion(raw.version);
+    if (!ver.ok) return ver;
+    if (Array.isArray(runs)) {
+      for (var k = 0; k < raw.runKeys.length; k += 1) {
+        var found = null;
+        for (var ri = 0; ri < runs.length; ri += 1) {
+          if (runs[ri].roundKey === raw.runKeys[k]) { found = runs[ri]; break; }
+        }
+        if (!found || found.kind === 'retest') return w09Fail('W09 基线轮次缺失或不是巡检轮次');
+        if (found.version.source !== raw.version.source || found.version.gitAvailable !== raw.version.gitAvailable ||
+            found.version.gitCommit !== raw.version.gitCommit || found.version.gitDirty !== raw.version.gitDirty) {
+          return w09Fail('W09 基线版本与样本轮次不一致');
+        }
+      }
+    }
+    return { ok: true, baseline: raw };
+  }
+
+  function w09ValidateState(raw) {
+    if (typeof raw === 'string') {
+      if (utf8ByteLength(raw) > W09_MAX_STATE_BYTES) return w09Fail('W09 状态超过容量上限');
+      var parsed;
+      try { parsed = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw); } catch (error) {
+        return w09Fail('W09 状态不是有效 JSON');
+      }
+      raw = parsed;
+    }
+    if (!w09ExactKeys(raw, ['format', 'formatVersion', 'generatedAt', 'rules', 'sourceMode', 'synthetic', 'timezone', 'baseline', 'runs', 'archive', 'alerts', 'events', 'counters', 'lastDay'])) {
+      return w09Fail('W09 状态字段无效（须为受支持的 W09 巡检状态）');
+    }
+    if (raw.format !== W09_STATE_FORMAT || raw.formatVersion !== W09_STATE_VERSION) return w09Fail('W09 状态格式或版本不受支持');
+    if (!w08IsIsoTimestamp(raw.generatedAt)) return w09Fail('W09 状态时间无效');
+    if (!w09ExactKeys(raw.rules, ['rulesVersion', 'baselineRuns', 'minBaselineSamples', 'slowdownPct', 'slowdownAbsMs', 'confirmSamples', 'maxRetests', 'maxRuns', 'maxAlerts', 'maxEvents', 'timezone'])) {
+      return w09Fail('W09 规则字段无效');
+    }
+    if (canonicalStringify(raw.rules) !== canonicalStringify(W09_RULES)) return w09Fail('W09 规则版本不一致');
+    if (raw.sourceMode !== 'redacted-local' && raw.sourceMode !== 'synthetic') return w09Fail('W09 数据来源模式无效');
+    if (typeof raw.synthetic !== 'boolean' || raw.synthetic !== (raw.sourceMode === 'synthetic')) return w09Fail('W09 合成与实测标记必须一致隔离');
+    if (raw.timezone !== 'UTC') return w09Fail('W09 时区必须为 UTC');
+    if (raw.lastDay !== null && !w09IsDayString(raw.lastDay)) return w09Fail('W09 最新日期无效');
+    var archive = w08ValidateArchive(raw.archive);
+    if (!archive.ok) return w09Fail('W09 嵌入式脱敏档案校验失败');
+    var archiveRoundMap = Object.create(null);
+    archive.archive.rounds.forEach(function (round) { archiveRoundMap[round.roundKey] = round; });
+    if (archive.archive.projectSummary !== null || archive.archive.targetCommit !== null) {
+      return w09Fail('W09 状态不得嵌入 W08 项目 summary 或合并目标提交（语义隔离）');
+    }
+    if (!Array.isArray(raw.runs) || raw.runs.length > W09_RULES.maxRuns) return w09Fail('W09 轮次列表超过容量上限');
+    if (raw.runs.length !== archive.archive.rounds.length) return w09Fail('W09 轮次元数据与档案轮次数不一致');
+    var runMap = Object.create(null);
+    for (var ri = 0; ri < raw.runs.length; ri += 1) {
+      var rv = w09ValidateRun(raw.runs[ri]);
+      if (!rv.ok) return rv;
+      if (raw.runs[ri].roundKey !== archive.archive.rounds[ri].roundKey) return w09Fail('W09 轮次顺序与档案轮次不一致');
+      var round = archiveRoundMap[raw.runs[ri].roundKey];
+      if (!round) return w09Fail('W09 轮次元数据缺少对应档案轮次');
+      if (round.sourceHash !== raw.runs[ri].sourceHash) return w09Fail('W09 轮次来源哈希不一致');
+      if (round.generatedAt !== raw.runs[ri].generatedAt) return w09Fail('W09 轮次时间与档案不一致');
+      if (raw.runs[ri].synthetic !== (round.sourceType === 'synthetic')) return w09Fail('W09 轮次合成标记与档案来源不一致');
+      if (raw.runs[ri].synthetic !== raw.synthetic) return w09Fail('W09 状态禁止混入合成与实测轮次');
+      if (raw.runs[ri].executed && (round.sourceType === 'synthetic' || raw.runs[ri].synthetic)) return w09Fail('W09 合成轮次不得标记实际执行');
+      if (raw.runs[ri].kind === 'retest' && raw.runs[ri].parentRoundKey) {
+        var parentRun = null;
+        for (var rj = 0; rj < raw.runs.length; rj += 1) {
+          if (raw.runs[rj].roundKey === raw.runs[ri].parentRoundKey) { parentRun = raw.runs[rj]; break; }
+        }
+        if (!parentRun || parentRun.kind === 'retest') return w09Fail('W09 复验父轮次必须为巡检轮次');
+        if (raw.runs[ri].generatedAt < parentRun.generatedAt) return w09Fail('W09 复验时间早于初判轮次');
+      }
+      if (runMap[raw.runs[ri].roundKey]) return w09Fail('W09 轮次元数据重复');
+      runMap[raw.runs[ri].roundKey] = raw.runs[ri];
+    }
+    for (var rk = 0; rk < archive.archive.rounds.length; rk += 1) {
+      if (!runMap[archive.archive.rounds[rk].roundKey]) return w09Fail('W09 档案轮次缺少元数据');
+    }
+    var baseline = w09ValidateBaseline(raw.baseline, raw.runs);
+    if (!baseline.ok) return baseline;
+    if (!Array.isArray(raw.alerts) || raw.alerts.length > W09_RULES.maxAlerts) return w09Fail('W09 告警列表超过容量上限');
+    var alertIds = Object.create(null);
+    for (var ai = 0; ai < raw.alerts.length; ai += 1) {
+      var av = w09ValidateAlert(raw.alerts[ai]);
+      if (!av.ok) return av;
+      if (alertIds[raw.alerts[ai].alertId]) return w09Fail('W09 告警标识重复');
+      alertIds[raw.alerts[ai].alertId] = true;
+      if (raw.alerts[ai].demo !== raw.synthetic) return w09Fail('W09 告警合成标记与状态不一致');
+      var expectedIdentity = w08Sha256('w09-alert-v1\u0000' + raw.alerts[ai].type + '\u0000' + raw.alerts[ai].line + '\u0000' +
+        (raw.alerts[ai].targetKey || '') + '\u0000' + (raw.alerts[ai].testKey || ''));
+      if (raw.alerts[ai].identityKey !== expectedIdentity) return w09Fail('W09 告警身份键不一致');
+      var expectedId = '告警-' + raw.alerts[ai].line + '-' + raw.alerts[ai].identityKey.slice(0, 8).toUpperCase();
+      if (raw.alerts[ai].alertId !== expectedId) return w09Fail('W09 告警标识与稳定身份不一致');
+      if (ai > 0 && raw.alerts[ai - 1].alertId >= raw.alerts[ai].alertId) return w09Fail('W09 告警列表必须按标识有序');
+    }
+    if (!Array.isArray(raw.events) || raw.events.length > W09_RULES.maxEvents) return w09Fail('W09 事件列表超过容量上限');
+    var eventKeys = Object.create(null);
+    for (var evi = 0; evi < raw.events.length; evi += 1) {
+      var ev = w09ValidateEvent(raw.events[evi]);
+      if (!ev.ok) return ev;
+      if (eventKeys[raw.events[evi].eventKey]) return w09Fail('W09 事件键重复');
+      eventKeys[raw.events[evi].eventKey] = true;
+      if (evi > 0 && raw.events[evi].seq <= raw.events[evi - 1].seq) return w09Fail('W09 事件序号必须递增');
+    }
+    if (!w09ExactKeys(raw.counters, ['prunedRounds', 'prunedAlerts', 'prunedEvents', 'nextEventSeq'])) return w09Fail('W09 计数器字段无效');
+    if (!w09IsInt(raw.counters.prunedRounds, 0, 1000000) || !w09IsInt(raw.counters.prunedAlerts, 0, 1000000) ||
+        !w09IsInt(raw.counters.prunedEvents, 0, 1000000) || !w09IsInt(raw.counters.nextEventSeq, 1, 100000000)) {
+      return w09Fail('W09 计数器无效');
+    }
+    if (raw.events.length > 0 && raw.events[raw.events.length - 1].seq >= raw.counters.nextEventSeq) return w09Fail('W09 事件序号超过计数器');
+    var expectedLastDay = null;
+    raw.runs.forEach(function (run) {
+      if (expectedLastDay === null || run.day > expectedLastDay) expectedLastDay = run.day;
+    });
+    if (raw.lastDay !== expectedLastDay) return w09Fail('W09 最新日期与轮次不一致');
+    var expectedGeneratedAt = archive.archive.rounds.length === 0 ? W09_EMPTY_TIME
+      : new Date(Math.max.apply(null, archive.archive.rounds.map(function (round) { return Date.parse(round.generatedAt); }))).toISOString();
+    if (raw.generatedAt !== expectedGeneratedAt) return w09Fail('W09 状态时间与轮次不一致');
+    if (archive.archive.rounds.length > 0 && archive.archive.rules.rulesVersion === 'w08-rules/2') {
+      // W08 archive validation already enforces same source type for all rounds.
+    }
+    var serializedSize = utf8ByteLength(canonicalStringify(raw));
+    if (serializedSize > W09_MAX_STATE_BYTES) return w09Fail('W09 状态超过容量上限');
+    return { ok: true, state: raw };
+  }
+
+  function parseW09StateText(text) {
+    if (typeof text !== 'string') return w09Fail('W09 状态内容无法读取为文本');
+    if (utf8ByteLength(text) > W09_MAX_STATE_BYTES) return w09Fail('W09 状态超过容量上限');
+    var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    var raw;
+    try { raw = JSON.parse(source); } catch (error) { return w09Fail('W09 状态不是有效 JSON'); }
+    return w09ValidateState(raw);
+  }
+
+  function w09StateTextBytes(state) {
+    return utf8ByteLength(JSON.stringify(state, null, 2) + '\n');
+  }
+
+  function w09SerializeState(state) {
+    var checked = w09ValidateState(state);
+    if (!checked.ok) return null;
+    var text = JSON.stringify(checked.state, null, 2) + '\n';
+    if (utf8ByteLength(text) > W09_MAX_STATE_BYTES) return null;
+    return text;
+  }
+
+  function w09CreateEmptyState(options) {
+    var synthetic = !!(options && options.synthetic);
+    return {
+      format: W09_STATE_FORMAT,
+      formatVersion: W09_STATE_VERSION,
+      generatedAt: W09_EMPTY_TIME,
+      rules: w09Clone(W09_RULES),
+      sourceMode: synthetic ? 'synthetic' : 'redacted-local',
+      synthetic: synthetic,
+      timezone: 'UTC',
+      baseline: null,
+      runs: [],
+      archive: {
+        format: W08_ARCHIVE_FORMAT,
+        formatVersion: W08_ARCHIVE_VERSION,
+        generatedAt: W08_EMPTY_ARCHIVE_TIME,
+        rules: w08CloneRules(),
+        rounds: [],
+        projectSummary: null,
+        targetCommit: null
+      },
+      alerts: [],
+      events: [],
+      counters: { prunedRounds: 0, prunedAlerts: 0, prunedEvents: 0, nextEventSeq: 1 },
+      lastDay: null
+    };
+  }
+
+  function w09FindRoundInArchive(archive, roundKey) {
+    for (var i = 0; i < archive.rounds.length; i += 1) {
+      if (archive.rounds[i].roundKey === roundKey) return archive.rounds[i];
+    }
+    return null;
+  }
+
+  function w09FindLine(round, line) {
+    for (var i = 0; i < round.lines.length; i += 1) {
+      if (round.lines[i].line === line) return round.lines[i];
+    }
+    return null;
+  }
+
+  function w09KnownGapsFromRound(round) {
+    var found = [];
+    ['V', 'T', 'D', 'W'].forEach(function (line) {
+      var snap = w09FindLine(round, line);
+      if (!snap || snap.sourceType === 'unavailable' || snap.status === 'not-run') found.push(line);
+    });
+    return found.sort();
+  }
+
+  function w09LineBarrierState(lineSnap) {
+    if (!lineSnap) return 'missing-line';
+    if (lineSnap.sourceType === 'unavailable' || lineSnap.status === 'not-run') return 'line-unavailable';
+    if (lineSnap.status === 'incomplete') return 'line-incomplete';
+    if (lineSnap.status === 'skipped') return 'line-skipped';
+    if (lineSnap.status === 'no-tests') return 'line-no-tests';
+    if (lineSnap.status !== 'passed' && lineSnap.status !== 'failed') return 'invalid';
+    return null;
+  }
+
+  function w09LineAlias(line, round, baselineRound) {
+    var snap = round ? w09FindLine(round, line) : null;
+    if (snap) return { targetKey: snap.targetKey, targetAlias: snap.targetAlias };
+    if (baselineRound) {
+      var base = w09FindLine(baselineRound, line);
+      if (base) return { targetKey: base.targetKey, targetAlias: base.targetAlias };
+    }
+    return { targetKey: null, targetAlias: null };
+  }
+
+  function w09IdentityKey(type, line, targetKey, testKey) {
+    return w08Sha256('w09-alert-v1\u0000' + type + '\u0000' + line + '\u0000' + (targetKey || '') + '\u0000' + (testKey || ''));
+  }
+
+  function w09AlertIdFor(type, line, targetKey, testKey) {
+    var key = w09IdentityKey(type, line, targetKey, testKey);
+    return '告警-' + line + '-' + key.slice(0, 8).toUpperCase();
+  }
+
+  function w09ExecutionFor(synthetic, executed) {
+    if (synthetic) return 'simulated-demo';
+    if (executed) return 'actual-w07';
+    return 'replay-evidence';
+  }
+
+  function w09FindRun(state, roundKey) {
+    for (var i = 0; i < state.runs.length; i += 1) {
+      if (state.runs[i].roundKey === roundKey) return state.runs[i];
+    }
+    return null;
+  }
+
+  function w09FindAlert(state, identityKey) {
+    for (var i = 0; i < state.alerts.length; i += 1) {
+      if (state.alerts[i].identityKey === identityKey) return state.alerts[i];
+    }
+    return null;
+  }
+
+  function w09FindAlertByTypeLineTest(state, type, line, targetKey, testKey) {
+    return w09FindAlert(state, w09IdentityKey(type, line, targetKey, testKey));
+  }
+
+  function w09ArchiveOrderSort(rounds, runs) {
+    var pairs = rounds.map(function (round) {
+      var run = null;
+      for (var i = 0; i < runs.length; i += 1) {
+        if (runs[i].roundKey === round.roundKey) { run = runs[i]; break; }
+      }
+      return { round: round, run: run };
+    });
+    pairs.sort(function (a, b) {
+      if (a.round.generatedAt < b.round.generatedAt) return -1;
+      if (a.round.generatedAt > b.round.generatedAt) return 1;
+      return a.round.roundKey < b.round.roundKey ? -1 : (a.round.roundKey > b.round.roundKey ? 1 : 0);
+    });
+    rounds.length = 0;
+    runs.length = 0;
+    pairs.forEach(function (pair) {
+      rounds.push(pair.round);
+      if (pair.run) runs.push(pair.run);
+    });
+  }
+
+  function w09RebuildArchive(state) {
+    var rounds = state.archive.rounds.slice();
+    var generatedAt = rounds.length === 0 ? W08_EMPTY_ARCHIVE_TIME
+      : new Date(Math.max.apply(null, rounds.map(function (round) { return Date.parse(round.generatedAt); }))).toISOString();
+    state.archive = {
+      format: W08_ARCHIVE_FORMAT,
+      formatVersion: W08_ARCHIVE_VERSION,
+      generatedAt: generatedAt,
+      rules: w08CloneRules(),
+      rounds: rounds,
+      projectSummary: null,
+      targetCommit: null
+    };
+    state.generatedAt = generatedAt === W08_EMPTY_ARCHIVE_TIME ? W09_EMPTY_TIME : generatedAt;
+    var lastDay = null;
+    state.runs.forEach(function (run) {
+      if (lastDay === null || run.day > lastDay) lastDay = run.day;
+    });
+    state.lastDay = lastDay;
+  }
+
+  function w09AppendEvent(state, event) {
+    var seq = state.counters.nextEventSeq;
+    state.counters.nextEventSeq = seq + 1;
+    var built = {
+      seq: seq,
+      eventKey: w08Sha256('w09-event-v1\u0000' + event.transition + '\u0000' + event.alertId + '\u0000' + event.roundKey + '\u0000' + (event.outcome || '') + '\u0000' + seq),
+      day: event.day,
+      at: event.at,
+      alertId: event.alertId,
+      type: event.type,
+      transition: event.transition,
+      fromStatus: event.fromStatus,
+      toStatus: event.toStatus,
+      roundKey: event.roundKey,
+      parentRoundKey: event.parentRoundKey || null,
+      outcome: event.outcome || null,
+      execution: event.execution || null,
+      snapshot: event.snapshot ? w09Clone(event.snapshot) : null,
+      evidenceRef: event.evidenceRef ? w09Clone(event.evidenceRef) : null,
+      retest: event.retest ? w09Clone(event.retest) : null
+    };
+    state.events.push(built);
+    return built;
+  }
+
+  function w09AppendEvidence(alert, ref) {
+    if (!ref) return;
+    var duplicate = alert.evidenceRefs.some(function (item) {
+      return item.roundKey === ref.roundKey && item.role === ref.role && item.testAlias === ref.testAlias && item.state === ref.state;
+    });
+    if (duplicate) return;
+    alert.evidenceRefs.push(ref);
+    while (alert.evidenceRefs.length > 8) {
+      if (alert.evidenceRefs[0].role === 'initial') alert.evidenceRefs.splice(1, 1);
+      else alert.evidenceRefs.shift();
+    }
+  }
+
+  function w09MakeEvidenceRef(round, run, line, targetAlias, testAlias, stateCode, role, test) {
+    return {
+      roundKey: round.roundKey,
+      day: run.day,
+      role: role,
+      line: line,
+      targetAlias: line === 'ALL' ? null : (targetAlias || null),
+      testAlias: line === 'ALL' ? null : (testAlias || null),
+      sourceHash: round.sourceHash,
+      state: stateCode,
+      failureRef: test && test.failureRef ? test.failureRef : null,
+      logRef: test && test.logRef ? test.logRef : null
+    };
+  }
+
+  function w09EmptyRetestSummary() {
+    return { total: 0, stillAnomalous: 0, notReproduced: 0, inconclusive: 0, incompatible: 0 };
+  }
+
+  function w09RecomputeRetestSummary(alert) {
+    var summary = w09EmptyRetestSummary();
+    summary.total = alert.retests.length;
+    alert.retests.forEach(function (item) {
+      if (item.outcome === 'still-anomalous') summary.stillAnomalous += 1;
+      else if (item.outcome === 'not-reproduced') summary.notReproduced += 1;
+      else if (item.outcome === 'inconclusive') summary.inconclusive += 1;
+      else summary.incompatible += 1;
+    });
+    alert.retestSummary = summary;
+  }
+
+  function w09InitialJudgementFromSpec(spec) {
+    return {
+      roundKey: spec.round.roundKey,
+      day: spec.run.day,
+      at: spec.run.generatedAt,
+      execution: spec.execution,
+      executed: spec.run.executed,
+      synthetic: spec.run.synthetic,
+      category: spec.classification,
+      state: spec.state,
+      reasonCodes: spec.reasonCodes.slice(),
+      durationMs: spec.durationMs === undefined ? null : spec.durationMs,
+      baselineMedianMs: spec.baselineMedianMs === undefined ? null : spec.baselineMedianMs,
+      baselineSamples: spec.baselineSamples === undefined ? null : spec.baselineSamples,
+      thresholdPct: spec.thresholdPct === undefined ? null : spec.thresholdPct,
+      thresholdAbsMs: spec.thresholdAbsMs === undefined ? null : spec.thresholdAbsMs
+    };
+  }
+
+  function w09CreateAlert(state, spec) {
+    var statusOnCreate = spec.type === 'coverage_missing' ? 'coverage_missing' : 'pending';
+    var alert = {
+      alertId: spec.alertId,
+      identityKey: spec.identityKey,
+      type: spec.type,
+      line: spec.line,
+      targetKey: spec.targetKey,
+      targetAlias: spec.targetAlias,
+      testKey: spec.testKey,
+      testAlias: spec.testAlias,
+      status: statusOnCreate,
+      firstSeenAt: spec.run.generatedAt,
+      lastSeenAt: spec.run.generatedAt,
+      firstSeenDay: spec.run.day,
+      lastSeenDay: spec.run.day,
+      occurrences: 1,
+      confirmationCount: 1,
+      confirmed: false,
+      transientNoise: false,
+      requiresFollowUp: true,
+      recoveredAt: null,
+      recoveredDay: null,
+      recoveredRunKey: null,
+      recurrenceCount: 0,
+      classification: spec.classification,
+      currentState: spec.state,
+      blockedByGap: !!spec.comparisonBlockedReason,
+      lastGapReason: spec.comparisonBlockedReason || null,
+      initialJudgement: w09InitialJudgementFromSpec(spec),
+      retests: [],
+      retestSummary: w09EmptyRetestSummary(),
+      evidenceRefs: [spec.evidenceRef],
+      updatedAt: spec.run.generatedAt,
+      updatedDay: spec.run.day,
+      demo: state.synthetic,
+      excludedFromReal: state.synthetic
+    };
+    state.alerts.push(alert);
+    w09AppendEvent(state, {
+      day: spec.run.day,
+      at: spec.run.generatedAt,
+      alertId: alert.alertId,
+      type: alert.type,
+      transition: 'created',
+      fromStatus: null,
+      toStatus: alert.status,
+      roundKey: spec.round.roundKey,
+      parentRoundKey: null,
+      outcome: null,
+      execution: spec.execution,
+      snapshot: w09AlertMutableSnapshot(alert),
+      evidenceRef: spec.evidenceRef,
+      retest: null
+    });
+    return alert;
+  }
+
+  function w09ObserveAlert(state, spec) {
+    var existing = w09FindAlert(state, spec.identityKey);
+    if (!existing) return w09CreateAlert(state, spec);
+    var alert = existing;
+    var fromStatus = alert.status;
+    var toStatus = fromStatus;
+    var transition = 'observed';
+    alert.occurrences += 1;
+    if (spec.run.generatedAt > alert.lastSeenAt) alert.lastSeenAt = spec.run.generatedAt;
+    alert.lastSeenDay = w09UtcDay(alert.lastSeenAt);
+    alert.recoveredAt = null;
+    alert.recoveredDay = null;
+    alert.recoveredRunKey = null;
+    alert.transientNoise = false;
+    alert.classification = spec.classification;
+    alert.currentState = spec.state;
+    alert.blockedByGap = false;
+    alert.lastGapReason = null;
+    alert.updatedAt = spec.run.generatedAt;
+    alert.updatedDay = spec.run.day;
+    if (spec.noComparison) {
+      if (fromStatus === 'recovered') {
+        transition = 'observed';
+        toStatus = 'pending';
+        alert.confirmationCount = 1;
+        alert.confirmed = false;
+        alert.requiresFollowUp = true;
+      } else {
+        toStatus = fromStatus;
+      }
+    } else if (fromStatus === 'recovered') {
+      transition = 'recurrence';
+      alert.recurrenceCount += 1;
+      if (alert.type === 'failure' || alert.type === 'slowdown') {
+        toStatus = 'recurrence';
+        alert.confirmationCount = Math.max(alert.confirmationCount, W09_RULES.confirmSamples);
+      } else if (alert.type === 'coverage_missing') {
+        toStatus = 'coverage_missing';
+        alert.confirmationCount += 1;
+      } else {
+        toStatus = 'persistent';
+        alert.confirmationCount = Math.max(alert.confirmationCount, W09_RULES.confirmSamples);
+      }
+    } else if (alert.type === 'failure' || alert.type === 'slowdown') {
+      if (fromStatus === 'pending' && spec.promote !== false) {
+        toStatus = 'persistent';
+        alert.confirmationCount = Math.max(alert.confirmationCount + 1, W09_RULES.confirmSamples);
+      } else if (fromStatus === 'persistent' || fromStatus === 'recurrence') {
+        alert.confirmationCount += 1;
+      }
+    } else if (alert.type === 'coverage_missing') {
+      toStatus = 'coverage_missing';
+      alert.confirmationCount += 1;
+    } else if (alert.type === 'compatibility') {
+      if (fromStatus === 'pending') toStatus = 'persistent';
+      alert.confirmationCount += 1;
+    }
+    alert.status = toStatus;
+    alert.confirmed = alert.confirmationCount >= W09_RULES.confirmSamples;
+    alert.requiresFollowUp = alert.status !== 'recovered';
+    if (spec.comparisonBlockedReason) {
+      alert.blockedByGap = true;
+      alert.lastGapReason = spec.comparisonBlockedReason;
+    }
+    w09AppendEvidence(alert, spec.evidenceRef);
+    w09AppendEvent(state, {
+      day: spec.run.day,
+      at: spec.run.generatedAt,
+      alertId: alert.alertId,
+      type: alert.type,
+      transition: transition,
+      fromStatus: fromStatus,
+      toStatus: alert.status,
+      roundKey: spec.round.roundKey,
+      parentRoundKey: null,
+      outcome: null,
+      execution: spec.execution,
+      snapshot: w09AlertMutableSnapshot(alert),
+      evidenceRef: spec.evidenceRef,
+      retest: null
+    });
+    return alert;
+  }
+
+  function w09RecoverAlert(state, alert, run, round, line, targetAlias, testAlias, currentState, execution, transientNoise) {
+    if (!alert || alert.status === 'recovered') return;
+    var fromStatus = alert.status;
+    alert.status = 'recovered';
+    alert.recoveredAt = run.generatedAt;
+    alert.recoveredDay = run.day;
+    alert.recoveredRunKey = round.roundKey;
+    alert.requiresFollowUp = false;
+    alert.currentState = currentState;
+    alert.blockedByGap = false;
+    alert.lastGapReason = null;
+    alert.updatedAt = run.generatedAt;
+    alert.updatedDay = run.day;
+    alert.transientNoise = !!transientNoise;
+    var recoveryRef = w09MakeEvidenceRef(round, run, line, targetAlias, testAlias, currentState, 'recovered', null);
+    w09AppendEvidence(alert, recoveryRef);
+    w09AppendEvent(state, {
+      day: run.day,
+      at: run.generatedAt,
+      alertId: alert.alertId,
+      type: alert.type,
+      transition: 'recovered',
+      fromStatus: fromStatus,
+      toStatus: 'recovered',
+      roundKey: round.roundKey,
+      parentRoundKey: null,
+      outcome: null,
+      execution: execution,
+      snapshot: w09AlertMutableSnapshot(alert),
+      evidenceRef: recoveryRef,
+      retest: null
+    });
+  }
+
+  function w09BlockAlert(state, alert, gapReason, currentState, run) {
+    if (!alert || alert.status === 'recovered') return;
+    if (alert.blockedByGap === true && alert.lastGapReason === gapReason && alert.currentState === currentState) return;
+    alert.blockedByGap = true;
+    alert.lastGapReason = gapReason;
+    alert.currentState = currentState;
+    alert.updatedAt = run.generatedAt;
+    alert.updatedDay = run.day;
+    w09AppendEvent(state, {
+      day: run.day,
+      at: run.generatedAt,
+      alertId: alert.alertId,
+      type: alert.type,
+      transition: 'blocked',
+      fromStatus: alert.status,
+      toStatus: alert.status,
+      roundKey: run.roundKey,
+      parentRoundKey: null,
+      outcome: null,
+      execution: w09ExecutionFor(run.synthetic, run.executed),
+      snapshot: w09AlertMutableSnapshot(alert),
+      evidenceRef: null,
+      retest: null
+    });
+  }
+
+  function w09BaselineReferenceLine(state, line) {
+    if (!state.baseline) return null;
+    var refRound = w09FindRoundInArchive(state.archive, state.baseline.referenceRunKey);
+    return refRound ? w09FindLine(refRound, line) : null;
+  }
+
+  function w09RunLineCompatibility(state, run, lineSnap, baselineLine) {
+    var reasons = [];
+    if (state.baseline) {
+      var versionCmp = w09RunVersionCompatibility(state, run);
+      if (!versionCmp.compatible) reasons = reasons.concat(versionCmp.reasons);
+    }
+    var lineReasons = w09RunLineContextReasons(lineSnap, baselineLine);
+    lineReasons.forEach(function (reason) { if (reasons.indexOf(reason) === -1) reasons.push(reason); });
+    return reasons;
+  }
+
+  function w09HistoryForTest(state, currentRoundKey, line, testKey) {
+    var baselineLine = w09BaselineReferenceLine(state, line);
+    var entries = [];
+    var primaryRuns = state.runs.filter(function (run) { return run.kind !== 'retest'; });
+    for (var i = 0; i < primaryRuns.length; i += 1) {
+      var run = primaryRuns[i];
+      var round = w09FindRoundInArchive(state.archive, run.roundKey);
+      if (!round) continue;
+      var lineSnap = w09FindLine(round, line);
+      var entry = { roundKey: run.roundKey, day: run.day, at: run.generatedAt, state: null, test: null, barrier: false, reason: null };
+      var versionCmp = state.baseline ? w09RunVersionCompatibility(state, run) : { compatible: true, reasons: [] };
+      if (!versionCmp.compatible) {
+        entry.state = 'incompatible-version'; entry.barrier = true; entry.reason = versionCmp.reasons[0] || 'version-source-changed';
+      } else {
+        var lineBarrier = w09LineBarrierState(lineSnap);
+        if (lineBarrier) {
+          entry.state = lineBarrier; entry.barrier = true; entry.reason = lineBarrier;
+        } else {
+          var lineContextReasons = w09RunLineContextReasons(lineSnap, baselineLine);
+          if (lineContextReasons.length > 0) {
+            entry.state = 'incompatible-line'; entry.barrier = true; entry.reason = 'incompatible-line';
+          } else {
+            var st = w08RoundTestState(lineSnap, testKey);
+            entry.state = st.state;
+            entry.test = st.test;
+            if (st.state !== 'passed' && st.state !== 'failed') {
+              entry.barrier = true;
+              entry.reason = st.state;
+            }
+          }
+        }
+      }
+      entries.push(entry);
+      if (run.roundKey === currentRoundKey) break;
+    }
+    // Recent contiguous comparable window: suffix after the last barrier. Pruned prefix is a boundary, not a permanent poison.
+    var lastBarrierIndex = -1;
+    for (var bi = 0; bi < entries.length; bi += 1) {
+      if (entries[bi].barrier) lastBarrierIndex = bi;
+    }
+    var windowEntries = entries.slice(lastBarrierIndex + 1);
+    var windowComplete = windowEntries.length > 0 && windowEntries.every(function (item) { return !item.barrier; });
+    return {
+      entries: entries,
+      windowEntries: windowEntries,
+      windowStartIndex: lastBarrierIndex + 1,
+      windowComplete: windowComplete,
+      fullWindowComplete: entries.length > 0 && entries.every(function (item) { return !item.barrier; }),
+      historyTruncated: state.counters.prunedRounds > 0 || (state.runs && state.runs.length > W09_RULES.maxRuns),
+      current: entries.length ? entries[entries.length - 1] : null
+    };
+  }
+
+  function w09ClassifyFailure(history, currentRoundKey) {
+    var reasons = [];
+    var current = history.current;
+    var windowEntries = history.windowEntries || [];
+    if (!current || current.roundKey !== currentRoundKey || current.state !== 'failed') {
+      return { category: 'current_failure', reasonCodes: ['current-failure', 'incomplete-history'], promote: false };
+    }
+    if (windowEntries.length === 0) {
+      return { category: 'current_failure', reasonCodes: ['current-failure', 'incomplete-history', 'no-prior-observed'], promote: false };
+    }
+    var earlier = windowEntries.slice(0, -1);
+    if (earlier.length === 0) {
+      reasons.push('current-failure');
+      reasons.push('no-prior-observed');
+      if (history.windowStartIndex > 0 || history.historyTruncated) {
+        reasons.push('incomplete-history');
+        reasons.push('recent-window');
+      }
+      if (history.historyTruncated) reasons.push('history-pruned');
+      return { category: 'current_failure', reasonCodes: reasons, promote: false };
+    }
+    var earlierFailed = false;
+    var passAfterFail = false;
+    for (var i = 0; i < earlier.length; i += 1) {
+      if (earlier[i].state === 'failed') earlierFailed = true;
+      else if (earlier[i].state === 'passed' && earlierFailed) passAfterFail = true;
+    }
+    var commonReasons = [];
+    if (history.windowStartIndex > 0) commonReasons.push('recent-window');
+    if (history.historyTruncated) commonReasons.push('history-pruned');
+    if (!earlierFailed) {
+      return { category: 'new_failure', reasonCodes: ['new-failure', 'prior-pass'].concat(commonReasons), promote: true };
+    }
+    if (passAfterFail) {
+      return { category: 'recurrence', reasonCodes: ['recurrence', 'fail-pass-fail'].concat(commonReasons), promote: true };
+    }
+    return { category: 'persistent_failure', reasonCodes: ['persistent-failure', 'fail-to-fail'].concat(commonReasons), promote: true };
+  }
+
+  function w09RecoveryAssessment(state, history, alert, currentRoundKey) {
+    var current = history.current;
+    if (!current || current.roundKey !== currentRoundKey || current.state !== 'passed') {
+      return { recover: false, reason: 'recovery-blocked-gap', windowReset: false };
+    }
+    var entries = history.entries || [];
+    var lastAnomalyRoundKey = null;
+    var primaryRuns = state.runs.filter(function (run) { return run.kind !== 'retest'; });
+    for (var i = 0; i < primaryRuns.length; i += 1) {
+      if (primaryRuns[i].generatedAt === alert.lastSeenAt) lastAnomalyRoundKey = primaryRuns[i].roundKey;
+    }
+    if (lastAnomalyRoundKey) {
+      var anomalyIndex = -1;
+      for (var ai = 0; ai < entries.length; ai += 1) {
+        if (entries[ai].roundKey === lastAnomalyRoundKey) { anomalyIndex = ai; break; }
+      }
+      if (anomalyIndex !== -1) {
+        var after = entries.slice(anomalyIndex + 1);
+        var barriersAfter = after.some(function (item) { return item.barrier; });
+        if (after.length > 0 && !barriersAfter) {
+          return { recover: true, reason: 'recent-clean-pass', windowReset: false };
+        }
+        if (barriersAfter) {
+          var suffix = history.windowEntries || [];
+          if (suffix.length >= W09_RULES.confirmSamples && suffix.every(function (item) { return item.state === 'passed'; })) {
+            return { recover: true, reason: 'confirmed-clean-window', windowReset: true };
+          }
+          return {
+            recover: false,
+            reason: history.historyTruncated ? 'history-pruned' : 'recovery-blocked-gap',
+            windowReset: false
+          };
+        }
+      }
+    }
+    var recent = history.windowEntries || [];
+    if (recent.length >= W09_RULES.confirmSamples && recent.every(function (item) { return item.state === 'passed'; })) {
+      return { recover: true, reason: 'confirmed-clean-window', windowReset: true };
+    }
+    return {
+      recover: false,
+      reason: history.historyTruncated ? 'history-pruned' : 'recovery-blocked-gap',
+      windowReset: false
+    };
+  }
+
+  function w09BaselineSamples(state, line, testKey) {
+    var samples = [];
+    if (!state.baseline || state.baseline.status !== 'fixed') return { samples: samples, median: null };
+    for (var i = 0; i < state.baseline.runKeys.length; i += 1) {
+      var round = w09FindRoundInArchive(state.archive, state.baseline.runKeys[i]);
+      if (!round) continue;
+      var lineSnap = w09FindLine(round, line);
+      var st = w08RoundTestState(lineSnap, testKey);
+      if (st.state === 'passed' && st.test && w09IsNumber(st.test.durationMs) && st.test.durationMs > 0) {
+        samples.push(st.test.durationMs);
+      }
+    }
+    if (samples.length === 0) return { samples: samples, median: null };
+    var sorted = samples.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(sorted.length / 2);
+    var median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    return { samples: samples, median: median };
+  }
+
+  function w09SlowdownAnomaly(durationMs, medianMs) {
+    if (!w09IsNumber(durationMs) || durationMs <= 0 || !w09IsNumber(medianMs) || medianMs <= 0) return { valid: false, anomaly: false, delta: null, pct: null };
+    var delta = durationMs - medianMs;
+    var pct = delta / medianMs * 100;
+    var anomaly = delta > 0 && delta >= W09_RULES.slowdownAbsMs - 1e-9 && pct >= W09_RULES.slowdownPct - 1e-9;
+    return { valid: true, anomaly: anomaly, delta: delta, pct: pct };
+  }
+
+  function w09IdentifyRunState(state, round, run, line, targetAlias, testAlias, test, stateCode, role) {
+    return w09MakeEvidenceRef(round, run, line, targetAlias, testAlias, stateCode, role, test);
+  }
+
+  function w09MarkLineAlertsBlocked(state, line, gapReason, currentState, run) {
+    state.alerts.forEach(function (alert) {
+      if (alert.line !== line) return;
+      if (alert.status === 'recovered') return;
+      w09BlockAlert(state, alert, gapReason, currentState, run);
+    });
+    state.runs.forEach(function () {});
+  }
+
+  function w09LineHasValidData(lineSnap) {
+    return !!lineSnap && w09LineBarrierState(lineSnap) === null;
+  }
+
+  function w09IsCleanBaselineRound(round, run, quality) {
+    if (!quality || quality.passed !== true) return false;
+    if (!round || round.sourceType === 'synthetic' && !run.synthetic) return false;
+    for (var li = 0; li < W07_PRIMARY_LINES.length; li += 1) {
+      var line = W07_PRIMARY_LINES[li];
+      var snap = w09FindLine(round, line);
+      var barrier = w09LineBarrierState(snap);
+      if (barrier) return false;
+      if (!snap || snap.status !== 'passed') return false;
+      if (!snap.tests || snap.tests.length === 0) return false;
+      for (var ti = 0; ti < snap.tests.length; ti += 1) {
+        if (snap.tests[ti].status !== 'passed') return false;
+      }
+    }
+    return true;
+  }
+
+  function w09FindTestUnion(state, line, currentLine) {
+    var union = Object.create(null);
+    var runs = state.runs.filter(function (run) { return run.kind !== 'retest'; });
+    runs.forEach(function (run) {
+      var round = w09FindRoundInArchive(state.archive, run.roundKey);
+      if (!round) return;
+      var snap = w09FindLine(round, line);
+      if (!snap) return;
+      snap.tests.forEach(function (test) {
+        union[test.testKey] = { testKey: test.testKey, testAlias: test.testAlias };
+      });
+    });
+    if (currentLine) {
+      currentLine.tests.forEach(function (test) {
+        union[test.testKey] = { testKey: test.testKey, testAlias: test.testAlias };
+      });
+    }
+    return union;
+  }
+
+  function w09RunBatchIsSynthetic(state) {
+    return state.synthetic === true;
+  }
+
+  function w09ProcessCompatibilityAlert(state, line, targetKey, targetAlias, testKey, testAlias, reasonCodes, currentState, round, run, execution) {
+    var identityKey = w09IdentityKey('compatibility', line, targetKey, testKey || null);
+    var ref = w09MakeEvidenceRef(round, run, line, targetAlias || null, testAlias || null, currentState, 'compatibility', null);
+    return w09ObserveAlert(state, {
+      identityKey: identityKey,
+      alertId: w09AlertIdFor('compatibility', line, targetKey, testKey || null),
+      type: 'compatibility',
+      line: line,
+      targetKey: targetKey || null,
+      targetAlias: targetAlias || null,
+      testKey: testKey || null,
+      testAlias: testAlias || null,
+      classification: 'compatibility',
+      state: currentState,
+      reasonCodes: reasonCodes && reasonCodes.length ? reasonCodes.slice() : ['compatibility-mismatch'],
+      durationMs: null,
+      baselineMedianMs: null,
+      baselineSamples: null,
+      thresholdPct: null,
+      thresholdAbsMs: null,
+      round: round,
+      run: run,
+      execution: execution,
+      evidenceRef: ref,
+      promote: true
+    });
+  }
+
+  function w09RecoverCompatibilityAlertsForLine(state, line, round, run, execution, stateCode) {
+    state.alerts.forEach(function (alert) {
+      if (alert.type !== 'compatibility' || alert.line !== line || alert.status === 'recovered') return;
+      w09RecoverAlert(state, alert, run, round, line, alert.targetAlias, alert.testAlias, stateCode || 'compatible', execution, false);
+    });
+  }
+
+  function w09RecoverVersionCompatibilityAlerts(state, round, run, execution) {
+    state.alerts.forEach(function (alert) {
+      if (alert.type !== 'compatibility' || alert.line !== 'ALL' || alert.status === 'recovered') return;
+      w09RecoverAlert(state, alert, run, round, 'ALL', null, null, 'compatible', execution, false);
+    });
+  }
+
+  function w09RecoverLineCoverageAlerts(state, line, targetKey, round, run, targetAlias, execution, stateCode) {
+    state.alerts.forEach(function (alert) {
+      if (alert.type !== 'coverage_missing' || alert.line !== line || alert.testKey !== null || alert.status === 'recovered') return;
+      if (targetKey && alert.targetKey !== targetKey) return;
+      w09RecoverAlert(state, alert, run, round, line, targetAlias || alert.targetAlias, null, stateCode || 'observed', execution, false);
+    });
+  }
+
+  function w09RecoverTestCoverageAlert(state, line, targetKey, testKey, round, run, targetAlias, testAlias, execution, stateCode) {
+    state.alerts.forEach(function (alert) {
+      if (alert.type !== 'coverage_missing' || alert.line !== line || alert.testKey !== testKey || alert.status === 'recovered') return;
+      if (targetKey && alert.targetKey !== targetKey) return;
+      w09RecoverAlert(state, alert, run, round, line, targetAlias || alert.targetAlias, testAlias || alert.testAlias, stateCode || 'observed', execution, false);
+    });
+  }
+
+  function w09ObserveCoverageLineAlert(state, line, targetKey, targetAlias, reasonCodes, stateCode, round, run, execution) {
+    var identityKey = w09IdentityKey('coverage_missing', line, targetKey || null, null);
+    var ref = w09MakeEvidenceRef(round, run, line, targetAlias || null, null, stateCode, 'gap', null);
+    return w09ObserveAlert(state, {
+      identityKey: identityKey,
+      alertId: w09AlertIdFor('coverage_missing', line, targetKey || null, null),
+      type: 'coverage_missing',
+      line: line,
+      targetKey: targetKey || null,
+      targetAlias: targetAlias || null,
+      testKey: null,
+      testAlias: null,
+      classification: 'coverage_missing',
+      state: stateCode,
+      reasonCodes: reasonCodes && reasonCodes.length ? reasonCodes.slice() : [stateCode],
+      durationMs: null,
+      baselineMedianMs: null,
+      baselineSamples: null,
+      thresholdPct: null,
+      thresholdAbsMs: null,
+      round: round,
+      run: run,
+      execution: execution,
+      evidenceRef: ref,
+      promote: true
+    });
+  }
+
+  function w09ObserveCoverageTestAlert(state, line, targetKey, testKey, targetAlias, testAlias, reasonCodes, stateCode, round, run, test, execution) {
+    var identityKey = w09IdentityKey('coverage_missing', line, targetKey || null, testKey);
+    var ref = w09MakeEvidenceRef(round, run, line, targetAlias || null, testAlias || null, stateCode, 'gap', test || null);
+    return w09ObserveAlert(state, {
+      identityKey: identityKey,
+      alertId: w09AlertIdFor('coverage_missing', line, targetKey || null, testKey),
+      type: 'coverage_missing',
+      line: line,
+      targetKey: targetKey || null,
+      targetAlias: targetAlias || null,
+      testKey: testKey,
+      testAlias: testAlias || null,
+      classification: 'coverage_missing',
+      state: stateCode,
+      reasonCodes: reasonCodes && reasonCodes.length ? reasonCodes.slice() : [stateCode],
+      durationMs: null,
+      baselineMedianMs: null,
+      baselineSamples: null,
+      thresholdPct: null,
+      thresholdAbsMs: null,
+      round: round,
+      run: run,
+      execution: execution,
+      evidenceRef: ref,
+      promote: true
+    });
+  }
+
+  function w09BlockAlertsForTest(state, line, targetKey, testKey, gapReason, currentState, run) {
+    state.alerts.forEach(function (alert) {
+      if (alert.line !== line || alert.status === 'recovered') return;
+      if (alert.type === 'compatibility' || alert.type === 'coverage_missing') return;
+      if (testKey !== null && alert.testKey !== null && alert.testKey !== testKey) return;
+      if (alert.targetKey !== null && targetKey && alert.targetKey !== targetKey) return;
+      w09BlockAlert(state, alert, gapReason, currentState, run);
+    });
+  }
+
+  function w09ProcessPrimaryObservation(state, round, run, execution, crossCommitBaselineSha) {
+    var versionCmp = state.baseline ? w09RunVersionCompatibility(state, run) : { compatible: true, crossCommit: false, reasons: [], caveats: [] };
+    if (state.baseline && state.baseline.status === 'fixed' && crossCommitBaselineSha &&
+        w09IsCleanGitVersion(state.baseline.version) && state.baseline.version.gitCommit === crossCommitBaselineSha &&
+        w09IsCleanGitVersion(run.version) && run.version.gitCommit !== state.baseline.version.gitCommit) {
+      if (run.gaps.indexOf('cross-commit-baseline') === -1) run.gaps.push('cross-commit-baseline');
+      versionCmp = w09RunVersionCompatibility(state, run);
+    }
+    var versionBlocked = !!(state.baseline && !versionCmp.compatible);
+    if (versionBlocked) {
+      if (run.gaps.indexOf('version-changed') === -1) run.gaps.push('version-changed');
+      w09ProcessCompatibilityAlert(state, 'ALL', null, null, null, null, versionCmp.reasons, 'incompatible', round, run, execution);
+      state.alerts.slice().forEach(function (alert) {
+        if (alert.type === 'compatibility' && alert.line === 'ALL') return;
+        if (alert.status === 'recovered') return;
+        w09BlockAlert(state, alert, 'version-changed', 'incompatible', run);
+      });
+    } else {
+      w09RecoverVersionCompatibilityAlerts(state, round, run, execution);
+    }
+
+    if (state.baseline === null && w09IsCleanBaselineRound(round, run, run.collectionQuality)) {
+      state.baseline = {
+        status: 'collecting',
+        runKeys: [round.roundKey],
+        referenceRunKey: round.roundKey,
+        startedAt: run.generatedAt,
+        fixedAt: null,
+        version: w09Clone(run.version)
+      };
+    }
+    var baselineRefRound = state.baseline ? w09FindRoundInArchive(state.archive, state.baseline.referenceRunKey) : null;
+    var anyLineIncompatible = versionBlocked;
+    var cleanCandidate = !versionBlocked;
+    var hadInsufficientBaseline = false;
+
+    for (var li = 0; li < W07_PRIMARY_LINES.length; li += 1) {
+      var line = W07_PRIMARY_LINES[li];
+      var lineSnap = w09FindLine(round, line);
+      var baselineLine = baselineRefRound ? w09FindLine(baselineRefRound, line) : null;
+      var aliases = w09LineAlias(line, round, baselineRefRound);
+      var targetKey = aliases.targetKey;
+      var targetAlias = aliases.targetAlias;
+      var lineBarrier = w09LineBarrierState(lineSnap);
+      if (lineBarrier) {
+        cleanCandidate = false;
+        var lineReasonMap = {
+          'missing-line': 'missing-line',
+          'line-unavailable': 'line-unavailable',
+          'line-incomplete': 'line-incomplete',
+          'line-skipped': 'line-skipped',
+          'line-no-tests': 'line-no-tests',
+          'invalid': 'invalid-line'
+        };
+        w09ObserveCoverageLineAlert(state, line, targetKey, targetAlias, [lineReasonMap[lineBarrier] || lineBarrier], lineBarrier, round, run, execution);
+        state.alerts.forEach(function (alert) {
+          if (alert.line !== line || alert.status === 'recovered') return;
+          if (alert.type === 'compatibility' || alert.type === 'coverage_missing') return;
+          w09BlockAlert(state, alert, versionBlocked ? 'version-changed' : 'coverage-gap', lineBarrier, run);
+        });
+        continue;
+      }
+      var lineReasons = w09RunLineContextReasons(lineSnap, baselineLine);
+      var lineComparisonBlocked = versionBlocked || lineReasons.length > 0;
+      if (lineReasons.length > 0) {
+        cleanCandidate = false;
+        anyLineIncompatible = true;
+        if (run.gaps.indexOf('line-incompatible') === -1) run.gaps.push('line-incompatible');
+        w09ProcessCompatibilityAlert(state, line, lineSnap.targetKey, lineSnap.targetAlias, null, null, lineReasons, 'incompatible', round, run, execution);
+        if (!versionBlocked) {
+          state.alerts.slice().forEach(function (alert) {
+            if (alert.line !== line || alert.status === 'recovered') return;
+            if (alert.type === 'compatibility') return;
+            w09BlockAlert(state, alert, 'line-incompatible', 'incompatible', run);
+          });
+        }
+      }
+      if (!lineComparisonBlocked) {
+        w09RecoverCompatibilityAlertsForLine(state, line, round, run, execution, 'compatible');
+        w09RecoverLineCoverageAlerts(state, line, targetKey, round, run, targetAlias, execution, lineSnap.status);
+      }
+
+      var union = w09FindTestUnion(state, line, lineSnap);
+      var currentTestMap = Object.create(null);
+      lineSnap.tests.forEach(function (test) { currentTestMap[test.testKey] = test; });
+      var testKeys = Object.keys(union).sort();
+      for (var ti = 0; ti < testKeys.length; ti += 1) {
+        var testKey = testKeys[ti];
+        var testUnionInfo = union[testKey];
+        var currentTest = currentTestMap[testKey] || null;
+        var testAlias = currentTest ? currentTest.testAlias : testUnionInfo.testAlias;
+        var st = w08RoundTestState(lineSnap, testKey);
+        var failureIdentity = w09IdentityKey('failure', line, targetKey, testKey);
+        var failureAlert = w09FindAlert(state, failureIdentity);
+        var slowdownIdentity = w09IdentityKey('slowdown', line, targetKey, testKey);
+        var slowdownAlert = w09FindAlert(state, slowdownIdentity);
+        var comparisonBlockedReason = versionBlocked ? 'version-changed' : (lineReasons.length > 0 ? 'line-incompatible' : null);
+        var comparisonReasons = [];
+        if (versionBlocked) comparisonReasons = comparisonReasons.concat(versionCmp.reasons);
+        if (lineReasons.length > 0) comparisonReasons = comparisonReasons.concat(lineReasons);
+        if (comparisonReasons.length === 0) comparisonReasons.push('incompatible-no-comparison');
+
+        if (st.state !== 'passed' && st.state !== 'failed') {
+          cleanCandidate = false;
+          var testGapState = st.state;
+          var testGapReasons = [testGapState];
+          if (testGapState === 'missing-test') testGapReasons.push('missing-test');
+          w09ObserveCoverageTestAlert(state, line, targetKey, testKey, targetAlias, testAlias, testGapReasons, testGapState, round, run, currentTest || st.test, execution);
+          w09BlockAlertsForTest(state, line, targetKey, testKey, comparisonBlockedReason || 'coverage-gap', testGapState, run);
+          continue;
+        }
+
+        if (lineComparisonBlocked) {
+          if (st.state === 'failed') {
+            cleanCandidate = false;
+            var incompatibleRef = w09MakeEvidenceRef(round, run, line, targetAlias, testAlias, 'failed', failureAlert ? 'observed' : 'initial', st.test);
+            w09ObserveAlert(state, {
+              identityKey: failureIdentity,
+              alertId: w09AlertIdFor('failure', line, targetKey, testKey),
+              type: 'failure',
+              line: line,
+              targetKey: targetKey,
+              targetAlias: targetAlias,
+              testKey: testKey,
+              testAlias: testAlias,
+              classification: 'current_failure',
+              state: 'failed',
+              reasonCodes: ['current-failure', 'incompatible-no-comparison'].concat(comparisonReasons),
+              durationMs: st.test ? st.test.durationMs : null,
+              baselineMedianMs: null,
+              baselineSamples: null,
+              thresholdPct: null,
+              thresholdAbsMs: null,
+              round: round,
+              run: run,
+              execution: execution,
+              evidenceRef: incompatibleRef,
+              promote: false,
+              noComparison: true,
+              comparisonBlockedReason: comparisonBlockedReason
+            });
+            if (slowdownAlert && slowdownAlert.status !== 'recovered') {
+              w09BlockAlert(state, slowdownAlert, comparisonBlockedReason, 'failed', run);
+            }
+            continue;
+          }
+          // Passed under incompatible version/line: never infer recovery or slowdown comparison conclusions.
+          if (failureAlert && failureAlert.status !== 'recovered') w09BlockAlert(state, failureAlert, comparisonBlockedReason, 'passed', run);
+          if (slowdownAlert && slowdownAlert.status !== 'recovered') w09BlockAlert(state, slowdownAlert, comparisonBlockedReason, 'passed', run);
+          continue;
+        }
+
+        w09RecoverTestCoverageAlert(state, line, targetKey, testKey, round, run, targetAlias, testAlias, execution, st.state);
+
+        if (st.state === 'failed') {
+          cleanCandidate = false;
+          var history = w09HistoryForTest(state, round.roundKey, line, testKey);
+          var classified = w09ClassifyFailure(history, round.roundKey);
+          if (classified.reasonCodes.indexOf('incomplete-history') !== -1 && run.gaps.indexOf('incomplete-history') === -1) run.gaps.push('incomplete-history');
+          if (classified.reasonCodes.indexOf('history-pruned') !== -1 && run.gaps.indexOf('history-pruned') === -1) run.gaps.push('history-pruned');
+          var failureRef = w09MakeEvidenceRef(round, run, line, targetAlias, testAlias, 'failed', failureAlert ? 'observed' : 'initial', st.test);
+          w09ObserveAlert(state, {
+            identityKey: failureIdentity,
+            alertId: w09AlertIdFor('failure', line, targetKey, testKey),
+            type: 'failure',
+            line: line,
+            targetKey: targetKey,
+            targetAlias: targetAlias,
+            testKey: testKey,
+            testAlias: testAlias,
+            classification: classified.category,
+            state: 'failed',
+            reasonCodes: classified.reasonCodes.slice(),
+            durationMs: st.test ? st.test.durationMs : null,
+            baselineMedianMs: null,
+            baselineSamples: null,
+            thresholdPct: null,
+            thresholdAbsMs: null,
+            round: round,
+            run: run,
+            execution: execution,
+            evidenceRef: failureRef,
+            promote: classified.promote
+          });
+          if (slowdownAlert && slowdownAlert.status !== 'recovered') {
+            w09BlockAlert(state, slowdownAlert, 'current-test-failed', 'failed', run);
+            if (run.gaps.indexOf('current-test-failed') === -1) run.gaps.push('current-test-failed');
+          }
+          continue;
+        }
+
+        // Passed valid comparable test observation.
+        var passHistory = w09HistoryForTest(state, round.roundKey, line, testKey);
+        if (failureAlert && failureAlert.status !== 'recovered') {
+          var failureRecovery = w09RecoveryAssessment(state, passHistory, failureAlert, round.roundKey);
+          if (failureRecovery.recover) {
+            w09RecoverAlert(state, failureAlert, run, round, line, targetAlias, testAlias, 'passed', execution, false);
+          } else {
+            w09BlockAlert(state, failureAlert, failureRecovery.reason, 'passed', run);
+            if (W09_GAP_CODES[ failureRecovery.reason ] && run.gaps.indexOf(failureRecovery.reason) === -1) run.gaps.push(failureRecovery.reason);
+            if (failureRecovery.reason === 'recovery-blocked-gap' && run.gaps.indexOf('recovery-blocked-gap') === -1) run.gaps.push('recovery-blocked-gap');
+          }
+        }
+        var durationMs = st.test ? st.test.durationMs : 0;
+        if (state.baseline && state.baseline.status === 'fixed') {
+          var sampleInfo = w09BaselineSamples(state, line, testKey);
+          if (sampleInfo.samples.length < W09_RULES.minBaselineSamples || !w09IsNumber(sampleInfo.median)) {
+            hadInsufficientBaseline = true;
+            if (slowdownAlert && slowdownAlert.status !== 'recovered') {
+              w09BlockAlert(state, slowdownAlert, 'insufficient-baseline', 'insufficient-baseline', run);
+            }
+          } else if (!w09IsNumber(durationMs) || durationMs <= 0) {
+            if (run.gaps.indexOf('invalid-duration') === -1) run.gaps.push('invalid-duration');
+            if (slowdownAlert && slowdownAlert.status !== 'recovered') {
+              w09BlockAlert(state, slowdownAlert, 'invalid-duration', 'invalid-duration', run);
+            }
+          } else {
+            var slow = w09SlowdownAnomaly(durationMs, sampleInfo.median);
+            if (slow.anomaly) {
+              var slowRef = w09MakeEvidenceRef(round, run, line, targetAlias, testAlias, 'passed', slowdownAlert ? 'observed' : 'initial', st.test);
+              w09ObserveAlert(state, {
+                identityKey: slowdownIdentity,
+                alertId: w09AlertIdFor('slowdown', line, targetKey, testKey),
+                type: 'slowdown',
+                line: line,
+                targetKey: targetKey,
+                targetAlias: targetAlias,
+                testKey: testKey,
+                testAlias: testAlias,
+                classification: 'slowdown',
+                state: 'passed',
+                reasonCodes: ['slowdown-threshold', 'relative-absolute'],
+                durationMs: durationMs,
+                baselineMedianMs: sampleInfo.median,
+                baselineSamples: sampleInfo.samples.length,
+                thresholdPct: W09_RULES.slowdownPct,
+                thresholdAbsMs: W09_RULES.slowdownAbsMs,
+                round: round,
+                run: run,
+                execution: execution,
+                evidenceRef: slowRef,
+                promote: true
+              });
+            } else if (slowdownAlert && slowdownAlert.status !== 'recovered') {
+              var slowRecovery = w09RecoveryAssessment(state, passHistory, slowdownAlert, round.roundKey);
+              if (slowRecovery.recover) {
+                w09RecoverAlert(state, slowdownAlert, run, round, line, targetAlias, testAlias, 'passed', execution, !slowdownAlert.confirmed);
+              } else {
+                w09BlockAlert(state, slowdownAlert, slowRecovery.reason, 'passed', run);
+                if (W09_GAP_CODES[slowRecovery.reason] && run.gaps.indexOf(slowRecovery.reason) === -1) run.gaps.push(slowRecovery.reason);
+                if (slowRecovery.reason === 'recovery-blocked-gap' && run.gaps.indexOf('recovery-blocked-gap') === -1) run.gaps.push('recovery-blocked-gap');
+              }
+            }
+          }
+        } else if (state.baseline && state.baseline.status === 'collecting') {
+          if (slowdownAlert && slowdownAlert.status !== 'recovered') {
+            w09BlockAlert(state, slowdownAlert, 'baseline-collecting', 'baseline-collecting', run);
+          }
+        }
+      }
+    }
+
+    if (hadInsufficientBaseline && run.gaps.indexOf('insufficient-baseline') === -1) {
+      run.gaps.push('insufficient-baseline');
+    }
+    if (state.baseline && state.baseline.status === 'collecting') {
+      var compatibleBaseline = w09CompareVersions(state.baseline.version, run.version).compatible;
+      if (compatibleBaseline && cleanCandidate && !anyLineIncompatible && w09IsCleanBaselineRound(round, run, run.collectionQuality)) {
+        if (state.baseline.runKeys.indexOf(round.roundKey) === -1 && state.baseline.runKeys.length < W09_RULES.baselineRuns) {
+          state.baseline.runKeys.push(round.roundKey);
+        }
+        if (state.baseline.runKeys.length >= W09_RULES.baselineRuns && state.baseline.status === 'collecting') {
+          state.baseline.status = 'fixed';
+          state.baseline.fixedAt = run.generatedAt;
+        }
+      }
+    }
+    if (state.baseline && state.baseline.status === 'collecting') {
+      if (run.gaps.indexOf('baseline-collecting') === -1) run.gaps.push('baseline-collecting');
+    }
+    run.gaps.sort();
+    return { versionCompatible: !versionBlocked, crossCommit: !!versionCmp.crossCommit };
+  }
+
+  function w09RetestEligible(state, parentRoundKey) {
+    var checked = w09ValidateState(state);
+    if (!checked.ok) return checked;
+    if (!w08IsHash64(parentRoundKey)) return w09Fail('W09 复验父轮次无效');
+    var parent = w09FindRun(checked.state, parentRoundKey);
+    if (!parent || parent.kind === 'retest') return w09Fail('W09 复验父轮次必须为巡检轮次');
+    var eligible = [];
+    checked.state.alerts.forEach(function (alert) {
+      if (alert.status === 'recovered') return;
+      if (['failure', 'slowdown', 'coverage_missing'].indexOf(alert.type) === -1) return;
+      var linked = alert.evidenceRefs.some(function (ref) {
+        if (ref.roundKey !== parentRoundKey) return false;
+        if (ref.role === 'initial' || ref.role === 'observed') return true;
+        return alert.type === 'coverage_missing' && ref.role === 'gap';
+      });
+      if (!linked) return;
+      var parentRetests = (alert.retests || []).filter(function (rt) { return rt.parentRoundKey === parentRoundKey; });
+      if (parentRetests.length === 0) {
+        eligible.push(alert.alertId);
+        return;
+      }
+      parentRetests.sort(function (a, b) {
+        if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+        return a.roundKey < b.roundKey ? -1 : (a.roundKey > b.roundKey ? 1 : 0);
+      });
+      var latest = parentRetests[parentRetests.length - 1];
+      if (latest.outcome === 'still-anomalous' || latest.outcome === 'inconclusive') eligible.push(alert.alertId);
+    });
+    eligible.sort();
+    return { ok: true, eligible: eligible.length > 0, alertIds: eligible, count: eligible.length };
+  }
+
+  function w09RetestHasRoundRecord(alert, roundKey) {
+    return !!alert && (alert.retests || []).some(function (rt) { return rt.roundKey === roundKey; });
+  }
+
+  function w09ProcessRetestExtraAnomalies(state, round, run, execution) {
+    // Retest is a full whitelist collection. Unrelated current failures/gaps must stay visible and keep exit code non-green.
+    for (var li = 0; li < W07_PRIMARY_LINES.length; li += 1) {
+      var line = W07_PRIMARY_LINES[li];
+      var lineSnap = w09FindLine(round, line);
+      var baselineRound = state.baseline ? w09FindRoundInArchive(state.archive, state.baseline.referenceRunKey) : null;
+      var baselineLine = baselineRound ? w09FindLine(baselineRound, line) : null;
+      var aliases = w09LineAlias(line, round, baselineRound);
+      var targetKey = aliases.targetKey;
+      var targetAlias = aliases.targetAlias;
+      if (!targetKey) continue;
+      var lineBarrier = w09LineBarrierState(lineSnap);
+      if (lineBarrier) {
+        var existingLineCoverage = state.alerts.filter(function (a) {
+          return a.type === 'coverage_missing' && a.line === line && a.testKey === null && a.status !== 'recovered';
+        });
+        if (!existingLineCoverage.some(function (a) { return w09RetestHasRoundRecord(a, round.roundKey); })) {
+          w09ObserveCoverageLineAlert(state, line, targetKey, targetAlias, [lineBarrier], lineBarrier, round, run, execution);
+        }
+        continue;
+      }
+      var union = w09FindTestUnion(state, line, lineSnap);
+      var currentTestMap = Object.create(null);
+      lineSnap.tests.forEach(function (test) { currentTestMap[test.testKey] = test; });
+      var testKeys = Object.keys(union).sort();
+      for (var ti = 0; ti < testKeys.length; ti += 1) {
+        var testKey = testKeys[ti];
+        var testInfo = union[testKey];
+        var currentTest = currentTestMap[testKey] || null;
+        var testAlias = currentTest ? currentTest.testAlias : testInfo.testAlias;
+        var st = w08RoundTestState(lineSnap, testKey);
+        var failureIdentity = w09IdentityKey('failure', line, targetKey, testKey);
+        var failureAlert = w09FindAlert(state, failureIdentity);
+        if (st.state === 'failed') {
+          if (failureAlert && w09RetestHasRoundRecord(failureAlert, round.roundKey)) continue;
+          if (failureAlert && failureAlert.status === 'recovered') {
+            // Reactivate as current pending without making a cross-history recurrence claim.
+          }
+          var ref = w09MakeEvidenceRef(round, run, line, targetAlias, testAlias, 'failed', failureAlert ? 'observed' : 'initial', st.test);
+          w09ObserveAlert(state, {
+            identityKey: failureIdentity,
+            alertId: w09AlertIdFor('failure', line, targetKey, testKey),
+            type: 'failure',
+            line: line,
+            targetKey: targetKey,
+            targetAlias: targetAlias,
+            testKey: testKey,
+            testAlias: testAlias,
+            classification: 'current_failure',
+            state: 'failed',
+            reasonCodes: ['current-failure', 'retest-extra-failure'],
+            durationMs: st.test ? st.test.durationMs : null,
+            baselineMedianMs: null,
+            baselineSamples: null,
+            thresholdPct: null,
+            thresholdAbsMs: null,
+            round: round,
+            run: run,
+            execution: execution,
+            evidenceRef: ref,
+            promote: false,
+            noComparison: true
+          });
+          continue;
+        }
+        if (st.state !== 'passed') {
+          var coverageIdentity = w09IdentityKey('coverage_missing', line, targetKey, testKey);
+          var coverageAlert = w09FindAlert(state, coverageIdentity);
+          if (coverageAlert && w09RetestHasRoundRecord(coverageAlert, round.roundKey)) continue;
+          w09ObserveCoverageTestAlert(state, line, targetKey, testKey, targetAlias, testAlias,
+            [st.state, 'retest-extra-coverage'], st.state, round, run, currentTest || st.test, execution);
+        }
+      }
+    }
+  }
+
+  function w09RetestOutcomeForAlert(state, alert, retestRound, retestRun, parentRun, parentRound, execution) {
+    var identityTargetKey = alert.targetKey;
+    var line = alert.line;
+    var lineSnap = w09FindLine(retestRound, line);
+    var lineBarrier = w09LineBarrierState(lineSnap);
+    if (!lineSnap || lineBarrier) {
+      return {
+        outcome: 'inconclusive', state: lineBarrier || 'missing-line', durationMs: null, baselineMedianMs: null,
+        reasonCodes: ['retest-line-incomplete']
+      };
+    }
+    var parentLineSnap = w09FindLine(parentRound, line);
+    var lineContext = parentLineSnap ? w08ContextReasons([parentLineSnap, lineSnap]) : [];
+    if (lineContext.length > 0) {
+      return {
+        outcome: 'incompatible', state: 'incompatible', durationMs: null, baselineMedianMs: null,
+        reasonCodes: lineContext
+      };
+    }
+    if (alert.testKey === null) {
+      // Coverage alert at line level.
+      if (lineSnap.tests && lineSnap.tests.length > 0) {
+        var allTestsKnown = lineSnap.tests.every(function (t) { return t.status === 'passed' || t.status === 'failed'; });
+        if (allTestsKnown) {
+          return { outcome: 'not-reproduced', state: lineSnap.status, durationMs: null, baselineMedianMs: null, reasonCodes: ['coverage-present-in-retest'] };
+        }
+        return { outcome: 'still-anomalous', state: 'test-skipped', durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-still-missing-tests'] };
+      }
+      return { outcome: 'still-anomalous', state: 'no-tests', durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-no-tests'] };
+    }
+    var testSt = w08RoundTestState(lineSnap, alert.testKey);
+    if (alert.type === 'coverage_missing') {
+      if (testSt.state === 'passed' || testSt.state === 'failed') {
+        return {
+          outcome: 'not-reproduced', state: testSt.state,
+          durationMs: testSt.test ? testSt.test.durationMs : null,
+          baselineMedianMs: null, reasonCodes: ['coverage-present-in-retest']
+        };
+      }
+      if (testSt.state === 'skipped' || testSt.state === 'missing-test' || testSt.state === 'invalid') {
+        return { outcome: 'still-anomalous', state: testSt.state, durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-still-missing-test'] };
+      }
+      return { outcome: 'inconclusive', state: testSt.state, durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-inconclusive'] };
+    }
+    if (alert.type === 'failure') {
+      if (testSt.state === 'failed') {
+        return {
+          outcome: 'still-anomalous', state: 'failed',
+          durationMs: testSt.test ? testSt.test.durationMs : null,
+          baselineMedianMs: null, reasonCodes: ['retest-failed']
+        };
+      }
+      if (testSt.state === 'passed') {
+        return {
+          outcome: 'not-reproduced', state: 'passed',
+          durationMs: testSt.test ? testSt.test.durationMs : null,
+          baselineMedianMs: null, reasonCodes: ['retest-passed-not-erasing-initial']
+        };
+      }
+      if (testSt.state === 'skipped' || testSt.state === 'missing-test' || testSt.state === 'invalid') {
+        return { outcome: 'inconclusive', state: testSt.state, durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-inconclusive'] };
+      }
+      return { outcome: 'inconclusive', state: testSt.state, durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-inconclusive'] };
+    }
+    if (alert.type === 'slowdown') {
+      if (testSt.state === 'failed') {
+        return {
+          outcome: 'still-anomalous', state: 'failed',
+          durationMs: testSt.test ? testSt.test.durationMs : null,
+          baselineMedianMs: null, reasonCodes: ['retest-test-failed']
+        };
+      }
+      if (testSt.state !== 'passed') {
+        return { outcome: 'inconclusive', state: testSt.state, durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-inconclusive'] };
+      }
+      var sampleInfo = w09BaselineSamples(state, line, alert.testKey);
+      if (sampleInfo.samples.length < W09_RULES.minBaselineSamples || !w09IsNumber(sampleInfo.median)) {
+        return {
+          outcome: 'inconclusive', state: 'insufficient-baseline',
+          durationMs: testSt.test ? testSt.test.durationMs : null,
+          baselineMedianMs: null, reasonCodes: ['insufficient-baseline']
+        };
+      }
+      var durationMs = testSt.test ? testSt.test.durationMs : 0;
+      var slow = w09SlownessCheck(durationMs, sampleInfo.median);
+      if (!slow.valid) {
+        return { outcome: 'inconclusive', state: 'invalid-duration', durationMs: durationMs, baselineMedianMs: sampleInfo.median, reasonCodes: ['invalid-duration'] };
+      }
+      return {
+        outcome: slow.anomaly ? 'still-anomalous' : 'not-reproduced',
+        state: 'passed',
+        durationMs: durationMs,
+        baselineMedianMs: sampleInfo.median,
+        reasonCodes: slow.anomaly ? ['retest-still-slow', 'relative-absolute'] : ['retest-normal-not-erasing-initial']
+      };
+    }
+    return { outcome: 'inconclusive', state: 'unsupported', durationMs: null, baselineMedianMs: null, reasonCodes: ['retest-inconclusive'] };
+  }
+
+  function w09SlownessCheck(durationMs, medianMs) {
+    if (!w09IsNumber(durationMs) || durationMs <= 0 || !w09IsNumber(medianMs) || medianMs <= 0) {
+      return { valid: false, anomaly: false };
+    }
+    var delta = durationMs - medianMs;
+    var pct = delta / medianMs * 100;
+    return { valid: true, anomaly: delta > 0 && delta >= W09_RULES.slowdownAbsMs - 1e-9 && pct >= W09_RULES.slowdownPct - 1e-9 };
+  }
+
+  function w09ProcessRetestObservation(state, round, run, execution) {
+    var parentRun = w09FindRun(state, run.parentRoundKey);
+    if (!parentRun || parentRun.kind === 'retest') return { ok: false, error: 'W09 复验父轮次无效' };
+    var parentRound = w09FindRoundInArchive(state.archive, run.parentRoundKey);
+    if (!parentRound) return { ok: false, error: 'W09 复验父轮次档案缺失' };
+    var parentVersionCmp = w09CompareVersions(parentRun.version, run.version);
+    var linkedAlerts = state.alerts.filter(function (alert) {
+      if (alert.status === 'recovered') return false;
+      if (['failure', 'slowdown', 'coverage_missing'].indexOf(alert.type) === -1) return false;
+      return alert.evidenceRefs.some(function (ref) {
+        if (ref.roundKey !== run.parentRoundKey) return false;
+        if (ref.role === 'initial' || ref.role === 'observed') return true;
+        return alert.type === 'coverage_missing' && ref.role === 'gap';
+      });
+    });
+    linkedAlerts.sort(function (a, b) { return a.alertId < b.alertId ? -1 : (a.alertId > b.alertId ? 1 : 0); });
+    linkedAlerts.forEach(function (alert) {
+      var result;
+      if (!parentVersionCmp.compatible) {
+        result = {
+          outcome: 'incompatible', state: 'incompatible', durationMs: null, baselineMedianMs: null,
+          reasonCodes: ['retest-version-changed'].concat(parentVersionCmp.reasons)
+        };
+      } else {
+        result = w09RetestOutcomeForAlert(state, alert, round, run, parentRun, parentRound, execution);
+      }
+      var retestRecord = {
+        roundKey: round.roundKey,
+        parentRoundKey: run.parentRoundKey,
+        day: run.day,
+        at: run.generatedAt,
+        execution: execution,
+        executed: run.executed,
+        synthetic: run.synthetic,
+        outcome: result.outcome,
+        state: result.state,
+        durationMs: result.durationMs === undefined ? null : result.durationMs,
+        baselineMedianMs: result.baselineMedianMs === undefined ? null : result.baselineMedianMs,
+        reasonCodes: result.reasonCodes
+      };
+      alert.retests.push(retestRecord);
+      while (alert.retests.length > W09_MAX_RETESTS_PER_ALERT) alert.retests.shift();
+      w09RecomputeRetestSummary(alert);
+      var fromStatus = alert.status;
+      var toStatus = fromStatus;
+      if (result.outcome === 'still-anomalous') {
+        if (alert.type === 'failure' || alert.type === 'slowdown') {
+          if (alert.status === 'pending') toStatus = 'persistent';
+          else if (alert.status === 'recovered') toStatus = 'recurrence';
+          alert.confirmationCount = Math.max(alert.confirmationCount + 1, W09_RULES.confirmSamples);
+        } else {
+          alert.confirmationCount += 1;
+        }
+      }
+      alert.status = toStatus;
+      alert.confirmed = alert.confirmationCount >= W09_RULES.confirmSamples;
+      alert.requiresFollowUp = alert.status !== 'recovered';
+      alert.currentState = result.state;
+      if (result.outcome === 'inconclusive' || result.outcome === 'incompatible') {
+        alert.blockedByGap = true;
+        alert.lastGapReason = result.reasonCodes[0] || (result.outcome === 'incompatible' ? 'line-incompatible' : 'recovery-blocked-gap');
+      } else {
+        alert.blockedByGap = false;
+        alert.lastGapReason = null;
+      }
+      alert.updatedAt = run.generatedAt;
+      alert.updatedDay = run.day;
+      w09AppendEvent(state, {
+        day: run.day,
+        at: run.generatedAt,
+        alertId: alert.alertId,
+        type: alert.type,
+        transition: 'retest',
+        fromStatus: fromStatus,
+        toStatus: toStatus,
+        roundKey: round.roundKey,
+        parentRoundKey: run.parentRoundKey,
+        outcome: result.outcome,
+        execution: execution,
+        snapshot: w09AlertMutableSnapshot(alert),
+        evidenceRef: null,
+        retest: retestRecord
+      });
+    });
+    w09ProcessRetestExtraAnomalies(state, round, run, execution);
+    return { ok: true, updated: linkedAlerts.length };
+  }
+
+  function w09PruneState(state) {
+    // Keep baseline rounds and newest rounds up to maxRuns; retests share capacity.
+    var baselineKeys = state.baseline ? state.baseline.runKeys.slice() : [];
+    var total = state.archive.rounds.length;
+    if (total > W09_RULES.maxRuns) {
+      var removeCount = total - W09_RULES.maxRuns;
+      var ordered = state.runs.slice().sort(function (a, b) {
+        if (a.generatedAt < b.generatedAt) return -1;
+        if (a.generatedAt > b.generatedAt) return 1;
+        return a.roundKey < b.roundKey ? -1 : (a.roundKey > b.roundKey ? 1 : 0);
+      });
+      var removable = [];
+      ordered.forEach(function (run) {
+        if (baselineKeys.indexOf(run.roundKey) === -1) removable.push(run.roundKey);
+      });
+      // Prefer pruning oldest non-baseline rounds, but never prune the current/newest round or retest parent of active alerts if avoidable.
+      var toRemove = Object.create(null);
+      var removed = 0;
+      for (var ri = 0; ri < removable.length && removed < removeCount; ri += 1) {
+        toRemove[removable[ri]] = true;
+        removed += 1;
+      }
+      state.runs = state.runs.filter(function (run) { return !toRemove[run.roundKey]; });
+      state.archive.rounds = state.archive.rounds.filter(function (round) { return !toRemove[round.roundKey]; });
+      state.counters.prunedRounds += removed;
+    }
+    if (state.alerts.length > W09_RULES.maxAlerts) {
+      var extra = state.alerts.length - W09_RULES.maxAlerts;
+      var alertOrder = state.alerts.slice().sort(function (a, b) {
+        var aRank = a.status === 'recovered' ? 0 : (a.type === 'coverage_missing' || a.type === 'compatibility' ? 1 : 2);
+        var bRank = b.status === 'recovered' ? 0 : (b.type === 'coverage_missing' || b.type === 'compatibility' ? 1 : 2);
+        if (aRank !== bRank) return aRank - bRank;
+        if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? -1 : 1;
+        return a.alertId < b.alertId ? -1 : (a.alertId > b.alertId ? 1 : 0);
+      });
+      var dropIds = Object.create(null);
+      for (var di = 0; di < extra && di < alertOrder.length; di += 1) dropIds[alertOrder[di].alertId] = true;
+      state.alerts = state.alerts.filter(function (alert) { return !dropIds[alert.alertId]; });
+      state.counters.prunedAlerts += extra;
+    }
+    state.alerts.sort(function (a, b) { return a.alertId < b.alertId ? -1 : (a.alertId > b.alertId ? 1 : 0); });
+    if (state.events.length > W09_RULES.maxEvents) {
+      var evExtra = state.events.length - W09_RULES.maxEvents;
+      state.events = state.events.slice(evExtra);
+      state.counters.prunedEvents += evExtra;
+    }
+    w09RebuildArchive(state);
+  }
+
+  function w09FinalizeState(state) {
+    w09PruneState(state);
+    var checked = w09ValidateState(state);
+    if (!checked.ok) return checked;
+    var serializedSize = w09StateTextBytes(checked.state);
+    if (serializedSize > W09_MAX_STATE_BYTES) {
+      // Last-resort bounded compaction of oldest non-baseline rounds, then alerts/events.
+      while (serializedSize > W09_MAX_STATE_BYTES) {
+        var baselineKeys = state.baseline ? state.baseline.runKeys.slice() : [];
+        var oldest = null;
+        state.runs.forEach(function (run) {
+          if (baselineKeys.indexOf(run.roundKey) !== -1) return;
+          if (!oldest || run.generatedAt < oldest.generatedAt || (run.generatedAt === oldest.generatedAt && run.roundKey < oldest.roundKey)) oldest = run;
+        });
+        if (oldest) {
+          state.runs = state.runs.filter(function (run) { return run.roundKey !== oldest.roundKey; });
+          state.archive.rounds = state.archive.rounds.filter(function (round) { return round.roundKey !== oldest.roundKey; });
+          state.counters.prunedRounds += 1;
+        } else if (state.events.length > 0) {
+          var cut = Math.max(1, Math.ceil(state.events.length / 4));
+          state.events = state.events.slice(cut);
+          state.counters.prunedEvents += cut;
+        } else if (state.alerts.length > 0) {
+          state.alerts.shift();
+          state.counters.prunedAlerts += 1;
+        } else {
+          return w09Fail('W09 状态超过容量上限');
+        }
+        w09RebuildArchive(state);
+        checked = w09ValidateState(state);
+        if (!checked.ok) return checked;
+        serializedSize = w09StateTextBytes(checked.state);
+      }
+    }
+    return checked;
+  }
+
+  function w09SnapshotRoundChecksum(round) {
+    return canonicalStringify(round);
+  }
+
+  function w09IngestRound(state, round, runMeta) {
+    var run = {
+      roundKey: round.roundKey,
+      kind: runMeta.kind,
+      parentRoundKey: runMeta.parentRoundKey,
+      generatedAt: round.generatedAt,
+      day: w09UtcDay(round.generatedAt),
+      sourceHash: round.sourceHash,
+      version: w09Clone(runMeta.version),
+      executed: runMeta.executed,
+      synthetic: round.sourceType === 'synthetic',
+      collectionQuality: w09Clone(runMeta.collectionQuality),
+      knownGaps: w09KnownGapsFromRound(round),
+      gaps: runMeta.initialGaps ? runMeta.initialGaps.slice() : []
+    };
+    var existingRound = w09FindRoundInArchive(state.archive, round.roundKey);
+    if (existingRound) {
+      var existingRun = w09FindRun(state, round.roundKey);
+      if (!existingRun || canonicalStringify(existingRound) !== canonicalStringify(round) ||
+          existingRun.kind !== run.kind || existingRun.parentRoundKey !== run.parentRoundKey ||
+          canonicalStringify(existingRun.version) !== canonicalStringify(run.version) ||
+          existingRun.executed !== run.executed) {
+        return w09Fail('W09 轮次键冲突（同键不同内容被拒绝）');
+      }
+      return { ok: true, state: state, idempotent: true, changed: false };
+    }
+    if (runMeta.kind === 'retest') {
+      var parentRun = w09FindRun(state, runMeta.parentRoundKey);
+      if (!parentRun || parentRun.kind === 'retest') return w09Fail('W09 复验父轮次必须为巡检轮次');
+      if (round.generatedAt < parentRun.generatedAt) return w09Fail('W09 复验时间早于初判轮次');
+      var retestCount = 0;
+      state.runs.forEach(function (item) {
+        if (item.kind === 'retest' && item.parentRoundKey === runMeta.parentRoundKey) retestCount += 1;
+      });
+      if (retestCount >= W09_RULES.maxRetests) return w09Fail('W09 自动复验次数超过规则上限');
+    } else {
+      var lastPrimary = null;
+      state.runs.forEach(function (item) {
+        if (item.kind === 'retest') return;
+        if (!lastPrimary || item.generatedAt > lastPrimary.generatedAt) lastPrimary = item;
+      });
+      if (lastPrimary && round.generatedAt < lastPrimary.generatedAt) return w09Fail('W09 巡检轮次时间早于已有记录（拒绝回填）');
+    }
+    // Append round/run and preserve archive order.
+    state.archive.rounds.push(round);
+    state.runs.push(run);
+    w09ArchiveOrderSort(state.archive.rounds, state.runs);
+    w09RebuildArchive(state);
+    if (runMeta.kind === 'retest') {
+      var retestResult = w09ProcessRetestObservation(state, round, run, w09ExecutionFor(run.synthetic, run.executed));
+      if (!retestResult.ok) return w09Fail(retestResult.error || 'W09 复验处理失败');
+    } else {
+      var exec = w09ExecutionFor(run.synthetic, run.executed);
+      // synthetic demo primary uses simulated-demo execution even though it is a primary observation.
+      var obs = w09ProcessPrimaryObservation(state, round, run, exec, runMeta.crossCommitBaselineSha || null);
+      if (obs && obs.versionCompatible === false) {
+        // Existing alerts remain blocked, not recovered.
+      }
+    }
+    run.gaps.sort();
+    return { ok: true, state: state, idempotent: false, changed: true };
+  }
+
+  function w09BuildInitialGaps(runMeta, synthetic, version, quality) {
+    var gaps = [];
+    if (synthetic) gaps.push('synthetic-demo');
+    else if (!runMeta.executed) {
+      gaps.push('replay-not-executed');
+      if (version.source === 'replay-archive-unbound') gaps.push('git-version-unverified');
+    }
+    if (version.source === 'replay-archive-unbound' || version.source === 'replay-synthetic-unbound') {
+      if (gaps.indexOf('git-version-unverified') === -1) gaps.push('git-version-unverified');
+    }
+    if (version.source === 'git-worktree-unavailable' || (version.source === 'git-worktree' && !version.gitAvailable)) {
+      gaps.push('git-version-unavailable');
+    }
+    if (!synthetic && quality && quality.status !== 'passed') {
+      if (quality.status === 'failed') gaps.push('collection-failed');
+      else if (quality.status === 'incomplete') gaps.push('collection-incomplete');
+      else if (quality.status === 'skipped') gaps.push('collection-skipped');
+      else if (quality.status === 'no-tests') gaps.push('collection-no-tests');
+    }
+    gaps.sort();
+    return gaps;
+  }
+
+  function w09ApplyReceipt(stateInput, receipt, rawMeta) {
+    var legacyMetaKeys = ['kind', 'parentRoundKey', 'version', 'executed'];
+    var extendedMetaKeys = legacyMetaKeys.concat(['crossCommitBaselineSha']);
+    if (!w09ExactKeys(rawMeta, legacyMetaKeys) && !w09ExactKeys(rawMeta, extendedMetaKeys)) return w09Fail('W09 巡检元数据无效');
+    var crossCommitBaselineSha = null;
+    if (w09HasOwn(rawMeta, 'crossCommitBaselineSha') && rawMeta.crossCommitBaselineSha !== null) {
+      if (typeof rawMeta.crossCommitBaselineSha !== 'string' ||
+          !(/^[0-9a-f]{40}$/.test(rawMeta.crossCommitBaselineSha) || w08IsHash64(rawMeta.crossCommitBaselineSha))) {
+        return w09Fail('W09 显式基线提交 SHA 无效（需完整 40/64 位小写十六进制）');
+      }
+      if (rawMeta.kind === 'retest') return w09Fail('W09 复验轮次不接受跨提交基线授权');
+      crossCommitBaselineSha = rawMeta.crossCommitBaselineSha;
+    }
+    if (rawMeta.kind !== 'initial' && rawMeta.kind !== 'retest') return w09Fail('W09 回执只能作为巡检或复验轮次加入');
+    if (rawMeta.kind === 'retest') {
+      if (!w08IsHash64(rawMeta.parentRoundKey)) return w09Fail('W09 复验父轮次无效');
+    } else if (rawMeta.parentRoundKey !== null) {
+      return w09Fail('W09 巡检轮次不得指定父轮次');
+    }
+    if (typeof rawMeta.executed !== 'boolean') return w09Fail('W09 执行标记无效');
+    var verCheck = w09ValidateVersion(rawMeta.version);
+    if (!verCheck.ok) return verCheck;
+    var converted = w08ReceiptToRound(receipt);
+    if (!converted.ok) return w09Fail('W07 回执校验未通过，无法加入 W09 巡检状态');
+    var round = converted.round;
+    var roundSynthetic = round.sourceType === 'synthetic';
+    if (round.sourceType !== 'synthetic' && round.sourceType !== 'redacted-local') {
+      return w09Fail('W09 仅支持本地脱敏实测或合成演示轮次');
+    }
+    if (roundSynthetic) {
+      if (rawMeta.version.source !== 'synthetic-demo' && rawMeta.version.source !== 'replay-synthetic-unbound') {
+        return w09Fail('W09 合成轮次必须使用合成版本来源');
+      }
+      if (rawMeta.executed) return w09Fail('W09 合成演示不得标记为实际执行');
+    } else {
+      if (rawMeta.version.source === 'synthetic-demo' || rawMeta.version.source === 'replay-synthetic-unbound') {
+        return w09Fail('W09 实测轮次不得使用合成版本来源');
+      }
+    }
+    var baseState;
+    if (stateInput === null || stateInput === undefined) {
+      baseState = w09CreateEmptyState({ synthetic: roundSynthetic });
+    } else {
+      var checked = w09ValidateState(stateInput);
+      if (!checked.ok) return checked;
+      if (checked.state.synthetic !== roundSynthetic) return w09Fail('W09 状态禁止混入合成与实测数据');
+      baseState = w09Clone(checked.state);
+    }
+    var quality;
+    if (roundSynthetic) {
+      quality = { status: 'simulated', passed: true, issues: [] };
+    } else {
+      var assessed = w08AssessCollectionRound(receipt);
+      if (!assessed.ok) return w09Fail('W09 本轮采集质量评估失败');
+      var q = assessed.quality;
+      var issues = [];
+      q.issues.forEach(function (item) {
+        var code = String(item.line || 'line') + ':' + String(item.code || 'unknown');
+        if (issues.indexOf(code) === -1 && issues.length < 24) issues.push(code);
+      });
+      quality = { status: q.status, passed: q.passed === true, issues: issues };
+    }
+    var qualityCheck = w09ValidateCollectionQuality(quality);
+    if (!qualityCheck.ok) return qualityCheck;
+    var initialGaps = w09BuildInitialGaps(rawMeta, roundSynthetic, rawMeta.version, quality);
+    var runMeta = {
+      kind: rawMeta.kind,
+      parentRoundKey: rawMeta.parentRoundKey,
+      version: w09Clone(rawMeta.version),
+      executed: rawMeta.executed,
+      collectionQuality: w09Clone(quality),
+      initialGaps: initialGaps,
+      crossCommitBaselineSha: crossCommitBaselineSha
+    };
+    var result = w09IngestRound(baseState, round, runMeta);
+    if (!result.ok) return result;
+    if (result.idempotent) {
+      return { ok: true, state: result.state, idempotent: true, roundKey: round.roundKey };
+    }
+    var finalized = w09FinalizeState(result.state);
+    if (!finalized.ok) return finalized;
+    return { ok: true, state: finalized.state, idempotent: false, roundKey: round.roundKey };
+  }
+
+  function w09ApplyArchive(stateInput, archiveRaw, rawOptions) {
+    var options = rawOptions === undefined || rawOptions === null ? {} : rawOptions;
+    if (!w08IsPlainObject(options)) return w09Fail('W09 回放选项无效');
+    var checkedArchive = w08ValidateArchive(archiveRaw);
+    if (!checkedArchive.ok) return w09Fail('W08 档案校验失败，无法离线回放');
+    var archive = checkedArchive.archive;
+    if (archive.rounds.length === 0) return w09Fail('W08 档案没有可回放的轮次');
+    var synthetic = archive.rounds[0].sourceType === 'synthetic';
+    if (archive.rounds.some(function (r) { return (r.sourceType === 'synthetic') !== synthetic; })) {
+      return w09Fail('W08 档案混入合成与实测来源');
+    }
+    if (archive.rounds.some(function (r) { return r.sourceType !== 'synthetic' && r.sourceType !== 'redacted-local'; })) {
+      return w09Fail('W08 档案来源类型不受 W09 回放支持');
+    }
+    var version = w09UnboundVersion(synthetic ? 'replay-synthetic-unbound' : 'replay-archive-unbound');
+    var baseState;
+    if (stateInput === null || stateInput === undefined) {
+      baseState = w09CreateEmptyState({ synthetic: synthetic });
+    } else {
+      var stChecked = w09ValidateState(stateInput);
+      if (!stChecked.ok) return stChecked;
+      if (stChecked.state.synthetic !== synthetic) return w09Fail('W09 状态禁止混入合成与实测数据');
+      baseState = w09Clone(stChecked.state);
+    }
+    var state = baseState;
+    var processed = 0;
+    var skippedExisting = 0;
+    for (var i = 0; i < archive.rounds.length; i += 1) {
+      var round = archive.rounds[i];
+      var existing = w09FindRoundInArchive(state.archive, round.roundKey);
+      var quality = { status: 'replay', passed: true, issues: [] };
+      var initialGaps = w09BuildInitialGaps({ executed: false }, synthetic, version, quality);
+      var runMeta = {
+        kind: 'replay',
+        parentRoundKey: null,
+        version: w09Clone(version),
+        executed: false,
+        collectionQuality: w09Clone(quality),
+        initialGaps: initialGaps
+      };
+      if (existing) {
+        var existingRun = w09FindRun(state, round.roundKey);
+        if (!existingRun || canonicalStringify(existing) !== canonicalStringify(round) ||
+            existingRun.kind !== 'replay' || existingRun.parentRoundKey !== null ||
+            canonicalStringify(existingRun.version) !== canonicalStringify(version) ||
+            existingRun.executed !== false) {
+          return w09Fail('W09 回放轮次键冲突（同键不同内容被拒绝）');
+        }
+        skippedExisting += 1;
+        continue;
+      }
+      var res = w09IngestRound(state, round, runMeta);
+      if (!res.ok) return res;
+      state = res.state;
+      processed += 1;
+    }
+    var finalized = w09FinalizeState(state);
+    if (!finalized.ok) return finalized;
+    return {
+      ok: true,
+      state: finalized.state,
+      processed: processed,
+      skippedExisting: skippedExisting,
+      idempotent: processed === 0
+    };
+  }
+
+  function w09SyntheticLine(line, targetId, targetLabel, tests, opts) {
+    var cfg = opts.cfg;
+    var records = tests.map(function (test) {
+      return { id: test.id, status: test.status, durationMs: test.durationMs };
+    });
+    return {
+      line: line,
+      sourceType: 'synthetic',
+      targetId: targetId,
+      targetLabel: targetLabel,
+      targetKind: 'protocol-synthetic',
+      status: opts.status,
+      cause: 'none',
+      profile: null,
+      startedAt: cfg.startedAt,
+      endedAt: cfg.endedAt,
+      durationMs: opts.lineDuration,
+      exitCode: opts.exitCode,
+      version: { adapterVersion: '1.0', targetVersion: opts.targetVersion, targetHash: null },
+      testRecords: records,
+      resource: {
+        available: true, scope: 'synthetic', method: 'synthetic', rssUnit: 'MB',
+        cpuBasis: 'logical-cpu-capacity-share', logicalCpus: 4,
+        summary: { cpuAvgPct: cfg.cpu, memoryPeakMB: cfg.mem, cpuTimeMs: 20 + cfg.cpu },
+        samples: [{ at: cfg.endedAt, cpuPct: cfg.cpu, memoryMB: cfg.mem }],
+        reason: null
+      },
+      gaps: [
+        { code: 'synthetic-protocol', text: '合成巡检演示，非真实测试结果' },
+        { code: 'scope-limited', text: '仅代表该目标小套件，不代表全项目或整线验收' }
+      ]
+    };
+  }
+
+  function w09BuildSyntheticReceipt(cfg) {
+    var lines = [];
+    var aTests = cfg.aTests;
+    var aFailed = aTests.some(function (t) { return t.status === 'failed'; });
+    lines.push(w09SyntheticLine('A', 'A-W09-SYNTH', 'A 合成巡检演示线（非实测）', aTests, {
+      status: aFailed ? 'failed' : 'passed', exitCode: aFailed ? 1 : 0, cfg: cfg,
+      targetVersion: 'w09-synth-v1', lineDuration: 24
+    }));
+    if (!cfg.omitR) {
+      lines.push(w09SyntheticLine('R', 'R-W09-SYNTH', 'R 合成巡检演示线（非实测）', [
+        { id: 'SYN-R-01', status: 'passed', durationMs: 8 }
+      ], { status: 'passed', exitCode: 0, cfg: cfg, targetVersion: 'w09-synth-v1', lineDuration: 18 }));
+    }
+    var hFailed = cfg.hTests.some(function (t) { return t.status === 'failed'; });
+    lines.push(w09SyntheticLine('H', 'H-W09-SYNTH', 'H 合成巡检演示线（非实测）', cfg.hTests, {
+      status: hFailed ? 'failed' : 'passed', exitCode: hFailed ? 1 : 0, cfg: cfg,
+      targetVersion: 'w09-synth-v1', lineDuration: 14
+    }));
+    lines.push(w09SyntheticLine('iOS', 'IOS-W09-SYNTH', 'iOS 合成巡检演示线（非实测）', [
+      { id: 'SYN-IOS-01', status: 'passed', durationMs: 6 }
+    ], { status: 'passed', exitCode: 0, cfg: cfg, targetVersion: cfg.iosTargetVersion, lineDuration: 16 }));
+    var built = w07BuildReceipt({
+      kind: 'synthetic-protocol',
+      roundId: cfg.roundId,
+      title: 'W09 合成巡检告警演示（非实测）',
+      generatedAt: cfg.generatedAt,
+      lines: lines
+    });
+    return built.ok ? built.receipt : null;
+  }
+
+  function w09BuildSyntheticState() {
+    var version = w09UnboundVersion('synthetic-demo');
+    var state = null;
+    function apply(cfg, kind, parentRoundKey) {
+      var receipt = w09BuildSyntheticReceipt(cfg);
+      if (!receipt) throw new Error('W09 合成演示回执构建失败');
+      var meta = { kind: kind, parentRoundKey: parentRoundKey || null, version: version, executed: false };
+      var res = w09ApplyReceipt(state, receipt, meta);
+      if (!res.ok) throw new Error('W09 合成演示状态构建失败');
+      state = res.state;
+      return res.roundKey;
+    }
+    function aBase(a1, a2, a3, a4, a5, a6, extra) {
+      var list = [
+        { id: 'SYN-A-01', status: a1.status, durationMs: a1.durationMs },
+        { id: 'SYN-A-02', status: a2.status, durationMs: a2.durationMs },
+        { id: 'SYN-A-03', status: a3.status, durationMs: a3.durationMs },
+        { id: 'SYN-A-04', status: a4.status, durationMs: a4.durationMs },
+        { id: 'SYN-A-05', status: a5.status, durationMs: a5.durationMs },
+        { id: 'SYN-A-06', status: a6.status, durationMs: a6.durationMs }
+      ];
+      if (extra) list = list.concat(extra);
+      return list;
+    }
+    var baseA = function (i) {
+      var d = [[10, 10.2, 9.8], [20, 20.4, 19.6], [30, 30.6, 29.4], [40, 40.8, 39.2], [50, 50.5, 49.5], [60, 60.4, 59.6]];
+      return aBase(
+        { status: 'passed', durationMs: d[0][i] },
+        { status: 'passed', durationMs: d[1][i] },
+        { status: 'passed', durationMs: d[2][i] },
+        { status: 'passed', durationMs: d[3][i] },
+        { status: 'passed', durationMs: d[4][i] },
+        { status: 'passed', durationMs: d[5][i] }
+      );
+    };
+    var baseH = [{ id: 'SYN-H-01', status: 'passed', durationMs: 5 }, { id: 'SYN-H-02', status: 'passed', durationMs: 5.5 }];
+    var day1 = [
+      { roundId: 'w09-synth-demo-r1', generatedAt: '2026-12-18T08:00:02.000Z', startedAt: '2026-12-18T08:00:00.000Z', endedAt: '2026-12-18T08:00:01.000Z', cpu: 6, mem: 24, iosTargetVersion: 'w09-synth-ios-v1', aTests: baseA(0), hTests: baseH, omitR: false },
+      { roundId: 'w09-synth-demo-r2', generatedAt: '2026-12-18T09:00:02.000Z', startedAt: '2026-12-18T09:00:00.000Z', endedAt: '2026-12-18T09:00:01.000Z', cpu: 7, mem: 25, iosTargetVersion: 'w09-synth-ios-v1', aTests: baseA(1), hTests: baseH, omitR: false },
+      { roundId: 'w09-synth-demo-r3', generatedAt: '2026-12-18T10:00:02.000Z', startedAt: '2026-12-18T10:00:00.000Z', endedAt: '2026-12-18T10:00:01.000Z', cpu: 8, mem: 26, iosTargetVersion: 'w09-synth-ios-v1', aTests: baseA(2), hTests: baseH, omitR: false }
+    ];
+    day1.forEach(function (cfg) { apply(cfg, 'initial', null); });
+    var run4Cfg = {
+      roundId: 'w09-synth-demo-r4', generatedAt: '2026-12-18T11:00:02.000Z', startedAt: '2026-12-18T11:00:00.000Z', endedAt: '2026-12-18T11:00:01.000Z',
+      cpu: 9, mem: 28, iosTargetVersion: 'w09-synth-ios-v1', omitR: false,
+      aTests: aBase(
+        { status: 'failed', durationMs: 12 }, { status: 'passed', durationMs: 60 },
+        { status: 'passed', durationMs: 95 }, { status: 'failed', durationMs: 13 },
+        { status: 'passed', durationMs: 50.2 }, { status: 'passed', durationMs: 60.5 }
+      ),
+      hTests: baseH
+    };
+    var run4Key = apply(run4Cfg, 'initial', null);
+    var retest4Cfg = {
+      roundId: 'w09-synth-demo-rt4', generatedAt: '2026-12-18T11:05:02.000Z', startedAt: '2026-12-18T11:05:00.000Z', endedAt: '2026-12-18T11:05:01.000Z',
+      cpu: 8, mem: 27, iosTargetVersion: 'w09-synth-ios-v1', omitR: false,
+      aTests: aBase(
+        { status: 'passed', durationMs: 10.1 }, { status: 'passed', durationMs: 20.2 },
+        { status: 'passed', durationMs: 96 }, { status: 'passed', durationMs: 40.1 },
+        { status: 'passed', durationMs: 50.1 }, { status: 'passed', durationMs: 60.2 }
+      ),
+      hTests: baseH
+    };
+    apply(retest4Cfg, 'retest', run4Key);
+    var day2Cfg = [
+      {
+        roundId: 'w09-synth-demo-r5', generatedAt: '2026-12-19T09:00:02.000Z', startedAt: '2026-12-19T09:00:00.000Z', endedAt: '2026-12-19T09:00:01.000Z',
+        cpu: 9, mem: 29, iosTargetVersion: 'w09-synth-ios-v1', omitR: false,
+        aTests: aBase(
+          { status: 'failed', durationMs: 13 }, { status: 'passed', durationMs: 20.5 },
+          { status: 'passed', durationMs: 94 }, { status: 'passed', durationMs: 40.3 },
+          { status: 'passed', durationMs: 50.4 }, { status: 'passed', durationMs: 60.2 }
+        ),
+        hTests: baseH
+      },
+      {
+        roundId: 'w09-synth-demo-r6', generatedAt: '2026-12-19T10:00:02.000Z', startedAt: '2026-12-19T10:00:00.000Z', endedAt: '2026-12-19T10:00:01.000Z',
+        cpu: 8, mem: 27, iosTargetVersion: 'w09-synth-ios-v1', omitR: true,
+        aTests: aBase(
+          { status: 'passed', durationMs: 10.2 }, { status: 'passed', durationMs: 20.3 },
+          { status: 'passed', durationMs: 95 }, { status: 'passed', durationMs: 40.4 },
+          { status: 'passed', durationMs: 50.1 }, { status: 'passed', durationMs: 60.1 }
+        ),
+        hTests: baseH
+      },
+      {
+        roundId: 'w09-synth-demo-r7', generatedAt: '2026-12-19T11:00:02.000Z', startedAt: '2026-12-19T11:00:00.000Z', endedAt: '2026-12-19T11:00:01.000Z',
+        cpu: 10, mem: 31, iosTargetVersion: 'w09-synth-ios-v2', omitR: false,
+        aTests: aBase(
+          { status: 'failed', durationMs: 12.5 }, { status: 'passed', durationMs: 20.2 },
+          { status: 'passed', durationMs: 93 }, { status: 'passed', durationMs: 40.2 },
+          { status: 'passed', durationMs: 50.3 }, { status: 'passed', durationMs: 180 }
+        ).concat([{ id: 'SYN-A-07', status: 'passed', durationMs: 70 }]),
+        hTests: [{ id: 'SYN-H-01', status: 'skipped', durationMs: 0 }, { id: 'SYN-H-02', status: 'passed', durationMs: 5.5 }]
+      }
+    ];
+    day2Cfg.forEach(function (cfg) { apply(cfg, 'initial', null); });
+    var run7Key = state.runs.filter(function (r) { return r.kind !== 'retest'; }).slice(-1)[0].roundKey;
+    var retest7Cfg = {
+      roundId: 'w09-synth-demo-rt7', generatedAt: '2026-12-19T11:05:02.000Z', startedAt: '2026-12-19T11:05:00.000Z', endedAt: '2026-12-19T11:05:01.000Z',
+      cpu: 9, mem: 30, iosTargetVersion: 'w09-synth-ios-v2', omitR: false,
+      aTests: aBase(
+        { status: 'failed', durationMs: 12.8 }, { status: 'passed', durationMs: 20.1 },
+        { status: 'passed', durationMs: 94 }, { status: 'passed', durationMs: 40.1 },
+        { status: 'passed', durationMs: 50.2 }, { status: 'passed', durationMs: 60 },
+      ).concat([{ id: 'SYN-A-07', status: 'passed', durationMs: 70.5 }]),
+      hTests: [{ id: 'SYN-H-01', status: 'passed', durationMs: 5.1 }, { id: 'SYN-H-02', status: 'passed', durationMs: 5.5 }]
+    };
+    apply(retest7Cfg, 'retest', run7Key);
+    var checked = w09ValidateState(state);
+    if (!checked.ok) return null;
+    return checked.state;
+  }
+
+  var W09_REASON_LABELS = Object.freeze({
+    'current-failure': '当前失败（无完整可比历史）',
+    'incomplete-history': '历史不完整（含缺口/不兼容/跳过等）',
+    'no-prior-observed': '无此前有效观测',
+    'history-pruned': '历史超过容量已裁剪',
+    'new-failure': '新出现失败（此前有效通过）',
+    'prior-pass': '此前有效通过',
+    'persistent-failure': '持续失败（完整历史连续失败）',
+    'fail-to-fail': '完整历史连续失败',
+    'recurrence': '恢复后再次失败（复发）',
+    'fail-pass-fail': '失败→通过→失败',
+    'slowdown-threshold': '耗时同时超过相对与绝对阈值',
+    'relative-absolute': '相对+绝对双阈值均满足',
+    'retest-failed': '复验仍失败',
+    'retest-passed-not-erasing-initial': '复验通过但保留初判失败',
+    'retest-still-slow': '复验仍慢',
+    'retest-normal-not-erasing-initial': '复验正常但保留初判异常',
+    'target-changed': '目标标识变化',
+    'profile-changed': '运行 profile 变化',
+    'target-kind-changed': '目标类型变化',
+    'attribution-changed': '来源/归属变化',
+    'adapter-version-changed': '适配器版本变化',
+    'target-version-changed': '目标版本变化',
+    'resource-condition-changed': '资源配置/采样口径变化',
+    'version-commit-changed': 'Git 提交变化',
+    'version-dirty-changed': 'Git 脏状态变化',
+    'version-source-changed': '版本来源变化',
+    'git-version-unavailable': '本树 Git 版本不可用',
+    'line-incompatible': '线别口径不兼容',
+    'compatibility-mismatch': '兼容性不匹配',
+    'coverage-present-in-retest': '复验数据已出现（不抹除初判）',
+    'retest-still-missing-test': '复验仍缺测试',
+    'retest-still-missing-tests': '复验仍缺测试',
+    'retest-line-incomplete': '复验线别数据不完整',
+    'retest-no-tests': '复验无测试结果',
+    'retest-inconclusive': '复验无效/不完整',
+    'retest-test-failed': '复验测试失败',
+    'retest-version-changed': '复验版本变化',
+    'insufficient-baseline': '基线样本不足',
+    'invalid-duration': '耗时无效',
+    'missing-line': '主覆盖线缺失',
+    'line-unavailable': '主覆盖线不可用/未运行',
+    'line-incomplete': '主覆盖线不完整/超时',
+    'line-skipped': '主覆盖线跳过',
+    'line-no-tests': '主覆盖线无测试',
+    'missing-test': '测试缺失',
+    'test-skipped': '测试跳过',
+    'skipped': '跳过',
+    'invalid': '状态无效',
+    'invalid-line': '线别状态无效',
+    'no-tests': '无测试结果',
+    'compatible': '口径兼容',
+    'incompatible-no-comparison': '版本或口径不兼容，不做历史对比结论',
+    'retest-extra-failure': '复验发现不相关当前失败，未被忽略',
+    'retest-extra-coverage': '复验发现不相关当前缺测，未被忽略',
+    'recent-window': '缺口后按最近连续可比有效窗口重新判定',
+    'confirmed-clean-window': '缺口后已积累足够连续有效通过证据'
+  });
+
+  function w09ReasonLabel(code) {
+    return w09HasOwn(W09_REASON_LABELS, code) ? W09_REASON_LABELS[code] : String(code || '未知原因');
+  }
+
+  function w09ReasonLabels(codes) {
+    if (!Array.isArray(codes)) return [];
+    return codes.map(function (code) { return w09ReasonLabel(code); });
+  }
+
+  function w09RoundAliasFor(state, roundKey) {
+    for (var i = 0; i < state.archive.rounds.length; i += 1) {
+      if (state.archive.rounds[i].roundKey === roundKey) return w08RoundAlias(i);
+    }
+    return null;
+  }
+
+  function w09KindLabel(kind) {
+    if (kind === 'retest') return '自动复验轮次';
+    if (kind === 'replay') return '离线回放轮次';
+    return '巡检轮次';
+  }
+
+  function w09ExecutionLabel(run) {
+    if (run.synthetic) return '合成演示（模拟，非实际执行）';
+    if (run.executed) return run.kind === 'retest' ? '真实 W07 复验采集' : '真实 W07 白名单采集';
+    return '离线回放（未执行）';
+  }
+
+  function w09RetestOutcomeLabel(outcome) {
+    var labels = {
+      'still-anomalous': '仍异常',
+      'not-reproduced': '未复现（不抹除初判）',
+      'inconclusive': '无效/不完整',
+      'incompatible': '不兼容'
+    };
+    return labels[outcome] || '未知复验结果';
+  }
+
+  function w09RetestExecutionLabel(execution) {
+    var labels = {
+      'actual-w07': '真实 W07 实际复采',
+      'simulated-demo': '合成演示模拟复验（非实际执行）',
+      'replay-evidence': '离线回放证据（未执行）'
+    };
+    return labels[execution] || '未知执行来源';
+  }
+
+  function w09ClassificationLabel(classification) {
+    var labels = {
+      new_failure: '新失败',
+      persistent_failure: '持续失败',
+      recurrence: '复发',
+      current_failure: '当前失败（待确认/历史不完整）',
+      slowdown: '性能变慢',
+      coverage_missing: '覆盖/数据缺失',
+      compatibility: '兼容性待复核'
+    };
+    return labels[classification] || '未知分类';
+  }
+
+  function w09StateLabel(state) {
+    var labels = {
+      passed: '通过', failed: '失败', skipped: '跳过', 'missing-line': '主覆盖线缺失',
+      'line-unavailable': '主覆盖线未运行/不可用', 'line-incomplete': '主覆盖线不完整/超时',
+      'line-skipped': '主覆盖线跳过', 'line-no-tests': '主覆盖线无测试',
+      'missing-test': '测试缺失', 'test-skipped': '测试跳过', invalid: '状态无效',
+      'invalid-line': '线别状态无效', incompatible: '不兼容', compatible: '口径兼容',
+      observed: '已观测数据', 'insufficient-baseline': '基线样本不足', 'invalid-duration': '耗时无效',
+      'line-incompatible': '线别口径不兼容', 'coverage-gap': '覆盖缺失',
+      'incomplete-history': '历史不完整', 'history-pruned': '历史已裁剪',
+      'current-test-failed': '当前测试失败', 'version-changed': '版本变化',
+      'git-version-unavailable': 'Git 版本不可用', 'git-version-unverified': '版本未验证',
+      'recovery-blocked-gap': '缺测/不兼容阻塞恢复', 'no-tests': '无测试结果',
+      'coverage-missing': '覆盖缺失'
+    };
+    if (w09HasOwn(W09_STATUS_LABELS, state)) return W09_STATUS_LABELS[state];
+    return w09HasOwn(labels, state) ? labels[state] : String(state || '未知状态');
+  }
+
+  function w09InitialSummary(alert) {
+    var j = alert.initialJudgement;
+    var typeLabel = W09_TYPE_LABELS[alert.type];
+    var parts = [typeLabel];
+    if (alert.type === 'failure') parts.push(w09ClassificationLabel(j.category));
+    parts.push(w09StateLabel(j.state));
+    if (alert.type === 'slowdown' && j.baselineMedianMs !== null && j.durationMs !== null) {
+      parts.push('初判耗时 ' + j.durationMs + ' ms，基线中位数 ' + j.baselineMedianMs + ' ms（' + j.baselineSamples + ' 个样本；相对 +' + j.thresholdPct + '% / 绝对 +' + j.thresholdAbsMs + ' ms 双阈值）');
+    } else if (alert.type === 'failure') {
+      parts.push('初判为测试失败（缺失/不兼容不推断恢复；复验通过不抹除初判）');
+    } else if (alert.type === 'coverage_missing') {
+      parts.push('初判为覆盖/数据缺口（未按通过或恢复处理）');
+    } else if (alert.type === 'compatibility') {
+      parts.push('初判为兼容性不匹配（不兼容期间不推断恢复）');
+    }
+    parts.push('原因：' + w09ReasonLabels(j.reasonCodes).join('、'));
+    return parts.join('；');
+  }
+
+  function w09RetestSummaryLabel(alert) {
+    var s = alert.retestSummary;
+    if (!s || s.total === 0) return '未复验';
+    return '共 ' + s.total + ' 次：仍异常 ' + s.stillAnomalous + '，未复现 ' + s.notReproduced + '，无效/不完整 ' + s.inconclusive + '，不兼容 ' + s.incompatible;
+  }
+
+  function w09AlertPriority(alert, status) {
+    if (status === 'recovered') return { priority: 'P3', priorityLabel: 'P3 · 历史已恢复', severityLabel: '历史' };
+    if (alert.type === 'failure') return { priority: 'P0', priorityLabel: 'P0 · 当前失败', severityLabel: '高' };
+    if (alert.type === 'slowdown') {
+      if (status === 'pending') return { priority: 'P2', priorityLabel: 'P2 · 性能待确认', severityLabel: '中' };
+      return { priority: 'P1', priorityLabel: 'P1 · 确认性能回归', severityLabel: '中高' };
+    }
+    if (alert.type === 'coverage_missing') return { priority: 'P1', priorityLabel: 'P1 · 覆盖缺口', severityLabel: '中高' };
+    return { priority: 'P2', priorityLabel: 'P2 · 兼容性待复核', severityLabel: '中' };
+  }
+
+  function w09AlertAction(alert, status) {
+    var text;
+    if (status === 'recovered') {
+      if (alert.type === 'slowdown' && alert.transientNoise) text = '已恢复：单次性能抖动未达到确认回归，后续常规巡检观察；再次异常将按复发处理';
+      else text = '已恢复：历史记录保留；后续常规巡检观察，再次出现按复发处理';
+    } else if (alert.type === 'failure') {
+      if (status === 'pending') text = '当前测试失败待确认：核对失败测试并执行/等待实际复验与下一轮独立巡检；复验通过不能抹除初判失败';
+      else if (status === 'recurrence') text = '失败复发：复核此前失败与恢复证据、修复并追加独立巡检确认恢复';
+      else text = '失败持续：定位具体失败测试与脱敏证据，修复后追加独立完整巡检确认恢复';
+    } else if (alert.type === 'slowdown') {
+      if (status === 'pending') text = '单次性能抖动待确认（非确认回归）：等待下一轮独立巡检或实际复验；未确认前不作为退化结论';
+      else if (status === 'recurrence') text = '性能变慢复发：对照固定稳健基线与资源口径复核耗时，追加独立巡检确认恢复';
+      else text = '确认性能回归：对照固定稳健基线复核耗时/资源条件，追加独立巡检确认恢复';
+    } else if (alert.type === 'coverage_missing') {
+      text = '覆盖/数据缺失：补齐缺失、跳过、不完整或无结果的主覆盖线/测试并追加完整巡检；缺测期间不得推断恢复';
+    } else {
+      text = '兼容性待复核：核对本树 Git 版本、目标版本、配置与资源采样口径是否与固定基线一致；不兼容期间不推断恢复';
+    }
+    if (status !== 'recovered' && alert.blockedByGap) {
+      text += '（受缺口/不兼容阻塞：' + (W09_GAP_CODES[alert.lastGapReason] || w09ReasonLabel(alert.lastGapReason)) + '）';
+    }
+    return text;
+  }
+
+  function w09NatureLabel(alert, status) {
+    if (status === 'recovered') {
+      if (alert.type === 'slowdown' && alert.transientNoise) return '单次抖动已消退（未确认回归）';
+      return '历史已恢复（历史保留）';
+    }
+    if (alert.type === 'failure') return status === 'pending' ? '当前失败（待确认）' : '当前失败（持续/复发）';
+    if (alert.type === 'slowdown') return status === 'pending' ? '性能抖动（待确认）' : '确认性能回归';
+    if (alert.type === 'coverage_missing') return '覆盖/数据缺口';
+    return '兼容性待复核';
+  }
+
+  var W09_HISTORY_ISSUE_LABELS = Object.freeze({
+    'rounds-pruned': '历史轮次超过容量已裁剪',
+    'alerts-pruned': '历史告警超过容量已裁剪',
+    'events-pruned': '历史事件超过容量已裁剪',
+    'created-event-missing': '部分告警缺少创建事件',
+    'created-event-pruned': '部分告警创建事件已裁剪',
+    'legacy-snapshot-missing': '旧状态事件缺少按日快照',
+    'snapshot-missing': '部分事件缺少告警快照',
+    'details-not-restorable': '部分告警详情缺少当时快照（不回填未来状态）',
+    'evidence-round-pruned': '部分证据轮次已裁剪',
+    'evidence-round-missing': '部分证据轮次缺失',
+    'retest-record-missing': '部分复验记录缺失',
+    'retest-round-pruned': '部分复验轮次已裁剪',
+    'event-round-pruned': '部分事件轮次已裁剪',
+    'unknown-alert-events': '存在已裁剪告警的事件残留',
+    'baseline-round-missing': '基线轮次缺失'
+  });
+  var W09_HISTORY_ISSUE_ORDER = Object.keys(W09_HISTORY_ISSUE_LABELS);
+
+  function w09EnrichAlert(alert, state) {
+    var status = alert.status;
+    var enriched = w09Clone(alert);
+    enriched.currentStateLabel = w09StateLabel(alert.currentState);
+    enriched.statusLabel = W09_STATUS_LABELS[status];
+    enriched.typeLabel = W09_TYPE_LABELS[alert.type];
+    enriched.lineLabel = alert.line === 'ALL' ? '全工程版本' : w08LineLabel(alert.line);
+    enriched.requiresFollowUp = status !== 'recovered';
+    enriched.isFollowUp = status !== 'recovered';
+    var pr = w09AlertPriority(alert, status);
+    enriched.priority = pr.priority;
+    enriched.priorityLabel = pr.priorityLabel;
+    enriched.severityLabel = pr.severityLabel;
+    enriched.natureLabel = w09NatureLabel(alert, status);
+    enriched.blockedByGapLabel = alert.blockedByGap ? (W09_GAP_CODES[alert.lastGapReason] || w09ReasonLabel(alert.lastGapReason)) : null;
+    enriched.action = w09AlertAction(alert, status);
+    enriched.advice = enriched.action;
+    enriched.confirmedRegression = (alert.type === 'failure' || alert.type === 'slowdown') &&
+      (status === 'persistent' || status === 'recurrence') && alert.confirmed === true;
+    enriched.initialJudgement = w09Clone(alert.initialJudgement);
+    enriched.initialJudgement.categoryLabel = w09ClassificationLabel(alert.initialJudgement.category);
+    enriched.initialJudgement.stateLabel = w09StateLabel(alert.initialJudgement.state);
+    enriched.initialJudgement.executionLabel = w09RetestExecutionLabel(alert.initialJudgement.execution);
+    enriched.initialJudgement.reasonLabels = w09ReasonLabels(alert.initialJudgement.reasonCodes);
+    enriched.initialJudgement.summary = w09InitialSummary(alert);
+    enriched.retestSummaryLabel = w09RetestSummaryLabel(alert);
+    enriched.retests = alert.retests.map(function (rt) {
+      var copy = w09Clone(rt);
+      copy.outcomeLabel = w09RetestOutcomeLabel(rt.outcome);
+      copy.executionLabel = w09RetestExecutionLabel(rt.execution);
+      copy.stateLabel = w09StateLabel(rt.state);
+      copy.reasonLabels = w09ReasonLabels(rt.reasonCodes);
+      copy.roundAlias = w09RoundAliasFor(state, rt.roundKey);
+      copy.summary = '复验 ' + w09RetestOutcomeLabel(rt.outcome) +
+        (rt.durationMs !== null ? '（耗时 ' + rt.durationMs + ' ms' + (rt.baselineMedianMs !== null ? '，基线中位数 ' + rt.baselineMedianMs + ' ms' : '') + '）' : '') +
+        '；' + w09RetestExecutionLabel(rt.execution) + '；' + copy.reasonLabels.join('、');
+      return copy;
+    });
+    var seenRefs = Object.create(null);
+    enriched.evidenceRefs = [];
+    alert.evidenceRefs.forEach(function (ref) {
+      var key = ref.roundKey + '\u0000' + ref.role + '\u0000' + (ref.testAlias || '') + '\u0000' + ref.state;
+      if (seenRefs[key]) return;
+      seenRefs[key] = true;
+      var copy = w09Clone(ref);
+      copy.roundAlias = w09RoundAliasFor(state, ref.roundKey);
+      copy.roundPresent = copy.roundAlias !== null;
+      copy.lineLabel = ref.line === 'ALL' ? '全工程版本' : w08LineLabel(ref.line);
+      copy.roleLabel = { initial: '初判', observed: '再次观测', recovered: '恢复', gap: '缺口', compatibility: '兼容性' }[ref.role] || ref.role;
+      copy.targetTrace = ref.targetAlias ? ref.targetAlias + ' / ' + ref.sourceHash.slice(0, 12) : ref.sourceHash.slice(0, 12);
+      enriched.evidenceRefs.push(copy);
+    });
+    if (!w09HasOwn(enriched, 'asOfRestorable')) {
+      enriched.asOfRestorable = true;
+      enriched.asOfHistoryIssues = [];
+      enriched.asOfHistoryNote = '按所选 UTC 日末事件快照还原（未使用未来值）';
+    }
+    return enriched;
+  }
+
+  function w09HistoryIssueList(issues) {
+    var seen = Object.create(null);
+    var result = [];
+    (issues || []).forEach(function (code) {
+      if (w09HasOwn(W09_HISTORY_ISSUE_LABELS, code) && !seen[code]) {
+        seen[code] = true;
+        result.push(code);
+      }
+    });
+    result.sort(function (a, b) {
+      return W09_HISTORY_ISSUE_ORDER.indexOf(a) - W09_HISTORY_ISSUE_ORDER.indexOf(b);
+    });
+    return result;
+  }
+
+  function w09RetestSummaryFromOutcomeCounts(counts, total) {
+    return {
+      total: total,
+      stillAnomalous: counts.stillAnomalous,
+      notReproduced: counts.notReproduced,
+      inconclusive: counts.inconclusive,
+      incompatible: counts.incompatible
+    };
+  }
+
+  function w09ReplayLegacyAlertEvents(asOf, alert, evs) {
+    var first = evs[0];
+    asOf.status = first.toStatus;
+    asOf.occurrences = 1;
+    asOf.confirmationCount = 1;
+    asOf.confirmed = false;
+    asOf.transientNoise = false;
+    asOf.requiresFollowUp = asOf.status !== 'recovered';
+    asOf.recoveredAt = null;
+    asOf.recoveredDay = null;
+    asOf.recoveredRunKey = null;
+    asOf.recurrenceCount = 0;
+    asOf.classification = alert.initialJudgement.category;
+    asOf.currentState = alert.initialJudgement.state;
+    asOf.blockedByGap = false;
+    asOf.lastGapReason = null;
+    asOf.lastSeenAt = first.at;
+    asOf.lastSeenDay = first.day;
+    asOf.updatedAt = first.at;
+    asOf.updatedDay = first.day;
+    for (var i = 1; i < evs.length; i += 1) {
+      var ev = evs[i];
+      var transition = ev.transition;
+      if (transition === 'observed' || transition === 'recurrence') {
+        asOf.occurrences += 1;
+        if (transition === 'recurrence') asOf.recurrenceCount += 1;
+        if (transition === 'observed') {
+          if (ev.type === 'failure' || ev.type === 'slowdown') {
+            if (ev.fromStatus === 'pending' && ev.toStatus === 'persistent') asOf.confirmationCount = Math.max(asOf.confirmationCount + 1, W09_RULES.confirmSamples);
+            else if (ev.fromStatus === 'persistent' || ev.fromStatus === 'recurrence') asOf.confirmationCount += 1;
+          } else if (ev.type === 'coverage_missing') {
+            asOf.confirmationCount += 1;
+          } else if (ev.type === 'compatibility') {
+            asOf.confirmationCount += 1;
+          }
+        } else if (ev.type === 'failure' || ev.type === 'slowdown') {
+          asOf.confirmationCount = Math.max(asOf.confirmationCount, W09_RULES.confirmSamples);
+        } else if (ev.type === 'coverage_missing') {
+          asOf.confirmationCount += 1;
+        } else {
+          asOf.confirmationCount = Math.max(asOf.confirmationCount, W09_RULES.confirmSamples);
+        }
+        asOf.lastSeenAt = ev.at;
+        asOf.lastSeenDay = ev.day;
+        asOf.recoveredAt = null;
+        asOf.recoveredDay = null;
+        asOf.recoveredRunKey = null;
+        asOf.transientNoise = false;
+      } else if (transition === 'retest') {
+        if (ev.outcome === 'still-anomalous') {
+          if (ev.type === 'failure' || ev.type === 'slowdown') asOf.confirmationCount = Math.max(asOf.confirmationCount + 1, W09_RULES.confirmSamples);
+          else if (ev.type === 'coverage_missing') asOf.confirmationCount += 1;
+        }
+      } else if (transition === 'recovered') {
+        asOf.recoveredAt = ev.at;
+        asOf.recoveredDay = ev.day;
+        asOf.recoveredRunKey = ev.roundKey;
+        asOf.transientNoise = ev.type === 'slowdown' && asOf.confirmationCount < W09_RULES.confirmSamples;
+      }
+      asOf.status = ev.toStatus;
+      asOf.requiresFollowUp = asOf.status !== 'recovered';
+      asOf.confirmed = asOf.confirmationCount >= W09_RULES.confirmSamples;
+      asOf.updatedAt = ev.at;
+      asOf.updatedDay = ev.day;
+    }
+  }
+
+  function w09AsOfAlert(alert, state, day, evs) {
+    var issues = [];
+    if (!evs || evs.length === 0) return { ok: false, issues: ['created-event-missing'] };
+    if (evs[0].transition !== 'created') return { ok: false, issues: ['created-event-pruned'] };
+    var legacy = evs.some(function (ev) { return !w09HasOwn(ev, 'snapshot'); });
+    var asOf = w09Clone(alert);
+    var refs = [];
+    var seenRef = Object.create(null);
+    var retestRecords = [];
+    var retestCounts = { stillAnomalous: 0, notReproduced: 0, inconclusive: 0, incompatible: 0 };
+    var retestEventCount = 0;
+    var eventEpoch = null;
+    var archiveRoundMap = Object.create(null);
+    state.archive.rounds.forEach(function (round) { archiveRoundMap[round.roundKey] = round; });
+    var allEventsWithRounds = evs;
+    for (var ri = 0; ri < allEventsWithRounds.length; ri += 1) {
+      if (!archiveRoundMap[allEventsWithRounds[ri].roundKey]) {
+        issues.push(allEventsWithRounds[ri].transition === 'retest' ? 'retest-round-pruned' : 'event-round-pruned');
+      }
+    }
+    if (!legacy) {
+      var last = evs[evs.length - 1];
+      if (!last.snapshot) return { ok: false, issues: ['snapshot-missing'] };
+      var snap = last.snapshot;
+      Object.keys(snap).forEach(function (key) { asOf[key] = w09Clone(snap[key]); });
+      evs.forEach(function (ev) {
+        if (ev.evidenceRef) {
+          var key = ev.evidenceRef.roundKey + '\u0000' + ev.evidenceRef.role + '\u0000' + (ev.evidenceRef.testAlias || '') + '\u0000' + ev.evidenceRef.state;
+          if (!seenRef[key]) {
+            seenRef[key] = true;
+            refs.push(w09Clone(ev.evidenceRef));
+          }
+        }
+        if (ev.transition === 'retest') {
+          retestEventCount += 1;
+          if (ev.outcome === 'still-anomalous') retestCounts.stillAnomalous += 1;
+          else if (ev.outcome === 'not-reproduced') retestCounts.notReproduced += 1;
+          else if (ev.outcome === 'inconclusive') retestCounts.inconclusive += 1;
+          else if (ev.outcome === 'incompatible') retestCounts.incompatible += 1;
+          if (ev.retest) retestRecords.push(w09Clone(ev.retest));
+          else issues.push('retest-record-missing');
+        }
+      });
+      if (refs.length === 0) issues.push('details-not-restorable');
+      asOf.evidenceRefs = refs;
+      retestRecords.sort(function (a, b) {
+        if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+        return a.roundKey < b.roundKey ? -1 : (a.roundKey > b.roundKey ? 1 : 0);
+      });
+      asOf.retests = retestRecords;
+      asOf.retestSummary = w09RetestSummaryFromOutcomeCounts(retestCounts, retestEventCount);
+      if (retestRecords.length !== retestEventCount) issues.push('retest-record-missing');
+    } else {
+      issues.push('legacy-snapshot-missing');
+      w09ReplayLegacyAlertEvents(asOf, alert, evs);
+      // Legacy events lack full snapshots: never use future fields; only use current values when no later update exists.
+      if (alert.updatedDay > day || alert.updatedAt > (day + 'T23:59:59.999Z')) {
+        asOf.classification = alert.initialJudgement.category;
+        asOf.currentState = 'unknown';
+        asOf.blockedByGap = false;
+        asOf.lastGapReason = null;
+        asOf.transientNoise = false;
+        issues.push('details-not-restorable');
+      } else {
+        asOf.classification = alert.classification;
+        asOf.currentState = alert.currentState;
+        asOf.blockedByGap = alert.blockedByGap;
+        asOf.lastGapReason = alert.lastGapReason;
+        asOf.transientNoise = alert.transientNoise;
+      }
+      var legacyRefs = (alert.evidenceRefs || []).filter(function (ref) { return ref.day <= day; });
+      legacyRefs.forEach(function (ref) {
+        var key = ref.roundKey + '\u0000' + ref.role + '\u0000' + (ref.testAlias || '') + '\u0000' + ref.state;
+        if (!seenRef[key]) { seenRef[key] = true; refs.push(w09Clone(ref)); }
+      });
+      asOf.evidenceRefs = refs;
+      // Legacy retests from events where available, otherwise current records filtered strictly by day.
+      var legacyRetests = (alert.retests || []).filter(function (rt) { return rt.day <= day; });
+      legacyRetests.sort(function (a, b) {
+        if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+        return a.roundKey < b.roundKey ? -1 : (a.roundKey > b.roundKey ? 1 : 0);
+      });
+      evs.forEach(function (ev) {
+        if (ev.transition === 'retest') {
+          retestEventCount += 1;
+          if (ev.outcome === 'still-anomalous') retestCounts.stillAnomalous += 1;
+          else if (ev.outcome === 'not-reproduced') retestCounts.notReproduced += 1;
+          else if (ev.outcome === 'inconclusive') retestCounts.inconclusive += 1;
+          else if (ev.outcome === 'incompatible') retestCounts.incompatible += 1;
+        }
+      });
+      if (legacyRetests.length !== retestEventCount) {
+        issues.push('retest-record-missing');
+        issues.push('details-not-restorable');
+      }
+      asOf.retests = legacyRetests;
+      asOf.retestSummary = w09RetestSummaryFromOutcomeCounts(retestCounts, retestEventCount);
+    }
+    asOf.evidenceRefs.forEach(function (ref) {
+      if (!archiveRoundMap[ref.roundKey]) issues.push('evidence-round-pruned');
+    });
+    asOf.asOfRestorable = issues.length === 0;
+    asOf.asOfHistoryIssues = w09HistoryIssueList(issues);
+    asOf.asOfHistoryNote = asOf.asOfRestorable
+      ? '按所选 UTC 日末事件快照还原（未使用未来值）'
+      : '历史不可完整还原：' + asOf.asOfHistoryIssues.map(function (code) { return W09_HISTORY_ISSUE_LABELS[code] || code; }).join('、');
+    return { ok: true, alert: asOf, issues: issues };
+  }
+
+  function w09BaselineAsOf(state, day, cutoffIso, issues) {
+    if (!state.baseline) {
+      return {
+        status: 'none',
+        statusLabel: '尚未建立固定基线（需要完整兼容通过样本）',
+        runKeys: [],
+        referenceRunKey: null,
+        referenceRoundAlias: null,
+        runAliases: [],
+        startedAt: null,
+        fixedAt: null,
+        version: null,
+        versionLabel: '未记录版本',
+        sampleRuns: 0,
+        requiredRuns: W09_RULES.baselineRuns,
+        note: '固定基线需连续 ' + W09_RULES.baselineRuns + ' 轮完整兼容通过样本；建立后跨运行保持，不随最新轮次漂移。'
+      };
+    }
+    var runMap = Object.create(null);
+    state.runs.forEach(function (run) { runMap[run.roundKey] = run; });
+    var referenceRun = runMap[state.baseline.referenceRunKey] || null;
+    if (!referenceRun) issues.push('baseline-round-missing');
+    if (!referenceRun || referenceRun.generatedAt > cutoffIso) {
+      return {
+        status: 'none',
+        statusLabel: '截至该 UTC 日末尚未建立固定基线',
+        runKeys: [],
+        referenceRunKey: null,
+        referenceRoundAlias: null,
+        runAliases: [],
+        startedAt: null,
+        fixedAt: null,
+        version: null,
+        versionLabel: '未记录版本',
+        sampleRuns: 0,
+        requiredRuns: W09_RULES.baselineRuns,
+        note: '截至所选 UTC 日末尚无可用固定基线样本；未回填未来基线信息。'
+      };
+    }
+    var keysUpToDay = [];
+    state.baseline.runKeys.forEach(function (key) {
+      var run = runMap[key];
+      if (!run || run.kind === 'retest') { issues.push('baseline-round-missing'); return; }
+      if (run.generatedAt <= cutoffIso) keysUpToDay.push(key);
+    });
+    var fixedAsOf = state.baseline.status === 'fixed' && state.baseline.fixedAt !== null &&
+      state.baseline.fixedAt <= cutoffIso && keysUpToDay.length === W09_RULES.baselineRuns;
+    var status = fixedAsOf ? 'fixed' : 'collecting';
+    var version = w09Clone(referenceRun.version);
+    var baseRoundsUpToDay = keysUpToDay.map(function (key) { return w09RoundAliasFor(state, key); });
+    keysUpToDay.forEach(function (key) {
+      if (!w09FindRoundInArchive(state.archive, key)) issues.push('baseline-round-missing');
+    });
+    return {
+      status: status,
+      statusLabel: status === 'fixed'
+        ? ('固定基线（' + keysUpToDay.length + '/' + W09_RULES.baselineRuns + ' 轮稳健基线样本）')
+        : ('基线样本收集中（' + keysUpToDay.length + '/' + W09_RULES.baselineRuns + '，尚未做性能退化判定）'),
+      runKeys: keysUpToDay,
+      referenceRunKey: state.baseline.referenceRunKey,
+      referenceRoundAlias: w09RoundAliasFor(state, state.baseline.referenceRunKey),
+      runAliases: baseRoundsUpToDay,
+      startedAt: referenceRun.generatedAt,
+      fixedAt: fixedAsOf ? state.baseline.fixedAt : null,
+      version: version,
+      versionLabel: w09VersionLabel(version),
+      sampleRuns: keysUpToDay.length,
+      requiredRuns: W09_RULES.baselineRuns,
+      note: status === 'fixed'
+        ? '固定基线跨运行保持；性能使用基线样本中位数及相对+绝对双阈值防抖，不自动滚动。'
+        : '仍在收集稳健基线样本；样本不足期间不做性能回归判定，也不把单次抖动当作确认回归。'
+    };
+  }
+
+  function w09BuildDailyReport(stateInput, day) {
+    var checked = w09ValidateState(stateInput);
+    if (!checked.ok) return checked;
+    if (!w09IsDayString(day)) return w09Fail('W09 日报日期必须为有效的 UTC YYYY-MM-DD');
+    var state = checked.state;
+    var stateFingerprint = w08Sha256(canonicalStringify(state));
+    var cutoffIso = day + 'T23:59:59.999Z';
+    var runsOnDay = state.runs.filter(function (run) { return run.day === day; });
+    var runsUpToDay = state.runs.filter(function (run) { return run.day <= day; });
+    var eventsOnDay = state.events.filter(function (ev) { return ev.day === day; });
+    var eventsUpToDay = state.events.filter(function (ev) { return ev.day <= day; });
+    var eventsByAlert = Object.create(null);
+    eventsUpToDay.forEach(function (ev) {
+      if (!eventsByAlert[ev.alertId]) eventsByAlert[ev.alertId] = [];
+      eventsByAlert[ev.alertId].push(ev);
+    });
+    var historyIssues = [];
+    if (state.counters.prunedRounds > 0) historyIssues.push('rounds-pruned');
+    if (state.counters.prunedAlerts > 0) historyIssues.push('alerts-pruned');
+    if (state.counters.prunedEvents > 0) historyIssues.push('events-pruned');
+    var alertById = Object.create(null);
+    state.alerts.forEach(function (alert) { alertById[alert.alertId] = alert; });
+    var unknownEventAlerts = Object.create(null);
+    Object.keys(eventsByAlert).forEach(function (alertId) {
+      if (!alertById[alertId]) unknownEventAlerts[alertId] = true;
+    });
+    if (Object.keys(unknownEventAlerts).length > 0) historyIssues.push('unknown-alert-events');
+    var asOfAlerts = [];
+    var unrestorableAlertCount = Object.keys(unknownEventAlerts).length;
+    state.alerts.forEach(function (alert) {
+      if (alert.firstSeenDay > day) return;
+      var built = w09AsOfAlert(alert, state, day, eventsByAlert[alert.alertId] || []);
+      if (!built.ok) {
+        unrestorableAlertCount += 1;
+        built.issues.forEach(function (code) { historyIssues.push(code); });
+        return;
+      }
+      built.issues.forEach(function (code) { historyIssues.push(code); });
+      asOfAlerts.push(w09EnrichAlert(built.alert, state));
+    });
+    asOfAlerts.sort(function (a, b) { return a.alertId < b.alertId ? -1 : (a.alertId > b.alertId ? 1 : 0); });
+    var historyRestoreIssues = w09HistoryIssueList(historyIssues);
+    var historyRestorable = historyRestoreIssues.length === 0;
+    var historyRestoreNote = historyRestorable
+      ? '所选 UTC 日末状态可由保留事件快照完整还原（严格按日截止，未使用未来值）'
+      : '历史不可完整还原：' + historyRestoreIssues.map(function (code) { return W09_HISTORY_ISSUE_LABELS[code] || code; }).join('、');
+    var followUpAlerts = asOfAlerts.filter(function (a) { return a.status !== 'recovered'; });
+    var retestsOnDay = [];
+    asOfAlerts.forEach(function (alert) {
+      alert.retests.forEach(function (rt) {
+        if (rt.day !== day) return;
+        var statusAfter = alert.status;
+        var matchingEv = null;
+        eventsUpToDay.forEach(function (ev) {
+          if (ev.alertId === alert.alertId && ev.roundKey === rt.roundKey && ev.transition === 'retest') matchingEv = ev;
+        });
+        if (matchingEv) statusAfter = matchingEv.toStatus;
+        retestsOnDay.push({
+          alertId: alert.alertId,
+          type: alert.type,
+          typeLabel: alert.typeLabel,
+          line: alert.line,
+          lineLabel: alert.lineLabel,
+          targetAlias: alert.targetAlias,
+          testAlias: alert.testAlias,
+          statusAfter: statusAfter,
+          statusAfterLabel: W09_STATUS_LABELS[statusAfter] || statusAfter,
+          roundKey: rt.roundKey,
+          parentRoundKey: rt.parentRoundKey,
+          roundAlias: rt.roundAlias,
+          parentRoundAlias: w09RoundAliasFor(state, rt.parentRoundKey),
+          day: rt.day,
+          at: rt.at,
+          execution: rt.execution,
+          executionLabel: rt.executionLabel,
+          executed: rt.executed,
+          synthetic: rt.synthetic,
+          outcome: rt.outcome,
+          outcomeLabel: rt.outcomeLabel,
+          state: rt.state,
+          stateLabel: rt.stateLabel,
+          durationMs: rt.durationMs,
+          baselineMedianMs: rt.baselineMedianMs,
+          reasonLabels: rt.reasonLabels,
+          summary: rt.summary
+        });
+      });
+    });
+    retestsOnDay.sort(function (a, b) {
+      if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+      return a.alertId < b.alertId ? -1 : (a.alertId > b.alertId ? 1 : 0);
+    });
+    var recoveredOnDay = [];
+    var recurrenceOnDay = [];
+    eventsOnDay.forEach(function (ev) {
+      var base = {
+        alertId: ev.alertId,
+        type: ev.type,
+        typeLabel: W09_TYPE_LABELS[ev.type],
+        transition: ev.transition,
+        fromStatus: ev.fromStatus,
+        fromStatusLabel: ev.fromStatus ? (W09_STATUS_LABELS[ev.fromStatus] || ev.fromStatus) : null,
+        toStatus: ev.toStatus,
+        toStatusLabel: W09_STATUS_LABELS[ev.toStatus] || ev.toStatus,
+        roundKey: ev.roundKey,
+        roundAlias: w09RoundAliasFor(state, ev.roundKey),
+        at: ev.at,
+        day: ev.day
+      };
+      if (ev.transition === 'recovered') recoveredOnDay.push(base);
+      if (ev.transition === 'recurrence') recurrenceOnDay.push(base);
+    });
+    var retestOutcomeCounts = { total: retestsOnDay.length, stillAnomalous: 0, notReproduced: 0, inconclusive: 0, incompatible: 0 };
+    retestsOnDay.forEach(function (r) {
+      if (r.outcome === 'still-anomalous') retestOutcomeCounts.stillAnomalous += 1;
+      else if (r.outcome === 'not-reproduced') retestOutcomeCounts.notReproduced += 1;
+      else if (r.outcome === 'inconclusive') retestOutcomeCounts.inconclusive += 1;
+      else retestOutcomeCounts.incompatible += 1;
+    });
+    var statusCounts = { pending: 0, persistent: 0, recovered: 0, recurrence: 0, coverage_missing: 0 };
+    var typeCounts = { failure: 0, slowdown: 0, coverage_missing: 0, compatibility: 0 };
+    asOfAlerts.forEach(function (a) {
+      statusCounts[a.status] += 1;
+      typeCounts[a.type] += 1;
+    });
+    var dayNewAlertCount = eventsOnDay.filter(function (ev) { return ev.transition === 'created'; }).length;
+    var dayMergedObservationCount = eventsOnDay.filter(function (ev) { return ev.transition === 'observed'; }).length;
+    var dayRecoveredCount = eventsOnDay.filter(function (ev) { return ev.transition === 'recovered'; }).length;
+    var dayRecurrenceCount = eventsOnDay.filter(function (ev) { return ev.transition === 'recurrence'; }).length;
+    var touchedIds = Object.create(null);
+    eventsOnDay.forEach(function (ev) { touchedIds[ev.alertId] = true; });
+    var stateTotalOccurrences = 0;
+    var stateMergedOccurrences = 0;
+    asOfAlerts.forEach(function (a) {
+      stateTotalOccurrences += a.occurrences;
+      stateMergedOccurrences += Math.max(0, a.occurrences - 1);
+    });
+    var estimatedSummary = {
+      alertsTotal: asOfAlerts.length,
+      followUpCount: followUpAlerts.length,
+      activeAlertsCount: followUpAlerts.length,
+      dayNewAlertCount: dayNewAlertCount,
+      dayMergedObservationCount: dayMergedObservationCount,
+      dayAlertsTouchedCount: Object.keys(touchedIds).length,
+      dayRecoveredCount: dayRecoveredCount,
+      dayRecurrenceCount: dayRecurrenceCount,
+      dayCoverageMissingCount: asOfAlerts.filter(function (a) { return a.type === 'coverage_missing' && a.status === 'coverage_missing'; }).length,
+      dayRetestCount: retestOutcomeCounts.total,
+      dayRetestStillAnomalous: retestOutcomeCounts.stillAnomalous,
+      dayRetestNotReproduced: retestOutcomeCounts.notReproduced,
+      dayRetestInconclusive: retestOutcomeCounts.inconclusive,
+      dayRetestIncompatible: retestOutcomeCounts.incompatible,
+      pendingCount: statusCounts.pending,
+      persistentCount: statusCounts.persistent,
+      recoveredCount: statusCounts.recovered,
+      recurrenceCount: statusCounts.recurrence,
+      coverageMissingCount: statusCounts.coverage_missing,
+      confirmedRegressionCount: asOfAlerts.filter(function (a) { return a.confirmedRegression === true; }).length,
+      pendingUnconfirmedCount: asOfAlerts.filter(function (a) { return a.type === 'failure' || a.type === 'slowdown' ? a.status === 'pending' : false; }).length,
+      transientNoiseRecoveredCount: asOfAlerts.filter(function (a) { return a.transientNoise === true; }).length,
+      blockedAlertCount: asOfAlerts.filter(function (a) { return a.status !== 'recovered' && a.blockedByGap === true; }).length,
+      stateTotalOccurrences: stateTotalOccurrences,
+      stateMergedOccurrences: stateMergedOccurrences,
+      stateFollowUpAlerts: followUpAlerts.length,
+      stateAlertsTotal: asOfAlerts.length
+    };
+    var collectionFailedCount = runsOnDay.filter(function (run) { return run.collectionQuality.passed !== true; }).length;
+    var executedPrimaryRuns = runsOnDay.filter(function (run) { return run.executed && !run.synthetic && run.kind !== 'retest'; }).length;
+    var executedRetestRuns = runsOnDay.filter(function (run) { return run.executed && !run.synthetic && run.kind === 'retest'; }).length;
+    var replayRuns = runsOnDay.filter(function (run) { return !run.executed && !run.synthetic; }).length;
+    var simulatedRuns = runsOnDay.filter(function (run) { return run.synthetic; }).length;
+    var healthStatus = runsOnDay.length === 0 ? 'no-data'
+      : (followUpAlerts.length > 0 || collectionFailedCount > 0 ? 'attention' : 'ok');
+    var healthLabels = { ok: '正常（无待跟进告警）', attention: '需关注（存在待跟进告警或采集缺口）', 'no-data': '无巡检记录（数据缺口）' };
+    var patrolHealth = {
+      status: healthStatus,
+      statusLabel: healthLabels[healthStatus],
+      day: day,
+      runsTotal: runsOnDay.length,
+      primaryRuns: runsOnDay.filter(function (run) { return run.kind !== 'retest'; }).length,
+      retestRuns: runsOnDay.filter(function (run) { return run.kind === 'retest'; }).length,
+      executedPrimaryRuns: executedPrimaryRuns,
+      executedRetestRuns: executedRetestRuns,
+      executedRuns: runsOnDay.filter(function (run) { return run.executed === true; }).length,
+      replayRuns: replayRuns,
+      simulatedRuns: simulatedRuns,
+      collectionFailedRuns: collectionFailedCount,
+      firstRunAt: runsOnDay.length ? runsOnDay[0].generatedAt : null,
+      lastRunAt: runsOnDay.length ? runsOnDay[runsOnDay.length - 1].generatedAt : null
+    };
+    var runEnriched = runsOnDay.map(function (run) {
+      var copy = w09Clone(run);
+      copy.roundAlias = w09RoundAliasFor(state, run.roundKey);
+      copy.roundPresent = copy.roundAlias !== null;
+      copy.parentRoundAlias = run.parentRoundKey ? w09RoundAliasFor(state, run.parentRoundKey) : null;
+      copy.kindLabel = w09KindLabel(run.kind);
+      copy.executionLabel = w09ExecutionLabel(run);
+      copy.versionLabel = w09VersionLabel(run.version);
+      copy.collectionQualityLabel = w09CollectionQualityLabel(run.collectionQuality);
+      copy.gapDetails = run.gaps.map(function (code) { return { code: code, label: W09_GAP_CODES[code] || code }; });
+      copy.knownGapLabels = run.knownGaps.map(function (line) { return W09_KNOWN_GAP_LABELS[line] || (line + ' 已知缺口'); });
+      copy.isBaselineRun = !!(state.baseline && state.baseline.runKeys.indexOf(run.roundKey) !== -1);
+      return copy;
+    });
+    var baselineEnriched = w09BaselineAsOf(state, day, cutoffIso, historyIssues);
+    historyRestoreIssues = w09HistoryIssueList(historyIssues);
+    historyRestorable = historyRestoreIssues.length === 0;
+    historyRestoreNote = historyRestorable
+      ? '所选 UTC 日末状态可由保留事件快照完整还原（严格按日截止，未使用未来值）'
+      : '历史不可完整还原：' + historyRestoreIssues.map(function (code) { return W09_HISTORY_ISSUE_LABELS[code] || code; }).join('、');
+    var gapSet = Object.create(null);
+    runsOnDay.forEach(function (run) { run.gaps.forEach(function (code) { gapSet[code] = true; }); });
+    if (runsOnDay.length === 0) gapSet['no-patrol-runs'] = true;
+    if (baselineEnriched.status !== 'fixed') {
+      if (runsOnDay.length > 0) gapSet['baseline-collecting'] = true;
+    }
+    if (state.counters.prunedRounds > 0 || state.counters.prunedAlerts > 0) gapSet['history-pruned'] = true;
+    if (state.counters.prunedEvents > 0) gapSet['event-log-truncated'] = true;
+    if (!historyRestorable) gapSet['history-unrestorable'] = true;
+    if (runsOnDay.some(function (run) { return run.version.source === 'git-worktree-unavailable' || (run.version.source === 'git-worktree' && !run.version.gitAvailable); })) {
+      gapSet['git-version-unavailable'] = true;
+    }
+    if (runsOnDay.some(function (run) { return run.version.source === 'replay-archive-unbound' || run.version.source === 'replay-synthetic-unbound'; })) {
+      gapSet['git-version-unverified'] = true;
+    }
+    asOfAlerts.forEach(function (alert) {
+      if (alert.status === 'recovered' || !alert.blockedByGap) return;
+      gapSet['recovery-blocked-gap'] = true;
+      if (alert.lastGapReason && w09HasOwn(W09_GAP_CODES, alert.lastGapReason)) gapSet[alert.lastGapReason] = true;
+    });
+    var gapCodes = W09_GAP_CODES_LIST.filter(function (code) { return gapSet[code] === true; });
+    var gaps = gapCodes.map(function (code) { return { code: code, label: W09_GAP_CODES[code] }; });
+    var knownGapMap = Object.create(null);
+    runsOnDay.forEach(function (run) {
+      run.knownGaps.forEach(function (line) {
+        if (!knownGapMap[line]) knownGapMap[line] = { line: line, lineLabel: w08LineLabel(line), label: W09_KNOWN_GAP_LABELS[line], count: 0, roundKeys: [], roundAliases: [] };
+        knownGapMap[line].count += 1;
+        knownGapMap[line].roundKeys.push(run.roundKey);
+        knownGapMap[line].roundAliases.push(w09RoundAliasFor(state, run.roundKey));
+      });
+    });
+    var knownGaps = ['V', 'T', 'D', 'W'].filter(function (line) { return !!knownGapMap[line]; }).map(function (line) { return knownGapMap[line]; });
+    var anyExecuted = runsUpToDay.some(function (run) { return run.executed && !run.synthetic; });
+    var anyReplay = runsUpToDay.some(function (run) { return !run.executed && !run.synthetic; });
+    var anySynthetic = runsUpToDay.some(function (run) { return run.synthetic; });
+    var sourceLabel = state.synthetic ? '合成演示（非实测；已排除真实告警与合并结论）'
+      : (anyExecuted && anyReplay ? '本地脱敏实测巡检（含离线回放轮次）'
+        : (anyExecuted ? '本地脱敏实测巡检（真实执行）' : '离线回放（未执行真实采集）'));
+    var executionSummary = {
+      realExecutedRuns: runsUpToDay.filter(function (run) { return run.executed && !run.synthetic; }).length,
+      simulatedRuns: runsUpToDay.filter(function (run) { return run.synthetic; }).length,
+      replayRuns: runsUpToDay.filter(function (run) { return !run.executed && !run.synthetic; }).length,
+      anyRealExecuted: anyExecuted,
+      anyReplay: anyReplay,
+      anySynthetic: anySynthetic
+    };
+    var uniqueRunVersions = Object.create(null);
+    var uniqueRunVersionOrder = [];
+    runsUpToDay.forEach(function (run) {
+      var key = run.version.source + '|' + run.version.gitAvailable + '|' + run.version.gitCommit + '|' + run.version.gitDirty;
+      if (!uniqueRunVersions[key]) {
+        uniqueRunVersions[key] = {
+          source: run.version.source,
+          gitAvailable: run.version.gitAvailable,
+          gitCommit: run.version.gitCommit,
+          gitDirty: run.version.gitDirty,
+          versionLabel: w09VersionLabel(run.version),
+          crossCommitAuthorized: false,
+          roundKeys: [],
+          roundAliases: []
+        };
+        uniqueRunVersionOrder.push(key);
+      }
+      uniqueRunVersions[key].roundKeys.push(run.roundKey);
+      uniqueRunVersions[key].roundAliases.push(w09RoundAliasFor(state, run.roundKey));
+      if (run.gaps.indexOf('cross-commit-baseline') !== -1) uniqueRunVersions[key].crossCommitAuthorized = true;
+    });
+    var comparisonRuns = uniqueRunVersionOrder.map(function (key) { return uniqueRunVersions[key]; });
+    var crossCommitComparison = runsUpToDay.some(function (run) { return run.gaps.indexOf('cross-commit-baseline') !== -1; });
+    var baselineCommitInfo = baselineEnriched.version ? {
+      source: baselineEnriched.version.source,
+      gitAvailable: baselineEnriched.version.gitAvailable,
+      gitCommit: baselineEnriched.version.gitCommit,
+      gitDirty: baselineEnriched.version.gitDirty,
+      versionLabel: w09VersionLabel(baselineEnriched.version)
+    } : null;
+    var crossCommits = comparisonRuns.filter(function (item) { return item.crossCommitAuthorized; });
+    var comparisonCommitNote = crossCommitComparison
+      ? ('跨干净提交比较已显式授权：固定基线 ' + (baselineCommitInfo && baselineCommitInfo.gitCommit ? baselineCommitInfo.gitCommit : '—') +
+        '（干净）→ 当前 ' + crossCommits.map(function (item) { return item.gitCommit; }).join('、') +
+        '（干净）；仍校验目标版本/配置/资源口径，不自动信任脏树或未知版本。')
+      : '默认保守比较：未显式授权跨提交时，提交/脏状态变化不作跨提交对比结论；仍列出基线提交与当前轮次提交，目标/配置/资源口径必须兼容。';
+    var comparisonCommits = {
+      crossCommit: crossCommitComparison,
+      baseline: baselineCommitInfo,
+      runs: comparisonRuns,
+      note: comparisonCommitNote
+    };
+    var activityTimes = [];
+    runsUpToDay.forEach(function (run) { activityTimes.push(run.generatedAt); });
+    eventsUpToDay.forEach(function (ev) { activityTimes.push(ev.at); });
+    var generatedAt = activityTimes.length
+      ? new Date(Math.max.apply(null, activityTimes.map(function (ts) { return Date.parse(ts); }))).toISOString()
+      : cutoffIso;
+    var limitations = W09_LIMITATIONS.slice();
+    if (historyRestorable) limitations.push('所选 UTC 日末状态可由保留事件快照完整还原；展示、汇总和证据严格按日截止，未使用未来值。');
+    else limitations.push('所选 UTC 日末历史因容量裁剪或旧格式缺少快照而不可完整还原；未回填未来值，展示、汇总和证据仅含可证明的当日记录。');
+    limitations.push('报告内嵌 state 为完整当前状态快照（含其他日期与未来轮次），仅用于回读与切换日期；不参与本日报的展示、汇总或证据。');
+    var stateSnapshotNote = '内嵌 state 为完整当前状态快照（含所有日期与未来轮次），仅供回读/切换日期；展示、汇总、健康、基线、复验与证据严格按所选 UTC 日末截止，不使用未来值。';
+    var report = {
+      reportType: W09_REPORT_FORMAT,
+      formatVersion: W09_REPORT_VERSION,
+      deterministic: true,
+      generatedAt: generatedAt,
+      day: day,
+      timezone: 'UTC',
+      asOfMode: 'utc-day-end',
+      asOfCutoff: cutoffIso,
+      historyRestorable: historyRestorable,
+      historyRestoreIssues: historyRestoreIssues,
+      historyRestoreNote: historyRestoreNote,
+      unrestorableAlertCount: unrestorableAlertCount,
+      stateSnapshotNote: stateSnapshotNote,
+      sourceMode: state.sourceMode,
+      synthetic: state.synthetic,
+      sourceLabel: sourceLabel,
+      executionSummary: executionSummary,
+      comparisonCommits: comparisonCommits,
+      stateFingerprint: stateFingerprint,
+      rules: w09Clone(W09_RULES),
+      baseline: baselineEnriched,
+      patrolHealth: patrolHealth,
+      summary: estimatedSummary,
+      alerts: asOfAlerts,
+      followUpAlerts: followUpAlerts,
+      recoveredOnDay: recoveredOnDay,
+      recurrenceOnDay: recurrenceOnDay,
+      retestsOnDay: retestsOnDay,
+      runs: runEnriched,
+      gaps: gaps,
+      gapCodes: gapCodes,
+      knownGaps: knownGaps,
+      projectSummaryNote: W09_PROJECT_SUMMARY_NOTE,
+      limitations: limitations,
+      state: w09Clone(state)
+    };
+    return { ok: true, report: report };
+  }
+
+  function w09ValidateDailyReport(raw) {
+    if (typeof raw === 'string') {
+      if (utf8ByteLength(raw) > W09_MAX_REPORT_BYTES) return w09Fail('W09 日报超过容量上限');
+      var parsed;
+      try { parsed = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw); } catch (error) {
+        return w09Fail('W09 日报不是有效 JSON');
+      }
+      raw = parsed;
+    }
+    var expectedKeys = ['reportType', 'formatVersion', 'deterministic', 'generatedAt', 'day', 'timezone', 'asOfMode', 'asOfCutoff', 'historyRestorable', 'historyRestoreIssues', 'historyRestoreNote', 'unrestorableAlertCount', 'stateSnapshotNote', 'sourceMode', 'synthetic', 'sourceLabel', 'executionSummary', 'comparisonCommits', 'stateFingerprint', 'rules', 'baseline', 'patrolHealth', 'summary', 'alerts', 'followUpAlerts', 'recoveredOnDay', 'recurrenceOnDay', 'retestsOnDay', 'runs', 'gaps', 'gapCodes', 'knownGaps', 'projectSummaryNote', 'limitations', 'state'];
+    if (!w09ExactKeys(raw, expectedKeys)) return w09Fail('W09 日报字段无效');
+    if (raw.reportType !== W09_REPORT_FORMAT || raw.formatVersion !== W09_REPORT_VERSION) return w09Fail('W09 日报格式或版本不受支持');
+    if (raw.deterministic !== true) return w09Fail('W09 日报确定性标记无效');
+    if (!w09IsDayString(raw.day) || raw.timezone !== 'UTC') return w09Fail('W09 日报日期或时区无效');
+    if (!w08IsHash64(raw.stateFingerprint)) return w09Fail('W09 日报状态指纹无效');
+    var stChecked = w09ValidateState(raw.state);
+    if (!stChecked.ok) return stChecked;
+    if (w08Sha256(canonicalStringify(stChecked.state)) !== raw.stateFingerprint) return w09Fail('W09 日报状态指纹不一致');
+    var rebuilt = w09BuildDailyReport(stChecked.state, raw.day);
+    if (!rebuilt.ok) return rebuilt;
+    if (canonicalStringify(rebuilt.report) !== canonicalStringify(raw)) return w09Fail('W09 日报与嵌入状态不一致（回读校验失败）');
+    return { ok: true, report: raw, state: stChecked.state };
+  }
+
+  function parseW09DailyReportText(text) {
+    if (typeof text !== 'string') return w09Fail('W09 日报内容无法读取为文本');
+    if (utf8ByteLength(text) > W09_MAX_REPORT_BYTES) return w09Fail('W09 日报超过容量上限');
+    var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    var raw;
+    try { raw = JSON.parse(source); } catch (error) { return w09Fail('W09 日报不是有效 JSON'); }
+    return w09ValidateDailyReport(raw);
+  }
+
+  function w09SerializeDailyReportJson(report) {
+    var checked = w09ValidateDailyReport(report);
+    if (!checked.ok) return null;
+    var text = JSON.stringify(checked.report, null, 2) + '\n';
+    if (utf8ByteLength(text) > W09_MAX_REPORT_BYTES) return null;
+    return text;
+  }
+
+  function w09DailyReportFileNames(day) {
+    if (!w09IsDayString(day)) return null;
+    return {
+      state: 'w09-patrol-state.redacted.json',
+      markdown: 'w09-daily-' + day + '.redacted.md',
+      json: 'w09-daily-' + day + '.redacted.json'
+    };
+  }
+
+  function w09MdCell(value) {
+    return String(value === null || value === undefined ? '—' : value).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  }
+
+  function w09RenderDailyMarkdown(report) {
+    var checked = w09ValidateDailyReport(report);
+    if (!checked.ok) return null;
+    var r = checked.report;
+    var lines = [];
+    lines.push('# U-AETHERIA W09 分线巡检与告警日报');
+    lines.push('');
+    lines.push('- 报告日：' + r.day + '（时区 ' + r.timezone + '；严格按所选 UTC 日末 ' + r.asOfCutoff + ' 截止，未运行区间显示数据缺口）');
+    lines.push('- 数据来源：' + r.sourceLabel);
+    lines.push('- 生成/截至：' + r.generatedAt + '（展示、汇总、健康、基线、复验与证据均按 UTC 日末截止）');
+    lines.push('- 历史还原：' + (r.historyRestorable ? '可完整还原' : '不可完整还原') + '（' + r.historyRestoreNote + '；不可还原告警数 ' + r.unrestorableAlertCount + '）');
+    lines.push('- 完整状态快照指纹：' + r.stateFingerprint + '（内嵌 state 仅供回读/切日，不参与本日报展示/汇总）');
+    lines.push('- 规则版本：' + r.rules.rulesVersion);
+    lines.push('');
+    lines.push('> 限制：本报告来自显式本地巡检/离线回放/合成演示，不代表连续在线观测；' + r.projectSummaryNote + '。');
+    lines.push('> 状态快照：' + r.stateSnapshotNote);
+    lines.push('');
+    lines.push('## 巡检健康');
+    lines.push('');
+    lines.push('- 状态：' + r.patrolHealth.statusLabel);
+    lines.push('- 当日轮次：共 ' + r.patrolHealth.runsTotal + '（巡检 ' + r.patrolHealth.primaryRuns + '、复验 ' + r.patrolHealth.retestRuns + '；真实执行 ' + r.patrolHealth.executedRuns + '，回放 ' + r.patrolHealth.replayRuns + '，合成演示 ' + r.patrolHealth.simulatedRuns + '）');
+    lines.push('- 采集质量问题轮次：' + r.patrolHealth.collectionFailedRuns);
+    lines.push('- 起止时间（UTC）：' + (r.patrolHealth.firstRunAt || '无') + ' → ' + (r.patrolHealth.lastRunAt || '无'));
+    lines.push('');
+    lines.push('## 基线与版本');
+    lines.push('');
+    lines.push('- 基线：' + r.baseline.statusLabel);
+    lines.push('- 版本：' + r.baseline.versionLabel);
+    lines.push('- 参考轮次：' + (r.baseline.referenceRoundAlias || '无') + '；基线轮次：' + (r.baseline.runAliases.length ? r.baseline.runAliases.join('、') : '无'));
+    lines.push('- 说明：' + r.baseline.note);
+    lines.push('- 比较提交/跨提交：' + r.comparisonCommits.note);
+    if (r.comparisonCommits.baseline) {
+      lines.push('  - 固定基线提交：' + (r.comparisonCommits.baseline.gitCommit || '不可用') + '（' + r.comparisonCommits.baseline.versionLabel + '）');
+    }
+    r.comparisonCommits.runs.forEach(function (item, idx) {
+      lines.push('  - 截至当日轮次提交 ' + (idx + 1) + '：' + (item.gitCommit || '不可用') + '（' + item.versionLabel + '；轮次 ' + (item.roundAliases.join('、') || '—') + '；跨提交授权 ' + (item.crossCommitAuthorized ? '是' : '否') + '）');
+    });
+    lines.push('');
+    lines.push('## 当日汇总（问题数 / 去重 / 恢复 / 仍需跟进 / 复验）');
+    lines.push('');
+    lines.push('| 指标 | 数值 |');
+    lines.push('| --- | --- |');
+    var s = r.summary;
+    lines.push('| 当日新增告警（按稳定身份去重） | ' + s.dayNewAlertCount + ' |');
+    lines.push('| 当日重复观测合并（去重） | ' + s.dayMergedObservationCount + ' |');
+    lines.push('| 当日涉及告警（去重后） | ' + s.dayAlertsTouchedCount + ' |');
+    lines.push('| 当日恢复 | ' + s.dayRecoveredCount + ' |');
+    lines.push('| 当日复发 | ' + s.dayRecurrenceCount + ' |');
+    lines.push('| 当日覆盖缺失告警（仍存在） | ' + s.dayCoverageMissingCount + ' |');
+    lines.push('| 当日复验次数 | ' + s.dayRetestCount + '（仍异常 ' + s.dayRetestStillAnomalous + '，未复现 ' + s.dayRetestNotReproduced + '，无效 ' + s.dayRetestInconclusive + '，不兼容 ' + s.dayRetestIncompatible + '） |');
+    lines.push('| 待确认 | ' + s.pendingCount + ' |');
+    lines.push('| 持续 | ' + s.persistentCount + ' |');
+    lines.push('| 复发（当前仍跟进） | ' + s.recurrenceCount + ' |');
+    lines.push('| 覆盖缺失（当前仍存在） | ' + s.coverageMissingCount + ' |');
+    lines.push('| 历史已恢复 | ' + s.recoveredCount + ' |');
+    lines.push('| 仍需跟进告警 | ' + s.followUpCount + ' |');
+    lines.push('| 确认回归（失败/性能） | ' + s.confirmedRegressionCount + ' |');
+    lines.push('| 待确认未确认抖动/失败 | ' + s.pendingUnconfirmedCount + ' |');
+    lines.push('| 单次抖动已消退（未确认回归） | ' + s.transientNoiseRecoveredCount + ' |');
+    lines.push('| 受缺口/不兼容阻塞告警 | ' + s.blockedAlertCount + ' |');
+    lines.push('| 截至当日末状态累计告警/出现次数/合并去重 | ' + s.stateAlertsTotal + ' / ' + s.stateTotalOccurrences + ' / ' + s.stateMergedOccurrences + ' |');
+    lines.push('');
+    lines.push('## 仍需跟进告警（' + r.followUpAlerts.length + '）');
+    lines.push('');
+    if (r.followUpAlerts.length === 0) {
+      lines.push('无仍需跟进告警。');
+      lines.push('');
+    }
+    r.followUpAlerts.forEach(function (a) {
+      lines.push('### ' + a.priorityLabel + ' · ' + a.typeLabel + ' · ' + a.lineLabel + (a.targetAlias ? ' · ' + a.targetAlias : '') + (a.testAlias ? ' / ' + a.testAlias : ''));
+      lines.push('');
+      lines.push('- 告警标识/身份：' + a.alertId + '；类型 ' + a.typeLabel + '；状态 ' + a.statusLabel + '（' + a.natureLabel + '）');
+      lines.push('- 首次/最近：' + a.firstSeenAt + ' → ' + a.lastSeenAt + '（UTC 日 ' + a.firstSeenDay + ' → ' + a.lastSeenDay + '）；出现 ' + a.occurrences + ' 次；确认次数 ' + a.confirmationCount + '；复发 ' + a.recurrenceCount + ' 次');
+      lines.push('- 初判：' + a.initialJudgement.summary + '（来源：' + a.initialJudgement.executionLabel + '；轮次 ' + (a.initialJudgement.roundKey ? a.initialJudgement.roundKey.slice(0, 12) : '—') + '）');
+      lines.push('- 复验：' + a.retestSummaryLabel);
+      a.retests.forEach(function (rt) {
+        lines.push('  - 复验 ' + (rt.roundAlias || rt.roundKey.slice(0, 12)) + '（' + rt.at + '，' + rt.executionLabel + '）：' + rt.summary);
+      });
+      if (a.blockedByGap) lines.push('- 缺口阻塞：' + a.blockedByGapLabel + '（未据此推断恢复）');
+      if (a.asOfRestorable === false) lines.push('- 历史还原：' + a.asOfHistoryNote);
+      lines.push('- 建议：' + a.action);
+      lines.push('- 证据：' + a.evidenceRefs.map(function (ref) {
+        return ref.roundAlias ? (ref.roundAlias + ' ' + ref.lineLabel + ' ' + ref.roleLabel + ' ' + ref.state + ' sourceHash=' + ref.sourceHash.slice(0, 12)) : ('已裁剪轮次 ' + ref.roundKey.slice(0, 12) + ' ' + ref.roleLabel + ' ' + ref.state);
+      }).join('；'));
+      lines.push('');
+    });
+    lines.push('## 当日恢复 / 复发 / 复验');
+    lines.push('');
+    lines.push('- 当日恢复：' + (r.recoveredOnDay.length ? r.recoveredOnDay.map(function (item) { return item.alertId + '（' + item.typeLabel + '，' + (item.roundAlias || item.roundKey.slice(0, 12)) + '）'; }).join('；') : '无'));
+    lines.push('- 当日复发：' + (r.recurrenceOnDay.length ? r.recurrenceOnDay.map(function (item) { return item.alertId + '（' + item.typeLabel + '，' + (item.roundAlias || item.roundKey.slice(0, 12)) + '）'; }).join('；') : '无'));
+    lines.push('- 当日复验：' + (r.retestsOnDay.length ? r.retestsOnDay.map(function (rt) { return rt.alertId + ' → ' + rt.outcomeLabel + '（' + rt.executionLabel + '，' + (rt.roundAlias || rt.roundKey.slice(0, 12)) + '）'; }).join('；') : '无'));
+    lines.push('');
+    lines.push('## 当日运行轮次（' + r.runs.length + '）');
+    lines.push('');
+    if (r.runs.length === 0) {
+      lines.push('当日没有巡检记录（数据缺口）。');
+      lines.push('');
+    } else {
+      lines.push('| 轮次 | 类型 | 时间（UTC） | 执行来源 | 版本 | 采集质量 | 基线样本 | 已知缺口 | 缺口 |');
+      lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+      r.runs.forEach(function (run) {
+        lines.push('| ' + w09MdCell(run.roundAlias || run.roundKey.slice(0, 12)) + ' | ' + w09MdCell(run.kindLabel) +
+          ' | ' + w09MdCell(run.generatedAt) + ' | ' + w09MdCell(run.executionLabel) +
+          ' | ' + w09MdCell(run.versionLabel) + ' | ' + w09MdCell(run.collectionQualityLabel) +
+          ' | ' + (run.isBaselineRun ? '是' : '否') + ' | ' + w09MdCell(run.knownGaps.join('、') || '无') +
+          ' | ' + w09MdCell(run.gapDetails.map(function (g) { return g.label; }).join('；') || '无') + ' |');
+      });
+      lines.push('');
+    }
+    lines.push('## 数据缺口与已知未接入缺口');
+    lines.push('');
+    lines.push('- 数据缺口：' + (r.gaps.length ? r.gaps.map(function (g) { return g.label + '（' + g.code + '）'; }).join('；') : '无'));
+    lines.push('- 已知未接入/未运行缺口（非失败、非告警）：' + (r.knownGaps.length ? r.knownGaps.map(function (g) { return g.lineLabel + '：' + g.label + '（' + g.count + ' 轮）'; }).join('；') : '无'));
+    lines.push('');
+    lines.push('## 限制与隔离');
+    lines.push('');
+    r.limitations.forEach(function (item) { lines.push('- ' + item); });
+    lines.push('');
+    var md = lines.join('\n');
+    if (utf8ByteLength(md) > W09_MAX_REPORT_BYTES) return null;
+    return md;
+  }
+
+
   var api = {
     SCHEMA_VERSION: SCHEMA_VERSION,
     MAX_FILE_BYTES: MAX_FILE_BYTES,
@@ -9853,7 +13569,44 @@
     w08RenderQualityMarkdown: w08RenderQualityMarkdown,
     w08SerializeQualityReportJson: w08SerializeQualityReportJson,
     w08BuildQualityReport: w08BuildQualityReport,
-    getW08FileNames: getW08FileNames
+    getW08FileNames: getW08FileNames,
+    W09_STATE_FORMAT: W09_STATE_FORMAT,
+    W09_STATE_VERSION: W09_STATE_VERSION,
+    W09_REPORT_FORMAT: W09_REPORT_FORMAT,
+    W09_REPORT_VERSION: W09_REPORT_VERSION,
+    W09_RULES: W09_RULES,
+    W09_STATUSES: W09_STATUSES,
+    W09_STATUS_LABELS: W09_STATUS_LABELS,
+    W09_ALERT_TYPES: W09_ALERT_TYPES,
+    W09_TYPE_LABELS: W09_TYPE_LABELS,
+    W09_GAP_CODES: W09_GAP_CODES,
+    W09_GAP_CODES_LIST: W09_GAP_CODES_LIST,
+    W09_KNOWN_GAP_LABELS: W09_KNOWN_GAP_LABELS,
+    W09_LIMITATIONS: W09_LIMITATIONS,
+    W09_PROJECT_SUMMARY_NOTE: W09_PROJECT_SUMMARY_NOTE,
+    W09_MAX_STATE_BYTES: W09_MAX_STATE_BYTES,
+    W09_MAX_REPORT_BYTES: W09_MAX_REPORT_BYTES,
+    w09VersionFromGit: w09GitVersionFromSignals,
+    w09UnboundVersion: w09UnboundVersion,
+    w09VersionLabel: w09VersionLabel,
+    w09CreateEmptyState: w09CreateEmptyState,
+    w09ValidateState: w09ValidateState,
+    parseW09StateText: parseW09StateText,
+    w09SerializeState: w09SerializeState,
+    w09ApplyReceipt: w09ApplyReceipt,
+    w09ApplyArchive: w09ApplyArchive,
+    w09RetestEligible: w09RetestEligible,
+    w09BuildDailyReport: w09BuildDailyReport,
+    w09ValidateDailyReport: w09ValidateDailyReport,
+    parseW09DailyReportText: parseW09DailyReportText,
+    w09SerializeDailyReportJson: w09SerializeDailyReportJson,
+    w09RenderDailyMarkdown: w09RenderDailyMarkdown,
+    w09DailyReportFileNames: w09DailyReportFileNames,
+    w09BuildSyntheticState: w09BuildSyntheticState,
+    w09AlertAction: w09AlertAction,
+    w09AlertPriority: w09AlertPriority,
+    w09ReasonLabel: w09ReasonLabel,
+    w09StateLabel: w09StateLabel
   };
 
   root.WorkbenchCore = api;
