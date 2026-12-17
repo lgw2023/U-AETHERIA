@@ -1,3 +1,4 @@
+import {review} from './calibration-review.mjs';
 import {PoseEvaluator} from './pose-runtime.mjs';
 import {WebGLPoseRenderer} from './webgl-adapter.mjs';
 import {MotionSafety} from './motion-safety.mjs';
@@ -5,19 +6,29 @@ import {mixedTrack,rate} from './mixed-track.mjs';
 const $=id=>document.getElementById(id);
 const items=JSON.parse($('items').textContent);
 const names={mesh:'网格翻转与塌缩',seam:'关节接缝',cover:'遮挡显露',sole:'脚底漂移',recovery:'中断与恢复'};
-const phase={idle:'待机',touch:'轻触',redirect:'改向',response:'回应',restore:'恢复'};
+const phase={boundary:'组合边界',idle:'待机',touch:'轻触',redirect:'改向',response:'回应',restore:'恢复'};
 const stamp=i=>'F'+String(i).padStart(3,'0');
 const add=(el,tag,text)=>{
  const child=document.createElement(tag);
  child.textContent=text;el.append(child);return child;
 };
-let replayFault,renderer,evaluator,model,profile,track,report,frame=0,raf=0,locked=false;
+let calibration,replayFault,renderer,evaluator,model,profile,track,report,frame=0,raf=0,locked=false;
 const test=location.hash==='#test';
 function pause(){cancelAnimationFrame(raf);raf=0;$('play').textContent='播放'}
 function lock(b){
  locked=b;
  for(const el of document.querySelectorAll('input,button,select'))el.disabled=b;
  $('save').disabled=b||!report;
+ $('track').disabled=b||!calibration;
+ $('apply').disabled=b||!calibration?.tracks.mixed.candidate;
+}
+function reset(){
+ calibration=null;
+ $('track').value='mixed';$('apply').checked=false;
+ $('result').textContent='校准会复核三条轨道，仅用于离线预览。';
+ $('result').className='';
+ $('retention').replaceChildren();
+ clear();
 }
 function clear(){
  report=null;replayFault=null;
@@ -25,8 +36,8 @@ function clear(){
  $('save').disabled=true;$('zoom').hidden=true;
 }
 function fail(error){
- pause();clear();lock(false);
- for(const id of ['scan','play','seek','next','prev'])$(id).disabled=true;
+ pause();reset();lock(false);
+ for(const id of ['scan','fit','play','seek','next','prev'])$(id).disabled=true;
  $('status').textContent='检查中止 · '+error.message;
  $('detail').textContent='当前模型没有完整结果。请核对绑定、网格和 WebGL2 支持。';
 }
@@ -102,22 +113,71 @@ function summary(){
    add($('events'),'button',stamp(index)+'　'+names[kind]+' · '+id).onclick=()=>show(index,{...f,at});
  }
 }
+function inspect(audit,row,inject){
+ const {index}=row;
+ const p=evaluator.evaluate(row.values,index/rate,{meshTargets:true});
+ if(test&&inject)inject(p,index);
+ const readCover=ids=>{
+   renderer.draw(ids?{...p,parts:p.parts.map(q=>ids.includes(q.id)?q:{...q,opacity:0})}:p);
+   return renderer.read();
+ };
+ const expected=row.expected?evaluator.evaluate(row.expected,index/rate,{meshTargets:true}):null;
+ return audit.inspect(p,{...row,expected,readCover,identify:true});
+}
+function selectTrack(index){
+ pause();clear();
+ const {raw,candidate,comparison}=calibration.tracks[$('track').value];
+ const active=$('apply').checked;
+ report=active?candidate:raw;
+ track=report.rows;
+ const labels={neutral:'没有开放方向，保持中性','invalid-neutral':'中性帧异常',
+   'no-positive-range':'无法保留非零幅度',unresolved:'组合无解','budget-exhausted':'搜索未完成',
+   findings:'仍有告警','sampled-clean':'三轨采样未超限'};
+ const state=calibration.status;
+ const panel=$('retention');
+ panel.replaceChildren();
+ const controls={head:'歪头',gaze:'注视',breath:'呼吸'};
+ for(const [key,status] of Object.entries(calibration.availability)){
+   const ratios=(comparison?.motion??[]).filter(m=>m.parameter===model.bindings[key]?.parameter)
+     .map(m=>(m.sign>0?'正向 ':'负向 ')+(m.retained===null?'未采到':(100*m.retained).toFixed(1)+'%'));
+   const info=ratios.length?ratios.join(' / '):({neutral:'保持中性',missing:'未绑定'})[status]??'无候选';
+   add(panel,'span',controls[key]+'　'+info);
+ }
+ const changes=calibration.fit.axes.filter(a=>a.cap<a.extent)
+   .map(a=>a.parameter+(a.sign>0?' +':' −')+Number(a.cap.toFixed(5)));
+ const notes=[labels[state]];
+ if(comparison)notes.push(changes.join(' / ')||'原幅保留','本轨告警 '+comparison.before+' → '+comparison.after+' 帧');
+ $('result').textContent=notes.join('　·　');
+ $('result').className=state==='sampled-clean'?'':'warn';
+ $('mode').textContent=(calibration.research?'实验':'已检')+' · '+(active?'候选':'原始');
+ summary();lock(false);render(index??raw.rows.find(r=>r.findings.length)?.index??0);
+}
+async function fit(){
+ if(locked)return;
+ pause();reset();lock(true);
+ try{
+   calibration=await review(items[$('model').selectedIndex],$('research').checked,inspect,async message=>{
+     $('status').textContent=message;
+     await new Promise(resolve=>setTimeout(resolve,0));
+   });
+   selectTrack();
+   return calibration;
+ }catch(error){fail(error);if(test)throw error}
+}
+$('track').onchange=()=>selectTrack();
+$('apply').onchange=()=>selectTrack(frame);
+$('fit').onclick=fit;
 async function scan(inject){
  if(locked)return;
- pause();clear();lock(true);
+ pause();reset();lock(true);
+ track=mixedTrack(model.bindings,$('research').checked);
+ $('mode').textContent=$('research').checked?'实验范围':'已检范围';
  const audit=new MotionSafety(model,profile),rows=[];
  let index=0;
  try{
    for(const row of track){
      index=row.index;
-     const p=pose(row);
-     if(test&&inject)inject(p,index);
-     const readCover=ids=>{
-       renderer.draw(ids?{...p,parts:p.parts.map(q=>ids.includes(q.id)?q:{...q,opacity:0})}:p);
-       return renderer.read();
-     };
-     const expected=row.expected?evaluator.evaluate(row.expected,index/rate,{meshTargets:true}):null;
-     const result=audit.inspect(p,{...row,expected,readCover,identify:true});
+     const result=inspect(audit,row,inject);
      rows.push({...row,...result});
      if(index%12===0){
        $('status').textContent='检查中　'+(index+1)+' / 241';
@@ -139,7 +199,7 @@ async function scan(inject){
 }
 async function load(){
  if(locked)return;
- pause();clear();lock(true);
+ pause();reset();lock(true);
  try{
    renderer?.dispose();
    ({model,profile}=items[$('model').selectedIndex]);
@@ -177,8 +237,8 @@ $('play').onclick=()=>{
 };
 $('save').onclick=()=>{
  const link=document.createElement('a');
- link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
- link.download='motion-safety-'+(report.research?'experimental':'checked')+'.json';
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(calibration??report,null,2)],{type:'application/json'}));
+ link.download=(calibration?'motion-calibration-':'motion-safety-')+((calibration??report).research?'experimental':'checked')+'.json';
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 document.addEventListener('keydown',e=>{
@@ -190,6 +250,6 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 window.addEventListener('pagehide',e=>{if(!e.persisted)renderer?.dispose()});
 await load();
-if(test)window.probe={scan,render,select:async(i,research)=>{
+if(test)window.probe={fit,scan,render,select:async(i,research)=>{
  $('model').selectedIndex=i;$('research').checked=research;await load();
 },dispose:()=>{renderer.dispose();return renderer.ownership()}};

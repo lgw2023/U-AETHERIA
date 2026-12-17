@@ -1,5 +1,6 @@
 """Generate a local, self-contained review from trusted Studio model exports."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -39,6 +40,10 @@ def build(sources, profiles, output):
     items = load_models(sources, profiles)
     html = (WEB / "safety-review.html").read_text(encoding="utf-8")
     script = module(WEB / "safety-review.mjs")
+    for item in items:
+        digest = hashlib.sha256(script.encode())
+        digest.update(json.dumps(item, sort_keys=True, allow_nan=False).encode())
+        item["inputHash"] = digest.hexdigest()
     data = json.dumps(items, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     with output.open("x", encoding="utf-8") as handle:
         handle.write(html.replace("@code@", script).replace("@items@", data))

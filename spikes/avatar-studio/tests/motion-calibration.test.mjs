@@ -59,3 +59,23 @@ test('held-out corners and interruptions keep binding direction, release and tim
    assert.deepEqual(mapped.at(-1).values,{});
  }
 });
+
+import {review} from '../web/calibration-review.mjs';
+test('a clean static search cannot hide a failure on the withheld replay',async()=>{
+ const geometry={vertices:[[0,0],[2,0],[0,2],[2,2]],grid:[2,2],triangles:[[0,1,2],[1,3,2]]};
+ const model={id:'test',recipe:{canvas:{size:[2,2]}},bindings:{head},
+   geometry:{parts:[{id:'tip',geometry}]}};
+ const item={model,profile:{},inputHash:'test-input'};
+ const result=await review(item,false,(audit,row)=>{
+   const frame={parts:[{id:'tip',opacity:1,vertices:geometry.vertices}]};
+   if(row.phase==='boundary'&&row.index===31)frame.parts[0].vertices=[[0,0],[0,2],[2,0],[2,2]];
+   return audit.inspect(frame,{index:row.index});
+ },()=>{});
+ assert.equal(result.status,'findings');
+ assert.equal(result.fit.state,'sampled');
+ assert.equal(result.tracks.boundary.candidate.byPart[0].index,31);
+ assert.equal(result.tracks.boundary.comparison.after,1);
+ assert.equal(result.tracks.mixed.comparison.after,0);
+ assert.equal(result.availability.breath,'missing');
+ assert.equal(result.inputHash,'test-input');
+});
