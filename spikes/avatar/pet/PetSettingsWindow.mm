@@ -1,4 +1,5 @@
 #import "PetSettingsWindow.h"
+#import "PetOpacity.h"
 
 @interface PetSettingsDocument : NSView
 @end
@@ -10,7 +11,8 @@
     NSStackView *_stack;
     NSMutableDictionary<NSString *, NSButton *> *_buttons;
     NSMutableArray<NSControl *> *_order;
-    NSSlider *_width;
+    NSSlider *_width, *_opacity;
+    NSTextField *_opacityLabel;
     NSTextField *_layout, *_motion, *_status, *_notice;
 }
 - (NSButton *)button:(NSString *)title key:(NSString *)key check:(BOOL)check {
@@ -23,7 +25,7 @@
     return b;
 }
 - (void)choose:(NSControl *)sender {
-    NSNumber *value = sender == _width ? @(round(_width.doubleValue)) :
+    NSNumber *value = [sender isKindOfClass:NSSlider.class] ? @(round(sender.doubleValue)) :
                         @([(NSButton *)sender state] == NSControlStateValueOn);
     if (self.perform) self.perform(sender.identifier, value);
 }
@@ -93,6 +95,17 @@
     [_width.widthAnchor constraintEqualToAnchor:_stack.widthAnchor].active = YES;
     [self row:@[[self button:@"移至下一显示器" key:@"move" check:NO],
                 [self button:@"恢复默认位置与大小" key:@"reset_layout" check:NO]]];
+    _opacity = [NSSlider sliderWithValue:100 minValue:Pet::minOpacity maxValue:100 target:self action:@selector(choose:)];
+    _opacity.identifier = @"opacity";
+    _opacity.accessibilityLabel = @"角色不透明度（百分比）";
+    _opacity.accessibilityIdentifier = @"opacity";
+    _opacity.continuous = YES;
+    [_order addObject:_opacity];
+    _opacityLabel = [NSTextField labelWithString:@"角色不透明度　100%"];
+    [_opacityLabel.widthAnchor constraintEqualToConstant:150].active = YES;
+    [self row:@[_opacityLabel, [self button:@"恢复 100%" key:@"reset_opacity" check:NO]]];
+    [_stack addArrangedSubview:_opacity];
+    [_opacity.widthAnchor constraintEqualToAnchor:_stack.widthAnchor].active = YES;
     [self section:@"交互"];
     [self row:@[[self button:@"点击穿透" key:@"pass" check:YES], [self button:@"轻触反馈" key:@"touch_feedback" check:YES]]];
     [self label:@"穿透时，从鱼形菜单选「显示并恢复交互」，点 Dock 图标，或按 ⌘⌥R。"];
@@ -113,10 +126,14 @@
     return self;
 }
 - (void)displayFlags:(NSDictionary *)flags size:(NSSize)size screen:(NSString *)screen
+           opacity:(NSInteger)opacity
            canMove:(BOOL)move gaze:(BOOL)gaze expressions:(BOOL)expressions resume:(BOOL)resume
             motion:(NSString *)motion status:(NSString *)status saveFailed:(BOOL)failed {
     for (NSString *key in flags) _buttons[key].state = [flags[key] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
     _width.doubleValue = size.width;
+    _opacity.doubleValue = opacity;
+    _opacityLabel.stringValue = [NSString stringWithFormat:@"角色不透明度　%ld%%", (long)opacity];
+    _buttons[@"reset_opacity"].enabled = opacity != 100;
     _layout.stringValue = [NSString stringWithFormat:@"实际尺寸　%g × %g pt\n显示器　%@",size.width,size.height,screen];
     _buttons[@"move"].enabled = move;
     _buttons[@"gaze"].enabled = gaze;

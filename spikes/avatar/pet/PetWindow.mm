@@ -6,6 +6,7 @@
 #import "PetTouch.h"
 #import "ProactiveCompanion.h"
 #import "PetSettingsWindow.h"
+#import "PetOpacity.h"
 #import "OutfitImages.h"
 #import "AppearanceWindow.h"
 #import "WorkshopFollower.h"
@@ -95,7 +96,7 @@ static NSString *json(id value) {
 @implementation PetController {
     PetPanel *_panel;
     PetSettingsWindow *_settings;
-    BOOL _saveFailed;
+    BOOL _saveFailed, _opacitySavePending;
     NSString *_liveOutfit;
     NSView *_portrait;
     PetOutfits *_outfits;
@@ -173,6 +174,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     _panel.delegate = self;
     _panel.collectionBehavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    Pet::applyOpacity(_panel, _preferences[@"opacity"]);
     _panel.positionLocked = [self flag:@"position_locked"];
     _panel.level = [_preferences[@"top"] boolValue] ? NSFloatingWindowLevel : NSNormalWindowLevel;
     _panel.ignoresMouseEvents = [_preferences[@"pass"] boolValue];
@@ -611,6 +613,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @[ @"显示并恢复交互", @"restore" ], @[ @"轻触角色", @"gesture" ], @[ @"快捷聊天…", @"chat" ],
         @[ @"暂停动作", @"still" ], @[ @"减少动态", @"reduce" ], @[ @"自动表情", @"expressions" ],
         @[ @"轻触反馈", @"touch_feedback" ], @[ @"注视", @"gaze" ], @[ @"点击穿透", @"pass" ], @[ @"置顶", @"top" ], @[ @"锁定位置", @"position_locked" ],
+        @[ @"恢复角色不透明度至 100%", @"reset_opacity" ],
         @[ @"放大", @"larger" ], @[ @"缩小", @"smaller" ], @[ @"移至下一显示器", @"move" ], @[ @"最小化", @"minimize" ],
         @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
         @[ @"退出应用", @"quit" ]
@@ -623,6 +626,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if ([self canResume])
         rows = [rows arrayByAddingObject:@[@"恢复自动表现", @"workshop_resume"]];
     for (NSArray *row in rows) {
+        if ([row[1] isEqual:@"reset_opacity"] && Pet::opacityPercent(_preferences[@"opacity"]) == 100) continue;
         NSMenuItem *i = [menu addItemWithTitle:row[0] action:@selector(menuAction:) keyEquivalent:@""];
         i.target = self;
         i.representedObject = row[1];
@@ -657,7 +661,22 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         return [@[ @"expressions", @"gaze", @"touch_feedback" ] containsObject:key];
     return [_preferences[key] boolValue];
 }
+- (void)setOpacityPercent:(NSNumber *)value {
+    NSInteger percent = Pet::opacityPercent(value);
+    if (percent == Pet::opacityPercent(_preferences[@"opacity"])) return;
+    _preferences[@"opacity"] = @(percent);
+    Pet::applyOpacity(_panel, @(percent));
+    // Preview every step, coalesce preference writes during slider tracking.
+    if (!_opacitySavePending) {
+        _opacitySavePending = YES;
+        [self performSelector:@selector(save) withObject:nil afterDelay:0.15];
+    }
+}
 - (void)save {
+    if (_opacitySavePending) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(save) object:nil];
+        _opacitySavePending = NO;
+    }
     _saveFailed = ![_preferences writeToURL:_preferencesURL atomically:YES];
     [self updateStatus];
 }
@@ -1202,6 +1221,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                            }
                        });
                    }];
+    } else if ([name isEqual:@"reset_opacity"]) {
+        [self setOpacityPercent:@100];
     } else if ([name isEqual:@"larger"] || [name isEqual:@"smaller"]) {
         [self adjustLayout:@"width" width:_panel.frame.size.width * ([name isEqual:@"larger"] ? 1.2 : 1./1.2)];
     } else if ([name isEqual:@"move"] || [name isEqual:@"reset_layout"]) {
@@ -1425,6 +1446,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    if (_opacitySavePending) [self save];
     _finishing = YES;
     [self retireAmbient:@"exit"];
     [_settings close];
@@ -1463,6 +1485,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _settings.perform = ^(NSString *key, NSNumber *value) {
             PetController *owner = weak;
             if ([[owner preferenceKeys] containsObject:key]) [owner setPreference:key enabled:value.boolValue];
+            else if ([key isEqual:@"opacity"]) [owner setOpacityPercent:value];
             else if ([key isEqual:@"width"]) [owner adjustLayout:key width:value.doubleValue];
             else if ([key isEqual:@"refresh"]) { [owner updateStatus]; return; }
             else if ([key isEqual:@"appearance"]) [owner openAppearance];
@@ -1518,6 +1541,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         ([self motionAllowed] ? @"允许动态" : @"已减少动态"), live ? @"" : @"\n注视需要已就绪的 Live2D 模型"];
     if (_ambient) motion = [motion stringByAppendingFormat:@"\n自然待机　%@", _blinkDiagnostic ?: @"等候资源检查"];
     [_settings displayFlags:flags size:_panel.frame.size screen:_panel.screen.localizedName ?: @"暂无显示器"
+                   opacity:Pet::opacityPercent(_preferences[@"opacity"])
                    canMove:NSScreen.screens.count > 1 gaze:live expressions:(_follower || live) resume:[self canResume]
                     motion:motion status:status saveFailed:_saveFailed];
 }

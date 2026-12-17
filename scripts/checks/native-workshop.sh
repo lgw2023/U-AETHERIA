@@ -23,6 +23,11 @@ clang++ -fobjc-arc -DPET_INSTRUMENTATION -framework Foundation -framework Quartz
   -o "$CHECK_OUTPUT/natural-idle-clock"
 "$CHECK_OUTPUT/natural-idle-clock"
 
+clang++ -std=c++17 -fobjc-arc -framework AppKit -framework Foundation \
+  spikes/avatar/pet/PetSettingsWindow.mm spikes/avatar/tests/PetOpacityFixture.mm \
+  -o "$CHECK_OUTPUT/pet-opacity"
+"$CHECK_OUTPUT/pet-opacity"
+
 sh spikes/avatar/tests/run_portrait_view.sh "$CHECK_OUTPUT/workshop-portrait-view"
 
 python3 -B spikes/avatar/pet/workshop_visual_gallery.py --synthetic --output "$CHECK_OUTPUT/workshop-visual"
