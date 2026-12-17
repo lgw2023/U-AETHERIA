@@ -525,6 +525,345 @@ class WalCrashDrillTests(unittest.TestCase):
         self.assertEqual(cd.sha256_file(sentinel), sentinel_sha)
         self.assertFalse(os.path.lexists(ws.work_root / d19.CASES_DIR_NAME))
 
+    def test_reader_blocks_checkpoint_and_truncate_recovery_scenario(self) -> None:
+        result = d19._scenario_reader_blocks_checkpoint_recovery()
+        self.assertTrue(result["passed"], result["checks"])
+        for key in (
+            "old_reader_fixed_a_new_reader_b",
+            "interrupted_checkpoint_cleanup_and_retryable",
+            "checkpoint_truncate_blocked_busy_with_wal_intact",
+            "checkpoint_truncate_succeeds_after_release",
+            "d16_d17_d18_validate_b_without_loss_or_deleted_recall",
+            "closed_reopen_confirms_b_match_and_deletion",
+            "no_residual_lock",
+            "cleanup_ok",
+            "source_baseline_existing_preserved",
+            "cases_recycled",
+        ):
+            self.assertTrue(result["checks"][key], key)
+        summary = result["checkpoint"]
+        self.assertEqual(summary["blocked_busy"], 1)
+        self.assertGreater(summary["blocked_log_frames"], 0)
+        self.assertLess(
+            summary["blocked_checkpointed_frames"],
+            summary["blocked_log_frames"],
+        )
+        self.assertGreater(summary["blocked_wal_bytes"], 0)
+        self.assertIs(summary["blocked_elapsed_acceptance_ok"], True)
+        self.assertEqual(summary["retry_busy"], 0)
+        self.assertEqual(summary["retry_log_frames"], 0)
+        self.assertEqual(summary["retry_checkpointed_frames"], 0)
+        self.assertEqual(summary["retry_wal_bytes"], 0)
+        self.assertIs(summary["retry_elapsed_acceptance_ok"], True)
+        self.assertEqual(summary["duplicate_tombstones"], 0)
+        self.assertEqual(summary["observed_index_rows"], 66)
+        self.assertEqual(summary["deleted_recall_leaks"], 0)
+        text = json.dumps(result, ensure_ascii=False, sort_keys=True)
+        for token in (
+            "owner-alpha",
+            "activeitem",
+            "revisedtoken",
+            "SELECT ",
+            "wal_checkpoint",
+            "/",
+            "\\",
+        ):
+            self.assertNotIn(token, text)
+
+    def test_checkpoint_helper_timeout_interruption_and_error_sanitized(self) -> None:
+        ws, _contexts = self.make_ws()
+        handle = d19._create_wal_case(ws, "chkhelper")
+        self.addCleanup(lambda: d19._cleanup_case(handle))
+        case_path = handle["case_path"]
+        for bad_timeout, bad_max in (
+            (0, 2.0),
+            (-1.0, 2.0),
+            (True, 2.0),
+            ("0.1", 2.0),
+            (2.5, 2.5),
+            (0.25, 0),
+            (0.25, True),
+            (0.25, 100.0),
+            (0.5, 0.25),
+        ):
+            with self.assertRaises(d19.CrashValidationError):
+                d19._checkpoint_truncate_attempt(
+                    handle, timeout=bad_timeout, max_seconds=bad_max
+                )
+        old_reader = cd.connect_readonly(case_path, timeout=0.25)
+        try:
+            old_reader.execute("BEGIN")
+            self.assertEqual(
+                old_reader.execute(
+                    "SELECT COUNT(*) FROM items WHERE state='active'"
+                ).fetchone()[0],
+                72,
+            )
+            d19._spawn_crash_child(ws, "chkhelper", "after_commit")
+            main_hash = d19._hash_regular(case_path)
+            wal = Path(str(case_path) + "-wal")
+            wal_hash = d19._hash_regular(wal)
+            # Hook mutates bound path after initial validation: pre-execute
+            # revalidation must reject and leave data untouched.
+            def mutate_path(stage: str) -> None:
+                if stage == "before_checkpoint":
+                    handle["case_path"] = ws.source_path
+
+            with self.assertRaises(d19.CrashSafetyError) as ctx:
+                d19._checkpoint_truncate_attempt(handle, fault_hook=mutate_path)
+            handle["case_path"] = case_path
+            self.assertNotIn("/", str(ctx.exception))
+            self.assertNotIn(str(ws.root), str(ctx.exception))
+            self.assertEqual(d19._hash_regular(case_path), main_hash)
+            self.assertEqual(d19._hash_regular(wal), wal_hash)
+            # Controlled failures/interruption leave keeper/readers intact.
+            def fail_hook(stage: str) -> None:
+                if stage == "before_checkpoint":
+                    raise d19.CrashSafetyError("injected checkpoint failure")
+
+            with self.assertRaises(d19.CrashSafetyError):
+                d19._checkpoint_truncate_attempt(handle, fault_hook=fail_hook)
+
+            def interrupt_hook(stage: str) -> None:
+                if stage == "before_checkpoint":
+                    raise KeyboardInterrupt()
+
+            with self.assertRaises(KeyboardInterrupt):
+                d19._checkpoint_truncate_attempt(
+                    handle, fault_hook=interrupt_hook
+                )
+            self.assertEqual(d19._hash_regular(case_path), main_hash)
+            self.assertEqual(d19._hash_regular(wal), wal_hash)
+            # Closed/replaced keeper failure is sanitized on a synthetic case.
+            closed_handle = d19._create_wal_case(ws, "chkclosed")
+            closed_handle["keeper"].close()
+            with self.assertRaises(d19.CrashSafetyError) as ctx:
+                d19._checkpoint_truncate_attempt(closed_handle)
+            self.assertNotIn("secret", str(ctx.exception))
+            self.assertNotIn("/", str(ctx.exception))
+            self.assertNotIn(str(ws.root), str(ctx.exception))
+            self.assertTrue(d19._cleanup_case(closed_handle))
+            # Old reader still A, real blocked attempt still works.
+            self.assertEqual(
+                old_reader.execute(
+                    "SELECT COUNT(*) FROM items WHERE state='active'"
+                ).fetchone()[0],
+                72,
+            )
+            blocked = d19._checkpoint_truncate_attempt(
+                handle,
+                timeout=d19.CHECKPOINT_BUSY_TIMEOUT_SECONDS,
+                max_seconds=d19.CHECKPOINT_MAX_SECONDS,
+            )
+            self.assertEqual(blocked["busy"], 1)
+            self.assertGreater(blocked["log"], 0)
+            self.assertGreaterEqual(blocked["checkpointed"], 0)
+            self.assertLess(blocked["checkpointed"], blocked["log"])
+            self.assertGreater(blocked["wal_size"], 0)
+            self.assertLessEqual(
+                blocked["elapsed_ms"], d19.CHECKPOINT_MAX_SECONDS * 1000.0
+            )
+            old_reader.execute("ROLLBACK")
+            old_reader.close()
+            old_reader = None
+            retried = d19._checkpoint_truncate_attempt(handle)
+            self.assertEqual(retried["busy"], 0)
+            self.assertEqual(retried["log"], 0)
+            self.assertEqual(retried["checkpointed"], 0)
+            self.assertEqual(retried["wal_size"], 0)
+            # No residual lock: fresh write transaction succeeds promptly.
+            probe = sqlite3.connect(
+                str(case_path), isolation_level=None, timeout=0.25
+            )
+            try:
+                probe.execute("PRAGMA busy_timeout=250")
+                probe.execute("BEGIN IMMEDIATE")
+                probe.execute("ROLLBACK")
+            finally:
+                probe.close()
+        finally:
+            if old_reader is not None:
+                try:
+                    if old_reader.in_transaction:
+                        old_reader.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                old_reader.close()
+            d19._cleanup_case(handle)
+
+    def test_checkpoint_handle_binding_alias_and_frame_guards(self) -> None:
+        ws, _contexts = self.make_ws()
+        handle = d19._create_wal_case(ws, "chkbind")
+        self.addCleanup(lambda: d19._cleanup_case(handle))
+        case_path = handle["case_path"]
+        wal = Path(str(case_path) + "-wal")
+        old_reader = cd.connect_readonly(case_path, timeout=0.25)
+        try:
+            old_reader.execute("BEGIN")
+            self.assertEqual(
+                old_reader.execute(
+                    "SELECT COUNT(*) FROM items WHERE state='active'"
+                ).fetchone()[0],
+                72,
+            )
+            d19._spawn_crash_child(ws, "chkbind", "after_commit")
+            source_sha = d19._hash_regular(ws.source_path)
+            main_sha = d19._hash_regular(case_path)
+            main_bytes = case_path.read_bytes()
+            wal_sha = d19._hash_regular(wal)
+
+            def assert_data_unchanged() -> None:
+                self.assertEqual(d19._hash_regular(ws.source_path), source_sha)
+                self.assertEqual(d19._hash_regular(case_path), main_sha)
+                self.assertEqual(d19._hash_regular(wal), wal_sha)
+                self.assertEqual(
+                    old_reader.execute(
+                        "SELECT COUNT(*) FROM items WHERE state='active'"
+                    ).fetchone()[0],
+                    72,
+                )
+
+            # Bare path is no longer accepted; shallow copy is not the issued handle.
+            with self.assertRaises(d19.CrashDiagnosticError):
+                d19._checkpoint_truncate_attempt(case_path)
+            shallow = dict(handle)
+            with self.assertRaises(d19.CrashDiagnosticError):
+                d19._checkpoint_truncate_attempt(shallow)
+            assert_data_unchanged()
+            # Each bound field/path/identity/keeper/workspace mismatch rejected
+            # on the real issued handle, then restored for next check.
+            other_ws = lc.Workspace.create()
+            self.addCleanup(lambda: other_ws.cleanup() if os.path.lexists(other_ws.root) else None)
+            other_keeper = sqlite3.connect(str(case_path), isolation_level=None)
+            try:
+                mutations = [
+                    ("case_path", ws.source_path),
+                    ("case_dir", ws.work_root),
+                    ("case_id", "othercase"),
+                    ("dir_identity", (0, 0)),
+                    ("main_identity", (0, 0)),
+                    ("cold", True),
+                    ("keeper", None),
+                    ("keeper", other_keeper),
+                    ("ws", other_ws),
+                    (
+                        "sidecar_identities",
+                        {
+                            "synthetic.sqlite3-wal": (0, 0),
+                            "synthetic.sqlite3-shm": handle["sidecar_identities"][
+                                "synthetic.sqlite3-shm"
+                            ],
+                        },
+                    ),
+                    (
+                        "checkpoint_binding",
+                        {
+                            **handle["checkpoint_binding"],
+                            "main_identity": (0, 0),
+                        },
+                    ),
+                    (
+                        "checkpoint_binding",
+                        {
+                            **handle["checkpoint_binding"],
+                            "token": object(),
+                        },
+                    ),
+                ]
+                for key, value in mutations:
+                    original = handle[key]
+                    handle[key] = value
+                    try:
+                        with self.assertRaises(d19.CrashDiagnosticError):
+                            d19._checkpoint_truncate_attempt(handle)
+                        assert_data_unchanged()
+                    finally:
+                        handle[key] = original
+                    assert_data_unchanged()
+            finally:
+                other_keeper.close()
+            # Symlink alias replacement on WAL is rejected without data changes.
+            wal_backup = ws.work_root / "wal-backup"
+            os.rename(wal, wal_backup)
+            try:
+                os.symlink(str(wal_backup), wal)
+                with self.assertRaises(d19.CrashDiagnosticError):
+                    d19._checkpoint_truncate_attempt(handle)
+                self.assertEqual(d19._hash_regular(wal_backup), wal_sha)
+                self.assertEqual(d19._hash_regular(case_path), main_sha)
+            finally:
+                if os.path.lexists(wal):
+                    os.unlink(wal)
+                os.rename(wal_backup, wal)
+            assert_data_unchanged()
+            # Hardlink alias on main (nlink > 1) rejected.
+            main_link = ws.work_root / "main-hardlink"
+            os.link(case_path, main_link)
+            try:
+                with self.assertRaises(d19.CrashDiagnosticError):
+                    d19._checkpoint_truncate_attempt(handle)
+                self.assertEqual(case_path.read_bytes(), main_bytes)
+                self.assertEqual(d19._hash_regular(wal), wal_sha)
+            finally:
+                os.unlink(main_link)
+            assert_data_unchanged()
+            # Different-inode replacement of main path rejected.
+            main_backup = ws.work_root / "main-backup"
+            os.rename(case_path, main_backup)
+            try:
+                data = main_backup.read_bytes()
+                with open(case_path, "xb") as replacement:
+                    replacement.write(data)
+                    replacement.flush()
+                    os.fsync(replacement.fileno())
+                with self.assertRaises(d19.CrashDiagnosticError):
+                    d19._checkpoint_truncate_attempt(handle)
+                self.assertEqual(d19._hash_regular(main_backup), main_sha)
+                self.assertEqual(d19._hash_regular(wal), wal_sha)
+            finally:
+                if os.path.lexists(case_path):
+                    os.unlink(case_path)
+                os.rename(main_backup, case_path)
+            assert_data_unchanged()
+            # Frame validation: reject invalid frames; success strictly 0/0/0.
+            self.assertEqual(d19._validate_checkpoint_row((0, 0, 0)), (0, 0, 0))
+            self.assertEqual(d19._validate_checkpoint_row((1, 11, 0)), (1, 11, 0))
+            for invalid_row in (
+                (1, 11, -1),
+                (1, 0, 0),
+                (1, -1, 0),
+                (1, 11, 12),
+                (0, 1, 0),
+                (0, 0, 1),
+                (0, -1, 0),
+                (2, 0, 0),
+                (True, 0, 0),
+                (0, 0),
+                (0, 0, 0, 0),
+                ("0", "0", "0"),
+            ):
+                with self.assertRaises(d19.CrashSafetyError):
+                    d19._validate_checkpoint_row(invalid_row)
+            # Handle remains valid after rejections (real blocked attempt works).
+            blocked = d19._checkpoint_truncate_attempt(handle)
+            self.assertEqual(blocked["busy"], 1)
+            self.assertGreaterEqual(blocked["checkpointed"], 0)
+            self.assertLess(blocked["checkpointed"], blocked["log"])
+            old_reader.execute("ROLLBACK")
+            old_reader.close()
+            old_reader = None
+            self.assertTrue(d19._cleanup_case(handle))
+        finally:
+            if old_reader is not None:
+                try:
+                    if old_reader.in_transaction:
+                        old_reader.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                old_reader.close()
+            if os.path.lexists(handle["case_dir"]):
+                d19._cleanup_case(handle)
+
     def test_cli_drill_json_sanitized_and_invalid_args(self) -> None:
         script = HERE / "wal_crash_drill.py"
         result = subprocess.run(

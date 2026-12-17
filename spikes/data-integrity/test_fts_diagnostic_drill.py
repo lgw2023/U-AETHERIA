@@ -740,6 +740,246 @@ class FtsDiagnosticDrillTests(unittest.TestCase):
         os.rmdir(sentinel_dir)
         self.assertEqual(cd.sha256_file(ws5.source_path), ws5_source_sha)
 
+    def test_mixed_unicode_scope_isolation_expected_and_counterexamples(self) -> None:
+        result = d18._scenario_mixed_unicode_scope_isolation()
+        self.assertTrue(result["passed"], result["checks"])
+        checks = result["checks"]
+        for key in (
+            "valid_fixed_corpus_expected_sets",
+            "handwritten_feature_categories_covered",
+            "same_count_wrong_id_detected",
+            "wrong_scope_row_detected",
+            "deleted_residual_detected",
+            "duplicate_result_detected",
+            "query_failure_not_zero_hit",
+            "missing_fts5_not_passed",
+            "source_and_readonly_protected",
+            "report_redacted_validated",
+        ):
+            self.assertTrue(checks[key], key)
+        report = result["diagnostic"]
+        d18.validate_mixed_match_report(report)
+        self.assertEqual(report["health"], "healthy")
+        self.assertIs(report["healthy"], True)
+        self.assertEqual(report["database"]["query_count"], 40)
+        self.assertEqual(report["database"]["observed_query_count"], 40)
+        self.assertEqual(report["database"]["zero_query_count"], 6)
+        self.assertEqual(report["database"]["zero_observed_count"], 6)
+        self.assertEqual(report["database"]["expected_rows_total"], 46)
+        self.assertEqual(report["database"]["observed_rows_total"], 46)
+        # Independent hand-written expectations key cases (not derived from DB).
+        specs = {spec["query_id"]: spec for spec in d18.MIXED_QUERY_SPECS}
+        self.assertEqual(specs["s0_cn_whole"]["expected_ids"], (1,))
+        self.assertEqual(specs["s0_cn_cont_substr"]["expected_ids"], ())
+        self.assertEqual(specs["s0_cn_cont_whole"]["expected_ids"], (4,))
+        self.assertEqual(specs["s0_phrase_adj"]["expected_ids"], (2,))
+        self.assertEqual(specs["s0_phrase_nonadj"]["expected_ids"], (5,))
+        self.assertEqual(specs["s0_prefix_hel"]["expected_ids"], (1, 2))
+        self.assertEqual(specs["s0_dia_cafe"]["expected_ids"], (1,))
+        self.assertEqual(specs["s1_same_token"]["expected_ids"], (1, 2, 3))
+        self.assertEqual(specs["s1_deleted_other_visible"]["expected_ids"], (3,))
+        self.assertEqual(specs["s0_deleted_only"]["expected_ids"], ())
+        serialized = json.dumps(result, ensure_ascii=False, sort_keys=True)
+        for token in (
+            "记忆",
+            "花园",
+            "你好",
+            "北京",
+            "上海",
+            "孤岛词",
+            "hello",
+            "café",
+            "cafe",
+            "naïve",
+            "owner-alpha",
+            "char-alpha",
+            "SELECT ",
+            "/",
+            "\\",
+        ):
+            self.assertNotIn(token, serialized)
+        # Strict validator rejects type/value/redaction/consistency mutations.
+        for mutation in (
+            lambda r: r.update({"healthy": False}),
+            lambda r: r.update({"health": "inconsistent"}),
+            lambda r: r["checks"].update({"scope_isolation": 1}),
+            lambda r: r["database"].update({"query_mismatch_count": -1}),
+            lambda r: r["database"].update({"fts5_available": False}),
+            lambda r: r["database"].update({"source_unchanged": False}),
+            lambda r: r["redaction"].update({"raw_content_exported": True}),
+            lambda r: r.update({"format": "bad/format"}),
+        ):
+            mutated = copy.deepcopy(report)
+            mutation(mutated)
+            with self.assertRaises(d18.FtsValidationError):
+                d18.validate_mixed_match_report(mutated)
+
+    def test_mixed_query_failure_missing_fts5_and_readonly_guards(self) -> None:
+        ws = lc.Workspace.create()
+        self.addCleanup(lambda: ws.cleanup() if os.path.lexists(ws.root) else None)
+        self.addCleanup(cd.prune_runtime_root, lc.RUNTIME_DIR)
+        mt.create_synthetic_source(
+            ws, item_count_per_scope=5, deleted_every=0, with_fts=True
+        )
+        source_sha = cd.sha256_file(ws.source_path)
+        valid = d18._create_mixed_case(ws, "mixed-valid")
+        valid_sha = cd.sha256_file(valid)
+        healthy = d18.diagnose_mixed_unicode_scope_matches(ws, valid)
+        d18.validate_mixed_match_report(healthy)
+        self.assertEqual(healthy["health"], "healthy")
+        # Shadow corruption errors all MATCH calls, never treated as zero hits.
+        failed = d18._create_mixed_case(ws, "mixed-fail")
+        conn = sqlite3.connect(str(failed), isolation_level=None)
+        try:
+            conn.execute(
+                "UPDATE items_fts_data SET block=CAST(x'deadbeef' AS BLOB) "
+                "WHERE id=(SELECT max(id) FROM items_fts_data)"
+            )
+        finally:
+            conn.close()
+        report = d18.diagnose_mixed_unicode_scope_matches(ws, failed)
+        d18.validate_mixed_match_report(report)
+        self.assertEqual(report["health"], "inconsistent")
+        self.assertIs(report["healthy"], False)
+        self.assertEqual(report["database"]["query_error_count"], 40)
+        self.assertEqual(report["database"]["observed_query_count"], 0)
+        self.assertEqual(report["database"]["zero_observed_count"], 0)
+        self.assertEqual(report["database"]["zero_leak_count"], 0)
+        self.assertIs(report["checks"]["zero_recall"], False)
+        self.assertIs(report["checks"]["all_queries_executed"], False)
+        self.assertIs(report["checks"]["result_multiset_match"], False)
+        text = json.dumps(report, ensure_ascii=False, sort_keys=True)
+        for token in ("deadbeef", "secret", "sqlite", "/", "SELECT "):
+            self.assertNotIn(token, text)
+        # Missing FTS5 capability must be explicit unsupported, never passed.
+        original = d18._fts5_available
+        try:
+            d18._fts5_available = lambda: False
+            unsupported = d18.diagnose_mixed_unicode_scope_matches(ws, valid)
+        finally:
+            d18._fts5_available = original
+        d18.validate_mixed_match_report(unsupported)
+        self.assertEqual(unsupported["health"], "unsupported")
+        self.assertIs(unsupported["healthy"], False)
+        self.assertIs(unsupported["checks"]["fts5_capability"], False)
+        self.assertEqual(unsupported["database"]["fts5_available"], False)
+        self.assertIsNone(unsupported["database"]["query_count"])
+        # Unsafe/outside path is rejected sanitized.
+        outside = ws.root.parent / "outside-mixed.sqlite3"
+        rejected = d18.diagnose_mixed_unicode_scope_matches(ws, outside)
+        d18.validate_mixed_match_report(rejected)
+        self.assertEqual(rejected["health"], "rejected")
+        self.assertIs(rejected["healthy"], False)
+        self.assertNotIn(str(ws.root), json.dumps(rejected, sort_keys=True))
+        self.assertEqual(cd.sha256_file(ws.source_path), source_sha)
+        self.assertEqual(cd.sha256_file(valid), valid_sha)
+
+    def test_mixed_report_validator_rejects_shrunk_specs_fake_zero_and_flipped_state(self) -> None:
+        self.assertEqual(d18.MIXED_EXPECTED_QUERY_COUNT, 40)
+        self.assertEqual(d18.MIXED_EXPECTED_ZERO_QUERY_COUNT, 6)
+        self.assertEqual(d18.MIXED_EXPECTED_ROWS_TOTAL, 46)
+        self.assertEqual(len(d18.MIXED_QUERY_SPECS), 40)
+        self.assertEqual(
+            sum(1 for s in d18.MIXED_QUERY_SPECS if not s["expected_ids"]), 6
+        )
+        self.assertEqual(
+            sum(len(s["expected_ids"]) for s in d18.MIXED_QUERY_SPECS), 46
+        )
+        healthy = d18._scenario_mixed_unicode_scope_isolation()["diagnostic"]
+        d18.validate_mixed_match_report(healthy)
+        # All checks true and counts clean must not be re-labeled inconsistent.
+        flipped = copy.deepcopy(healthy)
+        flipped["health"] = "inconsistent"
+        flipped["healthy"] = False
+        with self.assertRaises(d18.FtsValidationError):
+            d18.validate_mixed_match_report(flipped)
+        # Shrunk 1/1 query totals (even with self-consistent checks) rejected.
+        shrunk = copy.deepcopy(healthy)
+        shrunk["database"].update(
+            {
+                "query_count": 1,
+                "observed_query_count": 1,
+                "query_error_count": 0,
+                "query_mismatch_count": 0,
+                "same_count_mismatch_count": 0,
+                "duplicate_result_count": 0,
+                "scope_filter_violation_count": 0,
+                "zero_query_count": 0,
+                "zero_observed_count": 0,
+                "zero_leak_count": 0,
+                "expected_rows_total": 0,
+                "observed_rows_total": 0,
+            }
+        )
+        with self.assertRaises(d18.FtsValidationError):
+            d18.validate_mixed_match_report(shrunk)
+        # Fake zero-hit counts / zero-leakage claims rejected.
+        fake_zero = copy.deepcopy(healthy)
+        fake_zero["database"].update(
+            {
+                "zero_query_count": 1,
+                "zero_observed_count": 1,
+                "zero_leak_count": 0,
+            }
+        )
+        with self.assertRaises(d18.FtsValidationError):
+            d18.validate_mixed_match_report(fake_zero)
+        fake_zero_unobserved = copy.deepcopy(healthy)
+        fake_zero_unobserved["health"] = "inconsistent"
+        fake_zero_unobserved["healthy"] = False
+        fake_zero_unobserved["database"].update(
+            {
+                "zero_observed_count": 0,
+                "zero_leak_count": 0,
+            }
+        )
+        fake_zero_unobserved["checks"]["zero_recall"] = False
+        with self.assertRaises(d18.FtsValidationError):
+            d18.validate_mixed_match_report(fake_zero_unobserved)
+        fake_rows = copy.deepcopy(healthy)
+        fake_rows["database"].update(
+            {"expected_rows_total": 45, "observed_rows_total": 45}
+        )
+        with self.assertRaises(d18.FtsValidationError):
+            d18.validate_mixed_match_report(fake_rows)
+        # Inconsistent reports must remain validatable when counts/checks align.
+        inconsistent = copy.deepcopy(healthy)
+        inconsistent["health"] = "inconsistent"
+        inconsistent["healthy"] = False
+        inconsistent["checks"]["result_multiset_match"] = False
+        inconsistent["database"].update(
+            {
+                "query_mismatch_count": 1,
+                "same_count_mismatch_count": 1,
+                "observed_rows_total": 46,
+            }
+        )
+        d18.validate_mixed_match_report(inconsistent)
+        # Query failure report with all queries errored stays validatable.
+        ws = lc.Workspace.create()
+        self.addCleanup(lambda: ws.cleanup() if os.path.lexists(ws.root) else None)
+        self.addCleanup(cd.prune_runtime_root, lc.RUNTIME_DIR)
+        mt.create_synthetic_source(
+            ws, item_count_per_scope=5, deleted_every=0, with_fts=True
+        )
+        failed_case = d18._create_mixed_case(ws, "mixed-valfail")
+        conn = sqlite3.connect(str(failed_case), isolation_level=None)
+        try:
+            conn.execute(
+                "UPDATE items_fts_data SET block=CAST(x'deadbeef' AS BLOB) "
+                "WHERE id=(SELECT max(id) FROM items_fts_data)"
+            )
+        finally:
+            conn.close()
+        failed = d18.diagnose_mixed_unicode_scope_matches(ws, failed_case)
+        d18.validate_mixed_match_report(failed)
+        self.assertEqual(failed["health"], "inconsistent")
+        self.assertEqual(failed["database"]["query_count"], 40)
+        self.assertEqual(failed["database"]["zero_query_count"], 6)
+        self.assertEqual(failed["database"]["expected_rows_total"], 46)
+        self.assertEqual(failed["database"]["query_error_count"], 40)
+        self.assertEqual(failed["database"]["observed_query_count"], 0)
+
     def test_cli_drill_json_cleanup_redaction_and_invalid_args(self) -> None:
         script = HERE / "fts_diagnostic_drill.py"
         result = subprocess.run(

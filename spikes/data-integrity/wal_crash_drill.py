@@ -61,6 +61,8 @@ CHILD_ALLOWED_ENV = {
 CHILD_EXIT_CODE = 73
 CHILD_ERROR_EXIT_CODE = 64
 CHILD_TIMEOUT_SECONDS = 5.0
+CHECKPOINT_BUSY_TIMEOUT_SECONDS = 0.25
+CHECKPOINT_MAX_SECONDS = 2.0
 MARKER_NAME = "crash-marker.txt"
 MARKER_MAX_BYTES = 256
 CASES_DIR_NAME = "cases"
@@ -69,6 +71,7 @@ SNAPSHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 REDACTION_POLICY = "metadata_only_no_raw_content_no_ids_no_paths_no_sql_no_errors"
+_CHECKPOINT_HANDLE_REGISTRY: dict[object, dict[str, Any]] = {}
 
 SCRATCH_ITEMS = 12
 SCOPE_COUNT = len(mt.SCOPES)
@@ -102,6 +105,7 @@ SCENARIO_NAMES = (
     "retry_reopen_idempotence",
     "non_atomic_split_and_safety",
     "cold_reopen_and_write_replay_boundary",
+    "reader_blocks_checkpoint_recovery",
 )
 
 CASE_CHECK_KEYS = (
@@ -416,6 +420,15 @@ def _create_wal_case(ws: lc.Workspace, case_id: str) -> dict[str, Any]:
                 side_st.st_dev,
                 side_st.st_ino,
             )
+        checkpoint_binding = {
+            "keeper": keeper,
+            "ws": ws,
+            "case_path": case_path,
+            "dir_identity": base["dir_identity"],
+            "main_identity": base["main_identity"],
+            "sidecar_identities": dict(sidecar_identities),
+            "token": object(),
+        }
         base.update(
             {
                 "keeper": keeper,
@@ -423,8 +436,10 @@ def _create_wal_case(ws: lc.Workspace, case_id: str) -> dict[str, Any]:
                 "wal_sha": _hash_regular(Path(str(case_path) + "-wal")),
                 "sidecar_identities": sidecar_identities,
                 "cold": False,
+                "checkpoint_binding": checkpoint_binding,
             }
         )
+        _CHECKPOINT_HANDLE_REGISTRY[checkpoint_binding["token"]] = base
         return base
     except BaseException:
         if keeper is not None:
@@ -598,6 +613,11 @@ def _cleanup_case_dir(
 
 
 def _cleanup_case(handle: dict[str, Any]) -> bool:
+    binding = handle.get("checkpoint_binding")
+    if isinstance(binding, dict):
+        token = binding.get("token")
+        if _CHECKPOINT_HANDLE_REGISTRY.get(token) is handle:
+            del _CHECKPOINT_HANDLE_REGISTRY[token]
     keeper = handle.get("keeper")
     if keeper is not None:
         try:
@@ -2024,6 +2044,382 @@ def _scenario_split_and_safety() -> dict[str, Any]:
         cd.prune_runtime_root(lc.RUNTIME_DIR)
 
 
+CHECKPOINT_HANDLE_KEYS = frozenset(
+    {
+        "ws",
+        "case_id",
+        "case_dir",
+        "dir_identity",
+        "case_path",
+        "main_identity",
+        "sidecar_identities",
+        "keeper",
+        "cold",
+        "main_sha",
+        "wal_sha",
+        "checkpoint_binding",
+    }
+)
+CHECKPOINT_BINDING_KEYS = frozenset(
+    {
+        "keeper",
+        "ws",
+        "case_path",
+        "dir_identity",
+        "main_identity",
+        "sidecar_identities",
+        "token",
+    }
+)
+CHECKPOINT_SIDECAR_NAMES = frozenset(
+    {"synthetic.sqlite3-wal", "synthetic.sqlite3-shm"}
+)
+
+
+def _is_identity_pair(value: Any) -> bool:
+    return (
+        type(value) is tuple
+        and len(value) == 2
+        and all(type(part) is int and part >= 0 for part in value)
+    )
+
+
+def _guard_checkpoint_dir_chain(path: Path) -> None:
+    """工作区及其全部父级目录必须是真实无链接目录。"""
+    try:
+        current = Path(os.path.abspath(path))
+    except (TypeError, ValueError):
+        raise CrashSafetyError("checkpoint directory unsafe") from None
+    while True:
+        try:
+            st = os.lstat(current)
+        except OSError:
+            raise CrashSafetyError("checkpoint directory unavailable") from None
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            raise CrashSafetyError("checkpoint directory symlink unsafe")
+        if Path(os.path.realpath(current)) != current:
+            raise CrashSafetyError("checkpoint directory chain symlink unsafe")
+        if current.parent == current:
+            break
+        current = current.parent
+
+
+def _guard_checkpoint_handle(
+    handle: Any,
+) -> tuple[dict[str, Any], Path, Path, sqlite3.Connection]:
+    """只接受本轮 _create_wal_case 绑定且未被替换的 handle。"""
+    if type(handle) is not dict:
+        raise CrashValidationError("checkpoint requires bound case handle")
+    if set(handle) != CHECKPOINT_HANDLE_KEYS:
+        raise CrashSafetyError("checkpoint handle fields invalid")
+    ws = handle["ws"]
+    if not isinstance(ws, lc.Workspace):
+        raise CrashSafetyError("checkpoint workspace invalid")
+    if handle["cold"] is not False:
+        raise CrashSafetyError("checkpoint handle not warm case")
+    case_id = handle["case_id"]
+    if type(case_id) is not str or not CASE_ID_RE.fullmatch(case_id):
+        raise CrashSafetyError("checkpoint case id invalid")
+    root = ws.root
+    if not isinstance(root, Path) or not root.is_absolute():
+        raise CrashSafetyError("checkpoint workspace path invalid")
+    _guard_checkpoint_dir_chain(root)
+    try:
+        opened = lc.Workspace.open(root)
+    except Exception:
+        raise CrashSafetyError("checkpoint workspace invalid") from None
+    if (
+        opened.root != root
+        or opened.workspace_id != ws.workspace_id
+        or opened.nonce != ws.nonce
+        or root.name == ""
+        or not root.name.startswith(lc.WORKSPACE_PREFIX)
+    ):
+        raise CrashSafetyError("checkpoint workspace identity mismatch")
+    work_root = ws.work_root
+    cases_dir = work_root / CASES_DIR_NAME
+    expected_case_dir = cases_dir / f"case-{case_id}"
+    expected_case_path = expected_case_dir / "synthetic.sqlite3"
+    if (
+        handle["case_dir"] != expected_case_dir
+        or handle["case_path"] != expected_case_path
+        or handle["case_path"] == ws.source_path
+        or expected_case_dir.parent != cases_dir
+        or cases_dir.parent != work_root
+    ):
+        raise CrashSafetyError("checkpoint case path mismatch")
+    dir_identity = handle["dir_identity"]
+    main_identity = handle["main_identity"]
+    if not _is_identity_pair(dir_identity) or not _is_identity_pair(main_identity):
+        raise CrashSafetyError("checkpoint identity invalid")
+    sidecar_identities = handle["sidecar_identities"]
+    if (
+        type(sidecar_identities) is not dict
+        or set(sidecar_identities) != CHECKPOINT_SIDECAR_NAMES
+        or not all(_is_identity_pair(v) for v in sidecar_identities.values())
+    ):
+        raise CrashSafetyError("checkpoint sidecar identities invalid")
+    for label, directory in (
+        ("work", work_root),
+        ("cases", cases_dir),
+        ("case", expected_case_dir),
+    ):
+        _guard_checkpoint_dir_chain(directory)
+        try:
+            dst = os.lstat(directory)
+        except OSError:
+            raise CrashSafetyError(f"checkpoint {label} directory unavailable") from None
+        if stat.S_ISLNK(dst.st_mode) or not stat.S_ISDIR(dst.st_mode):
+            raise CrashSafetyError(f"checkpoint {label} directory unsafe")
+        if Path(os.path.realpath(directory)) != directory:
+            raise CrashSafetyError(f"checkpoint {label} directory symlink")
+        if label == "case" and (dst.st_dev, dst.st_ino) != dir_identity:
+            raise CrashSafetyError("checkpoint case directory identity mismatch")
+    case_path = expected_case_path
+    try:
+        main_st = os.lstat(case_path)
+    except OSError:
+        raise CrashSafetyError("checkpoint case unavailable") from None
+    if (
+        stat.S_ISLNK(main_st.st_mode)
+        or not stat.S_ISREG(main_st.st_mode)
+        or main_st.st_nlink != 1
+        or (main_st.st_dev, main_st.st_ino) != main_identity
+        or Path(os.path.realpath(case_path)) != case_path
+    ):
+        raise CrashSafetyError("checkpoint case identity or alias unsafe")
+    if os.path.lexists(Path(str(case_path) + "-journal")):
+        raise CrashSafetyError("checkpoint case journal unsafe")
+    wal = Path(str(case_path) + "-wal")
+    shm = Path(str(case_path) + "-shm")
+    for sidecar, expected_name in ((wal, "synthetic.sqlite3-wal"), (shm, "synthetic.sqlite3-shm")):
+        try:
+            side_st = os.lstat(sidecar)
+        except OSError:
+            raise CrashSafetyError("checkpoint WAL sidecar unavailable") from None
+        if (
+            stat.S_ISLNK(side_st.st_mode)
+            or not stat.S_ISREG(side_st.st_mode)
+            or side_st.st_nlink != 1
+            or (side_st.st_dev, side_st.st_ino)
+            != sidecar_identities[expected_name]
+            or Path(os.path.realpath(sidecar)) != sidecar
+        ):
+            raise CrashSafetyError("checkpoint WAL sidecar identity or alias unsafe")
+    binding = handle["checkpoint_binding"]
+    if (
+        type(binding) is not dict
+        or set(binding) != CHECKPOINT_BINDING_KEYS
+        or binding.get("ws") is not ws
+        or binding.get("case_path") != case_path
+        or binding.get("dir_identity") != dir_identity
+        or binding.get("main_identity") != main_identity
+        or binding.get("sidecar_identities") != sidecar_identities
+        or type(binding.get("token")) is not object
+        or _CHECKPOINT_HANDLE_REGISTRY.get(binding.get("token")) is not handle
+    ):
+        raise CrashSafetyError("checkpoint binding mismatch")
+    keeper = handle["keeper"]
+    if not isinstance(keeper, sqlite3.Connection):
+        raise CrashSafetyError("checkpoint keeper invalid")
+    if binding.get("keeper") is not keeper:
+        raise CrashSafetyError("checkpoint keeper replaced")
+    try:
+        if keeper.in_transaction:
+            raise CrashSafetyError("checkpoint keeper in transaction")
+        database_rows = keeper.execute("PRAGMA database_list").fetchall()
+        main_files = [
+            row[2]
+            for row in database_rows
+            if type(row) is tuple
+            and len(row) == 3
+            and row[1] == "main"
+        ]
+        if (
+            len(main_files) != 1
+            or type(main_files[0]) is not str
+            or not main_files[0]
+            or Path(os.path.abspath(main_files[0])) != case_path
+        ):
+            raise CrashSafetyError("checkpoint keeper not bound to case")
+        mode = keeper.execute("PRAGMA journal_mode").fetchone()
+        if (
+            type(mode) is not tuple
+            or len(mode) != 1
+            or str(mode[0]).lower() != "wal"
+        ):
+            raise CrashSafetyError("checkpoint keeper not WAL mode")
+        meta_rows = keeper.execute(
+            "SELECT key,value FROM maint_meta ORDER BY key"
+        ).fetchall()
+        meta = {str(row[0]): row[1] for row in meta_rows}
+        if (
+            len(meta_rows) != 3
+            or set(meta) != {"format", "workspace_id", "nonce"}
+            or meta.get("format") != mt.MODEL_FORMAT
+            or meta.get("workspace_id") != ws.workspace_id
+            or meta.get("nonce") != ws.nonce
+        ):
+            raise CrashSafetyError("checkpoint keeper authority mismatch")
+    except CrashSafetyError:
+        raise
+    except (sqlite3.Error, TypeError, ValueError, OSError):
+        raise CrashSafetyError("checkpoint keeper invalid") from None
+    try:
+        with open(case_path, "rb") as file_handle:
+            header = file_handle.read(100)
+    except OSError:
+        raise CrashSafetyError("checkpoint case header unavailable") from None
+    if (
+        len(header) < 100
+        or header[: len(h.SQLITE_MAGIC)] != h.SQLITE_MAGIC
+        or header[18] != 2
+        or header[19] != 2
+    ):
+        raise CrashSafetyError("checkpoint case not WAL database")
+    return handle, wal, shm, keeper
+
+
+def _validate_checkpoint_row(row: Any) -> tuple[int, int, int]:
+    """拒绝畸形帧；成功 TRUNCATE 必须严格返回 0/0/0。"""
+    if (
+        type(row) is not tuple
+        or len(row) != 3
+        or not all(type(value) is int for value in row)
+    ):
+        raise CrashSafetyError("checkpoint result malformed")
+    busy, log_frames, checkpointed = row
+    if busy == 0:
+        if log_frames != 0 or checkpointed != 0:
+            raise CrashSafetyError("checkpoint success frames invalid")
+    elif busy == 1:
+        if log_frames <= 0 or checkpointed < 0 or checkpointed > log_frames:
+            raise CrashSafetyError("checkpoint busy frames invalid")
+    else:
+        raise CrashSafetyError("checkpoint result invalid")
+    return busy, log_frames, checkpointed
+
+
+def _checkpoint_truncate_attempt(
+    handle: dict[str, Any],
+    *,
+    timeout: float = CHECKPOINT_BUSY_TIMEOUT_SECONDS,
+    max_seconds: float = CHECKPOINT_MAX_SECONDS,
+    fault_hook: Any | None = None,
+) -> dict[str, Any]:
+    """在已绑定 keeper 上真实执行 TRUNCATE checkpoint。
+
+    timeout 控制 SQLite busy_timeout（等锁上限）；max_seconds 只是 SQLite 调用
+    返回后的耗时验收阈值，不会中断同步执行的 SQLite 调用。
+    """
+    if (
+        not isinstance(timeout, (int, float))
+        or isinstance(timeout, bool)
+        or not math.isfinite(float(timeout))
+        or timeout <= 0
+        or timeout > CHECKPOINT_MAX_SECONDS
+    ):
+        raise CrashValidationError("invalid checkpoint timeout")
+    if (
+        not isinstance(max_seconds, (int, float))
+        or isinstance(max_seconds, bool)
+        or not math.isfinite(float(max_seconds))
+        or max_seconds <= 0
+        or max_seconds > CHECKPOINT_MAX_SECONDS * 2
+        or timeout > max_seconds
+    ):
+        raise CrashValidationError("invalid checkpoint max time")
+    if type(handle) is not dict:
+        raise CrashValidationError("checkpoint requires bound case handle")
+    _guard_checkpoint_handle(handle)
+    keeper = handle["keeper"]
+    if fault_hook is not None:
+        fault_hook("before_checkpoint")
+    # fault_hook 返回后、执行 checkpoint 前再次完整复核 handle/身份/keeper。
+    _, wal, shm, keeper_after = _guard_checkpoint_handle(handle)
+    if keeper_after is not keeper or handle.get("keeper") is not keeper:
+        raise CrashSafetyError("checkpoint keeper changed after hook")
+    try:
+        if keeper_after.in_transaction:
+            raise CrashSafetyError("checkpoint keeper in transaction")
+        wal_size_before = int(os.lstat(wal).st_size)
+        shm_st = os.lstat(shm)
+        if (
+            stat.S_ISLNK(shm_st.st_mode)
+            or not stat.S_ISREG(shm_st.st_mode)
+            or shm_st.st_nlink != 1
+        ):
+            raise CrashSafetyError("checkpoint SHM unsafe")
+        main_sha_before = _hash_regular(handle["case_path"])
+    except CrashSafetyError:
+        raise
+    except (OSError, ValueError, TypeError):
+        raise CrashSafetyError("checkpoint WAL state unavailable") from None
+    try:
+        keeper_after.execute(
+            f"PRAGMA busy_timeout={max(1, int(round(float(timeout) * 1000)))}"
+        )
+    except sqlite3.Error:
+        raise CrashSafetyError("checkpoint connection failed") from None
+    started = time.monotonic()
+    try:
+        row = keeper_after.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    except sqlite3.Error:
+        raise CrashSafetyError("checkpoint execution failed") from None
+    except OSError:
+        raise CrashSafetyError("checkpoint I/O failed") from None
+    elapsed = time.monotonic() - started
+    if elapsed > float(max_seconds):
+        raise CrashSafetyError("checkpoint elapsed exceeded acceptance threshold")
+    busy, log_frames, checkpointed = _validate_checkpoint_row(row)
+    if fault_hook is not None:
+        fault_hook("after_checkpoint")
+    wal_exists = os.path.lexists(wal)
+    wal_size_after = 0
+    if wal_exists:
+        try:
+            wal_st = os.lstat(wal)
+        except OSError:
+            raise CrashSafetyError("checkpoint WAL unavailable") from None
+        if (
+            stat.S_ISLNK(wal_st.st_mode)
+            or not stat.S_ISREG(wal_st.st_mode)
+            or wal_st.st_nlink != 1
+        ):
+            raise CrashSafetyError("checkpoint WAL alias unsafe")
+        wal_size_after = int(wal_st.st_size)
+    if busy == 0:
+        if wal_exists and wal_size_after != 0:
+            raise CrashSafetyError("checkpoint success WAL not truncated")
+    else:
+        if not wal_exists or wal_size_after <= 0:
+            raise CrashSafetyError("checkpoint busy WAL state invalid")
+    try:
+        main_st_after = os.lstat(handle["case_path"])
+    except OSError:
+        raise CrashSafetyError("checkpoint case unavailable") from None
+    if (
+        stat.S_ISLNK(main_st_after.st_mode)
+        or not stat.S_ISREG(main_st_after.st_mode)
+        or main_st_after.st_nlink != 1
+        or (main_st_after.st_dev, main_st_after.st_ino)
+        != handle["main_identity"]
+    ):
+        raise CrashSafetyError("checkpoint case identity changed")
+    main_sha_after = _hash_regular(handle["case_path"])
+    return {
+        "busy": busy,
+        "log": log_frames,
+        "checkpointed": checkpointed,
+        "elapsed_ms": round(elapsed * 1000.0, 3),
+        "wal_present": bool(wal_exists),
+        "wal_size_before": wal_size_before,
+        "wal_size": wal_size_after,
+        "main_unchanged": main_sha_after == main_sha_before,
+        "main_sha": main_sha_after,
+    }
+
+
 def _scenario_cold_reopen() -> dict[str, Any]:
     ws, contexts = create_crash_workspace()
     handles: list[dict[str, Any]] = []
@@ -2295,6 +2691,365 @@ def _scenario_cold_reopen() -> dict[str, Any]:
         cd.prune_runtime_root(lc.RUNTIME_DIR)
 
 
+def _scenario_reader_blocks_checkpoint_recovery() -> dict[str, Any]:
+    ws, contexts = create_crash_workspace()
+    handle: dict[str, Any] | None = None
+    old_reader: sqlite3.Connection | None = None
+    new_reader: sqlite3.Connection | None = None
+    reopened: sqlite3.Connection | None = None
+    lock_conn: sqlite3.Connection | None = None
+    try:
+        source_sha = _hash_regular(ws.source_path)
+        baseline_hashes = _baseline_hashes(contexts)
+        sentinel, sentinel_sha = _write_existing_sentinel(ws)
+        handle = _create_wal_case(ws, "walblock")
+        case_path: Path = handle["case_path"]
+        scope0 = mt.SCOPES[0]
+        scope1 = mt.SCOPES[1]
+        # Fix an old reader snapshot of generation A before B is committed.
+        old_reader = cd.connect_readonly(
+            case_path, timeout=d16.SQLITE_TIMEOUT_SECONDS
+        )
+        old_reader.execute("BEGIN")
+        old_pre_active = old_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        old_pre_deleted = old_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='deleted'"
+        ).fetchone()[0]
+        old_pre_deletions = old_reader.execute(
+            "SELECT COUNT(*) FROM deletions"
+        ).fetchone()[0]
+        old_pre_fts = old_reader.execute(
+            "SELECT COUNT(*) FROM items_fts"
+        ).fetchone()[0]
+        old_pre_item7 = old_reader.execute(
+            "SELECT state FROM items WHERE owner_id=? AND character_id=? AND item_id=7",
+            (scope0[0], scope0[1]),
+        ).fetchone()
+        old_pre_item1 = old_reader.execute(
+            "SELECT version, search_text FROM items WHERE owner_id=? AND character_id=? AND item_id=1",
+            (scope0[0], scope0[1]),
+        ).fetchone()
+        old_pre_deleted_match = old_reader.execute(
+            "SELECT COUNT(*) FROM items_fts WHERE owner_id=? AND character_id=? "
+            "AND items_fts MATCH ?",
+            (scope0[0], scope0[1], "scope0 AND activeitem7"),
+        ).fetchone()[0]
+        old_pre_revised_match = old_reader.execute(
+            "SELECT COUNT(*) FROM items_fts WHERE owner_id=? AND character_id=? "
+            "AND items_fts MATCH ?",
+            (scope0[0], scope0[1], "revisedtoken"),
+        ).fetchone()[0]
+        old_pre_ok = bool(
+            old_pre_active == 72
+            and old_pre_deleted == 0
+            and old_pre_deletions == 0
+            and old_pre_fts == 72
+            and old_pre_item7 == ("active",)
+            and old_pre_item1 is not None
+            and old_pre_item1[0] == 1
+            and old_pre_deleted_match == 1
+            and old_pre_revised_match == 0
+        )
+        # Existing child after_commit writes/commits B and os._exit; keeper and
+        # old reader stay alive, so WAL contains committed B frames.
+        _spawn_crash_child(ws, "walblock", "after_commit")
+        marker_ok, marker_stage, commit_returned = _read_marker(
+            handle, "after_commit"
+        )
+        old_post_active = old_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        old_post_deleted = old_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='deleted'"
+        ).fetchone()[0]
+        old_post_deletions = old_reader.execute(
+            "SELECT COUNT(*) FROM deletions"
+        ).fetchone()[0]
+        old_post_item7 = old_reader.execute(
+            "SELECT state FROM items WHERE owner_id=? AND character_id=? AND item_id=7",
+            (scope0[0], scope0[1]),
+        ).fetchone()
+        old_post_deleted_match = old_reader.execute(
+            "SELECT COUNT(*) FROM items_fts WHERE owner_id=? AND character_id=? "
+            "AND items_fts MATCH ?",
+            (scope0[0], scope0[1], "scope0 AND activeitem7"),
+        ).fetchone()[0]
+        old_reader_still_a = bool(
+            old_post_active == 72
+            and old_post_deleted == 0
+            and old_post_deletions == 0
+            and old_post_item7 == ("active",)
+            and old_post_deleted_match == 1
+        )
+        new_reader = cd.connect_readonly(
+            case_path, timeout=d16.SQLITE_TIMEOUT_SECONDS
+        )
+        new_active = new_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        new_deleted = new_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='deleted'"
+        ).fetchone()[0]
+        new_deletions = new_reader.execute(
+            "SELECT COUNT(*) FROM deletions"
+        ).fetchone()[0]
+        new_fts = new_reader.execute(
+            "SELECT COUNT(*) FROM items_fts"
+        ).fetchone()[0]
+        new_item7 = new_reader.execute(
+            "SELECT state FROM items WHERE owner_id=? AND character_id=? AND item_id=7",
+            (scope0[0], scope0[1]),
+        ).fetchone()
+        new_item1 = new_reader.execute(
+            "SELECT version, search_text FROM items WHERE owner_id=? AND character_id=? AND item_id=1",
+            (scope0[0], scope0[1]),
+        ).fetchone()
+        new_deleted_match = new_reader.execute(
+            "SELECT COUNT(*) FROM items_fts WHERE owner_id=? AND character_id=? "
+            "AND items_fts MATCH ?",
+            (scope0[0], scope0[1], "scope0 AND activeitem7"),
+        ).fetchone()[0]
+        new_revised_match = new_reader.execute(
+            "SELECT COUNT(*) FROM items_fts WHERE owner_id=? AND character_id=? "
+            "AND items_fts MATCH ?",
+            (scope0[0], scope0[1], "revisedtoken"),
+        ).fetchone()[0]
+        old_a_and_new_b = bool(
+            old_pre_ok
+            and marker_ok
+            and marker_stage == "after_commit"
+            and commit_returned is True
+            and old_reader_still_a
+            and new_active == 66
+            and new_deleted == 6
+            and new_deletions == 6
+            and new_fts == 66
+            and new_item7 == ("deleted",)
+            and new_item1 is not None
+            and new_item1[0] == 2
+            and new_deleted_match == 0
+            and new_revised_match == 1
+        )
+        # Controlled interruption during checkpoint attempt must close its
+        # connection, leave old/new readers and WAL intact, and be retryable.
+        def interrupt_checkpoint(stage: str) -> None:
+            if stage == "before_checkpoint":
+                raise KeyboardInterrupt()
+
+        interruption_ok = False
+        try:
+            _checkpoint_truncate_attempt(
+                handle, fault_hook=interrupt_checkpoint
+            )
+        except KeyboardInterrupt:
+            interruption_ok = True
+        old_after_interrupt = old_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        new_after_interrupt = new_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        try:
+            wal_size_interrupted = int(os.lstat(Path(str(case_path) + "-wal")).st_size)
+        except OSError:
+            wal_size_interrupted = 0
+        interrupted_cleanup = bool(
+            interruption_ok
+            and old_after_interrupt == 72
+            and new_after_interrupt == 66
+            and wal_size_interrupted > 0
+        )
+        # Real bounded TRUNCATE checkpoint attempt while old reader still open.
+        blocked = _checkpoint_truncate_attempt(
+            handle,
+            timeout=CHECKPOINT_BUSY_TIMEOUT_SECONDS,
+            max_seconds=CHECKPOINT_MAX_SECONDS,
+        )
+        old_after_blocked = old_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        new_after_blocked = new_reader.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        blocked_ok = bool(
+            blocked["busy"] == 1
+            and blocked["log"] > 0
+            and 0 <= blocked["checkpointed"] < blocked["log"]
+            and blocked["wal_present"] is True
+            and blocked["wal_size_before"] > 0
+            and blocked["wal_size"] == blocked["wal_size_before"]
+            and blocked["main_unchanged"] is True
+            and blocked["elapsed_ms"]
+            <= CHECKPOINT_MAX_SECONDS * 1000.0
+            and old_after_blocked == 72
+            and new_after_blocked == 66
+        )
+        # Release old reader, retry TRUNCATE; WAL must actually truncate.
+        old_reader.execute("ROLLBACK")
+        old_reader.close()
+        old_reader = None
+        retried = _checkpoint_truncate_attempt(
+            handle,
+            timeout=CHECKPOINT_BUSY_TIMEOUT_SECONDS,
+            max_seconds=CHECKPOINT_MAX_SECONDS,
+        )
+        retry_ok = bool(
+            retried["busy"] == 0
+            and retried["log"] == 0
+            and retried["checkpointed"] == 0
+            and retried["elapsed_ms"] <= CHECKPOINT_MAX_SECONDS * 1000.0
+            and (
+                retried["wal_present"] is False
+                or retried["wal_size"] == 0
+            )
+        )
+        # D16 snapshot + D17/D18 independent B healthy/A inconsistent + MATCH.
+        snap_b, b17, b18, opp17, opp18 = _capture_and_validate(
+            ws, case_path, contexts, GENERATION_B, "walblock-b"
+        )
+        duplicate_tombstones = _count_duplicate_tombstones(snap_b.path)
+        validation_ok = bool(
+            snap_b.report["health"] == "healthy"
+            and b17["health"] == "healthy"
+            and b18["health"] == "healthy"
+            and opp17["health"] == "inconsistent"
+            and opp18["health"] == "inconsistent"
+            and b18["database"]["query_error_count"] == 0
+            and b18["database"]["query_mismatch_count"] == 0
+            and b18["database"]["deleted_recall_leak_count"] == 0
+            and b18["database"]["observed_query_count"]
+            == b18["database"]["expected_query_count"]
+            and b18["database"]["observed_index_rows"] == 66
+            and duplicate_tombstones == 0
+        )
+        # Close all connections (including keeper), then reopen and verify B,
+        # real MATCH/deletion results and absence of residual locks.
+        new_reader.close()
+        new_reader = None
+        keeper = handle.get("keeper")
+        if keeper is not None:
+            keeper.close()
+            handle["keeper"] = None
+        reopened = cd.connect_readonly(
+            case_path, timeout=d16.SQLITE_TIMEOUT_SECONDS
+        )
+        re_active = reopened.execute(
+            "SELECT COUNT(*) FROM items WHERE state='active'"
+        ).fetchone()[0]
+        re_deleted = reopened.execute(
+            "SELECT COUNT(*) FROM items WHERE state='deleted'"
+        ).fetchone()[0]
+        re_deletions = reopened.execute(
+            "SELECT COUNT(*) FROM deletions"
+        ).fetchone()[0]
+        re_fts = reopened.execute(
+            "SELECT COUNT(*) FROM items_fts"
+        ).fetchone()[0]
+        re_item7 = reopened.execute(
+            "SELECT state FROM items WHERE owner_id=? AND character_id=? AND item_id=7",
+            (scope0[0], scope0[1]),
+        ).fetchone()
+        re_deleted_match = reopened.execute(
+            "SELECT COUNT(*) FROM items_fts WHERE owner_id=? AND character_id=? "
+            "AND items_fts MATCH ?",
+            (scope0[0], scope0[1], "scope0 AND activeitem7"),
+        ).fetchone()[0]
+        re_revised_match = reopened.execute(
+            "SELECT COUNT(*) FROM items_fts WHERE owner_id=? AND character_id=? "
+            "AND items_fts MATCH ?",
+            (scope0[0], scope0[1], "revisedtoken"),
+        ).fetchone()[0]
+        # Also prove no residual write lock with a fresh connection.
+        lock_conn = sqlite3.connect(
+            str(case_path), isolation_level=None, timeout=0.25
+        )
+        lock_conn.execute("PRAGMA busy_timeout=250")
+        lock_conn.execute("BEGIN IMMEDIATE")
+        lock_conn.execute("ROLLBACK")
+        lock_conn.close()
+        lock_conn = None
+        reopened_ok = bool(
+            re_active == 66
+            and re_deleted == 6
+            and re_deletions == 6
+            and re_fts == 66
+            and re_item7 == ("deleted",)
+            and re_deleted_match == 0
+            and re_revised_match == 1
+            and _hash_regular(case_path) == retried["main_sha"]
+        )
+        reopened.close()
+        reopened = None
+        _refresh_case_sidecar_identities(handle)
+        cleanup_ok = _cleanup_case(handle)
+        if cleanup_ok:
+            handle = None
+        checks = {
+            "old_reader_fixed_a_new_reader_b": old_a_and_new_b,
+            "interrupted_checkpoint_cleanup_and_retryable": interrupted_cleanup,
+            "checkpoint_truncate_blocked_busy_with_wal_intact": blocked_ok,
+            "checkpoint_truncate_succeeds_after_release": retry_ok,
+            "d16_d17_d18_validate_b_without_loss_or_deleted_recall": validation_ok,
+            "closed_reopen_confirms_b_match_and_deletion": reopened_ok,
+            "no_residual_lock": bool(lock_conn is None),
+            "cleanup_ok": cleanup_ok,
+            "source_baseline_existing_preserved": bool(
+                _hash_regular(ws.source_path) == source_sha
+                and _hash_regular(sentinel) == sentinel_sha
+                and _baseline_hashes(contexts) == baseline_hashes
+            ),
+            "cases_recycled": not any(
+                (ws.work_root / CASES_DIR_NAME).iterdir()
+                if os.path.lexists(ws.work_root / CASES_DIR_NAME)
+                else []
+            ),
+        }
+        summary = {
+            "blocked_busy": int(blocked["busy"]),
+            "blocked_log_frames": int(blocked["log"]),
+            "blocked_checkpointed_frames": int(blocked["checkpointed"]),
+            "blocked_wal_bytes": int(blocked["wal_size"]),
+            "blocked_elapsed_ms": float(blocked["elapsed_ms"]),
+            "blocked_elapsed_acceptance_ok": bool(
+                blocked["elapsed_ms"] <= CHECKPOINT_MAX_SECONDS * 1000.0
+            ),
+            "retry_busy": int(retried["busy"]),
+            "retry_log_frames": int(retried["log"]),
+            "retry_checkpointed_frames": int(retried["checkpointed"]),
+            "retry_wal_bytes": int(retried["wal_size"]),
+            "retry_elapsed_ms": float(retried["elapsed_ms"]),
+            "retry_elapsed_acceptance_ok": bool(
+                retried["elapsed_ms"] <= CHECKPOINT_MAX_SECONDS * 1000.0
+            ),
+            "duplicate_tombstones": int(duplicate_tombstones),
+            "observed_index_rows": int(b18["database"]["observed_index_rows"]),
+            "deleted_recall_leaks": int(b18["database"]["deleted_recall_leak_count"]),
+        }
+        return {
+            "passed": all(checks.values()),
+            "checks": checks,
+            "checkpoint": summary,
+        }
+    finally:
+        for conn in (old_reader, new_reader, reopened, lock_conn):
+            if conn is not None:
+                try:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+        if handle is not None:
+            _cleanup_case(handle)
+        ws.cleanup()
+        cd.prune_runtime_root(lc.RUNTIME_DIR)
+
+
 def _failure_report(exc: BaseException) -> dict[str, Any]:
     return {
         "format": REPORT_FORMAT,
@@ -2320,6 +3075,7 @@ def run_wal_crash_drill() -> dict[str, Any]:
         ("retry_reopen_idempotence", _scenario_retry_idempotence),
         ("non_atomic_split_and_safety", _scenario_split_and_safety),
         ("cold_reopen_and_write_replay_boundary", _scenario_cold_reopen),
+        ("reader_blocks_checkpoint_recovery", _scenario_reader_blocks_checkpoint_recovery),
     ):
         try:
             scenarios[name] = func()

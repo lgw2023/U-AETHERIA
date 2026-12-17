@@ -315,8 +315,8 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "d16_snapshot_logical_handoff",
             ],
         )
-        self.assertEqual(by_group["d18"]["expected_tests"], 10)
-        self.assertEqual(by_group["d18"]["expected_scenarios"], 4)
+        self.assertEqual(by_group["d18"]["expected_tests"], 13)
+        self.assertEqual(by_group["d18"]["expected_scenarios"], 5)
         self.assertEqual(
             by_group["d18"]["scenario_names"],
             [
@@ -324,10 +324,11 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "business_logic_and_index_drift",
                 "inverted_corruption_with_select_ok",
                 "trust_source_and_capability_safety",
+                "mixed_unicode61_scope_isolation",
             ],
         )
-        self.assertEqual(by_group["d19"]["expected_tests"], 10)
-        self.assertEqual(by_group["d19"]["expected_scenarios"], 5)
+        self.assertEqual(by_group["d19"]["expected_tests"], 13)
+        self.assertEqual(by_group["d19"]["expected_scenarios"], 6)
         self.assertEqual(
             by_group["d19"]["scenario_names"],
             [
@@ -336,6 +337,7 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "retry_reopen_idempotence",
                 "non_atomic_split_and_safety",
                 "cold_reopen_and_write_replay_boundary",
+                "reader_blocks_checkpoint_recovery",
             ],
         )
         self.assertEqual(
@@ -418,7 +420,7 @@ class DataIntegrityCliTests(unittest.TestCase):
         report7 = di.run_test_groups(["d18", "d19"], executor=default_executor())
         self.assertEqual(
             [(g["group"], g["tests_run"]) for g in report7["groups"]],
-            [("d18", 10), ("d19", 10)],
+            [("d18", 13), ("d19", 13)],
         )
         with self.assertRaises(di.UsageError):
             di.run_test_groups(["d99"], executor=default_executor())
@@ -440,8 +442,8 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(calls[0][5:], ["drill"])
         all_drills = di.run_drill_groups([], executor=default_executor())
         self.assertTrue(all_drills["ok"])
-        self.assertEqual(all_drills["summary"]["scenarios_run"], 59)
-        self.assertEqual(all_drills["summary"]["scenarios_passed"], 59)
+        self.assertEqual(all_drills["summary"]["scenarios_run"], 61)
+        self.assertEqual(all_drills["summary"]["scenarios_passed"], 61)
         d12_drill = di.run_drill_groups(["d12"], executor=default_executor())
         self.assertEqual(d12_drill["requested_groups"], ["d12"])
         self.assertEqual(d12_drill["groups"][0]["scenarios_run"], 1)
@@ -509,7 +511,7 @@ class DataIntegrityCliTests(unittest.TestCase):
         )
         d18_drill = di.run_drill_groups(["d18"], executor=default_executor())
         self.assertEqual(d18_drill["requested_groups"], ["d18"])
-        self.assertEqual(d18_drill["groups"][0]["scenarios_run"], 4)
+        self.assertEqual(d18_drill["groups"][0]["scenarios_run"], 5)
         self.assertEqual(
             d18_drill["groups"][0]["scenario_names"],
             [
@@ -517,11 +519,12 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "business_logic_and_index_drift",
                 "inverted_corruption_with_select_ok",
                 "trust_source_and_capability_safety",
+                "mixed_unicode61_scope_isolation",
             ],
         )
         d19_drill = di.run_drill_groups(["d19"], executor=default_executor())
         self.assertEqual(d19_drill["requested_groups"], ["d19"])
-        self.assertEqual(d19_drill["groups"][0]["scenarios_run"], 5)
+        self.assertEqual(d19_drill["groups"][0]["scenarios_run"], 6)
         self.assertEqual(
             d19_drill["groups"][0]["scenario_names"],
             [
@@ -530,6 +533,7 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "retry_reopen_idempotence",
                 "non_atomic_split_and_safety",
                 "cold_reopen_and_write_replay_boundary",
+                "reader_blocks_checkpoint_recovery",
             ],
         )
         d01_drill = di.GROUP_MAP["d01"]
@@ -917,8 +921,8 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(report["summary"]["original_scenarios_required"], 28)
         self.assertEqual(report["summary"]["original_scenarios_run"], 28)
         self.assertEqual(report["summary"]["original_scenarios_passed"], 28)
-        self.assertEqual(report["summary"]["new_tests_run"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 10 + 10)
-        self.assertEqual(report["summary"]["new_tests_passed"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 10 + 10)
+        self.assertEqual(report["summary"]["new_tests_run"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 13 + 13)
+        self.assertEqual(report["summary"]["new_tests_passed"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 13 + 13)
         self.assertEqual(report["summary"]["benchmark_status"], "passed")
         self.assertEqual(report["summary"]["benchmark_rows"], 120000)
         self.assertTrue(all(report["acceptance_checks"].values()))

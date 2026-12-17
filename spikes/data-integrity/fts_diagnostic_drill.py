@@ -63,12 +63,127 @@ QUERY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 REDACTION_POLICY = "metadata_only_no_raw_content_no_ids_no_paths_no_sql_no_errors"
+MIXED_REPORT_FORMAT = "u-aetheria.mixed-unicode61-match-report-v1"
+MIXED_REPORT_VERSION = 1
+MIXED_REPORT_KIND = "mixed_unicode61_match_diagnostic"
+MIXED_CHECK_KEYS = (
+    "path_safety",
+    "fts5_capability",
+    "fixed_fts_schema",
+    "all_queries_executed",
+    "chinese_whole_and_substring",
+    "punctuation_and_separators",
+    "phrase_and_prefix",
+    "case_and_diacritics",
+    "scope_isolation",
+    "zero_recall",
+    "result_multiset_match",
+    "source_unchanged",
+)
+MIXED_DATABASE_KEYS = {
+    "fts5_available",
+    "query_count",
+    "observed_query_count",
+    "query_error_count",
+    "query_mismatch_count",
+    "same_count_mismatch_count",
+    "duplicate_result_count",
+    "scope_filter_violation_count",
+    "zero_query_count",
+    "zero_observed_count",
+    "zero_leak_count",
+    "expected_rows_total",
+    "observed_rows_total",
+    "source_sha256",
+    "source_unchanged",
+}
+MIXED_REPORT_KEYS = {
+    "format",
+    "format_version",
+    "synthetic_only",
+    "test_only",
+    "report_kind",
+    "generated_at",
+    "health",
+    "healthy",
+    "checks",
+    "database",
+    "redaction",
+}
+# 固定混合语料（3 个作用域 × 5 项；S0 item 3 已删除）：
+# 仅用于独立专项，不改变通用 ASCII 预期器/产品语义。
+MIXED_CORPUS = {
+    (0, 1): "记忆花园 hello Café naïve",
+    (0, 2): "记忆，花园 hello-world help helicopter",
+    (0, 3): None,
+    (0, 4): "你好世界",
+    (0, 5): "北京 上海 北京上海 记忆 中间 花园",
+    (1, 1): "记忆花园 hello café naïve",
+    (1, 2): "记忆花园 help",
+    (1, 3): "孤岛词 记忆花园",
+    (1, 4): "你好世界 hello 北京",
+    (1, 5): "上海 北京上海",
+    (2, 1): "记忆花园 hello Café naïve",
+    (2, 2): "hello help 北京",
+    (2, 3): "上海 北京",
+    (2, 4): "你好世界",
+    (2, 5): "记忆 花园 北京上海",
+}
+MIXED_SCOPE_INDICES = (0, 1, 2)
+# 独立手写期望集合：不从待查库或同一分词查询反算。
+MIXED_QUERY_SPECS: tuple[dict[str, Any], ...] = (
+    {"query_id": "s0_cn_whole", "scope_index": 0, "query": "记忆花园", "expected_ids": (1,), "categories": ("chinese_whole_and_substring", "scope_isolation")},
+    {"query_id": "s0_cn_substr_mem", "scope_index": 0, "query": "记忆", "expected_ids": (2, 5), "categories": ("chinese_whole_and_substring", "punctuation_and_separators")},
+    {"query_id": "s0_cn_substr_garden", "scope_index": 0, "query": "花园", "expected_ids": (2, 5), "categories": ("chinese_whole_and_substring", "punctuation_and_separators")},
+    {"query_id": "s0_cn_cont_substr", "scope_index": 0, "query": "你好", "expected_ids": (), "categories": ("chinese_whole_and_substring",)},
+    {"query_id": "s0_cn_cont_whole", "scope_index": 0, "query": "你好世界", "expected_ids": (4,), "categories": ("chinese_whole_and_substring",)},
+    {"query_id": "s0_phrase_adj", "scope_index": 0, "query": '"记忆 花园"', "expected_ids": (2,), "categories": ("phrase_and_prefix",)},
+    {"query_id": "s0_phrase_nonadj", "scope_index": 0, "query": '"记忆 中间 花园"', "expected_ids": (5,), "categories": ("phrase_and_prefix",)},
+    {"query_id": "s0_phrase_helio", "scope_index": 0, "query": '"hello world"', "expected_ids": (2,), "categories": ("phrase_and_prefix", "punctuation_and_separators")},
+    {"query_id": "s0_prefix_hel", "scope_index": 0, "query": "hel*", "expected_ids": (1, 2), "categories": ("phrase_and_prefix",)},
+    {"query_id": "s0_case_hello", "scope_index": 0, "query": "HELLO", "expected_ids": (1, 2), "categories": ("case_and_diacritics",)},
+    {"query_id": "s0_dia_cafe", "scope_index": 0, "query": "cafe", "expected_ids": (1,), "categories": ("case_and_diacritics",)},
+    {"query_id": "s0_dia_cafe_accent", "scope_index": 0, "query": "CAFÉ", "expected_ids": (1,), "categories": ("case_and_diacritics",)},
+    {"query_id": "s0_dia_naive", "scope_index": 0, "query": "NAIVE", "expected_ids": (1,), "categories": ("case_and_diacritics",)},
+    {"query_id": "s0_punct_world", "scope_index": 0, "query": "world", "expected_ids": (2,), "categories": ("punctuation_and_separators",)},
+    {"query_id": "s0_cn_beijing", "scope_index": 0, "query": "北京", "expected_ids": (5,), "categories": ("chinese_whole_and_substring", "punctuation_and_separators")},
+    {"query_id": "s0_cn_shanghai", "scope_index": 0, "query": "上海", "expected_ids": (5,), "categories": ("chinese_whole_and_substring", "punctuation_and_separators")},
+    {"query_id": "s0_cn_bjsh_whole", "scope_index": 0, "query": "北京上海", "expected_ids": (5,), "categories": ("chinese_whole_and_substring",)},
+    {"query_id": "s0_cn_bjsh_phrase", "scope_index": 0, "query": '"北京 上海"', "expected_ids": (5,), "categories": ("phrase_and_prefix",)},
+    {"query_id": "s0_deleted_only", "scope_index": 0, "query": "孤岛词", "expected_ids": (), "categories": ("scope_isolation",)},
+    {"query_id": "s0_absent", "scope_index": 0, "query": "不存在的词", "expected_ids": (), "categories": ("scope_isolation",)},
+    {"query_id": "s1_same_token", "scope_index": 1, "query": "记忆花园", "expected_ids": (1, 2, 3), "categories": ("scope_isolation",)},
+    {"query_id": "s1_deleted_other_visible", "scope_index": 1, "query": "孤岛词", "expected_ids": (3,), "categories": ("scope_isolation", "chinese_whole_and_substring")},
+    {"query_id": "s1_hello", "scope_index": 1, "query": "hello", "expected_ids": (1, 4), "categories": ("case_and_diacritics",)},
+    {"query_id": "s1_prefix_hel", "scope_index": 1, "query": "hel*", "expected_ids": (1, 2, 4), "categories": ("phrase_and_prefix",)},
+    {"query_id": "s1_dia_cafe", "scope_index": 1, "query": "café", "expected_ids": (1,), "categories": ("case_and_diacritics",)},
+    {"query_id": "s1_dia_cafe_plain", "scope_index": 1, "query": "CAFE", "expected_ids": (1,), "categories": ("case_and_diacritics",)},
+    {"query_id": "s1_beijing", "scope_index": 1, "query": "北京", "expected_ids": (4,), "categories": ("chinese_whole_and_substring", "punctuation_and_separators")},
+    {"query_id": "s1_phrase_hello_cafe", "scope_index": 1, "query": '"hello Café"', "expected_ids": (1,), "categories": ("phrase_and_prefix", "case_and_diacritics")},
+    {"query_id": "s1_substr_mem_zero", "scope_index": 1, "query": "记忆", "expected_ids": (), "categories": ("chinese_whole_and_substring",)},
+    {"query_id": "s2_same_token", "scope_index": 2, "query": "记忆花园", "expected_ids": (1,), "categories": ("scope_isolation",)},
+    {"query_id": "s2_hello", "scope_index": 2, "query": "hello", "expected_ids": (1, 2), "categories": ("case_and_diacritics",)},
+    {"query_id": "s2_prefix_hel", "scope_index": 2, "query": "hel*", "expected_ids": (1, 2), "categories": ("phrase_and_prefix",)},
+    {"query_id": "s2_beijing", "scope_index": 2, "query": "北京", "expected_ids": (2, 3), "categories": ("chinese_whole_and_substring", "punctuation_and_separators")},
+    {"query_id": "s2_shanghai", "scope_index": 2, "query": "上海", "expected_ids": (3,), "categories": ("punctuation_and_separators",)},
+    {"query_id": "s2_zero", "scope_index": 2, "query": "孤岛词", "expected_ids": (), "categories": ("scope_isolation",)},
+    {"query_id": "s2_cn_substr", "scope_index": 2, "query": "记忆", "expected_ids": (5,), "categories": ("chinese_whole_and_substring",)},
+    {"query_id": "s2_cn_garden", "scope_index": 2, "query": "花园", "expected_ids": (5,), "categories": ("chinese_whole_and_substring",)},
+    {"query_id": "s2_zero_hello_phrase", "scope_index": 2, "query": '"hello world"', "expected_ids": (), "categories": ("phrase_and_prefix",)},
+    {"query_id": "s2_dia_cafe", "scope_index": 2, "query": "CAFE", "expected_ids": (1,), "categories": ("case_and_diacritics",)},
+    {"query_id": "s2_dia_naive", "scope_index": 2, "query": "NAIVE", "expected_ids": (1,), "categories": ("case_and_diacritics",)},
+)
+# 固定手写规格总量（由 40 条手写期望直接锁定，禁止报告改小总数）。
+MIXED_EXPECTED_QUERY_COUNT = 40
+MIXED_EXPECTED_ZERO_QUERY_COUNT = 6
+MIXED_EXPECTED_ROWS_TOTAL = 46
 
 SCENARIO_NAMES = (
     "healthy_fts_consistency",
     "business_logic_and_index_drift",
     "inverted_corruption_with_select_ok",
     "trust_source_and_capability_safety",
+    "mixed_unicode61_scope_isolation",
 )
 
 HEALTH_VALUES = ("healthy", "inconsistent", "rejected", "unsupported")
@@ -2386,6 +2501,576 @@ def _verify_regular_identity(path: Path, identity: tuple[int, int]) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _mixed_empty_database() -> dict[str, Any]:
+    return {
+        "fts5_available": None,
+        "query_count": None,
+        "observed_query_count": None,
+        "query_error_count": None,
+        "query_mismatch_count": None,
+        "same_count_mismatch_count": None,
+        "duplicate_result_count": None,
+        "scope_filter_violation_count": None,
+        "zero_query_count": None,
+        "zero_observed_count": None,
+        "zero_leak_count": None,
+        "expected_rows_total": None,
+        "observed_rows_total": None,
+        "source_sha256": None,
+        "source_unchanged": None,
+    }
+
+
+def _mixed_redaction() -> dict[str, Any]:
+    return {
+        "policy": REDACTION_POLICY,
+        "raw_content_exported": False,
+        "item_or_scope_ids_exported": False,
+        "sql_or_exception_text_exported": False,
+        "absolute_paths_exported": False,
+    }
+
+
+def _mixed_report(
+    health: str,
+    checks: dict[str, bool],
+    database: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "format": MIXED_REPORT_FORMAT,
+        "format_version": MIXED_REPORT_VERSION,
+        "synthetic_only": True,
+        "test_only": True,
+        "report_kind": MIXED_REPORT_KIND,
+        "generated_at": cd.utc_now(),
+        "health": health,
+        "healthy": health == "healthy",
+        "checks": {key: bool(checks[key]) for key in MIXED_CHECK_KEYS},
+        "database": {key: database[key] for key in MIXED_DATABASE_KEYS},
+        "redaction": _mixed_redaction(),
+    }
+
+
+def _mixed_false_checks() -> dict[str, bool]:
+    return {key: False for key in MIXED_CHECK_KEYS}
+
+
+def validate_mixed_match_report(report: Any) -> None:
+    if type(report) is not dict or set(report) != MIXED_REPORT_KEYS:
+        raise FtsValidationError("mixed report fields invalid")
+    if (
+        type(report["format"]) is not str
+        or report["format"] != MIXED_REPORT_FORMAT
+        or type(report["format_version"]) is not int
+        or report["format_version"] != MIXED_REPORT_VERSION
+        or report["synthetic_only"] is not True
+        or report["test_only"] is not True
+        or type(report["report_kind"]) is not str
+        or report["report_kind"] != MIXED_REPORT_KIND
+        or not _is_utc_timestamp(report["generated_at"])
+        or type(report["health"]) is not str
+        or report["health"] not in ("healthy", "inconsistent", "rejected", "unsupported")
+        or type(report["healthy"]) is not bool
+        or report["healthy"] is not (report["health"] == "healthy")
+    ):
+        raise FtsValidationError("mixed report header invalid")
+    checks = report["checks"]
+    if type(checks) is not dict or set(checks) != set(MIXED_CHECK_KEYS) or not all(
+        type(checks[key]) is bool for key in MIXED_CHECK_KEYS
+    ):
+        raise FtsValidationError("mixed report checks invalid")
+    db = report["database"]
+    if type(db) is not dict or set(db) != MIXED_DATABASE_KEYS:
+        raise FtsValidationError("mixed report database fields invalid")
+    if db["fts5_available"] is not None and type(db["fts5_available"]) is not bool:
+        raise FtsValidationError("mixed report fts5 flag invalid")
+    count_keys = (
+        "query_count",
+        "observed_query_count",
+        "query_error_count",
+        "query_mismatch_count",
+        "same_count_mismatch_count",
+        "duplicate_result_count",
+        "scope_filter_violation_count",
+        "zero_query_count",
+        "zero_observed_count",
+        "zero_leak_count",
+        "expected_rows_total",
+        "observed_rows_total",
+    )
+    for key in count_keys:
+        if db[key] is not None and not _is_nonneg_int(db[key]):
+            raise FtsValidationError("mixed report count invalid")
+    if db["source_sha256"] is not None and not _is_hex64(db["source_sha256"]):
+        raise FtsValidationError("mixed report source digest invalid")
+    if db["source_unchanged"] is not None and type(db["source_unchanged"]) is not bool:
+        raise FtsValidationError("mixed report source flag invalid")
+    redaction = report["redaction"]
+    if (
+        type(redaction) is not dict
+        or set(redaction) != REDACTION_KEYS
+        or type(redaction["policy"]) is not str
+        or redaction["policy"] != REDACTION_POLICY
+        or any(
+            type(redaction[key]) is not bool or redaction[key] is not False
+            for key in REDACTION_KEYS
+            if key != "policy"
+        )
+    ):
+        raise FtsValidationError("mixed report redaction invalid")
+    serialized = json.dumps(report, ensure_ascii=False, sort_keys=True)
+    if (
+        "/" in serialized
+        or "\\" in serialized
+        or "\x00" in serialized
+        or any(ord(ch) < 32 and ch not in "\n\r\t" for ch in serialized)
+        or any(
+            token in serialized
+            for token in (
+                "记忆",
+                "花园",
+                "你好",
+                "北京",
+                "上海",
+                "孤岛词",
+                "hello",
+                "café",
+                "cafe",
+                "naïve",
+                "owner-alpha",
+                "char-alpha",
+                "SELECT ",
+            )
+        )
+    ):
+        raise FtsValidationError("mixed report contains raw text or path")
+    health = report["health"]
+    if health in ("healthy", "inconsistent"):
+        if db["fts5_available"] is not True or any(
+            db[key] is None for key in count_keys
+        ):
+            raise FtsValidationError("mixed report normal counts missing")
+        if (
+            db["query_count"] != MIXED_EXPECTED_QUERY_COUNT
+            or db["zero_query_count"] != MIXED_EXPECTED_ZERO_QUERY_COUNT
+            or db["expected_rows_total"] != MIXED_EXPECTED_ROWS_TOTAL
+        ):
+            raise FtsValidationError("mixed report fixed totals mismatch")
+        if (
+            db["observed_query_count"] + db["query_error_count"]
+            != db["query_count"]
+            or db["observed_query_count"] > db["query_count"]
+            or db["query_error_count"] > db["query_count"]
+            or db["query_mismatch_count"] > db["observed_query_count"]
+            or db["same_count_mismatch_count"] > db["query_mismatch_count"]
+            or db["duplicate_result_count"] > db["query_mismatch_count"]
+            or db["duplicate_result_count"] > db["observed_query_count"]
+            or db["scope_filter_violation_count"]
+            > db["query_mismatch_count"]
+            or db["scope_filter_violation_count"]
+            > db["observed_query_count"]
+            or db["zero_observed_count"] > db["zero_query_count"]
+            or db["zero_leak_count"] > db["zero_observed_count"]
+            or db["zero_observed_count"] + db["query_error_count"]
+            < db["zero_query_count"]
+            or db["zero_query_count"] > db["query_count"]
+        ):
+            raise FtsValidationError("mixed report count accounting invalid")
+        if db["observed_query_count"] == 0 and db["observed_rows_total"] != 0:
+            raise FtsValidationError("mixed report row total without observations")
+        if (
+            not checks["path_safety"]
+            or not checks["fts5_capability"]
+            or db["source_sha256"] is None
+            or db["source_unchanged"] is None
+            or checks["source_unchanged"] != bool(db["source_unchanged"])
+        ):
+            raise FtsValidationError("mixed report source or capability invalid")
+        computed_all_queries = (
+            db["observed_query_count"] == db["query_count"]
+            and db["query_error_count"] == 0
+        )
+        computed_result_multiset = (
+            computed_all_queries
+            and db["query_mismatch_count"] == 0
+            and db["duplicate_result_count"] == 0
+            and db["scope_filter_violation_count"] == 0
+        )
+        computed_zero_recall = (
+            db["zero_query_count"] > 0
+            and db["zero_observed_count"] == db["zero_query_count"]
+            and db["zero_leak_count"] == 0
+        )
+        if (
+            checks["all_queries_executed"] != computed_all_queries
+            or checks["result_multiset_match"] != computed_result_multiset
+            or checks["zero_recall"] != computed_zero_recall
+        ):
+            raise FtsValidationError("mixed report check state mismatch")
+        if (
+            computed_result_multiset
+            and db["observed_rows_total"] != db["expected_rows_total"]
+        ):
+            raise FtsValidationError("mixed report matched rows total mismatch")
+        all_clean = bool(
+            all(checks.values())
+            and db["query_error_count"] == 0
+            and db["query_mismatch_count"] == 0
+            and db["same_count_mismatch_count"] == 0
+            and db["duplicate_result_count"] == 0
+            and db["scope_filter_violation_count"] == 0
+            and db["zero_leak_count"] == 0
+            and db["observed_query_count"] == db["query_count"]
+            and db["zero_observed_count"] == db["zero_query_count"]
+            and db["observed_rows_total"] == db["expected_rows_total"]
+            and db["expected_rows_total"] == MIXED_EXPECTED_ROWS_TOTAL
+            and db["source_unchanged"] is True
+        )
+        if health == "healthy":
+            if not all_clean or db["source_unchanged"] is not True:
+                raise FtsValidationError("mixed healthy report consistency invalid")
+        elif all_clean:
+            raise FtsValidationError("mixed report all-clean state must be healthy")
+    elif health == "unsupported":
+        if (
+            db["fts5_available"] is not False
+            or any(db[key] is not None for key in count_keys)
+            or db["source_sha256"] is not None
+            or db["source_unchanged"] is not None
+            or checks["fts5_capability"]
+            or checks["source_unchanged"]
+            or not checks["path_safety"]
+            or any(
+                checks[key]
+                for key in MIXED_CHECK_KEYS
+                if key not in ("path_safety",)
+            )
+        ):
+            raise FtsValidationError("mixed unsupported report invalid")
+    elif health == "rejected":
+        if (
+            db["fts5_available"] is not None
+            or any(db[key] is not None for key in count_keys)
+            or db["source_sha256"] is not None
+            or db["source_unchanged"] is not None
+            or any(checks.values())
+        ):
+            raise FtsValidationError("mixed rejected report invalid")
+
+def _create_mixed_case(ws: lc.Workspace, name: str) -> Path:
+    target = _create_case_copy(ws, name)
+    sidecars, state = h._guard_sidecars(target)
+    if state != "ok" or any(v is not None for v in sidecars.values()):
+        raise FtsSafetyError("mixed case sidecar before corpus write")
+    conn = sqlite3.connect(str(target), isolation_level=None)
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM items_fts")
+        conn.execute("DELETE FROM deletions")
+        conn.execute("DELETE FROM items")
+        item_rows: list[tuple[Any, ...]] = []
+        deletion_rows: list[tuple[Any, ...]] = []
+        fts_rows: list[tuple[Any, ...]] = []
+        for scope_index in MIXED_SCOPE_INDICES:
+            owner, character = mt.SCOPES[scope_index]
+            for item_id in range(1, 6):
+                search_text = MIXED_CORPUS[(scope_index, item_id)]
+                kind = mt._kind(item_id)
+                updated_at = mt._updated_at(scope_index, item_id)
+                if search_text is None:
+                    item_rows.append(
+                        (
+                            owner,
+                            character,
+                            item_id,
+                            kind,
+                            None,
+                            None,
+                            "deleted",
+                            2,
+                            updated_at,
+                        )
+                    )
+                    deletion_rows.append(
+                        (
+                            owner,
+                            character,
+                            item_id,
+                            updated_at,
+                            f"del-{scope_index}-{item_id}",
+                        )
+                    )
+                else:
+                    item_rows.append(
+                        (
+                            owner,
+                            character,
+                            item_id,
+                            kind,
+                            mt._payload((owner, character), item_id, 1),
+                            search_text,
+                            "active",
+                            1,
+                            updated_at,
+                        )
+                    )
+                    fts_rows.append(
+                        (owner, character, item_id, search_text)
+                    )
+        conn.executemany(
+            "INSERT INTO items(owner_id,character_id,item_id,kind,payload,"
+            "search_text,state,version,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            item_rows,
+        )
+        conn.executemany(
+            "INSERT INTO deletions(owner_id,character_id,item_id,deleted_at,"
+            "operation_id) VALUES(?,?,?,?,?)",
+            deletion_rows,
+        )
+        conn.executemany(
+            "INSERT INTO items_fts(owner_id,character_id,item_id,token_text) "
+            "VALUES(?,?,?,?)",
+            fts_rows,
+        )
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
+    sidecars, state = h._guard_sidecars(target)
+    if state != "ok" or any(v is not None for v in sidecars.values()):
+        raise FtsSafetyError("mixed case sidecar after corpus write")
+    return target
+
+
+def diagnose_mixed_unicode_scope_matches(
+    ws: lc.Workspace,
+    db_path: Path | str,
+    *,
+    timeout: float = SQLITE_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """独立专项：固定混合语料+手写期望+owner/character 真实绑定过滤。"""
+    if (
+        not isinstance(timeout, (int, float))
+        or isinstance(timeout, bool)
+        or not math.isfinite(float(timeout))
+        or timeout <= 0
+        or timeout > 5.0
+    ):
+        raise FtsValidationError("invalid mixed diagnostic timeout")
+    guarded, state = h._guard_database_path(ws, db_path)
+    if state != "ok" or guarded is None:
+        return _mixed_report("rejected", _mixed_false_checks(), _mixed_empty_database())
+    sidecars, side_state = h._guard_sidecars(guarded)
+    if side_state != "ok":
+        return _mixed_report("rejected", _mixed_false_checks(), _mixed_empty_database())
+    try:
+        with open(guarded, "rb") as handle:
+            header = handle.read(100)
+    except OSError:
+        return _mixed_report("rejected", _mixed_false_checks(), _mixed_empty_database())
+    if (
+        len(header) < 100
+        or header[: len(h.SQLITE_MAGIC)] != h.SQLITE_MAGIC
+        or any(v is not None for v in sidecars.values())
+        or header[18] == 2
+        or header[19] == 2
+    ):
+        return _mixed_report("rejected", _mixed_false_checks(), _mixed_empty_database())
+    if not _fts5_available():
+        checks = _mixed_false_checks()
+        checks["path_safety"] = True
+        db = _mixed_empty_database()
+        db["fts5_available"] = False
+        report = _mixed_report("unsupported", checks, db)
+        validate_mixed_match_report(report)
+        return report
+    try:
+        source_sha = _hash_regular(guarded)
+    except FtsSafetyError:
+        return _mixed_report("rejected", _mixed_false_checks(), _mixed_empty_database())
+    query_count = len(MIXED_QUERY_SPECS)
+    zero_query_count = sum(
+        1 for spec in MIXED_QUERY_SPECS if not spec["expected_ids"]
+    )
+    expected_rows_total = sum(
+        len(spec["expected_ids"]) for spec in MIXED_QUERY_SPECS
+    )
+    checks = _mixed_false_checks()
+    checks["path_safety"] = True
+    checks["fts5_capability"] = True
+    db = _mixed_empty_database()
+    db.update(
+        {
+            "fts5_available": True,
+            "query_count": query_count,
+            "observed_query_count": 0,
+            "query_error_count": 0,
+            "query_mismatch_count": 0,
+            "same_count_mismatch_count": 0,
+            "duplicate_result_count": 0,
+            "scope_filter_violation_count": 0,
+            "zero_query_count": zero_query_count,
+            "zero_observed_count": 0,
+            "zero_leak_count": 0,
+            "expected_rows_total": expected_rows_total,
+            "observed_rows_total": 0,
+            "source_sha256": source_sha,
+            "source_unchanged": False,
+        }
+    )
+    conn: sqlite3.Connection | None = None
+    observed_query_count = 0
+    query_error_count = 0
+    query_mismatch_count = 0
+    same_count_mismatch_count = 0
+    duplicate_result_count = 0
+    scope_filter_violation_count = 0
+    zero_observed_count = 0
+    zero_leak_count = 0
+    observed_rows_total = 0
+    category_ok = {
+        key: True
+        for key in (
+            "chinese_whole_and_substring",
+            "punctuation_and_separators",
+            "phrase_and_prefix",
+            "case_and_diacritics",
+            "scope_isolation",
+        )
+    }
+    try:
+        conn = cd.connect_readonly(guarded, timeout=float(timeout))
+        try:
+            validate_fixed_fts_schema(conn)
+        except (FtsValidationError, sqlite3.Error, TypeError, ValueError):
+            db["query_error_count"] = query_count
+            db["fts5_available"] = True
+            db["source_unchanged"] = _safe_same_hash(guarded, source_sha)
+            checks["source_unchanged"] = bool(db["source_unchanged"])
+            db["source_unchanged"] = checks["source_unchanged"]
+            report = _mixed_report("inconsistent", checks, db)
+            validate_mixed_match_report(report)
+            return report
+        checks["fixed_fts_schema"] = True
+        for spec in MIXED_QUERY_SPECS:
+            scope_index = spec["scope_index"]
+            owner, character = mt.SCOPES[scope_index]
+            expected_rows = sorted(
+                (owner, character, item_id)
+                for item_id in spec["expected_ids"]
+            )
+            try:
+                raw_rows = conn.execute(
+                    "SELECT owner_id, character_id, item_id FROM items_fts "
+                    "WHERE owner_id=? AND character_id=? AND items_fts MATCH ?",
+                    (owner, character, spec["query"]),
+                ).fetchall()
+                parsed_rows: list[tuple[str, str, int]] = []
+                for raw in raw_rows:
+                    if type(raw) is not tuple or len(raw) != 3:
+                        raise ValueError("malformed")
+                    parsed_rows.append(
+                        (
+                            d17._obs_identifier(raw[0]),
+                            d17._obs_identifier(raw[1]),
+                            d17._obs_int(raw[2], minimum=1),
+                        )
+                    )
+            except (sqlite3.Error, d17._MalformedObservation, TypeError, ValueError, UnicodeError):
+                query_error_count += 1
+                for category in spec["categories"]:
+                    category_ok[category] = False
+                continue
+            observed_query_count += 1
+            observed_rows_total += len(parsed_rows)
+            if len(parsed_rows) != len(set(parsed_rows)):
+                duplicate_result_count += 1
+            scope_ok = all(
+                row_owner == owner and row_char == character
+                for row_owner, row_char, _ in parsed_rows
+            )
+            if not scope_ok:
+                scope_filter_violation_count += 1
+            actual_sorted = sorted(parsed_rows)
+            mismatch = actual_sorted != expected_rows or not scope_ok
+            if mismatch:
+                query_mismatch_count += 1
+                if len(parsed_rows) == len(expected_rows):
+                    same_count_mismatch_count += 1
+            if not spec["expected_ids"]:
+                zero_observed_count += 1
+                if parsed_rows:
+                    zero_leak_count += 1
+            passed_query = not mismatch
+            if not passed_query:
+                for category in spec["categories"]:
+                    category_ok[category] = False
+    except (sqlite3.Error, OSError, TypeError, ValueError, UnicodeError, d17._MalformedObservation):
+        # 读取/查询层失败：无法完成检查，不得当作零命中或健康。
+        query_error_count = max(1, query_count - observed_query_count)
+        for key in category_ok:
+            category_ok[key] = False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    source_unchanged = _safe_same_hash(guarded, source_sha)
+    db.update(
+        {
+            "observed_query_count": observed_query_count,
+            "query_error_count": query_error_count,
+            "query_mismatch_count": query_mismatch_count,
+            "same_count_mismatch_count": same_count_mismatch_count,
+            "duplicate_result_count": duplicate_result_count,
+            "scope_filter_violation_count": scope_filter_violation_count,
+            "zero_observed_count": zero_observed_count,
+            "zero_leak_count": zero_leak_count,
+            "observed_rows_total": observed_rows_total,
+            "source_unchanged": source_unchanged,
+        }
+    )
+    checks["all_queries_executed"] = bool(
+        observed_query_count == query_count and query_error_count == 0
+    )
+    for key in category_ok:
+        checks[key] = bool(category_ok[key])
+    checks["zero_recall"] = bool(
+        zero_query_count > 0
+        and zero_observed_count == zero_query_count
+        and zero_leak_count == 0
+    )
+    checks["result_multiset_match"] = bool(
+        checks["all_queries_executed"]
+        and query_mismatch_count == 0
+        and duplicate_result_count == 0
+        and scope_filter_violation_count == 0
+    )
+    checks["source_unchanged"] = source_unchanged
+    healthy = bool(
+        all(checks.values())
+        and query_error_count == 0
+        and query_mismatch_count == 0
+        and duplicate_result_count == 0
+        and scope_filter_violation_count == 0
+        and zero_leak_count == 0
+        and observed_query_count == query_count
+        and observed_rows_total == expected_rows_total
+        and source_unchanged
+    )
+    report = _mixed_report("healthy" if healthy else "inconsistent", checks, db)
+    validate_mixed_match_report(report)
+    return report
+
+
+def _safe_same_hash(path: Path, expected_sha: str) -> bool:
+    try:
+        return _hash_regular(path) == expected_sha
+    except FtsSafetyError:
+        return False
+
+
 def _create_case_copy(ws: lc.Workspace, name: str) -> Path:
     if type(name) is not str or not QUERY_ID_RE.fullmatch(name):
         raise FtsValidationError("invalid case name")
@@ -2902,6 +3587,218 @@ def _scenario_trust_source_safety() -> dict[str, Any]:
         cd.prune_runtime_root(lc.RUNTIME_DIR)
 
 
+def _scenario_mixed_unicode_scope_isolation() -> dict[str, Any]:
+    ws = lc.Workspace.create()
+    try:
+        if not _fts5_available():
+            return {
+                "passed": False,
+                "checks": {"fts5_capability": False},
+            }
+        mt.create_synthetic_source(
+            ws, item_count_per_scope=5, deleted_every=0, with_fts=True
+        )
+        canonical_sha = _hash_regular(ws.source_path)
+        valid_case = _create_mixed_case(ws, "mixed-valid")
+        valid_case_sha = _hash_regular(valid_case)
+        valid = diagnose_mixed_unicode_scope_matches(ws, valid_case)
+        validate_mixed_match_report(valid)
+        serialized = json.dumps(valid, ensure_ascii=False, sort_keys=True)
+        redacted = (
+            "/" not in serialized
+            and "\\" not in serialized
+            and "SELECT" not in serialized
+            and "owner-alpha" not in serialized
+            and "char-alpha" not in serialized
+            and "记忆" not in serialized
+            and "花园" not in serialized
+            and "你好" not in serialized
+            and "孤岛词" not in serialized
+            and "hello" not in serialized
+            and "café" not in serialized
+            and "cafe" not in serialized
+            and "naïve" not in serialized
+            and str(ws.root) not in serialized
+        )
+        checks: dict[str, bool] = {}
+        checks["valid_fixed_corpus_expected_sets"] = bool(
+            valid["health"] == "healthy"
+            and valid["healthy"] is True
+            and all(valid["checks"].values())
+            and valid["database"]["query_count"] == len(MIXED_QUERY_SPECS)
+            and valid["database"]["observed_query_count"] == len(MIXED_QUERY_SPECS)
+            and valid["database"]["query_error_count"] == 0
+            and valid["database"]["query_mismatch_count"] == 0
+            and valid["database"]["duplicate_result_count"] == 0
+            and valid["database"]["scope_filter_violation_count"] == 0
+            and valid["database"]["zero_query_count"] == 6
+            and valid["database"]["zero_observed_count"] == 6
+            and valid["database"]["zero_leak_count"] == 0
+            and valid["database"]["expected_rows_total"]
+            == valid["database"]["observed_rows_total"]
+        )
+        checks["handwritten_feature_categories_covered"] = bool(
+            len(MIXED_QUERY_SPECS) == 40
+            and all(
+                valid["checks"][key]
+                for key in (
+                    "chinese_whole_and_substring",
+                    "punctuation_and_separators",
+                    "phrase_and_prefix",
+                    "case_and_diacritics",
+                    "scope_isolation",
+                    "zero_recall",
+                    "result_multiset_match",
+                )
+            )
+        )
+
+        def mutated_case(name: str, sql: str, params: tuple[Any, ...] = ()) -> Path:
+            path = _create_mixed_case(ws, name)
+            conn = sqlite3.connect(str(path), isolation_level=None)
+            try:
+                conn.execute("PRAGMA foreign_keys=ON")
+                conn.execute(sql, params)
+            finally:
+                conn.close()
+            sidecars, state = h._guard_sidecars(path)
+            if state != "ok" or any(v is not None for v in sidecars.values()):
+                raise FtsSafetyError("mutated mixed case has sidecar")
+            return path
+
+        s0_owner, s0_char = mt.SCOPES[0]
+        s1_owner, s1_char = mt.SCOPES[1]
+        # Same-count wrong ID counterexample: 记忆花园 S0 returns id4 instead of id1.
+        same_count_case = _create_mixed_case(ws, "mixed-samecount")
+        conn = sqlite3.connect(str(same_count_case), isolation_level=None)
+        try:
+            conn.execute(
+                "UPDATE items_fts SET token_text='其他' WHERE owner_id=? AND character_id=? AND item_id=1",
+                (s0_owner, s0_char),
+            )
+            conn.execute(
+                "UPDATE items_fts SET token_text='记忆花园' WHERE owner_id=? AND character_id=? AND item_id=4",
+                (s0_owner, s0_char),
+            )
+        finally:
+            conn.close()
+        same_count_report = diagnose_mixed_unicode_scope_matches(
+            ws, same_count_case
+        )
+        validate_mixed_match_report(same_count_report)
+        checks["same_count_wrong_id_detected"] = bool(
+            same_count_report["health"] == "inconsistent"
+            and same_count_report["database"]["same_count_mismatch_count"] >= 1
+            and same_count_report["database"]["query_mismatch_count"] >= 1
+            and same_count_report["checks"]["result_multiset_match"] is False
+        )
+        # Wrong-scope token moved row (S1 id3 moved to S0 scope).
+        wrong_scope_case = _create_mixed_case(ws, "mixed-wrongscope")
+        conn = sqlite3.connect(str(wrong_scope_case), isolation_level=None)
+        try:
+            conn.execute(
+                "UPDATE items_fts SET owner_id=?, character_id=? WHERE owner_id=? AND character_id=? AND item_id=3",
+                (s0_owner, s0_char, s1_owner, s1_char),
+            )
+        finally:
+            conn.close()
+        wrong_scope_report = diagnose_mixed_unicode_scope_matches(
+            ws, wrong_scope_case
+        )
+        validate_mixed_match_report(wrong_scope_report)
+        checks["wrong_scope_row_detected"] = bool(
+            wrong_scope_report["health"] == "inconsistent"
+            and wrong_scope_report["database"]["query_mismatch_count"] >= 2
+            and wrong_scope_report["database"]["zero_leak_count"] >= 1
+            and wrong_scope_report["checks"]["scope_isolation"] is False
+            and wrong_scope_report["checks"]["zero_recall"] is False
+        )
+        # Deleted residual counterexample: S0 deleted item 3 left in FTS.
+        deleted_case = mutated_case(
+            "mixed-deleted",
+            "INSERT INTO items_fts(owner_id,character_id,item_id,token_text) VALUES(?,?,?,?)",
+            (s0_owner, s0_char, 3, "孤岛词"),
+        )
+        deleted_report = diagnose_mixed_unicode_scope_matches(
+            ws, deleted_case
+        )
+        validate_mixed_match_report(deleted_report)
+        checks["deleted_residual_detected"] = bool(
+            deleted_report["health"] == "inconsistent"
+            and deleted_report["database"]["zero_leak_count"] >= 1
+            and deleted_report["checks"]["zero_recall"] is False
+        )
+        # Duplicate result counterexample.
+        duplicate_case = mutated_case(
+            "mixed-duplicate",
+            "INSERT INTO items_fts(owner_id,character_id,item_id,token_text) "
+            "SELECT owner_id,character_id,item_id,token_text FROM items_fts "
+            "WHERE owner_id=? AND character_id=? AND item_id=1",
+            (s0_owner, s0_char),
+        )
+        duplicate_report = diagnose_mixed_unicode_scope_matches(
+            ws, duplicate_case
+        )
+        validate_mixed_match_report(duplicate_report)
+        checks["duplicate_result_detected"] = bool(
+            duplicate_report["health"] == "inconsistent"
+            and duplicate_report["database"]["duplicate_result_count"] >= 1
+            and duplicate_report["checks"]["result_multiset_match"] is False
+        )
+        # Query failure counterexample: shadow corruption -> MATCH errors,
+        # must not be counted as zero hits and must not pass.
+        failed_case = mutated_case(
+            "mixed-error",
+            "UPDATE items_fts_data SET block=CAST(x'deadbeef' AS BLOB) "
+            "WHERE id=(SELECT max(id) FROM items_fts_data)",
+        )
+        failed_report = diagnose_mixed_unicode_scope_matches(ws, failed_case)
+        validate_mixed_match_report(failed_report)
+        checks["query_failure_not_zero_hit"] = bool(
+            failed_report["health"] == "inconsistent"
+            and failed_report["healthy"] is False
+            and failed_report["database"]["query_error_count"] > 0
+            and failed_report["database"]["observed_query_count"]
+            < failed_report["database"]["query_count"]
+            and failed_report["database"]["zero_leak_count"] == 0
+            and failed_report["checks"]["zero_recall"] is False
+            and failed_report["checks"]["all_queries_executed"] is False
+            and failed_report["checks"]["result_multiset_match"] is False
+        )
+        # Missing FTS5 capability is explicitly unsupported and never passed.
+        original_capability = _fts5_available
+        try:
+            globals()["_fts5_available"] = lambda: False
+            unsupported = diagnose_mixed_unicode_scope_matches(ws, valid_case)
+        finally:
+            globals()["_fts5_available"] = original_capability
+        validate_mixed_match_report(unsupported)
+        checks["missing_fts5_not_passed"] = bool(
+            unsupported["health"] == "unsupported"
+            and unsupported["healthy"] is False
+            and unsupported["checks"]["fts5_capability"] is False
+            and unsupported["checks"]["all_queries_executed"] is False
+            and unsupported["database"]["fts5_available"] is False
+            and unsupported["database"]["query_count"] is None
+        )
+        checks["source_and_readonly_protected"] = bool(
+            _hash_regular(ws.source_path) == canonical_sha
+            and _hash_regular(valid_case) == valid_case_sha
+            and not list(ws.work_root.glob(ISOLATED_PREFIX + "*"))
+        )
+        checks["report_redacted_validated"] = bool(
+            redacted and valid["redaction"]["raw_content_exported"] is False
+        )
+        return {
+            "passed": all(checks.values()),
+            "checks": checks,
+            "diagnostic": valid,
+        }
+    finally:
+        ws.cleanup()
+        cd.prune_runtime_root(lc.RUNTIME_DIR)
+
+
 def _failure_report(exc: BaseException) -> dict[str, Any]:
     return {
         "format": REPORT_FORMAT,
@@ -2927,6 +3824,7 @@ def run_fts_diagnostic_drill() -> dict[str, Any]:
         ("business_logic_and_index_drift", _scenario_business_and_drift),
         ("inverted_corruption_with_select_ok", _scenario_inverted_corruption),
         ("trust_source_and_capability_safety", _scenario_trust_source_safety),
+        ("mixed_unicode61_scope_isolation", _scenario_mixed_unicode_scope_isolation),
     ):
         try:
             scenarios[name] = func()

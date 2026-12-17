@@ -306,7 +306,7 @@ SPECS: tuple[GroupSpec, ...] = (
         test_entry="fts_diagnostic_drill.py",
         test_entry_kind="module_cli",
         test_pattern="test_fts_diagnostic_drill.py",
-        expected_tests=10,
+        expected_tests=13,
         drill_entry="fts_diagnostic_drill.py",
         drill_format="u-aetheria.fts-diagnostic-drill-report-v1",
         expected_scenarios=(
@@ -314,6 +314,7 @@ SPECS: tuple[GroupSpec, ...] = (
             "business_logic_and_index_drift",
             "inverted_corruption_with_select_ok",
             "trust_source_and_capability_safety",
+            "mixed_unicode61_scope_isolation",
         ),
         aliases=("d18",),
     ),
@@ -323,7 +324,7 @@ SPECS: tuple[GroupSpec, ...] = (
         test_entry="wal_crash_drill.py",
         test_entry_kind="module_cli",
         test_pattern="test_wal_crash_drill.py",
-        expected_tests=10,
+        expected_tests=13,
         drill_entry="wal_crash_drill.py",
         drill_format="u-aetheria.wal-crash-drill-report-v1",
         expected_scenarios=(
@@ -332,6 +333,7 @@ SPECS: tuple[GroupSpec, ...] = (
             "retry_reopen_idempotence",
             "non_atomic_split_and_safety",
             "cold_reopen_and_write_replay_boundary",
+            "reader_blocks_checkpoint_recovery",
         ),
         aliases=("d19",),
     ),
