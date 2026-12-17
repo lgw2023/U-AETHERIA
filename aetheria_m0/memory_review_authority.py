@@ -20,6 +20,18 @@ def digest(value):
                              allow_nan=False).encode("ascii")).hexdigest()
 
 
+def review_payload(target, change, hash_value=digest):
+    if "typed" in change:
+        review = change["typed"]
+        if (change["action"] not in ("accept", "update", "correct") or type(review) is not dict
+                or not isinstance(review.get("stamp"), str) or len(review["stamp"]) != 64):
+            raise Rejected("invalid_request")
+        # The stamp binds source, type, permission and base. The receipt
+        # additionally covers every explicit identity and owner amendment.
+        return hash_value(["typed-review-v1", target, change])
+    return hash_value([target, change])
+
+
 def fingerprint(scope, key, permission, payload_sha256):
     return digest([DOMAIN, list(scope), key, permission, payload_sha256])
 
@@ -63,7 +75,7 @@ def command(store, method, request, valid_id, review_fields):
         if "subject_actor_id" in change and not valid_id(change["subject_actor_id"]):
             raise Rejected("invalid_request")
         try:
-            payload = digest([target, change])
+            payload = review_payload(target, change)
         except (TypeError, ValueError, RecursionError):
             raise Rejected("invalid_request") from None
     else:

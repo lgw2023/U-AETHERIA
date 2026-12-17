@@ -24,6 +24,7 @@ class Memory:
     def __init__(self, db, identity, extractor=None):
         self.db = db
         version = db.execute("PRAGMA user_version").fetchone()[0]
+        self.typed = version >= 26
         self.full_message = version >= 22
         self.result_table = "model_memory_results" if version >= 21 else "assisted_results"
         self.observations = version >= 20
@@ -134,7 +135,7 @@ class Memory:
               AND v.status='active'
         """, (*scope, subject, memory_type, topic)).fetchone()
 
-    def propose(self, scope, permission, raw, claim, *, creator=None):
+    def propose(self, scope, permission, raw, claim, *, creator=None, typed_source=None):
         subject = self.subject(scope, claim.subject_kind) if claim.subject_kind in {"owner", "character"} else None
         if claim.topic.startswith("relationship.external."):
             # This closed assertion explicitly names an already confirmed, role-local Actor ID.
@@ -146,7 +147,10 @@ class Memory:
         base = current["version"] if current else 0
         signature = digest([subject or raw["source_event_id"], claim.memory_type, claim.topic,
                             claim.content, base, permission])
-        prior = self.db.execute("""
+        # Every typed transition is a separate, explicitly selected source.
+        if typed_source:
+            signature = digest([signature, typed_source])
+        prior = None if typed_source else self.db.execute("""
             SELECT id FROM memory_candidates WHERE (owner_id,character_id)=(?,?)
               AND (signature=? OR (subject_actor_id=? AND memory_type=? AND topic=? AND content=?
                     AND (status='rejected' OR (status='accepted' AND memory_id=? AND permission_version=?))))
@@ -211,9 +215,15 @@ class Memory:
         if type(limit) is not int or not 1 <= limit <= 20:
             raise Rejected("invalid_request")
         if candidate:
-            self.candidate(scope, candidate)
+            item = self.candidate(scope, candidate)
+            if self.typed and item["topic"].startswith("m2."):
+                from .typed_memory import detail
+                detail(self, scope, permission, item, candidate=True)
         else:
-            self.current_item(scope, memory)
+            item = self.current_item(scope, memory)
+            if self.typed and item["topic"].startswith("m2."):
+                from .typed_memory import closure
+                closure(self, scope, permission, memory, version)
             self.usable_ids(scope, permission, memory=memory, version=version)
         rows = self.evidence(scope, candidate=candidate, memory=memory, version=version,
                              limit=limit+1, after=time_bound(after))
@@ -291,6 +301,15 @@ class Memory:
                     (candidate_id,)).fetchone())
                 if current and not current["forgotten"] and current["permission_version"] == permission:
                     candidate["current_content"] = current["content"]
+        if self.typed and candidate["topic"].startswith("m2.") and not blocks:
+            from .typed_memory import detail
+            try:
+                candidate["typed"] = detail(self, scope, permission, candidate, candidate=True)
+            except Rejected:
+                blocks.append("evidence_unavailable")
+                candidate["content"] = None
+                candidate.pop("proposal", None)
+                candidate.pop("current_content", None)
         candidate.pop("signature")
         return {**candidate, "blocks": blocks, "conflicts": conflicts, "evidence_refs": sources}
 
@@ -303,7 +322,7 @@ class Memory:
             ORDER BY id LIMIT ?
         """, (*scope, status, after or "", limit + 1)).fetchall()
         return {"items": [{key: value for key, value in self.inspect(character, row["id"]).items()
-                           if key not in {"evidence_refs", "conflicts", "proposal", "current_content"}} for row in rows[:limit]],
+                           if key not in {"evidence_refs", "conflicts", "proposal", "current_content", "typed"}} for row in rows[:limit]],
                 "next_cursor": rows[limit-1]["id"] if len(rows) > limit else None}
 
     def review(self, character, target, request_key, change):
@@ -311,8 +330,12 @@ class Memory:
         action = change["action"]
         if action not in ("accept", "update", "edit", "reject", "correct", "forget"):
             raise Rejected("invalid_request")
-        proof = digest([target, change])
+        from .memory_review_authority import review_payload
+        proof = review_payload(target, change, digest)
         with self.db:
+            if ("typed" in change or "person_impact" in change) and not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
+                scope, permission = self.access(character)
             return self._review_locked(scope, permission, target, request_key, change, proof)
 
     def _review_locked(self, scope, permission, target, request_key, change, proof):
@@ -353,6 +376,14 @@ class Memory:
         if row["permission_version"] != permission:
             raise Rejected("evidence_unavailable")
         evidence = self.usable_ids(scope, permission, candidate=candidate_id)
+        if self.typed and row["topic"].startswith("m2.") and self.db.execute(
+                "SELECT 1 FROM memory_candidate_details WHERE candidate_id=?", (candidate_id,)).fetchone():
+            from .typed_memory import publish
+            if action not in ("accept", "update"):
+                raise Rejected("invalid_request")
+            return publish(self, scope, permission, row, change, review_id, actor, timestamp)
+        if "typed" in change:
+            raise Rejected("invalid_request")
         if action == "edit":
             return self.edit_candidate(scope, row, change)
         if row["subject_actor_id"] is None:
@@ -478,11 +509,22 @@ class Memory:
         if row["forgotten"] or (action == "correct" and self.topic_suppressed(scope, row["subject_actor_id"], row["topic"])):
             raise Rejected("evidence_unavailable")
         if action == "forget":
+            if "person_impact" in change:
+                from .typed_memory import forget_related
+                forget_related(self, scope, permission, row, change["person_impact"])
+            if self.typed and row["topic"].startswith("m2."):
+                from .typed_memory import revoke
+                revoke(self.db, scope, memory_id, row["version"])
             self.forget(scope, memory_id, review_id, timestamp)
             return {"memory_id": memory_id, "version": row["version"], "status": "suppressed_local"}
         if row["permission_version"] != permission:
             raise Rejected("evidence_unavailable")
         evidence = self.usable_ids(scope, permission, memory=memory_id, version=row["version"])
+        if self.typed and row["topic"].startswith("m2."):
+            from .typed_memory import publish
+            return publish(self, scope, permission, row, change, review_id, actor, timestamp)
+        if "typed" in change:
+            raise Rejected("invalid_request")
         content = change.get("content")
         from_local = self.full_message and self.db.execute("""
             SELECT 1 FROM memory_source_links JOIN local_discovery_spans USING(evidence_id)

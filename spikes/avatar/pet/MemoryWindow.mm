@@ -159,6 +159,55 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     OverviewText = 1, OverviewCognition, OverviewCandidates, OverviewMemory, OverviewCompanion, OverviewAutomatic
 };
 
+static NSString *typedKind(NSDictionary *data) {
+    return (@{@"event":@"事件", @"relation":@"人物关系", @"open_loop":@"约定"})[data[@"kind"]] ?: @"";
+}
+
+static NSString *roleName(id ref) {
+    if ([ref isKindOfClass:NSDictionary.class]) return ref[@"mention"];
+    if ([ref isEqual:@"owner"]) return @"本人";
+    if ([ref isEqual:@"character"]) return @"当前角色";
+    return [ref description];
+}
+
+static NSDictionary *typedLabels(void) {
+    return @{@"content":@"摘要", @"actor":@"行动者", @"recipient":@"接收者", @"object_person":@"涉及的人",
+        @"object":@"对象", @"action":@"动作", @"location":@"地点", @"quantity":@"数量", @"condition":@"条件",
+        @"from":@"关系起点", @"to":@"关系终点", @"relation":@"关系", @"direction":@"方向", @"holder":@"约定人",
+        @"counterparty":@"另一方", @"commitment":@"约定内容", @"loop_kind":@"约定类型", @"modality":@"表述方式",
+        @"state":@"状态", @"phase":@"阶段", @"time_quote":@"原文时间", @"time_zone":@"时区", @"precision":@"精度",
+        @"valid_at":@"生效时间", @"invalid_at":@"失效时间", @"due_from":@"开始时间", @"due_until":@"截止时间"};
+}
+
+static NSString *typedValue(NSString *key, id value) {
+    if (![@[@"phase",@"state",@"direction",@"loop_kind",@"modality",@"precision"] containsObject:key])
+        return roleName(value);
+    return (@{@"intended":@"有意愿",@"planned":@"计划中",@"in_progress":@"进行中",@"changed":@"已变更",
+        @"cancelled":@"已取消",@"completed":@"已完成",@"confirmed":@"已确认",@"ended":@"已结束",
+        @"corrected":@"已更正",@"open":@"待办",@"deferred":@"推迟",@"withdrawn":@"撤回",@"expired":@"已过期",
+        @"directed":@"单向",@"mutual":@"双向",@"asserted":@"陈述",@"reported":@"转述",@"conditional":@"有条件",
+        @"denied":@"否定",@"owner_plan":@"本人计划",@"agreement":@"双方约定",@"pending_confirmation":@"尚待确认",
+        @"instant":@"时刻",@"day":@"日",@"month":@"月",@"year":@"年",@"interval":@"区间",@"relative":@"相对时间"})[value] ?: value;
+}
+
+static NSString *typedDescription(NSDictionary *detail) {
+    NSDictionary *data = detail[@"payload"], *labels = typedLabels();
+    NSMutableString *text = [NSMutableString string];
+    for (NSString *key in [data.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        if (!labels[key]) continue;
+        id value = data[key];
+        [text appendFormat:@"%@　%@",labels[key],[value isKindOfClass:NSNumber.class] ? autoDate(value) : typedValue(key,value)];
+        if ([value isKindOfClass:NSDictionary.class]) {
+            NSString *identifier = detail[@"people"][value[@"external_id"]];
+            if (identifier) [text appendFormat:@"（%@）",identifier];
+        }
+        [text appendString:@"\n"];
+    }
+    for (NSDictionary *edge in detail[@"parents"])
+        [text appendFormat:@"依据 %@　%@ v%@\n",edge[@"role"],edge[@"id"],edge[@"version"]];
+    return text;
+}
+
 @interface MemoryOverviewDocument : NSView
 @end
 
@@ -202,6 +251,8 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     NSPopUpButton *_observationTopics;
     NSButton *_observe, *_assist, *_preview, *_authorize, *_confirmExtraction, *_disableExtraction, *_restore, *_cancelExtraction, *_recall;
     NSPopUpButton *_budget;
+    NSAlert *_typedSheet;
+    NSDictionary *_updateTarget;
     NSDictionary *_assistFields, *_assistPlan, *_recallPlan;
     NSString *_original;
     NSURL *_unsavedURL;
@@ -295,12 +346,15 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     _next.enabled = ready && _listCursor;
     _keyword.enabled = _search.enabled = ready && !self.candidates;
     _accept.enabled = _reject.enabled = chosen && self.candidates;
+    if (_target[@"typed"]) _accept.title = [_target[@"base_version"] integerValue] ? @"更新此记忆…" : @"核对并接受…";
     BOOL anotherUnsaved = chosen && _unsavedURL && ![_unsavedURL isEqual:[self draftURL:_target[@"id"]]];
-    _edit.enabled = _save.enabled = chosen && !anotherUnsaved;
+    _edit.enabled = chosen && !anotherUnsaved;
+    _save.enabled = _edit.enabled && !(_target[@"typed"] && self.candidates);
     if (anotherUnsaved) _notice.stringValue = @"另一条审核草稿尚未写入，请先恢复本机资料目录的写入";
     _forget.enabled = chosen && !self.candidates;
     _more.enabled = chosen && _evidenceCursor;
-    _save.title = self.candidates ? @"保存编辑（仍待审）" : @"保存纠正";
+    _save.title = _target[@"typed"] ? (self.candidates ? @"随接受保存" : @"核对并纠正…") :
+        (self.candidates ? @"保存编辑（仍待审）" : @"保存纠正");
     if (_verifyAccepted && _accepted && ready && _window.visible && !self.showingOverview) {
         _verifyAccepted = NO;
         [self findAccepted:nil action:nil];
@@ -705,6 +759,8 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
 }
 
 - (void)dismissSheets {
+    NSWindow *typed = _typedSheet.window;
+    if (typed.sheetParent) [typed.sheetParent endSheet:typed returnCode:NSModalResponseCancel];
     NSWindow *sheet = _cognitionSheet.window;
     if (sheet.sheetParent) [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseCancel];
     NSWindow *followup = _followupSheet.window;
@@ -1255,7 +1311,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
 }
 
 - (void)resetAssistance {
-    _assistFields = _assistPlan = nil;
+    _updateTarget = _assistFields = _assistPlan = nil;
     _original = nil;
     _recallPlan = nil;
 }
@@ -1276,11 +1332,13 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         return;
     }
     if (sender == _assist) {
+        NSDictionary *selected = !self.candidates && _target[@"typed"] ? _target : nil;
         [self clearDetail];
         NSDictionary *src = _source.selectedItem.representedObject;
         if (!src) return;
         // AppKit can deliver the popup action after the assisted-source reply.
         [self selectSource:src];
+        _updateTarget = selected;
         NSDictionary *fields = @{@"source_event_id":src[@"source_event_id"], @"seq":src[@"seq"]};
         _assistFields = fields;
         [self rpc:@"assisted_source" fields:fields done:^(NSDictionary *r){
@@ -1290,7 +1348,8 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
             self->_evidence.string = self->_original;
             [self->_evidence setSelectedRange:NSMakeRange(0,self->_original.length)];
             [self->_window makeFirstResponder:self->_evidence];
-            self->_notice.stringValue = @"请在上方原文中选中一项完整的本人事实，再核对发送内容。";
+            self->_notice.stringValue = self->_updateTarget ?
+                @"将更新所选事项。如需新建，请从待审候选页开始提取。" : @"请选择完整的本人原话，再核对发送内容。";
         }];
         return;
     }
@@ -1334,7 +1393,12 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
 
 - (void)previewExtraction {
     NSDictionary *fields = _assistFields;
-    [self rpc:@"assisted_preview" fields:fields done:^(NSDictionary *r){
+    NSMutableDictionary *selection = [fields mutableCopy];
+    if (_updateTarget) {
+        selection[@"memory_id"] = _updateTarget[@"id"];
+        selection[@"memory_version"] = _updateTarget[@"version"];
+    }
+    [self rpc:_updateTarget ? @"assisted_update_preview" : @"assisted_preview" fields:selection done:^(NSDictionary *r){
         if (self->_assistFields != fields) return;
         if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
         self->_assistPlan = r;
@@ -1342,6 +1406,12 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         self->_summary.stringValue = [NSString stringWithFormat:@"用途 memory_extraction　%@ / %@\n%@　凭据 %@ / %@（代次 %@）\n已用 %@ 次，获准累计 %@ 次，单次上限 %@ tokens",
             r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_target"][@"credential_ref"],r[@"credential_source"],r[@"credential_generation"],
             r[@"used"],r[@"max_calls"],r[@"max_tokens"]];
+        if ([r[@"discovery_rules"] isEqual:@"memory_extraction_v3"]) {
+            NSString *target = self->_updateTarget ? [NSString stringWithFormat:@"更新 v%@　%@（仅本机）",
+                self->_updateTarget[@"version"],self->_updateTarget[@"content"]] : @"新建独立事项";
+            self->_evidence.string = [NSString stringWithFormat:@"%@\n%@　Thinking %@　原流 %@ 字节　公开 %@ 字符\n%@",
+                target,r[@"discovery_rules"],r[@"thinking_effort"],r[@"raw_limit"],r[@"public_chars"],self->_evidence.string];
+        }
         self->_notice.stringValue = @"仅检查已知受限模式，请核对选段中的主体和私人信息。";
     }];
 }
@@ -1426,7 +1496,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
 - (void)findAccepted:(id)after action:(NSButton *)action {
     NSDictionary *receipt = _accepted;
     NSUInteger epoch = _useEpoch;
-    NSMutableDictionary *fields = [@{@"query":@{}, @"limit":@12} mutableCopy];
+    NSMutableDictionary *fields = [@{@"query":@{@"include_typed":@YES}, @"limit":@5} mutableCopy];
     if (after) fields[@"cursor"] = after;
     [self rpc:@"memory_search" fields:fields done:^(NSDictionary *r) {
         if (receipt != self->_accepted || epoch != self->_useEpoch) return;
@@ -1538,7 +1608,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     if (!_online) { _summary.stringValue = @"请连接有效会话后刷新"; [self controls]; return; }
     _summary.stringValue = @"正在读取…";
     NSMutableDictionary *fields = [@{@"limit":@5} mutableCopy];
-    if (!self.candidates) fields[@"query"] = @{@"keyword":_query ?: @""};
+    if (!self.candidates) fields[@"query"] = @{@"keyword":_query ?: @"", @"include_typed":@YES};
     if (after) fields[self.candidates ? @"after" : @"cursor"] = after;
     [self rpc:self.candidates ? @"memory_candidates" : @"memory_search" fields:fields done:^(NSDictionary *r){
         if (after && [r[@"error"] isEqual:@"invalid_cursor"]) {
@@ -1610,6 +1680,15 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
             [item[@"owner_edited"] boolValue] ? @"当前值经 Owner 编辑。 " : @"",
             item[@"current_content"] ? [@"现有记忆　" stringByAppendingString:item[@"current_content"]] : @""];
     }
+    if (NSDictionary *typed = item[@"typed"]) {
+        NSDictionary *prior = [typed[@"previous"] isKindOfClass:NSDictionary.class] ? typed[@"previous"] : nil;
+        NSString *label = typedKind(typed[@"payload"]);
+        self->_summary.stringValue = [NSString stringWithFormat:@"%@　%@ v%@\n%@",label,
+            self.candidates ? @"待核对" : @"本机已审",item[@"version"],content];
+        self->_evidence.string = [NSString stringWithFormat:@"%@%@%@",
+            prior ? [NSString stringWithFormat:@"原版本 v%@　%@\n",item[@"base_version"],typedDescription(prior)] : @"",
+            self.candidates ? @"待核对　" : @"已确认　", typedDescription(typed)];
+    }
     NSURL *url = [self draftURL:item[@"id"]];
     NSString *draft = [_unsavedURL isEqual:url] ? _unsavedText :
         (url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil);
@@ -1650,8 +1729,184 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     }];
 }
 
+- (void)reviewTyped {
+    NSDictionary *item = _target, *detail = item[@"typed"];
+    if (!detail || _typedSheet) return;
+    NSMutableDictionary *data = [detail[@"payload"] mutableCopy];
+    data[@"content"] = _edit.stringValue;
+    NSDictionary *previous = [detail[@"previous"] isKindOfClass:NSDictionary.class] ? detail[@"previous"] : detail;
+    NSString *action = self.candidates ? ([item[@"base_version"] integerValue] ? @"update" : @"accept") : @"correct";
+    NSAlert *sheet = _typedSheet = [NSAlert new];
+    sheet.messageText = [NSString stringWithFormat:@"核对%@和人物指向",typedKind(data)];
+    sheet.informativeText = @"请逐项核实原话与摘要。每个人都需明确选择，同名不会自动合并。保存后需另行授权聊天用途。";
+    [sheet addButtonWithTitle:@"确认保存"];
+    [sheet addButtonWithTitle:@"取消"];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[]];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    NSString *summary = [NSString stringWithFormat:@"本人原话　%@\n%@%@",
+        data[@"quote"],previous != detail ? [@"原版本　" stringByAppendingString:typedDescription(previous)] : @"",
+        typedDescription(@{@"payload":data})];
+    [stack addArrangedSubview:autoText(summary, @"来源与变更", 185)];
+    NSMutableDictionary *choices = [NSMutableDictionary dictionary], *fields = [NSMutableDictionary dictionary];
+    NSMutableArray *roles = [NSMutableArray arrayWithArray:@[@"owner",@"character"]];
+    for (id ref in data.allValues) if ([ref isKindOfClass:NSDictionary.class] && ![roles containsObject:ref]) [roles addObject:ref];
+    NSDictionary *labels = typedLabels();
+    NSDictionary *enums = @{
+        @"phase":@[@"intended",@"planned",@"in_progress",@"changed",@"cancelled",@"completed"],
+        @"state":[data[@"kind"] isEqual:@"relation"] ? @[@"confirmed",@"ended",@"corrected"] :
+            @[@"open",@"deferred",@"completed",@"withdrawn",@"expired"],
+        @"direction":@[@"directed",@"mutual"],
+        @"modality":@[@"asserted",@"planned",@"reported",@"conditional",@"corrected",@"denied"],
+        @"loop_kind":@[@"owner_plan",@"agreement",@"pending_confirmation"],
+        @"precision":@[@"instant",@"day",@"month",@"year",@"interval",@"relative"]};
+    for (NSString *key in [data.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        id ref = data[key];
+        if (!labels[key] || [key isEqual:@"content"]) continue;
+        NSControl *control = nil;
+        if (enums[key] || [@[@"actor",@"recipient",@"object_person",@"from",@"to",@"holder",@"counterparty"] containsObject:key]) {
+            NSPopUpButton *menu = [NSPopUpButton new];
+            for (id role in (enums[key] ?: roles)) {
+                NSMenuItem *option = [[NSMenuItem alloc] initWithTitle:typedValue(key,role) action:nil keyEquivalent:@""];
+                option.representedObject = role;
+                [menu.menu addItem:option];
+                if ([role isEqual:ref]) [menu selectItem:option];
+            }
+            control = menu;
+        } else if ([ref isKindOfClass:NSString.class]) control = [NSTextField textFieldWithString:ref];
+        if (!control) continue;
+        fields[key] = control;
+        [control.widthAnchor constraintEqualToConstant:310].active = YES;
+        [stack addArrangedSubview:[NSStackView stackViewWithViews:@[[NSTextField labelWithString:labels[key]],control]]];
+    }
+    for (id ref in roles) {
+        if (![ref isKindOfClass:NSDictionary.class]) continue;
+        NSPopUpButton *menu = [NSPopUpButton new];
+        [menu addItemWithTitle:[NSString stringWithFormat:@"%@　请选择身份",roleName(ref)]];
+        [menu addItemWithTitle:@"独立的新人物"];
+        menu.lastItem.representedObject = @"new";
+        for (NSString *pid in [previous[@"people"] allValues]) {
+            for (id old in [previous[@"payload"] allValues]) {
+                if (![old isKindOfClass:NSDictionary.class] || ![previous[@"people"][old[@"external_id"]] isEqual:pid]) continue;
+                [menu addItemWithTitle:[NSString stringWithFormat:@"沿用 %@ · %@",roleName(old),pid]];
+                menu.lastItem.representedObject = pid;
+                break;
+            }
+        }
+        for (NSDictionary *option in item[@"identity_options"]) {
+            NSString *title = [NSString stringWithFormat:@"沿用 %@ · %@ · %@（关联依据 v%@）",option[@"mention"],
+                option[@"person"],option[@"content"],option[@"parent"][@"version"]];
+            [menu addItemWithTitle:title];
+            menu.lastItem.representedObject = option;
+        }
+        [menu.widthAnchor constraintEqualToConstant:445].active = YES;
+        choices[ref[@"external_id"]] = menu;
+        [stack addArrangedSubview:menu];
+    }
+    BOOL distinct = [detail[@"confirm_distinct"] boolValue];
+    NSButton *separate = [NSButton checkboxWithTitle:@"我确认此事与已停止使用的内容无关" target:nil action:nil];
+    if (distinct) [stack addArrangedSubview:separate];
+    [stack setFrameSize:stack.fittingSize];
+    if (stack.fittingSize.height > 460) {
+        NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,490,460)];
+        scroll.hasVerticalScroller = YES;
+        scroll.documentView = stack;
+        [stack scrollPoint:NSMakePoint(0,stack.frame.size.height)];
+        sheet.accessoryView = scroll;
+    } else sheet.accessoryView = stack;
+    NSUInteger revision = _revision;
+    [sheet beginSheetModalForWindow:_window completionHandler:^(NSModalResponse response) {
+        self->_typedSheet = nil;
+        if (response != NSAlertFirstButtonReturn || revision != self->_revision || item != self->_target) return;
+        for (NSString *key in fields) {
+            NSControl *field = fields[key];
+            data[key] = [field isKindOfClass:NSPopUpButton.class] ?
+                ((NSPopUpButton *)field).selectedItem.representedObject : field.stringValue;
+        }
+        NSMutableArray *parents = [([previous[@"parents"] count] ? previous[@"parents"] : detail[@"parents"]) mutableCopy];
+        NSMutableDictionary *people = [NSMutableDictionary dictionary];
+        for (id role in data.allValues) if ([role isKindOfClass:NSDictionary.class]) {
+            NSString *alias = role[@"external_id"];
+            id selection = ((NSPopUpButton *)choices[alias]).selectedItem.representedObject;
+            if (!selection) { self->_notice.stringValue = @"请重新核对并选择每个人的身份"; return; }
+            if ([selection isKindOfClass:NSDictionary.class]) {
+                if (![parents containsObject:selection[@"parent"]]) [parents addObject:selection[@"parent"]];
+                selection = selection[@"person"];
+            }
+            people[alias] = selection;
+        }
+        NSMutableDictionary *typed = [@{@"stamp":detail[@"stamp"], @"payload":data, @"people":people, @"parents":parents} mutableCopy];
+        if (distinct) typed[@"distinct"] = @(separate.state == NSControlStateValueOn);
+        NSDictionary *change = @{@"action":action, @"expected_version":item[@"version"], @"typed":typed};
+        self->_pending = @{@"change":change, @"request_key":NSUUID.UUID.UUIDString, @"target_id":item[@"id"]};
+        [self retry:nil];
+    }];
+}
+
+- (void)reviewPersonForget:(NSDictionary *)item {
+    NSDictionary *detail = item[@"typed"];
+    NSAlert *sheet = _typedSheet = [NSAlert new];
+    sheet.messageText = @"选择停止使用的范围";
+    sheet.informativeText = @"停止使用会封锁选中的记忆及其来源。原始聊天记录仍保留。";
+    [sheet addButtonWithTitle:@"仅此事项"];
+    [sheet addButtonWithTitle:@"核对关联范围…"];
+    [sheet addButtonWithTitle:@"取消"];
+    NSPopUpButton *menu = [NSPopUpButton new];
+    NSMutableSet *seen = [NSMutableSet set];
+    for (id role in [detail[@"payload"] allValues]) {
+        if (![role isKindOfClass:NSDictionary.class]) continue;
+        NSString *pid = detail[@"people"][role[@"external_id"]];
+        if (!pid || [seen containsObject:pid]) continue;
+        [seen addObject:pid];
+        [menu addItemWithTitle:[NSString stringWithFormat:@"%@ · %@",roleName(role),pid]];
+        menu.lastItem.representedObject = pid;
+    }
+    [menu sizeToFit];
+    sheet.accessoryView = menu;
+    NSUInteger revision = _revision;
+    void (^submit)(NSDictionary *) = ^(NSDictionary *impact) {
+        if (item != self->_target || revision != self->_revision || self->_pending) return;
+        NSMutableDictionary *change = [@{@"action":@"forget",@"expected_version":item[@"version"]} mutableCopy];
+        if (impact) change[@"person_impact"] = impact;
+        self->_pending = @{@"change":change,@"target_id":item[@"id"],@"request_key":NSUUID.UUID.UUIDString};
+        [self retry:nil];
+    };
+    [sheet beginSheetModalForWindow:_window completionHandler:^(NSModalResponse response) {
+        self->_typedSheet = nil;
+        if (revision != self->_revision || item != self->_target) return;
+        if (response == NSAlertFirstButtonReturn) { submit(nil); return; }
+        if (response != NSAlertSecondButtonReturn || !menu.selectedItem.representedObject) return;
+        NSDictionary *query = @{@"memory_id":item[@"id"],@"memory_version":item[@"version"],
+                                @"person":menu.selectedItem.representedObject};
+        [self rpc:@"memory_search" fields:@{@"query":query} done:^(NSDictionary *impact) {
+            if (impact[@"error"] || ![impact[@"items"] count]) { self->_notice.stringValue = @"范围已变更，请刷新"; return; }
+            NSAlert *confirm = self->_typedSheet = [NSAlert new];
+            confirm.messageText = [NSString stringWithFormat:@"停止使用关联的 %lu 项记忆？",(unsigned long)[impact[@"items"] count]];
+            confirm.informativeText = @"范围包含此人在本角色中的历史关联及依赖这些记录的事项。";
+            NSMutableString *rows = [NSMutableString stringWithFormat:@"%@\n",menu.titleOfSelectedItem];
+            for (NSDictionary *row in impact[@"items"])
+                [rows appendFormat:@"%@ v%@\n",row[@"memory_id"],row[@"version"]];
+            confirm.accessoryView = autoText(rows,@"即将封锁的版本",150);
+            [confirm addButtonWithTitle:@"取消"];
+            [confirm addButtonWithTitle:@"确认停止使用以上全部事项"];
+            [confirm beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse choice) {
+                self->_typedSheet = nil;
+                if (choice == NSAlertSecondButtonReturn) submit(impact);
+            }];
+        }];
+    }];
+}
+
 - (void)review:(id)sender {
     if (!_target || _busy || _pending) return;
+    if (sender == _forget && [_target[@"typed"][@"people"] count]) {
+        [self reviewPersonForget:_target];
+        return;
+    }
+    if (_target[@"typed"] && (sender == _accept || sender == _save)) {
+        [self reviewTyped];
+        return;
+    }
     if (sender == _save && [_edit.stringValue isEqual:stringValue(_target[@"content"])]) {
         _notice.stringValue = @"内容未变更";
         return;

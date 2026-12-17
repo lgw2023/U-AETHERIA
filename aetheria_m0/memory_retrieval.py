@@ -41,7 +41,7 @@ class KeywordRetrieval:
         self.memory = memory
         self.db = memory.db
 
-    def search(self, character, query, cursor, limit, *, context_only=False):
+    def search(self, character, query, cursor, limit, *, context_only=False, owner_review=False):
         scope, permission = self.memory.access(character)
         subject, kind, keyword, status, visibility, start, end = filters(query)
         if type(limit) is not int or not 1 <= limit <= 12:
@@ -50,6 +50,10 @@ class KeywordRetrieval:
             SELECT coalesce(max(seq),0) FROM memory_reviews WHERE (owner_id,character_id)=(?,?)
         """, scope).fetchone()[0]
         binding = digest([scope, permission, revision, subject, kind, keyword, status, visibility, start, end, context_only])
+        if owner_review:
+            if context_only or status != "active" or limit > 5:
+                raise Rejected("invalid_request")
+            binding = digest(["owner-review", binding])
         after = None
         if cursor is not None:
             if (not isinstance(cursor, dict) or cursor.get("binding") != binding
@@ -62,8 +66,23 @@ class KeywordRetrieval:
                     or not -(2**63) < after[3] <= -1):
                 raise Rejected("invalid_cursor")
         timestamp = now_ms()
-        rows = self.query(scope, permission, subject, kind, keyword, status, visibility, start, end,
-                          timestamp, after, limit + 1, context_only)
+        rows = []
+        while len(rows) <= limit:
+            batch = self.query(scope, permission, subject, kind, keyword, status, visibility, start, end,
+                               timestamp, after, limit + 1, context_only, owner_review=owner_review)
+            for row in batch:
+                if owner_review and row["topic"].startswith("m2."):
+                    from .typed_memory import closure
+                    try:
+                        key = row["id"], row["version"]
+                        detail = closure(self.memory, scope, permission, *key)[key]
+                    except Rejected:
+                        continue
+                    row = dict(row, typed=detail)
+                rows.append(row)
+            if len(batch) <= limit or not owner_review:
+                break
+            after = [batch[-1][k] for k in ("rank", "time_rank", "id", "version_rank")]
         items = []
         for row in rows[:limit]:
             item = dict(row)
@@ -84,7 +103,7 @@ class KeywordRetrieval:
 
     def query(self, scope, permission, subject, kind, keyword, status, visibility, start, end, timestamp,
               after, limit, context_only, *, exact=None, automatic=False, recipient=None, recall_binding=None,
-              metadata_only=False):
+              metadata_only=False, owner_review=False):
         # The materialized boundary guarantees there is no keyword evaluation on
         # rows outside Owner/Character/Actor/lifecycle/evidence scope.
         if status == "forgotten":
@@ -117,6 +136,32 @@ class KeywordRetrieval:
                 AND ar.binding_hash=:recall_binding AND ar.permission_version=:permission))"""
         if context_only and exact is None:
             recall_gate += " AND i.topic NOT GLOB 'observation.*'"
+        if self.memory.typed and owner_review:
+            # The private owner list can include typed versions. Exclude an
+            # unavailable ancestor before evaluating even a literal search.
+            recall_gate += """ AND (i.topic NOT GLOB 'm2.*' OR NOT EXISTS (
+                WITH RECURSIVE lineage(mid,rev) AS (
+                    SELECT i.id,v.version
+                    UNION SELECT d.parent_memory_id,d.parent_version FROM memory_dependencies d
+                    JOIN lineage a ON (d.memory_id,d.version)=(a.mid,a.rev)
+                    WHERE (d.owner_id,d.character_id)=(:owner,:character)
+                )
+                SELECT 1 FROM lineage a JOIN memory_versions pv ON (pv.memory_id,pv.version)=(a.mid,a.rev)
+                JOIN memory_source_links sl ON (sl.memory_id,sl.version)=(a.mid,a.rev)
+                JOIN memory_evidence pe ON pe.id=sl.evidence_id JOIN experience_sources x USING(source_event_id)
+                JOIN conversation_turns q USING(operation) JOIN conversations c ON c.id=x.conversation_id
+                WHERE pv.status<>'active' OR pv.permission_version<>:permission OR pe.permission_version<>:permission
+                  OR c.state<>'active' OR q.withdrawn_at IS NOT NULL
+                  OR EXISTS (SELECT 1 FROM memory_invalidations z WHERE (z.memory_id,z.version)=(a.mid,a.rev))
+                  OR EXISTS (SELECT 1 FROM memory_tombstones z WHERE z.memory_id=a.mid)
+                  OR EXISTS (SELECT 1 FROM memory_suppressed_turns z WHERE z.operation=x.operation)
+            ))"""
+        if self.memory.typed and not owner_review:
+            from .typed_memory import TABLE
+            for table in TABLE.values():
+                recall_gate += f""" AND NOT EXISTS (SELECT 1 FROM {table} tv
+                    WHERE (tv.owner_id,tv.character_id,tv.memory_id,tv.version)=
+                          (i.owner_id,i.character_id,i.id,v.version))"""
         cursor = after or (None, None, None, None)
         eligible_limit = f"LIMIT {MAX_ELIGIBLE + 1}" if automatic else ""
         if metadata_only:
@@ -310,7 +355,14 @@ class MemoryProjection:
         if reasons:
             return reasons
         try:
-            self.approved(scope, permission, subject, memory_id, version, timestamp=timestamp)
+            from .typed_memory import closure, version_kind
+            memory = self.retrieval.memory
+            if version_kind(memory, scope, memory_id, version):
+                if memory.access(scope[1]) != (scope, permission) or subject != memory.owner_actor():
+                    return ("evidence_unavailable",)
+                closure(memory, scope, permission, memory_id, version, at=timestamp)
+            else:
+                self.approved(scope, permission, subject, memory_id, version, timestamp=timestamp)
         except Rejected:
             return ("evidence_unavailable",)
         return ()

@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 
-from . import assisted_claim as policy
+from . import assisted_claim as policy, memory_extraction_v3 as v3, typed_memory
 from .adapters import DSHAdapter
 from .schema_pipeline import MEMORY_INSTRUCTION, MEMORY_SCHEMA
 from .identity import Rejected, Scope, new_id, now_ms
@@ -18,6 +18,8 @@ FIELDS = {
     "observation_record": ("source_event_id", "start", "end", "topic", "review", "confirmed"),
     "assisted_source": ("source_event_id",),
     "assisted_preview": ("source_event_id", "start", "end", "renderer_pid", "request_key"),
+    "assisted_update_preview": ("source_event_id", "start", "end", "renderer_pid", "request_key",
+                                "memory_id", "memory_version"),
     "assisted_authorize": ("review", "max_calls"),
     "assisted_disable": (),
     "assisted_confirm": ("source_event_id", "start", "end", "renderer_pid", "preview", "request_key"),
@@ -66,6 +68,12 @@ class AssistedMemory:
             scope, require_ready=ready, purpose="text_chat_memory" if recall else "memory_extraction")
         if self.core.schema and not recall:
             binding = {**binding, "discovery_rules": MEMORY_SCHEMA}
+            route = self.core.live.public
+            if (self.attempt_table == "extraction_attempts" and self.core.schema_v2
+                    and route.get("role_schema") == v3.ROLE_SCHEMA):
+                if not self.core.gateway or not self.memory.typed or route["thinking"] != "enabled":
+                    raise Rejected("live_unavailable")
+                binding.update(v3.controls(route["max_output_tokens"]))
             review = digest(binding)
         return review, budget, binding
 
@@ -142,12 +150,31 @@ class AssistedMemory:
         review, budget, binding = self.binding(scope)
         grant = self.db.execute("""SELECT id,max_calls FROM extraction_grants
             WHERE owner_id=? AND character_id=? AND enabled=1 AND binding_hash=?""", (*scope[:2], review)).fetchone()
+        target = None
+        if binding.get("discovery_rules") == v3.SCHEMA:
+            instruction = v3.INSTRUCTION
+            # Only the local preview carries the selected chain. Reconstruct
+            # it from the durable receipt on each validation, never the prompt.
+            if "memory_id" in req.keys():
+                target = (req["memory_id"], req["memory_version"])
+            elif "preview" in req.keys() and isinstance(req["preview"], str) and "." in req["preview"]:
+                try:
+                    _, mid, version = req["preview"].split(".")
+                    target = (mid, int(version))
+                except ValueError:
+                    raise Rejected("invalid_request") from None
+            if target:
+                typed_memory.closure(self.memory, scope[:2], stamp[0], *target)
+        elif "memory_id" in req.keys():
+            raise Rejected("invalid_request")
         source_hash = hash_text(raw["content"])
         input_hash = hash_text(instruction + "\0" + text)
         frozen = [*scope, req["source_event_id"], req["start"], req["end"], source_hash, input_hash, pid,
                   *stamp, grant["id"] if grant else None, review]
+        preview = (digest([req["request_key"], frozen, target]) + ".%s.%d" % target if target
+                   else digest([req["request_key"], frozen]))
         return dict(text=text, instruction=instruction, review=self.authorization_review(scope,review), used=self.spent(budget),
-                    max_calls=grant["max_calls"] if grant else 0, authorized=bool(grant), preview=digest([req["request_key"],frozen]),
+                    max_calls=grant["max_calls"] if grant else 0, authorized=bool(grant), preview=preview, **({"target": target} if target else {}),
                     **{k:v for k,v in binding.items() if k != "credential_tag"}), frozen
 
     def receipt(self, scope, key):
@@ -195,7 +222,7 @@ class AssistedMemory:
                 self.db.execute("INSERT INTO extraction_grants VALUES (?,?,?,?,?,?,?,1)",
                                 (new_id(), *scope[:2], review, json.dumps(binding), budget, maximum))
             return {"authorized": True}
-        if method == "assisted_preview":
+        if method in ("assisted_preview", "assisted_update_preview"):
             return self.plan(scope, req)[0]
         key = req["request_key"]
         prior = self.db.execute("SELECT * FROM extraction_attempts WHERE request_key=?", (key,)).fetchone()
@@ -247,11 +274,16 @@ class AssistedMemory:
         if type(version) is not int or not self.memory.assisted_version(mid, version):
             raise Rejected("evidence_unavailable")
         _, permission = self.memory.access(scope.character_id)
-        self.core.store.memory_projection.approved(scope[:2], permission, self.memory.owner_actor(), mid, version)
+        typed = typed_memory.version_kind(self.memory, scope[:2], mid, version)
+        if not typed:
+            self.core.store.memory_projection.approved(scope[:2], permission, self.memory.owner_actor(), mid, version)
         row = self.db.execute("SELECT * FROM assisted_recall WHERE memory_id=? AND version=?", (mid,version)).fetchone()
         if method.endswith("_set") and req["allow"] is False:
             with self.db:
-                self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=? AND version=?", (mid,version))
+                if typed:
+                    typed_memory.revoke(self.db, scope[:2], mid, version)
+                else:
+                    self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=? AND version=?", (mid,version))
             self.core.wake.set()
             return {"enabled":False}
         binding_id, _, binding = self.binding(scope, recall=True)
@@ -259,12 +291,25 @@ class AssistedMemory:
             raise Rejected("memory_category_unapproved")
         recipient = digest(asdict(self.core.effective_recipient))
         review = digest([binding_id, mid, version, recipient, row["receipt"] if row else None, bool(row and row["enabled"])])
+        if typed:
+            group = typed_memory.closure(self.memory, scope[:2], permission, mid, version, at=self.clock())
+            receipts = []
+            for key in sorted(group.keys() - {(mid, version)}):
+                approved = self.db.execute("""SELECT receipt FROM eligible_assisted_recall
+                    WHERE (memory_id,version,recipient,binding_hash,permission_version)=(?,?,?,?,?)""",
+                                           (*key, recipient, binding_id, permission)).fetchone()
+                if not approved:
+                    raise Rejected("evidence_unavailable")
+                receipts.append((*key, approved["receipt"]))
+            review = digest([review, group[mid, version]["stamp"], receipts])
         if method.endswith("_review"):
             return dict(review=review, enabled=bool(row and row["enabled"] and row["binding_hash"] == binding_id),
                         messages_url=binding["messages_url"], model=binding["model"])
         if req["allow"] is not True or review != req["review"]:
             raise Rejected("authorization_changed")
         with self.db:
+            if typed:
+                typed_memory.revoke(self.db, scope[:2], mid, version)
             self.db.execute("""INSERT OR REPLACE INTO assisted_recall VALUES (?,?,?,?,?,?,1)""",
                             (mid,version,new_id(),recipient,binding_id,permission))
         return {"enabled":True}
@@ -294,6 +339,8 @@ class AssistedMemory:
                 async with asyncio.timeout(25):
                     proposal = self.parse_result(await self.gateway_result(scope, key, row, plan), plan)
             else:
+                if plan.get("discovery_rules") == v3.SCHEMA:
+                    raise Rejected("live_unavailable")
                 self.root.mkdir(mode=0o700, exist_ok=True)
                 directory = self.root / attempt
                 directory.mkdir(mode=0o700)
@@ -381,6 +428,11 @@ class AssistedMemory:
         return now_ms()+2000
 
     def parse_result(self, raw, plan):
+        if plan.get("discovery_rules") == v3.SCHEMA:
+            result = v3.parse(raw, plan["text"])
+            if plan.get("target") and not isinstance(result, dict):
+                raise Rejected("unrepresented")
+            return result
         if self.core.schema:
             from .full_message_claim import structured_result
             fact = structured_result(raw, plan["text"])
@@ -397,7 +449,12 @@ class AssistedMemory:
             self.db.execute("INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)",
                             (eid,*scope[:2],row["source_event_id"],stamp[0],VISIBILITY,self.memory.owner_actor(),now_ms()))
         cid = quote = content = qualifiers = None
-        if proposal:
+        if plan.get("discovery_rules") == v3.SCHEMA:
+            rules = v3.SCHEMA
+        if isinstance(proposal, dict) and rules == v3.SCHEMA:
+            cid = typed_memory.propose(self.memory, scope[:2], stamp[0], raw, eid, proposal, plan.get("target"))
+            quote, content, qualifiers = plan["text"], proposal["content"], json.dumps([proposal["modality"]])
+        elif proposal:
             claim, quals = proposal
             content = claim.content
             qualifiers = json.dumps(quals)

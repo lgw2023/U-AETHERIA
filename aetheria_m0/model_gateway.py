@@ -5,7 +5,7 @@ import os
 
 from .gateway_transport import Transport, current_transport, stream_text
 from .identity import Rejected, new_id
-from . import schema_v2
+from . import schema_v2, memory_extraction_v3 as v3
 from .local_intent import IntentPort
 from .schema_pipeline import INTENT_INSTRUCTION, Intent, SLOTS, intent_decision
 
@@ -128,7 +128,10 @@ class ModelGateway:
         key = os.environ.get(ref)
         if not key:
             raise Rejected("live_unavailable")
-        body = json.dumps(dict(model=binding["model"], max_tokens=binding["max_tokens"],
+        typed = binding.get("discovery_rules") == v3.SCHEMA
+        params = v3.transport(binding, instruction) if typed else {}
+        limit = v3.RAW_LIMIT if typed else 65536
+        body = json.dumps(dict(**params, model=binding["model"], max_tokens=binding["max_tokens"],
                                stream=True, system=instruction,
                                messages=[dict(role="user", content=[dict(type="text", text=text)])]),
                           ensure_ascii=False).encode()
@@ -141,7 +144,10 @@ class ModelGateway:
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "Accept": "text/event-stream"}
         try:
             raw = await self.run(attempt, lambda: self.transport.post(
-                binding["messages_url"], binding, headers, body, admit, 65536))
-            return stream_text(raw)
+                binding["messages_url"], binding, headers, body, admit, limit))
+            text = stream_text(raw)
+            if typed and len(text) > v3.PUBLIC_LIMIT:
+                raise Rejected("response_size_limit")
+            return text
         except (ValueError, KeyError, TypeError, RecursionError, asyncio.LimitOverrunError):
             raise Rejected("invalid_output") from None
