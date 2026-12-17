@@ -10,6 +10,7 @@ import stat
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -253,6 +254,11 @@ class SqliteStore:
         )
         self._capacity_cache: dict[str, Any] | None = None
         self._capacity_lock = threading.RLock()
+        self._domain_read_lock = threading.RLock()
+        self._domain_read_conn: sqlite3.Connection | None = None
+        self._domain_read_pid: int | None = None
+        self._domain_read_identity: tuple[int, ...] | None = None
+        self._domain_read_data_version: int | None = None
         self._capacity_rejections = 0
         self._capacity_recoveries = 0
         self._last_error_code: str | None = None
@@ -930,6 +936,210 @@ class SqliteStore:
                 except sqlite3.Error:
                     pass
             raise
+
+    def _invalidate_domain_read_connection(self) -> None:
+        """Drop any cached domain-validation read connection immediately."""
+        with self._domain_read_lock:
+            self._close_domain_read_connection_locked()
+
+    def _close_domain_read_connection_locked(self) -> None:
+        conn = self._domain_read_conn
+        self._domain_read_conn = None
+        self._domain_read_pid = None
+        self._domain_read_identity = None
+        self._domain_read_data_version = None
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+    def close(self) -> None:
+        """Deterministically close the cached domain-validation read connection."""
+        with self._domain_read_lock:
+            self._close_domain_read_connection_locked()
+
+    def __del__(self) -> None:
+        try:
+            lock = getattr(self, "_domain_read_lock", None)
+            if lock is not None:
+                with lock:
+                    self._close_domain_read_connection_locked()
+        except Exception:
+            pass
+
+    def _domain_read_stat_locked(self) -> os.stat_result:
+        try:
+            info = os.stat(self._path)
+        except OSError:
+            self._close_domain_read_connection_locked()
+            raise StoreUnavailableError() from None
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_size == 0
+        ):
+            self._close_domain_read_connection_locked()
+            raise (
+                StoreUnavailableError()
+                if not stat.S_ISREG(info.st_mode)
+                else StoreUntrustedError()
+            )
+        return info
+
+    @staticmethod
+    def _domain_read_signature(
+        info: os.stat_result,
+    ) -> tuple[int, ...]:
+        return (
+            int(info.st_dev),
+            int(info.st_ino),
+            int(info.st_size),
+            int(info.st_mtime_ns),
+            int(info.st_ctime_ns),
+        )
+
+    def _domain_read_connection_locked(
+        self, info: os.stat_result
+    ) -> sqlite3.Connection:
+        identity = self._domain_read_signature(info)
+        pid = os.getpid()
+        conn = self._domain_read_conn
+        if (
+            conn is not None
+            and self._domain_read_pid == pid
+            and self._domain_read_identity == identity
+        ):
+            return conn
+        if (
+            conn is not None
+            and self._domain_read_pid == pid
+            and self._domain_read_identity is not None
+            and self._domain_read_identity[:2] == identity[:2]
+        ):
+            # The file signature changed.  A normal SQLite commit (including
+            # this store's own writes) advances PRAGMA data_version and
+            # SQLite refreshes cached pages safely; an in-place raw overwrite
+            # that preserves the change counter leaves data_version unchanged
+            # and must discard/reopen the connection.  Any error while
+            # probing data_version fails closed immediately (no retry).
+            try:
+                current_version = int(
+                    conn.execute("PRAGMA data_version").fetchone()[0]
+                )
+            except sqlite3.Error:
+                self._close_domain_read_connection_locked()
+                raise
+            if (
+                self._domain_read_data_version is not None
+                and current_version != self._domain_read_data_version
+            ):
+                self._domain_read_identity = identity
+                self._domain_read_data_version = current_version
+                return conn
+        self._close_domain_read_connection_locked()
+        conn = None
+        try:
+            uri = _readonly_sqlite_uri(
+                self._path, immutable_wal=self._read_only_handle
+            )
+            conn = sqlite3.connect(
+                uri,
+                uri=True,
+                timeout=self._busy_timeout_s,
+                isolation_level=None,
+                check_same_thread=False,
+            )
+            conn.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
+            conn.execute("PRAGMA query_only = ON")
+            actual_page_size = int(
+                conn.execute("PRAGMA page_size").fetchone()[0]
+            )
+            if (
+                self._page_size_configured is not None
+                and actual_page_size != self._page_size_configured
+            ):
+                raise ValueError(
+                    "configured page_size does not match existing database"
+                )
+            data_version = int(
+                conn.execute("PRAGMA data_version").fetchone()[0]
+            )
+            self._domain_read_conn = conn
+            self._domain_read_pid = pid
+            self._domain_read_identity = identity
+            self._domain_read_data_version = data_version
+            return conn
+        except (sqlite3.Error, OSError, ValueError):
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+            raise
+
+    @contextmanager
+    def _domain_readonly_connection(self):
+        """Yield a reusable read-only connection for active domain checks.
+
+        Writable handles keep one short-lived cached mode=ro connection and
+        re-stat/verify the full file signature (dev/ino/size/mtime/ctime) on
+        every yield; normal SQLite commits are accepted only when PRAGMA
+        data_version also advanced (SQLite refreshes cached pages), while raw
+        in-place/same-counter changes discard/reopen the connection.
+        Callers still run their own read transaction and validate schema and
+        binding rows per operation.  Any exception raised through the yield
+        closes the cached connection so a failed/partial handle is never
+        reused.  Dedicated one-shot read-only preview handles never cache.
+        """
+        with self._domain_read_lock:
+            if self._read_only_handle:
+                conn: sqlite3.Connection | None = None
+                try:
+                    info = self._domain_read_stat_locked()
+                    uri = _readonly_sqlite_uri(
+                        self._path, immutable_wal=True
+                    )
+                    conn = sqlite3.connect(
+                        uri,
+                        uri=True,
+                        timeout=self._busy_timeout_s,
+                        isolation_level=None,
+                        check_same_thread=False,
+                    )
+                    conn.execute(
+                        f"PRAGMA busy_timeout = {self._busy_timeout_ms}"
+                    )
+                    conn.execute("PRAGMA query_only = ON")
+                    actual_page_size = int(
+                        conn.execute("PRAGMA page_size").fetchone()[0]
+                    )
+                    if (
+                        self._page_size_configured is not None
+                        and actual_page_size
+                        != self._page_size_configured
+                    ):
+                        raise ValueError(
+                            "configured page_size does not match existing database"
+                        )
+                    yield conn
+                finally:
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except sqlite3.Error:
+                            pass
+                return
+            try:
+                info = self._domain_read_stat_locked()
+                conn = self._domain_read_connection_locked(info)
+            except BaseException:
+                self._close_domain_read_connection_locked()
+                raise
+            try:
+                yield conn
+            except BaseException:
+                self._close_domain_read_connection_locked()
+                raise
 
     def _capacity_for_page_size(
         self, page_size: int
@@ -1787,6 +1997,8 @@ class SqliteStore:
         ):
             raise TypeError("maintenance flags must be bool")
         with self._capacity_lock:
+            with self._domain_read_lock:
+                self._close_domain_read_connection_locked()
             if not os.path.exists(self._path):
                 before = self._maintenance_stats_safe()
                 return {

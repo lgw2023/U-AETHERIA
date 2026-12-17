@@ -723,10 +723,14 @@ class _Recorder:
             ]
 
     def process_children_evidence(self) -> list[dict[str, Any]]:
+        return list(self.iter_process_children_evidence())
+
+    def iter_process_children_evidence(self):
+        """Yield complete process-child evidence entries without a dict list."""
         with self.lock:
             if self.compact:
-                return [
-                    {
+                for entry in self.process_children:
+                    yield {
                         "trace_index": entry.trace_index,
                         "pid": entry.pid,
                         "mode": entry.mode,
@@ -734,11 +738,9 @@ class _Recorder:
                         "reaped_at_rel_s": entry.reaped_at_rel_s,
                         "reaped_at_utc": entry.reaped_at_utc,
                     }
-                    for entry in self.process_children
-                ]
-            return [
-                dict(entry) for entry in self.process_children
-            ]
+            else:
+                for entry in self.process_children:
+                    yield dict(entry)
 
     def collector_stats(self) -> dict[str, Any]:
         with self.lock:
@@ -894,109 +896,245 @@ def _invalid_trace_lines(path: Path) -> list[str]:
     ]
 
 
+def _sqlite_lock_release_ok(lock_release: dict[str, Any]) -> bool:
+    """A failed rollback/close of the exclusive lock is acceptance failure."""
+    return (
+        lock_release.get("rollback_ok") is True
+        and lock_release.get("close_ok") is True
+    )
+
+
+def _trace_bundle(
+    path: Path,
+) -> tuple[list[str], list[tuple[int, str]], list[str]]:
+    """Read/parse the complete trace file once for final checks/evidence."""
+    raw_lines = _raw_trace_lines(path)
+    parsed: list[tuple[int, str]] = []
+    invalid: list[str] = []
+    for raw in raw_lines:
+        item = _parse_trace_line(raw)
+        if item is None:
+            invalid.append(raw)
+        else:
+            parsed.append(item)
+    return raw_lines, parsed, invalid
+
+
+_SAMPLE_PEAK_SPECS: tuple[tuple[str, str], ...] = (
+    ("rss_bytes", "rss_bytes"),
+    ("peak_rss_bytes", "peak_rss_bytes"),
+    ("threads_os", "threads_os"),
+    ("threads_python", "threads_python"),
+    ("fds", "fds"),
+    ("live_children", "live_children"),
+    ("service_connections", "total_service_connections"),
+    ("queued_tasks", "queued_tasks"),
+    ("running_tasks", "running_tasks"),
+    ("active_dispatches", "active_dispatches"),
+    ("tracked_tasks", "tracked_tasks"),
+    ("active_grants", "active_grants"),
+    ("pending_events", "pending_events"),
+    (
+        "confirmed_reaped_children",
+        "confirmed_reaped_children",
+    ),
+    ("sealed_tasks", "sealed_tasks"),
+    ("sealed_tasks_total", "sealed_tasks_total"),
+    ("retired_grants", "retired_grants"),
+    ("runtime_full_receipts", "runtime_full_receipts"),
+    ("runtime_sealed_requests", "runtime_sealed_requests"),
+    (
+        "runtime_evicted_requests_total",
+        "runtime_evicted_requests_total",
+    ),
+    (
+        "runtime_retention_candidates",
+        "runtime_retention_candidates",
+    ),
+    (
+        "runtime_retention_candidates_peak",
+        "runtime_retention_candidates_peak",
+    ),
+    (
+        "runtime_retention_candidates_pruned",
+        "runtime_retention_candidates_pruned",
+    ),
+    ("route_cache_entries", "route_cache_entries"),
+    ("route_cache_evictions", "route_cache_evictions"),
+    ("cold_history_rows", "cold_history_rows"),
+    ("cold_claim_rows", "cold_claim_rows"),
+    ("cold_terminal_rows", "cold_terminal_rows"),
+    ("cold_unknown_rows", "cold_unknown_rows"),
+    ("reliable_claims_total", "reliable_claims_total"),
+    ("reliable_finishes_total", "reliable_finishes_total"),
+    ("cold_spilled_tasks_total", "cold_spilled_tasks_total"),
+    (
+        "cold_capacity_rejections_total",
+        "cold_capacity_rejections_total",
+    ),
+    ("cold_queries_total", "cold_queries_total"),
+    ("cold_duplicates_total", "cold_duplicates_total"),
+    ("cold_conflicts_total", "cold_conflicts_total"),
+    ("history_store_page_count", "history_store_page_count"),
+    ("history_store_file_bytes", "history_store_file_bytes"),
+    (
+        "history_store_freelist_count",
+        "history_store_freelist_count",
+    ),
+    ("sqlite_store_page_count", "sqlite_store_page_count"),
+    ("sqlite_store_file_bytes", "sqlite_store_file_bytes"),
+)
+
+
+class _SampleSpool:
+    """Streams complete stability samples to a private JSONL spool.
+
+    Every sample dictionary and all its fields/timestamps are serialized at
+    sampling time and later embedded verbatim into the final evidence JSON
+    by ``_write_evidence``; only the first/last sample dictionaries (needed
+    for the existing summary section) remain in Python memory.  No forced
+    GC is used and no field/timepoint is omitted.
+    """
+
+    __slots__ = (
+        "_path",
+        "_handle",
+        "_count",
+        "_bytes",
+        "_first",
+        "_last",
+        "_peaks",
+        "_closed",
+    )
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        descriptor = os.open(str(path), flags, 0o600)
+        self._handle: Any = os.fdopen(
+            descriptor, "w", encoding="utf-8", newline="\n"
+        )
+        self._count = 0
+        self._bytes = 0
+        self._first: dict[str, Any] | None = None
+        self._last: dict[str, Any] | None = None
+        self._peaks: dict[str, Any] = {
+            output_key: None
+            for output_key, _ in _SAMPLE_PEAK_SPECS
+        }
+        self._closed = False
+
+    def __len__(self) -> int:
+        return self._count
+
+    @property
+    def spool_bytes(self) -> int:
+        return self._bytes
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    def append(self, sample: dict[str, Any]) -> None:
+        if self._closed:
+            raise ValueError("sample spool is closed")
+        line = json.dumps(
+            sample,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        self._handle.write(line)
+        self._handle.write("\n")
+        self._bytes += len(line.encode("utf-8")) + 1
+        if self._first is None:
+            self._first = sample
+        self._last = sample
+        self._count += 1
+        peaks = self._peaks
+        for output_key, sample_key in _SAMPLE_PEAK_SPECS:
+            value = sample.get(sample_key)
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            ):
+                current = peaks.get(output_key)
+                if current is None or value > current:
+                    peaks[output_key] = value
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            try:
+                self._handle.flush()
+            finally:
+                self._handle.close()
+
+    def iter_lines(self):
+        """Yield compact JSON sample lines in original chronological order."""
+        if not self._path.exists():
+            return
+        with open(self._path, "r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.rstrip("\n")
+                if line:
+                    yield line
+
+    def summary(self) -> dict[str, Any]:
+        if self._count == 0 or self._first is None or self._last is None:
+            return {"first": None, "last": None, "peaks": {}}
+        return {
+            "first": self._first,
+            "last": self._last,
+            "peaks": dict(self._peaks),
+            "cpu_end_minus_first_s": round(
+                float(self._last["cpu_total_s"])
+                - float(self._first["cpu_total_s"]),
+                6,
+            ),
+        }
+
+    def storage_stats(self) -> dict[str, Any]:
+        retained = 0
+        if self._count == 1:
+            retained = 1
+        elif self._count >= 2:
+            retained = 2
+        return {
+            "mode": "private_jsonl_spool",
+            "sample_count": self._count,
+            "spool_file_bytes": self._bytes,
+            "in_memory_sample_list": False,
+            "retained_sample_dicts": retained,
+            "retained_first_last_only": True,
+            "forced_gc_collect_used": False,
+            "fields_preserved_per_sample": (
+                len(self._first) if self._first is not None else 0
+            ),
+        }
+
+
 def _summarize_samples(
     samples: list[dict[str, Any]]
 ) -> dict[str, Any]:
     if not samples:
         return {"first": None, "last": None, "peaks": {}}
 
-    def peak(key: str) -> Any:
-        values = [
-            sample[key]
-            for sample in samples
-            if isinstance(sample.get(key), (int, float))
-            and not isinstance(sample.get(key), bool)
-        ]
-        return max(values) if values else None
-
     first = samples[0]
     last = samples[-1]
+    peaks: dict[str, Any] = {}
+    for output_key, sample_key in _SAMPLE_PEAK_SPECS:
+        values = [
+            sample[sample_key]
+            for sample in samples
+            if isinstance(sample.get(sample_key), (int, float))
+            and not isinstance(sample.get(sample_key), bool)
+        ]
+        peaks[output_key] = max(values) if values else None
     return {
         "first": first,
         "last": last,
-        "peaks": {
-            "rss_bytes": peak("rss_bytes"),
-            "peak_rss_bytes": peak("peak_rss_bytes"),
-            "threads_os": peak("threads_os"),
-            "threads_python": peak("threads_python"),
-            "fds": peak("fds"),
-            "live_children": peak("live_children"),
-            "service_connections": peak("total_service_connections"),
-            "queued_tasks": peak("queued_tasks"),
-            "running_tasks": peak("running_tasks"),
-            "active_dispatches": peak("active_dispatches"),
-            "tracked_tasks": peak("tracked_tasks"),
-            "active_grants": peak("active_grants"),
-            "pending_events": peak("pending_events"),
-            "confirmed_reaped_children": peak(
-                "confirmed_reaped_children"
-            ),
-            "sealed_tasks": peak("sealed_tasks"),
-            "sealed_tasks_total": peak("sealed_tasks_total"),
-            "retired_grants": peak("retired_grants"),
-            "runtime_full_receipts": peak("runtime_full_receipts"),
-            "runtime_sealed_requests": peak(
-                "runtime_sealed_requests"
-            ),
-            "runtime_evicted_requests_total": peak(
-                "runtime_evicted_requests_total"
-            ),
-            "runtime_retention_candidates": peak(
-                "runtime_retention_candidates"
-            ),
-            "runtime_retention_candidates_peak": peak(
-                "runtime_retention_candidates_peak"
-            ),
-            "runtime_retention_candidates_pruned": peak(
-                "runtime_retention_candidates_pruned"
-            ),
-            "route_cache_entries": peak("route_cache_entries"),
-            "route_cache_evictions": peak(
-                "route_cache_evictions"
-            ),
-            "cold_history_rows": peak("cold_history_rows"),
-            "cold_claim_rows": peak("cold_claim_rows"),
-            "cold_terminal_rows": peak(
-                "cold_terminal_rows"
-            ),
-            "cold_unknown_rows": peak(
-                "cold_unknown_rows"
-            ),
-            "reliable_claims_total": peak(
-                "reliable_claims_total"
-            ),
-            "reliable_finishes_total": peak(
-                "reliable_finishes_total"
-            ),
-            "cold_spilled_tasks_total": peak(
-                "cold_spilled_tasks_total"
-            ),
-            "cold_capacity_rejections_total": peak(
-                "cold_capacity_rejections_total"
-            ),
-            "cold_queries_total": peak("cold_queries_total"),
-            "cold_duplicates_total": peak(
-                "cold_duplicates_total"
-            ),
-            "cold_conflicts_total": peak(
-                "cold_conflicts_total"
-            ),
-            "history_store_page_count": peak(
-                "history_store_page_count"
-            ),
-            "history_store_file_bytes": peak(
-                "history_store_file_bytes"
-            ),
-            "history_store_freelist_count": peak(
-                "history_store_freelist_count"
-            ),
-            "sqlite_store_page_count": peak(
-                "sqlite_store_page_count"
-            ),
-            "sqlite_store_file_bytes": peak(
-                "sqlite_store_file_bytes"
-            ),
-        },
+        "peaks": peaks,
         "cpu_end_minus_first_s": round(
             float(last["cpu_total_s"]) - float(first["cpu_total_s"]),
             6,
@@ -1004,8 +1142,120 @@ def _summarize_samples(
     }
 
 
+def _stream_workloads_json(
+    handle: Any,
+    workloads: dict[str, Any],
+    process_children_entries: Any,
+) -> None:
+    handle.write("{\n")
+    keys = sorted(workloads)
+    for index, key in enumerate(keys):
+        handle.write("    ")
+        handle.write(json.dumps(key, ensure_ascii=False))
+        handle.write(": ")
+        if key == "process_children" and process_children_entries is not None:
+            handle.write("[")
+            count = 0
+            for entry in process_children_entries:
+                if count:
+                    handle.write(",")
+                handle.write("\n      ")
+                json.dump(
+                    entry,
+                    handle,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                count += 1
+            if count:
+                handle.write("\n    ]")
+            else:
+                handle.write("]")
+        else:
+            json.dump(
+                workloads[key],
+                handle,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        if index < len(keys) - 1:
+            handle.write(",")
+        handle.write("\n")
+    handle.write("  }")
+
+
+def _stream_evidence_json(
+    handle: Any,
+    evidence: dict[str, Any],
+    sample_spool: _SampleSpool,
+    process_children_entries: Any = None,
+) -> None:
+    """Write complete evidence JSON while streaming samples/children."""
+    handle.write("{\n")
+    keys = sorted(evidence)
+    for key_index, key in enumerate(keys):
+        handle.write("  ")
+        handle.write(json.dumps(key, ensure_ascii=False))
+        handle.write(": ")
+        value = evidence[key]
+        if key == "metrics" and isinstance(value, dict):
+            handle.write("{\n")
+            metric_keys = sorted(value)
+            for index, metric_key in enumerate(metric_keys):
+                handle.write("    ")
+                handle.write(json.dumps(metric_key, ensure_ascii=False))
+                handle.write(": ")
+                if metric_key == "samples":
+                    handle.write("[")
+                    count = 0
+                    for line in sample_spool.iter_lines():
+                        if count:
+                            handle.write(",")
+                        handle.write("\n      ")
+                        handle.write(line)
+                        count += 1
+                    if count:
+                        handle.write("\n    ]")
+                    else:
+                        handle.write("]")
+                else:
+                    json.dump(
+                        value[metric_key],
+                        handle,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                if index < len(metric_keys) - 1:
+                    handle.write(",")
+                handle.write("\n")
+            handle.write("  }")
+        elif key == "workloads" and isinstance(value, dict):
+            _stream_workloads_json(
+                handle, value, process_children_entries
+            )
+        else:
+            json.dump(
+                value,
+                handle,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        if key_index < len(keys) - 1:
+            handle.write(",")
+        handle.write("\n")
+    handle.write("}")
+
+
 def _write_evidence(
-    output_path: Path, evidence: dict[str, Any]
+    output_path: Path,
+    evidence: dict[str, Any],
+    *,
+    sample_spool: _SampleSpool | None = None,
+    process_children_entries: Any = None,
 ) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temp_name = tempfile.mkstemp(
@@ -1014,14 +1264,24 @@ def _write_evidence(
     )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(
-                evidence,
-                handle,
-                ensure_ascii=False,
-                sort_keys=True,
-                indent=2,
-            )
+            if sample_spool is not None:
+                _stream_evidence_json(
+                    handle,
+                    evidence,
+                    sample_spool,
+                    process_children_entries,
+                )
+            else:
+                json.dump(
+                    evidence,
+                    handle,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    indent=2,
+                )
             handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temp_name, output_path)
     except BaseException:
         try:
@@ -1165,9 +1425,12 @@ def run_acceptance(args: argparse.Namespace) -> int:
     failed_checks: list[dict[str, Any]] = []
     passed_check_counts: Counter[str] = Counter()
     anomalies: list[str] = []
-    samples: list[dict[str, Any]] = []
+    samples: Any = []
+    sample_spool: _SampleSpool | None = None
+    spool_dir: Path | None = None
     cleanup_info: dict[str, Any] = {}
     cold_history_store: SqliteHistoryStore | None = None
+    sqlite_host_store: SqliteStore | None = None
     cold_history_initial: dict[str, Any] | None = None
     cleanup_done = False
     setup_complete = False
@@ -2454,6 +2717,12 @@ def run_acceptance(args: argparse.Namespace) -> int:
         recorder.expect_execution("soak.sqlite", value)
         before_exec = recorder.executions["soak.sqlite"]
         lock_closed_mono: float | None = None
+        lock_release: dict[str, Any] = {
+            "rollback_ok": None,
+            "close_ok": None,
+            "rollback_error_type": None,
+            "close_error_type": None,
+        }
         sql_lock_conn = sqlite3.connect(
             str(sqlite_db), timeout=0.05
         )
@@ -2523,10 +2792,27 @@ def run_acceptance(args: argparse.Namespace) -> int:
             if conn is not None:
                 try:
                     conn.rollback()
-                except sqlite3.Error:
-                    pass
-                conn.close()
+                    lock_release["rollback_ok"] = True
+                except sqlite3.Error as exc:
+                    lock_release["rollback_ok"] = False
+                    lock_release["rollback_error_type"] = type(
+                        exc
+                    ).__name__
+                try:
+                    conn.close()
+                    lock_release["close_ok"] = True
+                except sqlite3.Error as exc:
+                    lock_release["close_ok"] = False
+                    lock_release["close_error_type"] = type(
+                        exc
+                    ).__name__
             lock_closed_mono = time.monotonic()
+        release_ok = _sqlite_lock_release_ok(lock_release)
+        check(
+            release_ok,
+            "sqlite.lock_release_ok",
+            f"cycle_seq={seq} lock_release={lock_release!r}",
+        )
         recovery_started = time.monotonic()
         recovered = sqlite_core.submit_task(
             operation,
@@ -2542,6 +2828,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         recovery_detail = f"response={recovered!r}"
         if not recovery_ok:
             diagnostic = {
+                "cycle_seq": seq,
                 "recovery_elapsed_s": round(
                     recovery_elapsed, 6
                 ),
@@ -2553,8 +2840,15 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     if lock_closed_mono is not None
                     else None
                 ),
+                "lock_release": dict(lock_release),
                 "probe": _sqlite_failure_probe(sqlite_db),
             }
+            # Diagnostic-only second read-only probe after a short delay; no
+            # submit retry and no change to submit timeout/behavior.
+            time.sleep(0.05)
+            diagnostic["probe_after_50ms"] = _sqlite_failure_probe(
+                sqlite_db
+            )
             recovery_detail = (
                 f"{recovery_detail} "
                 f"diagnostic={diagnostic!r}"
@@ -3177,15 +3471,16 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     )
                 sql_lock_conn = None
             if process_log.exists():
-                lines = trace_lines()
+                _raw_lines, lines, invalid_lines = _trace_bundle(
+                    process_log
+                )
                 children_at_cleanup = (
                     recorder.snapshot_process_children()
                 )
                 cleanup_info["process_trace"] = {
                     "line_count": len(lines),
-                    "invalid_line_count": len(
-                        _invalid_trace_lines(process_log)
-                    ),
+                    "file_bytes": process_log.stat().st_size,
+                    "invalid_line_count": len(invalid_lines),
                     "modes": dict(Counter(mode for _, mode in lines)),
                     "registered_children": len(
                         children_at_cleanup
@@ -3325,6 +3620,16 @@ def run_acceptance(args: argparse.Namespace) -> int:
                         "cold history close: "
                         f"{type(exc).__name__}: {exc}"
                     )
+            if sqlite_host_store is not None:
+                try:
+                    sqlite_host_store.close()
+                    cleanup_info["sqlite_host_store_closed"] = True
+                except Exception as exc:
+                    cleanup_info["sqlite_host_store_closed"] = False
+                    errors.append(
+                        "sqlite host store close: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
             try:
                 shutil.rmtree(temp_root)
             except Exception as exc:
@@ -3339,6 +3644,12 @@ def run_acceptance(args: argparse.Namespace) -> int:
 
     execution_check: dict[str, Any] | None = None
     try:
+        spool_dir = Path(
+            tempfile.mkdtemp(prefix=".sas-", dir=str(ROOT))
+        )
+        os.chmod(spool_dir, 0o700)
+        sample_spool = _SampleSpool(spool_dir / "samples.jsonl")
+        samples = sample_spool
         clock = _ManualClock()
         if runtime_governance:
             cold_history_store = SqliteHistoryStore(
@@ -3903,9 +4214,9 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "side_effects.exact_once_per_identity",
             str(execution_check.get("detail", "")),
         )
-        final_trace = trace_lines()
-        raw_trace = _raw_trace_lines(process_log)
-        invalid_trace = _invalid_trace_lines(process_log)
+        raw_trace, final_trace, invalid_trace = _trace_bundle(
+            process_log
+        )
         final_modes = Counter(mode for _, mode in final_trace)
         expected_modes = dict(
             recorder.expected_process_modes
@@ -4199,6 +4510,16 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 else 0.0
             )
 
+    # Close the sample spool before self-metric FD checks/final evidence;
+    # the complete spool file remains available to the streaming writer.
+    if sample_spool is not None:
+        try:
+            sample_spool.close()
+        except Exception as exc:
+            anomalies.append(
+                f"sample_spool_close: {type(exc).__name__}"
+            )
+
     # Post-exit checks and final evidence (always run after cleanup).
     post_cleanup: dict[str, Any] = {}
     try:
@@ -4401,7 +4722,12 @@ def run_acceptance(args: argparse.Namespace) -> int:
         first_run = dict(recorder.first_run)
         last_run = dict(recorder.last_run)
         observed_peaks = dict(recorder.observed_peaks)
-        children_snapshot = recorder.process_children_evidence()
+        children_traced = len(recorder.process_children)
+        children_unconfirmed = sum(
+            1
+            for entry in recorder.process_children
+            if not entry["reaped"]
+        )
         reaped_process_count = recorder.reaped_process_count
         pending_events_end = len(recorder.events)
     trace_info = cleanup_info.get("process_trace", {})
@@ -4412,7 +4738,10 @@ def run_acceptance(args: argparse.Namespace) -> int:
         execution_check.get("duplicate_violations", {})
     )
     execution_verification = dict(execution_check)
-    sample_summary = _summarize_samples(samples)
+    if sample_spool is not None:
+        sample_summary = sample_spool.summary()
+    else:
+        sample_summary = _summarize_samples(samples)
     retention_evidence: dict[str, Any] = {
         "profile": args.retention_profile,
         "runtime_governance_enabled": runtime_governance,
@@ -4628,15 +4957,15 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "process_trace_line_count": trace_info.get(
                 "line_count", 0
             ),
-            "process_children": children_snapshot,
+            "process_children": (
+                None
+                if sample_spool is not None
+                else recorder.process_children_evidence()
+            ),
             "process_children_summary": {
-                "traced": len(children_snapshot),
+                "traced": children_traced,
                 "confirmed_reaped": reaped_process_count,
-                "unconfirmed": sum(
-                    1
-                    for entry in children_snapshot
-                    if not entry["reaped"]
-                ),
+                "unconfirmed": children_unconfirmed,
             },
             "idle_timeout_requery": state.get(
                 "idle_timeout_evidence"
@@ -4677,7 +5006,22 @@ def run_acceptance(args: argparse.Namespace) -> int:
         },
         "metrics": {
             "sample_count": len(samples),
-            "samples": samples,
+            "samples": (
+                None
+                if sample_spool is not None
+                else samples
+            ),
+            "sampling_storage": (
+                sample_spool.storage_stats()
+                if sample_spool is not None
+                else {
+                    "mode": "in_memory_list",
+                    "sample_count": len(samples),
+                    "in_memory_sample_list": True,
+                    "retained_sample_dicts": len(samples),
+                    "forced_gc_collect_used": False,
+                }
+            ),
             "summary": sample_summary,
             "post_exit": post_cleanup,
         },
@@ -4712,30 +5056,59 @@ def run_acceptance(args: argparse.Namespace) -> int:
             ],
         },
     }
+    result_code = 0
     try:
-        _write_evidence(output_path, evidence)
+        if sample_spool is not None:
+            sample_spool.close()
+        _write_evidence(
+            output_path,
+            evidence,
+            sample_spool=sample_spool,
+            process_children_entries=(
+                recorder.iter_process_children_evidence()
+                if sample_spool is not None
+                else None
+            ),
+        )
     except BaseException as exc:
         print(
             f"stability_acceptance: failed to write evidence "
             f"{output_path}: {type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
-        return 1
-    summary = (
-        f"status={status} duration={actual_elapsed:.3f}s/"
-        f"{requested_duration:.3f}s cycles="
-        f"{workload_counts.get('cycles', 0)} "
-        f"samples={len(samples)} evidence={output_path}"
-    )
-    print(summary)
-    if status != "passed":
-        detail = failure or {"anomalies": anomalies}
-        print(
-            f"stability_acceptance: FAILED {detail}",
-            file=sys.stderr,
+        result_code = 1
+    else:
+        summary = (
+            f"status={status} duration={actual_elapsed:.3f}s/"
+            f"{requested_duration:.3f}s cycles="
+            f"{workload_counts.get('cycles', 0)} "
+            f"samples={len(samples)} evidence={output_path}"
         )
-        return 1
-    return 0
+        print(summary)
+        if status != "passed":
+            detail = failure or {"anomalies": anomalies}
+            print(
+                f"stability_acceptance: FAILED {detail}",
+                file=sys.stderr,
+            )
+            result_code = 1
+    finally:
+        if sample_spool is not None:
+            try:
+                sample_spool.close()
+            except Exception:
+                pass
+        if spool_dir is not None:
+            try:
+                shutil.rmtree(spool_dir)
+            except OSError as exc:
+                print(
+                    "stability_acceptance: sample spool cleanup: "
+                    f"{type(exc).__name__}",
+                    file=sys.stderr,
+                )
+                result_code = 1
+    return result_code
 
 
 def main(argv: list[str] | None = None) -> int:

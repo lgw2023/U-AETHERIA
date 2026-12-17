@@ -1905,6 +1905,21 @@ class DomainBindingTests(unittest.TestCase):
                 ("unknown", "OUTCOME_UNKNOWN"),
             ),
         )
+        # wait_task may return the domain storage error before the in-flight
+        # handler worker finishes its cleanup; wait for manager idle so the
+        # guard-release invariant is checked deterministically.
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            stats = manager.stats()
+            if (
+                stats.queued_tasks == 0
+                and stats.running_tasks == 0
+                and stats.active_dispatches == 0
+                and stats.cleaning_tasks == 0
+                and not getattr(cold, "_claim_guards", {})
+            ):
+                break
+            time.sleep(0.01)
         self.assertEqual(getattr(cold, "_claim_guards", {}), {})
         raw = sqlite3.connect(host.path)
         try:

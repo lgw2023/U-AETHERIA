@@ -645,6 +645,682 @@ def _read_history_snapshot(history_store: Any) -> dict[str, Any]:
                     pass
 
 
+_FAST_FALLBACK = object()
+_FAST_SCHEMA_CONSTANTS: dict[str, Any] | None = None
+
+
+class _FastValidationFailure(Exception):
+    """A single fast-read validation failure with its final error code."""
+
+    __slots__ = ("code",)
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def _fast_schema_constants() -> dict[str, Any]:
+    global _FAST_SCHEMA_CONSTANTS
+    if _FAST_SCHEMA_CONSTANTS is not None:
+        return _FAST_SCHEMA_CONSTANTS
+    from .history_store import (
+        _HISTORY_SCHEMA_VERSION,
+        _HISTORY_TABLE_DDL,
+        _HISTORY_TABLE_DDL_V2,
+        _HISTORY_TABLE_NAME,
+        _RELIABLE_SCHEMA_VERSION,
+    )
+    from .store import (
+        _AUTOINDEX_NAME,
+        _LEGACY_SCHEMA_VERSION,
+        _SCHEMA_VERSION,
+        _TABLE_DDL_V1,
+        _TABLE_DDL_V2,
+        _normalize_sql,
+    )
+
+    _FAST_SCHEMA_CONSTANTS = {
+        "normalize": _normalize_sql,
+        "domain_ddl": _normalize_sql(DOMAIN_BINDING_DDL),
+        "host_v1": _LEGACY_SCHEMA_VERSION,
+        "host_v2": _SCHEMA_VERSION,
+        "host_ddl_v1": _normalize_sql(_TABLE_DDL_V1),
+        "host_ddl_v2": _normalize_sql(_TABLE_DDL_V2),
+        "host_autoindex": _AUTOINDEX_NAME,
+        "host_table": "tool_requests",
+        "history_v1": _HISTORY_SCHEMA_VERSION,
+        "history_v2": _RELIABLE_SCHEMA_VERSION,
+        "history_ddl_v1": _normalize_sql(_HISTORY_TABLE_DDL),
+        "history_ddl_v2": _normalize_sql(_HISTORY_TABLE_DDL_V2),
+        "history_table": _HISTORY_TABLE_NAME,
+    }
+    return _FAST_SCHEMA_CONSTANTS
+
+
+def _fast_classify_schema(
+    version: Any, objects: list[tuple[Any, ...]], *, role: str
+) -> tuple[str, str | None]:
+    """Classify a single fast snapshot without re-reading the database.
+
+    Returns one of:
+      ("metadata", schema)      canonical tables plus exact metadata table
+      ("no_metadata", schema)   canonical tables with no binding metadata
+      ("empty", None)           host version-0 empty database only
+      ("invalid", None)         any schema/object anomaly (fail closed)
+    History empty/version-0 is invalid because full history inspection
+    rejects it (``schema not in ('v1','v2')``).
+    """
+    c = _fast_schema_constants()
+    normalize = c["normalize"]
+    if role == _HOST_ROLE:
+        table_name = c["host_table"]
+        autoindex = c["host_autoindex"]
+    else:
+        table_name = c["history_table"]
+        autoindex = None
+    table_sql: str | None = None
+    metadata_sql: str | None = None
+    metadata_seen = False
+    for row in objects:
+        if not isinstance(row, (tuple, list)) or len(row) != 3:
+            return "invalid", None
+        object_type, name, sql = row
+        if object_type == "table" and name == table_name:
+            if table_sql is not None:
+                return "invalid", None
+            table_sql = sql
+            continue
+        if object_type == "table" and name == DOMAIN_BINDING_TABLE:
+            if metadata_seen:
+                return "invalid", None
+            metadata_seen = True
+            metadata_sql = sql
+            continue
+        if (
+            autoindex is not None
+            and object_type == "index"
+            and name == autoindex
+            and sql is None
+        ):
+            continue
+        return "invalid", None
+    if type(version) is not int:
+        return "invalid", None
+    if version == 0:
+        if role == _HOST_ROLE and not objects:
+            return "empty", None
+        return "invalid", None
+    if not isinstance(table_sql, str):
+        return "invalid", None
+    normalized_table = normalize(table_sql)
+    if role == _HOST_ROLE:
+        if version == c["host_v1"]:
+            if normalized_table != c["host_ddl_v1"]:
+                return "invalid", None
+            schema = "v1"
+        elif version == c["host_v2"]:
+            if normalized_table != c["host_ddl_v2"]:
+                return "invalid", None
+            schema = "valid"
+        else:
+            return "invalid", None
+    else:
+        if version == c["history_v1"]:
+            if normalized_table != c["history_ddl_v1"]:
+                return "invalid", None
+            schema = "v1"
+        elif version == c["history_v2"]:
+            if normalized_table != c["history_ddl_v2"]:
+                return "invalid", None
+            schema = "v2"
+        else:
+            return "invalid", None
+    if metadata_seen:
+        if not isinstance(metadata_sql, str):
+            return "invalid", None
+        if normalize(metadata_sql) != c["domain_ddl"]:
+            return "invalid", None
+        return "metadata", schema
+    return "no_metadata", schema
+
+
+def _fast_parse_metadata_row(
+    row: tuple[Any, ...], role: str
+) -> tuple[str, tuple[bytes, bytes, bytes] | None] | None:
+    """Parse one metadata row with the same validations as full inspection."""
+    if not isinstance(row, (tuple, list)) or len(row) != 6:
+        return None
+    (
+        row_role,
+        domain_id,
+        state,
+        binding_version,
+        instance_id,
+        peer_digest,
+    ) = row
+    if (
+        row_role != role
+        or state
+        not in (
+            DOMAIN_STATE_UNBOUND,
+            DOMAIN_STATE_PREPARED,
+            DOMAIN_STATE_ACTIVE,
+        )
+        or binding_version != DOMAIN_BINDING_VERSION
+        or not isinstance(instance_id, bytes)
+        or len(instance_id) != 32
+    ):
+        return None
+    if state == DOMAIN_STATE_UNBOUND:
+        if domain_id is not None or peer_digest is not None:
+            return None
+        return "unbound", None
+    if not isinstance(domain_id, bytes) or len(domain_id) != 32:
+        return None
+    if not isinstance(peer_digest, bytes) or len(peer_digest) != 32:
+        return None
+    if state == DOMAIN_STATE_PREPARED:
+        return "prepared", None
+    return "active", (domain_id, instance_id, peer_digest)
+
+
+def _fast_error_code(exc: BaseException) -> str:
+    from .store import (
+        StoreError,
+        StoreUntrustedError,
+        _map_sqlite_error,
+    )
+
+    if isinstance(exc, _FastValidationFailure):
+        return exc.code
+    if isinstance(exc, StoreUntrustedError):
+        return "STORE_UNTRUSTED"
+    if isinstance(exc, StoreError):
+        return "STORAGE_UNAVAILABLE"
+    if isinstance(exc, sqlite3.DatabaseError):
+        try:
+            mapped = _map_sqlite_error(exc)
+        except Exception:
+            return "STORAGE_UNAVAILABLE"
+        if isinstance(mapped, StoreUntrustedError):
+            return "STORE_UNTRUSTED"
+        return "STORAGE_UNAVAILABLE"
+    return "STORAGE_UNAVAILABLE"
+
+
+def _fast_note_history_error(history_store: Any, code: str) -> None:
+    note = getattr(history_store, "_note_health_error", None)
+    if callable(note):
+        try:
+            note(code)
+        except Exception:
+            pass
+
+
+def _fast_close_history_read_cache_locked(history_store: Any) -> None:
+    try:
+        history_store._close_cached_connection_locked(True)
+    except Exception:
+        pass
+    try:
+        history_store._fast_domain_read_identity = None
+        history_store._fast_domain_read_data_version = None
+    except Exception:
+        pass
+
+
+def _fast_invalidate_pair_caches(
+    host_store: Any, history_store: Any
+) -> None:
+    invalidate = getattr(
+        host_store, "_invalidate_domain_read_connection", None
+    )
+    if callable(invalidate):
+        try:
+            invalidate()
+        except Exception:
+            pass
+    lock = getattr(history_store, "_lock", None)
+    if lock is not None:
+        try:
+            with lock:
+                _fast_close_history_read_cache_locked(history_store)
+        except Exception:
+            pass
+
+
+def _fast_file_signature(info: os.stat_result) -> tuple[int, ...]:
+    return (
+        int(info.st_dev),
+        int(info.st_ino),
+        int(info.st_size),
+        int(info.st_mtime_ns),
+        int(info.st_ctime_ns),
+    )
+
+
+def _fast_read_host_active(host_store: Any) -> dict[str, Any]:
+    """Single read-only host snapshot classification.
+
+    Operational/malformed failures raise ``_FastValidationFailure`` after
+    releasing any cached handle; no second inspection/probe occurs.  Returns
+    structured ``missing``/``uninitialized``/``active`` states only.
+    """
+    path = os.path.abspath(host_store.path)
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        invalidate = getattr(
+            host_store, "_invalidate_domain_read_connection", None
+        )
+        if callable(invalidate):
+            invalidate()
+        return {"status": "missing"}
+    except OSError as exc:
+        invalidate = getattr(
+            host_store, "_invalidate_domain_read_connection", None
+        )
+        if callable(invalidate):
+            invalidate()
+        raise _FastValidationFailure("STORAGE_UNAVAILABLE") from exc
+    if not _stat.S_ISREG(info.st_mode):
+        invalidate = getattr(
+            host_store, "_invalidate_domain_read_connection", None
+        )
+        if callable(invalidate):
+            invalidate()
+        raise _FastValidationFailure("STORAGE_UNAVAILABLE")
+    if info.st_size == 0:
+        invalidate = getattr(
+            host_store, "_invalidate_domain_read_connection", None
+        )
+        if callable(invalidate):
+            invalidate()
+        raise _FastValidationFailure("STORE_UNTRUSTED")
+    try:
+        with host_store._domain_readonly_connection() as conn:
+            conn.execute("BEGIN")
+            outcome: dict[str, Any] | None = None
+            failure: str | None = None
+            try:
+                version = conn.execute(
+                    "PRAGMA user_version"
+                ).fetchone()[0]
+                objects = conn.execute(
+                    "SELECT type, name, sql FROM sqlite_master"
+                ).fetchall()
+                kind, schema = _fast_classify_schema(
+                    version, objects, role=_HOST_ROLE
+                )
+                if kind == "invalid":
+                    failure = "STORE_UNTRUSTED"
+                elif kind in ("empty", "no_metadata"):
+                    outcome = {
+                        "status": "uninitialized",
+                        "metadata_state": None,
+                        "schema": schema,
+                    }
+                else:
+                    rows = conn.execute(
+                        "SELECT role, domain_id, state, binding_version, "
+                        "instance_id, peer_instance_digest "
+                        "FROM runtime_domain_binding"
+                    ).fetchall()
+                    if len(rows) != 1:
+                        failure = "STORE_UNTRUSTED"
+                    else:
+                        parsed = _fast_parse_metadata_row(
+                            tuple(rows[0]), _HOST_ROLE
+                        )
+                        if parsed is None:
+                            failure = "STORE_UNTRUSTED"
+                        else:
+                            row_state, raw = parsed
+                            if row_state == "active" and raw is not None:
+                                outcome = {
+                                    "status": "active",
+                                    "metadata_state": "active",
+                                    "raw": raw,
+                                    "schema": schema,
+                                }
+                            else:
+                                outcome = {
+                                    "status": "uninitialized",
+                                    "metadata_state": row_state,
+                                    "schema": schema,
+                                }
+            finally:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+            if failure is not None:
+                raise _FastValidationFailure(failure)
+            if outcome is None:
+                raise _FastValidationFailure("STORE_UNTRUSTED")
+            return outcome
+    except _FastValidationFailure:
+        raise
+    except Exception as exc:
+        invalidate = getattr(
+            host_store, "_invalidate_domain_read_connection", None
+        )
+        if callable(invalidate):
+            invalidate()
+        raise _FastValidationFailure(_fast_error_code(exc)) from None
+
+
+def _fast_read_history_active(history_store: Any) -> dict[str, Any]:
+    """Single read-only history snapshot classification, fail-closed.
+
+    The cached read-only connection is invalidated on any file signature
+    change (dev/ino/size/mtime/ctime), missing/truncated file, SQL error,
+    ROLLBACK error or other anomaly.  No fallback re-read occurs here.
+    """
+    path = os.path.abspath(history_store.path)
+    with history_store._lock:
+        def close_cache() -> None:
+            _fast_close_history_read_cache_locked(history_store)
+
+        try:
+            info = os.stat(path)
+        except FileNotFoundError as exc:
+            close_cache()
+            _fast_note_history_error(
+                history_store, "STORAGE_UNAVAILABLE"
+            )
+            raise _FastValidationFailure(
+                "STORAGE_UNAVAILABLE"
+            ) from exc
+        except OSError as exc:
+            close_cache()
+            _fast_note_history_error(
+                history_store, "STORAGE_UNAVAILABLE"
+            )
+            raise _FastValidationFailure(
+                "STORAGE_UNAVAILABLE"
+            ) from exc
+        if not _stat.S_ISREG(info.st_mode):
+            close_cache()
+            _fast_note_history_error(
+                history_store, "STORAGE_UNAVAILABLE"
+            )
+            raise _FastValidationFailure("STORAGE_UNAVAILABLE")
+        if info.st_size == 0:
+            close_cache()
+            _fast_note_history_error(
+                history_store, "STORE_UNTRUSTED"
+            )
+            raise _FastValidationFailure("STORE_UNTRUSTED")
+        signature = _fast_file_signature(info)
+        try:
+            previous = getattr(
+                history_store, "_fast_domain_read_identity", None
+            )
+            observed_data_version = getattr(
+                history_store, "_fast_domain_read_data_version", None
+            )
+            reused_conn: Any = None
+            if previous != signature:
+                slot = history_store._conn_cache.get(True) or {}
+                cached_conn = slot.get("conn")
+                reuse_normal_commit = False
+                if (
+                    cached_conn is not None
+                    and previous is not None
+                    and observed_data_version is not None
+                    and slot.get("pid") == os.getpid()
+                    and slot.get("identity")
+                    == (
+                        int(info.st_dev),
+                        int(info.st_ino),
+                    )
+                ):
+                    current_version = int(
+                        cached_conn.execute(
+                            "PRAGMA data_version"
+                        ).fetchone()[0]
+                    )
+                    if current_version != observed_data_version:
+                        # Normal SQLite commit on the same inode: SQLite
+                        # refreshes its page cache on the next transaction;
+                        # reuse connection.
+                        reuse_normal_commit = True
+                        reused_conn = cached_conn
+                        observed_data_version = current_version
+                        history_store._fast_domain_read_identity = (
+                            signature
+                        )
+                        history_store._fast_domain_read_data_version = (
+                            current_version
+                        )
+                if not reuse_normal_commit:
+                    close_cache()
+                    observed_data_version = None
+            conn = history_store._connect(read_only=True)
+            if observed_data_version is None or conn is not reused_conn:
+                observed_data_version = int(
+                    conn.execute(
+                        "PRAGMA data_version"
+                    ).fetchone()[0]
+                )
+            conn.execute("BEGIN")
+            outcome: dict[str, Any] | None = None
+            failure: str | None = None
+            try:
+                version = conn.execute(
+                    "PRAGMA user_version"
+                ).fetchone()[0]
+                objects = conn.execute(
+                    "SELECT type, name, sql FROM sqlite_master"
+                ).fetchall()
+                kind, schema = _fast_classify_schema(
+                    version, objects, role=_HISTORY_ROLE
+                )
+                if kind == "invalid":
+                    failure = "STORE_UNTRUSTED"
+                elif kind in ("empty", "no_metadata"):
+                    if kind == "empty":
+                        failure = "STORE_UNTRUSTED"
+                    else:
+                        outcome = {
+                            "status": "uninitialized",
+                            "metadata_state": None,
+                            "schema": schema,
+                        }
+                else:
+                    rows = conn.execute(
+                        "SELECT role, domain_id, state, binding_version, "
+                        "instance_id, peer_instance_digest "
+                        "FROM runtime_domain_binding"
+                    ).fetchall()
+                    if len(rows) != 1:
+                        failure = "STORE_UNTRUSTED"
+                    else:
+                        parsed = _fast_parse_metadata_row(
+                            tuple(rows[0]), _HISTORY_ROLE
+                        )
+                        if parsed is None:
+                            failure = "STORE_UNTRUSTED"
+                        else:
+                            row_state, raw = parsed
+                            if row_state == "active" and raw is not None:
+                                outcome = {
+                                    "status": "active",
+                                    "metadata_state": "active",
+                                    "raw": raw,
+                                    "schema": schema,
+                                }
+                            else:
+                                outcome = {
+                                    "status": "uninitialized",
+                                    "metadata_state": row_state,
+                                    "schema": schema,
+                                }
+            finally:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+            if failure is not None:
+                raise _FastValidationFailure(failure)
+            if outcome is None:
+                raise _FastValidationFailure("STORE_UNTRUSTED")
+            history_store._fast_domain_read_identity = signature
+            history_store._fast_domain_read_data_version = (
+                observed_data_version
+            )
+            return outcome
+        except _FastValidationFailure as exc:
+            close_cache()
+            _fast_note_history_error(history_store, exc.code)
+            raise
+        except Exception as exc:
+            close_cache()
+            code = _fast_error_code(exc)
+            _fast_note_history_error(history_store, code)
+            raise _FastValidationFailure(code) from None
+
+
+def _fast_expected_matches(
+    raw: tuple[bytes, bytes, bytes],
+    expected: DomainBindingRecord | None,
+    role: str,
+) -> bool:
+    if not isinstance(expected, DomainBindingRecord):
+        return False
+    if (
+        expected.role != role
+        or expected.state != DOMAIN_STATE_ACTIVE
+        or expected.binding_version != DOMAIN_BINDING_VERSION
+        or not isinstance(expected.domain_id, bytes)
+        or len(expected.domain_id) != 32
+        or not isinstance(expected.instance_id, bytes)
+        or len(expected.instance_id) != 32
+        or not isinstance(expected.peer_instance_digest, bytes)
+        or len(expected.peer_instance_digest) != 32
+    ):
+        return False
+    domain_id, instance_id, peer_digest = raw
+    return bool(
+        hmac.compare_digest(domain_id, expected.domain_id)
+        and hmac.compare_digest(instance_id, expected.instance_id)
+        and hmac.compare_digest(
+            peer_digest, expected.peer_instance_digest
+        )
+    )
+
+
+def _validate_active_pair_fast(
+    host_store: Any,
+    history_store: Any,
+    expected_host: DomainBindingRecord | None,
+    expected_history: DomainBindingRecord | None,
+) -> Any:
+    """Per-operation active binding validation over cached read-only handles.
+
+    Every call stats each file and reads each store at most once inside a
+    fresh read transaction: ``PRAGMA user_version``, the complete
+    ``sqlite_master`` object list, and the single metadata row.  Active
+    roles/domain/mutual peer commitments and pinned expectations are checked
+    every operation.  Operational failures (BUSY/LOCKED/IO/connect/ROLLBACK)
+    and malformed/foreign/mismatched states fail immediately with their
+    final code and release both cached handles; they never fall back to a
+    second full inspection.  ``_FAST_FALLBACK`` is returned only for
+    explicit unpinned compatibility/uninitialized states (missing host,
+    canonical empty/unbound/legacy stores) that genuinely require the
+    existing full inspect/auto-new/legacy path.
+    """
+    pinned = expected_host is not None or expected_history is not None
+    try:
+        host_state = _fast_read_host_active(host_store)
+        if host_state["status"] == "missing":
+            if not pinned:
+                _fast_invalidate_pair_caches(
+                    host_store, history_store
+                )
+                return _FAST_FALLBACK
+            # Preserve full-inspection missing-host classification without
+            # running a second host read or full inspect.
+            history_state = _fast_read_history_active(history_store)
+            if (
+                history_state["status"] == "active"
+                or history_state.get("metadata_state") == "prepared"
+            ):
+                raise _FastValidationFailure("STORAGE_UNAVAILABLE")
+            raise _FastValidationFailure("STORE_UNTRUSTED")
+        if host_state["status"] == "uninitialized":
+            if not pinned:
+                _fast_invalidate_pair_caches(
+                    host_store, history_store
+                )
+                return _FAST_FALLBACK
+            # Host exists with canonical schema but no active binding.  Full
+            # inspection would still probe history once for availability;
+            # preserve that classification without re-reading host.
+            _fast_read_history_active(history_store)
+            raise _FastValidationFailure("STORE_UNTRUSTED")
+        # Host is active-bound; read history exactly once.
+        history_state = _fast_read_history_active(history_store)
+        if history_state["status"] == "uninitialized":
+            if not pinned:
+                _fast_invalidate_pair_caches(
+                    host_store, history_store
+                )
+                return _FAST_FALLBACK
+            raise _FastValidationFailure("STORE_UNTRUSTED")
+        host_domain, host_instance, host_peer = host_state["raw"]
+        cold_domain, cold_instance, cold_peer = history_state["raw"]
+        if not hmac.compare_digest(host_domain, cold_domain):
+            raise _FastValidationFailure("STORE_UNTRUSTED")
+        if not hmac.compare_digest(
+            host_peer,
+            peer_instance_digest(_HISTORY_ROLE, cold_instance),
+        ):
+            raise _FastValidationFailure("STORE_UNTRUSTED")
+        if not hmac.compare_digest(
+            cold_peer,
+            peer_instance_digest(_HOST_ROLE, host_instance),
+        ):
+            raise _FastValidationFailure("STORE_UNTRUSTED")
+        if pinned:
+            if not (
+                _fast_expected_matches(
+                    host_state["raw"], expected_host, _HOST_ROLE
+                )
+                and _fast_expected_matches(
+                    history_state["raw"],
+                    expected_history,
+                    _HISTORY_ROLE,
+                )
+            ):
+                raise _FastValidationFailure("STORE_UNTRUSTED")
+            assert (
+                expected_host is not None
+                and expected_history is not None
+            )
+            return (expected_host, expected_history)
+        host_record = DomainBindingRecord(
+            role=_HOST_ROLE,
+            state=DOMAIN_STATE_ACTIVE,
+            binding_version=DOMAIN_BINDING_VERSION,
+            instance_id=host_instance,
+            domain_id=host_domain,
+            peer_instance_digest=host_peer,
+        )
+        history_record = DomainBindingRecord(
+            role=_HISTORY_ROLE,
+            state=DOMAIN_STATE_ACTIVE,
+            binding_version=DOMAIN_BINDING_VERSION,
+            instance_id=cold_instance,
+            domain_id=cold_domain,
+            peer_instance_digest=cold_peer,
+        )
+        return (host_record, history_record)
+    except _FastValidationFailure:
+        _fast_invalidate_pair_caches(host_store, history_store)
+        raise
+    except Exception as exc:
+        _fast_invalidate_pair_caches(host_store, history_store)
+        raise _FastValidationFailure(_fast_error_code(exc)) from None
+
+
 def _pair_state(
     host_record: DomainBindingRecord | None,
     history_record: DomainBindingRecord | None,
@@ -2081,6 +2757,22 @@ def validate_runtime_domain(
     always validated even for a legacy v1 cold store.
     """
 
+    pinned = expected_host is not None or expected_history is not None
+    try:
+        fast_pair = _validate_active_pair_fast(
+            host_store,
+            history_store,
+            expected_host,
+            expected_history,
+        )
+    except _FastValidationFailure as exc:
+        return exc.code, None
+    if fast_pair is not _FAST_FALLBACK:
+        return None, fast_pair
+    # Only explicit unpinned compatibility/uninitialized states may fall
+    # back to the full inspection/auto-new/legacy path.
+    if pinned:
+        return "STORE_UNTRUSTED", None
     try:
         (
             sanitized,

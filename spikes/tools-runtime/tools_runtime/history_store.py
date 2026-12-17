@@ -590,6 +590,8 @@ class SqliteHistoryStore:
         self._reliable_unknowns_sealed_total = 0
         self._reliable_reconciled_total = 0
         self._read_only_handle = False
+        self._fast_domain_read_identity: tuple[int, ...] | None = None
+        self._fast_domain_read_data_version: int | None = None
         self._conn_cache: dict[bool, dict[str, Any]] = {
             False: {
                 "conn": None,
@@ -699,6 +701,8 @@ class SqliteHistoryStore:
         # view, even for a writable handle, so unsupported/corrupt WAL-format
         # files cannot create sidecars before failing closed.
         obj._read_only_handle = True
+        obj._fast_domain_read_identity = None
+        obj._fast_domain_read_data_version = None
         obj._conn_cache = {
             False: {
                 "conn": None,
@@ -1112,6 +1116,9 @@ class SqliteHistoryStore:
                     conn.close()
                 except sqlite3.Error:
                     pass
+        if read_only is None or bool(read_only):
+            self._fast_domain_read_identity = None
+            self._fast_domain_read_data_version = None
         if closed:
             self._invalidate_stats_cache_locked()
 
