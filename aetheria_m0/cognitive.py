@@ -695,7 +695,7 @@ class CognitiveContextOrchestrator:
         local_visit = None
         structured = None
         if route_memory_enabled(request.route) and schema_query is not None:
-            structured = StructuredQuery(None if restricted else schema_query)
+            structured = StructuredQuery(schema_query, restricted=restricted)
             optional["memory"] = (block("memory", (), reason="current_input_only") if restricted else
                                   self.live_memory_block(request, policy, timestamp, terms=structured))
         elif route_memory_enabled(request.route):
@@ -904,7 +904,7 @@ class CognitiveContextOrchestrator:
             "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
         }
         if structured is not None:
-            manifest["query_version"] = "intent_decision_v1"
+            manifest["query_version"] = structured.version
             manifest["recall_counts"] = dict(phrases=len(structured.phrases), topic=bool(structured.topic),
                                               scored=structured.scored,
                                               matched=structured.matched, ranked=len(optional["memory"].units),

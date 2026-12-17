@@ -1370,7 +1370,10 @@ static NSString *failure(NSString *code) {
                        @"rate_limit":@"回复失败 · 服务限流", @"timeout":@"回复失败 · 超时",
                        @"disconnected":@"回复失败 · 断连", @"connection_failed":@"回复失败 · 连接失败",
                        @"quota":@"回复失败 · 额度不足", @"server_error":@"回复失败 · 服务错误",
-                       @"unknown_service_error":@"回复失败 · 原因未知"}[content ?: @""] ?: @"回复失败")];
+                       @"grounded_reply_rejected":@"回复未通过核验，可重新发送",
+                       @"empty_reply":@"没有收到回复内容，可重新发送",
+                       @"output_exhausted":@"回复生成达到上限，可重新发送",
+                       @"unknown_service_error":@"回复失败 · 原因未知，可重新发送"}[content ?: @""] ?: @"回复失败")];
             if (added.length > start) ranges[row[@"seq"]] = [NSValue valueWithRange:NSMakeRange(start,added.length-start)];
         }
         _ranges = ranges;

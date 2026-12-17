@@ -249,9 +249,13 @@ class StructuredQuery:
     progress = None
     event = None
 
-    def __init__(self, decision):
+    def __init__(self, decision, *, restricted=False):
+        self.version = getattr(decision, "version", "intent_decision_v1")
+        if restricted:
+            decision = None
         self.phrases = decision.recall if decision else ()
         self.topic = decision.recall_topic if decision else None
+        self.lookup = "none" if restricted else getattr(decision, "lookup", None)
         self.scored = self.matched = 0
 
     def __bool__(self):
@@ -264,6 +268,11 @@ class StructuredQuery:
             return 0
         if self.topic and self.topic != topic:
             return 0
+        if self.lookup is not None:
+            if not self.topic or self.lookup not in ("topic", "object"):
+                return 0
+            if (self.lookup == "object") != bool(self.phrases) or not all(p in content for p in self.phrases):
+                return 0
         score = sum(len(phrase) for phrase in self.phrases if phrase in content) if self.phrases else 1
         self.matched += int(score > 0)
         return score

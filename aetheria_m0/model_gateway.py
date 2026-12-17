@@ -5,7 +5,8 @@ import os
 
 from .gateway_transport import Transport, current_transport, stream_text
 from .identity import Rejected, new_id
-from .schema_pipeline import INTENT_INSTRUCTION, Intent, intent_decision
+from . import schema_v2
+from .schema_pipeline import INTENT_INSTRUCTION, Intent, SLOTS, intent_decision
 
 
 class ModelGateway:
@@ -52,19 +53,25 @@ class ModelGateway:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def intent(self, local_infer, text):
+    async def intent(self, local_infer, text, *, v2=False):
         """The caller supplies a trusted local capability, never a chat/API credential."""
+        neutral = schema_v2.Decision() if v2 else Intent()
         if local_infer is None:
-            return Intent()
-        task = asyncio.create_task(self.run(new_id(), lambda: local_infer(INTENT_INSTRUCTION, text)))
+            return neutral
+        instruction = schema_v2.INTENT_INSTRUCTION % ", ".join(SLOTS) if v2 else INTENT_INSTRUCTION
+        task = asyncio.create_task(self.run(new_id(), lambda: local_infer(instruction, text)))
         try:
-            done, _ = await asyncio.wait({task}, timeout=.4)
+            # No remote classifier on the foreground path. Bound even a
+            # misconfigured slow local callback and discard its late effects.
+            done, _ = await asyncio.wait({task}, timeout=.04 if v2 else .4)
             if done:
+                if v2:
+                    return schema_v2.classify(task.result(), text, SLOTS)
                 return intent_decision(task.result(), text)
-            return Intent()
+            return neutral
         except Exception:
             # Classifier unavailability cannot grant a pause or strand a chat.
-            return Intent()
+            return neutral
         finally:
             if not task.done():
                 task.cancel()

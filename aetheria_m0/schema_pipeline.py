@@ -2,11 +2,16 @@
 from dataclasses import dataclass
 import secrets
 
+from . import schema_v2
+
 from .evidence_verifier import exact, record, require, string
 
 
-def freeze(archive, delivery):
-    return {**archive, "grounding": dict(schema="grounded_reply_v1", nonce=secrets.token_hex(8), delivery=delivery)}
+def freeze(archive, delivery, *, v2=False, public_chars=0):
+    marker = dict(schema="grounded_reply_v1", nonce=secrets.token_hex(8), delivery=delivery)
+    if v2:
+        marker.update(schema=schema_v2.REPLY, public_chars=public_chars)
+    return {**archive, "grounding": marker}
 
 
 @dataclass(frozen=True)
@@ -82,6 +87,11 @@ class Extraction:
     fields: dict | None = None
 
 
+if schema_v2.ENABLED:
+    MEMORY_SCHEMA = schema_v2.MEMORY
+    MEMORY_INSTRUCTION = schema_v2.MEMORY_INSTRUCTION % ", ".join(SLOTS)
+
+
 def memory_extraction(raw, text):
     """Bind every field to the sole admitted message. No version or external actor is in scope."""
     try:
@@ -89,18 +99,21 @@ def memory_extraction(raw, text):
         if obj["kind"] == "no_candidate":
             exact(obj, "schema", "kind")
             return Extraction("none")
+        scope = obj.pop("scope") if MEMORY_SCHEMA == schema_v2.MEMORY else "durable"
+        require(scope in ("durable", "choice", "event", "cancellation", "correction", "uncertain"))
         spans = ("action", "object", "beneficiary", "condition", "time_scope")
         exact(obj, "schema", "kind", "source_quote", "speaker", "subject", *spans, "negated",
               "reported", "phase", "topic", "target_id", "target_version")
         require(obj["kind"] == "fact" and string(obj["source_quote"]) == text)
         require(obj["topic"] in (*SLOTS, "interaction.event"))
-        require(obj["phase"] in ("standing", "planned", "completed", "uncertain", "correction"))
+        require(obj["phase"] in ("standing", "planned", "completed", "uncertain", "correction")
+                or (scope == "cancellation" and obj["phase"] == "cancelled"))
         require(all(obj[k] in ("owner", "character", "external") for k in ("speaker", "subject")))
         require(type(obj["negated"]) is bool and type(obj["reported"]) is bool)
         require(obj["target_id"] is None and obj["target_version"] is None)
         for field in spans:
             require(obj[field] is None or string(obj[field]) in text)
-        if (obj["speaker"] != "owner" or obj["subject"] != "owner" or obj["reported"]
+        if (scope != "durable" or obj["speaker"] != "owner" or obj["subject"] != "owner" or obj["reported"]
                 or obj["phase"] != "standing" or obj["topic"] not in SLOTS
                 or obj["beneficiary"] is not None or len(text) > 180):
             return Extraction("unrepresented", obj)

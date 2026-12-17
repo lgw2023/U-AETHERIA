@@ -11,7 +11,7 @@ import time
 import uuid
 
 from .credential_binding import loaded
-from . import text_authority
+from . import schema_v2, text_authority
 from .fact_review import plan_review
 from .progress_event import MOTIVE
 from .wording_review import disputed
@@ -75,6 +75,7 @@ class Core:
             if not self.gateway:
                 config.observe_dedicated_write = self.observe_dedicated_write
         self.schema = bool(self.gateway and self.text_database and os.getenv("AETHERIA_SCHEMA_PIPELINE") == "1")
+        self.schema_v2 = self.schema and schema_v2.ENABLED
         self.intent_pending = False
         self.recall_requests = {}
         store.memory.schema_pipeline = self.schema
@@ -409,7 +410,7 @@ class Core:
         request = self.recall_requests.get(operation)
         if request and request[:2] == (scope, self.proactive.target(scope)[1]):
             return request[2]
-        return Intent()
+        return schema_v2.Decision() if self.schema_v2 else Intent()
 
     def prepare_context(self):
         # The buffered document and its generation must come from one read snapshot,
@@ -444,8 +445,9 @@ class Core:
             if self.schema and pending and scope != LEGACY:
                 self.context_operation = pending[1]
                 delivery = text_authority.previous_delivery(self.store, scope, metadata, history)
-                history = freeze(history, delivery)
-                metadata["reply_protocol"] = "grounded_reply_v1"
+                history = freeze(history, delivery, v2=self.schema_v2,
+                                 public_chars=self.live.public.get("public_chars", 0) if self.live else 0)
+                metadata["reply_protocol"] = history["grounding"]["schema"]
             return scope, history, metadata
 
     def stop_live(self, cause, *, revoked):
@@ -566,7 +568,7 @@ class Core:
                         if adapter is self.text_worker and self.schema:
                             if not review or "grounding" not in adapter.history:
                                 raise ProtocolError("missing_reply_protocol")
-                            message = await adapter.submit(content, guidance={"schema": "grounded_reply_v1"})
+                            message = await adapter.submit(content, guidance={"schema": adapter.history["grounding"]["schema"]})
                         elif adapter is self.text_worker:
                             guidance = review.guidance() if review else {}
                             from .turn_sources import coordinates
@@ -753,7 +755,7 @@ class Core:
         live_route = self.store.live_route(op)
         if live_route and terminal["kind"] == "completed" and not any(m["text"] for m in terminal["messages"]):
             snapshot = self.store.context_for_turn(op)
-            rejected = snapshot and snapshot[1].get("reply_protocol") == "grounded_reply_v1"
+            rejected = snapshot and snapshot[1].get("reply_protocol") in ("grounded_reply_v1", schema_v2.REPLY)
             terminal = {**terminal, "kind": "failed",
                         "cause": "grounded_reply_rejected" if rejected else "unknown_service_error"}
         if terminal["kind"] == "completed":
@@ -776,7 +778,12 @@ class Core:
             state = "cancelled" if terminal["kind"] == "aborted" and terminal["cause"] == "user" else "failed"
             if live_route and self.live:
                 cause = terminal.get("cause")
-                safe = {"grounded_reply_rejected", "authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",
+                if cause == "unknown_service_error" and source == "core" and join:
+                    snapshot = self.store.context_for_turn(op)
+                    if snapshot and snapshot[1].get("reply_protocol") == schema_v2.REPLY:
+                        cause = schema_v2.explain_failure(self.live.runtime_root(self.config.state),
+                                                          self.store.native_turn(op)["session"])
+                safe = {"empty_reply", "output_exhausted", "grounded_reply_rejected", "authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",
                         "connection_failed", "quota", "server_error", "user"}
                 cause = cause if cause in safe else "unknown_service_error"
                 self.connection = cause
@@ -997,10 +1004,12 @@ class Core:
         return "cognitive_preview" if self.preview else "ordinary"
 
     def turn_result(self, row):
-        if row["turn_state"] == "failed" and self.store.db.execute(
-                "SELECT 1 FROM conversation_history WHERE operation=? AND entry_key='terminal:failed' "
-                "AND content='grounded_reply_rejected'", (row["id"],)).fetchone():
-            return {**row, "failure": "grounded_reply_rejected", "retryable": True}
+        if row["turn_state"] == "failed":
+            failure = self.store.db.execute(
+                "SELECT content FROM conversation_history WHERE operation=? AND entry_key='terminal:failed'",
+                (row["id"],)).fetchone()
+            if failure and failure[0] in ("grounded_reply_rejected", "empty_reply", "output_exhausted"):
+                return {**row, "failure": failure[0], "retryable": True}
         return row
 
     async def command(self, request):
@@ -1130,7 +1139,8 @@ class Core:
                             raise Rejected("archived")
                         self.intent_pending = True
                         try:
-                            decision = await self.gateway.intent(getattr(self.config, "local_intent", None), content)
+                            decision = await self.gateway.intent(getattr(self.config, "local_intent", None),
+                                                                 content, v2=self.schema_v2)
                         finally:
                             self.intent_pending = False
                         self.check_text_database()
@@ -1146,6 +1156,8 @@ class Core:
                 elif quiet in ("silent", "continue"):
                     local_reply = lambda _: None
             if self.live and local_reply is None and not self.store.get(op):
+                if self.live.public.get("version") == 2 and not self.schema_v2:
+                    raise Rejected("live_unavailable")
                 if scope == LEGACY:
                     raise Rejected("scoped_conversation_required")
                 if self.runtime_state != "ready" or (self.settings and (self.settings.switching or self.settings.deferred_receipt)):

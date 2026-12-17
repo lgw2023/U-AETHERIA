@@ -100,11 +100,30 @@ def read_route(directory):
     return parse_route(raw, scope)
 
 
+# A new grant binds the effective token ceiling and generation controls.
+# V1 approvals and their 2048-token limit never inherit these defaults.
+FLASH_MAX_OUTPUT = 384 * 1024
+
+
 def parse_route(raw, scope=None):
     revision = sha256(raw).hexdigest()
     try:
         data = json.loads(raw)
-        if not isinstance(data, dict) or set(data) != FIELDS or type(data["version"]) is not int or data["version"] != 1:
+        if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2):
+            raise ValueError
+        fields, ceiling = FIELDS, 2048
+        if data["version"] == 2:
+            fields = FIELDS | {"thinking", "thinking_effort", "public_chars"}
+            ceiling = FLASH_MAX_OUTPUT
+            data.setdefault("max_output_tokens", ceiling)
+            data.setdefault("thinking", "enabled")
+            data.setdefault("thinking_effort", "max")
+            data.setdefault("public_chars", 0)
+            if (data.get("model") != "deepseek-flash" or data["thinking"] not in ("enabled", "disabled")
+                    or data["thinking_effort"] not in ("low", "high", "max")
+                    or type(data["public_chars"]) is not int or not 0 <= data["public_chars"] <= 8000):
+                raise ValueError
+        if set(data) != fields:
             raise ValueError
         endpoint = urlsplit(data["endpoint"])
         fixture = endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port
@@ -117,7 +136,7 @@ def parse_route(raw, scope=None):
                 or data["data_categories"] not in VALID_CATEGORIES or type(data["enabled"]) is not bool
                 or not isinstance(data["approved_scope"], str)
                 or type(data["max_calls"]) is not int or not 1 <= data["max_calls"] <= 64
-                or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= 2048):
+                or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= ceiling):
             raise ValueError
     except (TypeError, AttributeError, KeyError, ValueError, RecursionError):
         return LiveRoute({}, "", revision, "invalid_configuration")

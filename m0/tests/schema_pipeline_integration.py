@@ -12,6 +12,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 
+from aetheria_m0 import schema_v2
 from aetheria_m0.identity import new_id
 from m0.tests.identity_integration import create, request, send, state
 from m0.tests.integration import eventually, gone, ready
@@ -26,6 +27,27 @@ def wire(obj):
     return json.dumps(obj, ensure_ascii=False)
 
 
+def speech():
+    return wire(dict(schema=schema_v2.REPLY, parts=[["feeling", example()["reply"]]])) if schema_v2.ENABLED else wire(example())
+
+
+def decision(text, action="pause_proactive", **args):
+    if not schema_v2.ENABLED:
+        return intent(text, action, **args)
+    return wire(dict(schema="intent_decision_v2", requester="owner", addressed_to_character=True,
+                     source_quote=text, confidence=.92, quiet_intent=action, suggested_pause_minutes=90,
+                     modality="withdrawn" if args.get("negated") else "effective",
+                     lookup="topic" if args.get("recall") else "none", objects=[],
+                     topic="preference.other" if args.get("recall") else None))
+
+
+def proposal(text, **fields):
+    from m0.tests.test_schema_pipeline import proposal as old
+    if schema_v2.ENABLED:
+        fields.update(schema=schema_v2.MEMORY, scope="event" if "phase" in fields else "durable")
+    return old(text, **fields)
+
+
 async def hot(dsh):
     async with scenario(dsh) as s:
         assert s.core.schema
@@ -34,10 +56,10 @@ async def hot(dsh):
         results = iter([{}, dict(action="no_reply_this_turn"), None, dict(negated=True), None])
 
         async def classify(instruction, text):
-            assert not s.db.in_transaction and "intent_decision_v1" in instruction
+            assert not s.db.in_transaction and ("intent_decision_v2" if schema_v2.ENABLED else "intent_decision_v1") in instruction
             calls.append(text)
             args = next(results)
-            return "{" if args is None else intent(text, **args)
+            return "{" if args is None else decision(text, **args)
 
         s.core.config.local_intent = classify
         for text in ("晚些再来", "这回留白"):
@@ -47,7 +69,7 @@ async def hot(dsh):
             assert until and row["turn_state"] == "completed"
             assert (await s.core.command(cmd)) == row and s.policy.settings(s.scope)["paused_until"] == until
         assert len(calls) == 2 and not s.endpoint.requests and not row["response"]
-        good = wire(example())
+        good = speech()
         replies = iter([good, wire(example("草稿", "fact", "other", "假的")), good])
         s.endpoint.responder = lambda *_: next(replies)
         text = "搬完家只剩下风铃了"
@@ -76,14 +98,14 @@ async def hot(dsh):
         archive = s.endpoint.archives[calls[-1]]
         assert "草稿" not in wire(archive) and "claims" not in wire(archive)
         assert len(s.endpoint.requests) == 3 and len(calls) == 5
-        assert all("grounded_reply_v1" in r["system"] for r in s.endpoint.requests)
+        assert all((schema_v2.REPLY if schema_v2.ENABLED else "grounded_reply_v1") in r["system"] for r in s.endpoint.requests)
         return dict(hot="completed", posts=3, silent=1, pause=1, rejected=1, replay_posts=0)
 
 
 @asynccontextmanager
 async def boot(root, key, mode, dsh):
     env = dict(PATH="/usr/bin:/bin", HOME=str(root), AETHERIA_TRIAL_KEY=key, AETHERIA_UNIFIED_GATEWAY="1",
-               AETHERIA_SCHEMA_PIPELINE=str(mode), TMPDIR=tempfile.gettempdir())
+               AETHERIA_SCHEMA_PIPELINE=str(mode), AETHERIA_SCHEMA_V2=str(int(schema_v2.ENABLED and mode)), TMPDIR=tempfile.gettempdir())
     proc = await asyncio.create_subprocess_exec(
         sys.executable, "-Bm", "aetheria_m0", "--state", root, "start", "--adapter", "live",
         "--node", shutil.which("node"), "--dsh", dsh, env=env, stdout=asyncio.subprocess.DEVNULL)
@@ -100,9 +122,18 @@ async def cold(dsh, mode, expected):
     with tempfile.TemporaryDirectory() as tmp, provider() as endpoint:
         root = Path(tmp).resolve()
         route = configure(root, endpoint, calls=4)
+        if mode and schema_v2.ENABLED:
+            from aetheria_m0.live import read_route
+            route.update(version=2, model="deepseek-flash")
+            del route["max_output_tokens"]
+            path = root / "live-route.json"
+            path.write_text(wire(route))
+            assert read_route(root).state == "approval_required"
+            route["approved_scope"] = read_route(root).grant
+            path.write_text(wire(route))
         witness = root / "live-runtime" / route["approved_scope"] / "witness"
         if mode:
-            endpoint.responder = lambda *_: "invalid" if expected == "failed" else wire(example())
+            endpoint.responder = lambda *_: "invalid" if expected == "failed" else speech()
         async with boot(root, endpoint.key, mode, dsh) as proc:
             _, scope = await create(root, "fixture-role")
             hold = endpoint.hold("cold", before_text=True)
@@ -128,6 +159,10 @@ async def cold(dsh, mode, expected):
             finally:
                 if proc.returncode is None:
                     os.kill(core, signal.SIGCONT)
+        if mode and schema_v2.ENABLED:
+            payload, = endpoint.requests
+            assert payload["max_tokens"] == 384 * 1024 and payload["thinking"] == {"type": "enabled"}
+            assert payload["output_config"] == {"effort": "max"}
         for part, desc in json.loads(proof.read_text())["files"].items():
             body = (witness / (row["session"] + "." + part)).read_bytes()
             assert desc == dict(bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
@@ -152,7 +187,6 @@ async def memory(dsh):
     from aetheria_m0.schema_pipeline import MEMORY_INSTRUCTION
     from m0.tests.model_gateway_integration import cognition
     from m0.tests.test_memory import scopes_card
-    from m0.tests.test_schema_pipeline import proposal
 
     entered, release = asyncio.Event(), asyncio.Event()
     sent = []
@@ -174,7 +208,7 @@ async def memory(dsh):
     with patch.dict(os.environ, SCHEMA_FIXTURE="synthetic-only"), patch.object(memory_api, "binding", return_value=binding), \
             patch.object(memory_api, "infer", side_effect=infer):
         async with scenario(dsh, MEMORY_CATEGORIES) as s:
-            s.endpoint.responder = lambda *_: wire(example())
+            s.endpoint.responder = lambda *_: speech()
             c = s.core.continuous
             s.enable()
 
@@ -213,7 +247,7 @@ async def memory(dsh):
             other = scopes_card(s.core.store, char)
 
             async def decide(_, question):
-                return intent(question, "none", recall=["榉木"])
+                return decision(question, "none", recall=["榉木"])
 
             s.core.config.local_intent = decide
 
@@ -226,7 +260,7 @@ async def memory(dsh):
             counts = []
 
             async def ask(i, expected):
-                question = f"那块榉木有什么讲究？{i}"
+                question = f"我喜欢什么材质？{i}" if schema_v2.ENABLED else f"那块榉木有什么讲究？{i}"
                 op = new_id()
                 await s.core.command(dict(method="submit", operation=op, text=question, **other._asdict()))
                 await completed(s, op)
@@ -246,7 +280,23 @@ async def memory(dsh):
             await ask(1, False)
             recall(True)
             await ask(2, True)
-            recall(False)
+            if schema_v2.ENABLED:
+                op = new_id()
+                question = "我偏爱什么材质？"
+                hold = s.endpoint.hold(question, before_text=True)
+                try:
+                    await s.core.command(dict(method="submit", operation=op, text=question, **other._asdict()))
+                    await s.wait(lambda: s.endpoint.requested[question], renew=False)
+                    assert [m["content"] for m in s.endpoint.archives[question]["memory"]] == [text]
+                    recall(False)
+                finally:
+                    hold.set()
+                await s.wait(lambda: s.core.store.get(op)["turn_state"] not in ("running", "queued", "dispatching"),
+                             renew=False)
+                assert not s.core.store.get(op)["response"]
+                assert s.core.store.get(op)["turn_state"] != "completed"
+            else:
+                recall(False)
             await ask(3, False)
             recall(True)
             mem.review(char, mid, new_id(), dict(action="forget", expected_version=1))
@@ -273,14 +323,13 @@ async def memory(dsh):
                 await asyncio.gather(c.task, return_exceptions=True)
             assert s.db.execute("SELECT count(*) FROM continuous_results").fetchone()[0] == 1
             return dict(memory="ok", posts=len(s.endpoint.requests), extraction=len(sent), recall=counts,
-                        late_writes=0, foreground_before_release=True)
+                        late_writes=0, foreground_before_release=True, revoked_in_flight=schema_v2.ENABLED)
 
 
 async def selected(dsh):
     from aetheria_m0.identity import valid_id, Rejected
     from aetheria_m0.live import MEMORY_CATEGORIES
     from m0.tests.test_memory import source
-    from m0.tests.test_schema_pipeline import proposal
 
     async with scenario(dsh, MEMORY_CATEGORIES) as s:
         driver = s.core.assisted
@@ -299,7 +348,7 @@ async def selected(dsh):
         else:
             raise AssertionError("cropped source")
         review = assisted("preview", **selection)
-        assert "memory_extraction_v1" in review["instruction"]
+        assert (schema_v2.MEMORY if schema_v2.ENABLED else "memory_extraction_v1") in review["instruction"]
         assisted("authorize", review=review["review"], max_calls=3)
         s.endpoint.responder = lambda *_: proposal(text)
         assisted("confirm", **selection, preview=assisted("preview", **selection)["preview"])
@@ -334,15 +383,48 @@ async def selected(dsh):
                     revoked=receipt["status"], posts=3)
 
 
+async def slow_intent(dsh):
+    async with scenario(dsh) as s:
+        release, cancelled = asyncio.Event(), asyncio.Event()
+
+        async def classifier(_, text):
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                await release.wait()
+            return decision(text)
+
+        s.core.config.local_intent = classifier
+        s.enable()
+        s.endpoint.responder = lambda *_: speech()
+        try:
+            start = asyncio.get_running_loop().time()
+            op = await asyncio.wait_for(submit(s, "一起去公园吧。"), .35)
+            elapsed = round((asyncio.get_running_loop().time() - start) * 1000, 2)
+            await completed(s, op)
+            assert cancelled.is_set() and not release.is_set()
+            assert len(s.endpoint.requests) == 1
+        finally:
+            release.set()
+        await s.wait(lambda: not s.core.gateway.pending, renew=False)
+        assert not s.policy.settings(s.scope)["paused_until"]
+        return dict(admission_ms=elapsed, posts=1, late_pause=False, delivered_before_classifier=True)
+
+
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dsh", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if os.getenv("AETHERIA_SCHEMA_V2") == "1":
+        assert schema_v2.ENABLED, "enable gateway and pipeline before process startup"
     args.output.mkdir(mode=0o700, parents=True)
     with patch.dict(os.environ, AETHERIA_SCHEMA_PIPELINE="1", AETHERIA_UNIFIED_GATEWAY="1"), (
             args.output / "results.jsonl").open("x") as out:
         print(wire(await hot(args.dsh)), file=out, flush=True)
+        if schema_v2.ENABLED:
+            print(wire(await slow_intent(args.dsh)), file=out, flush=True)
         print(wire(await memory(args.dsh)), file=out, flush=True)
         print(wire(await selected(args.dsh)), file=out, flush=True)
         for mode, expected in [(1, "completed"), (1, "failed"), (1, "unknown"), (0, "completed")]:

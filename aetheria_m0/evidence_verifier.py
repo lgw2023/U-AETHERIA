@@ -46,8 +46,13 @@ def evidence(current, archive):
     # Numbering is shared with the wire prompt. IDs have no meaning outside
     # this witness. Core separately checks every dependency at settlement.
     marker = archive["grounding"]
-    exact(marker, "schema", "nonce", "delivery")
-    require(marker["schema"] == "grounded_reply_v1" and marker["delivery"] in (None, "original", "shortened"))
+    if marker["schema"] == "grounded_reply_v2":
+        exact(marker, "schema", "nonce", "delivery", "public_chars")
+        require(type(marker["public_chars"]) is int and 0 <= marker["public_chars"] <= 8000)
+    else:
+        exact(marker, "schema", "nonce", "delivery")
+        require(marker["schema"] == "grounded_reply_v1")
+    require(marker["delivery"] in (None, "original", "shortened"))
     nonce = string(marker["nonce"])
     require(len(nonce) == 16 and bytes.fromhex(nonce).hex() == nonce)
     rows = [Evidence("owner", string(current))]
@@ -75,9 +80,11 @@ class GroundedReview:
             if [e["role"] for e in entries] == ["user", "assistant"]:
                 self.complete = list(self.sources)[sum(len(t["entries"]) for t in archive["turns"])]
 
+    schema = "grounded_reply_v1"
+
     def project(self, raw):
         try:
-            text = self.verify(record(raw, "grounded_reply_v1"))
+            text = self.verify(record(raw, self.schema))
             return Projection(text, text)
         except (ValueError, TypeError, KeyError, RecursionError):
             return Projection("")
@@ -122,3 +129,59 @@ class GroundedReview:
                 raise ValueError("unknown_kind")
         require(used == set(cited) and "".join(spans) == text)
         return text
+
+
+class CompactReview(GroundedReview):
+    """Each ordered part owns one contiguous interval of speech, exactly once."""
+    schema = "grounded_reply_v2"
+
+    def __init__(self, current, archive):
+        super().__init__(current, archive)
+        marker = archive["grounding"]
+        self.limit = marker["public_chars"]
+        self.shortened = None
+        if marker["delivery"] == "shortened" and archive["turns"]:
+            entries = archive["turns"][-1]["entries"]
+            if [e["role"] for e in entries] == ["user", "assistant"]:
+                self.shortened = list(self.sources)[sum(len(t["entries"]) for t in archive["turns"])]
+
+    def verify(self, obj):
+        exact(obj, "schema", "parts")
+        parts = obj["parts"]
+        require(type(parts) is list and 1 <= len(parts) <= 24)
+        claims, used = [], set()
+        for part in parts:
+            require(type(part) is list and len(part) in (2, 4, 5))
+            kind, span = part[:2]
+            key, quote = None, ""
+            if kind in ("feeling", "opinion", "wish", "question", "hypothesis"):
+                require(len(part) == 2)
+                if kind == "hypothesis":
+                    kind = "opinion"
+            else:
+                require(len(part) == (5 if kind == "fact" else 4))
+                key, quote = part[2:4]
+                source = self.sources[key]
+                used.add(key)
+                if kind == "fact":
+                    # These are model-supplied source anchors, never a local
+                    # guess about the meaning of a word or grammatical role.
+                    relation = part[4]
+                    require(type(relation) is list and len(relation) == 6)
+                    require(relation[-1] in ("asserted", "denied", "planned", "reported",
+                                             "conditional", "uncertain", "corrected", "asked"))
+                    require(any(x is not None for x in relation[:5]))
+                    for anchor in relation[:5]:
+                        require(anchor is None or string(anchor) in quote)
+                elif kind == "shortened_previous":
+                    require(key == self.shortened and quote == source.text)
+                    kind = "said"
+                else:
+                    require(kind in ("said", "complete_previous", "profile"))
+            claims.append(dict(kind=kind, span=span, evidence_id=key, source_quote=quote))
+        reply = "".join(string(c["span"]) for c in claims)
+        require(not self.limit or len(reply) <= self.limit)
+        # Share the exact scope, receipt, source role, quote and nested-frame
+        # checks with V1. Never publish a subset when a later part fails.
+        return super().verify(dict(schema=self.schema, reply=reply, speech_act="answer",
+                                   uncertainty_flag=False, claims=claims, cited_evidence_ids=list(used)))

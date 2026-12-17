@@ -881,3 +881,24 @@ test('grounded reply binds only indexed admitted data without copying it into sy
     assert.throws(() => groundedInstructions({ ...archive, grounding: bad }))
   }
 })
+
+test('v2 route controls thinking independently of the delivery limit', async () => {
+  const { generationOptions, groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const config = { version: 2, model: 'deepseek-flash' }
+  const schema = 'grounded_reply_v2'
+  const payload = { thinking: { type: 'disabled' } }
+  assert.deepEqual(generationOptions(config, schema, payload),
+    { thinking: { type: 'enabled' }, output_config: { effort: 'max' } })
+  assert.deepEqual(generationOptions({ ...config, thinking: 'disabled' }, schema, {}), payload)
+  for (const effort of ['low', 'high', 'max']) {
+    assert.deepEqual(generationOptions({ ...config, thinking_effort: effort }, schema, {}),
+      { thinking: { type: 'enabled' }, output_config: { effort } })
+  }
+  assert.throws(() => generationOptions(config, 'grounded_reply_v1', {}))
+  assert.throws(() => generationOptions({ ...config, thinking_effort: 'bogus' }, schema, {}))
+  assert.deepEqual(generationOptions({ version: 1 }, schema, payload), payload)
+  const grounding = { schema, nonce: '0123456789abcdef', delivery: null, public_chars: 55 }
+  const prompt = groundedInstructions({ ...doc, grounding })
+  assert.ok(prompt.includes('55 spoken characters') && prompt.includes('0123456789abcdef.0=current user'))
+  assert.throws(() => groundedInstructions({ ...doc, grounding: { ...grounding, public_chars: -1 } }))
+})
