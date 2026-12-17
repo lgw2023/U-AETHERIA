@@ -27,6 +27,7 @@ from .assisted_persona import AssistedPersona, COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
 from .model_gateway import ModelGateway
+from .schema_pipeline import Intent, freeze
 from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested, decline_requested
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
@@ -73,6 +74,8 @@ class Core:
             self.idle_text_clock = text_authority.IdleTextClock(self.text_wall_offset)
             if not self.gateway:
                 config.observe_dedicated_write = self.observe_dedicated_write
+        self.schema = bool(self.gateway and self.text_database and os.getenv("AETHERIA_SCHEMA_PIPELINE") == "1")
+        self.intent_pending = False
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
             store.perception.ttl_ms = config.perception_ttl
@@ -81,7 +84,7 @@ class Core:
         self.outfits = Outfits(store, self.generation)
         self.workshop = WorkshopPresentations()
         interval = getattr(config, "proactive_test_interval", None)
-        self.proactive = Proactive(store, lambda: bool(self.active or store.queued()),
+        self.proactive = Proactive(store, lambda: bool(self.active or self.intent_pending or store.queued()),
                                    frequencies={"hourly": interval * 1000, "occasional": interval * 1000,
                                                 "rare": interval * 1000} if interval else None)
         # The existing short schedule fixture is accepted only for loopback
@@ -421,7 +424,7 @@ class Core:
                 self.context_operation = pending[1]
             else:
                 restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
-                adjacent = bool(self.live and pending and scope != LEGACY and disputed(pending[2]))
+                adjacent = bool(not self.schema and self.live and pending and scope != LEGACY and disputed(pending[2]))
                 if restricted or adjacent:
                     self.context_operation = pending[1]
                 history, metadata = build_context(
@@ -429,6 +432,11 @@ class Core:
                     include_social=self.config.social_context, recipient=self.recipient, live=self.live,
                     restricted=restricted, adjacent=adjacent,
                 )
+            if self.schema and pending and scope != LEGACY:
+                self.context_operation = pending[1]
+                delivery = text_authority.previous_delivery(self.store, scope, metadata, history)
+                history = freeze(history, delivery)
+                metadata["reply_protocol"] = "grounded_reply_v1"
             return scope, history, metadata
 
     def stop_live(self, cause, *, revoked):
@@ -541,7 +549,11 @@ class Core:
                         # draft via either stream API while awaiting review.
                         review = plan_review(content, adapter.history) if adapter is self.text_worker else None
                         self.review_operation = op if review else None
-                        if adapter is self.text_worker:
+                        if adapter is self.text_worker and self.schema:
+                            if not review or "grounding" not in adapter.history:
+                                raise ProtocolError("missing_reply_protocol")
+                            message = await adapter.submit(content, guidance={"schema": "grounded_reply_v1"})
+                        elif adapter is self.text_worker:
                             guidance = review.guidance() if review else {}
                             from .turn_sources import coordinates
                             guidance["coordinates"] = coordinates(content, adapter.history)
@@ -616,7 +628,7 @@ class Core:
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
         # A warm plain session may already have seeded the previous history.
         # Bind a clean replacement to this operation, even after queue cancellation.
-        if self.context_operation != (operation if current_only(text) or (self.live and disputed(text)) else None):
+        if self.context_operation != (operation if self.schema or current_only(text) or (self.live and disputed(text)) else None):
             return False
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
@@ -726,7 +738,10 @@ class Core:
     def settle(self, op, terminal, *, source="dsh", join=False):
         live_route = self.store.live_route(op)
         if live_route and terminal["kind"] == "completed" and not any(m["text"] for m in terminal["messages"]):
-            terminal = {**terminal, "kind": "failed", "cause": "unknown_service_error"}
+            snapshot = self.store.context_for_turn(op)
+            rejected = snapshot and snapshot[1].get("reply_protocol") == "grounded_reply_v1"
+            terminal = {**terminal, "kind": "failed",
+                        "cause": "grounded_reply_rejected" if rejected else "unknown_service_error"}
         if terminal["kind"] == "completed":
             snapshot = self.store.context_for_turn(op)
             if not join and snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
@@ -747,7 +762,7 @@ class Core:
             state = "cancelled" if terminal["kind"] == "aborted" and terminal["cause"] == "user" else "failed"
             if live_route and self.live:
                 cause = terminal.get("cause")
-                safe = {"authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",
+                safe = {"grounded_reply_rejected", "authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",
                         "connection_failed", "quota", "server_error", "user"}
                 cause = cause if cause in safe else "unknown_service_error"
                 self.connection = cause
@@ -967,6 +982,13 @@ class Core:
             return "live_memory" if self.live.memory_enabled else "live"
         return "cognitive_preview" if self.preview else "ordinary"
 
+    def turn_result(self, row):
+        if row["turn_state"] == "failed" and self.store.db.execute(
+                "SELECT 1 FROM conversation_history WHERE operation=? AND entry_key='terminal:failed' "
+                "AND content='grounded_reply_rejected'", (row["id"],)).fetchone():
+            return {**row, "failure": "grounded_reply_rejected", "retryable": True}
+        return row
+
     async def command(self, request):
         if not self.live:
             return await self.dispatch_command(request)
@@ -1081,9 +1103,26 @@ class Core:
                 raise Rejected("invalid_request")
             local_reply = None
             if scope != LEGACY:
-                quiet = self.proactive.quiet_turn(scope, content)
+                quiet = None if self.schema else self.proactive.quiet_turn(scope, content)
                 if local_only(content):
                     local_reply = local_receipt
+                elif self.schema:
+                    decision = Intent()
+                    if forget_requested(content):
+                        local_reply = forget_guidance
+                    elif not self.store.get(op):
+                        active, stamp, _ = self.proactive.target(scope)
+                        if not active:
+                            raise Rejected("archived")
+                        self.intent_pending = True
+                        try:
+                            decision = await self.gateway.intent(getattr(self.config, "local_intent", None), content)
+                        finally:
+                            self.intent_pending = False
+                        self.check_text_database()
+                        if self.proactive.target(scope)[:2] != (True, stamp):
+                            raise Rejected("stale_binding")
+                        quiet, local_reply = self.proactive.structured_intent(scope, decision)
                 elif chat_pause_requested(content):
                     local_reply = self.proactive.pause_from_chat
                 elif decline_requested(content):
@@ -1105,7 +1144,7 @@ class Core:
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()
-            return self.store.get(op)
+            return self.turn_result(self.store.get(op))
         if method == "get" and request.get("projection") == "send_receipt":
             if scope == LEGACY or request.get("owner_id") != scope.owner_id:
                 raise Rejected("not_found")
@@ -1145,7 +1184,7 @@ class Core:
             return {**evidence, "context_mode": self.context_mode, "operation": op,
                     "turn_id": row["turn_id"], "turn_state": row["turn_state"]}
         if method == "get":
-            return row
+            return self.turn_result(row)
         if method in ("presentation_intent", "presentation_receipt"):
             outfit = request.get("outfit_id")
             if not valid_id(outfit):

@@ -4,7 +4,8 @@ import json
 import os
 
 from .gateway_transport import Transport, current_transport, stream_text
-from .identity import Rejected
+from .identity import Rejected, new_id
+from .schema_pipeline import INTENT_INSTRUCTION, Intent, intent_decision
 
 
 class ModelGateway:
@@ -50,6 +51,24 @@ class ModelGateway:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def intent(self, local_infer, text):
+        """The caller supplies a trusted local capability, never a chat/API credential."""
+        if local_infer is None:
+            return Intent()
+        task = asyncio.create_task(self.run(new_id(), lambda: local_infer(INTENT_INSTRUCTION, text)))
+        try:
+            done, _ = await asyncio.wait({task}, timeout=.4)
+            if done:
+                return intent_decision(task.result(), text)
+            return Intent()
+        except Exception:
+            # Classifier unavailability cannot grant a pause or strand a chat.
+            return Intent()
+        finally:
+            if not task.done():
+                task.cancel()
+                task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
 
     async def messages(self, attempt, binding, instruction, text, before_send):
         ref = binding["credential_target"]["credential_ref"]

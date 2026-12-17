@@ -297,6 +297,10 @@ class OpenOccasion:
 
 
 def plan_review(text, archive):
+    # Select by witnessed request format even after an opt-out or cold restart.
+    if "grounding" in archive:
+        from .evidence_verifier import GroundedReview
+        return GroundedReview(text, archive)
     phases = visible_phases(text, archive)
     if phases:
         return DeliveryReview(PhaseReview(phases, tuple(m['content'] for m in archive['memory']),

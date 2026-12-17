@@ -396,6 +396,22 @@ class Proactive:
         minute = calendar.hour * 60 + calendar.minute
         return start <= minute < end if start < end else minute >= start or minute < end
 
+    def structured_intent(self, scope, decision):
+        action = decision.action
+        if action == "pause_proactive":
+            return None, lambda target: self.pause_from_chat(target, minutes=decision.minutes)
+        if action == "decline_followup":
+            return None, self.decline_from_chat
+        if action == "no_reply_this_turn":
+            return "silent", lambda _: None
+        if action == "acknowledge_quiet":
+            return "acknowledge", None
+        if action == "continue_quiet":
+            active, stamp, _ = self.target(scope)
+            if active and self.still_quiet(scope, stamp, self.monotonic()):
+                return "continue", lambda _: None
+        return None, None
+
     def quiet_turn(self, scope, text):
         """Classify only explicit requests and short unambiguous acknowledgments."""
         # A final independent instruction may follow a full message.
@@ -766,13 +782,13 @@ class Proactive:
             self.end(event, self.clock(), "suppressed", "settings_changed")
         return "这次续聊已取消。下一次主动问候也会跳过。"
 
-    def pause_from_chat(self, scope):
+    def pause_from_chat(self, scope, *, minutes=60):
         """Called inside the same immediate transaction as the local reply."""
         settings = self.settings(scope)
         if not settings["enabled"]:
             return "主动陪伴已关闭，不会主动发消息。"
         now = self.clock()
-        until = max(settings["paused_until"] or 0, now + BUBBLE_PAUSE_MS)
+        until = max(settings["paused_until"] or 0, now + min(240, max(60, minutes)) * 60_000)
         if until != settings["paused_until"]:
             changed = self.db.execute("""
                 UPDATE proactive_settings SET version=version+1,paused_until=?

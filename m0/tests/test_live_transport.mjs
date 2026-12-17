@@ -864,3 +864,20 @@ test('measured predicates expose bounded positions only', () => {
   assert.match(p, /时长3至4只修饰动作1至1/)
   assert.doesNotMatch(p, /摄影|命令/)
 })
+
+test('grounded reply binds only indexed admitted data without copying it into system', async () => {
+  const { groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const grounding = { schema: 'grounded_reply_v1', nonce: '0123456789abcdef', delivery: null }
+  const archive = { ...doc, grounding, turns: [{ entries: [{ role: 'user', text: 'fixture-private' },
+    { role: 'assistant', text: 'fixture-spoken' }] }], memory: [{ type: 'fact', content: 'fixture-memory' }],
+    persona: [field] }
+  const prompt = groundedInstructions(archive)
+  assert.ok(prompt.includes('0123456789abcdef.0=current user'))
+  assert.ok(prompt.includes('0123456789abcdef.3=memory[0].content'))
+  assert.ok(prompt.includes('0123456789abcdef.6=identity.display_name'))
+  assert.ok(!prompt.includes('fixture-') && !prompt.includes(field.value))
+  assert.throws(() => validateArchive(archive, true, true))
+  for (const bad of [{ ...grounding, nonce: '' }, { ...grounding, delivery: 'draft' }, { ...grounding, secret: 'x' }]) {
+    assert.throws(() => groundedInstructions({ ...archive, grounding: bad }))
+  }
+})
