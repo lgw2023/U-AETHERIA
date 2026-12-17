@@ -1124,7 +1124,7 @@ def _run_acceptance(args: argparse.Namespace) -> int:
         cold_path = str(run_root / "p1-c.sqlite3")
         effects = run_root / "p1-effects"
         crash_result = run_root / "p1-crash.json"
-        rc, _, _, _ = spawn(
+        crash_rc, _, _, _ = spawn(
             [
                 "crash_dual",
                 host_path,
@@ -1229,7 +1229,7 @@ def _run_acceptance(args: argparse.Namespace) -> int:
         # Reuse the same effects directory so an accidental inspect-side
         # handler execution would increment the independently observed count.
         inspect_result = run_root / "p1-inspect.json"
-        rc, _, _, _ = spawn(
+        inspect_rc, _, _, _ = spawn(
             [
                 "inspect",
                 host_path,
@@ -1290,14 +1290,45 @@ def _run_acceptance(args: argparse.Namespace) -> int:
                 "effects": _effect_count(effects, rid),
             },
         )
-        phases["crash_window_preview_apply_restart"] = {
-            "crash_exit_code": rc,
+        crash_summary = {
+            "crash_exit_code": crash_rc,
             "preview_counts": preview["counts"],
             "apply_counts": applied["counts"],
             "second_counts": second["counts"],
             "inspect": inspect_data,
             "effect_count": _effect_count(effects, rid),
         }
+        crash_child_exit_codes = [
+            child["exit_code"]
+            for child in children
+            if child.get("name") == "crash-window"
+        ]
+        inspect_child_exit_codes = [
+            child["exit_code"]
+            for child in children
+            if child.get("name") == "inspect-after-repair"
+        ]
+        check(
+            crash_summary["crash_exit_code"] == CRASH_EXIT
+            and crash_rc == CRASH_EXIT
+            and crash_child_exit_codes == [CRASH_EXIT]
+            and crash_summary["crash_exit_code"]
+            == crash_child_exit_codes[0]
+            and inspect_rc == 0
+            and inspect_child_exit_codes == [0],
+            "crash_window.crash_exit_code_matches_child",
+            {
+                "summary_exit_code": crash_summary[
+                    "crash_exit_code"
+                ],
+                "child_exit_codes": crash_child_exit_codes,
+                "inspect_exit_code": inspect_rc,
+                "inspect_child_exit_codes": (
+                    inspect_child_exit_codes
+                ),
+            },
+        )
+        phases["crash_window_preview_apply_restart"] = crash_summary
 
         # --------------------------------------------------------------
         # Phase 2: cold-only crash window (host row missing) must never be
@@ -1309,7 +1340,7 @@ def _run_acceptance(args: argparse.Namespace) -> int:
         co_cold = str(run_root / "p2-c.sqlite3")
         co_effects = run_root / "p2-effects"
         co_crash_result = run_root / "p2-crash.json"
-        rc, _, _, _ = spawn(
+        _co_crash_rc, _, _, _ = spawn(
             [
                 "crash_dual",
                 co_host,
@@ -1665,7 +1696,7 @@ def _run_acceptance(args: argparse.Namespace) -> int:
             bh_cold, before_rid, fingerprint=_fingerprint()
         )
         bh_cold.release_claim_guard(before_rid, token)
-        rc, _, _, _ = spawn(
+        _before_crash_rc, _, _, _ = spawn(
             [
                 "repair_crash",
                 bh_host.path,
@@ -1713,7 +1744,7 @@ def _run_acceptance(args: argparse.Namespace) -> int:
             af_cold, after_rid, fingerprint=_fingerprint()
         )
         af_cold.release_claim_guard(after_rid, token)
-        rc, _, _, _ = spawn(
+        _after_crash_rc, _, _, _ = spawn(
             [
                 "repair_crash",
                 af_host.path,

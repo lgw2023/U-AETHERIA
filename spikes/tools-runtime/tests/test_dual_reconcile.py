@@ -1450,6 +1450,28 @@ class _ReconcileBase(unittest.TestCase):
                 "conflicts_managed_and_bounded",
             },
         )
+        crash_phase = acceptance["phases"][
+            "crash_window_preview_apply_restart"
+        ]
+        crash_children = [
+            child
+            for child in acceptance["children"]
+            if child.get("name") == "crash-window"
+        ]
+        inspect_children = [
+            child
+            for child in acceptance["children"]
+            if child.get("name") == "inspect-after-repair"
+        ]
+        self.assertEqual(len(crash_children), 1)
+        self.assertEqual(crash_children[0]["exit_code"], 77)
+        self.assertEqual(crash_phase["crash_exit_code"], 77)
+        self.assertEqual(
+            crash_phase["crash_exit_code"],
+            crash_children[0]["exit_code"],
+        )
+        self.assertEqual(len(inspect_children), 1)
+        self.assertEqual(inspect_children[0]["exit_code"], 0)
 
         perf_output = self.tmp / "reliable-perf.json"
         completed = subprocess.run(
