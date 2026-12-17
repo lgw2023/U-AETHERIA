@@ -37,7 +37,57 @@ export function networkRejection(error) {
   return NETWORK_CODES.has(error?.cause?.code)
 }
 
-async function sendText(url, options, prefix) {
+// Apply the privacy boundary before both consumers. The SDK and the SHA-256
+// witness see identical bytes. Preserve block ordering, finish reason and
+// usage. Never repair a malformed or unterminated frame into a valid event.
+export function publicEvents() {
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const encoder = new TextEncoder()
+  let rawBytes = 0, line = '', lines = [], cr = false
+
+  function finishLine(controller) {
+    if (line) {
+      lines.push(line)
+      line = ''
+      return
+    }
+    const frame = lines
+    lines = []
+    const data = frame.filter(s => s.startsWith('data:')).map(s => s.slice(5))
+    if (!data.length) return
+    let changed = false
+    const event = JSON.parse(data.join('\n'), (key, value) => {
+      if (['thinking', 'signature', 'reasoning_content'].includes(key)) {
+        if (typeof value !== 'string') throw Error('invalid_private_field')
+        changed = true
+        return ''
+      }
+      return value
+    })
+    const names = frame.filter(s => s.startsWith('event:'))
+    const payload = changed ? ['data: ' + JSON.stringify(event)] : frame.filter(s => s.startsWith('data:'))
+    controller.enqueue(encoder.encode([...names, ...payload, '', ''].join('\n')))
+  }
+
+  return new TransformStream({
+    transform(chunk, controller) {
+      rawBytes += chunk.byteLength
+      if (rawBytes > 1024 * 1024) throw Error('response_size_limit')
+      for (const ch of decoder.decode(chunk, { stream: true })) {
+        if (cr && ch === '\n') { cr = false; continue }
+        cr = ch === '\r'
+        if (cr || ch === '\n') finishLine(controller)
+        else line += ch
+      }
+    },
+    flush() {
+      decoder.decode()
+      if (line || lines.length) throw Error('incomplete_event')
+    }
+  })
+}
+
+async function sendText(url, options, prefix, privateThinking) {
   const witness = new Witness(prefix, options.body)
   const response = await textHandoff(async () => {
     witness.transportStarted = true
@@ -73,7 +123,8 @@ async function sendText(url, options, prefix) {
         throw error
       }
     } })
-    return new Response(response.body.pipeThrough(record), { status: response.status, headers: response.headers })
+    const body = privateThinking && response.ok ? response.body.pipeThrough(publicEvents()) : response.body
+    return new Response(body.pipeThrough(record), { status: response.status, headers: response.headers })
   } catch (error) {
     witness.failed = true
     void response.body?.cancel().catch(() => {})
@@ -810,7 +861,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
     const prefix = env.AETHERIA_LIVE_WITNESS
     const wire = { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
       headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) }
-    if (textHandoff) return sendText(String(url), wire, prefix)
+    if (textHandoff) return sendText(String(url), wire, prefix, admission.guidance?.schema === 'grounded_reply_v2')
     const recordRequest = () => writeFileSync(prefix + '.request.json', payload, { mode: 0o600, flag: 'wx' })
     const response = await sendCurrent(url, wire, recordRequest)
     const requestId = ['request-id', 'x-request-id', 'x-deepseek-request-id'].map(k => response.headers.get(k)).find(Boolean)

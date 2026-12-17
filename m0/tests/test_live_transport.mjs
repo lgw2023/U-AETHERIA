@@ -902,3 +902,30 @@ test('v2 route controls thinking independently of the delivery limit', async () 
   assert.ok(prompt.includes('55 spoken characters') && prompt.includes('0123456789abcdef.0=current user'))
   assert.throws(() => groundedInstructions({ ...doc, grounding: { ...grounding, public_chars: -1 } }))
 })
+
+test('private thinking never reaches v2 witness even across fragmented UTF-8 and CRLF', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  const events = [
+    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '私有样本' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '私有片段' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: '私有签名' } },
+    { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '公开内容💡' } },
+    { type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 3000 } },
+    { type: 'message_stop' },
+  ]
+  const stream = events.map(e => 'event: '+e.type+'\r\ndata: '+JSON.stringify(e)+'\r\n\r\n').join('')
+  async function filter(raw) {
+    const bytes = new TextEncoder().encode(raw)
+    const source = new ReadableStream({ start(c) {
+      for (const byte of bytes) c.enqueue(Uint8Array.of(byte))
+      c.close()
+    } })
+    return new Response(source.pipeThrough(publicEvents())).text()
+  }
+  const output = await filter(stream)
+  assert.ok(!output.includes('私有'))
+  events[0].content_block.thinking = events[1].delta.thinking = events[2].delta.signature = ''
+  assert.deepEqual(output.trim().split('\n\n').map(e => JSON.parse(e.split('data: ')[1])), events)
+  await assert.rejects(filter('data: {"type":"message_stop"}\n'))
+  await assert.rejects(filter('data: {bad}\n\n'))
+})
