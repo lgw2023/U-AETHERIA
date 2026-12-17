@@ -131,7 +131,35 @@ class ProjectionTests(unittest.TestCase):
         self.policy.delivery("proactive_presence", self.scope, dict(surface_id="surface", available=True))
 
     def preview(self, expected=None):
-        return self.driver.fixture_followup(self.scope, expected=expected)
+        return self.driver.fixture_payload(self.scope, expected=expected)
+
+    def test_independent_flags_and_deadlines(self):
+        self.emotion()
+        mid = self.seed()
+        hint = self.driver.fixture_followup(self.scope)
+        combined = self.preview()
+        self.assertEqual(hint.hint_binding, combined.hint_binding)
+        self.assertLess(combined.style_until, combined.hint_until)
+        for hints in (None, "0", "1"):
+            for style in (None, "0", "1"):
+                with patch.dict(os.environ):
+                    for key, value in zip(FLAGS, (style, hints)):
+                        if value is None:
+                            os.environ.pop(key, None)
+                        else:
+                            os.environ[key] = value
+                    self.assertEqual(self.preview(), None if hints != "1" else combined if style == "1" else hint)
+                    self.assertEqual(self.driver.fixture_followup(self.scope), hint if hints == "1" else None)
+        until = self.policy.clock() + 500
+        with self.db:
+            self.db.execute("UPDATE memory_versions SET valid_until=? WHERE memory_id=?", (until, mid))
+        self.assertIsNone(self.preview(combined))
+        token = self.preview()
+        self.assertEqual(token.hint_until, until)
+        self.assertLess(token.hint_until, token.style_until)
+        self.policy.clock = lambda: until
+        self.assertIsNone(self.preview())
+        self.assertIsNotNone(self.context().local_style)
 
     def test_recall_with_no_slot_and_no_followup(self):
         mid = self.seed(follow=False)

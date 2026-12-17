@@ -371,3 +371,14 @@ class QuickChatTests(unittest.TestCase):
         self.assertEqual(result["items"], [{"version": 1, "status": "current", "type": "fact",
                                             "content": "工作日：周一", "sources": [{"conversation": 1, "message": 1}],
                                             "more_sources": False}])
+
+    def test_unknown_survives_history_refresh_without_a_submit(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        snapshot = dict(self.active, number=1, owner_id="owner", history_seq=2, current=None,
+                        history_window=1, version=2, basis_revision=["epoch", 1, 3])
+        row = dict(kind="terminal", state="unknown", content="response_size_limit", seq=2)
+        with patch("quick_chat.request", AsyncMock(side_effect=[snapshot, dict(items=[row], as_of=2, lifecycle=2, permission=3)])) as ipc:
+            result = chat.call("chat_snapshot", self.scope)
+            self.assertEqual(result["page"]["items"], [row])
+            self.assertNotIn("submit", [c.args[1] for c in ipc.await_args_list])

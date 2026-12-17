@@ -44,7 +44,15 @@ export function networkRejection(error) {
 // redacted stream to the 1 MiB accepted by witness recovery.
 const RAW_EVENT_LIMIT = 8 * 1024 * 1024
 
-export function publicEvents() {
+function exceeded(witness, cause, limit) {
+  if (witness) {
+    witness.failed = true
+    witness.overflow ??= Object.freeze({ cause, limit })
+  }
+  throw Error(cause)
+}
+
+export function publicEvents(witness) {
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const encoder = new TextEncoder()
   let rawBytes = 0, line = '', lines = [], cr = false
@@ -76,7 +84,7 @@ export function publicEvents() {
   return new TransformStream({
     transform(chunk, controller) {
       rawBytes += chunk.byteLength
-      if (rawBytes > RAW_EVENT_LIMIT) throw Error('response_size_limit')
+      if (rawBytes > RAW_EVENT_LIMIT) exceeded(witness, 'raw_input_limit', RAW_EVENT_LIMIT)
       for (const ch of decoder.decode(chunk, { stream: true })) {
         // The pinned eventsource parser defers a CR until it sees the
         // next character. Never manufacture an EOF boundary for a stop.
@@ -95,6 +103,22 @@ export function publicEvents() {
       if ([...lines, line].some(s => s && !s.startsWith(':'))) throw Error('incomplete_event')
     }
   })
+}
+
+export function witnessEvents(witness, ok) {
+  const limit = ok ? 1024 * 1024 : 64 * 1024
+  let bytes = 0
+  return new TransformStream({ transform(chunk, controller) {
+    try {
+      bytes += chunk.byteLength
+      if (bytes > limit) exceeded(witness, ok ? 'response_size_limit' : 'http_error_body_limit', limit)
+      witness.body.write(chunk)
+      controller.enqueue(chunk)
+    } catch (error) {
+      witness.failed = true
+      throw error
+    }
+  } })
 }
 
 async function sendText(url, options, prefix, privateThinking) {
@@ -120,21 +144,8 @@ async function sendText(url, options, prefix, privateThinking) {
     witness.response = descriptor
     if (!response.body) return response
     witness.openBody(response.ok ? 'sse' : 'http-error')
-    const limit = response.ok ? 1024 * 1024 : 64 * 1024
-    let bytes = 0
-    const record = new TransformStream({ transform(chunk, controller) {
-      try {
-        bytes += chunk.length
-        if (bytes > limit) throw Error('response_size_limit')
-        witness.body.write(chunk)
-        controller.enqueue(chunk)
-      } catch (error) {
-        witness.failed = true
-        throw error
-      }
-    } })
-    const body = privateThinking && response.ok ? response.body.pipeThrough(publicEvents()) : response.body
-    return new Response(body.pipeThrough(record), { status: response.status, headers: response.headers })
+    const body = privateThinking && response.ok ? response.body.pipeThrough(publicEvents(witness)) : response.body
+    return new Response(body.pipeThrough(witnessEvents(witness, response.ok)), { status: response.status, headers: response.headers })
   } catch (error) {
     witness.failed = true
     void response.body?.cancel().catch(() => {})
@@ -912,6 +923,6 @@ if (env.AETHERIA_LIVE_CONFIG) {
       appendFileSync(prefix + '.sse', chunk, { mode: 0o600 })
       controller.enqueue(chunk)
     } })
-    return new Response(response.body.pipeThrough(record), { status: response.status, headers: response.headers })
+    return new Response(response.body.pipeThrough(witnessEvents(witness, response.ok)), { status: response.status, headers: response.headers })
   }
 }

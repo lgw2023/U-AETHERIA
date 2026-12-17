@@ -57,9 +57,15 @@ def result_text(raw):
 class FixtureFollowup:
     """Process-local comparison only. Never a send permit."""
     epoch: str
-    binding: str
-    valid_until: int
+    hint_binding: str
+    hint_until: int
     payload: bytes
+    style_binding: str | None = None
+    style_until: int | None = None
+
+    @property
+    def valid_until(self):
+        return self.hint_until if self.style_until is None else min(self.hint_until, self.style_until)
 
 
 class ProactiveGeneration:
@@ -218,22 +224,37 @@ class ProactiveGeneration:
                 return None
             memory = self.policy.followup_memory(scope, p.stamp[0], row["memory_id"], row["memory_version"],
                                                  now, metadata_only=True, single=True)
-            style = store.cognitive.local_emotion_style(scope)
+            expiry = self.db.execute("""
+                SELECT valid_until FROM memory_versions WHERE memory_id=? AND version=?
+            """, (row["memory_id"], row["memory_version"])).fetchone()[0]
         except Rejected:
             return None
         # The single manual grant is unique per conversation. Do not merge
         # auto-followup rights, free-form memory content or other conversations.
         payload = {"recent_topic_hints": [invitation(memory["topic"])]}
         until = row["expires_at"]
-        if style:
-            payload["current_emotion_tone"] = style.value["CURRENT_EMOTION_STYLE"]
-            until = min(until, style.reference["valid_until"])
+        if expiry is not None:
+            until = min(until, expiry)
         if now >= until:
             return None
         fingerprint = digest(["fixture_followup", scope, p.stamp, p.surface, p.since, settings["version"],
                               row["request_key"], row["memory_id"], row["memory_version"], consent[0],
-                              binding, style.reference if style else None])
+                              binding])
         current = FixtureFollowup(self.core.generation, fingerprint, until, encode(payload))
+        return current if expected is None or expected == current else None
+
+    def fixture_payload(self, scope, *, expected=None):
+        """Rebuild every included field before comparing a simulated delivery."""
+        hint = self.fixture_followup(scope)
+        if hint is None:
+            return None
+        style = self.core.store.cognitive.local_emotion_style(scope)
+        current = hint
+        if style and self.policy.clock() < style.reference["valid_until"]:
+            payload = json.loads(hint.payload)
+            payload["current_emotion_tone"] = style.value["CURRENT_EMOTION_STYLE"]
+            current = FixtureFollowup(hint.epoch, hint.hint_binding, hint.hint_until, encode(payload),
+                                      digest(style.reference), style.reference["valid_until"])
         return current if expected is None or expected == current else None
 
     def snapshot(self, scope, settings):

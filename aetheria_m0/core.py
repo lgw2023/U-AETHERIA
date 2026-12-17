@@ -56,6 +56,10 @@ def diagnostic(code):
     print(code, file=sys.stderr, flush=True)
 
 
+STREAM_LIMITS = {"response_size_limit": 1024 * 1024, "raw_input_limit": 8 * 1024 * 1024,
+                 "http_error_body_limit": 64 * 1024}
+
+
 class Core:
     def __init__(self, config, store):
         self.config, self.store = config, store
@@ -682,6 +686,40 @@ class Core:
         ids = {"sessionId": row["session"], "messageId": row["message"], "turn": row["turn"]}
         return {**ids, "attemptId": row.get("attempt")}
 
+    async def stream_overflow(self, adapter, row, frame):
+        op, cause = row["id"], frame.get("cause")
+        snapshot = self.store.context_for_turn(op)
+        permit = snapshot and snapshot[1].get(text_authority.HANDOFF_KEY)
+        target = self.target(row)
+        if (not permit or row["turn_state"] != "running" or not row["attempt"]
+                or permit["operation"] != op or permit["epoch"] != self.generation
+                or permit["grant"] != self.live.grant or frame.get("nonce") != permit["nonce"]
+                or set(frame) != target.keys() | {"event", "nonce", "cause", "limit"}
+                or type(frame["turn"]) is not int or type(frame["limit"]) is not int
+                or type(cause) is not str or STREAM_LIMITS.get(cause) != frame["limit"]
+                or any(frame[k] != v or permit[k] != v for k, v in target.items())
+                or time.monotonic() >= self.deadline):
+            raise ProtocolError("invalid_overflow")
+        ack = await adapter.process.bridge.call("ackOverflow", dict(target, nonce=permit["nonce"]))
+        if ack != {"acknowledged": True}:
+            raise ProtocolError("invalid_overflow_ack")
+        # Cancellation and revocation may have won during the round trip.
+        if self.retire_session or self.active != op:
+            return
+        self.check_text_database()
+        self.check_text_credential()
+        self.live.check(self.config.state)
+        if not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
+            self.discard_context_turn(op)
+        else:
+            self.store.settle(op, "unknown", [], source="core", cause=cause)
+            self.connection = cause
+            diagnostic(cause)
+        self.deltas = deque((item for item in self.deltas if item["id"] != op), maxlen=64)
+        self.review_operation = None
+        self.active = self.checkpoint = self.interrupt_target = None
+        self.retire_session = True
+
     async def event(self, adapter: Adapter, frame):
         kind = frame.get("event")
         row = self.store.by_message(frame.get("sessionId"), frame.get("messageId"))
@@ -709,6 +747,8 @@ class Core:
             self.store.attempt(op, frame["attemptId"])
         elif kind == "prepared" and adapter is self.text_worker:
             await text_authority.handoff(self, adapter, frame)
+        elif kind == "overflow" and adapter is self.text_worker:
+            await self.stream_overflow(adapter, row, frame)
         elif kind == "proof" and adapter is self.text_worker:
             if row["attempt"] != frame["attemptId"] or row["turn_state"] != "running":
                 raise ProtocolError("text_terminal_identity")
@@ -1005,6 +1045,12 @@ class Core:
         return "cognitive_preview" if self.preview else "ordinary"
 
     def turn_result(self, row):
+        if row["turn_state"] == "unknown":
+            reason = self.store.db.execute(
+                "SELECT content FROM conversation_history WHERE operation=? AND entry_key='terminal:unknown'",
+                (row["id"],)).fetchone()
+            if reason and reason[0] in STREAM_LIMITS:
+                return {**row, "failure": reason[0], "retryable": False}
         if row["turn_state"] == "failed":
             failure = self.store.db.execute(
                 "SELECT content FROM conversation_history WHERE operation=? AND entry_key='terminal:failed'",

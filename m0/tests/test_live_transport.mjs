@@ -942,7 +942,7 @@ test('V2 reads large private streams with a separate bounded input budget', asyn
   const filtered = await new Response(new Response(frame.repeat(160) + stop).body.pipeThrough(publicEvents())).text()
   assert.ok(filtered.endsWith(stop) && !filtered.includes('private'))
   await assert.rejects(new Response(new Response(frame.repeat(1200)).body.pipeThrough(publicEvents())).text(),
-    /response_size_limit/)
+    /raw_input_limit/)
 })
 
 test('named replies require the explicit V2 grant, with the same privacy controls', async () => {
@@ -960,4 +960,36 @@ test('named replies require the explicit V2 grant, with the same privacy control
   for (const value of [schema, 'evidence_id', 'relation', 'basis', '30', grounding.nonce+'.0=current user'])
     assert.ok(prompt.includes(value))
   assert.throws(() => groundedInstructions({ ...doc, grounding: { ...grounding, public_chars: null } }))
+})
+
+test('local counters alone diagnose overflow before writing the offending chunk', async () => {
+  const { publicEvents, witnessEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [cause, limit] of [['response_size_limit', 1048576], ['http_error_body_limit', 65536],
+    ['raw_input_limit', 8388608]]) {
+    for (const delta of [-1, 0, 1]) {
+      let written = 0
+      const w = { body: { write(chunk) { written += chunk.byteLength } } }
+      const raw = cause === 'raw_input_limit'
+      const stream = raw ? publicEvents(w) : witnessEvents(w, cause === 'response_size_limit')
+      const source = new ReadableStream({ start(c) {
+        c.enqueue(new Uint8Array(limit - 3).fill(raw ? 10 : 97))
+        c.enqueue(new Uint8Array(3 + delta).fill(10))
+        c.close()
+      } })
+      const read = new Response(source.pipeThrough(stream)).arrayBuffer()
+      if (delta > 0) {
+        await assert.rejects(read, { message: cause })
+        assert.deepEqual(w.overflow, { cause, limit })
+        assert.ok(w.failed)
+      } else {
+        await read
+        assert.equal(w.overflow, undefined)
+      }
+      if (!raw) assert.equal(written, delta > 0 ? limit - 3 : limit + delta)
+    }
+  }
+  const w = {}
+  await assert.rejects(new Response(new Response('data: response_size_limit\n\n').body
+    .pipeThrough(publicEvents(w))).text())
+  assert.equal(w.overflow, undefined)
 })

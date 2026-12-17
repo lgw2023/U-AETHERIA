@@ -147,6 +147,12 @@ async function run(turn, text) {
   }
   const witness = turn.witness
   try {
+    if (turn.authority && witness?.failed && witness.overflow && !turn.abort.signal.aborted) {
+      // Keep the bridge alive until Core consumes this control event. No seal,
+      // outcome, partial text or authority for another send.
+      output({ event: 'overflow', ...ids, nonce: turn.authority.nonce, ...witness.overflow })
+      return
+    }
     if (!turn.authority || (!witness?.response && !transportFailure) || witness.failed) throw Error('unproven_terminal')
     const toolCalls = []
     if (finish === 'tool-calls') {
@@ -180,6 +186,11 @@ async function run(turn, text) {
 
 function command(frame) {
   switch (frame.method) {
+    case 'ackOverflow':
+      if (!active?.witness?.overflow || !matches(active, frame) ||
+          active.authority.nonce !== frame.nonce || active.overflowAck) throw Error('bad_overflow_ack')
+      active.overflowAck = true
+      return { acknowledged: true }
     case 'handoff':
       return handoff(frame)
     case 'rotateText':

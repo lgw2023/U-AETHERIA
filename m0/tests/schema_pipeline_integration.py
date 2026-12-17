@@ -433,6 +433,32 @@ async def slow_intent(dsh):
         return dict(admission_ms=elapsed, posts=1, late_pause=False, delivered_before_classifier=True)
 
 
+async def overflow(dsh):
+    with tempfile.TemporaryDirectory() as tmp, provider() as endpoint:
+        root = Path(tmp).resolve()
+        route = named_route(root, endpoint, calls=4)
+        witness = root / "live-runtime" / route["approved_scope"] / "witness"
+        endpoint.responder = lambda text, _: "x" * (1024 ** 2) if text == "large" else speech()
+        endpoint.failures["http"] = (400, "x" * 65536)
+        reasons = dict(large="response_size_limit", http="http_error_body_limit")
+        async with boot(root, endpoint.key, 1, dsh):
+            _, scope = await create(root, "fixture-role")
+            for op, reason in reasons.items():
+                await send(root, scope, op, op)
+                row = await state(root, scope, op, "unknown")
+                assert row.get("failure") == reason and not row["retryable"] and not row["response"], row
+                assert not (witness / ("proof-" + row["session"] + ".json")).exists()
+                await eventually(lambda: request(root, "status"), lambda r: r["route_ready"], "retirement")
+            await send(root, scope, "next", "next")
+            await state(root, scope, "next", "completed")
+            assert not endpoint.archives["next"]["turns"]
+        async with boot(root, endpoint.key, 1, dsh):
+            for op, reason in reasons.items():
+                assert (await state(root, scope, op, "unknown"))["failure"] == reason
+            assert len(endpoint.requests) == 3
+        return dict(unknown=reasons, posts=3, recovery_posts=0)
+
+
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dsh", type=Path, required=True)
@@ -450,6 +476,8 @@ async def main():
     args.output.mkdir(mode=0o700, parents=True)
     with patch.dict(os.environ, AETHERIA_SCHEMA_PIPELINE="1", AETHERIA_UNIFIED_GATEWAY="1"), (
             args.output / "results.jsonl").open("x") as out:
+        if reply_schema == schema_v2.NAMED_REPLY:
+            print(wire(await overflow(args.dsh)), file=out, flush=True)
         print(wire(await hot(args.dsh)), file=out, flush=True)
         if schema_v2.ENABLED:
             print(wire(await slow_intent(args.dsh)), file=out, flush=True)

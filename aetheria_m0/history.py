@@ -181,6 +181,7 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
 def scoped_history(store, scope):
     eligible = """(q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
         AND t.session IS NOT 'local-control'
+        AND (t.state IS NOT 'failed' OR q.withdrawn_at IS NULL)
         AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
                        WHERE (s.owner_id,s.character_id,s.operation)=(q.owner_id,q.character_id,q.operation))"""
@@ -201,7 +202,7 @@ def scoped_history(store, scope):
         SELECT h.seq,h.operation,h.content,q.id AS turn_id,coalesce(t.state,'cancelled') AS state
         FROM conversation_turns q JOIN conversation_history h ON h.operation=q.operation
         LEFT JOIN turns t ON t.operation=q.operation
-        WHERE {eligible} AND h.kind='user' AND (t.state IS NOT 'failed' OR q.withdrawn_at IS NULL)
+        WHERE {eligible} AND h.kind='user'
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
     return total, high, [row for row in candidates if not private(row["content"])]

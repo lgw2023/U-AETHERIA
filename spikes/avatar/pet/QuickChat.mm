@@ -1365,7 +1365,10 @@ static NSString *failure(NSString *code) {
                 [added appendFormat:@"%@　%@\n\n", speaker, content];
             } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
                 [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
-                    [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" :
+                    [row[@"state"] isEqual:@"unknown"] ?
+                    (@{@"response_size_limit":@"回复数据超过限制，未确认送达。如需继续，请手动新发。",
+                       @"raw_input_limit":@"接收数据超过限制，未确认送达。如需继续，请手动新发。",
+                       @"http_error_body_limit":@"服务错误信息超过限制，未确认送达。如需继续，请手动新发。"}[content ?: @""] ?: @"回复结果未知") :
                     (@{@"authentication":@"回复失败 · 鉴权失败", @"model_unavailable":@"回复失败 · 模型不可用",
                        @"rate_limit":@"回复失败 · 服务限流", @"timeout":@"回复失败 · 超时",
                        @"disconnected":@"回复失败 · 断连", @"connection_failed":@"回复失败 · 连接失败",
