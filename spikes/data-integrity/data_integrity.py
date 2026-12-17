@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D11 数据可靠性演练统一入口与一键验收。
 
-固定白名单仅允许运行本目录已绑定的本地任务组（D01–D27）和固定 120000 行基准；
+固定白名单仅允许运行本目录已绑定的本地任务组（D01–D28）和固定 120000 行基准；
 CLI 不接受外部路径、脚本、任意命令或 shell 参数。所有子进程均为固定本地入口，
 带超时、进程组清理与字节码禁用；输出仅为机读、版本化 JSON，不回显原始日志。
 """
@@ -466,13 +466,29 @@ SPECS: tuple[GroupSpec, ...] = (
         ),
         aliases=("d27",),
     ),
+    GroupSpec(
+        group="d28",
+        title="D28 incremental page source consistency audit",
+        test_entry="page_audit_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_page_audit_drill.py",
+        expected_tests=15,
+        drill_entry="page_audit_drill.py",
+        drill_format="u-aetheria.page-audit-report-v1",
+        expected_scenarios=(
+            "page_flow_duplicates_cleanup_and_incremental",
+            "expanded_page_audit_detects_local_bypass_corruptions",
+            "page_isolation_concurrency_interrupt_and_cleanup_boundaries",
+        ),
+        aliases=("d28",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27")
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28")
 REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27")
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:

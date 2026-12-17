@@ -2240,15 +2240,9 @@ def _audit_stream_rows(
     }
 
 
-def _audit_stream_transaction(
-    conn: sqlite3.Connection,
-    instance_id: str,
-    generation: int,
-    auth: dict[str, Any],
-    *,
-    verify_checkpoint: bool,
-) -> dict[str, Any]:
-    max_seq, watermark = _stream_state(conn, instance_id, auth)
+def _query_stream_audit_rows(
+    conn: sqlite3.Connection, instance_id: str, auth: dict[str, Any]
+) -> tuple[list[Any], list[Any], list[Any]]:
     params = (
         instance_id,
         auth["owner_id"],
@@ -2278,6 +2272,21 @@ def _audit_stream_transaction(
         "AND pairing_id=? AND stream_scope=? ORDER BY sequence_no",
         params,
     ).fetchall()
+    return entity_rows, ledger_rows, event_rows
+
+
+def _audit_stream_transaction(
+    conn: sqlite3.Connection,
+    instance_id: str,
+    generation: int,
+    auth: dict[str, Any],
+    *,
+    verify_checkpoint: bool,
+) -> dict[str, Any]:
+    max_seq, watermark = _stream_state(conn, instance_id, auth)
+    entity_rows, ledger_rows, event_rows = _query_stream_audit_rows(
+        conn, instance_id, auth
+    )
     return _audit_stream_rows(
         conn,
         instance_id,
@@ -2394,29 +2403,36 @@ def fetch_page(
                 return _snapshot_required_error()
             after_seq = decoded["after_sequence_no"]
         try:
-            rows = stream_conn.execute(
-                "SELECT sequence_no,event_id,event_type,source_principal_id,"
-                "source_instance_id,permission_version,occurred_at,received_at,"
-                "payload_json,payload_hash FROM stream_events WHERE "
-                "server_instance_id=? AND owner_id=? AND character_id=? "
-                "AND pairing_id=? AND stream_scope=? AND sequence_no>? "
-                "ORDER BY sequence_no LIMIT ?",
-                (
-                    instance_id,
-                    auth["owner_id"],
-                    auth["character_id"],
-                    auth["pairing_id"],
-                    auth["stream_scope"],
-                    after_seq,
-                    page_size + 1,
-                ),
-            ).fetchall()
+            entity_rows, ledger_rows, event_rows = _query_stream_audit_rows(
+                stream_conn, instance_id, auth
+            )
         except sqlite3.Error as exc:
             raise _sqlite_error(exc, "stream page query failed") from None
         _invoke_read_hook(read_hook, "after_events")
+        try:
+            _audit_stream_rows(
+                stream_conn,
+                instance_id,
+                generation,
+                auth,
+                max_seq,
+                watermark,
+                entity_rows,
+                ledger_rows,
+                event_rows,
+                verify_checkpoint=True,
+            )
+        except _RequestError:
+            return _snapshot_required_error()
+        page_rows: list[tuple[Any, ...]] = []
+        for row in event_rows:
+            if row[0] > after_seq:
+                page_rows.append(row)
+                if len(page_rows) > page_size:
+                    break
         expected = after_seq + 1
         items: list[dict[str, Any]] = []
-        for row in rows[:page_size]:
+        for row in page_rows[:page_size]:
             if type(row) is not tuple or len(row) != 10 or row[0] != expected:
                 return _snapshot_required_error()
             error, item = _stream_row_to_envelope(row, auth)
@@ -2424,7 +2440,7 @@ def fetch_page(
                 return _snapshot_required_error()
             items.append(item)
             expected += 1
-        if len(rows) <= page_size:
+        if len(page_rows) <= page_size:
             if not items and after_seq < max_seq:
                 return _snapshot_required_error()
             if items and items[-1]["sequence_no"] < max_seq:
@@ -2449,7 +2465,7 @@ def fetch_page(
             "instance_generation": generation,
             "events": items,
             "next_cursor": next_cursor,
-            "has_more": len(rows) > page_size,
+            "has_more": len(page_rows) > page_size,
             "page_size": page_size,
             "deletion_watermark": watermark,
         }
