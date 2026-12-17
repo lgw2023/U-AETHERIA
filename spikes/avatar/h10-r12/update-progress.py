@@ -10,7 +10,7 @@ for name,data in json.loads((w/'logs/tempo.raw.json').read_text()).items():
 html=(w.parent/'QIGUANG-H10-READ-R11/H系列进度.html').read_text().replace('R11','R12').replace('R10','R11')
 html=html.replace('翻一页，从 8.73 秒到 8.52 秒','栖光自己翻过一页')
 html=html.replace('食指托住上缘，等两个纸角都过了书脊再松手。试验保留原速，正式角色仍双手持书。','她把书朝左手挪了挪，右手从书封移到纸角。等纸页越过书脊，她松开手指，扶稳书，接着读。')
-html=html.replace('review/pair.mp4','review/spread.mp4').replace('1379','599').replace('/ 23 s','/ 10 s').replace('R12　回归','R12　翻页')
+html=html.replace('"review/pair.mp4','"review/spread.mp4').replace('1379','599').replace('/ 23 s','/ 10 s').replace('R12　回归','R12　翻页')
 html=re.sub('<div class="links">.*?</div>','<div class="links"><a href="review/portrait.mp4">原速翻页 ↗</a><a href="翻页实拍.html">手书放大与透明帧</a><a href="review/knock.mp4">翻页中呼唤两次</a><a href="栖光相伴.command">实时启动</a></div>',html,count=1)
 labels=[('0.00','第九行末尾'),('0.90','松开书封'),('2.383333','捻起纸角'),('3.40','食指托送'),('4.833333','纸角投影过脊'),('5.25','松指'),('5.90','回腕'),('7.533333','重新扶住书封'),('8.266667','书页落稳'),('9.40','接着读')]
 chapters=''.join(f'<li><button data-time="{t}"><time>{float(t):05.2f}</time>{name}</button></li>' for t,name in labels)

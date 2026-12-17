@@ -54,6 +54,7 @@ with sync_playwright() as pw:
   p.wait_for_function("()=>document.querySelector('img').src.endsWith('/309.png')&&document.querySelector('img').naturalWidth===600")
   must(p.evaluate('document.documentElement.scrollWidth<=innerWidth'),'mobile turn')
   p.set_viewport_size(dict(width=1280,height=950))
+  p.evaluate("scrollTo(0,0)")
   p.screenshot(path='review/spread.png')
   p.click('#play');p.wait_for_function("document.querySelector('video').currentTime>5.85");p.click('#play')
   p.goto((W/'review-layers.html').as_uri())
