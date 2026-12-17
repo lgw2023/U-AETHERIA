@@ -98,3 +98,39 @@ test('rapid pointer reversals and short taps limit the speed into a latched edge
     assert.deepEqual(live.sample(4).expected,live.map(idle(4)));
   }
 });
+
+test('one-sided reversal leaves neutral promptly without cutting peak tilt',()=>{
+  for(const type of ['move','press','redirect','touch']){
+    const live=make();
+    live.sample(0,{type:'redirect',x:-1});
+    const prev=live.sample(.6);
+    assert(!prev.values.tilt);
+    const x=type==='touch'?0:1;
+    assert.deepEqual(live.sample(.61,{type,x}).values,prev.values);
+    assert(live.sample(.68).values.tilt>0);
+    const peak=live.sample(1.3).values.tilt;
+    if(type==='redirect'||type==='press')assert.equal(peak,.86);
+  }
+});
+
+test('successive centre taps rise from the held pose and expire only on the last clock',()=>{
+  const live=make();
+  live.sample(0);
+  for(const t of [.1,.22,.34,.46]){
+    const before=live.sample(t);
+    const edge=live.sample(t,{type:'touch',x:0});
+    assert.deepEqual(edge.values,before.values);
+    assert(live.sample(t+1/60).values.tilt>(before.values.tilt??0));
+  }
+  assert.equal(live.sample(2.2).phase,'touch');
+  assert.deepEqual(live.sample(2.26).expected,live.map(idle(2.26)));
+});
+
+test('return to a clipped base stays visible until the end and restores on the moving clock',()=>{
+  const live=make();
+  live.sample(4,{type:'press',x:1});
+  live.sample(5);
+  live.sample(5.1,{type:'release'});
+  assert(live.sample(5.7).values.tilt>0);
+  assert.deepEqual(live.sample(5.82).expected,live.map(idle(5.82)));
+});

@@ -9,13 +9,23 @@ const channels=['gaze','head','breath'];
 // A direction clipped at neutral must decelerate before the stop. On a
 // two-sided rig we can travel through zero at speed. Only use the starting
 // pose, the current request and the time since takeover.
-function turn(response,oneSided){
+function turn(response,oneSided,responseHead){
   const {from:{head},x,age}=response;
+  // A centred tap should acknowledge immediately, including when a new
+  // tap interrupts the previous rise. Blend continuously into lateral taps.
+  if(response.touch&&Math.abs(x)<.3&&age<.86){
+    const weight=1-ease(Math.abs(x)/.3);
+    const rise=mix(head,.58,ease(age/.34));
+    const nod=mix(rise,.86*x,ease((age-.46)/.40));
+    return mix(responseHead,nod,weight);
+  }
   if(head*x>=0||Math.abs(x)<.3||age>=1.08)return;
   const end=.86*x;
   if(!oneSided)return mix(head,end,ease(age/(Math.abs(head)<.08?.37:.445)));
-  const stop=oneSided*head>0?.27:.225;
-  return head*(1-ease(age/stop))+end*ease((age-stop)/.27);
+  // No invisible trip back from a clipped direction. Start from the
+  // displayed neutral pose and use the extra time for a gentler rise.
+  if(oneSided*head<0)return end*ease((age-.04)/.46);
+  return head*(1-ease(age/.27))+end*ease((age-.27)/.27);
 }
 
 // A sample is a presentation boundary. Edges latch the last displayed pose.
@@ -44,7 +54,7 @@ export class LiveAttention {
 
   sample(time,event){
     if(!Number.isFinite(time)||time<this.time)throw RangeError('Invalid live clock');
-    const dt=time-this.time,base=idle(time),lastHead=this.pose.head;
+    const dt=time-this.time,base=idle(time);
     let interrupt=false,restore=false;
     const {type,x}=event??{};
     if(event){
@@ -53,6 +63,11 @@ export class LiveAttention {
       if(!['release','cancel'].includes(type)&&(!Number.isFinite(x)||Math.abs(x)>1))
         throw RangeError('Invalid direction');
     }
+    // Drop latent travel on the unavailable side before a new pointer
+    // gesture. This does not change any visible parameter at handoff.
+    if(this.oneSided*this.pose.head<0&&(type==='move'||type==='press'||
+        (type==='touch'&&Math.abs(x)<.3)))this.pose={...this.pose,head:0};
+    const lastHead=this.pose.head;
     if(['press','touch','redirect'].includes(type)){
       this.response.point(x,type!=='redirect',{...this.pose,blink:0});
       this.phase=type;
@@ -87,7 +102,11 @@ export class LiveAttention {
       else if(this.phase==='return'){
         const t=(time-this.start)/.72;
         if(t>=1-1e-10)restore=true;
-        else this.pose=Object.fromEntries(channels.map(k=>[k,mix(this.from[k],base[k],ease(t))]));
+        else{
+          const visible=value=>this.oneSided*value<0?0:value;
+          this.pose=Object.fromEntries(channels.map(k=>[k,mix(this.from[k],base[k],ease(t))]));
+          this.pose.head=mix(visible(this.from.head),visible(base.head),ease(t));
+        }
       }else if(this.phase==='follow'||this.phase==='drag'){
         // An unavailable side attracts the head to neutral, avoiding a
         // sudden velocity change when the pointer comes back across zero.
@@ -95,7 +114,7 @@ export class LiveAttention {
         const aim={head,gaze:this.target,breath:this.phase==='drag'?.82:.28};
         // Exact solution of two cascaded first-order filters, even on a slow frame.
         for(const k of channels){
-          const t=dt/({head:.18,gaze:.06,breath:.1})[k],decay=Math.exp(-t);
+          const t=dt/({head:.155,gaze:.05,breath:.1})[k],decay=Math.exp(-t);
           const offset=this.filter[k]-aim[k];
           this.pose[k]=aim[k]+(this.pose[k]-aim[k]+t*offset)*decay;
           this.filter[k]=aim[k]+offset*decay;
@@ -104,7 +123,7 @@ export class LiveAttention {
         const a=this.response;
         const elapsed=this.phase==='press'?Math.min(dt,Math.max(0,1.08-a.age)):dt;
         this.pose=a.advance(elapsed,base);
-        this.pose.head=turn(a,this.oneSided)??this.pose.head;
+        this.pose.head=turn(a,this.oneSided,this.pose.head)??this.pose.head;
         restore=a.age>=1.8-1e-10;
       }
     }
@@ -114,7 +133,7 @@ export class LiveAttention {
         (this.pointerPress&&['press','touch'].includes(this.phase)))){
       // Let the timed return converge to its moving reference before expiry.
       const tail=this.phase==='touch'?ease((this.response.age-1.08)/.5):0;
-      const step=(1.6+3*tail)*dt;
+      const step=(1.52+3*tail)*dt;
       this.pose.head=Math.max(lastHead-step,Math.min(lastHead+step,this.pose.head));
     }
     if(restore){this.phase='idle';this.pose=base}
