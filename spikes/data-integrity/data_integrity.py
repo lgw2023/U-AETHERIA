@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D11 数据可靠性演练统一入口与一键验收。
 
-固定白名单仅允许运行本目录已绑定的本地任务组（D01–D28）和固定 120000 行基准；
+固定白名单仅允许运行本目录已绑定的本地任务组（D01–D29）和固定 120000 行基准；
 CLI 不接受外部路径、脚本、任意命令或 shell 参数。所有子进程均为固定本地入口，
 带超时、进程组清理与字节码禁用；输出仅为机读、版本化 JSON，不回显原始日志。
 """
@@ -482,13 +482,29 @@ SPECS: tuple[GroupSpec, ...] = (
         ),
         aliases=("d28",),
     ),
+    GroupSpec(
+        group="d29",
+        title="D29 receiver local consistency audit",
+        test_entry="receiver_audit_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_receiver_audit_drill.py",
+        expected_tests=15,
+        drill_entry="receiver_audit_drill.py",
+        drill_format="u-aetheria.receiver-audit-report-v1",
+        expected_scenarios=(
+            "receiver_apply_replay_cleanup_and_generation_switch",
+            "receiver_corruption_rejected_without_refresh_and_external_restore",
+            "receiver_scope_isolation_refresh_failure_interrupt_and_cleanup",
+        ),
+        aliases=("d29",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28")
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28", "d29")
 REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28")
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28", "d29")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:

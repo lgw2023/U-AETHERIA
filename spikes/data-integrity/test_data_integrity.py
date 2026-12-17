@@ -248,17 +248,18 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "d26",
                 "d27",
                 "d28",
+                "d29",
             ],
         )
         self.assertEqual(report["original_groups"], [
             "d01", "d02", "d03-d04", "d05-d06", "d07-d09"
         ])
         self.assertEqual(report["drill_groups"], [
-            "d01", "d02", "d03-d04", "d05-d06", "d07-d09", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28"
+            "d01", "d02", "d03-d04", "d05-d06", "d07-d09", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28", "d29"
         ])
         self.assertEqual(report["required_original_tests"], 72)
         self.assertEqual(report["required_original_scenarios"], 28)
-        self.assertEqual(len(report["groups"]), 24)
+        self.assertEqual(len(report["groups"]), 25)
         by_group = {g["group"]: g for g in report["groups"]}
         self.assertEqual(by_group["d01"]["expected_tests"], 18)
         self.assertEqual(by_group["d01"]["expected_scenarios"], 11)
@@ -440,6 +441,16 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "page_isolation_concurrency_interrupt_and_cleanup_boundaries",
             ],
         )
+        self.assertEqual(by_group["d29"]["expected_tests"], 15)
+        self.assertEqual(by_group["d29"]["expected_scenarios"], 3)
+        self.assertEqual(
+            by_group["d29"]["scenario_names"],
+            [
+                "receiver_apply_replay_cleanup_and_generation_switch",
+                "receiver_corruption_rejected_without_refresh_and_external_restore",
+                "receiver_scope_isolation_refresh_failure_interrupt_and_cleanup",
+            ],
+        )
         self.assertEqual(
             [t["task"] for t in report["tasks"]],
             ["list", "test", "drill", "benchmark", "accept", "d12_soak"],
@@ -552,6 +563,11 @@ class DataIntegrityCliTests(unittest.TestCase):
             [(g["group"], g["tests_run"]) for g in report13["groups"]],
             [("d28", 15)],
         )
+        report14 = di.run_test_groups(["d29"], executor=default_executor())
+        self.assertEqual(
+            [(g["group"], g["tests_run"]) for g in report14["groups"]],
+            [("d29", 15)],
+        )
         with self.assertRaises(di.UsageError):
             di.run_test_groups(["d99"], executor=default_executor())
 
@@ -572,8 +588,8 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(calls[0][5:], ["drill"])
         all_drills = di.run_drill_groups([], executor=default_executor())
         self.assertTrue(all_drills["ok"])
-        self.assertEqual(all_drills["summary"]["scenarios_run"], 89)
-        self.assertEqual(all_drills["summary"]["scenarios_passed"], 89)
+        self.assertEqual(all_drills["summary"]["scenarios_run"], 92)
+        self.assertEqual(all_drills["summary"]["scenarios_passed"], 92)
         d12_drill = di.run_drill_groups(["d12"], executor=default_executor())
         self.assertEqual(d12_drill["requested_groups"], ["d12"])
         self.assertEqual(d12_drill["groups"][0]["scenarios_run"], 1)
@@ -766,6 +782,17 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "page_isolation_concurrency_interrupt_and_cleanup_boundaries",
             ],
         )
+        d29_drill = di.run_drill_groups(["d29"], executor=default_executor())
+        self.assertEqual(d29_drill["requested_groups"], ["d29"])
+        self.assertEqual(d29_drill["groups"][0]["scenarios_run"], 3)
+        self.assertEqual(
+            d29_drill["groups"][0]["scenario_names"],
+            [
+                "receiver_apply_replay_cleanup_and_generation_switch",
+                "receiver_corruption_rejected_without_refresh_and_external_restore",
+                "receiver_scope_isolation_refresh_failure_interrupt_and_cleanup",
+            ],
+        )
         d01_drill = di.GROUP_MAP["d01"]
         d02_drill = di.GROUP_MAP["d02"]
         timed_drills = di.run_drill_groups(
@@ -810,6 +837,7 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "d26",
                 "d27",
                 "d28",
+                "d29",
             ],
         )
         for name in ("d10", "d11", "d99"):
@@ -1147,12 +1175,12 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(report["status"], "ok")
         self.assertEqual(report["error_code"], "ok")
         self.assertEqual(report["exit_code"], 0)
-        self.assertEqual(len(calls), 24 + 22 + 1)
+        self.assertEqual(len(calls), 25 + 23 + 1)
         self.assertEqual(
-            len([g for g in report["groups"] if g["category"] == "test"]), 24
+            len([g for g in report["groups"] if g["category"] == "test"]), 25
         )
         self.assertEqual(
-            len([g for g in report["groups"] if g["category"] == "drill"]), 22
+            len([g for g in report["groups"] if g["category"] == "drill"]), 23
         )
         self.assertEqual(report["summary"]["original_tests_required"], 72)
         self.assertEqual(report["summary"]["original_tests_run"], 72)
@@ -1160,13 +1188,13 @@ class DataIntegrityCliTests(unittest.TestCase):
         self.assertEqual(report["summary"]["original_scenarios_required"], 28)
         self.assertEqual(report["summary"]["original_scenarios_run"], 28)
         self.assertEqual(report["summary"]["original_scenarios_passed"], 28)
-        self.assertEqual(report["summary"]["new_tests_run"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 13 + 13 + 12 + 12 + 12 + 14 + 14 + 16 + 17 + 18 + 15)
-        self.assertEqual(report["summary"]["new_tests_passed"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 13 + 13 + 12 + 12 + 12 + 14 + 14 + 16 + 17 + 18 + 15)
+        self.assertEqual(report["summary"]["new_tests_run"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 13 + 13 + 12 + 12 + 12 + 14 + 14 + 16 + 17 + 18 + 15 + 15)
+        self.assertEqual(report["summary"]["new_tests_passed"], 11 + 15 + 9 + 8 + 10 + 15 + 9 + 10 + 13 + 13 + 12 + 12 + 12 + 14 + 14 + 16 + 17 + 18 + 15 + 15)
         self.assertEqual(report["summary"]["benchmark_status"], "passed")
         self.assertEqual(report["summary"]["benchmark_rows"], 120000)
         self.assertTrue(all(report["acceptance_checks"].values()))
-        self.assertEqual(report["summary"]["tests"]["duration_ms"], 24.0)
-        self.assertEqual(report["summary"]["drills"]["duration_ms"], 22.0)
+        self.assertEqual(report["summary"]["tests"]["duration_ms"], 25.0)
+        self.assertEqual(report["summary"]["drills"]["duration_ms"], 23.0)
         self.assertEqual(
             report["summary"]["tests"]["duration_ms"],
             round(
@@ -1228,6 +1256,7 @@ class DataIntegrityCliTests(unittest.TestCase):
                 "sync_consistency_drill.py",
                 "snapshot_audit_drill.py",
                 "page_audit_drill.py",
+                "receiver_audit_drill.py",
             },
         )
         benchmark_calls = [argv for argv, _ in calls if argv[5:] == ["benchmark"]]
@@ -1315,10 +1344,10 @@ class DataIntegrityCliTests(unittest.TestCase):
         )
         self.assertFalse(failure_durations["ok"])
         self.assertEqual(
-            failure_durations["summary"]["tests"]["duration_ms"], 25.5
+            failure_durations["summary"]["tests"]["duration_ms"], 26.5
         )
         self.assertEqual(
-            failure_durations["summary"]["drills"]["duration_ms"], 23.25
+            failure_durations["summary"]["drills"]["duration_ms"], 24.25
         )
         raised = di.run_acceptance(
             executor=lambda argv, timeout: (_ for _ in ()).throw(RuntimeError("boom"))

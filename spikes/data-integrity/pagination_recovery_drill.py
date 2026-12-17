@@ -51,6 +51,7 @@ STORE_SCHEMA_VERSION = "1"
 SNAPSHOT_FORMAT = "u-aetheria.synthetic-event-snapshot-v1"
 SNAPSHOT_VERSION = 1
 AUDIT_VERSION = "1"
+RECEIVER_AUDIT_VERSION = "1"
 STORE_NAME = "d25"
 STORE_ROLES = ("stream", "receiver")
 STORE_HANDLE_KEYS = {
@@ -381,6 +382,24 @@ CREATE TABLE sync_state(
     cursor TEXT NOT NULL,
     last_snapshot_digest TEXT,
     updated_at TEXT NOT NULL,
+    PRIMARY KEY(owner_id,character_id,pairing_id,stream_scope)
+);
+CREATE TABLE receiver_audit_checkpoints(
+    owner_id TEXT NOT NULL,
+    character_id TEXT NOT NULL,
+    pairing_id TEXT NOT NULL,
+    stream_scope TEXT NOT NULL,
+    audit_version TEXT NOT NULL,
+    server_instance_id TEXT NOT NULL,
+    instance_generation INTEGER NOT NULL,
+    last_sequence_no INTEGER NOT NULL,
+    deletion_watermark INTEGER NOT NULL,
+    cursor_digest TEXT NOT NULL,
+    state_digest TEXT NOT NULL,
+    projection_count INTEGER NOT NULL,
+    active_count INTEGER NOT NULL,
+    deleted_count INTEGER NOT NULL,
+    dedup_count INTEGER NOT NULL,
     PRIMARY KEY(owner_id,character_id,pairing_id,stream_scope)
 );
 """
@@ -2809,6 +2828,323 @@ def _entity_row(
     }
 
 
+def _receiver_scope_params(auth: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        auth["owner_id"],
+        auth["character_id"],
+        auth["pairing_id"],
+        auth["stream_scope"],
+    )
+
+
+def _receiver_cursor_digest(cursor: str) -> str:
+    return hashlib.sha256(cursor.encode("utf-8")).hexdigest()
+
+
+def _receiver_audit_digest(
+    auth: dict[str, Any],
+    sync: dict[str, Any],
+    projections: list[dict[str, Any]],
+    dedups: list[dict[str, Any]],
+) -> str:
+    body = {
+        "audit_version": RECEIVER_AUDIT_VERSION,
+        "owner_id": auth["owner_id"],
+        "character_id": auth["character_id"],
+        "pairing_id": auth["pairing_id"],
+        "stream_scope": auth["stream_scope"],
+        "sync_state": {
+            "server_instance_id": sync["server_instance_id"],
+            "instance_generation": sync["instance_generation"],
+            "last_sequence_no": sync["last_sequence_no"],
+            "deletion_watermark": sync["deletion_watermark"],
+            "cursor": sync["cursor"],
+            "last_snapshot_digest": sync["last_snapshot_digest"],
+            "updated_at": sync["updated_at"],
+        },
+        "projection_entities": projections,
+        "event_dedup": dedups,
+    }
+    return hashlib.sha256(_canonical_bytes(body)).hexdigest()
+
+
+def _audit_receiver_scope(
+    conn: sqlite3.Connection,
+    auth: dict[str, Any],
+    cursor_key: str,
+    *,
+    verify_checkpoint: bool,
+) -> dict[str, Any]:
+    params = _receiver_scope_params(auth)
+    try:
+        sync_row = conn.execute(
+            "SELECT server_instance_id,instance_generation,last_sequence_no,"
+            "deletion_watermark,cursor,last_snapshot_digest,updated_at FROM "
+            "sync_state WHERE owner_id=? AND character_id=? AND pairing_id=? "
+            "AND stream_scope=?",
+            params,
+        ).fetchone()
+        projection_raw = conn.execute(
+            "SELECT entity_id,version,state,value,last_event_id,last_sequence_no,"
+            "last_event_type,last_payload_hash,updated_at FROM projection_entities "
+            "WHERE owner_id=? AND character_id=? AND pairing_id=? AND stream_scope=? "
+            "ORDER BY entity_id",
+            params,
+        ).fetchall()
+        dedup_raw = conn.execute(
+            "SELECT event_id,event_type,payload_hash,sequence_no,applied_at FROM "
+            "event_dedup WHERE owner_id=? AND character_id=? AND pairing_id=? "
+            "AND stream_scope=? ORDER BY event_id",
+            params,
+        ).fetchall()
+        checkpoint_raw = conn.execute(
+            "SELECT audit_version,server_instance_id,instance_generation,"
+            "last_sequence_no,deletion_watermark,cursor_digest,state_digest,"
+            "projection_count,active_count,deleted_count,dedup_count FROM "
+            "receiver_audit_checkpoints WHERE owner_id=? AND character_id=? "
+            "AND pairing_id=? AND stream_scope=?",
+            params,
+        ).fetchone()
+    except sqlite3.Error:
+        raise PaginationSafetyError("receiver audit query failed") from None
+    if sync_row is None:
+        if projection_raw or dedup_raw or checkpoint_raw is not None:
+            raise _resync_error()
+        return {"empty": True, "sync": None, "projections": [], "dedups": []}
+    if (
+        type(sync_row) is not tuple
+        or len(sync_row) != 7
+        or type(sync_row[0]) is not str
+        or not INSTANCE_ID_RE.fullmatch(sync_row[0])
+        or not _is_pos_int(sync_row[1])
+        or sync_row[1] > SQLITE_INT_MAX
+        or not _is_nonneg_int(sync_row[2])
+        or sync_row[2] > SQLITE_INT_MAX
+        or not _is_nonneg_int(sync_row[3])
+        or sync_row[3] > SQLITE_INT_MAX
+        or sync_row[3] > sync_row[2]
+        or type(sync_row[4]) is not str
+        or (sync_row[5] is not None and not _is_hex64(sync_row[5]))
+        or not _is_utc(sync_row[6])
+    ):
+        raise _resync_error()
+    sync = {
+        "server_instance_id": sync_row[0],
+        "instance_generation": sync_row[1],
+        "last_sequence_no": sync_row[2],
+        "deletion_watermark": sync_row[3],
+        "cursor": sync_row[4],
+        "last_snapshot_digest": sync_row[5],
+        "updated_at": sync_row[6],
+    }
+    decoded = _decode_cursor(sync["cursor"], cursor_key)
+    if (
+        decoded is None
+        or not _cursor_binding_matches(
+            decoded,
+            auth,
+            server_instance_id=sync["server_instance_id"],
+            instance_generation=sync["instance_generation"],
+        )
+        or decoded["after_sequence_no"] != sync["last_sequence_no"]
+        or decoded["deletion_watermark"] != sync["deletion_watermark"]
+    ):
+        raise _resync_error()
+    if len(dedup_raw) > MAX_SNAPSHOT_LEDGER or len(projection_raw) > MAX_SNAPSHOT_ENTITIES:
+        raise _resync_error()
+    if sync["last_sequence_no"] > 0 and not dedup_raw:
+        raise _resync_error()
+    dedups: list[dict[str, Any]] = []
+    dedup_by_id: dict[str, dict[str, Any]] = {}
+    seen_sequences: set[int] = set()
+    for row in dedup_raw:
+        if type(row) is not tuple or len(row) != 5:
+            raise _resync_error()
+        event_id, event_type, payload_hash, sequence_no, applied_at = row
+        if (
+            type(event_id) is not str
+            or not EVENT_ID_RE.fullmatch(event_id)
+            or event_type not in EVENT_TYPES
+            or not _is_hex64(payload_hash)
+            or not _is_pos_int(sequence_no)
+            or sequence_no > SQLITE_INT_MAX
+            or sequence_no > sync["last_sequence_no"]
+            or sequence_no in seen_sequences
+            or not _is_utc(applied_at)
+            or event_id in dedup_by_id
+        ):
+            raise _resync_error()
+        normalized = {
+            "event_id": event_id,
+            "event_type": event_type,
+            "payload_hash": payload_hash,
+            "sequence_no": sequence_no,
+            "applied_at": applied_at,
+        }
+        dedups.append(normalized)
+        dedup_by_id[event_id] = normalized
+        seen_sequences.add(sequence_no)
+    projections: list[dict[str, Any]] = []
+    previous_id: str | None = None
+    seen_events: set[str] = set()
+    for row in projection_raw:
+        if type(row) is not tuple or len(row) != 9:
+            raise _resync_error()
+        (
+            entity_id,
+            version,
+            state_name,
+            value,
+            last_event_id,
+            last_sequence_no,
+            last_event_type,
+            last_payload_hash,
+            updated_at,
+        ) = row
+        if (
+            type(entity_id) is not str
+            or not ENTITY_ID_RE.fullmatch(entity_id)
+            or (previous_id is not None and entity_id <= previous_id)
+            or not _is_pos_int(version)
+            or version > SQLITE_INT_MAX
+            or state_name not in ("active", "deleted")
+            or type(value) is not str
+            or type(last_event_id) is not str
+            or not EVENT_ID_RE.fullmatch(last_event_id)
+            or not _is_pos_int(last_sequence_no)
+            or last_sequence_no > SQLITE_INT_MAX
+            or last_sequence_no > sync["last_sequence_no"]
+            or last_event_type not in EVENT_TYPES
+            or not _is_hex64(last_payload_hash)
+            or not _is_utc(updated_at)
+            or last_event_id in seen_events
+        ):
+            raise _resync_error()
+        if state_name == "active":
+            normalized_value = _validate_text_value(value)
+            if normalized_value is None or normalized_value != value or last_event_type != "entity.upsert":
+                raise _resync_error()
+        elif value != "" or last_event_type != "entity.deleted":
+            raise _resync_error()
+        expected_payload = {"entity_id": entity_id, "version": version}
+        if state_name == "active":
+            expected_payload["value"] = value
+        if _payload_hash(expected_payload) != last_payload_hash:
+            raise _resync_error()
+        dedup_entry = dedup_by_id.get(last_event_id)
+        if (
+            dedup_entry is None
+            or dedup_entry["event_type"] != last_event_type
+            or dedup_entry["payload_hash"] != last_payload_hash
+            or dedup_entry["sequence_no"] != last_sequence_no
+        ):
+            raise _resync_error()
+        normalized = {
+            "entity_id": entity_id,
+            "version": version,
+            "state": state_name,
+            "value": value,
+            "last_event_id": last_event_id,
+            "last_sequence_no": last_sequence_no,
+            "last_event_type": last_event_type,
+            "last_payload_hash": last_payload_hash,
+            "updated_at": updated_at,
+        }
+        projections.append(normalized)
+        previous_id = entity_id
+        seen_events.add(last_event_id)
+    active_count = sum(1 for row in projections if row["state"] == "active")
+    digest = _receiver_audit_digest(auth, sync, projections, dedups)
+    cursor_digest = _receiver_cursor_digest(sync["cursor"])
+    if verify_checkpoint:
+        if (
+            type(checkpoint_raw) is not tuple
+            or len(checkpoint_raw) != 11
+            or type(checkpoint_raw[0]) is not str
+            or checkpoint_raw[0] != RECEIVER_AUDIT_VERSION
+            or type(checkpoint_raw[1]) is not str
+            or checkpoint_raw[1] != sync["server_instance_id"]
+            or type(checkpoint_raw[2]) is not int
+            or checkpoint_raw[2] != sync["instance_generation"]
+            or type(checkpoint_raw[3]) is not int
+            or checkpoint_raw[3] != sync["last_sequence_no"]
+            or type(checkpoint_raw[4]) is not int
+            or checkpoint_raw[4] != sync["deletion_watermark"]
+            or type(checkpoint_raw[5]) is not str
+            or checkpoint_raw[5] != cursor_digest
+            or type(checkpoint_raw[6]) is not str
+            or checkpoint_raw[6] != digest
+            or type(checkpoint_raw[7]) is not int
+            or checkpoint_raw[7] != len(projections)
+            or type(checkpoint_raw[8]) is not int
+            or checkpoint_raw[8] != active_count
+            or type(checkpoint_raw[9]) is not int
+            or checkpoint_raw[9] != len(projections) - active_count
+            or type(checkpoint_raw[10]) is not int
+            or checkpoint_raw[10] != len(dedups)
+        ):
+            raise _resync_error()
+    return {
+        "empty": False,
+        "sync": sync,
+        "projections": projections,
+        "dedups": dedups,
+        "digest": digest,
+        "cursor_digest": cursor_digest,
+        "active_count": active_count,
+    }
+
+
+def _refresh_receiver_audit_checkpoint(
+    conn: sqlite3.Connection,
+    auth: dict[str, Any],
+    cursor_key: str,
+) -> None:
+    try:
+        audit = _audit_receiver_scope(
+            conn, auth, cursor_key, verify_checkpoint=False
+        )
+    except _RequestError:
+        raise PaginationSafetyError("synthetic receiver audit failed") from None
+    if audit.get("empty") is not True and audit["sync"] is not None:
+        sync = audit["sync"]
+        conn.execute(
+            "INSERT INTO receiver_audit_checkpoints(owner_id,character_id,"
+            "pairing_id,stream_scope,audit_version,server_instance_id,"
+            "instance_generation,last_sequence_no,deletion_watermark,"
+            "cursor_digest,state_digest,projection_count,active_count,"
+            "deleted_count,dedup_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(owner_id,character_id,pairing_id,stream_scope) DO UPDATE SET "
+            "audit_version=excluded.audit_version,"
+            "server_instance_id=excluded.server_instance_id,"
+            "instance_generation=excluded.instance_generation,"
+            "last_sequence_no=excluded.last_sequence_no,"
+            "deletion_watermark=excluded.deletion_watermark,"
+            "cursor_digest=excluded.cursor_digest,"
+            "state_digest=excluded.state_digest,"
+            "projection_count=excluded.projection_count,"
+            "active_count=excluded.active_count,"
+            "deleted_count=excluded.deleted_count,"
+            "dedup_count=excluded.dedup_count",
+            _receiver_scope_params(auth)
+            + (
+                RECEIVER_AUDIT_VERSION,
+                sync["server_instance_id"],
+                sync["instance_generation"],
+                sync["last_sequence_no"],
+                sync["deletion_watermark"],
+                audit["cursor_digest"],
+                audit["digest"],
+                len(audit["projections"]),
+                audit["active_count"],
+                len(audit["projections"]) - audit["active_count"],
+                len(audit["dedups"]),
+            ),
+        )
+        return
+    raise PaginationSafetyError("synthetic receiver audit failed")
+
+
 def _write_sync_state(
     conn: sqlite3.Connection,
     context: dict[str, Any],
@@ -2895,6 +3231,7 @@ def apply_page(
     }
     try:
         _begin_immediate(receiver_conn)
+        _audit_receiver_scope(receiver_conn, auth, cursor_key, verify_checkpoint=True)
         state = _sync_state_row(receiver_conn, auth)
         events = parsed["events"]
         after = parsed["cursor_after_sequence_no"]
@@ -3042,6 +3379,10 @@ def apply_page(
             cursor=next_cursor,
             snapshot_digest=None,
         )
+        try:
+            _refresh_receiver_audit_checkpoint(receiver_conn, auth, cursor_key)
+        except _RequestError:
+            raise PaginationSafetyError("synthetic receiver audit failed") from None
         _note_write_journal(receiver_conn)
         _invoke_hook(fault_hook, "before_commit")
         _commit_write_transaction(receiver_conn)
@@ -3055,6 +3396,9 @@ def apply_page(
         _rollback_quietly(receiver_conn)
         return failure
     except sqlite3.Error:
+        _rollback_quietly(receiver_conn)
+        return failure
+    except BaseException:
         _rollback_quietly(receiver_conn)
         return failure
     try:
@@ -3243,6 +3587,7 @@ def apply_snapshot(
     }
     try:
         _begin_immediate(receiver_conn)
+        _audit_receiver_scope(receiver_conn, auth, cursor_key, verify_checkpoint=True)
         state = _sync_state_row(receiver_conn, auth)
         replay_same = False
         if state is not None:
@@ -3397,6 +3742,10 @@ def apply_snapshot(
             cursor=parsed["next_cursor"],
             snapshot_digest=parsed["snapshot_digest"],
         )
+        try:
+            _refresh_receiver_audit_checkpoint(receiver_conn, auth, cursor_key)
+        except _RequestError:
+            raise PaginationSafetyError("synthetic receiver audit failed") from None
         _note_write_journal(receiver_conn)
         _invoke_hook(fault_hook, "snapshot_after_insert")
         _invoke_hook(fault_hook, "before_commit")
@@ -3411,6 +3760,9 @@ def apply_snapshot(
         _rollback_quietly(receiver_conn)
         return failure
     except sqlite3.Error:
+        _rollback_quietly(receiver_conn)
+        return failure
+    except BaseException:
         _rollback_quietly(receiver_conn)
         return failure
     try:
