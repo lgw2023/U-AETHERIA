@@ -700,6 +700,35 @@ class AsyncTaskManager:
             accepted=False,
         )
 
+    def _domain_storage_status(
+        self,
+        request_id: Any,
+        tool_id: Any,
+        code: str,
+    ) -> TaskStatus:
+        safe_request_id = (
+            request_id if valid_request_id(request_id) else None
+        )
+        safe_tool_id = (
+            tool_id if valid_identifier(tool_id) else None
+        )
+        receipt = _tool_receipt(
+            safe_request_id, safe_tool_id, code
+        )
+        return TaskStatus(
+            request_id=safe_request_id,
+            tool_id=safe_tool_id,
+            state="storage_error",
+            status="storage_error",
+            code=code,
+            message=receipt.message,
+            accepted=False,
+            cold_history=True,
+        )
+
+    def domain_binding_status(self) -> dict[str, Any] | None:
+        return self._runtime.domain_binding_status()
+
     def issue_task_authorization(
         self,
         authorization: Authorization,
@@ -831,6 +860,11 @@ class AsyncTaskManager:
         store = self._history_store
         if store is None:
             return ("not_found", None)
+        domain_code = self._runtime._dual_domain_failure(
+            auto_new=False
+        )
+        if domain_code is not None:
+            return ("error", domain_code)
         try:
             record = store.lookup_record(request_id)
         except StoreError as exc:
@@ -878,6 +912,12 @@ class AsyncTaskManager:
         store = self._runtime._store
         if store is None:
             return ("absent", None)
+        if self._history_store is not None:
+            domain_code = self._runtime._dual_domain_failure(
+                auto_new=False
+            )
+            if domain_code is not None:
+                return ("error", domain_code)
         try:
             row = store._lookup_consistency_for_host(request_id)
         except StoreError as exc:
@@ -891,6 +931,12 @@ class AsyncTaskManager:
     def _durable_identity_exists_locked(
         self, runtime_store: Any, request_id: str
     ) -> tuple[bool, str | None]:
+        if self._history_store is not None:
+            domain_code = self._runtime._dual_domain_failure(
+                auto_new=False
+            )
+            if domain_code is not None:
+                return (False, domain_code)
         if runtime_store is not None:
             try:
                 row = (
@@ -1234,6 +1280,7 @@ class AsyncTaskManager:
                 "store_capacity_rejections_total": (
                     self._store_capacity_rejections_total
                 ),
+                "domain_binding": self.domain_binding_status(),
             }
 
     def spill_history(
@@ -1261,6 +1308,19 @@ class AsyncTaskManager:
                     "failed": 0,
                     "skipped": 0,
                     "kept": 0,
+                }
+            domain_code = self._runtime._dual_domain_failure(
+                auto_new=False
+            )
+            if domain_code is not None:
+                return {
+                    "enabled": True,
+                    "spilled": 0,
+                    "conflict": 0,
+                    "failed": 0,
+                    "skipped": 0,
+                    "kept": 0,
+                    "domain_error": domain_code,
                 }
             outcome = self._spill_terminal_history_locked(
                 effective_keep
@@ -1314,6 +1374,10 @@ class AsyncTaskManager:
         store = self._history_store
         if store is None:
             return "skipped"
+        domain_code = self._runtime._dual_domain_failure(auto_new=False)
+        if domain_code is not None:
+            self._cold_spill_failures_total += 1
+            return "failed"
         receipt = record.receipt
         if receipt is None:
             self._cold_spill_skipped_total += 1
@@ -1367,7 +1431,7 @@ class AsyncTaskManager:
             else None
         )
         reliable = bool(
-            getattr(store, "reliable_history", False)
+            self._runtime._reliable_history_enabled()
         )
         owner_created = bool(
             getattr(
@@ -1500,6 +1564,13 @@ class AsyncTaskManager:
 
         if not valid_request_id(request_id):
             return None
+        domain_code = self._runtime._dual_domain_failure(
+            auto_new=False
+        )
+        if domain_code is not None:
+            if domain_code == "STORE_UNTRUSTED":
+                raise StoreUntrustedError()
+            raise StoreUnavailableError()
         with self._cond:
             record = self._tasks.get(request_id)
             if record is not None:
@@ -1879,6 +1950,25 @@ class AsyncTaskManager:
             managed = isinstance(authorization, TaskAuthorization)
             if managed and not self._task_grant_valid_locked(authorization):
                 return self._denied_from_request(request)
+            domain_code = self._runtime._dual_domain_failure(
+                auto_new=True
+            )
+            if domain_code is not None:
+                safe_rid = (
+                    request.request_id
+                    if isinstance(request, ToolRequest)
+                    and valid_request_id(request.request_id)
+                    else None
+                )
+                safe_tid = (
+                    request.tool_id
+                    if isinstance(request, ToolRequest)
+                    and valid_identifier(request.tool_id)
+                    else None
+                )
+                return self._domain_storage_status(
+                    safe_rid, safe_tid, domain_code
+                )
             cold_early: ColdHistoryRecord | None = None
             if (
                 isinstance(request, ToolRequest)
@@ -2220,6 +2310,13 @@ class AsyncTaskManager:
         safe_tool_id = tool_id if valid_identifier(tool_id) else None
         if safe_request_id is None or safe_tool_id is None:
             return self._fallback_status(request_id, tool_id, authorization)
+        domain_code = self._runtime._dual_domain_failure(
+            auto_new=False
+        )
+        if domain_code is not None:
+            return self._domain_storage_status(
+                safe_request_id, safe_tool_id, domain_code
+            )
         with self._cond:
             self._expire_due_grants_locked()
             if isinstance(
@@ -2295,6 +2392,13 @@ class AsyncTaskManager:
             )
         if safe_request_id is None or safe_tool_id is None:
             return self.query_task(request_id, tool_id, authorization)
+        domain_code = self._runtime._dual_domain_failure(
+            auto_new=False
+        )
+        if domain_code is not None:
+            return self._domain_storage_status(
+                safe_request_id, safe_tool_id, domain_code
+            )
         with self._cond:
             self._expire_due_grants_locked()
             if isinstance(
@@ -2719,9 +2823,13 @@ class AsyncTaskManager:
                 self._max_terminal_history
             )
         if self._history_store is not None:
-            self._spill_terminal_history_locked(
-                self._history_keep_terminal
-            )
+            if (
+                self._runtime._dual_domain_failure(auto_new=False)
+                is None
+            ):
+                self._spill_terminal_history_locked(
+                    self._history_keep_terminal
+                )
 
     def _status_for_record_locked(
         self,
@@ -2887,11 +2995,7 @@ class AsyncTaskManager:
                     task_owner = record.owner_token
                     if (
                         self._history_store is not None
-                        and getattr(
-                            self._history_store,
-                            "reliable_history",
-                            False,
-                        )
+                        and self._runtime._reliable_history_enabled()
                     ):
                         managed_task = record.grant_id is not None
                         reliable_context = {

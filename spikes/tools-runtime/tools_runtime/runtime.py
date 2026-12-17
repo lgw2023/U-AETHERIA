@@ -38,6 +38,10 @@ from .schema import (
     snapshot_json_result,
     validate_arguments,
 )
+from .domain_binding import (
+    inspect_runtime_domain,
+    validate_runtime_domain,
+)
 from .history_store import (
     ColdHistoryRecord,
     ReliableClaimResult,
@@ -420,6 +424,8 @@ class _RequestRecord:
     reliable_claim_token: bytes | None = None
     reliable_claim_source: str | None = None
     reliable_terminal_written: bool = False
+    expected_host_domain: Any = None
+    expected_history_domain: Any = None
 
 
 class _SealedRequest:
@@ -564,6 +570,7 @@ class ToolRuntime:
         self._seal_compacted_requests = seal_compacted_requests
         self._evict_durable_requests = evict_durable_requests
         self._history_store = history_store
+        self._domain_expected_pair: tuple[Any, Any] | None = None
         self._history_keep_terminal = history_keep_terminal
         self._reliable_step_hook = reliable_step_hook
         self._cond = threading.Condition(threading.RLock())
@@ -932,6 +939,14 @@ class ToolRuntime:
         if failure is not None:
             return failure, None
         assert safe_request_id is not None and safe_tool_id is not None
+        domain_code = self._dual_domain_failure(auto_new=True)
+        if domain_code is not None:
+            return (
+                _tool_receipt(
+                    safe_request_id, safe_tool_id, domain_code
+                ),
+                None,
+            )
         with self._cond:
             (
                 failure,
@@ -1052,6 +1067,12 @@ class ToolRuntime:
                     and normalized is not None
                     and fingerprint is not None
                 )
+                domain_code = self._dual_domain_failure(auto_new=True)
+                if domain_code is not None:
+                    return _tool_receipt(
+                        safe_request_id, safe_tool_id, domain_code
+                    )
+                domain_expected_pair = self._domain_expected_pair
                 store = self._store
                 try:
                     fingerprint_digest = _fingerprint_digest(fingerprint)
@@ -1353,6 +1374,12 @@ class ToolRuntime:
                                             required_permissions
                                         ),
                                         source=source,
+                                        expected_domain=(
+                                            domain_expected_pair[1]
+                                            if domain_expected_pair
+                                            is not None
+                                            else None
+                                        ),
                                     )
                                 )
                             except StoreError as exc:
@@ -1457,6 +1484,16 @@ class ToolRuntime:
                         task_owner_protected=task_owner_protected,
                         reliable_claim_token=reliable_claim_token,
                         reliable_claim_source=reliable_claim_source,
+                        expected_host_domain=(
+                            domain_expected_pair[0]
+                            if domain_expected_pair is not None
+                            else None
+                        ),
+                        expected_history_domain=(
+                            domain_expected_pair[1]
+                            if domain_expected_pair is not None
+                            else None
+                        ),
                     )
                     self._requests[safe_request_id] = record
                     if task_owner is not None:
@@ -1569,6 +1606,11 @@ class ToolRuntime:
                 )
             if not authorization.allows(tool.permissions):
                 return self._query_denied(safe_request_id, safe_tool_id)
+            domain_code = self._dual_domain_failure(auto_new=False)
+            if domain_code is not None:
+                return self._query_storage_error(
+                    safe_request_id, safe_tool_id, domain_code
+                )
             existing_memory = self._requests.get(safe_request_id)
             if (
                 existing_memory is not None
@@ -1746,6 +1788,9 @@ class ToolRuntime:
         store = self._history_store
         if store is None:
             return ("not_found", None)
+        domain_code = self._dual_domain_failure(auto_new=False)
+        if domain_code is not None:
+            return ("error", domain_code)
         try:
             record = store.lookup_record(request_id)
         except StoreError as exc:
@@ -1871,29 +1916,64 @@ class ToolRuntime:
                 "after_cold_claim_before_sqlite_claim",
                 record.request_id,
             )
+
+        def _domain_claimed() -> bool:
+            return bool(
+                record.reliable_claim_token is not None
+                or record.expected_host_domain is not None
+                or record.expected_history_domain is not None
+            )
+
+        domain_code = self._dual_domain_failure(auto_new=False)
+        if domain_code is not None:
+            receipt = _tool_receipt(
+                record.request_id,
+                record.tool_id,
+                "OUTCOME_UNKNOWN"
+                if _domain_claimed()
+                else domain_code,
+            )
+            with self._cond:
+                self._finish_placeholder_locked(record, receipt)
+            return receipt
         try:
+            claim_kwargs: dict[str, Any] = {
+                "ownership": (
+                    "managed"
+                    if record.task_owner_protected
+                    else "unmanaged"
+                )
+            }
+            if record.expected_host_domain is not None:
+                claim_kwargs["expected_domain"] = (
+                    record.expected_host_domain
+                )
             claim = store.claim(
                 record.request_id,
                 record.tool_id,
                 record.store_fingerprint,
-                ownership=(
-                    "managed"
-                    if record.task_owner_protected
-                    else "unmanaged"
-                ),
+                **claim_kwargs,
             )
         except StoreError as exc:
+            post_code = self._dual_domain_failure(auto_new=False)
             receipt = _tool_receipt(
                 record.request_id,
                 record.tool_id,
-                self._storage_error_code(exc),
+                "OUTCOME_UNKNOWN"
+                if post_code is not None and _domain_claimed()
+                else self._storage_error_code(exc),
             )
             with self._cond:
                 self._finish_placeholder_locked(record, receipt)
             return receipt
         except Exception:
+            post_code = self._dual_domain_failure(auto_new=False)
             receipt = _tool_receipt(
-                record.request_id, record.tool_id, "STORAGE_UNAVAILABLE"
+                record.request_id,
+                record.tool_id,
+                "OUTCOME_UNKNOWN"
+                if post_code is not None and _domain_claimed()
+                else "STORAGE_UNAVAILABLE",
             )
             with self._cond:
                 self._finish_placeholder_locked(record, receipt)
@@ -1904,6 +1984,26 @@ class ToolRuntime:
                 self._emit_reliable_step(
                     "before_handler", record.request_id
                 )
+            # Revalidate after the before_handler observation hook and before
+            # any handler side effect can run.
+            domain_code = self._dual_domain_failure(auto_new=False)
+            if domain_code is not None:
+                receipt = _tool_receipt(
+                    record.request_id,
+                    record.tool_id,
+                    "OUTCOME_UNKNOWN"
+                    if _domain_claimed()
+                    else domain_code,
+                )
+                with self._cond:
+                    if not record.finalized:
+                        self._finish_locked(record, receipt)
+                    if (
+                        not record.worker_started
+                        and record.worker_exited is not None
+                    ):
+                        record.worker_exited.set()
+                return receipt
             try:
                 if (
                     record.execution_guard is not None
@@ -2091,20 +2191,29 @@ class ToolRuntime:
                 self._emit_reliable_step(
                     "before_terminal_write", record.request_id
                 )
-                sqlite_ok = True
-                if persist_store is not None:
+                sqlite_ok = (
+                    self._dual_domain_failure(auto_new=False) is None
+                )
+                if sqlite_ok and persist_store is not None:
                     assert record.store_fingerprint is not None
                     try:
+                        finish_kwargs: dict[str, Any] = {
+                            "ownership": (
+                                "managed"
+                                if record.task_owner_protected
+                                else "unmanaged"
+                            )
+                        }
+                        if record.expected_host_domain is not None:
+                            finish_kwargs["expected_domain"] = (
+                                record.expected_host_domain
+                            )
                         persist_store.finish_terminal(
                             record.request_id,
                             record.tool_id,
                             record.store_fingerprint,
                             receipt.code,
-                            ownership=(
-                                "managed"
-                                if record.task_owner_protected
-                                else "unmanaged"
-                            ),
+                            **finish_kwargs,
                         )
                     except StoreError:
                         sqlite_ok = False
@@ -2126,7 +2235,11 @@ class ToolRuntime:
                             "after_sqlite_terminal_before_cold_finish",
                             record.request_id,
                         )
-                    if self._finish_reliable_claim(
+                    cold_ok = (
+                        self._dual_domain_failure(auto_new=False)
+                        is None
+                    )
+                    if cold_ok and self._finish_reliable_claim(
                         record, receipt.code, cancel_flag
                     ):
                         final_receipt = receipt
@@ -2161,16 +2274,23 @@ class ToolRuntime:
             else:
                 assert record.store_fingerprint is not None
                 try:
+                    finish_kwargs = {
+                        "ownership": (
+                            "managed"
+                            if record.task_owner_protected
+                            else "unmanaged"
+                        )
+                    }
+                    if record.expected_host_domain is not None:
+                        finish_kwargs["expected_domain"] = (
+                            record.expected_host_domain
+                        )
                     persist_store.finish_terminal(
                         record.request_id,
                         record.tool_id,
                         record.store_fingerprint,
                         receipt.code,
-                        ownership=(
-                            "managed"
-                            if record.task_owner_protected
-                            else "unmanaged"
-                        ),
+                        **finish_kwargs,
                     )
                 except StoreError:
                     final_receipt = _tool_receipt(
@@ -2708,6 +2828,7 @@ class ToolRuntime:
         with self._cond:
             if self._history_store is None:
                 self._history_store = store
+                self._domain_expected_pair = None
             elif self._history_store is not store:
                 raise ValueError(
                     "runtime is already bound to a different history store"
@@ -2716,10 +2837,55 @@ class ToolRuntime:
 
     def _reliable_history_enabled(self) -> bool:
         store = self._history_store
-        return bool(
-            store is not None
-            and getattr(store, "reliable_history", False)
-        )
+        if store is None:
+            return False
+        try:
+            return bool(store.reliable_history)
+        except Exception:
+            try:
+                return int(store.schema_version) >= 2
+            except Exception:
+                return False
+
+    def _dual_domain_failure(self, *, auto_new: bool) -> str | None:
+        """Return a storage error code when the dual-store domain is invalid."""
+
+        store = self._store
+        history = self._history_store
+        if store is None or history is None:
+            return None
+        expected = self._domain_expected_pair
+        try:
+            code, pair = validate_runtime_domain(
+                store,
+                history,
+                expected_host=(
+                    expected[0] if expected is not None else None
+                ),
+                expected_history=(
+                    expected[1] if expected is not None else None
+                ),
+                auto_new=(
+                    auto_new and expected is None
+                ),
+            )
+        except Exception:
+            return "STORAGE_UNAVAILABLE"
+        if code is None and pair is not None:
+            self._domain_expected_pair = pair
+        return code
+
+    def domain_binding_status(self) -> dict[str, Any] | None:
+        """Read-only sanitized dual-domain binding status for observers."""
+
+        store = self._store
+        history = self._history_store
+        if store is None or history is None:
+            return None
+        try:
+            return inspect_runtime_domain(store, history)
+        except Exception:
+            return None
 
     def _emit_reliable_step(
         self, step: str, request_id: str
@@ -2800,13 +2966,20 @@ class ToolRuntime:
         if store is None or token is None:
             return False
         try:
+            finish_claim_kwargs: dict[str, Any] = {
+                "outcome_code": outcome_code,
+                "cancel_requested": cancel_requested,
+                "completed_seq": None,
+                "receipt_message": _RECLAIMED_SUMMARY_MESSAGE,
+            }
+            if record.expected_history_domain is not None:
+                finish_claim_kwargs["expected_domain"] = (
+                    record.expected_history_domain
+                )
             result = store.finish_claim(
                 record.request_id,
                 token,
-                outcome_code=outcome_code,
-                cancel_requested=cancel_requested,
-                completed_seq=None,
-                receipt_message=_RECLAIMED_SUMMARY_MESSAGE,
+                **finish_claim_kwargs,
             )
         except StoreError:
             self._reliable_finish_failures_total += 1
@@ -3079,7 +3252,7 @@ class ToolRuntime:
 
     def _spill_direct_locked(
         self, keep_terminal: int
-    ) -> dict[str, int]:
+    ) -> dict[str, Any]:
         store = self._history_store
         result = {
             "spilled": 0,
@@ -3088,6 +3261,11 @@ class ToolRuntime:
             "kept": 0,
         }
         if store is None:
+            return result
+        domain_code = self._dual_domain_failure(auto_new=False)
+        if domain_code is not None:
+            result["skipped"] = 1
+            result["domain_error"] = domain_code
             return result
         if self._reliable_history_enabled():
             return self._archive_reliable_direct_locked(
@@ -3212,6 +3390,20 @@ class ToolRuntime:
                     }
                 )
                 return stats
+            domain_code = self._dual_domain_failure(auto_new=False)
+            if domain_code is not None:
+                stats = self._retention_stats_locked()
+                stats.update(
+                    {
+                        "enabled": True,
+                        "spilled": 0,
+                        "failed": 0,
+                        "skipped": 1,
+                        "kept": 0,
+                        "domain_error": domain_code,
+                    }
+                )
+                return stats
             outcome = self._spill_direct_locked(keep_terminal)
             stats = self._retention_stats_locked()
             stats.update({"enabled": True, **outcome})
@@ -3236,6 +3428,9 @@ class ToolRuntime:
         ):
             return "invalid"
         with self._cond:
+            domain_code = self._dual_domain_failure(auto_new=False)
+            if domain_code is not None:
+                return f"error:{domain_code}"
             record = self._requests.get(request_id)
             if record is not None:
                 if (

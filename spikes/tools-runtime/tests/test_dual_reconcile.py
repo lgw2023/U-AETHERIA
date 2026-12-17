@@ -39,6 +39,7 @@ from tools_runtime import (  # noqa: E402
     ToolRuntime,
     ToolSpec,
     derive_core_request_id,
+    pair_runtime_domains,
     reconcile_dual_stores,
 )
 from tools_runtime.history_store import (  # noqa: E402
@@ -197,6 +198,10 @@ class _ReconcileBase(unittest.TestCase):
             busy_timeout_s=cold_timeout,
         )
         self.stores.extend((host, cold))
+        binding = pair_runtime_domains(
+            host, cold, allow_legacy=True
+        )
+        assert binding["status"] == "ok", binding
         return host, cold
 
     def _runtime(
@@ -853,6 +858,10 @@ class _ReconcileBase(unittest.TestCase):
                 fingerprint=_fingerprint(),
             )
         )
+        binding_legacy = pair_runtime_domains(
+            legacy_host, legacy_cold, allow_legacy=True
+        )
+        assert binding_legacy["status"] == "ok", binding_legacy
         v2_host = SqliteStore(
             str(self.tmp / "v2-host-for-v1-cold.sqlite3"),
             page_size=1024,
@@ -860,6 +869,23 @@ class _ReconcileBase(unittest.TestCase):
         )
         self.stores.append(v2_host)
         self._claim_host(v2_host, "v1-cold-row", fingerprint=_fingerprint())
+        legacy_cold2 = SqliteHistoryStore(
+            str(self.tmp / "legacy-v1-history-2.sqlite3"),
+            page_size=1024,
+            max_pages=64,
+            reliable_history=False,
+        )
+        self.stores.append(legacy_cold2)
+        legacy_cold2.insert(
+            _cold_record(
+                "v1-cold-row",
+                fingerprint=_fingerprint(),
+            )
+        )
+        binding_legacy2 = pair_runtime_domains(
+            v2_host, legacy_cold2, allow_legacy=True
+        )
+        assert binding_legacy2["status"] == "ok", binding_legacy2
         # mismatching fingerprints still classify as legacy history schema
         # before identity checks.
         preview_legacy = reconcile_dual_stores(
@@ -873,7 +899,7 @@ class _ReconcileBase(unittest.TestCase):
         )
         preview_cold_legacy = reconcile_dual_stores(
             v2_host,
-            legacy_cold,
+            legacy_cold2,
             request_ids=["v1-cold-row"],
         )
         self.assertEqual(
@@ -1003,6 +1029,8 @@ class _ReconcileBase(unittest.TestCase):
             reliable_history=True,
         )
         self.stores.extend((q_host, q_cold))
+        q_bind = pair_runtime_domains(q_host, q_cold)
+        assert q_bind["status"] == "ok", q_bind
         tokens: dict[str, bytes] = {}
         target = "quota-target"
         tokens[target] = self._claim_cold(
@@ -3084,6 +3112,10 @@ class _ReconcileBase(unittest.TestCase):
         finally:
             raw.close()
         host = SqliteStore(host_path)
+        big_bind = pair_runtime_domains(
+            host, cold, allow_legacy=True
+        )
+        assert big_bind["status"] == "ok", big_bind
         seen_visible: list[str] = []
         redacted = 0
         total_entries = 0

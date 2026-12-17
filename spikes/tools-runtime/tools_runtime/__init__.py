@@ -64,6 +64,10 @@ from .history_store import (
     ReliableClaimResult,
     SqliteHistoryStore,
 )
+from .domain_binding import (
+    inspect_runtime_domain,
+    pair_runtime_domains,
+)
 from .reconcile import reconcile_dual_stores
 
 __all__ = [
@@ -98,6 +102,8 @@ __all__ = [
     "ReceiptQuery",
     "ReclaimReceipt",
     "ReliableClaimResult",
+    "inspect_runtime_domain",
+    "pair_runtime_domains",
     "reconcile_dual_stores",
     "ShutdownReceipt",
     "SqliteStore",

@@ -1041,6 +1041,13 @@ def _run_acceptance(args: argparse.Namespace) -> int:
             busy_timeout_s=cold_timeout,
         )
         stores_to_close.append(cold)
+        binding = tr.pair_runtime_domains(
+            host, cold, allow_legacy=True
+        )
+        if binding.get("status") != "ok":
+            raise AssertionError(
+                f"pair binding failed: {binding!r}"
+            )
         return host, cold
 
     def host_terminal(
@@ -1898,6 +1905,13 @@ def _run_acceptance(args: argparse.Namespace) -> int:
                 source="runtime",
             )
         )
+        v1_binding = tr.pair_runtime_domains(
+            v1_host, v1_cold, allow_legacy=True
+        )
+        if v1_binding.get("status") != "ok":
+            raise AssertionError(
+                f"legacy v1 pair binding failed: {v1_binding!r}"
+            )
         v1_preview = tr.reconcile_dual_stores(
             v1_host,
             v1_cold,

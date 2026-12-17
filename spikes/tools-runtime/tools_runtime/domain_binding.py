@@ -1,0 +1,2198 @@
+"""Trusted persistent domain binding for reliable dual SQLite stores.
+
+Each store may contain one exact optional ``runtime_domain_binding`` table
+with a single row.  A row is either an unbound store identity (role + random
+32-byte instance id), a prepared binding (domain id, role/peer digest
+commitment) or an active binding.  Pairing is explicit or initialize-only for
+a genuinely empty new pair; populated legacy stores require
+``allow_legacy=True``.  Existing bindings are never silently rebound.
+
+Pairing uses a per-store two-phase commit sequence (prepare host with a
+commitment to the target history instance, prepare history with a commitment
+to the host instance, activate host, activate history) under both a host
+pairing lock and the history exclusive claim guard.  Interrupted states are
+recoverable only when the committed target identity matches exactly.  Reports
+never include paths, domain/instance identifiers, peer digests, request ids,
+tool ids, fingerprints, permissions, tokens or results.
+
+Read-only inspection/validation opens existing files with SQLite read-only
+connections and never writes or creates lock files.  Write paths revalidate
+expected domain records inside their own write locks, but local checks assume
+cooperating processes and trusted filesystem access; they cannot defend
+against an adversarial process replacing files concurrently with unrestricted
+filesystem permissions.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+import sqlite3
+import stat as _stat
+from dataclasses import dataclass
+from typing import Any
+
+DOMAIN_BINDING_TABLE = "runtime_domain_binding"
+DOMAIN_BINDING_VERSION = 1
+DOMAIN_ROLE_HOST = "host"
+DOMAIN_ROLE_HISTORY = "history"
+DOMAIN_STATE_UNBOUND = "unbound"
+DOMAIN_STATE_PREPARED = "prepared"
+DOMAIN_STATE_ACTIVE = "active"
+DOMAIN_PEER_PREFIX = b"tools-runtime/domain-peer/v1\x00"
+
+DOMAIN_BINDING_DDL = (
+    "CREATE TABLE runtime_domain_binding ("
+    "singleton INTEGER PRIMARY KEY CHECK (singleton = 1), "
+    "role TEXT NOT NULL CHECK (role IN ('host','history')), "
+    "domain_id BLOB CHECK (domain_id IS NULL OR length(domain_id) = 32), "
+    "state TEXT NOT NULL CHECK ("
+    "state IN ('unbound','prepared','active')), "
+    "binding_version INTEGER NOT NULL CHECK (binding_version = 1), "
+    "instance_id BLOB NOT NULL CHECK (length(instance_id) = 32), "
+    "peer_instance_digest BLOB CHECK ("
+    "peer_instance_digest IS NULL OR "
+    "length(peer_instance_digest) = 32), "
+    "CHECK ("
+    "(state = 'unbound' AND domain_id IS NULL "
+    "AND peer_instance_digest IS NULL) OR "
+    "(state IN ('prepared','active') AND domain_id IS NOT NULL "
+    "AND peer_instance_digest IS NOT NULL)"
+    ")) WITHOUT ROWID"
+)
+
+_HOST_ROLE = DOMAIN_ROLE_HOST
+_HISTORY_ROLE = DOMAIN_ROLE_HISTORY
+
+
+def _normalize_sql(sql: str) -> str:
+    return " ".join(sql.split())
+
+
+def _untrusted():
+    from .store import StoreUntrustedError
+
+    return StoreUntrustedError()
+
+
+def _unavailable():
+    from .store import StoreUnavailableError
+
+    return StoreUnavailableError()
+
+
+def _capacity_error():
+    from .store import StoreCapacityError
+
+    return StoreCapacityError()
+
+
+def _is_busy(exc: BaseException) -> bool:
+    from .capacity import is_busy_error
+
+    return is_busy_error(exc)
+
+
+@dataclass(frozen=True)
+class DomainBindingRecord:
+    role: str
+    state: str
+    binding_version: int
+    instance_id: bytes
+    domain_id: bytes | None
+    peer_instance_digest: bytes | None
+
+
+def peer_instance_digest(role: str, instance_id: bytes) -> bytes:
+    return hashlib.sha256(
+        DOMAIN_PEER_PREFIX
+        + role.encode("ascii")
+        + b"\x00"
+        + instance_id
+    ).digest()
+
+
+def _validate_record_row(
+    row: tuple[Any, ...], expected_role: str | None
+) -> DomainBindingRecord:
+    if len(row) != 6:
+        raise _untrusted()
+    (
+        role,
+        domain_id,
+        state,
+        binding_version,
+        instance_id,
+        peer_digest,
+    ) = row
+    if role not in (_HOST_ROLE, _HISTORY_ROLE):
+        raise _untrusted()
+    if expected_role is not None and role != expected_role:
+        raise _untrusted()
+    if state not in (
+        DOMAIN_STATE_UNBOUND,
+        DOMAIN_STATE_PREPARED,
+        DOMAIN_STATE_ACTIVE,
+    ):
+        raise _untrusted()
+    if binding_version != DOMAIN_BINDING_VERSION:
+        raise _untrusted()
+    if not isinstance(instance_id, bytes) or len(instance_id) != 32:
+        raise _untrusted()
+    if state == DOMAIN_STATE_UNBOUND:
+        if domain_id is not None or peer_digest is not None:
+            raise _untrusted()
+    else:
+        if not isinstance(domain_id, bytes) or len(domain_id) != 32:
+            raise _untrusted()
+        if (
+            not isinstance(peer_digest, bytes)
+            or len(peer_digest) != 32
+        ):
+            raise _untrusted()
+    return DomainBindingRecord(
+        role=role,
+        state=state,
+        binding_version=binding_version,
+        instance_id=instance_id,
+        domain_id=domain_id,
+        peer_instance_digest=peer_digest,
+    )
+
+
+def _table_sql(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master "
+        "WHERE type = 'table' AND name = ?",
+        (DOMAIN_BINDING_TABLE,),
+    ).fetchone()
+    if row is None:
+        return None
+    if not isinstance(row[0], str):
+        raise _untrusted()
+    if _normalize_sql(row[0]) != _normalize_sql(
+        DOMAIN_BINDING_DDL
+    ):
+        raise _untrusted()
+    return row[0]
+
+
+def validate_domain_metadata_table(
+    conn: sqlite3.Connection, expected_role: str
+) -> DomainBindingRecord | None:
+    """Validate the optional metadata table; zero rows is malformed."""
+
+    if _table_sql(conn) is None:
+        return None
+    rows = conn.execute(
+        "SELECT role, domain_id, state, binding_version, instance_id, "
+        "peer_instance_digest FROM runtime_domain_binding"
+    ).fetchall()
+    if len(rows) != 1:
+        raise _untrusted()
+    return _validate_record_row(tuple(rows[0]), expected_role)
+
+
+def _read_metadata_row(
+    conn: sqlite3.Connection, expected_role: str | None = None
+) -> DomainBindingRecord | None:
+    if _table_sql(conn) is None:
+        return None
+    rows = conn.execute(
+        "SELECT role, domain_id, state, binding_version, instance_id, "
+        "peer_instance_digest FROM runtime_domain_binding"
+    ).fetchall()
+    if len(rows) != 1:
+        raise _untrusted()
+    return _validate_record_row(tuple(rows[0]), expected_role)
+
+
+def _ensure_metadata_table(conn: sqlite3.Connection) -> None:
+    if _table_sql(conn) is None:
+        conn.execute(DOMAIN_BINDING_DDL)
+
+
+def _write_identity_conn(
+    conn: sqlite3.Connection,
+    role: str,
+    expected: DomainBindingRecord | None,
+) -> DomainBindingRecord:
+    """Ensure/validate an unbound store identity inside a write txn."""
+
+    current = _read_metadata_row(conn, role)
+    if expected is not None:
+        if (
+            expected.role != role
+            or expected.state != DOMAIN_STATE_UNBOUND
+            or expected.domain_id is not None
+            or expected.peer_instance_digest is not None
+        ):
+            raise _untrusted()
+        if current is None or (
+            current.state != DOMAIN_STATE_UNBOUND
+            or not hmac.compare_digest(
+                current.instance_id, expected.instance_id
+            )
+            or current.binding_version != expected.binding_version
+        ):
+            raise _untrusted()
+        return current
+    # expected is None means precheck observed no metadata table/row.
+    if current is not None:
+        raise _untrusted()
+    _ensure_metadata_table(conn)
+    instance = secrets.token_bytes(32)
+    conn.execute(
+        "INSERT INTO runtime_domain_binding "
+        "(singleton, role, domain_id, state, binding_version, "
+        "instance_id, peer_instance_digest) "
+        "VALUES (1, ?, NULL, 'unbound', ?, ?, NULL)",
+        (role, DOMAIN_BINDING_VERSION, instance),
+    )
+    check = _read_metadata_row(conn, role)
+    if (
+        check is None
+        or check.state != DOMAIN_STATE_UNBOUND
+        or not hmac.compare_digest(check.instance_id, instance)
+    ):
+        raise _untrusted()
+    return check
+
+
+def _write_prepare_conn(
+    conn: sqlite3.Connection,
+    role: str,
+    expected: DomainBindingRecord,
+    *,
+    domain_id: bytes,
+    peer_digest: bytes,
+) -> DomainBindingRecord:
+    current = _read_metadata_row(conn, role)
+    if current is None or not _record_matches(current, expected):
+        raise _untrusted()
+    if (
+        current.state != DOMAIN_STATE_UNBOUND
+        or current.domain_id is not None
+        or current.peer_instance_digest is not None
+        or len(domain_id) != 32
+        or len(peer_digest) != 32
+    ):
+        raise _untrusted()
+    cursor = conn.execute(
+        "UPDATE runtime_domain_binding "
+        "SET state = 'prepared', domain_id = ?, "
+        "peer_instance_digest = ? "
+        "WHERE singleton = 1 AND role = ? AND state = 'unbound' "
+        "AND binding_version = ? AND instance_id = ? "
+        "AND domain_id IS NULL AND peer_instance_digest IS NULL",
+        (
+            domain_id,
+            peer_digest,
+            role,
+            DOMAIN_BINDING_VERSION,
+            current.instance_id,
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise _untrusted()
+    check = _read_metadata_row(conn, role)
+    if (
+        check is None
+        or check.state != DOMAIN_STATE_PREPARED
+        or check.domain_id != domain_id
+        or check.peer_instance_digest != peer_digest
+        or not hmac.compare_digest(
+            check.instance_id, current.instance_id
+        )
+    ):
+        raise _untrusted()
+    return check
+
+
+def _write_active_conn(
+    conn: sqlite3.Connection,
+    role: str,
+    expected: DomainBindingRecord,
+    *,
+    peer_digest: bytes,
+) -> DomainBindingRecord:
+    current = _read_metadata_row(conn, role)
+    if current is None or not _record_matches(current, expected):
+        raise _untrusted()
+    if (
+        current.state not in (
+            DOMAIN_STATE_PREPARED,
+            DOMAIN_STATE_ACTIVE,
+        )
+        or current.domain_id is None
+        or current.peer_instance_digest is None
+        or not hmac.compare_digest(
+            current.peer_instance_digest, peer_digest
+        )
+    ):
+        raise _untrusted()
+    if current.state == DOMAIN_STATE_ACTIVE:
+        return current
+    cursor = conn.execute(
+        "UPDATE runtime_domain_binding SET state = 'active' "
+        "WHERE singleton = 1 AND role = ? AND state = 'prepared' "
+        "AND binding_version = ? AND instance_id = ? "
+        "AND domain_id = ? AND peer_instance_digest = ?",
+        (
+            role,
+            DOMAIN_BINDING_VERSION,
+            current.instance_id,
+            current.domain_id,
+            peer_digest,
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise _untrusted()
+    check = _read_metadata_row(conn, role)
+    if (
+        check is None
+        or check.state != DOMAIN_STATE_ACTIVE
+        or check.role != current.role
+        or check.binding_version != current.binding_version
+        or not hmac.compare_digest(
+            check.instance_id, current.instance_id
+        )
+        or check.domain_id is None
+        or current.domain_id is None
+        or not hmac.compare_digest(
+            check.domain_id, current.domain_id
+        )
+        or check.peer_instance_digest is None
+        or not hmac.compare_digest(
+            check.peer_instance_digest, peer_digest
+        )
+    ):
+        raise _untrusted()
+    return check
+
+
+def _record_matches(
+    left: DomainBindingRecord | None,
+    right: DomainBindingRecord | None,
+) -> bool:
+    if left is None or right is None:
+        return False
+    if (
+        left.role != right.role
+        or left.state != right.state
+        or left.binding_version != right.binding_version
+        or not hmac.compare_digest(
+            left.instance_id, right.instance_id
+        )
+    ):
+        return False
+    if left.domain_id is None or right.domain_id is None:
+        if left.domain_id is not None or right.domain_id is not None:
+            return False
+    elif not hmac.compare_digest(
+        left.domain_id, right.domain_id
+    ):
+        return False
+    if (
+        left.peer_instance_digest is None
+        or right.peer_instance_digest is None
+    ):
+        return (
+            left.peer_instance_digest is None
+            and right.peer_instance_digest is None
+        )
+    return hmac.compare_digest(
+        left.peer_instance_digest, right.peer_instance_digest
+    )
+
+
+def _pair_has_persisted_metadata(sanitized: Any) -> bool:
+    if not isinstance(sanitized, dict):
+        return False
+    if sanitized.get("host_binding_evidence") or sanitized.get(
+        "history_binding_evidence"
+    ):
+        return True
+    return bool(
+        sanitized.get("host_state") in ("prepared", "active")
+        or sanitized.get("history_state") in ("prepared", "active")
+    )
+
+
+def _path_identity(path: str) -> tuple[int, int] | None:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return (int(info.st_dev), int(info.st_ino))
+
+
+def _host_lock_path(path: str) -> str:
+    return path + ".reliable.lock"
+
+
+def _acquire_lock_fd(
+    path: str, *, create: bool = True
+) -> int | None:
+    from .history_store import _fcntl
+
+    if _fcntl is None:
+        return None
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    if create:
+        flags |= os.O_CREAT
+    try:
+        fd = os.open(path, flags, 0o600)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not _stat.S_ISREG(info.st_mode):
+            os.close(fd)
+            return None
+        _fcntl.flock(fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+        return fd
+    except OSError:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        return None
+
+
+def _release_lock_fd(fd: int | None) -> None:
+    if fd is None:
+        return
+    from .history_store import _fcntl
+
+    if _fcntl is not None:
+        try:
+            _fcntl.flock(fd, _fcntl.LOCK_UN)
+        except OSError:
+            pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def _read_host_snapshot(host_store: Any) -> dict[str, Any]:
+    from .store import (
+        StoreError,
+        StoreUnavailableError,
+        StoreUntrustedError,
+    )
+
+    path = os.path.abspath(host_store.path)
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return {
+            "exists": False,
+            "has_rows": False,
+            "schema": "missing",
+            "record": None,
+            "has_metadata_table": False,
+            "page_count": 0,
+            "freelist_count": 0,
+            "page_size": getattr(
+                host_store, "_page_size_configured", None
+            ),
+            "file_identity": None,
+        }
+    except OSError:
+        raise StoreUnavailableError() from None
+    if not _stat.S_ISREG(info.st_mode):
+        raise StoreUnavailableError()
+    if info.st_size == 0:
+        raise StoreUntrustedError()
+    identity = (int(info.st_dev), int(info.st_ino))
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = host_store._connect(read_only=True)
+        schema = host_store._ensure_schema(conn, create=False)
+        page_size = int(
+            conn.execute("PRAGMA page_size").fetchone()[0]
+        )
+        page_count = int(
+            conn.execute("PRAGMA page_count").fetchone()[0]
+        )
+        freelist = int(
+            conn.execute("PRAGMA freelist_count").fetchone()[0]
+        )
+        if schema == "empty":
+            return {
+                "exists": True,
+                "has_rows": False,
+                "schema": "empty",
+                "record": None,
+                "has_metadata_table": False,
+                "page_count": page_count,
+                "freelist_count": freelist,
+                "page_size": page_size,
+                "file_identity": identity,
+            }
+        if schema not in ("v1", "valid"):
+            raise StoreUntrustedError()
+        count_row = conn.execute(
+            "SELECT 1 FROM tool_requests LIMIT 1"
+        ).fetchone()
+        has_table = (
+            conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name = ?",
+                (DOMAIN_BINDING_TABLE,),
+            ).fetchone()
+            is not None
+        )
+        record = validate_domain_metadata_table(conn, _HOST_ROLE)
+        return {
+            "exists": True,
+            "has_rows": count_row is not None,
+            "schema": schema,
+            "record": record,
+            "has_metadata_table": has_table,
+            "page_count": page_count,
+            "freelist_count": freelist,
+            "page_size": page_size,
+            "file_identity": identity,
+        }
+    except StoreError:
+        raise
+    except (sqlite3.Error, OSError) as exc:
+        from .store import _map_sqlite_error
+
+        raise _map_sqlite_error(exc) from None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def _read_history_snapshot(history_store: Any) -> dict[str, Any]:
+    from .store import (
+        StoreError,
+        StoreUnavailableError,
+        StoreUntrustedError,
+    )
+
+    path = os.path.abspath(history_store.path)
+    with history_store._lock:
+        try:
+            info = os.stat(path)
+        except OSError:
+            raise StoreUnavailableError() from None
+        if not _stat.S_ISREG(info.st_mode):
+            raise StoreUnavailableError()
+        if info.st_size == 0:
+            raise StoreUntrustedError()
+        identity = (int(info.st_dev), int(info.st_ino))
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = history_store._connect(read_only=True)
+            schema = history_store._ensure_schema(
+                conn, create=False, force=True
+            )
+            if schema not in ("v1", "v2"):
+                raise StoreUntrustedError()
+            count_row = conn.execute(
+                "SELECT 1 FROM cold_history LIMIT 1"
+            ).fetchone()
+            has_table = (
+                conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' "
+                    "AND name = ?",
+                    (DOMAIN_BINDING_TABLE,),
+                ).fetchone()
+                is not None
+            )
+            record = validate_domain_metadata_table(
+                conn, _HISTORY_ROLE
+            )
+            return {
+                "exists": True,
+                "has_rows": count_row is not None,
+                "schema": schema,
+                "record": record,
+                "has_metadata_table": has_table,
+                "page_count": int(
+                    conn.execute("PRAGMA page_count").fetchone()[0]
+                ),
+                "freelist_count": int(
+                    conn.execute("PRAGMA freelist_count").fetchone()[0]
+                ),
+                "page_size": int(
+                    conn.execute("PRAGMA page_size").fetchone()[0]
+                ),
+                "file_identity": identity,
+            }
+        except StoreError as exc:
+            history_store._note_health_error(exc.code)
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            mapped = history_store._map_error(exc)
+            history_store._note_health_error(mapped.code)
+            raise mapped from None
+        finally:
+            if conn is not None:
+                try:
+                    history_store._release_connection(conn)
+                except sqlite3.Error:
+                    pass
+
+
+def _pair_state(
+    host_record: DomainBindingRecord | None,
+    history_record: DomainBindingRecord | None,
+) -> dict[str, Any]:
+    host_state = (
+        host_record.state
+        if host_record is not None
+        else DOMAIN_STATE_UNBOUND
+    )
+    history_state = (
+        history_record.state
+        if history_record is not None
+        else DOMAIN_STATE_UNBOUND
+    )
+    base: dict[str, Any] = {
+        "binding_version": DOMAIN_BINDING_VERSION,
+        "status": "unbound",
+        "active": False,
+        "can_resume": False,
+        "roles_ok": True,
+        "domain_match": None,
+        "peer_match": None,
+        "host_state": host_state,
+        "history_state": history_state,
+        "host_schema": None,
+        "history_schema": None,
+        "host_empty": None,
+        "history_empty": None,
+        "host_exists": None,
+        "history_exists": None,
+        "host_binding_evidence": False,
+        "history_binding_evidence": False,
+        "error_code": None,
+    }
+    if host_state == DOMAIN_STATE_UNBOUND and history_state == DOMAIN_STATE_UNBOUND:
+        return base
+
+    def _mismatch(domain_match: bool, peer_match: bool) -> dict[str, Any]:
+        base.update(
+            status="mismatch",
+            domain_match=domain_match,
+            peer_match=peer_match,
+            error_code="STORE_UNTRUSTED",
+        )
+        return base
+
+    def _partial() -> dict[str, Any]:
+        base.update(
+            status="partial",
+            error_code="STORE_UNTRUSTED",
+        )
+        return base
+
+    if host_state == DOMAIN_STATE_PREPARED:
+        if history_record is None:
+            return _partial()
+        if history_state == DOMAIN_STATE_UNBOUND:
+            expected = peer_instance_digest(
+                _HISTORY_ROLE, history_record.instance_id
+            )
+            if (
+                host_record is not None
+                and host_record.peer_instance_digest is not None
+                and host_record.domain_id is not None
+                and hmac.compare_digest(
+                    host_record.peer_instance_digest, expected
+                )
+            ):
+                base.update(
+                    status="prepared",
+                    can_resume=True,
+                    domain_match=None,
+                    peer_match=True,
+                    error_code="STORE_UNTRUSTED",
+                )
+            else:
+                return _mismatch(False, False)
+            return base
+        if history_state == DOMAIN_STATE_ACTIVE:
+            return _partial()
+        # Both prepared: require mutual target commitments and domain.
+        assert history_record is not None and host_record is not None
+        domain_match = bool(
+            host_record.domain_id is not None
+            and history_record.domain_id is not None
+            and hmac.compare_digest(
+                host_record.domain_id, history_record.domain_id
+            )
+        )
+        peer_match = bool(
+            host_record.peer_instance_digest is not None
+            and history_record.peer_instance_digest is not None
+            and hmac.compare_digest(
+                host_record.peer_instance_digest,
+                peer_instance_digest(
+                    _HISTORY_ROLE, history_record.instance_id
+                ),
+            )
+            and hmac.compare_digest(
+                history_record.peer_instance_digest,
+                peer_instance_digest(
+                    _HOST_ROLE, host_record.instance_id
+                ),
+            )
+        )
+        if domain_match and peer_match:
+            base.update(
+                status="prepared",
+                can_resume=True,
+                domain_match=True,
+                peer_match=True,
+                error_code="STORE_UNTRUSTED",
+            )
+        else:
+            return _mismatch(domain_match, peer_match)
+        return base
+    if host_state == DOMAIN_STATE_ACTIVE:
+        assert host_record is not None
+        if (
+            history_record is None
+            or history_state == DOMAIN_STATE_UNBOUND
+        ):
+            return _partial()
+        assert history_record is not None
+        domain_match = bool(
+            host_record.domain_id is not None
+            and history_record.domain_id is not None
+            and hmac.compare_digest(
+                host_record.domain_id, history_record.domain_id
+            )
+        )
+        peer_match = bool(
+            host_record.peer_instance_digest is not None
+            and history_record.peer_instance_digest is not None
+            and hmac.compare_digest(
+                host_record.peer_instance_digest,
+                peer_instance_digest(
+                    _HISTORY_ROLE, history_record.instance_id
+                ),
+            )
+            and hmac.compare_digest(
+                history_record.peer_instance_digest,
+                peer_instance_digest(
+                    _HOST_ROLE, host_record.instance_id
+                ),
+            )
+        )
+        if history_state == DOMAIN_STATE_PREPARED:
+            if domain_match and peer_match:
+                base.update(
+                    status="prepared",
+                    can_resume=True,
+                    domain_match=True,
+                    peer_match=True,
+                    error_code="STORE_UNTRUSTED",
+                )
+            else:
+                return _mismatch(domain_match, peer_match)
+            return base
+        if history_state == DOMAIN_STATE_ACTIVE:
+            if domain_match and peer_match:
+                base.update(
+                    status="active",
+                    active=True,
+                    domain_match=True,
+                    peer_match=True,
+                )
+            else:
+                return _mismatch(domain_match, peer_match)
+            return base
+        return _partial()
+    # host unbound, history prepared/active -> unrecoverable single-side.
+    return _partial()
+
+
+def _inspect_internal(
+    host_store: Any, history_store: Any
+) -> tuple[
+    dict[str, Any],
+    DomainBindingRecord | None,
+    DomainBindingRecord | None,
+    dict[str, Any],
+    dict[str, Any],
+]:
+    from .store import (
+        StoreError,
+        StoreUnavailableError,
+        StoreUntrustedError,
+    )
+
+    try:
+        host_snapshot = _read_host_snapshot(host_store)
+        history_snapshot = _read_history_snapshot(history_store)
+    except StoreUntrustedError:
+        sanitized = {
+            "binding_version": DOMAIN_BINDING_VERSION,
+            "status": "invalid",
+            "active": False,
+            "can_resume": False,
+            "roles_ok": False,
+            "domain_match": None,
+            "peer_match": None,
+            "host_state": "invalid",
+            "history_state": "invalid",
+            "host_schema": "invalid",
+            "history_schema": "invalid",
+            "host_empty": None,
+            "history_empty": None,
+            "host_exists": None,
+            "history_exists": None,
+            "host_binding_evidence": False,
+            "history_binding_evidence": False,
+            "error_code": "STORE_UNTRUSTED",
+        }
+        return sanitized, None, None, {}, {}
+    except (StoreError, sqlite3.Error, OSError) as exc:
+        code = (
+            "STORE_UNTRUSTED"
+            if isinstance(exc, StoreUntrustedError)
+            else "STORAGE_UNAVAILABLE"
+        )
+        busy = isinstance(exc, sqlite3.Error) and _is_busy(exc)
+        sanitized = {
+            "binding_version": DOMAIN_BINDING_VERSION,
+            "status": "busy" if busy else "unavailable",
+            "active": False,
+            "can_resume": False,
+            "roles_ok": False,
+            "domain_match": None,
+            "peer_match": None,
+            "host_state": "unavailable",
+            "history_state": "unavailable",
+            "host_schema": "unavailable",
+            "history_schema": "unavailable",
+            "host_empty": None,
+            "history_empty": None,
+            "host_exists": None,
+            "history_exists": None,
+            "host_binding_evidence": False,
+            "history_binding_evidence": False,
+            "error_code": code,
+        }
+        return sanitized, None, None, {}, {}
+    host_record = host_snapshot["record"]
+    history_record = history_snapshot["record"]
+    sanitized = _pair_state(host_record, history_record)
+    sanitized["host_empty"] = not host_snapshot["has_rows"]
+    sanitized["history_empty"] = not history_snapshot["has_rows"]
+    sanitized["host_exists"] = bool(host_snapshot["exists"])
+    sanitized["history_exists"] = bool(history_snapshot["exists"])
+    sanitized["host_schema"] = host_snapshot["schema"]
+    sanitized["history_schema"] = history_snapshot["schema"]
+    sanitized["host_binding_evidence"] = bool(
+        host_snapshot["has_metadata_table"]
+    )
+    sanitized["history_binding_evidence"] = bool(
+        history_snapshot["has_metadata_table"]
+    )
+    if (
+        not host_snapshot["exists"]
+        and sanitized["status"] != "unbound"
+    ):
+        sanitized["error_code"] = "STORAGE_UNAVAILABLE"
+        sanitized["status"] = "unavailable"
+    return (
+        sanitized,
+        host_record,
+        history_record,
+        host_snapshot,
+        history_snapshot,
+    )
+
+
+def inspect_runtime_domain(
+    host_store: Any, history_store: Any
+) -> dict[str, Any]:
+    """Read-only sanitized inspection (never writes or creates locks)."""
+
+    from .history_store import SqliteHistoryStore
+    from .store import SqliteStore
+
+    if not isinstance(host_store, SqliteStore):
+        raise TypeError("host_store must be a SqliteStore")
+    if not isinstance(history_store, SqliteHistoryStore):
+        raise TypeError("history_store must be a SqliteHistoryStore")
+    host_path = os.path.abspath(host_store.path)
+    history_path = os.path.abspath(history_store.path)
+    if os.path.realpath(host_path) == os.path.realpath(history_path):
+        raise ValueError("host and history stores must be distinct files")
+    host_id = _path_identity(host_path)
+    history_id = _path_identity(history_path)
+    if host_id is not None and history_id is not None and host_id == history_id:
+        raise ValueError("host and history stores must be distinct files")
+    sanitized, _, _, _, _ = _inspect_internal(host_store, history_store)
+    return sanitized
+
+
+def _raw_inspect_domain(
+    host_store: Any, history_store: Any
+) -> tuple[
+    dict[str, Any],
+    DomainBindingRecord | None,
+    DomainBindingRecord | None,
+]:
+    sanitized, host_record, history_record, _, _ = _inspect_internal(
+        host_store, history_store
+    )
+    return sanitized, host_record, history_record
+
+
+def _read_host_record_on_conn(
+    conn: sqlite3.Connection,
+) -> DomainBindingRecord:
+    record = _read_metadata_row(conn, _HOST_ROLE)
+    if record is None:
+        raise _untrusted()
+    return record
+
+
+def _read_history_record_on_conn(
+    conn: sqlite3.Connection,
+) -> DomainBindingRecord:
+    record = _read_metadata_row(conn, _HISTORY_ROLE)
+    if record is None:
+        raise _untrusted()
+    return record
+
+
+def _read_history_record_for_lock(
+    history_store: Any,
+) -> DomainBindingRecord:
+    snapshot = _read_history_snapshot(history_store)
+    record = snapshot["record"]
+    if not isinstance(record, DomainBindingRecord):
+        raise _untrusted()
+    return record
+
+
+def _pair_records_active(
+    host_record: DomainBindingRecord | None,
+    history_record: DomainBindingRecord | None,
+) -> bool:
+    return bool(_pair_state(host_record, history_record).get("active"))
+
+
+def _metadata_table_fits_without_writes(
+    store: Any, snapshot: dict[str, Any], role: str
+) -> bool:
+    if snapshot.get("has_metadata_table"):
+        return True
+    if not getattr(store, "_capacity_configured", False):
+        return True
+    from .capacity import DEFAULT_PAGE_SIZE
+
+    page_size = snapshot.get("page_size") or getattr(
+        store, "_page_size_configured", None
+    )
+    if not isinstance(page_size, int) or page_size <= 0:
+        page_size = int(getattr(store, "_page_size", DEFAULT_PAGE_SIZE))
+    schema = snapshot.get("schema")
+    if role == _HISTORY_ROLE:
+        capacity = getattr(store, "_capacity", None)
+        if capacity is None:
+            return False
+    else:
+        try:
+            capacity = store._capacity_for_page_size(page_size)
+        except Exception:
+            return False
+    effective = capacity.get("effective_page_limit")
+    if effective is None:
+        return True
+    page_count = int(snapshot.get("page_count") or 0)
+    freelist = int(snapshot.get("freelist_count") or 0)
+    if schema in ("missing", "empty"):
+        required_pages = 5
+    else:
+        required_pages = page_count + (0 if freelist > 0 else 1)
+    return required_pages <= int(effective)
+
+
+def _empty_pairing_report(*, allow_legacy: bool) -> dict[str, Any]:
+    return {
+        "tool": "runtime_domain_pairing",
+        "schema_version": 1,
+        "binding_version": DOMAIN_BINDING_VERSION,
+        "status": "blocked",
+        "action": "blocked",
+        "applied": False,
+        "allow_legacy": bool(allow_legacy),
+        "legacy_rows_present": False,
+        "error_code": None,
+        "busy": False,
+        "domain_binding": None,
+        "errors": [],
+    }
+
+
+def _blocked_pairing(
+    report: dict[str, Any],
+    *,
+    code: str,
+    reason: str,
+    busy: bool = False,
+) -> dict[str, Any]:
+    report["status"] = "busy" if busy else "blocked"
+    report["action"] = "blocked"
+    report["error_code"] = code
+    report["busy"] = bool(busy)
+    report["errors"].append(
+        {
+            "code": code,
+            "reason": reason,
+            **({"busy": True} if busy else {}),
+        }
+    )
+    return report
+
+
+def _refresh_applied(
+    report: dict[str, Any],
+    host_store: Any,
+    history_store: Any,
+    committed_phases: int,
+) -> None:
+    try:
+        refreshed = inspect_runtime_domain(host_store, history_store)
+        report["domain_binding"] = refreshed
+    except Exception:
+        refreshed = None
+    report["applied"] = bool(
+        committed_phases > 0
+        or _pair_has_persisted_metadata(refreshed)
+    )
+
+
+def _host_snapshot_matches_expected(
+    current: dict[str, Any], expected: dict[str, Any]
+) -> bool:
+    if bool(current.get("exists")) != bool(expected.get("exists")):
+        return False
+    if current.get("file_identity") != expected.get("file_identity"):
+        return False
+    if bool(current.get("has_metadata_table")) != bool(
+        expected.get("has_metadata_table")
+    ):
+        return False
+    current_record = current.get("record")
+    expected_record = expected.get("record")
+    if current_record is None and expected_record is None:
+        return True
+    return bool(
+        _record_matches(current_record, expected_record)
+    )
+
+
+def _write_host_identity_tx(
+    host_store: Any,
+    expected_snapshot: dict[str, Any],
+    *,
+    create_schema_if_empty: bool,
+    require_empty: bool,
+) -> DomainBindingRecord:
+    from .store import (
+        StoreError,
+        StoreUntrustedError,
+        _TABLE_DDL_V2,
+        _map_sqlite_error,
+    )
+
+    path = os.path.abspath(host_store.path)
+    expected_exists = bool(expected_snapshot.get("exists"))
+    expected_identity = expected_snapshot.get("file_identity")
+    conn: sqlite3.Connection | None = None
+    if expected_exists:
+        try:
+            info = os.stat(path)
+        except OSError:
+            raise _unavailable() from None
+        if (
+            not _stat.S_ISREG(info.st_mode)
+            or (int(info.st_dev), int(info.st_ino))
+            != expected_identity
+        ):
+            raise StoreUntrustedError()
+        conn = host_store._connect(existing_only=True)
+    else:
+        if os.path.exists(path):
+            raise StoreUntrustedError()
+        conn = host_store._connect()
+    try:
+        # Determine schema before beginning the write transaction.
+        pre_state = host_store._schema_snapshot(conn)
+        if pre_state == "empty" and getattr(
+            host_store, "_capacity_configured", False
+        ):
+            conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            state = host_store._schema_state(conn)
+            if state == "empty":
+                if not create_schema_if_empty:
+                    raise StoreUntrustedError()
+                conn.execute(_TABLE_DDL_V2)
+                conn.execute("PRAGMA user_version = 2")
+                state = "valid"
+            if state not in ("v1", "valid"):
+                raise StoreUntrustedError()
+            if require_empty:
+                row = conn.execute(
+                    "SELECT 1 FROM tool_requests LIMIT 1"
+                ).fetchone()
+                if row is not None:
+                    raise StoreUntrustedError()
+            record = _write_identity_conn(
+                conn,
+                _HOST_ROLE,
+                expected_snapshot.get("record"),
+            )
+            conn.execute("COMMIT")
+            return record
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+    except StoreError:
+        raise
+    except (sqlite3.Error, OSError) as exc:
+        raise _map_sqlite_error(exc) from None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def _write_history_identity_tx(
+    history_store: Any,
+    expected_snapshot: dict[str, Any],
+    *,
+    require_empty: bool,
+) -> DomainBindingRecord:
+    path = os.path.abspath(history_store.path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        raise _unavailable() from None
+    if (
+        not _stat.S_ISREG(info.st_mode)
+        or (int(info.st_dev), int(info.st_ino))
+        != expected_snapshot.get("file_identity")
+    ):
+        raise _untrusted()
+    with history_store._lock:
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = history_store._connect(existing_only=True)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                schema = history_store._ensure_schema(
+                    conn, create=False, force=True
+                )
+                if schema not in ("v1", "v2"):
+                    raise _untrusted()
+                if require_empty:
+                    row = conn.execute(
+                        "SELECT 1 FROM cold_history LIMIT 1"
+                    ).fetchone()
+                    if row is not None:
+                        raise _untrusted()
+                record = _write_identity_conn(
+                    conn,
+                    _HISTORY_ROLE,
+                    expected_snapshot.get("record"),
+                )
+                conn.execute("COMMIT")
+                return record
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+        except Exception as exc:
+            raise history_store._map_error(exc) from None
+        finally:
+            if conn is not None:
+                try:
+                    history_store._release_connection(conn)
+                except sqlite3.Error:
+                    pass
+
+
+def _write_host_prepared(
+    host_store: Any,
+    expected_record: DomainBindingRecord,
+    *,
+    expected_identity: tuple[int, int] | None,
+    domain_id: bytes,
+    peer_digest: bytes,
+    require_empty: bool,
+) -> DomainBindingRecord:
+    from .store import StoreError, _map_sqlite_error
+
+    path = os.path.abspath(host_store.path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        raise _unavailable() from None
+    if (
+        not _stat.S_ISREG(info.st_mode)
+        or expected_identity is None
+        or (int(info.st_dev), int(info.st_ino)) != expected_identity
+    ):
+        raise _untrusted()
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = host_store._connect(existing_only=True)
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            state = host_store._schema_state(conn)
+            if state not in ("v1", "valid"):
+                raise _untrusted()
+            if require_empty:
+                row = conn.execute(
+                    "SELECT 1 FROM tool_requests LIMIT 1"
+                ).fetchone()
+                if row is not None:
+                    raise _untrusted()
+            record = _write_prepare_conn(
+                conn,
+                _HOST_ROLE,
+                expected_record,
+                domain_id=domain_id,
+                peer_digest=peer_digest,
+            )
+            conn.execute("COMMIT")
+            return record
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+    except StoreError:
+        raise
+    except (sqlite3.Error, OSError) as exc:
+        raise _map_sqlite_error(exc) from None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def _write_history_prepared(
+    history_store: Any,
+    expected_record: DomainBindingRecord,
+    *,
+    expected_identity: tuple[int, int] | None,
+    domain_id: bytes,
+    peer_digest: bytes,
+    require_empty: bool,
+) -> DomainBindingRecord:
+    path = os.path.abspath(history_store.path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        raise _unavailable() from None
+    if (
+        not _stat.S_ISREG(info.st_mode)
+        or expected_identity is None
+        or (int(info.st_dev), int(info.st_ino)) != expected_identity
+    ):
+        raise _untrusted()
+    with history_store._lock:
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = history_store._connect(existing_only=True)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                schema = history_store._ensure_schema(
+                    conn, create=False, force=True
+                )
+                if schema not in ("v1", "v2"):
+                    raise _untrusted()
+                if require_empty:
+                    row = conn.execute(
+                        "SELECT 1 FROM cold_history LIMIT 1"
+                    ).fetchone()
+                    if row is not None:
+                        raise _untrusted()
+                record = _write_prepare_conn(
+                    conn,
+                    _HISTORY_ROLE,
+                    expected_record,
+                    domain_id=domain_id,
+                    peer_digest=peer_digest,
+                )
+                conn.execute("COMMIT")
+                return record
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+        except Exception as exc:
+            raise history_store._map_error(exc) from None
+        finally:
+            if conn is not None:
+                try:
+                    history_store._release_connection(conn)
+                except sqlite3.Error:
+                    pass
+
+
+def _write_host_active(
+    host_store: Any,
+    expected_record: DomainBindingRecord,
+    *,
+    expected_identity: tuple[int, int] | None,
+    peer_digest: bytes,
+    require_empty: bool = False,
+) -> DomainBindingRecord:
+    from .store import StoreError, _map_sqlite_error
+
+    path = os.path.abspath(host_store.path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        raise _unavailable() from None
+    if (
+        not _stat.S_ISREG(info.st_mode)
+        or expected_identity is None
+        or (int(info.st_dev), int(info.st_ino)) != expected_identity
+    ):
+        raise _untrusted()
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = host_store._connect(existing_only=True)
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            state = host_store._schema_state(conn)
+            if state not in ("v1", "valid"):
+                raise _untrusted()
+            if require_empty:
+                row = conn.execute(
+                    "SELECT 1 FROM tool_requests LIMIT 1"
+                ).fetchone()
+                if row is not None:
+                    raise _untrusted()
+            record = _write_active_conn(
+                conn,
+                _HOST_ROLE,
+                expected_record,
+                peer_digest=peer_digest,
+            )
+            conn.execute("COMMIT")
+            return record
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+    except StoreError:
+        raise
+    except (sqlite3.Error, OSError) as exc:
+        raise _map_sqlite_error(exc) from None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def _write_history_active(
+    history_store: Any,
+    expected_record: DomainBindingRecord,
+    *,
+    expected_identity: tuple[int, int] | None,
+    peer_digest: bytes,
+    require_empty: bool = False,
+) -> DomainBindingRecord:
+    path = os.path.abspath(history_store.path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        raise _unavailable() from None
+    if (
+        not _stat.S_ISREG(info.st_mode)
+        or expected_identity is None
+        or (int(info.st_dev), int(info.st_ino)) != expected_identity
+    ):
+        raise _untrusted()
+    with history_store._lock:
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = history_store._connect(existing_only=True)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                schema = history_store._ensure_schema(
+                    conn, create=False, force=True
+                )
+                if schema not in ("v1", "v2"):
+                    raise _untrusted()
+                if require_empty:
+                    row = conn.execute(
+                        "SELECT 1 FROM cold_history LIMIT 1"
+                    ).fetchone()
+                    if row is not None:
+                        raise _untrusted()
+                record = _write_active_conn(
+                    conn,
+                    _HISTORY_ROLE,
+                    expected_record,
+                    peer_digest=peer_digest,
+                )
+                conn.execute("COMMIT")
+                return record
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+        except Exception as exc:
+            raise history_store._map_error(exc) from None
+        finally:
+            if conn is not None:
+                try:
+                    history_store._release_connection(conn)
+                except sqlite3.Error:
+                    pass
+
+
+def _plan_pairing(
+    sanitized: dict[str, Any],
+    host_record: DomainBindingRecord | None,
+    history_record: DomainBindingRecord | None,
+    host_snapshot: dict[str, Any],
+    history_snapshot: dict[str, Any],
+    *,
+    allow_legacy: bool,
+) -> tuple[str | None, str, str]:
+    """Return (plan, error_code, reason)."""
+
+    if sanitized.get("active"):
+        return None, "", ""
+    status = sanitized.get("status")
+    if status == "invalid":
+        return None, "STORE_UNTRUSTED", "malformed_binding"
+    if sanitized.get("error_code") == "STORAGE_UNAVAILABLE" or status in (
+        "unavailable",
+        "busy",
+    ):
+        return None, "STORAGE_UNAVAILABLE", "store_unavailable"
+    if status == "mismatch":
+        return None, "STORE_UNTRUSTED", "target_commitment_mismatch"
+    if status == "unbound":
+        if (
+            host_snapshot.get("has_rows")
+            or history_snapshot.get("has_rows")
+        ) and not allow_legacy:
+            return None, "STORE_UNTRUSTED", "legacy_migration_required"
+        return "create", "", ""
+    if status == "prepared":
+        if sanitized.get("host_state") == DOMAIN_STATE_PREPARED and sanitized.get("history_state") == DOMAIN_STATE_UNBOUND:
+            if (
+                history_snapshot.get("has_rows")
+                and not allow_legacy
+            ):
+                return None, "STORE_UNTRUSTED", "legacy_migration_required"
+            return "resume_prepare_history", "", ""
+        if sanitized.get("host_state") == DOMAIN_STATE_PREPARED and sanitized.get("history_state") == DOMAIN_STATE_PREPARED:
+            return "resume_activate_both", "", ""
+        if sanitized.get("host_state") == DOMAIN_STATE_ACTIVE and sanitized.get("history_state") == DOMAIN_STATE_PREPARED:
+            return "resume_activate_history", "", ""
+        return None, "STORE_UNTRUSTED", "unexpected_prepared_state"
+    if status == "partial":
+        if (
+            host_record is not None
+            and history_record is None
+            and host_record.state == DOMAIN_STATE_ACTIVE
+        ):
+            return None, "STORE_UNTRUSTED", "single_side_active"
+        if (
+            host_record is None
+            and history_record is not None
+            and history_record.state == DOMAIN_STATE_PREPARED
+        ):
+            return None, "STORE_UNTRUSTED", "single_side_history_prepared"
+        return None, "STORE_UNTRUSTED", "single_side_residue"
+    return None, "STORE_UNTRUSTED", "unexpected_binding_state"
+
+
+def _pair_runtime_domains_impl(
+    host_store: Any,
+    history_store: Any,
+    *,
+    allow_legacy: bool,
+    auto_only: bool,
+) -> dict[str, Any]:
+    from .history_store import SqliteHistoryStore, _has_local_guard
+    from .store import (
+        SqliteStore,
+        StoreCapacityError,
+        StoreError,
+        StoreUnavailableError,
+        StoreUntrustedError,
+    )
+
+    if not isinstance(host_store, SqliteStore):
+        raise TypeError("host_store must be a SqliteStore")
+    if not isinstance(history_store, SqliteHistoryStore):
+        raise TypeError("history_store must be a SqliteHistoryStore")
+    if not isinstance(allow_legacy, bool):
+        raise TypeError("allow_legacy must be a bool")
+    host_path = os.path.abspath(host_store.path)
+    history_path = os.path.abspath(history_store.path)
+    if os.path.realpath(host_path) == os.path.realpath(history_path):
+        raise ValueError("host and history stores must be distinct files")
+    host_id = _path_identity(host_path)
+    history_id = _path_identity(history_path)
+    if host_id is not None and history_id is not None and host_id == history_id:
+        raise ValueError("host and history stores must be distinct files")
+    report = _empty_pairing_report(allow_legacy=allow_legacy)
+    try:
+        (
+            sanitized,
+            host_record,
+            history_record,
+            host_snapshot,
+            history_snapshot,
+        ) = _inspect_internal(host_store, history_store)
+    except Exception:
+        return _blocked_pairing(
+            report,
+            code="STORAGE_UNAVAILABLE",
+            reason="inspection_failed",
+        )
+    report["domain_binding"] = sanitized
+    report["legacy_rows_present"] = bool(
+        (host_snapshot.get("has_rows") if host_snapshot else False)
+        or (
+            history_snapshot.get("has_rows")
+            if history_snapshot
+            else False
+        )
+    )
+    if sanitized["active"]:
+        report.update(
+            status="ok", action="already_bound", applied=False
+        )
+        return report
+    plan, error_code, reason = _plan_pairing(
+        sanitized,
+        host_record,
+        history_record,
+        host_snapshot or {},
+        history_snapshot or {},
+        allow_legacy=allow_legacy,
+    )
+    if plan is None:
+        return _blocked_pairing(
+            report,
+            code=error_code,
+            reason=reason,
+            busy=bool(sanitized.get("status") == "busy"),
+        )
+    if auto_only and plan != "create":
+        return _blocked_pairing(
+            report,
+            code="STORE_UNTRUSTED",
+            reason="auto_init_requires_new_unbound_pair",
+        )
+    if getattr(host_store, "_read_only_handle", False) or getattr(
+        history_store, "_read_only_handle", False
+    ):
+        return _blocked_pairing(
+            report,
+            code="STORAGE_UNAVAILABLE",
+            reason="read_only_store",
+        )
+    if plan in ("create", "resume_prepare_history") and not (
+        _metadata_table_fits_without_writes(
+            host_store, host_snapshot or {}, _HOST_ROLE
+        )
+        and _metadata_table_fits_without_writes(
+            history_store, history_snapshot or {}, _HISTORY_ROLE
+        )
+    ):
+        return _blocked_pairing(
+            report,
+            code="STORAGE_CAPACITY",
+            reason="metadata_capacity_exceeded",
+        )
+    precheck_host = host_snapshot or {}
+    precheck_history = history_snapshot or {}
+    committed_phases = 0
+    with history_store._lock:
+        if (
+            history_store._claim_guards
+            or _has_local_guard(history_store._path)
+        ):
+            return _blocked_pairing(
+                report,
+                code="STORAGE_UNAVAILABLE",
+                reason="active_claim_guard",
+                busy=True,
+            )
+        host_lock_fd: int | None = None
+        cold_guard_fd: int | None = None
+        try:
+            # If a history guard file already exists, probe it without
+            # creating anything so an active in-flight claim rejects without
+            # touching a missing host or host lock file.
+            cold_lock_path = history_store._path + ".reliable.lock"
+            if os.path.exists(cold_lock_path):
+                cold_guard_fd = _acquire_lock_fd(
+                    cold_lock_path, create=False
+                )
+                if cold_guard_fd is None:
+                    return _blocked_pairing(
+                        report,
+                        code="STORAGE_UNAVAILABLE",
+                        reason="active_claim_guard",
+                        busy=True,
+                    )
+            host_lock_fd = _acquire_lock_fd(
+                _host_lock_path(host_path)
+            )
+            if host_lock_fd is None:
+                return _blocked_pairing(
+                    report,
+                    code="STORAGE_UNAVAILABLE",
+                    reason="host_pairing_lock_busy",
+                    busy=True,
+                )
+            if (
+                history_store._claim_guards
+                or _has_local_guard(history_store._path)
+            ):
+                return _blocked_pairing(
+                    report,
+                    code="STORAGE_UNAVAILABLE",
+                    reason="active_claim_guard",
+                    busy=True,
+                )
+            if cold_guard_fd is None:
+                cold_guard_fd = history_store._acquire_guard_lock(
+                    exclusive=True, blocking=False
+                )
+                if cold_guard_fd is None:
+                    return _blocked_pairing(
+                        report,
+                        code="STORAGE_UNAVAILABLE",
+                        reason="active_claim_guard",
+                        busy=True,
+                    )
+            if (
+                history_store._claim_guards
+                or _has_local_guard(history_store._path)
+            ):
+                return _blocked_pairing(
+                    report,
+                    code="STORAGE_UNAVAILABLE",
+                    reason="active_claim_guard",
+                    busy=True,
+                )
+            (
+                locked_sanitized,
+                l_host,
+                l_history,
+                l_host_snap,
+                l_history_snap,
+            ) = _inspect_internal(host_store, history_store)
+            report["domain_binding"] = locked_sanitized
+            report["legacy_rows_present"] = bool(
+                l_host_snap.get("has_rows")
+                or l_history_snap.get("has_rows")
+            )
+            if locked_sanitized.get("active"):
+                # Concurrent initializer already activated this exact pair.
+                report.update(
+                    status="ok",
+                    action="already_bound",
+                    applied=False,
+                )
+                return report
+            locked_plan, locked_code, locked_reason = _plan_pairing(
+                locked_sanitized,
+                l_host,
+                l_history,
+                l_host_snap or {},
+                l_history_snap or {},
+                allow_legacy=allow_legacy,
+            )
+            if auto_only:
+                if locked_plan != "create":
+                    return _blocked_pairing(
+                        report,
+                        code="STORE_UNTRUSTED",
+                        reason="auto_init_requires_new_unbound_pair",
+                    )
+                if not (
+                    _host_snapshot_matches_expected(
+                        l_host_snap, precheck_host
+                    )
+                    and _host_snapshot_matches_expected(
+                        l_history_snap, precheck_history
+                    )
+                ):
+                    return _blocked_pairing(
+                        report,
+                        code="STORE_UNTRUSTED",
+                        reason="auto_init_identity_changed",
+                    )
+            if locked_plan is None:
+                return _blocked_pairing(
+                    report,
+                    code=locked_code,
+                    reason=locked_reason,
+                    busy=bool(
+                        locked_sanitized.get("status") == "busy"
+                    ),
+                )
+            if locked_plan in ("create", "resume_prepare_history") and not (
+                _metadata_table_fits_without_writes(
+                    host_store, l_host_snap or {}, _HOST_ROLE
+                )
+                and _metadata_table_fits_without_writes(
+                    history_store,
+                    l_history_snap or {},
+                    _HISTORY_ROLE,
+                )
+            ):
+                return _blocked_pairing(
+                    report,
+                    code="STORAGE_CAPACITY",
+                    reason="metadata_capacity_exceeded",
+                )
+            require_empty = bool(auto_only)
+            action = "created" if locked_plan == "create" else "resumed"
+            try:
+                if locked_plan == "create":
+                    host_identity = (
+                        l_host_snap or {}
+                    ).get("file_identity")
+                    history_identity = (
+                        l_history_snap or {}
+                    ).get("file_identity")
+                    # Phase 0: establish/verify unbound store identities.
+                    host_unbound = _write_host_identity_tx(
+                        host_store,
+                        l_host_snap,
+                        create_schema_if_empty=True,
+                        require_empty=require_empty,
+                    )
+                    committed_phases += 1
+                    history_unbound = _write_history_identity_tx(
+                        history_store,
+                        l_history_snap,
+                        require_empty=require_empty,
+                    )
+                    committed_phases += 1
+                    host_identity = _path_identity(host_path)
+                    history_identity = _path_identity(history_path)
+                    if (
+                        host_identity is None
+                        or history_identity is None
+                    ):
+                        raise StoreUnavailableError()
+                    domain_id = secrets.token_bytes(32)
+                    host_peer = peer_instance_digest(
+                        _HISTORY_ROLE, history_unbound.instance_id
+                    )
+                    history_peer = peer_instance_digest(
+                        _HOST_ROLE, host_unbound.instance_id
+                    )
+                    # Phase 1: host commits the target history identity.
+                    host_prepared = _write_host_prepared(
+                        host_store,
+                        host_unbound,
+                        expected_identity=host_identity,
+                        domain_id=domain_id,
+                        peer_digest=host_peer,
+                        require_empty=require_empty,
+                    )
+                    committed_phases += 1
+                    # Phase 2: history commits the target host identity.
+                    history_prepared = (
+                        _write_history_prepared(
+                            history_store,
+                            history_unbound,
+                            expected_identity=history_identity,
+                            domain_id=domain_id,
+                            peer_digest=history_peer,
+                            require_empty=require_empty,
+                        )
+                    )
+                    committed_phases += 1
+                    # Phase 3: activate host, then history.
+                    _write_host_active(
+                        host_store,
+                        host_prepared,
+                        expected_identity=host_identity,
+                        peer_digest=host_peer,
+                        require_empty=require_empty,
+                    )
+                    committed_phases += 1
+                    _write_history_active(
+                        history_store,
+                        history_prepared,
+                        expected_identity=history_identity,
+                        peer_digest=history_peer,
+                        require_empty=require_empty,
+                    )
+                    committed_phases += 1
+                elif locked_plan == "resume_prepare_history":
+                    assert l_host is not None and l_history is not None
+                    if not l_host.domain_id or not l_host.peer_instance_digest:
+                        raise StoreUntrustedError()
+                    history_identity = (
+                        l_history_snap or {}
+                    ).get("file_identity")
+                    host_identity = (
+                        l_host_snap or {}
+                    ).get("file_identity")
+                    history_prepared = (
+                        _write_history_prepared(
+                            history_store,
+                            l_history,
+                            expected_identity=history_identity,
+                            domain_id=l_host.domain_id,
+                            peer_digest=peer_instance_digest(
+                                _HOST_ROLE, l_host.instance_id
+                            ),
+                            require_empty=require_empty,
+                        )
+                    )
+                    committed_phases += 1
+                    _write_host_active(
+                        host_store,
+                        l_host,
+                        expected_identity=host_identity,
+                        peer_digest=l_host.peer_instance_digest,
+                    )
+                    committed_phases += 1
+                    _write_history_active(
+                        history_store,
+                        history_prepared,
+                        expected_identity=history_identity,
+                        peer_digest=peer_instance_digest(
+                            _HOST_ROLE, l_host.instance_id
+                        ),
+                    )
+                    committed_phases += 1
+                elif locked_plan == "resume_activate_both":
+                    assert l_host is not None and l_history is not None
+                    if (
+                        l_host.peer_instance_digest is None
+                        or l_history.peer_instance_digest is None
+                    ):
+                        raise StoreUntrustedError()
+                    host_identity = (
+                        l_host_snap or {}
+                    ).get("file_identity")
+                    history_identity = (
+                        l_history_snap or {}
+                    ).get("file_identity")
+                    _write_host_active(
+                        host_store,
+                        l_host,
+                        expected_identity=host_identity,
+                        peer_digest=l_host.peer_instance_digest,
+                    )
+                    committed_phases += 1
+                    _write_history_active(
+                        history_store,
+                        l_history,
+                        expected_identity=history_identity,
+                        peer_digest=l_history.peer_instance_digest,
+                    )
+                    committed_phases += 1
+                elif locked_plan == "resume_activate_history":
+                    assert l_host is not None and l_history is not None
+                    if (
+                        l_host.peer_instance_digest is None
+                        or l_history.peer_instance_digest is None
+                    ):
+                        raise StoreUntrustedError()
+                    history_identity = (
+                        l_history_snap or {}
+                    ).get("file_identity")
+                    _write_history_active(
+                        history_store,
+                        l_history,
+                        expected_identity=history_identity,
+                        peer_digest=l_history.peer_instance_digest,
+                    )
+                    committed_phases += 1
+                else:
+                    return _blocked_pairing(
+                        report,
+                        code="STORE_UNTRUSTED",
+                        reason="unexpected_binding_state",
+                    )
+                final = inspect_runtime_domain(
+                    host_store, history_store
+                )
+                report["domain_binding"] = final
+                if not final.get("active"):
+                    report["applied"] = bool(committed_phases > 0)
+                    return _blocked_pairing(
+                        report,
+                        code="STORE_UNTRUSTED",
+                        reason="final_verification_failed",
+                    )
+                report.update(
+                    status="ok",
+                    action=action,
+                    applied=bool(committed_phases > 0),
+                )
+                return report
+            except StoreCapacityError:
+                _refresh_applied(
+                    report, host_store, history_store, committed_phases
+                )
+                return _blocked_pairing(
+                    report,
+                    code="STORAGE_CAPACITY",
+                    reason="metadata_capacity_exceeded",
+                )
+            except StoreUntrustedError:
+                _refresh_applied(
+                    report, host_store, history_store, committed_phases
+                )
+                return _blocked_pairing(
+                    report,
+                    code="STORE_UNTRUSTED",
+                    reason="binding_untrusted",
+                )
+            except StoreUnavailableError:
+                _refresh_applied(
+                    report, host_store, history_store, committed_phases
+                )
+                return _blocked_pairing(
+                    report,
+                    code="STORAGE_UNAVAILABLE",
+                    reason="store_unavailable",
+                )
+            except (sqlite3.Error, OSError) as exc:
+                _refresh_applied(
+                    report, host_store, history_store, committed_phases
+                )
+                return _blocked_pairing(
+                    report,
+                    code="STORAGE_UNAVAILABLE",
+                    reason="write_failed",
+                    busy=_is_busy(exc),
+                )
+            except StoreError as exc:
+                _refresh_applied(
+                    report, host_store, history_store, committed_phases
+                )
+                return _blocked_pairing(
+                    report,
+                    code=exc.code
+                    if exc.code
+                    in (
+                        "STORE_UNTRUSTED",
+                        "STORAGE_UNAVAILABLE",
+                        "STORAGE_CAPACITY",
+                    )
+                    else "STORAGE_UNAVAILABLE",
+                    reason="store_error",
+                    busy=bool(exc.code == "STORAGE_UNAVAILABLE"),
+                )
+        except Exception:
+            _refresh_applied(
+                report, host_store, history_store, committed_phases
+            )
+            return _blocked_pairing(
+                report,
+                code="STORAGE_UNAVAILABLE",
+                reason="pairing_exception",
+            )
+        finally:
+            if cold_guard_fd is not None:
+                history_store._release_guard_fd(cold_guard_fd)
+            _release_lock_fd(host_lock_fd)
+
+
+def pair_runtime_domains(
+    host_store: Any,
+    history_store: Any,
+    *,
+    allow_legacy: bool = False,
+) -> dict[str, Any]:
+    """Explicitly create, resume or verify a trusted persistent domain pair."""
+
+    return _pair_runtime_domains_impl(
+        host_store,
+        history_store,
+        allow_legacy=allow_legacy,
+        auto_only=False,
+    )
+
+
+def validate_runtime_domain(
+    host_store: Any,
+    history_store: Any,
+    *,
+    expected_host: DomainBindingRecord | None = None,
+    expected_history: DomainBindingRecord | None = None,
+    auto_new: bool = False,
+) -> tuple[
+    str | None,
+    tuple[DomainBindingRecord, DomainBindingRecord] | None,
+]:
+    """Validate a dual-store pair for runtime use.
+
+    Pinned expectations never auto-initialize.  A metadata table containing
+    zero rows is invalid; it is never treated as unbound.  Old v1 dual stores
+    are accepted without binding only when both sides truly have no binding
+    metadata at all.  If either side carries binding evidence, both sides are
+    always validated even for a legacy v1 cold store.
+    """
+
+    try:
+        (
+            sanitized,
+            host_record,
+            history_record,
+            host_snapshot,
+            history_snapshot,
+        ) = _inspect_internal(host_store, history_store)
+    except Exception:
+        return "STORAGE_UNAVAILABLE", None
+    pinned = expected_host is not None or expected_history is not None
+    if sanitized.get("active"):
+        if pinned:
+            if not (
+                _record_matches(host_record, expected_host)
+                and _record_matches(
+                    history_record, expected_history
+                )
+            ):
+                return "STORE_UNTRUSTED", None
+        assert host_record is not None and history_record is not None
+        return None, (host_record, history_record)
+    if pinned:
+        if sanitized.get("error_code") == "STORAGE_UNAVAILABLE":
+            return "STORAGE_UNAVAILABLE", None
+        return "STORE_UNTRUSTED", None
+    status = sanitized.get("status")
+    if status in ("unavailable", "busy"):
+        return "STORAGE_UNAVAILABLE", None
+    if status == "invalid":
+        return "STORE_UNTRUSTED", None
+    # Legacy v1 dual compatibility only when neither store has metadata.
+    host_has_meta = bool(
+        host_snapshot.get("has_metadata_table")
+    ) or host_record is not None
+    history_has_meta = bool(
+        history_snapshot.get("has_metadata_table")
+    ) or history_record is not None
+    if (
+        status == "unbound"
+        and not host_has_meta
+        and not history_has_meta
+        and history_snapshot.get("schema") == "v1"
+    ):
+        return None, None
+    if status == "unbound":
+        if not auto_new:
+            return "STORE_UNTRUSTED", None
+        if (
+            history_snapshot.get("schema") != "v2"
+            or history_has_meta
+            and not (
+                history_record is not None
+                and history_record.state == DOMAIN_STATE_UNBOUND
+            )
+        ):
+            return "STORE_UNTRUSTED", None
+        if (
+            host_snapshot.get("schema")
+            not in ("missing", "empty", "valid")
+            or not host_snapshot.get("exists", False)
+            and host_record is not None
+        ):
+            return "STORE_UNTRUSTED", None
+        if (
+            not sanitized.get("host_empty")
+            or not sanitized.get("history_empty")
+        ):
+            return "STORE_UNTRUSTED", None
+        if (
+            host_has_meta
+            and not (
+                host_record is not None
+                and host_record.state == DOMAIN_STATE_UNBOUND
+            )
+        ):
+            return "STORE_UNTRUSTED", None
+        report = _pair_runtime_domains_impl(
+            host_store,
+            history_store,
+            allow_legacy=False,
+            auto_only=True,
+        )
+        if report.get("status") == "ok":
+            final, f_host, f_history, _, _ = _inspect_internal(
+                host_store, history_store
+            )
+            if (
+                final.get("active")
+                and f_host is not None
+                and f_history is not None
+            ):
+                return None, (f_host, f_history)
+        if report.get("error_code") == "STORAGE_CAPACITY":
+            return "STORAGE_CAPACITY", None
+        if report.get("error_code") == "STORAGE_UNAVAILABLE":
+            return "STORAGE_UNAVAILABLE", None
+        return "STORE_UNTRUSTED", None
+    if status in ("mismatch", "partial", "prepared"):
+        return "STORE_UNTRUSTED", None
+    if sanitized.get("error_code") == "STORAGE_UNAVAILABLE":
+        return "STORAGE_UNAVAILABLE", None
+    return "STORE_UNTRUSTED", None
+
+
+def ensure_runtime_domain(
+    host_store: Any,
+    history_store: Any,
+    *,
+    auto_new: bool = True,
+) -> str | None:
+    code, _ = validate_runtime_domain(
+        host_store, history_store, auto_new=auto_new
+    )
+    return code

@@ -86,6 +86,14 @@ from .models import (
     valid_identifier,
     valid_request_id,
 )
+from .domain_binding import (
+    DOMAIN_BINDING_TABLE,
+    DOMAIN_ROLE_HISTORY,
+    DomainBindingRecord,
+    _read_metadata_row,
+    _record_matches,
+    validate_domain_metadata_table,
+)
 from .store import (
     StoreCapacityError,
     StoreError,
@@ -1153,11 +1161,48 @@ class SqliteHistoryStore:
             cache[status] = updated
 
     def _connect(
-        self, *, read_only: bool = False
+        self,
+        *,
+        read_only: bool = False,
+        existing_only: bool = False,
     ) -> sqlite3.Connection:
         mode = bool(read_only)
         if not mode and self._read_only_handle:
             raise StoreUnavailableError()
+        if existing_only:
+            if mode:
+                raise StoreUnavailableError()
+            try:
+                raw_info = os.stat(self._path)
+            except OSError:
+                raise StoreUnavailableError() from None
+            if not _stat.S_ISREG(raw_info.st_mode):
+                raise StoreUnavailableError()
+            if raw_info.st_size == 0:
+                raise StoreUntrustedError()
+            fresh: sqlite3.Connection | None = None
+            try:
+                fresh = sqlite3.connect(
+                    Path(self._path).as_uri() + "?mode=rw",
+                    uri=True,
+                    timeout=self._busy_timeout_s,
+                    isolation_level=None,
+                    check_same_thread=False,
+                )
+                fresh.execute(
+                    f"PRAGMA busy_timeout = {self._busy_timeout_ms}"
+                )
+                fresh.execute("PRAGMA temp_store = MEMORY")
+                fresh.execute("PRAGMA synchronous = FULL")
+                self._apply_hard_page_limit(fresh)
+                return fresh
+            except (sqlite3.Error, OSError, ValueError):
+                if fresh is not None:
+                    try:
+                        fresh.close()
+                    except sqlite3.Error:
+                        pass
+                raise
         info: os.stat_result | None = None
         if self._initialized:
             info = self._require_file()
@@ -1267,6 +1312,7 @@ class SqliteHistoryStore:
             "SELECT type, name, sql FROM sqlite_master"
         ).fetchall()
         table_sql: str | None = None
+        metadata_seen = False
         for object_type, name, sql in objects:
             if (
                 object_type == "table"
@@ -1275,6 +1321,14 @@ class SqliteHistoryStore:
                 if table_sql is not None:
                     raise StoreUntrustedError()
                 table_sql = sql
+                continue
+            if (
+                object_type == "table"
+                and name == DOMAIN_BINDING_TABLE
+            ):
+                if metadata_seen:
+                    raise StoreUntrustedError()
+                metadata_seen = True
                 continue
             raise StoreUntrustedError()
         if version == 0:
@@ -1287,10 +1341,18 @@ class SqliteHistoryStore:
         if version == _HISTORY_SCHEMA_VERSION:
             if normalized != _normalize_sql(_HISTORY_TABLE_DDL):
                 raise StoreUntrustedError()
+            if metadata_seen:
+                validate_domain_metadata_table(
+                    conn, DOMAIN_ROLE_HISTORY
+                )
             return "v1"
         if version == _RELIABLE_SCHEMA_VERSION:
             if normalized != _normalize_sql(_HISTORY_TABLE_DDL_V2):
                 raise StoreUntrustedError()
+            if metadata_seen:
+                validate_domain_metadata_table(
+                    conn, DOMAIN_ROLE_HISTORY
+                )
             return "v2"
         raise StoreUntrustedError()
 
@@ -2165,6 +2227,26 @@ class SqliteHistoryStore:
         )
         return cursor.rowcount == 1
 
+    @staticmethod
+    def _validate_expected_history_domain_locked(
+        conn: sqlite3.Connection,
+        expected_domain: DomainBindingRecord,
+    ) -> None:
+        if not isinstance(expected_domain, DomainBindingRecord):
+            raise StoreUntrustedError()
+        if (
+            expected_domain.role != DOMAIN_ROLE_HISTORY
+            or expected_domain.state != "active"
+        ):
+            raise StoreUntrustedError()
+        current = _read_metadata_row(conn, DOMAIN_ROLE_HISTORY)
+        if (
+            current is None
+            or current.state != "active"
+            or not _record_matches(current, expected_domain)
+        ):
+            raise StoreUntrustedError()
+
     def claim_reliable(
         self,
         *,
@@ -2176,6 +2258,7 @@ class SqliteHistoryStore:
         grant_binding: bytes | None,
         required_permissions: frozenset[str] | None,
         source: str,
+        expected_domain: DomainBindingRecord | None = None,
     ) -> ReliableClaimResult:
         """Atomically claim an identity and reserve a full-size terminal slot.
 
@@ -2233,7 +2316,9 @@ class SqliteHistoryStore:
                 assert guard_fd is not None
                 _register_local_guard(self._path)
                 guard_registered = True
-                conn = self._connect()
+                conn = self._connect(
+                    existing_only=expected_domain is not None
+                )
                 conn.execute("BEGIN IMMEDIATE")
                 try:
                     schema = self._ensure_schema(
@@ -2241,6 +2326,10 @@ class SqliteHistoryStore:
                     )
                     if schema != "v2":
                         raise StoreUntrustedError()
+                    if expected_domain is not None:
+                        self._validate_expected_history_domain_locked(
+                            conn, expected_domain
+                        )
                     row = conn.execute(
                         "SELECT "
                         + ", ".join(_HISTORY_COLUMNS_V2)
@@ -2397,6 +2486,7 @@ class SqliteHistoryStore:
         cancel_requested: bool = False,
         completed_seq: int | None = None,
         receipt_message: str = _RECLAIMED_SUMMARY_MESSAGE,
+        expected_domain: DomainBindingRecord | None = None,
     ) -> str:
         """Atomically convert a matching claimed row to terminal summary.
 
@@ -2430,7 +2520,9 @@ class SqliteHistoryStore:
             self._require_file()
             conn: sqlite3.Connection | None = None
             try:
-                conn = self._connect()
+                conn = self._connect(
+                    existing_only=expected_domain is not None
+                )
                 conn.execute("BEGIN IMMEDIATE")
                 try:
                     schema = self._ensure_schema(
@@ -2438,6 +2530,10 @@ class SqliteHistoryStore:
                     )
                     if schema != "v2":
                         raise StoreUntrustedError()
+                    if expected_domain is not None:
+                        self._validate_expected_history_domain_locked(
+                            conn, expected_domain
+                        )
                     row = conn.execute(
                         "SELECT "
                         + ", ".join(_HISTORY_COLUMNS_V2)
@@ -3204,6 +3300,9 @@ class SqliteHistoryStore:
                         ).lower()
                     except sqlite3.Error:
                         journal_mode = None
+                    domain_record = validate_domain_metadata_table(
+                        conn, DOMAIN_ROLE_HISTORY
+                    )
                     probe_needed = False
                     if (
                         can_accept
@@ -3318,6 +3417,20 @@ class SqliteHistoryStore:
                     "existing": self._existing,
                     "conflicts": self._conflicts,
                     "maintenance_runs": self._maintenance_runs,
+                    "domain_binding": {
+                        "bound": domain_record is not None,
+                        "role": DOMAIN_ROLE_HISTORY,
+                        "state": (
+                            domain_record.state
+                            if domain_record is not None
+                            else "unbound"
+                        ),
+                        "binding_version": (
+                            domain_record.binding_version
+                            if domain_record is not None
+                            else None
+                        ),
+                    },
                 }
             except StoreError as exc:
                 self._invalidate_stats_cache_locked()

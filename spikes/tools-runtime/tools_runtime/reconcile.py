@@ -9,14 +9,13 @@ and performs read-only inspection.
 
 Trust boundary
 --------------
-The caller (host maintenance code) must pair the two SQLite files that were
-created for the same runtime/manager/identity domain.  There is no
-cryptographic domain identifier in these stores; pairing a host store with an
-unrelated cold store that happens to contain the same request_id, tool_id,
-fingerprint and ownership would let a matching claimed row inherit the
-host's terminal outcome.  Keep both files in one trusted host domain, never
-expose this module through Core/IPC, and do not use it to reconstruct
-deleted or externally supplied evidence.
+Both stores must carry an active, mutually committed persistent domain
+binding; preview and apply revalidate that binding and the exact locked row
+identity before and during repair.  Keep both files in one trusted host
+domain, never expose this module through Core/IPC, and do not use it to
+reconstruct deleted or externally supplied evidence.  Local checks do not
+defend against an adversarial process modifying the files concurrently with
+unrestricted filesystem access.
 """
 
 from __future__ import annotations
@@ -26,6 +25,18 @@ import sqlite3
 from typing import Any, Iterable
 
 from .capacity import is_busy_error
+from .domain_binding import (
+    DOMAIN_ROLE_HISTORY,
+    DOMAIN_ROLE_HOST,
+    DomainBindingRecord,
+    _pair_records_active,
+    _raw_inspect_domain,
+    inspect_runtime_domain,
+    _read_host_record_on_conn,
+    _read_history_record_for_lock,
+    _read_history_record_on_conn,
+    _record_matches,
+)
 from .history_store import (
     SqliteHistoryStore,
     _HISTORY_COLUMNS_V2,
@@ -48,6 +59,10 @@ _MAX_LIMIT = 1024
 _MAX_INT64 = (1 << 63) - 1
 _CURSOR_PREFIX = "rc1"
 _HOST_LOCKED_AUTHORITY = object()
+
+
+class _DomainChangedDuringRepair(Exception):
+    pass
 
 
 def _validate_offset(value: Any, name: str = "offset") -> int:
@@ -191,7 +206,8 @@ def _empty_report(*, apply: bool, limit: int) -> dict[str, Any]:
         "read_only": not apply,
         "applied": False,
         "authority": "host_sqlite_terminal",
-        "pairing": "host_supplied_same_domain_required",
+        "pairing": "persistent_domain_binding_v1",
+        "domain_binding": None,
         "scan": {
             "limit": limit,
             "offset": None,
@@ -481,6 +497,8 @@ def _apply_host_terminal_claim_locked(
     expected_ownership: str,
     expected_outcome_code: str,
     expected_raw_snapshot: tuple[Any, ...],
+    expected_domain_host: DomainBindingRecord,
+    expected_domain_history: DomainBindingRecord,
 ) -> str:
     """Internal repair primitive; the only caller is
     ``reconcile_dual_stores`` while the authoritative host row is re-read
@@ -516,6 +534,18 @@ def _apply_host_terminal_claim_locked(
         raise ValueError("invalid ownership")
     if expected_outcome_code not in TERMINAL_OUTCOME_STATUS:
         raise ValueError("unsupported terminal outcome code")
+    if (
+        not isinstance(expected_domain_host, DomainBindingRecord)
+        or not isinstance(expected_domain_history, DomainBindingRecord)
+        or expected_domain_host.role != DOMAIN_ROLE_HOST
+        or expected_domain_history.role != DOMAIN_ROLE_HISTORY
+        or expected_domain_host.state != "active"
+        or expected_domain_history.state != "active"
+        or not _pair_records_active(
+            expected_domain_host, expected_domain_history
+        )
+    ):
+        raise StoreUntrustedError()
     cancel_requested = expected_outcome_code in (
         "CANCELLED",
         "PLUGIN_STOPPED",
@@ -551,7 +581,23 @@ def _apply_host_terminal_claim_locked(
                     conn.execute("ROLLBACK")
                     return "missing"
                 if schema != "v2":
-                    raise StoreUntrustedError()
+                    conn.execute("ROLLBACK")
+                    return "legacy_history_schema"
+                locked_history_domain = (
+                    _read_history_record_on_conn(conn)
+                )
+                if (
+                    not _record_matches(
+                        locked_history_domain,
+                        expected_domain_history,
+                    )
+                    or not _pair_records_active(
+                        expected_domain_host,
+                        locked_history_domain,
+                    )
+                ):
+                    conn.execute("ROLLBACK")
+                    return "domain_changed"
                 row = conn.execute(
                     "SELECT "
                     + ", ".join(_HISTORY_COLUMNS_V2)
@@ -741,6 +787,31 @@ def reconcile_dual_stores(
         after=after,
     )
     report = _empty_report(apply=apply, limit=limit)
+    binding_snapshot, initial_host_domain, initial_history_domain = (
+        _raw_inspect_domain(host_store, history_store)
+    )
+    report["domain_binding"] = binding_snapshot
+    if not binding_snapshot.get("active"):
+        code = binding_snapshot.get("error_code")
+        if code not in ("STORE_UNTRUSTED", "STORAGE_UNAVAILABLE"):
+            code = "STORE_UNTRUSTED"
+        report["status"] = (
+            "busy" if binding_snapshot.get("status") == "busy" else "blocked"
+        )
+        report["error_code"] = code
+        report["busy"] = bool(binding_snapshot.get("status") == "busy")
+        report["errors"].append(
+            {
+                "code": code,
+                "reason": "domain_binding_required",
+                **(
+                    {"busy": True}
+                    if binding_snapshot.get("status") == "busy"
+                    else {}
+                ),
+            }
+        )
+        return report
     scan_mode: str
     cursor_host = 0
     cursor_history = 0
@@ -923,6 +994,37 @@ def reconcile_dual_stores(
                             schema=host_schema,
                         )
                     )
+                    locked_host_domain = (
+                        _read_host_record_on_conn(host_conn)
+                    )
+                    locked_history_domain = (
+                        _read_history_record_for_lock(history_store)
+                    )
+                    if (
+                        not _pair_records_active(
+                            locked_host_domain,
+                            locked_history_domain,
+                        )
+                        or not _record_matches(
+                            locked_host_domain,
+                            initial_host_domain,
+                        )
+                        or not _record_matches(
+                            locked_history_domain,
+                            initial_history_domain,
+                        )
+                    ):
+                        revalidated_category = "domain_binding_mismatch"
+                        revalidated_reason = (
+                            "domain_binding_changed_during_repair"
+                        )
+                        revalidated_raw = None
+                        revalidated_schema, _ = (
+                            history_store._reconcile_inspect_row(
+                                request_id
+                            )
+                        )
+                        raise _DomainChangedDuringRepair()
                 revalidated_schema, revalidated_raw = (
                     history_store._reconcile_inspect_row(request_id)
                 )
@@ -971,6 +1073,8 @@ def reconcile_dual_stores(
                             expected_raw_snapshot=_raw_snapshot(
                                 revalidated_raw
                             ),
+                            expected_domain_host=initial_host_domain,
+                            expected_domain_history=initial_history_domain,
                         )
                     )
                     if (
@@ -995,6 +1099,30 @@ def reconcile_dual_stores(
                             != revalidated_host.outcome_code
                         ):
                             raise StoreUntrustedError()
+            except _DomainChangedDuringRepair:
+                if host_conn is not None:
+                    try:
+                        host_conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                _record_entry(
+                    report,
+                    request_id,
+                    visible_ownership,
+                    visible_id,
+                    category="domain_binding_mismatch",
+                    action="skipped",
+                    reason="domain_binding_changed_during_repair",
+                )
+                report["status"] = "blocked"
+                report["error_code"] = "STORE_UNTRUSTED"
+                report["errors"].append(
+                    {
+                        "code": "STORE_UNTRUSTED",
+                        "reason": "domain_binding_changed_during_repair",
+                    }
+                )
+                break
             except StoreError:
                 if host_conn is not None:
                     try:
@@ -1099,6 +1227,19 @@ def reconcile_dual_stores(
                 elif repair_result == "missing":
                     final_category = "changed_during_repair"
                     reason = "changed_during_repair"
+                elif repair_result == "domain_changed":
+                    final_category = "domain_binding_mismatch"
+                    reason = "domain_binding_changed_during_repair"
+                    report["status"] = "blocked"
+                    report["error_code"] = "STORE_UNTRUSTED"
+                    report["errors"].append(
+                        {
+                            "code": "STORE_UNTRUSTED",
+                            "reason": (
+                                "domain_binding_changed_during_repair"
+                            ),
+                        }
+                    )
                 elif repair_result == "legacy_history_schema":
                     final_category = "legacy_history_schema"
                     reason = "legacy_history_schema"
@@ -1114,6 +1255,8 @@ def reconcile_dual_stores(
                     action="skipped",
                     reason=reason,
                 )
+                if repair_result == "domain_changed":
+                    break
         report["applied"] = bool(report["counts"]["repaired"] > 0)
         return report
     except StoreError as exc:

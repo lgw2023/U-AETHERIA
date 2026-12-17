@@ -53,6 +53,7 @@ from tools_runtime import (  # noqa: E402
     ToolRuntime,
     ToolSpec,
     derive_core_request_id,
+    pair_runtime_domains,
 )
 
 PERMISSION = "soak.run"
@@ -3596,8 +3597,9 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "setup.sqlite_baseline_ok",
             f"receipt={baseline_receipt.to_dict()}",
         )
+        sqlite_host_store = make_sqlite_store()
         runtime_sql = make_runtime(
-            make_sqlite_store(),
+            sqlite_host_store,
             (
                 ToolSpec(
                     "soak.sqlite",
@@ -3609,6 +3611,23 @@ def run_acceptance(args: argparse.Namespace) -> int:
             ),
             "soak-sql",
         )
+        if runtime_governance and cold_history_store is not None:
+            db_bind = pair_runtime_domains(
+                sqlite_host_store,
+                cold_history_store,
+                allow_legacy=True,
+            )
+            check(
+                db_bind.get("status") == "ok",
+                "setup.domain_binding_ok",
+                {
+                    "status": db_bind.get("status"),
+                    "action": db_bind.get("action"),
+                    "binding": (
+                        db_bind.get("domain_binding") or {}
+                    ).get("status"),
+                },
+            )
         manager_sql = AsyncTaskManager(
             runtime_sql,
             max_concurrency=1,

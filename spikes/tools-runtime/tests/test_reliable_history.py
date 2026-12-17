@@ -1437,6 +1437,9 @@ class ReliableRuntimeManagerTests(_ReliableBase):
             max_pages=64,
             reliable_history=True,
         )
+        from tools_runtime import pair_runtime_domains as _pair_domains
+        _small_bind = _pair_domains(small_store, small_history)
+        assert _small_bind["status"] == "ok", _small_bind
         small_runtime = self._runtime(
             handler,
             history_store=small_history,
