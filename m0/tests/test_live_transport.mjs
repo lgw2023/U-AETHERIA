@@ -993,3 +993,45 @@ test('local counters alone diagnose overflow before writing the offending chunk'
     .pipeThrough(publicEvents(w))).text())
   assert.equal(w.overflow, undefined)
 })
+
+test('non-handoff live fetch records the bytes it forwards and enforces 1 MiB', async t => {
+  const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createHash } = await import('node:crypto')
+  const dir = mkdtempSync(join(tmpdir(), 'live-fetch-'))
+  const original = { env: process.env, fetch: globalThis.fetch }
+  t.after(() => {
+    process.env = original.env
+    globalThis.fetch = original.fetch
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const endpoint = 'https://fixture.invalid'
+  const config = JSON.stringify({ version: 1, enabled: true, approved_scope: 'grant', endpoint,
+    provider: 'deepseek-official', model: 'fixture', credential_ref: 'TEST_KEY', max_output_tokens: 128,
+    data_categories: [] })
+  const file = join(dir, 'route.json')
+  writeFileSync(file, config)
+  const body = JSON.stringify({ model: 'fixture', max_tokens: 128, stream: true,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] })
+  for (const extra of [0, 1]) {
+    const prefix = join(dir, String(extra))
+    process.env = { AETHERIA_LIVE_CONFIG: file, AETHERIA_LIVE_WITNESS: prefix,
+      AETHERIA_LIVE_REVISION: createHash('sha256').update(config).digest('hex'),
+      DEEPSEEK_BASE_URL: endpoint, AETHERIA_LIVE_GRANT: 'grant', AETHERIA_LIVE_MODEL: 'fixture',
+      AETHERIA_LIVE_REF: 'TEST_KEY', TEST_KEY: 'fixture', AETHERIA_LIVE_TOKENS: '128' }
+    const bytes = Buffer.alloc(1024 * 1024, 97)
+    globalThis.fetch = async () => new Response(new ReadableStream({ start(c) {
+      c.enqueue(bytes)
+      if (extra) c.enqueue(Uint8Array.of(98))
+      c.close()
+    } }), { headers: { 'request-id': 'test-id' } })
+    const { admit } = await import('../../aetheria_m0/live_transport.mjs?legacy=' + extra)
+    admit('hello', '\nAETHERIA_HISTORY_V1 ' + JSON.stringify(doc), () => true)
+    const res = await fetch(endpoint + '/v1/messages', { method: 'POST', body, headers: { 'x-api-key': 'fixture' } })
+    if (extra) await assert.rejects(res.arrayBuffer(), { message: 'response_size_limit' })
+    else assert.deepEqual(Buffer.from(await res.arrayBuffer()), bytes)
+    assert.deepEqual(readFileSync(prefix + '.sse'), bytes)
+    assert.deepEqual(JSON.parse(readFileSync(prefix + '.response.json')), { status: 200, request_id: 'test-id' })
+  }
+})

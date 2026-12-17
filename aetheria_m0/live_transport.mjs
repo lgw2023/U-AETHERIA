@@ -923,6 +923,6 @@ if (env.AETHERIA_LIVE_CONFIG) {
       appendFileSync(prefix + '.sse', chunk, { mode: 0o600 })
       controller.enqueue(chunk)
     } })
-    return new Response(response.body.pipeThrough(witnessEvents(witness, response.ok)), { status: response.status, headers: response.headers })
+    return new Response(response.body.pipeThrough(record), { status: response.status, headers: response.headers })
   }
 }
