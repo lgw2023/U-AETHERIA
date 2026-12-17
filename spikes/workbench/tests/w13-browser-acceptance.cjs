@@ -365,6 +365,9 @@ async function main() {
     await waitFor(async () => (await page.locator('#w12ConnectionPill').getAttribute('data-state')) === 'connected', 8000);
     await waitFor(async () => /macos-libproc|darwin/.test(await textOf(page.locator('#w13SummaryMeta'))), 8000);
     await openW13();
+    assert.equal(await page.locator('#w13ScopeMeta').count(), 0, '重复的 W13 范围说明节点应移除');
+    assert.equal(await page.locator('.w13-scope-note').count(), 1, 'W13 仅保留一处可见范围说明');
+    assert.match(await textOf(page.locator('.w13-scope-note')), /仅任务自有子进程树|白名单任务自有子进程树/);
     assert.match(await textOf(page.locator('#w13SourceInfo')), /macos-libproc/);
     assert.match(await textOf(page.locator('#w13SourceInfo')), /darwin/);
     assert.match(await textOf(page.locator('#w13SourceInfo')), /libproc\.proc_pid_rusage_v4/);
@@ -434,6 +437,19 @@ async function main() {
     assert.match(concText, /重叠任务/);
     assert.match(concText, /合计峰值上界/);
     assert.match(concText, /不作资源竞争推断|不能仅凭重叠断言|非同一时刻测量/);
+    const concStateForWording = await w13State();
+    const livePair = concStateForWording.concurrency.pairs.find((p) => p.taskIds.includes(hTaskId) && p.taskIds.includes(selectedRTaskId));
+    assert.ok(livePair, '真实状态应包含 H/R 任务对');
+    const pairItemLocator = page.locator('#w13Concurrency li[data-w13-pair-suspected]').filter({ hasText: hTaskId }).first();
+    assert.equal(await pairItemLocator.count(), 1);
+    assert.equal(await pairItemLocator.getAttribute('data-w13-pair-suspected'), livePair.suspected ? 'true' : 'false');
+    const pairItemText = await textOf(pairItemLocator);
+    if (livePair.suspected) {
+      assert.match(pairItemText, /疑似资源竞争提示/);
+    } else {
+      assert.match(pairItemText, /仅重叠未判竞争/, '重叠但 suspected=false 必须明确仅重叠未判竞争');
+      assert.equal(pairItemText.includes('仅提示资源竞争可能'), false);
+    }
     if (page2 && !page2.isClosed()) { await page2.close(); page2 = null; }
     // 额外提交一个 R 任务用于同动作/线别可比基线
     await page.locator('button[data-w12-action="run-line"][data-w12-line="R"]').click();
@@ -447,12 +463,83 @@ async function main() {
     await waitFor(async () => (await page.locator('#w13SampleTableWrap tbody tr[data-w13-sample-seq]').count()) >= 2, 8000, 80);
     selectedRTask = (await page.evaluate(async (id) => { const res = await fetch('/api/w13/tasks/' + id, { credentials: 'same-origin' }); return (await res.json()).task; }, selectedRTaskId));
     assert.equal(selectedRTask.samples.length >= 2, true);
+    // 时间轴按实际 monoMs 定位、外部说明可换行且不把首末/样本数画在 SVG 内
+    const liveChart = await page.evaluate(() => {
+      const chart = document.getElementById('w13Chart');
+      const svg = chart.querySelector('svg.w13-chart-svg');
+      const range = chart.querySelector('.w13-chart-range');
+      const points = Array.from(svg.querySelectorAll('circle.w13-chart-point[data-w13-metric="rssMB"]')).map((c) => ({
+        seq: Number(c.getAttribute('data-w13-sample-seq')), monoMs: Number(c.getAttribute('data-w13-mono-ms')), cx: Number(c.getAttribute('cx'))
+      }));
+      const svgTexts = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent || '');
+      return {
+        xBasis: svg.getAttribute('data-w13-x-basis'),
+        timeMin: Number(svg.getAttribute('data-w13-time-min-ms')), timeMax: Number(svg.getAttribute('data-w13-time-max-ms')),
+        sampleCount: Number(svg.getAttribute('data-w13-sample-count')),
+        points, svgTexts,
+        rangeText: range ? range.textContent : '', rangeOutsideSvg: !!range && !svg.contains(range),
+        rangeOverflow: range ? range.scrollWidth - range.clientWidth : null
+      };
+    });
+    assert.equal(liveChart.xBasis, 'monoMs');
+    assert.equal(liveChart.sampleCount, selectedRTask.samples.length);
+    assert.equal(liveChart.rangeOutsideSvg, true, '时间范围/样本数说明应在 SVG 外部');
+    assert.match(liveChart.rangeText, /时间范围/);
+    assert.match(liveChart.rangeText, /实际样本/);
+    assert.match(liveChart.rangeText, /monoMs/);
+    assert.equal(liveChart.rangeOverflow <= 1, true, '时间范围外部说明不得横向溢出');
+    assert.equal(liveChart.svgTexts.some((t) => /^首 |回放 seq|实际样本/.test(t)), false, '首末时间/样本数/回放序号不得再绘制在 SVG 内重叠');
+    const expectedRssSamples = selectedRTask.samples.filter((s) => s.quality !== 'missing' && typeof s.rssMB === 'number');
+    assert.equal(liveChart.points.length, expectedRssSamples.length);
+    if (liveChart.points.length >= 2) {
+      const minCx = Math.min.apply(null, liveChart.points.map((p) => p.cx));
+      const maxCx = Math.max.apply(null, liveChart.points.map((p) => p.cx));
+      const minMono = Math.min.apply(null, expectedRssSamples.map((s) => s.monoMs));
+      const maxMono = Math.max.apply(null, expectedRssSamples.map((s) => s.monoMs));
+      if (maxCx > minCx && maxMono > minMono) {
+        for (const p of liveChart.points) {
+          const got = (p.cx - minCx) / (maxCx - minCx);
+          const want = (p.monoMs - minMono) / (maxMono - minMono);
+          assert.equal(Math.abs(got - want) <= 0.02, true, '真实样本点 x 坐标必须按实际 monoMs 比例定位：' + got + ' vs ' + want);
+        }
+      }
+    }
     // 回放：键盘/滑块/步进/播放暂停与当前行标记
     await page.locator('#w13ReplaySlider').evaluate((el) => { el.value = '0'; el.dispatchEvent(new Event('input', { bubbles: true })); });
     assert.match(await textOf(page.locator('#w13ReplayStatus')), /回放样本 1\//);
     await page.locator('#w13ReplayStepBtn').click();
     assert.match(await textOf(page.locator('#w13ReplayStatus')), /回放样本 2\//);
     assert.equal(await page.locator('#w13SampleTableWrap tr[data-replay-current="true"]').count(), 1);
+    const cursorCheck = await page.evaluate(() => {
+      const chart = document.getElementById('w13Chart');
+      const svg = chart.querySelector('svg.w13-chart-svg');
+      const cursor = svg.querySelector('.w13-chart-cursor');
+      const replayNote = chart.querySelector('.w13-chart-replay-note');
+      const range = chart.querySelector('.w13-chart-range');
+      if (!cursor) return { hasCursor: false };
+      const seq = cursor.getAttribute('data-w13-cursor-seq');
+      const pt = svg.querySelector('circle.w13-chart-point[data-w13-metric="rssMB"][data-w13-sample-seq="' + seq + '"]');
+      const box = (node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }; };
+      return {
+        hasCursor: true, seq, cursorX: Number(cursor.getAttribute('x1')), pointX: pt ? Number(pt.getAttribute('cx')) : null,
+        cursorInSvg: svg.contains(cursor), noteOutsideSvg: !!replayNote && !svg.contains(replayNote),
+        noteText: replayNote ? replayNote.textContent : '',
+        svgHasReplayLabel: Array.from(svg.querySelectorAll('text')).some((t) => /回放 seq/.test(t.textContent || '')),
+        rangeBox: range ? box(range) : null, noteBox: replayNote ? box(replayNote) : null,
+        rangeOverflow: range ? range.scrollWidth - range.clientWidth : null,
+        noteOverflow: replayNote ? replayNote.scrollWidth - replayNote.clientWidth : null
+      };
+    });
+    assert.equal(cursorCheck.hasCursor, true);
+    assert.equal(cursorCheck.cursorInSvg, true);
+    assert.equal(cursorCheck.pointX !== null, true, '游标对应样本应有同 monoMs 点');
+    assert.equal(Math.abs(cursorCheck.cursorX - cursorCheck.pointX) <= 0.01, true, '回放游标 x 必须与样本实际 monoMs 点一致');
+    assert.equal(cursorCheck.noteOutsideSvg, true, '回放序号应放在 SVG 外部说明');
+    assert.equal(cursorCheck.svgHasReplayLabel, false, 'SVG 内不得再绘制回放 seq 标签与首末时间重叠');
+    assert.match(cursorCheck.noteText, /seq \d+/);
+    assert.equal(cursorCheck.rangeOverflow <= 1 && cursorCheck.noteOverflow <= 1, true);
+    assert.equal(cursorCheck.rangeBox.right <= cursorCheck.noteBox.right + 1 || cursorCheck.rangeBox.bottom <= cursorCheck.noteBox.top + 1 || cursorCheck.noteBox.bottom <= cursorCheck.rangeBox.top + 1, true);
+    assert.equal(cursorCheck.rangeBox.bottom <= cursorCheck.noteBox.top + 0.5 || cursorCheck.noteBox.bottom <= cursorCheck.rangeBox.top + 0.5, true, '回放序号与时间范围说明不得重叠');
     await page.locator('#w13ReplaySlider').focus();
     await page.keyboard.press('Home');
     await page.locator('#w13ReplayPlayBtn').click();
@@ -626,12 +713,42 @@ async function main() {
     // 选中最新的 R 任务，确保回放控件/表格呈现实样本
     await selectHistoryTask(selectedRTaskId);
     await waitFor(async () => (await page.locator('#w13SampleTableWrap tbody tr[data-w13-sample-seq]').count()) >= 2, 8000, 80);
+    await page.waitForFunction(() => !!document.querySelector('#w13Chart svg.w13-chart-svg'));
     // 键盘回到滑块与回放步进可用
     await page.locator('#w13ReplaySlider').focus();
+    const sliderBeforeKey = await page.locator('#w13ReplaySlider').inputValue();
     await page.keyboard.press('ArrowLeft');
+    const sliderAfterKey = await page.locator('#w13ReplaySlider').inputValue();
     assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'w13ReplaySlider');
+    if (Number(sliderBeforeKey) > 0) assert.equal(Number(sliderAfterKey), Number(sliderBeforeKey) - 1, '窄屏键盘 ArrowLeft 应移动回放样本');
     await page.locator('#w13ReplayStepBtn').click();
     assert.match(await textOf(page.locator('#w13ReplayStatus')), /回放样本 \d+\/\d+/);
+    const narrowChart = await page.evaluate(() => {
+      const chart = document.getElementById('w13Chart');
+      const svg = chart.querySelector('svg.w13-chart-svg');
+      const range = chart.querySelector('.w13-chart-range');
+      const note = chart.querySelector('.w13-chart-replay-note');
+      const cursor = chart.querySelector('.w13-chart-cursor');
+      const box = (node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }; };
+      const svgBox = box(svg);
+      const rangeBox = range ? box(range) : null;
+      const noteBox = note ? box(note) : null;
+      return {
+        sw: document.documentElement.scrollWidth, iw: window.innerWidth, chartW: chart.getBoundingClientRect().width,
+        svgBox, rangeBox, noteBox, hasCursor: !!cursor,
+        rangeOverflow: range ? range.scrollWidth - range.clientWidth : null,
+        noteOverflow: note ? note.scrollWidth - note.clientWidth : null,
+        svgTexts: Array.from(svg.querySelectorAll('text')).map((t) => t.textContent || '')
+      };
+    });
+    assert.equal(narrowChart.sw <= narrowChart.iw + 1, true, '窄屏 W13 图表说明不得撑破页面');
+    assert.equal(narrowChart.svgBox.right <= narrowChart.iw + 1, true);
+    assert.equal(narrowChart.hasCursor, true, '窄屏回放应显示按 monoMs 定位的游标');
+    assert.ok(narrowChart.rangeBox && narrowChart.noteBox);
+    assert.equal(narrowChart.rangeOverflow <= 1 && narrowChart.noteOverflow <= 1, true, '窄屏图表外部说明必须换行不得横向溢出');
+    assert.equal(narrowChart.rangeBox.right <= narrowChart.iw + 1 && narrowChart.noteBox.right <= narrowChart.iw + 1, true);
+    assert.equal(narrowChart.rangeBox.bottom <= narrowChart.noteBox.top + 0.5 || narrowChart.noteBox.bottom <= narrowChart.rangeBox.top + 0.5, true, '窄屏回放序号与时间范围说明不得重叠');
+    assert.equal(narrowChart.svgTexts.some((t) => /^首 |回放 seq|实际样本/.test(t)), false, '窄屏 SVG 内不得再有首末/回放重叠文字');
     await assertReadableButton(page.locator('#w13ReplayStepBtn'), '窄屏 W13 下一样本按钮', { disabled: false });
     await assertReadableButton(page.locator('#w13CompareBtn'), '窄屏 W13 对比基线按钮', { disabled: false });
     // 截图窄屏
@@ -734,6 +851,118 @@ async function main() {
     assert.match(semanticText, /新生后代/);
     assert.match(semanticText, /可能低估/);
     assert.equal(PAGE_ERRORS.length, pageErrorCountBefore, '合法新原因码离线渲染不得产生未捕获异常');
+    // 受控有效快照（重算指纹）验证实际 monoMs 非等距时间轴、缺测断开、外部换行说明、游标/标签外部化与 suspected=false 文案
+    const controlled = JSON.parse(snapshotText);
+    const ct = controlled.task;
+    const baseMs = Date.parse(ct.samples[0] ? ct.samples[0].at : ct.startedAt) || Date.now();
+    const isoAt = (off) => new Date(baseMs + off).toISOString();
+    ct.startedAt = isoAt(-100); ct.updatedAt = isoAt(200); ct.finishedAt = isoAt(200); ct.durationMs = 200;
+    ct.state = 'completed'; ct.outcome = 'passed'; ct.stopReason = 'completed';
+    ct.samples = [
+      { seq: 1, at: isoAt(0), monoMs: 0, actualIntervalMs: null, quality: 'partial', missingReason: 'cpu-baseline', processCount: 1, rootCount: 1, threadCount: 1, cpuPct: null, cpuTimeMs: 10, rssMB: 10, diskAvailable: true, diskReadBytes: 100, diskWriteBytes: 0 },
+      { seq: 2, at: isoAt(15), monoMs: 15, actualIntervalMs: 15, quality: 'ok', missingReason: null, processCount: 2, rootCount: 1, threadCount: 2, cpuPct: 25, cpuTimeMs: 40, rssMB: 15, diskAvailable: true, diskReadBytes: 200, diskWriteBytes: 0 },
+      { seq: 3, at: isoAt(115), monoMs: 115, actualIntervalMs: 100, quality: 'missing', missingReason: 'root-process-unavailable', processCount: null, rootCount: null, threadCount: null, cpuPct: null, cpuTimeMs: null, rssMB: null, diskAvailable: false, diskReadBytes: null, diskWriteBytes: null },
+      { seq: 4, at: isoAt(140), monoMs: 140, actualIntervalMs: 25, quality: 'ok', missingReason: null, processCount: 3, rootCount: 1, threadCount: 4, cpuPct: 75, cpuTimeMs: 90, rssMB: 25, diskAvailable: true, diskReadBytes: 350, diskWriteBytes: 0 }
+    ];
+    ct.sampleCountObserved = 4; ct.sampleCountStored = 4; ct.validSampleCount = 3; ct.partialSampleCount = 1; ct.missingSampleCount = 1; ct.samplesTruncated = false;
+    ct.peaks = { cpuPct: 75, cpuAt: isoAt(140), rssMB: 25, rssAt: isoAt(140), threads: 4, threadsAt: isoAt(140), processCount: 3, processAt: isoAt(140), cpuTimeMs: 90, diskReadBytes: 350, diskWriteBytes: 0, diskAvailable: true };
+    ct.aggregates = {
+      observedSampleCount: 4, storedSampleCount: 4, validSampleCount: 3, okSampleCount: 2, partialSampleCount: 1, missingSampleCount: 1,
+      diskAvailableSampleCount: 3, diskMissingSampleCount: 1, samplesTruncated: false,
+      actualIntervalMinMs: 15, actualIntervalMaxMs: 100, actualIntervalMeanMs: 46.667, maxGapMs: 100, coverageMs: 140, coverageRatio: 0.7, taskDurationMs: 200,
+      cpuMeanPct: 50, rssMeanMB: 16.667
+    };
+    ct.growth = Object.assign({}, ct.growth, {
+      suspected: false, metric: 'rssMB', sampleCount: 4, validSampleCount: 3, spanMs: 140, startMB: 10, endMB: 25, deltaMB: 15,
+      slopeMBPerSec: null, positiveDeltaRatio: null, r2: null,
+      basis: '受控浏览器样本（仅验证时间轴与缺测显示）', note: '受控样本用于验证真实 monoMs 时间轴、缺测断开与外部说明换行；不能断言内存泄漏。'
+    });
+    ct.alerts = [{ id: 'sampling-degraded', kind: 'sampling-degraded', metric: 'sampleQuality', severity: 'warning', threshold: 0, peak: null, exceedSampleCount: 1, firstAt: isoAt(115), lastAt: isoAt(115), message: '受控测试：1 个缺测样本', deduped: true }];
+    ct.alertStats = { rawExceedances: 0, rawMissingSamples: 1, rawEvents: 1, emittedAlerts: 1, suppressed: 0, policy: ct.alertStats.policy };
+    ct.integrity = { rejectedPidReuse: 0, rejectedCrossTask: 0, rejectedForeignProcesses: 0, providerErrors: 0 };
+    controlled.generatedAt = isoAt(200);
+    const otherTaskId = ct.taskId === 'w12t-0000000000000001' ? 'w12t-0000000000000002' : 'w12t-0000000000000001';
+    controlled.concurrency = Object.assign({}, controlled.concurrency, {
+      observedTasks: 2, overlappingPairs: 1, suspectedPairs: 0, pairsTruncated: false,
+      pairs: [{
+        taskIds: [ct.taskId, otherTaskId], actions: ['run-line', 'run-line'], projects: [ct.project, ct.project], overlapMs: 80,
+        combinedPeakCpuPct: 10, combinedPeakRssMB: 30, combinedPeakIsUpperBound: true, suspected: false,
+        note: '并发任务执行窗口重叠，合计峰值为各任务峰值相加上界（非同一时刻测量）；峰值上界未达到资源压力观察阈值，仅记录单纯重叠事实，不作资源竞争推断。'
+      }]
+    });
+    const controlledRehashed = await rehash(controlled);
+    const controlledCheck = await offlinePage.evaluate((obj) => window.W13Console.verifySnapshot(obj), controlledRehashed);
+    assert.equal(controlledCheck.ok, true, controlledCheck.error);
+    const { verifyW13Snapshot } = await import('../tools/w13-core.mjs');
+    assert.equal(verifyW13Snapshot(controlledRehashed).ok, true, verifyW13Snapshot(controlledRehashed).error);
+    await offlinePage.locator('#w13OfflineInput').setInputFiles({ name: 'w13-controlled-spacing.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(controlledRehashed), 'utf8') });
+    await waitFor(async () => /W13 离线快照（只读）/.test(await textOf(offlinePage.locator('#w13OfflineResult'))), 5000, 60);
+    const controlledChart = await offlinePage.evaluate(() => {
+      const root = document.getElementById('w13OfflineResult');
+      const svg = root.querySelector('svg.w13-chart-svg');
+      const range = root.querySelector('.w13-chart-range');
+      const rssPts = Array.from(svg.querySelectorAll('circle.w13-chart-point[data-w13-metric="rssMB"]')).map((c) => ({
+        seq: Number(c.getAttribute('data-w13-sample-seq')), monoMs: Number(c.getAttribute('data-w13-mono-ms')), cx: Number(c.getAttribute('cx'))
+      }));
+      const cpuPts = Array.from(svg.querySelectorAll('circle.w13-chart-point[data-w13-metric="cpuPct"]')).map((c) => Number(c.getAttribute('data-w13-sample-seq')));
+      const svgTexts = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent || '');
+      const pairItems = Array.from(root.querySelectorAll('li[data-w13-pair-suspected]')).map((li) => ({ suspected: li.getAttribute('data-w13-pair-suspected'), text: li.textContent || '' }));
+      const rangeBox = range.getBoundingClientRect();
+      return {
+        xBasis: svg.getAttribute('data-w13-x-basis'), timeMin: Number(svg.getAttribute('data-w13-time-min-ms')), timeMax: Number(svg.getAttribute('data-w13-time-max-ms')),
+        rssPts, cpuPts, svgTexts, pairItems,
+        rssPolylineCount: svg.querySelectorAll('polyline.w13-chart-line-rss').length,
+        rangeText: range.textContent || '', rangeOutsideSvg: !svg.contains(range),
+        rangeOverflow: range.scrollWidth - range.clientWidth,
+        noteText: (root.querySelector('.w13-chart-note') || {}).textContent || '',
+        chartWidth: root.querySelector('.w13-offline-chart').getBoundingClientRect().width,
+        rangeWidth: rangeBox.width
+      };
+    });
+    assert.equal(controlledChart.xBasis, 'monoMs');
+    assert.equal(controlledChart.timeMin, 0); assert.equal(controlledChart.timeMax, 140);
+    assert.deepEqual(controlledChart.rssPts.map((p) => p.seq), [1, 2, 4], '缺测 seq3 不得伪造数据点');
+    assert.deepEqual(controlledChart.cpuPts, [2, 4], '首点 CPU% 为 null 不绘制假点，缺测断开');
+    {
+      const x1 = controlledChart.rssPts[0].cx; const x2 = controlledChart.rssPts[1].cx; const x4 = controlledChart.rssPts[2].cx;
+      assert.equal(x4 > x2 && x2 > x1, true);
+      const got1 = (x2 - x1) / (x4 - x1), want1 = 15 / 140;
+      const got2 = (x4 - x2) / (x4 - x1), want2 = 125 / 140;
+      assert.equal(Math.abs(got1 - want1) <= 0.01, true, '非等距时间轴：seq2 位置应按 monoMs 15/140 而非序号 1/2：' + got1);
+      assert.equal(Math.abs(got2 - want2) <= 0.01, true, '非等距时间轴：seq4 位置应按 monoMs 125/140 而非序号等距：' + got2);
+      assert.equal(Math.abs((x2 - x1) - (x4 - x2)) > 50, true, '受控非等距样本不应按序号等距排列');
+    }
+    assert.equal(controlledChart.rssPolylineCount, 1, '缺测处必须断开 RSS 折线（仅 seq1–seq2 一段；seq4 单独点不跨缺测连线）');
+    assert.equal(controlledChart.rangeOutsideSvg, true);
+    assert.match(controlledChart.rangeText, /时间范围/);
+    assert.match(controlledChart.rangeText, /monoMs 0 → 140 ms/);
+    assert.match(controlledChart.rangeText, /实际样本 4 点/);
+    assert.equal(controlledChart.rangeOverflow <= 1, true);
+    assert.equal(controlledChart.svgTexts.some((t) => /^首 |回放 seq|实际样本/.test(t)), false);
+    assert.match(controlledChart.noteText, /含缺测样本/);
+    assert.equal(controlledChart.pairItems.length, 1);
+    assert.equal(controlledChart.pairItems[0].suspected, 'false');
+    assert.match(controlledChart.pairItems[0].text, /仅重叠未判竞争/);
+    assert.equal(controlledChart.pairItems[0].text.includes('仅提示资源竞争可能'), false);
+    // 390px 下受控快照图表外部范围说明必须换行且不横向溢出
+    await offlinePage.setViewportSize({ width: 390, height: 844 });
+    const controlledNarrow = await offlinePage.evaluate(() => {
+      const root = document.getElementById('w13OfflineResult');
+      const chart = root.querySelector('.w13-offline-chart');
+      const svg = chart.querySelector('svg.w13-chart-svg');
+      const range = chart.querySelector('.w13-chart-range');
+      const rb = range.getBoundingClientRect();
+      return {
+        sw: document.documentElement.scrollWidth, iw: window.innerWidth,
+        svgRight: svg.getBoundingClientRect().right, rangeRight: rb.right, rangeWidth: rb.width,
+        rangeOverflow: range.scrollWidth - range.clientWidth, chartWidth: chart.getBoundingClientRect().width
+      };
+    });
+    assert.equal(controlledNarrow.sw <= controlledNarrow.iw + 1, true, '390px 受控快照不得横向溢出');
+    assert.equal(controlledNarrow.svgRight <= controlledNarrow.iw + 1, true);
+    assert.equal(controlledNarrow.rangeRight <= controlledNarrow.iw + 1, true);
+    assert.equal(controlledNarrow.rangeOverflow <= 1, true, '390px 时间范围说明必须换行不得横向溢出');
+    await offlinePage.setViewportSize({ width: 1440, height: 1000 });
     // 非法拒绝后仍可重新导入有效快照并渲染
     await offlinePage.locator('#w13OfflineInput').setInputFiles({ name: 'w13-valid-again.json', mimeType: 'application/json', buffer: Buffer.from(snapshotText, 'utf8') });
     await waitFor(async () => /W13 离线快照（只读）/.test(await textOf(offlinePage.locator('#w13OfflineResult'))), 5000, 60);

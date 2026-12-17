@@ -412,17 +412,28 @@
       return;
     }
     els.concurrency.appendChild(el('p', 'w13-small-note', '观测任务 ' + concurrency.observedTasks + ' · 重叠对 ' + concurrency.overlappingPairs + ' · 疑似资源竞争对 ' + concurrency.suspectedPairs + '。' + concurrency.note));
+    appendConcurrencyPairs(els.concurrency, concurrency);
+  }
+
+  function appendConcurrencyPairs(container, concurrency) {
+    if (!container || !concurrency) return;
     if (!concurrency.pairs || !concurrency.pairs.length) {
-      els.concurrency.appendChild(el('p', 'w12-summary-meta', '未观测到重叠执行窗口（W09/W11 独占任务与短单线任务可能不重叠）。'));
+      container.appendChild(el('p', 'w12-summary-meta', '未观测到重叠执行窗口（W09/W11 独占任务与短单线任务可能不重叠）。'));
       return;
     }
     var ul = el('ul', 'w12-detail-list');
     concurrency.pairs.forEach(function (pair) {
-      ul.appendChild(el('li', '', '重叠任务 ' + pair.taskIds.join(' ↔ ') + ' · 动作 ' + pair.actions.join('/') + ' · 工程 ' + pair.projects.join('/') +
+      var li = el('li', '');
+      li.setAttribute('data-w13-pair-suspected', pair.suspected ? 'true' : 'false');
+      var verdict = pair.suspected
+        ? '疑似资源竞争提示（合计峰值上界达到压力观察阈值；非同一时刻测量，仅作提示，不作因果/性能回归断言）'
+        : '仅重叠未判竞争（合计峰值上界未达到资源压力观察阈值或指标不足；非同一时刻测量，仅记录窗口重叠事实）';
+      li.textContent = '重叠任务 ' + pair.taskIds.join(' ↔ ') + ' · 动作 ' + pair.actions.join('/') + ' · 工程 ' + pair.projects.join('/') +
         ' · 重叠 ' + fmtMs(pair.overlapMs) + ' · 合计峰值上界 CPU ' + (pair.combinedPeakCpuPct === null ? '缺测' : fmtNum(pair.combinedPeakCpuPct, 2) + '%') +
-        ' / RSS ' + (pair.combinedPeakRssMB === null ? '缺测' : fmtNum(pair.combinedPeakRssMB, 2) + ' MB') + '（非同一时刻测量，仅提示资源竞争可能）'));
+        ' / RSS ' + (pair.combinedPeakRssMB === null ? '缺测' : fmtNum(pair.combinedPeakRssMB, 2) + ' MB') + ' · ' + verdict + ' · ' + pair.note;
+      ul.appendChild(li);
     });
-    els.concurrency.appendChild(ul);
+    container.appendChild(ul);
   }
 
   function renderAlertsGlobal(w13state) {
@@ -454,7 +465,7 @@
     var cfg = w13state.config || {};
     setText('w13SummaryMeta', '活动采样 ' + (rt.activeSamplers || 0) + ' · 历史 ' + (sum.retainedTasks || 0) + ' / ' + (cfg.historyLimit || '—') +
       ' · 样本 ' + (sum.observedSamples || 0) + ' · 缺测 ' + (sum.missingSamples || 0) + ' · 告警 ' + (sum.alertsEmitted || 0) + ' · 源 ' + (rt.providerSource || '—') + ' · ' + (rt.providerPlatform || '—'));
-    setText('w13ScopeMeta', '范围：本次 W12 显式启动的白名单任务自有子进程树（A/R/H/iOS/W；V/T/D 未接入不伪造）；实时采样与 W12 任务后 rusage 严格分开；不接收任意 PID/命令/路径/扩权。');
+    if (els.scopeNote) els.scopeNote.textContent = '范围：本次 W12 本机回环服务显式启动的白名单任务自有子进程树（A/R/H/iOS/W；V/T/D 未接入不伪造）；仅实时观测，不接受任意 PID/命令/路径或扩权；实时采样与 W12 任务后 rusage 严格分开，缺测保持 null 不补零。';
     renderProjectBoard(w13state);
     renderSourceInfo(w13state);
     renderHistoryList(w13state);
@@ -661,25 +672,36 @@
     return node;
   }
 
-  function renderChart(task) {
-    if (!els.chart) return;
-    clearChildren(els.chart);
+  function renderChartInto(container, task, options) {
+    if (!container) return;
+    clearChildren(container);
     var samples = task && Array.isArray(task.samples) ? task.samples : [];
     if (!samples.length) {
-      els.chart.appendChild(el('p', 'w12-summary-meta', '无真实样本（任务过短/子进程未登记/采样前退出）；不绘制模拟曲线，缺测不补零。'));
+      container.appendChild(el('p', 'w12-summary-meta', '无真实样本（任务过短/子进程未登记/采样前退出）；不绘制模拟曲线，缺测不补零。'));
       return;
     }
     var validCpu = samples.filter(function (s) { return s.quality !== 'missing' && typeof s.cpuPct === 'number'; });
     var validRss = samples.filter(function (s) { return s.quality !== 'missing' && typeof s.rssMB === 'number'; });
     if (samples.length < 2 || validCpu.length === 0) {
-      els.chart.appendChild(el('p', 'w12-summary-meta', '仅 ' + samples.length + ' 个真实样本，不足以连线；保持真实点/缺测显示，不补点。'));
+      container.appendChild(el('p', 'w12-summary-meta', '仅 ' + samples.length + ' 个真实样本（或无数值 CPU 样本），不足以连线；保持真实点/缺测显示，不补点。'));
     }
-    var svg = svgEl('svg', { viewBox: '0 0 640 250', role: 'img', 'aria-label': 'W13 实时 CPU 与 RSS 时间序列（真实样本，非模拟）', class: 'w13-chart-svg' });
-    var W = 640; var H = 250; var left = 50; var right = 14; var plotW = W - left - right;
-    function xFor(i) { return samples.length <= 1 ? left + plotW / 2 : left + (i / (samples.length - 1)) * plotW; }
+    var monoVals = samples.map(function (s) { return s.monoMs; }).filter(function (v) { return typeof v === 'number' && isFinite(v); });
+    var tMin = monoVals.length ? Math.min.apply(null, monoVals) : 0;
+    var tMax = monoVals.length ? Math.max.apply(null, monoVals) : 0;
+    var hasSpan = tMax > tMin;
+    var svg = svgEl('svg', {
+      viewBox: '0 0 640 236', role: 'img', 'aria-label': 'W13 实时 CPU 与 RSS 时间序列（真实样本，按实际 monoMs 定位，非模拟）', class: 'w13-chart-svg',
+      'data-w13-x-basis': 'monoMs', 'data-w13-time-min-ms': String(tMin), 'data-w13-time-max-ms': String(tMax), 'data-w13-sample-count': String(samples.length)
+    });
+    var W = 640; var H = 236; var left = 50; var right = 14; var plotW = W - left - right;
+    var cpuTop = 18; var cpuBottom = 108; var rssTop = 128; var rssBottom = 222;
+    function roundCoord(v) { return Math.round(v * 100) / 100; }
+    function xForSample(s) {
+      if (!hasSpan || typeof s.monoMs !== 'number' || !isFinite(s.monoMs)) return left + plotW / 2;
+      return left + ((s.monoMs - tMin) / (tMax - tMin)) * plotW;
+    }
     var cpuMax = 1; validCpu.forEach(function (s) { if (s.cpuPct > cpuMax) cpuMax = s.cpuPct; }); cpuMax = Math.min(100, Math.max(1, cpuMax * 1.15));
     var rssMax = 1; validRss.forEach(function (s) { if (s.rssMB > rssMax) rssMax = s.rssMB; }); rssMax = Math.max(1, rssMax * 1.15);
-    var cpuTop = 18; var cpuBottom = 112; var rssTop = 132; var rssBottom = 226;
     function yCpu(v) { return cpuBottom - (v / cpuMax) * (cpuBottom - cpuTop); }
     function yRss(v) { return rssBottom - (v / rssMax) * (rssBottom - rssTop); }
     svg.appendChild(svgEl('line', { x1: left, y1: cpuBottom, x2: left + plotW, y2: cpuBottom, class: 'w13-axis' }));
@@ -687,7 +709,7 @@
     svg.appendChild(svgEl('line', { x1: left, y1: rssBottom, x2: left + plotW, y2: rssBottom, class: 'w13-axis' }));
     svg.appendChild(svgEl('line', { x1: left, y1: rssTop, x2: left, y2: rssBottom, class: 'w13-axis' }));
     svg.appendChild(svgEl('text', { x: left, y: 13, class: 'w13-axis-label' }, 'CPU %（容量占比，峰值 ' + fmtNum(task.peaks.cpuPct, 2) + '%）'));
-    svg.appendChild(svgEl('text', { x: left, y: 127, class: 'w13-axis-label' }, 'RSS MB（峰值 ' + fmtNum(task.peaks.rssMB, 2) + ' MB）'));
+    svg.appendChild(svgEl('text', { x: left, y: 123, class: 'w13-axis-label' }, 'RSS MB（峰值 ' + fmtNum(task.peaks.rssMB, 2) + ' MB）'));
     svg.appendChild(svgEl('text', { x: 2, y: cpuTop + 9, class: 'w13-axis-label' }, fmtNum(cpuMax, 1)));
     svg.appendChild(svgEl('text', { x: 2, y: cpuBottom + 3, class: 'w13-axis-label' }, '0'));
     svg.appendChild(svgEl('text', { x: 2, y: rssTop + 9, class: 'w13-axis-label' }, fmtNum(rssMax, 1)));
@@ -697,7 +719,7 @@
       for (var i = 0; i < samples.length; i += 1) {
         var s = samples[i];
         if (s.quality === 'missing' || typeof s[metric] !== 'number') { if (cur.length) { segs.push(cur); cur = []; } continue; }
-        cur.push([roundCoord(xFor(i)), roundCoord(yFn(s[metric]))]);
+        cur.push([roundCoord(xForSample(s)), roundCoord(yFn(s[metric]))]);
       }
       if (cur.length) segs.push(cur);
       segs.forEach(function (pts) {
@@ -705,34 +727,51 @@
         pts.forEach(function (p) { svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 1.8, class: clsBuffer })); });
       });
       for (var j = 0; j < samples.length; j += 1) {
-        var s = samples[j];
-        if (s.quality === 'missing' || typeof s[metric] !== 'number') continue;
-        var dot = svgEl('circle', { cx: roundCoord(xFor(j)), cy: roundCoord(yFn(s[metric])), r: 4.2, class: 'w13-chart-point is-hit' });
-        dot.appendChild(svgEl('title', {}, 'seq ' + s.seq + ' · ' + s.at + ' · ' + metric + '=' + fmtNum(s[metric], 2) + ' · 间隔 ' + fmtMs(s.actualIntervalMs) + ' · 质量 ' + s.quality));
+        var sj = samples[j];
+        if (sj.quality === 'missing' || typeof sj[metric] !== 'number') continue;
+        var dot = svgEl('circle', {
+          cx: roundCoord(xForSample(sj)), cy: roundCoord(yFn(sj[metric])), r: 4.2, class: 'w13-chart-point is-hit',
+          'data-w13-sample-seq': String(sj.seq), 'data-w13-metric': metric, 'data-w13-mono-ms': String(sj.monoMs)
+        });
+        dot.appendChild(svgEl('title', {}, 'seq ' + sj.seq + ' · monoMs=' + fmtNum(sj.monoMs, 3) + ' · ' + sj.at + ' · ' + metric + '=' + fmtNum(sj[metric], 2) + ' · 间隔 ' + fmtMs(sj.actualIntervalMs) + ' · 质量 ' + sj.quality));
         svg.appendChild(dot);
       }
     }
-    function roundCoord(v) { return Math.round(v * 100) / 100; }
     addSeries('cpuPct', yCpu, 'w13-chart-dot-cpu', 'w13-chart-line-cpu');
     addSeries('rssMB', yRss, 'w13-chart-dot-rss', 'w13-chart-line-rss');
-    // 回放游标（按样本序号真实定位；缺测样本也显示位置）
-    var replay = replaySample();
-    if (replay) {
-      var rIdx = samples.findIndex(function (s) { return s.seq === replay.seq; });
-      if (rIdx >= 0) {
-        var rx = roundCoord(xFor(rIdx));
-        svg.appendChild(svgEl('line', { x1: rx, y1: cpuTop, x2: rx, y2: rssBottom, class: 'w13-chart-cursor' }));
-        svg.appendChild(svgEl('text', { x: Math.max(left, Math.min(left + plotW - 70, rx - 24)), y: 245, class: 'w13-axis-label' }, '回放 seq ' + replay.seq));
-      }
+    // 回放游标按样本真实 monoMs 定位；回放序号在 SVG 外独立说明，避免与时间范围文字在 y=245 重叠。
+    var replay = options && options.replay ? options.replay : null;
+    var replayIdx = -1;
+    if (replay) replayIdx = samples.findIndex(function (s) { return s.seq === replay.seq; });
+    if (replayIdx >= 0) {
+      var rs = samples[replayIdx];
+      var rx = roundCoord(xForSample(rs));
+      svg.appendChild(svgEl('line', {
+        x1: rx, y1: cpuTop, x2: rx, y2: rssBottom, class: 'w13-chart-cursor',
+        'data-w13-cursor-seq': String(rs.seq), 'data-w13-cursor-mono-ms': String(rs.monoMs)
+      }));
     }
-    svg.appendChild(svgEl('text', { x: left, y: 245, class: 'w13-axis-label' }, '首 ' + fmtTime(samples[0].at) + ' · 末 ' + fmtTime(samples[samples.length - 1].at) + ' · 实际样本 ' + samples.length + ' 点（不插值/不补点）'));
-    els.chart.appendChild(svg);
+    container.appendChild(svg);
+    var rangeLine = el('p', 'w13-chart-range', '时间范围：首 ' + fmtTime(samples[0].at) + ' → 末 ' + fmtTime(samples[samples.length - 1].at) +
+      ' · monoMs ' + fmtNum(tMin, 1) + ' → ' + fmtNum(tMax, 1) + ' ms（跨度 ' + fmtMs(tMax - tMin) + '） · 实际样本 ' + samples.length + ' 点 · 横轴与游标按实际 monoMs 定位（不插值/不补点）');
+    rangeLine.setAttribute('data-w13-chart-range', 'true');
+    container.appendChild(rangeLine);
+    if (replayIdx >= 0) {
+      var replaySampleNow = samples[replayIdx];
+      var replayLine = el('p', 'w13-chart-replay-note', '当前回放游标：seq ' + replaySampleNow.seq + ' · 实际 monoMs ' + fmtNum(replaySampleNow.monoMs, 1) + ' ms · ' + fmtTime(replaySampleNow.at));
+      replayLine.setAttribute('data-w13-chart-replay', 'true');
+      container.appendChild(replayLine);
+    }
     if (samples.some(function (s) { return s.quality === 'missing'; })) {
-      els.chart.appendChild(el('p', 'w13-chart-note', '含缺测样本：曲线在缺测处断开，缺测字段保持 null 不补零（不绘制假点）。'));
+      container.appendChild(el('p', 'w13-chart-note', '含缺测样本：曲线在缺测处断开，缺测字段保持 null 不补零（不绘制假点）。'));
     }
     if (samples.some(function (s) { return s.missingReason === 'new-descendant-unverified'; })) {
-      els.chart.appendChild(el('p', 'w13-chart-note', '含无法确认新生后代样本（partial/new-descendant-unverified）：其首次累计 CPU 未计入本次树占比，显示值可能低估；不把监督进程或父进程 CPU 冒充整树 CPU。'));
+      container.appendChild(el('p', 'w13-chart-note', '含无法确认新生后代样本（partial/new-descendant-unverified）：其首次累计 CPU 未计入本次树占比，显示值可能低估；不把监督进程或父进程 CPU 冒充整树 CPU。'));
     }
+  }
+
+  function renderChart(task) {
+    renderChartInto(els.chart, task, { replay: replaySample() });
   }
 
   function buildSampleTable(task) {
@@ -1205,6 +1244,11 @@
     card.appendChild(el('p', '', '疑似持续增长：' + (t.growth.suspected ? '疑似持续增长' : '未判定') + ' · ' + t.growth.basis + '（不能断言内存泄漏）'));
     card.appendChild(el('p', '', '与 W12 任务后 rusage 区分：' + (t.postRunResource.measurementTiming || '—') + ' · CPU 可用=' + t.postRunResource.cpuAvailable + ' · 内存可用=' + t.postRunResource.memoryAvailable + '；实时采样与任务后汇总不互相替代。'));
     card.appendChild(el('p', 'w13-small-note', '并发观察：' + (snapshot.concurrency.pairs.length ? snapshot.concurrency.pairs.length + ' 对重叠（详见快照）' : '无重叠对') + '；' + snapshot.concurrency.note));
+    appendConcurrencyPairs(card, snapshot.concurrency);
+    card.appendChild(el('p', 'w13-small-note', '只读快照时间序列（横轴与游标按实际 monoMs 定位；缺测断开不补零；不连接服务）'));
+    var offlineChart = el('div', 'w13-chart w13-offline-chart');
+    card.appendChild(offlineChart);
+    renderChartInto(offlineChart, t, { replay: null });
     card.appendChild(el('div', 'w13-table-wrap w13-offline-table', ''));
     var tableWrap = card.lastChild;
     tableWrap.appendChild(buildSampleTable(t));
