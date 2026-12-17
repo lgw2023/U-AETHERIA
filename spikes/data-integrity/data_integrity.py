@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D11 数据可靠性演练统一入口与一键验收。
 
-固定白名单仅允许运行本目录已绑定的本地任务组（D01–D17）和固定 120000 行基准；
+固定白名单仅允许运行本目录已绑定的本地任务组（D01–D19）和固定 120000 行基准；
 CLI 不接受外部路径、脚本、任意命令或 shell 参数。所有子进程均为固定本地入口，
 带超时、进程组清理与字节码禁用；输出仅为机读、版本化 JSON，不回显原始日志。
 """
@@ -300,13 +300,48 @@ SPECS: tuple[GroupSpec, ...] = (
         ),
         aliases=("d17",),
     ),
+    GroupSpec(
+        group="d18",
+        title="D18 FTS5 integrity and real MATCH consistency",
+        test_entry="fts_diagnostic_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_fts_diagnostic_drill.py",
+        expected_tests=10,
+        drill_entry="fts_diagnostic_drill.py",
+        drill_format="u-aetheria.fts-diagnostic-drill-report-v1",
+        expected_scenarios=(
+            "healthy_fts_consistency",
+            "business_logic_and_index_drift",
+            "inverted_corruption_with_select_ok",
+            "trust_source_and_capability_safety",
+        ),
+        aliases=("d18",),
+    ),
+    GroupSpec(
+        group="d19",
+        title="D19 WAL transaction crash atomicity",
+        test_entry="wal_crash_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_wal_crash_drill.py",
+        expected_tests=10,
+        drill_entry="wal_crash_drill.py",
+        drill_format="u-aetheria.wal-crash-drill-report-v1",
+        expected_scenarios=(
+            "crash_precommit_old_state",
+            "crash_after_commit_new_state",
+            "retry_reopen_idempotence",
+            "non_atomic_split_and_safety",
+            "cold_reopen_and_write_replay_boundary",
+        ),
+        aliases=("d19",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17")
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19")
 REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17")
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:

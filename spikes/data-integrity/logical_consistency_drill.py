@@ -578,6 +578,7 @@ def build_logical_baseline(
     item_count_per_scope: int = 12,
     deleted_every: int = 7,
     trusted_revisions: dict[tuple[str, str, int], int] | None = None,
+    trusted_search_texts: dict[tuple[str, str, int], str] | None = None,
 ) -> dict[str, Any]:
     """从 D07 规范合成模型独立生成基线与水位（不读取数据库内容）。"""
     if (
@@ -605,7 +606,26 @@ def build_logical_baseline(
             ):
                 raise LogicalValidationError("invalid trusted revision entry")
             revisions[key] = value
+    searches: dict[tuple[str, str, int], str] = {}
+    if trusted_search_texts is not None:
+        if not isinstance(trusted_search_texts, dict) or len(trusted_search_texts) > 128:
+            raise LogicalValidationError("invalid trusted search texts")
+        for key, value in trusted_search_texts.items():
+            if (
+                not isinstance(key, tuple)
+                or len(key) != 3
+                or not isinstance(key[0], str)
+                or not isinstance(key[1], str)
+                or not cd.is_int(key[2])
+                or type(value) is not str
+                or not value
+                or len(value) > 1_000_000
+                or "\x00" in value
+            ):
+                raise LogicalValidationError("invalid trusted search text entry")
+            searches[key] = value
     used_revisions: set[tuple[str, str, int]] = set()
+    used_searches: set[tuple[str, str, int]] = set()
     scopes: list[dict[str, Any]] = []
     for scope_index, (owner, character) in enumerate(mt.SCOPES):
         scope = (owner, character)
@@ -622,6 +642,10 @@ def build_logical_baseline(
                 if (owner, character, item_id) in revisions:
                     raise LogicalValidationError(
                         "trusted revision targets a deleted item"
+                    )
+                if (owner, character, item_id) in searches:
+                    raise LogicalValidationError(
+                        "trusted search text targets a deleted item"
                     )
                 state = "deleted"
                 version = 2
@@ -651,7 +675,12 @@ def build_logical_baseline(
                     scope_index, item_id, max(0, revision - 1)
                 )
                 payload = mt._payload(scope, item_id, revision)
-                search_text = mt._search_text(scope_index, item_id, kind)
+                search_key = (owner, character, item_id)
+                if search_key in searches:
+                    used_searches.add(search_key)
+                    search_text = searches[search_key]
+                else:
+                    search_text = mt._search_text(scope_index, item_id, kind)
                 item = {
                     "item_key": key,
                     "state": state,
@@ -678,6 +707,8 @@ def build_logical_baseline(
         )
     if used_revisions != set(revisions):
         raise LogicalValidationError("trusted revision target does not exist")
+    if used_searches != set(searches):
+        raise LogicalValidationError("trusted search text target does not exist")
     scopes.sort(key=lambda scope: scope["scope_token"])
     baseline = {
         "format": BASELINE_FORMAT,
@@ -790,12 +821,14 @@ def create_logical_baseline(
     deleted_every: int = 7,
     name: str = "trusted",
     trusted_revisions: dict[tuple[str, str, int], int] | None = None,
+    trusted_search_texts: dict[tuple[str, str, int], str] | None = None,
 ) -> Path:
     baseline = build_logical_baseline(
         ws,
         item_count_per_scope=item_count_per_scope,
         deleted_every=deleted_every,
         trusted_revisions=trusted_revisions,
+        trusted_search_texts=trusted_search_texts,
     )
     return write_logical_baseline(ws, name, baseline)
 
@@ -807,6 +840,7 @@ def create_trusted_logical_baseline(
     deleted_every: int = 7,
     name: str = "trusted",
     trusted_revisions: dict[tuple[str, str, int], int] | None = None,
+    trusted_search_texts: dict[tuple[str, str, int], str] | None = None,
 ) -> tuple[Path, str, dict[str, int]]:
     """可信生成阶段写入基线文件，同时在文件之外返回预期摘要与水位。"""
     baseline = build_logical_baseline(
@@ -814,6 +848,7 @@ def create_trusted_logical_baseline(
         item_count_per_scope=item_count_per_scope,
         deleted_every=deleted_every,
         trusted_revisions=trusted_revisions,
+        trusted_search_texts=trusted_search_texts,
     )
     digest, watermark = baseline_trust_values(baseline)
     path = write_logical_baseline(ws, name, baseline)
