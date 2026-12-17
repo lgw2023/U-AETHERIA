@@ -1963,6 +1963,133 @@ class DeviceVoiceRuntimeV17Tests(unittest.TestCase):
         self.assertTrue(diag["conservation"]["source_frames_balanced"])
         self.assertTrue(runtime.close(timeout_ms=5000)["cleanup_ok"])
 
+
+    def test_pcm_max_queue_age_covers_deliveries_drops_and_reliable_clear(
+        self,
+    ) -> None:
+        # 1) Normal deliveries with zero drops: max_queue_age_s must be
+        # nonzero and cover the delivered residence age.
+        clock = _FakeClock(20000.0)
+        _pool, _device, runtime = self._make(
+            auto_pcm_output=True,
+            auto_tick_ms=10,
+            max_pcm_pending=8,
+            max_pcm_latency_ms=500,
+            monotonic_fn=clock,
+        )
+        consumer = runtime.acquire_pcm_consumer()
+        runtime.start(timeout_ms=5000)
+        self._wait_running(runtime)
+        runtime.diagnostics(timeout_ms=2000)
+        runtime.push_input(b"\x00\x00" * 320, timeout_ms=3000)
+        self._tick_auto(runtime, clock, 1)
+        with runtime._cond:
+            clock.advance_ms(25)
+            delivered = consumer.poll(timeout_ms=0, max_items=8)
+            diag = runtime._v17_pcm_diagnostics_locked()
+        self.assertEqual(len(delivered), 1)
+        self.assertAlmostEqual(delivered[0].age_s, 0.025, places=6)
+        latency = diag["latency"]
+        self.assertEqual(diag["counters"]["chunks_dropped"], 0)
+        self.assertEqual(diag["counters"]["chunks_consumed"], 1)
+        self.assertGreater(latency["max_delivered_age_s"], 0.0)
+        self.assertAlmostEqual(
+            latency["max_delivered_age_s"], 0.025, places=6
+        )
+        self.assertAlmostEqual(
+            latency["max_queue_age_s"], 0.025, places=6
+        )
+        self.assertGreaterEqual(
+            latency["max_queue_age_s"],
+            latency["max_delivered_age_s"],
+        )
+        self.assertEqual(latency["max_dropped_age_s"], 0.0)
+        self.assertTrue(runtime.close(timeout_ms=5000)["cleanup_ok"])
+
+        # 2) Both overflow drops and delivered frames: max_queue_age_s is the
+        # max over all leaving queued frames (delivered + dropped), and
+        # max_delivered_age_s / max_dropped_age_s keep their subset meaning.
+        clock2 = _FakeClock(21000.0)
+        _pool2, _device2, runtime2 = self._make(
+            auto_pcm_output=True,
+            auto_tick_ms=10,
+            max_pcm_pending=4,
+            max_pcm_latency_ms=500,
+            monotonic_fn=clock2,
+        )
+        consumer2 = runtime2.acquire_pcm_consumer()
+        runtime2.start(timeout_ms=5000)
+        self._wait_running(runtime2)
+        runtime2.diagnostics(timeout_ms=2000)
+        runtime2.push_input(b"\x00\x00" * 320, timeout_ms=3000)
+        self._tick_auto(runtime2, clock2, 5)
+        with runtime2._cond:
+            clock2.advance_ms(70)
+            batch = consumer2.poll(timeout_ms=0, max_items=8)
+            diag2 = runtime2._v17_pcm_diagnostics_locked()
+        self.assertEqual(len(batch), 4)
+        self.assertTrue(batch[0].discontinuity)
+        latency2 = diag2["latency"]
+        self.assertEqual(diag2["counters"]["chunks_consumed"], 4)
+        self.assertEqual(diag2["counters"]["chunks_dropped_overflow"], 1)
+        self.assertEqual(diag2["counters"]["chunks_dropped"], 1)
+        self.assertAlmostEqual(
+            latency2["max_dropped_age_s"], 0.040, places=5
+        )
+        self.assertAlmostEqual(
+            latency2["max_delivered_age_s"], 0.100, places=5
+        )
+        self.assertAlmostEqual(
+            latency2["max_queue_age_s"], 0.100, places=5
+        )
+        self.assertGreaterEqual(
+            latency2["max_queue_age_s"],
+            latency2["max_delivered_age_s"],
+        )
+        self.assertGreaterEqual(
+            latency2["max_queue_age_s"],
+            latency2["max_dropped_age_s"],
+        )
+        self.assertTrue(runtime2.close(timeout_ms=5000)["cleanup_ok"])
+
+        # 3) Reliable-time clear of queued frames updates queue/dropped age
+        # without touching delivered age.
+        clock3 = _FakeClock(22000.0)
+        _pool3, _device3, runtime3 = self._make(
+            auto_pcm_output=True,
+            auto_tick_ms=10,
+            max_pcm_pending=8,
+            max_pcm_latency_ms=500,
+            monotonic_fn=clock3,
+        )
+        consumer3 = runtime3.acquire_pcm_consumer()
+        runtime3.start(timeout_ms=5000)
+        self._wait_running(runtime3)
+        runtime3.diagnostics(timeout_ms=2000)
+        runtime3.push_input(b"\x00\x00" * 320, timeout_ms=3000)
+        self._tick_auto(runtime3, clock3, 3)
+        with runtime3._cond:
+            clock3.advance_ms(50)
+            cleared = runtime3._v17_clear_pcm_locked("test_clear")
+            diag3 = runtime3._v17_pcm_diagnostics_locked()
+        self.assertEqual(cleared, 3)
+        latency3 = diag3["latency"]
+        self.assertEqual(diag3["counters"]["chunks_consumed"], 0)
+        self.assertEqual(diag3["counters"]["cleared_chunks"], 3)
+        self.assertEqual(diag3["counters"]["chunks_dropped_stale"], 3)
+        self.assertEqual(latency3["max_delivered_age_s"], 0.0)
+        self.assertAlmostEqual(
+            latency3["max_dropped_age_s"], 0.070, places=5
+        )
+        self.assertAlmostEqual(
+            latency3["max_queue_age_s"], 0.070, places=5
+        )
+        self.assertGreaterEqual(
+            latency3["max_queue_age_s"],
+            latency3["max_dropped_age_s"],
+        )
+        self.assertTrue(runtime3.close(timeout_ms=5000)["cleanup_ok"])
+
     def _run_cli(
         self, args: List[str], *, timeout: float = 30.0
     ) -> subprocess.CompletedProcess:

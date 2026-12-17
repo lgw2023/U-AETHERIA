@@ -1512,7 +1512,14 @@ class DeviceVoiceRuntime:
         count = len(self._pcm_queue)
         if count == 0:
             return 0
-        now = self._auto_last_clock_s
+        # Use a reliable fresh clock reading for queue-age accounting when
+        # clearing queued frames; never reuse a stale cached timestamp.
+        read_now, clock_err = self._v16_clock_read()
+        now = (
+            read_now
+            if read_now is not None and clock_err is None
+            else None
+        )
         removed_frames = 0
         while self._pcm_queue:
             frame = self._pcm_queue.popleft()
@@ -1827,6 +1834,8 @@ class DeviceVoiceRuntime:
                         )
                         if age > self._pcm_max_delivered_age_s:
                             self._pcm_max_delivered_age_s = age
+                        if age > self._pcm_max_queue_age_s:
+                            self._pcm_max_queue_age_s = age
                         seq_gap = (
                             self._pcm_last_delivered_seq is not None
                             and frame.seq
