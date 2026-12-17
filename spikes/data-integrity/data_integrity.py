@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D11 数据可靠性演练统一入口与一键验收。
 
-固定白名单仅允许运行本目录已绑定的本地任务组（D01–D19）和固定 120000 行基准；
+固定白名单仅允许运行本目录已绑定的本地任务组（D01–D21）和固定 120000 行基准；
 CLI 不接受外部路径、脚本、任意命令或 shell 参数。所有子进程均为固定本地入口，
 带超时、进程组清理与字节码禁用；输出仅为机读、版本化 JSON，不回显原始日志。
 """
@@ -337,13 +337,46 @@ SPECS: tuple[GroupSpec, ...] = (
         ),
         aliases=("d19",),
     ),
+    GroupSpec(
+        group="d20",
+        title="D20 WAL generational readers and checkpoint progression",
+        test_entry="wal_generational_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_wal_generational_drill.py",
+        expected_tests=12,
+        drill_entry="wal_generational_drill.py",
+        drill_format="u-aetheria.wal-generational-checkpoint-report-v1",
+        expected_scenarios=(
+            "generational_views_and_ordered_checkpoint",
+            "out_of_order_reader_release_guard",
+            "autocheckpoint_off_on_contrast",
+        ),
+        aliases=("d20",),
+    ),
+    GroupSpec(
+        group="d21",
+        title="D21 WAL multi-writer conflict and guarded retry",
+        test_entry="wal_conflict_retry_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_wal_conflict_retry_drill.py",
+        expected_tests=12,
+        drill_entry="wal_conflict_retry_drill.py",
+        drill_format="u-aetheria.wal-conflict-retry-report-v1",
+        expected_scenarios=(
+            "busy_writer_and_snapshot_upgrade_codes",
+            "guarded_retry_success_stale_duplicate_and_resurrection",
+            "retry_budget_cancel_midfailure_and_final_integrity",
+            "post_busy_competitor_conflict_reread",
+        ),
+        aliases=("d21",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19")
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21")
 REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19")
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:
