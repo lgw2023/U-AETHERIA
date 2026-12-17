@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the V06 macOS offline AVAudioEngine helper into an explicit build dir.
+"""Build the V06/V14 macOS native helpers into an explicit build dir.
 
 Defaults to spikes/voice/.build_v06 (gitignored). All temporary files and the
 Swift module cache are confined to the build directory. No network, package
@@ -19,6 +19,8 @@ _HERE = Path(__file__).resolve().parent
 DEFAULT_BUILD_DIR = _HERE / ".build_v06"
 SOURCE_NAME = "native_audio_renderer.swift"
 HELPER_NAME = "macos_audio_renderer"
+DEVICE_EVENT_SOURCE_NAME = "native_device_event_bridge.swift"
+DEVICE_EVENT_HELPER_NAME = "macos_device_event_bridge"
 
 
 def _swiftc_path() -> str:
@@ -38,10 +40,13 @@ def _swiftc_path() -> str:
     raise RuntimeError("swiftc not found (Swift toolchain is required to build V06)")
 
 
-def build_native_helper(
+def _build_swift_helper(
     *,
     build_dir: str | os.PathLike[str] | None = None,
     source: str | os.PathLike[str] | None = None,
+    default_source: str,
+    helper_name: str,
+    frameworks: tuple[str, ...],
     verbose: bool = False,
 ) -> Path:
     build_path = (
@@ -52,7 +57,7 @@ def build_native_helper(
     source_path = (
         Path(source).expanduser().resolve()
         if source is not None
-        else (_HERE / SOURCE_NAME).resolve()
+        else (_HERE / default_source).resolve()
     )
     if not source_path.is_file():
         raise FileNotFoundError(f"Swift helper source not found: {source_path}")
@@ -61,8 +66,8 @@ def build_native_helper(
     tmp_dir = build_path / "tmp"
     cache_dir.mkdir(parents=True, exist_ok=True)
     tmp_dir.mkdir(parents=True, exist_ok=True)
-    output_path = build_path / HELPER_NAME
-    tmp_output = build_path / f".{HELPER_NAME}.building"
+    output_path = build_path / helper_name
+    tmp_output = build_path / f".{helper_name}.building"
     if tmp_output.exists():
         tmp_output.unlink()
     swiftc = _swiftc_path()
@@ -75,14 +80,10 @@ def build_native_helper(
         "-O",
         "-module-cache-path",
         str(cache_dir),
-        "-framework",
-        "AVFoundation",
-        "-framework",
-        "Foundation",
-        str(source_path),
-        "-o",
-        str(tmp_output),
     ]
+    for framework in frameworks:
+        command.extend(["-framework", framework])
+    command.extend([str(source_path), "-o", str(tmp_output)])
     if verbose:
         print("build_native_audio: " + " ".join(command))
     result = subprocess.run(
@@ -105,6 +106,38 @@ def build_native_helper(
     return output_path
 
 
+def build_native_helper(
+    *,
+    build_dir: str | os.PathLike[str] | None = None,
+    source: str | os.PathLike[str] | None = None,
+    verbose: bool = False,
+) -> Path:
+    return _build_swift_helper(
+        build_dir=build_dir,
+        source=source,
+        default_source=SOURCE_NAME,
+        helper_name=HELPER_NAME,
+        frameworks=("AVFoundation", "Foundation"),
+        verbose=verbose,
+    )
+
+
+def build_device_event_helper(
+    *,
+    build_dir: str | os.PathLike[str] | None = None,
+    source: str | os.PathLike[str] | None = None,
+    verbose: bool = False,
+) -> Path:
+    return _build_swift_helper(
+        build_dir=build_dir,
+        source=source,
+        default_source=DEVICE_EVENT_SOURCE_NAME,
+        helper_name=DEVICE_EVENT_HELPER_NAME,
+        frameworks=("CoreAudio", "AVFoundation", "AppKit", "Foundation"),
+        verbose=verbose,
+    )
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Build V06 native offline audio helper")
     parser.add_argument(
@@ -113,16 +146,31 @@ def main(argv=None) -> int:
         help="explicit SSD1 build/cache directory (default: spikes/voice/.build_v06)",
     )
     parser.add_argument("--source", default=str(_HERE / SOURCE_NAME))
+    parser.add_argument(
+        "--skip-device-event-helper",
+        action="store_true",
+        help="build only the V06 audio renderer helper",
+    )
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
     try:
         output = build_native_helper(
             build_dir=args.build_dir, source=args.source, verbose=args.verbose
         )
+        device_event_output = None
+        if not args.skip_device_event_helper:
+            device_event_output = build_device_event_helper(
+                build_dir=args.build_dir, verbose=args.verbose
+            )
     except Exception as exc:
         print(f"native_build_failed: {exc}", file=sys.stderr)
         return 1
     print(f"native_build_ok helper={output}")
+    if device_event_output is not None:
+        print(
+            "native_device_event_build_ok helper="
+            f"{device_event_output}"
+        )
     return 0
 
 
