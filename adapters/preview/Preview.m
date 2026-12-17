@@ -23,6 +23,12 @@ static NSString *readAvatar(NSURL *url){
     return [[NSString alloc] initWithBytes:bytes+offset length:data.length-offset encoding:NSUTF8StringEncoding];
 }
 
+@interface PlayerView : WKWebView
+@end
+@implementation PlayerView
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {return YES;}
+@end
+
 @interface TestUnderlay : NSWindow
 @property NSUInteger clicks;
 @end
@@ -51,11 +57,13 @@ static NSString *readAvatar(NSURL *url){
 
 @implementation Preview
 - (void)layout:(BOOL)solo {
+    NSRect old=_window.frame;
     _window.solo=solo;
+    _window.styleMask=solo?NSWindowStyleMaskBorderless:
+        (NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable);
     NSRect screen=(_window.screen?:NSScreen.mainScreen).visibleFrame;
     CGFloat width=solo?486:MIN(1130,screen.size.width-20);
-    CGFloat height=solo?545:MIN(714,screen.size.height-38);
-    NSRect old=_window.frame;
+    CGFloat height=solo?500:MIN(714,screen.size.height-38);
     NSRect frame=[_window frameRectForContentRect:NSMakeRect(0,0,width,height)];
     frame.origin.x=NSMidX(old)-NSWidth(frame)*.5;
     frame.origin.y=NSMidY(old)-NSHeight(frame)*.5;
@@ -101,7 +109,7 @@ static NSString *readAvatar(NSURL *url){
     if(_testing){
         [c.userContentController addUserScript:[[WKUserScript alloc] initWithSource:@"window.verifyHost=true" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     }
-    _candidate=[[WKWebView alloc] initWithFrame:_window.contentView.bounds configuration:c];
+    _candidate=[[PlayerView alloc] initWithFrame:_window.contentView.bounds configuration:c];
     _candidate.navigationDelegate=self;
     _candidate.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     [_candidate setValue:@NO forKey:@"drawsBackground"];
@@ -150,6 +158,7 @@ static NSString *readAvatar(NSURL *url){
         return;
     }
     if(message.webView!=_active)return;
+    if([kind isEqual:@"quit"]){[_window close];return;}
     if([kind isEqual:@"frame"])[_window acceptFrame:data];
     if([kind isEqual:@"layout"])[self layout:[data[@"solo"] boolValue]];
     if([kind isEqual:@"open"]&&!_candidate){
@@ -181,13 +190,14 @@ static NSString *readAvatar(NSURL *url){
     NSUInteger observe=[args indexOfObject:@"--observe"];
     if(observe!=NSNotFound&&observe+1<args.count)_duration=MAX(1,[args[observe+1] integerValue]);
     _page=[NSBundle.mainBundle URLForResource:@"player" withExtension:@"html"];
-    _window=[[PetWindow alloc] initWithContentRect:NSMakeRect(0,0,486,545)
-       styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
+    _window=[[PetWindow alloc] initWithContentRect:NSMakeRect(0,0,486,500)
+       styleMask:NSWindowStyleMaskBorderless
        backing:NSBackingStoreBuffered defer:NO];
     _window.delegate=self;_window.releasedWhenClosed=NO;
     _window.title=@"Avatar Studio  ·  载入中";
     _window.opaque=NO;_window.backgroundColor=NSColor.clearColor;
     _window.level=NSFloatingWindowLevel;
+    _window.hasShadow=NO;
     __weak Preview *weak=self;
     _window.input=^(NSString *kind,CGFloat u,CGFloat v){
         [weak.active callAsyncJavaScript:@"window.petInput(kind,u,v)"
@@ -266,11 +276,13 @@ static NSString *readAvatar(NSURL *url){
     NSUInteger clicks=_underlay.clicks;
     NSMutableDictionary *row=[[_window probeAtSecond:_second underlay:_underlay] mutableCopy];
     if(!row.count){_probing=NO;return;}
+    row[@"borderless"]=@(_window.styleMask==NSWindowStyleMaskBorderless);
     row[@"second"]=@(_second);
     row[@"elapsed"]=@(elapsed);
     row[@"wall"]=@(NSDate.date.timeIntervalSince1970);
     row[@"underlay"]=@(_underlay.clicks==clicks+1&&_underlay.visible&&_window.ignoresMouseEvents&&_underlay.ignoresMouseEvents);
     NSString *script=@"window.petState()";
+    if(_second%180==9)script=@"if(window.petState().tray==='quick')document.getElementById('more').click();window.petState()";
     if(_second%180==20||_second%180==25)script=@"document.getElementById('west').click();window.petState()";
     if(_second%180==30)script=@"document.getElementById('front').click();window.petState()";
     [_active evaluateJavaScript:script completionHandler:^(id state,NSError *error){

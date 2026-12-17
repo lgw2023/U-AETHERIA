@@ -7,7 +7,7 @@ import {Attention} from './attention.mjs';
 import {signals,bind} from './actors/shared-response.mjs';
 import {leftRig,sideRig} from './actors/views.mjs';
 
-import {desktopFrame,Idle} from './desktop.mjs';
+import {desktopFrame,Idle,Tray} from './desktop.mjs';
 
 const $=id=>document.getElementById(id);
 const offline=document.documentElement.hasAttribute('data-player');
@@ -17,26 +17,58 @@ let interaction={touch:['front','left'],wave:['front'],hitAlpha:128,resumeWalk:t
 const single=()=>offline&&$('pair').classList.contains('solo');
 const notify=event=>{if(native)native.postMessage(event)};
 const desktop=()=>native&&single();
-const idle=new Idle(performance.now());
+const idle=new Idle(performance.now()),tray=new Tray();
+let edge=0,lastIdle=null;
 let held=false,rebase=true,idleCount=0,frameCount=0;
 function manual(){
  if(idle.current)fadeLayers();
  idle.defer(performance.now());
 }
-function stroll(sign){
+function stroll(sign,distance=170){
  if(!response.active&&actor.reanchor(home)){rebase=true;goal=null}
  const [x,y]=actor.pose.rootOffset;
- move(x+sign*170,y);
+ move(x+sign*distance,y);
 }
 function anticipate(now){
- if(!desktop()||paused||held||document.hidden)return;
- const {facing,rootOffset:[x]}=actor.pose;
- const request=idle.poll(now,running(),facing,x,interaction.wave.includes(facing));
+ if(!desktop()||held||document.hidden)return;
+ if(tray.poll(now))syncTray();
+ if(paused||tray.mode!=='hidden')return;
+ const request=idle.poll(now,running(),actor.pose.facing,interaction.wave.includes('front'),edge);
  if(!request)return;
- idleCount++;
- const {kind,sign}=request;
- ({look:()=>look(.76*sign),center:()=>look(0),wave,walk:()=>stroll(sign),front:()=>direct('front')})[kind]();
+ idleCount++;lastIdle=request;
+ const {kind,amount}=request;
+ const glance=()=>look(amount);
+ ({look:glance,shift:glance,center:()=>look(0),wave,
+   walk:()=>stroll(Math.sign(amount),Math.abs(amount)),front:()=>direct('front')})[kind]();
  render();
+}
+function syncTray(){
+ const expanded=tray.mode==='expanded';
+ $('tray').hidden=tray.mode==='hidden';
+ $('extras').hidden=!expanded;
+ $('more').ariaExpanded=String(expanded);
+ $('more').textContent=expanded?'精简':'更多';
+ // Stop an autonomous walk at the next footprint while the user aims.
+ if(!paused&&idle.current==='walk'&&actor.active)stop();
+ manual();render();
+}
+function dismiss(){
+ const shown=tray.mode!=='hidden';
+ tray.dismiss();
+ if(shown)syncTray();
+}
+function configureTray(){
+ $('more').onclick=()=>{
+   tray.show(performance.now(),tray.mode==='quick'?'expanded':'quick');syncTray();
+ };
+ $('closeTray').onclick=dismiss;
+ $('quit').onclick=()=>notify({kind:'quit'});
+ for(const button of $('tray').querySelectorAll('[data-action]')){
+   button.onclick=()=>{dismiss();$(button.dataset.action).click()};
+ }
+ document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&desktop())dismiss();
+ });
 }
 const query=new URLSearchParams(location.search);
 const key=query.get('model'),revision=query.get('revision');
@@ -298,6 +330,9 @@ function render(){
  $('cue').textContent=scripted?(recital?'招手与注视':tour?'触碰与续走':'行走与转身'):action;
  for(const id of ['demo','blend','tour'])$(id).ariaPressed=String(scripted&&id===(recital?'blend':tour?'tour':'demo'));
  if(desktop()){
+   $('tray').querySelector('[data-action=wave]').disabled=$('wave').disabled;
+   $('tray').querySelector('[data-action=touch]').disabled=$('touch').disabled;
+   $('tray').querySelector('[data-action=pause]').textContent=$('pause').textContent;
    const {ctx,paint}=views[1],root=shown.rootOffset;
    const frame=desktopFrame(ctx.canvas,paint,root,interaction.hitAlpha,home.map((v,i)=>v-root[i]),rebase);
    if(frame){notify(frame);rebase=false;frameCount++}
@@ -312,8 +347,9 @@ function input(fn){
 function setup(){
  if(native){
    document.body.classList.add('native');
-   $('west').onclick=()=>input(()=>stroll(-1));
-   $('east').onclick=()=>input(()=>stroll(1));
+   configureTray();
+   $('west').onclick=()=>{dismiss();input(()=>stroll(-1))};
+   $('east').onclick=()=>{dismiss();input(()=>stroll(1))};
    $('auto').onclick=()=>{
      idle.enabled=!idle.enabled;
      $('auto').ariaPressed=String(idle.enabled);
@@ -322,12 +358,24 @@ function setup(){
      else manual();
    };
    window.petInput=(kind,u,v)=>{
+     if(kind==='edge'){edge=u;return}
+     if(!desktop())return;
+     if(['ink','bar','outside'].includes(kind)){
+       if(!held)tray.pointer(kind,performance.now());
+       return;
+     }
+     if(kind==='menu'){
+       if(held)return;
+       if(tray.mode==='hidden'){tray.show(performance.now());syncTray()}
+       else dismiss();
+       return;
+     }
      held=kind==='hold';last=null;bankTime=0;
-     if(held)return;
-     if(kind==='drop'){rebase=true;input(reset)}
+     if(held){dismiss();return}
+     if(kind==='drop'){rebase=true;idle.bias=0;input(reset)}
      if(kind==='tap')input(()=>touch(actor.pose.rootOffset[0]+u*1020-home[0],actor.pose.rootOffset[1]+v*776-home[1]));
    };
-   window.petState=()=>({idleCount,frameCount,held,tick,paused,auto:idle.enabled,idle:idle.current,
+   window.petState=()=>({tray:tray.mode,lastIdle,edge,idleCount,frameCount,held,tick,paused,auto:idle.enabled,idle:idle.current,
      busy:!!running(),touch:response.active,root:actor.pose.rootOffset,action,view:actor.pose.facing});
    window.addEventListener('resize',()=>{if(desktop())render()});
  }
@@ -359,6 +407,7 @@ function setup(){
   manual();rebase=true;reset();scripted=true;recital=id==='blend';tour=id==='tour';render();
  };
  $('compare').onclick=()=>{
+  if(native){dismiss();tray.pointer('outside',performance.now())}
   manual();rebase=true;const solo=$('pair').classList.toggle('solo');
   $('compare').textContent=solo?'双屏对照':offline?'桌宠模式':'仅看修改版';
   if(offline){
@@ -373,7 +422,7 @@ function setup(){
   location.assign(url);
  };
  document.addEventListener('visibilitychange',()=>{
-  if(native){last=null;idle.defer(performance.now())}
+  if(native){dismiss();last=null;manual()}
   else if(document.hidden)pause(true);
  });
  function loop(now){

@@ -31,9 +31,23 @@ def page():
 <span id="identity">本机离线</span><button id="open">打开桌宠包</button>
 <input type="file" accept=".avatar" id="file" hidden>
 <select id="versions" hidden></select><a hidden id="edit"></a></header>""" + html[html.index('<main>'):]
-    html = html.replace('<button id="demo">', '''<button class="pet" id="west">← 走</button>
-<button class="pet" id="auto" aria-pressed="true">自主开</button>
-<button class="pet" id="east">走 →</button><button id="demo">''')
+    html = html.replace('</main>', """</main>
+<nav id="tray" aria-label="桌宠操作" hidden>
+<div class="quick">
+<button id="west" aria-label="向左走">← 走</button>
+<button id="east" aria-label="向右走">走 →</button>
+<button data-action="wave">招手</button>
+<button data-action="pause">暂停</button>
+<button id="auto" aria-pressed="true">自主开</button>
+<button id="more" aria-expanded="false" aria-controls="extras">更多</button>
+</div>
+<div id="extras" hidden>
+<div><button data-action="left">向左</button><button data-action="front">回正</button>
+<button data-action="right">向右</button><button data-action="stop">刹停</button>
+<button data-action="reset">回中</button><button data-action="touch">轻触</button></div>
+<div><button data-action="open">打开桌宠包</button><button data-action="compare">双屏对照</button>
+<button id="closeTray">收起</button><button id="quit">退出</button></div>
+</div></nav>""")
     return html.replace('正在校验已保存的模型…', '请选择一个 .avatar 桌宠包').replace('动作舞台 · Avatar Studio','桌宠预览 · Avatar Studio')
 
 

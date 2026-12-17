@@ -14,19 +14,22 @@ static BOOL inPanel(NSPoint p,NSRect r){
     return x*x+y*y<=196;
 }
 @implementation PetWindow {
-    NSRect canvas,header,controls;
+    NSRect canvas,controls;
+    NSString *zone;
+    NSInteger edge;
     NSData *bits;
     NSInteger width,height;
     NSPoint lastRoot,residue,down,origin,unit;
     BOOL dragging,awaitingDrop;
 }
+- (BOOL)canBecomeKeyWindow {return YES;}
 - (void)cancelHold {
     if(_holding&&self.input)self.input(@"cancel",0,0);
     _holding=dragging=awaitingDrop=NO;
 }
 - (void)setSolo:(BOOL)solo {
     [self cancelHold];_solo=solo;
-    bits=nil;residue=NSZeroPoint;
+    bits=nil;residue=NSZeroPoint;zone=nil;edge=NSIntegerMax;controls=NSZeroRect;
     [self routePointer];
 }
 - (void)place:(NSPoint)p screen:(NSScreen *)screen {
@@ -59,7 +62,7 @@ static BOOL inPanel(NSPoint p,NSRect r){
         [self place:NSMakePoint(p.x+delta.x,p.y+delta.y) screen:self.screen];
     }
     lastRoot=root;bits=mask;width=w;height=h;canvas=box;
-    header=rect(frame[@"panels"][0]);controls=rect(frame[@"panels"][1]);
+    controls=rect(frame[@"tray"]);
     [self routePointer];
 }
 // Convert from window base coordinates (bottom up) to CSS points (top down).
@@ -75,20 +78,41 @@ static BOOL inPanel(NSPoint p,NSRect r){
 }
 - (BOOL)passes:(NSPoint)p {
     if(!_solo||!bits||_holding||self.attachedSheet||p.y<0)return NO;
-    return !inPanel(p,header)&&!inPanel(p,controls)&&![self ink:p];
+    return !inPanel(p,controls)&&![self ink:p];
+}
+- (void)track:(NSPoint)p {
+    if(_holding||!self.input)return;
+    NSString *next=inPanel(p,controls)?@"bar":[self ink:p]?@"ink":@"outside";
+    if(![zone isEqual:next]){
+        zone=next;
+        self.input(zone,0,0);
+    }
 }
 - (void)routePointer {
     BOOL ignore=_unattended;
-    if(!ignore&&_solo&&bits){
-        NSPoint p=[self convertPointFromScreen:NSEvent.mouseLocation];
-        ignore=[self passes:[self client:p]];
+    if(_solo&&bits){
+        NSRect safe=(self.screen?:NSScreen.mainScreen).visibleFrame;
+        CGFloat left=NSMinX(self.frame)-NSMinX(safe),right=NSMaxX(safe)-NSMaxX(self.frame);
+        NSInteger inward=MIN(left,right)<100?(left<right?1:-1):0;
+        if(self.input&&edge!=inward){edge=inward;self.input(@"edge",edge,0);}
+        if(!_unattended){
+            NSPoint p=[self client:[self convertPointFromScreen:NSEvent.mouseLocation]];
+            ignore=[self passes:p];
+            if(!self.attachedSheet)[self track:p];
+        }
     }
     if(self.ignoresMouseEvents!=ignore)self.ignoresMouseEvents=ignore;
 }
 - (void)sendEvent:(NSEvent *)event {
     if(_solo&&self.input){
         NSPoint local=event.locationInWindow;
+        if((event.type==NSEventTypeRightMouseDown||
+           (event.type==NSEventTypeLeftMouseDown&&(event.modifierFlags&NSEventModifierFlagControl)))&&
+           [self ink:[self client:local]]){
+            self.input(@"menu",0,0);return;
+        }
         if(event.type==NSEventTypeLeftMouseDown&&[self ink:[self client:local]]){
+            [self track:[self client:local]];
             _holding=YES;dragging=NO;
             down=[self convertPointToScreen:local];origin=self.frame.origin;
             NSPoint p=[self client:local];
@@ -126,7 +150,8 @@ static BOOL inPanel(NSPoint p,NSRect r){
     NSPoint body=NSMakePoint(NSMidX(canvas),NSMinY(canvas)+NSHeight(canvas)*.4);
     for(int i=0;i<width&&![self ink:body];i++)body.x=NSMinX(canvas)+i+.5;
     NSPoint clear=NSMakePoint(NSMinX(canvas)+3,body.y);
-    NSPoint bar=NSMakePoint(NSMidX(controls),NSMidY(controls));
+    NSPoint bar=NSMakePoint(NSMidX(canvas),NSMaxY(canvas)+22);
+    BOOL visible=!NSIsEmptyRect(controls);
     // Simulate window selection, then actually deliver a local click below.
     // Neither visible test window ever accepts system mouse input.
     if([self passes:clear]){
@@ -139,6 +164,10 @@ static BOOL inPanel(NSPoint p,NSRect r){
     NSPoint old=self.frame.origin;
     NSString *event=@"none";
     NSInteger phase=second%180;
+    if(phase==7||phase==18)[self track:body];
+    else if(phase>=8&&phase<=10)[self track:bar];
+    else [self track:clear];
+    if(phase==18)[self inject:NSEventTypeRightMouseDown point:[self convertPointToScreen:[self client:body]]];
     if(phase==2||phase==6||phase==14||phase==36||phase==17||phase==49){
         BOOL drag=phase==6||phase==14||phase==17;
         NSPoint p=[self convertPointToScreen:[self client:body]];
@@ -147,12 +176,13 @@ static BOOL inPanel(NSPoint p,NSRect r){
         [self inject:NSEventTypeLeftMouseDown point:p];
         [self inject:NSEventTypeLeftMouseDragged point:end];
         [self inject:NSEventTypeLeftMouseUp point:end];
+        [self track:clear];
         event=drag?@"drop":@"tap";
     }
     NSRect frame=self.frame;
     return @{@"event":event,@"from":@[@(old.x),@(old.y)],@"window":@[@(frame.origin.x),@(frame.origin.y)],
              @"inside":@(NSContainsRect(self.screen.visibleFrame,frame)),@"clear":@([self passes:clear]),
-             @"ink":@([self ink:body]&&![self passes:body]),@"controls":@(![self passes:bar]),
+             @"ink":@([self ink:body]&&![self passes:body]),@"controls":@([self passes:bar]!=visible),@"panel":@(visible),@"trayHeight":@(NSHeight(controls)),
              @"root":@[@(lastRoot.x),@(lastRoot.y)],@"size":@[@(NSWidth(canvas)),@(NSHeight(canvas))]};
 }
 @end
