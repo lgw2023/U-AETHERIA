@@ -31,6 +31,9 @@ def page():
 <span id="identity">本机离线</span><button id="open">打开桌宠包</button>
 <input type="file" accept=".avatar" id="file" hidden>
 <select id="versions" hidden></select><a hidden id="edit"></a></header>""" + html[html.index('<main>'):]
+    html = html.replace('<button id="demo">', '''<button class="pet" id="west">← 走</button>
+<button class="pet" id="auto" aria-pressed="true">自主开</button>
+<button class="pet" id="east">走 →</button><button id="demo">''')
     return html.replace('正在校验已保存的模型…', '请选择一个 .avatar 桌宠包').replace('动作舞台 · Avatar Studio','桌宠预览 · Avatar Studio')
 
 

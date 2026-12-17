@@ -40,7 +40,7 @@ STATIC = {
 }
 
 
-for module in ("stage", "avatar", "shared-motion", "attention", "shared-gait", "shared-turn",
+for module in ("stage", "desktop", "avatar", "shared-motion", "attention", "shared-gait", "shared-turn",
                "actors/surface", "actors/eyelid", "actors/brows", "actors/mouth", "actors/motion",
                "actors/sway", "actors/gait", "actors/views", "actors/blend", "actors/shared-response"):
     STATIC["/" + module + ".mjs"] = (module + ".mjs", "text/javascript; charset=utf-8")

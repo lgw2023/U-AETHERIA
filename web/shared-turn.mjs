@@ -82,6 +82,15 @@ export class TurnWalker {
     return true;
   }
 
+  // A desktop host can move a settled stance to a fresh local origin
+  // after consuming its translation. Never discard a committed stride.
+  reanchor(point) {
+    if (this.active || !pair(point)) return false;
+    this.gait = new Gait(this.gait.profile, point);
+    this.intent = null;
+    return true;
+  }
+
   get active() {
     const goal = this.intent;
     return !!this.turn || this.gait.active || !!goal && (goal.view !== this.gait.profile.facing ||

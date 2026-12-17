@@ -24,3 +24,10 @@ html:has(body.compact),body.compact{background:transparent}
 .compact .deck .line{justify-content:center}
 .compact button{padding:4px 9px;font-size:12px}
 .compact #open{padding:3px 9px}
+.pet{display:none}
+.native.compact .pet{display:inline-block}
+.native.compact #after{cursor:grab}
+.native.compact .deck>div:first-child .line{gap:4px}
+.native.compact .deck>div:first-child button{padding:4px 6px}
+.native.compact #pair figure{border-radius:0}
+html:has(.native.compact){overflow:hidden}

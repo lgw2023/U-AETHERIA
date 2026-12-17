@@ -19,7 +19,7 @@ await until(()=>text('direction')==='左侧'&&text('status')==='行走');
 const strip=$('after').getContext('2d').getImageData(0,314,1020,1).data;
 const indices=[];
 for(let x=0;x<1020;x++)if(strip[x*4+3]>200)indices.push(x);
-click((indices[0]+indices.at(-1))/2,314);
+window.petInput("tap",(indices[0]+indices.at(-1))/2040,314/776);
 await until(()=>text('feedback').includes('续走'));
 const touch=text('feedback');
 await until(()=>text('status')==='行走'&&!text('feedback').includes('续走'));

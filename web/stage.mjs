@@ -7,6 +7,8 @@ import {Attention} from './attention.mjs';
 import {signals,bind} from './actors/shared-response.mjs';
 import {leftRig,sideRig} from './actors/views.mjs';
 
+import {desktopFrame,Idle} from './desktop.mjs';
+
 const $=id=>document.getElementById(id);
 const offline=document.documentElement.hasAttribute('data-player');
 const native=offline&&window.webkit?.messageHandlers?.preview;
@@ -14,6 +16,28 @@ const test=location.hash==='#test'||!!window.verifyHost;
 let interaction={touch:['front','left'],wave:['front'],hitAlpha:128,resumeWalk:true};
 const single=()=>offline&&$('pair').classList.contains('solo');
 const notify=event=>{if(native)native.postMessage(event)};
+const desktop=()=>native&&single();
+const idle=new Idle(performance.now());
+let held=false,rebase=true,idleCount=0,frameCount=0;
+function manual(){
+ if(idle.current)fadeLayers();
+ idle.defer(performance.now());
+}
+function stroll(sign){
+ if(!response.active&&actor.reanchor(home)){rebase=true;goal=null}
+ const [x,y]=actor.pose.rootOffset;
+ move(x+sign*170,y);
+}
+function anticipate(now){
+ if(!desktop()||paused||held||document.hidden)return;
+ const {facing,rootOffset:[x]}=actor.pose;
+ const request=idle.poll(now,running(),facing,x,interaction.wave.includes(facing));
+ if(!request)return;
+ idleCount++;
+ const {kind,sign}=request;
+ ({look:()=>look(.76*sign),center:()=>look(0),wave,walk:()=>stroll(sign),front:()=>direct('front')})[kind]();
+ render();
+}
 const query=new URLSearchParams(location.search);
 const key=query.get('model'),revision=query.get('revision');
 const views=[];
@@ -228,7 +252,10 @@ function person(p,{rig,leftDraw,bank,ink,ctx,paint,stage}){
  }
  if(single())ctx.clearRect(0,0,1020,776);
  else ctx.drawImage(sky,0,0);
- if(goal){
+ if(desktop()){
+   ctx.save();ctx.translate(home[0]-x,home[1]-y);
+ }
+ if(goal&&!desktop()){
    ctx.strokeStyle='#764c87';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(...goal,35,12,0,0,Math.PI*2);ctx.stroke();
    star(ctx,...goal,12,'#764c87');
  }
@@ -244,6 +271,7 @@ function person(p,{rig,leftDraw,bank,ink,ctx,paint,stage}){
    }
    ctx.restore();
  }
+ if(desktop())ctx.restore();
 }
 const status=p=>p.turn?.side==='left'?'切换视图':p.turn?(p.turn.route==='back'?'转回正面':p.turn.side==='right'?'向右转身':'向左转身'):
  ({start:'起步',walk:'行走',brake:'收脚',idle:'站定'})[p.movement];
@@ -261,7 +289,7 @@ function render(){
  $('direction').textContent=p.turn?.side==='left'?'左侧端点切换':p.turn?'右转画键 '+p.turn.frame+' / 42':
    {front:'正面',right:'右侧',left:'左侧'}[p.facing];
  $('feedback').textContent=notice||(response.active?(pending?'轻触回应中 · 稍后续走':'轻触回应中'):
-   p.turn||!interaction.touch.includes(p.facing)?'此视角未绑定轻触':lastPalm?'招手 · 抬手 '+Math.round(lastPalm.amount*100)+'%':'点角色轻触，点空地行走');
+   p.turn||!interaction.touch.includes(p.facing)?'此视角未绑定轻触':lastPalm?'招手 · 抬手 '+Math.round(lastPalm.amount*100)+'%':desktop()?'点角色轻触 · 拖动放置':'点角色轻触，点空地行走');
  $('wave').disabled=!!p.turn||!interaction.wave.includes(p.facing);
  $('touch').disabled=!!p.turn||!interaction.touch.includes(p.facing);
  $('look').disabled=!!p.turn||!charts[p.facing]?.overlay;
@@ -269,20 +297,47 @@ function render(){
  $('frame').textContent='F '+String(tick).padStart(3,'0');
  $('cue').textContent=scripted?(recital?'招手与注视':tour?'触碰与续走':'行走与转身'):action;
  for(const id of ['demo','blend','tour'])$(id).ariaPressed=String(scripted&&id===(recital?'blend':tour?'tour':'demo'));
+ if(desktop()){
+   const {ctx,paint}=views[1],root=shown.rootOffset;
+   const frame=desktopFrame(ctx.canvas,paint,root,interaction.hitAlpha,home.map((v,i)=>v-root[i]),rebase);
+   if(frame){notify(frame);rebase=false;frameCount++}
+ }
 }
 function pause(value){
  paused=value;bankTime=0;last=null;render();
 }
 function input(fn){
- scripted=false;notice='';paused=false;last=null;fn();render();
+ manual();scripted=false;notice='';paused=false;last=null;fn();render();
 }
 function setup(){
+ if(native){
+   document.body.classList.add('native');
+   $('west').onclick=()=>input(()=>stroll(-1));
+   $('east').onclick=()=>input(()=>stroll(1));
+   $('auto').onclick=()=>{
+     idle.enabled=!idle.enabled;
+     $('auto').ariaPressed=String(idle.enabled);
+     $('auto').textContent=idle.enabled?'自主开':'自主关';
+     if(!idle.enabled&&idle.current)input(stop);
+     else manual();
+   };
+   window.petInput=(kind,u,v)=>{
+     held=kind==='hold';last=null;bankTime=0;
+     if(held)return;
+     if(kind==='drop'){rebase=true;input(reset)}
+     if(kind==='tap')input(()=>touch(actor.pose.rootOffset[0]+u*1020-home[0],actor.pose.rootOffset[1]+v*776-home[1]));
+   };
+   window.petState=()=>({idleCount,frameCount,held,tick,paused,auto:idle.enabled,idle:idle.current,
+     busy:!!running(),touch:response.active,root:actor.pose.rootOffset,action,view:actor.pose.facing});
+   window.addEventListener('resize',()=>{if(desktop())render()});
+ }
  reset();render();
  for(const {ctx,ink} of views){
   const c=ctx.canvas;
   c.onclick=e=>input(()=>{
     const rect=c.getBoundingClientRect();
     const x=(e.clientX-rect.left)*c.width/rect.width,y=(e.clientY-rect.top)*c.height/rect.height;
+    if(desktop()&&e.isTrusted)return;
     if(ink.getImageData(Math.floor(x),Math.floor(y),1,1).data[3]>=interaction.hitAlpha)touch(x,y);
     else move(x,y);
   });
@@ -294,17 +349,17 @@ function setup(){
  }
  for(const id of ['left','right','front'])$(id).onclick=()=>input(()=>direct(id));
  $('stop').onclick=()=>input(stop);
- $('reset').onclick=()=>input(reset);
+ $('reset').onclick=()=>{rebase=true;input(reset)};
  $('pause').onclick=()=>pause(!paused);
  $('next').onclick=()=>{paused=false;advance();pause(true)};
  $('look').oninput=()=>input(()=>look(Number($('look').value)/100));
  $('wave').onclick=()=>input(wave);
  $('touch').onclick=()=>input(()=>touch(actor.pose.rootOffset[0]+(actor.pose.facing==='left'?-65:65),320));
  for(const id of ['demo','tour','blend'])$(id).onclick=()=>{
-  reset();scripted=true;recital=id==='blend';tour=id==='tour';render();
+  manual();rebase=true;reset();scripted=true;recital=id==='blend';tour=id==='tour';render();
  };
  $('compare').onclick=()=>{
-  const solo=$('pair').classList.toggle('solo');
+  manual();rebase=true;const solo=$('pair').classList.toggle('solo');
   $('compare').textContent=solo?'双屏对照':offline?'桌宠模式':'仅看修改版';
   if(offline){
    document.body.classList.toggle('compact',solo);
@@ -317,9 +372,13 @@ function setup(){
   url.searchParams.set('revision',$('versions').value);
   location.assign(url);
  };
- document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true)});
+ document.addEventListener('visibilitychange',()=>{
+  if(native){last=null;idle.defer(performance.now())}
+  else if(document.hidden)pause(true);
+ });
  function loop(now){
-  if(!paused&&running()){
+  anticipate(now);
+  if(!held&&!paused&&running()){
    bankTime+=Math.min(100,now-(last??now))*Number($('speed').value)*.03;
    if(bankTime>=1){while(bankTime>=1){advance();bankTime--}render()}
   }
@@ -406,6 +465,7 @@ async function openPlayer(data){
  $('pair').dataset.revision=variant.revision;
  $('identity').textContent=variant.name+' · '+variant.revision.slice(0,7);
  notify({kind:'ready',revision:variant.revision,name:variant.name});
+ if(native){idle.defer(performance.now());rebase=true;render()}
 }
 if(!offline)load().catch(failed);
 else if(native){

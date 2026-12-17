@@ -122,3 +122,18 @@ test('crossing from right to left commits a front stance and isolates input data
   assert.equal(tick(w).yaw,-23);
   assert.equal(finish(w).yaw,-90);
 });
+
+test('consume desktop travel only between strides, preserving facing and command order',()=>{
+ const w=new TurnWalker(fixture(),[510,690]);
+ for(let id=1;id<=3;id++){
+   assert(w.go([680,690],'right',id));
+   tick(w,6);
+   assert(!w.reanchor([510,690]));
+   assert.deepEqual(finish(w).rootOffset,[680,690]);
+   assert(!w.reanchor([NaN,0]));
+   assert(w.reanchor([510,690]));
+   assert.deepEqual(w.pose.rootOffset,[510,690]);
+   assert.equal(w.pose.facing,'right');
+   assert(!w.active&&!w.go([680,690],'right',id));
+ }
+});
