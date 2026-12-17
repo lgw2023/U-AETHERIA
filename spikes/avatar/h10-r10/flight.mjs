@@ -36,7 +36,7 @@ export function landscape(opts={}){
 export function flight(opts={},scene=landscape(opts)){
  const q={...standard,...opts}
  const {profile,at}=scene
- const dt=1/2400,T=times.release
+ const dt=1/2400,T=q.releaseTime??times.release
  const p0=gesture(T).progress,rate=(gesture(T).progress-gesture(T-1/120).progress)*120
  const {M,U}=at(p0),v0=rate+q.impulse
  // Change to mass-weighted arc length to absorb the variable kinetic metric.

@@ -1,0 +1,95 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>松指与回落 · 栖光 R10</title>
+<style>
+:root{color-scheme:dark;--gold:#edc491;--mint:#83dece}
+*{box-sizing:border-box}
+body{background:#121119;color:#f8efdf;margin:auto;max-width:1216px;padding:24px clamp(16px,4vw,48px) 76px;font:16px/1.75 "PingFang SC",sans-serif}
+nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+a{color:var(--gold);text-underline-offset:5px}
+h1,h2{font:clamp(28px,4vw,46px) "Songti SC",serif;margin:.8em 0 .4em}
+h2{font-size:30px}p{max-width:52em;color:#ccc5d7}small{font:14px monospace;color:var(--mint)}
+svg,canvas{display:block;width:100%;background:white;border-radius:8px}section{display:grid;gap:28px;grid-template-columns:1.5fr 1fr;align-items:center}
+button,select{border:1px solid #575068;background:#201f2c;padding:7px 12px;border-radius:6px;color:inherit;cursor:pointer;font:inherit}
+button[aria-pressed=true],#play{background:var(--mint);color:#17282b}
+hr{border:0;border-top:1px solid #3d394c;margin:36px 0}
+output{color:var(--mint)}canvas{background:#1e1d29}input{width:100%;accent-color:var(--mint)}
+@media(max-width:760px){section{display:block}aside{margin-top:16px}body{font-size:14px}select{max-width:100%}}
+</style>
+<nav><a href="H系列进度.html">← 栖光　/　H10 R10</a><a href="翻页与接读.html">试试中途打断 ↗</a></nav>
+<h1>松手时，纸还在右边</h1>
+<p>竖线穿过书脊顶端。点选三幅画，观察纸角和食指的距离。青色轮廓标出可见取样区。被书封或其他手指挡住的地方仍然缺图。</p>
+<section><svg viewBox="575 300 264 252" id="art">
+<image id="srcImage" href="release/aligned.png" width="1024" height="1536"/>
+<path d="M636.5 300v252" stroke="#895d28" stroke-dasharray="3 3" opacity=".7"/>
+<g id="rulers"><path d="M717.5 326.5L724.5 350.5" stroke="#d05256" stroke-width="1.2"/>
+<circle cx="717.5" cy="326.5" r="2" fill="#d05256"/><circle cx="724.5" cy="350.5" r="2" fill="#d05256"/>
+<g id="fit"></g><polygon id="outline" fill="#08776c22" stroke="#08776c" stroke-width=".8"/></g></svg>
+<aside><small>01　/　1024 × 1536</small>
+<div class="row" id="steps"><button>P02</button><button>夹页</button><button>松指</button><button>差异</button></div>
+<p id="reading"></p><div class="row"><select id="area" aria-label="可见区域"></select><button id="full">看全身</button></div>
+<button id="project">显示代理落点</button><p id="patch"></p><a href="release/measure.json">配准与取样</a>　<a href="补绘与动作依赖.md">分层判断</a></aside></section>
+<hr><small>02　/　动力学试算</small><h2>松指之后，纸会落向哪边？</h2>
+<section><div><canvas width="1100" height="570"></canvas><input type="range" id="time" min="0" value="0" aria-label="松手后时间"></div>
+<aside><div class="row"><select id="scenario" aria-label="假设"></select><button id="play">播放</button></div>
+<p><output></output></p><p id="params"></p><p>从书脊方向观察。曲线按实时时间积分，第一次碰到页堆便停止。附加速度只是对照条件。材料、书本倾角和惯性尚未实测。此页独立运行，不改变阅读书签。</p><a href="logs/flight.json">能量与误差</a>　<a href="节奏对照.html">回到定时轨迹</a></aside></section>
+<script src="marks.js"></script><script src="lab-data.js"></script><script src="flight-data.js"></script>
+<script>
+const $=s=>document.querySelector(s),parts=['纸背','下层页缘','食指','拇指','收拢三指','掌缘','腕','内袖','袖口','前臂','封角金边']
+Object.keys(measured.visible).forEach((k,i)=>$('#area').add(new Option(parts[i],k)))
+let full=false
+$('#full').onclick=()=>{full=!full;$('#art').setAttribute('viewBox',full?'0 0 1024 1536':'575 300 264 252');$('#full').textContent=full?'放大':'看全身'}
+function show(i){
+ document.querySelectorAll('#steps button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))
+ $('#srcImage').setAttribute('href',['intake/reference.png','intake/aligned.png','release/aligned.png','release/delta.png'][i])
+ $('#rulers').style.display=i===2?'':'none'
+ $('#reading').textContent=['原始握持挡住了右下金边。','纸角在指间，腕和袖口已经抬起。','红线约 25 像素，食指到最近纸缘约 16 像素。纸角仍在脊顶右侧 81 像素处。','黄为指定区内差异，红为区外差异。两色都包含压缩和对齐误差。'][i]
+}
+document.querySelectorAll('#steps button').forEach((b,i)=>b.onclick=()=>show(i))
+$('#area').onchange=()=>{show(2);const m=measured.visible[$('#area').value];$('#outline').setAttribute('points',m.polygon.map(p=>p.join(',')).join(' '));$('#patch').textContent='取样 '+m.pixels+' 像素，RGB 中位数 '+m.rgb.join(' / ')+'。'}
+$('#area').onchange()
+$('#project').onclick=()=>{
+ show(2)
+ const layer=$('#fit')
+ if(layer.children.length){layer.replaceChildren();$('#project').textContent='显示代理落点';return}
+ fitted.forEach(([x,y])=>{
+  const el=document.createElementNS('http://www.w3.org/2000/svg','circle')
+  for(const [k,v] of Object.entries({cx:x,cy:y,r:2.5,fill:'none',stroke:'#4938ba','stroke-width':1}))el.setAttribute(k,v)
+  layer.append(el)
+ })
+ $('#project').textContent='隐藏蓝圈 · 纸角、指腹、腕掌'
+}
+const c=$('canvas').getContext('2d'),slider=$('#time'),sel=$('#scenario')
+const tests=['原轨松指速度','倾角 25°','横倾 +15°','横倾 −15°','薄纸','厚纸','高刚度','高摩擦','高阻尼','附加速率 +6/s','附加速率 +12/s']
+tests.forEach((s,i)=>sel.add(new Option(s,i)))
+let id=0,rows
+function draw(){
+ const [t,p]=rows[+slider.value]
+ c.clearRect(0,0,1100,570)
+ function line(ps,color,w){
+  c.strokeStyle=color;c.lineWidth=w;c.lineJoin='round';c.beginPath()
+  for(const [x,,z] of ps)c.lineTo(550+x*3.5,512-z*3.5)
+  c.stroke()
+ }
+ line([[0,0,139],[0,0,0]],'#514a60',2)
+ line([[-Lab.half,0,Lab.depth],[0,0,0],[Lab.half,0,Lab.depth]],'#74638a',19)
+ line(Lab.paper(rows[0][1]).mid,'#76695d',4)
+ line(Lab.paper(p).mid,'#ffdfa7',9)
+ c.fillStyle='#9edbcc';c.font='26px Menlo';c.fillText(t.toFixed(3)+' s',40,55)
+ $('output').textContent=(+slider.value===rows.length-1?({left:'落到左侧',right:'回落右侧',stuck:'静摩擦停住',unsettled:'时限内未落定'})[scenarios[sel.value].result]:'松手后')+'　'+t.toFixed(3)+' 秒'
+}
+function stop(){cancelAnimationFrame(id);id=0;$('#play').textContent='播放'}
+sel.onchange=()=>{
+ stop();const r=scenarios[sel.value],q=r.q;rows=r.rows;slider.max=rows.length-1;slider.value=0
+ $('#params').textContent='纸厚 '+q.sheetMM+' mm，弹性模量 '+q.modulusMPa+' MPa。初动能 '+(r.initial*1e6).toFixed(1)+' µJ，须克服的势垒 '+(r.barrier*1e6).toFixed(1)+' µJ。';draw()
+}
+slider.oninput=()=>{stop();draw()}
+$('#play').onclick=()=>{
+ if(id)return stop()
+ if(+slider.value===rows.length-1)slider.value=0
+ const start=performance.now()-rows[+slider.value][0]*1000
+ $('#play').textContent='暂停'
+ function run(now){slider.value=Math.min(rows.length-1,Math.floor((now-start)*.24));draw();if(+slider.value===rows.length-1)stop();else id=requestAnimationFrame(run)}
+ id=requestAnimationFrame(run)
+}
+sel.onchange()
+</script></html>
