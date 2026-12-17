@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {LiveAttention} from '../web/live-attention.mjs';
+import {directions} from '../web/motion-calibration.mjs';
+import {idle} from '../web/shared-motion.mjs';
+
+const axis=(parameter,checked=[-1,1])=>({parameter,checked,direction:1,limits:[-1,1]});
+const bindings={head:axis('tilt',[0,1]),gaze:axis('look'),blink:axis('closed',[0,1])};
+function make(b=bindings,research=false,selection='restored'){
+  const axes=directions(b,research).map(a=>({...a,cap:a.control==='head'?.25:a.extent}));
+  return new LiveAttention(b,{axes,research,selection});
+}
+test('continuous motion keeps following and repeated takeovers hold the actual last pose',()=>{
+  for(const hz of [30,60]){
+    const live=make();
+    let row=live.sample(0);
+    for(let i=1;i<=hz*2;i++){
+      const prev=row;
+      row=live.sample(i/hz,{type:'move',x:i<=hz?-1:1});
+      assert.equal(row.interrupt,i===1);
+      assert(!('closed' in row.values));
+      if(i===hz)assert(row.values.look<-.99&&!row.values.tilt);
+      if(i===2*hz)assert(row.values.look>.99&&row.values.tilt>.8);
+      if(i>1)assert(Math.abs((prev.values.look??0)-(row.values.look??0))<.55);
+    }
+    for(const x of [-1,1,0]){
+      const held=live.sample(row.time+1/hz,{type:'press',x});
+      assert.deepEqual(held.values,row.values);
+      row=live.sample(held.time+.1);
+    }
+    live.sample(3,{type:'move',x:.6});
+    assert.equal(live.sample(5).phase,'drag');
+    live.sample(5,{type:'release'});
+    assert.equal(live.sample(5.6).phase,'return');
+    assert.deepEqual(live.sample(5.72).expected,live.map(idle(5.72)));
+    assert.deepEqual(live.sample(5.73).values,live.map(idle(5.73)));
+  }
+});
+test('tap survives coalescing, hover expires, cancellation drops the old target',()=>{
+  const live=make();
+  live.sample(0,{type:'press',x:0});
+  live.sample(0,{type:'release'});
+  assert(live.sample(.3).values.tilt>.45);
+  assert.deepEqual(live.sample(1.8).values,live.map(idle(1.8)));
+  live.sample(2,{type:'move',x:1});
+  assert.deepEqual(live.sample(4).expected,live.map(idle(4)));
+  live.sample(4,{type:'press',x:-1});
+  live.sample(4.1,{type:'cancel'});
+  assert.deepEqual(live.sample(4.82).values,live.map(idle(4.82)));
+  assert.throws(()=>live.sample(2));
+  assert.throws(()=>live.sample(5,{type:'move',x:NaN}));
+  assert.throws(()=>live.sample(5,{type:'blink'}));
+});
+test('preserve checked, missing and limited sides and keep experimental motion explicit',()=>{
+  for(const [rig,mode,selection,expected] of [
+    [{},false,'none',{}],[{head:bindings.head},false,'restored',{}],
+    [{head:bindings.head},true,'restored',{tilt:-.86}]]){
+    const live=make(rig,mode,selection);
+    live.sample(0,{type:'redirect',x:-1});
+    assert.deepEqual(live.sample(.8).values,expected);
+  }
+  const limited=make(bindings,true,'unsafe');
+  limited.sample(0,{type:'touch',x:1});
+  assert(limited.sample(.8).values.tilt<=.25);
+});
+test('one-sided turn eases out of neutral, preserving the scheduled moving restore',()=>{
+  for(const hz of [30,60]){
+    const live=make();
+    live.sample(0,{type:'touch',x:-1});
+    const start=live.sample(.4,{type:'redirect',x:1});
+    assert(start.interrupt);
+    const values=[];
+    for(let i=1;i<=hz*1.8;i++){
+      const row=live.sample(.4+i/hz);
+      values.push(row.values.tilt??0);
+      if(i===hz*1.8)assert.deepEqual(row.values,live.map(idle(2.2)));
+    }
+    assert(Math.max(...values)>.85);
+    for(let i=2;i<values.length;i++)
+      assert(Math.abs(values[i]-2*values[i-1]+values[i-2])<.055*(30/hz)**2);
+  }
+});
