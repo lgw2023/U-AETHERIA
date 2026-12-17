@@ -1,0 +1,76 @@
+from catalog import *
+from pathlib import Path
+data=load(W/'logs/summary.json')
+timing=load(W/'logs/tempo.json')
+trial=load(W/'logs/trial.json')
+a,b,c=[timing[k] for k in ['baseline','uniform','candidate']]
+t=trial['flow']['times']
+m=trial['metrics'];v=trial['maxima'];s=data['tests']['study-1800']
+maxstep=max(x for k,x in v.items() if k.startswith(('xy-','depth-')))
+rows=trial['runs']
+comparison=[r for r in rows if r['seed']==93 and r['at']==t['sweep']]
+assert len(comparison)==2
+out=f"""# 栖光 H10 R09 验收记录
+
+[翻页试验](翻页与接读.html) · [同起点对照](review/tempo.mp4) · [夹页配准](夹页配准.html) · [进度](H系列进度.html) · [实时阅读](栖光相伴.command) · [回到 R08](回退H10-R08.command)
+
+## 时间分配
+
+按第九行末次注视交接到双手分担完毕并允许接读计算。两版使用 P02 数据、相同的种子和 120 Hz 控制器。速度以每秒 60 帧验收，工作视口 1200 × 1600。没有切除最初帧、削减网格或加速影片。动作属于独立几何试验，正式阅读仍双手持书。
+
+|阶段起点|R08 秒|R09 秒|
+|---|---:|---:|
+"""
+labels='视线先行 卸力 离封 夹页 起纸 送向书脊 松指 回腕 绕回封角 落页 重新承重 允许接读'.split()
+for name,k in zip(labels,['lead','support','reach','pinch','lift','sweep','release','return','dock','land','settle','read']):
+ x,y=timing['stages'][k]
+ if k=='read':x=a['duration']
+ out+=f'|{name}|{x:.3f}|{y:.3f}|\n'
+out+=f"""
+R08 为 {a['frames']} 帧间隔，R09 为 {c['frames']} 帧间隔，缩短 {timing['reduction']:.1%}。起纸至落页为 {t['land']-t['lift']:.3f} 秒。从视线先行计入，读书等待、呼唤和后续接读时间单列。R08 夹到较晚才松手，落页后仍有长回程。R09 把松指提前到越脊前，沿切线离开，让回腕与落页并行。手指收回后恢复双手承重。眼神在落页后先回到下一页。
+
+在同一冻结书姿上，将 R08 等比压至 R09 时长，{b['above']} 个间隔越限，单轴峰值 {b['peak']:.4f}。按全部测点速度分配时间后，R09 在同一书姿峰值 {c['peak']:.4f}。该对照只用于分离动作速度影响。动态姿态、呼唤、回撤另行逐帧约束。单看纸角横移 {trial['flow']['cornerTravel']:.2f} 工作像素，60 FPS 下已需超过 {trial['flow']['xOnlySeconds']:.3f} 秒。该下界针对起点书姿固定时的整幅页片，不能当作自然翻页用时。
+
+[速度对照](logs/tempo.json) · [逐帧曲线](logs/tempo.raw.json) · [控制器记录](logs/trial.json) · [读回像素](logs/lab-pixels.json)
+
+## 夹页与交互
+
+[检查原件与差异](intake/review.json) · [可见分区](intake/visible.json) · [素材边界](补绘与动作依赖.md)
+
+配准图人工选点用于约束代理姿势。纸角在 {timing['contactTime']:.3f} 秒到达选点。原画平面拟合误差仅反映对所选坐标的求解精度。未验证遮挡下的手指体积、衣袖延伸和实际受力。几何拟合不能代替原画质量验收。
+
+共 {len(rows)} 条正常与呼唤轨道、{len(trial['cancel'])} 条撤销轨道，{m['frames']} 个 60 Hz 采样，完整夹持 {m['grips']} 个。三维纸页面积比 {m['minRatio']:.6f} 至 {m['maxRatio']:.6f}，单轴峰值 {maxstep:.5f}，指尖偏差 {v['anchor']:.7f}，腕袖变化 {v['wristGap']:.5f} 工作像素。指腹至纸面投影误差 {v['pinchScreen']:.3g}。中面与书封共检查 {trial['collisions']['segments']} 条代理中心线，穿过书封 {trial['collisions']['cover']}，穿过纸面 {trial['collisions']['page']}。不覆盖扫掠体积。纸面侧向对准镜头时允许投影变号。正反面按三维面积单独检查。
+
+夹住纸角开始送页时首次呼唤，1.8 秒后再呼唤。停住方案在 {comparison[0]['doneAt']:.3f} 秒归位，起纸后完成交接方案在 {comparison[1]['doneAt']:.3f} 秒归位。均只提交一页。归位与结束倾听分别计时。互动时是否保持由上层选择。能在开始松指前刹停就撤回，分离后落页一次，撤回后仅由明确重试启动。姿态切换和退出销毁令牌。
+
+[承载动作的 23 层网格](logs/rig-motion.json)另外检查六条轨迹，每帧 11,486 个三角形，面积均为正，面积比 0.6831 至 1.0622，单轴上限实测 0.8825 像素。基础手书绑定和几何夹页手分别核对。[边界试验](logs/leaf-clock.log)覆盖 120 个时点和 9 个撤销案例，[逐时点撤销](logs/recovery.log)覆盖两种策略下 2,326 个仍有效的请求，1,064 次撤回。松指之后被叫住时不再将纸停在空中。
+
+## 正式入口
+
+[总表](logs/summary.json) · [时序](logs/checks.txt) · [独占原始采样](logs/study-1800.raw.json) · [资源](logs/study-1800.resources.json) · [逐分钟](logs/long-summary.json) · [客户端](logs/clients.json) · [清理](logs/cleanup.json)
+
+本机 {data['system']}，运行锁 {data['runtime']}。P02 在 {s['start']} 至 {s['end']} 独占实测，按单调时钟计时。保留启动数据。CPU 均值 {s['cpu']:.2f}%，RSS 中位 {data['memory']['study-1800']['medianMiB']:.2f} MiB。{data['reading']['calls']} 次呼唤，{data['reading']['returns']} 次回书。其余短测、导出、模拟器分时进行，只有并行组叠加影片负载。
+
+|测试|秒|帧|FPS|P95 ms|P99 ms|峰值 ms|GL 错误|通过|
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+"""
+for k,q in data['tests'].items():
+ out+=f"|{k}|{q['elapsed']:.3f}|{q['frames']}|{q['fps']:.3f}|{q['p95']:.2f}|{q['p99']:.2f}|{q['peak']:.2f}|{q['errors']}|{q['passed']}|\n"
+out+="""
+[角色网格](logs/mesh-parity.json) · [手书测量](logs/binding.log) · [像素回归](logs/parity.json) · [有声互动](review/chapter.mp4) · [透明检查](透明检查.html)
+
+[R08 基线](logs/baseline.json)覆盖四份清单共 2,718 条。与 R08 的 357,833,536 个身体网格坐标相同，六条示范轨迹相同，252 帧抱书留出画面匹配，834 项透明样本比对通过。中文交互与接读实测音画最大时差分别为 6.8 和 5.93 ms。
+
+macOS 与 iPhone 17 模拟器 iOS 26.5 使用离屏回放。初次模拟器 P03 第三轮时序未通过，下表 iOS 使用独立复测整组。见[两批测量与未通过项](边界与复核.md)。每端两组各三轮，逐帧 RGBA 及暂停、取消、跳转、资源释放由日志单独核对。未测实体 iPhone。未安装、合并或发行。
+
+|平台|档位|提交帧数|每轮缺帧|
+|---|---|---|---|
+"""
+for platform,items in data['apple'].items():
+ for key,q in items.items():out+=f"|{platform}|{key}|{q['presented']}|{q['misses']}|\n"
+out+='\n## 原速回放\n\n|片名|帧|播放器报告丢帧|倍速|\n|---|---:|---:|---:|\n'
+for f in sorted((W/'logs').glob('*playback.json')):
+ q=load(f)
+ out+=f"|{f.stem}|{q['total']}|{q['dropped']}|{q['rate']}|\n"
+out+='\n[失败与未验证项](边界与复核.md) · [源码清单](source.sha256) · [交付清单](delivery.sha256)\n'
+(W/'验收.md').write_text(out)
