@@ -52,9 +52,9 @@ function anticipate(now){
  if(!request)return;
  idleCount++;lastIdle=request;
  const {kind,amount}=request;
- const glance=()=>look(amount);
+ const glance=()=>look(amount),travel=()=>stroll(Math.sign(amount),Math.abs(amount));
  ({look:glance,shift:glance,center:()=>look(0),wave,
-   walk:()=>stroll(Math.sign(amount),Math.abs(amount)),front:()=>direct('front')})[kind]();
+   walk:travel,return:travel,front:()=>direct('front')})[kind]();
  render();
 }
 function syncTray(){
@@ -64,7 +64,7 @@ function syncTray(){
  $('more').ariaExpanded=String(expanded);
  $('more').textContent=expanded?'精简':'更多';
  // Stop an autonomous walk at the next footprint while the user aims.
- if(!paused&&idle.current==='walk'&&actor.active)stop();
+ if(!paused&&['walk','return'].includes(idle.current)&&actor.active)stop();
  manual();render();
 }
 function dismiss(){

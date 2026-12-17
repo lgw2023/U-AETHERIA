@@ -58,3 +58,37 @@ test('pauses start after settling, walks look ahead, follow the safe edge and re
    assert(events.some(r=>r.kind==='shift'));
  }
 });
+
+test('a trip pauses, looks around and returns the exact distance after turning',()=>{
+ const idle=new Idle(0,()=>.5);
+ let facing='front',log=[];
+ for(let t=0;t<120000;t+=100){
+   const event=idle.poll(t,false,facing,true);
+   if(!event)continue;
+   const {kind,amount}=event;
+   log.push({...event,t});
+   if(['walk','return'].includes(kind))facing=amount<0?'left':'right';
+   if(kind==='front')facing='front';
+   if(kind==='return')break;
+ }
+ const seq=log.slice(-7);
+ assert.deepEqual(seq.map(r=>r.kind),['look','walk','front','look','center','look','return']);
+ assert.equal(seq[1].amount,-seq[6].amount);
+ assert.equal(Math.sign(seq[5].amount),Math.sign(seq[6].amount));
+ assert(seq[6].t-seq[1].t>7000);
+ assert.equal(idle.bias,0);
+});
+test('changed edges and manual input discard an old destination',()=>{
+ for(const manual of [true,false]){
+   const idle=new Idle(0,()=>.5);
+   let facing='front',out=false,aborted=false;
+   for(let t=0;t<120000;t+=100){
+     const event=idle.poll(t,false,facing,true,out?1:0);
+     if(out&&!idle.trip){aborted=true;break}
+     if(event?.kind==='walk'){out=true;facing='right'}
+     if(event?.kind==='front'){facing='front';if(manual)idle.defer(t)}
+     assert.notEqual(event?.kind,'return');
+   }
+   assert(out&&aborted);
+ }
+});

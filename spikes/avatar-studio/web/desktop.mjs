@@ -66,7 +66,7 @@ export class Idle {
  range(a,b){return a+(b-a)*this.random()}
  defer(now){
    this.next=now+this.range(8000,12000);
-   this.current=null;this.pending=null;this.settling=false;
+   this.current=null;this.pending=null;this.settling=false;this.trip=null;
  }
  poll(now,busy,facing,canWave,edge=0){
    if(!this.enabled||busy)return;
@@ -81,14 +81,38 @@ export class Idle {
      this.delay=this.range(min,max);this.settling=true;
      return {kind,amount};
    };
+   // One remembered displacement, never a queue of stale destinations.
+   // Both legs use the same registered stride planner and neutral handoff.
    if(this.pending==='walk'){
      const sign=edge||this.heading;
-     const distance=sign*Math.round(this.range(85,196));
+     const distance=sign*Math.round(this.range(115,196));
+     this.trip={distance,returning:false};
+     this.bias+=distance;
+     this.walkAfter=now+38000;
+     return issue('walk',1400,2900,null,distance);
+   }
+   if(facing!=='front'){
+     if(this.trip&&!this.trip.returning)return issue('front',600,1400,'inspect');
+     this.trip=null;
+     return issue('front',4400,8100);
+   }
+   if(this.pending==='inspect'){
+     return issue('look',1800,3700,'rest',Math.sign(this.trip.distance)*this.range(.24,.56));
+   }
+   if(this.pending==='rest')return issue('center',2700,5800,'homeward');
+   if(this.pending==='homeward'||this.pending==='return'){
+     const distance=-this.trip.distance;
+     if(edge&&edge!==Math.sign(distance)){
+       // A changed screen boundary takes priority over the old origin.
+       this.defer(now);
+       return;
+     }
+     if(this.pending==='homeward')return issue('look',750,1450,'return',Math.sign(distance)*this.range(.52,.82));
+     this.trip.returning=true;
      this.bias+=distance;
      this.walkAfter=now+this.range(38000,66000);
-     return issue('walk',1250,3400,'front',distance);
+     return issue('return',900,1850,null,distance);
    }
-   if(facing!=='front')return issue('front',5800,12300);
    if(this.pending==='center')return issue('center',5500,13100);
    if(this.pending==='shift')return issue('shift',700,1600,'center',-this.heading*this.range(.2,.5));
    this.heading=this.random()<.5?-1:1;
