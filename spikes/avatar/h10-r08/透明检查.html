@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>栖光 · 透明边缘检查</title>
+<style>
+body{margin:2.5vh auto;width:min(94%,1230px);font:15px/1.65 system-ui;color:#342845;background:#f8f5ef}
+header,section,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:inherit;text-underline-offset:5px}header{padding:12px 0;border-bottom:1px solid #d8ccc6}
+h1{font:600 36px "Songti SC",serif;letter-spacing:.1em}
+main{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+figure{margin:0}img{display:block;width:100%;height:auto}figure:first-child img{background:white}figure:nth-child(2) img{background:#302c44}
+figure:last-child img{background:repeating-conic-gradient(#e8e5e0 0 25%,#cfccd1 0 50%) 0 0/20px 20px}
+input{flex:1;accent-color:#4d3963}button{font:inherit;color:inherit;background:none;border:1px solid #bcb2bf;padding:7px 14px;border-radius:4px;cursor:pointer}
+[aria-pressed=true]{background:#302c44;color:white}nav{padding:20px 0}p{max-width:54em;color:#67586a}
+@media(max-width:690px){main{grid-template-columns:1fr}h1{font-size:28px}section{margin-bottom:15px}}
+</style>
+<header>QIGUANG　/　R08　·　600 × 800 PNG<a href="H系列进度.html">返回进度</a></header>
+<section><h1>同一帧，三种底色</h1><div><button id="closed">合书</button> <button id="open">开书</button></div></section>
+<main><figure><img alt="白底" width="600" height="800"><figcaption>白底 · 书角与袖口</figcaption></figure><figure><img alt="深底" width="600" height="800"><figcaption>深底 · 发丝与发饰</figcaption></figure><figure><img alt="棋盘" width="600" height="800"><figcaption>棋盘 · 指缝与披肩外沿</figcaption></figure></main>
+<nav><input aria-label="透明帧" type="range" min="390" max="569" value="452"><output></output><a id="raw">原尺寸 PNG ↗</a></nav>
+<p>拖动查看 从 6.50 秒开始，合书 3 秒、开书 10 秒的透明读回。合书与开书分别取自侧耳、阅读轨道。深底仍可见部分头发边缘偏浅。画面到腰带为止，放入客户端时按底边对齐。</p>
+<script>
+const $=s=>document.querySelector(s)
+let opened=true
+function draw(){
+ $("input").max=opened?989:569
+ const i=+$('input').value,path='review/'+(opened?'open-':'')+'alpha/'+i+'.png'
+ for(const img of document.images)img.src=path
+ $('#raw').href=path;$('output').textContent=i+' / '+$('input').max+'　'+(i/60).toFixed(2)+' s'
+ $('#closed').setAttribute('aria-pressed',!opened);$('#open').setAttribute('aria-pressed',opened)
+}
+$('#closed').onclick=()=>{opened=false;draw()};$('#open').onclick=()=>{opened=true;draw()}
+$('input').oninput=draw;draw()
+</script></html>

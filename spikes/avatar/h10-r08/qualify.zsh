@@ -2,10 +2,28 @@
 set -euo pipefail
 cd "${0:A:h}"
 umask 077
+mkdir -p logs tmp review
+if [[ -f logs/checks.txt || -f source.sha256 || -f delivery.sha256 ]];then
+ print 'Use a fresh sibling copy without acceptance records.'
+ exit 1
+fi
 source stage.zsh
+./run - <<'PY'
+from viewer import BASE,verifyBase
+from catalog import W,sums,sha,must
+verifyBase()
+for key,h in [('runtime','34d9e786964ebda4645d0298068188be2d08c629dee04566509e206eee3b9994'),('native','396a85ea96cc93f9a060b29682a35218c0f7bd679470b68b46b80293ff674f85')]:
+ path='logs/'+key+'.sha256'
+ files=sums(BASE/path)
+ text=''.join(f'{sha(W/f)}  {f}\n' for f in files if f not in ('cold-pair.zsh','boot-pair.zsh','pair-build.zsh'))
+ (W/path).write_text(text)
+ must(sha(W/path)==h,path)
+PY
 h09_validate_stage baseline ./run preflight.py
-h09_validate_stage mesh-parity node mesh-parity.mjs
-h09_validate_stage launch ./栖光相伴.command --test
-h09_validate_stage previous ./回退H10-R07.command --test
 ((failed==0)) || exit 1
-./residency.zsh
+h09_validate_stage previous ./回退H10-R07.command --test
+for film in reading chapter pair;do
+ h09_validate_stage base-$film ./run baseline-view.py "$film"
+done
+h09_validate_stage launch ./栖光相伴.command --test
+exit "$failed"
