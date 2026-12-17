@@ -139,6 +139,7 @@ def run_buffered_demo(
     *,
     backend: str = "python_silent",
     helper_path: Optional[str | os.PathLike[str]] = None,
+    adaptive_clock: bool = False,
 ) -> Dict[str, object]:
     if backend not in ("python_silent", "v06_native_silent"):
         raise ValueError("backend must be python_silent or v06_native_silent")
@@ -188,6 +189,7 @@ def run_buffered_demo(
         channel=make_default_echo_channel(seed=3),
     )
     phase2_mic_bytes = b"".join(fixture_c.mic_ticks) + b"\xEE"  # odd tail byte
+    all_mic_ticks = list(fixture_b.mic_ticks) + list(fixture_c.mic_ticks)
 
     frame_observer_stats = {"frames": 0, "by_kind": {}}
 
@@ -227,9 +229,21 @@ def run_buffered_demo(
             helper_path=helper_path,
             echo_enabled=True,
             input_clock_ppm=0,
-            startup_fill_samples=320,
+            startup_fill_samples=(160 if adaptive_clock else 320),
             max_queue_samples=6000,
             frame_observer=observer,
+            **(
+                {
+                    "adaptive_clock": True,
+                    "adaptive_window_ticks": 20,
+                    "adaptive_estimate_interval_ticks": 1,
+                    "adaptive_target_samples": 162,
+                    "adaptive_min_ppm": -2000,
+                    "adaptive_max_ppm": 2000,
+                }
+                if adaptive_clock
+                else {}
+            ),
             voice_enabled=True,
             lip_capable=True,
             barge_in_enabled=True,
@@ -249,8 +263,21 @@ def run_buffered_demo(
         )
         tts.deliver_all()
         session.end_text_input()
-        phase1_chunks = _push_odd_chunks(session, phase1_mic_bytes)
-        phase1_events = _drive_ticks(session, _PHASE1_TICKS)
+        if adaptive_clock:
+            phase1_chunks = 0
+            phase1_events = []
+            for tick in range(_PHASE1_TICKS):
+                phase1_chunks += _push_odd_chunks(
+                    session, all_mic_ticks[tick]
+                )
+                first, second = _CLOCK_PATTERN[
+                    tick % len(_CLOCK_PATTERN)
+                ]
+                phase1_events.extend(session.advance_output(first))
+                phase1_events.extend(session.advance_output(second))
+        else:
+            phase1_chunks = _push_odd_chunks(session, phase1_mic_bytes)
+            phase1_events = _drive_ticks(session, _PHASE1_TICKS)
         p1 = _summary_events(phase1_events)
         phase1_receipt = session.turn_receipts[-1]
         _require(
@@ -292,8 +319,22 @@ def run_buffered_demo(
         )
         tts.deliver_all()
         session.end_text_input()
-        phase2_chunks = _push_odd_chunks(session, phase2_mic_bytes)
-        phase2_events = _drive_ticks(session, _PHASE2_TICKS)
+        if adaptive_clock:
+            phase2_chunks = 0
+            phase2_events = []
+            for tick in range(_PHASE2_TICKS):
+                phase2_chunks += _push_odd_chunks(
+                    session, all_mic_ticks[_PHASE1_TICKS + tick]
+                )
+                first, second = _CLOCK_PATTERN[
+                    tick % len(_CLOCK_PATTERN)
+                ]
+                phase2_events.extend(session.advance_output(first))
+                phase2_events.extend(session.advance_output(second))
+            _push_odd_chunks(session, b"\xEE")
+        else:
+            phase2_chunks = _push_odd_chunks(session, phase2_mic_bytes)
+            phase2_events = _drive_ticks(session, _PHASE2_TICKS)
         p2 = _summary_events(phase2_events)
         recovery_receipt = session.turn_receipts[-1]
         _require(
@@ -381,6 +422,26 @@ def run_buffered_demo(
             and duplex_diag["rendered_24k_frames_total"] == 41 * 240,
             "buffered_demo_v10_reference_count_gate_failed",
         )
+        adaptive_diag = buffer_diag["adaptive"]
+        if adaptive_clock:
+            _require(
+                adaptive_diag["enabled"] is True
+                and adaptive_diag["mode"] == "adaptive_clock"
+                and adaptive_diag["lock_events"] >= 1
+                and abs(float(adaptive_diag["estimate_ppm"])) <= 1.0
+                and abs(float(adaptive_diag["raw_estimate_ppm"])) <= 1.0
+                and adaptive_diag["effective_ppm"] == 0
+                and abs(float(adaptive_diag["trim_ppm"])) <= 1.0
+                and adaptive_diag["target_samples"] == 162
+                and adaptive_diag["observed_buffer_min"] == 160
+                and adaptive_diag["observed_buffer_max"] == 160
+                and adaptive_diag["buffer_error_samples"] == -2
+                and adaptive_diag["out_of_range"] is False
+                and adaptive_diag["state"] == "finished"
+                and adaptive_diag["frozen"] is True
+                and adaptive_diag["generation"] == 1,
+                "buffered_demo_adaptive_gate_failed",
+            )
         cleanup = {
             "session_closed": False,
             "close_errors": None,
@@ -392,6 +453,7 @@ def run_buffered_demo(
         summary = {
             "schema": DEMO_SUMMARY_SCHEMA,
             "backend": backend,
+            "adaptive_clock": bool(adaptive_clock),
             "fixed_profiles": {
                 "tts_service": V09_TTS_SERVICE,
                 "tts_model": V09_TTS_MODEL,
@@ -431,6 +493,7 @@ def run_buffered_demo(
                 "frames": frames_diag,
                 "output_clock": clock_diag,
                 "resampler": resampler,
+                "adaptive": adaptive_diag,
                 "frame_observer": {
                     "frames": frame_observer_stats["frames"],
                     "by_kind": dict(frame_observer_stats["by_kind"]),
@@ -568,6 +631,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--json", action="store_true", help="emit sanitized JSON report"
     )
+    parser.add_argument(
+        "--adaptive",
+        "--adaptive-clock",
+        dest="adaptive_clock",
+        action="store_true",
+        help="enable V12 adaptive clock estimation/buffer control mode",
+    )
     args = parser.parse_args(argv)
     if args.helper_path is not None and not args.require_native:
         parser.error("--helper-path requires --require-native")
@@ -575,7 +645,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     exit_code = 0
     try:
         report = run_buffered_demo(
-            backend=backend, helper_path=args.helper_path
+            backend=backend,
+            helper_path=args.helper_path,
+            adaptive_clock=args.adaptive_clock,
         )
     except (NativeAudioUnavailableError, NativeAudioError) as exc:
         code = "native_unavailable"

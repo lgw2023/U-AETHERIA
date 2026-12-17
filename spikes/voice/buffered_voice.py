@@ -22,6 +22,15 @@ final tail zero-padding are separately accounted and are never reported as
 clock correction. Odd trailing bytes are carried across push calls; an odd
 byte discarded at finish/reset/close is counted. The adapter does no content,
 dialogue, or character policy decisions.
+
+V12 adds an explicit opt-in adaptive mode (``adaptive_clock=True``) driven by
+the causal :class:`adaptive_clock.AdaptiveClockController`. The controller
+only observes accepted-input/output-clock totals, pre-output buffer level,
+underrun, and queue rejection; it never receives the true producer ppm. It
+estimates a bounded window slope and adjusts the per-tick effective
+resampling step within explicit bounds/slew limits while retaining all V11
+integer-phase, interpolation, conservation, lifecycle, and failure-cleanup
+semantics. Default ``adaptive_clock=False`` keeps the fixed-ppm V11 path.
 """
 
 from __future__ import annotations
@@ -32,6 +41,11 @@ import math
 import struct
 from typing import Callable, Deque, Dict, List, Optional, Tuple
 
+from adaptive_clock import (
+    ADAPTIVE_ABS_MAX_PPM,
+    ADAPTIVE_CLOCK_DIAGNOSTICS_SCHEMA,
+    AdaptiveClockController,
+)
 from duplex_voice import (
     DuplexVoiceSession,
     V10_INPUT_TICK_BYTES,
@@ -46,6 +60,15 @@ V11_BUFFER_DIAGNOSTICS_SCHEMA = "v11.buffered-voice.diagnostics.v1"
 V11_SAMPLE_POSITION_SCALE = 1_000_000
 V11_MAX_INPUT_CLOCK_PPM = 10_000
 V11_MAX_OUTPUT_CALL_MS = V10_MAX_ADVANCE_MS
+V12_ADAPTIVE_DEFAULT_WINDOW_TICKS = 400
+V12_ADAPTIVE_DEFAULT_ESTIMATE_INTERVAL_TICKS = 5
+V12_ADAPTIVE_DEFAULT_DEADBAND_SAMPLES = 4
+V12_ADAPTIVE_DEFAULT_KP = 200.0
+V12_ADAPTIVE_DEFAULT_MAX_TRIM_PPM = 2000
+V12_ADAPTIVE_DEFAULT_MAX_EFFECTIVE_STEP_PPM = 50
+V12_ADAPTIVE_DEFAULT_MAX_ESTIMATE_STEP_PPM = 200.0
+V12_ADAPTIVE_DEFAULT_FILTER_ALPHA = 0.25
+V12_ADAPTIVE_DEFAULT_STALL_TICKS = 10
 _SILENCE_FRAME = b"\x00\x00" * V10_INPUT_TICK_FRAMES
 _INT16_MIN = -32768
 _INT16_MAX = 32767
@@ -154,8 +177,31 @@ class BufferedVoiceSession:
         startup_fill_samples: Optional[int] = None,
         max_queue_samples: int = 3200,
         frame_observer: Optional[Callable[[bytes, Dict[str, object]], None]] = None,
+        adaptive_clock: bool = False,
+        adaptive_window_ticks: int = V12_ADAPTIVE_DEFAULT_WINDOW_TICKS,
+        adaptive_estimate_interval_ticks: int = (
+            V12_ADAPTIVE_DEFAULT_ESTIMATE_INTERVAL_TICKS
+        ),
+        adaptive_target_samples: Optional[int] = None,
+        adaptive_min_ppm: int = -ADAPTIVE_ABS_MAX_PPM,
+        adaptive_max_ppm: int = ADAPTIVE_ABS_MAX_PPM,
+        adaptive_deadband_samples: int = (
+            V12_ADAPTIVE_DEFAULT_DEADBAND_SAMPLES
+        ),
+        adaptive_kp_ppm_per_sample: float = V12_ADAPTIVE_DEFAULT_KP,
+        adaptive_max_trim_ppm: int = V12_ADAPTIVE_DEFAULT_MAX_TRIM_PPM,
+        adaptive_max_effective_step_ppm: int = (
+            V12_ADAPTIVE_DEFAULT_MAX_EFFECTIVE_STEP_PPM
+        ),
+        adaptive_max_estimate_step_ppm: float = (
+            V12_ADAPTIVE_DEFAULT_MAX_ESTIMATE_STEP_PPM
+        ),
+        adaptive_filter_alpha: float = V12_ADAPTIVE_DEFAULT_FILTER_ALPHA,
+        adaptive_stall_ticks: int = V12_ADAPTIVE_DEFAULT_STALL_TICKS,
         **kwargs: object,
     ) -> None:
+        if not isinstance(adaptive_clock, bool):
+            raise TypeError("adaptive_clock must be a bool")
         if not _strict_int(input_clock_ppm) or abs(input_clock_ppm) > V11_MAX_INPUT_CLOCK_PPM:
             raise ValueError(
                 "input_clock_ppm must be an integer within +/-%d"
@@ -163,14 +209,63 @@ class BufferedVoiceSession:
             )
         if not _strict_int(max_queue_samples) or max_queue_samples <= 0:
             raise ValueError("max_queue_samples must be a positive integer")
-        minimum_queue = _minimum_queue_samples_for_ppm(input_clock_ppm)
+        adaptive_defaults = (
+            adaptive_window_ticks == V12_ADAPTIVE_DEFAULT_WINDOW_TICKS
+            and adaptive_estimate_interval_ticks
+            == V12_ADAPTIVE_DEFAULT_ESTIMATE_INTERVAL_TICKS
+            and adaptive_target_samples is None
+            and adaptive_min_ppm == -ADAPTIVE_ABS_MAX_PPM
+            and adaptive_max_ppm == ADAPTIVE_ABS_MAX_PPM
+            and adaptive_deadband_samples
+            == V12_ADAPTIVE_DEFAULT_DEADBAND_SAMPLES
+            and adaptive_kp_ppm_per_sample == V12_ADAPTIVE_DEFAULT_KP
+            and adaptive_max_trim_ppm
+            == V12_ADAPTIVE_DEFAULT_MAX_TRIM_PPM
+            and adaptive_max_effective_step_ppm
+            == V12_ADAPTIVE_DEFAULT_MAX_EFFECTIVE_STEP_PPM
+            and adaptive_max_estimate_step_ppm
+            == V12_ADAPTIVE_DEFAULT_MAX_ESTIMATE_STEP_PPM
+            and adaptive_filter_alpha == V12_ADAPTIVE_DEFAULT_FILTER_ALPHA
+            and adaptive_stall_ticks
+            == V12_ADAPTIVE_DEFAULT_STALL_TICKS
+        )
+        if not adaptive_clock and not adaptive_defaults:
+            raise ValueError(
+                "adaptive_* options require adaptive_clock=True"
+            )
+        if not _strict_int(adaptive_min_ppm) or not _strict_int(
+            adaptive_max_ppm
+        ):
+            raise ValueError("adaptive ppm bounds must be strict integers")
+        if (
+            adaptive_min_ppm < -ADAPTIVE_ABS_MAX_PPM
+            or adaptive_max_ppm > ADAPTIVE_ABS_MAX_PPM
+            or adaptive_min_ppm > adaptive_max_ppm
+        ):
+            raise ValueError(
+                "adaptive ppm bounds must satisfy -10000 <= min <= max <= 10000"
+            )
+        if adaptive_clock:
+            minimum_queue = max(
+                _minimum_queue_samples_for_ppm(ppm)
+                for ppm in range(
+                    adaptive_min_ppm, adaptive_max_ppm + 1
+                )
+            )
+        else:
+            minimum_queue = _minimum_queue_samples_for_ppm(input_clock_ppm)
         if max_queue_samples < minimum_queue:
             raise ValueError(
-                "max_queue_samples must be >= %d for input_clock_ppm=%d "
+                "max_queue_samples must be >= %d for %s "
                 "(one full interpolated 160-sample frame); got %d"
                 % (
                     minimum_queue,
-                    input_clock_ppm,
+                    (
+                        "adaptive ppm bounds [%d, %d]"
+                        % (adaptive_min_ppm, adaptive_max_ppm)
+                        if adaptive_clock
+                        else "input_clock_ppm=%d" % input_clock_ppm
+                    ),
                     max_queue_samples,
                 )
             )
@@ -187,6 +282,37 @@ class BufferedVoiceSession:
         if frame_observer is not None and not callable(frame_observer):
             raise TypeError("frame_observer must be callable or None")
 
+        adaptive_controller: Optional[AdaptiveClockController] = None
+        if adaptive_clock:
+            if adaptive_target_samples is None:
+                adaptive_target_samples = max(
+                    startup_fill_samples, minimum_queue
+                )
+            if (
+                not _strict_int(adaptive_target_samples)
+                or adaptive_target_samples < minimum_queue
+                or adaptive_target_samples > max_queue_samples
+            ):
+                raise ValueError(
+                    "adaptive_target_samples must be in [%d, max_queue_samples]"
+                    % minimum_queue
+                )
+            adaptive_controller = AdaptiveClockController(
+                initial_ppm=input_clock_ppm,
+                target_samples=adaptive_target_samples,
+                window_ticks=adaptive_window_ticks,
+                estimate_interval_ticks=adaptive_estimate_interval_ticks,
+                min_ppm=adaptive_min_ppm,
+                max_ppm=adaptive_max_ppm,
+                deadband_samples=adaptive_deadband_samples,
+                kp_ppm_per_sample=adaptive_kp_ppm_per_sample,
+                max_trim_ppm=adaptive_max_trim_ppm,
+                max_effective_step_ppm=adaptive_max_effective_step_ppm,
+                max_estimate_step_ppm=adaptive_max_estimate_step_ppm,
+                filter_alpha=adaptive_filter_alpha,
+                stall_ticks=adaptive_stall_ticks,
+            )
+
         self._session = DuplexVoiceSession(
             asr_transport=asr_transport,
             tts_transport=tts_transport,
@@ -195,8 +321,13 @@ class BufferedVoiceSession:
             echo_enabled=echo_enabled,
             **kwargs,
         )
+        self._adaptive = adaptive_controller
         self._input_clock_ppm = input_clock_ppm
-        self._step_scaled = V11_SAMPLE_POSITION_SCALE + input_clock_ppm
+        self._step_scaled = (
+            V11_SAMPLE_POSITION_SCALE + adaptive_controller.effective_ppm
+            if adaptive_controller is not None
+            else V11_SAMPLE_POSITION_SCALE + input_clock_ppm
+        )
         self._startup_fill_samples = startup_fill_samples
         self._max_queue_samples = max_queue_samples
         self._frame_observer = frame_observer
@@ -206,6 +337,7 @@ class BufferedVoiceSession:
         self._source_base_index = 0
         self._next_pos_scaled = 0
         self._generation_mapped_output_samples = 0
+        self._generation_advance_scaled_total = 0
         self._input_stream_generation = 1
         self._generation_resets = 0
 
@@ -294,6 +426,7 @@ class BufferedVoiceSession:
             self._source_base_index = 0
             self._next_pos_scaled = 0
             self._generation_mapped_output_samples = 0
+            self._generation_advance_scaled_total = 0
             self._input_stream_generation += 1
             self._generation_resets += 1
 
@@ -308,6 +441,11 @@ class BufferedVoiceSession:
                 self._clock_remainder_ms
             )
             self._clock_remainder_ms = 0
+        if self._adaptive is not None:
+            self._adaptive.reset("flow_reset")
+            self._step_scaled = (
+                V11_SAMPLE_POSITION_SCALE + self._adaptive.effective_ppm
+            )
 
     def _record_session_failure(self, exc: BaseException) -> None:
         try:
@@ -321,6 +459,8 @@ class BufferedVoiceSession:
                     or getattr(exc, "code", None)
                     or "duplex_failed"
                 )
+                if self._adaptive is not None:
+                    self._adaptive.mark_failed(self._failure_code)
         except Exception:
             pass
 
@@ -388,6 +528,8 @@ class BufferedVoiceSession:
             return 0
         if len(self._samples) + new_samples > self._max_queue_samples:
             self._overflow_rejections += 1
+            if self._adaptive is not None:
+                self._adaptive.on_rejection()
             self._session._emit_error(
                 "input_queue_overflow", reason="limit_exceeded"
             )
@@ -476,6 +618,7 @@ class BufferedVoiceSession:
             "next_pos_scaled": pos,
             "interpolated_samples": interpolated,
             "exact_source_samples": exact,
+            "step_scaled_used": step,
         }
 
     def _prepare_tail_frame(
@@ -540,6 +683,7 @@ class BufferedVoiceSession:
                 "next_pos_scaled": pos,
                 "interpolated_samples": interpolated,
                 "exact_source_samples": exact,
+                "step_scaled_used": step,
             }
             queue_after = 0
         else:
@@ -556,6 +700,7 @@ class BufferedVoiceSession:
                 "next_pos_scaled": pos,
                 "interpolated_samples": interpolated,
                 "exact_source_samples": exact,
+                "step_scaled_used": step,
             }
             queue_after = len(self._samples) - retire_count
         info = {
@@ -622,6 +767,10 @@ class BufferedVoiceSession:
             self._record_session_failure(exc)
             if self._failure_code is None:
                 self._failure_code = getattr(exc, "code", None)
+            if self._adaptive is not None:
+                self._adaptive.mark_failed(
+                    self._failure_code or getattr(exc, "code", None)
+                )
             raise
         commit_type = commit["type"]
         if commit_type == "resampled":
@@ -632,6 +781,9 @@ class BufferedVoiceSession:
             self._retired_samples_total += retire_count
             self._next_pos_scaled = int(commit["next_pos_scaled"])
             self._generation_mapped_output_samples += V10_INPUT_TICK_FRAMES
+            self._generation_advance_scaled_total += (
+                V10_INPUT_TICK_FRAMES * int(commit["step_scaled_used"])
+            )
             self._mapped_output_samples_total += V10_INPUT_TICK_FRAMES
             self._interpolated_output_samples_total += int(
                 commit["interpolated_samples"]
@@ -658,6 +810,9 @@ class BufferedVoiceSession:
             self._next_pos_scaled = int(commit["next_pos_scaled"])
             mapped = int(info["mapped_samples"])
             self._generation_mapped_output_samples += mapped
+            self._generation_advance_scaled_total += (
+                mapped * int(commit["step_scaled_used"])
+            )
             self._mapped_output_samples_total += mapped
             self._interpolated_output_samples_total += int(
                 commit["interpolated_samples"]
@@ -726,6 +881,7 @@ class BufferedVoiceSession:
         events: List[VoiceSessionEvent] = []
         for tick_index in range(ticks):
             self._advance_attempted_ticks_total += 1
+            pre_buffer_samples = len(self._samples)
             frame, info, commit = self._prepare_output_frame()
             try:
                 events.extend(
@@ -743,6 +899,20 @@ class BufferedVoiceSession:
                 raise
             self._output_clock_ticks_total += 1
             self._rendered_output_ms_total += V10_TICK_MS
+            if self._adaptive is not None:
+                self._adaptive.on_output_tick(
+                    output_samples=(
+                        self._output_clock_ticks_total
+                        * V10_INPUT_TICK_FRAMES
+                    ),
+                    accepted_samples_total=self._accepted_samples_total,
+                    pre_buffer_samples=pre_buffer_samples,
+                    underrun=info.get("kind") == "underrun",
+                )
+                self._step_scaled = (
+                    V11_SAMPLE_POSITION_SCALE
+                    + self._adaptive.effective_ppm
+                )
         return events
 
     # ------------------------------------------------------------------ finish / drain
@@ -771,6 +941,8 @@ class BufferedVoiceSession:
             )
             self._clock_remainder_ms = 0
         self._input_finished = True
+        if self._adaptive is not None:
+            self._adaptive.mark_finished()
         if self._samples:
             self._tail_flush_started = True
             if not self._started:
@@ -800,6 +972,10 @@ class BufferedVoiceSession:
             self._record_session_failure(exc)
             if self._failure_code is None:
                 self._failure_code = getattr(exc, "code", None)
+            if self._adaptive is not None:
+                self._adaptive.mark_failed(
+                    self._failure_code or getattr(exc, "code", None)
+                )
             raise
         return events
 
@@ -811,6 +987,10 @@ class BufferedVoiceSession:
             events = self._session.drain(ms)
         except Exception as exc:
             self._record_session_failure(exc)
+            if self._adaptive is not None:
+                self._adaptive.mark_failed(
+                    self._failure_code or getattr(exc, "code", None)
+                )
             raise
         self._drain_ms_total += ms
         self._drain_calls += 1
@@ -863,6 +1043,8 @@ class BufferedVoiceSession:
             return
         self._session.revoke(reason)
         self._drop_buffer()
+        if self._adaptive is not None:
+            self._adaptive.mark_closed("revoked")
 
     def close(self) -> None:
         if self._in_frame_observer or getattr(
@@ -873,9 +1055,13 @@ class BufferedVoiceSession:
             raise VoiceSessionError("callback_reentrant")
         if self._session.closed:
             self._drop_buffer()
+            if self._adaptive is not None:
+                self._adaptive.mark_closed("closed")
             return
         self._session.close()
         self._drop_buffer()
+        if self._adaptive is not None:
+            self._adaptive.mark_closed("closed")
 
     # ------------------------------------------------------------------ mode exclusion
     def step(self, *args: object, **kwargs: object) -> List[VoiceSessionEvent]:
@@ -940,6 +1126,106 @@ class BufferedVoiceSession:
     def duplex_diagnostics(self) -> Dict[str, object]:
         return self._session.duplex_diagnostics()
 
+    def applied_clock_snapshot(self) -> Dict[str, int]:
+        """Cumulative actually applied source advancement (successful frames).
+
+        Values are committed only after a V10/self step succeeds (normal
+        resampled frames and committed tail frames); failed/unexecuted or
+        underrun frames add nothing. ``correction_scaled_total`` is
+        ``advance_scaled_total - mapped_output_samples_total * 1_000_000``
+        (not the controller's planned next-frame ppm snapshot).
+        """
+
+        return {
+            "input_stream_generation": self._input_stream_generation,
+            "source_position_scaled": self._next_pos_scaled,
+            "advance_scaled_total": self._generation_advance_scaled_total,
+            "mapped_output_samples_total": (
+                self._generation_mapped_output_samples
+            ),
+            "correction_scaled_total": (
+                self._generation_advance_scaled_total
+                - self._generation_mapped_output_samples
+                * V11_SAMPLE_POSITION_SCALE
+            ),
+        }
+
+    def adaptive_diagnostics(self) -> Dict[str, object]:
+        if self._adaptive is not None:
+            return self._adaptive.diagnostics()
+        return {
+            "schema": ADAPTIVE_CLOCK_DIAGNOSTICS_SCHEMA,
+            "enabled": False,
+            "mode": "fixed_ppm",
+            "state": "fixed_ppm",
+            "frozen": False,
+            "failure_code": None,
+            "locked": False,
+            "lock_reason": "fixed_ppm",
+            "initial_ppm": self._input_clock_ppm,
+            "estimate_ppm": float(self._input_clock_ppm),
+            "raw_estimate_ppm": float(self._input_clock_ppm),
+            "effective_ppm": self._input_clock_ppm,
+            "trim_ppm": 0.0,
+            "target_samples": None,
+            "observed_buffer_samples": None,
+            "buffer_error_samples": None,
+            "out_of_range": False,
+            "stalled": False,
+            "lock_events": 0,
+            "reacquire_events": 0,
+            "rejection_events": 0,
+            "stall_events": 0,
+            "stall_recoveries": 0,
+            "underrun_events": 0,
+            "out_of_range_events": 0,
+            "estimate_updates": 0,
+            "buffer_control_updates": 0,
+            "effective_updates": 0,
+            "estimate_slew_clipped_updates": 0,
+            "effective_slew_clipped_ticks": 0,
+            "trim_clamped_updates": 0,
+            "effective_bound_clamped_ticks": 0,
+            "history_points": 0,
+            "history_capacity": 0,
+            "generation": 1,
+            "reset_events": 0,
+        }
+
+    def adaptive_progress_snapshot(self) -> Dict[str, object]:
+        if self._adaptive is not None:
+            return self._adaptive.progress_snapshot()
+        return {
+            "state": "fixed_ppm",
+            "locked": False,
+            "lock_reason": "fixed_ppm",
+            "estimate_ppm": float(self._input_clock_ppm),
+            "raw_estimate_ppm": float(self._input_clock_ppm),
+            "effective_ppm": self._input_clock_ppm,
+            "trim_ppm": 0.0,
+            "target_samples": None,
+            "observed_buffer_samples": None,
+            "buffer_error_samples": None,
+            "out_of_range": False,
+            "stalled": False,
+            "lock_events": 0,
+            "reacquire_events": 0,
+            "rejection_events": 0,
+            "stall_events": 0,
+            "stall_recoveries": 0,
+            "underrun_events": 0,
+            "out_of_range_events": 0,
+            "estimate_updates": 0,
+            "buffer_control_updates": 0,
+            "effective_updates": 0,
+            "estimate_slew_clipped_updates": 0,
+            "effective_slew_clipped_ticks": 0,
+            "trim_clamped_updates": 0,
+            "effective_bound_clamped_ticks": 0,
+            "history_points": 0,
+            "generation": 1,
+        }
+
     def buffer_diagnostics(self) -> Dict[str, object]:
         """Return bounded V11 buffering/clock accounting (no raw audio)."""
 
@@ -973,14 +1259,21 @@ class BufferedVoiceSession:
         )
         position_identity = (
             self._next_pos_scaled
-            == self._generation_mapped_output_samples * self._step_scaled
+            == self._generation_advance_scaled_total
         )
         correction_scaled = (
-            self._generation_mapped_output_samples * self._input_clock_ppm
+            self._next_pos_scaled
+            - self._generation_mapped_output_samples
+            * V11_SAMPLE_POSITION_SCALE
         )
         return {
             "schema": V11_BUFFER_DIAGNOSTICS_SCHEMA,
-            "mode": "explicit_clock_elastic_linear_resample",
+            "mode": (
+                "adaptive_clock_elastic_linear_resample"
+                if self._adaptive is not None
+                else "explicit_clock_elastic_linear_resample"
+            ),
+            "adaptive_clock_enabled": self._adaptive is not None,
             "input_clock_ppm": self._input_clock_ppm,
             "sample_position_scale": V11_SAMPLE_POSITION_SCALE,
             "resample_step_scaled": self._step_scaled,
@@ -1067,18 +1360,30 @@ class BufferedVoiceSession:
                 "source_position_samples_floor": (
                     self._next_pos_scaled // V11_SAMPLE_POSITION_SCALE
                 ),
+                "position_advance_scaled_total": (
+                    self._generation_advance_scaled_total
+                ),
+                "effective_clock_ppm": (
+                    self._step_scaled - V11_SAMPLE_POSITION_SCALE
+                ),
                 "correction_scaled": correction_scaled,
                 "correction_direction": (
                     "faster_input_consume_more"
-                    if self._input_clock_ppm > 0
+                    if correction_scaled > 0
                     else (
                         "slower_input_consume_less"
-                        if self._input_clock_ppm < 0
+                        if correction_scaled < 0
                         else "none"
                     )
                 ),
                 "position_identity_ok": bool(position_identity),
+                "static_position_identity_ok": bool(
+                    self._next_pos_scaled
+                    == self._generation_mapped_output_samples
+                    * self._step_scaled
+                ),
             },
+            "adaptive": self.adaptive_diagnostics(),
             "input_accounting": {
                 "accepted_bytes_total": self._accepted_bytes_total,
                 "accepted_samples_total": self._accepted_samples_total,
