@@ -29,8 +29,13 @@ export class Presence {
    const y=f?clamp(this.target.y*.88,-.58,.58)*f:0;
    this.x=approach(this.x,x,dt,f?.105:.24);
    this.y=approach(this.y,y,dt,f?.13:.24);
+   // A vanishing exponential otherwise changes both texture keys for minutes
+   // after the pointer leaves. Finish on the exact neutral texture once.
+   if(!focus&&Math.max(Math.abs(this.x),Math.abs(this.y))<1/4096)this.x=this.y=0;
    this.head=approach(this.head,this.x*.23,dt,.32);
+   if(!focus&&!this.x&&!this.y&&Math.abs(this.head)<1/4096)this.head=0;
    this.body=approach(this.body,available?1:0,dt,available?.54:.14);
+   if(!available&&this.body<.002)this.body=0;
    const t=this.time,phase=t*1.52+.16*Math.sin(t*.58);
    this.breath=this.body*(.34*Math.sin(phase)-.055*Math.sin(2*phase));
    this.weight=this.body*(.127*Math.sin(t*.69+.35*Math.sin(t*.3))+.036*Math.sin(t*1.13)+.06*this.head);

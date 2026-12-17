@@ -7,6 +7,7 @@ import {Attention} from './attention.mjs';
 import {signals,bind} from './actors/shared-response.mjs';
 import {leftRig,sideRig} from './actors/views.mjs';
 
+import {PoseCadence} from './cadence.mjs';
 import {Presence} from './presence.mjs';
 import {desktopFrame,Idle,Tray} from './desktop.mjs';
 
@@ -21,7 +22,7 @@ const desktop=()=>native&&single();
 const idle=new Idle(performance.now()),tray=new Tray();
 let edge=0,lastIdle=null;
 const presence=new Presence();
-let lastDetail=0;
+const cadence=new PoseCadence();
 function detail(now){
  if(!desktop()||paused||held||document.hidden)return false;
  const free=idle.enabled&&tray.mode==='hidden'&&!scripted&&!response.active&&!release&&
@@ -30,9 +31,10 @@ function detail(now){
  presence.step(now,(now-(last??now))/1000,free);
  if(presence.attending&&!was)manual();
  if(!presence.attending&&was)idle.defer(now);
- const period=presence.attending||Math.abs(presence.x)+Math.abs(presence.y)>.02?33:83;
- if((free||presence.body>.002)&&now-lastDetail>=period){lastDetail=now;return true}
- return false;
+ // Physics runs on every tick. Only the static stance can defer painting.
+ // Other views and action frames are still presented by their normal clocks.
+ if(actor.pose.facing!=='front'||scripted)return false;
+ return cadence.due(performance.now(),presence.pose);
 }
 let held=false,rebase=true,idleCount=0,frameCount=0;
 function manual(){
@@ -339,6 +341,7 @@ const support=p=>p.feet.every(f=>!f.lift)?'双脚支撑':p.feet[0].lift?'右脚�
 
 const running=()=>scripted||overlay.running||response.active||release||actor.active;
 function render(){
+ const started=performance.now();
  const p=actor.pose,shown=visiblePose(p);
  for(const view of views){
   if(single()&&view.ctx.canvas.id==='before')continue;
@@ -363,7 +366,10 @@ function render(){
    $('tray').querySelector('[data-action=pause]').textContent=$('pause').textContent;
    const {ctx,paint}=views[1],root=shown.rootOffset;
    const frame=desktopFrame(ctx.canvas,paint,root,interaction.hitAlpha,home.map((v,i)=>v-root[i]),rebase);
-   if(frame){notify(frame);rebase=false;frameCount++}
+   if(frame){
+     notify(frame);rebase=false;frameCount++;
+     cadence.presented(started,presence.pose);
+   }
  }
 }
 function pause(value){
