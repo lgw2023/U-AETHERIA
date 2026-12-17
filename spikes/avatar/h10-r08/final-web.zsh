@@ -4,6 +4,7 @@ cd "${0:A:h}"
 umask 077
 source stage.zsh
 shasum -a 256 -c logs/runtime.sha256 >/dev/null
+if ./lab.zsh; then ./lab-release.zsh || failed=1; else failed=1; fi
 ./short.zsh || failed=1
 h09_validate_stage parallel ./run bench.py study 45 --load &
 pid=$!
