@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import {pageScene} from './page-scene.mjs'
 import fs from 'node:fs'
-const contacts=JSON.parse(fs.readFileSync('contacts.json')).P02
+// Public smoke path. The acceptance path always requires local registration.
+const contacts=process.argv.includes('--synthetic')?
+ {covers:[[[490,400],[610,420],[610,540],[490,520]],[[610,420],[730,400],[730,520],[610,540]]]}:
+ JSON.parse(fs.readFileSync('contacts.json')).P02
 const make=()=>pageScene({at:()=>Array(17).fill(0)},93,contacts)
 for(const mode of ['study','turnPage']){
  const s=make();s.event(mode)
