@@ -571,6 +571,7 @@ class ToolRuntime:
         self._evict_durable_requests = evict_durable_requests
         self._history_store = history_store
         self._domain_expected_pair: tuple[Any, Any] | None = None
+        self._last_domain_failure_diagnostic: dict[str, Any] | None = None
         self._history_keep_terminal = history_keep_terminal
         self._reliable_step_hook = reliable_step_hook
         self._cond = threading.Condition(threading.RLock())
@@ -2855,6 +2856,7 @@ class ToolRuntime:
         if store is None or history is None:
             return None
         expected = self._domain_expected_pair
+        diagnostic: dict[str, Any] = {}
         try:
             code, pair = validate_runtime_domain(
                 store,
@@ -2868,12 +2870,38 @@ class ToolRuntime:
                 auto_new=(
                     auto_new and expected is None
                 ),
+                diagnostic=diagnostic,
             )
-        except Exception:
-            return "STORAGE_UNAVAILABLE"
-        if code is None and pair is not None:
-            self._domain_expected_pair = pair
+        except Exception as exc:
+            from .domain_binding import _domain_exception_diagnostic
+
+            diagnostic = {
+                "auto_new": bool(auto_new and expected is None),
+                "expected_pinned": expected is not None,
+                "validation_source": "runtime_dual_domain_exception",
+                "validation_outcome": "failed",
+                "code": "STORAGE_UNAVAILABLE",
+                **_domain_exception_diagnostic(exc),
+            }
+            code = "STORAGE_UNAVAILABLE"
+        if code is None:
+            if pair is not None:
+                self._domain_expected_pair = pair
+        else:
+            diagnostic["code"] = code
+            self._last_domain_failure_diagnostic = dict(diagnostic)
         return code
+
+    def domain_failure_diagnostic(self) -> dict[str, Any] | None:
+        """Return the latest sanitized domain validation failure diagnostic."""
+        diagnostic = self._last_domain_failure_diagnostic
+        if not isinstance(diagnostic, dict):
+            return None
+        snapshot: dict[str, Any] = {}
+        for key, value in diagnostic.items():
+            if isinstance(value, (int, bool, str)) or value is None:
+                snapshot[key] = value
+        return snapshot
 
     def domain_binding_status(self) -> dict[str, Any] | None:
         """Read-only sanitized dual-domain binding status for observers."""

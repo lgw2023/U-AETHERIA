@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import json
 import math
 import os
@@ -19,6 +20,7 @@ import platform
 import resource
 import shutil
 import sqlite3
+import stat as _stat
 import subprocess
 import sys
 import tempfile
@@ -779,6 +781,63 @@ class _Recorder:
             }
 
 
+class _SampleSpoolIntegrityError(RuntimeError):
+    """Raised when the private sample spool is missing/corrupt/incomplete."""
+
+
+def _view_receipt_result(view: Any) -> Any:
+    """Safely project receipt.result without hiding the actual view state."""
+    if not isinstance(view, dict):
+        return None
+    receipt = view.get("receipt")
+    if not isinstance(receipt, dict):
+        return None
+    return receipt.get("result")
+
+
+def _project_query_view(view: Any) -> dict[str, Any]:
+    """Return a sanitized query-view projection for failure evidence."""
+    if not isinstance(view, dict):
+        return {
+            "is_dict": False,
+            "value_type": type(view).__name__,
+        }
+    projection: dict[str, Any] = {}
+    for key in (
+        "state",
+        "status",
+        "code",
+        "message",
+        "accepted",
+        "duplicate",
+        "cancel_requested",
+        "result_available",
+        "reclaimed",
+        "evidence",
+    ):
+        if key in view:
+            projection[key] = view.get(key)
+    receipt = view.get("receipt")
+    if isinstance(receipt, dict):
+        projection["receipt_present"] = True
+        for key in ("status", "code", "message"):
+            if key in receipt:
+                projection[f"receipt_{key}"] = receipt.get(key)
+        result = receipt.get("result")
+        if result is None or isinstance(
+            result, (dict, list, int, float, bool, str)
+        ):
+            projection["receipt_result"] = result
+        else:
+            projection["receipt_result_type"] = type(result).__name__
+    else:
+        projection["receipt_present"] = False
+        projection["receipt_null"] = receipt is None
+        if receipt is not None:
+            projection["receipt_type"] = type(receipt).__name__
+    return projection
+
+
 def _sqlite_failure_probe(db_path: Path) -> dict[str, Any]:
     """Sanitized read-only failure diagnostics; never contains paths."""
 
@@ -993,7 +1052,11 @@ class _SampleSpool:
     sampling time and later embedded verbatim into the final evidence JSON
     by ``_write_evidence``; only the first/last sample dictionaries (needed
     for the existing summary section) remain in Python memory.  No forced
-    GC is used and no field/timepoint is omitted.
+    GC is used and no field/timepoint is omitted.  Reading back verifies the
+    source exists, exact byte count, line count, newline termination, valid
+    JSON objects, SHA-256 digest and retained first/last sample equality;
+    any mismatch raises ``_SampleSpoolIntegrityError`` and aborts evidence
+    publication instead of emitting silently incomplete passed evidence.
     """
 
     __slots__ = (
@@ -1005,6 +1068,7 @@ class _SampleSpool:
         "_last",
         "_peaks",
         "_closed",
+        "_digest",
     )
 
     def __init__(self, path: Path) -> None:
@@ -1023,6 +1087,7 @@ class _SampleSpool:
             for output_key, _ in _SAMPLE_PEAK_SPECS
         }
         self._closed = False
+        self._digest = hashlib.sha256()
 
     def __len__(self) -> int:
         return self._count
@@ -1035,6 +1100,10 @@ class _SampleSpool:
     def path(self) -> Path:
         return self._path
 
+    @property
+    def digest_hex(self) -> str:
+        return self._digest.hexdigest()
+
     def append(self, sample: dict[str, Any]) -> None:
         if self._closed:
             raise ValueError("sample spool is closed")
@@ -1044,9 +1113,11 @@ class _SampleSpool:
             sort_keys=True,
             separators=(",", ":"),
         )
+        encoded = line.encode("utf-8") + b"\n"
         self._handle.write(line)
         self._handle.write("\n")
-        self._bytes += len(line.encode("utf-8")) + 1
+        self._bytes += len(encoded)
+        self._digest.update(encoded)
         if self._first is None:
             self._first = sample
         self._last = sample
@@ -1067,18 +1138,115 @@ class _SampleSpool:
             self._closed = True
             try:
                 self._handle.flush()
+                os.fsync(self._handle.fileno())
             finally:
                 self._handle.close()
 
+    def _check_source(self) -> os.stat_result:
+        if not self._closed:
+            raise _SampleSpoolIntegrityError(
+                "sample spool must be closed before reading evidence"
+            )
+        try:
+            info = os.stat(self._path)
+        except FileNotFoundError as exc:
+            raise _SampleSpoolIntegrityError(
+                "sample spool source missing"
+            ) from exc
+        except OSError as exc:
+            raise _SampleSpoolIntegrityError(
+                f"sample spool source stat error: {type(exc).__name__}"
+            ) from exc
+        if not _stat.S_ISREG(info.st_mode):
+            raise _SampleSpoolIntegrityError(
+                "sample spool source is not a regular file"
+            )
+        if int(info.st_size) != self._bytes:
+            raise _SampleSpoolIntegrityError(
+                "sample spool byte mismatch: "
+                f"expected={self._bytes} actual={int(info.st_size)}"
+            )
+        return info
+
     def iter_lines(self):
-        """Yield compact JSON sample lines in original chronological order."""
-        if not self._path.exists():
-            return
-        with open(self._path, "r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.rstrip("\n")
-                if line:
-                    yield line
+        """Yield validated compact JSON sample lines in chronological order."""
+        self._check_source()
+        count = 0
+        observed_bytes = 0
+        digest = hashlib.sha256()
+        first_sample: dict[str, Any] | None = None
+        last_sample: dict[str, Any] | None = None
+        with open(self._path, "rb") as handle:
+            for raw in handle:
+                observed_bytes += len(raw)
+                if not raw.endswith(b"\n"):
+                    raise _SampleSpoolIntegrityError(
+                        "sample spool truncated line without newline at "
+                        f"index={count}"
+                    )
+                line_bytes = raw[:-1]
+                if not line_bytes:
+                    raise _SampleSpoolIntegrityError(
+                        f"sample spool empty line at index={count}"
+                    )
+                try:
+                    text = line_bytes.decode("utf-8")
+                    sample = json.loads(text)
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise _SampleSpoolIntegrityError(
+                        f"sample spool corrupt/truncated JSON at "
+                        f"index={count}: {type(exc).__name__}"
+                    ) from exc
+                if not isinstance(sample, dict):
+                    raise _SampleSpoolIntegrityError(
+                        f"sample spool non-object JSON at index={count}"
+                    )
+                if count == 0:
+                    first_sample = sample
+                last_sample = sample
+                count += 1
+                if count > self._count:
+                    raise _SampleSpoolIntegrityError(
+                        "sample spool line count exceeds written count: "
+                        f"written={self._count} observed={count}"
+                    )
+                digest.update(raw)
+                yield text
+        if observed_bytes != self._bytes:
+            raise _SampleSpoolIntegrityError(
+                "sample spool read byte mismatch: "
+                f"expected={self._bytes} actual={observed_bytes}"
+            )
+        if count != self._count:
+            raise _SampleSpoolIntegrityError(
+                "sample spool line count mismatch: "
+                f"expected={self._count} actual={count}"
+            )
+        if digest.hexdigest() != self._digest.hexdigest():
+            raise _SampleSpoolIntegrityError(
+                "sample spool SHA-256 mismatch"
+            )
+        if self._count > 0 and (
+            first_sample != self._first or last_sample != self._last
+        ):
+            raise _SampleSpoolIntegrityError(
+                "sample spool first/last sample mismatch"
+            )
+
+    def verify_integrity(self) -> dict[str, Any]:
+        """Validate the full spool without retaining sample dictionaries."""
+        count = 0
+        observed_bytes = 0
+        for line in self.iter_lines():
+            if line:
+                count += 1
+                observed_bytes += len(line.encode("utf-8")) + 1
+        return {
+            "ok": True,
+            "sample_count": count,
+            "spool_file_bytes": observed_bytes,
+            "sha256": self.digest_hex,
+        }
 
     def summary(self) -> dict[str, Any]:
         if self._count == 0 or self._first is None or self._last is None:
@@ -2207,7 +2375,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 reconcile_core, operation, call, timeout=5.0
             )
             view = settled["result"]
-            result = view.get("receipt", {}).get("result")
+            result = _view_receipt_result(view)
             check(
                 (
                     view.get("state"),
@@ -2294,7 +2462,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 query_core, operation, call, timeout=5.0
             )
             view = settled["result"]
-            result = view.get("receipt", {}).get("result")
+            result = _view_receipt_result(view)
             check(
                 (
                     view.get("state"),
@@ -2663,7 +2831,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 (
                     view.get("state"),
                     view.get("code"),
-                    view.get("receipt", {}).get("result"),
+                    _view_receipt_result(view),
                 )
                 == ("terminal", "CANCELLED", None),
                 "queue.cancel_terminal",
@@ -2867,7 +3035,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 view.get("state"),
                 view.get("status"),
                 view.get("code"),
-                view.get("receipt", {}).get("result"),
+                _view_receipt_result(view),
             )
             == ("terminal", "ok", "OK", {"value": value}),
             "sqlite.recovery_terminal_result",
@@ -2949,7 +3117,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 view.get("state"),
                 view.get("status"),
                 view.get("code"),
-                view.get("receipt", {}).get("result"),
+                _view_receipt_result(view),
             )
             == (
                 "terminal",
@@ -3053,7 +3221,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             (
                 view.get("state"),
                 view.get("code"),
-                view.get("receipt", {}).get("result"),
+                _view_receipt_result(view),
             )
             == ("terminal", "CANCELLED", None),
             "process.hold_cancelled",
@@ -3097,7 +3265,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 view.get("state"),
                 view.get("status"),
                 view.get("code"),
-                view.get("receipt", {}).get("result"),
+                _view_receipt_result(view),
             )
             == ("terminal", "unknown", "OUTCOME_UNKNOWN", None),
             "process.crash_unknown",
@@ -3162,7 +3330,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             (
                 view.get("state"),
                 view.get("code"),
-                view.get("receipt", {}).get("result"),
+                _view_receipt_result(view),
             )
             == ("terminal", "TOOL_FAILED", None)
             and "SYNTHETIC_STABILITY_SECRET_DETAIL"
@@ -3298,7 +3466,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 "idle_timeout.task_settled_before_idle",
             )
             assert final_view is not None
-            result = final_view.get("receipt", {}).get("result")
+            result = _view_receipt_result(final_view)
             check(
                 (
                     final_view.get("state"),
