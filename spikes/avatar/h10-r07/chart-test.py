@@ -12,9 +12,16 @@ with sync_playwright() as pw:
   assert 'MiB' in p.inner_text('#sample')
   p.locator('#gaps button').first.click()
   assert '47.5 ms' in p.inner_text('#details')
-  for n,peak in enumerate(['61.9','44.8','53.6','56.2']):
+  import json
+  rows=json.loads((W/'logs/segments.json').read_text())
+  for n in range(4):
    p.select_option('#trial',index=n)
-   assert peak in p.inner_text('#peaks')
+   for key in ('R06','R07'):
+    peak=rows[key]['firstMax'][n]
+    trace=[r for r in rows['cross'] if r['label']==key][n]
+    maximum=trace['early']['2']['quantiles'][-1]
+    assert maximum>=peak
+    assert f'{key} 最大 {maximum:.2f}'.rstrip('0').rstrip('.')+' ms' in p.inner_text('#peaks'),p.inner_text('#peaks')
   for w in (340,390,768):
    p.set_viewport_size(dict(width=w,height=760))
    assert p.evaluate('document.documentElement.scrollWidth')<=w
