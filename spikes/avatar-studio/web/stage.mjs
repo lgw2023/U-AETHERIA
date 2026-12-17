@@ -7,6 +7,7 @@ import {Attention} from './attention.mjs';
 import {signals,bind} from './actors/shared-response.mjs';
 import {leftRig,sideRig} from './actors/views.mjs';
 
+import {Presence} from './presence.mjs';
 import {desktopFrame,Idle,Tray} from './desktop.mjs';
 
 const $=id=>document.getElementById(id);
@@ -19,6 +20,20 @@ const notify=event=>{if(native)native.postMessage(event)};
 const desktop=()=>native&&single();
 const idle=new Idle(performance.now()),tray=new Tray();
 let edge=0,lastIdle=null;
+const presence=new Presence();
+let lastDetail=0;
+function detail(now){
+ if(!desktop()||paused||held||document.hidden)return false;
+ const free=idle.enabled&&tray.mode==='hidden'&&!scripted&&!response.active&&!release&&
+   !actor.active&&actor.pose.facing==='front'&&!overlay.pose.raise;
+ const was=presence.attending;
+ presence.step(now,(now-(last??now))/1000,free);
+ if(presence.attending&&!was)manual();
+ if(!presence.attending&&was)idle.defer(now);
+ const period=presence.attending||Math.abs(presence.x)+Math.abs(presence.y)>.02?33:83;
+ if((free||presence.body>.002)&&now-lastDetail>=period){lastDetail=now;return true}
+ return false;
+}
 let held=false,rebase=true,idleCount=0,frameCount=0;
 function manual(){
  if(idle.current)fadeLayers();
@@ -32,7 +47,7 @@ function stroll(sign,distance=170){
 function anticipate(now){
  if(!desktop()||held||document.hidden)return;
  if(tray.poll(now))syncTray();
- if(paused||tray.mode!=='hidden')return;
+ if(paused||presence.attending||tray.mode!=='hidden')return;
  const request=idle.poll(now,running(),actor.pose.facing,interaction.wave.includes('front'),edge);
  if(!request)return;
  idleCount++;lastIdle=request;
@@ -130,10 +145,23 @@ function frontPose(p,feet){
  const prev=(goal?Math.sign(goal[0]-p.rootOffset[0]):0)*.6*p.envelope;
  const gx=response.active||release?m.gaze:m.gaze+prev*(1-Math.abs(m.gaze)/.94);
  const pose={...neutral,smile:m.smile,gx,head:p.arm*.033+m.roll,stride,raise:m.raise||0,wave:m.wave||0};
+ if(desktop()&&!test&&!scripted&&!p.turn){
+   // Keep planted soles out of the idle deformation. Touch, wave and
+   // committed strides own the conflicting channels.
+   const a=presence.pose;
+   const gain=Math.max(0,1-Math.max(p.envelope,pose.raise));
+   pose.breath=a.breath*gain;
+   pose.lean=a.lean*gain;
+   if(!response.active&&!release){
+     pose.gx+=a.gx*gain*(1-Math.abs(gx));
+     pose.gy=a.gy*gain;
+     pose.head+=a.tilt*gain*(1-Math.abs(pose.head));
+   }
+ }
  if(pose.raise){
    const {hull,plane}=chart;
    const distance=amount=>{
-     const q=solve(link.arms.skeleton.L,'L',{...pose,raise:amount,lean:.28*stride.weight},stride);
+     const q=solve(link.arms.skeleton.L,'L',{...pose,raise:amount,lean:.68*pose.lean+.28*stride.weight},stride);
      return clearance(hull,q.palm,plane);
    };
    const want=pose.raise;
@@ -360,6 +388,11 @@ function setup(){
    window.petInput=(kind,u,v)=>{
      if(kind==='edge'){edge=u;return}
      if(!desktop())return;
+     if(kind==='near'){
+       if(!paused&&!held&&idle.enabled)presence.point(performance.now(),u,v);
+       return;
+     }
+     if(kind==='far'){presence.leave();return}
      if(['ink','bar','outside'].includes(kind)){
        if(!held)tray.pointer(kind,performance.now());
        return;
@@ -370,12 +403,12 @@ function setup(){
        else dismiss();
        return;
      }
-     held=kind==='hold';last=null;bankTime=0;
+     presence.leave();held=kind==='hold';last=null;bankTime=0;
      if(held){dismiss();return}
      if(kind==='drop'){rebase=true;idle.bias=0;input(reset)}
      if(kind==='tap')input(()=>touch(actor.pose.rootOffset[0]+u*1020-home[0],actor.pose.rootOffset[1]+v*776-home[1]));
    };
-   window.petState=()=>({tray:tray.mode,lastIdle,edge,idleCount,frameCount,held,tick,paused,auto:idle.enabled,idle:idle.current,
+   window.petState=()=>({detail:presence.pose,tray:tray.mode,lastIdle,edge,idleCount,frameCount,held,tick,paused,auto:idle.enabled,idle:idle.current,
      busy:!!running(),touch:response.active,root:actor.pose.rootOffset,action,view:actor.pose.facing});
    window.addEventListener('resize',()=>{if(desktop())render()});
  }
@@ -422,15 +455,16 @@ function setup(){
   location.assign(url);
  };
  document.addEventListener('visibilitychange',()=>{
-  if(native){dismiss();last=null;manual()}
+  if(native){presence.leave();dismiss();last=null;manual()}
   else if(document.hidden)pause(true);
  });
  function loop(now){
+  const refresh=detail(now);
   anticipate(now);
   if(!held&&!paused&&running()){
    bankTime+=Math.min(100,now-(last??now))*Number($('speed').value)*.03;
    if(bankTime>=1){while(bankTime>=1){advance();bankTime--}render()}
-  }
+  }else if(refresh)render();
   last=now;requestAnimationFrame(loop);
  }
  if(test)window.probe={advance,render,views,move,touch,read:()=>({tick,paused,visible:visiblePose(actor.pose),goal,

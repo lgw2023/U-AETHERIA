@@ -4,8 +4,8 @@
 <key>CFBundleIdentifier</key><string>local.avatarstudio.lab.preview</string>
 <key>CFBundleName</key><string>Avatar Preview</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>29</string>
-<key>CFBundleShortVersionString</key><string>0.29</string>
+<key>CFBundleVersion</key><string>30</string>
+<key>CFBundleShortVersionString</key><string>0.30</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>
 <key>CFBundleTypeExtensions</key><array><string>avatar</string></array>

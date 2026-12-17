@@ -16,6 +16,9 @@ static BOOL inPanel(NSPoint p,NSRect r){
 @implementation PetWindow {
     NSRect canvas,controls;
     NSString *zone;
+    BOOL nearby;
+    NSPoint previous;
+    NSTimeInterval sent;
     NSInteger edge;
     NSData *bits;
     NSInteger width,height;
@@ -29,7 +32,7 @@ static BOOL inPanel(NSPoint p,NSRect r){
 }
 - (void)setSolo:(BOOL)solo {
     [self cancelHold];_solo=solo;
-    bits=nil;residue=NSZeroPoint;zone=nil;edge=NSIntegerMax;controls=NSZeroRect;
+    bits=nil;residue=NSZeroPoint;zone=nil;nearby=NO;edge=NSIntegerMax;controls=NSZeroRect;
     [self routePointer];
 }
 - (void)place:(NSPoint)p screen:(NSScreen *)screen {
@@ -82,6 +85,19 @@ static BOOL inPanel(NSPoint p,NSRect r){
 }
 - (void)track:(NSPoint)p {
     if(_holding||!self.input)return;
+    // Share only relative offsets near the face. Never log global pointer
+    // coordinates. Coalesce motion before crossing the WebKit bridge.
+    CGFloat x=(p.x-NSMidX(canvas))/(NSWidth(canvas)*.46);
+    CGFloat y=(p.y-NSMinY(canvas)-NSHeight(canvas)*.41)/(NSHeight(canvas)*.54);
+    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+    if(hypot(x,y)<=(nearby?1.1:1)&&!inPanel(p,controls)){
+        if(!nearby||(now-sent>=.033&&hypot(x-previous.x,y-previous.y)>.018)){
+            nearby=YES;sent=now;previous=NSMakePoint(x,y);
+            self.input(@"near",x,y);
+        }
+    }else if(nearby){
+        nearby=NO;self.input(@"far",0,0);
+    }
     NSString *next=inPanel(p,controls)?@"bar":[self ink:p]?@"ink":@"outside";
     if(![zone isEqual:next]){
         zone=next;
@@ -164,9 +180,12 @@ static BOOL inPanel(NSPoint p,NSRect r){
     NSPoint old=self.frame.origin;
     NSString *event=@"none";
     NSInteger phase=second%180;
-    if(phase==7||phase==18)[self track:body];
+    if(phase>=52&&phase<=55){
+        CGFloat dx=phase<54?-.31:.31;
+        [self track:NSMakePoint(NSMidX(canvas)+dx*NSWidth(canvas),NSMinY(canvas)+(dx<0?.28:.53)*NSHeight(canvas))];
+    }else if(phase==7||phase==18)[self track:body];
     else if(phase>=8&&phase<=10)[self track:bar];
-    else [self track:clear];
+    else [self track:NSMakePoint(-80,0)];
     if(phase==18)[self inject:NSEventTypeRightMouseDown point:[self convertPointToScreen:[self client:body]]];
     if(phase==2||phase==6||phase==14||phase==36||phase==17||phase==49){
         BOOL drag=phase==6||phase==14||phase==17;
@@ -176,7 +195,7 @@ static BOOL inPanel(NSPoint p,NSRect r){
         [self inject:NSEventTypeLeftMouseDown point:p];
         [self inject:NSEventTypeLeftMouseDragged point:end];
         [self inject:NSEventTypeLeftMouseUp point:end];
-        [self track:clear];
+        [self track:NSMakePoint(-80,0)];
         event=drag?@"drop":@"tap";
     }
     NSRect frame=self.frame;
