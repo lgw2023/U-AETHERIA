@@ -11,7 +11,7 @@ import time
 import uuid
 
 from .credential_binding import loaded
-from . import text_authority
+from . import chat_notices, text_authority
 from .text_authority import SOURCE as TEXT_SOURCE
 from .text_recovery import reconcile_formats, settle_text
 from . import history_search, memory_api, memory_overview
@@ -26,7 +26,7 @@ from .proactive_generation import ProactiveGeneration
 from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
-from .live import read_route, route_memory_enabled, route_persona_enabled
+from .live import BASE_CATEGORIES, read_route, route_memory_enabled, route_persona_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, context_generation_live, conversation_generation_live, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
@@ -36,7 +36,7 @@ from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_c
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
 from .social_signals import TEST_WINDOWS
-from .store import Rejected, Store, VERSION
+from .store import CoreConnection, Rejected, Store, VERSION
 from .wire import DOMAIN_COMMANDS, ProtocolError, receive, send, stdio
 
 FAULTS = {"before_effect", "after_effect", "after_receipt"}
@@ -63,11 +63,13 @@ class Core:
             self.text_database = text_authority.database_identity(config.state / "core.sqlite")
             self.text_data_version = text_authority.data_version(store)
             self.text_wall_offset = time.time_ns() - time.monotonic_ns()
+            self.idle_text_clock = text_authority.IdleTextClock(self.text_wall_offset)
             config.observe_dedicated_write = self.observe_dedicated_write
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
             store.perception.ttl_ms = config.perception_ttl
         self.generation = uuid.uuid4().hex
+        self.notices = chat_notices.Publisher(self.generation)
         self.presentation_deliveries = {}
         self.outfits = Outfits(store, self.generation)
         self.workshop = WorkshopPresentations()
@@ -87,6 +89,7 @@ class Core:
         self.runtime_state = "starting"
         self.dsh_restarts = 0
         self.wake = asyncio.Event()
+        self.companion_wake = asyncio.Event()
         self.offset = 0
         self.deltas = deque(maxlen=64)
         self.checkpoint = None
@@ -118,7 +121,20 @@ class Core:
 
     async def schedule_companionship(self):
         while True:
-            await asyncio.sleep(PROACTIVE_TICK)
+            wait = PROACTIVE_TICK
+            now = self.proactive.clock()
+            expiry = self.proactive.auto_followup.next_expiry
+            if expiry is not None:
+                wait = min(wait, max(0, (expiry - now) / 1000))
+            presence = self.proactive.presence
+            if presence is not None:
+                wait = min(wait, max(0, presence.lease_until - self.proactive.monotonic()))
+            try:
+                async with asyncio.timeout(wait):
+                    await self.companion_wake.wait()
+            except TimeoutError:
+                pass
+            self.companion_wake.clear()
             try:
                 async with self.text_order:
                     if self.proactive.presence:
@@ -130,10 +146,22 @@ class Core:
                     self.continuous.tick()
             except sqlite3.Error:
                 diagnostic("proactive_persistence_failed")
+                await asyncio.sleep(PROACTIVE_TICK)
 
     @property
     def live_cognition(self):
         return bool(self.live and self.live.enabled and (self.live.memory_enabled or self.live.persona_enabled))
+
+    @property
+    def can_rebase_text_clock(self):
+        # Absolute deadlines in memory/persona or social context still use the
+        # stricter Core-epoch fence. Plain chat carries no timed source grant.
+        return (self.live and self.live.public.get("data_categories") == BASE_CATEGORIES
+                and not (self.preview or self.config.persona_context or self.config.social_context))
+
+    @property
+    def text_clock_offset(self):
+        return self.idle_text_clock.offset if self.can_rebase_text_clock else self.text_wall_offset
 
     @property
     def effective_recipient(self):
@@ -196,6 +224,8 @@ class Core:
 
     def check_text_database(self):
         if (self.text_database_drift or not text_authority.valid_database(self) and not self.accept_dedicated_write()):
+            if not self.text_database_drift:
+                self.notices.changed(reset=True)
             self.text_database_drift = True
             self.deltas.clear()
             self.runtime_state = self.connection = "configuration_changed"
@@ -209,6 +239,8 @@ class Core:
         except (OSError, ValueError, TypeError, KeyError, ProtocolError):
             stable = False
         if not stable:
+            if self.runtime_state != "credential_source_mismatch":
+                self.notices.changed(reset=True)
             self.deltas.clear()
             self.retire_session = True
             self.runtime_state = self.connection = "credential_source_mismatch"
@@ -287,6 +319,7 @@ class Core:
                     self.runtime_state = "ready"
                     if self.live and self.connection == "enabled":
                         self.connection = "route_ready"
+                    self.notices.changed()
                     self.runtime_started.set()
                     rotated = await self.drive(adapter, session, scope)
                     if rotated:
@@ -313,6 +346,7 @@ class Core:
                         retired = session
                         retries = 0
                         continue
+                    self.notices.changed(reset=True)
                     reason = "unavailable"
                     if changed:
                         reason = "route_disabled_or_changed"
@@ -423,8 +457,10 @@ class Core:
     async def drive(self, adapter: Adapter, session, scope):
         event = asyncio.create_task(adapter.next_event())
         used = False
+        scan_queue = True
         try:
             while True:
+                scan_queue |= self.wake.is_set()
                 self.wake.clear()
                 if self.live:
                     self.check_text_database()
@@ -441,8 +477,20 @@ class Core:
                         event.cancel()
                         await asyncio.gather(event, return_exceptions=True)
                         await self.text_worker.close()
+                        self.notices.changed()
                         event = asyncio.create_task(adapter.next_event())
-                    pending = self.store.next_input()
+                    # Core is the only queue writer. A successful submission wakes
+                    # the driver. Retain the existing external drift/permission
+                    # checks below even when the in-process queue is known empty.
+                    pending = self.store.next_input() if scan_queue else None
+                    scan_queue = pending is not None
+                    if self.can_rebase_text_clock:
+                        if pending is None:
+                            # The old worker has either settled or been reaped;
+                            # no queued input or issued text permit crosses this boundary.
+                            self.idle_text_clock.observe(time.monotonic_ns(), time.time_ns())
+                        else:
+                            self.idle_text_clock.dispatch()
                     if pending:
                         await self.continuous.stop()
                         await self.assisted.stop()
@@ -605,6 +653,8 @@ class Core:
                 text = frame["text"]
                 if self.live:
                     self.connection = "streaming"
+                if text:
+                    self.notices.prefix_changed((op, row["attempt"]))
                 for start in range(0, len(text), 512):
                     self.offset += 1
                     self.deltas.append({"offset": self.offset, "id": op, "text": text[start:start + 512]})
@@ -816,7 +866,8 @@ class Core:
             scope = self.request_scope(request)
             if method == "conversation_status":
                 retiring = bool(self.active and self.scope == scope and self.store.context_reset(self.active))
-                return {"ending_reset_reply": retiring, **conversations.status(scope), "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
+                fence = {"chat_revision": self.notices.revision} if request.get("chat_notice_version") == 1 else {}
+                return {**fence, "ending_reset_reply": retiring, **conversations.status(scope), "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
                         "basis_revision": self.basis_revision(scope, self.effective_recipient)}
             if method == "conversation_history_window":
                 if request.get("owner_id") != scope.owner_id:
@@ -874,7 +925,18 @@ class Core:
         if method == "hello":
             if request.get("version") != 1:
                 raise Rejected("unsupported_version")
-            return {"version": 1, "generation": self.generation}
+            reply = {"version": 1, "generation": self.generation}
+            if (request.get(chat_notices.METHOD) == chat_notices.VERSION
+                    and isinstance(self.store.db, CoreConnection)):
+                if not self.notices.enabled:
+                    self.store.db.watch_chat(self.notices.changed)
+                    self.notices.enabled = True
+                reply[chat_notices.METHOD] = chat_notices.VERSION
+            return reply
+        if method == "chat_snapshot_fence" and self.notices.enabled:
+            if type(request.get("chat_revision")) is not int or not valid_id(request.get("core_epoch")):
+                raise Rejected("invalid_request")
+            return {"current": request["core_epoch"] == self.generation and request["chat_revision"] == self.notices.revision}
         if isinstance(method, str) and method.startswith("_perception_") and self.perception_preview:
             return perception_command(self.store.perception, method, request)
         if isinstance(method, str) and method.startswith("_perception_") and self.proactive.context.supported:
@@ -903,6 +965,8 @@ class Core:
                 result = self.proactive.command(method, request, scope, valid_id)
                 if method in ("proactive_presence","proactive_retire"):
                     self.continuous.surface_changed()
+                if method in ("proactive_configure", "proactive_retire"):
+                    self.companion_wake.set()
                 return result
             except sqlite3.Error:
                 raise Rejected("persistence_failed") from None
@@ -1074,7 +1138,8 @@ async def run(config):
             return
         try:
             store = Store(config.state / "core.sqlite",
-                          emotion_policies=TEST_WINDOWS if config.emotion_test_windows else None)
+                          emotion_policies=TEST_WINDOWS if config.emotion_test_windows else None,
+                          connection=CoreConnection)
         except Rejected:
             diagnostic("unsupported_version")
             return
@@ -1087,6 +1152,7 @@ async def run(config):
         core.continuous.recover()
         core.settings.boot()
         scheduler = asyncio.create_task(core.schedule_companionship())
+        publisher = asyncio.create_task(core.notices.run(writer))
         try:
             while True:
                 request = await receive(reader)
@@ -1106,12 +1172,13 @@ async def run(config):
         except (EOFError, OSError, ProtocolError):
             pass
         finally:
+            publisher.cancel()
             scheduler.cancel()
             await core.assisted.stop()
             await core.reflection.stop()
             await core.continuous.stop()
             await core.generation_driver.stop()
-            await asyncio.gather(scheduler, return_exceptions=True)
+            await asyncio.gather(scheduler, publisher, return_exceptions=True)
             if core.live and not core.text_database_drift:
                 core.stop_live("host_stopped", revoked=True)
             if core.settings.transition:

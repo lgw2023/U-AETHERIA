@@ -22,6 +22,8 @@ class AutoFollowup:
         self.proactive = proactive
         self.db = proactive.db
         self.cooldown = cooldown
+        self.next_expiry = None
+        self.expiry_loaded = False
 
     def memory(self, scope, permission, ref, now, *, metadata_only=False):
         memory = self.proactive.followup_memory(scope, permission, ref["memory_id"], ref["memory_version"], now,
@@ -79,6 +81,10 @@ class AutoFollowup:
             """, [(*scope[:2], request_key, position, item["memory_id"], item["memory_version"], item["topic"],
                    min(expires, item["valid_until"] or expires))
                   for position, item in enumerate(preview["items"], 1)])
+            # A just-staged expiry may cause an early wake if the transaction
+            # rolls back, but can never postpone a committed deadline.
+            deadline = min(min(expires, item["valid_until"] or expires) for item in preview["items"])
+            self.next_expiry = min(self.next_expiry, deadline) if self.next_expiry is not None else deadline
             return {"key": request_key, "expires_at": expires, "maximum": len(preview["items"])}
 
         if change.keys() != {"revoke_auto_followup"}:
@@ -104,6 +110,21 @@ class AutoFollowup:
             if not updated.rowcount:
                 raise Rejected("version_conflict")
         return {"key": ref["key"], "revoked": True, "position": position}
+
+    def expire_scheduled(self, now):
+        # Only Core's scheduled pass advances the deadline. A nested status
+        # transaction can roll back its own expirations after reading them.
+        if self.expiry_loaded and (self.next_expiry is None or self.next_expiry > now):
+            return
+        self.expire(now)
+        self.next_expiry = self.db.execute("""
+            SELECT min(expires_at) FROM (
+                SELECT expires_at FROM local_auto_followup_plans WHERE state='active'
+                UNION ALL
+                SELECT expires_at FROM local_auto_followup_items WHERE retired IS NULL
+            )
+        """).fetchone()[0]
+        self.expiry_loaded = True
 
     def expire(self, now):
         due = self.db.execute("""

@@ -3,12 +3,13 @@
 import argparse
 import asyncio
 from collections import deque
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -26,6 +27,57 @@ from aetheria_m0.discovery_credentials import PROVIDERS, deliver, launch_pipe, m
 from aetheria_m0.wire import ProtocolError
 
 
+class RendererStop(threading.Event):
+    """Wake the launcher for renderer exit or a stop without timed PID probes."""
+
+    def __init__(self):
+        super().__init__()
+        self._changes = threading.RLock()
+        self._watch = None
+
+    def wake(self):
+        with self._changes:
+            if self._watch is not None:
+                with suppress(BlockingIOError):
+                    os.write(self._watch, b"\0")
+
+    def set(self):
+        super().set()
+        self.wake()
+
+    def wait_for_renderer(self, proc, runtime):
+        with ExitStack() as stack:
+            wake_reader, wake_writer = os.pipe()
+            stack.callback(os.close, wake_writer)
+            stack.callback(os.close, wake_reader)
+            os.set_blocking(wake_writer, False)
+            os.set_blocking(wake_reader, False)
+            watch = select.kqueue()
+            stack.callback(watch.close)
+            watch.control([select.kevent(wake_reader, filter=select.KQ_FILTER_READ,
+                                         flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR)], 0)
+            stopped = select.kevent(proc.pid, filter=select.KQ_FILTER_PROC,
+                                    flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                    fflags=select.KQ_NOTE_EXIT)
+            try:
+                watch.control([stopped], 0)
+            except ProcessLookupError:
+                proc.wait()
+                return
+            with self._changes:
+                self._watch = wake_writer
+            runtime.on_quit = self.wake
+            try:
+                while not self.is_set() and not runtime.quit and proc.poll() is None:
+                    watch.control(None, 2)
+                    with suppress(BlockingIOError):
+                        os.read(wake_reader, 4096)
+            finally:
+                runtime.on_quit = None
+                with self._changes:
+                    self._watch = None
+
+
 class Runtime:
     """A bounded event view for the current launch. The optional trace has no bridge or asset URLs."""
 
@@ -40,6 +92,7 @@ class Runtime:
         self.started = time.monotonic()
         self.process = None
         self.quit = False
+        self.on_quit = None
         self.sequence = 0
 
     def record(self, data):
@@ -59,6 +112,8 @@ class Runtime:
                 self.trace.flush()
             if data.get("kind") == "quit_requested":
                 self.quit = True
+                if self.on_quit:
+                    self.on_quit()
 
     def recent(self, after=0):
         with self.lock:
@@ -305,7 +360,7 @@ def main(args):
     st = args.state.lstat()
     if args.state.is_symlink() or st.st_uid != os.getuid() or st.st_mode & 0o077:
         raise ValueError("window preferences require a private directory")
-    quit_signal = threading.Event()
+    quit_signal = RendererStop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: quit_signal.set())
     with (
@@ -337,12 +392,7 @@ def supervise(args, runtime, binary, catalog, quit_signal, restart=None):
     failures = deque()
     while not runtime.quit and not quit_signal.is_set():
         with renderer(args, runtime, binary, catalog) as proc:
-            while (
-                proc.poll() is None
-                and not quit_signal.wait(0.25)
-                and not runtime.quit
-            ):
-                pass
+            quit_signal.wait_for_renderer(proc, runtime)
         if proc.returncode == 0 or runtime.quit or quit_signal.is_set():
             break
         now = time.monotonic()

@@ -279,7 +279,9 @@ class QuickChat:
             return {"binding": scope}
         if not self.scope or scope != self.scope:
             return {"error": "stale_binding"}
-        status = await request(self.state, "conversation_status", **scope)
+        notice_epoch = item.get("notice_epoch") if key == "chat_snapshot" else None
+        status = await request(self.state, "conversation_status", **scope,
+                               **({"chat_notice_version": 1} if notice_epoch else {}))
         archived = status["character_state"] != "active" or status["state"] != "active"
         if key != "chat_snapshot":
             self.require_active(status)
@@ -343,6 +345,13 @@ class QuickChat:
                                    turn_id=current["turn_id"])
         revision = status.get("basis_revision")
         route = await self.chat_route(status, check_disk=item.get("observe_service") is True)
+        if notice_epoch:
+            if not revision or revision[0] != notice_epoch or type(status.get("chat_revision")) is not int:
+                return {"error": "unavailable"}
+            fence = await request(self.state, "chat_snapshot_fence", core_epoch=notice_epoch,
+                                  chat_revision=status["chat_revision"])
+            if not fence.get("current"):
+                return {"error": "stale_snapshot"}
         return {"archived": archived, "context_generation": generation,
                 "ending_reset_reply": status.get("ending_reset_reply", False), "character_state": status["character_state"], "owner_id": status.get("owner_id"),
                 "permission_version": revision[2] if revision else None,

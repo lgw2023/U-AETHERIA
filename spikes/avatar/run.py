@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 import sys
-from contextlib import nullcontext, contextmanager
+from contextlib import nullcontext, contextmanager, suppress
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -11,6 +11,9 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
+import select
+import socket
+import stat
 import subprocess
 import tempfile
 import threading
@@ -30,6 +33,59 @@ LIBS = {
     "index.min.js": "c6a16464c7e9295e9d21998e4dc5c6b8baffb17737953f811546e33024391f9e",
 }
 BUNDLE = "org.uaetheria.spikeb.renderer"
+
+
+def socket_identity(path):
+    info = path.lstat()
+    if not stat.S_ISSOCK(info.st_mode):
+        raise OSError("Host control path is not a socket")
+    return info.st_dev, info.st_ino
+
+
+@contextmanager
+def chat_relay_ready(path, upstream, downstream):
+    """Wait for stream input or loss of the private Unix socket name."""
+    if not hasattr(select, "kqueue"):
+        def readable():
+            while downstream not in select.select((upstream, downstream), (), ())[0]:
+                yield
+
+        yield readable()
+        return
+
+    directory = os.open(path.parent, os.O_EVTONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        queue = select.kqueue()
+        try:
+            retired = select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME | select.KQ_NOTE_REVOKE
+            queue.control([
+                select.kevent(directory, filter=select.KQ_FILTER_VNODE,
+                              flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                              fflags=retired | select.KQ_NOTE_WRITE),
+                select.kevent(downstream, filter=select.KQ_FILTER_READ),
+            ], 0)
+            identity = socket_identity(path)
+
+            def readable():
+                # The socket begins unconnected. Register it after the handshake so
+                # a pre-connect readiness event cannot look like a stream EOF.
+                queue.control([select.kevent(upstream, filter=select.KQ_FILTER_READ)], 0)
+                while True:
+                    events = queue.control(None, 3)
+                    for event in events:
+                        if event.flags & select.KQ_EV_ERROR or event.ident == downstream.fileno():
+                            return
+                        if event.ident == directory:
+                            if event.fflags & retired or socket_identity(path) != identity:
+                                return
+                    if any(event.ident == upstream.fileno() for event in events):
+                        yield
+
+            yield readable()
+        finally:
+            queue.close()
+    finally:
+        os.close(directory)
 
 
 def prepare(args, catalog):
@@ -159,6 +215,9 @@ def bridge(args, catalog):
     outfits = None
     native_link = None
     chat = None
+    chat_observer = threading.Lock()
+    chat_connection = None
+    bridge_retiring = False
     if pet:
         from quick_chat import SOCIAL_METHODS, CONVERSATION_METHODS, SERVICE_METHODS, LIFECYCLE_METHODS, MEMORY_FIELDS, PERSONA_FIELDS, PROFILE_METHODS, QuickChat
         def binding_changed(scope):
@@ -229,9 +288,64 @@ def bridge(args, catalog):
             self.end_headers()
             self.wfile.write(data)
 
+        def chat_notices(self):
+            from aetheria_m0.chat_notices import MAX_FRAME, METHOD, VERSION
+            from aetheria_m0.host import secure_root
+            from aetheria_m0.wire import IO_TIMEOUT, ProtocolError
+
+            nonlocal chat_connection
+            with chat_observer:
+                if not chat or not chat.state or bridge_retiring or chat_connection is not None:
+                    self.send_error(503)
+                    return
+                chat_connection = self.connection
+            try:
+                path = secure_root(chat.state, create=False)
+                with socket.socket(socket.AF_UNIX) as upstream, chat_relay_ready(
+                    path, upstream, self.connection
+                ) as ready:
+                    upstream.settimeout(IO_TIMEOUT)
+                    upstream.connect(os.fspath(path))
+                    upstream.sendall(json.dumps({"method": METHOD, "version": VERSION}).encode() + b"\n")
+                    first = b""
+                    while b"\n" not in first and len(first) < MAX_FRAME:
+                        data = upstream.recv(MAX_FRAME - len(first))
+                        if not data:
+                            raise EOFError
+                        first += data
+                    if b"\n" not in first:
+                        raise ValueError("invalid notification handshake")
+                    hello = json.loads(first.split(b"\n", 1)[0])
+                    if hello == {"error": "invalid_request"} or hello == {"error": "unsupported_version"}:
+                        self.reply(b'{"legacy":true}\n', "application/x-ndjson")
+                        return
+                    if hello.get("version") != VERSION:
+                        self.send_error(503)
+                        return
+                    self.connection.settimeout(IO_TIMEOUT)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(first)
+                    for _ in ready:
+                        frame = upstream.recv(MAX_FRAME)
+                        if not frame:
+                            return
+                        self.wfile.write(frame)
+            except (EOFError, OSError, ValueError, ProtocolError):
+                pass  # Close the response. A supported renderer invalidates its projection.
+            finally:
+                with chat_observer:
+                    chat_connection = None
+
         def do_GET(self):
             try:
                 key = self.path_key()
+                if key == "chat_notices":
+                    self.chat_notices()
+                    return
                 if outfits and key == "natural-idle":
                     self.reply(blink.read(), "application/octet-stream")
                     return
@@ -426,6 +540,11 @@ def bridge(args, catalog):
         try:
             yield f"http://127.0.0.1:{server.server_port}/{epoch}", packages, rows, finished
         finally:
+            with chat_observer:
+                bridge_retiring = True
+                if chat_connection is not None:
+                    with suppress(OSError):
+                        chat_connection.shutdown(socket.SHUT_RDWR)
             if chat:
                 chat.close()
             if outfits:

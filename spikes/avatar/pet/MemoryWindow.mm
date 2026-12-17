@@ -826,6 +826,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     [self first:nil];
 }
 
+- (BOOL)visible { return _window.visible; }
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)note {
     [self closeOverview:nil];

@@ -56,9 +56,10 @@ async def stdio():
 
 
 class Peer:
-    def __init__(self, reader, writer, events=None):
+    def __init__(self, reader, writer, events=None, *, notify=None):
         self.writer = writer
         self.events = events
+        self.notify = notify
         self.skipped_deltas = 0
         self.sequence = 0
         self.response = None
@@ -72,6 +73,8 @@ class Peer:
                 if self.response is not None and frame.get("id") == self.sequence:
                     if not self.response.done():
                         self.response.set_result(frame)
+                elif self.notify is not None and "event" in frame:
+                    self.notify(frame)
                 elif self.events is not None and "event" in frame:
                     if frame["event"] == "delta" and self.events.qsize() >= 48:
                         self.skipped_deltas += 1

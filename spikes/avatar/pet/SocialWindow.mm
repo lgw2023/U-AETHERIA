@@ -112,6 +112,7 @@ static NSString *refText(NSDictionary *r) {
     _next = _status = nil;
 }
 - (void)windowWillClose:(NSNotification *)note { ++_epoch; _scope = nil; _source = nil; [self clear]; }
+- (BOOL)visible { return _window.visible; }
 - (void)close { [_window close]; }
 - (void)follow {
     if (!_window.visible || !_scope || _busy || _checking || !_status || nowMs() < _nextCheck) return;

@@ -159,6 +159,9 @@ def run(opts):
                     recovered = nav(pet, "retryPage")
                     assert recovered["focus"][-1] < row["focus"][0]
                     faults["old"] = True
+                    # The injected capability change lives only in the relay fixture.
+                    # An explicit page read exercises it without waiting for a Core event.
+                    control(pet, "latest")
                     legacy = inspect(pet, lambda r: "升级本机 Core" in r["page_status"])
                     assert legacy["scope"] == fields and legacy["draft"] == "保留这份草稿"
                     # A newer Core may rotate lifecycle while this window is waiting.

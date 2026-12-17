@@ -8,4 +8,5 @@
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)probe:(NSDictionary *)command;
 #endif
+@property (readonly) BOOL visible;
 @end

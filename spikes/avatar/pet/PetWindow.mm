@@ -126,7 +126,11 @@ static NSString *json(id value) {
     NSDictionary *_blinkFrames;
     NSString *_blinkRevision, *_blinkDiagnostic;
     BOOL _blinkLoading, _idleStopped, _blinkInstalling;
-    NSTimer *_followTimer;
+    NSTimer *_followTimer, *_noticeRetry;
+    PetNoticeReader *_noticeReader;
+    NSDictionary *_lastNotice;
+    NSUInteger _noticeRevision, _noticeFailures;
+    BOOL _noticeSupported, _noticeSleeping;
     BOOL _manualWorkshop;
     NSStatusItem *_tray;
     NSMenu *_menu;
@@ -342,7 +346,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                                              repeats:YES];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
     _timer.tolerance = .15;
+    [ws addObserver:self selector:@selector(noticeSleep:) name:NSWorkspaceWillSleepNotification object:nil];
+    [ws addObserver:self selector:@selector(noticeWake:) name:NSWorkspaceDidWakeNotification object:nil];
     [self stage:@"panel_ready"];
+    [self startNotices];
 }
 - (NSDictionary *)appearanceState {
     NSMutableDictionary *state = [[_outfits appearanceState] mutableCopy];
@@ -986,6 +993,68 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         });
     });
 }
+- (void)noticeSleep:(NSNotification *)note {
+    _noticeSleeping = YES;
+    [self retireNotices];
+    [_follower notice:NO];
+    _lastNotice = nil;
+}
+- (void)noticeWake:(NSNotification *)note {
+    _noticeSleeping = NO;
+    [self startNotices];
+}
+
+- (void)startNotices {
+    if (_noticeReader || _noticeRetry.valid || _finishing || _noticeSleeping) return;
+    if (![config[@"outfit_core_configured"] boolValue]) {
+        _lastNotice = @{@"legacy":@YES};
+        return;
+    }
+    NSUInteger revision = ++_noticeRevision;
+    __weak PetController *weak = self;
+    _noticeReader = [[PetNoticeReader alloc] initWithDelivery:^(NSDictionary *frame) {
+        PetController *owner = weak;
+        if (!owner || owner->_noticeRevision != revision || owner->_finishing) return;
+        [owner observeNotice:frame];
+    }];
+}
+
+- (void)retireNotices {
+    ++_noticeRevision;
+    [_noticeRetry invalidate]; _noticeRetry = nil;
+    [_noticeReader stop]; _noticeReader = nil;
+}
+
+- (void)observeNotice:(NSDictionary *)frame {
+    BOOL connected = frame[@"epoch"] != nil;
+    BOOL legacy = [frame[@"legacy"] boolValue] && !_noticeSupported;
+    if (connected) {
+        _noticeFailures = 0;
+        _noticeSupported = YES;
+    } else if (!legacy) {
+        frame = @{@"error":@"unavailable"};
+        [self retireNotices];
+        NSUInteger exponent = MIN(_noticeFailures++, 5);
+        __weak PetController *weak = self;
+        _noticeRetry = [NSTimer scheduledTimerWithTimeInterval:(.25 * (1U << exponent))
+                                                     repeats:NO block:^(NSTimer *timer) {
+            PetController *owner = weak;
+            if (owner) owner->_noticeRetry = nil;
+            [owner startNotices];
+        }];
+    }
+    BOOL bindingChanged = ![_lastNotice[@"epoch"] isEqual:frame[@"epoch"]];
+    _lastNotice = frame;
+    [_chat observeNotice:frame];
+    // Prefix notifications can share the stream without repeatedly probing
+    // an already leased workshop command during each chunk of a reply.
+    BOOL authorityChanged = bindingChanged || [frame[@"reset"] boolValue] || !connected;
+    if (authorityChanged || [_follower observesEmptyState]) {
+        [_follower notice:connected];
+        [self pollWorkshop];
+    }
+}
+
 - (void)configureWorkshop {
     BOOL outfit = _outfits.ownsPresentation;
     BOOL automatic = outfit ? [self automaticForActiveOutfit] : !_manualWorkshop;
@@ -1183,6 +1252,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             _chat.validatedBinding = ^(NSDictionary *binding) { [weak adoptChatBinding:binding]; };
         }
         [_chat open];
+        [_chat observeNotice:_lastNotice];
     } else if ([name isEqual:@"external_chat"]) {
         NSString *app = [NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"];
         if (app)
@@ -1436,6 +1506,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [_appearance.window close];
         _thumbnailCache = nil;
     }
+    [self retireNotices];
     [_followTimer invalidate];
     [_companion finish];
     [_follower finish];
@@ -1566,6 +1637,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 if (![self->_lastCorePID isEqual:pid] || self->_outfits.awaitingCore) {
                     if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) {
                         [self->_chat coreRestarted];
+                        if (self->_lastNotice) [self->_chat observeNotice:self->_lastNotice];
+                        if (!self->_noticeSupported) {
+                            [self retireNotices];
+                            [self startNotices];
+                        }
                         [self interruptCompanion];
                     }
                     if (self->_outfits.awaitingCore) [self->_outfits restore];

@@ -32,6 +32,8 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     double _lastStateMs;
     BOOL _readUnavailable, _completedIdleDraw, _emptyIdle, _enabled, _motion, _expressions, _polling, _switching, _finished;
     NSDictionary *_current, *_binding, *_staticScope;
+    BOOL _noticeConnected, _noticeDirty;
+    NSUInteger _noticeRevision;
     PetOutfits *_staticTarget;
     NSMutableArray<NSDictionary *> *_pending;
     NSUInteger _attempts;
@@ -53,13 +55,13 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     return [_current dictionaryWithValuesForKeys:@[@"command_id", @"core_epoch", @"generation", @"revision"]];
 }
 - (NSDictionary *)companionIdle {
-    if (_enabled && !_switching && !_readUnavailable && _emptyIdle)
+    if (_enabled && !_switching && !_readUnavailable && !_noticeDirty && _emptyIdle)
         return @{@"empty":@YES, @"revision":@(_revision)};
     return self.completedIdle;
 }
 - (NSDictionary *)ambientIdle {
     // Empty sessions have no command lease. Retain a bounded observation lifetime.
-    return _emptyIdle && nowMs()-_lastStateMs > 2000 ? nil : self.companionIdle;
+    return _emptyIdle && !_noticeConnected && nowMs()-_lastStateMs > 2000 ? nil : self.companionIdle;
 }
 - (void)changingCommand {
     _completedIdleDraw = NO;
@@ -210,12 +212,25 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     });
 }
 
+- (BOOL)observesEmptyState { return _emptyIdle || !_current; }
+
+- (void)notice:(BOOL)connected {
+    _noticeConnected = connected;
+    _noticeDirty = YES;
+    ++_noticeRevision;
+    if (!connected) {
+        _emptyIdle = NO;
+        _readUnavailable = YES;
+    }
+}
+
 - (void)poll {
     if (_finished || _switching || !_enabled) return;
     if (_current && [_current[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000)
         [self apply:nil revision:_revision];
-    if (_polling) return;
+    if (_polling || (_noticeConnected && _emptyIdle && !_noticeDirty)) return;
     NSUInteger revision = _revision;
+    NSUInteger noticeRevision = _noticeRevision;
     _polling = YES;
     NSMutableDictionary *body = [@{@"revision": @(revision), @"binding": _binding} mutableCopy];
     if (_staticScope) body[@"outfit_scope"] = _staticScope;
@@ -238,6 +253,8 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 #endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
+            if (noticeRevision != self->_noticeRevision) { [self poll]; return; }
+            self->_noticeDirty = NO;
             self->_lastStateMs = nowMs();
             self->_readUnavailable = !item || item[@"unavailable"] != nil;
             if (!self->_staticTarget && self->_readUnavailable) {

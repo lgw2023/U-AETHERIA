@@ -23,11 +23,44 @@ QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
 
+class CoreConnection(sqlite3.Connection):
+    """Publish selected row mutations only after the owning transaction commits."""
+
+    def watch_chat(self, notify):
+        self.chat_dirty = 0
+        self.chat_notify = notify
+        self.create_function("chat_changed", 1, self.chat_changed)
+        tables = {
+            "turns": 1, "conversation_history": 1, "conversation_turns": 1,
+            "character_profiles": 1, "service_operations": 2,
+            "characters": 2, "conversations": 2, "memory_invalidations": 2,
+            "persona_change_history": 2, "relationship_invalidations": 2,
+            "emotion_invalidations": 2, "social_review_revision": 2,
+            "reflection_text_grants": 2,
+        }
+        for table, priority in tables.items():
+            for verb in ("INSERT", "UPDATE", "DELETE"):
+                self.execute(f"""CREATE TEMP TRIGGER chat_{table}_{verb}
+                    AFTER {verb} ON main.{table} BEGIN SELECT chat_changed({priority}); END""")
+
+    def chat_changed(self, priority):
+        self.chat_dirty = max(self.chat_dirty, priority)
+
+    def __exit__(self, exc_type, exc, traceback):
+        dirty = getattr(self, "chat_dirty", 0)
+        self.chat_dirty = 0
+        in_transaction = self.in_transaction
+        result = super().__exit__(exc_type, exc, traceback)
+        if in_transaction and exc_type is None and dirty:
+            self.chat_notify(reset=dirty == 2)
+        return result
+
+
 class Store:
-    def __init__(self, path, *, emotion_policies=None):
+    def __init__(self, path, *, emotion_policies=None, connection=sqlite3.Connection):
         self.schema_version = VERSION
         self.cognition_clock = now_ms
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, factory=connection)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         version = self.db.execute("PRAGMA user_version").fetchone()[0]

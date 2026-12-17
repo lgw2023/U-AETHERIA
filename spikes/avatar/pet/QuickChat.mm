@@ -33,6 +33,116 @@ static NSString *failure(NSString *code) {
     return messages[code] ?: @"连接或请求失败，请确认 Host 已启动后重试";
 }
 
+// NSURLSession incrementally reads the bridge on its own delegate queue.
+// A stalled AppKit main thread has at most one scheduled delivery. A reset
+// survives coalescing, and an invalid byte stream retires the entire lease.
+@implementation PetNoticeReader {
+    NSURLSession *_session;
+    NSMutableData *_line;
+    ChatBindingCompletion _delivery;
+    NSDictionary *_pending;
+    NSString *_epoch;
+    unsigned long long _cursor;
+    BOOL _scheduled, _legacy;
+}
+
+- (instancetype)initWithDelivery:(ChatBindingCompletion)delivery {
+    if ((self = [super init])) {
+        _delivery = [delivery copy];
+        _line = [NSMutableData new];
+        NSURLSessionConfiguration *settings = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        // No heartbeat reads for unchanged state. Reconnect on EOF and sleep/wake.
+        settings.timeoutIntervalForRequest = 86400;
+        settings.timeoutIntervalForResource = 86400;
+        settings.URLCache = nil;
+        settings.connectionProxyDictionary = @{};
+        _session = [NSURLSession sessionWithConfiguration:settings delegate:self delegateQueue:nil];
+        [[_session dataTaskWithURL:[baseURL URLByAppendingPathComponent:@"chat_notices"]] resume];
+    }
+    return self;
+}
+
+- (void)stop { [_session invalidateAndCancel]; }
+
+- (void)publish:(NSDictionary *)frame {
+    @synchronized (self) {
+        if ([_pending[@"reset"] boolValue] && !frame[@"error"] && ![frame[@"reset"] boolValue]) {
+            NSMutableDictionary *combined = [frame mutableCopy];
+            combined[@"reset"] = @YES;
+            frame = combined;
+        }
+        _pending = frame;
+        if (_scheduled) return;
+        _scheduled = YES;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSDictionary *pending;
+        @synchronized (self) {
+            pending = self->_pending;
+            self->_pending = nil;
+            self->_scheduled = NO;
+        }
+        self->_delivery(pending);
+    });
+}
+
+- (BOOL)acceptLine {
+    NSDictionary *frame = [NSJSONSerialization JSONObjectWithData:_line options:0 error:nil];
+    if (![frame isKindOfClass:NSDictionary.class]) return NO;
+    if (!_epoch && [frame[@"legacy"] isEqual:@YES] && frame.count == 1) {
+        _legacy = YES;
+        [self publish:frame];
+        return YES;
+    }
+    NSNumber *cursor = frame[@"cursor"];
+    NSString *epoch = frame[@"epoch"];
+    if (![epoch isKindOfClass:NSString.class] || !epoch.length || epoch.length > 64 ||
+        ![cursor isKindOfClass:NSNumber.class] || cursor.longLongValue < 0) return NO;
+    if (!_epoch) {
+        if (frame.count != 3 || ![frame[@"version"] isEqual:@1]) return NO;
+        _epoch = epoch;
+    } else if (frame.count != 4 || ![_epoch isEqual:epoch] || ![frame[@"event"] isEqual:@"chat_notices"] ||
+               cursor.unsignedLongLongValue != _cursor + 1 ||
+               (frame[@"reset"] != (__bridge id)kCFBooleanTrue && frame[@"reset"] != (__bridge id)kCFBooleanFalse)) {
+        return NO;
+    }
+    _cursor = cursor.unsignedLongLongValue;
+    [self publish:frame];
+    return YES;
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task
+    didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completion {
+    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+    BOOL valid = [http isKindOfClass:NSHTTPURLResponse.class] && http.statusCode == 200 &&
+                 [http.MIMEType isEqual:@"application/x-ndjson"];
+    completion(valid ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+    const uint8_t *start = (const uint8_t *)data.bytes;
+    NSUInteger remaining = data.length;
+    while (remaining) {
+        const uint8_t *end = (const uint8_t *)memchr(start, '\n', remaining);
+        NSUInteger length = end ? (NSUInteger)(end - start) : remaining;
+        if (_line.length + length >= 1024) { [task cancel]; return; }
+        [_line appendBytes:start length:length];
+        if (!end) return;
+        if (![self acceptLine]) { [task cancel]; return; }
+        [_line setLength:0];
+        remaining -= length + 1;
+        start = end + 1;
+    }
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    @synchronized (self) {
+        if (_legacy) return;
+    }
+    [self publish:@{@"error":@"unavailable"}];
+}
+@end
+
 @implementation QuickChat {
     NSWindow *_window;
     MemoryWindow *_memory;
@@ -99,7 +209,11 @@ static NSString *failure(NSString *code) {
     NSUInteger _pageReads;
     double _pageMS;
 #endif
-    NSTimer *_timer;
+    NSTimer *_timer, *_auxiliaryTimer;
+    NSDictionary *_lastNotice;
+    NSString *_noticeEpoch;
+    NSUInteger _noticeRevision;
+    BOOL _noticeSupported, _legacyHost, _noticeDirty, _noticeSleeping;
     dispatch_queue_t _io;
     ChatBind _bind;
     NSDictionary *_scope;
@@ -154,6 +268,11 @@ static NSString *failure(NSString *code) {
         _io = dispatch_queue_create("org.uaetheria.pet.chat", DISPATCH_QUEUE_SERIAL);
         _pages = [NSMutableArray new];
         _drafts = [NSMutableDictionary new];
+        NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+        [workspace addObserver:self selector:@selector(noticeSleep:) name:NSWorkspaceWillSleepNotification object:nil];
+        [workspace addObserver:self selector:@selector(noticeWake:) name:NSWorkspaceDidWakeNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(noticeHide:) name:NSApplicationDidHideNotification object:NSApp];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(noticeShow:) name:NSApplicationDidUnhideNotification object:NSApp];
     }
     return self;
 }
@@ -466,14 +585,99 @@ static NSString *failure(NSString *code) {
     [NSApp activateIgnoringOtherApps:YES];
     [_window makeKeyAndOrderFront:nil];
     if (opening) { [self resetHistory]; [self reload:nil]; }
-    if (!_timer.valid) {
-        __weak QuickChat *weak = self;
-        _timer = [NSTimer scheduledTimerWithTimeInterval:.35 repeats:YES block:^(NSTimer *t){ [weak refresh]; }];
-        _timer.tolerance = .05;
+    [self startNotices];
+}
+
+- (void)startLegacyRefresh {
+    if (_timer.valid) return;
+    __weak QuickChat *weak = self;
+    _timer = [NSTimer scheduledTimerWithTimeInterval:.35 repeats:YES block:^(NSTimer *t){ [weak refresh]; }];
+    _timer.tolerance = .05;
+}
+
+- (void)retireNotices {
+    ++_noticeRevision;
+    [_timer invalidate]; _timer = nil;
+    _noticeEpoch = nil;
+    _noticeDirty = NO;
+}
+
+- (void)startNotices {
+    if (!_window.visible || NSApp.hidden || _noticeSleeping || _noticeEpoch) return;
+    if (_legacyHost) {
+        [self startLegacyRefresh];
+        [self refresh];
+    } else if (_lastNotice) {
+        [self observeNotice:_lastNotice];
     }
 }
 
+- (void)observeNotice:(NSDictionary *)frame {
+    _lastNotice = frame;
+    if (!_window.visible || NSApp.hidden || _noticeSleeping || !frame) return;
+    if ([frame[@"legacy"] boolValue] && !_noticeSupported) {
+        [self retireNotices];
+        _legacyHost = YES;
+        [self startNotices];
+        return;
+    }
+    if (!frame[@"epoch"]) {
+        if (!_noticeEpoch && !_online) return;
+        [self retireNotices];
+        [self resetHistory];
+        [_memory connectionLost:@"unavailable"];
+        _status.stringValue = failure(@"unavailable");
+        [self controls];
+        return;
+    }
+    if (_legacyHost || (_noticeEpoch && ![_noticeEpoch isEqual:frame[@"epoch"]])) {
+        [self retireNotices];
+        [self resetHistory];
+        _legacyHost = NO;
+    }
+    BOOL initial = _noticeEpoch == nil;
+    _noticeSupported = YES;
+    _noticeEpoch = frame[@"epoch"];
+    if ([frame[@"reset"] boolValue]) [self invalidateReplyProjection];
+    if (!_scope.count && !_busy && _unboundChoices && !initial) {
+        [self choices:_characters.selectedItem.representedObject];
+        return;
+    }
+    _noticeDirty = YES;
+    [self refresh];
+}
+
+- (void)noticeSleep:(NSNotification *)note { _noticeSleeping = YES; [self noticeHide:note]; }
+- (void)noticeWake:(NSNotification *)note { _noticeSleeping = NO; [self noticeShow:note]; }
+- (void)noticeHide:(NSNotification *)note {
+    [self retireNotices];
+    [self invalidateReplyProjection];
+    _online = NO;
+    [self controls];
+}
+- (void)noticeShow:(NSNotification *)note { [self startNotices]; }
+
+- (void)observeAuxiliaryWindows {
+    if (_auxiliaryTimer.valid) return;
+    __weak QuickChat *weak = self;
+    _auxiliaryTimer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
+        QuickChat *chat = weak;
+        if (!chat || (!chat->_social.visible && !chat->_memory.visible)) {
+            [timer invalidate];
+            return;
+        }
+        if (chat->_legacyHost) return;
+        [chat->_social follow];
+        if (chat->_memory.watchingUse && NSProcessInfo.processInfo.systemUptime >= chat->_nextServiceRead)
+            [chat refresh];
+    }];
+    _auxiliaryTimer.tolerance = .15;
+}
+
 - (void)coreRestarted {
+    [self retireNotices];
+    _lastNotice = nil;
+    _legacyHost = NO;
     [_social close];
     ++_resetBindingRevision;
     [_conversationManager invalidateSearch];
@@ -557,6 +761,7 @@ static NSString *failure(NSString *code) {
 
 - (void)openSocial:(id)sender {
     [_social openForOwner:_socialOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
+    [self observeAuxiliaryWindows];
 }
 - (void)openPersona:(id)sender {
     [_persona openForOwner:_personaOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
@@ -564,8 +769,8 @@ static NSString *failure(NSString *code) {
 - (void)openProfile:(id)sender {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
-- (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; [self observeAuxiliaryWindows]; }
+- (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [self retireNotices]; [_auxiliaryTimer invalidate]; _auxiliaryTimer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; ++_resetBindingRevision; [self stop]; }
 
 - (NSURL *)resetJournal {
@@ -1078,14 +1283,20 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)refresh {
-    [_social follow];
+    if (_legacyHost) [_social follow];
+    else if (!_noticeEpoch) return;
 #ifdef PET_INSTRUMENTATION
     if (_pauseStream) return;
 #endif
-    if (!_window.visible || _busy || _polling) return;
+    if (!_window.visible || NSApp.hidden) return;
+    if (_busy || _polling) {
+        if (_noticeEpoch) _noticeDirty = YES;
+        return;
+    }
+    _noticeDirty = NO;
     if (!_scope.count) {
         NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-        if (!_unboundChoices || now < _nextChoicesRead) return;
+        if (!_legacyHost || !_unboundChoices || now < _nextChoicesRead) return;
         _nextChoicesRead = now + 3;
         _polling = YES;
         NSUInteger revision = _revision;
@@ -1099,11 +1310,14 @@ static NSString *failure(NSString *code) {
     }
     _polling = YES;
     NSUInteger revision = _revision;
+    NSString *noticeEpoch = _noticeEpoch;
+    NSUInteger noticeRevision = _noticeRevision;
     NSMutableDictionary *body = [_scope mutableCopy];
     NSUInteger sourceRevision = _sourceRevision;
     NSUInteger reading = _readingGeneration;
     NSString *read = _readError ? @"hold" : (_read ?: (_browsing ? @"hold" : @"follow"));
     body[@"read"] = read;
+    if (noticeEpoch) body[@"notice_epoch"] = noticeEpoch;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (_memory.watchingUse && now >= _nextServiceRead) {
         body[@"observe_service"] = @YES;
@@ -1122,11 +1336,24 @@ static NSString *failure(NSString *code) {
     body[@"seq"] = _seq;
     [self rpc:@"chat_snapshot" body:body done:^(NSDictionary *r){
         self->_polling = NO;
-        if (revision != self->_revision || sourceRevision != self->_sourceRevision || reading != self->_readingGeneration || !self->_window.visible) {
+        if (self->_noticeEpoch && (self->_noticeDirty || [r[@"error"] isEqual:@"stale_snapshot"])) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (self->_noticeDirty && self->_noticeEpoch) [self refresh];
+            });
+        }
+        if (noticeRevision != self->_noticeRevision || revision != self->_revision || sourceRevision != self->_sourceRevision || reading != self->_readingGeneration || !self->_window.visible) {
 #ifdef PET_INSTRUMENTATION
             if (self->_traceStream) evidence(@{@"kind":@"chat_prefix_retired", @"request_revision":@(revision),
                                                 @"window_revision":@(self->_revision)});
 #endif
+            return;
+        }
+        if (noticeEpoch && [r[@"error"] isEqual:@"stale_snapshot"]) {
+            self->_noticeDirty = YES;
+            return;
+        }
+        if (noticeEpoch && r[@"core_generation"] && ![noticeEpoch isEqual:r[@"core_generation"]]) {
+            [self observeNotice:@{@"error":@"unavailable"}];
             return;
         }
         self->_online = r[@"error"] == nil;
@@ -1218,7 +1445,6 @@ static NSString *failure(NSString *code) {
             self->_status.stringValue = @"角色或会话已归档，已保留历史与草稿";
         }
         [self controls];
-
     }];
 }
 
@@ -1537,7 +1763,7 @@ static NSString *failure(NSString *code) {
     }];
 }
 #ifdef PET_INSTRUMENTATION
-- (BOOL)timerActive { return _timer.valid; }
+- (BOOL)timerActive { return _timer.valid || _noticeEpoch != nil; }
 - (void)windowDidChangeOcclusionState:(NSNotification *)note {
     evidence(@{@"kind":@"chat_visibility", @"window":@(_window.windowNumber),
                @"visible":@(_window.visible && (_window.occlusionState & NSWindowOcclusionStateVisible)),
@@ -1613,7 +1839,7 @@ static NSString *failure(NSString *code) {
         }
     } else if ([action isEqual:@"traceStream"]) _traceStream = YES;
     else if ([action isEqual:@"pauseStream"]) _pauseStream = YES;
-    else if ([action isEqual:@"resumeStream"]) _pauseStream = NO;
+    else if ([action isEqual:@"resumeStream"]) { _pauseStream = NO; [self refresh]; }
     else if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
         NSPopUpButton *popup = [action isEqual:@"character"] ? _characters : _conversations;
         if (command[@"id"]) [popup selectItemAtIndex:[popup indexOfItemWithRepresentedObject:command[@"id"]]];
@@ -1628,7 +1854,7 @@ static NSString *failure(NSString *code) {
     } else if ([action isEqual:@"basis"]) {
         if (_basisButton.enabled) [_basisButton performClick:nil];
     } else if ([action isEqual:@"close"]) [_window performClose:nil];
-    else if ([action isEqual:@"hide"]) [_window orderOut:nil];
+    else if ([action isEqual:@"hide"]) { [_window orderOut:nil]; [self noticeHide:nil]; }
     else if ([action isEqual:@"compose"]) {
         [_window makeFirstResponder:_input];
         [_input setMarkedText:@"ni" selectedRange:NSMakeRange(2,0) replacementRange:NSMakeRange(NSNotFound,0)];
@@ -1698,7 +1924,7 @@ static NSString *failure(NSString *code) {
         @"limits":@[@(HistoryPageLimit),@(HistoryRowsPerPage),@(HistoryPageBytes),@(HistoryTextBytes)],
         @"history":probeText, @"draft":_input.string, @"operation":_operation ?: @"",
         @"scope":_scope ?: @{}, @"seq":_seq ?: @0, @"send_enabled":@(_send.enabled),
-        @"cancel_enabled":@(_cancel.enabled), @"timer":@(_timer.valid),
+        @"cancel_enabled":@(_cancel.enabled), @"timer":@([self timerActive]), @"notice_stream":@(_noticeEpoch != nil),
         @"character_id":_characters.selectedItem.representedObject ?: @"",
         @"character":_characters.titleOfSelectedItem ?: @"", @"conversations":_conversations.itemTitles,
         @"conversation_capability":@(_conversationOwner != nil),@"create_title":_create.title});

@@ -28,7 +28,7 @@ from aetheria_m0 import discovery_credentials as discovery_config
 from aetheria_m0.credential_binding import database_scope
 from aetheria_m0.credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION, SQLITE_FLAG
 from dependencies import LOCK_RESOURCE, digest, inspect
-from pet_window import Catalog, Runtime, owned_host, parser, supervise
+from pet_window import RendererStop, Catalog, Runtime, owned_host, parser, supervise
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import Rejected
 from aetheria_m0.host import SOCKET, secure_root
@@ -213,7 +213,7 @@ class Session:
         self.root, self.build = root, build
         self.saved = None
         self.thread = self.runtime = None
-        self.stop = threading.Event()
+        self.stop = RendererStop()
         self.host_process = self.preview = self.editor = None
         self.discovery_preview = self.discovery_editor = self.discovery_pending = None
         self.load_reply = queue.Queue(maxsize=1)
