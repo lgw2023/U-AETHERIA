@@ -56,3 +56,36 @@ node adapters/preview/check_presence.cjs "$PRIVATE_OUT/presence.html"
 - 中断瞬间比较上一帧，恢复期间逐帧检查位移突跳，释放时比较同一时刻的基础动作，检查残留偏移和透明度。每个部件按网格顶点的最大距离计算。默认接管和释放误差上限 0.25 px，过渡突跳阈值为画布长边的 3.5%，可按已验收的角色轨道指定。该检查定位待复核的异常，不自动修改素材或能力声明。
 
 `web/mixed-track.mjs` 使用 30 Hz 的八秒待机轨道，依次在第 36、50、129、147 帧发出轻触、改向、轻触、重新轻触。第 104、201 帧验证恢复。仅映射头部、水平注视和呼吸，保留闭眼隔离。
+
+### 离线审阅与批量检查
+
+使用可信的 Studio compare 或 Lab31 静立审阅导出，必须包含嵌入式模型 JSON 和 PNG。一次载入一至八个不同模型。生成器只读取数据，使用当前版本的求值与渲染代码。模型、页面、检查记录及截图保存在私有目录。
+
+```sh
+python3 adapters/preview/safety_review.py "$EXPORT" --profiles "$PROFILE" --out "$OUT/safety.html"
+node adapters/preview/check_safety.cjs "$OUT/safety.html" "$OUT/results" --fail-on-findings
+```
+
+浏览器打开生成页，选择模型和参数范围，点击「检查全部帧」。检查完毕会跳到首个异常帧。下方条带标出所有异常帧，点击类别或部件记录可以跳转。方向键逐帧检查。遮挡放大图依次显示中性、当前与差异，红色表示完整合成 Alpha 也低于 128，金色表示其他图层仍有覆盖。检查结果包含超限点、坐标、中性帧的主要覆盖部件和当前合成 Alpha。中性归属按独立层 Alpha 最大值标注，同值优先靠上的层。它用于定位区域，不能单凭归属确定变形原因。完整合成降到阈值以下可能来自轮廓移动，不自动判定为画稿破洞。
+
+批量检查使用 Node 可解析的 Playwright 与本机 Chromium，无需服务。每个模型单独检查已检范围和实验范围，保存首帧截图、逐帧 JSON 及 summary.json。默认只在工具或检查过程出错时返回 1。指定 `--fail-on-findings` 后，已检范围有任何发现时返回 2。未绑定项独立记录为检查次数 0。实验范围的发现不会提升能力声明或单独触发此门槛。
+
+### 模型检查配置
+
+`--profiles` 为可选 JSON。键为模型 id，recipeHash 和 manifest 从同一份导出复制，生成时核对匹配。以下示例使用假名及占位摘要。
+
+```json
+{
+  "sample": {
+    "recipeHash": "replace-with-recipe-hash",
+    "manifest": "replace-with-manifest-hash",
+    "seams": [{"a":"cuff","b":"hand","at":[82,92],"limit":0.5}],
+    "soles": [{"part":"heel","at":[51,145],"limit":0.5}],
+    "covers": [{"parts":["collar","scarf"],"at":[54,83],"radius":9,"limit":0}],
+    "jump": 6,
+    "restore": 0.25
+  }
+}
+```
+
+坐标取自已配准的中性姿态。seams 的取点必须位于两个部件网格内，soles 使用各自鞋底接触点，不能共用另一角色的身高或原点。内置轨道为原地双脚支撑。自定义步态调用 inspect 时还须传入 root 和以部件 id 为键的 contacts。covers 的 radius 是原图像素半径，limit 是允许损失的像素数。可加 follow 指定一个网格，按注册点平移采样区域。检查使用区域内的中性实心像素，未覆盖整张画布。未提供配置时只检查网格、声明共享覆盖的共点及时间连续性。

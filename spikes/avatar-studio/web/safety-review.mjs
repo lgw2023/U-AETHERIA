@@ -1,0 +1,195 @@
+import {PoseEvaluator} from './pose-runtime.mjs';
+import {WebGLPoseRenderer} from './webgl-adapter.mjs';
+import {MotionSafety} from './motion-safety.mjs';
+import {mixedTrack,rate} from './mixed-track.mjs';
+const $=id=>document.getElementById(id);
+const items=JSON.parse($('items').textContent);
+const names={mesh:'网格翻转与塌缩',seam:'关节接缝',cover:'遮挡显露',sole:'脚底漂移',recovery:'中断与恢复'};
+const phase={idle:'待机',touch:'轻触',redirect:'改向',response:'回应',restore:'恢复'};
+const stamp=i=>'F'+String(i).padStart(3,'0');
+const add=(el,tag,text)=>{
+ const child=document.createElement(tag);
+ child.textContent=text;el.append(child);return child;
+};
+let replayFault,renderer,evaluator,model,profile,track,report,frame=0,raf=0,locked=false;
+const test=location.hash==='#test';
+function pause(){cancelAnimationFrame(raf);raf=0;$('play').textContent='播放'}
+function lock(b){
+ locked=b;
+ for(const el of document.querySelectorAll('input,button,select'))el.disabled=b;
+ $('save').disabled=b||!report;
+}
+function clear(){
+ report=null;replayFault=null;
+ for(const id of ['summary','events','plot','detail'])$(id).replaceChildren();
+ $('save').disabled=true;$('zoom').hidden=true;
+}
+function fail(error){
+ pause();clear();lock(false);
+ for(const id of ['scan','play','seek','next','prev'])$(id).disabled=true;
+ $('status').textContent='检查中止 · '+error.message;
+ $('detail').textContent='当前模型没有完整结果。请核对绑定、网格和 WebGL2 支持。';
+}
+function pose(row){
+ const f=evaluator.evaluate(row.values,row.index/rate,{meshTargets:true});
+ if(report?.probe)replayFault(f,row.index);
+ return f;
+}
+function render(i,highlight){
+ frame=Math.min(240,Math.max(0,i));
+ const row=track[frame],events=report?.rows[frame]?.findings??[];
+ const issue=highlight??events[0];
+ $('seek').value=frame;
+ $('clock').textContent=stamp(frame)+'　'+(frame/rate).toFixed(2)+' s　'+phase[row.phase];
+ const c=$('overlay'),ctx=c.getContext('2d');
+ ctx.clearRect(0,0,c.width,c.height);
+ $('zoom').hidden=issue?.kind!=='cover';
+ const invalid=events.some(r=>r.kind==='mesh');
+ // Show an explicit neutral reference for invalid geometry. Never submit a fold.
+ renderer.draw(pose(invalid?track[0]:row),{forcePresent:true});
+ if(issue){
+   const [x,y]=issue.at,k=Math.max(1,c.height/470);
+   ctx.beginPath();ctx.arc(x,y,12*k,0,Math.PI*2);
+   for(const [dx,dy] of [[1,0],[0,1]]){
+     ctx.moveTo(x-17*k*dx,y-17*k*dy);ctx.lineTo(x+17*k*dx,y+17*k*dy);
+   }
+   ctx.strokeStyle='white';ctx.lineWidth=k*4;ctx.stroke();
+   ctx.strokeStyle='#cf4824';ctx.lineWidth=k*2;ctx.stroke();
+   if(issue.kind==='cover'){
+     const z=$('zoom').getContext('2d');
+     z.clearRect(0,0,340,112);z.imageSmoothingEnabled=false;
+     const sx=Math.floor(x)-20,sy=Math.floor(y)-20;
+     const crop=left=>z.drawImage($('actor'),sx,sy,40,40,left,0,112,112);
+     crop(114);
+     renderer.draw(pose(track[0]),{forcePresent:true});
+     crop(0);
+     renderer.draw(pose(row),{forcePresent:true});
+     crop(228);
+     for(const p of issue.points){
+       if(p.x<sx||p.x>=sx+40||p.y<sy||p.y>=sy+40)continue;
+       z.fillStyle=p.compositeAlpha<128?'#c40043':'#ffad21';
+       z.fillRect(228+(p.x-sx)*2.8,(p.y-sy)*2.8,3,3);
+     }
+   }
+   const unit=issue.kind==='mesh'||issue.reason==='opacity'?'':' px';
+   const info=issue.kind==='mesh'?(issue.triangle<0?issue.reason:'三角形 '+issue.triangle+' · 面积比 '+issue.areaRatio.toFixed(4)):
+     issue.kind==='cover'?issue.value+' px 覆盖减少，完整合成中 '+issue.through+' px 低于透明阈值':
+     issue.value.toFixed(3)+unit+'　上限 '+issue.limit+unit;
+   $('detail').textContent=stamp(frame)+'　'+names[issue.kind]+'　'+issue.parts.join(' / ')+
+     '　'+info+'　坐标 ('+issue.at.map(v=>v.toFixed(1)).join(', ')+')'+(invalid?'　无效网格，仅显示中性参考。':'');
+ }else $('detail').textContent=report?'当前帧未发现超限项。未绑定的项目不计入结论。':'点击「检查全部帧」检查当前模型和参数范围。';
+}
+function show(i,issue){
+ pause();
+ try{render(i,issue)}catch(error){fail(error)}
+}
+function summary(){
+ const {rows,first}=report,problems=rows.filter(r=>r.findings.length);
+ $('status').textContent='已检查 '+rows.length+' 帧　·　'+problems.length+' 帧待复核';
+ for(const [key,title] of Object.entries(names)){
+   const line=add($('summary'),'div','');line.className='row';
+   add(line,'b',title);
+   const count=rows.filter(r=>Object.hasOwn(r.metrics,key)).length;
+   if(first[key]){
+     const item=first[key];
+     add(line,'button',stamp(item.index)+'　定位 ↗').onclick=()=>show(item.index,item);
+   }else if(!count)add(line,'em','未绑定');
+   else add(line,'span',count+' 帧未超限');
+ }
+ for(const r of problems)add($('plot'),'i','').style.left=r.index/2.4+'%';
+ for(const {index,id,kind,at} of report.byPart){
+   const f=rows[index].findings.find(r=>r.kind===kind&&r.parts.includes(id));
+   add($('events'),'button',stamp(index)+'　'+names[kind]+' · '+id).onclick=()=>show(index,{...f,at});
+ }
+}
+async function scan(inject){
+ if(locked)return;
+ pause();clear();lock(true);
+ const audit=new MotionSafety(model,profile),rows=[];
+ let index=0;
+ try{
+   for(const row of track){
+     index=row.index;
+     const p=pose(row);
+     if(test&&inject)inject(p,index);
+     const readCover=ids=>{
+       renderer.draw(ids?{...p,parts:p.parts.map(q=>ids.includes(q.id)?q:{...q,opacity:0})}:p);
+       return renderer.read();
+     };
+     const expected=row.expected?evaluator.evaluate(row.expected,index/rate,{meshTargets:true}):null;
+     const result=audit.inspect(p,{...row,expected,readCover,identify:true});
+     rows.push({...row,...result});
+     if(index%12===0){
+       $('status').textContent='检查中　'+(index+1)+' / 241';
+       if(!result.metrics.mesh)render(index);
+       await new Promise(resolve=>setTimeout(resolve,0));
+     }
+   }
+   replayFault=inject;
+   if(inject)$('mode').textContent='合成故障测试';
+   report={byPart:[...audit.byPart.values()],model:model.id,recipeHash:model.recipeHash,manifest:model.manifest,rate,profile,
+     research:$('research').checked,probe:!!inject,rows,first:audit.first,peak:audit.peak,
+     seamCount:audit.pairs.length,soleCount:audit.soles.length,coverCount:audit.covers.length};
+   summary();lock(false);render(rows.find(r=>r.findings.length)?.index??0);
+   return report;
+ }catch(error){
+   fail(Error(stamp(index)+' · '+error.message));
+   if(test)throw error;
+ }
+}
+async function load(){
+ if(locked)return;
+ pause();clear();lock(true);
+ try{
+   renderer?.dispose();
+   ({model,profile}=items[$('model').selectedIndex]);
+   const research=$('research').checked;
+   $('mode').textContent=research?'实验范围':'已检范围';
+   $('status').textContent='载入中…';
+   track=mixedTrack(model.bindings,research);
+   evaluator=new PoseEvaluator(model.recipe,model.geometry);
+   const old=$('actor'),canvas=old.cloneNode();old.replaceWith(canvas);
+   renderer=new WebGLPoseRenderer(canvas,{sharedCoverage:model.sharedCoverage});
+   const size=model.recipe.canvas.size;
+   [$('overlay').width,$('overlay').height]=size;
+   await renderer.load(size,model.geometry.parts,p=>({key:p.id,url:model.textures[p.id]}));
+   $('status').textContent='尚未检查　·　'+model.geometry.parts.length+' 个部件';
+   render(0);lock(false);
+ }catch(error){fail(error);if(test)throw error}
+}
+items.forEach(({model:m})=>add($('model'),'option',m.id));
+$('model').onchange=$('research').onchange=load;
+$('scan').onclick=()=>scan();
+$('seek').oninput=e=>show(e.target.valueAsNumber);
+$('prev').onclick=()=>show(frame-1);$('next').onclick=()=>show(frame+1);
+$('play').onclick=()=>{
+ if(raf)return pause();
+ const start=performance.now()-(frame===240?0:frame*1000/rate);
+ $('play').textContent='暂停';
+ function tick(now){
+   try{
+     const i=Math.min(240,Math.max(0,Math.floor((now-start)*rate/1000)));
+     if(i!==frame)render(i);
+     if(frame===240)pause();else raf=requestAnimationFrame(tick);
+   }catch(error){fail(error)}
+ }
+ raf=requestAnimationFrame(tick);
+};
+$('save').onclick=()=>{
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+ link.download='motion-safety-'+(report.research?'experimental':'checked')+'.json';
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+document.addEventListener('keydown',e=>{
+ if(locked||$('seek').disabled||e.target.matches('select,input'))return;
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){
+   e.preventDefault();show(frame+(e.key==='ArrowLeft'?-1:1));
+ }
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+window.addEventListener('pagehide',e=>{if(!e.persisted)renderer?.dispose()});
+await load();
+if(test)window.probe={scan,render,select:async(i,research)=>{
+ $('model').selectedIndex=i;$('research').checked=research;await load();
+},dispose:()=>{renderer.dispose();return renderer.ownership()}};

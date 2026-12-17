@@ -73,3 +73,24 @@ test('interrupted blends replace old deadlines and recover to the current moving
  }
  assert(mixedTrack({}).every(r=>!Object.keys(r.values).length));
 });
+test('isolated cover loss is attributed even if the composite stays opaque',()=>{
+ const a=new MotionSafety(model,profile);
+ const solid=gpu(),hole=gpu();
+ hole[4*(5*8+3)+3]=0;
+ a.inspect(frame(),{index:0,readCover:()=>solid,identify:true});
+ const r=a.inspect(frame(),{index:1,readCover:ids=>ids?hole:solid,identify:true});
+ assert.equal(r.findings[0].through,0);
+ assert.deepEqual(r.findings[0].points,[{x:3,y:2,owner:'coat',compositeAlpha:255}]);
+ const s=a.inspect(frame(),{index:2,readCover:()=>hole,identify:true});
+ assert.equal(s.findings[0].through,1);
+});
+test('each implicated seam layer keeps its own first point across repeats',()=>{
+ const a=new MotionSafety(model,{seams:profile.seams});
+ a.inspect(frame(),{index:0});
+ for(let i=1;i<=2;i++){
+   const f=frame();move(f.parts[1],i);
+   a.inspect(f,{index:i});
+ }
+ assert.deepEqual([...a.byPart.values()].map(({id,index,at})=>[id,index,at]),
+   [['chest',1,[4,3]],['coat',1,[5,3]]]);
+});

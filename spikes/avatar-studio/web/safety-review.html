@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src data:; style-src 'unsafe-inline'; img-src data:; connect-src data:; base-uri 'none'">
+<title>混合动作检查 · Avatar Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ed;color:#182f2d;font:15px/1.55 'PingFang SC',sans-serif}
+main{width:min(94vw,1260px);margin:3vh auto;border-top:3px solid}header,nav,footer,.tools,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}h1{font:600 31px 'Songti SC',serif;letter-spacing:.035em;margin:.48em 0}small,output,code{font:13px/1.5 Menlo,monospace}
+nav{background:#1b3532;color:#eff7ed;padding:11px 16px}button,select{font:inherit;cursor:pointer;color:inherit;border:0;padding:7px 12px;background:#375550}button:disabled{opacity:.5;cursor:default}
+select{max-width:100%}#scan,.tools button:first-child{background:#bce7d3;color:#133934;font-weight:600}input{accent-color:#5ba887}#save{margin-left:auto}
+section{display:grid;align-items:start;grid-template-columns:1.6fr 1fr;gap:26px;margin:20px 0}figure{margin:0;background:#18302d;color:#eff7ed;min-width:0}
+#stage{height:clamp(320px,53vh,620px);position:relative;background:radial-gradient(ellipse at 50% 38%,#f8fbef,#cedfd9)}
+#stage canvas{position:absolute;width:100%;height:100%;object-fit:contain}#overlay{pointer-events:none}
+.tools{padding:9px 15px;gap:7px}#seek{display:block;width:calc(100% - 32px);margin:7px 16px 0}#plot{height:14px;margin:0 22px;background:#395852;position:relative}
+#plot i{position:absolute;top:0;height:100%;width:3px;background:#ff996e}#clock{margin-left:auto}aside{min-width:0}
+h2{font-size:20px;margin:0}#status{color:#206752;margin:6px 0 14px;min-height:24px}
+.row{border-top:1px solid #b6c7be;padding:12px 2px;gap:5px}.row span{color:#2e705e}
+.row button,.tools button{font-size:14px}.row button{color:#92371d;background:#f5dbca;font-weight:600}
+.row em{color:#656e6c;font-style:normal;font-size:13px}
+#detail{padding:14px;background:#e6ece4;overflow-wrap:anywhere;font-size:14px;min-height:84px}
+#events{display:flex;flex-wrap:wrap;gap:6px;max-height:125px;overflow:auto;margin:12px 0}
+#events button{background:#ebded0;color:#733a22;font-size:13px}
+#zoom{display:block;width:min(100%,340px);background:#d3ded8;margin-top:6px}
+#zoom[hidden],#zoom[hidden]+small{display:none}
+#zoom+small{font-size:12px;display:block;margin:4px 0}
+footer{border-top:1px solid;padding-top:10px;font-size:13px}#mode{color:#a04424}
+@media(max-width:850px){section{grid-template-columns:1fr}header,nav{gap:7px}h1{font-size:24px}#stage{height:380px}.tools{padding:8px}button{padding:7px}#save{margin-left:0}}
+</style>
+<main><header><h1>混合动作检查</h1><small>AVATAR STUDIO　/　LAB 32　+　30 Hz</small></header>
+<nav><select id="model" aria-label="模型"></select><label><input type="checkbox" id="research">包含实验参数</label>
+<button id="scan">检查全部帧</button><button id="save" disabled>导出记录</button></nav>
+<section>
+<figure><div id="stage"><canvas id="actor"></canvas><canvas id="overlay"></canvas></div>
+<div id="plot"></div><input id="seek" aria-label="帧" type="range" min="0" max="240" value="0">
+<div class="tools"><button id="play">播放</button><button id="prev">上一帧</button><button id="next">下一帧</button>
+<output id="clock"></output></div></figure>
+<aside><div class="row"><h2>首个异常</h2><b id="mode"></b></div>
+<div role="status" id="status"></div><div id="summary"></div>
+<div id="detail"></div><canvas id="zoom" width="340" height="112" hidden></canvas>
+<small>中性 ／ 当前 ／ 变化　金色仍有覆盖，红色为低于阈值</small><div id="events"></div></aside>
+</section><footer>橙色标记为待复核帧。选择记录可定位部件，方向键逐帧查看。<small>F000 – F240　 /　 8 s</small></footer>
+</main>
+<script type="application/json" id="items">@items@</script>
+<script type="module" src="@code@"></script></html>

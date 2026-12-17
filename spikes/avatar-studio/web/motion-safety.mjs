@@ -34,8 +34,8 @@ export function coverageProbe(width,height,center,radius){
  check([width,height].every(v=>Number.isInteger(v)&&v>0)&&point(center)&&
    Number.isInteger(radius)&&radius>0&&radius<=128,'Invalid cover region');
  const alpha=(rgba,x,y)=>x<0||y<0||x>=width||y>=height?0:rgba[4*((height-1-y)*width+x)+3];
- let mask;
- return (pixels,position=center)=>{
+ let mask,owners;
+ return (pixels,position=center,channels)=>{
    check(pixels?.length===4*width*height&&point(position),'Invalid cover sample');
    const [cx,cy]=position.map(Math.floor);
    if(!mask){
@@ -46,12 +46,32 @@ export function coverageProbe(width,height,center,radius){
           alpha(pixels,x,y-1)>=250&&alpha(pixels,x,y+1)>=250)mask.push([dx,dy]);
      }
      check(mask.length>0,'No opaque interior in protected region: '+center);
+     if(channels){
+       // The strongest neutral material is a location hint, not an inference
+       // about which joint caused the loss. Later layers win exact ties.
+       owners=new Array(mask.length);
+       const best=new Uint8Array(mask.length);
+       for(const id of channels.parts){
+         const layer=channels.read([id]);
+         mask.forEach(([dx,dy],i)=>{
+           const v=alpha(layer,cx+dx,cy+dy);
+           if(v&&v>=best[i]){best[i]=v;owners[i]=id}
+         });
+       }
+       return {lost:0,pixels:mask.length,points:[]};
+     }
    }
-   let lost=0,first;
-   for(const [dx,dy] of mask)if(alpha(pixels,cx+dx,cy+dy)<128){
-     lost++;first??=[cx+dx,cy+dy];
+   const points=[];
+   mask.forEach(([dx,dy],i)=>{
+     const x=cx+dx,y=cy+dy;
+     if(alpha(pixels,x,y)<128)points.push({x,y,owner:owners?.[i]});
+   });
+   const first=points.length?[points[0].x,points[0].y]:null;
+   if(points.length&&channels){
+     const full=channels.read(null);
+     for(const p of points)p.compositeAlpha=alpha(full,p.x,p.y);
    }
-   return {lost,first,pixels:mask.length};
+   return {lost:points.length,first,pixels:mask.length,points};
  };
 }
 
@@ -96,9 +116,10 @@ export class MotionSafety {
    this.previous=null;
    this.count=0;
    this.first={};
+   this.byPart=new Map();
    this.peak={};
  }
- inspect(frame,{index,root=[0,0],contacts,interrupt=false,recovering=false,expected,readCover}){
+ inspect(frame,{index,root=[0,0],contacts,interrupt=false,recovering=false,expected,readCover,identify=false}){
    check(index===this.count&&point(root),'Expected consecutive frames and finite root');
    const parts=new Map(frame.parts.map(p=>[p.id,p]));
    const findings=[],metrics={};
@@ -109,6 +130,13 @@ export class MotionSafety {
      const issue={index,kind,parts:ids,value,limit,at,...extra};
      findings.push(issue);
      this.first[kind]??=issue;
+     for(const id of ids){
+       const key=JSON.stringify([kind,id]);
+       if(this.byPart.has(key))continue;
+       const pixel=extra.points?.find(p=>p.owner===id);
+       const where=pixel?[pixel.x,pixel.y]:id===ids[1]&&extra.other?extra.other:at;
+       this.byPart.set(key,{kind,id,index,at:where});
+     }
    };
    check(frame.parts.length===this.layers.length,'Missing evaluated parts');
    for(const [j,{id,g,guard,areas}] of this.layers.entries()){
@@ -160,8 +188,12 @@ export class MotionSafety {
    // successful cover check when the draw was skipped.
    if(!metrics.mesh)for(const cover of this.covers){
      const pos=cover.position(parts);
-     const {lost,first,pixels}=cover.probe(readCover(cover.parts),pos);
-     measure('cover',cover.parts,lost,cover.limit,first??pos,{pixels});
+     const {lost,first,pixels,points}=cover.probe(readCover(cover.parts),pos,
+       identify?{parts:cover.parts,read:readCover}:null);
+     const owners=[...new Set(points.map(p=>p.owner).filter(Boolean))];
+     const through=identify?points.filter(p=>p.compositeAlpha<128).length:null;
+     measure('cover',owners.length?owners:cover.parts,lost,cover.limit,first??pos,
+       {pixels,points,through,group:cover.parts});
    }
    this.previous=frame.parts.map(p=>({id:p.id,opacity:p.opacity,vertices:p.vertices.map(v=>v.slice())}));
    this.count++;
