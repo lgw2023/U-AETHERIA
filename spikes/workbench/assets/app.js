@@ -8691,6 +8691,13 @@
     renderW09View();
     renderW10View();
     renderW11View();
+    var w12OfflineEntry = document.getElementById('w12OfflineLink');
+    if (w12OfflineEntry) {
+      w12OfflineEntry.addEventListener('click', function () {
+        // 仅用户点击时跳转到同目录本地 W12 离线页面（相对 file:// 路径，不联网）
+        window.location = w12OfflineEntry.dataset.w12OfflineEntry || 'w12.html';
+      });
+    }
     document.documentElement.dataset.appReady = 'true';
   }
 

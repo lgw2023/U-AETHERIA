@@ -5531,3 +5531,27 @@ main.page-width {
   .w11-task-row { padding: 7px 8px; }
   .w11-task-detail { padding: 8px; }
 }
+
+/* W12 工作台静态入口：仅说明本机回环启动命令，不改变 file:// 只读/零网络行为 */
+.w12-entry-bar { border-left: 3px solid #2f6b4f; }
+.w12-entry-guide { margin: 4px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-soft); overflow-wrap: anywhere; }
+.w12-entry-link { color: var(--blue); background: var(--surface); border: 1px solid var(--ink-soft); text-decoration: underline; font-weight: 700; }
+.w12-entry-link:hover { color: var(--dark); background: var(--paper-deep); border-color: var(--ink); }
+.w12-entry-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-color: var(--blue); }
+.w12-entry-command {
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+@media (max-width: 560px) {
+  .w12-entry-bar { align-items: flex-start; padding: 8px 10px; }
+  .w12-entry-command { width: 100%; }
+}

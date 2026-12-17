@@ -416,6 +416,65 @@ function buildOutputPayload(state, day) {
   };
 }
 
+function safeLineSummaryText(value, maxLen) {
+  const limit = typeof maxLen === 'number' && maxLen > 0 ? maxLen : 160;
+  const text = String(value === undefined || value === null ? '' : value)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[<>`]/g, '\'')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > limit ? text.slice(0, limit - 1) + '…' : text;
+}
+
+// 向后兼容可选字段：从最近一次真实 W07 回执提取逐线摘要（仅安全数值/枚举/固定脱敏字段），
+// 不改变 W09 状态/日报格式、不参与 W09 告警/基线判定；供上层 W12 展示与校验使用。
+function summarizeW07LinesForResult(receipt) {
+  const lines = receipt && receipt.meta && receipt.meta.w07 && Array.isArray(receipt.meta.w07.lines)
+    ? receipt.meta.w07.lines : [];
+  const out = [];
+  for (const line of lines) {
+    if (!line || typeof line !== 'object') continue;
+    if (!['A', 'R', 'H', 'iOS'].includes(line.line)) continue;
+    if (line.sourceType !== 'redacted-local') continue;
+    const tests = line.tests && typeof line.tests === 'object' ? line.tests : {};
+    const res = line.resource && typeof line.resource === 'object' ? line.resource : {};
+    const summary = res.available === true && res.summary && typeof res.summary === 'object' ? res.summary : null;
+    const failedTests = Array.isArray(line.testRecords)
+      ? line.testRecords.filter((t) => t && t.status === 'failed' && typeof t.id === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(t.id))
+        .map((t) => t.id).slice(0, 12).join(',')
+      : '';
+    const gaps = Array.isArray(line.gaps)
+      ? line.gaps.map((g) => (g && typeof g.code === 'string' && /^[a-z0-9-]{1,40}$/.test(g.code) ? g.code : '')).filter(Boolean).slice(0, 12).join(',')
+      : '';
+    const intOrNull = (v) => (Number.isInteger(v) && v >= 0 && v <= 1000000 ? v : null);
+    const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+    out.push({
+      line: line.line,
+      source: 'w07-profile',
+      status: typeof line.status === 'string' ? safeLineSummaryText(line.status, 40) : 'unknown',
+      cause: typeof line.cause === 'string' ? safeLineSummaryText(line.cause, 40) : 'unknown',
+      testsTotal: intOrNull(tests.total),
+      testsPassed: intOrNull(tests.passed),
+      testsFailed: intOrNull(tests.failed),
+      testsSkipped: intOrNull(tests.skipped),
+      durationMs: numOrNull(line.durationMs),
+      exitCode: Number.isInteger(line.exitCode) ? line.exitCode : null,
+      failedTests: failedTests || null,
+      gaps: gaps || null,
+      resourceAvailable: res.available === true,
+      cpuAvgPct: summary ? numOrNull(summary.cpuAvgPct) : null,
+      memoryPeakMB: summary ? numOrNull(summary.memoryPeakMB) : null,
+      cpuTimeMs: summary ? numOrNull(summary.cpuTimeMs) : null,
+      logicalCpus: intOrNull(res.logicalCpus),
+      cpuBasis: typeof res.cpuBasis === 'string' ? safeLineSummaryText(res.cpuBasis, 80) : null,
+      rssUnit: typeof res.rssUnit === 'string' ? safeLineSummaryText(res.rssUnit, 20) : null,
+      resourceScope: typeof res.scope === 'string' ? safeLineSummaryText(res.scope, 80) : null,
+      resourceMethod: typeof res.method === 'string' ? safeLineSummaryText(res.method, 80) : null
+    });
+  }
+  return out;
+}
+
 function summarizeResult(args, state, payload, extra) {
   const report = payload.report;
   const files = {
@@ -482,6 +541,9 @@ function summarizeResult(args, state, payload, extra) {
     result.versions = uniqueVersions;
     const lastVersion = versions.length ? versions[versions.length - 1] : null;
     result.version = lastVersion ? { source: lastVersion.source, gitAvailable: lastVersion.gitAvailable, gitCommit: lastVersion.gitCommit, gitDirty: lastVersion.gitDirty } : null;
+    if (Array.isArray(extra.lineSummaries) && extra.lineSummaries.length > 0) {
+      result.lineSummaries = extra.lineSummaries.slice(0, 8);
+    }
   }
   return result;
 }
@@ -506,6 +568,7 @@ async function runRealPatrol(args, targetDir) {
   runtime.executor = createRealExecutor(runtime);
   let executedPrimaryRuns = 0;
   let executedRetestRuns = 0;
+  let latestLineSummaries = null;
   const versions = [];
   for (let runIndex = 0; runIndex < args.runs; runIndex += 1) {
     if (cleanupState.aborted) throw new W09CancelledError();
@@ -515,6 +578,7 @@ async function runRealPatrol(args, targetDir) {
     validateCrossBaselinePrecondition(args, state, beforeVersion);
     const receipt = await collectRound(runtime);
     if (cleanupState.aborted || runtime.aborted) throw new W09CancelledError();
+    latestLineSummaries = summarizeW07LinesForResult(receipt);
     const afterVersion = readGitVersion();
     if (!sameVersionIdentity(beforeVersion, afterVersion)) {
       failSafe('本轮巡检采集前后 Git 提交或脏状态发生变化，版本不可靠，已安全停止且未写出');
@@ -543,6 +607,7 @@ async function runRealPatrol(args, targetDir) {
         validateCrossBaselinePrecondition(args, state, beforeRetestVersion);
         const retestReceipt = await collectRound(runtime);
         if (cleanupState.aborted || runtime.aborted) throw new W09CancelledError();
+        latestLineSummaries = summarizeW07LinesForResult(retestReceipt);
         const afterRetestVersion = readGitVersion();
         if (!sameVersionIdentity(beforeRetestVersion, afterRetestVersion)) {
           failSafe('本轮复验采集前后 Git 提交或脏状态发生变化，版本不可靠，已安全停止且未写出');
@@ -571,7 +636,8 @@ async function runRealPatrol(args, targetDir) {
     targetDir: targetDir,
     executedPrimaryRuns: executedPrimaryRuns,
     executedRetestRuns: executedRetestRuns,
-    versions: versions
+    versions: versions,
+    lineSummaries: latestLineSummaries
   });
 }
 

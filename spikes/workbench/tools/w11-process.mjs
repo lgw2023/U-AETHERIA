@@ -9,6 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 
 const SAFE_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 const ACTIVE_CHILDREN = new Set();
@@ -53,7 +54,8 @@ export function killAllTrackedChildren() {
 export function runBoundedProcess(options = {}) {
   const {
     command, args = [], cwd, env, timeoutMs = 120000, signal = null,
-    maxOutputBytes = 262144, tmpDir = null
+    maxOutputBytes = 262144, tmpDir = null, killGraceMs = 250,
+    onStdoutLine = null, onStderrLine = null, maxLineBytes = 65536
   } = options;
   return new Promise((resolve) => {
     if (typeof command !== 'string' || !command || !Array.isArray(args) || !cwd || !env) {
@@ -76,6 +78,55 @@ export function runBoundedProcess(options = {}) {
     let timer = null;
     let onAbort = null;
     let spawned = false;
+    const lineLimit = Number.isInteger(maxLineBytes) && maxLineBytes >= 1024 ? Math.min(maxLineBytes, 1024 * 1024) : 65536;
+    function makeLineReader(callback) {
+      if (typeof callback !== 'function') return null;
+      return { decoder: new StringDecoder('utf8'), buffer: '', skipped: false, callback: callback };
+    }
+    const stdoutLineReader = makeLineReader(onStdoutLine);
+    const stderrLineReader = makeLineReader(onStderrLine);
+    function invokeLine(reader, line) {
+      if (typeof line !== 'string' || line.length === 0) return;
+      try { reader.callback(line.endsWith('\r') ? line.slice(0, -1) : line); } catch (error) { /* 回调隔离，不影响子进程监督 */ }
+    }
+    function consumeLineText(reader, text) {
+      if (!reader || !text) return;
+      let remaining = text;
+      for (;;) {
+        const idx = remaining.indexOf('\n');
+        if (idx === -1) {
+          if (!reader.skipped) {
+            reader.buffer += remaining;
+            if (reader.buffer.length > lineLimit) { reader.buffer = ''; reader.skipped = true; }
+          }
+          return;
+        }
+        const part = remaining.slice(0, idx);
+        remaining = remaining.slice(idx + 1);
+        if (!reader.skipped) {
+          reader.buffer += part;
+          if (reader.buffer.length > lineLimit) { reader.buffer = ''; reader.skipped = true; }
+        }
+        if (!reader.skipped && reader.buffer.length > 0) invokeLine(reader, reader.buffer);
+        reader.buffer = '';
+        reader.skipped = false;
+      }
+    }
+    function feedLineReader(reader, chunk) {
+      if (!reader) return;
+      let text;
+      try { text = reader.decoder.write(chunk); } catch (error) { return; }
+      consumeLineText(reader, text);
+    }
+    function flushLineReader(reader, allowResidual) {
+      if (!reader) return;
+      let tail = '';
+      try { tail = reader.decoder.end(); } catch (error) { tail = ''; }
+      if (tail) consumeLineText(reader, tail);
+      if (allowResidual && !reader.skipped && reader.buffer.length > 0) invokeLine(reader, reader.buffer);
+      reader.buffer = '';
+      reader.skipped = false;
+    }
 
     const finish = (extra = {}) => {
       if (settled) return;
@@ -83,6 +134,9 @@ export function runBoundedProcess(options = {}) {
       if (timer) clearTimeout(timer);
       if (signal && onAbort) { try { signal.removeEventListener('abort', onAbort); } catch (error) { /* 已移除 */ } }
       if (child) ACTIVE_CHILDREN.delete(child);
+      const allowResidual = !outputLimitExceeded;
+      flushLineReader(stdoutLineReader, allowResidual);
+      flushLineReader(stderrLineReader, allowResidual);
       const durationMs = Number((Number(process.hrtime.bigint() - start) / 1e6).toFixed(3));
       const stdout = Buffer.concat(stdoutChunks).toString('utf8');
       const stderr = Buffer.concat(stderrChunks).toString('utf8');
@@ -97,8 +151,9 @@ export function runBoundedProcess(options = {}) {
       if (why === 'timeout') timedOut = true;
       if (why === 'abort') aborted = true;
       if (!child) { finish(); return; }
-      killChildTree(child, 250);
-      const hard = setTimeout(() => { if (!settled) finish({ exitCode: child.exitCode, signal: null }); }, 2500);
+      const gracefulMs = Number.isInteger(killGraceMs) && killGraceMs >= 100 ? Math.min(killGraceMs, 5000) : 250;
+      killChildTree(child, gracefulMs);
+      const hard = setTimeout(() => { if (!settled) finish({ exitCode: child.exitCode, signal: null }); }, Math.max(2500, gracefulMs + 1000));
       timers.push(hard);
       if (typeof hard.unref === 'function') hard.unref();
     };
@@ -131,7 +186,13 @@ export function runBoundedProcess(options = {}) {
           return;
         }
         outputBytes += buf.length;
-        if (target === 'stdout') stdoutChunks.push(buf); else stderrChunks.push(buf);
+        if (target === 'stdout') {
+          stdoutChunks.push(buf);
+          feedLineReader(stdoutLineReader, buf);
+        } else {
+          stderrChunks.push(buf);
+          feedLineReader(stderrLineReader, buf);
+        }
       });
     };
     capture(child.stdout, 'stdout');

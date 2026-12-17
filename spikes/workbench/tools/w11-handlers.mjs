@@ -58,6 +58,49 @@ export function validateArtifactParent(raw) {
 }
 
 function outputShapeSafe(json) { return W11.w11ValidateSafeJson(json) ? json : {}; }
+function sanitizeW09LineSummaries(raw) {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8) return null;
+  const allowedKeys = ['line', 'source', 'status', 'cause', 'testsTotal', 'testsPassed', 'testsFailed', 'testsSkipped',
+    'durationMs', 'exitCode', 'failedTests', 'gaps', 'resourceAvailable', 'cpuAvgPct', 'memoryPeakMB', 'cpuTimeMs',
+    'logicalCpus', 'cpuBasis', 'rssUnit', 'resourceScope', 'resourceMethod'];
+  const lines = ['A', 'R', 'H', 'iOS'];
+  const seen = new Set();
+  const out = [];
+  const textRe = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+  const listRe = /^[A-Za-z0-9][A-Za-z0-9_,-]{0,159}$/;
+  const intOrNull = (v) => (Number.isInteger(v) && v >= 0 && v <= 1000000 ? v : null);
+  const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e9 ? v : null);
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    const keys = Object.keys(item);
+    if (keys.some((k) => !allowedKeys.includes(k))) return null;
+    if (!lines.includes(item.line) || seen.has(item.line)) return null;
+    if (item.source !== undefined && item.source !== 'w07-profile') return null;
+    seen.add(item.line);
+    const status = typeof item.status === 'string' && textRe.test(item.status) ? item.status : null;
+    const cause = typeof item.cause === 'string' && textRe.test(item.cause) ? item.cause : null;
+    if (!status || !cause) return null;
+    const failedTests = item.failedTests === null || item.failedTests === undefined ? null
+      : (typeof item.failedTests === 'string' && listRe.test(item.failedTests) ? item.failedTests : null);
+    const gaps = item.gaps === null || item.gaps === undefined ? null
+      : (typeof item.gaps === 'string' && listRe.test(item.gaps) ? item.gaps : null);
+    const optText = (v, max) => (v === null || v === undefined ? null : (typeof v === 'string' && v.length >= 1 && v.length <= max && textRe.test(v) ? v : null));
+    const entry = {
+      line: item.line, source: 'w07-profile', status, cause,
+      testsTotal: intOrNull(item.testsTotal), testsPassed: intOrNull(item.testsPassed),
+      testsFailed: intOrNull(item.testsFailed), testsSkipped: intOrNull(item.testsSkipped),
+      durationMs: numOrNull(item.durationMs), exitCode: Number.isInteger(item.exitCode) && item.exitCode >= 0 && item.exitCode <= 255 ? item.exitCode : null,
+      failedTests, gaps, resourceAvailable: item.resourceAvailable === true,
+      cpuAvgPct: numOrNull(item.cpuAvgPct), memoryPeakMB: numOrNull(item.memoryPeakMB), cpuTimeMs: numOrNull(item.cpuTimeMs),
+      logicalCpus: intOrNull(item.logicalCpus), cpuBasis: optText(item.cpuBasis, 80), rssUnit: optText(item.rssUnit, 20),
+      resourceScope: optText(item.resourceScope, 80), resourceMethod: optText(item.resourceMethod, 80)
+    };
+    out.push(entry);
+  }
+  return out.length ? out : null;
+}
+
+
 function parsePctSafe(value) { return value === true; }
 
 function findTaskArtifact(ctx, task, kind) {
@@ -231,30 +274,6 @@ function removeOwnedW09Temp(name) {
     fs.rmSync(dir, { recursive: true, force: true });
   } catch (error) { /* 已清理 */ }
 }
-function listOwnedW09Temps() {
-  try {
-    const realEvidence = fs.realpathSync(path.join(WORKBENCH_ROOT, 'evidence'));
-    const out = new Set();
-    for (const name of fs.readdirSync(realEvidence)) {
-      if (/^\.w09-tmp-[A-Za-z0-9]+$/.test(name)) out.add(name);
-    }
-    return out;
-  } catch (error) { return new Set(); }
-}
-function removeNewOwnedW09Temps(beforeSet) {
-  try {
-    const realEvidence = fs.realpathSync(path.join(WORKBENCH_ROOT, 'evidence'));
-    for (const name of fs.readdirSync(realEvidence)) {
-      if (!/^\.w09-tmp-[A-Za-z0-9]+$/.test(name) || beforeSet.has(name)) continue;
-      const dir = path.join(realEvidence, name);
-      try {
-        const st = fs.lstatSync(dir);
-        if (st.isSymbolicLink() || !st.isDirectory()) continue;
-        fs.rmSync(dir, { recursive: true, force: true });
-      } catch (error) { /* 已清理 */ }
-    }
-  } catch (error) { /* 已清理 */ }
-}
 
 function removeOwnedW09Lock(taskId) {
   try {
@@ -288,7 +307,6 @@ async function handleW09Patrol(ctx, task, preflight) {
   const tempName = ('w11-tmp-w09-' + runTag + '-' + task.id).slice(0, 78);
   const w09TaskId = ('w11-' + sha256Text(ctx.runId + '|' + task.id).slice(0, 24));
   const evidenceRefs = [];
-  const priorW09Temps = listOwnedW09Temps();
   try {
     const args = [path.join(WORKBENCH_ROOT, 'tools', 'w09-patrol.mjs'), '--mode', 'real', '--runs', String(runs), '--interval-ms', String(intervalMs), '--timeout-ms', String(roundTimeoutMs), '--retests', String(retests), '--out-dir', 'evidence/' + tempName, '--task-id', w09TaskId];
     if (fromText !== null) {
@@ -368,11 +386,13 @@ async function handleW09Patrol(ctx, task, preflight) {
       stateRef = ctx.writeArtifact({ alias: 'w09-state', kind: 'w09-state', ref: 'artifacts/patrol/w09-state.json', text: stateText });
       mdRef = ctx.writeArtifact({ alias: 'w09-markdown', kind: 'w09-markdown', ref: 'artifacts/patrol/w09-report.md', text: mdText });
     } catch (error) { return { status: 'error', exitCode: exitCodeSafe(child.exitCode), transient: false, diagnosis: 'W09 脱敏产物归档写入失败', reasonCodes: ['w09-artifact-write'], logText: rawLog }; }
+    const lineSummaries = sanitizeW09LineSummaries(resultObj.lineSummaries);
     const outputs = outputShapeSafe({
       w09Day: report.day, baselineStatus: report.baseline.status, alertsTotal: report.alerts.length,
       followUpCount: report.followUpAlerts.length, retestsOnDay: report.retestsOnDay.length,
       executedPrimaryRuns: Number.isInteger(resultObj.executedPrimaryRuns) ? resultObj.executedPrimaryRuns : 0,
-      comparisonCrossCommit: report.comparisonCommits && report.comparisonCommits.crossCommit === true
+      comparisonCrossCommit: report.comparisonCommits && report.comparisonCommits.crossCommit === true,
+      ...(lineSummaries ? { lineSummaries } : {})
     });
     return {
       status: status, exitCode: exitCodeSafe(child.exitCode), transient: false, diagnosis: diagnosis,
@@ -384,7 +404,6 @@ async function handleW09Patrol(ctx, task, preflight) {
     ctx.cleanupTempDir(tmpDir);
     removeOwnedW09Temp(tempName);
     removeOwnedW09Lock(w09TaskId);
-    removeNewOwnedW09Temps(priorW09Temps);
   }
 }
 

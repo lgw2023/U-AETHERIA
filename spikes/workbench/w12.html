@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="U-AETHERIA W12 跨工程统一控制台与开发运行中心：本机回环显式前台、统一工程视图、有界任务队列、真实 W11/W09/W07 执行。">
+  <meta name="w12-csrf" content="__W12_CSRF__">
+  <title>W12 跨工程统一控制台与开发运行中心 · U-AETHERIA</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/w12.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="page-width masthead-inner">
+      <div class="brand">
+        <div class="brand-stamp" aria-hidden="true"><span>W12</span></div>
+        <div class="brand-text">
+          <p class="eyebrow">U-AETHERIA · 跨工程统一控制台</p>
+          <h1>开发运行中心 · 本机回环前台</h1>
+        </div>
+      </div>
+      <div class="topbar-actions w12-topbar-actions">
+        <div class="source-pill" id="w12ConnectionPill" data-state="connecting" title="本机回环连接状态">
+          <span class="source-pulse" aria-hidden="true"></span>
+          <span id="w12ConnectionText">本机回环连接中</span>
+        </div>
+        <button class="btn btn-outline" id="w12RefreshBtn" type="button">刷新状态</button>
+        <button class="btn btn-outline" id="w12DemoBtn" type="button">载入受控演示</button>
+        <button class="btn btn-solid" id="w12ExitDemoBtn" type="button" hidden>退出受控演示</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="status-strip">
+    <div class="page-width strip-inner">
+      <p class="strip-note"><span class="strip-mark">本机</span>127.0.0.1 显式前台 · 无外网/无守护进程 · 默认不运行任务 · 仅本地建议不授予合并</p>
+      <p class="strip-meta"><span id="w12ServiceMeta">等待连接本机回环服务…</span></p>
+    </div>
+  </div>
+
+  <main class="page-width w12-main" id="w12Main">
+    <noscript><p class="noscript-note">此本机控制台需要启用本地 JavaScript；不加载第三方脚本、不访问外网。</p></noscript>
+
+    <div class="alert-banner" id="w12Alert" role="alert" tabindex="-1" hidden>
+      <div class="alert-body">
+        <p class="alert-title" id="w12AlertTitle">操作未完成</p>
+        <ul class="alert-list" id="w12AlertList"></ul>
+      </div>
+      <button class="btn btn-small btn-solid" id="w12AlertDismiss" type="button">关闭提示</button>
+    </div>
+
+    <p class="w08-note" id="w12ConnectGuide">连线方法（本页不会自动连接）：Finder 双击 <code>spikes/workbench/w12-console.command</code>（安全创建 SSD1 仓库外专用证据目录并打开本次 localhost，前台运行；终端关闭/Ctrl+C 即停），或终端运行 <code>node spikes/workbench/tools/w12-center.mjs --artifact-parent &lt;安全外部目录&gt;</code>（可加 <code>--open</code> 自动打开默认浏览器；<code>--dry-run</code> 仅预检不弹窗），再打开终端打印的 127.0.0.1 地址。直接 file:// 打开本页保持离线只读、零网络。</p>
+
+    <div class="w12-demo-banner" id="w12DemoBanner" role="status" hidden>
+      <strong>受控演示（非真实执行）</strong>：以下为页面内置脱敏示例，不连接服务、不创建任务、不写证据、不可取消/恢复/回读校验；退出演示后回到真实任务列表。
+    </div>
+
+    <section class="panel w12-summary-panel" id="w12SummarySection" aria-labelledby="w12SummaryTitle">
+      <div class="w12-section-head">
+        <div>
+          <p class="kicker">W12 / 运行中心总览</p>
+          <h2 id="w12SummaryTitle">本机有界队列与真实能力边界</h2>
+        </div>
+        <p class="w08-entry-summary" id="w12ConfigSummary" role="status" aria-live="polite">等待读取服务配置…</p>
+      </div>
+      <div class="w12-stats" id="w12Stats" aria-label="运行中心状态统计">
+        <div class="w12-stat"><span class="w12-stat-label">保留任务</span><strong id="w12StatTotal">—</strong></div>
+        <div class="w12-stat"><span class="w12-stat-label">运行中</span><strong id="w12StatRunning">—</strong></div>
+        <div class="w12-stat"><span class="w12-stat-label">排队中</span><strong id="w12StatQueued">—</strong></div>
+        <div class="w12-stat"><span class="w12-stat-label">并发/待处理上限</span><strong id="w12StatConc">—</strong></div>
+        <div class="w12-stat"><span class="w12-stat-label">历史/限流</span><strong id="w12StatLimits">—</strong></div>
+        <div class="w12-stat"><span class="w12-stat-label">最长运行</span><strong id="w12StatDuration">—</strong></div>
+      </div>
+      <p class="w08-note" id="w12ServiceNote">服务仅绑定 127.0.0.1 临时端口；会话自动管理，令牌不进入 URL/日志/回执/仓库。A/R/H/iOS 单线只运行既有白名单小型套件；V/T/D 无授权适配器明确未接入；W09/W11 结果保留真实告警/失败/缺证/取消/退出码，不授予合并。</p>
+    </section>
+
+    <section class="panel w12-lines-panel" id="w12LinesSection" aria-labelledby="w12LinesTitle">
+      <div class="w12-section-head">
+        <div>
+          <p class="kicker">统一工程视图</p>
+          <h2 id="w12LinesTitle">A / R / H / iOS / V / T / D / W</h2>
+        </div>
+        <p class="w08-entry-summary" id="w12LinesSummary">真实能力复用 W07/W09/W11；点击才启动，默认不运行</p>
+      </div>
+      <div class="w12-line-grid" id="w12LineGrid" role="group" aria-label="统一工程线入口"></div>
+      <p class="w08-note" id="w12W11ParentNote">W11 完整计划需要服务启动时显式配置安全外部 --artifact-parent（仓库外 SSD1 目录或既有临时测试约定）；前端无权修改路径。</p>
+    </section>
+
+    <section class="panel w12-tasks-panel" id="w12TasksSection" aria-labelledby="w12TasksTitle">
+      <div class="w12-section-head">
+        <div>
+          <p class="kicker">队列 / 依赖 / 历史</p>
+          <h2 id="w12TasksTitle">统一任务队列与详情</h2>
+        </div>
+        <p class="w08-entry-summary" id="w12TaskCount" role="status" aria-live="polite">尚未载入任务</p>
+      </div>
+      <div class="w12-toolbar" id="w12TaskToolbar" role="search" aria-label="任务筛选">
+        <label class="w12-field" for="w12StateFilter"><span>状态筛选</span>
+          <select id="w12StateFilter" class="select-input">
+            <option value="all">全部</option>
+            <option value="queued">排队中</option>
+            <option value="running">运行中</option>
+            <option value="completed">已完成</option>
+            <option value="canceled">已取消</option>
+            <option value="timed-out">超时</option>
+            <option value="error">错误</option>
+          </select>
+        </label>
+        <label class="w12-field w12-query-field" for="w12QueryInput"><span>关键词（任务 ID / 动作 / 诊断）</span>
+          <input id="w12QueryInput" class="text-input" type="search" autocomplete="off" placeholder="例如：W11 完整 / w12t-" />
+        </label>
+        <button class="btn btn-outline btn-small" id="w12ClearFilterBtn" type="button">清除筛选</button>
+      </div>
+      <div id="w12DemoPanel" class="w12-demo-panel" hidden aria-label="受控演示示例"></div>
+      <div class="w12-layout" id="w12LiveLayout">
+        <div class="w12-task-list-wrap">
+          <div id="w12TaskList" class="w12-task-list" role="list" aria-label="W12 真实任务列表"></div>
+          <p id="w12EmptyState" class="w12-empty" hidden>暂无真实任务。默认不执行任何任务，请在统一工程视图点击启动单线、统一多线巡检或 W11 完整默认计划。</p>
+        </div>
+        <div id="w12TaskDetail" class="w12-task-detail" role="region" aria-label="任务详情" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="panel w12-events-panel" id="w12EventsSection" aria-labelledby="w12EventsTitle">
+      <div class="w12-section-head">
+        <div>
+          <p class="kicker">实时事件</p>
+          <h2 id="w12EventsTitle">本机事件摘要（轮询，不保存原始日志）</h2>
+        </div>
+        <p class="w08-entry-summary" id="w12EventsMeta">尚无事件</p>
+      </div>
+      <ol id="w12EventFeed" class="w12-event-feed" aria-label="实时事件列表"></ol>
+      <p id="w12EventsEmpty" class="w12-empty">暂无事件。</p>
+    </section>
+
+    <section class="panel w12-offline-panel" id="w12OfflineSection" aria-labelledby="w12OfflineTitle">
+      <div class="w12-section-head">
+        <div>
+          <p class="kicker">离线快照 / 回读校验</p>
+          <h2 id="w12OfflineTitle">载入 W12 脱敏快照 JSON（只读查看，不写入任务）</h2>
+        </div>
+        <p class="w08-entry-summary" id="w12OfflineMeta">校验格式白名单与 SHA-256 指纹；篡改/损坏拒绝</p>
+      </div>
+      <div class="w12-offline-toolbar">
+        <label class="w12-field" for="w12SnapshotInput"><span>选择离线快照 JSON（仅在页面内存读取）</span>
+          <input id="w12SnapshotInput" class="text-input" type="file" accept=".json,application/json" />
+        </label>
+        <button class="btn btn-outline btn-small" id="w12OfflineClearBtn" type="button">清除离线快照</button>
+      </div>
+      <div id="w12OfflineResult" class="w12-offline-result" aria-live="polite"></div>
+    </section>
+
+    <details class="panel w12-notes-panel" id="w12NotesSection">
+      <summary>边界、资源口径与离线查看说明</summary>
+      <ul class="w12-notes-list">
+        <li>本页只在本机回环服务下工作；直接以 <code>file://</code> 打开时保持离线（仅可查看受控演示与离线快照校验，不发起任何网络请求）。</li>
+        <li>A/R/H/iOS 单线任务复用 W07 collectProfile/createRealExecutor 真实测试解析判定（不是仅凭退出码 0）：无测试、跳过、不完整或失败均不显示成功；V/T/D 未接入，绝不执行、不伪造其他工作树；W 入口复用 W09 巡检与 W11 完整默认计划/恢复/回读。</li>
+        <li>W09 巡检与 W11 完整/恢复/回读的逐线测试计数、任务后 CPU/内存与警告/失败/缺口来自已校验实际日报/回执（缺失显式保留为未提供）；W11 JSONL 进度在运行中实时增量显示阶段/依赖/当前节点，刷新可从服务内存态续看。</li>
+        <li>口径区分：W12 监督耗时为本机墙钟；单线/多线 CPU 与峰值内存为 W07 目标 rusage 任务结束后的汇总快照（非实时采样、非整机监控，缺测不补零）。原始子进程输出不落盘，仅保留脱敏摘要与旧证据目录引用；取消/关闭只清理可核验归属的本次资源，无法证明归属的同前缀临时目录保留不误删。</li>
+        <li>W11 回执导出为 W11 既有脱敏格式，可在 W11 离线工作台导入查看；W12 快照 JSON/Markdown 可离线查看或用本页下方离线快照入口校验回读。</li>
+      </ul>
+    </details>
+  </main>
+
+  <footer class="site-footer">
+    <div class="page-width footer-inner">
+      <p class="footer-note"><span class="footer-label">边界说明</span><span>W12 本机回环控制台 · 仅本地建议 · 不授予合并/发布/审批 · 无外网/无第三方脚本/无安装</span></p>
+      <p class="footer-meta">U-AETHERIA W12 · 显式前台有界运行 · 退出/信号终止子进程树并仅清理可核验归属的本次资源</p>
+    </div>
+  </footer>
+
+  <script src="assets/workbench-core.js"></script>
+  <script src="assets/w11-core.js"></script>
+  <script src="assets/w12.js"></script>
+</body>
+</html>
