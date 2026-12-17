@@ -607,11 +607,11 @@ def installed_auto_followup(core, scope, sibling, act, press, endpoint):
     assert cash(core) == initial_cash and len(endpoint.requests) == 2
     assert len([r for r in ledger(core) if r["reason"] == REASON]) == 2
     with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 25
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 26
         assert db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0] == 0
         authorized, expires = db.execute("SELECT authorized_at,expires_at FROM local_auto_followup_plans").fetchone()
         assert expires - authorized == PLAN_TTL
-    return dict(schema=25, cancelled=cancelled, confirmed=confirmed, waiting=waiting, used=used_ui,
+    return dict(schema=26, cancelled=cancelled, confirmed=confirmed, waiting=waiting, used=used_ui,
                 invalid=invalid, revoked=revoked, events=events, reasons=reasons, chat_returned=True,
                 source_seed_loopback_http=2, proactive_loopback_http=0, real_provider_http=0)
 

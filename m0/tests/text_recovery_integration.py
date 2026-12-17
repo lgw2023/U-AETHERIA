@@ -1,4 +1,4 @@
-"""Keep a schema 25 profile across A40, A41, interrupted recovery and A40 rollback."""
+"""Run the v25 mixed-format rollback control and the v26 upgrade on independent profiles."""
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
@@ -60,9 +60,8 @@ async def crash_at_marker(proc, profile, scope, op, endpoint, proof, published):
             os.kill(core, signal.SIGCONT)
 
 
-async def test(args):
-    candidate = Path(__file__).resolve().parents[2]
-    root = args.output / "db"
+async def exercise(args, candidate, output, schema):
+    root = output / "db"
     root.mkdir(mode=0o700, parents=True)
     with provider() as endpoint:
         route = configure(root, endpoint, calls=16)
@@ -90,6 +89,22 @@ async def test(args):
             await state(root, scope, "a40-settled", "completed")
             sessions = grant / "dsh/sessions"
             old, _ = await crash_at_marker(proc, root, scope, "a40-cold", endpoint, sessions, legacy_published)
+
+        async def recover(binary, expected):
+            tool = await asyncio.create_subprocess_exec(binary, "--state", root, stdout=asyncio.subprocess.PIPE,
+                                                        env={"PATH": "/usr/bin:/bin"})
+            data, _ = await tool.communicate()
+            if tool.returncode:
+                raise RuntimeError(f"recovery exit {tool.returncode}")
+            result = json.loads(data)
+            assert result["schema"] == expected
+            return result
+
+        # Finish outstanding SDK evidence with its own reader before upgrading.
+        legacy = None
+        if schema == 26:
+            legacy = await recover(args.v25_recovery, 25)
+            assert legacy["operations"] == [["a40-cold", "DSH", "completed"]]
         parked = grant / "dsh/sessions-parked"
         sessions.rename(parked)
         witness = grant / "witness"
@@ -109,38 +124,46 @@ async def test(args):
         database = root / "core.sqlite"
         identity = database.stat().st_ino
 
-        async def recover():
-            tool = await asyncio.create_subprocess_exec(args.recovery, "--state", root, stdout=asyncio.subprocess.PIPE,
-                                                        env={"PATH": "/usr/bin:/bin"})
-            output, _ = await tool.communicate()
-            if tool.returncode:
-                raise RuntimeError(f"recovery exit {tool.returncode}")
-            return json.loads(output)
-
-        settled = await recover()
-        assert ["a40-cold", "DSH", "completed"] in settled["operations"]
+        binary = args.recovery if schema == 26 else args.v25_recovery
+        settled = await recover(binary, schema)
+        if schema == 25:
+            assert ["a40-cold", "DSH", "completed"] in settled["operations"]
+        else:
+            assert len(settled["operations"]) == 2 and legacy["owner_id"] == settled["owner_id"]
+            assert all(op[0] != "a40-cold" for op in settled["operations"])
+            old_reader = await asyncio.create_subprocess_exec(
+                args.v25_recovery, "--state", root, stderr=asyncio.subprocess.PIPE, env={"PATH": "/usr/bin:/bin"})
+            _, err = await old_reader.communicate()
+            assert old_reader.returncode == 1 and b"unsupported_version" in err
         assert ["a41-cold", "B", "completed"] in settled["operations"]
         assert ["a41-corrupt", "B", "unknown"] in settled["operations"]
-        repeat = await recover()
+        repeat = await recover(binary, schema)
         assert repeat["operations"] == [["a41-corrupt", "B", "unknown"]]
-        async with running(args.baseline, root, args.node, args.dsh, endpoint.key):
+        reopen = args.baseline if schema == 25 else candidate
+        async with running(reopen, root, args.node, args.dsh, endpoint.key):
             for op in ("a40-settled", "a41-settled", "a40-cold", "a41-cold"):
                 assert (await state(root, scope, op, "completed"))["response"] == "synthetic reply"
             await state(root, scope, "a41-corrupt", "unknown")
         assert database.stat().st_ino == identity
         with sqlite3.connect(database) as db:
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-            assert db.execute("PRAGMA user_version").fetchone() == (25,)
+            assert db.execute("PRAGMA user_version").fetchone() == (schema,)
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             assert db.execute("SELECT count(*) FROM live_admissions").fetchone() == (5,)
         assert len(endpoint.requests) == 5 and endpoint.discovery_requests == 0
-        (args.output / "summary.json").write_text(json.dumps(
-            dict(settled=settled, retry=repeat, same_database=True, posts=5, cold_posts=0,
+        (output / "summary.json").write_text(json.dumps(
+            dict(schema=schema, legacy=legacy, settled=settled, retry=repeat, same_database=True, posts=5, cold_posts=0,
                  provider_requests=0, a40_session=old["session"], a41_session=fresh["session"]), indent=2))
+
+
+async def test(args):
+    await exercise(args, args.v25_tree, args.output / "v25", 25)
+    await exercise(args, Path(__file__).resolve().parents[2], args.output / "v26", 26)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("baseline", "output", "node", "dsh", "recovery"):
+    for name in ("baseline", "output", "node", "dsh", "recovery", "v25-tree", "v25-recovery"):
         parser.add_argument("--" + name, type=Path, required=True)
     asyncio.run(test(parser.parse_args()))
