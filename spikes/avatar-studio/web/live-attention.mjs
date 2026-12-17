@@ -3,6 +3,7 @@ import {idle,targets} from './shared-motion.mjs';
 import {constrain} from './motion-calibration.mjs';
 
 const ease=t=>t<=0?0:t<.5?2*t*t:t<1?1-2*(1-t)**2:1;
+const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 const mix=(a,b,t)=>a+(b-a)*t;
 const channels=['gaze','head','breath'];
 
@@ -25,7 +26,7 @@ function turn(response,oneSided,responseHead){
   // No invisible trip back from a clipped direction. Start from the
   // displayed neutral pose and use the extra time for a gentler rise.
   if(oneSided*head<0)return end*ease((age-.04)/.46);
-  return head*(1-ease(age/.27))+end*ease((age-.27)/.27);
+  return head*(1-ease(age/.32))+end*ease((age-.32)/.27);
 }
 
 // A sample is a presentation boundary. Edges latch the last displayed pose.
@@ -77,6 +78,7 @@ export class LiveAttention {
       if(!['follow','drag'].includes(this.phase)){
         this.phase=this.phase==='press'?'drag':'follow';
         this.filter={...this.pose};
+        this.followStart=time;
         interrupt=true;
       }
       this.target=x;
@@ -114,7 +116,7 @@ export class LiveAttention {
         const aim={head,gaze:this.target,breath:this.phase==='drag'?.82:.28};
         // Exact solution of two cascaded first-order filters, even on a slow frame.
         for(const k of channels){
-          const t=dt/({head:.155,gaze:.05,breath:.1})[k],decay=Math.exp(-t);
+          const t=dt/({head:this.phase==='drag'?.16:.13,gaze:.05,breath:.1})[k],decay=Math.exp(-t);
           const offset=this.filter[k]-aim[k];
           this.pose[k]=aim[k]+(this.pose[k]-aim[k]+t*offset)*decay;
           this.filter[k]=aim[k]+offset*decay;
@@ -123,7 +125,20 @@ export class LiveAttention {
         const a=this.response;
         const elapsed=this.phase==='press'?Math.min(dt,Math.max(0,1.08-a.age)):dt;
         this.pose=a.advance(elapsed,base);
-        this.pose.head=turn(a,this.oneSided,this.pose.head)??this.pose.head;
+        if(a.age<1.08){
+          this.pose.gaze=mix(a.from.gaze,a.x,smooth(a.age/.175));
+          if(a.touch)this.pose.breath=mix(a.from.breath,.82,smooth(a.age/.3));
+          // A new press in the same direction should not first pull the
+          // held angle towards zero. Blend centre taps from this path too.
+          if(this.pointerPress&&a.from.head*a.x>=0)
+            this.pose.head=mix(a.from.head,.86*a.x,smooth(a.age/.4));
+          this.pose.head=turn(a,this.oneSided,this.pose.head)??this.pose.head;
+        }else if(this.oneSided&&this.oneSided*a.x>=0){
+          // Finish on the moving visible base without hitting a hard stop
+          // partway through a return to the unavailable side.
+          const visible=value=>this.oneSided*value<0?0:value;
+          this.pose.head=mix(visible(.86*a.x),visible(base.head),smooth((a.age-1.08)/.72));
+        }
         restore=a.age>=1.8-1e-10;
       }
     }
@@ -133,7 +148,10 @@ export class LiveAttention {
         (this.pointerPress&&['press','touch'].includes(this.phase)))){
       // Let the timed return converge to its moving reference before expiry.
       const tail=this.phase==='touch'?ease((this.response.age-1.08)/.5):0;
-      const step=(1.52+3*tail)*dt;
+      const sustained=this.phase==='follow'?smooth((time-this.followStart-.25)/.18):0;
+      const tap=this.pointerPress&&['press','touch'].includes(this.phase);
+      const centre=tap?1-smooth(Math.abs(this.response.x)/.3):0;
+      const step=(1.28+.19*sustained+.24*centre+3*tail)*dt;
       this.pose.head=Math.max(lastHead-step,Math.min(lastHead+step,this.pose.head));
     }
     if(restore){this.phase='idle';this.pose=base}

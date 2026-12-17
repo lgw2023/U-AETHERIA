@@ -134,3 +134,28 @@ test('return to a clipped base stays visible until the end and restores on the m
   assert(live.sample(5.7).values.tilt>0);
   assert.deepEqual(live.sample(5.82).expected,live.map(idle(5.82)));
 });
+
+test('repeated lateral presses keep approaching without dipping on contact',()=>{
+  for(const hz of [30,60]){
+    const live=make();
+    live.sample(0,{type:'press',x:.8});
+    let last=0;
+    for(let i=1;i<=hz;i++){
+      const edge=i%(hz/5)===0;
+      const row=live.sample(i/hz,edge?{type:'press',x:.8}:undefined);
+      const tilt=row.values.tilt??0;
+      assert(tilt>=last&&tilt<=.86*.8);
+      if(edge)assert.equal(tilt,last);
+      last=tilt;
+    }
+    assert(last>.6);
+  }
+});
+
+test('a timed touch returns gently onto a one-sided stop',()=>{
+  const live=make();
+  live.sample(4.5,{type:'touch',x:1});
+  assert.equal(live.sample(5.5).values.tilt,.86);
+  assert(live.sample(6.25).values.tilt>0);
+  assert.deepEqual(live.sample(6.3).expected,live.map(idle(6.3)));
+});
