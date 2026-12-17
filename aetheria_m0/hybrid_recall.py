@@ -332,34 +332,39 @@ def legacy_match(text, content):
     return 10 * lengths[-1] >= 7 * len(query)
 
 
-def rank(index, text, objects, encoder):
-    """Compute every dot product first. Validate every page and the fused shortlist."""
-    import numpy as np
+def rank(index, text, objects, encoder, *, deadline=None):
+    """Validate every page. Explicit objects need only the authorized literal lane."""
+    if not objects:
+        import numpy as np
 
-    query = encoder.embed(text, query=True)
+        query = encoder.embed(text, query=True)
     dense, literal, structure = [], [], []
     seen = 0
     for offset, entries, matrix in index.pages:
-        if offset != seen or not 0 < len(entries) <= MAX_ELIGIBLE or matrix.shape != (len(entries), DIM):
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError
+        if offset != seen or not 0 < len(entries) <= MAX_ELIGIBLE:
             raise ValueError("incomplete_index")
         seen += len(entries)
+        if matrix is None:
+            if not objects:
+                raise ValueError("incomplete_index")
+        elif matrix.shape != (len(entries), DIM):
+            raise ValueError("incomplete_index")
+        if objects:
+            literal.extend(e for e in entries if all(o in e.item.content for o in objects))
+            continue
         scores = np.einsum("ij,j->i", matrix.astype(np.float32, copy=False), query)
         if not np.isfinite(scores).all():
             raise ValueError("invalid_scores")
-        if objects:
-            eligible = [i for i, e in enumerate(entries) if all(o in e.item.content for o in objects)]
-            literal.extend(entries[i] for i in eligible)
-        else:
-            eligible = range(len(entries))
-            literal.extend(e for e in entries if text in e.item.content or e.item.content in text)
-        structure.extend(entries[i] for i in eligible if entries[i].anchor and entries[i].anchor in text)
-        if objects:
-            top = eligible
-        else:
-            top = np.argpartition(-scores, min(23, len(scores) - 1))[:24]
+        literal.extend(e for e in entries if text in e.item.content or e.item.content in text)
+        structure.extend(e for e in entries if e.anchor and e.anchor in text)
+        top = np.argpartition(-scores, min(23, len(scores) - 1))[:24]
         dense.extend((entries[i], float(scores[i])) for i in top)
     if seen != index.count or len(index.pages) != (index.count + MAX_ELIGIBLE - 1) // MAX_ELIGIBLE:
         raise ValueError("incomplete_index")
+    if objects:
+        structure = [e for e in literal if e.anchor and e.anchor in text]
     dense.sort(key=lambda pair: -pair[1])
     dense = dense[:24]
     by_key = {(e.item.memory_id, e.item.version): e for e, _ in dense}
@@ -394,10 +399,13 @@ def rank(index, text, objects, encoder):
                 confidence = True
             elif not structure:
                 field_scores = [(e, float(encoder.embed(e.anchor) @ query)) for e in vector[:8] if e.anchor]
+                if not all(np.isfinite(score) for _, score in field_scores):
+                    raise ValueError("invalid_scores")
+                field_scores.sort(key=lambda pair: -pair[1])
                 # Corroboration can only veto the sentence winner. Missing
                 # fields are not negative votes about the other candidates.
                 confidence = (
-                    len(field_scores) >= 2
+                    field_scores[0][0] == best
                     and field_scores[0][1] >= 0.48
                     and all(field_scores[0][1] - other >= 0.035 for _, other in field_scores[1:])
                 )
@@ -463,7 +471,7 @@ class Recall:
         self.invalidate()
         self.pool.shutdown(wait=False, cancel_futures=True)
 
-    async def build(self, store, access):
+    async def build(self, store, access, *, literal_deadline=None):
         db, now = store.db, store.cognitive.clock()
         cursor, count = "", 0
         pages, buffer, seen, conflicts = [], [], set(), set()
@@ -472,7 +480,9 @@ class Recall:
         while True:
             if not self.fresh(store, access, now, until):
                 raise Rejected("stale_generation")
-            with bounded(db):
+            if literal_deadline is not None and time.monotonic() >= literal_deadline:
+                raise TimeoutError
+            with bounded(db, literal_deadline):
                 keys = db.execute(PAGE_KEYS, (*access.scope[:2], cursor, PAGE)).fetchall()
                 if keys:
                     cursor = keys[-1][0]
@@ -490,9 +500,11 @@ class Recall:
                 raise Rejected("stale_generation")
             if buffer and (len(buffer) >= MAX_ELIGIBLE or len(keys) < PAGE):
                 batch, buffer = tuple(buffer[:MAX_ELIGIBLE]), buffer[MAX_ELIGIBLE:]
-                mat = await asyncio.get_running_loop().run_in_executor(
-                    self.pool, self.worker.encode, tuple(e.item for e in batch), self.cancelled
-                )
+                mat = None
+                if literal_deadline is None:
+                    mat = await asyncio.get_running_loop().run_in_executor(
+                        self.pool, self.worker.encode, tuple(e.item for e in batch), self.cancelled
+                    )
                 if not self.fresh(store, access, now, until):
                     raise Rejected("stale_generation")
                 pages.append((count, batch, mat))
@@ -502,8 +514,12 @@ class Recall:
             if len(keys) < PAGE and not buffer:
                 break
             await asyncio.sleep(0)
-        if self.fresh(store, access, now, until) and self.pending == access:
-            self.index = Index(access, now, until, tuple(pages), count, frozenset(conflicts), excluded)
+        if self.fresh(store, access, now, until):
+            index = Index(access, now, until, tuple(pages), count, frozenset(conflicts), excluded)
+            if literal_deadline is not None:
+                return index  # Never publish a vectorless snapshot as a warm index.
+            if self.pending == access:
+                self.index = index
 
     def invalidate_if_changed(self, store):
         if self.pending and not self.unchanged(store, self.pending):
@@ -528,6 +544,16 @@ class Recall:
         deadline = time.monotonic() + DEADLINE
         try:
             access = authority(store, request)
+            if decision.recall:
+                index = self.index
+                if not index or not index.current(access, store.cognitive.clock()):
+                    index = await self.build(store, access, literal_deadline=deadline)
+                if not index or not index.count or time.monotonic() >= deadline:
+                    return None
+                ranking = rank(index, request.user_input, decision.recall, None, deadline=deadline)
+                if time.monotonic() < deadline and index.current(authority(store, request), store.cognitive.clock()):
+                    return Prepared(index, ranking, request.user_input, decision, deadline)
+                return None
             if (
                 self.pending != access
                 or self.index

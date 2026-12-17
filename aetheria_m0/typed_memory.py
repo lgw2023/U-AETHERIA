@@ -257,6 +257,20 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
     d = detail(memory, scope, permission, row, candidate=candidate)
     request = change["typed"]
     fields = {"stamp", "payload", "people", "parents"}
+    # Separate owner opt-in within the guarded candidate review envelope.
+    # The two stamps bind the new source and the exact version it replaces.
+    correction = action == "update" and type(request) is dict and "corrects" in request
+    if correction:
+        fields.add("corrects")
+        prior = d["previous"]
+        check(prior and request["corrects"] == prior["stamp"], "version_conflict")
+        check(prior["payload"]["kind"] == "event" and prior["payload"]["phase"] in ("completed", "cancelled")
+              and d["payload"].get("phase") == prior["payload"]["phase"]
+              and d["payload"]["modality"] == "corrected" and request.get("payload") == d["payload"]
+              and d["evidence"] != prior["evidence"], "memory_conflict")
+        old, _ = source(memory, scope, permission, prior["evidence"])
+        new, _ = source(memory, scope, permission, d["evidence"])
+        check(old["operation"] != new["operation"], "memory_conflict")
     if d["confirm_distinct"]:
         fields.add("distinct")
         check(type(request) is dict and request.get("distinct") is True, "memory_conflict")
@@ -279,7 +293,7 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
     previous = d["previous"] if candidate else d
     if candidate and previous:
         prior = previous["payload"]
-        if prior["kind"] == "event":
+        if prior["kind"] == "event" and not correction:
             check(prior["phase"] not in ("completed", "cancelled"), "memory_conflict")
         if prior["kind"] == "open_loop":
             check(prior["state"] not in ("completed", "withdrawn", "expired"), "memory_conflict")
@@ -287,7 +301,7 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
     edges, ancestors = [], set()
     check(type(parents) is list and len(parents) <= 8, "invalid_request")
     # A correction cannot silently discard its provenance.
-    if not candidate or previous and previous["parents"]:
+    if not candidate or correction or previous and previous["parents"]:
         check(parents == previous["parents"], "version_conflict")
     for p in parents:
         check(type(p) is dict and p.keys() == {"id", "version", "role"}, "invalid_request")

@@ -90,3 +90,29 @@ class Contracts(unittest.TestCase):
         self.assertFalse(self.project(**fact))
         self.assertFalse(self.project(**example("你叫角色。", "fact", profile, "角色")))
         self.assertEqual(self.project(**example("我叫角色。", "profile", profile, "角色")), "我叫角色。")
+
+
+class NamedBoundaries(unittest.TestCase):
+    def test_local_mentions_negation_and_receipts(self):
+        from aetheria_m0.evidence_verifier import NamedReview, ROLE_SCHEMA
+        doc = freeze(dict(turns=[dict(entries=[dict(role="user", text="Hi"), dict(role="assistant", text="Go!")])]),
+                     "original", v2=True, reply_schema=NamedReview.schema, role_schema=ROLE_SCHEMA)
+        review = NamedReview("Jo said Jo did not go.", doc)
+        current, _, last = review.sources
+        rel = dict(actor=dict(external_id="p1", mention="Jo"), mode="denied", negation="not")
+        basis = dict(evidence_id=current, quote="Jo did not go.", relation=rel)
+        part = dict(kind="opinion", text="Okay.", basis=[basis])
+        said = dict(kind="said", text="Go", evidence_id=last, quote="Go")
+        full = dict(kind="complete_previous", text="Go!", evidence_id=last, quote="Go!")
+
+        def check(p):
+            return review.verify(dict(schema=review.schema, parts=[p]))
+
+        for p in (part, said, full):
+            self.assertEqual(check(p), p["text"])
+        for bad in (dict(said, kind="opinion"), dict(said, kind="complete_previous"),
+                    dict(part, basis=[dict(basis, relation=dict(rel, negation=True))]),
+                    dict(part, basis=[dict(basis, quote="did not go.")]),
+                    dict(part, basis=[dict(basis, quote="Jo said Jo did not go.")])):
+            with self.assertRaises(ValueError):
+                check(bad)

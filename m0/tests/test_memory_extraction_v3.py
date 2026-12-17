@@ -60,6 +60,20 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(Rejected):
             v3.parse(raw, "其他文字")
 
+    def test_single_envelope_and_ordered_roles(self):
+        self.assertNotIn("no_candidate", v3.INSTRUCTION)
+        self.assertEqual(v3.INSTRUCTION.count(v3.MEMORY_SCHEMA), 1)
+        item = json.loads(v3.INSTRUCTION.split("Example: ")[1].split("Required common")[0])
+        for _ in range(2):
+            result = v3.parse(json.dumps(item), item["quote"])
+            self.assertEqual((result["from"], result["to"]), (item["from"], item["to"]))
+            item["from"], item["to"] = item["to"], item["from"]
+            item["content"] = item["quote"] = "I am Kai's debate coach."
+        for bad in (dict(item, to=item["from"]), dict(item, to=dict(external_id="p2", mention="Kai")),
+                    dict(schema=v3.SCHEMA, kind="relation", relation=item)):
+            with self.assertRaises(Rejected):
+                v3.parse(json.dumps(bad), item["quote"])
+
     def test_loop_and_relation_constraints(self):
         common = dict(schema=v3.SCHEMA, speaker="owner", evidence_id="source", quote="我在等回复。",
                       modality="asserted", content="等待答复")

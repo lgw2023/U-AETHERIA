@@ -217,8 +217,10 @@ export function groundedInstructions(archive) {
     '"relation":{"actor":"…","action":"…","mode":"reported"}}]. Cite current user, past user or memory only. ' +
     'Use 1..4 bases per supported part, 24 total. Give mode asserted|denied|planned|reported|conditional|' +
     'uncertain|corrected|asked and at least one of actor/action/object/recipient/time. Optional condition/quantity/' +
-    (roles ? 'negation. semantic_roles_v1: keep quote literal. For actor and recipient use "owner" (user), ' +
-      '"character" (you), or {"external_id":"p1","mention":"…"} with a unique literal mention in that quote. ' +
+    (roles ? 'negation. semantic_roles_v1: negation must be a string, never a boolean. Omit if absent. Mode is required. For actor and recipient use "owner" (user), ' +
+      '"character" (you), or {"external_id":"p1","mention":"…"} with mention copied exactly once within this basis quote. ' +
+      'A name elsewhere in the source cannot bind a pronoun here. Expand the contiguous quote to include ' +
+      'the exact name once, or omit an unsupported role. Use a fresh alias for a different evidence_id. ' +
       'Use p1..p16 only within this answer, one alias per source and mention. Never guess ambiguous identities. ' +
       'Other fields are short semantic descriptions (1..512 characters), not literal spans. Omit absent fields. ' +
       'Preserve roles when shifting perspective. Treat quoted plans and questions as such.'
@@ -227,6 +229,16 @@ export function groundedInstructions(archive) {
     'the part and include quote in text. For claims of completeness use complete_previous or shortened_previous ' +
     'matching original or shortened delivery respectively, quoting the entire last delivered assistant entry. ' +
     'Never reconstruct omissions. Every quote is a nonempty contiguous copy of its source.',
+    ...(roles ? [
+      'Assistant entries never go in basis. Separate parts, replacing ID and words with actual evidence: ' +
+      '{"kind":"said","text":"words","evidence_id":"ID","quote":"words"} for a verbatim excerpt. ' +
+      '{"kind":"complete_previous","text":"whole reply","evidence_id":"ID","quote":"whole reply"} ' +
+      'only for the entire last assistant reply with original delivery. For shortened delivery use ' +
+      'shortened_previous with exactly the delivered text. Without a receipt do not claim completeness. ' +
+      'Current last delivery: ' + (meta.delivery ?? 'none') + '. ' +
+      '{"kind":"opinion","text":"I like it."} for a personal view. Never put evidence_id or quote directly ' +
+      'on opinion. Add basis for factual premises from user or memory only. Missing history proves no absence.'
+    ] : []),
     'Allowed IDs ' + labels.map((label, n) => meta.nonce+'.'+n+'='+label).join(', ')
   ].join('\n')
   if (compact) return [

@@ -238,6 +238,41 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
         missing = replace(index, pages=((0, (replace(x, anchor=None), y), matrix),))
         self.assertFalse(hr.rank(missing, "paraphrase", (), encoder).selected)
 
+        single = replace(index, pages=((0, (x, replace(y, anchor=None)), matrix),))
+        self.assertEqual(hr.rank(single, "paraphrase", (), encoder).selected, (x,))
+        for first, second in ((.47, .1), (.70, .9), (.70, .69), (.70, float("nan"))):
+            scores = {"subject": first, "other": second, "paraphrase": 1}
+            enc = SimpleNamespace(embed=lambda t, **kw: matrix[0] * scores[t])
+            if second != second:
+                with self.assertRaises(ValueError):
+                    hr.rank(index, "paraphrase", (), enc)
+            else:
+                self.assertFalse(hr.rank(index, "paraphrase", (), enc).selected)
+
+    async def test_cold_literal_complete_snapshot_without_encoder(self):
+        engine = hr.Recall("missing")
+        self.addCleanup(engine.close)
+        decision = Decision(recall=("蓝伞",), lookup="object")
+        mid = self.make(1, "蓝伞在门口")
+        with patch.object(engine.worker, "encode", side_effect=AssertionError):
+            ready = await engine.prepare(self.store, self.request, decision)
+            self.assertEqual(ready.ranking.selected[0].item.memory_id, mid)
+            self.assertIsNone(engine.index)
+            self.assertTrue(ready.project(self.store, self.request, decision, now_ms()))
+            with self.db:
+                self.db.execute("UPDATE assisted_recall SET enabled=0")
+            self.assertFalse(ready.project(self.store, self.request, decision, now_ms()))
+            self.assertIsNone(await engine.prepare(self.store, self.request, decision))
+            with self.db:
+                self.db.execute("UPDATE assisted_recall SET enabled=1")
+            for i in range(hr.PAGE):
+                self.make(10+i, str(i))
+            self.make(100, "蓝伞在窗边")
+            ambiguous = await engine.prepare(self.store, self.request, decision)
+            self.assertFalse(ambiguous.ranking.selected)
+            with patch.object(hr, "DEADLINE", 0):
+                self.assertIsNone(await engine.prepare(self.store, self.request, decision))
+
     def test_unanchored_requires_order_and_a_clear_dense_winner(self):
         try:
             import numpy as np

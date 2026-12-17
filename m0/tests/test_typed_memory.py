@@ -182,6 +182,50 @@ class Ledger(unittest.TestCase):
         self.accept(cid, distinct=True)
         self.assertFalse(self.db.execute("SELECT 1 FROM memory_subjects WHERE label='溪禾'").fetchone())
 
+    def test_completed_correction(self):
+        self.check_terminal_correction("completed")
+
+    def test_cancelled_correction(self):
+        self.check_terminal_correction("cancelled")
+
+    def check_terminal_correction(self, phase):
+        mid = self.accept(self.candidate(phase=phase, modality="asserted"))
+        old = self.get(mid)["typed"]
+        child = self.accept(self.candidate(content="child"), parents=[dict(id=mid, version=1, role="context")])
+        with self.db:
+            for key in (mid, child):
+                self.db.execute("INSERT INTO assisted_recall VALUES (?,1,?,'recipient','binding',1,1)",
+                                (key, new_id()))
+        fields = dict(quote="更正溪禾明天的花束颜色。", content="更正花束颜色", modality="corrected")
+        cid = self.candidate((mid, 1), phase=phase, **fields)
+        opts = dict(action="update", people=old["people"], corrects=old["stamp"])
+        for override in (dict(corrects="0"*64), dict(parents=[dict(id=child, version=1, role="context")]),
+                         dict(payload=old["payload"])):
+            with self.assertRaises(Rejected):
+                self.accept(cid, **{**opts, **override})
+        with self.assertRaises(Rejected):
+            self.accept(cid, action="update")
+        with self.assertRaises(Rejected):
+            self.accept(self.candidate((mid, 1), phase="planned", **fields), **opts)
+        self.assertEqual(self.accept(cid, **opts), mid)
+        current = self.get(mid)["typed"]
+        self.assertEqual(current["payload"]["phase"], phase)
+        self.assertNotEqual(current["evidence"], old["evidence"])
+        self.assertFalse(self.db.execute("SELECT 1 FROM assisted_recall WHERE enabled").fetchone())
+        def allowed(key, version):
+            return typed.closure(self.mem, self.pair, 1, key, version, receipt=("recipient", "binding"))
+        with self.assertRaises(Rejected):
+            allowed(mid, 2)
+        with self.db:
+            self.db.execute("INSERT INTO assisted_recall VALUES (?,2,?,'recipient','binding',1,1)", (mid, new_id()))
+        self.assertTrue(allowed(mid, 2))
+        for key in (mid, child):
+            with self.assertRaises(Rejected):
+                allowed(key, 1)
+        self.forget(mid, 2)
+        with self.assertRaises(Rejected):
+            allowed(mid, 2)
+
     def test_terminal_requires_correction_and_cannot_reopen_as_update(self):
         mid = self.accept(self.candidate(phase="cancelled", modality="asserted"))
         with self.assertRaisesRegex(Rejected, "memory_conflict"):
