@@ -123,3 +123,19 @@ node adapters/preview/check_calibration.cjs "$OUT/safety.html" "$OUT/calibration
 打开离线校准工具，选择「校准并复核」。完成后默认展示原始轨道。勾选「预览候选」可看选中方案。局部网格通过时可在同一帧切回 Lab33。底部同时列出两个版本的全轨最大顶点二阶差分，单位为 px/帧²。切换模型或参数范围会清空候选。
 
 导出版本 2 中每条轨道的 raw 为原始，limited 为本次复算的 Lab33，candidate 为本轮选中结果。selection 为 restored 时，需将 plan 与 candidate 的逐帧 values 一起交给 tiltEvaluator 复现。其余情况由原求值器重放。rejected 保留未入选的局部网格测试，包括首错帧和部件。sampled-clean 只描述选中的轨道。没有可用方向时继续使用中性姿态。完整模型、检查配置和页面代码共同决定 inputHash。
+
+### 睁眼注视的离线分层复核
+
+在原有安全检查之后，可用 `web/eye-replay.mjs` 独立复核水平注视。为同一份已校验的模型与绑定创建专用 WebGLPoseRenderer，所有部件加载为动态网格。传入已选轨道的求值器，保持原始时间和姿态。配置中 `rect` 按左上角 x、y、宽、高登记，包含一像素保护边。仅登记始终位于头部内部的区域。`moving` 列全同一父关节、同一增益的横移图层。`backing` 只允许同父关节、原始透明度为零的已有手绘底层。共享覆盖模型、闭眼、混合父关节和不完整绑定不适用。
+
+```js
+const replay = await eyeReplay(model, profile, renderer, evaluate);
+if (replay) {
+  const {stats, motion, image, passes} = replay(row.values, row.index / rate, true);
+  // image 和 passes 是 WebGL 行序的预乘 RGBA。原始帧缓存仍可读回。
+}
+```
+
+未登记或无注视时返回 null。逐顶点比较相同头部姿态有无注视时的位移，记录相对旋转基底的最大偏差。裁片按原尺寸建立归属表，保留自身及四邻域 Alpha 至少 250 的内部点。分别读回原位眼组、移动眼组、其余可见层、独立底层、完整合成。低于 128 的点分为移动后露出和其他缺口，另记被其余层覆盖的原位眼组像素。检查 `excluded` 和未遮罩的全区读数，避免漏掉轮廓变化。
+
+候选只在内部点的前景 Alpha 低于 192 时按缺失量从后方合入底层，保留预乘前景。没有移动眼组贡献且未判为注视露出的接缝，可用父关节逆变换取原图中同父关节的静止裁片。这是刚性近似，可能偏离局部网格。单列投影恢复数和残余缺口，保留原帧与分层证据。此结果仅用于离线复核，不能替代原始覆盖检查或证明未见区域安全。
