@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D11 数据可靠性演练统一入口与一键验收。
 
-固定白名单仅允许运行本目录已绑定的本地任务组（D01–D33）和固定 120000 行基准；
+固定白名单仅允许运行本目录已绑定的本地任务组（D01–D34）和固定 120000 行基准；
 CLI 不接受外部路径、脚本、任意命令或 shell 参数。所有子进程均为固定本地入口，
 带超时、进程组清理与字节码禁用；输出仅为机读、版本化 JSON，不回显原始日志。
 """
@@ -562,13 +562,29 @@ SPECS: tuple[GroupSpec, ...] = (
         ),
         aliases=("d33",),
     ),
+    GroupSpec(
+        group="d34",
+        title="D34 full personal profile backup and isolated restore drill",
+        test_entry="profile_backup_drill.py",
+        test_entry_kind="module_cli",
+        test_pattern="test_profile_backup_drill.py",
+        expected_tests=15,
+        drill_entry="profile_backup_drill.py",
+        drill_format="u-aetheria.profile-backup-report-v1",
+        expected_scenarios=(
+            "profile_full_backup_isolated_restore_pure_wal",
+            "profile_runtime_index_backup_restore_preview_and_quarantine",
+            "profile_backup_rejections_integrity_and_publish_competition",
+        ),
+        aliases=("d34",),
+    ),
 )
 GROUP_MAP = {spec.group: spec for spec in SPECS}
 ALL_GROUPS = tuple(spec.group for spec in SPECS)
 ORIGINAL_GROUPS = ("d01", "d02", "d03-d04", "d05-d06", "d07-d09")
-NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28", "d29", "d30", "d31", "d32", "d33")
+NEW_TEST_GROUPS = ("d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28", "d29", "d30", "d31", "d32", "d33", "d34")
 REQUIRED_TEST_GROUPS = ORIGINAL_GROUPS + NEW_TEST_GROUPS
-REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28", "d29", "d30", "d31", "d32", "d33")
+REQUIRED_DRILL_GROUPS = ORIGINAL_GROUPS + ("d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27", "d28", "d29", "d30", "d31", "d32", "d33", "d34")
 DRILL_GROUPS = tuple(spec.group for spec in SPECS if spec.drill_entry is not None)
 GROUP_ALIASES: dict[str, str] = {}
 for _spec in SPECS:

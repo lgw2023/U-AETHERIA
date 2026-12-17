@@ -1,0 +1,138 @@
+{
+  "a94_schema_commit": "ba770e6bdaa7450894c1a955e8fd58af5f41fa7e",
+  "a_line_commit": "e04de671fca0961a0f0e6965db975058d27978b7",
+  "a_line_contract_checks": [
+    "core_generation_lines_90_92_uuid4_hex",
+    "identity_new_id_uuid4_hex",
+    "outfits_profile_package_ticket_fields",
+    "outfits_lease_selection_new_id_uuid4_hex",
+    "outfits_begin_increments_generation",
+    "outfits_cancel_preserves_old_active",
+    "outfits_frame_retains_historical_active_binding",
+    "outfits_routes_logical_and_non_ascii"
+  ],
+  "a_line_contract_files_sha256": {
+    "aetheria_m0/core.py": "446f0d3a3364c0c977ad0b258b8cc01a49f71a018b61a0150a6f525b7abf7f95",
+    "aetheria_m0/identity.py": "d75cf1ab3ed3869570946a1893064474ee702dde88cb50a94ea853a416c2ce97",
+    "aetheria_m0/outfits.py": "bc8b570ab3a5b995d8321695d1eceb1c2e78e0f5e83a884cdb32a3fc62e29f51"
+  },
+  "a_line_static_facts": {
+    "backup_restore_does_not_reactivate_leases_or_activate_outfits": true,
+    "core_epoch_format": "uuid4_hex_32_lowercase",
+    "current_worktree_core_identity_outfits_not_used_for_a_line_reference": true,
+    "d34_synthetic_mapping_only": true,
+    "historical_active_binding_generation_may_be_less_than_current_generation": true,
+    "lease_format": "uuid4_hex_32_lowercase",
+    "outfit_package_fields": [
+      "outfit_id",
+      "package_id",
+      "package_version",
+      "digest",
+      "entry_route",
+      "mapping_version"
+    ],
+    "outfit_profile": "desktop-pet",
+    "outfit_ticket_fields": [
+      "character_id",
+      "profile_id",
+      "core_epoch",
+      "lease",
+      "outfit_id",
+      "package_id",
+      "package_version",
+      "digest",
+      "entry_route",
+      "mapping_version",
+      "binding_generation",
+      "selection_id"
+    ],
+    "routes_include_logical_non_file_routes": true,
+    "routes_include_non_ascii_paths": true,
+    "selection_id_format": "uuid4_hex_32_lowercase"
+  },
+  "asset_manifest_source": "spikes/avatar/asset-package.schema.json (Proposed Spike B v1)",
+  "contract_files_sha256": {
+    "docs/database/data-dictionary.md": "34ebdabb1e418add7cb61797d738c93e8aa9a5b5d270a01e0873962b549dc9e9",
+    "docs/database/data-lifecycle.md": "46dc8e711e77c50a9818f28b4c7c878825e8533a062ecb4580c1daafe1e6c948",
+    "docs/database/deletion-and-propagation-matrix.md": "bc5b0cc020eb5bdee6f5e9a86c7a19fedb50a048df05d86ebef82e2a173d9a4a",
+    "docs/database/migration-policy.md": "fef3b485493a38a921cd689df8d411e01c8ff2754be22518073ff941d609a162",
+    "docs/decisions/0018-avatar-assets-and-packaging.md": "9061c96c1ff6c431581242b0f6716b279385e88274e721dfccb958e3644eded9",
+    "docs/operations/backup-and-restore.md": "8f6f10ceb4f2559e5077fcb2048d0bddc57f4f338c37b373611211eb531e36c9",
+    "docs/operations/backup-encryption-and-recovery-policy.md": "94d77b5511c38b02878dad3d4eada126941419540b677f31467c6a795e829bdb",
+    "docs/specifications/asset-pipeline.md": "119a1bb2514068fe2d90eefc17777a14e07d79128bbc0a9b0c182a2a3274d938",
+    "spikes/avatar/asset-package.schema.json": "b1fcf9285e67da1c5863e5209d17b519de7887a5c72206ffdfe19501f49b9cef",
+    "spikes/avatar/assets.py": "3d0e081230834f9a229123c450b35fccedb6180f3812d99d548cc364d9867c24"
+  },
+  "d32_reference_manifest_sha256": "457f9946a83cb31627b483030ddb20a255d02dcd4b7e44ac9eabee40b1479b35",
+  "db_resource_binding_fields": {
+    "character_profiles": [
+      "model_ref",
+      "outfit_ref"
+    ],
+    "pet_outfits": [
+      "active"
+    ]
+  },
+  "db_resource_binding_tables": [
+    "character_profiles",
+    "pet_outfits"
+  ],
+  "encryption_status": "not_implemented_synthetic_local_only_od030_open",
+  "excluded_categories": [
+    "credentials",
+    "provider_api_keys",
+    "refresh_tokens",
+    "device_private_keys",
+    "os_permissions",
+    "dsh_profile",
+    "device_pairings"
+  ],
+  "format": "u-aetheria.profile-backup-reference-manifest-v1",
+  "format_version": 1,
+  "gaps": [
+    "001_025_have_no_production_assetpackage_or_assetfile_tables",
+    "asset_package_manifest_contract_is_proposed_spike_b_schema",
+    "profile_model_ref_outfit_ref_are_text_and_pet_outfits_active_is_json_no_production_resolver",
+    "backup_encryption_and_recovery_key_format_remain_open_od030_not_invented",
+    "device_pairing_and_provider_credential_formats_not_in_v25_migrations_excluded",
+    "full_personal_profile_backup_is_not_single_role_export_or_diagnostic_bundle",
+    "synthetic_fixture_proves_archive_integrity_and_isolation_not_product_activation_or_rpo_rto",
+    "a_line_core_identity_outfits_contract_verified_only_from_e04_commit_current_worktree_core_differs",
+    "a_line_outfit_routes_include_logical_and_non_ascii_paths_d34_only_synthetic_relative_mapping_no_real_assets",
+    "a_line_historical_active_binding_generation_may_lag_pet_outfits_generation_and_leases_are_not_reactivated"
+  ],
+  "production_asset_tables_in_001_025": false,
+  "schema_source_files": [
+    "aetheria_m0/store.py",
+    "aetheria_m0/history_search.py",
+    "aetheria_m0/migrations/001.sql",
+    "aetheria_m0/migrations/002.sql",
+    "aetheria_m0/migrations/003.sql",
+    "aetheria_m0/migrations/004.sql",
+    "aetheria_m0/migrations/005.sql",
+    "aetheria_m0/migrations/006.sql",
+    "aetheria_m0/migrations/007.sql",
+    "aetheria_m0/migrations/008.sql",
+    "aetheria_m0/migrations/009.sql",
+    "aetheria_m0/migrations/010.sql",
+    "aetheria_m0/migrations/011.sql",
+    "aetheria_m0/migrations/012.sql",
+    "aetheria_m0/migrations/013.sql",
+    "aetheria_m0/migrations/014.sql",
+    "aetheria_m0/migrations/015.sql",
+    "aetheria_m0/migrations/016.sql",
+    "aetheria_m0/migrations/017.sql",
+    "aetheria_m0/migrations/018.sql",
+    "aetheria_m0/migrations/019.sql",
+    "aetheria_m0/migrations/020.sql",
+    "aetheria_m0/migrations/021.sql",
+    "aetheria_m0/migrations/022.sql",
+    "aetheria_m0/migrations/023.sql",
+    "aetheria_m0/migrations/024.sql",
+    "aetheria_m0/migrations/025.sql"
+  ],
+  "store_version": 25,
+  "synthetic_only": true,
+  "v25_total_table_count_with_sqlite_sequence": 98,
+  "v25_user_table_count": 97
+}
