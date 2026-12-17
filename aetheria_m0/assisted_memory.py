@@ -1,4 +1,4 @@
-"""One explicitly reviewed source, one durable admission and one isolated DSH Session."""
+"""One explicitly reviewed source, one durable admission and one bounded inference."""
 import asyncio
 from dataclasses import asdict
 from hashlib import sha256
@@ -43,6 +43,7 @@ class AssistedMemory:
         self.memory = core.store.memory
         self.task = None
         self.active = None
+        self.clock = now_ms
         self.pid = None
 
     @property
@@ -159,6 +160,8 @@ class AssistedMemory:
             row = self.receipt(scope, req["request_key"])
             if row["status"] == "admitted":
                 self.end(req["request_key"], "cancelled")
+                if self.core.gateway:
+                    self.core.gateway.cancel(row["attempt_id"])
             return self.receipt(scope, req["request_key"])
         if method == "assisted_disable":
             with self.db:
@@ -273,40 +276,47 @@ class AssistedMemory:
                 await asyncio.shield(previous_task)
             row, plan = self.validate(scope, key)
             attempt = row["attempt_id"]
-            self.root.mkdir(mode=0o700, exist_ok=True)
-            directory = self.root / attempt
-            directory.mkdir(mode=0o700)
-            async with asyncio.timeout(25), DSHAdapter.open(self.core.config, attempt, **{self.transport: (key, directory)}) as adapter:
-                self.pid = adapter.pid
-                await adapter.bridge.call("watch" + self.bridge_name)
-                self.validate(scope,key)
-                await adapter.bridge.call("admit" + self.bridge_name, dict(text=plan["text"], instruction=plan["instruction"],
-                                                                  deadline=self.fetch_deadline(scope, row)))
-                self.validate(scope,key)
-                message = await adapter.prompt(plan["text"])
-                event = asyncio.create_task(adapter.next_event())
-                try:
-                    while True:
-                        self.validate(scope,key)
-                        done, _ = await asyncio.wait({event},timeout=0.2)
-                        if not done:
-                            continue
-                        frame = event.result()
-                        if frame.get("messageId") != message or frame.get("sessionId") != attempt:
-                            raise Rejected("invalid_output")
-                        if frame["event"] == "terminal":
-                            if frame["kind"] != "completed" or len(frame["messages"]) != 1:
-                                raise Rejected("generation_failed")
-                            proposal = self.parse_result(frame["messages"][0]["text"], plan)
-                            break
-                        if frame["event"] not in ("turn","attempt","delta"):
-                            raise Rejected("invalid_output")
-                        event = asyncio.create_task(adapter.next_event())
-                finally:
-                    event.cancel()
-                    await asyncio.gather(event, return_exceptions=True)
+            if self.core.gateway:
+                async with asyncio.timeout(25):
+                    proposal = self.parse_result(await self.gateway_result(scope, key, row, plan), plan)
+            else:
+                self.root.mkdir(mode=0o700, exist_ok=True)
+                directory = self.root / attempt
+                directory.mkdir(mode=0o700)
+                async with asyncio.timeout(25), DSHAdapter.open(self.core.config, attempt, **{self.transport: (key, directory)}) as adapter:
+                    self.pid = adapter.pid
+                    await adapter.bridge.call("watch" + self.bridge_name)
+                    self.validate(scope,key)
+                    await adapter.bridge.call("admit" + self.bridge_name, dict(text=plan["text"], instruction=plan["instruction"],
+                                                                      deadline=self.fetch_deadline(scope, row)))
+                    self.validate(scope,key)
+                    message = await adapter.prompt(plan["text"])
+                    event = asyncio.create_task(adapter.next_event())
+                    try:
+                        while True:
+                            self.validate(scope,key)
+                            done, _ = await asyncio.wait({event},timeout=0.2)
+                            if not done:
+                                continue
+                            frame = event.result()
+                            if frame.get("messageId") != message or frame.get("sessionId") != attempt:
+                                raise Rejected("invalid_output")
+                            if frame["event"] == "terminal":
+                                if frame["kind"] != "completed" or len(frame["messages"]) != 1:
+                                    raise Rejected("generation_failed")
+                                proposal = self.parse_result(frame["messages"][0]["text"], plan)
+                                break
+                            if frame["event"] not in ("turn","attempt","delta"):
+                                raise Rejected("invalid_output")
+                            event = asyncio.create_task(adapter.next_event())
+                    finally:
+                        event.cancel()
+                        await asyncio.gather(event, return_exceptions=True)
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
+                if self.core.gateway:
+                    self.core.check_text_database()
+                    self.core.check_text_credential()
                 row, plan = self.validate(scope,key)
                 if row["sent_at"] is None:
                     raise Rejected("unknown")
@@ -322,6 +332,36 @@ class AssistedMemory:
                 shutil.rmtree(directory)
             self.end(key,outcome)
             self.active = self.pid = None
+
+    def send_guard(self, scope, key, row, plan, binding):
+        def validate():
+            current, fresh = self.validate(scope, key)
+            grant = self.db.execute(f"SELECT binding FROM {self.transport}_grants WHERE id=? AND enabled=1",
+                                    (current["grant_id"],)).fetchone()
+            if (not grant or json.loads(grant["binding"]) != binding or current["attempt_id"] != row["attempt_id"]
+                    or fresh["text"] != plan["text"] or fresh["instruction"] != plan["instruction"]
+                    or hash_text(plan["instruction"] + "\0" + plan["text"]) != current["input_hash"]):
+                raise Rejected("authorization_changed")
+            active = fresh["binding"] if "binding" in fresh else self.binding(scope)[2]
+            if active != binding:
+                raise Rejected("authorization_changed")
+
+        return self.core.background_send(self.attempt_table, row["attempt_id"],
+                                         self.fetch_deadline(scope, row), validate, self.clock)
+
+    async def gateway_result(self, scope, key, row, plan):
+        binding = self.binding(scope)[2]
+        guard = self.send_guard(scope, key, row, plan, binding)
+        task = asyncio.create_task(self.core.gateway.messages(
+            row["attempt_id"], binding, plan["instruction"], plan["text"], guard))
+        try:
+            while not task.done():
+                await asyncio.wait({task}, timeout=0.2)
+                self.validate(scope, key)
+            return task.result()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     def fetch_deadline(self, scope, row):
         return now_ms()+2000

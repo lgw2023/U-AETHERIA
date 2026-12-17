@@ -9,7 +9,7 @@ from .cognition import DAY, RULES, classify
 from .identity import Rejected, Scope, new_id
 from .memory import digest
 from .reflection_contract import FIELDS
-from .wire import FRAME
+from .wire import FRAME, ProtocolError
 
 COMMANDS = {
     "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
@@ -465,14 +465,23 @@ class ContinuousMemory(AssistedMemory):
         outcome = "unknown"
         inference = None
         try:
-            _, plan = self.validate(scope, key)
-            inference = asyncio.create_task(memory_api.infer(
-                plan["binding"], plan["instruction"], plan["text"],
-                lambda: self.mark_api_send(scope, key)))
+            row, plan = self.validate(scope, key)
+            gateway = self.core.gateway
+            if gateway:
+                guard = self.send_guard(scope, key, row, plan, plan["binding"])
+                inference = asyncio.create_task(gateway.run(row["attempt_id"], lambda: memory_api.infer(
+                    plan["binding"], plan["instruction"], plan["text"], guard)))
+            else:
+                inference = asyncio.create_task(memory_api.infer(
+                    plan["binding"], plan["instruction"], plan["text"],
+                    lambda: self.mark_api_send(scope, key)))
             while not inference.done():
                 await asyncio.wait({inference}, timeout=0.2)
                 self.validate(scope, key)
             output = inference.result()
+            if gateway:
+                self.core.check_text_database()
+                self.core.check_text_credential()
             try:
                 obj = json.loads(output)
                 kind = obj.get("kind") if isinstance(obj, dict) else None
@@ -502,7 +511,7 @@ class ContinuousMemory(AssistedMemory):
                                            local_span=fact, rules=full_message_claim.RULES)
         except Rejected as exc:
             outcome = str(exc)
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError, ProtocolError):
             outcome = "memory_api_unavailable"
         finally:
             if inference:
@@ -530,6 +539,9 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("invalidated")
         setting = self.current(scope)
         opp = self.db.execute("SELECT * FROM cognition_opportunities WHERE source_event_id=?", (row["source_event_id"],)).fetchone()
+        if self.core.gateway and (not opp or opp["status"] != "admitted" or opp["grant_id"] != row["grant_id"]
+                                  or not setting or setting["id"] != opp["scope_id"]):
+            raise Rejected("invalidated")
         return row,self.plan_for(scope,setting,self.grant(setting),opp)
 
     def end(self, key, status):

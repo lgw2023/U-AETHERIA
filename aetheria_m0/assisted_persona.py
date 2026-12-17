@@ -27,6 +27,7 @@ COMMANDS = {
 
 class AssistedPersona(AssistedMemory):
     transport = "reflection"
+    attempt_table = "reflection_attempts"
     bridge_name = "Reflection"
 
     @property
@@ -171,8 +172,10 @@ class AssistedPersona(AssistedMemory):
         if method == "reflection_receipt":
             return self.receipt(scope, key)
         if method == "reflection_cancel":
-            self.receipt(scope, key)
+            row = self.receipt(scope, key)
             self.end(key, "cancelled")
+            if self.core.gateway:
+                self.core.gateway.cancel(row["attempt_id"])
             return self.receipt(scope, key)
         if method == "reflection_disable":
             with self.db:
@@ -212,6 +215,12 @@ class AssistedPersona(AssistedMemory):
         self.active = key
         self.task = asyncio.create_task(self.run(scope,key,previous))
         return self.receipt(scope,key)
+
+    def fetch_deadline(self, scope, row):
+        deadline = super().fetch_deadline(scope, row)
+        if self.core.gateway and row["expires_at"] is not None:
+            return min(deadline, row["expires_at"])
+        return deadline
 
     def validate(self, scope, key):
         row = self.db.execute("SELECT * FROM reflection_attempts WHERE request_key=?", (key,)).fetchone()

@@ -1,4 +1,4 @@
-"""Independent authorization and single-use DSH generation for scheduled companionship."""
+"""Independent authorization and single-use generation for scheduled companionship."""
 import asyncio
 from hashlib import sha256
 import hmac
@@ -264,50 +264,81 @@ class ProactiveGeneration:
                 return event, self.current(event)
         raise Rejected("invalidated")
 
+    def fetch_deadline(self, event, refs):
+        now = self.policy.clock()
+        deadline = min(event["expires_at"], now + 2000, (now // 60_000 + 1) * 60_000,
+                       now + int(1000 * (self.policy.presence.lease_until - self.policy.monotonic())),
+                       *(r["valid_until"] for r in refs if r.get("valid_until") is not None))
+        _, context_deadline = self.policy.context.state(self.policy.presence.scope)
+        if context_deadline:
+            deadline = min(deadline, context_deadline)
+        return deadline
+
+    async def gateway_result(self, event, text, attempt, refs):
+        scope = self.policy.presence.scope
+        binding = self.binding(scope)[2]
+
+        def validate():
+            current = self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
+            if (not current or current["event_id"] != event["event_id"] or current["status"] != "pending"
+                    or current["message"] is not None or current["content_mode"] != "model"
+                    or self.policy.settings(scope)["content_mode"] != "model"):
+                raise Rejected("invalidated")
+            fresh, row, evidence = self.current(current)
+            categories = ["instruction", "trigger", "display_name", "language", *(r["field_id"] for r in evidence)]
+            if (row["attempt_id"] != attempt["attempt_id"] or fresh != text or self.binding(scope)[2] != binding
+                    or json.loads(row["categories"]) != categories):
+                raise Rejected("authorization_changed")
+
+        guard = self.core.background_send("proactive_attempts", attempt["attempt_id"],
+                                          self.fetch_deadline(event, refs), validate, self.policy.clock)
+        return result_text(await self.core.gateway.messages(attempt["attempt_id"], binding, INSTRUCTION, text, guard))
+
     async def run(self, event_id):
         outcome = "unknown"
         try:
             previous = self.core.continuous.task
             if previous and not previous.done():
                 await asyncio.shield(previous)
-            event, (text, attempt, _) = self.validate(event_id)
-            # Each attempt owns one isolated SDK process, workspace and Session. Cleanup joins its exit.
-            parent = self.core.config.state / "proactive-runtime"
-            parent.mkdir(mode=0o700, exist_ok=True)
-            if not re.fullmatch("[a-f0-9]{32}", attempt["attempt_id"]):
-                raise Rejected("invalidated")
-            directory = parent / attempt["attempt_id"]
-            directory.mkdir(mode=0o700)
-            try:
-                async with asyncio.timeout(32), DSHAdapter.open(self.core.config, attempt["attempt_id"],
-                        proactive=(event_id, directory)) as adapter:
-                    self.pid = adapter.pid
-                    await adapter.bridge.call("watchProactive")
-                    event, (_, _, refs) = self.validate(event_id)
-                    now = self.policy.clock()
-                    deadline = min(event["expires_at"], now + 2000, (now // 60_000 + 1) * 60_000,
-                                   now + int(1000 * (self.policy.presence.lease_until - self.policy.monotonic())),
-                                   *(r["valid_until"] for r in refs if r.get("valid_until") is not None))
-                    _, context_deadline = self.policy.context.state(self.policy.presence.scope)
-                    if context_deadline:
-                        deadline = min(deadline, context_deadline)
-                    message = await adapter.proactive_prompt(text, INSTRUCTION, deadline)
-                    while True:
-                        frame = await adapter.next_event()
-                        self.validate(event_id)
-                        if frame.get("messageId") != message or frame.get("sessionId") != attempt["attempt_id"]:
-                            raise Rejected("invalid_result")
-                        if frame["event"] == "terminal":
-                            if frame["kind"] != "completed" or len(frame["messages"]) != 1:
-                                raise Rejected("generation_failed")
-                            output = result_text(frame["messages"][0]["text"])
-                            break
-                        if frame["event"] not in ("turn", "attempt", "delta"):
-                            raise Rejected("invalid_result")
-            finally:
-                shutil.rmtree(directory)
+            event, (text, attempt, refs) = self.validate(event_id)
+            if self.core.gateway:
+                async with asyncio.timeout(32):
+                    output = await self.gateway_result(event, text, attempt, refs)
+            else:
+                # Each attempt owns one isolated SDK process, workspace and Session. Cleanup joins its exit.
+                parent = self.core.config.state / "proactive-runtime"
+                parent.mkdir(mode=0o700, exist_ok=True)
+                if not re.fullmatch("[a-f0-9]{32}", attempt["attempt_id"]):
+                    raise Rejected("invalidated")
+                directory = parent / attempt["attempt_id"]
+                directory.mkdir(mode=0o700)
+                try:
+                    async with asyncio.timeout(32), DSHAdapter.open(self.core.config, attempt["attempt_id"],
+                            proactive=(event_id, directory)) as adapter:
+                        self.pid = adapter.pid
+                        await adapter.bridge.call("watchProactive")
+                        event, (_, _, refs) = self.validate(event_id)
+                        deadline = self.fetch_deadline(event, refs)
+                        message = await adapter.proactive_prompt(text, INSTRUCTION, deadline)
+                        while True:
+                            frame = await adapter.next_event()
+                            self.validate(event_id)
+                            if frame.get("messageId") != message or frame.get("sessionId") != attempt["attempt_id"]:
+                                raise Rejected("invalid_result")
+                            if frame["event"] == "terminal":
+                                if frame["kind"] != "completed" or len(frame["messages"]) != 1:
+                                    raise Rejected("generation_failed")
+                                output = result_text(frame["messages"][0]["text"])
+                                break
+                            if frame["event"] not in ("turn", "attempt", "delta"):
+                                raise Rejected("invalid_result")
+                finally:
+                    shutil.rmtree(directory)
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
+                if self.core.gateway:
+                    self.core.check_text_database()
+                    self.core.check_text_credential()
                 event = self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
                 if event and event["event_id"] == event_id:
                     if output:

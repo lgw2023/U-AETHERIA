@@ -290,7 +290,8 @@ async def terminate(proc):
 class TextWorker:
     """One on-demand worker for consecutive sessions under the same Core and route."""
 
-    def __init__(self, config, epoch):
+    def __init__(self, config, epoch, *, gateway=None):
+        self.gateway, self.attempt = gateway, None
         self.config, self.epoch = config, epoch
         self.session = self.history = self.process = self.manager = None
         self.available = asyncio.Event()
@@ -329,7 +330,17 @@ class TextWorker:
     async def read_prefix(self, target):
         return await self.process.read_prefix(target) if self.process else None
 
+    def bind_attempt(self, attempt, cancel):
+        self.gateway.register(attempt, cancel)
+        self.attempt = attempt
+
+    def release_attempt(self):
+        if self.attempt:
+            self.gateway.release(self.attempt)
+            self.attempt = None
+
     async def close(self):
+        self.release_attempt()
         self.available.clear()
         self.used_at = None
         if self.manager:

@@ -26,6 +26,7 @@ from .continuous_memory import ContinuousMemory, COMMANDS as COGNITION_COMMANDS
 from .assisted_persona import AssistedPersona, COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
+from .model_gateway import ModelGateway
 from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested, decline_requested
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
@@ -64,12 +65,14 @@ class Core:
         self.text_database_drift = False
         self.text_credential = (None, None, None)
         self.dedicated_writes = {}
+        self.gateway = ModelGateway() if os.environ.get("AETHERIA_UNIFIED_GATEWAY") == "1" else None
         if getattr(config, "adapter", None) == "live":
             self.text_database = text_authority.database_identity(config.state / "core.sqlite")
             self.text_data_version = text_authority.data_version(store)
             self.text_wall_offset = time.time_ns() - time.monotonic_ns()
             self.idle_text_clock = text_authority.IdleTextClock(self.text_wall_offset)
-            config.observe_dedicated_write = self.observe_dedicated_write
+            if not self.gateway:
+                config.observe_dedicated_write = self.observe_dedicated_write
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
             store.perception.ttl_ms = config.perception_ttl
@@ -179,6 +182,42 @@ class Core:
 
         self.runtime.add_done_callback(finished)
 
+    def background_send(self, table, attempt, deadline, validate, clock):
+        """Capture the original window. Called once after connect, just before writer.write."""
+        wall, started = clock(), time.monotonic_ns()
+        if table not in ("continuous_attempts", "extraction_attempts", "reflection_attempts", "proactive_attempts"):
+            raise Rejected("invalidated")
+        state = "generation='generating'" if table == "proactive_attempts" else "status='admitted'"
+
+        def check_window():
+            elapsed = (time.monotonic_ns() - started) // 1_000_000
+            if elapsed >= 2000 or max(clock(), wall + elapsed) >= deadline:
+                raise Rejected("invalidated")
+
+        def before_send():
+            db = self.store.db
+            if db.in_transaction:
+                raise Rejected("busy")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                self.check_text_database()
+                self.check_text_credential()
+                if self.active or self.store.queued() or db.execute(
+                        "SELECT 1 FROM turns WHERE state IN ('dispatching','running','cancelling')").fetchone():
+                    raise Rejected("busy")
+                validate()
+                if not db.in_transaction:
+                    raise Rejected("invalidated")
+                now = clock()
+                changed = db.execute(f"UPDATE {table} SET sent_at=? WHERE attempt_id=? AND sent_at IS NULL AND {state}",
+                                     (now, attempt)).rowcount
+                if changed != 1:
+                    raise Rejected("invalidated")
+                check_window()
+            # If commit itself overruns, keep the spent admission and do not write.
+            check_window()
+        return before_send
+
     @contextmanager
     def observe_dedicated_write(self, purpose, attempt):
         # Existing dedicated DSH transports commit one sent_at update under
@@ -254,7 +293,7 @@ class Core:
             except (OSError, ValueError, TypeError, KeyError, ProtocolError):
                 self.runtime_state = self.connection = "credential_source_mismatch"
                 return
-            worker = self.text_worker = TextWorker(self.config, self.generation)
+            worker = self.text_worker = TextWorker(self.config, self.generation, gateway=self.gateway)
             try:
                 await self.supervise_sessions()
             finally:
@@ -633,6 +672,8 @@ class Core:
                 if turn != 1 or not valid_id(attempt):
                     raise ProtocolError("text_attempt_identity")
             self.store.turn(op, turn, frame.get("eventSeq"), attempt=attempt)
+            if self.gateway and attempt:
+                adapter.bind_attempt(attempt, lambda: self.cancel_text(op))
         elif not ids_match:
             raise ProtocolError("mismatched_turn")
         elif kind == "attempt" and adapter is not self.text_worker:
@@ -652,6 +693,8 @@ class Core:
                 self.store.settle(op, "unknown", [], source="core", cause="unproven_terminal")
                 self.deltas = deque((item for item in self.deltas if item["id"] != op), maxlen=64)
                 self.connection = "connection_lost"
+            if self.gateway:
+                adapter.release_attempt()
             adapter.used_at = time.monotonic()
             self.active = self.checkpoint = self.interrupt_target = None
         elif kind == "delta":
@@ -753,20 +796,27 @@ class Core:
                 return {**envelope, "attempt": target["attemptId"], "prefix": prefix}
         return {**envelope, "attempt": None, "prefix": None}
 
+    def cancel_text(self, op):
+        if self.active != op:
+            return False
+        # The RPC holds the handoff arbiter. Retire without waiting for the
+        # untrusted stream and clear unpublished text before confirming.
+        self.retire_session = True
+        self.deltas = deque((delta for delta in self.deltas if delta["id"] != op), maxlen=64)
+        self.store.settle(op, "cancelled", [], source="core", cause="user")
+        self.active = None
+        self.connection = "user"
+        self.wake.set()
+        return True
+
     async def cancel_operation(self, row):
         op = row["id"]
         if not self.backend or self.active != op or row["turn_state"] != "running" or row["turn"] is None:
             return False
         if self.text_worker:
-            # The RPC holds the handoff arbiter. Retire without waiting for the
-            # untrusted stream and clear unpublished text before confirming.
-            self.retire_session = True
-            self.deltas = deque((delta for delta in self.deltas if delta["id"] != op), maxlen=64)
-            self.store.settle(op, "cancelled", [], source="core", cause="user")
-            self.active = None
-            self.connection = "user"
-            self.wake.set()
-            return True
+            if self.gateway:
+                return self.gateway.cancel(row["attempt"])
+            return self.cancel_text(op)
         accepted = await self.backend.cancel(self.target(row))
         if accepted and self.live and self.active != op:
             return self.store.get(op)["turn_state"] == "cancelled"
@@ -1194,4 +1244,6 @@ async def run(config):
             if core.runtime:
                 core.runtime.cancel()
                 await asyncio.gather(core.runtime, return_exceptions=True)
+            if core.gateway:
+                await core.gateway.close()
             store.close()
