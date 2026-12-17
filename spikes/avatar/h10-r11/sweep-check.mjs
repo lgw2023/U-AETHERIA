@@ -57,11 +57,14 @@ function snapshot(s){
  s.pads.forEach((p,i)=>{lines['pad'+i]=[p,p];radii['pad'+i]=s.padRadius*s.book.scale})
  const sides=s.page.sides.map((row,k)=>row.map((p,i)=>[s.book.project(p),s.book.project(s.page.foot.sides[k][i])]))
  function quad([a,b],[c,d]){faces.push([a,b,c],[c,b,d])}
+ // Rim triangles use the renderer's other diagonal. They cease to be
+ // coplanar once the two corners follow independent sections.
+ function rim([a,b],[c,d]){faces.push([a,b,d],[d,c,a])}
  for(let i=1;i<sides[0].length;i++){
   for(const row of sides)quad(row[i-1],row[i])
-  for(const j of [0,1])quad(...sides.map(row=>[row[i-1][j],row[i][j]]))
+  for(const j of [0,1])rim(...sides.map(row=>[row[i-1][j],row[i][j]]))
  }
- for(const i of [0,sides[0].length-1])quad(...sides.map(row=>row[i]))
+ for(const i of [0,sides[0].length-1])rim(...sides.map(row=>row[i]))
  return {lines,radii,faces}
 }
 function run({seed=93,policy='settle',at,cancel=false}){
@@ -109,3 +112,5 @@ const tracks=process.argv.includes("--probe")?{runs:[{at:null}],cancel:[]}:JSON.
 const report=[...tracks.runs,...tracks.cancel.map(x=>({...x,cancel:true}))].map(run)
 fs.writeFileSync('logs/swept.json',JSON.stringify(report,null,2))
 console.log(report)
+
+if(!process.argv.includes('--probe'))assert(report.length===26&&report.every(t=>t.clear),'sweep failure')
