@@ -184,6 +184,49 @@ test('W13 真实 W12 任务实时采样/归因/API/导出/可比对比/负例/�
     assert.equal(cmpDiff.data.metrics, null);
     assert.equal(cmpDiff.data.reasons.some((x) => /动作或线别不同/.test(x)), true);
     assert.match(cmpDiff.data.note, /不计算\/展示差值判定/);
+    // 3b) 真实短任务核对：首点 cpuPct 必须 null；R 短任务新后代首次累计 CPU 要按完整窗口计入树占比，
+    //     不能只算已见父/监督进程而严重低估；macOS 同域时钟或完整遍历确认，真实样本不应标 new-descendant-unverified。
+    async function inspectRealShortR(taskId) {
+      const detail = await getJson(info.origin + '/api/w13/tasks/' + taskId, session.getHeaders);
+      assert.equal(detail.res.status, 200);
+      const rec = detail.data.task;
+      assert.equal(rec.samples.length >= 1, true);
+      assert.equal(rec.samples[0].quality, 'partial');
+      assert.equal(rec.samples[0].missingReason, 'cpu-baseline');
+      assert.equal(rec.samples[0].cpuPct, null, '首点 CPU% 必须保持 null');
+      let foundNew = false;
+      for (let i = 1; i < rec.samples.length; i += 1) {
+        const prev = rec.samples[i - 1];
+        const cur = rec.samples[i];
+        if (cur.quality === 'missing') continue;
+        assert.notEqual(cur.missingReason, 'new-descendant-unverified', '真实短任务的新后代应由 macOS 同域时钟/完整遍历确认，不允许退化为低估 partial');
+        if (prev.quality !== 'missing' && cur.quality === 'ok' && cur.processCount > prev.processCount && cur.actualIntervalMs > 0) {
+          const expected = ((cur.cpuTimeMs - prev.cpuTimeMs) / cur.actualIntervalMs / rec.source.logicalCpus) * 100;
+          assert.equal(expected > 0, true);
+          assert.equal(Math.abs(cur.cpuPct - expected) <= Math.max(0.08, expected * 0.12), true,
+            '真实短任务新后代首段应计入完整窗口树占比：actual=' + cur.cpuPct + '% expected≈' + expected.toFixed(3) + '%');
+          foundNew = true;
+        }
+      }
+      return foundNew;
+    }
+    let sawNewDescendant = false;
+    for (const id of [task2.id, task3.id]) {
+      if (await inspectRealShortR(id)) sawNewDescendant = true;
+    }
+    // 极端负载下若前两个 R 任务的首点已包含全部进程，再补一个真实 R 短任务直到观测到新后代转换（有界）
+    for (let attempt = 0; !sawNewDescendant && attempt < 2; attempt += 1) {
+      const extraAct = await fetch(info.origin + '/api/actions', { method: 'POST', headers: session.postHeaders, body: JSON.stringify({ action: 'run-line', line: 'R' }) });
+      assert.equal(extraAct.status, 202);
+      const extraTask = (await extraAct.json()).task;
+      await waitFor(async () => {
+        const st = await (await fetch(info.origin + '/api/state', { headers: session.getHeaders })).json();
+        const t = st.tasks.find((x) => x.id === extraTask.id);
+        return t && t.state === 'completed' ? t : null;
+      }, 10000, '补充 R 线短任务完成');
+      if (await inspectRealShortR(extraTask.id)) sawNewDescendant = true;
+    }
+    assert.equal(sawNewDescendant, true, '至少一次真实 R 线短任务应观测到首点后新后代并被计入树占比');
     // 4) 真实并发：H/R 同时提交，观测窗口重叠/合计上界提示（不作因果断言）
     const [cH, cR] = await Promise.all([
       fetch(info.origin + '/api/actions', { method: 'POST', headers: session.postHeaders, body: JSON.stringify({ action: 'run-line', line: 'H' }) }),
@@ -349,11 +392,18 @@ test('W13 持续观测专项 CLI：真实时钟短测、有界白名单负载、
     assert.equal(report.sampling.effectiveSampleCount >= 2, true);
     assert.equal(report.sampling.numericCpuSampleCount >= 1, true);
     assert.equal(report.sampling.effectiveCoverageSatisfied, true);
+    assert.equal(report.sampling.effectiveSpanSatisfied, true);
     assert.equal(report.sampling.heartbeatSatisfied, true);
     assert.equal(report.sampling.heartbeatCount >= 5, true);
+    assert.equal(report.sampling.coveragePolicy.requiredSpanMs, 10000);
+    assert.equal(report.sampling.coveragePolicy.spanSatisfied, true);
     assert.equal(report.sampling.coveragePolicy.reasons.length, 0, JSON.stringify(report.sampling.coveragePolicy.reasons));
+    assert.equal(report.sampling.effectiveSampleSpanMs >= 10000, true, '首末有效样本跨度必须 >= 完整计划时长（不因旧尾容差提前通过）');
+    assert.equal(report.sampling.lastEffectiveOffsetMs - report.sampling.firstEffectiveOffsetMs >= 10000, true);
     assert.equal(report.sampling.firstEffectiveOffsetMs <= report.sampling.coveragePolicy.startToleranceMs, true);
     assert.equal(report.sampling.lastEffectiveOffsetMs >= 10000 - report.sampling.coveragePolicy.endToleranceMs, true);
+    assert.equal(report.load.tailTasksSubmitted >= 0, true);
+    assert.equal(report.load.tailUsedMs >= 0, true);
     assert.equal(report.sampling.maxEffectiveSampleGapMs <= report.sampling.coveragePolicy.maxInterSampleGapMs, true);
     assert.equal(report.sampling.monotonicHeartbeatMaxGapMs <= report.sampling.heartbeatPolicyMaxGapMs, true);
     assert.equal(report.sampling.wallClockRegressionDetected, false);
@@ -400,6 +450,7 @@ test('W13 持续观测专项 CLI：真实时钟短测、有界白名单负载、
     assert.match(mdText, /有效样本/);
     assert.match(mdText, /单调心跳/);
     assert.match(mdText, /加权累计/);
+    assert.match(mdText, /要求 ≥ 计划时长/);
     assert.match(mdText, /清理满足=true/);
     const lastSnapText = fs.readFileSync(path.join(outDir, 'w13-last-snapshot.json'), 'utf8');
     const lastSnap = JSON.parse(lastSnapText);

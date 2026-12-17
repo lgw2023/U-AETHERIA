@@ -510,6 +510,23 @@ async function main() {
     const verified = verifyW13Snapshot(snap);
     assert.equal(verified.ok, true, verified.error);
     assertSchemaValid('w13-monitor-snapshot-v1.schema.json', snap, 'W13 browser exported snapshot');
+    // 真实短任务核对：首点 CPU% 必须 null；新后代应由同域时钟/完整遍历确认并计入树占比（不得标 unverified 低估）
+    assert.equal(snap.task.samples.length >= 2, true);
+    assert.equal(snap.task.samples[0].quality, 'partial');
+    assert.equal(snap.task.samples[0].missingReason, 'cpu-baseline');
+    assert.equal(snap.task.samples[0].cpuPct, null, '首点 CPU% 必须保持 null');
+    for (let i = 1; i < snap.task.samples.length; i += 1) {
+      const prev = snap.task.samples[i - 1];
+      const cur = snap.task.samples[i];
+      if (cur.quality === 'missing') continue;
+      assert.notEqual(cur.missingReason, 'new-descendant-unverified', '真实 macOS R 短任务新后代不应无法确认');
+      if (prev.quality !== 'missing' && cur.quality === 'ok' && cur.processCount > prev.processCount && cur.actualIntervalMs > 0) {
+        const expected = ((cur.cpuTimeMs - prev.cpuTimeMs) / cur.actualIntervalMs / snap.task.source.logicalCpus) * 100;
+        assert.equal(expected > 0, true);
+        assert.equal(Math.abs(cur.cpuPct - expected) <= Math.max(0.08, expected * 0.12), true,
+          '真实短任务新后代首段应计入完整窗口树占比：actual=' + cur.cpuPct + '% expected≈' + expected.toFixed(3) + '%');
+      }
+    }
     for (const forbidden of [sessionCookie, csrfToken, '/Volumes/', '/Users/', 'http://', 'https://', '"pid"', '"command"', '"path"']) {
       if (forbidden && snapshotText.includes(forbidden)) throw new Error('W13 导出 JSON 泄露/包含禁止内容：' + forbidden.slice(0, 20));
     }
@@ -703,6 +720,20 @@ async function main() {
     }
     assert.equal(pageErrorsBefore, 0);
     assert.equal(PAGE_ERRORS.length, pageErrorCountBefore, '非法嵌套快照拒绝不得产生未捕获页面异常');
+    // 严格校验接受合法的新生后代未确认原因码（仍须合法字段/指纹），UI 明确说明可能低估；不把非法字段误放行
+    const semanticReason = JSON.parse(snapshotText);
+    const partialSample = semanticReason.task.samples.find((x) => x.quality === 'partial');
+    assert.ok(partialSample, '真实快照应含首样本 partial 基线');
+    partialSample.missingReason = 'new-descendant-unverified';
+    const semanticRehashed = await rehash(semanticReason);
+    const semanticCheck = await offlinePage.evaluate((obj) => window.W13Console.verifySnapshot(obj), semanticRehashed);
+    assert.equal(semanticCheck.ok, true, semanticCheck.error);
+    await offlinePage.locator('#w13OfflineInput').setInputFiles({ name: 'w13-new-descendant-reason.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(semanticRehashed), 'utf8') });
+    await waitFor(async () => /W13 离线快照（只读）/.test(await textOf(offlinePage.locator('#w13OfflineResult'))), 5000, 60);
+    const semanticText = await textOf(offlinePage.locator('#w13OfflineResult'));
+    assert.match(semanticText, /新生后代/);
+    assert.match(semanticText, /可能低估/);
+    assert.equal(PAGE_ERRORS.length, pageErrorCountBefore, '合法新原因码离线渲染不得产生未捕获异常');
     // 非法拒绝后仍可重新导入有效快照并渲染
     await offlinePage.locator('#w13OfflineInput').setInputFiles({ name: 'w13-valid-again.json', mimeType: 'application/json', buffer: Buffer.from(snapshotText, 'utf8') });
     await waitFor(async () => /W13 离线快照（只读）/.test(await textOf(offlinePage.locator('#w13OfflineResult'))), 5000, 60);

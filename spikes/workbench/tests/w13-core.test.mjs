@@ -306,6 +306,11 @@ test('W13 真实 macOS libproc 采样准确性与助手清理', { skip: process.
     assert.equal(first.source, 'macos-libproc');
     assert.equal(first.platform, 'darwin');
     assert.equal(first.logicalCpus >= 1, true);
+    assert.equal(first.sampleClock.source, 'mach_absolute_time');
+    assert.equal(first.sampleClock.unit, 'ticks');
+    assert.equal(first.sampleClock.verified, true, '真实 mach_absolute_time 与 monotonic/startToken 同域单位验证应通过');
+    assert.equal(BigInt(first.sampleClock.endTicks) >= BigInt(first.sampleClock.startTicks), true);
+    assert.equal(BigInt(first.processes[0].startToken) <= BigInt(first.sampleClock.endTicks), true, '进程 startToken 必须落在同域采样时钟内');
     const p1 = first.processes.find((p) => p.pid === child.pid);
     assert.ok(p1, '真实采样应包含自有子进程');
     assert.equal(p1.parentPid, process.pid, '根必须是调用方直接子进程（真实 ppid 复核）');
@@ -700,6 +705,9 @@ test('W13 归属硬约束与协议健壮性：直接子进程校验/非自有拒
       assert.equal(directOk.callerPid, process.pid);
       assert.equal(directOk.helperPid, directHelperPid);
       assert.equal(directOk.processes[0].parentPid, process.pid);
+      assert.equal(directOk.sampleClock.source, 'mach_absolute_time');
+      assert.equal(directOk.sampleClock.verified, true);
+      assert.equal(BigInt(directOk.sampleClock.startTicks) <= BigInt(directOk.sampleClock.endTicks), true);
       directHelper.stdin.write(JSON.stringify({ cmd: 'quit' }) + '\n');
       const bye = await nextDirect();
       assert.equal(bye.bye, true);
@@ -1435,5 +1443,20 @@ test('W13 新生后代完整采样窗口 CPU 归属：完整遍历/同域时钟�
   assert.equal(recE.samples[1].quality, 'missing');
   assert.equal(recE.samples[1].cpuPct, null);
   h.center.finishTask(finishTask(tE));
+
+  // F) 畸形/未知字段 sampleClock 必须被 JS 接收端拒绝为 invalid-owned-result，不用坏时钟推断新后代
+  const tF = makeTask(606, 'R');
+  h.center.beginTask(tF);
+  h.center.registerRootChild(tF.id, rootStub(9601), 'w07-target');
+  h.provider.handler = async () => makeResult(
+    [proc(9601, process.pid, '1000', 100, 10, 1, 0, 0)],
+    { sampleClock: { source: 'mach_absolute_time', unit: 'ticks', startTicks: '10', endTicks: '20', timebaseNumer: 1, timebaseDenom: 1, verified: true, extra: 'bad' } }
+  );
+  h.clock.advance(500);
+  const recF = await h.center.sampleTaskNow(tF.id);
+  assert.equal(recF.samples[0].quality, 'missing');
+  assert.equal(recF.samples[0].missingReason, 'invalid-owned-result');
+  assert.equal(recF.samples[0].cpuPct, null);
+  h.center.finishTask(finishTask(tF));
   await h.center.shutdown();
 });
