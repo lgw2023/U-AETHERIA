@@ -337,3 +337,22 @@ def parse_result(raw, source, *, source_id=None, predecessor=None):
         return Proposal(Claim("fact", "owner", topic, value), quals, quote, start, end)
     except (ValueError, TypeError, RecursionError):
         raise Rejected("invalid_output") from None
+
+
+def structured_source(text):
+    from .memory_relevance import current_only
+    from .turn_privacy import private
+    return eligible_source(text) and not current_only(text) and not private(text)
+
+
+def structured_result(raw, text):
+    from .schema_pipeline import memory_extraction
+    result = memory_extraction(raw, text)
+    if result.disposition == "invalid":
+        raise Rejected("invalid_output")
+    if result.disposition == "unrepresented":
+        raise Rejected("unrepresented")
+    if result.disposition == "none":
+        return None
+    claim = Claim("fact", "owner", result.fields["topic"], text)
+    return Proposal(claim, [], text, 0, len(text))

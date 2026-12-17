@@ -107,6 +107,9 @@ class Memory:
                     if other["candidate_id"]:
                         return {"candidate_id": other["candidate_id"]}
                     evidence_id = other["id"]
+            if getattr(self, "schema_pipeline", False):
+                # Synchronous inspection can replay a recorded candidate only.
+                return {"candidate_id": None}
             source = Source(raw["kind"], raw["actor_kind"], raw["content"] or "", raw["state"])
             proposed = self.extractor.extract(source)
             if proposed is not None and proposed != admitted_claim(source):

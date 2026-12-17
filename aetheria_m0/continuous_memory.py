@@ -6,6 +6,7 @@ import shutil
 from . import assisted_claim, full_message_claim, memory_api, visit
 from .assisted_memory import AssistedMemory, hash_text
 from .cognition import DAY, RULES, classify
+from .schema_pipeline import MEMORY_INSTRUCTION, MEMORY_SCHEMA
 from .identity import Rejected, Scope, new_id
 from .memory import digest
 from .reflection_contract import FIELDS
@@ -82,7 +83,7 @@ class ContinuousMemory(AssistedMemory):
     def api_binding(self, configured=None):
         if configured is None:
             configured = memory_api.binding(self.core.config.state)
-        binding = {**configured, "discovery_rules": full_message_claim.RULES}
+        binding = {**configured, "discovery_rules": MEMORY_SCHEMA if self.core.schema else full_message_claim.RULES}
         key = memory_api.key_for(binding).encode()
         binding["credential_tag"] = self.core.generation_driver.credential_tag(key)
         return digest(binding), binding
@@ -166,13 +167,17 @@ class ContinuousMemory(AssistedMemory):
         revision = self.revision(scope)
         if api:
             identity, binding = self.api_binding()
-            rules, instruction = full_message_claim.RULES, full_message_claim.INSTRUCTION
+            rules = binding["discovery_rules"]
+            instruction = MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION
             grant = self.grant(setting)
             renewing = (grant is not None and grant["binding_hash"] == identity
                         and grant["starts_at"] <= self.clock() < grant["expires_at"])
             revision = [self.api_review_epoch, self.retired_review_revision.get((revision, identity), revision),
                         renewing]
         else:
+            if self.core.schema:
+                # A narrow, topic-filtered legacy grant cannot cover a whole message.
+                raise Rejected("source_ineligible")
             identity, _, binding = self.binding(scope)
             rules, instruction = RULES, assisted_claim.INSTRUCTION
         review = digest([revision, *scope, identity, used, maximum, days, rules, instruction])
@@ -181,6 +186,9 @@ class ContinuousMemory(AssistedMemory):
                 "purpose", "provider", "model", "messages_url", "credential_ref", "max_tokens")}
         else:
             visible = {key:value for key,value in binding.items() if key != "credential_tag"}
+        if self.core.schema:
+            visible["discovery_rules"] = rules
+            visible["instruction"] = instruction
         return dict(review=review, used=used, sent=sent, maximum=maximum, days=days, **visible), identity, binding
 
     def full_message_api_status(self, grant, used, now, configured):
@@ -443,6 +451,11 @@ class ContinuousMemory(AssistedMemory):
                 or self.db.execute("SELECT 1 FROM extraction_attempts WHERE source_event_id=? AND (status='admitted' OR sent_at IS NOT NULL)",
                                    (opp["source_event_id"],)).fetchone()):
             raise Rejected("source_ineligible")
+        if self.core.schema:
+            if (not api or opp["kind"] != "full_message" or opp["rules"] != MEMORY_SCHEMA
+                    or not full_message_claim.structured_source(text)):
+                raise Rejected("source_ineligible")
+            return dict(text=text, instruction=MEMORY_INSTRUCTION, model=binding["model"], binding=binding)
         if api:
             if (opp["kind"] != "full_message" or opp["rules"] != full_message_claim.RULES
                     or not full_message_claim.discovery_input(text)):
@@ -498,17 +511,20 @@ class ContinuousMemory(AssistedMemory):
                 row, plan = self.validate(scope, key)
                 if row["sent_at"] is None:
                     raise Rejected("unknown")
-                fact = full_message_claim.parse_result(
-                    output, plan["text"], source_id=row["source_event_id"],
-                    predecessor=lambda phase: visit.predecessor(self.db, row, phase),
-                )
+                if self.core.schema:
+                    fact = full_message_claim.structured_result(output, plan["text"])
+                else:
+                    fact = full_message_claim.parse_result(
+                        output, plan["text"], source_id=row["source_event_id"],
+                        predecessor=lambda phase: visit.predecessor(self.db, row, phase),
+                    )
                 if fact and self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(), fact.claim.topic):
                     fact = None
                 if fact:
                     self.db.execute("UPDATE local_discovery_metrics SET core_validated=1 WHERE attempt_id=?",
                                     (row["attempt_id"],))
                 outcome = self.save_result(scope, row, plan, (fact.claim, fact.qualifiers) if fact else None,
-                                           local_span=fact, rules=full_message_claim.RULES)
+                                           local_span=fact, rules=plan["binding"]["discovery_rules"])
         except Rejected as exc:
             outcome = str(exc)
         except (OSError, TimeoutError, ProtocolError):

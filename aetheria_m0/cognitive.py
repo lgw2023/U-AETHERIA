@@ -11,7 +11,7 @@ from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
 from .memory import VISIBILITY, digest
 from .wording_review import disputed
-from .memory_relevance import LocalKeywordQuery, RecallQuery, current_only
+from .memory_relevance import LocalKeywordQuery, RecallQuery, StructuredQuery, current_only
 
 VERSION = 1
 PREVIEW_STRATEGY = "cognitive_preview_v1"
@@ -593,10 +593,11 @@ class CognitiveContextOrchestrator:
         query = progress_dialogue.contextual(text, terms.progress, plan.progress, refs)
         return RecallQuery((), (), (), progress=query) if query else terms
 
-    def live_memory_block(self, request, policy, timestamp, conversation=None, *, plan=None):
-        if plan is None:
-            plan = self.memory_query(request.user_input)
-        terms = self.followup_query(request, conversation, plan, timestamp)
+    def live_memory_block(self, request, policy, timestamp, conversation=None, *, plan=None, terms=None):
+        if terms is None:
+            if plan is None:
+                plan = self.memory_query(request.user_input)
+            terms = self.followup_query(request, conversation, plan, timestamp)
         if terms.progress and terms.progress.phase == "question_only":
             return block("memory", (), reason="occasion_question_only")
         if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
@@ -665,7 +666,7 @@ class CognitiveContextOrchestrator:
             units.append(ContextUnit({"type": row["memory_type"], "content": row["content"]}, reference))
         return block("memory", units, reason="no_reliable_query" if not terms else "no_relevant_approved_item")
 
-    def build_live_memory(self, request: LiveMemoryContextRequest):
+    def build_live_memory(self, request: LiveMemoryContextRequest, *, schema_query=None):
         """Compose the independently authorized live blocks and same-grant conversation."""
         timestamp = self.clock()
         scope, budget = request.scope, request.budget
@@ -680,7 +681,7 @@ class CognitiveContextOrchestrator:
             )
         # A filtered exchange is not permission to reinterpret an older
         # reply as the last one. Only compare metadata, never read the gap.
-        if (conversation.units and disputed(request.user_input)
+        if (schema_query is None and conversation.units and disputed(request.user_input)
                 and conversation.units[0].reference["history_seq"] != history.last_user_seq(self.store, scope)):
             conversation = block("conversation", (), available=conversation.available, reason="no_eligible_turn")
         persona_on = route_persona_enabled(request.route)
@@ -692,7 +693,12 @@ class CognitiveContextOrchestrator:
             "conversation": conversation,
         }
         local_visit = None
-        if route_memory_enabled(request.route):
+        structured = None
+        if route_memory_enabled(request.route) and schema_query is not None:
+            structured = StructuredQuery(None if restricted else schema_query)
+            optional["memory"] = (block("memory", (), reason="current_input_only") if restricted else
+                                  self.live_memory_block(request, policy, timestamp, terms=structured))
+        elif route_memory_enabled(request.route):
             plan = self.memory_query(request.user_input) if not restricted else None
             oral = plan and progress_dialogue.adjacent_account(plan.progress, conversation.units, timestamp)
             local_visit = visit.recent(self.store.db, scope, plan.progress, conversation.units, timestamp) if plan else None
@@ -897,6 +903,12 @@ class CognitiveContextOrchestrator:
             "history_as_of_seq": cutoff, "query_version": getattr(self.query, "version", "custom"),
             "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
         }
+        if structured is not None:
+            manifest["query_version"] = "intent_decision_v1"
+            manifest["recall_counts"] = dict(phrases=len(structured.phrases), topic=bool(structured.topic),
+                                              scored=structured.scored,
+                                              matched=structured.matched, ranked=len(optional["memory"].units),
+                                              admitted=len(manifest["memory_versions"]))
         if persona_on:
             manifest["persona_version"] = persona_version
             manifest["excluded_persona_fields"] = excluded_fields

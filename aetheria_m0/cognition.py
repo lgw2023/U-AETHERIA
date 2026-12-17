@@ -3,6 +3,7 @@
 from . import assisted_claim, full_message_claim, role_observation
 from .assisted_memory import hash_text
 from .memory_relevance import current_only
+from .schema_pipeline import MEMORY_SCHEMA
 from .owner_fact_patterns import FACTS
 from .identity import Rejected, now_ms
 
@@ -39,12 +40,20 @@ def discover(store, operation, clock=now_ms):
     now = clock()
     if now < max(row["opened_at"],row["received_at"]) or now-row["received_at"]>=DAY:
         return
-    grant = db.execute("""SELECT id,json_extract(binding,'$.purpose') AS purpose FROM continuous_grants
+    grant = db.execute("""SELECT id,json_extract(binding,'$.purpose') AS purpose,
+                       json_extract(binding,'$.discovery_rules') AS rules FROM continuous_grants
                        WHERE scope_id=? AND enabled=1 AND starts_at<=? AND expires_at>? AND after_seq<?""",
                        (row["id"], now, now, row["history_seq"])).fetchone()
     rules = RULES
-    match = classify(row["content"])
-    if (grant and grant["purpose"] in (full_message_claim.PURPOSE, full_message_claim.LEGACY_PURPOSE)
+    structured = getattr(store.memory, "schema_pipeline", False)
+    if structured:
+        if (not grant or grant["purpose"] != full_message_claim.PURPOSE or grant["rules"] != MEMORY_SCHEMA
+                or not full_message_claim.structured_source(row["content"])):
+            return
+        match, rules = ("full_message", ""), MEMORY_SCHEMA
+    else:
+        match = classify(row["content"])
+    if (not structured and grant and grant["purpose"] in (full_message_claim.PURPOSE, full_message_claim.LEGACY_PURPOSE)
             and (not match or match[0] != "observation")):
         if not full_message_claim.discovery_input(row["content"]):
             return

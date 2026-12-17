@@ -76,6 +76,8 @@ class Core:
                 config.observe_dedicated_write = self.observe_dedicated_write
         self.schema = bool(self.gateway and self.text_database and os.getenv("AETHERIA_SCHEMA_PIPELINE") == "1")
         self.intent_pending = False
+        self.recall_requests = {}
+        store.memory.schema_pipeline = self.schema
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
             store.perception.ttl_ms = config.perception_ttl
@@ -403,6 +405,12 @@ class Core:
                 self.dsh_restarts += 1
                 await asyncio.sleep(0.15 * retries)
 
+    def recall_terms(self, scope, operation):
+        request = self.recall_requests.get(operation)
+        if request and request[:2] == (scope, self.proactive.target(scope)[1]):
+            return request[2]
+        return Intent()
+
     def prepare_context(self):
         # The buffered document and its generation must come from one read snapshot,
         # including when a second SQLite connection confirms a reset during assembly.
@@ -419,6 +427,7 @@ class Core:
             elif self.live_cognition and pending and scope != LEGACY:
                 snapshot = self.store.cognitive.build_live_memory(
                     LiveMemoryContextRequest(scope, pending[2], self.recipient, self.live.snapshot()),
+                    schema_query=self.recall_terms(scope, pending[1]) if self.schema else None,
                 )
                 history, metadata = snapshot.document, snapshot.metadata
                 self.context_operation = pending[1]
@@ -523,8 +532,12 @@ class Core:
                         else:
                             self.idle_text_clock.dispatch()
                     if pending:
-                        await self.continuous.stop()
-                        await self.assisted.stop()
+                        if self.schema:
+                            self.continuous.yield_to_chat()
+                            self.assisted.yield_to_chat()
+                        else:
+                            await self.continuous.stop()
+                            await self.assisted.stop()
                         await self.reflection.stop()
                         await self.generation_driver.stop()
                     if pending and not self.can_dispatch(scope, pending[0], used, pending[1], pending[2]):
@@ -536,6 +549,7 @@ class Core:
                         if claimed is None:
                             continue
                         op, content, fault = claimed
+                        self.recall_requests.pop(op, None)
                         self.active, self.deadline = op, time.monotonic() + TURN_TIMEOUT
                         if fault:
                             await adapter.configure_fault(fault)
@@ -1102,12 +1116,12 @@ class Core:
             if type(interrupt) is not bool or (interrupt and scope == LEGACY):
                 raise Rejected("invalid_request")
             local_reply = None
+            decision = Intent()
             if scope != LEGACY:
                 quiet = None if self.schema else self.proactive.quiet_turn(scope, content)
                 if local_only(content):
                     local_reply = local_receipt
                 elif self.schema:
-                    decision = Intent()
                     if forget_requested(content):
                         local_reply = forget_guidance
                     elif not self.store.get(op):
@@ -1141,6 +1155,13 @@ class Core:
                                         local_reply=local_reply)
             if created and scope != LEGACY:
                 self.proactive.accepted_turn(scope, op, quiet)
+                if self.schema and self.live_cognition:
+                    # Ephemeral query plans never survive cancellation, scope changes or restart.
+                    for old in list(self.recall_requests):
+                        if self.store.get(old)["turn_state"] != "queued":
+                            self.recall_requests.pop(old)
+                    if (decision.recall or decision.recall_topic) and not local_reply:
+                        self.recall_requests[op] = (scope, stamp, decision)
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()

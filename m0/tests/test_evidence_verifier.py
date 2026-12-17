@@ -67,3 +67,26 @@ class Contracts(unittest.TestCase):
                    dict(requester="external"), dict(addressed_to_character=False), dict(negated=True),
                    dict(source_quote="不存在"), dict(suggested_pause_minutes=True), dict(is_hypothetical_or_quoted=True)):
             self.assertEqual(decide(**kw).action, "none")
+
+    def test_full_delivery_requires_exact_latest_entry(self):
+        self.doc["grounding"]["delivery"] = "original"
+        row = example("我想听听。", "complete_previous", self.assistant, "我想听听。")
+        # A frozen review is independent of later changes to the input dict.
+        self.assertFalse(self.project(**row))
+        self.review = plan_review(self.text, self.doc)
+        self.assertEqual(self.project(**row), row["reply"])
+        self.assertFalse(self.project(**example("听听。", "complete_previous", self.assistant, "听听。")))
+
+    def test_mixed_claims_and_profiles(self):
+        self.doc["memory"] = [dict(content="我会折纸。")]
+        self.review = plan_review(self.text, self.doc)
+        memory, profile = list(self.review.sources)[-2:]
+        fact = example("你会折纸。", "fact", memory, "我会折纸。")
+        other = example("我也想试试。", "wish")
+        fact["reply"] += other["reply"]
+        fact["claims"].extend(other["claims"])
+        self.assertEqual(self.project(**fact), fact["reply"])
+        fact["claims"][0]["source_quote"] = "这个人折过纸。"
+        self.assertFalse(self.project(**fact))
+        self.assertFalse(self.project(**example("你叫角色。", "fact", profile, "角色")))
+        self.assertEqual(self.project(**example("我叫角色。", "profile", profile, "角色")), "我叫角色。")

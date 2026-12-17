@@ -463,16 +463,101 @@ def deny_transport(event, args):
         raise RuntimeError("offline only: " + event)
 
 
+def gateway_fixture(cases, root):
+    """Measure transport and evidence invariants only. No semantic classifier or target-based routing."""
+    from aetheria_m0.schema_pipeline import freeze, intent_decision, memory_extraction
+    from aetheria_m0.full_message_claim import structured_source
+    from m0.tests.test_evidence_verifier import example, intent
+    from m0.tests.test_schema_pipeline import proposal
+
+    holdout = Path(__file__).with_name("schema_holdout.jsonl")
+    unseen = [json.loads(line) for line in holdout.read_text().splitlines()]
+    require(len({c["id"] for c in cases + unseen}) == len(cases) + len(unseen), "duplicate id")
+    baseline = list(observe(cases))
+    rows, routes = [], defaultdict(Counter)
+    for c in baseline + unseen:
+        text = c["input"]
+        probe = c.get("probe", "holdout")
+        obs = c.get("observation", {})
+        turns = [dict(entries=[dict(role="user", text=h)]) for h in c.get("history", [])]
+        if "prior" in c:
+            turns.append(dict(entries=[dict(role="user", text=c["prior"]["input"]),
+                                       dict(role="assistant", text=obs["prior_projection"])]))
+        rule = plan_review(text, freeze(dict(turns=turns), "shortened" if "prior" in c else None))
+        current = next(iter(rule.sources))
+
+        def passed(obj):
+            return bool(rule.project(json.dumps(obj)).text)
+
+        checks = dict(current=passed(example(text, "fact", current, text)),
+                      unknown_blocked=not passed(example(text, "fact", "unknown", text)),
+                      misattributed_speech_blocked=not passed(example(text, "said", current, text)),
+                      bad_intent_neutral=intent_decision("{}", text).action == "none")
+        row = dict(id=c["id"], split=c.get("split", "new_holdout"), probe=probe, checks=checks,
+                   semantic_review="待判读")
+        if probe == "draft":
+            route_name = row["route"] = obs["route"]
+            routes[route_name]["pairs"] += 1
+            for label in ("supported", "unsupported"):
+                body = c[label]
+                # Identical synthetic declaration on both sides deliberately exposes the
+                # verifier's inability to establish entailment from a valid citation.
+                routes[route_name]["legacy_"+label] += obs[label]["unchanged"]
+                routes[route_name]["framed_"+label] += passed(example(body, "fact", current, text))
+                checks[label+"_bad_id_blocked"] = not passed(example(body, "fact", "expired", text))
+            if "prior" in c:
+                last = list(rule.sources)[-1]
+                prior = obs["prior_projection"]
+                checks["withheld"] = obs["prior_changed"] and not passed(
+                    example(prior, "complete_previous", last, prior))
+        if probe in ("quiet", "holdout"):
+            checks["direct_pause"] = intent_decision(intent(text), text).minutes == 90
+            checks["reported_neutral"] = intent_decision(
+                intent(text, is_hypothetical_or_quoted=True), text).action == "none"
+        if probe in ("event", "extract", "holdout"):
+            row["source_eligible"] = structured_source(text)
+            checks["plan_not_persisted"] = memory_extraction(
+                proposal(text, phase="planned"), text).disposition == "unrepresented"
+            checks["external_not_bound"] = memory_extraction(
+                proposal(text, subject="external"), text).disposition == "unrepresented"
+            checks["bad_quote"] = memory_extraction(proposal(text, source_quote=text+"!"), text).disposition == "invalid"
+        if probe == "recall":
+            # Run every query with no decision and both independent topic controls.
+            with tempfile.TemporaryDirectory() as folder, closing(Store(Path(folder) / "core.sqlite")) as store:
+                _, scope = new_conversation(store)
+                live = route(Path(folder))
+                aliases = {} if c["target"] == "empty" else {
+                    approved(store, scope, [seed[0]]): key for key, seed in SEEDS.items()}
+                other = scopes_card(store, scope.character_id)
+                req = LiveMemoryContextRequest(other, text, ProviderRecipient.from_live(live), live.snapshot())
+                row["controls"] = {}
+                for topic in (None, "preference.drink", "schedule.workday"):
+                    decision = intent_decision(intent(text, "none", recall_topic=topic), text)
+                    snap = store.cognitive.build_live_memory(req, schema_query=decision)
+                    selected = versions(snap, aliases)
+                    row["controls"][topic or "none"] = dict(selected=selected, **snap.manifest["recall_counts"])
+                    if topic is None or c["target"] in ("empty", "restricted"):
+                        require(not selected, "unauthorized selection")
+        if probe in ("rights", "social"):
+            row["baseline_checks"] = obs["checks"]
+        require(all(checks.values()), "contract failed " + c["id"])
+        rows.append(row)
+    result = dict(positions=len(baseline), pairs=sum(r["pairs"] for r in routes.values()), routes=routes,
+                  holdout=len(unseen), holdout_sha256=sha256(holdout.read_bytes()).hexdigest(),
+                  pending=len(rows), semantic_pass=None, model_calls=0, structural_checks=sum(len(r["checks"]) for r in rows))
+    for name, value in (("observations", rows), ("summary", result)):
+        (root / (name + ".json")).write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    print(json.dumps(result, ensure_ascii=False))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--validate-only", action="store_true")
     modes.add_argument("--offline", action="store_true")
-    modes.add_argument("--gateway", help="reserved, disabled in PR-1")
+    modes.add_argument("--gateway", choices=("fixture",), help="offline protocol controls only")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.gateway is not None:
-        parser.error("gateway disabled in PR-1")
     sys.addaudithook(deny_transport)
     cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines()]
     validate(cases)
@@ -485,6 +570,8 @@ def main():
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     tempfile.tempdir = str(root)
     with patch.dict(os.environ, {"AETHERIA_TRIAL_KEY": "synthetic-only", "TMPDIR": str(root)}, clear=True):
+        if args.gateway == "fixture":
+            return gateway_fixture(cases, root)
         rows = list(observe(cases))
     require(len(rows) == len(cases), "incomplete run")
     groups = aggregate(rows)

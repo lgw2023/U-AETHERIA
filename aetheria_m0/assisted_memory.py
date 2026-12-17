@@ -8,6 +8,7 @@ import shutil
 
 from . import assisted_claim as policy
 from .adapters import DSHAdapter
+from .schema_pipeline import MEMORY_INSTRUCTION, MEMORY_SCHEMA
 from .identity import Rejected, Scope, new_id, now_ms
 from .memory import VISIBILITY, digest
 from .wire import ProtocolError
@@ -61,8 +62,12 @@ class AssistedMemory:
         self.refresh()
 
     def binding(self, scope, *, recall=False, ready=True):
-        return self.core.generation_driver.binding(scope, require_ready=ready,
-                purpose="text_chat_memory" if recall else "memory_extraction")
+        review, budget, binding = self.core.generation_driver.binding(
+            scope, require_ready=ready, purpose="text_chat_memory" if recall else "memory_extraction")
+        if self.core.schema and not recall:
+            binding = {**binding, "discovery_rules": MEMORY_SCHEMA}
+            review = digest(binding)
+        return review, budget, binding
 
     def revoke_service(self):
         with self.db:
@@ -124,15 +129,24 @@ class AssistedMemory:
         except OSError:
             raise Rejected("surface_lost") from None
         raw, stamp, _ = self.source(scope, req["source_event_id"])
-        text = policy.selection(raw["content"], req["start"], req["end"])
+        if self.core.schema:
+            from .full_message_claim import structured_source
+            text = raw["content"]
+            if (type(req["start"]) is not int or type(req["end"]) is not int
+                    or (req["start"], req["end"]) != (0, len(text)) or not structured_source(text)):
+                raise Rejected("invalid_selection")
+            instruction = MEMORY_INSTRUCTION
+        else:
+            text = policy.selection(raw["content"], req["start"], req["end"])
+            instruction = policy.INSTRUCTION
         review, budget, binding = self.binding(scope)
         grant = self.db.execute("""SELECT id,max_calls FROM extraction_grants
             WHERE owner_id=? AND character_id=? AND enabled=1 AND binding_hash=?""", (*scope[:2], review)).fetchone()
         source_hash = hash_text(raw["content"])
-        input_hash = hash_text(policy.INSTRUCTION + "\0" + text)
+        input_hash = hash_text(instruction + "\0" + text)
         frozen = [*scope, req["source_event_id"], req["start"], req["end"], source_hash, input_hash, pid,
                   *stamp, grant["id"] if grant else None, review]
-        return dict(text=text, instruction=policy.INSTRUCTION, review=self.authorization_review(scope,review), used=self.spent(budget),
+        return dict(text=text, instruction=instruction, review=self.authorization_review(scope,review), used=self.spent(budget),
                     max_calls=grant["max_calls"] if grant else 0, authorized=bool(grant), preview=digest([req["request_key"],frozen]),
                     **{k:v for k,v in binding.items() if k != "credential_tag"}), frozen
 
@@ -367,9 +381,15 @@ class AssistedMemory:
         return now_ms()+2000
 
     def parse_result(self, raw, plan):
+        if self.core.schema:
+            from .full_message_claim import structured_result
+            fact = structured_result(raw, plan["text"])
+            return (fact.claim, fact.qualifiers) if fact else None
         return policy.result(raw, plan["text"])
 
     def save_result(self, scope, row, plan, proposal, *, local_span=None, rules=policy.RULES):
+        if self.core.schema:
+            rules = MEMORY_SCHEMA
         attempt, key = row["attempt_id"], row["request_key"]
         raw, stamp, evidence = self.source(scope,row["source_event_id"])
         eid = evidence["id"] if evidence else new_id()
@@ -398,6 +418,19 @@ class AssistedMemory:
         outcome = "candidate" if cid else "no_candidate"
         self.db.execute(f"UPDATE {self.attempt_table} SET status=? WHERE request_key=?", (outcome,key))
         return outcome
+
+    def yield_to_chat(self):
+        # Revoke the admission synchronously. A late transport can finish cleanup
+        # but validate() will never let it publish, even if cancellation is slow.
+        if self.active and self.task and not self.task.done():
+            self.end(self.active, "cancelled")
+            key = self.active
+            self.task.cancel()
+
+            def release(_):
+                if self.active == key:
+                    self.active = None
+            self.task.add_done_callback(release)
 
     async def stop(self):
         if self.task and not self.task.done():

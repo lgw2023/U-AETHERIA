@@ -242,3 +242,28 @@ class LocalKeywordQuery:
         phrases = tuple(word for word in tokens if word not in GENERIC
                         and (word.isascii() or len(word) >= 3 or word in KEYWORDS))
         return RecallQuery(tuple(topics), tuple(values), phrases[:16])
+
+
+class StructuredQuery:
+    """Score only rows already admitted by MemoryProjection, without parsing the user's language."""
+    progress = None
+    event = None
+
+    def __init__(self, decision):
+        self.phrases = decision.recall if decision else ()
+        self.topic = decision.recall_topic if decision else None
+        self.scored = self.matched = 0
+
+    def __bool__(self):
+        return bool(self.phrases or self.topic)
+
+    def score(self, topic, content, **_):
+        self.scored += 1
+        # Linked event records require their own authorized dependency closure.
+        if topic.startswith((progress_event.TOPIC + ".", named_event.TOPIC + ".")):
+            return 0
+        if self.topic and self.topic != topic:
+            return 0
+        score = sum(len(phrase) for phrase in self.phrases if phrase in content) if self.phrases else 1
+        self.matched += int(score > 0)
+        return score
