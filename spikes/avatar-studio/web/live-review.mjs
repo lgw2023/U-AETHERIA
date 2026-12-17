@@ -6,7 +6,7 @@ const phases={idle:'基础动作',touch:'触碰',press:'按住',redirect:'改向
 const labels={checked:'已检',experimental:'实验',missing:'未绑定',neutral:'中性'};
 for(const {model} of items)$('model').add(new Option(model.id));
 const test=location.hash==='#test';
-let session,raf,origin,pointer,log,prior,pending;
+let session,raf,origin,pointer,log,meter,pending;
 function report(text,warn=false){
   $('status').textContent=text;
   $('status').className=warn?'warn':'';
@@ -21,28 +21,39 @@ function fail(error){
   stop();log.error=error.message;
   report('已停止 · '+error.message+(log.mode==='research'?' · 可取消实验范围':''),true);
 }
-function show(t,event){
+function show(t,event,stamp){
   const started=performance.now();
   const row=session.step(t,event,$('dark').checked);
   const end=performance.now();
   if(log.rows.length>=36000){log.rows.splice(0,6000);log.truncated=true}
-  log.rows.push({...row,event,started,end,dark:$('dark').checked});
+  log.rows.push({...row,event,stamp,started,end,dark:$('dark').checked});
   if(row.findings.length){
     fail(Error('F'+row.index+' · '+row.findings[0].kind));
   }else{
-    const hz=t>prior?Math.round(1/(t-prior)):0;
-    report(phases[row.phase]+'　'+t.toFixed(2)+' s'+(event||!hz?'':'　'+hz+' Hz'));
-    prior=t;
+    // Edges are audited immediately but are not additional refreshes.
+    if(stamp!==undefined){
+      meter.start??=started;
+      if(started-meter.start>=1000){
+        meter.hz=Math.round(1000*meter.count/(started-meter.start));
+        meter.start=started;meter.count=0;
+      }
+      meter.count++;
+    }
+    if(test||meter.phase!==row.phase||started-meter.updated>=200){
+      const rate=meter.hz?'　'+meter.hz+' Hz':'';
+      report(phases[row.phase]+'　'+t.toFixed(2)+' s'+rate);
+      meter.phase=row.phase;meter.updated=started;
+    }
   }
   return row;
 }
-function render(event){
+function render(event,stamp){
   if(!session)return;
-  try{show((performance.now()-origin)/1000,event)}catch(error){fail(error)}
+  try{show((performance.now()-origin)/1000,event,stamp)}catch(error){fail(error)}
 }
-function tick(){
+function tick(stamp){
   const move=pending;pending=null;
-  render(move);
+  render(move,stamp);
   if(session)raf=requestAnimationFrame(tick);
 }
 function send(type,x){
@@ -68,7 +79,7 @@ async function load(){
   report('载入中…');
   try{
     session=await createLiveStage(canvas,item,mode);
-    prior=0;show(0);origin=log.origin=performance.now();
+    meter={count:0};show(0);origin=log.origin=performance.now();
     if(!test&&session)raf=requestAnimationFrame(tick);
   }catch(error){fail(error)}
   finally{for(const el of document.querySelectorAll('input,select,button'))el.disabled=false}
