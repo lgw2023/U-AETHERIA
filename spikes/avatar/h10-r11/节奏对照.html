@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一页的时间 · H10 R11</title>
+<style>
+:root{color-scheme:dark;--fg:#f8efdf;--paper:#191822;--mint:#83dece;--old:#edc491;--rose:#fa9c9e}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:16px clamp(12px,3vw,45px) 60px;max-width:1320px;background:#121119;color:var(--fg);font:16px/1.7 "PingFang SC",sans-serif}
+nav,.flex,header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:var(--old);text-underline-offset:5px}nav{font-size:.9em}
+h1{font:clamp(26px,3vw,44px) "Songti SC",serif;margin:.6em 0 .4em}strong{font:20px ui-monospace,monospace;color:var(--mint)}
+button{font:inherit;background:none;color:inherit;cursor:pointer;border:1px solid #554d61;border-radius:6px;padding:5px 12px}
+#play{background:var(--mint);color:#18222b;border:0;min-width:5em}
+video{display:block;width:100%;background:var(--paper);border-radius:10px}
+#range{width:100%;margin:10px 0;accent-color:var(--mint)}
+output{font:15px ui-monospace,monospace}
+canvas{width:100%;display:block;background:var(--paper);border-radius:10px}
+h2{font:24px "Songti SC",serif}
+p{color:#c9c3d3;margin:.6em 0 1em;max-width:61em}
+#events{display:flex;flex-wrap:wrap;gap:7px}#events button{font-size:14px}
+@media(max-width:650px){body{font-size:14px}.flex{gap:6px}button{padding:5px 8px}strong{font-size:17px}header{gap:0}}
+</style>
+<nav><a href="H系列进度.html">← 栖光　/　H10 R11</a><a href="翻页与接读.html">试试中途呼唤 ↗</a></nav>
+<header><h1>从松开书封到重新持稳</h1><strong id="result"></strong></header>
+<p>同一页末开始，左右两边都按 1 倍速播放。观察右侧松指后，手腕和纸页如何同时移动。两边均为几何代理。</p>
+<video src="review/tempo.mp4" muted playsinline preload="auto" aria-label="左 R10 右 R11 同时起步"></video>
+<input id="range" aria-label="影片时间" type="range" value="0" min="0" max="1139">
+<div class="flex"><button id="play">播放</button><output>0.00 s</output><div id="events"></div></div>
+<div class="flex"><button id="prev">← 前一帧</button><button id="detail">放大同帧手书</button><button id="next">后一帧 →</button></div>
+<canvas id="crop" width="1600" height="710" style="display:none"></canvas>
+<h2>同一时长下的速度分布</h2>
+<p><span style="color:var(--rose)">粉色为等比压缩 R10</span>，<span style="color:var(--mint)">薄荷绿为 R11</span>。曲线取相同静止书姿，每帧所有纸面和手臂测点里最大的单轴位移。点曲线可跳到这一刻。</p>
+<canvas height="225" aria-label="每帧最大单轴位移，门槛 2.5 工作像素"></canvas>
+<p id="summary"></p>
+<a href="验收.md">查看动态轨迹、回撤和打断记录</a>　<a href="松指与回落.html">查看松手条件</a>　<a href="review/atlas.mp4">书内原速对照</a>
+<script src="tempo-data.js"></script>
+<script>
+const $=s=>document.querySelector(s),v=$('video'),cv=$('canvas:not(#crop)'),ctx=cv.getContext('2d')
+const {stages,candidate:c,uniform:u,baseline:b,reduction}=cadence
+$('#result').textContent=b.duration.toFixed(2)+' s　→　'+c.duration.toFixed(2)+' s　 /　−'+(100*reduction).toFixed(1)+'%'
+$('#summary').textContent='等比加速有 '+u.above+' 个间隔达到或超过 2.5 像素，峰值 '+u.peak.toFixed(3)+'。R11 重新分配起步、捻起和收手的时间，峰值 '+c.peak.toFixed(3)+'。动态书姿和呼唤时的测量另列在验收记录中。'
+const jump=t=>{v.pause();v.currentTime=Math.min(1139,Math.max(0,Math.round(t*60)))/60}
+for(const [name,t] of [['起点',0],['夹页',cadence.contactTime],['投影越脊',cadence.edge],['上角过脊',cadence.spine],['下角过脊',cadence.foot],['松手',stages.release[1]],['回腕',stages.return[1]],['落页',stages.land[1]],['归位',stages.read[1]],['R10 归位',stages.read[0]]]){
+ const btn=document.createElement('button');btn.textContent=name;btn.onclick=()=>jump(t);$('#events').append(btn)
+}
+$('#range').oninput=e=>jump(+e.target.value/60)
+$('#play').onclick=()=>{if(v.paused){if(v.ended)v.currentTime=0;v.play()}else v.pause()}
+$('#prev').onclick=()=>jump(v.currentTime-1/60)
+$('#next').onclick=()=>jump(v.currentTime+1/60)
+const crop=$('#crop'),mag=crop.getContext('2d')
+$('#detail').onclick=()=>{
+ const on=crop.style.display==='none'
+ crop.style.display=on?'block':'none'
+ $('#detail').textContent=on?'收起同帧':'放大同帧手书'
+ draw()
+}
+let W
+const x=i=>38+i/c.frames*(W-58),y=d=>195-d*40
+function draw(){
+ if(crop.style.display==='block'&&v.readyState>=2){
+  for(let i=0;i<2;i++)mag.drawImage(v,800*i+285,86,464,412,i*800,0,800,710)
+ }
+ const t=v.currentTime
+ $('#play').textContent=v.paused?'播放':'暂停'
+ $('output').textContent=t.toFixed(2)+' s'
+ $('#range').value=Math.round(t*60)
+ ctx.clearRect(0,0,W,225)
+ ctx.font='13px Menlo'
+ for(const d of [0,1,2.5,4]){
+  ctx.fillStyle=d===2.5?'#edc491':'#8c849a';ctx.fillText(d,6,y(d)+5)
+  ctx.fillRect(38,y(d),W-58,1)
+ }
+ for(let i=0;i<=Math.floor(c.duration);i+=W>600?1:2)ctx.fillText(i+'s',x(i*60),216)
+ for(const [name,color] of [['uniform','#fa9c9e'],['candidate','#83dece']]){
+  ctx.beginPath()
+  cadence[name].rate.forEach((d,i)=>ctx.lineTo(x(i),y(d)))
+  ctx.strokeStyle=color;ctx.lineWidth=1.65;ctx.stroke()
+ }
+ if(t<=c.duration){ctx.fillStyle='#eee';ctx.fillRect(x(t*60),12,1,182)}
+}
+function resize(){
+ W=cv.clientWidth;cv.style.height='225px'
+ cv.width=W*2;cv.height=450
+ ctx.scale(2,2);draw()
+}
+resize()
+window.addEventListener('resize',resize)
+v.onseeked=v.onpause=v.onended=draw
+v.onplay=()=>{function run(){draw();if(!v.paused)requestAnimationFrame(run)}run()}
+cv.onclick=e=>jump((e.offsetX-38)/(W-58)*c.duration)
+</script></html>

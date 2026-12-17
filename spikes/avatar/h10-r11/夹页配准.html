@@ -1,0 +1,63 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>夹页 · 配准台</title>
+<style>
+body{margin:auto;max-width:1080px;padding:3vw;background:#191720;color:#eee9e0;font:16px/1.75 "PingFang SC",sans-serif}
+a,h1{color:#e7c894}h1{font:36px "Songti SC",serif;margin-bottom:6px}p{color:#c6bfd1;max-width:46em}
+nav,section{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.8em}
+section{align-items:start}strong{color:#8edccf}
+svg{width:100%;display:block;background:white}figure{margin:0;flex:2 1 500px}
+aside{flex:1 1 250px}
+button{border:1px solid #51485d;color:inherit;background:none;border-radius:6px;padding:.55em .8em;margin:.2em;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#edce9c;color:#241a2a}
+input{width:100%;accent-color:#e7c792}label{display:block;margin:15px 0}
+#marks{stroke:#1a7165;fill:#4acbb955;stroke-width:.7}
+</style>
+<nav><a href="H系列进度.html">← H10 R11</a><a href="翻页与接读.html">检查翻页轨迹 ↗</a></nav>
+<h1>纸角在两指之间</h1>
+<p>叠合 P02 与回传图。拖动滑杆检查相同位置的变化，选择局部轮廓查看可见范围。</p>
+<section><figure>
+<svg viewBox="556 314 270 370" id="plate">
+<image width="1024" height="1536" href="intake/reference.png"/>
+<image id="edit" width="1024" height="1536" href="intake/aligned.png"/>
+<image id="diff" width="1024" height="1536" href="intake/delta.png" opacity="0"/>
+<polygon id="marks"/>
+<g fill="none" stroke="#127c83" stroke-width=".65" id="dots"><circle cx="729" cy="353" r="3"/><circle cx="754" cy="456" r="3"/><circle cx="770" cy="424" r="3"/></g>
+</svg></figure>
+<aside><strong>01　对齐</strong>
+<label>原画　←　<span id="amount">补绘 100%</span>　→　补绘<input id="mix" type="range" value="100" min="0" max="100"></label>
+<div id="views"></div>
+<p>青圈标出纸角、腕与掌缘估计点。差异图里黄色为指定修改区，红色为区外。压缩、重绘和配准误差都会留下差异。</p>
+<strong>02　可见区域</strong><div id="parts"></div>
+<p id="note"></p>
+<strong>03　接入边界</strong>
+<p>右下封角匹配不可靠。拇指内侧、手下书封和袖内延伸缺少独立底图。轮廓用于审查，没有补齐遮挡，也未经动态绑定。</p>
+<a href="intake/review.json">配准读数</a>　<a href="intake/visible.json">分区记录</a>
+</aside></section>
+<script src="pickup-data.js"></script>
+<script>
+const el=id=>document.getElementById(id)
+function options(id,labels,fn){
+ const parent=el(id)
+ for(const [key,text] of Object.entries(labels)){
+  const b=document.createElement('button')
+  b.textContent=text
+  b.onclick=()=>{for(const v of parent.children)v.setAttribute('aria-pressed',String(v===b));fn(key)}
+  parent.append(b)
+ }
+ parent.firstChild.click()
+}
+function setMix(){el('amount').textContent='补绘 '+el('mix').value+'%';el('edit').setAttribute('opacity',el('mix').value/100)}
+el('mix').oninput=()=>{el('diff').setAttribute('opacity',0);setMix()}
+options('views',{hand:'手书',tip:'指腹',full:'全身',base:'原画',diff:'差异'},k=>{
+ if(k!=='diff')el('plate').setAttribute('viewBox',k==='full'?'0 0 1024 1536':k==='tip'?'623 328 188 128':'556 314 270 370')
+ el('mix').value=k==='base'?0:100
+ setMix()
+ el('diff').setAttribute('opacity',+(k==='diff'))
+ el('dots').setAttribute('opacity',+(k!=='full'&&k!=='diff'))
+})
+options('parts',{none:'关闭',...Object.fromEntries(Object.entries(pickup).map(([k,v])=>[k,v.name]))},k=>{
+ const p=pickup[k]
+ el('marks').setAttribute('points',p?p.outline.map(pt=>pt.join(',')).join(' '):'')
+ el('note').textContent=p?p.name+'检查区约 '+p.pixels+' px，按前后遮挡扣除重合部分。':'保留原图色彩。点击区域名称检查轮廓。'
+})
+</script></html>
