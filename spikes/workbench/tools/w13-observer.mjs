@@ -105,7 +105,7 @@ function buildReportMarkdown(report) {
   lines.push('- 负载（仅预定义白名单）：' + report.load.whitelistLines.join('/') + ' · 动作仅 `' + report.load.action + '` · 提交间隔 ' + report.load.cycleIntervalMs + ' ms；提交 ' + report.load.tasksSubmitted + '，完成 ' + report.load.tasksCompleted + '，失败/错误 ' + report.load.tasksFailed + '，跳过/限流 ' + report.load.submissionsSkipped + '，提交错误 ' + report.load.submitErrors + '；尾部继续负载任务 ' + report.load.tailTasksSubmitted + '（' + report.load.tailUsedMs + ' ms，有界预算 ' + report.load.tailBudgetMs + ' ms）；负载健康=' + report.load.loadHealthy);
   lines.push('- 负载说明：' + report.load.note);
   lines.push('- 采样链：W12 任务 → 自有子进程树（' + report.sampling.scope + '）→ ' + report.sampling.sources.join('、') + '；计划采样间隔 ' + report.sampling.plannedIntervalMs + ' ms；W13 记录任务 ' + report.sampling.w13TasksObserved + '，观测样本 ' + report.sampling.samplesObserved + '（有效 ' + report.sampling.validSamples + '，部分 ' + report.sampling.partialSamples + '，缺测 ' + report.sampling.missingSamples + '）');
-  lines.push('- 采样覆盖（有效样本）：首/末有效样本相对观察起点 ' + report.sampling.firstEffectiveOffsetMs + ' → ' + report.sampling.lastEffectiveOffsetMs + ' ms（' + (report.sampling.firstEffectiveSampleAt || '—') + ' → ' + (report.sampling.lastEffectiveSampleAt || '—') + '）；有效样本 ' + report.sampling.effectiveSampleCount + '（含数值 CPU 样本 ' + report.sampling.numericCpuSampleCount + '）；跨度 ' + report.sampling.effectiveSampleSpanMs + ' ms；最大跨任务有效间隔 ' + report.sampling.maxEffectiveSampleGapMs + ' ms（策略上限 ' + report.sampling.coveragePolicy.maxInterSampleGapMs + ' ms）；首/末容差 ' + report.sampling.coveragePolicy.startToleranceMs + '/' + report.sampling.coveragePolicy.endToleranceMs + ' ms；单调心跳 ' + report.sampling.heartbeatCount + ' 次、最大间隔 ' + report.sampling.monotonicHeartbeatMaxGapMs + ' ms（策略上限 ' + report.sampling.heartbeatPolicyMaxGapMs + ' ms）；覆盖满足=' + report.sampling.coverageSatisfied + '（原因：' + (report.sampling.coveragePolicy.reasons.length ? report.sampling.coveragePolicy.reasons.join(',') : '无') + '）；磁盘可用样本 ' + report.sampling.diskAvailableSamples + '，缺测字段均为 null 不补零');
+  lines.push('- 采样覆盖（有效样本）：首/末有效样本相对观察起点 ' + report.sampling.firstEffectiveOffsetMs + ' → ' + report.sampling.lastEffectiveOffsetMs + ' ms（' + (report.sampling.firstEffectiveSampleAt || '—') + ' → ' + (report.sampling.lastEffectiveSampleAt || '—') + '）；有效样本 ' + report.sampling.effectiveSampleCount + '（含数值 CPU 样本 ' + report.sampling.numericCpuSampleCount + '）；跨度 ' + report.sampling.effectiveSampleSpanMs + ' ms（要求 ≥ 计划时长 ' + report.sampling.coveragePolicy.requiredSpanMs + ' ms，达标=' + report.sampling.effectiveSpanSatisfied + '）；最大跨任务有效间隔 ' + report.sampling.maxEffectiveSampleGapMs + ' ms（策略上限 ' + report.sampling.coveragePolicy.maxInterSampleGapMs + ' ms）；首/末容差 ' + report.sampling.coveragePolicy.startToleranceMs + '/' + report.sampling.coveragePolicy.endToleranceMs + ' ms；单调心跳 ' + report.sampling.heartbeatCount + ' 次、最大间隔 ' + report.sampling.monotonicHeartbeatMaxGapMs + ' ms（策略上限 ' + report.sampling.heartbeatPolicyMaxGapMs + ' ms）；覆盖满足=' + report.sampling.coverageSatisfied + '（原因：' + (report.sampling.coveragePolicy.reasons.length ? report.sampling.coveragePolicy.reasons.join(',') : '无') + '）；磁盘可用样本 ' + report.sampling.diskAvailableSamples + '，缺测字段均为 null 不补零');
   lines.push('- 并发/增长/告警观察：重叠任务对 ' + report.analysis.overlappingPairs + '（疑似资源压力 ' + report.analysis.suspectedPairs + '）；疑似持续增长任务 ' + report.analysis.growthSuspectedTasks + '（不能断言泄漏）；聚合告警 ' + report.analysis.alertsEmitted + '，原始超阈 ' + report.analysis.rawExceedances + '，抑制重复 ' + report.analysis.noiseSuppressed);
   lines.push('- 资源开销（监督/观测进程，不含白名单任务子进程）：server RSS 峰值 ' + report.overhead.serverRssPeakMB + ' MB / 均值 ' + report.overhead.serverRssMeanMB + ' MB；server CPU 均值 ' + report.overhead.serverCpuPctMean + '% 峰值 ' + report.overhead.serverCpuPctPeak + '%（容量占比；' + report.overhead.serverCpuPctMeanBasis + '）；采样助手 RSS 峰值 ' + report.overhead.helperRssPeakMB + ' MB；助手 CPU 均值 ' + report.overhead.helperCpuPctMean + '% 峰值 ' + report.overhead.helperCpuPctPeak + '%（' + report.overhead.helperCpuPctMeanBasis + '）；W13 采样助手重启 ' + report.overhead.helperRestarts);
   lines.push('- 清理：' + JSON.stringify(report.cleanup) + '；清理满足=' + report.cleanupOk);
@@ -399,13 +399,20 @@ async function main() {
       await observeAndFetchCompleted();
     }
     await observeAndFetchCompleted();
-    // 有界尾部继续负载：仅当有效样本尚未覆盖到计划结束容差内时，按周期继续提交白名单任务直至有界尾部预算耗尽。
-    // 不补点/不插值；若尾部仍无法覆盖到结束，则诚实判定覆盖不足。默认节奏下末次任务已覆盖结束容差，通常不会进入尾部。
-    const effectiveLastOffset = () => effectiveSamplePoints.length ? Math.max.apply(null, effectiveSamplePoints.map((x) => x.offsetMs)) : null;
+    // 有界尾部继续负载：有效样本首末跨度（最后有效样本减首有效样本）尚未达到完整计划时长时，
+    // 按周期继续提交白名单任务直至跨度达标或尾部预算耗尽；不补点/不插值；其余断档/心跳/清理判据不放宽。
+    const effectiveSpanMs = () => {
+      if (!effectiveSamplePoints.length) return 0;
+      let minOff = Infinity; let maxOff = -Infinity;
+      for (const p of effectiveSamplePoints) {
+        if (p.offsetMs < minOff) minOff = p.offsetMs;
+        if (p.offsetMs > maxOff) maxOff = p.offsetMs;
+      }
+      return maxOff - minOff;
+    };
     const tailDeadline = plannedDurationMs + tailBudgetMs;
     while (!stopRequested && monoElapsedMs() < tailDeadline) {
-      const lastOff = effectiveLastOffset();
-      if (lastOff !== null && lastOff >= plannedDurationMs - endToleranceMs) break;
+      if (effectiveSpanMs() >= plannedDurationMs) break;
       await submitNext();
       tailTasksSubmitted += 1;
       const stepDeadline = Math.min(tailDeadline, monoElapsedMs() + 10000);
@@ -414,8 +421,7 @@ async function main() {
         await observeAndFetchCompleted();
       }
       await observeAndFetchCompleted();
-      const afterOff = effectiveLastOffset();
-      if (afterOff !== null && afterOff >= plannedDurationMs - endToleranceMs) break;
+      if (effectiveSpanMs() >= plannedDurationMs) break;
       if (monoElapsedMs() >= tailDeadline) break;
       const waitUntil = monoElapsedMs() + Math.min(args.cycleIntervalMs, Math.max(5, tailDeadline - monoElapsedMs()));
       while (!stopRequested && monoElapsedMs() < waitUntil) {
@@ -599,16 +605,19 @@ async function main() {
       heartbeatSatisfied: effectiveCoverage.heartbeatSatisfied,
       wallClockRegressionDetected: wallRegressionDetected,
       effectiveCoverageSatisfied: effectiveCoverage.effectiveCoverageSatisfied,
+      effectiveSpanSatisfied: effectiveCoverage.spanSatisfied,
       coveragePolicy: {
         sampleOffsetsBasis: 'W13 样本墙上时间戳相对观察起点的偏移（wallRegressionDetected 时判失败）',
         startToleranceMs: effectiveCoverage.startToleranceMs,
         endToleranceMs: effectiveCoverage.endToleranceMs,
+        requiredSpanMs: effectiveCoverage.requiredSpanMs,
+        spanSatisfied: effectiveCoverage.spanSatisfied,
         maxInterSampleGapMs: effectiveCoverage.maxInterSampleGapPolicyMs,
         maxHeartbeatGapMs: effectiveCoverage.maxHeartbeatGapPolicyMs,
         minEffectiveSamples: effectiveCoverage.minEffectiveSamples,
         minNumericCpuSamples: effectiveCoverage.minNumericCpuSamples,
         reasons: effectiveCoverage.reasons,
-        note: '有效样本覆盖必须满足首末有效样本位于起止容差、最大跨任务有效间隔不超过上限、存在数值 CPU 样本且单调心跳间隔正常；全缺测、仅首末覆盖但中段长断档或 shutdown 异常均不通过。'
+        note: '有效样本覆盖必须满足最后有效样本减首有效样本 >= 完整计划时长（尾部按有界周期继续轮转直至达标）、首末有效样本仍满足起止容差、最大跨任务有效间隔不超过上限、存在数值 CPU 样本且单调心跳间隔正常；全缺测、跨度不足、仅首末覆盖但中段长断档或 shutdown 异常均不通过。'
       },
       coverageSatisfied,
       maxSampleGapMs: maxGapMs,
@@ -653,7 +662,7 @@ async function main() {
       '本专项只运行预定义 run-line A/R/H/iOS（真实 W07 白名单目标），用于真实持续观测采样链路与有界负载；不执行任意任务/命令，不在仓库内持久化任务结果，临时根由 W12 runner 精确清理。',
       '正式 1800 秒由用户在干净最终提交上独立运行；本程序支持 1..7200 秒真实时钟，短测仅验证链路/覆盖/清理逻辑，不替代 1800 秒正式证据。',
       'server/助手 cpuPctMean 为单调时间加权累计 CPU/窗口（不是短首尾心跳算术平均）；峰值仅统计 ≥250ms 间隔；server 开销仅含 W12/W13 监督/采样/报告进程，不含白名单目标子进程；采样助手为独立 libproc 助手（macOS）并在退出时终止。',
-      '完成判据要求真实时长、有效样本首末覆盖/最大跨任务有效间隔/单调心跳、负载无真实失败/提交错误、退出清理（含 shutdown 未抛错且服务 closed）全部满足；有效样本覆盖不等于持续 100% 负载，周期任务之间空载为设计节奏，不插值补点；有界尾部仅用于覆盖结束容差，预算耗尽仍不足则不通过。'
+      '完成判据要求真实时长、有效样本首末跨度 >= 完整计划时长（尾部按有界周期继续轮转直至达标）/最大跨任务有效间隔/单调心跳、负载无真实失败/提交错误、退出清理（含 shutdown 未抛错且服务 closed）全部满足；有效样本覆盖不等于持续 100% 负载，周期任务之间空载为设计节奏，不插值补点；有界尾部仅用于完成完整跨度，预算耗尽仍不足则不通过。'
     ])
   };
   try {

@@ -305,7 +305,7 @@
         ' · 磁盘I/O=' + (rt.providerCapabilities && rt.providerCapabilities.disk ? '支持' : '平台不可用/缺测') +
         (rt.providerDegradedReason ? ' · 降级=' + rt.providerDegradedReason : '') +
         (rt.providerLastError ? ' · 最近错误=' + rt.providerLastError : ''));
-      add('时钟与间隔', (cfg.clock || '—') + ' · 计划 ' + cfg.sampleIntervalMs + ' ms；实际间隔/峰值/缺测随任务样本展示；首个有效样本只建累计基线（cpuPct=null/partial/cpu-baseline），后续按已见进程增量÷真实单调间隔÷逻辑核容量求和；采样错误/截断/缺根标 partial；刷新后无过期基线');
+      add('时钟与间隔', (cfg.clock || '—') + ' · 计划 ' + cfg.sampleIntervalMs + ' ms；实际间隔/峰值/缺测随任务样本展示；首个有效样本只建累计基线（cpuPct=null/partial/cpu-baseline）；后续已见进程按各自实际间隔取 CPU 增量，可确认在上一有效采样点后新创建的后代按完整有效采样窗口计入首次累计 CPU（macOS 用同域已验证 mach_absolute_time/startToken 或上一轮完整遍历+可靠归属确认）；无法确认的新生后代标 partial/new-descendant-unverified 说明树占比可能低估；采样错误/截断/缺根标 partial；刷新后无过期基线');
       add('单位与口径', 'CPU ' + (cfg.cpuBasis || '—') + '（100%=全部逻辑核，logicalCpus=' + (rt.logicalCpus || '—') + '）；RSS ' + (cfg.rssUnit || 'MB') + '（十进制 MB，1 MB=1,000,000 bytes，共享页可能重复计入，非整机内存）；线程=进程树线程合计');
       add('缺测语义', '平台不支持、字段缺失或采样器异常时显式缺测（null），不补零/绝不当 0；缺测样本计入 missingSampleCount 并聚合为 1 条 sampling-degraded 告警，不参与峰值/均值计算');
       add('预算/降噪', 'CPU 预算 ' + ((cfg.budgets && cfg.budgets.cpuPct) || '—') + '% · RSS 预算 ' + ((cfg.budgets && cfg.budgets.rssMB) || '—') + ' MB · 线程预算 ' + ((cfg.budgets && cfg.budgets.threads) || '—') + '；每任务每指标聚合 1 条 + 缺测聚合 1 条；原始事件 ' + (sum.rawEvents || 0) + ' → 告警 ' + (sum.alertsEmitted || 0) + '（抑制 ' + (sum.noiseSuppressed || 0) + '）');
@@ -730,6 +730,9 @@
     if (samples.some(function (s) { return s.quality === 'missing'; })) {
       els.chart.appendChild(el('p', 'w13-chart-note', '含缺测样本：曲线在缺测处断开，缺测字段保持 null 不补零（不绘制假点）。'));
     }
+    if (samples.some(function (s) { return s.missingReason === 'new-descendant-unverified'; })) {
+      els.chart.appendChild(el('p', 'w13-chart-note', '含无法确认新生后代样本（partial/new-descendant-unverified）：其首次累计 CPU 未计入本次树占比，显示值可能低估；不把监督进程或父进程 CPU 冒充整树 CPU。'));
+    }
   }
 
   function buildSampleTable(task) {
@@ -751,7 +754,7 @@
       tr.setAttribute('data-w13-sample-seq', String(s.seq));
       var cells = [
         String(s.seq), fmtTime(s.at), fmtNum(s.monoMs, 1), s.actualIntervalMs === null ? '—' : fmtNum(s.actualIntervalMs, 1),
-        s.quality + (s.missingReason ? '/' + s.missingReason : ''),
+        s.quality + (s.missingReason ? '/' + s.missingReason + (s.missingReason === 'new-descendant-unverified' ? '（新生后代创建时间无法确认，未计入其首段 CPU，树占比可能低估）' : '') : ''),
         s.processCount === null ? '缺测' : String(s.processCount),
         s.threadCount === null ? '缺测' : String(s.threadCount),
         s.cpuPct === null ? '缺测' : fmtNum(s.cpuPct, 3),

@@ -1180,44 +1180,47 @@ test('W13 并发区分单纯重叠与资源压力、配对 actions/projects 与�
 test('W13 观测完成判据：有效样本覆盖/全缺测拒绝/中段长断档/首末容差/心跳/墙钟回退/清理 shutdown 异常', () => {
   const plannedDurationMs = 1800000;
   const fullOffsets = [];
-  const fullHeartbeats = [];
-  for (let t = 500; t <= 1799500; t += 1000) fullOffsets.push(t);
-  for (let i = 0; i < 1800; i += 1) fullHeartbeats.push(1000);
+  for (let t = 0; t <= 1800000; t += 1000) fullOffsets.push(t);
+  const fullHeartbeats = new Array(fullOffsets.length - 1).fill(1000);
+  const fullHeartbeatCount = fullOffsets.length;
   const ok = evaluateW13ObservationCoverage({
-    plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: 1800,
-    heartbeatGapsMs: fullHeartbeats, heartbeatCount: 1801,
+    plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: fullOffsets.length,
+    heartbeatGapsMs: fullHeartbeats, heartbeatCount: fullHeartbeatCount,
     startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000
   });
   assert.equal(ok.coverageSatisfied, true, JSON.stringify(ok.reasons));
   assert.equal(ok.effectiveCoverageSatisfied, true);
   assert.equal(ok.heartbeatSatisfied, true);
-  assert.equal(ok.effectiveSampleCount, 1800);
-  assert.equal(ok.firstOffsetMs, 500);
-  assert.equal(ok.lastOffsetMs, 1799500);
+  assert.equal(ok.effectiveSampleCount, fullOffsets.length);
+  assert.equal(ok.firstOffsetMs, 0);
+  assert.equal(ok.lastOffsetMs, 1800000);
+  assert.equal(ok.spanMs, 1800000);
+  assert.equal(ok.requiredSpanMs, 1800000);
+  assert.equal(ok.spanSatisfied, true);
   assert.equal(ok.maxInterSampleGapObservedMs, 1000);
   // 全缺测/无有效样本：绝不能通过
-  const allMissing = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: [], numericCpuSampleCount: 0, heartbeatGapsMs: fullHeartbeats, heartbeatCount: 1801, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
+  const allMissing = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: [], numericCpuSampleCount: 0, heartbeatGapsMs: fullHeartbeats, heartbeatCount: fullHeartbeatCount, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
   assert.equal(allMissing.coverageSatisfied, false);
   assert.equal(allMissing.reasons.includes('effective-samples-insufficient'), true);
   assert.equal(allMissing.reasons.includes('no-numeric-cpu-samples'), true);
   // 只有首末有效样本但中段 100 秒长断档：不能仅比首末通过
   const withGap = fullOffsets.filter((x) => !(x > 100000 && x < 202000));
-  const gapRes = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: withGap, numericCpuSampleCount: withGap.length, heartbeatGapsMs: fullHeartbeats, heartbeatCount: 1801, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
+  const gapRes = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: withGap, numericCpuSampleCount: withGap.length, heartbeatGapsMs: fullHeartbeats, heartbeatCount: fullHeartbeatCount, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
   assert.equal(gapRes.coverageSatisfied, false);
   assert.equal(gapRes.reasons.includes('inter-sample-gap-exceeded'), true);
   assert.equal(gapRes.maxInterSampleGapObservedMs > 5000, true);
   // 起点超出容差 / 结束样本不足 / 单调心跳断档 / 墙钟回退 / 无数值 CPU 样本
-  const lateStart = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets.map((x) => x + 5000), numericCpuSampleCount: 1800, heartbeatGapsMs: fullHeartbeats, heartbeatCount: 1801, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
+  const lateStart = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets.map((x) => x + 5000), numericCpuSampleCount: fullOffsets.length, heartbeatGapsMs: fullHeartbeats, heartbeatCount: fullHeartbeatCount, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
   assert.equal(lateStart.reasons.includes('start-coverage-gap'), true);
-  const shortEnd = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets.filter((x) => x < 1700000), numericCpuSampleCount: 1700, heartbeatGapsMs: fullHeartbeats, heartbeatCount: 1801, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
+  const shortEnd = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets.filter((x) => x < 1700000), numericCpuSampleCount: 1700, heartbeatGapsMs: fullHeartbeats, heartbeatCount: fullHeartbeatCount, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
   assert.equal(shortEnd.reasons.includes('end-coverage-gap'), true);
-  const badHeartbeat = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: 1800, heartbeatGapsMs: [1000, 4000, 1000], heartbeatCount: 4, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
+  const badHeartbeat = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: fullOffsets.length, heartbeatGapsMs: [1000, 4000, 1000], heartbeatCount: 4, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
   assert.equal(badHeartbeat.reasons.includes('heartbeat-gap-exceeded'), true);
-  const noHeartbeat = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: 1800, heartbeatGapsMs: [], heartbeatCount: 0, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
+  const noHeartbeat = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: fullOffsets.length, heartbeatGapsMs: [], heartbeatCount: 0, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
   assert.equal(noHeartbeat.reasons.includes('heartbeat-insufficient'), true);
-  const regressed = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: 1800, heartbeatGapsMs: fullHeartbeats, heartbeatCount: 1801, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000, wallRegressionDetected: true });
+  const regressed = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: fullOffsets.length, heartbeatGapsMs: fullHeartbeats, heartbeatCount: fullHeartbeatCount, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000, wallRegressionDetected: true });
   assert.equal(regressed.reasons.includes('wall-clock-regression'), true);
-  const noCpu = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: 0, heartbeatGapsMs: fullHeartbeats, heartbeatCount: 1801, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
+  const noCpu = evaluateW13ObservationCoverage({ plannedDurationMs, effectiveOffsetsMs: fullOffsets, numericCpuSampleCount: 0, heartbeatGapsMs: fullHeartbeats, heartbeatCount: fullHeartbeatCount, startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000 });
   assert.equal(noCpu.reasons.includes('no-numeric-cpu-samples'), true);
   // 清理：shutdown 异常/服务未 closed/provider 仍存活/活动任务残留都不得算完成
   assert.deepEqual(evaluateW13ObservationCleanup({ serverClosed: true, activeSamplers: 0, providerAlive: false, runningTasks: 0, queuedTasks: 0, taskTempRootsResidual: 0, shutdownError: null }), { clean: true, reasons: [] });
@@ -1227,4 +1230,210 @@ test('W13 观测完成判据：有效样本覆盖/全缺测拒绝/中段长断�
   const stillOpen = evaluateW13ObservationCleanup({ serverClosed: true, activeSamplers: 1, providerAlive: true, runningTasks: 1, queuedTasks: 1, taskTempRootsResidual: 1, shutdownError: null });
   assert.equal(stillOpen.clean, false);
   assert.equal(stillOpen.reasons.length >= 4, true);
+});
+
+
+test('W13 观测有效样本跨度必须达到完整计划时长（旧末容差内但跨度不足须继续尾部轮转）', () => {
+  const plannedDurationMs = 1800000;
+  // 旧规则下 last=1799500 已在 planned-endTolerance(1798500) 内、首样本在起始容差内、间隔/心跳正常，
+  // 但最后-首=1798000 < 1800000，必须因跨度不足失败，不能以尾容差代替完整计划跨度。
+  const shortOffsets = [];
+  for (let t = 1500; t <= 1799500; t += 1000) shortOffsets.push(t);
+  const gaps = new Array(shortOffsets.length - 1).fill(1000);
+  const short = evaluateW13ObservationCoverage({
+    plannedDurationMs, effectiveOffsetsMs: shortOffsets, numericCpuSampleCount: shortOffsets.length,
+    heartbeatGapsMs: gaps, heartbeatCount: shortOffsets.length,
+    startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000
+  });
+  assert.equal(short.firstOffsetMs, 1500);
+  assert.equal(short.lastOffsetMs, 1799500);
+  assert.equal(short.spanMs, 1798000);
+  assert.equal(short.spanSatisfied, false);
+  assert.equal(short.requiredSpanMs, plannedDurationMs);
+  assert.equal(short.coverageSatisfied, false);
+  assert.equal(short.effectiveCoverageSatisfied, false);
+  assert.deepEqual(short.reasons, ['effective-span-insufficient'], '不得因其他条件放宽而误过，也不应误报已满足的断档/心跳/容差');
+  // 尾部继续轮转补足跨度（最后 1801500 - 首 1500 = 1800000ms）后通过，其余判据仍保持
+  const full = evaluateW13ObservationCoverage({
+    plannedDurationMs, effectiveOffsetsMs: shortOffsets.concat([1801500]), numericCpuSampleCount: shortOffsets.length + 1,
+    heartbeatGapsMs: gaps.concat([1000]), heartbeatCount: shortOffsets.length + 1,
+    startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000
+  });
+  assert.equal(full.spanMs, 1800000);
+  assert.equal(full.spanSatisfied, true);
+  assert.equal(full.coverageSatisfied, true, JSON.stringify(full.reasons));
+  assert.equal(full.heartbeatSatisfied, true);
+  // 跨度不足且中段断档/心跳断档仍同时判失败（不削弱其余判据）
+  const shortWithGap = shortOffsets.filter((x) => !(x > 500000 && x < 600000));
+  const both = evaluateW13ObservationCoverage({
+    plannedDurationMs, effectiveOffsetsMs: shortWithGap, numericCpuSampleCount: shortWithGap.length,
+    heartbeatGapsMs: [1000, 4000, 1000], heartbeatCount: 4,
+    startToleranceMs: 1500, endToleranceMs: 1500, maxInterSampleGapMs: 5000, maxHeartbeatGapMs: 3000
+  });
+  assert.equal(both.reasons.includes('effective-span-insufficient'), true);
+  assert.equal(both.reasons.includes('inter-sample-gap-exceeded'), true);
+  assert.equal(both.reasons.includes('heartbeat-gap-exceeded'), true);
+});
+
+test('W13 新生后代完整采样窗口 CPU 归属：完整遍历/同域时钟确认、未确认 partial 低估与缺测不重复累计', async () => {
+  const h = makeHarness();
+  h.center.budgets = { cpuPct: 80, rssMB: 512, threads: 128 };
+  function makeResult(procs, extra = {}) {
+    return Object.assign({
+      ok: true, source: 'fake-proc', platform: 'test-platform', method: 'fake-method', logicalCpus: 4,
+      callerPid: process.pid, helperPid: null, processes: procs, missingRoots: [], errors: [], errorsTruncated: false, helper: null
+    }, extra);
+  }
+  function clockMeta(startTicks, endTicks) {
+    return { source: 'mach_absolute_time', unit: 'ticks', startTicks: String(startTicks), endTicks: String(endTicks), timebaseNumer: 1, timebaseDenom: 1, verified: true };
+  }
+  // A) 上一轮完整遍历（无采样时钟也可审慎确认）+ 新后代按完整窗口计入首次累计，后续只按已见进程增量
+  const tA = makeTask(601, 'R');
+  h.center.beginTask(tA);
+  h.center.registerRootChild(tA.id, rootStub(9101), 'w07-target');
+  let procsA = [proc(9101, process.pid, '1000', 100, 10, 1, 100, 0)];
+  h.provider.handler = async () => makeResult(procsA);
+  h.clock.advance(500);
+  let recA = await h.center.sampleTaskNow(tA.id);
+  assert.equal(recA.samples[0].quality, 'partial');
+  assert.equal(recA.samples[0].missingReason, 'cpu-baseline');
+  assert.equal(recA.samples[0].cpuPct, null);
+  procsA = [
+    proc(9101, process.pid, '1000', 150, 10, 1, 110, 0),
+    proc(9102, 9101, '2000', 300, 5, 1, 50, 0)
+  ];
+  h.clock.advance(500);
+  recA = await h.center.sampleTaskNow(tA.id);
+  let sA = recA.samples[1];
+  // 已见 root 增量 50ms/500ms/4核=2.5%；新后代完整累计 300ms/完整窗口500ms/4核=15% => 17.5%
+  assert.equal(sA.quality, 'ok', JSON.stringify(sA));
+  assert.equal(sA.cpuPct, 17.5, '新后代首次累计 CPU 必须按完整采样窗口计入树占比，不得只算已见父进程 2.5%');
+  assert.equal(sA.cpuTimeMs, 450, '任务累计 CPU 只加增量/首次累计一次');
+  assert.equal(sA.processCount, 2);
+  procsA = [
+    proc(9101, process.pid, '1000', 200, 10, 1, 120, 0),
+    proc(9102, 9101, '2000', 400, 5, 1, 60, 0)
+  ];
+  h.clock.advance(500);
+  recA = await h.center.sampleTaskNow(tA.id);
+  sA = recA.samples[2];
+  // 两进程均已是已见：root 50/500/4=2.5%，child 100/500/4=5%，不重复计入 child 累计 400ms
+  assert.equal(sA.cpuPct, 7.5);
+  assert.equal(sA.cpuTimeMs, 600);
+  h.center.finishTask(finishTask(tA));
+
+  // B) 上一轮不完整但有同域已验证 mach_absolute_time/startToken 时钟：新后代出生晚于上一采样结束，仍可确认并按窗口计入
+  const tB = makeTask(602, 'H');
+  h.center.beginTask(tB);
+  h.center.registerRootChild(tB.id, rootStub(9201), 'w07-target');
+  h.provider.handler = async () => makeResult(
+    [proc(9201, process.pid, '5000000000', 100, 10, 1, 0, 0)],
+    { errors: ['child-parent-mismatch'], errorsTruncated: false, sampleClock: clockMeta(10000000000, 10002000000) }
+  );
+  h.clock.advance(500);
+  let recB = await h.center.sampleTaskNow(tB.id);
+  assert.equal(recB.samples[0].quality, 'partial');
+  assert.equal(recB.samples[0].missingReason, 'partial-sampler-errors');
+  h.provider.handler = async () => makeResult(
+    [
+      proc(9201, process.pid, '5000000000', 120, 10, 1, 0, 0),
+      proc(9202, 9201, '10003000000', 200, 5, 1, 0, 0)
+    ],
+    { sampleClock: clockMeta(10005000000, 10006000000) }
+  );
+  h.clock.advance(500);
+  recB = await h.center.sampleTaskNow(tB.id);
+  const sB = recB.samples[1];
+  // root 20/500/4=1%；新后代经同域时钟确认在上一采样结束之后创建：200/500/4=10% => 11%
+  assert.equal(sB.quality, 'ok', JSON.stringify(sB));
+  assert.equal(sB.cpuPct, 11);
+  assert.equal(sB.cpuTimeMs, 320);
+  h.center.finishTask(finishTask(tB));
+
+  // C) 同域时钟显示新后代出生在上一采样结束之前（即使上一轮完整遍历也不得回退推断）：
+  //    标 partial/low-under 明示低估，仅计已见 root 1%（不把新后代或监督/父进程 CPU 当整树 CPU）；后续该 PID 成已见按真实增量
+  const tC = makeTask(603, 'R');
+  h.center.beginTask(tC);
+  h.center.registerRootChild(tC.id, rootStub(9301), 'w07-target');
+  h.provider.handler = async () => makeResult(
+    [proc(9301, process.pid, '10000000', 100, 10, 1, 0, 0)],
+    { sampleClock: clockMeta(20000000, 20000100) }
+  );
+  h.clock.advance(500);
+  await h.center.sampleTaskNow(tC.id);
+  h.provider.handler = async () => makeResult(
+    [
+      proc(9301, process.pid, '10000000', 120, 10, 1, 0, 0),
+      proc(9302, 9301, '20000100', 300, 5, 1, 0, 0)
+    ],
+    { sampleClock: clockMeta(20000200, 20000300) }
+  );
+  h.clock.advance(500);
+  let recC = await h.center.sampleTaskNow(tC.id);
+  let sC = recC.samples[1];
+  assert.equal(sC.quality, 'partial');
+  assert.equal(sC.missingReason, 'new-descendant-unverified');
+  assert.equal(sC.cpuPct, 1, '无法确认在上一有效采样点后新创建的后代不得计入首次累计；不得以父/监督进程 CPU 冒充整树 CPU');
+  assert.equal(sC.cpuTimeMs, 420, '累计 CPU 仍只计观测到的累计值一次');
+  assert.equal(sC.processCount, 2);
+  h.provider.handler = async () => makeResult(
+    [
+      proc(9301, process.pid, '10000000', 120, 10, 1, 0, 0),
+      proc(9302, 9301, '20000100', 400, 5, 1, 0, 0)
+    ],
+    { sampleClock: clockMeta(20000500, 20000600) }
+  );
+  h.clock.advance(500);
+  recC = await h.center.sampleTaskNow(tC.id);
+  sC = recC.samples[2];
+  assert.equal(sC.quality, 'ok');
+  assert.equal(sC.cpuPct, 5, '上一样本已见该 PID 后按自身间隔取增量 100/500/4=5%，不重复累计');
+  assert.equal(sC.cpuTimeMs, 520);
+  h.center.finishTask(finishTask(tC));
+
+  // D) 上一轮完整但新根不在上一轮已请求/包含根集合：无时钟时不能以完整遍历推断其为新后代 => partial 低估
+  const tD = makeTask(604, 'A');
+  h.center.beginTask(tD);
+  h.center.registerRootChild(tD.id, rootStub(9401), 'w07-target');
+  h.provider.handler = async () => makeResult([proc(9401, process.pid, '1000', 100, 10, 1, 0, 0)]);
+  h.clock.advance(500);
+  await h.center.sampleTaskNow(tD.id);
+  h.center.registerRootChild(tD.id, rootStub(9402), 'w07-target');
+  h.provider.handler = async () => makeResult([
+    proc(9401, process.pid, '1000', 120, 10, 1, 0, 0),
+    proc(9402, process.pid, '3000', 300, 5, 1, 0, 0)
+  ]);
+  h.clock.advance(500);
+  const recD = await h.center.sampleTaskNow(tD.id);
+  const sD = recD.samples[1];
+  assert.equal(sD.quality, 'partial');
+  assert.equal(sD.missingReason, 'new-descendant-unverified');
+  assert.equal(sD.cpuPct, 1, '仅已见 root 20/500/4=1%；新根未被上一轮根集合覆盖不得误计 15%');
+  h.center.finishTask(finishTask(tD));
+
+  // E) 缺测样本不推进有效窗口也不重复累计；新后代在缺测后出现且上一有效采样完整，按完整有效窗口（含缺测间隔）计一次
+  const tE = makeTask(605, 'H');
+  h.center.beginTask(tE);
+  h.center.registerRootChild(tE.id, rootStub(9501), 'w07-target');
+  h.provider.handler = async () => makeResult([proc(9501, process.pid, '1000', 100, 10, 1, 0, 0)]);
+  h.clock.advance(500);
+  await h.center.sampleTaskNow(tE.id);
+  h.provider.handler = async () => ({ ok: false, error: 'sampler-error' });
+  h.clock.advance(500);
+  await h.center.sampleTaskNow(tE.id);
+  h.provider.handler = async () => makeResult([
+    proc(9501, process.pid, '1000', 200, 10, 1, 0, 0),
+    proc(9502, 9501, '2000', 400, 5, 1, 0, 0)
+  ]);
+  h.clock.advance(500);
+  const recE = await h.center.sampleTaskNow(tE.id);
+  const sE = recE.samples[2];
+  // 完整有效窗口 = 距上一有效样本 1000ms（跨过缺测点）；root 增量100/1000/4=2.5% + 新后代400/1000/4=10% = 12.5%
+  assert.equal(sE.quality, 'ok', JSON.stringify(sE));
+  assert.equal(sE.cpuPct, 12.5);
+  assert.equal(sE.cpuTimeMs, 600);
+  assert.equal(recE.samples[1].quality, 'missing');
+  assert.equal(recE.samples[1].cpuPct, null);
+  h.center.finishTask(finishTask(tE));
+  await h.center.shutdown();
 });

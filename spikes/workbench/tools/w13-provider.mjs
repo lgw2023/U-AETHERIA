@@ -50,6 +50,34 @@ function safeShapeProcess(raw) {
   return { pid: raw.pid, parentPid: raw.parentPid, startToken: raw.startToken, cpuTimeMs, rssBytes, threads, diskReadBytes: read, diskWriteBytes: write };
 }
 
+const SAMPLE_CLOCK_KEYS = Object.freeze(['source', 'unit', 'startTicks', 'endTicks', 'timebaseNumer', 'timebaseDenom', 'verified']);
+
+function safeShapeSampleClock(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length !== SAMPLE_CLOCK_KEYS.length || !SAMPLE_CLOCK_KEYS.every((k) => Object.prototype.hasOwnProperty.call(raw, k))) return null;
+  if (raw.source !== 'mach_absolute_time' || raw.unit !== 'ticks') return null;
+  if (typeof raw.startTicks !== 'string' || typeof raw.endTicks !== 'string') return null;
+  if (!/^[0-9]{1,24}$/.test(raw.startTicks) || !/^[0-9]{1,24}$/.test(raw.endTicks)) return null;
+  if (!Number.isInteger(raw.timebaseNumer) || raw.timebaseNumer < 1 || raw.timebaseNumer > 1e9) return null;
+  if (!Number.isInteger(raw.timebaseDenom) || raw.timebaseDenom < 1 || raw.timebaseDenom > 1e9) return null;
+  if (typeof raw.verified !== 'boolean') return null;
+  try {
+    const start = BigInt(raw.startTicks);
+    const end = BigInt(raw.endTicks);
+    if (start <= 0n || end < start) return null;
+  } catch (error) { return null; }
+  return {
+    source: raw.source,
+    unit: raw.unit,
+    startTicks: raw.startTicks,
+    endTicks: raw.endTicks,
+    timebaseNumer: raw.timebaseNumer,
+    timebaseDenom: raw.timebaseDenom,
+    verified: raw.verified
+  };
+}
+
 function normalizeProviderResult(raw, logicalCpusFallback = null) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'invalid-result' };
   if (raw.ok !== true) return { ok: false, error: safeErrorCode(raw.error || 'sampler-error') };
@@ -80,6 +108,11 @@ function normalizeProviderResult(raw, logicalCpusFallback = null) {
   }
   const logicalCpus = Number.isInteger(raw.logicalCpus) && raw.logicalCpus >= 1 && raw.logicalCpus <= 1024
     ? raw.logicalCpus : (Number.isInteger(logicalCpusFallback) && logicalCpusFallback >= 1 && logicalCpusFallback <= 1024 ? logicalCpusFallback : null);
+  let sampleClock = null;
+  if (raw.sampleClock !== undefined && raw.sampleClock !== null) {
+    sampleClock = safeShapeSampleClock(raw.sampleClock);
+    if (sampleClock === null) return { ok: false, error: 'invalid-sample-clock' };
+  }
   const helper = raw.helper && typeof raw.helper === 'object' && !Array.isArray(raw.helper)
     ? {
         cpuTimeMs: typeof raw.helper.cpuTimeMs === 'number' && Number.isFinite(raw.helper.cpuTimeMs) && raw.helper.cpuTimeMs >= 0 && raw.helper.cpuTimeMs <= 1e10 ? raw.helper.cpuTimeMs : null,
@@ -101,6 +134,7 @@ function normalizeProviderResult(raw, logicalCpusFallback = null) {
     missingRoots,
     errors,
     errorsTruncated,
+    sampleClock,
     helper
   };
 }

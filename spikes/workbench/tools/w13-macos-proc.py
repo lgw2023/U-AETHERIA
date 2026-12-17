@@ -9,6 +9,7 @@ import json
 import re
 import ctypes
 import struct
+import time
 
 MAX_ROOTS = 32
 MAX_PROCESSES = 192
@@ -65,10 +66,70 @@ def load_timebase():
     return None
 
 
+def load_mach_clock():
+    """读取与 ri_proc_start_abstime 同源的 mach_absolute_time；不可用返回 None。"""
+    try:
+        libsystem = ctypes.CDLL(None)
+        fn = libsystem.mach_absolute_time
+        fn.argtypes = []
+        fn.restype = ctypes.c_uint64
+        return fn
+    except Exception:
+        return None
+
+
 TIMEBASE = load_timebase()
+MACH_ABS_TIME = load_mach_clock()
 HELPER_PID = os.getpid()
 CALLER_PID_AT_START = os.getppid()
 REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
+
+
+def read_mach_ticks():
+    if MACH_ABS_TIME is None:
+        return None
+    try:
+        value = int(MACH_ABS_TIME())
+        return value if value > 0 else None
+    except Exception:
+        return None
+
+
+def make_sample_clock(start_ticks, end_ticks, mono_before_ns, mono_after_ns, processes):
+    """验证 mach_absolute_time 与 time.monotonic_ns 同域/时间单位一致，并确认进程 startToken 不晚于采样结束。
+    仅在真实时基、单调区间、跨时钟换算一致且全部进程 startToken 在该域内时 verified=True；不猜测换算。"""
+    if TIMEBASE is None or start_ticks is None or end_ticks is None:
+        return None
+    num, den = TIMEBASE
+    verified = bool(start_ticks > 0 and end_ticks >= start_ticks and mono_after_ns >= mono_before_ns)
+    if verified:
+        try:
+            converted_ns = (end_ticks - start_ticks) * num / den
+            mono_delta_ns = mono_after_ns - mono_before_ns
+            tolerance_ns = max(5_000_000.0, 0.05 * max(float(converted_ns), float(mono_delta_ns)))
+            if abs(float(converted_ns) - float(mono_delta_ns)) > tolerance_ns:
+                verified = False
+        except Exception:
+            verified = False
+    if verified:
+        for proc in processes or []:
+            try:
+                st = int(str(proc.get('startToken', '0')))
+                if st <= 0 or st > end_ticks:
+                    verified = False
+                    break
+            except Exception:
+                verified = False
+                break
+    return {
+        'source': 'mach_absolute_time',
+        'unit': 'ticks',
+        'startTicks': str(int(start_ticks)),
+        'endTicks': str(int(end_ticks)),
+        'timebaseNumer': int(num),
+        'timebaseDenom': int(den),
+        'verified': bool(verified)
+    }
 
 
 def valid_pid(pid):
@@ -346,7 +407,12 @@ def handle(req):
         if item not in clean:
             clean.append(item)
     error_state = {'codes': [], 'truncated': False}
+    # 同一采样窗开始/结束的 mach_absolute_time（与 ri_proc_start_abstime 同域）与 Python 单调时钟交叉校验。
+    mono_before_ns = time.monotonic_ns()
+    start_ticks = read_mach_ticks()
     processes, missing_roots, _, owner_error = collect_tree(clean, caller_pid, error_state)
+    end_ticks = read_mach_ticks()
+    mono_after_ns = time.monotonic_ns()
     if owner_error is not None:
         return {'ok': False, 'error': owner_error}
     if error_state['truncated']:
@@ -363,6 +429,7 @@ def handle(req):
         'missingRoots': sorted(set(missing_roots)),
         'errors': error_state['codes'][:MAX_ERRORS],
         'errorsTruncated': bool(error_state['truncated']),
+        'sampleClock': make_sample_clock(start_ticks, end_ticks, mono_before_ns, mono_after_ns, processes),
         'helper': helper_overhead()
     }
 

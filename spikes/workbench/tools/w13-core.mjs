@@ -82,7 +82,8 @@ export const W13_LIMITATIONS = Object.freeze([
   'W13 只采样本次 W12 本机回环服务显式启动的白名单任务自有子进程树，不接受任意 PID、命令、路径或扩权，不采集其他任务/全机进程私有信息。',
   '采集源为平台进程接口（macOS libproc rusage/taskinfo/childpids；Linux 自有根及后代 procfs）；平台/助手缺测时字段为 null 并计入缺测，绝不当 0。',
   'CPU 为进程树合计逻辑核容量占比（100%=全部逻辑核，cpuBasis=logical-cpu-capacity-share），不是整机 CPU；RSS 为自有进程常驻内存合计（十进制 MB，共享页可能重复计入），不代表整机可用内存。',
-  '实际采样间隔由单调时钟记录（clock=monotonic(hrtime.bigint)+wall(Date.now)）；首个有效样本仅建立每进程 CPU/磁盘累计基线（cpuPct=null，质量 partial，绝不用极短注册间隔除累计 CPU）；后续样本按每个已见进程的 CPU 增量除以该进程自身单调间隔并按逻辑核容量归一并求和，新进程先建基线不重复累计，部分树缺失保留基线避免重现时重复累计 CPU/I/O；采样粒度/短任务边界可能漏掉极短进程切换，报告保留实际覆盖而非补点。',
+  '实际采样间隔由单调时钟记录（clock=monotonic(hrtime.bigint)+wall(Date.now)）；首个有效样本仅建立每进程累计基线（cpuPct=null、partial/cpu-baseline，绝不用极短注册间隔除累计 CPU）；后续已见进程按自身最后观测以来的 CPU 增量除以该进程单调间隔并按逻辑核容量归一求和；缺失后重现保留基线只取增量，缺测不重复累计；采样粒度/极短任务可能漏掉极短进程切换，覆盖保留实际不补点。',
+  '从第二点起，可确认在上一有效采样点之后新创建的后代按完整有效采样窗口计入首次累计 CPU（macOS 用同域已验证 mach_absolute_time/startToken 或上一轮完整遍历+可靠归属确认）；无法确认的新生后代标 partial/new-descendant-unverified 且不计入本次树占比，可能低估，不把监督/父进程 CPU 当整树 CPU。',
   '平台磁盘 I/O 来自自有进程累计字节（macOS libproc ri_diskio_bytesread/written；Linux 自有 procfs io），字段不可用时显式缺测；W13 实时采样与 W12/W07 任务结束后 rusage 汇总严格分开，不互相替代。',
   '预算告警按任务/指标聚合降噪（每任务每指标至多 1 条，缺测聚合 1 条），记录原始超阈/缺测次数与抑制数量；不逐样本刷屏。',
   '疑似持续增长仅基于真实样本窗口的线性趋势与增幅/单调性观察，不能断言内存泄漏，也不构成性能回归或合并/发布结论。',
@@ -145,6 +146,33 @@ function round(value, digits = 3) {
   return Math.round(value * f) / f;
 }
 function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+
+const W13_SAMPLE_CLOCK_KEYS = Object.freeze(['source', 'unit', 'startTicks', 'endTicks', 'timebaseNumer', 'timebaseDenom', 'verified']);
+function normalizeW13SampleClock(raw) {
+  if (!isPlainW13Object(raw)) return null;
+  if (Object.keys(raw).length !== W13_SAMPLE_CLOCK_KEYS.length || !W13_SAMPLE_CLOCK_KEYS.every((k) => k in raw)) return null;
+  if (raw.source !== 'mach_absolute_time' || raw.unit !== 'ticks') return null;
+  if (typeof raw.startTicks !== 'string' || typeof raw.endTicks !== 'string') return null;
+  if (!/^[0-9]{1,24}$/.test(raw.startTicks) || !/^[0-9]{1,24}$/.test(raw.endTicks)) return null;
+  if (!Number.isInteger(raw.timebaseNumer) || raw.timebaseNumer < 1 || raw.timebaseNumer > 1e9) return null;
+  if (!Number.isInteger(raw.timebaseDenom) || raw.timebaseDenom < 1 || raw.timebaseDenom > 1e9) return null;
+  if (typeof raw.verified !== 'boolean') return null;
+  try {
+    const start = BigInt(raw.startTicks);
+    const end = BigInt(raw.endTicks);
+    if (start <= 0n || end < start) return null;
+  } catch (error) { return null; }
+  return {
+    source: raw.source, unit: raw.unit,
+    startTicks: raw.startTicks, endTicks: raw.endTicks,
+    timebaseNumer: raw.timebaseNumer, timebaseDenom: raw.timebaseDenom,
+    verified: raw.verified
+  };
+}
+function ticksBigInt(value) {
+  if (typeof value !== 'string' || !/^[0-9]{1,24}$/.test(value)) return null;
+  try { return BigInt(value); } catch (error) { return null; }
+}
 
 export function normalizeW13IntervalMs(value) {
   const n = Number(value);
@@ -868,6 +896,8 @@ export function evaluateW13ObservationCoverage(input = {}) {
   const firstOffsetMs = effectiveSampleCount > 0 ? round(validOffsets[0], 3) : null;
   const lastOffsetMs = effectiveSampleCount > 0 ? round(validOffsets[effectiveSampleCount - 1], 3) : null;
   const spanMs = effectiveSampleCount > 1 ? round(Math.max(0, validOffsets[effectiveSampleCount - 1] - validOffsets[0]), 3) : 0;
+  const requiredSpanMs = plannedDurationMs;
+  const spanSatisfied = plannedDurationMs !== null && plannedDurationMs > 0 && spanMs >= plannedDurationMs;
   let maxInterSampleGapObservedMs = null;
   for (let i = 1; i < validOffsets.length; i += 1) {
     const gap = validOffsets[i] - validOffsets[i - 1];
@@ -887,6 +917,7 @@ export function evaluateW13ObservationCoverage(input = {}) {
   if (numericCpuCount < minNumericCpuSamples) reasons.push('no-numeric-cpu-samples');
   if (firstOffsetMs === null || firstOffsetMs > startToleranceMs) reasons.push('start-coverage-gap');
   if (lastOffsetMs === null || (plannedDurationMs !== null && lastOffsetMs < plannedDurationMs - endToleranceMs)) reasons.push('end-coverage-gap');
+  if (!spanSatisfied) reasons.push('effective-span-insufficient');
   if (effectiveSampleCount >= 2 && maxInterSampleGapObservedMs !== null && maxInterSampleGapObservedMs > maxInterSampleGapMs) reasons.push('inter-sample-gap-exceeded');
   if (heartbeatCount < 2) reasons.push('heartbeat-insufficient');
   if (heartbeatGaps.length > 0 && maxHeartbeatGapObservedMs !== null && maxHeartbeatGapObservedMs > maxHeartbeatGapMs) reasons.push('heartbeat-gap-exceeded');
@@ -895,6 +926,7 @@ export function evaluateW13ObservationCoverage(input = {}) {
   const effectiveCoverageSatisfied = effectiveSampleCount >= minEffectiveSamples && numericCpuCount >= minNumericCpuSamples &&
     firstOffsetMs !== null && firstOffsetMs <= startToleranceMs &&
     lastOffsetMs !== null && plannedDurationMs !== null && lastOffsetMs >= plannedDurationMs - endToleranceMs &&
+    spanSatisfied &&
     (effectiveSampleCount < 2 || (maxInterSampleGapObservedMs !== null && maxInterSampleGapObservedMs <= maxInterSampleGapMs));
   return {
     coverageSatisfied: reasons.length === 0,
@@ -906,6 +938,8 @@ export function evaluateW13ObservationCoverage(input = {}) {
     firstOffsetMs,
     lastOffsetMs,
     spanMs,
+    requiredSpanMs,
+    spanSatisfied,
     maxInterSampleGapObservedMs,
     maxInterSampleGapPolicyMs: maxInterSampleGapMs,
     startToleranceMs,
@@ -1008,8 +1042,8 @@ export function renderW13ReportMarkdown(snapshot) {
   lines.push('- 时钟与间隔：`' + t.source.clock + '`；计划间隔 ' + t.source.plannedIntervalMs + ' ms；实际间隔（min/mean/max）' +
     (t.aggregates.actualIntervalMinMs === null ? '仅 1 点/缺测' : t.aggregates.actualIntervalMinMs + ' / ' + t.aggregates.actualIntervalMeanMs + ' / ' + t.aggregates.actualIntervalMaxMs + ' ms') +
     '；最大间隔 ' + mdNum(t.aggregates.maxGapMs, 'ms'));
-  lines.push('- 单位与口径：CPU = 进程树合计逻辑核容量占比（100%=全部逻辑核，logicalCpus=' + t.source.logicalCpus + '）；首个有效样本只建立累计基线（cpuPct=null、quality=partial/cpu-baseline），后续按每个已见进程同 startToken 的 CPU 增量÷该进程自身单调间隔÷逻辑核容量求和，新进程只建基线、缺测保留基线；RSS = 进程树常驻内存合计（十进制 MB，1 MB=1,000,000 bytes，共享页可能重复计入）；线程 = 进程树线程合计；磁盘 I/O 为自有进程累计字节，只在平台支持时提供');
-  lines.push('- 覆盖/缺测：观测样本 ' + t.sampleCountObserved + '，存储 ' + t.sampleCountStored + '（截断：' + (t.samplesTruncated ? '是' : '否') + '），有效 ' + t.validSampleCount + '，部分 ' + t.partialSampleCount + '（含首样本 CPU 基线、采样错误/截断/缺根/磁盘不可用），缺测 ' + t.missingSampleCount + '；覆盖窗口 ' + mdNum(t.aggregates.coverageMs, 'ms') + '；缺测字段保持 null，绝不当 0');
+  lines.push('- 单位与口径：CPU = 进程树合计逻辑核容量占比（100%=全部逻辑核，logicalCpus=' + t.source.logicalCpus + '）；首个有效样本只建立累计基线（cpuPct=null、quality=partial/cpu-baseline）；后续已见进程按同 startToken 的 CPU 增量÷该进程自身最后观测以来的单调间隔÷逻辑核容量求和，可确认在上一有效采样点之后新创建的后代按完整有效采样窗口（当前与上一有效采样的单调时间差）把首次累计 CPU 计入树占比（macOS 用同域已验证 mach_absolute_time 与 startToken=ri_proc_start_abstime 判据，或上一轮完整遍历+可靠归属确认）；无法确认的新生后代不计入本次树占比并标 partial/new-descendant-unverified 说明可能低估，不把监督/父进程 CPU 冒充整树；缺测保留基线不重复累计；RSS = 进程树常驻内存合计（十进制 MB，1 MB=1,000,000 bytes，共享页可能重复计入）；线程 = 进程树线程合计；磁盘 I/O 为自有进程累计字节，只在平台支持时提供');
+  lines.push('- 覆盖/缺测：观测样本 ' + t.sampleCountObserved + '，存储 ' + t.sampleCountStored + '（截断：' + (t.samplesTruncated ? '是' : '否') + '），有效 ' + t.validSampleCount + '，部分 ' + t.partialSampleCount + '（含首样本 CPU 基线、新生后代创建时间无法确认/可能低估、采样错误/截断/缺根/磁盘不可用），缺测 ' + t.missingSampleCount + '；覆盖窗口 ' + mdNum(t.aggregates.coverageMs, 'ms') + '；缺测字段保持 null，绝不当 0');
   lines.push('');
   lines.push('## 实时峰值与汇总');
   lines.push('');
@@ -1142,6 +1176,10 @@ export class W13MonitorCenter {
       startMonoMs: this.monoNowMs(),
       startWallMs: this.nowMs(),
       lastSampleMonoMs: null,
+      lastValidSampleMonoMs: null,
+      lastValidTreeComplete: null,
+      lastValidRootPids: null,
+      lastValidSampleClock: null,
       sampleSeq: 0,
       prevCpuByPid: new Map(),
       prevDiskByPid: new Map(),
@@ -1491,7 +1529,13 @@ export class W13MonitorCenter {
     const errorsSafe = result.errors === undefined || (Array.isArray(result.errors) && result.errors.length <= 64);
     const errorsTruncatedSafe = result.errorsTruncated === undefined || typeof result.errorsTruncated === 'boolean';
     const missingRootsSafe = result.missingRoots === undefined || (Array.isArray(result.missingRoots) && result.missingRoots.length <= 32 && result.missingRoots.every((x) => Number.isInteger(x) && x > 1 && x <= 4194304));
-    let ownershipInvalid = !processListValid || !callerSafe || !helperSafe || !logicalSafe || !errorsSafe || !errorsTruncatedSafe || !missingRootsSafe;
+    let currentSampleClock = null;
+    let sampleClockSafe = true;
+    if (result.sampleClock !== undefined && result.sampleClock !== null) {
+      currentSampleClock = normalizeW13SampleClock(result.sampleClock);
+      if (currentSampleClock === null) sampleClockSafe = false;
+    }
+    let ownershipInvalid = !processListValid || !callerSafe || !helperSafe || !logicalSafe || !errorsSafe || !errorsTruncatedSafe || !missingRootsSafe || !sampleClockSafe;
     if (!ownershipInvalid && Number.isInteger(result.helperPid)) {
       if (result.processes.some((p) => p.pid === result.helperPid || p.pid === process.pid || p.pid === result.callerPid)) ownershipInvalid = true;
       if (rootPids.includes(result.helperPid)) ownershipInvalid = true;
@@ -1515,6 +1559,7 @@ export class W13MonitorCenter {
     for (const p of result.processes) if (!byPid.has(p.pid)) byPid.set(p.pid, p);
     const reachable = [];
     const includedPids = new Set();
+    const rootOfPid = new Map();
     let rejectedReuse = 0;
     let rejectedRootMissing = 0;
     let rootsIncluded = 0;
@@ -1544,6 +1589,7 @@ export class W13MonitorCenter {
         if (!includedPids.has(cur.pid)) {
           includedPids.add(cur.pid);
           reachable.push(cur);
+          rootOfPid.set(cur.pid, rootPid);
           if (cur.pid === rootPid) rootOk = true;
         }
         for (const candidate of result.processes) {
@@ -1560,6 +1606,9 @@ export class W13MonitorCenter {
       }
     }
     if (foreign > 0) record.integrity.rejectedForeignProcesses += foreign;
+    const rawErrors = Array.isArray(result.errors) ? result.errors : [];
+    const samplerErrors = rawErrors.length > 0 || result.errorsTruncated === true;
+    const treeComplete = rejectedReuse === 0 && rejectedRootMissing === 0 && rootsIncluded === rootPids.length && foreign === 0 && !samplerErrors;
     if (reachable.length === 0) {
       // 根进程在采样请求进行期间自然退出：若采样时仍存活而返回时已全部退出，不伪造尾部缺测样本；仅当根仍存活却缺测才记录缺测/降级。
       if (rejectedReuse === 0 && rejectedRootMissing >= rootPids.length && this._liveRootPids(session).length === 0) return;
@@ -1580,20 +1629,49 @@ export class W13MonitorCenter {
     }
     // CPU 口径：
     // - 首个有效样本只建立每进程累计基线，cpuPct=null（partial/cpu-baseline），绝不以注册后极短间隔除启动累计 CPU；
-    // - 后续样本对每个已见同 startToken 进程用 ΔCPU_i / Δt_i(该进程自身单调间隔) / logicalCpus * 100 后求和；
-    // - 新出现的进程本次只建基线不贡献速率（更不把启动累计当间隔增量）；缺失后重现的进程保留旧基线，只取增量；
-    // - 缺测样本不清空/不推进 CPU 基线；总累计 CPU 只累加每次增量/首次基线，不重复累计。
+    // - 已见同 startToken 进程用 ΔCPU_i / Δt_i(该进程自身最后观测以来的单调间隔) / logicalCpus * 100 后求和；
+    // - 从第二点起，可确认在上一有效采样点之后新创建的后代，按完整有效采样窗口
+    //   （当前采样与上一有效采样的单调时间差）把首次累计 CPU 计入树占比；
+    //   确认依据优先为同域已验证的 mach_absolute_time/startToken 起点晚于上一采样结束并早于当前结束，
+    //   否则仅在上一有效样本完整遍历（无缺根/错误/截断/外来进程）且可靠归属到上一轮已有根时确认；
+    // - 无法确认的新生后代不计入本次 CPU 速率（只将其累计 CPU 计入任务累计一次），并标 partial/new-descendant-unverified 说明低估；
+    // - 缺失后重现的已见进程保留旧基线只取增量；缺测样本不推进/清空 CPU 基线；总累计 CPU 只加首次累计与后续增量，不重复累计。
     const firstBaseline = session.cpuBaselineInitialized !== true;
     let cpuPct = null;
     let zeroInterval = false;
     let anyTimedPrev = false;
     let cpuDeltaTotal = 0;
     let contributionsPct = 0;
+    let newConfirmedCount = 0;
+    let newConfirmedCpuMs = 0;
+    let newUnverifiedCount = 0;
     if (firstBaseline) {
       session.cpuBaselineInitialized = true;
       session.cpuTotalMs = cpuCurrentSum;
       session.prevCpuByPid = new Map();
     } else {
+      const prevClock = session.lastValidSampleClock;
+      const prevTreeComplete = session.lastValidTreeComplete === true;
+      const prevRootSet = session.lastValidRootPids instanceof Set ? session.lastValidRootPids : null;
+      const lastValidMono = session.lastValidSampleMonoMs;
+      const fullWindowMs = lastValidMono !== null ? Math.max(0, monoNow - lastValidMono) : 0;
+      let clockPairTrusted = false;
+      let prevEndTicks = null;
+      let curEndTicks = null;
+      let curStartTicks = null;
+      if (currentSampleClock && prevClock && currentSampleClock.verified === true && prevClock.verified === true &&
+          currentSampleClock.source === prevClock.source && currentSampleClock.unit === prevClock.unit &&
+          currentSampleClock.timebaseNumer === prevClock.timebaseNumer &&
+          currentSampleClock.timebaseDenom === prevClock.timebaseDenom) {
+        prevEndTicks = ticksBigInt(prevClock.endTicks);
+        curEndTicks = ticksBigInt(currentSampleClock.endTicks);
+        curStartTicks = ticksBigInt(currentSampleClock.startTicks);
+        const prevStartTicks = ticksBigInt(prevClock.startTicks);
+        if (prevStartTicks !== null && prevEndTicks !== null && curStartTicks !== null && curEndTicks !== null &&
+            prevStartTicks <= prevEndTicks && curStartTicks >= prevEndTicks && curEndTicks >= prevEndTicks) {
+          clockPairTrusted = true;
+        }
+      }
       for (const p of reachable) {
         const prev = session.prevCpuByPid.get(p.pid);
         if (prev && prev.startToken === p.startToken) {
@@ -1605,11 +1683,37 @@ export class W13MonitorCenter {
             contributionsPct += (delta / elapsed / logicalCpus) * 100;
           }
         } else {
-          // 新见进程（或复用后被拒绝外的异常新链）仅在本样本计入其已发生累计 CPU 一次，不产生伪高速率。
-          cpuDeltaTotal += Math.max(0, p.cpuTimeMs);
+          // 新见进程：累计 CPU 只计入任务累计一次；速率是否计入取决于能否审慎确认其创建于上一有效采样点之后。
+          const cumulative = Math.max(0, p.cpuTimeMs);
+          cpuDeltaTotal += cumulative;
+          const rootTag = rootOfPid.get(p.pid);
+          let confirmed = false;
+          if (clockPairTrusted) {
+            const startTicks = ticksBigInt(p.startToken);
+            // 同域可信时钟对存在时作为权威判据：仅当出生晚于上一采样结束且不晚于当前采样结束才计入；
+            // 若出生在上一采样结束前/当前结束之后，则不再回退“完整遍历”推断，避免把更早 CPU 计入本窗口。
+            confirmed = startTicks !== null && startTicks > prevEndTicks && startTicks <= curEndTicks;
+          } else if (prevTreeComplete && prevRootSet && rootTag !== undefined && prevRootSet.has(rootTag)) {
+            // 上一轮完整遍历且本轮归属链可靠地回到上一轮已存在的根：可确认该后代在上一轮采样后新创建。
+            confirmed = true;
+          }
+          if (confirmed) {
+            newConfirmedCount += 1;
+            newConfirmedCpuMs += cumulative;
+          } else {
+            newUnverifiedCount += 1;
+          }
         }
       }
       session.cpuTotalMs += cpuDeltaTotal;
+      if (newConfirmedCount > 0) {
+        if (fullWindowMs > 0) {
+          anyTimedPrev = true;
+          contributionsPct += (newConfirmedCpuMs / fullWindowMs / logicalCpus) * 100;
+        } else if (newConfirmedCpuMs > 0) {
+          zeroInterval = true;
+        }
+      }
       if (anyTimedPrev) cpuPct = round(clamp(contributionsPct, 0, 100), 3);
       else zeroInterval = true;
     }
@@ -1661,9 +1765,8 @@ export class W13MonitorCenter {
       diskAvailable = false; diskReadBytes = null; diskWriteBytes = null;
       // 磁盘字段缺失的样本不推进/清空磁盘基线，避免重现时重复累计或丢失已观测累计。
     }
-    const rawErrors = Array.isArray(result.errors) ? result.errors : [];
-    const samplerErrors = rawErrors.length > 0 || result.errorsTruncated === true;
     const partialReasons = [];
+    if (newUnverifiedCount > 0) partialReasons.push('new-descendant-unverified');
     if (rejectedRootMissing > 0 || rootsIncluded < rootPids.length) partialReasons.push('partial-root-missing');
     if (samplerErrors) partialReasons.push('partial-sampler-errors');
     if (!diskAvailable) partialReasons.push('disk-io-unavailable');
@@ -1671,6 +1774,11 @@ export class W13MonitorCenter {
     else if (cpuPct === null) partialReasons.push('zero-interval');
     const quality = partialReasons.length ? 'partial' : 'ok';
     const missingReason = partialReasons.length ? partialReasons[0] : null;
+    // 仅有效资源样本推进“上一有效采样点”状态；缺测样本不推进也不清空该状态（窗口可跨越缺测）。
+    session.lastValidSampleMonoMs = monoNow;
+    session.lastValidTreeComplete = treeComplete;
+    session.lastValidRootPids = new Set(rootPids);
+    session.lastValidSampleClock = currentSampleClock ? Object.assign({}, currentSampleClock) : null;
     const sample = {
       seq: sampleSeq,
       at: isoAt(wallNow),

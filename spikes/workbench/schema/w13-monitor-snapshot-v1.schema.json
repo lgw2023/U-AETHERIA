@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "U-AETHERIA W13 Realtime Monitor Snapshot v1",
-  "description": "W13 实时性能监控单任务脱敏快照（仅 W12 白名单任务自有子进程树；严格嵌套字段白名单与值域；不含 PID/命令行/路径/凭据；与 W12 任务后 rusage 分开；首个有效样本为累计基线 cpuPct=null/quality=partial，后续为各进程单调间隔增量速率；缺测/不可用字段保持 null 不补零；采样错误/截断/缺根/磁盘不可用标 partial；snapshotFingerprint 为完整性校验非加密签名）",
+  "description": "W13 实时性能监控单任务脱敏快照（仅 W12 白名单任务自有子进程树；严格嵌套字段白名单与值域；不含 PID/命令行/路径/凭据；与 W12 任务后 rusage 分开；首个有效样本为累计基线 cpuPct=null/quality=partial，后续已见进程按各自实际间隔取增量，可确认在上一有效采样点后新创建的后代按完整有效采样窗口计入首次累计 CPU，无法确认的新生后代标 partial/new-descendant-unverified 说明可能低估（不把监督进程当整树 CPU）；缺测/不可用字段保持 null 不补零；采样错误/截断/缺根/磁盘不可用标 partial；snapshotFingerprint 为完整性校验非加密签名）",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -250,7 +250,7 @@
               "type": "boolean"
             }
           },
-          "description": "平台采样源与口径；macOS 使用真实 ppid/startToken/timebase 查询与库调用（不猜换算），Linux 使用真实 stat ppid/starttime/VmRSS 与真实 CLK_TCK（不可得则显式缺测）；不读取命令行/环境/路径"
+          "description": "平台采样源与口径；macOS 使用真实 ppid/startToken/timebase 查询与库调用（不猜换算），并可用同域已验证 mach_absolute_time 与 ri_proc_start_abstime 确认新生后代时间窗；Linux 使用真实 stat ppid/starttime/VmRSS 与真实 CLK_TCK（不可得则显式缺测）；不读取命令行/环境/路径"
         },
         "limits": {
           "type": "object",
@@ -354,7 +354,7 @@
                   "string",
                   "null"
                 ],
-                "description": "缺测或 partial 的结构化原因码（如 cpu-baseline、partial-sampler-errors、disk-io-unavailable、root-process-unavailable、invalid-owned-result 等）；ok 时为 null"
+                "description": "缺测或 partial 的结构化原因码（如 cpu-baseline、new-descendant-unverified、partial-sampler-errors、partial-root-missing、disk-io-unavailable、root-process-unavailable、invalid-owned-result 等）；ok 时为 null"
               },
               "processCount": {
                 "type": [
@@ -384,7 +384,7 @@
                 ],
                 "minimum": 0,
                 "maximum": 100,
-                "description": "进程树逻辑核容量占比（0..100）；首个有效基线样本为 null，partial 允许 null，ok 必须为数值"
+                "description": "进程树逻辑核容量占比（0..100）；首个有效基线样本为 null，partial 允许 null，ok 必须为数值；新生后代无法确认是否创建于上一有效采样点后时该样本标 new-descendant-unverified，值可能低估"
               },
               "cpuTimeMs": {
                 "type": [
@@ -419,7 +419,7 @@
               }
             }
           },
-          "description": "真实时间序列样本；首个有效样本 quality=partial、missingReason=cpu-baseline、cpuPct=null；后续 cpuPct 按已见进程 CPU 增量/自身单调间隔/逻辑核容量求和；非 missing 样本必须有真实数值（partial 允许 cpuPct null），missing 样本全部指标/磁盘字段必须为 null/false；磁盘不可用样本磁盘字节必须 null"
+          "description": "真实时间序列样本；首个有效样本 quality=partial、missingReason=cpu-baseline、cpuPct=null；后续已见进程 cpuPct 按 CPU 增量/自身单调间隔/逻辑核容量求和，可确认在上一有效采样点后新创建的后代按完整有效采样窗口计入首次累计 CPU；无法确认的新生后代标 partial/new-descendant-unverified 且不计入本次树占比（可能低估，不以监督/父进程 CPU 代替）；非 missing 样本必须有真实数值（partial 允许 cpuPct null），missing 样本全部指标/磁盘字段必须为 null/false；磁盘不可用样本磁盘字节必须 null"
         },
         "sampleCountObserved": {
           "type": "integer",
