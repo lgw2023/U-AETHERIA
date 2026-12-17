@@ -40,6 +40,10 @@ export function networkRejection(error) {
 // Apply the privacy boundary before both consumers. The SDK and the SHA-256
 // witness see identical bytes. Preserve block ordering, finish reason and
 // usage. Never repair a malformed or unterminated frame into a valid event.
+// Bound the untrusted input independently. sendText still limits the
+// redacted stream to the 1 MiB accepted by witness recovery.
+const RAW_EVENT_LIMIT = 8 * 1024 * 1024
+
 export function publicEvents() {
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const encoder = new TextEncoder()
@@ -72,7 +76,7 @@ export function publicEvents() {
   return new TransformStream({
     transform(chunk, controller) {
       rawBytes += chunk.byteLength
-      if (rawBytes > 1024 * 1024) throw Error('response_size_limit')
+      if (rawBytes > RAW_EVENT_LIMIT) throw Error('response_size_limit')
       for (const ch of decoder.decode(chunk, { stream: true })) {
         // The pinned eventsource parser defers a CR until it sees the
         // next character. Never manufacture an EOF boundary for a stop.

@@ -403,7 +403,7 @@ class CognitiveContextOrchestrator:
         reply_stripped = 0
         for row in candidates:
             operation = row["operation"]
-            if row["state"] != "completed":
+            if row["state"] not in ("completed", "failed"):
                 skipped["non_completed"] += 1
                 continue
             if self.store.live_route(operation) != route_snapshot:
@@ -414,13 +414,16 @@ class CognitiveContextOrchestrator:
                 continue
             if len(units) >= max_turns:
                 continue
-            snapshot = self.store.context_for_turn(operation)
-            include_reply = not snapshot or history.snapshot_live(self.store, *snapshot, recipient=recipient)
-            if not include_reply:
+            # A failed turn contributes only its admitted input, never the
+            # aborted reply's memory links, tools or scheduling metadata.
+            failed = row["state"] == "failed"
+            snapshot = None if failed else self.store.context_for_turn(operation)
+            include_reply = not failed and (not snapshot or history.snapshot_live(self.store, *snapshot, recipient=recipient))
+            if not failed and not include_reply:
                 reply_stripped += 1
             projected = history.project(self.store, row, include_reply=include_reply)
             entries = [e for e in projected["entries"] if e["role"] in ("user", "assistant")]
-            sources = history.experience_refs(self.store, row, include_reply=include_reply)
+            sources = history.experience_refs(self.store, row, include_reply=include_reply, user_only=failed)
             manifest = snapshot[1].get("cognitive_manifest", {}) if snapshot else {}
             prior = manifest.get("included_refs", {}).get("memory", ())
             # A disambiguation exchange must not bring back the competing

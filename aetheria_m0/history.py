@@ -37,11 +37,11 @@ def project(store, row, *, include_reply=True):
     return {"seq": row["seq"], "state": row["state"], "entries": entries}
 
 
-def experience_refs(store, row, *, include_reply=True):
-    kinds = {"tool_result"}
+def experience_refs(store, row, *, include_reply=True, user_only=False):
+    kinds = set() if user_only else {"tool_result"}
     if row["state"] != "unknown":
         kinds.add("user")
-    if row["state"] == "completed" and include_reply:
+    if row["state"] == "completed" and include_reply and not user_only:
         kinds.add("assistant")
     return [source["source_event_id"] for source in store.db.execute("""
         SELECT e.source_event_id,h.kind FROM experience_sources e
@@ -127,13 +127,18 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
         overhead += len(encode({"social": social}))
     result = []
     for candidate in candidates:
-        if live and (candidate["state"] != "completed" or store.live_route(candidate["operation"]) != live.snapshot()):
+        failed = live is not None and candidate["state"] == "failed"
+        if live and (candidate["state"] not in ("completed", "failed")
+                     or store.live_route(candidate["operation"]) != live.snapshot()):
+            continue
+        if failed and (private(candidate["content"]) or
+                       (scoped and store.memory_projection.superseded_turn(scope, candidate["operation"]))):
             continue
         snapshot = store.context_for_turn(candidate["operation"]) if scoped else None
-        include_reply = not snapshot or snapshot_live(store, *snapshot, recipient=recipient)
+        include_reply = not failed and (not snapshot or snapshot_live(store, *snapshot, recipient=recipient))
         group = project(store, candidate, include_reply=include_reply)
         if scoped:
-            group["experience_refs"] = experience_refs(store, candidate, include_reply=include_reply)
+            group["experience_refs"] = experience_refs(store, candidate, include_reply=include_reply, user_only=failed)
         if len(encode([group, *result])) + overhead > TOKEN_BUDGET:
             break
         result.insert(0, group)
@@ -196,7 +201,7 @@ def scoped_history(store, scope):
         SELECT h.seq,h.operation,h.content,q.id AS turn_id,coalesce(t.state,'cancelled') AS state
         FROM conversation_turns q JOIN conversation_history h ON h.operation=q.operation
         LEFT JOIN turns t ON t.operation=q.operation
-        WHERE {eligible} AND h.kind='user'
+        WHERE {eligible} AND h.kind='user' AND (t.state IS NOT 'failed' OR q.withdrawn_at IS NULL)
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
     return total, high, [row for row in candidates if not private(row["content"])]

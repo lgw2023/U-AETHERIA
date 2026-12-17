@@ -269,7 +269,7 @@ class StructuredQuery:
         if self.topic and self.topic != topic:
             return 0
         if self.lookup is not None:
-            if not self.topic or self.lookup not in ("topic", "object"):
+            if self.lookup not in ("topic", "object") or (self.lookup == "topic" and not self.topic):
                 return 0
             if (self.lookup == "object") != bool(self.phrases) or not all(p in content for p in self.phrases):
                 return 0

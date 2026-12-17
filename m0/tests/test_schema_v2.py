@@ -35,6 +35,44 @@ class V2Tests(unittest.TestCase):
                 self.assertEqual(bool(query.score(topic, case["content"])), case["match"])
                 self.assertFalse(query.score("preference.other", case["content"]))
 
+    def test_object_without_topic_still_requires_every_literal(self):
+        text = "红茶和桂花的记录"
+        query = StructuredQuery(classify(text, lookup="object", objects=["红茶", "桂花"]))
+        for slot in (SLOTS[0], SLOTS[-1]):
+            self.assertTrue(query.score(slot, "桂花红茶"))
+            self.assertFalse(query.score(slot, "红茶"))
+        self.assertFalse(query.score("interaction.progress.scene.test", "桂花红茶"))
+        for lookup, topic, objects in (("object", None, []), ("topic", None, []),
+                                       ("object", "unknown", ["红茶"]), ("object", None, ["白茶"])):
+            self.assertFalse(StructuredQuery(classify(text, lookup=lookup, topic=topic, objects=objects)))
+
+    def test_failed_history_is_user_only_and_grant_scoped(self):
+        from aetheria_m0 import history
+        from aetheria_m0.live import LiveRoute
+        from aetheria_m0.store import Store
+        from m0.tests.test_identity_conversation import new_conversation
+
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        _, scope = new_conversation(store)
+        route = LiveRoute(dict(max_calls=10), "same", "1", "enabled")
+        other = LiveRoute(dict(max_calls=10), "other", "2", "enabled")
+        for index, (text, state, grant) in enumerate([
+                ("旧授权", "failed", other), ("取消", "cancelled", route), ("未知", "unknown", route),
+                ("这条只留在本机。", "failed", route), ("我把树砍了。", "failed", route)]):
+            op = str(index)
+            store.submit(op, text, scope=scope, live=grant)
+            session = "session-" + op
+            store.record_context(session, history.build(store, scope)[1], scope)
+            store.claim(session)
+            store.settle(op, state, [{"messageId": op, "text": "未交付"}])
+        expected = [{"entries": [{"role": "user", "text": "我把树砍了。"}]}]
+        self.assertEqual(history.build(store, scope, live=route)[0]["turns"], expected)
+        self.assertFalse(history.build(store, scope, live=route, restricted=True)[0]["turns"])
+        block = store.cognitive.live_conversation_block(scope, None, route.snapshot(), 16)[0]
+        self.assertEqual([unit.value for unit in block.units], expected)
+        self.assertFalse(block.units[0].reference["assistant_included"])
+
     def test_restricted_lookup_keeps_protocol_only(self):
         decision = classify("请回忆一下", lookup="topic", topic=SLOTS[0])
         query = StructuredQuery(decision, restricted=True)
@@ -124,7 +162,7 @@ class V2Tests(unittest.TestCase):
         for stop, label in (("max_tokens", "output_exhausted"), ("end_turn", "empty_reply"),
                             ("refusal", "unknown_service_error")):
             data = frame("message_delta", delta={"stop_reason": stop})
-            self.assertEqual(schema_v2.stream_failure(data), "unknown_service_error")
+            self.assertEqual(schema_v2.stream_failure(data), "disconnected")
             self.assertEqual(schema_v2.stream_failure(data + frame("message_stop")), label)
 
 

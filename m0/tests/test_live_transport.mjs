@@ -933,3 +933,14 @@ test('private thinking never reaches v2 witness even across fragmented UTF-8 and
   assert.equal(await filter(stop + '\r\r: close\n'), stop + '\n\n')
   assert.equal(await filter(': heartbeat\r\r' + stop + '\r\n\r\n'), stop + '\n\n')
 })
+
+test('V2 reads large private streams with a separate bounded input budget', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  const frame = 'data: ' + JSON.stringify({ type: 'content_block_delta',
+    delta: { type: 'thinking_delta', thinking: 'private'.repeat(1024) } }) + '\n\n'
+  const stop = 'data: {"type":"message_stop"}\n\n'
+  const filtered = await new Response(new Response(frame.repeat(160) + stop).body.pipeThrough(publicEvents())).text()
+  assert.ok(filtered.endsWith(stop) && !filtered.includes('private'))
+  await assert.rejects(new Response(new Response(frame.repeat(1200)).body.pipeThrough(publicEvents())).text(),
+    /response_size_limit/)
+})

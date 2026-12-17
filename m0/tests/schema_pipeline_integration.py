@@ -96,6 +96,8 @@ async def hot(dsh):
         op = await submit(s, "想再听听吗")
         await completed(s, op)
         archive = s.endpoint.archives[calls[-1]]
+        assert archive["turns"][-1]["entries"] == [dict(role="user", text="不必暂停。")]
+        assert archive["grounding"]["delivery"] is None
         assert "草稿" not in wire(archive) and "claims" not in wire(archive)
         assert len(s.endpoint.requests) == 3 and len(calls) == 5
         assert all((schema_v2.REPLY if schema_v2.ENABLED else "grounded_reply_v1") in r["system"] for r in s.endpoint.requests)
