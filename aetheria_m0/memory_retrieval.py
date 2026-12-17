@@ -370,11 +370,14 @@ class MemoryProjection:
     def superseded_turn(self, scope, operation):
         # The original user statement remains authoritative history. The preview
         # excludes cited turns whose fact was explicitly corrected later.
+        # Start at the exact turn. Without statistics SQLite may walk every
+        # link for the character once per history reference.
         return self.retrieval.db.execute("""
-            SELECT 1 FROM experience_sources x
-            JOIN memory_evidence e USING(owner_id,character_id,source_event_id)
-            JOIN memory_source_links l ON (l.owner_id,l.character_id,l.evidence_id)=(e.owner_id,e.character_id,e.id)
-            JOIN memory_versions v ON (v.owner_id,v.character_id,v.memory_id,v.version)=
+            SELECT 1 FROM experience_sources x INDEXED BY experience_sources_operation
+            CROSS JOIN memory_evidence e USING(owner_id,character_id,source_event_id)
+            CROSS JOIN memory_source_links l INDEXED BY memory_links_evidence
+              ON (l.owner_id,l.character_id,l.evidence_id)=(e.owner_id,e.character_id,e.id)
+            CROSS JOIN memory_versions v ON (v.owner_id,v.character_id,v.memory_id,v.version)=
                                       (l.owner_id,l.character_id,l.memory_id,l.version+1)
             WHERE (x.owner_id,x.character_id,x.conversation_id,x.operation)=(?,?,?,?)
               AND v.change_reason='user_correction' LIMIT 1

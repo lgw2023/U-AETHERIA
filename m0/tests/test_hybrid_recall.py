@@ -135,6 +135,7 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(items[0].content, "蓝伞")
             event.wait(2)
 
+        engine.worker.encoder = object()
         engine.worker.encode = wait
         start = time.monotonic()
         try:
@@ -209,6 +210,8 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
 
         engine.worker.encode = capture
         self.assertIsNone(await engine.prepare(self.store, self.request, Decision()))
+        with self.assertRaises(FileNotFoundError):
+            await engine.building
         self.assertEqual(sent, ["许可项"])
 
     def test_corroboration_uses_whole_reviewed_field_only(self):
@@ -234,3 +237,75 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inputs, [("paraphrase", True), ("subject", False), ("other", False)])
         missing = replace(index, pages=((0, (replace(x, anchor=None), y), matrix),))
         self.assertFalse(hr.rank(missing, "paraphrase", (), encoder).selected)
+
+    def test_unanchored_requires_order_and_a_clear_dense_winner(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        from types import SimpleNamespace
+
+        query = "which book won"
+        old = hr.Entry(Candidate("a", 1, "which book won the prize"), b"", (), None)
+        rival = hr.Entry(Candidate("b", 1, "an unrelated record"), b"", (), None)
+        vec = np.eye(1, 512, dtype=np.float32)[0]
+        encoder = SimpleNamespace(embed=lambda *args, **kw: vec)
+
+        def rank(body, score, other):
+            matrix = np.stack([vec * score, vec * other])
+            first = replace(old, item=replace(old.item, content=body))
+            index = hr.Index(self.access, 0, hr.END, ((0, (first, rival), matrix),), 2, frozenset(), False)
+            return hr.rank(index, query, (), encoder).selected
+
+        self.assertEqual(rank(old.item.content, 0.84, 0.5), (old,))
+        self.assertFalse(rank(old.item.content, 0.84, 0.83))
+        self.assertFalse(rank(old.item.content, 0.60, 0.1))
+        self.assertFalse(rank("won book which the prize", 0.96, 0.1))
+        self.assertFalse(rank("which book wins", 0.98, 0.1))
+
+    def test_page_matches_exact_graph_and_batches_reads(self):
+        ids = [self.make(i, str(i)) for i in range(1, hr.PAGE + 1)]
+        child = self.make(100, "child", (ids[-1],))
+        access = hr.authority(self.store, self.request)
+        now = now_ms()
+        page = self.db.execute(hr.PAGE_KEYS, (*access.scope[:2], "", hr.PAGE)).fetchall()
+        queries = []
+        self.db.set_trace_callback(queries.append)
+        try:
+            accepted = list(hr.admit_page(self.db, access, page, now, []))
+        finally:
+            self.db.set_trace_callback(None)
+        self.assertEqual(len(queries), 2)
+        self.assertEqual(accepted, [hr.admit(self.db, access, (mid, 1), now, []) for mid in ids])
+        last = self.db.execute(hr.PAGE_KEYS, (*access.scope[:2], ids[-1], hr.PAGE)).fetchall()
+        self.assertEqual(list(hr.admit_page(self.db, access, last, now, [])),
+                         [hr.admit(self.db, access, (child, 1), now, [])])
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (ids[-1],))
+        self.assertFalse(hr.Recall.unchanged(self.store, access))
+        with patch.object(hr, "bodies", wraps=hr.bodies) as fetch:
+            self.assertEqual(list(hr.admit_page(self.db, access, last, now, [])), [])
+            self.assertEqual(fetch.call_args.args[-1], {})
+
+    async def test_epoch_rejects_a_pending_build_even_after_grant_restored(self):
+        self.make(1, "authorized")
+        engine = hr.Recall("missing")
+        self.addCleanup(engine.close)
+        started, release = threading.Event(), threading.Event()
+
+        def hold(*_):
+            started.set()
+            release.wait(2)
+
+        engine.worker.encode = hold
+        self.assertIsNone(await engine.prepare(self.store, self.request, Decision()))
+        try:
+            self.assertTrue(await asyncio.to_thread(started.wait, 1))
+            with self.db:
+                self.db.execute("UPDATE assisted_recall SET enabled=0")
+                self.db.execute("UPDATE assisted_recall SET enabled=1")
+        finally:
+            release.set()
+        with self.assertRaisesRegex(hr.Rejected, "stale_generation"):
+            await engine.building
+        self.assertIsNone(engine.index)

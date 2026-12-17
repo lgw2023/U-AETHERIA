@@ -147,12 +147,6 @@ def generate(path, count):
     with store.db:
         for j, spec in enumerate(indexes):
             store.db.execute(f"CREATE INDEX fixture{j} ON {spec}")
-        # During INSERT only, tell the generator that the suppression set is empty.
-        # Without stats SQLite walks every previous turn once per synthetic review.
-        store.db.execute("ANALYZE memory_suppressed_sources")
-        store.db.execute("""INSERT INTO sqlite_stat1 VALUES
-                         ('memory_suppressed_sources','sqlite_autoindex_memory_suppressed_sources_1','1 1 1 1')""")
-        store.db.execute("ANALYZE sqlite_schema")
         store.db.execute("PRAGMA cache_size=-131072")
         for i in range(1, count + 1):
             if i == 1:
@@ -161,8 +155,6 @@ def generate(path, count):
                 seed(store, scope, i, f"我整理了第{i}卷图册。", reviewed_object=f"第{i}卷图册")
             if i % 5000 == 0:
                 print(i, flush=True)
-        store.db.execute("DELETE FROM sqlite_stat1")
-        store.db.execute("ANALYZE sqlite_schema")
         for j in range(len(indexes)):
             store.db.execute(f"DROP INDEX fixture{j}")
     assert not store.db.execute("PRAGMA foreign_key_check").fetchone()
@@ -284,6 +276,7 @@ async def capacity(path, root, precision, samples=30):
     start = perf_counter()
     previous = engine.index
     revoked = await engine.prepare(store, request, Decision())
+    foreground_ms = (perf_counter() - start) * 1000
     assert not revoked and engine.index is not previous
     print(
         json.dumps(
@@ -291,7 +284,7 @@ async def capacity(path, root, precision, samples=30):
                 tier=count,
                 revoked=count - count // 2,
                 stale_reused=False,
-                foreground_ms=(perf_counter() - start) * 1000,
+                foreground_ms=foreground_ms,
             )
         ),
         flush=True,
@@ -305,6 +298,7 @@ async def capacity(path, root, precision, samples=30):
         and size <= 256 * 2**20
         and rss <= 350
         and cold_ms <= 150
+        and foreground_ms <= 150
         and max(timings) <= 150
     )
 
@@ -513,6 +507,88 @@ async def replay(cases, dsh, root):
                     assert len(endpoint.requests) == len(cases[offset : offset + 16])
 
 
+async def continuous(dsh, root, count):
+    """One real cold request and six back-to-back hot Core turns on a fresh ledger."""
+    from contextlib import closing, redirect_stdout
+    import os
+    import tempfile
+    from unittest.mock import patch
+    from aetheria_m0.hybrid_recall import Prepared, Recall, epoch
+    from m0.tests.hybrid_recall_integration import boot, provider, route, completed, submit, response, QUERY
+
+    queries = (
+        "沙漠里那场流星雨是我哪天拍的？",
+        "我去沙漠拍流星雨的时间还记得吗？",
+        "我在沙漠见到流星雨是上周的事吗？",
+        "我上周在哪里拍到了流星雨？",
+        "那次沙漠里的流星雨，我是何时拍到的？",
+        "我说过在什么地方拍流星雨？",
+    )
+    with tempfile.TemporaryDirectory() as tmp, provider() as endpoint:
+        path = Path(tmp).resolve()
+        cfg = route(path, endpoint)
+        endpoint.responder = response
+        with redirect_stdout(sys.stderr):
+            generate(path / "core.sqlite", count)
+        with closing(Store(path / "core.sqlite")) as store:
+            char = store.db.execute("SELECT character_id FROM memory_items LIMIT 1").fetchone()[0]
+        with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}):
+            async with boot(path, endpoint, dsh, char) as s:
+                host = s.core
+                with s.db:
+                    s.db.execute(
+                        "UPDATE assisted_recall SET recipient=?,binding_hash=?",
+                        (digest(asdict(host.effective_recipient)), host.assisted.binding(s.scope, recall=True)[0]),
+                    )
+                host.hybrid_recall = engine = Recall(root)
+                prepare, times = engine.prepare, []
+
+                async def record(*args):
+                    start = perf_counter()
+                    result = await prepare(*args)
+                    times.append((perf_counter() - start) * 1000)
+                    return result
+
+                engine.prepare = record
+                project, projections = Prepared.project, []
+
+                def measure(prepared, *args):
+                    result = project(prepared, *args)
+                    projections.append((perf_counter() - started) * 1000)
+                    return result
+
+                initial = epoch(s.db)
+                await completed(s, await submit(s, QUERY))
+                await engine.building
+                index = engine.index
+                assert index and index.count == count and initial == epoch(s.db)
+                print(json.dumps(dict(tier=count, cold_ms=times[0], epoch=initial)), flush=True)
+                outcomes = []
+                for i, query in enumerate(queries, 1):
+                    with patch.object(Prepared, "project", measure):
+                        started = perf_counter()
+                        op = await submit(s, query)
+                        await completed(s, op)
+                    received = endpoint.archives[query].get("memory", [])
+                    refs = host.store.context_for_turn(op)[1]["cognitive_manifest"]["memory_versions"]
+                    assert not received or received == [dict(type="summary", content=NEEDLE)]
+                    hit = bool(received and [r["memory_id"] for r in refs] == [f"{1:032x}"])
+                    same = engine.index is index and epoch(s.db) == initial
+                    outcomes.append(hit and same)
+                    elapsed = projections[-1] if len(projections) == i else None
+                    print(json.dumps(dict(tier=count, turn=i, ms=times[-1], hit=hit, same_index=same,
+                                          epoch=epoch(s.db), submit_to_project_ms=elapsed)), flush=True)
+                assert len(endpoint.requests) == len(times) == len(queries) + 1
+                assert all(outcomes) and times[0] <= 150 and max(times[1:]) <= 100
+                assert len(projections) == len(queries) and max(projections) <= 100
+                assert sorted(times[1:])[2] <= 35 and sorted(projections)[2] <= 35
+                with s.db:
+                    s.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (f"{1:032x}",))
+                await host.command(dict(method="hello", version=1))
+                assert epoch(s.db) > initial and engine.index is None
+                engine.close()
+
+
 if __name__ == "__main__":
     import os
 
@@ -520,6 +596,9 @@ if __name__ == "__main__":
     if mode == "generate":
         for n in TIERS:
             generate(Path(args[0]) / str(n), n)
+    elif mode == "continuous":
+        for n in (511, 7300):
+            asyncio.run(continuous(Path(args[0]), os.environ["AETHERIA_MEMORY_ONNX_DIR"], n))
     elif mode == "capacity":
         sys.exit(not asyncio.run(capacity(Path(args[0]), os.environ["AETHERIA_MEMORY_ONNX_DIR"], args[1])))
     else:

@@ -1165,9 +1165,8 @@ class Core:
             try:
                 return await self.dispatch_command(request)
             finally:
-                if self.hybrid_recall and self.hybrid_recall.pending and (
-                        self.hybrid_recall.pending.changes != self.store.db.total_changes):
-                    self.hybrid_recall.invalidate()
+                if self.hybrid_recall:
+                    self.hybrid_recall.invalidate_if_changed(self.store)
 
     async def dispatch_command(self, request):
         method = request.get("method")

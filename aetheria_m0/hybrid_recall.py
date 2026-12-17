@@ -40,6 +40,13 @@ def bounded(db, until=None):
         db.set_progress_handler(None, 0)
 
 
+def epoch(db):
+    row = db.execute("SELECT epoch FROM memory_recall_epoch WHERE singleton=1").fetchone()
+    if not row or type(row[0]) is not int or row[0] < 0:
+        raise Rejected("invalid_recall_epoch")
+    return row[0]
+
+
 def authority(store, request):
     scope = request.scope
     if (
@@ -64,7 +71,7 @@ def authority(store, request):
         chat["version"],
         chat["context_generation"],
         store.db.execute("PRAGMA data_version").fetchone()[0],
-        store.db.total_changes,
+        epoch(store.db),
         id(store),
         digest(request.route),
     )
@@ -79,51 +86,98 @@ class Access:
     version: int
     generation: int
     external: int
-    changes: int
+    epoch: int
     ledger: int
     route: str
 
 
-# Keyed equivalents of the assisted grant and all-source checks for background
-# pages. The exact version on the wire must ALSO pass the canonical closure.
-GATE = """
-SELECT v.valid_from,v.valid_until,a.receipt,i.topic
-FROM memory_items i JOIN memory_versions v ON (v.owner_id,v.character_id,v.memory_id)=(i.owner_id,i.character_id,i.id)
-JOIN assisted_versions av USING(owner_id,character_id,memory_id,version)
-JOIN assisted_recall a USING(memory_id,version)
-WHERE (i.owner_id,i.character_id,i.id,v.version)=(?,?,?,?)
- AND i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='summary' AND i.topic GLOB 'm2.*'
- AND v.status='active' AND v.sensitivity='ordinary' AND v.permission_version=?
- AND (a.recipient,a.binding_hash,a.permission_version,a.enabled)=(?,?,?,1)
- AND NOT EXISTS (SELECT 1 FROM memory_tombstones t WHERE (t.owner_id,t.character_id,t.memory_id)=
-                (v.owner_id,v.character_id,v.memory_id))
- AND NOT EXISTS (SELECT 1 FROM memory_invalidations z WHERE (z.owner_id,z.character_id,z.memory_id,z.version)=
-                (v.owner_id,v.character_id,v.memory_id,v.version))
+PAGE_KEYS = """
+SELECT i.id,v.version,i.topic FROM memory_items i INDEXED BY recall_page
+JOIN memory_versions v INDEXED BY recall_active ON v.memory_id=i.id
+WHERE (i.owner_id,i.character_id)=(?,?) AND i.id>? AND i.topic GLOB 'm2.*'
+ AND (v.owner_id,v.character_id)=(i.owner_id,i.character_id) AND v.status='active'
+ORDER BY i.id LIMIT ?
 """
 
-SOURCE = """
-SELECT x.operation,a.source_hash,x.source_event_id,e.id
-FROM memory_source_links l JOIN memory_evidence e ON (e.owner_id,e.character_id,e.id)=(l.owner_id,l.character_id,l.evidence_id)
+# Read only keys, receipts and time bounds here. No summary, qualifier or
+# source text can be requested until every dependency passes this gate.
+GATE = """
+SELECT w.memory_id,w.version,ar.receipt,v.valid_from,v.valid_until,d.valid_at,d.invalid_at,
+ {bounds},x.operation,a.source_hash,x.source_event_id,e.id,b.parent_memory_id,b.parent_version
+FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
+JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(w.owner_id,w.character_id,w.memory_id)
+JOIN {table} d USING(owner_id,character_id,memory_id,version)
+JOIN assisted_versions av USING(owner_id,character_id,memory_id,version)
+JOIN assisted_recall ar USING(memory_id,version)
+JOIN memory_source_links l USING(owner_id,character_id,memory_id,version)
+JOIN memory_evidence e ON (e.owner_id,e.character_id,e.id)=(l.owner_id,l.character_id,l.evidence_id)
 JOIN experience_sources x USING(owner_id,character_id,source_event_id)
 JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q USING(operation)
 JOIN turns t USING(operation) JOIN assisted_results r ON r.evidence_id=e.id
 JOIN extraction_attempts a ON (a.attempt_id,a.source_event_id)=(r.attempt_id,e.source_event_id)
-WHERE (l.owner_id,l.character_id,l.memory_id,l.version)=(?,?,?,?)
+LEFT JOIN memory_dependencies b ON (b.owner_id,b.character_id,b.memory_id,b.version)=
+                                   (w.owner_id,w.character_id,w.memory_id,w.version)
+WHERE i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='summary' AND i.topic GLOB ?
+ AND v.status='active' AND v.sensitivity='ordinary' AND v.permission_version=?
+ AND (ar.recipient,ar.binding_hash,ar.permission_version,ar.enabled)=(?,?,?,1)
+ AND d.modality IN ('asserted','planned','corrected') AND d.source_evidence_id=e.id
+ AND NOT EXISTS (SELECT 1 FROM memory_tombstones t WHERE t.memory_id=w.memory_id)
+ AND NOT EXISTS (SELECT 1 FROM memory_invalidations z WHERE (z.memory_id,z.version)=(w.memory_id,w.version))
+ AND NOT EXISTS (SELECT 1 FROM memory_source_links z WHERE (z.memory_id,z.version)=(w.memory_id,w.version)
+                 AND z.evidence_id<>e.id)
  AND (e.permission_version,x.actor_id,a.permission_version)=(?,?,?)
  AND (a.owner_id,a.character_id,a.conversation_id)=(x.owner_id,x.character_id,c.id)
  AND c.state='active' AND q.withdrawn_at IS NULL AND t.state='completed'
  AND a.conversation_version=c.version AND a.context_generation=c.context_generation
  AND q.context_generation=c.context_generation
  AND r.rules_version='memory_extraction_v3' AND a.status='candidate' AND a.sent_at IS NOT NULL
- AND NOT EXISTS (SELECT 1 FROM experience_sources y INDEXED BY experience_sources_operation CROSS JOIN memory_evidence m USING(owner_id,character_id,source_event_id)
-   JOIN memory_suppressed_sources s ON (s.owner_id,s.character_id,s.evidence_id)=(m.owner_id,m.character_id,m.id)
-   WHERE y.operation=x.operation AND (y.owner_id,y.character_id)=(x.owner_id,x.character_id))
+ AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
+                 WHERE (s.owner_id,s.character_id,s.operation)=(x.owner_id,x.character_id,x.operation))
+"""
+
+BODY = """
+SELECT w.memory_id,w.version,h.content,o.input,v.content,d.qualifiers
+FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
+JOIN {table} d USING(owner_id,character_id,memory_id,version)
+JOIN memory_evidence e ON e.id=d.source_evidence_id
+JOIN experience_sources x USING(owner_id,character_id,source_event_id)
+JOIN conversation_history h ON h.seq=x.history_seq JOIN operations o ON o.id=x.operation
+WHERE h.kind='user'
 """
 
 
-def admit(db, access, key, now, boundaries):
-    """Pass structural gates for the entire graph before fetching source or summary text."""
-    pair, p = access.scope[:2], access.permission
+def batch(db, access, keys, sql, extra=()):
+    if not 0 < len(keys) <= PAGE:
+        raise Rejected("invalid_page")
+    values = ",".join(["(?,?,?,?)"] * len(keys))
+    args = [value for key in keys for value in (*access.scope[:2], *key)]
+    return db.execute(
+        f"WITH wanted(owner_id,character_id,memory_id,version) AS (VALUES {values}) " + sql,
+        (*args, *extra),
+    )
+
+
+def gate(db, access, keys, kind, now, boundaries):
+    p, table = access.permission, typed_memory.TABLE[kind]
+    bounds = "d.due_until,d.state" if kind == "open_loop" else "NULL,NULL"
+    args = (VISIBILITY, access.actor, f"m2.{kind}.*", p, *access.receipt, p, p, access.actor, p)
+    nodes = {}
+    for row in batch(db, access, keys, GATE.format(table=table, bounds=bounds), args):
+        key = row[0], row[1]
+        if row[8] not in (None, "open", "deferred"):
+            continue
+        start = max(row[3], row[5] or 0)
+        end = min(v for v in (row[4], row[6], row[7], END) if v is not None)
+        if start > now:
+            boundaries.append(start)
+        if start <= now < end:
+            node = nodes.setdefault(key, (row[2], end, table, tuple(row[9:13]), []))
+            if row[13] is not None:
+                node[-1].append((row[13], row[14]))
+    return nodes
+
+
+def graph(db, access, key, now, boundaries, cache):
     nodes, heights = {}, {}
 
     def walk(k, depth, path):
@@ -133,88 +187,87 @@ def admit(db, access, key, now, boundaries):
             if depth + heights[k] - 1 > 8:
                 raise Rejected("invalid_graph")
             return heights[k]
-        if k not in nodes:
-            if not valid_id(k[0]) or type(k[1]) is not int:
-                raise Rejected("invalid_version")
-            args = (*pair, *k)
-            row = db.execute(GATE, (*args, VISIBILITY, access.actor, p, *access.receipt, p)).fetchone()
-            if not row:
-                raise Rejected("unavailable")
-            table = typed_memory.TABLE[row["topic"].split(".")[1]]
-            bounds = "due_until,state" if table == "memory_open_loops" else "NULL,NULL"
-            detail = db.execute(
-                f"""SELECT valid_at,invalid_at,modality,source_evidence_id,{bounds}
-                FROM {table} WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)""",
-                args,
+        if not valid_id(k[0]) or type(k[1]) is not int:
+            raise Rejected("invalid_version")
+        if k not in cache:
+            item = db.execute(
+                "SELECT topic FROM memory_items WHERE (owner_id,character_id,id)=(?,?,?) AND topic GLOB 'm2.*'",
+                (*access.scope[:2], k[0]),
             ).fetchone()
-            if (
-                not detail
-                or detail[2] not in ("asserted", "planned", "corrected")
-                or detail[5] not in (None, "open", "deferred")
-            ):
-                raise Rejected("unavailable")
-            start = max(row[0], detail[0] or 0)
-            end = min(v for v in (row[1], detail[1], detail[4], END) if v is not None)
-            if start > now:
-                boundaries.append(start)
-            if not start <= now < end:
-                raise Rejected("expired")
-            sources = db.execute(SOURCE, (*args, p, access.actor, p)).fetchmany(2)
-            links = db.execute(
-                """SELECT evidence_id FROM memory_source_links
-                WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?) LIMIT 2""",
-                args,
-            ).fetchall()
-            if len(links) != 1 or len(sources) != 1 or sources[0][3] != detail[3]:
-                raise Rejected("source_unavailable")
-            parents = tuple(
-                map(
-                    tuple,
-                    db.execute(
-                        """SELECT parent_memory_id,parent_version FROM memory_dependencies
-                WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)""",
-                        args,
-                    ),
-                )
-            )
-            nodes[k] = (row[2], end, table, sources[0], parents)
+            if item:
+                cache.update(gate(db, access, [k], item[0].split(".")[1], now, boundaries))
+        if not cache.get(k):
+            raise Rejected("unavailable")
+        nodes[k] = cache[k]
         heights[k] = 1 + max((walk(parent, depth + 1, path | {k}) for parent in nodes[k][-1]), default=0)
         return heights[k]
 
     walk(key, 1, set())
-    for k, (_, _, table, src, _) in nodes.items():
-        source = db.execute(
-            """SELECT h.content,o.input FROM experience_sources x
-            JOIN conversation_history h ON h.seq=x.history_seq JOIN operations o ON o.id=x.operation
-            WHERE x.source_event_id=? AND h.kind='user'""",
-            (src[2],),
-        ).fetchone()
-        if not source or private(source[1]) or sha256(source[0].encode()).hexdigest() != src[1]:
-            raise Rejected("invalid_source")
-        row = db.execute(
-            f"""SELECT v.content,t.qualifiers FROM memory_versions v JOIN {table} t
-            USING(owner_id,character_id,memory_id,version) WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)""",
-            (*pair, *k),
-        ).fetchone()
-        stored = json.loads(row[1])
-        data = stored["payload"]
-        if stored.get("span") != dict(evidence_id=src[3], start=0, end=len(source[0]), sha256=src[1]):
-            raise Rejected("invalid_span")
-        if data["content"] != row[0] or data["quote"] != source[0]:
-            raise Rejected("invalid_content")
-        if k == key:
-            candidate = Candidate(*key, row[0])
-            labels = tuple({v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v})
-            anchor = data.get("object") or data.get("commitment") or data.get("relation")
-            # Never encode an annotation outside the approved outbound text.
-            if anchor and (anchor not in row[0] or anchor == row[0]):
-                anchor = None
+    return nodes
+
+
+def bodies(db, access, nodes):
+    groups, results = {}, {}
+    for k, node in nodes.items():
+        groups.setdefault(node[2], []).append(k)
+    for table, keys in groups.items():
+        for start in range(0, len(keys), PAGE):
+            for row in batch(db, access, keys[start:start + PAGE], BODY.format(table=table)):
+                key = row[0], row[1]
+                src = nodes[key][3]
+                if private(row[3]) or sha256(row[2].encode()).hexdigest() != src[1]:
+                    continue
+                stored = json.loads(row[5])
+                data = stored["payload"]
+                if stored.get("span") != dict(evidence_id=src[3], start=0, end=len(row[2]), sha256=src[1]):
+                    continue
+                if data["content"] == row[4] and data["quote"] == row[2]:
+                    results[key] = data
+    return results
+
+
+def verified(key, nodes, payloads, boundaries):
+    if not nodes.keys() <= payloads.keys():
+        raise Rejected("invalid_source")
+    data = payloads[key]
+    candidate = Candidate(*key, data["content"])
+    labels = tuple({v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v})
+    anchor = data.get("object") or data.get("commitment") or data.get("relation")
+    if anchor and (anchor not in candidate.content or anchor == candidate.content):
+        anchor = None
     expiry = min(n[1] for n in nodes.values())
     boundaries.append(expiry)
     proof = digest(
         [key, candidate.content, expiry, sorted((k, n[0]) for k, n in nodes.items()), MODEL, VOCAB_SHA256]
     )
     return candidate, proof, labels, anchor, nodes, expiry
+
+
+def admit(db, access, key, now, boundaries):
+    nodes = graph(db, access, key, now, boundaries, {})
+    return verified(key, nodes, bodies(db, access, nodes), boundaries)
+
+
+def admit_page(db, access, keys, now, boundaries):
+    groups, cache, graphs, approved = {}, {}, {}, {}
+    for mid, version, topic in keys:
+        groups.setdefault(topic.split(".")[1], []).append((mid, version))
+        cache[mid, version] = None
+    for kind, group in groups.items():
+        cache.update(gate(db, access, group, kind, now, boundaries))
+    for mid, version, _ in keys:
+        key = mid, version
+        try:
+            graphs[key] = graph(db, access, key, now, boundaries, cache)
+            approved.update(graphs[key])
+        except Rejected:
+            continue
+    payloads = bodies(db, access, approved)
+    for key, nodes in graphs.items():
+        try:
+            yield verified(key, nodes, payloads, boundaries)
+        except Rejected:
+            continue
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,6 +308,28 @@ def complete_scores(query, candidates, scorer):
     }:
         raise ValueError("incomplete_scores")
     return ranked
+
+
+def legacy_match(text, content):
+    """Whole-string alignment only. Do not extract, infer or persist an anchor.
+
+    An open lookup should leave room for information in the source. Near
+    restatements can hide reversed roles. Require substantial in-order
+    overlap as well as a clear dense winner; never re-rank by overlap.
+    """
+    query = [c for c in text if c.isalnum()]
+    source = [c for c in content if c.isalnum()]
+    if not query or 5 * len(query) > 4 * len(source):
+        return False
+    # Longest common subsequence length, linear space. No text spans returned.
+    lengths = [0] * (len(query) + 1)
+    for char in source:
+        prior = 0
+        for i, other in enumerate(query, 1):
+            old = lengths[i]
+            lengths[i] = prior + 1 if char == other else max(lengths[i - 1], old)
+            prior = old
+    return 10 * lengths[-1] >= 7 * len(query)
 
 
 def rank(index, text, objects, encoder):
@@ -304,9 +379,8 @@ def rank(index, text, objects, encoder):
     selected = ()
     if ordered:
         best = ordered[0]
-        # The raw sentence alone cannot distinguish role reversal or a different
-        # occasion. Open lookup requires a second, reviewed field. Score the
-        # whole field, never a locally guessed fragment of the question.
+        # A reviewed field can corroborate the sentence winner. Without one,
+        # require stricter whole-sentence agreement and a real runner-up.
         confidence = False
         if (
             not objects
@@ -327,7 +401,15 @@ def rank(index, text, objects, encoder):
                     and field_scores[0][1] >= 0.48
                     and all(field_scores[0][1] - other >= 0.035 for _, other in field_scores[1:])
                 )
-        exact = len(literal) == 1 and literal[0] == best
+        elif (
+            not objects and not best.anchor and not best.names and not structure
+            and len(dense) >= 2 and dense[0][0] == best
+            and dense[0][1] >= 0.75 and dense[0][1] - dense[1][1] >= 0.075
+        ):
+            confidence = legacy_match(text, best.item.content)
+        exact = len(literal) == 1 and literal[0] == best and (
+            objects or best.anchor or text == best.item.content
+        )
         ambiguous = (
             len(literal) > 1
             or len(structure) > 1
@@ -383,7 +465,7 @@ class Recall:
 
     async def build(self, store, access):
         db, now = store.db, store.cognitive.clock()
-        cursor = count = 0
+        cursor, count = "", 0
         pages, buffer, seen, conflicts = [], [], set(), set()
         until = END
         excluded = False
@@ -391,22 +473,14 @@ class Recall:
             if not self.fresh(store, access, now, until):
                 raise Rejected("stale_generation")
             with bounded(db):
-                keys = db.execute(
-                    """SELECT i.rowid,i.id,v.version FROM memory_items i NOT INDEXED CROSS JOIN memory_versions v
-                    ON (v.owner_id,v.character_id,v.memory_id)=(i.owner_id,i.character_id,i.id)
-                    WHERE i.rowid>? AND (i.owner_id,i.character_id)=(?,?) AND i.topic GLOB 'm2.*'
-                    AND v.status='active' ORDER BY i.rowid LIMIT ?""",
-                    (cursor, *access.scope[:2], PAGE),
-                ).fetchall()
-                for cursor, mid, revision in keys:
-                    boundaries = []
-                    try:
-                        item, proof, names, anchor, _, _ = admit(db, access, (mid, revision), now, boundaries)
-                    except Rejected:
-                        excluded = True
-                        continue
-                    finally:
-                        until = min([until, *boundaries])
+                keys = db.execute(PAGE_KEYS, (*access.scope[:2], cursor, PAGE)).fetchall()
+                if keys:
+                    cursor = keys[-1][0]
+                boundaries = []
+                accepted = list(admit_page(db, access, keys, now, boundaries))
+                excluded |= len(accepted) != len(keys)
+                until = min([until, *boundaries])
+                for item, proof, names, anchor, _, _ in accepted:
                     for label in set((*names, anchor)) - {None}:
                         if label in seen:
                             conflicts.add(label)
@@ -419,6 +493,8 @@ class Recall:
                 mat = await asyncio.get_running_loop().run_in_executor(
                     self.pool, self.worker.encode, tuple(e.item for e in batch), self.cancelled
                 )
+                if not self.fresh(store, access, now, until):
+                    raise Rejected("stale_generation")
                 pages.append((count, batch, mat))
                 count += len(batch)
                 if count > 120000:
@@ -429,13 +505,24 @@ class Recall:
         if self.fresh(store, access, now, until) and self.pending == access:
             self.index = Index(access, now, until, tuple(pages), count, frozenset(conflicts), excluded)
 
+    def invalidate_if_changed(self, store):
+        if self.pending and not self.unchanged(store, self.pending):
+            self.invalidate()
+
     @staticmethod
-    def fresh(store, access, since, until):
-        return (
-            since <= store.cognitive.clock() < until
-            and store.db.total_changes == access.changes
-            and store.db.execute("PRAGMA data_version").fetchone()[0] == access.external
-        )
+    def unchanged(store, access):
+        try:
+            return (
+                id(store) == access.ledger
+                and epoch(store.db) == access.epoch
+                and store.db.execute("PRAGMA data_version").fetchone()[0] == access.external
+            )
+        except (Rejected, sqlite3.Error):
+            return False
+
+    @classmethod
+    def fresh(cls, store, access, since, until):
+        return since <= store.cognitive.clock() < until and cls.unchanged(store, access)
 
     async def prepare(self, store, request, decision):
         deadline = time.monotonic() + DEADLINE
@@ -455,6 +542,10 @@ class Recall:
                 self.building = asyncio.create_task(self.build(store, access))
                 self.building.add_done_callback(lambda t: None if t.cancelled() else t.exception())
             if self.index is None:
+                # Cold native imports can briefly hold the GIL. Let them finish
+                # off the foreground path and keep the build for later turns.
+                if self.worker.encoder is None:
+                    return None
                 done, _ = await asyncio.wait((self.building,), timeout=max(0, deadline - time.monotonic()))
                 if not done or self.index is None:
                     return None

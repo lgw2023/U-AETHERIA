@@ -67,7 +67,7 @@ class MemoryOverviewTests(TestCase):
         return candidate_for(self.store, scope, event, text)
 
     def test_capability_validation_and_generation_replay(self):
-        self.assertEqual(VERSION, 26)
+        self.assertEqual(VERSION, 27)
         self.assertEqual(self.call("owner")["memory_overview"], 1)
         current = self.fields(self.scope)
         self.assertEqual(self.call(METHOD, **current), self.call(METHOD, **current))

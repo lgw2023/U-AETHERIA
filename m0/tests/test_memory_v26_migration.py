@@ -39,6 +39,8 @@ def version(db):
 
 class MigrationTests(unittest.TestCase):
     def setUp(self):
+        # Pin the historical suite to its exact target, including v27 refusal.
+        self.enterContext(patch("aetheria_m0.store.VERSION", 26))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "core.sqlite"
