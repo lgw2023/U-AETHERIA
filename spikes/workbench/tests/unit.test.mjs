@@ -451,7 +451,7 @@ test('静态审计：CSS 与数据文件不引入远端资源或外部链接', (
   assert.equal(/\burl\s*\(/i.test(css), false);
   assert.equal(/https?:\/\//i.test(css), false);
   for (const rel of [
-    'data/sample.js', 'data/sample.json', 'data/compare-runs.js',
+    'data/sample.js', 'data/sample.json', 'data/compare-runs.js', 'data/w07-synthetic-protocol.json',
     'samples/redacted-receipt-sample.json', 'samples/diagnosis-scenario.json',
     'samples/runs/run-1.json', 'samples/runs/run-2.json', 'samples/runs/run-3.json',
     'tests/fixtures/time-edges.json', 'tests/fixtures/compare-edge-a.json',

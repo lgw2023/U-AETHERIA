@@ -25,6 +25,7 @@
           <span class="source-pulse" aria-hidden="true"></span>
           <span id="sourceText">来源：合成样例</span>
         </div>
+        <button class="btn btn-outline" id="w07OpenTopBtn" type="button" aria-controls="w07Panel" aria-expanded="false">统一可观测性</button>
         <button class="btn btn-outline" id="debugOpenTopBtn" type="button" aria-controls="debugPanel" aria-expanded="false">可视化调试</button>
         <button class="btn btn-solid" id="importBtn" type="button">导入本地 JSON</button>
         <input id="fileInput" type="file" accept=".json,application/json" hidden>
@@ -215,6 +216,148 @@
           <div id="compareResultList" class="compare-result-list"></div>
         </section>
       </div>
+    </section>
+
+    <section class="panel w07-entry" id="w07Entry" aria-labelledby="w07EntryTitle">
+      <div class="w07-entry-head">
+        <div>
+          <p class="kicker">W07 / 跨工程统一可观测性</p>
+          <h2 id="w07EntryTitle">多线真实检查、统一回执与缺口总览</h2>
+        </div>
+        <span class="head-chip">离线 · 只读 · 脱敏</span>
+      </div>
+      <p class="w07-entry-copy">汇总 A/R/H/iOS 内置目标检查适配器结果（A/R/iOS 已有小型套件、H 为 W 侧只读一致性核验）并明确显示 V/T/D 未接入缺口与 W 观测层身份；V/T/D 外部实测仅支持脱敏协议且不计入内置采集，合成示例不与实测混入。支持显式本地回执归档、两轮对比与脱敏报告。不修改生产者、不执行回执内容、不联网、不保存。</p>
+      <div class="w07-entry-actions">
+        <button class="btn btn-solid" id="w07OpenBtn" type="button" aria-controls="w07Panel" aria-expanded="false">打开统一可观测性</button>
+        <span class="w07-entry-note" id="w07EntrySummary" role="status" aria-live="polite">尚未导入实测回执 · V/T/D 未接入 · W 独立</span>
+      </div>
+    </section>
+
+    <section class="panel w07-panel" id="w07Panel" aria-labelledby="w07Title" tabindex="-1" hidden>
+      <div class="panel-heading w07-heading">
+        <div>
+          <p class="kicker">07 / 跨工程统一可观测性</p>
+          <h2 id="w07Title">统一回执总览、覆盖缺口与跨轮次趋势</h2>
+        </div>
+        <div class="w07-head-actions">
+          <span class="head-chip">离线 · 只读 · 仅内存</span>
+          <button class="btn btn-quiet btn-small" id="w07BackBtn" type="button">返回工作台</button>
+        </div>
+      </div>
+      <p class="w07-scope-note" id="w07ScopeSummary">—</p>
+      <div class="w07-toolbar">
+        <button class="btn btn-solid btn-small" id="w07ImportBtn" type="button">导入 W07 回执（可多选）</button>
+        <input id="w07FileInput" type="file" accept=".json,application/json" multiple hidden>
+        <button class="btn btn-outline btn-small" id="w07SampleBtn" type="button">载入合成协议示例（非实测）</button>
+        <button class="btn btn-quiet btn-small" id="w07ClearBtn" type="button">清空档案</button>
+        <span class="w07-toolbar-note">仅读取显式选择的本地文件；不保存、不联网、不执行回执内容</span>
+      </div>
+      <div class="w07-alert" id="w07Alert" role="alert" hidden>
+        <p id="w07AlertText"></p>
+        <button class="text-btn" id="w07AlertDismiss" type="button">关闭</button>
+      </div>
+      <p class="w07-status" id="w07Status" role="status" aria-live="polite">—</p>
+
+      <section class="w07-coverage-section" aria-labelledby="w07CoverageTitle">
+        <div class="w07-section-head">
+          <h3 id="w07CoverageTitle">线别覆盖、异常与缺口</h3>
+          <span class="scope-chip" id="w07CoverageChip">尚未载入回执</span>
+        </div>
+        <div class="w07-summary-grid" id="w07SummaryGrid"></div>
+        <div class="w07-coverage-grid" id="w07CoverageGrid" aria-label="八条线别覆盖矩阵"></div>
+        <div class="w07-anomaly-wrap">
+          <h4>异常与缺口提示</h4>
+          <ul class="w07-anomaly-list" id="w07AnomalyList"></ul>
+        </div>
+      </section>
+
+      <section class="w07-filter-section" aria-labelledby="w07FilterTitle">
+        <div class="w07-section-head">
+          <h3 id="w07FilterTitle">筛选到任务与脱敏日志</h3>
+          <span class="scope-chip" id="w07FilterResultMeta">—</span>
+        </div>
+        <div class="w07-filters" role="search" aria-label="W07 回执筛选">
+          <div class="filter-group">
+            <label class="field-label" for="w07RunSelect">回执轮次</label>
+            <select id="w07RunSelect" class="select-input select-compact"></select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w07LineFilter">线别</label>
+            <select id="w07LineFilter" class="select-input select-compact">
+              <option value="all">全部线别</option>
+              <option value="A">A</option>
+              <option value="R">R</option>
+              <option value="H">H</option>
+              <option value="iOS">iOS</option>
+              <option value="V">V</option>
+              <option value="T">T</option>
+              <option value="D">D</option>
+              <option value="W">W</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w07StatusFilter">状态</label>
+            <select id="w07StatusFilter" class="select-input select-compact">
+              <option value="all">全部状态</option>
+              <option value="passed">通过</option>
+              <option value="failed">失败</option>
+              <option value="skipped">跳过</option>
+              <option value="no-tests">无测试</option>
+              <option value="incomplete">不完整</option>
+              <option value="not-run">未运行</option>
+            </select>
+          </div>
+          <div class="filter-group w07-search-group">
+            <label class="field-label" for="w07QueryInput">关键词</label>
+            <input class="text-input" id="w07QueryInput" type="search" placeholder="目标 ID、线别、测试 ID 或状态" maxlength="80" autocomplete="off" spellcheck="false">
+          </div>
+          <button class="btn btn-quiet btn-small" id="w07ResetFilters" type="button">重置筛选</button>
+        </div>
+        <div class="w07-empty" id="w07FilterEmpty" hidden>
+          <p>当前筛选没有匹配的线别或任务。</p>
+          <button class="btn btn-solid btn-small" id="w07FilterEmptyReset" type="button">重置筛选</button>
+        </div>
+        <div class="w07-observation-list" id="w07ObservationList" aria-label="筛选后的线别观测"></div>
+        <div class="w07-task-log-list" id="w07TaskLogList" aria-label="任务与脱敏日志"></div>
+      </section>
+
+      <div class="w07-actions">
+        <button class="btn btn-solid btn-small" id="w07OpenWorkbenchBtn" type="button" disabled>在 W01 工作台查看当前筛选</button>
+        <button class="btn btn-outline btn-small" id="w07OpenW02Btn" type="button" disabled>打开 W02 联合诊断</button>
+        <button class="btn btn-outline btn-small" id="w07OpenW03Btn" type="button" disabled>在 W03 打开此对比</button>
+        <button class="btn btn-outline btn-small" id="w07OpenW06Btn" type="button" disabled>打开 W06 脱敏报告</button>
+      </div>
+
+      <section class="w07-compare-section" aria-labelledby="w07CompareTitle">
+        <div class="w07-section-head">
+          <h3 id="w07CompareTitle">跨次运行档案与版本 / 耗时 / 测试趋势（复用 W03 对齐）</h3>
+          <span class="scope-chip" id="w07CompareChip">至少需要两轮回执</span>
+        </div>
+        <div class="w07-compare-controls">
+          <div class="filter-group">
+            <label class="field-label" for="w07BaselineSelect">基线轮次</label>
+            <select id="w07BaselineSelect" class="select-input select-compact" disabled></select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w07CandidateSelect">候选轮次</label>
+            <select id="w07CandidateSelect" class="select-input select-compact" disabled></select>
+          </div>
+          <p class="w07-compare-note" id="w07CompareCompatibility">—</p>
+        </div>
+        <div class="w07-compare-summary" id="w07CompareSummary"></div>
+        <div class="w07-line-trends" id="w07LineTrends"></div>
+        <details class="w07-test-trend-wrap" id="w07TestTrendWrap" hidden>
+          <summary>查看测试对齐与耗时趋势（仅展示，不可比行不判回归）</summary>
+          <div class="table-scroll" id="w07TestTrendTable"></div>
+        </details>
+        <div class="w07-conclusions" id="w07Conclusions" aria-label="W07 对比结论"></div>
+        <p class="w07-compare-caveat">仅在同线同目标、同来源归属、同目标版本指纹且非合成/外部协议条件下判定耗时/测试趋势；目标、目标版本或资源条件变化会标为不可比，不误报回归或全绿。A/R/H/iOS 仅代表各自小型目标套件，V/T/D 未接入内置生产者，W 为观测层，不代表全项目验收。</p>
+        <div class="w07-compare-actions">
+          <button class="btn btn-solid btn-small" id="w07DownloadMdBtn" type="button" disabled>下载 W07 对比报告（Markdown 脱敏）</button>
+          <button class="btn btn-outline btn-small" id="w07DownloadJsonBtn" type="button" disabled>下载 W07 对比报告（JSON 脱敏）</button>
+          <span class="w07-download-note" id="w07DownloadNote">报告仅含固定别名、固定枚举与结构化数值</span>
+        </div>
+      </section>
     </section>
 
     <section class="panel debug-entry" id="w06Entry" aria-labelledby="w06EntryTitle">

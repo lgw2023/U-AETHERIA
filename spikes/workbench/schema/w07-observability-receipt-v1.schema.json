@@ -1,0 +1,777 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:u-aetheria:workbench:schema:w07-observability-receipt:1.0",
+  "title": "U-AETHERIA W07 跨工程统一可观测性回执扩展格式 1.0",
+  "description": "基于工作台数据格式 v1.0 的 W07 独立扩展 Schema（meta.w07）。W07 回执仍为 schemaVersion=1.0，但基础 workbench-v1.schema.json 不包含 meta.w07 与 lines 的 V/T/D 扩展，必须使用本扩展 Schema 并配合 assets/workbench-core.js 的 parseW07ReceiptText/validateDataset 做语义闭合校验（来源与 kind 互斥/一致、测试计数、失败定位 12 条上限与 failure-records-truncated 说明、W03/W07 可比性、逐项状态与退出码一致等）。回执与报告仅允许固定枚举、脱敏 ID/别名与固定文案，不得包含原始路径、HTML、账号、密钥或自由文本日志。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "meta",
+    "tasks",
+    "logs",
+    "resources"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "meta": {
+      "$ref": "#/$defs/meta"
+    },
+    "tasks": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "$ref": "#/$defs/task"
+      }
+    },
+    "logs": {
+      "type": "array",
+      "maxItems": 240,
+      "items": {
+        "$ref": "#/$defs/log"
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "samples"
+      ],
+      "properties": {
+        "samples": {
+          "type": "array",
+          "maxItems": 96,
+          "items": {
+            "$ref": "#/$defs/sample"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "safeText": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^<>\\\\/\\u0000-\\u001f\\u007f]+$",
+      "description": "不含路径分隔符、HTML 标签、URL 或控制字符的脱敏文本；不得包含换行或敏感原始内容。"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 40,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]+$"
+    },
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "source",
+        "generatedAt",
+        "timezone",
+        "note",
+        "w07"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/safeText",
+          "maxLength": 80
+        },
+        "source": {
+          "enum": [
+            "redacted-local",
+            "synthetic"
+          ]
+        },
+        "generatedAt": {
+          "$ref": "#/$defs/iso",
+          "description": "回执实际结束时刻，不得早于任何 lines[].startedAt；CLI 在全部检查结束后取最大值生成。"
+        },
+        "timezone": {
+          "const": "UTC"
+        },
+        "note": {
+          "$ref": "#/$defs/safeText",
+          "maxLength": 240
+        },
+        "w07": {
+          "$ref": "#/$defs/w07"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "synthetic"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "w07": {
+                "properties": {
+                  "kind": {
+                    "const": "synthetic-protocol"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "redacted-local"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "w07": {
+                "properties": {
+                  "kind": {
+                    "const": "unified-real"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "w07": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "formatVersion",
+        "kind",
+        "roundId",
+        "adapter",
+        "adapterVersion",
+        "lines"
+      ],
+      "properties": {
+        "format": {
+          "const": "u-aetheria-w07-observability-receipt"
+        },
+        "formatVersion": {
+          "const": "1.0"
+        },
+        "kind": {
+          "enum": [
+            "unified-real",
+            "synthetic-protocol"
+          ]
+        },
+        "roundId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$"
+        },
+        "adapter": {
+          "const": "w07-cross-project"
+        },
+        "adapterVersion": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$"
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/w07Line"
+          },
+          "description": "每条线最多一项；目标 ID 必须跨线命名空间化且全局唯一；每项目标对应 tasks 中一个同 ID 任务。"
+        }
+      }
+    },
+    "w07Line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "line",
+        "sourceType",
+        "targetId",
+        "targetLabel",
+        "targetKind",
+        "status",
+        "cause",
+        "profile",
+        "startedAt",
+        "endedAt",
+        "durationMs",
+        "exitCode",
+        "version",
+        "tests",
+        "resource",
+        "gaps"
+      ],
+      "properties": {
+        "line": {
+          "enum": [
+            "A",
+            "R",
+            "H",
+            "iOS",
+            "V",
+            "T",
+            "D",
+            "W",
+            "E",
+            "M",
+            "P",
+            "B"
+          ],
+          "description": "E/M/P/B 兼容归入 A 并保留 sourceLine；V/T/D 仅支持显式外部脱敏协议或 unavailable；W 为观测层自身。"
+        },
+        "sourceLine": {
+          "enum": [
+            "A",
+            "R",
+            "H",
+            "iOS",
+            "V",
+            "T",
+            "D",
+            "W",
+            "E",
+            "M",
+            "P",
+            "B"
+          ]
+        },
+        "sourceType": {
+          "enum": [
+            "redacted-local",
+            "synthetic",
+            "unavailable"
+          ],
+          "description": "unified-real 只允许 redacted-local/unavailable；synthetic-protocol 只允许 synthetic/unavailable；不得混源。"
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^(A-|R-|H-|IOS-|V-|T-|D-|W-)[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "targetLabel": {
+          "$ref": "#/$defs/safeText",
+          "maxLength": 80
+        },
+        "targetKind": {
+          "enum": [
+            "existing-suite",
+            "w-side-asset-check",
+            "protocol-synthetic",
+            "unavailable"
+          ]
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "skipped",
+            "no-tests",
+            "incomplete",
+            "not-run"
+          ]
+        },
+        "cause": {
+          "enum": [
+            "none",
+            "target-missing",
+            "timeout",
+            "interrupted",
+            "exit-abnormal",
+            "output-incomplete",
+            "no-tests",
+            "not-integrated"
+          ]
+        },
+        "profile": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            }
+          ]
+        },
+        "startedAt": {
+          "$ref": "#/$defs/iso"
+        },
+        "endedAt": {
+          "$ref": "#/$defs/iso"
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000,
+          "description": "整行真实墙钟耗时；not-run 写 0 但展示必须显示未运行而非 0 ms。"
+        },
+        "exitCode": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          ]
+        },
+        "version": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "adapterVersion",
+            "targetVersion",
+            "targetHash"
+          ],
+          "properties": {
+            "adapterVersion": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$"
+            },
+            "targetVersion": {
+              "$ref": "#/$defs/safeText",
+              "maxLength": 40,
+              "description": "目标版本指纹或合成/未运行固定标识，不是模型版本。"
+            },
+            "targetHash": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/hash"
+                }
+              ]
+            }
+          }
+        },
+        "tests": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total",
+            "passed",
+            "failed",
+            "skipped"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "passed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            }
+          },
+          "description": "total=passed+failed+skipped，必须与 tasks 中同名任务的逐项测试状态一致；passed/failed/skipped/no-tests/incomplete/not-run 与 cause/exitCode 必须闭合。"
+        },
+        "resource": {
+          "$ref": "#/$defs/resource"
+        },
+        "gaps": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "text"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$"
+              },
+              "text": {
+                "$ref": "#/$defs/safeText",
+                "maxLength": 160
+              }
+            }
+          },
+          "description": "unavailable 必须至少一项缺口；失败数>12 必须包含 failure-records-truncated；报告导出仅按本地固定缺口枚举重建。"
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available",
+        "scope",
+        "method",
+        "rssUnit",
+        "cpuBasis",
+        "logicalCpus",
+        "summary",
+        "samples",
+        "reason"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "scope": {
+          "enum": [
+            "target-command-process-tree",
+            "synthetic",
+            null
+          ]
+        },
+        "method": {
+          "enum": [
+            "w07-target-rusage-summary",
+            "synthetic",
+            null
+          ]
+        },
+        "rssUnit": {
+          "enum": [
+            "MB",
+            null
+          ]
+        },
+        "cpuBasis": {
+          "enum": [
+            "logical-cpu-capacity-share",
+            null
+          ]
+        },
+        "logicalCpus": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            }
+          ]
+        },
+        "summary": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cpuAvgPct",
+                "memoryPeakMB",
+                "cpuTimeMs"
+              ],
+              "properties": {
+                "cpuAvgPct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memoryPeakMB": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 65536,
+                  "description": "十进制 MB（1 MB = 1,000,000 字节）；macOS time -l 的字节值换算。"
+                },
+                "cpuTimeMs": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 3600000
+                }
+              }
+            }
+          ]
+        },
+        "samples": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/resourceSample"
+          }
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/safeText"
+            }
+          ]
+        }
+      },
+      "description": "available=false 时 scope/method/rssUnit/cpuBasis/logicalCpus/summary 必须为 null、samples 必须为空并给出 reason，禁止以 0 或外壳进程代替目标资源。真实单次摘要为 rusage 快照，不作连续异常/回归判定。"
+    },
+    "resourceSample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "cpuPct",
+        "memoryMB"
+      ],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "cpuPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "memoryMB": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 65536
+        }
+      }
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "status",
+        "durationMs",
+        "summary"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "running",
+            "skipped"
+          ]
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000,
+          "description": "真实逐项耗时；内置 W07 采集器对无有效正耗时/未映射身份直接标 incomplete，不以 0 或序号伪造。"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "testId",
+        "logId",
+        "location",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "testId": {
+          "$ref": "#/$defs/id"
+        },
+        "logId": {
+          "$ref": "#/$defs/id"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "line",
+        "title",
+        "status",
+        "updatedAt",
+        "summary",
+        "tags",
+        "tests",
+        "failures"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id",
+          "description": "W07 中必须等于对应 meta.w07.lines[].targetId。"
+        },
+        "line": {
+          "enum": [
+            "A",
+            "R",
+            "H",
+            "iOS",
+            "V",
+            "T",
+            "D",
+            "W",
+            "E",
+            "M",
+            "P",
+            "B"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "passed",
+            "failed",
+            "blocked"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/iso"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24
+          }
+        },
+        "tests": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "$ref": "#/$defs/test"
+          }
+        },
+        "failures": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/failure"
+          },
+          "description": "每任务最多 12 条失败定位；failed 测试数>12 时必须保留 12 条並在 W07 line gaps 记录 failure-records-truncated，失败计数仍完整；非 W07 数据仍要求每个 failed 测试有 failure。"
+        }
+      }
+    },
+    "log": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "taskId",
+        "testId",
+        "at",
+        "level",
+        "message",
+        "location"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "taskId": {
+          "$ref": "#/$defs/id"
+        },
+        "testId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/id"
+            }
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "level": {
+          "enum": [
+            "error",
+            "warn",
+            "info",
+            "debug"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      }
+    },
+    "sample": {
+      "$ref": "#/$defs/resourceSample"
+    }
+  }
+}

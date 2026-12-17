@@ -1,0 +1,787 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "title": "W07 合成协议示例（非实测）",
+    "source": "synthetic",
+    "generatedAt": "2026-12-16T00:00:02.000Z",
+    "timezone": "UTC",
+    "note": "W07 跨工程统一可观测性回执：仅白名单目标与脱敏数值和事件；不代表全项目验收，不推断根因或责任归属。",
+    "w07": {
+      "format": "u-aetheria-w07-observability-receipt",
+      "formatVersion": "1.0",
+      "kind": "synthetic-protocol",
+      "roundId": "w07-synthetic-protocol-1",
+      "adapter": "w07-cross-project",
+      "adapterVersion": "1.0",
+      "lines": [
+        {
+          "line": "A",
+          "sourceLine": "A",
+          "sourceType": "synthetic",
+          "targetId": "A-SYNTHETIC-PROTOCOL",
+          "targetLabel": "A 线合成协议示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.000Z",
+          "endedAt": "2026-12-16T00:00:00.012Z",
+          "durationMs": 12,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        },
+        {
+          "line": "R",
+          "sourceLine": "R",
+          "sourceType": "synthetic",
+          "targetId": "R-SYNTHETIC-PROTOCOL",
+          "targetLabel": "R 线合成协议示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.020Z",
+          "endedAt": "2026-12-16T00:00:00.038Z",
+          "durationMs": 18,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 3,
+            "passed": 3,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        },
+        {
+          "line": "H",
+          "sourceLine": "H",
+          "sourceType": "synthetic",
+          "targetId": "H-SYNTHETIC-PROTOCOL",
+          "targetLabel": "H 线合成协议示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.050Z",
+          "endedAt": "2026-12-16T00:00:00.059Z",
+          "durationMs": 9,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        },
+        {
+          "line": "iOS",
+          "sourceLine": "iOS",
+          "sourceType": "synthetic",
+          "targetId": "IOS-SYNTHETIC-PROTOCOL",
+          "targetLabel": "iOS 线合成协议示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.070Z",
+          "endedAt": "2026-12-16T00:00:00.084Z",
+          "durationMs": 14,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        },
+        {
+          "line": "V",
+          "sourceLine": "V",
+          "sourceType": "synthetic",
+          "targetId": "V-PROTOCOL-DEMO",
+          "targetLabel": "V 线协议合成示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.090Z",
+          "endedAt": "2026-12-16T00:00:00.097Z",
+          "durationMs": 7,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        },
+        {
+          "line": "T",
+          "sourceLine": "T",
+          "sourceType": "synthetic",
+          "targetId": "T-PROTOCOL-DEMO",
+          "targetLabel": "T 线协议合成示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.100Z",
+          "endedAt": "2026-12-16T00:00:00.108Z",
+          "durationMs": 8,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        },
+        {
+          "line": "D",
+          "sourceLine": "D",
+          "sourceType": "synthetic",
+          "targetId": "D-PROTOCOL-DEMO",
+          "targetLabel": "D 线协议合成示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.110Z",
+          "endedAt": "2026-12-16T00:00:00.116Z",
+          "durationMs": 6,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        },
+        {
+          "line": "W",
+          "sourceLine": "W",
+          "sourceType": "synthetic",
+          "targetId": "W-PROTOCOL-DEMO",
+          "targetLabel": "W 工作台协议合成示例（非实测）",
+          "targetKind": "protocol-synthetic",
+          "status": "passed",
+          "cause": "none",
+          "profile": null,
+          "startedAt": "2026-12-16T00:00:00.120Z",
+          "endedAt": "2026-12-16T00:00:00.125Z",
+          "durationMs": 5,
+          "exitCode": 0,
+          "version": {
+            "adapterVersion": "1.0",
+            "targetVersion": "synthetic-protocol-v1",
+            "targetHash": null
+          },
+          "tests": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 18.5,
+              "memoryPeakMB": 64,
+              "cpuTimeMs": 37
+            },
+            "samples": [
+              {
+                "at": "2026-12-16T00:00:01.000Z",
+                "cpuPct": 18.5,
+                "memoryMB": 64
+              }
+            ],
+            "reason": null
+          },
+          "gaps": [
+            {
+              "code": "synthetic-protocol",
+              "text": "合成协议示例，非真实测试结果"
+            },
+            {
+              "code": "scope-limited",
+              "text": "仅用于验证 V、T、D 等协议接入与展示，不代表任何工程线实测"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "tasks": [
+    {
+      "id": "A-SYNTHETIC-PROTOCOL",
+      "line": "A",
+      "title": "A 线合成协议示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.012Z",
+      "summary": "W07 A 观测：通过（正常完成）；测试 2 通过 / 0 失败 / 0 跳过；耗时 12 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "A"
+      ],
+      "tests": [
+        {
+          "id": "A-PROTO-01",
+          "name": "W07 检查项 A-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        },
+        {
+          "id": "A-PROTO-02",
+          "name": "W07 检查项 A-PROTO-02",
+          "status": "passed",
+          "durationMs": 3,
+          "summary": "通过 / 3 ms"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "R-SYNTHETIC-PROTOCOL",
+      "line": "R",
+      "title": "R 线合成协议示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.038Z",
+      "summary": "W07 R 观测：通过（正常完成）；测试 3 通过 / 0 失败 / 0 跳过；耗时 18 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "R"
+      ],
+      "tests": [
+        {
+          "id": "R-PROTO-01",
+          "name": "W07 检查项 R-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        },
+        {
+          "id": "R-PROTO-02",
+          "name": "W07 检查项 R-PROTO-02",
+          "status": "passed",
+          "durationMs": 3,
+          "summary": "通过 / 3 ms"
+        },
+        {
+          "id": "R-PROTO-03",
+          "name": "W07 检查项 R-PROTO-03",
+          "status": "passed",
+          "durationMs": 4,
+          "summary": "通过 / 4 ms"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "H-SYNTHETIC-PROTOCOL",
+      "line": "H",
+      "title": "H 线合成协议示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.059Z",
+      "summary": "W07 H 观测：通过（正常完成）；测试 2 通过 / 0 失败 / 0 跳过；耗时 9 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "H"
+      ],
+      "tests": [
+        {
+          "id": "H-PROTO-01",
+          "name": "W07 检查项 H-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        },
+        {
+          "id": "H-PROTO-02",
+          "name": "W07 检查项 H-PROTO-02",
+          "status": "passed",
+          "durationMs": 3,
+          "summary": "通过 / 3 ms"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "IOS-SYNTHETIC-PROTOCOL",
+      "line": "iOS",
+      "title": "iOS 线合成协议示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.084Z",
+      "summary": "W07 iOS 观测：通过（正常完成）；测试 2 通过 / 0 失败 / 0 跳过；耗时 14 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "iOS"
+      ],
+      "tests": [
+        {
+          "id": "IOS-PROTO-01",
+          "name": "W07 检查项 IOS-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        },
+        {
+          "id": "IOS-PROTO-02",
+          "name": "W07 检查项 IOS-PROTO-02",
+          "status": "passed",
+          "durationMs": 3,
+          "summary": "通过 / 3 ms"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "V-PROTOCOL-DEMO",
+      "line": "V",
+      "title": "V 线协议合成示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.097Z",
+      "summary": "W07 V 观测：通过（正常完成）；测试 2 通过 / 0 失败 / 0 跳过；耗时 7 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "V"
+      ],
+      "tests": [
+        {
+          "id": "V-PROTO-01",
+          "name": "W07 检查项 V-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        },
+        {
+          "id": "V-PROTO-02",
+          "name": "W07 检查项 V-PROTO-02",
+          "status": "passed",
+          "durationMs": 3,
+          "summary": "通过 / 3 ms"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "T-PROTOCOL-DEMO",
+      "line": "T",
+      "title": "T 线协议合成示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.108Z",
+      "summary": "W07 T 观测：通过（正常完成）；测试 2 通过 / 0 失败 / 0 跳过；耗时 8 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "T"
+      ],
+      "tests": [
+        {
+          "id": "T-PROTO-01",
+          "name": "W07 检查项 T-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        },
+        {
+          "id": "T-PROTO-02",
+          "name": "W07 检查项 T-PROTO-02",
+          "status": "passed",
+          "durationMs": 3,
+          "summary": "通过 / 3 ms"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "D-PROTOCOL-DEMO",
+      "line": "D",
+      "title": "D 线协议合成示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.116Z",
+      "summary": "W07 D 观测：通过（正常完成）；测试 2 通过 / 0 失败 / 0 跳过；耗时 6 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "D"
+      ],
+      "tests": [
+        {
+          "id": "D-PROTO-01",
+          "name": "W07 检查项 D-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        },
+        {
+          "id": "D-PROTO-02",
+          "name": "W07 检查项 D-PROTO-02",
+          "status": "passed",
+          "durationMs": 3,
+          "summary": "通过 / 3 ms"
+        }
+      ],
+      "failures": []
+    },
+    {
+      "id": "W-PROTOCOL-DEMO",
+      "line": "W",
+      "title": "W 工作台协议合成示例（非实测）",
+      "status": "passed",
+      "updatedAt": "2026-12-16T00:00:00.125Z",
+      "summary": "W07 W 观测：通过（正常完成）；测试 1 通过 / 0 失败 / 0 跳过；耗时 5 ms；来源 合成协议示例（非实测）。",
+      "tags": [
+        "W07",
+        "W"
+      ],
+      "tests": [
+        {
+          "id": "W-PROTO-01",
+          "name": "W07 检查项 W-PROTO-01",
+          "status": "passed",
+          "durationMs": 2,
+          "summary": "通过 / 2 ms"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "logs": [
+    {
+      "id": "W07-LA-00",
+      "taskId": "A-SYNTHETIC-PROTOCOL",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.012Z",
+      "level": "info",
+      "message": "A 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 2 通过 / 0 失败 / 0 跳过（共 2）；耗时 12 ms；原始输出与命令已丢弃。",
+      "location": "w07://A/A-SYNTHETIC-PROTOCOL"
+    },
+    {
+      "id": "W07-LR-00",
+      "taskId": "R-SYNTHETIC-PROTOCOL",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.038Z",
+      "level": "info",
+      "message": "R 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 3 通过 / 0 失败 / 0 跳过（共 3）；耗时 18 ms；原始输出与命令已丢弃。",
+      "location": "w07://R/R-SYNTHETIC-PROTOCOL"
+    },
+    {
+      "id": "W07-LH-00",
+      "taskId": "H-SYNTHETIC-PROTOCOL",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.059Z",
+      "level": "info",
+      "message": "H 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 2 通过 / 0 失败 / 0 跳过（共 2）；耗时 9 ms；原始输出与命令已丢弃。",
+      "location": "w07://H/H-SYNTHETIC-PROTOCOL"
+    },
+    {
+      "id": "W07-LIOS-00",
+      "taskId": "IOS-SYNTHETIC-PROTOCOL",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.084Z",
+      "level": "info",
+      "message": "iOS 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 2 通过 / 0 失败 / 0 跳过（共 2）；耗时 14 ms；原始输出与命令已丢弃。",
+      "location": "w07://IOS/IOS-SYNTHETIC-PROTOCOL"
+    },
+    {
+      "id": "W07-LV-00",
+      "taskId": "V-PROTOCOL-DEMO",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.097Z",
+      "level": "info",
+      "message": "V 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 2 通过 / 0 失败 / 0 跳过（共 2）；耗时 7 ms；原始输出与命令已丢弃。",
+      "location": "w07://V/V-PROTOCOL-DEMO"
+    },
+    {
+      "id": "W07-LT-00",
+      "taskId": "T-PROTOCOL-DEMO",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.108Z",
+      "level": "info",
+      "message": "T 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 2 通过 / 0 失败 / 0 跳过（共 2）；耗时 8 ms；原始输出与命令已丢弃。",
+      "location": "w07://T/T-PROTOCOL-DEMO"
+    },
+    {
+      "id": "W07-LD-00",
+      "taskId": "D-PROTOCOL-DEMO",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.116Z",
+      "level": "info",
+      "message": "D 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 2 通过 / 0 失败 / 0 跳过（共 2）；耗时 6 ms；原始输出与命令已丢弃。",
+      "location": "w07://D/D-PROTOCOL-DEMO"
+    },
+    {
+      "id": "W07-LW-00",
+      "taskId": "W-PROTOCOL-DEMO",
+      "testId": null,
+      "at": "2026-12-16T00:00:00.125Z",
+      "level": "info",
+      "message": "W 线观测：通过（正常完成）；来源 合成协议示例（非实测）；测试 1 通过 / 0 失败 / 0 跳过（共 1）；耗时 5 ms；原始输出与命令已丢弃。",
+      "location": "w07://W/W-PROTOCOL-DEMO"
+    }
+  ],
+  "resources": {
+    "samples": []
+  }
+}
