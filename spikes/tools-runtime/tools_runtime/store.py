@@ -5,12 +5,31 @@ from __future__ import annotations
 import math
 import os
 import re
+import hashlib
+import json
 import sqlite3
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .capacity import (
+    DEFAULT_PAGE_SIZE,
+    MAX_BYTES_SCOPE,
+    SIDECAR_BYTES_SCOPE,
+    SQLITE_PREFLIGHT_PROBE_SLACK_PAGES,
+    SQLITE_INSERT_SPLIT_RESERVE_PAGES,
+    admission_available,
+    compute_capacity,
+    file_size,
+    free_disk_bytes,
+    is_busy_error,
+    sidecar_paths,
+    sidecar_sizes,
+    validate_page_size,
+    validate_reserve_pages,
+    validate_resource_limit,
+)
 from .models import (
     TERMINAL_OUTCOME_CODES,
     TERMINAL_OUTCOME_STATUS,
@@ -52,6 +71,7 @@ _TABLE_DDL_V2 = (
 )
 _TABLE_DDL = _TABLE_DDL_V2
 _OWNERSHIP_VALUES = frozenset({"unmanaged", "managed"})
+_UNSET = object()
 
 
 class StoreError(Exception):
@@ -69,6 +89,10 @@ class StoreUnavailableError(StoreError):
 
 class StoreUntrustedError(StoreError):
     code = "STORE_UNTRUSTED"
+
+
+class StoreCapacityError(StoreError):
+    code = "STORAGE_CAPACITY"
 
 
 @dataclass(frozen=True)
@@ -96,8 +120,19 @@ class StoredInvocation:
     ownership: str = "unmanaged"
 
 
+@dataclass(frozen=True)
+class _HostConsistencyRow:
+    tool_id: str | None
+    fingerprint: str | None
+    phase: str | None
+    outcome_code: str | None
+    ownership: str
+
+
 def _map_sqlite_error(exc: BaseException) -> StoreError:
     if isinstance(exc, sqlite3.OperationalError):
+        if "full" in str(exc).lower():
+            return StoreCapacityError()
         return StoreUnavailableError()
     if isinstance(exc, sqlite3.DatabaseError):
         return StoreUntrustedError()
@@ -121,6 +156,11 @@ class SqliteStore:
         path: str | os.PathLike[str],
         *,
         busy_timeout_s: float = 5.0,
+        page_size: int | None = None,
+        max_bytes: int | None = None,
+        max_pages: int | None = None,
+        journal_reserve_pages: int = 8,
+        insert_headroom_pages: int = 2,
     ) -> None:
         try:
             raw_path = os.fspath(path)
@@ -142,15 +182,51 @@ class SqliteStore:
             raise ValueError("busy_timeout_s must be positive and finite")
         if not 0 < busy_timeout_s <= _MAX_BUSY_TIMEOUT_S:
             raise ValueError("busy_timeout_s must be positive and finite")
+        page_size = validate_page_size(page_size)
+        max_bytes = validate_resource_limit(max_bytes, "max_bytes")
+        max_pages = validate_resource_limit(max_pages, "max_pages")
+        journal_reserve_pages = validate_reserve_pages(
+            journal_reserve_pages
+        )
+        insert_headroom_pages = validate_reserve_pages(
+            insert_headroom_pages, "insert_headroom_pages"
+        )
         self._path = os.path.abspath(raw_path)
         self._busy_timeout_s = float(busy_timeout_s)
         self._busy_timeout_ms = min(
             int(self._busy_timeout_s * 1000), 2_147_483_647
         )
+        self._page_size_configured = page_size
+        self._max_bytes = max_bytes
+        self._max_pages = max_pages
+        self._journal_reserve_pages = journal_reserve_pages
+        self._insert_headroom_pages = insert_headroom_pages
+        self._capacity_configured = (
+            max_bytes is not None or max_pages is not None
+        )
+        self._capacity_cache: dict[str, Any] | None = None
+        self._capacity_lock = threading.RLock()
+        self._capacity_rejections = 0
+        self._capacity_recoveries = 0
+        self._last_error_code: str | None = None
 
     @property
     def path(self) -> str:
         return self._path
+
+    @property
+    def capacity_configured(self) -> bool:
+        return self._capacity_configured
+
+    def record_capacity_rejection(self) -> None:
+        with self._capacity_lock:
+            self._capacity_rejections += 1
+
+    def _note_capacity_health(self, code: str | None) -> None:
+        if code in ("STORE_UNTRUSTED", "STORAGE_UNAVAILABLE"):
+            self._last_error_code = code
+        elif code is None:
+            self._last_error_code = None
 
     def claim(
         self,
@@ -176,6 +252,12 @@ class SqliteStore:
                         (request_id,),
                     ).fetchone()
                     if row is None:
+                        if self._capacity_configured and not (
+                            self._admission_available(conn)
+                        ):
+                            with self._capacity_lock:
+                                self._capacity_rejections += 1
+                            raise StoreCapacityError()
                         conn.execute(
                             "INSERT INTO tool_requests "
                             "(request_id, tool_id, fingerprint, phase, "
@@ -238,7 +320,8 @@ class SqliteStore:
                     self._rollback(conn)
                     raise _map_sqlite_error(exc) from None
             finally:
-                conn.close()
+                if conn is not None:
+                    conn.close()
         except StoreError:
             raise
         except (sqlite3.Error, OSError) as exc:
@@ -488,6 +571,80 @@ class SqliteStore:
             return None
         return stored.tool_id
 
+    def _lookup_consistency_for_host(
+        self, request_id: str
+    ) -> _HostConsistencyRow | None:
+        """Host-only full row read used to reconcile cold/SQLite evidence.
+
+        This deliberately remains private: the public lookup_invocation
+        projection above still hides managed identity fields.
+        """
+
+        if not valid_request_id(request_id):
+            raise ValueError("invalid request identifier")
+        if not os.path.exists(self._path):
+            parent = (
+                os.path.dirname(os.path.abspath(self._path))
+                or "."
+            )
+            if not os.path.isdir(parent):
+                raise StoreUnavailableError()
+            return None
+        try:
+            conn = self._connect(read_only=True)
+            try:
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    return None
+                if schema == "v1":
+                    row = conn.execute(
+                        "SELECT tool_id, fingerprint, phase, outcome_code "
+                        "FROM tool_requests WHERE request_id = ?",
+                        (request_id,),
+                    ).fetchone()
+                    if row is None:
+                        return None
+                    self._validate_row(*row, None)
+                    return _HostConsistencyRow(
+                        None, None, None, None, "legacy"
+                    )
+                row = conn.execute(
+                    "SELECT tool_id, fingerprint, phase, outcome_code, "
+                    "ownership FROM tool_requests WHERE request_id = ?",
+                    (request_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                self._validate_row(*row)
+                (
+                    row_tool_id,
+                    row_fingerprint,
+                    row_phase,
+                    row_outcome,
+                    row_ownership,
+                ) = row
+                if row_ownership not in _OWNERSHIP_VALUES:
+                    return _HostConsistencyRow(
+                        None, None, None, None, "legacy"
+                    )
+                return _HostConsistencyRow(
+                    str(row_tool_id),
+                    str(row_fingerprint),
+                    str(row_phase),
+                    (
+                        str(row_outcome)
+                        if row_outcome is not None
+                        else None
+                    ),
+                    str(row_ownership),
+                )
+            finally:
+                conn.close()
+        except StoreError:
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            raise _map_sqlite_error(exc) from None
+
     def _connect(self, *, read_only: bool = False) -> sqlite3.Connection:
         conn: sqlite3.Connection | None = None
         try:
@@ -508,14 +665,72 @@ class SqliteStore:
             conn.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
             if read_only:
                 conn.execute("PRAGMA query_only = ON")
+            elif (
+                not os.path.exists(self._path)
+                or file_size(self._path) == 0
+            ):
+                if self._page_size_configured is not None:
+                    conn.execute(
+                        f"PRAGMA page_size = {self._page_size_configured}"
+                    )
+            if not read_only and self._capacity_configured:
+                conn.execute("PRAGMA temp_store = MEMORY")
+                conn.execute("PRAGMA journal_mode = DELETE")
+            actual_page_size = int(
+                conn.execute("PRAGMA page_size").fetchone()[0]
+            )
+            if (
+                self._page_size_configured is not None
+                and actual_page_size != self._page_size_configured
+            ):
+                raise ValueError(
+                    "configured page_size does not match existing database"
+                )
+            if not read_only and self._capacity_configured:
+                capacity = self._capacity_for_page_size(
+                    actual_page_size
+                )
+                effective = capacity["effective_page_limit"]
+                if effective is not None:
+                    current_pages = int(
+                        conn.execute("PRAGMA page_count").fetchone()[0]
+                    )
+                    hard_limit = max(int(effective), current_pages)
+                    conn.execute(
+                        f"PRAGMA max_page_count = {hard_limit}"
+                    )
             return conn
-        except (sqlite3.Error, OSError):
+        except (sqlite3.Error, OSError, ValueError):
             if conn is not None:
                 try:
                     conn.close()
                 except sqlite3.Error:
                     pass
             raise
+
+    def _capacity_for_page_size(
+        self, page_size: int
+    ) -> dict[str, Any]:
+        with self._capacity_lock:
+            if (
+                self._capacity_cache is not None
+                and self._capacity_cache["page_size"] == page_size
+                and self._capacity_cache["max_bytes"]
+                == self._max_bytes
+                and self._capacity_cache["max_pages"]
+                == self._max_pages
+                and self._capacity_cache["journal_reserve_pages"]
+                == self._journal_reserve_pages
+            ):
+                return self._capacity_cache
+            capacity = compute_capacity(
+                page_size,
+                max_bytes=self._max_bytes,
+                max_pages=self._max_pages,
+                journal_reserve_pages=self._journal_reserve_pages,
+            )
+            self._capacity_cache = capacity
+            return capacity
 
     def _ensure_schema(self, conn: sqlite3.Connection, *, create: bool) -> str:
         state = self._schema_snapshot(conn)
@@ -527,6 +742,13 @@ class SqliteStore:
             return "empty"
         if not create:
             raise StoreUntrustedError()
+        if state == "empty":
+            if self._page_size_configured is not None:
+                conn.execute(
+                    f"PRAGMA page_size = {self._page_size_configured}"
+                )
+            if self._capacity_configured:
+                conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
         conn.execute("BEGIN IMMEDIATE")
         try:
             state = self._schema_state(conn)
@@ -614,6 +836,981 @@ class SqliteStore:
             conn.execute("ROLLBACK")
         except sqlite3.Error:
             pass
+
+    def _admission_available(self, conn: sqlite3.Connection) -> bool:
+        page_size = int(
+            conn.execute("PRAGMA page_size").fetchone()[0]
+        )
+        capacity = self._capacity_for_page_size(page_size)
+        page_count = int(
+            conn.execute("PRAGMA page_count").fetchone()[0]
+        )
+        freelist_count = int(
+            conn.execute("PRAGMA freelist_count").fetchone()[0]
+        )
+        db_bytes = max(
+            file_size(self._path), page_count * page_size
+        )
+        return admission_available(
+            page_count=page_count,
+            freelist_count=freelist_count,
+            db_file_bytes=db_bytes,
+            capacity=capacity,
+            headroom_pages=self._insert_headroom_pages,
+        )
+
+    def _empty_capacity_state(self) -> dict[str, Any]:
+        page_size = (
+            self._page_size_configured
+            if self._page_size_configured is not None
+            else DEFAULT_PAGE_SIZE
+        )
+        capacity = self._capacity_for_page_size(page_size)
+        effective = capacity["effective_page_limit"]
+        estimated_schema_pages = 3 if self._capacity_configured else 2
+        can_accept = True
+        if effective is not None:
+            can_accept = admission_available(
+                page_count=estimated_schema_pages,
+                freelist_count=0,
+                db_file_bytes=estimated_schema_pages * page_size,
+                capacity=capacity,
+                headroom_pages=self._insert_headroom_pages,
+            )
+        return {
+            "path": self._path,
+            "exists": False,
+            "schema": "missing",
+            "page_size": page_size,
+            "page_count": 0,
+            "freelist_count": 0,
+            "db_bytes": 0,
+            "file_bytes": 0,
+            "journal_bytes": 0,
+            "wal_bytes": 0,
+            "shm_bytes": 0,
+            "row_count": 0,
+            "max_bytes": self._max_bytes,
+            "max_pages": self._max_pages,
+            "journal_reserve_pages": self._journal_reserve_pages,
+            "journal_reserve_bytes": capacity[
+                "journal_reserve_bytes"
+            ],
+            "effective_page_limit": effective,
+            "insert_headroom_pages": self._insert_headroom_pages,
+            "admission_headroom_pages": (
+                self._insert_headroom_pages
+                + SQLITE_INSERT_SPLIT_RESERVE_PAGES
+            ),
+            "capacity_configured": self._capacity_configured,
+            "capacity_rejections": self._capacity_rejections,
+            "capacity_recoveries": self._capacity_recoveries,
+            "journal_mode": None,
+            "auto_vacuum": None,
+            "max_bytes_scope": MAX_BYTES_SCOPE,
+            "sidecar_bytes_scope": SIDECAR_BYTES_SCOPE,
+            "sidecar_bytes_hard_limited": False,
+            "vacuum_temp_hard_limited": False,
+            "can_accept_new": bool(can_accept),
+        }
+
+    def can_accept_new(self) -> bool:
+        if not self._capacity_configured:
+            return True
+        with self._capacity_lock:
+            if not os.path.exists(self._path):
+                parent = (
+                    os.path.dirname(os.path.abspath(self._path))
+                    or "."
+                )
+                if not os.path.isdir(parent):
+                    raise StoreUnavailableError()
+                return bool(
+                    self._empty_capacity_state()["can_accept_new"]
+                )
+            try:
+                return self._probe_capacity_admission_locked()
+            except StoreError as exc:
+                self._note_capacity_health(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                mapped = _map_sqlite_error(exc)
+                self._note_capacity_health(mapped.code)
+                raise mapped from None
+
+    def _probe_capacity_admission_locked(self) -> bool:
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = self._connect(read_only=True)
+            schema = self._ensure_schema(conn, create=False)
+            if schema == "empty":
+                return bool(
+                    self._empty_capacity_state()["can_accept_new"]
+                )
+            if schema != "valid":
+                return self._admission_available(conn)
+            if not self._admission_available(conn):
+                return False
+            page_size = int(
+                conn.execute("PRAGMA page_size").fetchone()[0]
+            )
+            capacity = self._capacity_for_page_size(page_size)
+            effective = capacity["effective_page_limit"]
+            if effective is None:
+                return True
+            page_count = int(
+                conn.execute("PRAGMA page_count").fetchone()[0]
+            )
+            freelist_count = int(
+                conn.execute(
+                    "PRAGMA freelist_count"
+                ).fetchone()[0]
+            )
+            remaining = (
+                int(effective)
+                - page_count
+                + max(0, freelist_count)
+            )
+            if remaining > (
+                self._insert_headroom_pages
+                + SQLITE_PREFLIGHT_PROBE_SLACK_PAGES
+            ):
+                return True
+            conn.close()
+            conn = self._connect()
+            self._ensure_schema(conn, create=False)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if not self._admission_available(conn):
+                    return False
+                try:
+                    conn.execute(
+                        "INSERT INTO tool_requests "
+                        "(request_id, tool_id, fingerprint, phase, "
+                        "outcome_code, ownership) "
+                        "VALUES (?, ?, ?, 'terminal', 'OK', "
+                        "'unmanaged')",
+                        (
+                            "\x01probe-capacity-request",
+                            "probe.tool",
+                            "0" * 64,
+                        ),
+                    )
+                except sqlite3.OperationalError as exc:
+                    if "full" in str(exc).lower():
+                        return False
+                    raise
+                return True
+            finally:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+        except StoreError:
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            raise _map_sqlite_error(exc) from None
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+
+    def capacity_stats(self) -> dict[str, Any]:
+        with self._capacity_lock:
+            sidecars = sidecar_sizes(self._path)
+            if not os.path.exists(self._path):
+                state = self._empty_capacity_state()
+                state["journal_bytes"] = sidecars["journal"]
+                state["wal_bytes"] = sidecars["wal"]
+                state["shm_bytes"] = sidecars["shm"]
+                return state
+            conn = self._connect(read_only=True)
+            try:
+                schema = self._ensure_schema(conn, create=False)
+                if schema == "empty":
+                    state = self._empty_capacity_state()
+                    state["exists"] = True
+                    state["schema"] = "empty"
+                    state["page_count"] = int(
+                        conn.execute(
+                            "PRAGMA page_count"
+                        ).fetchone()[0]
+                    )
+                    return state
+                page_size = int(
+                    conn.execute("PRAGMA page_size").fetchone()[0]
+                )
+                capacity = self._capacity_for_page_size(page_size)
+                page_count = int(
+                    conn.execute("PRAGMA page_count").fetchone()[0]
+                )
+                freelist_count = int(
+                    conn.execute(
+                        "PRAGMA freelist_count"
+                    ).fetchone()[0]
+                )
+                row_count = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM tool_requests"
+                    ).fetchone()[0]
+                )
+                db_bytes = max(
+                    file_size(self._path), page_count * page_size
+                )
+                can_accept = True
+                if self._capacity_configured:
+                    can_accept = admission_available(
+                        page_count=page_count,
+                        freelist_count=freelist_count,
+                        db_file_bytes=db_bytes,
+                        capacity=capacity,
+                        headroom_pages=self._insert_headroom_pages,
+                    )
+                auto_vacuum = int(
+                    conn.execute(
+                        "PRAGMA auto_vacuum"
+                    ).fetchone()[0]
+                )
+                try:
+                    journal_mode = str(
+                        conn.execute(
+                            "PRAGMA journal_mode"
+                        ).fetchone()[0]
+                    ).lower()
+                except sqlite3.Error:
+                    journal_mode = None
+                if (
+                    can_accept
+                    and self._capacity_configured
+                    and schema == "valid"
+                ):
+                    if conn is not None:
+                        conn.close()
+                        conn = None
+                    can_accept = (
+                        self._probe_capacity_admission_locked()
+                    )
+                return {
+                    "path": self._path,
+                    "exists": True,
+                    "schema": schema,
+                    "page_size": page_size,
+                    "page_count": page_count,
+                    "freelist_count": freelist_count,
+                    "db_bytes": db_bytes,
+                    "file_bytes": file_size(self._path),
+                    "journal_bytes": sidecars["journal"],
+                    "wal_bytes": sidecars["wal"],
+                    "shm_bytes": sidecars["shm"],
+                    "row_count": row_count,
+                    "max_bytes": self._max_bytes,
+                    "max_pages": self._max_pages,
+                    "journal_reserve_pages": (
+                        self._journal_reserve_pages
+                    ),
+                    "journal_reserve_bytes": capacity[
+                        "journal_reserve_bytes"
+                    ],
+                    "effective_page_limit": capacity[
+                        "effective_page_limit"
+                    ],
+                    "insert_headroom_pages": (
+                        self._insert_headroom_pages
+                    ),
+                    "admission_headroom_pages": (
+                        self._insert_headroom_pages
+                        + SQLITE_INSERT_SPLIT_RESERVE_PAGES
+                    ),
+                    "capacity_configured": (
+                        self._capacity_configured
+                    ),
+                    "capacity_rejections": (
+                        self._capacity_rejections
+                    ),
+                    "capacity_recoveries": (
+                        self._capacity_recoveries
+                    ),
+                    "journal_mode": journal_mode,
+                    "auto_vacuum": auto_vacuum,
+                    "max_bytes_scope": MAX_BYTES_SCOPE,
+                    "sidecar_bytes_scope": SIDECAR_BYTES_SCOPE,
+                    "sidecar_bytes_hard_limited": False,
+                    "vacuum_temp_hard_limited": False,
+                    "can_accept_new": bool(can_accept),
+                }
+            finally:
+                if conn is not None:
+                    conn.close()
+
+    def set_limits(
+        self,
+        *,
+        max_bytes: Any = _UNSET,
+        max_pages: Any = _UNSET,
+        insert_headroom_pages: Any = _UNSET,
+    ) -> dict[str, Any]:
+        if (
+            max_bytes is _UNSET
+            and max_pages is _UNSET
+            and insert_headroom_pages is _UNSET
+        ):
+            raise ValueError("at least one capacity limit must be provided")
+        with self._capacity_lock:
+            new_max_bytes = (
+                self._max_bytes
+                if max_bytes is _UNSET
+                else validate_resource_limit(max_bytes, "max_bytes")
+            )
+            new_max_pages = (
+                self._max_pages
+                if max_pages is _UNSET
+                else validate_resource_limit(max_pages, "max_pages")
+            )
+            new_headroom = (
+                self._insert_headroom_pages
+                if insert_headroom_pages is _UNSET
+                else validate_reserve_pages(
+                    insert_headroom_pages,
+                    "insert_headroom_pages",
+                )
+            )
+            if os.path.exists(self._path):
+                conn = self._connect(read_only=True)
+                try:
+                    page_size = int(
+                        conn.execute(
+                            "PRAGMA page_size"
+                        ).fetchone()[0]
+                    )
+                    page_count = int(
+                        conn.execute(
+                            "PRAGMA page_count"
+                        ).fetchone()[0]
+                    )
+                finally:
+                    conn.close()
+            else:
+                page_size = (
+                    self._page_size_configured
+                    if self._page_size_configured is not None
+                    else DEFAULT_PAGE_SIZE
+                )
+                page_count = 0
+            capacity = compute_capacity(
+                page_size,
+                max_bytes=new_max_bytes,
+                max_pages=new_max_pages,
+                journal_reserve_pages=self._journal_reserve_pages,
+            )
+            effective = capacity["effective_page_limit"]
+            if effective is not None and page_count > effective:
+                raise ValueError(
+                    "new limit is below current SQLite page count"
+                )
+            self._max_bytes = new_max_bytes
+            self._max_pages = new_max_pages
+            self._insert_headroom_pages = new_headroom
+            self._capacity_configured = (
+                new_max_bytes is not None
+                or new_max_pages is not None
+            )
+            self._capacity_cache = None
+            self._capacity_recoveries += 1
+        return self.capacity_stats()
+
+    @staticmethod
+    def _row_summary(
+        conn: sqlite3.Connection, schema: str
+    ) -> tuple[int, str]:
+        if schema == "v1":
+            rows = conn.execute(
+                "SELECT request_id, tool_id, fingerprint, phase, "
+                "outcome_code FROM tool_requests ORDER BY request_id"
+            ).fetchall()
+            ownership_index = None
+        else:
+            rows = conn.execute(
+                "SELECT request_id, tool_id, fingerprint, phase, "
+                "outcome_code, ownership FROM tool_requests "
+                "ORDER BY request_id"
+            ).fetchall()
+            ownership_index = 5
+        digest = hashlib.sha256()
+        for row in rows:
+            if ownership_index is None:
+                request_id, tool_id, fingerprint, phase, outcome_code = row
+                ownership = None
+            else:
+                (
+                    request_id,
+                    tool_id,
+                    fingerprint,
+                    phase,
+                    outcome_code,
+                    ownership,
+                ) = row
+            if not valid_request_id(request_id):
+                raise StoreUntrustedError()
+            SqliteStore._validate_row(
+                tool_id,
+                fingerprint,
+                phase,
+                outcome_code,
+                ownership,
+            )
+            encoded = json.dumps(
+                [
+                    request_id,
+                    tool_id,
+                    fingerprint,
+                    phase,
+                    outcome_code,
+                    ownership,
+                ],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            digest.update(len(encoded).to_bytes(4, "big"))
+            digest.update(encoded)
+        return len(rows), digest.hexdigest()
+
+    def _maintenance_stats_safe(self) -> dict[str, Any]:
+        try:
+            return self.capacity_stats()
+        except (StoreError, sqlite3.Error, OSError) as exc:
+            code = (
+                exc.code
+                if isinstance(exc, StoreError)
+                else _map_sqlite_error(exc).code
+            )
+            sidecars = sidecar_sizes(self._path)
+            page_size = (
+                self._page_size_configured
+                if self._page_size_configured is not None
+                else DEFAULT_PAGE_SIZE
+            )
+            return {
+                "path": self._path,
+                "exists": os.path.exists(self._path),
+                "schema": None,
+                "error": code,
+                "page_size": page_size,
+                "page_count": None,
+                "freelist_count": None,
+                "db_bytes": file_size(self._path),
+                "file_bytes": file_size(self._path),
+                "journal_bytes": sidecars["journal"],
+                "wal_bytes": sidecars["wal"],
+                "shm_bytes": sidecars["shm"],
+                "row_count": None,
+                "max_bytes": self._max_bytes,
+                "max_pages": self._max_pages,
+                "journal_reserve_pages": (
+                    self._journal_reserve_pages
+                ),
+                "journal_reserve_bytes": (
+                    self._journal_reserve_pages + 1
+                )
+                * page_size,
+                "effective_page_limit": None,
+                "can_accept_new": None,
+            }
+
+    @staticmethod
+    def _sidecar_snapshot(
+        stats: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {
+            "journal_bytes": stats.get("journal_bytes"),
+            "wal_bytes": stats.get("wal_bytes"),
+            "shm_bytes": stats.get("shm_bytes"),
+        }
+
+    def maintenance(
+        self,
+        *,
+        vacuum: bool = False,
+        clean_sidecars: bool = True,
+    ) -> dict[str, Any]:
+        """Verify/compact the store without ever deleting sidecar files.
+
+        SQLite owns rollback journal/WAL/SHM lifecycle and hot-journal
+        recovery.  Maintenance never unlinks those paths; concurrent writers
+        are detected via SQLite locks and reported as a safe busy result
+        instead of mutating or racing their files.
+        """
+        if not isinstance(vacuum, bool) or not isinstance(
+            clean_sidecars, bool
+        ):
+            raise TypeError("maintenance flags must be bool")
+        with self._capacity_lock:
+            if not os.path.exists(self._path):
+                before = self._maintenance_stats_safe()
+                return {
+                    "schema": before.get("schema"),
+                    "status": "ok",
+                    "busy": False,
+                    "busy_reason": None,
+                    "concurrent_change": False,
+                    "maintenance_performed": False,
+                    "integrity_ok": True,
+                    "vacuumed": False,
+                    "incremental_vacuum_pages": 0,
+                    "rows_before": 0,
+                    "rows_after": 0,
+                    "row_digest_before": None,
+                    "row_digest_after": None,
+                    "rows_preserved": True,
+                    "before": before,
+                    "after": before,
+                    "reclaimed_pages": 0,
+                    "reclaimed_bytes": 0,
+                    "vacuum_temp_space_required_bytes": 0,
+                    "sidecars_removed": {},
+                    "sidecar_cleanup_skipped": (
+                        "delegated_to_sqlite"
+                        if clean_sidecars
+                        else "disabled"
+                    ),
+                    "sidecar_handling": "sqlite",
+                    "sidecars_before": self._sidecar_snapshot(
+                        before
+                    ),
+                    "sidecars_after": self._sidecar_snapshot(
+                        before
+                    ),
+                }
+            before = self._maintenance_stats_safe()
+            vacuum_temp_required = 0
+            if vacuum:
+                page_size_guess = int(
+                    self._page_size_configured
+                    if self._page_size_configured is not None
+                    else DEFAULT_PAGE_SIZE
+                )
+                reserve_bytes = (
+                    self._journal_reserve_pages + 1
+                ) * page_size_guess
+                vacuum_temp_required = (
+                    max(
+                        file_size(self._path),
+                        page_size_guess,
+                    )
+                    * 2
+                    + reserve_bytes
+                )
+                if free_disk_bytes(self._path) < vacuum_temp_required:
+                    raise StoreUnavailableError(
+                        "insufficient temporary disk space for VACUUM"
+                    )
+            sidecar_cleanup_skipped = (
+                "delegated_to_sqlite"
+                if clean_sidecars
+                else "disabled"
+            )
+
+            def build_result(
+                *,
+                status: str,
+                busy: bool,
+                busy_reason: str | None,
+                concurrent_change: bool,
+                maintenance_performed: bool,
+                integrity_ok: bool | None,
+                vacuumed: bool,
+                incremental_pages: int,
+                rows_before: int | None,
+                rows_after: int | None,
+                digest_before: str | None,
+                digest_after: str | None,
+                rows_preserved: bool | None,
+                after_stats: dict[str, Any],
+            ) -> dict[str, Any]:
+                before_pages = before.get("page_count")
+                after_pages = after_stats.get("page_count")
+                before_bytes = before.get("file_bytes")
+                after_bytes = after_stats.get("file_bytes")
+                reclaimed_pages = (
+                    max(0, int(before_pages) - int(after_pages))
+                    if isinstance(before_pages, int)
+                    and isinstance(after_pages, int)
+                    else 0
+                )
+                reclaimed_bytes = (
+                    max(0, int(before_bytes) - int(after_bytes))
+                    if isinstance(before_bytes, int)
+                    and isinstance(after_bytes, int)
+                    else 0
+                )
+                return {
+                    "schema": after_stats.get(
+                        "schema", before.get("schema")
+                    ),
+                    "status": status,
+                    "busy": busy,
+                    "busy_reason": busy_reason,
+                    "concurrent_change": concurrent_change,
+                    "maintenance_performed": maintenance_performed,
+                    "integrity_ok": integrity_ok,
+                    "vacuumed": vacuumed,
+                    "incremental_vacuum_pages": incremental_pages,
+                    "rows_before": rows_before,
+                    "rows_after": rows_after,
+                    "row_digest_before": digest_before,
+                    "row_digest_after": digest_after,
+                    "rows_preserved": rows_preserved,
+                    "before": before,
+                    "after": after_stats,
+                    "reclaimed_pages": reclaimed_pages,
+                    "reclaimed_bytes": reclaimed_bytes,
+                    "vacuum_temp_space_required_bytes": (
+                        vacuum_temp_required
+                    ),
+                    "sidecars_removed": {},
+                    "sidecar_cleanup_skipped": (
+                        sidecar_cleanup_skipped
+                    ),
+                    "sidecar_handling": "sqlite",
+                    "sidecars_before": self._sidecar_snapshot(
+                        before
+                    ),
+                    "sidecars_after": self._sidecar_snapshot(
+                        after_stats
+                    ),
+                }
+
+            def busy_result(
+                *,
+                vacuumed: bool,
+                maintenance_performed: bool,
+                rows_before: int | None = None,
+                digest_before: str | None = None,
+                rows_after: int | None = None,
+                digest_after: str | None = None,
+            ) -> dict[str, Any]:
+                after = self._maintenance_stats_safe()
+                return build_result(
+                    status="busy",
+                    busy=True,
+                    busy_reason="database is busy or locked",
+                    concurrent_change=False,
+                    maintenance_performed=maintenance_performed,
+                    integrity_ok=None,
+                    vacuumed=vacuumed,
+                    incremental_pages=0,
+                    rows_before=rows_before,
+                    rows_after=rows_after,
+                    digest_before=digest_before,
+                    digest_after=digest_after,
+                    rows_preserved=None,
+                    after_stats=after,
+                )
+
+            conn: sqlite3.Connection | None = None
+            if not vacuum:
+                try:
+                    conn = self._connect()
+                    schema = self._ensure_schema(
+                        conn, create=False
+                    )
+                    conn.execute("BEGIN IMMEDIATE")
+                    integrity = conn.execute(
+                        "PRAGMA integrity_check"
+                    ).fetchone()
+                    if integrity is None or integrity[0] != "ok":
+                        raise StoreUntrustedError()
+                    if schema == "empty":
+                        conn.execute("ROLLBACK")
+                        conn.close()
+                        conn = None
+                        after = self._maintenance_stats_safe()
+                        self._note_capacity_health(None)
+                        return build_result(
+                            status="ok",
+                            busy=False,
+                            busy_reason=None,
+                            concurrent_change=False,
+                            maintenance_performed=True,
+                            integrity_ok=True,
+                            vacuumed=False,
+                            incremental_pages=0,
+                            rows_before=0,
+                            rows_after=0,
+                            digest_before=None,
+                            digest_after=None,
+                            rows_preserved=True,
+                            after_stats=after,
+                        )
+                    rows_before, digest_before = (
+                        self._row_summary(conn, schema)
+                    )
+                    incremental_pages = 0
+                    freelist_before = int(
+                        conn.execute(
+                            "PRAGMA freelist_count"
+                        ).fetchone()[0]
+                    )
+                    auto_vacuum = int(
+                        conn.execute(
+                            "PRAGMA auto_vacuum"
+                        ).fetchone()[0]
+                    )
+                    if freelist_before > 0 and auto_vacuum == 2:
+                        conn.execute("PRAGMA incremental_vacuum")
+                        freelist_after = int(
+                            conn.execute(
+                                "PRAGMA freelist_count"
+                            ).fetchone()[0]
+                        )
+                        incremental_pages = max(
+                            0, freelist_before - freelist_after
+                        )
+                    rows_after, digest_after = (
+                        self._row_summary(conn, schema)
+                    )
+                    if (
+                        rows_after != rows_before
+                        or digest_after != digest_before
+                    ):
+                        raise StoreUntrustedError()
+                    conn.execute(
+                        "COMMIT"
+                        if incremental_pages > 0
+                        else "ROLLBACK"
+                    )
+                    conn.close()
+                    conn = None
+                except StoreError as exc:
+                    if conn is not None:
+                        try:
+                            conn.execute("ROLLBACK")
+                        except sqlite3.Error:
+                            pass
+                        try:
+                            conn.close()
+                        except sqlite3.Error:
+                            pass
+                    self._note_capacity_health(exc.code)
+                    raise
+                except (sqlite3.Error, OSError) as exc:
+                    if conn is not None:
+                        try:
+                            conn.execute("ROLLBACK")
+                        except sqlite3.Error:
+                            pass
+                        try:
+                            conn.close()
+                        except sqlite3.Error:
+                            pass
+                    if is_busy_error(exc):
+                        return busy_result(
+                            vacuumed=False,
+                            maintenance_performed=False,
+                        )
+                    mapped = _map_sqlite_error(exc)
+                    self._note_capacity_health(mapped.code)
+                    raise mapped from None
+                after = self._maintenance_stats_safe()
+                self._note_capacity_health(None)
+                return build_result(
+                    status="ok",
+                    busy=False,
+                    busy_reason=None,
+                    concurrent_change=False,
+                    maintenance_performed=True,
+                    integrity_ok=True,
+                    vacuumed=False,
+                    incremental_pages=incremental_pages,
+                    rows_before=rows_before,
+                    rows_after=rows_after,
+                    digest_before=digest_before,
+                    digest_after=digest_after,
+                    rows_preserved=True,
+                    after_stats=after,
+                )
+
+            # VACUUM cannot run inside a transaction. Take locked stable
+            # before/after snapshots and report concurrent changes truthfully.
+            rows_before: int | None = None
+            digest_before: str | None = None
+            try:
+                conn = self._connect()
+                schema = self._ensure_schema(
+                    conn, create=False
+                )
+                conn.execute("BEGIN IMMEDIATE")
+                integrity = conn.execute(
+                    "PRAGMA integrity_check"
+                ).fetchone()
+                if integrity is None or integrity[0] != "ok":
+                    raise StoreUntrustedError()
+                if schema == "empty":
+                    rows_before, digest_before = 0, None
+                else:
+                    rows_before, digest_before = (
+                        self._row_summary(conn, schema)
+                    )
+                conn.execute("ROLLBACK")
+                conn.close()
+                conn = None
+            except StoreError as exc:
+                if conn is not None:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                self._note_capacity_health(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                if conn is not None:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                if is_busy_error(exc):
+                    return busy_result(
+                        vacuumed=False,
+                        maintenance_performed=False,
+                    )
+                mapped = _map_sqlite_error(exc)
+                self._note_capacity_health(mapped.code)
+                raise mapped from None
+
+            conn = None
+            try:
+                conn = self._connect()
+                conn.execute("VACUUM")
+                conn.close()
+                conn = None
+            except StoreError as exc:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                self._note_capacity_health(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                if is_busy_error(exc):
+                    return busy_result(
+                        vacuumed=False,
+                        maintenance_performed=False,
+                        rows_before=rows_before,
+                        digest_before=digest_before,
+                    )
+                mapped = _map_sqlite_error(exc)
+                self._note_capacity_health(mapped.code)
+                raise mapped from None
+
+            rows_after: int | None = None
+            digest_after: str | None = None
+            try:
+                conn = self._connect()
+                schema = self._ensure_schema(
+                    conn, create=False
+                )
+                conn.execute("BEGIN IMMEDIATE")
+                integrity = conn.execute(
+                    "PRAGMA integrity_check"
+                ).fetchone()
+                if integrity is None or integrity[0] != "ok":
+                    raise StoreUntrustedError()
+                if schema == "empty":
+                    rows_after, digest_after = 0, None
+                else:
+                    rows_after, digest_after = (
+                        self._row_summary(conn, schema)
+                    )
+                conn.execute("ROLLBACK")
+                conn.close()
+                conn = None
+            except StoreError as exc:
+                if conn is not None:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                self._note_capacity_health(exc.code)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                if conn is not None:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                if is_busy_error(exc):
+                    return busy_result(
+                        vacuumed=True,
+                        maintenance_performed=True,
+                        rows_before=rows_before,
+                        digest_before=digest_before,
+                    )
+                mapped = _map_sqlite_error(exc)
+                self._note_capacity_health(mapped.code)
+                raise mapped from None
+
+            concurrent_change = (
+                rows_after != rows_before
+                or digest_after != digest_before
+            )
+            after = self._maintenance_stats_safe()
+            self._note_capacity_health(None)
+            if concurrent_change:
+                return build_result(
+                    status="concurrent_change",
+                    busy=False,
+                    busy_reason=None,
+                    concurrent_change=True,
+                    maintenance_performed=True,
+                    integrity_ok=True,
+                    vacuumed=True,
+                    incremental_pages=0,
+                    rows_before=rows_before,
+                    rows_after=rows_after,
+                    digest_before=digest_before,
+                    digest_after=digest_after,
+                    rows_preserved=False,
+                    after_stats=after,
+                )
+            return build_result(
+                status="ok",
+                busy=False,
+                busy_reason=None,
+                concurrent_change=False,
+                maintenance_performed=True,
+                integrity_ok=True,
+                vacuumed=True,
+                incremental_pages=0,
+                rows_before=rows_before,
+                rows_after=rows_after,
+                digest_before=digest_before,
+                digest_after=digest_after,
+                rows_preserved=True,
+                after_stats=after,
+            )
 
     @staticmethod
     def _validate_key_inputs(

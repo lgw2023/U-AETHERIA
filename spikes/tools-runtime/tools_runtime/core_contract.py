@@ -68,6 +68,9 @@ CORE_ERROR_MESSAGES: dict[str, str] = {
     "STORAGE_UNAVAILABLE": (
         "Receipt storage is unavailable; tool was not executed."
     ),
+    "STORAGE_CAPACITY": (
+        "History storage capacity limit is exhausted; tool was not executed."
+    ),
     "STORE_UNTRUSTED": (
         "Receipt storage data is untrusted; tool was not executed."
     ),
@@ -193,7 +196,12 @@ class _StorageFailure(Exception):
         super().__init__(code)
         self.code = (
             code
-            if code in ("STORAGE_UNAVAILABLE", "STORE_UNTRUSTED")
+            if code
+            in (
+                "STORAGE_UNAVAILABLE",
+                "STORE_UNTRUSTED",
+                "STORAGE_CAPACITY",
+            )
             else "STORAGE_UNAVAILABLE"
         )
 
@@ -677,9 +685,14 @@ class CoreToolContract:
             else:
                 if status.accepted:
                     self._remember_tool_id(request_id, tool_id)
-                    evidence = "process"
+                normalized = self._core_history_status(status)
+                if normalized.accepted:
+                    evidence = self._evidence_for_status(normalized)
+                elif normalized.cold_history:
+                    evidence = self._evidence_for_status(normalized)
                 else:
                     evidence = "none"
+                status = normalized
             view = self._task_view(
                 status,
                 operation=operation,
@@ -705,7 +718,7 @@ class CoreToolContract:
 
         if (
             isinstance(authorization, TaskAuthorization)
-            or self._manager.task_tool_id(request_id) is not None
+            or self._manager_task_tool_id(request_id) is not None
             or getattr(self._runtime, "_store", None) is None
             or self._manager.closed
         ):
@@ -771,6 +784,7 @@ class CoreToolContract:
                     status = self._manager.query_task(
                         request_id, tool_id, auth
                     )
+                    status = self._core_history_status(status)
                     evidence = self._evidence_for_status(status)
                 elif isinstance(auth, TaskAuthorization):
                     status = self._managed_missing_status(request_id, auth)
@@ -798,6 +812,7 @@ class CoreToolContract:
                             status = self._manager.query_task(
                                 request_id, resolved.tool_id, auth
                             )
+                            status = self._core_history_status(status)
                             evidence = self._evidence_for_status(status)
             except _StorageFailure as exc:
                 status = self._storage_status(request_id, exc.code)
@@ -828,6 +843,7 @@ class CoreToolContract:
                     status = self._manager.cancel_task(
                         request_id, tool_id, auth
                     )
+                    status = self._core_history_status(status)
                     evidence = self._evidence_for_status(status)
                 elif isinstance(auth, TaskAuthorization):
                     status = self._managed_missing_status(request_id, auth)
@@ -855,6 +871,7 @@ class CoreToolContract:
                             status = self._manager.cancel_task(
                                 request_id, resolved.tool_id, auth
                             )
+                            status = self._core_history_status(status)
                             evidence = self._evidence_for_status(status)
             except _StorageFailure as exc:
                 status = self._storage_status(request_id, exc.code)
@@ -874,12 +891,9 @@ class CoreToolContract:
         try:
             return store.lookup_tool_id(request_id)
         except StoreError as exc:
-            code = (
-                exc.code
-                if exc.code in ("STORAGE_UNAVAILABLE", "STORE_UNTRUSTED")
-                else "STORAGE_UNAVAILABLE"
-            )
-            raise _StorageFailure(code) from None
+            raise _StorageFailure(
+                self._normalize_store_code(exc.code)
+            ) from None
         except Exception:
             raise _StorageFailure("STORAGE_UNAVAILABLE") from None
 
@@ -892,12 +906,31 @@ class CoreToolContract:
         try:
             return store.lookup_invocation(request_id)
         except StoreError as exc:
-            code = (
-                exc.code
-                if exc.code in ("STORAGE_UNAVAILABLE", "STORE_UNTRUSTED")
-                else "STORAGE_UNAVAILABLE"
-            )
-            raise _StorageFailure(code) from None
+            raise _StorageFailure(
+                self._normalize_store_code(exc.code)
+            ) from None
+        except Exception:
+            raise _StorageFailure("STORAGE_UNAVAILABLE") from None
+
+    @staticmethod
+    def _normalize_store_code(code: str | None) -> str:
+        if code in (
+            "STORAGE_UNAVAILABLE",
+            "STORE_UNTRUSTED",
+            "STORAGE_CAPACITY",
+        ):
+            return code
+        return "STORAGE_UNAVAILABLE"
+
+    def _manager_task_tool_id(
+        self, request_id: str
+    ) -> str | None:
+        try:
+            return self._manager.task_tool_id(request_id)
+        except StoreError as exc:
+            raise _StorageFailure(
+                self._normalize_store_code(exc.code)
+            ) from None
         except Exception:
             raise _StorageFailure("STORAGE_UNAVAILABLE") from None
 
@@ -907,7 +940,7 @@ class CoreToolContract:
             if tool_id is not None:
                 self._tool_ids.move_to_end(request_id)
                 return tool_id
-        hinted = self._manager.task_tool_id(request_id)
+        hinted = self._manager_task_tool_id(request_id)
         if hinted is not None:
             self._remember_tool_id(request_id, hinted)
             return hinted
@@ -954,6 +987,17 @@ class CoreToolContract:
 
     @staticmethod
     def _evidence_for_status(status: TaskStatus) -> str:
+        if getattr(status, "cold_history", False):
+            if (
+                status.state == "unknown"
+                or status.status == "unknown"
+                or status.code
+                in ("OUTCOME_UNKNOWN", "TERMINAL_WRITE_FAILED")
+            ):
+                return "persistent_unknown"
+            if status.state in ("terminal", "unknown"):
+                return "persistent"
+            return "none"
         if status.accepted:
             return "process"
         if status.state == "terminal":
@@ -964,6 +1008,64 @@ class CoreToolContract:
         ):
             return "persistent_unknown"
         return "none"
+
+    @staticmethod
+    def _core_history_status(status: TaskStatus) -> TaskStatus:
+        if not getattr(status, "cold_history", False):
+            return status
+        if status.state == "terminal" and (
+            status.status == "unknown"
+            or status.code
+            in ("OUTCOME_UNKNOWN", "TERMINAL_WRITE_FAILED")
+        ):
+            return TaskStatus(
+                request_id=status.request_id,
+                tool_id=status.tool_id,
+                state="unknown",
+                status="unknown",
+                code="OUTCOME_UNKNOWN",
+                message=status.message,
+                accepted=False,
+                duplicate=status.duplicate,
+                cancel_requested=status.cancel_requested,
+                result_available=False,
+                receipt=None,
+                reclaimed=True,
+                cold_history=True,
+            )
+        if status.state == "terminal":
+            return TaskStatus(
+                request_id=status.request_id,
+                tool_id=status.tool_id,
+                state="terminal",
+                status=status.status or "terminal",
+                code=status.code,
+                message=status.message,
+                accepted=False,
+                duplicate=status.duplicate,
+                cancel_requested=status.cancel_requested,
+                result_available=False,
+                receipt=None,
+                reclaimed=True,
+                cold_history=True,
+            )
+        if status.accepted or status.receipt is not None:
+            return TaskStatus(
+                request_id=status.request_id,
+                tool_id=status.tool_id,
+                state=status.state,
+                status=status.status,
+                code=status.code,
+                message=status.message,
+                accepted=False,
+                duplicate=status.duplicate,
+                cancel_requested=status.cancel_requested,
+                result_available=False,
+                receipt=None,
+                reclaimed=status.reclaimed,
+                cold_history=True,
+            )
+        return status
 
     @staticmethod
     def _task_view(

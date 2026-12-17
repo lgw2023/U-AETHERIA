@@ -38,6 +38,11 @@ from .schema import (
     snapshot_json_result,
     validate_arguments,
 )
+from .history_store import (
+    ColdHistoryRecord,
+    SqliteHistoryStore,
+    cold_record_matches_host_row,
+)
 from .store import SqliteStore, StoreError
 
 _MAX_TIMEOUT_S = float(threading.TIMEOUT_MAX)
@@ -55,6 +60,9 @@ _STORAGE_UNAVAILABLE_QUERY_MESSAGE = (
 )
 _STORE_UNTRUSTED_QUERY_MESSAGE = (
     "Receipt storage data is untrusted; no receipt can be read."
+)
+_STORAGE_CAPACITY_QUERY_MESSAGE = (
+    "History storage capacity is exhausted; no new receipt can be written."
 )
 
 
@@ -109,6 +117,10 @@ _TOOL_CODES: dict[str, tuple[str, str]] = {
     "STORE_UNTRUSTED": (
         "storage_error",
         "Receipt storage data is untrusted; tool was not executed.",
+    ),
+    "STORAGE_CAPACITY": (
+        "storage_error",
+        "History storage capacity limit is exhausted; tool was not executed.",
     ),
 }
 
@@ -403,6 +415,7 @@ class _RequestRecord:
     task_owner_protected: bool = False
     waiters: int = 0
     compaction_pending: bool = False
+    completion_seq: int = 0
 
 
 class _SealedRequest:
@@ -431,6 +444,7 @@ class _SealedRequest:
         "task_owner_protected",
         "waiters",
         "compaction_pending",
+        "completion_seq",
     )
 
     def __init__(self, record: _RequestRecord) -> None:
@@ -452,10 +466,11 @@ class _SealedRequest:
         self.worker_exited = None
         self.execution_guard = None
         self.compacted = True
-        self.task_owner = None
+        self.task_owner = record.task_owner
         self.task_owner_protected = record.task_owner_protected
         self.waiters = 0
         self.compaction_pending = False
+        self.completion_seq = record.completion_seq
 
     @property
     def fingerprint(self) -> str:
@@ -493,6 +508,8 @@ class ToolRuntime:
         max_full_receipts: int | None = None,
         seal_compacted_requests: bool = False,
         evict_durable_requests: bool = False,
+        history_store: SqliteHistoryStore | None = None,
+        history_keep_terminal: int | None = 0,
     ) -> None:
         if not _valid_timeout(cleanup_grace_s):
             raise ValueError(
@@ -516,11 +533,31 @@ class ToolRuntime:
             raise ValueError(
                 "evict_durable_requests requires a SqliteStore"
             )
+        if history_store is not None and not isinstance(
+            history_store, SqliteHistoryStore
+        ):
+            raise TypeError(
+                "history_store must be a SqliteHistoryStore or None"
+            )
+        if history_keep_terminal is not None and (
+            isinstance(history_keep_terminal, bool)
+            or not isinstance(history_keep_terminal, int)
+            or history_keep_terminal < 0
+        ):
+            raise ValueError(
+                "history_keep_terminal must be a non-negative integer or None"
+            )
+        if history_keep_terminal is not None and history_store is None:
+            # The manager may bind a cold store after runtime construction;
+            # keep the configured direct-retention hint until a store exists.
+            pass
         self._cleanup_grace_s = float(cleanup_grace_s)
         self._store = store
         self._max_full_receipts = max_full_receipts
         self._seal_compacted_requests = seal_compacted_requests
         self._evict_durable_requests = evict_durable_requests
+        self._history_store = history_store
+        self._history_keep_terminal = history_keep_terminal
         self._cond = threading.Condition(threading.RLock())
         self._plugins: dict[str, _PluginRecord] = {}
         self._tools: dict[str, _Tool] = {}
@@ -535,6 +572,10 @@ class ToolRuntime:
         ] = OrderedDict()
         self._retention_candidates_peak = 0
         self._retention_candidates_pruned = 0
+        self._cold_spilled_requests_total = 0
+        self._cold_spill_failures_total = 0
+        self._cold_spill_skipped_total = 0
+        self._completion_seq = 0
         self._lifecycle_listeners: list[
             Callable[[str, str, tuple[str, ...]], None]
         ] = []
@@ -1045,6 +1086,189 @@ class ToolRuntime:
                     duplicate_record = existing
                     cached_duplicate = cached
                 else:
+                    cold_value: ColdHistoryRecord | None = None
+                    if self._history_store is not None:
+                        cold_state, cold_value = (
+                            self._cold_lookup_locked(safe_request_id)
+                        )
+                        if cold_state == "error":
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                self._storage_error_code_from_string(
+                                    cold_value
+                                ),
+                            )
+                        if (
+                            cold_state == "ok"
+                            and not isinstance(
+                                cold_value, ColdHistoryRecord
+                            )
+                        ):
+                            cold_value = None
+                    host_row = None
+                    if (
+                        store is not None
+                        and self._history_store is not None
+                    ):
+                        try:
+                            host_row = (
+                                store._lookup_consistency_for_host(
+                                    safe_request_id
+                                )
+                            )
+                        except StoreError as exc:
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                self._storage_error_code(exc),
+                            )
+                        except Exception:
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                "STORAGE_UNAVAILABLE",
+                            )
+                    if (
+                        host_row is not None
+                        and host_row.ownership == "managed"
+                    ):
+                        return _tool_receipt(
+                            safe_request_id,
+                            safe_tool_id,
+                            "REQUEST_CONFLICT",
+                        )
+                    if (
+                        host_row is not None
+                        and host_row.ownership == "legacy"
+                    ):
+                        return _tool_receipt(
+                            safe_request_id,
+                            safe_tool_id,
+                            "STORE_UNTRUSTED",
+                        )
+                    if host_row is not None:
+                        if host_row.ownership not in (
+                            "unmanaged",
+                            "managed",
+                        ):
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                "STORE_UNTRUSTED",
+                            )
+                        if (
+                            host_row.ownership == "unmanaged"
+                            and cold_value is not None
+                            and not cold_record_matches_host_row(
+                                cold_value, host_row
+                            )
+                        ):
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                "STORE_UNTRUSTED",
+                            )
+                    if cold_value is not None:
+                        if (
+                            host_row is not None
+                            and host_row.ownership == "unmanaged"
+                            and not cold_record_matches_host_row(
+                                cold_value, host_row
+                            )
+                        ):
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                "STORE_UNTRUSTED",
+                            )
+                        if (
+                            task_owner_protected
+                            or cold_value.ownership == "managed"
+                        ):
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                "REQUEST_CONFLICT",
+                            )
+                        if cold_value.required_permissions is not None:
+                            if (
+                                not isinstance(
+                                    authorization, Authorization
+                                )
+                                or not authorization.allows(
+                                    cold_value.required_permissions
+                                )
+                            ):
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    "PERMISSION_DENIED",
+                                )
+                        if (
+                            cold_value.tool_id != safe_tool_id
+                            or cold_value.fingerprint
+                            != fingerprint_digest
+                        ):
+                            return _tool_receipt(
+                                safe_request_id,
+                                safe_tool_id,
+                                "REQUEST_CONFLICT",
+                            )
+                        return self._cold_receipt_for_invoke(
+                            cold_value,
+                            safe_request_id,
+                            safe_tool_id,
+                        )
+                    if host_row is None:
+                        if self._history_store is not None:
+                            if (
+                                cancel_token is not None
+                                and getattr(
+                                    cancel_token,
+                                    "is_cancelled",
+                                    False,
+                                )
+                            ):
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    "CANCELLED",
+                                )
+                            try:
+                                if (
+                                    not self._history_store.can_accept_new()
+                                ):
+                                    if (
+                                        cancel_token is not None
+                                        and getattr(
+                                            cancel_token,
+                                            "is_cancelled",
+                                            False,
+                                        )
+                                    ):
+                                        return _tool_receipt(
+                                            safe_request_id,
+                                            safe_tool_id,
+                                            "CANCELLED",
+                                        )
+                                    return _tool_receipt(
+                                        safe_request_id,
+                                        safe_tool_id,
+                                        "STORAGE_CAPACITY",
+                                    )
+                            except StoreError as exc:
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    self._storage_error_code(exc),
+                                )
+                            except Exception:
+                                return _tool_receipt(
+                                    safe_request_id,
+                                    safe_tool_id,
+                                    "STORAGE_UNAVAILABLE",
+                                )
                     selected_timeout = float(
                         timeout_s if timeout_s is not None else tool.default_timeout_s
                     )
@@ -1062,6 +1286,15 @@ class ToolRuntime:
                         task_owner_protected=task_owner_protected,
                     )
                     self._requests[safe_request_id] = record
+                    if task_owner is not None:
+                        try:
+                            setattr(
+                                task_owner,
+                                "runtime_record_created",
+                                True,
+                            )
+                        except Exception:
+                            pass
                     plugin.active.add(record)
                     handler = tool.handler
                     delegated = True
@@ -1166,7 +1399,17 @@ class ToolRuntime:
             store = self._store
             if store is None:
                 existing = existing_memory
-                if existing is None or existing.tool_id != safe_tool_id:
+                if existing is None:
+                    if self._history_store is not None:
+                        return self._cold_query_receipt(
+                            safe_request_id,
+                            safe_tool_id,
+                            authorization,
+                        )
+                    return self._query_not_found(
+                        safe_request_id, safe_tool_id
+                    )
+                if existing.tool_id != safe_tool_id:
                     return self._query_not_found(safe_request_id, safe_tool_id)
                 if not existing.finalized or existing.receipt is None:
                     return self._query_unknown(safe_request_id, safe_tool_id)
@@ -1229,6 +1472,63 @@ class ToolRuntime:
             return self._query_storage_error(
                 safe_request_id, safe_tool_id, "STORE_UNTRUSTED"
             )
+        cold_record: ColdHistoryRecord | None = None
+        if self._history_store is not None:
+            cold_state, cold_value = self._cold_lookup_locked(
+                safe_request_id
+            )
+            if cold_state == "error":
+                return self._query_storage_error(
+                    safe_request_id,
+                    safe_tool_id,
+                    self._storage_error_code_from_string(
+                        cold_value
+                        if isinstance(cold_value, str)
+                        else None
+                    ),
+                )
+            if cold_state == "ok" and isinstance(
+                cold_value, ColdHistoryRecord
+            ):
+                cold_record = cold_value
+            if cold_record is not None:
+                try:
+                    host_row = (
+                        store._lookup_consistency_for_host(
+                            safe_request_id
+                        )
+                    )
+                except StoreError as exc:
+                    return self._query_storage_error(
+                        safe_request_id,
+                        safe_tool_id,
+                        exc.code,
+                    )
+                except Exception:
+                    return self._query_storage_error(
+                        safe_request_id, safe_tool_id
+                    )
+                if host_row is not None:
+                    if host_row.ownership == "managed":
+                        return self._query_not_found(
+                            safe_request_id, safe_tool_id
+                        )
+                    if (
+                        host_row.ownership == "legacy"
+                        or not cold_record_matches_host_row(
+                            cold_record, host_row
+                        )
+                    ):
+                        return self._query_storage_error(
+                            safe_request_id,
+                            safe_tool_id,
+                            "STORE_UNTRUSTED",
+                        )
+                return self._cold_query_receipt(
+                    safe_request_id,
+                    safe_tool_id,
+                    authorization,
+                )
         if lookup.kind == "terminal":
             code = lookup.outcome_code
             status = TERMINAL_OUTCOME_STATUS.get(code) if code else None
@@ -1247,7 +1547,134 @@ class ToolRuntime:
             )
         if lookup.kind == "unknown":
             return self._query_unknown(safe_request_id, safe_tool_id)
+        if (
+            lookup.kind == "not_found"
+            and self._history_store is not None
+        ):
+            return self._cold_query_receipt(
+                safe_request_id,
+                safe_tool_id,
+                authorization,
+            )
         return self._query_not_found(safe_request_id, safe_tool_id)
+
+    def _cold_lookup_locked(
+        self, request_id: str
+    ) -> tuple[str, ColdHistoryRecord | str | None]:
+        store = self._history_store
+        if store is None:
+            return ("not_found", None)
+        try:
+            record = store.lookup_record(request_id)
+        except StoreError as exc:
+            return ("error", exc.code)
+        except Exception:
+            return ("error", "STORAGE_UNAVAILABLE")
+        if record is None:
+            return ("not_found", None)
+        return ("ok", record)
+
+    @staticmethod
+    def _storage_error_code_from_string(code: str | None) -> str:
+        if code in (
+            "STORAGE_UNAVAILABLE",
+            "STORE_UNTRUSTED",
+            "STORAGE_CAPACITY",
+        ):
+            return code
+        return "STORAGE_UNAVAILABLE"
+
+    @staticmethod
+    def _cold_receipt_for_invoke(
+        record: ColdHistoryRecord,
+        request_id: str,
+        tool_id: str,
+    ) -> ToolReceipt:
+        return ToolReceipt(
+            request_id=request_id,
+            tool_id=tool_id,
+            status=record.receipt_status,
+            code=record.receipt_code,
+            message=record.receipt_message,
+            result=None,
+        )
+
+    def _cold_query_receipt(
+        self,
+        request_id: str,
+        tool_id: str,
+        authorization: Authorization,
+    ) -> ReceiptQuery:
+        state, value = self._cold_lookup_locked(request_id)
+        if state == "error":
+            return self._query_storage_error(
+                request_id,
+                tool_id,
+                self._storage_error_code_from_string(
+                    value if isinstance(value, str) else None
+                ),
+            )
+        if state != "ok" or not isinstance(value, ColdHistoryRecord):
+            return self._query_not_found(request_id, tool_id)
+        if value.ownership == "managed":
+            return self._query_not_found(request_id, tool_id)
+        if (
+            not isinstance(authorization, Authorization)
+            or (
+                value.required_permissions is not None
+                and not authorization.allows(
+                    value.required_permissions
+                )
+            )
+        ):
+            return self._query_denied(request_id, tool_id)
+        if value.tool_id != tool_id:
+            return self._query_not_found(request_id, tool_id)
+        if value.receipt_status == "terminal_summary":
+            outcome_status = TERMINAL_OUTCOME_STATUS.get(
+                value.receipt_code
+            )
+            if outcome_status is None:
+                return self._query_unknown(request_id, tool_id)
+            return ReceiptQuery(
+                request_id,
+                tool_id,
+                "terminal",
+                outcome_status,
+                value.receipt_code,
+                value.receipt_message,
+                False,
+            )
+        if value.receipt_status in (
+            "ok",
+            "failed",
+            "timeout",
+            "cancelled",
+        ):
+            return ReceiptQuery(
+                request_id,
+                tool_id,
+                "terminal",
+                value.receipt_status,
+                value.receipt_code,
+                _SUMMARY_MESSAGE,
+                False,
+            )
+        if value.receipt_status == "unknown":
+            return ReceiptQuery(
+                request_id,
+                tool_id,
+                "unknown",
+                "unknown",
+                value.receipt_code,
+                _UNKNOWN_QUERY_MESSAGE,
+                False,
+            )
+        if value.receipt_status == "storage_error":
+            return self._query_storage_error(
+                request_id, tool_id, value.receipt_code
+            )
+        return self._query_unknown(request_id, tool_id)
 
     def _run_persistent_invocation(
         self,
@@ -1475,7 +1902,12 @@ class ToolRuntime:
     def _storage_error_code(error: StoreError) -> str:
         return (
             error.code
-            if error.code in ("STORAGE_UNAVAILABLE", "STORE_UNTRUSTED")
+            if error.code
+            in (
+                "STORAGE_UNAVAILABLE",
+                "STORE_UNTRUSTED",
+                "STORAGE_CAPACITY",
+            )
             else "STORAGE_UNAVAILABLE"
         )
 
@@ -1537,6 +1969,14 @@ class ToolRuntime:
                     and self._max_full_receipts is not None
                 ):
                     self._enforce_full_receipt_limit_locked()
+                if (
+                    record.finalized
+                    and self._history_store is not None
+                    and self._history_keep_terminal is not None
+                ):
+                    self._spill_direct_locked(
+                        self._history_keep_terminal
+                    )
 
     def _request_abort(self, record: _RequestRecord, reason: str) -> None:
         with self._cond:
@@ -1650,6 +2090,16 @@ class ToolRuntime:
                 _STORE_UNTRUSTED_QUERY_MESSAGE,
                 False,
             )
+        if code == "STORAGE_CAPACITY":
+            return ReceiptQuery(
+                request_id,
+                tool_id,
+                "storage_error",
+                "storage_error",
+                "STORAGE_CAPACITY",
+                _STORAGE_CAPACITY_QUERY_MESSAGE,
+                False,
+            )
         return ReceiptQuery(
             request_id,
             tool_id,
@@ -1663,6 +2113,8 @@ class ToolRuntime:
     def _finish_locked(self, record: _RequestRecord, receipt: ToolReceipt) -> None:
         record.receipt = receipt
         record.finalized = True
+        self._completion_seq += 1
+        record.completion_seq = self._completion_seq
         record.handler_result = None
         record.handler_failure_code = None
         record.execution_guard = None
@@ -1681,6 +2133,11 @@ class ToolRuntime:
                 self._remember_retention_candidate_locked(record)
         if self._max_full_receipts is not None:
             self._enforce_full_receipt_limit_locked()
+        if (
+            self._history_store is not None
+            and self._history_keep_terminal is not None
+        ):
+            self._spill_direct_locked(self._history_keep_terminal)
 
     def _finish_placeholder_locked(
         self, record: _RequestRecord, receipt: ToolReceipt
@@ -1768,6 +2225,12 @@ class ToolRuntime:
             and self._max_full_receipts is not None
         ):
             self._enforce_full_receipt_limit_locked()
+        if (
+            record.waiters == 0
+            and self._history_store is not None
+            and self._history_keep_terminal is not None
+        ):
+            self._spill_direct_locked(self._history_keep_terminal)
 
     def _compact_record_locked(
         self, record: _RequestRecord | _SealedRequest
@@ -1943,6 +2406,400 @@ class ToolRuntime:
                 continue
             break
 
+    @property
+    def history_store(self) -> SqliteHistoryStore | None:
+        return self._history_store
+
+    def _bind_history_store(
+        self, store: SqliteHistoryStore
+    ) -> SqliteHistoryStore:
+        if not isinstance(store, SqliteHistoryStore):
+            raise TypeError(
+                "history_store must be a SqliteHistoryStore"
+            )
+        with self._cond:
+            if self._history_store is None:
+                self._history_store = store
+            elif self._history_store is not store:
+                raise ValueError(
+                    "runtime is already bound to a different history store"
+                )
+            return self._history_store
+
+    @staticmethod
+    def _request_cold_safe(record: Any) -> bool:
+        return bool(
+            record.finalized
+            and record.receipt is not None
+            and record.waiters == 0
+            and (not record.worker_started or record.worker_done)
+            and (
+                record.worker_exited is None
+                or record.worker_exited.is_set()
+            )
+            and not record.compaction_pending
+        )
+
+    @staticmethod
+    def _runtime_record_matches_host_row(
+        record: Any, host: Any
+    ) -> bool:
+        expected_ownership = (
+            "managed"
+            if getattr(record, "task_owner_protected", False)
+            else "unmanaged"
+        )
+        if (
+            host is None
+            or getattr(host, "ownership", None)
+            != expected_ownership
+        ):
+            return False
+        if getattr(host, "tool_id", None) != record.tool_id:
+            return False
+        if getattr(host, "fingerprint", None) != record.fingerprint:
+            return False
+        receipt = record.receipt
+        if receipt is None:
+            return False
+        phase = getattr(host, "phase", None)
+        outcome = getattr(host, "outcome_code", None)
+        if phase == "terminal":
+            if outcome not in TERMINAL_OUTCOME_STATUS:
+                return False
+            if receipt.code != outcome:
+                return False
+            return receipt.status in (
+                TERMINAL_OUTCOME_STATUS[outcome],
+                "terminal_summary",
+            )
+        if phase == "claimed":
+            return (
+                outcome is None
+                and receipt.status == "unknown"
+                and receipt.code
+                in ("OUTCOME_UNKNOWN", "TERMINAL_WRITE_FAILED")
+            )
+        return False
+
+    def _cold_direct_record_locked(
+        self, record: _RequestRecord | _SealedRequest
+    ) -> ColdHistoryRecord | None:
+        receipt = record.receipt
+        if receipt is None or receipt.result is not None:
+            return None
+        if receipt.status in (
+            "ok",
+            "failed",
+            "timeout",
+            "cancelled",
+        ):
+            status = "terminal_summary"
+            message = _RECLAIMED_SUMMARY_MESSAGE
+        elif receipt.status in (
+            "terminal_summary",
+            "unknown",
+            "conflict",
+            "storage_error",
+        ):
+            status = receipt.status
+            message = receipt.message
+        else:
+            return None
+        cancel_requested = (
+            receipt.code in ("CANCELLED", "PLUGIN_STOPPED")
+            or getattr(record, "abort_reason", None)
+            in ("cancelled", "plugin_stopped")
+        )
+        try:
+            return ColdHistoryRecord(
+                request_id=record.request_id,
+                tool_id=record.tool_id,
+                fingerprint=record.fingerprint,
+                ownership="unmanaged",
+                manager_binding=None,
+                grant_binding=None,
+                required_permissions=None,
+                receipt_status=status,
+                receipt_code=receipt.code,
+                receipt_message=message,
+                reclaimed=True,
+                cancel_requested=bool(cancel_requested),
+                completed_seq=record.completion_seq or None,
+                source="runtime",
+            )
+        except (TypeError, ValueError):
+            return None
+
+    def _spill_direct_locked(
+        self, keep_terminal: int
+    ) -> dict[str, int]:
+        store = self._history_store
+        result = {
+            "spilled": 0,
+            "failed": 0,
+            "skipped": 0,
+            "kept": 0,
+        }
+        if store is None:
+            return result
+        direct = [
+            record
+            for record in self._requests.values()
+            if record.task_owner is None
+            and not record.task_owner_protected
+            and record.finalized
+            and record.receipt is not None
+        ]
+        direct.sort(
+            key=lambda record: (
+                int(getattr(record, "completion_seq", 0)),
+                record.request_id,
+            ),
+            reverse=True,
+        )
+        keep_count = min(max(0, int(keep_terminal)), len(direct))
+        result["kept"] = keep_count
+        for record in direct[keep_count:]:
+            if not self._request_cold_safe(record):
+                result["skipped"] += 1
+                continue
+            request_id = record.request_id
+            tool_id = record.tool_id
+            if self._store is not None:
+                try:
+                    host_row = (
+                        self._store._lookup_consistency_for_host(
+                            request_id
+                        )
+                    )
+                except StoreError:
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+                except Exception:
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+                if not self._runtime_record_matches_host_row(
+                    record, host_row
+                ):
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+            try:
+                if not store.can_accept_new():
+                    self._cold_spill_failures_total += 1
+                    result["failed"] += 1
+                    continue
+            except StoreError:
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            except Exception:
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            if not record.compacted:
+                if not self._compact_record_locked(record):
+                    self._cold_spill_skipped_total += 1
+                    result["skipped"] += 1
+                    continue
+            cold_record = self._cold_direct_record_locked(record)
+            if cold_record is None:
+                self._cold_spill_skipped_total += 1
+                result["skipped"] += 1
+                continue
+            try:
+                outcome = store.insert(cold_record)
+            except StoreError:
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            except Exception:
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            if outcome not in ("inserted", "existing"):
+                self._cold_spill_failures_total += 1
+                result["failed"] += 1
+                continue
+            current = self._requests.get(request_id)
+            if current is not None:
+                if (
+                    current.task_owner is not None
+                    or current.tool_id != tool_id
+                ):
+                    self._cold_spill_skipped_total += 1
+                    result["skipped"] += 1
+                    continue
+                del self._requests[request_id]
+                self._forget_retention_candidate_locked(current)
+            self._cold_spilled_requests_total += 1
+            result["spilled"] += 1
+            self._cond.notify_all()
+        return result
+
+    def spill_terminal_history(
+        self, keep_terminal: int = 0
+    ) -> dict[str, Any]:
+        if isinstance(keep_terminal, bool) or not isinstance(
+            keep_terminal, int
+        ) or keep_terminal < 0:
+            raise ValueError(
+                "keep_terminal must be a non-negative integer"
+            )
+        with self._cond:
+            if self._history_store is None:
+                stats = self._retention_stats_locked()
+                stats.update(
+                    {
+                        "enabled": False,
+                        "spilled": 0,
+                        "failed": 0,
+                        "skipped": 0,
+                        "kept": 0,
+                    }
+                )
+                return stats
+            outcome = self._spill_direct_locked(keep_terminal)
+            stats = self._retention_stats_locked()
+            stats.update({"enabled": True, **outcome})
+            return stats
+
+    def _archive_task_request_to_cold(
+        self,
+        request_id: str,
+        tool_id: str,
+        owner_token: object | None,
+        expected_fingerprint: str,
+        writer: Callable[[], str],
+        *,
+        managed: bool = False,
+        expected_outcome_code: str | None = None,
+    ) -> str:
+        if (
+            owner_token is None
+            or not callable(writer)
+            or not _valid_request_id(request_id)
+            or not _valid_id(tool_id)
+        ):
+            return "invalid"
+        with self._cond:
+            record = self._requests.get(request_id)
+            if record is not None:
+                if (
+                    record.tool_id != tool_id
+                    or record.task_owner is not owner_token
+                ):
+                    return "not_owned"
+                if record.fingerprint != expected_fingerprint:
+                    return "fingerprint_mismatch"
+                if not self._request_cold_safe(record):
+                    return "not_safe"
+                if not record.compacted:
+                    if not self._compact_record_locked(record):
+                        return "not_safe"
+                current = self._requests.get(request_id)
+                if current is not None:
+                    if (
+                        current.tool_id != tool_id
+                        or current.task_owner is not owner_token
+                        or current.fingerprint
+                        != expected_fingerprint
+                        or not current.compacted
+                        or not self._request_cold_safe(current)
+                    ):
+                        return "not_safe"
+                host_check_record = (
+                    current if current is not None else record
+                )
+                if self._store is not None:
+                    try:
+                        host_row = (
+                            self._store._lookup_consistency_for_host(
+                                request_id
+                            )
+                        )
+                    except StoreError as exc:
+                        return f"error:{exc.code}"
+                    except Exception:
+                        return "error:STORAGE_UNAVAILABLE"
+                    if not self._runtime_record_matches_host_row(
+                        host_check_record, host_row
+                    ):
+                        return "host_mismatch"
+                try:
+                    outcome = writer()
+                except StoreError as exc:
+                    return f"error:{exc.code}"
+                except Exception:
+                    return "error:STORAGE_UNAVAILABLE"
+                if outcome not in ("inserted", "existing"):
+                    return str(outcome)
+                current = self._requests.get(request_id)
+                if current is not None:
+                    if (
+                        current.tool_id != tool_id
+                        or current.task_owner is not owner_token
+                    ):
+                        return "not_owned"
+                    del self._requests[request_id]
+                    self._forget_retention_candidate_locked(current)
+                    self._cold_spilled_requests_total += 1
+                    self._cond.notify_all()
+                    return "archived"
+                self._cold_spilled_requests_total += 1
+                self._cond.notify_all()
+                return "archived_evicted"
+            created = bool(
+                getattr(owner_token, "runtime_record_created", False)
+            )
+            if created:
+                if self._store is None:
+                    return "absent_unsafe"
+                try:
+                    stored = (
+                        self._store._lookup_consistency_for_host(
+                            request_id
+                        )
+                    )
+                except StoreError as exc:
+                    return f"error:{exc.code}"
+                except Exception:
+                    return "error:STORAGE_UNAVAILABLE"
+                if (
+                    stored is None
+                    or stored.ownership
+                    != ("managed" if managed else "unmanaged")
+                    or stored.tool_id != tool_id
+                    or stored.fingerprint != expected_fingerprint
+                ):
+                    return "absent_unsafe"
+                if expected_outcome_code is not None:
+                    if (
+                        stored.phase != "terminal"
+                        or stored.outcome_code
+                        != expected_outcome_code
+                    ):
+                        return "absent_unsafe"
+                elif (
+                    stored.phase != "claimed"
+                    or stored.outcome_code is not None
+                ):
+                    return "absent_unsafe"
+            try:
+                outcome = writer()
+            except StoreError as exc:
+                return f"error:{exc.code}"
+            except Exception:
+                return "error:STORAGE_UNAVAILABLE"
+            if outcome not in ("inserted", "existing"):
+                return str(outcome)
+            self._cold_spilled_requests_total += 1
+            self._cond.notify_all()
+            return "archived_absent"
+
     def retention_stats(self) -> dict[str, Any]:
         with self._cond:
             return self._retention_stats_locked()
@@ -1971,11 +2828,29 @@ class ToolRuntime:
             "max_full_receipts": self._max_full_receipts,
             "seal_compacted_requests": self._seal_compacted_requests,
             "evict_durable_requests": self._evict_durable_requests,
+            "history_store_enabled": self._history_store is not None,
+            "history_keep_terminal": self._history_keep_terminal,
+            "cold_spilled_requests_total": (
+                self._cold_spilled_requests_total
+            ),
+            "cold_spill_failures_total": (
+                self._cold_spill_failures_total
+            ),
+            "cold_spill_skipped_total": (
+                self._cold_spill_skipped_total
+            ),
         }
 
     def maintain_retention(self) -> dict[str, Any]:
         with self._cond:
             self._enforce_full_receipt_limit_locked()
+            if (
+                self._history_store is not None
+                and self._history_keep_terminal is not None
+            ):
+                self._spill_direct_locked(
+                    self._history_keep_terminal
+                )
             return self._retention_stats_locked()
 
     def _compact_request(

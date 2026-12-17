@@ -2546,8 +2546,88 @@ class RetentionGovernanceTests(unittest.TestCase):
             )
             self.assertEqual(
                 limits["max_tracked_tasks"]["main"],
-                32768 if runtime_governance else None,
+                (
+                    stability_acceptance.GOVERNED_MAX_TRACKED_TASKS[
+                        "main"
+                    ]
+                    if runtime_governance
+                    else None
+                ),
             )
+            self.assertEqual(
+                limits["max_tracked_tasks"]["auth"],
+                (
+                    stability_acceptance.GOVERNED_MAX_TRACKED_TASKS[
+                        "auth"
+                    ]
+                    if runtime_governance
+                    else None
+                ),
+            )
+            self.assertEqual(
+                limits["max_tracked_tasks"]["sqlite"],
+                (
+                    stability_acceptance.GOVERNED_MAX_TRACKED_TASKS[
+                        "sqlite"
+                    ]
+                    if runtime_governance
+                    else None
+                ),
+            )
+            self.assertEqual(
+                limits["history_store_enabled"],
+                runtime_governance,
+            )
+            if runtime_governance:
+                self.assertIsNotNone(limits["history_store"])
+                self.assertEqual(
+                    limits["history_store"]["page_size"],
+                    stability_acceptance.COLD_HISTORY_PAGE_SIZE,
+                )
+                self.assertEqual(
+                    limits["history_store"]["max_pages"],
+                    stability_acceptance.COLD_HISTORY_MAX_PAGES,
+                )
+                self.assertEqual(
+                    limits["history_store"]["max_bytes"],
+                    stability_acceptance.COLD_HISTORY_MAX_BYTES,
+                )
+                self.assertEqual(
+                    limits["history_keep_terminal"],
+                    {
+                        "main": 64,
+                        "auth": 32,
+                        "sqlite": 32,
+                    },
+                )
+                self.assertIsNotNone(
+                    limits["sqlite_store_capacity"]
+                )
+                self.assertEqual(
+                    limits["sqlite_store_capacity"][
+                        "max_pages"
+                    ],
+                    stability_acceptance.SQLITE_STORE_MAX_PAGES,
+                )
+                self.assertEqual(
+                    limits["sqlite_store_capacity"][
+                        "max_bytes"
+                    ],
+                    stability_acceptance.SQLITE_STORE_MAX_BYTES,
+                )
+            else:
+                self.assertIsNone(limits["history_store"])
+                self.assertIsNone(
+                    limits["sqlite_store_capacity"]
+                )
+                self.assertEqual(
+                    limits["history_keep_terminal"],
+                    {
+                        "main": None,
+                        "auth": None,
+                        "sqlite": None,
+                    },
+                )
         default_args = parser.parse_args(["--output", "x.json"])
         self.assertEqual(
             default_args.retention_profile, "governed"
@@ -2559,18 +2639,49 @@ class RetentionGovernanceTests(unittest.TestCase):
         governed_limits = stability_acceptance._retention_limits(
             True, True
         )
-        self.assertGreater(
+        # Stage 10 keeps the hot layer bounded well below the 1800 s
+        # cumulative design workload and relies on explicit cold-tier
+        # offload instead of raising the hot threshold.
+        self.assertEqual(
+            governed_limits["max_tracked_tasks"],
+            {
+                "main": stability_acceptance.GOVERNED_MAX_TRACKED_TASKS[
+                    "main"
+                ],
+                "auth": stability_acceptance.GOVERNED_MAX_TRACKED_TASKS[
+                    "auth"
+                ],
+                "sqlite": stability_acceptance.GOVERNED_MAX_TRACKED_TASKS[
+                    "sqlite"
+                ],
+            },
+        )
+        self.assertLess(
             governed_limits["max_tracked_tasks"]["main"],
-            13143 * 2,
+            13143,
         )
-        self.assertGreater(
+        self.assertLess(
             governed_limits["max_tracked_tasks"]["auth"],
-            1795 * 2,
+            1795,
         )
-        self.assertGreater(
+        self.assertLess(
             governed_limits["max_tracked_tasks"]["sqlite"],
-            1795 * 2,
+            1795,
         )
+        cold_budget_bytes = (
+            governed_limits["history_store"]["max_pages"]
+            * governed_limits["history_store"]["page_size"]
+        )
+        self.assertGreater(cold_budget_bytes, 16 * 1024 * 1024)
+        self.assertGreater(
+            governed_limits["history_store"]["max_bytes"],
+            16 * 1024 * 1024,
+        )
+        sqlite_budget_bytes = (
+            governed_limits["sqlite_store_capacity"]["max_pages"]
+            * governed_limits["sqlite_store_capacity"]["page_size"]
+        )
+        self.assertGreater(sqlite_budget_bytes, 4 * 1024 * 1024)
         self.assertGreater(
             governed_limits["max_retired_grants"], 1795
         )

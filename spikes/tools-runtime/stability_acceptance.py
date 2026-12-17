@@ -46,6 +46,7 @@ from tools_runtime import (  # noqa: E402
     PluginSpec,
     ProcessExecutor,
     ProcessPluginSpec,
+    SqliteHistoryStore,
     SqliteStore,
     SyntheticCore,
     ToolRequest,
@@ -88,6 +89,26 @@ RETENTION_PROFILES = (
     "collector-only",
     "runtime-only",
 )
+COLD_HISTORY_PAGE_SIZE = 4096
+COLD_HISTORY_MAX_BYTES = 32 * 1024 * 1024
+COLD_HISTORY_MAX_PAGES = 8192
+COLD_HISTORY_JOURNAL_RESERVE_PAGES = 8
+COLD_HISTORY_INSERT_HEADROOM_PAGES = 2
+SQLITE_STORE_PAGE_SIZE = 4096
+SQLITE_STORE_MAX_BYTES = 8 * 1024 * 1024
+SQLITE_STORE_MAX_PAGES = 2048
+SQLITE_STORE_JOURNAL_RESERVE_PAGES = 8
+SQLITE_STORE_INSERT_HEADROOM_PAGES = 2
+GOVERNED_MAX_TRACKED_TASKS = {
+    "main": 512,
+    "auth": 128,
+    "sqlite": 128,
+}
+GOVERNED_HISTORY_KEEP_TERMINAL = {
+    "main": 64,
+    "auth": 32,
+    "sqlite": 32,
+}
 
 
 def _retention_profile_switches(
@@ -116,10 +137,73 @@ def _retention_limits(
         "manager_compact_retired_grants": runtime_governance,
         "max_retired_grants": 2048 if runtime_governance else None,
         "max_tracked_tasks": {
-            "main": 32768 if runtime_governance else None,
-            "auth": 4096 if runtime_governance else None,
-            "sqlite": 4096 if runtime_governance else None,
+            "main": (
+                GOVERNED_MAX_TRACKED_TASKS["main"]
+                if runtime_governance
+                else None
+            ),
+            "auth": (
+                GOVERNED_MAX_TRACKED_TASKS["auth"]
+                if runtime_governance
+                else None
+            ),
+            "sqlite": (
+                GOVERNED_MAX_TRACKED_TASKS["sqlite"]
+                if runtime_governance
+                else None
+            ),
         },
+        "history_store_enabled": runtime_governance,
+        "history_keep_terminal": {
+            "main": (
+                GOVERNED_HISTORY_KEEP_TERMINAL["main"]
+                if runtime_governance
+                else None
+            ),
+            "auth": (
+                GOVERNED_HISTORY_KEEP_TERMINAL["auth"]
+                if runtime_governance
+                else None
+            ),
+            "sqlite": (
+                GOVERNED_HISTORY_KEEP_TERMINAL["sqlite"]
+                if runtime_governance
+                else None
+            ),
+        },
+        "history_store": (
+            {
+                "page_size": COLD_HISTORY_PAGE_SIZE,
+                "max_bytes": COLD_HISTORY_MAX_BYTES,
+                "max_pages": COLD_HISTORY_MAX_PAGES,
+                "journal_reserve_pages": (
+                    COLD_HISTORY_JOURNAL_RESERVE_PAGES
+                ),
+                "insert_headroom_pages": (
+                    COLD_HISTORY_INSERT_HEADROOM_PAGES
+                ),
+                "journal_mode": "DELETE",
+                "temp_store": "MEMORY",
+                "auto_vacuum": "INCREMENTAL",
+            }
+            if runtime_governance
+            else None
+        ),
+        "sqlite_store_capacity": (
+            {
+                "page_size": SQLITE_STORE_PAGE_SIZE,
+                "max_bytes": SQLITE_STORE_MAX_BYTES,
+                "max_pages": SQLITE_STORE_MAX_PAGES,
+                "journal_reserve_pages": (
+                    SQLITE_STORE_JOURNAL_RESERVE_PAGES
+                ),
+                "insert_headroom_pages": (
+                    SQLITE_STORE_INSERT_HEADROOM_PAGES
+                ),
+            }
+            if runtime_governance
+            else None
+        ),
         "collector_profile": (
             "compact" if compact_collector else "legacy"
         ),
@@ -816,6 +900,35 @@ def _summarize_samples(
             "route_cache_evictions": peak(
                 "route_cache_evictions"
             ),
+            "cold_history_rows": peak("cold_history_rows"),
+            "cold_spilled_tasks_total": peak(
+                "cold_spilled_tasks_total"
+            ),
+            "cold_capacity_rejections_total": peak(
+                "cold_capacity_rejections_total"
+            ),
+            "cold_queries_total": peak("cold_queries_total"),
+            "cold_duplicates_total": peak(
+                "cold_duplicates_total"
+            ),
+            "cold_conflicts_total": peak(
+                "cold_conflicts_total"
+            ),
+            "history_store_page_count": peak(
+                "history_store_page_count"
+            ),
+            "history_store_file_bytes": peak(
+                "history_store_file_bytes"
+            ),
+            "history_store_freelist_count": peak(
+                "history_store_freelist_count"
+            ),
+            "sqlite_store_page_count": peak(
+                "sqlite_store_page_count"
+            ),
+            "sqlite_store_file_bytes": peak(
+                "sqlite_store_file_bytes"
+            ),
         },
         "cpu_end_minus_first_s": round(
             float(last["cpu_total_s"]) - float(first["cpu_total_s"]),
@@ -975,6 +1088,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
 
     process_log = temp_root / "process.log"
     sqlite_db = temp_root / "soak.sqlite3"
+    cold_history_db = temp_root / "cold-history.sqlite3"
     main_socket = temp_root / "main.sock"
     auth_socket = temp_root / "auth.sock"
     sqlite_socket = temp_root / "sqlite.sock"
@@ -986,6 +1100,8 @@ def run_acceptance(args: argparse.Namespace) -> int:
     anomalies: list[str] = []
     samples: list[dict[str, Any]] = []
     cleanup_info: dict[str, Any] = {}
+    cold_history_store: SqliteHistoryStore | None = None
+    cold_history_initial: dict[str, Any] | None = None
     cleanup_done = False
     setup_complete = False
     started_at_iso = _utc_now_iso()
@@ -1195,6 +1311,8 @@ def run_acceptance(args: argparse.Namespace) -> int:
         store: SqliteStore | None,
         tools: tuple[ToolSpec, ...],
         plugin_id: str,
+        *,
+        use_history_store: bool = True,
     ) -> ToolRuntime:
         runtime_options: dict[str, Any] = {}
         if runtime_governance:
@@ -1204,6 +1322,14 @@ def run_acceptance(args: argparse.Namespace) -> int:
             }
             if store is not None:
                 runtime_options["evict_durable_requests"] = True
+            if (
+                use_history_store
+                and cold_history_store is not None
+            ):
+                runtime_options["history_store"] = (
+                    cold_history_store
+                )
+                runtime_options["history_keep_terminal"] = 0
         runtime = ToolRuntime(
             cleanup_grace_s=0.2,
             store=store,
@@ -1300,6 +1426,81 @@ def run_acceptance(args: argparse.Namespace) -> int:
             route_cache_evictions += int(
                 route_stats.get("route_cache_evictions", 0)
             )
+        cold_store_stats: dict[str, Any] = {}
+        cold_store_error: str | None = None
+        if cold_history_store is not None:
+            try:
+                cold_store_stats = cold_history_store.stats()
+            except Exception as exc:
+                cold_store_error = (
+                    f"{type(exc).__name__}: {exc}"
+                )
+        sqlite_store_stats: dict[str, Any] = {}
+        sqlite_store_error: str | None = None
+        sqlite_manager = managers.get("sqlite")
+        sqlite_store = (
+            getattr(sqlite_manager._runtime, "_store", None)
+            if sqlite_manager is not None
+            else None
+        )
+        if sqlite_store is not None and getattr(
+            sqlite_store, "capacity_configured", False
+        ):
+            try:
+                sqlite_store_stats = (
+                    sqlite_store.capacity_stats()
+                )
+            except Exception as exc:
+                sqlite_store_error = (
+                    f"{type(exc).__name__}: {exc}"
+                )
+        cold_history_rows = int(
+            cold_store_stats.get("row_count", 0)
+        )
+        cold_spilled_tasks_total = sum(
+            int(
+                item.get(
+                    "cold_spilled_tasks_total", 0
+                )
+            )
+            for item in manager_stats.values()
+        )
+        cold_spill_failures_total = sum(
+            int(
+                item.get(
+                    "cold_spill_failures_total", 0
+                )
+            )
+            for item in manager_stats.values()
+        )
+        cold_capacity_rejections_total = sum(
+            int(
+                item.get(
+                    "cold_capacity_rejections_total", 0
+                )
+            )
+            for item in manager_stats.values()
+        )
+        cold_spill_blocked_capacity_total = sum(
+            int(
+                item.get(
+                    "cold_spill_blocked_capacity_total", 0
+                )
+            )
+            for item in manager_stats.values()
+        )
+        cold_queries_total = sum(
+            int(item.get("cold_queries_total", 0))
+            for item in manager_stats.values()
+        )
+        cold_duplicates_total = sum(
+            int(item.get("cold_duplicates_total", 0))
+            for item in manager_stats.values()
+        )
+        cold_conflicts_total = sum(
+            int(item.get("cold_conflicts_total", 0))
+            for item in manager_stats.values()
+        )
         recorder.observe_peak("queued_tasks", queued)
         recorder.observe_peak("running_tasks", running)
         recorder.observe_peak("active_dispatches", dispatches)
@@ -1324,6 +1525,21 @@ def run_acceptance(args: argparse.Namespace) -> int:
         recorder.observe_peak(
             "runtime_retention_candidates",
             runtime_retention_candidates,
+        )
+        recorder.observe_peak(
+            "cold_history_rows", cold_history_rows
+        )
+        recorder.observe_peak(
+            "cold_spilled_tasks_total",
+            cold_spilled_tasks_total,
+        )
+        recorder.observe_peak(
+            "history_store_page_count",
+            int(cold_store_stats.get("page_count", 0)),
+        )
+        recorder.observe_peak(
+            "sqlite_store_page_count",
+            int(sqlite_store_stats.get("page_count", 0)),
         )
         return {
             "rss_bytes": metrics_now["rss_bytes"],
@@ -1371,6 +1587,78 @@ def run_acceptance(args: argparse.Namespace) -> int:
             ),
             "route_cache_entries": route_cache_entries,
             "route_cache_evictions": route_cache_evictions,
+            "cold_history_enabled": (
+                cold_history_store is not None
+            ),
+            "cold_history_rows": cold_history_rows,
+            "cold_store_error": cold_store_error,
+            "cold_spilled_tasks_total": (
+                cold_spilled_tasks_total
+            ),
+            "cold_spill_failures_total": (
+                cold_spill_failures_total
+            ),
+            "cold_spill_blocked_capacity_total": (
+                cold_spill_blocked_capacity_total
+            ),
+            "cold_capacity_rejections_total": (
+                cold_capacity_rejections_total
+            ),
+            "cold_queries_total": cold_queries_total,
+            "cold_duplicates_total": cold_duplicates_total,
+            "cold_conflicts_total": cold_conflicts_total,
+            "history_store_page_count": cold_store_stats.get(
+                "page_count"
+            ),
+            "history_store_freelist_count": (
+                cold_store_stats.get("freelist_count")
+            ),
+            "history_store_db_bytes": cold_store_stats.get(
+                "db_bytes"
+            ),
+            "history_store_file_bytes": cold_store_stats.get(
+                "file_bytes"
+            ),
+            "history_store_journal_bytes": (
+                cold_store_stats.get("journal_bytes")
+            ),
+            "history_store_wal_bytes": cold_store_stats.get(
+                "wal_bytes"
+            ),
+            "history_store_shm_bytes": cold_store_stats.get(
+                "shm_bytes"
+            ),
+            "history_store_max_bytes": cold_store_stats.get(
+                "max_bytes"
+            ),
+            "history_store_max_pages": cold_store_stats.get(
+                "max_pages"
+            ),
+            "history_store_effective_page_limit": (
+                cold_store_stats.get("effective_page_limit")
+            ),
+            "history_store_can_accept_new": (
+                cold_store_stats.get("can_accept_new")
+            ),
+            "sqlite_store_page_count": sqlite_store_stats.get(
+                "page_count"
+            ),
+            "sqlite_store_freelist_count": (
+                sqlite_store_stats.get("freelist_count")
+            ),
+            "sqlite_store_file_bytes": sqlite_store_stats.get(
+                "file_bytes"
+            ),
+            "sqlite_store_row_count": sqlite_store_stats.get(
+                "row_count"
+            ),
+            "sqlite_store_capacity_rejections": (
+                sqlite_store_stats.get("capacity_rejections")
+            ),
+            "sqlite_store_can_accept_new": (
+                sqlite_store_stats.get("can_accept_new")
+            ),
+            "sqlite_store_error": sqlite_store_error,
             "managers": manager_stats,
         }
 
@@ -2826,6 +3114,69 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     errors.append(
                         f"executor close: {type(exc).__name__}: {exc}"
                     )
+            final_manager_stats: dict[str, Any] = {}
+            for name, manager in managers.items():
+                try:
+                    final_manager_stats[name] = (
+                        manager.stats().to_dict()
+                    )
+                except Exception as exc:
+                    final_manager_stats[name] = {
+                        "error": f"{type(exc).__name__}: {exc}"
+                    }
+            cleanup_info["manager_stats_final"] = (
+                final_manager_stats
+            )
+            if cold_history_store is not None:
+                cold_final: dict[str, Any] = {
+                    "enabled": True,
+                    "managers": {},
+                }
+                try:
+                    cold_final["store"] = (
+                        cold_history_store.stats()
+                    )
+                except Exception as exc:
+                    cold_final["store"] = {
+                        "error": f"{type(exc).__name__}: {exc}"
+                    }
+                for name, manager in managers.items():
+                    try:
+                        cold_final["managers"][name] = (
+                            manager.cold_history_stats()
+                        )
+                    except Exception as exc:
+                        cold_final["managers"][name] = {
+                            "error": (
+                                f"{type(exc).__name__}: {exc}"
+                            )
+                        }
+                sqlite_manager = managers.get("sqlite")
+                sqlite_store = (
+                    getattr(
+                        sqlite_manager._runtime,
+                        "_store",
+                        None,
+                    )
+                    if sqlite_manager is not None
+                    else None
+                )
+                if sqlite_store is not None and getattr(
+                    sqlite_store,
+                    "capacity_configured",
+                    False,
+                ):
+                    try:
+                        cold_final["sqlite_store"] = (
+                            sqlite_store.capacity_stats()
+                        )
+                    except Exception as exc:
+                        cold_final["sqlite_store"] = {
+                            "error": (
+                                f"{type(exc).__name__}: {exc}"
+                            )
+                        }
+                cleanup_info["cold_history"] = cold_final
             try:
                 shutil.rmtree(temp_root)
             except Exception as exc:
@@ -2841,6 +3192,43 @@ def run_acceptance(args: argparse.Namespace) -> int:
     execution_check: dict[str, Any] | None = None
     try:
         clock = _ManualClock()
+        if runtime_governance:
+            cold_history_store = SqliteHistoryStore(
+                str(cold_history_db),
+                page_size=COLD_HISTORY_PAGE_SIZE,
+                max_bytes=COLD_HISTORY_MAX_BYTES,
+                max_pages=COLD_HISTORY_MAX_PAGES,
+                journal_reserve_pages=(
+                    COLD_HISTORY_JOURNAL_RESERVE_PAGES
+                ),
+                insert_headroom_pages=(
+                    COLD_HISTORY_INSERT_HEADROOM_PAGES
+                ),
+            )
+            cold_history_initial = (
+                cold_history_store.stats()
+            )
+
+        def make_sqlite_store() -> SqliteStore:
+            options: dict[str, Any] = {
+                "busy_timeout_s": 0.05,
+            }
+            if runtime_governance:
+                options.update(
+                    page_size=SQLITE_STORE_PAGE_SIZE,
+                    max_bytes=SQLITE_STORE_MAX_BYTES,
+                    max_pages=SQLITE_STORE_MAX_PAGES,
+                    journal_reserve_pages=(
+                        SQLITE_STORE_JOURNAL_RESERVE_PAGES
+                    ),
+                    insert_headroom_pages=(
+                        SQLITE_STORE_INSERT_HEADROOM_PAGES
+                    ),
+                )
+            return SqliteStore(
+                str(sqlite_db), **options
+            )
+
         main_tools: list[ToolSpec] = []
 
         def echo_handler(
@@ -2945,7 +3333,13 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     "seal_terminal_tasks": True,
                     "compact_retired_grants": True,
                     "max_retired_grants": 2048,
-                    "max_tracked_tasks": 32768,
+                    "max_tracked_tasks": (
+                        GOVERNED_MAX_TRACKED_TASKS["main"]
+                    ),
+                    "history_store": cold_history_store,
+                    "history_keep_terminal": (
+                        GOVERNED_HISTORY_KEEP_TERMINAL["main"]
+                    ),
                 }
                 if runtime_governance
                 else {}
@@ -2990,7 +3384,13 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     "seal_terminal_tasks": True,
                     "compact_retired_grants": True,
                     "max_retired_grants": 2048,
-                    "max_tracked_tasks": 4096,
+                    "max_tracked_tasks": (
+                        GOVERNED_MAX_TRACKED_TASKS["auth"]
+                    ),
+                    "history_store": cold_history_store,
+                    "history_keep_terminal": (
+                        GOVERNED_HISTORY_KEEP_TERMINAL["auth"]
+                    ),
                 }
                 if runtime_governance
                 else {}
@@ -3017,7 +3417,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         )
         recorder.expect_execution("soak.sqlite", 0)
         runtime_sql_baseline = make_runtime(
-            SqliteStore(sqlite_db, busy_timeout_s=0.05),
+            make_sqlite_store(),
             (
                 ToolSpec(
                     "soak.sqlite",
@@ -3028,6 +3428,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 ),
             ),
             "soak-sql-baseline",
+            use_history_store=False,
         )
         baseline_receipt = runtime_sql_baseline.invoke(
             ToolRequest(
@@ -3048,7 +3449,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             f"receipt={baseline_receipt.to_dict()}",
         )
         runtime_sql = make_runtime(
-            SqliteStore(sqlite_db, busy_timeout_s=0.05),
+            make_sqlite_store(),
             (
                 ToolSpec(
                     "soak.sqlite",
@@ -3071,7 +3472,13 @@ def run_acceptance(args: argparse.Namespace) -> int:
                     "seal_terminal_tasks": True,
                     "compact_retired_grants": True,
                     "max_retired_grants": 2048,
-                    "max_tracked_tasks": 4096,
+                    "max_tracked_tasks": (
+                        GOVERNED_MAX_TRACKED_TASKS["sqlite"]
+                    ),
+                    "history_store": cold_history_store,
+                    "history_keep_terminal": (
+                        GOVERNED_HISTORY_KEEP_TERMINAL["sqlite"]
+                    ),
                 }
                 if runtime_governance
                 else {}
@@ -3403,13 +3810,96 @@ def run_acceptance(args: argparse.Namespace) -> int:
         reclamation: dict[str, Any] = {}
         for name, manager in managers.items():
             receipt = manager.reclaim(keep_terminal=0)
-            reclamation[name] = receipt.to_dict()
+            entry = receipt.to_dict()
+            if (
+                runtime_governance
+                and cold_history_store is not None
+            ):
+                spill_result = manager.spill_history(
+                    keep_terminal=0
+                )
+                entry["cold_spill"] = spill_result
+                check(
+                    spill_result.get("enabled") is True
+                    and int(spill_result.get("failed", 0)) == 0
+                    and int(
+                        spill_result.get("blocked_capacity", 0)
+                    )
+                    == 0
+                    and int(spill_result.get("conflict", 0)) == 0,
+                    "reclamation.cold_spill_ok",
+                    f"name={name} spill={spill_result}",
+                )
+            reclamation[name] = entry
             check(
                 receipt.status == "ok"
                 and receipt.skipped_active_tasks == 0,
                 "reclamation.manager_reclaim_ok",
                 f"name={name} receipt={receipt.to_dict()}",
             )
+        if (
+            runtime_governance
+            and cold_history_store is not None
+        ):
+            cold_final_snapshot = cold_history_store.stats()
+            check(
+                cold_final_snapshot.get("capacity_configured")
+                is True
+                and cold_final_snapshot.get("page_count", 0)
+                <= cold_final_snapshot.get(
+                    "effective_page_limit", 0
+                )
+                and cold_final_snapshot.get("file_bytes", 0)
+                + cold_final_snapshot.get(
+                    "journal_reserve_bytes", 0
+                )
+                <= cold_final_snapshot.get("max_bytes", 0),
+                "cold_history.capacity_within_limit",
+                f"store={cold_final_snapshot}",
+            )
+            final_governance_stats = {
+                name: manager.stats()
+                for name, manager in managers.items()
+            }
+            total_spilled = sum(
+                int(stats.cold_spilled_tasks_total)
+                for stats in final_governance_stats.values()
+            )
+            rejection_detail = {
+                name: {
+                    "capacity_rejections": (
+                        stats.cold_capacity_rejections_total
+                    ),
+                    "spill_failures": (
+                        stats.cold_spill_failures_total
+                    ),
+                }
+                for name, stats in (
+                    final_governance_stats.items()
+                )
+            }
+            check(
+                all(
+                    stats.cold_capacity_rejections_total == 0
+                    and stats.cold_spill_failures_total == 0
+                    for stats in final_governance_stats.values()
+                ),
+                "cold_history.no_unexpected_rejections",
+                f"managers={rejection_detail}",
+            )
+            if requested_duration >= 60.0:
+                check(
+                    total_spilled > 0
+                    and int(
+                        cold_final_snapshot.get(
+                            "row_count", 0
+                        )
+                    )
+                    > 0,
+                    "cold_history.tiering_exercised",
+                    f"spilled={total_spilled} "
+                    f"rows={cold_final_snapshot.get('row_count')}",
+                )
         cleanup_info = cleanup_all()
         cleanup_info["reclamation"] = reclamation
     except _AcceptanceFailure as exc:
@@ -3666,17 +4156,32 @@ def run_acceptance(args: argparse.Namespace) -> int:
         "collector_compact_enabled": compact_collector,
         "collector": recorder.collector_stats(),
         "manager_stats": {},
+        "cold_history_initial": cold_history_initial,
+        "cold_history_final": cleanup_info.get(
+            "cold_history", {}
+        ),
+        "sqlite_store_final": cleanup_info.get(
+            "cold_history", {}
+        ).get("sqlite_store", {}),
         "route_cache": {},
     }
-    for name, manager in managers.items():
-        try:
-            retention_evidence["manager_stats"][name] = (
-                manager.stats().to_dict()
-            )
-        except Exception as exc:
-            retention_evidence["manager_stats"][name] = {
-                "error": f"{type(exc).__name__}: {exc}"
-            }
+    final_manager_stats = cleanup_info.get(
+        "manager_stats_final"
+    )
+    if isinstance(final_manager_stats, dict):
+        retention_evidence["manager_stats"] = (
+            final_manager_stats
+        )
+    else:
+        for name, manager in managers.items():
+            try:
+                retention_evidence["manager_stats"][name] = (
+                    manager.stats().to_dict()
+                )
+            except Exception as exc:
+                retention_evidence["manager_stats"][name] = {
+                    "error": f"{type(exc).__name__}: {exc}"
+                }
     for name, service in services.items():
         try:
             retention_evidence["route_cache"][name] = (
@@ -3867,6 +4372,10 @@ def run_acceptance(args: argparse.Namespace) -> int:
         },
         "reclamation": cleanup_info.get("reclamation", {}),
         "retention": retention_evidence,
+        "cold_history": {
+            "initial": cold_history_initial,
+            "final": cleanup_info.get("cold_history", {}),
+        },
         "cleanup": cleanup_info,
         "judgment": {
             "status": status,

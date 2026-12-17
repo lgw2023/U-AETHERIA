@@ -53,15 +53,23 @@ from .core_contract import (
 from .schema import ParamSpec
 from .store import (
     SqliteStore,
+    StoreCapacityError,
     StoreError,
     StoreUnavailableError,
     StoreUntrustedError,
+)
+from .history_store import (
+    ColdHistoryRecord,
+    ColdInvocation,
+    SqliteHistoryStore,
 )
 
 __all__ = [
     "AsyncTaskManager",
     "Authorization",
     "CancellationToken",
+    "ColdHistoryRecord",
+    "ColdInvocation",
     "CORE_PROTOCOL_VERSION",
     "CoreHostBinding",
     "CoreToolContract",
@@ -89,6 +97,8 @@ __all__ = [
     "ReclaimReceipt",
     "ShutdownReceipt",
     "SqliteStore",
+    "SqliteHistoryStore",
+    "StoreCapacityError",
     "StoreError",
     "StoreUnavailableError",
     "StoreUntrustedError",

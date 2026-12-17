@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import threading
 import time
@@ -19,12 +20,22 @@ from .models import (
     valid_identifier,
     valid_request_id,
 )
+from .history_store import (
+    ColdHistoryRecord,
+    SqliteHistoryStore,
+    cold_record_matches_host_row,
+)
 from .runtime import (
     ToolRuntime,
     _RECLAIMED_SUMMARY_MESSAGE,
     _compact_fingerprint,
     _tool_receipt,
     _valid_timeout,
+)
+from .store import (
+    StoreError,
+    StoreUnavailableError,
+    StoreUntrustedError,
 )
 
 _TASK_MESSAGES: dict[str, str] = {
@@ -42,6 +53,8 @@ _TASK_MESSAGES: dict[str, str] = {
     "REVOKED": "Task authorization revoked.",
     "ALREADY_REVOKED": "Task authorization was already revoked.",
     "GRANT_NOT_FOUND": "Task authorization was not found.",
+    "HISTORY_CAPACITY": "Cold history capacity limit reached.",
+    "STORE_CAPACITY": "Receipt storage capacity limit reached.",
 }
 
 
@@ -59,6 +72,7 @@ class TaskStatus:
     result_available: bool = False
     receipt: ToolReceipt | None = None
     reclaimed: bool = False
+    cold_history: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -76,6 +90,7 @@ class TaskStatus:
                 self.receipt.to_dict() if self.receipt is not None else None
             ),
             "reclaimed": self.reclaimed,
+            "cold_history": self.cold_history,
         }
 
 
@@ -170,6 +185,21 @@ class GovernanceStats:
     runtime_retention_candidates: int = 0
     runtime_retention_candidates_peak: int = 0
     runtime_retention_candidates_pruned: int = 0
+    cold_history_enabled: bool = False
+    cold_history_keep_terminal: int = 0
+    cold_history_rows: int = 0
+    cold_history_error: str | None = None
+    cold_spilled_tasks_total: int = 0
+    cold_spill_failures_total: int = 0
+    cold_spill_skipped_total: int = 0
+    cold_spill_blocked_capacity_total: int = 0
+    cold_capacity_rejections_total: int = 0
+    cold_mismatch_rejections_total: int = 0
+    cold_queries_total: int = 0
+    cold_denied_total: int = 0
+    cold_duplicates_total: int = 0
+    cold_conflicts_total: int = 0
+    store_capacity_rejections_total: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -215,6 +245,37 @@ class GovernanceStats:
             "runtime_retention_candidates_pruned": (
                 self.runtime_retention_candidates_pruned
             ),
+            "cold_history_enabled": self.cold_history_enabled,
+            "cold_history_keep_terminal": (
+                self.cold_history_keep_terminal
+            ),
+            "cold_history_rows": self.cold_history_rows,
+            "cold_history_error": self.cold_history_error,
+            "cold_spilled_tasks_total": (
+                self.cold_spilled_tasks_total
+            ),
+            "cold_spill_failures_total": (
+                self.cold_spill_failures_total
+            ),
+            "cold_spill_skipped_total": (
+                self.cold_spill_skipped_total
+            ),
+            "cold_spill_blocked_capacity_total": (
+                self.cold_spill_blocked_capacity_total
+            ),
+            "cold_capacity_rejections_total": (
+                self.cold_capacity_rejections_total
+            ),
+            "cold_mismatch_rejections_total": (
+                self.cold_mismatch_rejections_total
+            ),
+            "cold_queries_total": self.cold_queries_total,
+            "cold_denied_total": self.cold_denied_total,
+            "cold_duplicates_total": self.cold_duplicates_total,
+            "cold_conflicts_total": self.cold_conflicts_total,
+            "store_capacity_rejections_total": (
+                self.store_capacity_rejections_total
+            ),
         }
 
 
@@ -255,7 +316,10 @@ class _GrantState:
 class _TaskOwnerToken:
     """Independent opaque token identifying the creator of a runtime record."""
 
-    __slots__ = ()
+    __slots__ = ("runtime_record_created",)
+
+    def __init__(self) -> None:
+        self.runtime_record_created = False
 
 
 class _ExecutionGuardToken:
@@ -368,6 +432,7 @@ class _SealedTask:
         "shutdown_canceled",
         "worker_exited",
         "cancel_done",
+        "owner_token",
     )
 
     def __init__(
@@ -401,6 +466,7 @@ class _SealedTask:
         self.shutdown_canceled = record.shutdown_canceled
         self.worker_exited = None
         self.cancel_done = None
+        self.owner_token = record.owner_token
 
     @property
     def normalized_arguments(self) -> dict[str, Any]:
@@ -435,6 +501,8 @@ class AsyncTaskManager:
         compact_retired_grants: bool = False,
         max_retired_grants: int | None = None,
         clock: Callable[[], float] | None = None,
+        history_store: SqliteHistoryStore | None = None,
+        history_keep_terminal: int | None = None,
     ) -> None:
         if not isinstance(runtime, ToolRuntime):
             raise TypeError("runtime must be a ToolRuntime")
@@ -490,6 +558,38 @@ class AsyncTaskManager:
             )
         if clock is not None and not callable(clock):
             raise TypeError("clock must be callable or None")
+        if history_store is not None and not isinstance(
+            history_store, SqliteHistoryStore
+        ):
+            raise TypeError(
+                "history_store must be a SqliteHistoryStore or None"
+            )
+        if history_keep_terminal is not None and (
+            isinstance(history_keep_terminal, bool)
+            or not isinstance(history_keep_terminal, int)
+            or history_keep_terminal < 0
+        ):
+            raise ValueError(
+                "history_keep_terminal must be a non-negative integer or None"
+            )
+        if history_store is None:
+            resolved_history_store = runtime._history_store
+        else:
+            if runtime._history_store is None:
+                runtime._bind_history_store(history_store)
+            elif runtime._history_store is not history_store:
+                raise ValueError(
+                    "runtime is already bound to a different history store"
+                )
+            resolved_history_store = history_store
+        if history_keep_terminal is None:
+            effective_history_keep = (
+                max_terminal_history
+                if max_terminal_history is not None
+                else 0
+            )
+        else:
+            effective_history_keep = history_keep_terminal
         self._runtime = runtime
         self._max_concurrency = max_concurrency
         self._max_queue_size = max_queue_size
@@ -500,14 +600,31 @@ class AsyncTaskManager:
         self._compact_retired_grants = compact_retired_grants
         self._max_retired_grants = max_retired_grants
         self._clock = time.monotonic if clock is None else clock
+        self._history_store = resolved_history_store
+        self._history_keep_terminal = effective_history_keep
         self._manager_token = object()
         self._manager_nonce = secrets.token_hex(8)
+        self._manager_binding = hashlib.sha256(
+            b"tools-runtime/manager-binding/v1\x00"
+            + self._manager_nonce.encode("utf-8")
+        ).digest()
         self._grants: dict[str, _GrantState | _RetiredGrant] = {}
         self._retired_grant_order: deque[str] = deque()
         self._next_grant_seq = 0
         self._next_completion_seq = 0
         self._sealed_tasks_total = 0
         self._purged_grants = 0
+        self._cold_spilled_tasks_total = 0
+        self._cold_spill_failures_total = 0
+        self._cold_spill_skipped_total = 0
+        self._cold_spill_blocked_capacity_total = 0
+        self._cold_capacity_rejections_total = 0
+        self._cold_mismatch_rejections_total = 0
+        self._cold_queries_total = 0
+        self._cold_denied_total = 0
+        self._cold_duplicates_total = 0
+        self._cold_conflicts_total = 0
+        self._store_capacity_rejections_total = 0
         self._cond = threading.Condition(threading.RLock())
         self._pending: deque[_TaskRecord] = deque()
         self._tasks: dict[str, _TaskRecord | _SealedTask] = {}
@@ -701,16 +818,660 @@ class AsyncTaskManager:
             self._expire_due_grants_locked()
             return self._task_grant_valid_locked(grant)
 
+    @staticmethod
+    def _manager_grant_binding(grant_id: str) -> bytes:
+        return hashlib.sha256(
+            b"tools-runtime/grant-binding/v1\x00"
+            + grant_id.encode("utf-8")
+        ).digest()
+
+    def _cold_lookup_locked(
+        self, request_id: str
+    ) -> tuple[str, ColdHistoryRecord | str | None]:
+        store = self._history_store
+        if store is None:
+            return ("not_found", None)
+        try:
+            record = store.lookup_record(request_id)
+        except StoreError as exc:
+            return ("error", exc.code)
+        except Exception:
+            return ("error", "STORAGE_UNAVAILABLE")
+        if record is None:
+            return ("not_found", None)
+        return ("ok", record)
+
+    @staticmethod
+    def _cold_storage_error_code(code: str | None) -> str:
+        if code in (
+            "STORAGE_UNAVAILABLE",
+            "STORE_UNTRUSTED",
+            "STORAGE_CAPACITY",
+        ):
+            return code
+        return "STORAGE_UNAVAILABLE"
+
+    def _cold_storage_status_locked(
+        self,
+        request_id: str | None,
+        tool_id: str | None,
+        code: str | None,
+        *,
+        cold_history: bool = True,
+    ) -> TaskStatus:
+        normalized = self._cold_storage_error_code(code)
+        receipt = _tool_receipt(request_id, tool_id, normalized)
+        return TaskStatus(
+            request_id=request_id,
+            tool_id=tool_id,
+            state="storage_error",
+            status=receipt.status,
+            code=receipt.code,
+            message=receipt.message,
+            accepted=False,
+            cold_history=cold_history,
+        )
+
+    def _runtime_store_row_locked(
+        self, request_id: str
+    ) -> tuple[str, Any]:
+        store = self._runtime._store
+        if store is None:
+            return ("absent", None)
+        try:
+            row = store._lookup_consistency_for_host(request_id)
+        except StoreError as exc:
+            return ("error", exc.code)
+        except Exception:
+            return ("error", "STORAGE_UNAVAILABLE")
+        if row is None:
+            return ("absent", None)
+        return ("ok", row)
+
+    def _durable_identity_exists_locked(
+        self, runtime_store: Any, request_id: str
+    ) -> tuple[bool, str | None]:
+        if runtime_store is not None:
+            try:
+                row = (
+                    runtime_store._lookup_consistency_for_host(
+                        request_id
+                    )
+                )
+            except StoreError as exc:
+                return (False, exc.code)
+            except Exception:
+                return (False, "STORAGE_UNAVAILABLE")
+            if row is not None:
+                return (True, None)
+        if self._history_store is not None:
+            try:
+                record = self._history_store.lookup_record(
+                    request_id
+                )
+            except StoreError as exc:
+                return (False, exc.code)
+            except Exception:
+                return (False, "STORAGE_UNAVAILABLE")
+            if record is not None:
+                return (True, None)
+        return (False, None)
+
+    def _cold_submit_precheck_locked(
+        self,
+        record: ColdHistoryRecord,
+        request_id: str,
+        tool_id: str | None,
+        authorization: Any,
+        managed: bool,
+    ) -> TaskStatus | None:
+        if not isinstance(
+            authorization, (Authorization, TaskAuthorization)
+        ):
+            return self._rejected_from_receipt(
+                _tool_receipt(
+                    request_id, tool_id, "PERMISSION_DENIED"
+                )
+            )
+        host_state, host_row = self._runtime_store_row_locked(
+            request_id
+        )
+        if host_state == "error":
+            return self._cold_storage_status_locked(
+                request_id,
+                tool_id,
+                host_row if isinstance(host_row, str) else None,
+            )
+        if (
+            host_row is not None
+            and host_row.ownership == "managed"
+            and record.ownership != "managed"
+        ):
+            return self._cold_storage_status_locked(
+                request_id, tool_id, "STORE_UNTRUSTED"
+            )
+        if record.ownership == "managed":
+            if not managed:
+                return self._rejected_from_receipt(
+                    _tool_receipt(
+                        request_id,
+                        tool_id,
+                        "PERMISSION_DENIED",
+                    )
+                )
+            if record.manager_binding != self._manager_binding:
+                return self._rejected_from_receipt(
+                    _tool_receipt(
+                        request_id,
+                        tool_id,
+                        "REQUEST_CONFLICT",
+                    )
+                )
+            if (
+                not self._task_grant_valid_locked(authorization)
+                or record.grant_binding
+                != self._manager_grant_binding(
+                    authorization.grant_id
+                )
+                or record.required_permissions is None
+                or not authorization.authorization.allows(
+                    record.required_permissions
+                )
+            ):
+                return self._rejected_from_receipt(
+                    _tool_receipt(
+                        request_id,
+                        tool_id,
+                        "PERMISSION_DENIED",
+                    )
+                )
+            if host_row is not None and (
+                host_row.ownership != "managed"
+                or not cold_record_matches_host_row(
+                    record, host_row
+                )
+            ):
+                return self._cold_storage_status_locked(
+                    request_id, tool_id, "STORE_UNTRUSTED"
+                )
+            return None
+        if managed:
+            return self._rejected_from_receipt(
+                _tool_receipt(
+                    request_id, tool_id, "PERMISSION_DENIED"
+                )
+            )
+        if not isinstance(authorization, Authorization):
+            return self._rejected_from_receipt(
+                _tool_receipt(
+                    request_id, tool_id, "PERMISSION_DENIED"
+                )
+            )
+        if (
+            record.required_permissions is not None
+            and not authorization.allows(
+                record.required_permissions
+            )
+        ):
+            return self._rejected_from_receipt(
+                _tool_receipt(
+                    request_id, tool_id, "PERMISSION_DENIED"
+                )
+            )
+        if host_row is not None and (
+            host_row.ownership != "unmanaged"
+            or not cold_record_matches_host_row(record, host_row)
+        ):
+            return self._cold_storage_status_locked(
+                request_id, tool_id, "STORE_UNTRUSTED"
+            )
+        return None
+
+    def _cold_terminal_status_locked(
+        self,
+        record: ColdHistoryRecord,
+        *,
+        request_id: str | None = None,
+        tool_id: str | None = None,
+        duplicate: bool = False,
+        accepted: bool = True,
+    ) -> TaskStatus:
+        rid = request_id or record.request_id
+        tid = tool_id or record.tool_id
+        receipt = ToolReceipt(
+            request_id=rid,
+            tool_id=tid,
+            status=record.receipt_status,
+            code=record.receipt_code,
+            message=record.receipt_message,
+            result=None,
+        )
+        return TaskStatus(
+            request_id=rid,
+            tool_id=tid,
+            state="terminal",
+            status=record.receipt_status,
+            code=record.receipt_code,
+            message=record.receipt_message,
+            accepted=accepted,
+            duplicate=duplicate,
+            cancel_requested=record.cancel_requested,
+            result_available=False,
+            receipt=receipt,
+            reclaimed=True,
+            cold_history=True,
+        )
+
+    def _cold_manager_access_status_locked(
+        self,
+        record: ColdHistoryRecord,
+        request_id: str,
+        tool_id: str,
+        authorization: Any,
+    ) -> TaskStatus:
+        self._cold_queries_total += 1
+        if not isinstance(
+            authorization, (Authorization, TaskAuthorization)
+        ):
+            self._cold_denied_total += 1
+            return _denied_status(request_id, tool_id)
+        host_state, host_row = self._runtime_store_row_locked(
+            request_id
+        )
+        if host_state == "error":
+            return self._cold_storage_status_locked(
+                request_id,
+                tool_id,
+                host_row if isinstance(host_row, str) else None,
+            )
+        if (
+            host_row is not None
+            and host_row.ownership == "managed"
+            and record.ownership != "managed"
+        ):
+            # A managed SQLite identity cannot be read through a
+            # mismatched cold row.
+            return _not_found_status(request_id, tool_id)
+        if record.ownership == "managed":
+            if record.manager_binding != self._manager_binding:
+                return _not_found_status(request_id, tool_id)
+            if not isinstance(authorization, TaskAuthorization):
+                self._cold_denied_total += 1
+                return _denied_status(request_id, tool_id)
+            if not self._task_grant_valid_locked(authorization):
+                self._cold_denied_total += 1
+                return _denied_status(request_id, tool_id)
+            if (
+                record.grant_binding
+                != self._manager_grant_binding(
+                    authorization.grant_id
+                )
+                or record.required_permissions is None
+                or not authorization.authorization.allows(
+                    record.required_permissions
+                )
+            ):
+                self._cold_denied_total += 1
+                return _denied_status(request_id, tool_id)
+            if host_row is not None and (
+                host_row.ownership != "managed"
+                or not cold_record_matches_host_row(
+                    record, host_row
+                )
+            ):
+                return self._cold_storage_status_locked(
+                    request_id, tool_id, "STORE_UNTRUSTED"
+                )
+            if record.tool_id != tool_id:
+                return _not_found_status(request_id, tool_id)
+            return self._cold_terminal_status_locked(
+                record,
+                request_id=request_id,
+                tool_id=tool_id,
+            )
+        if isinstance(authorization, TaskAuthorization):
+            self._cold_denied_total += 1
+            return _denied_status(request_id, tool_id)
+        if not isinstance(authorization, Authorization):
+            self._cold_denied_total += 1
+            return _denied_status(request_id, tool_id)
+        if (
+            record.required_permissions is None
+            or not authorization.allows(
+                record.required_permissions
+            )
+        ):
+            self._cold_denied_total += 1
+            return _denied_status(request_id, tool_id)
+        if host_row is not None and (
+            host_row.ownership != "unmanaged"
+            or not cold_record_matches_host_row(record, host_row)
+        ):
+            return self._cold_storage_status_locked(
+                request_id, tool_id, "STORE_UNTRUSTED"
+            )
+        if record.tool_id != tool_id:
+            return _not_found_status(request_id, tool_id)
+        return self._cold_terminal_status_locked(
+            record,
+            request_id=request_id,
+            tool_id=tool_id,
+        )
+
+    def _cold_store_summary_locked(
+        self, *, detailed: bool = False
+    ) -> tuple[int, str | None, dict[str, Any] | None]:
+        store = self._history_store
+        if store is None:
+            return 0, None, None
+        if not detailed:
+            try:
+                rows, last_error = store.cached_status()
+                return (
+                    int(rows),
+                    last_error,
+                    (
+                        {"error": last_error}
+                        if last_error is not None
+                        else None
+                    ),
+                )
+            except StoreError as exc:
+                return 0, exc.code, {"error": exc.code}
+            except Exception:
+                return (
+                    0,
+                    "STORAGE_UNAVAILABLE",
+                    {"error": "STORAGE_UNAVAILABLE"},
+                )
+        try:
+            stats = store.stats()
+        except StoreError as exc:
+            return 0, exc.code, {"error": exc.code}
+        except Exception:
+            return (
+                0,
+                "STORAGE_UNAVAILABLE",
+                {"error": "STORAGE_UNAVAILABLE"},
+            )
+        return int(stats.get("row_count", 0)), None, stats
+
+    def cold_history_stats(self) -> dict[str, Any]:
+        with self._cond:
+            rows, error, store_stats = (
+                self._cold_store_summary_locked(
+                    detailed=True
+                )
+            )
+            return {
+                "enabled": self._history_store is not None,
+                "keep_terminal": self._history_keep_terminal,
+                "rows": rows,
+                "error": error,
+                "store": store_stats,
+                "spilled_tasks_total": (
+                    self._cold_spilled_tasks_total
+                ),
+                "spill_failures_total": (
+                    self._cold_spill_failures_total
+                ),
+                "spill_skipped_total": (
+                    self._cold_spill_skipped_total
+                ),
+                "spill_blocked_capacity_total": (
+                    self._cold_spill_blocked_capacity_total
+                ),
+                "capacity_rejections_total": (
+                    self._cold_capacity_rejections_total
+                ),
+                "mismatch_rejections_total": (
+                    self._cold_mismatch_rejections_total
+                ),
+                "queries_total": self._cold_queries_total,
+                "denied_total": self._cold_denied_total,
+                "duplicates_total": self._cold_duplicates_total,
+                "conflicts_total": self._cold_conflicts_total,
+                "store_capacity_rejections_total": (
+                    self._store_capacity_rejections_total
+                ),
+            }
+
+    def spill_history(
+        self, keep_terminal: int | None = None
+    ) -> dict[str, Any]:
+        if keep_terminal is None:
+            effective_keep = self._history_keep_terminal
+        else:
+            if (
+                isinstance(keep_terminal, bool)
+                or not isinstance(keep_terminal, int)
+                or keep_terminal < 0
+            ):
+                raise ValueError(
+                    "keep_terminal must be a non-negative integer or None"
+                )
+            effective_keep = keep_terminal
+        with self._cond:
+            self._expire_due_grants_locked()
+            if self._history_store is None:
+                return {
+                    "enabled": False,
+                    "spilled": 0,
+                    "conflict": 0,
+                    "failed": 0,
+                    "skipped": 0,
+                    "kept": 0,
+                }
+            outcome = self._spill_terminal_history_locked(
+                effective_keep
+            )
+            return {"enabled": True, **outcome}
+
+    def _spill_one_task_locked(
+        self, record: _TaskRecord | _SealedTask
+    ) -> str:
+        store = self._history_store
+        if store is None:
+            return "skipped"
+        receipt = record.receipt
+        if receipt is None:
+            self._cold_spill_skipped_total += 1
+            return "skipped"
+        if receipt.status in (
+            "ok",
+            "failed",
+            "timeout",
+            "cancelled",
+        ):
+            cold_status = "terminal_summary"
+            cold_message = _RECLAIMED_SUMMARY_MESSAGE
+        elif receipt.status in ("terminal_summary", "unknown"):
+            cold_status = receipt.status
+            cold_message = receipt.message
+        else:
+            self._cold_spill_skipped_total += 1
+            return "skipped"
+        owned = record.grant_id is not None
+        try:
+            cold_record = ColdHistoryRecord(
+                request_id=record.request_id,
+                tool_id=record.tool_id,
+                fingerprint=record.fingerprint,
+                ownership="managed" if owned else "unmanaged",
+                manager_binding=(
+                    self._manager_binding if owned else None
+                ),
+                grant_binding=(
+                    self._manager_grant_binding(record.grant_id)
+                    if owned and record.grant_id is not None
+                    else None
+                ),
+                required_permissions=frozenset(
+                    record.required_permissions
+                ),
+                receipt_status=cold_status,
+                receipt_code=receipt.code,
+                receipt_message=cold_message,
+                reclaimed=True,
+                cancel_requested=bool(record.cancel_requested),
+                completed_seq=record.completed_seq,
+                source="manager",
+            )
+        except (TypeError, ValueError):
+            self._cold_spill_skipped_total += 1
+            return "skipped"
+        try:
+            if not store.can_accept_new():
+                self._cold_spill_blocked_capacity_total += 1
+                return "blocked_capacity"
+        except StoreError:
+            self._cold_spill_failures_total += 1
+            return "failed"
+        except Exception:
+            self._cold_spill_failures_total += 1
+            return "failed"
+        expected_outcome_code = (
+            cold_record.receipt_code
+            if cold_status == "terminal_summary"
+            else None
+        )
+
+        def writer() -> str:
+            return store.insert(cold_record)
+
+        result = self._runtime._archive_task_request_to_cold(
+            record.request_id,
+            record.tool_id,
+            record.owner_token,
+            record.fingerprint,
+            writer,
+            managed=owned,
+            expected_outcome_code=expected_outcome_code,
+        )
+        if result in (
+            "archived",
+            "archived_evicted",
+            "archived_absent",
+        ):
+            if self._tasks.get(record.request_id) is record:
+                del self._tasks[record.request_id]
+            self._cold_spilled_tasks_total += 1
+            self._cond.notify_all()
+            return "spilled"
+        if result == "conflict":
+            self._cold_mismatch_rejections_total += 1
+            return "conflict"
+        if isinstance(result, str) and result.startswith("error:"):
+            code = result.split(":", 1)[1]
+            self._cold_spill_failures_total += 1
+            if code == "STORAGE_CAPACITY":
+                self._cold_spill_blocked_capacity_total += 1
+            return "failed"
+        self._cold_spill_skipped_total += 1
+        return "skipped"
+
+    def _spill_terminal_history_locked(
+        self, keep_terminal: int
+    ) -> dict[str, int]:
+        counts = {
+            "spilled": 0,
+            "conflict": 0,
+            "failed": 0,
+            "skipped": 0,
+            "kept": 0,
+            "skipped_active": 0,
+            "skipped_cleaning": 0,
+            "skipped_waiter": 0,
+            "blocked_capacity": 0,
+        }
+        if self._history_store is None:
+            return counts
+        terminal = [
+            record
+            for record in self._tasks.values()
+            if record.state == "terminal"
+        ]
+        terminal.sort(
+            key=lambda record: (
+                record.completed_seq
+                if record.completed_seq is not None
+                else -1,
+                record.request_id,
+            ),
+            reverse=True,
+        )
+        keep_count = min(
+            max(0, int(keep_terminal)), len(terminal)
+        )
+        keep_ids = {id(record) for record in terminal[:keep_count]}
+        counts["kept"] = keep_count
+        counts["skipped_active"] = sum(
+            1
+            for record in self._tasks.values()
+            if record.state in ("queued", "running")
+        )
+        for record in terminal:
+            if id(record) in keep_ids:
+                continue
+            if record.waiters > 0:
+                counts["skipped_waiter"] += 1
+                continue
+            if not record.cleaned:
+                counts["skipped_cleaning"] += 1
+                continue
+            outcome = self._spill_one_task_locked(record)
+            if outcome in counts:
+                counts[outcome] += 1
+            else:
+                counts["skipped"] += 1
+            if outcome == "blocked_capacity":
+                break
+        return counts
+
     def task_tool_id(self, request_id: Any) -> str | None:
-        """Host-side routing hint for a current in-process task record."""
+        """Host-side routing hint for a hot or cold task record."""
 
         if not valid_request_id(request_id):
             return None
         with self._cond:
             record = self._tasks.get(request_id)
-            if record is None or not valid_identifier(record.tool_id):
+            if record is not None:
+                if not valid_identifier(record.tool_id):
+                    return None
+                return record.tool_id
+            if self._history_store is None:
                 return None
-            return record.tool_id
+            state, value = self._cold_lookup_locked(request_id)
+            if state == "error":
+                if value == "STORE_UNTRUSTED":
+                    raise StoreUntrustedError()
+                raise StoreUnavailableError()
+            if state == "ok" and isinstance(
+                value, ColdHistoryRecord
+            ):
+                if (
+                    value.ownership == "managed"
+                    and value.manager_binding != self._manager_binding
+                ):
+                    return None
+                host_state, host_row = (
+                    self._runtime_store_row_locked(request_id)
+                )
+                if host_state == "error":
+                    if host_row == "STORE_UNTRUSTED":
+                        raise StoreUntrustedError()
+                    raise StoreUnavailableError()
+                if host_row is not None and host_row.ownership == "managed":
+                    if (
+                        value.ownership != "managed"
+                        or value.manager_binding
+                        != self._manager_binding
+                    ):
+                        return None
+                if valid_identifier(value.tool_id):
+                    return value.tool_id
+                return None
+            return None
 
     def maintain(self) -> GovernanceStats:
         with self._cond:
@@ -806,6 +1567,11 @@ class AsyncTaskManager:
                 self._runtime._pending_compaction_count()
             )
             runtime_retention = self._runtime.retention_stats()
+            (
+                cold_rows,
+                cold_error,
+                _cold_store_stats,
+            ) = self._cold_store_summary_locked()
         return GovernanceStats(
             tracked_tasks=len(tasks),
             queued_tasks=queued,
@@ -862,6 +1628,37 @@ class AsyncTaskManager:
                 runtime_retention.get(
                     "retention_candidates_pruned", 0
                 )
+            ),
+            cold_history_enabled=self._history_store is not None,
+            cold_history_keep_terminal=(
+                self._history_keep_terminal
+            ),
+            cold_history_rows=cold_rows,
+            cold_history_error=cold_error,
+            cold_spilled_tasks_total=(
+                self._cold_spilled_tasks_total
+            ),
+            cold_spill_failures_total=(
+                self._cold_spill_failures_total
+            ),
+            cold_spill_skipped_total=(
+                self._cold_spill_skipped_total
+            ),
+            cold_spill_blocked_capacity_total=(
+                self._cold_spill_blocked_capacity_total
+            ),
+            cold_capacity_rejections_total=(
+                self._cold_capacity_rejections_total
+            ),
+            cold_mismatch_rejections_total=(
+                self._cold_mismatch_rejections_total
+            ),
+            cold_queries_total=self._cold_queries_total,
+            cold_denied_total=self._cold_denied_total,
+            cold_duplicates_total=self._cold_duplicates_total,
+            cold_conflicts_total=self._cold_conflicts_total,
+            store_capacity_rejections_total=(
+                self._store_capacity_rejections_total
             ),
         )
 
@@ -1015,18 +1812,19 @@ class AsyncTaskManager:
             managed = isinstance(authorization, TaskAuthorization)
             if managed and not self._task_grant_valid_locked(authorization):
                 return self._denied_from_request(request)
+            cold_early: ColdHistoryRecord | None = None
             if (
                 isinstance(request, ToolRequest)
                 and valid_request_id(request.request_id)
             ):
                 early = self._tasks.get(request.request_id)
+                safe_rid = request.request_id
+                safe_tid = (
+                    request.tool_id
+                    if valid_identifier(request.tool_id)
+                    else None
+                )
                 if early is not None:
-                    safe_rid = request.request_id
-                    safe_tid = (
-                        request.tool_id
-                        if valid_identifier(request.tool_id)
-                        else None
-                    )
                     if early.grant_id is not None:
                         if not self._record_accessible_locked(
                             early, authorization
@@ -1044,6 +1842,31 @@ class AsyncTaskManager:
                                 safe_rid, safe_tid, "PERMISSION_DENIED"
                             )
                         )
+                elif self._history_store is not None:
+                    cold_state, cold_value = (
+                        self._cold_lookup_locked(safe_rid)
+                    )
+                    if cold_state == "error":
+                        return self._cold_storage_status_locked(
+                            safe_rid,
+                            safe_tid,
+                            cold_value
+                            if isinstance(cold_value, str)
+                            else None,
+                        )
+                    if cold_state == "ok" and isinstance(
+                        cold_value, ColdHistoryRecord
+                    ):
+                        cold_early = cold_value
+                        rejection = self._cold_submit_precheck_locked(
+                            cold_value,
+                            safe_rid,
+                            safe_tid,
+                            authorization,
+                            managed,
+                        )
+                        if rejection is not None:
+                            return rejection
             runtime_auth = (
                 authorization.authorization
                 if managed
@@ -1088,6 +1911,53 @@ class AsyncTaskManager:
                     return self._rejected_from_receipt(receipt)
                 current = self._status_for_record_locked(existing)
                 return replace(current, duplicate=True, accepted=True)
+            if cold_early is None and self._history_store is not None:
+                cold_state, cold_value = self._cold_lookup_locked(
+                    prepared.request_id
+                )
+                if cold_state == "error":
+                    return self._cold_storage_status_locked(
+                        prepared.request_id,
+                        prepared.tool_id,
+                        cold_value
+                        if isinstance(cold_value, str)
+                        else None,
+                    )
+                if cold_state == "ok" and isinstance(
+                    cold_value, ColdHistoryRecord
+                ):
+                    cold_early = cold_value
+                    rejection = self._cold_submit_precheck_locked(
+                        cold_value,
+                        prepared.request_id,
+                        prepared.tool_id,
+                        authorization,
+                        managed,
+                    )
+                    if rejection is not None:
+                        return rejection
+            if cold_early is not None:
+                if (
+                    cold_early.tool_id != prepared.tool_id
+                    or cold_early.fingerprint
+                    != prepared.fingerprint
+                ):
+                    self._cold_conflicts_total += 1
+                    return self._rejected_from_receipt(
+                        _tool_receipt(
+                            prepared.request_id,
+                            prepared.tool_id,
+                            "REQUEST_CONFLICT",
+                        )
+                    )
+                self._cold_duplicates_total += 1
+                return self._cold_terminal_status_locked(
+                    cold_early,
+                    request_id=prepared.request_id,
+                    tool_id=prepared.tool_id,
+                    duplicate=True,
+                    accepted=True,
+                )
             if managed and not self._task_grant_valid_locked(authorization):
                 return self._rejected_from_receipt(
                     _tool_receipt(
@@ -1100,15 +1970,143 @@ class AsyncTaskManager:
                 self._max_tracked_tasks is not None
                 and len(self._tasks) >= self._max_tracked_tasks
             ):
-                return TaskStatus(
-                    request_id=prepared.request_id,
-                    tool_id=prepared.tool_id,
-                    state="rejected",
-                    status="rejected",
-                    code="CAPACITY_EXCEEDED",
-                    message=_TASK_MESSAGES["CAPACITY_EXCEEDED"],
-                    accepted=False,
+                if self._history_store is not None:
+                    self._spill_terminal_history_locked(
+                        self._history_keep_terminal
+                    )
+                    if (
+                        len(self._tasks)
+                        >= self._max_tracked_tasks
+                    ):
+                        self._spill_terminal_history_locked(0)
+                if (
+                    len(self._tasks) >= self._max_tracked_tasks
+                ):
+                    return TaskStatus(
+                        request_id=prepared.request_id,
+                        tool_id=prepared.tool_id,
+                        state="rejected",
+                        status="rejected",
+                        code="CAPACITY_EXCEEDED",
+                        message=_TASK_MESSAGES[
+                            "CAPACITY_EXCEEDED"
+                        ],
+                        accepted=False,
+                    )
+            runtime_store = self._runtime._store
+            if (
+                runtime_store is not None
+                and getattr(
+                    runtime_store,
+                    "capacity_configured",
+                    False,
                 )
+            ):
+                try:
+                    store_can_accept = (
+                        runtime_store.can_accept_new()
+                    )
+                except StoreError as exc:
+                    return self._cold_storage_status_locked(
+                        prepared.request_id,
+                        prepared.tool_id,
+                        exc.code,
+                        cold_history=False,
+                    )
+                except Exception:
+                    return self._cold_storage_status_locked(
+                        prepared.request_id,
+                        prepared.tool_id,
+                        "STORAGE_UNAVAILABLE",
+                        cold_history=False,
+                    )
+                if not store_can_accept:
+                    existing_identity, lookup_error = (
+                        self._durable_identity_exists_locked(
+                            runtime_store, prepared.request_id
+                        )
+                    )
+                    if lookup_error is not None:
+                        return self._cold_storage_status_locked(
+                            prepared.request_id,
+                            prepared.tool_id,
+                            lookup_error,
+                            cold_history=self._history_store
+                            is not None,
+                        )
+                    if existing_identity:
+                        store_can_accept = True
+                if not store_can_accept:
+                    self._store_capacity_rejections_total += 1
+                    record_rejection = getattr(
+                        runtime_store,
+                        "record_capacity_rejection",
+                        None,
+                    )
+                    if callable(record_rejection):
+                        record_rejection()
+                    return TaskStatus(
+                        request_id=prepared.request_id,
+                        tool_id=prepared.tool_id,
+                        state="rejected",
+                        status="rejected",
+                        code="CAPACITY_EXCEEDED",
+                        message=_TASK_MESSAGES[
+                            "STORE_CAPACITY"
+                        ],
+                        accepted=False,
+                    )
+            if self._history_store is not None:
+                try:
+                    history_can_accept = (
+                        self._history_store.can_accept_new()
+                    )
+                except StoreError as exc:
+                    return self._cold_storage_status_locked(
+                        prepared.request_id,
+                        prepared.tool_id,
+                        exc.code,
+                    )
+                except Exception:
+                    return self._cold_storage_status_locked(
+                        prepared.request_id,
+                        prepared.tool_id,
+                        "STORAGE_UNAVAILABLE",
+                    )
+                if not history_can_accept:
+                    existing_identity, lookup_error = (
+                        self._durable_identity_exists_locked(
+                            runtime_store, prepared.request_id
+                        )
+                    )
+                    if lookup_error is not None:
+                        return self._cold_storage_status_locked(
+                            prepared.request_id,
+                            prepared.tool_id,
+                            lookup_error,
+                        )
+                    if existing_identity:
+                        history_can_accept = True
+                if not history_can_accept:
+                    self._cold_capacity_rejections_total += 1
+                    record_rejection = getattr(
+                        self._history_store,
+                        "record_capacity_rejection",
+                        None,
+                    )
+                    if callable(record_rejection):
+                        record_rejection()
+                    return TaskStatus(
+                        request_id=prepared.request_id,
+                        tool_id=prepared.tool_id,
+                        state="rejected",
+                        status="rejected",
+                        code="CAPACITY_EXCEEDED",
+                        message=_TASK_MESSAGES[
+                            "HISTORY_CAPACITY"
+                        ],
+                        accepted=False,
+                    )
             outstanding = len(self._pending) + self._active_dispatches
             if outstanding >= self._max_concurrency + self._max_queue_size:
                 return TaskStatus(
@@ -1157,6 +2155,12 @@ class AsyncTaskManager:
             return self._fallback_status(request_id, tool_id, authorization)
         with self._cond:
             self._expire_due_grants_locked()
+            if isinstance(
+                authorization, TaskAuthorization
+            ) and not self._task_grant_valid_locked(authorization):
+                return _denied_status(
+                    safe_request_id, safe_tool_id
+                )
             record = self._tasks.get(safe_request_id)
             if record is not None and record.tool_id == safe_tool_id:
                 if not self._record_accessible_locked(
@@ -1164,6 +2168,31 @@ class AsyncTaskManager:
                 ):
                     return _denied_status(safe_request_id, safe_tool_id)
                 return self._status_for_record_locked(record)
+            if self._history_store is not None:
+                cold_state, cold_value = self._cold_lookup_locked(
+                    safe_request_id
+                )
+                if cold_state == "error":
+                    return self._cold_storage_status_locked(
+                        safe_request_id,
+                        safe_tool_id,
+                        cold_value
+                        if isinstance(cold_value, str)
+                        else None,
+                    )
+                if (
+                    cold_state == "ok"
+                    and isinstance(
+                        cold_value, ColdHistoryRecord
+                    )
+                    and cold_value.source == "manager"
+                ):
+                    return self._cold_manager_access_status_locked(
+                        cold_value,
+                        safe_request_id,
+                        safe_tool_id,
+                        authorization,
+                    )
             if isinstance(authorization, TaskAuthorization):
                 if self._task_grant_valid_locked(authorization):
                     return _not_found_status(
@@ -1201,6 +2230,12 @@ class AsyncTaskManager:
             return self.query_task(request_id, tool_id, authorization)
         with self._cond:
             self._expire_due_grants_locked()
+            if isinstance(
+                authorization, TaskAuthorization
+            ) and not self._task_grant_valid_locked(authorization):
+                return _denied_status(
+                    safe_request_id, safe_tool_id
+                )
             record = self._tasks.get(safe_request_id)
             if record is not None and record.tool_id == safe_tool_id:
                 if not self._record_accessible_locked(
@@ -1264,6 +2299,31 @@ class AsyncTaskManager:
                 ):
                     return _denied_status(safe_request_id, safe_tool_id)
                 return self._status_for_record_locked(record)
+            if self._history_store is not None:
+                cold_state, cold_value = self._cold_lookup_locked(
+                    safe_request_id
+                )
+                if cold_state == "error":
+                    return self._cold_storage_status_locked(
+                        safe_request_id,
+                        safe_tool_id,
+                        cold_value
+                        if isinstance(cold_value, str)
+                        else None,
+                    )
+                if (
+                    cold_state == "ok"
+                    and isinstance(
+                        cold_value, ColdHistoryRecord
+                    )
+                    and cold_value.source == "manager"
+                ):
+                    return self._cold_manager_access_status_locked(
+                        cold_value,
+                        safe_request_id,
+                        safe_tool_id,
+                        authorization,
+                    )
             if isinstance(authorization, TaskAuthorization):
                 if self._task_grant_valid_locked(authorization):
                     return _not_found_status(
@@ -1288,6 +2348,12 @@ class AsyncTaskManager:
             return self._fallback_status(request_id, tool_id, authorization)
         with self._cond:
             self._expire_due_grants_locked()
+            if isinstance(
+                authorization, TaskAuthorization
+            ) and not self._task_grant_valid_locked(authorization):
+                return _denied_status(
+                    safe_request_id, safe_tool_id
+                )
             record = self._tasks.get(safe_request_id)
             if record is not None and record.tool_id == safe_tool_id:
                 if not self._record_accessible_locked(
@@ -1309,6 +2375,27 @@ class AsyncTaskManager:
                         ),
                         cleaned=True,
                     )
+                    if (
+                        self._tasks.get(record.request_id)
+                        is not record
+                        and self._history_store is not None
+                    ):
+                        state, value = self._cold_lookup_locked(
+                            record.request_id
+                        )
+                        if (
+                            state == "ok"
+                            and isinstance(
+                                value, ColdHistoryRecord
+                            )
+                            and value.source == "manager"
+                        ):
+                            return self._cold_manager_access_status_locked(
+                                value,
+                                record.request_id,
+                                record.tool_id,
+                                authorization,
+                            )
                     return self._status_for_record_locked(record)
                 if record.state == "terminal":
                     return self._status_for_record_locked(record)
@@ -1316,6 +2403,31 @@ class AsyncTaskManager:
                 self._schedule_cancel_locked(record, "cancelled")
                 self._cond.notify_all()
                 return self._status_for_record_locked(record)
+            if self._history_store is not None:
+                cold_state, cold_value = self._cold_lookup_locked(
+                    safe_request_id
+                )
+                if cold_state == "error":
+                    return self._cold_storage_status_locked(
+                        safe_request_id,
+                        safe_tool_id,
+                        cold_value
+                        if isinstance(cold_value, str)
+                        else None,
+                    )
+                if (
+                    cold_state == "ok"
+                    and isinstance(
+                        cold_value, ColdHistoryRecord
+                    )
+                    and cold_value.source == "manager"
+                ):
+                    return self._cold_manager_access_status_locked(
+                        cold_value,
+                        safe_request_id,
+                        safe_tool_id,
+                        authorization,
+                    )
             if isinstance(authorization, TaskAuthorization):
                 if self._task_grant_valid_locked(authorization):
                     return _not_found_status(
@@ -1535,9 +2647,14 @@ class AsyncTaskManager:
         )
 
     def _enforce_terminal_history_locked(self) -> None:
-        if self._max_terminal_history is None:
-            return
-        self._reclaim_terminal_locked(self._max_terminal_history)
+        if self._max_terminal_history is not None:
+            self._reclaim_terminal_locked(
+                self._max_terminal_history
+            )
+        if self._history_store is not None:
+            self._spill_terminal_history_locked(
+                self._history_keep_terminal
+            )
 
     def _status_for_record_locked(
         self,
@@ -1607,6 +2724,21 @@ class AsyncTaskManager:
         query = self._runtime.query_receipt(
             request_id, tool_id, authorization
         )
+        cold_history = False
+        if (
+            self._history_store is not None
+            and query.state in ("terminal", "unknown")
+            and isinstance(query.request_id, str)
+            and valid_request_id(query.request_id)
+        ):
+            with self._cond:
+                state, value = self._cold_lookup_locked(
+                    query.request_id
+                )
+            if state == "ok" and isinstance(
+                value, ColdHistoryRecord
+            ):
+                cold_history = True
         return TaskStatus(
             request_id=query.request_id,
             tool_id=query.tool_id,
@@ -1619,6 +2751,7 @@ class AsyncTaskManager:
             cancel_requested=False,
             result_available=query.result_available,
             receipt=None,
+            cold_history=cold_history,
         )
 
     def _on_runtime_lifecycle(
