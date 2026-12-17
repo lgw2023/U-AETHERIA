@@ -15,7 +15,7 @@ export function clock(policy='settle'){
  function valid(id){return id===token&&!disposed}
  function stop(){disposed=true;token++;active=false;velocity=0}
  function cancel(m){
-  if(!active||disposed)return false
+  if(!active||disposed||goal||reversing)return false
   token++
   // Once over centre, only the return stroke remains cancellable.
   reversing=!committed&&gesture(tick/hz).progress<.5

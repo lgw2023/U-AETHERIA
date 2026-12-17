@@ -1,7 +1,12 @@
 // Book space: H03 pixels, +Y down the binding, +Z away from the viewer.
 // Work space: the 1200 by 1600 view. No mutation of the character rig.
-export const strips=64, height=121, limit=1.31, thickness=.42
-export const half=128.5, width=half/Math.sin(limit), depth=width*Math.cos(limit)
+export const strips=64
+export const height=121
+export const limit=1.31
+export const thickness=.42
+export const half=128.5
+export const width=half/Math.sin(limit)
+export const depth=width*Math.cos(limit)
 export const add=(p,q)=>p.map((x,i)=>x+q[i])
 export const sub=(p,q)=>p.map((x,i)=>x-q[i])
 export const mul=(p,k)=>p.map(x=>x*k)
@@ -19,18 +24,18 @@ function travel(x,r=.16){
  return (x<r?x*x/(2*r):x-r/2)/(1-r)
 }
 export const times={
- lead:0, support:.36, reach:.86, pinch:3.26, lift:3.65,
- sweep:4.32, release:8.05, return:8.47, land:10.96, settle:12.3, read:13.12
+ lead:0, support:.36, reach:.86, pinch:3.63, lift:4.02,
+ sweep:4.69, release:8.42, return:8.84, land:11.33, dock:13.24, settle:16.01, read:16.83
 }
 export const phase=t=>Object.keys(times).filter(k=>t>=times[k]).at(-1)
 export function gesture(t){
  const {support,reach,pinch,lift,sweep,release,return:back,land,settle,read}=times
  const interval=(a,b)=>clamp((t-a)/(b-a))
- const grip=ease(interval(pinch,lift))-ease(interval(release,back))
+ const grip=ease(interval(pinch,lift-.14))-ease(interval(release,back))
  const load=.5*(1-ease(interval(support,reach))+ease(interval(settle,read)))
  const progress=travel(interval(lift,land),.125)
  return {t,phase:phase(t),grip,load:[1-load,load],progress,
-  reach:travel(interval(reach,pinch)),back:travel(interval(back,settle)),
+  reach:travel(interval(reach,pinch))-travel(interval(times.dock,settle)),back:travel(interval(back,times.dock)),
   lead:ease(interval(0,.5)),recover:ease(interval(land,read)),
   shadow:ease(interval(land-.95,land)),peel:ease(interval(lift,sweep))}
 }
@@ -88,7 +93,8 @@ export function anchors(m,source,q,bind,weights){
   const wrist=sample(m,s+'w',h.wrist),cuff=sample(m,s+'c',h.cuffInner)
   const palm=sample(m,s+'p',i?[695,520]:[466,516])
   const targets=h.contacts.map(({pixel})=>cover(pixel,'B'+s))
-  return {tips,wrist,cuff,palm,targets}
+  const rear=i?sample(m,'TR',[717,480]):null
+  return {tips,wrist,cuff,palm,targets,rear}
  })
  return {...frame(covers,scale*Math.hypot(q.a,q.b)),hands}
 }
@@ -107,12 +113,12 @@ function bezier(a,b,c,d,t){
 const padRadius=3.6
 export function solve(t,book){
  const g=gesture(t),page=paper(g.progress)
- const {project,scale,hands}=book,[left,right]=hands
+ const {project,hands}=book,[left,right]=hands
  const work=(xy,z=-24)=>[...xy,z]
  const rest=work(right.tips[0]),corner=project(page.corner)
  const hover=project([half,-12,depth])
  const arrive=mix(hover,project([half,0,depth]),ease((g.reach-.83)/.17))
- const start=bezier(rest,add(rest,[55,-65,-8]),add(hover,[14,60,-110]),hover,Math.min(1,g.reach/.83))
+ const start=bezier(rest,add(rest,[50,-69,-8]),add(hover,[-10,77,-53]),hover,Math.min(1,g.reach/.83))
  const touch=project([half,0,depth])
  const incoming=g.reach<=.83?start:arrive
  const normal=page.normals.at(-1)
@@ -121,24 +127,42 @@ export function solve(t,book){
  // Freeze the release waypoint in book space, not in screen space.
  const off=paper(gesture(times.return).progress)
  const origin=add(project(off.corner),[0,-24,0])
- const depart=bezier(origin,add(origin,[100,-36,-75]),add(rest,[-105,-106,5]),rest,g.back)
- const center=t<times.lift?incoming:t<times.return?knuckle:depart
- const joint=t<times.return?normal:off.normals.at(-1)
- const base=t<times.lift?[half,0,depth]:t<times.return?page.corner:off.corner
+ const depart=bezier(origin,add(origin,[155,3,-45]),add(touch,[-144,-68,33]),touch,g.back)
+ const center=t<times.lift||t>=times.dock?incoming:t<times.return?knuckle:depart
+ const joint=t<times.return?normal:mix(off.normals.at(-1),[Math.cos(limit),0,-Math.sin(limit)],g.back)
+ const base=t<times.lift?[half,0,depth]:t<times.return?page.corner:mix(off.corner,[half,0,depth],g.back)
  const delta=sub(center,project(base)),padDistance=padRadius+thickness/2+3*(1-g.grip)
- const pads=[-1,1].map(s=>add(delta,project(add(base,mul(joint,s*padDistance)))))
+ const weight=g.reach
+ const pads=[-1,1].map((s,i)=>{
+  const proxy=add(delta,project(add(base,mul(joint,s*padDistance))))
+  // Only the rear palm is visible in the reference. This thumb origin
+  // remains an estimate, while the index returns to the actual mesh sample.
+  const relaxed=i?center:add(center,sub(work(right.rear,94),rest))
+  return mix(relaxed,proxy,weight)
+ })
  const localPads=[-1,1].map(s=>add(base,mul(joint,s*padDistance)))
- const weight=g.reach*(1-g.back)
- const angle=-weight*(.12+.63*ease((g.progress-.04)/.54))
+ const angle=-weight*(.12+.63*ease((g.progress-.04)/.54)*(1-g.back))
  const wrist=add(center,rotate(sub(work(right.wrist),rest),angle))
  const attach=xy=>add(wrist,rotate(sub(work(xy),work(right.wrist)),angle))
  const cuff=attach(right.cuff),palm=attach(right.palm)
- const other=right.tips.slice(1).map((p,i)=>mix(attach(p),add(palm,[20+i*7,-53+13*i,-6]),weight))
- const shoulder=add(work(book.spine[0]),[131-weight*18,-125-weight*10,465])
+ const other=right.tips.slice(1).map((p,i)=>mix(attach(p),add(palm,[-12+i*6,-32+14*i,-6]),weight))
+ const shoulder=add(work(book.spine[0]),[131-weight*18,-125-weight*10,535])
  const elbow=arm(shoulder,wrist)
  const sleeve=mix(cuff,elbow,.55)
  const support=left.tips.map(p=>work(p))
- const gaze=mix(touch,project([-half*.86,8,depth]),g.recover)
- return {g,page,center,corner,pads,localPads,padRadius,other,palm,wrist,cuff,
+ // Wrap the hidden thumb around the fore edge. Route the distal
+ // joint above the free edge as the sheet changes facing.
+ const bridge=mix(palm,pads[0],.57)
+ const outside=add(bridge,[60,-4,0])
+ const over=add(pads[0],[14,-30,9])
+ const transition=ease((g.progress-.18)/.24)*(1-g.back)
+ const bend=mix(add(bridge,[-11,-4,12]),over,transition)
+ const wrap=1-ease((weight-.31)/.55)
+ const thumbBase=mix(bend,[outside[0],outside[1],palm[2]],wrap)
+ const thumbEnd=mix(bend,[outside[0],outside[1],pads[0][2]],wrap)
+ const indexJoint=add(mix(palm,pads[1],.57),[11,-4,-12])
+ const joints=[thumbBase,thumbEnd,indexJoint]
+ const gaze=corner
+ return {g,joints,page,center,corner,pads,localPads,padRadius,other,palm,wrist,cuff,
   elbow,shoulder,sleeve,support,gaze,book}
 }

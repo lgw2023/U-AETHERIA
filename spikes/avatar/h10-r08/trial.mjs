@@ -31,7 +31,7 @@ export function trial(contacts,layers,{seed=93,policy='settle'}={}){
   return {...gate.state(),elapsed,reason,mark:sim.state().bookmark,vector:v.slice(),attention}
  }
  function view(){
-  const s=status(),b=mounted(v),t=s.active?gate.time:0
+  const s=status(),b=mounted(v),t=s.active||s.committed?gate.time:0
   return {...s,shape:solve(t,b)}
  }
  function event(name,id){
