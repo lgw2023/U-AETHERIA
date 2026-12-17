@@ -4,8 +4,10 @@ import {idle,targets} from './shared-motion.mjs';
 // Every entry is a time sample, including the two endpoints. Interrupt at
 // zero elapsed time so the handoff must preserve the last displayed pose.
 export const rate=30;
-export function mixedTrack(bindings,research=false){
- const response=new Attention(),events=new Map([[36,[.8,true]],[50,[-.7,false]],
+export function mixedTrack(bindings,research=false,alternate=false){
+ const response=new Attention(),events=new Map(alternate?
+   [[19,[-1,true]],[31,[1,false]],[95,[0,true]],[124,[-.95,false]],[173,[.96,true]]]:
+   [[36,[.8,true]],[50,[-.7,false]],
    [129,[-.8,true]],[147,[.75,true]]]);
  const bind=({head,gaze,breath})=>targets(bindings,{head,gaze,breath},{research});
  let signal=idle(0),due=-1;
