@@ -340,6 +340,22 @@ CREATE TABLE stream_snapshot_entities(
     last_payload_hash TEXT NOT NULL,
     PRIMARY KEY(server_instance_id,owner_id,character_id,pairing_id,stream_scope,entity_id)
 );
+CREATE TABLE receiver_progress_acks(
+    workspace_digest TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    character_id TEXT NOT NULL,
+    pairing_id TEXT NOT NULL,
+    stream_scope TEXT NOT NULL,
+    ack_version TEXT NOT NULL,
+    server_instance_id TEXT NOT NULL,
+    instance_generation INTEGER NOT NULL,
+    last_sequence_no INTEGER NOT NULL,
+    deletion_watermark INTEGER NOT NULL,
+    cursor_digest TEXT NOT NULL,
+    state_digest TEXT NOT NULL,
+    ack_digest TEXT NOT NULL,
+    PRIMARY KEY(workspace_digest,owner_id,character_id,pairing_id,stream_scope)
+);
 """
 RECEIVER_SCHEMA_SQL = """
 CREATE TABLE contract_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -3380,6 +3396,7 @@ def apply_page(
     page: Any,
     *,
     fault_hook: Callable[[str], Any] | None = None,
+    pre_apply_guard: Callable[[sqlite3.Connection], Any] | None = None,
 ) -> dict[str, Any]:
     _require_idle_store_conn(receiver_handle, receiver_conn, "receiver")
     try:
@@ -3397,6 +3414,8 @@ def apply_page(
     try:
         _begin_immediate(receiver_conn)
         _audit_receiver_scope(receiver_conn, auth, cursor_key, verify_checkpoint=True)
+        if pre_apply_guard is not None:
+            pre_apply_guard(receiver_conn)
         state = _sync_state_row(receiver_conn, auth)
         events = parsed["events"]
         after = parsed["cursor_after_sequence_no"]
@@ -3736,6 +3755,7 @@ def apply_snapshot(
     snapshot: Any,
     *,
     fault_hook: Callable[[str], Any] | None = None,
+    pre_apply_guard: Callable[[sqlite3.Connection], Any] | None = None,
 ) -> dict[str, Any]:
     _require_idle_store_conn(receiver_handle, receiver_conn, "receiver")
     try:
@@ -3753,6 +3773,8 @@ def apply_snapshot(
     try:
         _begin_immediate(receiver_conn)
         _audit_receiver_scope(receiver_conn, auth, cursor_key, verify_checkpoint=True)
+        if pre_apply_guard is not None:
+            pre_apply_guard(receiver_conn)
         state = _sync_state_row(receiver_conn, auth)
         replay_same = False
         if state is not None:
