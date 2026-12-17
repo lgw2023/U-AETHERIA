@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>栖光 · H 系列角色档案</title>
+<style>
+:root{--ink:#252036;--gold:#96612d;--hair:#cfc4bd;--serif:"Songti SC","Noto Serif CJK SC",serif}
+*{box-sizing:border-box}
+body{margin:0;background:#f7f3ed;color:var(--ink);font:15px/1.65 "PingFang SC",sans-serif}
+main,header,footer{width:min(1120px,91%);margin:auto}
+header,footer,.rail,.tabs,.scrub{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:75px;border-bottom:1px solid var(--hair)}
+b,.kicker,.index,footer{letter-spacing:2px;font:500 12px/1.7 "Menlo",monospace}
+b{font-weight:700;letter-spacing:2.6px}
+nav{display:flex;gap:24px}
+a{color:var(--ink);text-decoration-color:#b6a397;text-underline-offset:5px}
+nav a{text-decoration:none;font-size:14px}
+button{color:inherit;font:inherit;cursor:pointer;border:0;background:none;padding:0}
+button:hover,a:hover{color:var(--gold)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+.hero{display:grid;grid-template-columns:minmax(340px,46%) 1fr;align-items:center;gap:8%;padding:36px 0 54px}
+h1,h2,h3{font-family:var(--serif);font-weight:600;margin:0}
+h1{font-size:clamp(56px,6vw,85px);line-height:1.12;letter-spacing:.14em;margin:12px 0 23px}
+h2{font-size:clamp(28px,3vw,42px);letter-spacing:3px}
+h3{font-size:24px}
+p{margin:10px 0;color:#5c5366}
+.kicker,.index{color:var(--gold)}
+.kicker{letter-spacing:3px}
+figure{margin:0}
+#window{position:relative;aspect-ratio:3/4;border-radius:48% 48% 4px 4px/35% 35% 4px 4px;overflow:hidden;background:#eae3f0}
+#window video{width:200%;height:auto;display:block;transform:translateX(-50%)}
+#window.old video{transform:none}
+#window.zoom{border-radius:5px}
+#window.zoom video{width:500%;margin-top:-43%;margin-left:-83%;transform:translateX(-50%)}
+#window.old.zoom video{transform:none}
+.scrub{margin:13px 0 0;font:12px Menlo,monospace}
+input{flex:1;accent-color:var(--ink);min-width:30px}
+.scrub button{padding:6px 8px;font:14px "PingFang SC"}
+.tabs{border:1px solid #aca2a0;padding:4px;gap:4px;margin:24px 0 14px}
+.tabs button{flex:1;min-height:40px;font-size:14px}
+.tabs [aria-pressed=true]{background:var(--ink);color:#fff3de}
+.rail{font-size:13px;color:#6e6070;flex-wrap:wrap}
+.rail button{border-bottom:1px solid}
+.chapters{list-style:none;padding:0;margin:24px 0 20px;border-top:1px solid var(--hair)}
+.chapters button{display:flex;align-items:center;width:100%;gap:18px;padding:12px 0;border-bottom:1px solid var(--hair);text-align:left}
+.chapters button:after{content:'↗';margin-left:auto}
+time{font:13px Menlo;color:var(--gold)}
+#catalog,#archive{padding:34px 0;border-top:1px solid var(--hair)}
+#boards{display:flex;flex-wrap:wrap;gap:10px 26px;margin:22px 0 16px}
+#boards button{border-bottom:2px solid transparent;padding-bottom:4px}
+#boards [aria-pressed=true]{color:var(--gold);border-color:currentColor}
+#plate{display:block;text-align:center;background:white}
+#plate img{display:block;width:100%;object-fit:contain;max-height:90vh}
+.entry{display:grid;grid-template-columns:140px 205px 1fr;gap:16px;align-items:baseline;border-top:1px solid var(--hair);padding:19px 0}
+.entry p{margin:0 0 8px}
+.entry a,.links a{font-size:14px;margin-right:16px;display:inline-block}
+footer{border-top:1px solid var(--hair);padding:20px 0 36px;letter-spacing:1px}
+@media(max-width:850px){.hero{gap:4%}.entry{grid-template-columns:112px 165px 1fr}.chapters button{gap:9px}.tabs button{font-size:13px}}
+@media(max-width:720px){.hero{display:flex;flex-direction:column;gap:30px;align-items:stretch;padding:22px 0}figure{width:min(100%,440px);margin:auto}.entry{grid-template-columns:1fr;gap:3px}nav{gap:12px}header b{font-size:10px;letter-spacing:1px}nav a{font-size:12px}header{height:56px}.tabs{margin-top:16px}footer{font-size:10px}}
+</style>
+<header><b>✦　U-AETHERIA　/　H</b><nav><a href="#motion">动态</a><a href="#catalog">原画</a><a href="#archive">进度</a></nav></header>
+<main>
+<section id="motion" class="hero">
+<figure><div id="window"><video playsinline muted preload="auto" src="review/pair.mp4" aria-label="栖光阅读动态对照"></video></div>
+<div class="scrub"><button id="play">播放</button><input aria-label="影片帧" type="range" min="0" max="1379" value="0"><output>00.00 / 23 s</output></div>
+<div class="rail"><button id="prev">← 前一帧</button><button id="zoom">放大眼睛</button><button id="next">后一帧 →</button></div></figure>
+<article><div class="kicker">角色档案　 /　 H10 · R07</div>
+<h1>栖光</h1><h3>从刚才那一行接着读</h3>
+<p>她的目光顺着书页走，偶尔回看。叫她一声，她抬眼、侧耳，等你说完，再找回刚才那一行。两版的动作轨迹相同。暂停切换可核对同一帧，启动与长帧差异见实测。</p>
+<div class="tabs"><button id="old" aria-pressed="false">R06　寻行</button><button id="new" aria-pressed="true">R07　续读</button></div>
+<div class="rail"><span>同轨对照　/　60 FPS</span><a href="review/pair.mp4">左右并排观看 ↗</a></div>
+<ul class="chapters">
+<li><button data-time="3.40"><time>03.40</time>目光移向右页</button></li><li><button data-time="4.75"><time>04.75</time>行尾回扫</button></li><li><button data-time="5.65"><time>05.65</time>回看前一个落点</button></li><li><button data-time="5.90"><time>05.90</time>从回看转向下一处</button></li><li><button data-time="6.60"><time>06.60</time>听见呼唤，先抬眼</button></li><li><button data-time="7.533333"><time>07.53</time>抬头后肩线跟进</button></li><li><button data-time="9.40"><time>09.40</time>侧耳，双手仍托着书</button></li><li><button data-time="12.50"><time>12.50</time>回到刚才那一行</button></li><li><button data-time="14.50"><time>14.50</time>继续向后读</button></li></ul>
+<div class="links"><a href="review/chapter.mp4">唤回与接读 · 有声</a><a href="review/embrace.mp4">抱书回应 · 有声</a><a href="review/reading.mp4">开书阅读</a><a href="单页翻动.html">翻页试验</a><a href="手书分层.html">手书分层</a><a href="review/drape.mp4">披肩与转身</a><a href="review/together.mp4">日常陪伴</a><a href="review/exchange.mp4">中文有声</a></div>
+</article></section>
+<section id="catalog"><div class="kicker">01　/　ARTWORK</div><h2>原画底本</h2><p>已归档 26 张选定原画。下方为六张审阅板，点击画面查看原尺寸。</p>
+<div id="boards"></div><a id="plate" href="#"><img alt="栖光原画审阅板"></a></section>
+<section id="archive"><div class="kicker">02　/　DEVELOPMENT</div><h2>从原画到动态</h2>
+<p>P02 连续运行 1800.010 秒，平均 60.002 FPS，P95 17.6 ms，P99 18.2 ms。7 次间隔超过 25 ms，最长 47.5 ms。阅读行段由本机模拟。用实时入口试试在她低头时再叫一次。</p>
+<div class="entry"><span class="index">H10 · R07</span><h3>从启动到首帧</h3><div><p>状态文字改在固定区域绘制，静止的口型复用纹理。上身网格保留逐层精度。Apple 端按需读取预加载索引。原画与阅读节奏沿用 R06，正式翻页尚未接入。</p><a href="验收.md">实测与异常</a><a href="负载对照.html">启动与常驻曲线</a><a href="logs/segments.json">分段数据</a><a href="logs/boot-pair.json">冷启动对照</a><a href="README.md">技术说明</a></div></div>
+<div class="entry"><span class="index">H10 · R07</span><h3>回望与接读</h3><div><p>有声片第 6.60 秒呼唤，9.50 秒准备回应，13.15 秒再次呼唤，18.35 秒打断讲述，21 秒回书。并排短片沿用 R06 的无声事件轨道。</p><a href="review/chapter.mp4">原速有声片</a><a href="验收.md">验收与边界</a><a href="补绘与动作依赖.md">补绘说明</a><a href="单页翻动.html">翻页试验</a><a href="../QIGUANG-H10-READ-R06/H系列进度.html">R06 档案</a></div></div>
+<div class="entry"><span class="index">H10 · R07</span><h3>合书与倾听</h3><div><p>切换到抱书。19 秒的有声示范从静候开始，2.8 秒听见呼唤，4.5 秒侧耳，随后回应并放松。两手各有腕、掌和四块可见指层，袖口连接前臂。</p><a href="栖光相伴.command">启动文件</a><a href="review/embrace.mp4">有声示范</a><a href="手书分层.html">原画与接触点</a><a href="验收.md">R07 实测与验收</a><a href="logs/summary.json">30 分钟数据</a><a href="回退H10-R06.command">精确回退 R06</a></div></div>
+<div class="entry"><span class="index">H10 · R07</span><h3>读书回望</h3><div><p>开书姿势沿两片封面分别跟随，双手相对书脊微调。她低头读了一会儿，6.6 秒抬眼，12.5 秒后回到书上。封后只保留可见掌缘，翻页仍是独立的几何试验。</p><a href="review/reading.mp4">阅读示范</a><a href="review/poses/P02-reading-240.png">读书透明帧</a><a href="logs/pixels.json">渲染读回</a></div></div>
+<div class="entry"><span class="index">H10 · R07</span><h3>透明输出</h3><div><p>分别查看两段带 Alpha 的 ProRes 或 PNG 序列。两端读取样例使用外部时钟与有限预读，测试在离屏图层进行。</p><a href="review/qiguang-4444.mov">合书影片</a><a href="review/open-4444.mov">开书影片</a><a href="review/alpha/clip.json">合书序列</a><a href="review/open-alpha/clip.json">开书序列</a><a href="native/Playback.swift">Apple 端样例</a><a href="透明检查.html">三种底色</a></div></div>
+<div class="entry"><span class="index">H01 — H03</span><h3>造型与视角</h3><div><p>两张形象基准、五张方向图、十二张表情和七张情境姿势已归档。本轮使用其中两张持书姿势。</p><a href="../H01-VISUAL-REVIEW-R01/handoff/sources.json">原画来源</a></div></div>
+<div class="entry"><span class="index">H04 — H05</span><h3>面部与口型</h3><div><p>46 件基础分层已建立工作版与高清版。眼神、眨眼和中文口型已接入，20 张口型端点可查。正角度有 18 张来图沿用负角度镜像。</p><a href="../QIGUANG-H04-FACE-LAYERS-R01/parts.json">分层记录</a><a href="../QIGUANG-H05-YAW-EYE-R04/registration.json">配准控制点</a></div></div>
+<div class="entry"><span class="index">H06 — H08</span><h3>头部与发饰</h3><div><p>37 张注册板覆盖左右各 90°。头部三轴、头饰挂坠 B 和七束头发已联动。H08 R04 N 为只读工作基线。</p><a href="../QIGUANG-H06-INTEGRATION-R03/review/05-talk.mp4">三轴</a><a href="../QIGUANG-H07-PENDANT-R02/review/05-natural-talk.mp4">头饰</a><a href="../QIGUANG-H08-HAIR-R04/review/05-natural.mp4">七束</a></div></div>
+<div class="entry"><span class="index">H09 · R01–05</span><h3>肩颈与陪伴</h3><div><p>正面上身已实现呼吸、重心转移和应答。初见、短暂返回、试探搭话与安静恢复使用本地模拟事件。</p><a href="../QIGUANG-H09-BODY-R01/review/pair.mp4">肩颈接合</a><a href="../QIGUANG-H09-BODY-R04/review/contexts.mp4">三种倾听</a><a href="../QIGUANG-H09-BODY-R05/review/feedback.mp4">接话对照</a></div></div>
+<div class="entry"><span class="index">H10 · R01</span><h3>衣饰跟随</h3><div><p>双肩外侧和下摆分别响应身体动作。胸星下的水滴按重力与悬挂点加速度摆动。</p><a href="../QIGUANG-H10-CLOTH-R01/H系列进度.html">R01 档案</a><a href="../QIGUANG-H10-CLOTH-R01/栖光相伴.command">原版启动文件</a></div></div>
+<div class="entry"><span class="index">H10 · R02</span><h3>躯干配准</h3><div><p>左右分别估算肩部接缝、领星、胸星和腰带偏移。母版沿用正面材质，运动仅取斜前视图的一小部分。原图没有角度标定。</p><a href="../QIGUANG-H10-CAPE-R03/review/registration.png">配准板</a><a href="registration.json">坐标</a><a href="../QIGUANG-H10-TORSO-R02/H系列进度.html">R02 档案</a><a href="../QIGUANG-H10-CAPE-R03/回退H10-R02.command">回退启动文件</a></div></div>
+<div class="entry"><span class="index">R03 · P1</span><h3>披肩与姿态</h3><div><p>两侧披肩分别覆盖衣袖，沿紫边和回折处延伸袖底。侧耳时单肩抬起，前倾时上身靠近，腰胯稍后跟进。仍限于小幅运动。</p><a href="review-layers.html">分层与袖底</a><a href="review/alpha/master-564.png">前倾透明帧</a><a href="review/paused.png">预览操作</a><a href="logs/cape-trace.json">姿态轨迹</a><a href="../QIGUANG-H10-CAPE-R03/logs/auto-1800.json">R03 常驻</a><a href="../QIGUANG-H10-CAPE-R03/验收.md">R03 验收</a></div></div>
+<div class="entry"><span class="index">R03 · P2</span><h3>手与书本</h3><div><p>P02 两手压在打开的书封上，P03 一手托住合书下缘。可拖动书本观察手腕和袖口的预测位置。当时只验证线框，实时绑定见 R04。</p><a href="grip.html">拖动书本</a><a href="review/contacts.png">接触标注</a><a href="contacts.json">书封坐标</a><a href="../QIGUANG-H10-CAPE-R03/H系列进度.html">R03 档案</a></div></div>
+</section></main><footer><span>QIGUANG　/　LOCAL STUDY</span><span>2026.12.17　·　独立预览</span></footer>
+<script>
+const $=s=>document.querySelector(s),v=$('video'),slider=$('input'),win=$('#window')
+const press=(el,value)=>el.setAttribute('aria-pressed',String(value))
+function version(old){
+ win.classList.toggle('old',old)
+ press($('#old'),old);press($('#new'),!old)
+}
+$('#old').onclick=()=>version(true);$('#new').onclick=()=>version(false)
+$('#zoom').onclick=()=>{$('#zoom').textContent=win.classList.toggle('zoom')?'恢复全景':'放大眼睛'}
+function show(){
+ slider.value=Math.round(v.currentTime*60)
+ $('output').textContent=v.currentTime.toFixed(2).padStart(5,'0')+' / 23 s'
+}
+function seek(n){v.pause();v.currentTime=Math.min(1379,Math.max(0,n))/60;show()}
+slider.oninput=()=>seek(+slider.value)
+$('#prev').onclick=()=>seek(+slider.value-1)
+$('#next').onclick=()=>seek(+slider.value+1)
+for(const b of document.querySelectorAll('[data-time]'))b.onclick=()=>seek(Math.round(+b.dataset.time*60))
+$('#play').onclick=()=>v.paused?v.play():v.pause()
+v.onplay=()=>{$('#play').textContent='暂停';tick()}
+v.onpause=()=>{$('#play').textContent='播放';show()}
+function tick(){show();if(!v.paused)requestAnimationFrame(tick)}
+v.onloadedmetadata=()=>seek(204)
+v.onseeked=show
+if(v.readyState)seek(204)
+for(const [id,caption] of [['A01-six-directions','六方向'],['A02-face-reference','面容'],['A03-01-expressions','表情 01–06'],['A03-02-expressions','表情 07–12'],['A04-01-poses','姿势 01–03'],['A04-02-poses','姿势 04–07']]){
+ const b=document.createElement('button')
+ b.textContent=caption
+ b.onclick=()=>{
+  for(const x of $('#boards').children)press(x,b===x)
+  $('#plate').href=$('img').src='../H01-VISUAL-REVIEW-R01/handoff/'+id+'.png'
+  $('img').alt='栖光 · '+caption
+ }
+ $('#boards').append(b)
+}
+$('#boards button').click()
+</script></html>

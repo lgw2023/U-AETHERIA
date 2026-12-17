@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>栖光 · 启动与常驻</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(92%,960px);background:#f8f5ee;color:#29213a;font:16px/1.75 system-ui;padding:24px 0 64px}
+a{color:#6a405c}header,nav,.line{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+header{padding-bottom:14px;border-bottom:1px solid #d9cebe;font-size:14px}
+h1,h2{font-family:"Songti SC",serif;font-weight:600;line-height:1.25}
+h1{font-size:clamp(30px,5vw,52px);margin:36px 0 12px}
+h2{font-size:24px;margin:0}
+section{padding:26px 0;border-top:1px solid #d9cebe;margin-top:26px}
+p{max-width:48em}small{color:#655c6c;font-size:14px}
+button,select{font:inherit;background:transparent;color:inherit;border:1px solid #b9adab;border-radius:5px;padding:4px 12px;cursor:pointer;margin:3px}
+button[aria-pressed=true]{color:white;background:#42335e}
+figure{margin:16px 0}canvas{display:block;width:100%;height:215px}input{width:100%;accent-color:#554575}output{font-variant-numeric:tabular-nums;display:block;padding:6px 0}
+b{font-weight:600} .a{color:#99501c}.b{color:#514785}
+</style>
+<header><a href="H系列进度.html">← 栖光 · H 系列</a><span>H10　/　R06 × R07</span><a href="验收.md">验收原文</a></header>
+<h1>从第一帧到第 30 分钟</h1>
+<nav><span><b class="a">━ R06</b>　　 <b class="b">━ R07</b></span><small>两版独立运行，时间按各自起点对齐</small></nav>
+<section><div class="line"><h2>启动后两秒</h2><label>交叉样本 <select id="trial"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
+<p>从第一次同步绘制起，按帧结束时刻标出间隔。灰色虚线为 25 毫秒。四轮 R06 尖峰均落在 1 秒之后。</p>
+<figure><canvas id="early" aria-label="前两秒帧间隔，单位毫秒"></canvas><figcaption id="peaks"></figcaption></figure>
+<small>按各版出现次序配对，使用同一阅读回望与种子 93。鼠标点击发生在页面加载后。这里不计进程加载时间。</small></section>
+<section><div class="line"><h2>常驻采样</h2><div><button id="cpu" aria-pressed="true">CPU</button><button id="rss" aria-pressed="false">RSS</button></div></div>
+<figure><canvas id="resource" aria-label="30 分钟浏览器进程树采样"></canvas>
+<input type="range" min="0" max="179" value="45" aria-label="查看采样序号" id="index"><output id="sample"></output></figure>
+<small>拖动滑块查看原始采样。约每 10 秒一次，未插值。CPU 按单核 100% 计，RSS 可能重复计入共享页。采样不能解释单个长帧。</small></section>
+<section><h2>超过 25 毫秒的帧</h2><p>选择下方任一间隔，查看它发生的时刻和相邻绘制回调耗时。</p>
+<div id="gaps"></div><output id="details" aria-live="polite"></output>
+<small>绘制回调只覆盖提交工作。其余耗时不能仅凭这个数值归因到 GPU、浏览器或系统调度。</small></section>
+<nav><a href="logs/segments.json">分段原始数据</a><a href="logs/frame-context.json">长帧上下文</a><a href="logs/boot-pair.json">Apple 端冷启动</a></nav>
+<script>
+const runs=__DATA__,keys=Object.keys(runs),colors=['#99501c','#514785'],el=id=>document.getElementById(id)
+let metric=1
+function plot(canvas,series,limit,top,unit,xunit,ref=null,index=null){
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=devicePixelRatio||1
+ canvas.width=w*d;canvas.height=h*d
+ const c=canvas.getContext('2d');c.scale(d,d);c.font='12px system-ui'
+ const X=t=>50+Math.max(0,t)*(w-82)/limit,Y=y=>h-30-y*(h-48)/top
+ c.fillStyle='#62596b';c.lineWidth=1
+ for(let j=0;j<=4;j++){
+  const y=top*j/4,x=limit*j/4
+  c.strokeStyle='#ddd5cd';c.beginPath();c.moveTo(X(0),Y(y));c.lineTo(X(limit),Y(y));c.stroke()
+  c.textAlign='right';c.fillText(y,42,Y(y)+4)
+  c.textAlign='center';c.fillText(x+xunit,X(x),h-6)
+ }
+ c.fillText(unit,24,12)
+ if(ref){c.strokeStyle='#888';c.setLineDash([4,4]);c.beginPath();c.moveTo(X(0),Y(ref));c.lineTo(X(limit),Y(ref));c.stroke();c.setLineDash([])}
+ series.forEach((points,i)=>{
+  c.strokeStyle=c.fillStyle=colors[i];c.lineWidth=1.65;c.beginPath()
+  for(const [x,y] of points)c.lineTo(X(x),Y(y))
+  c.stroke()
+  if(index!==null){const [x,y]=points[index];c.beginPath();c.arc(X(x),Y(y),4.5,0,2*Math.PI);c.fill()}
+ })
+}
+function view(){
+ const n=el('trial').selectedIndex,j=Number(el('index').value),suffix=metric===1?'%':' MiB'
+ const first=keys.map(k=>runs[k].launches[n])
+ plot(el('early'),first,2,80,'ms',' s',25)
+ el('peaks').textContent=first.map((p,i)=>keys[i]+' 最大 '+Math.max(...p.map(v=>v[1]))+' ms').join('　 /　')
+ const curves=keys.map(k=>runs[k].stats.map(r=>[r[0]/60,r[metric]]))
+ const max=Math.max(...curves.flat().map(p=>p[1]))
+ plot(el('resource'),curves,30,metric===1?Math.ceil(max/20)*20:Math.ceil(max/400)*400,suffix,' 分',null,j)
+ el('sample').textContent=keys.map(k=>{const a=runs[k].stats[j];return k+'　'+a[0]+' s　'+a[metric]+suffix}).join('　 /　')
+}
+for(const [i,id] of ['cpu','rss'].entries())el(id).onclick=()=>{
+ metric=i+1;for(const k of ['cpu','rss'])el(k).setAttribute('aria-pressed',String(k===id));view()
+}
+for(const k of keys){
+ const row=document.createElement('p');row.textContent=k+'　';el('gaps').append(row)
+ for(const [t,ms,a,b,c] of runs[k].gaps){
+  const btn=document.createElement('button');btn.textContent=ms+' ms'
+  btn.onclick=()=>{
+   for(const e of document.querySelectorAll('#gaps button'))e.setAttribute('aria-pressed',String(e===btn))
+   el('details').textContent=k+'　第 '+t+' 秒，间隔 '+ms+' ms。前一帧、该帧、后一帧绘制分别耗时 '+[a,b,c].join('、')+' ms。'
+  }
+  row.append(btn)
+ }
+}
+el('gaps').lastElementChild.lastElementChild.click()
+el('trial').onchange=el('index').oninput=window.onresize=view;view()
+</script></html>

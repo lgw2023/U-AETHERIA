@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>栖光 · 翻一页</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:5vw;max-width:1080px;color:#ece4d7;background:#211e31;font:16px/1.65 -apple-system,sans-serif}
+small,a,output{color:#f4c482}h1{font:38px "Songti SC",serif;margin:10px 0}canvas{width:100%;display:block;background:#302b43;border-radius:18px}
+button{background:#443956;border:1px solid #665779;color:inherit;border-radius:16px;padding:8px 16px;font:inherit;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#f4c482;color:#211e31}
+input{width:100%;accent-color:#f4c482;margin:16px 0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px}output{font-variant-numeric:tabular-nums;margin-left:auto}
+p{max-width:45em;color:#d1c9d9}b{color:#fff}a{text-underline-offset:5px}
+</style>
+<small>栖光　/　H10 · R07　　几何试验</small>
+<h1>翻一页</h1>
+<p>左手先接住书，右手再移向纸角。拖动时间轴看页片弯曲与翻面。点「打断」可冻结夹持位置和书签，再从原处继续。</p>
+<canvas width="1620" height="780" aria-label="左侧为封面视角，右侧为沿书脊观察的剖面"></canvas>
+<input id="seek" aria-label="时间" type="range" min="0" max="3360" step="1" value="1344">
+<nav><button id="start">播放</button><button id="hold">打断</button><button id="cover" aria-pressed="true">显示封面</button><button id="reset">从头开始</button><output></output></nav>
+<p><b id="phase"></b>　<span id="readout"></span></p>
+<p>金色是纸背，浅色是纸面，绿色圆点是托书位置，两个粉色圆点是指腹。左图用 P02 两片封面的轮廓遮挡，右图沿书脊看弯曲和夹角。百分比表示预设的承重分配。</p>
+<p>这是 28 秒慢速解算示意。上角取自原画封角，下缘和深度尚待配准。没有植入角色，也未模拟手腕、袖口、纸张碰撞或真实受力。<a href="补绘与动作依赖.md">查看夹页补绘说明</a>　<a href="H系列进度.html">回到角色档案</a></p>
+<script src="leaf.js"></script>
+<script>
+const $=s=>document.querySelector(s),ctx=$('canvas').getContext('2d'),bar=$('#seek')
+const {project,session}=leaf
+let sim=session(),run=false,last=0,carry=0,covered=true,mark={line:12,remaining:31}
+sim.step(+bar.value)
+function polygon(points,fill,edge,width=1){
+ ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y))
+ if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+ if(edge){ctx.lineWidth=width;ctx.strokeStyle=edge;ctx.stroke()}
+}
+function disk([x,y],r,color){
+ ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()
+ ctx.lineWidth=1.2;ctx.strokeStyle='#201c30';ctx.stroke()
+}
+const front=v=>{const [x,y]=project(v);return [245+(x-615)*1.35,197+(y-450)*1.35]}
+const sectionView=([x,y,z])=>[655+1.08*x,289-z*1.3]
+function draw(){
+ const s=sim.step(0)
+ bar.value=Math.round(s.seconds*120)
+ ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,810,390)
+ ctx.fillStyle='#d8caeb';ctx.font='15px sans-serif';ctx.fillText('01　封面视角',24,32);ctx.fillText('02　沿书脊观察',505,32)
+ polygon([[480,25],[480,365]],null,'#554664')
+ for(const r of s.regions){
+  const a=s.surface[r.i],b=s.surface[r.i+1]
+  const fill=r.back?'#eabb75':'#fff2db'
+  polygon([a[0],a[1],b[1],b[0]].map(front),fill,fill,.9)
+  polygon([a[0],b[0]].map(sectionView),null,fill,3.5)
+ }
+ for(const sign of [-1,1])polygon([[0,0,0],[Math.sin(1.31)*sign*leaf.pageLength,0,34]].map(sectionView),null,'#ae95dc',1)
+ if(covered){
+  for(const q of [[[503,402],[618,429],[577,548],[470,527]],[[655,424],[760,386],[708,514],[611,547]],[[618,429],[655,424],[611,547],[577,548]]]){
+   polygon(q.map(([x,y])=>[245+(x-615)*1.35,197+(y-450)*1.35]),'#514169','#cba772',1.4)
+  }
+ }
+ if(s.shadow)polygon([s.surface[0][0],s.surface.at(-1)[0]].map(front),null,'rgba(70,39,56,'+s.shadow*.42+')',3)
+ for(const view of [front,sectionView]){
+  disk(view(s.left),6+3*s.load[0],'#8ed9c3')
+  for(const pad of s.pads)disk(view(pad),4.2,'#ff969f')
+ }
+ $('output').textContent=s.seconds.toFixed(2)+' / 28 s'
+ $('#phase').textContent=sim.frozen?'书签保留':s.t<.8?'移交承重':s.t<4?'移向纸角':s.t<12.5?'夹持翻动':s.t<16?'松开落页':s.t<19.1?'回到封面':'双手承重'
+ $('#readout').textContent='左手 '+Math.round(100*s.load[0])+'%　右手 '+Math.round(100*s.load[1])+'%　页根相对右封 '+((leaf.limit-s.base)*180/Math.PI).toFixed(1)+'°'
+ $('#start').textContent=run?'暂停':'播放'
+ $('#hold').textContent=sim.frozen?'继续翻页':'打断'
+ bar.disabled=$('#start').disabled=sim.frozen
+}
+function play(){
+ if(run)return
+ run=true;last=performance.now();carry=0
+ requestAnimationFrame(step)
+}
+function step(t){
+ if(!run)return
+ carry+=Math.max(0,t-last)*.12;last=t
+ const n=Math.floor(carry);carry-=n
+ if(sim.step(n).seconds>=leaf.end)run=false
+ draw();if(run)requestAnimationFrame(step)
+}
+function jump(n){run=false;sim=session();sim.step(n);draw()}
+bar.oninput=()=>jump(+bar.value)
+$('#start').onclick=()=>{if(run){run=false;draw()}else{if(+bar.value>=3360)jump(0);play()}}
+$('#hold').onclick=()=>{if(sim.frozen){mark=sim.resume();play()}else{run=false;sim.interrupt(mark)}draw()}
+$('#cover').onclick=e=>{covered=!covered;e.target.setAttribute('aria-pressed',covered);draw()}
+$('#reset').onclick=()=>{jump(0);play()}
+draw()
+</script></html>

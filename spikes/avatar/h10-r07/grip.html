@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>栖光 · 书封与手腕</title>
+<style>
+body{background:#f7f3ed;color:#302643;font:16px/1.65 system-ui;margin:4vh auto;width:min(1024px,93%)}
+h1{font:600 38px "Songti SC",serif;letter-spacing:3px}
+header,.bar,section,footer{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header,footer{border-bottom:1px solid #c7bcc3;padding-bottom:10px}header{color:#815531}
+a{color:inherit;text-underline-offset:5px}figure{flex:1;margin:0}svg{display:block;width:100%;background:white}
+input{accent-color:#5d4275;flex:1;width:100px}button{font:inherit;padding:6px 12px;color:white;background:#473651;border:none;cursor:pointer}
+figcaption{padding:9px 0}p{max-width:48em}.bar{margin:15px 0 20px}output{font:14px monospace}
+@media(max-width:690px){section{display:block}footer,.bar{flex-wrap:wrap}figcaption{font-size:14px}}
+</style>
+<header>R03　/　原始线框试验<a href="H系列进度.html">返回进度</a></header>
+<h1>书动时，手跟到哪里</h1>
+<p>拖动书本，观察两手与袖口需要跟进的距离。原画保留在原位，线框显示预测位置。青线是书封，紫点是袖口，蓝点是手腕，红点压在封面，金点托着下缘。</p>
+<div class="bar"><button id="play">演示</button><input aria-label="书本位移" type="range" min="-100" max="100" value="0"><button id="reset">回到原画</button></div>
+<section id="views"></section>
+<p>下方数值是把整只手视为刚体后，手指还需要单独调整的最大距离。P02 两片封面分别绕书脊投影变化。P03 合书保持刚性，下方三点单独跟随书底。这是接触约束试验，<a href="手书分层.html">查看 R07 运行分层</a>。</p>
+<footer><a href="review/contacts.png">原始标注</a><a href="contacts.json">坐标</a><a href="logs/book.json">全程误差</a></footer>
+<script src="book.js"></script><script src="book-data.js"></script>
+<script>
+const range=document.querySelector('input'),btn=document.querySelector('#play')
+for(const [name,p] of Object.entries(books)){
+ const f=document.createElement('figure')
+ f.innerHTML='<svg viewBox="300 350 500 350"><image x="0" y="0" width="1024" height="1536" opacity=".72" href="'+p.path+'"/><g/></svg><figcaption>'+name+(name==='P02'?'　翻开':'　合起')+'　<output></output></figcaption>'
+ document.querySelector('#views').append(f)
+ p.view=f
+}
+function draw(u){
+ for(const p of Object.values(books)){
+  const {faces,hands}=solveBook(p,u)
+  const dot=([x,y],fill)=>'<circle cx="'+x+'" cy="'+y+'" r="4.1" fill="'+fill+'" stroke="white"/>'
+  let svg=faces.map(q=>'<polygon points="'+q.join(' ')+'" fill="#29c7be20" stroke="#047c76" stroke-width="2"/>').join('')
+  hands.forEach(({wrist,cuff,fingers},i)=>{
+   svg+='<polyline points="'+cuff+' '+wrist+' '+fingers[1]+'" fill="none" stroke="#593b91" stroke-width="1.6"/>'
+   svg+=dot(wrist,'#1678c4')+dot(cuff,'#613797')+fingers.map((v,j)=>dot(v,p.hands[i].contacts[j].inside?'#d52442':'#db8400')).join('')
+  })
+  p.view.querySelector('g').innerHTML=svg
+  p.view.querySelector('output').textContent='指尖修正 '+Math.max(...hands.map(h=>h.residual)).toFixed(2)+' px'
+ }
+}
+let token
+function stop(){cancelAnimationFrame(token);token=0;btn.textContent='演示'}
+range.oninput=()=>{stop();draw(+range.value/100)}
+document.querySelector('#reset').onclick=()=>{stop();range.value=0;draw(0)}
+btn.onclick=()=>{
+ if(token)return stop()
+ const start=performance.now(),phase=Math.asin(+range.value/100)
+ function step(now){const x=Math.sin(phase+(now-start)*Math.PI/3000);range.value=Math.round(100*x);draw(x);token=requestAnimationFrame(step)}
+ token=requestAnimationFrame(step);btn.textContent='暂停'
+}
+draw(0)
+</script></html>
