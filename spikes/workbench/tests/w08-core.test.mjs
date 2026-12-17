@@ -758,7 +758,7 @@ test('W08 样例、Schema、静态安全与可复核文档边界', () => {
   assert.match(summarySchema.description, /未核验实际日志/);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.equal((html.match(/<script\s+src=/g) || []).length, 4);
+  assert.equal((html.match(/<script\s+src=/g) || []).length, 5);
   for (const id of ['w08OpenTopBtn', 'w08Entry', 'w08OpenBtn', 'w08Panel', 'w08BackBtn', 'w08ImportArchiveBtn',
     'w08ImportReceiptsBtn', 'w08SampleBtn', 'w08BaselineSelect', 'w08CutoffSelect', 'w08FindingList',
     'w08ChecklistList', 'w08TrendTable', 'w08SummaryFileInput', 'w08TargetShaInput', 'w08ProjectResult',

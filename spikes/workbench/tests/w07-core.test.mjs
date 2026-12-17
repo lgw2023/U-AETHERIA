@@ -610,7 +610,7 @@ test('W07 跨模式与 W03 保护：W07 对非 W07/目标或版本变化均不�
 test('W07 静态安全、协议样例与独立校验边界', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['data/sample.js', 'assets/workbench-core.js', 'data/compare-runs.js', 'assets/app.js']);
+  assert.deepEqual(scripts, ['data/sample.js', 'assets/workbench-core.js', 'assets/w11-core.js', 'data/compare-runs.js', 'assets/app.js']);
   assert.equal(/<a\s/i.test(html), false);
   assert.equal(/\sinline\b|\son[a-z]+\s*=/i.test(html.replace(/<link[^>]*>/g, '')), false);
   for (const id of ['w07Entry', 'w07OpenBtn', 'w07OpenTopBtn', 'w07Panel', 'w07BackBtn', 'w07ImportBtn', 'w07SampleBtn',

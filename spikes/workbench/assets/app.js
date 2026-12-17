@@ -2,6 +2,7 @@
   'use strict';
 
   var core = window.WorkbenchCore;
+  var w11 = window.W11Core;
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
   var TASK_STATUS_LABELS = {
@@ -171,6 +172,19 @@
     };
   }
 
+  function createDefaultW11State() {
+    return {
+      current: null,
+      previous: null,
+      comparison: null,
+      selectedTaskId: null,
+      filter: { status: 'all', query: '' },
+      demo: false,
+      lastReadback: null,
+      importSeq: 0
+    };
+  }
+
   var state = {
     data: null,
     filters: core ? core.defaultFilters() : { line: 'all', status: 'all', query: '' },
@@ -186,6 +200,7 @@
     w08: createDefaultW08State(),
     w09: createDefaultW09State(),
     w10: createDefaultW10State(),
+    w11: createDefaultW11State(),
     compare: {
       runs: [],
       baselineId: null,
@@ -358,7 +373,17 @@
       'w10FilterMeta', 'w10FindingList', 'w10FindingDetail', 'w10WaiverChip', 'w10WaiverNote',
       'w10WaiverAudit', 'w10ContinuityChip', 'w10ContinuityNote', 'w10Continuity', 'w10EvidenceChip',
       'w10EvidenceList', 'w10PolicySummary', 'w10BoundaryNote', 'w10KnownGapsNote',
-      'w10ExportMdBtn', 'w10ExportJsonBtn', 'w10DownloadNote'
+      'w10ExportMdBtn', 'w10ExportJsonBtn', 'w10DownloadNote',
+      'w11OpenTopBtn', 'w11Entry', 'w11EntrySummary', 'w11OpenBtn', 'w11Panel', 'w11BackBtn',
+      'w11ScopeSummary', 'w11ImportBtn', 'w11FileInput', 'w11SampleBtn', 'w11ClearBtn',
+      'w11Alert', 'w11AlertText', 'w11AlertDismiss', 'w11Status', 'w11DemoBanner',
+      'w11DecisionChip', 'w11ExitChip', 'w11ReadbackChip', 'w11SourceChip', 'w11Meta',
+      'w11SummaryStrip', 'w11BoundaryNote', 'w11ProgressChip', 'w11StatusFilter',
+      'w11QueryInput', 'w11ResetFilters', 'w11FilterMeta', 'w11TaskList', 'w11TaskDetail',
+      'w11EventsChip', 'w11EventList', 'w11CompareChip', 'w11CompareSummary', 'w11CompareList',
+      'w11ChecklistChip', 'w11ChecklistMeta', 'w11ChecklistList', 'w11ArchiveBox', 'w11InputsBox',
+      'w11ExportReceiptJsonBtn', 'w11ExportReceiptMdBtn', 'w11ExportChecklistJsonBtn',
+      'w11ExportChecklistMdBtn', 'w11ExportCompareJsonBtn', 'w11ExportCompareMdBtn', 'w11DownloadNote'
     ];
     ids.forEach(function (id) {
       dom[id] = document.getElementById(id);
@@ -1907,7 +1932,7 @@
     state.view = view === 'compare' ? 'compare'
       : (view === 'debug' ? 'debug'
         : (view === 'w07' ? 'w07'
-          : (view === 'w08' ? 'w08' : (view === 'w09' ? 'w09' : (view === 'w10' ? 'w10' : 'workbench')))));
+          : (view === 'w08' ? 'w08' : (view === 'w09' ? 'w09' : (view === 'w10' ? 'w10' : (view === 'w11' ? 'w11' : 'workbench'))))));
     if (dom.workbenchMain) dom.workbenchMain.hidden = state.view !== 'workbench';
     if (dom.comparePanel) dom.comparePanel.hidden = state.view !== 'compare';
     if (dom.debugPanel) dom.debugPanel.hidden = state.view !== 'debug';
@@ -1915,12 +1940,14 @@
     if (dom.w08Panel) dom.w08Panel.hidden = state.view !== 'w08';
     if (dom.w09Panel) dom.w09Panel.hidden = state.view !== 'w09';
     if (dom.w10Panel) dom.w10Panel.hidden = state.view !== 'w10';
+    if (dom.w11Panel) dom.w11Panel.hidden = state.view !== 'w11';
     if (dom.w06Entry) dom.w06Entry.hidden = state.view !== 'workbench';
     if (dom.w07Entry) dom.w07Entry.hidden = state.view !== 'workbench';
     if (dom.w08Entry) dom.w08Entry.hidden = state.view !== 'workbench';
     if (dom.w09Entry) dom.w09Entry.hidden = state.view !== 'workbench';
     if (dom.w10Entry) dom.w10Entry.hidden = state.view !== 'workbench';
-    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07' || state.view === 'w08' || state.view === 'w09' || state.view === 'w10';
+    if (dom.w11Entry) dom.w11Entry.hidden = state.view !== 'workbench';
+    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07' || state.view === 'w08' || state.view === 'w09' || state.view === 'w10' || state.view === 'w11';
     if (dom.compareOpenBtn) {
       dom.compareOpenBtn.textContent = state.view === 'compare' ? '返回工作台' : '展开运行对比';
       dom.compareOpenBtn.setAttribute('aria-expanded', state.view === 'compare' ? 'true' : 'false');
@@ -1954,6 +1981,12 @@
     }
     if (dom.w10OpenBtn) {
       dom.w10OpenBtn.setAttribute('aria-expanded', state.view === 'w10' ? 'true' : 'false');
+    }
+    if (dom.w11OpenTopBtn) {
+      dom.w11OpenTopBtn.setAttribute('aria-expanded', state.view === 'w11' ? 'true' : 'false');
+    }
+    if (dom.w11OpenBtn) {
+      dom.w11OpenBtn.setAttribute('aria-expanded', state.view === 'w11' ? 'true' : 'false');
     }
   }
 
@@ -7463,6 +7496,733 @@
     });
   }
 
+
+  /* ---------- W11 自动化流水线只读视图（显式导入 / 合成演示 / 本地校验） ---------- */
+  var W11_STATUS_LABELS = {
+    passed: '通过', warning: '警告', 'check-failed': '检查失败', blocked: '阻断',
+    insufficient: '证据不足', error: '执行错误', 'timed-out': '超时', canceled: '已取消', skipped: '已跳过'
+  };
+  var W11_KIND_LABELS = {
+    'project-local-checks': '项目本地检查', 'w09-patrol': 'W09 巡检', 'w10-gate': 'W10 门禁',
+    'redacted-archive': '脱敏归档', 'delivery-checklist': '交付检查清单'
+  };
+  var W11_OUTCOME_LABELS = {
+    recovered: '已恢复', improved: '改善', degraded: '退化', unchanged: '不变',
+    added: '新增任务', removed: '移除任务', 'new-failure': '新增失败', 'ongoing-failure': '持续失败',
+    incomparable: '不可比'
+  };
+  var W11_CHECK_STATUS_LABELS = { passed: '通过', warning: '警告', failed: '失败', missing: '缺失', info: '信息' };
+
+  function w11SetAlert(message) {
+    if (!dom.w11Alert) return;
+    if (!message) {
+      dom.w11Alert.hidden = true;
+      if (dom.w11AlertText) dom.w11AlertText.textContent = '';
+      return;
+    }
+    if (dom.w11AlertText) dom.w11AlertText.textContent = message;
+    dom.w11Alert.hidden = false;
+  }
+
+  function w11SetStatus(message) {
+    if (dom.w11Status) dom.w11Status.textContent = message || '尚未载入流水线回执 · 仅显式本地文件 / 合成演示';
+  }
+
+  function w11Badge(text, status) {
+    var span = h('span', 'w11-badge', text);
+    if (status) span.dataset.status = status;
+    return span;
+  }
+
+  function w11DecisionLabel(receipt) {
+    if (!receipt) return '尚未载入';
+    if (w11 && w11.W11_DECISION_LABELS && w11.W11_DECISION_LABELS[receipt.decision]) return w11.W11_DECISION_LABELS[receipt.decision];
+    return receipt.decisionLabel || receipt.decision || '—';
+  }
+
+  function w11ShortHash(value) {
+    return typeof value === 'string' && value.length > 16 ? value.slice(0, 12) + '…' : (value || '—');
+  }
+
+  function w11Text(value) {
+    if (value === undefined || value === null) return '—';
+    return String(value);
+  }
+
+  function updateW11EntrySummary() {
+    if (!dom.w11EntrySummary) return;
+    var current = state.w11.current;
+    if (!current) {
+      dom.w11EntrySummary.textContent = '尚未载入流水线回执 · 仅显式本地文件 / 合成演示';
+      return;
+    }
+    var parts = [
+      '结论：' + w11DecisionLabel(current) + '（退出码 ' + current.exitCode + '）',
+      '阶段 ' + current.summary.tasksTotal,
+      '可交付：' + (current.summary.deliveryReady ? '是' : '否')
+    ];
+    if (current.syntheticDemo) parts.push('合成演示');
+    if (current.git && current.git.dirty) parts.push('工作树脏（诚实记录）');
+    dom.w11EntrySummary.textContent = parts.join(' · ');
+  }
+
+  function w11ReadbackSummary(receipt, rawText) {
+    if (!w11 || !receipt) return null;
+    var checked = w11.w11ValidateReceipt(receipt);
+    if (!checked.ok) return null;
+    var text = typeof rawText === 'string' ? rawText : w11.w11SerializeReceiptJson(checked.receipt);
+    if (typeof text !== 'string') return null;
+    if (w08TextBytes(text) > w11.W11_MAX_RECEIPT_BYTES) return null;
+    var reparsed = w11.w11ParseReceiptText(text);
+    if (!reparsed.ok) return null;
+    if (reparsed.receipt.receiptFingerprint !== checked.receipt.receiptFingerprint) return null;
+    var serialized = w11.w11SerializeReceiptJson(reparsed.receipt);
+    if (typeof serialized !== 'string') return null;
+    var again = w11.w11ParseReceiptText(serialized);
+    if (!again.ok || again.receipt.receiptFingerprint !== checked.receipt.receiptFingerprint) return null;
+    return { ok: true, fingerprint: checked.receipt.receiptFingerprint, bytes: w08TextBytes(text) };
+  }
+
+  function w11ApplyReceipts(currentReceipt, previousReceipt, demoFlag, readback, message) {
+    var nextCurrent = currentReceipt;
+    var nextPrevious = previousReceipt || null;
+    if (nextPrevious && nextPrevious.runId === nextCurrent.runId && nextPrevious.receiptFingerprint === nextCurrent.receiptFingerprint) nextPrevious = null;
+    var comp = null;
+    if (nextPrevious) {
+      var result = w11.w11CompareReceipts(nextPrevious, nextCurrent);
+      if (result.ok) comp = result.comparison;
+    }
+    state.w11.current = nextCurrent;
+    state.w11.previous = nextPrevious;
+    state.w11.comparison = comp;
+    state.w11.demo = Boolean(demoFlag || nextCurrent.syntheticDemo || (nextPrevious && nextPrevious.syntheticDemo));
+    state.w11.lastReadback = readback || null;
+    state.w11.selectedTaskId = null;
+    state.w11.filter = { status: 'all', query: '' };
+    if (dom.w11StatusFilter) dom.w11StatusFilter.value = 'all';
+    if (dom.w11QueryInput) dom.w11QueryInput.value = '';
+    w11SetAlert(null);
+    renderW11View();
+    w11SetStatus(message || '已载入 W11 执行回执到内存（回读校验通过；不联网、不保存）。');
+  }
+
+  function handleW11FileSelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    if (!w11) { w11SetAlert('W11 核心脚本未加载，无法校验回执。'); return; }
+    if (list.length > 2) { w11SetAlert('导入失败：一次最多选择 2 份回执（第一份作为上次快照，第二份作为当前快照）；当前状态保持不变。'); return; }
+    for (var i = 0; i < list.length; i += 1) {
+      if (typeof list[i].size !== 'number' || list[i].size < 0 || list[i].size > w11.W11_MAX_RECEIPT_BYTES) {
+        w11SetAlert('导入失败：回执文件必须不超过 4 MiB；当前流水线状态保持不变。');
+        return;
+      }
+    }
+    var seq = state.w11.importSeq + 1;
+    state.w11.importSeq = seq;
+    Promise.all(list.map(function (file) { return file.text(); })).then(function (texts) {
+      if (seq !== state.w11.importSeq) return;
+      var parsed = [];
+      for (var j = 0; j < texts.length; j += 1) {
+        if (w08TextBytes(texts[j]) > w11.W11_MAX_RECEIPT_BYTES) {
+          w11SetAlert('导入失败：回执超过 4 MiB 上限；当前流水线状态保持不变。');
+          return;
+        }
+        var check = w11.w11ParseReceiptText(texts[j]);
+        if (!check.ok) {
+          var reason = check.errors && check.errors.length ? check.errors[0].message : '回执校验未通过';
+          w11SetAlert('导入失败：' + reason + '；当前流水线状态保持不变。');
+          return;
+        }
+        var readback = w11ReadbackSummary(check.receipt, texts[j]);
+        if (!readback) {
+          w11SetAlert('导入失败：回执二次回读/指纹校验不一致；当前流水线状态保持不变。');
+          return;
+        }
+        parsed.push({ receipt: check.receipt, readback: readback });
+      }
+      var currentLoaded = parsed[parsed.length - 1];
+      var previousLoaded = null;
+      if (parsed.length === 2) previousLoaded = parsed[0].receipt;
+      else if (state.w11.current && state.w11.current.receiptFingerprint !== currentLoaded.receipt.receiptFingerprint) previousLoaded = state.w11.current;
+      var demoFlag = Boolean(currentLoaded.receipt.syntheticDemo || (previousLoaded && previousLoaded.syntheticDemo));
+      w11ApplyReceipts(currentLoaded.receipt, previousLoaded, demoFlag, currentLoaded.readback,
+        '已显式导入 ' + parsed.length + ' 份 W11 回执（回读校验通过）；当前结论 ' + w11DecisionLabel(currentLoaded.receipt) + '（退出码 ' + currentLoaded.receipt.exitCode + '；仅本地建议）。');
+      showToast('已载入 W11 回执');
+    }).catch(function () {
+      if (seq !== state.w11.importSeq) return;
+      w11SetAlert('导入失败：无法读取本地 JSON 文件；当前流水线状态保持不变。');
+    });
+  }
+
+  function loadW11SyntheticSample() {
+    if (!w11) { w11SetAlert('W11 核心脚本未加载，无法载入合成演示。'); return; }
+    try {
+      var bundle = w11.w11BuildSyntheticBundle();
+      var currentCheck = w11.w11ValidateReceipt(bundle.current);
+      var previousCheck = w11.w11ValidateReceipt(bundle.previous);
+      if (!currentCheck.ok || !previousCheck.ok) { w11SetAlert('合成演示回读校验失败（脱敏错误）。'); return; }
+      var readback = w11ReadbackSummary(currentCheck.receipt, null);
+      if (!readback) { w11SetAlert('合成演示回读校验失败（脱敏错误）。'); return; }
+      w11ApplyReceipts(currentCheck.receipt, previousCheck.receipt, true, readback,
+        '已载入 W11 合成演示（当前 + 上次快照，共 2 份）：仅展示界面与对比语义，永不真实通过或交付。');
+      showToast('已载入 W11 合成演示');
+    } catch (error) {
+      w11SetAlert('合成演示构造/校验失败（脱敏错误）。');
+    }
+  }
+
+  function clearW11State() {
+    state.w11.importSeq += 1;
+    state.w11 = createDefaultW11State();
+    if (dom.w11StatusFilter) dom.w11StatusFilter.value = 'all';
+    if (dom.w11QueryInput) dom.w11QueryInput.value = '';
+    w11SetAlert(null);
+    renderW11View();
+    w11SetStatus('已清空 W11 流水线视图（仅内存；不影响 W07-W10 或工作台数据）。');
+    updateW11EntrySummary();
+    showToast('已清空 W11');
+  }
+
+  function openW11View() {
+    setView('w11');
+    renderW11View();
+    if (dom.w11Panel) dom.w11Panel.focus({ preventScroll: true });
+  }
+
+  function closeW11View() {
+    setView('workbench');
+    if (dom.w11OpenBtn && !dom.w11OpenBtn.hidden) dom.w11OpenBtn.focus({ preventScroll: true });
+    else if (dom.w11OpenTopBtn) dom.w11OpenTopBtn.focus({ preventScroll: true });
+  }
+
+  function w11FilteredTasks(receipt) {
+    if (!receipt) return [];
+    var filter = state.w11.filter;
+    var query = (filter.query || '').trim().toLowerCase();
+    return receipt.tasks.filter(function (task) {
+      var statusOk = true;
+      if (filter.status === 'failed') statusOk = ['check-failed', 'blocked', 'error', 'timed-out', 'canceled'].indexOf(task.status) !== -1;
+      else if (filter.status === 'insufficient') statusOk = task.status === 'insufficient';
+      else if (filter.status === 'warning') statusOk = task.status === 'warning';
+      else if (filter.status === 'restored') statusOk = task.restored === true;
+      else if (filter.status === 'skipped') statusOk = task.status === 'skipped';
+      else if (filter.status === 'passed') statusOk = task.status === 'passed';
+      if (!statusOk) return false;
+      if (!query) return true;
+      var parts = [task.id, task.type, task.status, W11_STATUS_LABELS[task.status] || '', task.diagnosis || '', task.skipReason || '',
+        (task.reasonCodes || []).join(' '), (task.evidenceRefs || []).map(function (r) { return r.alias + ' ' + r.kind + ' ' + r.ref; }).join(' '),
+        (task.attempts || []).map(function (a) { return a.status + ' ' + (a.diagnosis || '') + ' ' + (a.logAlias || ''); }).join(' ')];
+      return parts.join(' ').toLowerCase().indexOf(query) !== -1;
+    });
+  }
+
+  function renderW11Summary() {
+    var receipt = state.w11.current;
+    if (dom.w11SourceChip) dom.w11SourceChip.textContent = receipt ? ('来源：' + (receipt.syntheticDemo ? '合成演示（非真实）' : '显式本地回执')) : '来源：未载入';
+    if (dom.w11DemoBanner) dom.w11DemoBanner.hidden = !(receipt && (receipt.syntheticDemo || state.w11.demo));
+    if (dom.w11DecisionChip) {
+      dom.w11DecisionChip.textContent = receipt ? ('结论：' + w11DecisionLabel(receipt)) : '结论：尚未载入';
+      dom.w11DecisionChip.dataset.decision = receipt ? receipt.decision : 'none';
+    }
+    if (dom.w11ExitChip) dom.w11ExitChip.textContent = receipt ? ('退出码：' + receipt.exitCode + ' · ' + (receipt.pipelineStatus || '—')) : '退出码：—';
+    if (dom.w11ReadbackChip) {
+      var rb = state.w11.lastReadback;
+      dom.w11ReadbackChip.textContent = rb && rb.ok ? ('回读：通过 · ' + w11ShortHash(rb.fingerprint)) : (receipt ? '回读：待校验' : '回读：未验证');
+      dom.w11ReadbackChip.dataset.state = rb && rb.ok ? 'ok' : 'none';
+    }
+    if (dom.w11Meta) {
+      if (!receipt) dom.w11Meta.textContent = '显式导入回执后在此展示来源、Git 完整 SHA/脏状态、时间与任务计数；不自动读取本地文件。';
+      else dom.w11Meta.textContent = 'Git ' + receipt.git.head + (receipt.git.dirty ? '（工作树脏）' : '（干净）') +
+        ' · 规则 ' + receipt.rulesVersion + ' · ' + receipt.timing.startedAt + ' → ' + receipt.timing.finishedAt +
+        '（' + receipt.timing.durationMs + ' ms）· 最大并发 ' + receipt.limits.maxConcurrency +
+        (receipt.restoredFromRunId ? ' · 恢复自 ' + receipt.restoredFromRunId : '') +
+        ' · 本地建议=' + (receipt.localAdviceOnly ? '是' : '否') + ' · 合并权限=' + receipt.mergeAuthority;
+    }
+    if (dom.w11BoundaryNote) dom.w11BoundaryNote.textContent = receipt
+      ? (receipt.notice + ' 限制：' + (receipt.limitations || []).join('；'))
+      : '边界：W11 只编排本地白名单任务并归档脱敏证据；报告不是合并权限，不发送远端通知，不虚构实测，不把关闭/取消/缺证包装成通过。';
+    if (dom.w11SummaryStrip) {
+      dom.w11SummaryStrip.textContent = '';
+      if (!receipt) return;
+      var sm = receipt.summary;
+      var pills = [
+        ['任务', sm.tasksTotal], ['通过', sm.passed], ['警告', sm.warning], ['检查失败', sm.checkFailed],
+        ['证据不足', sm.insufficient], ['阻断', sm.blocked], ['执行错误', sm.error], ['超时', sm.timedOut],
+        ['取消', sm.canceled], ['跳过', sm.skipped], ['已恢复', sm.restored], ['重试', sm.retries],
+        ['事件', sm.eventsCount], ['门禁', sm.gateDecision || '—'], ['清单', sm.checklistStatus || '—'],
+        ['可交付', sm.deliveryReady ? '是' : '否'], ['归档', sm.archivePresent ? '有' : '无']
+      ];
+      pills.forEach(function (pair) {
+        var pill = h('span', 'w11-pill', pair[0] + '：' + pair[1]);
+        dom.w11SummaryStrip.append(pill);
+      });
+    }
+  }
+
+  function renderW11TaskRow(task, receipt) {
+    var row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'w11-task-row';
+    row.dataset.w11Action = 'select-task';
+    row.dataset.taskId = task.id;
+    row.setAttribute('aria-pressed', state.w11.selectedTaskId === task.id ? 'true' : 'false');
+    var head = h('span', 'w11-task-head');
+    head.append(w11Badge(W11_STATUS_LABELS[task.status] || task.status, task.status));
+    head.append(h('strong', 'w11-task-id', task.id));
+    head.append(h('span', 'w11-task-type', (W11_KIND_LABELS[task.type] || task.type) + ' · ' + task.type));
+    if (task.restored) head.append(w11Badge('已恢复', 'restored'));
+    if (task.retryCount > 0) head.append(w11Badge('重试 ' + task.retryCount, 'retry'));
+    row.append(head);
+    var meta = h('span', 'w11-task-meta');
+    meta.append(h('span', '', '退出码 ' + (task.exitCode === null ? '—' : task.exitCode)));
+    meta.append(h('span', '', '耗时 ' + (task.durationMs === null ? '—' : task.durationMs + ' ms')));
+    meta.append(h('span', '', '尝试 ' + (task.attempts ? task.attempts.length : 0)));
+    meta.append(h('span', '', '依赖 ' + ((task.dependsOn && task.dependsOn.length) ? task.dependsOn.join('、') : '无')));
+    if (task.startedAt) meta.append(h('span', '', '开始 ' + task.startedAt));
+    row.append(meta);
+    var note = task.skipReason ? ('跳过原因：' + task.skipReason) : (task.diagnosis || (task.reasonCodes && task.reasonCodes.length ? task.reasonCodes.join('、') : ''));
+    if (note) row.append(h('span', 'w11-task-note', note));
+    if (task.evidenceRefs && task.evidenceRefs.length) {
+      row.append(h('span', 'w11-task-refs', '证据：' + task.evidenceRefs.map(function (r) { return r.kind + ':' + r.alias; }).join(' · ')));
+    }
+    return row;
+  }
+
+  function renderW11Events(receipt) {
+    if (!dom.w11EventList || !dom.w11EventsChip) return;
+    dom.w11EventList.textContent = '';
+    if (!receipt) {
+      dom.w11EventsChip.textContent = '机器可读进度事件（0）';
+      return;
+    }
+    dom.w11EventsChip.textContent = '机器可读进度事件（' + receipt.events.length + '）· 点击展开/收起';
+    receipt.events.forEach(function (ev) {
+      var li = h('li', 'w11-event-item');
+      var text = '#' + ev.seq + ' ' + ev.type + (ev.taskId ? ' · ' + ev.taskId : '') +
+        (ev.attempt !== null && ev.attempt !== undefined ? ' · 尝试 ' + ev.attempt : '') +
+        (ev.status ? ' · ' + ev.status : '') +
+        (ev.exitCode !== null && ev.exitCode !== undefined ? ' · exit=' + ev.exitCode : '') +
+        (ev.durationMs !== null && ev.durationMs !== undefined ? ' · ' + ev.durationMs + 'ms' : '') +
+        (ev.reason ? ' · ' + ev.reason : '') + (ev.detail ? ' · ' + ev.detail : '');
+      li.textContent = text;
+      dom.w11EventList.append(li);
+    });
+  }
+
+  function w11RenderEvidenceTrace(task, receipt, container) {
+    var evidence = receipt.evidence || {};
+    if (task.type === 'w09-patrol' || (state.w11.selectedTaskId === task.id && evidence.w09Report)) {
+      var w9 = evidence.w09Report;
+      if (w9) {
+        container.append(h('h4', '', 'W09 巡检证据追溯'));
+        container.append(h('p', '', '日期 ' + (w9.day || '—') + ' · 基线 ' + (w9.baseline ? w9.baseline.status : '—') +
+          ' · 告警 ' + (w9.summary ? w9.summary.alertsTotal : (w9.alerts ? w9.alerts.length : '—')) +
+          ' · 待跟进 ' + (w9.summary ? w9.summary.followUpCount : '—') +
+          ' · 当日复验 ' + (w9.retestsOnDay ? w9.retestsOnDay.length : 0) +
+          ' · 真实合成=' + (w9.synthetic === false ? '真实' : '合成/未知') +
+          ' · 合成演示隔离=' + (w9.synthetic === false ? '真实证据' : '演示')));
+        if (w9.alerts && w9.alerts.length) {
+          var ul9 = document.createElement('ul');
+          ul9.className = 'w11-trace-list';
+          w9.alerts.slice(0, 12).forEach(function (a) {
+            var li = h('li', '', (a.type || '—') + ' · ' + (a.line || 'ALL') + ' · ' + (a.status || '—') +
+              ' · 确认回归=' + (a.confirmedRegression === true ? '是' : '否') + ' · ' + (a.title || a.ruleId || a.alertId || ''));
+            ul9.append(li);
+          });
+          container.append(ul9);
+          if (w9.alerts.length > 12) container.append(h('p', 'w08-note', '仅展示前 12 条告警；完整内容在回执内嵌 W09 日报证据中。'));
+        }
+        if (w9.retestsOnDay && w9.retestsOnDay.length) {
+          container.append(h('p', 'w08-note', '当日异常复验（W09 负责）：' + w9.retestsOnDay.map(function (r) {
+            return (r.alertId || r.roundKey || '复验') + '→' + (r.alertStatus || r.outcome || r.status || '已记录');
+          }).join('；') + '；复验不吞首次失败，不将未确认变慢宣称为修复。'));
+        }
+      }
+    }
+    if (task.type === 'w10-gate' || (state.w11.selectedTaskId === task.id && evidence.w10Report)) {
+      var g = evidence.w10Report;
+      if (g) {
+        container.append(h('h4', '', 'W10 门禁证据追溯'));
+        container.append(h('p', '', '决策 ' + g.decision + '（退出码 ' + g.exitCode + '）· 模式 ' + (g.mode || '—') +
+          ' · 目标 ' + (g.targetCommit || '—') + ' · 策略 ' + (g.policy ? g.policy.policyId : '—') +
+          ' · 发现 ' + (g.findings ? g.findings.length : 0) + ' 条 · 评分 ' + (g.scoring ? g.scoring.riskScore + '/' + g.scoring.grade : '—')));
+        if (g.findings && g.findings.length) {
+          var ul10 = document.createElement('ul');
+          ul10.className = 'w11-trace-list';
+          g.findings.slice(0, 15).forEach(function (f) {
+            ul10.append(h('li', '', (f.severity || '—') + ' · ' + (f.ruleId || '—') + ' · ' + (f.line || 'ALL') + ' · ' +
+              (f.title || f.message || f.summary || '') + (f.waived ? '（已声明豁免，不代表审批）' : '')));
+          });
+          container.append(ul10);
+          if (g.findings.length > 15) container.append(h('p', 'w08-note', '仅展示前 15 条发现；完整内容在回执内嵌 W10 报告中。'));
+        } else {
+          container.append(h('p', 'w08-note', 'W10 报告无发现。'));
+        }
+        if (g.waivers && Array.isArray(g.waivers) && g.waivers.length) {
+          container.append(h('p', 'w08-note', '豁免声明 ' + g.waivers.length + ' 条：' + g.waivers.map(function (wv) {
+            return (wv.waiverId || wv.id || '声明') + '=' + (wv.status || wv.effective ? '已生效' : '未生效');
+          }).join('；') + '；本地声明不代表真正审批。'));
+        }
+      }
+    }
+    if (task.type === 'project-local-checks' && evidence.localSummary) {
+      var ls = evidence.localSummary;
+      container.append(h('h4', '', '本地检查摘要证据追溯'));
+      var suites = ls.suites || [];
+      var results = ls.results || {};
+      container.append(h('p', '', '声明 suite：' + (Array.isArray(suites) ? suites.join('、') : '—') +
+        ' · 结果：' + (Array.isArray(suites) ? suites.map(function (name) { return name + '=' + (results[name] === undefined ? '—' : results[name]); }).join('、') : '—') +
+        ' · 干净提交=' + (ls.clean_commit === true ? '是' : '否') +
+        ' · checkout=' + (ls.checkout ? ls.checkout.head + (ls.checkout.dirty ? '（脏）' : '（净）') : '—')));
+    }
+  }
+
+  function renderW11TaskDetail(receipt) {
+    if (!dom.w11TaskDetail) return;
+    var detail = dom.w11TaskDetail;
+    detail.textContent = '';
+    if (!receipt || !state.w11.selectedTaskId) {
+      detail.hidden = true;
+      return;
+    }
+    var task = null;
+    receipt.tasks.forEach(function (t) { if (t.id === state.w11.selectedTaskId) task = t; });
+    if (!task) { detail.hidden = true; return; }
+    detail.hidden = false;
+    var head = h('div', 'w11-detail-head');
+    head.append(h('h4', '', '阶段详情 · ' + task.id + '（' + (W11_KIND_LABELS[task.type] || task.type) + '）'));
+    var closeBtn = h('button', 'btn btn-quiet btn-small', '关闭详情');
+    closeBtn.type = 'button';
+    closeBtn.dataset.w11Action = 'close-detail';
+    head.append(closeBtn);
+    detail.append(head);
+    detail.append(h('p', '', '状态 ' + (W11_STATUS_LABELS[task.status] || task.status) + ' · 退出码 ' + w11Text(task.exitCode) +
+      ' · 耗时 ' + (task.durationMs === null ? '—' : task.durationMs + ' ms') +
+      ' · 尝试 ' + task.attempts.length + ' · 重试 ' + task.retryCount +
+      ' · 来源 ' + task.source + ' · 恢复=' + (task.restored ? '是（来自 ' + task.restoredFromRunId + '）' : '否') +
+      ' · 跳过原因 ' + (task.skipReason || '—') + ' · 诊断 ' + (task.diagnosis || '—')));
+    if (task.reasonCodes && task.reasonCodes.length) detail.append(h('p', 'w08-note', '原因码：' + task.reasonCodes.join('、')));
+    if (task.startedAt || task.finishedAt) detail.append(h('p', 'w08-note', '时间：' + (task.startedAt || '—') + ' → ' + (task.finishedAt || '—')));
+    if (task.outputs && Object.keys(task.outputs).length) detail.append(h('p', 'w08-note', '输出摘要：' + JSON.stringify(task.outputs)));
+    if (task.attempts && task.attempts.length) {
+      detail.append(h('h4', '', '尝试与脱敏日志摘录（首次失败保留；复验/重试不吞首次失败）'));
+      var ul = document.createElement('ul');
+      ul.className = 'w11-attempt-list';
+      task.attempts.forEach(function (at) {
+        var li = h('li', 'w11-attempt-item');
+        var line = '尝试 ' + at.attempt + ' · ' + at.kind + ' · ' + (W11_STATUS_LABELS[at.status] || at.status) +
+          ' · exit=' + w11Text(at.exitCode) + ' · ' + (at.durationMs === null ? '—' : at.durationMs + ' ms') +
+          ' · 临时错误=' + (at.transient ? '是' : '否') +
+          ' · 日志 ' + (at.logAlias || '—') + ' · 摘要 ' + w11ShortHash(at.logSha256) +
+          (at.diagnosis ? ' · 诊断 ' + at.diagnosis : '');
+        li.append(h('p', 'w11-attempt-line', line));
+        var pre = h('pre', 'w11-log-excerpt', at.logExcerpt || '（无日志摘录）');
+        li.append(pre);
+        ul.append(li);
+      });
+      detail.append(ul);
+    }
+    if (task.evidenceRefs && task.evidenceRefs.length) {
+      detail.append(h('h4', '', '脱敏证据引用（仅别名/相对路径/指纹，不含原始日志或外部路径）'));
+      var refs = document.createElement('ul');
+      refs.className = 'w11-trace-list';
+      task.evidenceRefs.forEach(function (r) {
+        refs.append(h('li', '', r.kind + ' · ' + r.alias + ' · ' + r.ref + ' · sha256 ' + w11ShortHash(r.sha256) + ' · ' + r.bytes + ' 字节'));
+      });
+      detail.append(refs);
+    }
+    w11RenderEvidenceTrace(task, receipt, detail);
+  }
+
+  function renderW11Tasks() {
+    if (!dom.w11TaskList) return;
+    var receipt = state.w11.current;
+    dom.w11TaskList.textContent = '';
+    if (!receipt) {
+      if (dom.w11ProgressChip) dom.w11ProgressChip.textContent = '0 阶段';
+      if (dom.w11FilterMeta) dom.w11FilterMeta.textContent = '尚未载入阶段。';
+      renderW11TaskDetail(null);
+      return;
+    }
+    var filtered = w11FilteredTasks(receipt);
+    if (state.w11.selectedTaskId && !filtered.some(function (t) { return t.id === state.w11.selectedTaskId; })) state.w11.selectedTaskId = null;
+    if (dom.w11ProgressChip) dom.w11ProgressChip.textContent = '共 ' + receipt.tasks.length + ' 阶段 · 显示 ' + filtered.length;
+    if (dom.w11FilterMeta) dom.w11FilterMeta.textContent = '显示 ' + filtered.length + ' / ' + receipt.tasks.length + ' 阶段；点击阶段查看详情/尝试/复验与门禁追溯。' +
+      (receipt.syntheticDemo ? ' 当前为合成演示：非真实执行证据。' : ' 真实回执：工作树' + (receipt.git.dirty ? '脏（诚实阻断）' : '干净') + '。');
+    if (!filtered.length) {
+      dom.w11TaskList.append(h('p', 'w08-note', '当前筛选条件下没有阶段。'));
+    } else {
+      filtered.forEach(function (task) { dom.w11TaskList.append(renderW11TaskRow(task, receipt)); });
+    }
+    renderW11TaskDetail(receipt);
+  }
+
+  function renderW11Compare() {
+    if (!dom.w11CompareSummary || !dom.w11CompareList) return;
+    dom.w11CompareSummary.textContent = '';
+    dom.w11CompareList.textContent = '';
+    var receipt = state.w11.current;
+    var previous = state.w11.previous;
+    var comp = state.w11.comparison;
+    if (dom.w11CompareChip) dom.w11CompareChip.textContent = comp ? (comp.comparable ? '可比 · 指纹 ' + w11ShortHash(comp.comparisonFingerprint) : '不可比') : (receipt && !previous ? '无上次快照' : '未对比');
+    if (!receipt) {
+      dom.w11CompareSummary.append(h('p', 'w08-note', '尚未载入回执。'));
+      return;
+    }
+    if (!previous || !comp) {
+      dom.w11CompareSummary.append(h('p', 'w08-note', '尚无可比的上次快照：再次导入另一份回执（或一次选择两份），或载入合成演示样例，即可查看同任务状态/时长变化与新增失败/恢复。'));
+      return;
+    }
+    dom.w11CompareSummary.append(h('p', '', '上次：' + comp.previousRunId + '（' + comp.previousDecision + ' / 退出码 ' + comp.previousExitCode + '）→ 当前：' + comp.currentRunId + '（' + comp.currentDecision + ' / 退出码 ' + comp.currentExitCode + '）'));
+    dom.w11CompareSummary.append(h('p', '', '可比：' + (comp.comparable ? '是' : '否') + (comp.reasons && comp.reasons.length ? '（' + comp.reasons.join('、') + '）' : '') +
+      ' · 任务对比 ' + comp.summary.tasksCompared + ' · 新增 ' + comp.summary.added + ' · 移除 ' + comp.summary.removed + ' · 不变 ' + comp.summary.unchanged +
+      ' · 恢复 ' + comp.summary.recovered + ' · 改善 ' + comp.summary.improved + ' · 退化 ' + comp.summary.degraded +
+      ' · 新增失败 ' + comp.summary.newFailures + ' · 持续失败 ' + comp.summary.ongoingFailures + ' · 不可比 ' + comp.summary.incomparable));
+    dom.w11CompareSummary.append(h('p', 'w08-note', '来源：' + (comp.syntheticDemo ? '合成演示' : '真实本地回执') + '；规则 ' + comp.rulesVersion +
+      '；Git ' + comp.previousGit.head + ' → ' + comp.currentGit.head + '；缺测/不可比/取消不宣称修复，时长仅在两侧均有效时对比。'));
+    var tableWrap = document.createElement('div');
+    tableWrap.className = 'w11-compare-table-wrap';
+    var table = document.createElement('table');
+    table.className = 'w11-compare-table';
+    var thead = document.createElement('thead');
+    var trh = document.createElement('tr');
+    ['任务', '上次状态', '当前状态', '结果', '时长变化ms', '说明'].forEach(function (label) { trh.append(h('th', '', label)); });
+    thead.append(trh);
+    table.append(thead);
+    var tbody = document.createElement('tbody');
+    (comp.tasks || []).forEach(function (row) {
+      var tr = document.createElement('tr');
+      tr.append(h('td', '', row.taskId));
+      tr.append(h('td', '', row.previousStatus || '—'));
+      tr.append(h('td', '', row.currentStatus || '—'));
+      var outcomeCell = h('td', '');
+      outcomeCell.append(w11Badge(W11_OUTCOME_LABELS[row.outcome] || row.outcome, row.outcome));
+      tr.append(outcomeCell);
+      tr.append(h('td', '', row.durationDeltaMs === null || row.durationDeltaMs === undefined ? '不可比' : String(row.durationDeltaMs)));
+      tr.append(h('td', '', row.note || '—'));
+      tbody.append(tr);
+    });
+    table.append(tbody);
+    tableWrap.append(table);
+    dom.w11CompareList.append(tableWrap);
+    var findings = comp.findings || {};
+    var findingsBox = h('div', 'w11-compare-findings');
+    findingsBox.append(h('h4', '', 'W10 发现对比'));
+    if (!findings.comparable) {
+      findingsBox.append(h('p', 'w08-note', '不可比' + (findings.reasons && findings.reasons.length ? '（' + findings.reasons.join('、') + '）' : '') + '，不宣称修复或新增失败。'));
+    } else {
+      findingsBox.append(h('p', '', '新增发现 ' + (findings.newFindings || []).length + ' · 恢复发现 ' + (findings.recoveredFindings || []).length + ' · 持续发现 ' + (findings.ongoingFindings || []).length + ' · 未确认/不宣称修复 ' + (findings.unconfirmedFindings || []).length));
+      (findings.newFindings || []).slice(0, 10).forEach(function (f) { findingsBox.append(h('p', 'w08-note', '新增 [' + (f.kind || 'finding') + '] ' + (f.ruleId || '') + ' / ' + (f.line || '') + '：' + (f.title || ''))); });
+      (findings.recoveredFindings || []).slice(0, 10).forEach(function (f) { findingsBox.append(h('p', 'w08-note', '恢复 [' + (f.kind || 'finding') + '] ' + (f.ruleId || '') + ' / ' + (f.line || '') + '：' + (f.title || ''))); });
+      (findings.unconfirmedFindings || []).slice(0, 10).forEach(function (f) { findingsBox.append(h('p', 'w08-note', '未确认 [' + (f.ruleId || '') + ' / ' + (f.line || '') + ']：' + (f.title || '') + '（' + (f.reason || 'unconfirmed') + '）')); });
+      if (!(findings.newFindings || []).length && !(findings.recoveredFindings || []).length && !(findings.unconfirmedFindings || []).length) findingsBox.append(h('p', 'w08-note', '无新增、恢复或未确认发现。'));
+    }
+    dom.w11CompareList.append(findingsBox);
+  }
+
+  function renderW11ChecklistAndEvidence() {
+    var receipt = state.w11.current;
+    if (dom.w11ChecklistList) dom.w11ChecklistList.textContent = '';
+    if (dom.w11ArchiveBox) dom.w11ArchiveBox.textContent = '';
+    if (dom.w11InputsBox) dom.w11InputsBox.textContent = '';
+    if (!receipt) {
+      if (dom.w11ChecklistChip) dom.w11ChecklistChip.textContent = '未载入清单';
+      if (dom.w11ChecklistMeta) dom.w11ChecklistMeta.textContent = '尚未载入交付检查清单。';
+      if (dom.w11ArchiveBox) dom.w11ArchiveBox.append(h('p', 'w08-note', '尚未载入脱敏归档信息。'));
+      if (dom.w11InputsBox) dom.w11InputsBox.append(h('p', 'w08-note', '尚未载入显式输入指纹。'));
+      return;
+    }
+    var checklist = receipt.checklist;
+    if (dom.w11ChecklistChip) dom.w11ChecklistChip.textContent = receipt.archive.present ? ('归档：' + receipt.archive.formatVersion + ' · 清单：' + (checklist ? checklist.status : '缺失')) : '未归档';
+    if (dom.w11ChecklistMeta) dom.w11ChecklistMeta.textContent = checklist
+      ? ('清单状态 ' + checklist.status + ' · 可交付=' + (checklist.deliveryReady ? '是' : '否') + ' · 回读指纹 ' + w11ShortHash(checklist.checklistFingerprint) + ' · 仅本地建议，不是合并/发布/审批权限。')
+      : '回执未包含已生成的交付清单（可能被跳过/取消/执行错误），不可视为可交付。';
+    if (checklist && dom.w11ChecklistList) {
+      checklist.items.forEach(function (item) {
+        var row = h('div', 'w11-checklist-item');
+        var head = h('div', 'w11-checklist-head');
+        head.append(w11Badge(W11_CHECK_STATUS_LABELS[item.status] || item.status, item.status));
+        head.append(h('strong', '', item.title + (item.required ? '（必选）' : '（信息）')));
+        row.append(head);
+        row.append(h('p', '', item.detail || ''));
+        if (item.evidenceRefs && item.evidenceRefs.length) row.append(h('p', 'w08-note', '证据别名：' + item.evidenceRefs.join('、')));
+        dom.w11ChecklistList.append(row);
+      });
+    } else if (dom.w11ChecklistList) {
+      dom.w11ChecklistList.append(h('p', 'w08-note', '无内嵌交付清单。'));
+    }
+    if (dom.w11ArchiveBox) {
+      dom.w11ArchiveBox.append(h('h4', '', '脱敏归档快照'));
+      if (receipt.archive.present) {
+        dom.w11ArchiveBox.append(h('p', '', '格式 ' + receipt.archive.formatVersion + ' · 引用 ' + receipt.archive.ref + ' · 别名 ' + receipt.archive.alias + ' · 指纹 ' + w11ShortHash(receipt.archive.sha256) + ' · ' + receipt.archive.bytes + ' 字节'));
+      } else {
+        dom.w11ArchiveBox.append(h('p', 'w08-note', '未生成归档（任务可能失败/跳过/取消）。'));
+      }
+      dom.w11ArchiveBox.append(h('p', 'w08-note', '内嵌证据：本地摘要 ' + (receipt.evidence.localSummary ? '有' : '无') +
+        ' · W09 日报 ' + (receipt.evidence.w09Report ? '有' : '无') +
+        ' · W10 报告 ' + (receipt.evidence.w10Report ? '有' : '无') +
+        '；归档不是审批，不是交付授权。'));
+    }
+    if (dom.w11InputsBox) {
+      dom.w11InputsBox.append(h('h4', '', '显式输入指纹与来源追溯'));
+      if (!receipt.inputs || !receipt.inputs.length) {
+        dom.w11InputsBox.append(h('p', 'w08-note', '无显式导入输入指纹（可能为合成演示或仅默认运行）。'));
+      } else {
+        var ul = document.createElement('ul');
+        ul.className = 'w11-trace-list';
+        receipt.inputs.forEach(function (inp) {
+          ul.append(h('li', '', inp.kind + ' · ' + inp.alias + ' · sha256 ' + w11ShortHash(inp.sha256) + ' · ' + inp.bytes + ' 字节 · 有效=' + (inp.valid ? '是' : '否')));
+        });
+        dom.w11InputsBox.append(ul);
+      }
+    }
+  }
+
+  function updateW11ExportButtons() {
+    var receipt = state.w11.current;
+    var hasReceipt = Boolean(receipt);
+    var hasChecklist = Boolean(receipt && receipt.checklist);
+    var hasCompare = Boolean(receipt && state.w11.previous && state.w11.comparison);
+    if (dom.w11ExportReceiptJsonBtn) dom.w11ExportReceiptJsonBtn.disabled = !hasReceipt;
+    if (dom.w11ExportReceiptMdBtn) dom.w11ExportReceiptMdBtn.disabled = !hasReceipt;
+    if (dom.w11ExportChecklistJsonBtn) dom.w11ExportChecklistJsonBtn.disabled = !hasChecklist;
+    if (dom.w11ExportChecklistMdBtn) dom.w11ExportChecklistMdBtn.disabled = !hasChecklist;
+    if (dom.w11ExportCompareJsonBtn) dom.w11ExportCompareJsonBtn.disabled = !hasCompare;
+    if (dom.w11ExportCompareMdBtn) dom.w11ExportCompareMdBtn.disabled = !hasCompare;
+  }
+
+  function renderW11View() {
+    renderW11Summary();
+    renderW11Tasks();
+    renderW11Events(state.w11.current);
+    renderW11Compare();
+    renderW11ChecklistAndEvidence();
+    updateW11ExportButtons();
+    updateW11EntrySummary();
+  }
+
+  function w11Export(kind) {
+    if (!w11) { w11SetAlert('W11 核心脚本未加载，无法导出。'); return; }
+    var receipt = state.w11.current;
+    if (!receipt) { w11SetAlert('尚未载入回执，无法导出。'); return; }
+    var text = null;
+    var filename = '';
+    var mime = 'application/json;charset=utf-8';
+    var label = '';
+    if (kind === 'receipt-json') {
+      text = w11.w11SerializeReceiptJson(receipt);
+      filename = 'w11-receipt.redacted.json';
+      label = '回执 JSON';
+      if (typeof text === 'string') {
+        var back = w11.w11ParseReceiptText(text);
+        if (!back.ok || back.receipt.receiptFingerprint !== receipt.receiptFingerprint) text = null;
+      }
+    } else if (kind === 'receipt-md') {
+      text = w11.w11RenderReceiptMarkdown(receipt);
+      filename = 'w11-receipt.redacted.md';
+      mime = 'text/markdown;charset=utf-8';
+      label = '回执 Markdown';
+    } else if (kind === 'checklist-json') {
+      if (!receipt.checklist) { w11SetAlert('当前回执未包含交付检查清单。'); return; }
+      text = w11.w11SerializeChecklistJson(receipt.checklist);
+      filename = 'w11-delivery-checklist.json';
+      label = '交付清单 JSON';
+      if (typeof text === 'string') {
+        var checkedList = w11.w11ValidateChecklist(JSON.parse(text));
+        if (!checkedList.ok) text = null;
+      }
+    } else if (kind === 'checklist-md') {
+      if (!receipt.checklist) { w11SetAlert('当前回执未包含交付检查清单。'); return; }
+      text = w11.w11RenderChecklistMarkdown(receipt.checklist);
+      filename = 'w11-delivery-checklist.md';
+      mime = 'text/markdown;charset=utf-8';
+      label = '交付清单 Markdown';
+    } else if (kind === 'compare-json') {
+      if (!state.w11.comparison) { w11SetAlert('尚无可比的上次快照，无法导出历史对比。'); return; }
+      text = w11.w11SerializeComparisonJson(state.w11.comparison);
+      filename = 'w11-comparison.redacted.json';
+      label = '历史对比 JSON';
+      if (typeof text === 'string') {
+        var parsedComp = w11.w11ParseComparisonText(text);
+        if (!parsedComp.ok) text = null;
+      }
+    } else if (kind === 'compare-md') {
+      if (!state.w11.comparison) { w11SetAlert('尚无可比的上次快照，无法导出历史对比。'); return; }
+      text = w11.w11RenderComparisonMarkdown(state.w11.comparison);
+      filename = 'w11-comparison.redacted.md';
+      mime = 'text/markdown;charset=utf-8';
+      label = '历史对比 Markdown';
+    }
+    if (typeof text !== 'string' || !text.length) {
+      w11SetAlert('导出失败：' + label + ' 序列化或回读校验未通过（脱敏错误），未生成下载。');
+      return;
+    }
+    triggerW08Download(filename, text, mime);
+    w11SetAlert(null);
+    w11SetStatus('已显式导出 ' + filename + '（' + label + '，' + w08TextBytes(text) + ' 字节；仅本地，无网络上传）。');
+    showToast('已导出 ' + filename);
+  }
+
+  function bindW11Events() {
+    if (!dom.w11Panel) return;
+    if (dom.w11OpenTopBtn) dom.w11OpenTopBtn.addEventListener('click', function () {
+      if (state.view === 'w11') closeW11View();
+      else openW11View();
+    });
+    if (dom.w11OpenBtn) dom.w11OpenBtn.addEventListener('click', openW11View);
+    if (dom.w11BackBtn) dom.w11BackBtn.addEventListener('click', closeW11View);
+    if (dom.w11ImportBtn) dom.w11ImportBtn.addEventListener('click', function () { dom.w11FileInput.click(); });
+    if (dom.w11FileInput) dom.w11FileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.w11FileInput.files || []);
+      dom.w11FileInput.value = '';
+      handleW11FileSelection(files);
+    });
+    if (dom.w11SampleBtn) dom.w11SampleBtn.addEventListener('click', loadW11SyntheticSample);
+    if (dom.w11ClearBtn) dom.w11ClearBtn.addEventListener('click', clearW11State);
+    if (dom.w11AlertDismiss) dom.w11AlertDismiss.addEventListener('click', function () { w11SetAlert(null); });
+    if (dom.w11StatusFilter) dom.w11StatusFilter.addEventListener('change', function () {
+      state.w11.filter.status = dom.w11StatusFilter.value;
+      renderW11Tasks();
+    });
+    if (dom.w11QueryInput) dom.w11QueryInput.addEventListener('input', function () {
+      state.w11.filter.query = dom.w11QueryInput.value;
+      renderW11Tasks();
+    });
+    if (dom.w11ResetFilters) dom.w11ResetFilters.addEventListener('click', function () {
+      state.w11.filter = { status: 'all', query: '' };
+      if (dom.w11StatusFilter) dom.w11StatusFilter.value = 'all';
+      if (dom.w11QueryInput) dom.w11QueryInput.value = '';
+      renderW11Tasks();
+    });
+    if (dom.w11TaskList) dom.w11TaskList.addEventListener('click', function (event) {
+      var target = event.target && event.target.closest ? event.target.closest('[data-w11-action="select-task"]') : null;
+      if (!target) return;
+      var id = target.dataset.taskId || null;
+      state.w11.selectedTaskId = state.w11.selectedTaskId === id ? null : id;
+      renderW11Tasks();
+      if (state.w11.selectedTaskId && dom.w11TaskDetail && !dom.w11TaskDetail.hidden) dom.w11TaskDetail.focus({ preventScroll: true });
+    });
+    if (dom.w11TaskDetail) dom.w11TaskDetail.addEventListener('click', function (event) {
+      var target = event.target && event.target.closest ? event.target.closest('[data-w11-action="close-detail"]') : null;
+      if (!target) return;
+      state.w11.selectedTaskId = null;
+      renderW11Tasks();
+      if (dom.w11TaskList && dom.w11TaskList.firstChild) dom.w11TaskList.firstChild.focus({ preventScroll: true });
+    });
+    if (dom.w11Panel) dom.w11Panel.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && state.w11.selectedTaskId) {
+        state.w11.selectedTaskId = null;
+        renderW11Tasks();
+      }
+    });
+    if (dom.w11ExportReceiptJsonBtn) dom.w11ExportReceiptJsonBtn.addEventListener('click', function () { w11Export('receipt-json'); });
+    if (dom.w11ExportReceiptMdBtn) dom.w11ExportReceiptMdBtn.addEventListener('click', function () { w11Export('receipt-md'); });
+    if (dom.w11ExportChecklistJsonBtn) dom.w11ExportChecklistJsonBtn.addEventListener('click', function () { w11Export('checklist-json'); });
+    if (dom.w11ExportChecklistMdBtn) dom.w11ExportChecklistMdBtn.addEventListener('click', function () { w11Export('checklist-md'); });
+    if (dom.w11ExportCompareJsonBtn) dom.w11ExportCompareJsonBtn.addEventListener('click', function () { w11Export('compare-json'); });
+    if (dom.w11ExportCompareMdBtn) dom.w11ExportCompareMdBtn.addEventListener('click', function () { w11Export('compare-md'); });
+  }
+
   function bindEvents() {
     dom.w08OpenTopBtn.addEventListener('click', function () {
       if (state.view === 'w08') closeW08View();
@@ -7906,6 +8666,7 @@
     bindEvents();
     bindW09Events();
     bindW10Events();
+    bindW11Events();
     if (!window.W01_SAMPLE_DATA) {
       showAlert('内置样例不可用 · 当前无数据', [{ path: 'sample', message: 'data/sample.js 未加载。' }], 1);
       document.documentElement.dataset.appReady = 'true';
@@ -7929,6 +8690,7 @@
     updateW08EntrySummary(null);
     renderW09View();
     renderW10View();
+    renderW11View();
     document.documentElement.dataset.appReady = 'true';
   }
 

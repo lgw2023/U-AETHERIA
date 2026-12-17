@@ -308,7 +308,7 @@ async function main() {
       assert.deepEqual(audit.duplicates, []);
       assert.equal(audit.unnamedButtons, 0);
       assert.equal(audit.unknownLabels, 0);
-      assert.deepEqual(audit.scripts, ['data/sample.js', 'assets/workbench-core.js', 'data/compare-runs.js', 'assets/app.js']);
+      assert.deepEqual(audit.scripts, ['data/sample.js', 'assets/workbench-core.js', 'assets/w11-core.js', 'data/compare-runs.js', 'assets/app.js']);
     });
 
     await screenshot(page, 'desktop-initial.png');
@@ -2436,6 +2436,7 @@ async function main() {
         'file://<workbench>/assets/styles.css',
         'file://<workbench>/data/sample.js',
         'file://<workbench>/assets/workbench-core.js',
+        'file://<workbench>/assets/w11-core.js',
         'file://<workbench>/data/compare-runs.js',
         'file://<workbench>/assets/app.js'
       ]) {

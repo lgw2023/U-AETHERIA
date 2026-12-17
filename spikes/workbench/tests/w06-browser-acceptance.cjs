@@ -1011,6 +1011,7 @@ async function main() {
         'file://<workbench>/assets/styles.css',
         'file://<workbench>/data/sample.js',
         'file://<workbench>/assets/workbench-core.js',
+        'file://<workbench>/assets/w11-core.js',
         'file://<workbench>/data/compare-runs.js',
         'file://<workbench>/assets/app.js'
       ]) {

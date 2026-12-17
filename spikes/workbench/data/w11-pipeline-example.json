@@ -1,0 +1,50 @@
+{
+  "format": "u-aetheria-w11-pipeline-plan",
+  "formatVersion": "1.0",
+  "pipelineId": "w11-local-pipeline",
+  "rulesVersion": "w11-rules/1",
+  "maxConcurrency": 1,
+  "description": "一条本地命令：本地检查 synthetic → W09 真实巡检 → W10 门禁 → 脱敏归档 → 交付清单",
+  "tasks": [
+    {
+      "id": "local-checks",
+      "type": "project-local-checks",
+      "dependsOn": [],
+      "timeoutMs": 120000,
+      "retries": 0,
+      "config": { "source": "auto" }
+    },
+    {
+      "id": "patrol",
+      "type": "w09-patrol",
+      "dependsOn": [],
+      "timeoutMs": 120000,
+      "retries": 0,
+      "config": { "runs": 4, "intervalMs": 100, "retests": 1, "roundTimeoutMs": 30000 }
+    },
+    {
+      "id": "gate",
+      "type": "w10-gate",
+      "dependsOn": ["local-checks", "patrol"],
+      "timeoutMs": 60000,
+      "retries": 0,
+      "config": { "mode": "merge" }
+    },
+    {
+      "id": "archive",
+      "type": "redacted-archive",
+      "dependsOn": ["local-checks", "patrol", "gate"],
+      "timeoutMs": 30000,
+      "retries": 0,
+      "config": {}
+    },
+    {
+      "id": "checklist",
+      "type": "delivery-checklist",
+      "dependsOn": ["archive"],
+      "timeoutMs": 30000,
+      "retries": 0,
+      "config": {}
+    }
+  ]
+}

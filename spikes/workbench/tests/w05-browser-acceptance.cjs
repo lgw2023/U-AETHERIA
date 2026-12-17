@@ -587,7 +587,7 @@ async function main() {
       assert.equal(await workbench.locator('#sourcePill').getAttribute('data-source'), 'synthetic');
       assert.equal(await workbench.locator('#w04Badge').isHidden(), true);
       const scriptCount = await workbench.locator('script[src]').count();
-      assert.equal(scriptCount, 4);
+      assert.equal(scriptCount, 5);
 
       await workbench.locator('#fileInput').setInputFiles({
         name: 'w05-run-a-snapshot.json',
@@ -790,6 +790,7 @@ async function main() {
           'file://<workbench>/assets/styles.css',
           'file://<workbench>/data/sample.js',
           'file://<workbench>/assets/workbench-core.js',
+          'file://<workbench>/assets/w11-core.js',
           'file://<workbench>/data/compare-runs.js',
           'file://<workbench>/assets/app.js'
         ]) {

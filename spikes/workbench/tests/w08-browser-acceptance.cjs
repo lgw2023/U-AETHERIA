@@ -992,12 +992,12 @@ async function main() {
       for (const expected of [
         'file://<workbench>/index.html', 'file://<workbench>/assets/styles.css',
         'file://<workbench>/data/sample.js', 'file://<workbench>/assets/workbench-core.js',
-        'file://<workbench>/data/compare-runs.js', 'file://<workbench>/assets/app.js'
+        'file://<workbench>/assets/w11-core.js', 'file://<workbench>/data/compare-runs.js', 'file://<workbench>/assets/app.js'
       ]) {
         assert.equal(uniqueRequests.includes(expected), true, 'missing local request ' + expected);
       }
       assert.equal(uniqueRequests.every((url) => url.startsWith('file://') || url.startsWith('blob:')), true);
-      assert.equal(uniqueRequests.length, 6, 'expected exactly 6 local resources');
+      assert.equal(uniqueRequests.length, 7, 'expected exactly 7 local resources');
       assert.equal(DOWNLOADS.every((item) => /^w08-(quality-history|quality-report)\.redacted\.(json|md)$/.test(item.suggestedFilename)), true);
       assert.deepEqual(SCREENSHOTS.map((item) => item.file).sort(), [
         'desktop-w08-demo.png', 'desktop-w08-overview.png', 'narrow-w08-overview.png'

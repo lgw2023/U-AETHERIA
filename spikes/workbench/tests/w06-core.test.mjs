@@ -1128,7 +1128,7 @@ test('W06 静态安全与离线边界：核心/app 无动态 HTML/网络/持久�
   assert.equal(html.includes('<a '), false);
   assert.equal(/\son[a-z]+\s*=/i.test(html), false);
   assert.equal(/\sstyle\s*=/i.test(html), false);
-  assert.equal((html.match(/<script\b/g) || []).length, 4);
+  assert.equal((html.match(/<script\b/g) || []).length, 5);
   const css = read('assets/styles.css');
   assert.equal(/@import\b/i.test(css), false);
   assert.equal(/url\(/i.test(css), false);

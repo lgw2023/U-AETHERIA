@@ -1176,7 +1176,7 @@ test('W10 回读安全、容量与静态边界：篡改/超限/未知字段拒�
   assert.equal(/[0-9a-f]{40,}/i.test(samplePolicyText), false, 'policy example must not contain long固化 hashes');
   // 页面与脚本静态边界
   const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.equal((index.match(/<script\b/g) || []).length, 4);
+  assert.equal((index.match(/<script\b/g) || []).length, 5);
   assert.equal(index.includes('<a '), false);
   assert.equal(index.includes(' style='), false);
   for (const id of ['w10OpenTopBtn', 'w10Entry', 'w10Panel', 'w10ImportBtn', 'w10SampleBtn', 'w10ModeSelect', 'w10PolicySelect', 'w10TargetInput', 'w10FindingList', 'w10WaiverAudit', 'w10Continuity', 'w10ExportJsonBtn', 'w10ExportMdBtn']) {

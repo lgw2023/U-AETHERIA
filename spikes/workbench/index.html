@@ -25,6 +25,7 @@
           <span class="source-pulse" aria-hidden="true"></span>
           <span id="sourceText">来源：合成样例</span>
         </div>
+        <button class="btn btn-outline" id="w11OpenTopBtn" type="button" aria-controls="w11Panel" aria-expanded="false">自动化流水线</button>
         <button class="btn btn-outline" id="w10OpenTopBtn" type="button" aria-controls="w10Panel" aria-expanded="false">质量门禁</button>
         <button class="btn btn-outline" id="w09OpenTopBtn" type="button" aria-controls="w09Panel" aria-expanded="false">巡检告警</button>
         <button class="btn btn-outline" id="w08OpenTopBtn" type="button" aria-controls="w08Panel" aria-expanded="false">质量中心</button>
@@ -101,6 +102,17 @@
       </div>
       <div class="w08-entry-actions">
         <button class="btn btn-solid btn-small" id="w10OpenBtn" type="button" aria-controls="w10Panel" aria-expanded="false">打开质量门禁</button>
+      </div>
+    </section>
+
+    <section class="w08-entry-bar w11-entry-bar" id="w11Entry" aria-labelledby="w11EntryTitle">
+      <div class="w08-entry-main">
+        <p class="kicker">W11 / 自动化工程验证流水线</p>
+        <h2 id="w11EntryTitle">任务编排、执行回执、阶段时间线与交付检查清单</h2>
+        <span class="w08-entry-summary" id="w11EntrySummary" role="status" aria-live="polite">尚未载入流水线回执 · 仅显式本地文件 / 合成演示</span>
+      </div>
+      <div class="w08-entry-actions">
+        <button class="btn btn-solid btn-small" id="w11OpenBtn" type="button" aria-controls="w11Panel" aria-expanded="false">打开流水线</button>
       </div>
     </section>
 
@@ -837,6 +849,122 @@
       </section>
     </section>
 
+
+    <section class="panel w08-panel w11-panel" id="w11Panel" aria-labelledby="w11Title" tabindex="-1" hidden>
+      <div class="panel-heading w08-heading">
+        <div>
+          <p class="kicker">11 / 自动化工程验证流水线与统一任务编排中心</p>
+          <h2 id="w11Title">W11 执行回执、阶段时间线、历史对比与交付检查清单</h2>
+        </div>
+        <div class="w08-head-actions">
+          <span class="head-chip">离线 · 只读 · file:// · 不启动服务</span>
+          <button class="btn btn-quiet btn-small" id="w11BackBtn" type="button">返回工作台</button>
+        </div>
+      </div>
+      <p class="w08-scope-note" id="w11ScopeSummary">仅显式导入 W11 脱敏执行回执 JSON（或载入合成演示）到内存；不启动服务、不自动执行命令、不联网、不保存。回执与清单仅为本地建议，不是合并/发布/审批权限；缺证、失败、取消或脏树不会显示为绿色通过，合成演示永不真实通过。</p>
+      <div class="w08-toolbar">
+        <button class="btn btn-solid btn-small" id="w11ImportBtn" type="button">导入执行回执 JSON（多选可对比）</button>
+        <input id="w11FileInput" type="file" accept=".json,application/json" multiple hidden>
+        <button class="btn btn-outline btn-small" id="w11SampleBtn" type="button">载入合成演示样例</button>
+        <button class="btn btn-quiet btn-small" id="w11ClearBtn" type="button">清空流水线</button>
+        <span class="w08-toolbar-note">单文件 ≤4 MiB · 严格字段/指纹/脱敏回读 · 拒绝链接/路径/覆盖</span>
+      </div>
+      <div class="w08-alert" id="w11Alert" role="alert" hidden>
+        <p id="w11AlertText"></p>
+        <button class="text-btn" id="w11AlertDismiss" type="button">关闭</button>
+      </div>
+      <p class="w08-status" id="w11Status" role="status" aria-live="polite">尚未载入流水线回执 · 仅显式本地文件 / 合成演示</p>
+
+      <section class="w08-section" aria-labelledby="w11SummaryTitle">
+        <div class="w08-section-head">
+          <h3 id="w11SummaryTitle">执行回执摘要与可回读校验</h3>
+          <span class="scope-chip" id="w11SourceChip">来源：未载入</span>
+        </div>
+        <div class="w08-demo-banner" id="w11DemoBanner" hidden>合成演示：非真实流水线证据，永不真实通过，不产生真实交付或合并结论。</div>
+        <div class="w09-controls">
+          <span class="scope-chip" id="w11DecisionChip" data-decision="none">结论：尚未载入</span>
+          <span class="scope-chip" id="w11ExitChip">退出码：—</span>
+          <span class="scope-chip" id="w11ReadbackChip">回读：未验证</span>
+          <span class="w08-note" id="w11Meta">显式导入回执后在此展示来源、Git 完整 SHA/脏状态、时间与任务计数；不自动读取本地文件。</span>
+        </div>
+        <div class="w08-summary-strip" id="w11SummaryStrip"></div>
+        <p class="w08-note" id="w11BoundaryNote">边界：W11 只编排本地白名单任务并归档脱敏证据；报告不是合并权限，不发送远端通知，不虚构实测，不把关闭/取消/缺证包装成通过。</p>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w11TimelineTitle">
+        <div class="w08-section-head">
+          <h3 id="w11TimelineTitle">阶段时间线、依赖、进度与失败筛选</h3>
+          <span class="scope-chip" id="w11ProgressChip">0 阶段</span>
+        </div>
+        <p class="w08-note">按阶段显示状态、退出码、耗时、尝试/重试、跳过/阻断原因与脱敏证据引用；点击阶段查看尝试日志摘录、复验/恢复来源、W09/W10 门禁证据追溯。</p>
+        <div class="w08-filters">
+          <div class="filter-group">
+            <label class="field-label" for="w11StatusFilter">状态筛选</label>
+            <select id="w11StatusFilter" class="select-input select-compact">
+              <option value="all">全部阶段</option>
+              <option value="failed">失败/阻断/执行错误/取消</option>
+              <option value="insufficient">证据不足/缺证</option>
+              <option value="warning">警告</option>
+              <option value="restored">已恢复</option>
+              <option value="skipped">已跳过</option>
+              <option value="passed">通过</option>
+            </select>
+          </div>
+          <div class="filter-group w11-query-group">
+            <label class="field-label" for="w11QueryInput">关键词</label>
+            <input id="w11QueryInput" class="text-input select-compact" type="search" maxlength="80" placeholder="阶段/类型/诊断/证据别名" autocomplete="off" spellcheck="false">
+          </div>
+          <button class="btn btn-quiet btn-small" id="w11ResetFilters" type="button">重置筛选</button>
+        </div>
+        <p class="w08-note" id="w11FilterMeta">尚未载入阶段。</p>
+        <div class="w11-task-list" id="w11TaskList" role="group" aria-label="W11 阶段列表"></div>
+        <div class="w11-task-detail" id="w11TaskDetail" tabindex="-1" hidden></div>
+        <details class="w11-events-wrap">
+          <summary id="w11EventsChip">机器可读进度事件（0）</summary>
+          <ol class="w11-event-list" id="w11EventList"></ol>
+        </details>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w11CompareTitle">
+        <div class="w08-section-head">
+          <h3 id="w11CompareTitle">历史对比（时长/状态变化/新增失败与恢复）</h3>
+          <span class="scope-chip" id="w11CompareChip">未对比</span>
+        </div>
+        <p class="w08-note">仅同规则版本、同流水线、同计划指纹且同来源（真实/合成）可比较；缺测、不可比或取消不宣称修复；W10 发现仅在策略与目标提交一致时对比。</p>
+        <div class="w11-compare-summary" id="w11CompareSummary"></div>
+        <div class="w11-compare-list" id="w11CompareList"></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w11ChecklistTitle">
+        <div class="w08-section-head">
+          <h3 id="w11ChecklistTitle">交付检查清单、脱敏归档与输入证据追溯</h3>
+          <span class="scope-chip" id="w11ChecklistChip">未载入清单</span>
+        </div>
+        <p class="w08-note" id="w11ChecklistMeta">交付清单只有全部必选检查通过且工作树干净、门禁通过时才会标为 ready；本工作台展示证据，不生成审批权限。</p>
+        <div class="w11-checklist-list" id="w11ChecklistList"></div>
+        <div class="w11-evidence-grid">
+          <div class="w11-evidence-box" id="w11ArchiveBox"></div>
+          <div class="w11-evidence-box" id="w11InputsBox"></div>
+        </div>
+      </section>
+
+      <section class="w08-section w08-export" aria-labelledby="w11ExportTitle">
+        <div class="w08-section-head">
+          <h3 id="w11ExportTitle">脱敏回执/清单/对比导出与回读（仅显式点击）</h3>
+          <span class="scope-chip">仅内存 · 无网络</span>
+        </div>
+        <div class="w08-export-actions">
+          <button class="btn btn-solid btn-small" id="w11ExportReceiptJsonBtn" type="button" disabled>导出回执 JSON</button>
+          <button class="btn btn-solid btn-small" id="w11ExportReceiptMdBtn" type="button" disabled>导出回执 Markdown</button>
+          <button class="btn btn-outline btn-small" id="w11ExportChecklistJsonBtn" type="button" disabled>导出交付清单 JSON</button>
+          <button class="btn btn-outline btn-small" id="w11ExportChecklistMdBtn" type="button" disabled>导出交付清单 Markdown</button>
+          <button class="btn btn-outline btn-small" id="w11ExportCompareJsonBtn" type="button" disabled>导出历史对比 JSON</button>
+          <button class="btn btn-outline btn-small" id="w11ExportCompareMdBtn" type="button" disabled>导出历史对比 Markdown</button>
+        </div>
+        <p class="w08-download-note" id="w11DownloadNote">固定脱敏文件名：w11-receipt.redacted.json / .md、w11-delivery-checklist.json / .md、w11-comparison.redacted.json / .md；JSON 导出前后由 W11Core 确定性校验指纹，回读不通过不下载。</p>
+      </section>
+    </section>
+
     <section class="panel debug-entry" id="w06Entry" aria-labelledby="w06EntryTitle">
       <div class="debug-entry-head">
         <div>
@@ -1230,6 +1358,7 @@
 
   <script src="data/sample.js"></script>
   <script src="assets/workbench-core.js"></script>
+  <script src="assets/w11-core.js"></script>
   <script src="data/compare-runs.js"></script>
   <script src="assets/app.js"></script>
 </body>

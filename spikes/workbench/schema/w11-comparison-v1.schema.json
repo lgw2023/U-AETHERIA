@@ -1,0 +1,706 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:u-aetheria:w11:comparison:v1.0",
+  "title": "W11 历史对比结果（同任务时长/状态变化/新增失败与恢复；不可比不宣称修复）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "rulesVersion",
+    "generatedAt",
+    "comparable",
+    "reasons",
+    "previousRunId",
+    "currentRunId",
+    "pipelineId",
+    "syntheticDemo",
+    "previousGit",
+    "currentGit",
+    "previousDecision",
+    "currentDecision",
+    "previousExitCode",
+    "currentExitCode",
+    "summary",
+    "tasks",
+    "findings",
+    "limitations",
+    "comparisonFingerprint"
+  ],
+  "properties": {
+    "format": {
+      "const": "u-aetheria-w11-comparison"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "rulesVersion": {
+      "const": "w11-rules/1"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "comparable": {
+      "type": "boolean"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "previousRunId": {
+      "type": "string",
+      "pattern": "^w11-[a-z0-9-]{6,64}$"
+    },
+    "currentRunId": {
+      "type": "string",
+      "pattern": "^w11-[a-z0-9-]{6,64}$"
+    },
+    "pipelineId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,47}$"
+    },
+    "syntheticDemo": {
+      "type": "boolean"
+    },
+    "previousGit": {
+      "$ref": "#/$defs/git"
+    },
+    "currentGit": {
+      "$ref": "#/$defs/git"
+    },
+    "previousDecision": {
+      "enum": [
+        "pass",
+        "warn",
+        "blocked",
+        "insufficient",
+        "error",
+        "canceled"
+      ]
+    },
+    "currentDecision": {
+      "enum": [
+        "pass",
+        "warn",
+        "blocked",
+        "insufficient",
+        "error",
+        "canceled"
+      ]
+    },
+    "previousExitCode": {
+      "enum": [
+        0,
+        10,
+        20,
+        30,
+        1,
+        130,
+        143
+      ]
+    },
+    "currentExitCode": {
+      "enum": [
+        0,
+        10,
+        20,
+        30,
+        1,
+        130,
+        143
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tasksCompared",
+        "added",
+        "removed",
+        "unchanged",
+        "recovered",
+        "improved",
+        "degraded",
+        "newFailures",
+        "ongoingFailures",
+        "incomparable",
+        "durationComparable"
+      ],
+      "properties": {
+        "tasksCompared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recovered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "improved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "degraded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "newFailures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ongoingFailures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "incomparable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationComparable": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "taskId",
+          "type",
+          "previousStatus",
+          "currentStatus",
+          "outcome",
+          "reason",
+          "note",
+          "durationPreviousMs",
+          "durationCurrentMs",
+          "durationDeltaMs",
+          "durationComparable"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "type": {
+            "enum": [
+              "project-local-checks",
+              "w09-patrol",
+              "w10-gate",
+              "redacted-archive",
+              "delivery-checklist"
+            ]
+          },
+          "previousStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "enum": [
+                  "passed",
+                  "warning",
+                  "check-failed",
+                  "blocked",
+                  "insufficient",
+                  "error",
+                  "timed-out",
+                  "canceled",
+                  "skipped"
+                ]
+              }
+            ]
+          },
+          "currentStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "enum": [
+                  "passed",
+                  "warning",
+                  "check-failed",
+                  "blocked",
+                  "insufficient",
+                  "error",
+                  "timed-out",
+                  "canceled",
+                  "skipped"
+                ]
+              }
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "added",
+              "removed",
+              "unchanged",
+              "recovered",
+              "improved",
+              "degraded",
+              "new-failure",
+              "ongoing-failure",
+              "incomparable"
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "durationPreviousMs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "durationCurrentMs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "durationDeltaMs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "durationComparable": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "comparable",
+        "reasons",
+        "previousCount",
+        "currentCount",
+        "newFindings",
+        "recoveredFindings",
+        "ongoingFindings",
+        "unconfirmedFindings",
+        "strictReviewUsed",
+        "previousReportFingerprint",
+        "currentReportFingerprint"
+      ],
+      "properties": {
+        "comparable": {
+          "type": "boolean"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "previousCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currentCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "newFindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/newFinding"
+          }
+        },
+        "recoveredFindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/recoveredFinding"
+          }
+        },
+        "ongoingFindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ongoingFinding"
+          }
+        },
+        "unconfirmedFindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unconfirmedFinding"
+          }
+        },
+        "strictReviewUsed": {
+          "type": "boolean"
+        },
+        "previousReportFingerprint": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "currentReportFingerprint": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string"
+      }
+    },
+    "comparisonFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "head",
+        "dirty"
+      ],
+      "properties": {
+        "head": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "w10FindingEvidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "label",
+        "roundAlias",
+        "roundKey",
+        "alertId",
+        "suite",
+        "day"
+      ],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "roundAlias": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "roundKey": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "alertId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "suite": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "day": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "newFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "key",
+        "ruleId",
+        "line",
+        "title",
+        "severity",
+        "waived"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{64}|W10-[0-9A-F]{8})$"
+        },
+        "ruleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "insufficient",
+            "warning",
+            "info"
+          ]
+        },
+        "waived": {
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "new-failure",
+            "new-warning"
+          ]
+        }
+      }
+    },
+    "ongoingFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "ruleId",
+        "line",
+        "title",
+        "severity",
+        "waived"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{64}|W10-[0-9A-F]{8})$"
+        },
+        "ruleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "insufficient",
+            "warning",
+            "info"
+          ]
+        },
+        "waived": {
+          "type": "boolean"
+        }
+      }
+    },
+    "recoveredFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "strictReviewStatus",
+        "evidenceRefs",
+        "key",
+        "ruleId",
+        "line",
+        "title",
+        "severity",
+        "waived"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{64}|W10-[0-9A-F]{8})$"
+        },
+        "ruleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "insufficient",
+            "warning",
+            "info"
+          ]
+        },
+        "waived": {
+          "type": "boolean"
+        },
+        "kind": {
+          "const": "recovered"
+        },
+        "strictReviewStatus": {
+          "const": "confirmed-fixed"
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/w10FindingEvidenceRef"
+          }
+        }
+      }
+    },
+    "unconfirmedFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "reason",
+        "note",
+        "key",
+        "ruleId",
+        "line",
+        "title",
+        "severity",
+        "waived"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{64}|W10-[0-9A-F]{8})$"
+        },
+        "ruleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "insufficient",
+            "warning",
+            "info"
+          ]
+        },
+        "waived": {
+          "type": "boolean"
+        },
+        "kind": {
+          "const": "unconfirmed"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

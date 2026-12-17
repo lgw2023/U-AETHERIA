@@ -594,12 +594,12 @@ async function main() {
     for (const expected of [
       'file://<workbench>/index.html', 'file://<workbench>/assets/styles.css',
       'file://<workbench>/data/sample.js', 'file://<workbench>/assets/workbench-core.js',
-      'file://<workbench>/data/compare-runs.js', 'file://<workbench>/assets/app.js'
+      'file://<workbench>/assets/w11-core.js', 'file://<workbench>/data/compare-runs.js', 'file://<workbench>/assets/app.js'
     ]) {
       assert.equal(uniqueRequests.includes(expected), true, 'missing local resource ' + expected);
     }
     assert.equal(uniqueRequests.every((url) => url.startsWith('file://') || url.startsWith('blob:')), true);
-    assert.equal(uniqueRequests.length, 6, 'expected exactly 6 local resources');
+    assert.equal(uniqueRequests.length, 7, 'expected exactly 7 local resources');
     assert.equal(DOWNLOADS.every((item) => /^w10-gate-report\.redacted\.(md|json)$/.test(item.suggestedFilename)), true);
     assert.equal(DOWNLOADS.some((item) => item.suggestedFilename === 'w10-gate-report.redacted.json'), true);
     assert.equal(DOWNLOADS.some((item) => item.suggestedFilename === 'w10-gate-report.redacted.md'), true);

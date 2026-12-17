@@ -1069,7 +1069,7 @@ test('W09 静态与样例边界：Schema/样例/4 脚本页面/无内联外链�
   assert.equal(sampleText.includes('SYN-A-01'), false);
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const scriptTags = html.match(/<script\b/gi) || [];
-  assert.equal(scriptTags.length, 4, 'index 必须保持 4 个本地脚本');
+  assert.equal(scriptTags.length, 5, 'index 必须保持 5 个本地脚本');
   assert.equal(/<a\b/i.test(html), false);
   assert.equal(/<script[^>]+src=["']https?:/i.test(html), false);
   assert.equal(/<link[^>]+href=["']https?:/i.test(html), false);

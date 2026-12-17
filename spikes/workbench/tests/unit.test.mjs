@@ -427,10 +427,10 @@ test('静态审计：CSP、本地脚本、无内联事件/外部链接', () => {
   assert.equal(/unsafe-inline|unsafe-eval/.test(csp), false);
 
   const scriptMatches = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
-  assert.equal(scriptMatches.length, 4);
+  assert.equal(scriptMatches.length, 5);
   assert.deepEqual(
     scriptMatches.map((match) => (match[1].match(/\bsrc="([^"]+)"/) || [])[1]),
-    ['data/sample.js', 'assets/workbench-core.js', 'data/compare-runs.js', 'assets/app.js']
+    ['data/sample.js', 'assets/workbench-core.js', 'assets/w11-core.js', 'data/compare-runs.js', 'assets/app.js']
   );
   for (const match of scriptMatches) {
     assert.equal(match[2].trim(), '', '脚本标签不得包含内联代码');
@@ -451,7 +451,8 @@ test('静态审计：CSS 与数据文件不引入远端资源或外部链接', (
   assert.equal(/\burl\s*\(/i.test(css), false);
   assert.equal(/https?:\/\//i.test(css), false);
   for (const rel of [
-    'data/sample.js', 'data/sample.json', 'data/compare-runs.js', 'data/w07-synthetic-protocol.json',
+    'data/sample.js', 'data/sample.json', 'data/compare-runs.js', 'data/w07-synthetic-protocol.json', 'data/w11-pipeline-example.json',
+    'assets/w11-core.js',
     'samples/redacted-receipt-sample.json', 'samples/diagnosis-scenario.json',
     'samples/runs/run-1.json', 'samples/runs/run-2.json', 'samples/runs/run-3.json',
     'tests/fixtures/time-edges.json', 'tests/fixtures/compare-edge-a.json',
