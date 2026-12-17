@@ -328,6 +328,498 @@ test('W09 CLI：--baseline-sha 跨干净提交授权、脏树/未知/不匹配�
     W09_FAKE_GIT_COUNTER: counter
   });
   const cleanupDirs = [];
+  const primaryLines = ['A', 'R', 'H', 'iOS'];
+  const hash64Pattern = /^[0-9a-f]{64}$/;
+  const allowedReportGapCodes = ['baseline-collecting', 'cross-commit-baseline'];
+  const allowedPrimaryLineGaps = ['scope-limited', 'w-side-asset-check', 'resource-unavailable'];
+  const jsonClone = (value) => JSON.parse(JSON.stringify(value));
+
+  function assertPrimaryArchiveCoverage(round, label) {
+    assert.equal(round.sourceType, 'redacted-local', label + ' 必须为真实脱敏本地轮次');
+    for (const lineCode of primaryLines) {
+      const matching = round.lines.filter((line) => line.line === lineCode);
+      assert.equal(matching.length, 1, label + ' 主覆盖线 ' + lineCode + ' 必须恰好一条');
+      const line = matching[0];
+      assert.equal(line.sourceType, 'redacted-local', label + ' ' + lineCode + ' 非真实本地测试');
+      assert.equal(line.status, 'passed', label + ' ' + lineCode + ' 未真实通过');
+      assert.equal(line.cause, 'none', label + ' ' + lineCode + ' 存在失败/缺测原因');
+      assert.equal(Array.isArray(line.tests) && line.tests.length > 0, true, label + ' ' + lineCode + ' 无实际测试记录');
+      assert.equal(line.counts.total, line.tests.length, label + ' ' + lineCode + ' 测试计数不一致');
+      assert.equal(line.counts.passed, line.tests.length, label + ' ' + lineCode + ' 通过计数不一致');
+      assert.equal(line.counts.failed, 0, label + ' ' + lineCode + ' 存在失败计数');
+      assert.equal(line.counts.skipped, 0, label + ' ' + lineCode + ' 存在跳过计数');
+      for (const test of line.tests) {
+        assert.equal(test.status, 'passed', label + ' ' + lineCode + ' 存在未真实通过测试');
+        assert.equal(test.failureRef, null, label + ' ' + lineCode + ' 存在失败引用');
+        assert.equal(test.logRef, null, label + ' ' + lineCode + ' 存在日志引用');
+        assert.match(test.testKey, hash64Pattern, label + ' ' + lineCode + ' 测试键无效');
+        assert.equal(Number.isFinite(test.durationMs) && test.durationMs > 0, true, label + ' ' + lineCode + ' 实际耗时无效');
+      }
+      for (const gap of line.gaps || []) {
+        assert.equal(allowedPrimaryLineGaps.includes(gap), true, label + ' ' + lineCode + ' 存在阻断/不相容/覆盖缺口: ' + gap);
+      }
+    }
+  }
+
+  function computeExpectedSummary(alerts, report, runB) {
+    const followUpCount = alerts.filter((alert) => alert.requiresFollowUp === true).length;
+    const newOnDay = alerts.filter((alert) => alert.firstSeenAt === runB.generatedAt && alert.firstSeenDay === runB.day).length;
+    let stateTotalOccurrences = 0;
+    let stateMergedOccurrences = 0;
+    for (const alert of alerts) {
+      stateTotalOccurrences += alert.occurrences;
+      stateMergedOccurrences += Math.max(0, alert.occurrences - 1);
+    }
+    return {
+      alertsTotal: alerts.length,
+      followUpCount,
+      activeAlertsCount: followUpCount,
+      dayNewAlertCount: newOnDay,
+      dayMergedObservationCount: 0,
+      dayAlertsTouchedCount: newOnDay,
+      dayRecoveredCount: 0,
+      dayRecurrenceCount: 0,
+      dayCoverageMissingCount: alerts.filter((alert) => alert.type === 'coverage_missing' && alert.status === 'coverage_missing').length,
+      dayRetestCount: 0,
+      dayRetestStillAnomalous: 0,
+      dayRetestNotReproduced: 0,
+      dayRetestInconclusive: 0,
+      dayRetestIncompatible: 0,
+      pendingCount: alerts.filter((alert) => alert.status === 'pending').length,
+      persistentCount: alerts.filter((alert) => alert.status === 'persistent').length,
+      recoveredCount: alerts.filter((alert) => alert.status === 'recovered').length,
+      recurrenceCount: alerts.filter((alert) => alert.status === 'recurrence').length,
+      coverageMissingCount: alerts.filter((alert) => alert.status === 'coverage_missing').length,
+      confirmedRegressionCount: alerts.filter((alert) => alert.confirmedRegression === true).length,
+      pendingUnconfirmedCount: alerts.filter((alert) => (alert.type === 'failure' || alert.type === 'slowdown') && alert.status === 'pending').length,
+      transientNoiseRecoveredCount: alerts.filter((alert) => alert.transientNoise === true).length,
+      blockedAlertCount: alerts.filter((alert) => alert.status !== 'recovered' && alert.blockedByGap === true).length,
+      stateTotalOccurrences,
+      stateMergedOccurrences,
+      stateFollowUpAlerts: followUpCount,
+      stateAlertsTotal: alerts.length
+    };
+  }
+
+  function assertLegalPendingSlowdownAlert(alert, context, label) {
+    assert.equal(primaryLines.includes(alert.line), true, label + ' 线别非法');
+    assert.equal(alert.type, 'slowdown', label + ' 仅允许未确认性能抖动（slowdown）告警');
+    assert.equal(alert.status, 'pending', label + ' 仅允许待确认（pending）性能抖动告警');
+    assert.equal(alert.confirmationCount, 1, label + ' 抖动告警确认次数必须为 1');
+    assert.equal(alert.confirmed, false, label + ' 抖动告警不得确认回归');
+    assert.equal(alert.occurrences, 1, label + ' 抖动告警只能来自当前单轮观测');
+    assert.equal(alert.recurrenceCount, 0, label + ' 抖动告警不得为复发');
+    assert.equal(alert.transientNoise, false, label + ' 抖动告警不得为已忽略噪声');
+    assert.equal(alert.requiresFollowUp, true, label + ' 抖动告警必须标记待跟进');
+    assert.equal(alert.recoveredAt, null, label + ' 抖动告警不得带恢复时间');
+    assert.equal(alert.recoveredDay, null, label + ' 抖动告警不得带恢复日期');
+    assert.equal(alert.recoveredRunKey, null, label + ' 抖动告警不得带恢复轮次');
+    assert.equal(alert.classification, 'slowdown', label + ' 抖动告警分类必须为 slowdown');
+    assert.equal(alert.currentState, 'passed', label + ' 抖动告警当前测试必须真实通过');
+    assert.equal(alert.blockedByGap, false, label + ' 抖动告警不得被缺口阻塞');
+    assert.equal(alert.lastGapReason, null, label + ' 抖动告警不得带缺口阻塞原因');
+    assert.equal(alert.demo, false, label + ' 抖动告警不得为合成演示');
+    assert.equal(alert.excludedFromReal, false, label + ' 抖动告警不得标记排除真实');
+    if (alert.confirmedRegression !== undefined) assert.equal(alert.confirmedRegression, false, label + ' 抖动告警不得计为确认回归');
+    if (typeof alert.isFollowUp === 'boolean') assert.equal(alert.isFollowUp, true, label + ' 抖动告警跟进标记不一致');
+    assert.equal(alert.firstSeenAt, context.runB.generatedAt, label + ' 抖动告警首见时间必须为当前轮次');
+    assert.equal(alert.lastSeenAt, context.runB.generatedAt, label + ' 抖动告警末见时间必须为当前轮次');
+    assert.equal(alert.updatedAt, context.runB.generatedAt, label + ' 抖动告警更新时间必须为当前轮次');
+    assert.equal(alert.firstSeenDay, context.runB.day, label + ' 抖动告警首见日期必须为当前轮次');
+    assert.equal(alert.lastSeenDay, context.runB.day, label + ' 抖动告警末见日期必须为当前轮次');
+    assert.equal(alert.updatedDay, context.runB.day, label + ' 抖动告警更新日期必须为当前轮次');
+    assert.equal(Array.isArray(alert.retests) && alert.retests.length === 0, true, label + ' 抖动告警不得包含复验记录');
+    assert.equal(alert.retestSummary.total, 0, label + ' 抖动告警复验摘要必须为空');
+    assert.equal(alert.retestSummary.stillAnomalous, 0, label + ' 抖动告警复验摘要必须为空');
+    assert.equal(alert.retestSummary.notReproduced, 0, label + ' 抖动告警复验摘要必须为空');
+    assert.equal(alert.retestSummary.inconclusive, 0, label + ' 抖动告警复验摘要必须为空');
+    assert.equal(alert.retestSummary.incompatible, 0, label + ' 抖动告警复验摘要必须为空');
+    assert.equal(/^告警-(?:A|R|H|iOS)-[0-9A-F]{8}$/.test(alert.alertId), true, label + ' 告警编号非法');
+    assert.match(alert.identityKey, hash64Pattern, label + ' 告警身份键非法');
+    assert.match(alert.targetKey, hash64Pattern, label + ' 告警目标键非法');
+    assert.match(alert.testKey, hash64Pattern, label + ' 告警测试键非法');
+    assert.equal(typeof alert.targetAlias === 'string' && alert.targetAlias.length > 0, true, label + ' 告警目标别名缺失');
+    assert.equal(typeof alert.testAlias === 'string' && alert.testAlias.length > 0, true, label + ' 告警测试别名缺失');
+    const line = context.roundB.lines.find((item) => item.line === alert.line);
+    assert.ok(line, label + ' 告警线别不存在于当前真实轮次');
+    const test = line.tests.find((item) => item.testKey === alert.testKey);
+    assert.ok(test, label + ' 告警测试不存在于当前真实轮次');
+    assert.equal(alert.targetKey, line.targetKey, label + ' 告警目标键与真实轮次不一致');
+    assert.equal(alert.targetAlias, line.targetAlias, label + ' 告警目标别名与真实轮次不一致');
+    assert.equal(alert.testAlias, test.testAlias, label + ' 告警测试别名与真实轮次不一致');
+    assert.equal(test.status, 'passed', label + ' 抖动告警测试必须真实通过');
+    assert.equal(Array.isArray(alert.evidenceRefs) && alert.evidenceRefs.length === 1, true, label + ' 抖动告警必须恰有一条初判证据引用');
+    const ref = alert.evidenceRefs[0];
+    assert.equal(ref.roundKey, context.runB.roundKey, label + ' 告警证据轮次与当前轮次不一致');
+    assert.equal(ref.day, context.runB.day, label + ' 告警证据日期与当前轮次不一致');
+    assert.equal(ref.role, 'initial', label + ' 抖动告警证据角色必须为 initial');
+    assert.equal(ref.line, alert.line, label + ' 告警证据线别不一致');
+    assert.equal(ref.targetAlias, alert.targetAlias, label + ' 告警证据目标别名不一致');
+    assert.equal(ref.testAlias, alert.testAlias, label + ' 告警证据测试别名不一致');
+    assert.equal(ref.sourceHash, context.runB.sourceHash, label + ' 告警证据源哈希与当前轮次不一致');
+    assert.equal(ref.state, 'passed', label + ' 抖动告警证据状态必须为通过');
+    assert.equal(ref.failureRef, null, label + ' 抖动告警不得含失败引用');
+    assert.equal(ref.logRef, null, label + ' 抖动告警不得含日志引用');
+    const initial = alert.initialJudgement;
+    assert.ok(initial, label + ' 抖动告警缺少初判');
+    assert.equal(initial.roundKey, context.runB.roundKey, label + ' 抖动初判轮次不一致');
+    assert.equal(initial.day, context.runB.day, label + ' 抖动初判日期不一致');
+    assert.equal(initial.at, context.runB.generatedAt, label + ' 抖动初判时间不一致');
+    assert.equal(initial.execution, 'actual-w07', label + ' 抖动初判必须来自真实 W07 执行');
+    assert.equal(initial.executed, true, label + ' 抖动初判必须真实执行');
+    assert.equal(initial.synthetic, false, label + ' 抖动初判不得为合成');
+    assert.equal(initial.category, 'slowdown', label + ' 抖动初判分类必须为 slowdown');
+    assert.equal(initial.state, 'passed', label + ' 抖动初判测试状态必须为通过');
+    assert.equal(Array.isArray(initial.reasonCodes) && initial.reasonCodes.length === 2 && initial.reasonCodes.includes('slowdown-threshold') && initial.reasonCodes.includes('relative-absolute'), true, label + ' 抖动初判原因码必须为双阈值变慢');
+    assert.equal(initial.thresholdPct, context.report.rules.slowdownPct, label + ' 抖动初判相对阈值与报告规则不一致');
+    assert.equal(initial.thresholdAbsMs, context.report.rules.slowdownAbsMs, label + ' 抖动初判绝对阈值与报告规则不一致');
+    const baselineRounds = context.state.baseline.runKeys.map((key) => context.state.archive.rounds.find((round) => round.roundKey === key));
+    assert.equal(baselineRounds.every(Boolean), true, label + ' 固定基线归档缺失');
+    const samples = [];
+    for (const baselineRound of baselineRounds) {
+      const baselineLine = baselineRound.lines.find((item) => item.line === alert.line);
+      assert.ok(baselineLine, label + ' 固定基线缺少告警线别');
+      const baselineTest = baselineLine.tests.find((item) => item.testKey === alert.testKey);
+      assert.ok(baselineTest, label + ' 固定基线缺少告警测试');
+      assert.equal(baselineTest.status, 'passed', label + ' 固定基线测试未通过');
+      assert.equal(Number.isFinite(baselineTest.durationMs) && baselineTest.durationMs > 0, true, label + ' 固定基线耗时无效');
+      samples.push(baselineTest.durationMs);
+    }
+    samples.sort((a, b) => a - b);
+    const mid = Math.floor(samples.length / 2);
+    const median = samples.length % 2 === 1 ? samples[mid] : (samples[mid - 1] + samples[mid]) / 2;
+    assert.equal(samples.length >= context.report.rules.minBaselineSamples, true, label + ' 固定基线样本不足');
+    assert.equal(initial.baselineSamples, samples.length, label + ' 抖动初判基线样本数与真实归档不一致');
+    assert.equal(initial.baselineMedianMs, median, label + ' 抖动初判基线中位数与真实归档不一致');
+    assert.equal(initial.durationMs, test.durationMs, label + ' 抖动初判耗时与真实测试耗时不符');
+    const delta = initial.durationMs - median;
+    const pct = (delta / median) * 100;
+    assert.equal(delta > 0 && delta >= context.report.rules.slowdownAbsMs - 1e-9 && pct >= context.report.rules.slowdownPct - 1e-9, true, label + ' 告警不满足性能抖动阈值，不能以非零退出码放行');
+  }
+
+  function assertCrossBaselineOutcome(rawOutcome) {
+    const outcome = jsonClone(rawOutcome);
+    const { run, result, state, report, expected, dirPath, checkFiles } = outcome;
+    assert.equal(run.signal, null, '跨提交执行不得被信号终止');
+    assert.equal(run.stderr, '', '跨提交允许退出码 0 或合法抖动 2，但不得有错误输出');
+    assert.equal(run.status === 0 || run.status === 2, true, '仅允许退出码 0 或合法性能抖动导致的 2，实际 ' + run.status);
+    assert.ok(expected && expected.A && expected.B, '缺少跨提交版本期望');
+    if (checkFiles !== false) {
+      const absDir = path.resolve(dirPath);
+      assert.equal(fs.statSync(absDir).mode & 0o777, 0o700, '跨提交输出目录权限必须为 700');
+      const expectedFiles = [result.files.state, result.files.markdown, result.files.json].slice().sort();
+      assert.deepEqual(fs.readdirSync(absDir).sort(), expectedFiles, '跨提交产物文件列表异常');
+      for (const name of expectedFiles) {
+        const st = fs.statSync(path.join(absDir, name));
+        assert.equal(st.isFile(), true, '跨提交产物必须是普通文件');
+        assert.equal(st.mode & 0o777, 0o600, '跨提交产物权限必须为 600');
+        assert.equal(st.size > 0, true, '跨提交产物不得为空');
+      }
+      const expectedOut = path.relative(ROOT, absDir).split(path.sep).join('/');
+      assert.equal(result.outDir, expectedOut, 'CLI outDir 与实际产物目录不一致');
+    }
+    assert.equal(result.ok, true, '跨提交结果必须 ok');
+    assert.equal(result.command, 'patrol', '跨提交结果命令异常');
+    assert.equal(result.mode, 'real', '跨提交结果必须为真实模式');
+    assert.equal(result.executed, true, '跨提交结果必须真实执行');
+    assert.equal(result.synthetic, false, '跨提交结果不得为合成');
+    assert.equal(result.executedPrimaryRuns, 1, '跨提交本次必须真实执行 1 个主轮次');
+    assert.equal(result.executedRetestRuns, 0, '跨提交本次不得执行复验');
+    assert.equal(result.retestsRequestedMax, 0, '跨提交本次不得请求复验');
+    assert.equal(result.version.source, 'git-worktree', '跨提交结果版本来源必须为 git-worktree');
+    assert.equal(result.version.gitAvailable, true, '跨提交结果版本必须可用');
+    assert.equal(result.version.gitCommit, expected.B, '跨提交结果版本提交必须为目标 B');
+    assert.equal(result.version.gitDirty, false, '跨提交结果版本必须干净');
+    assert.equal(state.synthetic, false, '跨提交状态不得为合成');
+    assert.equal(state.baseline.status, 'fixed', '跨提交基线必须已固定');
+    assert.equal(Array.isArray(state.baseline.runKeys) && state.baseline.runKeys.length === 3, true, '跨提交固定基线必须含 3 轮');
+    assert.equal(state.baseline.version.source, 'git-worktree', '跨提交固定基线版本来源必须为 git-worktree');
+    assert.equal(state.baseline.version.gitAvailable, true, '跨提交固定基线版本必须可用');
+    assert.equal(state.baseline.version.gitCommit, expected.A, '跨提交固定基线提交必须为 A');
+    assert.equal(state.baseline.version.gitDirty, false, '跨提交固定基线版本必须干净');
+    assert.equal(state.runs.length, 4, '跨提交状态必须包含 A 基线 3 轮 + B 目标 1 轮');
+    assert.equal(state.archive.rounds.length, state.runs.length, '跨提交归档轮次必须与状态轮次一致');
+    const runB = state.runs[state.runs.length - 1];
+    assert.equal(state.baseline.runKeys.includes(runB.roundKey), false, '最后轮次必须为非基线目标轮次');
+    assert.equal(runB.kind, 'initial', '目标 B 轮次必须为初始主轮次');
+    assert.equal(runB.executed, true, '目标 B 轮次必须真实执行');
+    assert.equal(runB.synthetic, false, '目标 B 轮次不得为合成');
+    assert.equal(runB.collectionQuality.status, 'passed', '目标 B 轮次采集质量必须通过');
+    assert.equal(runB.collectionQuality.passed, true, '目标 B 轮次采集质量必须通过');
+    assert.equal(Array.isArray(runB.collectionQuality.issues) && runB.collectionQuality.issues.length === 0, true, '目标 B 轮次采集质量不得有缺口');
+    assert.equal(runB.version.source, 'git-worktree', '目标 B 轮次版本来源必须为 git-worktree');
+    assert.equal(runB.version.gitAvailable, true, '目标 B 轮次版本必须可用');
+    assert.equal(runB.version.gitCommit, expected.B, '目标 B 轮次提交必须为 B');
+    assert.equal(runB.version.gitDirty, false, '目标 B 轮次版本必须干净');
+    assert.equal(JSON.stringify(runB.gaps), JSON.stringify(['cross-commit-baseline']), '目标 B 轮次只允许显式跨提交比较缺口，不得含其他阻断/不相容缺口');
+    for (const run of state.runs) {
+      assert.equal(run.synthetic, false, '跨提交所有轮次不得为合成');
+      assert.equal(run.executed, true, '跨提交所有轮次必须真实执行');
+      assert.equal(run.collectionQuality.status, 'passed', '跨提交所有轮次采集质量必须通过');
+      assert.equal(run.collectionQuality.passed, true, '跨提交所有轮次采集质量必须通过');
+      assert.equal(Array.isArray(run.collectionQuality.issues) && run.collectionQuality.issues.length === 0, true, '跨提交轮次采集质量不得有缺口');
+      assert.equal(run.version.source, 'git-worktree', '跨提交所有轮次版本来源必须为 git-worktree');
+      assert.equal(run.version.gitAvailable, true, '跨提交所有轮次版本必须可用');
+      assert.equal(run.version.gitDirty, false, '跨提交所有轮次版本必须干净');
+      const isBaseline = state.baseline.runKeys.includes(run.roundKey);
+      if (isBaseline) {
+        assert.equal(run.version.gitCommit, expected.A, '基线轮次提交必须为 A');
+        assert.equal(run.kind, 'initial', '基线轮次必须为初始主轮次');
+        assert.equal((run.gaps || []).every((gap) => gap === 'baseline-collecting'), true, '基线轮次只允许基线收集提示缺口');
+      } else {
+        assert.equal(run.version.gitCommit, expected.B, '目标轮次提交必须为 B');
+        assert.equal(run.kind, 'initial', '目标轮次必须为初始主轮次');
+        assert.equal(JSON.stringify(run.gaps), JSON.stringify(['cross-commit-baseline']), '非基线目标轮次只允许显式跨提交比较缺口');
+      }
+      const archiveRound = state.archive.rounds.find((item) => item.roundKey === run.roundKey);
+      assert.ok(archiveRound, '跨提交轮次缺少归档');
+      assert.equal(archiveRound.generatedAt, run.generatedAt, '归档时间与轮次时间不一致');
+      assert.equal(archiveRound.sourceHash, run.sourceHash, '归档源哈希与轮次不一致');
+      assertPrimaryArchiveCoverage(archiveRound, '轮次 ' + run.roundKey.slice(0, 8));
+    }
+    const roundB = state.archive.rounds.find((item) => item.roundKey === runB.roundKey);
+    assert.ok(roundB, '目标 B 轮次缺少真实归档');
+    assert.equal(report.synthetic, false, '跨提交报告不得为合成');
+    assert.equal(report.day, runB.day, '跨提交报告日期必须为目标轮次日期');
+    assert.equal(report.historyRestorable, true, '跨提交报告历史必须可完整还原');
+    assert.equal(report.unrestorableAlertCount, 0, '跨提交报告不得含不可还原告警');
+    assert.equal(Array.isArray(report.historyRestoreIssues) && report.historyRestoreIssues.length === 0, true, '跨提交报告历史还原问题必须为空');
+    assert.equal(report.baseline.status, 'fixed', '报告基线必须固定');
+    assert.equal(report.baseline.version.source, 'git-worktree', '报告固定基线版本来源必须为 git-worktree');
+    assert.equal(report.baseline.version.gitAvailable, true, '报告固定基线版本必须可用');
+    assert.equal(report.baseline.version.gitCommit, expected.A, '报告固定基线提交必须为 A');
+    assert.equal(report.baseline.version.gitDirty, false, '报告固定基线版本必须干净');
+    assert.equal(JSON.stringify(report.baseline.runKeys), JSON.stringify(state.baseline.runKeys), '报告与状态固定基线轮次不一致');
+    assert.equal(report.comparisonCommits.crossCommit, true, '报告必须标明已授权跨干净提交');
+    assert.equal(report.comparisonCommits.baseline.source, 'git-worktree', '报告比较基线来源必须为 git-worktree');
+    assert.equal(report.comparisonCommits.baseline.gitAvailable, true, '报告比较基线版本必须可用');
+    assert.equal(report.comparisonCommits.baseline.gitCommit, expected.A, '报告比较基线提交必须为 A');
+    assert.equal(report.comparisonCommits.baseline.gitDirty, false, '报告比较基线版本必须干净');
+    assert.equal(Array.isArray(report.comparisonCommits.runs), true, '报告比较提交轮次列表缺失');
+    assert.equal(report.comparisonCommits.runs.every((item) => item.source === 'git-worktree' && item.gitAvailable === true && item.gitDirty === false), true, '报告比较提交轮次必须全部版本可用且干净');
+    assert.equal(report.comparisonCommits.runs.some((item) => item.gitCommit === expected.A), true, '报告比较提交缺少固定基线 A');
+    assert.equal(report.comparisonCommits.runs.some((item) => item.gitCommit === expected.B && item.crossCommitAuthorized === true), true, '报告比较提交缺少当前 B 跨提交授权');
+    assert.equal(report.rules.rulesVersion, 'w09-rules/1', 'W09 规则版本异常');
+    assert.equal(report.rules.slowdownPct, 30, 'W09 相对变慢阈值被改变');
+    assert.equal(report.rules.slowdownAbsMs, 0.5, 'W09 绝对变慢阈值被改变');
+    assert.equal(report.rules.confirmSamples, 2, 'W09 确认样本数被改变');
+    assert.equal(report.rules.minBaselineSamples, 3, 'W09 最小基线样本数被改变');
+    assert.equal(Array.isArray(report.runs), true, '报告缺少所选日轮次');
+    assert.equal(report.runs.some((item) => item.roundKey === runB.roundKey), true, '报告缺少当前目标轮次');
+    for (const reportRun of report.runs) {
+      assert.equal(reportRun.executed, true, '报告轮次必须真实执行');
+      assert.equal(reportRun.synthetic, false, '报告轮次不得为合成');
+      assert.equal(reportRun.collectionQuality.passed, true, '报告轮次采集质量必须通过');
+      assert.equal(reportRun.version.source, 'git-worktree', '报告轮次版本来源必须为 git-worktree');
+      assert.equal(reportRun.version.gitAvailable, true, '报告轮次版本必须可用');
+      assert.equal(reportRun.version.gitDirty, false, '报告轮次版本必须干净');
+      if (reportRun.isBaselineRun === true) {
+        assert.equal(reportRun.version.gitCommit, expected.A, '报告基线轮次提交必须为 A');
+        assert.equal(reportRun.gaps.every((gap) => gap === 'baseline-collecting'), true, '报告基线轮次只允许基线收集提示缺口');
+      } else {
+        assert.equal(reportRun.version.gitCommit, expected.B, '报告目标轮次提交必须为 B');
+        assert.equal(JSON.stringify(reportRun.gaps), JSON.stringify(['cross-commit-baseline']), '报告目标轮次只允许显式跨提交比较缺口');
+      }
+    }
+    const reportRunB = report.runs.find((item) => item.roundKey === runB.roundKey);
+    assert.ok(reportRunB, '报告目标轮次缺失');
+    assert.equal(reportRunB.isBaselineRun, false, '报告目标轮次不得被标为基线参考');
+    assert.equal(reportRunB.collectionQuality.passed, true, '报告目标轮次采集质量必须通过');
+    assert.equal(JSON.stringify(reportRunB.gaps), JSON.stringify(['cross-commit-baseline']), '报告目标轮次只允许显式跨提交比较缺口');
+    assert.equal(Array.isArray(report.gapCodes), true, '报告缺口列表缺失');
+    assert.equal(report.gapCodes.every((code) => allowedReportGapCodes.includes(code)), true, '报告存在阻断/不相容/覆盖缺口: ' + report.gapCodes.join(','));
+    assert.equal(report.gapCodes.includes('cross-commit-baseline'), true, '报告缺少显式授权跨提交比较标记');
+    assert.equal(JSON.stringify(report.gaps.map((gap) => gap.code)), JSON.stringify(report.gapCodes), '报告缺口明细与缺口代码不一致');
+    assert.equal(JSON.stringify(report.knownGaps.map((gap) => gap.line).sort()), JSON.stringify(['D', 'T', 'V', 'W']), '报告已知缺口仅允许既有 V/T/D/W');
+    assert.equal(report.executionSummary.anyRealExecuted, true, '报告必须包含真实执行轮次');
+    assert.equal(report.executionSummary.anySynthetic, false, '报告不得包含合成轮次');
+    assert.equal(report.executionSummary.anyReplay, false, '报告不得包含离线回放轮次');
+    assert.equal(report.executionSummary.simulatedRuns, 0, '报告不得包含模拟轮次');
+    assert.equal(report.executionSummary.replayRuns, 0, '报告不得包含回放轮次');
+    assert.equal(report.patrolHealth.collectionFailedRuns, 0, '报告采集失败轮次必须为 0');
+    assert.equal(report.patrolHealth.replayRuns, 0, '报告回放轮次必须为 0');
+    assert.equal(report.patrolHealth.simulatedRuns, 0, '报告模拟轮次必须为 0');
+    assert.equal(report.patrolHealth.retestRuns, 0, '报告复验轮次必须为 0');
+    assert.equal(report.patrolHealth.runsTotal >= 1, true, '报告所选日必须至少含当前目标轮次');
+    assert.equal(report.patrolHealth.executedPrimaryRuns, report.patrolHealth.primaryRuns, '报告主轮次必须全部真实执行');
+    assert.equal(report.patrolHealth.executedRuns, report.patrolHealth.runsTotal, '报告所选日轮次必须全部真实执行');
+    const alerts = report.alerts;
+    const followUpAlerts = report.followUpAlerts;
+    assert.equal(Array.isArray(alerts), true, '报告告警列表缺失');
+    assert.equal(Array.isArray(followUpAlerts), true, '报告待跟进告警列表缺失');
+    assert.equal(Array.isArray(report.retestsOnDay) && report.retestsOnDay.length === 0, true, '报告不得包含复验记录');
+    assert.equal(Array.isArray(report.recoveredOnDay) && report.recoveredOnDay.length === 0, true, '非零退出不得来自恢复告警');
+    assert.equal(Array.isArray(report.recurrenceOnDay) && report.recurrenceOnDay.length === 0, true, '非零退出不得来自复告警');
+    assert.equal(JSON.stringify(report.state && report.state.alerts ? report.state.alerts.map((a) => a.alertId).sort() : null), JSON.stringify(alerts.map((a) => a.alertId).sort()), '报告内嵌状态告警与报告告警不一致');
+    assert.equal(alerts.length, state.alerts.length, '报告告警数量与状态告警不一致');
+    assert.equal(JSON.stringify(state.alerts.map((a) => a.alertId).sort()), JSON.stringify(alerts.map((a) => a.alertId).sort()), '报告告警与状态告警不一致');
+    const followUpIds = followUpAlerts.map((a) => a.alertId).sort();
+    const requiredFollowIds = alerts.filter((a) => a.requiresFollowUp === true).map((a) => a.alertId).sort();
+    assert.equal(JSON.stringify(followUpIds), JSON.stringify(requiredFollowIds), '待跟进告警明细与 requiresFollowUp 不一致');
+    assert.equal(JSON.stringify(alerts.map((a) => a.alertId).sort()), JSON.stringify(requiredFollowIds), '仅全部为待跟进性能抖动告警时才可接受跨提交轮次');
+    for (const alert of alerts) assertLegalPendingSlowdownAlert(alert, { state, report, runB, roundB }, '报告告警 ' + alert.alertId);
+    for (const alert of followUpAlerts) assertLegalPendingSlowdownAlert(alert, { state, report, runB, roundB }, '待跟进告警 ' + alert.alertId);
+    for (const alert of state.alerts) assertLegalPendingSlowdownAlert(alert, { state, report, runB, roundB }, '状态告警 ' + alert.alertId);
+    for (const alert of (report.state ? report.state.alerts : [])) assertLegalPendingSlowdownAlert(alert, { state, report, runB, roundB }, '内嵌状态告警 ' + alert.alertId);
+    const expectedAttention = followUpAlerts.length > 0;
+    assert.equal(result.attention, expectedAttention, 'attention 与待跟进告警明细不一致');
+    assert.equal(result.exitCode, expectedAttention ? 2 : 0, 'exitCode 与 attention/待跟进告警不一致');
+    assert.equal(result.exitCode, run.status, 'CLI 退出码与结果 exitCode 不一致');
+    assert.equal(run.status, expectedAttention ? 2 : 0, '仅合法待跟进性能抖动才允许退出码 2，其余必须为 0');
+    assert.equal(report.summary.followUpCount, followUpAlerts.length, '摘要待跟进计数与明细不一致');
+    assert.equal(result.currentFollowUpAlerts, followUpAlerts.length, 'CLI 当前待跟进计数与明细不一致');
+    assert.equal(result.attention, report.summary.followUpCount > 0, 'attention 与摘要待跟进计数不一致');
+    assert.equal(report.patrolHealth.status, expectedAttention ? 'attention' : 'ok', 'patrolHealth 状态与待跟进计数不一致');
+    assert.equal(report.patrolHealth.statusLabel, expectedAttention ? '需关注（存在待跟进告警或采集缺口）' : '正常（无待跟进告警）', 'patrolHealth 标签与状态不一致');
+    const expectedSummary = computeExpectedSummary(alerts, report, runB);
+    assert.equal(JSON.stringify(Object.keys(report.summary).sort()), JSON.stringify(Object.keys(expectedSummary).sort()), '报告摘要字段集合异常');
+    assert.equal(JSON.stringify(Object.keys(result.summary).sort()), JSON.stringify(Object.keys(expectedSummary).sort()), 'CLI 摘要字段集合异常');
+    for (const key of Object.keys(expectedSummary)) {
+      assert.equal(report.summary[key], expectedSummary[key], '报告摘要与告警/轮次明细不一致: ' + key);
+      assert.equal(result.summary[key], expectedSummary[key], 'CLI 摘要与告警/轮次明细不一致: ' + key);
+    }
+    assert.equal(JSON.stringify(result.gaps), JSON.stringify(report.gapCodes), 'CLI 缺口与报告缺口不一致');
+  }
+
+  function makeControlledJitterOutcome(base) {
+    const outcome = jsonClone(base);
+    outcome.checkFiles = false;
+    outcome.run = { status: 2, signal: null, stderr: '' };
+    const state = outcome.state;
+    const report = outcome.report;
+    const result = outcome.result;
+    state.alerts = [];
+    state.events = [];
+    if (report.state) { report.state.alerts = []; report.state.events = []; }
+    report.alerts = [];
+    report.followUpAlerts = [];
+    report.recoveredOnDay = [];
+    report.recurrenceOnDay = [];
+    report.retestsOnDay = [];
+    const runB = state.runs[state.runs.length - 1];
+    report.day = runB.day;
+    const round = state.archive.rounds.find((item) => item.roundKey === runB.roundKey);
+    let target = null;
+    for (const lineCode of primaryLines) {
+      const line = round.lines.find((item) => item.line === lineCode);
+      for (const test of line.tests) {
+        const samples = [];
+        for (const key of state.baseline.runKeys) {
+          const baselineRound = state.archive.rounds.find((item) => item.roundKey === key);
+          const baselineLine = baselineRound.lines.find((item) => item.line === lineCode);
+          const baselineTest = baselineLine.tests.find((item) => item.testKey === test.testKey);
+          if (baselineTest && baselineTest.status === 'passed' && Number.isFinite(baselineTest.durationMs) && baselineTest.durationMs > 0) samples.push(baselineTest.durationMs);
+        }
+        if (samples.length >= report.rules.minBaselineSamples) {
+          samples.sort((a, b) => a - b);
+          const mid = Math.floor(samples.length / 2);
+          const median = samples.length % 2 === 1 ? samples[mid] : (samples[mid - 1] + samples[mid]) / 2;
+          target = { lineCode, line, test, samples, median };
+          break;
+        }
+      }
+      if (target) break;
+    }
+    assert.ok(target, '受控性能抖动负例需要可比较基线测试');
+    const jitterDuration = Number(Math.max(target.median * 1.5, target.median + 1).toFixed(3));
+    target.test.durationMs = jitterDuration;
+    if (report.state && report.state.archive && Array.isArray(report.state.archive.rounds)) {
+      const stateRound = report.state.archive.rounds.find((item) => item.roundKey === runB.roundKey);
+      if (stateRound) {
+        const stateLine = stateRound.lines.find((item) => item.line === target.lineCode);
+        const stateTest = stateLine ? stateLine.tests.find((item) => item.testKey === target.test.testKey) : null;
+        if (stateTest) stateTest.durationMs = jitterDuration;
+      }
+    }
+    const suffix = core.w08Sha256('w09-controlled-jitter-' + target.lineCode).slice(0, 8).toUpperCase();
+    const rawAlert = {
+      alertId: '告警-' + target.lineCode + '-' + suffix,
+      identityKey: core.w08Sha256('w09-controlled-jitter-identity-' + target.lineCode),
+      type: 'slowdown',
+      line: target.lineCode,
+      targetKey: target.line.targetKey,
+      targetAlias: target.line.targetAlias,
+      testKey: target.test.testKey,
+      testAlias: target.test.testAlias,
+      status: 'pending',
+      firstSeenAt: runB.generatedAt,
+      lastSeenAt: runB.generatedAt,
+      firstSeenDay: runB.day,
+      lastSeenDay: runB.day,
+      occurrences: 1,
+      confirmationCount: 1,
+      confirmed: false,
+      transientNoise: false,
+      requiresFollowUp: true,
+      recoveredAt: null,
+      recoveredDay: null,
+      recoveredRunKey: null,
+      recurrenceCount: 0,
+      classification: 'slowdown',
+      currentState: 'passed',
+      blockedByGap: false,
+      lastGapReason: null,
+      initialJudgement: {
+        roundKey: runB.roundKey,
+        day: runB.day,
+        at: runB.generatedAt,
+        execution: 'actual-w07',
+        executed: true,
+        synthetic: false,
+        category: 'slowdown',
+        state: 'passed',
+        reasonCodes: ['slowdown-threshold', 'relative-absolute'],
+        durationMs: jitterDuration,
+        baselineMedianMs: target.median,
+        baselineSamples: target.samples.length,
+        thresholdPct: report.rules.slowdownPct,
+        thresholdAbsMs: report.rules.slowdownAbsMs
+      },
+      retests: [],
+      retestSummary: { total: 0, stillAnomalous: 0, notReproduced: 0, inconclusive: 0, incompatible: 0 },
+      evidenceRefs: [{
+        roundKey: runB.roundKey,
+        day: runB.day,
+        role: 'initial',
+        line: target.lineCode,
+        targetAlias: target.line.targetAlias,
+        testAlias: target.test.testAlias,
+        sourceHash: runB.sourceHash,
+        state: 'passed',
+        failureRef: null,
+        logRef: null
+      }],
+      updatedAt: runB.generatedAt,
+      updatedDay: runB.day,
+      demo: false,
+      excludedFromReal: false
+    };
+    state.alerts = [rawAlert];
+    if (report.state) report.state.alerts = [jsonClone(rawAlert)];
+    const enriched = jsonClone(rawAlert);
+    enriched.confirmedRegression = false;
+    enriched.isFollowUp = true;
+    enriched.requiresFollowUp = true;
+    enriched.blockedByGapLabel = null;
+    report.alerts = [enriched];
+    report.followUpAlerts = [jsonClone(enriched)];
+    report.patrolHealth.status = 'attention';
+    report.patrolHealth.statusLabel = '需关注（存在待跟进告警或采集缺口）';
+    report.patrolHealth.collectionFailedRuns = 0;
+    report.patrolHealth.replayRuns = 0;
+    report.patrolHealth.simulatedRuns = 0;
+    const summary = computeExpectedSummary(report.alerts, report, runB);
+    report.summary = Object.assign({}, report.summary, summary);
+    result.summary = jsonClone(report.summary);
+    result.attention = true;
+    result.exitCode = 2;
+    result.currentFollowUpAlerts = summary.followUpCount;
+    return {
+      outcome,
+      meta: { lineCode: target.lineCode, testKey: target.test.testKey, median: target.median, jitterDuration }
+    };
+  }
+
   try {
     // 1) 采集前后 Git 提交变化：本轮不可靠，安全停止且不写出。
     fs.writeFileSync(counter, '0');
@@ -361,7 +853,9 @@ test('W09 CLI：--baseline-sha 跨干净提交授权、脏树/未知/不匹配�
     const rB = runCli(['--runs', '1', '--retests', '0', '--from', stateAPath, '--baseline-sha', FAKE_A, '--out-dir', outB, '--task-id', 'w09fgcross-' + stamp], 45000, Object.assign({}, baseEnv, {
       W09_FAKE_GIT_COMMIT: FAKE_B, W09_FAKE_GIT_STATUS: ''
     }));
-    assert.equal(rB.status, 0, rB.stderr);
+    assert.equal(rB.signal, null);
+    assert.equal(rB.stderr, '');
+    assert.equal(rB.status === 0 || rB.status === 2, true, rB.stderr);
     const resB = parseOut(rB);
     assert.equal(resB.baseline.gitCommit, FAKE_A);
     assert.equal(resB.version.gitCommit, FAKE_B);
@@ -389,6 +883,74 @@ test('W09 CLI：--baseline-sha 跨干净提交授权、脏树/未知/不匹配�
     assert.equal(mdB.includes(FAKE_A) && mdB.includes(FAKE_B), true);
     assert.equal(fs.statSync(path.join(dirB, resB.files.state)).size <= core.W09_MAX_STATE_BYTES, true);
     assert.equal(fs.statSync(path.join(dirB, resB.files.json)).size <= core.W09_MAX_REPORT_BYTES, true);
+    // 严格校验 rB 状态/产物/完整比较/覆盖/版本/真实测试：仅合法待确认性能抖动可导致退出码 2
+    const crossOutcome = {
+      run: { status: rB.status, signal: rB.signal, stderr: rB.stderr },
+      result: resB,
+      state: stateB,
+      report: parsedB.report,
+      dirPath: dirB,
+      expected: { A: FAKE_A, B: FAKE_B },
+      checkFiles: true
+    };
+    assertCrossBaselineOutcome(crossOutcome);
+    // 受控负例：证明校验器不会吞失败、缺测、版本/缺口/计数异常或把确认回归当抖动
+    const controlled = makeControlledJitterOutcome(crossOutcome);
+    assertCrossBaselineOutcome(controlled.outcome);
+    const mutateControlled = (fn) => {
+      const copy = jsonClone(controlled.outcome);
+      fn(copy);
+      return copy;
+    };
+    const mutateAllAlerts = (outcome, fn) => {
+      outcome.report.alerts.forEach(fn);
+      outcome.report.followUpAlerts.forEach(fn);
+      if (outcome.report.state && Array.isArray(outcome.report.state.alerts)) outcome.report.state.alerts.forEach(fn);
+      outcome.state.alerts.forEach(fn);
+    };
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      mutateAllAlerts(outcome, (alert) => { alert.type = 'failure'; alert.classification = 'new_failure'; });
+    })), /仅允许未确认性能抖动/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      mutateAllAlerts(outcome, (alert) => { alert.status = 'persistent'; alert.confirmationCount = 2; alert.confirmed = true; alert.occurrences = 2; });
+    })), /待确认|抖动/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      mutateAllAlerts(outcome, (alert) => {
+        const runB = outcome.state.runs[outcome.state.runs.length - 1];
+        const round = outcome.state.archive.rounds.find((item) => item.roundKey === runB.roundKey);
+        const line = round.lines.find((item) => item.line === controlled.meta.lineCode);
+        const test = line.tests.find((item) => item.testKey === controlled.meta.testKey);
+        test.durationMs = controlled.meta.median;
+        alert.initialJudgement.durationMs = controlled.meta.median;
+      });
+    })), /性能抖动|阈值/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      outcome.result.attention = false;
+    })), /attention|待跟进|退出码/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      outcome.result.exitCode = 0;
+    })), /exitCode|退出码|待跟进/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      outcome.report.summary.followUpCount += 1;
+      outcome.result.summary.followUpCount += 1;
+    })), /待跟进|摘要/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      outcome.report.gapCodes.push('line-incompatible');
+      outcome.report.gaps.push({ code: 'line-incompatible', label: '不兼容' });
+    })), /缺口|不相容/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      const runB = outcome.state.runs[outcome.state.runs.length - 1];
+      const round = outcome.state.archive.rounds.find((item) => item.roundKey === runB.roundKey);
+      const line = round.lines.find((item) => item.line === controlled.meta.lineCode);
+      const test = line.tests.find((item) => item.testKey === controlled.meta.testKey);
+      test.status = 'failed';
+    })), /真实通过测试|覆盖/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      outcome.state.runs[outcome.state.runs.length - 1].version.gitDirty = true;
+    })), /版本|干净/);
+    assert.throws(() => assertCrossBaselineOutcome(mutateControlled((outcome) => {
+      outcome.run.status = 1;
+    })), /退出码/);
     // 4) 指定基线提交与状态固定基线不一致：拒绝且不创建输出。
     const rMismatch = runCli(['--runs', '1', '--retests', '0', '--from', stateAPath, '--baseline-sha', FAKE_B, '--out-dir', 'evidence/w09-cli-fakemismatch-' + stamp, '--task-id', 'w09fgmis-' + stamp], 45000, Object.assign({}, baseEnv, {
       W09_FAKE_GIT_COMMIT: FAKE_B, W09_FAKE_GIT_STATUS: ''
