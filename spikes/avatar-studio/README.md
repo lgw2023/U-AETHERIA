@@ -186,3 +186,17 @@ node adapters/preview/bench_live.cjs "$OUT/clock" window 10 "$OLD/live.html" "$O
 ```
 
 在空的新目录保存每次运行的页面记录与浏览器时钟。window 使用受控 Chromium 窗口，metal 和 software 用无头模式。以实际 GPU 标识确认后端。每轮 4 秒，包含连续跟随、反向、重复轻触和取消。仅向页面分发合成事件，两版接收相同的事件计划。记录计划时间、实际分发和每个刷新回调，核对各自的逐帧检查与写入时间。页面状态每秒统计真实回调，离散输入的即时检查不计入刷新。画布写入时间不包含外设或显示扫描。
+
+## Lab39 跨后端校准
+
+用同一份安全检查页分别采样。保留每份报告和 gpu.txt。实时页构建时可重复传入校准目录。
+
+```sh
+node adapters/preview/check_calibration.cjs "$OUT/safety.html" "$OUT/metal-fit" metal
+python3 adapters/preview/live_review.py shared.html fixtures.html \
+  --profiles profiles.json --eyes eyes.json --calibration "$OUT/calibration" \
+  --calibration "$OUT/metal-fit" --out "$OUT/live.html"
+python3 -m unittest discover -s adapters/preview -p test_live_review.py
+```
+
+对输入摘要、模式、方向和网格方案相符的报告，逐方向使用较小的上限。恢复歪头时同步更新保护区内侧的斜率，外侧保留完整请求。采样交集仍需逐帧检查。回归时用单后端报告重放旧失败，再在两个后端分别验证合并参数和故障停止。

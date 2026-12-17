@@ -82,9 +82,21 @@ async function check(page,file,out){
  fs.writeFileSync(path.join(out,'summary.json'),JSON.stringify(results,null,2));
 }
 (async()=>{
- const [file,out]=process.argv.slice(2);
+ const [file,out,backend]=process.argv.slice(2);
+ assert(!backend||backend==="metal");
  fs.mkdirSync(out);
- const browser=await chromium.launch({args:['--disable-background-networking']});
- try{await check(await browser.newPage({viewport:{width:1280,height:960}}),file,out)}
+ const args=['--disable-background-networking'];
+ if(backend)args.push('--enable-gpu','--use-angle=metal');
+ const browser=await chromium.launch({args});
+ try{
+   const page=await browser.newPage({viewport:{width:1280,height:960}});
+   const gpu=await page.evaluate(()=>{
+     const g=document.createElement('canvas').getContext('webgl2');
+     return g.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+   });
+   fs.writeFileSync(path.join(out,'gpu.txt'),gpu);
+   if(backend)assert.match(gpu,/Metal/);
+   await check(page,file,out);
+ }
  finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
