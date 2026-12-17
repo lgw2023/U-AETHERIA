@@ -711,9 +711,16 @@ async function main() {
         assert.match(await textOf(workbench, '[data-testid="compare-memory-before"]'), /^[\d,]+(\.\d+)? MB$/);
         assert.match(await textOf(workbench, '[data-testid="compare-memory-after"]'), /^[\d,]+(\.\d+)? MB$/);
         const samplingNote = await textOf(workbench, '[data-testid="compare-sampling-note"]');
+        const realBaselineStats = { snapshotPoints: snapshotA.resources.samples.length, rawSampleCount: snapshotA.meta.monitor.sampleCount };
+        const realCandidateStats = { snapshotPoints: snapB.resources.samples.length, rawSampleCount: snapB.meta.monitor.sampleCount };
+        const expectedRealRawMismatch = '监控原始样本数不同（' + realBaselineStats.rawSampleCount + ' vs ' + realCandidateStats.rawSampleCount + '）';
+        const expectedRealScope = '快照统计范围：基线 ' + realBaselineStats.snapshotPoints + '/' + realBaselineStats.rawSampleCount +
+          ' 点，全量快照（均值覆盖全部原始样本）；候选 ' + realCandidateStats.snapshotPoints + '/' + realCandidateStats.rawSampleCount +
+          ' 点，全量快照（均值覆盖全部原始样本）';
         assert.match(samplingNote, /采样条件：/);
         assert.match(samplingNote, /快照统计范围：/);
-        assert.match(samplingNote, /监控原始样本数不同（\d+ vs \d+）/);
+        assert.equal(samplingNote.includes(expectedRealRawMismatch), true, samplingNote);
+        assert.equal(samplingNote.endsWith('；' + expectedRealScope), true, samplingNote);
         assert.match(samplingNote, /全量快照/);
         assert.equal(/监控阈值不同|采样间隔不同|逻辑核数不同|采集口径不一致|下采样策略不同/.test(samplingNote), false, samplingNote);
         assert.equal(/超阈值/.test(cards), false);
@@ -736,20 +743,23 @@ async function main() {
         await workbench.locator('#compareLine').selectOption('W');
         assert.equal(await workbench.locator('.compare-result-item').count(), 1);
 
-        // 合成构造的保峰下采样候选快照（9/1800 点）：验证 UI 明确标记快照统计范围并降级复核、不把快照均值当全程真均值判异常。
+        // 合成构造的保峰下采样候选快照：快照统计点数直接取自真实导入快照样本，保留原始样本数 1800，
+        // 验证 UI 明确标记快照统计范围并降级复核、不把快照均值当全程真均值判异常。
         const downsampled = JSON.parse(fs.readFileSync(SNAPSHOT_A, 'utf8'));
+        const downsampledSnapshotPoints = downsampled.resources.samples.length;
+        const downsampledRawSampleCount = 1800;
         downsampled.meta.title = 'W05 保峰下采样对照快照';
-        downsampled.meta.note = 'W05 保峰下采样对照（9/1800 点），用于验证 W03 快照统计范围与降级复核，不代表全程真均值。';
+        downsampled.meta.note = 'W05 保峰下采样对照（' + downsampledSnapshotPoints + '/' + downsampledRawSampleCount + ' 点），用于验证 W03 快照统计范围与降级复核，不代表全程真均值。';
         downsampled.meta.generatedAt = new Date(Date.parse(downsampled.meta.generatedAt) + 60000).toISOString();
-        downsampled.meta.monitor.sampleCount = 1800;
-        downsampled.meta.monitor.snapshotSampleCount = downsampled.resources.samples.length;
+        downsampled.meta.monitor.sampleCount = downsampledRawSampleCount;
+        downsampled.meta.monitor.snapshotSampleCount = downsampledSnapshotPoints;
         downsampled.meta.monitor.downsampled = true;
         downsampled.meta.monitor.downsamplePolicy = 'preserve-first-last-peaks-gap-fill';
         downsampled.meta.monitor.rawSamplesSha256 = '9'.repeat(64);
         downsampled.meta.monitor.durationMs = 30000;
         downsampled.tasks[0].updatedAt = downsampled.meta.generatedAt;
         downsampled.tasks[0].tests[0].durationMs = 30000;
-        downsampled.tasks[0].summary = 'W05 受控负载会话（limit-reached）：原始样本 1800 点 → 快照 9 点，异常 1 段，暂停 0 次。';
+        downsampled.tasks[0].summary = 'W05 受控负载会话（limit-reached）：原始样本 ' + downsampledRawSampleCount + ' 点 → 快照 ' + downsampledSnapshotPoints + ' 点，异常 1 段，暂停 0 次。';
         await workbench.locator('#compareFileInput').setInputFiles([
           { name: 'w05-run-a-snapshot.json', mimeType: 'application/json', buffer: fs.readFileSync(SNAPSHOT_A) },
           { name: 'w05-downsample-snapshot.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(downsampled), 'utf8') }
@@ -759,10 +769,16 @@ async function main() {
         assert.equal(await workbench.locator('.compare-result-item').first().getAttribute('data-category'), 'unchanged');
         assert.match(await innerTextOf(workbench, '.compare-result-item'), /监控会话时长（仅展示）/);
         const downSamplingNote = await textOf(workbench, '[data-testid="compare-sampling-note"]');
+        const downBaselineStats = { snapshotPoints: snapshotA.resources.samples.length, rawSampleCount: snapshotA.meta.monitor.sampleCount };
+        const downCandidateStats = { snapshotPoints: downsampled.resources.samples.length, rawSampleCount: downsampled.meta.monitor.sampleCount };
+        const expectedDownRawMismatch = '监控原始样本数不同（' + downBaselineStats.rawSampleCount + ' vs ' + downCandidateStats.rawSampleCount + '）';
+        const expectedDownScope = '快照统计范围：基线 ' + downBaselineStats.snapshotPoints + '/' + downBaselineStats.rawSampleCount +
+          ' 点，全量快照（均值覆盖全部原始样本）；候选 ' + downCandidateStats.snapshotPoints + '/' + downCandidateStats.rawSampleCount +
+          ' 点，保峰下采样，均值仅快照点、非全程真均值，status=' + downsampled.meta.monitor.status + '/complete=' + String(downsampled.meta.monitor.complete);
         assert.match(downSamplingNote, /保峰下采样快照均值仅代表快照统计范围/);
         assert.match(downSamplingNote, /不代表全程真均值，不作异常判定/);
-        assert.match(downSamplingNote, /监控原始样本数不同（\d+ vs 1800）/);
-        assert.match(downSamplingNote, /快照统计范围：基线 \d+\/\d+ 点，全量快照（均值覆盖全部原始样本）；候选 9\/1800 点，保峰下采样，均值仅快照点、非全程真均值/);
+        assert.equal(downSamplingNote.includes(expectedDownRawMismatch), true, downSamplingNote);
+        assert.equal(downSamplingNote.endsWith('；' + expectedDownScope), true, downSamplingNote);
         assert.equal(await workbench.locator('[data-testid="compare-cpu-card"]').getAttribute('data-flag'), 'review');
         assert.equal(await workbench.locator('[data-testid="compare-memory-card"]').getAttribute('data-flag'), 'review');
         const downCards = await innerTextOf(workbench, '#compareResourceCards');
