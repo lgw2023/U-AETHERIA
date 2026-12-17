@@ -73,3 +73,45 @@ class NamedReplies(unittest.TestCase):
             plan_review(self.current, self.archive)
         with self.assertRaises(ValueError):
             freeze({}, None, reply_schema=NAMED_REPLY)
+
+    def test_role_version_changes_only_semantic_fields(self):
+        from aetheria_m0.evidence_verifier import ROLE_SCHEMA
+        person = dict(external_id="p1", mention="弟弟")
+        rel = dict(mode="reported", actor=person, recipient="owner", action="请求你不要领头")
+        premise = dict(self.source, relation=rel)
+        part = dict(kind="fact", text="弟弟希望你别带头。", basis=[premise])
+        self.assertFalse(self.render(part))
+        self.marker["role_schema"] = ROLE_SCHEMA
+        self.assertEqual(self.render(part), part["text"])
+        self.assertTrue(self.render(part, part))
+        for invalid in [dict(premise, quote="他叫我"), dict(premise, evidence_id="old.0"),
+                        dict(premise, evidence_id=self.ids[2], quote="我想去。"),
+                        *(dict(premise, relation=dict(rel, actor=v)) for v in (
+                            "你", "p1", None, dict(person, external_id="p99"), dict(person, mention="哥哥"),
+                            dict(person, mention="我"), dict(person, external_id="p2"))),
+                        dict(premise, relation=dict(rel, time=None)),
+                        dict(premise, relation=dict(rel, action="x"*513))]:
+            self.assertFalse(self.render(part, dict(part, basis=[invalid])))
+        self.assertFalse(self.render(dict(part, role_schema=ROLE_SCHEMA)))
+        self.marker["role_schema"] = "unknown"
+        with self.assertRaises(ValueError):
+            self.render(part)
+        del self.marker["role_schema"]
+        self.assertFalse(self.render(part))
+
+    def test_role_marker_is_bound_to_grant(self):
+        from aetheria_m0.live import BASE_CATEGORIES, parse_route
+        from aetheria_m0.evidence_verifier import ROLE_SCHEMA
+        cfg = dict(version=2, service="test", endpoint="http://127.0.0.1:9876", model="deepseek-flash",
+                   provider="deepseek-official", credential_ref="AETHERIA_TRIAL_KEY", reply_schema=NAMED_REPLY,
+                   data_categories=BASE_CATEGORIES, max_calls=2, enabled=True, approved_scope="")
+        cfg["approved_scope"] = parse_route(json.dumps(cfg).encode()).grant
+        self.assertTrue(cfg["approved_scope"])
+        cfg["role_schema"] = ROLE_SCHEMA
+        route = parse_route(json.dumps(cfg).encode())
+        self.assertEqual(route.state, "approval_required")
+        self.assertNotEqual(route.grant, cfg["approved_scope"])
+        del cfg["reply_schema"]
+        self.assertFalse(parse_route(json.dumps(cfg).encode()).grant)
+        with self.assertRaises(ValueError):
+            freeze({}, None, v2=True, role_schema=ROLE_SCHEMA)

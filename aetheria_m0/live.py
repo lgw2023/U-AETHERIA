@@ -118,6 +118,10 @@ def parse_route(raw, scope=None):
                 if data["reply_schema"] != "grounded_reply_v3":
                     raise ValueError
                 fields |= {"reply_schema"}
+                if "role_schema" in data:
+                    if data["role_schema"] != "semantic_roles_v1":
+                        raise ValueError
+                    fields |= {"role_schema"}
             ceiling = FLASH_MAX_OUTPUT
             data.setdefault("max_output_tokens", ceiling)
             data.setdefault("thinking", "enabled")

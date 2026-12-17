@@ -137,7 +137,7 @@ async def boot(root, key, mode, dsh):
             await asyncio.wait_for(proc.wait(), 15)
 
 
-async def cold(dsh, mode, expected):
+async def cold(dsh, mode, expected, *, roles=None):
     with tempfile.TemporaryDirectory() as tmp, provider() as endpoint:
         root = Path(tmp).resolve()
         route = configure(root, endpoint, calls=4)
@@ -146,6 +146,8 @@ async def cold(dsh, mode, expected):
             route.update(version=2, model="deepseek-flash")
             if reply_schema == schema_v2.NAMED_REPLY:
                 route.update(reply_schema=reply_schema, thinking_effort="low")
+            if roles:
+                route["role_schema"] = "semantic_roles_v1"
             del route["max_output_tokens"]
             path = root / "live-route.json"
             path.write_text(wire(route))
@@ -155,6 +157,12 @@ async def cold(dsh, mode, expected):
         witness = root / "live-runtime" / route["approved_scope"] / "witness"
         if mode:
             endpoint.responder = lambda *_: "invalid" if expected == "failed" else speech()
+        if roles is not None:
+            def respond(text, archive):
+                key = archive["grounding"]["nonce"] + ".0"
+                basis = dict(evidence_id=key, quote=text, relation=dict(mode="asserted", actor="owner", action="choose"))
+                return wire(dict(schema=reply_schema, parts=[dict(kind="fact", text=example()["reply"], basis=[basis])]))
+            endpoint.responder = respond
         async with boot(root, endpoint.key, mode, dsh) as proc:
             _, scope = await create(root, "fixture-role")
             hold = endpoint.hold("cold", before_text=True)
@@ -182,6 +190,8 @@ async def cold(dsh, mode, expected):
                     os.kill(core, signal.SIGCONT)
         if mode and schema_v2.ENABLED:
             payload, = endpoint.requests
+            if roles is not None:
+                assert ("semantic_roles_v1" in payload["system"]) == roles
             assert payload["max_tokens"] == 384 * 1024 and payload["thinking"] == {"type": "enabled"}
             assert payload["output_config"] == {"effort": route.get("thinking_effort", "max")}
         for part, desc in json.loads(proof.read_text())["files"].items():
@@ -198,7 +208,7 @@ async def cold(dsh, mode, expected):
                 if expected == "failed":
                     assert current["failure"] == "grounded_reply_rejected" and current["retryable"]
                 assert len(endpoint.requests) == 1 and not endpoint.discovery_requests
-        return dict(schema=mode, reboot=1-mode, cold=expected, posts=1, recovery_posts=0)
+        return dict(schema=mode, reboot=1-mode, cold=expected, roles=roles, posts=1, recovery_posts=0)
 
 
 async def memory(dsh):
@@ -568,6 +578,8 @@ async def main():
     with routing, patch.dict(os.environ, AETHERIA_SCHEMA_PIPELINE="1", AETHERIA_UNIFIED_GATEWAY="1"), (
             args.output / "results.jsonl").open("x") as out:
         if reply_schema == schema_v2.NAMED_REPLY:
+            for roles, expected in [(False, "failed"), (True, "completed")]:
+                print(wire(await cold(args.dsh, 1, expected, roles=roles)), file=out, flush=True)
             print(wire(await overflow(args.dsh)), file=out, flush=True)
             print(wire(await named_hot(args.dsh)), file=out, flush=True)
             print(wire(await named_quiet(args.dsh)), file=out, flush=True)

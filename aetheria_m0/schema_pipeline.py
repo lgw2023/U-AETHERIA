@@ -4,14 +4,17 @@ import secrets
 
 from . import schema_v2
 
-from .evidence_verifier import exact, record, require, string
+from .evidence_verifier import ROLE_SCHEMA, exact, record, require, string
 
 
-def freeze(archive, delivery, *, v2=False, public_chars=0, reply_schema=None):
+def freeze(archive, delivery, *, v2=False, public_chars=0, reply_schema=None, role_schema=None):
     marker = dict(schema="grounded_reply_v1", nonce=secrets.token_hex(8), delivery=delivery)
     require(reply_schema is None or (v2 and reply_schema == schema_v2.NAMED_REPLY))
     if v2:
         marker.update(schema=reply_schema or schema_v2.REPLY, public_chars=public_chars)
+    if role_schema is not None:
+        require(reply_schema == schema_v2.NAMED_REPLY and role_schema == ROLE_SCHEMA)
+        marker["role_schema"] = role_schema
     return {**archive, "grounding": marker}
 
 

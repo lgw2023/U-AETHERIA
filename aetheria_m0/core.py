@@ -511,6 +511,7 @@ class Core:
                 self.context_operation = pending[1]
                 delivery = text_authority.previous_delivery(self.store, scope, metadata, history)
                 history = freeze(history, delivery, v2=self.schema_v2,
+                                 role_schema=self.live.public.get("role_schema") if self.live else None,
                                  reply_schema=self.live.public.get("reply_schema") if self.live else None,
                                  public_chars=self.live.public.get("public_chars", 0) if self.live else 0)
                 metadata["reply_protocol"] = history["grounding"]["schema"]

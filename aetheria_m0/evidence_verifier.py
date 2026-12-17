@@ -42,12 +42,34 @@ class Evidence:
     text: str
 
 
+ROLE_SCHEMA = "semantic_roles_v1"
+EXTERNAL_IDS = frozenset(f"p{i}" for i in range(1, 17))
+
+
+def subject_reference(value, quote, bindings, source_id):
+    """Request-local aliases never establish persistent identity."""
+    if value in ("owner", "character"):
+        return value
+    exact(value, "external_id", "mention")
+    key, mention = string(value["external_id"]), string(value["mention"])
+    require(key in EXTERNAL_IDS and len(mention) <= 80)
+    require(quote.find(mention) >= 0 and quote.find(mention) == quote.rfind(mention))
+    binding = (source_id, mention)
+    require(bindings.setdefault(key, binding) == binding)
+    require(sum(known == binding for known in bindings.values()) == 1)
+    return key
+
+
 def evidence(current, archive):
     # Numbering is shared with the wire prompt. IDs have no meaning outside
     # this witness. Core separately checks every dependency at settlement.
     marker = archive["grounding"]
     if marker["schema"] in ("grounded_reply_v2", "grounded_reply_v3"):
-        exact(marker, "schema", "nonce", "delivery", "public_chars")
+        if "role_schema" in marker:
+            exact(marker, "schema", "nonce", "delivery", "public_chars", "role_schema")
+            require(marker["schema"] == "grounded_reply_v3" and marker["role_schema"] == ROLE_SCHEMA)
+        else:
+            exact(marker, "schema", "nonce", "delivery", "public_chars")
         require(type(marker["public_chars"]) is int and 0 <= marker["public_chars"] <= 8000)
     else:
         exact(marker, "schema", "nonce", "delivery")
@@ -193,7 +215,11 @@ class NamedReview(CompactReview):
     primary = {"actor", "action", "object", "recipient", "time"}
     anchors = primary | {"condition", "quantity", "negation"}
 
-    def premise(self, item):
+    def __init__(self, current, archive):
+        super().__init__(current, archive)
+        self.semantic_roles = archive["grounding"].get("role_schema") == ROLE_SCHEMA
+
+    def premise(self, item, bindings):
         exact(item, "evidence_id", "quote", "relation")
         source = self.sources[item["evidence_id"]]
         quote = string(item["quote"])
@@ -203,13 +229,21 @@ class NamedReview(CompactReview):
             "asserted", "denied", "planned", "reported", "conditional", "uncertain", "corrected", "asked"))
         keys = rel.keys() - {"mode"}
         require(keys <= self.anchors and keys & self.primary)
-        require(all(string(rel[k]) in quote for k in keys))
+        if not self.semantic_roles:
+            # Legacy witnesses must reproduce their original decision on recovery.
+            require(all(string(rel[k]) in quote for k in keys))
+            return
+        for key in keys:
+            if key in ("actor", "recipient"):
+                subject_reference(rel[key], quote, bindings, item["evidence_id"])
+            else:
+                require(len(string(rel[key])) <= 512)
 
     def verify(self, obj):
         exact(obj, "schema", "parts")
         parts = obj["parts"]
         require(type(parts) is list and 1 <= len(parts) <= 24)
-        spans, count = [], 0
+        spans, count, bindings = [], 0, {}
         for part in parts:
             kind, text = part["kind"], string(part["text"])
             spans.append(text)
@@ -231,7 +265,7 @@ class NamedReview(CompactReview):
                 count += len(basis)
                 require(count <= 24)
                 for item in basis:
-                    self.premise(item)
+                    self.premise(item, bindings)
             else:
                 exact(part, "kind", "text")
         reply = "".join(spans)

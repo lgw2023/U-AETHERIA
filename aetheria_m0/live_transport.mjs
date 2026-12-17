@@ -192,6 +192,11 @@ export function groundedInstructions(archive) {
   const compact = modernReplies.includes(meta?.schema)
   const keys = ['schema', 'nonce', 'delivery']
   if (compact) keys.push('public_chars')
+  const roles = meta && Object.hasOwn(meta, 'role_schema')
+  if (roles) {
+    if (meta.schema !== 'grounded_reply_v3' || meta.role_schema !== 'semantic_roles_v1') throw Error('invalid_grounding')
+    keys.push('role_schema')
+  }
   if (!exact(meta, keys) || (!compact && meta.schema !== 'grounded_reply_v1') ||
       (compact && (!Number.isSafeInteger(meta.public_chars) || meta.public_chars < 0 || meta.public_chars > 8000)) ||
       typeof meta.nonce !== 'string' || !/^[0-9a-f]{16}$/.test(meta.nonce) ||
@@ -212,7 +217,12 @@ export function groundedInstructions(archive) {
     '"relation":{"actor":"…","action":"…","mode":"reported"}}]. Cite current user, past user or memory only. ' +
     'Use 1..4 bases per supported part, 24 total. Give mode asserted|denied|planned|reported|conditional|' +
     'uncertain|corrected|asked and at least one of actor/action/object/recipient/time. Optional condition/quantity/' +
-    'negation. Copy each anchor literally from its quote. Omit absent fields. Preserve meaning and direction.',
+    (roles ? 'negation. semantic_roles_v1: keep quote literal. For actor and recipient use "owner" (user), ' +
+      '"character" (you), or {"external_id":"p1","mention":"…"} with a unique literal mention in that quote. ' +
+      'Use p1..p16 only within this answer, one alias per source and mention. Never guess ambiguous identities. ' +
+      'Other fields are short semantic descriptions (1..512 characters), not literal spans. Omit absent fields. ' +
+      'Preserve roles when shifting perspective. Treat quoted plans and questions as such.'
+      : 'negation. Copy each anchor literally from its quote. Omit absent fields. Preserve meaning and direction.'),
     'For profile (persona or identity) and said (delivered assistant), add evidence_id and quote directly to ' +
     'the part and include quote in text. For claims of completeness use complete_previous or shortened_previous ' +
     'matching original or shortened delivery respectively, quoting the entire last delivered assistant entry. ' +
@@ -877,7 +887,8 @@ if (env.AETHERIA_LIVE_CONFIG) {
     const structuredReply = textHandoff && ['grounded_reply_v1', ...modernReplies].includes(admission.guidance?.schema)
     if (structuredReply) {
       const { grounding, ...approved } = archive
-      if (!grounding || !exact(admission.guidance, ['schema']) || grounding.schema !== admission.guidance.schema ||
+      if (!grounding || config.role_schema !== grounding.role_schema ||
+          !exact(admission.guidance, ['schema']) || grounding.schema !== admission.guidance.schema ||
           (modernReplies.includes(grounding.schema) && grounding.public_chars !== (config.public_chars ?? 0)))
         throw Error('invalid_grounding')
       validateArchive(approved, memoryAllowed, personaAllowed)

@@ -1035,3 +1035,16 @@ test('non-handoff live fetch records the bytes it forwards and enforces 1 MiB', 
     assert.deepEqual(JSON.parse(readFileSync(prefix + '.response.json')), { status: 200, request_id: 'test-id' })
   }
 })
+
+test('role protocol requires an explicit V3 marker, preserving legacy prompts', async () => {
+  const { groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const grounding = { schema: 'grounded_reply_v3', public_chars: 0, nonce: '0123456789abcdef', delivery: null }
+  const prompt = update => groundedInstructions({ ...doc, grounding: { ...grounding, ...update } })
+  assert.match(prompt({}), /Copy each anchor literally/)
+  const modern = prompt({ role_schema: 'semantic_roles_v1' })
+  assert.match(modern, /semantic_roles_v1/)
+  assert.match(modern, /external_id/)
+  assert.doesNotMatch(modern, /Copy each anchor literally/)
+  for (const role_schema of [null, '', 'future']) assert.throws(() => prompt({ role_schema }))
+  assert.throws(() => prompt({ role_schema: 'semantic_roles_v1', schema: 'grounded_reply_v2' }))
+})
