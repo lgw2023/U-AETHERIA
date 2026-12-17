@@ -1,0 +1,34 @@
+{
+  "checkout": {
+    "head": "0123456789abcdef0123456789abcdef01234567",
+    "dirty": false
+  },
+  "platform": "macOS-15.6.1-arm64-arm-64bit",
+  "python": "3.15.0",
+  "started_at": "2026-12-16T10:00:00.123456+00:00",
+  "suites": [
+    "contracts",
+    "synthetic",
+    "art-preview",
+    "native-workshop"
+  ],
+  "results": {
+    "contracts": 0,
+    "synthetic": 0,
+    "art-preview": 0,
+    "native-workshop": 0
+  },
+  "script_sha256": {
+    "contracts": "2ffdfae01ea42165adb7d6dac1c906fe31ffa4744e8bbe694eddd59d65bb7fb8",
+    "synthetic": "863ccd2f9301e5dd803629b54bd62c1d069c8e49af3082e273d28bccffd61bf3",
+    "art-preview": "1638300322146a5f1f0addaa9af7dc493aa26088dab40e9d857a99f92ece87d0",
+    "native-workshop": "edd79a35662c7a84fb68845b69374217cc22d89b2bd5e84d068ca85790dd76c3"
+  },
+  "finished_at": "2026-12-16T10:01:02.654321+00:00",
+  "final_checkout": {
+    "head": "0123456789abcdef0123456789abcdef01234567",
+    "dirty": false
+  },
+  "clean_commit": true,
+  "w08_synthetic_demo": true
+}

@@ -25,6 +25,7 @@
           <span class="source-pulse" aria-hidden="true"></span>
           <span id="sourceText">来源：合成样例</span>
         </div>
+        <button class="btn btn-outline" id="w08OpenTopBtn" type="button" aria-controls="w08Panel" aria-expanded="false">质量中心</button>
         <button class="btn btn-outline" id="w07OpenTopBtn" type="button" aria-controls="w07Panel" aria-expanded="false">统一可观测性</button>
         <button class="btn btn-outline" id="debugOpenTopBtn" type="button" aria-controls="debugPanel" aria-expanded="false">可视化调试</button>
         <button class="btn btn-solid" id="importBtn" type="button">导入本地 JSON</button>
@@ -66,6 +67,17 @@
         </div>
       </div>
       <div class="compare-banner-summary" id="compareBannerSummary" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="w08-entry-bar" id="w08Entry" aria-labelledby="w08EntryTitle">
+      <div class="w08-entry-main">
+        <p class="kicker">W08 / 工程质量中心</p>
+        <h2 id="w08EntryTitle">多轮回归、复验清单与本地检查</h2>
+        <span class="w08-entry-summary" id="w08EntrySummary" role="status" aria-live="polite">尚未载入质量档案 · 仅显式本地文件</span>
+      </div>
+      <div class="w08-entry-actions">
+        <button class="btn btn-solid btn-small" id="w08OpenBtn" type="button" aria-controls="w08Panel" aria-expanded="false">打开质量中心</button>
+      </div>
     </section>
 
     <section class="panel compare-panel" id="comparePanel" aria-labelledby="compareTitle" tabindex="-1" hidden>
@@ -357,6 +369,157 @@
           <button class="btn btn-outline btn-small" id="w07DownloadJsonBtn" type="button" disabled>下载 W07 对比报告（JSON 脱敏）</button>
           <span class="w07-download-note" id="w07DownloadNote">报告仅含固定别名、固定枚举与结构化数值</span>
         </div>
+      </section>
+    </section>
+
+    <section class="panel w08-panel" id="w08Panel" aria-labelledby="w08Title" tabindex="-1" hidden>
+      <div class="panel-heading w08-heading">
+        <div>
+          <p class="kicker">08 / 工程质量中心</p>
+          <h2 id="w08Title">持续回归管理、复验清单与本地证据</h2>
+        </div>
+        <div class="w08-head-actions">
+          <span class="head-chip">离线 · 只读 · 仅内存</span>
+          <button class="btn btn-quiet btn-small" id="w08BackBtn" type="button">返回工作台</button>
+        </div>
+      </div>
+      <p class="w08-scope-note" id="w08ScopeSummary">仅使用显式选择的本地 W07 回执/质量档案与项目级 summary.json；不自动保存、不联网、不扫描目录、不自动关联轮次。</p>
+      <div class="w08-toolbar">
+        <button class="btn btn-solid btn-small" id="w08ImportArchiveBtn" type="button">载入质量档案</button>
+        <input id="w08ArchiveFileInput" type="file" accept=".json,application/json" hidden>
+        <button class="btn btn-outline btn-small" id="w08ImportReceiptsBtn" type="button">追加 W07 回执（可多选）</button>
+        <input id="w08ReceiptsFileInput" type="file" accept=".json,application/json" multiple hidden>
+        <button class="btn btn-outline btn-small" id="w08SampleBtn" type="button">载入多轮合成故障样例</button>
+        <button class="btn btn-quiet btn-small" id="w08ClearBtn" type="button">清空质量档案</button>
+        <span class="w08-toolbar-note">最多 24 轮 · 档案 ≤4 MiB · 仅显式文件</span>
+      </div>
+      <div class="w08-alert" id="w08Alert" role="alert" hidden>
+        <p id="w08AlertText"></p>
+        <button class="text-btn" id="w08AlertDismiss" type="button">关闭</button>
+      </div>
+      <p class="w08-status" id="w08Status" role="status" aria-live="polite">—</p>
+
+      <section class="w08-section" aria-labelledby="w08RoundsTitle">
+        <div class="w08-section-head">
+          <h3 id="w08RoundsTitle">轮次档案、基线与截止</h3>
+          <span class="scope-chip" id="w08RoundsMeta">0 轮</span>
+        </div>
+        <div class="w08-round-controls">
+          <div class="filter-group">
+            <label class="field-label" for="w08BaselineSelect">基线轮次</label>
+            <select id="w08BaselineSelect" class="select-input select-compact"></select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w08CutoffSelect">截止轮次</label>
+            <select id="w08CutoffSelect" class="select-input select-compact"></select>
+          </div>
+          <span class="w08-round-note">只比较基线与截止轮之间（含两端）；截止轮之后数据不污染结论与复验清单。</span>
+        </div>
+        <div class="w08-round-list" id="w08RoundList" aria-label="质量档案轮次序列"></div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w08FindingsTitle">
+        <div class="w08-section-head">
+          <h3 id="w08FindingsTitle">优先事项与复验清单</h3>
+          <span class="scope-chip" id="w08FindingsChip">尚未载入轮次</span>
+        </div>
+        <div class="w08-summary-strip" id="w08SummaryStrip"></div>
+        <div class="w08-demo-banner" id="w08DemoBanner" hidden>合成演示（非实测）：以下发现仅用于验证规则，excludedFromReal=true，不代表真实失败/恢复/退化。</div>
+        <div class="w08-filters">
+          <div class="filter-group">
+            <label class="field-label" for="w08LineFilter">线别</label>
+            <select id="w08LineFilter" class="select-input select-compact">
+              <option value="all">全部线别</option>
+              <option value="A">A</option>
+              <option value="R">R</option>
+              <option value="H">H</option>
+              <option value="iOS">iOS</option>
+              <option value="V">V</option>
+              <option value="T">T</option>
+              <option value="D">D</option>
+              <option value="W">W</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w08CategoryFilter">类别</label>
+            <select id="w08CategoryFilter" class="select-input select-compact">
+              <option value="all">全部类别</option>
+              <option value="new_failure">新增失败</option>
+              <option value="persistent_failure">连续失败</option>
+              <option value="recurrence">修复后复发（当前失败）</option>
+              <option value="current_failure">当前失败（待复验）</option>
+              <option value="recovered">当前恢复（历史风险）</option>
+              <option value="new_slowdown">新增变慢</option>
+              <option value="persistent_slowdown">持续变慢</option>
+              <option value="coverage_missing">覆盖缺失</option>
+              <option value="unverified">未复验</option>
+              <option value="review_needed">待复核</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label class="field-label" for="w08PriorityFilter">优先级</label>
+            <select id="w08PriorityFilter" class="select-input select-compact">
+              <option value="all">全部优先级</option>
+              <option value="P0">P0 优先处理</option>
+              <option value="P1">P1 尽快复验</option>
+              <option value="P2">P2 补充证据</option>
+              <option value="P3">P3 观察确认</option>
+              <option value="DEMO">DEMO 合成演示</option>
+            </select>
+          </div>
+          <div class="filter-group w08-search-group">
+            <label class="field-label" for="w08QueryInput">关键词</label>
+            <input class="text-input" id="w08QueryInput" type="search" placeholder="本地别名、线别、类别或原因" maxlength="80" autocomplete="off" spellcheck="false">
+          </div>
+          <button class="btn btn-quiet btn-small" id="w08ResetFilters" type="button">重置筛选</button>
+        </div>
+        <p class="w08-note" id="w08RulesNote">判定规则 w08-rules/2：仅区间内轮次；当前问题与历史风险分列，不跨缺测/跳过/无结果/不兼容拼接历史；完整兼容窗口内，截止轮失败且此前有效观测全部通过判新增失败，历史已出现失败且首次失败后截至轮前未见有效通过（fail→fail、pass→fail→fail）判连续失败，失败后有效通过再失败优先判复发；单轮失败或历史不完整的截止轮失败判当前失败并待复验（不宣称新增/连续失败）；当前恢复不把历史复发冒充当前失败；早期恢复后仍检测近期连续变慢（相邻通过耗时 ≥30% 且 ≥0.5 ms，末尾连续 2 次为持续变慢）；上下文不兼容标待复核；缺项/跳过/不完整记覆盖/未复验；合成演示不计真实结论。</p>
+        <div class="w08-finding-list" id="w08FindingList" aria-label="回归发现与优先事项"></div>
+        <div class="w08-evidence-detail" id="w08EvidenceDetail" hidden></div>
+        <div class="w08-checklist-wrap">
+          <h4>复验清单（<span id="w08ChecklistCount">0</span>）</h4>
+          <ol class="w08-checklist-list" id="w08ChecklistList"></ol>
+        </div>
+      </section>
+
+      <section class="w08-section" aria-labelledby="w08TrendsTitle">
+        <div class="w08-section-head">
+          <h3 id="w08TrendsTitle">各线历史趋势（区间内轮次）</h3>
+          <span class="scope-chip" id="w08TrendMeta">—</span>
+        </div>
+        <p class="w08-note">按轮展示各线耗时、测试计数与 CPU/RSS 资源摘要；W07 资源为单次 rusage 短测摘要，不作阈值或长期性能判定；未运行不显示 0 ms。</p>
+        <div class="table-scroll" id="w08TrendTable"></div>
+      </section>
+
+      <section class="w08-section" id="w08ProjectSection" aria-labelledby="w08ProjectTitle">
+        <div class="w08-section-head">
+          <h3 id="w08ProjectTitle">项目级本地检查（独立，不关联 W07 轮次）</h3>
+          <span class="scope-chip" id="w08ProjectChip">未载入摘要</span>
+        </div>
+        <p class="w08-note">仅分析显式选择的 <code>scripts/local_checks.py</code> summary.json；不扫描目录/日志、不运行脚本；就绪仅表示声明字段完整度（未核验实际日志/签名/运行），不授予合并结论；目标提交须为完整 40/64 位 Git SHA 且精确一致，短前缀与合成演示摘要均阻断；缺组、非零、脏树、提交不符、矛盾或未验证均阻断。</p>
+        <div class="w08-project-toolbar">
+          <button class="btn btn-solid btn-small" id="w08SummaryImportBtn" type="button">选择本地 summary.json</button>
+          <input id="w08SummaryFileInput" type="file" accept=".json,application/json" hidden>
+          <button class="btn btn-quiet btn-small" id="w08SummaryClearBtn" type="button" disabled>移除摘要</button>
+          <div class="filter-group w08-target-group">
+            <label class="field-label" for="w08TargetShaInput">目标提交 SHA（仅项目级核对，完整 40/64 位 Git SHA，不接受前缀）</label>
+            <input class="text-input" id="w08TargetShaInput" type="text" maxlength="64" placeholder="完整 40 位或 64 位十六进制 Git SHA" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="w08-project-result" id="w08ProjectResult"></div>
+      </section>
+
+      <section class="w08-section w08-export" aria-labelledby="w08ExportTitle">
+        <div class="w08-section-head">
+          <h3 id="w08ExportTitle">档案与报告导出（仅显式点击）</h3>
+          <span class="scope-chip" id="w08BoundaryChip">输出 ≤4 MiB</span>
+        </div>
+        <div class="w08-export-actions">
+          <button class="btn btn-solid btn-small" id="w08ExportArchiveBtn" type="button" disabled>导出脱敏历史档案（JSON）</button>
+          <button class="btn btn-solid btn-small" id="w08ExportMdBtn" type="button" disabled>导出质量报告（Markdown）</button>
+          <button class="btn btn-outline btn-small" id="w08ExportJsonBtn" type="button" disabled>导出质量报告（JSON）</button>
+        </div>
+        <p class="w08-download-note" id="w08DownloadNote">固定脱敏文件名：w08-quality-history.redacted.json / w08-quality-report.redacted.md / w08-quality-report.redacted.json</p>
       </section>
     </section>
 

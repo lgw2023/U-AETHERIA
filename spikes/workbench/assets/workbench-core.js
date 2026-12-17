@@ -7160,6 +7160,2549 @@
     };
   }
 
+  // ===== W08 工程质量中心：稳定身份、版本化档案、多轮回归与项目级本地检查分析 =====
+  var W08_ARCHIVE_FORMAT = 'u-aetheria-w08-quality-archive';
+  var W08_ARCHIVE_VERSION = '1.0';
+  var W08_REPORT_FORMAT = 'u-aetheria-w08-quality-report';
+  var W08_REPORT_VERSION = '1.0';
+  var W08_LOCAL_ANALYSIS_FORMAT = 'u-aetheria-w08-local-checks-analysis';
+  var W08_LOCAL_ANALYSIS_VERSION = '1.0';
+  var W08_SUMMARY_SNAPSHOT_VERSION = '1.0';
+  var W08_EMPTY_ARCHIVE_TIME = '1970-01-01T00:00:00.000Z';
+  var W08_MAX_ROUNDS = 24;
+  var W08_MAX_TESTS_PER_LINE = 60;
+  var W08_MAX_ARCHIVE_BYTES = 4 * 1024 * 1024;
+  var W08_MAX_SUMMARY_BYTES = 1024 * 1024;
+  var W08_MAX_TARGET_SHA = 64;
+  var W08_RULES = Object.freeze({
+    rulesVersion: 'w08-rules/2',
+    slowdownPct: 30,
+    slowdownAbsMs: 0.5,
+    persistentSlowdownTransitions: 2,
+    minComparisonRounds: 2
+  });
+  var W08_CATEGORIES = Object.freeze([
+    'new_failure', 'persistent_failure', 'recurrence', 'current_failure', 'recovered',
+    'new_slowdown', 'persistent_slowdown',
+    'coverage_missing', 'unverified', 'review_needed', 'stable'
+  ]);
+  var W08_ACTIONABLE_CATEGORIES = Object.freeze([
+    'new_failure', 'persistent_failure', 'recurrence', 'current_failure', 'recovered',
+    'new_slowdown', 'persistent_slowdown',
+    'coverage_missing', 'unverified', 'review_needed'
+  ]);
+  var W08_CATEGORY_LABELS = Object.freeze({
+    new_failure: '新增失败',
+    persistent_failure: '连续失败',
+    recurrence: '修复后复发',
+    current_failure: '当前失败',
+    recovered: '当前恢复（历史风险）',
+    new_slowdown: '新增变慢',
+    persistent_slowdown: '持续变慢',
+    coverage_missing: '覆盖缺失',
+    unverified: '未复验',
+    review_needed: '待复核',
+    stable: '稳定'
+  });
+  var W08_CATEGORY_ORDER = Object.freeze([
+    'new_failure', 'persistent_failure', 'recurrence', 'current_failure', 'persistent_slowdown',
+    'new_slowdown', 'coverage_missing', 'review_needed', 'unverified', 'recovered', 'stable'
+  ]);
+  var W08_PRIORITY_ORDER = Object.freeze(['P0', 'P1', 'P2', 'P3', 'DEMO']);
+  var W08_PRIORITY_LABELS = Object.freeze({
+    P0: '优先处理',
+    P1: '尽快复验',
+    P2: '补充证据',
+    P3: '观察确认',
+    DEMO: '合成演示'
+  });
+  var W08_PRIORITY_BY_CATEGORY = Object.freeze({
+    new_failure: 'P0',
+    persistent_failure: 'P0',
+    recurrence: 'P0',
+    current_failure: 'P0',
+    persistent_slowdown: 'P1',
+    coverage_missing: 'P1',
+    new_slowdown: 'P2',
+    review_needed: 'P2',
+    unverified: 'P2',
+    recovered: 'P3'
+  });
+  var W08_REASON_LABELS = Object.freeze({
+    'new-failure': '截止轮失败且此前有效观测均为通过（存在可比通过基线）',
+    'persistent-failure': '窗口完整且无缺测/跳过/不兼容间隔；历史已出现失败且首次失败后至截止轮前未见有效通过（含 fail→fail、pass→fail→fail），连续失败延续至截止轮',
+    'recurrence': '当前截止轮再次失败（历史上曾经历失败后有效通过，优先于连续失败判定）',
+    'current-failure': '截止轮实际失败，但为单轮失败或历史不完整（含缺测/跳过/无结果/不兼容），仅确认当前失败并需复验（不宣称新增回归/连续失败）',
+    'recovered': '历史曾出现失败，当前截止轮有效通过且历史完整（仅历史恢复风险，不代表当前失败）',
+    'historical-recurrence': '历史曾出现失败→有效通过→再次失败→当前通过（仅历史复发风险，不代表当前仍失败）',
+    'post-recovery-slowdown': '早期失败已恢复后，近期通过轮次仍出现达到阈值的变慢，不能由恢复状态掩盖',
+    'slowdown-transition': '相邻有效通过轮次耗时达到变慢阈值',
+    'persistent-slowdown': '连续多个相邻有效通过轮次耗时达到变慢阈值',
+    'missing-line': '轮次缺少该线观测',
+    'line-unavailable': '该线未运行或不可用',
+    'line-incomplete': '该线状态不完整，不作恢复/退化依据',
+    'line-skipped': '该线为跳过状态，不作通过/恢复依据',
+    'line-no-tests': '该线无测试结果',
+    'cutoff-missing-line': '截止轮缺少该线',
+    'cutoff-missing-test': '截止轮缺少该测试项',
+    'cutoff-test-skipped': '截止轮该测试项被跳过',
+    'cutoff-line-skipped': '截止轮该线被跳过',
+    'line-not-run': '该线未运行',
+    'incomplete-history': '历史轮次存在缺测/跳过/无结果/不兼容，不跨间隙推断连续失败、恢复、稳定或退化',
+    'no-prior-observed': '缺少此前有效观测或可比通过基线，不能确认新增回归、恢复或稳定',
+    'no-comparable-pass-baseline': '缺少可比的先前有效通过基线，不能确认新增回归',
+    'invalid-test-status': '测试状态无效或不完整',
+    'invalid-duration': '缺少有效正耗时，不能判断变慢',
+    'target-changed': '目标身份变化',
+    'profile-changed': '目标配置变化',
+    'target-kind-changed': '目标类型变化',
+    'attribution-changed': '来源归属变化',
+    'adapter-version-changed': '适配器版本变化',
+    'target-version-changed': '目标版本指纹变化',
+    'resource-condition-changed': '资源采样口径/可用性变化',
+    'failure-records-truncated': '失败定位超过上限而截断，计数与失败状态仍保留',
+    'synthetic-demo': '合成协议演示（非实测，不计入真实质量结论）',
+    'external-protocol': '外部脱敏协议（非内置采集）'
+  });
+  var W08_STATE_LABELS = Object.freeze({
+    passed: '通过',
+    failed: '失败',
+    skipped: '跳过',
+    running: '运行中',
+    invalid: '无效状态',
+    'missing-line': '缺少线',
+    'missing-test': '缺少测试项',
+    'line-unavailable': '线不可用',
+    'line-incomplete': '线不完整',
+    'line-skipped': '线跳过',
+    'line-no-tests': '线无测试',
+    'line-not-run': '线未运行'
+  });
+  var W08_CURRENT_STATE_LABELS = Object.freeze({
+    passed: '当前通过',
+    failed: '当前失败',
+    skipped: '当前跳过',
+    running: '当前运行中',
+    invalid: '当前状态无效',
+    'missing-line': '当前缺少线',
+    'missing-test': '当前缺少测试项',
+    'line-unavailable': '当前线不可用',
+    'line-incomplete': '当前线不完整',
+    'line-skipped': '当前线跳过',
+    'line-no-tests': '当前线无测试',
+    'line-not-run': '当前线未运行'
+  });
+  var W08_COLLECTION_QUALITY_LABELS = Object.freeze({
+    passed: '本轮采集完整且主覆盖通过',
+    failed: '本轮采集存在实际失败',
+    incomplete: '本轮采集超时/中断/不完整',
+    skipped: '本轮主覆盖存在跳过测试',
+    'no-tests': '本轮主覆盖无测试结果'
+  });
+  var W08_SUITE_NAMES = Object.freeze(['contracts', 'synthetic', 'art-preview', 'native-workshop']);
+  var W08_SUMMARY_ISSUE_LABELS = Object.freeze({
+    'results-suite-mismatch': 'results 与 suites 集合不一致',
+    'scripts-suite-mismatch': 'script_sha256 与 suites 集合不一致',
+    'missing-result': '已声明 suite 缺少结果',
+    'missing-script-sha256': '已声明 suite 缺少脚本指纹',
+    'clean-commit-inconsistent': 'clean_commit 与 checkout 状态矛盾',
+    'time-reversed': 'finished_at 早于 started_at'
+  });
+  var W08_ARCHIVE_GAP_CODES = (function () {
+    var set = Object.create(null);
+    Object.keys(W07_GAP_LABELS).forEach(function (code) { set[code] = true; });
+    set['other-gap'] = true;
+    return set;
+  })();
+
+  function w08HasOwn(object, key) {
+    return Object.prototype.hasOwnProperty.call(object, key);
+  }
+
+  function w08IsPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+      Object.prototype.toString.call(value) === '[object Object]';
+  }
+
+  function w08SameKeys(object, keys) {
+    if (!w08IsPlainObject(object)) return false;
+    var own = Object.keys(object);
+    if (own.length !== keys.length) return false;
+    for (var i = 0; i < keys.length; i += 1) {
+      if (!w08HasOwn(object, keys[i])) return false;
+    }
+    return true;
+  }
+
+  function w08Fail(message) {
+    return {
+      ok: false,
+      errorCount: 1,
+      errors: [{ path: 'w08', message: typeof message === 'string' ? message : 'W08 数据校验未通过（脱敏错误）' }]
+    };
+  }
+
+  function w08Sha256(text) {
+    var data = new TextEncoder().encode(String(text));
+    var K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    var H = [
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+    ];
+    var bitLength = data.length * 8;
+    var paddedLength = ((data.length + 8) >> 6 << 6) + 64;
+    var bytes = new Uint8Array(paddedLength);
+    bytes.set(data);
+    bytes[data.length] = 0x80;
+    var view = new DataView(bytes.buffer);
+    view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x100000000) >>> 0);
+    view.setUint32(paddedLength - 4, bitLength >>> 0);
+    var W = new Uint32Array(64);
+    for (var offset = 0; offset < paddedLength; offset += 64) {
+      for (var i = 0; i < 16; i += 1) W[i] = view.getUint32(offset + i * 4);
+      for (i = 16; i < 64; i += 1) {
+        var s0 = ((W[i - 15] >>> 7) | (W[i - 15] << 25)) ^ ((W[i - 15] >>> 18) | (W[i - 15] << 14)) ^ (W[i - 15] >>> 3);
+        var s1 = ((W[i - 2] >>> 17) | (W[i - 2] << 15)) ^ ((W[i - 2] >>> 19) | (W[i - 2] << 13)) ^ (W[i - 2] >>> 10);
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (i = 0; i < 64; i += 1) {
+        var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        var ch = (e & f) ^ (~e & g);
+        var temp1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+        var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map(function (value) { return ('00000000' + (value >>> 0).toString(16)).slice(-8); }).join('');
+  }
+
+  function w08IsHash64(value) {
+    return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+  }
+
+  function w08IsIsoTimestamp(value) {
+    return typeof value === 'string' && value.length <= 40 &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+      Number.isFinite(Date.parse(value));
+  }
+
+  function w08IsGitSha(value) {
+    return typeof value === 'string' && /^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$/.test(value);
+  }
+
+  function w08RoundAlias(index) {
+    return '轮次-' + (index + 1 < 10 ? '0' : '') + (index + 1);
+  }
+
+  function w08TargetKey(line, targetId, profile, targetKind) {
+    return w08Sha256('target-key\u0000' + line + '\u0000' + targetId + '\u0000' + (profile || '') + '\u0000' + targetKind);
+  }
+
+  function w08TargetAlias(line, targetKey) {
+    return '目标-' + line + '-' + String(targetKey || '').slice(0, 6).toUpperCase();
+  }
+
+  function w08StableTestKey(line, testId) {
+    return w08Sha256('test-key\u0000' + line + '\u0000' + testId);
+  }
+
+  function w08TestAlias(line, testKey) {
+    return '检查项-' + line + '-' + String(testKey || '').slice(0, 6).toUpperCase();
+  }
+
+  function w08TestAliasFor(line, testId) {
+    return w08TestAlias(line, w08StableTestKey(line, testId));
+  }
+
+  function w08FailureRef(line, testId, failureId) {
+    return '失败-' + w08Sha256('failure\u0000' + line + '\u0000' + testId + '\u0000' + failureId).slice(0, 8).toUpperCase();
+  }
+
+  function w08LogRef(line, logId) {
+    return '日志-' + w08Sha256('log\u0000' + line + '\u0000' + logId).slice(0, 8).toUpperCase();
+  }
+
+  function w08CloneRules() {
+    return {
+      rulesVersion: W08_RULES.rulesVersion,
+      slowdownPct: W08_RULES.slowdownPct,
+      slowdownAbsMs: W08_RULES.slowdownAbsMs,
+      persistentSlowdownTransitions: W08_RULES.persistentSlowdownTransitions,
+      minComparisonRounds: W08_RULES.minComparisonRounds
+    };
+  }
+
+  function w08RulesMatch(raw) {
+    return w08SameKeys(raw, ['rulesVersion', 'slowdownPct', 'slowdownAbsMs', 'persistentSlowdownTransitions', 'minComparisonRounds']) &&
+      raw.rulesVersion === W08_RULES.rulesVersion &&
+      raw.slowdownPct === W08_RULES.slowdownPct &&
+      raw.slowdownAbsMs === W08_RULES.slowdownAbsMs &&
+      raw.persistentSlowdownTransitions === W08_RULES.persistentSlowdownTransitions &&
+      raw.minComparisonRounds === W08_RULES.minComparisonRounds;
+  }
+
+  function w08ParseIsoToMicros(value) {
+    if (!w08IsIsoTimestamp(value)) return null;
+    var match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|([+-])(\d{2}):(\d{2}))$/);
+    if (!match) return null;
+    var frac = (match[7] || '').padEnd(6, '0');
+    var utcMs = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]),
+      Number(match[4]), Number(match[5]), Number(match[6]), Math.floor(Number(frac) / 1000));
+    if (!Number.isFinite(utcMs)) return null;
+    var offsetMs = 0;
+    if (match[8] !== 'Z') {
+      offsetMs = (Number(match[10]) * 60 + Number(match[11])) * 60000;
+      if (match[9] === '-') offsetMs = -offsetMs;
+    }
+    return (utcMs - offsetMs) * 1000 + (Number(frac) % 1000);
+  }
+
+  function w08NormalizeTargetCommit(raw) {
+    if (raw === undefined || raw === null) return { provided: false, valid: true, value: null };
+    if (typeof raw !== 'string') return { provided: true, valid: false, value: null };
+    var trimmed = raw.trim();
+    if (trimmed === '') return { provided: false, valid: true, value: null };
+    if (trimmed.length > W08_MAX_TARGET_SHA || !w08IsGitSha(trimmed)) {
+      return { provided: true, valid: false, value: null };
+    }
+    return { provided: true, valid: true, value: trimmed.toLowerCase() };
+  }
+
+  function w08PlatformClass(raw) {
+    if (/^Darwin|^macOS/i.test(raw)) return 'macos';
+    if (/^Linux/i.test(raw)) return 'linux';
+    if (/^Windows/i.test(raw)) return 'windows';
+    return 'other';
+  }
+
+  function w08DeriveSummaryIssues(snapshot) {
+    var issues = [];
+    var suiteNames = W08_SUITE_NAMES;
+    var missingResult = false;
+    var missingScript = false;
+    var resultsMismatch = false;
+    var scriptsMismatch = false;
+    for (var i = 0; i < suiteNames.length; i += 1) {
+      var entry = snapshot.suites[suiteNames[i]];
+      if (entry.declared && !entry.resultPresent) missingResult = true;
+      if (!entry.declared && entry.resultPresent) resultsMismatch = true;
+      if (entry.declared && entry.scriptSha256 === null) missingScript = true;
+      if (!entry.declared && entry.scriptSha256 !== null) scriptsMismatch = true;
+    }
+    if (missingResult) issues.push('missing-result');
+    if (resultsMismatch) issues.push('results-suite-mismatch');
+    if (missingScript) issues.push('missing-script-sha256');
+    if (scriptsMismatch) issues.push('scripts-suite-mismatch');
+    var start = snapshot.checkout;
+    var end = snapshot.finalCheckout;
+    var computedClean = start.head === end.head && start.dirty === end.dirty && !start.dirty;
+    if (snapshot.cleanCommit !== computedClean) issues.push('clean-commit-inconsistent');
+    var startUs = w08ParseIsoToMicros(snapshot.startedAt);
+    var endUs = w08ParseIsoToMicros(snapshot.finishedAt);
+    if (startUs !== null && endUs !== null && endUs < startUs) issues.push('time-reversed');
+    issues.sort();
+    return issues;
+  }
+
+  function w08CanonicalizeRawSummary(raw) {
+    var allowedKeys = ['checkout', 'platform', 'python', 'started_at', 'suites', 'results', 'script_sha256', 'finished_at', 'final_checkout', 'clean_commit'];
+    var hasDemoMarker = w08IsPlainObject(raw) && w08HasOwn(raw, 'w08_synthetic_demo');
+    if (hasDemoMarker) {
+      if (typeof raw.w08_synthetic_demo !== 'boolean') return w08Fail('本地检查摘要合成演示标识无效');
+      allowedKeys.push('w08_synthetic_demo');
+    }
+    if (!w08SameKeys(raw, allowedKeys)) {
+      return w08Fail('本地检查摘要结构不符合 scripts/local_checks.py summary.json 形状');
+    }
+    function readCheckout(value) {
+      if (!w08SameKeys(value, ['head', 'dirty']) || !w08IsGitSha(value.head) || typeof value.dirty !== 'boolean') return null;
+      return { head: value.head.toLowerCase(), dirty: value.dirty };
+    }
+    var start = readCheckout(raw.checkout);
+    var end = readCheckout(raw.final_checkout);
+    if (!start || !end) return w08Fail('本地检查摘要 checkout 字段无效');
+    if (typeof raw.platform !== 'string' || raw.platform.length === 0 || raw.platform.length > 240) {
+      return w08Fail('本地检查摘要 platform 字段无效');
+    }
+    if (typeof raw.python !== 'string' || raw.python.length === 0 || raw.python.length > 32 ||
+        !/^\d+\.\d+(?:\.\d+)?(?:[A-Za-z0-9._+-]*)$/.test(raw.python)) {
+      return w08Fail('本地检查摘要 python 字段无效');
+    }
+    if (!w08IsIsoTimestamp(raw.started_at) || !w08IsIsoTimestamp(raw.finished_at)) {
+      return w08Fail('本地检查摘要时间字段无效');
+    }
+    if (!Array.isArray(raw.suites) || raw.suites.length === 0 || raw.suites.length > W08_SUITE_NAMES.length) {
+      return w08Fail('本地检查摘要 suites 字段无效');
+    }
+    var declared = Object.create(null);
+    for (var i = 0; i < raw.suites.length; i += 1) {
+      var name = raw.suites[i];
+      if (typeof name !== 'string' || !W08_SUITE_NAMES.includes(name) || declared[name]) {
+        return w08Fail('本地检查摘要包含未知或重复 suite');
+      }
+      declared[name] = true;
+    }
+    if (!w08IsPlainObject(raw.results) || !w08IsPlainObject(raw.script_sha256)) {
+      return w08Fail('本地检查摘要 results/script_sha256 字段无效');
+    }
+    var resultKeys = Object.keys(raw.results);
+    var scriptKeys = Object.keys(raw.script_sha256);
+    for (i = 0; i < resultKeys.length; i += 1) {
+      if (!W08_SUITE_NAMES.includes(resultKeys[i])) return w08Fail('本地检查摘要 results 包含未知 suite');
+      var code = raw.results[resultKeys[i]];
+      if (typeof code !== 'number' || !Number.isInteger(code) || code < -32768 || code > 32767) {
+        return w08Fail('本地检查摘要退出码无效');
+      }
+    }
+    for (i = 0; i < scriptKeys.length; i += 1) {
+      if (!W08_SUITE_NAMES.includes(scriptKeys[i])) return w08Fail('本地检查摘要 script_sha256 包含未知 suite');
+      if (typeof raw.script_sha256[scriptKeys[i]] !== 'string' || !/^[0-9a-fA-F]{64}$/.test(raw.script_sha256[scriptKeys[i]])) {
+        return w08Fail('本地检查摘要脚本指纹无效');
+      }
+    }
+    if (typeof raw.clean_commit !== 'boolean') return w08Fail('本地检查摘要 clean_commit 字段无效');
+    var suites = {};
+    for (i = 0; i < W08_SUITE_NAMES.length; i += 1) {
+      var suite = W08_SUITE_NAMES[i];
+      suites[suite] = {
+        declared: !!declared[suite],
+        resultPresent: w08HasOwn(raw.results, suite),
+        exitCode: w08HasOwn(raw.results, suite) ? raw.results[suite] : null,
+        scriptSha256: w08HasOwn(raw.script_sha256, suite) ? raw.script_sha256[suite].toLowerCase() : null
+      };
+    }
+    var startUs = w08ParseIsoToMicros(raw.started_at);
+    var endUs = w08ParseIsoToMicros(raw.finished_at);
+    var durationMs = endUs === null || startUs === null || endUs < startUs ? null : Math.round((endUs - startUs) / 1000 * 1000) / 1000;
+    var pythonMatch = raw.python.match(/^(\d+\.\d+)/);
+    var snapshot = {
+      snapshotVersion: W08_SUMMARY_SNAPSHOT_VERSION,
+      sourceHash: w08Sha256(canonicalStringify(raw)),
+      startedAt: raw.started_at,
+      finishedAt: raw.finished_at,
+      durationMs: durationMs,
+      platformClass: w08PlatformClass(raw.platform),
+      platformHash: w08Sha256(raw.platform),
+      pythonMajorMinor: pythonMatch ? pythonMatch[1] : 'unknown',
+      pythonHash: w08Sha256(raw.python),
+      checkout: start,
+      finalCheckout: end,
+      cleanCommit: raw.clean_commit,
+      syntheticDemo: hasDemoMarker ? raw.w08_synthetic_demo === true : false,
+      suites: suites,
+      issues: []
+    };
+    snapshot.issues = w08DeriveSummaryIssues(snapshot);
+    var checked = w08ValidateSummarySnapshot(snapshot);
+    if (!checked.ok) return checked;
+    return { ok: true, summary: checked.summary };
+  }
+
+  function w08ValidateSummarySnapshot(raw) {
+    if (!w08SameKeys(raw, ['snapshotVersion', 'sourceHash', 'startedAt', 'finishedAt', 'durationMs',
+      'platformClass', 'platformHash', 'pythonMajorMinor', 'pythonHash',
+      'checkout', 'finalCheckout', 'cleanCommit', 'syntheticDemo', 'suites', 'issues'])) {
+      return w08Fail('项目级本地检查摘要快照结构无效');
+    }
+    if (raw.snapshotVersion !== W08_SUMMARY_SNAPSHOT_VERSION || !w08IsHash64(raw.sourceHash) ||
+        !w08IsHash64(raw.platformHash) || !w08IsHash64(raw.pythonHash)) {
+      return w08Fail('项目级本地检查摘要快照版本或哈希无效');
+    }
+    if (!w08IsIsoTimestamp(raw.startedAt) || !w08IsIsoTimestamp(raw.finishedAt)) {
+      return w08Fail('项目级本地检查摘要快照时间无效');
+    }
+    if (!['macos', 'linux', 'windows', 'other'].includes(raw.platformClass) ||
+        typeof raw.pythonMajorMinor !== 'string' ||
+        !(/^(\d+\.\d+|unknown)$/.test(raw.pythonMajorMinor))) {
+      return w08Fail('项目级本地检查摘要快照平台信息无效');
+    }
+    function readCheckout(value) {
+      if (!w08SameKeys(value, ['head', 'dirty']) || !w08IsGitSha(value.head) || typeof value.dirty !== 'boolean') return null;
+      return { head: value.head.toLowerCase(), dirty: value.dirty };
+    }
+    var start = readCheckout(raw.checkout);
+    var end = readCheckout(raw.finalCheckout);
+    if (!start || !end) return w08Fail('项目级本地检查摘要快照 checkout 无效');
+    if (typeof raw.cleanCommit !== 'boolean' || typeof raw.syntheticDemo !== 'boolean') {
+      return w08Fail('项目级本地检查摘要快照 cleanCommit 或合成标识无效');
+    }
+    if (!w08SameKeys(raw.suites, W08_SUITE_NAMES)) return w08Fail('项目级本地检查摘要快照 suites 无效');
+    var suites = {};
+    for (var i = 0; i < W08_SUITE_NAMES.length; i += 1) {
+      var name = W08_SUITE_NAMES[i];
+      var entry = raw.suites[name];
+      if (!w08SameKeys(entry, ['declared', 'resultPresent', 'exitCode', 'scriptSha256']) ||
+          typeof entry.declared !== 'boolean' || typeof entry.resultPresent !== 'boolean' ||
+          !(entry.exitCode === null || (Number.isInteger(entry.exitCode) && entry.exitCode >= -32768 && entry.exitCode <= 32767)) ||
+          !(entry.scriptSha256 === null || w08IsHash64(entry.scriptSha256))) {
+        return w08Fail('项目级本地检查摘要快照 suite 条目无效');
+      }
+      suites[name] = {
+        declared: entry.declared,
+        resultPresent: entry.resultPresent,
+        exitCode: entry.exitCode,
+        scriptSha256: entry.scriptSha256
+      };
+    }
+    if (!Array.isArray(raw.issues) || raw.issues.length > 12) return w08Fail('项目级本地检查摘要快照 issues 无效');
+    for (i = 0; i < raw.issues.length; i += 1) {
+      if (typeof raw.issues[i] !== 'string' || !w08HasOwn(W08_SUMMARY_ISSUE_LABELS, raw.issues[i])) {
+        return w08Fail('项目级本地检查摘要快照 issues 含未知代码');
+      }
+    }
+    var startUs = w08ParseIsoToMicros(raw.startedAt);
+    var endUs = w08ParseIsoToMicros(raw.finishedAt);
+    if (startUs === null || endUs === null) return w08Fail('项目级本地检查摘要快照时间无法解析');
+    var expectedDuration = endUs < startUs ? null : Math.round((endUs - startUs) / 1000 * 1000) / 1000;
+    if (raw.durationMs !== expectedDuration) return w08Fail('项目级本地检查摘要快照时长与起止不一致');
+    var snapshot = {
+      snapshotVersion: raw.snapshotVersion,
+      sourceHash: raw.sourceHash,
+      startedAt: raw.startedAt,
+      finishedAt: raw.finishedAt,
+      durationMs: raw.durationMs,
+      platformClass: raw.platformClass,
+      platformHash: raw.platformHash,
+      pythonMajorMinor: raw.pythonMajorMinor,
+      pythonHash: raw.pythonHash,
+      checkout: start,
+      finalCheckout: end,
+      cleanCommit: raw.cleanCommit,
+      syntheticDemo: raw.syntheticDemo,
+      suites: suites,
+      issues: raw.issues.slice().sort()
+    };
+    var expectedIssues = w08DeriveSummaryIssues(snapshot);
+    if (expectedIssues.length !== snapshot.issues.length) return w08Fail('项目级本地检查摘要矛盾标记不一致');
+    for (i = 0; i < expectedIssues.length; i += 1) {
+      if (expectedIssues[i] !== snapshot.issues[i]) return w08Fail('项目级本地检查摘要矛盾标记不一致');
+    }
+    return { ok: true, summary: snapshot };
+  }
+
+  function w08CanonicalizeSummarySource(input) {
+    if (input === null || input === undefined) return { ok: true, summary: null };
+    if (w08IsPlainObject(input) && input.snapshotVersion === W08_SUMMARY_SNAPSHOT_VERSION) {
+      return w08ValidateSummarySnapshot(input);
+    }
+    return w08CanonicalizeRawSummary(input);
+  }
+
+  function parseW08LocalChecksSummaryText(text) {
+    if (typeof text !== 'string') return w08Fail('本地检查摘要输入无效');
+    var byteLength = new TextEncoder().encode(text).length;
+    if (byteLength > W08_MAX_SUMMARY_BYTES) return w08Fail('本地检查摘要超过 1 MiB 上限');
+    var raw;
+    try { raw = JSON.parse(text); } catch (error) { return w08Fail('本地检查摘要不是有效 JSON'); }
+    return w08CanonicalizeRawSummary(raw);
+  }
+
+  function w08AnalyzeLocalChecks(rawSnapshot, rawTarget) {
+    var checked = w08CanonicalizeSummarySource(rawSnapshot);
+    if (!checked.ok) return checked;
+    var summary = checked.summary;
+    if (!summary) return w08Fail('缺少项目级本地检查摘要');
+    var target = w08NormalizeTargetCommit(rawTarget);
+    var suites = [];
+    var missingSuites = [];
+    var blockers = [];
+    var failedSuites = [];
+    var contradictions = [];
+    for (var i = 0; i < W08_SUITE_NAMES.length; i += 1) {
+      var name = W08_SUITE_NAMES[i];
+      var entry = summary.suites[name];
+      var status = !entry.resultPresent ? 'missing' : (entry.exitCode === 0 ? 'passed' : (entry.exitCode < 0 ? 'failed-signal' : 'failed'));
+      var statusLabel = status === 'missing' ? '缺少结果' : (status === 'passed' ? '通过' : (status === 'failed-signal' ? '失败（信号负码 ' + entry.exitCode + '）' : '失败（退出码 ' + entry.exitCode + '）'));
+      var fingerprintShort = entry.scriptSha256 ? entry.scriptSha256.slice(0, 12) : null;
+      suites.push({
+        name: name,
+        declared: entry.declared,
+        resultPresent: entry.resultPresent,
+        exitCode: entry.exitCode,
+        exitStatus: status,
+        statusLabel: statusLabel,
+        scriptSha256: entry.scriptSha256,
+        scriptFingerprintShort: fingerprintShort
+      });
+      if (!entry.declared || !entry.resultPresent) {
+        missingSuites.push(name);
+        blockers.push({
+          code: 'missing-suite-' + name,
+          text: (entry.declared ? 'suite 缺少结果：' : '缺少 suite：') + name
+        });
+      } else if (entry.exitCode !== 0) {
+        failedSuites.push(name);
+        blockers.push({
+          code: 'failed-suite-' + name,
+          text: name + ' 未通过（' + (entry.exitCode < 0 ? '信号负码 ' + entry.exitCode : '退出码 ' + entry.exitCode) + '）'
+        });
+      }
+      if (entry.declared && entry.scriptSha256 === null) {
+        blockers.push({ code: 'missing-script-sha256-' + name, text: name + ' 缺少脚本 SHA-256 指纹' });
+      }
+    }
+    for (i = 0; i < summary.issues.length; i += 1) {
+      var issueCode = summary.issues[i];
+      contradictions.push({ code: issueCode, label: W08_SUMMARY_ISSUE_LABELS[issueCode] });
+      blockers.push({ code: 'contradiction-' + issueCode, text: W08_SUMMARY_ISSUE_LABELS[issueCode] });
+    }
+    var headConsistent = summary.checkout.head === summary.finalCheckout.head;
+    var dirtyConsistent = summary.checkout.dirty === summary.finalCheckout.dirty;
+    var checkoutConsistent = headConsistent && dirtyConsistent;
+    var cleanCommitComputed = checkoutConsistent && !summary.checkout.dirty;
+    var cleanCommitConsistent = summary.cleanCommit === cleanCommitComputed;
+    if (!checkoutConsistent) {
+      blockers.push({ code: 'checkout-changed', text: 'checkout 与 final_checkout 不一致（提交或脏树状态变化）' });
+    }
+    if (summary.checkout.dirty || summary.finalCheckout.dirty) {
+      blockers.push({ code: 'dirty-tree', text: '工作树为 dirty，不能作为干净提交证据' });
+    }
+    if (!summary.cleanCommit || !cleanCommitComputed) {
+      blockers.push({ code: 'clean-commit-false', text: 'clean_commit 为 false 或 checkout 非干净一致，不能作为干净提交证据' });
+    }
+    if (!cleanCommitConsistent && !contradictions.some(function (item) { return item.code === 'clean-commit-inconsistent'; })) {
+      blockers.push({ code: 'contradiction-clean-commit-inconsistent', text: W08_SUMMARY_ISSUE_LABELS['clean-commit-inconsistent'] });
+    }
+    var targetStatus = 'not-provided';
+    var targetValue = null;
+    var matchStart = false;
+    var matchFinal = false;
+    var matched = false;
+    if (!target.valid) {
+      targetStatus = 'invalid';
+      blockers.push({ code: 'target-commit-invalid', text: '目标提交 SHA 格式无效（需完整 40 位或 64 位十六进制 Git SHA，不接受短前缀）' });
+    } else if (!target.provided) {
+      targetStatus = 'not-provided';
+      blockers.push({ code: 'target-commit-missing', text: '未提供完整目标提交 SHA，无法确认目标提交精确匹配' });
+    } else {
+      targetValue = target.value;
+      matchStart = summary.checkout.head.toLowerCase() === target.value;
+      matchFinal = summary.finalCheckout.head.toLowerCase() === target.value;
+      matched = matchStart && matchFinal && checkoutConsistent;
+      targetStatus = matched ? 'matched' : 'mismatch';
+      if (!matched) {
+        blockers.push({ code: 'target-commit-mismatch', text: '目标提交完整 SHA 与 checkout/final_checkout 不精确相等或 checkout 不一致' });
+      }
+    }
+    if (summary.syntheticDemo) {
+      blockers.push({ code: 'synthetic-demo-summary', text: '合成演示摘要（非真实本地检查证据），不得视为真实就绪' });
+    }
+    if (summary.durationMs === null) {
+      if (!contradictions.some(function (item) { return item.code === 'time-reversed'; })) {
+        blockers.push({ code: 'contradiction-time-reversed', text: W08_SUMMARY_ISSUE_LABELS['time-reversed'] });
+      }
+    }
+    var localEvidenceReady = !summary.syntheticDemo && blockers.length === 0 &&
+      missingSuites.length === 0 && failedSuites.length === 0 &&
+      checkoutConsistent && !summary.checkout.dirty && !summary.finalCheckout.dirty &&
+      summary.cleanCommit === true && cleanCommitConsistent &&
+      targetStatus === 'matched' && contradictions.length === 0 &&
+      summary.durationMs !== null;
+    var analysis = {
+      reportType: W08_LOCAL_ANALYSIS_FORMAT,
+      formatVersion: W08_LOCAL_ANALYSIS_VERSION,
+      deterministic: true,
+      sourceSummary: {
+        snapshotVersion: summary.snapshotVersion,
+        sourceHash: summary.sourceHash,
+        startedAt: summary.startedAt,
+        finishedAt: summary.finishedAt,
+        durationMs: summary.durationMs,
+        platformClass: summary.platformClass,
+        platformHash: summary.platformHash,
+        pythonMajorMinor: summary.pythonMajorMinor,
+        pythonHash: summary.pythonHash,
+        syntheticDemo: summary.syntheticDemo
+      },
+      syntheticDemo: summary.syntheticDemo,
+      syntheticDemoLabel: summary.syntheticDemo ? '合成演示摘要（非真实本地检查证据）' : null,
+      readinessBasis: 'declared-summary-fields-only',
+      targetCommit: {
+        status: targetStatus,
+        provided: target.provided,
+        valid: target.valid,
+        value: targetValue,
+        matchedStart: matchStart,
+        matchedFinal: matchFinal,
+        matched: matched,
+        label: targetStatus === 'matched' ? '目标提交匹配（完整 SHA 精确一致）' : (targetStatus === 'mismatch' ? '目标提交不匹配（完整 SHA 不一致）' : (targetStatus === 'invalid' ? '目标提交格式无效（需完整 Git SHA）' : '未提供完整目标提交'))
+      },
+      suites: suites,
+      missingSuites: missingSuites,
+      failedSuites: failedSuites,
+      checkout: {
+        start: { head: summary.checkout.head, dirty: summary.checkout.dirty },
+        final: { head: summary.finalCheckout.head, dirty: summary.finalCheckout.dirty },
+        headConsistent: headConsistent,
+        dirtyConsistent: dirtyConsistent,
+        consistent: checkoutConsistent
+      },
+      cleanCommit: {
+        declared: summary.cleanCommit,
+        computed: cleanCommitComputed,
+        consistent: cleanCommitConsistent
+      },
+      contradictions: contradictions,
+      blockers: blockers,
+      localEvidenceReady: localEvidenceReady,
+      localEvidenceReadyLabel: summary.syntheticDemo
+        ? '合成演示摘要（非真实本地检查证据），不得视为真实就绪；不授予合并结论'
+        : (localEvidenceReady
+          ? 'summary.json 声明的四组本地证据完整且通过、完整目标 SHA 精确一致（仅声明完整度，未核验实际日志/签名，不授予合并结论）'
+          : '本地证据未齐备或存在阻断项（不授予合并结论）'),
+      mergeConclusion: 'not-granted',
+      notice: '仅作本地证据分析，基于 summary.json 声明字段完整度（未核验实际日志、签名或运行），不授予合并结论；缺组、非零、脏树、提交不符、矛盾、合成演示或未验证时不得据此宣称通过验收。',
+      limitations: [
+        '仅分析显式选择的 summary.json 字段，不读取同目录或其他日志，不运行项目检查脚本。',
+        '脚本指纹、退出码与 checkout 字段均来自该摘要自身，本工具不重新计算仓库脚本哈希或执行套件。',
+        '“本地就绪”仅表示该摘要声明的四组结果、脚本指纹、checkout、时间与完整目标 SHA 满足完整度条件，未独立核验实际日志、产物、签名或真实运行，不授予合并结论。',
+        '目标提交 SHA 必须是完整 40 位或 64 位十六进制 Git SHA 并与 checkout.head/final_checkout.head 完全一致；不接受短前缀，也不硬编码特定 SHA。',
+        '真实 scripts/local_checks.py 原始 10 字段摘要保持兼容；带 w08_synthetic_demo=true 的合成演示摘要明确标识并禁止视为真实就绪。',
+        '平台与 Python 原文仅以哈希/固定分类呈现；不包含账号、路径或自由文本。',
+        '项目级检查摘要与 W07 分线轮次相互独立，不自动建立任何轮次关联。'
+      ]
+    };
+    return { ok: true, analysis: analysis };
+  }
+
+  function w08RenderLocalChecksMarkdown(analysis) {
+    var lines = [];
+    lines.push('# W08 项目级本地检查分析');
+    lines.push('');
+    lines.push('- 报告格式：`' + W08_LOCAL_ANALYSIS_FORMAT + '` / 版本 `' + W08_LOCAL_ANALYSIS_VERSION + '`（确定性离线生成）');
+    lines.push('- 声明：' + analysis.notice);
+    lines.push('- 摘要性质：' + (analysis.syntheticDemo ? '合成演示摘要（非真实本地检查证据）' : '真实形状的本地检查摘要声明'));
+    lines.push('- 本地证据齐备/就绪声明（非合并结论）：' + (analysis.localEvidenceReady ? '是' : '否') + '（' + analysis.localEvidenceReadyLabel + '）');
+    lines.push('- 就绪语义：仅表达 summary.json 声明字段的完整度（未核验实际日志、签名或运行），不授予合并结论。');
+    lines.push('- 目标提交核对：' + analysis.targetCommit.label +
+      (analysis.targetCommit.value ? '（`' + analysis.targetCommit.value + '`）' : '') +
+      '；start=' + (analysis.targetCommit.matchedStart ? '精确匹配' : '未匹配') +
+      '，final=' + (analysis.targetCommit.matchedFinal ? '精确匹配' : '未匹配'));
+    lines.push('- 时间窗口：`' + analysis.sourceSummary.startedAt + '` → `' + analysis.sourceSummary.finishedAt + '`' +
+      (analysis.sourceSummary.durationMs === null ? '（时长无效/倒置）' : '（' + formatNumber(analysis.sourceSummary.durationMs, 3) + ' ms）'));
+    lines.push('- 平台类别：`' + analysis.sourceSummary.platformClass + '`（sha256 `' + analysis.sourceSummary.platformHash + '`）；Python：`' + analysis.sourceSummary.pythonMajorMinor + '`（sha256 `' + analysis.sourceSummary.pythonHash + '`）；来源摘要指纹：`' + analysis.sourceSummary.sourceHash + '`');
+    lines.push('- checkout 一致性：' + (analysis.checkout.consistent ? '一致' : '不一致') +
+      '；head 一致=' + (analysis.checkout.headConsistent ? '是' : '否') +
+      '，dirty 一致=' + (analysis.checkout.dirtyConsistent ? '是' : '否'));
+    lines.push('- checkout：start `' + analysis.checkout.start.head + '`（' + (analysis.checkout.start.dirty ? 'dirty' : 'clean') + '）；final `' + analysis.checkout.final.head + '`（' + (analysis.checkout.final.dirty ? 'dirty' : 'clean') + '）');
+    lines.push('- clean_commit：声明=' + (analysis.cleanCommit.declared ? 'true' : 'false') +
+      '；计算=' + (analysis.cleanCommit.computed ? 'true' : 'false') +
+      '；一致=' + (analysis.cleanCommit.consistent ? '是' : '否'));
+    lines.push('');
+    lines.push('## 四组 suites');
+    lines.push('');
+    lines.push('| suite | 已声明 | 有结果 | 退出状态 | 退出码 | 脚本 SHA-256 指纹 |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    analysis.suites.forEach(function (suite) {
+      lines.push('| ' + suite.name + ' | ' + (suite.declared ? '是' : '否') + ' | ' + (suite.resultPresent ? '是' : '否') +
+        ' | ' + suite.statusLabel + ' | ' + (suite.exitCode === null ? '—' : String(suite.exitCode)) +
+        ' | ' + (suite.scriptSha256 ? '`' + suite.scriptSha256 + '`' : '缺失') + ' |');
+    });
+    lines.push('');
+    lines.push('## 阻断项与矛盾');
+    lines.push('');
+    if (analysis.blockers.length === 0) {
+      lines.push('- 未发现阻断项；本结果仍仅作本地证据分析，不授予合并结论。');
+    } else {
+      analysis.blockers.forEach(function (item) {
+        lines.push('- [' + item.code + '] ' + item.text);
+      });
+    }
+    lines.push('');
+    lines.push('## 边界说明');
+    analysis.limitations.forEach(function (item) { lines.push('- ' + item); });
+    lines.push('');
+    lines.push('---');
+    lines.push('本分析由离线本地规则生成，不授予合并结论，不读取 summary 同目录内容。');
+    return lines.join('\n') + '\n';
+  }
+
+  function w08ResourceConditionKey(resource) {
+    if (!resource || !resource.available) return 'unavailable';
+    return [resource.scope, resource.method, resource.rssUnit, resource.cpuBasis, String(resource.logicalCpus)].join('|');
+  }
+
+  function w08ReceiptToRound(receipt) {
+    var text;
+    try { text = JSON.stringify(receipt); } catch (error) { return w08Fail('W07 回执无法序列化'); }
+    if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_FILE_BYTES) {
+      return w08Fail('W07 回执超过单份输入上限');
+    }
+    var parsed = parseW07ReceiptText(text);
+    if (!parsed.ok) {
+      // 核心 parseW07ReceiptText 的输出会为任务附加派生字段 sourceLine；重新输入时仅移除该派生字段，
+      // 其余未知键/非法内容仍由 W07 校验器严格拒绝。
+      try {
+        var cleaned = JSON.parse(text);
+        if (cleaned && Array.isArray(cleaned.tasks)) {
+          cleaned.tasks.forEach(function (task) {
+            if (task && typeof task === 'object' && !Array.isArray(task) && Object.prototype.hasOwnProperty.call(task, 'sourceLine')) {
+              delete task.sourceLine;
+            }
+          });
+          parsed = parseW07ReceiptText(JSON.stringify(cleaned));
+        }
+      } catch (error) { /* 保持原始解析失败 */ }
+    }
+    if (!parsed.ok) return w08Fail('W07 回执校验未通过，无法加入 W08 档案');
+    var validated = parsed.receipt;
+    var w07 = validated.meta.w07;
+    var lineSnaps = [];
+    for (var li = 0; li < w07.lines.length; li += 1) {
+      var line = w07.lines[li];
+      var targetIdHash = w08Sha256('target-id\u0000' + line.targetId);
+      var profileHash = line.profile ? w08Sha256('profile\u0000' + line.profile) : null;
+      var targetKey = w08TargetKey(line.line, line.targetId, line.profile, line.targetKind);
+      var attribution = 'unavailable';
+      if (line.sourceType === 'synthetic') attribution = 'synthetic-protocol';
+      else if (line.sourceType === 'redacted-local') {
+        var spec = W07_BUILTIN_SPECS[line.line];
+        attribution = (spec && line.targetId === spec.targetId && line.profile === spec.profile && line.targetKind === spec.targetKind)
+          ? 'built-in-adapter' : 'external-protocol';
+      }
+      var task = null;
+      for (var ti = 0; ti < validated.tasks.length; ti += 1) {
+        if (validated.tasks[ti].id === line.targetId) { task = validated.tasks[ti]; break; }
+      }
+      var tests = [];
+      var seenTest = Object.create(null);
+      if (task) {
+        for (var tj = 0; tj < task.tests.length && tests.length < W08_MAX_TESTS_PER_LINE; tj += 1) {
+          var rawTest = task.tests[tj];
+          var testKey = w08StableTestKey(line.line, rawTest.id);
+          if (seenTest[testKey]) continue;
+          seenTest[testKey] = true;
+          var tStatus = ['passed', 'failed', 'skipped', 'running'].includes(rawTest.status) ? rawTest.status : 'running';
+          var failureRef = null;
+          var logRef = null;
+          for (var fi = 0; fi < task.failures.length; fi += 1) {
+            if (task.failures[fi].testId === rawTest.id) {
+              failureRef = w08FailureRef(line.line, rawTest.id, task.failures[fi].id);
+              if (task.failures[fi].logId) logRef = w08LogRef(line.line, task.failures[fi].logId);
+              break;
+            }
+          }
+          tests.push({
+            testKey: testKey,
+            testAlias: w08TestAlias(line.line, testKey),
+            status: tStatus,
+            durationMs: Math.max(0, Number(rawTest.durationMs) || 0),
+            failureRef: tStatus === 'failed' ? failureRef : null,
+            logRef: tStatus === 'failed' ? logRef : null
+          });
+        }
+      }
+      tests.sort(function (a, b) { return a.testKey < b.testKey ? -1 : (a.testKey > b.testKey ? 1 : 0); });
+      var counts = { total: tests.length, passed: 0, failed: 0, skipped: 0 };
+      tests.forEach(function (item) {
+        if (item.status === 'passed') counts.passed += 1;
+        else if (item.status === 'failed') counts.failed += 1;
+        else if (item.status === 'skipped') counts.skipped += 1;
+      });
+      var resource;
+      if (line.resource && line.resource.available && line.resource.summary) {
+        resource = {
+          available: true,
+          scope: line.resource.scope,
+          method: line.resource.method,
+          rssUnit: line.resource.rssUnit,
+          cpuBasis: line.resource.cpuBasis,
+          logicalCpus: line.resource.logicalCpus,
+          summary: {
+            cpuAvgPct: line.resource.summary.cpuAvgPct,
+            memoryPeakMB: line.resource.summary.memoryPeakMB,
+            cpuTimeMs: line.resource.summary.cpuTimeMs
+          },
+          reasonCode: null
+        };
+      } else {
+        resource = {
+          available: false, scope: null, method: null, rssUnit: null,
+          cpuBasis: null, logicalCpus: null, summary: null, reasonCode: 'unavailable'
+        };
+      }
+      var gapSeen = Object.create(null);
+      var gaps = [];
+      (line.gaps || []).forEach(function (gap) {
+        var code = w08HasOwn(W07_GAP_LABELS, gap && gap.code) ? gap.code : 'other-gap';
+        if (!gapSeen[code]) { gapSeen[code] = true; gaps.push(code); }
+      });
+      gaps.sort();
+      var adapterVersion = line.version.adapterVersion;
+      lineSnaps.push({
+        line: line.line,
+        sourceType: line.sourceType,
+        attribution: attribution,
+        targetKey: targetKey,
+        targetAlias: w08TargetAlias(line.line, targetKey),
+        targetIdHash: targetIdHash,
+        profileHash: profileHash,
+        targetKind: line.targetKind,
+        adapterVersionClass: adapterVersion === '1.0' ? '1.0' : 'custom',
+        adapterVersionHash: w08Sha256('adapter-version\u0000' + adapterVersion),
+        targetVersionHash: w08Sha256('target-version\u0000' + line.version.targetVersion),
+        targetHash: line.version.targetHash || null,
+        status: line.status,
+        cause: line.cause,
+        exitCode: line.exitCode,
+        startedAt: line.startedAt,
+        endedAt: line.endedAt,
+        durationMs: line.durationMs,
+        counts: counts,
+        resource: resource,
+        gaps: gaps,
+        tests: tests
+      });
+    }
+    lineSnaps.sort(function (a, b) { return W07_LINES.indexOf(a.line) - W07_LINES.indexOf(b.line); });
+    return {
+      ok: true,
+      round: {
+        roundKey: w08Sha256('round\u0000' + w07.roundId),
+        generatedAt: validated.meta.generatedAt,
+        sourceType: validated.meta.source,
+        kind: w07.kind,
+        sourceHash: w08Sha256('receipt\u0000' + canonicalStringify(validated)),
+        lines: lineSnaps
+      }
+    };
+  }
+
+  function w08ValidateResource(raw) {
+    if (!w08SameKeys(raw, ['available', 'scope', 'method', 'rssUnit', 'cpuBasis', 'logicalCpus', 'summary', 'reasonCode'])) return null;
+    if (raw.available === true) {
+      if (!['target-command-process-tree', 'synthetic'].includes(raw.scope) ||
+          !['w07-target-rusage-summary', 'synthetic'].includes(raw.method) ||
+          raw.rssUnit !== 'MB' || raw.cpuBasis !== 'logical-cpu-capacity-share' ||
+          !Number.isInteger(raw.logicalCpus) || raw.logicalCpus < 1 || raw.logicalCpus > 1024 ||
+          raw.reasonCode !== null ||
+          !w08SameKeys(raw.summary, ['cpuAvgPct', 'memoryPeakMB', 'cpuTimeMs'])) return null;
+      var s = raw.summary;
+      if (typeof s.cpuAvgPct !== 'number' || !Number.isFinite(s.cpuAvgPct) || s.cpuAvgPct < 0 || s.cpuAvgPct > 100 ||
+          typeof s.memoryPeakMB !== 'number' || !Number.isFinite(s.memoryPeakMB) || s.memoryPeakMB < 0 || s.memoryPeakMB > 65536 ||
+          typeof s.cpuTimeMs !== 'number' || !Number.isFinite(s.cpuTimeMs) || s.cpuTimeMs < 0 || s.cpuTimeMs > 3600000) return null;
+      return {
+        available: true, scope: raw.scope, method: raw.method, rssUnit: raw.rssUnit,
+        cpuBasis: raw.cpuBasis, logicalCpus: raw.logicalCpus,
+        summary: { cpuAvgPct: s.cpuAvgPct, memoryPeakMB: s.memoryPeakMB, cpuTimeMs: s.cpuTimeMs },
+        reasonCode: null
+      };
+    }
+    if (raw.available === false && raw.scope === null && raw.method === null && raw.rssUnit === null &&
+        raw.cpuBasis === null && raw.logicalCpus === null && raw.summary === null && raw.reasonCode === 'unavailable') {
+      return {
+        available: false, scope: null, method: null, rssUnit: null,
+        cpuBasis: null, logicalCpus: null, summary: null, reasonCode: 'unavailable'
+      };
+    }
+    return null;
+  }
+
+  function w08ValidateArchiveLine(raw) {
+    if (!w08SameKeys(raw, ['line', 'sourceType', 'attribution', 'targetKey', 'targetAlias', 'targetIdHash',
+      'profileHash', 'targetKind', 'adapterVersionClass', 'adapterVersionHash', 'targetVersionHash', 'targetHash',
+      'status', 'cause', 'exitCode', 'startedAt', 'endedAt', 'durationMs', 'counts', 'resource', 'gaps', 'tests'])) return null;
+    if (!W07_LINES.includes(raw.line)) return null;
+    if (!w08IsHash64(raw.targetKey) || raw.targetAlias !== w08TargetAlias(raw.line, raw.targetKey) ||
+        !w08IsHash64(raw.targetIdHash) || !(raw.profileHash === null || w08IsHash64(raw.profileHash)) ||
+        !['existing-suite', 'w-side-asset-check', 'protocol-synthetic', 'unavailable'].includes(raw.targetKind)) return null;
+    if (!['redacted-local', 'synthetic', 'unavailable'].includes(raw.sourceType) ||
+        !['built-in-adapter', 'external-protocol', 'synthetic-protocol', 'unavailable'].includes(raw.attribution)) return null;
+    if (!['1.0', 'custom'].includes(raw.adapterVersionClass) ||
+        !w08IsHash64(raw.adapterVersionHash) || !w08IsHash64(raw.targetVersionHash) ||
+        !(raw.targetHash === null || w08IsHash64(raw.targetHash))) return null;
+    if (!W07_STATUSES.includes(raw.status) || !w08HasOwn(W07_CAUSE_LABELS, raw.cause)) return null;
+    if (!(raw.exitCode === null || (Number.isInteger(raw.exitCode) && raw.exitCode >= 0 && raw.exitCode <= 255))) return null;
+    if (!w08IsIsoTimestamp(raw.startedAt) || !w08IsIsoTimestamp(raw.endedAt)) return null;
+    if (typeof raw.durationMs !== 'number' || !Number.isFinite(raw.durationMs) || raw.durationMs < 0 || raw.durationMs > 3600000) return null;
+    if (!w08SameKeys(raw.counts, ['total', 'passed', 'failed', 'skipped'])) return null;
+    var counts = raw.counts;
+    if (!['total', 'passed', 'failed', 'skipped'].every(function (key) {
+      return Number.isInteger(counts[key]) && counts[key] >= 0 && counts[key] <= 10000;
+    })) return null;
+    var resource = w08ValidateResource(raw.resource);
+    if (!resource) return null;
+    if (!Array.isArray(raw.gaps) || raw.gaps.length > 16) return null;
+    var gapSeen = Object.create(null);
+    for (var i = 0; i < raw.gaps.length; i += 1) {
+      if (typeof raw.gaps[i] !== 'string' || !W08_ARCHIVE_GAP_CODES[raw.gaps[i]] || gapSeen[raw.gaps[i]]) return null;
+      gapSeen[raw.gaps[i]] = true;
+    }
+    var gaps = raw.gaps.slice().sort();
+    if (!Array.isArray(raw.tests) || raw.tests.length > W08_MAX_TESTS_PER_LINE) return null;
+    var tests = [];
+    var seenTest = Object.create(null);
+    var testCounts = { total: raw.tests.length, passed: 0, failed: 0, skipped: 0, running: 0 };
+    var previousKey = null;
+    for (i = 0; i < raw.tests.length; i += 1) {
+      var test = raw.tests[i];
+      if (!w08SameKeys(test, ['testKey', 'testAlias', 'status', 'durationMs', 'failureRef', 'logRef'])) return null;
+      if (!w08IsHash64(test.testKey) || test.testAlias !== w08TestAlias(raw.line, test.testKey) ||
+          seenTest[test.testKey] || !['passed', 'failed', 'skipped', 'running'].includes(test.status)) return null;
+      if (previousKey !== null && test.testKey < previousKey) return null;
+      previousKey = test.testKey;
+      if (typeof test.durationMs !== 'number' || !Number.isFinite(test.durationMs) || test.durationMs < 0 || test.durationMs > 3600000) return null;
+      if (!(test.failureRef === null || (typeof test.failureRef === 'string' && /^失败-[0-9A-F]{8}$/.test(test.failureRef)))) return null;
+      if (!(test.logRef === null || (typeof test.logRef === 'string' && /^日志-[0-9A-F]{8}$/.test(test.logRef)))) return null;
+      if (test.failureRef !== null && test.status !== 'failed') return null;
+      if (test.logRef !== null && test.status !== 'failed') return null;
+      seenTest[test.testKey] = true;
+      testCounts[test.status] += 1;
+      tests.push({
+        testKey: test.testKey, testAlias: test.testAlias, status: test.status,
+        durationMs: test.durationMs, failureRef: test.failureRef, logRef: test.logRef
+      });
+    }
+    if (counts.total !== raw.tests.length || counts.passed !== testCounts.passed ||
+        counts.failed !== testCounts.failed || counts.skipped !== testCounts.skipped) return null;
+    if (raw.sourceType === 'unavailable') {
+      if (raw.attribution !== 'unavailable' || raw.targetKind !== 'unavailable' ||
+          raw.status !== 'not-run' || raw.cause === 'timeout' || raw.cause === 'interrupted' ||
+          raw.exitCode !== null || counts.total !== 0 || raw.tests.length !== 0 ||
+          raw.profileHash !== null || raw.targetHash !== null || resource.available !== false) return null;
+    } else if (raw.sourceType === 'synthetic') {
+      if (raw.attribution !== 'synthetic-protocol' || raw.targetKind !== 'protocol-synthetic' ||
+          raw.status === 'not-run' || raw.profileHash !== null || raw.targetHash !== null) return null;
+    } else {
+      if (!['built-in-adapter', 'external-protocol'].includes(raw.attribution) ||
+          !['existing-suite', 'w-side-asset-check'].includes(raw.targetKind) ||
+          raw.status === 'not-run' || raw.targetHash === null) return null;
+      if ((raw.status === 'passed' || raw.status === 'skipped' || raw.status === 'no-tests') && raw.exitCode !== 0) return null;
+      if (raw.status === 'failed' && (raw.exitCode === null || raw.exitCode === 0)) return null;
+      if (raw.status === 'incomplete' && (raw.cause === 'timeout' || raw.cause === 'interrupted') && raw.exitCode !== null) return null;
+      if (raw.status === 'incomplete' && raw.cause === 'exit-abnormal' && (raw.exitCode === null || raw.exitCode === 0)) return null;
+      if (raw.status === 'passed' && (counts.total === 0 || counts.failed > 0)) return null;
+      if (raw.status === 'failed' && counts.failed === 0) return null;
+      if (raw.status === 'skipped' && (counts.total === 0 || counts.failed > 0 || counts.passed > 0)) return null;
+      if (raw.status === 'no-tests' && counts.total !== 0) return null;
+    }
+    return {
+      line: raw.line, sourceType: raw.sourceType, attribution: raw.attribution,
+      targetKey: raw.targetKey, targetAlias: raw.targetAlias, targetIdHash: raw.targetIdHash,
+      profileHash: raw.profileHash, targetKind: raw.targetKind,
+      adapterVersionClass: raw.adapterVersionClass, adapterVersionHash: raw.adapterVersionHash,
+      targetVersionHash: raw.targetVersionHash, targetHash: raw.targetHash,
+      status: raw.status, cause: raw.cause, exitCode: raw.exitCode,
+      startedAt: raw.startedAt, endedAt: raw.endedAt, durationMs: raw.durationMs,
+      counts: { total: counts.total, passed: counts.passed, failed: counts.failed, skipped: counts.skipped },
+      resource: resource, gaps: gaps, tests: tests
+    };
+  }
+
+  function w08ValidateArchive(raw) {
+    if (!w08SameKeys(raw, ['format', 'formatVersion', 'generatedAt', 'rules', 'rounds', 'projectSummary', 'targetCommit'])) {
+      return w08Fail('W08 档案结构无效（拒绝未知键或缺失字段）');
+    }
+    if (raw.format !== W08_ARCHIVE_FORMAT || raw.formatVersion !== W08_ARCHIVE_VERSION) {
+      return w08Fail('W08 档案格式或版本不受支持');
+    }
+    if (!w08IsIsoTimestamp(raw.generatedAt) || !w08RulesMatch(raw.rules)) {
+      return w08Fail('W08 档案时间或判定规则无效');
+    }
+    if (raw.targetCommit !== null &&
+        (typeof raw.targetCommit !== 'string' || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(raw.targetCommit))) {
+      return w08Fail('W08 档案目标提交 SHA 无效（需完整 40 位或 64 位 Git SHA）');
+    }
+    if (!Array.isArray(raw.rounds) || raw.rounds.length > W08_MAX_ROUNDS) {
+      return w08Fail('W08 档案轮次数量超限或结构无效');
+    }
+    var rounds = [];
+    var seenRound = Object.create(null);
+    var sourceType = null;
+    var maxGeneratedMs = null;
+    for (var i = 0; i < raw.rounds.length; i += 1) {
+      var round = raw.rounds[i];
+      if (!w08SameKeys(round, ['roundKey', 'generatedAt', 'sourceType', 'kind', 'sourceHash', 'lines'])) {
+        return w08Fail('W08 档案轮次结构无效');
+      }
+      if (!w08IsHash64(round.roundKey) || seenRound[round.roundKey] ||
+          !w08IsIsoTimestamp(round.generatedAt) || !w08IsHash64(round.sourceHash)) {
+        return w08Fail('W08 档案轮次身份或哈希无效');
+      }
+      if (!['redacted-local', 'synthetic'].includes(round.sourceType) ||
+          (round.sourceType === 'synthetic' && round.kind !== 'synthetic-protocol') ||
+          (round.sourceType === 'redacted-local' && round.kind !== 'unified-real')) {
+        return w08Fail('W08 档案轮次来源与 kind 不一致');
+      }
+      if (sourceType !== null && sourceType !== round.sourceType) {
+        return w08Fail('W08 档案禁止混入合成与实测轮次');
+      }
+      sourceType = round.sourceType;
+      seenRound[round.roundKey] = true;
+      if (!Array.isArray(round.lines) || round.lines.length < 1 || round.lines.length > W07_LINES.length) {
+        return w08Fail('W08 档案轮次线别数量无效');
+      }
+      var lines = [];
+      var seenLine = Object.create(null);
+      var lastLineIndex = -1;
+      for (var li = 0; li < round.lines.length; li += 1) {
+        var line = w08ValidateArchiveLine(round.lines[li]);
+        if (!line || seenLine[line.line] || W07_LINES.indexOf(line.line) <= lastLineIndex) {
+          return w08Fail('W08 档案线别记录无效或顺序/内容不一致');
+        }
+        if (round.sourceType === 'synthetic' && line.sourceType !== 'synthetic' && line.sourceType !== 'unavailable') {
+          return w08Fail('W08 合成轮次线别来源不一致');
+        }
+        if (round.sourceType === 'redacted-local' && line.sourceType === 'synthetic') {
+          return w08Fail('W08 实测轮次禁止包含合成线别');
+        }
+        seenLine[line.line] = true;
+        lastLineIndex = W07_LINES.indexOf(line.line);
+        lines.push(line);
+      }
+      var generatedMs = Date.parse(round.generatedAt);
+      if (maxGeneratedMs === null || generatedMs > maxGeneratedMs) maxGeneratedMs = generatedMs;
+      rounds.push({
+        roundKey: round.roundKey, generatedAt: round.generatedAt, sourceType: round.sourceType,
+        kind: round.kind, sourceHash: round.sourceHash, lines: lines
+      });
+    }
+    var expectedGeneratedAt = rounds.length === 0 ? W08_EMPTY_ARCHIVE_TIME : new Date(maxGeneratedMs).toISOString();
+    if (raw.generatedAt !== expectedGeneratedAt) return w08Fail('W08 档案生成时间与轮次不一致');
+    rounds.sort(function (a, b) {
+      var diff = Date.parse(a.generatedAt) - Date.parse(b.generatedAt);
+      if (diff !== 0) return diff;
+      return a.roundKey < b.roundKey ? -1 : (a.roundKey > b.roundKey ? 1 : 0);
+    });
+    var summaryCheck = w08CanonicalizeSummarySource(raw.projectSummary);
+    if (!summaryCheck.ok) return summaryCheck;
+    var projectSummary = summaryCheck.summary;
+    var targetCheck = w08NormalizeTargetCommit(raw.targetCommit);
+    if (!targetCheck.valid || (raw.targetCommit !== null && targetCheck.value !== raw.targetCommit)) {
+      return w08Fail('W08 档案目标提交 SHA 无效');
+    }
+    var archive = {
+      format: W08_ARCHIVE_FORMAT,
+      formatVersion: W08_ARCHIVE_VERSION,
+      generatedAt: expectedGeneratedAt,
+      rules: w08CloneRules(),
+      rounds: rounds,
+      projectSummary: projectSummary,
+      targetCommit: raw.targetCommit
+    };
+    return { ok: true, archive: archive };
+  }
+
+  function parseW08ArchiveText(text) {
+    if (typeof text !== 'string') return w08Fail('W08 档案输入无效');
+    if (new TextEncoder().encode(text).length > W08_MAX_ARCHIVE_BYTES) {
+      return w08Fail('W08 档案超过 4 MiB 上限');
+    }
+    var raw;
+    try { raw = JSON.parse(text); } catch (error) { return w08Fail('W08 档案不是有效 JSON'); }
+    return w08ValidateArchive(raw);
+  }
+
+  function w08SerializeArchive(archive) {
+    var checked = w08ValidateArchive(archive);
+    if (!checked.ok) return null;
+    return JSON.stringify(checked.archive, null, 2) + '\n';
+  }
+
+  function w08ArchiveFingerprint(archive) {
+    var checked = w08ValidateArchive(archive);
+    if (!checked.ok) return null;
+    return w08Sha256(canonicalStringify(checked.archive));
+  }
+
+  function w08MergeArchive(existing, receipts, rawOptions) {
+    var options = w08IsPlainObject(rawOptions) ? rawOptions : {};
+    var baseRounds = [];
+    var baseSummary = null;
+    var baseTarget = null;
+    if (existing !== null && existing !== undefined) {
+      var existingChecked = w08ValidateArchive(existing);
+      if (!existingChecked.ok) return existingChecked;
+      baseRounds = existingChecked.archive.rounds.slice();
+      baseSummary = existingChecked.archive.projectSummary;
+      baseTarget = existingChecked.archive.targetCommit;
+    }
+    if (!Array.isArray(receipts)) return w08Fail('W08 待追加 W07 回执必须为数组');
+    if (baseRounds.length + receipts.length > W08_MAX_ROUNDS) return w08Fail('W08 档案轮次超过上限（最多 24 轮）');
+    var seenRound = Object.create(null);
+    baseRounds.forEach(function (round) { seenRound[round.roundKey] = true; });
+    var sourceType = baseRounds.length ? baseRounds[0].sourceType : null;
+    var additions = [];
+    for (var i = 0; i < receipts.length; i += 1) {
+      var converted = w08ReceiptToRound(receipts[i]);
+      if (!converted.ok) return converted;
+      var round = converted.round;
+      if (seenRound[round.roundKey]) return w08Fail('W08 档案拒绝重复轮次');
+      if (sourceType !== null && sourceType !== round.sourceType) {
+        return w08Fail('W08 档案禁止混入合成与实测轮次');
+      }
+      sourceType = round.sourceType;
+      seenRound[round.roundKey] = true;
+      additions.push(round);
+    }
+    var summaryInput = w08HasOwn(options, 'projectSummary') ? options.projectSummary : baseSummary;
+    var summaryChecked = w08CanonicalizeSummarySource(summaryInput);
+    if (!summaryChecked.ok) return summaryChecked;
+    var targetInput = w08HasOwn(options, 'targetCommit') ? options.targetCommit : baseTarget;
+    var targetChecked = w08NormalizeTargetCommit(targetInput);
+    if (!targetChecked.valid) return w08Fail('目标提交 SHA 格式无效（需完整 40 位或 64 位十六进制 Git SHA，不接受短前缀）');
+    var rounds = baseRounds.concat(additions);
+    rounds.sort(function (a, b) {
+      var diff = Date.parse(a.generatedAt) - Date.parse(b.generatedAt);
+      if (diff !== 0) return diff;
+      return a.roundKey < b.roundKey ? -1 : (a.roundKey > b.roundKey ? 1 : 0);
+    });
+    var generatedAt = rounds.length === 0 ? W08_EMPTY_ARCHIVE_TIME
+      : new Date(Math.max.apply(null, rounds.map(function (item) { return Date.parse(item.generatedAt); }))).toISOString();
+    var archive = {
+      format: W08_ARCHIVE_FORMAT,
+      formatVersion: W08_ARCHIVE_VERSION,
+      generatedAt: generatedAt,
+      rules: w08CloneRules(),
+      rounds: rounds,
+      projectSummary: summaryChecked.summary,
+      targetCommit: targetChecked.value
+    };
+    return w08ValidateArchive(archive);
+  }
+
+  function w08BuildArchive(input) {
+    if (!w08IsPlainObject(input)) return w08Fail('W08 档案构建参数无效');
+    var allowed = ['rounds', 'projectSummary', 'targetCommit'];
+    var keys = Object.keys(input);
+    for (var i = 0; i < keys.length; i += 1) {
+      if (!allowed.includes(keys[i])) return w08Fail('W08 档案构建参数包含未知键');
+    }
+    if (!Array.isArray(input.rounds)) return w08Fail('W08 档案缺少 rounds 数组');
+    var options = {};
+    if (w08HasOwn(input, 'projectSummary')) options.projectSummary = input.projectSummary;
+    if (w08HasOwn(input, 'targetCommit')) options.targetCommit = input.targetCommit;
+    return w08MergeArchive(null, input.rounds, options);
+  }
+
+  function w08LineLabel(line) {
+    return line === 'W' ? 'W 工作台观测层' : line + ' 线';
+  }
+
+  function w08ReasonText(codes) {
+    var labels = [];
+    codes.forEach(function (code) {
+      var label = W08_REASON_LABELS[code] || '其他原因';
+      if (!labels.includes(label)) labels.push(label);
+    });
+    return labels.join('；');
+  }
+
+  function w08ActionFor(category, demo, reasonCodes) {
+    if (demo) return '合成演示：仅验证判定规则，不代表真实故障、恢复或退化结论';
+    var codes = Array.isArray(reasonCodes) ? reasonCodes : [];
+    var map = {
+      new_failure: '在 W07/W01 定位新增失败测试并修复后追加新轮次复验',
+      persistent_failure: '连续失败未恢复：核对根因并追加完整轮次复验',
+      recurrence: '当前再次失败（历史曾通过）：核对回归改动与修复稳定性，追加轮次复验',
+      current_failure: '当前失败但为单轮失败或历史不完整：先核对当前失败并追加完整轮次复验，不宣称新增回归或连续失败',
+      recovered: codes.includes('historical-recurrence')
+        ? '当前已恢复（历史风险）：历史有复发记录，不代表当前仍失败；建议追加完整轮次确认稳定'
+        : '当前已恢复（历史风险）：不代表当前仍失败；建议追加一轮确认稳定',
+      persistent_slowdown: codes.includes('post-recovery-slowdown')
+        ? '当前持续变慢（早期恢复不能掩盖）：核对近期性能退化并复验耗时'
+        : '当前持续变慢：核对性能退化并复验近期耗时',
+      new_slowdown: codes.includes('post-recovery-slowdown')
+        ? '当前新增变慢（早期恢复后出现）：确认是否持续并追加轮次复验'
+        : '当前新增变慢：确认是否持续并追加轮次复验',
+      coverage_missing: '补齐缺失或未运行的线别覆盖，追加完整轮次复验',
+      unverified: '缺少可比观测/历史不完整：追加完整轮次复验',
+      review_needed: '条件不兼容或待复核：核对目标、版本、来源归属与资源采样口径，不跨间隙推断回归',
+      stable: '保持观察'
+    };
+    return map[category] || '核对证据';
+  }
+
+  function w08NatureFor(category) {
+    if (['new_failure', 'persistent_failure', 'recurrence', 'current_failure', 'new_slowdown', 'persistent_slowdown'].includes(category)) {
+      return { code: 'current-problem', label: '当前问题' };
+    }
+    if (category === 'recovered') return { code: 'historical-risk', label: '历史风险' };
+    if (category === 'review_needed') return { code: 'review-needed', label: '待复核' };
+    return { code: 'evidence-gap', label: '证据缺口' };
+  }
+
+  function w08CurrentStateLabel(state) {
+    return W08_CURRENT_STATE_LABELS[state] || (state ? '当前状态：' + (W08_STATE_LABELS[state] || '未观测') : '当前未观测');
+  }
+
+  function w08CreateFinding(opts) {
+    var reasons = [];
+    (opts.reasonCodes || []).forEach(function (code) {
+      if (!reasons.includes(code)) reasons.push(code);
+    });
+    var categoryLabel = W08_CATEGORY_LABELS[opts.category];
+    var lineLabel = w08LineLabel(opts.line);
+    var nature = w08NatureFor(opts.category);
+    var currentState = opts.currentState || null;
+    var currentStateLabel = w08CurrentStateLabel(currentState);
+    var summaryText = nature.label + ' · ' + categoryLabel + '：' + lineLabel + ' / ' + (opts.testAlias || '整线') +
+      '（' + currentStateLabel + '；' + w08ReasonText(reasons) + '）';
+    if (opts.demo) summaryText = '合成演示（非实测） · ' + summaryText;
+    var priority = opts.demo ? 'DEMO' : (W08_PRIORITY_BY_CATEGORY[opts.category] || 'P2');
+    return {
+      id: '',
+      category: opts.category,
+      categoryLabel: categoryLabel,
+      priority: priority,
+      priorityLabel: W08_PRIORITY_LABELS[priority],
+      severity: opts.demo ? 'demo' : (priority === 'P0' ? 'error' : (priority === 'P1' ? 'warning' : 'info')),
+      nature: nature.code,
+      natureLabel: nature.label,
+      currentProblem: nature.code === 'current-problem',
+      historicalRisk: nature.code === 'historical-risk',
+      evidenceGap: nature.code === 'evidence-gap' || nature.code === 'review-needed',
+      currentState: currentState,
+      currentStateLabel: currentStateLabel,
+      historicalTags: Array.isArray(opts.historicalTags) ? opts.historicalTags.slice() : [],
+      line: opts.line,
+      lineLabel: lineLabel,
+      primary: W07_PRIMARY_LINES.includes(opts.line),
+      targetAlias: opts.targetAlias || null,
+      testAlias: opts.testAlias || null,
+      roundAlias: opts.roundAlias || null,
+      reasonCodes: reasons,
+      reasonText: w08ReasonText(reasons),
+      summary: summaryText,
+      timeline: opts.timeline || [],
+      evidenceRefs: opts.evidenceRefs || [],
+      demo: !!opts.demo,
+      excludedFromReal: !!opts.demo,
+      verificationNeeded: true,
+      nextStep: w08ActionFor(opts.category, !!opts.demo, reasons)
+    };
+  }
+
+  function w08BuildTimeline(stateEntries, line) {
+    var timeline = [];
+    var refs = [];
+    stateEntries.forEach(function (entry) {
+      var lineSnap = entry.lineSnap || null;
+      var test = entry.test || null;
+      timeline.push({
+        roundAlias: entry.rv.alias,
+        state: entry.state,
+        stateLabel: W08_STATE_LABELS[entry.state] || '无效状态',
+        status: test ? test.status : null,
+        durationMs: (entry.state === 'passed' || entry.state === 'failed') && test ? test.durationMs : null,
+        failureRef: test ? test.failureRef : null,
+        logRef: test ? test.logRef : null
+      });
+      refs.push({
+        roundAlias: entry.rv.alias,
+        line: line,
+        targetAlias: lineSnap ? lineSnap.targetAlias : null,
+        testAlias: test ? test.testAlias : null,
+        sourceHash: entry.rv.round.sourceHash,
+        status: test ? test.status : (lineSnap ? lineSnap.status : null),
+        failureRef: test ? test.failureRef : null,
+        logRef: test ? test.logRef : null
+      });
+    });
+    return { timeline: timeline, evidenceRefs: refs };
+  }
+
+  function w08RoundTestState(lineSnap, testKey) {
+    if (!lineSnap) return { state: 'missing-line', test: null };
+    if (lineSnap.sourceType === 'unavailable' || lineSnap.status === 'not-run') return { state: 'line-unavailable', test: null };
+    if (lineSnap.status === 'incomplete') return { state: 'line-incomplete', test: null };
+    if (lineSnap.status === 'skipped') return { state: 'line-skipped', test: null };
+    if (lineSnap.status === 'no-tests') return { state: 'line-no-tests', test: null };
+    if (lineSnap.status !== 'passed' && lineSnap.status !== 'failed') return { state: 'invalid', test: null };
+    var test = null;
+    for (var i = 0; i < lineSnap.tests.length; i += 1) {
+      if (lineSnap.tests[i].testKey === testKey) { test = lineSnap.tests[i]; break; }
+    }
+    if (!test) return { state: 'missing-test', test: null };
+    if (test.status === 'passed' || test.status === 'failed') return { state: test.status, test: test };
+    if (test.status === 'skipped') return { state: 'skipped', test: test };
+    return { state: 'invalid', test: test };
+  }
+
+  function w08EvaluateSlowdown(stateEntries, startIndex, rules) {
+    var transitions = [];
+    for (var ti = startIndex + 1; ti < stateEntries.length; ti += 1) {
+      var prevEntry = stateEntries[ti - 1];
+      var currEntry = stateEntries[ti];
+      if (!prevEntry || !currEntry || prevEntry.state !== 'passed' || currEntry.state !== 'passed') {
+        return { valid: false, category: null, transitions: [] };
+      }
+      var prevTest = prevEntry.test;
+      var currTest = currEntry.test;
+      var prev = prevTest ? prevTest.durationMs : null;
+      var curr = currTest ? currTest.durationMs : null;
+      if (typeof prev !== 'number' || !Number.isFinite(prev) || prev <= 0 ||
+          typeof curr !== 'number' || !Number.isFinite(curr) || curr <= 0) {
+        return { valid: false, category: null, transitions: [] };
+      }
+      var delta = curr - prev;
+      var pct = prev > 0 ? delta / prev * 100 : null;
+      var slow = delta > 0 && delta >= rules.slowdownAbsMs - 1e-9 &&
+        pct !== null && pct >= rules.slowdownPct - 1e-9;
+      transitions.push({ slow: slow, deltaMs: delta, deltaPct: pct });
+    }
+    var trailing = 0;
+    for (var tr = transitions.length - 1; tr >= 0; tr -= 1) {
+      if (transitions[tr].slow) trailing += 1;
+      else break;
+    }
+    var lastSlow = transitions.length > 0 && transitions[transitions.length - 1].slow;
+    var category = null;
+    if (lastSlow && trailing >= rules.persistentSlowdownTransitions) category = 'persistent_slowdown';
+    else if (lastSlow) category = 'new_slowdown';
+    return { valid: true, category: category, transitions: transitions, trailing: trailing };
+  }
+
+  function w08SlowdownReasons(category, postRecovery) {
+    var reasons = [];
+    if (category === 'persistent_slowdown') reasons.push('persistent-slowdown');
+    reasons.push('slowdown-transition');
+    if (postRecovery) reasons.push('post-recovery-slowdown');
+    return reasons;
+  }
+
+  function w08FindingComparator(a, b) {
+    var p = W08_PRIORITY_ORDER.indexOf(a.priority) - W08_PRIORITY_ORDER.indexOf(b.priority);
+    if (p !== 0) return p;
+    var c = W08_CATEGORY_ORDER.indexOf(a.category) - W08_CATEGORY_ORDER.indexOf(b.category);
+    if (c !== 0) return c;
+    var l = W07_LINES.indexOf(a.line) - W07_LINES.indexOf(b.line);
+    if (l !== 0) return l;
+    var ta = a.targetAlias || '';
+    var tb = b.targetAlias || '';
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    var xa = a.testAlias || '';
+    var xb = b.testAlias || '';
+    if (xa !== xb) return xa < xb ? -1 : 1;
+    var ra = a.roundAlias || '';
+    var rb = b.roundAlias || '';
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    var ka = a.reasonCodes.join('|');
+    var kb = b.reasonCodes.join('|');
+    return ka < kb ? -1 : (ka > kb ? 1 : 0);
+  }
+
+  function w08FinalizeFindings(list) {
+    list.sort(w08FindingComparator);
+    list.forEach(function (item, index) {
+      item.id = '发现-' + (index + 1 < 10 ? '00' : (index + 1 < 100 ? '0' : '')) + (index + 1);
+    });
+    return list;
+  }
+
+  function w08BuildVerificationChecklist(findings) {
+    return findings.map(function (item, index) {
+      return {
+        id: '复验-' + (index + 1 < 10 ? '00' : (index + 1 < 100 ? '0' : '')) + (index + 1),
+        findingId: item.id,
+        priority: item.priority,
+        priorityLabel: item.priorityLabel,
+        category: item.category,
+        categoryLabel: item.categoryLabel,
+        nature: item.nature,
+        natureLabel: item.natureLabel,
+        currentProblem: item.currentProblem,
+        historicalRisk: item.historicalRisk,
+        evidenceGap: item.evidenceGap,
+        currentState: item.currentState,
+        currentStateLabel: item.currentStateLabel,
+        historicalTags: item.historicalTags,
+        line: item.line,
+        lineLabel: item.lineLabel,
+        targetAlias: item.targetAlias,
+        testAlias: item.testAlias,
+        roundAlias: item.roundAlias,
+        reasonText: item.reasonText,
+        action: item.nextStep,
+        evidenceRefs: item.evidenceRefs,
+        demo: item.demo
+      };
+    });
+  }
+
+  function w08ContextReasons(observedLines) {
+    var reasons = [];
+    if (observedLines.length < 2) return reasons;
+    var base = observedLines[0];
+    function add(code) { if (!reasons.includes(code)) reasons.push(code); }
+    observedLines.slice(1).forEach(function (line) {
+      if (line.targetIdHash !== base.targetIdHash) add('target-changed');
+      if (line.profileHash !== base.profileHash) add('profile-changed');
+      if (line.targetKind !== base.targetKind) add('target-kind-changed');
+      if (line.sourceType !== base.sourceType || line.attribution !== base.attribution) add('attribution-changed');
+      if (line.adapterVersionClass !== base.adapterVersionClass || line.adapterVersionHash !== base.adapterVersionHash) add('adapter-version-changed');
+      if (line.targetVersionHash !== base.targetVersionHash || line.targetHash !== base.targetHash) add('target-version-changed');
+      if (w08ResourceConditionKey(line.resource) !== w08ResourceConditionKey(base.resource)) add('resource-condition-changed');
+    });
+    return reasons;
+  }
+
+  function w08FindingMetrics(findings) {
+    var metrics = { currentProblemCount: 0, historicalRiskCount: 0, currentFailureCount: 0 };
+    findings.forEach(function (item) {
+      if (item.currentProblem) metrics.currentProblemCount += 1;
+      if (item.historicalRisk) metrics.historicalRiskCount += 1;
+      if (item.currentProblem && item.currentState === 'failed' &&
+          ['new_failure', 'persistent_failure', 'recurrence', 'current_failure'].includes(item.category)) {
+        metrics.currentFailureCount += 1;
+      }
+    });
+    return metrics;
+  }
+
+  function w08AnalyzeWindow(roundViews, demo) {
+    var rules = w08CloneRules();
+    var rounds = roundViews;
+    var roundLineMaps = rounds.map(function (rv) {
+      var map = Object.create(null);
+      rv.round.lines.forEach(function (line) { map[line.line] = line; });
+      return map;
+    });
+    var lineContext = {};
+    var findings = [];
+    var knownGaps = [];
+    var stableTests = 0;
+    var testsObserved = 0;
+    for (var li = 0; li < W07_LINES.length; li += 1) {
+      var line = W07_LINES[li];
+      var observed = [];
+      rounds.forEach(function (rv, ri) {
+        var snap = roundLineMaps[ri][line];
+        if (snap && snap.sourceType !== 'unavailable' && snap.status !== 'not-run') observed.push(snap);
+      });
+      var reasons = w08ContextReasons(observed);
+      lineContext[line] = { compatible: reasons.length === 0, reasons: reasons };
+      if (W07_PRIMARY_LINES.includes(line)) {
+        rounds.forEach(function (rv, ri) {
+          var snap = roundLineMaps[ri][line];
+          var code = null;
+          var state = null;
+          if (!snap) { code = 'missing-line'; state = 'missing-line'; }
+          else if (snap.sourceType === 'unavailable' || snap.status === 'not-run') { code = 'line-unavailable'; state = 'line-unavailable'; }
+          else if (snap.status === 'incomplete') { code = 'line-incomplete'; state = 'line-incomplete'; }
+          else if (snap.status === 'skipped') { code = 'line-skipped'; state = 'line-skipped'; }
+          else if (snap.status === 'no-tests') { code = 'line-no-tests'; state = 'line-no-tests'; }
+          if (code) {
+            findings.push(w08CreateFinding({
+              category: 'coverage_missing', line: line, targetAlias: snap ? snap.targetAlias : null,
+              testAlias: null, roundAlias: rv.alias, reasonCodes: [code],
+              currentState: state,
+              timeline: [{
+                roundAlias: rv.alias, state: state, stateLabel: W08_STATE_LABELS[state] || '无效状态',
+                status: snap ? snap.status : null, durationMs: null, failureRef: null, logRef: null
+              }],
+              evidenceRefs: [{
+                roundAlias: rv.alias, line: line, targetAlias: snap ? snap.targetAlias : null,
+                testAlias: null, sourceHash: rv.round.sourceHash,
+                status: snap ? snap.status : null, failureRef: null, logRef: null
+              }],
+              demo: demo
+            }));
+          }
+        });
+      } else {
+        var unavailableRounds = [];
+        var gapCodes = [];
+        rounds.forEach(function (rv, ri) {
+          var snap = roundLineMaps[ri][line];
+          if (snap && (snap.sourceType === 'unavailable' || snap.status === 'not-run')) {
+            unavailableRounds.push(rv.alias);
+            snap.gaps.forEach(function (code) { if (!gapCodes.includes(code)) gapCodes.push(code); });
+          }
+        });
+        if (unavailableRounds.length > 0) {
+          var gapCode = (line === 'W' || gapCodes.includes('w-self')) ? 'w-self'
+            : (gapCodes.includes('not-integrated') ? 'not-integrated' : 'other-gap');
+          knownGaps.push({
+            line: line,
+            lineLabel: w08LineLabel(line),
+            code: gapCode,
+            label: gapCode === 'other-gap' ? '未接入或未运行缺口（非失败）' : W07_GAP_LABELS[gapCode],
+            attribution: 'unavailable',
+            roundAliases: unavailableRounds
+          });
+        }
+      }
+      var testUnion = Object.create(null);
+      rounds.forEach(function (rv, ri) {
+        var snap = roundLineMaps[ri][line];
+        if (!snap) return;
+        snap.tests.forEach(function (test) {
+          if (!testUnion[test.testKey]) testUnion[test.testKey] = { testKey: test.testKey, testAlias: test.testAlias };
+        });
+      });
+      var testKeys = Object.keys(testUnion).sort();
+      if (!lineContext[line].compatible && testKeys.length === 0) {
+        var ctxRefs = [];
+        var ctxTimeline = [];
+        var ctxLastSnap = null;
+        rounds.forEach(function (rv, ri) {
+          var snap = roundLineMaps[ri][line];
+          if (!snap) return;
+          ctxLastSnap = snap;
+          ctxTimeline.push({
+            roundAlias: rv.alias, state: snap.status, stateLabel: W07_STATUS_LABELS[snap.status] || '无效状态',
+            status: snap.status, durationMs: null, failureRef: null, logRef: null
+          });
+          ctxRefs.push({
+            roundAlias: rv.alias, line: line, targetAlias: snap.targetAlias, testAlias: null,
+            sourceHash: rv.round.sourceHash, status: snap.status, failureRef: null, logRef: null
+          });
+        });
+        findings.push(w08CreateFinding({
+          category: 'review_needed', line: line,
+          targetAlias: observed.length ? observed[observed.length - 1].targetAlias : null,
+          testAlias: null, roundAlias: rounds.length ? rounds[rounds.length - 1].alias : null,
+          currentState: ctxLastSnap ? ctxLastSnap.status : null,
+          reasonCodes: lineContext[line].reasons, timeline: ctxTimeline, evidenceRefs: ctxRefs, demo: demo
+        }));
+      }
+      for (var ki = 0; ki < testKeys.length; ki += 1) {
+        var testKey = testKeys[ki];
+        var testAlias = testUnion[testKey].testAlias;
+        testsObserved += 1;
+        var stateEntries = rounds.map(function (rv, ri) {
+          var snap = roundLineMaps[ri][line] || null;
+          var st = w08RoundTestState(snap, testKey);
+          return { rv: rv, lineSnap: snap, test: st.test, state: st.state };
+        });
+        var built = w08BuildTimeline(stateEntries, line);
+        var last = stateEntries[stateEntries.length - 1];
+        var lastSnap = null;
+        for (var si = stateEntries.length - 1; si >= 0; si -= 1) {
+          if (stateEntries[si].lineSnap) { lastSnap = stateEntries[si].lineSnap; break; }
+        }
+        var targetAlias = lastSnap ? lastSnap.targetAlias : null;
+        var roundAlias = last.rv.alias;
+        function pushTestFinding(category, findingReasons, extra) {
+          var opts = {
+            category: category, line: line, targetAlias: targetAlias, testAlias: testAlias,
+            roundAlias: roundAlias, reasonCodes: findingReasons, timeline: built.timeline,
+            evidenceRefs: built.evidenceRefs, demo: demo, currentState: last.state
+          };
+          if (extra) Object.keys(extra).forEach(function (key) { opts[key] = extra[key]; });
+          findings.push(w08CreateFinding(opts));
+        }
+        if (!lineContext[line].compatible) {
+          pushTestFinding('review_needed', lineContext[line].reasons);
+          continue;
+        }
+        var cutoffValid = last.state === 'passed' || last.state === 'failed';
+        var windowComplete = stateEntries.every(function (entry) {
+          return entry.state === 'passed' || entry.state === 'failed';
+        });
+        var validOutcomes = stateEntries.filter(function (entry) {
+          return entry.state === 'passed' || entry.state === 'failed';
+        }).map(function (entry) {
+          return { roundAlias: entry.rv.alias, state: entry.state, test: entry.test };
+        });
+        var outcomeStates = validOutcomes.map(function (item) { return item.state; });
+        if (!cutoffValid) {
+          var unverifiedReason = 'invalid-test-status';
+          if (last.state === 'missing-line') unverifiedReason = 'cutoff-missing-line';
+          else if (last.state === 'missing-test') unverifiedReason = 'cutoff-missing-test';
+          else if (last.state === 'skipped') unverifiedReason = 'cutoff-test-skipped';
+          else if (last.state === 'line-incomplete') unverifiedReason = 'line-incomplete';
+          else if (last.state === 'line-skipped') unverifiedReason = 'cutoff-line-skipped';
+          else if (last.state === 'line-unavailable') unverifiedReason = 'line-unavailable';
+          else if (last.state === 'line-no-tests') unverifiedReason = 'line-no-tests';
+          pushTestFinding('unverified', [unverifiedReason]);
+          continue;
+        }
+        if (last.state === 'failed') {
+          if (!windowComplete) {
+            var currentReasons = ['current-failure', 'incomplete-history'];
+            if (!validOutcomes.slice(0, -1).some(function (item) { return item.state === 'passed'; })) {
+              currentReasons.push('no-comparable-pass-baseline');
+            }
+            pushTestFinding('current_failure', currentReasons);
+            continue;
+          }
+          if (validOutcomes.length < rules.minComparisonRounds) {
+            pushTestFinding('current_failure', ['current-failure', 'no-prior-observed']);
+            continue;
+          }
+          var earlier = outcomeStates.slice(0, -1);
+          if (earlier.includes('failed')) {
+            var firstFail = outcomeStates.indexOf('failed');
+            var passedBetween = outcomeStates.slice(firstFail + 1, -1).includes('passed');
+            if (passedBetween) pushTestFinding('recurrence', ['recurrence']);
+            else pushTestFinding('persistent_failure', ['persistent-failure']);
+          } else {
+            pushTestFinding('new_failure', ['new-failure']);
+          }
+          continue;
+        }
+        // 截止轮为有效通过。
+        if (!windowComplete) {
+          pushTestFinding('unverified', ['incomplete-history']);
+          continue;
+        }
+        var earlierStates = outcomeStates.slice(0, -1);
+        var hadEarlierFailure = earlierStates.includes('failed');
+        if (hadEarlierFailure) {
+          var recurrenceSeen = false;
+          var failedOnce = false;
+          var passedAfterFail = false;
+          outcomeStates.forEach(function (state) {
+            if (state === 'failed') {
+              if (passedAfterFail) recurrenceSeen = true;
+              failedOnce = true;
+            } else if (state === 'passed' && failedOnce) {
+              passedAfterFail = true;
+            }
+          });
+          var recoveredReasons = ['recovered'];
+          var historicalTags = ['prior-failure'];
+          if (recurrenceSeen) {
+            recoveredReasons.push('historical-recurrence');
+            historicalTags.push('historical-recurrence');
+          }
+          pushTestFinding('recovered', recoveredReasons, { historicalTags: historicalTags });
+          // 早期失败恢复后仍检测近期连续通过轮次的变慢，避免 recovered 永久掩盖当前持续变慢。
+          var lastFailIndex = -1;
+          for (var hi = 0; hi < stateEntries.length; hi += 1) {
+            if (stateEntries[hi].state === 'failed') lastFailIndex = hi;
+          }
+          var trailStart = lastFailIndex + 1;
+          if (stateEntries.length - trailStart >= 2) {
+            var postSlow = w08EvaluateSlowdown(stateEntries, trailStart, rules);
+            if (postSlow.valid && postSlow.category) {
+              pushTestFinding(postSlow.category, w08SlowdownReasons(postSlow.category, true));
+            }
+          }
+          continue;
+        }
+        if (validOutcomes.length < rules.minComparisonRounds) {
+          // 单轮有效通过：不误报稳定/恢复/退化，不生成虚假发现；保留区间不足说明。
+          continue;
+        }
+        var slow = w08EvaluateSlowdown(stateEntries, 0, rules);
+        if (!slow.valid) {
+          pushTestFinding('unverified', ['invalid-duration']);
+          continue;
+        }
+        if (slow.category) {
+          pushTestFinding(slow.category, w08SlowdownReasons(slow.category, false));
+          continue;
+        }
+        stableTests += 1;
+      }
+    }
+    var finalized = w08FinalizeFindings(findings);
+    var counts = {};
+    W08_ACTIONABLE_CATEGORIES.forEach(function (category) { counts[category] = 0; });
+    finalized.forEach(function (item) { counts[item.category] = (counts[item.category] || 0) + 1; });
+    var metrics = w08FindingMetrics(finalized);
+    var lineTrends = W07_LINES.map(function (line) {
+      return {
+        line: line,
+        lineLabel: w08LineLabel(line),
+        primary: W07_PRIMARY_LINES.includes(line),
+        contextCompatible: lineContext[line].compatible,
+        contextReasons: lineContext[line].reasons.map(function (code) {
+          return { code: code, label: W08_REASON_LABELS[code] || '其他原因' };
+        }),
+        rounds: rounds.map(function (rv, ri) {
+          var snap = roundLineMaps[ri][line] || null;
+          if (!snap) {
+            return {
+              roundAlias: rv.alias, present: false, sourceType: null, attribution: null,
+              attributionLabel: '缺少该线', status: 'missing-line', statusLabel: '缺少线',
+              cause: null, causeLabel: null, counts: null, durationMs: null,
+              cpuAvgPct: null, memoryPeakMB: null, resourceAvailable: null,
+              targetAlias: null, version: null
+            };
+          }
+          var observed = snap.sourceType !== 'unavailable' && snap.status !== 'not-run';
+          return {
+            roundAlias: rv.alias, present: true, sourceType: snap.sourceType,
+            attribution: snap.attribution,
+            attributionLabel: W07_ATTRIBUTION_LABELS[snap.attribution] || '其他来源',
+            status: snap.status, statusLabel: W07_STATUS_LABELS[snap.status] || '未知状态',
+            cause: snap.cause, causeLabel: W07_CAUSE_LABELS[snap.cause] || '未知原因',
+            counts: { total: snap.counts.total, passed: snap.counts.passed, failed: snap.counts.failed, skipped: snap.counts.skipped },
+            durationMs: observed && snap.durationMs > 0 ? snap.durationMs : null,
+            cpuAvgPct: snap.resource.available && snap.resource.summary ? snap.resource.summary.cpuAvgPct : null,
+            memoryPeakMB: snap.resource.available && snap.resource.summary ? snap.resource.summary.memoryPeakMB : null,
+            resourceAvailable: snap.resource.available,
+            targetAlias: snap.targetAlias,
+            version: {
+              adapterVersionClass: snap.adapterVersionClass,
+              adapterVersionAlias: snap.adapterVersionClass === '1.0' ? '1.0' : '自定义',
+              adapterVersionHash: snap.adapterVersionHash,
+              targetVersionHash: snap.targetVersionHash,
+              targetHash: snap.targetHash
+            }
+          };
+        })
+      };
+    });
+    var verificationChecklist = w08BuildVerificationChecklist(finalized);
+    return {
+      findings: finalized,
+      verificationChecklist: verificationChecklist,
+      counts: counts,
+      summary: {
+        findingsTotal: finalized.length,
+        verificationCount: verificationChecklist.length,
+        counts: counts,
+        currentProblemCount: metrics.currentProblemCount,
+        historicalRiskCount: metrics.historicalRiskCount,
+        currentFailureCount: metrics.currentFailureCount,
+        stableTests: stableTests,
+        testsObserved: testsObserved,
+        knownGapCount: knownGaps.length,
+        primaryCoverageComplete: (counts.coverage_missing || 0) === 0,
+        evidenceGapCount: (counts.coverage_missing || 0) + (counts.unverified || 0) + (counts.review_needed || 0),
+        syntheticDemo: !!demo
+      },
+      lineTrends: lineTrends,
+      lineContext: lineContext,
+      knownGaps: knownGaps,
+      rounds: rounds.map(function (rv) {
+        return {
+          roundAlias: rv.alias,
+          generatedAt: rv.round.generatedAt,
+          sourceType: rv.round.sourceType,
+          sourceTypeLabel: rv.round.sourceType === 'synthetic' ? '合成协议示例（非实测）' : '本地脱敏实测',
+          kind: rv.round.kind,
+          sourceHash: rv.round.sourceHash,
+          lineCount: rv.round.lines.length
+        };
+      })
+    };
+  }
+
+  function w08BuildSyntheticArchive() {
+    var roundConfigs = [
+      {
+        roundId: 'w08-synth-demo-round-1', generatedAt: '2026-12-14T09:00:02.000Z',
+        startedAt: '2026-12-14T09:00:00.000Z', endedAt: '2026-12-14T09:00:01.000Z',
+        cpu: 6, mem: 24, targetVersion: 'w08-synth-demo-v1', omitR: false
+      },
+      {
+        roundId: 'w08-synth-demo-round-2', generatedAt: '2026-12-14T10:00:02.000Z',
+        startedAt: '2026-12-14T10:00:00.000Z', endedAt: '2026-12-14T10:00:01.000Z',
+        cpu: 8, mem: 27, targetVersion: 'w08-synth-demo-v1', omitR: false
+      },
+      {
+        roundId: 'w08-synth-demo-round-3', generatedAt: '2026-12-14T11:00:02.000Z',
+        startedAt: '2026-12-14T11:00:00.000Z', endedAt: '2026-12-14T11:00:01.000Z',
+        cpu: 10, mem: 31, targetVersion: 'w08-synth-demo-v2', omitR: true
+      },
+      {
+        roundId: 'w08-synth-demo-round-4', generatedAt: '2026-12-14T12:00:02.000Z',
+        startedAt: '2026-12-14T12:00:00.000Z', endedAt: '2026-12-14T12:00:01.000Z',
+        cpu: 12, mem: 35, targetVersion: 'w08-synth-demo-v2', omitR: false
+      }
+    ];
+    var aStatuses = [
+      ['passed', 'passed', 'passed', 'failed'],
+      ['failed', 'failed', 'failed', 'failed'],
+      ['failed', 'passed', 'failed', 'failed'],
+      ['failed', 'passed', 'passed', 'passed'],
+      ['passed', 'passed', 'passed', 'passed'],
+      ['passed', 'passed', 'passed', 'passed']
+    ];
+    var aDurations = [
+      [10, 10.2, 10.5, 12],
+      [6, 6.2, 6.4, 6.6],
+      [5, 5, 6, 6.4],
+      [7, 7, 7.2, 7.4],
+      [10, 20, 35, 55],
+      [5, 5, 5, 5]
+    ];
+    var receipts = [];
+    for (var ri = 0; ri < roundConfigs.length; ri += 1) {
+      var cfg = roundConfigs[ri];
+      var lines = [];
+      var aTests = aStatuses.map(function (states, index) {
+        return {
+          id: 'SYN-A-0' + (index + 1),
+          status: states[ri],
+          durationMs: states[ri] === 'failed' ? aDurations[index][ri] : aDurations[index][ri]
+        };
+      });
+      var aFailed = aTests.some(function (t) { return t.status === 'failed'; });
+      lines.push(w08SyntheticLine('A', 'A-W08-SYNTH', 'A 合成演示线', aTests, {
+        status: aFailed ? 'failed' : 'passed', exitCode: aFailed ? 1 : 0,
+        cfg: cfg, targetVersion: 'w08-synth-demo-v1', lineDuration: 24 + ri
+      }));
+      if (!cfg.omitR) {
+        lines.push(w08SyntheticLine('R', 'R-W08-SYNTH', 'R 合成演示线', [
+          { id: 'SYN-R-01', status: 'passed', durationMs: 8 + ri * 0.5 }
+        ], { status: 'passed', exitCode: 0, cfg: cfg, targetVersion: 'w08-synth-demo-v1', lineDuration: 18 + ri }));
+      }
+      lines.push(w08SyntheticLine('H', 'H-W08-SYNTH', 'H 合成演示线', [
+        { id: 'SYN-H-01', status: ri === 3 ? 'skipped' : 'passed', durationMs: 5 },
+        { id: 'SYN-H-02', status: 'passed', durationMs: 5.5 }
+      ], { status: 'passed', exitCode: 0, cfg: cfg, targetVersion: 'w08-synth-demo-v1', lineDuration: 14 + ri }));
+      lines.push(w08SyntheticLine('iOS', 'IOS-W08-SYNTH', 'iOS 合成演示线', [
+        { id: 'SYN-IOS-01', status: 'passed', durationMs: 6 + ri * 0.2 }
+      ], { status: 'passed', exitCode: 0, cfg: cfg, targetVersion: cfg.targetVersion, lineDuration: 16 + ri }));
+      ['V', 'T', 'D', 'W'].forEach(function (line, offset) {
+        var prefix = line === 'iOS' ? 'IOS' : line;
+        lines.push(w08SyntheticLine(line, prefix + '-W08-SYNTH', line + ' 合成演示线', [
+          { id: 'SYN-' + line + '-01', status: 'passed', durationMs: 3 + offset * 0.5 + ri * 0.1 }
+        ], { status: 'passed', exitCode: 0, cfg: cfg, targetVersion: 'w08-synth-demo-v1', lineDuration: 9 + offset + ri }));
+      });
+      var built = w07BuildReceipt({
+        kind: 'synthetic-protocol',
+        roundId: cfg.roundId,
+        title: 'W08 合成多轮故障样例（非实测）',
+        generatedAt: cfg.generatedAt,
+        lines: lines
+      });
+      if (!built.ok) return null;
+      receipts.push(built.receipt);
+    }
+    var archive = w08BuildArchive({ rounds: receipts, projectSummary: null, targetCommit: null });
+    return archive.ok ? archive.archive : null;
+  }
+
+  function w08SyntheticLine(line, targetId, targetLabel, tests, opts) {
+    var cfg = opts.cfg;
+    var records = tests.map(function (test) {
+      return { id: test.id, status: test.status, durationMs: test.durationMs };
+    });
+    return {
+      line: line,
+      sourceType: 'synthetic',
+      targetId: targetId,
+      targetLabel: targetLabel,
+      targetKind: 'protocol-synthetic',
+      status: opts.status,
+      cause: 'none',
+      profile: null,
+      startedAt: cfg.startedAt,
+      endedAt: cfg.endedAt,
+      durationMs: opts.lineDuration,
+      exitCode: opts.exitCode,
+      version: { adapterVersion: '1.0', targetVersion: opts.targetVersion, targetHash: null },
+      testRecords: records,
+      resource: {
+        available: true, scope: 'synthetic', method: 'synthetic', rssUnit: 'MB',
+        cpuBasis: 'logical-cpu-capacity-share', logicalCpus: 4,
+        summary: { cpuAvgPct: cfg.cpu, memoryPeakMB: cfg.mem, cpuTimeMs: 20 + cfg.cpu },
+        samples: [{ at: cfg.endedAt, cpuPct: cfg.cpu, memoryMB: cfg.mem }],
+        reason: null
+      },
+      gaps: [
+        { code: 'synthetic-protocol', text: '合成协议示例，非真实测试结果' },
+        { code: 'scope-limited', text: '仅代表该目标小套件，不代表全项目或整线验收' }
+      ]
+    };
+  }
+
+  function w08EmptyWindowResult(demo) {
+    var counts = {};
+    W08_ACTIONABLE_CATEGORIES.forEach(function (category) { counts[category] = 0; });
+    return {
+      findings: [],
+      verificationChecklist: [],
+      counts: counts,
+      summary: {
+        findingsTotal: 0, verificationCount: 0, counts: counts,
+        currentProblemCount: 0, historicalRiskCount: 0, currentFailureCount: 0,
+        stableTests: 0, testsObserved: 0, knownGapCount: 0,
+        primaryCoverageComplete: false, evidenceGapCount: 0, syntheticDemo: !!demo
+      },
+      lineTrends: W07_LINES.map(function (line) {
+        return {
+          line: line, lineLabel: w08LineLabel(line), primary: W07_PRIMARY_LINES.includes(line),
+          contextCompatible: true, contextReasons: [], rounds: []
+        };
+      }),
+      lineContext: {},
+      knownGaps: [],
+      rounds: []
+    };
+  }
+
+  function w08ResolveRoundIndex(rounds, key, alias, fallback) {
+    if (key !== undefined && key !== null) {
+      for (var i = 0; i < rounds.length; i += 1) {
+        if (rounds[i].round.roundKey === key) return i;
+      }
+      return -1;
+    }
+    if (alias !== undefined && alias !== null) {
+      for (var j = 0; j < rounds.length; j += 1) {
+        if (w08RoundAlias(j) === alias) return j;
+      }
+      return -1;
+    }
+    return fallback;
+  }
+
+  function w08AnalyzeArchive(archive, rawOptions) {
+    var checked = w08ValidateArchive(archive);
+    if (!checked.ok) return checked;
+    var clean = checked.archive;
+    var options = w08IsPlainObject(rawOptions) ? rawOptions : {};
+    var rounds = clean.rounds.map(function (round, index) {
+      return { round: round, alias: w08RoundAlias(index), index: index };
+    });
+    var sourceMode = rounds.length ? rounds[0].round.sourceType : 'none';
+    var baselineIndex = 0;
+    var cutoffIndex = rounds.length ? rounds.length - 1 : -1;
+    var selectionValid = true;
+    var selectionMessage = '';
+    if (rounds.length > 0) {
+      if (w08HasOwn(options, 'baselineKey') || w08HasOwn(options, 'baselineAlias')) {
+        baselineIndex = w08ResolveRoundIndex(rounds, options.baselineKey, options.baselineAlias, 0);
+        if (baselineIndex < 0) {
+          selectionValid = false;
+          selectionMessage = '所选基线轮次不存在，请从当前档案重新选择';
+        }
+      }
+      if (w08HasOwn(options, 'cutoffKey') || w08HasOwn(options, 'cutoffAlias')) {
+        cutoffIndex = w08ResolveRoundIndex(rounds, options.cutoffKey, options.cutoffAlias, rounds.length - 1);
+        if (cutoffIndex < 0 && selectionValid) {
+          selectionValid = false;
+          selectionMessage = '所选截止轮次不存在，请从当前档案重新选择';
+        }
+      }
+      if (selectionValid && baselineIndex > cutoffIndex) {
+        selectionValid = false;
+        selectionMessage = '基线轮次晚于截止轮次，请调整选择（截止轮之后数据不参与结论）';
+      }
+    }
+    var windowViews = selectionValid && rounds.length ? rounds.slice(baselineIndex, cutoffIndex + 1) : [];
+    var comparisonAvailable = selectionValid && windowViews.length >= W08_RULES.minComparisonRounds;
+    var fingerprint = w08ArchiveFingerprint(clean);
+    var scope = {
+      archiveFormat: emptySafe(clean.format, W08_ARCHIVE_FORMAT),
+      archiveVersion: clean.formatVersion,
+      archiveGeneratedAt: clean.generatedAt,
+      archiveFingerprint: fingerprint,
+      sourceMode: sourceMode,
+      sourceModeLabel: sourceMode === 'synthetic' ? '合成协议示例（非实测）'
+        : (sourceMode === 'redacted-local' ? '本地脱敏实测' : '空档案'),
+      baselineAlias: rounds.length && selectionValid ? rounds[baselineIndex].alias : null,
+      cutoffAlias: rounds.length && selectionValid ? rounds[cutoffIndex].alias : null,
+      windowRoundAliases: windowViews.map(function (rv) { return rv.alias; }),
+      archiveRoundCount: rounds.length,
+      windowRoundCount: windowViews.length,
+      excludedBeforeBaselineCount: rounds.length && selectionValid ? baselineIndex : 0,
+      excludedAfterCutoffCount: rounds.length && selectionValid ? rounds.length - 1 - cutoffIndex : 0,
+      selectionValid: selectionValid,
+      selectionMessage: selectionMessage,
+      comparisonAvailable: comparisonAvailable
+    };
+    function emptySafe(value, fallback) {
+      return typeof value === 'string' ? value : fallback;
+    }
+    var realResult;
+    var demoResult = null;
+    if (!selectionValid || rounds.length === 0) {
+      realResult = w08EmptyWindowResult(false);
+    } else if (sourceMode === 'synthetic') {
+      demoResult = w08AnalyzeWindow(windowViews, true);
+      realResult = w08EmptyWindowResult(false);
+      realResult.lineTrends = demoResult.lineTrends;
+      realResult.rounds = demoResult.rounds;
+      realResult.knownGaps = [];
+      realResult.summary.knownGapCount = 0;
+      realResult.summary.realEvidenceAvailable = false;
+      realResult.summary.syntheticDemo = true;
+    } else {
+      realResult = w08AnalyzeWindow(windowViews, false);
+      realResult.summary.realEvidenceAvailable = true;
+    }
+    realResult.summary.comparisonAvailable = comparisonAvailable;
+    if (demoResult) demoResult.summary.comparisonAvailable = comparisonAvailable;
+    var targetRaw = w08HasOwn(options, 'targetCommit') ? options.targetCommit : clean.targetCommit;
+    var projectChecks = {
+      separate: true,
+      linkedToRounds: false,
+      present: !!clean.projectSummary,
+      notice: '项目级本地检查摘要与 W07 分线轮次相互独立，不自动关联；仅作本地证据分析，不授予合并结论。',
+      targetCommit: null,
+      analysis: null
+    };
+    if (clean.projectSummary) {
+      var localResult = w08AnalyzeLocalChecks(clean.projectSummary, targetRaw);
+      if (localResult.ok) {
+        projectChecks.targetCommit = localResult.analysis.targetCommit;
+        projectChecks.analysis = localResult.analysis;
+      } else {
+        projectChecks.error = '项目级本地检查摘要无法分析（脱敏错误）';
+      }
+    } else {
+      var targetCheck = w08NormalizeTargetCommit(targetRaw);
+      projectChecks.targetCommit = {
+        status: targetCheck.valid ? (targetCheck.provided ? 'not-analyzed' : 'not-provided') : 'invalid',
+        provided: targetCheck.provided, valid: targetCheck.valid,
+        value: targetCheck.value, matchedStart: false, matchedFinal: false, matched: false,
+        label: targetCheck.valid ? (targetCheck.provided ? '未载入摘要，目标提交未核对' : '未提供目标提交') : '目标提交格式无效'
+      };
+    }
+    var demo = {
+      present: !!demoResult,
+      note: demoResult ? '合成协议演示（非实测）：仅验证多轮规则，不计入真实失败/恢复/退化结论。' : '当前档案无合成演示。',
+      summary: demoResult ? demoResult.summary : null,
+      findings: demoResult ? demoResult.findings : [],
+      verificationChecklist: demoResult ? demoResult.verificationChecklist : [],
+      knownGaps: demoResult ? demoResult.knownGaps : []
+    };
+    var analysis = {
+      archive: {
+        format: clean.format,
+        formatVersion: clean.formatVersion,
+        generatedAt: clean.generatedAt,
+        fingerprint: fingerprint
+      },
+      scope: scope,
+      rules: w08CloneRules(),
+      rulesExplanation: [
+        '仅使用基线到截止轮（含两端）区间；基线之前与截止轮之后数据不参与结论/复验清单。',
+        '当前问题与历史风险分列：当前问题包括截止轮失败、当前变慢及当前证据缺口；历史风险仅指当前截止轮已有效通过但历史上曾失败（含历史复发）的恢复记录，不代表当前仍失败。',
+        '失败类：不跨缺测/跳过/无结果/不兼容间隔过滤拼接历史。窗口完整且线别上下文兼容时：截止轮失败且此前有效观测全部通过判新增失败；截止轮失败且历史已出现失败、首次失败后至该轮前未见有效通过（如 fail→fail、pass→fail→fail）判连续失败；历史曾失败后出现有效通过再在截止轮失败优先判修复后复发；单轮失败或历史不完整的截止轮失败记当前失败并标需复验（不宣称新增回归/连续失败）；截止轮通过且历史完整才可判恢复，当前恢复不把历史复发标成当前失败。',
+        '变慢类：对截止轮连续有效通过段（含历史恢复后的近期通过段）校验正耗时；相邻通过轮次增幅 ≥' + W08_RULES.slowdownPct + '% 且绝对增加 ≥' + W08_RULES.slowdownAbsMs + ' ms 记为变慢；末尾连续 ' + W08_RULES.persistentSlowdownTransitions + ' 个及以上变慢转换记为持续变慢；早期恢复不会掩盖近期持续变慢。',
+        '线别上下文（目标/配置/类型/来源归属/适配器版本/目标版本指纹/资源采样口径）不一致时全部相关测试标记待复核，不跨间隙误报稳定/恢复/退化。',
+        '主覆盖 A/R/H/iOS 缺席、未运行、不完整、跳过或无测试标记覆盖缺失；测试缺项/跳过/历史不完整记未复验；单轮有效通过不报稳定/恢复；V/T/D/W 未接入列已知缺口且不计失败。',
+        '项目级摘要独立分析，仅作声明字段的本地证据完整度分析，不授予合并结论，也不自动关联任何 W07 轮次。'
+      ],
+      summary: Object.assign({}, realResult.summary, {
+        comparisonAvailable: comparisonAvailable,
+        selectionValid: selectionValid,
+        demoFindingsTotal: demoResult ? demoResult.findings.length : 0,
+        sourceMode: sourceMode
+      }),
+      findings: realResult.findings,
+      verificationChecklist: realResult.verificationChecklist,
+      lineTrends: realResult.lineTrends || [],
+      knownGaps: realResult.knownGaps || [],
+      rounds: realResult.rounds || [],
+      demo: demo,
+      projectChecks: projectChecks,
+      limitations: [
+        'W07 目标资源为单次 rusage 摘要（短测边界，不含整机或连续监控），不作阈值/长期性能因果结论。',
+        'V/T/D 无内置生产者时仅支持显式外部脱敏协议，未接入不冒充运行/失败/恢复；W 为观测层自身。',
+        '合成协议示例仅用于规则演示，全部标记合成演示并排除出真实回归结论。',
+        '项目级检查摘要与 W07 分线轮次相互独立；仅作声明字段完整度分析，未核验实际日志/签名/运行，不授予合并结论；目标提交必须为完整 Git SHA 且精确相等，合成演示摘要禁止视为真实就绪。',
+        '缺失、跳过、不完整、合成、版本或目标/资源采样口径不兼容不跨间隙推断连续失败或恢复/稳定/退化；当前失败/待复验仍明确列出；恢复后近期变慢仍作为当前问题单列；仅保留可复核的本地别名/哈希/证据引用。'
+      ]
+    };
+    return { ok: true, analysis: analysis };
+  }
+
+  function w08FilterFindings(findings, rawFilters) {
+    var filters = w08IsPlainObject(rawFilters) ? rawFilters : {};
+    var line = filters.line && filters.line !== 'all' ? filters.line : null;
+    var category = filters.category && filters.category !== 'all' ? filters.category : null;
+    var priority = filters.priority && filters.priority !== 'all' ? filters.priority : null;
+    var query = typeof filters.query === 'string' ? filters.query.trim().toLowerCase().slice(0, 80) : '';
+    return (Array.isArray(findings) ? findings : []).filter(function (item) {
+      if (line && item.line !== line) return false;
+      if (category && item.category !== category) return false;
+      if (priority && item.priority !== priority) return false;
+      if (query) {
+        var haystack = [
+          item.id, item.category, item.categoryLabel, item.nature || '', item.natureLabel || '',
+          item.currentState || '', item.currentStateLabel || '', item.currentState || '', item.priority,
+          item.line, item.lineLabel, item.targetAlias || '', item.testAlias || '', item.roundAlias || '',
+          item.reasonText, item.summary
+        ].join(' ').toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }
+
+  function w08FormatDuration(ms) {
+    if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+    return w07FormatDurationMs(ms);
+  }
+
+  function w08EvidenceRefText(ref) {
+    var parts = [ref.roundAlias, ref.line, ref.targetAlias || '目标缺失'];
+    if (ref.testAlias) parts.push(ref.testAlias);
+    if (ref.status) parts.push(ref.status);
+    if (ref.failureRef) parts.push(ref.failureRef);
+    if (ref.logRef) parts.push(ref.logRef);
+    if (ref.sourceHash) parts.push('来源' + ref.sourceHash.slice(0, 12));
+    return parts.join('/');
+  }
+
+  function w08RenderQualityMarkdown(report) {
+    var lines = [];
+    lines.push('# W08 工程质量中心与持续回归报告');
+    lines.push('');
+    lines.push('- 报告格式：`' + W08_REPORT_FORMAT + '` / 版本 `' + W08_REPORT_VERSION + '`（确定性离线生成）');
+    lines.push('- 档案：`' + report.archive.format + '` / `' + report.archive.formatVersion + '`；指纹 `' + report.archive.fingerprint + '`；生成时间 `' + report.archive.generatedAt + '`');
+    lines.push('- 范围：来源模式=' + report.scope.sourceModeLabel + '；基线 `' + (report.scope.baselineAlias || '—') + '` → 截止 `' + (report.scope.cutoffAlias || '—') + '`；区间轮次 ' + report.scope.windowRoundCount + ' / 档案 ' + report.scope.archiveRoundCount + '；区间后排除 ' + report.scope.excludedAfterCutoffCount + ' 轮');
+    if (!report.scope.selectionValid) lines.push('- 选择无效：' + report.scope.selectionMessage + '（不输出任何通过/恢复/退化结论）');
+    if (report.demo.present) lines.push('- 合成演示：当前档案为合成协议示例（非实测）；真实 findings/counts 为空，演示发现单列并明确 excludedFromReal，不代表真实故障/恢复/退化。');
+    if (!report.summary.comparisonAvailable) lines.push('- 对比不可用：至少需要 ' + W08_RULES.minComparisonRounds + ' 个有效区间轮次；单轮/空数据不判断新增、恢复、稳定或退化；单轮实际失败仅列为当前失败/待复验。');
+    lines.push('- 规则版本：`' + report.rules.rulesVersion + '`；变慢阈值：相对 ≥' + report.rules.slowdownPct + '% 且绝对 ≥' + report.rules.slowdownAbsMs + ' ms；持续变慢需末尾连续 ' + report.rules.persistentSlowdownTransitions + ' 次变慢转换');
+    lines.push('- 问题性质：当前问题 ' + (report.summary.currentProblemCount || 0) + '（其中当前失败 ' + (report.summary.currentFailureCount || 0) +
+      '），历史风险 ' + (report.summary.historicalRiskCount || 0) + '，证据缺口 ' + (report.summary.evidenceGapCount || 0) +
+      '；当前恢复/历史复发只作历史风险，不冒充当前失败；早期恢复不掩盖近期持续变慢。');
+    lines.push('');
+    lines.push('## 规则与区间');
+    report.rulesExplanation.forEach(function (item) { lines.push('- ' + item); });
+    lines.push('');
+    lines.push('## 优先事项与复验清单（真实）');
+    lines.push('');
+    lines.push('| 发现 | 优先级 | 性质 | 类别 | 当前状态 | 线别 | 目标/检查项 | 轮次 | 原因 | 下一步复验 |');
+    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    if (report.findings.length === 0) {
+      lines.push('| — | — | — | — | — | — | — | — | 无真实可执行发现 | — |');
+    } else {
+      report.findings.forEach(function (item) {
+        lines.push('| ' + item.id + ' | ' + item.priorityLabel + '（' + item.priority + '） | ' + (item.natureLabel || '—') +
+          ' | ' + item.categoryLabel + ' | ' + (item.currentStateLabel || '—') +
+          ' | ' + item.line + ' | ' + (item.targetAlias || '—') + (item.testAlias ? ' / ' + item.testAlias : ' / 整线') +
+          ' | ' + (item.roundAlias || '—') + ' | ' + item.reasonText + ' [' + item.reasonCodes.join(', ') + '] | ' + item.nextStep + ' |');
+      });
+    }
+    lines.push('');
+    if (report.verificationChecklist.length > 0) {
+      lines.push('### 复验清单与证据引用');
+      lines.push('');
+      report.verificationChecklist.forEach(function (item) {
+        var refs = item.evidenceRefs.slice(0, 6).map(function (ref) { return w08EvidenceRefText(ref); }).join('；');
+        if (item.evidenceRefs.length > 6) refs += '；…共 ' + item.evidenceRefs.length + ' 条';
+        lines.push('- `' + item.id + '` [' + item.priorityLabel + '] [' + (item.natureLabel || '—') + ' / ' + (item.currentStateLabel || '—') + '] ' +
+          (item.testAlias || item.lineLabel) + '：' + item.action + '；证据：' + (refs || '无'));
+      });
+      lines.push('');
+    }
+    if (report.knownGaps.length > 0) {
+      lines.push('## 已知未接入/观测层缺口（非失败）');
+      lines.push('');
+      report.knownGaps.forEach(function (gap) {
+        lines.push('- ' + gap.lineLabel + '：' + gap.label + '（轮次：' + gap.roundAliases.join('、') + '）');
+      });
+      lines.push('');
+    }
+    if (report.demo.present && report.demo.findings.length > 0) {
+      lines.push('## 合成演示发现（非实测，excludedFromReal=true）');
+      lines.push('');
+      lines.push('| 发现 | 优先级 | 性质 | 类别 | 当前状态 | 线别 | 目标/检查项 | 原因 |');
+      lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
+      report.demo.findings.forEach(function (item) {
+        lines.push('| ' + item.id + ' | ' + item.priorityLabel + ' | ' + (item.natureLabel || '—') + ' | ' + item.categoryLabel +
+          ' | ' + (item.currentStateLabel || '—') + ' | ' + item.line +
+          ' | ' + (item.targetAlias || '—') + (item.testAlias ? ' / ' + item.testAlias : ' / 整线') +
+          ' | ' + item.reasonText + ' [' + item.reasonCodes.join(', ') + '] |');
+      });
+      lines.push('');
+    }
+    lines.push('## 各线历史趋势（区间内轮次）');
+    lines.push('');
+    lines.push('| 线别 | 归属/可比 | ' + report.rounds.map(function (r) { return r.roundAlias + '（' + r.generatedAt + '）'; }).join(' | ') + ' |');
+    lines.push('| --- | --- | ' + report.rounds.map(function () { return '---'; }).join(' | ') + ' |');
+    report.lineTrends.forEach(function (trend) {
+      var cells = trend.rounds.map(function (round) {
+        if (!round.present) return '缺少线';
+        if (round.status === 'not-run' || round.sourceType === 'unavailable') {
+          return round.statusLabel + ' / ' + round.attributionLabel;
+        }
+        var parts = [round.statusLabel, '测试 ' + (round.counts ? round.counts.total + '（' + round.counts.passed + '/' + round.counts.failed + '/' + round.counts.skipped + '）' : '—')];
+        parts.push('耗时 ' + (round.durationMs === null ? '—' : w08FormatDuration(round.durationMs)));
+        parts.push('CPU ' + (round.cpuAvgPct === null ? '—' : formatNumber(round.cpuAvgPct, 2) + '%') +
+          ' / RSS ' + (round.memoryPeakMB === null ? '—' : formatNumber(round.memoryPeakMB, 2) + ' MB'));
+        if (round.version) parts.push('目标版本 ' + round.version.targetVersionHash.slice(0, 12));
+        return parts.join(' · ');
+      });
+      var meta = (trend.contextCompatible ? '可比' : '待复核：' + trend.contextReasons.map(function (r) { return r.label; }).join('、'));
+      lines.push('| ' + trend.line + ' | ' + meta + ' | ' + cells.join(' | ') + ' |');
+    });
+    lines.push('');
+    lines.push('## 项目级本地检查（独立，与 W07 轮次不自动关联）');
+    lines.push('');
+    lines.push('- ' + report.projectChecks.notice);
+    if (report.projectChecks.analysis) {
+      var localMd = w08RenderLocalChecksMarkdown(report.projectChecks.analysis);
+      localMd.split('\n').forEach(function (line) {
+        if (!line) lines.push('');
+        else if (line.indexOf('# ') === 0) lines.push('### ' + line.slice(2));
+        else if (line.indexOf('## ') === 0) lines.push('#### ' + line.slice(3));
+        else lines.push(line);
+      });
+    } else {
+      lines.push('- 未载入项目级本地检查摘要；不会自动读取目录或关联 W07 轮次。');
+    }
+    lines.push('');
+    lines.push('## 边界与限制');
+    report.limitations.forEach(function (item) { lines.push('- ' + item); });
+    lines.push('');
+    lines.push('---');
+    lines.push('本报告由离线本地规则生成，不授予合并结论，不包含原始目标 ID、配置、测试 ID、路径、日志文本、账号或密钥。');
+    return lines.join('\n') + '\n';
+  }
+
+  function w08SerializeQualityReportJson(report) {
+    return JSON.stringify(report, null, 2) + '\n';
+  }
+
+  function w08BuildQualityReport(archive, rawOptions) {
+    var analyzed = w08AnalyzeArchive(archive, rawOptions);
+    if (!analyzed.ok) return analyzed;
+    var analysis = analyzed.analysis;
+    var report = {
+      reportType: W08_REPORT_FORMAT,
+      formatVersion: W08_REPORT_VERSION,
+      deterministic: true,
+      archive: analysis.archive,
+      scope: analysis.scope,
+      rules: analysis.rules,
+      rulesExplanation: analysis.rulesExplanation,
+      summary: analysis.summary,
+      findings: analysis.findings,
+      verificationChecklist: analysis.verificationChecklist,
+      lineTrends: analysis.lineTrends,
+      knownGaps: analysis.knownGaps,
+      rounds: analysis.rounds,
+      demo: analysis.demo,
+      projectChecks: analysis.projectChecks,
+      limitations: analysis.limitations
+    };
+    return {
+      ok: true,
+      report: report,
+      markdown: w08RenderQualityMarkdown(report),
+      json: w08SerializeQualityReportJson(report)
+    };
+  }
+
+  function w08AssessCollectionRound(receipt) {
+    var converted = w08ReceiptToRound(receipt);
+    if (!converted.ok) return converted;
+    var round = converted.round;
+    var issues = [];
+    var lineSummaries = [];
+    var knownGaps = [];
+    function qualityCounts(line) {
+      return line && line.counts ? {
+        total: line.counts.total, passed: line.counts.passed,
+        failed: line.counts.failed, skipped: line.counts.skipped
+      } : { total: 0, passed: 0, failed: 0, skipped: 0 };
+    }
+    function lineByCode(code) {
+      for (var i = 0; i < round.lines.length; i += 1) {
+        if (round.lines[i].line === code) return round.lines[i];
+      }
+      return null;
+    }
+    for (var pi = 0; pi < W07_PRIMARY_LINES.length; pi += 1) {
+      var lineCode = W07_PRIMARY_LINES[pi];
+      var line = lineByCode(lineCode);
+      var counts = qualityCounts(line);
+      var summaryItem = {
+        line: lineCode, lineLabel: w08LineLabel(lineCode),
+        status: line ? line.status : 'missing-line',
+        cause: line ? line.cause : 'none',
+        sourceType: line ? line.sourceType : null,
+        attribution: line ? line.attribution : null,
+        counts: counts,
+        issueCode: null
+      };
+      if (!line) {
+        summaryItem.issueCode = 'missing-line';
+        issues.push({
+          line: lineCode, lineLabel: w08LineLabel(lineCode), code: 'missing-line',
+          status: 'missing-line', cause: 'none', counts: counts,
+          detail: '主覆盖线缺失，采集结果不完整'
+        });
+        lineSummaries.push(summaryItem);
+        continue;
+      }
+      var issueCode = null;
+      var detail = null;
+      if (line.sourceType === 'unavailable' || line.status === 'not-run') {
+        issueCode = 'primary-line-not-run'; detail = '主覆盖线未运行/不可用';
+      } else if (line.sourceType !== 'redacted-local') {
+        issueCode = 'invalid-source'; detail = '主覆盖线来源不是本地脱敏真实现场采集';
+      } else if (line.status === 'incomplete') {
+        if (line.cause === 'timeout') { issueCode = 'timeout'; detail = '采集超时，未完成判定'; }
+        else if (line.cause === 'interrupted') { issueCode = 'interrupted'; detail = '采集中断，未完成判定'; }
+        else if (line.cause === 'output-incomplete') { issueCode = 'output-incomplete'; detail = '输出不完整或无法解析'; }
+        else if (line.cause === 'exit-abnormal') { issueCode = 'exit-abnormal'; detail = '退出异常，未按通过处理'; }
+        else { issueCode = 'incomplete'; detail = '采集状态不完整，未按通过处理'; }
+      } else if (line.status === 'failed' || counts.failed > 0) {
+        issueCode = 'actual-failure'; detail = '主覆盖存在实际失败测试（采集完成但测试未通过）';
+      } else if (line.status === 'no-tests' || counts.total === 0) {
+        issueCode = 'no-tests'; detail = '主覆盖线无测试结果';
+      } else if (line.status === 'skipped' || counts.skipped > 0) {
+        issueCode = 'skipped-tests'; detail = '主覆盖线存在跳过测试/整线跳过';
+      } else if (line.status !== 'passed' || counts.failed > 0 || counts.passed !== counts.total) {
+        issueCode = 'incomplete-status'; detail = '主覆盖状态或计数不完整';
+      }
+      if (issueCode) {
+        summaryItem.issueCode = issueCode;
+        issues.push({
+          line: lineCode, lineLabel: w08LineLabel(lineCode), code: issueCode,
+          status: line.status, cause: line.cause || 'none', counts: counts, detail: detail
+        });
+      }
+      lineSummaries.push(summaryItem);
+    }
+    for (var ai = 0; ai < W07_AUX_LINES.length; ai += 1) {
+      var auxCode = W07_AUX_LINES[ai];
+      var aux = lineByCode(auxCode);
+      if (aux && (aux.sourceType === 'unavailable' || aux.status === 'not-run')) {
+        knownGaps.push({
+          line: auxCode, lineLabel: w08LineLabel(auxCode),
+          code: auxCode === 'W' ? 'w-self' : 'not-integrated',
+          label: auxCode === 'W' ? W07_GAP_LABELS['w-self'] : W07_GAP_LABELS['not-integrated']
+        });
+      }
+    }
+    var status = 'passed';
+    var hasIncomplete = issues.some(function (item) {
+      return ['missing-line', 'primary-line-not-run', 'invalid-source', 'timeout', 'interrupted',
+        'output-incomplete', 'exit-abnormal', 'incomplete', 'incomplete-status'].includes(item.code);
+    });
+    if (issues.some(function (item) { return item.code === 'actual-failure'; })) status = 'failed';
+    else if (hasIncomplete) status = 'incomplete';
+    else if (issues.some(function (item) { return item.code === 'skipped-tests'; })) status = 'skipped';
+    else if (issues.some(function (item) { return item.code === 'no-tests'; })) status = 'no-tests';
+    else if (issues.length > 0) status = 'incomplete';
+    var passed = status === 'passed';
+    var quality = {
+      passed: passed,
+      status: status,
+      statusLabel: W08_COLLECTION_QUALITY_LABELS[status] || '采集质量异常',
+      exitCode: passed ? 0 : 2,
+      roundKey: round.roundKey,
+      sourceType: round.sourceType,
+      generatedAt: round.generatedAt,
+      issues: issues,
+      lineSummaries: lineSummaries,
+      knownGaps: knownGaps,
+      note: '仅评估本轮 W07 采集质量（A/R/H/iOS 主覆盖实际状态/失败/超时/中断/不完整/跳过/无测试）；已知 V/T/D/W 未接入缺口不阻断，纯性能抖动不在阻断条件内；非干净采集仍保留档案与报告，但 ok=false 并以退出码 2 提示。'
+    };
+    return { ok: true, quality: quality };
+  }
+
+  function w08ReattachReceipts(archive, receipts, rawOptions) {
+    var options = w08IsPlainObject(rawOptions) ? rawOptions : {};
+    if (!Array.isArray(receipts) || receipts.length === 0) return w08Fail('未提供待关联的 W07 回执');
+    var baseChecked = null;
+    if (archive !== null && archive !== undefined) {
+      baseChecked = w08ValidateArchive(archive);
+      if (!baseChecked.ok) return baseChecked;
+    }
+    var baseRounds = baseChecked ? baseChecked.archive.rounds.slice() : [];
+    var baseByKey = Object.create(null);
+    baseRounds.forEach(function (round) { baseByKey[round.roundKey] = round; });
+    var attachedKeys = Object.create(null);
+    if (Array.isArray(options.attachedKeys)) {
+      options.attachedKeys.forEach(function (key) {
+        if (typeof key === 'string') attachedKeys[key] = true;
+      });
+    }
+    var seenBatch = Object.create(null);
+    var actions = [];
+    var newReceipts = [];
+    var reattachedKeys = [];
+    var addedKeys = [];
+    for (var i = 0; i < receipts.length; i += 1) {
+      var converted = w08ReceiptToRound(receipts[i]);
+      if (!converted.ok) return converted;
+      var round = converted.round;
+      if (seenBatch[round.roundKey]) return w08Fail('所选回执包含重复轮次，已拒绝整批');
+      seenBatch[round.roundKey] = true;
+      var existing = baseByKey[round.roundKey];
+      if (existing) {
+        if (existing.sourceHash !== round.sourceHash) {
+          return w08Fail('同轮次键来源哈希冲突，拒绝整批（档案保持不变）');
+        }
+        if (attachedKeys[round.roundKey]) {
+          return w08Fail('所选回执包含重复轮次或该轮次已关联原始回执，已拒绝整批');
+        }
+        var probe = w08ValidateArchive({
+          format: W08_ARCHIVE_FORMAT, formatVersion: W08_ARCHIVE_VERSION,
+          generatedAt: round.generatedAt, rules: w08CloneRules(),
+          rounds: [round], projectSummary: null, targetCommit: null
+        });
+        if (!probe.ok) return w08Fail('同轮次键回执重建摘要校验失败，拒绝整批');
+        var normalized = probe.archive.rounds[0];
+        if (canonicalStringify(normalized) !== canonicalStringify(existing)) {
+          return w08Fail('同轮次键回执重建摘要与已存档案不一致，拒绝整批（档案保持不变）');
+        }
+        actions.push({ index: i, roundKey: round.roundKey, kind: 'reattach' });
+        reattachedKeys.push(round.roundKey);
+      } else {
+        actions.push({ index: i, roundKey: round.roundKey, kind: 'add' });
+        addedKeys.push(round.roundKey);
+        newReceipts.push(receipts[i]);
+      }
+    }
+    var finalArchive;
+    if (newReceipts.length > 0) {
+      var mergeOptions = {};
+      if (w08HasOwn(options, 'targetCommit')) mergeOptions.targetCommit = options.targetCommit;
+      if (w08HasOwn(options, 'projectSummary')) mergeOptions.projectSummary = options.projectSummary;
+      var merged = w08MergeArchive(baseChecked ? baseChecked.archive : null, newReceipts, mergeOptions);
+      if (!merged.ok) return merged;
+      finalArchive = merged.archive;
+    } else {
+      finalArchive = baseChecked ? baseChecked.archive : null;
+    }
+    return {
+      ok: true,
+      archive: finalArchive,
+      actions: actions,
+      reattachedKeys: reattachedKeys,
+      addedKeys: addedKeys
+    };
+  }
+
+  function getW08FileNames() {
+    return {
+      archive: 'w08-quality-history.redacted.json',
+      markdown: 'w08-quality-report.redacted.md',
+      json: 'w08-quality-report.redacted.json'
+    };
+  }
+
+  function w08RoundKeyForReceipt(receipt) {
+    if (!receipt || !receipt.meta || !receipt.meta.w07 || typeof receipt.meta.w07.roundId !== 'string') return null;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$/.test(receipt.meta.w07.roundId)) return null;
+    return w08Sha256('round\u0000' + receipt.meta.w07.roundId);
+  }
+
+  function w08RemoveRound(archive, roundKey) {
+    var checked = w08ValidateArchive(archive);
+    if (!checked.ok) return checked;
+    if (typeof roundKey !== 'string' || !w08IsHash64(roundKey)) return w08Fail('轮次标识无效');
+    var remaining = checked.archive.rounds.filter(function (round) { return round.roundKey !== roundKey; });
+    if (remaining.length === checked.archive.rounds.length) return w08Fail('未找到要移除的轮次');
+    var generatedAt = remaining.length === 0 ? W08_EMPTY_ARCHIVE_TIME
+      : new Date(Math.max.apply(null, remaining.map(function (round) { return Date.parse(round.generatedAt); }))).toISOString();
+    var next = {
+      format: W08_ARCHIVE_FORMAT,
+      formatVersion: W08_ARCHIVE_VERSION,
+      generatedAt: generatedAt,
+      rules: w08CloneRules(),
+      rounds: remaining,
+      projectSummary: checked.archive.projectSummary,
+      targetCommit: checked.archive.targetCommit
+    };
+    return w08ValidateArchive(next);
+  }
+
   var api = {
     SCHEMA_VERSION: SCHEMA_VERSION,
     MAX_FILE_BYTES: MAX_FILE_BYTES,
@@ -7261,7 +9804,56 @@
     buildW07ComparisonReport: buildW07ComparisonReport,
     renderW07ComparisonMarkdown: renderW07ComparisonMarkdown,
     serializeW07ComparisonJson: serializeW07ComparisonJson,
-    getW07ComparisonFileNames: getW07ComparisonFileNames
+    getW07ComparisonFileNames: getW07ComparisonFileNames,
+    W08_ARCHIVE_FORMAT: W08_ARCHIVE_FORMAT,
+    W08_ARCHIVE_VERSION: W08_ARCHIVE_VERSION,
+    W08_REPORT_FORMAT: W08_REPORT_FORMAT,
+    W08_REPORT_VERSION: W08_REPORT_VERSION,
+    W08_LOCAL_ANALYSIS_FORMAT: W08_LOCAL_ANALYSIS_FORMAT,
+    W08_LOCAL_ANALYSIS_VERSION: W08_LOCAL_ANALYSIS_VERSION,
+    W08_MAX_ROUNDS: W08_MAX_ROUNDS,
+    W08_MAX_ARCHIVE_BYTES: W08_MAX_ARCHIVE_BYTES,
+    W08_MAX_SUMMARY_BYTES: W08_MAX_SUMMARY_BYTES,
+    W08_RULES: W08_RULES,
+    W08_CATEGORIES: W08_CATEGORIES,
+    W08_ACTIONABLE_CATEGORIES: W08_ACTIONABLE_CATEGORIES,
+    W08_CATEGORY_LABELS: W08_CATEGORY_LABELS,
+    W08_CATEGORY_ORDER: W08_CATEGORY_ORDER,
+    W08_PRIORITY_ORDER: W08_PRIORITY_ORDER,
+    W08_PRIORITY_LABELS: W08_PRIORITY_LABELS,
+    W08_REASON_LABELS: W08_REASON_LABELS,
+    W08_SUITE_NAMES: W08_SUITE_NAMES,
+    W08_SUMMARY_ISSUE_LABELS: W08_SUMMARY_ISSUE_LABELS,
+    w08Sha256: w08Sha256,
+    w08TargetAlias: w08TargetAlias,
+    w08TestAlias: w08TestAlias,
+    w08TestAliasFor: w08TestAliasFor,
+    w08StableTestKey: w08StableTestKey,
+    w08RoundAlias: w08RoundAlias,
+    w08RoundKeyForReceipt: w08RoundKeyForReceipt,
+    w08RemoveRound: w08RemoveRound,
+    w08LogRef: w08LogRef,
+    w08FailureRef: w08FailureRef,
+    w08NormalizeTargetCommit: w08NormalizeTargetCommit,
+    w08BuildArchive: w08BuildArchive,
+    w08MergeArchive: w08MergeArchive,
+    w08ValidateArchive: w08ValidateArchive,
+    parseW08ArchiveText: parseW08ArchiveText,
+    w08SerializeArchive: w08SerializeArchive,
+    w08ArchiveFingerprint: w08ArchiveFingerprint,
+    w08BuildSyntheticArchive: w08BuildSyntheticArchive,
+    parseW08LocalChecksSummaryText: parseW08LocalChecksSummaryText,
+    w08AnalyzeLocalChecks: w08AnalyzeLocalChecks,
+    w08RenderLocalChecksMarkdown: w08RenderLocalChecksMarkdown,
+    w08AnalyzeArchive: w08AnalyzeArchive,
+    w08AssessCollectionRound: w08AssessCollectionRound,
+    w08ReattachReceipts: w08ReattachReceipts,
+    w08FilterFindings: w08FilterFindings,
+    w08FormatDuration: w08FormatDuration,
+    w08RenderQualityMarkdown: w08RenderQualityMarkdown,
+    w08SerializeQualityReportJson: w08SerializeQualityReportJson,
+    w08BuildQualityReport: w08BuildQualityReport,
+    getW08FileNames: getW08FileNames
   };
 
   root.WorkbenchCore = api;

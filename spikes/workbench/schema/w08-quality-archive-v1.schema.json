@@ -1,0 +1,787 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:u-aetheria:workbench:schema:w08-quality-archive:1.0",
+  "title": "U-AETHERIA W08 工程质量中心版本化脱敏历史档案 1.0",
+  "description": "独立于 W07 receipt 与 workbench-v1 的版本化质量档案格式。只包含白名单重建的轮次快照、稳定哈希身份/本地别名、判定规则版本、可选的独立项目级 summary.json 快照与完整目标提交 SHA，可重载并确定性生成 Markdown/JSON 质量报告。原始 W07 回执未随档案保存；UI 可通过严格核对轮次键/来源哈希/重建摘要精确重关联原始回执以恢复定位，不增加轮数或覆盖历史。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "generatedAt",
+    "rules",
+    "rounds",
+    "projectSummary",
+    "targetCommit"
+  ],
+  "properties": {
+    "format": {
+      "const": "u-aetheria-w08-quality-archive"
+    },
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "generatedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rulesVersion",
+        "slowdownPct",
+        "slowdownAbsMs",
+        "persistentSlowdownTransitions",
+        "minComparisonRounds"
+      ],
+      "properties": {
+        "rulesVersion": {
+          "const": "w08-rules/2"
+        },
+        "slowdownPct": {
+          "const": 30
+        },
+        "slowdownAbsMs": {
+          "const": 0.5
+        },
+        "persistentSlowdownTransitions": {
+          "const": 2
+        },
+        "minComparisonRounds": {
+          "const": 2
+        }
+      }
+    },
+    "rounds": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roundKey",
+          "generatedAt",
+          "sourceType",
+          "kind",
+          "sourceHash",
+          "lines"
+        ],
+        "properties": {
+          "roundKey": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "generatedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "sourceType": {
+            "enum": [
+              "redacted-local",
+              "synthetic"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "unified-real",
+              "synthetic-protocol"
+            ]
+          },
+          "sourceHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "line",
+                "sourceType",
+                "attribution",
+                "targetKey",
+                "targetAlias",
+                "targetIdHash",
+                "profileHash",
+                "targetKind",
+                "adapterVersionClass",
+                "adapterVersionHash",
+                "targetVersionHash",
+                "targetHash",
+                "status",
+                "cause",
+                "exitCode",
+                "startedAt",
+                "endedAt",
+                "durationMs",
+                "counts",
+                "resource",
+                "gaps",
+                "tests"
+              ],
+              "properties": {
+                "line": {
+                  "enum": [
+                    "A",
+                    "R",
+                    "H",
+                    "iOS",
+                    "V",
+                    "T",
+                    "D",
+                    "W"
+                  ]
+                },
+                "sourceType": {
+                  "enum": [
+                    "redacted-local",
+                    "synthetic",
+                    "unavailable"
+                  ]
+                },
+                "attribution": {
+                  "enum": [
+                    "built-in-adapter",
+                    "external-protocol",
+                    "synthetic-protocol",
+                    "unavailable"
+                  ]
+                },
+                "targetKey": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "targetAlias": {
+                  "type": "string",
+                  "pattern": "^目标-(A|R|H|iOS|V|T|D|W)-[0-9A-F]{6}$"
+                },
+                "targetIdHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "profileHash": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  ]
+                },
+                "targetKind": {
+                  "enum": [
+                    "existing-suite",
+                    "w-side-asset-check",
+                    "protocol-synthetic",
+                    "unavailable"
+                  ]
+                },
+                "adapterVersionClass": {
+                  "enum": [
+                    "1.0",
+                    "custom"
+                  ]
+                },
+                "adapterVersionHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "targetVersionHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "targetHash": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "skipped",
+                    "no-tests",
+                    "incomplete",
+                    "not-run"
+                  ]
+                },
+                "cause": {
+                  "enum": [
+                    "none",
+                    "target-missing",
+                    "timeout",
+                    "interrupted",
+                    "exit-abnormal",
+                    "output-incomplete",
+                    "no-tests",
+                    "not-integrated"
+                  ]
+                },
+                "exitCode": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    }
+                  ]
+                },
+                "startedAt": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+                },
+                "endedAt": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+                },
+                "durationMs": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 3600000
+                },
+                "counts": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "total",
+                    "passed",
+                    "failed",
+                    "skipped"
+                  ],
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 60
+                    },
+                    "passed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 60
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 60
+                    },
+                    "skipped": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 60
+                    }
+                  }
+                },
+                "resource": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "available",
+                    "scope",
+                    "method",
+                    "rssUnit",
+                    "cpuBasis",
+                    "logicalCpus",
+                    "summary",
+                    "reasonCode"
+                  ],
+                  "properties": {
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "scope": {
+                      "enum": [
+                        "target-command-process-tree",
+                        "synthetic",
+                        null
+                      ]
+                    },
+                    "method": {
+                      "enum": [
+                        "w07-target-rusage-summary",
+                        "synthetic",
+                        null
+                      ]
+                    },
+                    "rssUnit": {
+                      "enum": [
+                        "MB",
+                        null
+                      ]
+                    },
+                    "cpuBasis": {
+                      "enum": [
+                        "logical-cpu-capacity-share",
+                        null
+                      ]
+                    },
+                    "logicalCpus": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1024
+                        }
+                      ]
+                    },
+                    "summary": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "cpuAvgPct",
+                            "memoryPeakMB",
+                            "cpuTimeMs"
+                          ],
+                          "properties": {
+                            "cpuAvgPct": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "memoryPeakMB": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 65536
+                            },
+                            "cpuTimeMs": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 3600000
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "reasonCode": {
+                      "enum": [
+                        "unavailable",
+                        null
+                      ]
+                    }
+                  },
+                  "description": "目标资源为 W07 rusage 单次摘要；不可用时全部 null 且 reasonCode=unavailable，禁止用 0/外壳资源冒充目标。"
+                },
+                "gaps": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,39}$"
+                  }
+                },
+                "tests": {
+                  "type": "array",
+                  "maxItems": 60,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "testKey",
+                      "testAlias",
+                      "status",
+                      "durationMs",
+                      "failureRef",
+                      "logRef"
+                    ],
+                    "properties": {
+                      "testKey": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "testAlias": {
+                        "type": "string",
+                        "pattern": "^检查项-[A-Za-z]+-[0-9A-F]{6}$"
+                      },
+                      "status": {
+                        "enum": [
+                          "passed",
+                          "failed",
+                          "skipped",
+                          "running"
+                        ]
+                      },
+                      "durationMs": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 3600000
+                      },
+                      "failureRef": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^失败-[0-9A-F]{8}$"
+                          }
+                        ]
+                      },
+                      "logRef": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^日志-[0-9A-F]{8}$"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "W08 白名单重建的线别快照：仅保留稳定哈希身份、固定枚举/别名、结构化数值与本地证据引用；不含原始 targetId/profile/targetLabel/title/路径/gap 文本/日志文本。计数与测试状态、状态/cause/exitCode、来源归属必须闭合。"
+            }
+          }
+        },
+        "description": "轮次按 generatedAt 升序（同时间按 roundKey 稳定排序）；同一档案禁止混入 synthetic 与 redacted-local；roundKey=sha256(roundId)；sourceHash=sha256(canonical W07 receipt) 保留来源证据链。"
+      }
+    },
+    "projectSummary": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "snapshotVersion",
+            "sourceHash",
+            "startedAt",
+            "finishedAt",
+            "durationMs",
+            "platformClass",
+            "platformHash",
+            "pythonMajorMinor",
+            "pythonHash",
+            "checkout",
+            "finalCheckout",
+            "cleanCommit",
+            "syntheticDemo",
+            "suites",
+            "issues"
+          ],
+          "properties": {
+            "snapshotVersion": {
+              "const": "1.0"
+            },
+            "sourceHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "startedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+            },
+            "finishedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+            },
+            "durationMs": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 3600000
+                }
+              ]
+            },
+            "platformClass": {
+              "enum": [
+                "macos",
+                "linux",
+                "windows",
+                "other"
+              ]
+            },
+            "platformHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "pythonMajorMinor": {
+              "type": "string",
+              "pattern": "^(\\d+\\.\\d+|unknown)$"
+            },
+            "pythonHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "checkout": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "head",
+                "dirty"
+              ],
+              "properties": {
+                "head": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+                },
+                "dirty": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "finalCheckout": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "head",
+                "dirty"
+              ],
+              "properties": {
+                "head": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+                },
+                "dirty": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "cleanCommit": {
+              "type": "boolean"
+            },
+            "syntheticDemo": {
+              "type": "boolean",
+              "description": "true 表示显式标记的合成演示摘要（w08_synthetic_demo=true），必须阻断真实就绪；不硬编码 SHA"
+            },
+            "suites": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "contracts",
+                "synthetic",
+                "art-preview",
+                "native-workshop"
+              ],
+              "properties": {
+                "contracts": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "declared",
+                    "resultPresent",
+                    "exitCode",
+                    "scriptSha256"
+                  ],
+                  "properties": {
+                    "declared": {
+                      "type": "boolean"
+                    },
+                    "resultPresent": {
+                      "type": "boolean"
+                    },
+                    "exitCode": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        }
+                      ]
+                    },
+                    "scriptSha256": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "synthetic": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "declared",
+                    "resultPresent",
+                    "exitCode",
+                    "scriptSha256"
+                  ],
+                  "properties": {
+                    "declared": {
+                      "type": "boolean"
+                    },
+                    "resultPresent": {
+                      "type": "boolean"
+                    },
+                    "exitCode": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        }
+                      ]
+                    },
+                    "scriptSha256": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "art-preview": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "declared",
+                    "resultPresent",
+                    "exitCode",
+                    "scriptSha256"
+                  ],
+                  "properties": {
+                    "declared": {
+                      "type": "boolean"
+                    },
+                    "resultPresent": {
+                      "type": "boolean"
+                    },
+                    "exitCode": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        }
+                      ]
+                    },
+                    "scriptSha256": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "native-workshop": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "declared",
+                    "resultPresent",
+                    "exitCode",
+                    "scriptSha256"
+                  ],
+                  "properties": {
+                    "declared": {
+                      "type": "boolean"
+                    },
+                    "resultPresent": {
+                      "type": "boolean"
+                    },
+                    "exitCode": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        }
+                      ]
+                    },
+                    "scriptSha256": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "issues": {
+              "type": "array",
+              "maxItems": 12,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "results-suite-mismatch",
+                  "scripts-suite-mismatch",
+                  "missing-result",
+                  "missing-script-sha256",
+                  "clean-commit-inconsistent",
+                  "time-reversed"
+                ]
+              }
+            }
+          },
+          "description": "项目级本地检查摘要白名单快照；真实 scripts/local_checks.py 原始摘要保持兼容，带 w08_synthetic_demo=true 的合成演示摘要明确标识且不得宣称就绪。"
+        }
+      ]
+    },
+    "targetCommit": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
+          "description": "完整 40 位或 64 位 Git SHA；必须与项目摘要 checkout/final_checkout 完整相等；不接受短前缀、不硬编码特定 SHA"
+        }
+      ]
+    }
+  }
+}

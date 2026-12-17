@@ -126,6 +126,22 @@
     };
   }
 
+  function createDefaultW08State() {
+    return {
+      archive: null,
+      receipts: Object.create(null),
+      baselineKey: null,
+      cutoffKey: null,
+      targetInput: '',
+      filter: { line: 'all', category: 'all', priority: 'all', query: '' },
+      lastReport: null,
+      lastArchive: null,
+      evidenceDetail: null,
+      notice: null,
+      importSeq: 0
+    };
+  }
+
   var state = {
     data: null,
     filters: core ? core.defaultFilters() : { line: 'all', status: 'all', query: '' },
@@ -138,6 +154,7 @@
     viewer: { kind: 'embedded', label: '内置合成样例' },
     debug: createDefaultDebugState(),
     w07: createDefaultW07State(),
+    w08: createDefaultW08State(),
     compare: {
       runs: [],
       baselineId: null,
@@ -280,6 +297,17 @@
       'w07CompareSummary', 'w07LineTrends', 'w07TestTrendWrap', 'w07TestTrendTable',
       'w07Conclusions', 'w07CompareSection', 'w07DownloadMdBtn', 'w07DownloadJsonBtn',
       'w07DownloadNote'
+      ,'w08OpenTopBtn', 'w08Entry', 'w08EntrySummary', 'w08OpenBtn', 'w08Panel', 'w08BackBtn',
+      'w08ScopeSummary', 'w08ImportArchiveBtn', 'w08ArchiveFileInput', 'w08ImportReceiptsBtn',
+      'w08ReceiptsFileInput', 'w08SampleBtn', 'w08ClearBtn', 'w08Alert', 'w08AlertText',
+      'w08AlertDismiss', 'w08Status', 'w08RoundsMeta', 'w08BaselineSelect', 'w08CutoffSelect',
+      'w08RoundList', 'w08FindingsChip', 'w08SummaryStrip', 'w08DemoBanner', 'w08LineFilter',
+      'w08CategoryFilter', 'w08PriorityFilter', 'w08QueryInput', 'w08ResetFilters',
+      'w08RulesNote', 'w08FindingList', 'w08EvidenceDetail', 'w08ChecklistCount', 'w08ChecklistList',
+      'w08TrendMeta', 'w08TrendTable', 'w08ProjectSection', 'w08ProjectChip', 'w08SummaryImportBtn',
+      'w08SummaryFileInput', 'w08SummaryClearBtn', 'w08TargetShaInput', 'w08ProjectResult',
+      'w08BoundaryChip', 'w08ExportArchiveBtn', 'w08ExportMdBtn', 'w08ExportJsonBtn',
+      'w08DownloadNote'
     ];
     ids.forEach(function (id) {
       dom[id] = document.getElementById(id);
@@ -1825,14 +1853,18 @@
   }
 
   function setView(view) {
-    state.view = view === 'compare' ? 'compare' : (view === 'debug' ? 'debug' : (view === 'w07' ? 'w07' : 'workbench'));
+    state.view = view === 'compare' ? 'compare'
+      : (view === 'debug' ? 'debug'
+        : (view === 'w07' ? 'w07' : (view === 'w08' ? 'w08' : 'workbench')));
     if (dom.workbenchMain) dom.workbenchMain.hidden = state.view !== 'workbench';
     if (dom.comparePanel) dom.comparePanel.hidden = state.view !== 'compare';
     if (dom.debugPanel) dom.debugPanel.hidden = state.view !== 'debug';
     if (dom.w07Panel) dom.w07Panel.hidden = state.view !== 'w07';
+    if (dom.w08Panel) dom.w08Panel.hidden = state.view !== 'w08';
     if (dom.w06Entry) dom.w06Entry.hidden = state.view !== 'workbench';
     if (dom.w07Entry) dom.w07Entry.hidden = state.view !== 'workbench';
-    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07';
+    if (dom.w08Entry) dom.w08Entry.hidden = state.view !== 'workbench';
+    if (dom.compareBanner) dom.compareBanner.hidden = state.view === 'debug' || state.view === 'w07' || state.view === 'w08';
     if (dom.compareOpenBtn) {
       dom.compareOpenBtn.textContent = state.view === 'compare' ? '返回工作台' : '展开运行对比';
       dom.compareOpenBtn.setAttribute('aria-expanded', state.view === 'compare' ? 'true' : 'false');
@@ -1848,6 +1880,12 @@
     }
     if (dom.w07OpenBtn) {
       dom.w07OpenBtn.setAttribute('aria-expanded', state.view === 'w07' ? 'true' : 'false');
+    }
+    if (dom.w08OpenTopBtn) {
+      dom.w08OpenTopBtn.setAttribute('aria-expanded', state.view === 'w08' ? 'true' : 'false');
+    }
+    if (dom.w08OpenBtn) {
+      dom.w08OpenBtn.setAttribute('aria-expanded', state.view === 'w08' ? 'true' : 'false');
     }
   }
 
@@ -4701,7 +4739,1204 @@
     updateW07EntrySummary();
   }
 
+  // ===== W08 工程质量中心（仅内存、显式本地文件、白名单重建） =====
+  function w08Pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function w08RoundAlias(index) {
+    return '轮次-' + w08Pad2(index + 1);
+  }
+
+  function w08SetAlert(message) {
+    if (!dom.w08Alert) return;
+    if (!message) {
+      dom.w08Alert.hidden = true;
+      dom.w08AlertText.textContent = '';
+      return;
+    }
+    dom.w08AlertText.textContent = message;
+    dom.w08Alert.hidden = false;
+  }
+
+  function w08SetStatus(message) {
+    if (dom.w08Status) dom.w08Status.textContent = message || '—';
+  }
+
+  function w08SetBadge(text, kind) {
+    var badge = h('span', 'w08-badge', text);
+    badge.dataset.kind = kind || '';
+    return badge;
+  }
+
+  function w08RoundKeyInArchive(archive, index) {
+    if (!archive || !archive.rounds || index < 0 || index >= archive.rounds.length) return null;
+    return archive.rounds[index].roundKey;
+  }
+
+  function w08RoundIndexByAlias(alias) {
+    var match = typeof alias === 'string' ? alias.match(/^轮次-(\d{2})$/) : null;
+    if (!match) return -1;
+    var index = Number(match[1]) - 1;
+    return index >= 0 && index < 24 ? index : -1;
+  }
+
+  function w08TargetNormalizedValue() {
+    var checked = core.w08NormalizeTargetCommit(state.w08.targetInput);
+    return checked.valid && checked.provided ? checked.value : undefined;
+  }
+
+  function w08SyncSelection() {
+    var archive = state.w08.archive;
+    if (!archive || !archive.rounds.length) {
+      state.w08.baselineKey = null;
+      state.w08.cutoffKey = null;
+      return;
+    }
+    var keys = archive.rounds.map(function (round) { return round.roundKey; });
+    if (!state.w08.baselineKey || !keys.includes(state.w08.baselineKey)) state.w08.baselineKey = keys[0];
+    if (!state.w08.cutoffKey || !keys.includes(state.w08.cutoffKey)) state.w08.cutoffKey = keys[keys.length - 1];
+  }
+
+  function w08EffectiveArchive() {
+    if (!state.w08.archive) return null;
+    var options = {};
+    var targetValue = w08TargetNormalizedValue();
+    if (targetValue !== undefined) options.targetCommit = targetValue;
+    var merged = core.w08MergeArchive(state.w08.archive, [], options);
+    return merged.ok ? merged.archive : state.w08.archive;
+  }
+
+  function w08ComputeReport() {
+    w08SyncSelection();
+    var archive = w08EffectiveArchive();
+    if (!archive) return null;
+    var options = {
+      baselineKey: state.w08.baselineKey,
+      cutoffKey: state.w08.cutoffKey,
+      targetCommit: state.w08.targetInput
+    };
+    var built = core.w08BuildQualityReport(archive, options);
+    if (!built.ok) return { archive: archive, error: true };
+    state.w08.lastArchive = archive;
+    state.w08.lastReport = built.report;
+    return { archive: archive, report: built.report, markdown: built.markdown, json: built.json };
+  }
+
+  function w08ActiveView(report) {
+    if (!report) return { findings: [], checklist: [], summary: null, demo: false };
+    if (report.demo && report.demo.present) {
+      return {
+        findings: report.demo.findings || [],
+        checklist: report.demo.verificationChecklist || [],
+        summary: report.demo.summary || { counts: {}, findingsTotal: 0, verificationCount: 0, stableTests: 0 },
+        demo: true
+      };
+    }
+    return {
+      findings: report.findings || [],
+      checklist: report.verificationChecklist || [],
+      summary: report.summary,
+      demo: false
+    };
+  }
+
+  function w08RefText(ref) {
+    var parts = [ref.roundAlias, ref.line];
+    if (ref.targetAlias) parts.push(ref.targetAlias);
+    if (ref.testAlias) parts.push(ref.testAlias);
+    if (ref.status) parts.push(ref.status);
+    if (ref.failureRef) parts.push(ref.failureRef);
+    if (ref.logRef) parts.push(ref.logRef);
+    if (ref.sourceHash) parts.push(ref.sourceHash.slice(0, 12));
+    return parts.join(' / ');
+  }
+
+  function w08FindingById(report, findingId) {
+    if (!report) return null;
+    var active = w08ActiveView(report);
+    for (var i = 0; i < active.findings.length; i += 1) {
+      if (active.findings[i].id === findingId) return active.findings[i];
+    }
+    return null;
+  }
+
+  function w08RawContextForFinding(report, finding) {
+    if (!finding || !state.w08.lastArchive) return null;
+    var archive = state.w08.lastArchive;
+    var refs = Array.isArray(finding.evidenceRefs) ? finding.evidenceRefs : [];
+    var bestContext = null;
+    for (var i = 0; i < refs.length; i += 1) {
+      var ref = refs[i];
+      var index = w08RoundIndexByAlias(ref.roundAlias);
+      if (index < 0 || index >= archive.rounds.length) continue;
+      var round = archive.rounds[index];
+      var receipt = state.w08.receipts[round.roundKey];
+      if (!receipt) continue;
+      var line = finding.line;
+      var task = null;
+      var test = null;
+      var failure = null;
+      var log = null;
+      for (var ti = 0; ti < receipt.tasks.length; ti += 1) {
+        var t = receipt.tasks[ti];
+        if (core.normalizeLine(t.line) === line) { task = t; break; }
+      }
+      if (task && finding.testAlias) {
+        for (var xi = 0; xi < task.tests.length; xi += 1) {
+          if (core.w08TestAliasFor(line, task.tests[xi].id) === finding.testAlias) {
+            test = task.tests[xi];
+            break;
+          }
+        }
+      }
+      if (task && ref.failureRef) {
+        for (var fi = 0; fi < task.failures.length; fi += 1) {
+          var f = task.failures[fi];
+          if (core.w08FailureRef(line, f.testId, f.id) === ref.failureRef) { failure = f; break; }
+        }
+      }
+      if (ref.logRef) {
+        for (var li = 0; li < receipt.logs.length; li += 1) {
+          if (core.w08LogRef(line, receipt.logs[li].id) === ref.logRef) { log = receipt.logs[li]; break; }
+        }
+      }
+      if (!log && failure && failure.logId) {
+        for (var lj = 0; lj < receipt.logs.length; lj += 1) {
+          if (receipt.logs[lj].id === failure.logId) { log = receipt.logs[lj]; break; }
+        }
+      }
+      var context = {
+        archive: archive, round: round, roundKey: round.roundKey, roundAlias: ref.roundAlias,
+        ref: ref, receipt: receipt, task: task, test: test, failure: failure, log: log, line: line
+      };
+      if (ref.logRef || ref.failureRef || (test && test.status === 'failed')) return context;
+      if (!bestContext) bestContext = context;
+    }
+    return bestContext;
+  }
+
+  function w08SelectedReceiptForRound(roundKey) {
+    return roundKey && state.w08.receipts ? state.w08.receipts[roundKey] || null : null;
+  }
+
+  function w08RenderRoundRow(round, index, archive, report) {
+    var alias = w08RoundAlias(index);
+    var row = h('div', 'w08-round-row');
+    row.dataset.roundKey = round.roundKey;
+    row.dataset.alias = alias;
+    row.dataset.source = round.sourceType;
+    var baselineIndex = state.w08.baselineKey ? archive.rounds.findIndex(function (item) { return item.roundKey === state.w08.baselineKey; }) : -1;
+    var cutoffIndex = state.w08.cutoffKey ? archive.rounds.findIndex(function (item) { return item.roundKey === state.w08.cutoffKey; }) : -1;
+    var included = report && report.scope.selectionValid && index >= baselineIndex && index <= cutoffIndex;
+    var excluded = report && report.scope.selectionValid && !included;
+    row.dataset.excluded = excluded ? 'true' : 'false';
+    row.append(h('span', 'w08-round-alias', alias));
+    row.append(h('span', null, round.generatedAt));
+    row.append(h('span', null, round.sourceType === 'synthetic' ? '合成演示（非实测）' : '本地脱敏实测'));
+    row.append(h('span', null, round.kind === 'synthetic-protocol' ? 'synthetic-protocol' : 'unified-real'));
+    row.append(h('span', null, '线 ' + round.lines.length));
+    if (index === baselineIndex) row.append(w08SetBadge('基线', 'P2'));
+    if (index === cutoffIndex) row.append(w08SetBadge('截止', 'P2'));
+    if (included && index !== baselineIndex && index !== cutoffIndex) row.append(w08SetBadge('区间内', 'passed'));
+    if (excluded) row.append(w08SetBadge('已排除', 'P3'));
+    var actions = h('span', 'w08-round-actions');
+    var receipt = w08SelectedReceiptForRound(round.roundKey);
+    var w07Btn = h('button', 'btn btn-outline btn-small', 'W07 打开');
+    w07Btn.type = 'button';
+    w07Btn.dataset.action = 'w08-open-round-w07';
+    w07Btn.dataset.roundKey = round.roundKey;
+    w07Btn.disabled = !receipt;
+    w07Btn.title = receipt ? '在 W07 打开本轮脱敏回执' : '原始 W07 回执未随档案载入';
+    actions.append(w07Btn);
+    var removeBtn = h('button', 'btn btn-quiet btn-small', '移除');
+    removeBtn.type = 'button';
+    removeBtn.dataset.action = 'w08-remove-round';
+    removeBtn.dataset.roundKey = round.roundKey;
+    removeBtn.setAttribute('aria-label', '移除 ' + alias);
+    actions.append(removeBtn);
+    row.append(actions);
+    return row;
+  }
+
+  function renderW08Rounds(archive, report) {
+    dom.w08BaselineSelect.replaceChildren();
+    dom.w08CutoffSelect.replaceChildren();
+    dom.w08RoundList.replaceChildren();
+    if (!archive) {
+      dom.w08RoundsMeta.textContent = '0 轮';
+      dom.w08BaselineSelect.disabled = true;
+      dom.w08CutoffSelect.disabled = true;
+      dom.w08RoundList.append(h('p', 'w08-empty', '尚未载入 W07 轮次；可追加真实 W07 回执、载入质量档案或使用多轮合成故障样例。'));
+      return;
+    }
+    archive.rounds.forEach(function (round, index) {
+      var alias = w08RoundAlias(index);
+      var baselineOpt = document.createElement('option');
+      baselineOpt.value = round.roundKey;
+      baselineOpt.textContent = alias + ' · ' + round.generatedAt + ' · ' + (round.sourceType === 'synthetic' ? '合成演示' : '本地脱敏');
+      dom.w08BaselineSelect.append(baselineOpt);
+      var cutoffOpt = document.createElement('option');
+      cutoffOpt.value = round.roundKey;
+      cutoffOpt.textContent = alias + ' · ' + round.generatedAt;
+      dom.w08CutoffSelect.append(cutoffOpt);
+      dom.w08RoundList.append(w08RoundRow(round, index, archive, report));
+    });
+    dom.w08BaselineSelect.disabled = archive.rounds.length === 0;
+    dom.w08CutoffSelect.disabled = archive.rounds.length === 0;
+    if (state.w08.baselineKey) dom.w08BaselineSelect.value = state.w08.baselineKey;
+    if (state.w08.cutoffKey) dom.w08CutoffSelect.value = state.w08.cutoffKey;
+    if (archive.rounds.length === 0) {
+      dom.w08RoundList.append(h('p', 'w08-empty', '当前档案仅含项目级摘要或目标提交，尚无 W07 轮次；与分线回归相互独立。'));
+    }
+    dom.w08RoundsMeta.textContent = archive.rounds.length + ' 轮 · 区间 ' + (report ? report.scope.windowRoundCount : 0) + ' 轮' +
+      (report && report.scope.selectionValid ? ' · 排除后 ' + report.scope.excludedAfterCutoffCount : '');
+  }
+
+  function w08RoundRow(round, index, archive, report) {
+    return w08RenderRoundRow(round, index, archive, report);
+  }
+
+  function renderW08Findings(archive, report) {
+    if (dom.w08RulesNote) {
+      if (report && report.rules && report.scope.selectionValid) {
+        var rules = report.rules;
+        dom.w08RulesNote.textContent = '判定规则 ' + rules.rulesVersion + '：仅区间内轮次，当前问题与历史风险分列；不跨缺测/跳过/无结果/不兼容拼接历史；完整兼容窗口内，截止轮失败且此前有效观测全部通过判新增失败，历史已出现失败且首次失败后截至轮前未见有效通过（fail→fail、pass→fail→fail）判连续失败，失败后有效通过再失败优先判复发；单轮失败或历史不完整的截止轮失败判当前失败并待复验（不宣称新增/连续失败）；当前恢复不把历史复发冒充当前失败，早期恢复后仍检测近期连续变慢（相邻通过耗时 ≥' +
+          rules.slowdownPct + '% 且 ≥' + rules.slowdownAbsMs + ' ms，末尾连续 ' + rules.persistentSlowdownTransitions +
+          ' 次为持续变慢）；上下文不兼容标待复核；缺项/跳过/不完整记覆盖/未复验；合成演示不计真实结论。';
+      } else {
+        dom.w08RulesNote.textContent = '判定规则 w08-rules/2：仅区间内轮次，当前问题与历史风险分列；不跨缺测/跳过/无结果/不兼容拼接历史；完整兼容窗口内，截止轮失败且此前有效观测全部通过判新增失败，历史已出现失败且首次失败后截至轮前未见有效通过（fail→fail、pass→fail→fail）判连续失败，失败后有效通过再失败优先判复发；单轮失败或历史不完整的截止轮失败判当前失败并待复验（不宣称新增/连续失败）；当前恢复不把历史复发冒充当前失败，早期恢复后仍检测近期连续变慢（相邻通过耗时 ≥30% 且 ≥0.5 ms，末尾连续 2 次为持续变慢）；上下文不兼容标待复核；缺项/跳过/不完整记覆盖/未复验；合成演示不计真实结论。';
+      }
+    }
+    dom.w08SummaryStrip.replaceChildren();
+    dom.w08FindingList.replaceChildren();
+    dom.w08ChecklistList.replaceChildren();
+    dom.w08EvidenceDetail.hidden = true;
+    dom.w08EvidenceDetail.replaceChildren();
+    dom.w08DemoBanner.hidden = true;
+    dom.w08ChecklistCount.textContent = '0';
+    if (!archive || !report) {
+      dom.w08FindingsChip.textContent = '尚未载入轮次';
+      dom.w08FindingList.append(h('p', 'w08-empty', '尚未载入质量档案；可载入合成多轮样例或显式追加 W07 真实回执。'));
+      return;
+    }
+    if (!report.scope.selectionValid) {
+      dom.w08FindingsChip.textContent = '选择无效 · 不输出结论';
+      dom.w08FindingList.append(h('p', 'w08-empty', report.scope.selectionMessage + '；不会用截止轮之后或无效区间数据生成结论。'));
+      return;
+    }
+    var active = w08ActiveView(report);
+    dom.w08DemoBanner.hidden = !active.demo;
+    if (active.demo) {
+      dom.w08FindingsChip.textContent = '合成演示 · 真实发现 0 · 演示 ' + active.findings.length;
+    } else if (!report.summary.comparisonAvailable) {
+      dom.w08FindingsChip.textContent = report.summary.findingsTotal > 0
+        ? '区间轮次不足 · 当前失败/待复验 ' + report.summary.findingsTotal
+        : '区间轮次不足 · 暂无回归结论';
+    } else {
+      dom.w08FindingsChip.textContent = '真实发现 ' + report.summary.findingsTotal + '（当前问题 ' +
+        (report.summary.currentProblemCount || 0) + ' · 历史风险 ' + (report.summary.historicalRiskCount || 0) +
+        '） · 复验清单 ' + report.summary.verificationCount;
+    }
+    var summary = active.summary || report.summary;
+    var counts = summary.counts || {};
+    if (active.demo) dom.w08SummaryStrip.append(w08SummaryPill('真实发现', 0));
+    dom.w08SummaryStrip.append(w08SummaryPill('当前问题', summary.currentProblemCount || 0));
+    dom.w08SummaryStrip.append(w08SummaryPill('历史风险', summary.historicalRiskCount || 0));
+    core.W08_ACTIONABLE_CATEGORIES.forEach(function (category) {
+      var count = counts[category] || 0;
+      if (count > 0 || ['new_failure', 'persistent_failure', 'recurrence', 'current_failure', 'recovered', 'persistent_slowdown', 'coverage_missing', 'unverified', 'review_needed'].includes(category)) {
+        dom.w08SummaryStrip.append(w08SummaryPill(core.W08_CATEGORY_LABELS[category], count));
+      }
+    });
+    if (!report.summary.comparisonAvailable && !active.demo) {
+      dom.w08SummaryStrip.append(w08SummaryPill('可比轮次', '不足 2 轮'));
+    }
+    var filtered = core.w08FilterFindings(active.findings, state.w08.filter);
+    if (active.findings.length === 0) {
+      var emptyText = active.demo
+        ? '合成演示当前无可执行发现。'
+        : (!report.summary.comparisonAvailable
+          ? '至少需要 2 个有效区间轮次进行回归判定；单轮或空数据不会误报稳定、恢复或退化，单轮实际失败会判为当前失败/待复验。'
+          : '当前区间没有真实新增失败、持续退化或证据缺口；仍请结合已知缺口与证据引用复核，不视为全项目通过。');
+      dom.w08FindingList.append(h('p', 'w08-empty', emptyText));
+    } else if (filtered.length === 0) {
+      dom.w08FindingList.append(h('p', 'w08-empty', '当前筛选没有匹配的发现/复验项。'));
+    }
+    filtered.forEach(function (finding) {
+      dom.w08FindingList.append(w08RenderFindingRow(finding, report));
+    });
+    var checklist = active.checklist || [];
+    var filteredIds = {};
+    filtered.forEach(function (item) { filteredIds[item.id] = true; });
+    var visibleChecklist = checklist.filter(function (item) { return !filteredIds || filteredIds[item.findingId]; });
+    if (filtered.length === 0 && active.findings.length > 0) visibleChecklist = [];
+    dom.w08ChecklistCount.textContent = String(visibleChecklist.length);
+    visibleChecklist.forEach(function (item) {
+      var li = h('li', null, '[' + item.id + '] [' + item.priorityLabel + '] [' + (item.natureLabel || '') + ' / ' +
+        (item.currentStateLabel || '当前未观测') + '] ' + item.categoryLabel + ' · ' +
+        (item.targetAlias || item.lineLabel) + (item.testAlias ? ' / ' + item.testAlias : ' / 整线') +
+        ' · ' + item.action + ' · 证据：' + (item.evidenceRefs.slice(0, 3).map(w08RefText).join('；') || '—'));
+      li.dataset.findingId = item.findingId || '';
+      li.dataset.category = item.category || '';
+      li.dataset.priority = item.priority || '';
+      li.dataset.nature = item.nature || '';
+      li.dataset.currentState = item.currentState || '';
+      dom.w08ChecklistList.append(li);
+    });
+    if (state.w08.evidenceDetail) {
+      var detailFinding = w08FindingById(report, state.w08.evidenceDetail);
+      if (detailFinding) renderW08EvidenceDetail(detailFinding, report);
+      else state.w08.evidenceDetail = null;
+    }
+  }
+
+  function w08SummaryPill(label, value) {
+    var pill = h('span', 'w08-summary-pill');
+    pill.append(h('span', null, label), h('strong', null, String(value)));
+    return pill;
+  }
+
+  function w08RenderFindingRow(finding, report) {
+    var row = h('article', 'w08-finding-row');
+    row.dataset.findingId = finding.id;
+    row.dataset.category = finding.category;
+    row.dataset.priority = finding.priority;
+    row.dataset.line = finding.line;
+    row.dataset.demo = finding.demo ? 'true' : 'false';
+    row.dataset.nature = finding.nature || '';
+    row.dataset.currentState = finding.currentState || '';
+    var head = h('div', 'w08-finding-head');
+    head.append(h('span', 'w08-finding-id', finding.id));
+    head.append(w08SetBadge(finding.priorityLabel + ' ' + finding.priority, finding.demo ? 'DEMO' : finding.priority));
+    head.append(w08SetBadge(finding.categoryLabel, finding.demo ? 'demo' : (finding.severity || 'info')));
+    head.append(w08SetBadge(finding.natureLabel || '—', finding.nature || 'info'));
+    head.append(h('span', null, finding.lineLabel + ' / ' + (finding.targetAlias || '目标缺失') +
+      (finding.testAlias ? ' / ' + finding.testAlias : ' / 整线')));
+    row.append(head);
+    row.append(h('p', null, finding.summary));
+    row.append(h('p', 'w08-meta', '当前状态：' + (finding.currentStateLabel || '当前未观测') + ' · 性质：' +
+      (finding.natureLabel || '—') + (finding.historicalTags && finding.historicalTags.includes('historical-recurrence') ? ' · 历史标签：历史复发' : '')));
+    row.append(h('p', 'w08-meta', '下一步：' + finding.nextStep));
+    var timeline = h('div', 'w08-timeline');
+    (finding.timeline || []).forEach(function (item) {
+      var text = item.roundAlias + '：' + item.stateLabel;
+      if (item.durationMs !== null && item.durationMs !== undefined) text += ' / ' + core.w08FormatDuration(item.durationMs);
+      if (item.failureRef) text += ' / ' + item.failureRef;
+      if (item.logRef) text += ' / ' + item.logRef;
+      timeline.append(h('span', 'w08-timeline-item', text));
+    });
+    row.append(timeline);
+    var refs = (finding.evidenceRefs || []).slice(0, 3).map(w08RefText).join('；');
+    if (finding.evidenceRefs && finding.evidenceRefs.length > 3) refs += '；…共 ' + finding.evidenceRefs.length + ' 条';
+    row.append(h('p', 'w08-meta', '证据引用（本地别名/哈希）：' + (refs || '—')));
+    var actions = h('div', 'w08-finding-actions');
+    var detailBtn = h('button', 'btn btn-quiet btn-small', '证据详情');
+    detailBtn.type = 'button';
+    detailBtn.dataset.action = 'w08-show-evidence';
+    detailBtn.dataset.findingId = finding.id;
+    actions.append(detailBtn);
+    var ctx = w08RawContextForFinding(report, finding);
+    if (ctx && ctx.receipt) {
+      var w07Btn = h('button', 'btn btn-outline btn-small', 'W07 定位');
+      w07Btn.type = 'button';
+      w07Btn.dataset.action = 'w08-open-w07';
+      w07Btn.dataset.findingId = finding.id;
+      actions.append(w07Btn);
+      if (ctx.task) {
+        var w01Btn = h('button', 'btn btn-outline btn-small', 'W01 定位');
+        w01Btn.type = 'button';
+        w01Btn.dataset.action = 'w08-open-w01';
+        w01Btn.dataset.findingId = finding.id;
+        actions.append(w01Btn);
+      }
+      if (ctx.log) {
+        var logBtn = h('button', 'btn btn-outline btn-small', 'W02 日志');
+        logBtn.type = 'button';
+        logBtn.dataset.action = 'w08-open-log';
+        logBtn.dataset.findingId = finding.id;
+        actions.append(logBtn);
+      }
+    } else {
+      actions.append(h('span', 'w08-evidence-note', '原始 W07 回执未随档案载入，仅可查看脱敏证据别名/哈希'));
+    }
+    row.append(actions);
+    return row;
+  }
+
+  function renderW08EvidenceDetail(finding, report) {
+    dom.w08EvidenceDetail.replaceChildren();
+    dom.w08EvidenceDetail.hidden = false;
+    dom.w08EvidenceDetail.dataset.findingId = finding.id;
+    dom.w08EvidenceDetail.tabIndex = -1;
+    var head = h('div', 'w08-finding-head');
+    head.append(h('strong', null, '证据详情 · ' + finding.id));
+    head.append(w08SetBadge(finding.categoryLabel, finding.demo ? 'demo' : 'info'));
+    head.append(w08SetBadge(finding.priorityLabel, finding.demo ? 'DEMO' : finding.priority));
+    dom.w08EvidenceDetail.append(head);
+    dom.w08EvidenceDetail.append(h('p', null, finding.summary));
+    dom.w08EvidenceDetail.append(h('p', 'w08-meta', '性质：' + (finding.natureLabel || '—') + ' · 当前状态：' +
+      (finding.currentStateLabel || '当前未观测') + ' · 原因：' + finding.reasonText));
+    var ctx = w08RawContextForFinding(report, finding);
+    dom.w08EvidenceDetail.append(h('p', 'w08-evidence-note', ctx && ctx.receipt
+      ? '当前内存含原始 W07 脱敏回执：可使用 W07 定位 / W01 定位 / W02 日志回到具体线、轮次、测试或日志。'
+      : '当前为脱敏档案快照：未随档案载入原始 W07 回执，无法打开原始任务/日志；仅保留本地别名、状态与来源哈希，不伪造内容。'));
+    (finding.evidenceRefs || []).forEach(function (ref) {
+      dom.w08EvidenceDetail.append(h('p', 'w08-meta', w08RefText(ref) +
+        (ref.sourceHash ? ' · 来源哈希 ' + ref.sourceHash : '')));
+    });
+    var closeBtn = h('button', 'btn btn-quiet btn-small', '关闭证据详情');
+    closeBtn.type = 'button';
+    closeBtn.dataset.action = 'w08-close-evidence';
+    dom.w08EvidenceDetail.append(closeBtn);
+  }
+
+  function renderW08Trends(archive, report) {
+    dom.w08TrendTable.replaceChildren();
+    if (!archive || !report || !report.scope.selectionValid || !report.lineTrends.length) {
+      dom.w08TrendMeta.textContent = archive ? (report && !report.scope.selectionValid ? '选择无效' : '暂无区间轮次') : '尚未载入';
+      dom.w08TrendTable.append(h('p', 'w08-empty', '无可展示的趋势：需要载入至少一轮 W07 回执并选择有效基线/截止区间。'));
+      return;
+    }
+    dom.w08TrendMeta.textContent = '区间 ' + report.scope.windowRoundCount + ' 轮 · 基线 ' + (report.scope.baselineAlias || '—') +
+      ' → 截止 ' + (report.scope.cutoffAlias || '—') + ' · 区间后排除 ' + report.scope.excludedAfterCutoffCount + ' 轮';
+    var table = document.createElement('table');
+    table.className = 'w08-table';
+    var thead = document.createElement('thead');
+    var headRow = document.createElement('tr');
+    ['线别', '归属 / 可比'].concat(report.rounds.map(function (round) {
+      return round.roundAlias + ' · ' + round.generatedAt;
+    })).forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      headRow.append(th);
+    });
+    thead.append(headRow);
+    table.append(thead);
+    var tbody = document.createElement('tbody');
+    report.lineTrends.forEach(function (trend) {
+      var tr = document.createElement('tr');
+      tr.dataset.line = trend.line;
+      tr.dataset.contextCompatible = trend.contextCompatible ? 'true' : 'false';
+      tr.append(h('td', null, trend.lineLabel));
+      var meta = h('td', null, trend.contextCompatible ? '可比' : '待复核：' + trend.contextReasons.map(function (r) { return r.label; }).join('、'));
+      meta.dataset.context = trend.contextCompatible ? 'compatible' : 'review';
+      tr.append(meta);
+      trend.rounds.forEach(function (round) {
+        var cell = h('td', 'w08-trend-cell');
+        cell.dataset.roundAlias = round.roundAlias;
+        cell.dataset.status = round.status;
+        if (!round.present) {
+          cell.append(h('div', null, '缺少线'));
+        } else if (round.status === 'not-run' || round.sourceType === 'unavailable') {
+          cell.append(h('div', null, round.statusLabel + ' / ' + round.attributionLabel));
+          cell.append(h('div', 'w08-trend-meta', '原因：' + (round.causeLabel || '未运行')));
+        } else {
+          cell.append(h('div', null, round.statusLabel + ' · ' + round.attributionLabel));
+          cell.append(h('div', 'w08-trend-meta', '测试 ' + (round.counts ? round.counts.total + '（' + round.counts.passed + '/' + round.counts.failed + '/' + round.counts.skipped + '）' : '—') +
+            ' · 耗时 ' + (round.durationMs === null ? '—' : core.w08FormatDuration(round.durationMs))));
+          cell.append(h('div', 'w08-trend-meta', 'CPU ' + (round.cpuAvgPct === null ? '—' : core.formatNumber(round.cpuAvgPct, 2) + '%') +
+            ' / RSS ' + (round.memoryPeakMB === null ? '—' : core.formatNumber(round.memoryPeakMB, 2) + ' MB')));
+          if (round.version) {
+            cell.append(h('div', 'w08-trend-meta', '目标版本 ' + (round.version.targetHash ? round.version.targetHash.slice(0, 12) : '未提供') +
+              ' · 适配器 ' + round.version.adapterVersionAlias));
+          }
+        }
+        tr.append(cell);
+      });
+      tbody.append(tr);
+    });
+    table.append(tbody);
+    dom.w08TrendTable.append(table);
+  }
+
+  function renderW08Project(report) {
+    if (dom.w08TargetShaInput.value !== state.w08.targetInput) dom.w08TargetShaInput.value = state.w08.targetInput;
+    var project = report ? report.projectChecks : null;
+    dom.w08SummaryClearBtn.disabled = !(state.w08.archive && state.w08.archive.projectSummary);
+    dom.w08ProjectResult.replaceChildren();
+    if (!project || !project.analysis) {
+      dom.w08ProjectChip.textContent = '未载入摘要';
+      dom.w08ProjectResult.dataset.ready = '';
+      dom.w08ProjectResult.append(h('p', null, '未载入项目级本地检查摘要；与上方 W07 轮次相互独立，不自动关联，不扫描目录或日志。'));
+      if (project && project.targetCommit && project.targetCommit.status === 'invalid') {
+        dom.w08ProjectResult.append(h('p', 'w08-meta', '目标提交 SHA 格式无效（需完整 40 位或 64 位十六进制 Git SHA，不接受短前缀）；不授予合并结论。'));
+      }
+      return;
+    }
+    var analysis = project.analysis;
+    dom.w08ProjectResult.dataset.syntheticDemo = analysis.syntheticDemo ? 'true' : 'false';
+    if (analysis.syntheticDemo) {
+      dom.w08ProjectChip.textContent = '合成演示摘要 · 非真实就绪';
+    } else {
+      dom.w08ProjectChip.textContent = analysis.localEvidenceReady
+        ? '本地证据声明完整（不授予合并结论）'
+        : '存在阻断/未验证（不授予合并结论）';
+    }
+    dom.w08ProjectResult.dataset.ready = analysis.localEvidenceReady ? 'true' : 'false';
+    if (analysis.syntheticDemo) {
+      dom.w08ProjectResult.append(h('p', 'w08-demo-banner', '合成演示摘要（非真实本地检查证据）：w08_synthetic_demo=true，本地就绪声明始终为否，不得作为真实本地检查证据；不授予合并结论。'));
+    }
+    dom.w08ProjectResult.append(h('p', null, '本地证据齐备/就绪声明（非合并结论）：' + (analysis.localEvidenceReady ? '是' : '否') +
+      ' · ' + analysis.localEvidenceReadyLabel));
+    dom.w08ProjectResult.append(h('p', 'w08-meta', '就绪语义：仅表达 summary.json 声明字段的完整度，未核验实际日志、签名或运行，不授予合并结论。'));
+    dom.w08ProjectResult.append(h('p', 'w08-meta', project.notice));
+    dom.w08ProjectResult.append(h('p', null, '目标提交核对：' + analysis.targetCommit.label +
+      (analysis.targetCommit.value ? '（' + analysis.targetCommit.value + '）' : '') +
+      ' · start=' + (analysis.targetCommit.matchedStart ? '匹配' : '未匹配') +
+      ' · final=' + (analysis.targetCommit.matchedFinal ? '匹配' : '未匹配')));
+    dom.w08ProjectResult.append(h('p', 'w08-meta', '起止：' + analysis.sourceSummary.startedAt + ' → ' + analysis.sourceSummary.finishedAt +
+      ' · 时长 ' + (analysis.sourceSummary.durationMs === null ? '无效/倒置' : core.formatNumber(analysis.sourceSummary.durationMs, 3) + ' ms') +
+      ' · 平台类别 ' + analysis.sourceSummary.platformClass + ' · Python ' + analysis.sourceSummary.pythonMajorMinor +
+      ' · 来源摘要指纹 ' + analysis.sourceSummary.sourceHash));
+    dom.w08ProjectResult.append(h('p', 'w08-meta', 'checkout：start ' + analysis.checkout.start.head + '（' + (analysis.checkout.start.dirty ? 'dirty' : 'clean') +
+      '） / final ' + analysis.checkout.final.head + '（' + (analysis.checkout.final.dirty ? 'dirty' : 'clean') +
+      '） · 一致=' + (analysis.checkout.consistent ? '是' : '否') +
+      ' · clean_commit 声明=' + (analysis.cleanCommit.declared ? 'true' : 'false') +
+      ' 计算=' + (analysis.cleanCommit.computed ? 'true' : 'false') +
+      ' 一致=' + (analysis.cleanCommit.consistent ? '是' : '否')));
+    var table = document.createElement('table');
+    table.className = 'w08-table';
+    var thead = document.createElement('thead');
+    var headRow = document.createElement('tr');
+    ['suite', '声明', '结果', '退出状态', '退出码', '脚本 SHA-256 指纹'].forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      headRow.append(th);
+    });
+    thead.append(headRow);
+    table.append(thead);
+    var tbody = document.createElement('tbody');
+    analysis.suites.forEach(function (suite) {
+      var tr = document.createElement('tr');
+      tr.dataset.suite = suite.name;
+      tr.dataset.exitStatus = suite.exitStatus;
+      [
+        suite.name,
+        suite.declared ? '是' : '否',
+        suite.resultPresent ? '是' : '否',
+        suite.statusLabel,
+        suite.exitCode === null ? '—' : String(suite.exitCode),
+        suite.scriptSha256 || '缺失'
+      ].forEach(function (value) {
+        var td = document.createElement('td');
+        td.textContent = value;
+        tr.append(td);
+      });
+      tbody.append(tr);
+    });
+    table.append(tbody);
+    var tableScroll = h('div', 'table-scroll');
+    tableScroll.append(table);
+    dom.w08ProjectResult.append(tableScroll);
+    if (analysis.blockers.length) {
+      var blockers = h('ul', 'w08-blocker-list');
+      analysis.blockers.forEach(function (item) {
+        var li = h('li', null, '[' + item.code + '] ' + item.text);
+        li.dataset.code = item.code;
+        blockers.append(li);
+      });
+      dom.w08ProjectResult.append(blockers);
+    } else {
+      dom.w08ProjectResult.append(h('p', 'w08-meta', '未发现阻断项；仅作本地证据分析，不授予合并结论。'));
+    }
+    dom.w08ProjectResult.append(h('p', 'w08-meta', analysis.notice));
+  }
+
+  function updateW08ExportButtons(archive, report) {
+    var hasContent = !!(archive && (archive.rounds.length > 0 || archive.projectSummary || archive.targetCommit));
+    dom.w08ExportArchiveBtn.disabled = !hasContent;
+    var reportReady = !!(report && report.scope.selectionValid && hasContent);
+    dom.w08ExportMdBtn.disabled = !reportReady;
+    dom.w08ExportJsonBtn.disabled = !reportReady;
+  }
+
+  function updateW08ScopeSummary(archive, report) {
+    if (!archive) {
+      dom.w08ScopeSummary.textContent = '仅使用显式选择的本地 W07 回执/质量档案与项目级 summary.json；不自动保存、不联网、不扫描目录、不自动关联轮次。';
+      return;
+    }
+    var parts = [
+      report.scope.sourceModeLabel,
+      '档案 ' + archive.rounds.length + ' 轮',
+      '区间 ' + (report.scope.baselineAlias || '—') + ' → ' + (report.scope.cutoffAlias || '—') +
+        '（' + report.scope.windowRoundCount + ' 轮，区间后排除 ' + report.scope.excludedAfterCutoffCount + ' 轮）'
+    ];
+    if (!report.scope.selectionValid) parts.push('选择无效：' + report.scope.selectionMessage);
+    if (report.scope.comparisonAvailable) parts.push('至少 2 轮可比较');
+    else parts.push('区间不足 2 轮，无可比回归结论');
+    if (report.demo.present) parts.push('合成演示不计入真实结论');
+    if (archive.projectSummary) {
+      parts.push((report.projectChecks.analysis && report.projectChecks.analysis.syntheticDemo)
+        ? '项目摘要为合成演示（非真实证据，不自动关联 W07 轮次）'
+        : '项目级本地检查独立展示，不自动关联 W07 轮次');
+    }
+    parts.push('仅内存、不保存、不联网、不执行导入内容');
+    dom.w08ScopeSummary.textContent = parts.join(' · ');
+  }
+
+  function updateW08EntrySummary(result) {
+    if (!dom.w08EntrySummary) return;
+    var archive = state.w08.archive;
+    if (!archive) {
+      dom.w08EntrySummary.textContent = '尚未载入质量档案 · 仅显式本地文件';
+      return;
+    }
+    var built = result && result.report ? result : null;
+    if (!built && dom.w08Panel && !dom.w08Panel.hidden) {
+      built = w08ComputeReport();
+    }
+    if (!built || !built.report) {
+      dom.w08EntrySummary.textContent = '质量档案已载入（' + archive.rounds.length + ' 轮）· 仅内存';
+      return;
+    }
+    var report = built.report;
+    var active = w08ActiveView(report);
+    var parts = [];
+    if (report.demo.present) {
+      parts.push('合成多轮样例（非实测）', archive.rounds.length + ' 轮', '真实发现 0', '演示 ' + report.demo.findings.length);
+    } else {
+      parts.push(archive.rounds.length + ' 轮档案');
+      if (report.scope.selectionValid) {
+        parts.push('区间 ' + report.scope.windowRoundCount + ' 轮（' + (report.scope.baselineAlias || '—') + '→' + (report.scope.cutoffAlias || '—') + '）');
+        if (!report.summary.comparisonAvailable) parts.push('轮次不足/暂无可比结论');
+        else parts.push('真实发现 ' + report.summary.findingsTotal + ' · 复验 ' + report.summary.verificationCount);
+      } else {
+        parts.push('选择无效');
+      }
+    }
+    if (archive.projectSummary) {
+      var projectAnalysis = report.projectChecks.analysis;
+      if (projectAnalysis && projectAnalysis.syntheticDemo) {
+        parts.push('项目摘要合成演示（非真实就绪，不授予合并结论）');
+      } else {
+        var ready = projectAnalysis && projectAnalysis.localEvidenceReady;
+        parts.push('项目摘要独立' + (ready ? '（声明证据完整，不授予合并结论）' : '（存在阻断，不授予合并结论）'));
+      }
+    }
+    dom.w08EntrySummary.textContent = parts.join(' · ');
+  }
+
+  function syncW08Controls() {
+    dom.w08LineFilter.value = state.w08.filter.line;
+    dom.w08CategoryFilter.value = state.w08.filter.category;
+    dom.w08PriorityFilter.value = state.w08.filter.priority;
+    if (dom.w08QueryInput.value !== state.w08.filter.query) dom.w08QueryInput.value = state.w08.filter.query;
+    if (dom.w08TargetShaInput.value !== state.w08.targetInput) dom.w08TargetShaInput.value = state.w08.targetInput;
+  }
+
+  function renderW08View() {
+    if (!dom.w08Panel) return;
+    syncW08Controls();
+    var result = w08ComputeReport();
+    var archive = result ? result.archive : null;
+    var report = result && result.report ? result.report : null;
+    updateW08ScopeSummary(archive, report);
+    renderW08Rounds(archive, report);
+    renderW08Findings(archive, report);
+    renderW08Trends(archive, report);
+    renderW08Project(report);
+    updateW08ExportButtons(archive, report);
+    updateW08EntrySummary(result);
+  }
+
+  function openW08View() {
+    setView('w08');
+    renderW08View();
+    if (dom.w08Panel) dom.w08Panel.focus({ preventScroll: true });
+  }
+
+  function closeW08View() {
+    setView('workbench');
+    if (dom.w08OpenBtn && !dom.w08OpenBtn.hidden) dom.w08OpenBtn.focus({ preventScroll: true });
+    else if (dom.w08OpenTopBtn) dom.w08OpenTopBtn.focus({ preventScroll: true });
+  }
+
+  function triggerW08Download(filename, text, mime) {
+    var blob = new Blob([text], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    document.body.append(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function w08TextBytes(text) {
+    return new TextEncoder().encode(String(text)).length;
+  }
+
+  async function handleW08ArchiveSelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    var seq = state.w08.importSeq + 1;
+    state.w08.importSeq = seq;
+    if (list.length !== 1 || typeof list[0].size !== 'number' || list[0].size < 0 || list[0].size > core.W08_MAX_ARCHIVE_BYTES) {
+      w08SetAlert('载入质量档案失败：仅选择 1 份不超过 4 MiB 的 W08 档案 JSON；当前档案保持不变。');
+      return;
+    }
+    try {
+      var text = await list[0].text();
+      if (seq !== state.w08.importSeq) return;
+      var parsed = core.parseW08ArchiveText(text);
+      if (!parsed.ok) {
+        w08SetAlert('载入质量档案失败：W08 档案校验未通过（脱敏错误，错误数 ' + (parsed.errorCount || 1) + '）；当前档案保持不变。');
+        return;
+      }
+      state.w08.archive = parsed.archive;
+      state.w08.receipts = Object.create(null);
+      state.w08.targetInput = parsed.archive.targetCommit || '';
+      state.w08.filter = { line: 'all', category: 'all', priority: 'all', query: '' };
+      state.w08.evidenceDetail = null;
+      state.w08.baselineKey = null;
+      state.w08.cutoffKey = null;
+      w08SyncSelection();
+      w08SetAlert(null);
+      renderW08View();
+      w08SetStatus('已载入 W08 脱敏质量档案（仅内存；未随档案载入原始 W07 回执，只展示脱敏别名与哈希证据）。');
+      showToast('已载入 W08 质量档案（仅内存，不保存、不联网）');
+    } catch (error) {
+      if (seq !== state.w08.importSeq) return;
+      w08SetAlert('载入质量档案失败：无法读取所选本地文件；当前档案保持不变。');
+    }
+  }
+
+  async function handleW08ReceiptsSelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    var seq = state.w08.importSeq + 1;
+    state.w08.importSeq = seq;
+    var maxFile = core.MAX_FILE_BYTES;
+    var maxTotal = core.W08_MAX_ARCHIVE_BYTES;
+    var total = 0;
+    var basicOk = list.length >= 1 && list.length <= 8;
+    for (var i = 0; i < list.length; i += 1) {
+      var size = list[i] && list[i].size;
+      if (typeof size !== 'number' || !Number.isFinite(size) || size < 0 || size > maxFile) basicOk = false;
+      else total += size;
+    }
+    if (total > maxTotal) basicOk = false;
+    if (!basicOk) {
+      w08SetAlert('追加失败：一次选择 1–8 份 W07 回执，每份不超过 1 MiB 且合计不超过 4 MiB；当前档案保持不变。');
+      return;
+    }
+    try {
+      var texts = await Promise.all(list.map(function (file) { return file.text(); }));
+      if (seq !== state.w08.importSeq) return;
+      var parsedReceipts = [];
+      var roundKeys = Object.create(null);
+      var errorTotal = 0;
+      for (var j = 0; j < texts.length; j += 1) {
+        var parsed = core.parseW07ReceiptText(texts[j]);
+        if (!parsed.ok) { errorTotal += parsed.errorCount || 1; break; }
+        var key = core.w08RoundKeyForReceipt(parsed.receipt);
+        if (!key || roundKeys[key]) {
+          w08SetAlert('追加失败：所选回执包含重复轮次，已拒绝整批；当前档案保持不变。');
+          return;
+        }
+        roundKeys[key] = true;
+        parsedReceipts.push(parsed.receipt);
+      }
+      if (errorTotal > 0) {
+        w08SetAlert('追加失败：W07 回执校验未通过（脱敏错误，错误数 ' + errorTotal + '），已拒绝整批；当前档案保持不变。');
+        return;
+      }
+      var reconciled = core.w08ReattachReceipts(state.w08.archive, parsedReceipts, {
+        attachedKeys: Object.keys(state.w08.receipts || {})
+      });
+      if (!reconciled.ok) {
+        var reconcileMsg = reconciled.errors && reconciled.errors[0] && reconciled.errors[0].message
+          ? reconciled.errors[0].message : 'W08 档案构建失败（脱敏错误）';
+        w08SetAlert('追加失败：' + reconcileMsg + '；已拒绝整批，当前档案保持不变。');
+        return;
+      }
+      var addedCount = reconciled.addedKeys.length;
+      var reattachedCount = reconciled.reattachedKeys.length;
+      var previousArchive = state.w08.archive;
+      reconciled.actions.forEach(function (action) {
+        var receipt = parsedReceipts[action.index];
+        if (receipt) state.w08.receipts[action.roundKey] = receipt;
+      });
+      if (addedCount > 0) {
+        state.w08.archive = reconciled.archive;
+        state.w08.targetInput = state.w08.archive.targetCommit || state.w08.targetInput || '';
+        state.w08.cutoffKey = state.w08.archive.rounds.length ? state.w08.archive.rounds[state.w08.archive.rounds.length - 1].roundKey : null;
+        state.w08.baselineKey = state.w08.baselineKey && state.w08.archive.rounds.some(function (r) { return r.roundKey === state.w08.baselineKey; })
+          ? state.w08.baselineKey : (state.w08.archive.rounds.length ? state.w08.archive.rounds[0].roundKey : null);
+        state.w08.evidenceDetail = null;
+        w08SyncSelection();
+      } else {
+        // 仅重关联：轮数/基线/截止/筛选/目标/摘要/历史档案保持不变，仅恢复原始 W07 定位。
+        state.w08.archive = previousArchive;
+        w08SyncSelection();
+      }
+      w08SetAlert(null);
+      renderW08View();
+      if (addedCount === 0) {
+        w08SetStatus('已将 ' + reattachedCount + ' 份原始 W07 回执重新关联到已存轮次（已核对轮次键、来源哈希与重建摘要一致；不增加轮数、不覆盖历史，仅恢复原始定位）。');
+        showToast('已重新关联原始 W07 回执（仅恢复定位，不增加轮数）');
+      } else {
+        w08SetStatus('已追加 ' + addedCount + ' 轮 W07 回执' + (reattachedCount > 0 ? '，并重新关联 ' + reattachedCount + ' 份原始回执' : '') +
+          '（仅内存；按时间排序；同键冲突/重复/混源/超限整批拒绝）。');
+        showToast('已追加 W07 回执到 W08 质量档案（仅内存）');
+      }
+    } catch (error) {
+      if (seq !== state.w08.importSeq) return;
+      w08SetAlert('追加失败：无法读取所选本地文件；当前档案保持不变。');
+    }
+  }
+
+  async function handleW08SummarySelection(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    if (list.length !== 1 || typeof list[0].size !== 'number' || list[0].size < 0 || list[0].size > core.W08_MAX_SUMMARY_BYTES) {
+      w08SetAlert('项目摘要导入失败：仅选择 1 份不超过 1 MiB 的 summary.json；当前档案与摘要保持不变。');
+      return;
+    }
+    try {
+      var text = await list[0].text();
+      var parsed = core.parseW08LocalChecksSummaryText(text);
+      if (!parsed.ok) {
+        w08SetAlert('项目摘要导入失败：summary.json 校验未通过（脱敏错误，错误数 ' + (parsed.errorCount || 1) + '）；当前档案与摘要保持不变。');
+        return;
+      }
+      var summaryMergeOptions = { projectSummary: parsed.summary };
+      var summaryTargetValue = w08TargetNormalizedValue();
+      if (summaryTargetValue !== undefined) summaryMergeOptions.targetCommit = summaryTargetValue;
+      var merged = core.w08MergeArchive(state.w08.archive, [], summaryMergeOptions);
+      if (!merged.ok) {
+        w08SetAlert('项目摘要导入失败：无法写入质量档案（脱敏错误）；当前档案与摘要保持不变。');
+        return;
+      }
+      state.w08.archive = merged.archive;
+      w08SyncSelection();
+      w08SetAlert(null);
+      renderW08View();
+      if (parsed.summary.syntheticDemo) {
+        w08SetStatus('已载入合成演示摘要（非真实本地检查证据，就绪声明始终为否；独立分析，不授予合并结论）。');
+      } else {
+        w08SetStatus('已载入项目级本地检查摘要（仅声明完整度分析，未核验实际日志/签名，不授予合并结论；不自动关联 W07 轮次，不读取同目录/日志）。');
+      }
+      showToast(parsed.summary.syntheticDemo ? '已载入合成演示摘要（非真实证据）' : '已载入项目级 summary.json 摘要（独立分析）');
+    } catch (error) {
+      w08SetAlert('项目摘要导入失败：无法读取所选本地文件；当前档案与摘要保持不变。');
+    }
+  }
+
+  function loadW08SyntheticSample() {
+    var archive = core.w08BuildSyntheticArchive();
+    if (!archive) {
+      w08SetAlert('无法载入多轮合成故障样例（脱敏错误）；当前档案保持不变。');
+      return;
+    }
+    state.w08 = createDefaultW08State();
+    state.w08.archive = archive;
+    state.w08.baselineKey = archive.rounds[0].roundKey;
+    state.w08.cutoffKey = archive.rounds[archive.rounds.length - 1].roundKey;
+    w08SetAlert(null);
+    renderW08View();
+    w08SetStatus('已载入 4 轮合成故障样例（非实测）：真实 findings/counts 为空，演示发现单列并 excludedFromReal；不代表真实故障/恢复/退化。');
+    showToast('已载入 W08 多轮合成故障样例（非实测）');
+  }
+
+  function clearW08Archive() {
+    state.w08.importSeq += 1;
+    state.w08 = createDefaultW08State();
+    w08SetAlert(null);
+    renderW08View();
+    w08SetStatus('已清空 W08 质量档案（仅内存；不影响 W07 档案）。');
+  }
+
+  function removeW08Summary() {
+    if (!state.w08.archive || !state.w08.archive.projectSummary) return;
+    var removeOptions = { projectSummary: null };
+    var removeTargetValue = w08TargetNormalizedValue();
+    if (removeTargetValue !== undefined) removeOptions.targetCommit = removeTargetValue;
+    var merged = core.w08MergeArchive(state.w08.archive, [], removeOptions);
+    if (!merged.ok) {
+      w08SetAlert('移除项目摘要失败（脱敏错误）；当前档案保持不变。');
+      return;
+    }
+    state.w08.archive = (merged.archive.rounds.length === 0 && !merged.archive.projectSummary && merged.archive.targetCommit === null)
+      ? null : merged.archive;
+    w08SyncSelection();
+    w08SetAlert(null);
+    renderW08View();
+    w08SetStatus('已移除项目级本地检查摘要；W07 轮次保持独立不变。');
+  }
+
+  function w08ExportArchive() {
+    var archive = w08EffectiveArchive();
+    if (!archive) return;
+    var serialized = core.w08SerializeArchive(archive);
+    if (serialized === null) {
+      w08SetAlert('导出档案失败：档案校验未通过（脱敏错误）。');
+      return;
+    }
+    if (w08TextBytes(serialized) > core.W08_MAX_ARCHIVE_BYTES) {
+      w08SetAlert('导出档案失败：超过 4 MiB 导出上限；请移除部分轮次或摘要后再导出。');
+      return;
+    }
+    var names = core.getW08FileNames();
+    triggerW08Download(names.archive, serialized, 'application/json;charset=utf-8');
+    showToast('已由你主动导出 W08 脱敏历史档案：' + names.archive);
+  }
+
+  function w08ExportReport(format) {
+    var archive = w08EffectiveArchive();
+    if (!archive) return;
+    var built = core.w08BuildQualityReport(archive, {
+      baselineKey: state.w08.baselineKey,
+      cutoffKey: state.w08.cutoffKey,
+      targetCommit: state.w08.targetInput
+    });
+    if (!built.ok || !built.report.scope.selectionValid) {
+      w08SetAlert('导出报告失败：请选择有效基线/截止轮次（至少需要可分析区间）。');
+      return;
+    }
+    var isJson = format === 'json';
+    var text = isJson ? built.json : built.markdown;
+    if (w08TextBytes(text) > core.W08_MAX_ARCHIVE_BYTES) {
+      w08SetAlert('导出报告失败：超过 4 MiB 导出上限；请缩小轮次区间后再导出。');
+      return;
+    }
+    var names = core.getW08FileNames();
+    var filename = isJson ? names.json : names.markdown;
+    triggerW08Download(filename, text, isJson ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8');
+    showToast('已由你主动导出 W08 脱敏质量报告：' + filename);
+  }
+
+  function w08ShowEvidence(findingId) {
+    state.w08.evidenceDetail = findingId;
+    renderW08Findings(state.w08.lastArchive, state.w08.lastReport);
+    if (dom.w08EvidenceDetail && !dom.w08EvidenceDetail.hidden) {
+      try { dom.w08EvidenceDetail.scrollIntoView({ block: 'nearest' }); } catch (error) { /* 无滚动 */ }
+      try { dom.w08EvidenceDetail.focus({ preventScroll: true }); } catch (error) { /* 焦点不可用 */ }
+    }
+  }
+
+  function w08OpenW07Evidence(findingId) {
+    var report = state.w08.lastReport;
+    var finding = w08FindingById(report, findingId);
+    if (!finding) return;
+    var ctx = w08RawContextForFinding(report, finding);
+    if (!ctx || !ctx.receipt) {
+      w08ShowEvidence(findingId);
+      w08SetStatus('原始 W07 回执未随档案载入；无法打开 W07 原始任务/日志，已显示脱敏证据详情（不伪造）。');
+      return;
+    }
+    applyW07Archive([{ receipt: ctx.receipt, order: 0 }], '已从 W08 定位 W07 脱敏回执（仅内存）。');
+    state.w07.filter = { line: finding.line, status: 'all', query: ctx.test ? ctx.test.id : '' };
+    syncW07Controls();
+    renderW07Filtered();
+    renderW07Compare();
+    updateW07EntrySummary();
+    openW07View();
+    w07SetAlert(null);
+    w07SetStatus('已从 W08 定位到 ' + ctx.roundAlias + ' / ' + finding.line + (ctx.test ? ' / ' + ctx.test.id : '') + '（仅内存脱敏回执）。');
+    showToast('已在 W07 定位对应轮次/线别/测试');
+  }
+
+  function w08OpenW01Evidence(findingId) {
+    var report = state.w08.lastReport;
+    var finding = w08FindingById(report, findingId);
+    if (!finding) return;
+    var ctx = w08RawContextForFinding(report, finding);
+    if (!ctx || !ctx.receipt) {
+      w08ShowEvidence(findingId);
+      w08SetStatus('原始 W07 回执未随档案载入；无法打开 W01 任务，已显示脱敏证据详情（不伪造）。');
+      return;
+    }
+    var dataset = core.adaptW07ToObservedDataset(ctx.receipt, { line: finding.line });
+    if (!dataset) {
+      w08SetStatus('该线在原始回执中为未运行/未接入缺口；不作为真实任务打开，已显示脱敏证据详情。');
+      w08ShowEvidence(findingId);
+      return;
+    }
+    adoptDataset(dataset, {
+      viewer: { kind: 'w07', label: 'W08 证据 · ' + ctx.roundAlias + ' · ' + finding.line + ' 线' }
+    });
+    state.filters = core.defaultFilters();
+    state.filters.line = finding.line;
+    if (ctx.test && (ctx.test.status === 'failed' || ctx.test.status === 'skipped')) state.filters.status = ctx.test.status;
+    setFilterControls();
+    updateLineButtons();
+    if (ctx.task) state.selectedTaskId = ctx.task.id;
+    state.logScope = 'task';
+    state.focusedLogId = ctx.log ? ctx.log.id : (ctx.failure ? ctx.failure.logId : null);
+    renderResults();
+    setView('workbench');
+    showToast('已从 W08 定位 W01 任务/测试' + (state.focusedLogId ? ' 与脱敏日志' : ''));
+  }
+
+  function w08OpenLogEvidence(findingId) {
+    var report = state.w08.lastReport;
+    var finding = w08FindingById(report, findingId);
+    if (!finding) return;
+    var ctx = w08RawContextForFinding(report, finding);
+    if (!ctx || !ctx.receipt || !ctx.log) {
+      w08ShowEvidence(findingId);
+      w08SetStatus('当前证据未随档案载入可定位的原始脱敏日志；已显示脱敏证据详情（不伪造日志）。');
+      return;
+    }
+    var dataset = core.adaptW07ToObservedDataset(ctx.receipt, { line: finding.line });
+    if (!dataset) {
+      w08SetStatus('该线未运行/未接入，无日志可定位；已显示脱敏证据详情。');
+      w08ShowEvidence(findingId);
+      return;
+    }
+    adoptDataset(dataset, {
+      viewer: { kind: 'w07', label: 'W08 日志 · ' + ctx.roundAlias + ' · ' + finding.line + ' 线' }
+    });
+    state.filters = core.defaultFilters();
+    state.filters.line = finding.line;
+    setFilterControls();
+    updateLineButtons();
+    state.selectedTaskId = ctx.log.taskId;
+    state.logScope = 'task';
+    state.focusedLogId = ctx.log.id;
+    renderResults();
+    setDiagnosisAnchorFromLog(ctx.log.id, true);
+    if (!dom.diagnosisPanel.hidden) dom.diagnosisPanel.focus({ preventScroll: true });
+    setView('workbench');
+    showToast('已从 W08 定位 W02 脱敏日志');
+  }
+
+  function w08OpenRoundW07(roundKey) {
+    var receipt = state.w08.receipts[roundKey];
+    if (!receipt) {
+      w08SetStatus('原始 W07 回执未随档案载入；无法打开该轮原始任务/日志，仅保留脱敏快照与证据别名。');
+      return;
+    }
+    applyW07Archive([{ receipt: receipt, order: 0 }], '已从 W08 打开该轮 W07 脱敏回执（仅内存）。');
+    openW07View();
+    w07SetAlert(null);
+    showToast('已在 W07 打开该轮脱敏回执');
+  }
+
+  function w08RemoveRound(roundKey) {
+    if (!state.w08.archive) return;
+    var removed = core.w08RemoveRound(state.w08.archive, roundKey);
+    if (!removed.ok) {
+      w08SetAlert('移除轮次失败（脱敏错误）；当前档案保持不变。');
+      return;
+    }
+    delete state.w08.receipts[roundKey];
+    state.w08.archive = (removed.archive.rounds.length === 0 && !removed.archive.projectSummary && removed.archive.targetCommit === null)
+      ? null : removed.archive;
+    if (!state.w08.archive) {
+      state.w08.baselineKey = null;
+      state.w08.cutoffKey = null;
+    } else {
+      w08SyncSelection();
+    }
+    state.w08.evidenceDetail = null;
+    w08SetAlert(null);
+    renderW08View();
+    w08SetStatus('已移除该轮次（仅内存；不改写原始 W07 回执；可重新载入档案或恢复合成样例）。');
+  }
+
+  function refreshW08FindingView() {
+    renderW08Findings(state.w08.lastArchive, state.w08.lastReport);
+  }
+
   function bindEvents() {
+    dom.w08OpenTopBtn.addEventListener('click', function () {
+      if (state.view === 'w08') closeW08View();
+      else openW08View();
+    });
+    dom.w08OpenBtn.addEventListener('click', openW08View);
+    dom.w08BackBtn.addEventListener('click', closeW08View);
+    dom.w08ImportArchiveBtn.addEventListener('click', function () { dom.w08ArchiveFileInput.click(); });
+    dom.w08ArchiveFileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.w08ArchiveFileInput.files || []);
+      dom.w08ArchiveFileInput.value = '';
+      handleW08ArchiveSelection(files);
+    });
+    dom.w08ImportReceiptsBtn.addEventListener('click', function () { dom.w08ReceiptsFileInput.click(); });
+    dom.w08ReceiptsFileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.w08ReceiptsFileInput.files || []);
+      dom.w08ReceiptsFileInput.value = '';
+      handleW08ReceiptsSelection(files);
+    });
+    dom.w08SummaryImportBtn.addEventListener('click', function () { dom.w08SummaryFileInput.click(); });
+    dom.w08SummaryFileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(dom.w08SummaryFileInput.files || []);
+      dom.w08SummaryFileInput.value = '';
+      handleW08SummarySelection(files);
+    });
+    dom.w08SummaryClearBtn.addEventListener('click', removeW08Summary);
+    dom.w08SampleBtn.addEventListener('click', loadW08SyntheticSample);
+    dom.w08ClearBtn.addEventListener('click', clearW08Archive);
+    dom.w08AlertDismiss.addEventListener('click', function () { w08SetAlert(null); });
+    dom.w08BaselineSelect.addEventListener('change', function () {
+      state.w08.baselineKey = dom.w08BaselineSelect.value;
+      state.w08.evidenceDetail = null;
+      renderW08View();
+    });
+    dom.w08CutoffSelect.addEventListener('change', function () {
+      state.w08.cutoffKey = dom.w08CutoffSelect.value;
+      state.w08.evidenceDetail = null;
+      renderW08View();
+    });
+    function syncW08FilterControls() {
+      syncW08Controls();
+    }
+    dom.w08LineFilter.addEventListener('change', function () {
+      state.w08.filter.line = dom.w08LineFilter.value;
+      refreshW08FindingView();
+    });
+    dom.w08CategoryFilter.addEventListener('change', function () {
+      state.w08.filter.category = dom.w08CategoryFilter.value;
+      refreshW08FindingView();
+    });
+    dom.w08PriorityFilter.addEventListener('change', function () {
+      state.w08.filter.priority = dom.w08PriorityFilter.value;
+      refreshW08FindingView();
+    });
+    dom.w08QueryInput.addEventListener('input', function () {
+      state.w08.filter.query = dom.w08QueryInput.value.trim().slice(0, 80);
+      refreshW08FindingView();
+    });
+    dom.w08ResetFilters.addEventListener('click', function () {
+      state.w08.filter = { line: 'all', category: 'all', priority: 'all', query: '' };
+      syncW08FilterControls();
+      refreshW08FindingView();
+    });
+    dom.w08TargetShaInput.addEventListener('input', function () {
+      state.w08.targetInput = dom.w08TargetShaInput.value.trim().slice(0, 64);
+      var result = w08ComputeReport();
+      if (result && result.report) {
+        renderW08Project(result.report);
+        updateW08ExportButtons(result.archive, result.report);
+        updateW08EntrySummary(result);
+      } else {
+        renderW08Project(null);
+        updateW08ExportButtons(null, null);
+        updateW08EntrySummary(null);
+      }
+    });
+    dom.w08ExportArchiveBtn.addEventListener('click', w08ExportArchive);
+    dom.w08ExportMdBtn.addEventListener('click', function () { w08ExportReport('md'); });
+    dom.w08ExportJsonBtn.addEventListener('click', function () { w08ExportReport('json'); });
+    dom.w08Panel.addEventListener('click', function (event) {
+      var button = event.target && event.target.closest ? event.target.closest('button[data-action]') : null;
+      if (!button) return;
+      var action = button.dataset.action;
+      if (action === 'w08-remove-round') w08RemoveRound(button.dataset.roundKey);
+      else if (action === 'w08-open-round-w07') w08OpenRoundW07(button.dataset.roundKey);
+      else if (action === 'w08-show-evidence') w08ShowEvidence(button.dataset.findingId);
+      else if (action === 'w08-open-w07') w08OpenW07Evidence(button.dataset.findingId);
+      else if (action === 'w08-open-w01') w08OpenW01Evidence(button.dataset.findingId);
+      else if (action === 'w08-open-log') w08OpenLogEvidence(button.dataset.findingId);
+      else if (action === 'w08-close-evidence') {
+        state.w08.evidenceDetail = null;
+        refreshW08FindingView();
+      }
+    });
     dom.w07OpenTopBtn.addEventListener('click', function () {
       if (state.view === 'w07') closeW07View();
       else openW07View();
@@ -5069,6 +6304,7 @@
     }
     setView('workbench');
     updateW07EntrySummary();
+    updateW08EntrySummary(null);
     document.documentElement.dataset.appReady = 'true';
   }
 

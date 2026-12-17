@@ -1,0 +1,1918 @@
+{
+  "format": "u-aetheria-w08-quality-archive",
+  "formatVersion": "1.0",
+  "generatedAt": "2026-12-14T12:00:02.000Z",
+  "rules": {
+    "rulesVersion": "w08-rules/2",
+    "slowdownPct": 30,
+    "slowdownAbsMs": 0.5,
+    "persistentSlowdownTransitions": 2,
+    "minComparisonRounds": 2
+  },
+  "rounds": [
+    {
+      "roundKey": "95cb16a8f8008db4f407ee32db16956a00ea116f3f8d90d6aa964a4c302728d3",
+      "generatedAt": "2026-12-14T09:00:02.000Z",
+      "sourceType": "synthetic",
+      "kind": "synthetic-protocol",
+      "sourceHash": "d6022f1146e2ab6282d33e14f766c02476d6e900f288958bc5442ecc2c75409b",
+      "lines": [
+        {
+          "line": "A",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "8b19e7b3589b12d93f786c27babb84be75764c1c521eb4bf244ad2b8087d8d9b",
+          "targetAlias": "目标-A-8B19E7",
+          "targetIdHash": "668c9790323d16ec5abc142f15982eb9a88c4e2daf6d4492bf0035e645d33f38",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "failed",
+          "cause": "none",
+          "exitCode": 1,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 24,
+          "counts": {
+            "total": 6,
+            "passed": 3,
+            "failed": 3,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+              "testAlias": "检查项-A-4FA39E",
+              "status": "passed",
+              "durationMs": 10,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+              "testAlias": "检查项-A-8F30CC",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+              "testAlias": "检查项-A-91D6A7",
+              "status": "failed",
+              "durationMs": 5,
+              "failureRef": "失败-FBA8ECCB",
+              "logRef": "日志-3084AB0B"
+            },
+            {
+              "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+              "testAlias": "检查项-A-98BC45",
+              "status": "failed",
+              "durationMs": 7,
+              "failureRef": "失败-372D69D4",
+              "logRef": "日志-F950A419"
+            },
+            {
+              "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+              "testAlias": "检查项-A-C99668",
+              "status": "passed",
+              "durationMs": 10,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+              "testAlias": "检查项-A-E95F18",
+              "status": "failed",
+              "durationMs": 6,
+              "failureRef": "失败-11331717",
+              "logRef": "日志-A971AE5A"
+            }
+          ]
+        },
+        {
+          "line": "R",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "755e60229224604b17b7e6da3a6312e628cc910244189ff4bbc020c0357d22ab",
+          "targetAlias": "目标-R-755E60",
+          "targetIdHash": "330b7e4a1159145c2ff0a6129c8ead41e93c0876dd8e40e2fb62e0f8cc0a4f45",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 18,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+              "testAlias": "检查项-R-D13851",
+              "status": "passed",
+              "durationMs": 8,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "H",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "0e409626c3e4967fe94ef3dcb18d32d7bf798938838e19e570faeb43c881baa1",
+          "targetAlias": "目标-H-0E4096",
+          "targetIdHash": "a011ed29bc71b35dcb0d5dd712a3885f3984a02962ba73fbc1445fa09cfe3103",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 14,
+          "counts": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+              "testAlias": "检查项-H-1F93DC",
+              "status": "passed",
+              "durationMs": 5.5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+              "testAlias": "检查项-H-48233A",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "iOS",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "698c70e93520bfa0eee16e002d85019b9340b30eb277bbba4ac967c5d0649079",
+          "targetAlias": "目标-iOS-698C70",
+          "targetIdHash": "e4c066e54803afd6996af840cb20942685a73f1eda36c5e428012841d1f1541d",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 16,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+              "testAlias": "检查项-iOS-2EB392",
+              "status": "passed",
+              "durationMs": 6,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "V",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "62e25b9d6f82883ea1baa27e0231018c2e6cc0cb619c24426b67e94d27b34a91",
+          "targetAlias": "目标-V-62E25B",
+          "targetIdHash": "be326e4d69e94743169859311998bc1f4093b131c2a9fbfbbfbaf6a6c257d43a",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 9,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "f92b0eea04aee52b2fba38d80ffb322cf72e32a0a54ff6d046e956f91d370d31",
+              "testAlias": "检查项-V-F92B0E",
+              "status": "passed",
+              "durationMs": 3,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "T",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "5de44554e5ac277808646f5eb83d508c02fbf747f64a8508d596d54d6a2677d2",
+          "targetAlias": "目标-T-5DE445",
+          "targetIdHash": "8f1e1a7b31ee0f40680ebf230c065e29a14265f58839a968e215b6ed14c61e96",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 10,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "9d12a872b4b36f6b416556e26582f2fbf570c091f71b4b0aac5c1c0eeb073b17",
+              "testAlias": "检查项-T-9D12A8",
+              "status": "passed",
+              "durationMs": 3.5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "D",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "c2db7bf5c2bd7a47266200d013062993a571429712a5fd1b190af191cca12d31",
+          "targetAlias": "目标-D-C2DB7B",
+          "targetIdHash": "4ebf22896b47b39fbff5d7371744f1615458bc91c281fff434f8f4ba8f928a28",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 11,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "ef361f7c027edc8e21276737946f7d08983e709d6719f71009dc6f6a5139db19",
+              "testAlias": "检查项-D-EF361F",
+              "status": "passed",
+              "durationMs": 4,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "W",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "47b8bc23aa7d4b40ee276f11709f41d9531f7d17945e1e1b8c858cdf256f9650",
+          "targetAlias": "目标-W-47B8BC",
+          "targetIdHash": "361a8da8da3a7f197636b245faaa79ee1feb638d20cd4791369eb225b9305e36",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T09:00:00.000Z",
+          "endedAt": "2026-12-14T09:00:01.000Z",
+          "durationMs": 12,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 6,
+              "memoryPeakMB": 24,
+              "cpuTimeMs": 26
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "960eac886d402f819f2ae261fd70756dc54ca11c1cfab55109b59241c4c2a84c",
+              "testAlias": "检查项-W-960EAC",
+              "status": "passed",
+              "durationMs": 4.5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "roundKey": "adf64b1821b85574da2e4f2fa26bb861940ba479517a26c28b8bc97cf11c511f",
+      "generatedAt": "2026-12-14T10:00:02.000Z",
+      "sourceType": "synthetic",
+      "kind": "synthetic-protocol",
+      "sourceHash": "6565afff91cbc8ce7d5a795a0fc565564480d223df3e405fea8d75e7de02c6f9",
+      "lines": [
+        {
+          "line": "A",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "8b19e7b3589b12d93f786c27babb84be75764c1c521eb4bf244ad2b8087d8d9b",
+          "targetAlias": "目标-A-8B19E7",
+          "targetIdHash": "668c9790323d16ec5abc142f15982eb9a88c4e2daf6d4492bf0035e645d33f38",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "failed",
+          "cause": "none",
+          "exitCode": 1,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 25,
+          "counts": {
+            "total": 6,
+            "passed": 5,
+            "failed": 1,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+              "testAlias": "检查项-A-4FA39E",
+              "status": "passed",
+              "durationMs": 20,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+              "testAlias": "检查项-A-8F30CC",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+              "testAlias": "检查项-A-91D6A7",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+              "testAlias": "检查项-A-98BC45",
+              "status": "passed",
+              "durationMs": 7,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+              "testAlias": "检查项-A-C99668",
+              "status": "passed",
+              "durationMs": 10.2,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+              "testAlias": "检查项-A-E95F18",
+              "status": "failed",
+              "durationMs": 6.2,
+              "failureRef": "失败-11331717",
+              "logRef": "日志-A971AE5A"
+            }
+          ]
+        },
+        {
+          "line": "R",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "755e60229224604b17b7e6da3a6312e628cc910244189ff4bbc020c0357d22ab",
+          "targetAlias": "目标-R-755E60",
+          "targetIdHash": "330b7e4a1159145c2ff0a6129c8ead41e93c0876dd8e40e2fb62e0f8cc0a4f45",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 19,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+              "testAlias": "检查项-R-D13851",
+              "status": "passed",
+              "durationMs": 8.5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "H",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "0e409626c3e4967fe94ef3dcb18d32d7bf798938838e19e570faeb43c881baa1",
+          "targetAlias": "目标-H-0E4096",
+          "targetIdHash": "a011ed29bc71b35dcb0d5dd712a3885f3984a02962ba73fbc1445fa09cfe3103",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 15,
+          "counts": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+              "testAlias": "检查项-H-1F93DC",
+              "status": "passed",
+              "durationMs": 5.5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+              "testAlias": "检查项-H-48233A",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "iOS",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "698c70e93520bfa0eee16e002d85019b9340b30eb277bbba4ac967c5d0649079",
+          "targetAlias": "目标-iOS-698C70",
+          "targetIdHash": "e4c066e54803afd6996af840cb20942685a73f1eda36c5e428012841d1f1541d",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 17,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+              "testAlias": "检查项-iOS-2EB392",
+              "status": "passed",
+              "durationMs": 6.2,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "V",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "62e25b9d6f82883ea1baa27e0231018c2e6cc0cb619c24426b67e94d27b34a91",
+          "targetAlias": "目标-V-62E25B",
+          "targetIdHash": "be326e4d69e94743169859311998bc1f4093b131c2a9fbfbbfbaf6a6c257d43a",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 10,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "f92b0eea04aee52b2fba38d80ffb322cf72e32a0a54ff6d046e956f91d370d31",
+              "testAlias": "检查项-V-F92B0E",
+              "status": "passed",
+              "durationMs": 3.1,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "T",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "5de44554e5ac277808646f5eb83d508c02fbf747f64a8508d596d54d6a2677d2",
+          "targetAlias": "目标-T-5DE445",
+          "targetIdHash": "8f1e1a7b31ee0f40680ebf230c065e29a14265f58839a968e215b6ed14c61e96",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 11,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "9d12a872b4b36f6b416556e26582f2fbf570c091f71b4b0aac5c1c0eeb073b17",
+              "testAlias": "检查项-T-9D12A8",
+              "status": "passed",
+              "durationMs": 3.6,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "D",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "c2db7bf5c2bd7a47266200d013062993a571429712a5fd1b190af191cca12d31",
+          "targetAlias": "目标-D-C2DB7B",
+          "targetIdHash": "4ebf22896b47b39fbff5d7371744f1615458bc91c281fff434f8f4ba8f928a28",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 12,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "ef361f7c027edc8e21276737946f7d08983e709d6719f71009dc6f6a5139db19",
+              "testAlias": "检查项-D-EF361F",
+              "status": "passed",
+              "durationMs": 4.1,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "W",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "47b8bc23aa7d4b40ee276f11709f41d9531f7d17945e1e1b8c858cdf256f9650",
+          "targetAlias": "目标-W-47B8BC",
+          "targetIdHash": "361a8da8da3a7f197636b245faaa79ee1feb638d20cd4791369eb225b9305e36",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T10:00:00.000Z",
+          "endedAt": "2026-12-14T10:00:01.000Z",
+          "durationMs": 13,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 8,
+              "memoryPeakMB": 27,
+              "cpuTimeMs": 28
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "960eac886d402f819f2ae261fd70756dc54ca11c1cfab55109b59241c4c2a84c",
+              "testAlias": "检查项-W-960EAC",
+              "status": "passed",
+              "durationMs": 4.6,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "roundKey": "cc7a9b6254925f5d5f45af08b16deb0f1d79089e6713a44d878bef1b2ea5ba3b",
+      "generatedAt": "2026-12-14T11:00:02.000Z",
+      "sourceType": "synthetic",
+      "kind": "synthetic-protocol",
+      "sourceHash": "c72afc63fc722582940af9d27f78c58bf2ac00d1ae08e9a2b0528a7069d0d50a",
+      "lines": [
+        {
+          "line": "A",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "8b19e7b3589b12d93f786c27babb84be75764c1c521eb4bf244ad2b8087d8d9b",
+          "targetAlias": "目标-A-8B19E7",
+          "targetIdHash": "668c9790323d16ec5abc142f15982eb9a88c4e2daf6d4492bf0035e645d33f38",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "failed",
+          "cause": "none",
+          "exitCode": 1,
+          "startedAt": "2026-12-14T11:00:00.000Z",
+          "endedAt": "2026-12-14T11:00:01.000Z",
+          "durationMs": 26,
+          "counts": {
+            "total": 6,
+            "passed": 4,
+            "failed": 2,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 10,
+              "memoryPeakMB": 31,
+              "cpuTimeMs": 30
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+              "testAlias": "检查项-A-4FA39E",
+              "status": "passed",
+              "durationMs": 35,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+              "testAlias": "检查项-A-8F30CC",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+              "testAlias": "检查项-A-91D6A7",
+              "status": "failed",
+              "durationMs": 6,
+              "failureRef": "失败-FBA8ECCB",
+              "logRef": "日志-3084AB0B"
+            },
+            {
+              "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+              "testAlias": "检查项-A-98BC45",
+              "status": "passed",
+              "durationMs": 7.2,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+              "testAlias": "检查项-A-C99668",
+              "status": "passed",
+              "durationMs": 10.5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+              "testAlias": "检查项-A-E95F18",
+              "status": "failed",
+              "durationMs": 6.4,
+              "failureRef": "失败-11331717",
+              "logRef": "日志-A971AE5A"
+            }
+          ]
+        },
+        {
+          "line": "H",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "0e409626c3e4967fe94ef3dcb18d32d7bf798938838e19e570faeb43c881baa1",
+          "targetAlias": "目标-H-0E4096",
+          "targetIdHash": "a011ed29bc71b35dcb0d5dd712a3885f3984a02962ba73fbc1445fa09cfe3103",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T11:00:00.000Z",
+          "endedAt": "2026-12-14T11:00:01.000Z",
+          "durationMs": 16,
+          "counts": {
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 10,
+              "memoryPeakMB": 31,
+              "cpuTimeMs": 30
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+              "testAlias": "检查项-H-1F93DC",
+              "status": "passed",
+              "durationMs": 5.5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+              "testAlias": "检查项-H-48233A",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "iOS",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "698c70e93520bfa0eee16e002d85019b9340b30eb277bbba4ac967c5d0649079",
+          "targetAlias": "目标-iOS-698C70",
+          "targetIdHash": "e4c066e54803afd6996af840cb20942685a73f1eda36c5e428012841d1f1541d",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "7fc506a899c6cec792541640d20674944f5eb8e0a9ef1a5c1bf822ef4665808b",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T11:00:00.000Z",
+          "endedAt": "2026-12-14T11:00:01.000Z",
+          "durationMs": 18,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 10,
+              "memoryPeakMB": 31,
+              "cpuTimeMs": 30
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+              "testAlias": "检查项-iOS-2EB392",
+              "status": "passed",
+              "durationMs": 6.4,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "V",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "62e25b9d6f82883ea1baa27e0231018c2e6cc0cb619c24426b67e94d27b34a91",
+          "targetAlias": "目标-V-62E25B",
+          "targetIdHash": "be326e4d69e94743169859311998bc1f4093b131c2a9fbfbbfbaf6a6c257d43a",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T11:00:00.000Z",
+          "endedAt": "2026-12-14T11:00:01.000Z",
+          "durationMs": 11,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 10,
+              "memoryPeakMB": 31,
+              "cpuTimeMs": 30
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "f92b0eea04aee52b2fba38d80ffb322cf72e32a0a54ff6d046e956f91d370d31",
+              "testAlias": "检查项-V-F92B0E",
+              "status": "passed",
+              "durationMs": 3.2,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "T",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "5de44554e5ac277808646f5eb83d508c02fbf747f64a8508d596d54d6a2677d2",
+          "targetAlias": "目标-T-5DE445",
+          "targetIdHash": "8f1e1a7b31ee0f40680ebf230c065e29a14265f58839a968e215b6ed14c61e96",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T11:00:00.000Z",
+          "endedAt": "2026-12-14T11:00:01.000Z",
+          "durationMs": 12,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 10,
+              "memoryPeakMB": 31,
+              "cpuTimeMs": 30
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "9d12a872b4b36f6b416556e26582f2fbf570c091f71b4b0aac5c1c0eeb073b17",
+              "testAlias": "检查项-T-9D12A8",
+              "status": "passed",
+              "durationMs": 3.7,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "D",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "c2db7bf5c2bd7a47266200d013062993a571429712a5fd1b190af191cca12d31",
+          "targetAlias": "目标-D-C2DB7B",
+          "targetIdHash": "4ebf22896b47b39fbff5d7371744f1615458bc91c281fff434f8f4ba8f928a28",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T11:00:00.000Z",
+          "endedAt": "2026-12-14T11:00:01.000Z",
+          "durationMs": 13,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 10,
+              "memoryPeakMB": 31,
+              "cpuTimeMs": 30
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "ef361f7c027edc8e21276737946f7d08983e709d6719f71009dc6f6a5139db19",
+              "testAlias": "检查项-D-EF361F",
+              "status": "passed",
+              "durationMs": 4.2,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "W",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "47b8bc23aa7d4b40ee276f11709f41d9531f7d17945e1e1b8c858cdf256f9650",
+          "targetAlias": "目标-W-47B8BC",
+          "targetIdHash": "361a8da8da3a7f197636b245faaa79ee1feb638d20cd4791369eb225b9305e36",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T11:00:00.000Z",
+          "endedAt": "2026-12-14T11:00:01.000Z",
+          "durationMs": 14,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 10,
+              "memoryPeakMB": 31,
+              "cpuTimeMs": 30
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "960eac886d402f819f2ae261fd70756dc54ca11c1cfab55109b59241c4c2a84c",
+              "testAlias": "检查项-W-960EAC",
+              "status": "passed",
+              "durationMs": 4.7,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "roundKey": "4bba04eb7d91f293cf7676fe083edb38ecb3ca7d2a05025f5abc739f9435657c",
+      "generatedAt": "2026-12-14T12:00:02.000Z",
+      "sourceType": "synthetic",
+      "kind": "synthetic-protocol",
+      "sourceHash": "3789442bba52b139fe27624fa7c500ac94cef6e26c66adbdfa6d4352c428cce4",
+      "lines": [
+        {
+          "line": "A",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "8b19e7b3589b12d93f786c27babb84be75764c1c521eb4bf244ad2b8087d8d9b",
+          "targetAlias": "目标-A-8B19E7",
+          "targetIdHash": "668c9790323d16ec5abc142f15982eb9a88c4e2daf6d4492bf0035e645d33f38",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "failed",
+          "cause": "none",
+          "exitCode": 1,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 27,
+          "counts": {
+            "total": 6,
+            "passed": 3,
+            "failed": 3,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "4fa39e9824a49b08fa0714099942df0fe0f74142d695e090a8584031e5cf74bb",
+              "testAlias": "检查项-A-4FA39E",
+              "status": "passed",
+              "durationMs": 55,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "8f30cc276954460ed39abc55582ec3500d0571bbe893536c2aa8a94a1642e955",
+              "testAlias": "检查项-A-8F30CC",
+              "status": "passed",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "91d6a7d9a5a4bc61625ccb9492a8ba0db26957c08370c30523d579d8d18e1a75",
+              "testAlias": "检查项-A-91D6A7",
+              "status": "failed",
+              "durationMs": 6.4,
+              "failureRef": "失败-6D44EC55",
+              "logRef": "日志-F950A419"
+            },
+            {
+              "testKey": "98bc45c6e44fda7cee5f3af45c47d773d2f89f631f1ade8a7b1ce87c30e050f3",
+              "testAlias": "检查项-A-98BC45",
+              "status": "passed",
+              "durationMs": 7.4,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "c9966824f6fcd12c3912626eb67497c609f87613dd8157437019659d25d1309a",
+              "testAlias": "检查项-A-C99668",
+              "status": "failed",
+              "durationMs": 12,
+              "failureRef": "失败-98C481A0",
+              "logRef": "日志-A971AE5A"
+            },
+            {
+              "testKey": "e95f184337edd7c7ad1e31b7292b374278ffab73d9970ef1c1ea9dd8b99ee2e4",
+              "testAlias": "检查项-A-E95F18",
+              "status": "failed",
+              "durationMs": 6.6,
+              "failureRef": "失败-AFD5ACD5",
+              "logRef": "日志-3084AB0B"
+            }
+          ]
+        },
+        {
+          "line": "R",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "755e60229224604b17b7e6da3a6312e628cc910244189ff4bbc020c0357d22ab",
+          "targetAlias": "目标-R-755E60",
+          "targetIdHash": "330b7e4a1159145c2ff0a6129c8ead41e93c0876dd8e40e2fb62e0f8cc0a4f45",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 21,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "d138510441263f831f1b1858a23418520e6020f4690d6ff79604598b18badfba",
+              "testAlias": "检查项-R-D13851",
+              "status": "passed",
+              "durationMs": 9.5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "H",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "0e409626c3e4967fe94ef3dcb18d32d7bf798938838e19e570faeb43c881baa1",
+          "targetAlias": "目标-H-0E4096",
+          "targetIdHash": "a011ed29bc71b35dcb0d5dd712a3885f3984a02962ba73fbc1445fa09cfe3103",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 17,
+          "counts": {
+            "total": 2,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 1
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "1f93dc3152e8435aaebd2681ea1073a8624354f93ec4605fbde3f70347075924",
+              "testAlias": "检查项-H-1F93DC",
+              "status": "passed",
+              "durationMs": 5.5,
+              "failureRef": null,
+              "logRef": null
+            },
+            {
+              "testKey": "48233a6b1ca779a489e1756fa5d7b306b8e36e6641748f4b3dd3eb1ff53bf8ae",
+              "testAlias": "检查项-H-48233A",
+              "status": "skipped",
+              "durationMs": 5,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "iOS",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "698c70e93520bfa0eee16e002d85019b9340b30eb277bbba4ac967c5d0649079",
+          "targetAlias": "目标-iOS-698C70",
+          "targetIdHash": "e4c066e54803afd6996af840cb20942685a73f1eda36c5e428012841d1f1541d",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "7fc506a899c6cec792541640d20674944f5eb8e0a9ef1a5c1bf822ef4665808b",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 19,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "2eb3923e3aaf6285a4163ea54630f474b0715d0d0d4557c5722d1ebbb7e2966a",
+              "testAlias": "检查项-iOS-2EB392",
+              "status": "passed",
+              "durationMs": 6.6,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "V",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "62e25b9d6f82883ea1baa27e0231018c2e6cc0cb619c24426b67e94d27b34a91",
+          "targetAlias": "目标-V-62E25B",
+          "targetIdHash": "be326e4d69e94743169859311998bc1f4093b131c2a9fbfbbfbaf6a6c257d43a",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 12,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "f92b0eea04aee52b2fba38d80ffb322cf72e32a0a54ff6d046e956f91d370d31",
+              "testAlias": "检查项-V-F92B0E",
+              "status": "passed",
+              "durationMs": 3.3,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "T",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "5de44554e5ac277808646f5eb83d508c02fbf747f64a8508d596d54d6a2677d2",
+          "targetAlias": "目标-T-5DE445",
+          "targetIdHash": "8f1e1a7b31ee0f40680ebf230c065e29a14265f58839a968e215b6ed14c61e96",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 13,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "9d12a872b4b36f6b416556e26582f2fbf570c091f71b4b0aac5c1c0eeb073b17",
+              "testAlias": "检查项-T-9D12A8",
+              "status": "passed",
+              "durationMs": 3.8,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "D",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "c2db7bf5c2bd7a47266200d013062993a571429712a5fd1b190af191cca12d31",
+          "targetAlias": "目标-D-C2DB7B",
+          "targetIdHash": "4ebf22896b47b39fbff5d7371744f1615458bc91c281fff434f8f4ba8f928a28",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 14,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "ef361f7c027edc8e21276737946f7d08983e709d6719f71009dc6f6a5139db19",
+              "testAlias": "检查项-D-EF361F",
+              "status": "passed",
+              "durationMs": 4.3,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        },
+        {
+          "line": "W",
+          "sourceType": "synthetic",
+          "attribution": "synthetic-protocol",
+          "targetKey": "47b8bc23aa7d4b40ee276f11709f41d9531f7d17945e1e1b8c858cdf256f9650",
+          "targetAlias": "目标-W-47B8BC",
+          "targetIdHash": "361a8da8da3a7f197636b245faaa79ee1feb638d20cd4791369eb225b9305e36",
+          "profileHash": null,
+          "targetKind": "protocol-synthetic",
+          "adapterVersionClass": "1.0",
+          "adapterVersionHash": "ecbe96b6fc36f2907b4ccc26301aa079c83da4fffe8fa6930a555a1ef0652346",
+          "targetVersionHash": "6c82a11c3187675b57d71096edace8be5cdcdb6c7a9f3f07a80bb1d9edf0c46e",
+          "targetHash": null,
+          "status": "passed",
+          "cause": "none",
+          "exitCode": 0,
+          "startedAt": "2026-12-14T12:00:00.000Z",
+          "endedAt": "2026-12-14T12:00:01.000Z",
+          "durationMs": 15,
+          "counts": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0
+          },
+          "resource": {
+            "available": true,
+            "scope": "synthetic",
+            "method": "synthetic",
+            "rssUnit": "MB",
+            "cpuBasis": "logical-cpu-capacity-share",
+            "logicalCpus": 4,
+            "summary": {
+              "cpuAvgPct": 12,
+              "memoryPeakMB": 35,
+              "cpuTimeMs": 32
+            },
+            "reasonCode": null
+          },
+          "gaps": [
+            "scope-limited",
+            "synthetic-protocol"
+          ],
+          "tests": [
+            {
+              "testKey": "960eac886d402f819f2ae261fd70756dc54ca11c1cfab55109b59241c4c2a84c",
+              "testAlias": "检查项-W-960EAC",
+              "status": "passed",
+              "durationMs": 4.8,
+              "failureRef": null,
+              "logRef": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "projectSummary": null,
+  "targetCommit": null
+}
