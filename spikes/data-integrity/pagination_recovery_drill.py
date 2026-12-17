@@ -181,6 +181,7 @@ MAX_PAGE_SIZE_DEFAULT = 2
 BEGIN_RETRY_TOTAL_SECONDS = 0.5
 MAX_SNAPSHOT_ENTITIES = 32
 MAX_SNAPSHOT_LEDGER = 64
+MAX_BATCH_PAGES = 8
 CURSOR_MAX_LENGTH = 512
 STORE_SCHEMA_TIMEOUT = 0.5
 SNAPSHOT_FIXED_TIME = "2026-01-01T00:00:00Z"
@@ -2370,6 +2371,66 @@ def _refresh_stream_audit_checkpoint(
     )
 
 
+def _page_from_audited_rows(
+    cursor_key: str,
+    auth: dict[str, Any],
+    instance_id: str,
+    generation: int,
+    watermark: int,
+    event_rows: list[tuple[Any, ...]],
+    after_seq: int,
+    page_size: int,
+    max_seq: int,
+) -> dict[str, Any]:
+    page_rows: list[tuple[Any, ...]] = []
+    for row in event_rows:
+        if row[0] > after_seq:
+            page_rows.append(row)
+            if len(page_rows) > page_size:
+                break
+    expected = after_seq + 1
+    items: list[dict[str, Any]] = []
+    for row in page_rows[:page_size]:
+        if type(row) is not tuple or len(row) != 10 or row[0] != expected:
+            raise _resync_error()
+        error, item = _stream_row_to_envelope(row, auth)
+        if error is not None or item is None:
+            raise _resync_error()
+        items.append(item)
+        expected += 1
+    if len(page_rows) <= page_size:
+        if not items and after_seq < max_seq:
+            raise _resync_error()
+        if items and items[-1]["sequence_no"] < max_seq:
+            raise _resync_error()
+    if not items and after_seq != max_seq:
+        raise _resync_error()
+    next_after = items[-1]["sequence_no"] if items else after_seq
+    next_cursor = _encode_cursor(
+        cursor_key,
+        auth,
+        instance_id,
+        generation,
+        next_after,
+        watermark,
+    )
+    page = {
+        "ok": True,
+        "code": "ok",
+        "http_status": 200,
+        "retryable": False,
+        "server_instance_id": instance_id,
+        "instance_generation": generation,
+        "events": items,
+        "next_cursor": next_cursor,
+        "has_more": len(page_rows) > page_size,
+        "page_size": page_size,
+        "deletion_watermark": watermark,
+    }
+    page["page_binding"] = _page_binding(cursor_key, auth, page)
+    return page
+
+
 def fetch_page(
     stream_handle: dict[str, Any],
     stream_conn: sqlite3.Connection,
@@ -2443,52 +2504,20 @@ def fetch_page(
             )
         except _RequestError:
             return _snapshot_required_error()
-        page_rows: list[tuple[Any, ...]] = []
-        for row in event_rows:
-            if row[0] > after_seq:
-                page_rows.append(row)
-                if len(page_rows) > page_size:
-                    break
-        expected = after_seq + 1
-        items: list[dict[str, Any]] = []
-        for row in page_rows[:page_size]:
-            if type(row) is not tuple or len(row) != 10 or row[0] != expected:
-                return _snapshot_required_error()
-            error, item = _stream_row_to_envelope(row, auth)
-            if error is not None or item is None:
-                return _snapshot_required_error()
-            items.append(item)
-            expected += 1
-        if len(page_rows) <= page_size:
-            if not items and after_seq < max_seq:
-                return _snapshot_required_error()
-            if items and items[-1]["sequence_no"] < max_seq:
-                return _snapshot_required_error()
-        if not items and after_seq != max_seq:
+        try:
+            page = _page_from_audited_rows(
+                cursor_key,
+                auth,
+                instance_id,
+                generation,
+                watermark,
+                event_rows,
+                after_seq,
+                page_size,
+                max_seq,
+            )
+        except _RequestError:
             return _snapshot_required_error()
-        next_after = items[-1]["sequence_no"] if items else after_seq
-        next_cursor = _encode_cursor(
-            cursor_key,
-            auth,
-            instance_id,
-            generation,
-            next_after,
-            watermark,
-        )
-        page = {
-            "ok": True,
-            "code": "ok",
-            "http_status": 200,
-            "retryable": False,
-            "server_instance_id": instance_id,
-            "instance_generation": generation,
-            "events": items,
-            "next_cursor": next_cursor,
-            "has_more": len(page_rows) > page_size,
-            "page_size": page_size,
-            "deletion_watermark": watermark,
-        }
-        page["page_binding"] = _page_binding(cursor_key, auth, page)
         _invoke_read_hook(read_hook, "before_return")
         return page
     except KeyboardInterrupt:
@@ -2500,6 +2529,142 @@ def fetch_page(
     except sqlite3.Error as exc:
         _rollback_quietly(stream_conn)
         raise _sqlite_error(exc, "stream page read failed") from None
+    finally:
+        if stream_conn.in_transaction:
+            _rollback_quietly(stream_conn)
+
+
+def fetch_page_batch(
+    stream_handle: dict[str, Any],
+    stream_conn: sqlite3.Connection,
+    context: Any,
+    *,
+    cursor: Any = None,
+    page_size: int = MAX_PAGE_SIZE_DEFAULT,
+    max_pages: int = MAX_BATCH_PAGES,
+    read_hook: Callable[[str], Any] | None = None,
+) -> dict[str, Any]:
+    _require_idle_store_conn(stream_handle, stream_conn, "stream")
+    try:
+        auth = validate_context(context)
+        if (
+            type(page_size) is not int
+            or isinstance(page_size, bool)
+            or page_size < 1
+            or page_size > MAX_PAGE_SIZE
+        ):
+            raise _RequestError("invalid_request", 400, False)
+        if (
+            type(max_pages) is not int
+            or isinstance(max_pages, bool)
+            or max_pages < 1
+            or max_pages > MAX_BATCH_PAGES
+        ):
+            raise _RequestError("invalid_request", 400, False)
+    except _RequestError as exc:
+        return _error_result(exc)
+    try:
+        _begin_read_transaction(stream_conn)
+        cursor_key = _store_meta(stream_conn, "cursor_key")
+        _invoke_read_hook(read_hook, "after_cursor_key")
+        instance_id, generation = _stream_instance(stream_conn)
+        _invoke_read_hook(read_hook, "after_instance")
+        max_seq, watermark = _stream_state(stream_conn, instance_id, auth)
+        _invoke_read_hook(read_hook, "after_state")
+        if cursor is None:
+            if watermark > 0:
+                return _snapshot_required_error()
+            after_seq = 0
+        else:
+            decoded = _decode_cursor(cursor, cursor_key)
+            if decoded is None:
+                return _snapshot_required_error()
+            if not _cursor_binding_matches(
+                decoded,
+                auth,
+                server_instance_id=instance_id,
+                instance_generation=generation,
+            ):
+                return _snapshot_required_error()
+            if (
+                decoded["deletion_watermark"] != watermark
+                or decoded["after_sequence_no"] < watermark
+                or decoded["after_sequence_no"] > max_seq
+            ):
+                return _snapshot_required_error()
+            after_seq = decoded["after_sequence_no"]
+        try:
+            entity_rows, ledger_rows, event_rows = _query_stream_audit_rows(
+                stream_conn, instance_id, auth
+            )
+        except sqlite3.Error as exc:
+            raise _sqlite_error(exc, "stream page batch query failed") from None
+        _invoke_read_hook(read_hook, "after_events")
+        try:
+            _audit_stream_rows(
+                stream_conn,
+                instance_id,
+                generation,
+                auth,
+                max_seq,
+                watermark,
+                entity_rows,
+                ledger_rows,
+                event_rows,
+                verify_checkpoint=True,
+            )
+        except _RequestError:
+            return _snapshot_required_error()
+        pages: list[dict[str, Any]] = []
+        next_after = after_seq
+        while len(pages) < max_pages:
+            try:
+                page = _page_from_audited_rows(
+                    cursor_key,
+                    auth,
+                    instance_id,
+                    generation,
+                    watermark,
+                    event_rows,
+                    next_after,
+                    page_size,
+                    max_seq,
+                )
+            except _RequestError:
+                return _snapshot_required_error()
+            pages.append(page)
+            if not page["has_more"]:
+                break
+            if page["events"]:
+                next_after = page["events"][-1]["sequence_no"]
+            else:
+                break
+        _invoke_read_hook(read_hook, "before_return")
+        return {
+            "ok": True,
+            "code": "ok",
+            "http_status": 200,
+            "retryable": False,
+            "server_instance_id": instance_id,
+            "instance_generation": generation,
+            "page_size": page_size,
+            "max_pages": max_pages,
+            "pages": pages,
+            "has_more": bool(pages) and pages[-1]["has_more"],
+            "next_cursor": pages[-1]["next_cursor"],
+        }
+    except KeyboardInterrupt:
+        _rollback_quietly(stream_conn)
+        raise
+    except PaginationDrillError:
+        _rollback_quietly(stream_conn)
+        raise
+    except sqlite3.Error as exc:
+        _rollback_quietly(stream_conn)
+        raise _sqlite_error(exc, "stream page batch read failed") from None
+    except BaseException:
+        _rollback_quietly(stream_conn)
+        raise PaginationSafetyError("synthetic page batch aborted") from None
     finally:
         if stream_conn.in_transaction:
             _rollback_quietly(stream_conn)
