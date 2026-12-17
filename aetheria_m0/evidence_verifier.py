@@ -46,7 +46,7 @@ def evidence(current, archive):
     # Numbering is shared with the wire prompt. IDs have no meaning outside
     # this witness. Core separately checks every dependency at settlement.
     marker = archive["grounding"]
-    if marker["schema"] == "grounded_reply_v2":
+    if marker["schema"] in ("grounded_reply_v2", "grounded_reply_v3"):
         exact(marker, "schema", "nonce", "delivery", "public_chars")
         require(type(marker["public_chars"]) is int and 0 <= marker["public_chars"] <= 8000)
     else:
@@ -185,3 +185,62 @@ class CompactReview(GroundedReview):
         # checks with V1. Never publish a subset when a later part fails.
         return super().verify(dict(schema=self.schema, reply=reply, speech_act="answer",
                                    uncertainty_flag=False, claims=claims, cited_evidence_ids=list(used)))
+
+
+class NamedReview(CompactReview):
+    """One public span may depend on multiple, independently scoped premises."""
+    schema = "grounded_reply_v3"
+    primary = {"actor", "action", "object", "recipient", "time"}
+    anchors = primary | {"condition", "quantity", "negation"}
+
+    def premise(self, item):
+        exact(item, "evidence_id", "quote", "relation")
+        source = self.sources[item["evidence_id"]]
+        quote = string(item["quote"])
+        require(source.role in ("owner", "user", "memory") and quote in source.text)
+        rel = item["relation"]
+        require(type(rel) is dict and rel.get("mode") in (
+            "asserted", "denied", "planned", "reported", "conditional", "uncertain", "corrected", "asked"))
+        keys = rel.keys() - {"mode"}
+        require(keys <= self.anchors and keys & self.primary)
+        require(all(string(rel[k]) in quote for k in keys))
+
+    def verify(self, obj):
+        exact(obj, "schema", "parts")
+        parts = obj["parts"]
+        require(type(parts) is list and 1 <= len(parts) <= 24)
+        spans, count = [], 0
+        for part in parts:
+            kind, text = part["kind"], string(part["text"])
+            spans.append(text)
+            if kind in ("profile", "said", "complete_previous", "shortened_previous"):
+                exact(part, "kind", "text", "evidence_id", "quote")
+                key, quote = part["evidence_id"], string(part["quote"])
+                source = self.sources[key]
+                require(source.role == ("profile" if kind == "profile" else "assistant"))
+                require(quote in source.text and quote in text)
+                if kind in ("complete_previous", "shortened_previous"):
+                    receipt = self.complete if kind == "complete_previous" else self.shortened
+                    require(key == receipt and quote == source.text)
+                continue
+            require(kind in ("fact", "feeling", "opinion", "wish", "question", "hypothesis"))
+            if kind == "fact" or "basis" in part:
+                exact(part, "kind", "text", "basis")
+                basis = part["basis"]
+                require(type(basis) is list and 1 <= len(basis) <= 4)
+                count += len(basis)
+                require(count <= 24)
+                for item in basis:
+                    self.premise(item)
+            else:
+                exact(part, "kind", "text")
+        reply = "".join(spans)
+        require(not self.limit or len(reply) <= self.limit)
+        require(not any(key in reply for key in self.sources))
+        for span in (*spans, reply):
+            try:
+                nested = json.loads(span)
+            except ValueError:
+                continue
+            require(not isinstance(nested, (dict, list)))
+        return reply

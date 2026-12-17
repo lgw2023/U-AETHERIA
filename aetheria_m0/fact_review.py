@@ -299,8 +299,11 @@ class OpenOccasion:
 def plan_review(text, archive):
     # Select by witnessed request format even after an opt-out or cold restart.
     if "grounding" in archive:
-        from .evidence_verifier import CompactReview, GroundedReview
-        cls = CompactReview if archive["grounding"]["schema"] == CompactReview.schema else GroundedReview
+        from .evidence_verifier import CompactReview, GroundedReview, NamedReview
+        reviews = {r.schema: r for r in (GroundedReview, CompactReview, NamedReview)}
+        cls = reviews.get(archive["grounding"]["schema"])
+        if cls is None:
+            raise ValueError("unknown_grounding")
         return cls(text, archive)
     phases = visible_phases(text, archive)
     if phases:

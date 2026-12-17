@@ -944,3 +944,20 @@ test('V2 reads large private streams with a separate bounded input budget', asyn
   await assert.rejects(new Response(new Response(frame.repeat(1200)).body.pipeThrough(publicEvents())).text(),
     /response_size_limit/)
 })
+
+test('named replies require the explicit V2 grant, with the same privacy controls', async () => {
+  const { generationOptions, groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const schema = 'grounded_reply_v3'
+  const base = { version: 2, model: 'deepseek-flash', thinking_effort: 'low' }
+  const grant = { ...base, reply_schema: schema }
+  assert.deepEqual(generationOptions(grant, schema, {}),
+    { thinking: { type: 'enabled' }, output_config: { effort: 'low' } })
+  for (const [config, protocol] of [[base, schema], [{ ...grant, version: 1 }, schema],
+    [grant, 'grounded_reply_v2'], [{ ...base, reply_schema: 'bogus' }, schema]])
+    assert.throws(() => generationOptions(config, protocol, {}))
+  const grounding = { schema, nonce: '0011223344556677', delivery: null, public_chars: 30 }
+  const prompt = groundedInstructions({ ...doc, grounding })
+  for (const value of [schema, 'evidence_id', 'relation', 'basis', '30', grounding.nonce+'.0=current user'])
+    assert.ok(prompt.includes(value))
+  assert.throws(() => groundedInstructions({ ...doc, grounding: { ...grounding, public_chars: null } }))
+})

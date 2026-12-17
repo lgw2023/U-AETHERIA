@@ -114,6 +114,10 @@ def parse_route(raw, scope=None):
         fields, ceiling = FIELDS, 2048
         if data["version"] == 2:
             fields = FIELDS | {"thinking", "thinking_effort", "public_chars"}
+            if "reply_schema" in data:
+                if data["reply_schema"] != "grounded_reply_v3":
+                    raise ValueError
+                fields |= {"reply_schema"}
             ceiling = FLASH_MAX_OUTPUT
             data.setdefault("max_output_tokens", ceiling)
             data.setdefault("thinking", "enabled")

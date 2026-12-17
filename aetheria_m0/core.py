@@ -446,6 +446,7 @@ class Core:
                 self.context_operation = pending[1]
                 delivery = text_authority.previous_delivery(self.store, scope, metadata, history)
                 history = freeze(history, delivery, v2=self.schema_v2,
+                                 reply_schema=self.live.public.get("reply_schema") if self.live else None,
                                  public_chars=self.live.public.get("public_chars", 0) if self.live else 0)
                 metadata["reply_protocol"] = history["grounding"]["schema"]
             return scope, history, metadata
@@ -755,7 +756,7 @@ class Core:
         live_route = self.store.live_route(op)
         if live_route and terminal["kind"] == "completed" and not any(m["text"] for m in terminal["messages"]):
             snapshot = self.store.context_for_turn(op)
-            rejected = snapshot and snapshot[1].get("reply_protocol") in ("grounded_reply_v1", schema_v2.REPLY)
+            rejected = snapshot and snapshot[1].get("reply_protocol") in ("grounded_reply_v1", *schema_v2.REPLIES)
             terminal = {**terminal, "kind": "failed",
                         "cause": "grounded_reply_rejected" if rejected else "unknown_service_error"}
         if terminal["kind"] == "completed":
@@ -780,7 +781,7 @@ class Core:
                 cause = terminal.get("cause")
                 if cause == "unknown_service_error" and source == "core" and join:
                     snapshot = self.store.context_for_turn(op)
-                    if snapshot and snapshot[1].get("reply_protocol") == schema_v2.REPLY:
+                    if snapshot and snapshot[1].get("reply_protocol") in schema_v2.REPLIES:
                         cause = schema_v2.explain_failure(self.live.runtime_root(self.config.state),
                                                           self.store.native_turn(op)["session"])
                 safe = {"empty_reply", "output_exhausted", "grounded_reply_rejected", "authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",

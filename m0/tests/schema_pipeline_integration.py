@@ -27,7 +27,24 @@ def wire(obj):
     return json.dumps(obj, ensure_ascii=False)
 
 
+reply_schema = schema_v2.REPLY
+
+
+def named_route(root, endpoint, **kwargs):
+    from aetheria_m0.live import read_route
+    route = configure(root, endpoint, **kwargs)
+    route.update(version=2, model="deepseek-flash", reply_schema=reply_schema, thinking_effort="low")
+    path = root / "live-route.json"
+    path.write_text(wire(route))
+    assert read_route(root).state == "approval_required"
+    route["approved_scope"] = read_route(root).grant
+    path.write_text(wire(route))
+    return route
+
+
 def speech():
+    if reply_schema == schema_v2.NAMED_REPLY:
+        return wire(dict(schema=reply_schema, parts=[dict(kind="feeling", text=example()["reply"])]))
     return wire(dict(schema=schema_v2.REPLY, parts=[["feeling", example()["reply"]]])) if schema_v2.ENABLED else wire(example())
 
 
@@ -100,7 +117,7 @@ async def hot(dsh):
         assert archive["grounding"]["delivery"] is None
         assert "草稿" not in wire(archive) and "claims" not in wire(archive)
         assert len(s.endpoint.requests) == 3 and len(calls) == 5
-        assert all((schema_v2.REPLY if schema_v2.ENABLED else "grounded_reply_v1") in r["system"] for r in s.endpoint.requests)
+        assert all((reply_schema if schema_v2.ENABLED else "grounded_reply_v1") in r["system"] for r in s.endpoint.requests)
         return dict(hot="completed", posts=3, silent=1, pause=1, rejected=1, replay_posts=0)
 
 
@@ -127,6 +144,8 @@ async def cold(dsh, mode, expected):
         if mode and schema_v2.ENABLED:
             from aetheria_m0.live import read_route
             route.update(version=2, model="deepseek-flash")
+            if reply_schema == schema_v2.NAMED_REPLY:
+                route.update(reply_schema=reply_schema, thinking_effort="low")
             del route["max_output_tokens"]
             path = root / "live-route.json"
             path.write_text(wire(route))
@@ -164,7 +183,7 @@ async def cold(dsh, mode, expected):
         if mode and schema_v2.ENABLED:
             payload, = endpoint.requests
             assert payload["max_tokens"] == 384 * 1024 and payload["thinking"] == {"type": "enabled"}
-            assert payload["output_config"] == {"effort": "max"}
+            assert payload["output_config"] == {"effort": route.get("thinking_effort", "max")}
         for part, desc in json.loads(proof.read_text())["files"].items():
             body = (witness / (row["session"] + "." + part)).read_bytes()
             assert desc == dict(bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
@@ -418,7 +437,14 @@ async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dsh", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    global reply_schema
+    parser.add_argument("--reply-schema", choices=schema_v2.REPLIES, default=schema_v2.REPLY)
     args = parser.parse_args()
+    reply_schema = args.reply_schema
+    if reply_schema == schema_v2.NAMED_REPLY:
+        assert schema_v2.ENABLED
+        from m0.tests import proactive_generation_races
+        proactive_generation_races.configure = named_route
     if os.getenv("AETHERIA_SCHEMA_V2") == "1":
         assert schema_v2.ENABLED, "enable gateway and pipeline before process startup"
     args.output.mkdir(mode=0o700, parents=True)

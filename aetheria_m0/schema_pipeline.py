@@ -7,10 +7,11 @@ from . import schema_v2
 from .evidence_verifier import exact, record, require, string
 
 
-def freeze(archive, delivery, *, v2=False, public_chars=0):
+def freeze(archive, delivery, *, v2=False, public_chars=0, reply_schema=None):
     marker = dict(schema="grounded_reply_v1", nonce=secrets.token_hex(8), delivery=delivery)
+    require(reply_schema is None or (v2 and reply_schema == schema_v2.NAMED_REPLY))
     if v2:
-        marker.update(schema=schema_v2.REPLY, public_chars=public_chars)
+        marker.update(schema=reply_schema or schema_v2.REPLY, public_chars=public_chars)
     return {**archive, "grounding": marker}
 
 
