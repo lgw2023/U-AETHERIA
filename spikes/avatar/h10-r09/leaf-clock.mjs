@@ -19,7 +19,7 @@ export function clock(policy='settle'){
   token++
   // The page is unpowered after separation. Never pull it back into
   // a hand that has already left. Include the braking distance.
-  reversing=!committed&&tick+8*Math.max(0,velocity)<times.return*hz
+  reversing=!committed&&tick+8*Math.max(0,velocity)<times.release*hz
   goal=reversing?0:endTicks
   record(reversing?'withdraw':'finish',m)
   return true
@@ -38,7 +38,7 @@ export function clock(policy='settle'){
   const coast=policy==='settle'&&interruptedAt!==null&&interruptedAt>=Math.round(times.lift*hz)
   // An unsupported page cannot hang in mid-air during a conversation.
   // Start braking only after it rests. Explicit pause freezes the whole lab.
-  const drifting=tick+8*Math.max(0,velocity)>=times.return*hz&&!committed
+  const drifting=tick+8*Math.max(0,velocity)>=times.release*hz&&!committed
   let speed=goal||reversing||!interrupted||coast||drifting?1:0
   if(reversing)speed=-1
   // Allocate part of the same frame budget to the rotating book. The

@@ -28,7 +28,7 @@ function travel(x,r=.16){
 // Motion coordinate is independent of presentation time. The return already
 // starts during the sweep, with a continuous tangent at separation.
 export const keys={lead:0,support:.12,reach:.30,pinch:1.30,lift:1.48,
- sweep:1.62,release:1.8030000000000002,return:1.84,dock:2.19,land:2.48,settle:2.61,read:2.79}
+ sweep:1.62,release:1.803,return:1.84,dock:2.19,land:2.48,settle:2.61,read:2.79}
 export const times=Object.fromEntries(Object.entries(keys).map(([k,x])=>[k,pathTime(x)]))
 export const phase=t=>Object.keys(times).filter(k=>t>=times[k]-1e-9).at(-1)
 export function gesture(t){return motion(pathAt(t),t)}
@@ -132,21 +132,20 @@ export function solvePath(u,book,t=pathTime(u)){
  const touch=project([half,0,depth])
  // Wrap above the edge with the thumb behind the cover. Ease onto the top
  // edge instead of reversing the wrist at a duplicate hover waypoint.
- const hover=add(touch,[6,-9,0])
- const approach=bezier(rest,add(rest,[72,-112,-7]),add(hover,[-10,55,-59]),hover,Math.min(1,g.reach/.90))
- const incoming=g.reach<=.90?approach:mix(hover,touch,ease((g.reach-.9)/.1))
+ const incoming=bezier(rest,add(rest,[83,-120,-8]),add(touch,[8,-20,-54]),touch,g.reach)
  const normal=page.normals.at(-1)
  const retract=ease((u-keys.release)/(keys.return-keys.release))
  const knuckle=add(corner,[0,-23*retract,0])
  const split=(keys.return-keys.lift-.025)/.95
  const off=paper(split)
  const origin=add(project(off.corner),[0,-23,0])
- // The initial velocity is the tip velocity at half turn. Ease the reversal
+ // The initial velocity is the tip velocity at separation. Ease the reversal
  // through a compact arc while the leaf continues independently.
  const h=.0001
  const tangent=mul(sub(project(paper(split+h).corner),project(paper(split-h).corner)),
    (keys.dock-keys.return)/(.95*6*h))
- const r=g.back
+ const w=clamp((g.back-.8)/.2)
+ const r=g.back+.2*w*w*(1-w)
  const depart=add(bezier(origin,origin,add(touch,[-36,-65,35]),touch,r),
   mul(tangent,3*r*(1-r)**10))
  const center=u<keys.lift||u>=keys.dock?incoming:u<keys.return?knuckle:depart

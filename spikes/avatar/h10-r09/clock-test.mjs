@@ -1,7 +1,7 @@
 // No assets or browser required.
 import assert from 'node:assert/strict'
 import {clock,hz,endTicks} from './leaf-clock.mjs'
-import {gesture,times} from './folio.mjs'
+import {times} from './folio.mjs'
 const end=()=>({mode:'read',line:8,index:7,u:.96,fix:56,action:'rest',remaining:1})
 function make(policy){
  const gate=clock(policy),m=end()
@@ -36,7 +36,7 @@ for(const policy of ['hold','settle']){
    assert(!gate.valid(id)&&gate.valid(second))
    const state=gate.state()
    run(80)
-   if((policy==='hold'||before.tick<Math.round(times.lift*hz))&&!(before.tick+8>=times.return*hz&&before.tick<times.land*hz))
+   if((policy==='hold'||before.tick<Math.round(times.lift*hz))&&!(before.tick+8>=times.release*hz&&before.tick<times.land*hz))
     assert.equal(gate.state().tick,state.tick)
    gate.pause(true)
    const snapshot=gate.state()
@@ -56,7 +56,7 @@ for(const policy of ['hold','settle']){
   }
  }
 }
-const mid=times.return
+const mid=times.release
 const cancelTimes=[.05,times.reach,times.pinch,times.lift,mid-.10,mid+.025,times.land-.1,times.land,times.read-.1]
 for(const t of cancelTimes){
  const {run,gate,m}=make('hold')

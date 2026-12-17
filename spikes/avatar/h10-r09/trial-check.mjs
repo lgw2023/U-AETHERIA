@@ -17,7 +17,6 @@ function recordIntro(){
  const dx=Math.abs(b.covers[1][1][0]-b.covers[0][0][0])
  flow.cornerTravel=dx;flow.xOnlySeconds=dx/150
  flow.uniformFactor=2020/(times.read*hz)
- flow.uniformStep=flow.uniformFactor*2.4563972363464472
  flow.times=times
  assert(times.read<2020/120&&times.land>times.lift+flow.xOnlySeconds)
 }
@@ -178,7 +177,7 @@ function track(seed,policy,at){
  record.runs.push({seed,policy,at,events,landAt,doneAt,mark,after})
 }
 track(93,'hold',null)
-for(const policy of ['hold','settle'])for(const at of [.10,times.reach+.3,times.lift-.08,times.lift+.06,times.release,crossAt,times.land+.05])track(93,policy,at)
+for(const policy of ['hold','settle'])for(const at of [.10,times.reach+.3,times.lift-.08,times.lift+.06,times.sweep,times.release,crossAt,times.land+.05])track(93,policy,at)
 for(const seed of [1,804,917])track(seed,'settle',crossAt)
 for(const name of ['exit','pose','cancel']){
  const a=create()
@@ -196,7 +195,7 @@ for(const name of ['exit','pose','cancel']){
 // Repeat the full collision and per-axis checks through reverse motion,
 // including a cancel immediately before and after separation.
 record.cancel=[]
-for(const at of [times.reach+.22,times.pinch,times.lift+.2,times.return-.1,times.return+.04,times.land+.2]){
+for(const at of [times.reach+.22,times.pinch,times.lift+.2,times.release-.1,times.release+.04,times.land+.2]){
  const sim=create();sim.until(s=>s.active)
  let last
  for(let j=0;j<5000;j+=2){
@@ -215,7 +214,7 @@ for(const at of [times.reach+.22,times.pinch,times.lift+.2,times.return-.1,times
   if(!state.active)break
   sim.step(2)
  }
- const s=sim.status(),early=at<times.return
+ const s=sim.status(),early=at<times.release
  assert(!s.active&&s.blocked===early&&s.count===Number(!early))
  assert.equal(s.mark.line,early?8:9)
  record.cancel.push({at,count:s.count,blocked:s.blocked})

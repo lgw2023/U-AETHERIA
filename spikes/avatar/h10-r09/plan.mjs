@@ -7,7 +7,7 @@ import {segments} from './clearance.mjs'
 const sim=Lab.create();sim.until(s=>s.active)
 const book=sim.view().shape.book
 const samples=1000,unit=1/samples
-const cap=Number(process.argv[2]??133)
+const cap=Number(process.argv[2]??139)
 if(!(cap>0&&cap<150))throw Error('invalid speed')
 const rates=[],lower=[],sheetBudget=[]
 let prev
@@ -22,15 +22,19 @@ for(let n=0;n<=Math.round(keys.read*samples);n++){
    d=Math.max(d,Math.abs(v[i]-prev[i]))
    if(i===sheet.length*3-1)w=d
   }
-  const min=u<=keys.reach?1:u<=keys.pinch?1.45:u<=keys.lift?1.12:u<=keys.land?3.6:u<=keys.settle?1.45:1
-  rates.push(Math.max(min,d*samples/cap))
+  const min=u<=keys.reach?.84:u<=keys.pinch?1.45:u<=keys.lift?.98:u<=keys.land?3.6:u<=keys.settle?1.45:.89
+  // Extra ticks for moving off the cover and seating the wrist. These
+  // endpoints change velocity quickly even when displacement is small.
+  const edge=Math.min(Math.abs(u-keys.reach),Math.abs(u-keys.settle))
+  const easeBudget=2.85*Math.exp(-.5*(edge/.036)**2)
+  rates.push(Math.max(min,easeBudget,d*samples/cap))
   lower.push(d);sheetBudget.push(w)
  }
  prev=v
 }
 // Smooth the clock slope across changes in the limiting coordinate. A
 // majorant preserves the bound even at the apex of a narrow velocity peak.
-const radius=25
+const radius=16
 const smooth=rates.map((v,i)=>{
  let top=0
  for(let j=Math.max(0,i-3*radius);j<=Math.min(i+3*radius,rates.length-1);j++){
