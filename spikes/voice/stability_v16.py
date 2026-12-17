@@ -34,8 +34,15 @@ from device_event_bridge import (
 from device_voice import DeviceVoiceSession
 from device_voice_runtime import (
     OUTPUT_ITEM_SCHEMA,
+    PCM_DIAGNOSTICS_SCHEMA,
+    PCM_FRAME_BYTES,
+    PCM_FRAME_FRAMES,
+    PCM_FRAME_SCHEMA,
+    PCM_SAMPLE_RATE,
     WORKER_THREAD_NAME,
     DeviceVoiceRuntime,
+    RuntimePcmConsumer,
+    RuntimePcmFrame,
     _safe_error_code,
 )
 from echo_eval import synthetic_voice_pcm
@@ -59,7 +66,11 @@ from streaming_asr import AsrConfig
 
 V16_STABILITY_SCHEMA = "v16.voice-runtime-stability-report.v1"
 V16_BACKEND = "v16_voice_runtime_auto_real_monotonic"
+V17_STABILITY_SCHEMA = "v17.voice-runtime-stability-report.v1"
+V17_BACKEND = "v17_voice_runtime_pcm_auto_real_monotonic"
 RECEIPT_VERIFY_LEDGER_CAPACITY = 65536
+PCM_LINK_LEDGER_CAPACITY = 65536
+PCM_RECENT_ADVANCE_CAPACITY = 4096
 
 
 def v16_progress_requirements(seconds: float) -> Dict[str, object]:
@@ -109,6 +120,10 @@ def run_v16_stability(
     max_rss_delta_kib: float = 65536.0,
     max_lateness_ms: int = 500,
     max_item_interval_ms: int = 5000,
+    pcm_output: bool = False,
+    max_pcm_pending: int = 64,
+    pcm_slow_consumer_ms: int = 0,
+    max_pcm_latency_ms: Optional[int] = None,
 ) -> Dict[str, object]:
     if not _finite_number(seconds) or float(seconds) <= 0.0:
         raise ValueError("seconds must be a positive finite number")
@@ -154,6 +169,30 @@ def run_v16_stability(
         max_rss_delta_kib
     ) <= 0.0:
         raise ValueError("max_rss_delta_kib must be positive")
+    if not isinstance(pcm_output, bool):
+        raise TypeError("pcm_output must be a bool")
+    if (
+        not _strict_int(max_pcm_pending)
+        or max_pcm_pending <= 0
+        or max_pcm_pending > 1024
+    ):
+        raise ValueError("max_pcm_pending must be an integer in [1, 1024]")
+    if (
+        not _strict_int(pcm_slow_consumer_ms)
+        or pcm_slow_consumer_ms < 0
+        or pcm_slow_consumer_ms > 10_000
+    ):
+        raise ValueError(
+            "pcm_slow_consumer_ms must be an integer in [0, 10000]"
+        )
+    if max_pcm_latency_ms is not None and (
+        not _strict_int(max_pcm_latency_ms)
+        or max_pcm_latency_ms <= 0
+        or max_pcm_latency_ms > 600_000
+    ):
+        raise ValueError(
+            "max_pcm_latency_ms must be None or an integer in [1, 600000]"
+        )
 
     path = (
         Path(helper_path).expanduser()
@@ -207,7 +246,13 @@ def run_v16_stability(
         auto_max_catchup_ticks=auto_max_catchup_ticks,
         auto_long_pause_ms=auto_long_pause_ms,
         max_output_pending=max_output_pending,
+        auto_pcm_output=pcm_output,
+        max_pcm_pending=max_pcm_pending,
+        max_pcm_latency_ms=max_pcm_latency_ms,
     )
+    pcm_consumer: Optional[RuntimePcmConsumer] = None
+    if pcm_output:
+        pcm_consumer = runtime.acquire_pcm_consumer()
 
     errors: Deque[Dict[str, object]] = deque(maxlen=16)
     normalized_kinds: Dict[str, int] = {}
@@ -221,6 +266,12 @@ def run_v16_stability(
     next_host = 0.0
     next_cycle = 0.0
     next_consume = 0.0
+    pcm_consume_interval_s = (
+        pcm_slow_consumer_ms / 1000.0
+        if pcm_slow_consumer_ms > 0
+        else host_poll_s
+    )
+    next_pcm_consume = 0.0
     loop_start = 0.0
     loop_elapsed = 0.0
     started_utc = _utc_now_iso()
@@ -284,6 +335,35 @@ def run_v16_stability(
     observed_receipt_overflow = False
     action_assigned_keys: set = set()
     action_unresolved_count = 0
+
+    # V17 PCM stream validation state (metadata/byte conservation only; raw
+    # PCM bytes are validated then immediately released, never retained).
+    pcm_frames_consumed = 0
+    pcm_chunks_consumed = 0
+    pcm_bytes_consumed = 0
+    pcm_samples_consumed = 0
+    pcm_source_frames_consumed = 0
+    pcm_silence_frames_consumed = 0
+    pcm_active_nonzero_chunks = 0
+    pcm_silence_tail_zero_chunks = 0
+    pcm_terminal_frames_consumed = 0
+    pcm_terminal_missing_output_seq = 0
+    pcm_discontinuities_consumed = 0
+    pcm_invalid_frames = 0
+    pcm_tail_violations = 0
+    pcm_sample_clock_violations = 0
+    pcm_output_alignment_checks = 0
+    pcm_output_alignment_mismatches = 0
+    pcm_last_sample_time_after: Optional[int] = None
+    pcm_last_seq: Optional[int] = None
+    pcm_last_generation: Optional[int] = None
+    pcm_last_playback_id: Optional[int] = None
+    pcm_terminal_refs: Dict[int, set] = {}
+    pcm_terminal_ref_overflow = False
+    pcm_critical_receipts: Dict[int, set] = {}
+    pcm_critical_receipt_overflow = False
+    pcm_recent_advances: Dict[int, Tuple[object, ...]] = {}
+    pcm_recent_advance_order: Deque[int] = deque()
 
     def normalize_receipt(
         raw: object,
@@ -392,6 +472,7 @@ def run_v16_stability(
         next_host = loop_start
         next_cycle = loop_start + resolved_cycle
         next_consume = loop_start
+        next_pcm_consume = loop_start
         next_diag_poll = loop_start + 0.2
 
         def record_error(
@@ -479,9 +560,50 @@ def run_v16_stability(
             nonlocal mapped_source_frames_consumed, lip_peak_consumed
             nonlocal terminal_lip_nonzero, max_item_interval_s
             nonlocal last_advance_item_time
+            nonlocal pcm_critical_receipt_overflow
             for item in batch:
                 output_items_consumed += 1
                 kind = str(item.get("kind") or "")
+                item_seq = item.get("seq")
+                if kind == "advance" and _strict_int(item_seq):
+                    seq_int = int(item_seq)
+                    pcm_recent_advances[seq_int] = (
+                        item.get("generation"),
+                        item.get("device_clock_ms"),
+                        item.get("lip_value"),
+                        item.get("monotonic_time_s"),
+                    )
+                    pcm_recent_advance_order.append(seq_int)
+                    while (
+                        len(pcm_recent_advance_order)
+                        > PCM_RECENT_ADVANCE_CAPACITY
+                    ):
+                        old_seq = pcm_recent_advance_order.popleft()
+                        pcm_recent_advances.pop(old_seq, None)
+                if (
+                    bool(item.get("critical", False))
+                    and _strict_int(item_seq)
+                    and kind in ("terminal", "transition")
+                ):
+                    seq_int = int(item_seq)
+                    receipt_keys = set()
+                    raw_receipts = item.get("terminal_receipts")
+                    if isinstance(raw_receipts, list):
+                        for raw_receipt in raw_receipts:
+                            normalized_receipt = normalize_receipt(
+                                raw_receipt
+                            )
+                            if normalized_receipt is not None:
+                                receipt_keys.add(normalized_receipt[0])
+                    if receipt_keys:
+                        if (
+                            seq_int not in pcm_critical_receipts
+                            and len(pcm_critical_receipts)
+                            >= PCM_LINK_LEDGER_CAPACITY
+                        ):
+                            pcm_critical_receipt_overflow = True
+                        elif len(pcm_critical_receipts) < PCM_LINK_LEDGER_CAPACITY:
+                            pcm_critical_receipts[seq_int] = receipt_keys
                 if kind == "advance":
                     advance_items_consumed += 1
                     rendered_frames_consumed += int(
@@ -535,6 +657,129 @@ def run_v16_stability(
                                 output_receipt_min_consumed = consumed
                         else:
                             output_receipt_zero += 1
+
+        def process_pcm_frames(frames: Sequence[RuntimePcmFrame]) -> None:
+            nonlocal pcm_frames_consumed, pcm_chunks_consumed
+            nonlocal pcm_bytes_consumed, pcm_samples_consumed
+            nonlocal pcm_source_frames_consumed, pcm_silence_frames_consumed
+            nonlocal pcm_active_nonzero_chunks, pcm_silence_tail_zero_chunks
+            nonlocal pcm_terminal_frames_consumed
+            nonlocal pcm_terminal_missing_output_seq
+            nonlocal pcm_discontinuities_consumed, pcm_invalid_frames
+            nonlocal pcm_tail_violations, pcm_sample_clock_violations
+            nonlocal pcm_output_alignment_checks
+            nonlocal pcm_output_alignment_mismatches
+            nonlocal pcm_last_sample_time_after, pcm_last_seq
+            nonlocal pcm_last_generation, pcm_last_playback_id
+            nonlocal pcm_terminal_ref_overflow
+            for frame in frames:
+                pcm_chunks_consumed += 1
+                valid = (
+                    isinstance(frame, RuntimePcmFrame)
+                    and frame.schema == PCM_FRAME_SCHEMA
+                    and frame.frames == PCM_FRAME_FRAMES
+                    and frame.sample_rate == PCM_SAMPLE_RATE
+                    and frame.channels == 1
+                    and frame.sample_width_bytes == 2
+                    and frame.encoding == "pcm_s16le"
+                    and isinstance(frame.pcm, bytes)
+                    and len(frame.pcm) == PCM_FRAME_BYTES
+                    and len(frame.pcm) // 2 == frame.frames
+                    and frame.source_frames >= 0
+                    and frame.silence_fill_frames >= 0
+                    and frame.source_frames + frame.silence_fill_frames
+                    == frame.frames
+                    and frame.sample_time_before >= 0
+                    and frame.sample_time_after
+                    == frame.sample_time_before + frame.frames
+                    and frame.offline_rendered is True
+                    and frame.hardware_playback is False
+                    and frame.simulated is False
+                    and bool(frame.render_backend)
+                    and 0.0 <= frame.lip_value <= 1.0
+                    and 0.0 <= frame.tick_lip_value <= 1.0
+                    and frame.generation > 0
+                    and _finite_number(frame.monotonic_time_s)
+                    and _finite_number(frame.age_s)
+                )
+                if not valid:
+                    pcm_invalid_frames += 1
+                    continue
+                pcm_frames_consumed += frame.frames
+                pcm_bytes_consumed += len(frame.pcm)
+                pcm_samples_consumed += len(frame.pcm) // 2
+                pcm_source_frames_consumed += frame.source_frames
+                pcm_silence_frames_consumed += frame.silence_fill_frames
+                if frame.source_frames > 0 and any(frame.pcm):
+                    pcm_active_nonzero_chunks += 1
+                if frame.silence_fill_frames > 0:
+                    tail = frame.pcm[-frame.silence_fill_frames * 2:]
+                    if tail == b"\x00" * len(tail):
+                        pcm_silence_tail_zero_chunks += 1
+                    else:
+                        pcm_tail_violations += 1
+                if (
+                    pcm_last_sample_time_after is not None
+                    and frame.generation == pcm_last_generation
+                    and frame.playback_id == pcm_last_playback_id
+                ):
+                    gap = (
+                        frame.sample_time_before
+                        - pcm_last_sample_time_after
+                    )
+                    if gap < 0:
+                        pcm_sample_clock_violations += 1
+                    elif frame.seq == (pcm_last_seq or 0) + 1:
+                        if gap != 0:
+                            pcm_sample_clock_violations += 1
+                    elif gap % PCM_FRAME_FRAMES != 0:
+                        pcm_sample_clock_violations += 1
+                if frame.discontinuity:
+                    pcm_discontinuities_consumed += 1
+                if (
+                    frame.output_seq is not None
+                    and frame.output_seq in pcm_recent_advances
+                ):
+                    expected_advance = pcm_recent_advances[frame.output_seq]
+                    pcm_output_alignment_checks += 1
+                    if expected_advance != (
+                        frame.generation,
+                        frame.device_clock_ms,
+                        frame.tick_lip_value,
+                        frame.monotonic_time_s,
+                    ):
+                        pcm_output_alignment_mismatches += 1
+                if frame.terminal:
+                    pcm_terminal_frames_consumed += 1
+                    terminal_seq = frame.terminal_output_seq
+                    if terminal_seq is None:
+                        pcm_terminal_missing_output_seq += 1
+                    else:
+                        identity = (
+                            int(frame.generation),
+                            (
+                                int(frame.playback_id)
+                                if frame.playback_id is not None
+                                else None
+                            ),
+                        )
+                        existing = pcm_terminal_refs.get(terminal_seq)
+                        if existing is None:
+                            if (
+                                len(pcm_terminal_refs)
+                                >= PCM_LINK_LEDGER_CAPACITY
+                            ):
+                                pcm_terminal_ref_overflow = True
+                            else:
+                                pcm_terminal_refs[terminal_seq] = {
+                                    identity
+                                }
+                        else:
+                            existing.add(identity)
+                pcm_last_sample_time_after = frame.sample_time_after
+                pcm_last_seq = frame.seq
+                pcm_last_generation = frame.generation
+                pcm_last_playback_id = frame.playback_id
 
         def send_raw(fields: Dict[str, object]) -> List[Dict[str, object]]:
             nonlocal native_sequence, native_notifications
@@ -782,6 +1027,25 @@ def run_v16_stability(
                         next_consume = (
                             time.monotonic() + consume_interval_s
                         )
+                if (
+                    pcm_consumer is not None
+                    and now >= next_pcm_consume
+                ):
+                    try:
+                        pcm_batch = pcm_consumer.poll(
+                            timeout_ms=0,
+                            max_items=(
+                                1 if pcm_slow_consumer_ms > 0 else 256
+                            ),
+                        )
+                        process_pcm_frames(pcm_batch)
+                    except Exception as exc:
+                        record_error("host", "poll_pcm", exc)
+                    next_pcm_consume += pcm_consume_interval_s
+                    if next_pcm_consume <= time.monotonic():
+                        next_pcm_consume = (
+                            time.monotonic() + pcm_consume_interval_s
+                        )
                 if now >= next_diag_poll:
                     try:
                         snapshot = runtime.diagnostics(
@@ -864,6 +1128,13 @@ def run_v16_stability(
                         process_output_items(final_critical)
                 except Exception as exc:
                     record_error("cleanup", "poll_output", exc)
+        if pcm_consumer is not None and pcm_consumer.active:
+            try:
+                pcm_consumer.release()
+            except Exception as exc:
+                record_error(
+                    "cleanup", "release_pcm_consumer", exc
+                )
     ended_utc = _utc_now_iso()
     ended_wall = time.monotonic()
     wall_elapsed = max(0.0, ended_wall - started_wall)
@@ -919,6 +1190,7 @@ def run_v16_stability(
     runtime_snapshot = runtime_diag.get("snapshot", {})
     auto_diag = runtime_diag.get("auto", {})
     output_diag = runtime_diag.get("output", {})
+    pcm_diag = runtime_diag.get("pcm", {})
     if not isinstance(runtime_counters, dict):
         runtime_counters = {}
     if not isinstance(runtime_queue, dict):
@@ -929,9 +1201,43 @@ def run_v16_stability(
         auto_diag = {}
     if not isinstance(output_diag, dict):
         output_diag = {}
+    if not isinstance(pcm_diag, dict):
+        pcm_diag = {}
     output_queue = output_diag.get("queue", {})
     if not isinstance(output_queue, dict):
         output_queue = {}
+    pcm_counters = pcm_diag.get("counters", {})
+    pcm_queue = pcm_diag.get("queue", {})
+    pcm_latency = pcm_diag.get("latency", {})
+    pcm_policy = pcm_diag.get("policy", {})
+    pcm_format = pcm_diag.get("format", {})
+    pcm_consumer_diag = pcm_diag.get("consumer", {})
+    pcm_conservation = pcm_diag.get("conservation", {})
+    for _block in (
+        pcm_counters,
+        pcm_queue,
+        pcm_latency,
+        pcm_policy,
+        pcm_format,
+        pcm_consumer_diag,
+        pcm_conservation,
+    ):
+        if not isinstance(_block, dict):
+            _block = {}
+    if not isinstance(pcm_counters, dict):
+        pcm_counters = {}
+    if not isinstance(pcm_queue, dict):
+        pcm_queue = {}
+    if not isinstance(pcm_latency, dict):
+        pcm_latency = {}
+    if not isinstance(pcm_policy, dict):
+        pcm_policy = {}
+    if not isinstance(pcm_format, dict):
+        pcm_format = {}
+    if not isinstance(pcm_consumer_diag, dict):
+        pcm_consumer_diag = {}
+    if not isinstance(pcm_conservation, dict):
+        pcm_conservation = {}
     bridge_close = close_result.get("bridge_close", {})
     if not isinstance(bridge_close, dict):
         bridge_close = {}
@@ -1130,6 +1436,296 @@ def run_v16_stability(
             expected_receipt_overflow or observed_receipt_overflow
         ),
     }
+    # V17 PCM frame/byte/sample and terminal-receipt link accounting.
+    pcm_link_entries = 0
+    pcm_link_aligned = 0
+    pcm_link_missing = 0
+    pcm_link_mismatched = 0
+    for ref_seq, ref_identities in pcm_terminal_refs.items():
+        entries = len(ref_identities)
+        pcm_link_entries += entries
+        receipt_keys = pcm_critical_receipts.get(ref_seq)
+        if not isinstance(receipt_keys, set):
+            pcm_link_missing += entries
+            continue
+        for identity in ref_identities:
+            if identity in receipt_keys:
+                pcm_link_aligned += 1
+            else:
+                pcm_link_mismatched += 1
+    pcm_link_overflowed = bool(
+        pcm_terminal_ref_overflow or pcm_critical_receipt_overflow
+    )
+    pcm_configured_latency_ms = (
+        int(
+            max_pcm_latency_ms
+            if max_pcm_latency_ms is not None
+            else max_pcm_pending * 10
+        )
+        if pcm_output
+        else 0
+    )
+    pcm_rt_frames_rendered = int(
+        pcm_counters.get("frames_rendered", 0) or 0
+    )
+    pcm_rt_frames_emitted = int(
+        pcm_counters.get("frames_emitted", 0) or 0
+    )
+    pcm_rt_chunks_emitted = int(
+        pcm_counters.get("chunks_emitted", 0) or 0
+    )
+    pcm_rt_frames_consumed = int(
+        pcm_counters.get("frames_consumed", 0) or 0
+    )
+    pcm_rt_chunks_consumed = int(
+        pcm_counters.get("chunks_consumed", 0) or 0
+    )
+    pcm_rt_source_rendered = int(
+        pcm_counters.get("source_frames_rendered", 0) or 0
+    )
+    pcm_rt_silence_rendered = int(
+        pcm_counters.get("silence_frames_rendered", 0) or 0
+    )
+    pcm_rt_source_consumed = int(
+        pcm_counters.get("source_frames_consumed", 0) or 0
+    )
+    pcm_rt_silence_consumed = int(
+        pcm_counters.get("silence_frames_consumed", 0) or 0
+    )
+    pcm_rt_frames_dropped = int(
+        pcm_counters.get("frames_dropped", 0) or 0
+    )
+    pcm_rt_chunks_dropped = int(
+        pcm_counters.get("chunks_dropped", 0) or 0
+    )
+    pcm_rt_source_dropped = int(
+        pcm_counters.get("source_frames_dropped", 0) or 0
+    )
+    pcm_rt_silence_dropped = int(
+        pcm_counters.get("silence_frames_dropped", 0) or 0
+    )
+    pcm_rt_overflow = int(
+        pcm_counters.get("chunks_dropped_overflow", 0) or 0
+    )
+    pcm_rt_expired = int(
+        pcm_counters.get("chunks_dropped_expired", 0) or 0
+    )
+    pcm_rt_stale = int(
+        pcm_counters.get("chunks_dropped_stale", 0) or 0
+    )
+    pcm_rt_capture = int(
+        pcm_counters.get("chunks_dropped_capture", 0) or 0
+    )
+    pcm_rt_discontinuities = int(
+        pcm_counters.get("discontinuities", 0) or 0
+    )
+    pcm_rt_observer_errors = int(
+        pcm_counters.get("observer_errors", 0) or 0
+    )
+    pcm_capacity = int(
+        pcm_queue.get("capacity_chunks", 0) or 0
+    )
+    pcm_peak_chunks = int(pcm_queue.get("peak_chunks", 0) or 0)
+    pcm_current_chunks = int(pcm_queue.get("current_chunks", 0) or 0)
+    pcm_capacity_bytes = int(
+        pcm_queue.get("capacity_bytes", 0) or 0
+    )
+    pcm_peak_bytes = int(pcm_queue.get("peak_bytes", 0) or 0)
+    pcm_current_bytes = int(pcm_queue.get("current_bytes", 0) or 0)
+    pcm_queued_frames = int(
+        pcm_conservation.get("queued_frames", 0) or 0
+    )
+    pcm_limit_ms = int(pcm_latency.get("limit_ms", 0) or 0)
+    pcm_max_delivered_age_s = float(
+        pcm_latency.get("max_delivered_age_s", 0.0) or 0.0
+    )
+    pcm_consumed_matches_runtime = (
+        pcm_rt_frames_consumed == pcm_frames_consumed
+        and pcm_rt_chunks_consumed == pcm_chunks_consumed
+        and pcm_rt_source_consumed == pcm_source_frames_consumed
+        and pcm_rt_silence_consumed == pcm_silence_frames_consumed
+    )
+    pcm_bytes_samples_conserved = (
+        pcm_bytes_consumed
+        == pcm_frames_consumed * 2  # mono PCM16LE = 2 bytes/sample
+        and pcm_samples_consumed == pcm_frames_consumed
+        and pcm_source_frames_consumed + pcm_silence_frames_consumed
+        == pcm_frames_consumed
+    )
+    pcm_runtime_conservation_ok = (
+        bool(pcm_conservation.get("frames_balanced", False))
+        and bool(pcm_conservation.get("source_frames_balanced", False))
+        and bool(pcm_conservation.get("silence_frames_balanced", False))
+        and bool(pcm_conservation.get("chunks_balanced", False))
+        and pcm_queued_frames == 0
+        and pcm_current_chunks == 0
+        and pcm_current_bytes == 0
+        and pcm_rt_frames_rendered
+        == pcm_rt_frames_consumed + pcm_rt_frames_dropped
+        and pcm_rt_source_rendered
+        == pcm_rt_source_consumed + pcm_rt_source_dropped
+        and pcm_rt_silence_rendered
+        == pcm_rt_silence_consumed + pcm_rt_silence_dropped
+        and pcm_rt_chunks_dropped
+        == pcm_rt_overflow
+        + pcm_rt_expired
+        + pcm_rt_stale
+        + pcm_rt_capture
+        and pcm_rt_frames_dropped
+        == pcm_rt_source_dropped + pcm_rt_silence_dropped
+        and pcm_rt_frames_emitted
+        == pcm_rt_frames_consumed
+        + pcm_rt_frames_dropped
+        - (pcm_rt_frames_rendered - pcm_rt_frames_emitted)
+        and pcm_rt_chunks_emitted
+        == pcm_rt_chunks_consumed
+        + pcm_current_chunks
+        + (pcm_rt_chunks_dropped - pcm_rt_capture)
+        and pcm_rt_observer_errors == 0
+    )
+    pcm_queue_bounded_latency_ok = (
+        pcm_capacity == max_pcm_pending
+        and pcm_peak_chunks <= pcm_capacity
+        and pcm_capacity_bytes
+        == max_pcm_pending * PCM_FRAME_BYTES
+        and pcm_peak_bytes <= pcm_capacity_bytes
+        and pcm_limit_ms == pcm_configured_latency_ms
+        and pcm_max_delivered_age_s
+        <= (pcm_configured_latency_ms / 1000.0) + 1e-6
+        and bool(pcm_consumer_diag.get("single_owner", False))
+        and pcm_consumer_diag.get("active") is False
+        and int(pcm_consumer_diag.get("releases_total", 0) or 0) >= 1
+        and pcm_consumer is not None
+        and not pcm_consumer.active
+    )
+    pcm_slow_expected_excess = 0.0
+    if pcm_slow_consumer_ms > 0:
+        expected_produced_frames = nominal_auto_ticks * (
+            auto_tick_ms // 10
+        )
+        expected_consumed_upper = loop_elapsed / (
+            pcm_slow_consumer_ms / 1000.0
+        )
+        pcm_slow_expected_excess = (
+            expected_produced_frames
+            - expected_consumed_upper
+            - max_pcm_pending
+        )
+    pcm_slow_observable_ok = (
+        pcm_rt_discontinuities == pcm_discontinuities_consumed
+        and (
+            pcm_slow_consumer_ms == 0
+            or pcm_slow_expected_excess <= 0.0
+            or (
+                pcm_rt_chunks_dropped >= 1
+                and pcm_discontinuities_consumed >= 1
+            )
+        )
+    )
+    pcm_terminal_alignment_ok = (
+        not pcm_link_overflowed
+        and pcm_terminal_missing_output_seq == 0
+        and pcm_link_missing == 0
+        and pcm_link_mismatched == 0
+        and pcm_link_aligned == pcm_link_entries
+        and (
+            pcm_slow_consumer_ms > 0
+            or (
+                pcm_terminal_frames_consumed >= 1
+                and pcm_link_entries >= 1
+            )
+        )
+    )
+    pcm_consuming_valid_ok = (
+        bool(pcm_diag.get("enabled", False))
+        and bool(pcm_policy.get("offline_only", False))
+        and pcm_policy.get("hardware_playback") is False
+        and pcm_policy.get("simulated_pcm") is False
+        and pcm_policy.get("raw_pcm_in_diagnostics") is False
+        and pcm_diag.get("schema") == PCM_DIAGNOSTICS_SCHEMA
+        and pcm_format.get("sample_rate") == PCM_SAMPLE_RATE
+        and pcm_format.get("channels") == 1
+        and pcm_format.get("sample_width_bytes") == 2
+        and pcm_format.get("encoding") == "pcm_s16le"
+        and pcm_format.get("frames_per_chunk") == PCM_FRAME_FRAMES
+        and pcm_format.get("bytes_per_chunk") == PCM_FRAME_BYTES
+        and pcm_frames_consumed > 0
+        and pcm_bytes_consumed > 0
+        and pcm_source_frames_consumed > 0
+        and pcm_active_nonzero_chunks > 0
+        and pcm_invalid_frames == 0
+        and pcm_tail_violations == 0
+        and pcm_sample_clock_violations == 0
+        and pcm_output_alignment_mismatches == 0
+        and (
+            slow_consumer_ms > 0
+            or pcm_output_alignment_checks > 0
+        )
+    )
+    if pcm_output:
+        pcm_report: Dict[str, object] = {
+            "enabled": True,
+            "schema": PCM_DIAGNOSTICS_SCHEMA,
+            "frame_schema": PCM_FRAME_SCHEMA,
+            "format": pcm_format,
+            "policy": pcm_policy,
+            "config": {
+                "max_pcm_pending": max_pcm_pending,
+                "pcm_slow_consumer_ms": pcm_slow_consumer_ms,
+                "max_pcm_latency_ms": max_pcm_latency_ms,
+                "latency_limit_ms": pcm_configured_latency_ms,
+                "pcm_consume_interval_ms": int(
+                    round(pcm_consume_interval_s * 1000)
+                ),
+                "slow_expected_excess_frames": round(
+                    pcm_slow_expected_excess, 3
+                ),
+            },
+            "consumed": {
+                "chunks": pcm_chunks_consumed,
+                "frames": pcm_frames_consumed,
+                "bytes": pcm_bytes_consumed,
+                "samples": pcm_samples_consumed,
+                "source_frames": pcm_source_frames_consumed,
+                "silence_frames": pcm_silence_frames_consumed,
+                "active_nonzero_chunks": pcm_active_nonzero_chunks,
+                "silence_tail_zero_chunks": (
+                    pcm_silence_tail_zero_chunks
+                ),
+                "terminal_frames": pcm_terminal_frames_consumed,
+                "terminal_missing_output_seq": (
+                    pcm_terminal_missing_output_seq
+                ),
+                "discontinuities": pcm_discontinuities_consumed,
+                "invalid_frames": pcm_invalid_frames,
+                "tail_violations": pcm_tail_violations,
+                "sample_clock_violations": pcm_sample_clock_violations,
+                "output_alignment_checks": pcm_output_alignment_checks,
+                "output_alignment_mismatches": (
+                    pcm_output_alignment_mismatches
+                ),
+            },
+            "queue": pcm_queue,
+            "latency": pcm_latency,
+            "counters": pcm_counters,
+            "conservation": pcm_conservation,
+            "consumer": pcm_consumer_diag,
+            "terminal_links": {
+                "ledger_capacity": PCM_LINK_LEDGER_CAPACITY,
+                "critical_items_tracked": len(pcm_critical_receipts),
+                "referenced_output_items": len(pcm_terminal_refs),
+                "entries": pcm_link_entries,
+                "aligned": pcm_link_aligned,
+                "missing": pcm_link_missing,
+                "mismatched": pcm_link_mismatched,
+                "bounded": not pcm_link_overflowed,
+                "overflowed": pcm_link_overflowed,
+            },
+            "runtime": pcm_diag,
+        }
+    else:
+        pcm_report = {"enabled": False}
+
     pass_conditions = {
         "wall_elapsed_at_least_requested": loop_elapsed >= seconds,
         "host_loop_progress_density": (
@@ -1283,13 +1879,37 @@ def run_v16_stability(
             and close_error is None
         ),
     }
+    if pcm_output:
+        pass_conditions.update(
+            {
+                "pcm_output_consuming_valid_frames": (
+                    pcm_consuming_valid_ok
+                ),
+                "pcm_consumer_single_owner_and_closed": (
+                    pcm_queue_bounded_latency_ok
+                ),
+                "pcm_frame_sample_conservation": (
+                    pcm_consumed_matches_runtime
+                    and pcm_bytes_samples_conserved
+                    and pcm_runtime_conservation_ok
+                ),
+                "pcm_slow_consumer_drop_discontinuity": (
+                    pcm_slow_observable_ok
+                ),
+                "pcm_terminal_receipt_alignment": (
+                    pcm_terminal_alignment_ok
+                ),
+            }
+        )
     failed_conditions = [
         key for key, value in pass_conditions.items() if not value
     ]
     return {
-        "schema": V16_STABILITY_SCHEMA,
+        "schema": (
+            V17_STABILITY_SCHEMA if pcm_output else V16_STABILITY_SCHEMA
+        ),
         "ok": not failed_conditions,
-        "backend": V16_BACKEND,
+        "backend": V17_BACKEND if pcm_output else V16_BACKEND,
         "started_utc": started_utc,
         "ended_utc": ended_utc,
         "requested_seconds": seconds,
@@ -1310,6 +1930,11 @@ def run_v16_stability(
             "max_rss_delta_kib": float(max_rss_delta_kib),
             "max_lateness_ms": max_lateness_ms,
             "max_item_interval_ms": max_item_interval_ms,
+            "pcm_output": pcm_output,
+            "max_pcm_pending": max_pcm_pending,
+            "pcm_slow_consumer_ms": pcm_slow_consumer_ms,
+            "max_pcm_latency_ms": max_pcm_latency_ms,
+            "pcm_latency_limit_ms": pcm_configured_latency_ms,
             "host_manual_advance_calls": 0,
         },
         "resources": {
@@ -1453,6 +2078,7 @@ def run_v16_stability(
             ),
         },
         "receipts": receipt_report,
+        "pcm": pcm_report,
         "output": {
             "item_schema": OUTPUT_ITEM_SCHEMA,
             "capacity": output_capacity,
@@ -1507,6 +2133,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     parser.add_argument("--max-lateness-ms", type=int, default=500)
     parser.add_argument("--max-item-interval-ms", type=int, default=5000)
+    parser.add_argument(
+        "--pcm-output",
+        action="store_true",
+        help="enable V17 opt-in actual-rendered PCM output stream",
+    )
+    parser.add_argument("--max-pcm-pending", type=int, default=64)
+    parser.add_argument("--pcm-slow-consumer-ms", type=int, default=0)
+    parser.add_argument("--max-pcm-latency-ms", type=int, default=None)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     report = run_v16_stability(
@@ -1526,6 +2160,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         max_rss_delta_kib=args.max_rss_delta_kib,
         max_lateness_ms=args.max_lateness_ms,
         max_item_interval_ms=args.max_item_interval_ms,
+        pcm_output=args.pcm_output,
+        max_pcm_pending=args.max_pcm_pending,
+        pcm_slow_consumer_ms=args.pcm_slow_consumer_ms,
+        max_pcm_latency_ms=args.max_pcm_latency_ms,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, sort_keys=True))
@@ -1533,17 +2171,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         progress = report["progress"]
         output = report["output"]
         cleanup = report["cleanup"]
+        pcm = report.get("pcm", {})
+        pcm_text = ""
+        if isinstance(pcm, dict) and pcm.get("enabled"):
+            pcm_consumed = pcm.get("consumed", {})
+            pcm_counters = pcm.get("counters", {})
+            pcm_text = " pcm_frames=%s pcm_dropped=%s pcm_disc=%s" % (
+                pcm_consumed.get("frames", 0),
+                pcm_counters.get("chunks_dropped", 0),
+                pcm_consumed.get("discontinuities", 0),
+            )
         print(
-            "V16 stability %s: elapsed=%.3fs auto_ticks=%s "
-            "advance_items=%s receipts=%s output_dropped=%s "
+            "V%s stability %s: elapsed=%.3fs auto_ticks=%s "
+            "advance_items=%s receipts=%s output_dropped=%s%s "
             "failed=%s cleanup=%s"
             % (
+                "17" if report.get("schema") == V17_STABILITY_SCHEMA else "16",
                 "OK" if report["ok"] else "FAILED",
                 report["monotonic_elapsed_s"],
                 progress["auto_ticks_executed"],
                 progress["advance_items_consumed"],
                 progress["action_receipts_consuming"],
                 output["dropped_total"],
+                pcm_text,
                 ",".join(report["failed_conditions"]) or "-",
                 cleanup["child_process_cleanup_ok"],
             )

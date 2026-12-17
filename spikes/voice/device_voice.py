@@ -38,6 +38,7 @@ SUPPORTED_OUTPUT_FORMAT = PcmFormat(sample_rate=24000)
 _RESERVED_OPTIONS = frozenset({"asr_transport", "tts_transport", "on_event"})
 _OWNER_IDS = itertools.count(1)
 _SESSION_UIDS = itertools.count(1)
+_HOST_PCM_OBSERVER_CLAIM = object()
 
 _COUNTER_KEYS = (
     "starts",
@@ -393,6 +394,10 @@ class DeviceVoiceSession:
         }
         self._metrics["lip_max_value"] = 0.0
         self._max_lip_value = 0.0
+        self._rendered_pcm_observer: Optional[
+            Callable[[Dict[str, object]], None]
+        ] = None
+        self._rendered_pcm_claim: Optional[object] = None
 
     # ------------------------------------------------------------------ validation / counters
     def _resolve_format(
@@ -425,6 +430,119 @@ class DeviceVoiceSession:
         if self._external_call_depth > 0:
             self._bump("callback_reentrant_rejections")
             raise DeviceVoiceError("callback_reentrant")
+
+    def set_rendered_pcm_observer(
+        self,
+        observer: Optional[Callable[[Dict[str, object]], None]],
+    ) -> None:
+        """Explicit manual host install/clear of opt-in rendered PCM observer.
+
+        V17 auto_pcm_output uses ``claim_rendered_pcm_observer`` for
+        exclusive ownership. A host cannot silently overwrite/clear an
+        active claim owned by another caller (and claim never overwrites a
+        host-installed observer); ``release_rendered_pcm_observer`` only
+        clears the exact claim returned to its owner.
+        """
+
+        if observer is not None and not callable(observer):
+            raise TypeError(
+                "rendered_pcm_observer must be callable or None"
+            )
+        self._guard_not_reentrant()
+        if (
+            self._rendered_pcm_claim is not None
+            and self._rendered_pcm_claim is not _HOST_PCM_OBSERVER_CLAIM
+        ):
+            raise DeviceVoiceError(
+                "pcm_observer_owned",
+                "rendered_pcm_observer_claimed",
+            )
+        new_claim = (
+            _HOST_PCM_OBSERVER_CLAIM if observer is not None else None
+        )
+        old_observer = self._rendered_pcm_observer
+        old_claim = self._rendered_pcm_claim
+        self._rendered_pcm_observer = observer
+        self._rendered_pcm_claim = new_claim
+        session = self._session
+        if session is not None:
+            try:
+                self._call_external(
+                    session.set_rendered_pcm_observer,
+                    self._dispatch_rendered_pcm_observer
+                    if observer is not None
+                    else None,
+                )
+            except Exception:
+                self._rendered_pcm_observer = old_observer
+                self._rendered_pcm_claim = old_claim
+                raise
+
+    def claim_rendered_pcm_observer(
+        self,
+        observer: Callable[[Dict[str, object]], None],
+    ) -> object:
+        """Exclusively claim opt-in rendered PCM observer ownership.
+
+        Fails with ``pcm_observer_owned`` if any observer (host or other
+        claimant) is already installed; never silently replaces it. Returns
+        an opaque claim required by ``release_rendered_pcm_observer``.
+        """
+
+        if not callable(observer):
+            raise TypeError(
+                "rendered_pcm_observer must be callable or None"
+            )
+        self._guard_not_reentrant()
+        if self._rendered_pcm_observer is not None:
+            raise DeviceVoiceError(
+                "pcm_observer_owned",
+                "rendered_pcm_observer_already_installed",
+            )
+        claim = object()
+        self._rendered_pcm_observer = observer
+        self._rendered_pcm_claim = claim
+        session = self._session
+        if session is not None:
+            try:
+                self._call_external(
+                    session.set_rendered_pcm_observer,
+                    self._dispatch_rendered_pcm_observer,
+                )
+            except Exception:
+                self._rendered_pcm_observer = None
+                self._rendered_pcm_claim = None
+                raise
+        return claim
+
+    def release_rendered_pcm_observer(self, claim: object) -> bool:
+        """Release only the exact claim owned by caller; foreign claims no-op."""
+
+        self._guard_not_reentrant()
+        if (
+            claim is None
+            or claim is _HOST_PCM_OBSERVER_CLAIM
+            or claim is not self._rendered_pcm_claim
+        ):
+            return False
+        self._rendered_pcm_observer = None
+        self._rendered_pcm_claim = None
+        session = self._session
+        if session is not None:
+            try:
+                self._call_external(
+                    session.set_rendered_pcm_observer, None
+                )
+            except Exception:
+                pass
+        return True
+
+    def _dispatch_rendered_pcm_observer(
+        self, metadata: Dict[str, object]
+    ) -> None:
+        observer = self._rendered_pcm_observer
+        if observer is not None:
+            self._call_external(observer, metadata)
 
     @contextmanager
     def _external_scope(self):
@@ -974,6 +1092,20 @@ class DeviceVoiceSession:
                 failure_code=code,
             )
             raise DeviceVoiceError(code, operation, transition) from None
+        if self._rendered_pcm_observer is not None:
+            try:
+                self._call_external(
+                    session.set_rendered_pcm_observer,
+                    self._dispatch_rendered_pcm_observer,
+                )
+            except Exception:
+                for resource in (tts, asr):
+                    self._close_partial_resource(resource)
+                try:
+                    session.close()
+                except Exception:
+                    pass
+                raise
         self._session = session
         self._active_session_uid = session_uid
         self._session_transports = (tts, asr)
@@ -3132,6 +3264,9 @@ class DeviceVoiceSession:
             "revoked": self._revoked,
             "closed": self._closed,
             "active_session": self._session is not None,
+            "rendered_pcm_observer_installed": (
+                self._rendered_pcm_observer is not None
+            ),
             "clock": {
                 "device_clock_ms": self._device_clock_ms,
                 "last_supplied_clock_ms": self._last_supplied_clock_ms,

@@ -178,12 +178,21 @@ class DuplexVoiceSession(VoiceSession):
         render_backend: str = "python",
         helper_path: Optional[Union[str, os.PathLike[str]]] = None,
         echo_enabled: bool = False,
+        rendered_pcm_observer: Optional[
+            Callable[[Dict[str, object]], None]
+        ] = None,
         **kwargs: object,
     ) -> None:
         if render_backend not in ("python", "native"):
             raise ValueError("render_backend must be 'python' or 'native'")
         if helper_path is not None and render_backend != "native":
             raise ValueError("helper_path requires render_backend='native'")
+        if rendered_pcm_observer is not None and not callable(
+            rendered_pcm_observer
+        ):
+            raise TypeError(
+                "rendered_pcm_observer must be callable or None"
+            )
         for reserved in ("sink", "echo_processor"):
             if reserved in kwargs:
                 raise ValueError(
@@ -241,6 +250,8 @@ class DuplexVoiceSession(VoiceSession):
         self._duplex_failure_reason: Optional[str] = None
         self._last_step: Optional[Dict[str, object]] = None
         self._last_drain_tick: Optional[Dict[str, object]] = None
+        self._rendered_pcm_observer = rendered_pcm_observer
+        self._rendered_pcm_observer_errors = 0
 
         sink: AudioOutput
         if render_backend == "python":
@@ -671,6 +682,17 @@ class DuplexVoiceSession(VoiceSession):
                 self._mark_duplex_failed(
                     "duplex_clock_desync", "post_step_clock_mismatch"
                 )
+            self._emit_rendered_pcm(
+                kind="step",
+                pcm=rendered24,
+                rendered_frames=rendered_frames,
+                source_frames=source_frames,
+                paused=paused,
+                expected_sample_time=expected_sample_time,
+                blocks=blocks,
+                total_ticks=total_ticks,
+                reference_16k_frames=len(reference16) // 2,
+            )
             return collected
         finally:
             self._finish_collect(own_collected)
@@ -736,7 +758,7 @@ class DuplexVoiceSession(VoiceSession):
                     source_frames,
                     paused,
                     expected_sample_time,
-                    _rendered24,
+                    rendered24,
                 ) = self._render_and_validate_tick()
                 try:
                     self._pipeline.advance(V10_TICK_MS)
@@ -788,6 +810,17 @@ class DuplexVoiceSession(VoiceSession):
                         "duplex_clock_desync",
                         "post_drain_tick_clock_mismatch",
                     )
+                self._emit_rendered_pcm(
+                    kind="drain",
+                    pcm=rendered24,
+                    rendered_frames=rendered_frames,
+                    source_frames=source_frames,
+                    paused=paused,
+                    expected_sample_time=expected_sample_time,
+                    blocks=blocks,
+                    total_ticks=total_ticks,
+                    reference_16k_frames=0,
+                )
             return collected
         finally:
             self._finish_collect(own_collected)
@@ -830,6 +863,75 @@ class DuplexVoiceSession(VoiceSession):
         self._reject_manual_drive("push_reference_pcm")
 
     # ------------------------------------------------------------------ diagnostics
+    def set_rendered_pcm_observer(
+        self,
+        observer: Optional[Callable[[Dict[str, object]], None]],
+    ) -> None:
+        """Install/clear the opt-in actual rendered PCM observer.
+
+        The callback receives one immutable rendered 24 kHz mono PCM16LE
+        10 ms frame (480 bytes, including silence fill) plus aligned render
+        metadata after each validated step/drain tick. It is read-only and
+        must not re-enter the session; exceptions are isolated/counted.
+        No PCM is retained by the session or exposed in diagnostics.
+        """
+
+        if observer is not None and not callable(observer):
+            raise TypeError(
+                "rendered_pcm_observer must be callable or None"
+            )
+        self._rendered_pcm_observer = observer
+
+    def _emit_rendered_pcm(
+        self,
+        *,
+        kind: str,
+        pcm: bytes,
+        rendered_frames: int,
+        source_frames: int,
+        paused: bool,
+        expected_sample_time: int,
+        blocks: object,
+        total_ticks: int,
+        reference_16k_frames: int,
+    ) -> None:
+        # Default fast path: no observer means no metadata dict allocation,
+        # no playback-id calculation and no extra lip-state read per tick.
+        observer = self._rendered_pcm_observer
+        if observer is None:
+            return
+        block_list = blocks if isinstance(blocks, list) else list(blocks)  # type: ignore[arg-type]
+        try:
+            metadata = {
+                "pcm": pcm,
+                "frames": rendered_frames,
+                "sample_rate": 24000,
+                "channels": 1,
+                "sample_width_bytes": 2,
+                "encoding": "s16le",
+                "source_frames": source_frames,
+                "silence_fill_frames": rendered_frames - source_frames,
+                "sample_time_before": (
+                    expected_sample_time - rendered_frames
+                ),
+                "sample_time_after": expected_sample_time,
+                "paused": paused,
+                "clock_ms": total_ticks * V10_TICK_MS,
+                "lip_value": round(float(self.current_mouth), 6),
+                "render_backend": self._duplex_render_backend,
+                "render_blocks": len(block_list),
+                "playback_id": (
+                    block_list[0].playback_id
+                    if len(block_list) == 1
+                    else None
+                ),
+                "kind": kind,
+                "reference_16k_frames": reference_16k_frames,
+            }
+            observer(metadata)
+        except Exception:
+            self._rendered_pcm_observer_errors += 1
+
     @property
     def render_backend(self) -> str:
         return self._duplex_render_backend
@@ -954,6 +1056,7 @@ class DuplexVoiceSession(VoiceSession):
             "paused_ticks": self._paused_ticks,
             "output_paused": paused_now,
             "unexpected_render_callbacks": self._unexpected_render_callbacks,
+            "rendered_pcm_observer_errors": self._rendered_pcm_observer_errors,
             "rejected_steps": self._duplex_rejected_steps,
             "failed": self._duplex_failed,
             "failure_code": self._duplex_failure_code,

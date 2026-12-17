@@ -85,6 +85,7 @@ from __future__ import annotations
 
 from collections import OrderedDict, deque
 import copy
+from dataclasses import dataclass, replace as dataclass_replace
 import math
 import os
 from pathlib import Path
@@ -112,6 +113,16 @@ RUNTIME_TASK_SCHEMA = "v15.voice-runtime.task.v1"
 OUTPUT_ITEM_SCHEMA = "v16.voice-runtime-output-item.v1"
 AUTO_DIAGNOSTICS_SCHEMA = "v16.voice-runtime-auto.v1"
 OUTPUT_DIAGNOSTICS_SCHEMA = "v16.voice-runtime-output.v1"
+PCM_FRAME_SCHEMA = "v17.voice-runtime-pcm-frame.v1"
+PCM_DIAGNOSTICS_SCHEMA = "v17.voice-runtime-pcm.v1"
+PCM_SAMPLE_RATE = 24000
+PCM_CHANNELS = 1
+PCM_SAMPLE_WIDTH_BYTES = 2
+PCM_FRAME_MS = 10
+PCM_FRAME_FRAMES = 240
+PCM_FRAME_BYTES = PCM_FRAME_FRAMES * PCM_SAMPLE_WIDTH_BYTES
+PCM_ENCODING = "pcm_s16le"
+DEFAULT_MAX_PCM_PENDING = 8
 DEFAULT_DEVICE_VOICE_RUNTIME_ENABLED = False
 DEFAULT_MAX_PENDING_COMMANDS = 16
 DEFAULT_IDLE_POLL_MS = 25
@@ -275,6 +286,31 @@ _COUNTER_KEYS = (
     "output_receipts_deduplicated",
     "auto_safety_end_actions",
     "auto_safety_end_cancelled",
+    "pcm_frames_rendered",
+    "pcm_chunks_emitted",
+    "pcm_frames_emitted",
+    "pcm_source_frames_rendered",
+    "pcm_silence_frames_rendered",
+    "pcm_chunks_consumed",
+    "pcm_frames_consumed",
+    "pcm_source_frames_consumed",
+    "pcm_silence_frames_consumed",
+    "pcm_chunks_dropped",
+    "pcm_frames_dropped",
+    "pcm_source_frames_dropped",
+    "pcm_silence_frames_dropped",
+    "pcm_chunks_dropped_overflow",
+    "pcm_chunks_dropped_expired",
+    "pcm_chunks_dropped_stale",
+    "pcm_chunks_dropped_capture",
+    "pcm_clear_events",
+    "pcm_cleared_chunks",
+    "pcm_cleared_frames",
+    "pcm_discontinuities",
+    "pcm_observer_errors",
+    "pcm_clock_read_errors",
+    "pcm_consumer_acquires",
+    "pcm_consumer_releases",
 )
 _OWNERSHIP_LOCK = threading.Lock()
 _OWNER_ATTR = "_v15_voice_runtime_owner_ref"
@@ -388,6 +424,212 @@ def _sanitize_transition(transition: object) -> object:
     return result
 
 
+def _pcm_frame_repr_fields(frame: "RuntimePcmFrame") -> str:
+    return (
+        "seq=%d generation=%d token_generation=%r playback_id=%r "
+        "turn_id=%r frames=%d source_frames=%d silence_fill_frames=%d "
+        "sample_time=%d..%d device_clock_ms=%d render_clock_ms=%d "
+        "lip_value=%.6f tick_lip_value=%.6f terminal=%s discontinuity=%s "
+        "age_s=%.6f output_seq=%r terminal_output_seq=%r"
+        % (
+            frame.seq,
+            frame.generation,
+            frame.token_generation,
+            frame.playback_id,
+            frame.turn_id,
+            frame.frames,
+            frame.source_frames,
+            frame.silence_fill_frames,
+            frame.sample_time_before,
+            frame.sample_time_after,
+            frame.device_clock_ms,
+            frame.render_clock_ms,
+            frame.lip_value,
+            frame.tick_lip_value,
+            frame.terminal,
+            frame.discontinuity,
+            frame.age_s,
+            frame.output_seq,
+            frame.terminal_output_seq,
+        )
+    )
+
+
+@dataclass(frozen=True, repr=False)
+class RuntimePcmFrame:
+    """One actual offline-rendered 24 kHz mono PCM16LE 10 ms frame.
+
+    PCM bytes are only exposed through the explicit single-consumer handle;
+    repr/str/metadata() never include raw PCM. The frame is not hardware
+    playback and is produced directly from V10's validated actual rendered
+    reference block (including consumed source + synchronized silence fill).
+    """
+
+    schema: str
+    seq: int
+    generation: int
+    token_generation: Optional[int]
+    playback_id: Optional[int]
+    turn_id: Optional[str]
+    device_clock_ms: int
+    render_clock_ms: int
+    monotonic_time_s: float
+    scheduled_deadline_monotonic_s: Optional[float]
+    latency_s: float
+    delivery_monotonic_time_s: float
+    age_s: float
+    frames: int
+    sample_rate: int
+    channels: int
+    sample_width_bytes: int
+    encoding: str
+    pcm: bytes
+    source_frames: int
+    silence_fill_frames: int
+    sample_time_before: int
+    sample_time_after: int
+    paused: bool
+    lip_value: float
+    tick_lip_value: float
+    render_backend: str
+    offline_rendered: bool
+    hardware_playback: bool
+    simulated: bool
+    output_seq: Optional[int]
+    terminal_output_seq: Optional[int]
+    terminal: bool
+    discontinuity: bool
+    dropped_before_chunks: int
+    dropped_before_frames: int
+
+    def __repr__(self) -> str:
+        return "RuntimePcmFrame(%s)" % _pcm_frame_repr_fields(self)
+
+    def __str__(self) -> str:
+        return self.__repr__()
+
+    def metadata(self) -> Dict[str, object]:
+        """Return sanitized metadata only (never raw PCM bytes)."""
+
+        return {
+            "schema": self.schema,
+            "seq": self.seq,
+            "generation": self.generation,
+            "token_generation": self.token_generation,
+            "playback_id": self.playback_id,
+            "turn_id": self.turn_id,
+            "device_clock_ms": self.device_clock_ms,
+            "render_clock_ms": self.render_clock_ms,
+            "monotonic_time_s": self.monotonic_time_s,
+            "scheduled_deadline_monotonic_s": (
+                self.scheduled_deadline_monotonic_s
+            ),
+            "latency_s": self.latency_s,
+            "delivery_monotonic_time_s": self.delivery_monotonic_time_s,
+            "age_s": self.age_s,
+            "frames": self.frames,
+            "sample_rate": self.sample_rate,
+            "channels": self.channels,
+            "sample_width_bytes": self.sample_width_bytes,
+            "encoding": self.encoding,
+            "source_frames": self.source_frames,
+            "silence_fill_frames": self.silence_fill_frames,
+            "sample_time_before": self.sample_time_before,
+            "sample_time_after": self.sample_time_after,
+            "paused": self.paused,
+            "lip_value": self.lip_value,
+            "tick_lip_value": self.tick_lip_value,
+            "render_backend": self.render_backend,
+            "offline_rendered": self.offline_rendered,
+            "hardware_playback": self.hardware_playback,
+            "simulated": self.simulated,
+            "output_seq": self.output_seq,
+            "terminal_output_seq": self.terminal_output_seq,
+            "terminal": self.terminal,
+            "discontinuity": self.discontinuity,
+            "dropped_before_chunks": self.dropped_before_chunks,
+            "dropped_before_frames": self.dropped_before_frames,
+        }
+
+    def to_dict(self, *, include_pcm: bool = False) -> Dict[str, object]:
+        result = self.metadata()
+        if include_pcm:
+            result["pcm"] = self.pcm
+        return result
+
+
+class RuntimePcmConsumer:
+    """Single-owner consumer handle for the V17 bounded PCM stream.
+
+    Only the exact object returned by ``runtime.acquire_pcm_consumer()`` is
+    honored; runtime ownership is compared by original object identity
+    (never by a forgeable/copyable token). Constructed/copied/stale handles
+    are rejected for poll and cannot release the real owner.
+    """
+
+    def __init__(
+        self,
+        runtime: Optional["DeviceVoiceRuntime"],
+        token: Optional[object] = None,
+    ) -> None:
+        self._runtime = runtime
+        self._token = token
+        self._poll_lock = threading.Lock()
+
+    @property
+    def active(self) -> bool:
+        runtime = self._runtime
+        if runtime is None:
+            return False
+        with runtime._cond:
+            return runtime._pcm_consumer is self
+
+    def poll(
+        self,
+        *,
+        timeout_ms: Optional[int] = None,
+        max_items: int = 1,
+    ) -> List[RuntimePcmFrame]:
+        if not self._poll_lock.acquire(blocking=False):
+            raise VoiceRuntimeError(
+                "runtime_pcm_consumer_busy",
+                "concurrent_poll_not_allowed",
+                operation="poll_pcm",
+            )
+        try:
+            runtime = self._runtime
+            if runtime is None:
+                raise VoiceRuntimeError(
+                    "runtime_pcm_consumer_released",
+                    "pcm_consumer_not_active",
+                    operation="poll_pcm",
+                )
+            return runtime._v17_poll_pcm_consumer(
+                self,
+                timeout_ms=timeout_ms,
+                max_items=max_items,
+            )
+        finally:
+            self._poll_lock.release()
+
+    def release(self) -> None:
+        runtime = self._runtime
+        if runtime is not None:
+            runtime._v17_release_pcm_consumer(self)
+
+    def close(self) -> None:
+        self.release()
+
+    def __enter__(self) -> "RuntimePcmConsumer":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.release()
+
+    def __repr__(self) -> str:
+        return "RuntimePcmConsumer(active=%r)" % (self.active,)
+
+
 class RuntimeTask:
     """Bounded task handle returned by async runtime submissions."""
 
@@ -426,6 +668,7 @@ class RuntimeTask:
         self._error: Optional[BaseException] = None
         self._done_event = threading.Event()
         self._dispatched = False
+        self._had_active_handle_before = False
 
     @property
     def status(self) -> str:
@@ -498,6 +741,9 @@ class DeviceVoiceRuntime:
         auto_long_pause_ms: int = DEFAULT_AUTO_LONG_PAUSE_MS,
         max_output_pending: int = DEFAULT_MAX_OUTPUT_PENDING,
         monotonic_fn: Optional[Callable[[], float]] = None,
+        auto_pcm_output: bool = False,
+        max_pcm_pending: int = DEFAULT_MAX_PCM_PENDING,
+        max_pcm_latency_ms: Optional[int] = None,
     ) -> None:
         if not isinstance(device, DeviceVoiceSession):
             raise TypeError("device must be a DeviceVoiceSession")
@@ -565,6 +811,30 @@ class DeviceVoiceRuntime:
         ):
             raise ValueError(
                 "auto_max_catchup_ticks must be an integer in [0, 64]"
+            )
+        if not isinstance(auto_pcm_output, bool):
+            raise TypeError("auto_pcm_output must be a bool")
+        if auto_pcm_output and not auto_advance:
+            raise ValueError(
+                "auto_pcm_output requires auto_advance=True"
+            )
+        if (
+            not isinstance(max_pcm_pending, int)
+            or isinstance(max_pcm_pending, bool)
+            or max_pcm_pending <= 0
+            or max_pcm_pending > 1024
+        ):
+            raise ValueError(
+                "max_pcm_pending must be an integer in [1, 1024]"
+            )
+        if max_pcm_latency_ms is not None and (
+            not isinstance(max_pcm_latency_ms, int)
+            or isinstance(max_pcm_latency_ms, bool)
+            or max_pcm_latency_ms <= 0
+            or max_pcm_latency_ms > 600_000
+        ):
+            raise ValueError(
+                "max_pcm_latency_ms must be None or an integer in [1, 600000]"
             )
         if monotonic_fn is not None and not callable(monotonic_fn):
             raise TypeError("monotonic_fn must be callable or None")
@@ -672,6 +942,31 @@ class DeviceVoiceRuntime:
         self._auto_last_device_clock_ms = 0
         self._auto_safe_end_pending = False
         self._auto_safe_end_reason: Optional[str] = None
+        self._auto_pcm_enabled = auto_pcm_output
+        self._pcm_capacity = max_pcm_pending
+        if max_pcm_latency_ms is None:
+            self._pcm_latency_limit_ms = (
+                max_pcm_pending * PCM_FRAME_MS
+            )
+        else:
+            self._pcm_latency_limit_ms = max_pcm_latency_ms
+        self._pcm_latency_limit_s = (
+            self._pcm_latency_limit_ms / 1000.0
+        )
+        self._pcm_queue: Deque[RuntimePcmFrame] = deque()
+        self._pcm_peak_chunks = 0
+        self._pcm_seq = 0
+        self._pcm_consumer: Optional[RuntimePcmConsumer] = None
+        self._pcm_next_consumer_token = 1
+        self._pcm_last_delivered_seq: Optional[int] = None
+        self._pcm_unreported_dropped_chunks = 0
+        self._pcm_unreported_dropped_frames = 0
+        self._pcm_max_queue_age_s = 0.0
+        self._pcm_max_delivered_age_s = 0.0
+        self._pcm_max_dropped_age_s = 0.0
+        self._pcm_observer_installed = False
+        self._pcm_observer_claim: Optional[object] = None
+        self._pcm_tick_capture: Optional[List[Dict[str, object]]] = None
         self._terminal_pending_rejected = {
             "close": 0,
             "stop": 0,
@@ -1030,6 +1325,7 @@ class DeviceVoiceRuntime:
         self._v16_invalidate_output_locked(
             "auto_fault_" + code[:48], purge_critical=False
         )
+        self._v17_clear_pcm_locked("auto_fault_" + code[:48])
         self._v16_request_safe_end_locked("auto_fault_" + code)
         self._cond.notify_all()
 
@@ -1113,6 +1409,7 @@ class DeviceVoiceRuntime:
             self._v16_invalidate_output_locked(
                 reason, purge_critical=False
             )
+            self._v17_clear_pcm_locked(reason)
             self._v16_collect_receipts_from_diag_locked(
                 diag,
                 now=self._auto_last_clock_s or 0.0,
@@ -1137,6 +1434,652 @@ class DeviceVoiceRuntime:
                 with self._cond:
                     self._record_error_locked(_safe_error_code(exc))
                     self._cond.notify_all()
+
+    # ------------------------------------------------------------------ V17 PCM output
+    @staticmethod
+    def _v17_receipt_ends_old_playback(receipt: Mapping[str, object]) -> bool:
+        return str(receipt.get("state") or "") in (
+            "interrupted",
+            "cancelled",
+            "failed",
+        )
+
+    def _v17_clear_pcm_for_receipt_locked(
+        self, receipt: Mapping[str, object]
+    ) -> bool:
+        if not self._v17_receipt_ends_old_playback(receipt):
+            return False
+        state = str(receipt.get("state") or "interrupted")[:32]
+        self._v17_clear_pcm_locked("receipt_" + state)
+        return True
+
+    def _v17_account_queued_drop_locked(
+        self,
+        frame: RuntimePcmFrame,
+        reason: str,
+        now: Optional[float],
+    ) -> None:
+        if reason not in ("overflow", "expired", "stale"):
+            reason = "stale"
+        chunks = 1
+        frames = int(frame.frames)
+        source = int(frame.source_frames)
+        silence = int(frame.silence_fill_frames)
+        self._counters["pcm_chunks_dropped"] += chunks
+        self._counters["pcm_frames_dropped"] += frames
+        self._counters["pcm_source_frames_dropped"] += source
+        self._counters["pcm_silence_frames_dropped"] += silence
+        self._counters["pcm_chunks_dropped_" + reason] += chunks
+        self._pcm_unreported_dropped_chunks += chunks
+        self._pcm_unreported_dropped_frames += frames
+        if now is not None:
+            age = max(0.0, float(now) - frame.monotonic_time_s)
+            if age > self._pcm_max_dropped_age_s:
+                self._pcm_max_dropped_age_s = age
+            if age > self._pcm_max_queue_age_s:
+                self._pcm_max_queue_age_s = age
+
+    def _v17_account_captured_drop_locked(
+        self,
+        captured: Sequence[Mapping[str, object]],
+        reason: str,
+    ) -> None:
+        if reason not in ("overflow", "expired", "stale", "capture"):
+            reason = "capture"
+        chunks = len(captured)
+        if chunks == 0:
+            return
+        frames = sum(int(item.get("frames", 0) or 0) for item in captured)
+        source = sum(
+            int(item.get("source_frames", 0) or 0) for item in captured
+        )
+        silence = sum(
+            int(item.get("silence_fill_frames", 0) or 0)
+            for item in captured
+        )
+        self._counters["pcm_chunks_dropped"] += chunks
+        self._counters["pcm_frames_dropped"] += frames
+        self._counters["pcm_source_frames_dropped"] += source
+        self._counters["pcm_silence_frames_dropped"] += silence
+        self._counters["pcm_chunks_dropped_" + reason] += chunks
+        self._pcm_unreported_dropped_chunks += chunks
+        self._pcm_unreported_dropped_frames += frames
+
+    def _v17_clear_pcm_locked(self, reason: str) -> int:
+        if not self._auto_pcm_enabled:
+            return 0
+        self._counters["pcm_clear_events"] += 1
+        count = len(self._pcm_queue)
+        if count == 0:
+            return 0
+        now = self._auto_last_clock_s
+        removed_frames = 0
+        while self._pcm_queue:
+            frame = self._pcm_queue.popleft()
+            removed_frames += frame.frames
+            self._counters["pcm_cleared_chunks"] += 1
+            self._counters["pcm_cleared_frames"] += frame.frames
+            self._v17_account_queued_drop_locked(
+                frame, "stale", now
+            )
+        self._cond.notify_all()
+        return count
+
+    def _v17_release_pcm_consumer_locked(self, reason: str) -> bool:
+        if self._pcm_consumer is None:
+            return False
+        self._pcm_consumer = None
+        self._counters["pcm_consumer_releases"] += 1
+        self._cond.notify_all()
+        return True
+
+    def _v17_on_rendered_pcm(self, metadata: object) -> None:
+        if not self._auto_pcm_enabled:
+            return
+        worker = getattr(self, "_worker_thread", None)
+        if worker is not None and threading.current_thread() is not worker:
+            with self._cond:
+                self._counters["pcm_observer_errors"] += 1
+            return
+        try:
+            if not isinstance(metadata, Mapping):
+                raise TypeError("metadata_not_mapping")
+            pcm = metadata.get("pcm")
+            frames = metadata.get("frames")
+            sample_rate = metadata.get("sample_rate")
+            channels = metadata.get("channels")
+            width = metadata.get("sample_width_bytes")
+            encoding = metadata.get("encoding")
+            source = metadata.get("source_frames")
+            silence = metadata.get("silence_fill_frames")
+            before = metadata.get("sample_time_before")
+            after = metadata.get("sample_time_after")
+            paused = metadata.get("paused")
+            clock_ms = metadata.get("clock_ms")
+            lip_value = metadata.get("lip_value")
+            render_backend = metadata.get("render_backend")
+            playback_id = metadata.get("playback_id")
+            kind = metadata.get("kind")
+            if (
+                not isinstance(pcm, bytes)
+                or len(pcm) != PCM_FRAME_BYTES
+                or frames != PCM_FRAME_FRAMES
+                or sample_rate != PCM_SAMPLE_RATE
+                or channels != PCM_CHANNELS
+                or width != PCM_SAMPLE_WIDTH_BYTES
+                or encoding != "s16le"
+                or not isinstance(source, int)
+                or isinstance(source, bool)
+                or source < 0
+                or source > PCM_FRAME_FRAMES
+                or not isinstance(silence, int)
+                or isinstance(silence, bool)
+                or silence != PCM_FRAME_FRAMES - source
+                or not isinstance(before, int)
+                or isinstance(before, bool)
+                or before < 0
+                or not isinstance(after, int)
+                or isinstance(after, bool)
+                or after != before + PCM_FRAME_FRAMES
+                or not isinstance(paused, bool)
+                or not isinstance(clock_ms, int)
+                or isinstance(clock_ms, bool)
+                or clock_ms < 0
+                or not isinstance(lip_value, (int, float))
+                or isinstance(lip_value, bool)
+                or not math.isfinite(float(lip_value))
+                or float(lip_value) < 0.0
+                or float(lip_value) > 1.0
+                or not isinstance(render_backend, str)
+                or not render_backend
+                or not (
+                    playback_id is None
+                    or (
+                        isinstance(playback_id, int)
+                        and not isinstance(playback_id, bool)
+                        and playback_id > 0
+                    )
+                )
+                or kind not in ("step", "drain")
+            ):
+                raise ValueError("rendered_pcm_metadata_invalid")
+            record = {
+                "pcm": pcm,
+                "frames": frames,
+                "source_frames": source,
+                "silence_fill_frames": silence,
+                "sample_time_before": before,
+                "sample_time_after": after,
+                "paused": paused,
+                "clock_ms": clock_ms,
+                "lip_value": round(float(lip_value), 6),
+                "render_backend": render_backend[:64],
+                "playback_id": playback_id,
+                "kind": kind,
+            }
+        except Exception:
+            with self._cond:
+                self._counters["pcm_observer_errors"] += 1
+            return
+        with self._cond:
+            capture = self._pcm_tick_capture
+            if capture is None or not self._auto_pcm_enabled:
+                self._counters["pcm_observer_errors"] += 1
+                return
+            max_frames = max(
+                1, (self._auto_tick_ms + PCM_FRAME_MS - 1) // PCM_FRAME_MS + 2
+            )
+            if len(capture) >= max_frames:
+                self._counters["pcm_observer_errors"] += 1
+                return
+            capture.append(record)
+            self._counters["pcm_frames_rendered"] += frames
+            self._counters["pcm_source_frames_rendered"] += source
+            self._counters["pcm_silence_frames_rendered"] += silence
+
+    def _v17_enqueue_captured_pcm_locked(
+        self,
+        captured: Sequence[Mapping[str, object]],
+        *,
+        generation: int,
+        token_generation: int,
+        playback_id: Optional[int],
+        turn_id: Optional[str],
+        device_clock_ms: int,
+        monotonic_time_s: float,
+        scheduled_deadline_monotonic_s: Optional[float],
+        latency_s: float,
+        tick_lip_value: float,
+        output_seq: Optional[int],
+        terminal_output_seq: Optional[int],
+        terminal: bool,
+        expected_frames: int,
+    ) -> int:
+        if not captured:
+            return 0
+        total_frames = sum(
+            int(item.get("frames", 0) or 0) for item in captured
+        )
+        if expected_frames != total_frames:
+            self._counters["pcm_observer_errors"] += 1
+        enqueued = 0
+        for meta in captured:
+            self._pcm_seq += 1
+            frame_playback_id = (
+                playback_id
+                if playback_id is not None
+                else meta.get("playback_id")
+            )
+            frame = RuntimePcmFrame(
+                schema=PCM_FRAME_SCHEMA,
+                seq=self._pcm_seq,
+                generation=generation,
+                token_generation=token_generation,
+                playback_id=frame_playback_id,
+                turn_id=turn_id,
+                device_clock_ms=device_clock_ms,
+                render_clock_ms=int(meta.get("clock_ms", 0) or 0),
+                monotonic_time_s=round(float(monotonic_time_s), 6),
+                scheduled_deadline_monotonic_s=(
+                    round(float(scheduled_deadline_monotonic_s), 6)
+                    if scheduled_deadline_monotonic_s is not None
+                    else None
+                ),
+                latency_s=round(max(0.0, float(latency_s)), 6),
+                delivery_monotonic_time_s=0.0,
+                age_s=0.0,
+                frames=int(meta["frames"]),
+                sample_rate=PCM_SAMPLE_RATE,
+                channels=PCM_CHANNELS,
+                sample_width_bytes=PCM_SAMPLE_WIDTH_BYTES,
+                encoding=PCM_ENCODING,
+                pcm=meta["pcm"],  # type: ignore[arg-type]
+                source_frames=int(meta["source_frames"]),
+                silence_fill_frames=int(meta["silence_fill_frames"]),
+                sample_time_before=int(meta["sample_time_before"]),
+                sample_time_after=int(meta["sample_time_after"]),
+                paused=bool(meta["paused"]),
+                lip_value=float(meta["lip_value"]),
+                tick_lip_value=round(float(tick_lip_value), 6),
+                render_backend=str(meta["render_backend"]),
+                offline_rendered=True,
+                hardware_playback=False,
+                simulated=False,
+                output_seq=output_seq,
+                terminal_output_seq=terminal_output_seq,
+                terminal=bool(terminal),
+                discontinuity=False,
+                dropped_before_chunks=0,
+                dropped_before_frames=0,
+            )
+            while len(self._pcm_queue) >= self._pcm_capacity:
+                dropped = self._pcm_queue.popleft()
+                self._v17_account_queued_drop_locked(
+                    dropped, "overflow", monotonic_time_s
+                )
+            self._pcm_queue.append(frame)
+            self._counters["pcm_chunks_emitted"] += 1
+            self._counters["pcm_frames_emitted"] += frame.frames
+            if len(self._pcm_queue) > self._pcm_peak_chunks:
+                self._pcm_peak_chunks = len(self._pcm_queue)
+            enqueued += 1
+        self._cond.notify_all()
+        return enqueued
+
+    def _v17_pcm_consumer_active(self, consumer: Optional[object]) -> bool:
+        with self._cond:
+            return consumer is not None and self._pcm_consumer is consumer
+
+    def _v17_release_pcm_consumer(self, consumer: object) -> None:
+        with self._cond:
+            if self._pcm_consumer is consumer:
+                self._pcm_consumer = None
+                self._counters["pcm_consumer_releases"] += 1
+                self._cond.notify_all()
+
+    def _v17_poll_pcm_consumer(
+        self,
+        consumer: RuntimePcmConsumer,
+        *,
+        timeout_ms: Optional[int],
+        max_items: int,
+    ) -> List[RuntimePcmFrame]:
+        timeout_ms = self._validate_timeout(timeout_ms)
+        if (
+            not isinstance(max_items, int)
+            or isinstance(max_items, bool)
+            or max_items <= 0
+            or max_items > 256
+        ):
+            raise ValueError("max_items must be an integer in [1, 256]")
+        deadline = (
+            None
+            if timeout_ms is None
+            else time.monotonic() + timeout_ms / 1000.0
+        )
+        terminal_states = (
+            "closing", "closed", "stopping", "stopped",
+            "revoking", "revoked", "failed",
+        )
+        with self._cond:
+            self._check_reentrant_locked()
+            if not self._auto_pcm_enabled:
+                raise VoiceRuntimeError(
+                    "runtime_pcm_output_disabled",
+                    "auto_pcm_output_not_enabled",
+                    operation="poll_pcm",
+                )
+            while True:
+                if self._pcm_consumer is not consumer:
+                    raise VoiceRuntimeError(
+                        "runtime_pcm_consumer_released",
+                        "pcm_consumer_not_active",
+                        operation="poll_pcm",
+                    )
+                if self._state in terminal_states:
+                    self._v17_clear_pcm_locked("runtime_terminal")
+                    return []
+                now, clock_err = self._v16_clock_read()
+                if now is None or clock_err is not None:
+                    # Never use a stale cached timestamp to deliver PCM when
+                    # the monotonic clock read fails/is invalid. Fail closed:
+                    # drop all queued PCM as expired/unsafe and return [].
+                    self._counters["pcm_clock_read_errors"] += 1
+                    purged = 0
+                    while self._pcm_queue:
+                        unsafe = self._pcm_queue.popleft()
+                        purged += 1
+                        self._counters["pcm_cleared_chunks"] += 1
+                        self._counters["pcm_cleared_frames"] += (
+                            unsafe.frames
+                        )
+                        self._v17_account_queued_drop_locked(
+                            unsafe, "expired", None
+                        )
+                    if purged:
+                        self._counters["pcm_clear_events"] += 1
+                    self._cond.notify_all()
+                    return []
+                if self._pcm_queue:
+                    while self._pcm_queue:
+                        oldest = self._pcm_queue[0]
+                        age = max(
+                            0.0, now - oldest.monotonic_time_s
+                        )
+                        if age > self._pcm_latency_limit_s + 1e-9:
+                            expired = self._pcm_queue.popleft()
+                            self._v17_account_queued_drop_locked(
+                                expired, "expired", now
+                            )
+                        else:
+                            break
+                if self._pcm_queue:
+                    delivered: List[RuntimePcmFrame] = []
+                    pending_chunks = self._pcm_unreported_dropped_chunks
+                    pending_frames = self._pcm_unreported_dropped_frames
+                    self._pcm_unreported_dropped_chunks = 0
+                    self._pcm_unreported_dropped_frames = 0
+                    while self._pcm_queue and len(delivered) < max_items:
+                        frame = self._pcm_queue.popleft()
+                        delivery_time = now
+                        age = max(
+                            0.0, delivery_time - frame.monotonic_time_s
+                        )
+                        if age > self._pcm_max_delivered_age_s:
+                            self._pcm_max_delivered_age_s = age
+                        seq_gap = (
+                            self._pcm_last_delivered_seq is not None
+                            and frame.seq
+                            != self._pcm_last_delivered_seq + 1
+                        )
+                        is_first = len(delivered) == 0
+                        dropped_chunks_before = (
+                            pending_chunks if is_first else 0
+                        )
+                        dropped_frames_before = (
+                            pending_frames if is_first else 0
+                        )
+                        discontinuity = bool(
+                            (is_first and pending_chunks > 0) or seq_gap
+                        )
+                        if discontinuity:
+                            self._counters["pcm_discontinuities"] += 1
+                        delivered_frame = dataclass_replace(
+                            frame,
+                            delivery_monotonic_time_s=round(
+                                float(delivery_time), 6
+                            ),
+                            age_s=round(float(age), 6),
+                            discontinuity=discontinuity,
+                            dropped_before_chunks=dropped_chunks_before,
+                            dropped_before_frames=dropped_frames_before,
+                        )
+                        delivered.append(delivered_frame)
+                        self._pcm_last_delivered_seq = frame.seq
+                        self._counters["pcm_chunks_consumed"] += 1
+                        self._counters["pcm_frames_consumed"] += frame.frames
+                        self._counters["pcm_source_frames_consumed"] += (
+                            frame.source_frames
+                        )
+                        self._counters["pcm_silence_frames_consumed"] += (
+                            frame.silence_fill_frames
+                        )
+                    self._cond.notify_all()
+                    return delivered
+                if timeout_ms == 0:
+                    return []
+                auto_state = self._v16_auto_state_locked()
+                if auto_state in (
+                    "suspended",
+                    "closed",
+                    "stopped",
+                    "revoked",
+                    "failed",
+                    "inactive",
+                    "disabled",
+                ):
+                    return []
+                if deadline is None:
+                    self._cond.wait()
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    return []
+                self._cond.wait(min(remaining, 0.05))
+
+    def _v17_pcm_diagnostics_locked(self) -> Dict[str, object]:
+        now_counters = self._counters
+        queued_frames = sum(
+            int(frame.frames) for frame in self._pcm_queue
+        )
+        rendered_frames = now_counters["pcm_frames_rendered"]
+        rendered_source = now_counters["pcm_source_frames_rendered"]
+        rendered_silence = now_counters["pcm_silence_frames_rendered"]
+        consumed_frames = now_counters["pcm_frames_consumed"]
+        consumed_source = now_counters["pcm_source_frames_consumed"]
+        consumed_silence = now_counters["pcm_silence_frames_consumed"]
+        dropped_frames = now_counters["pcm_frames_dropped"]
+        dropped_source = now_counters["pcm_source_frames_dropped"]
+        dropped_silence = now_counters["pcm_silence_frames_dropped"]
+        return {
+            "schema": PCM_DIAGNOSTICS_SCHEMA,
+            "enabled": bool(self._auto_pcm_enabled),
+            "active": bool(
+                self._auto_pcm_enabled
+                and self._pcm_observer_installed
+                and self._state == "running"
+                and self._auto_fault_code is None
+            ),
+            "format": {
+                "sample_rate": PCM_SAMPLE_RATE,
+                "channels": PCM_CHANNELS,
+                "sample_width_bytes": PCM_SAMPLE_WIDTH_BYTES,
+                "encoding": PCM_ENCODING,
+                "frame_ms": PCM_FRAME_MS,
+                "frames_per_chunk": PCM_FRAME_FRAMES,
+                "bytes_per_chunk": PCM_FRAME_BYTES,
+            },
+            "policy": {
+                "offline_only": True,
+                "hardware_playback": False,
+                "simulated_pcm": False,
+                "source": "v10_actual_rendered_reference",
+                "overflow": "drop_oldest_bounded",
+                "single_consumer": True,
+                "raw_pcm_in_diagnostics": False,
+                "raw_pcm_in_repr": False,
+                "raw_pcm_in_output_items": False,
+                "raw_pcm_persisted": False,
+                "terminal_receipts_in_output_stream": True,
+                "clear_on": [
+                    "generation_changed",
+                    "token_changed",
+                    "device_not_running",
+                    "interrupt",
+                    "cancel",
+                    "voice_disabled",
+                    "revoke",
+                    "stop",
+                    "fault",
+                    "close",
+                ],
+            },
+            "consumer": {
+                "active": bool(self._pcm_consumer is not None),
+                "single_owner": True,
+                "identity_checked": True,
+                "acquires_total": now_counters["pcm_consumer_acquires"],
+                "releases_total": now_counters["pcm_consumer_releases"],
+            },
+            "queue": {
+                "capacity_chunks": self._pcm_capacity,
+                "capacity_frames": (
+                    self._pcm_capacity * PCM_FRAME_FRAMES
+                ),
+                "capacity_bytes": (
+                    self._pcm_capacity * PCM_FRAME_BYTES
+                ),
+                "current_chunks": len(self._pcm_queue),
+                "current_frames": queued_frames,
+                "current_bytes": len(self._pcm_queue) * PCM_FRAME_BYTES,
+                "peak_chunks": self._pcm_peak_chunks,
+                "peak_frames": self._pcm_peak_chunks * PCM_FRAME_FRAMES,
+                "peak_bytes": self._pcm_peak_chunks * PCM_FRAME_BYTES,
+            },
+            "latency": {
+                "limit_ms": self._pcm_latency_limit_ms,
+                "limit_s": self._pcm_latency_limit_s,
+                "max_queue_age_s": round(self._pcm_max_queue_age_s, 6),
+                "max_delivered_age_s": round(
+                    self._pcm_max_delivered_age_s, 6
+                ),
+                "max_dropped_age_s": round(self._pcm_max_dropped_age_s, 6),
+            },
+            "counters": {
+                "frames_rendered": rendered_frames,
+                "chunks_emitted": now_counters["pcm_chunks_emitted"],
+                "frames_emitted": now_counters["pcm_frames_emitted"],
+                "source_frames_rendered": rendered_source,
+                "silence_frames_rendered": rendered_silence,
+                "chunks_consumed": now_counters["pcm_chunks_consumed"],
+                "frames_consumed": consumed_frames,
+                "source_frames_consumed": consumed_source,
+                "silence_frames_consumed": consumed_silence,
+                "chunks_dropped": now_counters["pcm_chunks_dropped"],
+                "frames_dropped": dropped_frames,
+                "source_frames_dropped": dropped_source,
+                "silence_frames_dropped": dropped_silence,
+                "chunks_dropped_overflow": now_counters[
+                    "pcm_chunks_dropped_overflow"
+                ],
+                "chunks_dropped_expired": now_counters[
+                    "pcm_chunks_dropped_expired"
+                ],
+                "chunks_dropped_stale": now_counters[
+                    "pcm_chunks_dropped_stale"
+                ],
+                "chunks_dropped_capture": now_counters[
+                    "pcm_chunks_dropped_capture"
+                ],
+                "clear_events": now_counters["pcm_clear_events"],
+                "cleared_chunks": now_counters["pcm_cleared_chunks"],
+                "cleared_frames": now_counters["pcm_cleared_frames"],
+                "discontinuities": now_counters["pcm_discontinuities"],
+                "observer_errors": now_counters["pcm_observer_errors"],
+                "clock_read_errors": now_counters[
+                    "pcm_clock_read_errors"
+                ],
+                "consumer_acquires": now_counters[
+                    "pcm_consumer_acquires"
+                ],
+                "consumer_releases": now_counters[
+                    "pcm_consumer_releases"
+                ],
+            },
+            "conservation": {
+                "rendered_frames": rendered_frames,
+                "consumed_frames": consumed_frames,
+                "dropped_frames": dropped_frames,
+                "queued_frames": queued_frames,
+                "frames_balanced": (
+                    rendered_frames
+                    == consumed_frames + dropped_frames + queued_frames
+                ),
+                "rendered_source_frames": rendered_source,
+                "consumed_source_frames": consumed_source,
+                "dropped_source_frames": dropped_source,
+                "source_frames_balanced": (
+                    rendered_source
+                    == consumed_source + dropped_source
+                ),
+                "rendered_silence_frames": rendered_silence,
+                "consumed_silence_frames": consumed_silence,
+                "dropped_silence_frames": dropped_silence,
+                "silence_frames_balanced": (
+                    rendered_silence
+                    == consumed_silence + dropped_silence
+                ),
+                "chunks_emitted": now_counters["pcm_chunks_emitted"],
+                "chunks_consumed": now_counters["pcm_chunks_consumed"],
+                "chunks_dropped": now_counters["pcm_chunks_dropped"],
+                "chunks_queued": len(self._pcm_queue),
+                "chunks_balanced": (
+                    now_counters["pcm_chunks_emitted"]
+                    == now_counters["pcm_chunks_consumed"]
+                    + sum(
+                        1 for _ in self._pcm_queue
+                    )
+                    + (
+                        now_counters["pcm_chunks_dropped"]
+                        - now_counters["pcm_chunks_dropped_capture"]
+                    )
+                ),
+            },
+            "last_seq": self._pcm_seq,
+            "last_delivered_seq": self._pcm_last_delivered_seq,
+            "unreported_dropped_chunks": (
+                self._pcm_unreported_dropped_chunks
+            ),
+            "unreported_dropped_frames": self._pcm_unreported_dropped_frames,
+        }
+
+    def _v17_detach_pcm_observer(self) -> None:
+        if not self._auto_pcm_enabled:
+            return
+        claim = self._pcm_observer_claim
+        self._pcm_observer_claim = None
+        self._pcm_observer_installed = False
+        if claim is None:
+            # Never installed successfully (or already released): never
+            # touch/detach an observer owned by someone else.
+            return
+        device = self._device
+        release = getattr(device, "release_rendered_pcm_observer", None)
+        if callable(release):
+            try:
+                release(claim)
+            except Exception:
+                pass
 
     def _v16_baseline_reset_locked(
         self, now: float, reason: str
@@ -1459,6 +2402,8 @@ class DeviceVoiceRuntime:
             reason, purge_critical=False
         )
         self._auto_output_backpressure = False
+        self._v17_clear_pcm_locked(reason)
+        self._v17_release_pcm_consumer_locked(reason)
 
     def _v16_sync_state_locked(
         self, now: Optional[float] = None
@@ -1502,6 +2447,10 @@ class DeviceVoiceRuntime:
                     "runtime_" + runtime_state,
                     purge_critical=False,
                 )
+                self._v17_clear_pcm_locked("runtime_" + runtime_state)
+                self._v17_release_pcm_consumer_locked(
+                    "runtime_" + runtime_state
+                )
                 self._auto_output_backpressure = False
                 self._auto_safe_end_pending = False
                 self._auto_safe_end_reason = None
@@ -1528,6 +2477,7 @@ class DeviceVoiceRuntime:
                 new_generation=gen,
                 purge_critical=True,
             )
+            self._v17_clear_pcm_locked(reason)
             if gen_changed:
                 self._counters["auto_generation_resets"] += 1
             self._auto_last_generation = gen
@@ -1548,6 +2498,7 @@ class DeviceVoiceRuntime:
                     "device_" + str(dev_state),
                     purge_critical=False,
                 )
+                self._v17_clear_pcm_locked("device_" + str(dev_state))
                 self._auto_output_backpressure = False
             elif (
                 runtime_state == "running"
@@ -1566,6 +2517,13 @@ class DeviceVoiceRuntime:
                 and dev_state == "running"
             ):
                 self._counters["auto_playback_resets"] += 1
+                if old_handle_key is not None:
+                    # A new handle replaced/was opened while an older handle
+                    # was still tracked (including direct start_text_turn
+                    # replacement with reused turn_id). Drop old queued PCM;
+                    # natural completion changes handle -> None and preserves
+                    # trailing PCM frames instead.
+                    self._v17_clear_pcm_locked("new_playback_replaced")
                 if not did_reset:
                     self._v16_baseline_reset_locked(now, "new_playback")
 
@@ -1703,6 +2661,7 @@ class DeviceVoiceRuntime:
                 seen_in_batch.add(key)
             new_receipts.append(receipt)
             self._auto_last_device_clock_ms = clock_ms
+            self._v17_clear_pcm_for_receipt_locked(receipt)
             self._v16_enqueue_output_item_locked(
                 {
                     "kind": "terminal",
@@ -1932,6 +2891,7 @@ class DeviceVoiceRuntime:
         collect_ops = frozenset(
             {
                 "set_voice_enabled",
+                "finish_input",
                 "interrupt_playback",
                 "cancel_playback",
                 "stop",
@@ -1942,7 +2902,18 @@ class DeviceVoiceRuntime:
                 "native_event",
             }
         )
-        if transitions or task.operation in collect_ops:
+        op = task.operation
+        need_playback_receipt_check = (
+            (op == "start_text_turn" and (
+                error is not None
+                or bool(getattr(task, "_had_active_handle_before", False))
+            ))
+            or (
+                op in ("append_text_segment", "end_text_input")
+                and error is not None
+            )
+        )
+        if transitions or op in collect_ops or need_playback_receipt_check:
             diag = self._v16_device_diag_safe_locked()
         clock_ms = self._auto_last_device_clock_ms
         if isinstance(diag, Mapping):
@@ -1984,6 +2955,7 @@ class DeviceVoiceRuntime:
             self._v16_invalidate_output_locked(
                 reason, purge_critical=False
             )
+            self._v17_clear_pcm_locked(reason)
         if diag is not None:
             self._v16_collect_receipts_from_diag_locked(
                 diag,
@@ -1991,6 +2963,10 @@ class DeviceVoiceRuntime:
                 reason=task.operation,
                 device_clock_ms=clock_ms,
             )
+        if error is None and task.operation == "set_voice_enabled":
+            requested = task._args[0] if task._args else None
+            if requested is False:
+                self._v17_clear_pcm_locked("voice_disabled")
         if error is None and task.operation == "resubscribe_native":
             if self._state == "running" and self._device_state == "running":
                 self._v16_baseline_reset_locked(now, "resubscribe_native")
@@ -2151,15 +3127,54 @@ class DeviceVoiceRuntime:
                 prev_mapped = self._auto_prev_mapped_samples
                 prev_source = self._auto_prev_source_frames
                 prev_consumed = self._auto_prev_consumed_frames
+        with self._cond:
+            tick_handle = self._current_handle
+            tick_playback_id = (
+                int(tick_handle.playback_id)
+                if tick_handle is not None
+                else None
+            )
+            tick_turn_id = (
+                str(tick_handle.turn_id)
+                if tick_handle is not None
+                else None
+            )
+            capture_active = bool(
+                self._auto_pcm_enabled
+                and self._pcm_observer_installed
+                and self._state == "running"
+                and self._device_state == "running"
+                and self._auto_fault_code is None
+            )
+            if capture_active:
+                self._pcm_tick_capture = []
         try:
             events = self._device.advance_output(
                 self._auto_tick_ms, token=token
             )
         except Exception as exc:
+            with self._cond:
+                discarded_capture = (
+                    list(self._pcm_tick_capture)
+                    if self._pcm_tick_capture is not None
+                    else []
+                )
+                self._pcm_tick_capture = None
+                if discarded_capture:
+                    self._v17_account_captured_drop_locked(
+                        discarded_capture, "capture"
+                    )
             self._v16_handle_auto_tick_exception(
                 exc, generation=generation, deadline=deadline
             )
             return
+        with self._cond:
+            captured_pcm = (
+                list(self._pcm_tick_capture)
+                if self._pcm_tick_capture is not None
+                else []
+            )
+            self._pcm_tick_capture = None
         after_diag = self._v16_device_diag_safe_locked()
         clock_ms = 0
         rendered_24k = 0
@@ -2275,6 +3290,10 @@ class DeviceVoiceRuntime:
             self._update_shared_locked()
             if self._generation != generation:
                 self._counters["output_stale_dropped"] += 1
+                if captured_pcm:
+                    self._v17_account_captured_drop_locked(
+                        captured_pcm, "capture"
+                    )
                 self._cond.notify_all()
                 return
             new_terminal_receipts: List[Dict[str, object]] = []
@@ -2312,7 +3331,14 @@ class DeviceVoiceRuntime:
                     "critical": False,
                 }
             )
-            self._v16_enqueue_output_item_locked(advance_item)
+            advance_enqueued = self._v16_enqueue_output_item_locked(
+                advance_item
+            )
+            advance_seq = (
+                advance_item.get("seq") if advance_enqueued else None
+            )
+            terminal_seq: Optional[int] = None
+            terminal_has_receipts = bool(terminal_receipts)
             if terminal_receipts or error_codes:
                 terminal_item = {
                     "kind": "terminal",
@@ -2325,10 +3351,65 @@ class DeviceVoiceRuntime:
                     "error_codes": sorted(set(error_codes)),
                     "lip_value": lip_value,
                 }
-                self._v16_enqueue_output_item_locked(terminal_item)
+                terminal_enqueued = self._v16_enqueue_output_item_locked(
+                    terminal_item
+                )
+                if terminal_enqueued:
+                    terminal_seq = terminal_item.get("seq")
+            interrupt_receipts = [
+                receipt
+                for receipt in terminal_receipts
+                if self._v17_receipt_ends_old_playback(receipt)
+            ]
+            discard_captured = False
+            if interrupt_receipts:
+                # In-tick VAD barge-in/failed/cancelled ends the old playback:
+                # clear queued old PCM AND discard this tick's captured batch
+                # (including every frame of a long tick). They are counted as
+                # dropped/conservation/discontinuity and never delivered;
+                # natural completion (state=completed) keeps tail frames.
+                self._v17_clear_pcm_locked(
+                    "auto_tick_"
+                    + str(interrupt_receipts[0].get("state") or "interrupt")
+                )
+                discard_captured = True
             if clock_error is not None:
                 self._v16_set_auto_fault_locked(
                     clock_error, "clock_read_failed_after_tick"
+                )
+                discard_captured = True
+            if captured_pcm and discard_captured:
+                self._v17_account_captured_drop_locked(
+                    captured_pcm, "capture"
+                )
+            elif captured_pcm and (
+                self._auto_pcm_enabled
+                and self._pcm_observer_installed
+                and self._state == "running"
+                and self._device_state == "running"
+                and self._auto_fault_code is None
+            ):
+                self._v17_enqueue_captured_pcm_locked(
+                    captured_pcm,
+                    generation=generation,
+                    token_generation=token.generation,
+                    playback_id=tick_playback_id,
+                    turn_id=tick_turn_id,
+                    device_clock_ms=clock_ms,
+                    monotonic_time_s=now_after,
+                    scheduled_deadline_monotonic_s=deadline,
+                    latency_s=max(0.0, scheduled_latency),
+                    tick_lip_value=lip_value,
+                    output_seq=advance_seq,
+                    terminal_output_seq=(
+                        terminal_seq if terminal_has_receipts else None
+                    ),
+                    terminal=terminal_has_receipts,
+                    expected_frames=rendered_24k_delta,
+                )
+            elif captured_pcm:
+                self._v17_account_captured_drop_locked(
+                    captured_pcm, "capture"
                 )
             self._cond.notify_all()
 
@@ -3761,6 +4842,57 @@ class DeviceVoiceRuntime:
         with self._cond:
             return self._v16_auto_state_locked()
 
+    @property
+    def auto_pcm_output(self) -> bool:
+        return bool(self._auto_pcm_enabled)
+
+    @property
+    def pcm_pending_chunks(self) -> int:
+        with self._cond:
+            return len(self._pcm_queue)
+
+    @property
+    def pcm_consumer_active(self) -> bool:
+        with self._cond:
+            return self._pcm_consumer is not None
+
+    def acquire_pcm_consumer(self) -> RuntimePcmConsumer:
+        """Acquire the single-owner V17 bounded PCM output consumer."""
+
+        with self._cond:
+            self._check_reentrant_locked()
+            if not self._auto_pcm_enabled:
+                raise VoiceRuntimeError(
+                    "runtime_pcm_output_disabled",
+                    "auto_pcm_output_not_enabled",
+                    operation="acquire_pcm_consumer",
+                )
+            if self._state in ("closed", "closing"):
+                raise VoiceRuntimeError(
+                    "runtime_closed",
+                    "pcm_consumer_after_close",
+                    operation="acquire_pcm_consumer",
+                )
+            if self._state in ("stopped", "revoked", "failed"):
+                raise VoiceRuntimeError(
+                    "runtime_stopped",
+                    "pcm_consumer_after_terminal_" + self._state,
+                    operation="acquire_pcm_consumer",
+                )
+            if self._pcm_consumer is not None:
+                raise VoiceRuntimeError(
+                    "runtime_pcm_consumer_owned",
+                    "single_pcm_consumer_already_active",
+                    operation="acquire_pcm_consumer",
+                )
+            token = self._pcm_next_consumer_token
+            self._pcm_next_consumer_token += 1
+            consumer = RuntimePcmConsumer(self, token)
+            self._pcm_consumer = consumer
+            self._counters["pcm_consumer_acquires"] += 1
+            self._cond.notify_all()
+            return consumer
+
     def poll_output(
         self,
         *,
@@ -4337,6 +5469,7 @@ class DeviceVoiceRuntime:
         task._status = "running"
         task._dispatched = True
         task._started_at = now
+        task._had_active_handle_before = self._current_handle is not None
         self._in_flight_task = task
         self._counters["dispatched"] += 1
         return True
@@ -4387,6 +5520,7 @@ class DeviceVoiceRuntime:
             self._record_error_locked(code)
             self._update_shared_locked()
             if self._auto_enabled:
+                self._v17_clear_pcm_locked("bridge_failure")
                 self._v16_collect_receipts_from_diag_locked(
                     self._v16_device_diag_safe_locked(),
                     now=self._auto_last_clock_s or 0.0,
@@ -4642,6 +5776,53 @@ class DeviceVoiceRuntime:
             with self._cond:
                 self._worker_started_wall = time.time()
             check_cancel()
+            if self._auto_pcm_enabled:
+                claim_fn = getattr(
+                    device, "claim_rendered_pcm_observer", None
+                )
+                release_fn = getattr(
+                    device, "release_rendered_pcm_observer", None
+                )
+                if not callable(claim_fn) or not callable(release_fn):
+                    raise VoiceRuntimeError(
+                        "runtime_pcm_observer_unsupported",
+                        "device_missing_pcm_observer_claim_api",
+                        operation="start",
+                        dispatched=True,
+                    )
+                try:
+                    claim = claim_fn(self._v17_on_rendered_pcm)
+                except DeviceVoiceError as exc:
+                    if exc.code == "pcm_observer_owned":
+                        raise VoiceRuntimeError(
+                            "runtime_pcm_observer_owned",
+                            "rendered_pcm_observer_already_installed",
+                            operation="start",
+                            dispatched=True,
+                        ) from exc
+                    raise VoiceRuntimeError(
+                        "runtime_pcm_observer_install_failed",
+                        _safe_error_code(exc),
+                        operation="start",
+                        dispatched=True,
+                    ) from exc
+                except Exception as exc:
+                    raise VoiceRuntimeError(
+                        "runtime_pcm_observer_install_failed",
+                        _safe_error_code(exc),
+                        operation="start",
+                        dispatched=True,
+                    ) from exc
+                if claim is None:
+                    raise VoiceRuntimeError(
+                        "runtime_pcm_observer_install_failed",
+                        "observer_claim_missing",
+                        operation="start",
+                        dispatched=True,
+                    )
+                with self._cond:
+                    self._pcm_observer_claim = claim
+                    self._pcm_observer_installed = True
             if device.state in ("initialized", "stopped"):
                 transition = device.start()
                 self._device_adopted = False
@@ -4730,8 +5911,11 @@ class DeviceVoiceRuntime:
                             else "worker_executes_host_advance_commands"
                         ),
                         "auto_advance": bool(self._auto_enabled),
+                        "auto_pcm_output": bool(self._auto_pcm_enabled),
                         "auto_tick_ms": self._auto_tick_ms,
                         "output_capacity": self._output_capacity,
+                        "pcm_capacity_chunks": self._pcm_capacity,
+                        "pcm_latency_limit_ms": self._pcm_latency_limit_ms,
                     },
                 }
                 self._start_result = copy.deepcopy(result)
@@ -5443,7 +6627,11 @@ class DeviceVoiceRuntime:
                 exclude_task=None,
             )
             self._update_shared_locked()
+            self._pcm_tick_capture = None
+            self._v17_clear_pcm_locked("worker_crash")
+            self._v17_release_pcm_consumer_locked("worker_crash")
             self._cond.notify_all()
+        self._v17_detach_pcm_observer()
         try:
             if self._bridge is not None and not self._bridge.closed:
                 self._bridge.close()
@@ -5457,8 +6645,12 @@ class DeviceVoiceRuntime:
 
     def _worker_finalize(self, *, initialized: bool) -> None:
         try:
+            self._v17_detach_pcm_observer()
             # Reject anything still queued (including if init failed before loop).
             with self._cond:
+                self._pcm_tick_capture = None
+                self._v17_clear_pcm_locked("worker_finalize")
+                self._v17_release_pcm_consumer_locked("worker_finalize")
                 if self._init_error is not None:
                     self._init_done.set()
                 if not self._worker_exited:
@@ -5731,6 +6923,9 @@ class DeviceVoiceRuntime:
                 "max_recent_errors": self._max_recent_errors,
                 "max_output_pending": self._output_capacity,
                 "auto_advance": bool(self._auto_enabled),
+                "auto_pcm_output": bool(self._auto_pcm_enabled),
+                "max_pcm_pending": self._pcm_capacity,
+                "max_pcm_latency_ms": self._pcm_latency_limit_ms,
                 "auto_tick_ms": self._auto_tick_ms,
                 "auto_max_catchup_ticks": self._auto_max_catchup_ticks,
                 "auto_long_pause_ms": int(
@@ -5783,6 +6978,11 @@ class DeviceVoiceRuntime:
                     "pause auto when all-critical full"
                 ),
                 "auto_no_burst_catchup": True,
+                "pcm_output_offline_only": True,
+                "pcm_output_hardware_playback": False,
+                "pcm_output_single_consumer": True,
+                "pcm_output_overflow": "drop_oldest_bounded",
+                "pcm_output_raw_content_stored": False,
             },
             "queue": {
                 "capacity": self._max_pending_commands,
@@ -5827,6 +7027,7 @@ class DeviceVoiceRuntime:
             "recent_errors": list(self._recent_errors),
             "auto": self._v16_auto_diagnostics_locked(),
             "output": self._v16_output_diagnostics_locked(),
+            "pcm": self._v17_pcm_diagnostics_locked(),
             "pending_rejected": dict(self._terminal_pending_rejected),
             "device": (
                 copy.deepcopy(dict(device_diag))

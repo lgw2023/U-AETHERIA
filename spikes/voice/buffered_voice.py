@@ -177,6 +177,9 @@ class BufferedVoiceSession:
         startup_fill_samples: Optional[int] = None,
         max_queue_samples: int = 3200,
         frame_observer: Optional[Callable[[bytes, Dict[str, object]], None]] = None,
+        rendered_pcm_observer: Optional[
+            Callable[[Dict[str, object]], None]
+        ] = None,
         adaptive_clock: bool = False,
         adaptive_window_ticks: int = V12_ADAPTIVE_DEFAULT_WINDOW_TICKS,
         adaptive_estimate_interval_ticks: int = (
@@ -281,6 +284,12 @@ class BufferedVoiceSession:
             )
         if frame_observer is not None and not callable(frame_observer):
             raise TypeError("frame_observer must be callable or None")
+        if rendered_pcm_observer is not None and not callable(
+            rendered_pcm_observer
+        ):
+            raise TypeError(
+                "rendered_pcm_observer must be callable or None"
+            )
 
         adaptive_controller: Optional[AdaptiveClockController] = None
         if adaptive_clock:
@@ -319,6 +328,7 @@ class BufferedVoiceSession:
             render_backend=render_backend,
             helper_path=helper_path,
             echo_enabled=echo_enabled,
+            rendered_pcm_observer=rendered_pcm_observer,
             **kwargs,
         )
         self._adaptive = adaptive_controller
@@ -1125,6 +1135,12 @@ class BufferedVoiceSession:
 
     def duplex_diagnostics(self) -> Dict[str, object]:
         return self._session.duplex_diagnostics()
+
+    def set_rendered_pcm_observer(
+        self,
+        observer: Optional[Callable[[Dict[str, object]], None]],
+    ) -> None:
+        self._session.set_rendered_pcm_observer(observer)
 
     def applied_clock_snapshot(self) -> Dict[str, int]:
         """Cumulative actually applied source advancement (successful frames).
