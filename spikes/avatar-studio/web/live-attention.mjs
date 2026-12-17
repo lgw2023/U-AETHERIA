@@ -44,7 +44,7 @@ export class LiveAttention {
 
   sample(time,event){
     if(!Number.isFinite(time)||time<this.time)throw RangeError('Invalid live clock');
-    const dt=time-this.time,base=idle(time);
+    const dt=time-this.time,base=idle(time),lastHead=this.pose.head;
     let interrupt=false,restore=false;
     const {type,x}=event??{};
     if(event){
@@ -56,6 +56,7 @@ export class LiveAttention {
     if(['press','touch','redirect'].includes(type)){
       this.response.point(x,type!=='redirect',{...this.pose,blink:0});
       this.phase=type;
+      this.pointerPress=type==='press';
       interrupt=true;
     }else if(type==='move'){
       if(!['follow','drag'].includes(this.phase)){
@@ -88,10 +89,13 @@ export class LiveAttention {
         if(t>=1-1e-10)restore=true;
         else this.pose=Object.fromEntries(channels.map(k=>[k,mix(this.from[k],base[k],ease(t))]));
       }else if(this.phase==='follow'||this.phase==='drag'){
-        const aim={head:.86*this.target,gaze:this.target,breath:this.phase==='drag'?.82:.28};
+        // An unavailable side attracts the head to neutral, avoiding a
+        // sudden velocity change when the pointer comes back across zero.
+        const head=this.oneSided*this.target<0?0:.86*this.target;
+        const aim={head,gaze:this.target,breath:this.phase==='drag'?.82:.28};
         // Exact solution of two cascaded first-order filters, even on a slow frame.
         for(const k of channels){
-          const t=dt/({head:.125,gaze:.045,breath:.1})[k],decay=Math.exp(-t);
+          const t=dt/({head:.18,gaze:.06,breath:.1})[k],decay=Math.exp(-t);
           const offset=this.filter[k]-aim[k];
           this.pose[k]=aim[k]+(this.pose[k]-aim[k]+t*offset)*decay;
           this.filter[k]=aim[k]+offset*decay;
@@ -103,6 +107,15 @@ export class LiveAttention {
         this.pose.head=turn(a,this.oneSided)??this.pose.head;
         restore=a.age>=1.8-1e-10;
       }
+    }
+    // Any pointer frame may be the last before a zero-motion takeover.
+    // Bound the speed into that stop, including the tail of a short tap.
+    if(!interrupt&&!restore&&(['follow','drag'].includes(this.phase)||
+        (this.pointerPress&&['press','touch'].includes(this.phase)))){
+      // Let the timed return converge to its moving reference before expiry.
+      const tail=this.phase==='touch'?ease((this.response.age-1.08)/.5):0;
+      const step=(1.6+3*tail)*dt;
+      this.pose.head=Math.max(lastHead-step,Math.min(lastHead+step,this.pose.head));
     }
     if(restore){this.phase='idle';this.pose=base}
     this.time=time;

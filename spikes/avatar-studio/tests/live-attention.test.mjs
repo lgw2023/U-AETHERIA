@@ -80,3 +80,21 @@ test('one-sided turn eases out of neutral, preserving the scheduled moving resto
       assert(Math.abs(values[i]-2*values[i-1]+values[i-2])<.055*(30/hz)**2);
   }
 });
+
+test('rapid pointer reversals and short taps limit the speed into a latched edge',()=>{
+  for(const hz of [30,60]){
+    const live=make();
+    let last=0;
+    for(let i=0;i<hz*2;i++){
+      const frame=i*30/hz;
+      const event=frame===18?{type:'press',x:.4}:frame===20?{type:'release'}:
+        frame<18||frame>=32?{type:'move',x:Math.floor(frame/6)%2?-.98:.98}:null;
+      const row=live.sample(i/hz,event);
+      const value=row.values.tilt??0;
+      assert(Math.abs(value-last)<=1.6/hz+1e-10);
+      if(row.interrupt)assert.equal(value,last);
+      last=value;
+    }
+    assert.deepEqual(live.sample(4).expected,live.map(idle(4)));
+  }
+});
