@@ -1,0 +1,502 @@
+"""Ephemeral V3 retrieval. SQL and final admission stay on the Core loop."""
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+import json
+import sqlite3
+import time
+from threading import Event
+
+from . import typed_memory
+from .identity import Rejected, valid_id
+from .live import route_memory_enabled
+from .local_intent import Candidate, rank_admitted
+from .memory import VISIBILITY, digest
+from .memory_embedding import DIM, MODEL, VOCAB_SHA256, Encoder
+from .memory_relevance import current_only, MAX_ELIGIBLE, VM_BUDGET
+from .turn_privacy import private
+
+DEADLINE = 0.135  # Leave scheduling headroom below the 150ms foreground ceiling.
+PAGE = min(32, MAX_ELIGIBLE)
+END = 2**63
+
+
+@contextmanager
+def bounded(db, until=None):
+    steps = 0
+
+    def interrupt():
+        nonlocal steps
+        steps += 1000
+        return steps >= VM_BUDGET or (until is not None and time.monotonic() >= until)
+
+    db.set_progress_handler(interrupt, 1000)
+    try:
+        yield
+    finally:
+        db.set_progress_handler(None, 0)
+
+
+def authority(store, request):
+    scope = request.scope
+    if (
+        not store.memory.typed
+        or not route_memory_enabled(request.route)
+        or request.route.get("reply_schema") != "grounded_reply_v3"
+        or request.route.get("role_schema") != "semantic_roles_v1"
+        or current_only(request.user_input)
+        or private(request.user_input)
+    ):
+        raise Rejected("not_applicable")
+    _, policy = store.cognitive.live_permission(scope, request.recipient, request.route)
+    binding = store.cognitive.recall_binding(scope)
+    if not binding:
+        raise Rejected("no_binding")
+    chat = store.conversations.get(scope)
+    return Access(
+        scope,
+        policy["permission_version"],
+        policy["subject_actor_id"],
+        (digest(asdict(request.recipient)), binding),
+        chat["version"],
+        chat["context_generation"],
+        store.db.execute("PRAGMA data_version").fetchone()[0],
+        store.db.total_changes,
+        id(store),
+        digest(request.route),
+    )
+
+
+@dataclass(frozen=True)
+class Access:
+    scope: tuple
+    permission: int
+    actor: str
+    receipt: tuple
+    version: int
+    generation: int
+    external: int
+    changes: int
+    ledger: int
+    route: str
+
+
+# Keyed equivalents of the assisted grant and all-source checks for background
+# pages. The exact version on the wire must ALSO pass the canonical closure.
+GATE = """
+SELECT v.valid_from,v.valid_until,a.receipt,i.topic
+FROM memory_items i JOIN memory_versions v ON (v.owner_id,v.character_id,v.memory_id)=(i.owner_id,i.character_id,i.id)
+JOIN assisted_versions av USING(owner_id,character_id,memory_id,version)
+JOIN assisted_recall a USING(memory_id,version)
+WHERE (i.owner_id,i.character_id,i.id,v.version)=(?,?,?,?)
+ AND i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='summary' AND i.topic GLOB 'm2.*'
+ AND v.status='active' AND v.sensitivity='ordinary' AND v.permission_version=?
+ AND (a.recipient,a.binding_hash,a.permission_version,a.enabled)=(?,?,?,1)
+ AND NOT EXISTS (SELECT 1 FROM memory_tombstones t WHERE (t.owner_id,t.character_id,t.memory_id)=
+                (v.owner_id,v.character_id,v.memory_id))
+ AND NOT EXISTS (SELECT 1 FROM memory_invalidations z WHERE (z.owner_id,z.character_id,z.memory_id,z.version)=
+                (v.owner_id,v.character_id,v.memory_id,v.version))
+"""
+
+SOURCE = """
+SELECT x.operation,a.source_hash,x.source_event_id,e.id
+FROM memory_source_links l JOIN memory_evidence e ON (e.owner_id,e.character_id,e.id)=(l.owner_id,l.character_id,l.evidence_id)
+JOIN experience_sources x USING(owner_id,character_id,source_event_id)
+JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q USING(operation)
+JOIN turns t USING(operation) JOIN assisted_results r ON r.evidence_id=e.id
+JOIN extraction_attempts a ON (a.attempt_id,a.source_event_id)=(r.attempt_id,e.source_event_id)
+WHERE (l.owner_id,l.character_id,l.memory_id,l.version)=(?,?,?,?)
+ AND (e.permission_version,x.actor_id,a.permission_version)=(?,?,?)
+ AND (a.owner_id,a.character_id,a.conversation_id)=(x.owner_id,x.character_id,c.id)
+ AND c.state='active' AND q.withdrawn_at IS NULL AND t.state='completed'
+ AND a.conversation_version=c.version AND a.context_generation=c.context_generation
+ AND q.context_generation=c.context_generation
+ AND r.rules_version='memory_extraction_v3' AND a.status='candidate' AND a.sent_at IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM experience_sources y INDEXED BY experience_sources_operation CROSS JOIN memory_evidence m USING(owner_id,character_id,source_event_id)
+   JOIN memory_suppressed_sources s ON (s.owner_id,s.character_id,s.evidence_id)=(m.owner_id,m.character_id,m.id)
+   WHERE y.operation=x.operation AND (y.owner_id,y.character_id)=(x.owner_id,x.character_id))
+"""
+
+
+def admit(db, access, key, now, boundaries):
+    """Pass structural gates for the entire graph before fetching source or summary text."""
+    pair, p = access.scope[:2], access.permission
+    nodes, heights = {}, {}
+
+    def walk(k, depth, path):
+        if depth > 8 or k in path or (k not in nodes and len(nodes) >= 32):
+            raise Rejected("invalid_graph")
+        if k in heights:
+            if depth + heights[k] - 1 > 8:
+                raise Rejected("invalid_graph")
+            return heights[k]
+        if k not in nodes:
+            if not valid_id(k[0]) or type(k[1]) is not int:
+                raise Rejected("invalid_version")
+            args = (*pair, *k)
+            row = db.execute(GATE, (*args, VISIBILITY, access.actor, p, *access.receipt, p)).fetchone()
+            if not row:
+                raise Rejected("unavailable")
+            table = typed_memory.TABLE[row["topic"].split(".")[1]]
+            bounds = "due_until,state" if table == "memory_open_loops" else "NULL,NULL"
+            detail = db.execute(
+                f"""SELECT valid_at,invalid_at,modality,source_evidence_id,{bounds}
+                FROM {table} WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)""",
+                args,
+            ).fetchone()
+            if (
+                not detail
+                or detail[2] not in ("asserted", "planned", "corrected")
+                or detail[5] not in (None, "open", "deferred")
+            ):
+                raise Rejected("unavailable")
+            start = max(row[0], detail[0] or 0)
+            end = min(v for v in (row[1], detail[1], detail[4], END) if v is not None)
+            if start > now:
+                boundaries.append(start)
+            if not start <= now < end:
+                raise Rejected("expired")
+            sources = db.execute(SOURCE, (*args, p, access.actor, p)).fetchmany(2)
+            links = db.execute(
+                """SELECT evidence_id FROM memory_source_links
+                WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?) LIMIT 2""",
+                args,
+            ).fetchall()
+            if len(links) != 1 or len(sources) != 1 or sources[0][3] != detail[3]:
+                raise Rejected("source_unavailable")
+            parents = tuple(
+                map(
+                    tuple,
+                    db.execute(
+                        """SELECT parent_memory_id,parent_version FROM memory_dependencies
+                WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)""",
+                        args,
+                    ),
+                )
+            )
+            nodes[k] = (row[2], end, table, sources[0], parents)
+        heights[k] = 1 + max((walk(parent, depth + 1, path | {k}) for parent in nodes[k][-1]), default=0)
+        return heights[k]
+
+    walk(key, 1, set())
+    for k, (_, _, table, src, _) in nodes.items():
+        source = db.execute(
+            """SELECT h.content,o.input FROM experience_sources x
+            JOIN conversation_history h ON h.seq=x.history_seq JOIN operations o ON o.id=x.operation
+            WHERE x.source_event_id=? AND h.kind='user'""",
+            (src[2],),
+        ).fetchone()
+        if not source or private(source[1]) or sha256(source[0].encode()).hexdigest() != src[1]:
+            raise Rejected("invalid_source")
+        row = db.execute(
+            f"""SELECT v.content,t.qualifiers FROM memory_versions v JOIN {table} t
+            USING(owner_id,character_id,memory_id,version) WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)""",
+            (*pair, *k),
+        ).fetchone()
+        stored = json.loads(row[1])
+        data = stored["payload"]
+        if stored.get("span") != dict(evidence_id=src[3], start=0, end=len(source[0]), sha256=src[1]):
+            raise Rejected("invalid_span")
+        if data["content"] != row[0] or data["quote"] != source[0]:
+            raise Rejected("invalid_content")
+        if k == key:
+            candidate = Candidate(*key, row[0])
+            labels = tuple({v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v})
+            anchor = data.get("object") or data.get("commitment") or data.get("relation")
+    expiry = min(n[1] for n in nodes.values())
+    boundaries.append(expiry)
+    proof = digest(
+        [key, candidate.content, expiry, sorted((k, n[0]) for k, n in nodes.items()), MODEL, VOCAB_SHA256]
+    )
+    return candidate, proof, labels, anchor, nodes, expiry
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    item: Candidate
+    proof: bytes
+    names: tuple
+    anchor: str | None
+
+
+@dataclass(frozen=True)
+class Index:
+    access: Access
+    since: int
+    until: int
+    pages: tuple
+    count: int
+    conflicts: frozenset
+    incomplete_identity: bool
+
+    def current(self, access, now):
+        return self.access == access and self.since <= now < self.until
+
+
+@dataclass(frozen=True)
+class Ranking:
+    vector: tuple
+    literal: tuple
+    structure: tuple
+    hybrid: tuple
+    selected: tuple
+
+
+def complete_scores(query, candidates, scorer):
+    ranked = rank_admitted(query, candidates, scorer)
+    if len(ranked) != len(candidates) or {(mid, v) for mid, v, _ in ranked} != {
+        (r.memory_id, r.version) for r in candidates
+    }:
+        raise ValueError("incomplete_scores")
+    return ranked
+
+
+def rank(index, text, objects, encoder):
+    """Compute every dot product first. Validate every page and the fused shortlist."""
+    import numpy as np
+
+    query = encoder.embed(text, query=True)
+    dense, literal, structure = [], [], []
+    seen = 0
+    for offset, entries, matrix in index.pages:
+        if offset != seen or not 0 < len(entries) <= MAX_ELIGIBLE or matrix.shape != (len(entries), DIM):
+            raise ValueError("incomplete_index")
+        seen += len(entries)
+        scores = np.einsum("ij,j->i", matrix.astype(np.float32, copy=False), query)
+        if not np.isfinite(scores).all():
+            raise ValueError("invalid_scores")
+        if objects:
+            eligible = [i for i, e in enumerate(entries) if all(o in e.item.content for o in objects)]
+            literal.extend(entries[i] for i in eligible)
+        else:
+            eligible = range(len(entries))
+            literal.extend(e for e in entries if text in e.item.content or e.item.content in text)
+        structure.extend(entries[i] for i in eligible if entries[i].anchor and entries[i].anchor in text)
+        if objects:
+            top = eligible
+        else:
+            top = np.argpartition(-scores, min(23, len(scores) - 1))[:24]
+        dense.extend((entries[i], float(scores[i])) for i in top)
+    if seen != index.count or len(index.pages) != (index.count + MAX_ELIGIBLE - 1) // MAX_ELIGIBLE:
+        raise ValueError("incomplete_index")
+    dense.sort(key=lambda pair: -pair[1])
+    dense = dense[:24]
+    by_key = {(e.item.memory_id, e.item.version): e for e, _ in dense}
+    vector = [e for e, _ in dense]
+    for e in literal[:24] + structure[:24]:
+        by_key[e.item.memory_id, e.item.version] = e
+    fusion = {}
+    for lane in (vector, literal[:24], structure[:24]):
+        for place, e in enumerate(lane):
+            fusion[e.item] = fusion.get(e.item, 0.0) + 1 / (61 + place)
+    scores = complete_scores(
+        text,
+        tuple(e.item for e in by_key.values()),
+        lambda _, rows: [(r.memory_id, r.version, fusion[r]) for r in rows],
+    )
+    ordered = tuple(by_key[mid, v] for mid, v, _ in scores)
+    selected = ()
+    if ordered:
+        best = ordered[0]
+        confidence = (
+            dense
+            and dense[0][0] == best
+            and dense[0][1] >= 0.72
+            and (len(dense) == 1 or dense[0][1] - dense[1][1] >= 0.06)
+        )
+        exact = len(literal) == 1 and literal[0] == best
+        ambiguous = (
+            len(literal) > 1
+            or len(structure) > 1
+            or (structure and structure[0] != best)
+            or any(k in index.conflicts for k in (*best.names, best.anchor) if k)
+            or (best.names and index.incomplete_identity)
+        )
+        # A named participant may not be inferred from a high vector score.
+        if best.names and not any(label in text for label in best.names):
+            ambiguous = True
+        if not ambiguous and (exact or (not objects and confidence)):
+            selected = (best,)
+    return Ranking(tuple(vector[:8]), tuple(literal[:8]), tuple(structure[:8]), ordered[:8], selected)
+
+
+class Worker:
+    """Only immutable admitted inputs cross into this single CPU worker."""
+
+    def __init__(self, root, precision):
+        self.root, self.precision = root, precision
+        self.encoder = None
+
+    def encode(self, rows, cancelled):
+        if self.encoder is None:
+            self.encoder = Encoder(self.root)
+        import numpy as np
+
+        out = np.empty((len(rows), DIM), dtype=self.precision)
+        for i, r in enumerate(rows):
+            if cancelled.is_set():
+                raise Rejected("cancelled")
+            out[i] = self.encoder.embed(r.content)
+        out.flags.writeable = False
+        return out
+
+
+class Recall:
+    def __init__(self, root, *, precision="float16"):
+        self.worker = Worker(root, precision)
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="memory-onnx")
+        self.index = self.building = self.pending = None
+        self.cancelled = Event()
+
+    def invalidate(self):
+        self.cancelled.set()
+        if self.building:
+            self.building.cancel()
+        self.index = self.building = self.pending = None
+
+    def close(self):
+        self.invalidate()
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+    async def build(self, store, access):
+        db, now = store.db, store.cognitive.clock()
+        cursor = count = 0
+        pages, buffer, seen, conflicts = [], [], set(), set()
+        until = END
+        excluded = False
+        while True:
+            if not self.fresh(store, access, now, until):
+                raise Rejected("stale_generation")
+            with bounded(db):
+                keys = db.execute(
+                    """SELECT i.rowid,i.id,v.version FROM memory_items i NOT INDEXED CROSS JOIN memory_versions v
+                    ON (v.owner_id,v.character_id,v.memory_id)=(i.owner_id,i.character_id,i.id)
+                    WHERE i.rowid>? AND (i.owner_id,i.character_id)=(?,?) AND i.topic GLOB 'm2.*'
+                    AND v.status='active' ORDER BY i.rowid LIMIT ?""",
+                    (cursor, *access.scope[:2], PAGE),
+                ).fetchall()
+                for cursor, mid, revision in keys:
+                    boundaries = []
+                    try:
+                        item, proof, names, anchor, _, _ = admit(db, access, (mid, revision), now, boundaries)
+                    except Rejected:
+                        excluded = True
+                        continue
+                    finally:
+                        until = min([until, *boundaries])
+                    for label in set((*names, anchor)) - {None}:
+                        if label in seen:
+                            conflicts.add(label)
+                        seen.add(label)
+                    buffer.append(Entry(item, bytes.fromhex(proof), names, anchor))
+            if not self.fresh(store, access, now, until):
+                raise Rejected("stale_generation")
+            if buffer and (len(buffer) >= MAX_ELIGIBLE or len(keys) < PAGE):
+                batch, buffer = tuple(buffer[:MAX_ELIGIBLE]), buffer[MAX_ELIGIBLE:]
+                mat = await asyncio.get_running_loop().run_in_executor(
+                    self.pool, self.worker.encode, tuple(e.item for e in batch), self.cancelled
+                )
+                pages.append((count, batch, mat))
+                count += len(batch)
+                if count > 120000:
+                    raise Rejected("index_capacity")
+            if len(keys) < PAGE and not buffer:
+                break
+            await asyncio.sleep(0)
+        if self.fresh(store, access, now, until) and self.pending == access:
+            self.index = Index(access, now, until, tuple(pages), count, frozenset(conflicts), excluded)
+
+    @staticmethod
+    def fresh(store, access, since, until):
+        return (
+            since <= store.cognitive.clock() < until
+            and store.db.total_changes == access.changes
+            and store.db.execute("PRAGMA data_version").fetchone()[0] == access.external
+        )
+
+    async def prepare(self, store, request, decision):
+        deadline = time.monotonic() + DEADLINE
+        try:
+            access = authority(store, request)
+            if (
+                self.pending != access
+                or self.index
+                and not self.index.current(access, store.cognitive.clock())
+                or not self.index
+                and self.building
+                and self.building.done()
+            ):
+                self.invalidate()
+                self.cancelled = Event()
+                self.pending = access
+                self.building = asyncio.create_task(self.build(store, access))
+                self.building.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+            if self.index is None:
+                done, _ = await asyncio.wait((self.building,), timeout=max(0, deadline - time.monotonic()))
+                if not done or self.index is None:
+                    return None
+            index = self.index
+            if not index.count or not index.current(authority(store, request), store.cognitive.clock()):
+                return None
+            work = asyncio.get_running_loop().run_in_executor(
+                self.pool, rank, index, request.user_input, decision.recall, self.worker.encoder
+            )
+            ranking = await asyncio.wait_for(work, max(0, deadline - time.monotonic()))
+            if (
+                self.index is index
+                and time.monotonic() < deadline
+                and index.current(authority(store, request), store.cognitive.clock())
+            ):
+                return Prepared(index, ranking, request.user_input, decision, deadline)
+        except (TimeoutError, Rejected, ValueError, sqlite3.Error, RuntimeError, KeyError):
+            return None
+
+
+@dataclass(frozen=True)
+class Prepared:
+    index: Index
+    ranking: Ranking
+    query: str
+    decision: object
+    deadline: float
+
+    def project(self, store, request, decision, now):
+        if self.query != request.user_input or self.decision != decision or time.monotonic() >= self.deadline:
+            return []
+        access = authority(store, request)
+        if not self.index.current(access, now):
+            return []
+        results = []
+        with bounded(store.db, self.deadline):
+            for e in self.ranking.selected:
+                key = e.item.memory_id, e.item.version
+                item, proof, _, _, nodes, end = admit(store.db, access, key, now, [])
+                if bytes.fromhex(proof) != e.proof or item != e.item:
+                    return []
+                group = typed_memory.closure(
+                    store.memory, access.scope[:2], access.permission, *key, at=now, receipt=access.receipt
+                )
+                if group != {k: n[0] for k, n in nodes.items()}:
+                    return []
+                evidence = nodes[key][3]
+                reference = dict(
+                    memory_id=key[0],
+                    version=key[1],
+                    type="summary",
+                    subject_actor_id=access.actor,
+                    content_sha256=sha256(item.content.encode()).hexdigest(),
+                    evidence=[dict(evidence_id=evidence[3], source_event_id=evidence[2])],
+                    more_evidence=False,
+                    valid_until=None if end == END else end,
+                    recall_receipt=group[key],
+                    progress_sources=[
+                        dict(memory_id=k[0], version=k[1], recall_receipt=receipt)
+                        for k, receipt in group.items()
+                        if k != key
+                    ],
+                )
+                results.append((dict(type="summary", content=item.content), reference))
+        return results if time.monotonic() < self.deadline else []

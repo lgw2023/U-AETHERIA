@@ -83,6 +83,7 @@ class Core:
         self.schema_v2 = self.schema and schema_v2.ENABLED
         self.intent_pending = False
         self.recall_requests = {}
+        self.hybrid_recall = None
         store.memory.schema_pipeline = self.schema
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
@@ -308,6 +309,9 @@ class Core:
             try:
                 await self.supervise_sessions()
             finally:
+                if self.hybrid_recall:
+                    self.hybrid_recall.close()
+                    self.hybrid_recall = None
                 await worker.close()
                 self.text_worker = None
         else:
@@ -342,7 +346,9 @@ class Core:
                         await reconcile_formats(self, retired)
                     else:
                         await self.reconcile(adapter, retired)
-                    scope, history, metadata = self.prepare_context()
+                    prepared = await self.prepare_recall()
+                    scope, history, metadata = self.prepare_context(prepared)
+                    del prepared
                     route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
                              if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
                     metadata.update(route=self.live.snapshot() if self.live else route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
@@ -477,7 +483,30 @@ class Core:
             return request[2]
         return schema_v2.Decision() if self.schema_v2 else Intent()
 
-    def prepare_context(self):
+    async def prepare_recall(self):
+        root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
+        if not (root and self.named_chat and self.live.memory_enabled and not self.preview):
+            return None
+        pending = self.store.next_input()
+        if not pending or pending[0] == LEGACY:
+            return None
+        from .hybrid_recall import Recall
+        if self.hybrid_recall and self.hybrid_recall.worker.root != root:
+            self.hybrid_recall.close()
+            self.hybrid_recall = None
+        if not self.hybrid_recall:
+            self.hybrid_recall = Recall(root)
+        scope, op, text = pending
+        request = LiveMemoryContextRequest(scope, text, self.recipient, self.live.snapshot())
+        decision = self.recall_terms(scope, op)
+        selections = getattr(self.config, "selected_objects", None)
+        if (op in self.recall_requests or type(selections) is dict and op in selections) and not decision.recall:
+            return None
+        prepared = await self.hybrid_recall.prepare(self.store, request, decision)
+        if prepared and self.store.next_input() == pending and not self.retiring:
+            return prepared
+
+    def prepare_context(self, prepared=None):
         # The buffered document and its generation must come from one read snapshot,
         # including when a second SQLite connection confirms a reset during assembly.
         with self.store.db:
@@ -494,6 +523,7 @@ class Core:
                 snapshot = self.store.cognitive.build_live_memory(
                     LiveMemoryContextRequest(scope, pending[2], self.recipient, self.live.snapshot()),
                     schema_query=self.recall_terms(scope, pending[1]) if self.schema else None,
+                    prepared=prepared,
                 )
                 history, metadata = snapshot.document, snapshot.metadata
                 self.context_operation = pending[1]
@@ -518,6 +548,8 @@ class Core:
             return scope, history, metadata
 
     def stop_live(self, cause, *, revoked):
+        if self.hybrid_recall:
+            self.hybrid_recall.invalidate()
         if cause in ("service_changed", "configuration_changed", "route_disabled_or_changed", "credential_source_mismatch"):
             self.generation_driver.revoke_service()
             self.assisted.revoke_service()
@@ -1130,7 +1162,12 @@ class Core:
                 self.check_text_database()
                 if self.runtime_state == "ready":
                     self.check_text_credential()
-            return await self.dispatch_command(request)
+            try:
+                return await self.dispatch_command(request)
+            finally:
+                if self.hybrid_recall and self.hybrid_recall.pending and (
+                        self.hybrid_recall.pending.changes != self.store.db.total_changes):
+                    self.hybrid_recall.invalidate()
 
     async def dispatch_command(self, request):
         method = request.get("method")

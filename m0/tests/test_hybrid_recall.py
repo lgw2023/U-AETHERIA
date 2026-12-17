@@ -1,0 +1,212 @@
+import asyncio
+from dataclasses import replace
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from aetheria_m0 import hybrid_recall as hr
+from aetheria_m0.identity import now_ms
+from aetheria_m0.local_intent import Candidate
+from aetheria_m0.schema_v2 import Decision
+from aetheria_m0.store import Store
+from m0.tests.hybrid_recall_benchmark import setup, seed, ROUTE, RECIPIENT, LiveMemoryContextRequest
+from m0.tests.test_memory import scopes_card
+
+
+class Hybrid(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.store = Store(":memory:")
+        self.addCleanup(self.store.close)
+        self.db = self.store.db
+        self.scope = setup(self.store)
+        other = scopes_card(self.store, self.scope.character_id)
+        self.request = LiveMemoryContextRequest(other, "蓝伞", RECIPIENT, ROUTE)
+        self.store.cognitive.assisted_binding = lambda *args, **kw: ("binding",)
+        self.access = hr.authority(self.store, self.request)
+        self.mem = self.store.memory
+
+    def make(self, i, text, parents=(), **fields):
+        payload = dict(
+            kind="event",
+            speaker="owner",
+            evidence_id="source",
+            quote=text,
+            content=text,
+            modality="asserted",
+            actor="owner",
+            action=text,
+            phase="completed",
+        )
+        payload.update(fields)
+        with self.db:
+            return seed(
+                self.store, self.scope, i, text, payload=payload, parents=[(m, 1, "context") for m in parents]
+            )
+
+    def ready(self, *ids):
+        entries = []
+        for mid in ids:
+            item, proof, names, anchor, *_ = hr.admit(self.db, self.access, (mid, 1), now_ms(), [])
+            entries.append(hr.Entry(item, bytes.fromhex(proof), names, anchor))
+        index = hr.Index(
+            hr.authority(self.store, self.request), 0, hr.END, (), len(entries), frozenset(), False
+        )
+        return hr.Prepared(
+            index,
+            hr.Ranking((), (), (), (), tuple(entries)),
+            self.request.user_input,
+            Decision(),
+            time.monotonic() + 1,
+        )
+
+    def render(self, r):
+        return self.store.cognitive.build_live_memory(self.request, schema_query=Decision(), prepared=r)
+
+    def test_per_item_and_deadline(self):
+        until = now_ms() + 90000
+        a = self.make(
+            1,
+            "约定",
+            kind="open_loop",
+            holder="owner",
+            loop_kind="owner_plan",
+            commitment="约定",
+            state="open",
+            due_until=until,
+        )
+        b = self.make(2, "天气", (a,), invalid_at=until + 100)
+        c = self.make(3, "蓝伞", (b,))
+        d = self.make(4, "出发", invalid_at=until + 200)
+        e = self.make(5, "红伞", (d,))
+        snap = self.render(self.ready(c, e))
+        refs = snap.manifest["included_refs"]["memory"]
+        self.assertEqual(snap.manifest["expires_at"], until)
+        self.assertEqual([r["valid_until"] for r in refs], [until, until + 200])
+        self.assertEqual([{s["memory_id"] for s in r["progress_sources"]} for r in refs], [{a, b}, {d}])
+        self.assertFalse(any(r.get("progress") for r in refs))
+        self.assertEqual(snap.document["memory"], [dict(type="summary", content=t) for t in ("蓝伞", "红伞")])
+
+        def check():
+            return self.store.cognitive.check(self.request.scope, snap.manifest, RECIPIENT).allows()
+
+        self.assertTrue(check())
+        with patch.object(self.store.cognitive, "clock", lambda: until):
+            self.assertFalse(check())
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET receipt='rotated' WHERE memory_id=?", (a,))
+        self.assertFalse(check())
+
+    def test_pre_gate_and_stale(self):
+        a = self.make(1, "蓝伞")
+        b = self.make(2, "子记录", (a,))
+        prepared = self.ready(b)
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (a,))
+        self.assertFalse(self.render(prepared).document.get("memory"))
+        for k in (a, b):
+            with self.assertRaises(hr.Rejected):
+                hr.admit(self.db, self.access, (k, 1), now_ms(), [])
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET enabled=1,recipient='other'")
+        with self.assertRaises(hr.Rejected):
+            self.ready(a)
+        for req in (
+            replace(self.request, user_input="只聊一次"),
+            replace(self.request, route={}),
+            replace(self.request, recipient=replace(RECIPIENT, model="other")),
+        ):
+            with self.assertRaises(hr.Rejected):
+                hr.authority(self.store, req)
+
+    def test_partial_duplicate_nonfinite(self):
+        pool = (Candidate("x", 1, "a"), Candidate("y", 1, "b"))
+        for result in ([], [("x", 1, 1.0)], [("x", 1, 1.0)] * 2, [("z", 1, 1.0)], [("x", 1, float("nan"))]):
+            with self.assertRaises(ValueError):
+                hr.complete_scores("a", pool, lambda *_: result)
+
+    async def test_timeout_and_drop(self):
+        self.make(1, "蓝伞")
+        engine = hr.Recall("missing")
+        self.addCleanup(engine.close)
+        event = threading.Event()
+
+        def wait(items, cancelled):
+            self.assertEqual(items[0].content, "蓝伞")
+            event.wait(2)
+
+        engine.worker.encode = wait
+        start = time.monotonic()
+        try:
+            result = await engine.prepare(self.store, self.request, Decision())
+            self.assertIsNone(result)
+            self.assertLess(time.monotonic() - start, 0.24)
+            self.assertFalse(self.db.in_transaction)
+            engine.invalidate()
+        finally:
+            event.set()
+        await asyncio.sleep(0.01)
+        self.assertIsNone(engine.index)
+
+    def test_fail_closed_on_permission_time_generation_and_tombstone(self):
+        mid = self.make(1, "蓝伞")
+        ready = self.ready(mid)
+        with self.db:
+            self.db.execute(
+                "UPDATE conversations SET context_generation=context_generation+1 WHERE id=?",
+                (self.scope.conversation_id,),
+            )
+        with self.assertRaises(hr.Rejected):
+            self.ready(mid)
+        self.assertFalse(self.render(ready).document.get("memory"))
+        with self.db:
+            self.db.execute("UPDATE conversations SET context_generation=1")
+        self.mem.review(self.scope.character_id, mid, "forget-key", dict(action="forget", expected_version=1))
+        with self.assertRaises(hr.Rejected):
+            self.ready(mid)
+
+    def test_partial_index_and_same_name(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        from types import SimpleNamespace
+
+        v = np.eye(1, 512, dtype=np.float32)
+        encoder = SimpleNamespace(embed=lambda *_a, **kw: v[0])
+        one = hr.Entry(Candidate("one", 1, "小余借了蓝伞。"), b"", ("小余",), "蓝伞")
+        index = hr.Index(self.access, 0, hr.END, ((0, (one,), v),), 1, frozenset(), False)
+
+        def rank(i):
+            return hr.rank(i, "小余的蓝伞", (), encoder).selected
+
+        self.assertEqual(rank(index), (one,))
+        self.assertFalse(rank(replace(index, conflicts=frozenset({"小余"}))))
+        self.assertFalse(rank(replace(index, incomplete_identity=True)))
+        with self.assertRaises(ValueError):
+            rank(replace(index, count=2))
+        with self.assertRaises(ValueError):
+            rank(replace(index, pages=((1, (one,), v),)))
+        with patch.object(hr, "rank_admitted", return_value=()):
+            with self.assertRaises(ValueError):
+                rank(index)
+        self.assertFalse(hr.rank(index, "小余的蓝伞和红伞", ("蓝伞", "红伞"), encoder).selected)
+
+    async def test_encoder_receives_only_authorized_items(self):
+        self.make(1, "许可项")
+        parent = self.make(2, "拒绝项")
+        self.make(3, "无父许可", (parent,))
+        self.make(4, "已到期", invalid_at=now_ms() - 1)
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (parent,))
+        engine = hr.Recall("missing")
+        self.addCleanup(engine.close)
+        sent = []
+
+        def capture(rows, cancelled):
+            sent.extend(r.content for r in rows)
+            raise FileNotFoundError()
+
+        engine.worker.encode = capture
+        self.assertIsNone(await engine.prepare(self.store, self.request, Decision()))
+        self.assertEqual(sent, ["许可项"])

@@ -691,7 +691,7 @@ class CognitiveContextOrchestrator:
         ref = {k: row[k] for k in ("candidate_id", "version", "permission_version", "valid_until")}
         return ContextUnit({"CURRENT_EMOTION_STYLE": style}, dict(ref, use_version=use["version"]))
 
-    def build_live_memory(self, request: LiveMemoryContextRequest, *, schema_query=None):
+    def build_live_memory(self, request: LiveMemoryContextRequest, *, schema_query=None, prepared=None):
         """Compose the independently authorized live blocks and same-grant conversation."""
         timestamp = self.clock()
         scope, budget = request.scope, request.budget
@@ -723,6 +723,18 @@ class CognitiveContextOrchestrator:
             structured = StructuredQuery(schema_query, restricted=restricted)
             optional["memory"] = (block("memory", (), reason="current_input_only") if restricted else
                                   self.live_memory_block(request, policy, timestamp, terms=structured))
+            if prepared is not None and not restricted:
+                # Preserve explicit legacy lookup. Never resolve competition
+                # between two independent evidence sets by their order.
+                import sqlite3
+                try:
+                    projected = prepared.project(self.store, request, schema_query, timestamp)
+                except (Rejected, sqlite3.Error, ValueError, KeyError):
+                    projected = []
+                if projected and optional["memory"].units:
+                    optional["memory"] = block("memory", (), reason="unclear_reference")
+                elif projected:
+                    optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected])
         elif route_memory_enabled(request.route):
             plan = self.memory_query(request.user_input) if not restricted else None
             oral = plan and progress_dialogue.adjacent_account(plan.progress, conversation.units, timestamp)
