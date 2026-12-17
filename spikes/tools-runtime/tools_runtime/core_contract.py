@@ -15,6 +15,7 @@ import os
 import socket
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
@@ -451,6 +452,7 @@ class CoreToolContract:
         *,
         max_message_bytes: int = 65536,
         max_depth: int = 32,
+        route_cache_limit: int | None = None,
     ) -> None:
         if not isinstance(runtime, ToolRuntime):
             raise TypeError("runtime must be a ToolRuntime")
@@ -470,12 +472,42 @@ class CoreToolContract:
             or max_depth < 1
         ):
             raise ValueError("max_depth must be a positive integer")
+        if route_cache_limit is not None and (
+            isinstance(route_cache_limit, bool)
+            or not isinstance(route_cache_limit, int)
+            or route_cache_limit < 0
+        ):
+            raise ValueError(
+                "route_cache_limit must be a non-negative integer or None"
+            )
         self._runtime = runtime
         self._manager = manager
         self._max_message_bytes = max_message_bytes
         self._max_depth = max_depth
+        self._route_cache_limit = route_cache_limit
         self._lock = threading.RLock()
-        self._tool_ids: dict[str, str] = {}
+        self._tool_ids: OrderedDict[str, str] = OrderedDict()
+        self._route_cache_evictions = 0
+
+    def _remember_tool_id(self, request_id: str, tool_id: str) -> None:
+        limit = self._route_cache_limit
+        if limit == 0:
+            return
+        if request_id in self._tool_ids:
+            del self._tool_ids[request_id]
+        self._tool_ids[request_id] = tool_id
+        if limit is not None:
+            while len(self._tool_ids) > limit:
+                self._tool_ids.popitem(last=False)
+                self._route_cache_evictions += 1
+
+    def route_cache_stats(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "route_cache_entries": len(self._tool_ids),
+                "route_cache_limit": self._route_cache_limit,
+                "route_cache_evictions": self._route_cache_evictions,
+            }
 
     def handle_json(
         self, message: bytes | str, binding: CoreHostBinding
@@ -644,7 +676,7 @@ class CoreToolContract:
                 evidence = "none"
             else:
                 if status.accepted:
-                    self._tool_ids[request_id] = tool_id
+                    self._remember_tool_id(request_id, tool_id)
                     evidence = "process"
                 else:
                     evidence = "none"
@@ -870,13 +902,16 @@ class CoreToolContract:
             raise _StorageFailure("STORAGE_UNAVAILABLE") from None
 
     def _in_process_tool_id(self, request_id: str) -> str | None:
-        tool_id = self._tool_ids.get(request_id)
-        if tool_id is None:
-            hinted = self._manager.task_tool_id(request_id)
-            if hinted is not None:
-                self._tool_ids[request_id] = hinted
-                tool_id = hinted
-        return tool_id
+        if self._route_cache_limit != 0:
+            tool_id = self._tool_ids.get(request_id)
+            if tool_id is not None:
+                self._tool_ids.move_to_end(request_id)
+                return tool_id
+        hinted = self._manager.task_tool_id(request_id)
+        if hinted is not None:
+            self._remember_tool_id(request_id, hinted)
+            return hinted
+        return None
 
     def _managed_missing_status(
         self, request_id: str, auth: TaskAuthorization
@@ -1024,6 +1059,7 @@ class LocalCoreService:
         max_connections: int = 8,
         frame_timeout_s: float = 2.0,
         io_timeout_s: float = 2.0,
+        route_cache_limit: int | None = None,
     ) -> None:
         self._path = validate_socket_path(socket_path)
         if not isinstance(runtime, ToolRuntime):
@@ -1067,6 +1103,7 @@ class LocalCoreService:
             manager,
             max_message_bytes=max_frame_bytes,
             max_depth=max_depth,
+            route_cache_limit=route_cache_limit,
         )
         self._max_frame_bytes = max_frame_bytes
         self._max_depth = max_depth
@@ -1097,6 +1134,9 @@ class LocalCoreService:
     def host_binding(self) -> CoreHostBinding:
         with self._cond:
             return self._binding
+
+    def route_cache_stats(self) -> dict[str, Any]:
+        return self._contract.route_cache_stats()
 
     def set_host_binding(self, binding: CoreHostBinding) -> None:
         if not isinstance(binding, CoreHostBinding):

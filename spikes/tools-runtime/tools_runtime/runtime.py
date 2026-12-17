@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import monotonic as _monotonic
@@ -191,6 +192,13 @@ def _summary_receipt(
 
 def _fingerprint_digest(canonical: str) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _compact_fingerprint(fingerprint: str) -> bytes:
+    compact = bytes.fromhex(fingerprint)
+    if len(compact) != 32:
+        raise ValueError("fingerprint must be a full 64-hex SHA-256 digest")
+    return compact
 
 
 def _guard_allows(guard: object | None) -> bool:
@@ -397,6 +405,63 @@ class _RequestRecord:
     compaction_pending: bool = False
 
 
+class _SealedRequest:
+    """Slot-based terminal tombstone retaining replay and query evidence."""
+
+    __slots__ = (
+        "request_id",
+        "tool_id",
+        "plugin_id",
+        "_fingerprint",
+        "token",
+        "deadline",
+        "store_fingerprint",
+        "abort_reason",
+        "worker_done",
+        "handler_failed",
+        "handler_failure_code",
+        "handler_result",
+        "receipt",
+        "finalized",
+        "worker_started",
+        "worker_exited",
+        "execution_guard",
+        "compacted",
+        "task_owner",
+        "task_owner_protected",
+        "waiters",
+        "compaction_pending",
+    )
+
+    def __init__(self, record: _RequestRecord) -> None:
+        self.request_id = record.request_id
+        self.tool_id = record.tool_id
+        self.plugin_id = record.plugin_id
+        self._fingerprint = _compact_fingerprint(record.fingerprint)
+        self.token = None
+        self.deadline = 0.0
+        self.store_fingerprint = None
+        self.abort_reason = None
+        self.worker_done = True
+        self.handler_failed = record.handler_failed
+        self.handler_failure_code = record.handler_failure_code
+        self.handler_result = None
+        self.receipt = record.receipt
+        self.finalized = True
+        self.worker_started = False
+        self.worker_exited = None
+        self.execution_guard = None
+        self.compacted = True
+        self.task_owner = None
+        self.task_owner_protected = record.task_owner_protected
+        self.waiters = 0
+        self.compaction_pending = False
+
+    @property
+    def fingerprint(self) -> str:
+        return self._fingerprint.hex()
+
+
 @dataclass(frozen=True)
 class _PreparedTask:
     request_id: str
@@ -425,6 +490,9 @@ class ToolRuntime:
         *,
         cleanup_grace_s: float = 0.5,
         store: SqliteStore | None = None,
+        max_full_receipts: int | None = None,
+        seal_compacted_requests: bool = False,
+        evict_durable_requests: bool = False,
     ) -> None:
         if not _valid_timeout(cleanup_grace_s):
             raise ValueError(
@@ -432,13 +500,41 @@ class ToolRuntime:
             )
         if store is not None and not isinstance(store, SqliteStore):
             raise TypeError("store must be a SqliteStore or None")
+        if max_full_receipts is not None and (
+            isinstance(max_full_receipts, bool)
+            or not isinstance(max_full_receipts, int)
+            or max_full_receipts < 0
+        ):
+            raise ValueError(
+                "max_full_receipts must be a non-negative integer or None"
+            )
+        if not isinstance(seal_compacted_requests, bool):
+            raise TypeError("seal_compacted_requests must be a bool")
+        if not isinstance(evict_durable_requests, bool):
+            raise TypeError("evict_durable_requests must be a bool")
+        if evict_durable_requests and store is None:
+            raise ValueError(
+                "evict_durable_requests requires a SqliteStore"
+            )
         self._cleanup_grace_s = float(cleanup_grace_s)
         self._store = store
+        self._max_full_receipts = max_full_receipts
+        self._seal_compacted_requests = seal_compacted_requests
+        self._evict_durable_requests = evict_durable_requests
         self._cond = threading.Condition(threading.RLock())
         self._plugins: dict[str, _PluginRecord] = {}
         self._tools: dict[str, _Tool] = {}
         self._reserved_tool_ids: set[str] = set()
-        self._requests: dict[str, _RequestRecord] = {}
+        self._requests: dict[str, _RequestRecord | _SealedRequest] = {}
+        self._full_receipt_requests = 0
+        self._sealed_requests_total = 0
+        self._evicted_requests_total = 0
+        self._compacted_requests_total = 0
+        self._retention_candidates: OrderedDict[
+            str, _RequestRecord
+        ] = OrderedDict()
+        self._retention_candidates_peak = 0
+        self._retention_candidates_pruned = 0
         self._lifecycle_listeners: list[
             Callable[[str, str, tuple[str, ...]], None]
         ] = []
@@ -859,7 +955,7 @@ class ToolRuntime:
         task_owner_protected: bool = False,
     ) -> ToolReceipt:
         delegated = False
-        duplicate_record: _RequestRecord | None = None
+        duplicate_record: _RequestRecord | _SealedRequest | None = None
         cached_duplicate: ToolReceipt | None = None
         try:
             safe_request_id, safe_tool_id, failure = self._validate_call_envelope(
@@ -1436,6 +1532,11 @@ class ToolRuntime:
                 if record.worker_exited is not None:
                     record.worker_exited.set()
                 self._cond.notify_all()
+                if (
+                    record.finalized
+                    and self._max_full_receipts is not None
+                ):
+                    self._enforce_full_receipt_limit_locked()
 
     def _request_abort(self, record: _RequestRecord, reason: str) -> None:
         with self._cond:
@@ -1570,6 +1671,16 @@ class ToolRuntime:
         if plugin is not None:
             plugin.active.discard(record)
         self._cond.notify_all()
+        if (
+            receipt.status
+            in ("ok", "failed", "timeout", "cancelled")
+            and not record.compacted
+        ):
+            self._full_receipt_requests += 1
+            if self._max_full_receipts is not None:
+                self._remember_retention_candidate_locked(record)
+        if self._max_full_receipts is not None:
+            self._enforce_full_receipt_limit_locked()
 
     def _finish_placeholder_locked(
         self, record: _RequestRecord, receipt: ToolReceipt
@@ -1582,6 +1693,7 @@ class ToolRuntime:
         record.token._clear_callbacks()
         if record.worker_exited is not None:
             record.worker_exited.set()
+        self._forget_retention_candidate_locked(record)
         if self._requests.get(record.request_id) is record:
             del self._requests[record.request_id]
         plugin = self._plugins.get(record.plugin_id)
@@ -1601,7 +1713,47 @@ class ToolRuntime:
                 if record.compaction_pending
             )
 
-    def _release_waiter_locked(self, record: _RequestRecord) -> None:
+    def _retained_fingerprint_bytes(
+        self, request_id: str, tool_id: str
+    ) -> bytes | None:
+        with self._cond:
+            record = self._requests.get(request_id)
+            if (
+                isinstance(record, _SealedRequest)
+                and record.tool_id == tool_id
+            ):
+                return record._fingerprint
+        return None
+
+    def _remember_retention_candidate_locked(
+        self, record: _RequestRecord
+    ) -> None:
+        request_id = record.request_id
+        existing = self._retention_candidates.get(request_id)
+        if existing is not None and existing is not record:
+            self._retention_candidates_pruned += 1
+        self._retention_candidates[request_id] = record
+        if (
+            len(self._retention_candidates)
+            > self._retention_candidates_peak
+        ):
+            self._retention_candidates_peak = len(
+                self._retention_candidates
+            )
+
+    def _forget_retention_candidate_locked(
+        self, record: _RequestRecord | _SealedRequest
+    ) -> None:
+        request_id = record.request_id
+        existing = self._retention_candidates.get(request_id)
+        if existing is record:
+            del self._retention_candidates[request_id]
+        elif existing is not None:
+            self._retention_candidates_pruned += 1
+
+    def _release_waiter_locked(
+        self, record: _RequestRecord | _SealedRequest
+    ) -> None:
         record.waiters -= 1
         if (
             record.waiters == 0
@@ -1610,8 +1762,16 @@ class ToolRuntime:
         ):
             self._compact_record_locked(record)
         self._cond.notify_all()
+        if (
+            record.waiters == 0
+            and not record.compacted
+            and self._max_full_receipts is not None
+        ):
+            self._enforce_full_receipt_limit_locked()
 
-    def _compact_record_locked(self, record: _RequestRecord) -> bool:
+    def _compact_record_locked(
+        self, record: _RequestRecord | _SealedRequest
+    ) -> bool:
         if (
             record.compacted
             or not record.finalized
@@ -1629,6 +1789,12 @@ class ToolRuntime:
         record.handler_result = None
         record.handler_failure_code = None
         receipt = record.receipt
+        was_full = receipt.status in (
+            "ok",
+            "failed",
+            "timeout",
+            "cancelled",
+        )
         if receipt.status in ("ok", "failed", "timeout", "cancelled"):
             record.receipt = ToolReceipt(
                 request_id=receipt.request_id,
@@ -1647,7 +1813,170 @@ class ToolRuntime:
                 message=receipt.message,
                 result=None,
             )
+        if was_full and self._full_receipt_requests > 0:
+            self._full_receipt_requests -= 1
+        self._forget_retention_candidate_locked(record)
+        self._compacted_requests_total += 1
+        self._seal_or_evict_locked(record)
         return True
+
+    @staticmethod
+    def _durable_terminal_projection(
+        record: _RequestRecord,
+    ) -> tuple[str, str, str, str] | None:
+        if (
+            record.task_owner_protected
+            or record.store_fingerprint is None
+            or record.receipt is None
+        ):
+            return None
+        receipt = record.receipt
+        outcome_status = TERMINAL_OUTCOME_STATUS.get(receipt.code)
+        if outcome_status is None:
+            return None
+        if receipt.status == "terminal_summary":
+            pass
+        elif receipt.status != outcome_status:
+            return None
+        return (
+            record.tool_id,
+            record.store_fingerprint,
+            "terminal",
+            receipt.code,
+        )
+
+    def _seal_or_evict_locked(self, record: _RequestRecord) -> None:
+        request_id = record.request_id
+        if self._requests.get(request_id) is not record:
+            return
+        if self._evict_durable_requests and self._store is not None:
+            projection = self._durable_terminal_projection(record)
+            durable_ok = False
+            if projection is not None:
+                (
+                    expected_tool_id,
+                    expected_fingerprint,
+                    expected_phase,
+                    expected_outcome,
+                ) = projection
+                try:
+                    stored = self._store.lookup_invocation(
+                        request_id
+                    )
+                except Exception:
+                    stored = None
+                if stored is not None:
+                    durable_ok = (
+                        stored.ownership == "unmanaged"
+                        and stored.tool_id == expected_tool_id
+                        and stored.fingerprint
+                        == expected_fingerprint
+                        and stored.phase == expected_phase
+                        and stored.outcome_code == expected_outcome
+                    )
+            if durable_ok:
+                del self._requests[request_id]
+                self._evicted_requests_total += 1
+                self._cond.notify_all()
+                return
+        if (
+            self._seal_compacted_requests
+            or self._evict_durable_requests
+        ):
+            self._requests[request_id] = _SealedRequest(record)
+            self._sealed_requests_total += 1
+            self._cond.notify_all()
+
+    def _enforce_full_receipt_limit_locked(self) -> None:
+        limit = self._max_full_receipts
+        if limit is None:
+            return
+        full_statuses = ("ok", "failed", "timeout", "cancelled")
+
+        def is_stale(record: _RequestRecord) -> bool:
+            current = self._requests.get(record.request_id)
+            return (
+                current is not record
+                or record.compacted
+                or not record.finalized
+                or record.receipt is None
+                or record.receipt.status not in full_statuses
+            )
+
+        attempts = 0
+        max_attempts = len(self._retention_candidates)
+        while (
+            self._full_receipt_requests > limit
+            and self._retention_candidates
+            and attempts < max_attempts
+        ):
+            request_id, record = (
+                self._retention_candidates.popitem(last=False)
+            )
+            attempts += 1
+            if is_stale(record):
+                self._retention_candidates_pruned += 1
+                continue
+            if (
+                record.waiters > 0
+                or record.compaction_pending
+                or (record.worker_started and not record.worker_done)
+                or (
+                    record.worker_exited is not None
+                    and not record.worker_exited.is_set()
+                )
+            ):
+                self._retention_candidates[request_id] = record
+                continue
+            if not self._compact_record_locked(record):
+                self._retention_candidates[request_id] = record
+        while (
+            self._full_receipt_requests <= limit
+            and self._retention_candidates
+        ):
+            request_id, record = next(
+                iter(self._retention_candidates.items())
+            )
+            if is_stale(record):
+                del self._retention_candidates[request_id]
+                self._retention_candidates_pruned += 1
+                continue
+            break
+
+    def retention_stats(self) -> dict[str, Any]:
+        with self._cond:
+            return self._retention_stats_locked()
+
+    def _retention_stats_locked(self) -> dict[str, Any]:
+        return {
+            "cached_requests": len(self._requests),
+            "full_receipt_requests": self._full_receipt_requests,
+            "sealed_requests": sum(
+                1
+                for record in self._requests.values()
+                if isinstance(record, _SealedRequest)
+            ),
+            "compacted_requests_total": self._compacted_requests_total,
+            "sealed_requests_total": self._sealed_requests_total,
+            "evicted_requests_total": self._evicted_requests_total,
+            "retention_candidates": len(
+                self._retention_candidates
+            ),
+            "retention_candidates_peak": (
+                self._retention_candidates_peak
+            ),
+            "retention_candidates_pruned": (
+                self._retention_candidates_pruned
+            ),
+            "max_full_receipts": self._max_full_receipts,
+            "seal_compacted_requests": self._seal_compacted_requests,
+            "evict_durable_requests": self._evict_durable_requests,
+        }
+
+    def maintain_retention(self) -> dict[str, Any]:
+        with self._cond:
+            self._enforce_full_receipt_limit_locked()
+            return self._retention_stats_locked()
 
     def _compact_request(
         self,

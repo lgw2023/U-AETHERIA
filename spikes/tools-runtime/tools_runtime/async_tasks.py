@@ -22,6 +22,7 @@ from .models import (
 from .runtime import (
     ToolRuntime,
     _RECLAIMED_SUMMARY_MESSAGE,
+    _compact_fingerprint,
     _tool_receipt,
     _valid_timeout,
 )
@@ -157,6 +158,18 @@ class GovernanceStats:
     active_grants: int
     revoked_grants: int
     expired_grants: int
+    sealed_tasks: int = 0
+    sealed_tasks_total: int = 0
+    retired_grants: int = 0
+    purged_grants: int = 0
+    runtime_full_receipts: int = 0
+    runtime_sealed_requests: int = 0
+    runtime_compacted_requests_total: int = 0
+    runtime_sealed_requests_total: int = 0
+    runtime_evicted_requests_total: int = 0
+    runtime_retention_candidates: int = 0
+    runtime_retention_candidates_peak: int = 0
+    runtime_retention_candidates_pruned: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -178,6 +191,30 @@ class GovernanceStats:
             "active_grants": self.active_grants,
             "revoked_grants": self.revoked_grants,
             "expired_grants": self.expired_grants,
+            "sealed_tasks": self.sealed_tasks,
+            "sealed_tasks_total": self.sealed_tasks_total,
+            "retired_grants": self.retired_grants,
+            "purged_grants": self.purged_grants,
+            "runtime_full_receipts": self.runtime_full_receipts,
+            "runtime_sealed_requests": self.runtime_sealed_requests,
+            "runtime_compacted_requests_total": (
+                self.runtime_compacted_requests_total
+            ),
+            "runtime_sealed_requests_total": (
+                self.runtime_sealed_requests_total
+            ),
+            "runtime_evicted_requests_total": (
+                self.runtime_evicted_requests_total
+            ),
+            "runtime_retention_candidates": (
+                self.runtime_retention_candidates
+            ),
+            "runtime_retention_candidates_peak": (
+                self.runtime_retention_candidates_peak
+            ),
+            "runtime_retention_candidates_pruned": (
+                self.runtime_retention_candidates_pruned
+            ),
         }
 
 
@@ -301,6 +338,79 @@ def _not_found_status(
     )
 
 
+class _RetiredGrant:
+    """Compact invalidated grant tombstone; never holds tasks or auth data."""
+
+    __slots__ = ("revoked", "expired")
+
+    def __init__(self, *, revoked: bool, expired: bool) -> None:
+        self.revoked = revoked
+        self.expired = expired
+
+
+class _SealedTask:
+    """Slot-based terminal task tombstone preserving history/access fields."""
+
+    __slots__ = (
+        "request_id",
+        "tool_id",
+        "plugin_id",
+        "_fingerprint",
+        "grant_id",
+        "required_permissions",
+        "state",
+        "receipt",
+        "cleaned",
+        "reclaimed",
+        "waiters",
+        "completed_seq",
+        "cancel_requested",
+        "shutdown_canceled",
+        "worker_exited",
+        "cancel_done",
+    )
+
+    def __init__(
+        self,
+        record: _TaskRecord,
+        *,
+        fingerprint_compact: bytes | None = None,
+    ) -> None:
+        self.request_id = record.request_id
+        self.tool_id = record.tool_id
+        self.plugin_id = record.plugin_id
+        if (
+            isinstance(fingerprint_compact, bytes)
+            and len(fingerprint_compact) == 32
+            and fingerprint_compact.hex() == record.fingerprint
+        ):
+            self._fingerprint = fingerprint_compact
+        else:
+            self._fingerprint = _compact_fingerprint(
+                record.fingerprint
+            )
+        self.grant_id = record.grant_id
+        self.required_permissions = record.required_permissions
+        self.state = "terminal"
+        self.receipt = record.receipt
+        self.cleaned = True
+        self.reclaimed = True
+        self.waiters = 0
+        self.completed_seq = record.completed_seq
+        self.cancel_requested = record.cancel_requested
+        self.shutdown_canceled = record.shutdown_canceled
+        self.worker_exited = None
+        self.cancel_done = None
+
+    @property
+    def normalized_arguments(self) -> dict[str, Any]:
+        return {}
+
+    @property
+    def fingerprint(self) -> str:
+        return self._fingerprint.hex()
+
+
 class AsyncTaskManager:
     """Host-only bounded asynchronous execution facade over ToolRuntime.
 
@@ -321,6 +431,9 @@ class AsyncTaskManager:
         shutdown_timeout_s: float = 1.0,
         max_terminal_history: int | None = None,
         max_tracked_tasks: int | None = None,
+        seal_terminal_tasks: bool = False,
+        compact_retired_grants: bool = False,
+        max_retired_grants: int | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
         if not isinstance(runtime, ToolRuntime):
@@ -359,6 +472,22 @@ class AsyncTaskManager:
             raise ValueError(
                 "max_tracked_tasks must be a positive integer or None"
             )
+        if not isinstance(seal_terminal_tasks, bool):
+            raise TypeError("seal_terminal_tasks must be a bool")
+        if not isinstance(compact_retired_grants, bool):
+            raise TypeError("compact_retired_grants must be a bool")
+        if max_retired_grants is not None and (
+            isinstance(max_retired_grants, bool)
+            or not isinstance(max_retired_grants, int)
+            or max_retired_grants < 0
+        ):
+            raise ValueError(
+                "max_retired_grants must be a non-negative integer or None"
+            )
+        if max_retired_grants is not None and not compact_retired_grants:
+            raise ValueError(
+                "max_retired_grants requires compact_retired_grants=True"
+            )
         if clock is not None and not callable(clock):
             raise TypeError("clock must be callable or None")
         self._runtime = runtime
@@ -367,15 +496,21 @@ class AsyncTaskManager:
         self._shutdown_timeout_s = float(shutdown_timeout_s)
         self._max_terminal_history = max_terminal_history
         self._max_tracked_tasks = max_tracked_tasks
+        self._seal_terminal_tasks = seal_terminal_tasks
+        self._compact_retired_grants = compact_retired_grants
+        self._max_retired_grants = max_retired_grants
         self._clock = time.monotonic if clock is None else clock
         self._manager_token = object()
         self._manager_nonce = secrets.token_hex(8)
-        self._grants: dict[str, _GrantState] = {}
+        self._grants: dict[str, _GrantState | _RetiredGrant] = {}
+        self._retired_grant_order: deque[str] = deque()
         self._next_grant_seq = 0
         self._next_completion_seq = 0
+        self._sealed_tasks_total = 0
+        self._purged_grants = 0
         self._cond = threading.Condition(threading.RLock())
         self._pending: deque[_TaskRecord] = deque()
-        self._tasks: dict[str, _TaskRecord] = {}
+        self._tasks: dict[str, _TaskRecord | _SealedTask] = {}
         self._closing = False
         self._active_dispatches = 0
         self._workers: list[threading.Thread] = []
@@ -499,17 +634,18 @@ class AsyncTaskManager:
     ) -> GrantRevocationReceipt:
         with self._cond:
             self._expire_due_grants_locked()
-            state: _GrantState | None = None
+            state: _GrantState | _RetiredGrant | None = None
             display_id: str | None = None
             if isinstance(grant_or_id, TaskAuthorization):
                 display_id = grant_or_id.grant_id
                 candidate = self._grants.get(grant_or_id.grant_id)
-                if (
-                    candidate is not None
-                    and candidate.grant is grant_or_id
-                    and grant_or_id._manager_token is self._manager_token
-                ):
-                    state = candidate
+                if grant_or_id._manager_token is self._manager_token:
+                    if isinstance(candidate, _GrantState) and (
+                        candidate.grant is grant_or_id
+                    ):
+                        state = candidate
+                    elif isinstance(candidate, _RetiredGrant):
+                        state = candidate
             elif isinstance(grant_or_id, str):
                 display_id = grant_or_id
                 state = self._grants.get(grant_or_id)
@@ -522,19 +658,30 @@ class AsyncTaskManager:
                 )
             if state.revoked:
                 return GrantRevocationReceipt(
-                    grant_id=state.grant.grant_id,
+                    grant_id=display_id,
                     status="ok",
                     code="ALREADY_REVOKED",
                     message=_TASK_MESSAGES["ALREADY_REVOKED"],
                     revoked=True,
                 )
             state.revoked = True
+            if isinstance(state, _RetiredGrant):
+                self._cond.notify_all()
+                return GrantRevocationReceipt(
+                    grant_id=display_id,
+                    status="ok",
+                    code="REVOKED",
+                    message=_TASK_MESSAGES["REVOKED"],
+                    revoked=True,
+                )
+            grant_id = state.grant.grant_id
             canceled_queued, canceled_running = (
                 self._deactivate_grant_locked(state)
             )
+            self._maybe_retire_grant_locked(grant_id, state)
             self._cond.notify_all()
             return GrantRevocationReceipt(
-                grant_id=state.grant.grant_id,
+                grant_id=grant_id,
                 status="ok",
                 code="REVOKED",
                 message=_TASK_MESSAGES["REVOKED"],
@@ -643,11 +790,22 @@ class AsyncTaskManager:
                 for state in self._grants.values()
                 if state.expired and not state.revoked
             )
+            retired_grants = sum(
+                1
+                for state in self._grants.values()
+                if isinstance(state, _RetiredGrant)
+            )
+            sealed_tasks = sum(
+                1
+                for record in tasks
+                if isinstance(record, _SealedTask)
+            )
             active_dispatches = self._active_dispatches
             runtime_cached = self._runtime._cached_request_count()
             runtime_pending = (
                 self._runtime._pending_compaction_count()
             )
+            runtime_retention = self._runtime.retention_stats()
         return GovernanceStats(
             tracked_tasks=len(tasks),
             queued_tasks=queued,
@@ -667,12 +825,52 @@ class AsyncTaskManager:
             active_grants=active_grants,
             revoked_grants=revoked_grants,
             expired_grants=expired_grants,
+            sealed_tasks=sealed_tasks,
+            sealed_tasks_total=self._sealed_tasks_total,
+            retired_grants=retired_grants,
+            purged_grants=self._purged_grants,
+            runtime_full_receipts=int(
+                runtime_retention.get("full_receipt_requests", 0)
+            ),
+            runtime_sealed_requests=int(
+                runtime_retention.get("sealed_requests", 0)
+            ),
+            runtime_compacted_requests_total=int(
+                runtime_retention.get(
+                    "compacted_requests_total", 0
+                )
+            ),
+            runtime_sealed_requests_total=int(
+                runtime_retention.get(
+                    "sealed_requests_total", 0
+                )
+            ),
+            runtime_evicted_requests_total=int(
+                runtime_retention.get(
+                    "evicted_requests_total", 0
+                )
+            ),
+            runtime_retention_candidates=int(
+                runtime_retention.get("retention_candidates", 0)
+            ),
+            runtime_retention_candidates_peak=int(
+                runtime_retention.get(
+                    "retention_candidates_peak", 0
+                )
+            ),
+            runtime_retention_candidates_pruned=int(
+                runtime_retention.get(
+                    "retention_candidates_pruned", 0
+                )
+            ),
         )
 
     def _expire_due_grants_locked(self) -> None:
         now = float(self._clock())
         changed = False
-        for state in list(self._grants.values()):
+        for grant_id, state in list(self._grants.items()):
+            if isinstance(state, _RetiredGrant):
+                continue
             if (
                 state.revoked
                 or state.expired
@@ -682,9 +880,38 @@ class AsyncTaskManager:
             if now >= state.grant.expires_at:
                 state.expired = True
                 self._deactivate_grant_locked(state)
+                self._maybe_retire_grant_locked(
+                    grant_id, state
+                )
                 changed = True
         if changed:
             self._cond.notify_all()
+
+    def _maybe_retire_grant_locked(
+        self, grant_id: str, state: _GrantState
+    ) -> None:
+        if (
+            not self._compact_retired_grants
+            or (not state.revoked and not state.expired)
+            or state.active_tasks
+        ):
+            return
+        if self._grants.get(grant_id) is not state:
+            return
+        retired = _RetiredGrant(
+            revoked=state.revoked,
+            expired=state.expired,
+        )
+        self._grants[grant_id] = retired
+        limit = self._max_retired_grants
+        if limit is not None:
+            self._retired_grant_order.append(grant_id)
+            while len(self._retired_grant_order) > limit:
+                old_id = self._retired_grant_order.popleft()
+                current = self._grants.get(old_id)
+                if isinstance(current, _RetiredGrant):
+                    del self._grants[old_id]
+                    self._purged_grants += 1
 
     def _deactivate_grant_locked(
         self, state: _GrantState
@@ -723,7 +950,10 @@ class AsyncTaskManager:
         if grant._manager_token is not self._manager_token:
             return None
         state = self._grants.get(grant.grant_id)
-        if state is None or state.grant is not grant:
+        if (
+            not isinstance(state, _GrantState)
+            or state.grant is not grant
+        ):
             return None
         return state
 
@@ -742,7 +972,7 @@ class AsyncTaskManager:
         return True
 
     def _record_accessible_locked(
-        self, record: _TaskRecord, authorization: Any
+        self, record: _TaskRecord | _SealedTask, authorization: Any
     ) -> bool:
         if record.grant_id is None:
             return isinstance(
@@ -1205,11 +1435,23 @@ class AsyncTaskManager:
         record.completed_seq = self._next_completion_seq
         if record.grant_id is not None:
             grant_state = self._grants.get(record.grant_id)
-            if grant_state is not None:
+            if isinstance(grant_state, _GrantState):
                 grant_state.active_tasks.discard(record)
+                self._maybe_retire_grant_locked(
+                    record.grant_id, grant_state
+                )
         self._cond.notify_all()
         if record.cleaned:
             self._enforce_terminal_history_locked()
+
+    def _seal_terminal_locked(self, record: _TaskRecord) -> _SealedTask:
+        compact = self._runtime._retained_fingerprint_bytes(
+            record.request_id, record.tool_id
+        )
+        sealed = _SealedTask(record, fingerprint_compact=compact)
+        self._tasks[record.request_id] = sealed
+        self._sealed_tasks_total += 1
+        return sealed
 
     def _reclaim_terminal_locked(
         self, keep_terminal: int
@@ -1281,6 +1523,8 @@ class AsyncTaskManager:
                 runtime_compacted += 1
             elif outcome == "deferred":
                 runtime_deferred += 1
+            if self._seal_terminal_tasks:
+                self._seal_terminal_locked(record)
         return (
             compacted,
             runtime_compacted,
@@ -1296,7 +1540,10 @@ class AsyncTaskManager:
         self._reclaim_terminal_locked(self._max_terminal_history)
 
     def _status_for_record_locked(
-        self, record: _TaskRecord, *, duplicate: bool = False
+        self,
+        record: _TaskRecord | _SealedTask,
+        *,
+        duplicate: bool = False,
     ) -> TaskStatus:
         if record.state == "queued":
             return TaskStatus(

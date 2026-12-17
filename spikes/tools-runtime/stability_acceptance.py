@@ -82,6 +82,48 @@ REQUIRED_WORKLOADS = (
     "process_crash",
     "process_fail",
 )
+RETENTION_PROFILES = (
+    "governed",
+    "legacy",
+    "collector-only",
+    "runtime-only",
+)
+
+
+def _retention_profile_switches(
+    profile: str,
+) -> tuple[bool, bool]:
+    if profile not in RETENTION_PROFILES:
+        raise ValueError(f"unknown retention profile: {profile!r}")
+    runtime_governance = profile in ("governed", "runtime-only")
+    compact_collector = profile in ("governed", "collector-only")
+    return runtime_governance, compact_collector
+
+
+def _retention_limits(
+    runtime_governance: bool, compact_collector: bool
+) -> dict[str, Any]:
+    return {
+        "runtime_governance_enabled": runtime_governance,
+        "collector_compact_enabled": compact_collector,
+        "runtime_max_full_receipts": (
+            64 if runtime_governance else None
+        ),
+        "runtime_seal_compacted_requests": runtime_governance,
+        "runtime_evict_durable_requests": runtime_governance,
+        "route_cache_limit": 128 if runtime_governance else None,
+        "manager_seal_terminal_tasks": runtime_governance,
+        "manager_compact_retired_grants": runtime_governance,
+        "max_retired_grants": 2048 if runtime_governance else None,
+        "max_tracked_tasks": {
+            "main": 32768 if runtime_governance else None,
+            "auth": 4096 if runtime_governance else None,
+            "sqlite": 4096 if runtime_governance else None,
+        },
+        "collector_profile": (
+            "compact" if compact_collector else "legacy"
+        ),
+    }
 
 
 class _AcceptanceFailure(Exception):
@@ -231,13 +273,185 @@ class _SelfMetrics:
         }
 
 
-class _Recorder:
+class _ProcessChild:
+    """Compact slot record for one self-created direct child process."""
+
+    __slots__ = (
+        "trace_index",
+        "pid",
+        "mode",
+        "reaped",
+        "reaped_at_rel_s",
+        "reaped_at_utc",
+    )
+
+    def __init__(self, trace_index: int, pid: int, mode: str) -> None:
+        self.trace_index = trace_index
+        self.pid = int(pid)
+        self.mode = mode
+        self.reaped = False
+        self.reaped_at_rel_s: float | None = None
+        self.reaped_at_utc: str | None = None
+
+    def __getitem__(self, key: str) -> Any:
+        if key in (
+            "trace_index",
+            "pid",
+            "mode",
+            "reaped",
+            "reaped_at_rel_s",
+            "reaped_at_utc",
+        ):
+            return getattr(self, key)
+        raise KeyError(key)
+
+
+class _ExecutionLedger:
+    """Dense byte-array exact-once ledger (far smaller than dict/set tuples)."""
+
+    __slots__ = (
+        "_expected",
+        "_actual",
+        "expected_count",
+        "actual_count",
+    )
+
     def __init__(self) -> None:
+        self._expected: dict[str, bytearray] = {}
+        self._actual: dict[str, bytearray] = {}
+        self.expected_count = 0
+        self.actual_count = 0
+
+    @staticmethod
+    def _entity(
+        table: dict[str, bytearray], key: str, value: int
+    ) -> bytearray:
+        array = table.get(key)
+        if array is None:
+            array = bytearray()
+            table[key] = array
+        if value >= len(array):
+            array.extend(b"\x00" * (value + 1 - len(array)))
+        return array
+
+    def expect(self, key: str, value: int) -> None:
+        array = self._entity(self._expected, key, value)
+        if array[value] == 0:
+            self.expected_count += 1
+        array[value] = 1
+
+    def record(self, key: str, value: int) -> None:
+        array = self._entity(self._actual, key, value)
+        if array[value] == 0:
+            self.actual_count += 1
+        if array[value] < 255:
+            array[value] += 1
+
+    def count(self, key: str, value: int) -> int:
+        array = self._actual.get(key)
+        if array is None or value < 0 or value >= len(array):
+            return 0
+        return array[value]
+
+    def verify(self) -> dict[str, Any]:
+        keys = sorted(
+            set(self._expected) | set(self._actual)
+        )
+        duplicate_violations: dict[str, int] = {}
+        unexpected = 0
+        missing = 0
+        unique_actual = 0
+        max_executions = 0
+        sample: list[str] = []
+        for key in keys:
+            expected = self._expected.get(key)
+            actual = self._actual.get(key)
+            length = max(
+                len(expected) if expected is not None else 0,
+                len(actual) if actual is not None else 0,
+            )
+            for index in range(length):
+                exp = (
+                    expected[index]
+                    if expected is not None and index < len(expected)
+                    else 0
+                )
+                act = (
+                    actual[index]
+                    if actual is not None and index < len(actual)
+                    else 0
+                )
+                if act:
+                    unique_actual += 1
+                    if act > max_executions:
+                        max_executions = act
+                    if act != 1:
+                        duplicate_violations[
+                            f"{key}:{index}"
+                        ] = act
+                    if not exp:
+                        unexpected += 1
+                        if len(sample) < 20:
+                            sample.append(f"unexpected:{key}:{index}")
+                elif exp:
+                    missing += 1
+                    if len(sample) < 20:
+                        sample.append(f"missing:{key}:{index}")
+        actual_expected_match = unexpected == 0 and missing == 0
+        ok = actual_expected_match and not duplicate_violations
+        detail = ""
+        if not ok:
+            detail = (
+                f"actual_matches_expected={actual_expected_match} "
+                f"unique_actual={unique_actual} "
+                f"unexpected={unexpected} missing={missing} "
+                f"duplicates={duplicate_violations} "
+                f"sample={sample}"
+            )
+        return {
+            "ok": ok,
+            "duplicate_violations": duplicate_violations,
+            "unique_executed_values": unique_actual,
+            "max_executions_per_value": max_executions,
+            "actual_expected_match": actual_expected_match,
+            "unexpected_actual_values": unexpected,
+            "missing_expected_values": missing,
+            "mismatches_sample": sample,
+            "detail": detail,
+        }
+
+    def storage_stats(self) -> dict[str, Any]:
+        expected_bytes = sum(
+            len(array) for array in self._expected.values()
+        )
+        actual_bytes = sum(
+            len(array) for array in self._actual.values()
+        )
+        return {
+            "ledger_mode": "compact_bytearray",
+            "ledger_keys": len(self._expected),
+            "ledger_expected_bytes": expected_bytes,
+            "ledger_actual_bytes": actual_bytes,
+            "ledger_total_bytes": expected_bytes + actual_bytes,
+            "expected_values": self.expected_count,
+            "actual_values": self.actual_count,
+        }
+
+
+class _Recorder:
+    def __init__(self, *, compact: bool = True) -> None:
         self.lock = threading.RLock()
+        self.compact = bool(compact)
         self.executions: Counter[str] = Counter()
-        self.execution_values: Counter[tuple[str, int]] = Counter()
         self.expected_executions: Counter[str] = Counter()
-        self.expected_values: set[tuple[str, int]] = set()
+        if self.compact:
+            self.execution_values: Counter[tuple[str, int]] | None = None
+            self.expected_values: set[tuple[str, int]] | None = None
+            self._ledger: _ExecutionLedger | None = _ExecutionLedger()
+        else:
+            self.execution_values = Counter()
+            self.expected_values = set()
+            self._ledger = None
         self.expected_process_modes: Counter[str] = Counter()
         self.expected_faults: Counter[str] = Counter()
         self.workload_counts: Counter[str] = Counter()
@@ -245,19 +459,80 @@ class _Recorder:
         self.first_run: dict[str, float] = {}
         self.last_run: dict[str, float] = {}
         self.events: dict[tuple[str, int], threading.Event] = {}
-        self.process_children: list[dict[str, Any]] = []
+        self.process_children: list[Any] = []
         self.reaped_process_count = 0
 
     def expect_execution(self, key: str, value: int) -> None:
         with self.lock:
             self.expected_executions[key] += 1
-            self.expected_values.add((key, int(value)))
+            value = int(value)
+            if self.compact:
+                assert self._ledger is not None
+                self._ledger.expect(key, value)
+            else:
+                assert self.expected_values is not None
+                self.expected_values.add((key, value))
 
     def record_execution(self, key: str, value: int) -> int:
         with self.lock:
             self.executions[key] += 1
-            self.execution_values[(key, int(value))] += 1
+            value = int(value)
+            if self.compact:
+                assert self._ledger is not None
+                self._ledger.record(key, value)
+            else:
+                assert self.execution_values is not None
+                self.execution_values[(key, value)] += 1
             return self.executions[key]
+
+    def execution_count(self, key: str, value: int) -> int:
+        with self.lock:
+            value = int(value)
+            if self.compact:
+                assert self._ledger is not None
+                return self._ledger.count(key, value)
+            assert self.execution_values is not None
+            return self.execution_values[(key, value)]
+
+    def verify_execution_identities(self) -> dict[str, Any]:
+        with self.lock:
+            if self.compact:
+                assert self._ledger is not None
+                return self._ledger.verify()
+            assert self.execution_values is not None
+            assert self.expected_values is not None
+            actual = dict(self.execution_values)
+            expected = set(self.expected_values)
+            duplicate_violations = {
+                f"{key}:{value}": count
+                for (key, value), count in actual.items()
+                if count != 1
+            }
+            actual_expected_match = set(actual) == expected
+            ok = actual_expected_match and not duplicate_violations
+            detail = ""
+            if not ok:
+                detail = (
+                    f"actual_values={actual} "
+                    f"expected={sorted(expected)}"
+                )
+            return {
+                "ok": ok,
+                "duplicate_violations": duplicate_violations,
+                "unique_executed_values": len(actual),
+                "max_executions_per_value": (
+                    max(actual.values()) if actual else 0
+                ),
+                "actual_expected_match": actual_expected_match,
+                "unexpected_actual_values": len(
+                    set(actual) - expected
+                ),
+                "missing_expected_values": len(
+                    expected - set(actual)
+                ),
+                "mismatches_sample": [],
+                "detail": detail,
+            }
 
     def expect_process(self, mode: str) -> None:
         with self.lock:
@@ -318,33 +593,102 @@ class _Recorder:
 
     def register_process_child(
         self, pid: int, mode: str
-    ) -> dict[str, Any]:
+    ) -> Any:
         with self.lock:
-            entry: dict[str, Any] = {
-                "trace_index": len(self.process_children) + 1,
-                "pid": int(pid),
-                "mode": mode,
-                "reaped": False,
-                "reaped_at_rel_s": None,
-                "reaped_at_utc": None,
-            }
+            index = len(self.process_children) + 1
+            if self.compact:
+                entry: Any = _ProcessChild(index, pid, mode)
+            else:
+                entry = {
+                    "trace_index": index,
+                    "pid": int(pid),
+                    "mode": mode,
+                    "reaped": False,
+                    "reaped_at_rel_s": None,
+                    "reaped_at_utc": None,
+                }
             self.process_children.append(entry)
             return entry
 
     def mark_process_child_reaped(
-        self, entry: dict[str, Any], rel_time: float
+        self, entry: Any, rel_time: float
     ) -> None:
         with self.lock:
-            if entry.get("reaped"):
+            if entry["reaped"]:
                 raise AssertionError("process child reaped twice")
-            entry["reaped"] = True
-            entry["reaped_at_rel_s"] = round(float(rel_time), 6)
-            entry["reaped_at_utc"] = _utc_now_iso()
+            if self.compact:
+                entry.reaped = True
+                entry.reaped_at_rel_s = round(float(rel_time), 6)
+                entry.reaped_at_utc = _utc_now_iso()
+            else:
+                entry["reaped"] = True
+                entry["reaped_at_rel_s"] = round(
+                    float(rel_time), 6
+                )
+                entry["reaped_at_utc"] = _utc_now_iso()
             self.reaped_process_count += 1
 
-    def snapshot_process_children(self) -> list[dict[str, Any]]:
+    def snapshot_process_children(self) -> list[Any]:
         with self.lock:
-            return [dict(entry) for entry in self.process_children]
+            if self.compact:
+                return list(self.process_children)
+            return [
+                dict(entry) for entry in self.process_children
+            ]
+
+    def process_children_evidence(self) -> list[dict[str, Any]]:
+        with self.lock:
+            if self.compact:
+                return [
+                    {
+                        "trace_index": entry.trace_index,
+                        "pid": entry.pid,
+                        "mode": entry.mode,
+                        "reaped": entry.reaped,
+                        "reaped_at_rel_s": entry.reaped_at_rel_s,
+                        "reaped_at_utc": entry.reaped_at_utc,
+                    }
+                    for entry in self.process_children
+                ]
+            return [
+                dict(entry) for entry in self.process_children
+            ]
+
+    def collector_stats(self) -> dict[str, Any]:
+        with self.lock:
+            if self.compact:
+                assert self._ledger is not None
+                stats = self._ledger.storage_stats()
+                stats.update(
+                    {
+                        "profile": "compact",
+                        "process_children_storage": (
+                            "slots_without_dict"
+                        ),
+                        "pending_events": len(self.events),
+                        "process_children_count": len(
+                            self.process_children
+                        ),
+                    }
+                )
+                return stats
+            assert self.execution_values is not None
+            assert self.expected_values is not None
+            return {
+                "profile": "legacy",
+                "ledger_mode": "dict_and_set",
+                "execution_values_entries": len(
+                    self.execution_values
+                ),
+                "expected_values_entries": len(
+                    self.expected_values
+                ),
+                "process_children_storage": "dict_per_child",
+                "pending_events": len(self.events),
+                "process_children_count": len(
+                    self.process_children
+                ),
+            }
 
 
 def _utc_now_iso() -> str:
@@ -449,6 +793,29 @@ def _summarize_samples(
             "confirmed_reaped_children": peak(
                 "confirmed_reaped_children"
             ),
+            "sealed_tasks": peak("sealed_tasks"),
+            "sealed_tasks_total": peak("sealed_tasks_total"),
+            "retired_grants": peak("retired_grants"),
+            "runtime_full_receipts": peak("runtime_full_receipts"),
+            "runtime_sealed_requests": peak(
+                "runtime_sealed_requests"
+            ),
+            "runtime_evicted_requests_total": peak(
+                "runtime_evicted_requests_total"
+            ),
+            "runtime_retention_candidates": peak(
+                "runtime_retention_candidates"
+            ),
+            "runtime_retention_candidates_peak": peak(
+                "runtime_retention_candidates_peak"
+            ),
+            "runtime_retention_candidates_pruned": peak(
+                "runtime_retention_candidates_pruned"
+            ),
+            "route_cache_entries": peak("route_cache_entries"),
+            "route_cache_evictions": peak(
+                "route_cache_evictions"
+            ),
         },
         "cpu_end_minus_first_s": round(
             float(last["cpu_total_s"]) - float(first["cpu_total_s"]),
@@ -538,6 +905,18 @@ def _build_parser() -> argparse.ArgumentParser:
         default=PROCESS_INTERVAL_S,
         help="Seconds between process lifecycle cycles (default: 3).",
     )
+    parser.add_argument(
+        "--retention-profile",
+        choices=RETENTION_PROFILES,
+        default="governed",
+        help=(
+            "Retention/collector profile: governed (default) enables "
+            "runtime governance plus compact collector; legacy disables "
+            "both; collector-only enables only compact collector; "
+            "runtime-only enables only runtime/manager retention "
+            "governance (same workload/checks for all four)."
+        ),
+    )
     return parser
 
 
@@ -569,6 +948,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def run_acceptance(args: argparse.Namespace) -> int:
     requested_duration = float(args.duration)
+    runtime_governance, compact_collector = (
+        _retention_profile_switches(args.retention_profile)
+    )
     output_path = Path(args.output).expanduser()
     if not output_path.is_absolute():
         output_path = Path.cwd() / output_path
@@ -597,7 +979,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
     auth_socket = temp_root / "auth.sock"
     sqlite_socket = temp_root / "sqlite.sock"
 
-    recorder = _Recorder()
+    recorder = _Recorder(compact=compact_collector)
     metrics = _SelfMetrics()
     failed_checks: list[dict[str, Any]] = []
     passed_check_counts: Counter[str] = Counter()
@@ -814,7 +1196,19 @@ def run_acceptance(args: argparse.Namespace) -> int:
         tools: tuple[ToolSpec, ...],
         plugin_id: str,
     ) -> ToolRuntime:
-        runtime = ToolRuntime(cleanup_grace_s=0.2, store=store)
+        runtime_options: dict[str, Any] = {}
+        if runtime_governance:
+            runtime_options = {
+                "max_full_receipts": 64,
+                "seal_compacted_requests": True,
+            }
+            if store is not None:
+                runtime_options["evict_durable_requests"] = True
+        runtime = ToolRuntime(
+            cleanup_grace_s=0.2,
+            store=store,
+            **runtime_options,
+        )
         registration = runtime.register_plugin(
             PluginSpec(plugin_id, tools)
         )
@@ -860,6 +1254,52 @@ def run_acceptance(args: argparse.Namespace) -> int:
         active_grants = sum(
             item["active_grants"] for item in manager_stats.values()
         )
+        sealed_tasks = sum(
+            item.get("sealed_tasks", 0)
+            for item in manager_stats.values()
+        )
+        sealed_tasks_total = sum(
+            item.get("sealed_tasks_total", 0)
+            for item in manager_stats.values()
+        )
+        retired_grants = sum(
+            item.get("retired_grants", 0)
+            for item in manager_stats.values()
+        )
+        runtime_full_receipts = sum(
+            item.get("runtime_full_receipts", 0)
+            for item in manager_stats.values()
+        )
+        runtime_sealed_requests = sum(
+            item.get("runtime_sealed_requests", 0)
+            for item in manager_stats.values()
+        )
+        runtime_evicted_requests_total = sum(
+            item.get("runtime_evicted_requests_total", 0)
+            for item in manager_stats.values()
+        )
+        runtime_retention_candidates = sum(
+            item.get("runtime_retention_candidates", 0)
+            for item in manager_stats.values()
+        )
+        runtime_retention_candidates_peak = sum(
+            item.get("runtime_retention_candidates_peak", 0)
+            for item in manager_stats.values()
+        )
+        runtime_retention_candidates_pruned = sum(
+            item.get("runtime_retention_candidates_pruned", 0)
+            for item in manager_stats.values()
+        )
+        route_cache_entries = 0
+        route_cache_evictions = 0
+        for service in services.values():
+            route_stats = service.route_cache_stats()
+            route_cache_entries += int(
+                route_stats.get("route_cache_entries", 0)
+            )
+            route_cache_evictions += int(
+                route_stats.get("route_cache_evictions", 0)
+            )
         recorder.observe_peak("queued_tasks", queued)
         recorder.observe_peak("running_tasks", running)
         recorder.observe_peak("active_dispatches", dispatches)
@@ -873,6 +1313,18 @@ def run_acceptance(args: argparse.Namespace) -> int:
         with recorder.lock:
             reaped_children = recorder.reaped_process_count
         recorder.observe_peak("pending_events", pending_events)
+        recorder.observe_peak("sealed_tasks", sealed_tasks)
+        recorder.observe_peak("retired_grants", retired_grants)
+        recorder.observe_peak(
+            "runtime_sealed_requests", runtime_sealed_requests
+        )
+        recorder.observe_peak(
+            "route_cache_entries", route_cache_entries
+        )
+        recorder.observe_peak(
+            "runtime_retention_candidates",
+            runtime_retention_candidates,
+        )
         return {
             "rss_bytes": metrics_now["rss_bytes"],
             "peak_rss_bytes": metrics_now["peak_rss_bytes"],
@@ -900,6 +1352,25 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "active_grants": active_grants,
             "pending_events": pending_events,
             "confirmed_reaped_children": reaped_children,
+            "sealed_tasks": sealed_tasks,
+            "sealed_tasks_total": sealed_tasks_total,
+            "retired_grants": retired_grants,
+            "runtime_full_receipts": runtime_full_receipts,
+            "runtime_sealed_requests": runtime_sealed_requests,
+            "runtime_evicted_requests_total": (
+                runtime_evicted_requests_total
+            ),
+            "runtime_retention_candidates": (
+                runtime_retention_candidates
+            ),
+            "runtime_retention_candidates_peak": (
+                runtime_retention_candidates_peak
+            ),
+            "runtime_retention_candidates_pruned": (
+                runtime_retention_candidates_pruned
+            ),
+            "route_cache_entries": route_cache_entries,
+            "route_cache_evictions": route_cache_evictions,
             "managers": manager_stats,
         }
 
@@ -1092,10 +1563,10 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 f"view={view!r}",
             )
             check(
-                recorder.execution_values[("soak.echo", value)] == 1,
+                recorder.execution_count("soak.echo", value) == 1,
                 "contention.executed_exactly_once",
                 f"value={value} count="
-                f"{recorder.execution_values[('soak.echo', value)]}",
+                f"{recorder.execution_count('soak.echo', value)}",
             )
             conflict = reconcile_core.submit_task(
                 operation,
@@ -1188,7 +1659,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         finally:
             close_core(query_core)
         check(
-            recorder.execution_values[("soak.echo", value)] == 1,
+            recorder.execution_count("soak.echo", value) == 1,
             "lost_reply.no_replay_on_requery",
             f"value={value}",
         )
@@ -1337,9 +1808,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 f"mode={mode} value={value}",
             )
             check(
-                recorder.execution_values[
-                    ("soak.auth_hold", value)
-                ]
+                recorder.execution_count("soak.auth_hold", value)
                 == 1,
                 "auth.single_execution",
                 f"mode={mode} value={value}",
@@ -1555,15 +2024,13 @@ def run_acceptance(args: argparse.Namespace) -> int:
         for index, value in enumerate(values):
             expected = 1 if index < 2 else 0
             check(
-                recorder.execution_values[("soak.hold", value)]
+                recorder.execution_count("soak.hold", value)
                 == expected,
                 "queue.requested_execution_count",
                 f"value={value} expected={expected}",
             )
         check(
-            recorder.execution_values[
-                ("soak.hold", overflow_value)
-            ]
+            recorder.execution_count("soak.hold", overflow_value)
             == 0,
             "queue.overflow_zero_execution",
         )
@@ -1716,7 +2183,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             f"query={baseline_query!r}",
         )
         check(
-            recorder.execution_values[("soak.sqlite", value)] == 1,
+            recorder.execution_count("soak.sqlite", value) == 1,
             "sqlite.recovery_executed_once",
             f"value={value}",
         )
@@ -2127,9 +2594,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 f"view={final_view!r}",
             )
             check(
-                recorder.execution_values[
-                    ("soak.echo", value)
-                ]
+                recorder.execution_count("soak.echo", value)
                 == 1,
                 "idle_timeout.single_execution_before_idle",
                 f"value={value}",
@@ -2230,7 +2695,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 f"ids={requery_message_ids}",
             )
         check(
-            recorder.execution_values[("soak.echo", value)] == 1,
+            recorder.execution_count("soak.echo", value) == 1,
             "idle_timeout.no_blind_replay",
             f"value={value}",
         )
@@ -2249,9 +2714,9 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "requery_state": "terminal",
             "requery_receipt_matches": True,
             "requery_message_ids": requery_message_ids,
-            "requery_execution_count": recorder.execution_values[
-                ("soak.echo", value)
-            ],
+            "requery_execution_count": recorder.execution_count(
+                "soak.echo", value
+            ),
         }
 
     # ------------------------------------------------------------------
@@ -2373,6 +2838,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
 
     # ------------------------------------------------------------------
 
+    execution_check: dict[str, Any] | None = None
     try:
         clock = _ManualClock()
         main_tools: list[ToolSpec] = []
@@ -2474,6 +2940,16 @@ def run_acceptance(args: argparse.Namespace) -> int:
             max_queue_size=4,
             shutdown_timeout_s=2.0,
             max_terminal_history=64,
+            **(
+                {
+                    "seal_terminal_tasks": True,
+                    "compact_retired_grants": True,
+                    "max_retired_grants": 2048,
+                    "max_tracked_tasks": 32768,
+                }
+                if runtime_governance
+                else {}
+            ),
         )
         managers["main"] = manager_main
         service_main = LocalCoreService(
@@ -2485,6 +2961,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             max_connections=16,
             frame_timeout_s=SERVICE_FRAME_TIMEOUT_S,
             io_timeout_s=1.0,
+            route_cache_limit=128 if runtime_governance else None,
         )
         services["main"] = service_main
         service_main.start()
@@ -2508,6 +2985,16 @@ def run_acceptance(args: argparse.Namespace) -> int:
             max_queue_size=4,
             shutdown_timeout_s=2.0,
             max_terminal_history=32,
+            **(
+                {
+                    "seal_terminal_tasks": True,
+                    "compact_retired_grants": True,
+                    "max_retired_grants": 2048,
+                    "max_tracked_tasks": 4096,
+                }
+                if runtime_governance
+                else {}
+            ),
             clock=clock,
         )
         managers["auth"] = manager_auth
@@ -2520,6 +3007,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             max_connections=16,
             frame_timeout_s=SERVICE_FRAME_TIMEOUT_S,
             io_timeout_s=1.0,
+            route_cache_limit=128 if runtime_governance else None,
         )
         services["auth"] = service_auth
         service_auth.start()
@@ -2578,6 +3066,16 @@ def run_acceptance(args: argparse.Namespace) -> int:
             max_queue_size=2,
             shutdown_timeout_s=2.0,
             max_terminal_history=32,
+            **(
+                {
+                    "seal_terminal_tasks": True,
+                    "compact_retired_grants": True,
+                    "max_retired_grants": 2048,
+                    "max_tracked_tasks": 4096,
+                }
+                if runtime_governance
+                else {}
+            ),
         )
         managers["sqlite"] = manager_sql
         service_sql = LocalCoreService(
@@ -2589,6 +3087,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             max_connections=8,
             frame_timeout_s=SERVICE_FRAME_TIMEOUT_S,
             io_timeout_s=1.0,
+            route_cache_limit=128 if runtime_governance else None,
         )
         services["sqlite"] = service_sql
         service_sql.start()
@@ -2824,19 +3323,11 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "side_effects.tool_execution_totals_match",
             f"actual={actual_exec} expected={expected_exec}",
         )
-        actual_values = dict(recorder.execution_values)
-        expected_values = set(recorder.expected_values)
-        duplicate_violations = {
-            f"{key}:{value}": count
-            for (key, value), count in actual_values.items()
-            if count != 1
-        }
+        execution_check = recorder.verify_execution_identities()
         check(
-            set(actual_values) == expected_values
-            and not duplicate_violations,
+            bool(execution_check["ok"]),
             "side_effects.exact_once_per_identity",
-            f"actual_values={actual_values} "
-            f"expected={sorted(expected_values)}",
+            str(execution_check.get("detail", "")),
         )
         final_trace = trace_lines()
         raw_trace = _raw_trace_lines(process_log)
@@ -3144,6 +3635,8 @@ def run_acceptance(args: argparse.Namespace) -> int:
         finished_at_iso = _utc_now_iso()
 
     # Gather final summary data from recorder (thread-safe snapshot).
+    if execution_check is None:
+        execution_check = recorder.verify_execution_identities()
     with recorder.lock:
         workload_counts = dict(recorder.workload_counts)
         actual_executions = dict(recorder.executions)
@@ -3154,23 +3647,45 @@ def run_acceptance(args: argparse.Namespace) -> int:
         expected_modes = dict(recorder.expected_process_modes)
         first_run = dict(recorder.first_run)
         last_run = dict(recorder.last_run)
-        actual_values = dict(recorder.execution_values)
         observed_peaks = dict(recorder.observed_peaks)
-        children_snapshot = [
-            dict(entry) for entry in recorder.process_children
-        ]
+        children_snapshot = recorder.process_children_evidence()
         reaped_process_count = recorder.reaped_process_count
         pending_events_end = len(recorder.events)
     trace_info = cleanup_info.get("process_trace", {})
     actual_modes = trace_info.get(
         "modes", {}
     )
-    duplicate_violations = {
-        f"{key}:{value}": count
-        for (key, value), count in actual_values.items()
-        if count != 1
-    }
+    duplicate_violations = dict(
+        execution_check.get("duplicate_violations", {})
+    )
+    execution_verification = dict(execution_check)
     sample_summary = _summarize_samples(samples)
+    retention_evidence: dict[str, Any] = {
+        "profile": args.retention_profile,
+        "runtime_governance_enabled": runtime_governance,
+        "collector_compact_enabled": compact_collector,
+        "collector": recorder.collector_stats(),
+        "manager_stats": {},
+        "route_cache": {},
+    }
+    for name, manager in managers.items():
+        try:
+            retention_evidence["manager_stats"][name] = (
+                manager.stats().to_dict()
+            )
+        except Exception as exc:
+            retention_evidence["manager_stats"][name] = {
+                "error": f"{type(exc).__name__}: {exc}"
+            }
+    for name, service in services.items():
+        try:
+            retention_evidence["route_cache"][name] = (
+                service.route_cache_stats()
+            )
+        except Exception as exc:
+            retention_evidence["route_cache"][name] = {
+                "error": f"{type(exc).__name__}: {exc}"
+            }
     sampled_peaks = dict(sample_summary.get("peaks", {}))
     merged_peaks = dict(sampled_peaks)
     for key in (
@@ -3240,6 +3755,10 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "process_interval_s": float(args.process_interval),
             "loop_iterations": state["loop_iterations"],
             "max_frame_bytes": MAX_FRAME_BYTES,
+            "retention_profile": args.retention_profile,
+            "retention_limits": _retention_limits(
+                runtime_governance, compact_collector
+            ),
             "manager_main": {
                 "max_concurrency": 2,
                 "max_queue_size": 4,
@@ -3311,13 +3830,32 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "first_run_rel_s": first_run,
             "last_run_rel_s": last_run,
             "repeat_checks": {
-                "unique_executed_values": len(actual_values),
-                "max_executions_per_value": (
-                    max(actual_values.values())
-                    if actual_values
-                    else 0
+                "unique_executed_values": int(
+                    execution_verification.get(
+                        "unique_executed_values", 0
+                    )
+                ),
+                "max_executions_per_value": int(
+                    execution_verification.get(
+                        "max_executions_per_value", 0
+                    )
                 ),
                 "duplicate_execution_violations": duplicate_violations,
+                "actual_expected_match": bool(
+                    execution_verification.get(
+                        "actual_expected_match", False
+                    )
+                ),
+                "unexpected_actual_values": int(
+                    execution_verification.get(
+                        "unexpected_actual_values", 0
+                    )
+                ),
+                "missing_expected_values": int(
+                    execution_verification.get(
+                        "missing_expected_values", 0
+                    )
+                ),
             },
             "anomalies": anomalies,
         },
@@ -3328,6 +3866,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             "post_exit": post_cleanup,
         },
         "reclamation": cleanup_info.get("reclamation", {}),
+        "retention": retention_evidence,
         "cleanup": cleanup_info,
         "judgment": {
             "status": status,
