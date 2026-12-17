@@ -21,7 +21,7 @@ test('both edges are length preserving, with a leading corner and later release'
  }
  assert(top<lower&&lower<times.release)
  assert(offset>5)
- assert.equal(times.read*60,512)
+ assert.equal(times.read,511/60)
 })
 
 test('early release fails, supported crossing succeeds under default assumptions',()=>{

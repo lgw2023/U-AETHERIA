@@ -170,7 +170,12 @@ export function solvePath(u,book,t=pathTime(u)){
  const center=u<keys.lift?incoming:add(add(mix(pivot,rest,w),mul(sub(arch,mix(pivot,rest,.65)),bow)),follow)
  const padDistance=padRadius+thickness/2+3*(1-g.grip)
  const weight=g.reach
- const localPads=[-1,1].map(s=>add(base,mul(joint,s*(s>0?padRadius+thickness/2+3*(1-g.push):padDistance))))
+ // Roll the pad onto the head edge. Keep the same contact on the
+ // positive skin and rotate the spherical centre around that contact.
+ const padAxis=unit(add(joint,[0,-.18*g.slide,0]))
+ const contactFace=add(base,mul(joint,thickness/2))
+ const localPads=[sub(base,mul(joint,padDistance)),
+  add(contactFace,mul(padAxis,padRadius+3*(1-g.push)))]
  const extra=6*Math.sin(Math.PI*weight)**2
  const pads=localPads.map((p,i)=>{
   const relaxed=i?center:add(center,sub(work(right.rear,94+38*Math.sin(Math.PI*weight)),rest))
@@ -187,7 +192,7 @@ export function solvePath(u,book,t=pathTime(u)){
  const tilt=Math.atan2(axis[1],axis[0])-Math.atan2(-16,257)
  const ray=p=>rotate([...mul(sub(p,contact),book.scale),0],tilt+angle+.45)
  const carried=(p,xy)=>add(add(center,mix(sub(work(xy),rest),ray(p),weight)),
-  mul(p===wristMark||p===palmMark?[0,0,0]:[19,0,0],bow))
+  mul(p===wristMark||p===palmMark?[0,0,0]:[25,0,0],bow))
  const wrist=carried(wristMark,right.wrist)
  const cuff=add(wrist,rotate(sub(work(right.cuff),work(right.wrist)),angle))
  const palm=carried(palmMark,right.palm)
@@ -209,6 +214,6 @@ export function solvePath(u,book,t=pathTime(u)){
  const indexJoint=add(mix(palm,pads[1],.57),[11,-4,-12])
  const joints=[thumbBase,thumbEnd,indexJoint]
  const gaze=corner
- return {base,joint,g,joints,page,center,corner,pads,localPads,padRadius,other,palm,wrist,cuff,
+ return {base,joint,padAxis,g,joints,page,center,corner,pads,localPads,padRadius,other,palm,wrist,cuff,
   elbow,shoulder,sleeve,support,gaze,book}
 }

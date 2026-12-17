@@ -115,7 +115,7 @@ function check3D(s,t){
   peak('pinchCenter',norm(sub(s.center,corner)),t)
  }
  if(g.push===1){
-  const skin=add(localPads[1],mul(s.joint,-padRadius))
+  const skin=add(localPads[1],mul(s.padAxis,-padRadius))
   const face=add(s.base,mul(s.joint,thickness/2))
   peak('push3D',book.scale*norm(sub(skin,face)),t)
   peak('pushScreen',norm(sub(add(pads[1],sub(project(skin),project(localPads[1]))),project(face))),t)

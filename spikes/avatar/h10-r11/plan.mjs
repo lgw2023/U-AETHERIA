@@ -8,7 +8,7 @@ import {segments} from './clearance.mjs'
 const sim=Lab.create();sim.until(s=>s.active)
 const book=sim.view().shape.book
 const samples=1000,unit=1/samples
-const cap=Number(process.argv[2]??141)
+const cap=Number(process.argv[2]??142.2)
 if(!(cap>0&&cap<150))throw Error('invalid speed')
 const rates=[],lower=[],sheetBudget=[]
 let prev
