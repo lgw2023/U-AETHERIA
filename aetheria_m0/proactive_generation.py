@@ -1,5 +1,6 @@
 """Independent authorization and single-use generation for scheduled companionship."""
 import asyncio
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import hmac
 import json
@@ -11,6 +12,7 @@ import unicodedata
 from .adapters import DSHAdapter
 from .identity import Rejected, Scope, new_id
 from .live import read_route
+from .proactive import BINDING_STAMP, invitation
 from .service_settings import encode, projection
 from .wire import ProtocolError
 
@@ -49,6 +51,15 @@ def result_text(raw):
         return text
     except (ValueError, RecursionError):
         raise Rejected("invalid_output") from None
+
+
+@dataclass(frozen=True)
+class FixtureFollowup:
+    """Process-local comparison only. Never a send permit."""
+    epoch: str
+    binding: str
+    valid_until: int
+    payload: bytes
 
 
 class ProactiveGeneration:
@@ -174,6 +185,56 @@ class ProactiveGeneration:
             INSERT INTO proactive_grants VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(grant_id) DO NOTHING
         """, (gid, *scope[:2], review_id, budget_id, encode(binding).decode(), json.dumps(fields), total))
         settings.update(content_mode="model", grant_id=gid)
+
+    def fixture_followup(self, scope, *, expected=None):
+        """Rebuild at each simulated boundary. Real snapshot() never calls this."""
+        route, p = self.core.live, self.policy.presence
+        if (os.getenv("AETHERIA_PROACTIVE_HINTS") != "1" or not route or not route.memory_enabled
+                or route.public["mode"] != "local_fixture" or not p or p.scope != scope):
+            return None
+        now = self.policy.clock()
+        settings = self.policy.settings(scope)
+        if settings["content_mode"] != "local" or self.policy.gate(p, settings, now, self.policy.monotonic()):
+            return None
+        # checked_followup() retires expired rows. Shadow reads cannot consume
+        # a pending invitation or mutate even an overdue one.
+        row = self.db.execute("""
+            SELECT * FROM proactive_followups
+            WHERE (owner_id,character_id,conversation_id)=(?,?,?)
+              AND authorized_at<=? AND expires_at>? AND offered_event_id IS NULL
+        """, (*scope, now, now)).fetchone()
+        if not row or tuple(row[k] for k in BINDING_STAMP) != p.stamp:
+            return None
+        recipient = self.core.effective_recipient
+        store = self.core.store
+        try:
+            store.cognitive.live_permission(scope, recipient, route.snapshot())
+            binding, _, _ = self.core.assisted.binding(scope, recall=True)
+            consent = self.db.execute("""
+                SELECT receipt FROM eligible_assisted_recall
+                WHERE memory_id=? AND version=? AND recipient=? AND binding_hash=? AND permission_version=?
+            """, (row["memory_id"], row["memory_version"], digest(asdict(recipient)), binding, p.stamp[0])).fetchone()
+            if not consent:
+                return None
+            memory = self.policy.followup_memory(scope, p.stamp[0], row["memory_id"], row["memory_version"],
+                                                 now, metadata_only=True, single=True)
+            style = store.cognitive.local_emotion_style(scope)
+        except Rejected:
+            return None
+        # The single manual grant is unique per conversation. Do not merge
+        # auto-followup rights, free-form memory content or other conversations.
+        payload = {"recent_topic_hints": [invitation(memory["topic"])]}
+        until = row["expires_at"]
+        if style:
+            payload["current_emotion_tone"] = style.value["CURRENT_EMOTION_STYLE"]
+            until = min(until, style.reference["valid_until"])
+        if now >= until:
+            return None
+        fingerprint = digest(["fixture_followup", scope, p.stamp, p.surface, p.since, settings["version"],
+                              row["request_key"], row["memory_id"], row["memory_version"], consent[0],
+                              binding, style.reference if style else None])
+        current = FixtureFollowup(self.core.generation, fingerprint, until, encode(payload))
+        return current if expected is None or expected == current else None
 
     def snapshot(self, scope, settings):
         review_id, _, binding = self.binding(scope)

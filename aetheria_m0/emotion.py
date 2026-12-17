@@ -107,7 +107,7 @@ class Emotion:
     def observation_order(row):
         return row["observed_at"], row["received_at"], row["history_seq"]
 
-    def expired(self, key, policy, until, now):
+    def expired(self, key, policy, until, now, *, read_only=False):
         if policy != DAILY_POLICY:
             return now >= until
         floor = self.db.execute("""
@@ -117,6 +117,8 @@ class Emotion:
             return True
         if now < until:
             return False
+        if read_only:
+            return True
         with write_transaction(self.db):
             self.db.execute("""INSERT INTO emotion_expiry_floor VALUES (?,?,?)
                 ON CONFLICT(owner_id,character_id) DO UPDATE SET
@@ -198,7 +200,7 @@ class Emotion:
             self.evidence.review("emotion_reviews", key[:2], request_key, change, result, now)
             return result
 
-    def project(self, character, subject=None):
+    def project(self, character, subject=None, *, read_only=False):
         key, permission = self.access(character)
         if subject is not None and subject != key[2]:
             raise Rejected("subject_unresolved")
@@ -215,8 +217,28 @@ class Emotion:
         if self.invalidations(row, permission, now):
             return {**result, "validity":"invalid"}
         effective_now = max(now, updated)
-        if self.expired(key, row["policy"], row["valid_until"], effective_now):
+        if self.expired(key, row["policy"], row["valid_until"], effective_now, read_only=read_only):
             return {**result, "validity":"expired"}
+        if read_only:
+            # Shadow reads must neither advance the daily expiry ledger nor
+            # extend a shorter source lifetime. Recheck the exact version.
+            if now < max(updated, row["observed_at"], row["received_at"]):
+                return {**result, "validity": "unknown"}
+            source = self.db.execute("""
+                SELECT v.valid_until FROM social_evidence_sets s JOIN memory_versions v
+                  ON (v.owner_id,v.character_id,v.memory_id,v.version)=
+                     (s.owner_id,s.character_id,s.memory_id,s.memory_version)
+                WHERE s.id=? AND s.purpose='emotion'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM social_evidence_links l
+                      JOIN experience_sources x USING(source_event_id)
+                      JOIN conversations c ON c.id=x.conversation_id
+                      WHERE l.evidence_set_id=s.id AND c.state<>'active')
+            """, (row["evidence_set_id"],)).fetchone()
+            if not source:
+                return {**result, "validity": "invalid"}
+            if source[0] is not None:
+                result["valid_until"] = min(source[0], row["valid_until"])
         policy = self.policies.get(row["policy"])
         if policy is None:
             return result

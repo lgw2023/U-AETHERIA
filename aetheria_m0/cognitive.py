@@ -1,6 +1,7 @@
 """Read-only, explicitly enabled composition for synthetic preview and approved live Memory."""
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+import os
 import re
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -10,6 +11,7 @@ from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
 from .memory import VISIBILITY, digest
+from .social_signals import emotion_style
 from .wording_review import disputed
 from .memory_relevance import LocalKeywordQuery, RecallQuery, StructuredQuery, current_only
 
@@ -124,6 +126,8 @@ class CognitiveContextSnapshot:
     document: dict
     manifest: dict
     metadata: dict
+    # Never part of the outbound document, saved metadata or history hash.
+    local_style: ContextUnit | None = None
 
 
 @dataclass(frozen=True)
@@ -669,6 +673,24 @@ class CognitiveContextOrchestrator:
             units.append(ContextUnit({"type": row["memory_type"], "content": row["content"]}, reference))
         return block("memory", units, reason="no_reliable_query" if not terms else "no_relevant_approved_item")
 
+    def local_emotion_style(self, scope):
+        if os.getenv("AETHERIA_EMOTION_PROJECTION") != "1":
+            return None
+        if scope.owner_id != self.store.identity.owner_id or not self.store.conversations.active(scope):
+            return None
+        permission = self.store.identity.get(scope.character_id)["permission_version"]
+        use = self.store.social_companion.settings(scope[:2], permission)["expression"]
+        if not use["enabled"]:
+            return None
+        row = self.store.emotion.project(scope.character_id, read_only=True)
+        if row["validity"] != "current" or row["permission_version"] != permission:
+            return None
+        style = emotion_style(row["state"], row["precision"])
+        if not style:
+            return None
+        ref = {k: row[k] for k in ("candidate_id", "version", "permission_version", "valid_until")}
+        return ContextUnit({"CURRENT_EMOTION_STYLE": style}, dict(ref, use_version=use["version"]))
+
     def build_live_memory(self, request: LiveMemoryContextRequest, *, schema_query=None):
         """Compose the independently authorized live blocks and same-grant conversation."""
         timestamp = self.clock()
@@ -922,7 +944,8 @@ class CognitiveContextOrchestrator:
                     "token_budget": budget.maximum, "estimated_tokens": size(document),
                     "included_turns": len(document["turns"]),
                     "omitted_turns": conversation.available - len(document["turns"])}
-        return CognitiveContextSnapshot(document, manifest, metadata)
+        style = None if restricted else self.local_emotion_style(scope)
+        return CognitiveContextSnapshot(document, manifest, metadata, style)
 
     def turn_memory(self, scope, operation, recipient):
         """Read the bridge-accepted session bound to this turn, without building another projection."""
