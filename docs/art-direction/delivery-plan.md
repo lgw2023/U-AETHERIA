@@ -24,7 +24,7 @@ ART-W 是本目录的工作包编号，不是新 Feature 或新决策 ID。责�
 | ART-W08 独立交互预览器 | 本地 HTML/CSS/SVG/JS；单图/表情板、固定舞台、背景、锚点、静止控制与检查记录 | Avatar / UX | 本地运行、导入与切换可复现；停止/减少动态有效；导出记录对应实际画面 | R02 历史 20 项逻辑、27 组 Chromium 及最终四组结论保留；旧六组十八条保留，#126 独立 work-closing 组已完成工具、网页原画及最终门禁，见[报告](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) |
 | ART-W09 DeepSeek 默认主角资产完善 | 现有鲸鱼娘/女仆 Q 版素材盘点、GIF 时间线、动作/表情映射、原生窗口验收 | Avatar / macOS / 美术审查 | 与 Release 原素材一致；不自行重画；路径、hash、时序、回执和截图有证据 | DeepSeek 原素材窗口视觉、手动及绑定回归通过，常驻 2325.037 秒完整验收，见 [AVA-A2](../quality/avatar-a2-native-acceptance.md) |
 
-ART-W09 继续沿用 DeepSeek 蓝色大肥鱼现有鲸鱼娘/女仆 Q 版素材，保留 A2 已验证的画面与运行修复。ART-W02 / ART-W05 为 P1，必须以用户提供的两张正式女性 PNG 制作栖光母版、表情与跨形态资源，旧中性稿不作为底稿。八模型拟人角色保留既有资源，新增设计与补齐动作暂缓，不纳入本轮完成条件。对既有资源做适配时记录原件与派生件，不覆盖固定回归输入。
+ART-W09 继续沿用 DeepSeek 蓝色大肥鱼现有鲸鱼娘/女仆 Q 版素材，保留 A2 已验证的画面与运行修复。ART-W02 / ART-W05 为 P1，必须以用户提供的两张正式女性 PNG 制作栖光母版、表情与跨形态资源，旧中性稿不作为底稿。R 系列优先巩固[Q 版通用建模、动作与互动能力](q-shared.md)。各模型角色的新增制作暂缓，不纳入本轮完成条件。对既有资源做适配时记录原件与派生件，不覆盖固定回归输入。
 
 独立原生图库与手动播放循环已整合到 PR #57 基线上并通过历史 CI。[本地预览器](../../spikes/avatar/art-preview/README.md)保留单图和 4 × 2 表情板构图检查，`pose-preview.html` 保留原五组十五条和已验收 `cycle-r02` 三段整轮审阅；#126 的四原件合书使用独立工作装组，两入口默认空舞台。整图 CSS 运动或关键图硬切均不计为已完成原生动作。浏览器功能、原画判断、绑定会话常驻与合成检查分别记录。[栖光 v0.2 记录](qiguang-review-v0.2.md)仅作历史资料。
 
@@ -195,4 +195,6 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 当前真实原画与绑定会话的完成证据以 [AVA-A2](../quality/avatar-a2-native-acceptance.md)为准；离屏图库和独立合成循环按[本轮外观报告](../quality/avatar-appearance-review-2026-11-25.md)保留自己的提交与运行环境。短时合成结果不代替完整常驻，工具通过也不计为栖光正式女性资源制作完成。
 
-每个后续工程阶段同时维护对应 Issue 和可直接粘贴的本地 Codex 提示词。已有对应 Issue 时更新原单；任务写明目的、最新基线、输入、必读文档、范围步骤、产物、验证命令、完成条件和回报格式。本轮复现入口为 #131 [工作室工作装合书 R02 brief](appearance-studio-work-closing-production-brief.md)及[本机 Codex 任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 / #97 / #101 / #105 / #109 / #111 / #114 / #118 / #123 / #126 / #128 均作为完成基线保留；R02 事实归[报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，选型事实归[C03 制作基线](qiguang-c03-selection-review.md)。
+本地 Codex 直接维护各阶段 Issue，已有对应工单时更新原单，记录目标、基线、输入、必读文档、范围、产物、验证命令、完成条件和实际结果。需要新图时按[绘图与回传](README.md#绘图与回传)准备提示词和参考素材。
+
+本轮复现入口为 #131 [工作室工作装合书 R02 brief](appearance-studio-work-closing-production-brief.md)及[本机 Codex 任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 / #97 / #101 / #105 / #109 / #111 / #114 / #118 / #123 / #126 / #128 均作为完成基线保留；R02 事实归[报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，选型事实归[C03 制作基线](qiguang-c03-selection-review.md)。

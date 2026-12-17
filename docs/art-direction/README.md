@@ -1,5 +1,17 @@
 # 宠物外观与角色美术
 
+## 绘图与回传
+
+本地 Codex 统一负责四线开发。R 系列优先巩固[Q 版角色共用能力](q-shared.md)，用栖光与[蓝色大肥鱼](feiyu-studio.md)现有样本验证工具能否跨角色复用。H 系列独立推进栖光类真人角色的造型、多视角原画、分层和动态适配。通用工具通过测试后，仍需用 H 系列实际资产验证角色效果。
+
+需要 Gemini 新画、补绘或返修时，按[项目开发约定](../../AGENTS.md)执行。
+
+1. 本地 Codex 把可复制的提示词和已核对使用范围的参考文件一起交给用户。按上传顺序说明每张图的用途，写清保留项、改动部位、画幅、背景和输出格式。
+2. 用户在 Gemini 中提交提示词和参考图，将生成的原件发回。本地 Codex 不操作 Gemini，也不代传素材。
+3. 本地 Codex 保留原件和版本信息，核对格式、尺寸与摘要，对照参考图检查角色一致性和实际显示效果。需要返修时，给用户更新后的提示词和相应参考图。美术验收与工程验收分别记录。
+
+下方历次制作简报、工具调用和阶段任务词供追溯与复现。复用时按上述分工执行。
+
 **日期：2026-11-28 · 状态：C03 基础装 ART-W06/W07、工作装六张静态原画及 #126 网页合书时序均已验收；工作装原生样本 PR #129 已合并、#128 已 Completed；#131 工作室工作装合书 R02 已通过本机原件网页专项，最终提交回执归 PR #133；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
@@ -69,7 +81,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 
 菜单可手动控制桌宠表情和动作；显式绑定 Core、角色与会话的 DeepSeek 原生桌宠已可跟随当前会话状态，手动选择后由用户明确恢复自动模式。前台预览仍显示所选静态形象。六款序列帧与 Live2D 是不同的资源实现；Hiyori/YUI 的 Live2D 验证不代表八款形象已有 Live2D 模型。
 
-**DeepSeek 蓝色大肥鱼的唯一视觉基准是项目已有素材：实际为蓝发、女仆装、带鲸尾特征的女性 Q 版鲸鱼娘形象；不得另行重画、替换或自行设计一套。** 原始依据为[八模型精选包 Release 草稿](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-5887282df95f6fd0dc90)：`eight-model-workshop-assets-2026-11-24.zip`（48,224,120 bytes）以及 `deepseek-pet-window.gif`（600,172 bytes）。后续 DeepSeek 的外观、动作和桌宠窗口表现先以这两份既有交付为准；任何派生、补帧或适配必须引用原素材并保留对照，不得另起炉灶。
+**DeepSeek 蓝色大肥鱼的桌宠回归基准是项目已有素材：实际为蓝发、女仆装、带鲸尾特征的女性 Q 版鲸鱼娘形象；不得另行重画、替换或自行设计一套。** 原始依据为[八模型精选包 Release 草稿](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-5887282df95f6fd0dc90)：`eight-model-workshop-assets-2026-11-24.zip`（48,224,120 bytes）以及 `deepseek-pet-window.gif`（600,172 bytes）。现有桌宠沿用这两份交付，R 系列跨角色验证可使用[已核验的 E02 样本](feiyu-studio.md)；任何派生、补帧或适配必须引用原素材并保留对照，不得另起炉灶。
 
 依据：[AVA-001](../product/feature-specifications/AVA-001-avatar.md)、[本机操作](../../spikes/avatar/pet/README.md)、[DeepSeek 主线计划](deepseek-primary-asset-plan.md)、[AVA-A2 原画与绑定常驻](../quality/avatar-a2-native-acceptance.md)、[既有真实素材回归](../quality/avatar-workshop-macos-regression-2026-11-24.md)、[PR #55 原生动作增量回归](../quality/avatar-workshop-native-regression-2026-11-25.md)。
 
@@ -140,7 +152,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | [栖光正侧背与匹配半身 brief](qiguang-turnaround-halfbody-production-brief.md) | 正面复用、侧背新画、同视窗半身派生及跨形态审阅要求 |
 | [栖光正侧背与匹配半身 R01 记录](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md) | 本阶段实际候选、来源、视窗、审阅结果与待完成项 |
 | [栖光正侧背与匹配半身本地任务](prompts/qiguang-turnaround-halfbody-local-codex-2026-11-26.md) | 接收新候选，从本地已验收 R01 包派生半身、实际预览及结果回写；与 [#73](https://github.com/lgw2023/U-AETHERIA/issues/73)同步 |
-| [栖光母版首轮制作 brief](qiguang-master-production-brief.md) | 两图逐项对照、色板取样、交给 ChatGPT 的母版要求与小尺寸审阅方法 |
+| [栖光母版首轮制作 brief](qiguang-master-production-brief.md) | 两图逐项对照、色板取样、首轮母版要求与小尺寸审阅方法 |
 | [栖光母版制作与审阅](../quality/qiguang-master-candidate-2026-11-25.md) | C01–C03 修改链、实际文件/alpha、十组离线校样、十组网页证据与八表情交接 |
 | [栖光八表情制作 brief](qiguang-expression-production-brief.md) | 保留 C03 / E02，同底稿制作另外七种表情、同尺度对照及审阅要求 |
 | [栖光八表情制作与审阅](../quality/qiguang-expressions-c03-r01-2026-11-25.md) | 首轮实际素材、逐件摘要、视觉结论与待修订项；配套[机器记录](../quality/qiguang-expressions-c03-r01-2026-11-25.json) |
@@ -163,7 +175,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 
 ## 4. 本轮设计取向
 
-1. 蓝色大肥鱼是默认主角与 P0 主线；栖光是 U-AETHERIA 原创女性辅助角色（P1）；八模型拟人角色保留已有设计，新增制作暂缓并后续独立排期。角色体系定位见 [OD-041](../implementation/open-decisions.md#od-041) 与 [ADR-0005](../decisions/0005-avatar.md)。
+1. 蓝色大肥鱼是默认主角与 P0 主线；栖光是 U-AETHERIA 原创女性辅助角色（P1）；DeepSeek Q 版作为 R 系列验证样本，其余七款保留已有设计并独立排期。角色体系定位见 [OD-041](../implementation/open-decisions.md#od-041) 与 [ADR-0005](../decisions/0005-avatar.md)。
 2. 桌宠优先提供完整、透明、比例稳定的 Q 版形象；聊天和角色查看可以使用匹配的半身或全身立绘。多展示 Profile 的首发范围仍由 OD-010 决定。
 3. 同一角色的识别点跨衣装、Q 版和立绘保持对应。不同社区角色可以保留自己的画风，兼容要求集中在画布、能力、交互和交付质量。
 4. 表情和动作设计先做静态可读、动作可停止、回退完整，再按选定资源实现增加动态层次。
@@ -204,7 +216,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | ART-W07 外观工作室原型 | #101 / PR #103 的 C03 原型已完成；当前 #131 加入工作装四姿势、两 profile 往返与应用回执 | R01 [记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)保留；R02 [原件网页和专项记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)，[最终门禁回执](https://github.com/lgw2023/U-AETHERIA/pull/133) |
 | ART-W04 工作装静态与合书 | W01、WP01、WP02、WP03、WP04、WP05 已验收；#126 / PR #127 四姿势网页合书与最终四组完成 | 保留[时序验收](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)；下放、表情、视角和分层继续分项制作 |
 | ART-W06 工作装合书原生样本 | #128 已 Completed，PR #129 已合并；四原件与 1200 ms 共享时序的独立样本已验收 | 原生 16 PNG / 4 JSON、两轮原件实播、控制清理与最终四组已通过，见[阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) |
-| 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
+| 八模型拟人化扩展 | 既有八款资源保留 | R 先做跨角色共用能力，八款形象的专属扩展暂缓 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
 

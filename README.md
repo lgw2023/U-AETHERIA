@@ -13,6 +13,10 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - **复用：** Hybrid，按能力决定复用、适配或重写。
 - **人格成长：** 产品方向允许日常习惯、性格和核心人设随经历演化；Core Persona 的默认自动提交范围仍待 Founder 决策，用户可查看、修改和回滚。
 
+## 四线开发
+
+本地 Codex 统一负责 A 系列（macOS 与 Core）、R 系列（AVATAR-STUDIO 与[Q 版角色共用能力](docs/art-direction/q-shared.md)）、H 系列（栖光类真人角色）和 iOS 系列的开发、联调与验收。需要 Gemini 绘图时，本地 Codex 提供提示词和参考素材，用户出图并回传原件，本地 Codex 复核和接入。详见[项目开发约定](AGENTS.md)与[美术流程](docs/art-direction/README.md)。
+
 ## 文档入口
 
 - [文档协同规范](docs/implementation/documentation-coordination.md)：概念边界、权威来源、变更联动和状态语义。
