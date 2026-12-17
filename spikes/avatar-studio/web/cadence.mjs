@@ -16,10 +16,12 @@ export class PoseCadence {
    // Refresh immediately on acquiring or losing attention. Moving eyes and
    // the delayed head follow keep their own faster clock during a release.
    if(pose.attending!==prev.attending)return true;
+   // A fast reversal can cross a large part of the gaze range in one tick.
+   if(eye>.052||head>.012)return true;
    if(eye>.002||head>.001)return age>=32;
    const breath=Math.abs(pose.breath-prev.breath),lean=Math.abs(pose.lean-prev.lean);
    if(!breath&&!lean&&!eye&&!head)return false;
-   if(age>=240)return true;
+   if(age>=240||breath>.07||lean>.02)return true;
    return age>=99&&(breath>=.058||lean>=.016);
  }
 }
