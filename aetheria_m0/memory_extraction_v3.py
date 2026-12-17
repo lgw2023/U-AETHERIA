@@ -40,7 +40,7 @@ time_quote and optional explicit time_zone, plus precision (instant/day/month/ye
 Omit absent fields. Add only the fields for one kind:
 event: actor, action, phase (intended/planned/in_progress/changed/cancelled/completed), optionally object,
 object_person, recipient, location, quantity. Correcting a detail of a completed or cancelled event
-keeps phase completed or cancelled.
+keeps phase completed or cancelled. For an event with a named object, include object.
 relation: from, to, relation, direction (directed/mutual), state (confirmed/ended/corrected).
 Directed reads FROM holds the named role toward TO. For teaching use teacher as from, learner as to,
 regardless of word order. "I coach Kai" reverses the example: from owner, to Kai. Use mutual only for
@@ -48,7 +48,7 @@ explicitly symmetric roles. Check both endpoints against quote and content befor
 open_loop: holder, commitment, loop_kind (owner_plan/agreement/pending_confirmation),
 state (open/deferred/completed/withdrawn/expired), optionally counterparty, due_from, due_until.
 Keep outstanding, postponed or withdrawn promises as open_loop. Holder is the obligated party.
-For a named object include object. Use a short literal phrase from quote for object, commitment or
+Never include object in relation or open_loop. Use a short literal phrase from quote for object, commitment or
 relation and copy it unchanged inside a fuller content sentence. Keep other details in their own fields.
 Each person is "owner" (the user speaking), "character" (the assistant only when explicitly involved)
 or {"external_id":"p1","mention":"unique exact name in quote"} (p1..p16 local to this message).
