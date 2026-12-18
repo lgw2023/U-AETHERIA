@@ -5,6 +5,7 @@
 #import <libproc.h>
 #import <mach/mach_time.h>
 #include "Renderer.hpp"
+#import <notify.h>
 #include "Pointer.hpp"
 static bool protocol = false;
 
@@ -37,6 +38,9 @@ struct Ticket {
 @end
 @implementation Preview {
     NSWindow *_window;
+    NSString *_desktop;
+    int _closeToken;
+    double _nextHeartbeat;
     PointerView *_pointer;
     NSInteger _displayed, _modulated, _pulses;
     NSString *_pulse, *_phase, *_style;
@@ -112,9 +116,17 @@ struct Ticket {
     _surface.framebufferOnly = NO;
     _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
     _surface.drawableSize = CGSizeMake(r.w, r.h);
-    double scale = min(880. / r.w, 620. / r.h);
+    if (_desktop) {
+        NSRect area = NSScreen.mainScreen.visibleFrame;
+        double ratio = min(min(280., area.size.height * .6) / r.h, area.size.width * .5 / r.w);
+        NSSize size = NSMakeSize(ceil(r.w * ratio), ceil(r.h * ratio));
+        [_window setFrame:NSMakeRect(NSMaxX(area) - size.width - 32, NSMinY(area) + 28,
+                                     size.width, size.height) display:NO];
+    }
+    NSSize bounds = _window.contentView.bounds.size;
+    double scale = min(bounds.width / r.w, bounds.height / r.h);
     double width = r.w * scale, height = r.h * scale;
-    _surface.frame = CGRectMake((880 - width) / 2, (620 - height) / 2, width, height);
+    _surface.frame = CGRectMake((bounds.width - width) / 2, (bounds.height - height) / 2, width, height);
     _pointer.image = _surface.frame;
     _pointer.queue = r.queue;
     [_window.contentView.layer addSublayer:_surface];
@@ -133,7 +145,15 @@ struct Ticket {
                                                }];
 }
 - (void)reply:(BOOL)accepted {
+    // No invitation receipt or conversation data crosses this window-only channel.
+    if (_desktop && _callbacks && !_stopped && mono() >= _nextHeartbeat) {
+        _nextHeartbeat = mono() + 1;
+        notify_post([_desktop stringByAppendingString:@".alive"].UTF8String);
+    }
     record(@"state", @{
+        @"desktop": @(_desktop && !_window.opaque && !_window.hasShadow &&
+                      _window.backgroundColor.alphaComponent == 0 && !_surface.opaque &&
+                      !(_window.styleMask & NSWindowStyleMaskTitled) && _window.level == NSFloatingWindowLevel),
         @"ready": @(_seq > 0), @"accepted": @(accepted), @"visible": @([self visible]),
         @"displayed": @(_displayed), @"modulated": @(_modulated), @"pulses": @(_pulses),
         @"pulsing": @(_pulsing), @"phase": _phase ?: @"idle", @"style": _style ?: NSNull.null,
@@ -144,6 +164,7 @@ struct Ticket {
 - (void)windowDidResignKey:(NSNotification *)note { [_pointer cancel]; }
 - (BOOL)windowShouldClose:(NSWindow *)window { [self finish:0]; return NO; }
 - (void)finish:(int)code {
+    if (_desktop) notify_cancel(_closeToken);
     [self log:@"exit"];
     [self releaseStage];
     _window.delegate = nil;
@@ -274,6 +295,7 @@ struct Ticket {
 - (void)tick {
     if (_done && ![_mode isEqual:@"background"])
         return;
+    if (_desktop && !_paused && !_stopped) [_pointer updatePassThrough];
     if (_busy || _paused || _stopped || (_seq && [_mode isEqual:@"static"]))
         return;
     if (![self visible]) return;
@@ -472,12 +494,31 @@ struct Ticket {
           "binding");
     _generation = [_motion.binding[@"presentation_generation"] integerValue];
     _session = NSUUID.UUID.UUIDString;
-    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 880, 620)
-                                          styleMask:NSWindowStyleMaskTitled | (protocol ? NSWindowStyleMaskClosable : 0)
+    NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
+    if (protocol && hexID(token, 32)) {
+        _desktop = [@"org.uaetheria.dev." stringByAppendingString:token];
+        int status = notify_register_dispatch([_desktop stringByAppendingString:@".close"].UTF8String,
+                                              &_closeToken, dispatch_get_main_queue(), ^(int unused) {
+            if (!self->_stopped) [self finish:0];
+        });
+        check(status == NOTIFY_STATUS_OK, "desktop");
+    }
+    NSWindowStyleMask mask = _desktop ? NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+        : NSWindowStyleMaskTitled | (protocol ? NSWindowStyleMaskClosable : 0);
+    _window = [[(_desktop ? NSPanel.class : NSWindow.class) alloc] initWithContentRect:NSMakeRect(0, 0, 880, 620)
+                                          styleMask:mask
                                             backing:NSBackingStoreBuffered
                                               defer:NO];
     _window.level = NSFloatingWindowLevel;
-    _window.ignoresMouseEvents = !protocol;
+    _window.ignoresMouseEvents = !protocol || _desktop != nil;
+    if (_desktop) {
+        _window.opaque = NO;
+        _window.backgroundColor = NSColor.clearColor;
+        _window.hasShadow = NO;
+        _window.hidesOnDeactivate = NO;
+        _window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                     NSWindowCollectionBehaviorFullScreenAuxiliary;
+    }
     if (protocol || [_mode isEqual:@"probe"]) {
         _pointer = [[PointerView alloc] initWithFrame:_window.contentView.bounds];
         _window.contentView = _pointer;
@@ -485,6 +526,7 @@ struct Ticket {
     // ignoresMouseEvents alone does not suppress active tracking areas.
     // The unattended probe receives only the local events in exercise.
     if (protocol) {
+        if (_desktop) _pointer.menuName = [_desktop stringByAppendingString:@".menu"];
         _window.delegate = self;
         _window.acceptsMouseMovedEvents = YES;
         [_pointer addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
@@ -496,9 +538,12 @@ struct Ticket {
     _window.contentView.wantsLayer = YES;
     if ([_mode isEqual:@"signal"])
         [self listen];
-    [_window center];
-    [_window orderFrontRegardless];
+    if (!_desktop) {
+        [_window center];
+        [_window orderFrontRegardless];
+    }
     [self open];
+    if (_desktop) [_window orderFrontRegardless];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
       if (!self->_started)
           [self finish:9];

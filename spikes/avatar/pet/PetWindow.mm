@@ -11,6 +11,7 @@
 #import "WorkshopFollower.h"
 #import "QuickChat.h"
 #import <Carbon/Carbon.h>
+#import <notify.h>
 #import <CoreGraphics/CoreGraphics.h>
 #ifdef PET_INSTRUMENTATION
 #import <objc/message.h>
@@ -141,6 +142,10 @@ static NSString *json(id value) {
     BOOL _sleeping, _hidden, _ready, _showing, _timedOut, _polling, _sampling, _relocating;
     EventHotKeyRef _hotkey;
     id _restoreKeyMonitor;
+    NSString *_desktop;
+    BOOL _desktopConfirmed;
+    double _desktopUntil;
+    int _desktopAlive, _desktopMenu;
 }
 static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *context) {
     [(__bridge PetController *)context restoreInteraction:nil];
@@ -148,6 +153,53 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)stage:(NSString *)name {
     evidence(@{@"kind" : @"stage", @"stage" : name, @"generation" : @(_generation)});
+}
+// Paired developer launcher only. Keep the actual panel out of the window list
+// while Metal is live. Its normal presence poll continues with available=false.
+- (BOOL)pairDesktop {
+    NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
+    if (!_companion || [NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"] ||
+        token.length != 32 || [token rangeOfCharacterFromSet:
+            [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location != NSNotFound)
+        return NO;
+    NSString *name = [@"org.uaetheria.dev." stringByAppendingString:token];
+    __weak PetController *weak = self;
+    if (notify_register_dispatch([name stringByAppendingString:@".alive"].UTF8String,
+                                 &_desktopAlive, dispatch_get_main_queue(), ^(int unused) {
+        PetController *s = weak;
+        if (!s || s->_finishing || !s->_desktop) return;
+        s->_desktopUntil = NSProcessInfo.processInfo.systemUptime + 6;
+        if (!s->_hidden) [s action:@"hide"];
+        if (!s->_desktopConfirmed) {
+            s->_desktopConfirmed = YES;
+            [s reportWindow:@"metal_paired"];
+        }
+    }) != NOTIFY_STATUS_OK) return NO;
+    if (notify_register_dispatch([name stringByAppendingString:@".menu"].UTF8String,
+                                 &_desktopMenu, dispatch_get_main_queue(), ^(int unused) {
+        PetController *s = weak;
+        if (!s || s->_finishing || !s->_desktopUntil) return;
+        // Leave the dispatch callback before entering AppKit's menu tracking loop.
+        [s performSelector:@selector(showDesktopMenu) withObject:nil afterDelay:0];
+    }) != NOTIFY_STATUS_OK) {
+        notify_cancel(_desktopAlive);
+        return NO;
+    }
+    _desktop = name;
+    _desktopUntil = NSProcessInfo.processInfo.systemUptime + 12;
+    _hidden = YES;
+    return YES;
+}
+- (void)showDesktopMenu {
+    if (!_desktopUntil || _finishing) return;
+    [_menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
+}
+- (void)unpairDesktop {
+    if (!_desktop) return;
+    notify_cancel(_desktopAlive);
+    notify_cancel(_desktopMenu);
+    _desktop = nil;
+    _desktopUntil = 0;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     _avatar = @"loading";
@@ -315,7 +367,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     };
     _outfits.openManager = ^{ [weak openAppearance]; };
     [self installMenus];
-    [_panel orderFrontRegardless];
+    if (![self pairDesktop]) [_panel orderFrontRegardless];
     [_outfits bindCharacter:config[@"character_id"]];
     NSNotificationCenter *ws = NSWorkspace.sharedWorkspace.notificationCenter;
     [ws addObserver:self selector:@selector(sleep:) name:NSWorkspaceWillSleepNotification object:nil];
@@ -615,6 +667,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
         @[ @"退出应用", @"quit" ]
     ];
+    if (_desktopUntil) {
+        rows = @[@[@"快捷聊天…", @"chat"], @[@"状态与设置…", @"settings"],
+                 @[@"关闭 Metal 预览并恢复原桌宠", @"end_preview"], @[@"退出应用", @"quit"]];
+    }
     if (_companion) rows = [rows arrayByAddingObject:@[@"主动陪伴…", @"proactive"]];
     if ([config[@"perception_preview"] boolValue])
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
@@ -1130,6 +1186,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{post(name,@{});});
         return;
     }
+    if ([name isEqual:@"end_preview"] && _desktop) {
+        notify_post([_desktop stringByAppendingString:@".close"].UTF8String);
+        [self unpairDesktop];
+        [self restoreInteraction:nil];
+        return;
+    }
     if ([name isEqual:@"restore"]) {
         [self restoreInteraction:nil];
         return;
@@ -1222,6 +1284,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [_panel close];
 }
 - (void)restoreInteraction:(id)sender {
+    if (_desktopUntil) return;
     _hidden = NO;
     [self setPreference:@"pass" enabled:NO];
     if (_panel.miniaturized)
@@ -1425,6 +1488,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    [self unpairDesktop];
     _finishing = YES;
     [self retireAmbient:@"exit"];
     [_settings close];
@@ -1522,6 +1586,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     motion:motion status:status saveFailed:_saveFailed];
 }
 - (void)poll:(NSTimer *)timer {
+    // Failure, lost binding or child exit must leave the old pet usable.
+    if (_desktopUntil && NSProcessInfo.processInfo.systemUptime > _desktopUntil) {
+        _desktopUntil = 0;
+        _desktopConfirmed = NO;
+        _hidden = NO;
+        [_panel orderFrontRegardless];
+        [self updateVisibility];
+        [self reportWindow:@"metal_fallback"];
+    }
     if (_polling)
         return;
     _polling = YES;

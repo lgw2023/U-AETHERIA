@@ -1441,6 +1441,10 @@ async def run(config):
         core.continuous.recover()
         core.settings.boot()
         scheduler = asyncio.create_task(core.schedule_companionship())
+        preview = None
+        if path := getattr(config, "metal_preview", None):
+            from .dev_metal import supervise
+            preview = asyncio.create_task(supervise(core, path))
         try:
             while True:
                 request = await receive(reader)
@@ -1461,6 +1465,9 @@ async def run(config):
             pass
         finally:
             scheduler.cancel()
+            if preview:
+                preview.cancel()
+                await asyncio.gather(preview, return_exceptions=True)
             await core.assisted.stop()
             await core.reflection.stop()
             await core.continuous.stop()
