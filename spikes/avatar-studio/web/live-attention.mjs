@@ -26,7 +26,7 @@ function turn(response,oneSided,responseHead){
   // No invisible trip back from a clipped direction. Start from the
   // displayed neutral pose and use the extra time for a gentler rise.
   if(oneSided*head<0)return end*ease((age-.04)/.46);
-  return head*(1-ease(age/.32))+end*ease((age-.32)/.27);
+  return head*(1-ease(age/.35))+end*ease((age-.35)/.27);
 }
 
 // A sample is a presentation boundary. Edges latch the last displayed pose.
@@ -116,7 +116,7 @@ export class LiveAttention {
         const aim={head,gaze:this.target,breath:this.phase==='drag'?.82:.28};
         // Exact solution of two cascaded first-order filters, even on a slow frame.
         for(const k of channels){
-          const t=dt/({head:this.phase==='drag'?.16:.13,gaze:.05,breath:.1})[k],decay=Math.exp(-t);
+          const t=dt/({head:this.phase==='drag'?.18:.125,gaze:.05,breath:.1})[k],decay=Math.exp(-t);
           const offset=this.filter[k]-aim[k];
           this.pose[k]=aim[k]+(this.pose[k]-aim[k]+t*offset)*decay;
           this.filter[k]=aim[k]+offset*decay;
@@ -128,12 +128,12 @@ export class LiveAttention {
         if(a.age<1.08){
           this.pose.gaze=mix(a.from.gaze,a.x,smooth(a.age/.175));
           if(a.touch)this.pose.breath=mix(a.from.breath,.82,smooth(a.age/.3));
-          // A new press in the same direction should not first pull the
+          // A new touch in the same direction should not first pull the
           // held angle towards zero. Blend centre taps from this path too.
-          if(this.pointerPress&&a.from.head*a.x>=0)
+          if(a.touch&&a.from.head*a.x>=0)
             this.pose.head=mix(a.from.head,.86*a.x,smooth(a.age/.4));
           this.pose.head=turn(a,this.oneSided,this.pose.head)??this.pose.head;
-        }else if(this.oneSided&&this.oneSided*a.x>=0){
+        }else if(a.age<1.8&&this.oneSided&&this.oneSided*a.x>=0){
           // Finish on the moving visible base without hitting a hard stop
           // partway through a return to the unavailable side.
           const visible=value=>this.oneSided*value<0?0:value;
@@ -146,12 +146,23 @@ export class LiveAttention {
     // Bound the speed into that stop, including the tail of a short tap.
     if(!interrupt&&!restore&&(['follow','drag'].includes(this.phase)||
         (this.pointerPress&&['press','touch'].includes(this.phase)))){
-      // Let the timed return converge to its moving reference before expiry.
-      const tail=this.phase==='touch'?ease((this.response.age-1.08)/.5):0;
-      const sustained=this.phase==='follow'?smooth((time-this.followStart-.25)/.18):0;
-      const tap=this.pointerPress&&['press','touch'].includes(this.phase);
-      const centre=tap?1-smooth(Math.abs(this.response.x)/.3):0;
-      const step=(1.28+.19*sustained+.24*centre+3*tail)*dt;
+      let speed=1.2;
+      if(this.phase==='follow'){
+        // Accelerate during a sweep. After the last move, shed that
+        // extra speed only when the displayed head is near the target.
+        const ramp=seconds=>smooth((seconds-.16)/.18);
+        const distance=Math.abs(.86*this.target-lastHead);
+        const near=1-smooth((distance-.36)/.16);
+        speed+=.4*(ramp(time-this.followStart)-near*ramp(time-this.lastMove));
+      }else if(this.phase!=='drag'){
+        // A nod from neutral needs more initial travel than a repeat
+        // from a tilted pose. Allow longer presses to finish the turn.
+        const {x,age,from}=this.response;
+        const centre=(1-smooth(Math.abs(x)/.3))*(1-smooth(Math.abs(from.head)/.25));
+        speed+=.32*centre+.35*smooth((age-.27)/.22);
+        if(this.phase==='touch')speed+=3*ease((age-1.08)/.5);
+      }
+      const step=speed*dt;
       this.pose.head=Math.max(lastHead-step,Math.min(lastHead+step,this.pose.head));
     }
     if(restore){this.phase='idle';this.pose=base}

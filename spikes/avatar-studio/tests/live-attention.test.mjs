@@ -159,3 +159,47 @@ test('a timed touch returns gently onto a one-sided stop',()=>{
   assert(live.sample(6.25).values.tilt>0);
   assert.deepEqual(live.sample(6.3).expected,live.map(idle(6.3)));
 });
+
+test('lateral touches continue a held tilt without a counter-nod',()=>{
+  for(const hz of [30,60])for(const sign of [-1,1]){
+    const live=make(bindings,true);
+    live.sample(0,{type:'touch',x:sign*.7});
+    let last=live.sample(.5).values.tilt*sign;
+    for(let i=0;i<=hz;i++){
+      const repeat=i===0||i===hz/5;
+      const row=live.sample(.5+i/hz,repeat?{type:'touch',x:sign}:undefined);
+      const tilt=row.values.tilt*sign;
+      if(repeat)assert.equal(tilt,last);
+      assert(tilt>=last&&tilt<=.86);
+      last=tilt;
+    }
+    assert.equal(last,.86);
+    assert.deepEqual(live.sample(2.5).expected,live.map(idle(2.5)));
+  }
+});
+
+test('a paused sweep slows near its goal and a drag release can be tapped again',()=>{
+  for(const hz of [30,60]){
+    const live=make();
+    let prev=0;
+    for(let j=0;j<=hz;j++){
+      const t=j/hz;
+      const row=live.sample(t,t<=.2?{type:'move',x:t<=.1?0:1}:undefined);
+      const tilt=row.values.tilt??0;
+      if(t>=.55)assert(Math.abs(tilt-prev)*hz<=1.21);
+      prev=tilt;
+    }
+    assert(prev>.84);
+    live.sample(1,{type:'press',x:1});
+    live.sample(1,{type:'move',x:-1});
+    const drag=live.sample(1.25);
+    const release=live.sample(1.25+1/hz,{type:'release'});
+    assert.deepEqual(release.values,drag.values);
+    const back=live.sample(1.35);
+    const tap=live.sample(1.35,{type:'press',x:1});
+    assert.deepEqual(tap.values,back.values);
+    live.sample(1.36,{type:'release'});
+    assert(live.sample(1.46).values.tilt>tap.values.tilt);
+    assert.deepEqual(live.sample(3.16).expected,live.map(idle(3.16)));
+  }
+});
