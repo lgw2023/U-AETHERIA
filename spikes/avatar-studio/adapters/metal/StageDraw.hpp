@@ -28,7 +28,7 @@ struct StageDraw {
         };
         NSDictionary *chart = pool.index;
         NSArray *step = p.walk < 0 ? nil : chart[@"walk"][p.walk];
-        int kind = p.wave >= 0 ? 6 : [step[0] intValue];
+        int kind = p.book >= 0 ? 7 : p.wave >= 0 ? 6 : [step[0] intValue];
         if (step) controls(2,step,step.count==4?4:20);
         rows[2].x = kind;
         auto group = [&](int slot, NSArray *keys) {
@@ -57,9 +57,12 @@ struct StageDraw {
                 controls(3,chart[@"wave"][p.wave],36);
                 controls(12,chart[@"arms"],12);
                 break;
+            case 7:
+                bind(0,chart[p.work ? @"work" : @"base"][p.book][0]);
+                break;
             default: check(false,"stage view");
         }
-        if (!p.face && (kind==0 || kind>=5)) {
+        if (!p.face && (kind==0 || kind==5 || kind==6)) {
             bind(1,@"eyes");
             if (p.open) bind(2,@"mouth");
         }
@@ -69,6 +72,6 @@ struct StageDraw {
         [e setBytes:rows length:sizeof rows atIndex:1];
         [e dispatchThreads:MTLSizeMake(full.width,full.height,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];
         [e endEncoding];
-        if (p.walk<0 && p.wave<0) pool.trim(0);
+        if (p.walk<0 && p.wave<0 && p.book<0) pool.trim(0);
     }
 };

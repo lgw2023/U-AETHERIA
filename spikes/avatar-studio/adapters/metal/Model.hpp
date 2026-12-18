@@ -170,7 +170,7 @@ struct Model {
         if (pool.open(path)) {
             shared = hasEyes = neutralOnly = false;
             w = 576;
-            h = 736;
+            h = 768;
             caps = {{-1,1},{-1,1},{-1,1}};
             expectedMask = 7;
             world.push_back(D{0,0});

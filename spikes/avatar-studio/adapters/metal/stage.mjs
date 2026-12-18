@@ -1,4 +1,5 @@
 // Compile registered local charts only. No JavaScript is embedded in the native package.
+import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -7,7 +8,9 @@ import {unpack} from '../../web/avatar.mjs';
 import {boundMouth} from '../../web/actors/mouth.mjs';
 
 export async function stage(input, packs, output){
-  const source = await unpack(new Blob([readFileSync(input)]),'c03-stage-v1');
+  const bytes=readFileSync(input);
+  const source = await unpack(new Blob([bytes]),'c03-stage-v1');
+  const digest=createHash('sha256').update(bytes).digest('hex');
   const {rig,interaction} = source;
   assert.equal(interaction.hitAlpha,128);
   const mouth = boundMouth(rig.link,rig.model.recipe.canvas.size);
@@ -17,7 +20,7 @@ export async function stage(input, packs, output){
     lips.push(Buffer.from(mouth.evaluate(i/16,smile).pixels).toString('base64'));
   const script = fileURLToPath(new URL('./stage_pack.py',import.meta.url));
   const result = spawnSync(process.env.STAGE_PYTHON || 'python3',
-      ['-B',script,input,packs,output],{input:JSON.stringify({lips,...motion(rig)}),stdio:['pipe','inherit','inherit']});
+      ['-B',script,input,packs,output],{input:JSON.stringify({digest,lips,...motion(rig)}),stdio:['pipe','inherit','inherit']});
   if(result.error)throw result.error;
   assert.equal(result.status,0,'stage compiler failed');
 }

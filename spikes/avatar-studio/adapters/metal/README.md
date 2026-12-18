@@ -1,6 +1,6 @@
 # 隔离 Metal 窗口
 
-从同一份本机可信、已校准的 live-review 离线页提取一个角色。只读取内嵌 JSON。准备器以 pose-v1 校验输出，运行时只读取这个适配器的包。不要使用外来包，SHA-256 只检查传输完整性。完整素材、包、测试原件和构建产物保存在仓库外。
+从同一份本机可信、已校准的 live-review 离线页提取一个角色。只读取内嵌 JSON。默认准备器校验 pose-v1。栖光的 C03 动作使用下文独立的 --stage 准备路径。不要使用外来包，SHA-256 只检查传输完整性。完整素材、包、测试原件和构建产物保存在仓库外。
 
 在本目录下指定 SSD1 的新目录 `$OUT`、离线页 `$PAGE` 和对应的角色索引 `$INDEX`。需要 macOS、Xcode、Node、Python，独立校准和像素对照另需本机 Playwright Chromium。
 
@@ -91,3 +91,30 @@ PYTHONPATH="$PWD" python3.12 -B spikes/avatar/pet/metal_invite_acceptance.py "$O
 `-DMETAL_INVITE_DRAG`、`-DMETAL_INVITE_AUDIT_FAULT`，各自固定配置后用 `drag`、`fault`。
 插桩只向独立窗口发本地事件。paired 检查继续聊天、跳过文字绘制、原因、关闭、暂停、
 丢失首次写回复后只读确认，以及暂挂本次子进程后的回退和重配。全部使用十秒 mock 调度。
+## R-P5 栖光 C03 原版服装
+
+启动配置沿用原来的三个字段 `binary`、`package`、`sha256`。包路径指向准备后的单文件，重新计算这三个文件的摘要。蓝色大肥鱼继续走原来的 pose-v1 准备和检查路径。正式桌宠、邀请回执和默认入口不变。
+
+在此目录用可信的 Lab29 c03-stage-v1 导出和旧帧包构建。选用原始金色星饰、原始左右视图和 bank，确保与表情及书本原图一致。不会加载导出器里试色的 variant.views。准备器需要 Node 及带 Pillow、NumPy 的 Python 3.12 或更新版本。`$PACKS` 放入四个以描述摘要命名的 plist（两套表情及两套书本动作），以及由 natural_idle.derive 从 R03 验证生成的 natural-idle-r01.plist。
+
+```sh
+umask 077
+bash build.sh "$OUT"
+STAGE_PYTHON=python3 node prepare.mjs "$STAGE" "$PACKS" "$OUT/stage.avatar" --stage
+python3 preview.py "$OUT/MetalPreview" "$OUT/stage.avatar"
+```
+
+桌面模式由已有开发配对入口启动。单击轮换日常和工作装表情，停留四秒。双击挥手，拖动调整位置。按住 Option 单击阅读，Shift 单击合书，Command 单击请求踱步。空闲 12 秒后首次往返，完成后间隔 45 秒。指针经过会暂停步态，恢复时沿用已提交的脚步。对话优先，倾听时认真，收到 speaking 时使用 E02 配准的开口曲线，结束后收口。声音未送入渲染器，嘴型根据说话阶段的时间变化。R03 自然眨眼仅应用于配准的正面 E02，等待 4 至 9 秒，三相位时长为 70、80、70 毫秒。
+
+- 准备器复用 TurnWalker、Overlay、关节解算和嘴型采样，输出控制表、眼口局部图集及独立 PNG。帧表保留所有相位的原始时长与图像引用。全身图准备为 543×724，转身帧保留 564×728，原画坐标用于绑定。原生着色器做插值、遮罩、逆向关节采样和预乘合成。左转使用既有九采样轨道的中性视图交接，右转使用双向各 43 帧。
+- 运行时按 C03METAL 文件头选择适配器。只读索引，逐次请求校验压缩数据、尺寸及摘要。按 MTLTexture.allocatedSize 管理 24 MiB LRU，本帧纹理受保护。静立、不可见时清掉非当前纹理。预算不含合成表面、drawable、解码暂存区和系统开销。解码在编码前同步进行。若帧耗时过长，时钟顺延以避免跳过未提交的关键姿态。
+- GPU 检查头部、躯干、下身覆盖，拒绝空白、非预乘和不透明裁边。pose-v1 沿用原保护区与眼区审计。点击采样同一个已通过审计的合成面，阈值为 alpha ≥ 128。原生窗口不链接 WebKit 或 JavaScriptCore。
+
+### 专项验收
+
+```sh
+xcrun clang++ -std=c++20 -O3 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore StageTests.mm -o "$OUT/StageTests"
+"$OUT/StageTests" "$OUT/stage.avatar" "$OUT/Audit.metal"
+```
+
+只在独立验收目录中用 build.sh 的编译命令加 `-DSTAGE_AUDIT` 构建 Window.mm，并重新固定可执行文件摘要。仪器版在配对的透明 C03 浮窗内投递局部 NSEvent，记录通过审核并提交给 drawable 的 BGRA 帧摘要、动作、缓存和窗口边界。每个进程写一份独立的 stage-PID.jsonl。测试时在浮窗启动约 33 秒后通过快捷聊天提交一条真实对话，持续观测至少 180 秒后退出。运行 `python3 stage_report.py "$TRACE" "$OUT/stage.avatar"` 核对矩阵。冷切换计时包含从取帧、解码、GPU 审计到提交呈现命令的时间，未测物理屏幕发光时刻。常规版本不投递测试事件，仅在主动邀请取证时回读对应帧。

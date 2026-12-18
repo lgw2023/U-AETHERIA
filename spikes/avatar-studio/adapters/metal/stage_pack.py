@@ -184,6 +184,17 @@ def body(pack, doc, charts, neutral):
     pack.meta["legs"] = origins + [0, 0]
 
 
+def books(pack, root):
+    for motion in (work_motion.BASE, work_motion.WORK):
+        spec = work_motion.MotionPackage(SimpleNamespace(root=root), motion)
+        data = plistlib.loads((root / (motion.digest + ".plist")).read_bytes())
+        spec.validate_content(data, None)
+        entries = work_motion.image_sources(data["spec"])
+        for entry, png in zip(entries, data["images"], strict=True):
+            pack.add(entry["sha256"], half(image(png)))
+        pack.meta[motion.outfit] = [[step["sha256"], step["ms"]] for step in data["spec"]["phases"]]
+
+
 def main(source, root, output):
     raw = source.read_bytes()
     require(raw[:16] == b"AVATAR-STUDIO/1\n" and sha(raw[81:]).encode() == raw[16:80])
@@ -191,8 +202,10 @@ def main(source, root, output):
     pack = Archive()
     pack.meta["source"] = sha(raw)
     charts = json.load(sys.stdin)
+    require(charts["digest"] == pack.meta["source"])
     neutral = face(pack, root, doc["rig"], charts["lips"])
     body(pack, doc, charts, neutral)
+    books(pack, root)
     pack.write(output)
 
 
