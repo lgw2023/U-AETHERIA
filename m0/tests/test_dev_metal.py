@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from aetheria_m0 import dev_metal
+from m0.tests.test_avatar_signal import SignalFixture
 
 
 class PreviewTests(unittest.IsolatedAsyncioTestCase):
@@ -123,3 +124,101 @@ with Path(sys.argv[1]).with_suffix('.seen').open('a') as log:
             if host.returncode is None:
                 host.terminate()
                 await host.wait()
+
+
+class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
+    async def test_switch_in_validation_discards_stale_packet(self):
+        self.surface()
+        key = dev_metal.binding(self.core)
+        projection = dev_metal.BoundProjection(self.core, key, 1, "a"*64)
+        self.store.submit("private-op", "private input", scope=self.scope)
+        original = self.core.command
+
+        async def switch(request):
+            result = await original(request)
+            if request["method"] == "workshop_validate":
+                self.surface("retire")
+            return result
+
+        with patch.object(self.core, "command", switch):
+            with self.assertRaises(dev_metal.BindingChanged):
+                await projection.snapshot()
+        await projection.retire()
+
+    async def test_rebind_drains_old_child_and_never_claims_pet(self):
+        from m0.tests.test_identity_conversation import new_conversation
+        queue = asyncio.Queue()
+        closed = []
+
+        async def follow(projection, *files, observe):
+            await projection.snapshot()
+            await queue.put(projection)
+            try:
+                if projection.generation == 1:
+                    await asyncio.Future()
+            finally:
+                await projection.retire()
+                closed.append(projection.generation)
+
+        self.surface(available=False)
+        with patch.object(dev_metal, "load_config", return_value=()):
+            async with asyncio.timeout(5):
+                task = asyncio.create_task(dev_metal.watch(self.core, None, follow))
+                first = await queue.get()
+                self.assertEqual(first.companion_surface, "first")
+                self.assertNotEqual(first.surface, first.companion_surface)
+                self.surface("retire")
+                _, self.scope = new_conversation(self.store)
+                self.fields = self.scope._asdict()
+                self.surface(surface="second")
+                second = await queue.get()
+                await task
+                self.assertEqual(closed, [1, 2])
+                self.assertEqual(second.scope, self.scope)
+                self.assertEqual(first.surface, second.surface)
+                self.assertEqual(self.proactive.presence.surface, "second")
+                self.assertEqual(len(self.core.workshop.surfaces), 1)
+                self.age(60000)
+                self.assertIsNone(dev_metal.binding(self.core))
+
+    async def test_only_fresh_reviewed_speech_once(self):
+        from aetheria_m0.history import build
+        from aetheria_m0.identity import now_ms
+        self.surface()
+        key = dev_metal.binding(self.core)
+        self.core.schema = True
+        self.core.active = self.core.review_operation = "reply"
+        self.store.submit("reply", "private text", scope=self.scope)
+        self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
+        self.store.claim("session")
+        self.store.bound("reply", "native")
+        preview = dev_metal.BoundProjection(self.core, key, 1, "a"*64)
+        self.assertEqual((await preview.snapshot())["phase"], "listening")
+        self.store.settle("reply", "completed", [{"messageId": "review-intact-" + "a"*32,
+                                                 "text": "private answer"}], source="core")
+        self.core.active = None
+        packet = await preview.snapshot()
+        self.assertEqual(packet["phase"], "speaking")
+        self.assertNotIn("private", json.dumps(packet))
+        self.assertLessEqual(packet["expires_at"], now_ms() + 1200)
+        with patch.object(dev_metal, "now_ms", return_value=packet["expires_at"]):
+            self.assertEqual((await preview.snapshot())["phase"], "idle")
+            self.assertEqual((await preview.snapshot())["phase"], "idle")
+        await preview.retire()
+        rebound = dev_metal.BoundProjection(self.core, key, 2, preview.surface)
+        self.assertEqual((await rebound.snapshot())["phase"], "idle")
+        await rebound.retire()
+
+    async def test_silent_and_cancelled_turns_never_speak(self):
+        self.surface()
+        preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "a"*64)
+        self.core.schema = True
+        self.core.active = self.core.review_operation = "cancelled"
+        self.store.submit("cancelled", "private", scope=self.scope)
+        self.assertEqual((await preview.snapshot())["phase"], "listening")
+        from aetheria_m0.history import build
+        self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
+        self.store.claim("session")
+        self.store.settle("cancelled", "cancelled", [], source="core")
+        self.assertEqual((await preview.snapshot())["phase"], "idle")
+        await preview.retire()
