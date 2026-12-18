@@ -320,6 +320,49 @@ class CognitiveTests(unittest.TestCase):
         with patch.dict("os.environ", {"AETHERIA_DIALOGUE_KEY": "synthetic-key"}):
             return read_route(directory)
 
+    def test_live_social_references_require_a_separate_grant(self):
+        memory = self.approve(JOINT, 2)
+        self.relationship(memory, "trust", 0)
+        self.emotion(self.approve("我们完成了散步"))
+        preview = self.snapshot().manifest
+        with TemporaryDirectory() as root:
+            for categories in (MEMORY_CATEGORIES, COMBINED_CATEGORIES):
+                route = self.live_route(Path(root), categories=categories)
+                dst = ProviderRecipient.from_live(route)
+                request = LiveMemoryContextRequest(self.other, "hello", dst, route.snapshot())
+                live = self.cognitive.build_live_memory(request).manifest
+                self.assertTrue(self.cognitive.check(self.other, live, dst, dispatch=True).allows(dispatch=True))
+                for name in ("relationship", "emotion"):
+                    for refs in (preview["included_refs"][name], [{}], [{"candidate_id": "missing"}]):
+                        self.assertTrue(refs)
+                        altered = dict(live, included_refs={**live["included_refs"], name: refs})
+                        self.assertFalse(self.cognitive.check(self.other, altered, dst).allows())
+                    stale = dict(live, **{name + "_version": -1})
+                    check = self.cognitive.check(self.other, stale, dst, dispatch=True)
+                    self.assertTrue(check.allows())
+                    self.assertFalse(check.allows(dispatch=True))
+
+    def test_live_receipts_cover_all_typed_ancestors(self):
+        from m0.tests.hybrid_recall_benchmark import RECIPIENT, ROUTE, seed, setup
+        scope = setup(self.store)
+        with self.store.db:
+            parent = seed(self.store, scope, 250, "First")
+            child = seed(self.store, scope, 251, "Second", parents=[(parent, 1, "context")])
+        self.cognitive.assisted_binding = lambda *a, **kw: ("binding",)
+        request = LiveMemoryContextRequest(scope, "hello", RECIPIENT, ROUTE)
+        live = self.cognitive.build_live_memory(request).manifest
+        sources = [dict(memory_id=parent, version=1, recall_receipt=parent)]
+        ref = dict(memory_id=child, version=1, recall_receipt=child, subject_actor_id=self.owner,
+                   progress_sources=sources)
+        live["included_refs"]["memory"] = [ref]
+        check = lambda: self.cognitive.check(scope, live, RECIPIENT)
+        self.assertTrue(check().allows(), check())
+        ref["progress_sources"] = []
+        self.assertFalse(check().allows())
+        ref["progress_sources"] = sources
+        self.store.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (child,))
+        self.assertIn("memory_use_revoked", [i.reason for i in check().issues])
+
     def test_current_input_only_filters_sources_before_projection(self):
         self.approve("我喜欢咖啡")
         self.edit_persona(1)

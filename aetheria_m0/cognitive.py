@@ -1047,6 +1047,12 @@ class CognitiveContextOrchestrator:
 
     def check(self, scope, manifest, recipient=None, *, dispatch=False, include_history=True):
         """Return typed causes. A refresh affects dispatch, while revocation affects output."""
+        try:
+            return self._check(scope, manifest, recipient, dispatch, include_history)
+        except (Rejected, KeyError, TypeError, ValueError, AttributeError, OverflowError):
+            return ContextInvalidationResult((ContextIssue("policy", "invalid_context_reference", {}),))
+
+    def _check(self, scope, manifest, recipient, dispatch, include_history):
         if manifest.get("orchestrator_version") != VERSION:
             return ContextInvalidationResult((ContextIssue("policy", "orchestrator_version_unsupported", {}),))
         strategy = manifest.get("composition_strategy", PREVIEW_STRATEGY)
@@ -1077,11 +1083,19 @@ class CognitiveContextOrchestrator:
         if live_mode and (not saved_recipient.get("grant") or manifest.get("route_grant") != saved_recipient.get("grant")
                           or not saved_recipient.get("endpoint")):
             issues.append(ContextIssue("policy", "provider_recipient_unapproved", saved_recipient))
-        if strategy == LIVE_PERSONA_STRATEGY:
-            purposes = manifest.get("authorized_purposes", ())
-            if (PERSONA_CATEGORY not in purposes or
-                    (manifest["included_refs"].get("memory") and MEMORY_CATEGORY not in purposes)):
+        if live_mode:
+            purposes = manifest["authorized_purposes"]
+            selected = manifest["included_refs"]
+            if ("conversation" not in purposes or
+                    (strategy == LIVE_MEMORY_STRATEGY and (MEMORY_CATEGORY not in purposes or selected.get("persona"))) or
+                    (strategy == LIVE_PERSONA_STRATEGY and PERSONA_CATEGORY not in purposes) or
+                    (selected.get("memory") and MEMORY_CATEGORY not in purposes)):
                 issues.append(ContextIssue("policy", "category_unapproved", {}))
+            # Neither legacy route authorizes social evidence. Reject even a
+            # current candidate, without opening the corresponding ledger.
+            for name in ("relationship", "emotion"):
+                if selected.get(name) or name in manifest["included_blocks"] or manifest["outbound_mapping"].get(name):
+                    issues.append(ContextIssue(name, name + "_use_revoked", {}))
         if recipient is not None and asdict(recipient) != saved_recipient:
             issues.append(ContextIssue("policy", "provider_recipient_changed", saved_recipient))
         if issues:
@@ -1108,11 +1122,23 @@ class CognitiveContextOrchestrator:
                                                                   ref["memory_id"], ref["version"], now)
             if reasons:
                 issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in reasons)
-            elif self.store.memory.assisted_version(ref["memory_id"],ref["version"]):
+            elif "recall_receipt" in ref or self.store.memory.assisted_version(ref["memory_id"], ref["version"]):
                 valid = self.store.db.execute("""SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?
                     AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
                     (ref["memory_id"],ref["version"],ref.get("recall_receipt"),self.recall_binding(scope),
                      digest(saved_recipient),revision)).fetchone()
+                if live_mode and valid:
+                    from .typed_memory import closure, version_kind
+                    key = ref["memory_id"], ref["version"]
+                    if version_kind(self.store.memory, scope[:2], *key):
+                        # A truncated ancestor list must not hide a revoked receipt.
+                        frozen = {(r["memory_id"], r["version"]): r["recall_receipt"]
+                                  for r in (ref, *ref.get("progress_sources", ()))}
+                        try:
+                            valid = frozen == closure(self.store.memory, scope[:2], revision, *key, at=now,
+                                                      receipt=(digest(saved_recipient), self.recall_binding(scope)))
+                        except Rejected:
+                            valid = False
                 if not live_mode or not valid:
                     issues.append(ContextIssue("memory", "memory_use_revoked", ref))
         if strategy == LIVE_PERSONA_STRATEGY:
@@ -1196,12 +1222,13 @@ class CognitiveContextOrchestrator:
             if strategy != LIVE_MEMORY_STRATEGY:
                 if self.store.persona.current(scope[:2]) != manifest["persona_version"]:
                     issues.append(ContextIssue("persona", "persona_version_changed", {"version": manifest["persona_version"]}, hard=False))
-            if not live_mode:
+            if not live_mode or "relationship_version" in manifest:
                 relationship = self.store.relationship.project(scope.character_id, manifest["subject_actor_id"])
                 if relationship["version"] != manifest["relationship_version"]:
                     issues.append(ContextIssue("relationship", "relationship_version_changed",
                                                {"version": manifest["relationship_version"]}, hard=False))
-                emotion = self.store.emotion.project(scope.character_id)
+            if not live_mode or "emotion_version" in manifest:
+                emotion = self.store.emotion.project(scope.character_id, read_only=live_mode)
                 expected = tuple((ref["candidate_id"], ref["precision"]) for ref in selected.get("emotion", ()))
                 actual = (emotion.get("candidate_id"), emotion["precision"])
                 if emotion["version"] != manifest["emotion_version"] or expected and expected != (actual,):
