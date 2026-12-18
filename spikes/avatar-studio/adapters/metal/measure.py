@@ -15,10 +15,13 @@ MODES = ('static', 'idle', 'recovery', 'background')
 
 
 def analyze(records, mode):
-    def one(name):
-        row, = [r for r in records if r['name'] == name]
+    def one(name, source=records):
+        row, = [r for r in source if r['name'] == name]
         return row
     start, end = one('begin'), one('end')
+    cold = [r for r in records if r['t'] < start['t']]
+    def stages(rows, origin, names):
+        return {k:[1000*(one(k,rows)['t']-origin['t']),one(k,rows)['rss']/2**20] for k in names}
     elapsed = end['t'] - start['t']
     samples = [r for r in records if r['name'] in ('begin', 'sample', 'end')]
     assert elapsed >= 180 and len({r['pid'] for r in records}) == 1
@@ -45,12 +48,14 @@ def analyze(records, mode):
                   gap=max(b['t']-a['t'] for a,b in zip(samples,samples[1:])),
                   hz=safe/elapsed, counts={k:delta(k) for k in
                   ('issued','safe','completed','callbacks','presented','retired','taps','returns')},
-                  stages={k:[1000*(one(k)['t']-one('launch')['t']),one(k)['rss']/2**20]
-                          for k in ('load','textures','ready','firstSafe','firstCallback')})
+                  stages=stages(cold,one('launch'),('load','textures','ready','firstSafe','firstCallback')))
     if safe:
         result['ms'] = {k:delta(k)/safe for k in ('poseMS','encodeMS','auditMS','gpuMS')}
     if mode == 'background':
-        result.update(before=one('beforeHide')['rss']/2**20,
+        warm = [r for r in records if r['t'] > end['t']]
+        assert all(delta(k)==0 for k in ('issued','completed','callbacks'))
+        result.update(wakeStages=stages(warm,one('wake'),('load','textures','ready','wakeCallback')),
+                      before=one('beforeHide')['rss']/2**20,
                       wakeMS=1000*(one('wakeCallback')['t']-one('wake')['t']),
                       wakeSafe=one('exit')['safe']-end['safe'])
         assert result['wakeSafe']>0 and one('wakeCallback')['visible']
