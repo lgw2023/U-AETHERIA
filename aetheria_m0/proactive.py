@@ -7,7 +7,7 @@ import json
 import re
 import time
 
-from . import named_event, progress_event
+from . import named_event, progress_event, typed_memory
 from .auto_followup import AutoFollowup, MESSAGES as FOLLOWUP_MESSAGES, REASON as AUTO_FOLLOWUP, STAMP as BINDING_STAMP
 from .contextual_companion import ContextualCompanion
 from .social_evidence import write_transaction
@@ -56,7 +56,7 @@ def single_event(topic):
 
 
 def invitation(topic):
-    if topic.startswith(progress_event.TOPIC + "."):
+    if topic.startswith(("m2.", progress_event.TOPIC + ".")):
         return PROGRESS_INVITATION
     return EVENT_INVITATION if topic.startswith(named_event.TOPIC + ".") else FOLLOWUP_MESSAGES[topic]
 
@@ -155,7 +155,79 @@ class Proactive:
             "character": character["display_name"], "conversation": conversation["title"] or f"会话 {conversation['number']}"
         }
 
+    def typed_invitation(self, scope, permission, mid, version, now):
+        """Local preview/confirmation uses sealed metadata only, never the account or its summary."""
+        memory = self.store.memory
+        if memory.access(scope.character_id) != (scope[:2], permission):
+            raise Rejected("evidence_unavailable")
+        owner = memory.owner_actor()
+        visited, limits = {}, []
+
+        def visit(key, depth):
+            typed_memory.check(depth <= 8)
+            if key in visited:
+                typed_memory.check(visited[key] and depth + visited[key] <= 9)
+                return visited[key]
+            typed_memory.check(len(visited) < 32)
+            visited[key] = 0
+            kind = typed_memory.version_kind(memory, scope[:2], *key)
+            typed_memory.check(kind)
+            table = typed_memory.TABLE[kind]
+            state = "phase" if kind == "event" else "state"
+            bounds = "d.due_from,d.due_until" if kind == "open_loop" else "NULL,NULL"
+            row = self.db.execute(f"""
+                SELECT i.topic,v.valid_from,v.valid_until,d.valid_at,d.invalid_at,d.{state},{bounds}
+                FROM {table} d JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
+                JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(d.owner_id,d.character_id,d.memory_id)
+                JOIN memory_source_links l USING(owner_id,character_id,memory_id,version)
+                JOIN memory_evidence e ON e.id=l.evidence_id AND e.id=d.source_evidence_id
+                JOIN experience_sources x ON x.source_event_id=e.source_event_id
+                JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q USING(operation)
+                JOIN turns t USING(operation)
+                WHERE (d.owner_id,d.character_id,d.memory_id,d.version)=(?,?,?,?)
+                  AND i.memory_type='summary' AND i.visibility_scope='character_private'
+                  AND i.subject_actor_id=? AND d.source_speaker_id=? AND x.actor_id=?
+                  AND v.permission_version=? AND e.permission_version=? AND v.sensitivity='ordinary'
+                  AND v.status='active' AND c.state='active' AND q.context_generation=c.context_generation
+                  AND q.withdrawn_at IS NULL AND t.state='completed' AND d.modality IN ('asserted','planned','corrected')
+                  AND NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE memory_id=d.memory_id)
+                  AND NOT EXISTS (SELECT 1 FROM memory_invalidations WHERE (memory_id,version)=(d.memory_id,d.version))
+                  AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns WHERE operation=x.operation)
+            """, (*scope[:2], *key, owner, owner, owner, permission, permission)).fetchone()
+            typed_memory.check(row and row[0].startswith("m2." + kind + "."))
+            _, start, end, valid, invalid, phase, due, until = row
+            typed_memory.check(start <= now and all(t is None or t <= now for t in (valid, due)))
+            limits.extend(t for t in (end, invalid, until) if t is not None)
+            allowed = {"open_loop": ("open", "deferred"), "relation": ("confirmed", "corrected"),
+                       "event": ("intended", "planned", "in_progress", "changed")}
+            typed_memory.check(phase in allowed[kind] or (depth > 1 and kind == "event" and phase == "completed"),
+                               "followup_topic_unavailable")
+            parents = self.db.execute("""SELECT parent_memory_id,parent_version FROM memory_dependencies
+                WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)""", (*scope[:2], *key))
+            visited[key] = 1 + max((visit(tuple(parent), depth+1) for parent in parents), default=0)
+            return visited[key]
+
+        visit((mid, version), 1)
+        typed_memory.check(not limits or now < min(limits))
+        return dict(topic="m2.followup", memory_type="summary", valid_until=min(limits, default=None))
+
+    def invitation_preview(self, scope, permission, mid, version, now):
+        if typed_memory.version_kind(self.store.memory, scope[:2], mid, version):
+            return self.typed_invitation(scope, permission, mid, version, now)
+        return self.followup_memory(scope, permission, mid, version, now, single=True)
+
     def followup_memory(self, scope, permission, memory_id, version, now, *, metadata_only=False, single=False):
+        if single and typed_memory.version_kind(self.store.memory, scope[:2], memory_id, version):
+            active, stamp, _ = self.target(scope)
+            settings = self.settings(scope)
+            if (not active or stamp[0] != permission or not settings["enabled"] or settings["content_mode"] != "local"
+                    or not self.db.execute("""SELECT 1 FROM proactive_followups
+                        WHERE (owner_id,character_id,conversation_id,memory_id,memory_version)=(?,?,?,?,?)
+                        AND (permission_version,conversation_version,context_generation)=(?,?,?)
+                        AND authorized_at<=? AND expires_at>?""",
+                        (*scope, memory_id, version, *stamp, now, now)).fetchone()):
+                raise Rejected("evidence_unavailable")
+            return self.typed_invitation(scope, permission, memory_id, version, now)
         memory = self.store.memory_projection.approved(
             scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now,
             metadata_only=metadata_only)
@@ -183,7 +255,7 @@ class Proactive:
             raise Rejected("archived")
         if not settings["enabled"] or settings["content_mode"] != "local":
             raise Rejected("followup_requires_local")
-        memory = self.followup_memory(scope, stamp[0], memory_id, version, self.clock(), single=True)
+        memory = self.invitation_preview(scope, stamp[0], memory_id, version, self.clock())
         return {**names, "stamp": list(stamp), "settings_version": settings["version"],
                 "message": invitation(memory["topic"])}
 
@@ -226,7 +298,7 @@ class Proactive:
         memory_id, version = change["followup_memory"], change["followup_version"]
         if not settings["enabled"] or settings["content_mode"] != "local":
             raise Rejected("followup_requires_local")
-        memory = self.followup_memory(scope, stamp[0], memory_id, version, now, single=True)
+        memory = self.invitation_preview(scope, stamp[0], memory_id, version, now)
         expires = min(now + FOLLOWUP_TTL, memory["valid_until"] or now + FOLLOWUP_TTL)
         self.db.execute("""
             INSERT OR REPLACE INTO proactive_followups VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)

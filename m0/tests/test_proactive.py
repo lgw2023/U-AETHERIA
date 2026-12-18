@@ -375,6 +375,82 @@ class ProactiveTests(ProactiveFixture, TestCase):
             self.assertEqual(tuple(upgraded.db.execute("SELECT * FROM proactive_settings").fetchone()), before + (0,))
             self.assertEqual(upgraded.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
+    def typed_seed(self, number, kind="open_loop", state="open", parents=(), **fields):
+        from m0.tests.hybrid_recall_benchmark import seed
+        with self.store.db as db:
+            self.store.memory.subject(self.scope[:2], "owner")
+            db.execute("INSERT OR IGNORE INTO extraction_grants VALUES (?,?,?,'binding','{}','fixture',8,0)",
+                       (self.scope.character_id, *self.scope[:2]))
+            text = f"Reviewed item {number}"
+            parts = {"open_loop": dict(holder="owner", commitment=text, loop_kind="owner_plan", state=state),
+                     "event": dict(actor="owner", action=text, phase=state),
+                     "relation": {"from":"owner", "to":"character", "relation":text, "direction":"directed",
+                                  "state":state}}
+            payload = dict(kind=kind, speaker="owner", quote=text, content=text, evidence_id="source",
+                           modality="asserted", **parts[kind], **fields)
+            mid = seed(self.store, self.scope, number, text, payload=payload, parents=parents)
+        self.wall = now_ms()+100
+        return mid
+
+    def test_typed_invitation_requires_independent_one_time_grant(self):
+        mid = self.typed_seed(900)
+        self.change()
+        args = self.scope, 1, mid, 1, self.wall
+        preview = self.command("proactive_followup_preview", memory_id=mid, memory_version=1)
+        self.assertNotIn("Reviewed", str(preview))
+        for meta in (False, True):
+            with self.assertRaises(Rejected):
+                self.proactive.followup_memory(*args, single=True, metadata_only=meta)
+        with self.store.db:
+            self.store.db.execute("UPDATE assisted_recall SET enabled=0")
+        self.change(followup_memory=mid, followup_version=1)
+        self.assertNotIn("content", self.proactive.followup_memory(*args, single=True))
+        self.store.close()
+        self.store = Store(self.path)
+        self.open()
+        self.busy = True
+        self.due()
+        self.assertEqual(self.proactive.last_reason, "busy")
+        self.busy = False
+        self.due()
+        event = self.event()
+        card = self.surface("claim", event_id=event)
+        self.assertEqual(card["reason"], "memory_followup")
+        self.assertEqual(card["message"], preview["message"])
+        self.stage(event, "displayed", STAGES)
+        self.stage(event, "continued")
+        self.due()
+        self.assertEqual(self.surface("claim", event_id=self.event())["reason"], "scheduled_check_in")
+
+    def test_typed_expiry_and_withdrawal_before_claim(self):
+        mid = self.typed_seed(930, due_until=now_ms()+10000)
+        self.plan_followup(mid)
+        self.age(11000)
+        self.assertIsNone(self.status()["followup"])
+        with self.assertRaises(Rejected):
+            self.change(followup_memory=mid, followup_version=1)
+        mid = self.typed_seed(931, "event", "in_progress")
+        self.change(followup_memory=mid, followup_version=1)
+        self.due()
+        event = self.event()
+        self.change(cancel_followup=self.status()["followup"]["key"])
+        self.assertFalse(self.surface("claim", event_id=event))
+        self.assertIsNone(self.status()["followup"])
+
+    def test_typed_terminal_state_and_ancestor_invalidation(self):
+        self.change()
+        for n, (kind, state) in enumerate((("event", "cancelled"), ("event", "completed"),
+                                           ("relation", "ended"), ("open_loop", "withdrawn"))):
+            mid = self.typed_seed(910+n, kind, state)
+            with self.assertRaises(Rejected):
+                self.change(followup_memory=mid, followup_version=1)
+        parent = self.typed_seed(920, "event", "planned")
+        child = self.typed_seed(921, "relation", "confirmed", [(parent, 1, "context")])
+        self.change(followup_memory=child, followup_version=1)
+        self.assertIsNotNone(self.status()["followup"])
+        self.store.memory.review(self.scope.character_id, parent, "forget", dict(action="forget", expected_version=1))
+        self.assertIsNone(self.status()["followup"])
+
     def plan_followup(self, mid):
         self.change()
         status = self.status()
