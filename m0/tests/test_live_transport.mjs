@@ -1059,3 +1059,23 @@ test('role protocol requires an explicit V3 marker, preserving legacy prompts', 
   for (const role_schema of [null, '', 'future']) assert.throws(() => prompt({ role_schema }))
   assert.throws(() => prompt({ role_schema: 'semantic_roles_v1', schema: 'grounded_reply_v2' }))
 })
+
+test('V3 labels match the exact evidence order without changing admitted text', async () => {
+  const { labelSources, groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const nonce = '0123456789abcdef'
+  const archive = { ...doc, grounding: { nonce, role_schema: 'semantic_roles_v1', schema: 'grounded_reply_v3',
+    public_chars: 0, delivery: null }, turns: [
+    { entries: [{ role: 'user', text: 'intro' }, { role: 'assistant', text: 'hello' }] },
+    { entries: [{ role: 'user', text: 'next' }] }], memory: [{ type: 'fact', content: 'note' }] }
+  const before = structuredClone(archive)
+  const labeled = labelSources(archive)
+  assert.deepEqual(archive, before)
+  const entries = labeled.turns.flatMap(t => t.entries).concat(labeled.memory)
+  assert.deepEqual(entries.map(e => [e.evidence_id, e.text ?? e.content]),
+    ['intro', 'hello', 'next', 'note'].map((s, i) => [nonce + '.' + (i + 1), s]))
+  const prompt = groundedInstructions(archive)
+  assert.ok(!prompt.includes('"evidence_id":"' + nonce + '.0"'))
+  assert.match(prompt, /Identity and persona describe you only/)
+  assert.match(prompt, /read-only/)
+  assert.ok(prompt.endsWith([0, 1, 3, 4].map(i => nonce + '.' + i).join(', ')))
+})

@@ -1006,6 +1006,8 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
+            if self.schema_v2:
+                capability["cognition_follow"] = 1
             return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_followup": 1, "proactive_auto_followup": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_overview": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "persona_control_receipts": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")

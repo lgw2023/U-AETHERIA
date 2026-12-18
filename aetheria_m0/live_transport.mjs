@@ -187,6 +187,17 @@ export function generationOptions(config, schema, body) {
 
 // Mirror evidence_verifier.evidence. Labels refer only to material already in
 // the bounded archive. Never send local actor, conversation or operation IDs.
+// Only decorate validated, admitted sources. Never take IDs from their text.
+// Match evidence_verifier.evidence: the final user block occupies slot zero.
+export function labelSources(archive) {
+  let index = 1
+  const label = item => ({ ...item, evidence_id: archive.grounding.nonce + '.' + index++ })
+  return { ...archive,
+    turns: archive.turns.map(turn => ({ ...turn, entries: turn.entries.map(label) })),
+    ...(archive.memory ? { memory: archive.memory.map(label) } : {}),
+  }
+}
+
 export function groundedInstructions(archive) {
   const meta = archive.grounding
   const compact = modernReplies.includes(meta?.schema)
@@ -233,6 +244,10 @@ export function groundedInstructions(archive) {
     'matching original or shortened delivery respectively, quoting the entire last delivered assistant entry. ' +
     'Never reconstruct omissions. Every quote is a nonempty contiguous copy of its source.',
     ...(roles ? [
+      'This chat is read-only. Never claim you saved, memorized, updated or will retain anything. ' +
+      'Seeing a message, a candidate or a retrieved memory is not a write receipt. ' +
+      'Identity and persona describe you only. Never use them in basis, even for an opinion. ' +
+      'Keep subjective impressions tentative. Cite any concrete premises from the user. ' +
       'Assistant entries never go in basis. Separate parts, replacing ID and words with actual evidence: ' +
       '{"kind":"said","text":"words","evidence_id":"ID","quote":"words"} for a verbatim excerpt. ' +
       '{"kind":"complete_previous","text":"whole reply","evidence_id":"ID","quote":"whole reply"} ' +
@@ -245,8 +260,11 @@ export function groundedInstructions(archive) {
     'Allowed IDs ' + labels.map((label, n) => meta.nonce+'.'+n+'='+label).join(', '),
     ...(roles ? [
       'Before returning JSON, check EVERY basis item, including those in opinion and question. ' +
-      'Write relation.mode first, including for ordinary statements. Example for the current user explicitly stating their own action: ' +
-      '{"evidence_id":"' + meta.nonce + '.0","quote":"…","relation":{"mode":"asserted","actor":"owner","action":"…"}}. ' +
+      'Choose the source FIRST. For prior words use the ID of the exact user entry or memory in Allowed IDs, also shown beside it when space permits. ' +
+      'Slot 0 is exclusively the final user message after the archive. Never cite it for earlier statements ' +
+      'unless the quote is also present there. Verify each quote occurs verbatim in that exact source. ' +
+      'Write relation.mode first. Replace ID with the chosen source ID: ' +
+      '{"evidence_id":"ID","quote":"…","relation":{"mode":"asserted","actor":"owner","action":"…"}}. ' +
       'Never omit mode. Quote prior assistant speech in its own part, never as proof of an event. ' +
       'Only these IDs can appear inside basis: ' +
       labels.flatMap((label, i) => (i === 0 || label.endsWith(' user') || label.startsWith('memory['))
@@ -940,14 +958,20 @@ if (env.AETHERIA_LIVE_CONFIG) {
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
     const system = structuredReply ? groundedInstructions(archive)
       : conversationInstructions(archive, admission.text, Boolean(textHandoff), admission.guidance)
-    const payload = JSON.stringify({
+    const context = structuredReply && archive.grounding.role_schema === 'semantic_roles_v1'
+      ? admission.context.slice(0, markerIndex + marker.length) + JSON.stringify(labelSources(archive))
+      : admission.context
+    const render = context => JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true,
       ...generationOptions(config, admission.guidance?.schema, body),
       system,
       messages: [{ role: 'user', content: [
-        { type: 'text', text: admission.context }, { type: 'text', text: admission.text },
+        { type: 'text', text: context }, { type: 'text', text: admission.text },
       ] }],
     })
+    // Stay within the recovery witness limit without truncating evidence.
+    let payload = render(context)
+    if (context !== admission.context && Buffer.byteLength(payload) > 65536) payload = render(admission.context)
     const prefix = env.AETHERIA_LIVE_WITNESS
     const wire = { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
       headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) }

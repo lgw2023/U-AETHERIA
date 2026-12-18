@@ -17,6 +17,8 @@ COMMANDS = {
     "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
     "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
     "cognition_api_review": ("maximum", "days"), "cognition_api_authorize": ("maximum", "days", "review"),
+    "cognition_switch": ("next_conversation_id",),
+    "cognition_follow_review": ("maximum", "days"), "cognition_follow_authorize": ("maximum", "days", "review"),
     "cognition_revoke": ("revision",), "cognition_ignore": ("source_event_id",),
     "cognition_growth": ("field_id",), "cognition_dismiss": ("field_id", "signature"),
     "cognition_receipt": ("request_key",),
@@ -81,7 +83,11 @@ class ContinuousMemory(AssistedMemory):
         binding = {**binding, "discovery_rules": RULES}
         return digest(binding), budget, binding
 
-    def api_binding(self, configured=None, *, ready=True):
+    @staticmethod
+    def follows(grant):
+        return grant is not None and json.loads(grant["binding"]).get("follow_character") is True
+
+    def api_binding(self, configured=None, *, ready=True, follow=None):
         if self.core.schema_v2:
             setting = self.current()
             route = self.core.live
@@ -97,8 +103,14 @@ class ContinuousMemory(AssistedMemory):
                 raise Rejected("memory_api_unavailable")
             binding.update(v3.controls(route.public["max_output_tokens"]), purpose=full_message_claim.PURPOSE,
                            credential_ref=binding["credential_target"]["credential_ref"])
+            if follow is None:
+                follow = self.follows(self.grant(setting))
+            if follow:
+                binding["follow_character"] = True
             v3.transport(binding, v3.INSTRUCTION)
             return digest(binding), binding
+        if follow:
+            raise Rejected("source_ineligible")
         if configured is None:
             configured = memory_api.binding(self.core.config.state)
         binding = {**configured, "discovery_rules": MEMORY_SCHEMA if self.core.schema else full_message_claim.RULES}
@@ -177,7 +189,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         self.invalidate_api_reviews()
 
-    def review(self, scope, setting, maximum, days, *, api=False):
+    def review(self, scope, setting, maximum, days, *, api=False, follow=False):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
@@ -185,7 +197,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("invalid_request")
         revision = self.revision(scope)
         if api:
-            identity, binding = self.api_binding()
+            identity, binding = self.api_binding(follow=follow)
             rules = binding["discovery_rules"]
             instruction = (v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
@@ -211,6 +223,8 @@ class ContinuousMemory(AssistedMemory):
             visible["instruction"] = instruction
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
+        if follow:
+            visible["follow_character"] = True
         return dict(review=review, used=used, sent=sent, maximum=maximum, days=days, **visible), identity, binding
 
     def full_message_api_status(self, grant, used, now, configured):
@@ -240,6 +254,8 @@ class ContinuousMemory(AssistedMemory):
                 else:
                     result["state"] = "exhausted" if used >= grant["max_calls"] else "authorized"
                     result["authorized_recipient"] = recipient(bound)
+                    if self.follows(grant):
+                        result["follow_character"] = True
         return result
 
     def status(self, scope, before=None):
@@ -288,6 +304,8 @@ class ContinuousMemory(AssistedMemory):
         except Rejected as exc:
             configured, model_error = None, str(exc)
         state = self.status_metadata(scope, configured)
+        if self.core.schema_v2:
+            state["cognition_follow"] = 1
         return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
                     items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())
@@ -355,15 +373,48 @@ class ContinuousMemory(AssistedMemory):
             signature = self.growth_signature(scope,plan["field"],plan["persona_version"],plan["evidence"])
             self.db.execute("INSERT OR IGNORE INTO growth_reviews VALUES (?,?)",(signature,attempt))
 
+    def switch(self, scope, target):
+        """Move explicit character consent, never the old conversation's work."""
+        setting = self.current(scope)
+        if not setting:
+            return
+        grant = self.grant(setting)
+        follow = False
+        if (target and self.core.schema_v2 and self.follows(grant) and self.api_grant(grant)
+                and grant["starts_at"] <= self.clock() < grant["expires_at"]):
+            try:
+                identity, binding = self.api_binding(ready=False)
+                follow = (grant["binding_hash"] == identity and json.loads(grant["binding"]) == binding
+                          and self.memory.access(scope.character_id) == (scope[:2], setting["permission_version"]))
+            except Rejected:
+                pass
+        if not follow:
+            self.change_mode(scope, setting, "closed")
+            return
+        # change_mode retires the previous grant, pending work and admitted
+        # attempts in the same transaction. Usage is counted across scopes.
+        self.change_mode(target, None, "local")
+        new = self.current(target)
+        if setting["mode"] == "paused":
+            self.change_mode(target, new, "paused")
+        self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
+                        (new_id(), new["id"], identity, grant["binding"], grant["max_calls"],
+                         grant["starts_at"], grant["expires_at"], new["after_seq"]))
+
     def command(self, scope, method, req, valid_id):
         if (not scope.conversation_id or req.get("owner_id")!=scope.owner_id
                 or req.keys()-{"method","id"}!={"owner_id","character_id","conversation_id",*COMMANDS[method]}):
             raise Rejected("stale_binding")
-        if method=="cognition_depart":
+        if method in ("cognition_depart", "cognition_switch"):
             with self.db:
-                if self.current(scope):
-                    self.core.reflection.retire_idle()
-                self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE (owner_id,character_id,conversation_id)=(?,?,?) AND mode!='closed'",scope)
+                self.db.execute("BEGIN IMMEDIATE")
+                target = None
+                if method == "cognition_switch":
+                    cid = req["next_conversation_id"]
+                    if not valid_id(cid) or cid == scope.conversation_id:
+                        raise Rejected("invalid_request")
+                    target = self.core.store.conversations.scope(scope.character_id, cid)
+                self.switch(scope, target)
             return {}
         self.memory.access(scope.character_id)
         if self.core.store.conversations.get(scope)["state"]!="active":
@@ -406,9 +457,11 @@ class ContinuousMemory(AssistedMemory):
                 if not plan["items"] or plan["signature"]!=req["signature"]:
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
-            elif method in ("cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize"):
+            elif method in ("cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
+                            "cognition_follow_review", "cognition_follow_authorize"):
+                follow = method.startswith("cognition_follow_")
                 plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"],
-                                                       api=method.startswith("cognition_api_"))
+                                                       api=follow or method.startswith("cognition_api_"), follow=follow)
                 if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:

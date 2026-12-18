@@ -102,6 +102,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:
         @"本机来源登记：%@。范围为此角色在本会话中由获准客户端新完成的本人消息。", modes[mode] ?: @"状态未知"]];
     NSDictionary *api = [state[@"full_message_api"] isKindOfClass:NSDictionary.class] ? state[@"full_message_api"] : nil;
+    if ([api[@"follow_character"] isEqual:@YES])
+        [lines addObject:@"已授权跟随此角色切换会话。只处理切换后新完成的消息，沿用原期限和累计额度。"];
     NSString *configured = discoveryRecipient(api[@"configured_recipient"]);
     NSString *authorized = discoveryRecipient(api[@"authorized_recipient"]);
     NSString *status = stringValue(api[@"state"]);
@@ -1137,7 +1139,7 @@ static NSString *typedDescription(NSDictionary *detail) {
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
     NSDictionary *names = @{@"refresh":@"刷新状态", @"local":closed ? @"开启本机来源登记" : @"恢复本机来源登记", @"paused":@"暂停发现与提取",
-        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"revoke":@"撤销后台模型授权",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"follow_review":@"核对同角色跨会话授权…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObjects:@"refresh", local ? @"paused" : @"local", nil];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
@@ -1145,6 +1147,7 @@ static NSString *typedDescription(NSDictionary *detail) {
     if (local) {
         [actions addObject:@"review"];
         if (state[@"full_message_api"] || state[@"memory_api"] || state[@"memory_api_error"]) [actions addObject:@"api_review"];
+        if ([state[@"cognition_follow"] isEqual:@1]) [actions addObject:@"follow_review"];
     }
     if ([state[@"maximum"] integerValue]) [actions addObject:@"revoke"];
     if ([state[@"items"] count]) [actions addObjectsFromArray:@[@"source",@"ignore"]];
@@ -1177,9 +1180,9 @@ static NSString *typedDescription(NSDictionary *detail) {
             else [self assistance:self->_assist];
             return;
         }
-        if ([action isEqual:@"review"] || [action isEqual:@"api_review"]) {
+        if ([action isEqual:@"review"] || [action isEqual:@"api_review"] || [action isEqual:@"follow_review"]) {
             [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)}
-                 api:[action isEqual:@"api_review"] nativeConfig:nativeDiscoveryConfig(state)];
+                 api:![action isEqual:@"review"] follow:[action isEqual:@"follow_review"] nativeConfig:nativeDiscoveryConfig(state)];
             return;
         }
         NSString *method=@"cognition_mode";
@@ -1194,8 +1197,10 @@ static NSString *typedDescription(NSDictionary *detail) {
     }];
 }
 
-- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api nativeConfig:(BOOL)nativeConfig {
-    [self rpc:(api ? @"cognition_api_review" : @"cognition_review") fields:limits done:^(NSDictionary *r){
+- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api follow:(BOOL)follow nativeConfig:(BOOL)nativeConfig {
+    NSString *review = follow ? @"cognition_follow_review" : (api ? @"cognition_api_review" : @"cognition_review");
+    NSString *authorize = follow ? @"cognition_follow_authorize" : (api ? @"cognition_api_authorize" : @"cognition_authorize");
+    [self rpc:review fields:limits done:^(NSDictionary *r){
         if (r[@"error"]) {
             self->_notice.stringValue = [r[@"error"] isEqual:@"memory_api_unconfigured"] ?
                 discoveryConfigurationHint(nativeConfig) : reason(r[@"error"]);
@@ -1205,18 +1210,20 @@ static NSString *typedDescription(NSDictionary *detail) {
         self->_cognitionSheet=sheet;
         sheet.messageText=api ? @"授权云端 API 发现待审记忆" : @"授权后台提取待审记忆";
         if (api) {
-            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选，包括日常事实、共同命名、单次进展和共同经历中本人当时的感受。进展会保留整条原话，可能包含他人的安排，请逐条核对。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
-                self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],r[@"maximum"],r[@"days"]];
+            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，%@新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选，包括日常事实、共同命名、单次进展和共同经历中本人当时的感受。进展会保留整条原话，可能包含他人的安排，请逐条核对。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
+                self->_title,follow ? @"同一角色在当前及以后切换到的会话中" : @"此会话",r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],r[@"maximum"],r[@"days"]];
         } else sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
             r[@"maximum"],r[@"days"],r[@"max_tokens"]];
+        if (follow) sheet.informativeText = [sheet.informativeText stringByAppendingString:
+            @"\n切换会话会终止旧会话的排队任务。累计额度和到期时间不变，可随时撤销。"];
         [sheet addButtonWithTitle:@"授权未来新消息"]; [sheet addButtonWithTitle:@"取消"];
         NSUInteger generation=self->_revision;
         [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse response){
             self->_cognitionSheet=nil;
             if (response!=NSAlertFirstButtonReturn || generation!=self->_revision || !self->_window.visible) return;
             NSMutableDictionary *args=[limits mutableCopy]; args[@"review"]=r[@"review"];
-            [self rpc:(api ? @"cognition_api_authorize" : @"cognition_authorize") fields:args done:^(NSDictionary *reply){
+            [self rpc:authorize fields:args done:^(NSDictionary *reply){
                 if (reply[@"error"]) self->_notice.stringValue=reason(reply[@"error"]);
                 else [self showCognition:reply];
             }];

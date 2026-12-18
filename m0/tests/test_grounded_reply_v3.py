@@ -50,6 +50,23 @@ class NamedReplies(unittest.TestCase):
         raw = '{"schema":"grounded_reply_v3","parts":[{"kind":"wish","text":"x","text":"y"}]}'
         self.assertFalse(plan_review(self.current, self.archive).project(raw).text)
 
+    def test_role_reply_requires_original_source_before_read_only_projection(self):
+        self.marker["role_schema"] = "semantic_roles_v1"
+        basis = dict(evidence_id=self.ids[1], quote="要不要去？", relation=dict(mode="asked", actor="owner"))
+        part = dict(self.opinion, basis=[basis])
+        claim = dict(kind="opinion", text="我记下你的笔名了。")
+        self.assertEqual(self.render(part, claim), part["text"])
+        for wrong, quote in [(0, "要不要去？"), (2, "我想去。"), (4, "栖光")]:
+            invalid = dict(claim, basis=[dict(basis, evidence_id=self.ids[wrong], quote=quote)])
+            self.assertFalse(self.render(part, invalid))
+        for text in ("记住了。", "好的，记住了。", "我已经保存了。"):
+            self.assertEqual(self.render(dict(claim, text=text)), "我没有操作记忆。")
+        self.assertEqual(self.render(dict(claim, text="你记住了吗？")), "你记住了吗？")
+        review = plan_review(self.current, self.archive)
+        result = review.project(json.dumps(dict(schema=NAMED_REPLY, parts=[part, claim])))
+        self.assertTrue(result.shortened)
+        self.assertFalse(result.intact)
+
     def test_receipt_scope(self):
         p = dict(kind="complete_previous", text="我想去。", quote="我想去。", evidence_id=self.ids[2])
         self.assertTrue(self.render(p))
