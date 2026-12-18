@@ -1,3 +1,5 @@
+import {stageLayout as layout} from './c03-stage-package.mjs';
+import {stageSpace} from './stage-space.mjs';
 import {unpack,validatePackage} from './avatar.mjs';
 import {SurfaceRig,neutral} from './actors/surface.mjs';
 import {TurnWalker} from './shared-turn.mjs';
@@ -92,7 +94,9 @@ const key=query.get('model'),revision=query.get('revision');
 const views=[];
 let charts,link,binding,sideDraw;
 function surface(w,h){const a=document.createElement('canvas');a.width=w;a.height=h;return a}
-const sky=surface(1020,776),bg=sky.getContext('2d');
+const {home,travel:[west,north,east,south],size:[W,H]}=layout;
+let space;
+const sky=surface(W,H),bg=sky.getContext('2d');
 function oval(c,x,y,w,h,color){
  c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,0,0,Math.PI*2);c.fill();
 }
@@ -102,24 +106,24 @@ function star(c,x,y,r,color){
  c.closePath();c.fill();
 }
 function scenery(){
- const g=bg.createLinearGradient(0,0,0,776);
+ const g=bg.createLinearGradient(0,0,0,H);
  for(const [k,color] of [[0,'#c4c4e7'],[.46,'#f9dfce'],[.73,'#ffedc8'],[.74,'#f9e7d9'],[1,'#d3cce3']])g.addColorStop(k,color);
- bg.fillStyle=g;bg.fillRect(0,0,1020,776);
+ bg.fillStyle=g;bg.fillRect(0,0,W,H);
  for(const r of [140,113,92])oval(bg,792,235,r,r,r===92?'#fff6df':'#fff3d639');
  for(const [x,y,r] of [[179,180,10],[242,132,5],[689,88,6],[908,332,13],[951,299,5],[100,353,7],[818,60,7]])star(bg,x,y,r,'#fffcef');
  for(let i=0;i<3;i++){
    bg.beginPath();bg.moveTo(0,576);
-   for(let x=0;x<=1020;x+=3)bg.lineTo(x,452+36*i+23*Math.cos(i*3+x*.013)+22*Math.sin(x*.008+i*4)+8*Math.cos(.034*x+i));
-   bg.lineTo(1020,576);bg.fillStyle=['#e7adab60','#c08fa866','#767cb76b'][i];bg.fill();
+   for(let x=0;x<=W;x+=3)bg.lineTo(x,452+36*i+23*Math.cos(i*3+x*.013)+22*Math.sin(x*.008+i*4)+8*Math.cos(.034*x+i));
+   bg.lineTo(W,576);bg.fillStyle=['#e7adab60','#c08fa866','#767cb76b'][i];bg.fill();
  }
- bg.fillStyle='#fff6da';bg.fillRect(0,575,1020,3);
+ bg.fillStyle='#fff6da';bg.fillRect(0,575,W,3);
  for(let j=0;j<5;j++)for(let i=0;i<24;i++)oval(bg,i*48+j*7,607+j*36,1.8,1,'#84699454');
  bg.setLineDash([5,7]);bg.lineWidth=1.5;bg.strokeStyle='#76599988';bg.strokeRect(285,656,450,68);bg.setLineDash([]);
  for(const x of [285,735])for(const y of [656,724])star(bg,x,y,6,'#735a91');
 }
 scenery();
 let actor,goal,serial=0,tick=0,scripted=false,paused=false,action,last,bankTime=0;
-const home=[510,690];
+
 let overlay,recital,lastPalm=null;
 function look(x){
  if(!actor.turn&&charts[actor.pose.facing]?.overlay){
@@ -181,7 +185,7 @@ function reset(){
 }
 function move(x,y){
  cancelTouch();
- goal=[Math.round(Math.min(735,Math.max(285,x))),Math.round(Math.min(724,Math.max(656,y)))];
+ goal=[Math.round(Math.min(east,Math.max(west,x))),Math.round(Math.min(south,Math.max(north,y)))];
  // Choose direction at the next committed footprint, including a pending stop.
  const gait=actor.gait;
  const dx=goal[0]-(gait.segment?.next??gait.anchor)[0];
@@ -249,7 +253,7 @@ function touch(x,y){
    serial++;actor.stop(serial);
  }
  mark=[x-p.rootOffset[0],y-p.rootOffset[1]];
- release=null;response.point(Math.max(-1,Math.min(1,mark[0]/135)),true,aim);
+ release=null;response.point(Math.max(-1,Math.min(1,mark[0]/layout.reach)),true,aim);
  action='轻触';
 }
 function respond(){
@@ -289,10 +293,10 @@ const showcase=new Map([
 
 function person(p,{rig,leftDraw,bank,ink,ctx,paint,stage}){
  lastPalm=null;
- ink.clearRect(0,0,1020,776);
+ ink.clearRect(0,0,W,H);
  const [x,y]=p.rootOffset;
  if(p.turn){
-   const t=p.turn;ink.drawImage(bank[t.route==='out'?'out':'in'][t.frame],x-282,y-680);
+   const t=p.turn;ink.drawImage(bank[t.route==='out'?'out':'in'][t.frame],x-layout.right[0],y-layout.right[1]);
  }else if(p.facing==='left'){
    const sx=Math.round(x),sy=Math.round(y);
    const [l,r]=p.feet.map(f=>f.local.map(d=>d*2));
@@ -300,20 +304,23 @@ function person(p,{rig,leftDraw,bank,ink,ctx,paint,stage}){
    const m=mapped(p,'left');
    const img=leftDraw(l,r,[2*(x-sx),2*(y-sy)],0,drive,[m.head-drive[2],m.roll-drive[3]],true);
 
-   ink.drawImage(img,sx-235,sy-661,543,724);
+   ink.drawImage(img,sx-layout.left[0],sy-layout.left[1],...layout.left.slice(2));
  }else if(p.facing==='right'){
    const foot={};
    for(const f of p.feet)foot[f.side==='left'?'L':'R']={x:x+f.local[0],y:y+f.local[1],lift:f.lift};
-   ink.drawImage(sideDraw({x,y,foot,drive:p.arm}),Math.round(x)-282,Math.round(y)-680,564,728);
+   ink.drawImage(sideDraw({x,y,foot,drive:p.arm}),Math.round(x)-layout.right[0],Math.round(y)-layout.right[1],...layout.right.slice(2));
  }else{
    const sx=Math.round(x*2)/2,sy=Math.round(y*2)/2,feet={};
    for(const f of p.feet)feet[f.side==='left'?'L':'R']={dx:2*(f.local[0]+x-sx),dy:2*(f.local[1]+y-sy),lift:2*f.lift};
    rig.render(frontPose(p,feet));
    if(lastPalm)lastPalm.matrix=rig.arms.bones.L.palm;
-   ink.drawImage(stage,sx-275.75,sy-661,543,724);
+   ink.drawImage(stage,sx-layout.front[0],sy-layout.front[1],...layout.front.slice(2));
  }
- if(single())ctx.clearRect(0,0,1020,776);
- else ctx.drawImage(sky,0,0);
+ ctx.clearRect(0,0,...space.size);
+ ctx.save();
+ ctx.translate(...space.origin);
+ ctx.scale(space.scale,space.scale);
+ if(!single())ctx.drawImage(sky,0,0);
  if(desktop()){
    ctx.save();ctx.translate(home[0]-x,home[1]-y);
  }
@@ -334,6 +341,7 @@ function person(p,{rig,leftDraw,bank,ink,ctx,paint,stage}){
    ctx.restore();
  }
  if(desktop())ctx.restore();
+ ctx.restore();
 }
 const status=p=>p.turn?.side==='left'?'切换视图':p.turn?(p.turn.route==='back'?'转回正面':p.turn.side==='right'?'向右转身':'向左转身'):
  ({start:'起步',walk:'行走',brake:'收脚',idle:'站定'})[p.movement];
@@ -365,7 +373,7 @@ function render(){
    $('tray').querySelector('[data-action=touch]').disabled=$('touch').disabled;
    $('tray').querySelector('[data-action=pause]').textContent=$('pause').textContent;
    const {ctx,paint}=views[1],root=shown.rootOffset;
-   const frame=desktopFrame(ctx.canvas,paint,root,interaction.hitAlpha,home.map((v,i)=>v-root[i]),rebase);
+   const frame=desktopFrame(ctx.canvas,paint,space.frame(root,home.map((v,i)=>v-root[i])),interaction.hitAlpha,rebase);
    if(frame){
      notify(frame);rebase=false;frameCount++;
      cadence.presented(started,presence.pose);
@@ -412,9 +420,9 @@ function setup(){
      presence.leave();held=kind==='hold';last=null;bankTime=0;
      if(held){dismiss();return}
      if(kind==='drop'){rebase=true;idle.bias=0;input(reset)}
-     if(kind==='tap')input(()=>touch(actor.pose.rootOffset[0]+u*1020-home[0],actor.pose.rootOffset[1]+v*776-home[1]));
+     if(kind==='tap')input(()=>touch(...space.tap([u,v],actor.pose.rootOffset)));
    };
-   window.petState=()=>({detail:presence.pose,tray:tray.mode,lastIdle,edge,idleCount,frameCount,held,tick,paused,auto:idle.enabled,idle:idle.current,
+   window.petState=()=>({focus:space.unit(layout.focus),walkPoint:space.unit([west*.3,home[1]]),detail:presence.pose,tray:tray.mode,lastIdle,edge,idleCount,frameCount,held,tick,paused,auto:idle.enabled,idle:idle.current,
      busy:!!running(),touch:response.active,root:actor.pose.rootOffset,action,view:actor.pose.facing});
    window.addEventListener('resize',()=>{if(desktop())render()});
  }
@@ -423,7 +431,9 @@ function setup(){
   const c=ctx.canvas;
   c.onclick=e=>input(()=>{
     const rect=c.getBoundingClientRect();
-    const x=(e.clientX-rect.left)*c.width/rect.width,y=(e.clientY-rect.top)*c.height/rect.height;
+    const uv=[(e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height];
+    const [x,y]=desktop()?space.tap(uv,actor.pose.rootOffset):space.local(uv);
+    if(x<0||y<0||x>=W||y>=H)return;
     if(desktop()&&e.isTrusted)return;
     if(ink.getImageData(Math.floor(x),Math.floor(y),1,1).data[3]>=interaction.hitAlpha)touch(x,y);
     else move(x,y);
@@ -514,6 +524,7 @@ async function load(){
  $('edit').href=back+'&part='+encodeURIComponent(variant.selected);
 }
 async function mount(source,variant){
+ space=stageSpace(layout,source.stageCanvas);
  ({charts,link,tracks:binding}=source);
  $('title').textContent=variant.name;
  $('parts').textContent=Object.keys(variant.textures).join(' · ');
@@ -521,7 +532,10 @@ async function mount(source,variant){
  const bank={};
  for(const [route,urls] of Object.entries(source.bank))bank[route]=await Promise.all(urls.map(image));
  for(const id of ['before','after']){
-  const edited=id==='after',stage=surface(1086,1448),paint=surface(1020,776);
+  const canvas=$(id);
+  [canvas.width,canvas.height]=space.size;
+  canvas.style.setProperty('--ratio',canvas.width/canvas.height);
+  const edited=id==='after',stage=surface(...source.model.recipe.canvas.size),paint=surface(W,H);
   const model=edited?{...source.model,textures:{...source.model.textures,...variant.textures}}:source.model;
   const rig=await new SurfaceRig(stage,model,source.profile,link).load();
   const alt=edited?variant.views:{};

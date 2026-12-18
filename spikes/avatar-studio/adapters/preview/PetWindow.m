@@ -22,6 +22,7 @@ static BOOL inPanel(NSPoint p,NSRect r){
     NSInteger edge;
     NSData *bits;
     NSInteger width,height;
+    NSPoint focus,extent;
     NSPoint lastRoot,residue,down,origin,unit;
     BOOL dragging,awaitingDrop;
 }
@@ -46,9 +47,20 @@ static BOOL inPanel(NSPoint p,NSRect r){
 }
 - (void)acceptFrame:(NSDictionary *)frame {
     if(!_solo)return;
+    for(NSString *key in @[@"size",@"root",@"focus",@"extent"]){
+        NSArray *pair=frame[key];
+        if(![pair isKindOfClass:NSArray.class]||pair.count!=2)return;
+        for(id n in pair)if(![n isKindOfClass:NSNumber.class]||!isfinite([n doubleValue]))return;
+    }
+    CGFloat W=[frame[@"size"][0] doubleValue],H=[frame[@"size"][1] doubleValue];
+    NSPoint aim=NSMakePoint([frame[@"focus"][0] doubleValue],[frame[@"focus"][1] doubleValue]);
+    NSPoint area=NSMakePoint([frame[@"extent"][0] doubleValue],[frame[@"extent"][1] doubleValue]);
+    if(W<1||H<1||W>8192||H>8192||aim.x<0||aim.x>1||aim.y<0||aim.y>1||
+       area.x<=0||area.x>1.000001||area.y<=0||area.y>1.000001)return;
     NSRect box=rect(frame[@"rect"]);
     NSInteger w=[frame[@"w"] integerValue],h=[frame[@"h"] integerValue];
-    if(w<1||h<1||w>2048||h>2048||fabs(box.size.width-self.contentView.bounds.size.width)>1)return;
+    if(w<1||h<1||w>2048||h>2048||!isfinite(NSWidth(box))||!isfinite(NSHeight(box))||
+       fabs(NSWidth(box)-w)>1||fabs(NSHeight(box)-h)>1||NSMaxX(box)>NSWidth(self.contentView.bounds)+1)return;
     NSData *mask=[[NSData alloc] initWithBase64EncodedString:frame[@"mask"] options:0];
     if(mask.length!=(w*h+7)/8)return;
     NSPoint root=NSMakePoint([frame[@"root"][0] doubleValue],[frame[@"root"][1] doubleValue]);
@@ -56,14 +68,15 @@ static BOOL inPanel(NSPoint p,NSRect r){
     if([frame[@"rebase"] boolValue]){awaitingDrop=NO;residue=NSZeroPoint;}
     else if(bits&&!_holding&&!awaitingDrop){
         // Accumulate fractional points, never the overshoot at a screen edge.
-        CGFloat dx=(root.x-lastRoot.x)*box.size.width/1020+residue.x;
-        CGFloat dy=(lastRoot.y-root.y)*box.size.height/776+residue.y;
+        CGFloat dx=(root.x-lastRoot.x)*box.size.width/W+residue.x;
+        CGFloat dy=(lastRoot.y-root.y)*box.size.height/H+residue.y;
         CGFloat scale=self.backingScaleFactor;
         NSPoint delta=NSMakePoint(round(dx*scale)/scale,round(dy*scale)/scale);
         residue=NSMakePoint(dx-delta.x,dy-delta.y);
         NSPoint p=self.frame.origin;
         [self place:NSMakePoint(p.x+delta.x,p.y+delta.y) screen:self.screen];
     }
+    focus=aim;extent=area;
     lastRoot=root;bits=mask;width=w;height=h;canvas=box;
     controls=rect(frame[@"tray"]);
     [self routePointer];
@@ -87,8 +100,8 @@ static BOOL inPanel(NSPoint p,NSRect r){
     if(_holding||!self.input)return;
     // Share only relative offsets near the face. Never log global pointer
     // coordinates. Coalesce motion before crossing the WebKit bridge.
-    CGFloat x=(p.x-NSMidX(canvas))/(NSWidth(canvas)*.46);
-    CGFloat y=(p.y-NSMinY(canvas)-NSHeight(canvas)*.41)/(NSHeight(canvas)*.54);
+    CGFloat x=(p.x-NSMinX(canvas)-NSWidth(canvas)*focus.x)/(NSWidth(canvas)*extent.x*.46);
+    CGFloat y=(p.y-NSMinY(canvas)-NSHeight(canvas)*focus.y)/(NSHeight(canvas)*extent.y*.54);
     NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
     if(hypot(x,y)<=(nearby?1.1:1)&&!inPanel(p,controls)){
         if(!nearby||(now-sent>=.033&&hypot(x-previous.x,y-previous.y)>.018)){
@@ -163,7 +176,7 @@ static BOOL inPanel(NSPoint p,NSRect r){
 }
 - (NSDictionary *)probeAtSecond:(NSInteger)second underlay:(NSWindow *)underlay {
     if(!bits)return @{};
-    NSPoint body=NSMakePoint(NSMidX(canvas),NSMinY(canvas)+NSHeight(canvas)*.4);
+    NSPoint body=NSMakePoint(NSMidX(canvas),NSMinY(canvas)+NSHeight(canvas)*focus.y);
     for(int i=0;i<width&&![self ink:body];i++)body.x=NSMinX(canvas)+i+.5;
     NSPoint clear=NSMakePoint(NSMinX(canvas)+3,body.y);
     NSPoint bar=NSMakePoint(NSMidX(canvas),NSMaxY(canvas)+22);

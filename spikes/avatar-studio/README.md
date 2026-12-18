@@ -236,4 +236,8 @@ python3.12 -B -m m0.tests.avatar_signal_window "$OUT/SignalWindow" "$LIVE"
 
 ### P0 角色包
 
-`web/avatar.mjs` 的 `unpack(file, expected)` 校验 AVATAR-STUDIO/1、96 MiB、SHA-256、版本和内嵌纹理，再按适配器分派。旧舞台只接收 `c03-stage-v1`，30 fps、视角、互动和帧库约束在 `web/c03-stage-package.mjs`。只消费姿态的工具指定 `pose-v1`，以 manifest 和 recipeHash 分别绑定 base 和 revision，从 rig.model 读取画布、图层及参数绑定。两者都不从包内加载代码。摘要只校验完整性，请使用本机可信导出。坐标和口型沿用现状。
+`web/avatar.mjs` 的 `unpack(file, expected)` 校验 AVATAR-STUDIO/1、96 MiB、SHA-256、版本和内嵌纹理，再按适配器分派。旧舞台只接收 `c03-stage-v1`，30 fps、视角、互动和帧库约束在 `web/c03-stage-package.mjs`。只消费姿态的工具指定 `pose-v1`，以 manifest 和 recipeHash 分别绑定 base 和 revision，从 rig.model 读取画布、图层及参数绑定。两者都不从包内加载代码。摘要只校验完整性，请使用本机可信导出。
+
+### 舞台坐标
+
+旧步态的逻辑范围、视图锚点和行走区见 `web/c03-stage-package.mjs` 的 stageLayout。模型纹理尺寸取 recipe.canvas.size。可选 `rig.stageCanvas` 例如 `{"size":[1360,700]}`，size 是输出像素，anchor 是站立原点投影到输出画布的位置，省略 anchor 时等比居中。越界裁切拒绝。省略整个 stageCanvas 则保持旧包原尺寸。坐标、蒙版和 AppKit 位移共用这次变换，CSS 尺寸独立计算。拖放后重设基准，避免上次位移重复生效。其他角色可以独立使用 stageSpace 提供自己的逻辑画布、站立点和注意中心。旧舞台动作和视角仍需旧适配器。
