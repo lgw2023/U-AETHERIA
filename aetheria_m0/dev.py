@@ -1,6 +1,7 @@
 """Development CLI. Apply defaults before importing any protocol constants."""
 import os
 import runpy
+import sys
 
 
 def configure():
@@ -12,4 +13,8 @@ def configure():
 
 if __name__ == "__main__":
     configure()
-    runpy.run_module("aetheria_m0", run_name="__main__")
+    if any(arg.split("=", 1)[0] in ("--metal-preview", "-h", "--help") for arg in sys.argv[1:]):
+        from .__main__ import cli
+        cli(development=True)
+    else:
+        runpy.run_module("aetheria_m0", run_name="__main__")

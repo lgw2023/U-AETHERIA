@@ -57,8 +57,12 @@ class Host:
 
     async def launch_core(self):
         isolated = ["-S", "-E"] if os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1" else []
-        argv = [sys.executable, *isolated, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
+        preview = getattr(self.config, "metal_preview", None)
+        module = "aetheria_m0.dev" if preview else "aetheria_m0"
+        argv = [sys.executable, *isolated, "-B", "-m", module, "--state", str(self.config.state),
                 "_core", *self.core_args]
+        if preview:
+            argv.extend(["--metal-preview", str(preview)])
         with launch_pipe(self.discovery) as (handoff_env, fds, handoff):
             self.proc = await asyncio.create_subprocess_exec(
                 *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
