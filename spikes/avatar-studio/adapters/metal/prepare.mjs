@@ -68,6 +68,11 @@ async function sample(model,profile,backend){
 }
 
 const [input,index,out,option]=process.argv.slice(2);
+if(option==="--stage"){
+  const {stage}=await import("./stage.mjs");
+  await stage(input,index,out);
+  process.exit(0);
+}
 assert(!option||option==='--calibrate');
 const items=JSON.parse(readFileSync(input,'utf8').split('id="items">')[1].split('</script>')[0]);
 const {model,profile,modes:{checked:mode},eye}=items[Number(index)];

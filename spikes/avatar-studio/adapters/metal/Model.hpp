@@ -37,7 +37,10 @@ struct Seam {
     Pin a, b;
     double limit;
 };
+#include "StagePool.hpp"
 struct Model {
+    StagePool pool;
+    Pose stagePose;
     struct Region {
         D at;
         int radius, x, y, side;
@@ -164,6 +167,15 @@ struct Model {
         return rig;
     }
     void load(NSString *path) {
+        if (pool.open(path)) {
+            shared = hasEyes = neutralOnly = false;
+            w = 576;
+            h = 736;
+            caps = {{-1,1},{-1,1},{-1,1}};
+            expectedMask = 7;
+            world.push_back(D{0,0});
+            return;
+        }
         NSData *raw = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
         check(raw.length > 81 && raw.length <= 96 * 1024 * 1024, "size");
         const char *body = (const char *)raw.bytes + 81;
@@ -430,6 +442,12 @@ struct Model {
         }
     }
     bool pose(Pose p, bool interrupt) {
+        if (pool.file) {
+            stagePose = p;
+            return caps.head.contains(p.h) && caps.gaze.contains(p.g) && caps.breath.contains(p.b)
+                && p.face >= 0 && p.face < 11 && p.blink >= 0 && p.blink <= 2
+                && p.open >= 0 && p.open <= 1 && p.smile >= 0 && p.smile <= 1;
+        }
         if (!caps.head.contains(p.h) || !caps.gaze.contains(p.g) || !caps.breath.contains(p.b))
             return false;
         double t = p.h * angle, c = cos(t), s = sin(t), ic = cos(t * slope), is = sin(t * slope);
