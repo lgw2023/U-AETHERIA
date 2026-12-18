@@ -107,6 +107,12 @@ static NSString *clockText(id number) {
     if (_settingsWindow.visible) [self readSettings];
 }
 
+- (void)setDesktop:(BOOL)desktop {
+    if (_desktop == desktop) return;
+    [self interrupt];
+    _desktop = desktop;
+}
+
 - (BOOL)eligible {
     return !_ended && !_handling && _binding.count && !_settingsWindow.visible &&
         self.presentationScope && self.presentationScope() != nil;
@@ -114,7 +120,7 @@ static NSString *clockText(id number) {
 
 - (void)poll {
     if (_ended || !_binding.count) return;
-    BOOL available = [self eligible];
+    BOOL desktop = _desktop, available = [self eligible];
     NSNumber *idle = self.cognitionIdle ? self.cognitionIdle() : nil;
     if (idle && (_settingsWindow.visible || _handling || _ended)) idle = @NO;
     double now = nowMs();
@@ -135,6 +141,7 @@ static NSString *clockText(id number) {
 #endif
     dispatch_async(_io, ^{
         NSMutableDictionary *presence = [@{@"binding":binding, @"available":@(available), @"auto_followup":@YES} mutableCopy];
+        if (desktop) presence[@"desktop"] = @YES;
         if (idle) presence[@"cognition_idle"] = idle;
         NSDictionary *state = post(@"proactive_presence", presence);
         NSDictionary *claim = nil;
@@ -378,7 +385,10 @@ static NSString *clockText(id number) {
     if (!_ended && (_available || _lastCognitionIdle.boolValue) && binding.count) {
         _lastCognitionIdle = _lastCognitionIdle ? @NO : nil;
         _available = NO;
-        dispatch_async(_io, ^{ post(@"proactive_presence", @{@"binding":binding, @"available":@NO}); });
+        BOOL desktop = _desktop;
+        dispatch_async(_io, ^{
+            post(@"proactive_presence", @{@"binding":binding, @"available":@NO, @"desktop":@(desktop)});
+        });
     }
     ++_revision;
     [self clearTip];

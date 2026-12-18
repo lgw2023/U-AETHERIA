@@ -258,3 +258,26 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
         self.store.settle("cancelled", "cancelled", [], source="core")
         self.assertEqual((await preview.snapshot())["phase"], "idle")
         await preview.retire()
+
+    def test_exclusive_handoff_preserves_session_and_revokes_claim(self):
+        pet = "a" * 32
+        metal = "metal-" + pet
+        self.change()
+        self.due(surface=pet)
+        event = self.surface(surface=pet)["event_id"]
+        self.surface("claim", surface=pet, event_id=event)
+        key = dev_metal.binding(self.core)
+        self.assertEqual(self.surface(surface=metal), {})
+        self.assertEqual(self.proactive.presence.surface, pet)
+        self.surface("retire", surface=pet)
+        self.surface(surface=metal)
+        self.assertEqual(dev_metal.binding(self.core), key)
+        self.assertEqual(self.proactive.presence.surface, metal)
+        self.assertIsNone(self.proactive.open_event())
+        self.assertFalse(self.surface("validate", surface=pet, event_id=event))
+        self.assertEqual(self.proactive.gate(self.proactive.presence, self.proactive.settings(self.scope),
+                                             self.wall, self.mono), "surface_unavailable")
+        self.surface("retire", surface=metal)
+        self.surface(surface=pet)
+        self.assertEqual(dev_metal.binding(self.core), key)
+        self.assertIsNone(self.proactive.open_event())

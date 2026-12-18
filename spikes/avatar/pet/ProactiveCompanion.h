@@ -11,6 +11,7 @@
 @property(copy) PortraitView *(^portrait)(void);
 @property(copy) void (^openChat)(void);
 - (void)poll;
+@property(nonatomic) BOOL desktop;
 @property(copy) void (^willPresent)(void);
 @property(readonly) BOOL ownsPresentation;
 - (void)interrupt;

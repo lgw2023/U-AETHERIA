@@ -1,4 +1,4 @@
-"""Optional development companion. The real pet retains its lease and receipts."""
+"""Optional development companion. One session binding across exclusive surface leases."""
 import asyncio
 from hashlib import file_digest, sha256
 import importlib.util
@@ -10,6 +10,7 @@ import stat
 
 from .avatar_signal import AvatarProjection
 from .core import diagnostic
+from .proactive import metal_surface
 from .identity import Rejected, now_ms
 
 
@@ -54,7 +55,7 @@ def binding(core):
     if p and policy.monotonic() < p.lease_until:
         active, stamp, _ = policy.target(p.scope)
         if active and stamp == p.stamp:
-            return p.scope, p.surface, stamp
+            return p.scope, p.surface[6:] if metal_surface(p.surface) else p.surface, stamp
     return None
 
 

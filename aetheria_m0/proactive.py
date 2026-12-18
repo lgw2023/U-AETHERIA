@@ -14,6 +14,12 @@ from .social_evidence import write_transaction
 from .social_companion import PHRASES
 from .identity import LEGACY, Rejected, Scope, new_id, now_ms, version_check
 
+# Reserved for the private, paired launcher. The suffix identifies the
+# AppKit session through handoff, never the owner of a delivery receipt.
+def metal_surface(surface):
+    return bool(re.fullmatch(r"metal-[0-9a-f]{32}", surface))
+
+
 TICK = 5
 LEASE = 8
 MAX_LATENESS = 20_000
@@ -108,6 +114,7 @@ class Proactive:
         self.context = ContextualCompanion(self)
         self.auto_followup = AutoFollowup(self)
         self.generator = None
+        self.desktop = None
         self.presence = None
         self.quiet_until = {}
         self.last_sample = None
@@ -563,6 +570,9 @@ class Proactive:
             return "quiet_hours"
         if mono >= presence.lease_until:
             return "surface_lost"
+        if metal_surface(presence.surface) and not (
+                self.desktop and self.desktop.available(presence)):
+            return "surface_unavailable"
         if not presence.available:
             return "surface_unavailable"
         if self.busy() or self.still_quiet(presence.scope, stamp, mono):
