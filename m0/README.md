@@ -202,3 +202,15 @@ python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
 ```
 
 原有私有 live-route.json 和 route-check 继续使用原 grant 算法。使用设置窗口管理后，外部修改会使已核对版本失效，需在窗口重新核对并显式应用。route-check 读取磁盘及运行它的进程环境。窗口从实际 Core 读取运行状态及凭据可用性。详见[原生操作路径](../spikes/avatar/pet/README.md#从快捷聊天配置当前-host-的文字服务)和[私有方法](../docs/specifications/process-ipc.md#ava-a14-本机文字服务)。
+
+### 开发犬食
+
+从仓库根目录用 `python3 -B -m aetheria_m0.dev --state "$AETHERIA_M0_STATE" start --adapter mock` 启动独立开发状态。其他参数与普通入口相同。开发入口在导入 Core 前默认设置 `AETHERIA_UNIFIED_GATEWAY=1 AETHERIA_SCHEMA_PIPELINE=1 AETHERIA_SCHEMA_V2=1`，保留显式覆盖。停止 Host 后将三项设为 0 再启动即可回退。普通入口不变。情绪投影和主动提示默认关闭。仅有 live 适配器才启用完整协议，路由、数据用途和接收方仍须分别授权。
+
+每次真实观察在私有目录按日期、提交、来源批次记录以下计数。仅统计已授权的真实开发会话，去重后按分子 / 分母汇总，分母为零记未观测。不保存原文、标识符、密钥或思考内容。合成回归单列。
+
+|指标|分子|分母|
+|---|---|---|
+|混合锚点库误取率|人工确认取错的条目|混合库中经核对的召回条目，按查询单锚点、多锚点、无锚点分层，未命中另记|
+|上游非 JSON 偶发率|不可解析为 JSON 的完整响应|要求 JSON 且收到完整公开正文的请求，按用途分组，传输失败和结构错误另记|
+|受托与持有误断率|人工确认混淆角色的判断|真实对话中经人工核对的受托与持有判断|
