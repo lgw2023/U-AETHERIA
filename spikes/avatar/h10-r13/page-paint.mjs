@@ -13,7 +13,7 @@ export function layout(m,q,elapsed,source){
  const u=clamp((time-7.21)/1.05),r=.142
  const ramp=x=>x<r?x*x/(2*r):x-r/2
  const back=(u<.5?ramp(u):1-r-ramp(1-u))/(1-r)
- const shift=-109*ease((time-.03)/2.1)*(1-back)
+ const shift=-(109+16*(1-ease((time-2.5)/2.7)))*ease((time-.03)/2.1)*(1-back)
  const roll=1-g.reach
  const swivel=1-ease((time-1.62)/2.85)+ease((time-5.35)/2.15)
  const bend=x=>ease((x-86)/100)

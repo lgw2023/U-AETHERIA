@@ -25,8 +25,12 @@ h09_validate_stage transparent ./run transparent.py
 h09_validate_stage open-transparent ./run transparent.py P02
 h09_validate_stage color ./run color.py
 h09_validate_stage turn-alpha ./run turn-alpha.py
+grep -q 'turn-alpha 0$' logs/checks.txt && test -s review/turn-alpha/clip.json || exit 1
 h09_validate_stage turn-transparent ./run turn-transparent.py
 h09_validate_stage close-alpha ./run turn-alpha.py --close
 h09_validate_stage close-transparent ./run turn-transparent.py --close
+for dir in alpha open-alpha turn-alpha close-alpha; do
+ test -s review/$dir/clip.json || exit 1
+done
 h09_validate_stage pack ./pack.zsh
 exit "$failed"
