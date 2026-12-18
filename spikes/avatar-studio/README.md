@@ -208,3 +208,28 @@ Lab39 的跟随、拖动采用 130、160 毫秒头部时间常数。指针起步
 同向触碰从已显示的歪头角度直接趋向目标。单侧绑定转向不可见方向时用 350 毫秒收至中性。头部跟随与拖动的时间常数分别为 125 和 180 毫秒。持续扫动时速度上限从每秒 1.2 增至 1.6。指针停下且头部靠近目标后逐步收回这部分增速。中心短按从中性起步时仍有每秒 1.52 的上限。一次性触碰到期后直接采用当时的基础姿态，避免对同一个对象再次插值。
 
 用 `node --test tests/live-attention.test.mjs` 检查双向连按、停下减速、松手再按和期限恢复。固定轨以 Lab39 作为实时对照，分别比较 30 和 60 Hz 的歪头峰值、累计幅度及顶点二阶差分。窗口写入间隔和输入响应另测。继续采用 Lab39 双后端校准和每帧故障停止，实验参数仍须显式开启。
+
+## 互动舞台的提交时钟
+
+实时互动入口统一使用 `web/live-stage.mjs`。LivePlayback 将已检参数按各自方向的量程还原为归一化目光、头部及呼吸信号，交给 PoseCadence。只有空闲且没有输入时可以跳过。未提交的候选姿态不会改变接管参考。通过 MotionSafety、眼部及画布发布后才记账。按住、拖动、恢复、首帧和离散事件仍即时检查，缺少绑定的静态角色停在首帧。
+
+`#test` 显式逐帧回放仍检查每个样本。实时计时区分刷新回调和实际提交。旧 `stage.mjs` 保留给离线 C03 包、行走与多视角对照，不承接新的 A 系列信号。
+
+## 隔离窗口接入 A → R
+
+仅供本机测试。现有桌宠继续使用原路径。联动窗口只加载本机生成的可信 `live_review.py` 页面，采用同一互动舞台和已检范围。窗口不接收系统鼠标，关闭管道、加载失败或安全检查拒绝时退出。宿主不安装到应用目录。
+
+在仓库根目录使用仓库外的空目录 `$OUT`，将 `$LIVE` 指向当前提交生成的含栖光已检模型的实时页。仅用测试夹具，不传入个人数据或模型凭据。
+
+```sh
+ST=spikes/avatar-studio
+xcrun clang -fobjc-arc -Wall -Werror -framework Cocoa -framework WebKit \
+  "$ST/adapters/preview/SignalWindow.m" -o "$OUT/SignalWindow"
+python3.12 -B -m unittest m0.tests.test_avatar_signal
+node --test "$ST"/tests/*.test.mjs
+python3.12 -B -m m0.tests.avatar_signal_window "$OUT/SignalWindow" "$LIVE"
+```
+
+- A 侧 `AvatarProjection` 持有独立的会话和 surface，调用现有 workshop_state 和 workshop_validate。无有效命令时不生成信号。角色或会话切换须关闭旧窗口并退休 surface。每次只投影当前授权的 state 与 intensity、phase 和已经展示的邀请 ID，原始回合、记忆、情绪原因及凭据留在 A 侧。
+- 宿主以独立启动参数绑定 core_epoch 和 presentation_generation。私有管道只接收 A 校验过的信封。R 核对固定字段、代次、递增序号、命令格式、已退休命令和 expires_at。有效期最多两秒，过期回到基础动作。邀请仅在对应表面有完整 displayed 记录时发送，按 event_id 去重。指针可打断提示，旧提示不会重播。
+- WebKit 探针中的 displayed 仅表示完成安全检查和画布写入的快照序号。modulated 计数只在已发布参数偏离同一时刻的基础姿态时增加。它们不产生 A 侧展示回执。窗口测试使用合成会话、模拟流式增量和 A 侧测试回执，验证八次提交、重复投递、过期与退休命令拒绝、撤权及超时。单元测试单独覆盖字段白名单。

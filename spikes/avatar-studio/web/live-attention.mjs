@@ -53,9 +53,9 @@ export class LiveAttention {
     return values;
   }
 
-  sample(time,event){
+  sample(time,event,base=idle(time)){
     if(!Number.isFinite(time)||time<this.time)throw RangeError('Invalid live clock');
-    const dt=time-this.time,base=idle(time);
+    const dt=time-this.time;
     let interrupt=false,restore=false;
     const {type,x}=event??{};
     if(event){

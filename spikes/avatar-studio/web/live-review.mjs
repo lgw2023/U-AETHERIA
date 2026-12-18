@@ -6,6 +6,8 @@ const phases={idle:'基础动作',touch:'触碰',press:'按住',redirect:'改向
 const labels={checked:'已检',experimental:'实验',missing:'未绑定',neutral:'中性'};
 for(const {model} of items)$('model').add(new Option(model.id));
 const test=location.hash==='#test';
+const host=window.webkit?.messageHandlers?.avatarPreview;
+const binding=host?window.avatarBinding:null;
 let session,raf,origin,pointer,log,meter,pending;
 function report(text,warn=false){
   $('status').textContent=text;
@@ -19,13 +21,16 @@ function stop(){
 }
 function fail(error){
   stop();log.error=error.message;
+  host?.postMessage('fallback');
   report('已停止 · '+error.message+(log.mode==='research'?' · 可取消实验范围':''),true);
 }
 function show(t,event,stamp){
   const started=performance.now();
   const row=session.step(t,event,$('dark').checked);
+  if(!row)return null;
   const end=performance.now();
   if(log.rows.length>=36000){log.rows.splice(0,6000);log.truncated=true}
+  if(host)log.rows.length=0;
   log.rows.push({...row,event,stamp,started,end,dark:$('dark').checked});
   if(row.findings.length){
     fail(Error('F'+row.index+' · '+row.findings[0].kind));
@@ -78,7 +83,7 @@ async function load(){
   for(const el of document.querySelectorAll('input,select,button'))el.disabled=true;
   report('载入中…');
   try{
-    session=await createLiveStage(canvas,item,mode);
+    session=await createLiveStage(canvas,item,mode,{exhaustive:test,binding});
     meter={count:0};show(0);origin=log.origin=performance.now();
     if(!test&&session)raf=requestAnimationFrame(tick);
   }catch(error){fail(error)}
@@ -131,6 +136,15 @@ $('save').onclick=()=>{
   a.download='live-attention.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 await load();
+if(host&&session){
+  for(const el of document.querySelectorAll('input,select,button'))el.disabled=true;
+  window.avatarPreview=packet=>{
+    if(!session)throw Error('Stopped preview');
+    const accepted=packet===null?null:session.accept(packet);
+    return {accepted,...session.status()};
+  };
+  host.postMessage('ready');
+}
 if(test)window.probe={show,log:()=>log,select:async(i,research)=>{
   $('model').selectedIndex=i;$('research').checked=research;await load();
 }};

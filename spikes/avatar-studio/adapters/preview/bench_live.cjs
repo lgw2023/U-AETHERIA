@@ -68,17 +68,24 @@ async function run(browser,file,out,cycles){
   assert.equal(log.events.length,result.events.length);
   const ticks=log.rows.filter(r=>r.started>=result.begin&&r.started<result.end&&
     (!r.event||r.event.type==='move'));
-  assert.equal(ticks.length,result.samples.length);
-  for(const [i,tick] of ticks.entries()){
-    const s=result.samples[i];
+  // Idle RAFs can be skipped. Each recorded presentation still needs
+  // a distinct matching callback, including every active interaction.
+  const callbacks=new Map(result.samples.map(s=>[s.stamp,s]));
+  assert(ticks.length>0);
+  for(const tick of ticks){
+    const s=callbacks.get(tick.stamp);
+    assert(s&&callbacks.delete(tick.stamp));
     assert(tick.started>=s.start&&tick.end<=s.end);
-    if(tick.stamp!==undefined)assert.equal(tick.stamp,s.stamp);
+  }
+  for(const skipped of callbacks.values()){
+    const prior=log.rows.findLast(row=>row.end<=skipped.start);
+    assert.equal(prior?.phase,'idle','active presentation missed its callback');
   }
   for(const r of log.rows){
     assert(!r.findings.length&&r.eye.remaining===0&&r.metrics.cover===0);
     if(r.interrupt||r.expected)assert.equal(r.metrics.recovery,0);
   }
-  console.log(out,result.gpu,result.samples.length*1000/(result.end-result.begin));
+  console.log(out,result.gpu,{callbacks:result.samples.length,presented:ticks.length,hz:ticks.length*1000/(result.end-result.begin)});
 }
 
 (async()=>{
