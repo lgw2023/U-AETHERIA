@@ -257,3 +257,8 @@ python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
 通过审核的完整或缩短版公开回复触发一次短说话动作（最长 1.2 秒）。历史、取消和静默
 回合不补播。此动作使用已检运动范围，未接音频。情绪跟随原有本地表情授权，
 启动开关不授予记忆、情绪、主动邀请或模型服务权限。
+
+本地定向复验可运行 `python3.12 -B -m unittest m0.tests.test_dev m0.tests.test_dev_metal m0.tests.test_avatar_signal`。
+双开实测时分别记录 Metal、两个窗口及完整进程树的资源用量。通过原桌宠快捷聊天
+核对倾听、公开回复后的说话和回闲。按实际授权核对情绪，邀请未自然出现时记为未观测。
+关闭预览后确认原会话仍能回复，最后停止 Host 并核对进程回收。

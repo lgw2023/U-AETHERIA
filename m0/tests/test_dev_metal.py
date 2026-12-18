@@ -125,6 +125,41 @@ with Path(sys.argv[1]).with_suffix('.seen').open('a') as log:
                 host.terminate()
                 await host.wait()
 
+    async def test_close_and_fault_end_only_the_preview(self):
+        from aetheria_m0.store import Store
+        from aetheria_m0.core import Core
+        from m0.tests.test_identity_conversation import new_conversation
+
+        store = Store(self.root / "core.sqlite")
+        self.addCleanup(store.close)
+        _, scope = new_conversation(store)
+        core = Core(SimpleNamespace(adapter="mock"), store)
+        core.proactive.boot()
+        fields = dict(character_id=scope.character_id, conversation_id=scope.conversation_id)
+        await core.command(dict(method="proactive_presence", surface_id="original", available=True, **fields))
+        for code in (0, 8):
+            with self.subTest(code=code):
+                self.binary.write_text(f'#!/bin/sh\necho $$ >> "$1.log"\nexit {code}\n')
+                self.pin()
+                with patch.object(dev_metal, "diagnostic") as log:
+                    await asyncio.wait_for(dev_metal.supervise(core, self.config), 4)
+                    self.assertEqual(log.call_count, int(code != 0))
+                self.assertEqual(core.proactive.presence.surface, "original")
+                self.assertTrue(all(s.retired for s in core.workshop.surfaces.values()))
+        pids = Path(str(self.package) + ".log").read_text().splitlines()
+        self.assertEqual(len(pids), 2)
+        for pid in pids:
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pid), 0)
+
+    def test_diagnostics_do_not_echo_child_payload(self):
+        observe = dev_metal.Transitions()
+        with patch.object(dev_metal, "diagnostic") as log:
+            observe(dict(phase="private", style=None, displayed=1))
+            for _ in range(3):
+                observe(dict(phase="idle", style="settled", displayed=1, extra="private"))
+            log.assert_called_once_with("metal_preview_idle_settled")
+
 
 class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
     async def test_switch_in_validation_discards_stale_packet(self):
@@ -209,7 +244,7 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await rebound.snapshot())["phase"], "idle")
         await rebound.retire()
 
-    async def test_silent_and_cancelled_turns_never_speak(self):
+    async def test_cancelled_turn_never_speaks(self):
         self.surface()
         preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "a"*64)
         self.core.schema = True
