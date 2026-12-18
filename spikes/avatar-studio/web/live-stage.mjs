@@ -5,16 +5,22 @@ import {tiltEvaluator} from './tilt-recovery.mjs';
 import {LiveRenderer} from './live-renderer.mjs';
 import {eyeReplay} from './eye-replay.mjs';
 import {PoseCadence} from './cadence.mjs';
+import {AvatarSignal} from './avatar-signal.mjs';
 import {idle} from './shared-motion.mjs';
 
 // Compare the checked, bound controls in fractions of their own range.
 // Never advance the takeover reference on an unpresented idle sample.
 export class LivePlayback {
-  constructor(bindings,settings,exhaustive=false){
+  constructor(bindings,settings,exhaustive=false,binding=null){
+    this.signal=binding&&new AvatarSignal(binding);
     this.player=new LiveAttention(bindings,settings);
     this.cadence=new PoseCadence();
     this.exhaustive=exhaustive;
     this.time=0;
+    this.displayedSequence=0;
+    this.modulated=0;
+    this.pulses=0;
+    this.lastPulse=null;
   }
 
   pose(values,attending){
@@ -29,14 +35,34 @@ export class LivePlayback {
   next(time,event){
     if(!Number.isFinite(time)||time<this.time)throw Error('Invalid live clock');
     this.time=time;
-    if(!this.exhaustive&&!event&&this.player.phase==='idle'){
-      const pose=this.pose(this.player.map(idle(time)),false);
+    const interacting=!!event||this.player.phase!=='idle';
+    const base=this.signal?this.signal.project(idle(time),time,interacting):idle(time);
+    const key=this.signal&&[this.signal.expires?this.signal.command:null,
+      this.signal.phase,this.signal.style,this.signal.invite?.event].join('/');
+    const changed=this.signal&&key!==this.signalKey;
+    this.signalKey=key;
+    if(!this.exhaustive&&!interacting&&!changed&&!this.signal?.invite&&this.signal?.phase!=='speaking'){
+      const pose=this.pose(this.player.map(base),false);
       if(!this.cadence.due(time*1000,pose))return null;
     }
-    return this.player.sample(time,event);
+    return this.player.sample(time,event,base);
   }
 
   presented(row){
+    if(this.signal){
+      this.displayedSequence=this.signal.expires?this.signal.sequence:0;
+      if(this.displayedSequence&&row.phase==='idle'){
+        const baseline=this.player.map(idle(row.time));
+        const keys=new Set([...Object.keys(baseline),...Object.keys(row.values)]);
+        if([...keys].some(k=>Math.abs((baseline[k]??0)-(row.values[k]??0))>1e-6)){
+          this.modulated++;
+          if(this.signal.invite&&this.signal.invite.event!==this.lastPulse){
+            this.lastPulse=this.signal.invite.event;
+            this.pulses++;
+          }
+        }
+      }
+    }
     this.cadence.presented(row.time*1000,this.pose(row.values,row.phase!=='idle'));
   }
 }
@@ -62,9 +88,9 @@ function eyePatch(context,[x,y,w,h]){
 
 // Coverage and eye passes stay on an offscreen canvas. A rejected frame
 // terminates this session before touching the last good presentation.
-export async function createLiveStage(canvas,item,mode,{exhaustive=false}={}){
+export async function createLiveStage(canvas,item,mode,{exhaustive=false,binding=null}={}){
   const {model,profile,modes,eye}=item,settings=modes[mode];
-  const playback=new LivePlayback(model.bindings,settings,exhaustive);
+  const playback=new LivePlayback(model.bindings,settings,exhaustive,binding);
   const audit=new MotionSafety(model,profile);
   const evaluator=new PoseEvaluator(model.recipe,model.geometry);
   const evaluate=settings.plan?tiltEvaluator(model,evaluator,settings.plan):
@@ -116,5 +142,13 @@ export async function createLiveStage(canvas,item,mode,{exhaustive=false}={}){
     playback.presented(row);
     return result;
   }
-  return {step,dispose};
+  function accept(packet){
+    return !stopped&&!!playback.signal?.accept(packet);
+  }
+  function status(){
+    const signal=playback.signal;
+    return {frames:audit.count,displayed:playback.displayedSequence,phase:signal?.phase??'idle',style:signal?.style??null,
+      modulated:playback.modulated,pulses:playback.pulses,pulsing:!!signal?.invite};
+  }
+  return {step,dispose,accept,status};
 }
