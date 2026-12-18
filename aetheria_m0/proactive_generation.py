@@ -7,9 +7,11 @@ import json
 import os
 import re
 import shutil
+import time
 import unicodedata
 
 from .adapters import DSHAdapter
+from .gateway_transport import proactive_start
 from .identity import Rejected, Scope, new_id, valid_id
 from .live import read_route
 from .proactive import BINDING_STAMP, FOLLOWUP_TTL, invitation
@@ -154,10 +156,14 @@ class ProactiveGeneration:
                             binding["messages_url"], binding["provider"], binding["model"]])
         return identity, budget_id, binding
 
-    def used(self, budget_id):
+    def used(self, budget_id, *, grant_id=None):
+        # Only a terminal invalidation before the durable send fence is free.
+        # Reservations, uncertain outcomes and all committed sends still count.
         return self.db.execute("""
-            SELECT count(*) FROM proactive_attempts JOIN proactive_grants USING(grant_id) WHERE budget_id=?
-        """, (budget_id,)).fetchone()[0]
+            SELECT count(*) FROM proactive_attempts JOIN proactive_grants USING(grant_id)
+            WHERE budget_id=? AND (? IS NULL OR grant_id=?)
+              AND (sent_at IS NOT NULL OR generation != 'invalidated')
+        """, (budget_id, grant_id, grant_id)).fetchone()[0]
 
     def review(self, scope):
         self.refresh_grants(scope)
@@ -368,7 +374,12 @@ class ProactiveGeneration:
         if self.core.reflection.active or self.core.assisted.active or (self.task and not self.task.done()):
             raise Rejected("busy")
         _, fingerprint, refs, grant = self.snapshot(presence.scope, settings)
-        if self.used(grant["budget_id"]) >= grant["max_calls"]:
+        # An older reservation included at preview may since have been released.
+        # Its release must never turn a one-shot hint into a multi-use grant.
+        budget = grant["budget_id"]
+        if (self.used(budget) >= grant["max_calls"] or
+                (any(r["field_id"] == "recent_topic_hints" for r in refs)
+                 and self.used(budget, grant_id=grant["grant_id"]))):
             raise Rejected("budget_exhausted")
         self.core.continuous.preempt("proactive_priority")
         lease = now + int((presence.lease_until - self.policy.monotonic()) * 1000)
@@ -478,10 +489,15 @@ class ProactiveGeneration:
             previous = self.core.continuous.task
             if previous and not previous.done():
                 await asyncio.shield(previous)
+            started = time.monotonic_ns()
             event, (text, attempt, refs) = self.validate(event_id)
             if self.core.gateway:
-                async with asyncio.timeout(32):
-                    output = await self.gateway_result(event, text, attempt, refs)
+                token = proactive_start.set(started)
+                try:
+                    async with asyncio.timeout(32):
+                        output = await self.gateway_result(event, text, attempt, refs)
+                finally:
+                    proactive_start.reset(token)
             else:
                 # Each attempt owns one isolated SDK process, workspace and Session. Cleanup joins its exit.
                 parent = self.core.config.state / "proactive-runtime"

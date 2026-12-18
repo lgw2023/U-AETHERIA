@@ -1,9 +1,12 @@
 """Bounded HTTP/1.1 exchanges for Core's background requests. No redirects or retries."""
 import asyncio
+from contextlib import suppress
 from contextvars import ContextVar
 from hashlib import sha256
 import json
 import ssl
+import sys
+import time
 from urllib.parse import urlsplit
 
 from .identity import new_id
@@ -12,6 +15,7 @@ from .text_recovery import require, sse_events, update_usage, validate_stream
 
 # Scoped to the individual task so discovery keeps its existing infer contract.
 current_transport = ContextVar("current_transport", default=None)
+proactive_start = ContextVar("proactive_start", default=None)
 
 
 def stream_text(raw, *, expected_model=None):
@@ -92,6 +96,7 @@ class Transport:
     def __init__(self):
         self.idle = {}
         self.closed = False
+        self.tls_context = ssl.create_default_context()
 
     async def post(self, address, binding, headers, body, before_send, limit):
         url = urlsplit(address)
@@ -109,11 +114,16 @@ class Transport:
         if pair and (pair[0].at_eof() or pair[0].exception() or pair[1].is_closing()):
             pair[1].close()
             pair = None
-        reader, writer = pair or await asyncio.open_connection(
-            url.hostname, url.port or 443, ssl=ssl.create_default_context() if tls else None)
+        started = proactive_start.get()
+        connecting = time.monotonic_ns()
+        writer = connected = checked = None
         try:
+            reader, writer = pair or await asyncio.open_connection(
+                url.hostname, url.port or 443, ssl=self.tls_context if tls else None)
+            connected = time.monotonic_ns()
             require(not self.closed)
             before_send()
+            checked = time.monotonic_ns()
             writer.write(request)
             await writer.drain()
             data, reuse = await response(reader, limit)
@@ -124,6 +134,16 @@ class Transport:
         finally:
             if writer is not None:
                 writer.close()
+            if started is not None:
+                # Report after the exchange, never do I/O between the fence and write.
+                end = checked if checked is not None else time.monotonic_ns()
+                split = connected if connected is not None else end
+                with suppress(OSError, ValueError):
+                    print("proactive_send", f"validate_ms={(connecting-started)/1e6:.3f}",
+                          f"connect_ms={(split-connecting)/1e6:.3f}",
+                          f"db_recheck_ms={(end-split)/1e6:.3f}",
+                          f"reused={int(pair is not None)}", f"passed={int(checked is not None)}",
+                          file=sys.stderr, flush=True)
 
     def close(self):
         self.closed = True
