@@ -40,7 +40,7 @@ struct Ticket {
     NSWindow *_window;
     NSString *_desktop;
     int _closeToken;
-    double _nextHeartbeat;
+    double _nextHeartbeat, _fractionX;
     PointerView *_pointer;
     NSInteger _displayed, _modulated, _pulses;
     NSString *_pulse, *_phase, *_style;
@@ -246,6 +246,16 @@ struct Ticket {
     }
     [cmd presentDrawable:drawable];
     [cmd commit];
+    if (_desktop && p.travel) {
+        NSRect bounds = (_window.screen ?: NSScreen.mainScreen).visibleFrame;
+        NSRect frame = _window.frame;
+        double x = frame.origin.x + _fractionX + p.travel * _surface.frame.size.width / r->w;
+        [_window setFrameOrigin:NSMakePoint(
+            clamp(x, NSMinX(bounds), max(NSMinX(bounds), NSMaxX(bounds)-frame.size.width)),
+            clamp(frame.origin.y, NSMinY(bounds), max(NSMinY(bounds), NSMaxY(bounds)-frame.size.height)))];
+        double delta = x-_window.frame.origin.x;
+        _fractionX = abs(delta)<1 ? delta : 0;
+    }
     _seq = f.sequence;
     _event = {};
     if (_pointer) {

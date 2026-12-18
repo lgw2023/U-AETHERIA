@@ -113,6 +113,77 @@ def face(pack, root, rig, lips):
     return neutral
 
 
+def body(pack, doc, charts, neutral):
+    rig = doc["rig"]  # The original costume is shared with the expression and book packs.
+    interaction = doc["interaction"]
+    require("front" in interaction["wave"] and "front" in interaction["touch"])
+    pack.meta.update(walk=charts["walk"], wave=charts["wave"], left=charts["left"],
+                     resume=interaction["resumeWalk"], touch=interaction["touch"])
+
+    def decode(url, digest=None):
+        data = base64.b64decode(url.split(",", 1)[1], validate=True)
+        require(not digest or sha(data) == digest)
+        return image(data)
+
+    for route, frames in rig["bank"].items():
+        require(len(frames) == 43)
+        for i, url in enumerate(frames):
+            key = route + str(i)
+            frame = decode(url)
+            require(frame.size == (564, 728))
+            pack.add(key, frame)
+    for i, url in enumerate(rig["right"]):
+        pack.add("right"+str(i), half(decode(url)))
+    for key, url in rig["left"].items():
+        im = decode(url)
+        pack.add(key, half(im) if key == "original" else im)
+
+    # Reconstruct the exclusive rest surface without the limbs being replaced.
+    # Preserve the original alpha at boundaries shared by the replacement parts.
+    model = rig["model"]
+    parts = {p["id"]: p for p in model["geometry"]["parts"]}
+    def without(ids):
+        result = np.array(neutral)
+        for name in ids:
+            x, y, X, Y = parts[name]["bounds"]
+            alpha = np.asarray(decode(model["textures"][name]))[:, :, 3]
+            dst = result[y:Y, x:X, 3]
+            dst[:] = np.maximum(0, dst.astype(int)-alpha)
+        return Image.fromarray(result)
+
+    arms = rig["link"]["arms"]["layers"]
+    legs = rig["link"]["legs"]["layers"]
+    def piece(group, key):
+        part = group[key]
+        im = decode(part["url"], part["sha256"])
+        x, y, X, Y = part["bounds"]
+        require(im.size == (X-x, Y-y))
+        return im, (x, y)
+
+    def behind(base, group, name):
+        layer = Image.new("RGBA", neutral.size)
+        layer.paste(*piece(group, name))
+        return Image.alpha_composite(layer, base)
+
+    torso = without(["HandL", "CuffL", "BreathShoulderL"])
+    pack.add("torsoWave", half(behind(torso, arms, "SeamL")))
+    origins = []
+    for key in ["UpperL", "ForeL", "RestL", "PalmL", "BandL"]:
+        im, origin = piece(arms, key)
+        pack.add(key, im)
+        origins.extend(origin)
+    pack.meta["arms"] = origins + list(parts["Collar"]["bounds"][:2])
+    pack.add("cape", decode(model["textures"]["Collar"]))
+    trunk = without([key+s for s in "LR" for key in ("Thigh", "Calf", "Boot", "BootLip")])
+    pack.add("torsoFront", half(behind(trunk, legs, "UnderSkirt")))
+    origins = []
+    for key in ["StrideL", "StrideR", "ShortsFront"]:
+        im, origin = piece(legs, key)
+        pack.add(key, im)
+        origins.extend(origin)
+    pack.meta["legs"] = origins + [0, 0]
+
+
 def main(source, root, output):
     raw = source.read_bytes()
     require(raw[:16] == b"AVATAR-STUDIO/1\n" and sha(raw[81:]).encode() == raw[16:80])
@@ -120,7 +191,8 @@ def main(source, root, output):
     pack = Archive()
     pack.meta["source"] = sha(raw)
     charts = json.load(sys.stdin)
-    face(pack, root, doc["rig"], charts["lips"])
+    neutral = face(pack, root, doc["rig"], charts["lips"])
+    body(pack, doc, charts, neutral)
     pack.write(output)
 
 

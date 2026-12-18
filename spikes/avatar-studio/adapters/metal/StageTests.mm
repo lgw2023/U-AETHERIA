@@ -15,8 +15,22 @@ int main(int argc, char **argv) {
         auto render = [&](Pose p, bool fault=false) {
             check(r.pose(p,false), "pose");
             auto cmd = r.encode(false,fault);
+            Buffer dst = nil;
+            if (getenv("STAGE_FRAMES")) {
+                dst = [r.dev newBufferWithLength:r.w*r.h*4 options:MTLResourceStorageModeShared];
+                auto blit = [cmd blitCommandEncoder];
+                [blit copyFromTexture:r.full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                    sourceSize:MTLSizeMake(r.w,r.h,1) toBuffer:dst destinationOffset:0
+                    destinationBytesPerRow:r.w*4 destinationBytesPerImage:r.w*r.h*4];
+                [blit endEncoding];
+            }
             [cmd commit];
             [cmd waitUntilCompleted];
+            if (dst && !fault) {
+                NSString *path = [NSString stringWithFormat:@"%s/%d-%d-%d-%d-%d.bgra",getenv("STAGE_FRAMES"),
+                    p.face,p.blink,int(p.open*100),p.walk,p.wave];
+                check([[NSData dataWithBytes:dst.contents length:dst.length] writeToFile:path atomically:YES],"frame");
+            }
             auto status = (unsigned *)r.status.contents;
             check(cmd.status == MTLCommandBufferStatusCompleted && (fault ? status[0] != 0 :
                   !status[0] && status[1] == r.expectedMask), "stage status");
@@ -36,6 +50,19 @@ int main(int argc, char **argv) {
         m.step(p,5.1,{},@{@"phase":@"speaking"},false);
         check(p.open>.1,"aperture");
         render(p);
+        for (int i=0;i<(int)[r.pool.index[@"wave"] count];i++) @autoreleasepool { render(Pose{.wave=i}); }
+        for (int i=0;i<(int)[r.pool.index[@"walk"] count];i++) @autoreleasepool { render(Pose{.walk=i}); }
+        m.index = r.pool.index;
+        m.nextWalk = 6;
+        m.act(p,6,{},false,false);
+        check(p.walk==0,"start walk");
+        Pose held;
+        m.act(held,6.05,{Input::touch},false,false);
+        check(held.walk<0,"pause");
+        m.act(held,7,{},false,false);
+        check(held.walk==1,"resume");
+        m.act(held,7.1,{},false,true);
+        check(held.wave==0,"greeting");
         check(r.pool.peak<=StagePool::budget && r.pool.misses>=13,"cache");
         printf("peak=%zu misses=%zu maxMS=%.3f\n",r.pool.peak,r.pool.misses,r.pool.worstMS);
     }

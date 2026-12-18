@@ -113,11 +113,107 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex) {
     }
     return color;
 }
+inline float4 rightPaint(float2 local, constant float4 *v, array<Image,16> tex) {
+    const float scale=1241.f/620;
+    float2 p=float2(635,1322)+local*scale;
+    float drive=v[3].w;
+    float4 color=tex[0].sample(linearZero,(p+float2(drive*5*smoothstep(1040.f,1200.f,p.y),0))*.5);
+    for(int i=0;i<2;i++) {
+        float2 delta=v[3+i].xy*scale;
+        float w=saturate((p.y-1088)/(102+delta.y));
+        float2 q=p-w*delta;
+        q.x-=20*v[3+i].z/15*w*(1-w);
+        color=over(tex[i+1].sample(linearZero,q*.5),color);
+    }
+    float sway=drive*(4.5*smoothstep(0.f,630.f,835-p.y)+5*smoothstep(0.f,220.f,500-p.x)*
+        smoothstep(510.f,690.f,p.y)*smoothstep(0.f,65.f,878-p.y));
+    float2 coat=p+float2(sway,-1.7*drive*smoothstep(0.f,650.f,830-p.y));
+    color=over(tex[3].sample(linearZero,coat*.5),color);
+    float a=-.139*drive*smoothstep(915.f,964.f,p.y), c=cos(a),s=sin(a);
+    float2 pivot(557,915), q=pivot+float2x2(c,-s,s,c)*(p-pivot);
+    return over(tex[4].sample(linearZero,q*.5),color);
+}
+inline float ramp(float y,float a,float b) {return saturate((y-a)/(b-a));}
+inline float2 joint(float2 p,float2 pivot,float a) {
+    float c=cos(a),s=sin(a);
+    return pivot+float2x2(c,-s,s,c)*(p-pivot);
+}
+inline float4 leftPaint(float2 p,constant float4 *v,array<Image,16> tex) {
+    float4 m=v[5], gains=v[9];
+    float head=1-smoothstep(760.f,910.f,p.y);
+    float2 q=joint(p,v[7].xy,m.w*head)-
+        float2(mix(m.y,m.z,head),1.1*m.x)*(1-smoothstep(930.f,1030.f,p.y));
+    float4 rest=tex[0].sample(linearZero,q*.5);
+    bool zone=(m.x || m.y) && p.x>348 && p.x<697 && p.y>864 && p.y<1145;
+    float2 cloth(280,800), origin(280,940);
+    float4 arm=0, torso=0, trim=0;
+    if(zone) {
+        float2 a=joint(q,v[7].zw,gains.x*m.x*smoothstep(916.f,956.f,q.y));
+        a=joint(a,v[8].xy,(gains.y*m.x+gains.z)*m.x*smoothstep(980.f,1028.f,a.y));
+        a=joint(a,v[8].zw,gains.w*m.x*smoothstep(1043.f,1080.f,a.y));
+        arm=tex[13].sample(linearZero,a-cloth);
+        torso=tex[12].sample(linearZero,q-cloth);
+        trim=tex[14].sample(linearZero,q-cloth);
+        if(p.y<980) return over(arm,over(torso,trim));
+    }
+    float2 L=2*v[3].xy,R=2*v[4].xy;
+    if(p.y<980 || p.y>1360 || p.x<340 || p.x>690 || (!zone && length(L)+length(R)==0)) return rest;
+    float a=1109+.07*L.y,b=1120+.28*L.y,c=1148+.7*L.y;
+    float2 l=L*(.07*ramp(p.y,1099,a)+.21*ramp(p.y,a,b)+.42*ramp(p.y,b,c)+.3*ramp(p.y,c,1185+L.y));
+    a=1075+.09*R.y;b=1100+.25*R.y;c=1130+.58*R.y;
+    float2 r=R*(.09*ramp(p.y,1052,a)+.16*ramp(p.y,a,b)+.33*ramp(p.y,b,c)+.42*ramp(p.y,c,1182+R.y));
+    float2 uv=p-origin;
+    float4 coat=zone?over(arm,torso):tex[11].sample(linearZero,uv);
+    float4 back=tex[1].sample(linearZero,uv), captured=tex[6].sample(linearZero,uv-R);
+    float4 leg=over(tex[9].sample(linearZero,uv-l),tex[10].sample(linearZero,uv-L));
+    if(zone) leg=over(tex[15].sample(linearZero,p-l-cloth),leg);
+    float4 front=over(coat,leg);
+    float loss=smoothstep(192.f,240.f,rest.a*255)*smoothstep(16.f,160.f,(rest.a-over(front,over(captured,back)).a)*255);
+    float4 boot=tex[4].sample(linearZero,uv-R)*max(loss,smoothstep(0.f,3.f,length(L-R)));
+    captured*=1-tex[7].sample(linearZero,uv-R).r*saturate((255*boot.a-150)/105);
+    float mask=max(loss,smoothstep(0.f,3.f,length(l)));
+    float4 hidden=tex[8].sample(linearZero,uv-l)*mask;
+    float4 thigh=tex[5].sample(linearZero,uv-r)*max(loss,smoothstep(0.f,3.f,length(l-r)));
+    float4 lining=over(tex[3].sample(linearZero,uv),tex[2].sample(linearZero,uv))*mask;
+    return over(over(front,over(hidden,over(captured,thigh))),over(boot,over(over(trim,lining),back)));
+}
+inline float2 bone(float2 p,constant float4 *v) {
+    float a=v[0].x,b=v[0].y,c=v[1].x,d=v[1].y;
+    return float2x2(d,-c,-b,a)*(p-float2(v[0].z,v[1].z))/(a*d-b*c);
+}
+inline float4 gesturePaint(float2 p,constant float4 *v,array<Image,16> tex) {
+    float4 color=facePaint(p,v,tex);
+    if (v[2].x==6) {
+        float open=v[3].y;
+        color=over(tex[3].sample(linearZero,bone(p,v+4)-v[12].xy),color);
+        color=over(tex[8].sample(linearZero,p-v[14].zw),color);
+        float2 fore=bone(p,v+6);
+        color=over(tex[4].sample(linearZero,fore-v[12].zw),color);
+        color=over(tex[5].sample(linearZero,bone(p,v+8)-v[13].xy)*(1-smoothstep(.29f,.56f,open)),color);
+        color=over(tex[6].sample(linearZero,bone(p,v+10)-v[13].zw)*smoothstep(.16f,.38f,open),color);
+        return over(tex[7].sample(linearZero,fore-v[14].xy),color);
+    }
+    for(int i=0;i<2;i++) {
+        float2 foot=v[3+i].xy*2;
+        float2 knee=float2(.6*foot.x+(i?-1:1)*6*v[3+i].z/21,.59*foot.y);
+        float2 q=p-knee*ramp(p.y,1096,1162+knee.y)-(foot-knee)*ramp(p.y,1162+knee.y,1190+foot.y);
+        color=over(tex[3+i].sample(linearZero,q-(i?v[7].zw:v[7].xy)),color);
+    }
+    return over(tex[5].sample(linearZero,p-v[8].xy),color);
+}
 kernel void stagePaint(array<Image,16> tex [[texture(0)]], texture2d<float,access::write> dst [[texture(16)]],
                        device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
                        uint2 xy [[thread_position_in_grid]]) {
     float2 local = float2(xy)+.5-float2(288,680);
-    float4 color = facePaint(local*2+float2(551.5,1322),v,tex);
+    int view=int(v[2].x);
+    local.y -= v[2].w;
+    float2 front=local*2+float2(551.5,1322);
+    float4 color;
+    if(view==1 || view==2) color=tex[0].sample(linearZero,local+float2(282,680));
+    else if(view==3) color=leftPaint(local*2+float2(470,1322),v,tex);
+    else if(view==4) color=rightPaint(local,v,tex);
+    else if(view>=5) color=gesturePaint(front,v,tex);
+    else color=facePaint(front,v,tex);
     // Reject non-premultiplied samples, clipped edges and empty body regions.
     if (!all(isfinite(color)) || any(color.rgb > color.a+.006) || v[1].w ||
         (color.a>.5 && (any(xy==0) || xy.x+1==dst.get_width() || xy.y+1==dst.get_height())))
