@@ -74,6 +74,20 @@ class Protocol(unittest.TestCase):
             with self.assertRaises(Rejected):
                 v3.parse(json.dumps(bad), item["quote"])
 
+    def test_relative_deadline_has_no_clock(self):
+        loop = dict(schema=v3.SCHEMA, kind="open_loop", speaker="owner", evidence_id="source",
+                    quote="I will call tomorrow", content="I will call tomorrow", modality="planned",
+                    holder="owner", commitment="call", loop_kind="owner_plan", state="open",
+                    time_quote="tomorrow", precision="relative")
+        self.assertEqual(v3.parse(json.dumps(loop), loop["quote"])["precision"], "relative")
+        for field in (*v3.TIMES, "time_zone"):
+            with self.subTest(field=field), self.assertRaises(Rejected):
+                value = "UTC" if field == "time_zone" else 1800000000000
+                v3.parse(json.dumps({**loop, field: value}), loop["quote"])
+        absolute = dict(loop, precision="instant", time_quote="2030-01-01T00:00Z",
+                        quote="I will call 2030-01-01T00:00Z", due_until=1893456000000, time_zone="UTC")
+        self.assertEqual(v3.parse(json.dumps(absolute), absolute["quote"])["due_until"], absolute["due_until"])
+
     def test_loop_and_relation_constraints(self):
         common = dict(schema=v3.SCHEMA, speaker="owner", evidence_id="source", quote="我在等回复。",
                       modality="asserted", content="等待答复")

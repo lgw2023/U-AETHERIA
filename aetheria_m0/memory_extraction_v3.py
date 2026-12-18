@@ -36,7 +36,9 @@ modality (asserted/planned/reported/conditional/corrected/denied). Preserve attr
 timing and exceptions. Never turn requests, hearsay or plans into outcomes. Use corrected for a correction,
 keeping the actual phase. Optional condition (required if conditional), time_quote (exact excerpt).
 Only for unambiguous explicit times include valid_at, invalid_at or due bounds in epoch milliseconds with
-time_quote and optional explicit time_zone, plus precision (instant/day/month/year/interval/relative).
+time_quote and optional explicit time_zone, plus precision (instant/day/month/year/interval).
+No reference clock or default time zone is provided. For relative timing keep the literal time_quote
+and precision="relative". Omit due_from, due_until, valid_at, invalid_at and time_zone. Never guess a date.
 Omit absent fields. Add only the fields for one kind:
 event: actor, action, phase (intended/planned/in_progress/changed/cancelled/completed), optionally object,
 object_person, recipient, location, quantity. Correcting a detail of a completed or cancelled event
@@ -116,6 +118,8 @@ def validate(data, text):
     for start, end in (("valid_at", "invalid_at"), ("due_from", "due_until")):
         if start in data and end in data:
             require(data[start] < data[end])
+    if data.get("precision") == "relative":
+        require(not data.keys() & {*TIMES, "time_zone"})
     if "time_zone" in data:
         require("time_quote" in data and len(data["time_zone"]) <= 64)
     if "precision" in data:
