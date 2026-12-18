@@ -39,6 +39,19 @@ body>header,body>footer,body>main{display:none!important}
 @media(max-width:950px) and (min-width:761px){#figure{width:min(48vw,62dvh)}#room{gap:20px}}
 @media(max-width:760px){#desk h2{display:none}}
 @media(min-width:761px) and (max-height:770px){#desk p,#desk hr{display:none}#desk div{margin:4px 0}}
+@media(min-width:761px) and (max-height:900px){
+ #desk div{margin:4px 0}
+ #desk button{padding:7px 4px}
+ #desk .status{margin:4px 0 8px;padding:4px 12px 6px}
+ #desk hr{margin:8px 0}
+ #desk p{margin:7px 0;line-height:1.5}
+}
+@media(min-width:761px) and (max-height:813px){
+ #desk p,#desk hr{display:none}
+ #desk div{margin:3px 0}
+ #desk button{padding:4px}
+ #desk .field{margin:4px 0 2px}
+}
 </style>
 <div id="room">
 <div id="portrait"><canvas aria-label="栖光实时预览" id="figure" width="1200" height="1600"></canvas></div>

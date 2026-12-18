@@ -17,7 +17,7 @@ export function layout(m,q,elapsed,source){
  const roll=1-g.reach
  const swivel=1-ease((time-1.62)/2.85)+ease((time-5.35)/2.15)
  const bend=x=>ease((x-86)/100)
- const release=ease((g.reach-.307)/.019)
+ const release=ease((g.reach-.296)/.04)
  const origin=s.center
  const armPos=(x,y)=>{
   const u=x-729,v=y-353
@@ -109,10 +109,10 @@ export async function installPage(gl,body){
   const k=a.release
 
   group(0,2)
-  group(2,4,1-ease((lift-.50)/.22))
+  group(2,4,1-ease((lift-.36)/.48))
   group(4,5);group(5,6,1-k)
   tiles(draw=>{
-   draw(0,ease((lift-.34)/.23))
+   draw(0,ease((lift-.22)/.46))
    draw(1,k)
    draw(2,ease(g.progress/.055)*ease((1-g.progress)/.055))
    draw(3,k)
@@ -123,7 +123,7 @@ export async function installPage(gl,body){
   group(17,19,1-k)
   // Let the resting fingers curl away in succession as the fore edge
   // passes in front, starting with the little finger.
-  for(let j=0;j<4;j++)group(19+j,20+j,1-ease((g.reach-.310+j*.0018)/.016))
+  for(let j=0;j<4;j++)group(19+j,20+j,1-ease((g.reach-.301+j*.002)/.040))
   gl.uniform1f(fade,1)
  }
 }
