@@ -29,7 +29,8 @@ BUBBLE_PAUSE_MS = 60 * 60_000
 PROGRESS_INVITATION = "想接着聊聊上次的事吗？"
 EVENT_INVITATION = "想聊聊我们一起取过的那个名字吗？想安静一会儿也好。"
 FOLLOWUP_TTL = 24 * 60 * 60_000
-VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
+METAL_RESOURCES = {"metal/invite-presented", "metal/invite-redraw"}
+VISUAL_RESOURCES = METAL_RESOURCES | {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
                     "work/E01", "work/W01", "work/E07"}
 POLICY_VERSION = 1
 FREQUENCIES = {"hourly": 3_600_000, "occasional": 10_800_000, "rare": 21_600_000}
@@ -817,6 +818,8 @@ class Proactive:
                 self.presence = candidate
                 event = self.reconcile(now, mono, jumped)
                 result = {"event_id": event["event_id"], "status": event["status"]} if event and event["message"] else {}
+                if metal_surface(surface) and self.desktop and event:
+                    result.update(self.desktop.bubble(event))
                 if self.context.supported:
                     state, deadline = self.context.state(scope)
                     result.update(context_state=state, valid_until=deadline)
@@ -843,7 +846,10 @@ class Proactive:
                 return {**self.project(event), "status": "claimed", "social_visual_receipt":True,
                         "pause_hour_supported": True}
             if method == "proactive_validate":
-                return {"valid": event["status"] == "claimed", "valid_until": self.context.state(scope)[1]}
+                valid = event["status"] == "claimed"
+                if valid and metal_surface(surface):
+                    self.desktop.validate(event)
+                return {"valid": valid, "valid_until": self.context.state(scope)[1]}
             if method == "proactive_settle":
                 return self.settle(event, request, now)
         return {}
@@ -919,7 +925,8 @@ class Proactive:
                 original = json.loads(prior[0]) if prior and prior[0] else None
                 if original != visual:
                     raise Rejected("id_conflict")
-            if visual is None and self.frozen(event):
+            metal = metal_surface(event["surface_id"])
+            if visual is None and (metal or self.frozen(event)):
                 raise Rejected("visual_required")
             if visual is not None:
                 if (not isinstance(visual, dict) or visual.keys() != {"resource","digest","fallback"}
@@ -927,6 +934,11 @@ class Proactive:
                         or type(visual["fallback"]) is not bool or not isinstance(visual["digest"], str)
                         or not re.fullmatch("[a-f0-9]{64}", visual["digest"])):
                     raise Rejected("invalid_request")
+                if (visual["resource"] in METAL_RESOURCES) != metal:
+                    raise Rejected("invalid_request")
+                if event["status"] == "claimed" and metal and not (
+                        self.desktop and self.desktop.confirmed(event, visual)):
+                    raise Rejected("stale_presentation")
                 if event["status"] == "claimed":
                     self.db.execute("""INSERT INTO proactive_social VALUES(?,'{}',?)
                         ON CONFLICT(event_id) DO UPDATE SET visual=excluded.visual WHERE visual IS NULL""",

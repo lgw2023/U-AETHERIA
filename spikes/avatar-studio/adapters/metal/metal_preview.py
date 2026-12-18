@@ -7,6 +7,7 @@ import os
 async def follow(projection, binary, package, observe=None):
     """Own one projection and child for the session. Caller cancels on switch or stop."""
     child = None
+    receipt = getattr(projection, "receipt", None)
     try:
         env = {k: os.environ[k] for k in ('HOME', 'PATH', 'USER', 'TMPDIR') if k in os.environ}
         if token := getattr(projection, 'desktop', None):
@@ -39,15 +40,21 @@ async def follow(projection, binary, package, observe=None):
         state = await receive()
         while state and child.returncode is None:
             packet = await projection.snapshot()
+            if receipt:
+                receipt.sending(packet)
             child.stdin.write(json.dumps(packet, allow_nan=False).encode() + b'\n')
             await child.stdin.drain()
             state = await receive()
             if state and packet and state['visible'] and not state['accepted']:
                 raise RuntimeError('Metal preview rejected a snapshot')
-            await asyncio.sleep(.25)
+            if receipt and state:
+                receipt.observe(packet, state)
+            await asyncio.sleep(.04 if receipt and receipt.pending else .25)
         if child.returncode:
             raise RuntimeError('Metal preview failed')
     finally:
+        if receipt:
+            receipt.invalidate()
         try:
             if child:
                 child.stdin.close()

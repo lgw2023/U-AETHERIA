@@ -145,7 +145,7 @@ static NSString *json(id value) {
     NSString *_desktop;
     BOOL _desktopConfirmed;
     double _desktopUntil;
-    int _desktopAlive, _desktopMenu;
+    int _desktopAlive, _desktopMenu, _desktopLost;
 }
 static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *context) {
     [(__bridge PetController *)context restoreInteraction:nil];
@@ -186,6 +186,16 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         notify_cancel(_desktopAlive);
         return NO;
     }
+    if (notify_register_dispatch([name stringByAppendingString:@".lost"].UTF8String,
+                                 &_desktopLost, dispatch_get_main_queue(), ^(int token) {
+        PetController *s = weak;
+        if (s && s->_desktopConfirmed && token == s->_desktopLost)
+            [s->_companion desktopLost];
+    }) != NOTIFY_STATUS_OK) {
+        notify_cancel(_desktopAlive);
+        notify_cancel(_desktopMenu);
+        return NO;
+    }
     _desktop = name;
     _desktopUntil = NSProcessInfo.processInfo.systemUptime + 12;
     _hidden = YES;
@@ -205,7 +215,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (!_desktop) return;
     notify_cancel(_desktopAlive);
     notify_cancel(_desktopMenu);
-    _desktopAlive = _desktopMenu = 0;
+    notify_cancel(_desktopLost);
+    _desktopAlive = _desktopMenu = _desktopLost = 0;
     _desktop = nil;
     [self lostDesktop];
 }

@@ -3,6 +3,7 @@ import asyncio
 from hashlib import file_digest, sha256
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -63,6 +64,185 @@ class BindingChanged(Exception):
     pass
 
 
+def panels_live(token, digest, renderer):
+    """Read the revocable AppKit draw witness inside the settlement transaction.
+
+    The name is unique to this paired launch and audited frame. The upper
+    word is the bubble process, the lower word its last visible draw lease.
+    """
+    import ctypes
+    native = ctypes.CDLL(None)
+    handle, state = ctypes.c_int(), ctypes.c_uint64()
+    name = f"org.uaetheria.dev.{token}.draw.{digest}".encode()
+    if native.notify_register_check(name, ctypes.byref(handle)):
+        return False
+    try:
+        if native.notify_get_state(handle, ctypes.byref(state)):
+            return False
+        pid = state.value >> 32
+        if pid <= 1 or renderer <= 1 or (now_ms() - state.value) % 2**32 > 150:
+            return False
+        os.kill(pid, 0)
+        os.kill(renderer, 0)
+        return True
+    except OSError:
+        return False
+    finally:
+        native.notify_cancel(handle)
+
+
+class DesktopReceipt:
+    """One in-memory rendezvous per child. Only the pinned pipe can supply a frame."""
+    def __init__(self, projection):
+        self.projection = projection
+        self.policy = projection.core.proactive
+        self.surface = "metal-" + projection.key[1]
+        self.window = self.anchor = self.frame = self.event = self.visual = None
+        self.until = self.commit_until = self.started = 0
+        self.sent = {}
+        self.fresh = None
+        self.idle = False
+
+    @property
+    def pending(self):
+        return self.event and self.policy.monotonic() - self.started < 2
+
+    def available(self, presence):
+        return (self.idle and self.policy.monotonic() < self.until and presence.surface == self.surface
+                and (presence.scope, presence.stamp) == (self.projection.scope, self.projection.key[2]))
+
+    def invalidate(self):
+        self.idle = False
+        if self.event:
+            # Suppress before a later heartbeat can make the gate live again.
+            p = self.policy
+            with p.db:
+                event = p.open_event()
+                if event and event["event_id"] == self.event:
+                    p.reconcile(p.clock(), p.monotonic())
+        self.reset()
+
+    def reset(self):
+        self.frame = self.visual = self.event = None
+        self.sent.clear()
+        self.commit_until = 0
+        if self.fresh:
+            self.fresh.set()
+
+    def validate(self, event):
+        if self.event != event["event_id"]:
+            self.reset()
+            self.event = event["event_id"]
+            self.started = self.policy.monotonic()
+
+    def current(self):
+        p = self.policy
+        if not self.event or not p.presence or not self.available(p.presence):
+            return None
+        now, mono = p.clock(), p.monotonic()
+        with p.db:
+            event = p.reconcile(now, mono, p.clock_changed(now, mono))
+        if event and event["event_id"] == self.event and event["status"] in ("claimed", "displayed"):
+            return event
+        return None
+
+    def sending(self, packet):
+        self.challenge = self.fresh
+        if self.event and packet and packet["invite"] == {"event_id": self.event}:
+            if not self.frame:
+                self.sent[packet["sequence"]] = packet["expires_at"]
+        elif self.event:
+            self.invalidate()
+
+    def observe(self, packet, state):
+        # This is the reply to the just-sent snapshot. A frame in it must
+        # refer to a previous accepted snapshot, never to the reply counter.
+        now = now_ms()
+        window = state.get("window")
+        anchor = state.get("anchor")
+        if not (state.get("acceptedSequence") == (packet["sequence"] if packet else 0)
+                and state.get("desktop") is True and state.get("visible") is True
+                and state.get("gesture") == "idle" and state.get("phase") == "idle"
+                and state.get("binding") == self.projection.binding
+                and type(window) is int and window > 0 and self.window in (None, window)
+                and isinstance(anchor, list) and len(anchor) == 5
+                and all(type(x) in (float, int) and math.isfinite(x) for x in anchor)
+                and min(anchor[2:]) > 0 and abs(now-state["wall"]) < 300
+                and (not packet or (state["accepted"] is True and packet["phase"] == "idle"
+                                    and packet["expires_at"] > now))):
+            self.invalidate()
+            return
+        if self.frame and anchor != self.anchor:
+            self.invalidate()
+            return
+        self.window, self.anchor = window, anchor
+        self.pid = state["pid"]
+        self.until = self.policy.monotonic() + .65
+        self.idle = True
+        if not self.event:
+            return
+        frame = state.get("proof")
+        if not frame and not self.frame and self.pending:
+            return
+        if not frame or (self.frame and self.frame != frame):
+            self.invalidate()
+            return
+        if not self.frame:
+            source = frame.get("source")
+            time = frame.get("presentedTime")
+            if not (packet and packet["invite"] == {"event_id": self.event}
+                    and all(type(frame.get(k)) is int for k in
+                            ("window", "generation", "sequence", "frame", "drawable"))
+                    and type(time) in (int, float) and type(frame.get("pulse")) in (int, float)
+                    and frame.get("event") == self.event and frame.get("window") == window
+                    and frame.get("generation") == self.projection.generation
+                    and frame.get("sequence") in self.sent and frame["sequence"] < packet["sequence"]
+                    and self.sent[frame["sequence"]] > now
+                    and 0 < frame["frame"] <= state["frames"] and frame["drawable"] >= 0
+                    and 0 < frame["pulse"] <= 1 and abs(now-frame["wall"]) < 500
+                    and re.fullmatch("[a-f0-9]{64}", frame["pixels"])
+                    and ((source == "presented" and math.isfinite(time) and time > 0)
+                         or (source == "redraw" and time == 0 and frame.get("drawn") is True))):
+                self.invalidate()
+                return
+            self.frame = frame
+            identity = [self.projection.binding, self.surface, frame]
+            digest = sha256(json.dumps(identity, sort_keys=True, allow_nan=False).encode()).hexdigest()
+            self.visual = dict(resource="metal/invite-" + source, fallback=False, digest=digest)
+        if self.fresh and self.challenge is self.fresh:
+            self.fresh.set()
+
+    def bubble(self, event):
+        if self.visual and event["event_id"] == self.event:
+            return dict(desktop=dict(anchor=self.anchor, visual=self.visual, window=self.window,
+                                     generation=self.projection.generation, pid=self.pid))
+        return {}
+
+    async def fence(self, request):
+        if (not self.visual or self.fresh or request.get("event_id") != self.event
+                or self.visual != request.get("visual")):
+            raise Rejected("stale_presentation")
+        self.commit_until = 0
+        self.challenge = None
+        self.fresh = asyncio.Event()
+        anchor = self.anchor
+        try:
+            await asyncio.wait_for(self.fresh.wait(), .25)
+            if self.visual != request["visual"] or anchor != self.anchor:
+                raise Rejected("stale_presentation")
+            self.commit_until = self.policy.monotonic() + .08
+        except TimeoutError:
+            raise Rejected("stale_presentation") from None
+        finally:
+            self.fresh = None
+
+    def confirmed(self, event, visual):
+        valid = (event["event_id"] == self.event and visual == self.visual
+                 and self.policy.monotonic() < self.commit_until and self.pending)
+        self.commit_until = 0
+        return valid and panels_live(self.projection.desktop, visual["digest"], self.pid)
+
+
 class BoundProjection(AvatarProjection):
     def __init__(self, core, key, generation, surface):
         scope, companion, _ = key
@@ -75,6 +255,12 @@ class BoundProjection(AvatarProjection):
         self.surface = surface
         self.operation = self.listening = self.spoken = None
         self.until = 0
+
+    receipt = None
+
+    def claimed_invitation(self):
+        if self.receipt:
+            return self.receipt.current()
 
     async def _command(self, method, **keys):
         result = await super()._command(method, **keys)
@@ -158,6 +344,9 @@ async def watch(core, path, follow):
             continue
         generation += 1
         projection = BoundProjection(core, key, generation, surface)
+        if projection.desktop:
+            projection.companion_surface = None
+            projection.receipt = core.proactive.desktop = DesktopReceipt(projection)
         task = asyncio.create_task(follow(projection, *files, observe=Transitions()))
         try:
             while binding(core) == key:
@@ -168,6 +357,9 @@ async def watch(core, path, follow):
         except BindingChanged:
             pass
         finally:
+            if projection.receipt:
+                core.proactive.desktop = None
+                projection.receipt.invalidate()
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 

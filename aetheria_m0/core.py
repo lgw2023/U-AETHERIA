@@ -1155,6 +1155,12 @@ class Core:
         return row
 
     async def command(self, request):
+        # Wait outside the text lock and SQLite transaction. The projection
+        # needs this same lock to revalidate the window after the bubble draw.
+        desktop = self.proactive.desktop
+        if (desktop and request.get("method") == "proactive_settle"
+                and request.get("action") == "displayed" and request.get("surface_id") == desktop.surface):
+            await desktop.fence(request)
         if not self.live:
             return await self.dispatch_command(request)
         async with self.text_order:

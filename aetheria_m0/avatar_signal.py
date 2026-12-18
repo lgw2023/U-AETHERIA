@@ -39,11 +39,21 @@ class AvatarProjection:
             finally:
                 self.retired = True
 
+    def claimed_invitation(self):
+        return None  # Ordinary previews never project a claim.
+
     async def snapshot(self):
         item = await self._command("workshop_state")
         phase = {"attentive": "listening", "thinking": "listening",
                  "speaking": "speaking", "idle": "idle"}.get(item.get("semantic_state"))
         if not phase or "command_id" not in item:
+            # A new conversation has no workshop command. Only its validated
+            # delivery may supply the short-lived idle command identity.
+            if item == {"semantic_state": "idle"} and (event := self.claimed_invitation()):
+                self.sequence += 1
+                return dict(**self.binding, command_id=sha256(event["event_id"].encode()).hexdigest(),
+                            expires_at=min(event["expires_at"], now_ms()+1500), sequence=self.sequence,
+                            phase="idle", style=None, invite=dict(event_id=event["event_id"]))
             return None
         if (item["core_epoch"] != self.epoch or item["generation"] != self.generation
                 or any(item[k] != v for k, v in self.scope._asdict().items())):
@@ -82,6 +92,9 @@ class AvatarProjection:
         valid = await self._command("workshop_validate", **keys)
         if valid != {"valid": True} or expires <= now_ms() or self.retired:
             raise Rejected("stale_presentation")
+        if phase == "idle" and (event := self.claimed_invitation()):
+            invite = dict(event_id=event["event_id"])
+            expires = min(expires, event["expires_at"])
         self.sequence += 1
         return dict(**self.binding, command_id=item["command_id"], expires_at=expires,
                     sequence=self.sequence, phase=phase, style=style, invite=invite)

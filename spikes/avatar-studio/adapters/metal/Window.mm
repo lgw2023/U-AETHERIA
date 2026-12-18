@@ -6,6 +6,7 @@
 #import <mach/mach_time.h>
 #include "Renderer.hpp"
 #import <notify.h>
+#import <CommonCrypto/CommonDigest.h>
 #include "Pointer.hpp"
 static bool protocol = false;
 
@@ -34,12 +35,41 @@ struct Ticket {
     double deadline;
     CAMetalLayer *surface;
 };
+// The extra draw, if required, uses only our own audited BGRA composite.
+// Do not sample the window server or infer presentation from a callback.
+@interface PulseView : NSView
+@property(strong) NSImage *image;
+@property BOOL drawn;
+@end
+@implementation PulseView
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirty {
+    if (!_image || !NSContainsRect(dirty, self.bounds) || !NSContainsRect(self.visibleRect, self.bounds)) return;
+    [_image drawInRect:self.bounds fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
+    _drawn = NSGraphicsContext.currentContext.isDrawingToScreen;
+}
+@end
+
+struct PulseFrame {
+    Ticket ticket;
+    NSString *event;
+    NSInteger sequence;
+    NSUInteger drawable;
+    double pulse, presented = -1;
+    Buffer pixels;
+    bool completed = false;
+};
+
 @interface Preview : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
 @implementation Preview {
     NSWindow *_window;
     NSString *_desktop;
-    int _closeToken;
+    int _closeToken, _abortToken;
+    NSString *_invitation;
+    NSDictionary *_proof;
+    shared_ptr<PulseFrame> _sampleFrame;
+    PulseView *_redraw;
     double _nextHeartbeat;
     PointerView *_pointer;
     NSInteger _displayed, _modulated, _pulses;
@@ -144,8 +174,86 @@ struct Ticket {
                                                  [self tick];
                                                }];
 }
+- (NSArray *)anchor {
+    NSRect r = _window.frame;
+    return @[@(r.origin.x), @(r.origin.y), @(r.size.width), @(r.size.height),
+             _window.screen.deviceDescription[@"NSScreenNumber"] ?: @0];
+}
+- (void)removeRedraw {
+    if (!_redraw) return;
+    [_redraw removeFromSuperview];
+    _redraw = nil;
+    _surface.hidden = NO;
+}
+- (void)cancelPulse {
+    if (!_invitation) return;
+    _invitation = nil;
+    _proof = nil;
+    _sampleFrame.reset();
+    [self removeRedraw];
+    _motion.invite = -1;
+    _motion.changed = true;
+    _generation++;
+    notify_post([_desktop stringByAppendingString:@".lost"].UTF8String);
+}
+- (void)windowDidMove:(NSNotification *)note { [self cancelPulse]; }
+- (void)spaceChanged:(NSNotification *)note { [self cancelPulse]; }
+- (void)windowDidChangeOcclusionState:(NSNotification *)note {
+    if (![self visible]) [self cancelPulse];
+}
+- (BOOL)drawPixels:(NSData *)data {
+    auto r = _engine;
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGImageRef image = CGImageCreate(r->w, r->h, 8, 32, 4*r->w, space,
+        kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst,
+        provider, nullptr, true, kCGRenderingIntentDefault);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(space);
+    if (!image) return NO;
+    _redraw = [[PulseView alloc] initWithFrame:_surface.frame];
+    _redraw.image = [[NSImage alloc] initWithCGImage:image size:_surface.frame.size];
+    CGImageRelease(image);
+    _surface.hidden = YES;
+    [_window.contentView addSubview:_redraw];
+    [_redraw setNeedsDisplay:YES];
+    [_window displayIfNeeded];
+    [CATransaction flush];
+    return _redraw.drawn && _redraw.window == _window && !_redraw.isHiddenOrHasHiddenAncestor;
+}
+- (void)joinPulse:(shared_ptr<PulseFrame>)sample {
+    if (!sample || sample != _sampleFrame || !sample->completed || sample->presented < 0) return;
+    auto f = sample->ticket;
+    if (![self visible] || _stopped || f.epoch != _epoch || f.surface != _surface ||
+        ![f.session isEqual:_session] || _surface.superlayer != _window.contentView.layer ||
+        wall() >= _motion.expiry() ||
+        f.windowId != _window.windowNumber || f.sequence != _seq || mono() >= f.deadline ||
+        ![sample->event isEqual:_invitation] || _motion.attention.phase != Attention::idle ||
+        !isfinite(sample->presented) || !sample->pixels) {
+        [self cancelPulse];
+        return;
+    }
+    NSData *data = [NSData dataWithBytesNoCopy:sample->pixels.contents length:sample->pixels.length freeWhenDone:NO];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *pixels = [NSMutableString string];
+    for (unsigned char b : digest) [pixels appendFormat:@"%02x", b];
+    BOOL redraw = sample->presented == 0;
+    // CGImage can retain the provider after the Metal staging buffer is released.
+    if (redraw && ![self drawPixels:[NSData dataWithBytes:data.bytes length:data.length]]) {
+        [self cancelPulse];
+        return;
+    }
+    if (![self visible] || sample != _sampleFrame || mono() >= f.deadline) { [self cancelPulse]; return; }
+    _proof = @{@"event":sample->event, @"generation":_motion.binding[@"presentation_generation"],
+               @"window":@(f.windowId), @"frame":@(f.sequence), @"sequence":@(sample->sequence),
+               @"drawable":@(sample->drawable), @"pixels":pixels, @"pulse":@(sample->pulse),
+               @"source":redraw ? @"redraw" : @"presented", @"drawn":@(redraw),
+               @"presentedTime":@(sample->presented), @"wall":@(wall())};
+    _sampleFrame.reset();
+}
 - (void)reply:(BOOL)accepted {
-    // No invitation receipt or conversation data crosses this window-only channel.
+    if (![self visible] || _stopped) [self cancelPulse];
     if (_desktop && _callbacks && !_stopped && mono() >= _nextHeartbeat) {
         _nextHeartbeat = mono() + 1;
         notify_post([_desktop stringByAppendingString:@".alive"].UTF8String);
@@ -154,6 +262,9 @@ struct Ticket {
         @"desktop": @(_desktop && !_window.opaque && !_window.hasShadow &&
                       _window.backgroundColor.alphaComponent == 0 && !_surface.opaque &&
                       !(_window.styleMask & NSWindowStyleMaskTitled) && _window.level == NSFloatingWindowLevel),
+        @"window":@(_window.windowNumber), @"binding":_motion.binding,
+        @"anchor":[self anchor], @"proof":_proof ?: NSNull.null,
+        @"acceptedSequence":accepted ? _motion.packet[@"sequence"] : @0,
         @"ready": @(_seq > 0), @"accepted": @(accepted), @"visible": @([self visible]),
         @"displayed": @(_displayed), @"modulated": @(_modulated), @"pulses": @(_pulses),
         @"pulsing": @(_pulsing), @"phase": _phase ?: @"idle", @"style": _style ?: NSNull.null,
@@ -164,7 +275,8 @@ struct Ticket {
 - (void)windowDidResignKey:(NSNotification *)note { [_pointer cancel]; }
 - (BOOL)windowShouldClose:(NSWindow *)window { [self finish:0]; return NO; }
 - (void)finish:(int)code {
-    if (_desktop) notify_cancel(_closeToken);
+    [self cancelPulse];
+    if (_desktop) { notify_cancel(_closeToken); notify_cancel(_abortToken); }
     [self log:@"exit"];
     [self releaseStage];
     _window.delegate = nil;
@@ -172,7 +284,9 @@ struct Ticket {
     exit(code);
 }
 - (void)fail:(unsigned)bits {
+    [self cancelPulse];
     _stopped = YES;
+    if (_desktop) [_window orderOut:nil];
     [_timer invalidate];
     _busy = NO;
     record(
@@ -204,6 +318,20 @@ struct Ticket {
     auto b = [cmd blitCommandEncoder];
     check(b != nil, "publish");
     [b copyFromTexture:r->full toTexture:drawable.texture];
+    shared_ptr<PulseFrame> sample;
+    if (_invitation && !_proof && !p.touch && _motion.contribution > .25) {
+        sample = make_shared<PulseFrame>();
+        sample->ticket = f;
+        sample->event = _invitation;
+        sample->sequence = [_motion.packet[@"sequence"] integerValue];
+        sample->pulse = _motion.contribution;
+        sample->drawable = token;
+        sample->pixels = [r->dev newBufferWithLength:4*r->w*r->h options:MTLResourceStorageModeShared];
+        if (!sample->pixels) { [self fail:32]; return; }
+        [b copyFromTexture:r->full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                sourceSize:MTLSizeMake(r->w,r->h,1) toBuffer:sample->pixels destinationOffset:0
+                destinationBytesPerRow:4*r->w destinationBytesPerImage:4*r->w*r->h];
+    }
     [b endEncoding];
     [drawable addPresentedHandler:^(id<MTLDrawable> d) {
       bool success = d.drawableID == token;
@@ -212,6 +340,10 @@ struct Ticket {
       dispatch_async(dispatch_get_main_queue(), ^{
         if (success && f.epoch == self->_epoch && f.surface == self->_surface) {
             self->_callbacks++;
+            if (sample && sample->presented < 0) {
+                sample->presented = timestamp;
+                [self joinPulse:sample];
+            }
             if (timestamp > 0)
                 self->_presented++;
             if (self->_callbacks == 1 || self->_wake > 0) {
@@ -220,8 +352,10 @@ struct Ticket {
                 if (!self->_started)
                     [self warm];
             }
-        } else
+        } else {
+            if (sample && sample == self->_sampleFrame) [self cancelPulse];
             self->_retired++;
+        }
       });
     }];
     [cmd addCompletedHandler:^(Command done) {
@@ -233,6 +367,7 @@ struct Ticket {
             return;
         }
         self->_completed++;
+        if (sample) { sample->completed = true; [self joinPulse:sample]; }
       });
     }];
     if (![self valid:f]) {
@@ -242,6 +377,8 @@ struct Ticket {
         _busy = NO;
         return;
     }
+    [self removeRedraw];
+    _sampleFrame = sample;
     [cmd presentDrawable:drawable];
     [cmd commit];
     _seq = f.sequence;
@@ -296,6 +433,9 @@ struct Ticket {
     if (_done && ![_mode isEqual:@"background"])
         return;
     if (_desktop && !_paused && !_stopped) [_pointer updatePassThrough];
+    if (_invitation && (![self visible] || wall() >= _motion.expiry() ||
+                        (_sampleFrame && mono() >= _sampleFrame->ticket.deadline))) [self cancelPulse];
+    if (_sampleFrame) return;
     if (_busy || _paused || _stopped || (_seq && [_mode isEqual:@"static"]))
         return;
     if (![self visible]) return;
@@ -322,6 +462,7 @@ struct Ticket {
     }
     if (tap) _event = {Input::touch};
     if (_pointer && !first && _event.type == Input::none) _event = [_pointer take];
+    if (_event.type != Input::none && _invitation) [self cancelPulse];
     _previous = _motion.attention;
     if (!_motion.next(t, _event, p) && !compare)
         return;
@@ -460,9 +601,20 @@ struct Ticket {
           if (!strchr(line, '\n')) break;
           @autoreleasepool {
               NSData *raw = [NSData dataWithBytes:line length:strlen(line)];
-              NSDictionary *packet = [NSJSONSerialization JSONObjectWithData:raw options:NSJSONReadingFragmentsAllowed error:nil];
+              NSDictionary *packet = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
               dispatch_sync(dispatch_get_main_queue(), ^{
+                NSString *prior = self->_motion.packet[@"command_id"];
                 BOOL accepted = !self->_paused && !self->_stopped && self->_motion.accept(packet, wall());
+                if (self->_desktop) {
+                    id inv = accepted ? packet[@"invite"] : nil;
+                    NSString *event = inv == NSNull.null ? nil : inv[@"event_id"];
+                    if (self->_invitation && ![prior isEqual:self->_motion.packet[@"command_id"]])
+                        [self cancelPulse];
+                    if (![event isEqual:self->_invitation]) {
+                        [self cancelPulse];
+                        if (event && self->_motion.invite == -2) self->_invitation = event;
+                    }
+                }
                 if (accepted) self->_generation++;
                 if (protocol) [self reply:accepted];
                 else record(@"signal", @{@"accepted" : @(accepted)});
@@ -502,6 +654,13 @@ struct Ticket {
             if (!self->_stopped) [self finish:0];
         });
         check(status == NOTIFY_STATUS_OK, "desktop");
+        status = notify_register_dispatch([_desktop stringByAppendingString:@".abort"].UTF8String,
+                                           &_abortToken, dispatch_get_main_queue(), ^(int unused) {
+            [self cancelPulse];
+        });
+        check(status == NOTIFY_STATUS_OK, "abort");
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(spaceChanged:)
+                  name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
     }
     NSWindowStyleMask mask = _desktop ? NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         : NSWindowStyleMaskTitled | (protocol ? NSWindowStyleMaskClosable : 0);

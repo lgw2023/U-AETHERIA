@@ -281,3 +281,39 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
         self.surface(surface=pet)
         self.assertEqual(dev_metal.binding(self.core), key)
         self.assertIsNone(self.proactive.open_event())
+
+    async def test_desktop_claim_requires_validation_and_fresh_frame(self):
+        from aetheria_m0.identity import now_ms, Rejected
+        from aetheria_m0.proactive import STAGES
+
+        self.wall = now_ms()
+        self.change()
+        self.age(3599000)
+        pet = "a"*32
+        surface = "metal-" + pet
+        self.surface(surface=surface)
+        preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "b"*64)
+        preview.companion_surface = None
+        receipt = self.proactive.desktop = preview.receipt = dev_metal.DesktopReceipt(preview)
+        self.age(1000)
+        receipt.observe(None, dict(desktop=True, visible=True, gesture="idle", phase="idle", pid=42,
+                                   anchor=[1,2,40,50,1], acceptedSequence=0, window=3,
+                                   binding=preview.binding, wall=now_ms()))
+        self.proactive.tick()
+        event = self.surface(surface=surface)["event_id"]
+        key = dict(event_id=event, surface=surface)
+        self.assertEqual(self.surface("claim", **key)["status"], "claimed")
+        self.assertIsNone(await preview.snapshot())
+        self.assertTrue(self.surface("validate", **key)["valid"])
+        packet = await preview.snapshot()
+        self.assertEqual(packet["invite"], {"event_id":event})
+        self.assertEqual(len(packet), 8)
+        self.assertNotIn("message", json.dumps(packet))
+        for resource in ("default/认真", "metal/invite-redraw"):
+            with self.assertRaises(Rejected):
+                self.surface("settle", **key, action="displayed", stages=STAGES,
+                             visual=dict(resource=resource, fallback=False, digest="a"*64))
+        receipt.invalidate()
+        self.assertIsNone(self.proactive.open_event())
+        self.assertIsNone(await preview.snapshot())
+        await preview.retire()
