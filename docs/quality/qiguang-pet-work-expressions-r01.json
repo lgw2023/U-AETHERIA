@@ -448,7 +448,7 @@
   },
   "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-work-expressions-r01",
   "artifacts": {
-    "ordinary_signed": "/Users/liguowei/.local/share/u-aetheria-evidence/issue-181/integrated/U-AETHERIA.app",
+    "ordinary_signed": "~/.local/share/u-aetheria-evidence/issue-181/integrated/U-AETHERIA.app",
     "archived_identical_bundle": "integrated/U-AETHERIA.app",
     "signed_build": "integrated/U-AETHERIA.app/Contents/Resources/build.json",
     "fresh_offline": "offline-integrated2/ui.jsonl",

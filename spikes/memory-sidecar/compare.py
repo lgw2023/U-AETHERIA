@@ -54,7 +54,8 @@ class Encoder:
     def __init__(self, root):
         for name, sha in (
             ('model_quantized.onnx', '15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc'),
-            ('tokenizer.json', '48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26'),
+            ('tokenizer.json',
+             '48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26'),
         ):
             require(hashlib.sha256((root / name).read_bytes()).hexdigest() == sha)
         self.tokenizer = Tokenizer.from_file(str(root / 'tokenizer.json'))

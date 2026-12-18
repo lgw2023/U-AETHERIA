@@ -29,7 +29,7 @@ control/outcome 原 change 使用 Core 七种人工 action 的严格 shape（edi
 
 Swift/SwiftUI 待实现：独立严格 DTO、有界 URLSession、当前与历史独立 lease、分页、候选详情、编辑/清除、锁/暂停、版本回滚、接受/编辑后再审/拒绝、原键 outcome 与当前分离。角色人格跨同角色会话共享，原命令仍限定原 anchor；不把人格锁当作禁止用户手工编辑，或将暂停解释为 A27 后台任务开关。IOS-08/09/10/11 pending、未决聊天和新控制互斥；保留原草稿和工作区，冲突保留输入并重新核对。完成独立 persona-network 第17阶段与第11原生桥，同次新 XCResult 附件；两夹具各自实际 HTTP/SQLite/Swift 或 UI 对账，真实合成 A11/A26 已有候选，A26四来源含未引用依赖；校验十五用途表普通夹具零行，合法 A26种子另证。测试同 epoch unknown、两种权限/lifecycle fence、错 scope/key/version/引用、原键恢复、真实 Core 重启、失效与历史不复活，读/人工管理零模型准入。
 
-保留 IOS-11 的143 Core bridge、117 renderer Python、202 Swift、29 UI、16阶段、10桥16附件全部基线。schema 精确引用实际 Store.VERSION。若 A27 合入，实际核对新用途/迁移/控制修订单调性及共享文件，保留两线规则。最终同一干净提交串行仓库四组、完整 iOS门禁（预计17阶段），全 exit0、零跳过，两摘要 clean_commit=true；同构建深浅色、最大字号、横屏键盘、减少动态、AX、焦点和旧工作区；共享 Core 受影响 Mac 原生/常驻按 AGENTS.md。DCO、非强制快进、失败保全、owned清理、GitHub回执回读；PR Draft/Issue Open 直至远端正式核树。GitHub Actions关闭，完整证据留本机SSD，真机/VoiceOver实听/真实素材/Provider/生产同步未测明确记录。
+保留 IOS-11 的143 Core bridge、117 renderer Python、202 Swift、29 UI、16阶段、10桥16附件全部基线。schema 精确引用实际 Store.VERSION。若 A27 合入，实际核对新用途/迁移/控制修订单调性及共享文件，保留两线规则。最终同一干净提交串行仓库四组、完整 iOS门禁（预计17阶段），全 exit0、零跳过，两摘要 clean_commit=true；同构建深浅色、最大字号、横屏键盘、减少动态、AX、焦点和旧工作区；共享 Core 受影响 Mac 原生/常驻按 AGENTS.md。DCO、非强制快进、失败保全、owned清理、GitHub回执回读；本地 Codex 核对 PR head 和受测文件树前，PR 保持 Draft，Issue 保持开放。GitHub Actions关闭，完整证据留本机SSD，真机/VoiceOver实听/真实素材/Provider/生产同步未测明确记录。
 
 
 ### 远端追加实跑记录
