@@ -18,20 +18,29 @@ const assert=require('node:assert/strict');
     }
     let raw='';
     for(let j=0;j<data.length;j+=32768)raw+=String.fromCharCode(...data.subarray(j,j+32768));
-    return {pixels:btoa(raw),values:row.values,w,h};
+    const {eye,profile}=JSON.parse(document.getElementById('items').textContent)[0];
+    return {pixels:btoa(raw),values:row.values,w,h,eye,cover:profile.covers[0]};
    },i);
    const a=Buffer.from(result.pixels,'base64'),b=fs.readFileSync(process.argv[3]+'/'+i+'.bgra');
    assert.equal(a.length,b.length);
+   const crosses=[];
    let max=0,mae=0,diff=0,over=0,alpha=0;
    for(let j=0;j<a.length;j+=4){
     let m=0;
     for(let k=j;k<j+4;k++){
      const d=Math.abs(a[k]-b[k]);mae+=d;m=Math.max(m,d);
     }
-    if((a[j+3]>=128)!==(b[j+3]>=128))alpha++;
+    if((a[j+3]>=128)!==(b[j+3]>=128)){
+     alpha++;
+     const x=(j/4)%result.w,y=Math.floor(j/4/result.w);
+     const [u,v,w,h]=result.eye.rect,{at,radius}=result.cover;
+     const eye=x>=u&&x<u+w&&y>=v&&y<v+h;
+     const cover=Math.max(Math.abs(x-at[0]),Math.abs(y-at[1]))<=radius;
+     crosses.push({x,y,web:a[j+3],native:b[j+3],eye,cover});
+    }
     if(m)diff++;if(m>3)over++;max=Math.max(max,m);
    }
-   console.log({i,values:result.values,max,diff,over,alpha,mae:mae/a.length});
+   console.log({i,values:result.values,max,diff,over,alpha,crosses,mae:mae/a.length});
    assert(mae/a.length<.1&&over<a.length/4000);
   }
  }finally{await browser.close()}
