@@ -8,6 +8,57 @@ struct StageMotion {
     NSDictionary *index = nil;
     double blinkAt = 0, hold = -1, speechAt = -1;
     int expression = 0;
+    int stride = -1, arm = -1;
+    double nextWalk = 12, nextFrame = 0, lastPress = -1, resumeAt = 0;
+    bool greet = false;
+    double previousX = 0;
+    void act(Pose &p, double t, Event event, bool busy, bool greeting) {
+        if (!index) return;
+        bool press = event.type == Input::press || event.type == Input::touch;
+        if (press) {
+            if (t-lastPress < .42) greet = true;
+            lastPress = t;
+        }
+        greet |= greeting;
+        if (busy || press || p.touch) {
+            resumeAt = t+.5;
+            if (![index[@"resume"] boolValue]) stride = -1;
+        }
+        if (busy) { arm = -1; return; }
+        auto advance = [&](int &cursor, NSString *track) {
+            if (cursor < 0) {
+                cursor = 0;
+                nextFrame = t + 1./30;
+            } else if (t + 1.e-6 >= nextFrame) {
+                // Never drop an unpresented key, even after occlusion or a slow decode.
+                nextFrame = max(t, nextFrame+1./30);
+                if (++cursor >= (int)[index[track] count]) cursor = -1;
+            }
+            return cursor;
+        };
+        if (arm >= 0 || greet) {
+            greet = false;
+            p.wave = advance(arm,@"wave");
+            p.face = 0;
+            return;
+        }
+        if (t < resumeAt || t < hold || p.touch) {
+            nextFrame = t;
+            return;
+        }
+        if (stride < 0 && t < nextWalk) return;
+        if (stride < 0) previousX = 0;
+        p.walk = advance(stride,@"walk");
+        if (stride < 0) {
+            nextWalk = t+45;
+            return;
+        }
+        p.face = 0;
+        NSArray *row = index[@"walk"][stride];
+        double x = [row[2] doubleValue];
+        p.travel = x-previousX;
+        previousX = x;
+    }
     void step(Pose &p, double t, Event event, NSDictionary *packet, bool greeting) {
         bool speaking = [packet[@"phase"] isEqual:@"speaking"];
         bool listening = [packet[@"phase"] isEqual:@"listening"];
@@ -26,6 +77,7 @@ struct StageMotion {
         }
         p.face = speaking ? 0 : t < hold ? expression : listening ? 6 :
                  [mood isEqual:@"engaged"] ? 1 : [mood isEqual:@"fading"] ? 4 : 0;
+        act(p,t,event,speaking || listening,greeting);
         if (!blinkAt || t >= blinkAt+.22) blinkAt = t+4+arc4random_uniform(5001)*.001;
         if (!p.face && t >= blinkAt) {
             double ms = (t-blinkAt)*1000;
