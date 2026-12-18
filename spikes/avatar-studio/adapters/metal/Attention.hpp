@@ -1,5 +1,5 @@
 #pragma once
-// Lab40 LiveAttention for the checked positive-head, full-gaze subset.
+// Lab40 LiveAttention uses the calibrated head directions.
 // Keep latent head motion until a gesture takes over the visible pose.
 enum class Input { none, press, touch, redirect, move, release, cancel };
 struct Event {
@@ -10,6 +10,8 @@ struct Attention {
     enum Phase { idle, press, touch, redirect, follow, drag, returning } phase = idle;
     double time = 0, age = 0, x = 0, start = 0, moved = 0;
     Pose pose, from, filter;
+    bool bilateral = false;
+    double visible(double h) const { return bilateral ? h : max(0.,h); }
     bool pointer = false, interrupt = false;
     const char *name() const {
         static const char *names[] = {"idle","press","touch","redirect","follow","drag","return"};
@@ -34,6 +36,7 @@ struct Attention {
             return mix(h, nod, 1 - ease(abs(x) / .3));
         }
         if (from.h * x >= 0 || abs(x) < .3) return h;
+        if (bilateral) return mix(from.h,end,ease(age/(abs(from.h)<.08?.37:.445)));
         if (from.h < 0) return end * ease((age - .04) / .46);
         return from.h * (1 - ease(age / .35)) + end * ease((age - .35) / .27);
     }
@@ -42,7 +45,7 @@ struct Attention {
         time = now;
         const auto type = e.type;
         if (type == Input::press || type == Input::move || (type == Input::touch && abs(e.x) < .3))
-            pose.h = max(0., pose.h);
+            pose.h = visible(pose.h);
         double lastHead = pose.h;
         interrupt = false;
         if (type == Input::press || type == Input::touch || type == Input::redirect) {
@@ -79,22 +82,25 @@ struct Attention {
         if (phase == returning) {
             double u = (now - start) / .72;
             if (u >= 1 - 1e-10) phase = idle;
-            else pose = {mix(max(0., from.h), max(0., base.h), ease(u)), mix(from.g, base.g, ease(u))};
+            else pose = {mix(visible(from.h), visible(base.h), ease(u)), mix(from.g, base.g, ease(u)), false, mix(from.b,base.b,ease(u))};
         } else if (phase == follow || phase == drag) {
             auto chase = [&](double &p, double &f, double aim, double tau) {
                 double t = dt / tau, decay = exp(-t), offset = f - aim;
                 p = aim + (p - aim + t * offset) * decay;
                 f = aim + offset * decay;
             };
-            chase(pose.h, filter.h, max(0., .86 * x), phase == drag ? .18 : .125);
+            chase(pose.h, filter.h, visible(.86 * x), phase == drag ? .18 : .125);
+            chase(pose.b, filter.b, phase==drag?.82:.28, .1);
             chase(pose.g, filter.g, x, .05);
         } else if (phase != idle) {
             age += phase == press ? min(dt, max(0., 1.08 - age)) : dt;
             if (age >= 1.8 - 1e-10) phase = idle;
-            else if (age < 1.08) pose = {turn(), mix(from.g, x, smooth(age / .175))};
+            else if (age < 1.08) pose = {turn(), mix(from.g, x, smooth(age / .175)), false,
+                phase==redirect?mix(from.b,.28,smooth(age/.22)):mix(from.b,.82,smooth(age/.3))};
             else {
                 double fall = smooth((age - 1.08) / .72);
-                pose = {mix(.86*x, x >= 0 ? max(0.,base.h) : base.h, fall), mix(x, base.g, fall)};
+                pose = {mix(.86*x, x >= 0 ? visible(base.h) : base.h, fall), mix(x, base.g, fall),
+                        false, mix(phase==redirect?.28:.82,base.b,fall)};
             }
         }
         if (phase == idle) pose = base;

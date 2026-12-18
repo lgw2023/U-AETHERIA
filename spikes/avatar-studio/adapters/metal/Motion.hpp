@@ -31,6 +31,16 @@ static double wall() { return NSDate.date.timeIntervalSince1970 * 1000; }
 struct Pose {
     double h = 0, g = 0;
     bool touch = false;
+    double b = 0;
+};
+struct Range {
+    double low = 0, high = 0;
+    bool contains(double x) const { return low <= x && x <= high; }
+    double map(double x) const { return x * (x < 0 ? -low : high); }
+};
+struct Caps {
+    Range head, gaze, breath;
+    Pose map(Pose p) const { return {head.map(p.h), gaze.map(p.g), p.touch, breath.map(p.b)}; }
 };
 static double smooth(double x) {
     x = clamp(x, 0., 1.);
@@ -42,6 +52,7 @@ static double ease(double x) {
 }
 #include "Attention.hpp"
 struct Motion {
+    Caps caps{{0, 1}, {-1, 1}, {}};
     Attention attention;
     Pose baseline;
     NSDictionary *binding, *packet = nil;
@@ -97,7 +108,8 @@ struct Motion {
         };
         double h = .54 * pulse(.45, 1.2, .65, 1.1) - .42 * pulse(4.3, 1, .6, 1.35);
         double g = .55 * pulse(.25, .23, 1.8, .36) - .44 * pulse(4.1, .21, 1.44, .45);
-        baseline = {max(0., h), g};
+        double breath = .65 * sin(M_PI * t / 2) - .09 * sin(M_PI * t);
+        baseline = caps.map({h, g, false, breath});
         bool live = expiry() > wall(), speaking = false;
         if (live) {
             id style = packet[@"style"], s = style == NSNull.null ? nil : style[@"state"];
@@ -116,6 +128,7 @@ struct Motion {
             speaking = [packet[@"phase"] isEqual:@"speaking"];
             if (speaking) {
                 double b = sin(4 * M_PI * t);
+                breath += .06 * b;
                 g += .035 * b;
                 h += .025 * (1 + b);
             }
@@ -136,14 +149,23 @@ struct Motion {
             }
         }
         Attention candidate = attention;
-        candidate.sample(t, event, {h,g});
-        p = {max(0., candidate.pose.h), candidate.pose.g, candidate.phase != Attention::idle};
-        double eye = abs(g - shown.g), head = abs(p.h - shown.h);
-        bool due = event.type != Input::none || changed || active != live || speaking || invite >= 0 || shown.touch || p.touch ||
-                   last < 0 || eye > .052 || head > .012 ||
-                   ((eye > .002 || head > .001) ? t * 1000 - last * 1000 >= 32
-                                                : ((eye || head) && t * 1000 - last * 1000 >= 240));
-        if (due) attention = candidate;
+        candidate.bilateral = caps.head.low < 0;
+        candidate.sample(t, event, {h, g, false, breath});
+        p = caps.map(candidate.pose);
+        p.touch = candidate.phase != Attention::idle;
+        double eye = abs(p.g - shown.g);
+        // PoseCadence compares fractions of the original [-1,1] parameter range.
+        // The sampled envelope scales the pose, not the clock.
+        double head = abs(p.h - shown.h);
+        double air = abs(p.b - shown.b);
+        double age = t * 1000 - last * 1000;
+        bool due = event.type != Input::none || changed || active != live || speaking || invite >= 0 ||
+                   shown.touch || p.touch || last < 0 || eye > .052 || head > .012 ||
+                   ((eye > .002 || head > .001)
+                        ? age >= 32
+                        : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
+        if (due)
+            attention = candidate;
         active = live;
         changed = false;
         return due;
