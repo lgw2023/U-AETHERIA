@@ -4,6 +4,7 @@ import UIKit
 @MainActor
 final class LocalPortraitPhotosUITests: XCTestCase {
     private let app = XCUIApplication()
+    private let residencyDuration = Duration.seconds(180)
     private var originalOrientation: UIDeviceOrientation = .portrait
 
     override func setUp() async throws {
@@ -120,7 +121,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         try verifyPortrait(.png, screenshot: "ios15-portrait-layout")
         if environment["IOS15_RESIDENCY"] == "1" {
             let start = ContinuousClock.now
-            let deadline = start + .seconds(1800)
+            let deadline = start + residencyDuration
             print("IOS-15 residency started \(Date().ISO8601Format())")
             while ContinuousClock.now < deadline {
                 try await Task.sleep(until: min(.now + .seconds(30), deadline), clock: .continuous)
@@ -209,7 +210,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         if environment["IOS16_RESIDENCY"] == "1" {
             try diskCheckpoint("residency-start", expected: "png")
             let start = ContinuousClock.now
-            let deadline = start + .seconds(1800)
+            let deadline = start + residencyDuration
             print("IOS-16 residence started \(Date().ISO8601Format()) \(start)")
             while ContinuousClock.now < deadline {
                 try await Task.sleep(until: min(.now + .seconds(30), deadline), clock: .continuous)

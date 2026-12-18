@@ -17,6 +17,7 @@ import time
 from unittest.mock import patch
 import uuid
 
+from evidence import FULL_RESIDENCY_SECONDS
 from context_preview_acceptance import basis, save, select_turn, user_turn, verify_negatives
 from context_preview_residency import audit, visible
 from memory_acceptance import (
@@ -595,7 +596,7 @@ def measure_residency(opts, out):
                 pet.quit()
         for key in ("host_pid", "core_pid", "dsh_pid"):
             asyncio.run(gone(status[key]))
-    if opts.seconds >= 1800:
+    if opts.seconds >= FULL_RESIDENCY_SECONDS:
         meta.update(audit(out))
     meta.update(status="passed", prefix_stats=prefix_stats)
     save(out / "summary.json", meta)
@@ -959,7 +960,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--dsh", required=True, type=Path)
     cli.add_argument("--output", required=True, type=Path)
-    cli.add_argument("--seconds", type=int, default=1800)
+    cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--residency", action="store_true")
     mode.add_argument("--prepare-state", type=Path)

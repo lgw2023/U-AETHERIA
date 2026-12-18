@@ -9,6 +9,7 @@ from pathlib import Path
 import time
 from unittest.mock import patch
 
+from evidence import FULL_RESIDENCY_SECONDS
 from character_editor_acceptance import profile, save_fields, selected, settled
 from context_preview_acceptance import save
 from context_preview_residency import audit, visible
@@ -100,7 +101,7 @@ def resident(opts, out, core, endpoint):
                 time.sleep(min(30, remaining))
             rec.log("measurement_end", elapsed_s=time.monotonic()-rec.started, manager_counts=counts)
         save(out/"manager-samples.json",links)
-    report = audit(out) if opts.seconds >= 1800 else {}
+    report = audit(out) if opts.seconds >= FULL_RESIDENCY_SECONDS else {}
     samples = [r for r in map(json.loads, (out/"resources.jsonl").read_text().splitlines()) if r["kind"] == "sample"]
     cache = {(r["cached_images"],r["expression_images"]) for r in samples}
     assert len(cache) == 1
@@ -455,7 +456,7 @@ def main():
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--dsh", type=Path, required=True)
-    parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     opts = parser.parse_args()
     os.umask(0o077)
     out = opts.output.resolve()

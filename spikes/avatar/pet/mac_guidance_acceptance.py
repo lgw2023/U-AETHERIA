@@ -13,6 +13,7 @@ import time
 from unittest.mock import patch
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from assisted_memory_acceptance import CASES, reply
 from character_editor_acceptance import profile, save_fields
 from context_preview_acceptance import ask, save
@@ -270,7 +271,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--dsh", type=Path, required=True)
-    parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     opts = parser.parse_args()
     opts.mode = "resident" if opts.seconds else "functional"
     run(opts)

@@ -74,6 +74,8 @@ async def mixed(dsh, seconds, emit):
                     assert s.core.runtime_state == "ready"
                     await asyncio.sleep(min(2, remaining))
 
+            # Only the optional long run spans three 10-minute admission windows.
+            expected_continuous = 3 if seconds == 1800 else 1
             for i in range(50):
                 await idle_until(start + seconds*i/50)
                 text = "我喜欢喝热咖啡。" if i in (0, 18, 36) else f"sample-{i}"
@@ -85,7 +87,7 @@ async def mixed(dsh, seconds, emit):
                 if i in (0, 18, 36):
                     s.pulse()
                     s.core.continuous.tick()
-                    if i == 0 or seconds >= 1800:
+                    if i == 0 or expected_continuous > 1:
                         assert s.core.continuous.active
                         await s.wait(s.core.continuous.task.done)
                         await s.core.continuous.task
@@ -106,12 +108,12 @@ async def mixed(dsh, seconds, emit):
             assert len(pids) == 1 and opens == ["chat"], opens
             assert not s.endpoint.discovery_requests and not s.core.text_database_drift
             assert s.db.execute("SELECT count(*) FROM live_admissions").fetchone()[0] == 50
-            for table, instruction, expected in (("continuous_attempts", INSTRUCTION, 3 if seconds >= 1800 else 1),
+            for table, instruction, expected in (("continuous_attempts", INSTRUCTION, expected_continuous),
                                                  ("proactive_attempts", GREETING, 5)):
                 counts = s.db.execute(f"SELECT count(*),count(sent_at),count(distinct attempt_id) FROM {table}").fetchone()
                 assert tuple(counts) == (expected,)*3
                 assert sum(r["system"] == instruction for r in s.endpoint.requests) == expected
-            assert len(s.endpoint.requests) == 55 + (3 if seconds >= 1800 else 1)
+            assert len(s.endpoint.requests) == 55 + expected_continuous
             await gateway.close()
             assert not gateway.transport.idle
         await gone(pid)
@@ -280,7 +282,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dsh", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--seconds", type=int, choices=(0,1800), default=0)
+    parser.add_argument("--seconds", type=int, choices=(0, 180, 1800), default=0)
     parser.add_argument("--races", action="store_true")
     args = parser.parse_args()
     with args.output.open("x", buffering=1) as output, patch.dict(os.environ, AETHERIA_UNIFIED_GATEWAY="1"):

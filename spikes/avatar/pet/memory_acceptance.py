@@ -14,6 +14,7 @@ import time
 from unittest.mock import patch
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from quick_chat_acceptance import choose, control, inspect, ipc, open_chat, send_from_field
 from workshop_acceptance import Catalog, build, owned_host, parser, provenance, session
 from workshop_follow_acceptance import synthetic_art
@@ -372,5 +373,5 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--dsh", type=Path, required=True)
-    cli.add_argument("--seconds", type=int, choices=(0,1800), default=0)
+    cli.add_argument("--seconds", type=int, choices=(0, FULL_RESIDENCY_SECONDS, 1800), default=0)
     run(cli.parse_args())

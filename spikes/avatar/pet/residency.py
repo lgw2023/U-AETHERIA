@@ -128,9 +128,10 @@ async def measure(args, duration, output):
                         )
                         if elapsed >= duration:
                             break
-                        await asyncio.sleep(
-                            min(args.sample_interval, duration - elapsed)
-                        )
+                        # Short runs still need two separate hide/restore cycles.
+                        target = next_action[0] if next_action else duration
+                        remaining = started + target - time.monotonic()
+                        await asyncio.sleep(min(args.sample_interval, max(0, remaining)))
                     runtime.record(
                         {
                             "kind": "residency_end",
@@ -143,6 +144,7 @@ async def measure(args, duration, output):
 
 if __name__ == "__main__":
     p = parser()
+    p.set_defaults(sample_interval=3)
     p.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()

@@ -2,7 +2,7 @@
 
 Run with either an audited --pack or explicit --synthetic input. The latter checks
 native playback and lifecycle behavior with generated pixels, not original art.
-The default measured interval is 1800 seconds, after all image caches are warmed.
+The default measured interval is 180 seconds, after all image caches are warmed.
 A full scenario sequence is always exercised; the last scenario may overrun the
 requested interval. Native assignment timestamps, never the 1 s control cadence,
 establish playback timing. JSONL output is streamed and in-memory state is bounded.

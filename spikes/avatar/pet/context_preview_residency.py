@@ -15,6 +15,7 @@ import tempfile
 import time
 from unittest.mock import patch
 
+from evidence import FULL_RESIDENCY_SECONDS
 from context_preview_acceptance import basis, save, user_turn
 from memory_acceptance import act, choose, control, inspect, ipc, open_chat, seed, settled, review
 from quick_chat import QuickChat
@@ -33,7 +34,7 @@ def visible(window):
 def audit(out):
     raw = [json.loads(line) for line in (out / "native.jsonl").read_text().splitlines()]
     start, *samples, end = map(json.loads, (out / "resources.jsonl").read_text().splitlines())
-    assert start["kind"] == "start" and end["kind"] == "measurement_end" and end["elapsed_s"] >= 1800
+    assert start["kind"] == "start" and end["kind"] == "measurement_end" and end["elapsed_s"] >= FULL_RESIDENCY_SECONDS
 
     def ms(row):
         return datetime.fromisoformat(row["utc"]).timestamp() * 1000
@@ -212,7 +213,7 @@ def run(opts):
                         assert row["peak"] == 1 and sid in row["evidence"] and calls == baseline
                         chat = control(pet, "inspect")
                         assert chat["visible"] and chat["timer"] and "本机认知预览" in chat["mode"]
-                        remaining = rec.started + 1800 - time.monotonic()
+                        remaining = rec.started + FULL_RESIDENCY_SECONDS - time.monotonic()
                         if remaining <= 0:
                             break
                         time.sleep(min(30, remaining))

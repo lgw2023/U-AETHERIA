@@ -12,6 +12,7 @@ import time
 from unittest.mock import patch
 import uuid
 
+from evidence import FULL_RESIDENCY_SECONDS
 from context_preview_acceptance import basis, save, user_turn
 from context_preview_residency import audit, visible
 from quick_chat_acceptance import choose, control, inspect, ipc, open_chat, send_from_field
@@ -58,7 +59,7 @@ def measure(pet, core, out, opts, prefix_stats):
             assert prefix_stats == baseline
             samples.append(dict(window_seq=sample["seq"], renderer_pid=pet.process.pid,
                                 window_number=window["window_number"], **prefix_stats))
-            remaining = rec.started + 1800 - time.monotonic()
+            remaining = rec.started + FULL_RESIDENCY_SECONDS - time.monotonic()
             if remaining <= 0:
                 break
             time.sleep(min(30, remaining))

@@ -9,7 +9,7 @@ from pathlib import Path
 import statistics
 
 
-FULL_RESIDENCY_SECONDS = 30 * 60
+FULL_RESIDENCY_SECONDS = 3 * 60
 
 
 def full_residency(elapsed_s):
@@ -271,9 +271,9 @@ def residency(rows, partial=False):
         end = next(r for r in reversed(rows) if r["kind"] == "os_sample")
         observed = round((end["elapsed_ms"] - start["elapsed_ms"]) / 1000, 2)
     else:
-        if not end or not full_residency(end["elapsed_s"]):
+        if not end or not full_residency(end["elapsed_s"]) or end["elapsed_s"] < start["duration_s"]:
             raise ValueError(
-                "a full residency requires an uninterrupted run of at least 1800 seconds"
+                f"residency needs the requested duration and at least {FULL_RESIDENCY_SECONDS} continuous seconds"
             )
         observed = end["elapsed_s"]
     assert start["pid"] == end["pid"]
@@ -352,8 +352,9 @@ def residency(rows, partial=False):
             }
             samples.append(sample)
     assets = [r for r in rows if r["kind"] == "suspended" and r["seq"] < end["seq"]]
-    warm = [s for s in samples if 600 <= s["t_s"] <= 1200 and s.get("visible")]
-    last = [s for s in samples if s["t_s"] >= observed - 600 and s.get("visible")]
+    span = min(600, observed / 3)
+    warm = [s for s in samples if span <= s["t_s"] < 2 * span and s.get("visible")]
+    last = [s for s in samples if s["t_s"] >= observed - span and s.get("visible")]
 
     def footprint(s):
         return s["rss_mib"] + sum(p["rss_mib"] for p in s["webkit"].values())

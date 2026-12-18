@@ -13,6 +13,7 @@ import time
 from threading import Event
 from unittest.mock import patch
 
+from evidence import FULL_RESIDENCY_SECONDS
 from base_expression_acceptance import select
 from base_expressions import ExpressionPackage
 from base_motion_acceptance import rgba, rows
@@ -212,6 +213,6 @@ if __name__ == "__main__":
     flags = argparse.ArgumentParser(description=__doc__)
     for arg in ("output", "seed", "sample", "dsh"):
         flags.add_argument("--" + arg, required=True, type=Path)
-    flags.add_argument("--seconds", choices=(0, 1800), type=int, default=0)
+    flags.add_argument("--seconds", choices=(0, FULL_RESIDENCY_SECONDS, 1800), type=int, default=0)
     os.umask(0o077)
     exercise(flags.parse_args())

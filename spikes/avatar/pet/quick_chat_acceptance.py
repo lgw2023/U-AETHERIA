@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import time
 
+from evidence import FULL_RESIDENCY_SECONDS
 from workshop_acceptance import Catalog, build, owned_host, parser, provenance, session
 from workshop_follow_acceptance import synthetic_art, visual
 from workshop_residency import Recording, utc
@@ -268,5 +269,5 @@ if __name__ == "__main__":
     cli.add_argument("--dsh", required=True, type=Path)
     cli.add_argument("--node", default=shutil.which("node"))
     cli.add_argument("--output", required=True, type=Path)
-    cli.add_argument("--seconds", type=int, choices=(0,1800), default=0)
+    cli.add_argument("--seconds", type=int, choices=(0, FULL_RESIDENCY_SECONDS, 1800), default=0)
     run(cli.parse_args())
