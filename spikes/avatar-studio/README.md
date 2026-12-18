@@ -241,3 +241,7 @@ python3.12 -B -m m0.tests.avatar_signal_window "$OUT/SignalWindow" "$LIVE"
 ### 舞台坐标
 
 旧步态的逻辑范围、视图锚点和行走区见 `web/c03-stage-package.mjs` 的 stageLayout。模型纹理尺寸取 recipe.canvas.size。可选 `rig.stageCanvas` 例如 `{"size":[1360,700]}`，size 是输出像素，anchor 是站立原点投影到输出画布的位置，省略 anchor 时等比居中。越界裁切拒绝。省略整个 stageCanvas 则保持旧包原尺寸。坐标、蒙版和 AppKit 位移共用这次变换，CSS 尺寸独立计算。拖放后重设基准，避免上次位移重复生效。其他角色可以独立使用 stageSpace 提供自己的逻辑画布、站立点和注意中心。旧舞台动作和视角仍需旧适配器。
+
+### 口型图
+
+`web/actors/mouth.mjs` 以 art.box 的左上和右下边界确定宽高。每个注册关键帧需要等宽的 top、bottom 列，left 和 right 位于列范围内。闭合笔触保留三通道残差，皮肤和张口图使用四通道，掩码每像素一个字节。缺少 link.speech 时跳过口型，保留眼睛和眉毛。已绑定但缺图、尺寸不符、坐标越界或数据异常时拒绝加载。此处是 Studio 表情图采样，Metal 的说话节律使用已检歪头和注视。
