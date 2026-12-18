@@ -7,7 +7,7 @@ import shutil
 
 from . import reflection_contract as contract
 from .assisted_memory import AssistedMemory, hash_text
-from .identity import Rejected, Scope, new_id, now_ms
+from .identity import Rejected, Scope, new_id
 from .memory import VISIBILITY, digest
 from .role_observation import TOPICS, category, eligible
 
@@ -119,10 +119,24 @@ class AssistedPersona(AssistedMemory):
                 and not policy.still_quiet(scope, p.stamp, policy.monotonic())
                 and (p.surface, p.since) == self.idle_surface)
 
-    def retire_idle(self):
-        if self.idle_key:
-            self.db.execute("""UPDATE reflection_attempts SET status='cancelled'
-                WHERE request_key=? AND status IN ('waiting_idle','admitted')""", (self.idle_key,))
+    def retire_idle(self, scope=None):
+        # Join the caller's transaction. Never cancel an unrelated manual run.
+        key = self.idle_key
+        if not key or (scope and not self.db.execute("""SELECT 1 FROM reflection_attempts
+                WHERE request_key=? AND owner_id=? AND character_id=?""", (key, *scope[:2])).fetchone()):
+            return
+        self.db.execute("""UPDATE reflection_attempts SET status='cancelled'
+            WHERE request_key=? AND status IN ('waiting_idle','admitted')""", (key,))
+        self.idle_key = self.idle_surface = None
+        if self.active == key and self.task and not self.task.done():
+            self.task.cancel()
+
+    def idle_finished(self, key, task):
+        # Cancellation can predate the coroutine's first instruction.
+        if self.task is task and self.active == key:
+            self.active = None
+        if self.idle_key == key:
+            self.idle_key = self.idle_surface = None
 
     def tick_idle(self):
         if not self.idle_key or self.active:
@@ -132,14 +146,14 @@ class AssistedPersona(AssistedMemory):
             key = self.idle_key
             row = self.db.execute("SELECT * FROM reflection_attempts WHERE request_key=?", (key,)).fetchone()
             if not row or row["status"] != "waiting_idle":
-                self.idle_key = None
+                self.idle_key = self.idle_surface = None
                 return
             scope = Scope(*(row[k] for k in Scope._fields))
             setting = self.core.continuous.current(scope)
             p = self.core.proactive.presence
             if (not setting or setting["mode"] != "local" or not p or p.scope != scope
                     or (p.surface, p.since) != self.idle_surface or self.core.proactive.monotonic() >= p.lease_until
-                    or not row["admitted_at"] <= now_ms() < row["expires_at"]):
+                    or not row["admitted_at"] <= self.core.continuous.clock() < row["expires_at"]):
                 self.retire_idle()
                 return
             if not self.idle_ready(scope):
@@ -147,6 +161,7 @@ class AssistedPersona(AssistedMemory):
             self.db.execute("UPDATE reflection_attempts SET status='admitted' WHERE request_key=?", (key,))
         self.active = key
         self.task = asyncio.create_task(self.run(scope, key))
+        self.task.add_done_callback(lambda task: self.idle_finished(key, task))
 
     def evidence_row(self, scope, field, permission, ref):
         if not isinstance(ref, dict) or ref.keys() != {"memory_id", "memory_version", "evidence_id"}:
@@ -257,15 +272,18 @@ class AssistedPersona(AssistedMemory):
             return self.receipt(scope, key)
         if method == "reflection_cancel":
             row = self.receipt(scope, key)
-            self.end(key, "cancelled")
+            if key == self.idle_key:
+                with self.db:
+                    self.retire_idle(scope)
+            else:
+                self.end(key, "cancelled")
             if self.core.gateway:
                 self.core.gateway.cancel(row["attempt_id"])
             return self.receipt(scope, key)
         if method == "reflection_disable":
             with self.db:
                 self.db.execute("UPDATE reflection_grants SET enabled=0 WHERE owner_id=? AND character_id=?",scope[:2])
-                self.db.execute("""UPDATE reflection_attempts SET status='cancelled' WHERE (owner_id,character_id)=(?,?)
-                    AND status='waiting_idle'""", scope[:2])
+                self.retire_idle(scope)
             return {"enabled":False}
         if method == "reflection_preview":
             return self.plan(scope, req)[0]
@@ -285,8 +303,7 @@ class AssistedPersona(AssistedMemory):
                 if req["review"] != plan["review"] or type(maximum) is not int or not max(1,plan["used"]) <= maximum <= 8:
                     raise Rejected("invalid_request")
                 self.db.execute("UPDATE reflection_grants SET enabled=0 WHERE owner_id=? AND character_id=?",scope[:2])
-                self.db.execute("""UPDATE reflection_attempts SET status='cancelled' WHERE (owner_id,character_id)=(?,?)
-                    AND status='waiting_idle'""", scope[:2])
+                self.retire_idle(scope)
                 self.db.execute("INSERT INTO reflection_grants VALUES (?,?,?,?,?,?,?,1)",
                                 (new_id(), *scope[:2], identity, json.dumps(binding), budget, maximum))
                 return {"authorized":True}
@@ -312,13 +329,14 @@ class AssistedPersona(AssistedMemory):
                 previous = self.reserve_resource("owner_reflection")
             expiry = min((r["expires"] for r in plan["evidence"] if r["expires"] is not None), default=None)
             attempt_id = new_id()
+            admitted_at = self.core.continuous.clock()
             if deferred:
-                limit = now_ms() + 15 * 60_000
+                limit = admitted_at + 15 * 60_000
                 expiry = min(limit, expiry) if expiry is not None else limit
             self.db.execute("""INSERT INTO reflection_attempts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)""",
                 (key,attempt_id,grant["id"],*scope,req["field_id"],plan["persona_version"],req["renderer_pid"],
                  json.dumps(req["selection"]), plan["preview"],hash_text(contract.INSTRUCTION+"\0"+plan["text"]),expiry,
-                 "waiting_idle" if deferred else "admitted",now_ms()))
+                 "waiting_idle" if deferred else "admitted",admitted_at))
             self.core.continuous.record_reflection(scope,plan,attempt_id)
         if deferred:
             self.idle_key, self.idle_surface = key, (p.surface, p.since)
@@ -342,7 +360,7 @@ class AssistedPersona(AssistedMemory):
         if key == self.idle_key:
             setting = self.core.continuous.current(scope)
             if (not setting or setting["mode"] != "local" or not self.idle_ready(scope)
-                    or not row["admitted_at"] <= now_ms() < row["expires_at"]):
+                    or not row["admitted_at"] <= self.core.continuous.clock() < row["expires_at"]):
                 raise Rejected("invalidated")
         plan,_ = self.plan(scope,{**dict(row),"selection":json.loads(row["selection"])})
         if plan["preview"] != row["preview"] or not plan["authorized"] or plan["used"] > plan["max_calls"]:
@@ -371,7 +389,7 @@ class AssistedPersona(AssistedMemory):
                     reason,signature,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (cid,*scope2,self.memory.identity.get(scope.character_id)["actor_id"],version,permission,VISIBILITY,
                      0.5,"persona_reflection",plan["model"],contract.RULES,reason,
-                     digest([field,version,sorted(r["source_event_id"] for r in refs)]),now_ms()))
+                     digest([field,version,sorted(r["source_event_id"] for r in refs)]),self.core.continuous.clock()))
                 self.db.execute("INSERT INTO evolution_candidate_changes VALUES (?,?,?,?,?,NULL)",(*scope2,cid,field,suggestion))
                 self.db.executemany("INSERT INTO evolution_evidence VALUES (?,?,?,?,?,?,?,?,?)",
                     [(*scope2,cid,field,r["memory_id"],r["memory_version"],r["evidence_id"],r["source_event_id"],

@@ -47,7 +47,12 @@ async def scenario(dsh, stage):
                 await call(s, "reflection_authorize", **req, review=plan["review"], max_calls=1)
                 plan = await call(s, "reflection_preview", **req)
                 req["preview"] = plan["preview"]
+                now = s.core.continuous.clock()
+                s.core.continuous.clock = lambda: now
                 saved = await call(s, "reflection_defer", **req)
+                stamp = store.db.execute("SELECT admitted_at,expires_at FROM reflection_attempts WHERE request_key=?",
+                                         (key,)).fetchone()
+                assert tuple(stamp) == (now, now + 15 * 60_000)
                 assert saved["status"] == "waiting_idle" and saved == await call(s, "reflection_defer", **req)
                 s.core.continuous.tick()
                 assert not driver.active and not endpoint.requests
@@ -57,6 +62,7 @@ async def scenario(dsh, stage):
                 gate = endpoint.hold(plan["text"], before_text=True) if stage == "flight" else None
                 if stage == "cancel":
                     await call(s, "reflection_cancel", request_key=key)
+                    assert driver.idle_key is driver.idle_surface is None
                 elif stage == "reboot":
                     driver.recover()
                 elif stage == "forget":
@@ -68,10 +74,16 @@ async def scenario(dsh, stage):
                     try:
                         await s.wait(lambda: endpoint.requested[plan["text"]], renew=False)
                         await call(s, "reflection_disable")
+                        assert driver.idle_key is driver.idle_surface is None
+                        assert driver.task.cancelling() or driver.task.cancelled()
                     finally:
                         gate.set()
                 if driver.task:
-                    await asyncio.wait_for(driver.task, 8)
+                    if gate:
+                        await asyncio.wait_for(asyncio.gather(driver.task, return_exceptions=True), 8)
+                        assert driver.task.cancelled() and driver.active is None
+                    else:
+                        await asyncio.wait_for(driver.task, 8)
                 receipt = await call(s, "reflection_receipt", request_key=key)
                 items = (await call(s, "reflection_inbox", before=2**63-1))["items"]
                 assert len(endpoint.requests) == int(stage in ("ok", "flight")), receipt
