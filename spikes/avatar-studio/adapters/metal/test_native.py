@@ -75,6 +75,15 @@ def check(binary, package):
                     current['reference'][-1]['vertices'][0][0]+=1
                 encode(obj)
                 assert run(binary,bad,'idle',8)[-1]['name']=='load'
+            # A valid first mask cannot hide an empty second mask.
+            obj=json.loads(body)
+            current=obj['rig']['native']
+            covers=current['profile']['covers']
+            covers.append(dict(covers[0],at=[6,6],radius=2))
+            current['coverCount']=len(covers)
+            encode(obj)
+            rejected=run(binary,bad,'idle',8)
+            assert rejected[-2]['bits']==8 and rejected[-1]['safe']==0
             print('shared topology, fixed weights and calibration rejection passed')
             if native['neutralOnly']:
                 return
@@ -99,6 +108,9 @@ def check(binary, package):
     assert [r['accepted'] for r in rows if r['name']=='signal']==[False]*5+[True,False]
     poses=[r for r in rows if r['name']=='pose']
     assert any(p['active'] for p in poses) and not poses[-1]['active']
+    if native['shared']:
+        assert all(p['g']==0 for p in poses)
+        assert any(p['active'] and p['b'] and p['h'] for p in poses)
     print('cover fallback, deadline, signal closure, expiry passed')
 
 if __name__ == '__main__':

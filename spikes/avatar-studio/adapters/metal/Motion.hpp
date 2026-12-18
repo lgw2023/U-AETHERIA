@@ -37,7 +37,6 @@ struct Range {
     double low = 0, high = 0;
     bool contains(double x) const { return low <= x && x <= high; }
     double map(double x) const { return x * (x < 0 ? -low : high); }
-    double fraction(double x) const { return x ? x / (x < 0 ? -low : high) : 0; }
 };
 struct Caps {
     Range head, gaze, breath;
@@ -150,12 +149,15 @@ struct Motion {
             }
         }
         Attention candidate = attention;
+        candidate.bilateral = caps.head.low < 0;
         candidate.sample(t, event, {h, g, false, breath});
         p = caps.map(candidate.pose);
         p.touch = candidate.phase != Attention::idle;
         double eye = abs(p.g - shown.g);
-        double head = abs(caps.head.fraction(p.h) - caps.head.fraction(shown.h));
-        double air = abs(caps.breath.fraction(p.b) - caps.breath.fraction(shown.b));
+        // PoseCadence compares fractions of the original [-1,1] parameter range.
+        // The sampled envelope scales the pose, not the clock.
+        double head = abs(p.h - shown.h);
+        double air = abs(p.b - shown.b);
         double age = t * 1000 - last * 1000;
         bool due = event.type != Input::none || changed || active != live || speaking || invite >= 0 ||
                    shown.touch || p.touch || last < 0 || eye > .052 || head > .012 ||

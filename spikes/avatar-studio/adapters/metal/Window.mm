@@ -231,7 +231,7 @@ struct Ticket {
         r->full = next;
         if ([_mode isEqual:@"probe"])
             record(@"pointer", @{@"hits":@(_pointer.hits), @"misses":@(_pointer.misses),
-                                 @"phase":@(_motion.attention.name()), @"h":@(p.h), @"g":@(p.g)});
+                                 @"phase":@(_motion.attention.name()), @"h":@(p.h), @"g":@(p.g), @"b":@(p.b)});
     }
     if (protocol) {
         NSDictionary *packet = _motion.packet;
@@ -239,7 +239,8 @@ struct Ticket {
         _phase = _displayed ? packet[@"phase"] : @"idle";
         _style = _displayed && packet[@"style"] != NSNull.null ? packet[@"style"][@"state"] : nil;
         _pulsing = _motion.invite >= 0;
-        if (_displayed && !p.touch && (abs(p.h-_motion.baseline.h)>1e-6 || abs(p.g-_motion.baseline.g)>1e-6)) {
+        if (_displayed && !p.touch && (abs(p.h-_motion.baseline.h)>1e-6 || abs(p.g-_motion.baseline.g)>1e-6 ||
+                                        abs(p.b-_motion.baseline.b)>1e-6)) {
             _modulated++;
             if (_pulsing && ![_pulse isEqual:packet[@"invite"][@"event_id"]]) {
                 _pulse = packet[@"invite"][@"event_id"];
@@ -268,7 +269,7 @@ struct Ticket {
     if ([_mode isEqual:@"static"])
         [_timer invalidate];
     if ([_mode isEqual:@"signal"])
-        record(@"pose", @{@"h" : @(p.h), @"g" : @(p.g), @"active" : @(_motion.active)});
+        record(@"pose", @{@"h" : @(p.h), @"g" : @(p.g), @"b": @(p.b), @"active" : @(_motion.active)});
 }
 - (void)tick {
     if (_done && ![_mode isEqual:@"background"])
