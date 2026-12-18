@@ -67,6 +67,9 @@ class BoundProjection(AvatarProjection):
         scope, companion, _ = key
         super().__init__(core, scope, generation, companion_surface=companion)
         self.key = key
+        # Only this opt-in dev projection can request the desktop window.
+        token = os.environ.get("AETHERIA_DEV_METAL_DESKTOP", "")
+        self.desktop = token if re.fullmatch("[0-9a-f]{32}", token) else None
         # Reuse one independent slot across generations, never the pet's slot.
         self.surface = surface
         self.operation = self.listening = self.spoken = None

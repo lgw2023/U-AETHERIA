@@ -83,6 +83,7 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
 import json, os, sys
 from pathlib import Path
 assert 'AETHERIA_SENTINEL_KEY' not in os.environ
+assert os.environ.get('AETHERIA_DEV_METAL_DESKTOP') == '1' * 32
 assert set(json.loads(sys.argv[2])) == {'core_epoch','presentation_generation'}
 with Path(sys.argv[1]).with_suffix('.seen').open('a') as log:
     print(os.getpid(), file=log, flush=True)
@@ -99,7 +100,7 @@ with Path(sys.argv[1]).with_suffix('.seen').open('a') as log:
         host = await asyncio.create_subprocess_exec(
             sys.executable, "-B", "-m", "aetheria_m0.dev", "--state", self.root,
             "start", "--adapter", "mock", "--metal-preview", self.config,
-            env={**os.environ, "AETHERIA_SENTINEL_KEY": "fixture"})
+            env={**os.environ, "AETHERIA_SENTINEL_KEY": "fixture", "AETHERIA_DEV_METAL_DESKTOP": "1" * 32})
         try:
             async with asyncio.timeout(12):
                 while not (self.root / "host.sock").exists():

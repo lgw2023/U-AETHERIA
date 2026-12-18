@@ -8,9 +8,12 @@ async def follow(projection, binary, package, observe=None):
     """Own one projection and child for the session. Caller cancels on switch or stop."""
     child = None
     try:
+        env = {k: os.environ[k] for k in ('HOME', 'PATH', 'USER', 'TMPDIR') if k in os.environ}
+        if token := getattr(projection, 'desktop', None):
+            env['AETHERIA_DEV_METAL_DESKTOP'] = token
         launch = asyncio.create_task(asyncio.create_subprocess_exec(
             binary, package, json.dumps(projection.binding),
-            env={k: os.environ[k] for k in ('HOME', 'PATH', 'USER', 'TMPDIR') if k in os.environ},
+            env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL))
         try:

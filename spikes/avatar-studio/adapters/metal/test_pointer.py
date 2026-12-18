@@ -1,5 +1,11 @@
 """Run the same local NSEvents against a trusted export and two procedural rigs."""
+import ctypes
 from itertools import groupby
+import os
+import select
+import subprocess
+import uuid
+from measure import BINDING
 import json
 from pathlib import Path
 import sys
@@ -37,8 +43,37 @@ def check(binary, package):
     print(package.name, len(events), 'safe gestures, last pose idle')
 
 
+def desktop(binary, package):
+    # No screenshots or system input. Inspect only the child's window flags.
+    token = uuid.uuid4().hex
+    for key in ('', 'bad', token):
+        with subprocess.Popen([binary, package, json.dumps(BINDING)],
+                              env=dict(HOME=os.environ['HOME'], AETHERIA_DEV_METAL_DESKTOP=key),
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+            try:
+                assert select.select([child.stdout], [], [], 12)[0]
+                reply = json.loads(child.stdout.readline())
+                assert reply['ready'] and reply['desktop'] == (key == token), reply
+                if key == token:
+                    post = ctypes.CDLL(None).notify_post
+                    assert post(f'org.uaetheria.dev.{uuid.uuid4().hex}.close'.encode()) == 0
+                    child.stdin.write('null\n')
+                    child.stdin.flush()
+                    assert select.select([child.stdout], [], [], 3)[0]
+                    assert json.loads(child.stdout.readline())['desktop']
+                    assert post(f'org.uaetheria.dev.{token}.close'.encode()) == 0
+                else:
+                    child.stdin.close()
+                assert child.wait(5) == 0
+            finally:
+                if child.poll() is None:
+                    child.kill()
+    print('window isolation, transparency and paired close passed')
+
+
 if __name__ == '__main__':
     binary, package = [Path(x).resolve(strict=True) for x in sys.argv[1:]]
+    desktop(binary, package)
     check(binary, package)
     with tempfile.TemporaryDirectory(dir=package.parent) as tmp:
         for w,h in ((448,160),(152,368)):
