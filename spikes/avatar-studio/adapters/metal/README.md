@@ -7,6 +7,7 @@
 ```sh
 bash build.sh "$OUT"
 node prepare.mjs "$PAGE" "$INDEX" "$OUT/checked.avatar"
+node track.mjs "$PAGE" "$INDEX" "$OUT/Track"
 python3 test_native.py "$OUT/MetalPreview" "$OUT/checked.avatar"
 python3 measure.py "$OUT/MetalPreview" "$OUT/checked.avatar" "$OUT/run"
 mkdir "$OUT/compare"

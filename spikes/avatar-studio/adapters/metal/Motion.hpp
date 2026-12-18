@@ -2,7 +2,7 @@
 #include <cmath>
 #include <algorithm>
 using namespace std;
-static void check(bool ok, const char *why) {
+static inline void check(bool ok, const char *why) {
     if (!ok) {
         fprintf(stderr, "rejected %s\n", why);
         exit(8);
@@ -138,7 +138,7 @@ struct Motion {
         // Center tap on a positive-only checked head. Breath and blink are bound to zero.
         if (start >= 0) {
             double age = t - start;
-            if (age < 1.8) {
+            if (age < 1.8 - 1e-10) {
                 double fall = smooth((age - 1.08) / .72);
                 h = age < .86 ? (from.h + (.58 - from.h) * ease(age / .34)) * (1 - ease((age - .46) / .40))
                               : max(h, 0.) * fall;
@@ -150,7 +150,8 @@ struct Motion {
         double eye = abs(g - shown.g), head = abs(p.h - shown.h);
         bool due = changed || active != live || speaking || invite >= 0 || shown.touch || p.touch ||
                    last < 0 || eye > .052 || head > .012 ||
-                   ((eye > .002 || head > .001) ? t - last >= .032 : ((eye || head) && t - last >= .240));
+                   ((eye > .002 || head > .001) ? t * 1000 - last * 1000 >= 32
+                                                : ((eye || head) && t * 1000 - last * 1000 >= 240));
         active = live;
         changed = false;
         return due;
