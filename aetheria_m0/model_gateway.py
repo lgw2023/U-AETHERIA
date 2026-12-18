@@ -140,7 +140,16 @@ class ModelGateway:
                     or binding.get("thinking_effort") != "low"):
                 raise Rejected("authorization_changed")
             params = dict(thinking={"type":"enabled"}, output_config={"effort":"low"})
-        limit = v3.RAW_LIMIT if typed or reflection else 65536
+        hint = binding.get("purpose") == "scheduled_check_in" and "hint_instruction" in binding
+        if hint:
+            from .proactive_generation import digest, HINT_INSTRUCTION
+            if (instruction != HINT_INSTRUCTION or binding["hint_instruction"] != digest(instruction)
+                    or binding["messages_url"] != "https://api.deepseek.com/anthropic/v1/messages"
+                    or binding.get("model") != "deepseek-flash" or binding.get("thinking") != "enabled"
+                    or binding.get("thinking_effort") != "low"):
+                raise Rejected("authorization_changed")
+            params = dict(thinking={"type":"enabled"}, output_config={"effort":"low"})
+        limit = v3.RAW_LIMIT if typed or reflection or hint else 65536
         body = json.dumps(dict(**params, model=binding["model"], max_tokens=binding["max_tokens"],
                                stream=True, system=instruction,
                                messages=[dict(role="user", content=[dict(type="text", text=text)])]),
@@ -155,7 +164,7 @@ class ModelGateway:
         try:
             raw = await self.run(attempt, lambda: self.transport.post(
                 binding["messages_url"], binding, headers, body, admit, limit))
-            text = stream_text(raw, expected_model=binding["model"] if typed or reflection else None)
+            text = stream_text(raw, expected_model=binding["model"] if typed or reflection or hint else None)
             if typed and len(text) > v3.PUBLIC_LIMIT:
                 raise Rejected("response_size_limit")
             return text

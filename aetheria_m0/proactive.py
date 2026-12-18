@@ -76,6 +76,7 @@ OPEN = ("pending", "claimed", "displayed")
 SCOPE = {"character_id", "conversation_id"}
 SETTINGS = {"proactive_status": set(), "proactive_configure": {"request_key", "expected_version", "change"},
             "proactive_receipt": {"request_key"},
+            "proactive_hint_preview": {"memory_id", "memory_version"},
             "proactive_followup_preview": {"memory_id", "memory_version"},
             "proactive_auto_followup_preview": {"items"}}
 SURFACE = {"proactive_presence": {"available"}, "proactive_retire": set(),
@@ -325,7 +326,7 @@ class Proactive:
             ORDER BY rowid DESC LIMIT 1
         """, scope).fetchone()
         latest = self.db.execute("""
-            SELECT e.content_mode,e.status,e.outcome,e.event_id,a.generation FROM proactive_events e
+            SELECT e.content_mode,e.status,e.outcome,e.event_id,a.generation,e.conversation_id FROM proactive_events e
             LEFT JOIN proactive_attempts a USING(event_id)
             WHERE (e.owner_id,e.character_id)=(?,?) AND (e.reason NOT IN ('memory_followup','memory_auto_followup') OR e.conversation_id=?)
             ORDER BY e.rowid DESC LIMIT 1
@@ -335,7 +336,13 @@ class Proactive:
         row, _ = self.followup(scope, stamp, now) if active else (None, None)
         followup = (dict(key=row["request_key"], expires_at=row["expires_at"],
                          state="offered" if row["offered_event_id"] else "waiting") if row else None)
-        return {"context": self.context.status(scope), "model": model, "latest": dict(latest) if latest else None, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
+        if self.generator:
+            if last and last["conversation_id"] != scope.conversation_id and self.generator.has_hint(last):
+                last = None
+            if latest and latest["conversation_id"] != scope.conversation_id and self.generator.has_hint(latest):
+                latest = None
+        summary = {k:latest[k] for k in latest.keys() if k != "conversation_id"} if latest else None
+        return {"context": self.context.status(scope), "model": model, "latest": summary, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
                 "last": self.project(last) if last else None, "now": now, "followup": followup,
                 "auto_followup": self.auto_followup.status(scope, active, stamp, now)}
 
@@ -733,6 +740,11 @@ class Proactive:
                                       (event["event_id"],)).fetchone()
             if attempt:
                 info.update(categories=json.loads(attempt["categories"]), generation=attempt["generation"])
+                if "recent_topic_hints" in info["categories"]:
+                    try:
+                        self.generator.check_hint_event(event)
+                    except Rejected:
+                        info["message"] = None
         if event["reason"] == "memory_followup":
             if not self.live_followup(event, self.clock()):
                 info["message"] = None
@@ -938,9 +950,13 @@ class Proactive:
                 raise Rejected("stale_owner")
             if method == "proactive_status":
                 return self.status(scope)
-            if method == "proactive_followup_preview":
+            if method in ("proactive_followup_preview", "proactive_hint_preview"):
                 memory_id, version = request["memory_id"], request["memory_version"]
                 self.validate_followup_ref(memory_id, version, valid_id)
+                if method == "proactive_hint_preview":
+                    if not self.generator:
+                        raise Rejected("live_unavailable")
+                    return self.generator.hint_preview(scope, memory_id, version)
                 return self.followup_preview(scope, memory_id, version)
             if method == "proactive_auto_followup_preview":
                 return self.auto_followup.preview(scope, request["items"], self.clock())

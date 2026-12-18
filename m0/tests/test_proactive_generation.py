@@ -60,6 +60,43 @@ class GenerationTests(unittest.TestCase):
             self.policy.schedule(p, self.policy.settings(self.scope), now, now, None)
         return self.store.db.execute("SELECT * FROM proactive_events ORDER BY rowid DESC LIMIT 1").fetchone()
 
+    def test_one_reviewed_hint_is_a_separate_versioned_grant(self):
+        from aetheria_m0 import schema_v2
+        from m0.tests.test_proactive import ProactiveTests
+        from m0.tests.typed_memory_integration import route
+        self.enterContext(patch.dict(os.environ, AETHERIA_UNIFIED_GATEWAY="1", AETHERIA_SCHEMA_PIPELINE="1",
+                                     AETHERIA_PROACTIVE_HINTS="1"))
+        self.enterContext(patch.object(schema_v2, "ENABLED", True))
+        cfg = route(self.root, SimpleNamespace(server_port=8111))
+        cfg.update(endpoint="https://api.deepseek.com/anthropic", approved_scope="")
+        path = self.root / "live-route.json"
+        path.write_text(json.dumps(cfg))
+        cfg["approved_scope"] = read_route(self.root).grant
+        path.write_text(json.dumps(cfg))
+        self.boot()
+        mid = ProactiveTests.typed_seed(self, 972)
+        plan = self.driver.hint_preview(self.scope, mid, 1)
+        self.assertFalse(self.policy.settings(self.scope)["enabled"])
+        change = self.authorize(1)
+        change["authorization"]["hint"] = dict(memory_id=mid, memory_version=1, review=plan["review"])
+        self.configure(change)
+        event = self.opportunity()
+        self.assertEqual(event["status"], "pending")
+        text, _, refs = self.driver.current(event)
+        payload = json.loads(text)
+        self.assertEqual(set(payload), {"trigger", "language", "display_name", "recent_topic_hints"})
+        self.assertEqual(payload["recent_topic_hints"], plan["recent_topic_hints"])
+        self.assertNotIn(mid, text)
+        self.assertNotIn("Reviewed", text)
+        self.assertEqual(refs[0]["field_id"], "recent_topic_hints")
+        self.assertEqual(self.opportunity()["outcome"], "budget_exhausted")
+        with patch.dict(os.environ, AETHERIA_PROACTIVE_HINTS="0"), self.assertRaises(Rejected):
+            self.driver.current(event)
+        self.store.memory.review(self.scope.character_id, mid, "gone", dict(action="forget", expected_version=1))
+        with self.assertRaises(Rejected):
+            self.driver.current(event)
+        self.assertFalse(self.policy.status(self.scope)["model"]["authorized"])
+
     def test_grant_replay_reboot_eviction_and_allowance_increase(self):
         self.assertEqual(self.policy.settings(self.scope)["content_mode"], "local")
         with self.assertRaises(Rejected):
