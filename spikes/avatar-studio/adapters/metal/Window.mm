@@ -8,6 +8,7 @@
 #import <notify.h>
 #import <CommonCrypto/CommonDigest.h>
 #include "Pointer.hpp"
+#include "Visibility.hpp"
 static bool protocol = false;
 
 static double mono() { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
@@ -89,8 +90,8 @@ struct PulseFrame {
     double _origin, _begin, _duration, _wake, _next, _poseMS, _encodeMS, _gpuMS, _auditMS;
 }
 - (BOOL)visible {
-    return _window.visible && !_window.miniaturized && !NSApp.hidden && _window.onActiveSpace &&
-           (_window.occlusionState & NSWindowOcclusionStateVisible);
+    return metalVisible(_window.visible, _window.miniaturized, NSApp.hidden,
+                        _window.onActiveSpace, _window.occlusionState);
 }
 - (void)log:(NSString *)name {
     record(name, @{
@@ -423,6 +424,15 @@ struct PulseFrame {
         [self log:@"firstSafe"];
         if (protocol) { [self reply:NO]; [self listen]; }
         if ([_mode isEqual:@"probe"]) [self exercise];
+#ifdef METAL_INVITE_DRAG
+        if (_desktop) {
+            CGFloat right = NSMaxX(_window.screen.visibleFrame);
+            [self exercise];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                check(self->_pointer.hits == 3 && NSMaxX(self->_window.frame) < right - 42, "drag");
+            });
+        }
+#endif
     }
     if ([_mode isEqual:@"static"])
         [_timer invalidate];
@@ -484,7 +494,11 @@ struct PulseFrame {
     _issued++;
     double posed = mono();
     _poseMS += (posed - now) * 1000;
-    auto cmd = r->encode(first, [_mode isEqual:@"fault"] && _seq == 4);
+    bool fault = [_mode isEqual:@"fault"] && _seq == 4;
+#ifdef METAL_INVITE_AUDIT_FAULT
+    fault |= _invitation != nil && _motion.contribution > .25;
+#endif
+    auto cmd = r->encode(first, fault);
     if (compare) {
         _sample = [r->dev newBufferWithLength:4 * r->w * r->h options:MTLResourceStorageModeShared];
         auto blit = [cmd blitCommandEncoder];
@@ -587,7 +601,11 @@ struct PulseFrame {
     send(.12,NSEventTypeMouseMoved,.15,.5);
     send(.24,NSEventTypeMouseMoved,.8,.5);
     send(.45,NSEventTypeLeftMouseDown,.5,.5);
+#ifdef METAL_INVITE_DRAG
+    send(.55,NSEventTypeLeftMouseDragged,.15,.5);
+#else
     send(.55,NSEventTypeLeftMouseDragged,.95,.5);
+#endif
     send(.85,NSEventTypeLeftMouseUp,.95,.5);
     for (double t : {1.15,1.32}) {
         send(t,NSEventTypeLeftMouseDown,.5,.5);

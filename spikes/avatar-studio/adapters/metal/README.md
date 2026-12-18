@@ -57,3 +57,37 @@ python3 preview.py "$OUT/MetalPreview" "$OUT/shared.avatar"
 ```
 
 独立浮窗只接收本地指针操作。A 侧信号仍按原八字段输入。共享样本缺少眼区，倾听与投入状态保留信号语义，单纯的注视变化不计入可见调制。说话节律使用已有歪头与呼吸，邀请脉冲复用已校准歪头。未接入音频或口型。
+
+## 透明桌面邀请验收
+
+仅[配对开发模式](../../../../m0/README.md#开发预览的透明桌面模式)启用。窗口的
+`displayed` 是已提交快照序号，`.alive` 只触发配对。Core 在同一事件的已验证认领上
+合并两份证据，才写入 `displayed_at` 和原四阶段。SQLite 表和八字段 AvatarSignal 保持原样。
+
+- Metal 从扣除自主运动和情绪调制后的邀请增量中取非零帧。通过网格和 GPU 审计后，在同一
+  blit 中拷贝至 drawable 和临时 BGRA 缓冲。匹配 drawable ID 的回调与命令完成可以先后到达。
+  帧号、事件、信号序号、窗口代次、当前绑定和时限必须一致。
+- `metal/invite-presented` 需要正的 presentedTime。时间为零时须由同一窗口的 AppKit 视图将这份
+  合成像素实际绘至屏幕，检查完整绘区并刷新，再按 `metal/invite-redraw` 记录。单独的零值
+  回调无法通过。只读取本进程生成的纹理。摘要覆盖像素 SHA-256、事件、窗口、帧及来源。
+- AppKit 检查文字绘制、同屏、活动 Space 与窗口可见性。结算前 Core 重新请求快照，
+  在事务中核对两进程存活和按本帧摘要登记的可撤销绘制标记。遮挡按系统窗口可见标记判定，
+  不检测局部像素遮挡。进程间没有共享的窗口提交事务。正常撤销用通知，异常退出由短时检查
+  兜底。气泡存续时每 40 ms 检查，联系中断 550 ms 即撤窗。主线程被挂起时只能在恢复后执行。
+  失效事件不补播。最终结果看 Core 账本，单独记录自然邀请、受控调度和资源测量。
+
+从仓库根在独立目录复验。使用已校验的本地包、各次构建重新固定摘要的私有配置和全新输出目录。
+
+```sh
+python3.12 -B -m unittest m0.tests.test_dev_metal m0.tests.test_avatar_signal m0.tests.test_metal_receipt
+xcrun clang++ -std=c++20 -framework AppKit spikes/avatar/tests/MetalInviteFixture.mm -o "$OUT/geometry"
+"$OUT/geometry"
+bash spikes/avatar/apple/build.sh macos "$OUT/pet" pet instrumentation
+PET="$OUT/pet/AetheriaPet.app/Contents/MacOS/AetheriaPet"
+PYTHONPATH="$PWD" python3.12 -B spikes/avatar/pet/metal_invite_acceptance.py "$OUT/paired" "$CONFIG" "$PET" paired
+```
+
+同一命令改用新目录和末参数 `disconnect` 测子进程退出。按 build.sh 分别给 Window.mm 增加
+`-DMETAL_INVITE_DRAG`、`-DMETAL_INVITE_AUDIT_FAULT`，各自固定配置后用 `drag`、`fault`。
+插桩只向独立窗口发本地事件。paired 检查继续聊天、跳过文字绘制、原因、关闭、暂停、
+丢失首次写回复后只读确认，以及暂挂本次子进程后的回退和重配。全部使用十秒 mock 调度。

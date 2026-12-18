@@ -81,6 +81,7 @@ static NSString *clockText(id number) {
     NSUInteger _revision;
 #ifdef PET_INSTRUMENTATION
     NSUInteger _requests, _peakRequests, _assignments;
+    BOOL _skipNextDraw;
 #endif
 }
 
@@ -353,6 +354,10 @@ static NSString *clockText(id number) {
     _drawTime = when;
     _message.stringValue = _event[@"message"];
     _message.presented = NO;
+#ifdef PET_INSTRUMENTATION
+    _message.hidden = _skipNextDraw;
+    _skipNextDraw = NO;
+#endif
     _tipReason.hidden = YES;
     _tipActions.hidden = NO;
     _tipPause.hidden = ![_event[@"pause_hour_supported"] boolValue];
@@ -457,6 +462,10 @@ static NSString *clockText(id number) {
         NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
         notify_post([NSString stringWithFormat:@"org.uaetheria.dev.%@.abort",token].UTF8String);
     }
+#ifdef PET_INSTRUMENTATION
+    if (_desktop && _event && [config[@"probe"] boolValue])
+        evidence(@{@"kind":@"metal_tip_retired", @"event_id":_event[@"event_id"]});
+#endif
     _metal = nil;
     _event = nil;
     _pauseNoticeUntil = 0;
@@ -951,7 +960,8 @@ static NSString *clockText(id number) {
 #ifdef PET_INSTRUMENTATION
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"action"];
-    if ([action isEqual:@"open"]) [self openSettings];
+    if ([action isEqual:@"skip_draw"]) _skipNextDraw = YES;
+    else if ([action isEqual:@"open"]) [self openSettings];
     else if ([action isEqual:@"context_grant"]) [_contextEnable performClick:nil];
     else if ([action isEqual:@"context_revoke"]) [_contextRevoke performClick:nil];
     else if ([action isEqual:@"save"]) {
