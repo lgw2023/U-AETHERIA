@@ -14,7 +14,7 @@ from .text_recovery import require, sse_events, update_usage, validate_stream
 current_transport = ContextVar("current_transport", default=None)
 
 
-def stream_text(raw):
+def stream_text(raw, *, expected_model=None):
     """Project only public text, then check the complete stream against the SDK contract."""
     usage = dict(inputTokens=0, outputTokens=0)
     parts = []
@@ -22,6 +22,8 @@ def stream_text(raw):
     require(raw.endswith((b"\n\n", b"\r\n\r\n")))
     for kind, event in sse_events(raw):
         if kind == "message_start":
+            if expected_model is not None:
+                require(event["message"].get("model") == expected_model)
             update_usage(usage, event["message"]["usage"])
         elif kind == "content_block_start":
             block = event["content_block"]

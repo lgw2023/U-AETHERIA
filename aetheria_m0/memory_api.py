@@ -101,6 +101,10 @@ ASTRA_EFFORT = "low"
 
 
 def payload(plan, instruction, source):
+    # V3 requires Messages streaming through ModelGateway, never this JSON transport.
+    from .memory_extraction_v3 import SCHEMA
+    if plan.get("discovery_rules") == SCHEMA:
+        raise Rejected("authorization_changed")
     messages = [{"role": "system", "content": instruction}, {"role": "user", "content": source}]
     if plan["provider"] == "openai":
         return dict(model=plan["model"], input=messages, store=False,

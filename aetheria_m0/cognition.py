@@ -4,6 +4,8 @@ from . import assisted_claim, full_message_claim, role_observation
 from .assisted_memory import hash_text
 from .memory_relevance import current_only
 from .schema_pipeline import MEMORY_SCHEMA
+from .memory_extraction_v3 import SCHEMA as V3
+from .schema_v2 import ENABLED
 from .owner_fact_patterns import FACTS
 from .identity import Rejected, now_ms
 
@@ -47,10 +49,11 @@ def discover(store, operation, clock=now_ms):
     rules = RULES
     structured = getattr(store.memory, "schema_pipeline", False)
     if structured:
-        if (not grant or grant["purpose"] != full_message_claim.PURPOSE or grant["rules"] != MEMORY_SCHEMA
+        protocol = V3 if ENABLED else MEMORY_SCHEMA
+        if (not grant or grant["purpose"] != full_message_claim.PURPOSE or grant["rules"] != protocol
                 or not full_message_claim.structured_source(row["content"])):
             return
-        match, rules = ("full_message", ""), MEMORY_SCHEMA
+        match, rules = ("full_message", ""), protocol
     else:
         match = classify(row["content"])
     if (not structured and grant and grant["purpose"] in (full_message_claim.PURPOSE, full_message_claim.LEGACY_PURPOSE)

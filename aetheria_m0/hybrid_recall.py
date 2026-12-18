@@ -103,7 +103,7 @@ ORDER BY i.id LIMIT ?
 # source text can be requested until every dependency passes this gate.
 GATE = """
 SELECT w.memory_id,w.version,ar.receipt,v.valid_from,v.valid_until,d.valid_at,d.invalid_at,
- {bounds},x.operation,a.source_hash,x.source_event_id,e.id,b.parent_memory_id,b.parent_version
+ {bounds},x.operation,coalesce(a.source_hash,co.source_hash),x.source_event_id,e.id,b.parent_memory_id,b.parent_version
 FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
 JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(w.owner_id,w.character_id,w.memory_id)
 JOIN {table} d USING(owner_id,character_id,memory_id,version)
@@ -113,8 +113,8 @@ JOIN memory_source_links l USING(owner_id,character_id,memory_id,version)
 JOIN memory_evidence e ON (e.owner_id,e.character_id,e.id)=(l.owner_id,l.character_id,l.evidence_id)
 JOIN experience_sources x USING(owner_id,character_id,source_event_id)
 JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q USING(operation)
-JOIN turns t USING(operation) JOIN assisted_results r ON r.evidence_id=e.id
-JOIN extraction_attempts a ON (a.attempt_id,a.source_event_id)=(r.attempt_id,e.source_event_id)
+JOIN turns t USING(operation)
+{provenance}
 LEFT JOIN memory_dependencies b ON (b.owner_id,b.character_id,b.memory_id,b.version)=
                                    (w.owner_id,w.character_id,w.memory_id,w.version)
 WHERE i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='summary' AND i.topic GLOB ?
@@ -125,12 +125,10 @@ WHERE i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='summary' 
  AND NOT EXISTS (SELECT 1 FROM memory_invalidations z WHERE (z.memory_id,z.version)=(w.memory_id,w.version))
  AND NOT EXISTS (SELECT 1 FROM memory_source_links z WHERE (z.memory_id,z.version)=(w.memory_id,w.version)
                  AND z.evidence_id<>e.id)
- AND (e.permission_version,x.actor_id,a.permission_version)=(?,?,?)
- AND (a.owner_id,a.character_id,a.conversation_id)=(x.owner_id,x.character_id,c.id)
+ AND (e.permission_version,x.actor_id)=(?,?)
  AND c.state='active' AND q.withdrawn_at IS NULL AND t.state='completed'
- AND a.conversation_version=c.version AND a.context_generation=c.context_generation
  AND q.context_generation=c.context_generation
- AND r.rules_version='memory_extraction_v3' AND a.status='candidate' AND a.sent_at IS NOT NULL
+ AND {valid_source}
  AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
                  WHERE (s.owner_id,s.character_id,s.operation)=(x.owner_id,x.character_id,x.operation))
 """
@@ -160,9 +158,10 @@ def batch(db, access, keys, sql, extra=()):
 def gate(db, access, keys, kind, now, boundaries):
     p, table = access.permission, typed_memory.TABLE[kind]
     bounds = "d.due_until,d.state" if kind == "open_loop" else "NULL,NULL"
-    args = (VISIBILITY, access.actor, f"m2.{kind}.*", p, *access.receipt, p, p, access.actor, p)
+    args = (VISIBILITY, access.actor, f"m2.{kind}.*", p, *access.receipt, p, p, access.actor)
     nodes = {}
-    for row in batch(db, access, keys, GATE.format(table=table, bounds=bounds), args):
+    for row in batch(db, access, keys, GATE.format(table=table, bounds=bounds, provenance=typed_memory.PROVENANCE,
+                                                  valid_source=typed_memory.VALID_SOURCE), args):
         key = row[0], row[1]
         if row[8] not in (None, "open", "deferred"):
             continue

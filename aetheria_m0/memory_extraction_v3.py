@@ -71,7 +71,7 @@ def controls(ceiling):
 
 def transport(binding, instruction):
     maximum = binding["max_tokens"]
-    if (binding["purpose"] != "memory_extraction" or binding["categories"] != ["selected_owner_text"]
+    if (binding["purpose"] not in ("memory_extraction", "api_full_message") or binding["categories"] != ["selected_owner_text"]
             or binding["model"] != "deepseek-flash" or type(maximum) is not int or maximum < 1
             or instruction != INSTRUCTION or any(binding.get(k) != v for k, v in controls(maximum).items())):
         raise Rejected("authorization_changed")

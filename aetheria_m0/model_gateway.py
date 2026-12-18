@@ -145,7 +145,7 @@ class ModelGateway:
         try:
             raw = await self.run(attempt, lambda: self.transport.post(
                 binding["messages_url"], binding, headers, body, admit, limit))
-            text = stream_text(raw)
+            text = stream_text(raw, expected_model=binding["model"] if typed else None)
             if typed and len(text) > v3.PUBLIC_LIMIT:
                 raise Rejected("response_size_limit")
             return text

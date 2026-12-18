@@ -20,19 +20,42 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
+# Join by exact evidence key. Scope and source hash come from the same
+# admitted attempt. Never union or materialize the full extraction ledgers.
+PROVENANCE = """
+LEFT JOIN assisted_results r ON r.evidence_id=e.id
+LEFT JOIN extraction_attempts a ON (a.attempt_id,a.source_event_id)=(r.attempt_id,e.source_event_id)
+LEFT JOIN continuous_results cr ON cr.evidence_id=e.id
+LEFT JOIN continuous_attempts ca ON (ca.attempt_id,ca.source_event_id)=(cr.attempt_id,e.source_event_id)
+LEFT JOIN cognition_opportunities co ON (co.source_event_id,co.grant_id)=(ca.source_event_id,ca.grant_id)
+LEFT JOIN cognition_scopes cs ON cs.id=co.scope_id
+"""
+VALID_SOURCE = """
+((cr.attempt_id IS NULL AND r.rules_version='memory_extraction_v3' AND a.status='candidate'
+  AND a.sent_at IS NOT NULL AND a.permission_version=e.permission_version
+  AND (a.owner_id,a.character_id,a.conversation_id)=(x.owner_id,x.character_id,c.id)
+  AND a.conversation_version=c.version AND a.context_generation=c.context_generation)
+ OR (r.attempt_id IS NULL AND cr.rules_version='memory_extraction_v3' AND ca.status='candidate'
+  AND ca.sent_at IS NOT NULL AND co.rules=cr.rules_version AND co.status='candidate'
+  AND cs.permission_version=e.permission_version
+  AND (cs.owner_id,cs.character_id,cs.conversation_id)=(x.owner_id,x.character_id,c.id)
+  AND cs.conversation_version=c.version AND cs.context_generation=c.context_generation))
+"""
+
+
 def source(memory, scope, permission, eid):
-    row = memory.db.execute("""
-        SELECT x.source_event_id,a.source_hash,r.candidate_id FROM memory_evidence e
+    row = memory.db.execute(f"""
+        SELECT x.source_event_id,coalesce(a.source_hash,co.source_hash) AS source_hash,
+               coalesce(r.candidate_id,cr.candidate_id) AS candidate_id FROM memory_evidence e
         JOIN experience_sources x USING(owner_id,character_id,source_event_id)
         JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q USING(operation)
         JOIN turns t ON t.operation=x.operation
-        JOIN assisted_results r ON r.evidence_id=e.id
-        JOIN extraction_attempts a ON (a.attempt_id,a.source_event_id)=(r.attempt_id,e.source_event_id)
+        {PROVENANCE}
         WHERE (e.owner_id,e.character_id,e.id,e.permission_version)=(?,?,?,?)
-          AND (a.owner_id,a.character_id,a.conversation_id,a.permission_version)=(e.owner_id,e.character_id,c.id,?)
-          AND r.rules_version=? AND a.sent_at IS NOT NULL AND a.status='candidate'
+          AND {VALID_SOURCE} AND q.context_generation=c.context_generation
           AND c.state='active' AND q.withdrawn_at IS NULL AND t.state='completed'
-    """, (*scope, eid, permission, permission, protocol.SCHEMA)).fetchone()
+          AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns WHERE operation=x.operation)
+    """, (*scope, eid, permission)).fetchone()
     check(row)
     raw = memory.collect_source(scope, row["source_event_id"])
     check(raw["kind"] == "user" and raw["actor_id"] == memory.owner_actor()
@@ -88,7 +111,7 @@ def unblocked(memory, scope, data):
         SELECT 1 FROM memory_tombstones t JOIN memory_items i ON i.id=t.memory_id
         JOIN memory_versions v ON v.memory_id=i.id
         JOIN memory_source_links l ON (l.memory_id,l.version)=(v.memory_id,v.version)
-        JOIN assisted_results r USING(evidence_id)
+        JOIN model_memory_results r USING(evidence_id)
         WHERE (t.owner_id,t.character_id)=(?,?) AND i.topic GLOB 'm2.*'
           AND (v.content=? OR r.quote=?)
     """, (*scope, data["content"], data["quote"])).fetchone())
