@@ -563,7 +563,9 @@ class Proactive:
             return "quiet_hours"
         if mono >= presence.lease_until:
             return "surface_lost"
-        if not presence.available or self.busy() or self.still_quiet(presence.scope, stamp, mono):
+        if not presence.available:
+            return "surface_unavailable"
+        if self.busy() or self.still_quiet(presence.scope, stamp, mono):
             return "busy"
         return self.context.gate(presence.scope)
 

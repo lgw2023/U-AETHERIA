@@ -650,6 +650,17 @@ class ProactiveTests(ProactiveFixture, TestCase):
         self.assertEqual(self.surface("claim", event_id=event), {})
         self.assertEqual(self.surface("event", event_id=event)["outcome"], "quiet_hours")
 
+    def test_surface_unavailable_after_claim_suppresses_display(self):
+        self.change()
+        self.due()
+        event = self.event()
+        self.assertEqual(self.surface("claim", event_id=event)["status"], "claimed")
+        self.surface(available=False)
+        self.assertEqual(self.stage(event, "displayed", STAGES), {})
+        row = self.surface("event", event_id=event)
+        self.assertEqual((row["status"], row["outcome"]), ("suppressed", "surface_unavailable"))
+        self.assertIsNone(row["displayed_at"])
+
     def test_pause_disable_and_busy(self):
         event = self.displayed()
         self.change(pause_minutes=60)
@@ -657,7 +668,7 @@ class ProactiveTests(ProactiveFixture, TestCase):
         self.assertEqual(self.surface(), {})
         self.change(pause_minutes=0)
         self.due(available=False)
-        self.assertEqual(self.proactive.last_reason, "busy")
+        self.assertEqual(self.proactive.last_reason, "surface_unavailable")
         self.busy = True
         self.due()
         self.assertEqual(self.proactive.last_reason, "busy")
