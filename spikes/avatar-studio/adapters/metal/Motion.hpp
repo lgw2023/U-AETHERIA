@@ -32,6 +32,8 @@ struct Pose {
     double h = 0, g = 0;
     bool touch = false;
     double b = 0;
+    int face = 0, blink = 0;
+    double open = 0, smile = 0;
 };
 struct Range {
     double low = 0, high = 0;
@@ -51,7 +53,9 @@ static double ease(double x) {
     return x < .5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
 }
 #include "Attention.hpp"
+#include "StageMotion.hpp"
 struct Motion {
+    StageMotion stage, pending;
     Caps caps{{0, 1}, {-1, 1}, {}};
     Attention attention;
     Pose baseline;
@@ -164,6 +168,11 @@ struct Motion {
                    ((eye > .002 || head > .001)
                         ? age >= 32
                         : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
+        if (stage.index) {
+            pending = stage;
+            pending.step(p,t,event,live ? packet : nil,invite == t);
+            due |= p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
+        }
         if (due)
             attention = candidate;
         active = live;

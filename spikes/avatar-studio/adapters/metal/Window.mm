@@ -134,6 +134,8 @@ struct Ticket {
     record(@"ready");
     _origin = mono();
     _motion.caps = r.caps;
+    _motion.stage = {};
+    _motion.stage.index = r.pool.index;
     _motion.last = -1;
     _motion.attention = {};
     _motion.shown = {};
@@ -271,6 +273,7 @@ struct Ticket {
     }
     r->prior = r->world;
     bool start = p.touch && !_motion.shown.touch, end = !p.touch && _motion.shown.touch;
+    _motion.stage = _motion.pending;
     _motion.shown = p;
     _motion.last = t;
     _busy = NO;
@@ -298,7 +301,10 @@ struct Ticket {
     if (_desktop && !_paused && !_stopped) [_pointer updatePassThrough];
     if (_busy || _paused || _stopped || (_seq && [_mode isEqual:@"static"]))
         return;
-    if (![self visible]) return;
+    if (![self visible]) {
+        if (_engine && _engine->pool.file) _engine->pool.trim(0);
+        return;
+    }
     auto r = _engine;
     double now = mono();
     bool first = r->prior.empty();

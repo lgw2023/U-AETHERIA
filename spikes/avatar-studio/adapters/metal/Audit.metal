@@ -82,3 +82,49 @@ kernel void eyes(texture2d<float> full [[texture(0)]], texture2d<float> atlas [[
         atomic_fetch_or_explicit(status, 2, memory_order_relaxed);
     dst.write(result / 255, p);
 }
+
+// C03 coordinates are in the original artwork. All samples are premultiplied.
+using Image = texture2d<float>;
+constexpr sampler linearZero(coord::pixel, address::clamp_to_zero, filter::linear);
+inline float4 over(float4 a,float4 b) { return a + (1-a.a)*b; }
+inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex) {
+    float head = smoothstep(0.f,360.f,1120-p.y);
+    float angle = .035*v[0].x*head;
+    float c=cos(angle), s=sin(angle);
+    float2 pivot(554,810);
+    p = pivot+float2x2(c,-s,s,c)*(p-pivot);
+    p.y += 4*v[0].z*smoothstep(0.f,520.f,1330-p.y);
+    float4 color = tex[0].sample(linearZero,p*.5);
+    if (v[1].z != 0) return color;
+    float2 q = p-float2(300,532);
+    if (all(q>=0) && all(q<float2(504,160))) {
+        float row = v[0].w ? v[0].w+8 : clamp(4+4*v[0].y,0.f,8.f);
+        float4 eye = mix(tex[1].sample(linearZero,q+float2(0,160*floor(row))),
+                         tex[1].sample(linearZero,q+float2(0,160*ceil(row))),fract(row));
+        color = over(eye,color);
+    }
+    q = p-float2(514,704);
+    if (v[1].x>0 && all(q>=.5) && all(q<float2(79.5,39.5))) {
+        float u = 16*v[1].x;
+        float2 a=q+float2(80*floor(u),0), b=q+float2(80*ceil(u),0), d(0,40);
+        float4 calm=mix(tex[2].sample(linearZero,a),tex[2].sample(linearZero,b),fract(u));
+        float4 smile=mix(tex[2].sample(linearZero,a+d),tex[2].sample(linearZero,b+d),fract(u));
+        color = over(mix(calm,smile,v[1].y),color);
+    }
+    return color;
+}
+kernel void stagePaint(array<Image,16> tex [[texture(0)]], texture2d<float,access::write> dst [[texture(16)]],
+                       device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
+                       uint2 xy [[thread_position_in_grid]]) {
+    float2 local = float2(xy)+.5-float2(288,680);
+    float4 color = facePaint(local*2+float2(551.5,1322),v,tex);
+    // Reject non-premultiplied samples, clipped edges and empty body regions.
+    if (!all(isfinite(color)) || any(color.rgb > color.a+.006) || v[1].w ||
+        (color.a>.5 && (any(xy==0) || xy.x+1==dst.get_width() || xy.y+1==dst.get_height())))
+        atomic_fetch_or_explicit(status,1,memory_order_relaxed);
+    if (color.a>.95 && any(color.rgb>.1) && xy.x%8==0 && xy.y%8==0) {
+        uint bit = xy.y<380 ? 1 : xy.y<560 ? 2 : 4;
+        atomic_fetch_or_explicit(status+1,bit,memory_order_relaxed);
+    }
+    dst.write(color,xy);
+}
