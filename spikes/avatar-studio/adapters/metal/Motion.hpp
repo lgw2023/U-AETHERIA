@@ -36,6 +36,8 @@ struct Pose {
     double open = 0, smile = 0;
     int walk = -1, wave = -1;
     double travel = 0;
+    int book = -1;
+    bool work = false;
 };
 struct Range {
     double low = 0, high = 0;
@@ -173,7 +175,11 @@ struct Motion {
         if (stage.index) {
             pending = stage;
             pending.step(p,t,event,live ? packet : nil,invite == t);
-            due |= pending.stride != stage.stride || pending.arm != stage.arm || p.walk != shown.walk || p.wave != shown.wave || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
+            bool channel = p.walk != shown.walk || p.wave != shown.wave || p.book != shown.book ||
+                p.work != shown.work || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
+            if (p.walk>=0 || p.wave>=0 || p.book>=0)
+                due = event.type != Input::none || active != live || last < 0 || p.touch != shown.touch;
+            due |= channel;
         }
         if (due)
             attention = candidate;

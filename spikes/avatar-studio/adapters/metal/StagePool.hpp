@@ -46,7 +46,55 @@ struct StagePool {
                   && hexID(a[2],64) && positive(a[3]) && positive(a[4])
                   && [a[3] doubleValue]*[a[4] doubleValue] <= 2097152, "stage range");
         }
+        validate();
         return true;
+    }
+    void validate() {
+        auto controls = [](NSArray *row, int n) {
+            check([row isKindOfClass:NSArray.class] && row.count == n,"control count");
+            for (id v in row)
+                check([v isKindOfClass:NSNumber.class] && abs([v doubleValue]) < 8192,"control value");
+        };
+        for (int i=0;i<11;i++) check(images[faceName(i)],"expression");
+        for (NSString *key in @[@"eyes",@"mouth",@"original",@"torsoWave",@"torsoFront",
+              @"StrideL",@"StrideR",@"ShortsFront",@"UpperL",@"ForeL",@"RestL",@"PalmL",@"BandL",
+              @"cape",@"hem",@"liner",@"hip",@"donor",@"farLeg",@"fragment",@"seam",@"nearRoot",
+              @"nearLeg",@"nearBoot",@"upper",@"torso",@"sleeve",@"rearTrim",@"rootTrim",
+              @"right0",@"right1",@"right2",@"right3",@"right4"])
+            check(images[key],"stage layer");
+        controls(index[@"left"],20);
+        controls(index[@"arms"],12);
+        controls(index[@"legs"],8);
+        check([index[@"wave"] isKindOfClass:NSArray.class] && [index[@"wave"] count]==78,"wave track");
+        for (NSArray *row in index[@"wave"]) controls(row,36);
+        NSArray *walk = index[@"walk"];
+        check([walk isKindOfClass:NSArray.class] && walk.count && walk.count<=900,"walk track");
+        int next[3]={}, views=0;
+        for (NSArray *row in walk) {
+            check([row isKindOfClass:NSArray.class] && (row.count==4 || row.count==20),"gait row");
+            controls(row,(int)row.count);
+            int k=[row[0] intValue];
+            check(k>=0 && k<=5 && [row[0] doubleValue]==k,"view");
+            views|=1<<k;
+            if (k==1 || k==2) {
+                int i=next[k]++;
+                NSString *name=[NSString stringWithFormat:@"%@%d",k==1?@"out":@"in",i];
+                check(i==[row[1] doubleValue] && images[name],"turn frame");
+            }
+        }
+        check(next[1]==43 && next[2]==43 && (views&62)==62,"turn tracks");
+        for (NSString *key in @[@"base",@"work"]) {
+            bool work=[key isEqual:@"work"];
+            NSArray *a=index[key];
+            check([a isKindOfClass:NSArray.class] && a.count==(work?14:32),"book track");
+            NSMutableSet *unique = [NSMutableSet set];
+            for (NSArray *row in a) {
+                check([row isKindOfClass:NSArray.class] && row.count==2 && hexID(row[0],64) &&
+                      images[row[0]] && positive(row[1]) && [row[1] doubleValue]<=30000,"book phase");
+                [unique addObject:row[0]];
+            }
+            check(unique.count==(work?14:27),"book frames");
+        }
     }
     void begin() { frame = ++clock; }
     void trim(size_t limit) {

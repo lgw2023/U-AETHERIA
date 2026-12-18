@@ -44,6 +44,12 @@ struct PointerSample {
         _events.back()->dragging == drag) _events.pop_back();
     if (_events.size() >= 128) { [self cancel]; return; }
     auto sample = make_shared<PointerSample>(PointerSample{{type,clamp(2*u-1,-1.,1.)},drag});
+    if (type == Input::press) {
+        if (e.modifierFlags & NSEventModifierFlagOption) sample->event.action = Event::read;
+        else if (e.modifierFlags & NSEventModifierFlagShift) sample->event.action = Event::closeBook;
+        else if (e.modifierFlags & NSEventModifierFlagCommand) sample->event.action = Event::stroll;
+        else if (e.clickCount >= 2) sample->event.action = Event::wave;
+    }
     if (_menuName) sample->screen = [self.window convertPointToScreen:e.locationInWindow];
     _events.push_back(sample);
     if (type != Input::press) return;

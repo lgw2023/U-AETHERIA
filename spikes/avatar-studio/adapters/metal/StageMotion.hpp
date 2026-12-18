@@ -9,22 +9,60 @@ struct StageMotion {
     double blinkAt = 0, hold = -1, speechAt = -1;
     int expression = 0;
     int stride = -1, arm = -1;
-    double nextWalk = 12, nextFrame = 0, lastPress = -1, resumeAt = 0;
+    double nextWalk = 12, nextFrame = 0, resumeAt = 0;
     bool greet = false;
     double previousX = 0;
+    int page = -1;
+    bool working = false;
+    double pageEnd = 0;
+    bool book(Pose &p, double t) {
+        if (page < 0) return false;
+        NSArray *steps = index[working ? @"work" : @"base"];
+        if (pageEnd && t >= pageEnd) {
+            if (++page == (int)steps.count) {
+                page = -1;
+                expression = working ? 8 : 0;
+                hold = t+2;
+                p.face = expression;
+                return false;
+            }
+            pageEnd = 0;
+        }
+        if (!pageEnd) pageEnd = t + [steps[page][1] doubleValue]*.001;
+        p.book = page;
+        p.work = working;
+        return true;
+    }
     void act(Pose &p, double t, Event event, bool busy, bool greeting) {
         if (!index) return;
         bool press = event.type == Input::press || event.type == Input::touch;
         if (press) {
-            if (t-lastPress < .42) greet = true;
-            lastPress = t;
+            page = -1;
+            if (event.action == Event::read || event.action == Event::closeBook) {
+                working = event.action == Event::closeBook;
+                page = 0;
+                pageEnd = 0;
+                arm = -1;
+                greet = false;
+            } else if (event.action == Event::stroll) {
+                hold = -1;
+                nextWalk = t;
+            } else if (event.action == Event::wave && arm < 0) {
+                greet = true;
+                hold = -1;
+            }
         }
         greet |= greeting;
         if (busy || press || p.touch) {
             resumeAt = t+.5;
             if (![index[@"resume"] boolValue]) stride = -1;
         }
-        if (busy) { arm = -1; return; }
+        if (busy) {
+            arm = page = -1;
+            hold = -1;
+            return;
+        }
+        if (book(p,t)) return;
         auto advance = [&](int &cursor, NSString *track) {
             if (cursor < 0) {
                 cursor = 0;
@@ -43,6 +81,12 @@ struct StageMotion {
             return;
         }
         if (t < resumeAt || t < hold || p.touch) {
+            // A passing pointer holds the exact contact. Explicit face or
+            // conversation changes may temporarily take over the front view.
+            if (stride >= 0 && t >= hold && !press) {
+                p.face = 0;
+                p.walk = stride;
+            }
             nextFrame = t;
             return;
         }
@@ -64,7 +108,7 @@ struct StageMotion {
         bool listening = [packet[@"phase"] isEqual:@"listening"];
         id style = packet[@"style"];
         id mood = style == NSNull.null ? nil : style[@"state"];
-        if (event.type == Input::press) {
+        if (event.type == Input::press && event.action == Event::normal) {
             expression = (expression+1)%11;
             hold = t+4;
         }
@@ -79,7 +123,7 @@ struct StageMotion {
                  [mood isEqual:@"engaged"] ? 1 : [mood isEqual:@"fading"] ? 4 : 0;
         act(p,t,event,speaking || listening,greeting);
         if (!blinkAt || t >= blinkAt+.22) blinkAt = t+4+arc4random_uniform(5001)*.001;
-        if (!p.face && t >= blinkAt) {
+        if (!p.face && p.book<0 && t >= blinkAt) {
             double ms = (t-blinkAt)*1000;
             p.blink = ms < 70 ? 1 : ms < 150 ? 2 : 1;
         }

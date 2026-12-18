@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
             [cmd waitUntilCompleted];
             if (dst && !fault) {
                 NSString *path = [NSString stringWithFormat:@"%s/%d-%d-%d-%d-%d.bgra",getenv("STAGE_FRAMES"),
-                    p.face,p.blink,int(p.open*100),p.walk,p.wave];
+                    p.face,p.blink,int(p.open*100),p.walk,p.book>=0 ? 100+100*p.work+p.book : p.wave];
                 check([[NSData dataWithBytes:dst.contents length:dst.length] writeToFile:path atomically:YES],"frame");
             }
             auto status = (unsigned *)r.status.contents;
@@ -63,6 +63,31 @@ int main(int argc, char **argv) {
         check(held.walk==1,"resume");
         m.act(held,7.1,{},false,true);
         check(held.wave==0,"greeting");
+        StageMotion clicks;
+        clicks.index = r.pool.index;
+        for (int i=0;i<11;i++) {
+            Pose single;
+            clicks.step(single,1+i*.02,{Input::press},nil,false);
+            check(single.wave<0 && single.face==(i+1)%11,"delayed single clicks");
+        }
+        Pose twice;
+        clicks.step(twice,3,{Input::press,0,Event::wave},nil,false);
+        check(twice.wave==0,"double click");
+        for (bool work : {false,true}) {
+            StageMotion reader;
+            reader.index = r.pool.index;
+            double now = 1;
+            for (int i=0;i<(work ? 14 : 32);i++) @autoreleasepool {
+                Pose page;
+                reader.act(page,now,i ? Event{} : Event{Input::press,0,work ? Event::closeBook : Event::read},false,false);
+                check(page.book==i && page.work==work && reader.pageEnd>now,"book clock");
+                render(page);
+                now = reader.pageEnd;
+            }
+            Pose rest;
+            reader.act(rest,now,{},false,false);
+            check(rest.book<0 && rest.face==(work ? 8 : 0),"book end");
+        }
         check(r.pool.peak<=StagePool::budget && r.pool.misses>=13,"cache");
         printf("peak=%zu misses=%zu maxMS=%.3f\n",r.pool.peak,r.pool.misses,r.pool.worstMS);
     }

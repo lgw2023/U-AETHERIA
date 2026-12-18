@@ -141,8 +141,14 @@ inline float2 joint(float2 p,float2 pivot,float a) {
 inline float4 leftPaint(float2 p,constant float4 *v,array<Image,16> tex) {
     float4 m=v[5], gains=v[9];
     float head=1-smoothstep(760.f,910.f,p.y);
-    float2 q=joint(p,v[7].xy,m.w*head)-
+    float attention=1-smoothstep(640.f,766.f,p.y);
+    for (int i=10;i<=11;i++) {
+        float2 gap=max(max(v[i].xy-p,p-v[i].zw),float2(0));
+        attention*=smoothstep(0.f,140.f,length(gap));
+    }
+    float2 q=joint(p,v[7].xy,m.w*head+.016*v[0].x*attention)-
         float2(mix(m.y,m.z,head),1.1*m.x)*(1-smoothstep(930.f,1030.f,p.y));
+    q.x+=7*v[0].z*attention;
     float4 rest=tex[0].sample(linearZero,q*.5);
     bool zone=(m.x || m.y) && p.x>348 && p.x<697 && p.y>864 && p.y<1145;
     float2 cloth(280,800), origin(280,940);
@@ -212,6 +218,7 @@ kernel void stagePaint(array<Image,16> tex [[texture(0)]], texture2d<float,acces
     if(view==1 || view==2) color=tex[0].sample(linearZero,local+float2(282,680));
     else if(view==3) color=leftPaint(local*2+float2(470,1322),v,tex);
     else if(view==4) color=rightPaint(local,v,tex);
+    else if(view==7) color=tex[0].sample(linearZero,front*.5);
     else if(view>=5) color=gesturePaint(front,v,tex);
     else color=facePaint(front,v,tex);
     // Reject non-premultiplied samples, clipped edges and empty body regions.
