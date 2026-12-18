@@ -23,6 +23,9 @@ export function closePose(rigs,seconds){
  const wrist=run(seconds,.22,4.40)
  const cradle=run(seconds,3.24,4.15)*(1-run(seconds,4.52,5.35))
  const tuck=run(seconds,2.16,4.34)
+ // Foreshorten the two palm views about the same wrist during the turn.
+ const edgeOn=run(seconds,1.08,4.34)
+ const unfurl=1-run(seconds,4.12,5.42)
  const kL=phase(3.22,3.42),kR=phase(4.17,4.27)
  for(const r of open.ranges){
   const side=r.group[0],back=r.group==='BL'||r.group==='TL'
@@ -37,7 +40,11 @@ export function closePose(rigs,seconds){
    }else if(side==='R'){
     const X=x-959,Y=y-1290
     p[j]+=right*(-105)-(arm?0:8*wrist)+X*(c-1)-Y*s
-    p[j+1]+=dy+right*(arm?106:124)-(arm?0:20*(wrist-tuck))+X*s+Y*(c-1)
+    p[j+1]+=dy+right*(arm?106:124)-(arm?0:20*(wrist-.85*tuck))+X*s+Y*(c-1)
+    if(!arm){
+     p[j]+=.10*edgeOn*(912-p[j])
+     p[j+1]+=.28*edgeOn*(1440-p[j+1])
+    }
    }else{
     const nx=.95,ny=Math.sqrt(1-nx*nx)
     const d=back?nx*(x-811)+ny*(y-1020):0
@@ -61,6 +68,11 @@ export function closePose(rigs,seconds){
    if(side==='R'){
     q[j+1]-=(arm?14:21)*cradle
     if(arm)q[j]+=10*cradle
+    else{
+     const toward=880-q[j]
+     q[j+1]+=unfurl*(.16*toward-13)
+     q[j]+=.28*unfurl*toward
+    }
    }
    q[j+1]+=dy-(1-u)*(side==='L'?54:side==='R'?124:65)
   }
