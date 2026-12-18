@@ -6,6 +6,8 @@ const assert=require('node:assert/strict');
  try{
   const page=await browser.newPage();await page.context().setOffline(true);
   await page.goto(pathToFileURL(process.argv[2]).href+'#test');await page.waitForFunction(()=>window.probe);
+  const index=Number(process.argv[4]??0);
+  await page.evaluate(i=>probe.select(i,false),index);
   for(let i=0;i<4;i++){
    const result=await page.evaluate(i=>{
     const row=i?probe.show(i):probe.log().rows[0];
@@ -18,8 +20,8 @@ const assert=require('node:assert/strict');
     }
     let raw='';
     for(let j=0;j<data.length;j+=32768)raw+=String.fromCharCode(...data.subarray(j,j+32768));
-    const {eye,profile}=JSON.parse(document.getElementById('items').textContent)[0];
-    return {pixels:btoa(raw),values:row.values,w,h,eye,cover:profile.covers[0]};
+    const {eye,profile}=JSON.parse(document.getElementById('items').textContent)[probe.log().index];
+    return {pixels:btoa(raw),values:row.values,w,h,eye:eye?.rect,covers:profile.covers};
    },i);
    const a=Buffer.from(result.pixels,'base64'),b=fs.readFileSync(process.argv[3]+'/'+i+'.bgra');
    assert.equal(a.length,b.length);
@@ -33,9 +35,9 @@ const assert=require('node:assert/strict');
     if((a[j+3]>=128)!==(b[j+3]>=128)){
      alpha++;
      const x=(j/4)%result.w,y=Math.floor(j/4/result.w);
-     const [u,v,w,h]=result.eye.rect,{at,radius}=result.cover;
+     const [u,v,w,h]=result.eye??[0,0,0,0];
      const eye=x>=u&&x<u+w&&y>=v&&y<v+h;
-     const cover=Math.max(Math.abs(x-at[0]),Math.abs(y-at[1]))<=radius;
+     const cover=result.covers.some(({at,radius})=>Math.max(Math.abs(x-at[0]),Math.abs(y-at[1]))<=radius);
      crosses.push({x,y,web:a[j+3],native:b[j+3],eye,cover});
     }
     if(m)diff++;if(m>3)over++;max=Math.max(max,m);

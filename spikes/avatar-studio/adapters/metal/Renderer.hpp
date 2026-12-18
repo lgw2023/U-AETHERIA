@@ -5,7 +5,7 @@ struct Renderer : Model {
     id<MTLCommandQueue> queue;
     id<MTLRenderPipelineState> paint;
     id<MTLComputePipelineState> cover, eyes;
-    Texture full, neutral, isolated, center, moving, backing, patch;
+    Texture full, center, moving, backing, patch;
     Buffer status;
     void setup(NSString *shader) {
         NSError *error = nil;
@@ -25,23 +25,28 @@ struct Renderer : Model {
         a.pixelFormat = MTLPixelFormatBGRA8Unorm;
         a.blendingEnabled = YES;
         a.sourceRGBBlendFactor = a.sourceAlphaBlendFactor = MTLBlendFactorOne;
-        a.destinationRGBBlendFactor = a.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        a.destinationRGBBlendFactor = a.destinationAlphaBlendFactor = shared ? MTLBlendFactorOne : MTLBlendFactorOneMinusSourceAlpha;
         paint = [dev newRenderPipelineStateWithDescriptor:desc error:&error];
         cover = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"cover"] error:&error];
         eyes = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"eyes"] error:&error];
         check(paint && cover && eyes, "pipelines");
         full = texture(w, h, true);
-        neutral = texture(cw, cw, true);
-        isolated = texture(cw, cw, true);
+        check(full && w>=3 && h>=3, "composite");
+        for(auto &r:regions) {
+            r.neutral=texture(r.side,r.side,true);
+            r.isolated=texture(r.side,r.side,true);
+        }
+        if (hasEyes) {
         center = texture(ew, eh, true);
         moving = texture(ew, eh, true);
         backing = texture(ew, eh, true);
         patch = texture(ew, eh, true);
+        }
         // Window serializes audits with _busy. Multiple in-flight audits need per-frame status slots.
         status = [dev newBufferWithLength:8 options:MTLResourceStorageModeShared];
     }
     enum Pass { Composite, Protected, Centered, Moving, Backing };
-    void draw(Command cmd, Texture target, Pass pass, bool fault = false) {
+    void draw(Command cmd, Texture target, Pass pass, const Region *region = nullptr, bool fault = false) {
         auto desc = MTLRenderPassDescriptor.renderPassDescriptor;
         auto a = desc.colorAttachments[0];
         a.texture = target;
@@ -54,10 +59,10 @@ struct Renderer : Model {
         [encoder setVertexBuffer:vertices offset:0 atIndex:0];
         // Keep original viewport/sample locations, trim only the destination.
         int ox = pass == Composite   ? 0
-                 : pass == Protected ? cx
+                 : pass == Protected ? region->x
                                      : x,
             oy = pass == Composite   ? 0
-                 : pass == Protected ? cy
+                 : pass == Protected ? region->y
                                      : y;
         [encoder setViewport:(MTLViewport){-double(ox), -double(oy), double(w), double(h), 0, 1}];
         simd_float4 box = {0, 0, float(w), float(h)};
@@ -69,7 +74,7 @@ struct Renderer : Model {
                 continue;
             if ((pass == Moving || pass == Centered) && !l.moving)
                 continue;
-            if (pass == Protected && (!l.cover || fault))
+            if (pass == Protected && (!(l.cover & region->bit) || fault))
                 continue;
             [encoder setFragmentTexture:l.texture atIndex:0];
             [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
@@ -84,20 +89,32 @@ struct Renderer : Model {
         Command cmd = [queue commandBuffer];
         check(cmd != nil, "queue");
         memset(status.contents, 0, 8);
-        if (first)
-            draw(cmd, neutral, Protected);
-        draw(cmd, isolated, Protected, fault);
-        draw(cmd, center, Centered);
-        draw(cmd, moving, Moving);
-        draw(cmd, backing, Backing);
+        for(auto &r:regions) {
+            if(first) draw(cmd, r.neutral, Protected, &r);
+            draw(cmd, r.isolated, Protected, &r, fault);
+        }
+        if (hasEyes) {
+            draw(cmd, center, Centered);
+            draw(cmd, moving, Moving);
+            draw(cmd, backing, Backing);
+        }
         draw(cmd, full, Composite);
         auto e = [cmd computeCommandEncoder];
         check(e != nil, "audit");
         [e setComputePipelineState:cover];
         [e setBuffer:status offset:0 atIndex:0];
-        [e setTexture:neutral atIndex:0];
-        [e setTexture:isolated atIndex:1];
-        [e dispatchThreads:MTLSizeMake(cw - 2, cw - 2, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+        auto inspect = [&](Texture base,Texture current,uint32_t bit) {
+            [e setTexture:base atIndex:0];
+            [e setTexture:current atIndex:1];
+            [e setBytes:&bit length:sizeof bit atIndex:1];
+            [e dispatchThreads:MTLSizeMake(base.width-2,base.height-2,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];
+        };
+        for(auto &r:regions) inspect(r.neutral,r.isolated,r.bit);
+        if (regions.empty() && !fault) inspect(full,full,1);
+        if (!hasEyes) {
+            [e endEncoding];
+            return cmd;
+        }
         [e setComputePipelineState:eyes];
         int i = 0;
         for (Texture t : {full, atlas, still, center, moving, backing, patch})

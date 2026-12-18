@@ -33,3 +33,13 @@ compare.cjs 对照离线页首个角色，取 0、1、2、3 秒预乘像素，�
 A 侧开发会话可显式启动 `asyncio.create_task(metal_preview.follow(projection, binary, package))`，传入本次独立的 AvatarProjection。切换、撤权或退出时取消并等待任务，子进程关闭输入后退出，随后退休表面。只传八字段快照和独立启动绑定，不继承模型密钥。无命令时发送 null 查询，旧信号到期失效。新快照使未提交的旧帧失效。displayed 表示安全提交的快照序号。可见窗口内另计命令完成、呈现回调与非零时间。
 
 在仓库根目录用 `python3.12 -B -m m0.tests.avatar_signal_window "$OUT/MetalPreview" "$OUT/checked.avatar"` 复用 A 侧合成测试。状态变化包括经授权的情绪风格、倾听、说话节律、空闲和一次已展示邀请。直接交互打断邀请，同一事件不重播。两种入口均不安装或替换默认桌宠。
+
+### Shared coverage and optional regions
+
+The offline compiler reads the checked entry only. An explicitly empty selection
+loads at neutral. Shared allocation uses premultiplied additive composition and
+checks cross-layer coincident vertices within 1e-4 px on every pose. Eye atlas,
+backing and patch passes require an eye binding. Each fixed protected region
+must independently contribute a nonempty reference and lose no covered pixels.
+The second 32-bit status word is a bit mask of those references (maximum 32).
+With an explicit empty region list the composite must still be nonempty.

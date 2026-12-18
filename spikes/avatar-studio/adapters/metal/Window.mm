@@ -102,7 +102,8 @@ struct Ticket {
     @autoreleasepool {
         r.load(_file);
     }
-    record(@"textures");
+    record(@"textures", @{@"vertices":@(r.rest.size()), @"pairs":@(r.coincident.size()),
+                           @"covers":@(r.regions.size()), @"eyes":@(r.hasEyes)});
     NSString *dir = NSProcessInfo.processInfo.arguments[0].stringByDeletingLastPathComponent;
     r.setup([dir stringByAppendingPathComponent:@"Audit.metal"]);
     _surface = [CAMetalLayer layer];
@@ -309,6 +310,7 @@ struct Ticket {
         f.deadline = now;
     if (_motion.active)
         f.deadline = min(f.deadline, mono() + (_motion.expiry() - wall()) / 1000);
+    if (r->neutralOnly) p = {};
     if (!r->pose(p, _motion.attention.interrupt)) {
         [self fail:4];
         return;
@@ -341,7 +343,7 @@ struct Ticket {
         self->_auditMS += (mono() - encoded) * 1000;
         self->_gpuMS += (done.GPUEndTime - done.GPUStartTime) * 1000;
         unsigned *status = (unsigned *)r->status.contents;
-        if (done.status != MTLCommandBufferStatusCompleted || status[0] || !status[1]) {
+        if (done.status != MTLCommandBufferStatusCompleted || status[0] || status[1] != r->expectedMask) {
             [self fail:status[0] ?: 8];
             return;
         }

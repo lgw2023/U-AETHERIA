@@ -22,12 +22,13 @@ inline bool interior(texture2d<float> t, uint2 p) {
                min(t.read(p - uint2(1, 0)).a, min(t.read(p + uint2(0, 1)).a, t.read(p - uint2(0, 1)).a))) >=
            250. / 255.;
 }
-// Mask includes a halo. Count protected pixels so an empty neutral pass cannot pass.
+// Mask includes a halo. Each region must independently report an opaque interior.
 kernel void cover(texture2d<float> base [[texture(0)]], texture2d<float> now [[texture(1)]],
-                  device atomic_uint *status [[buffer(0)]], uint2 p [[thread_position_in_grid]]) {
+                  device atomic_uint *status [[buffer(0)]], constant uint &bit [[buffer(1)]],
+                  uint2 p [[thread_position_in_grid]]) {
     p += 1;
     if (interior(base, p)) {
-        atomic_fetch_add_explicit(status + 1, 1, memory_order_relaxed);
+        atomic_fetch_or_explicit(status + 1, bit, memory_order_relaxed);
         if (now.read(p).a < 128. / 255.)
             atomic_fetch_or_explicit(status, 1, memory_order_relaxed);
     }

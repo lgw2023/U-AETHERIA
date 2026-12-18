@@ -40,6 +40,18 @@ def check(binary, package):
         for field,value in [('adapter','unregistered'),('revision','z'*64)]:
             encode({**json.loads(body),field:value})
             assert run(binary, bad, 'idle', 8)[-1]['name']=='load'
+        for field,value in [('coverCount',33),('shared',not json.loads(body)['rig']['native']['shared']),
+                            ('shift',3) if not json.loads(body)['rig']['native']['eyes'] else ('rect',[])]:
+            obj=json.loads(body)
+            obj['rig']['native'][field]=value
+            encode(obj)
+            assert run(binary, bad, 'idle',8)[-1]['name']=='load'
+        if json.loads(body)['rig']['native']['neutralOnly']:
+            rows=run(binary, package, 'idle')
+            info=next(r for r in rows if r['name']=='textures')
+            assert info['pairs']>0 and not info['eyes'] and rows[-1]['safe']>0
+            print('shared neutral and missing capability rejection passed')
+            return
         # Simulate missing foreground and backing draws with the original neutral atlas.
         obj = json.loads(body)
         for layer in obj['rig']['native']['layers']:
