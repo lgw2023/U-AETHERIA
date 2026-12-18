@@ -36,6 +36,7 @@ from .store import (
     StoreError,
     StoreUnavailableError,
     StoreUntrustedError,
+    _wait_cancellation_scope,
 )
 
 _TASK_MESSAGES: dict[str, str] = {
@@ -628,6 +629,12 @@ class AsyncTaskManager:
         self._cond = threading.Condition(threading.RLock())
         self._query_diag_lock = threading.Lock()
         self._last_query_diagnostic: dict[str, Any] | None = None
+        self._shutdown_cancel = CancellationToken()
+        # Scope retirement is set when a shutdown() call returns (whether
+        # SHUTDOWN_COMPLETE or SHUTDOWN_TIMEOUT), so calls started after the
+        # return are not immediately aborted by the already-canceled token.
+        # It is deliberately not a claim that workers/cleanup are complete.
+        self._shutdown_scope_retired = False
         self._pending: deque[_TaskRecord] = deque()
         self._tasks: dict[str, _TaskRecord | _SealedTask] = {}
         self._closing = False
@@ -672,6 +679,26 @@ class AsyncTaskManager:
     def closed(self) -> bool:
         with self._cond:
             return self._closing
+
+    def _operation_wait_scope(self) -> Any:
+        """Cancellation scope for a manager operation's store waits.
+
+        Operations that enter a wait scope before the first shutdown() call
+        returns wake when ``_shutdown_cancel`` fires (canceled during that
+        shutdown call).  Once any shutdown() call returns -- SHUTDOWN_COMPLETE
+        or SHUTDOWN_TIMEOUT -- the scope is permanently retired for this
+        manager so later calls are normal reads/rejections and are not
+        poisoned by the already-canceled token.  A timeout's unfinished work
+        and lingering workers remain reported by its receipt and are not
+        cleared by scope retirement; no in-flight task is canceled by retiring
+        the scope.  This is a one-way manager-lifetime state, not a second
+        shutdown wake scope.
+        """
+        with self._cond:
+            retired = self._shutdown_scope_retired
+        return _wait_cancellation_scope(
+            None if retired else self._shutdown_cancel
+        )
 
     def _rejected_from_receipt(self, receipt: ToolReceipt) -> TaskStatus:
         return TaskStatus(
@@ -1945,6 +1972,20 @@ class AsyncTaskManager:
         *,
         timeout_s: float | None = None,
     ) -> TaskStatus:
+        with self._operation_wait_scope():
+            return self._submit_task_impl(
+                request,
+                authorization,
+                timeout_s=timeout_s,
+            )
+
+    def _submit_task_impl(
+        self,
+        request: ToolRequest,
+        authorization: Authorization | TaskAuthorization,
+        *,
+        timeout_s: float | None = None,
+    ) -> TaskStatus:
         with self._cond:
             if self._closing:
                 return self._closing_rejection(request)
@@ -2348,6 +2389,19 @@ class AsyncTaskManager:
         tool_id: Any,
         authorization: Any,
     ) -> TaskStatus:
+        with self._operation_wait_scope():
+            return self._query_task_impl(
+                request_id,
+                tool_id,
+                authorization,
+            )
+
+    def _query_task_impl(
+        self,
+        request_id: Any,
+        tool_id: Any,
+        authorization: Any,
+    ) -> TaskStatus:
         safe_request_id = (
             request_id if valid_request_id(request_id) else None
         )
@@ -2477,6 +2531,22 @@ class AsyncTaskManager:
         )
 
     def wait_task(
+        self,
+        request_id: Any,
+        tool_id: Any,
+        authorization: Any,
+        *,
+        timeout_s: float | None = None,
+    ) -> TaskStatus:
+        with self._operation_wait_scope():
+            return self._wait_task_impl(
+                request_id,
+                tool_id,
+                authorization,
+                timeout_s=timeout_s,
+            )
+
+    def _wait_task_impl(
         self,
         request_id: Any,
         tool_id: Any,
@@ -2620,6 +2690,19 @@ class AsyncTaskManager:
         tool_id: Any,
         authorization: Any,
     ) -> TaskStatus:
+        with self._operation_wait_scope():
+            return self._cancel_task_impl(
+                request_id,
+                tool_id,
+                authorization,
+            )
+
+    def _cancel_task_impl(
+        self,
+        request_id: Any,
+        tool_id: Any,
+        authorization: Any,
+    ) -> TaskStatus:
         safe_request_id = (
             request_id if valid_request_id(request_id) else None
         )
@@ -2755,6 +2838,7 @@ class AsyncTaskManager:
                         canceled_running += 1
                     self._schedule_cancel_locked(record, "shutdown")
             self._cond.notify_all()
+        self._shutdown_cancel.cancel("manager_shutdown")
         with self._cond:
             while self._active_dispatches > 0:
                 remaining = deadline - time.monotonic()
@@ -2793,6 +2877,12 @@ class AsyncTaskManager:
                 remaining = max(0.0, deadline - time.monotonic())
         complete = unfinished == 0 and lingering == 0
         code = "SHUTDOWN_COMPLETE" if complete else "SHUTDOWN_TIMEOUT"
+        with self._cond:
+            # Retire the scope on every return (complete or timeout): the
+            # canceled token is only for waking waits during shutdown, not
+            # poisoning later calls.  Timeout completeness is reported by
+            # receipt status/code and unfinished/lingering counts.
+            self._shutdown_scope_retired = True
         return ShutdownReceipt(
             status="ok" if complete else "timeout",
             code=code,

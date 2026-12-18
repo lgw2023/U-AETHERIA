@@ -35,12 +35,13 @@ from .local_ipc import (
 )
 from .models import (
     Authorization,
+    CancellationToken,
     ToolRequest,
     valid_identifier,
     valid_request_id,
 )
 from .runtime import ToolRuntime, _tool_receipt
-from .store import StoreError
+from .store import StoreError, _wait_cancellation_scope
 
 CORE_PROTOCOL_VERSION = 1
 _CORE_METHODS = frozenset(
@@ -1236,6 +1237,7 @@ class LocalCoreService:
         self._socket_created = False
         self._socket_identity: tuple[int, int] | None = None
         self._stop_event = threading.Event()
+        self._wait_cancel = CancellationToken()
         self._next_conn_id = 0
 
     @property
@@ -1548,7 +1550,8 @@ class LocalCoreService:
                     break
                 assert binding is not None
                 try:
-                    response = self._contract.handle(payload, binding)
+                    with _wait_cancellation_scope(self._wait_cancel):
+                        response = self._contract.handle(payload, binding)
                 except Exception:
                     response = build_core_error("INTERNAL_ERROR")
                 try:
@@ -1582,6 +1585,7 @@ class LocalCoreService:
             self._closing = True
             self._closed = True
             self._stop_event.set()
+            self._wait_cancel.cancel("service_closed")
             for event in self._conn_events.values():
                 event.set()
             listener = self._listener

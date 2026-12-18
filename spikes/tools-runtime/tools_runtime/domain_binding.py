@@ -660,6 +660,12 @@ class _FastValidationFailure(Exception):
         super().__init__(code)
 
 
+class _FastWaitCancelled(_FastValidationFailure):
+    """Gate wait was explicitly cancelled before touching SQLite/caches."""
+
+    __slots__ = ()
+
+
 def _fast_schema_constants() -> dict[str, Any]:
     global _FAST_SCHEMA_CONSTANTS
     if _FAST_SCHEMA_CONSTANTS is not None:
@@ -1130,6 +1136,13 @@ def _fast_read_host_active(
         raise
     except Exception as exc:
         _domain_diag_error(diagnostic, exc)
+        if getattr(exc, "wait_cancelled", False):
+            _domain_diag_update(
+                diagnostic,
+                reason="wait_cancelled",
+                code="STORAGE_UNAVAILABLE",
+            )
+            raise _FastWaitCancelled("STORAGE_UNAVAILABLE") from None
         invalidate = getattr(
             host_store, "_invalidate_domain_read_connection", None
         )
@@ -1648,6 +1661,13 @@ def _validate_active_pair_fast(
             peer_instance_digest=cold_peer,
         )
         return (host_record, history_record)
+    except _FastWaitCancelled as exc:
+        _domain_diag_update(
+            diagnostic,
+            code=exc.code,
+            reason="wait_cancelled",
+        )
+        raise
     except _FastValidationFailure as exc:
         _domain_diag_update(diagnostic, code=exc.code)
         _fast_invalidate_pair_caches(host_store, history_store)

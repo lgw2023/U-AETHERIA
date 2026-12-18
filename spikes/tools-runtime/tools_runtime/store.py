@@ -10,6 +10,8 @@ import stat
 import json
 import sqlite3
 import threading
+import time
+from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -87,6 +89,76 @@ _UNSET = object()
 _DOMAIN_READ_DIAGNOSTIC: ContextVar[dict[str, Any] | None] = ContextVar(
     "tools_runtime_domain_read_diagnostic", default=None
 )
+_STORE_WAIT_CANCELLATION: ContextVar[tuple[Any, ...]] = ContextVar(
+    "tools_runtime_store_wait_cancellation", default=()
+)
+
+
+def _wait_cancellation_scope(token: Any):
+    """Context manager adding a CancellationToken-like scope to store waits.
+
+    Store gate waiters register token callbacks so cancellation wakes them
+    immediately (no polling, retry or storage timeout).  Tokens are
+    expected to expose ``is_cancelled`` and optionally
+    ``add_callback``/``remove_callback`` like ``CancellationToken``.
+    """
+    if token is None:
+        return _NullWaitCancellationScope()
+    tokens = tuple(token) if isinstance(token, (tuple, list)) else (token,)
+    return _WaitCancellationScope(tokens)
+
+
+class _NullWaitCancellationScope:
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        return None
+
+
+class _WaitCancellationScope:
+    __slots__ = ("_tokens", "_reset")
+
+    def __init__(self, tokens: tuple[Any, ...]) -> None:
+        self._tokens = tokens
+        self._reset: Any = None
+
+    def __enter__(self) -> None:
+        previous = _STORE_WAIT_CANCELLATION.get()
+        self._reset = _STORE_WAIT_CANCELLATION.set(
+            previous + self._tokens
+        )
+        return None
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._reset is not None:
+            _STORE_WAIT_CANCELLATION.reset(self._reset)
+            self._reset = None
+        return None
+
+
+def _wait_token_cancelled(token: Any) -> bool:
+    if token is None:
+        return False
+    value = getattr(token, "is_cancelled", None)
+    if callable(value):
+        value = value()
+    if bool(value):
+        return True
+    is_set = getattr(token, "is_set", None)
+    if callable(is_set):
+        try:
+            return bool(is_set())
+        except Exception:
+            return False
+    return False
+
+
+def _wait_token_reason(token: Any) -> str:
+    reason = getattr(token, "reason", None)
+    if isinstance(reason, str) and reason:
+        return reason[:80]
+    return "cancelled"
 
 
 def _domain_read_diag_note(
@@ -130,6 +202,650 @@ class StoreUntrustedError(StoreError):
 
 class StoreCapacityError(StoreError):
     code = "STORAGE_CAPACITY"
+
+
+class StoreWaitCancelled(StoreUnavailableError):
+    """A store gate wait was woken by an explicit cancellation/close scope.
+
+    Nothing was read or written by this operation; callers fail closed with
+    STORAGE_UNAVAILABLE and never retry automatically.
+    """
+
+    wait_cancelled = True
+
+    def __init__(self, reason: str = "cancelled") -> None:
+        safe_reason = (
+            reason[:80] if isinstance(reason, str) and reason else "cancelled"
+        )
+        super().__init__("store wait cancelled")
+        self.reason = safe_reason
+
+
+_FAIRNESS_SAMPLE_LIMIT = 16
+_FAIRNESS_VIOLATION_SAMPLE_LIMIT = 8
+
+
+class _GateWaiter:
+    __slots__ = (
+        "kind",
+        "thread_id",
+        "enqueued_at",
+        "enqueue_seq",
+        "granted",
+        "granted_wait_ms",
+        "cancelled",
+        "cancel_reason",
+        "acquired",
+        "counted_cancel",
+        "event",
+    )
+
+    def __init__(
+        self, kind: str, thread_id: int, event: threading.Event
+    ) -> None:
+        self.kind = kind
+        self.thread_id = thread_id
+        self.enqueued_at = 0.0
+        self.enqueue_seq = 0
+        self.granted = False
+        self.granted_wait_ms = 0.0
+        self.cancelled = False
+        self.cancel_reason = ""
+        self.acquired = False
+        self.counted_cancel = False
+        self.event = event
+
+
+class _FairGateLease:
+    __slots__ = ("_gate", "_kind", "_released")
+
+    def __init__(self, gate: "_FairRWGate", kind: str) -> None:
+        self._gate = gate
+        self._kind = kind
+        self._released = False
+
+    def release(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        self._gate._release(self._kind)
+
+
+class _FairRWGate:
+    """Bounded-reader, writer-exclusive FIFO fair gate with cancellation.
+
+    Waiters are granted strictly in FIFO batches: consecutive readers at the
+    queue head share up to ``max_readers`` slots; a writer is exclusive and
+    never overtakes a queued reader, while new readers never barge ahead of
+    a queued writer.  Every wait can be woken by cancellation tokens bound
+    through ``_wait_cancellation_scope`` or by ``abort_waiters`` (store
+    close).  No storage wait timeout or retry is introduced.
+    """
+
+    def __init__(self, max_readers: int = 4) -> None:
+        if isinstance(max_readers, bool) or not isinstance(max_readers, int):
+            raise ValueError("max_readers must be a positive integer")
+        if not 1 <= max_readers <= 64:
+            raise ValueError("max_readers must be between 1 and 64")
+        self._max_readers = max_readers
+        self._cond = threading.Condition(threading.RLock())
+        self._queue: deque[_GateWaiter] = deque()
+        self._active_readers = 0
+        self._writer_active = False
+        self._writer_thread: int | None = None
+        self._writer_depth = 0
+        self._queued_readers = 0
+        self._queued_writers = 0
+        self._stats_readers_acquired = 0
+        self._stats_writers_acquired = 0
+        self._stats_reentrant_reads = 0
+        self._stats_reentrant_writes = 0
+        self._stats_canceled_waiters = 0
+        self._stats_aborted_waiters = 0
+        self._stats_max_queued = 0
+        self._stats_max_concurrent_readers = 0
+        self._stats_max_read_wait_s = 0.0
+        self._stats_max_write_wait_s = 0.0
+        self._stats_total_read_wait_s = 0.0
+        self._stats_total_write_wait_s = 0.0
+        self._stats_max_writer_depth = 0
+        self._stats_read_batches = 0
+        self._stats_write_batches = 0
+        self._stats_queued_grants = 0
+        self._stats_fairness_checked_grants = 0
+        self._stats_fairness_violations = 0
+        self._next_enqueue_seq = 0
+        self._grant_order_samples: deque[dict[str, Any]] = deque(
+            maxlen=_FAIRNESS_SAMPLE_LIMIT
+        )
+        self._fairness_violation_samples: deque[dict[str, Any]] = deque(
+            maxlen=_FAIRNESS_VIOLATION_SAMPLE_LIMIT
+        )
+
+    def _new_waiter_event(self) -> threading.Event:
+        """Create the per-waiter wake event (overridable in tests)."""
+        return threading.Event()
+
+    def _queue_size_locked(self) -> int:
+        return self._queued_readers + self._queued_writers
+
+    def _enqueue_locked(self, waiter: _GateWaiter) -> None:
+        self._next_enqueue_seq += 1
+        waiter.enqueue_seq = self._next_enqueue_seq
+        waiter.enqueued_at = time.monotonic()
+        self._queue.append(waiter)
+        if waiter.kind == "read":
+            self._queued_readers += 1
+        else:
+            self._queued_writers += 1
+        size = self._queue_size_locked()
+        if size > self._stats_max_queued:
+            self._stats_max_queued = size
+
+    def _pop_front_locked(self) -> _GateWaiter:
+        waiter = self._queue.popleft()
+        if waiter.kind == "read":
+            self._queued_readers -= 1
+        else:
+            self._queued_writers -= 1
+        return waiter
+
+    def _remove_waiter_locked(self, waiter: _GateWaiter) -> bool:
+        try:
+            self._queue.remove(waiter)
+        except ValueError:
+            return False
+        if waiter.kind == "read":
+            self._queued_readers -= 1
+        else:
+            self._queued_writers -= 1
+        return True
+
+    def _grant_locked(self, waiter: _GateWaiter) -> float:
+        waiter.granted = True
+        waiter.event.set()
+        now = time.monotonic()
+        waited = max(0.0, now - waiter.enqueued_at)
+        waiter.granted_wait_ms = round(waited * 1000.0, 4)
+        if waiter.kind == "read":
+            self._active_readers += 1
+            self._stats_readers_acquired += 1
+            self._stats_total_read_wait_s += waited
+            if waited > self._stats_max_read_wait_s:
+                self._stats_max_read_wait_s = waited
+            if self._active_readers > self._stats_max_concurrent_readers:
+                self._stats_max_concurrent_readers = (
+                    self._active_readers
+                )
+        else:
+            self._writer_active = True
+            self._writer_thread = waiter.thread_id
+            self._writer_depth = 1
+            self._stats_writers_acquired += 1
+            self._stats_total_write_wait_s += waited
+            if waited > self._stats_max_write_wait_s:
+                self._stats_max_write_wait_s = waited
+        return waited
+
+    def _grant_queued_locked(
+        self,
+        waiter: _GateWaiter,
+        pending_before: list[_GateWaiter],
+    ) -> None:
+        """Grant one queued waiter after real ticket-order verification.
+
+        The pending snapshot is taken before popping the queue.  Every
+        non-canceled waiter in that snapshot has an enqueue ticket; strict
+        FIFO requires the granted waiter's ticket to equal the minimum
+        pending ticket.  A mismatch increments a real violation counter and
+        records a bounded diagnostic sample (tests can corrupt the pop order
+        to verify detection).
+        """
+        valid = [w for w in pending_before if not w.cancelled]
+        expected = min((w.enqueue_seq for w in valid), default=waiter.enqueue_seq)
+        self._stats_fairness_checked_grants += 1
+        if waiter.enqueue_seq != expected:
+            self._stats_fairness_violations += 1
+            self._fairness_violation_samples.append(
+                {
+                    "kind": waiter.kind,
+                    "granted_ticket": waiter.enqueue_seq,
+                    "expected_min_ticket": expected,
+                    "pending_non_canceled": len(valid),
+                    "queue_tickets": [
+                        w.enqueue_seq
+                        for w in list(self._queue)[:8]
+                    ],
+                }
+            )
+        self._grant_locked(waiter)
+        self._stats_queued_grants += 1
+        self._grant_order_samples.append(
+            {
+                "ticket": waiter.enqueue_seq,
+                "kind": waiter.kind,
+                "wait_ms": waiter.granted_wait_ms,
+                "pending_non_canceled_before": len(valid),
+                "order_ok": waiter.enqueue_seq == expected,
+            }
+        )
+
+    def _dispatch_locked(self) -> None:
+        if self._writer_active:
+            return
+        while self._queue and self._queue[0].cancelled:
+            self._pop_front_locked()
+        if self._active_readers > 0:
+            granted = False
+            while (
+                self._queue
+                and self._queue[0].kind == "read"
+                and self._active_readers < self._max_readers
+            ):
+                pending_before = list(self._queue)
+                waiter = self._pop_front_locked()
+                if waiter.cancelled:
+                    continue
+                self._grant_queued_locked(waiter, pending_before)
+                granted = True
+            if granted:
+                self._stats_read_batches += 1
+            return
+        while self._queue:
+            while self._queue and self._queue[0].cancelled:
+                self._pop_front_locked()
+            if not self._queue:
+                break
+            if self._queue[0].kind == "write":
+                pending_before = list(self._queue)
+                waiter = self._pop_front_locked()
+                if waiter.cancelled:
+                    continue
+                self._grant_queued_locked(waiter, pending_before)
+                self._stats_write_batches += 1
+                break
+            granted = False
+            while (
+                self._queue
+                and self._queue[0].kind == "read"
+                and self._active_readers < self._max_readers
+            ):
+                pending_before = list(self._queue)
+                waiter = self._pop_front_locked()
+                if waiter.cancelled:
+                    continue
+                self._grant_queued_locked(waiter, pending_before)
+                granted = True
+            if granted:
+                self._stats_read_batches += 1
+            break
+
+    def _cancel_waiter(
+        self, waiter: _GateWaiter, reason: str
+    ) -> None:
+        with self._cond:
+            if waiter.acquired:
+                return
+            if not waiter.cancelled:
+                waiter.cancelled = True
+                waiter.cancel_reason = reason
+            removed = self._remove_waiter_locked(waiter)
+            waiter.event.set()
+            if removed:
+                # Removing a queued head (especially a writer ahead of
+                # readers with spare reader capacity) can make another
+                # waiter immediately eligible; dispatch without waiting for
+                # the current holder to release.
+                self._dispatch_locked()
+
+    def _undo_grant_counts_locked(self, kind: str, thread_id: int) -> None:
+        if kind == "read":
+            if self._active_readers > 0:
+                self._active_readers -= 1
+        else:
+            if (
+                self._writer_active
+                and self._writer_thread == thread_id
+            ):
+                self._writer_active = False
+                self._writer_thread = None
+                self._writer_depth = 0
+        self._dispatch_locked()
+
+    def _abandon_waiter(self, waiter: _GateWaiter) -> None:
+        """Remove/release an un-delivered waiter on unexpected BaseException.
+
+        Covers interrupted Event.wait(), cancellation racing grant, and
+        exceptions after acquisition counts were updated but before a lease
+        reached the caller.  Queued entries are removed, granted counts are
+        rolled back, cancellation diagnostics are counted once, and dispatch
+        continues for other waiters so a thread-local interrupt cannot leak
+        the queue or leave the gate stuck.
+        """
+        with self._cond:
+            was_granted = waiter.granted
+            was_acquired = waiter.acquired
+            removed = self._remove_waiter_locked(waiter)
+            if not was_granted and not was_acquired and not removed:
+                return
+            waiter.granted = False
+            waiter.acquired = False
+            if not waiter.cancelled:
+                waiter.cancelled = True
+                waiter.cancel_reason = "wait_interrupted"
+            if not waiter.counted_cancel:
+                waiter.counted_cancel = True
+                self._stats_canceled_waiters += 1
+            if was_granted or was_acquired:
+                self._undo_grant_counts_locked(
+                    waiter.kind, waiter.thread_id
+                )
+            elif removed:
+                self._dispatch_locked()
+
+    def _check_initial_cancel(
+        self, tokens: tuple[Any, ...]
+    ) -> None:
+        for token in tokens:
+            if _wait_token_cancelled(token):
+                raise StoreWaitCancelled(_wait_token_reason(token))
+
+    def _acquire(self, kind: str) -> _FairGateLease:
+        tokens = _STORE_WAIT_CANCELLATION.get()
+        self._check_initial_cancel(tokens)
+        thread_id = threading.get_ident()
+        waiter = _GateWaiter(
+            kind, thread_id, self._new_waiter_event()
+        )
+        registered: list[tuple[Any, Any]] = []
+        lease: _FairGateLease | None = None
+        delivered = False
+        try:
+            with self._cond:
+                if kind == "write":
+                    if (
+                        self._writer_active
+                        and self._writer_thread == thread_id
+                    ):
+                        try:
+                            self._writer_depth += 1
+                            self._stats_reentrant_writes += 1
+                            if (
+                                self._writer_depth
+                                > self._stats_max_writer_depth
+                            ):
+                                self._stats_max_writer_depth = (
+                                    self._writer_depth
+                                )
+                            lease = _FairGateLease(
+                                self, "write_reentrant"
+                            )
+                            delivered = True
+                            return lease
+                        except BaseException:
+                            if not delivered:
+                                if self._writer_depth > 1:
+                                    self._writer_depth -= 1
+                                lease = None
+                            raise
+                else:
+                    if (
+                        self._writer_active
+                        and self._writer_thread == thread_id
+                    ):
+                        self._stats_reentrant_reads += 1
+                        lease = _FairGateLease(self, "read_reentrant")
+                        delivered = True
+                        return lease
+                # Fast path only when queue empty and capacity free.
+                if (
+                    not self._writer_active
+                    and not self._queue
+                    and (
+                        (kind == "read" and self._active_readers < self._max_readers)
+                        or (kind == "write" and self._active_readers == 0)
+                    )
+                ):
+                    try:
+                        if kind == "read":
+                            self._active_readers += 1
+                            self._stats_readers_acquired += 1
+                            self._stats_read_batches += 1
+                            if (
+                                self._active_readers
+                                > self._stats_max_concurrent_readers
+                            ):
+                                self._stats_max_concurrent_readers = (
+                                    self._active_readers
+                                )
+                        else:
+                            self._writer_active = True
+                            self._writer_thread = thread_id
+                            self._writer_depth = 1
+                            self._stats_writers_acquired += 1
+                            self._stats_write_batches += 1
+                        lease = _FairGateLease(self, kind)
+                        delivered = True
+                        return lease
+                    except BaseException:
+                        if not delivered:
+                            self._undo_grant_counts_locked(
+                                kind, thread_id
+                            )
+                            lease = None
+                        raise
+                for token in tokens:
+                    add_callback = getattr(token, "add_callback", None)
+                    if callable(add_callback):
+                        callback = (
+                            lambda token=token: self._cancel_waiter(
+                                waiter, _wait_token_reason(token)
+                            )
+                        )
+                        try:
+                            add_callback(callback)
+                            registered.append((token, callback))
+                        except Exception:
+                            pass
+                    if _wait_token_cancelled(token):
+                        waiter.cancelled = True
+                        waiter.cancel_reason = _wait_token_reason(token)
+                if waiter.cancelled:
+                    reason = waiter.cancel_reason or "cancelled"
+                    waiter.counted_cancel = True
+                    self._stats_canceled_waiters += 1
+                    if reason == "store_close":
+                        self._stats_aborted_waiters += 1
+                    raise StoreWaitCancelled(reason)
+                self._enqueue_locked(waiter)
+                self._dispatch_locked()
+            while True:
+                if not waiter.granted and not waiter.cancelled:
+                    waiter.event.wait()
+                with self._cond:
+                    cancelled = waiter.cancelled
+                    reason = waiter.cancel_reason or "cancelled"
+                    if not cancelled:
+                        for token in tokens:
+                            if _wait_token_cancelled(token):
+                                cancelled = True
+                                reason = _wait_token_reason(token)
+                                break
+                    if cancelled:
+                        waiter.cancelled = True
+                        waiter.cancel_reason = reason
+                        was_granted = waiter.granted
+                        waiter.granted = False
+                        removed = self._remove_waiter_locked(waiter)
+                        if was_granted:
+                            self._undo_grant_counts_locked(
+                                kind, thread_id
+                            )
+                        elif removed:
+                            self._dispatch_locked()
+                        if not waiter.counted_cancel:
+                            waiter.counted_cancel = True
+                            self._stats_canceled_waiters += 1
+                            if reason == "store_close":
+                                self._stats_aborted_waiters += 1
+                        raise StoreWaitCancelled(reason)
+                    if waiter.granted:
+                        waiter.acquired = True
+                        lease = _FairGateLease(self, kind)
+                        delivered = True
+                        return lease
+        except BaseException:
+            if not delivered:
+                if lease is not None:
+                    lease.release()
+                else:
+                    self._abandon_waiter(waiter)
+            raise
+        finally:
+            for token, callback in registered:
+                remove_callback = getattr(
+                    token, "remove_callback", None
+                )
+                if callable(remove_callback):
+                    try:
+                        remove_callback(callback)
+                    except Exception:
+                        pass
+
+    @contextmanager
+    def read(self):
+        lease = self._acquire("read")
+        try:
+            yield lease
+        finally:
+            lease.release()
+
+    @contextmanager
+    def write(self):
+        lease = self._acquire("write")
+        try:
+            yield lease
+        finally:
+            lease.release()
+
+    def _release(self, kind: str) -> None:
+        with self._cond:
+            if kind == "read_reentrant":
+                return
+            if kind == "write_reentrant":
+                if self._writer_depth > 0:
+                    self._writer_depth -= 1
+                if self._writer_depth > 0:
+                    return
+                self._writer_active = False
+                self._writer_thread = None
+                self._dispatch_locked()
+                return
+            if kind == "read":
+                if self._active_readers > 0:
+                    self._active_readers -= 1
+                self._dispatch_locked()
+                return
+            if self._writer_active:
+                self._writer_active = False
+                self._writer_thread = None
+                self._writer_depth = 0
+            self._dispatch_locked()
+
+    def abort_waiters(self, reason: str = "store_close") -> int:
+        safe_reason = (
+            reason[:80] if isinstance(reason, str) and reason else "store_close"
+        )
+        aborted = 0
+        with self._cond:
+            for waiter in list(self._queue):
+                if waiter.cancelled:
+                    continue
+                waiter.cancelled = True
+                waiter.cancel_reason = safe_reason
+                if not waiter.counted_cancel:
+                    waiter.counted_cancel = True
+                    self._stats_canceled_waiters += 1
+                    self._stats_aborted_waiters += 1
+                waiter.event.set()
+                aborted += 1
+            self._queue.clear()
+            self._queued_readers = 0
+            self._queued_writers = 0
+        return aborted
+
+    def stats(self) -> dict[str, Any]:
+        with self._cond:
+            return {
+                "max_readers": self._max_readers,
+                "active_readers": self._active_readers,
+                "writer_active": self._writer_active,
+                "queued": self._queue_size_locked(),
+                "queued_readers": self._queued_readers,
+                "queued_writers": self._queued_writers,
+                "max_queued": self._stats_max_queued,
+                "readers_acquired": self._stats_readers_acquired,
+                "writers_acquired": self._stats_writers_acquired,
+                "reentrant_reads": self._stats_reentrant_reads,
+                "reentrant_writes": self._stats_reentrant_writes,
+                "max_writer_depth": self._stats_max_writer_depth,
+                "max_concurrent_readers": self._stats_max_concurrent_readers,
+                "read_batches": self._stats_read_batches,
+                "write_batches": self._stats_write_batches,
+                "max_read_wait_ms": round(
+                    self._stats_max_read_wait_s * 1000.0, 4
+                ),
+                "max_write_wait_ms": round(
+                    self._stats_max_write_wait_s * 1000.0, 4
+                ),
+                "mean_read_wait_ms": round(
+                    (
+                        self._stats_total_read_wait_s
+                        / self._stats_readers_acquired
+                        * 1000.0
+                    )
+                    if self._stats_readers_acquired
+                    else 0.0,
+                    4,
+                ),
+                "mean_write_wait_ms": round(
+                    (
+                        self._stats_total_write_wait_s
+                        / self._stats_writers_acquired
+                        * 1000.0
+                    )
+                    if self._stats_writers_acquired
+                    else 0.0,
+                    4,
+                ),
+                "canceled_waiters": self._stats_canceled_waiters,
+                "aborted_waiters": self._stats_aborted_waiters,
+                "queued_grants": self._stats_queued_grants,
+                "fairness_checked_grants": (
+                    self._stats_fairness_checked_grants
+                ),
+                "fairness_violations": self._stats_fairness_violations,
+                "fairness_mode": "fifo_min_ticket_checked",
+                "fairness_scope": (
+                    "queued grants verify granted enqueue ticket equals the "
+                    "minimum non-canceled pending ticket in the pre-pop "
+                    "snapshot; fast path only when queue empty; samples are "
+                    "bounded last-16 verified queued grants; no wait timeout"
+                ),
+                "fairness_sample_limit": _FAIRNESS_SAMPLE_LIMIT,
+                "fairness_violation_sample_limit": (
+                    _FAIRNESS_VIOLATION_SAMPLE_LIMIT
+                ),
+                "grant_order_samples": [
+                    dict(item) for item in self._grant_order_samples
+                ],
+                "fairness_violation_samples": [
+                    dict(item)
+                    for item in self._fairness_violation_samples
+                ],
+                "next_enqueue_seq": self._next_enqueue_seq,
+                "wait_timeout_s": None,
+            }
 
 
 @dataclass(frozen=True)
@@ -235,7 +951,18 @@ class SqliteStore:
         max_pages: int | None = None,
         journal_reserve_pages: int = 8,
         insert_headroom_pages: int = 2,
+        max_domain_read_connections: int = 4,
     ) -> None:
+        if isinstance(max_domain_read_connections, bool) or not isinstance(
+            max_domain_read_connections, int
+        ):
+            raise ValueError(
+                "max_domain_read_connections must be a positive integer"
+            )
+        if not 1 <= max_domain_read_connections <= 16:
+            raise ValueError(
+                "max_domain_read_connections must be between 1 and 16"
+            )
         try:
             raw_path = os.fspath(path)
         except TypeError:
@@ -282,11 +1009,26 @@ class SqliteStore:
         self._capacity_cache: dict[str, Any] | None = None
         self._capacity_lock = threading.RLock()
         self._domain_read_lock = threading.RLock()
-        self._domain_io_lock = threading.RLock()
-        self._domain_read_conn: sqlite3.Connection | None = None
-        self._domain_read_pid: int | None = None
-        self._domain_read_identity: tuple[int, ...] | None = None
-        self._domain_read_data_version: int | None = None
+        self._domain_read_pool_size = max_domain_read_connections
+        self._domain_gate = _FairRWGate(
+            max_readers=max_domain_read_connections
+        )
+        self._domain_read_slots: list[dict[str, Any]] = [
+            {
+                "conn": None,
+                "pid": None,
+                "identity": None,
+                "data_version": None,
+                "in_use": False,
+                "generation": 0,
+                "close_on_release": False,
+            }
+            for _ in range(max_domain_read_connections)
+        ]
+        self._domain_read_generation = 0
+        self._domain_read_invalidations = 0
+        self._domain_read_connections_created = 0
+        self._domain_read_connections_closed = 0
         self._capacity_rejections = 0
         self._capacity_recoveries = 0
         self._last_error_code: str | None = None
@@ -498,12 +1240,12 @@ class SqliteStore:
         expected_domain: DomainBindingRecord | None = None,
     ) -> ClaimResult:
         # Same-process host write transactions and cached domain-validation
-        # reads are serialized in-process: the read connection and writer
-        # connections use independent SQLite handles/busy timeouts, and a
-        # slow synchronous=FULL commit can exceed the reader's busy timeout.
-        # External-process contention still uses SQLite busy_timeout and
-        # fail-closed behavior unchanged.
-        with self._domain_io_lock:
+        # reads are serialized in-process by the fair domain I/O gate: the
+        # read connections and writer connections use independent SQLite
+        # handles/busy timeouts, and a slow synchronous=FULL commit can
+        # exceed the reader's busy timeout.  External-process contention
+        # still uses SQLite busy_timeout and fail-closed behavior unchanged.
+        with self._domain_gate.write():
             return self._claim_impl(
                 request_id,
                 tool_id,
@@ -602,11 +1344,11 @@ class SqliteStore:
     ) -> None:
         """Write a terminal outcome only for the matching owned claim.
 
-        Serialized with same-process cached domain-validation reads via
-        ``_domain_io_lock``; SQLite busy_timeout/exception semantics for
+        Serialized with same-process cached domain-validation reads through
+        the fair domain I/O gate; SQLite busy_timeout/exception semantics for
         external contention are unchanged.
         """
-        with self._domain_io_lock:
+        with self._domain_gate.write():
             return self._finish_terminal_impl(
                 request_id,
                 tool_id,
@@ -698,7 +1440,7 @@ class SqliteStore:
             raise _map_sqlite_error(exc) from None
 
     def lookup(self, request_id: str, tool_id: str) -> LookupResult:
-        with self._domain_io_lock:
+        with self._domain_gate.read():
             return self._lookup_impl(request_id, tool_id)
 
     def _lookup_impl(self, request_id: str, tool_id: str) -> LookupResult:
@@ -771,7 +1513,7 @@ class SqliteStore:
     def lookup_invocation(
         self, request_id: str
     ) -> StoredInvocation | None:
-        with self._domain_io_lock:
+        with self._domain_gate.read():
             return self._lookup_invocation_impl(request_id)
 
     def _lookup_invocation_impl(
@@ -864,7 +1606,7 @@ class SqliteStore:
     def _lookup_consistency_for_host(
         self, request_id: str
     ) -> _HostConsistencyRow | None:
-        with self._domain_io_lock:
+        with self._domain_gate.read():
             return self._lookup_consistency_for_host_impl(request_id)
 
     def _lookup_consistency_for_host_impl(
@@ -1031,25 +1773,126 @@ class SqliteStore:
                     pass
             raise
 
-    def _invalidate_domain_read_connection(self) -> None:
-        """Drop any cached domain-validation read connection immediately."""
-        with self._domain_read_lock:
-            self._close_domain_read_connection_locked()
+    @property
+    def _domain_read_conn(self) -> sqlite3.Connection | None:
+        return self._domain_read_slots[0]["conn"]
 
-    def _close_domain_read_connection_locked(self) -> None:
-        conn = self._domain_read_conn
-        self._domain_read_conn = None
-        self._domain_read_pid = None
-        self._domain_read_identity = None
-        self._domain_read_data_version = None
+    @_domain_read_conn.setter
+    def _domain_read_conn(self, value: sqlite3.Connection | None) -> None:
+        self._domain_read_slots[0]["conn"] = value
+
+    @property
+    def _domain_read_pid(self) -> int | None:
+        return self._domain_read_slots[0]["pid"]
+
+    @_domain_read_pid.setter
+    def _domain_read_pid(self, value: int | None) -> None:
+        self._domain_read_slots[0]["pid"] = value
+
+    @property
+    def _domain_read_identity(self) -> tuple[int, ...] | None:
+        return self._domain_read_slots[0]["identity"]
+
+    @_domain_read_identity.setter
+    def _domain_read_identity(
+        self, value: tuple[int, ...] | None
+    ) -> None:
+        self._domain_read_slots[0]["identity"] = value
+
+    @property
+    def _domain_read_data_version(self) -> int | None:
+        return self._domain_read_slots[0]["data_version"]
+
+    @_domain_read_data_version.setter
+    def _domain_read_data_version(self, value: int | None) -> None:
+        self._domain_read_slots[0]["data_version"] = value
+
+    def _close_domain_read_slot_locked(
+        self, slot: dict[str, Any], *, count_closed: bool = True
+    ) -> None:
+        conn = slot.get("conn")
+        slot["conn"] = None
+        slot["pid"] = None
+        slot["identity"] = None
+        slot["data_version"] = None
+        slot["generation"] = self._domain_read_generation
+        slot["close_on_release"] = False
         if conn is not None:
+            if count_closed:
+                self._domain_read_connections_closed += 1
             try:
                 conn.close()
             except sqlite3.Error:
                 pass
 
+    def _close_domain_read_connection_locked(self) -> None:
+        """Invalidate all cached domain reads without waiting on active ones.
+
+        Idle pool slots close immediately; slots in use by another reader are
+        marked close-on-release so close()/invalidation never blocks and a
+        concurrent reader's connection is never closed underneath it.
+        """
+        self._domain_read_generation += 1
+        self._domain_read_invalidations += 1
+        for slot in self._domain_read_slots:
+            if slot.get("in_use"):
+                slot["close_on_release"] = True
+            else:
+                self._close_domain_read_slot_locked(slot)
+
+    def _invalidate_domain_read_slot_locked(self, slot_id: int) -> None:
+        """Close the current slot and invalidate every other cached slot."""
+        self._domain_read_generation += 1
+        self._domain_read_invalidations += 1
+        for index, slot in enumerate(self._domain_read_slots):
+            if index == slot_id:
+                self._close_domain_read_slot_locked(slot)
+            elif slot.get("in_use"):
+                slot["close_on_release"] = True
+            else:
+                self._close_domain_read_slot_locked(slot)
+
+    def _reserve_domain_read_slot_locked(self) -> int:
+        for index, slot in enumerate(self._domain_read_slots):
+            if not slot.get("in_use"):
+                slot["in_use"] = True
+                slot["close_on_release"] = False
+                return index
+        raise StoreUnavailableError()
+
+    def _release_domain_read_slot_locked(self, slot_id: int) -> None:
+        slot = self._domain_read_slots[slot_id]
+        slot["in_use"] = False
+        if (
+            slot.get("close_on_release")
+            or slot.get("generation") != self._domain_read_generation
+        ):
+            self._close_domain_read_slot_locked(slot)
+
+    def _invalidate_domain_read_connection(self) -> None:
+        """Invalidate all cached domain-validation read pool slots."""
+        with self._domain_read_lock:
+            self._close_domain_read_connection_locked()
+
     def close(self) -> None:
-        """Deterministically close the cached domain-validation read connection."""
+        """Wake gate waiters, then invalidate cached domain reads.
+
+        The gate queue is aborted first, so waiters queued behind an in-flight
+        write/read wake immediately with explicit STORAGE_UNAVAILABLE
+        cancellation without waiting for the holder.  ``close()`` then
+        acquires ``_domain_read_lock`` to invalidate all pool slots.  That
+        lock is not held across active SQLite read transactions (the lock is
+        released before yielding a connection), and close never waits for an
+        active writer or gate holder; however it *can* wait for another thread
+        that is currently inside the short read-lock critical section
+        performing slot metadata/stat or building/probing a slot connection
+        (sqlite3.connect/PRAGMA page_size/data_version).  It is therefore not
+        a bounded-time or lock-free operation under a stalled filesystem or
+        slow slot build; no business timeout or retry is added here.  Idle
+        slots close immediately, slots in use are marked close-on-release, and
+        the store remains reopenable for a subsequent sequential operation.
+        """
+        self._domain_gate.abort_waiters("store_close")
         with self._domain_read_lock:
             self._close_domain_read_connection_locked()
 
@@ -1061,6 +1904,32 @@ class SqliteStore:
                     self._close_domain_read_connection_locked()
         except Exception:
             pass
+
+    def domain_io_gate_stats(self) -> dict[str, Any]:
+        """Return scalar gate/read-pool diagnostics for synthetic tests/CLI."""
+        stats = self._domain_gate.stats()
+        with self._domain_read_lock:
+            slots = self._domain_read_slots
+            stats.update(
+                {
+                    "read_pool_size": self._domain_read_pool_size,
+                    "read_slots_in_use": sum(
+                        1 for slot in slots if slot.get("in_use")
+                    ),
+                    "read_connections_cached": sum(
+                        1 for slot in slots if slot.get("conn") is not None
+                    ),
+                    "read_connections_created": (
+                        self._domain_read_connections_created
+                    ),
+                    "read_connections_closed": (
+                        self._domain_read_connections_closed
+                    ),
+                    "read_cache_generation": self._domain_read_generation,
+                    "read_invalidations": self._domain_read_invalidations,
+                }
+            )
+        return stats
 
     def _domain_read_stat_locked(self) -> os.stat_result:
         _domain_read_diag_note("stat")
@@ -1099,21 +1968,29 @@ class SqliteStore:
     def _domain_read_connection_locked(
         self, info: os.stat_result
     ) -> sqlite3.Connection:
+        # Slot 0 compatibility wrapper: existing callers/tests monkeypatch
+        # this method to wrap the primary cached connection.
+        return self._domain_read_connection_for_slot_locked(0, info)
+
+    def _domain_read_connection_for_slot_locked(
+        self, slot_id: int, info: os.stat_result
+    ) -> sqlite3.Connection:
         identity = self._domain_read_signature(info)
         pid = os.getpid()
-        conn = self._domain_read_conn
+        slot = self._domain_read_slots[slot_id]
+        conn = slot.get("conn")
         _domain_read_diag_note("signature_check")
         if (
             conn is not None
-            and self._domain_read_pid == pid
-            and self._domain_read_identity == identity
+            and slot.get("pid") == pid
+            and slot.get("identity") == identity
         ):
             return conn
         if (
             conn is not None
-            and self._domain_read_pid == pid
-            and self._domain_read_identity is not None
-            and self._domain_read_identity[:2] == identity[:2]
+            and slot.get("pid") == pid
+            and slot.get("identity") is not None
+            and slot["identity"][:2] == identity[:2]
         ):
             # The file signature changed.  A normal SQLite commit (including
             # this store's own writes) advances PRAGMA data_version and
@@ -1128,26 +2005,30 @@ class SqliteStore:
                 )
             except sqlite3.Error as exc:
                 _domain_read_diag_note(exc=exc)
-                self._close_domain_read_connection_locked()
+                self._invalidate_domain_read_slot_locked(slot_id)
                 raise
             if (
-                self._domain_read_data_version is not None
-                and current_version != self._domain_read_data_version
+                slot.get("data_version") is not None
+                and current_version != slot["data_version"]
             ):
                 _domain_read_diag_note(
                     "reuse_data_version",
-                    store_previous_data_version=self._domain_read_data_version,
+                    store_previous_data_version=slot["data_version"],
                     store_current_data_version=current_version,
                 )
-                self._domain_read_identity = identity
-                self._domain_read_data_version = current_version
+                slot["identity"] = identity
+                slot["data_version"] = current_version
                 return conn
             _domain_read_diag_note(
                 "data_version_unchanged_reopen",
-                store_previous_data_version=self._domain_read_data_version,
+                store_previous_data_version=slot["data_version"],
                 store_current_data_version=current_version,
             )
-        self._close_domain_read_connection_locked()
+        # Reopen this slot.  Only an existing connection whose signature or
+        # data_version changed invalidates other cached slots; initializing a
+        # fresh pool slot must not evict other healthy concurrent readers.
+        if conn is not None:
+            self._invalidate_domain_read_slot_locked(slot_id)
         conn = None
         try:
             _domain_read_diag_note("connect_open")
@@ -1180,10 +2061,13 @@ class SqliteStore:
             data_version = int(
                 conn.execute("PRAGMA data_version").fetchone()[0]
             )
-            self._domain_read_conn = conn
-            self._domain_read_pid = pid
-            self._domain_read_identity = identity
-            self._domain_read_data_version = data_version
+            slot["conn"] = conn
+            slot["pid"] = pid
+            slot["identity"] = identity
+            slot["data_version"] = data_version
+            slot["generation"] = self._domain_read_generation
+            slot["close_on_release"] = False
+            self._domain_read_connections_created += 1
             return conn
         except (sqlite3.Error, OSError, ValueError) as exc:
             _domain_read_diag_note(exc=exc)
@@ -1200,15 +2084,20 @@ class SqliteStore:
     ):
         """Yield a reusable read-only connection for active domain checks.
 
-        Writable handles keep one short-lived cached mode=ro connection and
-        re-stat/verify the full file signature (dev/ino/size/mtime/ctime) on
-        every yield; normal SQLite commits are accepted only when PRAGMA
+        Writable handles keep a bounded pool (default 4) of cached mode=ro
+        slots.  Each active reader reserves one slot and re-stats/verifies
+        that slot's full file signature (dev/ino/size/mtime/ctime) on every
+        yield; normal SQLite commits are accepted only when PRAGMA
         data_version also advanced (SQLite refreshes cached pages), while raw
-        in-place/same-counter changes discard/reopen the connection.
-        Callers still run their own read transaction and validate schema and
-        binding rows per operation.  Any exception raised through the yield
-        closes the cached connection so a failed/partial handle is never
-        reused.  Dedicated one-shot read-only preview handles never cache.
+        in-place/same-counter changes discard/reopen the slot and invalidate
+        other slots.  Slot metadata/stat and connection build/probe happen
+        under the short ``_domain_read_lock`` critical section; that lock is
+        released before yielding so SQLite read transactions in different
+        slots run concurrently.  Callers still run their own read transaction
+        and validate schema and binding rows per operation.  Any exception
+        raised through the yield invalidates the slot/pool so a failed or
+        partial handle is never reused.  Dedicated one-shot read-only preview
+        handles never cache.
         """
         token = _DOMAIN_READ_DIAGNOSTIC.set(diagnostic)
         try:
@@ -1262,28 +2151,74 @@ class SqliteStore:
                             except sqlite3.Error:
                                 pass
                 return
-            # Lock order: domain I/O lock (also held by same-process host
-            # write transactions) then domain read-cache lock (also held by
-            # close/invalidate/maintenance). Maintenance holds capacity_lock
-            # then domain_read_lock, and claim holds domain_io_lock then
-            # capacity_lock, so acquiring domain_io_lock before
-            # domain_read_lock avoids a capacity/read/IO cycle.
-            with self._domain_io_lock:
-                with self._domain_read_lock:
+            # Lock order: fair domain I/O gate (write transactions exclusive,
+            # independent readers share bounded slots) then the short
+            # domain read-cache metadata lock.  Maintenance holds
+            # capacity_lock then domain_read_lock, while claim holds the gate
+            # then capacity_lock, so taking the gate before domain_read_lock
+            # avoids a capacity/read/gate cycle.  The slot metadata lock is
+            # never held across the SQLite read transaction, so one slow
+            # writer or active reader does not block close/invalidation or
+            # unrelated readers' slot bookkeeping.
+            try:
+                with self._domain_gate.read():
+                    slot_id: int | None = None
                     try:
-                        info = self._domain_read_stat_locked()
-                        _domain_read_diag_note("get_connection")
-                        conn = self._domain_read_connection_locked(info)
-                    except BaseException as exc:
-                        _domain_read_diag_note(exc=exc)
-                        self._close_domain_read_connection_locked()
-                        raise
-                    try:
-                        yield conn
-                    except BaseException as exc:
-                        _domain_read_diag_note(exc=exc)
-                        self._close_domain_read_connection_locked()
-                        raise
+                        with self._domain_read_lock:
+                            try:
+                                _domain_read_diag_note("gate_acquired")
+                                info = self._domain_read_stat_locked()
+                                _domain_read_diag_note("get_connection")
+                                slot_id = (
+                                    self._reserve_domain_read_slot_locked()
+                                )
+                                if slot_id == 0:
+                                    conn = (
+                                        self._domain_read_connection_locked(
+                                            info
+                                        )
+                                    )
+                                else:
+                                    conn = (
+                                        self._domain_read_connection_for_slot_locked(
+                                            slot_id, info
+                                        )
+                                    )
+                            except BaseException as exc:
+                                _domain_read_diag_note(exc=exc)
+                                if slot_id is not None:
+                                    self._invalidate_domain_read_slot_locked(
+                                        slot_id
+                                    )
+                                else:
+                                    self._close_domain_read_connection_locked()
+                                raise
+                        try:
+                            yield conn
+                        except BaseException as exc:
+                            _domain_read_diag_note(exc=exc)
+                            with self._domain_read_lock:
+                                if slot_id is not None:
+                                    self._invalidate_domain_read_slot_locked(
+                                        slot_id
+                                    )
+                                else:
+                                    self._close_domain_read_connection_locked()
+                            raise
+                    finally:
+                        if slot_id is not None:
+                            with self._domain_read_lock:
+                                self._release_domain_read_slot_locked(
+                                    slot_id
+                                )
+            except StoreWaitCancelled as exc:
+                _domain_read_diag_note(
+                    "gate_wait_cancelled",
+                    exc=exc,
+                    reason="wait_cancelled",
+                    store_wait_cancelled_reason=exc.reason,
+                )
+                raise
         finally:
             _DOMAIN_READ_DIAGNOSTIC.reset(token)
 
