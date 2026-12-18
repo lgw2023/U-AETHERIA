@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from . import history, progress_dialogue, progress_event, shared_scene, visit
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
-from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
+from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, STYLE_CATEGORY, route_memory_enabled, route_persona_enabled, style_grant
 from .memory import VISIBILITY, digest
 from .social_signals import emotion_style
 from .wording_review import disputed
@@ -688,7 +688,9 @@ class CognitiveContextOrchestrator:
         style = emotion_style(row["state"], row["precision"])
         if not style:
             return None
-        ref = {k: row[k] for k in ("candidate_id", "version", "permission_version", "valid_until")}
+        ref = {k: row[k] for k in ("candidate_id", "version", "permission_version", "valid_until",
+                                   "subject_actor_id", "scope_id", "precision", "policy")}
+        ref.update(evidence=refs(row["evidence_refs"]), style_sha256=digest({k: style[k] for k in ("state", "intensity")}))
         return ContextUnit({"CURRENT_EMOTION_STYLE": style}, dict(ref, use_version=use["version"]))
 
     def build_live_memory(self, request: LiveMemoryContextRequest, *, schema_query=None, prepared=None):
@@ -811,6 +813,15 @@ class CognitiveContextOrchestrator:
                 for payload, ref in fields.values()
             ), reason="no_eligible_field")
             order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
+        # Last priority. A trimmed style leaves the old budget and hash untouched.
+        style = None if restricted else self.local_emotion_style(scope)
+        public = {k: v for k, v in request.route.items() if k != "grant"}
+        if (style and schema_query is not None and style_grant(public, request.recipient.grant)
+                and timestamp < style.reference["valid_until"]):
+            tone = style.value["CURRENT_EMOTION_STYLE"]
+            minimal = {k: tone[k] for k in ("state", "intensity")}
+            optional["emotion"] = block("emotion", (ContextUnit({"CURRENT_EMOTION_STYLE": minimal}, style.reference),))
+            order = (*order, "emotion")
         selected = {name: [] for name in order}
         base_identity = {"display_name": identity["display_name"], "description": "", "language": identity["language"]}
 
@@ -826,6 +837,8 @@ class CognitiveContextOrchestrator:
             for name in ("persona", "memory"):
                 if selected.get(name):
                     doc[name] = [unit.value for unit in selected[name]]
+            if selected.get("emotion"):
+                doc.update(selected["emotion"][0].value)
             return doc
 
         def size(document):
@@ -898,6 +911,11 @@ class CognitiveContextOrchestrator:
                    if ref.get("valid_until") is not None]
         budget_record = asdict(budget) | {"estimator": history.ESTIMATOR_VERSION, "tokenizer": None,
                                          "frame_reserve": history.FRAME_OVERHEAD}
+        if "emotion" in included:
+            policy["authorized_purposes"].append(STYLE_CATEGORY)
+            budget_record.update(order=order)
+        elif "emotion" in optional:
+            order = order[:-1]
         if persona_on:
             budget_record.update(name="a12-live-persona-baseline", order=order)
         semantic = {"strategy": strategy, "document": document, "references": included,
@@ -956,7 +974,11 @@ class CognitiveContextOrchestrator:
                     "token_budget": budget.maximum, "estimated_tokens": size(document),
                     "included_turns": len(document["turns"]),
                     "omitted_turns": conversation.available - len(document["turns"])}
-        style = None if restricted else self.local_emotion_style(scope)
+        if "emotion" in included:
+            manifest["emotion_version"] = style.reference["version"]
+            manifest["style_route"] = public
+            outbound_mapping["emotion"] = {"outbound_path": "CURRENT_EMOTION_STYLE",
+                                            "content_sha256": style.reference["style_sha256"]}
         return CognitiveContextSnapshot(document, manifest, metadata, style)
 
     def turn_memory(self, scope, operation, recipient):
@@ -1083,6 +1105,8 @@ class CognitiveContextOrchestrator:
         if live_mode and (not saved_recipient.get("grant") or manifest.get("route_grant") != saved_recipient.get("grant")
                           or not saved_recipient.get("endpoint")):
             issues.append(ContextIssue("policy", "provider_recipient_unapproved", saved_recipient))
+        if recipient is not None and asdict(recipient) != saved_recipient:
+            issues.append(ContextIssue("policy", "provider_recipient_changed", saved_recipient))
         if live_mode:
             purposes = manifest["authorized_purposes"]
             selected = manifest["included_refs"]
@@ -1093,11 +1117,22 @@ class CognitiveContextOrchestrator:
                 issues.append(ContextIssue("policy", "category_unapproved", {}))
             # Neither legacy route authorizes social evidence. Reject even a
             # current candidate, without opening the corresponding ledger.
-            for name in ("relationship", "emotion"):
-                if selected.get(name) or name in manifest["included_blocks"] or manifest["outbound_mapping"].get(name):
-                    issues.append(ContextIssue(name, name + "_use_revoked", {}))
-        if recipient is not None and asdict(recipient) != saved_recipient:
-            issues.append(ContextIssue("policy", "provider_recipient_changed", saved_recipient))
+            blocks, mapping = manifest["included_blocks"], manifest["outbound_mapping"]
+            if selected.get("relationship") or "relationship" in blocks or mapping.get("relationship"):
+                issues.append(ContextIssue("relationship", "relationship_use_revoked", {}))
+            if (selected.get("emotion") or "emotion" in blocks or mapping.get("emotion")
+                    or STYLE_CATEGORY in purposes or "style_route" in manifest):
+                if (issues or STYLE_CATEGORY not in purposes or "emotion" not in blocks
+                        or not style_grant(manifest.get("style_route", {}), manifest["route_grant"])):
+                    issues.append(ContextIssue("emotion", "emotion_use_revoked", {}))
+                else:
+                    current = self.local_emotion_style(scope)
+                    if (not current or selected.get("emotion") != [current.reference]
+                            or self.clock() >= current.reference["valid_until"]
+                            or manifest.get("emotion_version") != current.reference["version"]
+                            or mapping.get("emotion") != {"outbound_path": "CURRENT_EMOTION_STYLE",
+                                                         "content_sha256": current.reference["style_sha256"]}):
+                        issues.append(ContextIssue("emotion", "emotion_projection_invalidated", {}))
         if issues:
             return ContextInvalidationResult(tuple(issues))
 

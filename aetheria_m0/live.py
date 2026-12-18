@@ -18,17 +18,28 @@ MEMORY_CATEGORIES = [*BASE_CATEGORIES, MEMORY_CATEGORY]
 PERSONA_CATEGORY = "approved_character_persona"
 PERSONA_CATEGORIES = [*BASE_CATEGORIES, PERSONA_CATEGORY]
 COMBINED_CATEGORIES = [*MEMORY_CATEGORIES, PERSONA_CATEGORY]
-VALID_CATEGORIES = (BASE_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES)
+STYLE_CATEGORY = "current_emotion_style"
+COGNITIVE_CATEGORIES = (MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES)
+STYLE_ROUTES = tuple([*categories, STYLE_CATEGORY] for categories in COGNITIVE_CATEGORIES)
+VALID_CATEGORIES = (BASE_CATEGORIES, *COGNITIVE_CATEGORIES, *STYLE_ROUTES)
 FIELDS = {"version", "service", "endpoint", "provider", "model", "credential_ref",
           "data_categories", "max_calls", "max_output_tokens", "enabled", "approved_scope"}
 
 
 def route_memory_enabled(route):
-    return bool(isinstance(route, dict) and route.get("data_categories") in (MEMORY_CATEGORIES, COMBINED_CATEGORIES))
+    return (isinstance(route, dict) and route.get("data_categories") in VALID_CATEGORIES
+            and MEMORY_CATEGORY in route["data_categories"])
 
 
 def route_persona_enabled(route):
-    return isinstance(route, dict) and route.get("data_categories") in (PERSONA_CATEGORIES, COMBINED_CATEGORIES)
+    return (isinstance(route, dict) and route.get("data_categories") in VALID_CATEGORIES
+            and PERSONA_CATEGORY in route["data_categories"])
+
+
+def style_grant(public, grant):
+    return (public.get("data_categories") in STYLE_ROUTES and public.get("version") == 2
+            and public.get("reply_schema") == "grounded_reply_v3"
+            and sha256(json.dumps(public, sort_keys=True).encode()).hexdigest() == grant)
 
 
 @dataclass(frozen=True)
@@ -151,6 +162,8 @@ def parse_route(raw, scope=None):
     enabled, approved = data.pop("enabled"), data.pop("approved_scope")
     data["mode"] = "local_fixture" if fixture else "live"
     grant = sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    if data["data_categories"] in STYLE_ROUTES and not style_grant(data, grant):
+        return LiveRoute({}, "", revision, "invalid_configuration")
     state = "disabled"
     if enabled:
         if approved != grant:

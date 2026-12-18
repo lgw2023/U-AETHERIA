@@ -71,6 +71,44 @@ class ProjectionTests(unittest.TestCase):
         self.apply("emotion", "use", 1, enabled=False)
         self.assertIsNone(self.context().local_style)
 
+    def test_authorized_style_is_a_whole_budgeted_non_evidence_block(self):
+        from aetheria_m0.cognitive import LiveMemoryBudgetProfile, ProviderRecipient
+        from aetheria_m0.evidence_verifier import evidence
+        from aetheria_m0.live import read_route
+        from aetheria_m0.schema_pipeline import freeze
+        from m0.tests.style_integration import style_route
+        self.emotion()
+        style_route(self.root, SimpleNamespace(server_port=8111))
+        route = read_route(self.root)
+        recipient = ProviderRecipient.from_live(route)
+
+        def build(maximum=8192, text="hello"):
+            req = LiveMemoryContextRequest(self.scope, text, recipient, route.snapshot(),
+                                           LiveMemoryBudgetProfile(maximum=maximum))
+            return self.store.cognitive.build_live_memory(req, schema_query=Decision())
+
+        with patch.dict(os.environ, AETHERIA_EMOTION_PROJECTION="0"):
+            off = build()
+        on = build()
+        self.assertEqual(on.document["CURRENT_EMOTION_STYLE"], dict(state="engaged", intensity="moderate"))
+        self.assertGreater(on.manifest["estimated_size"], off.manifest["estimated_size"])
+        self.assertNotEqual(on.metadata["hash"], off.metadata["hash"])
+        trimmed = build(off.manifest["estimated_size"])
+        with patch.dict(os.environ, AETHERIA_EMOTION_PROJECTION="0"):
+            self.assertEqual(trimmed.metadata["hash"], build(off.manifest["estimated_size"]).metadata["hash"])
+        self.assertEqual(trimmed.document, off.document)
+        self.assertNotIn("emotion", trimmed.manifest["included_refs"])
+        self.assertNotIn("CURRENT_EMOTION_STYLE", build(text="这次别用记忆。").document)
+        archive = freeze(on.document, None, v2=True, reply_schema="grounded_reply_v3")
+        sources = evidence("hello", archive)
+        archive.pop("CURRENT_EMOTION_STYLE")
+        self.assertEqual(evidence("hello", archive), sources)
+        check = lambda: self.store.cognitive.check(self.scope, on.manifest, recipient)
+        self.assertTrue(check().allows())
+        self.apply("emotion", "use", 1, enabled=False)
+        self.apply("emotion", "use", 2, enabled=True)
+        self.assertFalse(check().allows())
+
     def test_archiving_source_retires_both_projections(self):
         self.emotion()
         self.seed()
