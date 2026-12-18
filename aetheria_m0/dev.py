@@ -7,7 +7,7 @@ def configure():
     for name in ("UNIFIED_GATEWAY", "SCHEMA_PIPELINE", "SCHEMA_V2"):
         os.environ.setdefault("AETHERIA_" + name, "1")
     os.environ.setdefault("AETHERIA_EMOTION_PROJECTION", "1")
-    os.environ.setdefault("AETHERIA_PROACTIVE_HINTS", "0")
+    os.environ.setdefault("AETHERIA_PROACTIVE_HINTS", "1")
 
 
 if __name__ == "__main__":

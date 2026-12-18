@@ -205,7 +205,7 @@ python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
 
 ### 开发犬食
 
-从仓库根目录用 `python3 -B -m aetheria_m0.dev --state "$AETHERIA_M0_STATE" start --adapter mock` 启动独立开发状态。其他参数与普通入口相同。开发入口在导入 Core 前默认设置 `AETHERIA_UNIFIED_GATEWAY=1 AETHERIA_SCHEMA_PIPELINE=1 AETHERIA_SCHEMA_V2=1 AETHERIA_EMOTION_PROJECTION=1 AETHERIA_PROACTIVE_HINTS=0`，保留显式覆盖。停止 Host 后将对应项设为 0 再启动即可回退。普通入口不变。仅有 live 适配器才启用完整协议，路由、数据用途和接收方仍须分别授权。
+从仓库根目录用 `python3 -B -m aetheria_m0.dev --state "$AETHERIA_M0_STATE" start --adapter mock` 启动独立开发状态。其他参数与普通入口相同。开发入口在导入 Core 前默认设置 `AETHERIA_UNIFIED_GATEWAY=1 AETHERIA_SCHEMA_PIPELINE=1 AETHERIA_SCHEMA_V2=1 AETHERIA_EMOTION_PROJECTION=1 AETHERIA_PROACTIVE_HINTS=1`，保留显式覆盖。停止 Host 后将对应项设为 0 再启动即可回退。普通入口不变。仅有 live 适配器才启用完整协议，路由、数据用途和接收方仍须分别授权。
 
 每次真实观察在私有目录按日期、提交、来源批次记录以下计数。仅统计已授权的真实开发会话，去重后按分子 / 分母汇总，分母为零记未观测。标明复核者，区分用户标注与开发助手判读。漏召、审核拦截和抽取失败另列。不保存原文、标识符、密钥或思考内容。合成回归单列。
 
@@ -214,6 +214,13 @@ python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
 |混合锚点库误取率|经复核取错的条目|混合库中经核对的召回条目，按查询单锚点、多锚点、无锚点分层，未命中另记|
 |上游非 JSON 偶发率|不可解析为 JSON 的完整响应|要求 JSON 且收到完整公开正文的请求，按用途分组，传输失败和结构错误另记|
 |受托与持有误断率|经复核混淆角色的判断|真实对话中经核对的受托与持有判断|
+
+日常桌宠每轮连续观察 180 秒，记录起止时间、资源占用和退出清理。合成窗口回环和独立模型冒烟均不计入上表。主动邀请被抑制时，`surface_unavailable` 表示桌宠窗口报告暂不可用，具体原因需结合窗口状态核对。`busy` 表示系统忙碌或仍在交互后的静默期。
+
+犬食期间跟进两项体验问题。
+
+- [ ] 重新打开人格窗口时恢复仍在排队的反思请求对应的 `_idleKey`，让「取消排队」直接可见。
+- [ ] 结合日常反馈微调栖光主动邀请的语气，留意「随时欢迎」是否显得客套。
 
 ### 开发授权与验证
 

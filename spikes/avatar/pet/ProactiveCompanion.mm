@@ -620,6 +620,7 @@ static NSString *clockText(id number) {
         NSDictionary *labels = @{@"budget_exhausted":@"额度已用尽", @"silent":@"模型选择静默", @"timeout":@"生成超时",
             @"invalid_output":@"输出格式无效", @"generation_failed":@"生成失败", @"unknown":@"结果未知",
             @"paused":@"暂停", @"quiet_hours":@"勿扰", @"ttl":@"已过期", @"busy":@"正在交互",
+            @"surface_unavailable":@"桌宠窗口暂不可用",
             @"authorization_changed":@"需要重新核对授权", @"live_unavailable":@"文字服务不可用",
             @"user_interaction":@"用户已开始聊天", @"pending":@"已生成，等待展示", @"claimed":@"已领取", @"displayed":@"已实际展示",
             @"paused_hour":@"已从搭话提示暂停 1 小时", @"closed":@"已展示并关闭", @"continued":@"已继续聊天", @"suppressed":@"本次已抑制"};
