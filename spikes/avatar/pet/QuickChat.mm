@@ -79,7 +79,7 @@ static NSString *failure(NSString *code) {
     NSNumber *_overviewCapability, *_companionCapability;
     NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
-    NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
+    NSButton *_bindButton, *_create, *_retry, *_send, *_onlyCurrent, *_cancel;
     NSTextField *_heading, *_status, *_notice;
     NSTextView *_history, *_input;
     NSMutableArray<NSDictionary *> *_pages;
@@ -395,6 +395,8 @@ static NSString *failure(NSString *code) {
     _create = [self button:@"新建会话" action:@selector(selectBinding:)];
     _retry = [self button:@"重新连接" action:@selector(reload:)];
     _send = [self button:@"发送" action:@selector(send:)];
+    _onlyCurrent = [self button:@"只看本条" action:@selector(onlyCurrent:)];
+    _onlyCurrent.toolTip = @"「只看本条。」本轮不附历史、记忆或人格，也不自动提取记忆。若也不希望本轮问答进入后续聊天，在正文前写「只聊一次。」。若只留本机，请写「这条别上云。」。三种方式均保留本机聊天记录。";
     _cancel = [self button:@"取消回复" action:@selector(cancel:)];
     _heading = [NSTextField labelWithString:@"尚未绑定会话"];
     _heading.font = [NSFont boldSystemFontOfSize:16];
@@ -418,7 +420,7 @@ static NSString *failure(NSString *code) {
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     _serviceButton = [self button:@"文字服务…" action:@selector(openService:)];
     _resetContext = [self button:@"重新开始上下文…" action:@selector(resetContext:)];
-    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton,_serviceButton,_resetContext]];
+    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_onlyCurrent,_cancel,_retry,_memoryButton,_serviceButton,_resetContext]];
     _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
     _turns = [NSPopUpButton new];
     _turns.target = self;
@@ -741,6 +743,7 @@ static NSString *failure(NSString *code) {
     _turns.enabled = _personaBasisButton.enabled = _basisButton.enabled = !_busy && _online && _turns.numberOfItems > 0;
     _memoryButton.enabled = !_busy && _online;
     _send.enabled = !_busy && _online;
+    _onlyCurrent.enabled = !_busy && _online && _scope.count;
     _input.editable = !_busy && _scope.count;
     _cancel.enabled = !_busy && _online && [_turnState isEqual:@"running"];
     [self updateGuide];
@@ -1362,12 +1365,18 @@ static NSString *failure(NSString *code) {
                 [added appendFormat:@"%@　%@\n\n", speaker, content];
             } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
                 [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
-                    [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" :
+                    [row[@"state"] isEqual:@"unknown"] ?
+                    (@{@"response_size_limit":@"回复数据超过限制，未确认送达。如需继续，请手动新发。",
+                       @"raw_input_limit":@"接收数据超过限制，未确认送达。如需继续，请手动新发。",
+                       @"http_error_body_limit":@"服务错误信息超过限制，未确认送达。如需继续，请手动新发。"}[content ?: @""] ?: @"回复结果未知") :
                     (@{@"authentication":@"回复失败 · 鉴权失败", @"model_unavailable":@"回复失败 · 模型不可用",
                        @"rate_limit":@"回复失败 · 服务限流", @"timeout":@"回复失败 · 超时",
                        @"disconnected":@"回复失败 · 断连", @"connection_failed":@"回复失败 · 连接失败",
                        @"quota":@"回复失败 · 额度不足", @"server_error":@"回复失败 · 服务错误",
-                       @"unknown_service_error":@"回复失败 · 原因未知"}[content ?: @""] ?: @"回复失败")];
+                       @"grounded_reply_rejected":@"回复未通过核验，可重新发送",
+                       @"empty_reply":@"没有收到回复内容，可重新发送",
+                       @"output_exhausted":@"回复生成达到上限，可重新发送",
+                       @"unknown_service_error":@"回复失败 · 原因未知，可重新发送"}[content ?: @""] ?: @"回复失败")];
             if (added.length > start) ranges[row[@"seq"]] = [NSValue valueWithRange:NSMakeRange(start,added.length-start)];
         }
         _ranges = ranges;
@@ -1482,6 +1491,16 @@ static NSString *failure(NSString *code) {
         [self turnChanged:nil];
         [_memory selectSourceAtSequence:located[@"seq"]];
     }
+}
+
+- (void)onlyCurrent:(id)sender {
+    if (_busy || !_online || !_scope.count || _input.hasMarkedText) return;
+    [_window makeFirstResponder:_input];
+    NSString *prefix = @"只看本条。";
+    if (![_input.string hasPrefix:prefix])
+        [_input insertText:prefix replacementRange:NSMakeRange(0,0)];
+    [_input setSelectedRange:NSMakeRange(_input.string.length,0)];
+    _notice.stringValue = @"保留「只看本条。」发送，本轮不附历史、记忆或人格。消息仍会保留在会话里。";
 }
 
 - (void)send:(id)sender {
@@ -1640,7 +1659,7 @@ static NSString *failure(NSString *code) {
         [_input selectAll:nil];
         [_input insertText:command[@"text"] replacementRange:NSMakeRange(NSNotFound,0)];
     } else {
-        NSDictionary *buttons = @{@"guide":_guideAction, @"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send,
+        NSDictionary *buttons = @{@"guide":_guideAction, @"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send, @"onlyCurrent":_onlyCurrent,
                                   @"older":_older, @"newer":_newer, @"latest":_latest, @"retryPage":_retryPage, @"doubleSend":_send, @"cancel":_cancel, @"retry":_retry};
         NSButton *button = buttons[action];
         if (button.enabled) [button performClick:nil];

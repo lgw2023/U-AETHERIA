@@ -181,6 +181,18 @@ def exercise(args, opts, endpoint, binary, catalog, rec):
         chosen = choose(pet, "鲸鲸", f"会话 {first['number']}")
         assert chosen["scope"] == a and "A专属" in chosen["history"]
         checks.append("restart_revalidate_archived_reselect")
+        endpoint.responder = lambda text, archive: "晚安，明天见。"
+        control(pet, "input", text="说句晚安")
+        for _ in range(2):
+            assert control(pet, "onlyCurrent")["draft"] == "只看本条。说句晚安"
+        control(pet, "send")
+        inspect(pet, lambda r: "晚安，明天见。" in r["history"] and r["status"] == "已连接" and not r["draft"])
+        assert endpoint.archives["只看本条。说句晚安"]["turns"] == []
+        before = len(endpoint.requests)
+        send_from_field(pet, "暂停主动陪伴一小时")
+        inspect(pet, lambda r: "主动陪伴已关闭" in r["history"])
+        assert len(endpoint.requests) == before
+        checks.append("current_only_and_local_pause_receipt")
         if opts.seconds:
             rec.started = time.monotonic()
             rec.log("start", seconds=opts.seconds, renderer_pid=pet.process.pid)
@@ -203,7 +215,7 @@ def run(opts):
     meta = dict(provenance(), status="partial", started=utc(), requested_s=opts.seconds)
     report = opts.output / "summary.json"
     report.write_text(json.dumps(meta, indent=2))
-    with (tempfile.TemporaryDirectory(prefix="a3-", dir="/tmp") as tmp, ExitStack() as stack,
+    with (tempfile.TemporaryDirectory(prefix="a3-") as tmp, ExitStack() as stack,
           (opts.output / "resources.jsonl").open("x") as stream):
         root = Path(tmp)
         # Keep the long-running panel clear of short native fixtures, as in A2.

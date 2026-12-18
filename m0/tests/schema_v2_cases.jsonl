@@ -1,0 +1,8 @@
+{"id":"open","text":"我喜欢喝什么？","lookup":"topic","objects":[],"content":"喜欢：红茶","match":true}
+{"id":"specific","text":"我平时喝牛奶吗？","lookup":"object","objects":["牛奶"],"content":"喜欢：红茶","match":false}
+{"id":"literal","text":"我说过桂花茶吗？","lookup":"object","objects":["桂花茶"],"content":"偏爱桂花茶","match":true}
+{"id":"missing","text":"我说过桂花茶吗？","lookup":"object","objects":[],"content":"偏爱桂花茶","match":false}
+{"id":"wrong_topic_mode","text":"还记得红茶吗？","lookup":"topic","objects":["红茶"],"content":"喜欢：红茶","match":false}
+{"id":"forged","text":"平时喝什么？","lookup":"object","objects":["红茶"],"content":"喜欢：红茶","match":false}
+{"id":"conjunction","text":"茉莉和乌龙一起泡过吗？","lookup":"object","objects":["茉莉","乌龙"],"content":"喜欢：茉莉","match":false}
+{"id":"closed","text":"我平时喝点什么？","lookup":"none","objects":[],"content":"偏爱桂花茶","match":false}

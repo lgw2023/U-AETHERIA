@@ -267,7 +267,7 @@ static NSString *discoveryProviderName(NSString *provider) {
                 [_provider selectItemAtIndex:[recipient[@"provider"] isEqual:@"openai"] ? 1 : 0];
                 _model.stringValue = recipient[@"model"];
             } else {
-                [_provider selectItemAtIndex:0];
+                [_provider selectItemAtIndex:1];
                 _model.stringValue = @"";
             }
             _target.stringValue = [NSString stringWithFormat:@"%@\n凭据来源 · %@ · %@",identity,source,state];

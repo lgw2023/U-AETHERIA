@@ -1,5 +1,6 @@
-"""Independent authorization and single-use DSH generation for scheduled companionship."""
+"""Independent authorization and single-use generation for scheduled companionship."""
 import asyncio
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import hmac
 import json
@@ -11,6 +12,7 @@ import unicodedata
 from .adapters import DSHAdapter
 from .identity import Rejected, Scope, new_id
 from .live import read_route
+from .proactive import BINDING_STAMP, invitation
 from .service_settings import encode, projection
 from .wire import ProtocolError
 
@@ -49,6 +51,21 @@ def result_text(raw):
         return text
     except (ValueError, RecursionError):
         raise Rejected("invalid_output") from None
+
+
+@dataclass(frozen=True)
+class FixtureFollowup:
+    """Process-local comparison only. Never a send permit."""
+    epoch: str
+    hint_binding: str
+    hint_until: int
+    payload: bytes
+    style_binding: str | None = None
+    style_until: int | None = None
+
+    @property
+    def valid_until(self):
+        return self.hint_until if self.style_until is None else min(self.hint_until, self.style_until)
 
 
 class ProactiveGeneration:
@@ -175,6 +192,71 @@ class ProactiveGeneration:
         """, (gid, *scope[:2], review_id, budget_id, encode(binding).decode(), json.dumps(fields), total))
         settings.update(content_mode="model", grant_id=gid)
 
+    def fixture_followup(self, scope, *, expected=None):
+        """Rebuild at each simulated boundary. Real snapshot() never calls this."""
+        route, p = self.core.live, self.policy.presence
+        if (os.getenv("AETHERIA_PROACTIVE_HINTS") != "1" or not route or not route.memory_enabled
+                or route.public["mode"] != "local_fixture" or not p or p.scope != scope):
+            return None
+        now = self.policy.clock()
+        settings = self.policy.settings(scope)
+        if settings["content_mode"] != "local" or self.policy.gate(p, settings, now, self.policy.monotonic()):
+            return None
+        # checked_followup() retires expired rows. Shadow reads cannot consume
+        # a pending invitation or mutate even an overdue one.
+        row = self.db.execute("""
+            SELECT * FROM proactive_followups
+            WHERE (owner_id,character_id,conversation_id)=(?,?,?)
+              AND authorized_at<=? AND expires_at>? AND offered_event_id IS NULL
+        """, (*scope, now, now)).fetchone()
+        if not row or tuple(row[k] for k in BINDING_STAMP) != p.stamp:
+            return None
+        recipient = self.core.effective_recipient
+        store = self.core.store
+        try:
+            store.cognitive.live_permission(scope, recipient, route.snapshot())
+            binding, _, _ = self.core.assisted.binding(scope, recall=True)
+            consent = self.db.execute("""
+                SELECT receipt FROM eligible_assisted_recall
+                WHERE memory_id=? AND version=? AND recipient=? AND binding_hash=? AND permission_version=?
+            """, (row["memory_id"], row["memory_version"], digest(asdict(recipient)), binding, p.stamp[0])).fetchone()
+            if not consent:
+                return None
+            memory = self.policy.followup_memory(scope, p.stamp[0], row["memory_id"], row["memory_version"],
+                                                 now, metadata_only=True, single=True)
+            expiry = self.db.execute("""
+                SELECT valid_until FROM memory_versions WHERE memory_id=? AND version=?
+            """, (row["memory_id"], row["memory_version"])).fetchone()[0]
+        except Rejected:
+            return None
+        # The single manual grant is unique per conversation. Do not merge
+        # auto-followup rights, free-form memory content or other conversations.
+        payload = {"recent_topic_hints": [invitation(memory["topic"])]}
+        until = row["expires_at"]
+        if expiry is not None:
+            until = min(until, expiry)
+        if now >= until:
+            return None
+        fingerprint = digest(["fixture_followup", scope, p.stamp, p.surface, p.since, settings["version"],
+                              row["request_key"], row["memory_id"], row["memory_version"], consent[0],
+                              binding])
+        current = FixtureFollowup(self.core.generation, fingerprint, until, encode(payload))
+        return current if expected is None or expected == current else None
+
+    def fixture_payload(self, scope, *, expected=None):
+        """Rebuild every included field before comparing a simulated delivery."""
+        hint = self.fixture_followup(scope)
+        if hint is None:
+            return None
+        style = self.core.store.cognitive.local_emotion_style(scope)
+        current = hint
+        if style and self.policy.clock() < style.reference["valid_until"]:
+            payload = json.loads(hint.payload)
+            payload["current_emotion_tone"] = style.value["CURRENT_EMOTION_STYLE"]
+            current = FixtureFollowup(hint.epoch, hint.hint_binding, hint.hint_until, encode(payload),
+                                      digest(style.reference), style.reference["valid_until"])
+        return current if expected is None or expected == current else None
+
     def snapshot(self, scope, settings):
         review_id, _, binding = self.binding(scope)
         gid = settings["grant_id"]
@@ -264,50 +346,81 @@ class ProactiveGeneration:
                 return event, self.current(event)
         raise Rejected("invalidated")
 
+    def fetch_deadline(self, event, refs):
+        now = self.policy.clock()
+        deadline = min(event["expires_at"], now + 2000, (now // 60_000 + 1) * 60_000,
+                       now + int(1000 * (self.policy.presence.lease_until - self.policy.monotonic())),
+                       *(r["valid_until"] for r in refs if r.get("valid_until") is not None))
+        _, context_deadline = self.policy.context.state(self.policy.presence.scope)
+        if context_deadline:
+            deadline = min(deadline, context_deadline)
+        return deadline
+
+    async def gateway_result(self, event, text, attempt, refs):
+        scope = self.policy.presence.scope
+        binding = self.binding(scope)[2]
+
+        def validate():
+            current = self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
+            if (not current or current["event_id"] != event["event_id"] or current["status"] != "pending"
+                    or current["message"] is not None or current["content_mode"] != "model"
+                    or self.policy.settings(scope)["content_mode"] != "model"):
+                raise Rejected("invalidated")
+            fresh, row, evidence = self.current(current)
+            categories = ["instruction", "trigger", "display_name", "language", *(r["field_id"] for r in evidence)]
+            if (row["attempt_id"] != attempt["attempt_id"] or fresh != text or self.binding(scope)[2] != binding
+                    or json.loads(row["categories"]) != categories):
+                raise Rejected("authorization_changed")
+
+        guard = self.core.background_send("proactive_attempts", attempt["attempt_id"],
+                                          self.fetch_deadline(event, refs), validate, self.policy.clock)
+        return result_text(await self.core.gateway.messages(attempt["attempt_id"], binding, INSTRUCTION, text, guard))
+
     async def run(self, event_id):
         outcome = "unknown"
         try:
             previous = self.core.continuous.task
             if previous and not previous.done():
                 await asyncio.shield(previous)
-            event, (text, attempt, _) = self.validate(event_id)
-            # Each attempt owns one isolated SDK process, workspace and Session. Cleanup joins its exit.
-            parent = self.core.config.state / "proactive-runtime"
-            parent.mkdir(mode=0o700, exist_ok=True)
-            if not re.fullmatch("[a-f0-9]{32}", attempt["attempt_id"]):
-                raise Rejected("invalidated")
-            directory = parent / attempt["attempt_id"]
-            directory.mkdir(mode=0o700)
-            try:
-                async with asyncio.timeout(32), DSHAdapter.open(self.core.config, attempt["attempt_id"],
-                        proactive=(event_id, directory)) as adapter:
-                    self.pid = adapter.pid
-                    await adapter.bridge.call("watchProactive")
-                    event, (_, _, refs) = self.validate(event_id)
-                    now = self.policy.clock()
-                    deadline = min(event["expires_at"], now + 2000, (now // 60_000 + 1) * 60_000,
-                                   now + int(1000 * (self.policy.presence.lease_until - self.policy.monotonic())),
-                                   *(r["valid_until"] for r in refs if r.get("valid_until") is not None))
-                    _, context_deadline = self.policy.context.state(self.policy.presence.scope)
-                    if context_deadline:
-                        deadline = min(deadline, context_deadline)
-                    message = await adapter.proactive_prompt(text, INSTRUCTION, deadline)
-                    while True:
-                        frame = await adapter.next_event()
-                        self.validate(event_id)
-                        if frame.get("messageId") != message or frame.get("sessionId") != attempt["attempt_id"]:
-                            raise Rejected("invalid_result")
-                        if frame["event"] == "terminal":
-                            if frame["kind"] != "completed" or len(frame["messages"]) != 1:
-                                raise Rejected("generation_failed")
-                            output = result_text(frame["messages"][0]["text"])
-                            break
-                        if frame["event"] not in ("turn", "attempt", "delta"):
-                            raise Rejected("invalid_result")
-            finally:
-                shutil.rmtree(directory)
+            event, (text, attempt, refs) = self.validate(event_id)
+            if self.core.gateway:
+                async with asyncio.timeout(32):
+                    output = await self.gateway_result(event, text, attempt, refs)
+            else:
+                # Each attempt owns one isolated SDK process, workspace and Session. Cleanup joins its exit.
+                parent = self.core.config.state / "proactive-runtime"
+                parent.mkdir(mode=0o700, exist_ok=True)
+                if not re.fullmatch("[a-f0-9]{32}", attempt["attempt_id"]):
+                    raise Rejected("invalidated")
+                directory = parent / attempt["attempt_id"]
+                directory.mkdir(mode=0o700)
+                try:
+                    async with asyncio.timeout(32), DSHAdapter.open(self.core.config, attempt["attempt_id"],
+                            proactive=(event_id, directory)) as adapter:
+                        self.pid = adapter.pid
+                        await adapter.bridge.call("watchProactive")
+                        event, (_, _, refs) = self.validate(event_id)
+                        deadline = self.fetch_deadline(event, refs)
+                        message = await adapter.proactive_prompt(text, INSTRUCTION, deadline)
+                        while True:
+                            frame = await adapter.next_event()
+                            self.validate(event_id)
+                            if frame.get("messageId") != message or frame.get("sessionId") != attempt["attempt_id"]:
+                                raise Rejected("invalid_result")
+                            if frame["event"] == "terminal":
+                                if frame["kind"] != "completed" or len(frame["messages"]) != 1:
+                                    raise Rejected("generation_failed")
+                                output = result_text(frame["messages"][0]["text"])
+                                break
+                            if frame["event"] not in ("turn", "attempt", "delta"):
+                                raise Rejected("invalid_result")
+                finally:
+                    shutil.rmtree(directory)
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
+                if self.core.gateway:
+                    self.core.check_text_database()
+                    self.core.check_text_credential()
                 event = self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
                 if event and event["event_id"] == event_id:
                     if output:

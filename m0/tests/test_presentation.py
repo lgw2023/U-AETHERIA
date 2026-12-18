@@ -79,6 +79,27 @@ class WorkshopTests(unittest.IsolatedAsyncioTestCase):
         keys = ("command_id", "core_epoch", "turn_id", "operation")
         return self.binding | {k: item[k] for k in keys} | dict(method="workshop_receipt", stages=stages)
 
+    async def test_quiet_company_has_a_temporary_calm_pose_without_text(self):
+        command = self.core.command
+        who = dict(character_id=self.scope.character_id, conversation_id=self.scope.conversation_id)
+        self.core.proactive.monotonic = lambda: 17
+        complete(self.store, self.scope, "prior", "上个话题", "先前的回复")
+        request = dict(method="presentation_intent", generation=2, outfit_id="sample", **who)
+        await command(dict(method="submit", operation="quiet", text="安静陪我一会儿，不用回复。", **who))
+        item = await command(self.binding)
+        self.assertEqual(item["semantic_state"], "attentive")
+        self.assertNotIn("安静", str(item))
+        self.assertEqual((await command(dict(request, operation="prior")))["semantic_state"], "idle")
+        self.assertEqual((await command(dict(request, operation="quiet")))["semantic_state"], "attentive")
+        await command(dict(method="submit", operation="ack", text="嗯。", **who))
+        new_item = await command(self.binding)
+        self.assertEqual((new_item["operation"], new_item["semantic_state"]), ("ack", "attentive"))
+        self.assertNotEqual(item["command_id"], new_item["command_id"])
+        self.core.proactive.monotonic = lambda: 318
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await command(self.receipt(new_item, self.done) | {"method": "workshop_validate"})
+        self.assertEqual((await command(self.binding))["semantic_state"], "idle")
+
     async def test_static_draw_checks_current_operation_pose_and_outfit_lease(self):
         command = self.core.command
         profile = dict(character_id=self.scope.character_id, profile_id=PROFILE)

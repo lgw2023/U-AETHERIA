@@ -3,13 +3,15 @@ import asyncio
 import json
 import shutil
 
-from . import assisted_claim, full_message_claim, memory_api
+from . import memory_extraction_v3 as v3
+from . import assisted_claim, full_message_claim, memory_api, visit
 from .assisted_memory import AssistedMemory, hash_text
 from .cognition import DAY, RULES, classify
+from .schema_pipeline import MEMORY_INSTRUCTION, MEMORY_SCHEMA
 from .identity import Rejected, Scope, new_id
 from .memory import digest
 from .reflection_contract import FIELDS
-from .wire import FRAME
+from .wire import FRAME, ProtocolError
 
 COMMANDS = {
     "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
@@ -79,10 +81,27 @@ class ContinuousMemory(AssistedMemory):
         binding = {**binding, "discovery_rules": RULES}
         return digest(binding), budget, binding
 
-    def api_binding(self, configured=None):
+    def api_binding(self, configured=None, *, ready=True):
+        if self.core.schema_v2:
+            setting = self.current()
+            route = self.core.live
+            if (not setting or not route or not self.core.gateway or not self.memory.typed
+                    or route.public.get("role_schema") != v3.ROLE_SCHEMA
+                    or route.public.get("thinking") != "enabled" or route.public.get("thinking_effort") != "low"):
+                raise Rejected("memory_api_unavailable")
+            # Reuse the approved Messages recipient, never its chat or manual extraction grant.
+            _, _, binding = self.core.generation_driver.binding(
+                self.scope_of(setting), purpose="continuous_memory", require_ready=ready)
+            if (route.public["mode"] != "local_fixture"
+                    and binding["messages_url"] != "https://api.deepseek.com/anthropic/v1/messages"):
+                raise Rejected("memory_api_unavailable")
+            binding.update(v3.controls(route.public["max_output_tokens"]), purpose=full_message_claim.PURPOSE,
+                           credential_ref=binding["credential_target"]["credential_ref"])
+            v3.transport(binding, v3.INSTRUCTION)
+            return digest(binding), binding
         if configured is None:
             configured = memory_api.binding(self.core.config.state)
-        binding = {**configured, "discovery_rules": full_message_claim.RULES}
+        binding = {**configured, "discovery_rules": MEMORY_SCHEMA if self.core.schema else full_message_claim.RULES}
         key = memory_api.key_for(binding).encode()
         binding["credential_tag"] = self.core.generation_driver.credential_tag(key)
         return digest(binding), binding
@@ -100,27 +119,6 @@ class ContinuousMemory(AssistedMemory):
             self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE enabled=1")
         self.invalidate_api_reviews()
 
-    def inherit_local_grant(self, grant):
-        try:
-            identity, binding = self.api_binding()
-        except Rejected:
-            return
-        # Preserve old recipients on historical attempts. Move pending sources
-        # before the revoke trigger retires anything still tied to the old grant.
-        successor = new_id()
-        with self.db:
-            inserted = self.db.execute("""INSERT INTO continuous_grants
-                SELECT ?,scope_id,?,?,max_calls,starts_at,expires_at,after_seq,0
-                FROM continuous_grants WHERE id=? AND enabled=1 AND expires_at>?""",
-                (successor, identity, json.dumps(binding), grant["id"], self.clock()))
-            if not inserted.rowcount:
-                return
-            self.db.execute("""UPDATE cognition_opportunities SET grant_id=?,rules=?
-                WHERE scope_id=? AND grant_id=? AND status='pending' AND kind='full_message' AND rules=?""",
-                (successor, full_message_claim.RULES, grant["scope_id"], grant["id"], full_message_claim.LEGACY_RULES))
-            self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=?", (grant["id"],))
-            self.db.execute("UPDATE continuous_grants SET enabled=1 WHERE id=?", (successor,))
-
     def refresh_binding(self):
         setting = self.current()
         grant = self.grant(setting)
@@ -129,13 +127,11 @@ class ContinuousMemory(AssistedMemory):
                 self.revoke_service()
                 return
             if json.loads(grant["binding"]).get("purpose") == full_message_claim.LEGACY_PURPOSE:
-                if memory_api.managed_mode(self.core.config.state):
-                    self.revoke_service()
-                else:
-                    self.inherit_local_grant(grant)
+                # A local-model review never consented to a network recipient.
+                self.revoke_service()
                 return
             try:
-                identity = (self.api_binding()[0] if self.api_grant(grant) else
+                identity = (self.api_binding(ready=False)[0] if self.api_grant(grant) else
                             self.binding(self.scope_of(setting),ready=False)[0])
             except Rejected:
                 identity = None
@@ -166,6 +162,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("invalid_request")
         if (setting["mode"] if setting else "closed") == mode:
             return
+        self.core.reflection.retire_idle()
         if setting:
             self.db.execute("UPDATE cognition_scopes SET mode=?,after_seq=? WHERE id=?",
                             (mode,self.boundary(),setting["id"]))
@@ -189,13 +186,18 @@ class ContinuousMemory(AssistedMemory):
         revision = self.revision(scope)
         if api:
             identity, binding = self.api_binding()
-            rules, instruction = full_message_claim.RULES, full_message_claim.INSTRUCTION
+            rules = binding["discovery_rules"]
+            instruction = (v3.INSTRUCTION if rules == v3.SCHEMA else
+                           MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
             grant = self.grant(setting)
             renewing = (grant is not None and grant["binding_hash"] == identity
                         and grant["starts_at"] <= self.clock() < grant["expires_at"])
             revision = [self.api_review_epoch, self.retired_review_revision.get((revision, identity), revision),
                         renewing]
         else:
+            if self.core.schema:
+                # A narrow, topic-filtered legacy grant cannot cover a whole message.
+                raise Rejected("source_ineligible")
             identity, _, binding = self.binding(scope)
             rules, instruction = RULES, assisted_claim.INSTRUCTION
         review = digest([revision, *scope, identity, used, maximum, days, rules, instruction])
@@ -204,6 +206,11 @@ class ContinuousMemory(AssistedMemory):
                 "purpose", "provider", "model", "messages_url", "credential_ref", "max_tokens")}
         else:
             visible = {key:value for key,value in binding.items() if key != "credential_tag"}
+        if self.core.schema:
+            visible["discovery_rules"] = rules
+            visible["instruction"] = instruction
+            if rules == v3.SCHEMA:
+                visible.update(v3.controls(binding["max_tokens"]))
         return dict(review=review, used=used, sent=sent, maximum=maximum, days=days, **visible), identity, binding
 
     def full_message_api_status(self, grant, used, now, configured):
@@ -227,7 +234,7 @@ class ContinuousMemory(AssistedMemory):
             if not configured:
                 result["state"] = "unavailable"
             else:
-                identity, _ = self.api_binding(configured)
+                identity, _ = self.api_binding(configured, ready=False)
                 if identity != grant["binding_hash"] or identity != digest(bound):
                     result["state"] = "binding_changed"
                 else:
@@ -256,6 +263,18 @@ class ContinuousMemory(AssistedMemory):
         remaining = FRAME - 4096
         for record in rows[:32]:
             item = dict(record)
+            # v22 metrics have a closed enum. Derive V3 outcomes directly
+            # from the committed result and immutable typed proposal.
+            if item["attempt_id"] and self.memory.typed:
+                result = self.db.execute("""SELECT CASE WHEN r.candidate_id IS NULL THEN 'none'
+                        ELSE coalesce(d.kind,'fact') END
+                    FROM continuous_results r LEFT JOIN memory_candidate_details d
+                    ON d.candidate_id=r.candidate_id AND d.candidate_version=1
+                    WHERE r.attempt_id=? AND r.rules_version=?""", (item["attempt_id"], v3.SCHEMA)).fetchone()
+                if result:
+                    item["model_kind"] = result[0]
+                elif item["status"] == "invalid_output":
+                    item["model_kind"] = "invalid"
             cost = len(json.dumps(item, ensure_ascii=True)) + 1
             if cost > remaining:
                 break
@@ -264,7 +283,7 @@ class ContinuousMemory(AssistedMemory):
         next_cursor = items[-1]["cursor"] if items and len(items) < len(rows) else None
         last = self.db.execute("SELECT max(last_at) FROM (SELECT max(admitted_at) AS last_at FROM continuous_attempts UNION ALL SELECT max(sent_at) FROM continuous_attempts)").fetchone()[0]
         try:
-            configured = memory_api.binding(self.core.config.state)
+            configured = self.api_binding(ready=False)[1] if self.core.schema_v2 else memory_api.binding(self.core.config.state)
             model_error = None
         except Rejected as exc:
             configured, model_error = None, str(exc)
@@ -274,6 +293,11 @@ class ContinuousMemory(AssistedMemory):
                     items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())
 
     def status_metadata(self, scope, configured):
+        if self.core.schema_v2:
+            try:
+                configured = self.api_binding(ready=False)[1] if self.current(scope) else None
+            except Rejected:
+                configured = None
         now = self.clock()
         setting = self.current(scope)
         grant = self.grant(setting)
@@ -337,6 +361,8 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         if method=="cognition_depart":
             with self.db:
+                if self.current(scope):
+                    self.core.reflection.retire_idle()
                 self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE (owner_id,character_id,conversation_id)=(?,?,?) AND mode!='closed'",scope)
             return {}
         self.memory.access(scope.character_id)
@@ -395,7 +421,7 @@ class ContinuousMemory(AssistedMemory):
                 self.invalidate_api_reviews()
             return self.status(scope)
 
-    def available(self, scope, now):
+    def available(self, scope, now, *, reflecting=False):
         policy = self.core.proactive
         p = policy.presence
         settings = policy.settings(scope)
@@ -403,9 +429,11 @@ class ContinuousMemory(AssistedMemory):
                 and not policy.quiet(settings,policy.calendar(now)) and (settings["paused_until"] or 0)<=now
                 and not policy.context.gate(scope) and not policy.open_event()
                 and not self.core.active and not self.core.store.queued() and not self.core.assisted.active
-                and not self.core.reflection.active and not (self.core.generation_driver.task and not self.core.generation_driver.task.done()))
+                and (reflecting or not self.core.reflection.active)
+                and not (self.core.generation_driver.task and not self.core.generation_driver.task.done()))
 
     def tick(self):
+        self.core.reflection.tick_idle()
         setting = self.current()
         if not setting:
             return
@@ -466,9 +494,17 @@ class ContinuousMemory(AssistedMemory):
                 or self.db.execute("SELECT 1 FROM extraction_attempts WHERE source_event_id=? AND (status='admitted' OR sent_at IS NOT NULL)",
                                    (opp["source_event_id"],)).fetchone()):
             raise Rejected("source_ineligible")
+        if self.core.schema:
+            rules = v3.SCHEMA if self.core.schema_v2 else MEMORY_SCHEMA
+            if (not api or opp["kind"] != "full_message" or opp["rules"] != rules
+                    or binding.get("discovery_rules") != rules or json.loads(grant["binding"]) != binding
+                    or not full_message_claim.structured_source(text)):
+                raise Rejected("source_ineligible")
+            return dict(text=text, instruction=v3.INSTRUCTION if rules == v3.SCHEMA else MEMORY_INSTRUCTION,
+                        discovery_rules=rules, model=binding["model"], binding=binding)
         if api:
             if (opp["kind"] != "full_message" or opp["rules"] != full_message_claim.RULES
-                    or not full_message_claim.eligible_source(text)):
+                    or not full_message_claim.discovery_input(text)):
                 raise Rejected("source_ineligible")
             return dict(text=text, instruction=full_message_claim.INSTRUCTION, model=binding["model"], binding=binding)
         if (opp["rules"] != RULES or opp["kind"] != "owner_fact" or classify(text) != ("owner_fact", opp["topic"])
@@ -488,14 +524,41 @@ class ContinuousMemory(AssistedMemory):
         outcome = "unknown"
         inference = None
         try:
-            _, plan = self.validate(scope, key)
-            inference = asyncio.create_task(memory_api.infer(
-                plan["binding"], plan["instruction"], plan["text"],
-                lambda: self.mark_api_send(scope, key)))
+            row, plan = self.validate(scope, key)
+            gateway = self.core.gateway
+            if plan.get("discovery_rules") == v3.SCHEMA and not gateway:
+                raise Rejected("authorization_changed")
+            if gateway:
+                guard = self.send_guard(scope, key, row, plan, plan["binding"])
+                if plan.get("discovery_rules") == v3.SCHEMA:
+                    inference = asyncio.create_task(gateway.messages(
+                        row["attempt_id"], plan["binding"], plan["instruction"], plan["text"], guard))
+                else:
+                    inference = asyncio.create_task(gateway.run(row["attempt_id"], lambda: memory_api.infer(
+                        plan["binding"], plan["instruction"], plan["text"], guard)))
+            else:
+                inference = asyncio.create_task(memory_api.infer(
+                    plan["binding"], plan["instruction"], plan["text"],
+                    lambda: self.mark_api_send(scope, key)))
             while not inference.done():
                 await asyncio.wait({inference}, timeout=0.2)
                 self.validate(scope, key)
             output = inference.result()
+            if gateway:
+                self.core.check_text_database()
+                self.core.check_text_credential()
+            if plan.get("discovery_rules") == v3.SCHEMA:
+                with self.db:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    row, plan = self.validate(scope, key)
+                    if row["sent_at"] is None:
+                        raise Rejected("unknown")
+                    proposal = super().parse_result(output, plan)
+                    if isinstance(proposal, tuple) and self.memory.topic_suppressed(
+                            scope[:2], self.memory.owner_actor(), proposal[0].topic):
+                        proposal = None
+                    outcome = self.save_result(scope, row, plan, proposal)
+                return
             try:
                 obj = json.loads(output)
                 kind = obj.get("kind") if isinstance(obj, dict) else None
@@ -512,17 +575,23 @@ class ContinuousMemory(AssistedMemory):
                 row, plan = self.validate(scope, key)
                 if row["sent_at"] is None:
                     raise Rejected("unknown")
-                fact = full_message_claim.parse_result(output, plan["text"])
+                if self.core.schema:
+                    fact = full_message_claim.structured_result(output, plan["text"])
+                else:
+                    fact = full_message_claim.parse_result(
+                        output, plan["text"], source_id=row["source_event_id"],
+                        predecessor=lambda phase: visit.predecessor(self.db, row, phase),
+                    )
                 if fact and self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(), fact.claim.topic):
                     fact = None
                 if fact:
                     self.db.execute("UPDATE local_discovery_metrics SET core_validated=1 WHERE attempt_id=?",
                                     (row["attempt_id"],))
                 outcome = self.save_result(scope, row, plan, (fact.claim, fact.qualifiers) if fact else None,
-                                           local_span=fact, rules=full_message_claim.RULES)
+                                           local_span=fact, rules=plan["binding"]["discovery_rules"])
         except Rejected as exc:
             outcome = str(exc)
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError, ProtocolError):
             outcome = "memory_api_unavailable"
         finally:
             if inference:
@@ -550,6 +619,9 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("invalidated")
         setting = self.current(scope)
         opp = self.db.execute("SELECT * FROM cognition_opportunities WHERE source_event_id=?", (row["source_event_id"],)).fetchone()
+        if self.core.gateway and (not opp or opp["status"] != "admitted" or opp["grant_id"] != row["grant_id"]
+                                  or not setting or setting["id"] != opp["scope_id"]):
+            raise Rejected("invalidated")
         return row,self.plan_for(scope,setting,self.grant(setting),opp)
 
     def end(self, key, status):
@@ -560,6 +632,7 @@ class ContinuousMemory(AssistedMemory):
         setting = self.current()
         if setting:
             with self.db:
+                self.core.reflection.retire_idle()
                 self.preempt("clock_changed")
                 self.db.execute("UPDATE cognition_opportunities SET status='clock_changed' WHERE scope_id=? AND status='pending'",
                                 (setting["id"],))
@@ -574,6 +647,10 @@ class ContinuousMemory(AssistedMemory):
         if not setting:
             return
         with self.db:
+            reflection = self.core.reflection
+            if (not p or p.scope != self.scope_of(setting) or
+                    (reflection.active == reflection.idle_key and (not p.available or not p.cognition_idle))):
+                reflection.retire_idle()
             if p and p.scope!=self.scope_of(setting):
                 self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE id=?", (setting["id"],))
             elif not p or not p.cognition_idle:

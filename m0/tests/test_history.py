@@ -140,3 +140,36 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.store.db.execute("SELECT count(*) FROM conversation_history").fetchone()[0],
                          3 * (MAX_TURNS + 10))
         self.assertEqual(metadata["last_seq"], limited["turns"][-1]["seq"])
+
+
+class ScopedCounts(unittest.TestCase):
+    def test_withdrawn_failures_do_not_advance_cutoff_or_create_omissions(self):
+        from aetheria_m0.history import scoped_history, last_user_seq
+        from m0.tests.test_identity_conversation import new_conversation
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        _, scope = new_conversation(store)
+        empty = build(store, scope)
+        for op in ("one", "middle", "last"):
+            store.submit(op, op, scope=scope)
+            store.record_context(op, build(store, scope)[1], scope)
+            store.claim(op)
+            store.bound(op, "user")
+            store.turn(op, 1)
+            store.settle(op, "failed", [])
+            if op == "one":
+                first = build(store, scope)
+        seq = last_user_seq(store, scope)
+        for operation, total in (("middle", 2), ("last", 1), ("one", 0)):
+            with store.db:
+                store.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE operation=?", (operation,))
+            count, high, rows = scoped_history(store, scope)
+            self.assertEqual((count, len(rows)), (total, total))
+            self.assertEqual(last_user_seq(store, scope), seq)
+            doc, meta = build(store, scope)
+            self.assertEqual(doc["as_of_seq"], high)
+            if total != 2:
+                prior, old = first if total else empty
+                self.assertEqual(doc, prior)
+                self.assertEqual(meta["hash"], old["hash"])
+                self.assertEqual(meta["omitted_turns"], old["omitted_turns"])

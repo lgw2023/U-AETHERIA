@@ -165,6 +165,8 @@ static NSString *clockText(id number) {
     _until = nowMs() + MIN(remaining, 90000);
     NSDictionary *(^load)(NSDictionary *, NSString *) = self.loadExpression;
     NSString *state = claim[@"social"][@"expression"][@"state"];
+    // Explicitly reviewed expression takes precedence over the invitation's tone.
+    if (!state && [claim[@"presentation"] isEqual:@"reflective"]) state = @"settled";
     // PetTouch joins the background load before the main-thread draw callback.
     __block NSDictionary *asset;
     __weak ProactiveCompanion *weak = self;

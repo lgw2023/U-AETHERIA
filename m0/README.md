@@ -202,3 +202,22 @@ python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
 ```
 
 原有私有 live-route.json 和 route-check 继续使用原 grant 算法。使用设置窗口管理后，外部修改会使已核对版本失效，需在窗口重新核对并显式应用。route-check 读取磁盘及运行它的进程环境。窗口从实际 Core 读取运行状态及凭据可用性。详见[原生操作路径](../spikes/avatar/pet/README.md#从快捷聊天配置当前-host-的文字服务)和[私有方法](../docs/specifications/process-ipc.md#ava-a14-本机文字服务)。
+
+### 开发犬食
+
+从仓库根目录用 `python3 -B -m aetheria_m0.dev --state "$AETHERIA_M0_STATE" start --adapter mock` 启动独立开发状态。其他参数与普通入口相同。开发入口在导入 Core 前默认设置 `AETHERIA_UNIFIED_GATEWAY=1 AETHERIA_SCHEMA_PIPELINE=1 AETHERIA_SCHEMA_V2=1`，保留显式覆盖。停止 Host 后将三项设为 0 再启动即可回退。普通入口不变。情绪投影和主动提示默认关闭。仅有 live 适配器才启用完整协议，路由、数据用途和接收方仍须分别授权。
+
+每次真实观察在私有目录按日期、提交、来源批次记录以下计数。仅统计已授权的真实开发会话，去重后按分子 / 分母汇总，分母为零记未观测。不保存原文、标识符、密钥或思考内容。合成回归单列。
+
+|指标|分子|分母|
+|---|---|---|
+|混合锚点库误取率|人工确认取错的条目|混合库中经核对的召回条目，按查询单锚点、多锚点、无锚点分层，未命中另记|
+|上游非 JSON 偶发率|不可解析为 JSON 的完整响应|要求 JSON 且收到完整公开正文的请求，按用途分组，传输失败和结构错误另记|
+|受托与持有误断率|人工确认混淆角色的判断|真实对话中经人工核对的受托与持有判断|
+
+### M3 开发验证
+
+- 情绪风格需要 `AETHERIA_EMOTION_PROJECTION=1`、角色表达许可和带 `grounded_reply_v3` 的 v2 路由。将 `current_emotion_style` 追加到记忆、人格或组合类别末尾后须重新核准接收方。只发送当前状态和强度，整块超预算便省略。风格不进入事实证据编号。
+- 单次主动跟进沿用 `proactive_followup_preview` 和 `proactive_configure` 的 `followup_memory`、`followup_version`。只生成本地通用邀请，预览不会写许可。已结束事件、已结束关系、关闭的约定和失效祖先均不能触发。自动跟进和模型提示不继承许可。
+- 三开关同时开启时，连续记忆需要带 `semantic_roles_v1` 的已核准 DeepSeek Flash Messages 路由，启用低强度思考。通过 `cognition_api_review` 核对接收方、V3 指令、期限和预算，再用 `cognition_api_authorize` 单独授权。不兼容的配置拒绝发送。只处理授权后的消息。用 `cognition_status` 或 `cognition_history` 核对提议类型和结果，候选保留人工审核。
+- 空闲反思使用本地 Core RPC。开启本会话本地认知，按 `cognition_growth` 选取同一字段的 2 至 4 条已审核角色观察。按现有 `reflection_preview`、`reflection_authorize`、再次预览流程核对独立许可。以和 `reflection_confirm` 相同的参数调用 `reflection_defer`，立即返回 `waiting_idle` 回执并占用一次预算。每次仅排一项，等待原界面的有效空闲租约，最长 15 分钟。取消用 `reflection_cancel`，重启不重发。用 `reflection_inbox` 获取待审建议，首次 `before=9223372036854775807`，后续传回 `next_cursor`。用现有人格审核操作采纳或拒绝。模型不能自动改写人格或开启聊天用途。

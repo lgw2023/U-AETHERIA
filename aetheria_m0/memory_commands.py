@@ -1,4 +1,6 @@
 """Private Host socket validation for M1.1 Memory commands."""
+import re
+
 from .identity import Rejected
 from . import memory_review_authority
 
@@ -11,13 +13,31 @@ COMMANDS = frozenset({
 FIELDS = ("label", "allow", "source_event_id", "candidate_id", "memory_id", "memory_version", "target_id",
           "request_key", "change", "query", "status", "subject_actor_id", "permission_version", "keyword")
 REVIEW_FIELDS = {
-    "accept": {"valid_from", "valid_until"},
-    "update": {"valid_from", "valid_until"},
+    "accept": {"valid_from", "valid_until", "typed"},
+    "update": {"valid_from", "valid_until", "typed"},
     "edit": {"content", "subject_actor_id"},
     "reject": set(),
-    "correct": {"content"},
-    "forget": set(),
+    "correct": {"content", "typed"},
+    "forget": {"person_impact"},
 }
+
+
+# A chat reference such as "that preference" has no reviewed item/version.
+# Keep it local and point to the existing scoped, version-checked action.
+_FORGET = re.compile(
+    r"(?:栖光[，,]?)?(?:请你?|麻烦你?|帮我)?(?:把)?"
+    r"(?:(?:忘掉|忘记|删除|删掉|停止使用)(?:我|刚才|之前|上次|这|那|关于|所有|全部|有关|记忆|偏好)"
+    r"|(?:刚才|之前|上次|这|那)[^，。！？]{0,20}(?:记忆|偏好|消息|件事)(?:请你?)?(?:忘掉|忘记|删除|删掉|停止使用))"
+)
+
+
+def forget_requested(text):
+    return bool(_FORGET.match("".join(text.split())))
+
+
+def forget_guidance(scope):
+    return ("还没有删除。请到「角色记忆」的「有效记忆」里选中那一条，点「停止使用」。"
+            "这会停止本机使用该记忆，原聊天记录仍会保留。")
 
 
 def command(store, method, request, valid_id):
@@ -43,7 +63,12 @@ def command(store, method, request, valid_id):
             raise Rejected("evidence_unavailable")
         return memory.extract(character, identifier("source_event_id"))
     if method == "memory_inspect":
-        return memory.inspect(character, identifier("candidate_id"))
+        item = memory.inspect(character, identifier("candidate_id"))
+        if item.get("typed") and not item["base_version"] and any(
+                isinstance(value, dict) for value in item["typed"]["payload"].values()):
+            from .typed_memory import identity_options
+            item["identity_options"] = identity_options(memory, *memory.access(character))
+        return item
     if method == "memory_candidates":
         return memory.queue(character, request.get("status", "pending"), identifier("after", optional=True),
                             request.get("limit", 10))
@@ -72,7 +97,18 @@ def command(store, method, request, valid_id):
         return memory.evidence_page(character, candidate, item, version, request.get("after", 0),
                                     request.get("limit", 20))
     if method == "memory_search":
-        return store.retrieval.search(character, request.get("query", {}), request.get("cursor"),
+        query = request.get("query", {})
+        if isinstance(query, dict) and query.keys() == {"person", "memory_id", "memory_version"}:
+            from .typed_memory import person_impact
+            scope, permission = memory.access(character)
+            return person_impact(memory, scope, permission, query["memory_id"], query["memory_version"], query["person"])
+        if isinstance(query, dict) and "include_typed" in query:
+            if (query["include_typed"] is not True or query.keys() - {"keyword", "include_typed"}
+                    or not memory.typed):
+                raise Rejected("invalid_request")
+            return store.retrieval.search(character, {"keyword": query.get("keyword", "")}, request.get("cursor"),
+                                          request.get("limit", 5), owner_review=True)
+        return store.retrieval.search(character, query, request.get("cursor"),
                                       request.get("limit", 10))
     permission = request.get("permission_version")
     if type(permission) is not int or permission < 1:

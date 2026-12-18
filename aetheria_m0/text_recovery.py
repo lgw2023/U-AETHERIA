@@ -9,7 +9,8 @@ import stat
 
 from .credential_binding import BINDING, GENERATION, messages_url
 from .history import encode, turn_snapshot_live
-from .identity import valid_id
+from .identity import valid_id, new_id
+from .fact_review import plan_review
 from .wire import ProtocolError
 from .text_authority import (HANDOFF_KEY, IDS, SOURCE, credential_account, credential_stamp, database_identity,
                              digest, private_bytes, valid_database)
@@ -300,7 +301,7 @@ def verify(core, row, *, offline=False):
                 for suffix in SUFFIX_LIMITS.keys() - raw.keys():
                     if os.path.lexists(root / "witness" / f"{session}.{suffix}"):
                         return None
-                return outcome
+                return outcome, sent
             return None
         response = json.loads(raw["response.json"])
         if (response != proof["response"] or (response["request_id"] is not None
@@ -311,14 +312,41 @@ def verify(core, row, *, offline=False):
         if (all(isinstance(message.get("text"), str) and len(message["text"]) <= 8000
                 for message in outcome["messages"])
                 and validate_stream(raw, response, outcome, body_rejected=proof.get("body_rejected", False))):
-            return outcome
+            return outcome, sent
     except (OSError, ValueError, ProtocolError, KeyError, TypeError, AttributeError, RecursionError):
         return None
     return None
 
 
+def reviewed_terminal(outcome, sent):
+    """Project verified provider evidence, without modifying the witness.
+
+    Use the exact admitted request on both hot completion and cold recovery.
+    Do not rebuild a possibly different conversation after the request.
+    """
+    if outcome["kind"] != "completed":
+        return outcome
+    context, current = sent["messages"][0]["content"]
+    archive = json.loads(context["text"].split("\nAETHERIA_HISTORY_V1 ", 1)[1])
+    review = plan_review(current["text"], archive)
+    if not review:
+        return outcome
+    # validate_stream requires exactly one matching provider message.
+    message, = outcome["messages"]
+    projection = review.project(message["text"])
+    checked = projection.text
+    if checked == message["text"]:
+        return outcome
+    # A local rendering must not reuse the provider's native message ID.
+    # An envelope is not speech. A receipt describes only its spoken
+    # fields. Malformed frames and non-speech decisions remain unknown.
+    prefix = ("review-short-" if projection.shortened else
+              "review-intact-" if projection.intact else "review-")
+    return {**outcome, "messages": [{"messageId": prefix + new_id(), "text": checked}]}
+
+
 def settle_text(core, row, *, offline=False):
-    if (outcome := verify(core, row, offline=offline)) is None:
+    if (verified := verify(core, row, offline=offline)) is None:
         return False
     store, op = core.store, row["operation"]
     with store.db:
@@ -330,6 +358,11 @@ def settle_text(core, row, *, offline=False):
         if not turn_snapshot_live(store, *snapshot, recipient=core.effective_recipient):
             core.discard_context_turn(op, join=True)
             return True
+        try:
+            outcome = reviewed_terminal(*verified)
+        except (KeyError, ValueError, TypeError, AttributeError, IndexError, RecursionError):
+            # An unusable archive cannot authorize an unchecked answer.
+            return False
         for call in outcome["toolCalls"]:
             store.tool(op, call["callId"], name=call["name"], arguments=call["arguments"],
                        native_seq=call["eventSeq"], source="core", join=True)

@@ -14,6 +14,7 @@ from .live import FIELDS, parse_route, read_route
 
 METHODS = {"service_status", "service_receipt", "service_review", "service_apply", "service_disable"}
 EDITABLE = FIELDS - {"version", "enabled", "approved_scope"}
+V2_EDITABLE = EDITABLE | {"version", "thinking", "thinking_effort", "public_chars"}
 SCOPE = {"owner_id", "host_id"}
 INPUTS = {
     "service_status": SCOPE,
@@ -29,9 +30,14 @@ def encode(data):
 
 
 def document(draft, enabled=False, grant=""):
-    if not isinstance(draft, dict) or draft.keys() != EDITABLE:
+    if not isinstance(draft, dict):
         raise Rejected("invalid_request")
-    raw = encode(dict(draft, version=1, enabled=enabled, approved_scope=grant))
+    if draft.get("version") == 2:
+        if draft.keys() - V2_EDITABLE:
+            raise Rejected("invalid_request")
+    elif draft.keys() != EDITABLE:
+        raise Rejected("invalid_request")
+    raw = encode(dict(draft, version=draft.get("version", 1), enabled=enabled, approved_scope=grant))
     route = parse_route(raw)
     if not route.grant:
         raise Rejected("invalid_request")
@@ -83,7 +89,8 @@ class ServiceSettings:
         remaining = core.live.remaining(self.db) if core.live else 0
         drift = bool(disk and disk != core.live)
         status = "applying" if self.switching else "configuration_changed" if drift else core.runtime_state
-        ready = status == "ready" and core.live and core.live.enabled and not self.deferred_receipt
+        ready = (status == "ready" and core.live and core.live.enabled and not self.deferred_receipt
+                 and (core.live.public["version"] != 2 or core.schema_v2))
         return disk, drift, status, remaining, bool(ready and remaining)
 
     def status(self):
@@ -184,9 +191,12 @@ class ServiceSettings:
             raise Rejected("version_conflict")
         if method == "service_disable":
             source = disk if disk.grant else self.core.live
-            raw, route = document({k: source.public[k] for k in EDITABLE if k in source.public})
+            fields_to_keep = V2_EDITABLE if source.public.get("version") == 2 else EDITABLE
+            raw, route = document({k: source.public[k] for k in fields_to_keep if k in source.public})
         else:
             raw, route = document(fields["draft"])
+            if route.public["version"] == 2 and not self.core.schema_v2:
+                raise Rejected("live_unavailable")
         result = dict(request_key=fields["request_key"], method=method, revision=revision, grant=route.grant)
         if BINDING in os.environ:
             result.update(credential_selection=os.environ.get(SELECTION), core_generation=self.core.generation)

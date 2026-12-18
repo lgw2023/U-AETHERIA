@@ -211,9 +211,10 @@ class DSHAdapter:
         await self.bridge.call("admitProactive", dict(text=text, instruction=instruction, deadline=deadline))
         return await self.prompt(text)
 
-    async def submit(self, text):
+    async def submit(self, text, *, guidance=None):
         if self.sdk is None:
-            return (await self.bridge.call("submitText", {"sessionId": self.session, "text": text}))["messageId"]
+            return (await self.bridge.call("submitText", {"sessionId": self.session, "text": text,
+                                                          "guidance": guidance}))["messageId"]
         if self.live:
             await self.bridge.call("admitText", {"text": text})
         return await self.prompt(text)
@@ -289,7 +290,8 @@ async def terminate(proc):
 class TextWorker:
     """One on-demand worker for consecutive sessions under the same Core and route."""
 
-    def __init__(self, config, epoch):
+    def __init__(self, config, epoch, *, gateway=None):
+        self.gateway, self.attempt = gateway, None
         self.config, self.epoch = config, epoch
         self.session = self.history = self.process = self.manager = None
         self.available = asyncio.Event()
@@ -306,7 +308,7 @@ class TextWorker:
     def seed_history(self, session, history):
         self.session, self.history = session, history
 
-    async def submit(self, text):
+    async def submit(self, text, *, guidance=None):
         if self.process is None:
             manager = DSHAdapter.open(self.config, self.session, text_epoch=self.epoch)
             self.process = await manager.__aenter__()
@@ -319,7 +321,7 @@ class TextWorker:
             self.process.session = self.session
         await self.process.seed_history(self.history)
         self.history = None
-        return await self.process.submit(text)
+        return await self.process.submit(text, guidance=guidance)
 
     async def next_event(self):
         await self.available.wait()
@@ -328,7 +330,17 @@ class TextWorker:
     async def read_prefix(self, target):
         return await self.process.read_prefix(target) if self.process else None
 
+    def bind_attempt(self, attempt, cancel):
+        self.gateway.register(attempt, cancel)
+        self.attempt = attempt
+
+    def release_attempt(self):
+        if self.attempt:
+            self.gateway.release(self.attempt)
+            self.attempt = None
+
     async def close(self):
+        self.release_attempt()
         self.available.clear()
         self.used_at = None
         if self.manager:
