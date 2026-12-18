@@ -393,6 +393,7 @@ struct PulseFrame {
     [cmd presentDrawable:drawable];
     [cmd commit];
     if (_desktop && p.travel) {
+        [self cancelPulse];
         NSRect bounds = (_window.screen ?: NSScreen.mainScreen).visibleFrame;
         NSRect frame = _window.frame;
         double x = frame.origin.x + _fractionX + p.travel * _surface.frame.size.width / r->w;

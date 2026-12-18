@@ -62,7 +62,9 @@ struct StageMotion {
             hold = -1;
             return;
         }
-        if (book(p,t)) return;
+        // A greeting needs facePaint. Keep the current page and restart its
+        // display duration when the arm returns, even if its deadline passed.
+        if (arm < 0 && !greet && book(p,t)) return;
         auto advance = [&](int &cursor, NSString *track) {
             if (cursor < 0) {
                 cursor = 0;
@@ -75,6 +77,7 @@ struct StageMotion {
             return cursor;
         };
         if (arm >= 0 || greet) {
+            if (page >= 0) pageEnd = 0;
             greet = false;
             p.wave = advance(arm,@"wave");
             p.face = 0;

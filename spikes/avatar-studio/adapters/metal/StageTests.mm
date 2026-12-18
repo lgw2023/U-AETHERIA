@@ -61,8 +61,20 @@ int main(int argc, char **argv) {
         check(held.walk<0,"pause");
         m.act(held,7,{},false,false);
         check(held.walk==1,"resume");
-        m.act(held,7.1,{},false,true);
-        check(held.wave==0,"greeting");
+        auto greet = [](StageMotion &state, double now) {
+            int count = int([state.index[@"wave"] count]);
+            for (int i=0;i<=count;i++) {
+                Pose frame;
+                state.act(frame,now,{},false,i==0);
+                check(frame.book<0 && frame.walk<0 && !frame.travel &&
+                      frame.wave==(i<count ? i : -1),"visible greeting");
+                now += .04;
+            }
+            Pose next;
+            state.act(next,now,{},false,false);
+            return next;
+        };
+        check(greet(m,7.1).walk==2,"resume after invitation");
         StageMotion clicks;
         clicks.index = r.pool.index;
         for (int i=0;i<11;i++) {
@@ -84,6 +96,10 @@ int main(int argc, char **argv) {
                 render(page);
                 now = reader.pageEnd;
             }
+            StageMotion paused = reader;
+            Pose resumed = greet(paused,now-.001);
+            check(resumed.book==(work ? 13 : 31) && resumed.work==work &&
+                  paused.pageEnd>now,"resume page after invitation");
             Pose rest;
             reader.act(rest,now,{},false,false);
             check(rest.book<0 && rest.face==(work ? 8 : 0),"book end");

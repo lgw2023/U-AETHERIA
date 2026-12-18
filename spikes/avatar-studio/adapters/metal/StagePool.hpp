@@ -133,9 +133,12 @@ struct StagePool {
             auto size = [device heapTextureSizeAndAlignWithDescriptor:desc].size;
             check(size <= budget, "stage allocation");
             trim(budget-size);
-            check(resident+size <= budget, "stage working set");
+            check(resident <= budget-size, "stage working set");
             Texture tex = [device newTextureWithDescriptor:desc];
-            check(tex && tex.allocatedSize <= budget-resident, "texture budget");
+            auto actual = tex.allocatedSize;
+            check(tex && actual <= budget, "texture allocation");
+            if (actual > size) trim(budget-actual);
+            check(resident <= budget-actual, "texture budget");
             vector<uint32_t> pixels(w*h);
             auto space = CGColorSpaceCreateDeviceRGB();
             auto ctx = CGBitmapContextCreate(pixels.data(),w,h,8,w*4,space,
@@ -147,7 +150,7 @@ struct StagePool {
             CGImageRelease(image);
             CGDataProviderRelease(provider);
             [tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels.data() bytesPerRow:4*w];
-            resident += tex.allocatedSize;
+            resident += actual;
             peak = max(peak,resident);
             misses++;
             cache.emplace(name,Entry{tex,++clock});

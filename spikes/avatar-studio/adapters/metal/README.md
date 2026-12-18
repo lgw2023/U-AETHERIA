@@ -91,6 +91,11 @@ PYTHONPATH="$PWD" python3.12 -B spikes/avatar/pet/metal_invite_acceptance.py "$O
 `-DMETAL_INVITE_DRAG`、`-DMETAL_INVITE_AUDIT_FAULT`，各自固定配置后用 `drag`、`fault`。
 插桩只向独立窗口发本地事件。paired 检查继续聊天、跳过文字绘制、原因、关闭、暂停、
 丢失首次写回复后只读确认，以及暂挂本次子进程后的回退和重配。全部使用十秒 mock 调度。
+
+C03 收到邀请时暂停步态或书本，切至挥手动作。仅正面和挥手帧可取证。邀请像素和
+drawable 在同一发布命令缓冲中复制。恢复时接续原步态或重新计时当前书页。
+移动窗口、重新开始位移或用户输入都会撤销邀请。
+
 ## R-P5 栖光 C03 原版服装
 
 启动配置沿用原来的三个字段 `binary`、`package`、`sha256`。包路径指向准备后的单文件，重新计算这三个文件的摘要。蓝色大肥鱼继续走原来的 pose-v1 准备和检查路径。正式桌宠、邀请回执和默认入口不变。
