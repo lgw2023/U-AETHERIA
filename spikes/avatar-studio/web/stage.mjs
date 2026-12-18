@@ -575,7 +575,7 @@ else if(native){
   const file=$('file').files[0];if(!file)return;
   $('file').value='';$('open').disabled=true;
   try{
-   await openPlayer(await unpack(file));$('open').textContent='重新加载';
+   await openPlayer(await unpack(file,'c03-stage-v1'));$('open').textContent='重新加载';
   }catch(error){failed(error)}finally{$('open').disabled=false}
  };
 }

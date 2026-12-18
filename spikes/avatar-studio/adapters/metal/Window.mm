@@ -108,7 +108,7 @@ struct Ticket {
     record(@"ready");
     _origin = mono();
     _motion.last = -1;
-    _motion.start = -1;
+    _motion.attention = {};
     _motion.shown = {};
     _motion.changed = true;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1. / 60
@@ -239,7 +239,7 @@ struct Ticket {
         }
         t = double(_seq);
     }
-    if (!_motion.next(t, tap, p) && !compare)
+    if (!_motion.next(t, {tap ? Input::touch : Input::none}, p) && !compare)
         return;
     if (![self valid:f]) {
         _motion.changed = true;
