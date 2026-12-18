@@ -477,6 +477,10 @@ struct Ticket {
     if (protocol || [_mode isEqual:@"probe"]) {
         _pointer = [[PointerView alloc] initWithFrame:_window.contentView.bounds];
         _window.contentView = _pointer;
+    }
+    // ignoresMouseEvents alone does not suppress active tracking areas.
+    // The unattended probe receives only the local events in exercise.
+    if (protocol) {
         _window.delegate = self;
         _window.acceptsMouseMovedEvents = YES;
         [_pointer addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect

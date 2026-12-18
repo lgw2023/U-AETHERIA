@@ -1,4 +1,5 @@
 """Run the same local NSEvents against a trusted export and two procedural rigs."""
+from itertools import groupby
 from pathlib import Path
 import sys
 import tempfile
@@ -9,8 +10,11 @@ from test_native import run
 def check(binary, package):
     rows = run(binary, package, 'probe')
     events = [row for row in rows if row['name'] == 'pointer']
-    assert {'follow', 'drag', 'press', 'touch', 'return', 'idle'} == {e['phase'] for e in events}
-    assert (events[-1]['hits'], events[-1]['misses'], events[-1]['phase']) == (3, 1, 'idle')
+    phases = [phase for phase, _ in groupby(e['phase'] for e in events)]
+    assert phases == ['idle', 'follow', 'press', 'drag', 'return',
+                      'press', 'touch', 'press', 'touch', 'idle'], phases
+    counts = events[-1]['hits'], events[-1]['misses']
+    assert counts == (3, 1), counts
     assert any(e['phase'] == 'follow' and e['g'] < -.1 for e in events)
     assert any(e['phase'] == 'drag' and e['g'] > .5 for e in events)
     assert any(e['hits'] == 3 and e['phase'] == 'touch' and e['h'] > .25 for e in events)
