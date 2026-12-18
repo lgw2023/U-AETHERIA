@@ -78,11 +78,15 @@ def authority(store, request):
 
 
 @dataclass(frozen=True)
-class Access:
+class GateAccess:
     scope: tuple
     permission: int
     actor: str
     receipt: tuple
+
+
+@dataclass(frozen=True)
+class Access(GateAccess):
     version: int
     generation: int
     external: int
@@ -203,6 +207,27 @@ def graph(db, access, key, now, boundaries, cache):
 
     walk(key, 1, set())
     return nodes
+
+
+def witness_current(store, access, ref, now):
+    """Check the complete metadata graph before reading any quoted text."""
+    key = ref["memory_id"], ref["version"]
+    sources = [ref, *ref["progress_sources"]]
+    frozen = {(r["memory_id"], r["version"]): r["recall_receipt"] for r in sources}
+    if not all(access.receipt) or len(frozen) != len(sources):
+        return False
+    try:
+        nodes = graph(store.db, access, key, now, [], {})
+        if frozen != {k: node[0] for k, node in nodes.items()}:
+            return False
+        end = min(node[1] for node in nodes.values())
+        if ref["valid_until"] != (None if end == END else end):
+            return False
+        details = typed_memory.closure(store.memory, access.scope[:2], access.permission, *key, at=now)
+        return (frozen.keys() == details.keys()
+                and sha256(details[key]["payload"]["content"].encode()).hexdigest() == ref["content_sha256"])
+    except Rejected:
+        return False
 
 
 def bodies(db, access, nodes):

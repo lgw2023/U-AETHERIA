@@ -1141,6 +1141,15 @@ class CognitiveContextOrchestrator:
             if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
                 issues.append(ContextIssue("memory", "memory_subject_changed", ref))
                 continue
+            if live_mode and self.store.memory.typed:
+                from .typed_memory import version_kind
+                if version_kind(self.store.memory, scope[:2], ref["memory_id"], ref["version"]):
+                    from .hybrid_recall import GateAccess, witness_current
+                    access = GateAccess(scope, revision, ref["subject_actor_id"],
+                                        (digest(saved_recipient), self.recall_binding(scope)))
+                    if ref["type"] != "summary" or not witness_current(self.store, access, ref, now):
+                        issues.append(ContextIssue("memory", "memory_use_revoked", ref))
+                    continue
             if (ref.get("progress") and self.store.memory_projection.revision(scope[:2])
                     != manifest["memory_review_revision"]):
                 issues.append(ContextIssue("memory", "progress_changed", ref))
@@ -1162,18 +1171,6 @@ class CognitiveContextOrchestrator:
                     AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
                     (ref["memory_id"],ref["version"],ref.get("recall_receipt"),self.recall_binding(scope),
                      digest(saved_recipient),revision)).fetchone()
-                if live_mode and valid:
-                    from .typed_memory import closure, version_kind
-                    key = ref["memory_id"], ref["version"]
-                    if version_kind(self.store.memory, scope[:2], *key):
-                        # A truncated ancestor list must not hide a revoked receipt.
-                        frozen = {(r["memory_id"], r["version"]): r["recall_receipt"]
-                                  for r in (ref, *ref.get("progress_sources", ()))}
-                        try:
-                            valid = frozen == closure(self.store.memory, scope[:2], revision, *key, at=now,
-                                                      receipt=(digest(saved_recipient), self.recall_binding(scope)))
-                        except Rejected:
-                            valid = False
                 if not live_mode or not valid:
                     issues.append(ContextIssue("memory", "memory_use_revoked", ref))
         if strategy == LIVE_PERSONA_STRATEGY:

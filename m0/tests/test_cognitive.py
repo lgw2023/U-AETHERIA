@@ -353,13 +353,21 @@ class CognitiveTests(unittest.TestCase):
         live = self.cognitive.build_live_memory(request).manifest
         sources = [dict(memory_id=parent, version=1, recall_receipt=parent)]
         ref = dict(memory_id=child, version=1, recall_receipt=child, subject_actor_id=self.owner,
-                   progress_sources=sources)
+                   progress_sources=sources, type="summary", valid_until=None,
+                   content_sha256=sha256(b"Second").hexdigest())
         live["included_refs"]["memory"] = [ref]
         check = lambda: self.cognitive.check(scope, live, RECIPIENT)
         self.assertTrue(check().allows(), check())
-        ref["progress_sources"] = []
-        self.assertFalse(check().allows())
-        ref["progress_sources"] = sources
+        with patch("aetheria_m0.typed_memory.detail", side_effect=AssertionError("body read before consent")):
+            ref["progress_sources"] = []
+            self.assertFalse(check().allows())
+            ref["progress_sources"] = sources
+            self.store.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (parent,))
+            self.assertFalse(check().allows())
+            self.store.db.execute("UPDATE assisted_recall SET enabled=1 WHERE memory_id=?", (parent,))
+        self.assertTrue(check().allows())
+        with patch.dict(ref, content_sha256="0" * 64):
+            self.assertFalse(check().allows())
         self.store.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (child,))
         self.assertIn("memory_use_revoked", [i.reason for i in check().issues])
 
