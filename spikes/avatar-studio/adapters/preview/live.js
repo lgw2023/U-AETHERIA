@@ -8,7 +8,7 @@ const until=async f=>{
 };
 const click=(x,y)=>{
  const r=$('after').getBoundingClientRect();
- $('after').dispatchEvent(new MouseEvent('click',{clientX:r.left+x*r.width/1020,clientY:r.top+y*r.height/776}));
+ $('after').dispatchEvent(new MouseEvent('click',{clientX:r.left+x*r.width,clientY:r.top+y*r.height}));
 };
 const start=performance.now();
 const tray=() => window.petState().tray;
@@ -21,12 +21,17 @@ $('tray').querySelector('[data-action=wave]').click();
 if(tray()!=='hidden')throw Error('action left controls up');
 await until(()=>text('feedback').includes('招手'));
 const wave=text('feedback');
-$('reset').click();click(90,680);
+$('reset').click();click(...window.petState().walkPoint);
 await until(()=>text('direction')==='左侧'&&text('status')==='行走');
-const strip=$('after').getContext('2d').getImageData(0,314,1020,1).data;
-const indices=[];
-for(let x=0;x<1020;x++)if(strip[x*4+3]>200)indices.push(x);
-window.petInput("tap",(indices[0]+indices.at(-1))/2040,314/776);
+const canvas=$('after'),{width:w,height:h}=canvas;
+const [fx,fy]=window.petState().focus;
+const y=Math.floor(fy*h);
+const strip=canvas.getContext('2d').getImageData(0,y,w,1).data;
+let hit;
+for(let x=0;x<w;x++)if(strip[x*4+3]>200&&
+   (hit===undefined||Math.abs(x-fx*w)<Math.abs(hit-fx*w)))hit=x;
+if(hit===undefined)throw Error('no opaque target');
+window.petInput('tap',(hit+.5)/w,(y+.5)/h);
 await until(()=>text('feedback').includes('续走'));
 const touch=text('feedback');
 await until(()=>text('status')==='行走'&&!text('feedback').includes('续走'));

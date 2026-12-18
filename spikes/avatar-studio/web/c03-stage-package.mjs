@@ -14,3 +14,9 @@ export function validateStage({fps,rig,variant,interaction},png){
  for(const layers of [rig.left,variant.views])Object.values(layers).forEach(png);
  for(const group of [rig.link.arms,rig.link.legs])for(const p of Object.values(group.layers))png(p.url);
 }
+
+// Source registration for the legacy gait tracks, in their own world units.
+export const stageLayout={
+ size:[1020,776],home:[510,690],focus:[510,318.16],travel:[285,656,735,724],
+ front:[275.75,661,543,724],left:[235,661,543,724],right:[282,680,564,728],reach:135
+};

@@ -7,7 +7,7 @@ export function packAlpha(data,threshold){
  return bits;
 }
 
-export function desktopFrame(canvas,paint,root,threshold,offset,rebase){
+export function desktopFrame(canvas,paint,{root,size,image,focus,extent},threshold,rebase){
  const box=node=>{
    const {x,y,width,height}=node.getBoundingClientRect();
    return [x,y,width,height];
@@ -22,11 +22,12 @@ export function desktopFrame(canvas,paint,root,threshold,offset,rebase){
    mask.canvas.width=w;mask.canvas.height=h;
  }
  mask.clearRect(0,0,w,h);
- mask.drawImage(paint,offset[0]*w/1020,offset[1]*h/776,w,h);
+ const [x,y,width,height]=image;
+ mask.drawImage(paint,x*w/size[0],y*h/size[1],width*w/size[0],height*h/size[1]);
  const bits=packAlpha(mask.getImageData(0,0,w,h).data,threshold);
  let bytes='';
  for(let i=0;i<bits.length;i+=8192)bytes+=String.fromCharCode(...bits.subarray(i,i+8192));
- return {kind:'frame',rect,w,h,root,rebase,mask:btoa(bytes),
+ return {kind:'frame',rect,w,h,size,focus,extent,root,rebase,mask:btoa(bytes),
    tray:box(document.getElementById('tray'))};
 }
 let mask;

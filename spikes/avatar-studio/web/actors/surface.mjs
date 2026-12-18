@@ -9,7 +9,7 @@ export {off,Swing,rate};
 import {Arms,gesture,rest} from './motion.mjs';
 import {course,gait,Legs,section} from './gait.mjs';
 export {gait,section};
-import {mouth} from './mouth.mjs';
+import {boundMouth} from './mouth.mjs';
 const keys=[[0,0],[1,0],[1.36,.22],[1.58,.22],[1.92,.78],[2.12,.78],[2.4,.07],[2.6,.42],[2.92,.67],[3.16,.23],[3.38,.56],[3.72,0],[4.4,0],[4.76,.32],[5.12,.84],[5.42,.18],[5.72,.62],[6,0],[6.3,.23],[6.65,.83],[6.8,.83],[6.94,0],[8,0]];
 function aperture(t,ramp){
   for(let i=1;i<keys.length;i++)if(t<=keys[i][0]){
@@ -47,8 +47,10 @@ export class SurfaceRig{
       ['UnderSkirt','behind'],['StrideL','over'],['SeamR','behind'],['UpperR','over']
     ])});
     this.pose=new PoseEvaluator(model.recipe,model.geometry);
-    this.surfaces=[...this.eyes,mouth(link.art),...link.arches.map(brow)];
+    this.mouth=boundMouth(link,model.recipe.canvas.size);
+    this.surfaces=[...this.eyes,this.mouth,...link.arches.map(brow)];
     this.slots=this.surfaces.map(e=>{
+      if(!e)return null;
       const part=model.geometry.parts.find(p=>p.id===(reference?'Full':e.id??(e.side==='center'?link.speech:link.orbits[e.side])));
       require(part&&(reference||part.side===e.side),'wrong surface');
       const [x,y,X,Y]=part.bounds;
@@ -94,11 +96,11 @@ export class SurfaceRig{
         frame.parts.find(x=>x.id===q.id).vertices=q.geometry.vertices;
       }
     }
-    this.update(2,[p.open,p.smile,['spill','leak','noCorners','noWarm','hideInside'].includes(fault)?fault:'full']);
+    if(this.mouth)this.update(2,[p.open,p.smile,['spill','leak','noCorners','noWarm','hideInside'].includes(fault)?fault:'full']);
     const browMode=['noInk','overHair'].includes(fault)?fault:'';
     this.update(3,[p.liftR,p.curveR,browMode]);
     this.update(4,[p.liftL,p.curveL,browMode]);
-    if(fault==='pin'){
+    if(this.mouth&&fault==='pin'){
       const q=this.slots[2].part;
       frame.parts.find(x=>x.id===q.id).vertices=q.geometry.vertices;
     }

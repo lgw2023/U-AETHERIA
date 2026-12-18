@@ -37,6 +37,7 @@ struct Renderer : Model {
         moving = texture(ew, eh, true);
         backing = texture(ew, eh, true);
         patch = texture(ew, eh, true);
+        // Window serializes audits with _busy. Multiple in-flight audits need per-frame status slots.
         status = [dev newBufferWithLength:8 options:MTLResourceStorageModeShared];
     }
     enum Pass { Composite, Protected, Centered, Moving, Backing };

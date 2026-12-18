@@ -44,3 +44,4 @@ html:has(.native.compact){overflow:hidden}
 #extras>div{border-top:1px solid #344c44;margin-top:4px;padding-top:4px}
 @keyframes reveal{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#tray{animation:none!important}}
+.native.compact #after{max-width:calc((100vh - 130px)*var(--ratio));margin:auto}

@@ -5,10 +5,12 @@
 #import <libproc.h>
 #import <mach/mach_time.h>
 #include "Renderer.hpp"
-#include <memory>
+#include "Pointer.hpp"
+static bool protocol = false;
 
 static double mono() { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
 static void record(NSString *event, NSDictionary *fields = @{}) {
+    if (protocol && ![event isEqual:@"state"]) return;
     struct proc_taskinfo t = {};
     mach_timebase_info_data_t scale;
     mach_timebase_info(&scale);
@@ -31,10 +33,16 @@ struct Ticket {
     double deadline;
     CAMetalLayer *surface;
 };
-@interface Preview : NSObject <NSApplicationDelegate>
+@interface Preview : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
 @implementation Preview {
     NSWindow *_window;
+    PointerView *_pointer;
+    NSInteger _displayed, _modulated, _pulses;
+    NSString *_pulse, *_phase, *_style;
+    BOOL _pulsing;
+    Event _event;
+    Attention _previous;
     CAMetalLayer *_surface;
     NSTimer *_timer;
     shared_ptr<Renderer> _engine;
@@ -78,6 +86,8 @@ struct Ticket {
     [_timer invalidate];
     _timer = nil;
     _epoch++;
+    _pointer.published = nil;
+    _pointer.queue = nil;
     [_surface removeFromSuperlayer];
     _surface = nil;
     _engine.reset();
@@ -101,14 +111,17 @@ struct Ticket {
     _surface.framebufferOnly = NO;
     _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
     _surface.drawableSize = CGSizeMake(r.w, r.h);
-    double width = 620. * r.w / r.h;
-    _surface.frame = CGRectMake((880 - width) / 2, 0, width, 620);
+    double scale = min(880. / r.w, 620. / r.h);
+    double width = r.w * scale, height = r.h * scale;
+    _surface.frame = CGRectMake((880 - width) / 2, (620 - height) / 2, width, height);
+    _pointer.image = _surface.frame;
+    _pointer.queue = r.queue;
     [_window.contentView.layer addSublayer:_surface];
     [CATransaction flush];
     record(@"ready");
     _origin = mono();
     _motion.last = -1;
-    _motion.start = -1;
+    _motion.attention = {};
     _motion.shown = {};
     _motion.changed = true;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1. / 60
@@ -117,9 +130,21 @@ struct Ticket {
                                                  [self tick];
                                                }];
 }
+- (void)reply:(BOOL)accepted {
+    record(@"state", @{
+        @"ready": @(_seq > 0), @"accepted": @(accepted), @"visible": @([self visible]),
+        @"displayed": @(_displayed), @"modulated": @(_modulated), @"pulses": @(_pulses),
+        @"pulsing": @(_pulsing), @"phase": _phase ?: @"idle", @"style": _style ?: NSNull.null,
+        @"gesture": @(_motion.attention.name()), @"frames": @(_seq), @"completed": @(_completed),
+        @"callbacks": @(_callbacks), @"presented": @(_presented), @"retired": @(_retired)
+    });
+}
+- (void)windowDidResignKey:(NSNotification *)note { [_pointer cancel]; }
+- (BOOL)windowShouldClose:(NSWindow *)window { [self finish:0]; return NO; }
 - (void)finish:(int)code {
     [self log:@"exit"];
     [self releaseStage];
+    _window.delegate = nil;
     [_window close];
     exit(code);
 }
@@ -137,6 +162,7 @@ struct Ticket {
 }
 - (void)publish:(Ticket)f row:(Pose)p time:(double)t renderer:(shared_ptr<Renderer>)r {
     if (![self valid:f]) {
+        _motion.attention = _previous;
         _motion.changed = true;
         _retired++;
         _busy = NO;
@@ -144,6 +170,8 @@ struct Ticket {
     }
     id<CAMetalDrawable> drawable = [_surface nextDrawable];
     if (!drawable || drawable.layer != _surface || ![self valid:f]) {
+        _motion.attention = _previous;
+        _motion.changed = true;
         _retired++;
         _busy = NO;
         return;
@@ -185,6 +213,7 @@ struct Ticket {
       });
     }];
     if (![self valid:f]) {
+        _motion.attention = _previous;
         _motion.changed = true;
         _retired++;
         _busy = NO;
@@ -193,6 +222,29 @@ struct Ticket {
     [cmd presentDrawable:drawable];
     [cmd commit];
     _seq = f.sequence;
+    _event = {};
+    if (_pointer) {
+        Texture next = _pointer.published ?: r->texture(r->w,r->h,true);
+        _pointer.published = r->full;
+        r->full = next;
+        if ([_mode isEqual:@"probe"])
+            record(@"pointer", @{@"hits":@(_pointer.hits), @"misses":@(_pointer.misses),
+                                 @"phase":@(_motion.attention.name()), @"h":@(p.h), @"g":@(p.g)});
+    }
+    if (protocol) {
+        NSDictionary *packet = _motion.packet;
+        _displayed = _motion.active ? [packet[@"sequence"] integerValue] : 0;
+        _phase = _displayed ? packet[@"phase"] : @"idle";
+        _style = _displayed && packet[@"style"] != NSNull.null ? packet[@"style"][@"state"] : nil;
+        _pulsing = _motion.invite >= 0;
+        if (_displayed && !p.touch && (abs(p.h-_motion.baseline.h)>1e-6 || abs(p.g-_motion.baseline.g)>1e-6)) {
+            _modulated++;
+            if (_pulsing && ![_pulse isEqual:packet[@"invite"][@"event_id"]]) {
+                _pulse = packet[@"invite"][@"event_id"];
+                _pulses++;
+            }
+        }
+    }
     r->prior = r->world;
     bool start = p.touch && !_motion.shown.touch, end = !p.touch && _motion.shown.touch;
     _motion.shown = p;
@@ -206,8 +258,11 @@ struct Ticket {
         _returns++;
         [self log:@"idle"];
     }
-    if (_seq == 1)
+    if (_seq == 1) {
         [self log:@"firstSafe"];
+        if (protocol) { [self reply:NO]; [self listen]; }
+        if ([_mode isEqual:@"probe"]) [self exercise];
+    }
     if ([_mode isEqual:@"static"])
         [_timer invalidate];
     if ([_mode isEqual:@"signal"])
@@ -218,6 +273,7 @@ struct Ticket {
         return;
     if (_busy || _paused || _stopped || (_seq && [_mode isEqual:@"static"]))
         return;
+    if (![self visible]) return;
     auto r = _engine;
     double now = mono();
     bool first = r->prior.empty();
@@ -239,9 +295,13 @@ struct Ticket {
         }
         t = double(_seq);
     }
-    if (!_motion.next(t, tap, p) && !compare)
+    if (tap) _event = {Input::touch};
+    if (_pointer && !first && _event.type == Input::none) _event = [_pointer take];
+    _previous = _motion.attention;
+    if (!_motion.next(t, _event, p) && !compare)
         return;
     if (![self valid:f]) {
+        _motion.attention = _previous;
         _motion.changed = true;
         return;
     }
@@ -249,7 +309,7 @@ struct Ticket {
         f.deadline = now;
     if (_motion.active)
         f.deadline = min(f.deadline, mono() + (_motion.expiry() - wall()) / 1000);
-    if (!r->pose(p, tap)) {
+    if (!r->pose(p, _motion.attention.interrupt)) {
         [self fail:4];
         return;
     }
@@ -299,6 +359,7 @@ struct Ticket {
 }
 - (void)warm {
     _started = YES;
+    if (protocol) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
       if ([self->_mode isEqual:@"background"]) {
           [self log:@"beforeHide"];
@@ -340,30 +401,61 @@ struct Ticket {
                                                        });
                                       }];
 }
+// Deliver only window-local synthetic events. Probe windows ignore system input.
+- (void)exercise {
+    void (^send)(double,NSEventType,double,double) = ^(double seconds, NSEventType type, double u, double v) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            PointerView *view = self->_pointer;
+            CGRect r = view.image;
+            NSPoint p = NSMakePoint(r.origin.x + r.size.width*u, r.origin.y + r.size.height*v);
+            NSEvent *event = [NSEvent mouseEventWithType:type location:p modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:self->_window.windowNumber
+                context:nil eventNumber:1 clickCount:1 pressure:1];
+            if (type == NSEventTypeMouseMoved) [view mouseMoved:event];
+            else [self->_window sendEvent:event];
+        });
+    };
+    send(.05,NSEventTypeLeftMouseDown,.01,.99);
+    send(.06,NSEventTypeLeftMouseUp,.01,.99);
+    send(.12,NSEventTypeMouseMoved,.15,.5);
+    send(.24,NSEventTypeMouseMoved,.8,.5);
+    send(.45,NSEventTypeLeftMouseDown,.5,.5);
+    send(.55,NSEventTypeLeftMouseDragged,.95,.5);
+    send(.85,NSEventTypeLeftMouseUp,.95,.5);
+    for (double t : {1.15,1.32}) {
+        send(t,NSEventTypeLeftMouseDown,.5,.5);
+        send(t+.005,NSEventTypeLeftMouseUp,.5,.5);
+    }
+}
 - (void)listen {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
       char line[2048];
       while (fgets(line, sizeof line, stdin)) {
-          if (!strchr(line, '\n'))
-              return;
+          if (!strchr(line, '\n')) break;
           @autoreleasepool {
               NSData *raw = [NSData dataWithBytes:line length:strlen(line)];
-              NSDictionary *packet = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
+              NSDictionary *packet = [NSJSONSerialization JSONObjectWithData:raw options:NSJSONReadingFragmentsAllowed error:nil];
               dispatch_sync(dispatch_get_main_queue(), ^{
                 BOOL accepted = !self->_paused && !self->_stopped && self->_motion.accept(packet, wall());
-                record(@"signal", @{@"accepted" : @(accepted)});
+                if (accepted) self->_generation++;
+                if (protocol) [self reply:accepted];
+                else record(@"signal", @{@"accepted" : @(accepted)});
               });
           }
       }
+      if (protocol) dispatch_async(dispatch_get_main_queue(), ^{
+          if (!self->_stopped) [self finish:0];
+      });
     });
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     NSArray *args = NSProcessInfo.processInfo.arguments;
+    if (protocol) args = @[args[0],args[1],@"preview",@"1",args[2]];
     check(args.count == 5, "arguments");
     _file = args[1];
     _mode = args[2];
     _duration = [args[3] doubleValue];
-    check([@[ @"static", @"idle", @"recovery", @"background", @"fault", @"compare", @"signal", @"stale" ]
+    check([@[ @"static", @"idle", @"recovery", @"background", @"fault", @"compare", @"signal", @"stale", @"preview", @"probe" ]
               containsObject:_mode] &&
               _duration > 0,
           "mode");
@@ -377,11 +469,24 @@ struct Ticket {
     _generation = [_motion.binding[@"presentation_generation"] integerValue];
     _session = NSUUID.UUID.UUIDString;
     _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 880, 620)
-                                          styleMask:NSWindowStyleMaskTitled
+                                          styleMask:NSWindowStyleMaskTitled | (protocol ? NSWindowStyleMaskClosable : 0)
                                             backing:NSBackingStoreBuffered
                                               defer:NO];
     _window.level = NSFloatingWindowLevel;
-    _window.ignoresMouseEvents = YES;
+    _window.ignoresMouseEvents = !protocol;
+    if (protocol || [_mode isEqual:@"probe"]) {
+        _pointer = [[PointerView alloc] initWithFrame:_window.contentView.bounds];
+        _window.contentView = _pointer;
+    }
+    // ignoresMouseEvents alone does not suppress active tracking areas.
+    // The unattended probe receives only the local events in exercise.
+    if (protocol) {
+        _window.delegate = self;
+        _window.acceptsMouseMovedEvents = YES;
+        [_pointer addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                  options:NSTrackingActiveAlways | NSTrackingInVisibleRect | NSTrackingMouseMoved |
+                          NSTrackingMouseEnteredAndExited owner:_pointer userInfo:nil]];
+    }
     _window.releasedWhenClosed = NO;
     _window.title = @"Avatar Studio · Metal";
     _window.contentView.wantsLayer = YES;
@@ -396,7 +501,8 @@ struct Ticket {
     });
 }
 @end
-int main() {
+int main(int argc, char **argv) {
+    protocol = argc == 3;
     @autoreleasepool {
         record(@"launch");
         auto app = NSApplication.sharedApplication;

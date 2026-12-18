@@ -40,11 +40,14 @@ static double ease(double x) {
     x = clamp(x, 0., 1.);
     return x < .5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
 }
+#include "Attention.hpp"
 struct Motion {
+    Attention attention;
+    Pose baseline;
     NSDictionary *binding, *packet = nil;
     NSMutableSet *seen = [NSMutableSet set], *retired = [NSMutableSet set];
-    double invite = -1, start = -1, last = -1;
-    Pose from, shown;
+    double invite = -1, last = -1;
+    Pose shown;
     bool changed = true;
     bool accept(NSDictionary *p, double now) {
         if (!exact(p, @[
@@ -87,13 +90,14 @@ struct Motion {
     }
     double expiry() { return [packet[@"expires_at"] doubleValue]; }
     bool active = false;
-    bool next(double t, bool tap, Pose &p) {
+    bool next(double t, Event event, Pose &p) {
         double u = fmod(t, 8.);
         auto pulse = [&](double a, double b, double c, double d) {
             return smooth((u - a) / b) - smooth((u - a - b - c) / d);
         };
         double h = .54 * pulse(.45, 1.2, .65, 1.1) - .42 * pulse(4.3, 1, .6, 1.35);
         double g = .55 * pulse(.25, .23, 1.8, .36) - .44 * pulse(4.1, .21, 1.44, .45);
+        baseline = {max(0., h), g};
         bool live = expiry() > wall(), speaking = false;
         if (live) {
             id style = packet[@"style"], s = style == NSNull.null ? nil : style[@"state"];
@@ -116,7 +120,7 @@ struct Motion {
                 h += .025 * (1 + b);
             }
         }
-        if (!live || tap || start >= 0)
+        if (!live || event.type != Input::none || attention.phase != Attention::idle)
             invite = -1;
         if (invite == -2)
             invite = t;
@@ -131,27 +135,15 @@ struct Motion {
                 g += .05 * c;
             }
         }
-        if (tap) {
-            start = t;
-            from = shown;
-        }
-        // Center tap on a positive-only checked head. Breath and blink are bound to zero.
-        if (start >= 0) {
-            double age = t - start;
-            if (age < 1.8 - 1e-10) {
-                double fall = smooth((age - 1.08) / .72);
-                h = age < .86 ? (from.h + (.58 - from.h) * ease(age / .34)) * (1 - ease((age - .46) / .40))
-                              : max(h, 0.) * fall;
-                g = age < .175 ? from.g * (1 - smooth(age / .175)) : g * fall;
-            } else
-                start = -1;
-        }
-        p = {max(0., h), g, start >= 0};
+        Attention candidate = attention;
+        candidate.sample(t, event, {h,g});
+        p = {max(0., candidate.pose.h), candidate.pose.g, candidate.phase != Attention::idle};
         double eye = abs(g - shown.g), head = abs(p.h - shown.h);
-        bool due = changed || active != live || speaking || invite >= 0 || shown.touch || p.touch ||
+        bool due = event.type != Input::none || changed || active != live || speaking || invite >= 0 || shown.touch || p.touch ||
                    last < 0 || eye > .052 || head > .012 ||
                    ((eye > .002 || head > .001) ? t * 1000 - last * 1000 >= 32
                                                 : ((eye || head) && t * 1000 - last * 1000 >= 240));
+        if (due) attention = candidate;
         active = live;
         changed = false;
         return due;
