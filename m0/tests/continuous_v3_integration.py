@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from aetheria_m0 import hybrid_recall, memory_api, memory_extraction_v3 as v3
 from aetheria_m0.cognitive import LiveMemoryContextRequest
+from aetheria_m0.continuous_memory import DAY, INTERVAL
 from aetheria_m0.identity import new_id, now_ms, Rejected
 from m0.tests.model_gateway_integration import cognition
 from m0.tests.test_memory import source, scopes_card
@@ -154,7 +155,67 @@ async def switch_conversation(dsh):
                 print("same character, fresh sources, shared usage, pause and revoke passed", flush=True)
 
 
+async def development_consent(dsh):
+    with TemporaryDirectory() as tmp, provider() as endpoint:
+        root = Path(tmp).resolve()
+        cfg = route(root, endpoint)
+        terms = dict(maximum=None, days=None)
+        with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key, "AETHERIA_DEV_CONTINUOUS":"1"}):
+            async with boot(root, endpoint, dsh) as s:
+                driver, store = s.core.continuous, s.core.store
+                now = (now_ms() // 60000 + 1) * 60000 + 1000
+                driver.clock = store.cognition_clock = lambda: now
+                cognition(s, "mode", mode="local", revision=cognition(s, "status")["revision"])
+                bounded = dict(maximum=8, days=7)
+                preview = cognition(s, "follow_review", **bounded)
+                cognition(s, "follow_authorize", **bounded, review=preview["review"])
+                for i in range(9):
+                    source(store, s.scope, new_id(), f"我完成了第{i+1}幅素描。")
+                plan = cognition(s, "follow_review", **terms)
+                assert plan["unlimited"] and plan["keep_pending"]
+                try:
+                    cognition(s, "follow_authorize", **terms, review=preview["review"])
+                except Rejected as exc:
+                    assert str(exc) == "authorization_changed"
+                else:
+                    raise AssertionError("old preview widened")
+                st = cognition(s, "follow_authorize", **terms, review=plan["review"])
+                assert st["maximum"] is st["expires_at"] is None and st["queued"] == 9
+                endpoint.responder = lambda *_: json.dumps(dict(schema=v3.SCHEMA, kind="none"))
+                for i in range(9):
+                    s.delivery("presence", available=True, cognition_idle=True)
+                    driver.tick()
+                    assert driver.active
+                    await asyncio.wait_for(driver.task, 8)
+                    driver.tick()
+                    assert not driver.active
+                    now += INTERVAL
+                assert len(endpoint.requests) == 9
+                s.delivery("retire")
+                now += 8 * DAY
+                driver.refresh_binding()
+                other = scopes_card(store, s.scope.character_id)
+                cognition(s, "switch", next_conversation_id=other.conversation_id)
+                s.scope = other
+                st = cognition(s, "status")
+                assert st["used"] == st["sent"] == 9 and st["full_message_api"]["unlimited"]
+                assert st["full_message_api"]["state"] == "authorized"
+                st = cognition(s, "revoke", revision=st["revision"])
+                assert st["full_message_api"]["state"] == "not_authorized"
+                print("dev: preserved 9 pending, interval enforced, 9 sent, day 8 switch and revoke passed")
+        with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key, "AETHERIA_DEV_CONTINUOUS":"0"}):
+            async with boot(root, endpoint, dsh, s.scope.character_id) as other:
+                cognition(other, "mode", mode="local", revision=cognition(other, "status")["revision"])
+                try:
+                    cognition(other, "follow_review", **terms)
+                except Rejected as exc:
+                    assert str(exc) == "invalid_request"
+                else:
+                    raise AssertionError("unlimited consent outside development")
+
+
 async def main(dsh):
+    await development_consent(dsh)
     await switch_conversation(dsh)
     for kind in ("none", "invalid", "fact", *v3.KINDS):
         await scenario(dsh, kind)
