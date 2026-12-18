@@ -57,7 +57,7 @@ struct Motion {
     Pose baseline;
     NSDictionary *binding, *packet = nil;
     NSMutableSet *seen = [NSMutableSet set], *retired = [NSMutableSet set];
-    double invite = -1, last = -1;
+    double invite = -1, last = -1, contribution = 0;
     Pose shown;
     bool changed = true;
     bool accept(NSDictionary *p, double now) {
@@ -137,6 +137,7 @@ struct Motion {
             invite = -1;
         if (invite == -2)
             invite = t;
+        contribution = 0;
         if (invite >= 0) {
             double r = (t - invite) / .6;
             if (r >= 1) {
@@ -144,8 +145,11 @@ struct Motion {
                 changed = true;
             } else {
                 double c = pow(sin(M_PI * r), 2);
+                Pose before = caps.map({h,g,false,breath});
                 h += .08 * c;
                 g += .05 * c;
+                Pose after = caps.map({h,g,false,breath});
+                if (abs(after.h-before.h)>1e-6 || abs(after.g-before.g)>1e-6) contribution = c;
             }
         }
         Attention candidate = attention;

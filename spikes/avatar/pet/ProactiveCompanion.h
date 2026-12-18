@@ -2,6 +2,14 @@
 
 @class PortraitView;
 
+static inline NSPoint companionOrigin(NSRect work, NSRect anchor, NSSize size) {
+    CGFloat x = NSMinX(anchor) - size.width - 10;
+    if (x < NSMinX(work)) x = NSMaxX(anchor) + 10;
+    x = MAX(NSMinX(work), MIN(x, NSMaxX(work) - size.width));
+    CGFloat y = MAX(NSMinY(work), MIN(NSMaxY(anchor) - size.height, NSMaxY(work) - size.height));
+    return NSMakePoint(x, y);
+}
+
 @interface ProactiveCompanion : NSObject
 - (instancetype)initWithPet:(NSPanel *)pet journalDirectory:(NSURL *)directory;
 @property(nonatomic, copy) NSDictionary *binding;
@@ -11,6 +19,8 @@
 @property(copy) PortraitView *(^portrait)(void);
 @property(copy) void (^openChat)(void);
 - (void)poll;
+@property(nonatomic) BOOL desktop;
+- (void)desktopLost;
 @property(copy) void (^willPresent)(void);
 @property(readonly) BOOL ownsPresentation;
 - (void)interrupt;
