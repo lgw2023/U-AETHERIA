@@ -154,7 +154,7 @@ export function turns(score,seed=93,gate){
    const [,name,arg]=script[index++];command(name,arg)
    if(index===script.length){script=null;intent='manual'}
   }
-  if(tick>=resumeAt){resumeAt=Infinity;command('quiet')}
+  if(tick>=resumeAt&&!gate?.awaitingClose){resumeAt=Infinity;command('quiet')}
   if(tick>=deadline){clip=null;enter('listen')}
   const restore=social.step(tick,pos,kind==='quiet'&&mind.phase==='relax'&&mind.state(tick).attentionAge>3,!!script)
   if(social.phase==='offer'&&nextBlink-tick<ticks(.26)&&social.age(tick)<.72)nextBlink=tick+ticks(1.4)

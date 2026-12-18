@@ -18,6 +18,7 @@ export function pageScene(score,seed,contacts,policy='settle'){
    }
    return gate?.step(m,b)??'read'
   },
+  get awaitingClose(){return !!closure?.waiting},
   get preview(){return gate?.preview},
   get holding(){return closure&&!closure.waiting&&!closure.done},
   closeAim(tick,target){
@@ -59,6 +60,19 @@ export function pageScene(score,seed,contacts,policy='settle'){
  const engine=turns(score,seed,control)
  function event(name,arg){
   if(disposed)return false
+  // A direct call asks for company. Scripted brief glances still use recall.
+  if(name==='call'){
+   if(!closure&&engine.state().bookmark){
+    lastPage=false
+    closure=sequence(engine.state().tick,true)
+    closure.heard=true
+    closure.alert=true
+    closure.stage='acknowledge'
+    closure.ready=closure.at+84
+    if(gate?.state().active)gate.cancel(engine.state().bookmark)
+   }
+   name='recall'
+  }
   if(name==='reopen'){
    if(!closure?.done||!parked||engine.state().clip)return false
    Object.assign(closure,{opening:true,at:engine.state().tick,done:false,stage:'lower',until:0,speed:1,calledAt:-Infinity})
@@ -79,7 +93,7 @@ export function pageScene(score,seed,contacts,policy='settle'){
    return true
   }
   if(closure){
-   if(closure.waiting&&['study','turnPage'].includes(name))return false
+   if(closure.waiting&&gate?.state().active&&['study','turnPage'].includes(name))return false
    if(['withdraw','retry'].includes(name))return false
    if(['recall','interrupt','nod','short','tell','focus','listen','care'].includes(name)){
     closure.alert=true
@@ -113,7 +127,7 @@ export function pageScene(score,seed,contacts,policy='settle'){
   closure.landed=gate?.state().count??0;closure.at=tick;closure.waiting=false;closure.stage='finish'
   gate?.stop();gate=null;epoch++
   parked=engine.shelve()
-  engine.event(closure.alert?'focus':'quiet')
+  if(!closure.heard)engine.event(closure.alert?'focus':'quiet')
  }
  function advance(t){
   // Run the last page and the cover on consecutive controller ticks,
@@ -127,7 +141,10 @@ export function pageScene(score,seed,contacts,policy='settle'){
      continue
     }
     if(closure.waiting){
-     if(!gate.state().active)beginClose()
+     if(k>=(closure.ready??0)){
+      if(gate?.state().active)closure.stage='wait'
+      else beginClose()
+     }
      continue
     }
     if(closure.opening){

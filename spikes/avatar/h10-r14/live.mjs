@@ -63,7 +63,8 @@ export async function connect(a,show,body){
   if($('lastPage').disabled!==unavailable)$('lastPage').disabled=unavailable
   if($('lastPage').getAttribute('aria-pressed')!==String(s.lastPage))press($('lastPage'),s.lastPage)
   const closeTitle={lower:'低头看向书脊',unfold:'重新打开书',align:'把书扶稳',wait:'收稳这一页',finish:'读完这一行',fold:'合上书本',hold:'把书抱稳',listen:'侧耳倾听'}
-  const text=section&&!section.done&&observing?closeTitle[section.stage]:turning&&mark?.mode==='read'?(leaf.reversing?'收回书页':titlePage):leaf?.blocked?'保留原行':mark&&observing?title[mark.mode]:(observing?(labels[s.phase]||names[s.phase]):label[s.kind])+(s.clip?' · '+s.clip.text:'')
+  const reacting=s.called&&(section||mark)
+  const text=reacting?'听见呼唤':section?.opening&&section.until>s.tick&&observing?'侧耳倾听':section?.heard&&section.stage==='finish'?'准备合书':section&&!section.done&&observing?closeTitle[section.stage]:turning&&mark?.mode==='read'?(leaf.reversing?'收回书页':titlePage):leaf?.blocked?'保留原行':mark&&observing?title[mark.mode]:(observing?(labels[s.phase]||names[s.phase]):label[s.kind])+(s.clip?' · '+s.clip.text:'')
   const tag=mark?'模拟阅读 · 第 '+(mark.line+1)+' 行':s.intent==='reading'?'读到这里':s.intent==='embrace'?'抱书回应':s.intent==='drape'?'侧耳倾听示范':s.intent==='together'?'相伴示范':s.intent==='auto'?'自由陪伴':s.intent==='attention'?'注意力示范':s.intent==='exchange'?'互动示范':'手动互动'
   const sec=Math.floor(observing?s.attentionAge:s.age)
   const meter=tag+'　 /　 '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
@@ -124,7 +125,7 @@ export async function connect(a,show,body){
  function send(name,arg){
   if(disposed)return
   const prior=sim.state().closure
-  if(prior&&!prior.done&&['study','turnPage','reading','chapter'].includes(name)&&prior.waiting)return
+  if(prior?.waiting&&sim.state().leaf?.active&&['study','turnPage','reading','chapter'].includes(name))return
   if(['short','tell','exchange','embrace','chapter'].includes(name))enable()
   if(['reading','study','chapter','turnPage'].includes(name))select('openBook')
   if(name==='embrace')select('closedBook')
@@ -158,8 +159,8 @@ export async function connect(a,show,body){
   const leaf=sim.state().leaf
   send(leaf?.blocked?'retry':leaf?.active?'withdraw':'turnPage')
  }
- $('portrait').onclick=()=>send('recall')
- for(const e of events)e.onclick=()=>send(e.dataset.event)
+ $('portrait').onclick=()=>send('call')
+ for(const e of events)e.onclick=()=>send(e.dataset.event==='recall'?'call':e.dataset.event)
  for(const e of document.querySelectorAll('[data-tone]'))e.onclick=()=>{
   $('portrait').className=e.dataset.tone
   for(const c of document.querySelectorAll('[data-tone]'))press(c,c===e)
