@@ -121,6 +121,7 @@ struct Ticket {
     [CATransaction flush];
     record(@"ready");
     _origin = mono();
+    _motion.caps = r.caps;
     _motion.last = -1;
     _motion.attention = {};
     _motion.shown = {};
@@ -310,7 +311,7 @@ struct Ticket {
         f.deadline = now;
     if (_motion.active)
         f.deadline = min(f.deadline, mono() + (_motion.expiry() - wall()) / 1000);
-    if (r->neutralOnly) p = {};
+    if (first) p = {}; // Always establish the protected reference at rest.
     if (!r->pose(p, _motion.attention.interrupt)) {
         [self fail:4];
         return;
@@ -503,9 +504,51 @@ struct Ticket {
     });
 }
 @end
+// Offline regression only. Same model, shaders and audit, no drawable.
+static void verify(NSString *file, NSString *dir) {
+    Renderer r;
+    r.dev = MTLCreateSystemDefaultDevice();
+    r.load(file);
+    r.setup([dir stringByAppendingPathComponent:@"Audit.metal"]);
+    Motion motion;
+    motion.caps = r.caps;
+    bool first = true;
+    double t, x, b;
+    int event;
+    for (int k = 0; scanf("%lf%d%lf%lf", &t, &event, &x, &b) == 4; k++)
+        @autoreleasepool {
+            Pose p;
+            if (t < 0)
+                p = {x, 0, false, b};
+            else {
+                check(event >= 0 && event <= int(Input::cancel) && abs(x) <= 1, "event");
+                if (!motion.next(t, {Input(event), x}, p))
+                    continue;
+            }
+            check(!first || (!p.h && !p.g && !p.b), "neutral reference");
+            check(r.pose(p, motion.attention.interrupt), "unsafe pose");
+            auto cmd = r.encode(first, false);
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            auto status = (unsigned *)r.status.contents;
+            check(cmd.status == MTLCommandBufferStatusCompleted && !status[0] && status[1] == r.expectedMask,
+                  "audit");
+            r.prior = r.world;
+            first = false;
+            motion.shown = p;
+            motion.last = t;
+            printf("%d %.15f %.15f %.15f %s %d\n", k, p.h, p.g, p.b, motion.attention.name(),
+                   motion.attention.interrupt);
+        }
+    check(!first && feof(stdin), "track");
+}
 int main(int argc, char **argv) {
     protocol = argc == 3;
     @autoreleasepool {
+        if (argc == 3 && !strcmp(argv[1], "--verify")) {
+            verify(@(argv[2]), NSProcessInfo.processInfo.arguments[0].stringByDeletingLastPathComponent);
+            return 0;
+        }
         record(@"launch");
         auto app = NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];

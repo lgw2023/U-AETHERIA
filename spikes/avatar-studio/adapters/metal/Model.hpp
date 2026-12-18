@@ -2,6 +2,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #include <vector>
 #include <map>
+#include <set>
 #include <simd/simd.h>
 #include "Motion.hpp"
 using F = simd_float2;
@@ -19,6 +20,8 @@ struct Vertex {
 struct Layer {
     int first, count, cols, rows;
     bool moving, rotating, under, visible;
+    D rigid;
+    double limit;
     uint32_t cover;
     Texture texture;
     Buffer indices;
@@ -42,15 +45,16 @@ struct Model {
         Texture neutral, isolated;
     };
     vector<Region> regions;
-    vector<pair<int,int>> coincident;
+    vector<pair<int, int>> coincident;
     uint32_t expectedMask = 0;
     bool shared, hasEyes, neutralOnly;
-    int w, h, x=0, y=0, ew=0, eh=0;
+    int w, h, x = 0, y = 0, ew = 0, eh = 0;
     double angle, slope, shift, jump, restore;
     D pivot;
     simd_float4 basis;
     vector<Layer> parts;
-    vector<D> rest, world, prior;
+    Caps caps{{0, 1}, {-1, 1}, {}};
+    vector<D> rest, world, prior, skin;
     vector<double> weights;
     vector<Seam> seams;
     vector<pair<Pin, double>> soles;
@@ -69,6 +73,95 @@ struct Model {
         Texture t = [dev newTextureWithDescriptor:d];
         check(t != nil, "allocation");
         return t;
+    }
+    // Each joint contributes one rotation coefficient and one world Y gain.
+    // Translations below the rotating joint would require a different basis.
+    struct FixedRig {
+        NSDictionary *joints;
+        NSString *turn = nil;
+        NSMutableDictionary *lift = [NSMutableDictionary dictionary];
+        D blend(NSDictionary *row) {
+            check([row isKindOfClass:NSDictionary.class] && row.count, "weights");
+            D result = {};
+            double sum = 0;
+            for (NSString *key in row) {
+                double w = number(row[key]);
+                check(w > 0 && w <= 1, "joint weight");
+                sum += w;
+                NSUInteger remaining = joints.count;
+                bool rotated = false;
+                for (id k = key; k != NSNull.null; k = joints[k][@"parent"]) {
+                    check(remaining-- && k && joints[k], "joint hierarchy");
+                    if ([k isEqual:turn]) {
+                        check(!rotated, "rotation order");
+                        result.x += w;
+                    }
+                    if (lift[k]) {
+                        rotated = true;
+                        result.y += w * [lift[k] doubleValue];
+                    }
+                }
+            }
+            check(abs(sum - 1) < 1e-10, "weight sum");
+            return result;
+        }
+    };
+    static double number(id n) {
+        check([n isKindOfClass:NSNumber.class] &&
+                  CFGetTypeID((__bridge CFTypeRef)n) != CFBooleanGetTypeID() && isfinite([n doubleValue]),
+              "number");
+        return [n doubleValue];
+    }
+    FixedRig fixed(NSDictionary *model, NSDictionary *report) {
+        NSDictionary *recipe = model[@"recipe"], *bindings = model[@"bindings"];
+        FixedRig rig{recipe[@"joints"]};
+        caps = {};
+        if (neutralOnly) {
+            check(!report && !angle, "neutral");
+            return rig;
+        }
+        double margin = number(report[@"margin"]);
+        NSArray *axes = report[@"axes"];
+        check(margin > 0 && margin <= .8 && number(report[@"count"]) == 722 && regions.size() &&
+                  axes.count == 2 * bindings.count && axes.count && slope == 1,
+              "calibration");
+        for (NSString *control in bindings) {
+            bool head = [control isEqual:@"head"];
+            check(head || [control isEqual:@"breath"], "control");
+            NSDictionary *b = bindings[control], *param = recipe[@"parameters"][b[@"parameter"]];
+            NSArray *effects = param[@"effects"];
+            check([b[@"checked"] isEqual:@[ @0, @0 ]] && number(b[@"direction"]) == 1 &&
+                      [b[@"limits"] isEqual:@[ @(-1), @1 ]] && [param[@"range"] isEqual:b[@"limits"]] &&
+                      effects.count,
+                  "search domain");
+            auto &range = head ? caps.head : caps.breath;
+            for (NSDictionary *a in axes) {
+                if (![a[@"control"] isEqual:control])
+                    continue;
+                double sign = number(a[@"sign"]), cap = number(a[@"cap"]), single = number(a[@"single"]);
+                check([a[@"parameter"] isEqual:b[@"parameter"]] && abs(sign) == 1 &&
+                          number(a[@"extent"]) == 1 && cap > 0 && cap <= single && single <= 1,
+                      "sample bounds");
+                (sign > 0 ? range.high : range.low) = sign * cap * margin;
+            }
+            check(range.low < 0 && range.high > 0, "axis pair");
+            for (NSDictionary *e in effects) {
+                id key = e[@"target"];
+                check(rig.joints[key] != nil, "joint");
+                double gain = number(e[@"gain"]);
+                if (head) {
+                    rig.turn = key;
+                    D at = point(recipe[@"anchors"][rig.joints[key][@"pivot"]][@"point"]);
+                    check(effects.count == 1 && [e[@"channel"] isEqual:@"rotate"] &&
+                              angle == gain * M_PI / 180 && simd_distance(at, pivot) == 0,
+                          "rotation");
+                } else {
+                    check([e[@"channel"] isEqual:@"y"] && !rig.lift[key], "translation");
+                    rig.lift[key] = @(gain);
+                }
+            }
+        }
+        return rig;
     }
     void load(NSString *path) {
         NSData *raw = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
@@ -113,35 +206,47 @@ struct Model {
             eh = [rect[3] intValue];
             check(x > 0 && y > 0 && ew > 2 && eh > 2 && ew < w && eh < h && x < w - ew && y < h - eh,
                   "eye region");
-        } else check(!rect && [n[@"shift"] doubleValue]==0, "unexpected gaze");
+        } else
+            check(!rect && [n[@"shift"] doubleValue] == 0, "unexpected gaze");
         NSArray *covers = profile[@"covers"];
         check([covers isKindOfClass:NSArray.class] && covers.count <= 32 &&
-              (n[@"coverCount"] ? [n[@"coverCount"] isEqual:@(covers.count)] : covers.count==1), "cover count");
+                  (n[@"coverCount"] ? [n[@"coverCount"] isEqual:@(covers.count)] : covers.count == 1),
+              "cover count");
         for (NSDictionary *cover in covers) {
             D at = point(cover[@"at"]);
             int r = [cover[@"radius"] intValue];
-            check(r > 0 && r <= 128 && [cover[@"limit"] doubleValue]==0 &&
-                  (!cover[@"follow"] || cover[@"follow"]==NSNull.null), "fixed cover");
-            int cx = floor(at.x)-r-1, cy = floor(at.y)-r-1, side = 2*r+3;
-            check(cx>=0 && cy>=0 && cx+side<=w && cy+side<=h, "cover region");
-            uint32_t bit=1u<<regions.size();
-            regions.push_back({at,r,cx,cy,side,bit,nil,nil});
+            check(r > 0 && r <= 128 && [cover[@"limit"] doubleValue] == 0 &&
+                      (!cover[@"follow"] || cover[@"follow"] == NSNull.null),
+                  "fixed cover");
+            int cx = floor(at.x) - r - 1, cy = floor(at.y) - r - 1, side = 2 * r + 3;
+            check(cx >= 0 && cy >= 0 && cx + side <= w && cy + side <= h, "cover region");
+            uint32_t bit = 1u << regions.size();
+            regions.push_back({at, r, cx, cy, side, bit, nil, nil});
             expectedMask |= bit;
         }
-        if (regions.empty()) expectedMask=1; // Explicitly unprotected rigs still need a nonempty composite.
+        if (regions.empty())
+            expectedMask = 1; // Explicitly unprotected rigs still need a nonempty composite.
         angle = [n[@"angle"] doubleValue] * M_PI / 180;
         slope = [n[@"slope"] doubleValue];
         pivot = point(n[@"pivot"]);
         shift = [n[@"shift"] doubleValue];
         jump = profile[@"jump"] ? [profile[@"jump"] doubleValue] : max(w, h) * .035;
         restore = profile[@"restore"] ? [profile[@"restore"] doubleValue] : .25;
+        FixedRig rig{};
+        check(shared || !n[@"calibration"], "unexpected calibration");
+        if (shared)
+            rig = fixed(model, n[@"calibration"]);
+        else if (neutralOnly)
+            caps = {};
+        else
+            check(hasEyes && slope > 0 && slope <= 1, "restored");
         NSArray *layers = n[@"layers"], *geometry = model[@"geometry"][@"parts"];
         check(layers.count && layers.count <= 512 && layers.count == geometry.count &&
                   layers.count == [model[@"textures"] count],
               "layers");
         NSMutableDictionary *ids = [NSMutableDictionary dictionary];
-        map<pair<double,double>,pair<int,int>> sharedPoints;
-        vector<uint32_t> ownership(hasEyes?w*h:0), stationary(ownership.size());
+        map<pair<double, double>, pair<int, int>> sharedPoints;
+        vector<uint32_t> ownership(hasEyes ? w * h : 0), stationary(ownership.size());
         vector<Vertex> vs;
         size_t pixels = 0;
         for (NSDictionary *p in layers)
@@ -158,8 +263,10 @@ struct Model {
                 l.moving = [p[@"moving"] boolValue];
                 l.visible = [p[@"opacity"] boolValue];
                 l.under = [p[@"under"] boolValue];
-                check(hasEyes || !(l.moving || l.under || [p[@"exclusive"] boolValue]), "unexpected eye layer");
-                if (!n[@"coverCount"] && [p[@"cover"] boolValue]) l.cover = 1;
+                check(hasEyes || !(l.moving || l.under || [p[@"exclusive"] boolValue]),
+                      "unexpected eye layer");
+                if (!n[@"coverCount"] && [p[@"cover"] boolValue])
+                    l.cover = 1;
                 check(!shared || [g[@"ownership"] isEqual:@"allocate"], "shared material");
                 NSArray *b = g[@"bounds"];
                 int left = [b[0] intValue], top = [b[1] intValue], right = [b[2] intValue],
@@ -204,19 +311,34 @@ struct Model {
                             if (!l.moving)
                                 stationary[k] = pixel;
                         }
+                NSDictionary *deform = g[@"deformation"];
+                NSArray *rows = deform[@"vertex_weights"];
+                check(!deform ||
+                          (shared && number(deform[@"version"]) == 1 && [rows isKindOfClass:NSArray.class] &&
+                           rows.count == [p[@"vertices"] count] && ![deform[@"controls"] count] &&
+                           number(deform[@"max_offset_px"]) > 0),
+                      "fixed weights");
+                if (shared) {
+                    check(!l.rotating && [g[@"weights"] count] == 1, "shared joint");
+                    l.rigid = rig.blend(g[@"weights"]);
+                    l.limit = [deform[@"max_offset_px"] doubleValue];
+                }
                 for (NSArray *xy in p[@"vertices"]) {
                     D v = point(xy);
                     check(isfinite(v.x) && isfinite(v.y), "vertex");
                     if (shared) {
-                        auto [it,inserted]=sharedPoints.emplace(make_pair(double(v.x),double(v.y)),make_pair(l.first,int(rest.size())));
+                        skin.push_back(rows ? rig.blend(rows[rest.size() - l.first]) : l.rigid);
+                        auto [it, inserted] = sharedPoints.emplace(make_pair(double(v.x), double(v.y)),
+                                                                   make_pair(l.first, int(rest.size())));
                         if (!inserted && it->second.first != l.first)
-                            coincident.emplace_back(it->second.second,int(rest.size()));
+                            coincident.emplace_back(it->second.second, int(rest.size()));
                     }
                     rest.push_back(v);
-                    double distance=INFINITY;
+                    double distance = INFINITY;
                     for (auto &region : regions)
-                        distance=min(distance,max(abs(v.x-region.at.x),abs(v.y-region.at.y))/region.radius);
-                    weights.push_back(smooth((distance-1.75)/1.1));
+                        distance = min(distance,
+                                       max(abs(v.x - region.at.x), abs(v.y - region.at.y)) / region.radius);
+                    weights.push_back(smooth((distance - 1.75) / 1.1));
                     vs.push_back({{}, {}, {float((v.x - left) / tw), float((v.y - top) / th)}});
                 }
                 l.count = vs.size() - l.first;
@@ -247,12 +369,14 @@ struct Model {
         vertices = [dev newBufferWithBytes:vs.data()
                                     length:vs.size() * sizeof(Vertex)
                                    options:MTLResourceStorageModeShared];
-        if (shared) check(!coincident.empty(), "shared topology");
-        for (size_t i=0;i<regions.size();i++) {
-            NSArray *group=covers[i][@"parts"];
-            if (n[@"coverCount"]) check([group isKindOfClass:NSArray.class] && group.count, "cover members");
+        if (shared)
+            check(!coincident.empty(), "shared topology");
+        for (size_t i = 0; i < regions.size(); i++) {
+            NSArray *group = covers[i][@"parts"];
+            if (n[@"coverCount"])
+                check([group isKindOfClass:NSArray.class] && group.count, "cover members");
             for (NSString *key in group) {
-                check(ids[key]!=nil, "cover part");
+                check(ids[key] != nil, "cover part");
                 parts.at([ids[key] intValue]).cover |= regions[i].bit;
             }
         }
@@ -288,9 +412,17 @@ struct Model {
         for (NSDictionary *s in profile[@"soles"])
             soles.push_back({pin(s[@"part"], point(s[@"at"])), [s[@"limit"] doubleValue]});
         world.resize(rest.size());
-        check([n[@"reference"] count] == (neutralOnly ? 1 : 4), "reference");
+        set<pair<double, double>> corners;
+        if (shared)
+            for (double h : {0., caps.head.low, caps.head.high})
+                for (double b : {0., caps.breath.low, caps.breath.high})
+                    corners.emplace(h, b);
+        check([n[@"reference"] count] == (shared ? corners.size() : neutralOnly ? 1 : 4), "reference");
         for (NSDictionary *ref in n[@"reference"]) {
-            check(pose({[ref[@"h"] doubleValue], [ref[@"g"] doubleValue]}, false), "baseline");
+            Pose p{number(ref[@"h"]), number(ref[@"g"]), false, ref[@"b"] ? number(ref[@"b"]) : 0};
+            if (shared)
+                check(corners.erase({p.h, p.b}) == 1, "calibration corners");
+            check(pose(p, false), "baseline");
             NSArray *v = ref[@"vertices"];
             check(v.count == rest.size(), "vertex count");
             for (size_t i = 0; i < v.count; i++)
@@ -298,8 +430,7 @@ struct Model {
         }
     }
     bool pose(Pose p, bool interrupt) {
-        if (neutralOnly && (p.h || p.g)) return false;
-        if (!(p.h >= 0 && p.h <= 1 && abs(p.g) <= 1))
+        if (!caps.head.contains(p.h) || !caps.gaze.contains(p.g) || !caps.breath.contains(p.b))
             return false;
         double t = p.h * angle, c = cos(t), s = sin(t), ic = cos(t * slope), is = sin(t * slope);
         basis = {float(pivot.x), float(pivot.y), float(c), float(s)};
@@ -314,6 +445,14 @@ struct Model {
                     return pivot + inner + (outer - inner) * weights[i];
                 };
                 D z = transform(0), v = l.moving ? transform(shift * p.g) : z;
+                if (shared) {
+                    D a = rest[i] - pivot, delta = {c * a.x - s * a.y - a.x, s * a.x + c * a.y - a.y};
+                    auto offset = [&](D k) { return k.x * delta + D{0, k.y * p.b}; };
+                    D d = offset(skin[i]);
+                    if (simd_distance(d, offset(l.rigid)) > l.limit)
+                        return false;
+                    v = z = rest[i] + d;
+                }
                 if (l.moving && simd_length(v - z - D{c, s} * (shift * p.g)) >= .5)
                     return false;
                 if (!isfinite(v.x) || !isfinite(v.y) ||
@@ -348,8 +487,9 @@ struct Model {
                         return false;
                 }
         }
-        for (auto [a,b] : coincident)
-            if (simd_distance(world[a],world[b])>1e-4) return false;
+        for (auto [a, b] : coincident)
+            if (simd_distance(world[a], world[b]) > 1e-4)
+                return false;
         for (auto &s : seams)
             if (simd_distance(s.a.at(world), s.b.at(world)) > s.limit)
                 return false;

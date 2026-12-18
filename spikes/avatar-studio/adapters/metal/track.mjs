@@ -5,6 +5,10 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const [page,index,track]=process.argv.slice(2);
 const item=JSON.parse(readFileSync(page,'utf8').split('id="items">')[1].split('</script>')[0])[Number(index)];
+if(process.argv[5]){
+ await verifyShared(item,track,process.argv[5]);
+}else verifyOriginal();
+function verifyOriginal(){
 const player=new LivePlayback(item.model.bindings,item.modes.checked,false,
   {core_epoch:'0'.repeat(32),presentation_generation:1});
 const rows=execFileSync(track,{encoding:'utf8'}).trim().split('\n');
@@ -31,3 +35,43 @@ for(let k=0;k<=11040;k++){
 assert.equal(poses.size,0);
 assert.equal(restores,36);
 console.log(rows.length,'matched submissions,',restores,'restores');
+}
+// Use the new calibration only for this in-memory oracle. Neither source
+// bindings nor the stored Studio page are modified.
+async function verifyShared(item,binary,file){
+ const {boundaryTrack,directions}=await import('../../web/motion-calibration.mjs');
+ const {rig}=JSON.parse(readFileSync(file).subarray(81));
+ const {calibration}=rig.native;
+ assert.deepEqual(rig.model,item.model);
+ const {bindings}=item.model;
+ for(const a of calibration.axes){
+   const b=bindings[a.control], i=+(a.sign>0);
+   b.checked[i]=b.limits[i]=a.sign*a.cap*calibration.margin;
+ }
+ const axes=directions(bindings,false).map(a=>({...a,cap:a.extent}));
+ const player=new LivePlayback(bindings,{axes,research:false,selection:'limited'});
+ const inputs=[],expected=new Map();
+ function add(t,event,values,phase,interrupt=false){
+   const h=values?.[bindings.head?.parameter]??0,b=values?.[bindings.breath?.parameter]??0;
+   if(values)expected.set(inputs.length,[h,0,b,phase,Number(interrupt)]);
+   inputs.push(t<0?[-1,0,h,b]:[t,event?.type==='touch'?2:0,event?.x??0,0]);
+ }
+ for(const {values} of boundaryTrack(bindings,false))add(-1,null,values,'idle');
+ for(let k=0;k<=480;k++){
+   const t=k/60,row=player.next(t);
+   if(row)player.presented(row);
+   add(t,null,row?.values,row?.phase,row?.interrupt);
+ }
+ const rows=execFileSync(binary,['--verify',file],{input:inputs.map(a=>a.join(' ')).join('\n'),encoding:'utf8'}).trim().split('\n');
+ for(const line of rows){
+   const [key,h,g,b,phase,edge]=line.split(' '),k=Number(key);
+   const ref=expected.get(k);
+   assert(ref,'unexpected frame '+k);
+   assert([h,g,b].every((v,i)=>Math.abs(Number(v)-ref[i])<1e-10),'pose '+k);
+   assert.equal(phase,ref[3]);
+   assert.equal(Number(edge),ref[4]);
+   expected.delete(k);
+ }
+ assert.equal(expected.size,0);
+ console.log(rows.length,'checked shared submissions including 241 boundary samples');
+}

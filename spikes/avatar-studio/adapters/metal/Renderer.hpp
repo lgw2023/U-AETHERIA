@@ -25,22 +25,23 @@ struct Renderer : Model {
         a.pixelFormat = MTLPixelFormatBGRA8Unorm;
         a.blendingEnabled = YES;
         a.sourceRGBBlendFactor = a.sourceAlphaBlendFactor = MTLBlendFactorOne;
-        a.destinationRGBBlendFactor = a.destinationAlphaBlendFactor = shared ? MTLBlendFactorOne : MTLBlendFactorOneMinusSourceAlpha;
+        a.destinationRGBBlendFactor = a.destinationAlphaBlendFactor =
+            shared ? MTLBlendFactorOne : MTLBlendFactorOneMinusSourceAlpha;
         paint = [dev newRenderPipelineStateWithDescriptor:desc error:&error];
         cover = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"cover"] error:&error];
         eyes = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"eyes"] error:&error];
         check(paint && cover && eyes, "pipelines");
         full = texture(w, h, true);
-        check(full && w>=3 && h>=3, "composite");
-        for(auto &r:regions) {
-            r.neutral=texture(r.side,r.side,true);
-            r.isolated=texture(r.side,r.side,true);
+        check(full && w >= 3 && h >= 3, "composite");
+        for (auto &r : regions) {
+            r.neutral = texture(r.side, r.side, true);
+            r.isolated = texture(r.side, r.side, true);
         }
         if (hasEyes) {
-        center = texture(ew, eh, true);
-        moving = texture(ew, eh, true);
-        backing = texture(ew, eh, true);
-        patch = texture(ew, eh, true);
+            center = texture(ew, eh, true);
+            moving = texture(ew, eh, true);
+            backing = texture(ew, eh, true);
+            patch = texture(ew, eh, true);
         }
         // Window serializes audits with _busy. Multiple in-flight audits need per-frame status slots.
         status = [dev newBufferWithLength:8 options:MTLResourceStorageModeShared];
@@ -89,8 +90,9 @@ struct Renderer : Model {
         Command cmd = [queue commandBuffer];
         check(cmd != nil, "queue");
         memset(status.contents, 0, 8);
-        for(auto &r:regions) {
-            if(first) draw(cmd, r.neutral, Protected, &r);
+        for (auto &r : regions) {
+            if (first)
+                draw(cmd, r.neutral, Protected, &r);
             draw(cmd, r.isolated, Protected, &r, fault);
         }
         if (hasEyes) {
@@ -103,14 +105,17 @@ struct Renderer : Model {
         check(e != nil, "audit");
         [e setComputePipelineState:cover];
         [e setBuffer:status offset:0 atIndex:0];
-        auto inspect = [&](Texture base,Texture current,uint32_t bit) {
+        auto inspect = [&](Texture base, Texture current, uint32_t bit) {
             [e setTexture:base atIndex:0];
             [e setTexture:current atIndex:1];
             [e setBytes:&bit length:sizeof bit atIndex:1];
-            [e dispatchThreads:MTLSizeMake(base.width-2,base.height-2,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];
+            [e dispatchThreads:MTLSizeMake(base.width - 2, base.height - 2, 1)
+                threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
         };
-        for(auto &r:regions) inspect(r.neutral,r.isolated,r.bit);
-        if (regions.empty() && !fault) inspect(full,full,1);
+        for (auto &r : regions)
+            inspect(r.neutral, r.isolated, r.bit);
+        if (regions.empty() && !fault)
+            inspect(full, full, 1);
         if (!hasEyes) {
             [e endEncoding];
             return cmd;

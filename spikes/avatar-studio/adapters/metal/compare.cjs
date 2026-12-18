@@ -5,8 +5,24 @@ const assert=require('node:assert/strict');
  const browser=await chromium.launch({args:['--enable-gpu','--use-angle=metal']});
  try{
   const page=await browser.newPage();await page.context().setOffline(true);
-  await page.goto(pathToFileURL(process.argv[2]).href+'#test');await page.waitForFunction(()=>window.probe);
   const index=Number(process.argv[4]??0);
+  const url=pathToFileURL(process.argv[2]).href;
+  const rig=process.argv[5]&&JSON.parse(fs.readFileSync(process.argv[5]).subarray(81)).rig;
+  if(rig?.native.calibration){
+   const html=fs.readFileSync(process.argv[2],'utf8');
+   const raw=html.split('id="items">')[1].split('</script>')[0],items=JSON.parse(raw);
+   const {model,modes}=items[index],{axes,margin}=rig.native.calibration;
+   assert.deepEqual(model,rig.model);
+   modes.checked.selection='limited';
+   modes.checked.axes=axes.map(a=>{
+     const b=model.bindings[a.control],i=+(a.sign>0),cap=a.cap*margin;
+     b.limits[i]=b.checked[i]=a.sign*cap;
+     return {...a,extent:cap,cap};
+   });
+   await page.route(url,route=>route.fulfill({contentType:'text/html; charset=utf-8',
+     body:html.replace(raw,()=>JSON.stringify(items).replaceAll('<','\\u003c'))}));
+  }
+  await page.goto(url+'#test');await page.waitForFunction(()=>window.probe);
   await page.evaluate(i=>probe.select(i,false),index);
   for(let i=0;i<4;i++){
    const result=await page.evaluate(i=>{

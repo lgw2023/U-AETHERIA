@@ -40,28 +40,55 @@ def check(binary, package):
         for field,value in [('adapter','unregistered'),('revision','z'*64)]:
             encode({**json.loads(body),field:value})
             assert run(binary, bad, 'idle', 8)[-1]['name']=='load'
-        for field,value in [('coverCount',33),('shared',not json.loads(body)['rig']['native']['shared']),
-                            ('shift',3) if not json.loads(body)['rig']['native']['eyes'] else ('rect',[])]:
+        rig=json.loads(body)['rig']
+        native=rig['native']
+        for field,value in [('coverCount',33),('shared',not native['shared']),
+                            ('shift',3) if not native['eyes'] else ('rect',[])]:
             obj=json.loads(body)
             obj['rig']['native'][field]=value
             encode(obj)
             assert run(binary, bad, 'idle',8)[-1]['name']=='load'
-        if json.loads(body)['rig']['native']['neutralOnly']:
+        if native['shared']:
             rows=run(binary, package, 'idle')
             info=next(r for r in rows if r['name']=='textures')
-            assert info['pairs']>0 and not info['eyes'] and rows[-1]['safe']>0
-            print('shared neutral and missing capability rejection passed')
-            return
-        # Simulate missing foreground and backing draws with the original neutral atlas.
-        obj = json.loads(body)
-        for layer in obj['rig']['native']['layers']:
-            if layer['moving']:
-                layer['opacity']=0
-            layer['under']=False
-        encode(obj)
-        rejected=run(binary, bad, 'idle', 8)
-        assert rejected[-2]['bits']==2 and rejected[-1]['safe']==0
-    print('digest, adapter, version and eye rejection passed')
+            # Regression fixture for the second complete rig.
+            assert info['pairs']==1188 and info['vertices']==2133 and not info['eyes'] and rows[-1]['safe']>0
+            for fault in ['weights','controls','displacement','axis','report','reference']:
+                if native['neutralOnly'] and fault not in ['weights','controls']:
+                    continue
+                obj=json.loads(body)
+                current=obj['rig']['native']
+                deform=next(p['deformation'] for p in obj['rig']['model']['geometry']['parts'] if p.get('deformation'))
+                if fault=='weights':
+                    deform['vertex_weights'][0]={'unknown':1}
+                if fault=='controls':
+                    deform['controls']={'free':[]}
+                if fault=='displacement':
+                    for p in obj['rig']['model']['geometry']['parts']:
+                        if p.get('deformation'):
+                            p['deformation']['max_offset_px']=1e-9
+                if fault=='axis':
+                    current['calibration']['axes'][0]['cap']=1.01
+                if fault=='report':
+                    del current['calibration']
+                if fault=='reference':
+                    current['reference'][-1]['vertices'][0][0]+=1
+                encode(obj)
+                assert run(binary,bad,'idle',8)[-1]['name']=='load'
+            print('shared topology, fixed weights and calibration rejection passed')
+            if native['neutralOnly']:
+                return
+        if native['eyes']:
+            # Simulate missing foreground and backing draws with the original neutral atlas.
+            obj = json.loads(body)
+            for layer in obj['rig']['native']['layers']:
+                if layer['moving']:
+                    layer['opacity']=0
+                layer['under']=False
+            encode(obj)
+            rejected=run(binary, bad, 'idle', 8)
+            assert rejected[-2]['bits']==2 and rejected[-1]['safe']==0
+    print('digest, adapter, version and region rejection passed')
     fault=run(binary, package, 'fault',8)
     assert fault[-2]['name']=='fallback' and fault[-2]['bits']==1
     assert fault[-1]['safe']==fault[-1]['callbacks']==fault[-1]['completed']==4

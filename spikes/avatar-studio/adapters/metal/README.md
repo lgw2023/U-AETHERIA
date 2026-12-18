@@ -2,7 +2,7 @@
 
 从同一份本机可信、已校准的 live-review 离线页提取一个角色。只读取内嵌 JSON。准备器以 pose-v1 校验输出，运行时只读取这个适配器的包。不要使用外来包，SHA-256 只检查传输完整性。完整素材、包、测试原件和构建产物保存在仓库外。
 
-在本目录下指定 SSD1 的新目录 `$OUT`、离线页 `$PAGE` 和对应的角色索引 `$INDEX`。需要 macOS、Xcode、Node、Python，像素对照另需本机 Playwright Chromium。
+在本目录下指定 SSD1 的新目录 `$OUT`、离线页 `$PAGE` 和对应的角色索引 `$INDEX`。需要 macOS、Xcode、Node、Python，独立校准和像素对照另需本机 Playwright Chromium。
 
 ```sh
 bash build.sh "$OUT"
@@ -12,14 +12,14 @@ python3 test_native.py "$OUT/MetalPreview" "$OUT/checked.avatar"
 python3 measure.py "$OUT/MetalPreview" "$OUT/checked.avatar" "$OUT/run"
 mkdir "$OUT/compare"
 (cd "$OUT/compare" && ../MetalPreview ../checked.avatar compare 1 '{"core_epoch":"00000000000000000000000000000000","presentation_generation":1}')
-node compare.cjs "$PAGE" "$OUT/compare"
+node compare.cjs "$PAGE" "$OUT/compare" "$INDEX" "$OUT/checked.avatar"
 ```
 
-compare.cjs 对照离线页首个角色，取 0、1、2、3 秒预乘像素，报告平均与最大通道差、超差像素和 alpha 128 跨界数。脚本仅拦截大面积偏差。只有 compare 模式把四帧异步拷到共享缓冲区，正常路径只在 GPU 完成后读两个状态字。
+compare.cjs 对照离线页指定的角色，取 0、1、2、3 秒预乘像素，报告平均与最大通道差、超差像素和 alpha 128 跨界数。脚本仅拦截大面积偏差。只有 compare 模式把四帧异步拷到共享缓冲区，正常路径只在 GPU 完成后读两个状态字。
 
 ## 支持范围
 
-- 仅支持固定单个保护区、刚性单关节图层、正向单侧歪头、双向水平注视、已检呼吸为零和睁眼补绘。离线使用 PoseEvaluator 和 tiltEvaluator 生成中性顶点与四组参考，原生装载逐顶点校验。运行时以解析旋转、局部插值和位移重建。无角色名、画布尺寸、固定部件标识或帧库依赖。拖动改变注视和歪头，标题栏可移动窗口。行走、音素口型和默认桌宠接管尚未接入。
+- 刚性包沿用单侧歪头、双向注视、呼吸归零和睁眼补绘。离线使用 PoseEvaluator 和 tiltEvaluator 生成中性顶点与四组参考，原生装载逐顶点校验。运行时以解析旋转、局部插值和位移重建。无角色名、画布尺寸、固定部件标识或帧库依赖。拖动改变注视和歪头，标题栏可移动窗口。行走、音素口型和默认桌宠接管尚未接入。
 - Motion.hpp 对应 LivePlayback 的已检子集，使用最近安全提交与 PoseCadence 阈值。居中触碰取最后提交姿态，1.8 秒恢复到当时的空闲目标。signal 模式接收私有 stdin 逐行 JSON，绑定由启动参数独立传入。signal 保留为短测。并行预览通过相同校验器接收信号，不签发显示回执。
 - 每次只允许一帧待审。CPU 核对网格、边界、接缝、足底、接管位移和眼部运动。GPU 以透明底独立栅格化遮挡组，并在眼区按中性掩码、补底和深色细节合成。失败停止动画，保留最后安全表面半秒，测试进程退出 8。参照 pt01-studio ff8382e 的 MetalOutput.inc，编码及提交前复核身份和时限。后台 orderOut 使旧表面失效，释放渲染资源，重现时从包重新装载。
 - measure.py 四次独立运行。启动加密采样，首个 drawable 回调后预热 3 秒，隐藏再等 1 秒。记录累计进程 CPU、RSS、可见状态、恢复和退出。safe、completed、callbacks、presented 分别表示安全提交、呈现命令完成、ID 匹配回调及非零 presentedTime。回调不证明实际呈现。进程 RSS 不覆盖全部 GPU 或窗口服务器开销。
@@ -34,12 +34,15 @@ A 侧开发会话可显式启动 `asyncio.create_task(metal_preview.follow(proje
 
 在仓库根目录用 `python3.12 -B -m m0.tests.avatar_signal_window "$OUT/MetalPreview" "$OUT/checked.avatar"` 复用 A 侧合成测试。状态变化包括经授权的情绪风格、倾听、说话节律、空闲和一次已展示邀请。直接交互打断邀请，同一事件不重播。两种入口均不安装或替换默认桌宠。
 
-### Shared coverage and optional regions
+## 共享覆盖与独立校准
 
-The offline compiler reads the checked entry only. An explicitly empty selection
-loads at neutral. Shared allocation uses premultiplied additive composition and
-checks cross-layer coincident vertices within 1e-4 px on every pose. Eye atlas,
-backing and patch passes require an eye binding. Each fixed protected region
-must independently contribute a nonempty reference and lose no covered pixels.
-The second 32-bit status word is a bit mask of those references (maximum 32).
-With an explicit empty region list the composite must still be nonempty.
+共享包按预乘颜色相加。默认只读原页已检配置，空配置保持中性。以下命令只适用于已有固定关节权重、原已检幅度为零、绑定为归一化歪头或呼吸的共享包。使用新的输出文件名，保留同名 .calibration.json 在本机。
+
+```sh
+node prepare.mjs "$PAGE" "$SECOND" "$OUT/shared.avatar" --calibrate
+node track.mjs "$PAGE" "$SECOND" "$OUT/MetalPreview" "$OUT/shared.avatar"
+```
+
+准备器在离线 Chromium 中运行本仓 Studio 评估器和覆盖检查。仅在搜索副本中使用参数定义域，分别探测正负方向，再搜索组合。从组合幅度的 80% 开始，依次尝试 50%、25%、12.5%。每档须通过 241 帧边界和 481 帧空闲轨迹。找不到安全组合时保留中性。新幅度只写入原生包，源页和原绑定不变。像素对照传入共享包路径和对应索引，仅在内存中为 Studio 应用同一幅度。
+
+原生端从关节树和固定权重计算单个旋转与竖直平移的系数，拒绝旋转关节下游的平移、额外控制器、未知关节和偏移超限。装载时用中性、各轴端点和组合角点逐顶点核对 PoseEvaluator。每帧检查所有跨层共点距离 ≤ 1e-4 px、接缝和足底。没有眼区时注视保持零，跳过眼区分配和补绘。每个固定保护区独立检查非空参考与零丢失，8 字节状态的第二个字保存最多 32 个保护区的位图。明确声明零个保护区时仍检查合成图非空。采样不能穷尽所有姿态，任何运行时审计失败均停止提交。
