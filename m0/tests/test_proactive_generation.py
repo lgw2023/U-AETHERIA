@@ -1,5 +1,7 @@
 """Offline review, migration and durable accounting at the scheduled-generation boundary."""
-from contextlib import closing
+import asyncio
+from contextlib import closing, redirect_stderr
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -7,7 +9,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aetheria_m0.core import Core
 from aetheria_m0.identity import Rejected
@@ -60,7 +62,7 @@ class GenerationTests(unittest.TestCase):
             self.policy.schedule(p, self.policy.settings(self.scope), now, now, None)
         return self.store.db.execute("SELECT * FROM proactive_events ORDER BY rowid DESC LIMIT 1").fetchone()
 
-    def test_one_reviewed_hint_is_a_separate_versioned_grant(self):
+    def authorize_hint(self):
         from aetheria_m0 import schema_v2
         from m0.tests.test_proactive import ProactiveTests
         from m0.tests.typed_memory_integration import route
@@ -80,6 +82,10 @@ class GenerationTests(unittest.TestCase):
         change = self.authorize(1)
         change["authorization"]["hint"] = dict(memory_id=mid, memory_version=1, review=plan["review"])
         self.configure(change)
+        return mid, plan
+
+    def test_one_reviewed_hint_is_a_separate_versioned_grant(self):
+        mid, plan = self.authorize_hint()
         event = self.opportunity()
         self.assertEqual(event["status"], "pending")
         text, _, refs = self.driver.current(event)
@@ -96,6 +102,65 @@ class GenerationTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             self.driver.current(event)
         self.assertFalse(self.policy.status(self.scope)["model"]["authorized"])
+
+    def test_unsent_invalidation_releases_only_the_reservation(self):
+        from aetheria_m0 import gateway_transport
+        self.authorize_hint()
+        writer = Mock()
+        clock = Mock(wraps=gateway_transport.time)
+        clock.monotonic_ns.side_effect = [0, 2_000_000_000]
+        timing = StringIO()
+        event = self.opportunity()
+        self.assertEqual(self.driver.review(self.scope)["used"], 1)
+
+        async def connect(*args, **kwargs):
+            self.assertIs(kwargs["ssl"], self.core.gateway.transport.tls_context)
+            self.assertEqual(self.driver.review(self.scope)["used"], 1)
+            return None, writer
+
+        async def launch():
+            self.driver.launch()
+            await self.driver.task
+
+        with patch("asyncio.open_connection", connect), patch("aetheria_m0.core.time", clock), \
+                patch.object(gateway_transport.ssl, "create_default_context", side_effect=AssertionError), \
+                redirect_stderr(timing):
+            asyncio.run(launch())
+        writer.write.assert_not_called()
+        writer.close.assert_called_once()
+        for field in ("validate_ms=", "connect_ms=", "db_recheck_ms=", "passed=0"):
+            self.assertIn(field, timing.getvalue())
+        db = self.store.db
+        row = db.execute("SELECT generation,sent_at,displayed_at FROM proactive_attempts").fetchone()
+        self.assertEqual(tuple(row), ("invalidated", None, None))
+        self.assertEqual(self.driver.review(self.scope)["used"], 0)
+        self.assertGreater(self.policy.settings(self.scope)["next_due"], event["due_at"])
+        self.assertIsNone(self.policy.open_event())
+
+        # A subsequent opportunity can reserve again. A committed send stays
+        # spent even if the event is invalidated before a response arrives.
+        second = self.opportunity()
+        self.assertEqual(second["status"], "pending")
+        with db:
+            db.execute("UPDATE proactive_attempts SET sent_at=? WHERE event_id=?",
+                       (self.policy.clock(), second["event_id"]))
+            self.driver.finish(second["event_id"], "invalidated")
+        self.assertEqual(self.driver.review(self.scope)["used"], 1)
+        self.assertEqual(self.opportunity()["outcome"], "budget_exhausted")
+
+    def test_released_prior_reservation_does_not_expand_a_new_hint(self):
+        mid, _ = self.authorize_hint()
+        first = self.opportunity()
+        plan = self.driver.hint_preview(self.scope, mid, 1)
+        self.assertEqual(plan["max_calls"], 2)
+        change = self.authorize(plan["max_calls"])
+        change["authorization"]["hint"] = dict(memory_id=mid, memory_version=1, review=plan["review"])
+        self.configure(change)
+        with self.store.db:
+            self.driver.finish(first["event_id"], "invalidated")
+        self.assertEqual(self.driver.review(self.scope)["used"], 0)
+        self.assertEqual(self.opportunity()["status"], "pending")
+        self.assertEqual(self.opportunity()["outcome"], "budget_exhausted")
 
     def test_grant_replay_reboot_eviction_and_allowance_increase(self):
         self.assertEqual(self.policy.settings(self.scope)["content_mode"], "local")
