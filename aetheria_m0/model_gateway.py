@@ -130,7 +130,17 @@ class ModelGateway:
             raise Rejected("live_unavailable")
         typed = binding.get("discovery_rules") == v3.SCHEMA
         params = v3.transport(binding, instruction) if typed else {}
-        limit = v3.RAW_LIMIT if typed else 65536
+        reflection = binding.get("purpose") == "persona_reflection" and "instruction_hash" in binding
+        if reflection:
+            from .reflection_contract import INSTRUCTION
+            from hashlib import sha256
+            if (instruction != INSTRUCTION or binding["instruction_hash"] != sha256(instruction.encode()).hexdigest()
+                    or binding.get("categories") != ["selected_role_observations"]
+                    or binding.get("model") != "deepseek-flash" or binding.get("thinking") != "enabled"
+                    or binding.get("thinking_effort") != "low"):
+                raise Rejected("authorization_changed")
+            params = dict(thinking={"type":"enabled"}, output_config={"effort":"low"})
+        limit = v3.RAW_LIMIT if typed or reflection else 65536
         body = json.dumps(dict(**params, model=binding["model"], max_tokens=binding["max_tokens"],
                                stream=True, system=instruction,
                                messages=[dict(role="user", content=[dict(type="text", text=text)])]),
@@ -145,7 +155,7 @@ class ModelGateway:
         try:
             raw = await self.run(attempt, lambda: self.transport.post(
                 binding["messages_url"], binding, headers, body, admit, limit))
-            text = stream_text(raw, expected_model=binding["model"] if typed else None)
+            text = stream_text(raw, expected_model=binding["model"] if typed or reflection else None)
             if typed and len(text) > v3.PUBLIC_LIMIT:
                 raise Rejected("response_size_limit")
             return text

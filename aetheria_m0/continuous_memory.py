@@ -162,6 +162,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("invalid_request")
         if (setting["mode"] if setting else "closed") == mode:
             return
+        self.core.reflection.retire_idle()
         if setting:
             self.db.execute("UPDATE cognition_scopes SET mode=?,after_seq=? WHERE id=?",
                             (mode,self.boundary(),setting["id"]))
@@ -360,6 +361,8 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         if method=="cognition_depart":
             with self.db:
+                if self.current(scope):
+                    self.core.reflection.retire_idle()
                 self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE (owner_id,character_id,conversation_id)=(?,?,?) AND mode!='closed'",scope)
             return {}
         self.memory.access(scope.character_id)
@@ -418,7 +421,7 @@ class ContinuousMemory(AssistedMemory):
                 self.invalidate_api_reviews()
             return self.status(scope)
 
-    def available(self, scope, now):
+    def available(self, scope, now, *, reflecting=False):
         policy = self.core.proactive
         p = policy.presence
         settings = policy.settings(scope)
@@ -426,9 +429,11 @@ class ContinuousMemory(AssistedMemory):
                 and not policy.quiet(settings,policy.calendar(now)) and (settings["paused_until"] or 0)<=now
                 and not policy.context.gate(scope) and not policy.open_event()
                 and not self.core.active and not self.core.store.queued() and not self.core.assisted.active
-                and not self.core.reflection.active and not (self.core.generation_driver.task and not self.core.generation_driver.task.done()))
+                and (reflecting or not self.core.reflection.active)
+                and not (self.core.generation_driver.task and not self.core.generation_driver.task.done()))
 
     def tick(self):
+        self.core.reflection.tick_idle()
         setting = self.current()
         if not setting:
             return
@@ -627,6 +632,7 @@ class ContinuousMemory(AssistedMemory):
         setting = self.current()
         if setting:
             with self.db:
+                self.core.reflection.retire_idle()
                 self.preempt("clock_changed")
                 self.db.execute("UPDATE cognition_opportunities SET status='clock_changed' WHERE scope_id=? AND status='pending'",
                                 (setting["id"],))
@@ -641,6 +647,10 @@ class ContinuousMemory(AssistedMemory):
         if not setting:
             return
         with self.db:
+            reflection = self.core.reflection
+            if (not p or p.scope != self.scope_of(setting) or
+                    (reflection.active == reflection.idle_key and (not p.available or not p.cognition_idle))):
+                reflection.retire_idle()
             if p and p.scope!=self.scope_of(setting):
                 self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE id=?", (setting["id"],))
             elif not p or not p.cognition_idle:

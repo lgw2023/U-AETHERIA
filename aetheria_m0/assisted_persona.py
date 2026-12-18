@@ -15,6 +15,8 @@ SELECTION = ("field_id", "selection", "renderer_pid", "request_key")
 COMMANDS = {
     "reflection_sources": ("field_id", "after"),
     "reflection_preview": SELECTION,
+    "reflection_inbox": ("before",),
+    "reflection_defer": (*SELECTION, "preview"),
     "reflection_confirm": (*SELECTION, "preview"),
     "reflection_authorize": (*SELECTION, "review", "max_calls"),
     "reflection_disable": (),
@@ -30,6 +32,10 @@ class AssistedPersona(AssistedMemory):
     attempt_table = "reflection_attempts"
     bridge_name = "Reflection"
 
+    def __init__(self, core):
+        super().__init__(core)
+        self.idle_key = self.idle_surface = None
+
     @property
     def root(self):
         return self.core.config.state / "reflection-runtime"
@@ -41,6 +47,7 @@ class AssistedPersona(AssistedMemory):
     def recover(self):
         with self.db:
             self.db.execute("UPDATE reflection_attempts SET status='unknown' WHERE status='admitted'")
+            self.db.execute("UPDATE reflection_attempts SET status='cancelled' WHERE status='waiting_idle'")
             # An observed route/credential change permanently retires the old purpose receipt.
             for table, text in (("reflection_grants",False), ("reflection_text_grants",True)):
                 for row in self.db.execute(f"SELECT rowid,* FROM {table} WHERE enabled=1").fetchall():
@@ -59,12 +66,87 @@ class AssistedPersona(AssistedMemory):
 
     def revoke_service(self):
         with self.db:
+            self.retire_idle()
             self.db.execute("UPDATE reflection_grants SET enabled=0 WHERE enabled=1")
             self.db.execute("UPDATE reflection_text_grants SET enabled=0 WHERE enabled=1")
 
     def binding(self, scope, *, text=False, ready=True):
-        return self.core.generation_driver.binding(scope, require_ready=ready,
+        identity, budget, binding = self.core.generation_driver.binding(scope, require_ready=ready,
                 purpose="text_chat_reflected_field" if text else "persona_reflection")
+
+        if not text and self.core.schema_v2 and self.core.live.public.get("role_schema"):
+            route = self.core.live.public
+            if (route.get("thinking") != "enabled" or route.get("thinking_effort") != "low"
+                    or binding["model"] != "deepseek-flash"
+                    or (route["mode"] != "local_fixture" and
+                        binding["messages_url"] != "https://api.deepseek.com/anthropic/v1/messages")):
+                raise Rejected("live_unavailable")
+            binding.update(thinking="enabled", thinking_effort="low", max_tokens=route["max_output_tokens"],
+                           instruction_hash=hash_text(contract.INSTRUCTION))
+            identity = digest(binding)
+        return identity, budget, binding
+
+    def inbox(self, scope, before):
+        if type(before) is not int or not 1 <= before < 2**63:
+            raise Rejected("invalid_cursor")
+        _, permission = self.persona.access(scope.character_id)
+        cv = self.core.store.conversations.get(scope)
+        if cv["state"] != "active":
+            raise Rejected("archived")
+        rows = self.db.execute("""SELECT a.rowid AS cursor,a.candidate_id FROM reflection_attempts a
+            JOIN evolution_candidates c ON c.id=a.candidate_id
+            WHERE (a.owner_id,a.character_id,a.conversation_id)=(?,?,?) AND a.rowid<?
+              AND c.permission_version=? AND c.status='pending' AND a.status='candidate'
+              AND NOT EXISTS (SELECT 1 FROM evolution_evidence e JOIN experience_sources x USING(source_event_id)
+                    JOIN conversation_turns q USING(operation) WHERE e.candidate_id=c.id
+                    AND (x.conversation_id<>? OR q.context_generation<>? OR q.withdrawn_at IS NOT NULL))
+            ORDER BY a.rowid DESC LIMIT 13""", (*scope, before, permission, scope.conversation_id,
+                                                cv["context_generation"])).fetchall()
+        items = []
+        for row in rows[:12]:
+            item = self.persona.inspect(scope.character_id, row["candidate_id"])
+            if item["status"] == "pending" and item["evidence_state"] == "valid":
+                items.append({k: item[k] for k in ("id", "version", "field_id", "base_persona_version",
+                                                   "before", "after", "reason", "locked")})
+        return dict(items=items, next_cursor=rows[11]["cursor"] if len(rows)>12 else None)
+
+    def idle_ready(self, scope):
+        driver, policy = self.core.continuous, self.core.proactive
+        p = policy.presence
+        return (p and p.scope == scope and p.available and not driver.active and not self.core.intent_pending
+                and driver.available(scope, driver.clock(), reflecting=True)
+                and policy.target(scope)[:2] == (True, p.stamp)
+                and not policy.still_quiet(scope, p.stamp, policy.monotonic())
+                and (p.surface, p.since) == self.idle_surface)
+
+    def retire_idle(self):
+        if self.idle_key:
+            self.db.execute("""UPDATE reflection_attempts SET status='cancelled'
+                WHERE request_key=? AND status IN ('waiting_idle','admitted')""", (self.idle_key,))
+
+    def tick_idle(self):
+        if not self.idle_key or self.active:
+            return
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            key = self.idle_key
+            row = self.db.execute("SELECT * FROM reflection_attempts WHERE request_key=?", (key,)).fetchone()
+            if not row or row["status"] != "waiting_idle":
+                self.idle_key = None
+                return
+            scope = Scope(*(row[k] for k in Scope._fields))
+            setting = self.core.continuous.current(scope)
+            p = self.core.proactive.presence
+            if (not setting or setting["mode"] != "local" or not p or p.scope != scope
+                    or (p.surface, p.since) != self.idle_surface or self.core.proactive.monotonic() >= p.lease_until
+                    or not row["admitted_at"] <= now_ms() < row["expires_at"]):
+                self.retire_idle()
+                return
+            if not self.idle_ready(scope):
+                return
+            self.db.execute("UPDATE reflection_attempts SET status='admitted' WHERE request_key=?", (key,))
+        self.active = key
+        self.task = asyncio.create_task(self.run(scope, key))
 
     def evidence_row(self, scope, field, permission, ref):
         if not isinstance(ref, dict) or ref.keys() != {"memory_id", "memory_version", "evidence_id"}:
@@ -165,6 +247,8 @@ class AssistedPersona(AssistedMemory):
         key = req.get("request_key")
         if "request_key" in req and not valid_id(key):
             raise Rejected("invalid_request")
+        if method == "reflection_inbox":
+            return self.inbox(scope, req["before"])
         if method == "reflection_sources":
             return self.sources(scope, req["field_id"], req["after"])
         if method.startswith("reflection_text_"):
@@ -180,12 +264,15 @@ class AssistedPersona(AssistedMemory):
         if method == "reflection_disable":
             with self.db:
                 self.db.execute("UPDATE reflection_grants SET enabled=0 WHERE owner_id=? AND character_id=?",scope[:2])
+                self.db.execute("""UPDATE reflection_attempts SET status='cancelled' WHERE (owner_id,character_id)=(?,?)
+                    AND status='waiting_idle'""", scope[:2])
             return {"enabled":False}
         if method == "reflection_preview":
             return self.plan(scope, req)[0]
+        deferred = method == "reflection_defer"
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            if method == "reflection_confirm":
+            if method == "reflection_confirm" or deferred:
                 prior = self.db.execute("SELECT * FROM reflection_attempts WHERE request_key=?", (key,)).fetchone()
                 if prior:
                     if (req["preview"] != prior["preview"] or req["selection"] != json.loads(prior["selection"])
@@ -198,6 +285,8 @@ class AssistedPersona(AssistedMemory):
                 if req["review"] != plan["review"] or type(maximum) is not int or not max(1,plan["used"]) <= maximum <= 8:
                     raise Rejected("invalid_request")
                 self.db.execute("UPDATE reflection_grants SET enabled=0 WHERE owner_id=? AND character_id=?",scope[:2])
+                self.db.execute("""UPDATE reflection_attempts SET status='cancelled' WHERE (owner_id,character_id)=(?,?)
+                    AND status='waiting_idle'""", scope[:2])
                 self.db.execute("INSERT INTO reflection_grants VALUES (?,?,?,?,?,?,?,1)",
                                 (new_id(), *scope[:2], identity, json.dumps(binding), budget, maximum))
                 return {"authorized":True}
@@ -205,19 +294,43 @@ class AssistedPersona(AssistedMemory):
                 raise Rejected("authorization_changed")
             if plan["used"] >= plan["max_calls"]:
                 raise Rejected("budget_exhausted")
-            previous = self.reserve_resource("owner_reflection")
+            if deferred:
+                setting = self.core.continuous.current(scope)
+                p = self.core.proactive.presence
+                if (not self.core.gateway or binding.get("thinking_effort") != "low" or not setting
+                        or setting["mode"] != "local" or not p or p.scope != scope
+                        or self.core.proactive.monotonic() >= p.lease_until):
+                    raise Rejected("stale_binding")
+                driver = self.core.continuous
+                growth = driver.growth(scope, setting, plan["field"])
+                if growth.get("signature") != driver.growth_signature(
+                        scope, plan["field"], plan["persona_version"], plan["evidence"]):
+                    raise Rejected("evidence_unavailable")
+                if self.active or self.db.execute("SELECT 1 FROM reflection_attempts WHERE status='waiting_idle'").fetchone():
+                    raise Rejected("busy")
+            else:
+                previous = self.reserve_resource("owner_reflection")
             expiry = min((r["expires"] for r in plan["evidence"] if r["expires"] is not None), default=None)
             attempt_id = new_id()
-            self.db.execute("""INSERT INTO reflection_attempts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'admitted',?,NULL,NULL)""",
+            if deferred:
+                limit = now_ms() + 15 * 60_000
+                expiry = min(limit, expiry) if expiry is not None else limit
+            self.db.execute("""INSERT INTO reflection_attempts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)""",
                 (key,attempt_id,grant["id"],*scope,req["field_id"],plan["persona_version"],req["renderer_pid"],
-                 json.dumps(req["selection"]), plan["preview"],hash_text(contract.INSTRUCTION+"\0"+plan["text"]),expiry,now_ms()))
+                 json.dumps(req["selection"]), plan["preview"],hash_text(contract.INSTRUCTION+"\0"+plan["text"]),expiry,
+                 "waiting_idle" if deferred else "admitted",now_ms()))
             self.core.continuous.record_reflection(scope,plan,attempt_id)
+        if deferred:
+            self.idle_key, self.idle_surface = key, (p.surface, p.since)
+            return self.receipt(scope, key)
         self.active = key
         self.task = asyncio.create_task(self.run(scope,key,previous))
         return self.receipt(scope,key)
 
     def fetch_deadline(self, scope, row):
         deadline = super().fetch_deadline(scope, row)
+        if row["request_key"] == self.idle_key:
+            deadline = min(deadline, self.core.continuous.fetch_deadline(scope, row))
         if self.core.gateway and row["expires_at"] is not None:
             return min(deadline, row["expires_at"])
         return deadline
@@ -226,6 +339,11 @@ class AssistedPersona(AssistedMemory):
         row = self.db.execute("SELECT * FROM reflection_attempts WHERE request_key=?", (key,)).fetchone()
         if row["status"]!="admitted" or self.active!=key or self.core.active or self.core.store.queued():
             raise Rejected("invalidated")
+        if key == self.idle_key:
+            setting = self.core.continuous.current(scope)
+            if (not setting or setting["mode"] != "local" or not self.idle_ready(scope)
+                    or not row["admitted_at"] <= now_ms() < row["expires_at"]):
+                raise Rejected("invalidated")
         plan,_ = self.plan(scope,{**dict(row),"selection":json.loads(row["selection"])})
         if plan["preview"] != row["preview"] or not plan["authorized"] or plan["used"] > plan["max_calls"]:
             raise Rejected("authorization_changed")
@@ -233,7 +351,7 @@ class AssistedPersona(AssistedMemory):
 
     def end(self, key, status):
         with self.db:
-            self.db.execute("UPDATE reflection_attempts SET status=? WHERE request_key=? AND status='admitted'",(status,key))
+            self.db.execute("UPDATE reflection_attempts SET status=? WHERE request_key=? AND status IN ('waiting_idle','admitted')",(status,key))
 
     def parse_result(self, raw, plan):
         return contract.result(raw,plan["field"],len(plan["evidence"]))
