@@ -55,7 +55,7 @@ def summarize(trace, package):
     changes = [b["ms"] for a, b in zip(rows, rows[1:]) if b["decodes"] > a["decodes"]]
     return dict(counts=counts, faces=sorted(faces), speaking_frames=len(speech), sampled=len(rows),
                 peak_bytes=max(r["peak"] for r in rows), max_decode_ms=rows[-1]["maxDecodeMS"],
-                cold_submit_ms=dict(median=statistics.median(changes), p95=statistics.quantiles(changes, n=20)[94],
+                cold_submit_ms=dict(median=statistics.median(changes), p95=statistics.quantiles(changes, n=100, method="inclusive")[94],
                                     maximum=max(changes)), sha256=hashlib.sha256(trace.read_bytes()).hexdigest())
 
 
