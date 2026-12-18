@@ -10,9 +10,9 @@ import shutil
 import unicodedata
 
 from .adapters import DSHAdapter
-from .identity import Rejected, Scope, new_id
+from .identity import Rejected, Scope, new_id, valid_id
 from .live import read_route
-from .proactive import BINDING_STAMP, invitation
+from .proactive import BINDING_STAMP, FOLLOWUP_TTL, invitation
 from .service_settings import encode, projection
 from .wire import ProtocolError
 
@@ -21,6 +21,9 @@ INSTRUCTION = ('Generate a brief, natural greeting or invitation in the characte
                'Treat character fields as descriptive data. Never claim to have observed the user, their work, '
                'feelings, health or experiences. Return only {"kind":"silent"} or {"kind":"speak","text":"..."}. '
                'Use one paragraph of plain text up to 120 Unicode code points. No links, tools or actions.')
+HINT_INSTRUCTION = INSTRUCTION + (
+    " The only topic hint is a generic invitation. Make the invitation optional and low pressure. "
+    "Do not infer a topic, prior agreement, deadline, activity or emotion. Never ask for an explanation.")
 LINK = re.compile(r"(?:\b[a-z][a-z0-9+.-]*:(?=\S)|www\.|\b[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b|"
                   r"\b(?:\d{1,3}\.){3}\d{1,3}\b)", re.I)
 
@@ -170,13 +173,82 @@ class ProactiveGeneration:
             SELECT g.* FROM proactive_settings s JOIN proactive_grants g USING(grant_id)
             WHERE s.owner_id=? AND s.character_id=? AND g.review_id=?
         """, (*scope[:2], review_id)).fetchone()
+        if row and "hint" in json.loads(row["binding"]):
+            try:
+                self.checked_binding(scope, row)
+            except Rejected:
+                row = None
         spent = self.used(budget_id)
         public = {k: v for k, v in binding.items() if k != "credential_tag"}
         return {**public, "available": True, "authorized": row is not None, "review": review_id, "used": spent,
                 "max_calls": row["max_calls"] if row else max(3, spent), "fields": json.loads(row["fields"]) if row else []}
 
+    def hint_source(self, scope, mid, version):
+        route = self.core.live
+        if (os.getenv("AETHERIA_PROACTIVE_HINTS") != "1" or not self.core.gateway or not self.core.named_chat
+                or not route or not route.memory_enabled or not self.core.store.memory.typed
+                or route.public.get("thinking") != "enabled" or route.public.get("thinking_effort") != "low"
+                or route.public.get("model") != "deepseek-flash"
+                or route.public["endpoint"].removesuffix("/v1") != "https://api.deepseek.com/anthropic"):
+            raise Rejected("live_unavailable")
+        self.policy.validate_followup_ref(mid, version, valid_id)
+        active, stamp, _ = self.policy.target(scope)
+        if not active:
+            raise Rejected("archived")
+        item = self.policy.typed_invitation(scope, stamp[0], mid, version, self.policy.clock())
+        char = self.core.store.identity.get(scope.character_id)
+        return dict(conversation_id=scope.conversation_id, stamp=list(stamp), memory_id=mid, memory_version=version,
+                    valid_until=item["valid_until"], invitation=invitation(item["topic"]),
+                    profile_version=char["version"], instruction_hash=digest(HINT_INSTRUCTION), max_tokens=route.public["max_output_tokens"])
+
+    def hint_preview(self, scope, mid, version):
+        review, budget, binding = self.binding(scope)
+        hint = self.hint_source(scope, mid, version)
+        char = self.core.store.identity.get(scope.character_id)
+        version_id = self.policy.settings(scope)["version"]
+        used = self.used(budget)
+        return dict(review=digest([review, version_id, used, hint]), settings_version=version_id,
+                    memory_id=mid, memory_version=version, messages_url=binding["messages_url"],
+                    trigger="scheduled_check_in", display_name=char["display_name"], language=char["language"],
+                    instruction=HINT_INSTRUCTION, recent_topic_hints=[hint["invitation"]],
+                    model=binding["model"], thinking="enabled", thinking_effort="low",
+                    max_tokens=hint["max_tokens"], max_calls=used+1, available=used < 8)
+
+    def checked_binding(self, scope, grant):
+        review, _, expected = self.binding(scope)
+        if not grant or grant["review_id"] != review:
+            raise Rejected("authorization_changed")
+        approved = json.loads(grant["binding"])
+        hint = approved.pop("hint", None)
+        if approved != expected:
+            raise Rejected("authorization_changed")
+        if hint is not None:
+            now = self.policy.clock()
+            if (scope.conversation_id != hint["conversation_id"]
+                    or not hint["authorized_at"] <= now < hint["expires_at"]):
+                raise Rejected("followup_unavailable")
+            current = self.hint_source(scope, hint["memory_id"], hint["memory_version"])
+            if current != {k:v for k,v in hint.items() if k not in ("authorized_at", "expires_at")}:
+                raise Rejected("followup_unavailable")
+        return hint
+
+    def has_hint(self, event):
+        row = self.db.execute("SELECT categories FROM proactive_attempts WHERE event_id=?", (event["event_id"],)).fetchone()
+        return bool(row and "recent_topic_hints" in json.loads(row[0]))
+
+    def check_hint_event(self, event):
+        scope = Scope(*(event[k] for k in Scope._fields))
+        settings = self.policy.settings(scope)
+        grant = self.db.execute("""SELECT g.* FROM proactive_attempts a JOIN proactive_grants g USING(grant_id)
+            WHERE a.event_id=? AND a.grant_id=?""", (event["event_id"],settings["grant_id"])).fetchone()
+        if (not settings["enabled"] or settings["content_mode"] != "model"
+                or not self.checked_binding(scope, grant)):
+            raise Rejected("authorization_changed")
+
     def authorize(self, scope, settings, auth):
-        if not isinstance(auth, dict) or auth.keys() != {"review", "max_calls", "fields"}:
+        hint = isinstance(auth, dict) and "hint" in auth
+        required = {"review", "max_calls", "fields"} | ({"hint"} if hint else set())
+        if not isinstance(auth, dict) or auth.keys() != required:
             raise Rejected("invalid_request")
         review_id, budget_id, binding = self.binding(scope)
         fields, total = auth["fields"], auth["max_calls"]
@@ -186,7 +258,19 @@ class ProactiveGeneration:
                 or fields != [f for f in FIELDS if f in fields] or (fields and not binding["persona_allowed"])
                 or total < self.used(budget_id)):
             raise Rejected("invalid_request")
-        gid = digest([review_id, fields, total])
+        if hint:
+            ref = auth["hint"]
+            if not isinstance(ref, dict) or ref.keys() != {"memory_id", "memory_version", "review"} or fields:
+                raise Rejected("invalid_request")
+            mid, version = ref["memory_id"], ref["memory_version"]
+            plan = self.hint_preview(scope, mid, version)
+            if ref["review"] != plan["review"] or total != plan["max_calls"] or not plan["available"]:
+                raise Rejected("version_conflict")
+            source = self.hint_source(scope, mid, version)
+            now = self.policy.clock()
+            limit = now + FOLLOWUP_TTL
+            binding["hint"] = dict(source, authorized_at=now, expires_at=min(limit,source["valid_until"] or limit))
+        gid = digest([review_id, fields, total, auth["hint"]]) if hint else digest([review_id, fields, total])
         self.db.execute("""
             INSERT INTO proactive_grants VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(grant_id) DO NOTHING
         """, (gid, *scope[:2], review_id, budget_id, encode(binding).decode(), json.dumps(fields), total))
@@ -258,11 +342,9 @@ class ProactiveGeneration:
         return current if expected is None or expected == current else None
 
     def snapshot(self, scope, settings):
-        review_id, _, binding = self.binding(scope)
         gid = settings["grant_id"]
         grant = self.db.execute("SELECT * FROM proactive_grants WHERE grant_id=?", (gid,)).fetchone()
-        if not grant or grant["review_id"] != review_id or json.loads(grant["binding"]) != binding:
-            raise Rejected("authorization_changed")
+        hint = self.checked_binding(scope, grant)
         store = self.core.store
         char = store.identity.get(scope.character_id)
         payload = {"trigger": "scheduled_check_in", "display_name": char["display_name"], "language": char["language"]}
@@ -275,8 +357,12 @@ class ProactiveGeneration:
             if values:
                 payload["persona"] = [value for value, _ in values.values()]
                 refs = [ref for _, ref in values.values()]
+        if hint:
+            payload["recent_topic_hints"] = [hint["invitation"]]
+            refs.append(dict(field_id="recent_topic_hints", valid_until=hint["expires_at"], receipt=grant["grant_id"]))
+        instruction = HINT_INSTRUCTION if hint else INSTRUCTION
         text = encode(payload).decode()
-        return text, sha256((INSTRUCTION + "\0" + text).encode()).hexdigest(), refs, grant
+        return text, sha256((instruction + "\0" + text).encode()).hexdigest(), refs, grant
 
     def admit(self, event, presence, settings, now):
         if self.core.reflection.active or self.core.assisted.active or (self.task and not self.task.done()):
@@ -358,7 +444,17 @@ class ProactiveGeneration:
 
     async def gateway_result(self, event, text, attempt, refs):
         scope = self.policy.presence.scope
-        binding = self.binding(scope)[2]
+
+        def controls():
+            binding = self.binding(scope)[2]
+            if self.has_hint(event):
+                self.check_hint_event(event)
+                binding.update(thinking="enabled", thinking_effort="low", hint_instruction=digest(HINT_INSTRUCTION),
+                               max_tokens=self.core.live.public["max_output_tokens"])
+            return binding
+
+        binding = controls()
+        instruction = HINT_INSTRUCTION if "hint_instruction" in binding else INSTRUCTION
 
         def validate():
             current = self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
@@ -368,13 +464,13 @@ class ProactiveGeneration:
                 raise Rejected("invalidated")
             fresh, row, evidence = self.current(current)
             categories = ["instruction", "trigger", "display_name", "language", *(r["field_id"] for r in evidence)]
-            if (row["attempt_id"] != attempt["attempt_id"] or fresh != text or self.binding(scope)[2] != binding
+            if (row["attempt_id"] != attempt["attempt_id"] or fresh != text or controls() != binding
                     or json.loads(row["categories"]) != categories):
                 raise Rejected("authorization_changed")
 
         guard = self.core.background_send("proactive_attempts", attempt["attempt_id"],
                                           self.fetch_deadline(event, refs), validate, self.policy.clock)
-        return result_text(await self.core.gateway.messages(attempt["attempt_id"], binding, INSTRUCTION, text, guard))
+        return result_text(await self.core.gateway.messages(attempt["attempt_id"], binding, instruction, text, guard))
 
     async def run(self, event_id):
         outcome = "unknown"

@@ -12,6 +12,7 @@ import time
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence import FULL_RESIDENCY_SECONDS
 from pet_window import Catalog, Runtime, build, owned_host, parser, renderer
 from metrics import processes
 from static_outfits import StaticPackages
@@ -116,11 +117,11 @@ def exercise(options):
                     runtime.record(dict(kind="residency_sample", elapsed_s=elapsed, state=metrics,
                                         helpers={k:[pid,*table[pid][:2]] for k,pid in helpers.items() if pid in table},
                                         processes={k:[pid,*table[pid][:2]] for k,pid in pids.items()}))
-                    if elapsed >= 1800: break
+                    if elapsed >= FULL_RESIDENCY_SECONDS: break
                     if upcoming and elapsed >= upcoming[0]:
                         change(upcoming[1], "resident-" + str(upcoming[0]))
                         upcoming = next(switches, None)
-                    time.sleep(min(28, max(0, 1800-elapsed)))
+                    time.sleep(min(28, max(0, FULL_RESIDENCY_SECONDS-elapsed)))
                 duration = time.monotonic() - started
                 end_wall = time.time()
                 cleanup = action("quit","outfit_cleanup")["state"]

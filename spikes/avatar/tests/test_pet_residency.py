@@ -1,6 +1,6 @@
 import unittest
 
-from pet.evidence import full_residency, window_cycles
+from pet.evidence import full_residency, residency, window_cycles
 
 
 class ResidencyCyclesTest(unittest.TestCase):
@@ -39,10 +39,16 @@ class ResidencyCyclesTest(unittest.TestCase):
             )
 
     def test_complete_residency_duration(self):
+        self.assertTrue(full_residency(180))
         self.assertTrue(full_residency(1800))
         self.assertTrue(full_residency(2325.037))
-        self.assertFalse(full_residency(1799.99))
+        self.assertFalse(full_residency(179.99))
         self.assertFalse(full_residency(60))
+
+    def test_explicit_long_run_cannot_finish_at_default_duration(self):
+        with self.assertRaisesRegex(ValueError, "requested duration"):
+            residency([dict(kind="residency_start", duration_s=1800),
+                       dict(kind="residency_end", elapsed_s=180)])
 
     def summarize(self):
         ordered = sorted(self.rows, key=lambda r: r["seq"])

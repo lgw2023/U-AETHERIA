@@ -9,6 +9,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 
+from evidence import FULL_RESIDENCY_SECONDS
 from aetheria_m0.store import Store
 from history_window_acceptance import cash, measure, nav, read_while_live, save
 from history_window_fixture import fixture
@@ -126,7 +127,7 @@ def run(opts):
                     assert max(current["page_bytes"], current["result_bytes"]) <= 120 * 1024
                     subprocess.run([out/"visible-windows", *map(str, windows)], check=True)
                     return {k:current[k] for k in ("windows", "searches", "locates", "page_bytes", "result_bytes")}
-                cleanup = measure(pet, endpoint, core, out, None, 1800, connection,
+                cleanup = measure(pet, endpoint, core, out, None, FULL_RESIDENCY_SECONDS, connection,
                                   sample_search if opts.search else None)
             assert ipc(core, "status")["host_pid"] == host.pid
             ipc(core, "stop")

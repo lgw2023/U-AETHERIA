@@ -299,7 +299,7 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
             latest_services = next(r["services"] for r in reversed(pet.runtime.recent()) if r["kind"] == "webkit_processes")
             assert latest_services == services
             rows = ledger(core)
-            if seconds == FULL_RESIDENCY_SECONDS and next_image:
+            if seconds >= FULL_RESIDENCY_SECONDS and next_image:
                 expired = any(row["event_id"] == next_image["event_id"] and row["status"] == "expired" for row in rows)
                 if expired and not paused_for_suppression:
                     pause(60)
@@ -343,7 +343,7 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
         with closing(sqlite3.connect(core/"core.sqlite")) as db:
             db.row_factory = sqlite3.Row
             attempts = [dict(r) for r in db.execute("SELECT * FROM proactive_attempts")]
-        if seconds == FULL_RESIDENCY_SECONDS:
+        if seconds >= FULL_RESIDENCY_SECONDS:
             assert len(attempts) == 4
             if contextual:
                 posted = [r for r in attempts if r["sent_at"] is not None]
@@ -369,13 +369,16 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
                         WHERE e.displayed_at IS NOT NULL ORDER BY e.displayed_at""")]
         deadline = rows[0]["frozen"]["expression"]["valid_until"]
         assert all("expression" not in row["frozen"] for row in rows if row["at"]>=deadline)
-        if seconds == FULL_RESIDENCY_SECONDS:
+        # A short residency need not outlast the product emotion TTL.
+        observed_until = datetime.fromisoformat(samples[-1]["at"]).timestamp() * 1000
+        if observed_until >= deadline + 2 * interval * 1000:
             assert any(row["at"]>=deadline and row["visual"]["resource"]=="default/自然微笑" for row in rows)
         save(out/"social-residency.json",dict(presentations=rows,deadline=deadline,synthetic_clock=False,
+                                              expiry_observed=any(row["at"] >= deadline for row in rows),
                                               explicit_http=3,proactive_http=0,model_admissions=0))
     save(out / "ledger.json", events)
     save(out / "measurement-sealed.json", timing)
-    if seconds == FULL_RESIDENCY_SECONDS:
+    if seconds >= FULL_RESIDENCY_SECONDS:
         if model:
             assert counts["closed"] >= 1 and any(r["outcome"] == "budget_exhausted" for r in events)
             if not contextual:

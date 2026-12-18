@@ -16,6 +16,7 @@ import time
 from types import SimpleNamespace
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from character_lifecycle_acceptance import create_source
 from context_preview_acceptance import save
 from context_preview_residency import visible
@@ -340,5 +341,5 @@ if __name__ == "__main__":
     for name in ("app","output","core"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--mode",choices=("A","B","C","resident"),required=True)
-    p.add_argument("--seconds",default=1800,type=int)
+    p.add_argument("--seconds",default=FULL_RESIDENCY_SECONDS,type=int)
     run(p.parse_args())

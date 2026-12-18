@@ -198,7 +198,7 @@ if __name__ == "__main__":
     cli.add_argument("--pack", required=True, type=Path)
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
-    cli.add_argument("--interval", type=int, default=30)
+    cli.add_argument("--interval", type=int, default=5)
     options = cli.parse_args()
     if options.seconds < 60 or not 1 <= options.interval <= 60:
         cli.error("duration must be at least 60 seconds and interval must be 1..60 seconds")

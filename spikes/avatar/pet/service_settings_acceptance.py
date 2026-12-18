@@ -9,6 +9,7 @@ import time
 from uuid import uuid4
 from unittest.mock import patch
 
+from evidence import FULL_RESIDENCY_SECONDS
 from aetheria_m0.live import BASE_CATEGORIES
 from character_lifecycle_acceptance import create_source
 from context_preview_acceptance import basis, save
@@ -239,7 +240,7 @@ def run(opts):
                 result = dict(matrix=snapshots, source_mismatch=mismatch["status"]["state"])
             result["requests"] = [len(a.requests),len(b.requests)]
             assert not a.discovery_requests and not b.discovery_requests
-    if opts.mode == "resident" and opts.seconds >= 1800:
+    if opts.mode == "resident" and opts.seconds >= FULL_RESIDENCY_SECONDS:
         result.update(audit(out))
     save(out/"summary.json", dict(provenance(), **result, external_requests=0))
 
@@ -247,7 +248,7 @@ def run(opts):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["resident","functional","races"], required=True)
-    parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     for key in ("core","output","dsh"):
         parser.add_argument("--"+key,type=Path,required=True)
     os.umask(0o077)

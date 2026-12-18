@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
+from evidence import FULL_RESIDENCY_SECONDS
 from aetheria_m0.assisted_claim import INSTRUCTION
 from aetheria_m0.identity import new_id
 from aetheria_m0.live import MEMORY_CATEGORIES
@@ -126,7 +127,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--dsh", required=True, type=Path)
-    cli.add_argument("--seconds", type=int, default=1800)
+    cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     opts = cli.parse_args()
     os.umask(0o077)
     opts.output.mkdir()

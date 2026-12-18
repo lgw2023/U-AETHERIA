@@ -17,6 +17,7 @@ from threading import Event
 from unittest.mock import patch
 
 import quick_chat
+from evidence import FULL_RESIDENCY_SECONDS
 from aetheria_m0.store import Store
 from history_window_fixture import audit, fixture
 from memory_acceptance import act, memory, settled
@@ -388,5 +389,5 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--dsh", type=Path, required=True)
-    cli.add_argument("--seconds", type=int, choices=(0,1800), default=0)
+    cli.add_argument("--seconds", type=int, choices=(0, FULL_RESIDENCY_SECONDS, 1800), default=0)
     run(cli.parse_args())

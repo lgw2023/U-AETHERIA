@@ -1049,6 +1049,11 @@ test('role protocol requires an explicit V3 marker, preserving legacy prompts', 
   assert.match(modern, /"kind":"said"/)
   assert.match(modern, /"kind":"complete_previous"/)
   assert.match(modern, /Current last delivery: none/)
+  const mixed = groundedInstructions({ ...doc, grounding: { ...grounding, role_schema: 'semantic_roles_v1' },
+    turns: [{ entries: [{ role: 'user' }, { role: 'assistant' }] }], memory: [{ type: 'summary', content: 'note' }] })
+  assert.match(mixed, /"relation":\{"mode":"asserted","actor":"owner"/)
+  assert.equal(mixed.split('Only these IDs can appear inside basis: ').at(-1),
+    [0, 1, 3].map(i => grounding.nonce + '.' + i).join(', '))
   assert.doesNotMatch(prompt({}), /Current last delivery/)
   assert.doesNotMatch(modern, /Copy each anchor literally/)
   for (const role_schema of [null, '', 'future']) assert.throws(() => prompt({ role_schema }))

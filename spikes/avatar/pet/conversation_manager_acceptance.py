@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 from unittest.mock import patch
 
+from evidence import FULL_RESIDENCY_SECONDS
 from character_lifecycle_acceptance import create_source
 from context_preview_acceptance import save
 from context_preview_residency import audit, visible
@@ -116,7 +117,7 @@ def run(opts):
         endpoint.responder = lambda text, archive: "本机合成回复"
         with native(opts, opts.core, opts.output, synthetic=True, endpoint=endpoint, renderer_state=renderer) as pet:
             result = resident(opts, pet, endpoint, counts)
-        if opts.seconds >= 1800:
+        if opts.seconds >= FULL_RESIDENCY_SECONDS:
             result.update(audit(opts.output))
         assert not endpoint.discovery_requests
     save(opts.output / "summary.json", dict(source, **result, external_requests=0))
@@ -125,7 +126,7 @@ def run(opts):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["resident"], default="resident")
-    parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     for name in ("output", "core", "dsh"):
         parser.add_argument("--" + name, type=Path, required=True)
     run(parser.parse_args())

@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from character_editor_acceptance import INITIAL, all_cards, profile, save_fields, selected
 from context_preview_acceptance import save, user_turn
 from context_preview_residency import audit, visible
@@ -99,7 +100,7 @@ def residency(opts, out, pet, core, calls, traffic):
             assert control(pet, "inspect")["timer"]
             links.append(dict(window_seq=w["seq"], wall_ms=w["wall_ms"], persona_window=current["window"], window_number=w["window_number"], traffic=traffic.copy(),
                               renderer_pid=pet.process.pid, persona_requests=dict(calls)))
-            remaining = rec.started + 1800 - time.monotonic()
+            remaining = rec.started + FULL_RESIDENCY_SECONDS - time.monotonic()
             if remaining <= 0:
                 break
             time.sleep(min(30, remaining))

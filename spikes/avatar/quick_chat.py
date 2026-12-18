@@ -531,7 +531,7 @@ class QuickChat:
         if method in ASSISTED_FIELDS or method in REFLECTION_FIELDS:
             reflection = method in REFLECTION_FIELDS
             pending_attr = "reflection_request" if reflection else "extraction_request"
-            if method in ("assisted_confirm", "reflection_confirm"):
+            if method in ("assisted_confirm", "reflection_confirm", "reflection_defer"):
                 # Bind and retire the short admission handshake independently of memory reads.
                 # Core returns a durable attempt here; inference continues asynchronously.
                 with self.extraction_lock:
@@ -546,7 +546,7 @@ class QuickChat:
                             if str(exc) != "not_found":
                                 raise
                         else:
-                            if previous.get("status") == "admitted":
+                            if previous.get("status") in ("waiting_idle", "admitted"):
                                 return {"error": "busy"}
                     setattr(self,pending_attr,key)
                     try:
@@ -556,7 +556,7 @@ class QuickChat:
                         raise
             else:
                 result = await request(self.state, method, owner_id=status["owner_id"], **scope, **fields)
-                if method in ("assisted_receipt","assisted_cancel","reflection_receipt","reflection_cancel") and result.get("status") != "admitted":
+                if method in ("assisted_receipt","assisted_cancel","reflection_receipt","reflection_cancel") and result.get("status") not in ("waiting_idle", "admitted"):
                     with self.extraction_lock:
                         pending = getattr(self,pending_attr)
                         if pending and pending["request_key"] == fields["request_key"]:
