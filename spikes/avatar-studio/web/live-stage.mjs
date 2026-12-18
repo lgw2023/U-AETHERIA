@@ -4,6 +4,42 @@ import {PoseEvaluator} from './pose-runtime.mjs';
 import {tiltEvaluator} from './tilt-recovery.mjs';
 import {LiveRenderer} from './live-renderer.mjs';
 import {eyeReplay} from './eye-replay.mjs';
+import {PoseCadence} from './cadence.mjs';
+import {idle} from './shared-motion.mjs';
+
+// Compare the checked, bound controls in fractions of their own range.
+// Never advance the takeover reference on an unpresented idle sample.
+export class LivePlayback {
+  constructor(bindings,settings,exhaustive=false){
+    this.player=new LiveAttention(bindings,settings);
+    this.cadence=new PoseCadence();
+    this.exhaustive=exhaustive;
+    this.time=0;
+  }
+
+  pose(values,attending){
+    const fraction=name=>{
+      const b=this.player.bindings[name];
+      const value=b?values[b.parameter]:0;
+      return value?value/Math.abs(b.limits[value<0?0:1]):0;
+    };
+    return {gx:fraction('gaze'),gy:0,tilt:fraction('head'),lean:0,breath:fraction('breath'),attending};
+  }
+
+  next(time,event){
+    if(!Number.isFinite(time)||time<this.time)throw Error('Invalid live clock');
+    this.time=time;
+    if(!this.exhaustive&&!event&&this.player.phase==='idle'){
+      const pose=this.pose(this.player.map(idle(time)),false);
+      if(!this.cadence.due(time*1000,pose))return null;
+    }
+    return this.player.sample(time,event);
+  }
+
+  presented(row){
+    this.cadence.presented(row.time*1000,this.pose(row.values,row.phase!=='idle'));
+  }
+}
 
 function eyePatch(context,[x,y,w,h]){
   const image=context.createImageData(w,h),data=image.data;
@@ -26,9 +62,9 @@ function eyePatch(context,[x,y,w,h]){
 
 // Coverage and eye passes stay on an offscreen canvas. A rejected frame
 // terminates this session before touching the last good presentation.
-export async function createLiveStage(canvas,item,mode){
+export async function createLiveStage(canvas,item,mode,{exhaustive=false}={}){
   const {model,profile,modes,eye}=item,settings=modes[mode];
-  const player=new LiveAttention(model.bindings,settings);
+  const playback=new LivePlayback(model.bindings,settings,exhaustive);
   const audit=new MotionSafety(model,profile);
   const evaluator=new PoseEvaluator(model.recipe,model.geometry);
   const evaluate=settings.plan?tiltEvaluator(model,evaluator,settings.plan):
@@ -54,7 +90,8 @@ export async function createLiveStage(canvas,item,mode){
   function step(time,event,dark=true){
     const index=audit.count;
     if(stopped||(!index&&(time!==0||event)))throw Error('Expected live session starting at neutral');
-    const row=player.sample(time,event);
+    const row=playback.next(time,event);
+    if(!row)return null;
     const frame=evaluate(row.values,time);
     const readCover=ids=>{
       return renderer.cover(ids?{...frame,parts:frame.parts.map(p=>ids.includes(p.id)?p:{...p,opacity:0})}:frame,regions.get(ids));
@@ -76,6 +113,7 @@ export async function createLiveStage(canvas,item,mode){
     context.globalCompositeOperation='copy';
     context.drawImage(renderer.canvas,0,0);
     if(eyes)patch(dark?eyes.pixels:eyes.coverage);
+    playback.presented(row);
     return result;
   }
   return {step,dispose};

@@ -24,6 +24,7 @@ function fail(error){
 function show(t,event,stamp){
   const started=performance.now();
   const row=session.step(t,event,$('dark').checked);
+  if(!row)return null;
   const end=performance.now();
   if(log.rows.length>=36000){log.rows.splice(0,6000);log.truncated=true}
   log.rows.push({...row,event,stamp,started,end,dark:$('dark').checked});
@@ -78,7 +79,7 @@ async function load(){
   for(const el of document.querySelectorAll('input,select,button'))el.disabled=true;
   report('载入中…');
   try{
-    session=await createLiveStage(canvas,item,mode);
+    session=await createLiveStage(canvas,item,mode,{exhaustive:test});
     meter={count:0};show(0);origin=log.origin=performance.now();
     if(!test&&session)raf=requestAnimationFrame(tick);
   }catch(error){fail(error)}
