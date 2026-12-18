@@ -6,8 +6,8 @@ import runpy
 def configure():
     for name in ("UNIFIED_GATEWAY", "SCHEMA_PIPELINE", "SCHEMA_V2"):
         os.environ.setdefault("AETHERIA_" + name, "1")
-    for name in ("EMOTION_PROJECTION", "PROACTIVE_HINTS"):
-        os.environ.setdefault("AETHERIA_" + name, "0")
+    os.environ.setdefault("AETHERIA_EMOTION_PROJECTION", "1")
+    os.environ.setdefault("AETHERIA_PROACTIVE_HINTS", "0")
 
 
 if __name__ == "__main__":
