@@ -221,3 +221,10 @@ python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
 - 单次主动跟进沿用 `proactive_followup_preview` 和 `proactive_configure` 的 `followup_memory`、`followup_version`。只生成本地通用邀请，预览不会写许可。已结束事件、已结束关系、关闭的约定和失效祖先均不能触发。自动跟进和模型提示不继承许可。
 - 三开关同时开启时，连续记忆需要带 `semantic_roles_v1` 的已核准 DeepSeek Flash Messages 路由，启用低强度思考。通过 `cognition_api_review` 核对接收方、V3 指令、期限和预算，再用 `cognition_api_authorize` 单独授权。不兼容的配置拒绝发送。只处理授权后的消息。用 `cognition_status` 或 `cognition_history` 核对提议类型和结果，候选保留人工审核。
 - 空闲反思使用本地 Core RPC。开启本会话本地认知，按 `cognition_growth` 选取同一字段的 2 至 4 条已审核角色观察。按现有 `reflection_preview`、`reflection_authorize`、再次预览流程核对独立许可。以和 `reflection_confirm` 相同的参数调用 `reflection_defer`，立即返回 `waiting_idle` 回执并占用一次预算。每次仅排一项，等待原界面的有效空闲租约，最长 15 分钟。取消用 `reflection_cancel`，重启不重发。用 `reflection_inbox` 获取待审建议，首次 `before=9223372036854775807`，后续传回 `next_cursor`。用现有人格审核操作采纳或拒绝。模型不能自动改写人格或开启聊天用途。
+
+### 在快捷聊天审阅反思
+
+1. 绑定角色会话，在「持续认知」中开启本机来源登记。为同一字段审核至少两次独立的角色观察。
+2. 打开「角色人格…」，选择「表达风格」或「互动偏好」。点「有新的成长材料…」，核对证据与本次出站，确认独立额度后选「空闲时反思」。此选项需要低强度思考路由。排队即占用一次额度，可在「反思待审」取消排队。
+3. 清空输入框，关闭快捷聊天并保持桌宠可见。等待上限为 15 分钟。稍后回到同一会话，打开「角色人格… → 反思待审」，可刷新列表或查看原请求。
+4. 选择建议并点「审阅」，核对修改前后、理由和依据。「采纳」提交本次修改，「忽略」保留当前人格。锁定、证据失效或版本冲突时无法采纳。允许文字聊天使用该字段仍需单独授权。
