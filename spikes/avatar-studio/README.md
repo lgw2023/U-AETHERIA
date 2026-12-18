@@ -233,3 +233,7 @@ python3.12 -B -m m0.tests.avatar_signal_window "$OUT/SignalWindow" "$LIVE"
 - A 侧 `AvatarProjection` 持有独立的会话和 surface，调用现有 workshop_state 和 workshop_validate。无有效命令时不生成信号。角色或会话切换须关闭旧窗口并退休 surface。每次只投影当前授权的 state 与 intensity、phase 和已经展示的邀请 ID，原始回合、记忆、情绪原因及凭据留在 A 侧。
 - 宿主以独立启动参数绑定 core_epoch 和 presentation_generation。私有管道只接收 A 校验过的信封。R 核对固定字段、代次、递增序号、命令格式、已退休命令和 expires_at。有效期最多两秒，过期回到基础动作。邀请仅在对应表面有完整 displayed 记录时发送，按 event_id 去重。指针可打断提示，旧提示不会重播。
 - WebKit 探针中的 displayed 仅表示完成安全检查和画布写入的快照序号。modulated 计数只在已发布参数偏离同一时刻的基础姿态时增加。它们不产生 A 侧展示回执。窗口测试使用合成会话、模拟流式增量和 A 侧测试回执，验证八次提交、重复投递、过期与退休命令拒绝、撤权及超时。单元测试单独覆盖字段白名单。
+
+### P0 角色包
+
+`web/avatar.mjs` 的 `unpack(file, expected)` 校验 AVATAR-STUDIO/1、96 MiB、SHA-256、版本和内嵌纹理，再按适配器分派。旧舞台只接收 `c03-stage-v1`，30 fps、视角、互动和帧库约束在 `web/c03-stage-package.mjs`。只消费姿态的工具指定 `pose-v1`，以 manifest 和 recipeHash 分别绑定 base 和 revision，从 rig.model 读取画布、图层及参数绑定。两者都不从包内加载代码。摘要只校验完整性，请使用本机可信导出。坐标和口型沿用现状。

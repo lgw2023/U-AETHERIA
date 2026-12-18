@@ -542,7 +542,7 @@ function failed(error){
  notify({kind:'failed',reason:$('loading').textContent});
 }
 async function openPlayer(data){
- const {rig,variant}=validatePackage(data);
+ const {rig,variant}=validatePackage(data,'c03-stage-v1');
  interaction=data.interaction;
  $('loading').textContent='正在准备模型与动作…';
  if(native){
