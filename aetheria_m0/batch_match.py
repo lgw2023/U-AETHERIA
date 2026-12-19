@@ -129,10 +129,12 @@ def compare(proposals, snapshot, encoder, received=None):
             # Require both semantic signals, a shared activity and the exact
             # previous day. Only propose a review for a unique live match.
             if dated_move and min(score, affinity) >= 0.70:
-                activity = min(data["object"], old.get("object", ""), key=len)
-                evidence = (data["quote"], data["content"], old["content"], data["object"], old["object"])
-                if len(activity) >= 2 and all(activity in text for text in evidence):
-                    same_object = True
+                evidence = (data["quote"], data["content"], old["content"])
+                for activity in (data["object"], old.get("object", "")):
+                    if (len(activity) >= 2 and activity not in move[0][0] and activity not in move[1][0]
+                            and all(activity in text for text in evidence)):
+                        same_object = True
+                        break
             if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (

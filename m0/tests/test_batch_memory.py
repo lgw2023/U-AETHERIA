@@ -219,7 +219,12 @@ class Contract(unittest.TestCase):
 
         wrong_day = dict(old, valid_at=old["valid_at"] + 86400000)
         self.assertEqual(match(wrong_day, old), ("conflict", ("1", 1), None))
-        for rows in ((wrong_day,), (old, old), (dict(old, object="歌剧票"),), (dict(old, precision="relative"),)):
+        # A different canonical label does not erase shared text evidence.
+        move["object"] = "音乐盛会"
+        ticket = dict(old, object="音乐节")
+        self.assertEqual(match(ticket), ("conflict", ("0", 1), None))
+        for rows in ((wrong_day,), (ticket, ticket), (dict(old, object="歌剧票"),),
+                     (dict(ticket, precision="relative"),), (dict(ticket, object="周五"),)):
             self.assertEqual(match(*rows)[0], "ambiguous")
 
     def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):

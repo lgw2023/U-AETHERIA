@@ -44,10 +44,16 @@ def mentions_day(text, literal):
     return any(match.group() == literal for match in _DAY.finditer(text))
 
 
+def _day_key(word):
+    # Same-week qualifiers are optional in summaries. Keep next week
+    # distinct and preserve the literal source word in the stored evidence.
+    return word[1:] if word.startswith(("本", "这")) else word
+
+
 def label_day(content, word, label):
     """Never replace the suffix of another date, e.g. 周五 in 下周五."""
     for token in _DAY.finditer(content):
-        if token.group() == word:
+        if _day_key(token.group()) == _day_key(word):
             return content[:token.start()] + label + content[token.end():]
     return label + " " + content
 
@@ -58,7 +64,7 @@ def move_days(data, received_at):
     if not literal or data.get("phase") != "planned" or "condition" in data:
         return None
     summary = data["content"]
-    days = _DAY.findall(summary)
+    days = [_day_key(w) for w in _DAY.findall(summary)]
     if len(days) != 2 or days[0] == days[1]:
         return None
 
@@ -66,7 +72,7 @@ def move_days(data, received_at):
     # the source determines the dates, never the model's paraphrase.
     def transition(clause):
         tokens = list(_DAY.finditer(clause))
-        if [m.group() for m in tokens] != days:
+        if [_day_key(m.group()) for m in tokens] != days:
             return None
         old, new = tokens
         link = clause[old.end():new.start()].removesuffix("了")
@@ -76,7 +82,7 @@ def move_days(data, received_at):
 
     if not any(transition(c) for c in _CLAUSE.split(summary)):
         return None
-    if _DAY.findall(literal) not in ([days[0]], [days[1]], days):
+    if [_day_key(w) for w in _DAY.findall(literal)] not in ([days[0]], [days[1]], days):
         return None
     matches = [pair for c in _CLAUSE.split(data["quote"]) if literal in c and (pair := transition(c))]
     if len(matches) != 1:
