@@ -4,6 +4,72 @@
 #import <QuartzCore/QuartzCore.h>
 #include "Renderer.hpp"
 
+static void invite(Motion &m) {
+    double now = wall();
+    check(m.accept(@{@"core_epoch":@"00000000000000000000000000000000",
+                     @"presentation_generation":@1, @"sequence":@1,
+                     @"command_id":@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                     @"expires_at":@(floor(now)+1900), @"style":NSNull.null, @"phase":@"idle",
+                     @"invite":@{@"event_id":@"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},now),"invite");
+}
+
+static void cancelInvitation(NSDictionary *index) {
+    for (auto action : {Event::stroll, Event::read, Event::closeBook, Event::wave}) {
+        Motion m{};
+        m.stage.index = index;
+        Pose initial;
+        m.stage.act(initial,1,{Input::press,0,action},false,false);
+        if (action==Event::stroll) m.stage.act(initial,1.6,{},false,false);
+        invite(m);
+        for (double t : {2.,2.04,2.7}) {
+            Pose p;
+            check(m.next(t,{},p) && p.wave>=0 && p.walk<0 && p.book<0,"wave in progress");
+            m.publish(p,t);
+        }
+        int arm = m.stage.arm;
+        check(m.invite<0 && arm>0,"arm outlives pulse clock");
+        m.cancelPulse();
+        Pose next;
+        check(m.next(2.8,{},next),"resume due");
+        if (action==Event::wave) {
+            check(next.wave==arm+1,"manual wave survives cancellation");
+        } else {
+            check(m.stage.arm<0 && next.wave<0,"stop invitation arm");
+            if (action==Event::stroll)
+                check(initial.walk==0 && next.walk==1,"resume stride on cancellation");
+            else
+                check(next.book==0 && next.work==(action==Event::closeBook) &&
+                      m.pending.pageEnd>2.8,"restart interrupted page clock");
+        }
+    }
+}
+
+static void retryInvitation(NSDictionary *index) {
+    Motion m{};
+    m.stage.index = index;
+    invite(m);
+    Pose rejected, retry, held, advanced;
+    check(m.next(1,{},rejected) && rejected.wave==0 && m.invite==1,"first candidate");
+    // Failed valid(f): discard pending, as Window does before publish.
+    m.changed = true;
+    check(m.stage.arm<0 && m.next(1.05,{},retry) && retry.wave==0,"retry first key");
+    m.publish(retry,1.05);
+    check(m.next(1.06,{},held) && held.wave==0,"pulse due between wave keys");
+    m.publish(held,1.06);
+    check(m.next(1.09,{},advanced) && advanced.wave==1,"advance without retrigger");
+    m.publish(advanced,1.09);
+    check(!m.waveRequested,"published wave consumed");
+    Motion cancelled{};
+    cancelled.stage.index = index;
+    invite(cancelled);
+    Pose dropped, rest;
+    check(cancelled.next(1,{},dropped) && dropped.wave==0,"unpublished wave");
+    Pose late;
+    check(cancelled.next(1.7,{},late) && late.wave==0 && cancelled.invite<0,"retry beyond pulse");
+    cancelled.cancelPulse();
+    check(cancelled.next(1.05,{},rest) && rest.wave<0,"cancel before retry");
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         check(argc == 3, "StageTests archive Audit.metal");
@@ -12,6 +78,8 @@ int main(int argc, char **argv) {
         r.load(@(argv[1]));
         check(r.pool.file && !r.pool.resident, "lazy");
         r.setup(@(argv[2]));
+        cancelInvitation(r.pool.index);
+        retryInvitation(r.pool.index);
         auto render = [&](Pose p, bool fault=false) {
             check(r.pose(p,false), "pose");
             auto cmd = r.encode(false,fault);

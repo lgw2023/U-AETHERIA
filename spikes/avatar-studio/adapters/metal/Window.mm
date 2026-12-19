@@ -203,8 +203,7 @@ struct PulseFrame {
     _proof = nil;
     _sampleFrame.reset();
     [self removeRedraw];
-    _motion.invite = -1;
-    _motion.changed = true;
+    _motion.cancelPulse();
     _generation++;
     notify_post([_desktop stringByAppendingString:@".lost"].UTF8String);
 }
@@ -437,9 +436,7 @@ struct PulseFrame {
         if (_seq==1) [self stageInputs];
     }
 #endif
-    _motion.stage = _motion.pending;
-    _motion.shown = p;
-    _motion.last = t;
+    _motion.publish(p,t);
     _busy = NO;
     if (start) {
         _taps++;
@@ -517,7 +514,10 @@ struct PulseFrame {
         f.deadline = now;
     if (_motion.active)
         f.deadline = min(f.deadline, mono() + (_motion.expiry() - wall()) / 1000);
-    if (first) p = {}; // Always establish the protected reference at rest.
+    if (first) {
+        p = {}; // Always establish the protected reference at rest.
+        _motion.pending = _motion.stage;
+    }
     if (!r->pose(p, _motion.attention.interrupt)) {
         [self fail:4];
         return;

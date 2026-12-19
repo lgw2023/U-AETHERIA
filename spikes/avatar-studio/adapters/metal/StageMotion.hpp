@@ -10,11 +10,15 @@ struct StageMotion {
     int expression = 0;
     int stride = -1, arm = -1;
     double nextWalk = 12, nextFrame = 0, resumeAt = 0;
-    bool greet = false;
+    bool greet = false, invitationArm = false;
     double previousX = 0;
     int page = -1;
     bool working = false;
     double pageEnd = 0;
+    void cancelInvitation() {
+        if (invitationArm) arm = -1;
+        invitationArm = false;
+    }
     bool book(Pose &p, double t) {
         if (page < 0) return false;
         NSArray *steps = index[working ? @"work" : @"base"];
@@ -43,6 +47,7 @@ struct StageMotion {
                 page = 0;
                 pageEnd = 0;
                 arm = -1;
+                invitationArm = false;
                 greet = false;
             } else if (event.action == Event::stroll) {
                 hold = -1;
@@ -52,19 +57,19 @@ struct StageMotion {
                 hold = -1;
             }
         }
-        greet |= greeting;
         if (busy || press || p.touch) {
             resumeAt = t+.5;
             if (![index[@"resume"] boolValue]) stride = -1;
         }
         if (busy) {
             arm = page = -1;
+            invitationArm = false;
             hold = -1;
             return;
         }
         // A greeting needs facePaint. Keep the current page and restart its
         // display duration when the arm returns, even if its deadline passed.
-        if (arm < 0 && !greet && book(p,t)) return;
+        if (arm < 0 && !greet && !greeting && book(p,t)) return;
         auto advance = [&](int &cursor, NSString *track) {
             if (cursor < 0) {
                 cursor = 0;
@@ -76,10 +81,13 @@ struct StageMotion {
             }
             return cursor;
         };
-        if (arm >= 0 || greet) {
+        if (arm >= 0 || greet || greeting) {
             if (page >= 0) pageEnd = 0;
+            // An invitation arriving during a manual wave doesn't own that arm.
+            if (arm < 0) invitationArm = greeting && !greet;
             greet = false;
             p.wave = advance(arm,@"wave");
+            if (arm < 0) invitationArm = false;
             p.face = 0;
             return;
         }
