@@ -1,0 +1,175 @@
+{
+  "ux01": [
+    {
+      "request": "那怎么回他比较好？我愿意接，但希望写清楚这次只加改一轮。",
+      "follow_up": "只要一句，别超过二十个字。",
+      "model_reply": "措辞可以了，记得让他回消息确认。",
+      "chars": 16,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "delivered": false
+    },
+    {
+      "request": "我得告诉同事已经找回了，帮我写一句话，也说一下在哪儿找到的。",
+      "follow_up": "加个限制，只用十个字以内，不要标点。",
+      "model_reply": "旧硬盘里找回原片了",
+      "chars": 9,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "delivered": true
+    }
+  ],
+  "pairs-final": [
+    {
+      "request": "那怎么回他比较好？我愿意接，但希望写清楚这次只加改一轮。",
+      "follow_up": "只要一句，别超过二十个字。",
+      "model_reply": "好呀，就回：接，三倍价，只改一轮。",
+      "chars": 17,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    },
+    {
+      "request": "找回原片了，在旧硬盘里。帮我告诉同事在哪里找到的。",
+      "follow_up": "加个限制，只用十个字以内，不要标点。",
+      "model_reply": "原片在旧硬盘找到",
+      "chars": 8,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    },
+    {
+      "request": "帮我写一条通知，下午的读书会改到三楼。",
+      "follow_up": "只要一句，不超过十二个字。",
+      "model_reply": "下午读书会改到三楼。",
+      "chars": 10,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    },
+    {
+      "request": "帮我回客户，愿意接单，但只再修改一轮。",
+      "follow_up": "只要一句，别超过二十个字。",
+      "model_reply": "您好，这单我们愿接，仅再改一轮。",
+      "chars": 16,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    },
+    {
+      "request": "替我向同事道谢，谢谢他带来绿茶。",
+      "follow_up": "只给一句，不超过十五个字。",
+      "model_reply": "我传不了话，可以帮你想怎么谢。",
+      "chars": 15,
+      "queued": false,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": false
+    }
+  ],
+  "pairs-repeat": [
+    {
+      "request": "那怎么回他比较好？我愿意接，但希望写清楚这次只加改一轮。",
+      "follow_up": "只要一句，别超过二十个字。",
+      "model_reply": "先谢他加钱，再写清只加改一轮。",
+      "chars": 15,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": false
+    },
+    {
+      "request": "找回原片了，在旧硬盘里。帮我告诉同事在哪里找到的。",
+      "follow_up": "加个限制，只用十个字以内，不要标点。",
+      "model_reply": "原片在旧硬盘找到",
+      "chars": 8,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    },
+    {
+      "request": "帮我写一条通知，下午的读书会改到三楼。",
+      "follow_up": "只要一句，不超过十二个字。",
+      "model_reply": "下午读书会改到三楼。",
+      "chars": 10,
+      "queued": false,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    },
+    {
+      "request": "帮我回客户，愿意接单，但只再修改一轮。",
+      "follow_up": "只要一句，别超过二十个字。",
+      "model_reply": "好的，只改一轮，那就照这个说。",
+      "chars": 15,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": false
+    },
+    {
+      "request": "替我向同事道谢，谢谢他带来绿茶。",
+      "follow_up": "只给一句，不超过十五个字。",
+      "model_reply": "谢谢您带来的绿茶，很喜欢。",
+      "chars": 13,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    }
+  ],
+  "replay-final": [
+    {
+      "request": "我得告诉同事已经找回了，帮我写一句话，也说一下在哪儿找到的。",
+      "follow_up": "加个限制，只用十个字以内，不要标点。",
+      "model_reply": "旧硬盘里找到原片了",
+      "chars": 9,
+      "queued": true,
+      "previous_intact": true,
+      "stream": "end_turn",
+      "db_match": true,
+      "shown": true,
+      "at_bottom": true,
+      "delivered": true
+    }
+  ]
+}
