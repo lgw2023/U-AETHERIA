@@ -172,6 +172,38 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wrap_future(self.engine.warming)
             self.assertEqual(load.call_count, 1)
 
+    def test_blank_greeting_only_offers_one_owners_due_plan(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        today = date.today()
+        def event(day, actor="owner", phase="planned"):
+            fields = Fields(category="plan", phase=phase, actor=actor, day=day.isoformat())
+            return hr.Entry(hr.Candidate(str(day)+actor+phase, 1, "展览"), b"", (), "", fields)
+        current = event(today)
+        rows = (event(today, "external"), event(today, phase="cancelled"),
+                event(today + timedelta(days=1)), current)
+        page = (0, rows, np.zeros((len(rows), hr.DIM), dtype=np.float32))
+        index = hr.Index(None, 0, hr.END, (page,), len(rows), frozenset(), False,
+                         keywords=(hr.natural_recall.postings(rows),))
+        class Encoder:
+            def embed(self, text, query=False):
+                return np.eye(1, hr.DIM, k=int(text not in {"早呀", "今天刚醒", "今天", "你在吗", "明天刚醒", "你朋友在吗"}), dtype=np.float32)[0]
+
+        encoder = Encoder()
+        encoder.opening_vectors = (encoder.embed("早呀")[None], encoder.embed("天气")[None])
+        def rank(text):
+            return hr.natural_rank(index, text, (), encoder, now_ms(), time.monotonic()+1)
+        self.assertEqual(rank("早呀").working, (current,))
+        self.assertEqual(rank("今天刚醒").working, (current,))
+        self.assertEqual(rank("你在吗").working, (current,))
+        self.assertFalse(rank("今天").selected)
+        self.assertFalse(rank("明天刚醒").selected)
+        self.assertFalse(rank("你朋友在吗").selected)
+        self.assertFalse(rank("天气").selected)
+        self.assertFalse(rank("我朋友刚醒").selected)
+
     def test_working_dates_selection_and_limit(self):
         today = date.today()
         rows = []
@@ -189,6 +221,41 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rank("明天的露营").working, (rows[3],))
         self.assertFalse(rank("明天天气如何").selected)
         self.assertFalse(rank("明天").selected)
+        self.assertEqual(rank("明天那个约定几点来着").selected, (rows[3],))
+        self.assertEqual(rank("明天咱们定几点").selected, (rows[3],))
+        self.assertFalse(rank("明天几点天亮").selected)
+        next_week = set(e.item.memory_id for e in rows if e.fields.plan
+                        and date.fromisoformat(e.fields.day).isocalendar()[:2]
+                        == (today + timedelta(days=7)).isocalendar()[:2])
+        self.assertEqual({e.item.memory_id for e in rank("下周有哪些日程").selected}, next_week)
+
+    def test_semantic_schedule_requires_a_personal_date(self):
+        from types import SimpleNamespace
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        idx = SimpleNamespace(names={"阿文"}, conflicts=set())
+        encoder = SimpleNamespace(calendar_vectors=(np.eye(2)[:1], np.eye(2)[1:]))
+        for text, expected in (("下周都排了什么", True), ("明天那件事呢", True),
+                               ("阿文明天那件事呢", False), ("下周朋友有事吗", False),
+                               ("定了什么", False)):
+            query = hr.natural_recall.Query(text, idx, now_ms())
+            query.calendar_intent(np.array([1., 0.]), encoder)
+            self.assertEqual(query.appointment, expected, text)
+        query = hr.natural_recall.Query("下周的天气", idx, now_ms())
+        query.calendar_intent(np.array([.7, .8]), encoder)
+        self.assertFalse(query.week or query.appointment)
+
+    def test_named_embedding_is_scoped_to_the_participant_clause(self):
+        from types import SimpleNamespace
+        idx = SimpleNamespace(names={"阿文", "小乔"}, conflicts=set())
+        def query(text):
+            return hr.natural_recall.Query(text, idx, now_ms()).embedding_text(text)
+        self.assertEqual(query("嗨，阿文那件毛衣啥颜色？"), "阿文那件毛衣啥颜色")
+        self.assertEqual(query("阿文周末干什么来着？我给忘了"), "阿文周末干什么来着")
+        for mixed in ("我买了书，阿文呢", "小乔说的，阿文呢", "你最近怎么样"):
+            self.assertEqual(query(mixed), mixed)
 
     async def test_dense_paraphrase_and_grant_rotation(self):
         try:

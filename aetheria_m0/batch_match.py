@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from . import typed_memory
+from . import plan_calendar, typed_memory
 from .identity import Identity, Rejected
 from .memory import Memory
 
@@ -80,6 +80,8 @@ def compare(proposals, snapshot, encoder):
     results, rows = [], list(snapshot)
     for pos, _, data, stance, replaces in proposals:
         matches = []
+        moving = plan_calendar.rescheduled(data) or (stance == "event" and bool(replaces))
+        updating = moving or data.get("phase") == "cancelled" or bool(replaces)
         if data.get("actor") == "owner":
             for target, sibling, old, prior in rows:
                 if old.get("actor") != "owner":
@@ -87,15 +89,20 @@ def compare(proposals, snapshot, encoder):
                 score = similarity(data["content"], old["content"])
                 obj = old.get("object")
                 affinity = similarity(replaces or data["object"], obj) if obj else 0.0
+                if moving and obj:
+                    affinity = max(affinity, similarity(data["object"], obj))
                 matches.append((max(score, affinity), score, affinity, target, sibling, old, prior))
-        top = sorted(matches, key=lambda row: -row[0])[:8]
+        # A tie beyond the nearest eight must still prevent a one-click update.
+        top = matches if updating else sorted(matches, key=lambda row: -row[0])[:8]
         decision = ("candidate", None, None)
         conflicts = []
         for best, score, affinity, target, sibling, old, prior in top:
             if best < 0.78:
                 continue
-            cancellation = data["phase"] == "cancelled" and old.get("phase") == "planned"
-            if (not cancellation and old.get("time_quote") != data.get("time_quote")) or any(
+            cancellation = data["phase"] == "cancelled" and old.get("phase") in ("planned", "changed")
+            if (moving or data["phase"] == "cancelled") and old.get("phase") not in ("planned", "changed"):
+                continue
+            if (not cancellation and not moving and old.get("time_quote") != data.get("time_quote")) or any(
                 old.get(k) != data.get(k)
                 for k in ("condition", "recipient", "object_person", "quantity", "location")
             ):
@@ -111,14 +118,15 @@ def compare(proposals, snapshot, encoder):
             # A cancellation often names the whole itinerary instead of a
             # destination. Require both semantic signals and a unique live
             # plan. This can only propose a review, never apply the change.
-            if cancellation and score >= 0.80 and affinity >= 0.70:
+            if (cancellation or moving) and score >= 0.80 and affinity >= 0.70:
                 same_object = True
             if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
-                replaces and prior in ("like", "habit", "dislike")
+                moving
+                or replaces and prior in ("like", "habit", "dislike")
                 or {prior, stance} in ({"like", "dislike"}, {"habit", "dislike"})
-                or old["phase"] == "planned"
+                or old["phase"] in ("planned", "changed")
                 and data["phase"] == "cancelled"
             ):
                 if target and old["phase"] not in ("cancelled", "completed"):
@@ -136,11 +144,40 @@ def compare(proposals, snapshot, encoder):
             ):
                 decision = ("duplicate", target, sibling)
                 break
-        if conflicts and decision[0] != "duplicate":
+        if conflicts and decision[0] not in ("duplicate", "ambiguous"):
             decision = ("conflict", conflicts[0], None) if len(conflicts) == 1 else ("ambiguous", None, None)
-        if decision[0] == "candidate" and (replaces or data.get("phase") == "cancelled"):
+        if decision[0] == "candidate" and updating:
             decision = ("ambiguous", None, None)
         results.append(decision)
         if decision[0] == "candidate":
             rows.append((None, pos, data, stance))
     return results
+
+
+def merge_reschedules(messages, proposals, matches):
+    """One review for a move and its same-day restatement, in either order."""
+    groups = {}
+    for index, ((pos, n, data, stance, _), (decision, target, _)) in enumerate(
+        zip(proposals, matches, strict=True)
+    ):
+        if (decision != "conflict" or stance != "event" or data["phase"] != "planned"
+                or data["actor"] != "owner" or "condition" in data):
+            continue
+        literal = data.get("time_quote")
+        received = messages[n - 1]["received_at"]
+        result = plan_calendar.resolve(literal, received) if literal else None
+        # Never collapse distinct time slots or infer a date from a suffix.
+        if not result or result[0] != literal or not plan_calendar.mentions_day(data["quote"], literal):
+            continue
+        key = n, target, data["object"], result[1]
+        direct = plan_calendar.rescheduled(dict(data, quote=""))
+        anchored = plan_calendar.event_day(data, received) == result
+        groups.setdefault(key, []).append((direct and anchored, index, pos))
+    merged = list(matches)
+    for entries in groups.values():
+        primary = [pos for direct, _, pos in entries if direct]
+        if len(primary) == 1:
+            for direct, index, _ in entries:
+                if not direct:
+                    merged[index] = ("duplicate", matches[index][1], primary[0])
+    return merged
