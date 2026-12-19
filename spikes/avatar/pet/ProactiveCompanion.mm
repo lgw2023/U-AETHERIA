@@ -466,7 +466,7 @@ static NSString *clockText(id number) {
     }
     [_guard invalidate];
     _guard = nil;
-    if (_desktop && _event && (!_handling || _cancelPulse)) {
+    if (_desktop && _event && !_handling) {
         NSString *token = _desktopToken ?: NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
         if (_cancelPulse) { _event = nil; _cancelPulse(); }
         else notify_post([NSString stringWithFormat:@"org.uaetheria.dev.%@.abort",token].UTF8String);
@@ -523,6 +523,10 @@ static NSString *clockText(id number) {
     [self settle:action completion:^(BOOL ok, NSDictionary *receipt) {
         self->_handling = NO;
         if (revision != self->_revision || self->_ended) return;
+        // clearTip already revoked the draw witness. Let the terminal write
+        // reach Core before retiring the pulse, or the next frame can suppress
+        // the displayed event as unavailable before the user's close arrives.
+        if (self->_cancelPulse) self->_cancelPulse();
         if ([action isEqual:@"pause_hour"] && !self->_event && [self eligible]) {
             BOOL expired = [receipt[@"event_id"] isEqual:eventID] && [receipt[@"outcome"] isEqual:@"ttl"];
             [self showPauseNotice:ok ? receipt[@"paused_until"] : nil expired:expired];

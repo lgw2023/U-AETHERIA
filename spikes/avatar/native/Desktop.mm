@@ -42,6 +42,10 @@ static void boundIO(int fd) {
         setsockopt(fd,SOL_SOCKET,opt,&timeout,sizeof timeout);
 }
 id post(NSString *path, NSDictionary *body) {
+#ifdef PET_INSTRUMENTATION
+    if ([path isEqual:@"proactive_settle"] && [body[@"action"] isEqual:@"closed"])
+        usleep(300000); // At least one normal projection poll races the close.
+#endif
     sockaddr_un addr = {};
     addr.sun_family = AF_UNIX;
     if (strlcpy(addr.sun_path,socketPath.fileSystemRepresentation,sizeof addr.sun_path)>=sizeof addr.sun_path)
@@ -197,7 +201,7 @@ void evidence(NSDictionary *body) {
     _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",@"--adapter",@"live",
                         @"--node",_node,@"--dsh",_dsh];
 #ifdef PET_INSTRUMENTATION
-    if ([env[@"NATIVE_EXERCISE"] isEqual:@"invite"])
+    if ([@[@"invite", @"undrawn"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
         _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",
                             @"--adapter",@"mock",@"--fixture-faults",@"--proactive-test-interval",@"10"];
 #endif
@@ -250,7 +254,12 @@ void evidence(NSDictionary *body) {
                     BOOL initial = self->_epoch == nil;
                     self->_epoch = epoch;
                     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
-                        NSDictionary *scope = post(@"chat_choices", @{})[@"binding"];
+                        NSDictionary *scope = nil;
+                        // The first frame can precede the Host hello response.
+                        for (int attempt = 0; attempt < 4 && !scope; ++attempt) {
+                            if (attempt) usleep(200000);
+                            scope = post(@"chat_choices", @{})[@"binding"];
+                        }
                         dispatch_async(dispatch_get_main_queue(), ^{
                             if (!self->_companion.binding && [self->_epoch isEqual:epoch])
                                 self->_companion.binding = scope;

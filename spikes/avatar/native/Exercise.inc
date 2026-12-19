@@ -2,6 +2,7 @@
 - (void)exercise:(NSPanel *)panel {
     config = @{@"probe":@YES};
     NSString *mode = NSProcessInfo.processInfo.environment[@"NATIVE_EXERCISE"];
+    if ([mode isEqual:@"undrawn"]) [_companion probe:@{@"action":@"skip_draw"}];
     if ([mode isEqual:@"invite"]) {
         __block NSInteger step = 0;
         [NSTimer scheduledTimerWithTimeInterval:.1 repeats:YES block:^(NSTimer *timer) {
