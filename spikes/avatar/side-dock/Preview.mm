@@ -1,4 +1,6 @@
 #import "DockChatView.h"
+#import "DockWhisperPanel.h"
+#import "DockMockProactiveService.h"
 #import "DockMockChatService.h"
 // Offline comparison. Only the desktop and system blur are simulated.
 // All foreground layers, including the glass highlights, come from PerchView.
@@ -8,7 +10,8 @@
 
 // Two registered, synthetic PNGs let the preview exercise the full loader
 // without redistributing art. The palms belong to the sharp foreground.
-static BOOL fixture(NSString *path, BOOL front) {
+static BOOL fixture(NSString *path, BOOL front,
+                    DockExpressionState state = DockExpressionNeutral, BOOL resting = NO) {
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
         pixelsWide:324 pixelsHigh:372 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
         colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
@@ -22,19 +25,38 @@ static BOOL fixture(NSString *path, BOOL front) {
         CGContextFillEllipseInRect(c, rect);
     };
     if (front) {
+        if (resting) {
+            CGContextSetRGBFillColor(c,.49,.43,.82,1);
+            CGContextFillRect(c,CGRectMake(21,29,51,35));
+        }
         oval(CGRectMake(8, 46, 79, 70), 0x39375e);
         NSGradient *glaze = [[NSGradient alloc] initWithStartingColor:NSColor.whiteColor
             endingColor:[NSColor colorWithSRGBRed:.65 green:.63 blue:.97 alpha:1]];
         [glaze drawInBezierPath:[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(9, 47, 77, 68)] angle:-60];
         oval(CGRectMake(14, 56, 64, 45), 0x302d55);
         for (CGFloat x : {29., 55.}) {
-            oval(CGRectMake(x, 74, 6, 12), 0xffdf99);
-            oval(CGRectMake(x + 1, 80, 3, 5), 0xffffff);
+            CGFloat dx = state == DockExpressionThinking ? 5 : state == DockExpressionListening ? -3 : 0;
+            CGFloat y = state == DockExpressionThinking ? 80 : state == DockExpressionListening ? 71 : 74;
+            CGFloat h = state == DockExpressionCurious && x == 55 ? 17 : 12;
+            if (state == DockExpressionBlink) oval(CGRectMake(x-2,78,11,2),0xffdf99);
+            else if (state == DockExpressionHappy) {
+                oval(CGRectMake(x-3,76,13,10),0xffdf99);
+                oval(CGRectMake(x-4,72,15,11),0x302d55);
+            } else {
+                oval(CGRectMake(x+dx,y,6,h),0xffdf99);
+                oval(CGRectMake(x+dx+1,y+h-6,3,5),0xffffff);
+            }
             oval(CGRectMake(x - 2, 68, 9, 2), 0xe19399);
         }
         oval(CGRectMake(40, 71, 7, 4), 0xe4deff);
         oval(CGRectMake(39, 72.5, 9, 4), 0x302d55);
-        for (CGFloat y : {24., 45.}) {
+        if (resting) {
+            for (CGFloat x : {18.,57.}) {
+                oval(CGRectMake(x,23,18,17),0x403962);
+                oval(CGRectMake(x+1,24,16,15),0xedeaff);
+                oval(CGRectMake(x+3,31,10,6),0xffffff);
+            }
+        } else for (CGFloat y : {24., 45.}) {
             oval(CGRectMake(61, y, 20, 15), 0x403962);
             oval(CGRectMake(62, y + 1, 18, 13), 0xe8e4ff);
             oval(CGRectMake(64, y + 7, 11, 6), 0xffffff);
@@ -110,7 +132,7 @@ static NSButton *findButton(NSView *view, NSString *hint) {
 }
 
 static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
-    BOOL blade = pair >= 4;
+    BOOL blade = pair == 4 || pair == 5;
     NSRect frame = blade ? perch::bladeFrame(NSMakeRect(0,0,1440,1000),PerchRight)
                          : NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight);
     BOOL dual = images[@"expandedAvatarImage"] != nil;
@@ -138,10 +160,17 @@ static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
         view.motionPaused = YES;
         view.materialMode = light ? PerchLight : PerchDark;
         view.dockSide = left ? PerchLeft : PerchRight;
-        view.chat = [[DockChatView alloc] initWithService:[DockMockChatService new]];
+        DockMockChatService *service = [DockMockChatService new];
+        view.chat = [[DockChatView alloc] initWithService:service];
         view.chat.blade = blade;
         view.expansion = 1;
         [view layoutSubtreeIfNeeded];
+        if (pair == 6) {
+            DockMockProactiveService *source = [[DockMockProactiveService alloc] initWithChat:service];
+            source.deliver = ^(DockWhisperItem *item) { [view.chat receiveOpening:item.opening]; };
+            [source preview];
+            [view showExpression:DockExpressionHappy];
+        }
         if ((pair == 0 && i) || (pair == 1 && !i) || left || pair == 3 || pair == 4) {
             NSButton *b = findButton(view.chat, @"查看记忆");
             if (!b) return NO;
@@ -180,7 +209,7 @@ static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
         [window close];
     }
     [NSGraphicsContext restoreGraphicsState];
-    NSString *name = @[@"dark.png", @"light.png", @"left.png", @"whisper.png", @"blade.png", @"memories.png"][pair];
+    NSString *name = @[@"dark.png", @"light.png", @"left.png", @"whisper.png", @"blade.png", @"memories.png", @"continuation.png"][pair];
     return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
         writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
 }
@@ -233,6 +262,111 @@ static BOOL contacts(NSString *dir, NSDictionary *images) {
         writeToFile:[dir stringByAppendingPathComponent:@"contacts.png"] atomically:YES];
 }
 
+static BOOL sheet(NSString *path, int width, int height, void (^paint)(CGContextRef)) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:2*width pixelsHigh:2*height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    CGContextRef c = NSGraphicsContext.currentContext.CGContext;
+    CGContextScaleCTM(c,2,2);
+    CGContextSetGrayFillColor(c,.72,1);
+    CGContextFillRect(c,CGRectMake(0,0,width,height));
+    paint(c);
+    [NSGraphicsContext restoreGraphicsState];
+    return [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+}
+
+static BOOL proactive(NSString *dir, NSDictionary *images) {
+    return sheet([dir stringByAppendingPathComponent:@"proactive.png"],881,782,^(CGContextRef c) {
+        for (int row : {0,1,2}) for (int col : {0,1}) {
+            BOOL light = row > 0, white = row == 2;
+            PerchDockSide side = col ? PerchLeft : PerchRight;
+            PerchView *v = [[PerchView alloc] initWithImages:images];
+            v.dockSide = side;
+            v.materialMode = light ? PerchLight : PerchDark;
+            v.motionPaused = NO;
+            v.whispering = YES;
+            CGFloat amount = perch::lift*.63;
+            [v displayExtension:amount];
+            NSRect panel = NSMakeRect(col ? 0 : 440-perch::width,0,perch::width,260);
+            NSRect safe = NSMakeRect(0,0,440,260);
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,441*(1-col),261*(2-row));
+            CGContextClipToRect(c,safe);
+            if (white) {
+                CGContextSetGrayFillColor(c,1,1);
+                CGContextFillRect(c,safe);
+            } else backdrop(c,light,NO);
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,NSMinX(panel),0);
+            CGContextSaveGState(c);
+            CGPathRef path = perch::contour(amount,true,side);
+            CGContextAddPath(c,path);
+            CGPathRelease(path);
+            CGContextClip(c);
+            if (!white) backdrop(c,light,YES);
+            CGContextRestoreGState(c);
+            [v.subviews[1].layer renderInContext:c];
+            CGContextRestoreGState(c);
+
+            DockWhisperPanel *pill = [DockWhisperPanel new];
+            NSRect rect = perch::pillFrame(safe,panel,side);
+            pill.mode = v.materialMode;
+            pill.hovered = col;
+            pill.text = row == 1 ? @"要不要一起歇一会儿，听听窗外的声音？" : @"刚才想到「晚舟」的新段落了。";
+            CGContextTranslateCTM(c,NSMinX(rect),NSMinY(rect));
+            [pill drawPill];
+            [pill close];
+            CGContextRestoreGState(c);
+        }
+    });
+}
+
+static BOOL expressions(NSString *dir, NSDictionary *images) {
+    NSMutableDictionary *options = [images mutableCopy];
+    if (!images[@"expressionDir"]) {
+        NSString *slots = [dir stringByAppendingPathComponent:@"synthetic"];
+        if (![NSFileManager.defaultManager createDirectoryAtPath:slots withIntermediateDirectories:YES
+            attributes:nil error:nil]) return NO;
+        for (NSInteger i = 0; i <= DockExpressionBlink; ++i) {
+            NSString *name = [NSString stringWithFormat:@"rest-%@.png",DockExpressionName((DockExpressionState)i)];
+            if (!fixture([slots stringByAppendingPathComponent:name],YES,(DockExpressionState)i,YES)) return NO;
+        }
+        options[@"expressionDir"] = slots;
+        options[@"expandedAvatarImage"] = [slots stringByAppendingPathComponent:@"rest-neutral.png"];
+        [options removeObjectForKey:@"expandedAvatarBackImage"];
+    }
+    PerchView *v = [[PerchView alloc] initWithImages:options];
+    v.motionPaused = YES;
+    v.frame = NSMakeRect(0,0,448,586);
+    v.expansion = 1;
+    return sheet([dir stringByAppendingPathComponent:@"expressions.png"],965,197,^(CGContextRef c) {
+        for (NSInteger i = 0; i <= DockExpressionBlink; ++i) {
+            DockExpressionState state = (DockExpressionState)i;
+            [v showExpression:state];
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,161*i,0);
+            CGContextClipToRect(c,CGRectMake(0,0,160,197));
+            backdrop(c,NO,NO);
+            NSString *name = DockExpressionName(state);
+            NSDictionary *attrs = @{NSForegroundColorAttributeName:NSColor.whiteColor,
+                NSFontAttributeName:[NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightMedium]};
+            [name drawAtPoint:{80-[name sizeWithAttributes:attrs].width/2,164} withAttributes:attrs];
+            CGContextTranslateCTM(c,80-perch::restCenter,147-586);
+            CGContextSaveGState(c);
+            CGPathRef path = perch::liquid(v.bounds.size,0,1,true,PerchRight,YES);
+            CGContextAddPath(c,path);
+            CGPathRelease(path);
+            CGContextClip(c);
+            backdrop(c,NO,YES);
+            CGContextRestoreGState(c);
+            [v.subviews[1].layer renderInContext:c];
+            CGContextRestoreGState(c);
+        }
+    });
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -240,7 +374,8 @@ int main() {
         BOOL white = [args.lastObject isEqual:@"--white"];
         if (white) args = [args subarrayWithRange:NSMakeRange(0, args.count - 1)];
         NSMutableDictionary *images = [NSMutableDictionary dictionary];
-        while (args.count >= 4 && [args[args.count-2] hasPrefix:@"-expandedAvatar"]) {
+        while (args.count >= 4 && ([args[args.count-2] hasPrefix:@"-expandedAvatar"] ||
+               [args[args.count-2] isEqual:@"-expressionDir"])) {
             images[[args[args.count-2] substringFromIndex:1]] = args.lastObject;
             args = [args subarrayWithRange:NSMakeRange(0,args.count-2)];
         }
@@ -255,8 +390,8 @@ int main() {
         }
         images[@"avatarImage"] = front;
         images[@"avatarBackImage"] = back;
-        for (NSString *file in images.allValues)
-            if (![[PerchAvatarLayer alloc] initWithPNG:file]) return 1;
+        for (NSString *key in images)
+            if (![key isEqual:@"expressionDir"] && ![[PerchAvatarLayer alloc] initWithPNG:images[key]]) return 1;
         NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
             pixelsWide:1566 pixelsHigh:648 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
             colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
@@ -272,7 +407,9 @@ int main() {
             }
         }
         if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
-        for (int pair : {0,1,2,3,4,5}) {
+        NSString *dir = [args[1] stringByDeletingLastPathComponent];
+        if (!proactive(dir,images) || !expressions(dir,images)) return 1;
+        for (int pair : {0,1,2,3,4,5,6}) {
             if (!comparison([args[1] stringByDeletingLastPathComponent], images, pair)) return 1;
         }
         NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];

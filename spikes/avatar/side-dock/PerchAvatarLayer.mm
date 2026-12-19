@@ -70,6 +70,10 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 
 @implementation PerchAvatarLayer {
     std::vector<uint8_t> _alpha;
+    NSMutableDictionary<NSNumber *,PerchAvatarLayer *> *_slots;
+    NSMutableDictionary<NSNumber *,id> *_backs;
+    PerchAvatarLayer *_selected;
+    id _baseImage, _baseBack;
     size_t _w, _h, _stride, _left, _top;
 }
 
@@ -130,6 +134,82 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     self.contents = (__bridge id)image;
     CGImageRelease(image);
     return self;
+}
+
+// Every variant uses the original decoded canvas and the base crop. Reject
+// shifted hand silhouettes rather than moving the contact light or hit region.
+- (PerchAvatarLayer *)registeredPNG:(NSString *)path {
+    if (![NSFileManager.defaultManager fileExistsAtPath:path]) return nil;
+    PerchAvatarLayer *slot = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:YES];
+    if (!slot || slot->_stride != _stride || slot->_alpha.size() != _alpha.size()) return nil;
+    CGImageRef image = CGImageCreateWithImageInRect((__bridge CGImageRef)slot.contents,
+        CGRectMake(_left,_top,_w,_h));
+    if (!image) return nil;
+    slot.contents = CFBridgingRelease(image);
+    slot.bounds = self.bounds;
+    slot->_left = _left;
+    slot->_top = _top;
+    slot->_w = _w;
+    slot->_h = _h;
+    return slot;
+}
+
+- (BOOL)matchesContact:(PerchAvatarLayer *)slot vertical:(BOOL)vertical {
+    size_t painted = 0;
+    for (size_t y = 0; y < _h; ++y) {
+        for (size_t x = 0; x < _w; ++x) {
+            size_t i = (_top+y)*_stride+_left+x;
+            if (slot->_alpha[i]) ++painted;
+            if ((vertical ? x >= .85*_w : y >= .85*_h) &&
+                (_alpha[i] >= 128) != (slot->_alpha[i] >= 128)) return NO;
+        }
+    }
+    return painted > 0;
+}
+
+- (BOOL)loadSlots:(NSString *)directory pose:(NSString *)pose back:(CALayer *)back fit:(BOOL)fit {
+    if (!directory.length) return NO;
+    _baseImage = self.contents;
+    _baseBack = back.contents;
+    _slots = [NSMutableDictionary dictionary];
+    _backs = [NSMutableDictionary dictionary];
+    for (NSInteger i = DockExpressionNeutral; i <= DockExpressionBlink; ++i) {
+        NSString *name = [NSString stringWithFormat:@"%@-%@",pose,DockExpressionName((DockExpressionState)i)];
+        NSString *path = [directory stringByAppendingPathComponent:name];
+        PerchAvatarLayer *slot = [self registeredPNG:[path stringByAppendingString:@".png"]];
+        if (!slot) continue;
+        if (fit) [slot fitGripAndHem];
+        if (![self matchesContact:slot vertical:[pose isEqual:@"perch"]]) continue;
+        _slots[@(i)] = slot;
+        PerchAvatarLayer *rear = [self registeredPNG:[path stringByAppendingString:@"-back.png"]];
+        if (rear) _backs[@(i)] = rear.frostedBackdrop.contents;
+    }
+    return _backs.count > 0;
+}
+
+- (BOOL)usingSlot { return _selected != nil; }
+- (BOOL)hasBlink { return _slots[@(DockExpressionBlink)] != nil; }
+
+- (void)showSlot:(DockExpressionState)state contact:(CALayer *)contact back:(CALayer *)back
+        duration:(CGFloat)duration {
+    if (!_slots.count) return;
+    _selected = _slots[@(state)];
+    id image = _selected.contents ?: _baseImage;
+    auto swap = ^(CALayer *layer, id pixels) {
+        if (!layer) return;
+        if (!duration) [layer removeAnimationForKey:kCATransition];
+        if (layer.contents == pixels) return;
+        if (duration) {
+            CATransition *fade = [CATransition animation];
+            fade.type = kCATransitionFade;
+            fade.duration = duration;
+            [layer addAnimation:fade forKey:kCATransition];
+        }
+        layer.contents = pixels;
+    };
+    swap(self,image);
+    swap(contact,image);
+    swap(back,_backs[@(state)] ?: _baseBack);
 }
 
 // Find the long cut, ignoring fingers that extend past it. Coordinates are
@@ -259,6 +339,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 
 - (BOOL)breathingCrossesPoint:(CGPoint)point {
     // Only a mixed strip of transparent and painted pixels needs resampling.
+    const auto &alpha = _selected ? _selected->_alpha : _alpha;
     CGFloat scale = _w / self.bounds.size.width;
     CGAffineTransform inv = CGAffineTransformInvert(self.affineTransform);
     CGPoint p = CGPointApplyAffineTransform(CGPointMake(point.x - self.position.x,
@@ -271,7 +352,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     for (int j = floor(y - inv.d * travel); j <= y; ++j) {
         for (int i = left; i <= right; ++i) {
             if (i >= 0 && j >= 0 && i < (int)_w && j < (int)_h &&
-                _alpha[(_top + _h - 1 - j) * _stride + _left + i]) opaque = true;
+                alpha[(_top + _h - 1 - j) * _stride + _left + i]) opaque = true;
             else clear = true;
         }
     }
@@ -292,6 +373,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     p.x += size.width * self.anchorPoint.x;
     p.y += size.height * self.anchorPoint.y;
     if (!CGRectContainsPoint(CGRectInset(self.bounds, -radius, -radius), p)) return NO;
+    const auto &alpha = _selected ? _selected->_alpha : _alpha;
     CGFloat scale = _w / size.width;
     CGFloat x = p.x * scale, y = p.y * scale;
     CGFloat r = radius * scale / hypot(visible.affineTransform.a, visible.affineTransform.b);
@@ -299,7 +381,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     int y0 = std::max(0., floor(y - r)), y1 = std::min(double(_h - 1), floor(y + r));
     for (int j = y0; j <= y1; ++j) {
         for (int i = x0; i <= x1; ++i) {
-            if (!_alpha[(_top + _h - 1 - j) * _stride + _left + i]) continue;
+            if (!alpha[(_top + _h - 1 - j) * _stride + _left + i]) continue;
             if (!radius || hypot(i + .5 - x, j + .5 - y) <= r) return YES;
         }
     }

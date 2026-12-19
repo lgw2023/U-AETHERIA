@@ -5,9 +5,20 @@ build="$(cd "$(dirname "$0")" && pwd)/build.sh"
 # An external launcher can supply prebuilt binaries and local art. No artwork
 # paths are compiled in, and a checkout works with generated fixtures alone.
 app=${PERCH_APP:-}
+expressions=${PERCH_EXPRESSION_DIR:-}
+if (( $# >= 2 )); then
+    option=$(($# - 1))
+    if [[ ${!option} == -expressionDir ]]; then
+        expressions=${!#}
+        set -- "${@:1:$#-2}"
+    fi
+fi
+if [[ -n $expressions ]]; then
+    expressions=$(cd "$expressions" && pwd)
+fi
 mode=${1:-perch}
 printf '%s\n' '轻点角色展开轻语，⌘⇧E 切换全高侧刃，Esc 回到栖息。' \
-    '默认键 ⌃⌥Space 被占用时自动尝试 ⌃⌥⇧Space。右键可查看或手动选择。' >&2
+    '右键 → 主动搭话 → 立即预览一条搭话。⌃⌥Space 被占用时自动尝试 ⌃⌥⇧Space。' >&2
 expanded=
 rear=
 case "$mode" in
@@ -25,7 +36,7 @@ case "$mode" in
         ;;
     front) image=${PERCH_FRONT_IMAGE:-} ;;
     sandwich|badge) image= ;;
-    *) echo "Usage: $0 [perch|front|sandwich|badge] [front.png [back.png [expanded.png [expanded-back.png]]]]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [perch|front|sandwich|badge] [front.png [back.png [expanded.png [expanded-back.png]]]] [-expressionDir dir]" >&2; exit 2 ;;
 esac
 image=${2:-$image}
 back=${3:-}
@@ -46,6 +57,7 @@ args=(-avatarImage "$image")
 if [[ -n $back ]]; then args+=(-avatarBackImage "$back"); fi
 if [[ -n $expanded ]]; then args+=(-expandedAvatarImage "$expanded"); fi
 if [[ -n $rear ]]; then args+=(-expandedAvatarBackImage "$rear"); fi
+if [[ -n $expressions ]]; then args+=(-expressionDir "$expressions"); fi
 for png in "$image" "$back" "$expanded" "$rear"; do
     if [[ -n $png && ! -r $png ]]; then echo "Cannot read $png" >&2; exit 1; fi
 done

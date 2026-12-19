@@ -680,6 +680,82 @@ void checkQuiet(PerchPanel *p, PerchView *v) {
         assert(![(NSView *)[v.chat valueForKey:key] layer].animationKeys.count);
 }
 
+void testExpressions(NSBitmapImageRep *rep, NSString *base) {
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSFileManager *files = NSFileManager.defaultManager;
+    assert([files createDirectoryAtPath:dir withIntermediateDirectories:NO attributes:nil error:nil]);
+    auto save = ^(NSString *name) {
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        assert([png writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES]);
+    };
+    for (NSInteger i = 0; i <= DockExpressionBlink; ++i) {
+        NSString *name = DockExpressionName((DockExpressionState)i);
+        for (int y = 10; y < 60; ++y) for (int x = 20; x < 80; ++x)
+            rep.bitmapData[(100*y+x)*4] = 35*(i+1);
+        save([NSString stringWithFormat:@"perch-%@.png",name]);
+        if (i != DockExpressionThinking) save([NSString stringWithFormat:@"rest-%@.png",name]);
+    }
+    save(@"rest-happy-back.png");
+    save(@"perch-curious-back.png");
+    // An otherwise decodable image with a displaced finger must be rejected.
+    for (int y = 156; y < 160; ++y) for (int x = 41; x < 60; ++x) rep.bitmapData[(100*y+x)*4+3] = 0;
+    save(@"rest-thinking.png");
+    PerchView *v = [[PerchView alloc] initWithImages:@{@"avatarImage":base,@"expandedAvatarImage":base,
+        @"expressionDir":dir}];
+    PerchView *plain = [[PerchView alloc] initWithImages:@{@"avatarImage":base,@"expandedAvatarImage":base}];
+    assert([files removeItemAtPath:dir error:nil]);
+    v.motionPaused = plain.motionPaused = NO;
+    v.chat = [[DockChatView alloc] initWithService:[DockMockChatService new]];
+    PerchAvatarLayer *peek = [v valueForKey:@"avatar"], *rest = [v valueForKey:@"rest"];
+    CALayer *palm = [v valueForKey:@"palmLight"], *grip = [v valueForKey:@"gripLight"];
+    assert(peek.hasBlink && rest.hasBlink && palm && grip && ![v valueForKey:@"blink"]);
+    v.whispering = YES;
+    assert(v.expression == DockExpressionCurious && [(CALayer *)[v valueForKey:@"back"] contents]);
+    assert(fabs([peek animationForKey:kCATransition].duration-.16)<1e-6);
+    v.hoveringPerch = YES;
+    NSTimer *timer = [v valueForKey:@"blink"];
+    assert(timer.fireDate.timeIntervalSinceNow > 4.1 && timer.fireDate.timeIntervalSinceNow <= 7.8);
+    [timer fire];
+    assert(v.expression == DockExpressionBlink);
+    spin(.18);
+    assert(v.expression == DockExpressionCurious);
+    v.hoveringPerch = NO;
+    v.whispering = NO;
+    assert(![v valueForKey:@"blink"] && v.expression == DockExpressionNeutral);
+    v.frame = plain.frame = NSMakeRect(0,0,448,586);
+    v.expansion = plain.expansion = 1;
+    assert([v valueForKey:@"blink"] && ![plain valueForKey:@"blink"]);
+    for (PerchDockSide side : {PerchLeft,PerchRight}) {
+        v.dockSide = plain.dockSide = side;
+        for (NSInteger i = 0; i <= DockExpressionBlink; ++i) {
+            [v showExpression:(DockExpressionState)i];
+            for (NSString *key in @[@"avatar",@"rest",@"palmLight",@"gripLight",@"restContact",@"contact"]) {
+                CALayer *a = [v valueForKey:key], *b = [plain valueForKey:key];
+                assert(CGPointEqualToPoint(a.position,b.position) && CGPointEqualToPoint(a.anchorPoint,b.anchorPoint));
+                assert(CGRectEqualToRect(a.bounds,b.bounds) && CATransform3DEqualToTransform(a.transform,b.transform));
+            }
+            assert(rest.contents == [(CALayer *)[v valueForKey:@"restContact"] contents]);
+            assert(peek.contents == [(CALayer *)[v valueForKey:@"contact"] contents]);
+            assert(([(CALayer *)[v valueForKey:@"restBack"] contents] != nil) == (i==DockExpressionHappy));
+            assert((!rest.usingSlot) == (i==DockExpressionThinking));
+        }
+    }
+    timer = [v valueForKey:@"blink"];
+    v.motionPaused = YES;
+    assert(!timer.valid && ![v valueForKey:@"blink"] && ![rest animationForKey:kCATransition]);
+    v.motionPaused = NO;
+    v.chat.feedback(DockTyping);
+    assert(v.expression == DockExpressionListening);
+    v.chat.feedback(DockThinking);
+    assert(v.expression == DockExpressionThinking && ![v valueForKey:@"releaseMood"]);
+    v.chat.feedback(DockRemembered);
+    assert(v.expression == DockExpressionHappy);
+    spin(1.9);
+    assert(v.expression == DockExpressionNeutral);
+    v.expansion = 0;
+    assert(![v valueForKey:@"blink"] && ![v valueForKey:@"releaseMood"]);
+}
+
 void testPoses() {
     using namespace perch;
     // Long straight edges with deliberate finger overhang on both axes.
@@ -693,6 +769,7 @@ void testPoses() {
     }
     NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     assert([[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES]);
+    testExpressions(rep,path);
     NSDictionary *options = @{@"avatarImage":path,@"expandedAvatarImage":path};
     PerchView *v = [[PerchView alloc] initWithImages:options];
     assert(v.dualPose);
@@ -818,6 +895,7 @@ void testPoses() {
     CALayer *glint = [v valueForKey:@"glint"];
     [chat.editor insertText:@"晚舟" replacementRange:NSMakeRange(NSNotFound,0)];
     CAKeyframeAnimation *tilt = (CAKeyframeAnimation *)[rest animationForKey:@"listen"];
+    assert(v.expression == DockExpressionListening);
     assert(tilt && fabs([tilt.values[1] doubleValue]+M_PI/120)<1e-5);
     assert(fabs(tilt.duration*[tilt.keyTimes[2] doubleValue]-1.5)<1e-5);
     [CATransaction flush];
@@ -830,9 +908,11 @@ void testPoses() {
     [CATransaction flush];
     assert(![rest animationForKey:@"listen"]);
     [p sendEvent:key(p,36)];
+    assert(v.expression == DockExpressionThinking);
     assert(chat.streaming && [rest animationForKey:@"thinking"] && [star.layer animationForKey:@"pulse"]);
     for (int i=0; i<100 && chat.streaming; ++i) spin(.025);
     assert(!chat.streaming && ![rest animationForKey:@"thinking"] && ![star.layer animationForKey:@"pulse"]);
+    assert(v.expression == DockExpressionHappy);
     assert([rest animationForKey:@"nod"] && [glint animationForKey:@"memory"].duration==.6);
     [CATransaction flush];
     spin(.75);
@@ -889,6 +969,7 @@ void testProactive() {
     assert(actions.numberOfItems == 3);
     [actions performActionForItemAtIndex:0];
     DockWhisperPanel *pill = [p valueForKey:@"pill"];
+    assert(v.expression == DockExpressionCurious);
     assert(pill && !p.keyWindow && !pill.keyWindow && !pill.canBecomeKeyWindow && !p.canBecomeKeyWindow);
     assert((pill.styleMask & p.styleMask & NSWindowStyleMaskNonactivatingPanel) != 0);
     NSPanel *under = [[NSPanel alloc] initWithContentRect:NSUnionRect(p.frame,pill.frame)
@@ -930,7 +1011,8 @@ void testProactive() {
     spin(.58);
     [mock preview];
     clickPill(p,{244,55});
-    spin(.32);
+    spin(.46);
+    assert(![p valueForKey:@"fading"]);
     assert(!p.expanded && mock.lastReceipt == DockWhisperClosed && chat.initialMessages.count == 5);
     [[p.perchMenu itemWithTitle:@"主动搭话"].submenu performActionForItemAtIndex:2];
     assert([prefs boolForKey:@"demoEnabled"] && [mock valueForKey:@"demo"]);
@@ -970,7 +1052,8 @@ void testProactive() {
     [p updatePointer:{-50000,-50000}];
     expiry = [p valueForKey:@"expiry"];
     assert(fabs(expiry.fireDate.timeIntervalSinceNow-2.5)<.15);
-    spin(2.9);
+    spin(3.1);
+    assert(v.expression == DockExpressionNeutral && p.dockAnchor.peakCenter.x == [p convertPointToScreen:NSMakePoint(75,130)].x);
     assert(!pill.visible && ![p valueForKey:@"pill"] && !p.expanded && mock.lastReceipt==DockWhisperTimedOut);
     [p close];
     assert(![mock valueForKey:@"demo"] && !mock.deliver);
@@ -983,14 +1066,17 @@ void residency(NSString *path, NSString *expanded, double duration) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     // Keep the long-running fixture clear of the usual mid-edge prototype.
-    if (duration >= 1800) [prefs setDouble:.22 forKey:@"yRatio"];
+    [prefs setDouble:.22 forKey:@"yRatio"];
     NSMutableDictionary *images = [@{@"avatarImage":path} mutableCopy];
     images[@"expandedAvatarImage"] = expanded;
     PerchView *view = [[PerchView alloc] initWithImages:images];
     assert(view.dualPose == (expanded != nil));
     NSLog(@"dual pose %d",view.dualPose);
     PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
-    [panel connectChat:[DockMockChatService new]];
+    DockMockChatService *chat = [DockMockChatService new];
+    DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:chat];
+    [panel connectChat:chat];
+    [panel connectProactive:mock];
     [panel present];
     if ([panel.perchMenu.itemArray[1].title containsString:@"不可用"]) [panel toggleShift:nil];
     @autoreleasepool {
@@ -998,8 +1084,12 @@ void residency(NSString *path, NSString *expanded, double duration) {
             [panel updatePointer:[panel convertPointToScreen:{110,130}]];
             spin(.46);
         }
-        mouse(panel,NSEventTypeLeftMouseDown,{110,130});
-        mouse(panel,NSEventTypeLeftMouseUp,{110,130});
+        [mock preview];
+        spin(.35);
+        assert(view.expression == DockExpressionCurious);
+        clickPill(panel,{110,40});
+        assert(mock.lastReceipt == DockWhisperAccepted && chat.initialMessages.lastObject == mock.lastItem.opening);
+        NSLog(@"curious → pill accepted, memory %@", mock.lastItem.opening.memory.title);
         spin(.75);
         assert(panel.expanded && panel.firstResponder == view.chat.editor);
         if (expanded) {
@@ -1024,9 +1114,12 @@ void residency(NSString *path, NSString *expanded, double duration) {
         press(view.chat,@"对话");
         if (expanded) {
             [view.chat.editor insertText:@"晚舟" replacementRange:NSMakeRange(NSNotFound,0)];
+            assert(view.expression == DockExpressionListening);
             [view.chat.editor keyDown:key(panel,36)];
+            assert(view.expression == DockExpressionThinking);
             spin(2.1);
-            assert(!view.chat.streaming);
+            assert(!view.chat.streaming && view.expression == DockExpressionHappy);
+            NSLog(@"listening → thinking → happy");
         }
         view.chat.editor.string = @"继续";
         [view.chat.editor keyDown:key(panel,36)];
@@ -1051,6 +1144,8 @@ void residency(NSString *path, NSString *expanded, double duration) {
         NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) resident %.2f MiB",elapsed,consumed,
               consumed*100/MAX(elapsed,1.),info.resident_size/1048576.);
         checkQuiet(panel,view);
+        assert(view.expression == DockExpressionNeutral && ![view valueForKey:@"blink"]);
+        assert(![panel valueForKey:@"expiry"] && ![mock valueForKey:@"demo"]);
         if (elapsed >= duration) {
             [timer invalidate];
             [NSApp stop:nil];
@@ -1066,6 +1161,8 @@ void residency(NSString *path, NSString *expanded, double duration) {
     assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
     for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"localMonitor",@"hotKey"])
         assert(![panel valueForKey:key]);
+    assert(![view valueForKey:@"releaseMood"] && ![view valueForKey:@"blink"]);
+    assert(![panel valueForKey:@"pill"] && ![panel valueForKey:@"expiry"] && !mock.deliver);
     NSLog(@"PASS closed, timers, monitors and shortcut released");
 }
 
@@ -1268,6 +1365,7 @@ int main() {
         testEditingFocus();
         puts("PASS edit during resize, archive caret, passive reflow and pinned reopen");
         testPoses();
+        puts("PASS six expression slots, registered contacts, missing/shifted fallback, blink and reduced motion");
         puts("PASS grip, palm light, rim tracking, reversals, crossfade, feedback and cancellation");
         testLiquid();
         testShortcutSelection();

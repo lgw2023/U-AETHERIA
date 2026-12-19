@@ -381,6 +381,13 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     return row;
 }
 
+- (void)showStatus:(DockExpressionState)state {
+    if (state == DockExpressionBlink) return;
+    NSString *word = @[@"在你桌边",@"在听呢",@"想一想",@"有点开心",@"想和你说"][state];
+    _status.stringValue = [@"栖光  ·  " stringByAppendingString:word];
+    self.needsLayout = YES;
+}
+
 - (void)receiveOpening:(DockMessage *)message {
     [_service appendOpening:message];
     DockRow *row = [self append:message];
@@ -660,7 +667,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 - (void)textDidChange:(NSNotification *)notification {
     _placeholder.hidden = _entry.string.length > 0;
     [_service saveDraft:_entry.string];
-    if (_feedback && !_reducedMotion) _feedback(DockTyping);
+    if (_feedback && !_stream) _feedback(DockTyping);
     [self resizeContent];
 }
 
@@ -731,8 +738,8 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
         pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
         [_spark.layer addAnimation:pulse forKey:@"pulse"];
         [_star.layer addAnimation:pulse forKey:@"pulse"];
-        if (_feedback) _feedback(DockThinking);
     }
+    if (_stream && _feedback) _feedback(DockThinking);
 }
 
 - (void)stop {

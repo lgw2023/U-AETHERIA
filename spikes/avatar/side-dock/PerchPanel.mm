@@ -19,10 +19,11 @@ static NSRect safeArea(NSScreen *screen) {
     DockHotKey *_hotKey;
     id<DockChatService> _service;
     id<DockProactiveService> _proactive;
-    DockWhisperPanel *_pill;
+    DockWhisperPanel *_pill, *_fading;
     DockWhisperItem *_item;
     NSTimer *_expiry;
     CFTimeInterval _deadline, _remaining;
+    BOOL _openingMemory;
     BOOL _locked, _screenAsleep, _systemAsleep, _inactive;
     NSRect _restFrame, _openFrame;
     id _globalMonitor, _localMonitor;
@@ -70,6 +71,7 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)connectChat:(id<DockChatService>)service {
     _service = service;
+    [self syncSuppression];
     __weak PerchPanel *weak = self;
     self.onExpandRequested = ^(PerchDockAnchor anchor) {
         [weak expandFrom:anchor];
@@ -77,7 +79,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)syncSuppression {
-    _proactive.suppressed = _sleeping || _expanded || _transition || _item || !_service;
+    _proactive.suppressed = _sleeping || _expanded || _transition || _item || _fading || !_service;
 }
 
 - (void)connectProactive:(id<DockProactiveService>)service {
@@ -86,7 +88,8 @@ static NSRect safeArea(NSScreen *screen) {
     _proactive = service;
     __weak PerchPanel *weak = self;
     service.deliver = ^(DockWhisperItem *item) { [weak showWhisper:item]; };
-    service.mutedUntil = [_preferences objectForKey:@"mutedUntil"];
+    id until = [_preferences objectForKey:@"mutedUntil"];
+    service.mutedUntil = [until isKindOfClass:NSDate.class] ? until : nil;
     [self syncSuppression];
     service.demoEnabled = [_preferences boolForKey:@"demoEnabled"];
 }
@@ -105,10 +108,18 @@ static NSRect safeArea(NSScreen *screen) {
     }
 }
 
+- (void)finishFade {
+    if (!_fading) return;
+    [_fading close];
+    _fading = nil;
+    [self syncSuppression];
+}
+
 - (void)dismiss:(DockWhisperReceipt)receipt {
     if (!_item) return;
     DockWhisperItem *item = _item;
     _item = nil;
+    _perch.whispering = NO;
     [_expiry invalidate];
     _expiry = nil;
     DockWhisperPanel *pill = _pill;
@@ -119,24 +130,32 @@ static NSRect safeArea(NSScreen *screen) {
     if (_sleeping || _perch.motionPaused || receipt == DockWhisperAccepted || receipt == DockWhisperSuppressed) {
         [pill close];
     } else {
+        _fading = pill;
+        __weak PerchPanel *weak = self;
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
             context.duration = .24;
             pill.animator.alphaValue = 0;
-        } completionHandler:^{ [pill close]; }];
+        } completionHandler:^{
+            PerchPanel *panel = weak;
+            if (panel && panel->_fading == pill) [panel finishFade];
+        }];
     }
     [_proactive acknowledge:item receipt:receipt];
-    [self syncSuppression];
-    if (receipt != DockWhisperAccepted) [self updatePointer:NSEvent.mouseLocation];
+    if (receipt != DockWhisperAccepted) {
+        [self syncSuppression];
+        [self updatePointer:NSEvent.mouseLocation];
+    }
 }
 
 - (void)showWhisper:(DockWhisperItem *)item {
     NSRect frame = perch::pillFrame(_visibleCache,_frameCache,_perch.dockSide);
-    if (!_service || _sleeping || _expanded || _transition || _item || _pressed || !self.visible ||
+    if (!_service || _sleeping || _expanded || _transition || _item || _fading || _pressed || !self.visible ||
         _proactive.mutedUntil.timeIntervalSinceNow > 0 || !item.opening.text.length || NSIsEmptyRect(frame)) {
         [_proactive acknowledge:item receipt:DockWhisperSuppressed];
         return;
     }
     _item = item;
+    _perch.whispering = YES;
     [self syncSuppression];
     [_proximity invalidate];
     _proximity = nil;
@@ -193,14 +212,16 @@ static NSRect safeArea(NSScreen *screen) {
     _openFrame = perch::expandedFrame(anchor, _perch.dualPose);
     _perch.chat.blade = NO;
     DockMessage *opening = _item.opening;
+    _openingMemory = opening.memory != nil;
     if (opening) {
         [_perch.chat receiveOpening:opening];
         [self dismiss:DockWhisperAccepted];
     }
     _expanded = YES;
+    [self finishFade];
     [self syncSuppression];
     _focusOnOpen = YES;
-    _hovering = NO;
+    _hovering = _perch.hoveringPerch = NO;
     [_motion invalidate];
     _motion = nil;
     [_proximity invalidate];
@@ -261,6 +282,8 @@ static NSRect safeArea(NSScreen *screen) {
     _transition = nil;
     _extension = 0;
     [self drawExpansion:_expanded ? 1 : 0 frame:_expanded ? _openFrame : _restFrame];
+    if (_expanded && _openingMemory) _perch.chat.feedback(DockRemembered);
+    _openingMemory = NO;
     if (!_expanded) _perch.chat.blade = NO;
     [self syncSuppression];
     // A side change or display reflow also finishes geometry. Only an actual
@@ -373,7 +396,7 @@ static NSRect safeArea(NSScreen *screen) {
     if ([name isEqual:@"com.apple.screenIsUnlocked"]) _locked = NO;
     _sleeping = _screenAsleep || _systemAsleep || _inactive || _locked;
     [self syncSuppression];
-    if (_sleeping) [self dismiss:DockWhisperSuppressed];
+    if (_sleeping) { [self finishFade]; [self dismiss:DockWhisperSuppressed]; }
     BOOL pause = _sleeping || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     [_motion invalidate];
     _motion = nil;
@@ -390,6 +413,7 @@ static NSRect safeArea(NSScreen *screen) {
     if (_sleeping) [self collapse];
     if (_transition && pause) [self finishExpansion];
     if (_sleeping) {
+        _perch.hoveringPerch = NO;
         _pressed = _dragging = _hovering = _accepting = NO;
         self.ignoresMouseEvents = YES;
     }
@@ -515,6 +539,7 @@ static NSRect safeArea(NSScreen *screen) {
     [self dismiss:DockWhisperSuppressed];
     [_proactive invalidate];
     _proactive = nil;
+    [self finishFade];
     [_hotKey invalidate];
     _hotKey = nil;
     _expanded = _blade = _focusOnOpen = NO;
@@ -540,7 +565,7 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)updatePointer:(NSPoint)point {
     if (_pressed || _sleeping) return;
     BOOL near = perch::nearWindow(_frameCache, point);
-    if (!near && !_item && !_accepting && !_hovering && !_tracking) {
+    if (!near && !_item && !_targetLift && !_accepting && !_hovering && !_tracking) {
         if (_motion) _lastPointer = point;
         return;
     }
@@ -577,6 +602,7 @@ static NSRect safeArea(NSScreen *screen) {
     }
     if (_expanded || _transition) return;
     _hovering = inside;
+    _perch.hoveringPerch = hit;
     CGFloat target = inside ? perch::lift : _item ? perch::lift*.63 : 0;
     if (target == _targetLift && (_motion || target == _extension)) return;
     _targetLift = target;
@@ -615,6 +641,7 @@ static NSRect safeArea(NSScreen *screen) {
     if (item.tag == _perch.dockSide) return;
     [_motion invalidate];
     _motion = nil;
+    _perch.hoveringPerch = NO;
     _hovering = _pressed = _dragging = _accepting = NO;
     self.ignoresMouseEvents = YES;
     _perch.dockSide = (PerchDockSide)item.tag;

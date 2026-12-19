@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "DockChatService.h"
+#import "DockExpression.h"
 
 typedef NS_ENUM(NSInteger, DockFeedback) {
     DockQuiet, DockTyping, DockThinking, DockReplied, DockRemembered
@@ -12,6 +13,7 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic) BOOL blade, pinned, light, mirrored, reducedMotion;
 @property(nonatomic, readonly) NSTextView *editor;
 @property(nonatomic, readonly) BOOL streaming;
+- (void)showStatus:(DockExpressionState)state;
 - (void)receiveOpening:(DockMessage *)message;
 - (void)stop;
 @end

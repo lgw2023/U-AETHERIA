@@ -100,7 +100,9 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     CAGradientLayer *_catchLight;
     CAShapeLayer *_fill, *_line, *_halo, *_refraction;
     CALayer *_beacon, *_back, *_contact, *_bloom;
-    BOOL _light;
+    BOOL _light, _registeredPair;
+    NSTimer *_blink, *_releaseMood;
+    DockExpressionState _mood;
     CGFloat _amount;
     CAShapeLayer *_ripple;
     CGPoint _anchor;
@@ -125,7 +127,21 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     } else if (rest && !back) {
         [front fitGripAndHem];
     }
-    if (!(self = [self initWithAvatar:front back:back]) || !rest) return self;
+    if (!(self = [self initWithAvatar:front back:back])) return nil;
+    NSString *directory = [images[@"expressionDir"] stringByExpandingTildeInPath];
+    if ([front loadSlots:directory pose:@"perch" back:_back fit:rest && !back] && !_back) {
+        _back = [CALayer layer];
+        _back.name = @"back";
+        _back.bounds = front.bounds;
+        _back.opacity = .56;
+        [_interior insertSublayer:_back below:_mist];
+        [self setMotionPaused:_motionPaused];
+    }
+    if (!rest) {
+        [self showExpression:DockExpressionNeutral];
+        [self displayExtension:0];
+        return self;
+    }
 
     _catchLight = [CAGradientLayer layer];
     _catchLight.name = @"catchLight";
@@ -165,6 +181,12 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         _restBack.name = @"restBack";
         if (_restBack) [_interior insertSublayer:_restBack below:_mist];
     }
+    if ([rest loadSlots:directory pose:@"rest" back:_restBack fit:NO] && !_restBack) {
+        _restBack = [CALayer layer];
+        _restBack.name = @"restBack";
+        _restBack.bounds = rest.bounds;
+        [_interior insertSublayer:_restBack below:_mist];
+    }
     _restContact = [CALayer layer];
     _restContact.name = @"restContact";
     _restContact.contents = rest.contents;
@@ -178,6 +200,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         CGPointMake([front registrationEdgeVertical:YES], .5);
     _rest.anchorPoint = _restContact.anchorPoint = _restBack.anchorPoint =
         CGPointMake(.5, [rest registrationEdgeVertical:NO]);
+    [self showExpression:DockExpressionNeutral];
     [self displayExtension:0];
     return self;
 }
@@ -206,6 +229,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _fill = [CAShapeLayer layer];
     _fill.frame = self.bounds;
     interior.mask = _fill;
+    _registeredPair = back != nil;
     if (back) {
         _back = [back frostedBackdrop];
         _back.name = @"back";
@@ -310,6 +334,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 }
 
 - (void)dealloc {
+    [_blink invalidate];
+    [_releaseMood invalidate];
     if (_exitBand) CGPathRelease(_exitBand);
 }
 
@@ -347,9 +373,90 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     [self displayExtension:_amount];
 }
 
+- (void)showExpression:(DockExpressionState)state {
+    CGFloat duration = _motionPaused ? 0 :
+        (state == DockExpressionBlink || _expression == DockExpressionBlink ? .055 : .16);
+    _expression = state;
+    [_chat showStatus:state];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [_avatar showSlot:state contact:_contact back:_back duration:duration];
+    [_rest showSlot:state contact:_restContact back:_restBack duration:duration];
+    if (state != DockExpressionBlink) {
+        unsigned tint = state == DockExpressionHappy ? 0xffc486 :
+            state == DockExpressionCurious ? 0xffdbac :
+            state == DockExpressionListening ? 0xc8acff :
+            state == DockExpressionThinking ? 0x91caff : 0xa097ff;
+        for (CALayer *layer in _rest ? @[_avatar,_rest] : @[_avatar]) {
+            CGColorRef next = (__bridge CGColorRef)color(tint,1);
+            if (duration && !CGColorEqualToColor(layer.shadowColor,next)) {
+                CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"shadowColor"];
+                a.fromValue = (__bridge id)layer.shadowColor;
+                a.toValue = (__bridge id)next;
+                a.duration = duration;
+                [layer addAnimation:a forKey:@"warmth"];
+            } else if (!duration) [layer removeAnimationForKey:@"warmth"];
+            layer.shadowColor = next;
+        }
+    }
+    [CATransaction commit];
+}
+
+- (void)syncBlink {
+    BOOL active = !_motionPaused && ((_expansion == 1 && (_rest ?: _avatar).hasBlink) ||
+        (!_expansion && _hoveringPerch && _avatar.hasBlink));
+    if (!active) {
+        [_blink invalidate];
+        _blink = nil;
+        if (_expression == DockExpressionBlink) [self showExpression:_mood];
+        return;
+    }
+    if (_blink) return;
+    BOOL opening = _expression == DockExpressionBlink;
+    NSTimeInterval delay = opening ? .12 : 4.2 + arc4random_uniform(3601)/1000.;
+    __weak PerchView *weak = self;
+    _blink = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *) {
+        PerchView *view = weak;
+        if (!view) return;
+        view->_blink = nil;
+        [view showExpression:opening ? view->_mood : DockExpressionBlink];
+        [view syncBlink];
+    }];
+}
+
+- (void)setHoveringPerch:(BOOL)hovering {
+    if (_hoveringPerch == hovering) return;
+    _hoveringPerch = hovering;
+    [self syncBlink];
+}
+
+- (void)setMood:(DockExpressionState)state hold:(NSTimeInterval)hold {
+    [_releaseMood invalidate];
+    _releaseMood = nil;
+    _mood = state;
+    if (_expression != DockExpressionBlink && state != _expression) [self showExpression:state];
+    if (!hold) return;
+    __weak PerchView *weak = self;
+    _releaseMood = [NSTimer scheduledTimerWithTimeInterval:hold repeats:NO block:^(NSTimer *) {
+        [weak setMood:DockExpressionNeutral hold:0];
+    }];
+}
+
+- (void)setWhispering:(BOOL)whispering {
+    _whispering = whispering;
+    [self setMood:whispering ? DockExpressionCurious : DockExpressionNeutral hold:0];
+}
+
 // The compositor holds the listening pose, then eases back on its own.
-// Replacing a keyed animation extends the hold without scheduling a timer.
+// The one-shot mood deadline separately restores the artwork and status.
 - (void)respond:(DockFeedback)event {
+    switch (event) {
+        case DockQuiet: [self setMood:_whispering ? DockExpressionCurious : DockExpressionNeutral hold:0]; break;
+        case DockTyping: [self setMood:DockExpressionListening hold:1.8]; break;
+        case DockThinking: [self setMood:DockExpressionThinking hold:0]; break;
+        case DockRemembered:
+        case DockReplied: [self setMood:DockExpressionHappy hold:1.8]; break;
+    }
     CALayer *front = _rest ?: _avatar;
     CALayer *back = _rest ? _restBack : _back;
     CALayer *contact = _restContact ?: _contact;
@@ -414,9 +521,11 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 
 - (void)setMotionPaused:(BOOL)paused {
     _motionPaused = paused;
+    [self syncBlink];
     _chat.reducedMotion = paused;
     if (paused) {
-        [self respond:DockQuiet];
+        [self respond:_chat.streaming ? DockThinking : DockQuiet];
+        [self showExpression:_mood];
         for (CALayer *layer in @[_avatar, _contact, _beacon]) [layer removeAnimationForKey:@"breath"];
         [_back removeAnimationForKey:@"breath"];
         [_palmLight removeAllAnimations];
@@ -493,6 +602,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         [_ripple removeAllAnimations];
     }
     _expansion = value;
+    [self syncBlink];
     [self displayExtension:amount];
 }
 
@@ -613,7 +723,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     if (dual) {
         [self placePoses:t lean:lean];
     } else {
-        CGFloat shoulder = margin + 17 + (_back ? 0 : (side == PerchLeft ? 12 : 10));
+        CGFloat shoulder = margin + 17 + (_registeredPair ? 0 : (side == PerchLeft ? 12 : 10));
         CGPoint position = CGPointMake(mirror(mix(_anchor.x - 8 * lean, shoulder, t)),
             h - mix(height - _anchor.y, 77, t) + 32 * t * (1-t));
         CGFloat scale = 1 + .03 * lean + .16 * t;

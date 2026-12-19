@@ -1,4 +1,5 @@
 #import "PerchDockAnchor.h"
+#import "DockExpression.h"
 @class PerchAvatarLayer, DockChatView;
 
 @interface PerchView : NSView
@@ -18,5 +19,7 @@
 @property(nonatomic) PerchAppearance materialMode;
 @property(nonatomic) PerchDockSide dockSide;
 @property(nonatomic) BOOL motionPaused;
-@property(nonatomic) BOOL hoveringRest;
+@property(nonatomic) BOOL hoveringRest, whispering, hoveringPerch;
+@property(nonatomic, readonly) DockExpressionState expression;
+- (void)showExpression:(DockExpressionState)state;
 @end
