@@ -144,6 +144,32 @@ struct PulseFrame {
     _engine.reset();
     _busy = NO;
 }
+#ifdef NATIVE_DESKTOP
+- (void)fitDesktop:(CGFloat)zoom {
+    if (!_surface || !_engine) return;
+    NSScreen *screen = _window.screen;
+    if (![NSScreen.screens containsObject:screen]) screen = NSScreen.mainScreen;
+    if (!screen || NSIsEmptyRect(screen.visibleFrame)) return;
+    auto &r = *_engine;
+    NSRect rect = desktopFrame(screen.visibleFrame,NSMakeSize(r.w,r.h),zoom,
+                               _window.visible ? _window.frame : NSZeroRect);
+    [self cancelPulse];
+    ++_generation;
+    _fractionX = 0;
+    [_pointer invalidateGeometry];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [_window setFrame:rect display:NO];
+    NSSize bounds = _window.contentView.bounds.size;
+    double scale = min(bounds.width / r.w, bounds.height / r.h);
+    double width = r.w * scale, height = r.h * scale;
+    _surface.frame = CGRectMake((bounds.width - width) / 2, (bounds.height - height) / 2, width, height);
+    _pointer.image = _surface.frame;
+    [CATransaction commit];
+}
+- (void)screenChanged:(NSNotification *)note { [self fitDesktop:desktop.zoom]; }
+- (void)windowDidChangeBackingProperties:(NSNotification *)note { [self screenChanged:note]; }
+#endif
 - (void)open {
     _engine = make_shared<Renderer>();
     auto &r = *_engine;
@@ -169,6 +195,9 @@ struct PulseFrame {
     _surface.framebufferOnly = NO;
     _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
     _surface.drawableSize = CGSizeMake(r.w, r.h);
+#ifdef NATIVE_DESKTOP
+    [self fitDesktop:desktop.zoom];
+#else
     if (_desktop) {
         NSRect area = NSScreen.mainScreen.visibleFrame;
         double ratio = min(min(280., area.size.height * .6) / r.h, area.size.width * .5 / r.w);
@@ -181,6 +210,7 @@ struct PulseFrame {
     double width = r.w * scale, height = r.h * scale;
     _surface.frame = CGRectMake((bounds.width - width) / 2, (bounds.height - height) / 2, width, height);
     _pointer.image = _surface.frame;
+#endif
     _pointer.queue = r.queue;
     [_window.contentView.layer addSublayer:_surface];
     [CATransaction flush];
@@ -898,6 +928,10 @@ struct PulseFrame {
         }
         [self consume:packet];
     };
+    _pointer.controls = desktop;
+    desktop.resizePet = ^(CGFloat zoom){ [self fitDesktop:zoom]; };
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(screenChanged:)
+        name:NSApplicationDidChangeScreenParametersNotification object:nil];
     [desktop start:(NSPanel *)_window];
     _pointer.menu = desktop.menu;
     if (!_file) return;

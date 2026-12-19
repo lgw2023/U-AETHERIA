@@ -5,6 +5,9 @@
 @property(copy) void (^cancel)(void);
 @property(copy) BOOL (^idle)(void);
 @property(copy) NSDictionary *(^health)(void);
+@property(copy) void (^resizePet)(CGFloat zoom);
+@property(readonly) CGFloat zoom;
+- (void)stepZoom:(NSInteger)direction;
 @property(readonly) NSMenu *menu;
 @property(readonly) NSString *token;
 - (NSString *)prepare;

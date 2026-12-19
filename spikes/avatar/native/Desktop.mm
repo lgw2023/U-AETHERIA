@@ -113,6 +113,9 @@ void evidence(NSDictionary *body) {
     int _frames;
     BOOL _finished;
     NSTimer *_tick;
+    NSURL *_preferences;
+    NSMenu *_sizes;
+    NSInteger _step;
 }
 - (NSString *)prepare {
     umask(0077);
@@ -206,6 +209,17 @@ void evidence(NSDictionary *body) {
     startupError(@"密钥已清除。请重新打开应用。");
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
+- (CGFloat)zoom { return .75 + .25*_step; }
+- (void)chooseZoom:(NSMenuItem *)sender { [self stepZoom:sender.tag-_step]; }
+- (void)stepZoom:(NSInteger)direction {
+    NSInteger next = MAX(0,MIN(3,_step+direction));
+    if (next == _step) return;
+    [_sizes itemAtIndex:_step].state = NSControlStateValueOff;
+    _step = next;
+    [_sizes itemAtIndex:_step].state = NSControlStateValueOn;
+    self.resizePet(self.zoom);
+    [@{@"zoomStep":@(_step)} writeToURL:_preferences error:nil];
+}
 - (void)start:(NSPanel *)panel {
     NSString *ui = [_root stringByAppendingPathComponent:@"Desktop"];
     socketPath = [_root stringByAppendingPathComponent:@"host.sock"];
@@ -215,6 +229,18 @@ void evidence(NSDictionary *body) {
         NSMenuItem *entry = [_menu addItemWithTitle:row[0] action:NSSelectorFromString(row[1]) keyEquivalent:@""];
         entry.target = self;
     }
+    [NSFileManager.defaultManager createDirectoryAtPath:ui withIntermediateDirectories:YES attributes:nil error:nil];
+    _preferences = [NSURL fileURLWithPath:[ui stringByAppendingPathComponent:@"appearance.plist"]];
+    id saved = [NSDictionary dictionaryWithContentsOfURL:_preferences error:nil][@"zoomStep"];
+    _step = [@[@0,@1,@2,@3] containsObject:saved ?: @""] ? [saved integerValue] : 1;
+    _sizes = [NSMenu new];
+    for (NSString *title in @[@"0.75×",@"1.0×",@"1.25×",@"1.5×"]) {
+        NSMenuItem *size = [_sizes addItemWithTitle:title action:@selector(chooseZoom:) keyEquivalent:@""];
+        size.tag = _sizes.numberOfItems-1;
+        size.target = self;
+        if (size.tag == _step) size.state = NSControlStateValueOn;
+    }
+    [_menu insertItemWithTitle:@"桌宠大小" action:nil keyEquivalent:@"" atIndex:1].submenu = _sizes;
     if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
         NSMenuItem *entry = [_menu insertItemWithTitle:@"导入角色包…" action:@selector(importAvatar:)
                                        keyEquivalent:@"" atIndex:2];
