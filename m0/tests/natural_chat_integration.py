@@ -107,6 +107,7 @@ async def reviewed_plan(s):
     assert (await call(s, "conversation_status"))["memory_receipts"][remember] == "review"
     cid = item["candidate_id"]
     detail = (await call(s, "memory_inspect", candidate_id=cid))["typed"]
+    assert detail["payload"]["precision"] == "day" and detail["payload"]["valid_at"] > 0
     review = dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={})
     receipt = await call(s, "memory_review", target_id=cid, request_key=new_id(),
                          change=dict(action="accept", expected_version=1, typed=review))
@@ -124,7 +125,9 @@ async def reviewed_plan(s):
         await call(s, "submit", operation=op, text=prompt)
         await completed(s, op)
     memory, = s.endpoint.archives[prompt]["memory"]
-    assert memory == dict(type="summary", content="我计划去西湖旅游。",
+    from datetime import datetime
+    day = datetime.fromtimestamp(detail["payload"]["valid_at"] / 1000).date().isoformat()
+    assert memory == dict(type="summary", content=day + " 我计划去西湖旅游。",
                           event=dict(actor="owner", phase="planned", follow_up=False)), memory
     print("review receipt and separately authorized plan recalled without local IDs", flush=True)
 

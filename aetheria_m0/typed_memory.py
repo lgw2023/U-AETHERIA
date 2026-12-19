@@ -2,7 +2,7 @@
 from hashlib import sha256
 import json
 
-from . import memory_extraction_v3 as protocol
+from . import memory_extraction_v3 as protocol, plan_calendar
 from .identity import Rejected, new_id, now_ms, valid_id
 from .memory import VISIBILITY, digest
 from .memory_extractor import Claim
@@ -92,6 +92,7 @@ def base(memory, scope, permission, mid, version):
 
 def propose(memory, scope, permission, raw, eid, data, target):
     check(data["quote"] == raw["content"], "invalid_output")
+    data = plan_calendar.anchor(data, raw["received_at"])
     current = base(memory, scope, permission, *target) if target else None
     prefix = "m2." + data["kind"] + "."
     topic = current["topic"] if current else prefix + new_id()
@@ -121,6 +122,7 @@ def unblocked(memory, scope, data):
 def detail(memory, scope, permission, row, *, candidate):
     key = (*scope, row["id"], row["version"])
     check(permission == row["permission_version"])
+    plan_day = None
     if candidate:
         snapshot = memory.db.execute("""SELECT * FROM memory_candidate_details
             WHERE (owner_id,character_id,candidate_id,candidate_version)=(?,?,?,?)""", key).fetchone()
@@ -142,6 +144,7 @@ def detail(memory, scope, permission, row, *, candidate):
         stored = json.loads(typed["qualifiers"])
         check("payload" in stored and "people" in stored)
         data, people = stored["payload"], stored["people"]
+        plan_day = stored.get("plan_day")
         check(stored.get("span") == dict(evidence_id=eid, start=0, end=len(data["quote"]),
                                         sha256=sha256(data["quote"].encode()).hexdigest()))
         parents = [dict(p) for p in memory.db.execute("""SELECT parent_memory_id AS id,parent_version AS version,role
@@ -160,7 +163,8 @@ def detail(memory, scope, permission, row, *, candidate):
         unblocked(memory, scope, data)
         if not mid:
             epoch = memory.suppression_epoch(scope)
-    return dict(stamp=digest([protocol.SCHEMA, key, proof, data, mid, version, people, parents, epoch]),
+    return dict(**({"plan_day": plan_day} if plan_day else {}),
+                stamp=digest([protocol.SCHEMA, key, proof, data, mid, version, people, parents, epoch]),
                 confirm_distinct=bool(epoch),
                 payload=data, people=people, parents=parents, previous=previous, evidence=eid)
 
@@ -189,7 +193,7 @@ def closure(memory, scope, permission, mid, version, *, at=None, receipt=None):
         data = d["payload"]
         if at is not None:
             check(row["valid_from"] <= at and (row["valid_until"] is None or at < row["valid_until"]))
-            check(data.get("valid_at", 0) <= at < data.get("invalid_at", 2**63))
+            check((d.get("plan_day") or data.get("valid_at", 0) <= at) and at < data.get("invalid_at", 2**63))
             if data["kind"] == "open_loop":
                 check(data["state"] in ("open", "deferred") and at < data.get("due_until", 2**63))
             check(data["modality"] not in ("denied", "conditional", "reported"))
@@ -234,11 +238,11 @@ def resolve(memory, scope, aliases, choices, allowed):
     return people
 
 
-def write_payload(memory, scope, mid, version, eid, data, people, edges):
+def write_payload(memory, scope, mid, version, eid, data, people, edges, plan_day=None):
     kind = data["kind"]
     span = dict(evidence_id=eid, start=0, end=len(data["quote"]),
                 sha256=sha256(data["quote"].encode()).hexdigest())
-    stored = encode(dict(payload=data, people=people, span=span))
+    stored = encode(dict(payload=data, people=people, span=span, **({"plan_day": plan_day} if plan_day else {})))
     check(len(stored) <= 4096, "invalid_request")
     cols = dict(owner_id=scope[0], character_id=scope[1], memory_id=mid, version=version,
                 supersedes_version=version-1 or None, valid_at=data.get("valid_at"), invalid_at=data.get("invalid_at"),
@@ -253,6 +257,8 @@ def write_payload(memory, scope, mid, version, eid, data, people, edges):
         return people[ref["external_id"]] if isinstance(ref, dict) else memory.subject(scope, ref)
 
     if kind == "event":
+        if plan_day:
+            cols["time_quote_ref"] = "plan_day"
         cols.update(phase=data["phase"], actor_id=person("actor"), action_ref="action",
                     recipient_id=person("recipient"), object_id=person("object_person"))
         for name in ("object", "location", "quantity"):
@@ -354,7 +360,11 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
     reason = {"accept": "accepted", "correct": "user_correction", "update": "temporal_update"}[action]
     memory.write_version(scope, mid, version, {**dict(row), "content": data["content"]}, permission,
                          timestamp, None, actor, timestamp, review, reason, [d["evidence"]])
-    write_payload(memory, scope, mid, version, d["evidence"], data, people, edges)
+    plan_day = None
+    if candidate and data == d["payload"] and data.get("precision") == "day":
+        raw, _ = source(memory, scope, permission, d["evidence"])
+        plan_day = plan_calendar.schedule(data, raw["received_at"])
+    write_payload(memory, scope, mid, version, d["evidence"], data, people, edges, plan_day)
     closure(memory, scope, permission, mid, version)
     if not candidate:
         return dict(memory_id=mid, version=version, status="active")

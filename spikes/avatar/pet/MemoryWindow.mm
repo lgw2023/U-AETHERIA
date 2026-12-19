@@ -182,7 +182,7 @@ static NSDictionary *typedLabels(void) {
         @"from":@"关系起点", @"to":@"关系终点", @"relation":@"关系", @"direction":@"方向", @"holder":@"约定人",
         @"counterparty":@"另一方", @"commitment":@"约定内容", @"loop_kind":@"约定类型", @"modality":@"表述方式",
         @"state":@"状态", @"phase":@"阶段", @"time_quote":@"原文时间", @"time_zone":@"时区", @"precision":@"精度",
-        @"valid_at":@"生效时间", @"invalid_at":@"失效时间", @"due_from":@"开始时间", @"due_until":@"截止时间"};
+        @"valid_at":@"生效时间或计划日期", @"invalid_at":@"失效时间", @"due_from":@"开始时间", @"due_until":@"截止时间"};
 }
 
 static NSString *typedValue(NSString *key, id value) {
