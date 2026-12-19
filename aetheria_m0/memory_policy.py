@@ -83,7 +83,7 @@ def explicit(payload, basis):
     # An ordinary recurring occasion is not the conditional modality.
     if any(full_message_claim.FRAMED.search(t) or any(marker in compact(t) for marker in
            ("如果", "假如", "也许", "可能会", "说不定", "要是", "不一定", "或许", "未必", "假使"))
-           for t in (payload["quote"], payload["content"], payload.get("condition", ""))):
+           for t in (payload["content"], payload.get("condition", ""))):
         return False
     return True
 
@@ -131,7 +131,23 @@ def category(payload, stance):
     return "plan" if payload.get("phase") in ("planned", "intended", "changed", "cancelled") else "other"
 
 
-def published(memory, mid, version, candidate):
+def correction_grant(db, scope, mid):
+    """Same character, current category and route, still-live policy receipt only."""
+    return db.execute("""
+        SELECT p.category, g.binding AS policy, json_extract(g.binding,'$.policy_id') AS policy_id,
+               1 AS chat
+        FROM eligible_assisted_recall r JOIN memory_version_policy p USING(memory_id,version)
+        JOIN cognition_scopes s ON (s.owner_id,s.character_id,s.permission_version)=(?,?,r.permission_version)
+        JOIN continuous_grants g ON g.scope_id=s.id AND g.enabled=1
+        WHERE r.memory_id=? AND s.mode='local' AND p.denied=0 AND p.chat_receipt=r.receipt
+          AND json_extract(g.binding,'$.policy.'||p.category||'.chat')=1
+          AND json_extract(g.binding,'$.chat_recipient')=r.recipient
+          AND json_extract(g.binding,'$.chat_binding')=r.binding_hash
+          AND json_extract(g.binding,'$.policy_id') IS NOT NULL
+    """, (*scope, mid)).fetchone()
+
+
+def published(memory, mid, version, candidate, inherited=None):
     db = memory.db
     previous = db.execute(
         "SELECT * FROM memory_version_policy WHERE memory_id=? AND version=?", (mid, version - 1)
@@ -153,9 +169,9 @@ def published(memory, mid, version, candidate):
            VALUES (?,?,?,?,?)""",
         (mid, version, kind, stance, previous["denied"] if previous else 0),
     )
-    if not batch or previous and previous["denied"]:
+    if previous and previous["denied"]:
         return
-    decision = decisions(db, batch["batch_id"]).get(candidate)
+    decision = decisions(db, batch["batch_id"]).get(candidate) if batch else inherited
     if not decision or decision["category"] != kind:
         return
     db.execute("UPDATE memory_version_policy SET policy_id=? WHERE memory_id=? AND version=?",

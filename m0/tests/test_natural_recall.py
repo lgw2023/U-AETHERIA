@@ -60,6 +60,34 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         prepared = await self.engine.prepare(self.store, request, decision)
         return self.store.cognitive.build_live_memory(request, schema_query=decision, prepared=prepared)
 
+    async def test_batch_preference_category_drives_cold_working_recall(self):
+        mid = self.event(1, "我睡前常拼模型", "拼")
+        with self.db:
+            self.db.execute("""INSERT INTO memory_version_policy(memory_id,version,category,stance)
+                               VALUES (?,1,'preference','habit')""", (mid,))
+        snap = await self.ask("我有什么习惯？")
+        ref, = snap.manifest["included_refs"]["memory"]
+        self.assertTrue(ref["working"])
+        self.assertEqual(ref["memory_id"], mid)
+        self.assertNotIn("memory", (await self.ask("我朋友有什么习惯？")).document)
+        self.assertNotIn("memory", (await self.ask("我早餐想吃什么？")).document)
+
+    def test_calendar_labels(self):
+        from datetime import datetime
+        now = datetime(2026, 12, 19, 23, 59).timestamp() * 1000
+        data = dict(kind="event", content="去郊游", actor="owner", phase="planned", time_quote="下周")
+        for day, label in [("2026-12-20", "明天（2026-12-20 周日）"), ("2026-12-23", "2026-12-23（周三）")]:
+            self.assertEqual(hr.chat_memory(dict(data, plan_day=day), now)["content"], label+" 去郊游")
+
+    def test_hypothesis_is_item_scoped(self):
+        from aetheria_m0.memory_policy import explicit
+        data = dict(kind="event", actor="owner", modality="asserted", phase="in_progress",
+                    content="我睡前爱拼图", condition="睡前", quote="我睡前爱拼图，也许明天去划船")
+        self.assertTrue(explicit(data, "explicit"))
+        self.assertFalse(explicit(dict(data, condition="如果不下雨"), "explicit"))
+        self.assertFalse(explicit(dict(data, content="我也许明天去划船"), "explicit"))
+        self.assertFalse(explicit(data, "uncertain"))
+
     async def test_union_working_budget_and_no_padding(self):
         mid = self.fact()
         for n in range(1, 8):

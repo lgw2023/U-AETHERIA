@@ -89,6 +89,10 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     selected = {name: [] for name in order}
     base_identity = {"display_name": identity["display_name"], "description": "", "language": identity["language"]}
 
+    from datetime import date
+    from .plan_calendar import weekday_label
+    today = date.fromtimestamp(timestamp / 1000)
+
     def render():
         ident = dict(base_identity)
         if selected["identity_profile"]:
@@ -98,6 +102,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
             "identity": ident,
             "turns": [unit.value for unit in reversed(selected["conversation"])],
         }
+        if request.route.get("reply_schema") == "natural_chat_v1":
+            doc["local_date"] = f"{today} {weekday_label(today)}"
         for name in ("persona", "memory"):
             if selected.get(name):
                 doc[name] = [unit.value for unit in selected[name]]
