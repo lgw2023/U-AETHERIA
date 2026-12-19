@@ -43,6 +43,7 @@ async def scenario(s, realtime=False):
             s.endpoint.responder = lambda *_: "好呀。"
             op = await submit(s, message)
             await completed(s, op)
+            assert (await call(s, "conversation_status"))["pending_receipt"] == op
         else:
             source(s.core.store, s.scope, new_id(), message)
         with db:
@@ -62,6 +63,7 @@ async def scenario(s, realtime=False):
     assert a["status"] == b["status"] == "accepted"
     async def receipt():
         return (await call(s, "conversation_status"))["memory_receipts"]
+    assert "pending_receipt" not in await call(s, "conversation_status")
     pair, = (await receipt()).values()
     assert [r["memory_id"] for r in pair] == [a["saved"], b["saved"]] and pair[1]["plan_day"]
     assert db.execute("SELECT count(*) FROM eligible_assisted_recall").fetchone()[0] == 2

@@ -56,7 +56,7 @@ def memory_control(text):
         return lambda _: "还没有修改。请在「角色记忆」的「有效记忆」里选中要改的那一条。"
 
 
-def memory_receipts(store, scope, grant, generation):
+def memory_receipts(store, scope, grant, generation, *, display=None):
     """Local display only. Bound work by the route's admission cap, never read another scope."""
     rows = store.db.execute("""
         SELECT a.operation, h.content, o.status, o.expires_at, g.enabled, g.expires_at,
@@ -95,6 +95,11 @@ def memory_receipts(store, scope, grant, generation):
     if store.memory.category_policy:
         from .batch_receipts import receipts
         result = receipts(store.db, scope, [r[0] for r in rows])
+        if rows and display is not None and store.db.execute("""
+            SELECT 1 FROM experience_sources x JOIN memory_inbox n USING(source_event_id)
+            WHERE x.operation=? AND n.state IN ('pending','running') AND n.expires_at>?
+        """, (rows[0][0], now)).fetchone():
+            display["pending_receipt"] = rows[0][0]
     for (op, text, state, expiry, enabled, until, candidate, mid, forgotten, mode, automatic,
          version, summary, chat_enabled, qualifiers) in rows:
         if op in result or (not automatic and not remember_request(text)):
