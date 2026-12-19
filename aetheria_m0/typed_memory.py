@@ -90,18 +90,8 @@ def base(memory, scope, permission, mid, version):
     return row
 
 
-def check_proposal_source(data, source):
-    # V3 asks for one literal anchor alongside the free-form description.
-    # Enforce it on new model proposals, never on speech or historical replay.
-    check(data["quote"] == source, "invalid_output")
-    field = {"event": "object", "relation": "relation", "open_loop": "commitment"}[data["kind"]]
-    if field in data:
-        anchor = data[field]
-        check(anchor in source and anchor in data["content"], "invalid_output")
-
-
 def propose(memory, scope, permission, raw, eid, data, target):
-    check_proposal_source(data, raw["content"])
+    check(data["quote"] == raw["content"], "invalid_output")
     current = base(memory, scope, permission, *target) if target else None
     prefix = "m2." + data["kind"] + "."
     topic = current["topic"] if current else prefix + new_id()
