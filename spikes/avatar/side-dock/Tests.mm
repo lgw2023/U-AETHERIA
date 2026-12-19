@@ -1,3 +1,4 @@
+#import "DockMockChatService.h"
 #import "PerchGeometry.h"
 #import "PerchAvatarLayer.h"
 #import "PerchView.h"
@@ -30,6 +31,39 @@
 @end
 
 namespace {
+void spin(double seconds) {
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+void testService() {
+    id<DockChatService> service = [DockMockChatService new];
+    NSArray<DockMessage *> *seed = service.initialMessages;
+    assert(seed.count == 4 && seed[0].fromUser && [seed[1].memory.title isEqual:@"晚舟"]);
+    assert(!seed[3].memory && !seed[3].fromUser);
+    __block NSUInteger count = 0;
+    __block DockMessage *last = nil;
+    __block BOOL done = NO;
+    void (^receive)(DockMessage *, BOOL) = ^(DockMessage *message, BOOL final) {
+        assert(!done && (!last || [message.text hasPrefix:last.text]));
+        assert(final || !message.memory);
+        last = message;
+        done = final;
+        count++;
+    };
+    id<DockTurnStream> stream = [service replyTo:@"继续" update:receive];
+    spin(.5);
+    assert(count > 0 && !done);
+    [stream cancel];
+    NSUInteger stopped = count;
+    spin(.32);
+    assert(count == stopped && !done);
+    last = nil;
+    stream = [service replyTo:@"晚舟" update:receive];
+    spin(2);
+    assert(done && [last.text isEqual:seed[1].text] && last.memory.detail.route.length);
+    [stream cancel];
+}
+
 void testGeometry() {
     using namespace perch;
     assert(lift == 12 && depth == 57);
@@ -345,6 +379,7 @@ int main() {
     @autoreleasepool {
         testGeometry();
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        testService();
         testAlpha();
         testPanel();
         puts("PASS mirror, safe area, dock anchor, geometry, alpha, stack, motion, early return, scrollbar, hysteresis, tap/drag, restore, sleep/wake");

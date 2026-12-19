@@ -7,15 +7,15 @@ mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
 flags=(-std=c++17 -fobjc-arc -Wall -Wextra -Werror -O2 -framework AppKit
        -framework QuartzCore -framework ImageIO -framework CoreGraphics -framework Accelerate)
-xcrun clang++ "${flags[@]}" Perch*.mm main.mm -o "$app/Contents/MacOS/AetheriaSideDock"
+xcrun clang++ "${flags[@]}" Perch*.mm Dock*.mm main.mm -o "$app/Contents/MacOS/AetheriaSideDock"
 codesign --force --sign - "$app" >&2
 if [[ ${1:-} == --preview ]]; then
     shift
-    xcrun clang++ "${flags[@]}" Perch*.mm Preview.mm -o "$out/PerchPreview"
+    xcrun clang++ "${flags[@]}" Perch*.mm Dock*.mm Preview.mm -o "$out/PerchPreview"
     "$out/PerchPreview" "$out/preview.png" "$@"
     printf 'Preview: %s\n' "$out/preview.png" >&2
 elif [[ ${1:-} == --test ]]; then
-    xcrun clang++ "${flags[@]}" Perch*.mm Tests.mm -o "$out/PerchTests"
+    xcrun clang++ "${flags[@]}" Perch*.mm Dock*.mm Tests.mm -o "$out/PerchTests"
     [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == org.uaetheria.side-dock ]]
     # Scan binary payloads too. Split the retired name so the check scans itself.
     status=0
