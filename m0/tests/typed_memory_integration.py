@@ -45,7 +45,7 @@ async def boot(root, endpoint, dsh, char=None):
 def route(root, endpoint):
     cfg = configure(root, endpoint, categories=MEMORY_CATEGORIES)
     cfg.update(version=2, model="deepseek-flash", thinking_effort="low", max_output_tokens=8192,
-               role_schema="semantic_roles_v1", reply_schema="grounded_reply_v3")
+               role_schema="semantic_roles_v1", reply_schema="natural_chat_v1")
     path = root / "live-route.json"
     path.write_text(json.dumps(cfg))
     cfg["approved_scope"] = read_route(root).grant
@@ -85,10 +85,9 @@ async def call(s, method, **fields):
 
 
 async def step(s, kind, text, fields, mid, revision, previous):
-    speech = dict(schema="grounded_reply_v3", parts=[dict(kind="feeling", text="我有点好奇。")])
     proposal = dict(schema=SCHEMA, kind=kind, quote=text, evidence_id="source", speaker="owner",
                     modality="asserted", content=text, **fields)
-    s.endpoint.responder = lambda *_: json.dumps(speech)
+    s.endpoint.responder = lambda *_: "我有点好奇。"
     op = await submit(s, text)
     await completed(s, op)
     assert s.core.store.get(op)["response"] == "我有点好奇。"
@@ -229,8 +228,7 @@ async def revocations(dsh):
                                 if case == "cancel":
                                     await call(s, "assisted_cancel", request_key=selection["request_key"])
                                 else:
-                                    endpoint.responder = lambda *_: json.dumps(dict(schema="grounded_reply_v3",
-                                                        parts=[dict(kind="feeling", text="有点惊喜。")]))
+                                    endpoint.responder = lambda *_: "有点惊喜。"
                                     op = await submit(s, "刚刚遇到了两只松鼠。")
                                     await completed(s, op)
                                     assert not gate.is_set()

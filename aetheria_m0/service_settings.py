@@ -196,6 +196,8 @@ class ServiceSettings:
             raw, route = document({k: source.public[k] for k in fields_to_keep if k in source.public})
         else:
             raw, route = document(fields["draft"])
+            if route.public.get("reply_schema") != "natural_chat_v1":
+                raise Rejected("natural_chat_required")
             if route.public["version"] == 2 and not self.core.schema_v2:
                 raise Rejected("live_unavailable")
         result = dict(request_key=fields["request_key"], method=method, revision=revision, grant=route.grant)

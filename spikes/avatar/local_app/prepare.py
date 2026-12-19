@@ -62,7 +62,6 @@ def prepare(args):
                or (p.parent == AVATAR/"web" and p.suffix in (".html", ".js", ".css"))]
     runtime += [AVATAR / (name + ".py") for name in MODULES] + [LOCAL / "session.py", LOCAL / "dependencies.py", LOCAL / "credentials.py",
                                                                  LOCAL / "discovery.py"]
-    runtime.append(core / "speech.json")
     runtime += outfit_resources(head) + [AVATAR / "deepseek_sources.json"]
     sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
                and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m", LOCAL / "Keychain.h", LOCAL / "DiscoveryPanel.h", Path("spikes/perception/Provider.m")]

@@ -13,9 +13,6 @@ import uuid
 from .credential_binding import loaded
 from . import schema_v2, text_authority
 from .local_intent import IntentTicket, object_query
-from .fact_review import plan_review
-from .progress_event import MOTIVE
-from .wording_review import disputed
 from .text_authority import SOURCE as TEXT_SOURCE
 from .text_recovery import reconcile_formats, settle_text
 from . import history_search, memory_api, memory_overview
@@ -28,7 +25,7 @@ from .assisted_persona import AssistedPersona, COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
 from .model_gateway import ModelGateway
-from .schema_pipeline import Intent, freeze
+from .schema_pipeline import Intent
 from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested, decline_requested
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
@@ -112,7 +109,6 @@ class Core:
         self.desktop_changed = None
         self.offset = 0
         self.deltas = deque(maxlen=64)
-        self.review_operation = None
         self.checkpoint = None
         self.deadline = None
         self.context = None
@@ -312,7 +308,7 @@ class Core:
                 return
             worker = self.text_worker = TextWorker(self.config, self.generation, gateway=self.gateway)
             try:
-                if self.named_chat and self.live.enabled and self.live.memory_enabled and not self.preview:
+                if self.natural_chat and self.live.enabled and self.live.memory_enabled and not self.preview:
                     self.recall_engine(os.getenv("AETHERIA_MEMORY_ONNX_DIR")).preheat()
                 await self.supervise_sessions()
             finally:
@@ -425,16 +421,12 @@ class Core:
                 await asyncio.sleep(0.15 * retries)
 
     @property
-    def named_chat(self):
-        return self.schema_v2 and self.live and self.live.public.get("reply_schema") in schema_v2.NAMED_CHATS
-
-    @property
     def natural_chat(self):
-        return self.named_chat and self.live.public["reply_schema"] == schema_v2.NATURAL_CHAT
+        return self.schema_v2 and self.live and self.live.public.get("reply_schema") == schema_v2.NATURAL_CHAT
 
     def intent_current(self, ticket):
         scope = ticket.scope
-        if (self.retiring or not self.named_chat or self.generation != ticket.epoch
+        if (self.retiring or not self.natural_chat or self.generation != ticket.epoch
                 or self.live.revision != ticket.route_revision or read_route(self.config.state) != self.live
                 or self.proactive.target(scope)[:2] != (True, ticket.stamp)
                 or self.proactive.settings(scope)["version"] != ticket.settings_version
@@ -472,7 +464,7 @@ class Core:
 
     def start_intent(self, op):
         port = getattr(self.config, "intent_port", None)
-        if not self.named_chat or port is None:
+        if not self.natural_chat or port is None:
             return
         # M1 installs only a synthetic driver. A real driver needs its own
         # reviewed send authority and ledger before live activation.
@@ -505,7 +497,7 @@ class Core:
 
     async def prepare_recall(self):
         root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
-        if not ((root or self.natural_chat) and self.named_chat and self.live.memory_enabled and not self.preview):
+        if not (self.natural_chat and self.live.memory_enabled and not self.preview):
             return None
         pending = self.store.next_input()
         if not pending or pending[0] == LEGACY:
@@ -544,27 +536,18 @@ class Core:
                 self.context_operation = pending[1]
             else:
                 restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
-                adjacent = bool(not self.schema and self.live and pending and scope != LEGACY and disputed(pending[2]))
-                if restricted or adjacent:
+                if restricted:
                     self.context_operation = pending[1]
                 history, metadata = build_context(
                     self.store, scope, include_persona=self.config.persona_context,
                     include_social=self.config.social_context, recipient=self.recipient, live=self.live,
-                    restricted=restricted, adjacent=adjacent,
+                    restricted=restricted,
                 )
             if self.schema and pending and scope != LEGACY:
                 self.context_operation = pending[1]
-                if self.natural_chat:
-                    # Bind delivery to the admission manifest. Keep local protocol
-                    # markers and evidence coordinates out of the model input.
-                    metadata["reply_protocol"] = schema_v2.NATURAL_CHAT
-                    return scope, history, metadata
-                delivery = text_authority.previous_delivery(self.store, scope, metadata, history)
-                history = freeze(history, delivery, v2=self.schema_v2,
-                                 role_schema=self.live.public.get("role_schema") if self.live else None,
-                                 reply_schema=self.live.public.get("reply_schema") if self.live else None,
-                                 public_chars=self.live.public.get("public_chars", 0) if self.live else 0)
-                metadata["reply_protocol"] = history["grounding"]["schema"]
+                if not self.natural_chat:
+                    raise Rejected("natural_chat_required")
+                metadata["reply_protocol"] = schema_v2.NATURAL_CHAT
             return scope, history, metadata
 
     def stop_live(self, cause, *, revoked):
@@ -682,31 +665,10 @@ class Core:
                         if self.store.context_reset(op) or (scope != LEGACY and local_only(content)):
                             self.discard_context_turn(op)
                             return True
-                        natural = adapter is self.text_worker and self.natural_chat
-                        review = (plan_review(content, adapter.history)
-                                  if adapter is self.text_worker and not natural else None)
-                        self.review_operation = op if review else None
-                        if natural:
-                            if self.context.get("reply_protocol") != schema_v2.NATURAL_CHAT:
-                                raise ProtocolError("missing_reply_protocol")
+                        if adapter is self.text_worker:
+                            if not self.natural_chat or self.context.get("reply_protocol") != schema_v2.NATURAL_CHAT:
+                                raise ProtocolError("natural_chat_required")
                             message = await adapter.submit(content, guidance={"schema": schema_v2.NATURAL_CHAT})
-                        elif adapter is self.text_worker and self.schema:
-                            if not review or "grounding" not in adapter.history:
-                                raise ProtocolError("missing_reply_protocol")
-                            message = await adapter.submit(content, guidance={"schema": adapter.history["grounding"]["schema"]})
-                        elif adapter is self.text_worker:
-                            guidance = review.guidance() if review else {}
-                            from .turn_sources import coordinates
-                            guidance["coordinates"] = coordinates(content, adapter.history)
-                            # Reuse the event parser for an initial wish.
-                            # Never turn this prompt hint into a memory grant.
-                            if (not adapter.history.get("turns") and not adapter.history.get("memory")
-                                    and MOTIVE.fullmatch(content)):
-                                guidance["intentOnly"] = True
-                            receipt = text_authority.previous_delivery(self.store, scope, self.context, adapter.history)
-                            if receipt:
-                                guidance["delivery"] = receipt
-                            message = await adapter.submit(content, guidance=guidance)
                         else:
                             message = await adapter.submit(content)
                         if self.text_worker and self.active != op:
@@ -769,7 +731,7 @@ class Core:
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
         # A warm plain session may already have seeded the previous history.
         # Bind a clean replacement to this operation, even after queue cancellation.
-        if self.context_operation != (operation if self.schema or current_only(text) or (self.live and disputed(text)) else None):
+        if self.context_operation != (operation if self.schema or current_only(text) else None):
             return False
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
@@ -836,7 +798,6 @@ class Core:
             self.connection = cause
             diagnostic(cause)
         self.deltas = deque((item for item in self.deltas if item["id"] != op), maxlen=64)
-        self.review_operation = None
         self.active = self.checkpoint = self.interrupt_target = None
         self.retire_session = True
 
@@ -894,8 +855,6 @@ class Core:
             adapter.used_at = time.monotonic()
             self.active = self.checkpoint = self.interrupt_target = None
         elif kind == "delta":
-            if self.review_operation == op:
-                return
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]
                 if self.live:
@@ -922,10 +881,7 @@ class Core:
     def settle(self, op, terminal, *, source="dsh", join=False):
         live_route = self.store.live_route(op)
         if live_route and terminal["kind"] == "completed" and not any(m["text"] for m in terminal["messages"]):
-            snapshot = self.store.context_for_turn(op)
-            rejected = snapshot and snapshot[1].get("reply_protocol") in ("grounded_reply_v1", *schema_v2.REPLIES)
-            terminal = {**terminal, "kind": "failed",
-                        "cause": "grounded_reply_rejected" if rejected else "unknown_service_error"}
+            terminal = {**terminal, "kind": "failed", "cause": "unknown_service_error"}
         if terminal["kind"] == "completed":
             snapshot = self.store.context_for_turn(op)
             if not join and snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
@@ -948,7 +904,7 @@ class Core:
                 cause = terminal.get("cause")
                 if cause == "unknown_service_error" and source == "core" and join:
                     snapshot = self.store.context_for_turn(op)
-                    if snapshot and snapshot[1].get("reply_protocol") in (*schema_v2.REPLIES, schema_v2.NATURAL_CHAT):
+                    if snapshot and snapshot[1].get("reply_protocol") == schema_v2.NATURAL_CHAT:
                         cause = schema_v2.explain_failure(self.live.runtime_root(self.config.state),
                                                           self.store.native_turn(op)["session"])
                 safe = {"empty_reply", "output_exhausted", "grounded_reply_rejected", "authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",
@@ -983,8 +939,6 @@ class Core:
         envelope = {"operation": op, "turn_id": row["turn_id"], "generation": self.generation}
 
         def eligible(current):
-            if self.review_operation == op:
-                return False
             if (adapter is None or adapter is not self.backend or self.active != op or self.scope != scope
                     or current["turn_state"] != "running" or target["attemptId"] is None
                     or self.target(current) != target):
@@ -1346,7 +1300,7 @@ class Core:
                         active, stamp, _ = self.proactive.target(scope)
                         if not active:
                             raise Rejected("archived")
-                        if self.named_chat:
+                        if self.natural_chat:
                             # Explicit local selection only. M2 ranks authorized
                             # versions directly from the full query.
                             selections = getattr(self.config, "selected_objects", None)
@@ -1372,8 +1326,8 @@ class Core:
                 elif quiet in ("silent", "continue"):
                     local_reply = lambda _: None
             if self.live and local_reply is None and not self.store.get(op):
-                if self.live.public.get("version") == 2 and not self.schema_v2:
-                    raise Rejected("live_unavailable")
+                if not self.natural_chat:
+                    raise Rejected("natural_chat_required")
                 if scope == LEGACY:
                     raise Rejected("scoped_conversation_required")
                 if self.runtime_state != "ready" or (self.settings and (self.settings.switching or self.settings.deferred_receipt)):
@@ -1382,7 +1336,7 @@ class Core:
             created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live,
                                         local_reply=local_reply)
             if created and scope != LEGACY:
-                if self.named_chat:
+                if self.natural_chat:
                     self.gateway.supersede_intent(scope)
                     if not local_reply and self.proactive.still_quiet(scope, stamp, self.proactive.monotonic()):
                         quiet = "continue"

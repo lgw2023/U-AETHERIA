@@ -175,6 +175,11 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
                     "identity": {k: identity[k] for k in ("display_name", "description", "language")} if scoped else {},
                     "turns": [{"entries": [e for e in turn["entries"] if e["role"] in ("user", "assistant")]}
                               for turn in result]}
+        if live.public.get("reply_schema") == "natural_chat_v1":
+            from datetime import date
+            from .plan_calendar import weekday_label
+            today = date.today()
+            document["local_date"] = f"{today} {weekday_label(today)}"
     return document, {**metadata, "hash": sha256(encode(document)).hexdigest()}
 
 

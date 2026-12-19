@@ -6,12 +6,11 @@ import unittest
 from unittest.mock import patch
 
 from aetheria_m0 import schema_v2
-from aetheria_m0.fact_review import plan_review
 from aetheria_m0.identity import Rejected
 from aetheria_m0.live import BASE_CATEGORIES, FLASH_MAX_OUTPUT, parse_route
 from aetheria_m0.memory_relevance import StructuredQuery
 from aetheria_m0.model_gateway import ModelGateway
-from aetheria_m0.schema_pipeline import SLOTS, freeze, memory_extraction
+from aetheria_m0.schema_pipeline import SLOTS, memory_extraction
 from aetheria_m0.service_settings import document
 from m0.tests import test_service_settings
 from m0.tests.test_schema_pipeline import proposal
@@ -100,40 +99,6 @@ class V2Tests(unittest.TestCase):
             self.assertEqual(memory_extraction(proposal(text), text).disposition, "invalid")
             raw = proposal(text, schema=schema_v2.MEMORY, scope="cancellation", phase="cancelled")
             self.assertEqual(memory_extraction(raw, text).disposition, "unrepresented")
-
-    def test_source_binding_and_delivery(self):
-        current = "我把糖给了阿绫。"
-        old = "我会留着。"
-        doc = {"turns": [{"entries": [dict(role="user", text="送谁？"), dict(role="assistant", text=old)]}]}
-        for status in ("original", "shortened", None):
-            archive = freeze(doc, status, v2=True)
-            review = plan_review(current, archive)
-            key, user, previous = review.sources
-            def render(*parts):
-                return review.project(json.dumps(dict(schema=schema_v2.REPLY, parts=parts))).text
-
-            for kind, expected in (("complete_previous", "original"), ("shortened_previous", "shortened")):
-                self.assertEqual(bool(render([kind, old, previous, old])), status == expected)
-            self.assertFalse(render(["said", old, user, old]))
-            self.assertFalse(render(["said", old, previous, "没说过"]))
-            self.assertFalse(render(["complete_previous", old, previous, "留着"]))
-            self.assertFalse(render(["feeling", "我有点遗憾。"], ["fact", old, previous, old,
-                                                        [None, "留", None, None, None, "asserted"]]))
-            fact = ["fact", "你把糖给了阿绫。", key, current, ["我", "给", "糖", "阿绫", None, "asserted"]]
-            self.assertEqual(render(fact, ["wish", "我也想尝尝。"]), "你把糖给了阿绫。我也想尝尝。")
-            self.assertFalse(render([*fact[:2], "foreign.0", *fact[3:]]))
-            self.assertFalse(render([*fact[:4], ["他", "给", "糖", "阿绫", None, "asserted"]]))
-            self.assertFalse(render(["wish", key]))
-            self.assertFalse(render(["question", '{"x":1}']))
-            self.assertFalse(render(["fact", "不完整。"]))
-            self.assertFalse(render(["opinion", "喜欢。"], ["wish", "多余。", None, ""]))
-            self.assertFalse(review.project('{"schema":"grounded_reply_v2","parts":[],"parts":[["wish","好"]]}').text)
-
-    def test_overflow_rejects_whole_message(self):
-        review = plan_review("你呢？", freeze({"turns": []}, None, v2=True, public_chars=3))
-        for phrase, expected in (("想去。", "想去。"), ("想去看看。", "")):
-            raw = json.dumps(dict(schema=schema_v2.REPLY, parts=[["wish", phrase]]))
-            self.assertEqual(review.project(raw).text, expected)
 
     def test_generation_controls_require_new_review(self):
         draft = dict(service="local", endpoint="http://127.0.0.1:5588", provider="deepseek-official",

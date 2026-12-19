@@ -1,4 +1,4 @@
-"""Ephemeral V3 retrieval. SQL and final admission stay on the Core loop."""
+"""Ephemeral natural chat retrieval. SQL and final admission stay on the Core loop."""
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +14,7 @@ from threading import Event
 from . import natural_recall, typed_memory
 from .identity import Rejected, valid_id
 from .live import route_memory_enabled
-from .schema_v2 import NAMED_CHATS, NATURAL_CHAT
+from .schema_v2 import NATURAL_CHAT
 from .local_intent import Candidate, rank_admitted
 from .memory import VISIBILITY, digest
 from .memory_embedding import DIM, MODEL, VOCAB_SHA256, Encoder
@@ -54,7 +54,7 @@ def authority(store, request):
     if (
         not store.memory.typed
         or not route_memory_enabled(request.route)
-        or request.route.get("reply_schema") not in NAMED_CHATS
+        or request.route.get("reply_schema") != NATURAL_CHAT
         or request.route.get("role_schema") != "semantic_roles_v1"
         or current_only(request.user_input)
         or private(request.user_input)
@@ -76,7 +76,6 @@ def authority(store, request):
         epoch(store.db),
         id(store),
         digest(request.route),
-        request.route.get("reply_schema") == NATURAL_CHAT,
     )
 
 
@@ -96,7 +95,6 @@ class Access(GateAccess):
     epoch: int
     ledger: int
     route: str
-    natural: bool = False
 
 
 PAGE_KEYS = """
@@ -478,129 +476,6 @@ def natural_rank(index, text, objects, encoder, now, deadline):
     return Ranking(*lanes, ordered, selected, working)
 
 
-def legacy_match(text, content):
-    """Whole-string alignment only. Do not extract, infer or persist an anchor.
-
-    An open lookup should leave room for information in the source. Near
-    restatements can hide reversed roles. Require substantial in-order
-    overlap as well as a clear dense winner; never re-rank by overlap.
-    """
-    query = [c for c in text if c.isalnum()]
-    source = [c for c in content if c.isalnum()]
-    if not query or 5 * len(query) > 4 * len(source):
-        return False
-    # Longest common subsequence length, linear space. No text spans returned.
-    lengths = [0] * (len(query) + 1)
-    for char in source:
-        prior = 0
-        for i, other in enumerate(query, 1):
-            old = lengths[i]
-            lengths[i] = prior + 1 if char == other else max(lengths[i - 1], old)
-            prior = old
-    return 10 * lengths[-1] >= 7 * len(query)
-
-
-def rank(index, text, objects, encoder, *, deadline=None):
-    """Validate every page. Explicit objects need only the authorized literal lane."""
-    if not objects:
-        import numpy as np
-
-        query = encoder.embed(text, query=True)
-    dense, literal, structure = [], [], []
-    seen = 0
-    for offset, entries, matrix in index.pages:
-        if deadline is not None and time.monotonic() >= deadline:
-            raise TimeoutError
-        if offset != seen or not 0 < len(entries) <= MAX_ELIGIBLE:
-            raise ValueError("incomplete_index")
-        seen += len(entries)
-        if matrix is None:
-            if not objects:
-                raise ValueError("incomplete_index")
-        elif matrix.shape != (len(entries), DIM):
-            raise ValueError("incomplete_index")
-        if objects:
-            literal.extend(e for e in entries if all(o in e.item.content for o in objects))
-            continue
-        scores = np.einsum("ij,j->i", matrix.astype(np.float32, copy=False), query)
-        if not np.isfinite(scores).all():
-            raise ValueError("invalid_scores")
-        literal.extend(e for e in entries if text in e.item.content or e.item.content in text)
-        structure.extend(e for e in entries if e.anchor and e.anchor in text)
-        top = np.argpartition(-scores, min(23, len(scores) - 1))[:24]
-        dense.extend((entries[i], float(scores[i])) for i in top)
-    if seen != index.count or len(index.pages) != (index.count + MAX_ELIGIBLE - 1) // MAX_ELIGIBLE:
-        raise ValueError("incomplete_index")
-    if objects:
-        structure = [e for e in literal if e.anchor and e.anchor in text]
-    dense.sort(key=lambda pair: -pair[1])
-    dense = dense[:24]
-    by_key = {(e.item.memory_id, e.item.version): e for e, _ in dense}
-    vector = [e for e, _ in dense]
-    for e in literal[:24] + structure[:24]:
-        by_key[e.item.memory_id, e.item.version] = e
-    fusion = {}
-    for lane in (vector, literal[:24], structure[:24]):
-        for place, e in enumerate(lane):
-            fusion[e.item] = fusion.get(e.item, 0.0) + 1 / (61 + place)
-    scores = complete_scores(
-        text,
-        tuple(e.item for e in by_key.values()),
-        lambda _, rows: [(r.memory_id, r.version, fusion[r]) for r in rows],
-    )
-    ordered = tuple(by_key[mid, v] for mid, v, _ in scores)
-    selected = ()
-    if ordered:
-        best = ordered[0]
-        # A reviewed field can corroborate the sentence winner. Without one,
-        # require stricter whole-sentence agreement and a real runner-up.
-        confidence = False
-        if (
-            not objects
-            and best.anchor
-            and dense
-            and dense[0][0] == best
-            and dense[0][1] >= 0.56
-            and (len(dense) == 1 or dense[0][1] - dense[1][1] >= 0.04)
-        ):
-            if len(structure) == 1 and structure[0] == best:
-                confidence = True
-            elif not structure:
-                field_scores = [(e, float(encoder.embed(e.anchor) @ query)) for e in vector[:8] if e.anchor]
-                if not all(np.isfinite(score) for _, score in field_scores):
-                    raise ValueError("invalid_scores")
-                field_scores.sort(key=lambda pair: -pair[1])
-                # Corroboration can only veto the sentence winner. Missing
-                # fields are not negative votes about the other candidates.
-                confidence = (
-                    field_scores[0][0] == best
-                    and field_scores[0][1] >= 0.48
-                    and all(field_scores[0][1] - other >= 0.035 for _, other in field_scores[1:])
-                )
-        elif (
-            not objects and not best.anchor and not best.names and not structure
-            and len(dense) >= 2 and dense[0][0] == best
-            and dense[0][1] >= 0.75 and dense[0][1] - dense[1][1] >= 0.075
-        ):
-            confidence = legacy_match(text, best.item.content)
-        exact = len(literal) == 1 and literal[0] == best and (
-            objects or best.anchor or text == best.item.content
-        )
-        ambiguous = (
-            len(literal) > 1
-            or len(structure) > 1
-            or (structure and structure[0] != best)
-            or any(k in index.conflicts for k in (*best.names, best.anchor) if k)
-            or (best.names and index.incomplete_identity)
-        )
-        # A named participant may not be inferred from a high vector score.
-        if best.names and not any(label in text for label in best.names):
-            ambiguous = True
-        if not ambiguous and (exact or (not objects and confidence)):
-            selected = (best,)
-    return Ranking(tuple(vector[:8]), tuple(literal[:8]), tuple(structure[:8]), ordered[:8], selected)
-
-
 class Worker:
     """Only immutable admitted inputs cross into this single CPU worker."""
 
@@ -655,15 +530,13 @@ class Recall:
     async def build(self, store, access, *, literal_deadline=None):
         db, now = store.db, store.cognitive.clock()
         cursor, count = "", 0
-        pages, buffer, seen, conflicts = [], [], set(), set()
+        pages, buffer, conflicts = [], [], set()
         identities, keywords = {}, []
-        page_sql = PAGE_KEYS
-        if access.natural:
-            policy = store.memory.category_policy
-            page_sql = NATURAL_PAGE_KEYS.format(
-                category="p.category" if policy else "NULL",
-                policy="LEFT JOIN memory_version_policy p USING(memory_id,version)" if policy else "",
-            )
+        policy = store.memory.category_policy
+        page_sql = NATURAL_PAGE_KEYS.format(
+            category="p.category" if policy else "NULL",
+            policy="LEFT JOIN memory_version_policy p USING(memory_id,version)" if policy else "",
+        )
         until = END
         excluded = False
         while True:
@@ -677,22 +550,15 @@ class Recall:
                     cursor = keys[-1][0]
                 boundaries = []
                 fields = {}
-                if access.natural:
-                    plain = [(mid, v) for mid, v, topic, _ in keys if not topic.startswith("m2.")]
-                    if plain:
-                        buffer.extend(row[0] for row in facts(db, access, plain, now, boundaries))
-                    typed = [row[:3] for row in keys if row[2].startswith("m2.")]
-                else:
-                    typed = keys
-                categories = {(m, v): c for m, v, _, c in keys} if access.natural else None
+                plain = [(mid, v) for mid, v, topic, _ in keys if not topic.startswith("m2.")]
+                if plain:
+                    buffer.extend(row[0] for row in facts(db, access, plain, now, boundaries))
+                typed = [row[:3] for row in keys if row[2].startswith("m2.")]
+                categories = {(m, v): c for m, v, _, c in keys}
                 accepted = list(admit_page(db, access, typed, now, boundaries, fields=fields, categories=categories))
                 excluded |= len(accepted) != len(typed)
                 until = min([until, *boundaries])
                 for item, proof, names, anchor, _, _ in accepted:
-                    for label in (() if access.natural else set((*names, anchor)) - {None}):
-                        if label in seen:
-                            conflicts.add(label)
-                        seen.add(label)
                     meta = fields[item.memory_id, item.version]
                     for name, pid in meta.people:
                         if identities.setdefault(name, pid) != pid:
@@ -711,7 +577,7 @@ class Recall:
                     )
                 if not self.fresh(store, access, now, until):
                     raise Rejected("stale_generation")
-                if access.natural and mat is not None:
+                if mat is not None:
                     keywords.append(natural_recall.postings(batch))
                 pages.append((count, batch, mat))
                 count += len(batch)
@@ -806,40 +672,7 @@ class Recall:
         deadline = time.monotonic() + DEADLINE
         try:
             access = authority(store, request)
-            if access.natural:
-                return await self.natural(store, request, access, decision, deadline)
-            if decision.recall:
-                index = self.index
-                if not index or not index.current(access, store.cognitive.clock()):
-                    index = await self.build(store, access, literal_deadline=deadline)
-                if not index or not index.count or time.monotonic() >= deadline:
-                    return None
-                ranking = rank(index, request.user_input, decision.recall, None, deadline=deadline)
-                if time.monotonic() < deadline and index.current(authority(store, request), store.cognitive.clock()):
-                    return Prepared(index, ranking, request.user_input, decision, deadline)
-                return None
-            self.ensure(store, access)
-            if self.index is None:
-                # Cold native imports can briefly hold the GIL. Let them finish
-                # off the foreground path and keep the build for later turns.
-                if self.worker.encoder is None:
-                    return None
-                done, _ = await asyncio.wait((self.building,), timeout=max(0, deadline - time.monotonic()))
-                if not done or self.index is None:
-                    return None
-            index = self.index
-            if not index.count or not index.current(authority(store, request), store.cognitive.clock()):
-                return None
-            work = asyncio.get_running_loop().run_in_executor(
-                self.pool, rank, index, request.user_input, decision.recall, self.worker.encoder
-            )
-            ranking = await asyncio.wait_for(work, max(0, deadline - time.monotonic()))
-            if (
-                self.index is index
-                and time.monotonic() < deadline
-                and index.current(authority(store, request), store.cognitive.clock())
-            ):
-                return Prepared(index, ranking, request.user_input, decision, deadline)
+            return await self.natural(store, request, access, decision, deadline)
         except (TimeoutError, Rejected, ValueError, sqlite3.Error, RuntimeError, KeyError, OverflowError, OSError):
             return None
 
@@ -901,5 +734,5 @@ def project_typed(store, access, e, now):
             if k != key
         ],
     )
-    unit = chat_memory(payloads[key], now) if access.natural else dict(type="summary", content=item.content)
+    unit = chat_memory(payloads[key], now)
     return unit, reference

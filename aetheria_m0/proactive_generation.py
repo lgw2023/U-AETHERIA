@@ -191,7 +191,7 @@ class ProactiveGeneration:
 
     def hint_source(self, scope, mid, version):
         route = self.core.live
-        if (os.getenv("AETHERIA_PROACTIVE_HINTS") != "1" or not self.core.gateway or not self.core.named_chat
+        if (os.getenv("AETHERIA_PROACTIVE_HINTS") != "1" or not self.core.gateway or not self.core.natural_chat
                 or not route or not route.memory_enabled or not self.core.store.memory.typed
                 or route.public.get("thinking") != "enabled" or route.public.get("thinking_effort") != "low"
                 or route.public.get("model") != "deepseek-flash"

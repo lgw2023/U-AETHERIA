@@ -85,7 +85,7 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["valid_until"] for r in refs], [until, until + 200])
         self.assertEqual([{s["memory_id"] for s in r["progress_sources"]} for r in refs], [{a, b}, {d}])
         self.assertFalse(any(r.get("progress") for r in refs))
-        self.assertEqual(snap.document["memory"], [dict(type="summary", content=t) for t in ("蓝伞", "红伞")])
+        self.assertEqual(snap.document["memory"], [dict(type="summary", content=t, event=dict(actor="owner", phase="completed", follow_up=False)) for t in ("蓝伞", "红伞")])
 
         def check():
             return self.store.cognitive.check(self.request.scope, snap.manifest, RECIPIENT).allows()
@@ -140,7 +140,7 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
         start = time.monotonic()
         try:
             result = await engine.prepare(self.store, self.request, Decision())
-            self.assertIsNone(result)
+            self.assertEqual([e.item.content for e in result.ranking.selected], ["蓝伞"])
             self.assertLess(time.monotonic() - start, 0.24)
             self.assertFalse(self.db.in_transaction)
             engine.invalidate()
@@ -179,11 +179,10 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
         index = hr.Index(self.access, 0, hr.END, ((0, (one,), v),), 1, frozenset(), False)
 
         def rank(i):
-            return hr.rank(i, "小余的蓝伞", (), encoder).selected
+            return hr.natural_rank(i, "小余的蓝伞", (), encoder, now_ms(), time.monotonic()+1).selected
 
         self.assertEqual(rank(index), (one,))
         self.assertFalse(rank(replace(index, conflicts=frozenset({"小余"}))))
-        self.assertFalse(rank(replace(index, incomplete_identity=True)))
         with self.assertRaises(ValueError):
             rank(replace(index, count=2))
         with self.assertRaises(ValueError):
@@ -191,7 +190,7 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
         with patch.object(hr, "rank_admitted", return_value=()):
             with self.assertRaises(ValueError):
                 rank(index)
-        self.assertFalse(hr.rank(index, "小余的蓝伞和红伞", ("蓝伞", "红伞"), encoder).selected)
+        self.assertFalse(hr.natural_rank(index, "小余的蓝伞和红伞", ("蓝伞", "红伞"), encoder, now_ms(), time.monotonic()+1).selected)
 
     async def test_encoder_receives_only_authorized_items(self):
         self.make(1, "许可项")
@@ -209,45 +208,10 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
             raise FileNotFoundError()
 
         engine.worker.encode = capture
-        self.assertIsNone(await engine.prepare(self.store, self.request, Decision()))
+        self.assertFalse((await engine.prepare(self.store, self.request, Decision())).ranking.selected)
         with self.assertRaises(FileNotFoundError):
             await engine.building
         self.assertEqual(sent, ["许可项"])
-
-    def test_corroboration_uses_whole_reviewed_field_only(self):
-        try:
-            import numpy as np
-        except ImportError:
-            self.skipTest("optional offline numerical runtime")
-        from types import SimpleNamespace
-
-        inputs = []
-
-        def embed(text, query=False):
-            inputs.append((text, query))
-            return np.eye(1, 512, k=int(text == "other"), dtype=np.float32)[0]
-
-        encoder = SimpleNamespace(embed=embed)
-        x = hr.Entry(Candidate("x", 1, "subject report"), b"", (), "subject")
-        y = hr.Entry(Candidate("y", 1, "other report"), b"", (), "other")
-        matrix = np.eye(2, 512, dtype=np.float32)
-        index = hr.Index(self.access, 0, hr.END, ((0, (x, y), matrix),), 2, frozenset(), False)
-        result = hr.rank(index, "paraphrase", (), encoder)
-        self.assertEqual(result.selected, (x,))
-        self.assertEqual(inputs, [("paraphrase", True), ("subject", False), ("other", False)])
-        missing = replace(index, pages=((0, (replace(x, anchor=None), y), matrix),))
-        self.assertFalse(hr.rank(missing, "paraphrase", (), encoder).selected)
-
-        single = replace(index, pages=((0, (x, replace(y, anchor=None)), matrix),))
-        self.assertEqual(hr.rank(single, "paraphrase", (), encoder).selected, (x,))
-        for first, second in ((.47, .1), (.70, .9), (.70, .69), (.70, float("nan"))):
-            scores = {"subject": first, "other": second, "paraphrase": 1}
-            enc = SimpleNamespace(embed=lambda t, **kw: matrix[0] * scores[t])
-            if second != second:
-                with self.assertRaises(ValueError):
-                    hr.rank(index, "paraphrase", (), enc)
-            else:
-                self.assertFalse(hr.rank(index, "paraphrase", (), enc).selected)
 
     async def test_cold_literal_complete_snapshot_without_encoder(self):
         engine = hr.Recall("missing")
@@ -269,34 +233,9 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
                 self.make(10+i, str(i))
             self.make(100, "蓝伞在窗边")
             ambiguous = await engine.prepare(self.store, self.request, decision)
-            self.assertFalse(ambiguous.ranking.selected)
+            self.assertEqual({e.item.content for e in ambiguous.ranking.selected}, {"蓝伞在门口", "蓝伞在窗边"})
             with patch.object(hr, "DEADLINE", 0):
                 self.assertIsNone(await engine.prepare(self.store, self.request, decision))
-
-    def test_unanchored_requires_order_and_a_clear_dense_winner(self):
-        try:
-            import numpy as np
-        except ImportError:
-            self.skipTest("optional offline numerical runtime")
-        from types import SimpleNamespace
-
-        query = "which book won"
-        old = hr.Entry(Candidate("a", 1, "which book won the prize"), b"", (), None)
-        rival = hr.Entry(Candidate("b", 1, "an unrelated record"), b"", (), None)
-        vec = np.eye(1, 512, dtype=np.float32)[0]
-        encoder = SimpleNamespace(embed=lambda *args, **kw: vec)
-
-        def rank(body, score, other):
-            matrix = np.stack([vec * score, vec * other])
-            first = replace(old, item=replace(old.item, content=body))
-            index = hr.Index(self.access, 0, hr.END, ((0, (first, rival), matrix),), 2, frozenset(), False)
-            return hr.rank(index, query, (), encoder).selected
-
-        self.assertEqual(rank(old.item.content, 0.84, 0.5), (old,))
-        self.assertFalse(rank(old.item.content, 0.84, 0.83))
-        self.assertFalse(rank(old.item.content, 0.60, 0.1))
-        self.assertFalse(rank("won book which the prize", 0.96, 0.1))
-        self.assertFalse(rank("which book wins", 0.98, 0.1))
 
     def test_page_matches_exact_graph_and_batches_reads(self):
         ids = [self.make(i, str(i)) for i in range(1, hr.PAGE + 1)]
@@ -333,7 +272,7 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
             release.wait(2)
 
         engine.worker.encode = hold
-        self.assertIsNone(await engine.prepare(self.store, self.request, Decision()))
+        self.assertFalse((await engine.prepare(self.store, self.request, Decision())).ranking.selected)
         try:
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
             with self.db:

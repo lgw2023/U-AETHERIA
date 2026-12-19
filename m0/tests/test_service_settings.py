@@ -30,13 +30,18 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         self.config = parser().parse_args(["--state", str(self.root), "_core", "--adapter", "live"])
         self.store = Store(self.dbfile)
         self.addCleanup(self.store.close)
-        self.draft = dict(service="本机测试", endpoint="http://127.0.0.1:2020/v1", model="fixture",
+        self.draft = dict(service="本机测试", endpoint="http://127.0.0.1:2020/v1", model="deepseek-flash",
+                          version=2, reply_schema="natural_chat_v1", role_schema="semantic_roles_v1",
                           provider="deepseek-official", credential_ref="AETHERIA_TEST_KEY", data_categories=BASE_CATEGORIES,
                           max_calls=2, max_output_tokens=90)
         await self.boot()
 
     async def boot(self):
         self.core = Core(self.config, self.store)
+        from aetheria_m0.model_gateway import ModelGateway
+        self.core.gateway = ModelGateway()
+        self.addAsyncCleanup(self.core.gateway.close)
+        self.core.schema = self.core.schema_v2 = True
         self.service = self.core.settings
         self.service.boot()
         if self.service.transition:
@@ -99,7 +104,7 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         await self.stop()
         await self.boot()
         self.assertEqual(await self.service_call("service_apply", **a), enabled)
-        await self.change("service_apply", await self.review("b", model="B"))
+        await self.change("service_apply", await self.review("b", service="B"))
         self.assertEqual(self.service.status()["applied"]["remaining_calls"],2)
         await self.change("service_apply", await self.review("a-again"))
         await self.stop()
@@ -167,7 +172,7 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failed["reason"], "credential_missing")
         self.assertFalse(self.service.status()["applied"]["credential_available"])
         await self.change("service_apply", await self.review("explicit"))
-        path.write_bytes(document({**self.draft,"model":"externally-edited"})[0])
+        path.write_bytes(document({**self.draft,"service":"externally-edited"})[0])
         self.assertEqual(self.service.status()["state"],"configuration_changed")
         await self.stop()
         await self.boot()

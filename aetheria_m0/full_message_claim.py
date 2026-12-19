@@ -4,7 +4,7 @@ import json
 import re
 import unicodedata
 
-from . import named_event, progress_event, visit
+from . import named_event
 from .assisted_claim import (
     ATTACHED_CONDITION, EXAMPLE_INTRO, HARD_END, REPORT_INTRO,
     RETROSPECTIVE_FRAME, TOPICS,
@@ -29,19 +29,6 @@ INSTRUCTION = (
     '另有 interaction.named（共同经历命名）：本人明确给我们共同经历的事情取名，或明确确认当天小标题并要求记住。'
     '此时也用 kind=fact，topic=interaction.named，qualifiers=[]。quote 和 value 只复制完整命名句，保留句末标点和书名引号。'
     '若是“某某某某，喜欢。记住今天这个小标题吧。”则这两句一起复制，第二句保留到句号。不要复制后续重复解释和问题。'
-    '另有 interaction.progress（单次经历）：本人叙述的一件事的变动、原打算和实际进展，或有具体数量的剩余工作。'
-    '允许省略主语的收工小结、后续更新、最后一项完成，以及本人或我们一起经历的具体结果。即便提到计划，也保留原有语气，不把计划当成成果。'
-    '本人叙述我们一起做过的事、实际结果及本人当时感受也属于单次经历，仅保留这条原话，不能推断长期性格或偏好。'
-    '若附有他人提出的安排和本人未答应等回应，必须连同归属一起保留。单纯转述、建议、假设、提问不算。'
-    '无数量的安排也算进展，包括活动改期后本人尚未决定、条件落实但仍犹豫、另一次答应帮忙、改主意或最终行动。带人名指代的后续叙述可独立提议。'
-    '本人叙述自己承诺的安排、别人愿意代替自己但尚未通知、到场但交接未知、当面或直接收到的交接或免去本人义务的消息、再次被请求、自己改变决定的缘由和实际行动也算进展。保留不确定和转折。'
-    '本人这一次想去看什么、想确认现场有没有某种东西，属于单次经历的目的，即使没说活动名也提议。句中有没有、会不会表达想看的内容，不是向你提问。保留原话，绝不当作长期兴趣。'
-    '本人明确讲某次活动自己想去的缘由，或最终没去和没去的原因，整句按单次经历提议。不要根据先后顺序推测因果。'
-    '原话有季节、日期或场次，连同活动名一起逐字保留。'
-    '本人回想后澄清当时更多是什么感受、没有哪种感受，即使省略我和活动名，也作为单次经历提议，正反两部分完整照录，不推断起因。'
-    '本人为什么还留着某件具体物品也属于 interaction.progress。即使只是日常用途也提议。若后一句另说对相关细节的喜爱，两句作为同一件经历整条复制，不把喜爱推成保留的原因或长期爱好。'
-    '本人路过一处地方看到的现状、只在外面短暂停留、澄清当时感受或另一次进入的事实也可各自按单次经历提议。明确接回话题的开头也照录。只抄这条原话，不补地点、动机或先后。'
-    '这类进展优先于日常事实。用 kind=fact，topic=interaction.progress，qualifiers=[]，quote 和 value 均逐字复制整条消息，含全部标点。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'
     '个人习惯即使只在特定时间或条件下成立，也属于事实；换行可以接续同一陈述，必须保留后续限制。'
     '没有合格陈述，或只有转述、例句、问题、指令、敏感内容时返回 {"kind":"no_candidate"}。'
@@ -130,14 +117,12 @@ def discovery_input(text):
         return False
     if len(text) > 120:
         return True
-    from . import progress_dialogue, shared_scene
     compact = "".join(text.split())
     normalized = unicodedata.normalize("NFKC", compact)
     if not any(c.isalnum() for c in normalized):
         return False
     return not (_SOCIAL.fullmatch(normalized) or _QUIET.fullmatch(normalized)
-                or _QUESTION.fullmatch(normalized)
-                or shared_scene.CLARIFY.fullmatch(compact) or progress_dialogue.CLARIFY.fullmatch(compact))
+                or _QUESTION.fullmatch(normalized))
 
 
 # Check the model's label locally. A time qualifier on a preference does
@@ -174,7 +159,7 @@ def editable(topic, value):
             or len(value) > VALUE_LIMIT or value != value.strip() or "我" not in value):
         return False
     clause = value.rstrip("。！!")
-    if (not clause or progress_event.parse(value) or named_event.parse(value) or not compatible_topic(topic, clause) or HARD_END.search(clause)
+    if (not clause or named_event.parse(value) or not compatible_topic(topic, clause) or HARD_END.search(clause)
             or re.search(r"[？?<>\[\]`{}]", value)
             or any(c in value for c in QUOTING) or REPORT_INTRO.search(value)
             or FRAMED.search(value) or OTHER_OWNER.search(value) or HYPOTHETICAL.search(value)):
@@ -306,18 +291,6 @@ def parse_result(raw, source, *, source_id=None, predecessor=None):
             if start < 0 or source.find(quote, start + 1) != -1:
                 raise ValueError
             end = start + len(quote)
-        if topic == progress_event.TOPIC:
-            entry = progress_event.parse(source)
-            if not source_id or not entry or quote != source or quals:
-                raise ValueError
-            local_topic = entry.topic(source_id)
-            if entry.kind == "visit" and entry.unit.split(".", 1)[0] in visit.PARENT:
-                parent = predecessor and predecessor(entry.unit)
-                if not parent:
-                    raise ValueError
-                local_topic += "." + parent
-            claim = Claim("summary", "owner", local_topic, source)
-            return Proposal(claim, [], quote, start, end)
         if topic == named_event.TOPIC:
             event = named_event.parse(quote, source[end:])
             if start or quals or not event:

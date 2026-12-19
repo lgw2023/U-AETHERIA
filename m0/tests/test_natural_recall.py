@@ -18,6 +18,16 @@ from m0.tests.hybrid_recall_benchmark import RECIPIENT, ROUTE, LiveMemoryContext
 from m0.tests.test_memory import scopes_card, source
 
 
+def compose(store, request, decision=Decision()):
+    """Use the same authorized cold index and projection as a real first turn."""
+    engine = hr.Recall(None)
+    try:
+        prepared = asyncio.run(engine.prepare(store, request, decision))
+        return store.cognitive.build_live_memory(request, schema_query=decision, prepared=prepared)
+    finally:
+        engine.close()
+
+
 class NaturalRecall(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.store = Store(":memory:")

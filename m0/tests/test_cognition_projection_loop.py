@@ -40,7 +40,8 @@ class ProjectionTests(unittest.TestCase):
 
     def context(self, text="接着说吧", decision=None):
         req = LiveMemoryContextRequest(self.scope, text, self.core.effective_recipient, self.core.live.snapshot())
-        return self.store.cognitive.build_live_memory(req, schema_query=decision or Decision())
+        from m0.tests.test_natural_recall import compose
+        return compose(self.store, req, decision or Decision())
 
     def emotion(self, enable=True):
         mid = social.approved(self.store, self.source, ["我们一起完成了阅读计划"])
@@ -73,9 +74,7 @@ class ProjectionTests(unittest.TestCase):
 
     def test_authorized_style_is_a_whole_budgeted_non_evidence_block(self):
         from aetheria_m0.cognitive import LiveMemoryBudgetProfile, ProviderRecipient
-        from aetheria_m0.evidence_verifier import evidence
         from aetheria_m0.live import read_route
-        from aetheria_m0.schema_pipeline import freeze
         from m0.tests.style_integration import style_route
         self.emotion()
         style_route(self.root, SimpleNamespace(server_port=8111))
@@ -99,10 +98,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(trimmed.document, off.document)
         self.assertNotIn("emotion", trimmed.manifest["included_refs"])
         self.assertNotIn("CURRENT_EMOTION_STYLE", build(text="这次别用记忆。").document)
-        archive = freeze(on.document, None, v2=True, reply_schema="grounded_reply_v3")
-        sources = evidence("hello", archive)
-        archive.pop("CURRENT_EMOTION_STYLE")
-        self.assertEqual(evidence("hello", archive), sources)
+        self.assertEqual(on.document.get("memory"), off.document.get("memory"))
         check = lambda: self.store.cognitive.check(self.scope, on.manifest, recipient)
         self.assertTrue(check().allows())
         self.apply("emotion", "use", 1, enabled=False)
@@ -385,49 +381,3 @@ class ProjectionTests(unittest.TestCase):
         asyncio.run(simulate())
         self.assertEqual((len(sent), displayed), (1, []))
         self.assertFalse(self.db.execute("SELECT * FROM proactive_attempts").fetchall())
-
-
-class EventTests(unittest.IsolatedAsyncioTestCase):
-    # Existing discovery fixture mocks the inference transport and records
-    # owner review, provenance and per-version assisted recall in SQLite.
-    setUp = discovery.LocalDiscoveryTests.setUp
-    new_core = discovery.LocalDiscoveryTests.new_core
-    cmd = discovery.LocalDiscoveryTests.cmd
-    grant = discovery.LocalDiscoveryTests.grant
-    advance = discovery.LocalDiscoveryTests.advance
-    progress = discovery.LocalDiscoveryTests.progress
-    infer = discovery.LocalDiscoveryTests.infer
-    recall = discovery.LocalDiscoveryTests.recall
-    presence = discovery.LocalDiscoveryTests.presence
-
-    async def test_new_event_closes_the_previously_selected_hint(self):
-        self.enterContext(patch.dict(os.environ, FLAGS))
-        for module in ("memory", "memory_retrieval"):
-            self.enterContext(patch("aetheria_m0." + module + ".now_ms", side_effect=lambda: self.now))
-        self.grant()
-        policy = self.core.proactive
-        policy.clock = lambda: self.now
-
-        async def review(text):
-            cid = await self.progress(text)
-            return self.store.memory.review(self.scope.character_id, cid, new_id(),
-                                            dict(action="accept", expected_version=1))["memory_id"]
-
-        def change(**kw):
-            status = policy.status(self.scope)
-            policy.configure(self.scope, dict(request_key=new_id(), expected_version=status["settings"]["version"],
-                                              change=dict(**kw, stamp=status["stamp"])))
-
-        mid = await review("我写完了两章，还剩一章。")
-        self.recall(mid, 1, True)
-        change(enabled=True, frequency="hourly", quiet_start=None, quiet_end=None)
-        change(followup_memory=mid, followup_version=1)
-        self.presence(self.core)
-        preview = self.core.generation_driver.fixture_followup
-        first = preview(self.scope)
-        self.assertIsNotNone(first)
-        self.assertNotIn("章", first.payload.decode())
-        await review("最后一章也写完了。")
-        self.presence(self.core)
-        self.assertIsNone(preview(self.scope, expected=first))
-        self.assertIsNone(preview(self.scope))

@@ -3,6 +3,10 @@
 set -eu
 umask 077
 repo=${0:A:h:h:h}
+if [[ ! -f "$repo/aetheria_m0/progress_event.py" ]]; then
+  print -u2 "Historical benchmark retired. Reproduce in a separate checkout of f7eb464c."
+  exit 1
+fi
 python=${1:a}
 model=${2:A}
 scratch=$(mktemp -d "${3:?scratch parent required}/side.XXXXXX")

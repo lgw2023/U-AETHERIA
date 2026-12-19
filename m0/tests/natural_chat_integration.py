@@ -138,11 +138,19 @@ async def reviewed_plan(s):
     print("review receipt and separately authorized plan recalled without local IDs", flush=True)
 
 
+def check_dependencies():
+    reviewers = {"fact_review", "sharing_review", "wording_review", "relation_review"}
+    reviewers.update({"progress_event", "progress_dialogue", "narrative", "shared_scene", "visit"})
+    loaded = {f"aetheria_m0.{name}" for name in reviewers}.intersection(sys.modules)
+    assert not loaded, loaded
+
+
 async def main(dsh):
+    check_dependencies()
     with TemporaryDirectory() as tmp, provider() as endpoint:
         root = Path(tmp).resolve()
         cfg = route(root, endpoint)
-        cfg["reply_schema"] = NATURAL_CHAT
+        cfg["approved_scope"] = "previous"
         path = root / "live-route.json"
         path.write_text(json.dumps(cfg))
         assert read_route(root).state == "approval_required"
@@ -152,33 +160,31 @@ async def main(dsh):
                 "m0.tests.typed_memory_integration.new_conversation", lambda store: new_conversation(store, "栖光")):
             async with boot(root, endpoint, dsh) as s:
                 assert s.core.natural_chat and s.core.settings.status()["natural_chat_available"]
-                with patch("aetheria_m0.core.plan_review", side_effect=AssertionError), \
-                        patch("aetheria_m0.text_recovery.reviewed_terminal", side_effect=AssertionError):
-                    preview = AvatarProjection(s.core, s.scope, 1)
-                    with patch.object(s.core.proactive, "desktop", SimpleNamespace(projection=preview)):
-                        await streamed(s, "你叫什么？", "我是栖光。", "很高兴见到你。")
-                        assert (await preview.snapshot())["turnExpression"] == "surprised"
-                    assert "<face:surprised>" not in "\n".join(s.db.iterdump())
-                    files = list(root.rglob("*.sse"))
-                    assert files and all(b"surprised" not in file.read_bytes() for file in files)
-                    assert endpoint.archives["你叫什么？"]["identity"]["display_name"] == "栖光"
-                    await streamed(s, "比如我喜欢豆浆油条。", "早餐想吃豆浆油条呀。", "喜欢咸的还是甜的？")
-                    await streamed(s, "那我喜欢什么？", "你说过喜欢豆浆油条。", "今天也想吃吗？")
-                    assert "比如我喜欢豆浆油条。" in str(endpoint.archives["那我喜欢什么？"]["turns"])
-                    await streamed(s, "先聊两句", "慢慢来。", "不着急。", cancel=True)
-                    await s.wait(lambda: s.core.runtime_state == "ready" and not s.core.retire_session, renew=False)
-                    await controls(s)
-                    op = await submit(s, "tool:untrusted")
-                    await s.wait(lambda: s.core.store.get(op)["turn_state"] == "failed", renew=False)
-                    row = s.core.store.get(op)
-                    assert not row["response"] and row["effect_state"] != "succeeded"
-                    assert not endpoint.rosters["tool:untrusted"]
-                    print("unrequested tool had no effect or success receipt", flush=True)
-                    endpoint.responder = lambda *_: "<face:sad>下次接着聊。"
-                    with patch("aetheria_m0.core.settle_text", side_effect=asyncio.CancelledError):
-                        op = await submit(s, "待会儿见")
-                        await s.wait(s.core.runtime.done, renew=False)
-                    char = s.scope.character_id
+                preview = AvatarProjection(s.core, s.scope, 1)
+                with patch.object(s.core.proactive, "desktop", SimpleNamespace(projection=preview)):
+                    await streamed(s, "你叫什么？", "我是栖光。", "很高兴见到你。")
+                    assert (await preview.snapshot())["turnExpression"] == "surprised"
+                assert "<face:surprised>" not in "\n".join(s.db.iterdump())
+                files = list(root.rglob("*.sse"))
+                assert files and all(b"surprised" not in file.read_bytes() for file in files)
+                assert endpoint.archives["你叫什么？"]["identity"]["display_name"] == "栖光"
+                await streamed(s, "比如我喜欢豆浆油条。", "早餐想吃豆浆油条呀。", "喜欢咸的还是甜的？")
+                await streamed(s, "那我喜欢什么？", "你说过喜欢豆浆油条。", "今天也想吃吗？")
+                assert "比如我喜欢豆浆油条。" in str(endpoint.archives["那我喜欢什么？"]["turns"])
+                await streamed(s, "先聊两句", "慢慢来。", "不着急。", cancel=True)
+                await s.wait(lambda: s.core.runtime_state == "ready" and not s.core.retire_session, renew=False)
+                await controls(s)
+                op = await submit(s, "tool:untrusted")
+                await s.wait(lambda: s.core.store.get(op)["turn_state"] == "failed", renew=False)
+                row = s.core.store.get(op)
+                assert not row["response"] and row["effect_state"] != "succeeded"
+                assert not endpoint.rosters["tool:untrusted"]
+                print("unrequested tool had no effect or success receipt", flush=True)
+                endpoint.responder = lambda *_: "<face:sad>下次接着聊。"
+                with patch("aetheria_m0.core.settle_text", side_effect=asyncio.CancelledError):
+                    op = await submit(s, "待会儿见")
+                    await s.wait(s.core.runtime.done, renew=False)
+                char = s.scope.character_id
             async with boot(root, endpoint, dsh, char) as reboot:
                 row = reboot.core.store.get(op)
                 assert row["turn_state"] == "completed" and row["response"] == "下次接着聊。", row
@@ -190,6 +196,7 @@ async def main(dsh):
                 (root / "live-route.json").write_text(json.dumps(cfg))
                 async with boot(root, endpoint, dsh) as s:
                     await reviewed_plan(s)
+    check_dependencies()
 
 
 if __name__ == "__main__":

@@ -91,8 +91,8 @@ class MemoryOverviewTests(TestCase):
 
     def test_text_route_and_partial_failures(self):
         self.assertEqual(self.view()["text"], {"state": "unconfigured"})
-        raw, route = document(dict(service="fixture", endpoint="http://127.0.0.1:2020/v1", model="fixture",
-            provider="deepseek-official", credential_ref="AETHERIA_OVERVIEW_KEY", data_categories=BASE_CATEGORIES,
+        raw, route = document(dict(service="fixture", endpoint="http://127.0.0.1:2020/v1", version=2, model="deepseek-flash",
+            reply_schema="natural_chat_v1", role_schema="semantic_roles_v1", provider="deepseek-official", credential_ref="AETHERIA_OVERVIEW_KEY", data_categories=BASE_CATEGORIES,
             max_calls=1, max_output_tokens=90))
         (self.root / "live-route.json").write_bytes(raw)
         self.assertEqual(self.view()["text"]["state"], "configuration_changed")
@@ -106,6 +106,7 @@ class MemoryOverviewTests(TestCase):
         self.assertEqual(self.view()["text"]["state"], "credential_missing")
         with patch.dict("os.environ", AETHERIA_OVERVIEW_KEY="synthetic"):
             self.start_core("live")
+            self.core.schema_v2 = True
             self.core.runtime_state, self.core.connection = "ready", "sdk_ready"
             self.assertEqual(self.view()["text"]["state"], "sdk_ready")
             self.core.connection = "authentication"

@@ -9,8 +9,7 @@ import stat
 
 from .credential_binding import BINDING, GENERATION, messages_url
 from .history import encode, turn_snapshot_live
-from .identity import valid_id, new_id
-from .fact_review import plan_review
+from .identity import valid_id
 from .schema_v2 import NATURAL_CHAT
 from .wire import ProtocolError
 from .text_authority import (HANDOFF_KEY, IDS, SOURCE, credential_account, credential_stamp, database_identity,
@@ -319,33 +318,6 @@ def verify(core, row, *, offline=False):
     return None
 
 
-def reviewed_terminal(outcome, sent):
-    """Project verified provider evidence, without modifying the witness.
-
-    Use the exact admitted request on both hot completion and cold recovery.
-    Do not rebuild a possibly different conversation after the request.
-    """
-    if outcome["kind"] != "completed":
-        return outcome
-    context, current = sent["messages"][0]["content"]
-    archive = json.loads(context["text"].split("\nAETHERIA_HISTORY_V1 ", 1)[1])
-    review = plan_review(current["text"], archive)
-    if not review:
-        return outcome
-    # validate_stream requires exactly one matching provider message.
-    message, = outcome["messages"]
-    projection = review.project(message["text"])
-    checked = projection.text
-    if checked == message["text"]:
-        return outcome
-    # A local rendering must not reuse the provider's native message ID.
-    # An envelope is not speech. A receipt describes only its spoken
-    # fields. Malformed frames and non-speech decisions remain unknown.
-    prefix = ("review-short-" if projection.shortened else
-              "review-intact-" if projection.intact else "review-")
-    return {**outcome, "messages": [{"messageId": prefix + new_id(), "text": checked}]}
-
-
 def settle_text(core, row, *, offline=False):
     if (verified := verify(core, row, offline=offline)) is None:
         return False
@@ -362,10 +334,11 @@ def settle_text(core, row, *, offline=False):
         try:
             # The admission and immutable route must agree, including on cold
             # replay. Never infer the protocol from the assistant's prose.
-            natural = snapshot[1].get("reply_protocol") == NATURAL_CHAT
-            if natural != (store.live_route(op).get("reply_schema") == NATURAL_CHAT):
+            protocol = snapshot[1].get("reply_protocol")
+            route_protocol = store.live_route(op).get("reply_schema")
+            if protocol != NATURAL_CHAT or route_protocol != NATURAL_CHAT:
                 return False
-            outcome = verified[0] if natural else reviewed_terminal(*verified)
+            outcome = verified[0]
         except (KeyError, ValueError, TypeError, AttributeError, IndexError, RecursionError):
             # An unusable archive cannot authorize an unchecked answer.
             return False
@@ -406,6 +379,8 @@ async def read_dsh(core, session, targets):
 
 async def reconcile_formats(core, session_filter=None, *, offline=False):
     records = []
+    if core.live.public.get("reply_schema") != NATURAL_CHAT:
+        return records
     rows = [row for row in core.store.reconciliation_targets(session_filter)
             if (core.store.live_route(row["operation"]) or {}).get("grant") == core.live.grant]
     for session, group in groupby(rows, key=lambda row: row["session"]):
@@ -417,6 +392,9 @@ async def reconcile_formats(core, session_filter=None, *, offline=False):
             if row["state"] == "unknown" and core.store.context_reset(op):
                 core.discard_context_turn(op)
                 records.append([op,"core","cancelled"])
+            elif not snapshot or snapshot[1].get("reply_protocol") != NATURAL_CHAT:
+                # Never replay an unlabelled or retired reply through the DSH reader.
+                continue
             elif snapshot and (HANDOFF_KEY in snapshot[1] or snapshot[1].get("execution_source") == SOURCE):
                 settled = row["state"] == "unknown" and settle_text(core, row, offline=offline)
                 records.append([op,"B",core.store.native_turn(op)["state"] if settled else row["state"]])
