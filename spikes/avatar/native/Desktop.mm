@@ -451,6 +451,7 @@ void evidence(NSDictionary *body) {
     reply[@"wall"] = @(NSDate.date.timeIntervalSince1970 * 1000);
     reply[@"pid"] = @(getpid());
     reply[@"nonce"] = _nonce;
+    reply[@"reading"] = @(_audio.reading);
     if (!writeLine(_frames,reply)) shutdown(_frames,SHUT_RDWR);
 }
 - (void)lost { [_audio stop]; [_companion desktopLost]; }

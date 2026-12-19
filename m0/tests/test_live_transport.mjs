@@ -1102,3 +1102,32 @@ test('natural chat isolates read-only context and has no citation protocol', asy
     assert.ok(system.includes(label))
   assert.doesNotMatch(system, /测试|小林|JSON|grounded_reply|evidence_id|basis|quote/)
 })
+
+test('natural reply header is separated before speech and the durable witness', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const label of ['neutral','happy','surprised','shy','pout','annoyed','warm_laugh',
+    'serious','sad','comfort','BAD','sad ','x'.repeat(200),null]) {
+    const values = []
+    const header = label === null ? '' : '<face:' + label + '>'
+    const chunks = [...header, '测试正文']
+    const raw = chunks.map(text => 'data: ' + JSON.stringify({
+      type: 'content_block_delta', delta: { type: 'text_delta', text },
+    }) + '\n\n').join('')
+    const stream = new Response(raw).body.pipeThrough(publicEvents({}, value => values.push(value)))
+    const output = await new Response(stream).text()
+    const text = output.trim().split('\n\n').map(line => JSON.parse(line.slice(6)).delta.text).join('')
+    assert.equal(text, '测试正文')
+    assert.deepEqual(values, !label || ['BAD','sad '].includes(label) || label.length > 64 ? [] : [label])
+  }
+})
+
+test('ambiguous natural speech prefix is preserved when it is not a header', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const chunks of [['<'], ['<', 'face'], [' <', 'fare>'], [' ', 'hello']]) {
+    const events = chunks.map(text => ({ type:'content_block_delta', delta:{ type:'text_delta', text } }))
+    events.push({ type:'content_block_stop' })
+    const raw = events.map(e => 'data: '+JSON.stringify(e)+'\n\n').join('')
+    const filtered = new Response(raw).body.pipeThrough(publicEvents({}, assert.fail))
+    assert.equal(await new Response(filtered).text(), raw)
+  }
+})

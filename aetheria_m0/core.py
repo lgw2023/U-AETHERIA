@@ -883,6 +883,12 @@ class Core:
                 self.store.settle(op, "unknown", [], source="core", cause="unproven_terminal")
                 self.deltas = deque((item for item in self.deltas if item["id"] != op), maxlen=64)
                 self.connection = "connection_lost"
+            elif (self.natural_chat and self.proactive.desktop and self.store.get(op)["turn_state"] == "completed"):
+                projection = self.proactive.desktop.projection
+                if projection.scope == self.operation_scope(row):
+                    projection.show_reply(op, frame.get("turnExpression"))
+                    if self.desktop_changed:
+                        self.desktop_changed.set()
             if self.gateway:
                 adapter.release_attempt()
             adapter.used_at = time.monotonic()
