@@ -109,6 +109,7 @@ class Core:
         self.runtime_state = "starting"
         self.dsh_restarts = 0
         self.wake = asyncio.Event()
+        self.desktop_changed = None
         self.offset = 0
         self.deltas = deque(maxlen=64)
         self.review_operation = None
@@ -662,6 +663,8 @@ class Core:
                         op, content, fault = claimed
                         self.recall_requests.pop(op, None)
                         self.active, self.deadline = op, time.monotonic() + TURN_TIMEOUT
+                        if self.desktop_changed:
+                            self.desktop_changed.set()
                         if fault:
                             await adapter.configure_fault(fault)
                         if self.live:
@@ -1223,7 +1226,12 @@ class Core:
         if method in PROACTIVE_INPUTS:
             try:
                 scope = self.request_scope(request)
+                previous = self.proactive.presence
                 result = self.proactive.command(method, request, scope, valid_id)
+                if self.desktop_changed and (method in ("proactive_validate", "proactive_settle",
+                        "proactive_retire", "proactive_configure") or (method == "proactive_presence"
+                        and (not previous or previous.scope != scope or previous.available != request["available"]))):
+                    self.desktop_changed.set()
                 if method in ("proactive_presence","proactive_retire"):
                     self.continuous.surface_changed()
                 return result

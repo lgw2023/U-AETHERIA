@@ -164,8 +164,19 @@ class Host:
                 pid = writer.get_extra_info("socket").getsockopt(0, 2)
                 if pid != int(os.environ["AETHERIA_DESKTOP_PID"]) or pid != os.getppid():
                     return
-                result = await asyncio.to_thread(self.desktop.handle, request.get("action"), request.get("body"))
-                await send(writer, {"result": result})
+                action = request.get("action")
+                while not self.stopping.is_set():
+                    result = await asyncio.to_thread(self.desktop.handle, action, request.get("body"))
+                    await send(writer, {"result": result})
+                    if action != "proactive_presence":
+                        return
+                    # One authenticated, sequential connection for presence only.
+                    try:
+                        request = await asyncio.wait_for(receive(reader), 6)
+                    except TimeoutError:
+                        return
+                    if request.get("method") != "desktop" or request.get("action") != action:
+                        return
                 return
             if method == "status":
                 host = {"host_pid": os.getpid(), "core_restarts": self.core_restarts}

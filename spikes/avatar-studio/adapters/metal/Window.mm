@@ -280,6 +280,10 @@ struct PulseFrame {
                @"presentedTime":@(sample->presented), @"wall":@(wall())};
     _sampleFrame.reset();
 }
+- (BOOL)transparentDesktop {
+    return _desktop && !_window.opaque && !_window.hasShadow && _window.backgroundColor.alphaComponent == 0 &&
+           !_surface.opaque && !(_window.styleMask & NSWindowStyleMaskTitled) && _window.level == NSFloatingWindowLevel;
+}
 - (void)reply:(BOOL)accepted {
     if (![self visible] || _stopped) [self cancelPulse];
 #ifndef NATIVE_DESKTOP
@@ -290,9 +294,7 @@ struct PulseFrame {
 #endif
     record(@"state", @{
         @"poolPeak":@(_engine ? _engine->pool.peak : 0),
-        @"desktop": @(_desktop && !_window.opaque && !_window.hasShadow &&
-                      _window.backgroundColor.alphaComponent == 0 && !_surface.opaque &&
-                      !(_window.styleMask & NSWindowStyleMaskTitled) && _window.level == NSFloatingWindowLevel),
+        @"desktop": @([self transparentDesktop]),
         @"window":@(_window.windowNumber), @"binding":_motion.binding,
         @"anchor":[self anchor], @"proof":_proof ?: NSNull.null,
         @"acceptedSequence":accepted ? _motion.packet[@"sequence"] : @0,
@@ -528,6 +530,19 @@ struct PulseFrame {
     if (tap) _event = {Input::touch};
     if (_pointer && !first && _event.type == Input::none) _event = [_pointer take];
     if (_event.type != Input::none && _invitation) [self cancelPulse];
+#ifdef NATIVE_DESKTOP
+    // Coalesce only neutral micro-motion submissions. Keep sampling input,
+    // blinks, all tracks and leases at the original rate. Swing still uses
+    // the elapsed time and its own fixed 120 Hz integration step.
+    const auto &stage = _motion.stage;
+    if (stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
+        _event.type == Input::none && _motion.attention.phase == Attention::idle &&
+        !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
+        !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
+        _motion.shown.wave < 0 && stage.workReply < 0 && t < stage.nextWalk &&
+        t < stage.blinkAt && (!_motion.active || [_motion.packet[@"phase"] isEqual:@"idle"]) &&
+        t - _motion.last < .075) return;
+#endif
     _previous = _motion.attention;
     if (!_motion.next(t, _event, p) && !compare)
         return;
@@ -858,6 +873,11 @@ struct PulseFrame {
         [_window orderFrontRegardless];
     }
 #ifdef NATIVE_DESKTOP
+    desktop.health = ^NSDictionary *{
+        return @{@"frames":@(self->_seq), @"poolPeak":@(self->_engine ? self->_engine->pool.peak : 0),
+                 @"desktop":@([self transparentDesktop]), @"visible":@([self visible]),
+                 @"pid":@(getpid()), @"updated":@(NSProcessInfo.processInfo.systemUptime * 1000)};
+    };
     desktop.cancel = ^{ [self cancelPulse]; };
     desktop.idle = ^BOOL{
         return self->_seq && [self visible] && self->_motion.attention.phase == Attention::idle &&

@@ -35,6 +35,23 @@ class Desktop:
         return self.chat.call(method, body)
 
 
+def cadence(core, receipt, packet):
+    # Start producing fresh main-thread witnesses BEFORE the schedule gate.
+    # A transport heartbeat must never extend the 650 ms presentation lease.
+    if receipt:
+        policy = receipt.policy
+        if receipt.pending:
+            return .04
+        settings = policy.settings(receipt.projection.scope)
+        due = settings["next_due"]
+        if (receipt.event or policy.open_event() or
+                (settings["enabled"] and due is not None and due <= policy.clock() + 1500)):
+            return .2
+    if core.active or (packet and (packet["phase"] != "idle" or packet["invite"])):
+        return .2
+    return 1.0
+
+
 async def project(core, fd, parent):
     """A private socketpair, inherited across supervised Core restarts.
 
@@ -45,9 +62,12 @@ async def project(core, fd, parent):
     generation = 0
     surface = token_hex(32)
     observe = Transitions()
+    changed = core.desktop_changed = asyncio.Event()
+    previous = None
     projection = None
     try:
         while True:
+            changed.clear()
             key = binding(core)
             if projection and key != projection.key:
                 core.proactive.desktop = None
@@ -70,8 +90,19 @@ async def project(core, fd, parent):
                     receipt.invalidate()
                 receipt.sending(packet)
             nonce = token_hex(16)
-            await send(writer, dict(nonce=nonce, epoch=core.generation, packet=packet,
-                                    binding=projection.binding if projection else None))
+            interval = cadence(core, receipt, packet)
+            marker = (generation, key, packet and packet["command_id"])
+            # Only a neutral, unchanged projection can go quiet. Styled commands
+            # have their own expiry and must be renewed on the UI thread.
+            quiet = interval == 1 and not (packet and packet["style"])
+            heartbeat = quiet and previous == marker
+            previous = marker if quiet else None
+            frame = dict(nonce=nonce, epoch=core.generation)
+            if heartbeat:
+                frame["heartbeat"] = True
+            else:
+                frame.update(packet=packet, binding=projection.binding if projection else None)
+            await send(writer, frame)
             async with asyncio.timeout(8):
                 state = await receive(reader)
                 while state.get("nonce") != nonce:
@@ -80,14 +111,17 @@ async def project(core, fd, parent):
                 raise ProtocolError("desktop_parent")
             core.desktop_status = dict(pid=parent, frames=state["frames"], visible=state["visible"],
                                        transparent=state["desktop"], pool_peak=state["poolPeak"])
-            if receipt:
+            if receipt and not heartbeat:
                 receipt.observe(packet, state)
                 observe(state)
-            await asyncio.sleep(.04 if receipt and receipt.pending else .25)
+            with suppress(TimeoutError):
+                async with asyncio.timeout(interval):
+                    await changed.wait()
     except (EOFError, OSError, TimeoutError, ProtocolError):
         from .core import diagnostic
         diagnostic("desktop_disconnected")
     finally:
+        core.desktop_changed = None
         writer.close()
         core.proactive.desktop = None
         if projection:

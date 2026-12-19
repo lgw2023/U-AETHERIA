@@ -13,6 +13,9 @@ NSDictionary *config;
 double nowMs() { return NSProcessInfo.processInfo.systemUptime * 1000; }
 static NSString *socketPath;
 static pid_t ownedHost;
+// Only ProactiveCompanion's serial _io queue uses this slot. Its finish
+// drains the queue before Desktop closes it. Never replay a failed RPC.
+static int presenceFD = -1;
 static BOOL writeLine(int fd, NSDictionary *body) {
     NSMutableData *line = [[NSJSONSerialization dataWithJSONObject:body options:0 error:nil] mutableCopy];
     if (!line || line.length >= 131072) return NO;
@@ -50,19 +53,29 @@ id post(NSString *path, NSDictionary *body) {
     addr.sun_family = AF_UNIX;
     if (strlcpy(addr.sun_path,socketPath.fileSystemRepresentation,sizeof addr.sun_path)>=sizeof addr.sun_path)
         return nil;
-    int fd = socket(AF_UNIX,SOCK_STREAM,0);
-    if (fd<0) return nil;
-    boundIO(fd);
-    pid_t pid = 0;
-    socklen_t size = sizeof pid;
+    BOOL presence = [path isEqual:@"proactive_presence"];
+    int fd = presence ? presenceFD : -1;
+    if (fd < 0) {
+        fd = socket(AF_UNIX,SOCK_STREAM,0);
+        if (fd < 0) return nil;
+        fcntl(fd, F_SETFD, FD_CLOEXEC);
+        boundIO(fd);
+        pid_t pid = 0;
+        socklen_t size = sizeof pid;
+        if (connect(fd,(sockaddr *)&addr,sizeof addr) || getsockopt(fd,0,LOCAL_PEERPID,&pid,&size) ||
+            pid != ownedHost) {
+            close(fd);
+            return nil;
+        }
+    }
     id result = nil;
-    if (!connect(fd,(sockaddr *)&addr,sizeof addr) && !getsockopt(fd,0,LOCAL_PEERPID,&pid,&size) &&
-        pid == ownedHost && writeLine(fd,@{@"method":@"desktop",@"action":path,@"body":body}))
+    if (writeLine(fd,@{@"method":@"desktop",@"action":path,@"body":body}))
         result = readLine(fd)[@"result"];
+    if (presence) presenceFD = result ? fd : -1;
 #ifdef PET_INSTRUMENTATION
     if ([path hasPrefix:@"chat"]) fprintf(stderr,"%s reply=%d error=%d\n",path.UTF8String,!!result,!!result[@"error"]);
 #endif
-    close(fd);
+    if (!presence || !result) close(fd);
     return result;
 }
 
@@ -80,6 +93,11 @@ void evidence(NSDictionary *body) {
         fprintf(stderr, "failed %s\n", [body[@"reason"] UTF8String]);
 }
 #endif
+
+@interface Desktop ()
+// Diagnostic counters only. A heartbeat cannot attest to an anchor or draw.
+@property(atomic,copy) NSDictionary *heartbeat;
+@end
 
 @implementation Desktop {
     NSStatusItem *_item;
@@ -237,11 +255,34 @@ void evidence(NSDictionary *body) {
     if (![_host launchAndReturnError:nil]) startupError(@"无法启动内置运行时，请检查应用完整性。");
     ownedHost = _host.processIdentifier;
     [stream closeFile];
-    _tick = [NSTimer scheduledTimerWithTimeInterval:.2 repeats:YES block:^(NSTimer *t){ [self->_companion poll]; }];
+    _tick = [NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *t){
+        self.heartbeat = self.health();
+        [self->_companion poll];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_tick forMode:NSRunLoopCommonModes];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         for (;;) @autoreleasepool {
             NSDictionary *frame = readLine(self->_frames);
             if (!frame) break;
+            if ([frame[@"heartbeat"] boolValue]) {
+                NSMutableDictionary *status = [self.heartbeat mutableCopy];
+                if (status && nowMs() - [status[@"updated"] doubleValue] < 3000) {
+                    status[@"nonce"] = frame[@"nonce"];
+                    if (!writeLine(self->_frames,status)) break;
+                    continue;
+                }
+                // A slow main loop gets the same bounded timeout as a full
+                // challenge, but this path cannot generate a presentation proof.
+                CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+                    if (self->_finished) return;
+                    NSMutableDictionary *fresh = [self.health() mutableCopy];
+                    self.heartbeat = fresh;
+                    fresh[@"nonce"] = frame[@"nonce"];
+                    if (!writeLine(self->_frames,fresh)) shutdown(self->_frames,SHUT_RDWR);
+                });
+                CFRunLoopWakeUp(CFRunLoopGetMain());
+                continue;
+            }
             // Keep the projection responsive in menu tracking and modal loops.
             CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
                 if (self->_finished) return;
@@ -291,6 +332,7 @@ void evidence(NSDictionary *body) {
     _finished = YES;
     [_tick invalidate];
     [_companion finish];
+    if (presenceFD >= 0) { close(presenceFD); presenceFD = -1; }
     [_chat stop];
     [NSStatusBar.systemStatusBar removeStatusItem:_item];
     [_lease.fileHandleForWriting closeFile];
