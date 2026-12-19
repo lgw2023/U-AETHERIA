@@ -172,6 +172,30 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wrap_future(self.engine.warming)
             self.assertEqual(load.call_count, 1)
 
+    def test_blank_greeting_only_offers_one_owners_due_plan(self):
+        import numpy as np
+        today = date.today()
+        def event(day, actor="owner", phase="planned"):
+            fields = Fields(category="plan", phase=phase, actor=actor, day=day.isoformat())
+            return hr.Entry(hr.Candidate(str(day)+actor+phase, 1, "展览"), b"", (), "", fields)
+        current = event(today)
+        rows = (event(today, "external"), event(today, phase="cancelled"),
+                event(today + timedelta(days=1)), current)
+        page = (0, rows, np.zeros((len(rows), hr.DIM), dtype=np.float32))
+        index = hr.Index(None, 0, hr.END, (page,), len(rows), frozenset(), False,
+                         keywords=(hr.natural_recall.postings(rows),))
+        class Encoder:
+            def embed(self, text, query=False):
+                return np.eye(1, hr.DIM, k=int(text != "早呀"), dtype=np.float32)[0]
+
+        encoder = Encoder()
+        encoder.opening_vectors = (encoder.embed("早呀")[None], encoder.embed("天气")[None])
+        def rank(text):
+            return hr.natural_rank(index, text, (), encoder, now_ms(), time.monotonic()+1)
+        self.assertEqual(rank("早呀").working, (current,))
+        self.assertFalse(rank("天气").selected)
+        self.assertFalse(rank("我朋友刚醒").selected)
+
     def test_working_dates_selection_and_limit(self):
         today = date.today()
         rows = []

@@ -173,15 +173,38 @@ class Query:
         return similarity, keyword, structured
 
 
+def opening_vectors(encoder):
+    """Contrast personal greetings with questions about sleep or mornings.
+    Encode once on the worker, never one query per memory."""
+    import numpy as np
+    def matrix(*labels):
+        return np.stack([encoder.embed(label, query=True) for label in labels])
+    return (matrix("早", "早上好，刚睡醒", "醒得太早，没睡够", "你在吗"),
+            matrix("早起有什么好处", "早晨天气如何", "为什么会做梦", "你睡了吗", "晚安"))
+
+
+def greeting(query, vector, encoder):
+    anchors = getattr(encoder, "opening_vectors", None)
+    if (anchors is None or query.names or query.dates or not query.personal
+            or len(query.owner) > 90):
+        return False
+    positive, negative = anchors
+    score = (positive @ vector).max()
+    return score >= .64 and score > (negative @ vector).max() + .025
+
+
 def lanes_for(index, text, objects, encoder, now, deadline):
     """Threshold per record before lane truncation, then reciprocal rank fusion."""
     from .memory_embedding import DIM
     from .memory_relevance import MAX_ELIGIBLE
     query = Query(text, index, now)
     dense = encoder is not None and not objects
+    opening = False
+    due = None
     if dense:
         import numpy as np
         vector = encoder.embed(text, query=True)
+        opening = greeting(query, vector, encoder)
     lanes = [[], [], []]
     count = 0
     if index.keywords and len(index.keywords) != len(index.pages):
@@ -200,6 +223,8 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             raise TimeoutError
         if index.keywords and not objects:
             offsets = query.candidates(index.keywords[page])
+            if opening:
+                offsets.update(index.keywords[page][2])
             if dense:
                 offsets.update(np.flatnonzero(scores >= 0.50))
             candidates = sorted(offsets)
@@ -209,6 +234,10 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             if pos % 32 == 0 and time.monotonic() >= deadline:
                 raise TimeoutError
             entry = entries[i]
+            f = entry.fields
+            if (opening and due is None and f.category == "plan" and f.plan
+                    and not f.people and f.actor == "owner" and f.day == query.today.isoformat()):
+                due = entry
             values = query.scores(entry, float(scores[i]) if dense else 0., objects)
             if values:
                 for lane, value in zip(lanes, values):
@@ -218,4 +247,7 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             lane[:] = nlargest(LANE_SIZE, lane, key=lambda pair: pair[0])
     if count != index.count:
         raise ValueError("incomplete_index")
-    return tuple(tuple(e for _, e in lane) for lane in lanes), query.today
+    fallback = due is not None and not any(lanes)
+    if fallback:
+        lanes[2].append((1., due))
+    return tuple(tuple(e for _, e in lane) for lane in lanes), query.today, fallback

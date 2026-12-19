@@ -449,6 +449,7 @@ class Ranking:
     hybrid: tuple
     selected: tuple
     working: tuple = ()
+    opening_only: bool = False
 
 
 def complete_scores(query, candidates, scorer):
@@ -461,7 +462,7 @@ def complete_scores(query, candidates, scorer):
 
 
 def natural_rank(index, text, objects, encoder, now, deadline):
-    lanes, today = natural_recall.lanes_for(index, text, objects, encoder, now, deadline)
+    lanes, today, opening = natural_recall.lanes_for(index, text, objects, encoder, now, deadline)
     fusion, rows = {}, {}
     for lane in lanes:
         for place, entry in enumerate(lane):
@@ -473,7 +474,7 @@ def natural_rank(index, text, objects, encoder, now, deadline):
     ordered = tuple(rows[mid, v] for mid, v, _ in ranked)
     working = tuple(e for e in ordered if e.fields.working(today))[:natural_recall.WORKING_LIMIT]
     selected = (working + tuple(e for e in ordered if e not in working))[:natural_recall.LIMIT]
-    return Ranking(*lanes, ordered, selected, working)
+    return Ranking(*lanes, ordered, selected, working, opening)
 
 
 class Worker:
@@ -486,7 +487,7 @@ class Worker:
     def warm(self):
         if self.encoder is None:
             encoder = Encoder(self.root)
-            encoder.embed("预热", query=True)
+            encoder.opening_vectors = natural_recall.opening_vectors(encoder)
             self.encoder = encoder
 
     def encode(self, rows, cancelled):

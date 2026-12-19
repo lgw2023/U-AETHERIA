@@ -46,7 +46,8 @@ def natural_context(self, request, schema_query, prepared):
             structured = RecallStats(getattr(schema_query, "version", "intent_decision_v1"),
                                      () if restricted else schema_query.recall,
                                      None if restricted else schema_query.recall_topic)
-            if prepared is not None and not restricted:
+            if (prepared is not None and not restricted
+                    and not (prepared.ranking.opening_only and conversation.units)):
                 try:
                     projected = prepared.project(self.store, request, schema_query, timestamp)
                 except (Rejected, sqlite3.Error, ValueError, KeyError):
