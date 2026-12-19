@@ -30,3 +30,19 @@ def private(text):
 
 def local_receipt(scope):
     return "这条只留在本机聊天记录里，没有发给模型，也不用于记忆提取。"
+
+
+# Apply the restriction to a whole turn, before clause splitting. An old
+# reply or persona can repeat the same fact even without the memory block.
+CURRENT_ONLY = re.compile(
+    r"只(?:看|读|用|根据|依据|参考|考虑)(?:这|本|当前)(?:一)?(?:条|句|段|轮|次|消息|输入)|"
+    r"(?:别|不要|不用|不许|禁止|无需|不能)(?:再|去)?(?:调取?|调用|使用|用|读取?|查[看询]?|翻|搜[索]?|检索|参考|带上?|依赖|关联|回忆)"
+    r"[^，。！？；]{0,16}(?:记忆|记录|历史|偏好|往事|以前|之前|过去|上下文|聊天|旧消息)|"
+    r"(?:别|不要|不许|禁止)(?:把|将)?[^，。！？；]{0,16}(?:偏好|记忆|历史|记录|过去|之前|聊天|上下文)"
+    r"[^，。！？；]{0,12}(?:发给|发送|传给|上传|交给|提供给|告诉|带给|给模型)|"
+    r"(?:先别查|不谈个人|别翻|不要翻|不用翻)"
+)
+
+
+def current_only(text):
+    return private(text) or bool(CURRENT_ONLY.search("".join(text.split())))

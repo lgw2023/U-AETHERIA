@@ -5,7 +5,7 @@ import os
 
 from .gateway_transport import Transport, current_transport, stream_text
 from .identity import Rejected, new_id
-from . import schema_v2, memory_extraction_v3 as v3
+from . import batch_protocol, schema_v2, memory_extraction_v3 as v3
 from .local_intent import IntentPort
 from .schema_pipeline import INTENT_INSTRUCTION, Intent, SLOTS, intent_decision
 
@@ -130,6 +130,9 @@ class ModelGateway:
             raise Rejected("live_unavailable")
         typed = binding.get("discovery_rules") == v3.SCHEMA
         params = v3.transport(binding, instruction) if typed else {}
+        if binding.get("discovery_rules") == batch_protocol.SCHEMA:
+            params = batch_protocol.transport(binding, instruction)
+            typed = True
         reflection = binding.get("purpose") == "persona_reflection" and "instruction_hash" in binding
         if reflection:
             from .reflection_contract import INSTRUCTION

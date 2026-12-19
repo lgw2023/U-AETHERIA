@@ -1,0 +1,118 @@
+"""v27 upgrade, rollback, provenance and local-only policy contracts."""
+
+from contextlib import closing
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from aetheria_m0 import batch_protocol
+from aetheria_m0.batch_match import compare
+from aetheria_m0.identity import Rejected, new_id
+from aetheria_m0.store import Store
+from m0.tests.hybrid_recall_benchmark import setup, seed
+from m0.tests.test_memory_v26_migration import ledger, version
+
+
+class Upgrade(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "core.sqlite"
+        self.backup = self.path.with_suffix(".backup")
+        with patch("aetheria_m0.store.VERSION", 27), closing(Store(self.path)) as old:
+            self.scope = setup(old)
+            with old.db:
+                self.mid = seed(old, self.scope, 1, "测试旧版本")
+                gone = seed(old, self.scope, 2, "旧屏蔽")
+            old.memory.review(self.scope.character_id, gone, new_id(), dict(action="forget", expected_version=1))
+            self.before = ledger(old.db)
+            self.sources = sorted(tuple(row) for row in old.db.execute("SELECT * FROM candidate_sources"))
+            with closing(sqlite3.connect(self.backup)) as dst:
+                old.db.backup(dst)
+
+    def test_upgrade_idempotent_restore_and_stale_snapshot(self):
+        for _ in range(2):
+            with closing(Store(self.path)) as current:
+                db = current.db
+                self.assertEqual(version(db), 28)
+                self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                snapshot = ledger(db)
+                for name in ("memory_batches", "memory_inbox", "memory_batch_items"):
+                    self.assertEqual(snapshot.pop(name), [])
+                self.assertEqual(snapshot, self.before)
+                self.assertEqual(
+                    sorted(tuple(row) for row in db.execute("SELECT * FROM candidate_sources")), self.sources
+                )
+        with patch("aetheria_m0.store.VERSION", 27), self.assertRaisesRegex(Rejected, "unsupported_version"):
+            Store(self.path)
+        with closing(Store(self.path)) as current:
+            current.memory.review(
+                self.scope.character_id, self.mid, new_id(), dict(action="forget", expected_version=1)
+            )
+        with closing(Store(self.path)) as current:
+            self.assertEqual(current.db.execute("SELECT count(*) FROM memory_tombstones").fetchone()[0], 2)
+        shutil.copyfile(self.backup, self.path)
+        with self.assertRaisesRegex(Rejected, "stale_memory_backup"):
+            Store(self.path)
+
+    def test_interrupted_migration_preserves_v27(self):
+        original = Path.read_text
+
+        def broken(p):
+            return original(p) + "\nINSERT INTO missing VALUES(1);"
+
+        with patch.object(Path, "read_text", broken), self.assertRaises(sqlite3.OperationalError):
+            Store(self.path)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(version(db), 27)
+            self.assertEqual(ledger(db), self.before)
+            self.assertEqual(
+                sorted(tuple(row) for row in db.execute("SELECT * FROM candidate_sources")), self.sources
+            )
+        with patch("aetheria_m0.store.VERSION", 27), closing(Store(self.backup)) as old:
+            self.assertEqual(ledger(old.db), self.before)
+
+
+class Contract(unittest.TestCase):
+    def test_bad_sibling_does_not_erase_valid_proposal(self):
+        text = "好累哦，我平时就爱来点冰美式，明天还约了去看海。"
+        item = dict(
+            source=1,
+            actor="owner",
+            content="我偏爱冰美式。",
+            stance="like",
+            phase="in_progress",
+            action="偏爱",
+            object="冰美式",
+        )
+
+        def parse(items):
+            return batch_protocol.parse(
+                json.dumps(dict(schema=batch_protocol.SCHEMA, items=items)), [dict(content=text)]
+            )
+
+        self.assertEqual(parse([]), [])
+        with self.assertRaises(Rejected):
+            parse([item] * 7)
+        with self.assertRaises(Rejected):
+            parse([dict(item, source=True), dict(item, source=2), dict(item, start=2)])
+        (proposal,) = parse([dict(item, source=0), item, dict(item, actor="character")])
+        self.assertEqual(proposal[2]["quote"], text)
+        self.assertEqual(proposal[2]["content"], item["content"])
+        matches = compare([proposal, (3, *proposal[1:])], [], None)
+        self.assertEqual(matches, [("candidate", None, None), ("duplicate", None, 2)])
+
+    def test_identity_and_qualifiers(self):
+        data = dict(actor="owner", content="我喜欢咖啡", object="咖啡", action="喝", phase="in_progress")
+        for other in (
+            dict(data, actor={"mention": "朋友"}),
+            dict(data, condition="周末"),
+            dict(data, time_quote="去年"),
+        ):
+            matches = compare([(1, 1, data, "like", None)], [(("id", 1), None, other, "like")], None)
+            self.assertEqual(matches, [("candidate", None, None)])

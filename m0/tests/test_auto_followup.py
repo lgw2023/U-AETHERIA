@@ -407,7 +407,7 @@ class AutoFollowupTests(ProactiveFixture, TestCase):
         with closing(sqlite3.connect(copy)) as src, closing(sqlite3.connect(upgrade)) as dst:
             src.backup(dst)
         with closing(Store(upgrade)) as upgraded:
-            self.assertEqual(upgraded.schema_version, 27)
+            self.assertEqual(upgraded.schema_version, 28)
             for name, rows in before.items():
                 self.assertEqual([tuple(r) for r in upgraded.db.execute(f"SELECT * FROM {name}")], rows)
             self.assertEqual(upgraded.db.execute("SELECT count(*) FROM local_auto_followup_plans").fetchone()[0], 0)

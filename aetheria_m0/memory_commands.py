@@ -95,6 +95,28 @@ def memory_receipts(store, scope, grant, generation):
          version, summary, chat_enabled, qualifiers) in rows:
         if not automatic and not remember_request(text):
             continue
+        if store.memory.batch:
+            batch = store.db.execute("""
+                SELECT n.state,n.expires_at,g.enabled,
+                       max(c.status='pending' AND c.permission_version=p.permission_version),
+                       max(c.status='accepted' AND c.permission_version=p.permission_version AND t.memory_id IS NULL)
+                FROM experience_sources x JOIN memory_inbox n USING(source_event_id)
+                JOIN continuous_grants g ON g.id=n.grant_id JOIN characters p ON p.id=x.character_id
+                LEFT JOIN memory_batch_items i USING(batch_id,source_no)
+                LEFT JOIN memory_candidates c ON c.id=i.candidate_id
+                LEFT JOIN memory_tombstones t ON t.memory_id=c.memory_id
+                WHERE x.operation=? GROUP BY n.source_event_id""", (op,)).fetchone()
+            if batch:
+                status, end, allowed, pending, saved = batch
+                if pending:
+                    result[op] = "review"
+                elif saved:
+                    result[op] = "saved"
+                elif status in ("pending","running") and now < end and allowed:
+                    result[op] = "queued"
+                else:
+                    result[op] = "not_saved"
+                continue
         receipt = "not_saved"
         if candidate == "accepted" and mid and not forgotten:
             if automatic and not version:
