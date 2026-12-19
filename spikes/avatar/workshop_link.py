@@ -1,6 +1,8 @@
 """Private bridge for one scoped native pet. Only the launcher chooses the binding."""
 
 import asyncio
+import os
+import re
 from hashlib import sha256
 from threading import Lock
 from uuid import uuid4
@@ -20,7 +22,8 @@ class WorkshopLink:
         self.revision = -1
         self.generation = 0
         self.lock = Lock()
-        self.companion_surface = uuid4().hex
+        self.pet_surface = self.companion_surface = uuid4().hex
+        self.desktop_enabled = bool(re.fullmatch("[0-9a-f]{32}", os.getenv("AETHERIA_DEV_METAL_DESKTOP", "")))
         self.companion_present = False
         self.auto_followup_supported = None
 
@@ -74,6 +77,11 @@ class WorkshopLink:
             fields = (SETTINGS if settings else SURFACE)[method]
             if method == "proactive_presence":
                 fields = fields | (body.keys() & PRESENCE_OPTIONAL)
+                # Local routing only. A delayed receipt cannot choose its own surface.
+                body = body.copy()
+                desktop = body.pop("desktop", False)
+                if type(desktop) is not bool or (desktop and not self.desktop_enabled):
+                    return {"error": "invalid_request"}
             if method == "proactive_settle" and "visual" in body:
                 fields = fields | {"visual"}
             if body.keys() != fields | {"binding"}:
@@ -90,6 +98,13 @@ class WorkshopLink:
                         return {"error": "unsupported_version"}
                     params["owner_id"] = owner["owner_id"]
                 else:
+                    if method == "proactive_presence":
+                        surface = ("metal-" if desktop else "") + self.pet_surface
+                        if surface != self.companion_surface:
+                            self.retire_companion()
+                            # Even on a lost reply Core rejects a competing
+                            # presence until the original lease is gone.
+                            self.companion_surface = surface
                     params["surface_id"] = self.companion_surface
                 if method == "proactive_presence":
                     if params.get("auto_followup") is True and self.auto_followup_supported is None:

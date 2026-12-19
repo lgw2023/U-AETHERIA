@@ -1,0 +1,212 @@
+#pragma once
+#include <cmath>
+#include <algorithm>
+using namespace std;
+static inline void check(bool ok, const char *why) {
+    if (!ok) {
+        fprintf(stderr, "rejected %s\n", why);
+        exit(8);
+    }
+}
+static bool exact(id d, NSArray *keys) {
+    if (![d isKindOfClass:NSDictionary.class] || [d count] != keys.count)
+        return false;
+    for (NSString *k in keys)
+        if (!d[k])
+            return false;
+    return true;
+}
+static bool hexID(id s, int n) {
+    return [s isKindOfClass:NSString.class] && [s length] == n &&
+           [s rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"]
+                                          .invertedSet]
+                   .location == NSNotFound;
+}
+static bool positive(id n) {
+    return [n isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)n) != CFBooleanGetTypeID() &&
+           [n doubleValue] > 0 && [n doubleValue] <= 9007199254740991. &&
+           [n doubleValue] == [n longLongValue];
+}
+static double wall() { return NSDate.date.timeIntervalSince1970 * 1000; }
+struct Pose {
+    double h = 0, g = 0;
+    bool touch = false;
+    double b = 0;
+    int face = 0, blink = 0;
+    double open = 0, smile = 0;
+    int walk = -1, wave = -1;
+    double travel = 0;
+    int book = -1;
+    bool work = false;
+};
+struct Range {
+    double low = 0, high = 0;
+    bool contains(double x) const { return low <= x && x <= high; }
+    double map(double x) const { return x * (x < 0 ? -low : high); }
+};
+struct Caps {
+    Range head, gaze, breath;
+    Pose map(Pose p) const { return {head.map(p.h), gaze.map(p.g), p.touch, breath.map(p.b)}; }
+};
+static double smooth(double x) {
+    x = clamp(x, 0., 1.);
+    return x * x * (3 - 2 * x);
+}
+static double ease(double x) {
+    x = clamp(x, 0., 1.);
+    return x < .5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
+}
+#include "Attention.hpp"
+#include "StageMotion.hpp"
+struct Motion {
+    StageMotion stage, pending;
+    Caps caps{{0, 1}, {-1, 1}, {}};
+    Attention attention;
+    Pose baseline;
+    NSDictionary *binding, *packet = nil;
+    NSMutableSet *seen = [NSMutableSet set], *retired = [NSMutableSet set];
+    double invite = -1, last = -1, contribution = 0;
+    Pose shown;
+    bool changed = true;
+    bool waveRequested = false;
+    void cancelPulse() {
+        invite = -1;
+        waveRequested = false;
+        stage.cancelInvitation();
+        pending.cancelInvitation();
+        changed = true;
+    }
+    void publish(Pose p, double t) {
+        stage = pending;
+        if (p.wave >= 0) waveRequested = false;
+        shown = p;
+        last = t;
+    }
+    bool accept(NSDictionary *p, double now) {
+        if (!exact(p, @[
+                @"core_epoch", @"presentation_generation", @"sequence", @"command_id", @"expires_at",
+                @"style", @"phase", @"invite"
+            ]))
+            return false;
+        for (NSString *k in binding)
+            if (![binding[k] isEqual:p[k]])
+                return false;
+        id seq = p[@"sequence"], cmd = p[@"command_id"], expiry = p[@"expires_at"], style = p[@"style"],
+           phase = p[@"phase"], inv = p[@"invite"];
+        if (!positive(p[@"presentation_generation"]) || !positive(seq) ||
+            [seq longLongValue] <= [packet[@"sequence"] longLongValue] || !hexID(cmd, 64) ||
+            [retired containsObject:cmd] || !positive(expiry) || [expiry doubleValue] <= now ||
+            [expiry doubleValue] > now + 2000 ||
+            ![@[ @"idle", @"listening", @"speaking" ] containsObject:phase])
+            return false;
+        if (style != NSNull.null &&
+            (!exact(style, @[ @"state", @"intensity" ]) ||
+             ![(@{@"engaged" : @"moderate", @"settled" : @"moderate", @"fading" : @"low"})[style[@"state"]]
+                 isEqual:style[@"intensity"]]))
+            return false;
+        if (inv != NSNull.null &&
+            (![phase isEqual:@"idle"] || !exact(inv, @[ @"event_id" ]) || !hexID(inv[@"event_id"], 32)))
+            return false;
+        bool replaced = packet && ![cmd isEqual:packet[@"command_id"]];
+        if (replaced)
+            [retired addObject:packet[@"command_id"]];
+        if (replaced || inv == NSNull.null || ![packet[@"invite"] isEqual:inv])
+            cancelPulse();
+        if (inv != NSNull.null && ![seen containsObject:inv[@"event_id"]]) {
+            [seen addObject:inv[@"event_id"]];
+            invite = -2;
+        }
+        packet = p;
+        changed = true;
+        return true;
+    }
+    double expiry() { return [packet[@"expires_at"] doubleValue]; }
+    bool active = false;
+    bool next(double t, Event event, Pose &p) {
+        double u = fmod(t, 8.);
+        auto pulse = [&](double a, double b, double c, double d) {
+            return smooth((u - a) / b) - smooth((u - a - b - c) / d);
+        };
+        double h = .54 * pulse(.45, 1.2, .65, 1.1) - .42 * pulse(4.3, 1, .6, 1.35);
+        double g = .55 * pulse(.25, .23, 1.8, .36) - .44 * pulse(4.1, .21, 1.44, .45);
+        double breath = .65 * sin(M_PI * t / 2) - .09 * sin(M_PI * t);
+        baseline = caps.map({h, g, false, breath});
+        bool live = expiry() > wall(), speaking = false;
+        if (live) {
+            id style = packet[@"style"], s = style == NSNull.null ? nil : style[@"state"];
+            if ([s isEqual:@"engaged"])
+                g = g * 1.04 + .035;
+            if ([s isEqual:@"settled"]) {
+                h *= .85;
+                g *= .9;
+            }
+            if ([s isEqual:@"fading"]) {
+                h *= .8;
+                g *= .8;
+            }
+            if ([packet[@"phase"] isEqual:@"listening"])
+                g = .9 * g + .045;
+            speaking = [packet[@"phase"] isEqual:@"speaking"];
+            if (speaking) {
+                double b = sin(4 * M_PI * t);
+                breath += .06 * b;
+                g += .035 * b;
+                h += .025 * (1 + b);
+            }
+        }
+        if ((invite != -1 || waveRequested || stage.invitationArm) &&
+            (!live || event.type != Input::none || attention.phase != Attention::idle))
+            cancelPulse();
+        if (invite == -2) {
+            invite = t;
+            // The short pulse clock can expire before a valid wave frame is published.
+            waveRequested = stage.index != nil;
+        }
+        contribution = 0;
+        if (invite >= 0) {
+            double r = (t - invite) / .6;
+            if (r >= 1) {
+                invite = -1;
+                changed = true;
+            } else {
+                double c = pow(sin(M_PI * r), 2);
+                Pose before = caps.map({h,g,false,breath});
+                h += .08 * c;
+                g += .05 * c;
+                Pose after = caps.map({h,g,false,breath});
+                if (abs(after.h-before.h)>1e-6 || abs(after.g-before.g)>1e-6) contribution = c;
+            }
+        }
+        Attention candidate = attention;
+        candidate.bilateral = caps.head.low < 0;
+        candidate.sample(t, event, {h, g, false, breath});
+        p = caps.map(candidate.pose);
+        p.touch = candidate.phase != Attention::idle;
+        double eye = abs(p.g - shown.g);
+        // PoseCadence compares fractions of the original [-1,1] parameter range.
+        // The sampled envelope scales the pose, not the clock.
+        double head = abs(p.h - shown.h);
+        double air = abs(p.b - shown.b);
+        double age = t * 1000 - last * 1000;
+        bool due = event.type != Input::none || changed || active != live || speaking || invite >= 0 ||
+                   shown.touch || p.touch || last < 0 || eye > .052 || head > .012 ||
+                   ((eye > .002 || head > .001)
+                        ? age >= 32
+                        : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
+        if (stage.index) {
+            pending = stage;
+            pending.step(p,t,event,live ? packet : nil,waveRequested);
+            bool channel = p.walk != shown.walk || p.wave != shown.wave || p.book != shown.book ||
+                p.work != shown.work || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
+            if (p.walk>=0 || p.wave>=0 || p.book>=0)
+                due = event.type != Input::none || active != live || last < 0 || p.touch != shown.touch ||
+                      invite >= 0 || waveRequested;
+            due |= channel;
+        }
+        if (due)
+            attention = candidate;
+        active = live;
+        changed = false;
+        return due;
+    }
+};

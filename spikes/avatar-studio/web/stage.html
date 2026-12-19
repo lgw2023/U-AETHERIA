@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动作舞台 · Avatar Studio</title>
+<link rel="stylesheet" href="/stage.css">
+<script type="module" src="/stage.mjs"></script>
+<header><a class="brand" href="/"><i></i>Avatar Studio</a><h1>动作舞台</h1>
+<select id="versions" aria-label="已保存版本"></select><a hidden id="package">导出桌宠包 ↓</a><a id="edit" href="/">返回模型编辑 ↗</a></header>
+<main>
+<div class="bar"><div class="line"><strong id="cue">准备中</strong><span id="direction"></span><span id="support"></span></div>
+<div class="line"><span id="status"></span><output id="frame"></output></div></div>
+<section id="pair">
+ <figure><canvas id="before" tabindex="0" aria-label="原始模型动作舞台"></canvas><figcaption>原始模型</figcaption></figure>
+ <figure><canvas id="after" tabindex="0" aria-label="修改版动作舞台"></canvas><figcaption id="title"></figcaption></figure>
+</section>
+<div id="loading" role="status">正在校验已保存的模型…</div>
+<fieldset id="controls" disabled>
+ <div class="bar"><div class="line"><button id="pause">暂停</button><button id="next">单帧</button><select id="speed" aria-label="速度"><option value=".25">0.25 ×</option><option value=".5">0.5 ×</option><option value="1" selected>1 ×</option></select><button id="reset">回中</button></div>
+ <span id="feedback"></span><button id="compare">仅看修改版</button></div>
+ <div class="deck">
+ <div><h2>动作演示</h2><div class="line"><button id="demo">行走与转身</button><button id="blend">招手与注视</button><button id="tour">触碰与续走</button></div></div>
+ <div><h2>方向与步态</h2><div class="line"><button id="left">向左</button><button id="front">回正</button><button id="right">向右</button><button id="stop">刹停</button></div></div>
+ <div><h2>即时互动</h2><div class="line"><button id="wave">招手</button><button id="touch">轻触</button><label>注视 <input id="look" type="range" min="-100" max="100" value="0"></label></div></div>
+ </div>
+</fieldset>
+<footer><span id="parts"></span><span>正面沿用裁片 · 左侧与转身仅传递已配准的发饰配色 · 左转使用端点切换</span></footer>
+</main></html>

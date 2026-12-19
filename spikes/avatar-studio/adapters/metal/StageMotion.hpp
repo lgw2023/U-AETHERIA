@@ -1,0 +1,142 @@
+#pragma once
+static inline NSString *faceName(int n) {
+    return (@[@"baseE02",@"baseE01",@"baseE03",@"baseE04",@"baseE05",@"baseE06",
+              @"baseE07",@"baseE08",@"workW01",@"workE01",@"workE07"])[n];
+}
+// Copied with the candidate frame. Advance only on successful publication.
+struct StageMotion {
+    NSDictionary *index = nil;
+    double blinkAt = 0, hold = -1, speechAt = -1;
+    int expression = 0;
+    int stride = -1, arm = -1;
+    double nextWalk = 12, nextFrame = 0, resumeAt = 0;
+    bool greet = false, invitationArm = false;
+    double previousX = 0;
+    int page = -1;
+    bool working = false;
+    double pageEnd = 0;
+    void cancelInvitation() {
+        if (invitationArm) arm = -1;
+        invitationArm = false;
+    }
+    bool book(Pose &p, double t) {
+        if (page < 0) return false;
+        NSArray *steps = index[working ? @"work" : @"base"];
+        if (pageEnd && t >= pageEnd) {
+            if (++page == (int)steps.count) {
+                page = -1;
+                expression = working ? 8 : 0;
+                hold = t+2;
+                p.face = expression;
+                return false;
+            }
+            pageEnd = 0;
+        }
+        if (!pageEnd) pageEnd = t + [steps[page][1] doubleValue]*.001;
+        p.book = page;
+        p.work = working;
+        return true;
+    }
+    void act(Pose &p, double t, Event event, bool busy, bool greeting) {
+        if (!index) return;
+        bool press = event.type == Input::press || event.type == Input::touch;
+        if (press) {
+            page = -1;
+            if (event.action == Event::read || event.action == Event::closeBook) {
+                working = event.action == Event::closeBook;
+                page = 0;
+                pageEnd = 0;
+                arm = -1;
+                invitationArm = false;
+                greet = false;
+            } else if (event.action == Event::stroll) {
+                hold = -1;
+                nextWalk = t;
+            } else if (event.action == Event::wave && arm < 0) {
+                greet = true;
+                hold = -1;
+            }
+        }
+        if (busy || press || p.touch) {
+            resumeAt = t+.5;
+            if (![index[@"resume"] boolValue]) stride = -1;
+        }
+        if (busy) {
+            arm = page = -1;
+            invitationArm = false;
+            hold = -1;
+            return;
+        }
+        // A greeting needs facePaint. Keep the current page and restart its
+        // display duration when the arm returns, even if its deadline passed.
+        if (arm < 0 && !greet && !greeting && book(p,t)) return;
+        auto advance = [&](int &cursor, NSString *track) {
+            if (cursor < 0) {
+                cursor = 0;
+                nextFrame = t + 1./30;
+            } else if (t + 1.e-6 >= nextFrame) {
+                // Never drop an unpresented key, even after occlusion or a slow decode.
+                nextFrame = max(t, nextFrame+1./30);
+                if (++cursor >= (int)[index[track] count]) cursor = -1;
+            }
+            return cursor;
+        };
+        if (arm >= 0 || greet || greeting) {
+            if (page >= 0) pageEnd = 0;
+            // An invitation arriving during a manual wave doesn't own that arm.
+            if (arm < 0) invitationArm = greeting && !greet;
+            greet = false;
+            p.wave = advance(arm,@"wave");
+            if (arm < 0) invitationArm = false;
+            p.face = 0;
+            return;
+        }
+        if (t < resumeAt || t < hold || p.touch) {
+            // A passing pointer holds the exact contact. Explicit face or
+            // conversation changes may temporarily take over the front view.
+            if (stride >= 0 && t >= hold && !press) {
+                p.face = 0;
+                p.walk = stride;
+            }
+            nextFrame = t;
+            return;
+        }
+        if (stride < 0 && t < nextWalk) return;
+        if (stride < 0) previousX = 0;
+        p.walk = advance(stride,@"walk");
+        if (stride < 0) {
+            nextWalk = t+45;
+            return;
+        }
+        p.face = 0;
+        NSArray *row = index[@"walk"][stride];
+        double x = [row[2] doubleValue];
+        p.travel = x-previousX;
+        previousX = x;
+    }
+    void step(Pose &p, double t, Event event, NSDictionary *packet, bool greeting) {
+        bool speaking = [packet[@"phase"] isEqual:@"speaking"];
+        bool listening = [packet[@"phase"] isEqual:@"listening"];
+        id style = packet[@"style"];
+        id mood = style == NSNull.null ? nil : style[@"state"];
+        if (event.type == Input::press && event.action == Event::normal) {
+            expression = (expression+1)%11;
+            hold = t+4;
+        }
+        if (speaking && speechAt < 0) speechAt = t;
+        if (!speaking) speechAt = -1;
+        if (speaking) {
+            double u = t-speechAt;
+            p.open = (.5-.5*cos(u*2*M_PI*3.7))*(.64+.25*sin(11*u));
+            p.smile = [mood isEqual:@"engaged"] ? .84 : .22;
+        }
+        p.face = speaking ? 0 : t < hold ? expression : listening ? 6 :
+                 [mood isEqual:@"engaged"] ? 1 : [mood isEqual:@"fading"] ? 4 : 0;
+        act(p,t,event,speaking || listening,greeting);
+        if (!blinkAt || t >= blinkAt+.22) blinkAt = t+4+arc4random_uniform(5001)*.001;
+        if (!p.face && p.book<0 && t >= blinkAt) {
+            double ms = (t-blinkAt)*1000;
+            p.blink = ms < 70 ? 1 : ms < 150 ? 2 : 1;
+        }
+    }
+};
