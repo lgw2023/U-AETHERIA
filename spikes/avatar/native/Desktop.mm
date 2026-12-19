@@ -159,10 +159,24 @@ void evidence(NSDictionary *body) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"本机连接与权限";
     alert.informativeText = [NSString stringWithFormat:
-        @"%@ · %@\n%@\n%@\n聊天和浮窗无需录屏、辅助功能或麦克风。可退出后重新打开应用以更换本次密钥。",
+        @"%@ · %@\n%@\n%@\n聊天和浮窗无需录屏、辅助功能或麦克风。清除将停止当前连接并重新打开引导，保留角色、会话和文字服务设置。",
         _epoch && _host.running ? @"Core 已连接" : @"等待本机服务", _hasKey ? @"已提供密钥，请在文字服务核对" : @"未加载本次密钥",
         _package ? @"已验证角色包" : @"未加载签名角色包", _root];
-    [alert runModal];
+    [alert addButtonWithTitle:@"完成"];
+    if (_bundled) [alert addButtonWithTitle:@"清除已保存密钥"];
+    if ([alert runModal] != NSAlertSecondButtonReturn) return;
+    if (!clearDialogueKey(_root)) {
+        NSAlert *error = [NSAlert new];
+        error.messageText = @"未能清除钥匙串密钥，当前连接未改变";
+        [error runModal];
+        return;
+    }
+    // Host and Core inherited the credential at launch. Join the whole tree
+    // and replace the UI process so no old worker or NSTask retains it.
+    [self finish];
+    const char *exe = NSBundle.mainBundle.executablePath.fileSystemRepresentation;
+    execl(exe,exe,(char *)nullptr);
+    startupError(@"密钥已清除。请重新打开应用。");
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 - (void)start:(NSPanel *)panel {
@@ -170,7 +184,7 @@ void evidence(NSDictionary *body) {
     socketPath = [_root stringByAppendingPathComponent:@"host.sock"];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"petPreferences":[ui stringByAppendingPathComponent:@"prefs"]}];
     _menu = [NSMenu new];
-    for (NSArray *row in @[@[@"快捷聊天…",@"chat:"], @[@"主动陪伴设置…",@"settings:"], @[@"本机连接与权限…",@"status:"], @[@"退出应用",@"quit:"]]) {
+    for (NSArray *row in @[@[@"快捷聊天…",@"chat:"], @[@"主动陪伴设置…",@"settings:"], @[@"状态与设置…",@"status:"], @[@"退出应用",@"quit:"]]) {
         NSMenuItem *entry = [_menu addItemWithTitle:row[0] action:NSSelectorFromString(row[1]) keyEquivalent:@""];
         entry.target = self;
     }
