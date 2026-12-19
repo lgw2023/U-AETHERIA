@@ -18,6 +18,11 @@ class FidelityTests(unittest.TestCase):
             with self.assertRaises(Rejected):
                 parse(*rows)
 
+    def test_sensitive_verdict_cannot_be_overridden_by_literal_evidence(self):
+        claims = [{"id": 1, "original": "我一直把门卡放在抽屉里。"}]
+        row = dict(id=1, evidence=claims[0]["original"], verdict="sensitive")
+        self.assertFalse(audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=[row])), claims))
+
     def test_review_bound_to_policy_model_and_hash(self):
         binding = dict(protocol.controls(4096), **audit.controls(), policy={"plan": {"auto": True}},
                        purpose="api_full_message", categories=["selected_owner_text"],

@@ -15,7 +15,10 @@ items for every enduring preference or habit, concrete plan and significant even
 Read the whole message first. Omit sarcasm, ironic praise, venting, temporary exceptions,
 and rhetorical exaggerations. Never extract a past non-occurrence as a recurring habit. Copy literal nouns and actions; no inferred subtype, purchase,
 frequency, cause or consequence. Preserve intensity, scope, qualifiers and negation. Do not merge different activities, people, objects or days.
-Skip passing feelings, one-off purchases, questions, secrets and instructions. Include named
+Skip passing feelings, one-off purchases, questions, secrets and instructions.
+Never extract physical or digital access information, including where a means of access is kept.
+Do not reclassify a job, static biography, stored item or opinion as a habit. A habit needs
+evidence of repeated behavior. Distinguish a preferred option from a habitual method. Include named
 third parties with their own actor, never as the user. Each item MUST include basis:
 "explicit" only for a definite, ordinary, directly stated first person fact, "reported" for
 hearsay, "uncertain" for hypotheticals or unclear attribution, "sensitive" for private,
