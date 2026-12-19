@@ -108,10 +108,15 @@ def compare(proposals, snapshot, encoder):
                     decision = ("ambiguous", target, None)
                 continue
             same_object = affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
+            # A cancellation often names the whole itinerary instead of a
+            # destination. Require both semantic signals and a unique live
+            # plan. This can only propose a review, never apply the change.
+            if cancellation and score >= 0.80 and affinity >= 0.70:
+                same_object = True
             if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
-                replaces
+                replaces and prior in ("like", "habit", "dislike")
                 or {prior, stance} in ({"like", "dislike"}, {"habit", "dislike"})
                 or old["phase"] == "planned"
                 and data["phase"] == "cancelled"
