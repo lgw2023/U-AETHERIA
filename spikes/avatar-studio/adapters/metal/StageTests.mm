@@ -102,6 +102,50 @@ static void retryInvitation(NSDictionary *index) {
     check(cancelled.next(1.05,{},rest) && rest.wave<0,"cancel before retry");
 }
 
+static void feedback(NSDictionary *index) {
+    Motion m{};
+    m.stage.index=index;
+    m.caps={{-1,1},{-1,1},{-1,1}};
+    NSMutableDictionary *row = [@{@"core_epoch":@"00000000000000000000000000000000",
+                  @"presentation_generation":@1, @"sequence":@1,
+                  @"command_id":@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  @"expires_at":@(floor(wall())+1900), @"style":NSNull.null,
+                  @"phase":@"idle", @"invite":NSNull.null} mutableCopy];
+    row[@"memoryCommittedPulse"]=@1;
+    check(!m.accept(row,wall()),"reject numeric feedback");
+    row[@"memoryCommittedPulse"]=@YES;
+    row[@"reason"]=@"private";
+    check(!m.accept(row,wall()),"reject unknown field");
+    [row removeObjectForKey:@"reason"];
+    auto frame = [&](double t) {
+        Pose p;
+        check(m.next(t,{},p),"feedback due");
+        m.publish(p,t);
+        check(!m.contribution && m.invite<0 && !m.waveRequested,"no invitation receipt");
+        return p;
+    };
+    check(m.accept([row copy],wall()),"accept pulse");
+    frame(1);
+    auto nod=frame(1.34);
+    check(nod.face==1 && nod.b<m.baseline.b,"soft memory nod");
+    check(!frame(1.7).face && m.stage.feedbackAt<0,"end pulse");
+    [row removeObjectForKey:@"memoryCommittedPulse"];
+    row[@"hasPendingReflection"]=@YES;
+    row[@"sequence"]=@2;
+    check(m.accept([row copy],wall()),"review pending");
+    frame(2);
+    check(frame(2.34).face==1,"review nod");
+    row[@"sequence"]=@3;
+    check(m.accept([row copy],wall()),"refresh pending");
+    check(!frame(3).face && m.stage.feedbackAt<0,"no repeated nudges");
+    row[@"sequence"]=@4;
+    row[@"phase"]=@"thinking";
+    row[@"expires_at"]=@(ceil(wall())+2001);
+    check(!m.accept(row,wall()),"hard deadline");
+    row[@"expires_at"]=@(floor(wall())+1900);
+    check(m.accept(row,wall()),"accept thinking");
+}
+
 static void conversation(NSDictionary *index) {
     auto sample = [&](NSString *phase, NSString *mood, optional<double> aperture = nullopt) {
         Motion m{};
@@ -156,6 +200,7 @@ int main(int argc, char **argv) {
         r.load(@(argv[1]));
         check(r.pool.file && !r.pool.resident, "lazy");
         r.setup(@(argv[2]));
+        feedback(r.pool.index);
         conversation(r.pool.index);
         cancelInvitation(r.pool.index);
         retryInvitation(r.pool.index);

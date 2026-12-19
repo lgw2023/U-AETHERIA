@@ -90,11 +90,15 @@ struct Motion {
         last = t;
     }
     bool accept(NSDictionary *p, double now) {
-        if (!exact(p, @[
-                @"core_epoch", @"presentation_generation", @"sequence", @"command_id", @"expires_at",
-                @"style", @"phase", @"invite"
-            ]))
-            return false;
+        if (![p isKindOfClass:NSDictionary.class]) return false;
+        NSMutableArray *keys = [@[@"core_epoch", @"presentation_generation", @"sequence",
+                                  @"command_id", @"expires_at", @"style", @"phase", @"invite"] mutableCopy];
+        for (NSString *flag in @[@"hasPendingReflection",@"memoryCommittedPulse"]) {
+            if (!p[flag]) continue;
+            if (CFGetTypeID((__bridge CFTypeRef)p[flag]) != CFBooleanGetTypeID()) return false;
+            [keys addObject:flag];
+        }
+        if (!exact(p,keys)) return false;
         for (NSString *k in binding)
             if (![binding[k] isEqual:p[k]])
                 return false;
@@ -215,6 +219,7 @@ struct Motion {
                 pending.hold=max(pending.hold,t+.25);
             }
             pending.step(p,t,event,live ? packet : nil,waveRequested,mouthOpen);
+            due |= pending.feedbackAt >= 0 || stage.feedbackAt >= 0;
             if (pending.workReply>=0) {
                 p.b=clamp(p.b+.10*contribution,-1.,1.);
                 p.dy=clamp(p.dy-.35*contribution,-1.,1.);

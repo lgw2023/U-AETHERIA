@@ -20,6 +20,8 @@ class AvatarProjection:
         self.surface = sha256(uuid4().bytes).hexdigest()
         self.sequence = 0
         self.retired = False
+        # Opening a surface must not replay old writes. The cursor stays local.
+        self.memory_revision = core.store.memory_projection.revision(scope[:2])
 
     @property
     def binding(self):
@@ -41,6 +43,37 @@ class AvatarProjection:
 
     def claimed_invitation(self):
         return None  # Ordinary previews never project a claim.
+
+    def _feedback(self):
+        """Only positive flags cross the renderer boundary, never ledger identities."""
+        store = self.core.store
+        revision = store.memory_projection.revision(self.scope[:2])
+        flags = {}
+        if revision > self.memory_revision:
+            committed = store.db.execute("""
+                SELECT 1 FROM memory_reviews r
+                JOIN memory_versions v ON v.review_id=r.id AND v.status='active'
+                JOIN characters c ON c.id=v.character_id AND c.permission_version=v.permission_version
+                JOIN memory_source_links l USING(memory_id,version)
+                JOIN memory_evidence e ON e.id=l.evidence_id
+                JOIN experience_sources x USING(source_event_id)
+                JOIN conversation_turns q USING(operation)
+                JOIN conversations d ON d.id=x.conversation_id
+                WHERE (r.owner_id,r.character_id,x.conversation_id)=(?,?,?)
+                  AND r.seq>? AND r.seq<=? AND q.context_generation=d.context_generation
+                  AND q.withdrawn_at IS NULL AND (v.valid_until IS NULL OR v.valid_until>?)
+                  AND NOT EXISTS (SELECT 1 FROM memory_invalidations i
+                                  WHERE (i.memory_id,i.version)=(v.memory_id,v.version))
+                  AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s WHERE s.operation=x.operation)
+                LIMIT 1
+            """, (*self.scope, self.memory_revision, revision, now_ms())).fetchone()
+            if committed:
+                flags["memoryCommittedPulse"] = True
+        # Reuse the permission, context and evidence filters of the review inbox.
+        if self.core.reflection.inbox(self.scope, 2**63-1)["items"]:
+            flags["hasPendingReflection"] = True
+        self.memory_revision = revision
+        return flags
 
     async def snapshot(self):
         item = await self._command("workshop_state")
@@ -95,6 +128,7 @@ class AvatarProjection:
         if phase == "idle" and (event := self.claimed_invitation()):
             invite = dict(event_id=event["event_id"])
             expires = min(expires, event["expires_at"])
+        feedback = {} if invite else self._feedback()
         self.sequence += 1
-        return dict(**self.binding, command_id=item["command_id"], expires_at=expires,
+        return dict(**self.binding, **feedback, command_id=item["command_id"], expires_at=expires,
                     sequence=self.sequence, phase=phase, style=style, invite=invite)

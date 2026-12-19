@@ -9,6 +9,9 @@ struct StageMotion {
     NSDictionary *index = nil;
     double blinkAt = 0, hold = -1, speechAt = -1;
     StageSwing swing;
+    double feedbackAt = -1;
+    long long feedbackSequence = 0;
+    bool reviewPending = false;
     int expression = 0, color = 0, busyWork = -1;
     double aimY = 0, gazeY = 0, gazeAt = 0;
     int stride = -1, arm = -1;
@@ -174,6 +177,25 @@ struct StageMotion {
             color=(color+1)%3;
         p.color=color;
         act(p,t,event,busy,greeting);
+        // A rising inbox edge or one new commit can nod once. Keep this
+        // independent of the attested invitation pulse and user gestures.
+        if (packet && packet[@"invite"] == NSNull.null) {
+            bool review = [packet[@"hasPendingReflection"] boolValue];
+            auto sequence = [packet[@"sequence"] longLongValue];
+            if ((review && !reviewPending) ||
+                ([packet[@"memoryCommittedPulse"] boolValue] && feedbackSequence != sequence))
+                feedbackAt = t;
+            reviewPending = review;
+            feedbackSequence = sequence;
+        }
+        if (!packet || packet[@"invite"] != NSNull.null || p.touch || event.type != Input::none ||
+            p.walk>=0 || p.wave>=0 || p.book>=0 || t-feedbackAt >= .68) feedbackAt = -1;
+        if (feedbackAt >= 0) {
+            double nod = pow(sin(M_PI*(t-feedbackAt)/.68),2);
+            p.h = clamp(p.h+.12*nod,-1.,1.);
+            p.b = clamp(p.b-.28*nod,-1.,1.);
+            if (!busy && !p.face && nod>.15) p.face = 1;
+        }
         double drive=p.h+.16*p.g+.12*gazeY;
         if (p.wave>=0) drive+=.32*[index[@"wave"][p.wave][0] doubleValue]*sin(.40*p.wave);
         if (p.walk>=0) {

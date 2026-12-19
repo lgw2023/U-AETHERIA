@@ -67,6 +67,34 @@ class SignalTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
         self.apply("emotion", "stop", 1)
         self.assertIsNone((await self.preview.snapshot())["style"])
 
+    async def test_feedback_is_scoped_minimal_and_not_replayed(self):
+        from m0.tests.test_memory import scopes_card
+        complete(self.store, self.scope, "prior", "private", "private")
+        other = scopes_card(self.store, self.scope.character_id)
+        social.approved(self.store, other, ["我喜欢咖啡"])
+        self.assertNotIn("memoryCommittedPulse", await self.preview.snapshot())
+        memory = social.approved(self.store, self.scope, ["我们一起完成了阅读计划"])
+        row = await self.preview.snapshot()
+        self.assertIs(row["memoryCommittedPulse"], True)
+        self.assertNotIn(memory, json.dumps(row))
+        self.assertNotIn("阅读", json.dumps(row, ensure_ascii=False))
+        self.assertNotIn("memoryCommittedPulse", await self.preview.snapshot())
+        rebound = AvatarProjection(self.core, self.scope, 5)
+        self.assertNotIn("memoryCommittedPulse", await rebound.snapshot())
+        self.store.memory.review(self.scope.character_id, memory, "forget",
+                                 dict(action="forget", expected_version=1))
+        self.assertNotIn("memoryCommittedPulse", await self.preview.snapshot())
+
+    async def test_review_presence_only_after_validation(self):
+        complete(self.store, self.scope, "prior", "private", "private")
+        with patch.object(self.core.reflection, "inbox", return_value={
+                "items": [{"id":"private", "reason":"private"}]}) as inbox:
+            row = await self.preview.snapshot()
+            inbox.assert_called_once_with(self.scope, 2**63-1)
+            self.assertIs(row["hasPendingReflection"], True)
+            self.assertNotIn("private", json.dumps(row))
+        self.assertNotIn("hasPendingReflection", await self.preview.snapshot())
+
     async def test_only_displayed_current_invitation(self):
         complete(self.store, self.scope, "prior", "private", "private")
         self.wall = now_ms() - 3600000

@@ -91,7 +91,9 @@ async def project(core, fd, parent):
                 receipt.sending(packet)
             nonce = token_hex(16)
             interval = cadence(core, receipt, packet)
-            marker = (generation, key, packet and packet["command_id"])
+            marker = (generation, key, packet and packet["command_id"],
+                      packet and packet.get("hasPendingReflection"),
+                      packet and packet.get("memoryCommittedPulse") and packet["sequence"])
             # Only a neutral, unchanged projection can go quiet. Styled commands
             # have their own expiry and must be renewed on the UI thread.
             quiet = interval == 1 and not (packet and packet["style"])
