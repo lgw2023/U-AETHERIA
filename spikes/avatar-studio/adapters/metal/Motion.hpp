@@ -173,7 +173,7 @@ struct Motion {
             }
             if ([packet[@"phase"] isEqual:@"listening"])
                 g = .9 * g + .045;
-            if (stage.index && [packet[@"phase"] isEqual:@"thinking"]) {
+            if ((stage.index || floating.rig) && [packet[@"phase"] isEqual:@"thinking"]) {
                 h = .15 + .06*sin(t*2.1);
                 g = -.38 + .09*cos(t*1.6);
             }

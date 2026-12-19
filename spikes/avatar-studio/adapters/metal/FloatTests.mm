@@ -80,6 +80,10 @@ int main(int argc, char **argv) {
             m.publish(p,0);
             m.next(tap?.13:[name isEqual:@"speaking"]?.16:.30,{},p);
             if (invite) check(m.contribution>.99 && p.face==5,"invitation");
+            if ([name isEqual:@"thinking"])
+                check(p.face==[rig[@"states"][name][0] intValue] &&
+                      abs(p.h-m.baseline.h)>.01 && abs(p.g-m.baseline.g)>.01,
+                      "float thinking uses the manifest face and moves off idle");
             if (tap) check(p.face==3 && p.floating.z>1.02,"tap");
             if (memory) check(m.nextFloat.nod==0 && p.floating.x>3,"nod once");
             if ([name isEqual:@"speaking"]) check(p.open>.5,"speech");
