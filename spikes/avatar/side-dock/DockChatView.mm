@@ -84,18 +84,141 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
 }
 @end
 
+@interface DockTool : NSButton
+@property(nonatomic) BOOL hovering, active, light;
+@end
+
+@implementation DockTool
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea *area in self.trackingAreas)
+        if (area.owner == self) [self removeTrackingArea:area];
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+        owner:self userInfo:nil]];
+}
+- (void)mouseEntered:(NSEvent *)event { _hovering = YES; self.needsDisplay = YES; }
+- (void)mouseExited:(NSEvent *)event { _hovering = NO; self.needsDisplay = YES; }
+- (void)drawRect:(NSRect)rect {
+    if (_active || _hovering) {
+        NSBezierPath *disc = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(self.bounds,.5,.5)];
+        [(_active ? lilac(_light,.24) : [NSColor colorWithWhite:1 alpha:_light ? .64 : .16]) setFill];
+        [disc fill];
+        [lilac(_light,.25) setStroke];
+        [disc stroke];
+    }
+    [super drawRect:rect];
+}
+@end
+
+static DockTool *tool(NSView *parent, SEL action, NSString *hint) {
+    DockTool *b = [DockTool buttonWithTitle:@"" target:parent action:action];
+    b.bordered = NO;
+    b.imagePosition = NSImageOnly;
+    b.focusRingType = NSFocusRingTypeNone;
+    b.toolTip = b.accessibilityLabel = hint;
+    [parent addSubview:b];
+    return b;
+}
+
+static NSAttributedString *prose(NSString *text, CGFloat size) {
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.minimumLineHeight = style.maximumLineHeight = round(size * 1.47);
+    style.lineBreakMode = NSLineBreakByWordWrapping;
+    style.lineBreakStrategy = NSLineBreakStrategyPushOut;
+    return [[NSAttributedString alloc] initWithString:text attributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:size], NSParagraphStyleAttributeName: style
+    }];
+}
+
+// One card surface for both the inline citation and the chronological archive.
+@interface DockBookmark : DockStack
+@property(nonatomic) BOOL disclosed;
+@property(nonatomic, copy) void (^resize)(void);
+@property(nonatomic, copy) void (^jump)(void);
+- (instancetype)initWithMemory:(DockMemoryCard *)memory archived:(BOOL)archived;
+- (CGFloat)arrange:(CGFloat)width light:(BOOL)light;
+@end
+
+@implementation DockBookmark {
+    NSTextField *_title, *_body, *_source, *_tech;
+    NSButton *_details, *_return;
+    BOOL _light;
+}
+- (instancetype)initWithMemory:(DockMemoryCard *)memory archived:(BOOL)archived {
+    if (!(self = [super init])) return nil;
+    if (archived) {
+        _title = label(self, [@"✦  " stringByAppendingString:memory.title], 14);
+        _title.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
+        _return = button(self,self,@selector(back:),@"回到对应对话");
+        _return.title = @"回到对应对话  ↗";
+        _return.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    }
+    _body = label(self, @"", 13);
+    _body.attributedStringValue = prose(memory.body,13);
+    _source = label(self, memory.source, 11);
+    _details = button(self,self,@selector(toggleDetails:),@"技术详情");
+    _details.font = [NSFont systemFontOfSize:11];
+    DockTechDetail *d = memory.detail;
+    _tech = label(self, [NSString stringWithFormat:@"模型  %@\n路由  %@\n人格  %@",d.model,d.route,d.persona],11);
+    return self;
+}
+- (void)back:(id)sender { if (_jump) _jump(); }
+- (void)toggleDetails:(id)sender { _disclosed = !_disclosed; _resize(); }
+
+- (void)drawRect:(NSRect)dirty {
+    CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+    if (h < 2) return;
+    [[NSColor colorWithWhite:1 alpha:_light ? .87 : .28] setFill];
+    NSRectFill(NSMakeRect(13,0,w-26,1));
+    if (h < 26) return;
+    NSGradient *glint = [[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithSRGBRed:.62 green:.59 blue:1 alpha:1]
+        endingColor:[NSColor colorWithSRGBRed:.99 green:.81 blue:.51 alpha:1]];
+    [glint drawInBezierPath:[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1,12,2,h-24)
+        xRadius:1 yRadius:1] angle:90];
+}
+
+- (CGFloat)arrange:(CGFloat)width light:(BOOL)light {
+    _light = light;
+    CGFloat inner = MAX(1,width-34), y = 11;
+    if (_title) {
+        _title.frame = NSMakeRect(16,y,inner,21);
+        _title.textColor = lilac(light);
+        y += 24;
+    }
+    _body.frame = NSMakeRect(16,y,inner,measure(_body,inner));
+    _body.textColor = ink(light);
+    y = NSMaxY(_body.frame)+4;
+    _source.frame = NSMakeRect(16,y,inner,16);
+    _source.textColor = ink(light,.67);
+    _details.frame = NSMakeRect(13,y+18,68,20);
+    _details.title = _disclosed ? @"技术详情  ▾" : @"技术详情  ▸";
+    _details.contentTintColor = ink(light,.72);
+    _return.frame = NSMakeRect(width-114,y+18,103,20);
+    _return.contentTintColor = lilac(light);
+    _tech.frame = NSMakeRect(16,y+43,inner,measure(_tech,inner));
+    _tech.textColor = ink(light,.83);
+    _tech.hidden = !_disclosed;
+    glass(self,14,[NSColor colorWithWhite:1 alpha:light ? .55 : .084],lilac(light,.16));
+    self.needsDisplay = YES;
+    return _disclosed ? NSMaxY(_tech.frame)+11 : y+46;
+}
+@end
+
 @interface DockRow : DockStack
 @property(nonatomic) DockMessage *message;
-@property(nonatomic, readonly) NSButton *chip, *details;
-@property(nonatomic) BOOL opened, disclosed;
+@property(nonatomic, readonly) NSButton *chip;
+@property(nonatomic) BOOL opened;
 @property(nonatomic) CGFloat reveal;
 @property(nonatomic, copy) void (^resize)(void);
 - (CGFloat)arrange:(CGFloat)width light:(BOOL)light;
 @end
 
 @implementation DockRow {
-    NSTextField *_copy, *_body, *_source, *_tech;
-    DockStack *_card, *_echo;
+    NSTextField *_copy;
+    DockBookmark *_card;
+    DockStack *_echo;
 }
 
 - (instancetype)init {
@@ -109,35 +232,19 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
 
 - (void)setMessage:(DockMessage *)message {
     _message = message;
-    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
-    style.lineSpacing = 4;
-    style.lineBreakMode = NSLineBreakByWordWrapping;
-    _copy.attributedStringValue = [[NSAttributedString alloc] initWithString:message.text attributes:@{
-        NSFontAttributeName: [NSFont systemFontOfSize:message.fromUser ? 13.5 : 15],
-        NSParagraphStyleAttributeName: style
-    }];
+    _copy.attributedStringValue = prose(message.text,message.fromUser ? 13.5 : 15);
     DockMemoryCard *memory = message.memory;
     if (!memory || _chip) return;
     _chip = button(self, self, @selector(toggleMemory:), @"查看记忆");
-    _card = [DockStack new];
+    _card = [[DockBookmark alloc] initWithMemory:memory archived:NO];
+    __weak DockRow *weak = self;
+    _card.resize = ^{ weak.resize(); };
     [self addSubview:_card];
-    _body = label(_card, memory.body, 13);
-    _source = label(_card, memory.source, 11);
-    _details = button(_card, self, @selector(toggleDetails:), @"技术详情");
-    _details.font = [NSFont systemFontOfSize:11];
-    DockTechDetail *d = memory.detail;
-    _tech = label(_card, [NSString stringWithFormat:@"模型  %@\n路由  %@\n人格  %@",
-        d.model, d.route, d.persona], 11);
 }
 
 - (void)toggleMemory:(id)sender {
     _opened = !_opened;
-    _disclosed = NO;
-    _resize();
-}
-
-- (void)toggleDetails:(id)sender {
-    _disclosed = !_disclosed;
+    _card.disclosed = NO;
     _resize();
 }
 
@@ -165,27 +272,14 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
     glass(_chip, 12.5, lilac(light,.12), lilac(light,.34));
     _chip.layer.masksToBounds = NO;
     h += 32;
-    CGFloat inner = width - 36;
-    CGFloat bodyHeight = measure(_body,inner);
-    _body.frame = NSMakeRect(14,10,inner,bodyHeight);
-    _body.textColor = ink(light);
-    _source.frame = NSMakeRect(14,bodyHeight+14,inner,16);
-    _source.textColor = ink(light,.68);
-    _details.frame = NSMakeRect(10,bodyHeight+33,68,18);
-    _details.title = _disclosed ? @"技术详情  ▾" : @"技术详情  ▸";
-    _details.contentTintColor = ink(light,.67);
-    _tech.frame = NSMakeRect(14,bodyHeight+55,inner,measure(_tech,inner));
-    _tech.textColor = ink(light,.8);
-    _tech.hidden = !_disclosed;
-    CGFloat full = bodyHeight + 59 + (_disclosed ? NSHeight(_tech.frame)+5 : 0);
+    CGFloat full = [_card arrange:width-8 light:light];
     _card.frame = NSMakeRect(2,h+7,width-8,round(full * _reveal));
     _card.hidden = !_reveal;
-    glass(_card, 15, [NSColor colorWithWhite:1 alpha:light ? .5 : .075], lilac(light,.24));
     return h + round((full+7) * _reveal);
 }
 @end
 
-@interface DockChatView () <NSTextViewDelegate>
+@interface DockChatView () <NSTextViewDelegate, NSTextFieldDelegate>
 @end
 
 @implementation DockChatView {
@@ -193,7 +287,12 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
     id<DockTurnStream> _stream;
     NSUInteger _generation;
     NSTextField *_status, *_placeholder, *_spark;
-    NSButton *_pin, *_fold, *_send;
+    DockTool *_pin, *_fold, *_expand;
+    NSButton *_send, *_dialogue, *_memories, *_title, *_create;
+    DockStack *_tabs, *_threads, *_timeline, *_searchBar;
+    NSScrollView *_drawer, *_archive;
+    NSTextField *_search, *_empty;
+    BOOL _browsing, _choosing;
     NSScrollView *_flow, *_input;
     DockStack *_stack, *_composer;
     DockEditor *_entry;
@@ -209,10 +308,11 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
     if (!(self = [super initWithFrame:NSMakeRect(0,0,336,412)])) return nil;
     self.wantsLayer = YES;
     _service = service;
-    _status = label(self, @"栖光  ·  在你桌边", 13);
+    _status = label(self, @"✦  栖光  ·  在你桌边", 13);
     _status.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
-    _pin = button(self, self, @selector(pin:), @"固定展开");
-    _fold = button(self, self, @selector(fold:), @"收起  Esc");
+    _pin = tool(self, @selector(pin:), @"固定展开");
+    _expand = tool(self, @selector(expand:), @"展开侧刃");
+    _fold = tool(self, @selector(fold:), @"收起  Esc");
     _stack = [DockStack new];
     _flow = scroll(self, _stack);
     _composer = [DockStack new];
@@ -238,6 +338,32 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
     _spark.wantsLayer = YES;
     _inputHeight = 20;
     for (DockMessage *m in service.initialMessages) [self append:m];
+    _tabs = [DockStack new];
+    [self addSubview:_tabs];
+    _dialogue = button(_tabs,self,@selector(selectTab:),@"对话");
+    _memories = button(_tabs,self,@selector(selectTab:),@"记忆星匣");
+    _dialogue.title = @"对话";
+    _memories.title = @"记忆星匣";
+    _title = button(self,self,@selector(toggleDrawer:),@"切换会话");
+    _title.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
+    _title.alignment = NSTextAlignmentLeft;
+    _threads = [DockStack new];
+    _drawer = scroll(self,_threads);
+    _searchBar = [DockStack new];
+    [self addSubview:_searchBar];
+    _search = [NSTextField textFieldWithString:@""];
+    _search.bordered = NO;
+    _search.drawsBackground = NO;
+    _search.usesSingleLineMode = YES;
+    _search.placeholderString = @"按关键词查找记忆…";
+    _search.accessibilityLabel = @"过滤记忆";
+    _search.focusRingType = NSFocusRingTypeNone;
+    _search.delegate = self;
+    [_searchBar addSubview:_search];
+    _timeline = [DockStack new];
+    _archive = scroll(self,_timeline);
+    _entry.string = service.currentConversation.draft;
+    _placeholder.hidden = _entry.string.length > 0;
     self.light = NO;
     [self refreshStream];
     return self;
@@ -259,7 +385,16 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
     _placeholder.textColor = ink(light,.58);
     _status.textColor = ink(light,.82);
     _spark.textColor = lilac(light);
-    _fold.contentTintColor = ink(light,.7);
+    for (DockTool *b in @[_pin,_expand,_fold]) {
+        b.light = light;
+        b.contentTintColor = ink(light,.78);
+        b.needsDisplay = YES;
+    }
+    _title.contentTintColor = _search.textColor = ink(light);
+    glass(_tabs,16,ink(light,.06),ink(light,.12));
+    glass(_drawer,16,[NSColor colorWithWhite:1 alpha:light ? .48 : .07],lilac(light,.18));
+    glass(_searchBar,17,[NSColor colorWithWhite:1 alpha:light ? .56 : .08],ink(light,.14));
+    if (_choosing) [self populateDrawer];
     _send.contentTintColor = light ? NSColor.whiteColor : ink(YES);
     glass(_send,16,lilac(light,.95),lilac(light,.35));
     glass(_composer,23,[NSColor colorWithWhite:1 alpha:light ? .64 : .105],ink(light,.18));
@@ -269,6 +404,8 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
 
 - (void)setPinned:(BOOL)pinned {
     _pinned = pinned;
+    _pin.active = pinned;
+    _pin.needsDisplay = YES;
     _pin.toolTip = pinned ? @"取消固定" : @"固定展开";
     _pin.accessibilityLabel = _pin.toolTip;
     symbol(_pin, pinned ? @"pin.fill" : @"pin", 14);
@@ -284,14 +421,197 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
 - (void)pin:(id)sender { self.pinned = !_pinned; }
 - (void)fold:(id)sender { if (_collapse) _collapse(); }
 
+- (void)expand:(id)sender { if (_toggleBlade) _toggleBlade(); }
+
+- (void)setBlade:(BOOL)blade {
+    _blade = blade;
+    _choosing = _browsing = NO;
+    [self arrange:NO];
+    self.needsLayout = YES;
+}
+
+- (void)selectTab:(NSButton *)sender {
+    BOOL archive = sender == _memories;
+    if (archive == _browsing) return;
+    _browsing = archive;
+    _choosing = NO;
+    if (archive) [self populateArchive];
+    [self arrange:NO];
+    [self.window makeFirstResponder:archive ? (NSView *)_search : _entry];
+}
+
+- (void)controlTextDidChange:(NSNotification *)note {
+    if (note.object == _search) [self populateArchive];
+}
+
+- (void)populateArchive {
+    _timeline.subviews = @[];
+    __weak DockChatView *weak = self;
+    for (DockMemoryLink *link in [_service memoriesMatching:_search.stringValue]) {
+        DockBookmark *card = [[DockBookmark alloc] initWithMemory:link.card archived:YES];
+        card.resize = ^{ [weak arrangeArchive]; };
+        card.jump = ^{ [weak switchTo:link.conversationID message:link.messageIndex]; };
+        [_timeline addSubview:card];
+    }
+    _empty = _timeline.subviews.count ? nil : label(_timeline,@"没有找到这条记忆，换个词试试。",13);
+    [self arrangeArchive];
+    [_timeline scrollPoint:NSZeroPoint];
+}
+
+- (void)arrangeArchive {
+    CGFloat w = NSWidth(self.bounds), y = 2;
+    for (DockBookmark *card in _timeline.subviews) {
+        if ((NSView *)card == _empty) {
+            _empty.frame = NSMakeRect(4,16,w-8,22);
+            _empty.textColor = ink(_light,.74);
+            break;
+        }
+        CGFloat height = [card arrange:w-8 light:_light];
+        card.frame = NSMakeRect(2,y,w-8,height);
+        y += height + 12;
+    }
+    _timeline.frame = NSMakeRect(0,0,w,MAX(y-10,NSHeight(_archive.bounds)));
+}
+
+- (void)toggleDrawer:(id)sender {
+    _choosing = !_choosing;
+    if (_choosing) [self populateDrawer];
+    [self arrange:NO];
+    if (_choosing) [_threads scrollPoint:NSZeroPoint];
+}
+
+- (void)populateDrawer {
+    _threads.subviews = @[];
+    _create = button(_threads,self,@selector(newThread:),@"新建会话");
+    _create.title = @"＋  新建会话";
+    _create.contentTintColor = lilac(_light);
+    NSString *current = _service.currentConversation.identifier;
+    for (DockConversation *thread in _service.conversations) {
+        BOOL selected = [thread.identifier isEqual:current];
+        NSButton *b = button(_threads,self,@selector(choose:),thread.title);
+        b.identifier = thread.identifier;
+        b.alignment = NSTextAlignmentLeft;
+        b.cell.wraps = YES;
+        NSString *name = [NSString stringWithFormat:@"  %@%@\n",thread.title,selected ? @"   ✓" : @""];
+        NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:name attributes:@{
+            NSFontAttributeName:[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName:selected ? lilac(_light) : ink(_light)
+        }];
+        NSString *preview = thread.messages.lastObject.text ?: @"还没有消息";
+        preview = [[preview componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
+            componentsJoinedByString:@" "];
+        NSMutableParagraphStyle *line = [NSMutableParagraphStyle new];
+        line.lineBreakMode = NSLineBreakByTruncatingTail;
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@"  " stringByAppendingString:preview]
+            attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11.5],
+                NSParagraphStyleAttributeName:line, NSForegroundColorAttributeName:ink(_light,.69)}]];
+        b.attributedTitle = text;
+        if (selected) glass(b,10,lilac(_light,.12),lilac(_light,.08));
+    }
+}
+
+- (void)newThread:(id)sender { [self switchTo:nil message:NSNotFound]; }
+- (void)choose:(NSButton *)sender {
+    if ([sender.identifier isEqual:_service.currentConversation.identifier]) [self toggleDrawer:sender];
+    else [self switchTo:sender.identifier message:NSNotFound];
+}
+
+- (void)switchTo:(NSString *)identifier message:(NSUInteger)index {
+    [self.window makeFirstResponder:nil];
+    [self stop];
+    [_animation invalidate];
+    [_service saveDraft:_entry.string];
+    if (identifier) {
+        if (![_service selectConversation:identifier]) return;
+    } else [_service createConversation];
+    DockConversation *thread = _service.currentConversation;
+    _choosing = _browsing = NO;
+    _stack.subviews = @[];
+    for (DockMessage *m in thread.messages) [self append:m];
+    [_entry.undoManager removeAllActionsWithTarget:_entry];
+    _entry.string = thread.draft;
+    _placeholder.hidden = thread.draft.length > 0;
+    _entry.selectedRange = NSMakeRange(thread.draft.length,0);
+    DockRow *target = index < _stack.subviews.count ? (DockRow *)_stack.subviews[index] : nil;
+    if (target) {
+        target.opened = YES;
+        target.reveal = 1;
+    }
+    [self arrange:YES];
+    [self resizeContent];
+    [self.window makeFirstResponder:_entry];
+    if (!target) return;
+    NSClipView *clip = _flow.contentView;
+    CGFloat y = std::clamp(NSMinY(target.frame)-10,0.,MAX(0.,NSHeight(_stack.frame)-NSHeight(clip.bounds)));
+    if (_reducedMotion) [_stack scrollPoint:NSMakePoint(0,y)];
+    else {
+        // Even on a tall display where the whole story fits, reveal its citation in place.
+        target.wantsLayer = YES;
+        CABasicAnimation *reveal = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        reveal.fromValue = @.28;
+        reveal.toValue = @1;
+        reveal.duration = .35;
+        [target.layer addAnimation:reveal forKey:@"source"];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = .28;
+            [clip.animator setBoundsOrigin:NSMakePoint(0,y)];
+        } completionHandler:nil];
+    }
+}
+
 - (void)layout {
     [super layout];
     CGFloat w = NSWidth(self.bounds);
-    _status.frame = NSMakeRect(_mirrored ? w-194 : 62, 6, 132, 22);
-    _pin.frame = NSMakeRect(_mirrored ? 33 : w-61, 0, 30, 30);
-    _fold.frame = NSMakeRect(_mirrored ? 0 : w-28, 0, 30, 30);
+    CGFloat inset = _mirrored ? 76 : 72;
+    _status.alignment = _mirrored ? NSTextAlignmentRight : NSTextAlignmentLeft;
+    _status.frame = NSMakeRect(_mirrored ? 89 : inset,6,MAX(1,w-inset-89),22);
+    _pin.frame = NSMakeRect(_mirrored ? 56 : w-80,3,24,24);
+    _expand.frame = NSMakeRect(_mirrored ? 28 : w-52,3,24,24);
+    _fold.frame = NSMakeRect(_mirrored ? 0 : w-24,3,24,24);
+    _expand.toolTip = _expand.accessibilityLabel = _blade ? @"收窄侧刃" : @"展开侧刃";
+    symbol(_expand,_blade ? @"arrow.down.right.and.arrow.up.left" : @"arrow.up.left.and.arrow.down.right",13);
     symbol(_fold, _mirrored ? @"chevron.left" : @"chevron.right", 13);
     [self arrange:NO];
+}
+
+- (CGFloat)arrangeBlade:(CGFloat)w height:(CGFloat)h bar:(CGFloat)bar {
+    _tabs.hidden = !_blade;
+    _title.hidden = !_blade || _browsing;
+    _drawer.hidden = !_choosing;
+    _archive.hidden = _searchBar.hidden = !_browsing;
+    _flow.hidden = _composer.hidden = _browsing;
+    if (!_blade) return 61;
+    _tabs.frame = NSMakeRect(round((w-196)/2),52,196,32);
+    _dialogue.frame = NSMakeRect(3,3,92,26);
+    _memories.frame = NSMakeRect(97,3,96,26);
+    for (NSButton *b in @[_dialogue,_memories]) {
+        BOOL active = (b == _memories) == _browsing;
+        b.contentTintColor = active ? lilac(_light) : ink(_light,.75);
+        glass(b,13,active ? [NSColor colorWithWhite:1 alpha:_light ? .88 : .14] : NSColor.clearColor,
+              active ? lilac(_light,.18) : NSColor.clearColor);
+    }
+    if (_browsing) {
+        _searchBar.frame = NSMakeRect(2,99,w-8,34);
+        _search.frame = NSMakeRect(14,7,w-36,20);
+        _archive.frame = NSMakeRect(0,148,w,MAX(1,h-148));
+        [self arrangeArchive];
+        return 148;
+    }
+    _title.frame = NSMakeRect(1,96,w-6,26);
+    _title.title = [NSString stringWithFormat:@"%@  ·  %lu 条消息   %@",_service.currentConversation.title,
+        _stack.subviews.count,_choosing ? @"⌃" : @"⌄"];
+    if (!_choosing) return 137;
+    CGFloat y = 6;
+    for (NSButton *b in _threads.subviews) {
+        if (b == _create) continue;
+        b.frame = NSMakeRect(9,y,w-26,44);
+        y += 46;
+    }
+    _create.frame = NSMakeRect(9,y,w-26,29);
+    _threads.frame = NSMakeRect(0,0,w-6,y+35);
+    CGFloat limit = MAX(40,(h-137-bar)*.6);
+    _drawer.frame = NSMakeRect(1,127,w-6,MIN(limit,y+35));
+    return NSMaxY(_drawer.frame)+14;
 }
 
 - (void)arrange:(BOOL)forceBottom {
@@ -299,11 +619,12 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
     BOOL follow = forceBottom || NSMaxY(visible) >= NSHeight(_stack.frame)-3;
     CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
     CGFloat bar = 26 + _inputHeight;
+    CGFloat top = [self arrangeBlade:w height:h bar:bar];
     _composer.frame = NSMakeRect(0,h-bar,w,bar);
     _input.frame = NSMakeRect(17,13,w-68,_inputHeight);
     _placeholder.frame = NSMakeRect(17,13,w-68,21);
     _send.frame = NSMakeRect(w-39,bar-39,32,32);
-    _flow.frame = NSMakeRect(0,54,w,MAX(1,h-bar-66));
+    _flow.frame = NSMakeRect(0,top,w,MAX(1,h-bar-top-12));
     CGFloat y = 4;
     for (DockRow *row in _stack.subviews) {
         CGFloat height = [row arrange:w-4 light:_light];
@@ -313,14 +634,15 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
             height += 26;
         }
         row.frame = NSMakeRect(0,y,w-4,height);
-        y += height + (row.message.fromUser ? 13 : 19);
+        y += height + (row.message.fromUser ? 9 : 14);
     }
-    _stack.frame = NSMakeRect(0,0,w,MAX(y-14,NSHeight(_flow.bounds)));
+    _stack.frame = NSMakeRect(0,0,w,MAX(y-12,NSHeight(_flow.bounds)));
     if (follow) [_stack scrollPoint:NSMakePoint(0, NSHeight(_stack.frame)-NSHeight(_flow.bounds))];
 }
 
 - (void)textDidChange:(NSNotification *)notification {
     _placeholder.hidden = _entry.string.length > 0;
+    [_service saveDraft:_entry.string];
     [self resizeContent];
 }
 

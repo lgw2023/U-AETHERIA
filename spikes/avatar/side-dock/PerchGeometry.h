@@ -45,6 +45,15 @@ inline CGRect expandedFrame(PerchDockAnchor a) {
     return CGRectMake(x, y, w, h);
 }
 
+// Leave breathing room around both tips. The transparent portrait overhang
+// is outside the 412 pt reading surface, but inside the safe frame.
+inline CGRect bladeFrame(CGRect safe, PerchDockSide side) {
+    CGFloat w = std::min(412 + margin, safe.size.width);
+    CGFloat gap = std::min(14., safe.size.height / 4);
+    return CGRectMake(side == PerchLeft ? CGRectGetMinX(safe) : CGRectGetMaxX(safe) - w,
+                      CGRectGetMinY(safe) + gap, w, safe.size.height - 2 * gap);
+}
+
 inline CGFloat mix(CGFloat a, CGFloat b, CGFloat t) { return a + (b - a) * t; }
 
 // Split each original cubic at 1/2 and 3/4. Matching control points let

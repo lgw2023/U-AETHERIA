@@ -7,7 +7,8 @@
 - (void)present;
 - (void)connectChat:(id<DockChatService>)service;
 - (void)collapse;
-@property(nonatomic, readonly) BOOL expanded;
+@property(nonatomic, readonly) BOOL expanded, blade;
+- (void)toggleBlade;
 - (void)updatePointer:(NSPoint)screenPoint;
 - (void)resetPosition:(id)sender;
 @property(nonatomic, readonly) PerchDockAnchor dockAnchor;

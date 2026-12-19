@@ -1,3 +1,4 @@
+#import <Carbon/Carbon.h>
 #include <mach/mach.h>
 #include <sys/resource.h>
 #import "DockChatView.h"
@@ -27,6 +28,10 @@
 @end
 
 @interface PerchPanel (Tests)
+- (NSMenu *)perchMenu;
+- (void)toggleHotKey:(id)sender;
+- (void)toggleShift:(id)sender;
+- (void)toggleChat:(id)sender;
 - (void)lostFocus;
 - (void)observeMovement:(NSPoint)point;
 - (void)sampleProximity:(NSPoint)point at:(CFTimeInterval)time;
@@ -167,16 +172,21 @@ void testAlpha() {
     assert(fabs(hypot(front.affineTransform.a, front.affineTransform.b) - 1.03) < 1e-6);
     assert(CGRectContainsRect(pair.bounds, front.frame));
     pair.dockSide = PerchLeft;
-    assert(front.position.x == 73 && front.affineTransform.a < 0 && front.affineTransform.c > 0);
+    assert(front.position.x == 73 && front.affineTransform.a > 0 && front.affineTransform.c > 0);
     assert(CGPointEqualToPoint(front.position, plate.position));
     assert(CGAffineTransformEqualToTransform(front.affineTransform, plate.affineTransform));
     assert(CGRectContainsRect(pair.bounds, front.frame));
     pair.motionPaused = YES;
     [pair displayExtension:perch::lift];
-    assert(front.position.x == 65 && front.affineTransform.a == -1);
+    assert(front.position.x == 65 && front.affineTransform.a == 1);
     CALayer *beacon = root.sublayers[root.sublayers.count - 2];
     assert([beacon.name isEqual:@"beacon"] && beacon.contents && ![beacon animationForKey:@"breath"]);
-    assert(beacon.position.x == 20);
+    assert(beacon.position.x == 20 && !beacon.hidden);
+    pair.frame = NSMakeRect(0,0,448,552);
+    pair.expansion = 1;
+    assert(beacon.hidden && front.position.x == 448-89 && CGPointEqualToPoint(front.position,plate.position));
+    pair.expansion = 0;
+    assert(!beacon.hidden);
     [pair pulse];
     assert(![inside.sublayers.lastObject animationForKey:@"tap"]);
     assert(![front animationForKey:@"breath"] && ![plate animationForKey:@"breath"]);
@@ -197,7 +207,13 @@ void testAlpha() {
     single.dockSide = PerchLeft;
     assert(avatar.position.x == 67 && CGRectContainsRect(single.bounds, avatar.frame));
     assert([avatar coversPointInParent:NSMakePoint(103, 178)]);
-    assert(![avatar coversPointInParent:NSMakePoint(103, 106)]);
+    assert([avatar coversPointInParent:NSMakePoint(103, 106)]);
+    assert(![avatar coversPointInParent:NSMakePoint(31, 106)]);
+    single.frame = NSMakeRect(0,0,448,552);
+    single.expansion = 1;
+    assert(avatar.position.x == 448-101 && avatar.affineTransform.a > 0);
+    single.dockSide = PerchRight;
+    assert(avatar.position.x == 99);
 }
 
 void mouse(PerchPanel *p, NSEventType type, NSPoint point) {
@@ -219,7 +235,7 @@ void expectTarget(PerchPanel *p, NSPoint local, NSWindow *target) {
 }
 
 NSEvent *key(NSWindow *window, unsigned short code, NSEventModifierFlags flags = 0) {
-    NSString *chars = code == 53 ? @"\033" : @"\r";
+    NSString *chars = code == 53 ? @"\033" : code == 14 ? @"E" : @"\r";
     return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
         timestamp:0 windowNumber:window.windowNumber context:nil characters:chars
         charactersIgnoringModifiers:chars isARepeat:NO keyCode:code];
@@ -237,6 +253,7 @@ NSView *findControl(NSView *view, NSString *text) {
 
 void press(NSView *view, NSString *hint) {
     NSButton *b = (NSButton *)findControl(view,hint);
+    if (![b isKindOfClass:NSButton.class] || b.hiddenOrHasHiddenAncestor) NSLog(@"Cannot press %@, found %@",hint,b);
     assert([b isKindOfClass:NSButton.class] && !b.hiddenOrHasHiddenAncestor);
     assert([b sendAction:b.action to:b.target]);
 }
@@ -258,6 +275,11 @@ void testLiquid() {
     for (PerchDockSide side : {PerchLeft,PerchRight}) {
         for (CGFloat h : {400.,552.,864.}) {
             NSRect safe = NSMakeRect(-1380,58,1200,h);
+            NSRect blade = bladeFrame(safe,side);
+            assert(NSContainsRect(safe,blade) && NSWidth(blade)-margin == 412);
+            assert(NSMinY(blade)==NSMinY(safe)+14 && NSMaxY(blade)==NSMaxY(safe)-14);
+            assert(side == PerchLeft ? NSMinX(blade)==NSMinX(safe) : NSMaxX(blade)==NSMaxX(safe));
+            assert(NSWidth(bladeFrame(NSMakeRect(-250,0,240,h),side))==240);
             for (CGFloat y : {-300.,420.,1900.}) {
                 NSRect frame = expandedFrame({side,safe,{0,y},PerchDark});
                 assert(NSContainsRect(safe,frame));
@@ -405,9 +427,153 @@ void testWhisper() {
     [prefs removePersistentDomainForName:domain];
 }
 
+void testBlade() {
+    NSString *domain = [@"org.uaetheria.side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:nil];
+    PerchView *view = [[PerchView alloc] initWithAvatar:avatar];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
+    DockMockChatService *service = [DockMockChatService new];
+    [p connectChat:service];
+    [p present];
+    NSMenu *menu = p.perchMenu;
+    assert([menu.itemArray.firstObject.title containsString:@"展开对话"]);
+    BOOL shift = [menu.itemArray[1].title containsString:@"不可用"];
+    if (shift) {
+        assert([menu.itemArray[2].title containsString:@"改用"]);
+        [p toggleShift:nil];
+        assert([prefs boolForKey:@"hotKeyShift"]);
+    }
+    UInt32 modifiers = controlKey | optionKey | (shift ? shiftKey : 0);
+    BOOL available = [p.perchMenu.itemArray[1].title containsString:@"已启用"];
+    NSLog(@"%@ %@",p.perchMenu.itemArray.firstObject.title,p.perchMenu.itemArray[1].title);
+    if (available) {
+        // Send a Carbon command to our own handler, never synthesize a global keystroke.
+        EventHotKeyID identifier = {'UaSD',1};
+        EventRef event = nullptr;
+        assert(CreateEvent(nullptr,kEventClassKeyboard,kEventHotKeyPressed,0,0,&event) == noErr);
+        assert(SetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,
+            sizeof(identifier),&identifier) == noErr);
+        assert(SendEventToEventTarget(event,GetApplicationEventTarget()) == noErr);
+        assert(p.expanded);
+        spin(.1);
+        assert(SendEventToEventTarget(event,GetApplicationEventTarget()) == noErr);
+        assert(!p.expanded);
+        ReleaseEvent(event);
+        spin(.5);
+    }
+    [p toggleHotKey:nil];
+    assert(![prefs boolForKey:@"hotKeyEnabled"] && [p.perchMenu.itemArray[1].title containsString:@"已关闭"]);
+    EventHotKeyRef blocker = nullptr;
+    OSStatus occupied = RegisterEventHotKey(kVK_Space,modifiers,{'UaTS',2},
+        GetApplicationEventTarget(),kEventHotKeyExclusive,&blocker);
+    NSLog(@"conflict fixture registration %d",(int)occupied);
+    if (available) assert(occupied == noErr);
+    [p toggleHotKey:nil];
+    assert([prefs boolForKey:@"hotKeyEnabled"] && [p.perchMenu.itemArray[1].title containsString:@"不可用"]);
+    if (blocker) assert(UnregisterEventHotKey(blocker) == noErr);
+    [p toggleHotKey:nil];
+    [p toggleHotKey:nil];
+    if (available) assert([p.perchMenu.itemArray[1].title containsString:@"已启用"]);
+    NSLog(@"Carbon registration %@, fallback and preference OK",available ? @"active" : @"occupied");
+
+    for (PerchDockSide side : {PerchRight,PerchLeft}) {
+        view.motionPaused = side == PerchLeft;
+        NSMenuItem *item = [NSMenuItem new];
+        item.tag = side;
+        [p selectSide:item];
+        NSRect rest = p.frame;
+        [p toggleChat:nil];
+        spin(.55);
+        NSRect whisper = p.frame;
+        DockChatView *chat = view.chat;
+        assert(!p.blade && p.expanded && chat.editor == p.firstResponder);
+        for (NSString *hint in @[@"固定展开",@"展开侧刃",@"收起  Esc"]) {
+            NSButton *b = (NSButton *)findControl(chat,hint);
+            assert(b.image && NSWidth(b.frame)==24 && NSHeight(b.frame)==24);
+        }
+        press(chat,@"展开侧刃");
+        assert(p.blade);
+        if (!view.motionPaused) {
+            spin(.1);
+            assert(!NSEqualRects(whisper,p.frame) && NSContainsRect(p.dockAnchor.safeFrame,p.frame));
+            spin(.4);
+        }
+        [view layoutSubtreeIfNeeded];
+        assert(NSEqualRects(p.frame,perch::bladeFrame(p.dockAnchor.safeFrame,side)));
+        assert(p.expanded && chat.blade && chat.window == p && p.isKeyWindow);
+        assert(((NSButton *)findControl(chat,@"收窄侧刃")).image);
+        if (side == PerchRight) {
+            chat.editor.string = @"晚舟草稿";
+            press(chat,@"切换会话");
+            press(chat,@"日常碎片");
+            assert(!chat.editor.string.length && [service.currentConversation.title isEqual:@"日常碎片"]);
+            chat.editor.string = @"碎片草稿";
+            press(chat,@"切换会话");
+            press(chat,@"新建会话");
+            assert(service.conversations.count == 4 && !chat.editor.string.length);
+            press(chat,@"切换会话");
+            press([chat valueForKey:@"threads"],@"晚舟的故事");
+            assert([chat.editor.string isEqual:@"晚舟草稿"]);
+            press(chat,@"记忆星匣");
+            NSTextField *filter = (NSTextField *)[chat valueForKey:@"search"];
+            assert(filter.currentEditor && chat.editor.hiddenOrHasHiddenAncestor);
+            [(NSTextView *)filter.currentEditor insertText:@"银杏" replacementRange:NSMakeRange(NSNotFound,0)];
+            spin(.12);
+            NSView *timeline = [chat valueForKey:@"timeline"];
+            assert(timeline.subviews.count == 1 && findControl(timeline,@"秋天的书签"));
+            press(timeline,@"技术详情");
+            assert(!findControl(timeline,@"Perch Mock").hiddenOrHasHiddenAncestor);
+            press(timeline,@"回到对应对话");
+            spin(.36);
+            assert([service.currentConversation.title isEqual:@"日常碎片"]);
+            assert([chat.editor.string isEqual:@"碎片草稿"] && chat.editor == p.firstResponder);
+            NSView *body = findControl(chat,@"那本旧诗集");
+            assert(body && !body.hiddenOrHasHiddenAncestor && !NSIsEmptyRect(body.visibleRect));
+        }
+        press(chat,@"收窄侧刃");
+        spin(.44);
+        assert(!p.blade && p.expanded && NSEqualRects(whisper,p.frame));
+        [p sendEvent:key(p,14,NSEventModifierFlagCommand|NSEventModifierFlagShift)];
+        spin(.45);
+        assert(p.blade);
+        if (side == PerchRight) {
+            press(chat,@"记忆星匣");
+            [p sendEvent:key(p,53)];
+        } else {
+            [CATransaction flush];
+            spin(.08);
+            mouse(p,NSEventTypeLeftMouseDown,avatar.position);
+        }
+        assert(!p.expanded && !p.blade && !p.canBecomeKeyWindow && !p.keyWindow);
+        spin(.5);
+        assert(NSEqualRects(p.frame,rest) && !chat.blade && chat.hidden);
+        [p updatePointer:[p convertPointToScreen:{perch::dockX(1,side),5}]];
+        assert(p.ignoresMouseEvents && p.firstResponder != chat.editor);
+        NSPanel *under = [[NSPanel alloc] initWithContentRect:rest
+            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+            backing:NSBackingStoreBuffered defer:NO];
+        under.releasedWhenClosed = NO;
+        under.level = p.level;
+        [under orderFrontRegardless];
+        [p orderWindow:NSWindowAbove relativeTo:under.windowNumber];
+        expectTarget(p,{perch::dockX(1,side),5},under);
+        expectTarget(p,{perch::dockX(112,side),130},p);
+        [under close];
+    }
+    [p close];
+    if (available) {
+        EventHotKeyRef check = nullptr;
+        assert(RegisterEventHotKey(kVK_Space,modifiers,{'UaTS',3},
+            GetApplicationEventTarget(),kEventHotKeyExclusive,&check) == noErr);
+        assert(UnregisterEventHotKey(check) == noErr);
+    }
+    [prefs removePersistentDomainForName:domain];
+}
+
 // Optional foreground-session soak. Exercise the production panel before
 // sampling so text insertion, the animation timer and the stream all ran.
-void residency(NSString *path) {
+void residency(NSString *path, double duration) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:path];
@@ -416,11 +582,19 @@ void residency(NSString *path) {
     PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
     [panel connectChat:[DockMockChatService new]];
     [panel present];
+    if ([panel.perchMenu.itemArray[1].title containsString:@"不可用"]) [panel toggleShift:nil];
     @autoreleasepool {
         mouse(panel,NSEventTypeLeftMouseDown,{110,130});
         mouse(panel,NSEventTypeLeftMouseUp,{110,130});
         spin(.75);
         assert(panel.expanded && panel.firstResponder == view.chat.editor);
+        [panel toggleBlade];
+        spin(.5);
+        assert(panel.blade && panel.isKeyWindow);
+        press(view.chat,@"切换会话");
+        press(view.chat,@"日常碎片");
+        press(view.chat,@"记忆星匣");
+        press(view.chat,@"对话");
         view.chat.editor.string = @"继续";
         [view.chat.editor keyDown:key(panel,36)];
         spin(.45);
@@ -434,6 +608,7 @@ void residency(NSString *path) {
         assert(!getrusage(RUSAGE_SELF,&r));
         return r.ru_utime.tv_sec + r.ru_stime.tv_sec + (r.ru_utime.tv_usec + r.ru_stime.tv_usec)/1e6;
     };
+    NSLog(@"blade → Esc → rest, %@, start %.0f s",panel.perchMenu.itemArray[1].title,duration);
     double start = CACurrentMediaTime(), baseline = cpu();
     NSTimer *sample = [NSTimer scheduledTimerWithTimeInterval:60 repeats:YES block:^(NSTimer *timer) {
         double elapsed = CACurrentMediaTime()-start, consumed = cpu()-baseline;
@@ -443,7 +618,7 @@ void residency(NSString *path) {
         NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) resident %.2f MiB",elapsed,consumed,
               consumed*100/MAX(elapsed,1.),info.resident_size/1048576.);
         assert(!panel.expanded && !panel.canBecomeKeyWindow && !view.chat.streaming);
-        if (elapsed >= 1800) {
+        if (elapsed >= duration) {
             [timer invalidate];
             [NSApp stop:nil];
             [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
@@ -455,7 +630,7 @@ void residency(NSString *path) {
     [NSApp run];
     [panel close];
     [prefs removePersistentDomainForName:domain];
-    assert(!panel.visible);
+    assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
     NSLog(@"PASS closed");
 }
 
@@ -649,11 +824,13 @@ int main() {
         testGeometry();
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSArray *args = NSProcessInfo.processInfo.arguments;
-        if (args.count == 3 && [args[1] isEqual:@"--residency"]) {
-            residency(args[2]);
+        if (args.count == 3 && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"])) {
+            residency(args[2],[args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
         testLiquid();
+        testBlade();
+        puts("PASS three states, safe frame, hotkey lifecycle, drafts, archive, deep link, Esc and click-through");
         testWhisper();
         puts("PASS liquid, expanded picking, private copy, key restoration, mirror, pin, blur, IME, Shift+Enter, stop, memory and disclosure");
         testService();

@@ -1,3 +1,4 @@
+#import "DockHotKey.h"
 #import <QuartzCore/QuartzCore.h>
 #import "DockChatView.h"
 #import "PerchPanel.h"
@@ -13,6 +14,7 @@ static NSRect safeArea(NSScreen *screen) {
 @implementation PerchPanel {
     PerchView *_perch;
     NSTimer *_transition;
+    DockHotKey *_hotKey;
     id<DockChatService> _service;
     NSRect _restFrame, _openFrame;
     id _globalMonitor, _localMonitor;
@@ -71,10 +73,13 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_perch.chat) {
         _perch.chat = [[DockChatView alloc] initWithService:_service];
         __weak PerchPanel *weak = self;
+        _perch.chat.toggleBlade = ^{ [weak toggleBlade]; };
         _perch.chat.collapse = ^{ [weak collapse]; };
     }
-    _restFrame = self.frame;
+    if (!_transition) _restFrame = self.frame;
+    anchor.peakCenter.y = NSMidY(_restFrame);
     _openFrame = perch::expandedFrame(anchor);
+    _perch.chat.blade = NO;
     _expanded = YES;
     _hovering = NO;
     [_motion invalidate];
@@ -85,9 +90,18 @@ static NSRect safeArea(NSScreen *screen) {
     [self animateExpansion];
 }
 
+- (void)toggleBlade {
+    if (!_expanded || _sleeping) return;
+    _blade = !_blade;
+    _openFrame = _blade ? perch::bladeFrame(_visibleCache, _perch.dockSide)
+        : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,NSMidY(_restFrame)}, _perch.materialMode});
+    _perch.chat.blade = _blade;
+    [self animateExpansion];
+}
+
 - (void)collapse {
     if (!_expanded) return;
-    _expanded = NO;
+    _expanded = _blade = NO;
     [_perch.chat stop];
     [self makeFirstResponder:nil];
     if (self.isKeyWindow) {
@@ -108,18 +122,9 @@ static NSRect safeArea(NSScreen *screen) {
     [self lostFocus];
 }
 
-- (void)drawExpansion:(CGFloat)t {
+- (void)drawExpansion:(CGFloat)t frame:(NSRect)frame {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    auto lerp = [t](CGFloat a, CGFloat b) { return round(perch::mix(a,b,t)); };
-    NSRect frame = NSMakeRect(lerp(NSMinX(_restFrame), NSMinX(_openFrame)),
-        lerp(NSMinY(_restFrame), NSMinY(_openFrame)), lerp(NSWidth(_restFrame), NSWidth(_openFrame)),
-        lerp(NSHeight(_restFrame), NSHeight(_openFrame)));
-    frame.origin.x = _perch.dockSide == PerchLeft ? NSMinX(_visibleCache) : NSMaxX(_visibleCache)-NSWidth(frame);
-    frame.origin.y = std::clamp(frame.origin.y, NSMinY(_visibleCache),
-        MAX(NSMinY(_visibleCache), NSMaxY(_visibleCache)-NSHeight(frame)));
-    if (t == 0) frame = _restFrame;
-    if (t == 1) frame = _openFrame;
     [self setFrame:frame display:NO];
     _frameCache = self.frame;
     _perch.expansion = t;
@@ -131,7 +136,8 @@ static NSRect safeArea(NSScreen *screen) {
     [_transition invalidate];
     _transition = nil;
     if (!_expanded && _extension != 0) [_perch displayExtension:(_extension = 0)];
-    [self drawExpansion:_expanded ? 1 : 0];
+    [self drawExpansion:_expanded ? 1 : 0 frame:_expanded ? _openFrame : _restFrame];
+    if (!_expanded) _perch.chat.blade = NO;
     if (_expanded) {
         [self makeKeyAndOrderFront:nil];
         [self makeFirstResponder:_perch.chat.editor];
@@ -144,11 +150,13 @@ static NSRect safeArea(NSScreen *screen) {
     // The open contour is independent of hover. Return directly to the
     // resting depth so the final frame never snaps back by 12 points.
     if (start == 1 && !_expanded) [_perch displayExtension:(_extension = 0)];
-    if (_perch.motionPaused || start == end) {
+    // Start at the actual frame, even if a hotkey interrupts another morph.
+    NSRect from = self.frame, to = _expanded ? _openFrame : _restFrame;
+    if (_perch.motionPaused || (start == end && NSEqualRects(from,to))) {
         [self finishExpansion];
         return;
     }
-    CFTimeInterval began = CACurrentMediaTime(), duration = _expanded ? .46 : .39;
+    CFTimeInterval began = CACurrentMediaTime(), duration = start == end ? .36 : (_expanded ? .46 : .39);
     __weak PerchPanel *weak = self;
     _transition = [NSTimer scheduledTimerWithTimeInterval:1./60 repeats:YES block:^(NSTimer *timer) {
         PerchPanel *panel = weak;
@@ -156,7 +164,12 @@ static NSRect safeArea(NSScreen *screen) {
         CGFloat u = (CACurrentMediaTime() - began) / duration;
         if (u >= 1) { [panel finishExpansion]; return; }
         CGFloat t = (1 - (1 + 7*u) * exp(-7*u)) / (1 - 8 * exp(-7));
-        [panel drawExpansion:perch::mix(start, end, t)];
+        auto lerp = [t](CGFloat a, CGFloat b) { return round(perch::mix(a,b,t)); };
+        CGFloat w = lerp(NSWidth(from),NSWidth(to)), h = lerp(NSHeight(from),NSHeight(to));
+        NSRect safe = panel->_visibleCache;
+        CGFloat x = panel->_perch.dockSide == PerchLeft ? NSMinX(safe) : NSMaxX(safe)-w;
+        CGFloat y = std::clamp(lerp(NSMinY(from),NSMinY(to)), NSMinY(safe), MAX(NSMinY(safe), NSMaxY(safe)-h));
+        [panel drawExpansion:perch::mix(start,end,t) frame:NSMakeRect(x,y,w,h)];
     }];
 }
 
@@ -186,7 +199,8 @@ static NSRect safeArea(NSScreen *screen) {
         _visibleCache = safeArea(screen);
         CGFloat y = perch::centerY(_visibleCache, _ratio);
         _restFrame.origin = perch::origin(_visibleCache, y, _perch.dockSide);
-        _openFrame = perch::expandedFrame({_perch.dockSide, _visibleCache, {0,y}, _perch.materialMode});
+        _openFrame = _blade ? perch::bladeFrame(_visibleCache, _perch.dockSide)
+            : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,y}, _perch.materialMode});
         [self finishExpansion];
     } else {
         [self placeOn:screen centerY:perch::centerY(safeArea(screen), _ratio)];
@@ -237,7 +251,37 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_sleeping) [self updatePointer:NSEvent.mouseLocation];
 }
 
+- (BOOL)hotKeyEnabled {
+    return ![_preferences objectForKey:@"hotKeyEnabled"] || [_preferences boolForKey:@"hotKeyEnabled"];
+}
+
+- (void)toggleChat:(id)sender {
+    if (_pressed || _sleeping) return;
+    if (_expanded) [self collapse];
+    else [self expandFrom:self.dockAnchor];
+}
+
+- (void)configureHotKey {
+    [_hotKey invalidate];
+    _hotKey = nil;
+    if (!_service || !self.hotKeyEnabled) return;
+    __weak PerchPanel *weak = self;
+    _hotKey = [[DockHotKey alloc] initWithShift:[_preferences boolForKey:@"hotKeyShift"]
+                                     action:^{ [weak toggleChat:nil]; }];
+}
+
+- (void)toggleShift:(id)sender {
+    [_preferences setBool:![_preferences boolForKey:@"hotKeyShift"] forKey:@"hotKeyShift"];
+    [self configureHotKey];
+}
+
+- (void)toggleHotKey:(id)sender {
+    [_preferences setBool:!self.hotKeyEnabled forKey:@"hotKeyEnabled"];
+    [self configureHotKey];
+}
+
 - (void)present {
+    [self configureHotKey];
     NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
     for (NSString *name in @[NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
                              NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification]) {
@@ -313,7 +357,9 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)close {
-    _expanded = NO;
+    [_hotKey invalidate];
+    _hotKey = nil;
+    _expanded = _blade = NO;
     [_transition invalidate];
     _transition = nil;
     [_perch.chat stop];
@@ -412,8 +458,22 @@ static NSRect safeArea(NSScreen *screen) {
     [_preferences setInteger:item.tag forKey:@"appearance"];
 }
 
-- (void)showMenu:(NSEvent *)event {
+- (NSMenu *)perchMenu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    BOOL shift = [_preferences boolForKey:@"hotKeyShift"];
+    NSString *action = [NSString stringWithFormat:@"%@（%@）", _expanded ? @"收起对话" : @"展开对话",
+                        shift ? @"⌃⌥⇧Space" : @"⌃⌥Space"];
+    [menu addItemWithTitle:action action:@selector(toggleChat:) keyEquivalent:@""].target = self;
+    NSString *status = _hotKey ? @"已启用" : self.hotKeyEnabled ? @"被占用或不可用" : @"已关闭";
+    NSMenuItem *item = [menu addItemWithTitle:[@"全局快捷键 · " stringByAppendingString:status]
+        action:@selector(toggleHotKey:) keyEquivalent:@""];
+    item.target = self;
+    item.state = self.hotKeyEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    if (shift || (!_hotKey && self.hotKeyEnabled)) {
+        [menu addItemWithTitle:shift ? @"恢复默认键 ⌃⌥Space" : @"改用 ⌃⌥⇧Space"
+            action:@selector(toggleShift:) keyEquivalent:@""].target = self;
+    }
+    [menu addItem:NSMenuItem.separatorItem];
     if (_expanded) {
         NSMenuItem *pin = [menu addItemWithTitle:@"固定展开" action:@selector(togglePin:) keyEquivalent:@""];
         pin.target = self;
@@ -438,13 +498,26 @@ static NSRect safeArea(NSScreen *screen) {
     [menu addItemWithTitle:@"重置位置" action:@selector(resetPosition:) keyEquivalent:@""].target = self;
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"退出" action:@selector(terminate:) keyEquivalent:@""].target = NSApp;
-    [NSMenu popUpContextMenu:menu withEvent:event forView:_perch];
+    return menu;
+}
+
+- (void)showMenu:(NSEvent *)event {
+    [NSMenu popUpContextMenu:self.perchMenu withEvent:event forView:_perch];
     [self updatePointer:NSEvent.mouseLocation];
 }
 
 - (void)togglePin:(id)sender { _perch.chat.pinned = !_perch.chat.pinned; }
 
+- (BOOL)handleBladeKey:(NSEvent *)event {
+    NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if (!_expanded || flags != (NSEventModifierFlagCommand | NSEventModifierFlagShift) ||
+        ![event.charactersIgnoringModifiers.lowercaseString isEqual:@"e"]) return NO;
+    if (!event.isARepeat) [self toggleBlade];
+    return YES;
+}
+
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
+    if ([self handleBladeKey:event]) return YES;
     if (_expanded && (event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) == NSEventModifierFlagCommand) {
         NSDictionary *commands = @{@"a": @"selectAll:", @"c": @"copy:", @"v": @"paste:", @"x": @"cut:", @"z": @"undo:"};
         NSString *command = commands[event.charactersIgnoringModifiers];
@@ -455,7 +528,10 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)sendEvent:(NSEvent *)event {
     if (_expanded || _transition) {
-        if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && !_perch.chat.editor.hasMarkedText) {
+        if (event.type == NSEventTypeKeyDown && [self handleBladeKey:event]) return;
+        BOOL composing = [self.firstResponder isKindOfClass:NSTextView.class] &&
+            [(NSTextView *)self.firstResponder hasMarkedText];
+        if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && !composing) {
             [self collapse];
             return;
         }

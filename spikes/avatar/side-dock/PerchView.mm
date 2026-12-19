@@ -105,7 +105,7 @@ static id glowImage(BOOL star, BOOL light) {
     _contact.contents = avatar.contents;
     _contact.bounds = avatar.bounds;
     _contact.shadowColor = (__bridge CGColorRef)color(0x0c092a, 1);
-    _contact.shadowOffset = CGSizeMake(3, -4); // transformed with the mirrored silhouette
+    _contact.shadowOffset = CGSizeMake(3, -4);
     _contact.shadowRadius = 6;
     _contact.shadowOpacity = .48;
     [interior addSublayer:_contact];
@@ -322,15 +322,19 @@ static id glowImage(BOOL star, BOOL light) {
     CGPathRelease(curve);
     CGFloat lean = _motionPaused ? 0 : progress * (1 - t);
     auto mirror = [=](CGFloat x) { return side == PerchLeft ? w - x : x; };
-    CGPoint position = CGPointMake(mirror(mix(_anchor.x - 8 * lean, margin + 17, t)),
+    CGFloat shoulder = margin + 17 + (_back ? 0 : (side == PerchLeft ? 12 : 10));
+    CGPoint position = CGPointMake(mirror(mix(_anchor.x - 8 * lean, shoulder, t)),
         h - mix(height - _anchor.y, 77, t) + 32 * t * (1-t));
     CGFloat scale = 1 + .03 * lean + .16 * t;
-    CGAffineTransform tilt = CGAffineTransformMakeScale(sign * scale, scale);
-    tilt = CGAffineTransformRotate(tilt, lean * M_PI / 60);
+    // Mirror the dock and lean only. Keep hair ornaments and registered layers intact.
+    CGAffineTransform tilt = CGAffineTransformMakeScale(scale, scale);
+    tilt = CGAffineTransformRotate(tilt, sign * lean * M_PI / 60);
+    _contact.shadowOffset = CGSizeMake(3 * sign, -4);
     _avatar.position = _contact.position = _back.position = position;
     _avatar.affineTransform = _contact.affineTransform = _back.affineTransform = tilt;
     _mist.startPoint = CGPointMake(side == PerchLeft ? .1 : .9, 1);
     _mist.endPoint = CGPointMake(side == PerchLeft ? .4 : .6, 0);
+    _beacon.hidden = t > 0;
     _beacon.position = _ripple.position = CGPointMake(mirror(mix(112, margin + 76, t)),
         mix(69, h - 66, t));
     progress = mix(progress, .88, t);

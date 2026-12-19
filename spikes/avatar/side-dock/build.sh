@@ -5,7 +5,7 @@ out=$(mktemp -d "${TMPDIR:-/tmp}/org.uaetheria.side-dock.XXXXXXXX")
 app="$out/AetheriaSideDock.app"
 mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
-flags=(-std=c++17 -fobjc-arc -Wall -Wextra -Werror -O2 -framework AppKit
+flags=(-std=c++17 -fobjc-arc -Wall -Wextra -Werror -O2 -framework AppKit -framework Carbon
        -framework QuartzCore -framework ImageIO -framework CoreGraphics -framework Accelerate)
 xcrun clang++ "${flags[@]}" Perch*.mm Dock*.mm main.mm -o "$app/Contents/MacOS/AetheriaSideDock"
 codesign --force --sign - "$app" >&2
