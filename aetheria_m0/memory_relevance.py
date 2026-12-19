@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 import re
 
-from . import named_event, narrative, progress_event, shared_scene, turn_privacy
+from . import named_event, narrative, progress_event, shared_scene
+from .turn_privacy import current_only
 
 VERSION = "zh-topic-phrase-v29"
 MAX_ELIGIBLE = 512
@@ -55,22 +56,6 @@ NON_RECALL = re.compile(
 )
 # Drop only speech/topic exclusions. Absolute refusals, quotation and hypothetical
 # framing apply to the whole utterance, including text before a change of focus.
-# Apply the restriction to a whole turn, before clause splitting. An old
-# reply or persona can repeat the same fact even without the memory block.
-CURRENT_ONLY = re.compile(
-    r"只(?:看|读|用|根据|依据|参考|考虑)(?:这|本|当前)(?:一)?(?:条|句|段|轮|次|消息|输入)|"
-    r"(?:别|不要|不用|不许|禁止|无需|不能)(?:再|去)?(?:调取?|调用|使用|用|读取?|查[看询]?|翻|搜[索]?|检索|参考|带上?|依赖|关联|回忆)"
-    r"[^，。！？；]{0,16}(?:记忆|记录|历史|偏好|往事|以前|之前|过去|上下文|聊天|旧消息)|"
-    r"(?:别|不要|不许|禁止)(?:把|将)?[^，。！？；]{0,16}(?:偏好|记忆|历史|记录|过去|之前|聊天|上下文)"
-    r"[^，。！？；]{0,12}(?:发给|发送|传给|上传|交给|提供给|告诉|带给|给模型)|"
-    r"(?:先别查|不谈个人|别翻|不要翻|不用翻)"
-)
-
-
-def current_only(text):
-    return turn_privacy.private(text) or bool(CURRENT_ONLY.search("".join(text.split())))
-
-
 GLOBAL_BLOCK = re.compile(r"别翻|别用记忆|不谈个人|先别(?!谈|提|说|问|推荐)|不(?:要|用)(?:查|翻|用记忆)|[“”「」]|假如|假设|如果")
 EXCLUDED_CLAUSE = re.compile(
     r"^(?:我)?(?:先)?(?:没(?:有)?|不(?:用|想|必|要)?|别)(?:谈|提|说|问|推荐|点|讲|选|替我)|"

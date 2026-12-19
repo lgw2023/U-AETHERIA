@@ -37,9 +37,14 @@ def discover(store, operation, clock=now_ms):
         AND q.context_generation=s.context_generation AND h.kind='user'
         AND NOT EXISTS(SELECT 1 FROM memory_suppressed_turns b WHERE b.operation=q.operation)
         """, (operation,)).fetchone()
-    if not row or current_only(row["content"]):
+    if not row:
         return
     now = clock()
+    if store.memory.batch:
+        # Even a private or otherwise ineligible turn resets conversation silence.
+        db.execute("UPDATE memory_inbox SET quiet_since=? WHERE scope_id=? AND state='pending'", (now,row["id"]))
+    if current_only(row["content"]):
+        return
     if now < max(row["opened_at"],row["received_at"]) or now-row["received_at"]>=DAY:
         return
     grant = db.execute("""SELECT id,json_extract(binding,'$.purpose') AS purpose,
@@ -50,6 +55,15 @@ def discover(store, operation, clock=now_ms):
     rules = RULES
     structured = getattr(store.memory, "schema_pipeline", False)
     if structured:
+        if grant and grant["rules"] == "memory_batch_v1" and store.memory.batch:
+            if db.execute("SELECT 1 FROM memory_inbox WHERE source_event_id=?", (row["source_event_id"],)).fetchone():
+                return
+            if grant["purpose"] == full_message_claim.PURPOSE and full_message_claim.structured_source(row["content"]):
+                db.execute("""INSERT INTO memory_inbox VALUES (?,?,?,?,?,?,?,'pending',NULL,NULL)
+                              ON CONFLICT(source_event_id) DO NOTHING""",
+                           (row["source_event_id"], row["id"], grant["id"], hash_text(row["content"]),
+                            now, now, row["received_at"] + DAY))
+            return
         protocol = V3 if ENABLED else MEMORY_SCHEMA
         if (not grant or grant["purpose"] != full_message_claim.PURPOSE or grant["rules"] != protocol
                 or not full_message_claim.structured_source(row["content"])):

@@ -229,14 +229,15 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
         self.store.claim("session")
         self.store.bound("reply", "native")
         preview = dev_metal.BoundProjection(self.core, key, 1, "a"*64)
-        self.assertEqual((await preview.snapshot())["phase"], "listening")
+        self.assertEqual((await preview.snapshot())["phase"], "thinking")
         self.store.settle("reply", "completed", [{"messageId": "review-intact-" + "a"*32,
                                                  "text": "private answer"}], source="core")
         self.core.active = None
         packet = await preview.snapshot()
         self.assertEqual(packet["phase"], "speaking")
         self.assertNotIn("private", json.dumps(packet))
-        self.assertLessEqual(packet["expires_at"], now_ms() + 1200)
+        self.assertEqual(preview.reviewed_speech_ms(), 1160)
+        self.assertLessEqual(packet["expires_at"], now_ms() + 1160)
         with patch.object(dev_metal, "now_ms", return_value=packet["expires_at"]):
             self.assertEqual((await preview.snapshot())["phase"], "idle")
             self.assertEqual((await preview.snapshot())["phase"], "idle")
@@ -244,6 +245,31 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
         rebound = dev_metal.BoundProjection(self.core, key, 2, preview.surface)
         self.assertEqual((await rebound.snapshot())["phase"], "idle")
         await rebound.retire()
+
+    async def test_speech_window_tracks_only_reviewed_length_and_obeys_expiry(self):
+        from aetheria_m0.history import build
+        self.surface()
+        preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "a"*64)
+        self.core.schema = True
+        for i, (content, duration) in enumerate((("x", 640), ("x"*300, 1900))):
+            op = f"speech{i}"
+            self.core.active = self.core.review_operation = op
+            self.store.submit(op, "private", scope=self.scope)
+            session = f"session{i}"
+            self.store.record_context(session, build(self.store, self.scope)[1], self.scope)
+            self.store.claim(session)
+            self.store.bound(op, "native")
+            self.assertEqual((await preview.snapshot())["phase"], "thinking")
+            self.store.settle(op, "completed", [{"messageId": "review-short-" + str(i)*32,
+                                                 "text": content}], source="core")
+            self.core.active = None
+            packet = await preview.snapshot()
+            self.assertEqual(preview.reviewed_speech_ms(), duration)
+            self.assertEqual(packet["phase"], "speaking")
+            self.assertEqual(packet["expires_at"], preview.until)
+            shorter = dict(packet, phase="idle", expires_at=preview.until-100)
+            self.assertEqual(preview.present(shorter)["expires_at"], shorter["expires_at"])
+        await preview.retire()
 
     async def test_cancelled_turn_never_speaks(self):
         self.surface()

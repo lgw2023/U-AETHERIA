@@ -1,4 +1,5 @@
 #import "Desktop.h"
+#import "DesktopGeometry.h"
 #import "Welcome.h"
 #import "Crash.h"
 #import "../pet/QuickChat.h"
@@ -8,6 +9,15 @@
 #import <sys/un.h>
 #import <sys/stat.h>
 #import <signal.h>
+
+NSFileHandle *checkedStageInput(void) {
+    NSBundle *app = NSBundle.mainBundle;
+    NSData *pub = stageRoot(app.resourcePath,[app objectForInfoDictionaryKey:@"AetheriaAvatarTrust"]);
+    if (!pub) return nil;
+    NSFileHandle *input = NSFileHandle.fileHandleWithStandardInput;
+    NSData *pair = [input readDataOfLength:stageLimit+130];
+    return stageHandle(stagePayload(pub,pair));
+}
 
 NSDictionary *config;
 double nowMs() { return NSProcessInfo.processInfo.systemUptime * 1000; }
@@ -80,6 +90,7 @@ id post(NSString *path, NSDictionary *body) {
 }
 
 #ifdef PET_INSTRUMENTATION
+#import "DropSmoke.h"
 static BOOL chatReady;
 void evidence(NSDictionary *body) {
     chatReady = [body[@"send_enabled"] boolValue];
@@ -107,12 +118,24 @@ void evidence(NSDictionary *body) {
     NSFileHandle *_package;
     BOOL _bundled, _offline, _hasKey;
     NSData *_stageRoot;
-    NSString *_stageStatus;
+    NSString *_stageStatus, *_activeStage;
+    NSMenu *_stages;
+    BOOL _switching;
     NSTask *_host;
     NSPipe *_lease;
     int _frames;
     BOOL _finished;
     NSTimer *_tick;
+    NSURL *_preferences;
+    NSMenu *_sizes;
+    NSInteger _step;
+    __weak NSPanel *_panel;
+    NSPanel *_badges;
+    NSArray<NSMenuItem *> *_commands;
+    BOOL _quiet, _readingStatus;
+    NSUInteger _statusRevision;
+    double _pausedUntil, _nextStatus;
+    NSDictionary *_currentStatus;
 }
 - (NSString *)prepare {
     umask(0077);
@@ -147,24 +170,48 @@ void evidence(NSDictionary *body) {
     NSDictionary *trust = [NSBundle.mainBundle objectForInfoDictionaryKey:@"AetheriaAvatarTrust"];
     _stageRoot = stageRoot(resources,trust);
     NSString *message = @"当前设备不支持 Metal，仍可聊天。";
-    if (metal) _package = verifiedStage(_root,_stageRoot,&message);
+    NSString *active = nil;
+    if (metal) _package = verifiedStage(_root,_stageRoot,&message,&active);
+    _activeStage = active;
     _stageStatus = message;
     _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];
     NSString *(^importPackage)(void) = nil;
     if (!_package && metal && _stageRoot) {
         _stageStatus = [NSString stringWithFormat:@"%@\n%@",_stageStatus,stageHelp];
         importPackage = ^NSString *{
-            if (!chooseStage(self->_root,self->_stageRoot)) return nil;
-            NSString *status = nil;
-            self->_package = verifiedStage(self->_root,self->_stageRoot,&status);
-            self->_stageStatus = status;
-            return status;
+            NSString *path = chooseStage();
+            if (!path) return nil;
+            NSDictionary *result = [self loadStage:path key:nil];
+            if (result[@"error"]) return result[@"error"];
+            [self takeStage:result];
+            return self->_stageStatus;
         };
     }
     if ([trust[@"channel"] isEqual:@"acceptance"])
         _stageStatus = [@"本机验收版 · " stringByAppendingString:_stageStatus];
     _key = welcome(_root,_stageStatus,_offline,importPackage);
     return _package ? [NSString stringWithFormat:@"/dev/fd/%d",_package.fileDescriptor] : nil;
+}
+- (BOOL)acceptDrop:(NSPasteboard *)board perform:(BOOL)perform {
+    if (board.pasteboardItems.count != 1) return NO;
+    NSArray *files = [board readObjectsForClasses:@[NSURL.class]
+        options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
+    NSURL *file = files.firstObject;
+    if (!file.isFileURL || file.host.length) return NO;
+    NSString *ext = file.pathExtension.lowercaseString;
+    BOOL image = [@[@"jpg",@"jpeg",@"png",@"heic",@"gif",@"webp",@"tiff"] containsObject:ext];
+    if (!image && ![@[@"txt",@"md",@"csv",@"py",@"js",@"ts",@"jsx",@"tsx",@"swift",@"m",@"mm",@"h",
+        @"hpp",@"c",@"cpp",@"json",@"xml",@"html",@"css",@"rs",@"go",@"java",@"sh",@"yaml",@"yml",
+        @"toml",@"sql",@"rb"] containsObject:ext]) return NO;
+    NSUInteger limit = image ? 12u<<20 : 256u<<10;
+    struct stat st;
+    if (lstat(file.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0 || (uint64_t)st.st_size > limit) return NO;
+    if (!perform) return YES;
+    NSData *bytes = stageBytes(file.path,limit);
+    if (!bytes) return NO;
+    [_companion interrupt];
+    return [_chat previewFile:file.lastPathComponent bytes:bytes image:image];
 }
 - (void)chat:(id)sender {
     [_companion interrupt];
@@ -174,14 +221,7 @@ void evidence(NSDictionary *body) {
     if (_companion.binding.count) [_companion openSettings];
     else [self chat:nil];
 }
-- (void)importAvatar:(id)sender {
-    if (!chooseStage(_root,_stageRoot)) return;
-    _stageStatus = @"新角色包已验签并保存。退出后重新打开应用即可加载。";
-    NSAlert *alert = [NSAlert new];
-    alert.messageText = @"角色包已导入";
-    alert.informativeText = _stageStatus;
-    [alert runModal];
-}
+#include "StageMenu.inc"
 - (void)status:(id)sender {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"本机连接与权限";
@@ -206,20 +246,46 @@ void evidence(NSDictionary *body) {
     startupError(@"密钥已清除。请重新打开应用。");
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
+#include "Badges.inc"
+- (CGFloat)zoom { return .75 + .25*_step; }
+- (void)chooseZoom:(NSMenuItem *)sender { [self stepZoom:sender.tag-_step]; }
+- (void)stepZoom:(NSInteger)direction {
+    NSInteger next = MAX(0,MIN(3,_step+direction));
+    if (next == _step) return;
+    [_sizes itemAtIndex:_step].state = NSControlStateValueOff;
+    _step = next;
+    [_sizes itemAtIndex:_step].state = NSControlStateValueOn;
+    self.resizePet(self.zoom);
+    [@{@"zoomStep":@(_step)} writeToURL:_preferences error:nil];
+}
 - (void)start:(NSPanel *)panel {
     NSString *ui = [_root stringByAppendingPathComponent:@"Desktop"];
     socketPath = [_root stringByAppendingPathComponent:@"host.sock"];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"petPreferences":[ui stringByAppendingPathComponent:@"prefs"]}];
+    [panel.contentView registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
     _menu = [NSMenu new];
     for (NSArray *row in @[@[@"快捷聊天…",@"chat:"], @[@"主动陪伴设置…",@"settings:"], @[@"状态与设置…",@"status:"], @[@"退出应用",@"quit:"]]) {
         NSMenuItem *entry = [_menu addItemWithTitle:row[0] action:NSSelectorFromString(row[1]) keyEquivalent:@""];
         entry.target = self;
     }
-    if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
-        NSMenuItem *entry = [_menu insertItemWithTitle:@"导入角色包…" action:@selector(importAvatar:)
-                                       keyEquivalent:@"" atIndex:2];
-        entry.target = self;
+    [NSFileManager.defaultManager createDirectoryAtPath:ui withIntermediateDirectories:YES attributes:nil error:nil];
+    _preferences = [NSURL fileURLWithPath:[ui stringByAppendingPathComponent:@"appearance.plist"]];
+    id saved = [NSDictionary dictionaryWithContentsOfURL:_preferences error:nil][@"zoomStep"];
+    _step = [@[@0,@1,@2,@3] containsObject:saved ?: @""] ? [saved integerValue] : 1;
+    _sizes = [NSMenu new];
+    for (NSString *title in @[@"0.75×",@"1.0×",@"1.25×",@"1.5×"]) {
+        NSMenuItem *size = [_sizes addItemWithTitle:title action:@selector(chooseZoom:) keyEquivalent:@""];
+        size.tag = _sizes.numberOfItems-1;
+        size.target = self;
+        if (size.tag == _step) size.state = NSControlStateValueOn;
     }
+    [_menu insertItemWithTitle:@"桌宠大小" action:nil keyEquivalent:@"" atIndex:1].submenu = _sizes;
+    if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
+        _stages = [NSMenu new];
+        [_menu insertItemWithTitle:@"切换角色" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
+        [self refreshStages];
+    }
+    [self installBadges:panel];
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     _item.button.image = [NSImage imageWithSystemSymbolName:@"fish.fill" accessibilityDescription:@"U-AETHERIA"];
     if (!_item.button.image) _item.button.title = @"U";
@@ -227,11 +293,19 @@ void evidence(NSDictionary *body) {
     __weak Desktop *weak = self;
     _companion = [[ProactiveCompanion alloc] initWithPet:panel journalDirectory:[NSURL fileURLWithPath:ui]];
     _companion.desktop = YES;
+    _companion.statusChanged = ^(NSDictionary *state) {
+        Desktop *s = weak;
+        if (!s) return;
+        ++s->_statusRevision;
+        s->_currentStatus = state;
+        s->_nextStatus = 0;
+        [s refreshBadges];
+    };
     _companion.desktopToken = _token;
     _companion.cancelPulse = ^{ if (weak.cancel) weak.cancel(); };
     _companion.presentationScope = ^NSDictionary *{
         Desktop *s = weak;
-        return s && s.idle() && !s->_chat.occupiesPresentation ? s->_companion.binding : nil;
+        return s && !s->_quiet && s.idle() && !s->_chat.occupiesPresentation ? s->_companion.binding : nil;
     };
     _companion.cognitionIdle = ^NSNumber *{ Desktop *s = weak; return s ? s->_chat.cognitionIdle : nil; };
     _companion.openChat = ^{ [weak chat:nil]; };
@@ -265,7 +339,7 @@ void evidence(NSDictionary *body) {
     _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",@"--adapter",@"live",
                         @"--node",_node,@"--dsh",_dsh];
 #ifdef PET_INSTRUMENTATION
-    if ([@[@"invite", @"undrawn"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
+    if ([@[@"invite", @"undrawn", @"desktop"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
         _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",
                             @"--adapter",@"mock",@"--fixture-faults",@"--proactive-test-interval",@"10"];
 #endif
@@ -304,6 +378,7 @@ void evidence(NSDictionary *body) {
     _tick = [NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *t){
         self.heartbeat = self.health();
         [self->_companion poll];
+        [self syncStatus];
     }];
     [NSRunLoop.mainRunLoop addTimer:_tick forMode:NSRunLoopCommonModes];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
@@ -377,6 +452,8 @@ void evidence(NSDictionary *body) {
     if (_finished) return;
     _finished = YES;
     [_tick invalidate];
+    if (_badges.parentWindow) [_panel removeChildWindow:_badges];
+    [_badges orderOut:nil];
     [_companion finish];
     if (presenceFD >= 0) { close(presenceFD); presenceFD = -1; }
     [_chat stop];

@@ -144,6 +144,33 @@ struct PulseFrame {
     _engine.reset();
     _busy = NO;
 }
+#ifdef NATIVE_DESKTOP
+- (void)fitDesktop:(CGFloat)zoom {
+    if (!_surface || !_engine) return;
+    NSScreen *screen = _window.screen;
+    if (![NSScreen.screens containsObject:screen]) screen = NSScreen.mainScreen;
+    if (!screen || NSIsEmptyRect(screen.visibleFrame)) return;
+    auto &r = *_engine;
+    NSRect rect = desktopFrame(screen.visibleFrame,NSMakeSize(r.w,r.h),zoom,
+                               _window.visible ? _window.frame : NSZeroRect);
+    [self cancelPulse];
+    ++_generation;
+    _fractionX = 0;
+    [_pointer invalidateGeometry];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [_window setFrame:rect display:NO];
+    NSSize bounds = _window.contentView.bounds.size;
+    double scale = min(bounds.width / r.w, bounds.height / r.h);
+    double width = r.w * scale, height = r.h * scale;
+    _surface.frame = CGRectMake((bounds.width - width) / 2, (bounds.height - height) / 2, width, height);
+    _pointer.image = _surface.frame;
+    [CATransaction commit];
+    [desktop positionBadges];
+}
+- (void)screenChanged:(NSNotification *)note { [self fitDesktop:desktop.zoom]; }
+- (void)windowDidChangeBackingProperties:(NSNotification *)note { [self screenChanged:note]; }
+#endif
 - (void)open {
     _engine = make_shared<Renderer>();
     auto &r = *_engine;
@@ -169,6 +196,9 @@ struct PulseFrame {
     _surface.framebufferOnly = NO;
     _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
     _surface.drawableSize = CGSizeMake(r.w, r.h);
+#ifdef NATIVE_DESKTOP
+    [self fitDesktop:desktop.zoom];
+#else
     if (_desktop) {
         NSRect area = NSScreen.mainScreen.visibleFrame;
         double ratio = min(min(280., area.size.height * .6) / r.h, area.size.width * .5 / r.w);
@@ -181,6 +211,7 @@ struct PulseFrame {
     double width = r.w * scale, height = r.h * scale;
     _surface.frame = CGRectMake((bounds.width - width) / 2, (bounds.height - height) / 2, width, height);
     _pointer.image = _surface.frame;
+#endif
     _pointer.queue = r.queue;
     [_window.contentView.layer addSublayer:_surface];
     [CATransaction flush];
@@ -224,7 +255,12 @@ struct PulseFrame {
     notify_post([_desktop stringByAppendingString:@".lost"].UTF8String);
 #endif
 }
-- (void)windowDidMove:(NSNotification *)note { [self cancelPulse]; }
+- (void)windowDidMove:(NSNotification *)note {
+    [self cancelPulse];
+#ifdef NATIVE_DESKTOP
+    [desktop positionBadges];
+#endif
+}
 - (void)spaceChanged:(NSNotification *)note { [self cancelPulse]; }
 - (void)windowDidChangeOcclusionState:(NSNotification *)note {
     if (![self visible]) [self cancelPulse];
@@ -731,8 +767,8 @@ struct PulseFrame {
         });
     };
     auto click = [&](double t,NSEventModifierFlags flags) {
-        send(t,NSEventTypeLeftMouseDown,.5,.54,flags);
-        send(t+.08,NSEventTypeLeftMouseUp,.5,.54,flags);
+        send(t,NSEventTypeLeftMouseDown,.5,.37,flags);
+        send(t+.08,NSEventTypeLeftMouseUp,.5,.37,flags);
     };
     send(3,NSEventTypeLeftMouseDown,.01,.99,0);
     send(3.05,NSEventTypeLeftMouseUp,.01,.99,0);
@@ -898,12 +934,33 @@ struct PulseFrame {
         }
         [self consume:packet];
     };
+    _pointer.controls = desktop;
+    desktop.replaceStage = ^(NSString *path){
+        [self cancelPulse];
+        [self releaseStage];
+        self->_file = path;
+        self->_event = {};
+        self->_motion.pending = {};
+        self->_motion.waveRequested = false;
+        self->_motion.baseline = {};
+        self->_displayed = 0;
+        self->_pulsing = NO;
+        [self open];
+        [self->_window orderFrontRegardless];
+        [desktop positionBadges];
+    };
+    desktop.resizePet = ^(CGFloat zoom){ [self fitDesktop:zoom]; };
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(screenChanged:)
+        name:NSApplicationDidChangeScreenParametersNotification object:nil];
     [desktop start:(NSPanel *)_window];
     _pointer.menu = desktop.menu;
     if (!_file) return;
 #endif
     [self open];
     if (_desktop) [_window orderFrontRegardless];
+#ifdef NATIVE_DESKTOP
+    [desktop positionBadges];
+#endif
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
       if (!self->_started)
           [self finish:9];
@@ -952,6 +1009,25 @@ static void verify(NSString *file, NSString *dir) {
 #endif
 int main(int argc, char **argv) {
 #ifdef NATIVE_DESKTOP
+    if (argc == 2 && !strcmp(argv[1],"--check-avatar")) @autoreleasepool {
+        NSFileHandle *input = checkedStageInput();
+        if (!input) return 8;
+        Renderer r;
+        r.dev = MTLCreateSystemDefaultDevice();
+        if (!r.dev) return 8;
+        r.load([NSString stringWithFormat:@"/dev/fd/%d",input.fileDescriptor]);
+        // Check even lazy frames that are invisible on the first draw.
+        for (NSString *name in r.pool.images) @autoreleasepool {
+            StagePool::decode(r.pool.file,r.pool.start,r.pool.images[name]);
+        }
+        r.setup([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Audit.metal"]);
+        if (!r.pose({},false)) return 8;
+        auto cmd = r.encode(true,false);
+        [cmd commit];
+        [cmd waitUntilCompleted];
+        unsigned *status = (unsigned *)r.status.contents;
+        return cmd.status==MTLCommandBufferStatusCompleted && !status[0] && status[1]==r.expectedMask ? 0 : 8;
+    }
     protocol = true;
 #else
     protocol = argc == 3;

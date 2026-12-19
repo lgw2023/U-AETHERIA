@@ -1,0 +1,139 @@
+"""Local-only nearest neighbours. A score cannot resolve an actor or invert a preference."""
+
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+
+from . import typed_memory
+from .identity import Identity, Rejected
+from .memory import Memory
+
+
+def match_file(path, scope, permission, now, proposals, encoder):
+    # Do not keep a read transaction open during inference. Core verifies
+    # the ledger revision and candidate states again in the write transaction.
+    with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        snapshot = ledger(Memory(db, Identity(db)), scope, permission, now)
+    return compare(proposals, snapshot, encoder)
+
+
+def ledger(memory, scope, permission, now):
+    rows = memory.db.execute(
+        """
+        SELECT i.id,v.version,i.memory_type,v.content,m.stance,c.id AS candidate
+        FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+        LEFT JOIN memory_candidates c ON c.id=(SELECT candidate_id FROM memory_reviews WHERE id=v.review_id)
+        LEFT JOIN memory_batch_items m ON m.candidate_id=c.id AND m.decision<>'duplicate'
+        WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
+          AND (i.topic GLOB 'm2.event.*' OR i.memory_type='fact')
+          AND v.status='active' AND v.permission_version=? AND v.sensitivity='ordinary'
+          AND v.valid_from<=? AND (v.valid_until IS NULL OR v.valid_until>?)
+          AND NOT EXISTS (SELECT 1 FROM memory_tombstones t WHERE t.memory_id=i.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_invalidations z WHERE z.memory_id=i.id AND z.version=v.version)
+        ORDER BY i.id""",
+        (*scope, memory.owner_actor(), permission, now, now),
+    )
+    entries = []
+    for mid, version, kind, content, stance, _ in rows:
+        key = mid, version
+        try:
+            if kind == "fact":
+                memory.usable_ids(scope, permission, memory=mid, version=version)
+                data = dict(content=content, actor="owner")
+            else:
+                data = typed_memory.closure(memory, scope, permission, *key, at=now)[key]["payload"]
+                if data["actor"] != "owner":
+                    continue
+            entries.append((key, None, data, stance))
+        except Rejected:
+            continue
+    for cid, payload, stance in memory.db.execute(
+        """
+            SELECT c.id,d.payload,b.stance FROM memory_candidates c
+            JOIN memory_candidate_details d ON d.candidate_id=c.id AND d.candidate_version=c.version
+            JOIN memory_batch_items b ON b.candidate_id=c.id AND b.decision<>'duplicate'
+            WHERE (c.owner_id,c.character_id,c.permission_version)=(?,?,?) AND c.status='pending'
+              AND d.base_memory_id IS NULL ORDER BY c.id""",
+        (*scope, permission),
+    ):
+        try:
+            row = memory.candidate(scope, cid)
+            typed_memory.detail(memory, scope, permission, row, candidate=True)
+            entries.append((None, cid, json.loads(payload), stance))
+        except Rejected:
+            continue
+    return entries
+
+
+def compare(proposals, snapshot, encoder):
+    cache = {}
+
+    def similarity(a, b):
+        if encoder is None:
+            return float(a == b)
+        for text in (a, b):
+            if text not in cache:
+                cache[text] = encoder.embed(text)
+        return float(cache[a] @ cache[b])
+
+    results, rows = [], list(snapshot)
+    for pos, _, data, stance, replaces in proposals:
+        matches = []
+        if data["actor"] == "owner":
+            for target, sibling, old, prior in rows:
+                if old.get("actor") != "owner":
+                    continue
+                score = similarity(data["content"], old["content"])
+                obj = old.get("object")
+                affinity = similarity(replaces or data["object"], obj) if obj else 0.0
+                matches.append((max(score, affinity), score, affinity, target, sibling, old, prior))
+        top = sorted(matches, key=lambda row: -row[0])[:8]
+        decision = ("candidate", None, None)
+        conflicts = []
+        for best, score, affinity, target, sibling, old, prior in top:
+            if best < 0.78:
+                continue
+            if any(
+                old.get(k) != data.get(k)
+                for k in ("time_quote", "condition", "recipient", "object_person", "quantity", "location")
+            ):
+                continue
+            if prior is None:
+                if data["content"] == old["content"]:
+                    decision = ("duplicate", target, None)
+                    break
+                if score >= 0.86:
+                    decision = ("ambiguous", target, None)
+                continue
+            same_object = affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
+            if not same_object:
+                continue
+            if (
+                replaces
+                or {prior, stance} in ({"like", "dislike"}, {"habit", "dislike"})
+                or old["phase"] == "planned"
+                and data["phase"] == "cancelled"
+            ):
+                if target and old["phase"] not in ("cancelled", "completed"):
+                    conflicts.append(target)
+                else:
+                    decision = ("ambiguous", None, None)
+            elif (
+                (prior == stance or {prior, stance} == {"habit", "like"})
+                and old["phase"] == data["phase"]
+                and score >= 0.78
+                # Preference vs habitual choice often changes both the verb
+                # and the label. Require support from both object and summary.
+                and (stance != "event" or old["action"] == data["action"])
+                and (stance != "event" or (data["content"] == old["content"] and not data.get("time_quote")))
+            ):
+                decision = ("duplicate", target, sibling)
+                break
+        if conflicts and decision[0] != "duplicate":
+            decision = ("conflict", conflicts[0], None) if len(conflicts) == 1 else ("ambiguous", None, None)
+        results.append(decision)
+        if decision[0] == "candidate":
+            rows.append((None, pos, data, stance))
+    return results

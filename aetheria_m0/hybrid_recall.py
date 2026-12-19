@@ -192,7 +192,7 @@ def project_fact(store, access, entry, now):
 GATE = """
 SELECT w.memory_id,w.version,ar.receipt,v.valid_from,v.valid_until,
  CASE WHEN d.time_quote_ref='plan_day' THEN NULL ELSE d.valid_at END,d.invalid_at,
- {bounds},x.operation,coalesce(a.source_hash,co.source_hash),x.source_event_id,e.id,b.parent_memory_id,b.parent_version
+ {bounds},x.operation,{source_hash},x.source_event_id,e.id,b.parent_memory_id,b.parent_version
 FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
 JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(w.owner_id,w.character_id,w.memory_id)
 JOIN {table} d USING(owner_id,character_id,memory_id,version)
@@ -249,8 +249,9 @@ def gate(db, access, keys, kind, now, boundaries):
     bounds = "d.due_until,d.state" if kind == "open_loop" else "NULL,NULL"
     args = (VISIBILITY, access.actor, f"m2.{kind}.*", p, *access.receipt, p, p, access.actor)
     nodes = {}
-    for row in batch(db, access, keys, GATE.format(table=table, bounds=bounds, provenance=typed_memory.PROVENANCE,
-                                                  valid_source=typed_memory.VALID_SOURCE), args):
+    joins, valid, source_hash = typed_memory.provenance(True)
+    for row in batch(db, access, keys, GATE.format(table=table, bounds=bounds, provenance=joins,
+                                                  valid_source=valid, source_hash=source_hash), args):
         key = row[0], row[1]
         if row[8] not in (None, "open", "deferred"):
             continue

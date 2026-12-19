@@ -13,6 +13,14 @@ NATIVE = Path(__file__).resolve().parents[2] / "spikes/avatar/native"
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS distribution")
 class NativePackageTests(unittest.TestCase):
+    def test_native_desktop_geometry(self):
+        with tempfile.TemporaryDirectory() as root:
+            probe = Path(root) / "geometry"
+            subprocess.run(["xcrun", "clang++", "-std=c++20", "-Wall", "-Werror",
+                            "-fobjc-arc", "-framework", "Cocoa", NATIVE / "GeometrySmoke.mm",
+                            "-o", probe], check=True)
+            subprocess.run([probe], check=True)
+
     def test_import_and_reopen(self):
         with tempfile.TemporaryDirectory() as root:
             probe = Path(root) / "probe"

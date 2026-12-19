@@ -268,6 +268,14 @@ def run(opts):
                     choose(pet, "revoke", "尚未授权")
                     back(pet)
                     result.update(daily_consent_and_revoke=True)
+                    manager(pet)
+                    preview = choose(pet, "batch_review", "开启批次提取")
+                    assert "45 秒" in preview["cognition_state"] and "逐项审核" in preview["cognition_state"]
+                    memory(pet, "cognition_confirm")
+                    settled(pet, lambda r: "已授权同角色跨会话批次提取" in r["cognition_state"])
+                    choose(pet, "revoke", "尚未授权")
+                    back(pet)
+                    result.update(batch_consent_and_revoke=True)
             elif opts.mode == "resident":
                 result = measured(opts, out, pet, core, a, scope, counts)
             elif opts.mode == "races":
