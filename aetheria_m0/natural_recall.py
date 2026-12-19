@@ -208,8 +208,15 @@ class Query:
         else:
             if self.names:
                 similarity = 0.
+            # A single incidental bigram in a summary (e.g. a shared
+            # expression of enthusiasm) is weak evidence for a preference.
+            # Keep genuine object overlap, topic matches and strong paraphrases.
+            overlap = bool(grams)
+            if f.category == "preference" and f.terms and len(grams) == 1:
+                gram, = grams
+                overlap = any(gram in term for term in f.terms)
             if not (exact or fields or topic or plan and (same_day or similarity >= 0.48)
-                    or similarity >= 0.63 or grams and similarity >= 0.50 or len(grams) >= 2):
+                    or similarity >= 0.63 or overlap and similarity >= 0.50 or len(grams) >= 2):
                 return
         return similarity, keyword, structured
 
