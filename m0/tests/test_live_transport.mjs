@@ -70,7 +70,7 @@ test('bound Keychain target is checked again at the Messages send boundary', asy
       }
       const transport = await import('../../aetheria_m0/live_transport.mjs?session=' + randomUUID())
       if (!delta.owner_id) transport.installTextHandoff(send => send())
-      transport.admit('fixture', '\nAETHERIA_HISTORY_V1 ' + JSON.stringify({ ...doc, local_date: '2026-12-20 周日' }),
+      transport.admit('fixture', '\nAETHERIA_HISTORY_V1 ' + JSON.stringify({ ...doc, local_date: '2026-12-20 周日 上午 08:30' }),
         async () => true, undefined, { schema: config.reply_schema })
       if (Object.keys(delta).length) {
         await assert.rejects(fetch(address, options), /credential_target_mismatch/)

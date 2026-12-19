@@ -1548,12 +1548,12 @@ static NSString *failure(NSString *code) {
                 [added appendFormat:@"%@　%@\n", speaker, content];
                 if ([kind isEqual:@"assistant"] && row[@"operation"]) {
                     id group = receipts[row[@"operation"]];
-                    // Reserve up to three lines on the *last* pending reply.
+                    // Reserve up to three pairs of lines on the *last* pending reply.
                     // Exchanging this space for receipts keeps a draft or a
                     // reading anchor stationary. Never add copyable filler.
                     if (!_browsing && [_pendingReceipt isEqual:row[@"operation"]]) {
                         NSUInteger count = [group isKindOfClass:NSArray.class] ? [group count] : (group ? 1 : 0);
-                        reserve = (3 - MIN(count, 3u)) * [_history.layoutManager defaultLineHeightForFont:[NSFont systemFontOfSize:12]];
+                        reserve = 2 * (3 - MIN(count, 3u)) * [_history.layoutManager defaultLineHeightForFont:[NSFont systemFontOfSize:12]];
                     }
                     for (id entry in ([group isKindOfClass:NSArray.class] ? group : (group ? @[group] : @[]))) {
                         NSDictionary *detail = [entry isKindOfClass:NSDictionary.class] ? entry : nil;
@@ -1573,6 +1573,9 @@ static NSString *failure(NSString *code) {
                                     [added appendFormat:@"（%@/%@）",[day substringWithRange:NSMakeRange(5,2)], [day substringFromIndex:8]];
                                 if ([detail[@"chat_revoked"] boolValue]) [added appendString:@" · 已撤销文字聊天用途"];
                                 if ([detail[@"local_only"] boolValue]) [added appendString:@" · 仅存本机"];
+                                // A separate action row fits the minimum window width,
+                                // regardless of CJK line breaks in the summary.
+                                [added appendString:@"\n　　"];
                                 for (NSString *action in (conflict ? @[@"确认更新", @"忽略"] : @[@"查看", @"撤回"])) {
                                     [added appendString:@"　"];
                                     NSRange range = NSMakeRange(added.length, action.length);

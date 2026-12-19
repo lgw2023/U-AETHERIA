@@ -176,10 +176,9 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
                     "turns": [{"entries": [e for e in turn["entries"] if e["role"] in ("user", "assistant")]}
                               for turn in result]}
         if live.public.get("reply_schema") == "natural_chat_v1":
-            from datetime import date
-            from .plan_calendar import weekday_label
-            today = date.today()
-            document["local_date"] = f"{today} {weekday_label(today)}"
+            from .identity import now_ms
+            from .plan_calendar import local_clock
+            document["local_date"] = local_clock(now_ms())
     return document, {**metadata, "hash": sha256(encode(document)).hexdigest()}
 
 

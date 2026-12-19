@@ -10,6 +10,15 @@ def weekday_label(day):
     return "周" + "一二三四五六日"[day.weekday()]
 
 
+def local_clock(timestamp):
+    """One local snapshot for both the calendar day and the minute."""
+    moment = datetime.fromtimestamp(timestamp / 1000)
+    hour = moment.hour
+    period = ("凌晨" if hour < 6 else "上午" if hour < 12 else "中午" if hour < 14
+              else "下午" if hour < 18 else "晚上")
+    return f"{moment.date()} {weekday_label(moment)} {period} {moment:%H:%M}"
+
+
 def resolve(text, received_at):
     """Return (literal, local midnight) using the system calendar including DST."""
     matches = list(_DAY.finditer(text))

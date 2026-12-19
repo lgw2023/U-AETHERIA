@@ -75,3 +75,14 @@ class NaturalChat(unittest.TestCase):
         self.assertTrue(remember_request("帮我记住下周汇报我好紧张"))
         self.assertIsNone(memory_control("帮我记住下周汇报我好紧张"))
         self.assertTrue(memory_control("请修改记忆"))
+
+
+class LocalClockTests(unittest.TestCase):
+    def test_local_period_and_midnight(self):
+        from datetime import datetime
+        from aetheria_m0.plan_calendar import local_clock
+
+        for hour, period in [(0, "凌晨"), (6, "上午"), (8, "上午"), (12, "中午"),
+                             (14, "下午"), (18, "晚上"), (23, "晚上")]:
+            moment = datetime(2026, 12, 27, hour, 30, 59)
+            self.assertEqual(local_clock(moment.timestamp() * 1000), f"2026-12-27 周日 {period} {hour:02}:30")
