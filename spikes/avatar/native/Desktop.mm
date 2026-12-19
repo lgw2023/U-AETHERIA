@@ -369,6 +369,12 @@ void evidence(NSDictionary *body) {
     child[@"AETHERIA_HOST_PARENT_PIPE"] = @"1";
     child[@"AETHERIA_DEV_METAL_DESKTOP"] = _token;
     child[@"AETHERIA_TEXT_RUNTIME_ONLY"] = @"1";
+    if (_bundled) {
+        NSString *encoder = [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent
+                             stringByAppendingPathComponent:@"MemoryEncoder"];
+        if ([NSFileManager.defaultManager fileExistsAtPath:[encoder stringByAppendingPathComponent:@"arm64.zip"]])
+            child[@"AETHERIA_MEMORY_ONNX_DIR"] = encoder;
+    }
     _host.environment = child;
     _lease = [NSPipe pipe];
     _host.standardInput = _lease;
@@ -452,6 +458,7 @@ void evidence(NSDictionary *body) {
     reply[@"wall"] = @(NSDate.date.timeIntervalSince1970 * 1000);
     reply[@"pid"] = @(getpid());
     reply[@"nonce"] = _nonce;
+    reply[@"reading"] = @(_audio.reading);
     if (!writeLine(_frames,reply)) shutdown(_frames,SHUT_RDWR);
 }
 - (void)lost { [_audio stop]; [_companion desktopLost]; }

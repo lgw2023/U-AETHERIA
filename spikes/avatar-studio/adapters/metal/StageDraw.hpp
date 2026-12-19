@@ -70,6 +70,12 @@ struct StageDraw {
                 break;
             default: check(false,"stage view");
         }
+        if (kind == 0 && p.faceBlend > 0) {
+            NSString *prior = faceName(p.previousFace);
+            bind(3,prior);
+            if (p.color) bind(4, [@"ice" stringByAppendingString:prior]);
+            rows[28].z = p.faceBlend;
+        }
         if (!p.face && (kind==0 || kind==5 || kind==6)) {
             bind(1,@"eyes");
             controls(15,chart[@"optics"],48);
