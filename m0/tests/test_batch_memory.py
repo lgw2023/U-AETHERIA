@@ -127,6 +127,21 @@ class Contract(unittest.TestCase):
         with self.assertRaises(Rejected):
             parse(dict(relation, to=dict(actor, external_id="p2")))
 
+    def test_model_cannot_launder_a_condition_or_request_into_a_preference(self):
+        from aetheria_m0.memory_policy import explicit
+
+        def accepts(quote, content, obj):
+            return explicit(dict(quote=quote, content=content, object=obj, phase="in_progress",
+                                 modality="asserted", actor="owner", kind="event"), "explicit")
+
+        quote = "下雨天习惯听黑胶，周末要是放晴才去看帆船。"
+        self.assertTrue(accepts(quote, "我下雨天听黑胶", "黑胶"))
+        self.assertFalse(accepts(quote, "我周末去看帆船", "帆船"))
+        self.assertFalse(accepts("给我讲个海盗故事呗？我困死了", "我喜欢听海盗故事", "海盗故事"))
+        self.assertTrue(accepts("我平时爱听海盗故事。给我讲个笑话？", "我爱听海盗故事", "海盗故事"))
+        self.assertFalse(accepts("破例买奶茶解气，我平时喝白茶", "我喜欢奶茶", "奶茶"))
+        self.assertTrue(accepts("破例买奶茶解气，我平时喝白茶", "我平时喝白茶", "白茶"))
+
     def test_identity_and_qualifiers(self):
         data = dict(actor="owner", content="我喜欢咖啡", object="咖啡", action="喝", phase="in_progress")
         for other in (
