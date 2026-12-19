@@ -45,3 +45,19 @@ class NativePackageTests(unittest.TestCase):
             key.write_bytes(bad)
             with self.assertRaises(ValueError):
                 trust(key, sha256(bad).hexdigest(), None, None)
+
+
+class EncoderPack(unittest.TestCase):
+    def test_native_encoder_rejects_untrusted_archive_before_import(self):
+        from aetheria_m0.memory_embedding import ARM64_SIZE, load_native_packages
+        before = list(sys.path)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'arm64.zip'
+            path.write_bytes(b'bad')
+            with self.assertRaisesRegex(ValueError, 'encoder_package'):
+                load_native_packages(path)
+            with path.open('wb') as f:
+                f.truncate(ARM64_SIZE)
+            with self.assertRaisesRegex(ValueError, 'encoder_integrity'):
+                load_native_packages(path)
+        self.assertEqual(before, sys.path)

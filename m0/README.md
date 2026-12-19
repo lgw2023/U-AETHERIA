@@ -318,3 +318,14 @@ Core 只发一份有效展示租约。两端都遵守原邀请设置、额度、
 Metal 子进程投影通过验证的事件 ID。空会话也可以使用邀请自己的短时命令。文字仍由原
 AppKit 气泡绘制，位置取自 Metal 窗口当前屏幕和坐标。继续聊天、查看原因、关闭和暂停
 一小时沿用原控件。断线时只回读原事件核对结果。见[双窗口验收](../spikes/avatar-studio/adapters/metal/README.md#透明桌面邀请验收)。
+
+### 原生精简包的可选离线编码器
+
+在已解压的 U-AETHERIA.app 同一目录放置 `MemoryEncoder/`，其中包含 `model_quantized.onnx`、`tokenizer.json` 和 `arm64.zip`。使用随包 Python 3.12.12 执行以下命令，从已有的本地模型和 arm64 依赖生成。版本为 Xenova/bge-small-zh-v1.5（修订及摘要见 `memory_embedding.py`）、numpy 2.5.5、onnxruntime 1.32.0 和 tokenizers 0.23.3。模型及依赖需要单独取得，均不随 DMG 分发。
+
+```sh
+"$APP/Contents/Resources/Runtime/python/bin/python3.12" -B spikes/avatar/native/pack_encoder.py \
+  "$PACKAGES" "$MODEL" "$(dirname "$APP")/MemoryEncoder"
+```
+
+首次连接默认不含记忆。先在文字服务核准「已批准记忆」，再在角色记忆开启来源登记并核对类别授权。只在载入记忆检索时读取离线资源。依赖包和模型分别固定 SHA-256，不从资源目录直接导入代码。缺少资源或校验失败时，普通对话仍可用，批次提取保留待审。切换应用位置时可一并移动该文件夹。
