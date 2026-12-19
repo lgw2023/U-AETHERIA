@@ -4,6 +4,28 @@
 #import "PerchPanel.h"
 #include <cassert>
 
+@interface CountingView : PerchView
+@property(nonatomic) NSUInteger probes;
+@end
+@implementation CountingView
+- (BOOL)coversPoint:(NSPoint)p {
+    ++_probes;
+    return [super coversPoint:p];
+}
+- (BOOL)needsBreathingCheck:(NSPoint)p {
+    ++_probes;
+    return [super needsBreathingCheck:p];
+}
+- (BOOL)retainsHoverAt:(NSPoint)p {
+    ++_probes;
+    return [super retainsHoverAt:p];
+}
+@end
+
+@interface PerchPanel (Tests)
+- (void)selectAppearance:(NSMenuItem *)item;
+@end
+
 namespace {
 void testGeometry() {
     using namespace perch;
@@ -24,6 +46,11 @@ void testGeometry() {
     assert(CGPointEqualToPoint(origin(visible, 385), CGPointMake(-212, 255)));
     assert(CGPointEqualToPoint(origin(visible, 900), CGPointMake(-212, 550)));
     assert(origin(CGRectMake(0, 20, 500, 240), 0).y == 20);
+    assert(ratio(visible, centerY(visible, .75) - height / 2) == .75);
+    assert(ratio(visible, -4000) == 0 && ratio(visible, 4000) == 1);
+    assert(!crossedThreshold({0, 0}, {4.999, 0}));
+    assert(crossedThreshold({0, 0}, {-3, 4}));
+    assert(nearWindow(visible, {-1605, 5}) && !nearWindow(visible, {-1607, 5}));
 }
 
 // A padded 3x3 glyph with an asymmetric bottom row and transparent center.
@@ -37,13 +64,36 @@ void testAlpha() {
     NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     assert([png writeToFile:path atomically:YES]);
     PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:path];
+    PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:YES];
+    PerchAvatarLayer *back = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:YES];
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    assert(![front coversPointInParent:NSMakePoint(31, 178)]); // registration padding
+    PerchView *pair = [[PerchView alloc] initWithAvatar:front back:back];
+    CALayer *root = pair.subviews.lastObject.layer;
+    CALayer *inside = root.sublayers.firstObject;
+    assert(inside.mask && [inside.name isEqual:@"interior"]);
+    NSArray *names = [inside.sublayers valueForKey:@"name"];
+    assert([names indexOfObject:@"back"] < [names indexOfObject:@"mist"]);
+    assert([names indexOfObject:@"mist"] < [names indexOfObject:@"contact"]);
+    assert([root.sublayers indexOfObject:inside] < [[root.sublayers valueForKey:@"name"] indexOfObject:@"rim"]);
+    assert(root.sublayers.lastObject == front && !front.mask);
+    pair.motionPaused = NO;
+    [pair displayExtension:8];
+    CALayer *plate = inside.sublayers.firstObject;
+    assert(CGPointEqualToPoint(front.position, plate.position) && front.position.x == 61.75);
+    assert(fabs(atan2(front.affineTransform.b, front.affineTransform.a) - M_PI / 120) < 1e-6);
+    assert([front animationForKey:@"breath"] && [plate animationForKey:@"breath"]);
+    pair.motionPaused = YES;
+    assert(![front animationForKey:@"breath"] && ![plate animationForKey:@"breath"]);
     assert(avatar && avatar.bounds.size.width == 108 && avatar.bounds.size.height == 108);
     assert([avatar coversPointInParent:NSMakePoint(31, 178)]);
     assert(![avatar coversPointInParent:NSMakePoint(31, 106)]);
     assert(![avatar coversPointInParent:NSMakePoint(67, 142)]);
     assert([avatar coversPointInParent:NSMakePoint(103, 106)]);
     assert(![avatar coversPointInParent:NSMakePoint(5, 178)]);
+    assert(![avatar breathingCrossesPoint:NSMakePoint(67, 142)]);
+    assert(![avatar breathingCrossesPoint:NSMakePoint(31, 178)]);
+    assert([avatar breathingCrossesPoint:NSMakePoint(67, 160.5)]);
 }
 
 void mouse(PerchPanel *p, NSEventType type, NSPoint point) {
@@ -66,7 +116,11 @@ void expectTarget(PerchPanel *p, NSPoint local, NSWindow *target) {
 
 void testPanel() {
     PerchAvatarLayer *badge = [[PerchAvatarLayer alloc] initWithPNG:nil];
-    PerchView *view = [[PerchView alloc] initWithAvatar:badge];
+    CountingView *view = [[CountingView alloc] initWithAvatar:badge];
+    CALayer *root = view.subviews.lastObject.layer;
+    CALayer *interior = root.sublayers.firstObject;
+    assert(root.sublayers.lastObject == badge);
+    assert([interior.sublayers.firstObject.name isEqual:@"mist"]);
     assert([view coversPoint:NSMakePoint(55, 142)]);
     assert(![view coversPoint:NSMakePoint(36, 108)]);
     assert(![view coversPoint:NSMakePoint(76, 97)]);
@@ -82,9 +136,13 @@ void testPanel() {
     NSBitmapImageRep *mask = [NSBitmapImageRep imageRepWithData:effect.maskImage.TIFFRepresentation];
     assert([mask colorAtX:mask.pixelsWide / 4 y:mask.pixelsHigh / 2].alphaComponent == 0);
     assert([mask colorAtX:mask.pixelsWide * 3 / 4 y:mask.pixelsHigh / 2].alphaComponent == 1);
-    view.lightMaterial = YES;
+    view.materialMode = PerchLight;
     assert(effect.material == NSVisualEffectMaterialPopover);
-    PerchPanel *p = [[PerchPanel alloc] initWithPerch:view];
+    NSString *domain = [@"side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    PerchPanel *p = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
+    __block int taps = 0;
+    p.onExpandRequested = ^{ ++taps; };
     [p present];
     assert(!p.canBecomeKeyWindow && !p.canBecomeMainWindow && !p.hasShadow && !p.opaque);
     assert(!p.keyWindow && p.level == NSFloatingWindowLevel);
@@ -94,10 +152,22 @@ void testPanel() {
     NSRect visible = p.screen.visibleFrame;
     NSRect start = p.frame;
     assert(NSMaxX(start) == NSMaxX(visible));
+    [p updatePointer:NSMakePoint(-50000, -50000)];
+    view.probes = 0;
+    for (int i = 0; i < 10000; ++i) [p updatePointer:NSMakePoint(-50000 - i, -50000)];
+    assert(view.probes == 0);
     NSPanel *under = [[NSPanel alloc] initWithContentRect:start
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     under.releasedWhenClosed = NO;
+    // Crop a full-sized synthetic editor to the panel's footprint. This exercises
+    // native scrollbar geometry without bringing a real editor to the foreground.
+    NSScrollView *editor = [NSScrollView new];
+    editor.scrollerStyle = NSScrollerStyleLegacy;
+    editor.hasVerticalScroller = YES;
+    editor.documentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 20000)];
+    under.contentView.clipsToBounds = YES;
+    [under.contentView addSubview:editor];
     under.level = p.level;
     [under orderFrontRegardless];
     [p orderWindow:NSWindowAbove relativeTo:under.windowNumber];
@@ -106,15 +176,53 @@ void testPanel() {
     [CATransaction flush];
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
     expectTarget(p, NSMakePoint(10, 10), under);
+    // The same scrollbar sits under the clear tips and under the solid waist.
+    for (NSRect viewport : {visible, p.screen.frame}) {
+        editor.frame = NSMakeRect(NSWidth(start) - NSWidth(viewport), NSMinY(viewport) - NSMinY(start),
+                                  NSWidth(viewport), NSHeight(viewport));
+        [editor tile];
+        NSRect bar = [editor.verticalScroller convertRect:editor.verticalScroller.bounds toView:under.contentView];
+        CGFloat trackX = NSMidX(bar);
+        assert(trackX > 115 && trackX < 132);
+        for (CGFloat y : {4., 8., 252., 256.}) {
+            assert(NSPointInRect(NSMakePoint(trackX, y), bar));
+            expectTarget(p, NSMakePoint(trackX, y), under);
+        }
+        expectTarget(p, NSMakePoint(trackX, 130), p);
+    }
     expectTarget(p, NSMakePoint(112, 69), p);
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.50]];
     assert([view coversPoint:NSMakePoint(77, 110)]);
-    expectTarget(p, NSMakePoint(41, 142), under); // Soft shadow outside the disc.
+    // A point beside the expanded arc stays visually active but lets clicks through.
+    NSPoint outside = NSMakePoint(0, 69);
+    for (int x = 112; x > 0; --x) {
+        if (![view coversPoint:NSMakePoint(x, 69)]) { outside.x = x - 2; break; }
+    }
+    expectTarget(p, outside, under);
+    assert(p.hovering);
+    expectTarget(p, NSMakePoint(outside.x - 10, 69), under);
+    assert(!p.hovering);
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.50]];
     assert(![view coversPoint:NSMakePoint(77, 110)]);
+    expectTarget(p, outside, under);
+    assert(!p.hovering);
     expectTarget(p, NSMakePoint(55, 142), p);
     [under close];
     assert(!p.ignoresMouseEvents);
+    mouse(p, NSEventTypeLeftMouseDown, NSMakePoint(110, 130));
+    [NSNotificationCenter.defaultCenter postNotificationName:NSApplicationDidChangeScreenParametersNotification
+                                                     object:NSApp];
+    mouse(p, NSEventTypeLeftMouseDragged, NSMakePoint(114.5, 130));
+    mouse(p, NSEventTypeLeftMouseUp, NSMakePoint(114.5, 130));
+    assert(taps == 1 && NSEqualRects(start, p.frame));
+    if (!view.motionPaused) assert([interior.sublayers.lastObject animationForKey:@"tap"]);
+    mouse(p, NSEventTypeLeftMouseDown, NSMakePoint(110, 130));
+    mouse(p, NSEventTypeLeftMouseDragged, NSMakePoint(115, 130));
+    mouse(p, NSEventTypeLeftMouseUp, NSMakePoint(110, 130)); // A drag never becomes a tap again.
+    assert(taps == 1 && NSEqualRects(start, p.frame));
+    mouse(p, NSEventTypeLeftMouseDown, NSMakePoint(110, 130));
+    mouse(p, NSEventTypeLeftMouseUp, NSMakePoint(110, 135)); // no intervening drag event
+    assert(taps == 1 && NSMinY(p.frame) == NSMinY(start) + 5);
     mouse(p, NSEventTypeLeftMouseDown, NSMakePoint(55, 142));
     [p updatePointer:NSMakePoint(-900, -900)];
     assert(!p.ignoresMouseEvents);
@@ -123,13 +231,32 @@ void testPanel() {
     mouse(p, NSEventTypeLeftMouseDragged, NSMakePoint(300, -9999));
     assert(NSMaxX(p.frame) == NSMaxX(visible) && NSMinY(p.frame) == NSMinY(visible));
     mouse(p, NSEventTypeLeftMouseUp, NSMakePoint(300, -9999));
+    assert(taps == 1 && [prefs doubleForKey:@"yRatio"] == 0);
+    NSMenuItem *item = [NSMenuItem new];
+    item.tag = PerchFollowSystem;
+    [p selectAppearance:item];
+    assert(view.materialMode == PerchFollowSystem && [prefs integerForKey:@"appearance"] == PerchFollowSystem);
+    item.tag = PerchLight;
+    [p selectAppearance:item];
+    [p close];
+    PerchView *restored = [[PerchView alloc] initWithAvatar:[[PerchAvatarLayer alloc] initWithPNG:nil]];
+    p = [[PerchPanel alloc] initWithPerch:restored preferences:[[NSUserDefaults alloc] initWithSuiteName:domain]];
+    [p present];
+    assert(restored.materialMode == PerchLight && NSMinY(p.frame) == NSMinY(visible));
+    NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
+    [center postNotificationName:NSWorkspaceScreensDidSleepNotification object:nil];
+    assert(restored.motionPaused && p.ignoresMouseEvents);
+    [center postNotificationName:NSWorkspaceScreensDidWakeNotification object:nil];
+    assert(restored.motionPaused == NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion);
     [p resetPosition:nil];
+    assert([prefs doubleForKey:@"yRatio"] == .5);
     assert(NSEqualRects(start, p.frame));
     [p setFrameOrigin:NSMakePoint(NSMinX(start) - 50, NSMinY(start))];
     [NSNotificationCenter.defaultCenter postNotificationName:NSApplicationDidChangeScreenParametersNotification
                                                      object:NSApp];
     assert(NSEqualRects(start, p.frame));
     [p close];
+    [prefs removePersistentDomainForName:domain];
 }
 }
 
@@ -139,6 +266,6 @@ int main() {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         testAlpha();
         testPanel();
-        puts("PASS geometry, alpha, materials, mouse gate, drag, reset, screen notification");
+        puts("PASS geometry, alpha, stack, motion, early return, scrollbar, hysteresis, tap/drag, restore, sleep/wake");
     }
 }

@@ -27,4 +27,25 @@ inline bool inGlass(CGPathRef path, CGPoint point) {
     return CGRectContainsPoint(CGRectMake(0, 0, width, height), point)
         && CGPathContainsPoint(path, nullptr, point, false);
 }
+
+constexpr CGFloat hysteresis = 6, breath = 1.5;
+
+inline bool nearWindow(CGRect frame, CGPoint p) {
+    return p.x >= frame.origin.x - hysteresis && p.x < frame.origin.x + frame.size.width + hysteresis
+        && p.y >= frame.origin.y - hysteresis && p.y < frame.origin.y + frame.size.height + hysteresis;
+}
+
+inline bool crossedThreshold(CGPoint start, CGPoint now) {
+    CGFloat dx = now.x - start.x, dy = now.y - start.y;
+    return dx * dx + dy * dy >= 25;
+}
+
+inline CGFloat ratio(CGRect visible, CGFloat bottom) {
+    CGFloat travel = visible.size.height - height;
+    return travel > 0 ? std::clamp((bottom - visible.origin.y) / travel, 0., 1.) : .5;
+}
+
+inline CGFloat centerY(CGRect visible, CGFloat ratio) {
+    return visible.origin.y + height / 2 + std::max(0., visible.size.height - height) * ratio;
+}
 }

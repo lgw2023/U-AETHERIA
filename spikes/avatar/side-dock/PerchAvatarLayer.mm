@@ -1,5 +1,7 @@
 #import "PerchAvatarLayer.h"
+#import "PerchGeometry.h"
 #import <ImageIO/ImageIO.h>
+#import <Accelerate/Accelerate.h>
 #include <algorithm>
 #include <vector>
 
@@ -72,6 +74,10 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 }
 
 - (instancetype)initWithPNG:(NSString *)path {
+    return [self initWithPNG:path preserveCanvas:NO];
+}
+
+- (instancetype)initWithPNG:(NSString *)path preserveCanvas:(BOOL)preserve {
     if (!(self = [super init])) return nil;
     CGImageRef image = path ? readPNG(path) : badge();
     if (!image) return nil;
@@ -82,7 +88,11 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     CGContextRef mask = CGBitmapContextCreate(_alpha.data(), _w, _h, 8, _w, nullptr, kCGImageAlphaOnly);
     CGContextDrawImage(mask, CGRectMake(0, 0, _w, _h), image);
     CGContextRelease(mask);
-    if (path) {
+    if (preserve && std::none_of(_alpha.begin(), _alpha.end(), [](uint8_t a) { return a; })) {
+        CGImageRelease(image);
+        return nil;
+    }
+    if (path && !preserve) {
         // Fit the visible art, even when the source uses a padded registration canvas.
         size_t right = 0, bottom = 0;
         _left = _w;
@@ -112,12 +122,81 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     return self;
 }
 
+// Blur premultiplied pixels once on the CPU. The window's behind-window
+// material cannot blur layers from its own window.
+- (CALayer *)frostedBackdrop {
+    CGSize size = self.bounds.size;
+    size_t w = ceil(size.width * 2), h = ceil(size.height * 2);
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(nullptr, w, h, 8, 4 * w, rgb, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!c) return nil;
+    CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), (__bridge CGImageRef)self.contents);
+    std::vector<uint8_t> pixels(4 * w * h);
+    vImage_Buffer src = {CGBitmapContextGetData(c), h, w, 4 * w};
+    vImage_Buffer dest = {pixels.data(), h, w, 4 * w};
+    Pixel_8888 clear = {};
+    if (vImageTentConvolve_ARGB8888(&src, &dest, nullptr, 0, 0, 27, 27, clear,
+                                    kvImageBackgroundColorFill) == kvImageNoError) {
+        memcpy(src.data, dest.data, pixels.size());
+    }
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    CALayer *plate = [CALayer layer];
+    plate.contents = (__bridge id)image;
+    CGImageRelease(image);
+    plate.frame = self.frame;
+    plate.opacity = .56;
+    return plate;
+}
+
+- (BOOL)breathingCrossesPoint:(CGPoint)point {
+    // Only a mixed strip of transparent and painted pixels needs resampling.
+    CGFloat scale = _w / self.bounds.size.width;
+    CGAffineTransform inv = CGAffineTransformInvert(self.affineTransform);
+    CGPoint p = CGPointApplyAffineTransform(CGPointMake(point.x - self.position.x,
+                                                        point.y - self.position.y), inv);
+    CGFloat x = _w * .5 + p.x * scale, y = _h * .5 + p.y * scale;
+    CGFloat travel = perch::breath * scale;
+    int left = floor(std::min(x, x - inv.c * travel));
+    int right = floor(std::max(x, x - inv.c * travel));
+    bool opaque = false, clear = false;
+    for (int j = floor(y - inv.d * travel); j <= y; ++j) {
+        for (int i = left; i <= right; ++i) {
+            if (i >= 0 && j >= 0 && i < (int)_w && j < (int)_h &&
+                _alpha[(_top + _h - 1 - j) * _stride + _left + i]) opaque = true;
+            else clear = true;
+        }
+    }
+    return opaque && clear;
+}
+
 - (BOOL)coversPointInParent:(CGPoint)point {
-    CGRect frame = self.frame;
-    if (!CGRectContainsPoint(frame, point)) return NO;
-    size_t x = (point.x - frame.origin.x) * _w / frame.size.width;
-    size_t y = (point.y - frame.origin.y) * _h / frame.size.height;
-    // Bitmap rows start at the top. The panel's layer tree is unflipped.
-    return x < _w && y < _h && _alpha[(_top + _h - 1 - y) * _stride + _left + x] != 0;
+    return [self nearPointInParent:point radius:0];
+}
+
+- (BOOL)nearPointInParent:(CGPoint)point radius:(CGFloat)radius {
+    // Use the animated position, then undo the tilt about the layer center.
+    CALayer *visible = self.presentationLayer ?: self;
+    CGPoint p = CGPointApplyAffineTransform(CGPointMake(point.x - visible.position.x,
+                                                        point.y - visible.position.y),
+                                            CGAffineTransformInvert(visible.affineTransform));
+    CGSize size = self.bounds.size;
+    p.x += size.width / 2;
+    p.y += size.height / 2;
+    if (!CGRectContainsPoint(CGRectInset(self.bounds, -radius, -radius), p)) return NO;
+    CGFloat scale = _w / size.width;
+    CGFloat x = p.x * scale, y = p.y * scale;
+    CGFloat r = radius * scale;
+    int x0 = std::max(0., floor(x - r)), x1 = std::min(double(_w - 1), floor(x + r));
+    int y0 = std::max(0., floor(y - r)), y1 = std::min(double(_h - 1), floor(y + r));
+    for (int j = y0; j <= y1; ++j) {
+        for (int i = x0; i <= x1; ++i) {
+            if (!_alpha[(_top + _h - 1 - j) * _stride + _left + i]) continue;
+            if (!radius || hypot(i + .5 - x, j + .5 - y) <= r) return YES;
+        }
+    }
+    return NO;
 }
 @end
