@@ -105,20 +105,22 @@ async def receipts(s):
     consent = cognition(s, "daily_review", **terms)
     cognition(s, "daily_authorize", review=consent["review"], **terms)
     driver = s.core.continuous
-    now = now_ms()
-    driver.clock = s.core.store.cognition_clock = lambda: now
+    # Source receipt uses wall time. Keep the test clock moving during submit.
+    offset = 0
+    driver.clock = s.core.store.cognition_clock = lambda: now_ms() + offset
 
     async def send(text, proposal):
-        nonlocal now
+        nonlocal offset
         s.endpoint.responder = lambda *_: "好呀。"
         op = await submit(s, text)
         await completed(s, op)
         s.endpoint.responder = lambda *_: json.dumps(proposal)
         s.delivery("presence", available=True, cognition_idle=True)
         driver.tick()
+        assert driver.active, cognition(s, "status")["items"]
         await asyncio.wait_for(driver.task, 10)
         s.delivery("retire")
-        now += INTERVAL
+        offset += INTERVAL
         return op
 
     async def status():
