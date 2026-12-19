@@ -51,6 +51,7 @@ class Host:
         self.proc = None
         self.core_restarts = 0
         self.handlers = set()
+        self.desktop = None
         self.preview = getattr(config, "perception_preview", False)
         self.idle_only = bool(getattr(config, "idle_helper", None))
         self.perception = PerceptionSupervisor(config) if self.preview or self.idle_only else None
@@ -63,11 +64,21 @@ class Host:
                 "_core", *self.core_args]
         if preview:
             argv.extend(["--metal-preview", str(preview)])
+        desktop_env = {}
+        if self.desktop:
+            # stdout is the private full-duplex projection socket, never a log.
+            desktop_env["AETHERIA_FRAME_FD"] = str(os.dup(1))
         with launch_pipe(self.discovery) as (handoff_env, fds, handoff):
-            self.proc = await asyncio.create_subprocess_exec(
-                *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                start_new_session=True, limit=FRAME, env={**os.environ, **handoff_env}, pass_fds=fds,
-            )
+            extra = tuple(map(int, desktop_env.values()))
+            try:
+                self.proc = await asyncio.create_subprocess_exec(
+                    *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    start_new_session=True, limit=FRAME,
+                    env={**os.environ, **handoff_env, **desktop_env}, pass_fds=(*fds, *extra),
+                )
+            finally:
+                for fd in extra:
+                    os.close(fd)
             with suppress(BrokenPipeError):
                 deliver(handoff)
         self.core = Peer(self.proc.stdout, self.proc.stdin)
@@ -144,6 +155,14 @@ class Host:
                     await send(writer, {"result": result or {"opened": True}})
                 except (ProtocolError, OSError, TimeoutError, EOFError):
                     await send(writer, {"error": "unavailable"})
+                return
+            if method == "desktop" and self.desktop:
+                # Darwin LOCAL_PEERPID. Only our direct parent may drive UI actions.
+                pid = writer.get_extra_info("socket").getsockopt(0, 2)
+                if pid != int(os.environ["AETHERIA_DESKTOP_PID"]) or pid != os.getppid():
+                    return
+                result = await asyncio.to_thread(self.desktop.handle, request.get("action"), request.get("body"))
+                await send(writer, {"result": result})
                 return
             if method == "status":
                 host = {"host_pid": os.getpid(), "core_restarts": self.core_restarts}
@@ -242,6 +261,9 @@ class Host:
                 loop.add_signal_handler(sig, self.stopping.set)
             # A bundled launcher owns the sole write end. EOF also covers its abrupt exit.
             leased = os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1"
+            if leased and os.getenv("AETHERIA_DESKTOP_PID") == str(os.getppid()):
+                from .desktop import Desktop
+                self.desktop = Desktop(self.config.state)
             if leased:
                 loop.add_reader(0, self.stopping.set)
             server = await asyncio.start_unix_server(self.connection, path=path, limit=FRAME)

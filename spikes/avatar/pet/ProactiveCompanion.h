@@ -20,6 +20,8 @@ static inline NSPoint companionOrigin(NSRect work, NSRect anchor, NSSize size) {
 @property(copy) void (^openChat)(void);
 - (void)poll;
 @property(nonatomic) BOOL desktop;
+@property(copy) NSString *desktopToken;
+@property(copy) void (^cancelPulse)(void);
 - (void)desktopLost;
 @property(copy) void (^willPresent)(void);
 @property(readonly) BOOL ownsPresentation;

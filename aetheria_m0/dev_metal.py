@@ -82,6 +82,8 @@ def panels_live(token, digest, renderer):
         pid = state.value >> 32
         if pid <= 1 or renderer <= 1 or (now_ms() - state.value) % 2**32 > 150:
             return False
+        if os.getenv("AETHERIA_DESKTOP_PID") and pid != renderer:
+            return False
         os.kill(pid, 0)
         os.kill(renderer, 0)
         return True

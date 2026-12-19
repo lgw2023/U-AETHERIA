@@ -1469,7 +1469,10 @@ async def run(config):
         core.settings.boot()
         scheduler = asyncio.create_task(core.schedule_companionship())
         preview = None
-        if path := getattr(config, "metal_preview", None):
+        if fd := os.environ.pop("AETHERIA_FRAME_FD", None):
+            from .desktop import project
+            preview = asyncio.create_task(project(core, int(fd), int(os.environ["AETHERIA_DESKTOP_PID"])))
+        elif path := getattr(config, "metal_preview", None):
             from .dev_metal import supervise
             preview = asyncio.create_task(supervise(core, path))
         try:
