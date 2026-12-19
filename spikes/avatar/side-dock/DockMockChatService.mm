@@ -12,7 +12,103 @@
 - (void)dealloc { [_timer invalidate]; }
 @end
 
-@implementation DockMockChatService
+@interface DockThread : NSObject
+@property(nonatomic, copy) NSString *identifier, *title, *draft;
+@property(nonatomic) NSMutableArray<DockMessage *> *messages;
+@end
+@implementation DockThread
+- (DockConversation *)snapshot {
+    return [[DockConversation alloc] initWithID:_identifier title:_title messages:_messages draft:_draft];
+}
+@end
+
+@implementation DockMockChatService {
+    NSMutableArray<DockThread *> *_recent;
+    NSMutableArray<DockMemoryLink *> *_archive;
+}
+
+- (DockThread *)addThread:(NSString *)title {
+    DockThread *thread = [DockThread new];
+    thread.identifier = NSUUID.UUID.UUIDString;
+    thread.title = title;
+    thread.draft = @"";
+    thread.messages = [NSMutableArray array];
+    [_recent insertObject:thread atIndex:0];
+    return thread;
+}
+
+- (void)seed:(NSString *)prompt reply:(NSString *)reply title:(NSString *)name
+        body:(NSString *)body date:(NSString *)date {
+    DockThread *thread = _recent.firstObject;
+    DockTechDetail *detail = [[DockTechDetail alloc] initWithModel:@"Perch Mock"
+        route:@"本地关键词 · 日常" persona:@"栖光 v1"];
+    NSString *source = [NSString stringWithFormat:@"%@  ·  %@", date, thread.title];
+    DockMemoryCard *card = [[DockMemoryCard alloc] initWithTitle:name body:body source:source detail:detail];
+    [thread.messages addObject:[[DockMessage alloc] initWithText:prompt fromUser:YES memory:nil]];
+    [thread.messages addObject:[[DockMessage alloc] initWithText:reply fromUser:NO memory:card]];
+    [_archive insertObject:[[DockMemoryLink alloc] initWithID:thread.identifier
+        index:thread.messages.count-1 card:card] atIndex:0];
+}
+
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    _recent = [NSMutableArray array];
+    _archive = [NSMutableArray array];
+    [self addThread:@"清晨备忘"];
+    [self seed:@"薄荷冒了两片新叶。" reply:@"明早拉开窗帘时，再数数看？" title:@"窗台的薄荷"
+          body:@"清晨第一件小事，看看窗台上的薄荷。" date:@"12月11日"];
+    [self seed:@"周六想早点去河边。" reply:@"那就趁桥上的灯还没熄，带上相机吧。" title:@"桥上的灯"
+          body:@"周六要去河边，拍下天亮前的最后一盏灯。" date:@"12月12日"];
+    [self addThread:@"日常碎片"];
+    [self seed:@"雨声正好，想写点东西。" reply:@"我把音乐关小些，你听，雨点落在窗沿上了。" title:@"听雨"
+          body:@"写作时喜欢听雨，音乐轻一点就好。" date:@"12月13日"];
+    [self seed:@"今天在旧书里找到一片银杏叶。" reply:@"还记得是哪年秋天夹进去的吗？" title:@"秋天的书签"
+          body:@"那本旧诗集里，藏着一片金黄的银杏叶。" date:@"12月14日"];
+    DockThread *story = [self addThread:@"晚舟的故事"];
+    for (NSString *prompt in @[@"上次的小船叫什么名字？", @"那我早餐最爱吃什么？"]) {
+        [story.messages addObject:[[DockMessage alloc] initWithText:prompt fromUser:YES memory:nil]];
+        [story.messages addObject:[self answer:prompt]];
+    }
+    [_archive insertObject:[[DockMemoryLink alloc] initWithID:story.identifier
+        index:1 card:story.messages[1].memory] atIndex:0];
+    return self;
+}
+
+- (DockConversation *)currentConversation { return _recent.firstObject.snapshot; }
+- (NSArray<DockMessage *> *)initialMessages { return [_recent.firstObject.messages copy]; }
+- (void)saveDraft:(NSString *)draft { _recent.firstObject.draft = draft; }
+- (void)createConversation { [self addThread:[NSString stringWithFormat:@"新对话 %lu", _recent.count+1]]; }
+
+- (BOOL)selectConversation:(NSString *)identifier {
+    NSUInteger index = [_recent indexOfObjectPassingTest:^BOOL(DockThread *t, NSUInteger, BOOL *) {
+        return [t.identifier isEqual:identifier];
+    }];
+    if (index == NSNotFound) return NO;
+    DockThread *thread = _recent[index];
+    [_recent removeObjectAtIndex:index];
+    [_recent insertObject:thread atIndex:0];
+    return YES;
+}
+
+- (NSArray<DockConversation *> *)conversations {
+    NSMutableArray *result = [NSMutableArray array];
+    for (DockThread *t in _recent) [result addObject:t.snapshot];
+    return [result copy];
+}
+
+- (NSArray<DockMemoryLink *> *)memoriesMatching:(NSString *)query {
+    NSString *term = [query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!term.length) return [_archive copy];
+    NSMutableArray *result = [NSMutableArray array];
+    for (DockMemoryLink *link in _archive) {
+        DockMemoryCard *m = link.card;
+        if ([m.title localizedCaseInsensitiveContainsString:term] ||
+            [m.body localizedCaseInsensitiveContainsString:term] ||
+            [m.source localizedCaseInsensitiveContainsString:term]) [result addObject:link];
+    }
+    return [result copy];
+}
+
 - (DockMessage *)answer:(NSString *)prompt {
     NSString *text;
     DockMemoryCard *memory = nil;
@@ -20,7 +116,7 @@
         DockTechDetail *detail = [[DockTechDetail alloc] initWithModel:@"Perch Mock"
             route:@"本地关键词 · 故事" persona:@"栖光 v1"];
         memory = [[DockMemoryCard alloc] initWithTitle:@"晚舟" body:@"故事里的小船叫「晚舟」。"
-            source:@"12月15日  ·  会话 2" detail:detail];
+            source:@"12月15日  ·  晚舟的故事" detail:detail];
         text = @"叫「晚舟」。你还在写吗？";
     } else if ([prompt containsString:@"早餐"]) {
         text = @"这个你还没告诉过我。要不要从今天早上吃了什么说起？";
@@ -39,30 +135,28 @@
     return [[DockMessage alloc] initWithText:text fromUser:NO memory:memory];
 }
 
-- (NSArray<DockMessage *> *)initialMessages {
-    NSMutableArray *messages = [NSMutableArray array];
-    for (NSString *prompt in @[@"上次的小船叫什么名字？", @"那我早餐最爱吃什么？"]) {
-        [messages addObject:[[DockMessage alloc] initWithText:prompt fromUser:YES memory:nil]];
-        [messages addObject:[self answer:prompt]];
-    }
-    return messages;
-}
-
 - (id<DockTurnStream>)replyTo:(NSString *)prompt update:(void (^)(DockMessage *, BOOL))update {
     DockMockStream *stream = [DockMockStream new];
     DockMessage *answer = [self answer:prompt];
+    DockThread *thread = _recent.firstObject;
+    [thread.messages addObject:[[DockMessage alloc] initWithText:prompt fromUser:YES memory:nil]];
+    thread.draft = @"";
+    NSUInteger index = thread.messages.count;
     __block NSUInteger cursor = 0;
     stream.timer = [NSTimer timerWithTimeInterval:.058 repeats:YES block:^(NSTimer *timer) {
         cursor = NSMaxRange([answer.text rangeOfComposedCharacterSequenceAtIndex:cursor]);
         if (cursor == answer.text.length) {
             [timer invalidate];
+            thread.messages[index] = answer;
             update(answer, YES);
             return;
         }
         NSString *partial = [answer.text substringToIndex:cursor];
         if ([@"，。！？" containsString:[partial substringFromIndex:cursor - 1]])
             timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:.19];
-        update([[DockMessage alloc] initWithText:partial fromUser:NO memory:nil], NO);
+        DockMessage *snapshot = [[DockMessage alloc] initWithText:partial fromUser:NO memory:nil];
+        thread.messages[index] = snapshot;
+        update(snapshot, NO);
     }];
     stream.timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:.26];
     [NSRunLoop.mainRunLoop addTimer:stream.timer forMode:NSRunLoopCommonModes];

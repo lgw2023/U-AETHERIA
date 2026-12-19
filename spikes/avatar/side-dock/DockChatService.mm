@@ -34,3 +34,27 @@
     return self;
 }
 @end
+
+@implementation DockConversation
+- (instancetype)initWithID:(NSString *)identifier title:(NSString *)title
+                  messages:(NSArray<DockMessage *> *)messages draft:(NSString *)draft {
+    if ((self = [super init])) {
+        _identifier = [identifier copy];
+        _title = [title copy];
+        _messages = [messages copy];
+        _draft = [draft copy];
+    }
+    return self;
+}
+@end
+
+@implementation DockMemoryLink
+- (instancetype)initWithID:(NSString *)identifier index:(NSUInteger)index card:(DockMemoryCard *)card {
+    if ((self = [super init])) {
+        _conversationID = [identifier copy];
+        _messageIndex = index;
+        _card = card;
+    }
+    return self;
+}
+@end

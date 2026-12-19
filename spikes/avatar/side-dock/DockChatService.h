@@ -24,13 +24,37 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
+// Immutable snapshots. Message indices are stable in an append-only conversation.
+@interface DockConversation : NSObject
+@property(readonly, copy) NSString *identifier, *title, *draft;
+@property(readonly, copy) NSArray<DockMessage *> *messages;
+- (instancetype)initWithID:(NSString *)identifier title:(NSString *)title
+                  messages:(NSArray<DockMessage *> *)messages draft:(NSString *)draft;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface DockMemoryLink : NSObject
+@property(readonly, copy) NSString *conversationID;
+@property(readonly) NSUInteger messageIndex;
+@property(readonly) DockMemoryCard *card;
+- (instancetype)initWithID:(NSString *)identifier index:(NSUInteger)index card:(DockMemoryCard *)card;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 // Main queue only. Retain the handle until completion. Cancellation is terminal.
 @protocol DockTurnStream <NSObject>
 - (void)cancel;
 @end
 
 @protocol DockChatService <NSObject>
+- (DockConversation *)currentConversation;
+- (NSArray<DockConversation *> *)conversations;
+- (void)saveDraft:(NSString *)draft;
+- (void)createConversation; // selects the new empty thread
+- (BOOL)selectConversation:(NSString *)identifier;
+- (NSArray<DockMemoryLink *> *)memoriesMatching:(NSString *)query; // newest first
 - (NSArray<DockMessage *> *)initialMessages;
+// Append to the current thread. Cancel the handle before switching.
 // Deliver immutable cumulative snapshots asynchronously. Only the final snapshot has memory.
 - (id<DockTurnStream>)replyTo:(NSString *)prompt
                        update:(void (^)(DockMessage *message, BOOL final))update;

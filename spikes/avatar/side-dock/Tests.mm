@@ -52,6 +52,20 @@ void testService() {
     NSArray<DockMessage *> *seed = service.initialMessages;
     assert(seed.count == 4 && seed[0].fromUser && [seed[1].memory.title isEqual:@"晚舟"]);
     assert(!seed[3].memory && !seed[3].fromUser);
+    DockConversation *story = service.currentConversation;
+    assert(service.conversations.count == 3 && [service memoriesMatching:@""].count == 5);
+    assert([service memoriesMatching:@"  河边 "].count == 1 && ![service memoriesMatching:@"不存在"].count);
+    [service saveDraft:@"船"];
+    for (DockMemoryLink *link in [service memoriesMatching:@""]) {
+        assert([service selectConversation:link.conversationID]);
+        assert(service.initialMessages[link.messageIndex].memory == link.card);
+    }
+    [service createConversation];
+    assert(!service.initialMessages.count && !service.currentConversation.draft.length);
+    [service saveDraft:@"新"];
+    assert(![service selectConversation:@"missing"] && [service.currentConversation.draft isEqual:@"新"]);
+    assert([service selectConversation:story.identifier] && [service.currentConversation.draft isEqual:@"船"]);
+    assert(!story.draft.length);
     __block NSUInteger count = 0;
     __block DockMessage *last = nil;
     __block BOOL done = NO;
@@ -69,6 +83,8 @@ void testService() {
     NSUInteger stopped = count;
     spin(.32);
     assert(count == stopped && !done);
+    assert(service.initialMessages.lastObject == last && !service.currentConversation.draft.length);
+    assert(seed.count == 4 && service.initialMessages.count == 6);
     last = nil;
     stream = [service replyTo:@"晚舟" update:receive];
     spin(2);
