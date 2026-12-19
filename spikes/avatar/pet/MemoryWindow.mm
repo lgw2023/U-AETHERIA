@@ -102,6 +102,14 @@ static NSString *discoverySummary(NSDictionary *state) {
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:
         @"本机来源登记：%@。范围为此角色在本会话中由获准客户端新完成的本人消息。", modes[mode] ?: @"状态未知"]];
     NSDictionary *api = [state[@"full_message_api"] isKindOfClass:NSDictionary.class] ? state[@"full_message_api"] : nil;
+    if (state[@"batch"]) {
+        NSDictionary *usage = state[@"batch"];
+        [lines addObject:@"已授权同角色跨会话批次提取。静默 45 秒或满 4 轮后，在没有前台生成且未处于勿扰时发送。切换会话保留队列。"];
+        [lines addObject:[NSString stringWithFormat:@"本机今日已准入 %@/%@ 批，已发出 %@ 批。此角色排队或处理中 %@ 条，待审 %@ 条。",
+            usage[@"used"], usage[@"limit"], usage[@"sent"], usage[@"queued"], state[@"pending"]]];
+        [lines addObject:discoveryRecipient(api[@"authorized_recipient"]) ?: @"服务暂不可用"];
+        return [lines componentsJoinedByString:@"\n"];
+    }
     if ([api[@"follow_character"] isEqual:@YES])
         [lines addObject:@"已授权跟随此角色切换会话。切换后只处理新完成的消息。"];
     if ([api[@"daily_policy"] isEqual:@"daily_owner_v1"])
@@ -1157,7 +1165,7 @@ static NSString *typedDescription(NSDictionary *detail) {
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
     NSDictionary *names = @{@"refresh":@"刷新状态", @"local":closed ? @"开启本机来源登记" : @"恢复本机来源登记", @"paused":@"暂停发现与提取",
-        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"follow_review":@"核对同角色跨会话授权…", @"daily_review":@"核对日常自动保存与聊天使用…", @"revoke":@"撤销后台模型授权",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"follow_review":@"核对同角色跨会话授权…", @"batch_review":@"核对批次提取与逐条审核…", @"daily_review":@"核对日常自动保存与聊天使用…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObjects:@"refresh", local ? @"paused" : @"local", nil];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
@@ -1165,6 +1173,7 @@ static NSString *typedDescription(NSDictionary *detail) {
     BOOL development = [state[@"dev_continuous"] isEqual:@YES];
     if (local && development) {
         [actions addObject:@"follow_review"];
+        if ([state[@"batch_available"] boolValue]) [actions addObject:@"batch_review"];
         if ([state[@"daily_available"] boolValue]) [actions addObject:@"daily_review"];
     } else if (local) {
         [actions addObject:@"review"];
@@ -1177,7 +1186,7 @@ static NSString *typedDescription(NSDictionary *detail) {
     for (NSString *key in actions) { [_cognitionAction addItemWithTitle:names[key]]; _cognitionAction.lastItem.representedObject=key; }
     NSMutableArray *views = [NSMutableArray arrayWithObjects:_opportunities,_cognitionAction,nil];
     if (development) {
-        [views addObject:[NSTextField labelWithString:@"开发版新授权不限次数、无到期日，按量计费。"]];
+        [views addObject:[NSTextField labelWithString:@"开发版授权按量计费。批次提取每天最多 60 批。"]];
     } else {
         _maximum = [NSPopUpButton new]; _days = [NSPopUpButton new];
         for (int i=1; i<=8; ++i) [_maximum addItemWithTitle:[NSString stringWithFormat:@"%d 次",i]];
@@ -1209,11 +1218,11 @@ static NSString *typedDescription(NSDictionary *detail) {
             else [self assistance:self->_assist];
             return;
         }
-        if ([action isEqual:@"review"] || [action isEqual:@"api_review"] || [action isEqual:@"follow_review"] || [action isEqual:@"daily_review"]) {
+        if ([action isEqual:@"batch_review"] || [action isEqual:@"review"] || [action isEqual:@"api_review"] || [action isEqual:@"follow_review"] || [action isEqual:@"daily_review"]) {
             NSDictionary *terms = development ? @{@"maximum":NSNull.null, @"days":NSNull.null} :
                 @{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)};
             [self reviewContinuous:terms
-                 api:![action isEqual:@"review"] follow:([action isEqual:@"follow_review"] || [action isEqual:@"daily_review"]) daily:[action isEqual:@"daily_review"] nativeConfig:nativeDiscoveryConfig(state)];
+                 api:![action isEqual:@"review"] follow:([action isEqual:@"follow_review"] || [action isEqual:@"daily_review"]) daily:[action isEqual:@"daily_review"] batch:[action isEqual:@"batch_review"] nativeConfig:nativeDiscoveryConfig(state)];
             return;
         }
         NSString *method=@"cognition_mode";
@@ -1228,9 +1237,10 @@ static NSString *typedDescription(NSDictionary *detail) {
     }];
 }
 
-- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api follow:(BOOL)follow daily:(BOOL)daily nativeConfig:(BOOL)nativeConfig {
+- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api follow:(BOOL)follow daily:(BOOL)daily batch:(BOOL)batch nativeConfig:(BOOL)nativeConfig {
     NSString *review = follow ? @"cognition_follow_review" : (api ? @"cognition_api_review" : @"cognition_review");
     NSString *authorize = follow ? @"cognition_follow_authorize" : (api ? @"cognition_api_authorize" : @"cognition_authorize");
+    if (batch) { review = @"cognition_batch_review"; authorize = @"cognition_batch_authorize"; }
     if (daily) { review = @"cognition_daily_review"; authorize = @"cognition_daily_authorize"; }
     [self rpc:review fields:limits done:^(NSDictionary *r){
         if (r[@"error"]) {
@@ -1257,6 +1267,13 @@ static NSString *typedDescription(NSDictionary *detail) {
             sheet.messageText = @"开启日常自动保存并允许文字聊天使用？";
             sheet.informativeText = [NSString stringWithFormat:
                 @"此角色今后完成的整条本人消息可发送至 %@（%@），每次最多 %@ tokens，至少间隔 10 分钟。不限次数、无到期日，按量计费。\n明确无冲突的常见饮食偏好、指定日期的简单休闲计划会自动保存，允许同一文字服务在聊天中使用。其他候选仍需逐项确认。\n这会替换旧的后台授权。撤销后台授权可停止新增，已有版本需在「文字聊天用途」单独撤销。",
+                r[@"messages_url"], r[@"model"], r[@"max_tokens"]];
+        }
+        if (batch) {
+            if (![r[@"discovery_rules"] isEqual:@"memory_batch_v1"]) return;
+            sheet.messageText = @"开启批次提取与逐条审核？";
+            sheet.informativeText = [NSString stringWithFormat:
+                @"替换旧的后台授权。此角色今后各会话新完成的本人消息，静默 45 秒或满 4 轮后，每批最多发送 4 条完整消息给 %@（%@）。每批最多 %@ tokens，按量计费，本机每天最多 60 批。切换会话或关窗后仍可发送，排队最长 24 小时。无到期日，随时可撤销。\n每批最多提出 6 项。相同事实可在本机合并证据。新增和冲突更新均须逐项审核，文字聊天用途另行授权。",
                 r[@"messages_url"], r[@"model"], r[@"max_tokens"]];
         }
         if (follow) sheet.informativeText = [sheet.informativeText stringByAppendingString:
