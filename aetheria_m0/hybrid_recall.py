@@ -356,11 +356,10 @@ def chat_memory(data, now):
             word = data["time_quote"]
             offset = (date.fromisoformat(day) - date.fromtimestamp(now / 1000)).days
             relative = {-1: "昨天", 0: "今天", 1: "明天", 2: "后天"}.get(offset)
-            from .plan_calendar import weekday_label
+            from .plan_calendar import label_day, weekday_label
             week = weekday_label(date.fromisoformat(day))
             label = f"{relative}（{day} {week}）" if relative else f"{day}（{week}）"
-            result["content"] = (data["content"].replace(word, label, 1) if word in data["content"]
-                                 else label + " " + data["content"])
+            result["content"] = label_day(data["content"], word, label)
         # Unresolved relative times have no reliable anchor. Never advance phase.
         follow_up = (phase not in ("completed", "cancelled") and start is not None
                      and start <= now and data.get("precision") != "relative")

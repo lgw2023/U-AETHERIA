@@ -192,6 +192,57 @@ class Contract(unittest.TestCase):
         self.assertEqual(match(new, [(("old", 1), None, dict(old, phase="cancelled"), "event")])[0],
                          "ambiguous")
 
+    def test_ticket_move_needs_exact_old_day_shared_activity_and_unique_target(self):
+        from datetime import datetime
+        from aetheria_m0.plan_calendar import anchor
+
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        old = anchor(dict(kind="event", phase="planned", modality="planned", actor="owner",
+                          action="订", object="下周五的音乐节票", content="订好下周五的音乐节票",
+                          quote="订好下周五的音乐节票", time_quote="下周五"), monday)
+        move = dict(old, content="音乐节从下周五提前到周五", quote="音乐节从下周五提前到周五",
+                    action="参加", object="音乐节")
+        for key in ("valid_at", "precision", "time_zone"):
+            del move[key]
+
+        class Vector:
+            def __init__(self, text):
+                self.text = text
+
+            def __matmul__(self, other):
+                return 0.77 if self.text == move["content"] else 0.74
+
+        def match(*versions):
+            rows = [((str(i), 1), None, prior, "event") for i, prior in enumerate(versions)]
+            return compare([(1, 2, move, "event", None)], rows, unittest.mock.Mock(embed=Vector),
+                           [monday + 7 * 86400000, monday])[0]
+
+        wrong_day = dict(old, valid_at=old["valid_at"] + 86400000)
+        self.assertEqual(match(wrong_day, old), ("conflict", ("1", 1), None))
+        # A different canonical label does not erase shared text evidence.
+        move["object"] = "音乐盛会"
+        ticket = dict(old, object="音乐节")
+        self.assertEqual(match(ticket), ("conflict", ("0", 1), None))
+        for rows in ((wrong_day,), (ticket, ticket), (dict(old, object="歌剧票"),),
+                     (dict(ticket, precision="relative"),), (dict(ticket, object="周五"),)):
+            self.assertEqual(match(*rows)[0], "ambiguous")
+
+    def test_calendar_prefix_is_removed_only_for_corroborated_semantic_matching(self):
+        from aetheria_m0.batch_match import same_activity
+
+        old = dict(content="下周五有人来修烤箱", quote="下周五有人来修烤箱", object="下周五修烤箱")
+        new = dict(content="烤箱维修从下周五提前到周五", object="烤箱维修", quote="修烤箱从下周五提前到周五啦")
+        move = (("下周五", None), ("周五", None))
+        similarity = unittest.mock.Mock(return_value=0.91)
+        self.assertTrue(same_activity(new, old, move, similarity))
+        similarity.assert_called_once_with("修烤箱", "烤箱维修")
+        self.assertFalse(same_activity(dict(new, quote="送货从下周五提前到周五"), old, move, similarity))
+        self.assertFalse(same_activity(new, old, move, lambda a, b: 0.6))
+        self.assertEqual(old["object"], "下周五修烤箱")
+        rephrased = dict(new, object="修烤箱时间", content="修烤箱的时间提前到周五")
+        self.assertTrue(same_activity(rephrased, dict(old, object="烤箱维修"), move, similarity))
+        self.assertFalse(same_activity(rephrased, dict(old, object="电视维修"), move, similarity))
+
     def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):
         old = dict(actor="owner", phase="planned", object="古城", content="我打算去古城。")
         cancelled = dict(actor="owner", phase="cancelled", object="去古城的行程", content="我取消了去古城的行程。")
