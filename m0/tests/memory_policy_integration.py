@@ -168,6 +168,9 @@ async def scenario(s, realtime=False):
     pid = closure(driver.memory, s.scope[:2], 1, anchor, 1)[anchor, 1]["people"]["p1"]
     linked = await approve_person(t, pid, anchor)
     assert active(anchor) and active(linked)
+    repeat, = await run("柏川是我的同学", relation)
+    assert repeat["decision"] == "duplicate" and repeat["memory_id"] == anchor
+    assert not repeat["candidate_id"]
     await deny(anchor)
     assert not active(linked)
     blocked = await approve_person(u, pid, anchor)
@@ -180,8 +183,8 @@ async def scenario(s, realtime=False):
     print("relationship, third party, restricted local-only placeholder and private turn OK")
 
     local = dict(DEFAULT, preference=dict(auto=True, chat=False))
-    usage = enable(s, local, 12)
-    assert usage["used"] == 9 and usage["limit"] == 12, usage
+    usage = enable(s, local, 13)
+    assert usage["used"] == 10 and usage["limit"] == 13, usage
     habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
     (candidate,) = await run(habit["content"], habit)
     assert candidate["status"] == "accepted"

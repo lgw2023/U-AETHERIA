@@ -26,7 +26,7 @@ def ledger(memory, scope, permission, now):
         FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
         LEFT JOIN memory_version_policy m USING(memory_id,version)
         WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
-          AND (i.topic GLOB 'm2.event.*' OR i.memory_type='fact')
+          AND (i.topic GLOB 'm2.event.*' OR i.topic GLOB 'm2.relation.*' OR i.memory_type='fact')
           AND v.status='active' AND v.permission_version=? AND v.sensitivity='ordinary'
           AND v.valid_from<=? AND (v.valid_until IS NULL OR v.valid_until>?)
           AND NOT EXISTS (SELECT 1 FROM memory_tombstones t WHERE t.memory_id=i.id)
@@ -42,9 +42,8 @@ def ledger(memory, scope, permission, now):
                 memory.usable_ids(scope, permission, memory=mid, version=version)
                 data = dict(content=content, actor="owner")
             else:
-                data = typed_memory.closure(memory, scope, permission, *key, at=now)[key]["payload"]
-                if data["actor"] != "owner":
-                    continue
+                detail = typed_memory.closure(memory, scope, permission, *key, at=now)[key]
+                data = dict(detail["payload"], _people=detail["people"])
             entries.append((key, None, data, stance))
         except Rejected:
             continue
@@ -85,6 +84,38 @@ def same_activity(data, old, move, similarity):
             or similarity(before, after) >= 0.80)
 
 
+def relation_key(data):
+    if data.get("kind") != "relation" or data.get("state") != "confirmed" or data.get("condition"):
+        return None
+    ends = [data["from"], data["to"]]
+    if "owner" not in ends or not any(isinstance(r, dict) for r in ends):
+        return None
+    names = tuple(r["mention"] if isinstance(r, dict) else None for r in ends)
+    if data["direction"] == "mutual" and names[0] is None:
+        names = names[::-1]
+    return names, data["relation"], data["direction"]
+
+
+def duplicate_relation(data, rows):
+    """Suppress an exact role restatement. Never mint or bind a person by name."""
+    key = relation_key(data)
+    if key is None:
+        return None
+    name = next(n for n in key[0] if n)
+    identities, matches = set(), []
+    for target, sibling, old, _ in rows:
+        for ref in old.values():
+            if isinstance(ref, dict) and ref.get("mention") == name:
+                person = old.get("_people", {}).get(ref["external_id"])
+                if person:
+                    identities.add(person)
+        if relation_key(old) == key:
+            matches.append(("duplicate", target, sibling))
+    if matches and len(identities) <= 1:
+        return matches[0]
+    return None
+
+
 def compare(proposals, snapshot, encoder, received=None):
     cache = {}
 
@@ -98,6 +129,12 @@ def compare(proposals, snapshot, encoder, received=None):
 
     results, rows = [], list(snapshot)
     for pos, source, data, stance, replaces in proposals:
+        if stance == "relation":
+            duplicate = duplicate_relation(data, rows)
+            results.append(duplicate or ("candidate", None, None))
+            if not duplicate:
+                rows.append((None, pos, data, stance))
+            continue
         matches = []
         moving = plan_calendar.rescheduled(data) or (stance == "event" and bool(replaces))
         move = plan_calendar.move_days(data, received[source - 1]) if moving and received else None

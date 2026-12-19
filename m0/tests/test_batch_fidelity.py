@@ -43,3 +43,20 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(len(audit.request(proposals, bases, policy, include_people=True)), 2)
         policy["plan"]["auto"] = False
         self.assertFalse(audit.request(proposals, bases, policy))
+
+    def test_relations_preserve_identity_ambiguity_and_direction(self):
+        from aetheria_m0.batch_match import compare
+        ref = dict(mention="夏雨", external_id="p1")
+        old = {"kind": "relation", "from": ref, "to": "owner", "relation": "导师",
+               "direction": "directed", "state": "confirmed", "_people": {"p1": "first"}}
+        new = dict(old, **{"from": dict(ref, external_id="p3")})
+        del new["_people"]
+        def match(data, *entries):
+            return compare([(1, 1, data, "relation", None)], entries, None)[0][0]
+        active = (("mid", 1), None, old, "relation")
+        self.assertEqual(match(new, active), "duplicate")
+        self.assertEqual(match(new, (None, "pending", new, "relation")), "duplicate")
+        self.assertEqual(match(dict(new, **{"from": "owner", "to": ref}), active), "candidate")
+        self.assertEqual(match(dict(new, state="ended"), active), "candidate")
+        other = (("another", 1), None, dict(old, _people={"p1": "second"}), "relation")
+        self.assertEqual(match(new, active, other), "candidate")
