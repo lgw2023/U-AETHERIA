@@ -31,6 +31,10 @@ def receipts(db, scope, operations):
           AND i.decision IN ('candidate','conflict') AND c.sensitivity='ordinary'
           AND NOT EXISTS(SELECT 1 FROM memory_tombstones t WHERE t.memory_id=coalesce(i.memory_id,v.memory_id))
           AND (p.automatic=1 OR (i.decision='conflict' AND c.status='pending' AND c.version=1
+            AND NOT EXISTS(SELECT 1 FROM memory_candidates alt
+                WHERE (alt.owner_id,alt.character_id,alt.subject_actor_id,alt.memory_type,alt.topic)=
+                      (c.owner_id,c.character_id,c.subject_actor_id,c.memory_type,c.topic)
+                  AND alt.status='pending' AND alt.content<>c.content)
             AND EXISTS(SELECT 1 FROM memory_versions old WHERE (old.memory_id,old.version)=(i.memory_id,i.version)
                        AND old.status='active' AND old.permission_version=ch.permission_version)))
         ORDER BY i.decision DESC,i.item_no

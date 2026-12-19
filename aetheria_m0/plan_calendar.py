@@ -40,6 +40,10 @@ _CLAUSE = re.compile(r"[，,。；;！？!?\n]")
 _MOVE = ("改到", "改成", "改至", "挪到", "推迟到", "提前到", "改期")
 
 
+def mentions_day(text, literal):
+    return any(match.group() == literal for match in _DAY.finditer(text))
+
+
 def rescheduled(data):
     # Only the item's own date clause can supply an omitted change marker.
     literal = data.get("time_quote")

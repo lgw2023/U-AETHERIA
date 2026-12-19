@@ -152,3 +152,32 @@ def compare(proposals, snapshot, encoder):
         if decision[0] == "candidate":
             rows.append((None, pos, data, stance))
     return results
+
+
+def merge_reschedules(messages, proposals, matches):
+    """One review for a move and its same-day restatement, in either order."""
+    groups = {}
+    for index, ((pos, n, data, stance, _), (decision, target, _)) in enumerate(
+        zip(proposals, matches, strict=True)
+    ):
+        if (decision != "conflict" or stance != "event" or data["phase"] != "planned"
+                or data["actor"] != "owner" or "condition" in data):
+            continue
+        literal = data.get("time_quote")
+        received = messages[n - 1]["received_at"]
+        result = plan_calendar.resolve(literal, received) if literal else None
+        # Never collapse distinct time slots or infer a date from a suffix.
+        if not result or result[0] != literal or not plan_calendar.mentions_day(data["quote"], literal):
+            continue
+        key = n, target, data["object"], result[1]
+        direct = plan_calendar.rescheduled(dict(data, quote=""))
+        anchored = plan_calendar.event_day(data, received) == result
+        groups.setdefault(key, []).append((direct and anchored, index, pos))
+    merged = list(matches)
+    for entries in groups.values():
+        primary = [pos for direct, _, pos in entries if direct]
+        if len(primary) == 1:
+            for direct, index, _ in entries:
+                if not direct:
+                    merged[index] = ("duplicate", matches[index][1], primary[0])
+    return merged

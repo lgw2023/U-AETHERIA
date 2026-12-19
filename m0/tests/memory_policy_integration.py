@@ -118,7 +118,9 @@ async def scenario(s, realtime=False):
     print("correction inherits metadata, explicit denial survives conflict confirmation")
 
     moved = dict(plan, content="天文台改到后天参观", time_quote="后天")
-    (candidate,) = await run("明天参观天文台改到后天。", moved, live=True)
+    echo = dict(moved, content="后天在天文台参观一整天")
+    candidate, duplicate = await run("明天参观天文台改到后天，后天一整天都在那。", moved, echo, live=True)
+    assert duplicate["decision"] == "duplicate" and duplicate["candidate_id"] == candidate["candidate_id"]
     assert candidate["decision"] == "conflict" and candidate["memory_id"] == b["saved"]
     op, line = next((op, r) for op, group in (await receipt()).items() for r in group
                     if r.get("candidate_id") == candidate["candidate_id"])
@@ -128,6 +130,15 @@ async def scenario(s, realtime=False):
     updated = closure(driver.memory, s.scope[:2], 1, b["saved"], 3)
     assert updated[b["saved"], 3]["plan_day"] == line["plan_day"]
     print("confirmed reschedule replaces previous day with reviewed date")
+
+    later = dict(moved, content="天文台改到大后天", time_quote="大后天")
+    sooner = dict(moved, content="天文台改到明天", time_quote="明天")
+    options = await run("天文台改到大后天，还是改到明天？", later, sooner, live=True)
+    assert len(options) == 2 and all(row["decision"] == "conflict" for row in options)
+    pending = {row["candidate_id"] for row in options}
+    assert all(r.get("candidate_id") not in pending for group in (await receipt()).values() for r in group)
+    assert active(b["saved"])[0]["version"] == 3
+    print("incompatible days stay pending without misleading one-click actions")
 
     person = dict(external_id="p1", mention="柏川")
     relation = dict(source=1, stance="relation", basis="third_party", content="柏川是我的同学",
@@ -164,7 +175,7 @@ async def scenario(s, realtime=False):
 
     local = dict(DEFAULT, preference=dict(auto=True, chat=False))
     usage = enable(s, local, 12)
-    assert usage["used"] == 4 and usage["limit"] == 12, usage
+    assert usage["used"] == 5 and usage["limit"] == 12, usage
     habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
     (candidate,) = await run(habit["content"], habit)
     assert candidate["status"] == "accepted"

@@ -146,6 +146,27 @@ class Contract(unittest.TestCase):
         self.assertFalse(accepts("破例买奶茶解气，我平时喝白茶", "我喜欢奶茶", "奶茶"))
         self.assertTrue(accepts("破例买奶茶解气，我平时喝白茶", "我平时喝白茶", "白茶"))
 
+    def test_one_update_for_repeated_day_of_same_rescheduled_plan(self):
+        from datetime import datetime
+        from aetheria_m0.batch_match import merge_reschedules
+
+        move = dict(kind="event", modality="planned", phase="planned", actor="owner", object="篆刻课",
+                    time_quote="本周日", quote="篆刻课改到本周日，周日一整天泡在那儿", content="我的篆刻课改到本周日")
+        echo = dict(move, time_quote="周日", content="周日一整天参加篆刻课")
+        messages = [dict(received_at=int(datetime(2026, 12, 21).timestamp()*1000))] * 2
+        hit = ("conflict", ("plan", 1), None)
+        def merge(data, source=1, second=hit):
+            proposals = [(1, source, data, "event", None), (2, 1, move, "event", None)]
+            return merge_reschedules(messages, proposals, [hit, second])
+        self.assertEqual(merge(echo), [("duplicate", ("plan", 1), 2), hit])
+        for change in (dict(time_quote="下周日"), dict(condition="晚上"), dict(object="书法课"),
+                       dict(phase="cancelled"), dict(time_quote="周日上午")):
+            self.assertEqual(merge(dict(echo, **change)), [hit, hit])
+        self.assertEqual(merge(dict(echo, quote="篆刻课改到本周日")), [hit, hit])
+        self.assertEqual(merge(echo, source=2), [hit, hit])
+        other = ("conflict", ("second", 2), None)
+        self.assertEqual(merge(echo, second=other), [hit, other])
+
     def test_identity_and_qualifiers(self):
         data = dict(actor="owner", content="我喜欢咖啡", object="咖啡", action="喝", phase="in_progress")
         for other in (
