@@ -393,7 +393,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     _title.contentTintColor = _search.textColor = ink(light);
     glass(_tabs,16,ink(light,.06),ink(light,.12));
     glass(_drawer,16,[NSColor colorWithWhite:1 alpha:light ? .48 : .07],lilac(light,.18));
-    glass(_searchBar,17,[NSColor colorWithWhite:1 alpha:light ? .56 : .08],ink(light,.14));
+    glass(_searchBar,17,[NSColor colorWithWhite:1 alpha:light ? .56 : .08],ink(light,light ? .21 : .14));
     if (_choosing) [self populateDrawer];
     _send.contentTintColor = light ? NSColor.whiteColor : ink(YES);
     glass(_send,16,lilac(light,.95),lilac(light,.35));

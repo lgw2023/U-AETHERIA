@@ -1,6 +1,11 @@
 #import <Carbon/Carbon.h>
 #include <mach/mach.h>
 #include <sys/resource.h>
+#import "DockHotKey.h"
+@interface DockHotKey (Tests)
++ (OSStatus)chooseIn:(NSUserDefaults *)prefs attempt:(OSStatus (^)(BOOL))attempt;
+@end
+
 #import "DockChatView.h"
 #import "DockMockChatService.h"
 #import "PerchGeometry.h"
@@ -427,6 +432,33 @@ void testWhisper() {
     [prefs removePersistentDomainForName:domain];
 }
 
+void testShortcutSelection() {
+    NSString *domain = [@"org.uaetheria.side-dock.keys." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    NSMutableArray *calls = [NSMutableArray array];
+    OSStatus (^occupied)(BOOL) = ^OSStatus(BOOL shift) {
+        [calls addObject:@(shift)];
+        return shift ? noErr : eventHotKeyExistsErr;
+    };
+    assert([DockHotKey chooseIn:prefs attempt:^OSStatus(BOOL shift) {
+        assert(!shift); return paramErr;
+    }] == paramErr);
+    assert(![prefs objectForKey:@"hotKeyShift"]);
+    assert([DockHotKey chooseIn:prefs attempt:occupied] == noErr);
+    assert(([calls isEqual:@[@NO,@YES]]) && [prefs boolForKey:@"hotKeyShift"]);
+    assert([DockHotKey chooseIn:prefs attempt:^OSStatus(BOOL shift) {
+        assert(!shift); return noErr;
+    }] == noErr && ![prefs boolForKey:@"hotKeyShift"]);
+    [prefs removeObjectForKey:@"hotKeyAutomatic"];
+    [calls removeAllObjects];
+    assert([DockHotKey chooseIn:prefs attempt:occupied] == eventHotKeyExistsErr);
+    assert([calls isEqual:@[@NO]]);
+    [prefs setBool:YES forKey:@"hotKeyShift"];
+    [calls removeAllObjects];
+    assert([DockHotKey chooseIn:prefs attempt:occupied] == noErr && [calls isEqual:@[@YES]]);
+    [prefs removePersistentDomainForName:domain];
+}
+
 void testBlade() {
     NSString *domain = [@"org.uaetheria.side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
@@ -438,12 +470,12 @@ void testBlade() {
     [p present];
     NSMenu *menu = p.perchMenu;
     assert([menu.itemArray.firstObject.title containsString:@"展开对话"]);
-    BOOL shift = [menu.itemArray[1].title containsString:@"不可用"];
-    if (shift) {
-        assert([menu.itemArray[2].title containsString:@"改用"]);
-        [p toggleShift:nil];
-        assert([prefs boolForKey:@"hotKeyShift"]);
-    }
+    BOOL shift = [prefs boolForKey:@"hotKeyShift"];
+    assert([menu.itemArray.firstObject.title containsString:shift ? @"⌃⌥⇧Space" : @"⌃⌥Space"]);
+    // Pin this key for the exclusive-registration conflict fixture below.
+    [p toggleShift:nil];
+    [p toggleShift:nil];
+    assert([prefs boolForKey:@"hotKeyShift"] == shift && ![prefs boolForKey:@"hotKeyAutomatic"]);
     UInt32 modifiers = controlKey | optionKey | (shift ? shiftKey : 0);
     BOOL available = [p.perchMenu.itemArray[1].title containsString:@"已启用"];
     NSLog(@"%@ %@",p.perchMenu.itemArray.firstObject.title,p.perchMenu.itemArray[1].title);
@@ -829,6 +861,7 @@ int main() {
             return 0;
         }
         testLiquid();
+        testShortcutSelection();
         testBlade();
         puts("PASS three states, safe frame, hotkey lifecycle, drafts, archive, deep link, Esc and click-through");
         testWhisper();

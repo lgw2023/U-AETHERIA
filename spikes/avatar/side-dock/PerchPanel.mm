@@ -266,11 +266,12 @@ static NSRect safeArea(NSScreen *screen) {
     _hotKey = nil;
     if (!_service || !self.hotKeyEnabled) return;
     __weak PerchPanel *weak = self;
-    _hotKey = [[DockHotKey alloc] initWithShift:[_preferences boolForKey:@"hotKeyShift"]
+    _hotKey = [[DockHotKey alloc] initWithPreferences:_preferences
                                      action:^{ [weak toggleChat:nil]; }];
 }
 
 - (void)toggleShift:(id)sender {
+    [_preferences setBool:NO forKey:@"hotKeyAutomatic"];
     [_preferences setBool:![_preferences boolForKey:@"hotKeyShift"] forKey:@"hotKeyShift"];
     [self configureHotKey];
 }
@@ -469,10 +470,8 @@ static NSRect safeArea(NSScreen *screen) {
         action:@selector(toggleHotKey:) keyEquivalent:@""];
     item.target = self;
     item.state = self.hotKeyEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-    if (shift || (!_hotKey && self.hotKeyEnabled)) {
-        [menu addItemWithTitle:shift ? @"恢复默认键 ⌃⌥Space" : @"改用 ⌃⌥⇧Space"
-            action:@selector(toggleShift:) keyEquivalent:@""].target = self;
-    }
+    [menu addItemWithTitle:shift ? @"恢复默认键 ⌃⌥Space" : @"改用 ⌃⌥⇧Space"
+        action:@selector(toggleShift:) keyEquivalent:@""].target = self;
     [menu addItem:NSMenuItem.separatorItem];
     if (_expanded) {
         NSMenuItem *pin = [menu addItemWithTitle:@"固定展开" action:@selector(togglePin:) keyEquivalent:@""];

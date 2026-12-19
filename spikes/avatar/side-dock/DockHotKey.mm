@@ -22,14 +22,33 @@ static OSStatus handleShortcut(EventHandlerCallRef, EventRef event, void *contex
     EventHandlerRef _handler;
 }
 
-- (instancetype)initWithShift:(BOOL)shift action:(void (^)(void))action {
+// An explicit choice, including the default combination, takes precedence.
+// M2 saved hotKeyShift only when the user selected a key.
++ (OSStatus)chooseIn:(NSUserDefaults *)prefs attempt:(OSStatus (^)(BOOL))attempt {
+    if ([prefs objectForKey:@"hotKeyShift"] && ![prefs boolForKey:@"hotKeyAutomatic"])
+        return attempt([prefs boolForKey:@"hotKeyShift"]);
+    OSStatus result = attempt(NO);
+    BOOL shift = result == eventHotKeyExistsErr;
+    if (shift) result = attempt(YES);
+    if (result == noErr) {
+        [prefs setBool:YES forKey:@"hotKeyAutomatic"];
+        [prefs setBool:shift forKey:@"hotKeyShift"];
+    }
+    return result;
+}
+
+- (instancetype)initWithPreferences:(NSUserDefaults *)prefs action:(void (^)(void))action {
     if (!(self = [super init])) return nil;
     _action = [action copy];
     EventTypeSpec type = {kEventClassKeyboard, kEventHotKeyPressed};
     if (InstallApplicationEventHandler(handleShortcut, 1, &type, (__bridge void *)self, &_handler) != noErr)
         return nil;
-    if (RegisterEventHotKey(kVK_Space, controlKey | optionKey | (shift ? shiftKey : 0), shortcut, GetApplicationEventTarget(),
-                            kEventHotKeyExclusive, &_registration) != noErr) {
+    OSStatus result = [DockHotKey chooseIn:prefs attempt:^OSStatus(BOOL shift) {
+        return RegisterEventHotKey(kVK_Space, controlKey | optionKey | (shift ? shiftKey : 0),
+                                   shortcut, GetApplicationEventTarget(), kEventHotKeyExclusive,
+                                   &self->_registration);
+    }];
+    if (result != noErr) {
         [self invalidate];
         return nil;
     }

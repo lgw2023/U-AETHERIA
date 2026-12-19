@@ -24,7 +24,7 @@
 
 ### 快捷键与权限
 
-默认 ⌃⌥Space 在栖息和轻语间切换，在侧刃里使用也可直接收起。使用 Carbon `RegisterEventHotKey` 独占注册，不监听全局按键，不请求辅助功能或输入监控权限。右键可直接展开或收起，查看快捷键状态，也可关闭和重新启用注册。默认键被占用时菜单会提示不可用，可手动改用 ⌃⌥⇧Space 或继续用鼠标。不会自动改键。关闭面板释放注册。`hotKeyEnabled` 和 `hotKeyShift` 写入 `org.uaetheria.side-dock.preferences`，会话和草稿不写入此域。
+默认 ⌃⌥Space 在栖息和轻语间切换，在侧刃里使用也可直接收起。使用 Carbon `RegisterEventHotKey` 独占注册，不监听全局按键，不请求辅助功能或输入监控权限。右键可直接展开或收起，查看快捷键状态，也可关闭和重新启用注册。未手动选键时，仅在默认键返回 eventHotKeyExistsErr 时尝试 ⌃⌥⇧Space。成功后保存实际组合与 hotKeyAutomatic 标记。自动模式在下次注册时重新优先尝试默认键。两键均被占用时仅在菜单提示不可用。右键可手动选键，已有的手动选择继续生效。关闭面板释放注册。`hotKeyEnabled` 和 `hotKeyShift` 写入 `org.uaetheria.side-dock.preferences`，会话和草稿不写入此域。
 
 ### 构建与离屏对照
 
