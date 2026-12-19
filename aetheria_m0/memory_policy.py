@@ -127,11 +127,11 @@ def change(item):
                 typed=dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={}))
 
 
-def consider(driver, batch, scope, permission, proposals, bases, encoded):
+def consider(driver, batch, scope, permission, proposals, bases, passed):
     memory, db = driver.memory, driver.db
     eligible = decisions(db, batch)
     for pos, _, payload, stance, replaces in proposals:
-        if not encoded or replaces or not explicit(payload, bases[pos]):
+        if pos not in passed or replaces or not explicit(payload, bases[pos]):
             continue
         row = next((r for r in eligible.values() if r["item_no"] == pos), None)
         if not row or not row["auto"]:

@@ -151,7 +151,8 @@ class ContinuousMemory(AssistedMemory):
                 if policy is not None:
                     from .memory_policy import validate
                     validate(policy, limit)
-                    binding.update(policy=policy, policy_id=policy_id)
+                    from .batch_fidelity import controls
+                    binding.update(policy=policy, policy_id=policy_id, **controls())
                     if any(row["chat"] for row in policy.values()):
                         if not route.memory_enabled:
                             raise Rejected("memory_category_unapproved")
@@ -293,6 +294,9 @@ class ContinuousMemory(AssistedMemory):
             if batch:
                 visible.update(batch_protocol.controls(binding["max_tokens"], binding["batch_limit"]))
                 visible.update(policy=policy, keep_pending=False)
+                if policy:
+                    from .batch_fidelity import controls
+                    visible.update(controls())
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
         if follow:

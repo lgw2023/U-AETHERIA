@@ -234,6 +234,12 @@ class Scheduler:
                 except (ImportError, OSError, ValueError, RuntimeError):
                     pass
             encoder = engine.worker.encoder if engine else None
+            passed = set()
+            if binding.get("policy") and encoder is not None:
+                from . import batch_fidelity
+                claims = batch_fidelity.request(proposals, bases, binding["policy"])
+                if claims:
+                    passed = await batch_fidelity.review(self, key, binding, claims)
             path = self.db.execute("PRAGMA database_list").fetchone()[2]
             # A concurrent review only invalidates the local comparison.
             # Keep the paid response, validate its own sources and compare anew.
@@ -262,7 +268,7 @@ class Scheduler:
                     self.end(key, "done")
                     if binding.get("policy"):
                         from .memory_policy import consider
-                        consider(d, key, scope, permission, proposals, bases, encoder is not None)
+                        consider(d, key, scope, permission, proposals, bases, passed)
                     return
         except Rejected as exc:
             state = str(exc)

@@ -1,0 +1,45 @@
+import json
+import unittest
+
+from aetheria_m0 import batch_fidelity as audit, batch_protocol as protocol
+from aetheria_m0.identity import Rejected
+
+
+class FidelityTests(unittest.TestCase):
+    def test_exact_one_decision_per_requested_position(self):
+        def parse(*rows):
+            return audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=rows)), [{"id": 1}, {"id": 3}])
+
+        yes = dict(id=1, verdict="pass")
+        no = dict(id=3, verdict="unsupported")
+        self.assertEqual(parse(no, yes), {1})
+        for rows in [(yes,), (yes, yes), (yes, dict(no, id=4)), (dict(yes, id=True), no),
+                     (dict(yes, content="replacement"), no), (dict(yes, verdict="yes"), no)]:
+            with self.assertRaises(Rejected):
+                parse(*rows)
+
+    def test_review_bound_to_policy_model_and_hash(self):
+        binding = dict(protocol.controls(4096), **audit.controls(), policy={"plan": {"auto": True}},
+                       purpose="api_full_message", categories=["selected_owner_text"],
+                       follow_character=True, model="deepseek-flash")
+        self.assertEqual(protocol.transport(binding, audit.INSTRUCTION)["output_config"]["effort"], "high")
+        for key in ("policy", "review_hash", "review_model", "review_effort", "instruction_hash"):
+            with self.assertRaises(Rejected):
+                protocol.transport(dict(binding, **{key: None}), audit.INSTRUCTION)
+
+    def test_companion_is_context_only(self):
+        claim = dict(source=1, actor="owner", action="参观", object="美术馆", phase="planned", stance="event",
+                     basis="explicit", content="周日我跟阿哲参观美术馆", time_quote="周日")
+        person = dict(source=1, stance="relation", basis="third_party", content="阿哲是我的室友",
+                      to="owner", relation="室友", direction="mutual", state="confirmed",
+                      **{"from": dict(external_id="p1", mention="阿哲")})
+        bases = {}
+        proposals = protocol.parse(json.dumps(dict(schema=protocol.SCHEMA, items=[claim, person])),
+                                   [dict(content="周日我跟阿哲参观美术馆，阿哲是我的室友。")], bases=bases)
+        policy = dict(plan=dict(auto=True), people=dict(auto=False))
+        rows = audit.request(proposals, bases, policy)
+        self.assertEqual([r["id"] for r in rows], [1])
+        self.assertEqual(rows[0]["claim"]["actor"], "owner")
+        self.assertEqual(len(audit.request(proposals, bases, policy, include_people=True)), 2)
+        policy["plan"]["auto"] = False
+        self.assertFalse(audit.request(proposals, bases, policy))

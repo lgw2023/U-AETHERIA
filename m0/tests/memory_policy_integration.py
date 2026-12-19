@@ -48,12 +48,18 @@ async def scenario(s, realtime=False):
             source(s.core.store, s.scope, new_id(), message)
         with db:
             db.execute("UPDATE memory_inbox SET quiet_since=quiet_since-45000 WHERE state='pending'")
-        s.endpoint.responder = lambda *_: json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
+        def respond(text, archive):
+            data = json.loads(text)
+            if "claim" in data[0]:
+                return json.dumps(dict(schema="memory_fidelity_v1",
+                                       reviews=[dict(id=r["id"], verdict="pass") for r in data]))
+            return json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
+        s.endpoint.responder = respond
         last = driver.batches.task
         driver.tick()
         assert last != driver.batches.task
         await asyncio.wait_for(driver.batches.task, 15)
-        current = db.execute("SELECT * FROM memory_batches ORDER BY rowid DESC LIMIT 1").fetchone()
+        current = db.execute("SELECT * FROM memory_batches WHERE state<>'review_sent' ORDER BY rowid DESC LIMIT 1").fetchone()
         assert current["state"] == "done", dict(current)
         return db.execute("""SELECT i.*,c.status,c.memory_id AS saved FROM memory_batch_items i
             LEFT JOIN memory_candidates c ON c.id=i.candidate_id WHERE batch_id=? ORDER BY item_no""",
@@ -67,7 +73,7 @@ async def scenario(s, realtime=False):
     pair, = (await receipt()).values()
     assert [r["memory_id"] for r in pair] == [a["saved"], b["saved"]] and pair[1]["plan_day"]
     assert db.execute("SELECT count(*) FROM eligible_assisted_recall").fetchone()[0] == 2
-    assert cognition(s, "status")["batch"]["sent"] == 1
+    assert cognition(s, "status")["batch"]["sent"] == 2
     print("ordinary automatic publication and scoped chat permissions OK", flush=True)
 
 
@@ -175,7 +181,7 @@ async def scenario(s, realtime=False):
 
     local = dict(DEFAULT, preference=dict(auto=True, chat=False))
     usage = enable(s, local, 12)
-    assert usage["used"] == 5 and usage["limit"] == 12, usage
+    assert usage["used"] == 9 and usage["limit"] == 12, usage
     habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
     (candidate,) = await run(habit["content"], habit)
     assert candidate["status"] == "accepted"
@@ -208,6 +214,8 @@ async def scenario(s, realtime=False):
     driver.clock = lambda: midnight - 10000
     async def pending(*args):
         answer = await original(*args)
+        if args[0].startswith("review_"):
+            return answer
         driver.clock = lambda: midnight + 1000
         driver.memory.review(s.scope.character_id, candidate["saved"], new_id(), dict(action="forget", expected_version=1))
         return answer
@@ -215,8 +223,8 @@ async def scenario(s, realtime=False):
     with patch.object(s.core.gateway, "messages", pending):
         (kept,) = await run(other["content"], other)
     assert kept["status"] == "accepted"
-    assert cognition(s, "status")["batch"]["used"] == 0
-    print("HTTP crosses midnight and unrelated forget, charge stayed on admission day")
+    assert cognition(s, "status")["batch"]["used"] == 1
+    print("HTTP crosses midnight and unrelated forget, each call charged on its own admission day")
 
     # Sensitive messages can be sent for an answer but never replayed as
     # recent history. Keep both sides of the exchange in local history.
