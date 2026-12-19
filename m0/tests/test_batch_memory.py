@@ -19,6 +19,7 @@ from m0.tests.test_memory_v26_migration import ledger, version
 
 class Upgrade(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("aetheria_m0.store.VERSION", 28))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "core.sqlite"

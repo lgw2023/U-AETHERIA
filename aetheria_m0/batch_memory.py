@@ -180,7 +180,6 @@ class Scheduler:
                 or scope[:2] != d.scope_of(setting)[:2]
                 or row["source_no"] != len(sources) + 1
                 or not row["finished_at"] <= now < row["expires_at"]
-                or day(now) != row["budget_day"]
                 or stamp
                 != tuple(original[k] for k in ("permission_version", "conversation_version", "context_generation"))
                 or hash_text(raw["content"]) != row["source_hash"]
@@ -215,7 +214,6 @@ class Scheduler:
         state = "unknown"
         try:
             scope, permission, messages = self.validate(key, binding)
-            tombstones = d.memory.suppression_epoch(scope)
             text = json.dumps(
                 [dict(source=i, text=row["content"]) for i, row in enumerate(messages, 1)], ensure_ascii=False
             )
@@ -226,7 +224,6 @@ class Scheduler:
                 output = await d.core.gateway.messages(key, binding, protocol.INSTRUCTION, text, guard)
             self.validate(key, binding)
             proposals = protocol.parse(output, messages)
-            revision = self.revision(scope)
             engine = d.core.hybrid_recall
             if engine and engine.warming is not None:
                 try:
@@ -235,26 +232,32 @@ class Scheduler:
                     pass
             encoder = engine.worker.encoder if engine else None
             path = self.db.execute("PRAGMA database_list").fetchone()[2]
-            if path:
-                matches = await asyncio.to_thread(
-                    match_file, path, scope, permission, d.clock(), proposals, encoder
-                )
-            else:
-                snapshot = ledger(d.memory, scope, permission, d.clock())
-                matches = await asyncio.to_thread(compare, proposals, snapshot, encoder)
-            with self.db:
-                self.db.execute("BEGIN IMMEDIATE")
-                d.core.check_text_database()
-                d.core.check_text_credential()
+            # A concurrent review only invalidates the local comparison.
+            # Keep the paid response, validate its own sources and compare anew.
+            while True:
                 self.validate(key, binding)
-                if tombstones != d.memory.suppression_epoch(scope) or revision != self.revision(scope):
-                    raise Rejected("version_conflict")
-                if not self.db.execute(
-                    "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (key,)
-                ).fetchone():
-                    raise Rejected("invalidated")
-                self.save(key, scope, permission, messages, proposals, matches)
-                self.end(key, "done")
+                revision = self.revision(scope)
+                if path:
+                    matches = await asyncio.to_thread(
+                        match_file, path, scope, permission, d.clock(), proposals, encoder
+                    )
+                else:
+                    snapshot = ledger(d.memory, scope, permission, d.clock())
+                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder)
+                with self.db:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    d.core.check_text_database()
+                    d.core.check_text_credential()
+                    self.validate(key, binding)
+                    if revision != self.revision(scope):
+                        continue
+                    if not self.db.execute(
+                        "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (key,)
+                    ).fetchone():
+                        raise Rejected("invalidated")
+                    self.save(key, scope, permission, messages, proposals, matches)
+                    self.end(key, "done")
+                    return
         except Rejected as exc:
             state = str(exc)
         except (TimeoutError, OSError, ProtocolError, sqlite3.Error, ValueError):

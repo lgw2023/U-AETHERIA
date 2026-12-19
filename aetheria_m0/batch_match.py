@@ -22,10 +22,9 @@ def match_file(path, scope, permission, now, proposals, encoder):
 def ledger(memory, scope, permission, now):
     rows = memory.db.execute(
         """
-        SELECT i.id,v.version,i.memory_type,v.content,m.stance,c.id AS candidate
+        SELECT i.id,v.version,i.memory_type,v.content,NULLIF(m.stance,'unknown')
         FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
-        LEFT JOIN memory_candidates c ON c.id=(SELECT candidate_id FROM memory_reviews WHERE id=v.review_id)
-        LEFT JOIN memory_batch_items m ON m.candidate_id=c.id AND m.decision<>'duplicate'
+        LEFT JOIN memory_version_policy m USING(memory_id,version)
         WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
           AND (i.topic GLOB 'm2.event.*' OR i.memory_type='fact')
           AND v.status='active' AND v.permission_version=? AND v.sensitivity='ordinary'
@@ -36,7 +35,7 @@ def ledger(memory, scope, permission, now):
         (*scope, memory.owner_actor(), permission, now, now),
     )
     entries = []
-    for mid, version, kind, content, stance, _ in rows:
+    for mid, version, kind, content, stance in rows:
         key = mid, version
         try:
             if kind == "fact":
