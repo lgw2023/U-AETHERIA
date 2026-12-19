@@ -2,6 +2,23 @@
 #include <deque>
 #include <memory>
 
+// Top-left normalized coordinates on the published image, after letterboxing.
+// The view can replace the C03 defaults as a unit. Empty rectangles disable a zone.
+struct TapZones {
+    CGRect head = {{.16,.04},{.68,.31}};
+    CGRect face = {{.26,.35},{.48,.19}};
+    CGRect leftHand = {{.245,.67},{.115,.09}};
+    CGRect rightHand = {{.64,.67},{.115,.09}};
+    CGRect body = {{0,0},{1,1}};
+    Event::Action hit(double u, double v) const {
+        CGPoint point = CGPointMake(u,v);
+        if (CGRectContainsPoint(head,point)) return Event::tapHead;
+        if (CGRectContainsPoint(face,point)) return Event::tapFace;
+        if (CGRectContainsPoint(leftHand,point) || CGRectContainsPoint(rightHand,point)) return Event::tapHand;
+        return CGRectContainsPoint(body,point) ? Event::tapBody : Event::cancelTap;
+    }
+};
+
 // Queue edges in arrival order, even if release precedes the one-pixel GPU reply.
 struct PointerSample {
     Event event;
@@ -12,6 +29,7 @@ struct PointerSample {
 @property(nonatomic,strong) id<MTLTexture> published;
 @property(nonatomic,strong) id<MTLCommandQueue> queue;
 @property(nonatomic) CGRect image;
+@property(nonatomic) TapZones tapZones;
 @property(nonatomic,copy) NSString *menuName;
 - (void)updatePassThrough;
 @property(nonatomic) NSInteger hits, misses;
@@ -24,12 +42,15 @@ struct PointerSample {
     deque<shared_ptr<PointerSample>> _events;
     BOOL _captured, _hover, _probing, _moving;
     NSPoint _anchor, _down, _lastPoint;
-    double _nextCheck;
+    double _nextCheck, _pressTime;
+    NSPoint _pressPoint;
+    Event::Action _tap;
 }
 - (BOOL)hasPendingInput { return !_events.empty(); }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)cancel {
     _events.clear();
+    _tap = Event::cancelTap;
     _captured = _hover = NO;
     _events.push_back(make_shared<PointerSample>(PointerSample{{Input::cancel},false}));
 }
@@ -38,6 +59,7 @@ struct PointerSample {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     double u = (p.x - CGRectGetMinX(_image)) / CGRectGetWidth(_image);
     double v = (CGRectGetMaxY(_image) - p.y) / CGRectGetHeight(_image);
+    if (type == Input::press) _tap = Event::cancelTap;
     if (type == Input::press && (u < 0 || v < 0 || u >= 1 || v >= 1)) {
         _misses++;
         return;
@@ -53,7 +75,20 @@ struct PointerSample {
         else if (e.modifierFlags & NSEventModifierFlagOption) sample->event.action = Event::read;
         else if (e.modifierFlags & NSEventModifierFlagShift) sample->event.action = Event::closeBook;
         else if (e.modifierFlags & NSEventModifierFlagCommand) sample->event.action = Event::stroll;
-        else if (e.clickCount >= 2) sample->event.action = Event::wave;
+        else {
+            _pressTime = e.timestamp;
+            _pressPoint = e.locationInWindow;
+            _tap = e.clickCount >= 2 ? Event::tapHand : _tapZones.hit(u,v);
+        }
+    } else if (drag || type == Input::release) {
+        // Observe every physical move, even if two samples coalesce while
+        // the GPU is probing. Returning to the origin cannot restore a tap.
+        if (hypot(e.locationInWindow.x-_pressPoint.x,e.locationInWindow.y-_pressPoint.y) >= 4 ||
+            e.timestamp-_pressTime >= .3) _tap = Event::cancelTap;
+        if (type == Input::release) {
+            sample->event.action = _tap;
+            _tap = Event::cancelTap;
+        }
     }
     if (_menuName) sample->screen = [self.window convertPointToScreen:e.locationInWindow];
     _events.push_back(sample);

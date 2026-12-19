@@ -3,6 +3,8 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include "Renderer.hpp"
+#import <notify.h>
+#include "Pointer.hpp"
 
 static void invite(Motion &m) {
     double now = wall();
@@ -100,6 +102,57 @@ static void retryInvitation(NSDictionary *index) {
     check(cancelled.next(1.7,{},late) && late.wave==0 && cancelled.invite<0,"retry beyond pulse");
     cancelled.cancelPulse();
     check(cancelled.next(1.05,{},rest) && rest.wave<0,"cancel before retry");
+}
+
+static void taps(Renderer &r) {
+    PointerView *view = [[PointerView alloc] initWithFrame:NSMakeRect(0,0,100,100)];
+    view.image = view.bounds;
+    view.queue = r.queue;
+    auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                         width:1 height:1 mipmapped:NO];
+    desc.storageMode=MTLStorageModeShared;
+    view.published = [r.dev newTextureWithDescriptor:desc];
+    auto probe = [&](double u, double v, int alpha, bool drag=false, double duration=.1) {
+        uint8_t pixel[4]={0,0,0,uint8_t(alpha)};
+        [view.published replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:pixel bytesPerRow:4];
+        auto mouse = [&](NSEventType type,double dx,double t) {
+            return [NSEvent mouseEventWithType:type location:NSMakePoint(u*100+dx,100-v*100)
+                                  modifierFlags:0 timestamp:t windowNumber:0 context:nil
+                                  eventNumber:1 clickCount:1 pressure:1];
+        };
+        [view mouseDown:mouse(NSEventTypeLeftMouseDown,0,1)];
+        if (drag) {
+            [view mouseDragged:mouse(NSEventTypeLeftMouseDragged,4,1.02)];
+            [view mouseDragged:mouse(NSEventTypeLeftMouseDragged,0,1.04)];
+        }
+        [view mouseUp:mouse(NSEventTypeLeftMouseUp,0,1+duration)];
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+        StageMotion stage;
+        stage.index=r.pool.index;
+        Pose result;
+        while ([view hasPendingInput]) {
+            check(deadline.timeIntervalSinceNow>0,"ink timeout");
+            Event event=[view take];
+            if (event.type==Input::none) {
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.002]];
+                continue;
+            }
+            result={};
+            stage.step(result,1,event,nil,false);
+            if (event.type!=Input::release) check(!result.face && result.wave<0,"no action on down");
+        }
+        return result;
+    };
+    check(!probe(.5,.2,127).face && view.misses==1 && !view.hits,"alpha pass through");
+    check(probe(.5,.2,128).face==3 && view.hits==1,"head blush");
+    check(probe(.5,.44,255).face==4,"face puff");
+    check(probe(.31,.72,255).wave==0 && probe(.69,.72,255).wave==0,"both hands");
+    check(probe(.5,.63,255).face==1,"body cycle");
+    check(probe(.31,.72,255,true).wave<0 && !probe(.5,.2,255,false,.4).face,"drag and hold cancel");
+    TapZones custom;
+    custom.head=CGRectZero;
+    view.tapZones=custom;
+    check(probe(.5,.2,255).face==1,"configurable hit area");
 }
 
 static void feedback(NSDictionary *index) {
@@ -200,6 +253,7 @@ int main(int argc, char **argv) {
         r.load(@(argv[1]));
         check(r.pool.file && !r.pool.resident, "lazy");
         r.setup(@(argv[2]));
+        taps(r);
         feedback(r.pool.index);
         conversation(r.pool.index);
         cancelInvitation(r.pool.index);
@@ -344,7 +398,7 @@ int main(int argc, char **argv) {
         clicks.index = r.pool.index;
         for (int i=0;i<11;i++) {
             Pose single;
-            clicks.step(single,1+i*.02,{Input::press},nil,false);
+            clicks.step(single,1+i*.02,{Input::release,0,Event::tapBody},nil,false);
             check(single.wave<0 && single.face==(i+1)%11,"delayed single clicks");
         }
         Pose twice;

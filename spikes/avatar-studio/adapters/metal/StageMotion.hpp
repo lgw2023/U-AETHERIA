@@ -48,8 +48,10 @@ struct StageMotion {
     }
     void act(Pose &p, double t, Event event, bool busy, bool greeting) {
         if (!index) return;
-        bool press = (event.type == Input::press || event.type == Input::touch) &&
-                     event.action != Event::palette;
+        bool press = (event.type == Input::press && event.action != Event::normal &&
+                      event.action != Event::palette) || event.type == Input::touch ||
+                     (event.type == Input::release && event.action >= Event::tapHead &&
+                      event.action <= Event::tapBody && !busy);
         if (press) {
             page = -1;
             if (event.action == Event::read || event.action == Event::closeBook) {
@@ -62,7 +64,7 @@ struct StageMotion {
             } else if (event.action == Event::stroll) {
                 hold = -1;
                 nextWalk = t;
-            } else if (event.action == Event::wave && arm < 0) {
+            } else if ((event.action == Event::wave || event.action == Event::tapHand) && arm < 0) {
                 greet = true;
                 hold = -1;
             }
@@ -148,9 +150,17 @@ struct StageMotion {
         bool thinking = [packet[@"phase"] isEqual:@"thinking"];
         id style = packet[@"style"];
         id mood = style == NSNull.null ? nil : style[@"state"];
-        if (event.type == Input::press && event.action == Event::normal) {
-            expression = (expression+1)%11;
-            hold = t+4;
+        bool busy = speaking || listening || thinking;
+        if (!busy && event.type == Input::release) {
+            if (event.action == Event::tapBody) {
+                expression = (expression+1)%11;
+                hold = t+4;
+            } else if (event.action == Event::tapHead || event.action == Event::tapFace) {
+                bool work = (working && page>=0) || (t<hold && expression>=8);
+                bool shy = event.action == Event::tapHead;
+                expression = work ? (shy ? 9 : 10) : (shy ? 3 : 4);
+                hold = t + (shy ? .95 : .55);
+            }
         }
         if (speaking && speechAt < 0) speechAt = t;
         if (!speaking) speechAt = -1;
@@ -160,7 +170,6 @@ struct StageMotion {
                      (.5-.5*cos(u*2*M_PI*3.7))*(.64+.25*sin(11*u));
             p.smile = [mood isEqual:@"engaged"] ? .84 : [mood isEqual:@"settled"] ? .54 : .22;
         }
-        bool busy = speaking || listening || thinking;
         bool warm = [mood isEqual:@"engaged"] || [mood isEqual:@"settled"];
         // E02 has the continuous pupil and brow rig. Use it to look away
         // in thought, keeping the focused E07 listener and manual holds.
