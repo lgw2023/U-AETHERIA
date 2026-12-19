@@ -9,6 +9,7 @@
 - [P0 功能闭环矩阵](p0-feature-closure-matrix.md)
 - [角色成长规格](character-growth.md)
 - [陪伴认知产品模型](companion-cognition-model.md)
+- [A 线真实记忆闭环升级设计案（讨论稿，待决策）](a-memory-loop-design.md)
 - [人格成长与用户控制策略](personality-growth-policy.md)
 - [关系成长与共同经历策略](relationship-experience-policy.md)
 - [环境感知产品场景](perception-scenarios.md)
