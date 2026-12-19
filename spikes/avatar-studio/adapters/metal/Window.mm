@@ -731,8 +731,8 @@ struct PulseFrame {
         });
     };
     auto click = [&](double t,NSEventModifierFlags flags) {
-        send(t,NSEventTypeLeftMouseDown,.5,.54,flags);
-        send(t+.08,NSEventTypeLeftMouseUp,.5,.54,flags);
+        send(t,NSEventTypeLeftMouseDown,.5,.37,flags);
+        send(t+.08,NSEventTypeLeftMouseUp,.5,.37,flags);
     };
     send(3,NSEventTypeLeftMouseDown,.01,.99,0);
     send(3.05,NSEventTypeLeftMouseUp,.01,.99,0);
