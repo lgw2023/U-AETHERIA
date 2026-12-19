@@ -33,14 +33,16 @@ ROLE_SCHEMA = "semantic_roles_v1"
 EXTERNAL_IDS = frozenset(f"p{i}" for i in range(1, 17))
 
 
-def subject_reference(value, quote, bindings, source_id):
+def subject_reference(value, quote, bindings, source_id, *, message_level=False):
     """Request-local aliases never establish persistent identity."""
     if value in ("owner", "character"):
         return value
     exact(value, "external_id", "mention")
     key, mention = string(value["external_id"]), string(value["mention"])
     require(key in EXTERNAL_IDS and len(mention) <= 80)
-    require(quote.find(mention) >= 0 and quote.find(mention) == quote.rfind(mention))
+    # A batch cites a whole message, never a particular occurrence. The
+    # reviewer still binds each alias, and two aliases may not share a name.
+    require(mention in quote and (message_level or quote.find(mention) == quote.rfind(mention)))
     binding = (source_id, mention)
     require(bindings.setdefault(key, binding) == binding)
     require(sum(known == binding for known in bindings.values()) == 1)

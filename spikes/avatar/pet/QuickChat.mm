@@ -118,6 +118,7 @@ static NSString *failure(NSString *code) {
     NSMutableArray<NSDictionary *> *_pages;
     NSDictionary<NSNumber *, NSValue *> *_ranges;
     NSDictionary *_focus, *_memoryReceipts;
+    NSString *_pendingReceipt;
     NSDictionary<NSValue *, NSDictionary *> *_receiptLinks;
     BOOL _separatedPages;
     NSNumber *_readingRecord;
@@ -950,6 +951,7 @@ static NSString *failure(NSString *code) {
     [_pages removeAllObjects];
     _ranges = nil;
     _readingRecord = nil;
+    _pendingReceipt = nil;
     _focus = _memoryReceipts = _receiptLinks = nil;
     _pageStatus.stringValue = @"正在读取…";
     [self clearBasis];
@@ -1481,7 +1483,11 @@ static NSString *failure(NSString *code) {
     BOOL refreshReceipts = !page && !_read && !_readError && (_browsing || [_seq isEqual:r[@"high"]])
         && ![_memoryReceipts isEqual:receipts];
     if (refreshReceipts) page = _focus;
-    if (page) _memoryReceipts = receipts;
+    if (page) {
+        _memoryReceipts = receipts;
+        if (!refreshReceipts) _pendingReceipt = [r[@"pending_receipt"] isKindOfClass:NSString.class] ? r[@"pending_receipt"] : nil;
+    }
+    CGFloat reserve = 0;
     NSMutableDictionary<NSValue *, NSDictionary *> *links = [NSMutableDictionary dictionary];
     NSMutableArray<NSValue *> *tags = [NSMutableArray array];
     NSDictionary *oldRanges = _ranges;
@@ -1570,6 +1576,7 @@ static NSString *failure(NSString *code) {
                 [_turns.menu addItem:item];
             }
             if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"]) {
+                reserve = 0;
                 NSString *speaker = [kind isEqual:@"user"] ? @"我" : @"回复";
                 if ([row[@"message_id"] isEqual:located[@"message_id"]] && [row[@"content"] isKindOfClass:NSString.class]) {
                     locatedMatch = [content rangeOfString:located[@"query"] options:NSLiteralSearch];
@@ -1578,6 +1585,13 @@ static NSString *failure(NSString *code) {
                 [added appendFormat:@"%@　%@\n", speaker, content];
                 if ([kind isEqual:@"assistant"] && row[@"operation"]) {
                     id group = receipts[row[@"operation"]];
+                    // Reserve up to three lines on the *last* pending reply.
+                    // Exchanging this space for receipts keeps a draft or a
+                    // reading anchor stationary. Never add copyable filler.
+                    if (!_browsing && [_pendingReceipt isEqual:row[@"operation"]]) {
+                        NSUInteger count = [group isKindOfClass:NSArray.class] ? [group count] : (group ? 1 : 0);
+                        reserve = (3 - MIN(count, 3u)) * [_history.layoutManager defaultLineHeightForFont:[NSFont systemFontOfSize:12]];
+                    }
                     for (id entry in ([group isKindOfClass:NSArray.class] ? group : (group ? @[group] : @[]))) {
                         NSDictionary *detail = [entry isKindOfClass:NSDictionary.class] ? entry : nil;
                         NSString *code = detail ? detail[@"status"] : entry;
@@ -1681,6 +1695,11 @@ static NSString *failure(NSString *code) {
     for (NSValue *tag in tags)
         [storage addAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],
             NSForegroundColorAttributeName:NSColor.secondaryLabelColor} range:tag.rangeValue];
+    if (reserve > 0 && storage.length && !op) {
+        NSMutableParagraphStyle *space = [NSMutableParagraphStyle new];
+        space.paragraphSpacing = reserve;
+        [storage addAttribute:NSParagraphStyleAttributeName value:space range:NSMakeRange(storage.length-1,1)];
+    }
     // Keep local IDs and ledger metadata out of copied rich text.
     if (page) _receiptLinks = links;
     for (NSValue *key in links) {
