@@ -250,6 +250,9 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   for (const prompt of [empty, system]) {
     assert.match(prompt, /只在开头写一次/)
     assert.match(prompt, /不要写结束标签/)
+    for (const label of ['neutral','happy','surprised','shy','pout','annoyed','warm_laugh','serious','sad','comfort'])
+      assert.ok(prompt.includes('<face:' + label + '>'))
+    assert.ok(!prompt.includes('</'))
     assert.match(prompt, /不能猜测具体答案/)
     assert.match(prompt, /实时天气/)
   }
