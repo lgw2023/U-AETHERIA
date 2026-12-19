@@ -337,6 +337,8 @@ struct Clock {
 }
 - (void)dealloc { [_current cancel]; }
 
+- (BOOL)reading { return _current && _current->clock->speech; }
+
 - (void)stop {
     AudioPlayback *old = _current;
     _current = nil;

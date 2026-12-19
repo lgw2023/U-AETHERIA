@@ -1,13 +1,11 @@
 #pragma once
 #import "HNative.h"
-#import "../../avatar/native/Audio.h"
 #import <sys/stat.h>
 
 // The ordinary signed package and its active pointer always belong to Desktop.
 // This slot only owns the optional overlay. One process, one panel, one publisher.
 @interface OptionalSkin : NSObject
 @property(nonatomic,readonly) HNativeStage *stage;
-@property(nonatomic,readonly) AudioEngine *audio;
 @property(nonatomic,copy) void (^reload)(void);
 - (void)install:(NSMenu *)menu;
 - (void)detach;
@@ -39,7 +37,6 @@ static NSArray *skinStamp(NSURL *url) {
     _enabled = NO;
     _toggle.state = NSControlStateValueOff;
     _toggle.title = @"H 外观";
-    _audio.onPose = nil;
     _stage = nil;
     _stamp = nil;
     [_watch invalidate];
@@ -59,7 +56,6 @@ static NSArray *skinStamp(NSURL *url) {
     NSUInteger revision = ++_revision;
     if (_stage) {
         _stage = nil;
-        _audio.onPose = nil;
         self.reload();
     }
     _toggle.title = @"H 外观 · 等待有效签名包";
@@ -74,10 +70,6 @@ static NSArray *skinStamp(NSURL *url) {
             }
             self->_stage = loaded;
             self->_toggle.title = @"H 外观 · 已启用";
-            __weak HNativeStage *weak = loaded;
-            self->_audio.onPose = ^(double seconds, float value) {
-                [weak playback:value at:mono()];
-            };
             self.reload();
         });
     });
@@ -108,7 +100,6 @@ static NSArray *skinStamp(NSURL *url) {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     if (![env[@"AETHERIA_ENABLE_H_STAGE"] isEqual:@"1"]) return;
     _loader = dispatch_queue_create("org.uaetheria.skin",DISPATCH_QUEUE_SERIAL);
-    _audio = [AudioEngine new];
     _toggle = [menu insertItemWithTitle:@"H 外观" action:@selector(toggle:) keyEquivalent:@"" atIndex:1];
     _toggle.target = self;
     [menu insertItemWithTitle:@"选择 H 签名包…" action:@selector(choose:) keyEquivalent:@"" atIndex:2].target = self;
@@ -130,12 +121,14 @@ static void prepareSkin(HNativeStage *skin, Renderer &r) {
     r.pool.peak = skin.footprint;
 }
 
-static Command encodeSkin(HNativeStage *skin, Renderer &r, Motion &motion, Event e, double now) {
+static Command encodeSkin(HNativeStage *skin, Renderer &r, Motion &motion, Event e, double now,
+                          optional<double> mouthOpen) {
     bool tap = e.type == Input::touch || (e.type == Input::release &&
         e.action >= Event::tapHead && e.action <= Event::tapBody);
     NSValue *point = e.type == Input::move ? [NSValue valueWithPoint:NSMakePoint(e.x,e.y)] : nil;
     Command cmd = [skin encode:r.full at:now packet:motion.active ? motion.packet : nil
                          invite:motion.invite >= 0 tap:tap pointer:point cancel:e.type == Input::cancel
+                          energy:mouthOpen ? @(*mouthOpen) : nil
                          reduce:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
     // Receipt strength comes from the actual H smile, never the C03 pose.
     motion.contribution = motion.invite >= 0 ? skin.pulse : 0;

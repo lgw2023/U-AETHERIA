@@ -4,6 +4,15 @@ static inline NSString *faceName(int n) {
     return (@[@"baseE02",@"baseE01",@"baseE03",@"baseE04",@"baseE05",@"baseE06",
               @"baseE07",@"baseE08",@"workW01",@"workE01",@"workE07"])[n];
 }
+static inline int turnFace(NSDictionary *packet) {
+    id name = packet[@"turnExpression"];
+    if (![name isKindOfClass:NSString.class] ||
+        !([packet[@"phase"] isEqual:@"idle"] || [packet[@"phase"] isEqual:@"speaking"])) return -1;
+    static NSDictionary *faces = @{@"neutral":@0, @"happy":@1, @"surprised":@2, @"shy":@3,
+        @"pout":@4, @"annoyed":@4, @"warm_laugh":@5, @"serious":@6, @"sad":@7, @"comfort":@7};
+    NSNumber *value = faces[name];
+    return value ? value.intValue : -1;
+}
 // Copied with the candidate frame. Advance only on successful publication.
 struct StageMotion {
     NSDictionary *index = nil;
@@ -13,6 +22,10 @@ struct StageMotion {
     long long feedbackSequence = 0;
     bool reviewPending = false;
     int expression = 0, color = 0, busyWork = -1;
+    NSString *dismissed = nil;
+    bool turnFaceActive = false;
+    double blendAt = -1;
+    int blendFrom = 0;
     double aimY = 0, gazeY = 0, gazeAt = 0;
     int stride = -1, arm = -1;
     double nextWalk = 12, nextFrame = 0, resumeAt = 0;
@@ -150,7 +163,13 @@ struct StageMotion {
         bool thinking = [packet[@"phase"] isEqual:@"thinking"];
         id style = packet[@"style"];
         id mood = style == NSNull.null ? nil : style[@"state"];
-        bool busy = speaking || listening || thinking;
+        int face = turnFace(packet);
+        // Explicit gestures can interrupt a silent reply. Keep audio-driven
+        // speech and its mouth sample independent of the face selection.
+        if (face >= 0 && !speaking && (event.type == Input::release || event.type == Input::press))
+            dismissed = packet[@"command_id"];
+        turnFaceActive = face >= 0 && ![dismissed isEqual:packet[@"command_id"]];
+        bool busy = speaking || listening || thinking || turnFaceActive;
         if (!busy && event.type == Input::release) {
             if (event.action == Event::tapBody) {
                 expression = (expression+1)%11;
@@ -181,6 +200,13 @@ struct StageMotion {
         if (busyWork >= 8) {
             p.face = busyWork;
             p.work = true;
+        }
+        if (turnFaceActive) {
+            // Work has W01, E01 and E07 only. Never borrow a daily outfit.
+            bool work = p.work || p.face >= 8 || (working && page >= 0);
+            p.face = work ? (face == 0 ? 8 : (face == 1 || face == 3 || face == 5) ? 9 : 10) : face;
+            p.work = work;
+            if (work) busyWork = p.face;
         }
         if (event.type==Input::press && event.action==Event::palette && [index[@"colors"] boolValue])
             color=(color+1)%3;

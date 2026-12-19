@@ -47,7 +47,7 @@ def cadence(core, receipt, packet):
         if (receipt.event or policy.open_event() or
                 (settings["enabled"] and due is not None and due <= policy.clock() + 1500)):
             return .2
-    if core.active or (packet and (packet["phase"] != "idle" or packet["invite"])):
+    if core.active or (packet and (packet["phase"] != "idle" or packet["invite"] or packet.get("turnExpression"))):
         return .2
     return 1.0
 
@@ -87,6 +87,7 @@ async def project(core, fd, parent):
                 try:
                     packet = await projection.snapshot()
                 except (BindingChanged, Rejected):
+                    projection.reply = None
                     receipt.invalidate()
                 receipt.sending(packet)
             nonce = token_hex(16)
@@ -114,6 +115,8 @@ async def project(core, fd, parent):
             core.desktop_status = dict(pid=parent, frames=state["frames"], visible=state["visible"],
                                        transparent=state["desktop"], pool_peak=state["poolPeak"])
             if receipt and not heartbeat:
+                if packet and packet.get("turnExpression"):
+                    projection.playback(state.get("reading"))
                 receipt.observe(packet, state)
                 observe(state)
             with suppress(TimeoutError):

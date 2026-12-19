@@ -53,6 +53,30 @@ class SignalTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Rejected):
             await self.preview.snapshot()
 
+    async def test_reply_is_local_optional_and_reversible(self):
+        complete(self.store, self.scope, "first", "private", "reply")
+        before = self.store.db.total_changes
+        for invalid in [None, {}, [], "SAD", "sad ", "invalid"]:
+            self.preview.show_reply("first", invalid)
+            self.assertNotIn("turnExpression", await self.preview.snapshot())
+        self.preview.show_reply("first", "comfort")
+        packet = await self.preview.snapshot()
+        self.assertIsNone(packet["style"])
+        self.assertEqual(packet["turnExpression"], "comfort")
+        self.assertNotIn("turnExpression", await AvatarProjection(self.core, self.scope, 4).snapshot())
+        self.preview.playback(True)
+        with patch("aetheria_m0.avatar_signal.monotonic", return_value=float("inf")):
+            self.assertEqual((await self.preview.snapshot())["turnExpression"], "comfort")
+            self.preview.playback(False)
+            self.assertNotIn("turnExpression", await self.preview.snapshot())
+        self.preview.show_reply("first", "happy")
+        with patch("aetheria_m0.avatar_signal.monotonic", return_value=float("inf")):
+            self.assertNotIn("turnExpression", await self.preview.snapshot())
+        self.assertEqual(before, self.store.db.total_changes)
+        self.preview.show_reply("first", "sad")
+        self.store.submit("second", "next", scope=self.scope)
+        self.assertNotIn("turnExpression", await self.preview.snapshot())
+
     async def test_projection_requires_permission_and_strips_reasons(self):
         item = social.approved(self.store, self.scope, ["我们一起完成了阅读计划"])
         cid = self.evaluate("emotion", item)["candidate_id"]

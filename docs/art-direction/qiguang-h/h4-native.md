@@ -20,9 +20,9 @@
 | idle、listening、thinking、speaking | 同名状态。settled 放缓呼吸幅度，engaged 微抬眉，fading 减弱倾角与眉部动作 |
 | idle 且有有效邀请脉冲 | invite。用实际 H 微笑权重触发取样，等待命令完成和原生呈现或可验证重绘 |
 | 通过像素命中与点击判定的 release 或 touch | 空闲时进入 touch，忙时叠加轻眨和弹簧冲量，保留认知状态及口型 |
-| R-P9.3 AudioEngine.onPose | 将 mouthOpen 限定在 0…1 送入 speechEnergy。显式 0 立即闭口，首次收到音频后 120 ms 无新值按静音处理。换命令、换绑定与卸载时隔离旧值 |
+| R-P9.3 音频和 #311 原生朗读 | 宿主从 AudioEngine.onPose 更新 desktop.mouthOpen，朗读中逐帧读取，限定在 0…1 送入 speechEnergy，显式 0、非有限值和断流静音帧立即闭口。Core 已静息时可以继续呈现说话，原认知包及租期保持不变 |
 
-原生工程提供 AudioEngine 回调，默认没有自动朗读回复的生产者。可选宿主持有关闭朗读的实例。没有音频样本时沿用 H3 的说话模拟包络。工程测试把本地合成 PCM 经过 R-P9.3 渲染时钟后送入真实回调，不调用语音服务或麦克风。
+沿用主线「声音」菜单、朗读许可和焦点策略。H 不创建第二套音频引擎。仅在主线发出 speaking 且未启用本地朗读时使用 H3 的模拟包络。主线校验过的 turnExpression 在眉、嘴角和头部参数上体现，独立于语音开合。测试把本地合成 PCM 经过 R-P9.3 渲染时钟后逐帧送入同一适配器，不调用语音服务或麦克风。
 
 沿用原生 publish 和 joinPulse，将同一合成纹理复制到 drawable 与邀请读回缓冲。DesktopReceipt 继续通过父进程 PID、私有管道、上一条快照、窗口锚点、像素摘要与呈现证据核对。心跳和离屏试绘均无权确认邀请。H 不新增 IPC、数据库访问或事件确认路径。
 

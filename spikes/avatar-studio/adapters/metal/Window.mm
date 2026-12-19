@@ -481,6 +481,10 @@ struct PulseFrame {
         _fractionX = abs(delta)<1 ? delta : 0;
     }
     _seq = f.sequence;
+#ifdef NATIVE_DESKTOP
+    if (_event.type == Input::release && _event.action >= Event::tapHead && _event.action <= Event::tapBody)
+        [desktop.audio playCue:AudioCueTouch];
+#endif
     _event = {};
     if (_pointer) {
         Texture next = _pointer.published ?: r->texture(r->w,r->h,true);
@@ -561,7 +565,8 @@ struct PulseFrame {
 #ifdef AETHERIA_OPTIONAL_SKIN
     if (_skins.stage) {
         first = _motion.last < 0;
-        if (!_motion.changed && _event.type == Input::none && ![_pointer hasPendingInput] &&
+        if ((!desktop.audio.reading || _skins.stage.reduced) && !_motion.changed &&
+            _event.type == Input::none && ![_pointer hasPendingInput] &&
             _skins.stage.reduced == NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion &&
             now < _skins.stage.nextFrame) return;
     }
@@ -574,7 +579,7 @@ struct PulseFrame {
     // A skipped tick neither publishes nor consumes input. Query the active
     // Space only on ticks that can actually advance the renderer.
     const auto &stage = _motion.stage;
-    if (!_tap && ![_pointer hasPendingInput] && stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
+    if (!desktop.audio.reading && !_tap && ![_pointer hasPendingInput] && stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
         _event.type == Input::none && _motion.attention.phase == Attention::idle &&
         !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
         !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
@@ -608,9 +613,15 @@ struct PulseFrame {
     if (_event.type != Input::none && _invitation) [self cancelPulse];
     _previous = _motion.attention;
 #ifdef AETHERIA_OPTIONAL_SKIN
-    if (_skins.stage) _motion.changed = true; // Skin owns cadence, Motion owns validation and gestures.
+    if (_skins.stage) _motion.changed = true;
 #endif
-    if (!_motion.next(t, _event, p) && !compare)
+    optional<double> mouthOpen;
+    bool narrating = false;
+#ifdef NATIVE_DESKTOP
+    narrating = desktop.audio.reading;
+    if (narrating) mouthOpen = desktop.mouthOpen;
+#endif
+    if (!_motion.next(t, _event, p, mouthOpen, narrating) && !compare)
         return;
     if (![self valid:f]) {
         _motion.attention = _previous;
@@ -627,7 +638,7 @@ struct PulseFrame {
     }
 #ifdef AETHERIA_OPTIONAL_SKIN
     if (_skins.stage) {
-        Command cmd = encodeSkin(_skins.stage,*r,_motion,_event,now);
+        Command cmd = encodeSkin(_skins.stage,*r,_motion,_event,now,mouthOpen);
         if (!cmd) { [self fail:8]; return; }
         Buffer pixels = nil;
         if (_invitation && !_proof && !p.touch && _motion.contribution > .25) {
@@ -846,8 +857,9 @@ struct PulseFrame {
             if (event && self->_motion.invite == -2) self->_invitation = event;
         }
     }
-#ifdef AETHERIA_OPTIONAL_SKIN
-    if (accepted) [_skins.stage accept:packet];
+#ifdef NATIVE_DESKTOP
+    if (accepted && [packet[@"memoryCommittedPulse"] boolValue])
+        [desktop.audio playCue:AudioCueRemembered];
 #endif
     if (accepted) self->_generation++;
     if (protocol) [self reply:accepted];
@@ -949,10 +961,17 @@ struct PulseFrame {
     if (protocol) {
         if (_desktop) _pointer.menuName = [_desktop stringByAppendingString:@".menu"];
         _window.delegate = self;
-        _window.acceptsMouseMovedEvents = YES;
-        [_pointer addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
-                  options:NSTrackingActiveAlways | NSTrackingInVisibleRect | NSTrackingMouseMoved |
-                          NSTrackingMouseEnteredAndExited owner:_pointer userInfo:nil]];
+#ifndef NATIVE_DESKTOP
+        if ([NSProcessInfo.processInfo.environment[@"AVATAR_PROJECTION_ONLY"] isEqual:@"1"]) {
+            _window.ignoresMouseEvents = YES;
+        } else
+#endif
+        {
+            _window.acceptsMouseMovedEvents = YES;
+            [_pointer addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                      options:NSTrackingActiveAlways | NSTrackingInVisibleRect | NSTrackingMouseMoved |
+                              NSTrackingMouseEnteredAndExited owner:_pointer userInfo:nil]];
+        }
     }
     _window.releasedWhenClosed = NO;
     _window.title = @"Avatar Studio · Metal";
@@ -982,6 +1001,7 @@ struct PulseFrame {
 #ifdef AETHERIA_OPTIONAL_SKIN
             [self->_skins.stage reset];
 #endif
+            [desktop.audio stop];
             self->_motion.binding = binding;
             self->_motion.packet = nil;
             [self->_motion.seen removeAllObjects];

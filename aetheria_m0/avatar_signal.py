@@ -1,10 +1,15 @@
 """Opt-in in-process source for an isolated Studio preview. No new IPC method."""
 from hashlib import sha256
 import json
+from time import monotonic
 from uuid import uuid4
 
 from .identity import Rejected, now_ms
 from .proactive import STAGES
+
+
+TURN_EXPRESSIONS = frozenset(("neutral", "happy", "surprised", "shy", "pout", "annoyed",
+                              "warm_laugh", "serious", "sad", "comfort"))
 
 
 class AvatarProjection:
@@ -20,6 +25,8 @@ class AvatarProjection:
         self.surface = sha256(uuid4().bytes).hexdigest()
         self.sequence = 0
         self.retired = False
+        self.reply = None
+        self.narrating = False
         # Opening a surface must not replay old writes. The cursor stays local.
         self.memory_revision = core.store.memory_projection.revision(scope[:2])
 
@@ -40,6 +47,21 @@ class AvatarProjection:
                 await self._command("workshop_retire")
             finally:
                 self.retired = True
+
+    def show_reply(self, operation, expression):
+        # Installed only by hot, verified settlement. Rebinding starts empty.
+        self.reply = None
+        self.narrating = False
+        if not self.retired and type(expression) is str and expression in TURN_EXPRESSIONS:
+            self.reply = (operation, expression, monotonic() + 5)
+
+    def playback(self, reading):
+        if not self.reply:
+            return
+        if reading is True:
+            self.narrating = True
+        elif self.narrating:
+            self.reply = None
 
     def claimed_invitation(self):
         return None  # Ordinary previews never project a claim.
@@ -79,6 +101,8 @@ class AvatarProjection:
         item = await self._command("workshop_state")
         phase = {"attentive": "listening", "thinking": "thinking",
                  "speaking": "speaking", "idle": "idle"}.get(item.get("semantic_state"))
+        if self.reply and (phase != "idle" or item.get("operation") != self.reply[0]):
+            self.reply = None
         if not phase or "command_id" not in item:
             # A new conversation has no workshop command. Only its validated
             # delivery may supply the short-lived idle command identity.
@@ -129,6 +153,12 @@ class AvatarProjection:
             invite = dict(event_id=event["event_id"])
             expires = min(expires, event["expires_at"])
         feedback = {} if invite else self._feedback()
+        if self.reply:
+            operation, expression, until = self.reply
+            if invite or operation != item["operation"] or (not self.narrating and monotonic() >= until):
+                self.reply = None
+            else:
+                feedback["turnExpression"] = expression
         self.sequence += 1
         return dict(**self.binding, **feedback, command_id=item["command_id"], expires_at=expires,
                     sequence=self.sequence, phase=phase, style=style, invite=invite)

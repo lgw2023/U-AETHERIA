@@ -45,18 +45,9 @@ import Metal
         nextFrame = 0
     }
 
-    @objc func accept(_ packet: NSDictionary) {
-        signals.accept(packet)
-    }
-
-    @objc func playback(_ level: Double, at t: Double) {
-        signals.playback(level,at:t)
-        nextFrame = 0
-    }
-
-    @objc(encode:at:packet:invite:tap:pointer:cancel:reduce:)
+    @objc(encode:at:packet:invite:tap:pointer:cancel:energy:reduce:)
     func encode(_ texture: MTLTexture, at t: Double, packet: NSDictionary?, invite: Bool,
-                tap: Bool, pointer: NSValue?, cancel: Bool, reduce: Bool) -> MTLCommandBuffer? {
+                tap: Bool, pointer: NSValue?, cancel: Bool, energy: NSNumber?, reduce: Bool) -> MTLCommandBuffer? {
         guard let cmd = queue.makeCommandBuffer(),
               let surface = texture.makeTextureView(pixelFormat:Renderer.format) else { return nil }
         if let last = last, t-last > 0.25 && !reduced {
@@ -66,7 +57,7 @@ import Metal
             inviteStart = nil
         }
         let point = pointer.map { SIMD2<Double>($0.pointValue.x,$0.pointValue.y) }
-        let input = signals.input(packet,at:t,invite:invite,tap:tap,pointer:point,cancel:cancel)
+        let input = signals.input(packet,at:t,invite:invite,energy:energy?.doubleValue,tap:tap,pointer:point,cancel:cancel)
         intent = input.state.rawValue
         var raw = life.step(t,input,reduce:reduce)
         if let style = packet?["style"] as? NSDictionary {
@@ -77,9 +68,23 @@ import Metal
             default: break
             }
         }
+        // Only Motion.accept can admit a turn expression. Keep speech independent.
+        if input.state == .idle || input.state == .speaking {
+            switch packet?["turnExpression"] as? String {
+            case "happy": raw.smile = 0.64
+            case "warm_laugh": raw.smile = 0.85; raw.brow += 0.24
+            case "surprised": raw.brow += 0.62
+            case "shy": raw.smile = 0.45; raw.nod += 0.16
+            case "pout", "annoyed": raw.brow -= 0.42; raw.smile = 0
+            case "serious": raw.brow -= 0.28; raw.smile = 0
+            case "sad": raw.nod += 0.22; raw.brow -= 0.18; raw.smile = 0
+            case "comfort": raw.smile = 0.34; raw.head -= 0.008
+            default: break
+            }
+        }
         var p = reduce ? Pose() : renderer.stage.bounded(raw,previous:pose,dt:t-(last ?? t))
         if input.state != .speaking || input.speechEnergy == 0 { p.mouth = 0 }
-        if reduce && invite { p.smile = renderer.stage.limit(0.6,"mouth") }
+        if reduce && input.state == .invite { p.smile = renderer.stage.limit(0.6,"mouth") }
         // Never witness a residual smile from the preceding touch.
         if input.state == .invite {
             if inviteStart == nil { inviteStart = t }

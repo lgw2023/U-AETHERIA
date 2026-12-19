@@ -4,6 +4,7 @@ import asyncio
 from contextlib import closing, suppress
 import json
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import sqlite3
@@ -30,6 +31,7 @@ def seed(state):
         target = dict(character_id=key, conversation_id=scope.conversation_id)
         ui = state/"Desktop"
         ui.mkdir()
+        (ui/"sound.plist").write_bytes(plistlib.dumps(dict(feedback=False, read=False)))
         (ui/"chat-binding.json").write_text(json.dumps(dict(core=str(state), **target)))
         return target, memory
 

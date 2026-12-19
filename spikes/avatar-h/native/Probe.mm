@@ -36,15 +36,16 @@ int main() {
                 @"style":NSNull.null,@"hasPendingReflection":@NO,@"memoryCommittedPulse":@NO,
                 @"invite":invite ? @{@"event_id":@"abcdef1234567890abcdef1234567890"} : NSNull.null}];
             check(motion.accept(p,wall()) && !motion.accept(p,wall()),"packet freshness");
-            [slot.stage accept:p];
+
         };
         double start = mono(), t = start;
+        optional<double> energy;
         auto frame = [&](NSString *expected, Event e = {}) {
             Pose pose;
             t += 1./60;
             motion.changed = true;
-            check(motion.next(t-start,e,pose),"motion");
-            Command cmd = encodeSkin(slot.stage,r,motion,e,t);
+            check(motion.next(t-start,e,pose,energy,energy.has_value()),"motion");
+            Command cmd = encodeSkin(slot.stage,r,motion,e,t,energy);
             [cmd commit];
             [cmd waitUntilCompleted];
             check(cmd.status == MTLCommandBufferStatusCompleted && [slot.stage.intent isEqual:expected],"state");
@@ -70,7 +71,7 @@ int main() {
             clock.render(samples,240,uint64_t(++index*clock.ticksPerSecond*.01));
             Clock::Pose sample;
             check(clock.latest(UINT64_MAX,sample),"audio sample");
-            slot.audio.onPose(sample.seconds,sample.open);
+            energy = sample.open;
             return sample.open;
         };
         double opening = render(.25);
@@ -79,12 +80,21 @@ int main() {
         render(0);
         frame(@"speaking");
         check(slot.stage.speechEnergy == 0 && slot.stage.mouth == 0,"explicit silence");
-        slot.audio.onPose(.3,1);
+        accept(@"idle");
+        energy = 1;
         frame(@"speaking",{Input::release,0,Event::tapFace});
         check(slot.stage.speechEnergy == 1 && slot.stage.mouth > 0,"speech and contact");
-        for (int i=0;i<18;i++) frame(@"speaking");
+        check([motion.packet[@"phase"] isEqual:@"idle"],"local narration mutated Core phase");
+        clock.render(samples,240,0);
+        Clock::Pose silence;
+        check(clock.latest(UINT64_MAX,silence),"starvation sample");
+        energy = silence.open;
+        frame(@"speaking");
         check(slot.stage.speechEnergy == 0 && slot.stage.mouth == 0,"starvation");
+        energy.reset();
         [slot.stage reset];
+        frame(@"idle");
+        check(slot.stage.speechEnergy == 0 && slot.stage.mouth == 0,"reading ended");
         motion.attention = {};
         accept(@"idle",true);
         for (int i=0;i<12;i++) frame(@"invite");
@@ -98,7 +108,7 @@ int main() {
         motion.packet = stale;
         frame(@"idle");
         [menu performActionForItemAtIndex:1];
-        check(!slot.stage && !slot.audio.onPose && swaps==2,"detach");
+        check(!slot.stage && swaps==2,"detach");
         [menu performActionForItemAtIndex:1];
         wait();
         check(swaps==3 && slot.stage.speechEnergy==0,"fresh attachment");
