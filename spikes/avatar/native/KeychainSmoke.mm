@@ -20,8 +20,8 @@ int main(int argc, char **argv) {
         OSStatus status;
         if ([mode isEqual:@"clear"]) return clearDialogueKey(root) ? 0 : 3;
         if ([mode isEqual:@"read"]) {
-            if (welcome(root,NO,YES,YES)) return 4;
-            return validDialogueKey(welcome(root,NO,YES,NO)) ? 0 : 5;
+            if (welcome(root,@"",YES,nil)) return 4;
+            return validDialogueKey(welcome(root,@"",NO,nil)) ? 0 : 5;
         }
         BOOL save = [mode isEqual:@"save"];
         if (loadDialogueKey(root,&status) || status != errSecItemNotFound) return 6;
@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
             [button(v,save ? @"同意上述范围并连接" : @"离线进入") performClick:nil];
         }];
         [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
-        NSString *value = welcome(root,NO,YES,NO);
+        NSString *value = welcome(root,@"",NO,nil);
         [timer invalidate];
         if (!clicked) return 8;
         if (save) return [value isEqual:fake] && [loadDialogueKey(root,&status) isEqual:fake] ? 0 : 9;
