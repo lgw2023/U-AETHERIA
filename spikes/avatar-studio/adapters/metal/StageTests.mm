@@ -200,7 +200,20 @@ int main(int argc, char **argv) {
         check(p.open>.1,"aperture");
         render(p);
         for (int i=0;i<(int)[r.pool.index[@"wave"] count];i++) @autoreleasepool { render(Pose{.wave=i}); }
+#ifdef NATIVE_DESKTOP
+        check(r.pool.walk != nullptr,"walk scratch");
+        for (int i=0;i<1000 && !r.pool.walk->ready.load();++i) usleep(10000);
+        check(r.pool.walk->ready.load(),"walk scratch ready");
+        auto before = r.pool.decodes;
+#endif
         for (int i=0;i<(int)[r.pool.index[@"walk"] count];i++) @autoreleasepool { render(Pose{.walk=i}); }
+#ifdef NATIVE_DESKTOP
+        check(r.pool.decodes==before,"no synchronous walk PNG");
+        auto cached = r.pool.walk->read("out0",[r.pool.images[@"out0"][3] unsignedIntegerValue]*
+                                                 [r.pool.images[@"out0"][4] unsignedIntegerValue]*4);
+        check([cached isEqual:StagePool::decode(r.pool.file,r.pool.start,r.pool.images[@"out0"])],"exact BGRA");
+        check(!r.pool.walk->read("out0",1),"reject size mismatch");
+#endif
         m.index = r.pool.index;
         m.nextWalk = 6;
         m.act(p,6,{},false,false);
@@ -303,12 +316,25 @@ int main(int argc, char **argv) {
                 for (int i=0;i<48;i++) @autoreleasepool {
                     render({.book=i%32,.work=i>=32,.color=c});
                 }
+#ifdef NATIVE_DESKTOP
+                before = r.pool.decodes;
+#endif
                 for (int i=0;i<(int)[r.pool.index[@"walk"] count];i++) @autoreleasepool {
                     render({.walk=i,.color=c});
                 }
+#ifdef NATIVE_DESKTOP
+                check(before==r.pool.decodes,"no synchronous palette walk PNG");
+#endif
                 render({.wave=30,.color=c});
             }
         }
+#ifdef NATIVE_DESKTOP
+        check(!ftruncate(fileno(r.pool.walk->scratch.get()),0),"discard walk scratch");
+        r.pool.begin();
+        r.pool.trim(0);
+        before = r.pool.decodes;
+        check(r.pool.get(r.dev,@"out0") && r.pool.decodes==before+1,"short scratch falls back to PNG");
+#endif
         check(r.pool.peak<=StagePool::budget && r.pool.misses>=13,"cache");
         printf("peak=%zu misses=%zu maxMS=%.3f\n",r.pool.peak,r.pool.misses,r.pool.worstMS);
     }

@@ -502,20 +502,36 @@ struct PulseFrame {
     if (_sampleFrame) return;
     if (_busy || _paused || _stopped || (_seq && [_mode isEqual:@"static"]))
         return;
+    auto r = _engine;
+    if (!r) return;
+    double now = mono();
+    bool first = r->prior.empty();
+    double t = first ? 0 : now - _origin;
+#ifdef NATIVE_DESKTOP
+    // Coalesce only neutral micro-motion submissions. Keep sampling input,
+    // blinks, all tracks and leases at the original rate. Swing still uses
+    // the elapsed time and its own fixed 120 Hz integration step.
+    // A skipped tick neither publishes nor consumes input. Query the active
+    // Space only on ticks that can actually advance the renderer.
+    const auto &stage = _motion.stage;
+    if (!_tap && ![_pointer hasPendingInput] && stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
+        _event.type == Input::none && _motion.attention.phase == Attention::idle &&
+        !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
+        !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
+        _motion.shown.wave < 0 && stage.workReply < 0 && t < stage.nextWalk &&
+        t < stage.blinkAt && (!_motion.active || [_motion.packet[@"phase"] isEqual:@"idle"]) &&
+        t - _motion.last < .075) return;
+#endif
     if (![self visible]) {
         if (_engine && _engine->pool.file) _engine->pool.trim(0);
         return;
     }
-    auto r = _engine;
-    double now = mono();
-    bool first = r->prior.empty();
     bool tap = _tap;
     if (_begin > 0 && !_done && [_mode isEqual:@"recovery"] && _taps < 36 && now >= _next) {
         tap = true;
         _next += 5;
     }
     _tap = NO;
-    double t = first ? 0 : now - _origin;
     Pose p;
     Ticket f = {_session, _window.windowNumber, _epoch, _generation, _seq + 1, now + .5, _surface};
     bool compare = [_mode isEqual:@"compare"];
@@ -530,19 +546,6 @@ struct PulseFrame {
     if (tap) _event = {Input::touch};
     if (_pointer && !first && _event.type == Input::none) _event = [_pointer take];
     if (_event.type != Input::none && _invitation) [self cancelPulse];
-#ifdef NATIVE_DESKTOP
-    // Coalesce only neutral micro-motion submissions. Keep sampling input,
-    // blinks, all tracks and leases at the original rate. Swing still uses
-    // the elapsed time and its own fixed 120 Hz integration step.
-    const auto &stage = _motion.stage;
-    if (stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
-        _event.type == Input::none && _motion.attention.phase == Attention::idle &&
-        !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
-        !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
-        _motion.shown.wave < 0 && stage.workReply < 0 && t < stage.nextWalk &&
-        t < stage.blinkAt && (!_motion.active || [_motion.packet[@"phase"] isEqual:@"idle"]) &&
-        t - _motion.last < .075) return;
-#endif
     _previous = _motion.attention;
     if (!_motion.next(t, _event, p) && !compare)
         return;

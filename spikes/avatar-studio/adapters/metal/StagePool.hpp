@@ -1,4 +1,8 @@
 #pragma once
+#include <atomic>
+#include <memory>
+#include <fcntl.h>
+#include <unistd.h>
 // A private, indexed PNG archive. Neither file paths nor executable code in the index.
 struct StagePool {
     static constexpr size_t budget = 24 << 20;
@@ -47,6 +51,9 @@ struct StagePool {
                   && [a[3] doubleValue]*[a[4] doubleValue] <= 2097152, "stage range");
         }
         validate();
+#ifdef NATIVE_DESKTOP
+        prepareWalk();
+#endif
         return true;
     }
     void validate() {
@@ -125,6 +132,91 @@ struct StagePool {
             check(unique.count==(work?15:27),"book frames");
         }
     }
+    size_t decodes = 0;
+    // Positional reads let the warm-up job share the verified descriptor
+    // without racing foreground seeks or reopening the original pathname.
+    static NSData *decode(NSFileHandle *source, uint64_t base, NSArray *a) {
+        auto data = [NSMutableData dataWithLength:[a[1] unsignedIntegerValue]];
+        auto offset = base + [a[0] unsignedLongLongValue];
+        check(pread(source.fileDescriptor,data.mutableBytes,data.length,offset) == (ssize_t)data.length,
+              "short stage frame");
+        verify(data,a[2]);
+        int w = [a[3] intValue], h = [a[4] intValue];
+        auto provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+        auto image = CGImageCreateWithPNGDataProvider(provider, nullptr, false, kCGRenderingIntentDefault);
+        check(image && CGImageGetWidth(image)==w && CGImageGetHeight(image)==h, "stage PNG");
+        auto pixels = [NSMutableData dataWithLength:size_t(w)*h*4];
+        auto space = CGColorSpaceCreateDeviceRGB();
+        auto ctx = CGBitmapContextCreate(pixels.mutableBytes,w,h,8,w*4,space,
+                      kCGBitmapByteOrder32Little | uint32_t(kCGImageAlphaPremultipliedFirst));
+        check(ctx, "stage bitmap");
+        CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);
+        CGContextRelease(ctx);
+        CGColorSpaceRelease(space);
+        CGImageRelease(image);
+        CGDataProviderRelease(provider);
+        return pixels;
+    }
+#ifdef NATIVE_DESKTOP
+    // This scratch file is private to one verified snapshot. No Metal objects
+    // live here. Publish the immutable index only after the last complete write.
+    struct Walk {
+        unique_ptr<FILE, decltype(&fclose)> scratch{tmpfile(), fclose};
+        map<string, pair<off_t, size_t>> ranges;
+        atomic<bool> ready{false};
+        NSData *read(const string &name, size_t bytes) const {
+            if (!ready.load()) return nil;
+            auto it = ranges.find(name);
+            if (it == ranges.end()) return nil;
+            auto [offset,length] = it->second;
+            auto packed = [NSMutableData dataWithLength:length];
+            if (pread(fileno(scratch.get()),packed.mutableBytes,length,offset) != (ssize_t)length) return nil;
+            NSData *raw = [packed decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:nil];
+            return raw.length == bytes ? raw : nil;
+        }
+    };
+    shared_ptr<Walk> walk;
+    void prepareWalk() {
+        auto job = make_shared<Walk>();
+        if (!job->scratch || fcntl(fileno(job->scratch.get()),F_SETFD,FD_CLOEXEC) < 0) return;
+        walk = job;
+        auto source = file;
+        auto frames = images;
+        auto base = start;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+            @autoreleasepool {
+                auto keys = [NSMutableArray arrayWithObjects:@"baseE02",@"eyes",@"hair",@"original",
+                    @"hem",@"liner",@"hip",@"donor",@"farLeg",@"fragment",@"seam",@"nearRoot",
+                    @"nearLeg",@"nearBoot",@"upper",@"torso",@"sleeve",@"rearTrim",@"rootTrim",
+                    @"right0",@"right1",@"right2",@"right3",@"right4",@"torsoFront",
+                    @"StrideL",@"StrideR",@"ShortsFront",nil];
+                for (int i=0;i<43;++i) {
+                    [keys addObject:[NSString stringWithFormat:@"out%d",i]];
+                    [keys addObject:[NSString stringWithFormat:@"in%d",i]];
+                }
+                for (NSString *key in [keys copy]) {
+                    NSString *overlay = [@"ice" stringByAppendingString:key];
+                    if (frames[overlay]) [keys addObject:overlay];
+                }
+                off_t end = 0;
+                size_t total = 0;
+                for (NSString *key in keys) @autoreleasepool {
+                    NSArray *a = frames[key];
+                    total += [a[3] unsignedIntegerValue]*[a[4] unsignedIntegerValue]*4;
+                    if (total > (224u<<20) || job.use_count()==1) break;
+                    NSData *raw = decode(source,base,a);
+                    NSData *packed = [raw compressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:nil];
+                    size_t n = packed.length;
+                    if (!n || end+n > (96u<<20) ||
+                        pwrite(fileno(job->scratch.get()),packed.bytes,n,end) != (ssize_t)n) break;
+                    job->ranges.emplace(key.UTF8String,make_pair(end,n));
+                    end += n;
+                }
+                job->ready.store(true);
+            }
+        });
+    }
+#endif
     void begin() { frame = ++clock; }
     void trim(size_t limit) {
         while (resident > limit) {
@@ -147,14 +239,7 @@ struct StagePool {
         NSArray *a = images[key];
         check(a != nil, "missing stage frame");
         @autoreleasepool {
-            [file seekToFileOffset:start+[a[0] unsignedLongLongValue]];
-            NSData *data = [file readDataOfLength:[a[1] unsignedIntegerValue]];
-            check(data.length == [a[1] unsignedIntegerValue], "short stage frame");
-            verify(data,a[2]);
             int w = [a[3] intValue], h = [a[4] intValue];
-            auto provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
-            auto image = CGImageCreateWithPNGDataProvider(provider, nullptr, false, kCGRenderingIntentDefault);
-            check(image && CGImageGetWidth(image)==w && CGImageGetHeight(image)==h, "stage PNG");
             auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                        width:w height:h mipmapped:NO];
             desc.storageMode = MTLStorageModeShared;
@@ -168,17 +253,15 @@ struct StagePool {
             check(tex && actual <= budget, "texture allocation");
             if (actual > size) trim(budget-actual);
             check(resident <= budget-actual, "texture budget");
-            vector<uint32_t> pixels(w*h);
-            auto space = CGColorSpaceCreateDeviceRGB();
-            auto ctx = CGBitmapContextCreate(pixels.data(),w,h,8,w*4,space,
-                          kCGBitmapByteOrder32Little | uint32_t(kCGImageAlphaPremultipliedFirst));
-            check(ctx, "stage bitmap");
-            CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);
-            CGContextRelease(ctx);
-            CGColorSpaceRelease(space);
-            CGImageRelease(image);
-            CGDataProviderRelease(provider);
-            [tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels.data() bytesPerRow:4*w];
+            NSData *pixels = nil;
+#ifdef NATIVE_DESKTOP
+            if (walk) pixels = walk->read(name, size_t(w)*h*4);
+#endif
+            if (!pixels) {
+                pixels = decode(file,start,a);
+                decodes++;
+            }
+            [tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:4*w];
             resident += actual;
             peak = max(peak,resident);
             misses++;
