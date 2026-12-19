@@ -60,6 +60,19 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         prepared = await self.engine.prepare(self.store, request, decision)
         return self.store.cognitive.build_live_memory(request, schema_query=decision, prepared=prepared)
 
+    def test_fact_gate_matches_all_receipt_fields(self):
+        mid = self.fact()
+        access = hr.authority(self.store, replace(self.request, user_input="我爱喝什么？"))
+        recipient, binding = access.receipt
+
+        def allowed(snapshot):
+            return list(hr.facts(self.db, snapshot, [(mid, 1)], now_ms(), []))
+
+        self.assertEqual(len(allowed(access)), 1)
+        self.assertFalse(allowed(replace(access, receipt=(new_id(), binding))))
+        self.assertFalse(allowed(replace(access, receipt=(recipient, new_id()))))
+        self.assertFalse(allowed(replace(access, permission=access.permission + 1)))
+
     async def test_union_working_budget_and_no_padding(self):
         mid = self.fact()
         for n in range(1, 8):
