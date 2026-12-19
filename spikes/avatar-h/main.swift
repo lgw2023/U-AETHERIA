@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 
 do {
+    var probe = false, movie = false
     var avatar: URL?, key: URL?, master: URL?, output: URL?, build: URL?
     var seconds: Double?
     var fixed: Intent?
@@ -21,6 +22,8 @@ do {
             default: build = url
             }
         #if SIGNED_STAGE
+        case "--demo-bgra": movie = true
+        case "--window-test": probe = true; seconds = 10
         case "--fixture":
             guard let path = args.next(), CommandLine.arguments.count == 3 else { throw Failure("fixture path") }
             try fixture(URL(fileURLWithPath:path))
@@ -44,7 +47,16 @@ do {
         }
     }
     #if SIGNED_STAGE
+    try require(!movie || (!simulateOnly && !test && !probe && build == nil && samples == nil),
+                "demo output requires signed playback")
+    try require(!probe || (!simulateOnly && !test && build == nil && samples == nil),
+                "window test requires signed playback")
     var signed: Package?
+    if !test && !simulateOnly && samples == nil && build == nil && avatar == nil && key == nil,
+       let root = Bundle.main.executableURL?.deletingLastPathComponent() {
+        avatar = root.appendingPathComponent("qiguang-h01.avatar")
+        key = root.appendingPathComponent("h01.x963")
+    }
     if let project = build {
         guard let file = avatar, let pin = key, !test && !simulateOnly && samples == nil else {
             throw Failure("use --compile PROJECT --avatar FILE --public-key NEW_PIN")
@@ -83,9 +95,14 @@ do {
         let first = try stage.render(gpu.queue,Pose())
         try require(first.rgba.contains { $0 != 0 },"empty first frame")
         gpu.signedStage = stage
+        if movie {
+            guard stage.rig != nil else { throw Failure("expected signed skin") }
+            try exportDemo(gpu,stage.stage)
+            exit(0)
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        let host = try Host(gpu, duration: seconds, fixed: fixed, reduce: reduce)
+        let host = try Desktop(gpu,stage,duration:seconds,fixed:fixed,reduce:reduce,probe:probe)
         host.start()
         withExtendedLifetime(host) { app.run() }
         exit(0)
@@ -97,7 +114,11 @@ do {
     if let directory = samples {
         try exportSamples(Renderer(), directory: directory)
     } else if simulateOnly {
+        #if SIGNED_STAGE
+        try simulateLife(seconds: seconds ?? 18, fixed: fixed, reduce: reduce)
+        #else
         try simulate(seconds: seconds ?? 18, fixed: fixed, reduce: reduce)
+        #endif
     } else if test {
         try tests(Renderer())
     } else {
