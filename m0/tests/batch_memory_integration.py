@@ -110,7 +110,9 @@ async def scenario(s, realtime):
             source(s.core.store, s.scope, new_id(), msg)
 
     enqueue("咖啡我习惯点不加糖的拿铁")
-    (dup,) = await batch(dict(coffee, content="咖啡我习惯点不加糖的拿铁"))
+    (dup,) = await batch(
+        dict(coffee, content="我习惯点不加糖的拿铁。", object="不加糖的拿铁", action="点", stance="habit")
+    )
     assert dup["decision"] == "duplicate" and dup["memory_id"] == ma, dict(dup)
     refs = s.core.store.memory.evidence_page(s.scope.character_id, None, ma, 1, 0, 20)["items"]
     assert len(refs) == 2 and all("quote" in r for r in refs)
@@ -158,7 +160,14 @@ async def scenario(s, realtime):
     print("departure, same-character switch and asynchronous drain OK", flush=True)
 
     # Hold a sent batch at the server. Chat must still emit before its own EOF.
-    enqueue("我平时喜欢喝豆浆")
+    s.endpoint.responder = lambda *_: "好呀。"
+    previous = driver.batches.task
+    for message in ("我平时喜欢喝豆浆", "明天要去看花", "有点困呢", "今天开心！"):
+        await completed(s, await submit(s, message))
+        if message != "今天开心！":
+            driver.tick()
+            assert driver.batches.task is previous
+    assert cognition(s, "status")["batch"]["queued"] == 4
     sent = asyncio.Event()
     loop = asyncio.get_running_loop()
     from threading import Event
@@ -175,6 +184,7 @@ async def scenario(s, realtime):
     s.endpoint.responder = responder
     driver.tick()
     await asyncio.wait_for(sent.wait(), 5)
+    assert len(json.loads(s.endpoint.requests[-1]["messages"][0]["content"][0]["text"])) == 4
     prompt = "只看这一条，我明天有什么计划？"
     gate = s.endpoint.hold(prompt)
     start = time.monotonic()

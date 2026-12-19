@@ -124,8 +124,10 @@ def compare(proposals, snapshot, encoder):
                 (prior == stance or {prior, stance} == {"habit", "like"})
                 and old["phase"] == data["phase"]
                 and score >= 0.78
-                and (stance in ("like", "dislike") or old["action"] == data["action"])
-                and (stance != "event" or data["content"] == old["content"])
+                # Preference vs habitual choice often changes both the verb
+                # and the label. Require support from both object and summary.
+                and (stance != "event" or old["action"] == data["action"])
+                and (stance != "event" or (data["content"] == old["content"] and not data.get("time_quote")))
             ):
                 decision = ("duplicate", target, sibling)
                 break
