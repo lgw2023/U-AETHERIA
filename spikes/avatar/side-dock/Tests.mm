@@ -34,6 +34,14 @@
 - (void)selectAppearance:(NSMenuItem *)item;
 @end
 
+// Drive focus loss and pointer coordinates explicitly in this test. Desktop
+// mouse clicks during an animation must not cancel a synthetic test turn.
+@interface WhisperTestPanel : PerchPanel
+@end
+@implementation WhisperTestPanel
+- (void)monitorPointer {}
+@end
+
 namespace {
 void spin(double seconds) {
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
@@ -245,12 +253,51 @@ void testLiquid() {
     }
 }
 
+void testExpandedTargets(PerchPanel *p, PerchView *view, PerchAvatarLayer *avatar) {
+    DockChatView *chat = view.chat;
+    NSPoint gap = {view.dockSide == PerchLeft ? NSWidth(p.frame)-1 : 1., 120};
+    NSPanel *behind = [[NSPanel alloc] initWithContentRect:p.frame
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    behind.releasedWhenClosed = NO;
+    behind.level = p.level;
+    [behind orderFrontRegardless];
+    [p orderWindow:NSWindowAbove relativeTo:behind.windowNumber];
+    [behind display];
+    [p display];
+    spin(.1);
+    expectTarget(p,gap,behind);
+    expectTarget(p,{NSMidX(view.bounds),120},p);
+    expectTarget(p,avatar.position,p);
+    expectTarget(p,{NSMidX(view.bounds),NSHeight(view.bounds)-10},behind);
+    [behind close];
+    assert(p.keyWindow);
+
+    NSButton *button = (NSButton *)findControl(chat,@"固定展开");
+    NSPoint hit = [button convertPoint:NSMakePoint(15,15) toView:nil];
+    assert([view hitTest:hit] == button);
+    NSPoint spot = [chat.editor convertPoint:NSMakePoint(8,9) toView:nil];
+    assert([view hitTest:spot] == chat.editor);
+    // Let the field editor advertise its native pasteboard types. Never touch
+    // the developer’s general pasteboard.
+    NSTextField *answer = (NSTextField *)findControl(chat,@"你还在写吗");
+    assert(answer.selectable && !answer.editable);
+    [answer selectText:nil];
+    NSTextView *selection = (NSTextView *)p.firstResponder;
+    assert([selection isKindOfClass:NSTextView.class]);
+    NSPasteboard *scratch = [NSPasteboard pasteboardWithUniqueName];
+    assert([selection writeSelectionToPasteboard:scratch types:selection.writablePasteboardTypes]);
+    assert([[scratch stringForType:NSPasteboardTypeString] containsString:@"你还在写吗"]);
+    [scratch releaseGlobally];
+    assert([p makeFirstResponder:chat.editor]);
+}
+
 void testWhisper() {
     NSString *domain = [@"org.uaetheria.side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:nil];
     PerchView *view = [[PerchView alloc] initWithAvatar:avatar];
-    PerchPanel *p = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
     [p connectChat:[DockMockChatService new]];
     [p present];
     for (PerchDockSide side : {PerchRight,PerchLeft}) {
@@ -267,7 +314,7 @@ void testWhisper() {
             assert(p.expanded && p.canBecomeKeyWindow);
             if (!view.motionPaused) {
                 spin(.14);
-                assert(view.expansion > 0 && view.expansion < 1);
+                assert(p.expanded && view.expansion > 0 && view.expansion < 1);
                 spin(.5);
             }
             assert(view.expansion == 1 && NSContainsRect(p.dockAnchor.safeFrame,p.frame));
@@ -275,12 +322,10 @@ void testWhisper() {
             assert(view.chat.mirrored == (side == PerchLeft));
         };
         open();
-        NSPoint gap = {side == PerchLeft ? NSWidth(p.frame)-1 : 1., 120};
-        [p updatePointer:[p convertPointToScreen:gap]];
-        assert(p.ignoresMouseEvents);
-        [p updatePointer:[p convertPointToScreen:{NSMidX(view.bounds),120}]];
-        assert(!p.ignoresMouseEvents);
+        testExpandedTargets(p,view,avatar);
         DockChatView *chat = view.chat;
+        NSView *miss = findControl(chat,@"这个你还没告诉过我");
+        assert(miss && !findControl(miss.superview, @"查看记忆"));
         press(chat,@"固定展开");
         [p lostFocus];
         assert(p.expanded && chat.pinned);
@@ -301,11 +346,11 @@ void testWhisper() {
             NSTextView *editor = chat.editor;
             [editor setMarkedText:@"wan" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(NSNotFound,0)];
             assert(editor.hasMarkedText);
-            [editor keyDown:key(p,36)];
+            [p sendEvent:key(p,36)];
             assert(!chat.streaming);
             [editor unmarkText];
             editor.string = @"继续";
-            [editor keyDown:key(p,36,NSEventModifierFlagShift)];
+            [p sendEvent:key(p,36,NSEventModifierFlagShift)];
             assert([editor.string containsString:@"\n"] && !chat.streaming);
             spin(.3);
             CGFloat two = NSHeight(editor.enclosingScrollView.frame);
@@ -314,13 +359,13 @@ void testWhisper() {
             spin(.3);
             CGFloat four = NSHeight(editor.enclosingScrollView.frame);
             assert(four > two && four <= 84 && NSHeight(editor.frame) > four);
-            [editor keyDown:key(p,36)];
+            [p sendEvent:key(p,36)];
             spin(.5);
             assert(chat.streaming && !editor.string.length && findControl(chat,@"风停"));
             press(chat,@"停止");
             assert(!chat.streaming);
             editor.string = @"晚舟";
-            [editor keyDown:key(p,36)];
+            [p sendEvent:key(p,36)];
             assert(chat.streaming);
             [p sendEvent:key(p,53)];
         } else {
@@ -594,7 +639,7 @@ int main() {
         }
         testLiquid();
         testWhisper();
-        puts("PASS liquid, key restoration, mirror, pin, blur, IME, Shift+Enter, stop, memory and disclosure");
+        puts("PASS liquid, expanded picking, private copy, key restoration, mirror, pin, blur, IME, Shift+Enter, stop, memory and disclosure");
         testService();
         testAlpha();
         testPanel();
