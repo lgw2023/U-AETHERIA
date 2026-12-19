@@ -1,12 +1,20 @@
 #pragma once
 #import "HNative.h"
 #import <sys/stat.h>
+#if defined(AETHERIA_H_CANDIDATE) && defined(PET_INSTRUMENTATION)
+#include "CandidateExercise.h"
+#endif
 
 // The ordinary signed package and its active pointer always belong to Desktop.
 // This slot only owns the optional overlay. One process, one panel, one publisher.
 @interface OptionalSkin : NSObject
 @property(nonatomic,readonly) HNativeStage *stage;
 @property(nonatomic,copy) void (^reload)(void);
+#ifdef AETHERIA_H_CANDIDATE
+@property(nonatomic,copy) NSString *basePath;
+@property(nonatomic,readonly) BOOL chatOnly;
+- (void)updateSelection;
+#endif
 - (void)install:(NSMenu *)menu;
 - (void)detach;
 - (void)fallback;
@@ -24,6 +32,9 @@ static NSArray *skinStamp(NSURL *url) {
 }
 
 @implementation OptionalSkin {
+#ifdef AETHERIA_H_CANDIDATE
+    NSMenuItem *_q, *_chat, *_status;
+#endif
     NSURL *_url;
     NSArray *_stamp;
     NSMenuItem *_toggle;
@@ -36,7 +47,12 @@ static NSArray *skinStamp(NSURL *url) {
     ++_revision;
     _enabled = NO;
     _toggle.state = NSControlStateValueOff;
+#ifdef AETHERIA_H_CANDIDATE
+    _chatOnly = NO;
+    _status.hidden = YES;
+#else
     _toggle.title = @"H 外观";
+#endif
     _stage = nil;
     _stamp = nil;
     [_watch invalidate];
@@ -45,7 +61,19 @@ static NSArray *skinStamp(NSURL *url) {
 - (void)fallback {
     BOOL active = _stage != nil;
     [self detach];
+#ifdef AETHERIA_H_CANDIDATE
+    active = YES;
+#endif
     if (active) self.reload();
+}
+- (void)report:(NSString *)message {
+#ifdef AETHERIA_H_CANDIDATE
+    _status.title = message;
+    _status.hidden = _stage != nil;
+    [self updateSelection];
+#else
+    _toggle.title = message;
+#endif
 }
 - (void)refresh {
     if (!_enabled || !_url) return;
@@ -58,18 +86,21 @@ static NSArray *skinStamp(NSURL *url) {
         _stage = nil;
         self.reload();
     }
-    _toggle.title = @"H 外观 · 等待有效签名包";
+    [self report:@"H 外观 · 等待有效签名包"];
     if (!stamp.count) return;
     dispatch_async(_loader, ^{
         HNativeStage *loaded = [[HNativeStage alloc] initWithFile:url device:MTLCreateSystemDefaultDevice()];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (revision != self->_revision || ![stamp isEqual:skinStamp(url)]) return;
             if (!loaded) {
-                self->_toggle.title = @"H 外观 · 验签或试绘失败";
+                [self report:@"H 外观 · 验签或试绘失败"];
                 return;
             }
+#ifdef AETHERIA_H_CANDIDATE
+            self->_chatOnly = NO;
+#endif
             self->_stage = loaded;
-            self->_toggle.title = @"H 外观 · 已启用";
+            [self report:@"H 外观 · 已启用"];
             self.reload();
         });
     });
@@ -81,7 +112,9 @@ static NSArray *skinStamp(NSURL *url) {
     }
     if (!_url) { [self choose:nil]; return; }
     _enabled = YES;
+#ifndef AETHERIA_H_CANDIDATE
     _toggle.state = NSControlStateValueOn;
+#endif
     __weak OptionalSkin *weak = self;
     _watch = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
         [weak refresh];
@@ -96,6 +129,50 @@ static NSArray *skinStamp(NSURL *url) {
     _url = picker.URL;
     [self toggle:nil];
 }
+#ifdef AETHERIA_H_CANDIDATE
+- (void)updateSelection {
+    _toggle.state = _stage ? NSControlStateValueOn : NSControlStateValueOff;
+    _q.state = !_stage && !_chatOnly && _basePath ? NSControlStateValueOn : NSControlStateValueOff;
+    _chat.state = !_stage && (_chatOnly || !_basePath) ? NSControlStateValueOn : NSControlStateValueOff;
+}
+- (void)selectH:(id)sender {
+    if (_stage) return;
+    BOOL fromChat = _chatOnly;
+    [self detach];
+    _chatOnly = fromChat;
+    if (!skinStamp(_url).count)
+        _url = [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent
+                URLByAppendingPathComponent:@"qiguang-h01.avatar"];
+    [self toggle:nil];
+}
+- (void)selectBase:(NSMenuItem *)sender {
+    if (sender == _q && !_basePath) {
+        [NSApp sendAction:NSSelectorFromString(@"importAvatar:") to:desktop from:sender];
+        return;
+    }
+    [self detach];
+    _chatOnly = sender == _chat;
+    self.reload();
+}
+- (void)install:(NSMenu *)menu {
+    _loader = dispatch_queue_create("org.uaetheria.skin",DISPATCH_QUEUE_SERIAL);
+    NSMenu *looks = [NSMenu new];
+    [menu insertItemWithTitle:@"外观" action:nil keyEquivalent:@"" atIndex:1].submenu = looks;
+    _toggle = [looks addItemWithTitle:@"栖光·旗舰半身（H01）" action:@selector(selectH:) keyEquivalent:@""];
+    _q = [looks addItemWithTitle:@"栖光·Q版（C03）" action:@selector(selectBase:) keyEquivalent:@""];
+    _chat = [looks addItemWithTitle:@"纯聊天" action:@selector(selectBase:) keyEquivalent:@""];
+    for (NSMenuItem *item in looks.itemArray) item.target = self;
+    [looks addItem:NSMenuItem.separatorItem];
+    [looks addItemWithTitle:@"导入 H01 签名包…" action:@selector(choose:) keyEquivalent:@""].target = self;
+    _status = [looks addItemWithTitle:@"" action:nil keyEquivalent:@""];
+    _url = [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent
+            URLByAppendingPathComponent:@"qiguang-h01.avatar"];
+    [self toggle:nil];
+#ifdef PET_INSTRUMENTATION
+    exerciseLooks(looks);
+#endif
+}
+#else
 - (void)install:(NSMenu *)menu {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     if (![env[@"AETHERIA_ENABLE_H_STAGE"] isEqual:@"1"]) return;
@@ -109,6 +186,7 @@ static NSArray *skinStamp(NSURL *url) {
         [self toggle:nil];
     }
 }
+#endif
 @end
 
 static void prepareSkin(HNativeStage *skin, Renderer &r) {

@@ -25,3 +25,16 @@ C=f94ed02afeb74b3bbbc26dbfc3bf5ae75e686a4ada4b4be49e0f02f286b9507d
 ```
 
 两条签名均为 P-256/SHA-256，DER 签名覆盖整个包，文件名追加 `.sig`。独立复核再用 HPreview 的 `--test --master` 按 [H2 离屏步骤](h2-signed-stage.md) 比较母版。
+
+## 候选 App
+
+在 arm64 macOS 26、Xcode、libpng 和项目锁定的 uv CPython 3.12.12 环境执行。WORK 是新的仓外构建目录，CACHE 为主线锁定的 Node 与 npm 缓存。使用干净提交，清除 Developer ID、公证和默认角色公钥环境配置。脚本先按原有 release.py 构建并验证独立的默认 DMG，再用独立的可选宿主组装本机 ad-hoc App。仅候选宿主静态链接 libpng，附带其许可证。默认构建不引用本脚本。
+
+```sh
+python3 -B spikes/avatar-h/native/package_h_candidate.py --work "$WORK" --delivery "$OUT" \
+  --trust "$TRUST" --python "$(uv python find 3.12.12)" --cache "$CACHE"
+```
+
+保持 App、H01 包及其签名、C03 文件夹同级。双击后按原有安全启动流程选择离线或连接服务。候选使用独立的 H01/Core 本机资料目录。H01 由 App 内置公钥验签，C03 使用另一把公钥。小鱼菜单的「外观」提供 H01、C03、纯聊天和导入 H01，导入时选主体即可。当前会话跟踪导入来源，下次启动重新验证 App 同目录的 H01。选择纯聊天撤销待加载结果。验签失败可继续用已验证的 C03，没有可用外观时保留聊天。切换仅替换渲染器，保留同一 Host、Core 和会话。
+
+专项构建在 native/build.sh 追加 `-DAETHERIA_H_CANDIDATE -DPET_INSTRUMENTATION`。将测试宿主放入候选副本并重新本机签名，使用独立资料目录，`H01_EXERCISE=menu` 驱动 60 次真实菜单操作。每次核对选中项、可见性、帧推进和纹理预算。交付构建不编译该入口。

@@ -46,7 +46,8 @@ final class StageRenderer {
         desc.usage = [.shaderRead,.shaderWrite]
         try require(bytes+device.heapTextureSizeAndAlign(descriptor:desc).size <= 24*MiB, "composition budget")
         guard let target = device.makeTexture(descriptor:desc),
-              let file = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("Stage.metal")
+              let file = (Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main.resourceURL :
+                          Bundle.main.executableURL?.deletingLastPathComponent())?.appendingPathComponent("Stage.metal")
             else { throw Failure("composition surface") }
         try require(bytes+target.allocatedSize <= 24*MiB, "total texture budget")
         frame = target

@@ -145,6 +145,10 @@ void evidence(NSDictionary *body) {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     _root = env[@"AETHERIA_STATE"] ?: [NSHomeDirectory() stringByAppendingPathComponent:
                                        @"Library/Application Support/U-AETHERIA/Native/Core"];
+#ifdef AETHERIA_H_CANDIDATE
+    if (!env[@"AETHERIA_STATE"])
+        _root = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/U-AETHERIA/H01/Core"];
+#endif
     _bundled = [NSBundle.mainBundle.bundlePath.pathExtension isEqual:@"app"];
     if (!_bundled) {
         _python = env[@"AETHERIA_PYTHON"];
@@ -174,6 +178,15 @@ void evidence(NSDictionary *body) {
     NSString *active = nil;
     if (metal) _package = verifiedStage(_root,_stageRoot,&message,&active,
         ^BOOL(NSData *pair){ return [self preflight:pair]; });
+#ifdef AETHERIA_H_CANDIDATE
+    if (!_package && metal && _stageRoot) {
+        NSString *folder = [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent
+                            stringByAppendingPathComponent:@"C03"];
+        _package = verifiedStage(folder,_stageRoot,&message,&active);
+    }
+    message = [@"启动时自动验证同目录的栖光 H01。可从菜单栏小鱼切换外观或纯聊天。\nQ 版备用包 · "
+               stringByAppendingString:message];
+#endif
     _activeStage = active;
     _stageStatus = message;
     _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];
