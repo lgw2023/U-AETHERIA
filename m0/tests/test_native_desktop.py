@@ -20,7 +20,8 @@ class DesktopChannel(unittest.IsolatedAsyncioTestCase):
                 frame = await asyncio.wait_for(receive(reader), 1)
                 self.assertIsNone(frame["packet"])
                 await send(writer, dict(nonce="stale", pid=0))
-                await send(writer, dict(nonce=frame["nonce"], pid=os.getpid()))
+                await send(writer, dict(nonce=frame["nonce"], pid=os.getpid(), frames=1, visible=True,
+                                        desktop=True, poolPeak=0))
                 fresh = await asyncio.wait_for(receive(reader), 1)
                 self.assertNotEqual(frame["nonce"], fresh["nonce"])
                 await send(writer, dict(nonce=fresh["nonce"], pid=0))

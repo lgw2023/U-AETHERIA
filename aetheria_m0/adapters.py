@@ -54,6 +54,8 @@ class DSHAdapter:
     @asynccontextmanager
     async def open(cls, config, session, *, proactive=None, extraction=None, reflection=None, continuous=None,
                    text_epoch=None):
+        if os.getenv("AETHERIA_TEXT_RUNTIME_ONLY") == "1" and not text_epoch:
+            raise ProtocolError("sdk_unavailable")
         live = getattr(config, "live", None)
         root = config.state / "runtime"
         if live:

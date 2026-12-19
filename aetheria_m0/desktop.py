@@ -78,6 +78,8 @@ async def project(core, fd, parent):
                     state = await receive(reader)
             if state.get("pid") != parent:
                 raise ProtocolError("desktop_parent")
+            core.desktop_status = dict(pid=parent, frames=state["frames"], visible=state["visible"],
+                                       transparent=state["desktop"], pool_peak=state["poolPeak"])
             if receipt:
                 receipt.observe(packet, state)
                 observe(state)

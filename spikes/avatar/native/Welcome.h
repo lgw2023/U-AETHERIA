@@ -45,7 +45,7 @@ static void startupError(NSString *message) {
     exit(12);
 }
 
-static NSString *welcome(NSString *root, BOOL package, BOOL metal) {
+static NSString *welcome(NSString *root, BOOL package, BOOL metal, BOOL offline) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"开始使用 U-AETHERIA";
     alert.informativeText = [NSString stringWithFormat:
@@ -62,6 +62,7 @@ static NSString *welcome(NSString *root, BOOL package, BOOL metal) {
     [alert addButtonWithTitle:@"离线进入"];
     [alert addButtonWithTitle:@"同意上述范围并连接"];
     [alert addButtonWithTitle:@"退出"];
+    if (offline) return nil;
     [NSApp activateIgnoringOtherApps:YES];
     while (true) {
         NSModalResponse result = [alert runModal];

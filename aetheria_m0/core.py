@@ -1203,7 +1203,7 @@ class Core:
         if isinstance(method, str) and method.startswith("_perception_") and self.proactive.context.supported:
             return self.proactive.context.command(method, request)
         if method == "status":
-            perception = {}
+            perception = {"desktop": self.desktop_status} if hasattr(self, "desktop_status") else {}
             if self.perception_preview:
                 service = self.store.perception
                 perception = {"perception": service.overview(), "perception_accepted": dict(service.counts),

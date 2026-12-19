@@ -1,5 +1,6 @@
 #import "Desktop.h"
 #import "Welcome.h"
+#import "Crash.h"
 #import "../pet/QuickChat.h"
 #import "../pet/ProactiveCompanion.h"
 #import "../apple/Spike.h"
@@ -69,6 +70,8 @@ void evidence(NSDictionary *body) {
     if ([body[@"kind"] isEqual:@"chat_probe"])
         fprintf(stderr, "chat visible=%d send=%d history=%lu\n", [body[@"visible"] boolValue],
                 [body[@"send_enabled"] boolValue], (unsigned long)[body[@"history"] length]);
+    else if ([body[@"kind"] isEqual:@"proactive_native"])
+        fprintf(stderr, "bubble draw %s\n", [body[@"visual"][@"resource"] UTF8String]);
     else if ([body[@"kind"] isEqual:@"proactive_native_failed"])
         fprintf(stderr, "failed %s\n", [body[@"reason"] UTF8String]);
 }
@@ -115,10 +118,11 @@ void evidence(NSDictionary *body) {
         lstat(_root.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
         (st.st_mode & 077) || ![fs isWritableFileAtPath:_root])
         startupError(@"请使用当前账户的可写私有目录，资料路径过长时请缩短路径。");
+    installCrashLog(_root);
     BOOL metal = MTLCreateSystemDefaultDevice() != nil;
     if (metal) _package = verifiedStage(_root,resources);
     _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];
-    if (!_offline) _key = welcome(_root, _package != nil, metal);
+    _key = welcome(_root, _package != nil, metal, _offline);
     return _package ? [NSString stringWithFormat:@"/dev/fd/%d",_package.fileDescriptor] : nil;
 }
 - (void)chat:(id)sender {
@@ -202,7 +206,10 @@ void evidence(NSDictionary *body) {
             @"AETHERIA_SCHEMA_PIPELINE",@"AETHERIA_SCHEMA_V2",@"AETHERIA_EMOTION_PROJECTION",@"AETHERIA_PROACTIVE_HINTS"])
         child[key] = env[key];
     child[@"PATH"] = @"/usr/bin:/bin";
-    if (!_bundled) child[@"AETHERIA_DIALOGUE_KEY"] = env[@"AETHERIA_DIALOGUE_KEY"];
+    if (!_bundled) {
+        child[@"AETHERIA_DIALOGUE_KEY"] = env[@"AETHERIA_DIALOGUE_KEY"];
+        if (child[@"AETHERIA_DIALOGUE_KEY"]) child[@"AETHERIA_SESSION_BYOK"] = @"1";
+    }
     if (_key) {
         _hasKey = YES;
         child[@"AETHERIA_DIALOGUE_KEY"] = _key;
@@ -212,6 +219,7 @@ void evidence(NSDictionary *body) {
     child[@"AETHERIA_DESKTOP_PID"] = @(getpid()).stringValue;
     child[@"AETHERIA_HOST_PARENT_PIPE"] = @"1";
     child[@"AETHERIA_DEV_METAL_DESKTOP"] = _token;
+    child[@"AETHERIA_TEXT_RUNTIME_ONLY"] = @"1";
     _host.environment = child;
     _lease = [NSPipe pipe];
     _host.standardInput = _lease;

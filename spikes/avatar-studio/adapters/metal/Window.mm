@@ -156,6 +156,9 @@ struct PulseFrame {
     record(@"textures", @{@"vertices":@(r.rest.size()), @"pairs":@(r.coincident.size()),
                            @"covers":@(r.regions.size()), @"eyes":@(r.hasEyes)});
     NSString *dir = NSProcessInfo.processInfo.arguments[0].stringByDeletingLastPathComponent;
+#ifdef NATIVE_DESKTOP
+    if ([NSBundle.mainBundle.bundlePath.pathExtension isEqual:@"app"]) dir = NSBundle.mainBundle.resourcePath;
+#endif
 #ifdef STAGE_AUDIT
     if (r.pool.file && _desktop && !_audit.output) _audit.begin(dir);
 #endif
