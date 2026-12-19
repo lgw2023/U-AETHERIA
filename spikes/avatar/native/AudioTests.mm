@@ -130,10 +130,11 @@ static void exercise() {
     Motion motion{};
     motion.stage.index = @{};
     Motion *track = &motion;
+    __weak AudioEngine *weak = audio;
     audio.onPose = ^(double t, float value) {
         assert(NSThread.isMainThread && value >= 0 && value <= 1);
         Pose pose;
-        track->next(t, {}, pose, static_cast<double>(value));
+        track->next(t, {}, pose, static_cast<double>(value), weak.reading);
         assert(pose.open == value);
         if (value > 0) ++voiced;
         else ++silent;

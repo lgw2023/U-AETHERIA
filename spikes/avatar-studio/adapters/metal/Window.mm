@@ -588,10 +588,12 @@ struct PulseFrame {
     if (_event.type != Input::none && _invitation) [self cancelPulse];
     _previous = _motion.attention;
     optional<double> mouthOpen;
+    bool narrating = false;
 #ifdef NATIVE_DESKTOP
-    if (desktop.audio.reading) mouthOpen = desktop.mouthOpen;
+    narrating = desktop.audio.reading;
+    if (narrating) mouthOpen = desktop.mouthOpen;
 #endif
-    if (!_motion.next(t, _event, p, mouthOpen) && !compare)
+    if (!_motion.next(t, _event, p, mouthOpen, narrating) && !compare)
         return;
     if (![self valid:f]) {
         _motion.attention = _previous;

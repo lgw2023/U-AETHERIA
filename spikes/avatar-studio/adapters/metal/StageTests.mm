@@ -200,14 +200,14 @@ static void feedback(NSDictionary *index) {
 }
 
 static void conversation(NSDictionary *index) {
-    auto sample = [&](NSString *phase, NSString *mood, optional<double> aperture = nullopt) {
+    auto sample = [&](NSString *phase, NSString *mood, optional<double> aperture = nullopt, bool narrating = false) {
         Motion m{};
         m.stage.index = index;
         m.caps = {{-1,1},{-1,1},{-1,1}};
         m.packet = @{@"phase":phase, @"expires_at":@(wall()+1800),
                      @"style":mood ? @{@"state":mood} : NSNull.null};
         Pose p;
-        check(m.next(1,{},p,aperture),"conversation frame");
+        check(m.next(1,{},p,aperture,narrating),"conversation frame");
         return p;
     };
     Pose focus = sample(@"listening",nil), thought = sample(@"thinking",nil);
@@ -219,6 +219,9 @@ static void conversation(NSDictionary *index) {
         Pose talk = sample(@"speaking",mood,.37);
         check(talk.face==sample(@"idle",mood).face && talk.face && talk.open==.37,"talk in mood");
     }
+    Pose narrated = sample(@"idle",@"settled",.42,true);
+    check(narrated.open==.42 && narrated.face==settled.face &&
+          !sample(@"idle",nil,0.,true).open,"post-commit speech and silence");
     check(!sample(@"idle",nil,.9).open && !sample(@"speaking",nil,-1).open &&
           sample(@"speaking",nil,2).open==1,"local sample bounds");
     StageMotion state;
