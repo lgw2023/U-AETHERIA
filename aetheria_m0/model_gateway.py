@@ -141,6 +141,11 @@ class ModelGateway:
                 raise Rejected("authorization_changed")
             params = dict(thinking={"type":"enabled"}, output_config={"effort":"low"})
         hint = binding.get("purpose") == "scheduled_check_in" and "hint_instruction" in binding
+        # The ordinary greeting has a 128-token cap including reasoning. Flash
+        # may otherwise exhaust it before emitting even one public JSON token.
+        if (not hint and binding.get("purpose") == "scheduled_check_in"
+                and binding.get("model") == "deepseek-flash"):
+            params = dict(thinking={"type": "disabled"})
         if hint:
             from .proactive_generation import digest, HINT_INSTRUCTION
             if (instruction != HINT_INSTRUCTION or binding["hint_instruction"] != digest(instruction)

@@ -83,6 +83,23 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(requests, [b"{}"]*3)
             await self.gateway.close()
 
+    async def test_flash_greeting_preserves_public_budget_and_send_guard(self):
+        with provider() as endpoint, patch.dict(os.environ, {"TEST_DIALOGUE": endpoint.key}):
+            binding = dict(purpose="scheduled_check_in", model="deepseek-flash", max_tokens=128,
+                           credential_target={"credential_ref": "TEST_DIALOGUE"},
+                           messages_url=f"http://127.0.0.1:{endpoint.server_port}/v1/messages")
+            guard = Mock()
+            await self.gateway.messages("once", binding, "greet", "ordinary", guard)
+            guard.assert_called_once_with()
+            self.assertEqual(len(endpoint.requests), 1)
+            body = endpoint.requests[0]
+            self.assertEqual(body["thinking"], {"type": "disabled"})
+            self.assertEqual(body["max_tokens"], 128)
+            self.assertNotIn("output_config", body)
+            binding["purpose"] = "memory_extraction"
+            await self.gateway.messages("other", binding, "extract", "ordinary", guard)
+            self.assertNotIn("thinking", endpoint.requests[1])
+
     async def test_no_partial_or_tool_output(self):
         with provider() as endpoint:
             for text in ("ordinary", "a7-fixture-disconnect", "tool:bad"):
