@@ -60,6 +60,10 @@ async def scenario(s, realtime=False):
 
     a, b = await run(text, choice, plan, live=True)
     assert a["status"] == b["status"] == "accepted"
+    async def receipt():
+        return (await call(s, "conversation_status"))["memory_receipts"]
+    pair, = (await receipt()).values()
+    assert [r["memory_id"] for r in pair] == [a["saved"], b["saved"]] and pair[1]["plan_day"]
     assert db.execute("SELECT count(*) FROM eligible_assisted_recall").fetchone()[0] == 2
     assert cognition(s, "status")["batch"]["sent"] == 1
     print("ordinary automatic publication and scoped chat permissions OK", flush=True)
@@ -83,9 +87,17 @@ async def scenario(s, realtime=False):
     meta = db.execute("SELECT * FROM memory_version_policy WHERE memory_id=? AND version=2", (mid,)).fetchone()
     assert meta["category"] == "preference" and meta["stance"] == "habit" and meta["denied"]
     changed = dict(choice, content="我睡前不喜欢拼模型了", stance="dislike")
-    (conflict,) = await run(changed["content"], changed)
+    (conflict,) = await run(changed["content"], changed, live=True)
     assert conflict["decision"] == "conflict", dict(conflict)
-    await review(conflict["candidate_id"], change(driver.memory.inspect(s.scope.character_id, conflict["candidate_id"])))
+    op, line = next((op, lines[0]) for op, lines in (await receipt()).items() if lines[0]["status"] == "conflict")
+    args = dict(operation=op, candidate_id=line["candidate_id"], token=line["token"], choice="update")
+    cognition(s, "resolve", **args)
+    try:
+        cognition(s, "resolve", **args)
+    except Rejected as error:
+        assert str(error) == "version_conflict"
+    else:
+        raise AssertionError("stale click")
     assert not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=?", (mid,)).fetchone()
     print("correction inherits metadata, explicit denial survives conflict confirmation")
 

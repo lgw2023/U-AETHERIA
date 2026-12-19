@@ -16,6 +16,7 @@ from .reflection_contract import FIELDS
 from .wire import FRAME, ProtocolError
 
 COMMANDS = {
+    "cognition_resolve": ("operation", "candidate_id", "token", "choice"),
     "cognition_policy_review": ("limit", "categories"),
     "cognition_policy_authorize": ("limit", "categories", "review"),
     "cognition_batch_review": ("maximum","days"), "cognition_batch_authorize": ("maximum","days","review"),
@@ -540,6 +541,9 @@ class ContinuousMemory(AssistedMemory):
             setting = self.current(scope)
             if "revision" in req and req["revision"]!=self.revision(scope):
                 raise Rejected("version_conflict")
+            if method == "cognition_resolve":
+                from .batch_receipts import resolve
+                return resolve(self, scope, req, valid_id)
             if method=="cognition_history":
                 before=req["before"]
                 if type(before) is not int or not 1<=before<2**63:

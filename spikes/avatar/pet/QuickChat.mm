@@ -582,9 +582,25 @@ static NSString *failure(NSString *code) {
     id token = [view.textStorage attribute:NSLinkAttributeName atIndex:index effectiveRange:&range];
     NSDictionary *action = _receiptLinks[[NSValue valueWithRange:range]];
     if (!action || ![token isEqual:link] || !_memoryButton.enabled) return YES;
-    NSDictionary *receipt = _memoryReceipts[action[@"operation"]];
-    if (![receipt isEqual:action[@"receipt"]]) return YES;
+    id current = _memoryReceipts[action[@"operation"]];
+    NSDictionary *receipt = action[@"receipt"];
+    if ([current isKindOfClass:NSArray.class] ? ![current containsObject:receipt] : ![current isEqual:receipt]) return YES;
     [self clearBasis];
+    if ([receipt[@"status"] isEqual:@"conflict"]) {
+        NSMutableDictionary *body = [_scope mutableCopy];
+        body[@"binding_generation"] = _bindingGeneration;
+        body[@"operation"] = action[@"operation"];
+        body[@"candidate_id"] = receipt[@"candidate_id"];
+        body[@"token"] = receipt[@"token"];
+        body[@"choice"] = action[@"choice"];
+        NSUInteger revision = _revision;
+        [self rpc:@"cognition_resolve" body:body done:^(NSDictionary *r) {
+            if (revision != self->_revision) return;
+            self->_notice.stringValue = r[@"error"] ? @"更新已变化，请在角色记忆中核对。" :
+                ([action[@"choice"] isEqual:@"ignore"] ? @"已忽略这次更新。" : @"已确认更新。");
+        }];
+        return YES;
+    }
     if (![_memory openReceipt:receipt withdraw:[action[@"withdraw"] boolValue]])
         _notice.stringValue = @"请先完成角色记忆窗口中的操作。";
     return YES;
@@ -1398,32 +1414,36 @@ static NSString *failure(NSString *code) {
                 }
                 [added appendFormat:@"%@　%@\n", speaker, content];
                 if ([kind isEqual:@"assistant"] && row[@"operation"]) {
-                    id entry = receipts[row[@"operation"]];
-                    NSDictionary *detail = [entry isKindOfClass:NSDictionary.class] ? entry : nil;
-                    NSString *code = detail ? detail[@"status"] : entry;
-                    NSString *label = @{@"queued":@"已排队", @"review":@"需确认 · 打开角色记忆",
-                        @"saved":@"已保存到本机", @"updated":@"已更新版本",
-                        @"chat_revoked":@"已保存到本机 · 已撤销文字聊天用途",
-                        @"auto_saved":@"已自动保存", @"not_saved":@"未保存"}[code ?: @""];
-                    if (label) {
-                        NSUInteger at = added.length;
-                        [added appendFormat:@"　　 记忆 · %@", label];
-                        if (detail && [code isEqual:@"auto_saved"]) {
-                            [added appendFormat:@"　%@", detail[@"summary"]];
-                            NSString *day = detail[@"plan_day"];
-                            if (day.length == 10)
-                                [added appendFormat:@"（%@/%@）",[day substringWithRange:NSMakeRange(5,2)], [day substringFromIndex:8]];
-                            if ([detail[@"chat_revoked"] boolValue]) [added appendString:@" · 已撤销文字聊天用途"];
-                            for (NSString *action in @[@"查看", @"撤回"]) {
-                                [added appendString:@"　"];
-                                NSRange range = NSMakeRange(added.length, action.length);
-                                [added appendString:action];
-                                links[[NSValue valueWithRange:range]] = @{@"operation":row[@"operation"],
-                                    @"receipt":detail, @"withdraw":@([action isEqual:@"撤回"])};
+                    id group = receipts[row[@"operation"]];
+                    for (id entry in ([group isKindOfClass:NSArray.class] ? group : (group ? @[group] : @[]))) {
+                        NSDictionary *detail = [entry isKindOfClass:NSDictionary.class] ? entry : nil;
+                        NSString *code = detail ? detail[@"status"] : entry;
+                        NSString *label = @{@"queued":@"已排队", @"review":@"需确认 · 打开角色记忆",
+                            @"saved":@"已保存到本机", @"updated":@"已更新版本",
+                            @"chat_revoked":@"已保存到本机 · 已撤销文字聊天用途",
+                            @"auto_saved":@"已自动保存", @"conflict":@"待确认更新", @"not_saved":@"未保存"}[code ?: @""];
+                        if (label) {
+                            NSUInteger at = added.length;
+                            [added appendFormat:@"　　 记忆 · %@", label];
+                            BOOL conflict = [code isEqual:@"conflict"];
+                            if (detail && (conflict || [code isEqual:@"auto_saved"])) {
+                                [added appendFormat:@"　%@", detail[@"summary"]];
+                                NSString *day = detail[@"plan_day"];
+                                if (day.length == 10)
+                                    [added appendFormat:@"（%@/%@）",[day substringWithRange:NSMakeRange(5,2)], [day substringFromIndex:8]];
+                                if ([detail[@"chat_revoked"] boolValue]) [added appendString:@" · 已撤销文字聊天用途"];
+                                if ([detail[@"local_only"] boolValue]) [added appendString:@" · 仅存本机"];
+                                for (NSString *action in (conflict ? @[@"确认更新", @"忽略"] : @[@"查看", @"撤回"])) {
+                                    [added appendString:@"　"];
+                                    NSRange range = NSMakeRange(added.length, action.length);
+                                    [added appendString:action];
+                                    links[[NSValue valueWithRange:range]] = @{@"operation":row[@"operation"],
+                                        @"receipt":detail, @"choice":[action isEqual:@"忽略"] ? @"ignore" : @"update", @"withdraw":@([action isEqual:@"撤回"])};
+                                }
                             }
+                            [added appendString:@"\n"];
+                            [tags addObject:[NSValue valueWithRange:NSMakeRange(at, added.length-at)]];
                         }
-                        [added appendString:@"\n"];
-                        [tags addObject:[NSValue valueWithRange:NSMakeRange(at, added.length-at)]];
                     }
                 }
                 [added appendString:@"\n"];
@@ -1531,7 +1551,7 @@ static NSString *failure(NSString *code) {
                 if (NSMaxRange(restored) <= storage.length &&
                     [[storage.string substringWithRange:restored] isEqual:selectedText]) [_history setSelectedRange:restored];
             }
-            if (NSLocationInRange(visibleIndex,old) && (_browsing || !atEnd)) {
+            if (NSLocationInRange(visibleIndex,old) && (_browsing || !atEnd || refreshReceipts)) {
                 NSUInteger position = now.location + MIN(visibleIndex - old.location, now.length - 1);
                 NSUInteger target = [layout glyphIndexForCharacterAtIndex:position];
                 CGFloat y = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].origin.y;
@@ -1547,7 +1567,7 @@ static NSString *failure(NSString *code) {
             _restoredY = _history.visibleRect.origin.y;
         }
     }
-    if (jumpLatest || (!_browsing && atEnd)) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
+    if (jumpLatest || (!_browsing && atEnd && !refreshReceipts)) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
     if (located) {
         _locateTarget = nil;
         NSValue *range = _ranges[located[@"seq"]];

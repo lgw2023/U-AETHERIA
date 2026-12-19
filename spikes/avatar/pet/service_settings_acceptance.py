@@ -202,7 +202,7 @@ def run(opts):
             assert opened["status"]["state"] == "unconfigured" and opened["draft"]["data_categories"] == BASE_CATEGORIES
             assert settings(pet, "open")["window"] == opened["window"]
             daily = opts.mode == "natural" and os.getenv("AETHERIA_DEV_CONTINUOUS") == "1"
-            receipt = apply(pet, a, memory=daily, calls=4 if daily else 3, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
+            receipt = apply(pet, a, memory=daily, calls=12 if daily and os.getenv("AETHERIA_MEMORY_ONNX_DIR") else 4 if daily else 3, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
             save(out/"first-settings.json", receipt)
             create_source(pet, core)
             scope = new_conversation(pet)
@@ -276,6 +276,42 @@ def run(opts):
                     choose(pet, "revoke", "尚未授权")
                     back(pet)
                     result.update(batch_consent_and_revoke=True)
+                    if os.getenv("AETHERIA_MEMORY_ONNX_DIR"):
+                        manager(pet)
+                        choose(pet, "policy", "记忆与文字聊天")
+                        memory(pet, "cognition_confirm")
+                        settled(pet, lambda r: "确认此角色" in r["cognition_sheet"])
+                        memory(pet, "cognition_confirm")
+                        settled(pet, lambda r: "偏好习惯" in r["cognition_state"] and "0/60" in r["cognition_state"])
+                        back(pet)
+                        habit = dict(source=1, stance="like", basis="explicit", actor="owner",
+                                     phase="in_progress", action="喜欢", object="口琴", content="我喜欢口琴")
+                        outing = dict(source=1, stance="event", basis="explicit", actor="owner",
+                                      phase="planned", action="去", object="外滩", content="我明天去外滩", time_quote="明天")
+
+                        def four(first, items):
+                            a.responder = lambda _, archive: "好啊。" if archive else json.dumps(
+                                dict(schema="memory_batch_v1", items=items), ensure_ascii=False)
+                            for msg in (first, "呜哇", "嘿嘿", "哇塞"):
+                                send_from_field(pet, msg)
+                                inspect(pet, lambda r: not r["operation"] and msg in r["history"])
+
+                        four("我喜欢口琴，明天去外滩。", [habit, outing])
+                        pair = inspect(pet, lambda r: "已自动保存　我明天去外滩" in r["history"])
+                        assert pair["history"].count("查看　撤回") == 2
+                        four("我现在不喜欢口琴了", [dict(habit, stance="dislike", content="我现在不喜欢口琴了")])
+                        inspect(pet, lambda r: "确认更新　忽略" in r["history"])
+                        memory(pet, "receipt", label="确认更新")
+                        updated = inspect(pet, lambda r: "确认更新　忽略" not in r["history"])
+                        if "我喜欢口琴，明天去外滩。" not in updated["history"]:
+                            control(pet, "older")
+                            updated = inspect(pet, lambda r: "我喜欢口琴，明天去外滩。" in r["history"])
+                        assert "已自动保存　我喜欢口琴" not in updated["history"]
+                        assert "已自动保存　我明天去外滩" in updated["history"]
+                        memory(pet, "receipt", label="撤回")
+                        settled(pet, lambda r: "已在本机停止使用" in r["notice"])
+                        inspect(pet, lambda r: "已自动保存　我明天去外滩" not in r["history"])
+                        result.update(policy_receipts=True, conflict_confirmed=True, sibling_withdrawn=True)
             elif opts.mode == "resident":
                 result = measured(opts, out, pet, core, a, scope, counts)
             elif opts.mode == "races":

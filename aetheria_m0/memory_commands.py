@@ -90,10 +90,14 @@ def memory_receipts(store, scope, grant, generation):
         ORDER BY h.seq DESC LIMIT 20
     """, (grant, *scope, generation))
     now = store.cognition_clock()
+    rows = rows.fetchall()
     result = {}
+    if store.memory.category_policy:
+        from .batch_receipts import receipts
+        result = receipts(store.db, scope, [r[0] for r in rows])
     for (op, text, state, expiry, enabled, until, candidate, mid, forgotten, mode, automatic,
          version, summary, chat_enabled, qualifiers) in rows:
-        if not automatic and not remember_request(text):
+        if op in result or (not automatic and not remember_request(text)):
             continue
         if store.memory.batch:
             batch = store.db.execute("""

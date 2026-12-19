@@ -105,8 +105,17 @@ static NSString *discoverySummary(NSDictionary *state) {
     if (state[@"batch"]) {
         NSDictionary *usage = state[@"batch"];
         [lines addObject:@"已授权同角色跨会话批次提取。静默 45 秒或满 4 轮后，在没有前台生成且未处于勿扰时发送。切换会话保留队列。"];
-        [lines addObject:[NSString stringWithFormat:@"本机今日已准入 %@/%@ 批，已发出 %@ 批。此角色排队或处理中 %@ 条，待审 %@ 条。",
+        [lines addObject:[NSString stringWithFormat:@"此角色今日已准入 %@/%@ 批，已发出 %@ 批。此角色排队或处理中 %@ 条，待审 %@ 条。",
             usage[@"used"], usage[@"limit"], usage[@"sent"], usage[@"queued"], state[@"pending"]]];
+        if ([usage[@"categories"] isKindOfClass:NSDictionary.class]) {
+            for (NSString *key in @[@"preference",@"plan",@"people"]) {
+                NSDictionary *config = usage[@"categories"][key];
+                NSString *name = @{@"preference":@"偏好习惯",@"plan":@"日程计划",@"people":@"人物关系与第三方"}[key];
+                [lines addObject:[NSString stringWithFormat:@"%@　%@ · %@", name,
+                    [config[@"auto"] boolValue] ? @"自动保存" : @"逐条审核",
+                    [config[@"chat"] boolValue] ? @"用于文字聊天" : @"仅存本机"]];
+            }
+        }
         [lines addObject:discoveryRecipient(api[@"authorized_recipient"]) ?: @"服务暂不可用"];
         return [lines componentsJoinedByString:@"\n"];
     }
@@ -606,7 +615,9 @@ static NSString *typedDescription(NSDictionary *detail) {
         @"exhausted":@"额度已用尽", @"binding_changed":@"配置或凭据已变化，需重新核对",
         @"unavailable":@"授权暂不可用，请核对配置"
     });
-    if ([grant[@"unlimited"] isEqual:@YES])
+    if ([grant[@"daily"] boolValue])
+        grantState = [NSString stringWithFormat:@"此角色今日还可提取 %@ 批", grant[@"remaining"]];
+    else if ([grant[@"unlimited"] isEqual:@YES])
         grantState = [grantState stringByAppendingString:@" · 不限次数 · 无到期日"];
     else if ([grant[@"remaining"] isKindOfClass:NSNumber.class] && [grant[@"expires_at"] isKindOfClass:NSNumber.class])
         grantState = [grantState stringByAppendingFormat:@" · 剩余 %@ 次 · 截止 %@", grant[@"remaining"], autoDate(grant[@"expires_at"])];
@@ -1135,6 +1146,82 @@ static NSString *typedDescription(NSDictionary *detail) {
     }];
 }
 
+- (void)configurePolicy:(NSDictionary *)state {
+    NSAlert *sheet = [NSAlert new];
+    _cognitionSheet = sheet;
+    sheet.messageText = [NSString stringWithFormat:@"%@ · 记忆与文字聊天", _title];
+    sheet.informativeText = @"开启后，静默 45 秒或满 4 轮时，可向文字服务发送本角色的新消息用于提取。仅存本机指提取后不把记忆提供给文字聊天。涉及他人、敏感内容或冲突时，先由你审核。";
+    NSDictionary *usage = state[@"batch"];
+    NSDictionary *existing = overviewObject(usage[@"categories"]);
+    NSMutableDictionary *choices = [NSMutableDictionary dictionary];
+    NSMutableArray *rows = [NSMutableArray array];
+    NSArray *keys = @[@"preference", @"plan", @"people"];
+    NSArray *names = @[@"偏好习惯", @"日程计划", @"人物关系与第三方"];
+    for (NSUInteger i=0; i<keys.count; ++i) {
+        NSPopUpButton *select = [NSPopUpButton new];
+        [select setAccessibilityLabel:names[i]];
+        NSArray *titles = @[@"审核后仅存本机", @"审核后用于文字聊天", @"自动保存 · 仅存本机", @"自动保存并用于文字聊天"];
+        for (NSUInteger j=0; j<(i==2 ? 2 : 4); ++j) [select addItemWithTitle:titles[j]];
+        NSDictionary *setting = existing[keys[i]];
+        NSInteger option = setting ? ([setting[@"auto"] boolValue] ? 2 : 0) + [setting[@"chat"] boolValue] : (i==2 ? 0 : 3);
+        [select selectItemAtIndex:option];
+        choices[keys[i]] = select;
+        NSTextField *label = [NSTextField labelWithString:names[i]];
+        [label.widthAnchor constraintEqualToConstant:140].active=YES;
+        [rows addObject:[NSStackView stackViewWithViews:@[label,select]]];
+    }
+    NSTextField *limit = [NSTextField textFieldWithString:[usage[@"limit"] stringValue] ?: @"60"];
+    [limit.widthAnchor constraintEqualToConstant:64].active=YES;
+    [limit setAccessibilityLabel:@"每日批次上限"];
+    [rows addObject:[NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"每日批次上限"],limit,
+        [NSTextField labelWithString:[NSString stringWithFormat:@"1–600 批　今日已用 %@ 批",usage[@"used"] ?: @0]]]]];
+    NSStackView *panel = [NSStackView stackViewWithViews:rows];
+    panel.orientation = NSUserInterfaceLayoutOrientationVertical;
+    panel.alignment = NSLayoutAttributeLeading;
+    panel.frame = NSMakeRect(0,0,420,138);
+    sheet.accessoryView = panel;
+    [sheet addButtonWithTitle:@"核对授权"]; [sheet addButtonWithTitle:@"取消"];
+    NSUInteger revision = _revision;
+    [sheet beginSheetModalForWindow:_window completionHandler:^(NSModalResponse response) {
+        self->_cognitionSheet = nil;
+        if (response != NSAlertFirstButtonReturn || revision != self->_revision || !self->_window.visible) return;
+        NSInteger value = limit.integerValue;
+        if (value < 1 || value > 600 || ![limit.stringValue isEqual:@(value).stringValue]) {
+            self->_notice.stringValue = @"每日上限请填写 1 到 600 的整数。";
+            return;
+        }
+        NSMutableDictionary *categories = [NSMutableDictionary dictionary];
+        NSMutableArray *lines = [NSMutableArray array];
+        for (NSString *key in keys) {
+            NSPopUpButton *select = choices[key];
+            NSInteger index = select.indexOfSelectedItem;
+            categories[key] = @{@"auto":@(index >= 2), @"chat":@(index % 2 == 1)};
+            [lines addObject:[NSString stringWithFormat:@"%@　%@",names[[keys indexOfObject:key]],select.titleOfSelectedItem]];
+        }
+        NSDictionary *args = @{@"categories":categories, @"limit":@(value)};
+        [self rpc:@"cognition_policy_review" fields:args done:^(NSDictionary *r) {
+            if (r[@"error"]) { self->_notice.stringValue=reason(r[@"error"]); return; }
+            NSAlert *confirm = [NSAlert new];
+            self->_cognitionSheet = confirm;
+            confirm.messageText = @"确认此角色的记忆设置？";
+            confirm.informativeText = [NSString stringWithFormat:
+                @"%@\n\n%@（%@）按量计费，每天最多 %@ 批，每批最多 4 条完整消息、%@ 输出 tokens。切会话或关窗后仍可处理，最长排队 24 小时。\n只处理授权后的新消息。替换旧后台授权，不补发旧消息。收紧聊天用途会停用对应的类别许可，逐条拒绝始终有效。可随时撤销。",
+                [lines componentsJoinedByString:@"\n"],r[@"model"],r[@"messages_url"],r[@"batch_limit"],r[@"max_tokens"]];
+            [confirm addButtonWithTitle:@"保存并开启"]; [confirm addButtonWithTitle:@"取消"];
+            [confirm beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse answer) {
+                self->_cognitionSheet=nil;
+                if (answer!=NSAlertFirstButtonReturn || revision!=self->_revision || !self->_window.visible) return;
+                NSMutableDictionary *terms = [args mutableCopy];
+                terms[@"review"] = r[@"review"];
+                [self rpc:@"cognition_policy_authorize" fields:terms done:^(NSDictionary *reply){
+                    if (reply[@"error"]) self->_notice.stringValue=reason(reply[@"error"]);
+                    else [self showCognition:reply];
+                }];
+            }];
+        }];
+    }];
+}
+
 - (void)showCognition:(NSDictionary *)state {
     BOOL local = [state[@"mode"] isEqual:@"local"];
     BOOL closed = [state[@"mode"] isEqual:@"closed"];
@@ -1164,18 +1251,20 @@ static NSString *typedDescription(NSDictionary *detail) {
     _cognitionAction = [NSPopUpButton new];
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
-    NSDictionary *names = @{@"refresh":@"刷新状态", @"local":closed ? @"开启本机来源登记" : @"恢复本机来源登记", @"paused":@"暂停发现与提取",
+    NSDictionary *names = @{@"policy":@"设置记忆类别与每日预算…", @"refresh":@"刷新状态", @"local":closed ? @"开启本机来源登记" : @"恢复本机来源登记", @"paused":@"暂停发现与提取",
         @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"follow_review":@"核对同角色跨会话授权…", @"batch_review":@"核对批次提取与逐条审核…", @"daily_review":@"核对日常自动保存与聊天使用…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObjects:@"refresh", local ? @"paused" : @"local", nil];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
     if (!closed) [actions addObject:@"closed"];
     BOOL development = [state[@"dev_continuous"] isEqual:@YES];
+    BOOL policy = local && [state[@"batch_available"] boolValue];
+    if (policy) [actions insertObject:@"policy" atIndex:0];
     if (local && development) {
         [actions addObject:@"follow_review"];
         if ([state[@"batch_available"] boolValue]) [actions addObject:@"batch_review"];
         if ([state[@"daily_available"] boolValue]) [actions addObject:@"daily_review"];
-    } else if (local) {
+    } else if (local && !policy) {
         [actions addObject:@"review"];
         if (state[@"full_message_api"] || state[@"memory_api"] || state[@"memory_api_error"]) [actions addObject:@"api_review"];
         if ([state[@"cognition_follow"] isEqual:@1]) [actions addObject:@"follow_review"];
@@ -1185,8 +1274,8 @@ static NSString *typedDescription(NSDictionary *detail) {
     if ([state[@"items"] count]) [actions addObjectsFromArray:@[@"source",@"ignore"]];
     for (NSString *key in actions) { [_cognitionAction addItemWithTitle:names[key]]; _cognitionAction.lastItem.representedObject=key; }
     NSMutableArray *views = [NSMutableArray arrayWithObjects:_opportunities,_cognitionAction,nil];
-    if (development) {
-        [views addObject:[NSTextField labelWithString:@"开发版授权按量计费。批次提取每天最多 60 批。"]];
+    if (policy || development) {
+        [views addObject:[NSTextField labelWithString:@"可按角色配置提取、自动保存和文字聊天用途。"]];
     } else {
         _maximum = [NSPopUpButton new]; _days = [NSPopUpButton new];
         for (int i=1; i<=8; ++i) [_maximum addItemWithTitle:[NSString stringWithFormat:@"%d 次",i]];
@@ -1208,6 +1297,7 @@ static NSString *typedDescription(NSDictionary *detail) {
         self->_cognitionSheet=nil;
         if (response!=NSAlertFirstButtonReturn || revision!=self->_revision || !self->_window.visible) return;
         NSString *action = self->_cognitionAction.selectedItem.representedObject;
+        if ([action isEqual:@"policy"]) { [self configurePolicy:state]; return; }
         if ([action isEqual:@"refresh"]) { [self cognition:nil]; return; }
         NSDictionary *item = self->_opportunities.selectedItem.representedObject;
         if ([action isEqual:@"source"]) {
