@@ -418,6 +418,7 @@ static NSString *clockText(id number) {
             if (self->_event != event) return;
             if (!ok) { [self clearTip]; return; }
             self->_displayed = YES;
+            if (self.invitationDisplayed) self.invitationDisplayed();
             self->_tipPause.enabled = !self->_tipPause.hidden;
             self->_whyButton.enabled = self->_closeButton.enabled = self->_continueButton.enabled = YES;
         }];

@@ -16,6 +16,9 @@ typedef void (^ChatBind)(NSDictionary *selection, ChatBindingCompletion completi
 #endif
 - (void)open;
 - (void)stop;
+@property(nonatomic, copy) void (^stopAudio)(void);
+@property(nonatomic, copy) void (^readReply)(NSString *text);
+- (void)interruptAudio;
 - (void)coreRestarted;
 #ifdef PET_INSTRUMENTATION
 - (BOOL)timerActive;

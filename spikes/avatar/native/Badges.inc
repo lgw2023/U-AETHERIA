@@ -69,6 +69,8 @@
     switch ([sender tag]) {
         case 0:
             _quiet = !_quiet;
+            _audio.quiet = _quiet;
+            if (_quiet) [_chat interruptAudio];
             if (_quiet) [_companion interrupt];
             [_companion poll];
             break;
