@@ -2,6 +2,13 @@
 - (void)exercise:(NSPanel *)panel {
     config = @{@"probe":@YES};
     NSString *mode = NSProcessInfo.processInfo.environment[@"NATIVE_EXERCISE"];
+    if ([mode isEqual:@"desktop"]) {
+        [NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(NSTimer *t) {
+            if (!self->_companion.binding.count || !panel.visible) return;
+            [t invalidate];
+            exerciseDrop(panel,self->_chat,self->_root);
+        }];
+    }
     if ([mode isEqual:@"undrawn"]) [_companion probe:@{@"action":@"skip_draw"}];
     if ([mode isEqual:@"invite"]) {
         __block NSInteger step = 0;

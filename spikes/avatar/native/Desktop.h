@@ -7,6 +7,7 @@
 @property(copy) NSDictionary *(^health)(void);
 @property(copy) void (^resizePet)(CGFloat zoom);
 @property(readonly) CGFloat zoom;
+- (BOOL)acceptDrop:(NSPasteboard *)board perform:(BOOL)perform;
 - (void)stepZoom:(NSInteger)direction;
 @property(readonly) NSMenu *menu;
 @property(readonly) NSString *token;

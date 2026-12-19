@@ -45,6 +45,23 @@ struct PointerSample {
     _nextCheck = 0;
     self.window.ignoresMouseEvents = YES;
 }
+- (void)highlightDrop:(BOOL)show {
+    self.layer.borderColor = NSColor.controlAccentColor.CGColor;
+    self.layer.cornerRadius = 14;
+    self.layer.borderWidth = show ? 2 : 0;
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    BOOL ok = (sender.draggingSourceOperationMask & NSDragOperationCopy) &&
+              [_controls acceptDrop:sender.draggingPasteboard perform:NO];
+    [self highlightDrop:ok];
+    return ok ? NSDragOperationCopy : NSDragOperationNone;
+}
+- (void)draggingExited:(id<NSDraggingInfo>)sender { [self highlightDrop:NO]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)sender { [self highlightDrop:NO]; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    [self highlightDrop:NO];
+    return [_controls acceptDrop:sender.draggingPasteboard perform:YES];
+}
 - (void)scrollWheel:(NSEvent *)event {
     if (_captured || event.momentumPhase || self.window.ignoresMouseEvents) return;
     double delta = event.scrollingDeltaY;

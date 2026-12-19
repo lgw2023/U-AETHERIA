@@ -80,6 +80,7 @@ id post(NSString *path, NSDictionary *body) {
 }
 
 #ifdef PET_INSTRUMENTATION
+#import "DropSmoke.h"
 static BOOL chatReady;
 void evidence(NSDictionary *body) {
     chatReady = [body[@"send_enabled"] boolValue];
@@ -169,6 +170,27 @@ void evidence(NSDictionary *body) {
     _key = welcome(_root,_stageStatus,_offline,importPackage);
     return _package ? [NSString stringWithFormat:@"/dev/fd/%d",_package.fileDescriptor] : nil;
 }
+- (BOOL)acceptDrop:(NSPasteboard *)board perform:(BOOL)perform {
+    if (board.pasteboardItems.count != 1) return NO;
+    NSArray *files = [board readObjectsForClasses:@[NSURL.class]
+        options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
+    NSURL *file = files.firstObject;
+    if (!file.isFileURL || file.host.length) return NO;
+    NSString *ext = file.pathExtension.lowercaseString;
+    BOOL image = [@[@"jpg",@"jpeg",@"png",@"heic",@"gif",@"webp",@"tiff"] containsObject:ext];
+    if (!image && ![@[@"txt",@"md",@"csv",@"py",@"js",@"ts",@"jsx",@"tsx",@"swift",@"m",@"mm",@"h",
+        @"hpp",@"c",@"cpp",@"json",@"xml",@"html",@"css",@"rs",@"go",@"java",@"sh",@"yaml",@"yml",
+        @"toml",@"sql",@"rb"] containsObject:ext]) return NO;
+    NSUInteger limit = image ? 12u<<20 : 256u<<10;
+    struct stat st;
+    if (lstat(file.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0 || (uint64_t)st.st_size > limit) return NO;
+    if (!perform) return YES;
+    NSData *bytes = stageBytes(file.path,limit);
+    if (!bytes) return NO;
+    [_companion interrupt];
+    return [_chat previewFile:file.lastPathComponent bytes:bytes image:image];
+}
 - (void)chat:(id)sender {
     [_companion interrupt];
     [_chat open];
@@ -224,6 +246,7 @@ void evidence(NSDictionary *body) {
     NSString *ui = [_root stringByAppendingPathComponent:@"Desktop"];
     socketPath = [_root stringByAppendingPathComponent:@"host.sock"];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"petPreferences":[ui stringByAppendingPathComponent:@"prefs"]}];
+    [panel.contentView registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
     _menu = [NSMenu new];
     for (NSArray *row in @[@[@"快捷聊天…",@"chat:"], @[@"主动陪伴设置…",@"settings:"], @[@"状态与设置…",@"status:"], @[@"退出应用",@"quit:"]]) {
         NSMenuItem *entry = [_menu addItemWithTitle:row[0] action:NSSelectorFromString(row[1]) keyEquivalent:@""];
@@ -291,7 +314,7 @@ void evidence(NSDictionary *body) {
     _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",@"--adapter",@"live",
                         @"--node",_node,@"--dsh",_dsh];
 #ifdef PET_INSTRUMENTATION
-    if ([@[@"invite", @"undrawn"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
+    if ([@[@"invite", @"undrawn", @"desktop"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
         _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",
                             @"--adapter",@"mock",@"--fixture-faults",@"--proactive-test-interval",@"10"];
 #endif
