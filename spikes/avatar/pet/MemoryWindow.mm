@@ -104,6 +104,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     NSDictionary *api = [state[@"full_message_api"] isKindOfClass:NSDictionary.class] ? state[@"full_message_api"] : nil;
     if ([api[@"follow_character"] isEqual:@YES])
         [lines addObject:@"已授权跟随此角色切换会话。切换后只处理新完成的消息。"];
+    if ([api[@"daily_policy"] isEqual:@"daily_owner_v1"])
+        [lines addObject:@"已开启日常自动保存和文字聊天使用。可撤销后台授权以停止新增，已保存的版本可单独停止使用。"];
     NSString *configured = discoveryRecipient(api[@"configured_recipient"]);
     NSString *authorized = discoveryRecipient(api[@"authorized_recipient"]);
     NSString *status = stringValue(api[@"state"]);
@@ -129,7 +131,7 @@ static NSString *discoverySummary(NSDictionary *state) {
         [lines addObject:discoveryConfigurationHint(nativeDiscoveryConfig(state))];
     [lines addObject:[NSString stringWithFormat:@"此角色累计准入 %@ 次，已出站 %@ 次，待审 %@ 条。",
         state[@"used"], state[@"sent"], state[@"pending"]]];
-    if ([state[@"queued"] isKindOfClass:NSNumber.class])
+    if ([state[@"queued"] isKindOfClass:NSNumber.class] && !api[@"daily_policy"])
         [lines addObject:[NSString stringWithFormat:@"本会话等待提取 %@ 条。待审候选经确认后才会写入长期记忆。",state[@"queued"]]];
     BOOL legacy = [status isEqual:@"legacy_only"];
     if (bound && [api[@"unlimited"] isEqual:@YES])
@@ -182,7 +184,7 @@ static NSDictionary *typedLabels(void) {
         @"from":@"关系起点", @"to":@"关系终点", @"relation":@"关系", @"direction":@"方向", @"holder":@"约定人",
         @"counterparty":@"另一方", @"commitment":@"约定内容", @"loop_kind":@"约定类型", @"modality":@"表述方式",
         @"state":@"状态", @"phase":@"阶段", @"time_quote":@"原文时间", @"time_zone":@"时区", @"precision":@"精度",
-        @"valid_at":@"生效时间", @"invalid_at":@"失效时间", @"due_from":@"开始时间", @"due_until":@"截止时间"};
+        @"valid_at":@"生效时间或计划日期", @"invalid_at":@"失效时间", @"due_from":@"开始时间", @"due_until":@"截止时间"};
 }
 
 static NSString *typedValue(NSString *key, id value) {
@@ -194,6 +196,11 @@ static NSString *typedValue(NSString *key, id value) {
         @"directed":@"单向",@"mutual":@"双向",@"asserted":@"陈述",@"reported":@"转述",@"conditional":@"有条件",
         @"denied":@"否定",@"owner_plan":@"本人计划",@"agreement":@"双方约定",@"pending_confirmation":@"尚待确认",
         @"instant":@"时刻",@"day":@"日",@"month":@"月",@"year":@"年",@"interval":@"区间",@"relative":@"相对时间"})[value] ?: value;
+}
+
+static NSString *memoryTitle(NSDictionary *item) {
+    NSString *content = stringValue(item[@"content"]);
+    return [item[@"automatic"] boolValue] ? [@"〔自动〕" stringByAppendingString:content] : content;
 }
 
 static NSString *typedDescription(NSDictionary *detail) {
@@ -1133,6 +1140,8 @@ static NSString *typedDescription(NSDictionary *detail) {
         if ([item[@"kind"] isEqual:@"full_message"]) {
             if ([status hasPrefix:@"memory_api_"]) status = reason(status);
             else if ([status isEqual:@"invalid_output"]) status = @"模型建议未通过原文核对";
+            else if ([status isEqual:@"accepted"]) status = @"已采纳";
+            else if ([status isEqual:@"rejected"]) status = @"已拒绝";
             else if ([status isEqual:@"no_candidate"]) status = @"未提取到候选";
             else if ([status isEqual:@"pending"]) status = [item[@"review_status"] isEqual:@"pending"] ? @"候选待审" : @"等待提取";
             else if ([status isEqual:@"queue_full"]) status = @"队列已满，未提取";
@@ -1148,7 +1157,7 @@ static NSString *typedDescription(NSDictionary *detail) {
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
     NSDictionary *names = @{@"refresh":@"刷新状态", @"local":closed ? @"开启本机来源登记" : @"恢复本机来源登记", @"paused":@"暂停发现与提取",
-        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"follow_review":@"核对同角色跨会话授权…", @"revoke":@"撤销后台模型授权",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"follow_review":@"核对同角色跨会话授权…", @"daily_review":@"核对日常自动保存与聊天使用…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObjects:@"refresh", local ? @"paused" : @"local", nil];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
@@ -1156,6 +1165,7 @@ static NSString *typedDescription(NSDictionary *detail) {
     BOOL development = [state[@"dev_continuous"] isEqual:@YES];
     if (local && development) {
         [actions addObject:@"follow_review"];
+        if ([state[@"daily_available"] boolValue]) [actions addObject:@"daily_review"];
     } else if (local) {
         [actions addObject:@"review"];
         if (state[@"full_message_api"] || state[@"memory_api"] || state[@"memory_api_error"]) [actions addObject:@"api_review"];
@@ -1199,11 +1209,11 @@ static NSString *typedDescription(NSDictionary *detail) {
             else [self assistance:self->_assist];
             return;
         }
-        if ([action isEqual:@"review"] || [action isEqual:@"api_review"] || [action isEqual:@"follow_review"]) {
+        if ([action isEqual:@"review"] || [action isEqual:@"api_review"] || [action isEqual:@"follow_review"] || [action isEqual:@"daily_review"]) {
             NSDictionary *terms = development ? @{@"maximum":NSNull.null, @"days":NSNull.null} :
                 @{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)};
             [self reviewContinuous:terms
-                 api:![action isEqual:@"review"] follow:[action isEqual:@"follow_review"] nativeConfig:nativeDiscoveryConfig(state)];
+                 api:![action isEqual:@"review"] follow:([action isEqual:@"follow_review"] || [action isEqual:@"daily_review"]) daily:[action isEqual:@"daily_review"] nativeConfig:nativeDiscoveryConfig(state)];
             return;
         }
         NSString *method=@"cognition_mode";
@@ -1218,9 +1228,10 @@ static NSString *typedDescription(NSDictionary *detail) {
     }];
 }
 
-- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api follow:(BOOL)follow nativeConfig:(BOOL)nativeConfig {
+- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api follow:(BOOL)follow daily:(BOOL)daily nativeConfig:(BOOL)nativeConfig {
     NSString *review = follow ? @"cognition_follow_review" : (api ? @"cognition_api_review" : @"cognition_review");
     NSString *authorize = follow ? @"cognition_follow_authorize" : (api ? @"cognition_api_authorize" : @"cognition_authorize");
+    if (daily) { review = @"cognition_daily_review"; authorize = @"cognition_daily_authorize"; }
     [self rpc:review fields:limits done:^(NSDictionary *r){
         if (r[@"error"]) {
             self->_notice.stringValue = [r[@"error"] isEqual:@"memory_api_unconfigured"] ?
@@ -1241,9 +1252,16 @@ static NSString *typedDescription(NSDictionary *detail) {
         } else sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
             r[@"maximum"],r[@"days"],r[@"max_tokens"]];
+        if (daily) {
+            if (![r[@"daily_policy"] isEqual:@"daily_owner_v1"]) return;
+            sheet.messageText = @"开启日常自动保存并允许文字聊天使用？";
+            sheet.informativeText = [NSString stringWithFormat:
+                @"此角色今后完成的整条本人消息可发送至 %@（%@），每次最多 %@ tokens，至少间隔 10 分钟。不限次数、无到期日，按量计费。\n明确无冲突的常见饮食偏好、指定日期的简单休闲计划会自动保存，允许同一文字服务在聊天中使用。其他候选仍需逐项确认。\n这会替换旧的后台授权。撤销后台授权可停止新增，已有版本需在「文字聊天用途」单独撤销。",
+                r[@"messages_url"], r[@"model"], r[@"max_tokens"]];
+        }
         if (follow) sheet.informativeText = [sheet.informativeText stringByAppendingString:
             @"\n切换会话会终止旧会话的排队任务。授权随同一角色延续，可随时撤销。"];
-        [sheet addButtonWithTitle:[r[@"keep_pending"] isEqual:@YES] ? @"授权并保留排队消息" : @"授权未来新消息"]; [sheet addButtonWithTitle:@"取消"];
+        [sheet addButtonWithTitle:daily ? @"允许自动保存和聊天使用" : ([r[@"keep_pending"] isEqual:@YES] ? @"授权并保留排队消息" : @"授权未来新消息")]; [sheet addButtonWithTitle:@"取消"];
         NSUInteger generation=self->_revision;
         [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse response){
             self->_cognitionSheet=nil;
@@ -1521,6 +1539,29 @@ static NSString *typedDescription(NSDictionary *detail) {
     [self controls];
 }
 
+- (BOOL)openReceipt:(NSDictionary *)receipt withdraw:(BOOL)withdraw {
+    if (!_online || _busy || _pending || _autoPending || _window.attachedSheet) return NO;
+    if (!_window) [self build];
+    [self closeOverview:nil];
+    [_window makeKeyAndOrderFront:nil];
+    _role.stringValue = _title;
+    [self fillSources];
+    [self clearAccepted];
+    [self clearPage];
+    _section.selectedSegment = 1;
+    _query = _keyword.stringValue = @"";
+    _notice.stringValue = @"正在核对自动保存的版本…";
+    if (withdraw) {
+        _pending = @{@"target_id":receipt[@"memory_id"], @"request_key":NSUUID.UUID.UUIDString,
+                     @"change":@{@"action":@"forget", @"expected_version":receipt[@"memory_version"]}};
+        [self retry:nil];
+    } else {
+        _accepted = receipt;
+        [self findAccepted:nil action:_viewAccepted];
+    }
+    return YES;
+}
+
 - (void)openAccepted:(NSButton *)sender {
     if (!_accepted || _busy || _pending) return;
     [self findAccepted:nil action:sender];
@@ -1559,7 +1600,7 @@ static NSString *typedDescription(NSDictionary *detail) {
         [self clearPage];
         self->_section.selectedSegment = 1;
         self->_query = self->_keyword.stringValue = @"";
-        [self->_items addItemWithTitle:stringValue(match[@"content"])];
+        [self->_items addItemWithTitle:memoryTitle(match)];
         self->_items.selectedItem.representedObject = match;
         self->_reviewAfterEvidence = action == self->_reviewAccepted && self->_canReviewAccepted && self->_routeAllowsMemory;
         self->_notice.stringValue = @"已保存到本机";
@@ -1652,7 +1693,7 @@ static NSString *typedDescription(NSDictionary *detail) {
         if (r[@"error"]) { self->_summary.stringValue = reason(r[@"error"]); return; }
         self->_listCursor = cursor(r);
         for (NSDictionary *item in r[@"items"]) {
-            NSString *text = stringValue(item[@"content"]);
+            NSString *text = memoryTitle(item);
             NSMenuItem *option = [[NSMenuItem alloc] initWithTitle:text.length ? text : @"来源不可用" action:nil keyEquivalent:@""];
             option.representedObject = item;
             [self->_items.menu addItem:option];
@@ -1722,6 +1763,8 @@ static NSString *typedDescription(NSDictionary *detail) {
             prior ? [NSString stringWithFormat:@"原版本 v%@　%@\n",item[@"base_version"],typedDescription(prior)] : @"",
             self.candidates ? @"待核对　" : @"已确认　", typedDescription(typed)];
     }
+    if ([item[@"automatic"] boolValue])
+        _summary.stringValue = [@"〔自动〕" stringByAppendingString:_summary.stringValue];
     NSURL *url = [self draftURL:item[@"id"]];
     NSString *draft = [_unsavedURL isEqual:url] ? _unsavedText :
         (url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil);

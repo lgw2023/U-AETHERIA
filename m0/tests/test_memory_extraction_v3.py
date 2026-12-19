@@ -34,6 +34,15 @@ def stream(text, stop=True):
 
 
 class Protocol(unittest.TestCase):
+    def test_extractor_cannot_invent_protocol_labels_in_review_summaries(self):
+        item = event()
+        for label in ("owner", "Owner", "ＣＨＡＲＡＣＴＥＲ", "external_id", "time_quote", "actor"):
+            with self.subTest(label=label), self.assertRaises(Rejected):
+                v3.parse(json.dumps(dict(item, content=f"由{label}明天送花")), item["quote"])
+        text = "项目 owner 和 homeowner 明天请溪禾送花。"
+        raw = json.dumps(dict(item, quote=text, content=text))
+        self.assertEqual(v3.parse(raw, text)["content"], text)
+
     def test_bound_source_and_independent_roles(self):
         item = event()
         parsed = v3.parse(json.dumps(item), item["quote"])

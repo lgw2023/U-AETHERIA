@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from datetime import date
 from hashlib import sha256
 import json
 import sqlite3
@@ -107,7 +108,8 @@ ORDER BY i.id LIMIT ?
 # Read only keys, receipts and time bounds here. No summary, qualifier or
 # source text can be requested until every dependency passes this gate.
 GATE = """
-SELECT w.memory_id,w.version,ar.receipt,v.valid_from,v.valid_until,d.valid_at,d.invalid_at,
+SELECT w.memory_id,w.version,ar.receipt,v.valid_from,v.valid_until,
+ CASE WHEN d.time_quote_ref='plan_day' THEN NULL ELSE d.valid_at END,d.invalid_at,
  {bounds},x.operation,coalesce(a.source_hash,co.source_hash),x.source_event_id,e.id,b.parent_memory_id,b.parent_version
 FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
 JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(w.owner_id,w.character_id,w.memory_id)
@@ -247,18 +249,25 @@ def bodies(db, access, nodes):
                 if stored.get("span") != dict(evidence_id=src[3], start=0, end=len(row[2]), sha256=src[1]):
                     continue
                 if data["content"] == row[4] and data["quote"] == row[2]:
-                    results[key] = data
+                    results[key] = dict(data, plan_day=stored["plan_day"]) if "plan_day" in stored else data
     return results
 
 
 def chat_memory(data, now):
-    """Send reviewed status without local actor IDs, evidence or raw dates."""
+    """Send reviewed status and the plan day without local IDs or raw timestamps."""
     result = dict(type="summary", content=data["content"])
     if data["kind"] == "event":
         actor = data["actor"]
         phase = data["phase"]
         start = data.get("valid_at")
-        # Relative times have no reliable clock anchor. Never advance phase.
+        if day := data.get("plan_day"):
+            word = data["time_quote"]
+            offset = (date.fromisoformat(day) - date.fromtimestamp(now / 1000)).days
+            relative = {-1: "昨天", 0: "今天", 1: "明天", 2: "后天"}.get(offset)
+            label = f"{relative}（{day}）" if relative else day
+            result["content"] = (data["content"].replace(word, label, 1) if word in data["content"]
+                                 else label + " " + data["content"])
+        # Unresolved relative times have no reliable anchor. Never advance phase.
         follow_up = (phase not in ("completed", "cancelled") and start is not None
                      and start <= now and data.get("precision") != "relative")
         result["event"] = dict(actor="external" if isinstance(actor, dict) else actor,
@@ -690,6 +699,11 @@ class Prepared:
                         or data["phase"] not in ("planned", "intended", "changed")
                         or data.get("time_quote") != decision.recall[0]):
                     return []
+                if decision.lookup == "owner_plan" and data.get("plan_day"):
+                    from .plan_calendar import resolve
+                    current = resolve(request.user_input, now)
+                    if not current or current[1].date().isoformat() != data["plan_day"]:
+                        return []
                 unit = (chat_memory(payloads[key], now) if request.route.get("reply_schema") == NATURAL_CHAT
                         else dict(type="summary", content=item.content))
                 results.append((unit, reference))

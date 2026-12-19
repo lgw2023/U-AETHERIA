@@ -58,6 +58,25 @@ class Ledger(unittest.TestCase):
     def forget(self, mid, version=1):
         self.mem.review(self.char, mid, new_id(), dict(action="forget", expected_version=version))
 
+    def test_summary_correction_preserves_only_the_verified_plan_day(self):
+        for change in ({}, {"valid_at": 2100000000000}, {"phase": "changed"}, {"action": "改送书"}):
+            with self.subTest(change=change):
+                mid = self.accept(self.candidate())
+                d = self.get(mid)["typed"]
+                payload = dict(d["payload"], content="明天请溪禾送花。", **change)
+                edit = dict(stamp=d["stamp"], payload=payload, people=d["people"], parents=d["parents"])
+                self.mem.review(self.char, mid, new_id(), dict(action="correct", expected_version=1, typed=edit))
+                updated = self.get(mid)["typed"]
+                before = d["payload"]["valid_at"] - 1
+                if change:
+                    self.assertNotIn("plan_day", updated)
+                    with self.assertRaises(Rejected):
+                        typed.closure(self.mem, self.pair, 1, mid, 2, at=before)
+                else:
+                    self.assertEqual(updated["plan_day"], d["plan_day"])
+                    for at in (before, before + 1):
+                        typed.closure(self.mem, self.pair, 1, mid, 2, at=at)
+
     def test_stale_same_text_updates_and_legacy_isolation(self):
         mid = self.accept(self.candidate())
         head = self.get(mid)

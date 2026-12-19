@@ -1,6 +1,8 @@
 """A14 native settings and visible residency with an unconfigured live Host."""
 import argparse
 import asyncio
+from datetime import datetime, timedelta
+import json
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -199,7 +201,8 @@ def run(opts):
             opened = settings(pet, "open")
             assert opened["status"]["state"] == "unconfigured" and opened["draft"]["data_categories"] == BASE_CATEGORIES
             assert settings(pet, "open")["window"] == opened["window"]
-            receipt = apply(pet, a, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
+            daily = opts.mode == "natural" and os.getenv("AETHERIA_DEV_CONTINUOUS") == "1"
+            receipt = apply(pet, a, memory=daily, calls=4 if daily else 3, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
             save(out/"first-settings.json", receipt)
             create_source(pet, core)
             scope = new_conversation(pet)
@@ -221,7 +224,50 @@ def run(opts):
                 assert final["history"].count(prefix) == 1 and a.requested[prompt] == 1
                 assert a.archives[prompt]["identity"]["display_name"] == ROLE
                 assert "grounding" not in a.archives[prompt]
-                result = dict(protocol=route["reply_schema"], prefix_visible_while_running=True)
+                a.responder = lambda *_: "紧张很正常。 要不要一起试试开头？"
+                send_from_field(pet, "帮我记住下周汇报我好紧张")
+                receipt = inspect(pet, lambda r: not r["operation"] and "记忆 · 未保存" in r["history"])
+                assert "回复　紧张很正常。 要不要一起试试开头？" in receipt["history"]
+                assert receipt["history"].count("记忆 · 未保存") == 1
+                send_from_field(pet, "记住这次教训！")
+                final = inspect(pet, lambda r: not r["operation"] and r["history"].count("试试开头") == 2)
+                assert final["history"].count("记忆 · 未保存") == 1
+                assert "记忆 · 未保存" not in str(a.archives["记住这次教训！"])
+                result = dict(protocol=route["reply_schema"], prefix_visible_while_running=True, separate_receipt=True)
+                if daily:
+                    from continuous_acceptance import manager, choose, memory, settled, back
+                    settings(pet, "close")
+                    manager(pet)
+                    choose(pet, "local", "本机来源登记：已开启")
+                    consent = choose(pet, "daily_review", "开启日常自动保存")
+                    assert "不限次数" in consent["cognition_state"] and "单独撤销" in consent["cognition_state"]
+                    memory(pet, "cognition_confirm")
+                    settled(pet, lambda r: "已开启日常自动保存" in r["cognition_state"])
+                    back(pet)
+                    from m0.tests.daily_memory_integration import plan
+                    text = "我明天打算去旅游。"
+                    a.responder = lambda _, archive: "去哪里呀？" if archive else json.dumps(plan(text, "去旅游"))
+                    day = (datetime.now() + timedelta(days=1)).strftime("%m/%d")
+                    send_from_field(pet, text)
+                    line = f"已自动保存　{text}（{day}）"
+                    inspect(pet, lambda r: line + "　查看　撤回" in r["history"])
+                    memory(pet, "receipt", label="查看")
+                    row = settled(pet, lambda r: "〔自动〕" in r["summary"])
+                    assert row["items"] == ["〔自动〕" + text] and text in row["evidence"]
+                    memory(pet, "recall")
+                    settled(pet, lambda r: r["use_preview"])
+                    memory(pet, "recall")
+                    settled(pet, lambda r: "已撤销" in r["notice"])
+                    inspect(pet, lambda r: line + " · 已撤销文字聊天用途" in r["history"])
+                    memory(pet, "close")
+                    memory(pet, "receipt", label="撤回")
+                    settled(pet, lambda r: "已在本机停止使用" in r["notice"] and not r["items"])
+                    inspect(pet, lambda r: line not in r["history"] and text in r["history"])
+                    result.update(receipt_links=True, version_revoked=True, source_retained=True)
+                    manager(pet)
+                    choose(pet, "revoke", "尚未授权")
+                    back(pet)
+                    result.update(daily_consent_and_revoke=True)
             elif opts.mode == "resident":
                 result = measured(opts, out, pet, core, a, scope, counts)
             elif opts.mode == "races":

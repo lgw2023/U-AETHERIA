@@ -8,7 +8,7 @@ from aetheria_m0.assisted_memory import AssistedMemory
 from aetheria_m0.hybrid_recall import chat_memory
 from aetheria_m0.identity import Rejected
 from aetheria_m0.live import parse_route
-from aetheria_m0.memory_commands import memory_control
+from aetheria_m0.memory_commands import memory_control, remember_request
 from aetheria_m0.memory_relevance import natural_lookup, StructuredQuery
 from aetheria_m0.memory_extraction_v3 import MEMORY_SCHEMA, SCHEMA, parse
 from aetheria_m0.schema_v2 import NATURAL_CHAT, NAMED_REPLY
@@ -77,4 +77,9 @@ class NaturalChat(unittest.TestCase):
 
     def test_questions_and_reported_requests_are_not_controls(self):
         for text in ("你记住了吗？", "记住了什么", "别记住这件事", "她说请记住我", "想记住今天的感觉"):
-            self.assertIsNone(memory_control(text, None, None))
+            self.assertIsNone(memory_control(text))
+            self.assertFalse(remember_request(text))
+        self.assertFalse(remember_request("记住这次教训！"))
+        self.assertTrue(remember_request("帮我记住下周汇报我好紧张"))
+        self.assertIsNone(memory_control("帮我记住下周汇报我好紧张"))
+        self.assertTrue(memory_control("请修改记忆"))
