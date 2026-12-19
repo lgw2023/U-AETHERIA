@@ -247,7 +247,12 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   const system = naturalInstructions({ ...doc, turns: [{ entries: [{role: 'user', text: '测试'}] }], memory: [memory] })
   for (const label of ['角色基础设定', '已审核的长期记忆', '近期对话', '只读', '回执', '用户自己改期'])
     assert.ok(system.includes(label))
-  assert.match(system, /不能猜测具体答案/)
+  for (const prompt of [empty, system]) {
+    assert.match(prompt, /只在开头写一次/)
+    assert.match(prompt, /不要写结束标签/)
+    assert.match(prompt, /不能猜测具体答案/)
+    assert.match(prompt, /实时天气/)
+  }
   assert.doesNotMatch(system, /测试|小林|JSON|grounded_reply|evidence_id|basis|quote/)
 })
 
