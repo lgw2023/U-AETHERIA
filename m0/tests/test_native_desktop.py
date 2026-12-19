@@ -11,7 +11,7 @@ from aetheria_m0.wire import receive, send
 
 class DesktopChannel(unittest.IsolatedAsyncioTestCase):
     async def test_restarted_core_rejects_previous_reply_and_wrong_parent(self):
-        core = SimpleNamespace(generation="a"*32, proactive=SimpleNamespace(presence=None, desktop=None))
+        core = SimpleNamespace(active=None, generation="a"*32, proactive=SimpleNamespace(presence=None, desktop=None))
         parent, child = socket.socketpair()
         reader, writer = await asyncio.open_unix_connection(sock=parent)
         with patch("aetheria_m0.core.diagnostic") as log:
@@ -22,7 +22,8 @@ class DesktopChannel(unittest.IsolatedAsyncioTestCase):
                 await send(writer, dict(nonce="stale", pid=0))
                 await send(writer, dict(nonce=frame["nonce"], pid=os.getpid(), frames=1, visible=True,
                                         desktop=True, poolPeak=0))
-                fresh = await asyncio.wait_for(receive(reader), 1)
+                fresh = await asyncio.wait_for(receive(reader), 2)
+                self.assertTrue(fresh["heartbeat"])
                 self.assertNotEqual(frame["nonce"], fresh["nonce"])
                 await send(writer, dict(nonce=fresh["nonce"], pid=0))
                 await asyncio.wait_for(task, 1)
