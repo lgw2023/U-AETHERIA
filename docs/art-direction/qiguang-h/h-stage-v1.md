@@ -43,7 +43,7 @@ manifest.groups 必须完整声明以下四键，每组引用一个或多个唯�
 
 ## 生产包边界
 
-H0 冻结接口，真实纹理编译器和外部包加载器待 H2。沙盒内置合成层，不接受外部角色文件。与 C03METAL、avatar-stage-v2 和主线默认 DMG 无依赖，不共享格式探测或密钥。
+H0 冻结接口。默认构建使用合成层。[H2 选配构建](h2-signed-stage.md) 提供真实纹理编译器和签名包加载器。与 C03METAL、avatar-stage-v2 和主线默认 DMG 无依赖，不共享格式探测或密钥。
 
 1. 文件名 qiguang-h01.avatar 和同目录 qiguang-h01.avatar.sig。前 8 字节为 ASCII HSTAGE1 加 LF，接 8 字节无符号小端 manifest 长度、32 字节原始 SHA-256（仅 manifest）、UTF-8 JSON、紧排 PNG 区。偏移从 PNG 区首字节 0 起算。包 ≤96 MiB，索引 ≤2 MiB，≤512 张，每张 ≤8 MiB 且解码 ≤2097152 像素。高分母版留在制作端。纹理常驻预算 24 MiB，合成面和解码暂存另计。
 2. manifest 必有 format=h-stage-v1、version=1、packageID、revision、canvas、anchors、groups、layers、images、regions、guards、limits、sourceDigest、licenseRef。canvas 记录 width、height、cropEdges。layers 每项含 id、group、parent、pivot、z、rect、image、可选 mask。parent 为空或指向已声明层。images 每项含 id、offset、length、sha256、width、height。摘要用小写 hex。regions 指定每眼和嘴的所属层、矩形、开口蒙版；guards 指定跟随锚点、遮挡层及保护区；limits 声明各通道的最小、中性、最大值及速率。运行时只取引擎与资源安全区交集。
