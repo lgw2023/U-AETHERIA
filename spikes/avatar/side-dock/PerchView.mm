@@ -640,7 +640,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         // never take part in picking, on either edge.
         BOOL atTop = t > .5;
         CGPoint center = atTop ? _rest.position : _beacon.position;
-        CGRect strip = atTop ? CGRectMake(center.x-76,center.y-4,152,8)
+        CGRect strip = atTop ? CGRectMake(center.x-54,center.y-16,108,20)
                              : CGRectMake(center.x-40,center.y-30,80,60);
         _catchLight.frame = strip;
         _catchMask.frame = CGRectOffset(self.bounds,-strip.origin.x,-strip.origin.y);

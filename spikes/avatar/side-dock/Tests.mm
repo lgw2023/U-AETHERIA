@@ -746,6 +746,9 @@ void testPoses() {
                 assert(rest.opacity==1 && !peek.opacity && rest.affineTransform.a>0);
                 assert(CGPointEqualToPoint(palm.position,rest.position) && palm.opacity && !grip.opacity);
                 assert(CGRectGetMaxY(palm.frame) == rest.position.y);
+                // Fade the reflection before its sampling strip ends on the curved shoulder.
+                CGFloat inward = side==PerchRight ? NSMinX(reflection.frame) : NSWidth(v.frame)-NSMaxX(reflection.frame);
+                assert(inward >= margin+14 && NSMinY(reflection.frame) <= rest.position.y-14);
                 CGFloat y = NSHeight(v.bounds)-ledge;
                 assert(fabs(rest.position.y-y)<.001 && NSMinY(rest.frame)<y && NSMaxY(rest.frame)<NSHeight(v.bounds));
                 CGPathRef path = liquid(v.frame.size,lift,t,true,side,true);

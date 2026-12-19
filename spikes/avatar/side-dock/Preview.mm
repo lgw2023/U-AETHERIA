@@ -185,6 +185,54 @@ static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
         writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
 }
 
+// Same corner as the whisper and blade previews, with extra sampling for
+// the two small contact shadows. The two rows show the settled hover states.
+static BOOL contacts(NSString *dir, NSDictionary *images) {
+    const int width = 252, height = 185, scale = 4;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:(width*2+1)*scale pixelsHigh:(height*2+1)*scale bitsPerSample:8 samplesPerPixel:4
+        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    CGContextRef c = NSGraphicsContext.currentContext.CGContext;
+    CGContextScaleCTM(c,scale,scale);
+    CGContextSetGrayFillColor(c,.62,1);
+    CGContextFillRect(c,CGRectMake(0,0,2*width+1,2*height+1));
+    for (int col : {0,1}) {
+        PerchView *view = [[PerchView alloc] initWithImages:images];
+        view.frame = NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight+perch::restInset);
+        view.motionPaused = YES;
+        view.materialMode = col ? PerchLight : PerchDark;
+        view.expansion = 1;
+        for (int row : {0,1}) {
+            view.hoveringRest = row;
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,col*(width+1),(1-row)*(height+1));
+            CGContextClipToRect(c,CGRectMake(0,0,width,height));
+            backdrop(c,col,NO);
+            NSString *caption = [NSString stringWithFormat:@"%@   /   %@",col ? @"浅色柔雾" : @"深色星雾",
+                                 row ? @"悬停" : @"趴沿"];
+            [caption drawAtPoint:NSMakePoint(15,height-26) withAttributes:@{
+                NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
+                NSForegroundColorAttributeName: col ? [NSColor colorWithWhite:.15 alpha:.9] : NSColor.whiteColor
+            }];
+            CGContextTranslateCTM(c,-28,height-29-NSHeight(view.frame));
+            CGContextSaveGState(c);
+            CGPathRef path = perch::liquid(view.frame.size,0,1,true,PerchRight,true);
+            CGContextAddPath(c,path);
+            CGPathRelease(path);
+            CGContextClip(c);
+            backdrop(c,col,YES);
+            CGContextRestoreGState(c);
+            [view.subviews[1].layer renderInContext:c];
+            CGContextRestoreGState(c);
+        }
+    }
+    [NSGraphicsContext restoreGraphicsState];
+    return [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+        writeToFile:[dir stringByAppendingPathComponent:@"contacts.png"] atomically:YES];
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -223,6 +271,7 @@ int main() {
                 return 1;
             }
         }
+        if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
         for (int pair : {0,1,2,3,4,5}) {
             if (!comparison([args[1] stringByDeletingLastPathComponent], images, pair)) return 1;
         }
