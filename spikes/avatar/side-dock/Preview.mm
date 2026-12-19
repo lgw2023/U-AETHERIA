@@ -112,23 +112,27 @@ static NSButton *findButton(NSView *view, NSString *hint) {
     return nil;
 }
 
-static BOOL whisper(NSString *dir, NSString *path, NSString *backPath, NSInteger pair) {
+static BOOL comparison(NSString *dir, NSString *path, NSString *backPath, NSInteger pair) {
+    BOOL blade = pair >= 4;
+    NSRect frame = blade ? perch::bladeFrame(NSMakeRect(0,0,1440,1000),PerchRight)
+                         : NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight);
+    frame.origin = NSZeroPoint;
+    CGFloat column = NSWidth(frame)+32, height = NSHeight(frame)+(blade ? 28 : 32);
     NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
-        pixelsWide:1922 pixelsHigh:1168 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        pixelsWide:2*(2*column+1) pixelsHigh:2*height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
         colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
     CGContextRef c = NSGraphicsContext.currentContext.CGContext;
     CGContextScaleCTM(c, 2, 2);
     CGContextSetGrayFillColor(c, .65, 1);
-    CGContextFillRect(c, CGRectMake(0,0,961,584));
+    CGContextFillRect(c, CGRectMake(0,0,2*column+1,height));
     for (int i : {0,1}) {
         BOOL white = pair == 1 && i, left = pair == 2;
-        BOOL light = pair == 1 || (left && i);
+        BOOL light = pair == 1 || (pair >= 2 && i);
         PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:backPath != nil];
         PerchAvatarLayer *back = backPath ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
         PerchView *view = [[PerchView alloc] initWithAvatar:front back:back];
-        NSRect frame = NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight);
         NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
             backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
@@ -138,22 +142,28 @@ static BOOL whisper(NSString *dir, NSString *path, NSString *backPath, NSInteger
         view.materialMode = light ? PerchLight : PerchDark;
         view.dockSide = left ? PerchLeft : PerchRight;
         view.chat = [[DockChatView alloc] initWithService:[DockMockChatService new]];
+        view.chat.blade = blade;
         view.expansion = 1;
         [view layoutSubtreeIfNeeded];
-        if ((pair == 0 && i) || (pair == 1 && !i) || left) {
+        if ((pair == 0 && i) || (pair == 1 && !i) || left || pair == 3 || pair == 4) {
             NSButton *b = findButton(view.chat, @"查看记忆");
+            if (!b) return NO;
+            [b sendAction:b.action to:b.target];
+        }
+        if (blade) {
+            NSButton *b = findButton(view.chat,pair == 4 ? @"切换会话" : @"记忆星匣");
             if (!b) return NO;
             [b sendAction:b.action to:b.target];
         }
         [view layoutSubtreeIfNeeded];
         CGContextSaveGState(c);
-        CGContextTranslateCTM(c, 481*i, 0);
-        CGContextClipToRect(c, CGRectMake(0,0,480,584));
+        CGContextTranslateCTM(c, (column+1)*i, 0);
+        CGContextClipToRect(c, CGRectMake(0,0,column,height));
         if (white) {
             CGContextSetGrayFillColor(c, 1, 1);
-            CGContextFillRect(c, CGRectMake(0,0,480,584));
+            CGContextFillRect(c, CGRectMake(0,0,column,height));
         } else backdrop(c, light, NO);
-        CGContextTranslateCTM(c, left ? 0 : 32, 16);
+        CGContextTranslateCTM(c, left ? 0 : 32, blade ? 14 : 16);
         CGContextSaveGState(c);
         CGPathRef shape = perch::liquid(frame.size, 0, 1, true, view.dockSide);
         CGContextAddPath(c,shape);
@@ -173,7 +183,7 @@ static BOOL whisper(NSString *dir, NSString *path, NSString *backPath, NSInteger
         [window close];
     }
     [NSGraphicsContext restoreGraphicsState];
-    NSString *name = @[@"dark.png", @"light.png", @"left.png"][pair];
+    NSString *name = @[@"dark.png", @"light.png", @"left.png", @"whisper.png", @"blade.png", @"memories.png"][pair];
     return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
         writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
 }
@@ -207,8 +217,8 @@ int main() {
                 return 1;
             }
         }
-        for (int pair : {0,1,2}) {
-            if (!whisper([args[1] stringByDeletingLastPathComponent], front, back, pair)) return 1;
+        for (int pair : {0,1,2,3,4,5}) {
+            if (!comparison([args[1] stringByDeletingLastPathComponent], front, back, pair)) return 1;
         }
         NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         return [png writeToFile:args[1] atomically:YES] ? 0 : 1;

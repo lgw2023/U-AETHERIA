@@ -6,6 +6,8 @@ build="$(cd "$(dirname "$0")" && pwd)/build.sh"
 # paths are compiled in, and a checkout works with generated fixtures alone.
 app=${PERCH_APP:-}
 mode=${1:-perch}
+printf '%s\n' '轻点角色展开轻语，⌘⇧E 切换全高侧刃，Esc 回到栖息。' \
+    '右键查看 ⌃⌥Space 状态。若已被占用，可在菜单中改用 ⌃⌥⇧Space。' >&2
 case "$mode" in
     perch) image=${PERCH_IMAGE:-} ;;
     front) image=${PERCH_FRONT_IMAGE:-} ;;
