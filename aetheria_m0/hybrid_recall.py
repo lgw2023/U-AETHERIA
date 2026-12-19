@@ -19,7 +19,7 @@ from .local_intent import Candidate, rank_admitted
 from .memory import VISIBILITY, digest
 from .memory_embedding import DIM, MODEL, VOCAB_SHA256, Encoder
 from .memory_relevance import current_only, MAX_ELIGIBLE, VM_BUDGET
-from .turn_privacy import private
+from .turn_privacy import private, sensitive_turn
 
 DEADLINE = 0.135  # Leave scheduling headroom below the 150ms foreground ceiling.
 PAGE = min(32, MAX_ELIGIBLE)
@@ -57,7 +57,7 @@ def authority(store, request):
         or request.route.get("reply_schema") != NATURAL_CHAT
         or request.route.get("role_schema") != "semantic_roles_v1"
         or current_only(request.user_input)
-        or private(request.user_input)
+        or sensitive_turn(request.user_input)
     ):
         raise Rejected("not_applicable")
     _, policy = store.cognitive.live_permission(scope, request.recipient, request.route)

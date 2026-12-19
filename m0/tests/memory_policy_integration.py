@@ -207,6 +207,20 @@ async def scenario(s, realtime=False):
     assert cognition(s, "status")["batch"]["used"] == 0
     print("HTTP crosses midnight and unrelated forget, charge stayed on admission day")
 
+    # Sensitive messages can be sent for an answer but never replayed as
+    # recent history. Keep both sides of the exchange in local history.
+    secret = "今天聊到了工资和病历，好烦。"
+    reply = "先歇一会，别急着解释。"
+    later = "方便陪我聊点别的吗？"
+    s.endpoint.responder = lambda *_: reply
+    for message in (secret, later):
+        await completed(s, await submit(s, message))
+    assert db.execute("SELECT 1 FROM conversation_history WHERE content=?", (secret,)).fetchone()
+    assert not s.endpoint.archives[secret].get("turns")
+    assert not s.endpoint.archives[secret].get("memory")
+    assert all(x not in str(s.endpoint.archives[later]) for x in (secret, reply))
+    print("sensitive turn answered once and retained locally without replay")
+
 
 if __name__ == "__main__":
     os.environ.pop("AETHERIA_DEV_CONTINUOUS", None)

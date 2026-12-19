@@ -46,3 +46,11 @@ CURRENT_ONLY = re.compile(
 
 def current_only(text):
     return private(text) or bool(CURRENT_ONLY.search("".join(text.split())))
+
+
+def sensitive_turn(text):
+    """Do not reuse a sensitive exchange as background in later live requests."""
+    from .memory_extractor import SENSITIVE
+    normalized = compact(text)
+    return bool(SENSITIVE.search(normalized) or any(
+        word in normalized for word in ("工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))

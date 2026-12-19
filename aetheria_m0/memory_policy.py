@@ -6,7 +6,7 @@ from . import full_message_claim
 from .identity import Rejected, new_id
 from .memory import digest
 from .memory_review_authority import review_payload
-from .turn_privacy import compact
+from .turn_privacy import compact, sensitive_turn
 
 CATEGORIES = {"preference", "plan", "people"}
 
@@ -69,9 +69,9 @@ def decisions(db, batch):
 
 def clean(text):
     normalized = compact(text).casefold()
-    return (full_message_claim.structured_source(text)
+    return (full_message_claim.structured_source(text) and not sensitive_turn(text)
             and not any(word in normalized for word in ("傻逼", "操你", "他妈的", "狗屎", "妈的", "fuck", "shit",
-                "操他", "草泥马", "傻叉", "混蛋", "确诊", "药量", "性病", "病历", "工资", "自残", "癌症")))
+                "操他", "草泥马", "傻叉", "混蛋")))
 
 
 _UNCERTAIN = ("如果", "假如", "也许", "可能会", "说不定", "要是", "不一定", "或许", "未必", "假使")
