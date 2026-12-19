@@ -122,6 +122,10 @@ class Contract(unittest.TestCase):
                                         [dict(content=text)])
 
         self.assertEqual([r[2]["kind"] for r in parse(habit, relation)], ["event", "relation"])
+        copied = dict(habit, actor=dict(actor, external_id=actor["mention"]))
+        self.assertEqual(parse(copied)[0][2]["actor"]["external_id"], "p1")
+        with self.assertRaises(Rejected):
+            parse(dict(habit, actor=dict(actor, external_id="database_key")))
         with self.assertRaises(Rejected):
             parse(dict(habit, actor=dict(actor, mention="小遥")))
         with self.assertRaises(Rejected):
