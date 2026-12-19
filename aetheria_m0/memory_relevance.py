@@ -1,15 +1,11 @@
 """Local Chinese lookup cues. A cue selects an existing statement, never a new fact."""
 from dataclasses import dataclass
 import re
-from typing import TYPE_CHECKING
 
 from . import named_event
-from .legacy_reply import PROGRESS_TOPIC
 from .turn_privacy import current_only
 
-if TYPE_CHECKING:
-    from . import progress_event
-
+PROGRESS_TOPIC = "interaction.progress"  # Read-only historical namespace.
 VERSION = "zh-topic-phrase-v29"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
@@ -97,10 +93,9 @@ class RecallQuery:
     values: tuple
     phrases: tuple
     event: tuple | None = None
-    progress: "progress_event.Query | None" = None
 
     def __bool__(self):
-        return bool(self.progress or self.event or self.topics or self.values or self.phrases)
+        return bool(self.event or self.topics or self.values or self.phrases)
 
     @classmethod
     def literal(cls, terms):
@@ -109,7 +104,7 @@ class RecallQuery:
     def score(self, topic, content, *, received_at=None, now=None):
         if self.event:
             return 300 if named_event.matches(self.event, topic, content, received_at, now) else 0
-        if self.progress or topic.startswith((named_event.TOPIC + ".", PROGRESS_TOPIC + ".")):
+        if topic.startswith((named_event.TOPIC + ".", PROGRESS_TOPIC + ".")):
             return 0
         text = content[:512].lower()
         if (self.topics or self.values) and NEGATIVE_PREFERENCE.search(text):
@@ -151,37 +146,12 @@ class LocalKeywordQuery:
         text = text.strip().lower()
         if current_only(text):
             return RecallQuery((), (), ())
-        from . import narrative, progress_event, shared_scene
-        event = named_event.lookup(text)
-        if (event and not shared_scene.REMEMBER.fullmatch(text)
-                and not (clarified_scene and shared_scene.SHORT.fullmatch(text))):
+        if event := named_event.lookup(text):
             return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
         if current := current_preference(text.rstrip('？?')):
             return current
-        # A whole account of a handover may name "他们". Only these closed
-        # forms can refer to the user's own arrangement before OTHER filters.
-        if shared := narrative.continuation(text):
-            phase, cue = shared
-            return RecallQuery((), (), (), progress=progress_event.Query("narrative", cue=cue, phase=phase))
-        # A relative after "纪念" is the object of the verb. A bare
-        # pronoun still requires an adjacent, approved owner account.
-        if progress_event.KEPT_FOLLOW.fullmatch(text):
-            return RecallQuery((), (), (), progress=progress_event.Query("occasion", phase="kept_follow"))
-        if detail := progress_event.ATTRIBUTED_DETAIL.fullmatch(text):
-            phrase = detail["actor"] + detail["work"]
-            if (progress_event.valid_cue(phrase) and not re.search(
-                    r"^听|据|猜|想|认为|看来|大概|或许|估计|应该|转述|似乎|不许|假装|比如|假定|指令|说|问|[吗呢吧]", text)):
-                # A detail alone has no item key. Only an adjacent owner
-                # statement can supply it, after the normal history checks.
-                return RecallQuery((), (), (), progress=progress_event.Query(
-                    "occasion", phase="kept_detail", anchor=phrase, result=detail["result"]))
-            return RecallQuery((), (), ())
-        if not OTHER.search(text) and not BENEFICIARY.search(text):
-            progress = progress_event.lookup(text)
-            if progress and (not NON_RECALL.search(text) or progress.phase in ("change", "reason", "absence", "purpose", "comparison", "kept")):
-                return RecallQuery((), (), (), progress=progress)
         active = []
         for part in CLAUSES.split(text):
             part = part.strip()
@@ -237,7 +207,6 @@ class LocalKeywordQuery:
 
 class StructuredQuery:
     """Score only rows already admitted by MemoryProjection, without parsing the user's language."""
-    progress = None
     event = None
 
     def __init__(self, decision, *, restricted=False):

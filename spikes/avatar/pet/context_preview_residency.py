@@ -73,8 +73,10 @@ def audit(out):
         asyncio.run(gone(pid_to_check))
     save(out / "window-links.json", links)
     resources = {}
-    for role in samples[0]["processes"]:
-        group = [s["processes"][role] for s in samples]
+    for role in set.union(*(set(s["processes"]) for s in samples)):
+        group = [s["processes"][role] for s in samples if role in s["processes"]]
+        if role != "dsh":
+            assert len(group) == len(samples)
         assert len({row["pid"] for row in group}) == 1
         resources[role] = {
             k: {"median": round(median(row[k] for row in group), 3), "peak": max(row[k] for row in group)}

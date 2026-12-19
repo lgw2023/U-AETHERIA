@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from .credential_binding import BINDING, available, database_scope
 from .wire import ProtocolError
-from .schema_v2 import NAMED_CHATS, NATURAL_CHAT
+from .schema_v2 import NATURAL_CHAT
 
 BASE_CATEGORIES = ["current_input", "character_identity", "recent_conversation_text"]
 CATEGORIES = BASE_CATEGORIES
@@ -39,7 +39,7 @@ def route_persona_enabled(route):
 
 def style_grant(public, grant):
     return (public.get("data_categories") in STYLE_ROUTES and public.get("version") == 2
-            and public.get("reply_schema") in NAMED_CHATS
+            and public.get("reply_schema") == NATURAL_CHAT
             and sha256(json.dumps(public, sort_keys=True).encode()).hexdigest() == grant)
 
 
@@ -109,7 +109,11 @@ def read_route(directory):
             scope = database_scope(directory)
         except (OSError, sqlite3.Error):
             pass  # Missing or replaced identity cannot use a loaded item.
-    return parse_route(raw, scope)
+    route = parse_route(raw, scope)
+    # Older unnamed grants selected the reply protocol via a process flag.
+    if route.public and route.public.get("reply_schema") != NATURAL_CHAT and route.state != "disabled":
+        return LiveRoute(route.public, route.grant, route.revision, "natural_chat_required")
+    return route
 
 
 # A new grant binds the effective token ceiling and generation controls.
@@ -123,11 +127,13 @@ def parse_route(raw, scope=None):
         data = json.loads(raw)
         if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2):
             raise ValueError
+        if str(data.get("reply_schema", "")).startswith("grounded_reply_"):
+            return LiveRoute({}, "", revision, "natural_chat_required")
         fields, ceiling = FIELDS, 2048
         if data["version"] == 2:
             fields = FIELDS | {"thinking", "thinking_effort", "public_chars"}
             if "reply_schema" in data:
-                if data["reply_schema"] not in NAMED_CHATS:
+                if data["reply_schema"] != NATURAL_CHAT:
                     raise ValueError
                 fields |= {"reply_schema"}
                 if "role_schema" in data:
@@ -171,7 +177,9 @@ def parse_route(raw, scope=None):
         return LiveRoute({}, "", revision, "invalid_configuration")
     state = "disabled"
     if enabled:
-        if approved != grant:
+        if data.get("reply_schema") != NATURAL_CHAT and approved == grant:
+            state = "natural_chat_required"
+        elif approved != grant:
             state = "approval_required"
         elif not available(data, scope):
             state = "credential_missing"

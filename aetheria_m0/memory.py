@@ -508,18 +508,11 @@ class Memory:
             return eligible(row["topic"], content)
         if local and assisted:
             from . import named_event
-            from .legacy_reply import PROGRESS_TOPIC
+            from .memory_relevance import PROGRESS_TOPIC
             from .full_message_claim import editable, eligible_source
             if row["memory_type"] == "summary" and eligible_source(content):
                 if row["topic"].startswith(PROGRESS_TOPIC + "."):
-                    from . import progress_event
-                    entry = progress_event.parse(content)
-                    if not entry or not row["topic"].startswith(entry.prefix):
-                        return False
-                    if entry.cue:
-                        before = progress_event.parse(row["content"])
-                        return bool(before and before.cue == entry.cue)
-                    return True
+                    return False
                 event = named_event.parse(content)
                 return bool(event and event.topic == row["topic"] and event.content == content)
             return row["memory_type"] == "fact" and editable(row["topic"], content)

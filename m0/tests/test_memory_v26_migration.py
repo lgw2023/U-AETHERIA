@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from aetheria_m0 import core, named_event, progress_event
+from aetheria_m0 import core, named_event
 from aetheria_m0.full_message_claim import parse_result
 from aetheria_m0.identity import Rejected, new_id, now_ms
 from aetheria_m0.memory import VISIBILITY
@@ -272,8 +272,9 @@ class TypedNamespaceTests(unittest.TestCase):
 
     def test_same_suffix_separate_heads_and_selective_supersession(self):
         for text, prefix in (("我们俩今天把第一次一起等日出这件事叫作「木槿微光」。", named_event.TOPIC),
-                             ("我们第一次一起去植物园，我没买票，在外面等了一会儿。", progress_event.TOPIC)):
-            claim = parse_result(fact(text, prefix), text, source_id=new_id()).claim
+                             ("我们第一次一起去植物园，我没买票，在外面等了一会儿。", "interaction.progress")):
+            claim = (Claim("summary", "owner", prefix + ".scene." + new_id(), text)
+                     if prefix == "interaction.progress" else parse_result(fact(text, prefix), text, source_id=new_id()).claim)
             self.assertTrue(claim.topic.startswith(prefix + "."))
             cid, _ = self.propose(claim)
             self.memory.review(self.pair[1], cid, new_id(), dict(action="accept", expected_version=1))

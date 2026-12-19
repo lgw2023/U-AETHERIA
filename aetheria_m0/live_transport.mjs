@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
-import { exact, modernReplies } from './reply_wire.mjs'
+import { exact } from './reply_wire.mjs'
 import { Witness } from './text_witness.mjs'
 import { sendExtraction } from './extraction_transport.mjs'
 import { sendProactive } from './proactive_transport.mjs'
@@ -165,17 +165,12 @@ const fields = new Set(['values', 'core_trait', 'self_definition', 'boundaries',
 // level and a shared output ceiling. Never override the grant with SDK defaults.
 const naturalChat = 'natural_chat_v1'
 export function generationOptions(config, schema, body) {
-  if (config.version !== 2) {
-    if ([naturalChat, 'grounded_reply_v3'].includes(schema) || Object.hasOwn(config, 'reply_schema')) throw Error('unapproved_generation')
-    return { thinking: body.thinking }
-  }
-  const named = Object.hasOwn(config, 'reply_schema')
-  if (named && ![naturalChat, 'grounded_reply_v3'].includes(config.reply_schema)) throw Error('unapproved_generation')
-  if (schema === naturalChat && (config.role_schema !== 'semantic_roles_v1' || (config.public_chars ?? 0) !== 0))
+  if (config.version !== 2 || schema !== naturalChat || config.reply_schema !== naturalChat ||
+      config.role_schema !== 'semantic_roles_v1' || (config.public_chars ?? 0) !== 0)
     throw Error('unapproved_generation')
   const type = config.thinking ?? 'enabled'
   const effort = config.thinking_effort ?? 'max'
-  if (schema !== (named ? config.reply_schema : 'grounded_reply_v2') || config.model !== 'deepseek-flash' ||
+  if (config.model !== 'deepseek-flash' ||
       !['enabled', 'disabled'].includes(type) || !['low', 'high', 'max'].includes(effort))
     throw Error('unapproved_generation')
   return type === 'disabled' ? { thinking: { type } } : { thinking: { type }, output_config: { effort } }
@@ -414,39 +409,20 @@ if (env.AETHERIA_LIVE_CONFIG) {
     }
     const memoryAllowed = config.data_categories.includes('approved_character_memory')
     const personaAllowed = config.data_categories.includes('approved_character_persona')
-    const natural = textHandoff && admission.guidance?.schema === naturalChat
-    const structuredReply = textHandoff && ['grounded_reply_v1', ...modernReplies].includes(admission.guidance?.schema)
-    if (natural) {
-      if (!exact(admission.guidance, ['schema'])) throw Error('invalid_guidance')
-      validateArchive(archive, memoryAllowed, personaAllowed, config.data_categories.includes('current_emotion_style'), true)
-    } else if (structuredReply) {
-      const { grounding, ...approved } = archive
-      if (!grounding || config.role_schema !== grounding.role_schema ||
-          !exact(admission.guidance, ['schema']) || grounding.schema !== admission.guidance.schema ||
-          (modernReplies.includes(grounding.schema) && grounding.public_chars !== (config.public_chars ?? 0)))
-        throw Error('invalid_grounding')
-      validateArchive(approved, memoryAllowed, personaAllowed,
-        grounding.schema === 'grounded_reply_v3' && config.data_categories.includes('current_emotion_style'))
-    } else {
-      validateArchive(archive, memoryAllowed, personaAllowed)
-    }
+    if (!textHandoff || !exact(admission.guidance, ['schema']) || admission.guidance.schema !== naturalChat)
+      throw Error('natural_chat_required')
+    validateArchive(archive, memoryAllowed, personaAllowed, config.data_categories.includes('current_emotion_style'), true)
     if ('memory' in archive) {
       if (!Array.isArray(archive.memory) || archive.memory.length < 1 || archive.memory.length > 5 ||
-          archive.memory.some(item => !validMemory(item, natural)))
+          archive.memory.some(item => !validMemory(item, true)))
         throw Error('unapproved_context_category')
     }
 
     // The coding-agent profile adds workspace and system metadata. Select only the approved text
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
     const generation = generationOptions(config, admission.guidance?.schema, body)
-    const legacy = natural ? null : await import('./legacy_reply.mjs')
-    const system = natural ? naturalInstructions(archive)
-      : structuredReply ? legacy.groundedInstructions(archive)
-      : legacy.conversationInstructions(archive, admission.text, Boolean(textHandoff), admission.guidance)
-    const context = natural ? marker + JSON.stringify({ ...archive, turns: archive.turns.length ? archive.turns : undefined })
-      : structuredReply && archive.grounding.role_schema === 'semantic_roles_v1'
-      ? admission.context.slice(0, markerIndex + marker.length) + JSON.stringify(legacy.labelSources(archive))
-      : admission.context
+    const system = naturalInstructions(archive)
+    const context = marker + JSON.stringify({ ...archive, turns: archive.turns.length ? archive.turns : undefined })
     const render = context => JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true,
       ...generation,
@@ -456,27 +432,10 @@ if (env.AETHERIA_LIVE_CONFIG) {
       ] }],
     })
     // Stay within the recovery witness limit without truncating evidence.
-    let payload = render(context)
-    if (structuredReply && context !== admission.context && Buffer.byteLength(payload) > 65536) payload = render(admission.context)
+    const payload = render(context)
     const prefix = env.AETHERIA_LIVE_WITNESS
     const wire = { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
       headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) }
-    if (textHandoff) return sendText(String(url), wire, prefix, natural || modernReplies.includes(admission.guidance?.schema))
-    const recordRequest = () => writeFileSync(prefix + '.request.json', payload, { mode: 0o600, flag: 'wx' })
-    const response = await sendCurrent(url, wire, recordRequest)
-    const requestId = ['request-id', 'x-request-id', 'x-deepseek-request-id'].map(k => response.headers.get(k)).find(Boolean)
-    writeFileSync(prefix + '.response.json', JSON.stringify({ status: response.status, request_id: requestId ?? null }),
-      { mode: 0o600, flag: 'wx' })
-    if (!response.body || !response.ok) return response
-    // Preserve raw service-provided usage/IDs in private evidence. Forward the original bytes
-    // with backpressure and cancellation; the SDK remains the sole interpreter of the stream.
-    let bytes = 0
-    const record = new TransformStream({ transform(chunk, controller) {
-      bytes += chunk.length
-      if (bytes > 1024 * 1024) throw Error('response_size_limit')
-      appendFileSync(prefix + '.sse', chunk, { mode: 0o600 })
-      controller.enqueue(chunk)
-    } })
-    return new Response(response.body.pipeThrough(record), { status: response.status, headers: response.headers })
+    return sendText(String(url), wire, prefix, true)
   }
 }

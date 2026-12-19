@@ -10,7 +10,7 @@ from aetheria_m0.identity import Rejected
 from aetheria_m0.live import parse_route
 from aetheria_m0.memory_commands import memory_control, remember_request
 from aetheria_m0.memory_extraction_v3 import MEMORY_SCHEMA, SCHEMA, parse
-from aetheria_m0.schema_v2 import NATURAL_CHAT, NAMED_REPLY
+from aetheria_m0.schema_v2 import NATURAL_CHAT
 from aetheria_m0.service_settings import document
 from aetheria_m0.store import Store
 from m0.tests.live_integration import configure
@@ -21,8 +21,12 @@ class NaturalChat(unittest.TestCase):
     def test_new_grant_no_inherited_public_cutoff(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = configure(Path(tmp), SimpleNamespace(server_port=8123))
-        cfg.update(version=2, model="deepseek-flash", role_schema="semantic_roles_v1", reply_schema=NAMED_REPLY)
-        cfg["approved_scope"] = parse_route(json.dumps(cfg).encode()).grant
+        for version in (1, 2, 3):
+            cfg.update(reply_schema=f"grounded_reply_v{version}")
+            retired = parse_route(json.dumps(cfg).encode())
+            self.assertEqual(retired.state, "natural_chat_required")
+            self.assertFalse(retired.enabled or retired.grant)
+        cfg["approved_scope"] = "previous"
         cfg.update(reply_schema=NATURAL_CHAT)
         route = parse_route(json.dumps(cfg).encode())
         self.assertEqual(route.state, "approval_required")

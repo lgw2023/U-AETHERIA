@@ -55,7 +55,7 @@ def traffic():
         yield counts
 
 
-def apply(pet, endpoint, *, memory=False, persona=False, calls=3, ref=REF, failed=None, model="a14-fixture"):
+def apply(pet, endpoint, *, memory=False, persona=False, calls=3, ref=REF, failed=None, model="deepseek-flash"):
     fields = dict(service="本机文字服务", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
                   model=model, credential_ref=ref, max_calls=calls, max_output_tokens=180,
                   memory=memory, persona=persona)
@@ -202,7 +202,7 @@ def run(opts):
             assert opened["status"]["state"] == "unconfigured" and opened["draft"]["data_categories"] == BASE_CATEGORIES
             assert settings(pet, "open")["window"] == opened["window"]
             daily = opts.mode == "natural" and os.getenv("AETHERIA_DEV_CONTINUOUS") == "1"
-            receipt = apply(pet, a, memory=daily, calls=12 if daily and os.getenv("AETHERIA_MEMORY_ONNX_DIR") else 4 if daily else 3, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
+            receipt = apply(pet, a, memory=daily, calls=12 if daily and os.getenv("AETHERIA_MEMORY_ONNX_DIR") else 4 if daily else 3, model="deepseek-flash")
             save(out/"first-settings.json", receipt)
             create_source(pet, core)
             scope = new_conversation(pet)

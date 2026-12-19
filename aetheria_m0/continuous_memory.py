@@ -777,11 +777,7 @@ class ContinuousMemory(AssistedMemory):
                 if self.core.schema:
                     fact = full_message_claim.structured_result(output, plan["text"])
                 else:
-                    from . import visit
-                    fact = full_message_claim.parse_result(
-                        output, plan["text"], source_id=row["source_event_id"],
-                        predecessor=lambda phase: visit.predecessor(self.db, row, phase),
-                    )
+                    fact = full_message_claim.parse_result(output, plan["text"])
                 if fact and self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(), fact.claim.topic):
                     fact = None
                 if fact:

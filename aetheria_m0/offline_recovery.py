@@ -67,7 +67,7 @@ async def recover(state, node, dsh):
                 raise ProtocolError("database_integrity")
             store.interrupted()
             recovered = []
-            if route and route.state == "credential_missing":
+            if route and route.state == "credential_missing" and route.public.get("reply_schema") == "natural_chat_v1":
                 # Reconstruct the reviewed recipient from the pinned record only.
                 # Verification still checks current grants and non-secret generation.
                 config = SimpleNamespace(state=state, node=node, dsh=dsh, adapter="live")

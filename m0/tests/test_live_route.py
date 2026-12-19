@@ -46,7 +46,7 @@ class LiveGateTests(unittest.TestCase):
             self.stopped("credential_missing")
         self.file.write_text(json.dumps({**data, "enabled": False}))
         self.stopped("disabled")
-        for field, value in (("endpoint", "https://example.org/anthropic"), ("model", "other-text"),
+        for field, value in (("endpoint", "https://example.org/anthropic"), ("thinking_effort", "low"),
                              ("max_calls", 1), ("credential_ref", "AETHERIA_OTHER_KEY"),
                              ("data_categories", MEMORY_CATEGORIES)):
             with self.subTest(field=field):
@@ -64,7 +64,7 @@ class LiveGateTests(unittest.TestCase):
                 self.file.write_text(json.dumps({**data, field: value}))
                 self.stopped("invalid_configuration")
 
-    def test_v1_config_does_not_auto_enable_memory_and_memory_scope_changes_grant(self):
+    def test_base_config_does_not_auto_enable_memory_and_memory_scope_changes_grant(self):
         base = configure(self.root, SimpleNamespace(server_port=9527))
         base_route = read_route(self.root)
         self.assertFalse(base_route.memory_enabled)
@@ -75,7 +75,7 @@ class LiveGateTests(unittest.TestCase):
         self.store.memory.review(scope.character_id, cid, "accept-workday", {"action": "accept", "expected_version": 1})
 
         doc, meta = build_context(self.store, scope, live=base_route)
-        self.assertEqual(set(doc), {"version", "identity", "turns"})
+        self.assertEqual(set(doc), {"version", "identity", "turns", "local_date"})
         self.assertNotIn("memory", doc)
         self.assertNotIn("cognitive_manifest", meta)
 
@@ -114,7 +114,7 @@ class LiveGateTests(unittest.TestCase):
             self.assertEqual(template["max_calls"], expected_calls)
             self.assertEqual(template["data_categories"], expected_cats)
 
-    def test_four_grants_preserve_the_two_pre_a12_fingerprints(self):
+    def test_four_grants_and_unnamed_protocol_retirement(self):
         endpoint = SimpleNamespace(server_port=9527)
         grants = []
         for cats, memory, persona in ((BASE_CATEGORIES, False, False), (MEMORY_CATEGORIES, True, False),
@@ -135,9 +135,11 @@ class LiveGateTests(unittest.TestCase):
                         self.file.write_text(json.dumps({**cfg, "data_categories": other}))
                         self.assertEqual(read_route(self.root).state, "approval_required")
         self.assertEqual(len(set(grants)), 4)
-        # Origin/main before A12, same fixture endpoint/model/limits.
-        self.assertEqual(grants[:2], ["f8353ec443a38bddc29bb021b9047dd5266ca6ed12d90666a095ceddf816187d",
-                                      "750ff79257d238cd7155a15d3187eb35f37f7f418866e5509b3faecc4f1e0d79"])
+        for version in (1, 2):
+            old = {k: v for k, v in cfg.items() if k not in ("reply_schema", "role_schema")}
+            self.file.write_text(json.dumps(dict(old, version=version)))
+            self.stopped("natural_chat_required")
+            self.assertFalse(read_route(self.root).enabled)
 
     def test_modes_conflict_at_both_entry_points(self):
         for command in ("start", "_core"):
