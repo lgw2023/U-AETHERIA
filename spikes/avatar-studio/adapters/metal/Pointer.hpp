@@ -16,6 +16,7 @@ struct PointerSample {
 - (void)updatePassThrough;
 @property(nonatomic) NSInteger hits, misses;
 - (Event)take;
+- (BOOL)hasPendingInput;
 - (void)cancel;
 @end
 
@@ -25,6 +26,7 @@ struct PointerSample {
     NSPoint _anchor, _down, _lastPoint;
     double _nextCheck;
 }
+- (BOOL)hasPendingInput { return !_events.empty(); }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)cancel {
     _events.clear();
