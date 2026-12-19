@@ -130,6 +130,7 @@ def build(args):
                 AetheriaAvatarTrust=trust, CFBundleVersion=output("git", "rev-list", "--count", "HEAD"), LSUIElement=True,
                 LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
                 NSHumanReadableCopyright="U-AETHERIA contributors",
+                NSFocusStatusUsageDescription="启用声音时检查专注状态，以便在勿扰期间保持静音。",
                 AetheriaPrivacyDescription="本机保存角色与会话。启用文字服务后，按确认的范围向接收方发送资料。",
                 NSAppTransportSecurity={"NSAllowsArbitraryLoads": False})
     (app/"Contents/Info.plist").write_bytes(plistlib.dumps(info))
