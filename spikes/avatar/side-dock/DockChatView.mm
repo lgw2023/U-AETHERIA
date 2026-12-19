@@ -381,6 +381,16 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     return row;
 }
 
+- (void)receiveOpening:(DockMessage *)message {
+    [_service appendOpening:message];
+    DockRow *row = [self append:message];
+    if (message.memory) {
+        row.opened = YES;
+        row.reveal = 1;
+    }
+    [self arrange:YES];
+}
+
 - (void)setLight:(BOOL)light {
     _light = light;
     self.appearance = [NSAppearance appearanceNamed:light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];

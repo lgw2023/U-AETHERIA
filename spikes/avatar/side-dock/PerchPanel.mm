@@ -1,4 +1,6 @@
 #import "DockHotKey.h"
+#import "DockProactiveService.h"
+#import "DockWhisperPanel.h"
 #import <QuartzCore/QuartzCore.h>
 #import "DockChatView.h"
 #import "PerchPanel.h"
@@ -16,6 +18,12 @@ static NSRect safeArea(NSScreen *screen) {
     NSTimer *_transition;
     DockHotKey *_hotKey;
     id<DockChatService> _service;
+    id<DockProactiveService> _proactive;
+    DockWhisperPanel *_pill;
+    DockWhisperItem *_item;
+    NSTimer *_expiry;
+    CFTimeInterval _deadline, _remaining;
+    BOOL _locked, _screenAsleep, _systemAsleep, _inactive;
     NSRect _restFrame, _openFrame;
     id _globalMonitor, _localMonitor;
     NSUserDefaults *_preferences;
@@ -23,7 +31,7 @@ static NSRect safeArea(NSScreen *screen) {
     NSPoint _pressPoint;
     NSRect _frameCache, _visibleCache;
     CGFloat _ratio;
-    CGFloat _grabY, _extension;
+    CGFloat _grabY, _extension, _targetLift;
     NSPoint _lastPointer;
     NSTimer *_motion, *_tracking, *_proximity;
     NSPoint _lastFarPoint;
@@ -68,6 +76,110 @@ static NSRect safeArea(NSScreen *screen) {
     };
 }
 
+- (void)syncSuppression {
+    _proactive.suppressed = _sleeping || _expanded || _transition || _item || !_service;
+}
+
+- (void)connectProactive:(id<DockProactiveService>)service {
+    [self dismiss:DockWhisperSuppressed];
+    [_proactive invalidate];
+    _proactive = service;
+    __weak PerchPanel *weak = self;
+    service.deliver = ^(DockWhisperItem *item) { [weak showWhisper:item]; };
+    service.mutedUntil = [_preferences objectForKey:@"mutedUntil"];
+    [self syncSuppression];
+    service.demoEnabled = [_preferences boolForKey:@"demoEnabled"];
+}
+
+- (void)updateCountdown:(BOOL)paused {
+    if (paused && _expiry) {
+        _remaining = MAX(2.5, _deadline - CACurrentMediaTime());
+        [_expiry invalidate];
+        _expiry = nil;
+    } else if (!paused && !_expiry && _item) {
+        _deadline = CACurrentMediaTime() + _remaining;
+        __weak PerchPanel *weak = self;
+        _expiry = [NSTimer scheduledTimerWithTimeInterval:_remaining repeats:NO block:^(NSTimer *) {
+            [weak dismiss:DockWhisperTimedOut];
+        }];
+    }
+}
+
+- (void)dismiss:(DockWhisperReceipt)receipt {
+    if (!_item) return;
+    DockWhisperItem *item = _item;
+    _item = nil;
+    [_expiry invalidate];
+    _expiry = nil;
+    DockWhisperPanel *pill = _pill;
+    _pill = nil;
+    pill.ignoresMouseEvents = YES;
+    pill.choose = nil;
+    pill.contextMenu = nil;
+    if (_sleeping || _perch.motionPaused || receipt == DockWhisperAccepted || receipt == DockWhisperSuppressed) {
+        [pill close];
+    } else {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = .24;
+            pill.animator.alphaValue = 0;
+        } completionHandler:^{ [pill close]; }];
+    }
+    [_proactive acknowledge:item receipt:receipt];
+    [self syncSuppression];
+    if (receipt != DockWhisperAccepted) [self updatePointer:NSEvent.mouseLocation];
+}
+
+- (void)showWhisper:(DockWhisperItem *)item {
+    NSRect frame = perch::pillFrame(_visibleCache,_frameCache,_perch.dockSide);
+    if (!_service || _sleeping || _expanded || _transition || _item || _pressed || !self.visible ||
+        _proactive.mutedUntil.timeIntervalSinceNow > 0 || !item.opening.text.length || NSIsEmptyRect(frame)) {
+        [_proactive acknowledge:item receipt:DockWhisperSuppressed];
+        return;
+    }
+    _item = item;
+    [self syncSuppression];
+    [_proximity invalidate];
+    _proximity = nil;
+    [self monitorPointer];
+    _pill = [DockWhisperPanel new];
+    [_pill setFrame:frame display:NO];
+    _pill.text = item.opening.text;
+    _pill.mode = _perch.materialMode;
+    __weak PerchPanel *weak = self;
+    _pill.choose = ^(BOOL close) {
+        if (close) [weak dismiss:DockWhisperClosed];
+        else [weak toggleChat:nil];
+    };
+    _pill.contextMenu = ^(NSEvent *event) { [weak showMenu:event]; };
+    _pill.alphaValue = _perch.motionPaused ? 1 : 0;
+    [_pill orderFrontRegardless];
+    if (!_perch.motionPaused) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = .18;
+            self->_pill.animator.alphaValue = 1;
+        } completionHandler:nil];
+    }
+    _remaining = 7.5;
+    [self updatePointer:NSEvent.mouseLocation];
+}
+
+- (void)previewWhisper:(id)sender { [_proactive preview]; }
+
+- (void)toggleMute:(id)sender {
+    NSDate *until = _proactive.mutedUntil.timeIntervalSinceNow > 0 ? nil : [NSDate dateWithTimeIntervalSinceNow:3600];
+    _proactive.mutedUntil = until;
+    if (until) {
+        [_preferences setObject:until forKey:@"mutedUntil"];
+        [self dismiss:DockWhisperClosed];
+    } else [_preferences removeObjectForKey:@"mutedUntil"];
+}
+
+- (void)toggleDemo:(id)sender {
+    _proactive.demoEnabled = !_proactive.demoEnabled;
+    [_preferences setBool:_proactive.demoEnabled forKey:@"demoEnabled"];
+    if (!_proactive.demoEnabled) [self dismiss:DockWhisperClosed];
+}
+
 - (void)expandFrom:(PerchDockAnchor)anchor {
     if (_expanded || _sleeping || !_service) return;
     if (!_perch.chat) {
@@ -80,7 +192,13 @@ static NSRect safeArea(NSScreen *screen) {
     anchor.peakCenter.y = NSMidY(_restFrame);
     _openFrame = perch::expandedFrame(anchor, _perch.dualPose);
     _perch.chat.blade = NO;
+    DockMessage *opening = _item.opening;
+    if (opening) {
+        [_perch.chat receiveOpening:opening];
+        [self dismiss:DockWhisperAccepted];
+    }
     _expanded = YES;
+    [self syncSuppression];
     _focusOnOpen = YES;
     _hovering = NO;
     [_motion invalidate];
@@ -144,6 +262,7 @@ static NSRect safeArea(NSScreen *screen) {
     _extension = 0;
     [self drawExpansion:_expanded ? 1 : 0 frame:_expanded ? _openFrame : _restFrame];
     if (!_expanded) _perch.chat.blade = NO;
+    [self syncSuppression];
     // A side change or display reflow also finishes geometry. Only an actual
     // open should take key focus from another app or replace a field editor.
     if (_focusOnOpen) {
@@ -203,6 +322,11 @@ static NSRect safeArea(NSScreen *screen) {
     NSPoint origin = perch::origin(_visibleCache, y, _perch.dockSide);
     if (!NSEqualPoints(origin, self.frame.origin)) [self setFrameOrigin:origin];
     _frameCache = self.frame;
+    if (_pill) {
+        NSRect frame = perch::pillFrame(_visibleCache,_frameCache,_perch.dockSide);
+        if (NSIsEmptyRect(frame)) [self dismiss:DockWhisperSuppressed];
+        else [_pill setFrame:frame display:YES];
+    }
 }
 
 - (void)restorePosition {
@@ -238,8 +362,18 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)motionChanged:(NSNotification *)note {
-    if ([note.name isEqual:NSWorkspaceScreensDidSleepNotification]) _sleeping = YES;
-    if ([note.name isEqual:NSWorkspaceScreensDidWakeNotification]) _sleeping = NO;
+    NSString *name = note.name;
+    if ([name isEqual:NSWorkspaceScreensDidSleepNotification]) _screenAsleep = YES;
+    if ([name isEqual:NSWorkspaceScreensDidWakeNotification]) _screenAsleep = NO;
+    if ([name isEqual:NSWorkspaceWillSleepNotification]) _systemAsleep = YES;
+    if ([name isEqual:NSWorkspaceDidWakeNotification]) _systemAsleep = NO;
+    if ([name isEqual:NSWorkspaceSessionDidResignActiveNotification]) _inactive = YES;
+    if ([name isEqual:NSWorkspaceSessionDidBecomeActiveNotification]) _inactive = NO;
+    if ([name isEqual:@"com.apple.screenIsLocked"]) _locked = YES;
+    if ([name isEqual:@"com.apple.screenIsUnlocked"]) _locked = NO;
+    _sleeping = _screenAsleep || _systemAsleep || _inactive || _locked;
+    [self syncSuppression];
+    if (_sleeping) [self dismiss:DockWhisperSuppressed];
     BOOL pause = _sleeping || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     [_motion invalidate];
     _motion = nil;
@@ -297,7 +431,13 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)present {
     [self configureHotKey];
     NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
-    for (NSString *name in @[NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
+    for (NSString *name in @[@"com.apple.screenIsLocked", @"com.apple.screenIsUnlocked"]) {
+        [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(motionChanged:)
+            name:name object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+    }
+    for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceDidWakeNotification,
+                             NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceSessionDidBecomeActiveNotification,
+                             NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
                              NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification]) {
         [workspace addObserver:self selector:@selector(motionChanged:) name:name object:nil];
     }
@@ -340,7 +480,7 @@ static NSRect safeArea(NSScreen *screen) {
 // event delivery before reaching the panel, or when the pointer settles.
 - (void)observeMovement:(NSPoint)point {
     [self updatePointer:point];
-    if (_expanded || _transition || _sleeping || _pressed || _proximity || !_globalMonitor ||
+    if (_item || _expanded || _transition || _sleeping || _pressed || _proximity || !_globalMonitor ||
         perch::nearWindow(_frameCache, point, 320)) return;
     CFTimeInterval now = CACurrentMediaTime();
     BOOL continuous = _lastFarMove > 0 && now - _lastFarMove < .1;
@@ -371,6 +511,10 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)close {
+    [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
+    [self dismiss:DockWhisperSuppressed];
+    [_proactive invalidate];
+    _proactive = nil;
     [_hotKey invalidate];
     _hotKey = nil;
     _expanded = _blade = _focusOnOpen = NO;
@@ -396,13 +540,17 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)updatePointer:(NSPoint)point {
     if (_pressed || _sleeping) return;
     BOOL near = perch::nearWindow(_frameCache, point);
-    if (!near && !_accepting && !_hovering && !_tracking) {
+    if (!near && !_item && !_accepting && !_hovering && !_tracking) {
         if (_motion) _lastPointer = point;
         return;
     }
     _lastPointer = point;
     NSPoint local = NSMakePoint(point.x - _frameCache.origin.x, point.y - _frameCache.origin.y);
     BOOL hit = near && NSPointInRect(point, _frameCache) && [_perch coversPoint:local];
+    if (_pill) {
+        BOOL overPill = [_pill trackScreenPoint:point];
+        [self updateCountdown:hit || overPill];
+    }
     if (_expanded && _perch.dualPose) {
         _perch.hoveringRest = !_transition && hit && [_perch avatarAt:local];
     }
@@ -427,11 +575,14 @@ static NSRect safeArea(NSScreen *screen) {
         [_tracking invalidate];
         _tracking = nil;
     }
-    if (_expanded || _transition || inside == _hovering) return;
+    if (_expanded || _transition) return;
     _hovering = inside;
+    CGFloat target = inside ? perch::lift : _item ? perch::lift*.63 : 0;
+    if (target == _targetLift && (_motion || target == _extension)) return;
+    _targetLift = target;
     [_motion invalidate];
     _motion = nil;
-    CGFloat start = _extension, end = inside ? perch::lift : 0;
+    CGFloat start = _extension, end = target;
     if (_perch.motionPaused || fabs(end-start)<.01) {
         [_perch displayExtension:(_extension = end)];
         return;
@@ -474,6 +625,7 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)selectAppearance:(NSMenuItem *)item {
     _perch.materialMode = (PerchAppearance)item.tag;
+    _pill.mode = _perch.materialMode;
     [_preferences setInteger:item.tag forKey:@"appearance"];
 }
 
@@ -495,6 +647,19 @@ static NSRect safeArea(NSScreen *screen) {
         NSMenuItem *pin = [menu addItemWithTitle:@"固定展开" action:@selector(togglePin:) keyEquivalent:@""];
         pin.target = self;
         pin.state = _perch.chat.pinned ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    if (_proactive) {
+        NSMenu *actions = [[NSMenu alloc] initWithTitle:@"主动搭话"];
+        actions.autoenablesItems = NO;
+        [menu addItemWithTitle:actions.title action:NULL keyEquivalent:@""].submenu = actions;
+        BOOL muted = _proactive.mutedUntil.timeIntervalSinceNow > 0;
+        NSMenuItem *preview = [actions addItemWithTitle:@"立即预览一条搭话" action:@selector(previewWhisper:) keyEquivalent:@""];
+        preview.target = self;
+        preview.enabled = !muted && !_proactive.suppressed;
+        [actions addItemWithTitle:muted ? @"恢复主动搭话" : @"暂停搭话 1 小时"
+            action:@selector(toggleMute:) keyEquivalent:@""].target = self;
+        [actions addItemWithTitle:_proactive.demoEnabled ? @"关闭本地演示搭话" : @"开启本地演示搭话"
+            action:@selector(toggleDemo:) keyEquivalent:@""].target = self;
     }
     NSMenu *side = [[NSMenu alloc] initWithTitle:@"停靠侧"];
     [menu addItemWithTitle:@"停靠侧" action:NULL keyEquivalent:@""].submenu = side;
@@ -519,7 +684,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)showMenu:(NSEvent *)event {
-    [NSMenu popUpContextMenu:self.perchMenu withEvent:event forView:_perch];
+    [NSMenu popUpContextMenu:self.perchMenu withEvent:event forView:event.window.contentView];
     [self updatePointer:NSEvent.mouseLocation];
 }
 

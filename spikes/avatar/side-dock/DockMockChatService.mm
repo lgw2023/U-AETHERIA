@@ -76,6 +76,7 @@
 
 - (DockConversation *)currentConversation { return _recent.firstObject.snapshot; }
 - (NSArray<DockMessage *> *)initialMessages { return [_recent.firstObject.messages copy]; }
+- (void)appendOpening:(DockMessage *)message { [_recent.firstObject.messages addObject:message]; }
 - (void)saveDraft:(NSString *)draft { _recent.firstObject.draft = draft; }
 - (void)createConversation { [self addThread:[NSString stringWithFormat:@"新对话 %lu", _recent.count+1]]; }
 

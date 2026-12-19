@@ -12,5 +12,6 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic) BOOL blade, pinned, light, mirrored, reducedMotion;
 @property(nonatomic, readonly) NSTextView *editor;
 @property(nonatomic, readonly) BOOL streaming;
+- (void)receiveOpening:(DockMessage *)message;
 - (void)stop;
 @end

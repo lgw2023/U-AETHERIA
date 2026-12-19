@@ -49,6 +49,7 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol DockChatService <NSObject>
 - (DockConversation *)currentConversation;
 - (NSArray<DockConversation *> *)conversations;
+- (void)appendOpening:(DockMessage *)message; // preserve current draft and memory references
 - (void)saveDraft:(NSString *)draft;
 - (void)createConversation; // selects the new empty thread
 - (BOOL)selectConversation:(NSString *)identifier;

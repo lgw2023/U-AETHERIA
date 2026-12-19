@@ -7,6 +7,8 @@
 @end
 
 #import "DockChatView.h"
+#import "DockWhisperPanel.h"
+#import "DockMockProactiveService.h"
 #import "DockMockChatService.h"
 #import "PerchGeometry.h"
 #import "PerchAvatarLayer.h"
@@ -34,6 +36,7 @@
 
 @interface PerchPanel (Tests)
 - (NSMenu *)perchMenu;
+- (void)motionChanged:(NSNotification *)note;
 - (void)toggleHotKey:(id)sender;
 - (void)toggleShift:(id)sender;
 - (void)toggleChat:(id)sender;
@@ -232,7 +235,7 @@ void testAlpha() {
     assert(avatar.position.x == 99);
 }
 
-void mouse(PerchPanel *p, NSEventType type, NSPoint point) {
+void mouse(NSWindow *p, NSEventType type, NSPoint point) {
     [p sendEvent:[NSEvent mouseEventWithType:type location:point modifierFlags:0 timestamp:0
         windowNumber:p.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1]];
 }
@@ -852,6 +855,128 @@ void testPoses() {
     [prefs removePersistentDomainForName:domain];
 }
 
+void clickPill(PerchPanel *panel, NSPoint point) {
+    DockWhisperPanel *pill = [panel valueForKey:@"pill"];
+    assert(pill && !pill.canBecomeKeyWindow && !panel.canBecomeKeyWindow);
+    [panel updatePointer:[pill convertPointToScreen:point]];
+    mouse(pill,NSEventTypeLeftMouseDown,point);
+    mouse(pill,NSEventTypeLeftMouseUp,point);
+}
+
+void testProactive() {
+    for (CGFloat w : {340.,1200.}) for (CGFloat y : {-500.,150.,1000.}) {
+        NSRect safe = NSMakeRect(-1200,50,w,400);
+        NSRect l = perch::pillFrame(safe,NSMakeRect(-1200,y,132,260),PerchLeft);
+        NSRect r = perch::pillFrame(safe,NSMakeRect(-1200+w-132,y,132,260),PerchRight);
+        assert(NSContainsRect(safe,l) && NSContainsRect(safe,r));
+        assert(NSWidth(l)==NSWidth(r) && NSMinY(l)==NSMinY(r));
+        assert(NSMinX(l)-NSMinX(safe)==NSMaxX(safe)-NSMaxX(r));
+    }
+    NSString *domain = [@"org.uaetheria.side-dock.pill." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    [prefs setDouble:.24 forKey:@"yRatio"];
+    DockMockChatService *chat = [DockMockChatService new];
+    [chat saveDraft:@"先留着"];
+    DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:chat];
+    PerchView *v = [[PerchView alloc] initWithImages:@{}];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
+    [p connectChat:chat];
+    [p connectProactive:mock];
+    [p present];
+    assert(!mock.demoEnabled && ![mock valueForKey:@"demo"]);
+    NSMenu *actions = [p.perchMenu itemWithTitle:@"主动搭话"].submenu;
+    assert(actions.numberOfItems == 3);
+    [actions performActionForItemAtIndex:0];
+    DockWhisperPanel *pill = [p valueForKey:@"pill"];
+    assert(pill && !p.keyWindow && !pill.keyWindow && !pill.canBecomeKeyWindow && !p.canBecomeKeyWindow);
+    assert((pill.styleMask & p.styleMask & NSWindowStyleMaskNonactivatingPanel) != 0);
+    NSPanel *under = [[NSPanel alloc] initWithContentRect:NSUnionRect(p.frame,pill.frame)
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    under.releasedWhenClosed = NO;
+    under.level = p.level;
+    [under orderFrontRegardless];
+    [p orderWindow:NSWindowAbove relativeTo:under.windowNumber];
+    [pill orderWindow:NSWindowAbove relativeTo:under.windowNumber];
+    [under display];
+    [p display];
+    [pill display];
+    spin(.5);
+    expectTarget(p,{5,5},under);
+    for (NSPoint point : {NSMakePoint(3,3),NSMakePoint(108,38)}) {
+        NSPoint screen = [pill convertPointToScreen:point];
+        expectTarget(p,[p convertPointFromScreen:screen],point.x==3 ? under : pill);
+        assert(pill.ignoresMouseEvents == (point.x==3));
+    }
+    assert(![p valueForKey:@"expiry"] && pill.hovered);
+    expectTarget(p,{73,142},p);
+    assert(![p valueForKey:@"expiry"] && !pill.hovered);
+    [under close];
+    clickPill(p,{115,40});
+    spin(.58);
+    assert(p.expanded && !p.blade && p.firstResponder == v.chat.editor);
+    assert(!pill.visible && mock.lastReceipt == DockWhisperAccepted && mock.lastItem);
+    assert(chat.initialMessages.count == 5 && chat.initialMessages.lastObject == mock.lastItem.opening);
+    assert([chat.initialMessages.lastObject.memory.title isEqual:@"晚舟"]);
+    assert([v.chat.editor.string isEqual:@"先留着"]);
+    assert([[[[v.chat valueForKey:@"stack"] subviews].lastObject valueForKey:@"opened"] boolValue]);
+    [mock preview];
+    assert(mock.suppressed && ![p valueForKey:@"pill"]);
+    [p toggleBlade];
+    [mock preview];
+    assert(![p valueForKey:@"pill"]);
+    [p collapse];
+    spin(.58);
+    [mock preview];
+    clickPill(p,{244,55});
+    spin(.32);
+    assert(!p.expanded && mock.lastReceipt == DockWhisperClosed && chat.initialMessages.count == 5);
+    [[p.perchMenu itemWithTitle:@"主动搭话"].submenu performActionForItemAtIndex:2];
+    assert([prefs boolForKey:@"demoEnabled"] && [mock valueForKey:@"demo"]);
+    [[p.perchMenu itemWithTitle:@"主动搭话"].submenu performActionForItemAtIndex:1];
+    assert(fabs(mock.mutedUntil.timeIntervalSinceNow-3600)<2);
+    mock = [[DockMockProactiveService alloc] initWithChat:chat];
+    [p connectProactive:mock];
+    [mock preview];
+    assert(mock.demoEnabled && mock.mutedUntil.timeIntervalSinceNow > 3597 && ![p valueForKey:@"pill"]);
+    [[p.perchMenu itemWithTitle:@"主动搭话"].submenu performActionForItemAtIndex:1];
+    [mock preview];
+    assert([p valueForKey:@"pill"]);
+    auto notify = ^(NSString *name) {
+        [p motionChanged:[NSNotification notificationWithName:name object:nil]];
+    };
+    notify(@"com.apple.screenIsLocked");
+    notify(NSWorkspaceScreensDidSleepNotification);
+    notify(NSWorkspaceScreensDidWakeNotification);
+    [mock preview];
+    assert(mock.suppressed && ![p valueForKey:@"pill"] && ![mock valueForKey:@"demo"]);
+    notify(@"com.apple.screenIsUnlocked");
+    [mock preview];
+    mouse(p,NSEventTypeLeftMouseDown,{73,142});
+    mouse(p,NSEventTypeLeftMouseUp,{73,142});
+    assert(p.expanded && chat.initialMessages.count == 6);
+    [p collapse];
+    spin(.53);
+    [mock preview];
+    pill = [p valueForKey:@"pill"];
+    [p updatePointer:{-50000,-50000}];
+    NSTimer *expiry = [p valueForKey:@"expiry"];
+    assert(expiry.valid && fabs(expiry.fireDate.timeIntervalSinceNow-7.5)<.2);
+    spin(5.35);
+    [p updatePointer:[pill convertPointToScreen:{95,38}]];
+    spin(2.4);
+    assert(!expiry.valid && pill.visible && !p.canBecomeKeyWindow);
+    [p updatePointer:{-50000,-50000}];
+    expiry = [p valueForKey:@"expiry"];
+    assert(fabs(expiry.fireDate.timeIntervalSinceNow-2.5)<.15);
+    spin(2.9);
+    assert(!pill.visible && ![p valueForKey:@"pill"] && !p.expanded && mock.lastReceipt==DockWhisperTimedOut);
+    [p close];
+    assert(![mock valueForKey:@"demo"] && !mock.deliver);
+    [prefs removePersistentDomainForName:domain];
+}
+
 // Optional foreground-session soak. Exercise the production panel before
 // sampling so text insertion, the animation timer and the stream all ran.
 void residency(NSString *path, NSString *expanded, double duration) {
@@ -1138,6 +1263,8 @@ int main() {
             residency(args[2],args.count==4 ? args[3] : nil,[args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
+        testProactive();
+        puts("PASS proactive non-key, mirror, pass-through, pause, timeout, mute, lock, opening and draft");
         testEditingFocus();
         puts("PASS edit during resize, archive caret, passive reflow and pinned reopen");
         testPoses();

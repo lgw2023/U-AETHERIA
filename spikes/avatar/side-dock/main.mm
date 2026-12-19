@@ -1,4 +1,5 @@
 #import "DockMockChatService.h"
+#import "DockMockProactiveService.h"
 #import "PerchAvatarLayer.h"
 #import "PerchPanel.h"
 #import "PerchView.h"
@@ -35,7 +36,9 @@ static int acquireInstance() {
     PerchView *view = [[PerchView alloc] initWithImages:args];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:[domain stringByAppendingString:@".preferences"]];
     _panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults];
-    [_panel connectChat:[DockMockChatService new]];
+    id<DockChatService> chat = [DockMockChatService new];
+    [_panel connectChat:chat];
+    [_panel connectProactive:[[DockMockProactiveService alloc] initWithChat:chat]];
     [_panel present];
 }
 

@@ -1,11 +1,12 @@
 #import "PerchDockAnchor.h"
 @class PerchView;
-@protocol DockChatService;
+@protocol DockChatService, DockProactiveService;
 
 @interface PerchPanel : NSPanel
 - (instancetype)initWithPerch:(PerchView *)view preferences:(NSUserDefaults *)preferences;
 - (void)present;
 - (void)connectChat:(id<DockChatService>)service;
+- (void)connectProactive:(id<DockProactiveService>)service;
 - (void)collapse;
 @property(nonatomic, readonly) BOOL expanded, blade;
 - (void)toggleBlade;
