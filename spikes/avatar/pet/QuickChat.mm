@@ -268,7 +268,7 @@ static NSString *failure(NSString *code) {
         @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
         @"configuration_changed":@"配置已变更，需重新核对", @"enabled":@"正在连接", @"route_ready":@"可发送，首次发送时验证服务", @"sdk_ready":@"可发送，首次发送时验证服务", @"authenticating":@"正在连接服务",
-        @"streaming":@"服务已连接，正在回复", @"completed":@"回复完成",
+        @"streaming":@"服务已连接，正在回复", @"completed":@"上次回复完成",
         @"context_invalidated":personaConfigured ? @"上下文依据已变更，原回复已撤回" : @"记忆已变更，原回复已撤回",
         @"authentication":@"密钥未通过验证，请在「状态与设置」清除后重新输入", @"model_unavailable":@"模型不可用",
         @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断，请检查网络后重试",
@@ -280,6 +280,8 @@ static NSString *failure(NSString *code) {
         ([route[@"persona_available"] boolValue] ? @"角色人格已启用" : @"角色人格待启用");
     NSString *memoryStatus = !memoryConfigured ? @"角色记忆未启用" :
         ([route[@"memory_available"] boolValue] ? @"角色记忆已启用" : @"角色记忆待启用");
+    if (!memoryConfigured && !personaConfigured && [reply[@"context_mode"] isEqual:@"live"])
+        memoryStatus = @"角色记忆未启用 · 新会话不带入旧对话";
     _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ · %@ / %@ · %@ · %@ · %@",
         _mode.stringValue,
         [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"文字服务",
@@ -389,7 +391,8 @@ static NSString *failure(NSString *code) {
         heading = [heading stringByAppendingFormat:@"本回合接收方 %@ · %@\n%@\n",
                    route[@"service"], route[@"model"], route[@"endpoint"]];
         if (!liveMemory)
-            return [heading stringByAppendingString:@"本回合未启用角色记忆，未纳入长期记忆"];
+            return [heading stringByAppendingString:@"本回合未启用角色记忆，未纳入长期记忆。\n"
+                @"在原会话里接得上话，可能是因为用了近期聊天记录。要核对保存了什么，请打开「角色记忆」里的「有效记忆」。"];
         if (![r[@"bound"] boolValue])
             return [heading stringByAppendingString:@"本回合已启用角色记忆，尚无已绑定的上下文"];
         if (![r[@"items"] count])

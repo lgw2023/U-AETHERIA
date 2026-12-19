@@ -638,7 +638,7 @@ def run_local_acceptance(opts, out):
             with session(args, binary, catalog, out / "a7-compat.jsonl") as pet:
                 open_chat(pet)
                 choose(pet, "甲鱼", "会话 1")
-                assert "角色记忆未启用" in control(pet, "inspect")["mode"]
+                assert "角色记忆未启用 · 新会话不带入旧对话" in control(pet, "inspect")["mode"]
                 src_turn, _ = ask_live(pet, core, first, SOURCE_STATEMENT)
                 act(pet, "open")
                 source(pet, SOURCE_STATEMENT)
@@ -655,6 +655,7 @@ def run_local_acceptance(opts, out):
                 assert "memory" not in endpoint.archives[a7_q]
                 a7_ui = basis(pet, a7_turn, "本回合未启用角色记忆，未纳入长期记忆")
                 assert a7_cfg["model"] in a7_ui
+                assert "近期聊天记录" in a7_ui and "「有效记忆」" in a7_ui
                 pet.quit()
         for key in ("host_pid", "core_pid", "dsh_pid"):
             asyncio.run(gone(a7_status[key]))
@@ -692,7 +693,8 @@ def run_local_acceptance(opts, out):
                 # Old A7 turn keeps its historical non-memory mode even while A9 route is active.
                 num_a7 = ipc(core, "conversation_status", **a7_conv2)["number"]
                 choose(pet, "甲鱼", f"会话 {num_a7}")
-                assert "角色记忆已启用" in control(pet, "inspect")["mode"]
+                memory_mode = control(pet, "inspect")["mode"]
+                assert "角色记忆已启用" in memory_mode and "新会话不带入旧对话" not in memory_mode
                 assert "本回合未启用角色记忆，未纳入长期记忆" in basis(pet, a7_turn, "未纳入长期记忆")
 
                 # New empty conversation adopts v1.
