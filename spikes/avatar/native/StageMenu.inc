@@ -46,7 +46,7 @@
 - (void)takeStage:(NSDictionary *)result {
     _package = result[@"file"];
     _activeStage = result[@"key"];
-    _stageStatus = @"角色包已验签。切换外观不会更改聊天绑定。";
+    _stageStatus = @"桌宠外观已导入。聊天对象需在「快捷聊天」里选择。";
 }
 - (void)changeAvatar:(NSString *)path key:(NSString *)key {
     if (_switching || [key isEqual:_activeStage]) return;
@@ -58,7 +58,7 @@
             if (self->_finished) return;
             if (NSString *error = result[@"error"]) {
                 NSAlert *alert = [NSAlert new];
-                alert.messageText = @"未切换角色";
+                alert.messageText = @"未更换桌宠外观";
                 alert.informativeText = error;
                 [alert runModal];
                 return;
