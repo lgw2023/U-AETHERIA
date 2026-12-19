@@ -287,7 +287,10 @@ class BoundProjection(AvatarProjection):
     def present(self, packet):
         # Reviewed live turns suppress streaming deltas. Animate only a new,
         # verified delivery for the exact turn observed while listening.
-        if not self.core.schema or not packet or packet["invite"] or self.operation != self.core.review_operation:
+        # Natural chat has no review operation after retirement of grounded
+        # replies. Pass its already validated packet through unchanged.
+        review = getattr(self.core, "review_operation", None)
+        if not review or not self.core.schema or not packet or packet["invite"] or self.operation != review:
             self.listening = self.spoken = None
             return packet
         if packet["phase"] in ("listening", "thinking"):

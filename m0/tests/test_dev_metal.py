@@ -217,6 +217,14 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
                 self.age(60000)
                 self.assertIsNone(dev_metal.binding(self.core))
 
+    async def test_bound_desktop_survives_absent_review_operation(self):
+        self.surface()
+        self.core.schema = True
+        preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "a"*64)
+        self.store.submit("next", "private", scope=self.scope)
+        self.assertEqual((await preview.snapshot())["phase"], "listening")
+        await preview.retire()
+
     async def test_only_fresh_reviewed_speech_once(self):
         from aetheria_m0.history import build
         from aetheria_m0.identity import now_ms
