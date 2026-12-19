@@ -200,8 +200,7 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,18> tex, devic
         p-=gate*float2(2.2*v[0].y,1.7*v[28].x);
     }
     float4 color = costume(p*.5,v,tex);
-    if (v[1].z != 0) return color;
-    if (p.x>300 && p.x<800 && p.y>475 && p.y<690) {
+    if (v[1].z == 0 && p.x>300 && p.x<800 && p.y>475 && p.y<690) {
         int side=p.x>=550;
         float4 eye=0;
         float3 arch=0;
@@ -225,7 +224,9 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,18> tex, devic
         float2 a=q+float2(80*floor(u),0), b=q+float2(80*ceil(u),0), d(0,40);
         float4 calm=mix(tex[2].sample(linearZero,a),tex[2].sample(linearZero,b),fract(u));
         float4 smile=mix(tex[2].sample(linearZero,a+d),tex[2].sample(linearZero,b+d),fract(u));
-        color = over(mix(calm,smile,v[1].y),color);
+        float4 lips = mix(calm,smile,v[1].y);
+        if (v[1].z == 0) color = over(lips,color);
+        else color.rgb = lips.rgb*color.a + (1-lips.a)*color.rgb;
     }
     return color;
 }

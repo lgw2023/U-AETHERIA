@@ -270,15 +270,19 @@ class BoundProjection(AvatarProjection):
             self.operation = keys["operation"]
         return result
 
-    def reviewed_speech(self):
+    def reviewed_speech_ms(self):
         # Match the committed speech identities used by text_authority.previous_delivery.
         # No draft, text, reasoning, local control or silent decision is read here.
         row = self.core.store.db.execute("""
-            SELECT h.native_id FROM conversation_history h JOIN turns t USING(operation)
+            SELECT h.native_id, length(h.content) FROM conversation_history h JOIN turns t USING(operation)
             WHERE h.operation=? AND h.source='core' AND h.kind='assistant' AND h.native_seq IS NULL
               AND h.native_session=t.session AND t.state='completed' AND t.session!='local-control'
         """, (self.operation,)).fetchone()
-        return row and re.fullmatch(r"review-(?:intact|short)-[a-f0-9]{32}", row[0] or "")
+        if not row or not row[1] or not re.fullmatch(r"review-(?:intact|short)-[a-f0-9]{32}", row[0] or ""):
+            return 0
+        # Only the committed character count is used locally. Leave room for
+        # one idle poll without stretching the workshop delivery lease.
+        return min(1900, 600 + 40 * row[1])
 
     def present(self, packet):
         # Reviewed live turns suppress streaming deltas. Animate only a new,
@@ -286,7 +290,7 @@ class BoundProjection(AvatarProjection):
         if not self.core.schema or not packet or packet["invite"] or self.operation != self.core.review_operation:
             self.listening = self.spoken = None
             return packet
-        if packet["phase"] == "listening":
+        if packet["phase"] in ("listening", "thinking"):
             self.spoken = None
             if self.core.active == self.operation:
                 self.listening = self.operation
@@ -294,9 +298,9 @@ class BoundProjection(AvatarProjection):
             now = now_ms()
             if self.listening == self.operation:
                 self.listening = None
-                if self.reviewed_speech():
+                if duration := self.reviewed_speech_ms():
                     self.spoken = self.operation
-                    self.until = min(packet["expires_at"], now + 1200)
+                    self.until = min(packet["expires_at"], now + duration)
             # Leave one poll for the idle snapshot before the hard deadline.
             if self.spoken == self.operation and self.until > now + 300:
                 return dict(packet, phase="speaking", expires_at=min(packet["expires_at"], self.until))
@@ -326,7 +330,7 @@ class Transitions:
     def __call__(self, state):
         phase = state.get("phase")
         style = state.get("style")
-        if phase not in ("idle", "listening", "speaking") or style not in (None, "engaged", "settled", "fading"):
+        if phase not in ("idle", "listening", "thinking", "speaking") or style not in (None, "engaged", "settled", "fading"):
             return
         current = (phase, style, bool(state.get("displayed")), bool(state.get("pulsing")))
         if current != self.previous:
