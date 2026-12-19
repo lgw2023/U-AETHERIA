@@ -255,6 +255,13 @@ static BOOL writable(NSDictionary *schema) {
     [self clearPage];
     [self controls];
 }
+- (void)showReflectionInbox {
+    if (!_window.visible || !self.inboxAvailable || _pending || _blocked || _reflectionField) return;
+    if (_busy && _current) return;
+    [self setPane:ReflectionInbox];
+    // An in-flight persona_get reads the selected pane on completion.
+    if (!_busy) [self refresh];
+}
 - (void)sectionChanged:(id)sender {
     [self setPane:_sections.selectedSegment == 0 ? Fields : _sections.selectedSegment == 1 ? Memories : _sections.selectedSegment == 3 ? ReflectionInbox : Versions];
     [self refresh];

@@ -10,6 +10,10 @@ typedef void (^ChatBind)(NSDictionary *selection, ChatBindingCompletion completi
 @property (nonatomic, copy) void (^bindingArchived)(NSDictionary *binding, BOOL archived);
 @property(readonly) BOOL occupiesPresentation;
 @property(readonly) NSNumber *cognitionIdle;
+#ifdef NATIVE_DESKTOP
+- (void)openInbox:(NSDictionary *)scope;
+- (BOOL)previewFile:(NSString *)name bytes:(NSData *)bytes image:(BOOL)image;
+#endif
 - (void)open;
 - (void)stop;
 - (void)coreRestarted;

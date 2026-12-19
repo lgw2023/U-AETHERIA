@@ -3,6 +3,8 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include "Renderer.hpp"
+#import <notify.h>
+#include "Pointer.hpp"
 
 static void invite(Motion &m) {
     double now = wall();
@@ -102,6 +104,147 @@ static void retryInvitation(NSDictionary *index) {
     check(cancelled.next(1.05,{},rest) && rest.wave<0,"cancel before retry");
 }
 
+static void taps(Renderer &r) {
+    PointerView *view = [[PointerView alloc] initWithFrame:NSMakeRect(0,0,100,100)];
+    view.image = view.bounds;
+    view.queue = r.queue;
+    auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                         width:1 height:1 mipmapped:NO];
+    desc.storageMode=MTLStorageModeShared;
+    view.published = [r.dev newTextureWithDescriptor:desc];
+    auto probe = [&](double u, double v, int alpha, bool drag=false, double duration=.1) {
+        uint8_t pixel[4]={0,0,0,uint8_t(alpha)};
+        [view.published replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:pixel bytesPerRow:4];
+        auto mouse = [&](NSEventType type,double dx,double t) {
+            return [NSEvent mouseEventWithType:type location:NSMakePoint(u*100+dx,100-v*100)
+                                  modifierFlags:0 timestamp:t windowNumber:0 context:nil
+                                  eventNumber:1 clickCount:1 pressure:1];
+        };
+        [view mouseDown:mouse(NSEventTypeLeftMouseDown,0,1)];
+        if (drag) {
+            [view mouseDragged:mouse(NSEventTypeLeftMouseDragged,4,1.02)];
+            [view mouseDragged:mouse(NSEventTypeLeftMouseDragged,0,1.04)];
+        }
+        [view mouseUp:mouse(NSEventTypeLeftMouseUp,0,1+duration)];
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+        StageMotion stage;
+        stage.index=r.pool.index;
+        Pose result;
+        while ([view hasPendingInput]) {
+            check(deadline.timeIntervalSinceNow>0,"ink timeout");
+            Event event=[view take];
+            if (event.type==Input::none) {
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.002]];
+                continue;
+            }
+            result={};
+            stage.step(result,1,event,nil,false);
+            if (event.type!=Input::release) check(!result.face && result.wave<0,"no action on down");
+        }
+        return result;
+    };
+    check(!probe(.5,.2,127).face && view.misses==1 && !view.hits,"alpha pass through");
+    check(probe(.5,.2,128).face==3 && view.hits==1,"head blush");
+    check(probe(.5,.44,255).face==4,"face puff");
+    check(probe(.31,.72,255).wave==0 && probe(.69,.72,255).wave==0,"both hands");
+    check(probe(.5,.63,255).face==1,"body cycle");
+    check(probe(.31,.72,255,true).wave<0 && !probe(.5,.2,255,false,.4).face,"drag and hold cancel");
+    TapZones custom;
+    custom.head=CGRectZero;
+    view.tapZones=custom;
+    check(probe(.5,.2,255).face==1,"configurable hit area");
+}
+
+static void feedback(NSDictionary *index) {
+    Motion m{};
+    m.stage.index=index;
+    m.caps={{-1,1},{-1,1},{-1,1}};
+    NSMutableDictionary *row = [@{@"core_epoch":@"00000000000000000000000000000000",
+                  @"presentation_generation":@1, @"sequence":@1,
+                  @"command_id":@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  @"expires_at":@(floor(wall())+1900), @"style":NSNull.null,
+                  @"phase":@"idle", @"invite":NSNull.null} mutableCopy];
+    row[@"memoryCommittedPulse"]=@1;
+    check(!m.accept(row,wall()),"reject numeric feedback");
+    row[@"memoryCommittedPulse"]=@YES;
+    row[@"reason"]=@"private";
+    check(!m.accept(row,wall()),"reject unknown field");
+    [row removeObjectForKey:@"reason"];
+    auto frame = [&](double t) {
+        Pose p;
+        check(m.next(t,{},p),"feedback due");
+        m.publish(p,t);
+        check(!m.contribution && m.invite<0 && !m.waveRequested,"no invitation receipt");
+        return p;
+    };
+    check(m.accept([row copy],wall()),"accept pulse");
+    frame(1);
+    auto nod=frame(1.34);
+    check(nod.face==1 && nod.b<m.baseline.b,"soft memory nod");
+    check(!frame(1.7).face && m.stage.feedbackAt<0,"end pulse");
+    [row removeObjectForKey:@"memoryCommittedPulse"];
+    row[@"hasPendingReflection"]=@YES;
+    row[@"sequence"]=@2;
+    check(m.accept([row copy],wall()),"review pending");
+    frame(2);
+    check(frame(2.34).face==1,"review nod");
+    row[@"sequence"]=@3;
+    check(m.accept([row copy],wall()),"refresh pending");
+    check(!frame(3).face && m.stage.feedbackAt<0,"no repeated nudges");
+    row[@"sequence"]=@4;
+    row[@"phase"]=@"thinking";
+    row[@"expires_at"]=@(ceil(wall())+2001);
+    check(!m.accept(row,wall()),"hard deadline");
+    row[@"expires_at"]=@(floor(wall())+1900);
+    check(m.accept(row,wall()),"accept thinking");
+}
+
+static void conversation(NSDictionary *index) {
+    auto sample = [&](NSString *phase, NSString *mood, optional<double> aperture = nullopt) {
+        Motion m{};
+        m.stage.index = index;
+        m.caps = {{-1,1},{-1,1},{-1,1}};
+        m.packet = @{@"phase":phase, @"expires_at":@(wall()+1800),
+                     @"style":mood ? @{@"state":mood} : NSNull.null};
+        Pose p;
+        check(m.next(1,{},p,aperture),"conversation frame");
+        return p;
+    };
+    Pose focus = sample(@"listening",nil), thought = sample(@"thinking",nil);
+    check(focus.face==6 && !thought.face && thought.g<0 && thought.dy<-.4 &&
+          thought.h!=focus.h && thought.brows.x!=thought.brows.z,"independent thought");
+    Pose settled = sample(@"idle",@"settled");
+    check(settled.face==1 && settled.b!=sample(@"idle",nil).b,"soft idle");
+    for (NSString *mood in @[@"engaged",@"settled",@"fading"]) {
+        Pose talk = sample(@"speaking",mood,.37);
+        check(talk.face==sample(@"idle",mood).face && talk.face && talk.open==.37,"talk in mood");
+    }
+    check(!sample(@"idle",nil,.9).open && !sample(@"speaking",nil,-1).open &&
+          sample(@"speaking",nil,2).open==1,"local sample bounds");
+    StageMotion state;
+    state.index=index;
+    state.expression=9;
+    state.hold=2;
+    Pose p;
+    state.step(p,1,{},@{@"phase":@"thinking"},false);
+    state.step(p,3,{},@{@"phase":@"speaking"},false,.7);
+    check(p.work && p.face==9 && p.open==.7,"hold work across turn");
+    Pose quiet;
+    state.step(quiet,3.1,{},@{@"phase":@"speaking"},false,0.);
+    check(!quiet.open,"explicit silence");
+    Pose fallback;
+    state.step(fallback,3.2,{},@{@"phase":@"speaking"},false,NAN);
+    check(fallback.open>0,"invalid sample fallback");
+    StageMotion reading;
+    reading.index=index;
+    Pose page, reply, resumed;
+    reading.step(page,1,{Input::press,0,Event::closeBook},nil,false);
+    reading.step(reply,2,{},@{@"phase":@"speaking"},false,.3);
+    reading.step(resumed,3,{},nil,false);
+    check(page.book==0 && reply.book<0 && reply.work && reply.face==8 &&
+          resumed.work && resumed.book==0,"work page resumes after speech");
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         check(argc == 3, "StageTests archive Audit.metal");
@@ -110,6 +253,9 @@ int main(int argc, char **argv) {
         r.load(@(argv[1]));
         check(r.pool.file && !r.pool.resident, "lazy");
         r.setup(@(argv[2]));
+        taps(r);
+        feedback(r.pool.index);
+        conversation(r.pool.index);
         cancelInvitation(r.pool.index);
         retryInvitation(r.pool.index);
         workInvitation(r.pool.index);
@@ -186,6 +332,17 @@ int main(int argc, char **argv) {
                   !r.pose({.brows={0,-2,0,0}},false),"optical bounds");
         }
 
+        for (int face=1;face<11;face++) @autoreleasepool {
+            auto rest=snapshot(@"stillFace",{.face=face});
+            auto talk=snapshot(@"speakingFace",{.face=face,.open=.75,.smile=.6});
+            check(![rest isEqual:talk],"mouth on expression");
+            for (size_t i=0;i<rest.length;i+=4) {
+                int x=(i/4)%r.w,y=(i/4)/r.w;
+                auto a=(uint8_t *)rest.bytes+i, b=(uint8_t *)talk.bytes+i;
+                check(a[3]==b[3],"mouth alpha");
+                if (x<269 || x>=309 || y<371 || y>=391) check(!memcmp(a,b,4),"mouth region");
+            }
+        }
         StageMotion m;
         m.blinkAt = 3;
         for (int i=0;i<4;i++) {
@@ -241,7 +398,7 @@ int main(int argc, char **argv) {
         clicks.index = r.pool.index;
         for (int i=0;i<11;i++) {
             Pose single;
-            clicks.step(single,1+i*.02,{Input::press},nil,false);
+            clicks.step(single,1+i*.02,{Input::release,0,Event::tapBody},nil,false);
             check(single.wave<0 && single.face==(i+1)%11,"delayed single clicks");
         }
         Pose twice;

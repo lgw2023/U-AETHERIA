@@ -1,4 +1,7 @@
 #import "QuickChat.h"
+#ifdef NATIVE_DESKTOP
+#import <ImageIO/ImageIO.h>
+#endif
 #import "MemoryWindow.h"
 #import "ProfileWindow.h"
 #import "ServiceWindow.h"
@@ -38,6 +41,14 @@ static NSString *failure(NSString *code) {
 
 @implementation QuickChat {
     NSWindow *_window;
+#ifdef NATIVE_DESKTOP
+    NSDictionary *_inboxScope;
+    NSStackView *_preview;
+    NSImageView *_thumbnail;
+    NSTextField *_fileLabel;
+    NSButton *_insertFile;
+    NSString *_fileText;
+#endif
     MemoryWindow *_memory;
     ProfileWindow *_profile;
     ServiceWindow *_service;
@@ -447,6 +458,21 @@ static NSString *failure(NSString *code) {
     _pageStatus = [NSTextField wrappingLabelWithString:@""];
     NSStackView *navigation = [NSStackView stackViewWithViews:@[_older,_newer,_latest,_retryPage,_pageStatus]];
     NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,_guide,choices,profiles,_mode,_status,navigation,history,basisRow,input,buttons,_notice]];
+#ifdef NATIVE_DESKTOP
+    _thumbnail = [NSImageView new];
+    _thumbnail.imageScaling = NSImageScaleProportionallyUpOrDown;
+    [_thumbnail.widthAnchor constraintEqualToConstant:52].active = YES;
+    [_thumbnail.heightAnchor constraintEqualToConstant:48].active = YES;
+    _fileLabel = [NSTextField labelWithString:@""];
+    _fileLabel.maximumNumberOfLines = 2;
+    _fileLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [_fileLabel.widthAnchor constraintEqualToConstant:320].active = YES;
+    _insertFile = [self button:@"加入草稿" action:@selector(insertFile:)];
+    _preview = [NSStackView stackViewWithViews:@[_thumbnail,_fileLabel,_insertFile,
+        [self button:@"移除" action:@selector(clearPreview:)]]];
+    [stack insertArrangedSubview:_preview atIndex:[stack.arrangedSubviews indexOfObject:input]];
+    _preview.hidden = YES;
+#endif
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -466,6 +492,68 @@ static NSString *failure(NSString *code) {
     ]];
 }
 
+#ifdef NATIVE_DESKTOP
+- (void)openInbox:(NSDictionary *)scope {
+    [self open];
+    _inboxScope = scope.count ? [scope copy] : nil;
+    if (!_inboxScope) _notice.stringValue = @"请先绑定角色和会话，再查看反思待审。";
+    else [self refresh];
+}
+- (void)clearPreview:(id)sender {
+    _preview.hidden = YES;
+    _fileText = nil;
+    _fileLabel.stringValue = @"";
+    _thumbnail.image = nil;
+}
+- (void)insertFile:(id)sender {
+    if (!_fileText || !_input.editable || _input.hasMarkedText || _busy || !_online) return;
+    NSString *text = _input.string.length ? [@"\n" stringByAppendingString:_fileText] : _fileText;
+    if (text.length + _input.string.length > 4000) {
+        _notice.stringValue = @"加入后超过 4000 字，请精简草稿或文件后重试。";
+        return;
+    }
+    [_window makeFirstResponder:_input];
+    [_input insertText:text replacementRange:NSMakeRange(_input.string.length,0)];
+    [self clearPreview:nil];
+}
+// Preview stays out of drafts and RPCs until the user explicitly inserts text.
+- (BOOL)previewFile:(NSString *)name bytes:(NSData *)bytes image:(BOOL)image {
+    NSImage *thumb = nil;
+    NSString *text = nil;
+    if (image) {
+        CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)bytes,nil);
+        if (!source) return NO;
+        NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,nil));
+        double pixels = [properties[(__bridge id)kCGImagePropertyPixelWidth] doubleValue] *
+                        [properties[(__bridge id)kCGImagePropertyPixelHeight] doubleValue];
+        NSDictionary *options = @{(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+            (__bridge id)kCGImageSourceCreateThumbnailWithTransform:@YES,
+            (__bridge id)kCGImageSourceThumbnailMaxPixelSize:@160};
+        CGImageRef small = pixels > 0 && pixels <= 40000000 ?
+            CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options) : nullptr;
+        CFRelease(source);
+        if (!small) return NO;
+        thumb = [[NSImage alloc] initWithCGImage:small size:NSZeroSize];
+        CGImageRelease(small);
+    } else {
+        if (memchr(bytes.bytes,0,bytes.length)) return NO;
+        text = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
+        if (!text.length) return NO;
+    }
+    [self open];
+    _fileText = text;
+    _thumbnail.image = thumb;
+    _thumbnail.hidden = !thumb;
+    _insertFile.hidden = !text;
+    NSString *summary = text ? [[text substringWithRange:[text rangeOfComposedCharacterSequencesForRange:
+        NSMakeRange(0,MIN(96,text.length))]] componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject :
+        @"图片仅在本机预览，当前服务只发送文字";
+    _fileLabel.stringValue = [NSString stringWithFormat:@"本机预览 · %@\n%@",name,summary];
+    _preview.hidden = NO;
+    [self controls];
+    return YES;
+}
+#endif
 - (NSNumber *)cognitionIdle {
     if (![_cognitionCapability boolValue]) return nil;
     return @(_online && !_archived && !_busy && !_operation.length && !_resetBusy && !_input.hasMarkedText && !_input.string.length);
@@ -608,7 +696,13 @@ static NSString *failure(NSString *code) {
 
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
 - (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
-- (void)windowWillClose:(NSNotification *)note { ++_revision; ++_resetBindingRevision; [self stop]; }
+- (void)windowWillClose:(NSNotification *)note {
+#ifdef NATIVE_DESKTOP
+    [self clearPreview:nil];
+    _inboxScope = nil;
+#endif
+    ++_revision; ++_resetBindingRevision; [self stop];
+}
 
 - (NSURL *)resetJournal {
     return [_draftFile URLByAppendingPathExtension:@"context-reset"];
@@ -782,6 +876,9 @@ static NSString *failure(NSString *code) {
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
     _turns.enabled = _personaBasisButton.enabled = _basisButton.enabled = !_busy && _online && _turns.numberOfItems > 0;
     _memoryButton.enabled = !_busy && _online;
+#ifdef NATIVE_DESKTOP
+    _insertFile.enabled = !_busy && _online && _scope.count;
+#endif
     _send.enabled = !_busy && _online;
     _onlyCurrent.enabled = !_busy && _online && _scope.count;
     _input.editable = !_busy && _scope.count;
@@ -1298,6 +1395,17 @@ static NSString *failure(NSString *code) {
     if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
     binding[@"continuous_memory"] = _cognitionCapability ?: @0;
     [_persona bindReflection:(!_archived && [_observationCapability boolValue]) ? binding : nil];
+#ifdef NATIVE_DESKTOP
+    if (_inboxScope) {
+        BOOL valid = [_scope isEqual:_inboxScope] && !_archived && [_observationCapability boolValue] &&
+            [_cognitionCapability boolValue] && [_personaOwner isEqual:binding[@"owner_id"]] && index >= 0;
+        _inboxScope = nil;
+        if (valid) {
+            [_persona openForOwner:_personaOwner character:_scope[@"character_id"] name:name];
+            [_persona showReflectionInbox];
+        } else _notice.stringValue = @"当前绑定无法查看反思待审，请核对会话与记忆权限。";
+    }
+#endif
     if (!_archived) {
         NSMutableDictionary *memoryBinding = [binding mutableCopy];
         memoryBinding[@"role_observation"] = _observationCapability ?: @0;

@@ -69,6 +69,7 @@ class PreviewWindow(signals.SignalFixture, unittest.IsolatedAsyncioTestCase):
                 self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
                 self.store.claim("session")
                 self.store.bound("op", "test-message")
+                await self.show("thinking")
                 self.core.deltas.append({"id": "op", "text": "synthetic reply"})
                 speaking, _ = await self.show("speaking")
                 for patch in [dict(core_epoch="0"*32),dict(presentation_generation=2),
