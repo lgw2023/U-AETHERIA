@@ -16,7 +16,10 @@ struct StageMotion {
     int page = -1;
     bool working = false;
     double pageEnd = 0;
+    int workReply = -1;
+    double replyEnd = 0;
     void cancelInvitation() {
+        workReply = -1;
         if (invitationArm) arm = -1;
         invitationArm = false;
     }
@@ -67,6 +70,22 @@ struct StageMotion {
             invitationArm = false;
             hold = -1;
             return;
+        }
+        // Work has no registered waving arm. Keep its face and suspend the
+        // page timer. Rejected candidates must not start or consume the reply.
+        if (greeting && arm<0 && !greet && ((working && page>=0) || p.face>=8)) {
+            workReply = page>=0 ? 8 : p.face;
+            replyEnd = t+1.1;
+        }
+        if (workReply>=0) {
+            if (t<replyEnd && !press) {
+                p.face=workReply;
+                p.work=true;
+                if (page>=0) pageEnd=0;
+                else hold=max(hold,replyEnd+.25);
+                return;
+            }
+            workReply=-1;
         }
         // A greeting needs facePaint. Keep the current page and restart its
         // display duration when the arm returns, even if its deadline passed.

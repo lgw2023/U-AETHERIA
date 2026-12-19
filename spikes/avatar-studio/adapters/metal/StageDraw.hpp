@@ -16,6 +16,7 @@ struct StageDraw {
         auto &p = pose;
         Vec rows[32] = {{float(p.h),float(p.g),float(p.b),float(p.blink)},
                         {float(p.open),float(p.smile),float(p.face),float(fault)}};
+        rows[28].x = p.dy;
         pool.begin();
         Texture slots[16] = {};
         auto bind = [&](int slot, NSString *key) { slots[slot] = pool.get(full.device,key); };
@@ -68,7 +69,6 @@ struct StageDraw {
             bind(1,@"eyes");
             controls(15,chart[@"optics"],48);
             rows[27] = p.brows;
-            rows[28].x = p.dy;
             if (p.open) bind(2,@"mouth");
         }
         optics.prepare(full.device,chart,p.blink);

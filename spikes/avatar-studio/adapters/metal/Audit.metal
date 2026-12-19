@@ -169,6 +169,13 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex, devic
     float2 pivot(554,810);
     p = pivot+float2x2(c,-s,s,c)*(p-pivot);
     p.y += 4*v[0].z*smoothstep(0.f,520.f,1330-p.y);
+    // Open-eyed E01 and W01 share centers, but not E02 ink. Move only
+    // their pupil interiors, feathering to zero before either lid.
+    if(v[1].z==1 || v[1].z==8 || v[1].z==9) {
+        float2 center=float2(p.x<550 ? 442 : 665,622);
+        float gate=1-smoothstep(.35f,1.f,length((p-center)/float2(44,34)));
+        p-=gate*float2(2.2*v[0].y,1.7*v[28].x);
+    }
     float4 color = tex[0].sample(linearZero,p*.5);
     if (v[1].z != 0) return color;
     if (p.x>300 && p.x<800 && p.y>475 && p.y<690) {

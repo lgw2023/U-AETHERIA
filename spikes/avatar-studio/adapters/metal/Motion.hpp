@@ -75,13 +75,14 @@ struct Motion {
     void cancelPulse() {
         invite = -1;
         waveRequested = false;
+        contribution = 0;
         stage.cancelInvitation();
         pending.cancelInvitation();
         changed = true;
     }
     void publish(Pose p, double t) {
         stage = pending;
-        if (p.wave >= 0) waveRequested = false;
+        if (p.wave >= 0 || stage.workReply>=0) waveRequested = false;
         shown = p;
         last = t;
     }
@@ -157,7 +158,7 @@ struct Motion {
                 h += .025 * (1 + b);
             }
         }
-        if ((invite != -1 || waveRequested || stage.invitationArm) &&
+        if ((invite != -1 || waveRequested || stage.invitationArm || stage.workReply>=0) &&
             (!live || event.type != Input::none || attention.phase != Attention::idle))
             cancelPulse();
         if (invite == -2) {
@@ -198,7 +199,16 @@ struct Motion {
                         : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
         if (stage.index) {
             pending = stage;
+            // Pin the last visible outfit across an expiring expression hold.
+            if (waveRequested && shown.face>=8 && shown.book<0 && shown.wave<0 && shown.walk<0) {
+                pending.expression=shown.face;
+                pending.hold=max(pending.hold,t+.25);
+            }
             pending.step(p,t,event,live ? packet : nil,waveRequested);
+            if (pending.workReply>=0) {
+                p.b=clamp(p.b+.10*contribution,-1.,1.);
+                p.dy=clamp(p.dy-.35*contribution,-1.,1.);
+            }
             bool channel = p.walk != shown.walk || p.wave != shown.wave || p.book != shown.book ||
                 p.work != shown.work || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
             if (p.walk>=0 || p.wave>=0 || p.book>=0)

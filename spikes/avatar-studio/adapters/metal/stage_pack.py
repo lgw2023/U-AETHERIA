@@ -199,6 +199,9 @@ def body(pack, doc, charts, neutral):
     pack.meta["legs"] = origins + [0, 0]
 
 
+WP02 = "640b1bf72ad4c09026760baf54eb6a9ce828fc0fbe52b35fd7f848c4dfcab5b7"
+
+
 def books(pack, root):
     for motion in (work_motion.BASE, work_motion.WORK):
         spec = work_motion.MotionPackage(SimpleNamespace(root=root), motion)
@@ -208,6 +211,14 @@ def books(pack, root):
         for entry, png in zip(entries, data["images"], strict=True):
             pack.add(entry["sha256"], half(image(png)))
         pack.meta[motion.outfit] = [[step["sha256"], step["ms"]] for step in data["spec"]["phases"]]
+
+
+    reading = (root / "qiguang-work-reading-c03-wp02-read-raw.png").read_bytes()
+    require(sha(reading) == WP02)
+    pack.add(WP02, half(image(reading)))
+    # Return to WP01 before the original 14-step closure.
+    work = pack.meta["work"]
+    work[:0] = [work[0], [WP02, 2800]]
 
 
 def main(source, root, output):

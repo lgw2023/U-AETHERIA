@@ -14,7 +14,7 @@ static void invite(Motion &m) {
 }
 
 static void cancelInvitation(NSDictionary *index) {
-    for (auto action : {Event::stroll, Event::read, Event::closeBook, Event::wave}) {
+    for (auto action : {Event::stroll, Event::read, Event::wave}) {
         Motion m{};
         m.stage.index = index;
         Pose initial;
@@ -41,6 +41,38 @@ static void cancelInvitation(NSDictionary *index) {
                 check(next.book==0 && next.work==(action==Event::closeBook) &&
                       m.pending.pageEnd>2.8,"restart interrupted page clock");
         }
+    }
+}
+
+static void workInvitation(NSDictionary *index) {
+    for (int face : {8,9,10,-1}) {
+        Motion m{};
+        m.stage.index=index;
+        if (face<0) {
+            m.stage.act(m.shown,1,{Input::press,0,Event::closeBook},false,false);
+            m.stage.act(m.shown,1.3,{},false,false);
+            check(m.shown.work && m.shown.book==1,"reading WP02");
+        } else {
+            m.shown.face=m.stage.expression=face;
+            m.stage.hold=1.99;
+        }
+        invite(m);
+        Pose rejected;
+        check(m.next(2,{},rejected) && m.waveRequested && m.stage.workReply<0,"defer response");
+        for(double t : {2.05,2.3,2.7}) {
+            Pose p;
+            check(m.next(t,{},p) && p.face==(face<0?8:face) && p.work && p.wave<0 &&
+                  p.book<0 && p.walk<0 && m.pending.arm<0,"work response");
+            if (t==2.3) check(m.contribution>.25,"work pulse");
+            m.publish(p,t);
+            check(!m.waveRequested,"consume work response");
+        }
+        m.cancelPulse();
+        check(!m.contribution && m.stage.workReply<0 && m.pending.workReply<0 && !m.waveRequested,"revoke both");
+        Pose resume;
+        check(m.next(2.8,{},resume) && !m.contribution && resume.wave<0,"revoke work");
+        if(face<0) check(resume.book==1 && resume.work && m.pending.pageEnd>5,"resume WP02");
+        else check(resume.face==face,"hold work expression");
     }
 }
 
@@ -80,6 +112,7 @@ int main(int argc, char **argv) {
         r.setup(@(argv[2]));
         cancelInvitation(r.pool.index);
         retryInvitation(r.pool.index);
+        workInvitation(r.pool.index);
         auto render = [&](Pose p, bool fault=false) {
             check(r.pose(p,false), "pose");
             auto cmd = r.encode(false,fault);
@@ -205,7 +238,7 @@ int main(int argc, char **argv) {
             StageMotion reader;
             reader.index = r.pool.index;
             double now = 1;
-            for (int i=0;i<(work ? 14 : 32);i++) @autoreleasepool {
+            for (int i=0;i<(work ? 16 : 32);i++) @autoreleasepool {
                 Pose page;
                 reader.act(page,now,i ? Event{} : Event{Input::press,0,work ? Event::closeBook : Event::read},false,false);
                 check(page.book==i && page.work==work && reader.pageEnd>now,"book clock");
@@ -213,13 +246,23 @@ int main(int argc, char **argv) {
                 now = reader.pageEnd;
             }
             StageMotion paused = reader;
-            Pose resumed = greet(paused,now-.001);
-            check(resumed.book==(work ? 13 : 31) && resumed.work==work &&
+            Pose resumed;
+            if (work) {
+                Pose reply;
+                paused.act(reply,now-.001,{},false,true);
+                check(reply.face==8 && reply.wave<0,"work greeting");
+                paused.act(resumed,now+2,{},false,false);
+            } else resumed = greet(paused,now-.001);
+            check(resumed.book==(work ? 15 : 31) && resumed.work==work &&
                   paused.pageEnd>now,"resume page after invitation");
             Pose rest;
             reader.act(rest,now,{},false,false);
             check(rest.book<0 && rest.face==(work ? 8 : 0),"book end");
         }
+        snapshot(@"wp02",{.book=1,.work=true});
+        snapshot(@"hold",{.book=0,.work=true});
+        auto work=snapshot(@"work",{.face=8});
+        check(![work isEqual:snapshot(@"reply",{.g=.7,.face=8,.dy=-.6})],"work gaze");
         check(r.pool.peak<=StagePool::budget && r.pool.misses>=13,"cache");
         printf("peak=%zu misses=%zu maxMS=%.3f\n",r.pool.peak,r.pool.misses,r.pool.worstMS);
     }

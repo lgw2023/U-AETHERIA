@@ -527,7 +527,9 @@ struct PulseFrame {
     double posed = mono();
     _poseMS += (posed - now) * 1000;
     // Only the front and waving views are eligible for a stage pulse.
-    bool pulse = _invitation && !_proof && !p.touch && p.walk < 0 && p.book < 0 &&
+    bool outfitOK = !r->pool.file || p.face<8 ||
+                    (p.work && p.wave<0 && _motion.pending.workReply==p.face);
+    bool pulse = outfitOK && _invitation && !_proof && !p.touch && p.walk < 0 && p.book < 0 &&
                  _motion.contribution > .25;
     bool fault = [_mode isEqual:@"fault"] && _seq == 4;
 #ifdef METAL_INVITE_AUDIT_FAULT
