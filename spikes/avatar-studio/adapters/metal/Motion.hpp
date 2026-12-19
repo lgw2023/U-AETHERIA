@@ -32,6 +32,12 @@ struct Pose {
     double h = 0, g = 0;
     bool touch = false;
     double b = 0;
+    int face = 0, blink = 0;
+    double open = 0, smile = 0;
+    int walk = -1, wave = -1;
+    double travel = 0;
+    int book = -1;
+    bool work = false;
 };
 struct Range {
     double low = 0, high = 0;
@@ -51,7 +57,9 @@ static double ease(double x) {
     return x < .5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
 }
 #include "Attention.hpp"
+#include "StageMotion.hpp"
 struct Motion {
+    StageMotion stage, pending;
     Caps caps{{0, 1}, {-1, 1}, {}};
     Attention attention;
     Pose baseline;
@@ -60,6 +68,20 @@ struct Motion {
     double invite = -1, last = -1, contribution = 0;
     Pose shown;
     bool changed = true;
+    bool waveRequested = false;
+    void cancelPulse() {
+        invite = -1;
+        waveRequested = false;
+        stage.cancelInvitation();
+        pending.cancelInvitation();
+        changed = true;
+    }
+    void publish(Pose p, double t) {
+        stage = pending;
+        if (p.wave >= 0) waveRequested = false;
+        shown = p;
+        last = t;
+    }
     bool accept(NSDictionary *p, double now) {
         if (!exact(p, @[
                 @"core_epoch", @"presentation_generation", @"sequence", @"command_id", @"expires_at",
@@ -85,12 +107,11 @@ struct Motion {
         if (inv != NSNull.null &&
             (![phase isEqual:@"idle"] || !exact(inv, @[ @"event_id" ]) || !hexID(inv[@"event_id"], 32)))
             return false;
-        if (packet && ![cmd isEqual:packet[@"command_id"]]) {
+        bool replaced = packet && ![cmd isEqual:packet[@"command_id"]];
+        if (replaced)
             [retired addObject:packet[@"command_id"]];
-            invite = -1;
-        }
-        if (inv == NSNull.null || ![packet[@"invite"] isEqual:inv])
-            invite = -1;
+        if (replaced || inv == NSNull.null || ![packet[@"invite"] isEqual:inv])
+            cancelPulse();
         if (inv != NSNull.null && ![seen containsObject:inv[@"event_id"]]) {
             [seen addObject:inv[@"event_id"]];
             invite = -2;
@@ -133,10 +154,14 @@ struct Motion {
                 h += .025 * (1 + b);
             }
         }
-        if (!live || event.type != Input::none || attention.phase != Attention::idle)
-            invite = -1;
-        if (invite == -2)
+        if ((invite != -1 || waveRequested || stage.invitationArm) &&
+            (!live || event.type != Input::none || attention.phase != Attention::idle))
+            cancelPulse();
+        if (invite == -2) {
             invite = t;
+            // The short pulse clock can expire before a valid wave frame is published.
+            waveRequested = stage.index != nil;
+        }
         contribution = 0;
         if (invite >= 0) {
             double r = (t - invite) / .6;
@@ -168,6 +193,16 @@ struct Motion {
                    ((eye > .002 || head > .001)
                         ? age >= 32
                         : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
+        if (stage.index) {
+            pending = stage;
+            pending.step(p,t,event,live ? packet : nil,waveRequested);
+            bool channel = p.walk != shown.walk || p.wave != shown.wave || p.book != shown.book ||
+                p.work != shown.work || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
+            if (p.walk>=0 || p.wave>=0 || p.book>=0)
+                due = event.type != Input::none || active != live || last < 0 || p.touch != shown.touch ||
+                      invite >= 0 || waveRequested;
+            due |= channel;
+        }
         if (due)
             attention = candidate;
         active = live;

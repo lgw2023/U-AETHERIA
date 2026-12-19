@@ -9,6 +9,9 @@
 #import <CommonCrypto/CommonDigest.h>
 #include "Pointer.hpp"
 #include "Visibility.hpp"
+#ifdef STAGE_AUDIT
+#include "StageAudit.hpp"
+#endif
 static bool protocol = false;
 
 static double mono() { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
@@ -71,7 +74,7 @@ struct PulseFrame {
     NSDictionary *_proof;
     shared_ptr<PulseFrame> _sampleFrame;
     PulseView *_redraw;
-    double _nextHeartbeat;
+    double _nextHeartbeat, _fractionX;
     PointerView *_pointer;
     NSInteger _displayed, _modulated, _pulses;
     NSString *_pulse, *_phase, *_style;
@@ -87,6 +90,9 @@ struct PulseFrame {
         _returns;
     BOOL _busy, _paused, _stopped, _tap, _started, _done;
     Buffer _sample;
+#ifdef STAGE_AUDIT
+    StageAudit _audit;
+#endif
     double _origin, _begin, _duration, _wake, _next, _poseMS, _encodeMS, _gpuMS, _auditMS;
 }
 - (BOOL)visible {
@@ -140,6 +146,9 @@ struct PulseFrame {
     record(@"textures", @{@"vertices":@(r.rest.size()), @"pairs":@(r.coincident.size()),
                            @"covers":@(r.regions.size()), @"eyes":@(r.hasEyes)});
     NSString *dir = NSProcessInfo.processInfo.arguments[0].stringByDeletingLastPathComponent;
+#ifdef STAGE_AUDIT
+    if (r.pool.file && _desktop && !_audit.output) _audit.begin(dir);
+#endif
     r.setup([dir stringByAppendingPathComponent:@"Audit.metal"]);
     _surface = [CAMetalLayer layer];
     _surface.opaque = NO;
@@ -165,6 +174,8 @@ struct PulseFrame {
     record(@"ready");
     _origin = mono();
     _motion.caps = r.caps;
+    _motion.stage = {};
+    _motion.stage.index = r.pool.index;
     _motion.last = -1;
     _motion.attention = {};
     _motion.shown = {};
@@ -192,8 +203,7 @@ struct PulseFrame {
     _proof = nil;
     _sampleFrame.reset();
     [self removeRedraw];
-    _motion.invite = -1;
-    _motion.changed = true;
+    _motion.cancelPulse();
     _generation++;
     notify_post([_desktop stringByAppendingString:@".lost"].UTF8String);
 }
@@ -298,7 +308,7 @@ struct PulseFrame {
       [self finish:8];
     });
 }
-- (void)publish:(Ticket)f row:(Pose)p time:(double)t renderer:(shared_ptr<Renderer>)r {
+- (void)publish:(Ticket)f row:(Pose)p time:(double)t renderer:(shared_ptr<Renderer>)r proof:(Buffer)pixels {
     if (![self valid:f]) {
         _motion.attention = _previous;
         _motion.changed = true;
@@ -320,15 +330,14 @@ struct PulseFrame {
     check(b != nil, "publish");
     [b copyFromTexture:r->full toTexture:drawable.texture];
     shared_ptr<PulseFrame> sample;
-    if (_invitation && !_proof && !p.touch && _motion.contribution > .25) {
+    if (pixels) {
         sample = make_shared<PulseFrame>();
         sample->ticket = f;
         sample->event = _invitation;
         sample->sequence = [_motion.packet[@"sequence"] integerValue];
         sample->pulse = _motion.contribution;
         sample->drawable = token;
-        sample->pixels = [r->dev newBufferWithLength:4*r->w*r->h options:MTLResourceStorageModeShared];
-        if (!sample->pixels) { [self fail:32]; return; }
+        sample->pixels = pixels;
         [b copyFromTexture:r->full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
                 sourceSize:MTLSizeMake(r->w,r->h,1) toBuffer:sample->pixels destinationOffset:0
                 destinationBytesPerRow:4*r->w destinationBytesPerImage:4*r->w*r->h];
@@ -382,6 +391,17 @@ struct PulseFrame {
     _sampleFrame = sample;
     [cmd presentDrawable:drawable];
     [cmd commit];
+    if (_desktop && p.travel) {
+        [self cancelPulse];
+        NSRect bounds = (_window.screen ?: NSScreen.mainScreen).visibleFrame;
+        NSRect frame = _window.frame;
+        double x = frame.origin.x + _fractionX + p.travel * _surface.frame.size.width / r->w;
+        [_window setFrameOrigin:NSMakePoint(
+            clamp(x, NSMinX(bounds), max(NSMinX(bounds), NSMaxX(bounds)-frame.size.width)),
+            clamp(frame.origin.y, NSMinY(bounds), max(NSMinY(bounds), NSMaxY(bounds)-frame.size.height)))];
+        double delta = x-_window.frame.origin.x;
+        _fractionX = abs(delta)<1 ? delta : 0;
+    }
     _seq = f.sequence;
     _event = {};
     if (_pointer) {
@@ -409,8 +429,14 @@ struct PulseFrame {
     }
     r->prior = r->world;
     bool start = p.touch && !_motion.shown.touch, end = !p.touch && _motion.shown.touch;
-    _motion.shown = p;
-    _motion.last = t;
+#ifdef STAGE_AUDIT
+    if (_audit.output && _sample) {
+        _audit.recordFrame(_sample,*r,_window,p,_seq,_phase,_pointer.hits,_pointer.misses,
+                           @(_motion.attention.name()),mono());
+        if (_seq==1) [self stageInputs];
+    }
+#endif
+    _motion.publish(p,t);
     _busy = NO;
     if (start) {
         _taps++;
@@ -448,7 +474,10 @@ struct PulseFrame {
     if (_sampleFrame) return;
     if (_busy || _paused || _stopped || (_seq && [_mode isEqual:@"static"]))
         return;
-    if (![self visible]) return;
+    if (![self visible]) {
+        if (_engine && _engine->pool.file) _engine->pool.trim(0);
+        return;
+    }
     auto r = _engine;
     double now = mono();
     bool first = r->prior.empty();
@@ -485,7 +514,10 @@ struct PulseFrame {
         f.deadline = now;
     if (_motion.active)
         f.deadline = min(f.deadline, mono() + (_motion.expiry() - wall()) / 1000);
-    if (first) p = {}; // Always establish the protected reference at rest.
+    if (first) {
+        p = {}; // Always establish the protected reference at rest.
+        _motion.pending = _motion.stage;
+    }
     if (!r->pose(p, _motion.attention.interrupt)) {
         [self fail:4];
         return;
@@ -494,13 +526,36 @@ struct PulseFrame {
     _issued++;
     double posed = mono();
     _poseMS += (posed - now) * 1000;
+    // Only the front and waving views are eligible for a stage pulse.
+    bool pulse = _invitation && !_proof && !p.touch && p.walk < 0 && p.book < 0 &&
+                 _motion.contribution > .25;
     bool fault = [_mode isEqual:@"fault"] && _seq == 4;
 #ifdef METAL_INVITE_AUDIT_FAULT
-    fault |= _invitation != nil && _motion.contribution > .25;
+    fault |= pulse;
 #endif
     auto cmd = r->encode(first, fault);
-    if (compare) {
-        _sample = [r->dev newBufferWithLength:4 * r->w * r->h options:MTLResourceStorageModeShared];
+    bool readback = compare;
+#ifdef STAGE_AUDIT
+    _audit.started = now;
+    _sample = nil;
+    if (_audit.output) {
+        auto &prev = _motion.shown;
+        readback |= first || p.touch || prev.touch || p.walk>=0 || p.wave>=0 || p.book>=0 ||
+                    p.blink || prev.blink || p.open || prev.open || p.face!=prev.face ||
+                    (_seq%20==0);
+    }
+#endif
+    Buffer pixels = nil;
+    if (pulse || readback) {
+        auto allocate = [&]() {
+            return [r->dev newBufferWithLength:4*r->w*r->h options:MTLResourceStorageModeShared];
+        };
+        // Audit runs before publish. Proof must be copied alongside the drawable.
+        if (pulse) pixels = allocate();
+        if (readback) _sample = allocate();
+        if ((pulse && !pixels) || (readback && !_sample)) { [self fail:32]; return; }
+    }
+    if (readback) {
         auto blit = [cmd blitCommandEncoder];
         [blit copyFromTexture:r->full
                          sourceSlice:0
@@ -533,7 +588,7 @@ struct PulseFrame {
                                error:nil],
                   "sample");
         }
-        [self publish:f row:p time:t renderer:r];
+        [self publish:f row:p time:t renderer:r proof:pixels];
       });
     }];
     [cmd commit];
@@ -612,6 +667,41 @@ struct PulseFrame {
         send(t+.005,NSEventTypeLeftMouseUp,.5,.5);
     }
 }
+#ifdef STAGE_AUDIT
+- (void)stageInputs {
+    // Events are delivered directly to this PointerView. No global cursor changes.
+    auto send = ^(double t, NSEventType type, double x, double y, NSEventModifierFlags flags) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,t*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            PointerView *v = self->_pointer;
+            CGRect r = v.image;
+            NSPoint pt = NSMakePoint(r.origin.x+r.size.width*x,r.origin.y+r.size.height*y);
+            NSEvent *e = [NSEvent mouseEventWithType:type location:pt modifierFlags:flags
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:self->_window.windowNumber
+                context:nil eventNumber:1 clickCount:(t==48.22 ? 2 : 1) pressure:1];
+            if (type==NSEventTypeLeftMouseDown) [v mouseDown:e];
+            if (type==NSEventTypeLeftMouseUp) [v mouseUp:e];
+            if (type==NSEventTypeLeftMouseDragged) [v mouseDragged:e];
+            if (type==NSEventTypeMouseMoved) [v mouseMoved:e];
+        });
+    };
+    auto click = [&](double t,NSEventModifierFlags flags) {
+        send(t,NSEventTypeLeftMouseDown,.5,.54,flags);
+        send(t+.08,NSEventTypeLeftMouseUp,.5,.54,flags);
+    };
+    send(3,NSEventTypeLeftMouseDown,.01,.99,0);
+    send(3.05,NSEventTypeLeftMouseUp,.01,.99,0);
+    for (int i=0;i<11;i++) click(5+i*.58,0);
+    click(17,0); // interrupt the first walk and resume its pending track
+    click(48,0);
+    click(48.22,0);
+    click(54,NSEventModifierFlagOption);
+    click(65,NSEventModifierFlagShift);
+    send(95,NSEventTypeMouseMoved,.32,.53,0);
+    send(96,NSEventTypeLeftMouseDown,.5,.54,0);
+    send(96.2,NSEventTypeLeftMouseDragged,.36,.54,0);
+    send(96.6,NSEventTypeLeftMouseUp,.36,.54,0);
+}
+#endif
 - (void)listen {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
       char line[2048];

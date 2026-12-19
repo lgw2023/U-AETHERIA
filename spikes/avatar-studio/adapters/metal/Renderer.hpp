@@ -1,7 +1,9 @@
 #pragma once
 #include "Model.hpp"
 using Command = id<MTLCommandBuffer>;
+#include "StageDraw.hpp"
 struct Renderer : Model {
+    StageDraw stage;
     id<MTLCommandQueue> queue;
     id<MTLRenderPipelineState> paint;
     id<MTLComputePipelineState> cover, eyes;
@@ -18,6 +20,7 @@ struct Renderer : Model {
         if (!lib)
             NSLog(@"%@", error);
         check(lib && queue, "shader");
+        if (pool.file) stage.setup(dev,lib);
         MTLRenderPipelineDescriptor *desc = [MTLRenderPipelineDescriptor new];
         desc.vertexFunction = [lib newFunctionWithName:@"mesh"];
         desc.fragmentFunction = [lib newFunctionWithName:@"paint"];
@@ -90,6 +93,11 @@ struct Renderer : Model {
         Command cmd = [queue commandBuffer];
         check(cmd != nil, "queue");
         memset(status.contents, 0, 8);
+        if (pool.file) {
+            stage.pose = stagePose;
+            stage.draw(cmd,pool,full,status,fault);
+            return cmd;
+        }
         for (auto &r : regions) {
             if (first)
                 draw(cmd, r.neutral, Protected, &r);

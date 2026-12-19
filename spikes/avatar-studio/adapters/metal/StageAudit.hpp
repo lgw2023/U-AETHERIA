@@ -1,0 +1,36 @@
+// Instrumented build only. No system input, desktop capture or conversation data.
+// Hash the audited BGRA source of the copy to this window's drawable.
+#pragma once
+struct StageAudit {
+    FILE *output = nullptr;
+    double started = 0;
+    void begin(NSString *dir) {
+        NSString *name = [NSString stringWithFormat:@"stage-%d.jsonl",getpid()];
+        output = fopen([dir stringByAppendingPathComponent:name].fileSystemRepresentation,"wx");
+        check(output,"trace");
+    }
+    void recordFrame(Buffer sample, Renderer &r, NSWindow *window, Pose p, NSInteger seq,
+                     NSString *phase, NSInteger hits, NSInteger misses, NSString *gesture, double now) {
+        if (!output) return;
+        unsigned char digest[32];
+        CC_SHA256(sample.contents,(CC_LONG)sample.length,digest);
+        NSMutableString *sha = [NSMutableString string];
+        for (auto b : digest) [sha appendFormat:@"%02x",b];
+        NSRect area = (window.screen ?: NSScreen.mainScreen).visibleFrame;
+        auto &pool = r.pool;
+        NSDictionary *row = @{
+            @"sha256":sha, @"seq":@(seq), @"t":@(now), @"ms":@((now-started)*1000),
+            @"face":faceName(p.face), @"blink":@(p.blink), @"open":@(p.open),
+            @"wave":@(p.wave), @"walk":@(p.walk), @"page":@(p.book), @"work":@(p.work),
+            @"cache":@(pool.resident), @"peak":@(pool.peak), @"decodes":@(pool.misses),
+            @"maxDecodeMS":@(pool.worstMS), @"speaking":@([phase isEqual:@"speaking"]),
+            @"phase":phase ?: @"idle", @"gesture":gesture, @"hits":@(hits), @"misses":@(misses),
+            @"inside":@(NSContainsRect(area,window.frame)), @"x":@(window.frame.origin.x),
+            @"transparent":@(!window.opaque && !window.hasShadow && window.backgroundColor.alphaComponent==0)
+        };
+        auto data = [NSJSONSerialization dataWithJSONObject:row options:0 error:nil];
+        fwrite(data.bytes,1,data.length,output);
+        fputc('\n',output);
+        fflush(output);
+    }
+};
