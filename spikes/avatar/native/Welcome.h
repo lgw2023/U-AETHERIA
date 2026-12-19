@@ -4,39 +4,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <sys/stat.h>
 
-// Verify the exact snapshot that the renderer will consume. No public key
-// supplied by the package itself, no writable path reopened after verification.
-static NSFileHandle *verifiedStage(NSString *root, NSString *resources) {
-    NSData *pub = [NSData dataWithContentsOfFile:[resources stringByAppendingPathComponent:@"Avatar.p256"]];
-    if (pub.length != 65) return nil;
-    NSDictionary *attrs = @{(__bridge id)kSecAttrKeyType:(__bridge id)kSecAttrKeyTypeECSECPrimeRandom,
-                            (__bridge id)kSecAttrKeyClass:(__bridge id)kSecAttrKeyClassPublic};
-    SecKeyRef key = SecKeyCreateWithData((__bridge CFDataRef)pub, (__bridge CFDictionaryRef)attrs, nil);
-    if (!key) return nil;
-    NSFileHandle *verified = nil;
-    for (NSString *dir in @[root,resources]) {
-        NSString *path = [dir stringByAppendingPathComponent:@"stage.avatar"];
-        NSString *signature = [path stringByAppendingPathExtension:@"sig"];
-        struct stat st;
-        if (lstat(path.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) || st.st_size > 96<<20 ||
-            lstat(signature.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) || st.st_size > 128) continue;
-        NSData *data = [NSData dataWithContentsOfFile:path];
-        NSData *sig = [NSData dataWithContentsOfFile:signature];
-        if (data.length < 80 || memcmp(data.bytes,"C03METAL",8) || !sig ||
-            !SecKeyVerifySignature(key,kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
-                                  (__bridge CFDataRef)data,(__bridge CFDataRef)sig,nil)) continue;
-        FILE *file = tmpfile();
-        if (!file) break;
-        if (fwrite(data.bytes,1,data.length,file) == data.length && !fseek(file,0,SEEK_SET)) {
-            int fd = dup(fileno(file));
-            if (fd >= 0) verified = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
-        }
-        fclose(file);
-        break;
-    }
-    CFRelease(key);
-    return verified;
-}
+#import "AvatarPackage.h"
 
 static void startupError(NSString *message) {
     NSAlert *alert = [NSAlert new];
@@ -104,20 +72,19 @@ static BOOL clearDialogueKey(NSString *root) {
     return result == errSecSuccess || result == errSecItemNotFound;
 }
 
-static NSString *welcome(NSString *root, BOOL package, BOOL metal, BOOL offline) {
+static NSString *welcome(NSString *root, NSString *packageStatus, BOOL offline, NSString *(^importPackage)(void)) {
     if (offline) return nil;
     OSStatus status;
     if (NSString *value = loadDialogueKey(root, &status)) return value;
     NSAlert *alert = [NSAlert new];
     alert.messageText = status == errSecItemNotFound ? @"开始使用 U-AETHERIA" : @"未能读取钥匙串，请临时输入密钥或离线进入";
-    alert.informativeText = [NSString stringWithFormat:
-        @"资料仅保存在 %@。%@\n无需录屏、辅助功能、麦克风或通知权限。\n\n"
+    NSString *instructions = [NSString stringWithFormat:
+        @"资料目录为 %@。聊天和桌宠无需录屏、辅助功能或麦克风权限。\n\n"
         @"进入快捷聊天后，新建角色和会话，或选择已有会话并绑定。\n\n"
         @"可选 · DeepSeek Flash（deepseek-flash）\nhttps://api.deepseek.com/anthropic/v1/messages\n"
         @"发送时会提供当前输入、角色身份和近期对话。新配置限 16 次调用，每次最多 4096 输出 token。已有配置保留，发送前请在「文字服务」核对。\n"
         @"默认仅本次有效。勾选保存并同意连接后，下次启动会自动读取。可在「状态与设置…」清除。",
-        root, !metal ? @"Metal 不可用，保留聊天。" : package ? @"角色包签名已验证。" :
-        @"未找到可信角色包，暂不显示桌宠。可在资料目录放入 stage.avatar 和对应的 .sig 后重开。"];
+        root];
     NSSecureTextField *key = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0,0,360,26)];
     key.placeholderString = @"DeepSeek API Key（可稍后设置）";
     NSButton *save = [NSButton checkboxWithTitle:@"将密钥保存到本机钥匙串" target:nil action:nil];
@@ -132,9 +99,16 @@ static NSString *welcome(NSString *root, BOOL package, BOOL metal, BOOL offline)
     [alert addButtonWithTitle:@"离线进入"];
     [alert addButtonWithTitle:@"同意上述范围并连接"];
     [alert addButtonWithTitle:@"退出"];
+    if (importPackage) [alert addButtonWithTitle:@"导入角色包…"];
     [NSApp activateIgnoringOtherApps:YES];
     while (true) {
+        alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@",packageStatus,instructions];
         NSModalResponse result = [alert runModal];
+        if (result == NSAlertFirstButtonReturn+3 && importPackage) {
+            NSString *updated = importPackage();
+            if (updated) packageStatus = updated;
+            continue;
+        }
         if (result == NSAlertThirdButtonReturn) exit(0);
         if (result == NSAlertFirstButtonReturn) return nil;
         NSString *value = key.stringValue;

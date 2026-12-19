@@ -10,9 +10,12 @@ import subprocess
 from hashlib import sha256
 from pathlib import Path
 
-from runtime import HERE, ROOT, excluded, install
+if __package__:
+    from .runtime import HERE, ROOT, excluded, install
+else:
+    from runtime import HERE, ROOT, excluded, install
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 IDENTITY = os.getenv("DEVELOPER_ID_APPLICATION")
 PROFILE = os.getenv("NOTARY_KEYCHAIN_PROFILE")
 
@@ -41,7 +44,7 @@ def audit(app):
         data = path.read_bytes()
         if (path.suffix.lower() in (".avatar", ".pem", ".p12", ".key", ".png", ".env", ".sqlite", ".pyc")
                 or any(item in data for item in (b"/Volumes/SSD1", os.fsencode(Path.home())+b"/", b"adapters/langcore/"))
-                or re.search(rb'-----BEGIN (?:EC |RSA )?PRIVATE KEY-----|\bsk-[a-zA-Z0-9]{24,}\b', data)):
+                or re.search(rb'-----BEGIN (?:EC |RSA )?PRIVATE KEY-----|(?<![a-zA-Z0-9])sk-[a-zA-Z0-9_-]{16,}', data)):
             raise ValueError("private content: "+name)
         if data[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
             libraries = output("otool", "-L", path).splitlines()[1:]
@@ -69,11 +72,39 @@ def sources(runtime):
         shutil.copyfile(ROOT/"spikes/avatar"/name, avatar/name)
 
 
+# Retire the R-P7 acceptance point even if it is accidentally pinned in a release job.
+ACCEPTANCE_SHA256 = "cd4b208eaca050c1a7f7a376e0e9328730f9d96b89bfb4b364414d0be8f8fb84"
+
+
+def trust_root(public, pin, test, identity):
+    if test and (identity or public or pin):
+        raise ValueError("test root is for isolated ad-hoc builds only")
+    if not test and not public and not identity and not pin:
+        return None, {"channel": "chat-only"}
+    if not test and not (public and pin):
+        raise ValueError("set AETHERIA_AVATAR_PUBLIC_KEY and AETHERIA_AVATAR_SHA256")
+    key = Path(test or public).read_bytes()
+    digest = sha256(key).hexdigest()
+    if not test and (digest != pin or digest == ACCEPTANCE_SHA256):
+        raise ValueError("unapproved avatar root")
+    if len(key) != 65 or key[0] != 4:
+        raise ValueError("expected uncompressed P-256 public point")
+    # Have the system EC reader validate the point as prime256v1 SubjectPublicKeyInfo.
+    der = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200") + key
+    parsed = subprocess.run(["/usr/bin/openssl", "ec", "-pubin", "-inform", "DER", "-pubout",
+                             "-outform", "DER"], input=der, capture_output=True)
+    if parsed.returncode or parsed.stdout != der:
+        raise ValueError("invalid P-256 public point")
+    return key, {"channel": "acceptance" if test else "release", "sha256": digest}
+
+
 def build(args):
     if (PROFILE and not IDENTITY) or (IDENTITY and not IDENTITY.startswith("Developer ID Application: ")):
         raise ValueError("Developer ID Application identity required")
     if output("git", "status", "--porcelain") or output("uname", "-m") != "arm64":
         raise ValueError("build from a clean arm64 checkout")
+    key, trust = trust_root(os.getenv("AETHERIA_AVATAR_PUBLIC_KEY"), os.getenv("AETHERIA_AVATAR_SHA256"),
+                            args.test_avatar_key, IDENTITY)
     head = output("git", "rev-parse", "HEAD")
     out = args.output.resolve()
     if out.is_relative_to(ROOT):
@@ -87,10 +118,7 @@ def build(args):
     runtime.mkdir(parents=True)
     run("bash", HERE/"build.sh", mac, "-mmacosx-version-min=14.0")
     (mac/"Audit.metal").rename(res/"Audit.metal")
-    if args.avatar_key:
-        key = args.avatar_key.read_bytes()
-        if len(key) != 65 or key[0] != 4:
-            raise ValueError("expected uncompressed P-256 public point")
+    if key:
         (res/"Avatar.p256").write_bytes(key)
     icons = out/"App.iconset"
     icons.mkdir()
@@ -99,7 +127,7 @@ def build(args):
     run("iconutil", "-c", "icns", icons, "-o", res/"App.icns")
     info = dict(CFBundleIdentifier="org.uaetheria.native", CFBundleExecutable="Aetheria", CFBundleName="U-AETHERIA",
                 CFBundleIconFile="App.icns", CFBundlePackageType="APPL", CFBundleShortVersionString=VERSION,
-                CFBundleVersion=output("git", "rev-list", "--count", "HEAD"), LSUIElement=True,
+                AetheriaAvatarTrust=trust, CFBundleVersion=output("git", "rev-list", "--count", "HEAD"), LSUIElement=True,
                 LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
                 NSHumanReadableCopyright="U-AETHERIA contributors",
                 AetheriaPrivacyDescription="本机保存角色与会话。启用文字服务后，按确认的范围向接收方发送资料。",
@@ -145,13 +173,14 @@ def build(args):
         run("xcrun", "stapler", "staple", dmg)
         run("xcrun", "stapler", "validate", dmg)
     run("hdiutil", "verify", dmg)
-    report = dict(commit=head, version=VERSION, signature="Developer ID" if IDENTITY else "ad-hoc",
+    report = dict(commit=head, version=VERSION, avatar_trust=trust, signature="Developer ID" if IDENTITY else "ad-hoc",
                   notarized=bool(PROFILE), dmg_sha256=sha256(dmg.read_bytes()).hexdigest(), links=links)
     (out/"verification.json").write_text(json.dumps(report, indent=2)+"\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("output", "python", "cache", "avatar-key"):
-        parser.add_argument("--"+flag, type=Path, required=flag != "avatar-key")
+    for flag in ("output", "python", "cache"):
+        parser.add_argument("--"+flag, type=Path, required=True)
+    parser.add_argument("--test-avatar-key", type=Path, help="local ad-hoc acceptance only")
     build(parser.parse_args())

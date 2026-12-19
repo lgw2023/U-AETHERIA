@@ -106,6 +106,8 @@ void evidence(NSDictionary *body) {
     NSString *_root, *_epoch, *_nonce, *_python, *_node, *_dsh, *_runtime, *_key;
     NSFileHandle *_package;
     BOOL _bundled, _offline, _hasKey;
+    NSData *_stageRoot;
+    NSString *_stageStatus;
     NSTask *_host;
     NSPipe *_lease;
     int _frames;
@@ -142,9 +144,26 @@ void evidence(NSDictionary *body) {
         startupError(@"请使用当前账户的可写私有目录，资料路径过长时请缩短路径。");
     installCrashLog(_root);
     BOOL metal = MTLCreateSystemDefaultDevice() != nil;
-    if (metal) _package = verifiedStage(_root,resources);
+    NSDictionary *trust = [NSBundle.mainBundle objectForInfoDictionaryKey:@"AetheriaAvatarTrust"];
+    _stageRoot = stageRoot(resources,trust);
+    NSString *message = @"当前设备不支持 Metal，仍可聊天。";
+    if (metal) _package = verifiedStage(_root,_stageRoot,&message);
+    _stageStatus = message;
     _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];
-    _key = welcome(_root, _package != nil, metal, _offline);
+    NSString *(^importPackage)(void) = nil;
+    if (!_package && metal && _stageRoot) {
+        _stageStatus = [NSString stringWithFormat:@"%@\n%@",_stageStatus,stageHelp];
+        importPackage = ^NSString *{
+            if (!chooseStage(self->_root,self->_stageRoot)) return nil;
+            NSString *status = nil;
+            self->_package = verifiedStage(self->_root,self->_stageRoot,&status);
+            self->_stageStatus = status;
+            return status;
+        };
+    }
+    if ([trust[@"channel"] isEqual:@"acceptance"])
+        _stageStatus = [@"本机验收版 · " stringByAppendingString:_stageStatus];
+    _key = welcome(_root,_stageStatus,_offline,importPackage);
     return _package ? [NSString stringWithFormat:@"/dev/fd/%d",_package.fileDescriptor] : nil;
 }
 - (void)chat:(id)sender {
@@ -155,13 +174,21 @@ void evidence(NSDictionary *body) {
     if (_companion.binding.count) [_companion openSettings];
     else [self chat:nil];
 }
+- (void)importAvatar:(id)sender {
+    if (!chooseStage(_root,_stageRoot)) return;
+    _stageStatus = @"新角色包已验签并保存。退出后重新打开应用即可加载。";
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"角色包已导入";
+    alert.informativeText = _stageStatus;
+    [alert runModal];
+}
 - (void)status:(id)sender {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"本机连接与权限";
     alert.informativeText = [NSString stringWithFormat:
         @"%@ · %@\n%@\n%@\n聊天和浮窗无需录屏、辅助功能或麦克风。清除将停止当前连接并重新打开引导，保留角色、会话和文字服务设置。",
         _epoch && _host.running ? @"Core 已连接" : @"等待本机服务", _hasKey ? @"已提供密钥，请在文字服务核对" : @"未加载本次密钥",
-        _package ? @"已验证角色包" : @"未加载签名角色包", _root];
+        _stageStatus, _root];
     [alert addButtonWithTitle:@"完成"];
     if (_bundled) [alert addButtonWithTitle:@"清除已保存密钥"];
     if ([alert runModal] != NSAlertSecondButtonReturn) return;
@@ -186,6 +213,11 @@ void evidence(NSDictionary *body) {
     _menu = [NSMenu new];
     for (NSArray *row in @[@[@"快捷聊天…",@"chat:"], @[@"主动陪伴设置…",@"settings:"], @[@"状态与设置…",@"status:"], @[@"退出应用",@"quit:"]]) {
         NSMenuItem *entry = [_menu addItemWithTitle:row[0] action:NSSelectorFromString(row[1]) keyEquivalent:@""];
+        entry.target = self;
+    }
+    if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
+        NSMenuItem *entry = [_menu insertItemWithTitle:@"导入角色包…" action:@selector(importAvatar:)
+                                       keyEquivalent:@"" atIndex:2];
         entry.target = self;
     }
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
