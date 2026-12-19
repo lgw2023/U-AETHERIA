@@ -1,6 +1,9 @@
 """One admitted owner message. Semantic fields are proposals, never database keys."""
+from collections import Counter
 from hashlib import sha256
 import json
+import re
+import unicodedata
 
 from .evidence_verifier import ROLE_SCHEMA, exact, record, require, string, subject_reference
 from .identity import Rejected
@@ -31,7 +34,8 @@ Example: {"schema":"memory_extraction_v3","kind":"relation","speaker":"owner","e
 "from":{"external_id":"p1","mention":"Kai"},"to":"owner","relation":"debate coach",
 "direction":"directed","state":"confirmed"}
 Required common fields: schema, kind, speaker="owner", evidence_id="source", quote (exact complete input),
-content (standalone summary <=180 characters in the input language with original names and speaker perspective),
+content (standalone summary <=180 characters in the input language with original names and speaker perspective,
+never put protocol labels such as "owner" in content; for a standalone statement copy the input verbatim),
 modality (asserted/planned/reported/conditional/corrected/denied). Preserve attribution, uncertainty,
 timing and exceptions. Never turn requests, hearsay or plans into outcomes. Use corrected for a correction,
 keeping the actual phase. Optional condition (required if conditional), time_quote (exact excerpt).
@@ -63,7 +67,8 @@ event, not a promise. Keep its time_quote verbatim in content and location separ
 Only a stable owner preference uses the exception {"schema":"memory_extraction_v3","kind":"fact","fact":{...}}.
 The INNER fact object alone has exactly: schema="%s", kind="fact",%s source_quote (entire input),
 speaker="owner", subject="owner", topic (one of %s), phase="standing", reported=false, negated (boolean),
-action, object, condition, time_scope (verbatim spans or null, include at least action or object),
+action, object, condition, time_scope (each is a SINGLE verbatim string or null, never arrays or objects;
+include at least action or object; for 一直喜欢吃苹果 use action="喜欢吃", object="苹果", time_scope="一直"),
 beneficiary=null, target_id=null, target_version=null. A single choice never implies a preference.""" % (
     MEMORY_SCHEMA, _FACT_SCOPE, ", ".join(SLOTS))
 
@@ -135,6 +140,18 @@ def validate(data, text):
     return bindings
 
 
+# Reject protocol tokens invented by the extractor, including next to CJK
+# characters. Preserve literal technical terms already present in the source.
+_LABELS = {"owner", "character", "speaker", "subject", "evidence_id", "external_id",
+           "source_quote", "time_quote", "time_scope", "valid_at", "invalid_at",
+           "time_zone", "modality", "phase", "memory_id", "candidate_id", SCHEMA, *ROLES}
+
+
+def protocol_labels(text):
+    tokens = re.findall(r"[a-z0-9_]+", unicodedata.normalize("NFKC", text).casefold())
+    return Counter(token for token in tokens if token in _LABELS)
+
+
 def parse(raw, text):
     try:
         data = record(raw, SCHEMA)
@@ -148,6 +165,7 @@ def parse(raw, text):
             result = structured_result(json.dumps(data["fact"], ensure_ascii=False), text)
             return result.claim, result.qualifiers
         validate(data, text)
+        require(protocol_labels(data["content"]) <= protocol_labels(text))
         return data
     except (KeyError, TypeError, ValueError, RecursionError):
         raise Rejected("invalid_output") from None

@@ -52,16 +52,20 @@ async def streamed(s, prompt, prefix, ending, *, cancel=False):
 async def controls(s):
     prompt = "请记住，我明天打算去旅游。"
     posts = len(s.endpoint.requests)
-    row = await call(s, "submit", operation=new_id(), text=prompt)
-    assert "还没保存" in row["response"] and "排队" not in row["response"]
+    await streamed(s, "帮我记住下周汇报我好紧张", "紧张很正常。", "要不要一起过一遍开头？")
+    assert list((await call(s, "conversation_status"))["memory_receipts"].values()) == ["not_saved"]
+    await streamed(s, "记住这次教训！", "这次不容易。", "先歇一会儿吧。")
+    assert len((await call(s, "conversation_status"))["memory_receipts"]) == 1
     cognition(s, "mode", mode="local", revision=cognition(s, "status")["revision"])
     grant = cognition(s, "api_review", maximum=2, days=1)
     cognition(s, "api_authorize", maximum=2, days=1, review=grant["review"])
-    op = new_id()
-    for _ in range(2):
-        row = await call(s, "submit", operation=op, text=prompt)
-        assert "已排队" in row["response"] and "还没保存" in row["response"]
-    assert len(s.endpoint.requests) == posts
+    s.endpoint.responder = lambda *_: "想去哪里呀？"
+    op = await submit(s, prompt)
+    await completed(s, op)
+    row = await call(s, "submit", operation=op, text=prompt)
+    assert row["response"] == "想去哪里呀？"
+    assert (await call(s, "conversation_status"))["memory_receipts"][op] == "queued"
+    assert len(s.endpoint.requests) == posts + 3
     assert len(cognition(s, "status")["items"]) == 1
     assert not s.db.execute("SELECT 1 FROM memory_versions").fetchone()
     # A contradictory result is discarded in the background, never shown as speech.
@@ -75,7 +79,8 @@ async def controls(s):
     await asyncio.wait_for(driver.task, 10)
     item, = cognition(s, "status")["items"]
     assert item["status"] == "invalid_output" and not item["candidate_id"], item
-    assert len(s.endpoint.requests) == posts + 1
+    assert len(s.endpoint.requests) == posts + 4
+    assert (await call(s, "conversation_status"))["memory_receipts"][op] == "not_saved"
     assert not s.db.execute("SELECT 1 FROM memory_versions").fetchone()
     assert s.core.store.get(op)["turn_state"] == "completed"
     print("real enqueue receipt, idempotent replay, invalid plan discarded", flush=True)
@@ -86,7 +91,9 @@ async def reviewed_plan(s):
     grant = cognition(s, "api_review", maximum=1, days=1)
     cognition(s, "api_authorize", maximum=1, days=1, review=grant["review"])
     text = "请记住，我明天打算去西湖旅游。"
-    await call(s, "submit", operation=new_id(), text=text)
+    s.endpoint.responder = lambda *_: "西湖的风景很美呀。"
+    remember = await submit(s, text)
+    await completed(s, remember)
     s.endpoint.responder = lambda *_: json.dumps(dict(schema=SCHEMA, kind="event", speaker="owner",
         evidence_id="source", quote=text, content="我计划去西湖旅游。", actor="owner", action="去",
         object="西湖", modality="planned", phase="planned", time_quote="明天", precision="relative"))
@@ -97,12 +104,15 @@ async def reviewed_plan(s):
     item, = cognition(s, "status")["items"]
     assert item["status"] == "candidate", item
     assert not s.db.execute("SELECT 1 FROM memory_versions").fetchone()
+    assert (await call(s, "conversation_status"))["memory_receipts"][remember] == "review"
     cid = item["candidate_id"]
     detail = (await call(s, "memory_inspect", candidate_id=cid))["typed"]
+    assert detail["payload"]["precision"] == "day" and detail["payload"]["valid_at"] > 0
     review = dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={})
     receipt = await call(s, "memory_review", target_id=cid, request_key=new_id(),
                          change=dict(action="accept", expected_version=1, typed=review))
     assert receipt["status"] == "accepted" and receipt["memory_version"] == 1
+    assert (await call(s, "conversation_status"))["memory_receipts"][remember] == "saved"
     key = dict(memory_id=receipt["memory_id"], memory_version=1)
     grant = await call(s, "assisted_recall_review", **key)
     await call(s, "assisted_recall_set", **key, review=grant["review"], allow=True)
@@ -115,7 +125,9 @@ async def reviewed_plan(s):
         await call(s, "submit", operation=op, text=prompt)
         await completed(s, op)
     memory, = s.endpoint.archives[prompt]["memory"]
-    assert memory == dict(type="summary", content="我计划去西湖旅游。",
+    from datetime import datetime
+    day = datetime.fromtimestamp(detail["payload"]["valid_at"] / 1000).date().isoformat()
+    assert memory == dict(type="summary", content=f"明天（{day}） 我计划去西湖旅游。",
                           event=dict(actor="owner", phase="planned", follow_up=False)), memory
     print("review receipt and separately authorized plan recalled without local IDs", flush=True)
 

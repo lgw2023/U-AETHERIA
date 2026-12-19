@@ -40,7 +40,7 @@ from .identity import LEGACY, Scope, valid_id
 from .memory_relevance import current_only, natural_lookup
 from .turn_privacy import local_only, local_receipt
 from .memory_commands import (COMMANDS as MEMORY_COMMANDS, command as memory_command,
-                              forget_guidance, forget_requested, memory_control)
+                              forget_guidance, forget_requested, memory_control, memory_receipts)
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
@@ -1114,7 +1114,11 @@ class Core:
             scope = self.request_scope(request)
             if method == "conversation_status":
                 retiring = bool(self.active and self.scope == scope and self.store.context_reset(self.active))
-                return {"ending_reset_reply": retiring, **conversations.status(scope), "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
+                status = conversations.status(scope)
+                if self.natural_chat and conversations.active(scope):
+                    status["memory_receipts"] = memory_receipts(
+                        self.store, scope, self.live.grant, status["context_generation"])
+                return {"ending_reset_reply": retiring, **status, "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
                         "basis_revision": self.basis_revision(scope, self.effective_recipient)}
             if method == "conversation_history_window":
                 if request.get("owner_id") != scope.owner_id:
@@ -1303,7 +1307,7 @@ class Core:
                 elif self.schema:
                     if forget_requested(content):
                         local_reply = forget_guidance
-                    elif self.natural_chat and (control := memory_control(content, self.store, op)):
+                    elif self.natural_chat and (control := memory_control(content)):
                         local_reply = control
                     elif not self.store.get(op):
                         active, stamp, _ = self.proactive.target(scope)
