@@ -1,6 +1,10 @@
 #pragma once
 #include <deque>
 #include <memory>
+#ifdef NATIVE_DESKTOP
+#import "../../../avatar/native/DesktopGeometry.h"
+#import "../../../avatar/native/Desktop.h"
+#endif
 
 // Queue edges in arrival order, even if release precedes the one-pixel GPU reply.
 struct PointerSample {
@@ -9,6 +13,10 @@ struct PointerSample {
     NSPoint screen = {};
 };
 @interface PointerView : NSView
+#ifdef NATIVE_DESKTOP
+@property(nonatomic,weak) Desktop *controls;
+- (void)invalidateGeometry;
+#endif
 @property(nonatomic,strong) id<MTLTexture> published;
 @property(nonatomic,strong) id<MTLCommandQueue> queue;
 @property(nonatomic) CGRect image;
@@ -25,7 +33,47 @@ struct PointerSample {
     BOOL _captured, _hover, _probing, _moving;
     NSPoint _anchor, _down, _lastPoint;
     double _nextCheck;
+    NSUInteger _geometry;
+#ifdef NATIVE_DESKTOP
+    double _scroll, _lastScroll;
+#endif
 }
+#ifdef NATIVE_DESKTOP
+- (void)invalidateGeometry {
+    ++_geometry;
+    [self cancel];
+    _nextCheck = 0;
+    self.window.ignoresMouseEvents = YES;
+}
+- (void)highlightDrop:(BOOL)show {
+    self.layer.borderColor = NSColor.controlAccentColor.CGColor;
+    self.layer.cornerRadius = 14;
+    self.layer.borderWidth = show ? 2 : 0;
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    BOOL ok = !_controls.passThrough && (sender.draggingSourceOperationMask & NSDragOperationCopy) &&
+              [_controls acceptDrop:sender.draggingPasteboard perform:NO];
+    [self highlightDrop:ok];
+    return ok ? NSDragOperationCopy : NSDragOperationNone;
+}
+- (void)draggingExited:(id<NSDraggingInfo>)sender { [self highlightDrop:NO]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)sender { [self highlightDrop:NO]; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    [self highlightDrop:NO];
+    return !_controls.passThrough && [_controls acceptDrop:sender.draggingPasteboard perform:YES];
+}
+- (void)scrollWheel:(NSEvent *)event {
+    if (_captured || event.momentumPhase || self.window.ignoresMouseEvents) return;
+    double delta = event.scrollingDeltaY;
+    if (!delta) return;
+    if (event.timestamp-_lastScroll > .3 || delta*_scroll < 0) _scroll = 0;
+    _lastScroll = event.timestamp;
+    _scroll += delta;
+    if (event.hasPreciseScrollingDeltas && abs(_scroll) < 36) return;
+    _scroll = 0;
+    [_controls stepZoom:delta > 0 ? 1 : -1];
+}
+#endif
 - (BOOL)hasPendingInput { return !_events.empty(); }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)cancel {
@@ -34,6 +82,9 @@ struct PointerSample {
     _events.push_back(make_shared<PointerSample>(PointerSample{{Input::cancel},false}));
 }
 - (void)send:(NSEvent *)e type:(Input)type drag:(bool)drag {
+#ifdef NATIVE_DESKTOP
+    if (_controls.passThrough) return;
+#endif
     if (!_published) return;
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     double u = (p.x - CGRectGetMinX(_image)) / CGRectGetWidth(_image);
@@ -86,6 +137,9 @@ struct PointerSample {
 }
 // Sample only our last audited character texture, never the desktop.
 - (void)updatePassThrough {
+#ifdef NATIVE_DESKTOP
+    if (_controls.passThrough) return;
+#endif
     if (_captured || !_events.empty() || _probing || !_published) return;
     NSPoint p = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
     double u = (p.x - CGRectGetMinX(_image)) / CGRectGetWidth(_image);
@@ -100,8 +154,13 @@ struct PointerSample {
     _lastPoint = p;
     _nextCheck = now + .12;
     _probing = YES;
+    NSUInteger geometry = _geometry;
     [self readInk:u y:v reply:^(BOOL ink) {
         self->_probing = NO;
+        if (geometry != self->_geometry) return;
+#ifdef NATIVE_DESKTOP
+        if (self.controls.passThrough) return;
+#endif
         if (!self->_captured && self->_events.empty() && self.window.ignoresMouseEvents == ink)
             self.window.ignoresMouseEvents = !ink;
     }];
@@ -121,9 +180,13 @@ struct PointerSample {
         if (NSPointInRect(point, screen.frame)) { target = screen; break; }
     NSRect area = target.visibleFrame;
     NSSize size = self.window.frame.size;
+#ifdef NATIVE_DESKTOP
+    [self.window setFrameOrigin:desktopOrigin(area,size,NSMakePoint(_anchor.x+dx,_anchor.y+dy),YES)];
+#else
     [self.window setFrameOrigin:NSMakePoint(
         clamp(_anchor.x + dx, NSMinX(area), max(NSMinX(area), NSMaxX(area) - size.width)),
         clamp(_anchor.y + dy, NSMinY(area), max(NSMinY(area), NSMaxY(area) - size.height)))];
+#endif
 }
 - (Event)take {
     while (!_events.empty()) {

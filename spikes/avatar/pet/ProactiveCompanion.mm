@@ -112,6 +112,9 @@ static NSString *clockText(id number) {
     [self interrupt];
     _binding = [binding copy];
     _settings = nil;
+#ifdef NATIVE_DESKTOP
+    if (self.statusChanged) self.statusChanged(nil);
+#endif
     if (_consent) [_settingsWindow endSheet:_consent.window returnCode:NSModalResponseCancel];
     if (_settingsWindow.visible) [self readSettings];
 }
@@ -690,6 +693,10 @@ static NSString *clockText(id number) {
 
 - (void)updateSettings:(NSDictionary *)response notice:(NSString *)notice {
     _settings = response[@"settings"] ? response : nil;
+#ifdef NATIVE_DESKTOP
+    if (self.statusChanged) self.statusChanged(_settings);
+    if (!_settingsWindow) return;
+#endif
     NSDictionary *row = _settings[@"settings"];
     BOOL enabled = [row[@"enabled"] boolValue];
     _scopeLabel.stringValue = _settings ? [NSString stringWithFormat:@"%@ · %@", response[@"character"], response[@"conversation"]] :
@@ -920,6 +927,15 @@ static NSString *clockText(id number) {
     [self commit:@{@"pause_minutes":@(sender == _resume ? 0 : (sender == _pause ? 60 : 240))}];
 }
 
+#ifdef NATIVE_DESKTOP
+- (void)shortcutPause:(BOOL)pause status:(NSDictionary *)status {
+    if (_settingsBusy || _settingsWindow.visible || ![status[@"active"] boolValue] ||
+        ![status[@"settings"][@"enabled"] boolValue]) { [self openSettings]; return; }
+    // Keep the version, stamp, durable request key and recovery path of Settings.
+    _settings = status;
+    [self commit:@{@"pause_minutes":@(pause ? 60 : 0)}];
+}
+#endif
 - (void)commit:(NSDictionary *)change {
     NSDictionary *binding = _binding, *settings = _settings;
     if (_settingsBusy || !settings || !binding.count) return;

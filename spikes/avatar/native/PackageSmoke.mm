@@ -25,7 +25,7 @@ int main(int argc, char **argv) {
         assert(importStage(root,pub,path));
         NSData *sig = CFBridgingRelease(SecKeyCreateSignature(signer,kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
                                                                (__bridge CFDataRef)body,nil));
-        CFRelease(signer);
+
         assert([sig writeToFile:sigPath atomically:YES]);
         assert(verifiedStage(root,pub,&message));
         assert(!importStage(root,pub,path));
@@ -35,6 +35,20 @@ int main(int argc, char **argv) {
         assert([body writeToFile:path atomically:YES]);
         assert(importStage(root,pub,path)); // rejected replacement preserves the installation
         assert(verifiedStage(root,pub,&message));
+        NSData *original = installedPair(root);
+        NSString *firstID = stageID(stagePayload(pub,original));
+        NSData *other = CFBridgingRelease(SecKeyCreateSignature(signer,kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
+                                                               (__bridge CFDataRef)body,nil));
+        CFRelease(signer);
+        NSData *pair = stagePair(body,other);
+        assert(activateStage(root,pub,pair,firstID,nil,nullptr,nullptr)); // valid signature, wrong selection
+        assert(activateStage(root,pub,pair,nil,^BOOL(NSData *){ return NO; },nullptr,nullptr));
+        assert([original isEqual:installedPair(root)]);
+        assert(!activateStage(root,pub,pair,nil,nil,nullptr,nullptr));
+        assert([stageBytes(stagePath(root,firstID),stageLimit) isEqual:original]);
+        assert([stageBytes(stagePath(root,stageID(body)),stageLimit) isEqual:pair]);
+        assert(!activateStage(root,pub,original,firstID,nil,nullptr,nullptr));
+        assert([original isEqual:installedPair(root)]);
         NSString *saved = [root stringByAppendingPathComponent:importedName];
         assert([body writeToFile:saved atomically:YES]);
         assert(!verifiedStage(root,pub,&message));
