@@ -286,6 +286,9 @@ class AssistedMemory:
         row = self.db.execute("SELECT * FROM assisted_recall WHERE memory_id=? AND version=?", (mid,version)).fetchone()
         if method.endswith("_set") and req["allow"] is False:
             with self.db:
+                if self.memory.category_policy:
+                    self.db.execute("UPDATE memory_version_policy SET denied=1 WHERE memory_id=? AND version=?",
+                                    (mid, version))
                 if typed:
                     typed_memory.revoke(self.db, scope[:2], mid, version)
                 else:
@@ -316,6 +319,9 @@ class AssistedMemory:
         with (nullcontext() if join else self.db):
             if typed:
                 typed_memory.revoke(self.db, scope[:2], mid, version)
+            if self.memory.category_policy:
+                self.db.execute("UPDATE memory_version_policy SET denied=0,chat_receipt=NULL WHERE memory_id=? AND version=?",
+                                (mid, version))
             self.db.execute("""INSERT OR REPLACE INTO assisted_recall VALUES (?,?,?,?,?,?,1)""",
                             (mid,version,new_id(),recipient,binding_id,permission))
         return {"enabled":True}
