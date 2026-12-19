@@ -56,12 +56,32 @@ struct StagePool {
                 check([v isKindOfClass:NSNumber.class] && abs([v doubleValue]) < 8192,"control value");
         };
         for (int i=0;i<11;i++) check(images[faceName(i)],"expression");
+        for (NSString *key in images) {
+            NSArray *a=images[key];
+            check([a[3] intValue]!=1086 || [a[4] intValue]!=1448,"full-size stage source");
+        }
         for (NSString *key in @[@"eyes",@"mouth",@"original",@"torsoWave",@"torsoFront",
               @"StrideL",@"StrideR",@"ShortsFront",@"UpperL",@"ForeL",@"RestL",@"PalmL",@"BandL",
               @"cape",@"hem",@"liner",@"hip",@"donor",@"farLeg",@"fragment",@"seam",@"nearRoot",
               @"nearLeg",@"nearBoot",@"upper",@"torso",@"sleeve",@"rearTrim",@"rootTrim",
               @"right0",@"right1",@"right2",@"right3",@"right4"])
             check(images[key],"stage layer");
+        check(images[@"hair"] && [index[@"colors"] isKindOfClass:NSNumber.class],"hair controls");
+        if ([index[@"colors"] boolValue]) {
+            for (NSString *name in images) {
+                NSArray *a=images[name];
+                bool left=[name isEqual:@"original"];
+                bool turn=[name hasPrefix:@"in"] || [name hasPrefix:@"out"];
+                if (turn) {
+                    bool out=[name hasPrefix:@"out"];
+                    int i=[[name substringFromIndex:out?3:2] intValue];
+                    if (out ? i>30 : i<7) continue;
+                } else if ([name hasPrefix:@"right"] || [a[3] intValue]!=543 || [a[4] intValue]!=724) continue;
+                NSArray *patch=images[[@"ice" stringByAppendingString:name]];
+                check([patch[3] intValue]==(left?175:turn?200:150) &&
+                      [patch[4] intValue]==(left?360:turn?390:330),"palette view");
+            }
+        }
         controls(index[@"columns"],416*3*8);
         controls(index[@"curves"],275*2*3*6);
         controls(index[@"optics"],48);

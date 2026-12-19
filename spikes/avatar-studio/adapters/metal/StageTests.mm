@@ -263,6 +263,52 @@ int main(int argc, char **argv) {
         snapshot(@"hold",{.book=0,.work=true});
         auto work=snapshot(@"work",{.face=8});
         check(![work isEqual:snapshot(@"reply",{.g=.7,.face=8,.dy=-.6})],"work gaze");
+        StageSwing swing;
+        swing.sample(0,0);
+        simd_float4 driven={};
+        for(int i=1;i<=12;i++) driven=swing.sample(i/120.,.9);
+        // Reference from twelve Swing.step(.9) calls in sway.mjs.
+        simd_float4 expected={-.0885908f,-.3606784f,-.4699706f,-.1969937f};
+        check(simd_all(simd_abs(driven-expected)<.000001f),"sway parity");
+        for(int i=13;i<250;i++) driven=swing.sample(i/120.,.9);
+        check(simd_all(simd_abs(driven)<.0001f),"sway settles");
+        check(simd_all(swing.sample(500,-1)==0),"reset after suspension");
+        for (int i=0;i<4;i++) {
+            Pose a,b;
+            a.sway[i]=1;
+            b.sway[i]=-1;
+            auto plus=snapshot([NSString stringWithFormat:@"plus%d",i],a);
+            check(![plus isEqual:snapshot([NSString stringWithFormat:@"minus%d",i],b)],"sway group");
+        }
+        if ([r.pool.index[@"colors"] boolValue]) {
+            StageMotion dress;
+            dress.index=r.pool.index;
+            for(int i=1;i<=3;i++) {
+                Pose p;
+                dress.step(p,i,{Input::press,0,Event::palette},nil,false);
+                check(p.color==i%3 && !p.face,"palette cycle");
+            }
+            for (int i : {-1,34,131,151,173,174,247,264,289}) @autoreleasepool {
+                NSData *last=nil;
+                for (int c=0;c<3;c++) {
+                    auto frame=snapshot([NSString stringWithFormat:@"view%d-%d",i,c],{.walk=i,.color=c});
+                    bool hidden=i==173 || i==174 || i==247;
+                    if (last) check([last isEqual:frame]==hidden,"view visibility");
+                    last=frame;
+                }
+            }
+            for (int c : {1,2}) {
+                snapshot([NSString stringWithFormat:@"wp02-%d",c],{.book=1,.work=true,.color=c});
+                for (int i=0;i<11;i++) render({.face=i,.color=c});
+                for (int i=0;i<48;i++) @autoreleasepool {
+                    render({.book=i%32,.work=i>=32,.color=c});
+                }
+                for (int i=0;i<(int)[r.pool.index[@"walk"] count];i++) @autoreleasepool {
+                    render({.walk=i,.color=c});
+                }
+                render({.wave=30,.color=c});
+            }
+        }
         check(r.pool.peak<=StagePool::budget && r.pool.misses>=13,"cache");
         printf("peak=%zu misses=%zu maxMS=%.3f\n",r.pool.peak,r.pool.misses,r.pool.worstMS);
     }

@@ -41,6 +41,8 @@ struct Pose {
     double travel = 0;
     int book = -1;
     bool work = false;
+    int color = 0;
+    simd_float4 sway = {};
 };
 struct Range {
     double low = 0, high = 0;
@@ -210,7 +212,7 @@ struct Motion {
                 p.dy=clamp(p.dy-.35*contribution,-1.,1.);
             }
             bool channel = p.walk != shown.walk || p.wave != shown.wave || p.book != shown.book ||
-                p.work != shown.work || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
+                p.color != shown.color || p.work != shown.work || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
             if (p.walk>=0 || p.wave>=0 || p.book>=0)
                 due = event.type != Input::none || active != live || last < 0 || p.touch != shown.touch ||
                       invite >= 0 || waveRequested;

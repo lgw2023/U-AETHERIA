@@ -18,8 +18,13 @@ struct StageDraw {
                         {float(p.open),float(p.smile),float(p.face),float(fault)}};
         rows[28].x = p.dy;
         pool.begin();
-        Texture slots[16] = {};
-        auto bind = [&](int slot, NSString *key) { slots[slot] = pool.get(full.device,key); };
+        rows[29]=p.sway;
+        Texture slots[18] = {};
+        NSString *surface=nil;
+        auto bind = [&](int slot, NSString *key) {
+            if (!slot) surface=key;
+            slots[slot] = pool.get(full.device,key);
+        };
         auto controls = [&](int offset, NSArray *a, int count) {
             check([a isKindOfClass:NSArray.class] && a.count == count, "stage controls");
             for (int i=0;i<count;i++) {
@@ -71,10 +76,18 @@ struct StageDraw {
             rows[27] = p.brows;
             if (p.open) bind(2,@"mouth");
         }
+        if (kind==0 || kind==5 || kind==6) bind(17,@"hair");
+        if (p.color && kind!=4 && (kind!=1 || [step[1] intValue]<=30) &&
+            (kind!=2 || [step[1] intValue]>=7)) {
+            bind(16, [@"ice" stringByAppendingString:surface]);
+            rows[28].y=p.color;
+            rows[30]=kind==3 ? Vec{230,115,175,180} :
+                     (kind==1 || kind==2) ? Vec{290,125,200,195} : Vec{325,125,150,165};
+        }
         optics.prepare(full.device,chart,p.blink);
         [e setBuffer:optics.data offset:0 atIndex:2];
-        for(int i=0;i<16;i++) [e setTexture:slots[i] ?: slots[0] atIndex:i];
-        [e setTexture:full atIndex:16];
+        for(int i=0;i<18;i++) [e setTexture:slots[i] ?: slots[0] atIndex:i];
+        [e setTexture:full atIndex:18];
         [e setBuffer:status offset:0 atIndex:0];
         [e setBytes:rows length:sizeof rows atIndex:1];
         [e dispatchThreads:MTLSizeMake(full.width,full.height,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];

@@ -20,7 +20,7 @@ export async function stage(input, packs, output){
     lips.push(Buffer.from(mouth.evaluate(i/16,smile).pixels).toString('base64'));
   const script = fileURLToPath(new URL('./stage_pack.py',import.meta.url));
   const result = spawnSync(process.env.STAGE_PYTHON || 'python3',
-      ['-B',script,input,packs,output],{input:JSON.stringify({digest,lips,...motion(rig)}),stdio:['pipe','inherit','inherit']});
+      ['-B',script,input,packs,output,...(process.env.STAGE_GROUP ? [process.env.STAGE_GROUP] : [])],{input:JSON.stringify({digest,lips,...motion(rig)}),stdio:['pipe','inherit','inherit']});
   if(result.error)throw result.error;
   assert.equal(result.status,0,'stage compiler failed');
 }

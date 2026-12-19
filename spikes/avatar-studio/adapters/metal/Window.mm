@@ -3,6 +3,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <libproc.h>
+#import <os/log.h>
 #import <mach/mach_time.h>
 #include "Renderer.hpp"
 #import <notify.h>
@@ -131,6 +132,8 @@ struct PulseFrame {
     _pointer.queue = nil;
     [_surface removeFromSuperlayer];
     _surface = nil;
+    if (_engine && _engine->pool.file)
+        os_log(OS_LOG_DEFAULT,"C03 texture pool peak %{public}zu bytes",_engine->pool.peak);
     _engine.reset();
     _busy = NO;
 }

@@ -162,13 +162,36 @@ inline float3 browDelta(float2 p, int side, constant float4 *v, Image atlas) {
     float3 ink=(reg[3].yzw/255-clean)*(1-mask.g);
     return (moved-mask.r)*ink+saturate(abs(dy)*.5)*(clean+mask.r*ink-rest);
 }
-inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex, device const EyeData &data) {
+inline float4 costume(float2 uv,constant float4 *v,array<Image,18> tex) {
+    float2 q=uv-v[30].xy;
+    if(v[28].y && all(q>=.5) && all(q<=v[30].zw-.5)) {
+        q.y+=(v[28].y-1)*v[30].w;
+        return tex[16].sample(linearZero,q);
+    }
+    return tex[0].sample(linearZero,uv);
+}
+inline float2 hairUV(float2 p,float4 sway,Image hair) {
+    if(p.y>=950 || all(sway==0)) return p;
+    float3 weights=hair.sample(linearZero,p*.5).rgb;
+    float front=smoothstep(250.f,560.f,p.y)+smoothstep(0.f,160.f,220-p.y);
+    float fall=smoothstep(290.f,840.f,p.y);
+    float shift=dot(weights*sway.xyz,float3(6*front,10*fall,12*fall));
+    // The charm pivots below the star. Feather into the surrounding hair,
+    // leaving the eye, the fastener and the root of the ribbon stationary.
+    float2 anchor(780,417), local=p-anchor;
+    float reach=1-smoothstep(30.f,60.f,abs(local.x-.25*local.y));
+    float pendant=reach*smoothstep(0.f,118.f,local.y)*(1-smoothstep(124.f,162.f,local.y));
+    p.xy-=float2(shift,0)+float2(12,-3)*sway.w*pendant;
+    return p;
+}
+inline float4 facePaint(float2 p, constant float4 *v, array<Image,18> tex, device const EyeData &data) {
     float head = smoothstep(0.f,360.f,1120-p.y);
     float angle = .035*v[0].x*head;
     float c=cos(angle), s=sin(angle);
     float2 pivot(554,810);
     p = pivot+float2x2(c,-s,s,c)*(p-pivot);
     p.y += 4*v[0].z*smoothstep(0.f,520.f,1330-p.y);
+    p=hairUV(p,v[29],tex[17]);
     // Open-eyed E01 and W01 share centers, but not E02 ink. Move only
     // their pupil interiors, feathering to zero before either lid.
     if(v[1].z==1 || v[1].z==8 || v[1].z==9) {
@@ -176,7 +199,7 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex, devic
         float gate=1-smoothstep(.35f,1.f,length((p-center)/float2(44,34)));
         p-=gate*float2(2.2*v[0].y,1.7*v[28].x);
     }
-    float4 color = tex[0].sample(linearZero,p*.5);
+    float4 color = costume(p*.5,v,tex);
     if (v[1].z != 0) return color;
     if (p.x>300 && p.x<800 && p.y>475 && p.y<690) {
         int side=p.x>=550;
@@ -206,7 +229,7 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex, devic
     }
     return color;
 }
-inline float4 rightPaint(float2 local, constant float4 *v, array<Image,16> tex) {
+inline float4 rightPaint(float2 local, constant float4 *v, array<Image,18> tex) {
     const float scale=1241.f/620;
     float2 p=float2(635,1322)+local*scale;
     float drive=v[3].w;
@@ -220,6 +243,7 @@ inline float4 rightPaint(float2 local, constant float4 *v, array<Image,16> tex) 
     }
     float sway=drive*(4.5*smoothstep(0.f,630.f,835-p.y)+5*smoothstep(0.f,220.f,500-p.x)*
         smoothstep(510.f,690.f,p.y)*smoothstep(0.f,65.f,878-p.y));
+    sway+=5*v[29].z*smoothstep(520.f,810.f,p.y)*(1-smoothstep(810.f,910.f,p.y))*(1-smoothstep(400.f,630.f,p.x));
     float2 coat=p+float2(sway,-1.7*drive*smoothstep(0.f,650.f,830-p.y));
     color=over(tex[3].sample(linearZero,coat*.5),color);
     float a=-.139*drive*smoothstep(915.f,964.f,p.y), c=cos(a),s=sin(a);
@@ -231,7 +255,7 @@ inline float2 joint(float2 p,float2 pivot,float a) {
     float c=cos(a),s=sin(a);
     return pivot+float2x2(c,-s,s,c)*(p-pivot);
 }
-inline float4 leftPaint(float2 p,constant float4 *v,array<Image,16> tex) {
+inline float4 leftPaint(float2 p,constant float4 *v,array<Image,18> tex) {
     float4 m=v[5], gains=v[9];
     float head=1-smoothstep(760.f,910.f,p.y);
     float attention=1-smoothstep(640.f,766.f,p.y);
@@ -242,7 +266,8 @@ inline float4 leftPaint(float2 p,constant float4 *v,array<Image,16> tex) {
     float2 q=joint(p,v[7].xy,m.w*head+.016*v[0].x*attention)-
         float2(mix(m.y,m.z,head),1.1*m.x)*(1-smoothstep(930.f,1030.f,p.y));
     q.x+=7*v[0].z*attention;
-    float4 rest=tex[0].sample(linearZero,q*.5);
+    q.x-=5*v[29].z*smoothstep(520.f,820.f,q.y)*(1-smoothstep(820.f,910.f,q.y))*smoothstep(520.f,720.f,q.x);
+    float4 rest=costume(q*.5,v,tex);
     bool zone=(m.x || m.y) && p.x>348 && p.x<697 && p.y>864 && p.y<1145;
     float2 cloth(280,800), origin(280,940);
     float4 arm=0, torso=0, trim=0;
@@ -280,7 +305,7 @@ inline float2 bone(float2 p,constant float4 *v) {
     float a=v[0].x,b=v[0].y,c=v[1].x,d=v[1].y;
     return float2x2(d,-c,-b,a)*(p-float2(v[0].z,v[1].z))/(a*d-b*c);
 }
-inline float4 gesturePaint(float2 p,constant float4 *v,array<Image,16> tex, device const EyeData &data) {
+inline float4 gesturePaint(float2 p,constant float4 *v,array<Image,18> tex, device const EyeData &data) {
     float4 color=facePaint(p,v,tex,data);
     if (v[2].x==6) {
         float open=v[3].y;
@@ -300,7 +325,7 @@ inline float4 gesturePaint(float2 p,constant float4 *v,array<Image,16> tex, devi
     }
     return over(tex[5].sample(linearZero,p-v[8].xy),color);
 }
-kernel void stagePaint(device const EyeData &data [[buffer(2)]], array<Image,16> tex [[texture(0)]], texture2d<float,access::write> dst [[texture(16)]],
+kernel void stagePaint(device const EyeData &data [[buffer(2)]], array<Image,18> tex [[texture(0)]], texture2d<float,access::write> dst [[texture(18)]],
                        device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
                        uint2 xy [[thread_position_in_grid]]) {
     float2 local = float2(xy)+.5-float2(288,680);
@@ -308,10 +333,10 @@ kernel void stagePaint(device const EyeData &data [[buffer(2)]], array<Image,16>
     local.y -= v[2].w;
     float2 front=local*2+float2(551.5,1322);
     float4 color;
-    if(view==1 || view==2) color=tex[0].sample(linearZero,local+float2(282,680));
+    if(view==1 || view==2) color=costume(local+float2(282,680),v,tex);
     else if(view==3) color=leftPaint(local*2+float2(470,1322),v,tex);
     else if(view==4) color=rightPaint(local,v,tex);
-    else if(view==7) color=tex[0].sample(linearZero,front*.5);
+    else if(view==7) color=costume(front*.5,v,tex);
     else if(view>=5) color=gesturePaint(front,v,tex,data);
     else color=facePaint(front,v,tex,data);
     // Reject non-premultiplied samples, clipped edges and empty body regions.
