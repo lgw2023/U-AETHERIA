@@ -286,7 +286,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     id<DockChatService> _service;
     id<DockTurnStream> _stream;
     NSUInteger _generation;
-    NSTextField *_status, *_placeholder, *_spark;
+    NSTextField *_status, *_star, *_placeholder, *_spark;
     DockTool *_pin, *_fold, *_expand;
     NSButton *_send, *_dialogue, *_memories, *_title, *_create;
     DockStack *_tabs, *_threads, *_timeline, *_searchBar;
@@ -308,7 +308,10 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     if (!(self = [super initWithFrame:NSMakeRect(0,0,336,412)])) return nil;
     self.wantsLayer = YES;
     _service = service;
-    _status = label(self, @"✦  栖光  ·  在你桌边", 13);
+    _star = label(self, @"✦", 13);
+    _star.wantsLayer = YES;
+    _status = [NSTextField labelWithString:@"栖光  ·  在你桌边"];
+    [self addSubview:_status];
     _status.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
     _pin = tool(self, @selector(pin:), @"固定展开");
     _expand = tool(self, @selector(expand:), @"展开侧刃");
@@ -383,6 +386,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     self.appearance = [NSAppearance appearanceNamed:light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
     _entry.textColor = _entry.insertionPointColor = ink(light);
     _placeholder.textColor = ink(light,.58);
+    _star.textColor = lilac(light);
     _status.textColor = ink(light,.82);
     _spark.textColor = lilac(light);
     for (DockTool *b in @[_pin,_expand,_fold]) {
@@ -564,7 +568,10 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     CGFloat w = NSWidth(self.bounds);
     CGFloat inset = _mirrored ? 76 : 72;
     _status.alignment = _mirrored ? NSTextAlignmentRight : NSTextAlignmentLeft;
-    _status.frame = NSMakeRect(_mirrored ? 89 : inset,6,MAX(1,w-inset-89),22);
+    CGFloat textWidth = MIN(ceil(_status.intrinsicContentSize.width)+6, MAX(1,w-inset-105));
+    CGFloat textX = _mirrored ? w-inset-textWidth : inset+16;
+    _star.frame = NSMakeRect(textX-16,6,16,22);
+    _status.frame = NSMakeRect(textX,6,textWidth,22);
     _pin.frame = NSMakeRect(_mirrored ? 56 : w-80,3,24,24);
     _expand.frame = NSMakeRect(_mirrored ? 28 : w-52,3,24,24);
     _fold.frame = NSMakeRect(_mirrored ? 0 : w-24,3,24,24);
@@ -643,11 +650,13 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 - (void)textDidChange:(NSNotification *)notification {
     _placeholder.hidden = _entry.string.length > 0;
     [_service saveDraft:_entry.string];
+    if (_feedback && !_reducedMotion) _feedback(DockTyping);
     [self resizeContent];
 }
 
 - (void)resizeContent {
     [_animation invalidate];
+    _animation = nil;
     [_entry.layoutManager ensureLayoutForTextContainer:_entry.textContainer];
     NSRect used = [_entry.layoutManager usedRectForTextContainer:_entry.textContainer];
     CGFloat line = ceil([_entry.layoutManager defaultLineHeightForFont:_entry.font]);
@@ -701,6 +710,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     symbol(_send, _stream ? @"stop.fill" : @"arrow.up", 15);
     _spark.hidden = !_stream;
     [_spark.layer removeAllAnimations];
+    [_star.layer removeAnimationForKey:@"pulse"];
     if (_stream && !_reducedMotion) {
         CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
         pulse.fromValue = @.32;
@@ -708,11 +718,23 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
         pulse.duration = .68;
         pulse.autoreverses = YES;
         pulse.repeatCount = HUGE_VALF;
+        pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
         [_spark.layer addAnimation:pulse forKey:@"pulse"];
+        [_star.layer addAnimation:pulse forKey:@"pulse"];
+        if (_feedback) _feedback(DockThinking);
     }
 }
 
 - (void)stop {
+    if (_feedback) _feedback(DockQuiet);
+    if (_animation.valid) {
+        BOOL reduced = _reducedMotion;
+        _reducedMotion = YES;
+        [self resizeContent];
+        _reducedMotion = reduced;
+    }
+    _animation = nil;
+    [_send.layer removeAllAnimations];
     if (!_stream) return;
     ++_generation;
     [_stream cancel];
@@ -720,6 +742,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     DockRow *row = (DockRow *)_stack.subviews.lastObject;
     if (!row.message.text.length) [row removeFromSuperview];
     [self refreshStream];
+    [_send.layer removeAllAnimations];
     [self arrange:NO];
 }
 
@@ -748,6 +771,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
         if (final) {
             view->_stream = nil;
             [view refreshStream];
+            if (view.feedback) view.feedback(message.memory ? DockRemembered : DockReplied);
         }
         [view arrange:NO];
     }];

@@ -78,7 +78,7 @@ static NSRect safeArea(NSScreen *screen) {
     }
     if (!_transition) _restFrame = self.frame;
     anchor.peakCenter.y = NSMidY(_restFrame);
-    _openFrame = perch::expandedFrame(anchor);
+    _openFrame = perch::expandedFrame(anchor, _perch.dualPose);
     _perch.chat.blade = NO;
     _expanded = YES;
     _hovering = NO;
@@ -94,7 +94,7 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_expanded || _sleeping) return;
     _blade = !_blade;
     _openFrame = _blade ? perch::bladeFrame(_visibleCache, _perch.dockSide)
-        : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,NSMidY(_restFrame)}, _perch.materialMode});
+        : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,NSMidY(_restFrame)}, _perch.materialMode}, _perch.dualPose);
     _perch.chat.blade = _blade;
     [self animateExpansion];
 }
@@ -200,7 +200,7 @@ static NSRect safeArea(NSScreen *screen) {
         CGFloat y = perch::centerY(_visibleCache, _ratio);
         _restFrame.origin = perch::origin(_visibleCache, y, _perch.dockSide);
         _openFrame = _blade ? perch::bladeFrame(_visibleCache, _perch.dockSide)
-            : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,y}, _perch.materialMode});
+            : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,y}, _perch.materialMode}, _perch.dualPose);
         [self finishExpansion];
     } else {
         [self placeOn:screen centerY:perch::centerY(safeArea(screen), _ratio)];

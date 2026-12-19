@@ -2,6 +2,8 @@
 @class PerchAvatarLayer, DockChatView;
 
 @interface PerchView : NSView
+- (instancetype)initWithImages:(NSDictionary<NSString *, NSString *> *)images;
+@property(nonatomic, readonly) BOOL dualPose;
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar;
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar back:(PerchAvatarLayer *)back;
 - (BOOL)coversPoint:(NSPoint)point;

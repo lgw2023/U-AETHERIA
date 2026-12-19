@@ -36,10 +36,12 @@ inline CGPathRef contour(CGFloat extension, bool close, PerchDockSide side = Per
 
 constexpr CGFloat expandedWidth = 448, expandedHeight = 552, margin = 72;
 
-inline CGRect expandedFrame(PerchDockAnchor a) {
+constexpr CGFloat restInset = 34, ledge = 76 + restInset, restCenter = margin + 69;
+
+inline CGRect expandedFrame(PerchDockAnchor a, bool dual = false) {
     const CGRect safe = a.safeFrame;
     CGFloat w = std::min(expandedWidth, safe.size.width);
-    CGFloat h = std::min(expandedHeight, safe.size.height);
+    CGFloat h = std::min(expandedHeight + (dual ? restInset : 0), safe.size.height);
     CGFloat x = a.side == PerchLeft ? CGRectGetMinX(safe) : CGRectGetMaxX(safe) - w;
     CGFloat y = std::clamp(a.peakCenter.y - h / 2, CGRectGetMinY(safe), CGRectGetMaxY(safe) - h);
     return CGRectMake(x, y, w, h);
@@ -59,7 +61,7 @@ inline CGFloat mix(CGFloat a, CGFloat b, CGFloat t) { return a + (b - a) * t; }
 // Split each original cubic at 1/2 and 3/4. Matching control points let
 // the edge, shoulder and wall unfold without changing the M3 silhouette.
 inline CGPathRef liquid(CGSize size, CGFloat extension, CGFloat t, bool close,
-                        PerchDockSide side) CF_RETURNS_RETAINED {
+                        PerchDockSide side, bool dual = false) CF_RETURNS_RETAINED {
     if (!t) return contour(extension, close, side);
     CGFloat w = size.width, h = size.height;
     CGFloat d = depth + extension, span = width - margin + (w - width) / t;
@@ -72,6 +74,13 @@ inline CGPathRef liquid(CGSize size, CGFloat extension, CGFloat t, bool close,
     CGMutablePathRef path = CGPathCreateMutable();
     // Coordinates measured inward from the hardware edge.
     for (int half : {0,1}) {
+        // Flat landing for the palms. Keep the edge tip and round the
+        // far shoulder with a horizontal tangent into the vertical wall.
+        if (dual && half) {
+            for (int i = 1; i <= 8; ++i) target[i].y += restInset;
+            target[6] = {span - 38,32 + restInset};
+            target[7] = {span,32 + restInset};
+        }
         CGPoint points[10];
         for (int i = 0; i < 10; ++i) {
             int segment = std::min(i / 3, 2);

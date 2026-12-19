@@ -78,6 +78,10 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 }
 
 - (instancetype)initWithPNG:(NSString *)path preserveCanvas:(BOOL)preserve {
+    return [self initWithPNG:path preserveCanvas:preserve fittedPose:NO];
+}
+
+- (instancetype)initWithPNG:(NSString *)path preserveCanvas:(BOOL)preserve fittedPose:(BOOL)pose {
     if (!(self = [super init])) return nil;
     CGImageRef image = path ? readPNG(path) : badge();
     if (!image) return nil;
@@ -96,7 +100,8 @@ CGImageRef badge() CF_RETURNS_RETAINED {
         // Fit the visible art, even when the source uses a padded registration canvas.
         // Ignore near-invisible resampling debris when fitting a portrait.
         // Registered pairs never crop. Keep faint art if the whole PNG is faint.
-        const uint8_t floor = *std::max_element(_alpha.begin(), _alpha.end()) > 5 ? 5 : 0;
+        const uint8_t peak = *std::max_element(_alpha.begin(), _alpha.end());
+        const uint8_t floor = pose && peak > 64 ? 64 : peak > 5 ? 5 : 0;
         size_t right = 0, bottom = 0;
         _left = _w;
         _top = _h;
@@ -125,6 +130,77 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     self.contents = (__bridge id)image;
     CGImageRelease(image);
     return self;
+}
+
+// Find the long cut, ignoring fingers that extend past it. Coordinates are
+// fractions from the left (vertical grip) or bottom (horizontal rest).
+- (CGFloat)registrationEdgeVertical:(BOOL)vertical {
+    size_t extent = vertical ? _w : _h, lines = vertical ? _h : _w;
+    std::vector<size_t> votes(extent);
+    for (size_t i = 0; i < lines; ++i) {
+        for (size_t j = extent; j > 0; --j) {
+            size_t x = vertical ? j-1 : i, y = vertical ? i : j-1;
+            if (_alpha[(_top+y)*_stride+_left+x] < 128) continue;
+            ++votes[j-1];
+            break;
+        }
+    }
+    auto best = std::max_element(votes.begin(), votes.end());
+    CGFloat fraction = *best >= lines * .10 ? (1 + (best-votes.begin())) / CGFloat(extent) : 1;
+    return vertical ? fraction : 1-fraction;
+}
+
+// Feather a cut-off garment once, including the picking mask and contact copy.
+- (void)fitGripAndHem {
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(nullptr,_w,_h,8,4*_w,rgb,kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!c) return;
+    CGContextDrawImage(c,CGRectMake(0,0,_w,_h),(__bridge CGImageRef)self.contents);
+    auto *pixels = static_cast<uint8_t *>(CGBitmapContextGetData(c));
+    // Bring only the protruding grips inside the cut. Taper the correction
+    // above and below each hand, leaving the hair and straight edge intact.
+    size_t cut = lround([self registrationEdgeVertical:YES] * _w);
+    if (cut > 8 && cut < _w && cut >= .91*_w) {
+        size_t lip = _w-cut, start = cut - 2*lip;
+        std::vector<CGFloat> overhang(_h);
+        for (size_t y = 0; y < _h; ++y) {
+            auto *row = _alpha.data() + (_top+y)*_stride + _left;
+            for (size_t x = _w; x > cut; --x) {
+                if (row[x-1] < 128) continue;
+                for (size_t i = y > lip ? y-lip : 0; i <= std::min(y+lip,_h-1); ++i) {
+                    CGFloat d = fabs(CGFloat(i)-y)/lip;
+                    overhang[i] = std::max(overhang[i],(x-cut)*(1-d*d));
+                }
+                break;
+            }
+        }
+        for (size_t y = 0; y < _h; ++y) {
+            if (!overhang[y]) continue;
+            auto *row = _alpha.data() + (_top+y)*_stride + _left;
+            auto *rgba = pixels + 4*y*_w;
+            for (size_t x = start; x < cut; ++x) {
+                CGFloat src = x + overhang[y]*(x-start)/(cut-start);
+                size_t a = floor(src), b = std::min(a+1,_w-1);
+                for (int k = 0; k < 4; ++k)
+                    rgba[4*x+k] = perch::mix(rgba[4*a+k],rgba[4*b+k],src-a);
+                row[x] = perch::mix(row[a],row[b],src-a);
+            }
+            memset(row+cut,0,lip);
+            memset(rgba+4*cut,0,4*lip);
+        }
+    }
+    for (size_t j = 0; j < _h * .20; ++j) {
+        CGFloat u = std::clamp((j / CGFloat(_h) - .02) / .18, 0., 1.);
+        CGFloat weight = u*u*(3-2*u);
+        size_t y = _h-1-j;
+        for (size_t x = 0; x < _w; ++x) {
+            for (int k = 0; k < 4; ++k) pixels[4*(y*_w+x)+k] *= weight;
+            _alpha[(_top+y)*_stride+_left+x] *= weight;
+        }
+    }
+    self.contents = CFBridgingRelease(CGBitmapContextCreateImage(c));
+    CGContextRelease(c);
 }
 
 // Blur premultiplied pixels once on the CPU. The window's behind-window
@@ -162,7 +238,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     CGAffineTransform inv = CGAffineTransformInvert(self.affineTransform);
     CGPoint p = CGPointApplyAffineTransform(CGPointMake(point.x - self.position.x,
                                                         point.y - self.position.y), inv);
-    CGFloat x = _w * .5 + p.x * scale, y = _h * .5 + p.y * scale;
+    CGFloat x = _w * self.anchorPoint.x + p.x * scale, y = _h * self.anchorPoint.y + p.y * scale;
     CGFloat travel = perch::breath * scale;
     int left = floor(std::min(x, x - inv.c * travel));
     int right = floor(std::max(x, x - inv.c * travel));
@@ -188,8 +264,8 @@ CGImageRef badge() CF_RETURNS_RETAINED {
                                                         point.y - visible.position.y),
                                             CGAffineTransformInvert(visible.affineTransform));
     CGSize size = self.bounds.size;
-    p.x += size.width / 2;
-    p.y += size.height / 2;
+    p.x += size.width * self.anchorPoint.x;
+    p.y += size.height * self.anchorPoint.y;
     if (!CGRectContainsPoint(CGRectInset(self.bounds, -radius, -radius), p)) return NO;
     CGFloat scale = _w / size.width;
     CGFloat x = p.x * scale, y = p.y * scale;

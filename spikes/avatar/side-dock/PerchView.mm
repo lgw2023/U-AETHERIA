@@ -49,8 +49,10 @@ static id glowImage(BOOL star, BOOL light) {
     NSView *_surface;
     CALayer *_interior;
     CAGradientLayer *_reflection;
-    PerchAvatarLayer *_avatar;
-    CAGradientLayer *_mist, *_rim;
+    PerchAvatarLayer *_avatar, *_rest;
+    CALayer *_restBack, *_restContact;
+    CAGradientLayer *_mist, *_rim, *_glint;
+    CAShapeLayer *_glintMask;
     CAShapeLayer *_fill, *_line, *_halo, *_refraction;
     CALayer *_beacon, *_back, *_contact, *_bloom;
     BOOL _light;
@@ -58,6 +60,54 @@ static id glowImage(BOOL star, BOOL light) {
     CAShapeLayer *_ripple;
     CGPoint _anchor;
     CGPathRef _exitBand;
+}
+
+- (BOOL)dualPose { return _rest != nil; }
+
+- (instancetype)initWithImages:(NSDictionary<NSString *,NSString *> *)images {
+    auto load = ^PerchAvatarLayer *(NSString *path, BOOL preserve, BOOL pose) {
+        if (![path isKindOfClass:NSString.class] || !path.length) return nil;
+        return [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:preserve fittedPose:pose];
+    };
+    PerchAvatarLayer *rear = load(images[@"expandedAvatarBackImage"],YES,NO);
+    PerchAvatarLayer *rest = load(images[@"expandedAvatarImage"],rear != nil,YES);
+    PerchAvatarLayer *back = load(images[@"avatarBackImage"],YES,NO);
+    PerchAvatarLayer *front = load(images[@"avatarImage"],back != nil,rest != nil);
+    if (!front) {
+        back = nil;
+        front = [[PerchAvatarLayer alloc] initWithPNG:nil];
+    } else if (rest && !back) {
+        [front fitGripAndHem];
+    }
+    if (!(self = [self initWithAvatar:front back:back]) || !rest) return self;
+
+    _rest = rest;
+    _rest.name = @"rest";
+    _rest.shadowColor = _avatar.shadowColor;
+    _rest.shadowOpacity = .38;
+    _rest.shadowRadius = 3;
+    _rest.shadowOffset = CGSizeMake(0,1);
+    [_surface.layer addSublayer:_rest];
+    if (rear) {
+        _restBack = [rear frostedBackdrop];
+        _restBack.name = @"restBack";
+        if (_restBack) [_interior insertSublayer:_restBack below:_mist];
+    }
+    _restContact = [CALayer layer];
+    _restContact.name = @"restContact";
+    _restContact.contents = rest.contents;
+    _restContact.bounds = rest.bounds;
+    _restContact.shadowColor = _contact.shadowColor;
+    _restContact.shadowOffset = CGSizeMake(0,-2);
+    _restContact.shadowRadius = 3;
+    _restContact.shadowOpacity = .55;
+    [_interior insertSublayer:_restContact above:_contact];
+    _avatar.anchorPoint = _contact.anchorPoint = _back.anchorPoint =
+        CGPointMake([front registrationEdgeVertical:YES], .5);
+    _rest.anchorPoint = _restContact.anchorPoint = _restBack.anchorPoint =
+        CGPointMake(.5, [rest registrationEdgeVertical:NO]);
+    [self displayExtension:0];
+    return self;
 }
 
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar {
@@ -152,6 +202,17 @@ static id glowImage(BOOL star, BOOL light) {
     _rim.mask = _line;
     [root addSublayer:_rim];
 
+    _glint = [CAGradientLayer layer];
+    _glint.name = @"glint";
+    _glint.opacity = 0;
+    _glint.colors = @[color(0xc8b4ff,0),color(0xc8b4ff,.85),color(0xffedbc,1),color(0xffedbc,0)];
+    _glintMask = [CAShapeLayer layer];
+    _glintMask.fillColor = nil;
+    _glintMask.strokeColor = NSColor.whiteColor.CGColor;
+    _glintMask.lineWidth = 2.5;
+    _glint.mask = _glintMask;
+    [root addSublayer:_glint];
+
     _beacon = [CALayer layer];
     _beacon.name = @"beacon";
     _beacon.bounds = CGRectMake(0, 0, 28, 28);
@@ -213,10 +274,76 @@ static id glowImage(BOOL star, BOOL light) {
     [self displayExtension:_amount];
 }
 
+// The compositor holds the listening pose, then eases back on its own.
+// Replacing a keyed animation extends the hold without scheduling a timer.
+- (void)respond:(DockFeedback)event {
+    CALayer *front = _rest ?: _avatar;
+    CALayer *back = _rest ? _restBack : _back;
+    CALayer *contact = _restContact ?: _contact;
+    auto apply = ^(CAAnimation *animation, NSString *key) {
+        for (CALayer *layer in @[front, contact]) {
+            if (animation) [layer addAnimation:animation forKey:key];
+            else [layer removeAnimationForKey:key];
+        }
+        if (animation) [back addAnimation:animation forKey:key];
+        else [back removeAnimationForKey:key];
+    };
+    if (event == DockQuiet || _motionPaused || !_expansion) {
+        apply(nil,@"listen");
+        apply(nil,@"nod");
+        [front removeAnimationForKey:@"thinking"];
+        [_bloom removeAnimationForKey:@"listen"];
+        [_glint removeAllAnimations];
+        return;
+    }
+    CAMediaTimingFunction *ease = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    if (event == DockTyping) {
+        auto listen = ^CAKeyframeAnimation *(CALayer *layer, NSString *key, CGFloat target) {
+            CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:key];
+            a.duration = 1.8;
+            a.keyTimes = @[@0,@.12,@(1.5/a.duration),@1];
+            a.timingFunctions = @[ease,ease,ease];
+            id current = [(layer.presentationLayer ?: layer) valueForKeyPath:key];
+            a.values = @[current,@(target),@(target),[layer valueForKeyPath:key]];
+            return a;
+        };
+        apply(listen(front,@"transform.rotation.z",-direction(_dockSide)*M_PI/120),@"listen");
+        [_bloom addAnimation:listen(_bloom,@"opacity",_bloom.opacity+.19) forKey:@"listen"];
+    } else if (event == DockThinking) {
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
+        pulse.fromValue = @(front.shadowOpacity);
+        pulse.toValue = @.86;
+        pulse.duration = .68;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = HUGE_VALF;
+        pulse.timingFunction = ease;
+        [front addAnimation:pulse forKey:@"thinking"];
+    } else {
+        [front removeAnimationForKey:@"thinking"];
+        CGFloat scale = hypot(front.affineTransform.a,front.affineTransform.b);
+        CAKeyframeAnimation *nod = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+        nod.values = @[@(scale),@(scale*.992),@(scale*1.02),@(scale)];
+        nod.timingFunctions = @[ease,ease,ease];
+        nod.duration = .42;
+        apply(nod,@"nod");
+        if (event != DockRemembered) return;
+        CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"locations"];
+        sweep.fromValue = @[@0,@.10,@.16,@.25];
+        sweep.toValue = @[@.70,@.82,@.88,@1];
+        CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        fade.values = @[@0,@.96,@.85,@0];
+        CAAnimationGroup *glint = [CAAnimationGroup animation];
+        glint.duration = sweep.duration = fade.duration = .6;
+        glint.animations = @[sweep,fade];
+        [_glint addAnimation:glint forKey:@"memory"];
+    }
+}
+
 - (void)setMotionPaused:(BOOL)paused {
     _motionPaused = paused;
     _chat.reducedMotion = paused;
     if (paused) {
+        [self respond:DockQuiet];
         for (CALayer *layer in @[_avatar, _contact, _beacon]) [layer removeAnimationForKey:@"breath"];
         [_back removeAnimationForKey:@"breath"];
         [_ripple removeAllAnimations];
@@ -266,7 +393,10 @@ static id glowImage(BOOL star, BOOL light) {
 
 - (void)setChat:(DockChatView *)chat {
     [_chat removeFromSuperview];
+    _chat.feedback = nil;
     _chat = chat;
+    __weak PerchView *weak = self;
+    chat.feedback = ^(DockFeedback event) { [weak respond:event]; };
     chat.hidden = YES;
     chat.light = _light;
     chat.reducedMotion = _motionPaused;
@@ -274,8 +404,42 @@ static id glowImage(BOOL star, BOOL light) {
 }
 
 - (void)setExpansion:(CGFloat)value {
+    if (!value && _expansion) {
+        [self respond:DockQuiet];
+        [_ripple removeAllAnimations];
+    }
     _expansion = value;
     [self displayExtension:_amount];
+}
+
+// Keep both poses on a common trajectory through interrupted springs.
+// The two anchors are the grip cut and the palm line, respectively.
+- (void)placePoses:(CGFloat)t lean:(CGFloat)lean {
+    CGFloat sign = direction(_dockSide), w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+    CGFloat grip = _avatar.anchorPoint.x * NSWidth(_avatar.bounds);
+    CGFloat peekScale = MIN(120./NSWidth(_avatar.bounds), 162./NSHeight(_avatar.bounds));
+    CGFloat restScale = MIN(106./NSWidth(_rest.bounds), 103./NSHeight(_rest.bounds));
+    CGFloat u = std::clamp((t-.22)/.60,0.,1.);
+    CGFloat fade = u*u*(3-2*u);
+    CGFloat spring = _motionPaused ? 0 : sin(2*M_PI*t);
+    peekScale *= 1 + .055*lean + .025*spring;
+    restScale *= 1 - .045*spring;
+    CGFloat start = grip * peekScale / 2;
+    CGFloat end = MIN(restCenter,w/2);
+    CGFloat x = mix(width-start,end,t);
+    CGFloat y = h - mix(height/2-14,ledge - NSHeight(_rest.bounds)*restScale/2,t) + 22*t*(1-t);
+    _avatar.position = _contact.position = _back.position =
+        CGPointMake(sign > 0 ? x+start : w-x-start,y);
+    _avatar.affineTransform = _contact.affineTransform = _back.affineTransform =
+        CGAffineTransformMakeScale(sign*peekScale,peekScale);
+    _avatar.opacity = _contact.opacity = 1-fade;
+    _back.opacity = .56*(1-fade);
+    _rest.position = _restContact.position = _restBack.position =
+        CGPointMake(sign > 0 ? x : w-x, y-NSHeight(_rest.bounds)*restScale/2);
+    _rest.affineTransform = _restContact.affineTransform = _restBack.affineTransform =
+        CGAffineTransformMakeScale(restScale,restScale);
+    _rest.opacity = _restContact.opacity = fade;
+    _restBack.opacity = .56*fade;
 }
 
 - (void)displayExtension:(CGFloat)amount {
@@ -295,19 +459,26 @@ static id glowImage(BOOL star, BOOL light) {
             layer.frame = self.bounds;
         _line.bounds = self.bounds;
     }
-    CGPathRef fill = liquid(size, amount, t, true, side);
+    BOOL dual = self.dualPose;
+    CGPathRef fill = liquid(size, amount, t, true, side, dual);
     _fill.path = fill;
     CGPathRelease(fill);
     _glass.maskImage = [NSImage imageWithSize:self.bounds.size flipped:NO drawingHandler:^BOOL(NSRect) {
         CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
-        CGPathRef shape = liquid(size, amount, t, true, side);
+        CGPathRef shape = liquid(size, amount, t, true, side, dual);
         CGContextAddPath(ctx, shape);
         CGContextFillPath(ctx);
         CGPathRelease(shape);
         return YES;
     }];
-    CGPathRef curve = liquid(size, amount, t, false, side);
+    CGPathRef curve = liquid(size, amount, t, false, side, dual);
     _refraction.path = curve;
+    CGFloat band = MIN(132.,h);
+    _glint.frame = CGRectMake(0,h-band,w,band);
+    _glintMask.frame = CGRectMake(0,band-h,w,h);
+    _glintMask.path = curve;
+    _glint.startPoint = CGPointMake(side == PerchLeft ? 1 : 0,.5);
+    _glint.endPoint = CGPointMake(side == PerchLeft ? 0 : 1,.5);
     // The light rim sits just inside the thin cool outer contour.
     _line.position = CGPointMake(w / 2 + (_light ? .55 * sign : 0), h / 2);
     _line.path = curve;
@@ -322,23 +493,27 @@ static id glowImage(BOOL star, BOOL light) {
     CGPathRelease(curve);
     CGFloat lean = _motionPaused ? 0 : progress * (1 - t);
     auto mirror = [=](CGFloat x) { return side == PerchLeft ? w - x : x; };
-    CGFloat shoulder = margin + 17 + (_back ? 0 : (side == PerchLeft ? 12 : 10));
-    CGPoint position = CGPointMake(mirror(mix(_anchor.x - 8 * lean, shoulder, t)),
-        h - mix(height - _anchor.y, 77, t) + 32 * t * (1-t));
-    CGFloat scale = 1 + .03 * lean + .16 * t;
-    // Mirror the dock and lean only. Keep hair ornaments and registered layers intact.
-    CGAffineTransform tilt = CGAffineTransformMakeScale(scale, scale);
-    tilt = CGAffineTransformRotate(tilt, sign * lean * M_PI / 60);
-    _contact.shadowOffset = CGSizeMake(3 * sign, -4);
-    _avatar.position = _contact.position = _back.position = position;
-    _avatar.affineTransform = _contact.affineTransform = _back.affineTransform = tilt;
+    if (dual) {
+        [self placePoses:t lean:lean];
+    } else {
+        CGFloat shoulder = margin + 17 + (_back ? 0 : (side == PerchLeft ? 12 : 10));
+        CGPoint position = CGPointMake(mirror(mix(_anchor.x - 8 * lean, shoulder, t)),
+            h - mix(height - _anchor.y, 77, t) + 32 * t * (1-t));
+        CGFloat scale = 1 + .03 * lean + .16 * t;
+        // Mirror the dock and lean only. Keep hair ornaments and registered layers intact.
+        CGAffineTransform tilt = CGAffineTransformMakeScale(scale, scale);
+        tilt = CGAffineTransformRotate(tilt, sign * lean * M_PI / 60);
+        _contact.shadowOffset = CGSizeMake(3 * sign, -4);
+        _avatar.position = _contact.position = _back.position = position;
+        _avatar.affineTransform = _contact.affineTransform = _back.affineTransform = tilt;
+    }
     _mist.startPoint = CGPointMake(side == PerchLeft ? .1 : .9, 1);
     _mist.endPoint = CGPointMake(side == PerchLeft ? .4 : .6, 0);
     _beacon.hidden = t > 0;
     _beacon.position = _ripple.position = CGPointMake(mirror(mix(112, margin + 76, t)),
-        mix(69, h - 66, t));
+        mix(dual ? 55 : 69, h - 66, t));
     progress = mix(progress, .88, t);
-    _bloom.position = CGPointMake(mirror(mix(width - depth - amount + 14, margin + 43, t)), mix(height / 2, h - 92, t));
+    _bloom.position = CGPointMake(mirror(mix(width - depth - amount + 14, margin + 43, t)), mix(height / 2, h - 92 - (dual ? restInset : 0), t));
     _bloom.opacity = (_light ? .19 : .39) * progress;
     _rim.opacity = _light ? .91 + .09 * progress : .64 + .36 * progress;
     _halo.shadowRadius = 3 + 4 * progress;
@@ -348,21 +523,24 @@ static id glowImage(BOOL star, BOOL light) {
         if (!_chat.hidden) {
             _chat.mirrored = side == PerchLeft;
             _chat.frame = NSMakeRect(side == PerchLeft ? 20 : margin + 20, 50,
-                                     w - margin - 40, h - 140);
+                                     w - margin - 40, h - 140 - (dual ? restInset : 0));
             _chat.alphaValue = std::clamp((t - .92) / .08, 0., 1.);
         }
     }
     [CATransaction commit];
 }
 
-- (BOOL)avatarAt:(NSPoint)point { return [_avatar coversPointInParent:point]; }
+- (BOOL)avatarAt:(NSPoint)point {
+    return (_avatar.opacity > 0 && [_avatar coversPointInParent:point])
+        || (_rest.opacity > 0 && [_rest coversPointInParent:point]);
+}
 
 - (BOOL)coversPoint:(NSPoint)point {
-    return CGPathContainsPoint(_fill.path, nullptr, point, false) || [_avatar coversPointInParent:point];
+    return CGPathContainsPoint(_fill.path, nullptr, point, false) || [self avatarAt:point];
 }
 
 - (BOOL)needsBreathingCheck:(NSPoint)point {
-    return CGRectContainsPoint(CGRectInset(_avatar.frame, 0, -breath), point)
+    return _avatar.opacity > 0 && CGRectContainsPoint(CGRectInset(_avatar.frame, 0, -breath), point)
         && !CGPathContainsPoint(_fill.path, nullptr, point, false) && [_avatar breathingCrossesPoint:point];
 }
 

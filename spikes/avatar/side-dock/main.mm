@@ -31,18 +31,8 @@ static int acquireInstance() {
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
-    NSString *path = [NSUserDefaults.standardUserDefaults stringForKey:@"avatarImage"];
-    NSString *backPath = [NSUserDefaults.standardUserDefaults stringForKey:@"avatarBackImage"];
-    PerchAvatarLayer *back = backPath && path
-        ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
-    if (backPath && !back) fprintf(stderr, "Backdrop unavailable. Using single portrait.\n");
-    PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:back != nil];
-    if (!avatar) {
-        fprintf(stderr, "Cannot display avatar PNG. Using star badge.\n");
-        back = nil;
-        avatar = [[PerchAvatarLayer alloc] initWithPNG:nil];
-    }
-    PerchView *view = [[PerchView alloc] initWithAvatar:avatar back:back];
+    NSDictionary *args = [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain];
+    PerchView *view = [[PerchView alloc] initWithImages:args];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:[domain stringByAppendingString:@".preferences"]];
     _panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults];
     [_panel connectChat:[DockMockChatService new]];

@@ -603,14 +603,138 @@ void testBlade() {
     [prefs removePersistentDomainForName:domain];
 }
 
+void checkQuiet(PerchPanel *p, PerchView *v) {
+    assert(!p.expanded && !p.blade && !p.isKeyWindow && !p.canBecomeKeyWindow);
+    assert(!v.chat.streaming && v.expansion == 0 && v.chat.hidden);
+    assert(![v.chat valueForKey:@"animation"] && ![p valueForKey:@"transition"]);
+    CALayer *rest = [v valueForKey:@"rest"];
+    assert(rest.opacity == 0 && !rest.animationKeys.count);
+    for (NSString *key in @[@"restContact",@"glint",@"bloom",@"ripple"])
+        assert(![(CALayer *)[v valueForKey:key] animationKeys].count);
+    for (NSString *key in @[@"star",@"spark",@"send"])
+        assert(![(NSView *)[v.chat valueForKey:key] layer].animationKeys.count);
+}
+
+void testPoses() {
+    using namespace perch;
+    // Long straight edges with deliberate finger overhang on both axes.
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:100 pixelsHigh:160 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:400 bitsPerPixel:32];
+    memset(rep.bitmapData,0,64000);
+    for (int y = 0; y < 160; ++y) for (int x = 0; x < 100; ++x) {
+        if ((x < 96 && y < 156) || (x > 40 && x < 60) || (y > 60 && y < 79))
+            rep.bitmapData[(100*y+x)*4+3] = 255;
+    }
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    assert([[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES]);
+    NSDictionary *options = @{@"avatarImage":path,@"expandedAvatarImage":path};
+    PerchView *v = [[PerchView alloc] initWithImages:options];
+    assert(v.dualPose);
+    PerchView *layered = [[PerchView alloc] initWithImages:@{@"avatarImage":path,@"avatarBackImage":path,
+        @"expandedAvatarImage":path,@"expandedAvatarBackImage":path}];
+    assert([layered valueForKey:@"back"] && [layered valueForKey:@"restBack"]);
+    layered.frame = NSMakeRect(0,0,290,423);
+    layered.expansion = .5;
+    for (NSString *name in @[@"restBack",@"back"]) {
+        CALayer *plate = [layered valueForKey:name];
+        CALayer *front = [layered valueForKey:[name isEqual:@"back"] ? @"avatar" : @"rest"];
+        assert(CGPointEqualToPoint(plate.position,front.position));
+        assert(CGPointEqualToPoint(plate.anchorPoint,front.anchorPoint));
+        assert(CGAffineTransformEqualToTransform(plate.affineTransform,front.affineTransform));
+        assert(fabs(plate.opacity-.56*front.opacity)<1e-5);
+    }
+    assert((![[[PerchView alloc] initWithImages:@{@"avatarImage":path,@"expandedAvatarImage":@"missing"}] dualPose]));
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    CALayer *peek = [v valueForKey:@"avatar"], *rest = [v valueForKey:@"rest"];
+    assert(fabs(peek.anchorPoint.x-.96)<.001 && fabs(rest.anchorPoint.y-.025)<.001);
+    v.motionPaused = NO;
+    for (PerchDockSide side : {PerchRight,PerchLeft}) {
+        v.dockSide = side;
+        for (CGFloat amount : {0.,lift}) {
+            [v displayExtension:amount];
+            assert(fabs(peek.position.x-dockX(width,side))<.001 && peek.affineTransform.a*direction(side)>0);
+            assert(NSMinY(peek.frame)>0 && NSMaxY(peek.frame)<height);
+        }
+        for (CGFloat t : {0.,.52,1.,.52,0.}) {
+            v.frame = NSMakeRect(0,0,mix(width,expandedWidth,t),mix(height,expandedHeight+restInset,t));
+            v.expansion = t;
+            assert(fabs(rest.opacity+peek.opacity-1)<1e-5);
+            if (!t) assert(!rest.opacity && peek.opacity==1);
+            else if (t < 1) assert(fabs(rest.opacity-.5)<1e-5);
+            else {
+                assert(rest.opacity==1 && !peek.opacity && rest.affineTransform.a>0);
+                CGFloat y = NSHeight(v.bounds)-ledge;
+                assert(fabs(rest.position.y-y)<.001 && NSMinY(rest.frame)<y && NSMaxY(rest.frame)<NSHeight(v.bounds));
+                CGPathRef path = liquid(v.frame.size,lift,t,true,side,true);
+                for (CGFloat dx : {-22.,0.,22.}) {
+                    assert(CGPathContainsPoint(path,nullptr,{rest.position.x+dx,y-.1},false));
+                    assert(!CGPathContainsPoint(path,nullptr,{rest.position.x+dx,y+.1},false));
+                }
+                CGPathRelease(path);
+            }
+        }
+    }
+    NSString *domain = [@"org.uaetheria.side-dock.poses." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
+    [p connectChat:[DockMockChatService new]];
+    [p present];
+    [p toggleChat:nil];
+    spin(.56);
+    DockChatView *chat = v.chat;
+    NSView *star = [chat valueForKey:@"star"];
+    CALayer *glint = [v valueForKey:@"glint"];
+    [chat.editor insertText:@"晚舟" replacementRange:NSMakeRange(NSNotFound,0)];
+    CAKeyframeAnimation *tilt = (CAKeyframeAnimation *)[rest animationForKey:@"listen"];
+    assert(tilt && fabs([tilt.values[1] doubleValue]+M_PI/120)<1e-5);
+    assert(fabs(tilt.duration*[tilt.keyTimes[2] doubleValue]-1.5)<1e-5);
+    [CATransaction flush];
+    spin(.42);
+    // Reading the presentation tree also lets CA retire completed keys
+    // when this test drives NSRunLoop outside the normal NSApplication pump.
+    assert(rest.presentationLayer.affineTransform.b < -.01);
+    spin(1.65);
+    assert(fabs(rest.presentationLayer.affineTransform.b)<.001);
+    [CATransaction flush];
+    assert(![rest animationForKey:@"listen"]);
+    [p sendEvent:key(p,36)];
+    assert(chat.streaming && [rest animationForKey:@"thinking"] && [star.layer animationForKey:@"pulse"]);
+    for (int i=0; i<100 && chat.streaming; ++i) spin(.025);
+    assert(!chat.streaming && ![rest animationForKey:@"thinking"] && ![star.layer animationForKey:@"pulse"]);
+    assert([rest animationForKey:@"nod"] && [glint animationForKey:@"memory"].duration==.6);
+    [CATransaction flush];
+    spin(.75);
+    assert(glint.presentationLayer.opacity==0);
+    [CATransaction flush];
+    assert(![glint animationForKey:@"memory"] && ![rest animationForKey:@"nod"]);
+    v.motionPaused = YES;
+    [chat.editor insertText:@"继续" replacementRange:NSMakeRange(NSNotFound,0)];
+    [p sendEvent:key(p,36)];
+    assert(chat.streaming && !rest.animationKeys.count && !star.layer.animationKeys.count);
+    v.motionPaused = NO;
+    assert([rest animationForKey:@"thinking"]);
+    [p toggleBlade];
+    spin(.42);
+    [chat.editor insertText:@"草稿\n第二行" replacementRange:NSMakeRange(NSNotFound,0)];
+    [p sendEvent:key(p,53)];
+    spin(.53);
+    checkQuiet(p,v);
+    [p close];
+    [prefs removePersistentDomainForName:domain];
+}
+
 // Optional foreground-session soak. Exercise the production panel before
 // sampling so text insertion, the animation timer and the stream all ran.
-void residency(NSString *path, double duration) {
+void residency(NSString *path, NSString *expanded, double duration) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
-    PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:path];
-    assert(avatar);
-    PerchView *view = [[PerchView alloc] initWithAvatar:avatar];
+    NSMutableDictionary *images = [@{@"avatarImage":path} mutableCopy];
+    images[@"expandedAvatarImage"] = expanded;
+    PerchView *view = [[PerchView alloc] initWithImages:images];
+    assert(view.dualPose == (expanded != nil));
+    NSLog(@"dual pose %d",view.dualPose);
     PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
     [panel connectChat:[DockMockChatService new]];
     [panel present];
@@ -627,13 +751,19 @@ void residency(NSString *path, double duration) {
         press(view.chat,@"日常碎片");
         press(view.chat,@"记忆星匣");
         press(view.chat,@"对话");
+        if (expanded) {
+            [view.chat.editor insertText:@"晚舟" replacementRange:NSMakeRange(NSNotFound,0)];
+            [view.chat.editor keyDown:key(panel,36)];
+            spin(2.1);
+            assert(!view.chat.streaming);
+        }
         view.chat.editor.string = @"继续";
         [view.chat.editor keyDown:key(panel,36)];
         spin(.45);
         assert(view.chat.streaming);
         [panel sendEvent:key(panel,53)];
         spin(1);
-        assert(!panel.isKeyWindow && !panel.expanded && !view.chat.streaming && view.expansion == 0);
+        checkQuiet(panel,view);
     }
     auto cpu = [] {
         struct rusage r{};
@@ -856,10 +986,12 @@ int main() {
         testGeometry();
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSArray *args = NSProcessInfo.processInfo.arguments;
-        if (args.count == 3 && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"])) {
-            residency(args[2],[args[1] isEqual:@"--idle-180"] ? 180 : 1800);
+        if ((args.count == 3 || args.count == 4) && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"])) {
+            residency(args[2],args.count==4 ? args[3] : nil,[args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
+        testPoses();
+        puts("PASS poses, grip, palm line, crossfade, feedback and cancellation");
         testLiquid();
         testShortcutSelection();
         testBlade();
