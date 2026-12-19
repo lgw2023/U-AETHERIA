@@ -26,7 +26,8 @@ struct StageMotion {
     bool turnFaceActive = false;
     double blendAt = -1;
     int blendFrom = 0;
-    double aimY = 0, gazeY = 0, gazeAt = 0;
+    VerticalLook vertical;
+    double gazeAt = 0;
     int stride = -1, arm = -1;
     double nextWalk = 12, nextFrame = 0, resumeAt = 0;
     bool greet = false, invitationArm = false;
@@ -231,7 +232,7 @@ struct StageMotion {
             p.b = clamp(p.b-.28*nod,-1.,1.);
             if (!busy && !p.face && nod>.15) p.face = 1;
         }
-        double drive=p.h+.16*p.g+.12*gazeY;
+        double drive=p.h+.16*p.g+.12*vertical.value;
         if (p.wave>=0) drive+=.32*[index[@"wave"][p.wave][0] doubleValue]*sin(.40*p.wave);
         if (p.walk>=0) {
             NSArray *row=index[@"walk"][p.walk];
@@ -239,19 +240,16 @@ struct StageMotion {
         }
         p.sway=swing.sample(t,clamp(drive,-1.5,1.5));
         if (!blinkAt || t >= blinkAt+.22) blinkAt = t+4+arc4random_uniform(5001)*.001;
-        if (event.type==Input::move || event.type==Input::press || event.type==Input::touch)
-            aimY=event.y;
-        double target=p.touch ? aimY : .38*sin(t*1.5)-.16*cos(t*.8);
-        if (thinking && !p.touch) target = -.57 + .09*cos(t*1.4);
-        gazeY+=(target-gazeY)*(1-exp(-clamp(t-gazeAt,0.,.5)*16));
+        vertical.input(event);
+        double idle=thinking ? -.57+.09*cos(t*1.4) : .38*sin(t*1.5)-.16*cos(t*.8);
+        p.dy=vertical.sample(idle,p.focus,1-exp(-clamp(t-gazeAt,0.,.5)*16));
         gazeAt=t;
-        p.dy=gazeY;
         if (p.face || p.book>=0 || (p.walk>=0 && [index[@"walk"][p.walk][0] intValue]!=5)) return;
         if (t >= blinkAt) {
             double ms = (t-blinkAt)*1000;
             p.blink = smooth(ms/85)-smooth((ms-120)/100);
         }
-        float lift=.28*p.open+.34*p.touch-.18*p.blink-.14*gazeY;
+        float lift=.28*p.open+.34*p.touch-.18*p.blink-.14*p.dy;
         float arch=.19*sin(t*1.9)+.28*p.touch;
         float tilt=.38*p.g+.10*sin(t*1.3);
         if (thinking && !p.touch) {

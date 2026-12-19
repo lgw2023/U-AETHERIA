@@ -49,6 +49,7 @@ struct Ticket {
     NSInteger windowId, epoch, generation, sequence;
     double deadline;
     CAMetalLayer *surface;
+    NSUInteger speechRevision=0;
 };
 // The extra draw, if required, uses only our own audited BGRA composite.
 // Do not sample the window server or infer presentation from a callback.
@@ -107,6 +108,7 @@ struct PulseFrame {
 #ifdef STAGE_AUDIT
     StageAudit _audit;
 #endif
+    double _hiddenAt;
     double _origin, _begin, _duration, _wake, _next, _poseMS, _encodeMS, _gpuMS, _auditMS;
 }
 - (BOOL)visible {
@@ -132,6 +134,10 @@ struct PulseFrame {
 }
 // Adapted from pt01-studio ff8382e MetalOutput.inc. An epoch owns exactly one surface.
 - (BOOL)valid:(Ticket)f {
+#ifdef NATIVE_DESKTOP
+    // The GPU may finish an old vowel after interruption or replacement.
+    if (f.speechRevision!=desktop.audio.speechRevision) return NO;
+#endif
     return !_stopped && !_paused && [self visible] && [f.session isEqual:_session] &&
            f.windowId == _window.windowNumber && f.epoch == _epoch && f.generation == _generation &&
            f.sequence > _seq && mono() < f.deadline && f.surface == _surface &&
@@ -236,6 +242,7 @@ struct PulseFrame {
     [_window.contentView.layer addSublayer:_surface];
     [CATransaction flush];
     record(@"ready");
+    _hiddenAt = 0;
     _origin = mono();
     _motion.caps = r.caps;
     _motion.stage = {};
@@ -258,6 +265,7 @@ struct PulseFrame {
     _motion.last = -1;
     _motion.attention = {};
     _motion.shown = {};
+    _motion.voicedCommand = _motion.candidateVoice = nil;
     _motion.changed = true;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1. / 60
                                              repeats:YES
@@ -536,7 +544,7 @@ struct PulseFrame {
 #ifdef STAGE_AUDIT
     if (_audit.output && _sample) {
         _audit.recordFrame(_sample,*r,_window,p,_seq,_phase,_pointer.hits,_pointer.misses,
-                           @(_motion.attention.name()),mono());
+                           @(_motion.attention.name()),mono(),t);
         if (_seq==1) [self stageInputs];
     }
 #endif
@@ -610,8 +618,19 @@ struct PulseFrame {
         t - _motion.last < .075) return;
 #endif
     if (![self visible]) {
-        if (_engine && _engine->pool.file) _engine->pool.trim(0);
+        if (r->pool.file) {
+            if (!_hiddenAt) _hiddenAt=now;
+            r->pool.trim(0);
+        }
         return;
+    }
+    if (_hiddenAt) {
+        // Pause visual time only. Packet expiry, audio and input deadlines
+        // remain on their original clocks. Never advance an invisible clip.
+        _origin+=now-_hiddenAt;
+        _hiddenAt=0;
+        t=first ? 0 : now-_origin;
+        _motion.changed=true;
     }
     bool tap = _tap;
     if (_begin > 0 && !_done && [_mode isEqual:@"recovery"] && _taps < 36 && now >= _next) {
@@ -621,6 +640,9 @@ struct PulseFrame {
     _tap = NO;
     Pose p;
     Ticket f = {_session, _window.windowNumber, _epoch, _generation, _seq + 1, now + .5, _surface};
+#ifdef NATIVE_DESKTOP
+    f.speechRevision=desktop.audio.speechRevision;
+#endif
     bool compare = [_mode isEqual:@"compare"];
     if (compare) {
         if (_seq == 4) {
@@ -647,7 +669,7 @@ struct PulseFrame {
         viseme = desktop.audio.viseme;
     }
 #endif
-    if (!_motion.next(t, _event, p, mouthOpen, narrating, viseme) && !compare)
+    if (!_motion.next(t, _event, p, mouthOpen, narrating, viseme, f.speechRevision) && !compare)
         return;
     if (![self valid:f]) {
         _motion.attention = _previous;
@@ -661,6 +683,8 @@ struct PulseFrame {
     if (first) {
         p = {}; // Always establish the protected reference at rest.
         _motion.pending = _motion.stage;
+        _motion.nextFloat = _motion.floating;
+        _motion.candidateVoice = nil;
     }
 #ifdef AETHERIA_OPTIONAL_SKIN
     if (_skins.stage) {
@@ -856,6 +880,47 @@ struct PulseFrame {
         });
     };
 #if defined(PORTRAIT_AUDIT) && defined(NATIVE_DESKTOP)
+#ifdef SHARED_INTERACTION_AUDIT
+    if (_engine->pool.file) {
+        // Test clock only. Keep the native blink curves, pointer hit tests,
+        // PCM, leases and action policies. Never move the system pointer.
+        _motion.pending.blinkAt=5;
+        _motion.pending.nextWalk=30;
+        send(.35,NSEventTypeMouseMoved,.2,.65,0);
+        send(.95,NSEventTypeMouseMoved,.8,.28,0);
+        send(1.6,NSEventTypeLeftMouseDown,.01,.99,0);
+        send(1.66,NSEventTypeLeftMouseUp,.01,.99,0);
+        auto startAction=^(double t) {
+            send(t,NSEventTypeLeftMouseDown,.5,.50,NSEventModifierFlagOption);
+            send(t+.07,NSEventTypeLeftMouseUp,.5,.50,NSEventModifierFlagOption);
+        };
+        startAction(3.1);
+        auto speak=^(double t) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,t*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                desktop.audio.readReplies=YES;
+                desktop.audio.rate=.4;
+                [desktop.audio readReply:@"妈妈，米，乌，鹅，波。你好，我们一起看看窗外的蓝天。"];
+            });
+        };
+        speak(3.75);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            [desktop.audio stop];
+        });
+        // Occlude this test panel only, then check the action clock.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8.6*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            [self->_window orderOut:nil];
+        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,9.35*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            [self->_window orderFrontRegardless];
+        });
+        startAction(10);
+        speak(10.65);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,13*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            [desktop.audio stop];
+        });
+        return;
+    }
+#endif
     if (_engine->pool.floating[@"portrait"]) {
         // Drive the published window from real local AVSpeech PCM. In this
         // test binary only, the audio graph renders into the offline sink.
@@ -1055,6 +1120,7 @@ struct PulseFrame {
             [desktop.audio stop];
             self->_motion.binding = binding;
             self->_motion.packet = nil;
+            self->_motion.voicedCommand = self->_motion.candidateVoice = nil;
             [self->_motion.seen removeAllObjects];
             [self->_motion.retired removeAllObjects];
         }
@@ -1192,16 +1258,20 @@ int main(int argc, char **argv) {
         r.setup([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Audit.metal"]);
         // Validate the entire clip library and both local donors before
         // replacing a working signed snapshot, even when idle renders fine.
+        auto probe = [&](Pose p) {
+            check(r.pose(p,false),"stage preflight");
+            auto test=r.encode(false,false);
+            [test commit];
+            [test waitUntilCompleted];
+            unsigned *bits=(unsigned *)r.status.contents;
+            check(test.status==MTLCommandBufferStatusCompleted && !bits[0] && bits[1]==r.expectedMask,
+                  "stage coverage");
+        };
+        if (r.pool.file) {
+            for (double direction:{-1.,1.}) for (double blink:{0.,.5,1.})
+                probe({.g=direction,.blink=blink,.dy=-direction,.open=.5});
+        }
         if (r.pool.floating) {
-            auto probe = [&](Pose p) {
-                check(r.pose(p,false),"float preflight");
-                auto test=r.encode(false,false);
-                [test commit];
-                [test waitUntilCompleted];
-                unsigned *bits=(unsigned *)r.status.contents;
-                check(test.status==MTLCommandBufferStatusCompleted && !bits[0] && bits[1]==r.expectedMask,
-                      "float coverage");
-            };
             for (NSString *key in r.pool.images) @autoreleasepool {
                 if (![key isEqual:r.pool.floating[@"portrait"]]) probe({.frameKey=key});
             }

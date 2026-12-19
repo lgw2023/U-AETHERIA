@@ -26,6 +26,8 @@ typedef void (^AudioStream)(AVAudioPCMBuffer *_Nullable pcm); // nil = end
 @property(nonatomic, readonly) BOOL reading;
 // Main-thread, sampled with onPose. 0 closed, 1 parted, 2..6 A I U E O.
 @property(nonatomic, readonly) unsigned viseme;
+// Changes on speech start/stop, not on every PCM hop or feedback cue.
+@property(nonatomic, readonly) NSUInteger speechRevision;
 @property(nonatomic) BOOL muted;
 @property(nonatomic) BOOL quiet;
 @property(nonatomic) BOOL readReplies;       // default NO

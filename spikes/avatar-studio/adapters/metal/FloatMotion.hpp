@@ -8,9 +8,11 @@ struct FloatMotion {
     int replyFace = -1, blendFrom = 0;
     double blendAt = -1;
     double end = 0, tap = -2, blink = 5, nod = -2, speech = -1, last = -1;
-    double lift = 0, roll = 0, gain = 1, aim = 0, gaze = 0;
+    double lift = 0, roll = 0, gain = 1;
+    VerticalLook vertical;
     bool reviewing = false;
     std::array<float,7> lips{1};
+    uint64_t speechRevision=0;
     long long seen = 0;
 
     void step(Pose &p, double t, Event event, NSDictionary *packet, double invitation,
@@ -38,7 +40,7 @@ struct FloatMotion {
         replyCommand=command;
         replyFace=face;
         busy |= face>=0;
-        if (event.type==Input::move || pressed) aim=event.y;
+        vertical.input(event);
         if (busy || invited || pressed || tapped) {
             clip=nil;
             reaction=nil;
@@ -126,8 +128,7 @@ struct FloatMotion {
         roll+=mix*([response[2] doubleValue]-roll);
         gain+=mix*([response[3] doubleValue]-gain);
         double u=t*2*M_PI/[rig[@"period"] doubleValue];
-        gaze+=mix*((p.touch ? aim : .26*sin(u))-gaze);
-        p.dy=gaze;
+        p.dy=vertical.sample(.26*sin(u),p.focus,mix);
         double bounce=t-tap<.82 ? sin((t-tap)*10)*exp(-4*(t-tap)) : 0;
         double rise=clamp(bounce*1.6+invitation, -.4, 1.);
         double y=lift-gain*(8*sin(u)+2*sin(2*u-.55))-15*rise+11*dip-4*p.open;

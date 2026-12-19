@@ -10,8 +10,9 @@ struct FloatDraw {
         NSArray *faces=rig[@"faces"];
         pool.begin();
         auto base=pool.get(full.device,p.frameKey ?: faces[p.face]);
-        bool local=!p.frameKey && p.face==0;
-        bool detailed=rig[@"portrait"] && !p.frameKey;
+        auto face=FaceBinding::bind(pool.index,p);
+        bool local=face.eyes!=FaceBinding::fixed;
+        bool detailed=face.mouth==FaceBinding::shapes || face.eyes==FaceBinding::aperture;
         auto donor=[&](NSString *key) {
             return pool.get(full.device,faces[[rig[key] unsignedIntegerValue]]);
         };
@@ -35,7 +36,7 @@ struct FloatDraw {
         if (local && !p.blink) v[6]={float(p.g),float(p.dy),0,0};
         if (detailed) {
             v[6]={float(p.g),float(p.dy),0,1};
-            v[7]={float(local),float(local || p.articulating || p.lips[0]<1),0,0};
+            v[7]={float(local),float(face.mouth==FaceBinding::shapes),0,0};
             for (int i=0;i<7;++i) v[8+i/4][i%4]=p.lips[i];
         }
         v[6].z=float(p.faceBlend);

@@ -43,6 +43,14 @@ struct Attention {
         if (from.h < 0) return end * ease((age - .04) / .46);
         return from.h * (1 - ease(age / .35)) + end * ease((age - .35) / .27);
     }
+    // Release horizontal and vertical attention on the same curve. A new
+    // pointer sample can redirect an unfinished return without a reset.
+    double focus() const {
+        if (phase==idle) return 0;
+        if (phase==returning) return 1-ease((time-start)/.72);
+        if (phase==touch || phase==redirect) return 1-smooth((age-1.08)/.72);
+        return 1;
+    }
     void sample(double now, Event e, Pose base) {
         const double dt = now - time;
         time = now;

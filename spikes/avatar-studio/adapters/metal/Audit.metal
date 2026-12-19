@@ -194,7 +194,7 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,18> tex, devic
     p=hairUV(p,v[29],tex[17]);
     // Open-eyed E01 and W01 share centers, but not E02 ink. Move only
     // their pupil interiors, feathering to zero before either lid.
-    if(v[1].z==1 || v[1].z==8 || v[1].z==9) {
+    if(v[31].x) {
         float2 center=float2(p.x<550 ? 442 : 665,622);
         float gate=1-smoothstep(.35f,1.f,length((p-center)/float2(44,34)));
         p-=gate*float2(2.2*v[0].y,1.7*v[28].x);
