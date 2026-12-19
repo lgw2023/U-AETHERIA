@@ -25,6 +25,7 @@ def views(db):
 
 class Migration(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("aetheria_m0.store.VERSION", 27))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "fixture.sqlite"

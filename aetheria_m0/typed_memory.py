@@ -43,16 +43,35 @@ VALID_SOURCE = """
 """
 
 
-def source(memory, scope, permission, eid):
+def provenance(batch):
+    if not batch:
+        return PROVENANCE, VALID_SOURCE, "coalesce(a.source_hash,co.source_hash)"
+    joins = PROVENANCE + """
+    LEFT JOIN memory_inbox bi ON bi.source_event_id=e.source_event_id
+    LEFT JOIN memory_batches bb ON bb.attempt_id=bi.batch_id
+    LEFT JOIN cognition_scopes bs ON bs.id=bi.scope_id
+    """
+    valid = f"""({VALID_SOURCE} OR (
+        bi.state='done' AND bb.state='done' AND bb.sent_at IS NOT NULL
+        AND (bs.owner_id,bs.character_id,bs.conversation_id)=(x.owner_id,x.character_id,c.id)
+        AND bs.permission_version=e.permission_version AND bs.conversation_version=c.version
+        AND bs.context_generation=c.context_generation AND EXISTS (
+            SELECT 1 FROM memory_batch_items bm WHERE bm.evidence_id=e.id
+              AND bm.batch_id=bi.batch_id AND bm.source_no=bi.source_no AND bm.decision<>'duplicate')))"""
+    return joins, valid, "coalesce(a.source_hash,co.source_hash,bi.source_hash)"
+
+
+def source(memory, scope, permission, eid, candidate=None):
+    joins, valid, source_hash = provenance(memory.batch)
     row = memory.db.execute(f"""
-        SELECT x.source_event_id,coalesce(a.source_hash,co.source_hash) AS source_hash,
+        SELECT x.source_event_id,{source_hash} AS source_hash,
                coalesce(r.candidate_id,cr.candidate_id) AS candidate_id FROM memory_evidence e
         JOIN experience_sources x USING(owner_id,character_id,source_event_id)
         JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q USING(operation)
         JOIN turns t ON t.operation=x.operation
-        {PROVENANCE}
+        {joins}
         WHERE (e.owner_id,e.character_id,e.id,e.permission_version)=(?,?,?,?)
-          AND {VALID_SOURCE} AND q.context_generation=c.context_generation
+          AND {valid} AND q.context_generation=c.context_generation
           AND c.state='active' AND q.withdrawn_at IS NULL AND t.state='completed'
           AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns WHERE operation=x.operation)
     """, (*scope, eid, permission)).fetchone()
@@ -60,6 +79,10 @@ def source(memory, scope, permission, eid):
     raw = memory.collect_source(scope, row["source_event_id"])
     check(raw["kind"] == "user" and raw["actor_id"] == memory.owner_actor()
           and sha256(raw["content"].encode()).hexdigest() == row["source_hash"])
+    if candidate and memory.batch and memory.db.execute("""
+            SELECT 1 FROM memory_batch_items WHERE evidence_id=? AND candidate_id=? AND decision<>'duplicate'
+            """, (eid, candidate)).fetchone():
+        return raw, candidate
     return raw, row["candidate_id"]
 
 
@@ -106,7 +129,12 @@ def propose(memory, scope, permission, raw, eid, data, target):
     return cid
 
 
-def unblocked(memory, scope, data):
+def unblocked(memory, scope, data, eid):
+    # v28 consumes a source exactly once. Its siblings and future messages
+    # have independent topic chains. Legacy tombstones retain their old gate.
+    if memory.batch and memory.db.execute(
+            "SELECT 1 FROM memory_batch_items WHERE evidence_id=?", (eid,)).fetchone():
+        return
     # Equality here protects a tombstone from being re-keyed with a fresh UUID.
     # Never infer that two people or two topics coincide from their labels.
     check(not memory.db.execute("""
@@ -150,7 +178,7 @@ def detail(memory, scope, permission, row, *, candidate):
         parents = [dict(p) for p in memory.db.execute("""SELECT parent_memory_id AS id,parent_version AS version,role
             FROM memory_dependencies WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?)
             ORDER BY parent_memory_id,parent_version,role""", key)]
-    raw, cid = source(memory, scope, permission, eid)
+    raw, cid = source(memory, scope, permission, eid, row["id"] if candidate else None)
     proof = manifest(scope, permission, raw, eid)
     if candidate:
         check(cid == row["id"] and proof == snapshot["source_manifest_hash"])
@@ -160,8 +188,9 @@ def detail(memory, scope, permission, row, *, candidate):
         previous = closure(memory, scope, permission, mid, version)[mid, version]
     epoch = 0
     if candidate:
-        unblocked(memory, scope, data)
-        if not mid:
+        unblocked(memory, scope, data, eid)
+        if not mid and not (memory.batch and memory.db.execute(
+                "SELECT 1 FROM memory_batch_items WHERE evidence_id=?", (eid,)).fetchone()):
             epoch = memory.suppression_epoch(scope)
     return dict(**({"plan_day": plan_day} if plan_day else {}),
                 stamp=digest([protocol.SCHEMA, key, proof, data, mid, version, people, parents, epoch]),
@@ -312,7 +341,7 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
     except (KeyError, TypeError, ValueError, RecursionError):
         raise Rejected("invalid_request") from None
     check(data["kind"] == d["payload"]["kind"], "memory_conflict")
-    unblocked(memory, scope, data)
+    unblocked(memory, scope, data, d["evidence"])
     current = memory.current_for(scope, actor, "summary", row["topic"])
     if candidate:
         check(action == ("update" if current else "accept"), "memory_conflict")

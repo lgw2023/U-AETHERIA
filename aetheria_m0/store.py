@@ -18,7 +18,7 @@ from .social_companion import SocialCompanion
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 27
+VERSION = 28
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -37,6 +37,9 @@ class Store:
         try:
             for target in range(version + 1, VERSION + 1):
                 self.migrate(target)
+            if VERSION >= 28:
+                from .memory_restore import verify
+                verify(self.db)
             prepare_indexes(self.db)
             self.identity = Identity(self.db)
             self.perception = PermissionService(self.db, self.identity.owner_id)
