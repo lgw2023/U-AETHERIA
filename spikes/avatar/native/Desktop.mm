@@ -126,7 +126,8 @@ void evidence(NSDictionary *body) {
     int _frames;
     BOOL _finished;
     NSTimer *_tick;
-    NSURL *_preferences;
+    NSURL *_preferences, *_soundPreferences;
+    NSMenu *_sounds;
     NSMenu *_sizes;
     NSInteger _step;
     __weak NSPanel *_panel;
@@ -222,6 +223,7 @@ void evidence(NSDictionary *body) {
     else [self chat:nil];
 }
 #include "StageMenu.inc"
+#include "SoundMenu.inc"
 - (void)status:(id)sender {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"本机连接与权限";
@@ -285,6 +287,7 @@ void evidence(NSDictionary *body) {
         [_menu insertItemWithTitle:@"切换角色" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
         [self refreshStages];
     }
+    [self installSoundMenu:ui];
     [self installBadges:panel];
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     _item.button.image = [NSImage imageWithSystemSymbolName:@"fish.fill" accessibilityDescription:@"U-AETHERIA"];
@@ -302,6 +305,7 @@ void evidence(NSDictionary *body) {
         [s refreshBadges];
     };
     _companion.desktopToken = _token;
+    _companion.invitationDisplayed = ^{ [weak.audio playCue:AudioCueInvitation]; };
     _companion.cancelPulse = ^{ if (weak.cancel) weak.cancel(); };
     _companion.presentationScope = ^NSDictionary *{
         Desktop *s = weak;
@@ -318,6 +322,8 @@ void evidence(NSDictionary *body) {
             });
         });
     }];
+    _chat.stopAudio = ^{ [weak.audio stop]; };
+    _chat.readReply = ^(NSString *text){ [weak.audio readReply:text]; };
     _chat.openCompanionSettings = ^{ [weak settings:nil]; };
     _chat.validatedBinding = ^(NSDictionary *scope){ Desktop *s = weak; if (s) s->_companion.binding = scope; };
     _chat.bindingArchived = ^(NSDictionary *scope, BOOL archived){
@@ -339,7 +345,7 @@ void evidence(NSDictionary *body) {
     _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",@"--adapter",@"live",
                         @"--node",_node,@"--dsh",_dsh];
 #ifdef PET_INSTRUMENTATION
-    if ([@[@"invite", @"undrawn", @"desktop"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
+    if ([@[@"invite", @"undrawn", @"desktop", @"audio"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
         _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",
                             @"--adapter",@"mock",@"--fixture-faults",@"--proactive-test-interval",@"10"];
 #endif
@@ -447,10 +453,11 @@ void evidence(NSDictionary *body) {
     reply[@"nonce"] = _nonce;
     if (!writeLine(_frames,reply)) shutdown(_frames,SHUT_RDWR);
 }
-- (void)lost { [_companion desktopLost]; }
+- (void)lost { [_audio stop]; [_companion desktopLost]; }
 - (void)finish {
     if (_finished) return;
     _finished = YES;
+    [_audio stop];
     [_tick invalidate];
     if (_badges.parentWindow) [_panel removeChildWindow:_badges];
     [_badges orderOut:nil];

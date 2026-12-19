@@ -63,10 +63,13 @@
                 [alert runModal];
                 return;
             }
+            BOOL changed = ![self->_activeStage isEqual:result[@"key"]];
+            if (changed) [self->_chat interruptAudio];
             [self takeStage:result];
             [self->_companion interrupt];
             self.replaceStage([NSString stringWithFormat:@"/dev/fd/%d",self->_package.fileDescriptor]);
             [self refreshStages];
+            if (changed) [self.audio playCue:AudioCueCharacter];
         });
     });
 }

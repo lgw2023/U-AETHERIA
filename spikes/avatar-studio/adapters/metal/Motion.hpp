@@ -135,7 +135,7 @@ struct Motion {
     bool active = false;
     // R-P9.3 can supply one local playback sample per frame. Silence (0)
     // overrides the fallback too. Never latch a sample across deliveries.
-    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt) {
+    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt, bool narrating = false) {
         double u = fmod(t, 8.);
         auto pulse = [&](double a, double b, double c, double d) {
             return smooth((u - a) / b) - smooth((u - a - b - c) / d);
@@ -218,7 +218,15 @@ struct Motion {
                 pending.expression=shown.face;
                 pending.hold=max(pending.hold,t+.25);
             }
-            pending.step(p,t,event,live ? packet : nil,waveRequested,mouthOpen);
+            // Local narration starts after the reply commits. The Core can
+            // already be idle. Keep its validated packet and lease untouched.
+            NSDictionary *visual = live ? packet : nil;
+            if (narrating && mouthOpen && !speaking) {
+                NSMutableDictionary *local = visual ? [visual mutableCopy] : [NSMutableDictionary new];
+                local[@"phase"] = @"speaking";
+                visual = local;
+            }
+            pending.step(p,t,event,visual,waveRequested,mouthOpen);
             due |= pending.feedbackAt >= 0 || stage.feedbackAt >= 0;
             if (pending.workReply>=0) {
                 p.b=clamp(p.b+.10*contribution,-1.,1.);
