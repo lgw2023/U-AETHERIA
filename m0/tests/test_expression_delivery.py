@@ -6,7 +6,6 @@ import unittest
 
 from aetheria_m0.core import Core
 from aetheria_m0.identity import now_ms
-from aetheria_m0.meaning import present_feeling
 from aetheria_m0.store import Store, Rejected
 from m0.tests.test_identity_conversation import new_conversation, complete
 
@@ -56,14 +55,10 @@ class Probe:
         text = row['response']
         reply = sha256((self.op + '\0' + text).encode()).hexdigest()
         hint = None
-        if present_feeling(text):
-            # Only a complete visible experience, never a joined phrase,
-            # unreviewed prefix, inferred mood or the suppressed response.
-            for kind, predicates in (('interest', ('好奇',)), ('joy', ('高兴', '开心')),
-                                     ('regret', ('遗憾', '惋惜'))):
-                if text[:-1].removesuffix('的').endswith(predicates):
-                    hint = Suggestion(command['command_id'], reply, command['expires_at'], kind)
-                    break
+        # Synthetic suggestions isolate the delivery/lease contract from interpretation.
+        kind = {'我有点好奇。': 'interest', '我听了心里挺高兴。': 'joy', '我有点遗憾。': 'regret'}.get(text)
+        if kind:
+            hint = Suggestion(command['command_id'], reply, command['expires_at'], kind)
         self.frame = Frame(reply, text, hint)
 
     async def sample(self, offered=None, *, eligible=True, quiet=False, now=None):
@@ -146,14 +141,6 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
                     self.store.db.execute("UPDATE messages SET text='改稿' WHERE operation=?", (reason,))
             self.assertIsNone(await p.sample(quiet=reason == 'quiet', eligible=reason != 'eligibility'))
             self.assertIsNone(await p.sample())
-
-    async def test_no_draft_influence(self):
-        from aetheria_m0.fact_review import plan_review
-        p = plan_review('今天我买了个杯子。', dict(turns=[]))
-        values = [p.apply('我有点好奇。' + tail) for tail in ('我已经保存了。', '我已经记住了。')]
-        self.assertEqual(values, ['我有点好奇。'] * 2)
-        q = await self.deliver(text=values[0])
-        self.assertEqual(q.frame.reply_id, sha256(('one\0' + values[1]).encode()).hexdigest())
 
     async def test_low_affect_requires_a_complete_final_experience(self):
         for i, (text, kind) in enumerate((

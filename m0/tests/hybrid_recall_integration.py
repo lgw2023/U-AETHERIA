@@ -20,7 +20,7 @@ QUERY = "我去沙漠拍流星雨是在什么时候？"
 
 
 def response(*_):
-    return json.dumps(dict(schema="grounded_reply_v3", parts=[dict(kind="feeling", text="我有点好奇。")]))
+    return "我有点好奇。"
 
 
 async def scenario(dsh, encoder, stage, expire):

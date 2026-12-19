@@ -21,8 +21,8 @@ from m0.tests.provider import provider
 from m0.tests.social_integration import approved_memory, review_fault_environment
 
 
-def configure(root, endpoint, *, calls=16, categories=CATEGORIES, model="a7-text-fixture", tokens=128):
-    data = dict(version=1, service="A7 fixture", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
+def configure(root, endpoint, *, calls=16, categories=CATEGORIES, model="deepseek-flash", tokens=128):
+    data = dict(version=2, reply_schema="natural_chat_v1", role_schema="semantic_roles_v1", service="A7 fixture", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
                 model=model, provider="deepseek-official", credential_ref="AETHERIA_TRIAL_KEY",
                 data_categories=categories, max_calls=calls, max_output_tokens=tokens, enabled=False, approved_scope="")
     path = root / "live-route.json"

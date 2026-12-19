@@ -24,7 +24,7 @@ RECIPIENT = ProviderRecipient(
 ROUTE = dict(
     asdict(RECIPIENT),
     data_categories=MEMORY_CATEGORIES,
-    reply_schema="grounded_reply_v3",
+    reply_schema="natural_chat_v1",
     role_schema="semantic_roles_v1",
 )
 TIERS = (511, 512, 513, 7300, 21900, 36500, 109500)

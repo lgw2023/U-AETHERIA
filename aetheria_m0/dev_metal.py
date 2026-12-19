@@ -271,7 +271,7 @@ class BoundProjection(AvatarProjection):
         return result
 
     def reviewed_speech_ms(self):
-        # Match the committed speech identities used by text_authority.previous_delivery.
+        # Recognize committed speech identities, including historical delivery receipts.
         # No draft, text, reasoning, local control or silent decision is read here.
         row = self.core.store.db.execute("""
             SELECT h.native_id, length(h.content) FROM conversation_history h JOIN turns t USING(operation)

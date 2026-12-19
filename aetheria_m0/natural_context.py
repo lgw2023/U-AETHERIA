@@ -39,7 +39,6 @@ def natural_context(self, request, schema_query, prepared):
         ) if identity["description"] and not restricted else ()),
         "conversation": conversation,
     }
-    local_visit = None
     structured = None
     if route_memory_enabled(request.route):
         projected = []
@@ -57,11 +56,11 @@ def natural_context(self, request, schema_query, prepared):
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-                   reply_stripped, persona_on, strategy, optional, local_visit, structured, schema_query)
+                   reply_stripped, persona_on, strategy, optional, structured, schema_query)
 
 
 def compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-        reply_stripped, persona_on, strategy, optional, local_visit, structured, schema_query):
+        reply_stripped, persona_on, strategy, optional, structured, schema_query):
     from .cognitive import ContextUnit, block, CognitiveContextSnapshot, VERSION
     scope, budget = request.scope, request.budget
     order = budget.order
@@ -143,13 +142,6 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
                 if name == "conversation":
                     budget_trimmed = len(section.units) - len(selected[name])
                     break
-        if budget_trimmed and (
-                (name == "memory" and any(u.reference.get("progress") for u in section.units))
-                or (name == "conversation" and local_visit)):
-            # Do not send a partial account when a required turn did not fit.
-            selected[name].clear()
-            document = render()
-            budget_trimmed = len(section.units)
         counts = {}
         if budget_trimmed:
             counts["byte_budget"] = budget_trimmed

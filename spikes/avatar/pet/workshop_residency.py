@@ -60,6 +60,10 @@ class Recording:
         window = pet.window()
         status = asyncio.run(request(core, "status"))
         processes = {role: status[role + "_pid"] for role in ("host", "core", "dsh")}
+        # Natural chat releases its idle worker. Host and Core must remain ready.
+        if processes["dsh"] is None and getattr(self.options, "mode", None) == "resident":
+            assert status["runtime"] == "ready" and status["route_ready"]
+            del processes["dsh"]
         processes["renderer"] = pet.process.pid
         # Count every direct child of the isolated Host/Core, not unrelated desktop apps.
         table = {}
@@ -76,7 +80,7 @@ class Recording:
                  selection=window["workshop"]["selection"],
                  **{k: snapshot[k] for k in ("dropped", "active_timers", "follow_timer", "pet_panels",
                                               "cached_images", "expression_images")})
-        assert children == {"host": [processes["core"]], "core": [processes["dsh"]]}, children
+        assert children == {"host": [processes["core"]], "core": ([processes["dsh"]] if "dsh" in processes else [])}, children
         assert snapshot["pet_panels"] == 1 and snapshot["follow_timer"]
         assert not snapshot["dropped"] and snapshot["poll"]["peak_in_flight"] == 1
         assert (window["width"], window["height"]) == (186, 248)

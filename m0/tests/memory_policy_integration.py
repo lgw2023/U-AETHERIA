@@ -119,8 +119,29 @@ async def scenario(s, realtime=False):
     relation = dict(source=1, stance="relation", basis="third_party", content="柏川是我的同学",
                     to="owner", relation="同学", direction="mutual", state="confirmed", **{"from": person})
     third = dict(choice, actor=person, content="柏川喜欢拼模型", basis="third_party")
-    r, t = await run("柏川是我的同学，喜欢拼模型。", relation, third)
-    assert r["status"] == t["status"] == "pending"
+    policy = dict(DEFAULT, people=dict(auto=False, chat=True))
+    assert enable(s, policy, 600)["limit"] == 600
+    music = dict(third, content="柏川周末弹吉他", object="吉他", action="弹", condition="周末")
+    r, t, u = await run("柏川是我的同学，喜欢拼模型，周末弹吉他。", relation, third, music)
+    assert r["status"] == t["status"] == u["status"] == "pending"
+
+    async def approve_person(item, who="new", parent=None):
+        cid = item["candidate_id"]
+        command = change(driver.memory.inspect(s.scope.character_id, cid))
+        command["typed"]["people"] = {"p1": who}
+        if parent:
+            command["typed"]["parents"] = [dict(id=parent, version=1, role="identity")]
+        return (await review(cid, command))["memory_id"]
+
+    anchor = await approve_person(r)
+    pid = closure(driver.memory, s.scope[:2], 1, anchor, 1)[anchor, 1]["people"]["p1"]
+    linked = await approve_person(t, pid, anchor)
+    assert active(anchor) and active(linked)
+    await deny(anchor)
+    assert not active(linked)
+    blocked = await approve_person(u, pid, anchor)
+    assert not active(blocked) and not active(anchor)
+    print("reviewed identity grants require every parent, withdrawal cascades")
     source(s.core.store, s.scope, new_id(), "我对腰果过敏。")
     assert db.execute("SELECT 1 FROM memory_candidates WHERE sensitivity='restricted' AND status='pending'").fetchone()
     source(s.core.store, s.scope, new_id(), "只看这一条，我的银行卡密码不要记。")

@@ -147,6 +147,21 @@ def correction_grant(db, scope, mid):
     """, (*scope, mid)).fetchone()
 
 
+def approved_identity_links(db, group, key, row, bound):
+    """Reusing a reviewed person must never grant or revive their source records."""
+    if any(edge["role"] != "identity" for node in group.values() for edge in node["parents"]):
+        return False
+    parents = group.keys() - {key}
+    values = ",".join("(?,?)" for _ in parents)
+    count = db.execute(f"""
+        SELECT count(*) FROM eligible_assisted_recall
+        WHERE (memory_id,version) IN (VALUES {values})
+          AND (recipient,binding_hash,permission_version)=(?,?,?)
+    """, (*[x for pair in parents for x in pair], bound["chat_recipient"],
+          bound["chat_binding"], row["permission_version"])).fetchone()[0]
+    return count == len(parents)
+
+
 def published(memory, mid, version, candidate, inherited=None):
     db = memory.db
     previous = db.execute(
@@ -179,16 +194,18 @@ def published(memory, mid, version, candidate, inherited=None):
     if not decision["chat"]:
         return
     # Only the fresh, reviewed version may receive a derived permission.
+    bound = json.loads(decision["policy"])
     from .typed_memory import closure
     from .identity import now_ms
     try:
         row = db.execute("SELECT * FROM memory_versions WHERE memory_id=? AND version=?", (mid, version)).fetchone()
         group = closure(memory, (row["owner_id"], row["character_id"]), row["permission_version"], mid, version, at=now_ms())
-        if len(group) != 1 or not all(clean(group[mid, version]["payload"][k]) for k in ("quote", "content")):
+        if not all(clean(group[mid, version]["payload"][k]) for k in ("quote", "content")):
+            return
+        if len(group) > 1 and not approved_identity_links(db, group, (mid, version), row, bound):
             return
     except Rejected:
         return
-    bound = json.loads(decision["policy"])
     receipt = new_id()
     db.execute("INSERT INTO assisted_recall VALUES (?,?,?,?,?,?,1)",
                (mid, version, receipt, bound["chat_recipient"], bound["chat_binding"], row["permission_version"]))

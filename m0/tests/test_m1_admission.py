@@ -10,7 +10,7 @@ from unittest.mock import patch
 from aetheria_m0.live import parse_route
 from aetheria_m0.local_intent import Candidate, IntentTicket, object_query, rank_admitted
 from aetheria_m0.model_gateway import ModelGateway
-from aetheria_m0.schema_v2 import NAMED_REPLY, REPLY
+from aetheria_m0.schema_v2 import NATURAL_CHAT
 from m0.tests.live_integration import configure
 
 
@@ -21,18 +21,11 @@ class Boundaries(unittest.TestCase):
         def read(**fields):
             return parse_route(json.dumps({**cfg, **fields}).encode())
         self.assertEqual(read().grant, cfg["approved_scope"])
-        self.assertFalse(read(reply_schema=NAMED_REPLY).grant)
-        cfg.update(version=2, model="deepseek-flash", thinking_effort="low")
-        cfg["approved_scope"] = read().grant
-        old = read()
-        for schema in (None, REPLY, "future", {}, 3):
+        for schema in (None, "grounded_reply_v2", "future", {}, 3):
             self.assertFalse(read(reply_schema=schema).grant)
-        named = read(reply_schema=NAMED_REPLY)
-        self.assertEqual(named.state, "approval_required")
-        self.assertNotEqual(named.grant, old.grant)
-        self.assertEqual(read().grant, old.grant)
         with patch.dict(os.environ, AETHERIA_TRIAL_KEY="fixture"):
-            self.assertTrue(read(reply_schema=NAMED_REPLY, approved_scope=named.grant).enabled)
+            self.assertTrue(read(reply_schema=NATURAL_CHAT).enabled)
+            self.assertFalse(read(role_schema="future").enabled)
 
     def test_local_ranking_cannot_introduce_an_unseen_version(self):
         admitted = [Candidate("a", 3, "灯"), Candidate("b", 1, "漆")]
