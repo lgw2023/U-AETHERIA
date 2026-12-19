@@ -22,6 +22,7 @@ static inline NSPoint companionOrigin(NSRect work, NSRect anchor, NSSize size) {
 @property(nonatomic) BOOL desktop;
 @property(copy) NSString *desktopToken;
 @property(copy) void (^cancelPulse)(void);
+@property(copy) void (^invitationDisplayed)(void);
 - (void)desktopLost;
 @property(copy) void (^willPresent)(void);
 @property(readonly) BOOL ownsPresentation;

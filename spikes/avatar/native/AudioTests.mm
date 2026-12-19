@@ -1,6 +1,7 @@
 // Standalone offline tests. Compile this translation unit alone to exercise
 // the private render loop without exporting fixture controls in the app.
 #import "Audio.mm"
+#include "../../avatar-studio/adapters/metal/Motion.hpp"
 #include <cassert>
 
 static AVAudioPCMBuffer *block(float level, unsigned frames = 240) {
@@ -125,8 +126,18 @@ static void exercise() {
     assert(!focusAllowsAudio(INFocusStatusAuthorizationStatusAuthorized, @YES));
     FixtureEngine *audio = [FixtureEngine new];
     __block float open = 0, peak = 0;
+    __block unsigned voiced = 0, silent = 0;
+    Motion motion{};
+    motion.stage.index = @{};
+    Motion *track = &motion;
+    __weak AudioEngine *weak = audio;
     audio.onPose = ^(double t, float value) {
         assert(NSThread.isMainThread && value >= 0 && value <= 1);
+        Pose pose;
+        track->next(t, {}, pose, static_cast<double>(value), weak.reading);
+        assert(pose.open == value);
+        if (value > 0) ++voiced;
+        else ++silent;
         open = value;
         peak = std::max(peak, value);
     };
@@ -148,6 +159,16 @@ static void exercise() {
     until(^BOOL{ return audio.last->clock->cancelled.load(); });
     assert(!audio.last.offline && !peak);
     [audio stop];
+    for (AudioCue cue : {AudioCueTouch, AudioCueInvitation, AudioCueRemembered, AudioCueCharacter}) {
+        auto last = audio.last;
+        audio.quiet = YES;
+        [audio playCue:cue];
+        audio.quiet = NO;
+        audio.muted = YES;
+        [audio playCue:cue];
+        audio.muted = NO;
+        assert(audio.last == last);
+    }
     audio.route = 1;
     [audio playCue:AudioCueTouch];
     until(^BOOL{ return audio.last.peak > 0; });
@@ -157,9 +178,13 @@ static void exercise() {
     [audio stop];
     audio.rate = .4;
     if (AudioEngine.chineseVoice) {
+        voiced = silent = 0;
         [audio readReply:@"早上好。"];
+        assert(audio.reading);
         until(^BOOL{ return audio.last->clock->cancelled.load(); });
         assert(audio.last.peak > 0 && peak > 0 && audio.last->clock->ended);
+        assert(voiced && silent);
+        printf("speech motion voiced=%u silent=%u\n", voiced, silent);
         printf("native speech hz=%.0f pcmPeak=%.4f mouthPeak=%.4f\n",
                audio.last->clock->hz, audio.last.peak, peak);
         [audio stop];
@@ -194,7 +219,7 @@ static void exercise() {
         until(^BOOL{ return probe.stopped && !open && !stream.offline.running; });
         double ms = [AVAudioTime secondsForHostTime:mach_absolute_time()-start]*1000;
         printf("interrupt %d through graph stop %.3f ms\n", i, ms);
-        assert(ms <= 50);
+        assert(!audio.reading && ms <= 50);
         auto before = stream->clock->written.load();
         probe.emit(block(.5));
         assert(stream->clock->written == before);

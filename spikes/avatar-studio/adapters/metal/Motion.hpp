@@ -34,7 +34,8 @@ struct Pose {
     double h = 0, g = 0;
     bool touch = false;
     double b = 0;
-    int face = 0;
+    int face = 0, previousFace = 0;
+    double faceBlend = 0;
     double blink = 0, dy = 0;
     simd_float4 brows = {};
     double open = 0, smile = 0;
@@ -98,6 +99,7 @@ struct Motion {
             if (CFGetTypeID((__bridge CFTypeRef)p[flag]) != CFBooleanGetTypeID()) return false;
             [keys addObject:flag];
         }
+        if (p[@"turnExpression"]) [keys addObject:@"turnExpression"];
         if (!exact(p,keys)) return false;
         for (NSString *k in binding)
             if (![binding[k] isEqual:p[k]])
@@ -118,6 +120,11 @@ struct Motion {
         if (inv != NSNull.null &&
             (![phase isEqual:@"idle"] || !exact(inv, @[ @"event_id" ]) || !hexID(inv[@"event_id"], 32)))
             return false;
+        if (p[@"turnExpression"] && (inv != NSNull.null || turnFace(p) < 0)) {
+            NSMutableDictionary *fallback = [p mutableCopy];
+            [fallback removeObjectForKey:@"turnExpression"];
+            p = fallback;
+        }
         bool replaced = packet && ![cmd isEqual:packet[@"command_id"]];
         if (replaced)
             [retired addObject:packet[@"command_id"]];
@@ -135,7 +142,7 @@ struct Motion {
     bool active = false;
     // R-P9.3 can supply one local playback sample per frame. Silence (0)
     // overrides the fallback too. Never latch a sample across deliveries.
-    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt) {
+    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt, bool narrating = false) {
         double u = fmod(t, 8.);
         auto pulse = [&](double a, double b, double c, double d) {
             return smooth((u - a) / b) - smooth((u - a - b - c) / d);
@@ -218,7 +225,31 @@ struct Motion {
                 pending.expression=shown.face;
                 pending.hold=max(pending.hold,t+.25);
             }
-            pending.step(p,t,event,live ? packet : nil,waveRequested,mouthOpen);
+            // Local narration starts after the reply commits. The Core can
+            // already be idle. Keep its validated packet and lease untouched.
+            NSDictionary *visual = live ? packet : nil;
+            if (narrating && mouthOpen && !speaking) {
+                NSMutableDictionary *local = visual ? [visual mutableCopy] : [NSMutableDictionary new];
+                local[@"phase"] = @"speaking";
+                visual = local;
+            }
+            pending.step(p,t,event,visual,waveRequested,mouthOpen);
+            // Crossfade only between stationary faces of the same outfit.
+            // The candidate clock advances only when the frame is published.
+            if (pending.turnFaceActive != stage.turnFaceActive && live &&
+                shown.face != p.face && (shown.face >= 8) == (p.face >= 8) &&
+                shown.book < 0 && shown.walk < 0 && shown.wave < 0) {
+                pending.blendAt = t;
+                pending.blendFrom = shown.face;
+            }
+            if (!live || p.book >= 0 || p.wave >= 0 || p.walk >= 0 ||
+                (pending.blendFrom >= 8) != (p.face >= 8)) pending.blendAt = -1;
+            if (pending.blendAt >= 0) {
+                p.previousFace = pending.blendFrom;
+                p.faceBlend = 1 - smooth((t-pending.blendAt)/.18);
+                if (!p.faceBlend) pending.blendAt = -1;
+                due = true;
+            }
             due |= pending.feedbackAt >= 0 || stage.feedbackAt >= 0;
             if (pending.workReply>=0) {
                 p.b=clamp(p.b+.10*contribution,-1.,1.);
