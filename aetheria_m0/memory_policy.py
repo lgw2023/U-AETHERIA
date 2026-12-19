@@ -1,0 +1,200 @@
+"""Category and stance belong to the immutable version, even after a correction."""
+
+import json
+from . import full_message_claim
+from .identity import Rejected, new_id
+from .memory import digest
+from .memory_review_authority import review_payload
+from .turn_privacy import compact
+
+CATEGORIES = {"preference", "plan", "people"}
+
+
+def validate(policy, limit):
+    if type(limit) is not int or not 1 <= limit <= 600 or type(policy) is not dict or policy.keys() != CATEGORIES:
+        raise Rejected("invalid_request")
+    for name, row in policy.items():
+        if (type(row) is not dict or row.keys() != {"auto", "chat"}
+                or any(type(flag) is not bool for flag in row.values()) or name == "people" and row["auto"]):
+            raise Rejected("invalid_request")
+
+
+def narrow(db, scope, policy):
+    """Retire only derived receipts. A wider policy never replays old decisions."""
+    db.execute("""
+        UPDATE assisted_recall SET enabled=0 WHERE enabled=1 AND receipt IN (
+          SELECT p.chat_receipt FROM memory_version_policy p JOIN memory_versions v USING(memory_id,version)
+          WHERE (v.owner_id,v.character_id)=(?,?) AND p.chat_receipt IS NOT NULL
+            AND coalesce(json_extract(?, '$.' || p.category || '.chat'),0)=0)
+    """, (*scope, json.dumps(policy)))
+
+
+# Project decisions into the existing indexed receipt ledger in the same write.
+# Foreground recall keeps using the batched gates (including source, dependency,
+# time, recipient, grant and epoch checks), with no per-entry policy callbacks.
+def decisions(db, batch):
+    return {r["candidate_id"]: r for r in db.execute("""
+        WITH proposed AS (
+          SELECT i.*,json_extract(g.binding,'$.policy_id') AS policy_id,
+            CASE WHEN i.stance='relation' OR json_extract(d.payload,'$.actor')<>'owner' THEN 'people'
+                 WHEN i.stance IN ('like','dislike','habit') THEN 'preference'
+                 WHEN json_extract(d.payload,'$.phase') IN ('planned','cancelled','changed') THEN 'plan'
+                 ELSE 'other' END AS category,
+            live.binding AS policy, c.sensitivity,
+            EXISTS(SELECT 1 FROM memory_tombstones t WHERE t.memory_id=i.memory_id) AS gone,
+            coalesce(p.denied,0) AS denied
+          FROM memory_batch_items i JOIN memory_batches b ON b.attempt_id=i.batch_id
+          JOIN continuous_grants g ON g.id=b.grant_id
+          JOIN memory_candidates c ON c.id=i.candidate_id
+          JOIN memory_candidate_details d ON d.candidate_id=c.id AND d.candidate_version=1
+          JOIN cognition_scopes s ON (s.owner_id,s.character_id,s.permission_version)=
+            (c.owner_id,c.character_id,c.permission_version) AND s.mode='local'
+          JOIN continuous_grants live ON live.scope_id=s.id AND live.enabled=1 AND live.binding_hash=b.binding_hash
+          JOIN memory_inbox n USING(batch_id,source_no)
+          JOIN experience_sources x ON x.source_event_id=n.source_event_id
+          JOIN conversations cv ON cv.id=x.conversation_id JOIN conversation_turns q ON q.operation=x.operation
+          LEFT JOIN memory_version_policy p ON (p.memory_id,p.version)=(i.memory_id,i.version)
+          WHERE i.batch_id=? AND i.decision<>'duplicate' AND b.state='done' AND n.state='done'
+            AND cv.state='active' AND q.context_generation=cv.context_generation AND q.withdrawn_at IS NULL
+            AND NOT EXISTS(SELECT 1 FROM memory_suppressed_turns WHERE operation=x.operation)
+        )
+        SELECT *, CASE WHEN gone OR denied OR sensitivity<>'ordinary' THEN 0
+                  WHEN decision='candidate' THEN json_extract(policy,'$.policy.'||category||'.auto') ELSE 0 END AS auto,
+                  CASE WHEN gone OR denied OR sensitivity<>'ordinary' THEN 0
+                  ELSE json_extract(policy,'$.policy.'||category||'.chat') END AS chat
+        FROM proposed WHERE policy_id IS NOT NULL
+    """, (batch,))}
+
+
+def clean(text):
+    normalized = compact(text).casefold()
+    return (full_message_claim.structured_source(text)
+            and not any(word in normalized for word in ("傻逼", "操你", "他妈的", "狗屎", "妈的", "fuck", "shit",
+                "操他", "草泥马", "傻叉", "混蛋", "确诊", "药量", "性病", "病历", "工资", "自残", "癌症")))
+
+
+def explicit(payload, basis):
+    if (basis != "explicit" or payload.get("actor") != "owner" or payload["kind"] != "event"
+            or payload["modality"] not in ("asserted", "planned")
+            or payload["phase"] not in ("planned", "in_progress")
+            or payload.keys() & {"recipient", "object_person", "invalid_at"}
+            or not all(clean(t) for t in (payload["quote"], payload["content"]))):
+        return False
+    # An ordinary recurring occasion is not the conditional modality.
+    if any(full_message_claim.FRAMED.search(t) or any(marker in compact(t) for marker in
+           ("如果", "假如", "也许", "可能会", "说不定", "要是", "不一定", "或许", "未必", "假使"))
+           for t in (payload["quote"], payload["content"], payload.get("condition", ""))):
+        return False
+    return True
+
+
+def change(item):
+    detail = item["typed"]
+    return dict(action="update" if item["base_version"] else "accept", expected_version=item["version"],
+                typed=dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={}))
+
+
+def consider(driver, batch, scope, permission, proposals, bases, encoded):
+    memory, db = driver.memory, driver.db
+    eligible = decisions(db, batch)
+    for pos, _, payload, stance, replaces in proposals:
+        if not encoded or replaces or not explicit(payload, bases[pos]):
+            continue
+        row = next((r for r in eligible.values() if r["item_no"] == pos), None)
+        if not row or not row["auto"]:
+            continue
+        cid = row["candidate_id"]
+        db.execute("SAVEPOINT automatic")
+        try:
+            item = memory.inspect(scope[1], cid)
+            if (item["blocks"] or item["conflicts"] or item["base_version"] or item["status"] != "pending"
+                    or item["subject_kind"] != "owner" or item["version"] != 1
+                    or item["typed"]["confirm_distinct"] or item["typed"]["previous"]):
+                continue
+            command = change(item)
+            result = memory._review_locked(scope, permission, cid, "batch_" + cid, command,
+                                           review_payload(cid, command, digest))
+            db.execute("UPDATE memory_version_policy SET automatic=1 WHERE memory_id=? AND version=?",
+                       (result["memory_id"], result["memory_version"]))
+        except Rejected:
+            db.execute("ROLLBACK TO automatic")
+        finally:
+            db.execute("RELEASE automatic")
+
+
+
+def category(payload, stance):
+    if payload["kind"] == "relation" or payload.get("actor") != "owner" or payload.keys() & {"object_person", "recipient"}:
+        return "people"
+    if stance in ("like", "dislike", "habit"):
+        return "preference"
+    return "plan" if payload.get("phase") in ("planned", "intended", "changed", "cancelled") else "other"
+
+
+def published(memory, mid, version, candidate):
+    db = memory.db
+    previous = db.execute(
+        "SELECT * FROM memory_version_policy WHERE memory_id=? AND version=?", (mid, version - 1)
+    ).fetchone()
+    batch = db.execute(
+        """SELECT i.stance,i.batch_id FROM memory_batch_items i JOIN memory_batches b ON b.attempt_id=i.batch_id
+           JOIN continuous_grants g ON g.id=b.grant_id WHERE i.candidate_id=? AND i.decision<>'duplicate'""",
+        (candidate,),
+    ).fetchone()
+    stance = batch["stance"] if batch else previous["stance"] if previous else "unknown"
+    kind = previous["category"] if previous else "other"
+    event = db.execute("SELECT qualifiers FROM memory_events WHERE memory_id=? AND version=?", (mid, version)).fetchone()
+    if event:
+        kind = category(json.loads(event[0])["payload"], stance)
+    elif db.execute("SELECT 1 FROM memory_relations WHERE memory_id=? AND version=?", (mid, version)).fetchone():
+        kind = "people"
+    db.execute(
+        """INSERT INTO memory_version_policy(memory_id,version,category,stance,denied)
+           VALUES (?,?,?,?,?)""",
+        (mid, version, kind, stance, previous["denied"] if previous else 0),
+    )
+    if not batch or previous and previous["denied"]:
+        return
+    decision = decisions(db, batch["batch_id"]).get(candidate)
+    if not decision or decision["category"] != kind:
+        return
+    db.execute("UPDATE memory_version_policy SET policy_id=? WHERE memory_id=? AND version=?",
+               (decision["policy_id"], mid, version))
+    if not decision["chat"]:
+        return
+    # Only the fresh, reviewed version may receive a derived permission.
+    from .typed_memory import closure
+    from .identity import now_ms
+    try:
+        row = db.execute("SELECT * FROM memory_versions WHERE memory_id=? AND version=?", (mid, version)).fetchone()
+        group = closure(memory, (row["owner_id"], row["character_id"]), row["permission_version"], mid, version, at=now_ms())
+        if len(group) != 1 or not all(clean(group[mid, version]["payload"][k]) for k in ("quote", "content")):
+            return
+    except Rejected:
+        return
+    bound = json.loads(decision["policy"])
+    receipt = new_id()
+    db.execute("INSERT INTO assisted_recall VALUES (?,?,?,?,?,?,1)",
+               (mid, version, receipt, bound["chat_recipient"], bound["chat_binding"], row["permission_version"]))
+    db.execute("UPDATE memory_version_policy SET chat_receipt=? WHERE memory_id=? AND version=?",
+               (receipt, mid, version))
+
+
+def restricted(store, row):
+    """Record a redacted, non-publishable review marker. Never route the original to extraction."""
+    from .memory_extractor import Claim
+    from .memory import VISIBILITY
+    from .identity import now_ms
+    memory, db = store.memory, store.db
+    scope, permission = memory.access(row["character_id"])
+    event = row["source_event_id"]
+    if db.execute("SELECT 1 FROM memory_evidence WHERE source_event_id=?", (event,)).fetchone():
+        return
+    raw = memory.collect_source(scope, event)
+    eid, at = new_id(), now_ms()
+    db.execute("INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)",
+               (eid, *scope, event, permission, VISIBILITY, memory.owner_actor(), at))
+    claim = Claim("fact", "unknown", "restricted", "受限内容已省略", "restricted")
+    cid = memory.propose(scope, permission, raw, claim, creator="local_privacy")
+    db.execute("INSERT INTO memory_extractions VALUES (?,?,?,?,?,?,?,?,?)",
+               (*scope, eid, cid, "local_privacy", "none", "privacy_v1", 0, at))

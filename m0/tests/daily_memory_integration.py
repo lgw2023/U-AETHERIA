@@ -44,7 +44,7 @@ async def run(s):
         raise AssertionError("ordinary grant widened")
     daily = cognition(s, "daily_review", **terms)
     status = cognition(s, "daily_authorize", review=daily["review"], **terms)
-    assert status["full_message_api"]["daily_policy"] == "daily_owner_v1"
+    assert status["full_message_api"]["daily_policy"] == "daily_owner_v2"
     assert not status["items"]
 
     async def extract(text, response, expected):
@@ -84,7 +84,7 @@ async def run(s):
     cognition(s, "switch", next_conversation_id=other.conversation_id)
     s.scope = other
     status = cognition(s, "status")
-    assert status["full_message_api"]["daily_policy"] == "daily_owner_v1"
+    assert status["full_message_api"]["daily_policy"] == "daily_owner_v2"
     cognition(s, "revoke", revision=status["revision"])
     assert cognition(s, "status")["full_message_api"]["state"] == "not_authorized"
     s.endpoint.responder = lambda *_: "好呀。"

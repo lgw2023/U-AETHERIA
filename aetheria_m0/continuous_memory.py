@@ -16,6 +16,9 @@ from .reflection_contract import FIELDS
 from .wire import FRAME, ProtocolError
 
 COMMANDS = {
+    "cognition_resolve": ("operation", "candidate_id", "token", "choice"),
+    "cognition_policy_review": ("limit", "categories"),
+    "cognition_policy_authorize": ("limit", "categories", "review"),
     "cognition_batch_review": ("maximum","days"), "cognition_batch_authorize": ("maximum","days","review"),
     "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
     "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
@@ -101,9 +104,9 @@ class ContinuousMemory(AssistedMemory):
                 and self.follows(grant) and json.loads(grant["binding"]).get("dev_unlimited") is True)
 
     def expired(self, grant, now):
-        return now >= grant["expires_at"] and not self.unlimited(grant)
+        return now >= grant["expires_at"] and not (self.unlimited(grant) or batch_memory.enabled(grant))
 
-    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False, batch=False):
+    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False, batch=False, limit=60, policy=None, policy_id=None):
         if self.core.schema_v2:
             setting = self.current()
             route = self.core.live
@@ -124,6 +127,9 @@ class ContinuousMemory(AssistedMemory):
                 follow = self.follows(grant)
                 unlimited = self.unlimited(grant)
                 batch = batch_memory.enabled(grant)
+                if batch:
+                    bound = json.loads(grant["binding"])
+                    limit, policy, policy_id = bound["batch_limit"], bound.get("policy"), bound.get("policy_id")
                 daily = grant is not None and json.loads(grant["binding"]).get("daily_policy") == daily_memory.POLICY
             if daily:
                 if not (self.core.natural_chat and route.memory_enabled and unlimited and follow):
@@ -139,9 +145,19 @@ class ContinuousMemory(AssistedMemory):
             if follow:
                 binding["follow_character"] = True
             if batch:
-                if not (self.memory.batch and self.core.natural_chat and follow and unlimited and not daily):
+                if not (self.memory.category_policy and self.core.natural_chat and follow and not unlimited and not daily):
                     raise Rejected("source_ineligible")
-                binding.update(batch_protocol.controls(binding["max_tokens"]))
+                binding.update(batch_protocol.controls(binding["max_tokens"], limit))
+                if policy is not None:
+                    from .memory_policy import validate
+                    validate(policy, limit)
+                    binding.update(policy=policy, policy_id=policy_id)
+                    if any(row["chat"] for row in policy.values()):
+                        if not route.memory_enabled:
+                            raise Rejected("memory_category_unapproved")
+                        binding.update(chat_binding=self.core.assisted.binding(
+                            self.scope_of(setting), recall=True, ready=ready)[0],
+                            chat_recipient=digest(asdict(self.core.effective_recipient)))
                 batch_protocol.transport(binding, batch_protocol.INSTRUCTION)
             else:
                 v3.transport(binding, v3.INSTRUCTION)
@@ -226,19 +242,23 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         self.invalidate_api_reviews()
 
-    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False, batch=False):
+    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False, batch=False, policy=None):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
-        unlimited = api and follow and self.memory.dev_continuous and maximum is None and days is None
+        unlimited = not batch and api and follow and self.memory.dev_continuous and maximum is None and days is None
         if daily and not unlimited:
             raise Rejected("invalid_request")
-        if not unlimited and (type(maximum) is not int or not max(1,used)<=maximum<=8
+        if not batch and not unlimited and (type(maximum) is not int or not max(1,used)<=maximum<=8
                               or type(days) is not int or not 1<=days<=7):
             raise Rejected("invalid_request")
         revision = self.revision(scope)
         if api:
-            identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily, batch=batch)
+            if batch and (days is not None or maximum is not None and (type(maximum) is not int or not 1 <= maximum <= 600)):
+                raise Rejected("invalid_request")
+            identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily, batch=batch,
+                limit=maximum if maximum is not None else 60, policy=policy,
+                policy_id=digest([self.api_review_epoch, revision, policy]) if policy else None)
             rules = binding["discovery_rules"]
             instruction = (batch_protocol.INSTRUCTION if batch else v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
@@ -271,7 +291,8 @@ class ContinuousMemory(AssistedMemory):
             visible["discovery_rules"] = rules
             visible["instruction"] = instruction
             if batch:
-                visible.update(batch_protocol.controls(binding["max_tokens"]))
+                visible.update(batch_protocol.controls(binding["max_tokens"], binding["batch_limit"]))
+                visible.update(policy=policy, keep_pending=False)
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
         if follow:
@@ -307,7 +328,10 @@ class ContinuousMemory(AssistedMemory):
                 if identity != grant["binding_hash"] or identity != digest(bound):
                     result["state"] = "binding_changed"
                 else:
-                    if self.unlimited(grant):
+                    if batch_memory.enabled(grant):
+                        usage = self.batches.summary(grant)
+                        result.update(state="authorized" if usage["used"] < usage["limit"] else "exhausted", batch=usage)
+                    elif self.unlimited(grant):
                         result.update(state="authorized", unlimited=True)
                     else:
                         result["state"] = "exhausted" if used >= grant["max_calls"] else "authorized"
@@ -366,9 +390,9 @@ class ContinuousMemory(AssistedMemory):
         state = self.status_metadata(scope, configured)
         if self.core.schema_v2:
             state["cognition_follow"] = 1
+            state["batch_available"] = bool(self.core.natural_chat and self.memory.category_policy)
             if self.memory.dev_continuous:
                 state["dev_continuous"] = True
-                state["batch_available"] = bool(self.core.natural_chat and self.memory.batch)
                 state["daily_available"] = bool(self.core.natural_chat and self.core.live.memory_enabled)
                 state["queued"] = self.db.execute("""SELECT count(*) FROM cognition_opportunities o
                     JOIN cognition_scopes s ON o.scope_id=s.id WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
@@ -444,7 +468,7 @@ class ContinuousMemory(AssistedMemory):
             signature = self.growth_signature(scope,plan["field"],plan["persona_version"],plan["evidence"])
             self.db.execute("INSERT OR IGNORE INTO growth_reviews VALUES (?,?)",(signature,attempt))
 
-    def authorize_unlimited(self, setting, plan, identity, binding, now):
+    def authorize_follow(self, setting, plan, identity, binding, now):
         # Retain only still-pending work of the very same approved recipient
         # and scope. Do not rewrite previous attempts or re-enqueue history.
         old = self.grant(setting) if plan["keep_pending"] else None
@@ -517,6 +541,9 @@ class ContinuousMemory(AssistedMemory):
             setting = self.current(scope)
             if "revision" in req and req["revision"]!=self.revision(scope):
                 raise Rejected("version_conflict")
+            if method == "cognition_resolve":
+                from .batch_receipts import resolve
+                return resolve(self, scope, req, valid_id)
             if method=="cognition_history":
                 before=req["before"]
                 if type(before) is not int or not 1<=before<2**63:
@@ -526,6 +553,9 @@ class ContinuousMemory(AssistedMemory):
                 self.change_mode(scope,setting,req["mode"])
             elif method=="cognition_revoke":
                 if setting:
+                    if self.memory.category_policy:
+                        from .memory_policy import narrow
+                        narrow(self.db, scope[:2], None)
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
                     self.invalidate_api_reviews()
             elif method=="cognition_ignore":
@@ -552,21 +582,30 @@ class ContinuousMemory(AssistedMemory):
                 if not plan["items"] or plan["signature"]!=req["signature"]:
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
-            elif method in ("cognition_batch_review", "cognition_batch_authorize", "cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
+            elif method in ("cognition_policy_review", "cognition_policy_authorize", "cognition_batch_review", "cognition_batch_authorize", "cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
                             "cognition_follow_review", "cognition_follow_authorize",
                             "cognition_daily_review", "cognition_daily_authorize"):
                 daily = method.startswith("cognition_daily_")
-                batch = method.startswith("cognition_batch_")
+                policy = None
+                if method.startswith("cognition_policy_"):
+                    from .memory_policy import validate
+                    policy = req["categories"]
+                    validate(policy, req["limit"])
+                batch = bool(policy) or method.startswith("cognition_batch_")
                 follow = batch or daily or method.startswith("cognition_follow_")
-                plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"],
-                                                       api=follow or method.startswith("cognition_api_"), follow=follow, daily=daily, batch=batch)
+                plan, identity, binding = self.review(scope, setting, req["limit"] if policy else req["maximum"],
+                    None if policy else req["days"], api=follow or method.startswith("cognition_api_"),
+                    follow=follow, daily=daily, batch=batch, policy=policy)
                 if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:
                     raise Rejected("authorization_changed")
                 now = self.clock()
-                if plan.get("unlimited"):
-                    self.authorize_unlimited(setting, plan, identity, binding, now)
+                if self.memory.category_policy:
+                    from .memory_policy import narrow
+                    narrow(self.db, scope[:2], policy)
+                if batch or plan.get("unlimited"):
+                    self.authorize_follow(setting, plan, identity, binding, now)
                 else:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
                     self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",

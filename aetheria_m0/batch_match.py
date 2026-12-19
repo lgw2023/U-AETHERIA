@@ -22,10 +22,9 @@ def match_file(path, scope, permission, now, proposals, encoder):
 def ledger(memory, scope, permission, now):
     rows = memory.db.execute(
         """
-        SELECT i.id,v.version,i.memory_type,v.content,m.stance,c.id AS candidate
+        SELECT i.id,v.version,i.memory_type,v.content,NULLIF(m.stance,'unknown')
         FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
-        LEFT JOIN memory_candidates c ON c.id=(SELECT candidate_id FROM memory_reviews WHERE id=v.review_id)
-        LEFT JOIN memory_batch_items m ON m.candidate_id=c.id AND m.decision<>'duplicate'
+        LEFT JOIN memory_version_policy m USING(memory_id,version)
         WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
           AND (i.topic GLOB 'm2.event.*' OR i.memory_type='fact')
           AND v.status='active' AND v.permission_version=? AND v.sensitivity='ordinary'
@@ -36,7 +35,7 @@ def ledger(memory, scope, permission, now):
         (*scope, memory.owner_actor(), permission, now, now),
     )
     entries = []
-    for mid, version, kind, content, stance, _ in rows:
+    for mid, version, kind, content, stance in rows:
         key = mid, version
         try:
             if kind == "fact":
@@ -81,7 +80,7 @@ def compare(proposals, snapshot, encoder):
     results, rows = [], list(snapshot)
     for pos, _, data, stance, replaces in proposals:
         matches = []
-        if data["actor"] == "owner":
+        if data.get("actor") == "owner":
             for target, sibling, old, prior in rows:
                 if old.get("actor") != "owner":
                     continue
@@ -95,9 +94,10 @@ def compare(proposals, snapshot, encoder):
         for best, score, affinity, target, sibling, old, prior in top:
             if best < 0.78:
                 continue
-            if any(
+            cancellation = data["phase"] == "cancelled" and old.get("phase") == "planned"
+            if (not cancellation and old.get("time_quote") != data.get("time_quote")) or any(
                 old.get(k) != data.get(k)
-                for k in ("time_quote", "condition", "recipient", "object_person", "quantity", "location")
+                for k in ("condition", "recipient", "object_person", "quantity", "location")
             ):
                 continue
             if prior is None:
@@ -108,10 +108,15 @@ def compare(proposals, snapshot, encoder):
                     decision = ("ambiguous", target, None)
                 continue
             same_object = affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
-            if not same_object:
+            # A cancellation often names the whole itinerary instead of a
+            # destination. Require both semantic signals and a unique live
+            # plan. This can only propose a review, never apply the change.
+            if cancellation and score >= 0.80 and affinity >= 0.70:
+                same_object = True
+            if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
-                replaces
+                replaces and prior in ("like", "habit", "dislike")
                 or {prior, stance} in ({"like", "dislike"}, {"habit", "dislike"})
                 or old["phase"] == "planned"
                 and data["phase"] == "cancelled"
@@ -133,6 +138,8 @@ def compare(proposals, snapshot, encoder):
                 break
         if conflicts and decision[0] != "duplicate":
             decision = ("conflict", conflicts[0], None) if len(conflicts) == 1 else ("ambiguous", None, None)
+        if decision[0] == "candidate" and (replaces or data.get("phase") == "cancelled"):
+            decision = ("ambiguous", None, None)
         results.append(decision)
         if decision[0] == "candidate":
             rows.append((None, pos, data, stance))

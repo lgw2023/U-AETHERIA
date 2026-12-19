@@ -24,6 +24,7 @@ class Memory:
     def __init__(self, db, identity, extractor=None):
         self.db = db
         version = db.execute("PRAGMA user_version").fetchone()[0]
+        self.category_policy = version >= 29
         self.batch = version >= 28
         self.typed = version >= 26
         self.full_message = version >= 22
@@ -388,6 +389,9 @@ class Memory:
             VALUES (?,?,?,?,?,?,?,?,?,?,?)
         """, (review_id, *scope, request_key, proof, candidate_id, memory_id, action,
               json.dumps(result, sort_keys=True), actor, timestamp))
+        if self.category_policy and action in ("accept", "update", "correct"):
+            from .memory_policy import published
+            published(self, result["memory_id"], result.get("memory_version", result["version"]), candidate_id)
         if action == "forget" and self.batch:
             from .memory_restore import protect
             protect(self.db)

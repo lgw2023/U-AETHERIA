@@ -50,7 +50,8 @@ def discover(store, operation, clock=now_ms):
     grant = db.execute("""SELECT id,json_extract(binding,'$.purpose') AS purpose,
                        json_extract(binding,'$.discovery_rules') AS rules FROM continuous_grants
                        WHERE scope_id=? AND enabled=1 AND starts_at<=? AND after_seq<?
-                       AND (expires_at>? OR (expires_at=0 AND ? AND json_extract(binding,'$.dev_unlimited')=1))""",
+                       AND (expires_at>? OR (expires_at=0 AND ((? AND json_extract(binding,'$.dev_unlimited')=1)
+                           OR json_extract(binding,'$.discovery_rules')='memory_batch_v1')))""",
                        (row["id"], now, row["history_seq"], now, getattr(store.memory,"dev_continuous",False))).fetchone()
     rules = RULES
     structured = getattr(store.memory, "schema_pipeline", False)
@@ -63,6 +64,12 @@ def discover(store, operation, clock=now_ms):
                               ON CONFLICT(source_event_id) DO NOTHING""",
                            (row["source_event_id"], row["id"], grant["id"], hash_text(row["content"]),
                             now, now, row["received_at"] + DAY))
+            elif (store.memory.category_policy and db.execute(
+                    "SELECT json_type(binding,'$.policy')='object' FROM continuous_grants WHERE id=?",
+                    (grant["id"],)).fetchone()[0] and (full_message_claim.SENSITIVE.search(row["content"])
+                    or full_message_claim.PRIVATE_OR_ACTION.search(row["content"]))):
+                from .memory_policy import restricted
+                restricted(store, row)
             return
         protocol = V3 if ENABLED else MEMORY_SCHEMA
         if (not grant or grant["purpose"] != full_message_claim.PURPOSE or grant["rules"] != protocol

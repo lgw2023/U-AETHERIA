@@ -99,6 +99,13 @@ class KeywordRetrieval:
                     WHERE a.id=? AND a.request_key='daily_' || r.attempt_id
                 """, (item["review_id"],)).fetchone():
                     item["automatic"] = True
+            if owner_review and self.memory.category_policy:
+                metadata = self.db.execute("""SELECT category,stance,automatic FROM memory_version_policy
+                    WHERE memory_id=? AND version=?""", (item["id"], item["version"])).fetchone()
+                if metadata:
+                    item.update(category=metadata[0], stance=metadata[1])
+                    if metadata[2]:
+                        item["automatic"] = True
             items.append(item)
         next_cursor = None
         if len(rows) > limit:

@@ -27,17 +27,20 @@ class Scheduler:
         self.task = None
 
     def summary(self, grant):
+        bound = json.loads(grant["binding"])
         used, sent = self.db.execute(
-            """SELECT count(*),count(sent_at) FROM memory_batches
-            WHERE budget_day=?""",
-            (day(self.driver.clock()),),
+            """SELECT count(*),count(b.sent_at) FROM memory_batches b
+            JOIN continuous_grants g ON g.id=b.grant_id JOIN cognition_scopes s ON s.id=g.scope_id
+            JOIN cognition_scopes active ON active.id=?
+            WHERE b.budget_day=? AND (s.owner_id,s.character_id)=(active.owner_id,active.character_id)""",
+            (grant["scope_id"], day(self.driver.clock())),
         ).fetchone()
         pending = self.db.execute(
             """SELECT count(*) FROM memory_inbox WHERE grant_id=?
             AND state IN ('pending','running')""",
             (grant["id"],),
         ).fetchone()[0]
-        return dict(used=used, sent=sent, queued=pending, limit=60)
+        return dict(used=used, sent=sent, queued=pending, limit=bound["batch_limit"], categories=bound.get("policy"))
 
     def moving(self, grant):
         if not enabled(grant):
@@ -122,10 +125,8 @@ class Scheduler:
             ).fetchone()
             if not group:
                 return
-            used = self.db.execute(
-                "SELECT count(*) FROM memory_batches WHERE budget_day=?", (day(now),)
-            ).fetchone()[0]
-            if used >= 60:
+            usage = self.summary(grant)
+            if usage["used"] >= usage["limit"]:
                 self.db.execute(
                     "UPDATE memory_inbox SET state='budget' WHERE grant_id=? AND state='pending'", (grant["id"],)
                 )
@@ -180,7 +181,6 @@ class Scheduler:
                 or scope[:2] != d.scope_of(setting)[:2]
                 or row["source_no"] != len(sources) + 1
                 or not row["finished_at"] <= now < row["expires_at"]
-                or day(now) != row["budget_day"]
                 or stamp
                 != tuple(original[k] for k in ("permission_version", "conversation_version", "context_generation"))
                 or hash_text(raw["content"]) != row["source_hash"]
@@ -215,7 +215,6 @@ class Scheduler:
         state = "unknown"
         try:
             scope, permission, messages = self.validate(key, binding)
-            tombstones = d.memory.suppression_epoch(scope)
             text = json.dumps(
                 [dict(source=i, text=row["content"]) for i, row in enumerate(messages, 1)], ensure_ascii=False
             )
@@ -225,8 +224,8 @@ class Scheduler:
             async with asyncio.timeout(90):
                 output = await d.core.gateway.messages(key, binding, protocol.INSTRUCTION, text, guard)
             self.validate(key, binding)
-            proposals = protocol.parse(output, messages)
-            revision = self.revision(scope)
+            bases = {}
+            proposals = protocol.parse(output, messages, bases=bases)
             engine = d.core.hybrid_recall
             if engine and engine.warming is not None:
                 try:
@@ -235,26 +234,35 @@ class Scheduler:
                     pass
             encoder = engine.worker.encoder if engine else None
             path = self.db.execute("PRAGMA database_list").fetchone()[2]
-            if path:
-                matches = await asyncio.to_thread(
-                    match_file, path, scope, permission, d.clock(), proposals, encoder
-                )
-            else:
-                snapshot = ledger(d.memory, scope, permission, d.clock())
-                matches = await asyncio.to_thread(compare, proposals, snapshot, encoder)
-            with self.db:
-                self.db.execute("BEGIN IMMEDIATE")
-                d.core.check_text_database()
-                d.core.check_text_credential()
+            # A concurrent review only invalidates the local comparison.
+            # Keep the paid response, validate its own sources and compare anew.
+            while True:
                 self.validate(key, binding)
-                if tombstones != d.memory.suppression_epoch(scope) or revision != self.revision(scope):
-                    raise Rejected("version_conflict")
-                if not self.db.execute(
-                    "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (key,)
-                ).fetchone():
-                    raise Rejected("invalidated")
-                self.save(key, scope, permission, messages, proposals, matches)
-                self.end(key, "done")
+                revision = self.revision(scope)
+                if path:
+                    matches = await asyncio.to_thread(
+                        match_file, path, scope, permission, d.clock(), proposals, encoder
+                    )
+                else:
+                    snapshot = ledger(d.memory, scope, permission, d.clock())
+                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder)
+                with self.db:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    d.core.check_text_database()
+                    d.core.check_text_credential()
+                    self.validate(key, binding)
+                    if revision != self.revision(scope):
+                        continue
+                    if not self.db.execute(
+                        "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (key,)
+                    ).fetchone():
+                        raise Rejected("invalidated")
+                    self.save(key, scope, permission, messages, proposals, matches)
+                    self.end(key, "done")
+                    if binding.get("policy"):
+                        from .memory_policy import consider
+                        consider(d, key, scope, permission, proposals, bases, encoder is not None)
+                    return
         except Rejected as exc:
             state = str(exc)
         except (TimeoutError, OSError, ProtocolError, sqlite3.Error, ValueError):

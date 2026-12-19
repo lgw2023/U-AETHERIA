@@ -19,6 +19,7 @@ from m0.tests.test_memory_v26_migration import ledger, version
 
 class Upgrade(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("aetheria_m0.store.VERSION", 28))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "core.sqlite"
@@ -116,3 +117,24 @@ class Contract(unittest.TestCase):
         ):
             matches = compare([(1, 1, data, "like", None)], [(("id", 1), None, other, "like")], None)
             self.assertEqual(matches, [("candidate", None, None)])
+
+    def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):
+        old = dict(actor="owner", phase="planned", object="古城", content="我打算去古城。")
+        cancelled = dict(actor="owner", phase="cancelled", object="去古城的行程", content="我取消了去古城的行程。")
+
+        class Score:
+            def __init__(self, text):
+                self.text = text
+
+            def __matmul__(self, other):
+                return 0.84 if self.text == cancelled["content"] else 0.77
+
+        class Local:
+            embed = Score
+
+        item = [(1, 1, cancelled, "event", None)]
+        rows = [(("a", 1), None, old, "event")]
+        self.assertEqual(compare(item, rows, Local()), [("conflict", ("a", 1), None)])
+        rows.append((("b", 1), None, old, "event"))
+        self.assertEqual(compare(item, rows, Local()), [("ambiguous", None, None)])
+        self.assertEqual(compare(item, rows, None), [("ambiguous", None, None)])
