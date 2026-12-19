@@ -1,6 +1,9 @@
 """One admitted owner message. Semantic fields are proposals, never database keys."""
+from collections import Counter
 from hashlib import sha256
 import json
+import re
+import unicodedata
 
 from .evidence_verifier import ROLE_SCHEMA, exact, record, require, string, subject_reference
 from .identity import Rejected
@@ -137,6 +140,18 @@ def validate(data, text):
     return bindings
 
 
+# Reject protocol tokens invented by the extractor, including next to CJK
+# characters. Preserve literal technical terms already present in the source.
+_LABELS = {"owner", "character", "speaker", "subject", "evidence_id", "external_id",
+           "source_quote", "time_quote", "time_scope", "valid_at", "invalid_at",
+           "time_zone", "modality", "phase", "memory_id", "candidate_id", SCHEMA, *ROLES}
+
+
+def protocol_labels(text):
+    tokens = re.findall(r"[a-z0-9_]+", unicodedata.normalize("NFKC", text).casefold())
+    return Counter(token for token in tokens if token in _LABELS)
+
+
 def parse(raw, text):
     try:
         data = record(raw, SCHEMA)
@@ -150,6 +165,7 @@ def parse(raw, text):
             result = structured_result(json.dumps(data["fact"], ensure_ascii=False), text)
             return result.claim, result.qualifiers
         validate(data, text)
+        require(protocol_labels(data["content"]) <= protocol_labels(text))
         return data
     except (KeyError, TypeError, ValueError, RecursionError):
         raise Rejected("invalid_output") from None
