@@ -108,6 +108,26 @@ class Query:
         self.dates.update((self.today + timedelta(days=offset)).isoformat()
                           for word, offset in (("今天", 0), ("昨天", -1)) if word in text)
 
+        # Resolve a week only for a calendar question with no more precise day.
+        self.week = (not self.dates and "下周" in self.owner and "下下周" not in self.owner
+                     and any(word in self.owner for word in PLANNING))
+        if self.week:
+            start = self.today + timedelta(days=7 - self.today.weekday())
+            self.dates = {(start + timedelta(days=n)).isoformat() for n in range(7)}
+        # A time alone (sunrise, weather, etc.) never requests a personal plan.
+        self.appointment = bool(self.dates and not self.names and self.personal
+                                and "几点" in self.owner and any(w in self.owner for w in ("约", "定", "安排")))
+
+    def embedding_text(self, original):
+        # A vocative or aside can drown out a short question about one person.
+        # Keep the original for authorization, subject gates and lexical lanes.
+        if len(self.names) == 1 and "我" not in self.owner:
+            name, = self.names
+            clauses = [p for p in CLAUSES.split(self.named) if name in p]
+            if len(clauses) == 1 and clauses[0] != name:
+                return clauses[0]
+        return original
+
     def candidates(self, page):
         words, topics, plans = page
         offsets = set()
@@ -116,7 +136,7 @@ class Query:
         for topic, rows in topics.items():
             if matches_topic(topic, self.owner):
                 offsets.update(rows)
-        if any(word in self.named or word in self.owner for word in PLANNING):
+        if self.appointment or any(word in self.named or word in self.owner for word in PLANNING):
             offsets.update(plans)
         return offsets
 
@@ -132,7 +152,7 @@ class Query:
                 text = "，".join(p for p in CLAUSES.split(text) if any(n in p for n in entry.names))
         elif f.actor == "owner" and not self.personal:
             return
-        if f.plan and f.day and self.dates and f.day not in self.dates:
+        if f.plan and (f.day or self.week) and self.dates and f.day not in self.dates:
             return
         content = entry.item.content
         if objects:
@@ -142,8 +162,8 @@ class Query:
         exact = content in text or (len(text) >= 2 and text in content and text not in entry.names and text not in GENERIC)
         fields = sum(1 for word in f.terms if word in text and word not in GENERIC)
         topic = any(matches_topic(key, text) for key in f.search_topics(content))
-        plan = f.plan and any(word in text for word in PLANNING)
         same_day = bool(f.day and f.day in self.dates)
+        plan = f.plan and (any(word in text for word in PLANNING) or self.appointment and same_day)
         grams = pairs(content) & (pairs(text) if f.people else self.grams)
         for name in entry.names:
             grams -= pairs(name)
@@ -203,7 +223,7 @@ def lanes_for(index, text, objects, encoder, now, deadline):
     due = None
     if dense:
         import numpy as np
-        vector = encoder.embed(text, query=True)
+        vector = encoder.embed(query.embedding_text(text), query=True)
         opening = greeting(query, vector, encoder)
     lanes = [[], [], []]
     count = 0

@@ -216,6 +216,22 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rank("明天的露营").working, (rows[3],))
         self.assertFalse(rank("明天天气如何").selected)
         self.assertFalse(rank("明天").selected)
+        self.assertEqual(rank("明天那个约定几点来着").selected, (rows[3],))
+        self.assertEqual(rank("明天咱们定几点").selected, (rows[3],))
+        self.assertFalse(rank("明天几点天亮").selected)
+        next_week = set(e.item.memory_id for e in rows if e.fields.plan
+                        and date.fromisoformat(e.fields.day).isocalendar()[:2]
+                        == (today + timedelta(days=7)).isocalendar()[:2])
+        self.assertEqual({e.item.memory_id for e in rank("下周有哪些日程").selected}, next_week)
+
+    def test_named_embedding_is_scoped_to_the_participant_clause(self):
+        from types import SimpleNamespace
+        idx = SimpleNamespace(names={"阿文", "小乔"}, conflicts=set())
+        def query(text):
+            return hr.natural_recall.Query(text, idx, now_ms()).embedding_text(text)
+        self.assertEqual(query("嗨，阿文那件毛衣啥颜色？"), "阿文那件毛衣啥颜色")
+        for mixed in ("我买了书，阿文呢", "小乔说的，阿文呢", "你最近怎么样"):
+            self.assertEqual(query(mixed), mixed)
 
     async def test_dense_paraphrase_and_grant_rotation(self):
         try:
