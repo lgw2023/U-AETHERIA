@@ -85,6 +85,17 @@ class PlanCalendar(unittest.TestCase):
             plan = anchor(dict(data, content=f"我{extra}去音乐节，通知说从下周五提前到了周五"), monday)
             self.assertEqual(schedule(plan, monday), expected)
 
+    def test_cross_day_repeat_never_leaves_a_second_stale_destination(self):
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        data = dict(self.plan, quote="录音从大后天改到后天", time_quote="大后天改到后天",
+                    content="我后天要录音，时间从大后天改到后天。")
+        plan = anchor(data, monday)
+        day = schedule(plan, monday)
+        self.assertEqual(day, "2026-12-23")
+        rendered = chat_memory(dict(plan, plan_day=day), plan["valid_at"])
+        self.assertEqual(rendered["content"], "我今天（2026-12-23 周三）要录音，时间从大后天改到今天（2026-12-23 周三）。")
+        self.assertEqual(plan["content"], data["content"])
+
     def test_no_anchor_from_suffix_in_summary(self):
         monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
         data = dict(self.plan, quote="周五去写生", content="下周五去写生")

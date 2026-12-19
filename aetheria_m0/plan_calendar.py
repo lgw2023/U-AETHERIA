@@ -51,11 +51,15 @@ def _day_key(word):
 
 
 def label_day(content, word, label):
-    """Never replace the suffix of another date, e.g. 周五 in 下周五."""
-    for token in _DAY.finditer(content):
-        if _day_key(token.group()) == _day_key(word):
-            return content[:token.start()] + label + content[token.end():]
-    return label + " " + content
+    """Relabel all restatements, never a suffix such as 周五 in 下周五."""
+    target = _day_key(word)
+
+    def render(match):
+        token = match.group()
+        return label if _day_key(token) == target else token
+
+    rendered = _DAY.sub(render, content)
+    return rendered if rendered != content else label + " " + content
 
 
 def move_days(data, received_at):
