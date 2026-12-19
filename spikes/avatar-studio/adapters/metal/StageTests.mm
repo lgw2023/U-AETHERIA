@@ -14,7 +14,7 @@ static void invite(Motion &m) {
 }
 
 static void cancelInvitation(NSDictionary *index) {
-    for (auto action : {Event::stroll, Event::read, Event::closeBook, Event::wave}) {
+    for (auto action : {Event::stroll, Event::read, Event::wave}) {
         Motion m{};
         m.stage.index = index;
         Pose initial;
@@ -41,6 +41,38 @@ static void cancelInvitation(NSDictionary *index) {
                 check(next.book==0 && next.work==(action==Event::closeBook) &&
                       m.pending.pageEnd>2.8,"restart interrupted page clock");
         }
+    }
+}
+
+static void workInvitation(NSDictionary *index) {
+    for (int face : {8,9,10,-1}) {
+        Motion m{};
+        m.stage.index=index;
+        if (face<0) {
+            m.stage.act(m.shown,1,{Input::press,0,Event::closeBook},false,false);
+            m.stage.act(m.shown,1.3,{},false,false);
+            check(m.shown.work && m.shown.book==1,"reading WP02");
+        } else {
+            m.shown.face=m.stage.expression=face;
+            m.stage.hold=1.99;
+        }
+        invite(m);
+        Pose rejected;
+        check(m.next(2,{},rejected) && m.waveRequested && m.stage.workReply<0,"defer response");
+        for(double t : {2.05,2.3,2.7}) {
+            Pose p;
+            check(m.next(t,{},p) && p.face==(face<0?8:face) && p.work && p.wave<0 &&
+                  p.book<0 && p.walk<0 && m.pending.arm<0,"work response");
+            if (t==2.3) check(m.contribution>.25,"work pulse");
+            m.publish(p,t);
+            check(!m.waveRequested,"consume work response");
+        }
+        m.cancelPulse();
+        check(!m.contribution && m.stage.workReply<0 && m.pending.workReply<0 && !m.waveRequested,"revoke both");
+        Pose resume;
+        check(m.next(2.8,{},resume) && !m.contribution && resume.wave<0,"revoke work");
+        if(face<0) check(resume.book==1 && resume.work && m.pending.pageEnd>5,"resume WP02");
+        else check(resume.face==face,"hold work expression");
     }
 }
 
@@ -80,6 +112,7 @@ int main(int argc, char **argv) {
         r.setup(@(argv[2]));
         cancelInvitation(r.pool.index);
         retryInvitation(r.pool.index);
+        workInvitation(r.pool.index);
         auto render = [&](Pose p, bool fault=false) {
             check(r.pose(p,false), "pose");
             auto cmd = r.encode(false,fault);
@@ -96,7 +129,7 @@ int main(int argc, char **argv) {
             [cmd waitUntilCompleted];
             if (dst && !fault) {
                 NSString *path = [NSString stringWithFormat:@"%s/%d-%d-%d-%d-%d.bgra",getenv("STAGE_FRAMES"),
-                    p.face,p.blink,int(p.open*100),p.walk,p.book>=0 ? 100+100*p.work+p.book : p.wave];
+                    p.face,int(p.blink*100),int(p.open*100),p.walk,p.book>=0 ? 100+100*p.work+p.book : p.wave];
                 check([[NSData dataWithBytes:dst.contents length:dst.length] writeToFile:path atomically:YES],"frame");
             }
             auto status = (unsigned *)r.status.contents;
@@ -105,12 +138,60 @@ int main(int argc, char **argv) {
         };
         for (int i=0;i<11;i++) render(Pose{.face=i});
         render({},true);
+        auto snapshot = [&](NSString *name,Pose p) {
+            render(p);
+            auto bytes=[r.dev newBufferWithLength:r.w*r.h*4 options:MTLResourceStorageModeShared];
+            auto cmd=[r.queue commandBuffer];
+            auto blit=[cmd blitCommandEncoder];
+            [blit copyFromTexture:r.full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                sourceSize:MTLSizeMake(r.w,r.h,1) toBuffer:bytes destinationOffset:0
+                destinationBytesPerRow:r.w*4 destinationBytesPerImage:r.w*r.h*4];
+            [blit endEncoding];
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            check(cmd.status==MTLCommandBufferStatusCompleted,"snapshot");
+            NSData *raw=[NSData dataWithBytes:bytes.contents length:bytes.length];
+            if (getenv("STAGE_MATRIX")) {
+                NSString *path=[NSString stringWithFormat:@"%s/%@.bgra",getenv("STAGE_MATRIX"),name];
+                check([raw writeToFile:path atomically:YES],"matrix");
+            }
+            return raw;
+        };
+        @autoreleasepool {
+            auto rest=snapshot(@"rest",{});
+            auto different = [&](NSString *name,Pose p) {
+                auto frame=snapshot(name,p);
+                check(![rest isEqual:frame],"expected motion");
+                auto a=(uint8_t *)rest.bytes, b=(uint8_t *)frame.bytes;
+                for (size_t i=0;i<rest.length;i+=4) {
+                    check(a[i+3]==b[i+3],"local alpha");
+                    int x=(i/4)%r.w,y=(i/4)/r.w;
+                    if (x<160 || x>415 || y<255 || y>365) check(!memcmp(a+i,b+i,4),"local edit");
+                }
+                return frame;
+            };
+            auto up=different(@"up",{.dy=-1});
+            check(![up isEqual:different(@"down",{.dy=1})],"vertical gaze");
+            different(@"diagonal",{.g=-1,.dy=1});
+            auto right=different(@"right",{.brows={1,.75,0,0}});
+            check(![right isEqual:different(@"left",{.brows={0,0,1,-.6}})],"independent brows");
+            auto last=rest;
+            for(int i=1;i<=10;i++) {
+                auto frame=different([NSString stringWithFormat:@"lid%d",i],{.blink=i*.1});
+                check(![last isEqual:frame],"continuous lids");
+                last=frame;
+            }
+            check([last isEqual:snapshot(@"closed",{.g=1,.blink=1,.dy=-1})],"occluded iris");
+            check(!r.pose({.dy=NAN},false) && !r.pose({.blink=1.01},false) &&
+                  !r.pose({.brows={0,-2,0,0}},false),"optical bounds");
+        }
+
         StageMotion m;
         m.blinkAt = 3;
         for (int i=0;i<4;i++) {
             Pose p;
             m.step(p,3+.071*i,{},nil,false);
-            check(p.blink == (i==1 || i==2 ? 2 : 1), "blink");
+            check(i ? p.blink>0 && p.blink<1 : !p.blink,"continuous blink");
             render(p);
         }
         Pose p;
@@ -157,7 +238,7 @@ int main(int argc, char **argv) {
             StageMotion reader;
             reader.index = r.pool.index;
             double now = 1;
-            for (int i=0;i<(work ? 14 : 32);i++) @autoreleasepool {
+            for (int i=0;i<(work ? 16 : 32);i++) @autoreleasepool {
                 Pose page;
                 reader.act(page,now,i ? Event{} : Event{Input::press,0,work ? Event::closeBook : Event::read},false,false);
                 check(page.book==i && page.work==work && reader.pageEnd>now,"book clock");
@@ -165,12 +246,68 @@ int main(int argc, char **argv) {
                 now = reader.pageEnd;
             }
             StageMotion paused = reader;
-            Pose resumed = greet(paused,now-.001);
-            check(resumed.book==(work ? 13 : 31) && resumed.work==work &&
+            Pose resumed;
+            if (work) {
+                Pose reply;
+                paused.act(reply,now-.001,{},false,true);
+                check(reply.face==8 && reply.wave<0,"work greeting");
+                paused.act(resumed,now+2,{},false,false);
+            } else resumed = greet(paused,now-.001);
+            check(resumed.book==(work ? 15 : 31) && resumed.work==work &&
                   paused.pageEnd>now,"resume page after invitation");
             Pose rest;
             reader.act(rest,now,{},false,false);
             check(rest.book<0 && rest.face==(work ? 8 : 0),"book end");
+        }
+        snapshot(@"wp02",{.book=1,.work=true});
+        snapshot(@"hold",{.book=0,.work=true});
+        auto work=snapshot(@"work",{.face=8});
+        check(![work isEqual:snapshot(@"reply",{.g=.7,.face=8,.dy=-.6})],"work gaze");
+        StageSwing swing;
+        swing.sample(0,0);
+        simd_float4 driven={};
+        for(int i=1;i<=12;i++) driven=swing.sample(i/120.,.9);
+        // Reference from twelve Swing.step(.9) calls in sway.mjs.
+        simd_float4 expected={-.0885908f,-.3606784f,-.4699706f,-.1969937f};
+        check(simd_all(simd_abs(driven-expected)<.000001f),"sway parity");
+        for(int i=13;i<250;i++) driven=swing.sample(i/120.,.9);
+        check(simd_all(simd_abs(driven)<.0001f),"sway settles");
+        check(simd_all(swing.sample(500,-1)==0),"reset after suspension");
+        for (int i=0;i<4;i++) {
+            Pose a,b;
+            a.sway[i]=1;
+            b.sway[i]=-1;
+            auto plus=snapshot([NSString stringWithFormat:@"plus%d",i],a);
+            check(![plus isEqual:snapshot([NSString stringWithFormat:@"minus%d",i],b)],"sway group");
+        }
+        if ([r.pool.index[@"colors"] boolValue]) {
+            StageMotion dress;
+            dress.index=r.pool.index;
+            for(int i=1;i<=3;i++) {
+                Pose p;
+                dress.step(p,i,{Input::press,0,Event::palette},nil,false);
+                check(p.color==i%3 && !p.face,"palette cycle");
+            }
+            for (int i : {-1,34,131,151,173,174,247,264,289}) @autoreleasepool {
+                NSData *last=nil;
+                for (int c=0;c<3;c++) {
+                    auto frame=snapshot([NSString stringWithFormat:@"view%d-%d",i,c],{.walk=i,.color=c});
+                    bool hidden=i==173 || i==174 || i==247;
+                    if (last) check([last isEqual:frame]==hidden,"view visibility");
+                    last=frame;
+                }
+            }
+            for (int c : {1,2}) {
+                snapshot([NSString stringWithFormat:@"wp02-%d",c],{.book=1,.work=true,.color=c});
+                for (int i=0;i<11;i++) render({.face=i,.color=c});
+                for (int i=0;i<48;i++) @autoreleasepool {
+                    render({.book=i%32,.work=i>=32,.color=c});
+                }
+                for (int i=0;i<(int)[r.pool.index[@"walk"] count];i++) @autoreleasepool {
+                    render({.walk=i,.color=c});
+                }
+                render({.wave=30,.color=c});
+            }
         }
         check(r.pool.peak<=StagePool::budget && r.pool.misses>=13,"cache");
         printf("peak=%zu misses=%zu maxMS=%.3f\n",r.pool.peak,r.pool.misses,r.pool.worstMS);

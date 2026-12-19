@@ -1,4 +1,5 @@
 #pragma once
+#include "StageSwing.hpp"
 static inline NSString *faceName(int n) {
     return (@[@"baseE02",@"baseE01",@"baseE03",@"baseE04",@"baseE05",@"baseE06",
               @"baseE07",@"baseE08",@"workW01",@"workE01",@"workE07"])[n];
@@ -7,7 +8,9 @@ static inline NSString *faceName(int n) {
 struct StageMotion {
     NSDictionary *index = nil;
     double blinkAt = 0, hold = -1, speechAt = -1;
-    int expression = 0;
+    StageSwing swing;
+    int expression = 0, color = 0;
+    double aimY = 0, gazeY = 0, gazeAt = 0;
     int stride = -1, arm = -1;
     double nextWalk = 12, nextFrame = 0, resumeAt = 0;
     bool greet = false, invitationArm = false;
@@ -15,7 +18,10 @@ struct StageMotion {
     int page = -1;
     bool working = false;
     double pageEnd = 0;
+    int workReply = -1;
+    double replyEnd = 0;
     void cancelInvitation() {
+        workReply = -1;
         if (invitationArm) arm = -1;
         invitationArm = false;
     }
@@ -39,7 +45,8 @@ struct StageMotion {
     }
     void act(Pose &p, double t, Event event, bool busy, bool greeting) {
         if (!index) return;
-        bool press = event.type == Input::press || event.type == Input::touch;
+        bool press = (event.type == Input::press || event.type == Input::touch) &&
+                     event.action != Event::palette;
         if (press) {
             page = -1;
             if (event.action == Event::read || event.action == Event::closeBook) {
@@ -66,6 +73,22 @@ struct StageMotion {
             invitationArm = false;
             hold = -1;
             return;
+        }
+        // Work has no registered waving arm. Keep its face and suspend the
+        // page timer. Rejected candidates must not start or consume the reply.
+        if (greeting && arm<0 && !greet && ((working && page>=0) || p.face>=8)) {
+            workReply = page>=0 ? 8 : p.face;
+            replyEnd = t+1.1;
+        }
+        if (workReply>=0) {
+            if (t<replyEnd && !press) {
+                p.face=workReply;
+                p.work=true;
+                if (page>=0) pageEnd=0;
+                else hold=max(hold,replyEnd+.25);
+                return;
+            }
+            workReply=-1;
         }
         // A greeting needs facePaint. Keep the current page and restart its
         // display duration when the arm returns, even if its deadline passed.
@@ -132,11 +155,33 @@ struct StageMotion {
         }
         p.face = speaking ? 0 : t < hold ? expression : listening ? 6 :
                  [mood isEqual:@"engaged"] ? 1 : [mood isEqual:@"fading"] ? 4 : 0;
+        if (event.type==Input::press && event.action==Event::palette && [index[@"colors"] boolValue])
+            color=(color+1)%3;
+        p.color=color;
         act(p,t,event,speaking || listening,greeting);
-        if (!blinkAt || t >= blinkAt+.22) blinkAt = t+4+arc4random_uniform(5001)*.001;
-        if (!p.face && p.book<0 && t >= blinkAt) {
-            double ms = (t-blinkAt)*1000;
-            p.blink = ms < 70 ? 1 : ms < 150 ? 2 : 1;
+        double drive=p.h+.16*p.g+.12*gazeY;
+        if (p.wave>=0) drive+=.32*[index[@"wave"][p.wave][0] doubleValue]*sin(.40*p.wave);
+        if (p.walk>=0) {
+            NSArray *row=index[@"walk"][p.walk];
+            drive+=.045*p.travel+(row.count==20 ? .32*[row[7] doubleValue] : 0.);
         }
+        p.sway=swing.sample(t,clamp(drive,-1.5,1.5));
+        if (!blinkAt || t >= blinkAt+.22) blinkAt = t+4+arc4random_uniform(5001)*.001;
+        if (event.type==Input::move || event.type==Input::press || event.type==Input::touch)
+            aimY=event.y;
+        double target=p.touch ? aimY : .38*sin(t*1.5)-.16*cos(t*.8);
+        gazeY+=(target-gazeY)*(1-exp(-clamp(t-gazeAt,0.,.5)*16));
+        gazeAt=t;
+        p.dy=gazeY;
+        if (p.face || p.book>=0 || (p.walk>=0 && [index[@"walk"][p.walk][0] intValue]!=5)) return;
+        if (t >= blinkAt) {
+            double ms = (t-blinkAt)*1000;
+            p.blink = smooth(ms/85)-smooth((ms-120)/100);
+        }
+        float lift=.28*p.open+.34*p.touch-.18*p.blink-.14*gazeY;
+        float arch=.19*sin(t*1.9)+.28*p.touch;
+        float tilt=.38*p.g+.10*sin(t*1.3);
+        p.brows={lift-tilt,arch-tilt,lift+tilt,arch+tilt};
+        p.brows=simd_clamp(p.brows,-1.f,1.f);
     }
 };

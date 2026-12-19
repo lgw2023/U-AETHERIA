@@ -36,7 +36,9 @@ def summarize(trace, package):
     assert {"press", "touch", "drag", "follow"} <= {r["gesture"] for r in rows}
     assert rows[-1]["misses"] and rows[-1]["hits"] >= 16
     lids = [k for k, _ in itertools.groupby(r["blink"] for r in rows)]
-    assert any(lids[i:i+5] == [0, 1, 2, 1, 0] for i in range(len(lids)))
+    assert all(0 <= x <= 1 for x in lids)
+    assert any(0 < a < b and b > .95 and 0 < c < b for a, b, c in zip(lids, lids[1:], lids[2:]))
+    assert min(r["dy"] for r in rows) < 0 < max(r["dy"] for r in rows)
     walk = [r["walk"] for r in rows]
     paused = any(a >= 0 and b < 0 for a, b in zip(walk, walk[1:]) if a < len(data["walk"])-1)
     assert paused and max(r["x"] for r in rows) - min(r["x"] for r in rows) > 30

@@ -44,8 +44,11 @@ struct PointerSample {
         _events.back()->dragging == drag) _events.pop_back();
     if (_events.size() >= 128) { [self cancel]; return; }
     auto sample = make_shared<PointerSample>(PointerSample{{type,clamp(2*u-1,-1.,1.)},drag});
+    sample->event.y = clamp((v-.42)*3.4,-1.,1.);
     if (type == Input::press) {
-        if (e.modifierFlags & NSEventModifierFlagOption) sample->event.action = Event::read;
+        unsigned long palette=NSEventModifierFlagCommand | NSEventModifierFlagOption;
+        if ((e.modifierFlags & palette)==palette) sample->event.action=Event::palette;
+        else if (e.modifierFlags & NSEventModifierFlagOption) sample->event.action = Event::read;
         else if (e.modifierFlags & NSEventModifierFlagShift) sample->event.action = Event::closeBook;
         else if (e.modifierFlags & NSEventModifierFlagCommand) sample->event.action = Event::stroll;
         else if (e.clickCount >= 2) sample->event.action = Event::wave;

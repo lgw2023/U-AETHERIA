@@ -92,24 +92,30 @@ PYTHONPATH="$PWD" python3.12 -B spikes/avatar/pet/metal_invite_acceptance.py "$O
 插桩只向独立窗口发本地事件。paired 检查继续聊天、跳过文字绘制、原因、关闭、暂停、
 丢失首次写回复后只读确认，以及暂挂本次子进程后的回退和重配。全部使用十秒 mock 调度。
 
-C03 收到邀请时暂停步态或书本，切至挥手动作。仅正面和挥手帧可取证。邀请像素和
+C03 收到邀请时暂停步态或书本。日常装挥手，工作装保留当前表情并轻微回应，阅读时使用工作装 W01。仅正面和挥手帧可取证。邀请像素和
 drawable 在同一发布命令缓冲中复制。恢复时接续原步态或重新计时当前书页。
 移动窗口、重新开始位移或用户输入都会撤销邀请。
 
-## R-P5 栖光 C03 原版服装
+## R-P6 栖光 C03
 
 启动配置沿用原来的三个字段 `binary`、`package`、`sha256`。包路径指向准备后的单文件，重新计算这三个文件的摘要。蓝色大肥鱼继续走原来的 pose-v1 准备和检查路径。正式桌宠、邀请回执和默认入口不变。
 
-在此目录用可信的 Lab29 c03-stage-v1 导出和旧帧包构建。选用原始金色星饰、原始左右视图和 bank，确保与表情及书本原图一致。不会加载导出器里试色的 variant.views。准备器需要 Node 及带 Pillow、NumPy 的 Python 3.12 或更新版本。`$PACKS` 放入四个以描述摘要命名的 plist（两套表情及两套书本动作），以及由 natural_idle.derive 从 R03 验证生成的 natural-idle-r01.plist。
+在此目录用可信的 Lab29 c03-stage-v1 导出和旧帧包构建。以原始金色星饰启动。STAGE 指向 Lab29 first.avatar，可选的 STAGE_GROUP 指向 second.avatar。两者以完整 SHA-256 固定，准备器不读取限制版。准备器需要 Node 及带 Pillow、NumPy 的 Python 3.12 或更新版本。`$PACKS` 放入四个以描述摘要命名的 plist（两套表情及两套书本动作）和已验收的 qiguang-work-reading-c03-wp02-read-raw.png（准备器核对完整摘要）。
 
 ```sh
 umask 077
 bash build.sh "$OUT"
-STAGE_PYTHON=python3 node prepare.mjs "$STAGE" "$PACKS" "$OUT/stage.avatar" --stage
+STAGE_GROUP="$GROUP" STAGE_PYTHON=python3 node prepare.mjs "$STAGE" "$PACKS" "$OUT/stage.avatar" --stage
 python3 preview.py "$OUT/MetalPreview" "$OUT/stage.avatar"
 ```
 
-桌面模式由已有开发配对入口启动。单击轮换日常和工作装表情，停留四秒。双击挥手，拖动调整位置。按住 Option 单击阅读，Shift 单击合书，Command 单击请求踱步。空闲 12 秒后首次往返，完成后间隔 45 秒。指针经过会暂停步态，恢复时沿用已提交的脚步。对话优先，倾听时认真，收到 speaking 时使用 E02 配准的开口曲线，结束后收口。声音未送入渲染器，嘴型根据说话阶段的时间变化。R03 自然眨眼仅应用于配准的正面 E02，等待 4 至 9 秒，三相位时长为 70、80、70 毫秒。
+设置 GROUP 后，按住 Command + Option 单击可在原金色、冰蓝单星和冰蓝整组之间轮换。仅使用两版已登记的 variant.textures 与 variant.views，保持原 alpha。正面为每张表情、书页或躯干裁出局部配色，侧面采用左视图和 31 张转出、36 张转回的对应补片。完全遮住发饰的右侧和其余转身帧使用原图。未设置 GROUP 时只提供原色。
+
+前发、侧发、后发和挂饰按 sway.mjs 的四组参数固定 120 Hz 积分，借用现有提交时钟，间隔超过 250 毫秒时重置。正面用原始发层的羽化权重和挂饰局部支点做逆采样，侧身只驱动后发。转身和书页保留原构图。按键、拖动、头部、步态及挥手均馈入同一组振子。常规版释放渲染器时在系统日志中记录纹理池峰值，不记录角色素材或对话。
+
+桌面模式由已有开发配对入口启动。单击轮换日常和工作装表情，停留四秒。双击挥手，拖动调整位置。按住 Option 单击阅读，Shift 单击工作装持书、阅读 2.8 秒再合书，Command 单击请求踱步。空闲 12 秒后首次往返，完成后间隔 45 秒。指针经过会暂停步态，恢复时沿用已提交的脚步。对话优先，倾听时认真，收到 speaking 时使用 E02 配准的开口曲线，结束后收口。声音未送入渲染器，嘴型根据说话阶段的时间变化。正面 E02（含挥手、正面行走）每隔 4 至 9 秒自然眨眼，闭合、停留、张开分别为 85、35、100 毫秒。指针上下左右移动驱动二维注视。双眉随注视、触碰和说话独立变化。
+
+眼眉使用 eyelid.mjs 与 brows.mjs 的配准平面、列曲线、轮廓纠偏和刘海遮罩。R01 局部合成沿用预乘虹膜二维采样、眼裂裁剪和源像素面积降采样。曲线与三倍栅格化的睫线覆盖通过缓冲区传入 Metal。仅日常 E02 的眼眉编辑区与素材逐像素一致，日常与工作 E01、工作 W01 只在瞳孔内部做小幅二维位移，其余保留原画。工作装邀请由同一脉冲驱动呼吸、点头及可用的注视，发布时才消费，撤销时丢弃已提交和候选回应。旧版 stage 包需重新准备。
 
 - 准备器复用 TurnWalker、Overlay、关节解算和嘴型采样，输出控制表、眼口局部图集及独立 PNG。帧表保留所有相位的原始时长与图像引用。全身图准备为 543×724，转身帧保留 564×728，原画坐标用于绑定。原生着色器做插值、遮罩、逆向关节采样和预乘合成。左转使用既有九采样轨道的中性视图交接，右转使用双向各 43 帧。
 - 运行时按 C03METAL 文件头选择适配器。只读索引，逐次请求校验压缩数据、尺寸及摘要。按 MTLTexture.allocatedSize 管理 24 MiB LRU，本帧纹理受保护。静立、不可见时清掉非当前纹理。预算不含合成表面、drawable、解码暂存区和系统开销。解码在编码前同步进行。若帧耗时过长，时钟顺延以避免跳过未提交的关键姿态。
@@ -119,7 +125,8 @@ python3 preview.py "$OUT/MetalPreview" "$OUT/stage.avatar"
 
 ```sh
 xcrun clang++ -std=c++20 -O3 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore StageTests.mm -o "$OUT/StageTests"
-"$OUT/StageTests" "$OUT/stage.avatar" "$OUT/Audit.metal"
+mkdir -p "$OUT/matrix"
+STAGE_MATRIX="$OUT/matrix" "$OUT/StageTests" "$OUT/stage.avatar" "$OUT/Audit.metal"
 ```
 
-只在独立验收目录中用 build.sh 的编译命令加 `-DSTAGE_AUDIT` 构建 Window.mm，并重新固定可执行文件摘要。仪器版在配对的透明 C03 浮窗内投递局部 NSEvent，记录通过审核并提交给 drawable 的 BGRA 帧摘要、动作、缓存和窗口边界。每个进程写一份独立的 stage-PID.jsonl。测试时在浮窗启动约 33 秒后通过快捷聊天提交一条真实对话，持续观测至少 180 秒后退出。运行 `python3 stage_report.py "$TRACE" "$OUT/stage.avatar"` 核对矩阵。冷切换计时包含从取帧、解码、GPU 审计到提交呈现命令的时间，未测物理屏幕发光时刻。常规版本不投递测试事件，仅在主动邀请取证时回读对应帧。
+只在独立验收目录中用 build.sh 的编译命令加 `-DSTAGE_AUDIT` 构建 Window.mm，并重新固定可执行文件摘要。仪器版在配对的透明 C03 浮窗内投递局部 NSEvent，记录通过审核并提交给 drawable 的 BGRA 帧摘要、动作、缓存和窗口边界。每个进程写一份独立的 stage-PID.jsonl。测试时在浮窗启动约 33 秒后通过快捷聊天提交一条真实对话，持续观测至少 180 秒后退出。运行 `python3 stage_report.py "$TRACE" "$OUT/stage.avatar"` 核对矩阵。StageTests 的 STAGE_MATRIX 输出为 576×768 BGRA 合成面，包含局部眼眉、工作装、四组阻尼正负端点及三种发饰的视角对照。冷切换计时包含从取帧、解码、GPU 审计到提交呈现命令的时间，未测物理屏幕发光时刻。常规版本不投递测试事件，仅在主动邀请取证时回读对应帧。

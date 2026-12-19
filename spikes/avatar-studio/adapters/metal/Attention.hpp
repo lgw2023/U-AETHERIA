@@ -5,7 +5,8 @@ enum class Input { none, press, touch, redirect, move, release, cancel };
 struct Event {
     Input type = Input::none;
     double x = 0;
-    enum Action { normal, read, closeBook, stroll, wave } action = normal;
+    enum Action { normal, read, closeBook, stroll, wave, palette } action = normal;
+    double y = 0;
 };
 struct Attention {
     enum Phase { idle, press, touch, redirect, follow, drag, returning } phase = idle;
