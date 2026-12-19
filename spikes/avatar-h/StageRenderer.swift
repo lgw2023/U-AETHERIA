@@ -30,14 +30,14 @@ final class StageRenderer {
         }
         allocated = bytes
         textures = atlas
-        // A single shared, tightly bounded linear composition surface. The same
+        // A single shared, tightly bounded straight sRGB surface. The same
         // surface drives both the window and exact native-resolution readback.
         let boxes = stage.layers.map(\.rect) + stage.guards.map(\.rect) + stage.regions.values.map(\.rect)
         left = boxes.map { $0[0] }.min()!
         top = boxes.map { $0[1] }.min()!
         let width = boxes.map { $0[0]+$0[2] }.max()! - left
         let height = boxes.map { $0[1]+$0[3] }.max()! - top
-        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:width,
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:width,
                                                             height:height,mipmapped:false)
         desc.storageMode = .private
         desc.usage = [.shaderRead,.shaderWrite]
@@ -93,7 +93,7 @@ final class StageRenderer {
             let x = clamp(pose.x,"x")*Float(r.travel[0]), y = clamp(pose.y,"y")*Float(r.travel[1])
             if drive == 0 && (mouth ? smile == 0 : (x == 0 && y == 0)) { continue }
             let args = [SIMD4(Float(r.rect[0]-left),Float(r.rect[1]-top),x,y),
-                        SIMD4(drive,mouth ? 1 : 0,Float(min(1,max(0,smile))),0)]
+                        SIMD4(drive,mouth ? 1 : 0,Float(min(1,max(0,smile))),r.lidModel == "arc-v1" ? 1 : 0)]
             args.withUnsafeBytes { e.setBytes($0.baseAddress!,length:$0.count,index:0) }
             for (i,key) in [r.mask,r.base,r.target,r.detail].enumerated() {
                 e.setTexture(textures[key],index:i+1)
