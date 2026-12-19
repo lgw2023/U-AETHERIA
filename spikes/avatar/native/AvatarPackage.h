@@ -37,7 +37,8 @@ static NSData *stageRoot(NSString *resources, NSDictionary *trust) {
 }
 
 static BOOL authenticStage(NSData *pub, NSData *data, NSData *sig) {
-    if (!pub || data.length < 80 || data.length > stageLimit || memcmp(data.bytes,"C03METAL",8) ||
+    if (!pub || data.length < 80 || data.length > stageLimit || (memcmp(data.bytes,"C03METAL",8) &&
+        memcmp(data.bytes,"AVATAR-STUDIO/1\n",16)) ||
         !sig.length || sig.length > 128) return NO;
     NSDictionary *attrs = @{(__bridge id)kSecAttrKeyType:(__bridge id)kSecAttrKeyTypeECSECPrimeRandom,
                             (__bridge id)kSecAttrKeyClass:(__bridge id)kSecAttrKeyClassPublic};
@@ -49,53 +50,8 @@ static BOOL authenticStage(NSData *pub, NSData *data, NSData *sig) {
     return ok;
 }
 
-// A single atomic replacement keeps the previous installation usable if
-// import fails. Format: one byte DER length, detached DER, original archive.
-static NSString *importStage(NSString *root, NSData *pub, NSString *path) {
-    if (![path.pathExtension.lowercaseString isEqual:@"avatar"]) return @"请选择扩展名为 .avatar 的角色包。";
-    NSData *data = stageBytes(path,stageLimit);
-    if (!data) return @"无法读取角色包。请选择已下载到本机的普通文件，大小不超过 96 MiB。";
-    NSData *sig = stageBytes([path stringByAppendingPathExtension:@"sig"],128);
-    if (!sig) return @"未能读取同目录下的配套签名。请保留完整文件名，例如 stage.avatar.sig。";
-    if (!authenticStage(pub,data,sig)) return @"角色包格式或签名不匹配。请从发布方重新获取配套文件。";
-    uint8_t n = sig.length;
-    NSMutableData *pair = [NSMutableData dataWithBytes:&n length:1];
-    [pair appendData:sig];
-    [pair appendData:data];
-    if (![pair writeToFile:[root stringByAppendingPathComponent:importedName] options:NSDataWritingAtomic error:nil])
-        return @"未能保存角色包。请检查磁盘空间和资料目录写入权限。";
-    return nil;
-}
-
-static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **status) {
-    if (!pub) {
-        *status = @"当前应用缺少有效的角色发行公钥，暂时只能聊天。请获取带公钥的完整版本。";
-        return nil;
-    }
-    NSString *path = [root stringByAppendingPathComponent:importedName];
-    struct stat st;
-    NSData *data = nil, *sig = nil;
-    if (!lstat(path.fileSystemRepresentation,&st) || errno != ENOENT) {
-        NSData *pair = stageBytes(path,stageLimit+129);
-        if (pair.length) {
-            NSUInteger n = ((const uint8_t *)pair.bytes)[0];
-            if (n && n <= 128 && pair.length > 1+n) {
-                sig = [pair subdataWithRange:NSMakeRange(1,n)];
-                data = [pair subdataWithRange:NSMakeRange(1+n,pair.length-1-n)];
-            }
-        }
-    } else {
-        path = [root stringByAppendingPathComponent:@"stage.avatar"];
-        data = stageBytes(path,stageLimit);
-        sig = stageBytes([path stringByAppendingPathExtension:@"sig"],128);
-        if (!data || !sig) {
-            *status = data ? @"角色包缺少可读的 stage.avatar.sig 签名。" : @"尚未找到可读取的角色包，仍可聊天。";
-            return nil;
-        }
-    }
-    *status = @"角色包格式或签名验证失败。请重新导入发布方提供的配套文件。";
-    if (!authenticStage(pub,data,sig)) return nil;
-    *status = @"已验签，临时空间不足，无法加载桌宠。";
+static NSFileHandle *stageHandle(NSData *data) {
+    if (!data.length) return nil;
     FILE *file = tmpfile();
     if (!file) return nil;
     NSFileHandle *verified = nil;
@@ -104,11 +60,107 @@ static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **statu
         if (fd >= 0) verified = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
     }
     fclose(file);
-    if (verified) *status = @"角色包签名已验证。";
     return verified;
 }
 
-static BOOL chooseStage(NSString *root, NSData *pub) {
+static NSString *stageID(NSData *data) {
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes,(CC_LONG)data.length,digest);
+    NSMutableString *key = [NSMutableString string];
+    for (auto b : digest) [key appendFormat:@"%02x",b];
+    return key;
+}
+
+// Preserve the P8 atomic format: one DER length byte, detached signature, archive.
+static NSData *stagePair(NSData *data, NSData *sig) {
+    if (!data.length || !sig.length || sig.length>128) return nil;
+    uint8_t n = sig.length;
+    NSMutableData *pair = [NSMutableData dataWithBytes:&n length:1];
+    [pair appendData:sig];
+    [pair appendData:data];
+    return pair;
+}
+static NSData *stagePayload(NSData *pub, NSData *pair) {
+    if (!pair.length || pair.length > stageLimit+129) return nil;
+    NSUInteger n = ((const uint8_t *)pair.bytes)[0];
+    if (!n || n>128 || pair.length<=1+n) return nil;
+    NSData *sig = [pair subdataWithRange:NSMakeRange(1,n)];
+    NSData *data = [pair subdataWithRange:NSMakeRange(1+n,pair.length-1-n)];
+    return authenticStage(pub,data,sig) ? data : nil;
+}
+
+static NSString *stagePath(NSString *root, NSString *key) {
+    return [root stringByAppendingPathComponent:[NSString stringWithFormat:@"Avatar-%@.bundledata",key]];
+}
+
+static NSData *installedPair(NSString *root) {
+    NSString *path = [root stringByAppendingPathComponent:importedName];
+    struct stat st;
+    if (!lstat(path.fileSystemRepresentation,&st) || errno != ENOENT) return stageBytes(path,stageLimit+129);
+    path = [root stringByAppendingPathComponent:@"stage.avatar"];
+    return stagePair(stageBytes(path,stageLimit),stageBytes([path stringByAppendingPathExtension:@"sig"],128));
+}
+
+static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **status, NSString **key = nullptr) {
+    if (!pub) {
+        *status = @"当前应用缺少有效的角色发行公钥，暂时只能聊天。请获取带公钥的完整版本。";
+        return nil;
+    }
+    NSData *pair = installedPair(root);
+    NSData *data = stagePayload(pub,pair);
+    *status = pair ? @"角色包格式或签名验证失败。请重新导入配套文件。" : @"未找到可读取的角色包和签名，仍可聊天。";
+    if (!data) return nil;
+    NSFileHandle *file = stageHandle(data);
+    if (file && key) *key = stageID(data);
+    *status = file ? @"角色包签名已验证。" : @"已验签，临时空间不足，无法加载桌宠。";
+    return file;
+}
+
+// The old active pair remains authoritative until the candidate has passed
+// signature, identity and renderer checks and both library writes succeeded.
+typedef BOOL (^StageCheck)(NSData *pair);
+static NSString *activateStage(NSString *root, NSData *pub, NSData *pair, NSString *expected,
+                               StageCheck check, NSFileHandle **snapshot, NSString **selected) {
+    NSData *data = stagePayload(pub,pair);
+    if (!data) return @"角色包格式或签名不匹配。";
+    NSString *key = stageID(data);
+    if (expected && ![expected isEqual:key]) return @"角色包内容已更改，请重新导入。";
+    if (check && !check(pair)) return @"角色包未通过 Metal 渲染检查。";
+    NSFileHandle *file = stageHandle(data);
+    if (!file) return @"未能创建临时快照。";
+    NSString *failure = @"无法保存角色包，请检查磁盘空间和资料目录。";
+    @autoreleasepool {
+        NSData *old = installedPair(root);
+        NSData *previous = stagePayload(pub,old);
+        if (previous && ![old writeToFile:stagePath(root,stageID(previous)) options:NSDataWritingAtomic error:nil])
+            return failure;
+    }
+    if (![pair writeToFile:stagePath(root,key) options:NSDataWritingAtomic error:nil] ||
+        ![pair writeToFile:[root stringByAppendingPathComponent:importedName] options:NSDataWritingAtomic error:nil])
+        return failure;
+    if (snapshot) *snapshot = file;
+    if (selected) *selected = key;
+    return nil;
+}
+
+static NSString *importStage(NSString *root, NSData *pub, NSString *path, StageCheck check = nil,
+                             NSFileHandle **snapshot = nullptr, NSString **selected = nullptr) {
+    if (![path.pathExtension.lowercaseString isEqual:@"avatar"]) return @"请选择 .avatar 文件。";
+    NSData *data = stageBytes(path,stageLimit);
+    if (!data) return @"请使用已下载到本机的普通文件，大小不超过 96 MiB。";
+    NSData *sig = stageBytes([path stringByAppendingPathExtension:@"sig"],128);
+    if (!sig) return @"缺少同目录下的 .avatar.sig 签名。";
+    NSString *key = nil;
+    NSString *error = activateStage(root,pub,stagePair(data,sig),nil,check,snapshot,&key);
+    if (!error) {
+        if (selected) *selected = key;
+        [path.lastPathComponent.stringByDeletingPathExtension writeToFile:
+            [stagePath(root,key) stringByAppendingString:@".name"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    return error;
+}
+
+static NSString *chooseStage(void) {
     NSOpenPanel *picker = [NSOpenPanel openPanel];
     picker.title = @"导入角色包";
     picker.message = stageHelp;
@@ -116,12 +168,6 @@ static BOOL chooseStage(NSString *root, NSData *pub) {
     picker.allowsMultipleSelection = NO;
     picker.canChooseDirectories = NO;
     picker.resolvesAliases = NO;
-    if ([picker runModal] != NSModalResponseOK) return NO;
-    NSString *error = importStage(root,pub,picker.URL.path);
-    if (!error) return YES;
-    NSAlert *alert = [NSAlert new];
-    alert.messageText = @"未导入角色包";
-    alert.informativeText = error;
-    [alert runModal];
-    return NO;
+    if ([picker runModal] != NSModalResponseOK) return nil;
+    return picker.URL.path;
 }

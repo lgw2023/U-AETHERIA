@@ -27,7 +27,11 @@ struct StagePool {
     bool open(NSString *path) {
         auto input = [NSFileHandle fileHandleForReadingAtPath:path];
         NSData *header = [input readDataOfLength:80];
-        if (header.length != 80 || memcmp(header.bytes, "C03METAL", 8)) return false;
+        if (header.length != 80 || memcmp(header.bytes, "C03METAL", 8)) {
+            // /dev/fd snapshots share an offset with the pose-v1 fallback.
+            [input seekToFileOffset:0];
+            return false;
+        }
         file = input;
         uint64_t length;
         memcpy(&length, (char *)header.bytes + 8, 8);
