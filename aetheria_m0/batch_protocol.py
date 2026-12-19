@@ -3,7 +3,7 @@
 from hashlib import sha256
 
 from . import memory_extraction_v3 as v3
-from .evidence_verifier import exact, record, require, string
+from .evidence_verifier import EXTERNAL_IDS, exact, record, require, string
 from .identity import Rejected
 
 SCHEMA = "memory_batch_v1"
@@ -82,6 +82,16 @@ def parse(raw, messages, *, bases=None):
             n = data.pop("source")
             require(type(n) is int and 1 <= n <= len(messages))
             text = messages[n - 1]["content"]
+            # Flash sometimes copies the display name into the alias slot.
+            # Assign a fresh, item-local alias only for that exact echo.
+            # validate still checks the source and distinct endpoints.
+            roles = [data.get(k) for k in ("actor", "from", "to") if isinstance(data.get(k), dict)]
+            used = {string(role["external_id"]) for role in roles}
+            for role in roles:
+                if role["external_id"] == role.get("mention") and role["external_id"] not in EXTERNAL_IDS:
+                    alias = min(EXTERNAL_IDS - used)
+                    used.add(alias)
+                    role["external_id"] = alias
             stance = data.pop("stance")
             basis = data.pop("basis", "uncertain")
             require(basis in ("explicit", "reported", "uncertain", "sensitive", "third_party"))
@@ -91,7 +101,7 @@ def parse(raw, messages, *, bases=None):
                 require(data.keys() == {"content", "from", "to", "relation", "direction", "state"})
                 require(v3.protocol_labels(data["content"]) <= v3.protocol_labels(text))
                 data.update(kind="relation", speaker="owner", evidence_id="source", quote=text, modality="asserted")
-                v3.validate(data, text)
+                v3.validate(data, text, message_level=True)
                 proposals.append((pos, n, data, stance, None))
                 continue
             require(stance in ("like", "dislike", "habit", "event"))
@@ -113,7 +123,7 @@ def parse(raw, messages, *, bases=None):
                 quote=text,
                 modality="planned" if data["phase"] == "planned" else "asserted",
             )
-            v3.validate(data, text)
+            v3.validate(data, text, message_level=True)
             proposals.append((pos, n, data, stance, replaces))
         except (TypeError, ValueError, KeyError, RecursionError, AttributeError):
             continue

@@ -1,11 +1,12 @@
 """Category and stance belong to the immutable version, even after a correction."""
 
 import json
+import re
 from . import full_message_claim
 from .identity import Rejected, new_id
 from .memory import digest
 from .memory_review_authority import review_payload
-from .turn_privacy import compact
+from .turn_privacy import compact, sensitive_turn
 
 CATEGORIES = {"preference", "plan", "people"}
 
@@ -68,9 +69,42 @@ def decisions(db, batch):
 
 def clean(text):
     normalized = compact(text).casefold()
-    return (full_message_claim.structured_source(text)
+    return (full_message_claim.structured_source(text) and not sensitive_turn(text)
             and not any(word in normalized for word in ("傻逼", "操你", "他妈的", "狗屎", "妈的", "fuck", "shit",
-                "操他", "草泥马", "傻叉", "混蛋", "确诊", "药量", "性病", "病历", "工资", "自残", "癌症")))
+                "操他", "草泥马", "傻叉", "混蛋")))
+
+
+_UNCERTAIN = ("如果", "假如", "也许", "可能会", "说不定", "要是", "不一定", "或许", "未必", "假使")
+_EXCEPTION = ("破例", "就这一次", "临时起意", "心血来潮", "一时冲动")
+
+
+def questionable_basis(payload):
+    """A summary can omit a qualification. Use source context only to veto,
+    never to grant permission or modify evidence, content or conversation."""
+    from .natural_recall import pairs
+
+    text = compact(payload["quote"])
+    obj = pairs(compact(payload.get("object", "")))
+    summary = pairs(compact(payload["content"]))
+    # Use disagreement only where the specific object or the most relevant
+    # part of the source is implicated. No offsets or exact summary required.
+    clauses = re.findall(r"[^,。!?;、]+[?]?", text)
+    matches = []
+    for clause in clauses:
+        grams = pairs(clause)
+        overlap = (len(grams & obj), len(grams & summary))
+        if overlap != (0, 0):
+            matches.append((overlap, clause))
+    best = max((score for score, _ in matches), default=None)
+    for score, clause in matches:
+        if score != best:
+            continue
+        if any(marker in clause for marker in _UNCERTAIN):
+            return True
+        if payload["phase"] == "in_progress" and (
+                clause.endswith("?") or any(marker in clause for marker in _EXCEPTION)):
+            return True
+    return False
 
 
 def explicit(payload, basis):
@@ -81,11 +115,10 @@ def explicit(payload, basis):
             or not all(clean(t) for t in (payload["quote"], payload["content"]))):
         return False
     # An ordinary recurring occasion is not the conditional modality.
-    if any(full_message_claim.FRAMED.search(t) or any(marker in compact(t) for marker in
-           ("如果", "假如", "也许", "可能会", "说不定", "要是", "不一定", "或许", "未必", "假使"))
+    if any(full_message_claim.FRAMED.search(t) or any(marker in compact(t) for marker in _UNCERTAIN)
            for t in (payload["content"], payload.get("condition", ""))):
         return False
-    return True
+    return not questionable_basis(payload)
 
 
 def change(item):
