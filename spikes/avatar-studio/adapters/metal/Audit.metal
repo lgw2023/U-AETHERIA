@@ -87,7 +87,82 @@ kernel void eyes(texture2d<float> full [[texture(0)]], texture2d<float> atlas [[
 using Image = texture2d<float>;
 constexpr sampler linearZero(coord::pixel, address::clamp_to_zero, filter::linear);
 inline float4 over(float4 a,float4 b) { return a + (1-a.a)*b; }
-inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex) {
+// Source-space evaluation of eyelid.mjs and brows.mjs. Each eye occupies a
+// separate 208-pixel lane. Never interpolate across a material or lane edge.
+struct EyeData {
+    float4 columns[416*3*2];
+    uchar stroke[416*150];
+};
+inline float4 eyeColor(float2 p, int side, constant float4 *v, Image atlas, device const EyeData &data) {
+    constant float4 *reg=v+15+6*side;
+    float2 pos=p-reg[0].xy;
+    if(any(pos<0) || any(pos>=reg[0].zw)) return 0;
+    float2 q=pos+float2(208*side,0);
+    float2 mask=atlas.read(uint2(q)).rg;
+    if(!mask.r) return 0;
+    float2 lo=float2(208*side,0)+.5, hi=lo+reg[0].zw-1;
+    float2 uv=q+.5;
+    float2 offset=float2(6*v[0].y,4*v[28].x)*reg[1].xy;
+    float4 iris=atlas.sample(linearZero,clamp(uv-offset,lo,hi)+float2(0,600));
+    float3 white=atlas.read(uint2(q)+uint2(0,450)).rgb;
+    float3 ball=iris.rgb+(1-iris.a)*white;
+    float4 still=atlas.read(uint2(q)+uint2(0,600));
+    float4 low=atlas.read(uint2(q)+uint2(0,750));
+    float4 upper=atlas.read(uint2(q)+uint2(0,900));
+    float3 move=mask.g*(ball-still.rgb-(1-still.a)*white)*(1-upper.a)*(1-low.a);
+    float close=v[0].w;
+    float3 rest=atlas.read(uint2(q)+uint2(0,150)).rgb;
+    if(close==0) return float4(rest+move,1);
+    int segment=close<.5 ? 0 : 1;
+    float t=2*close-segment;
+    device const float4 *start=data.columns+2*(side*624+int(pos.x));
+    device const float4 *key=start+416*segment;
+    float4 a=key[0], b=key[416], k=mix(a,b,t);
+    float y=pos.y, s=(y-k.x)/max(.01f,k.y-k.x);
+    float aperture=mask.g*saturate(min(k.w,y+.5)-max(k.z,y-.5));
+    float3 skin=atlas.read(uint2(q)+uint2(0,300)).rgb;
+    float3 paint=mix(skin,ball,aperture);
+    float2 span=mix(reg[1].zw,reg[2].xy,close);
+    float phase=sin(M_PI_F*saturate((pos.x-span.x)/max(1.f,span.y-span.x)));
+    float fold=mix(key[1].x,key[417].x,t);
+    float d=(y-fold)/(.55+.85*phase);
+    float crease=.42*saturate(2*close)*pow(max(phase,0.f),.85f)*exp(-.5*d*d);
+    paint=mix(paint,float3(reg[2].zw,reg[3].x)/255,crease);
+    low=atlas.sample(linearZero,clamp(uv-float2(0,k.w-start[0].w),lo,hi)+float2(0,750));
+    paint+=(low.rgb-paint*low.a)*saturate(2-2*close);
+    float2 rows=clamp(round(mix(float2(a.x,b.x),float2(a.y,b.y),s)),0.f,reg[0].w-1);
+    int base=1050+segment*150;
+    float3 pigment=mix(atlas.read(uint2(q.x,base+rows.x)).rgb,
+                       atlas.read(uint2(q.x,base+150+rows.y)).rgb,t);
+    float ink=data.stroke[int(pos.y)*416+int(q.x)]/255.f;
+    float3 lid=mix(paint,pigment,ink);
+    float blend=saturate(close/.055);
+    if(blend<1) {
+        float src=mix(start[0].x,start[0].y,s);
+        upper=atlas.sample(linearZero,float2(uv.x,900+clamp(src+.5f,lo.y,hi.y)));
+        lid=mix(upper.rgb+paint*(1-upper.a),lid,blend);
+    }
+    return float4(mix(rest+move,lid,blend),1);
+}
+inline float3 browDelta(float2 p, int side, constant float4 *v, Image atlas) {
+    constant float4 *reg=v+15+6*side;
+    float2 q=p-reg[4].xy;
+    float2 span=reg[5].xy;
+    if(q.x<span.x || q.x>span.y || q.y<0 || q.y>=reg[4].w) return 0;
+    float t=(q.x-span.x)/(span.y-span.x), inner=side ? 1-t : t;
+    float2 control=side ? v[27].zw : v[27].xy;
+    float dy=-6*control.x-control.y*(4.6*sin(t*M_PI_F)+4*(inner-.5));
+    q.x+=208*side;
+    float3 mask=atlas.read(uint2(q)+uint2(0,1660)).rgb;
+    if(!mask.b || !dy) return 0;
+    float3 rest=atlas.read(uint2(q)+uint2(0,1500)).rgb;
+    float3 clean=mask.r ? atlas.read(uint2(q)+uint2(0,1580)).rgb : rest;
+    float src=q.y-dy;
+    float moved=src<0 || src>=reg[4].w ? 0 : atlas.sample(linearZero,float2(q.x+.5,1660.5+src)).r;
+    float3 ink=(reg[3].yzw/255-clean)*(1-mask.g);
+    return (moved-mask.r)*ink+saturate(abs(dy)*.5)*(clean+mask.r*ink-rest);
+}
+inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex, device const EyeData &data) {
     float head = smoothstep(0.f,360.f,1120-p.y);
     float angle = .035*v[0].x*head;
     float c=cos(angle), s=sin(angle);
@@ -96,14 +171,25 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,16> tex) {
     p.y += 4*v[0].z*smoothstep(0.f,520.f,1330-p.y);
     float4 color = tex[0].sample(linearZero,p*.5);
     if (v[1].z != 0) return color;
-    float2 q = p-float2(300,532);
-    if (all(q>=0) && all(q<float2(504,160))) {
-        float row = v[0].w ? v[0].w+8 : clamp(4+4*v[0].y,0.f,8.f);
-        float4 eye = mix(tex[1].sample(linearZero,q+float2(0,160*floor(row))),
-                         tex[1].sample(linearZero,q+float2(0,160*ceil(row))),fract(row));
-        color = over(eye,color);
+    if (p.x>300 && p.x<800 && p.y>475 && p.y<690) {
+        int side=p.x>=550;
+        float4 eye=0;
+        float3 arch=0;
+        // R01 area reconstruction. Intersect the two-pixel footprint with
+        // source texels before reduction. Preserve the original surface alpha.
+        float2 origin=floor(p-1);
+        for(int y=0;y<3;y++) for(int x=0;x<3;x++) {
+            float2 h=origin+float2(x,y);
+            float2 hit=saturate(min(h+1,p+1)-max(h,p-1));
+            float weight=.25*hit.x*hit.y;
+            eye+=weight*eyeColor(h,side,v,tex[1],data);
+            arch+=weight*browDelta(h,side,v,tex[1]);
+        }
+        float motion=max(v[0].w/.055f,max(abs(v[0].y)*6,abs(v[28].x)*4));
+        color.rgb+=smoothstep(0.f,1.f,motion)*(eye.rgb*color.a-eye.a*color.rgb);
+        color.rgb=clamp(color.rgb+arch*color.a,0.f,color.a);
     }
-    q = p-float2(514,704);
+    float2 q = p-float2(514,704);
     if (v[1].x>0 && all(q>=.5) && all(q<float2(79.5,39.5))) {
         float u = 16*v[1].x;
         float2 a=q+float2(80*floor(u),0), b=q+float2(80*ceil(u),0), d(0,40);
@@ -187,8 +273,8 @@ inline float2 bone(float2 p,constant float4 *v) {
     float a=v[0].x,b=v[0].y,c=v[1].x,d=v[1].y;
     return float2x2(d,-c,-b,a)*(p-float2(v[0].z,v[1].z))/(a*d-b*c);
 }
-inline float4 gesturePaint(float2 p,constant float4 *v,array<Image,16> tex) {
-    float4 color=facePaint(p,v,tex);
+inline float4 gesturePaint(float2 p,constant float4 *v,array<Image,16> tex, device const EyeData &data) {
+    float4 color=facePaint(p,v,tex,data);
     if (v[2].x==6) {
         float open=v[3].y;
         color=over(tex[3].sample(linearZero,bone(p,v+4)-v[12].xy),color);
@@ -207,7 +293,7 @@ inline float4 gesturePaint(float2 p,constant float4 *v,array<Image,16> tex) {
     }
     return over(tex[5].sample(linearZero,p-v[8].xy),color);
 }
-kernel void stagePaint(array<Image,16> tex [[texture(0)]], texture2d<float,access::write> dst [[texture(16)]],
+kernel void stagePaint(device const EyeData &data [[buffer(2)]], array<Image,16> tex [[texture(0)]], texture2d<float,access::write> dst [[texture(16)]],
                        device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
                        uint2 xy [[thread_position_in_grid]]) {
     float2 local = float2(xy)+.5-float2(288,680);
@@ -219,8 +305,8 @@ kernel void stagePaint(array<Image,16> tex [[texture(0)]], texture2d<float,acces
     else if(view==3) color=leftPaint(local*2+float2(470,1322),v,tex);
     else if(view==4) color=rightPaint(local,v,tex);
     else if(view==7) color=tex[0].sample(linearZero,front*.5);
-    else if(view>=5) color=gesturePaint(front,v,tex);
-    else color=facePaint(front,v,tex);
+    else if(view>=5) color=gesturePaint(front,v,tex,data);
+    else color=facePaint(front,v,tex,data);
     // Reject non-premultiplied samples, clipped edges and empty body regions.
     if (!all(isfinite(color)) || any(color.rgb > color.a+.006) || v[1].w ||
         (color.a>.5 && (any(xy==0) || xy.x+1==dst.get_width() || xy.y+1==dst.get_height())))

@@ -8,6 +8,7 @@ struct StageMotion {
     NSDictionary *index = nil;
     double blinkAt = 0, hold = -1, speechAt = -1;
     int expression = 0;
+    double aimY = 0, gazeY = 0, gazeAt = 0;
     int stride = -1, arm = -1;
     double nextWalk = 12, nextFrame = 0, resumeAt = 0;
     bool greet = false, invitationArm = false;
@@ -134,9 +135,21 @@ struct StageMotion {
                  [mood isEqual:@"engaged"] ? 1 : [mood isEqual:@"fading"] ? 4 : 0;
         act(p,t,event,speaking || listening,greeting);
         if (!blinkAt || t >= blinkAt+.22) blinkAt = t+4+arc4random_uniform(5001)*.001;
-        if (!p.face && p.book<0 && t >= blinkAt) {
+        if (event.type==Input::move || event.type==Input::press || event.type==Input::touch)
+            aimY=event.y;
+        double target=p.touch ? aimY : .38*sin(t*1.5)-.16*cos(t*.8);
+        gazeY+=(target-gazeY)*(1-exp(-clamp(t-gazeAt,0.,.5)*16));
+        gazeAt=t;
+        p.dy=gazeY;
+        if (p.face || p.book>=0) return;
+        if (t >= blinkAt) {
             double ms = (t-blinkAt)*1000;
-            p.blink = ms < 70 ? 1 : ms < 150 ? 2 : 1;
+            p.blink = smooth(ms/85)-smooth((ms-120)/100);
         }
+        float lift=.28*p.open+.34*p.touch-.18*p.blink-.14*gazeY;
+        float arch=.19*sin(t*1.9)+.28*p.touch;
+        float tilt=.38*p.g+.10*sin(t*1.3);
+        p.brows={lift-tilt,arch-tilt,lift+tilt,arch+tilt};
+        p.brows=simd_clamp(p.brows,-1.f,1.f);
     }
 };

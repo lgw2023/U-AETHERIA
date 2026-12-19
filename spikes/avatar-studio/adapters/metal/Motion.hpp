@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <simd/simd.h>
 #include <algorithm>
 using namespace std;
 static inline void check(bool ok, const char *why) {
@@ -32,7 +33,9 @@ struct Pose {
     double h = 0, g = 0;
     bool touch = false;
     double b = 0;
-    int face = 0, blink = 0;
+    int face = 0;
+    double blink = 0, dy = 0;
+    simd_float4 brows = {};
     double open = 0, smile = 0;
     int walk = -1, wave = -1;
     double travel = 0;

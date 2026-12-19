@@ -1,6 +1,8 @@
 #pragma once
 using Vec = simd_float4;
+#include "StageOptics.hpp"
 struct StageDraw {
+    StageOptics optics;
     id<MTLComputePipelineState> pipeline;
     Pose pose;
     void setup(id<MTLDevice> dev,id<MTLLibrary> lib) {
@@ -64,8 +66,13 @@ struct StageDraw {
         }
         if (!p.face && (kind==0 || kind==5 || kind==6)) {
             bind(1,@"eyes");
+            controls(15,chart[@"optics"],48);
+            rows[27] = p.brows;
+            rows[28].x = p.dy;
             if (p.open) bind(2,@"mouth");
         }
+        optics.prepare(full.device,chart,p.blink);
+        [e setBuffer:optics.data offset:0 atIndex:2];
         for(int i=0;i<16;i++) [e setTexture:slots[i] ?: slots[0] atIndex:i];
         [e setTexture:full atIndex:16];
         [e setBuffer:status offset:0 atIndex:0];

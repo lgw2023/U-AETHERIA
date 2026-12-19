@@ -15,7 +15,6 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[4]
 sys.path[:0] = [str(ROOT), str(ROOT / "spikes/avatar")]
 import base_expressions as expressions
-import natural_idle
 import work_motion
 
 
@@ -61,6 +60,56 @@ class Archive:
             f.write(self.data)
 
 
+def optics(pack, rig):
+    """Registered C03 source planes. Never bake gaze or whole blink frames."""
+    profile = rig["profile"]
+    require(profile["recipe"] == rig["link"]["base"] and profile["version"] == 1)
+    require(profile["limits"] == [6, 4] and profile["transition"] == .055)
+    atlas = Image.new("RGBA", (416, 1740))
+    columns, curves, optics = [], [], []
+    for side, (eye, arch) in enumerate(zip(profile["eyes"], rig["link"]["arches"], strict=True)):
+        require(side < 2 and eye["side"] == arch["side"] == ("right", "left")[side])
+        x, y, X, Y = eye["box"]
+        w, h = X-x, Y-y
+        require(0 < w <= 208 and 0 < h <= 150 and len(eye["keys"]) == 3)
+        def put(row, pixels):
+            atlas.paste(Image.fromarray(pixels), (208*side, row))
+
+        def plane(data, key, n=4):
+            return np.frombuffer(base64.b64decode(data[key], validate=True), np.uint8).reshape(h, w, n)
+
+        edit, gate = plane(eye, "edit", 1), plane(eye, "gate", 1)
+        require(np.all((gate == 0) | (edit != 0)) and np.all(plane(eye, "skin")[edit[..., 0] != 0, 3] == 255))
+        put(0, np.concatenate((edit*255, gate*255, edit*0), axis=2))
+        for i, name in enumerate(("base", "skin", "sclera", "iris", "lower", "upper"), 1):
+            a = plane(eye, name)
+            put(i*150, a[:, :, :3] if i <= 3 else a)
+        for i, key in enumerate(eye["keys"]):
+            put((7+i)*150, plane(key, "ink", 3))
+            table = np.array([key[k] for k in ("top", "bottom", "upper", "lower", "fold")]).T
+            require(table.shape == (w, 5) and np.all(table[:, 1] > table[:, 0]))
+            columns.extend(np.pad(table, ((0, 208-w), (0, 3))).ravel().tolist())
+            curve = np.zeros((275, 6))
+            curve[:, :2] = key["contour"]
+            for corr in eye.get("corrections", []):
+                j = 2 + 2*corr["segment"]
+                weights = np.exp(-.5*((np.arange(275)-corr["at"])/corr["sigma"])**2)
+                curve[:, j:j+2] += weights[:, None]*corr["offset"]
+            curves.extend(curve.ravel().tolist())
+        optics.extend([x, y, w, h, *eye["gain"], *eye["foldSpan"][0], *eye["foldSpan"][1],
+                       *eye["foldColor"], *arch["rgb"]])
+        x, y, X, Y = arch["box"]
+        w, h = X-x, Y-y
+        require(0 < w <= 208 and 0 < h <= 80 and 0 <= arch["span"][0] < arch["span"][1] < w)
+        optics.extend([x, y, w, h, *arch["span"], 0, 0])
+        put(1500, plane(arch, "base")[:, :, :3])
+        put(1580, plane(arch, "back", 3))
+        put(1660, np.concatenate([plane(arch, k, 1) for k in ("ink", "front", "edit")], axis=2))
+    require(len(optics) == 48)
+    pack.meta.update(optics=optics, columns=columns, curves=curves)
+    pack.add("eyes", atlas)
+
+
 def face(pack, root, rig, lips):
     for outfit in ("base", "work"):
         spec = expressions.ExpressionPackage(SimpleNamespace(root=root), outfit)
@@ -70,41 +119,7 @@ def face(pack, root, rig, lips):
             pack.add(outfit + key, half(image(data)))
             if outfit == "base" and key == "E02":
                 neutral = image(data)
-    blink = (root / natural_idle.NAME).read_bytes()
-    require(sha(blink) == natural_idle.RUNTIME_DIGEST)
-    frames = plistlib.loads(blink)["images"]
-    profile = rig["profile"]
-    require(profile["recipe"] == rig["link"]["base"] and len(profile["eyes"]) == 2)
-    # eyelid.mjs neutral opening. Store only the registered edit area. During a
-    # blink use R03's original ink within that mask, never a second whole face.
-    eyes = Image.new("RGBA", (504, 160 * 11))
-    for e in profile["eyes"]:
-        x, y, X, Y = e["box"]
-        require(300 <= x < X <= 804 and 532 <= y < Y <= 692)
-        shape = (Y-y, X-x)
-        def plane(key, channels=4):
-            raw = base64.b64decode(e[key], validate=True)
-            return np.frombuffer(raw, np.uint8).reshape(*shape, channels)
-        edit, gate = plane("edit", 1), plane("gate", 1)
-        require(np.all((gate == 0) | (edit != 0)))
-        iris = plane("iris").astype(float)
-        iris[:, :, :3] *= iris[:, :, 3:] / 255
-        def globe(p):
-            return p[:, :, :3] + (1 - p[:, :, 3:] / 255) * plane("sclera")[:, :, :3]
-        weight = (1-plane("upper")[:, :, 3:]/255) * (1-plane("lower")[:, :, 3:]/255)
-        for i in range(11):
-            if i < 9:
-                u = np.clip(np.arange(X-x) - (i-4)*profile["limits"][0]*e["gain"][0]/4, 0, X-x-1)
-                lo = u.astype(int)
-                delta = (u-lo)[None, :, None]
-                moved = iris[:, lo]*(1-delta) + iris[:, np.ceil(u).astype(int)]*delta
-                rgb = plane("base")[:, :, :3] + (globe(moved)-globe(iris))*weight
-                pixels = np.dstack([np.clip(rgb.round(), 0, 255), (gate != 0)*255]).astype(np.uint8)
-            else:
-                pixels = np.array(image(frames["B01" if i == 9 else "B02"]).crop(e["box"]))
-                pixels[:, :, 3] *= edit[:, :, 0] != 0
-            eyes.paste(Image.fromarray(pixels), (x-300, y-532+i*160))
-    pack.add("eyes", eyes)
+    optics(pack, rig)
     require(len(lips) == 34)
     mouth = Image.new("RGBA", (17*80, 80))
     for i, data in enumerate(lips):

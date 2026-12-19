@@ -445,7 +445,7 @@ struct Model {
         if (pool.file) {
             stagePose = p;
             return caps.head.contains(p.h) && caps.gaze.contains(p.g) && caps.breath.contains(p.b)
-                && p.face >= 0 && p.face < 11 && p.blink >= 0 && p.blink <= 2
+                && p.face >= 0 && p.face < 11 && p.blink >= 0 && p.blink <= 1 && abs(p.dy)<=1 && simd_all(simd_abs(p.brows)<=1)
                 && p.open >= 0 && p.open <= 1 && p.smile >= 0 && p.smile <= 1;
         }
         if (!caps.head.contains(p.h) || !caps.gaze.contains(p.g) || !caps.breath.contains(p.b))

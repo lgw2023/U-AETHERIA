@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
             [cmd waitUntilCompleted];
             if (dst && !fault) {
                 NSString *path = [NSString stringWithFormat:@"%s/%d-%d-%d-%d-%d.bgra",getenv("STAGE_FRAMES"),
-                    p.face,p.blink,int(p.open*100),p.walk,p.book>=0 ? 100+100*p.work+p.book : p.wave];
+                    p.face,int(p.blink*100),int(p.open*100),p.walk,p.book>=0 ? 100+100*p.work+p.book : p.wave];
                 check([[NSData dataWithBytes:dst.contents length:dst.length] writeToFile:path atomically:YES],"frame");
             }
             auto status = (unsigned *)r.status.contents;
@@ -105,12 +105,60 @@ int main(int argc, char **argv) {
         };
         for (int i=0;i<11;i++) render(Pose{.face=i});
         render({},true);
+        auto snapshot = [&](NSString *name,Pose p) {
+            render(p);
+            auto bytes=[r.dev newBufferWithLength:r.w*r.h*4 options:MTLResourceStorageModeShared];
+            auto cmd=[r.queue commandBuffer];
+            auto blit=[cmd blitCommandEncoder];
+            [blit copyFromTexture:r.full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                sourceSize:MTLSizeMake(r.w,r.h,1) toBuffer:bytes destinationOffset:0
+                destinationBytesPerRow:r.w*4 destinationBytesPerImage:r.w*r.h*4];
+            [blit endEncoding];
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            check(cmd.status==MTLCommandBufferStatusCompleted,"snapshot");
+            NSData *raw=[NSData dataWithBytes:bytes.contents length:bytes.length];
+            if (getenv("STAGE_MATRIX")) {
+                NSString *path=[NSString stringWithFormat:@"%s/%@.bgra",getenv("STAGE_MATRIX"),name];
+                check([raw writeToFile:path atomically:YES],"matrix");
+            }
+            return raw;
+        };
+        @autoreleasepool {
+            auto rest=snapshot(@"rest",{});
+            auto different = [&](NSString *name,Pose p) {
+                auto frame=snapshot(name,p);
+                check(![rest isEqual:frame],"expected motion");
+                auto a=(uint8_t *)rest.bytes, b=(uint8_t *)frame.bytes;
+                for (size_t i=0;i<rest.length;i+=4) {
+                    check(a[i+3]==b[i+3],"local alpha");
+                    int x=(i/4)%r.w,y=(i/4)/r.w;
+                    if (x<160 || x>415 || y<255 || y>365) check(!memcmp(a+i,b+i,4),"local edit");
+                }
+                return frame;
+            };
+            auto up=different(@"up",{.dy=-1});
+            check(![up isEqual:different(@"down",{.dy=1})],"vertical gaze");
+            different(@"diagonal",{.g=-1,.dy=1});
+            auto right=different(@"right",{.brows={1,.75,0,0}});
+            check(![right isEqual:different(@"left",{.brows={0,0,1,-.6}})],"independent brows");
+            auto last=rest;
+            for(int i=1;i<=10;i++) {
+                auto frame=different([NSString stringWithFormat:@"lid%d",i],{.blink=i*.1});
+                check(![last isEqual:frame],"continuous lids");
+                last=frame;
+            }
+            check([last isEqual:snapshot(@"closed",{.g=1,.blink=1,.dy=-1})],"occluded iris");
+            check(!r.pose({.dy=NAN},false) && !r.pose({.blink=1.01},false) &&
+                  !r.pose({.brows={0,-2,0,0}},false),"optical bounds");
+        }
+
         StageMotion m;
         m.blinkAt = 3;
         for (int i=0;i<4;i++) {
             Pose p;
             m.step(p,3+.071*i,{},nil,false);
-            check(p.blink == (i==1 || i==2 ? 2 : 1), "blink");
+            check(i ? p.blink>0 && p.blink<1 : !p.blink,"continuous blink");
             render(p);
         }
         Pose p;

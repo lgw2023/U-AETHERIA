@@ -62,6 +62,10 @@ struct StagePool {
               @"nearLeg",@"nearBoot",@"upper",@"torso",@"sleeve",@"rearTrim",@"rootTrim",
               @"right0",@"right1",@"right2",@"right3",@"right4"])
             check(images[key],"stage layer");
+        controls(index[@"columns"],416*3*8);
+        controls(index[@"curves"],275*2*3*6);
+        controls(index[@"optics"],48);
+        check([images[@"eyes"][3] isEqual:@416] && [images[@"eyes"][4] isEqual:@1740],"eye atlas");
         controls(index[@"left"],20);
         controls(index[@"arms"],12);
         controls(index[@"legs"],8);
