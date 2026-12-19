@@ -26,7 +26,7 @@ static NSRect safeArea(NSScreen *screen) {
     BOOL _openingMemory;
     BOOL _locked, _screenAsleep, _systemAsleep, _inactive;
     NSRect _restFrame, _openFrame;
-    id _globalMonitor, _localMonitor;
+    id _globalMonitor, _buttonMonitor, _localMonitor;
     NSUserDefaults *_preferences;
     BOOL _pressed, _dragging, _sleeping, _accepting, _focusOnOpen;
     NSPoint _pressPoint;
@@ -404,11 +404,8 @@ static NSRect safeArea(NSScreen *screen) {
     _tracking = nil;
     [_proximity invalidate];
     _proximity = nil;
-    if (_sleeping && _globalMonitor) {
-        [NSEvent removeMonitor:_globalMonitor];
-        _globalMonitor = nil;
-    }
-    if (!_sleeping) [self monitorPointer];
+    if (_sleeping) [self stopGlobalMonitors];
+    else [self monitorPointer];
     _perch.motionPaused = pause;
     if (_sleeping) [self collapse];
     if (_transition && pause) [self finishExpansion];
@@ -482,18 +479,25 @@ static NSRect safeArea(NSScreen *screen) {
         }];
 }
 
+- (void)stopGlobalMonitors {
+    if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
+    if (_buttonMonitor) [NSEvent removeMonitor:_buttonMonitor];
+    _globalMonitor = _buttonMonitor = nil;
+}
+
 - (void)monitorPointer {
     if (_globalMonitor || _sleeping) return;
     __weak PerchPanel *panel = self;
+    // Keep the AppKit event connection alive when pausing motion delivery.
+    // Short pauses between distant movements must not rebuild every handler.
+    if (!_buttonMonitor) {
+        _buttonMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:
+            NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown
+            handler:^(NSEvent *) { [panel lostFocus]; }];
+    }
     _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:
-        NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp |
-        NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown
+        NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp
         handler:^(NSEvent *event) {
-            if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown ||
-                event.type == NSEventTypeOtherMouseDown) {
-                [panel lostFocus];
-                return;
-            }
             NSPoint point = event.window ? NSEvent.mouseLocation : event.locationInWindow;
             [panel observeMovement:point];
         }];
@@ -527,7 +531,7 @@ static NSRect safeArea(NSScreen *screen) {
         _lastFarMove = now;
         _lastFarPoint = current;
     }
-    if (now - _lastFarMove < .25 && !perch::nearWindow(_frameCache, current, 260)) return;
+    if (now - _lastFarMove < .9 && !perch::nearWindow(_frameCache, current, 260)) return;
     [_proximity invalidate];
     _proximity = nil;
     [self monitorPointer];
@@ -549,9 +553,9 @@ static NSRect safeArea(NSScreen *screen) {
     [_perch.chat stop];
     [_proximity invalidate];
     _proximity = nil;
-    if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
+    [self stopGlobalMonitors];
     if (_localMonitor) [NSEvent removeMonitor:_localMonitor];
-    _globalMonitor = _localMonitor = nil;
+    _localMonitor = nil;
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [_tracking invalidate];

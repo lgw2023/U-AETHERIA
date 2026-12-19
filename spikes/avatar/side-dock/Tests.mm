@@ -1159,7 +1159,7 @@ void residency(NSString *path, NSString *expanded, double duration) {
     [panel close];
     [prefs removePersistentDomainForName:domain];
     assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
-    for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"localMonitor",@"hotKey"])
+    for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"buttonMonitor",@"localMonitor",@"hotKey"])
         assert(![panel valueForKey:key]);
     assert(![view valueForKey:@"releaseMood"] && ![view valueForKey:@"blink"]);
     assert(![panel valueForKey:@"pill"] && ![panel valueForKey:@"expiry"] && !mock.deliver);
@@ -1213,17 +1213,25 @@ void testPanel() {
     assert(view.probes == 0);
     NSPoint far = NSMakePoint(-50000, -50000);
     NSPoint glass = [p convertPointToScreen:NSMakePoint(110, 130)];
+    id buttons = [p valueForKey:@"buttonMonitor"];
     [p observeMovement:far];
     [p observeMovement:far];
-    [p sampleProximity:NSMakePoint(far.x + 1, far.y) at:CACurrentMediaTime()];
+    NSPoint shifted = NSMakePoint(far.x + 1, far.y);
+    CFTimeInterval now = CACurrentMediaTime();
+    [p sampleProximity:shifted at:now];
+    [p sampleProximity:shifted at:now + .5];
+    assert([p valueForKey:@"proximity"] && ![p valueForKey:@"globalMonitor"]);
+    assert(buttons && [p valueForKey:@"buttonMonitor"] == buttons);
     assert(view.probes == 0);
-    [p sampleProximity:glass at:CACurrentMediaTime()];
+    [p sampleProximity:glass at:now+.55];
+    assert(![p valueForKey:@"proximity"] && [p valueForKey:@"globalMonitor"]);
+    assert([p valueForKey:@"buttonMonitor"] == buttons);
     assert(p.hovering && !p.ignoresMouseEvents);
     [p observeMovement:far];
     [p observeMovement:far];
     [p sampleProximity:far at:CACurrentMediaTime() + 1];
     [p sampleProximity:glass at:CACurrentMediaTime() + 2];
-    assert(!p.hovering && p.ignoresMouseEvents); // settled far away, timer retired
+    assert(!p.hovering && p.ignoresMouseEvents && ![p valueForKey:@"proximity"]); // settled far away
     [p observeMovement:glass];
     assert(p.hovering && !p.ignoresMouseEvents);
     [p updatePointer:far];
