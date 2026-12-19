@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from datetime import date
 from hashlib import sha256
 import json
 import sqlite3
@@ -261,8 +262,11 @@ def chat_memory(data, now):
         start = data.get("valid_at")
         if day := data.get("plan_day"):
             word = data["time_quote"]
-            result["content"] = (data["content"].replace(word, day, 1) if word in data["content"]
-                                 else day + " " + data["content"])
+            offset = (date.fromisoformat(day) - date.fromtimestamp(now / 1000)).days
+            relative = {-1: "昨天", 0: "今天", 1: "明天", 2: "后天"}.get(offset)
+            label = f"{relative}（{day}）" if relative else day
+            result["content"] = (data["content"].replace(word, label, 1) if word in data["content"]
+                                 else label + " " + data["content"])
         # Unresolved relative times have no reliable anchor. Never advance phase.
         follow_up = (phase not in ("completed", "cancelled") and start is not None
                      and start <= now and data.get("precision") != "relative")

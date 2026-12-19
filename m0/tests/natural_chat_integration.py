@@ -127,7 +127,7 @@ async def reviewed_plan(s):
     memory, = s.endpoint.archives[prompt]["memory"]
     from datetime import datetime
     day = datetime.fromtimestamp(detail["payload"]["valid_at"] / 1000).date().isoformat()
-    assert memory == dict(type="summary", content=day + " 我计划去西湖旅游。",
+    assert memory == dict(type="summary", content=f"明天（{day}） 我计划去西湖旅游。",
                           event=dict(actor="owner", phase="planned", follow_up=False)), memory
     print("review receipt and separately authorized plan recalled without local IDs", flush=True)
 

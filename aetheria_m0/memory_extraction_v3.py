@@ -31,7 +31,8 @@ Example: {"schema":"memory_extraction_v3","kind":"relation","speaker":"owner","e
 "from":{"external_id":"p1","mention":"Kai"},"to":"owner","relation":"debate coach",
 "direction":"directed","state":"confirmed"}
 Required common fields: schema, kind, speaker="owner", evidence_id="source", quote (exact complete input),
-content (standalone summary <=180 characters in the input language with original names and speaker perspective),
+content (standalone summary <=180 characters in the input language with original names and speaker perspective,
+never put protocol labels such as "owner" in content; for a standalone statement copy the input verbatim),
 modality (asserted/planned/reported/conditional/corrected/denied). Preserve attribution, uncertainty,
 timing and exceptions. Never turn requests, hearsay or plans into outcomes. Use corrected for a correction,
 keeping the actual phase. Optional condition (required if conditional), time_quote (exact excerpt).
@@ -63,7 +64,8 @@ event, not a promise. Keep its time_quote verbatim in content and location separ
 Only a stable owner preference uses the exception {"schema":"memory_extraction_v3","kind":"fact","fact":{...}}.
 The INNER fact object alone has exactly: schema="%s", kind="fact",%s source_quote (entire input),
 speaker="owner", subject="owner", topic (one of %s), phase="standing", reported=false, negated (boolean),
-action, object, condition, time_scope (verbatim spans or null, include at least action or object),
+action, object, condition, time_scope (each is a SINGLE verbatim string or null, never arrays or objects;
+include at least action or object; for 一直喜欢吃苹果 use action="喜欢吃", object="苹果", time_scope="一直"),
 beneficiary=null, target_id=null, target_version=null. A single choice never implies a preference.""" % (
     MEMORY_SCHEMA, _FACT_SCOPE, ", ".join(SLOTS))
 
