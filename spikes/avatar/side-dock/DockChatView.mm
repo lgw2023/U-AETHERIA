@@ -1,0 +1,435 @@
+#import "DockChatView.h"
+#import <QuartzCore/QuartzCore.h>
+#include <algorithm>
+
+namespace {
+NSColor *ink(BOOL light, CGFloat alpha = 1) {
+    return light ? [NSColor colorWithSRGBRed:.14 green:.13 blue:.26 alpha:alpha]
+                 : [NSColor colorWithSRGBRed:.99 green:.98 blue:1 alpha:alpha];
+}
+
+NSColor *lilac(BOOL light, CGFloat alpha = 1) {
+    return light ? [NSColor colorWithSRGBRed:.33 green:.22 blue:.65 alpha:alpha]
+                 : [NSColor colorWithSRGBRed:.83 green:.77 blue:1 alpha:alpha];
+}
+
+void glass(NSView *view, CGFloat radius, NSColor *fill, NSColor *edge) {
+    view.wantsLayer = YES;
+    view.layer.cornerRadius = radius;
+    view.layer.backgroundColor = fill.CGColor;
+    view.layer.borderWidth = .75;
+    view.layer.borderColor = edge.CGColor;
+    view.layer.masksToBounds = YES;
+}
+
+NSTextField *label(NSView *parent, NSString *text, CGFloat size) {
+    NSTextField *field = [NSTextField wrappingLabelWithString:text];
+    field.font = [NSFont systemFontOfSize:size];
+    [parent addSubview:field];
+    return field;
+}
+
+NSButton *button(NSView *parent, id target, SEL action, NSString *hint) {
+    NSButton *b = [NSButton buttonWithTitle:@"" target:target action:action];
+    b.bordered = NO;
+    b.focusRingType = NSFocusRingTypeNone;
+    b.toolTip = hint;
+    b.accessibilityLabel = hint;
+    b.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+    [parent addSubview:b];
+    return b;
+}
+
+void symbol(NSButton *b, NSString *name, CGFloat size) {
+    b.image = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:b.toolTip]
+        imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size
+            weight:NSFontWeightMedium]];
+}
+
+CGFloat measure(NSTextField *field, CGFloat width) {
+    return ceil([field.cell cellSizeForBounds:NSMakeRect(0,0,width,CGFLOAT_MAX)].height);
+}
+
+NSScrollView *scroll(NSView *parent, NSView *content) {
+    NSScrollView *s = [NSScrollView new];
+    s.drawsBackground = NO;
+    s.borderType = NSNoBorder;
+    s.scrollerStyle = NSScrollerStyleOverlay;
+    s.autohidesScrollers = YES;
+    s.hasVerticalScroller = YES;
+    s.documentView = content;
+    [parent addSubview:s];
+    return s;
+}
+}
+
+@interface DockStack : NSView
+@end
+@implementation DockStack
+- (BOOL)isFlipped { return YES; }
+@end
+
+@interface DockEditor : NSTextView
+@property(nonatomic, copy) void (^submit)(void);
+@end
+@implementation DockEditor
+- (void)keyDown:(NSEvent *)event {
+    // Decide before interpretKeyEvents can commit the candidate and clear markedRange.
+    if ((event.keyCode == 36 || event.keyCode == 76) && !self.hasMarkedText) {
+        if (event.modifierFlags & NSEventModifierFlagShift) [self insertNewlineIgnoringFieldEditor:self];
+        else self.submit();
+        return;
+    }
+    [super keyDown:event];
+}
+@end
+
+@interface DockRow : DockStack
+@property(nonatomic) DockMessage *message;
+@property(nonatomic, readonly) NSButton *chip, *details;
+@property(nonatomic) BOOL opened, disclosed;
+@property(nonatomic) CGFloat reveal;
+@property(nonatomic, copy) void (^resize)(void);
+- (CGFloat)arrange:(CGFloat)width light:(BOOL)light;
+@end
+
+@implementation DockRow {
+    NSTextField *_copy, *_body, *_source, *_tech;
+    DockStack *_card, *_echo;
+}
+
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    _echo = [DockStack new];
+    [self addSubview:_echo];
+    _copy = label(self, @"", 15);
+    _copy.selectable = YES;
+    return self;
+}
+
+- (void)setMessage:(DockMessage *)message {
+    _message = message;
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.lineSpacing = 4;
+    style.lineBreakMode = NSLineBreakByWordWrapping;
+    _copy.attributedStringValue = [[NSAttributedString alloc] initWithString:message.text attributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:message.fromUser ? 13.5 : 15],
+        NSParagraphStyleAttributeName: style
+    }];
+    DockMemoryCard *memory = message.memory;
+    if (!memory || _chip) return;
+    _chip = button(self, self, @selector(toggleMemory:), @"查看记忆");
+    _card = [DockStack new];
+    [self addSubview:_card];
+    _body = label(_card, memory.body, 13);
+    _source = label(_card, memory.source, 11);
+    _details = button(_card, self, @selector(toggleDetails:), @"技术详情");
+    _details.font = [NSFont systemFontOfSize:11];
+    DockTechDetail *d = memory.detail;
+    _tech = label(_card, [NSString stringWithFormat:@"模型  %@\n路由  %@\n人格  %@",
+        d.model, d.route, d.persona], 11);
+}
+
+- (void)toggleMemory:(id)sender {
+    _opened = !_opened;
+    _disclosed = NO;
+    _resize();
+}
+
+- (void)toggleDetails:(id)sender {
+    _disclosed = !_disclosed;
+    _resize();
+}
+
+- (CGFloat)arrange:(CGFloat)width light:(BOOL)light {
+    BOOL user = _message.fromUser;
+    CGFloat w = user ? std::min(ceil(_copy.intrinsicContentSize.width) + 4, width * .8) : width - 12;
+    CGFloat h = measure(_copy, w);
+    _copy.textColor = ink(light, user ? .88 : 1);
+    _copy.frame = NSMakeRect(user ? width - w - 13 : 1, user ? 8 : 0, w, h);
+    _echo.hidden = !user;
+    if (user) {
+        _echo.frame = NSMakeRect(width-w-26,0,w+26,h+16);
+        glass(_echo,17,lilac(light,.12),lilac(light,.14));
+        return h + 16;
+    }
+    if (!_chip) return h;
+    _chip.title = [NSString stringWithFormat:@"✦  %@  %@", _message.memory.title, _opened ? @"⌃" : @"⌄"];
+    _chip.contentTintColor = lilac(light);
+    _chip.wantsLayer = YES;
+    _chip.layer.shadowOpacity = .28;
+    _chip.layer.shadowRadius = 5;
+    _chip.layer.shadowOffset = CGSizeZero;
+    _chip.layer.shadowColor = lilac(light).CGColor;
+    _chip.frame = NSMakeRect(2,h+7,MIN(width, MAX(84., _chip.intrinsicContentSize.width+20)),25);
+    glass(_chip, 12.5, lilac(light,.12), lilac(light,.34));
+    _chip.layer.masksToBounds = NO;
+    h += 32;
+    CGFloat inner = width - 36;
+    CGFloat bodyHeight = measure(_body,inner);
+    _body.frame = NSMakeRect(14,10,inner,bodyHeight);
+    _body.textColor = ink(light);
+    _source.frame = NSMakeRect(14,bodyHeight+14,inner,16);
+    _source.textColor = ink(light,.68);
+    _details.frame = NSMakeRect(10,bodyHeight+33,68,18);
+    _details.title = _disclosed ? @"技术详情  ▾" : @"技术详情  ▸";
+    _details.contentTintColor = ink(light,.67);
+    _tech.frame = NSMakeRect(14,bodyHeight+55,inner,measure(_tech,inner));
+    _tech.textColor = ink(light,.8);
+    _tech.hidden = !_disclosed;
+    CGFloat full = bodyHeight + 59 + (_disclosed ? NSHeight(_tech.frame)+5 : 0);
+    _card.frame = NSMakeRect(2,h+7,width-8,round(full * _reveal));
+    _card.hidden = !_reveal;
+    glass(_card, 15, [NSColor colorWithWhite:1 alpha:light ? .5 : .075], lilac(light,.24));
+    return h + round((full+7) * _reveal);
+}
+@end
+
+@interface DockChatView () <NSTextViewDelegate>
+@end
+
+@implementation DockChatView {
+    id<DockChatService> _service;
+    id<DockTurnStream> _stream;
+    NSUInteger _generation;
+    NSTextField *_status, *_placeholder, *_spark;
+    NSButton *_pin, *_fold, *_send;
+    NSScrollView *_flow, *_input;
+    DockStack *_stack, *_composer;
+    DockEditor *_entry;
+    NSTimer *_animation;
+    CGFloat _inputHeight;
+}
+
+- (BOOL)isFlipped { return YES; }
+- (NSTextView *)editor { return _entry; }
+- (BOOL)streaming { return _stream != nil; }
+
+- (instancetype)initWithService:(id<DockChatService>)service {
+    if (!(self = [super initWithFrame:NSMakeRect(0,0,336,412)])) return nil;
+    self.wantsLayer = YES;
+    _service = service;
+    _status = label(self, @"栖光  ·  在你桌边", 13);
+    _status.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    _pin = button(self, self, @selector(pin:), @"固定展开");
+    _fold = button(self, self, @selector(fold:), @"收起  Esc");
+    _stack = [DockStack new];
+    _flow = scroll(self, _stack);
+    _composer = [DockStack new];
+    [self addSubview:_composer];
+    _entry = [[DockEditor alloc] initWithFrame:NSMakeRect(0,0,264,20)];
+    _entry.drawsBackground = NO;
+    _entry.richText = NO;
+    _entry.allowsUndo = YES;
+    _entry.font = [NSFont systemFontOfSize:14];
+    _entry.textContainer.lineFragmentPadding = 0;
+    _entry.textContainer.widthTracksTextView = YES;
+    _entry.verticallyResizable = YES;
+    _entry.horizontallyResizable = NO;
+    _entry.autoresizingMask = NSViewWidthSizable;
+    _entry.delegate = self;
+    __weak DockChatView *weak = self;
+    _entry.submit = ^{ [weak submit]; };
+    _placeholder = label(_composer, @"回应栖光…", 14);
+    _input = scroll(_composer, _entry);
+    _input.hasVerticalScroller = NO;
+    _send = button(_composer, self, @selector(sendOrStop:), @"发送");
+    _spark = label(nil, @"✦", 17);
+    _spark.wantsLayer = YES;
+    _inputHeight = 20;
+    for (DockMessage *m in service.initialMessages) [self append:m];
+    self.light = NO;
+    [self refreshStream];
+    return self;
+}
+
+- (DockRow *)append:(DockMessage *)message {
+    DockRow *row = [DockRow new];
+    row.message = message;
+    __weak DockChatView *weak = self;
+    row.resize = ^{ [weak resizeContent]; };
+    [_stack addSubview:row];
+    return row;
+}
+
+- (void)setLight:(BOOL)light {
+    _light = light;
+    self.appearance = [NSAppearance appearanceNamed:light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
+    _entry.textColor = _entry.insertionPointColor = ink(light);
+    _placeholder.textColor = ink(light,.58);
+    _status.textColor = ink(light,.82);
+    _spark.textColor = lilac(light);
+    _fold.contentTintColor = ink(light,.7);
+    _send.contentTintColor = light ? NSColor.whiteColor : ink(YES);
+    glass(_send,16,lilac(light,.95),lilac(light,.35));
+    glass(_composer,23,[NSColor colorWithWhite:1 alpha:light ? .64 : .105],ink(light,.18));
+    self.pinned = _pinned;
+    self.needsLayout = YES;
+}
+
+- (void)setPinned:(BOOL)pinned {
+    _pinned = pinned;
+    _pin.toolTip = pinned ? @"取消固定" : @"固定展开";
+    _pin.accessibilityLabel = _pin.toolTip;
+    symbol(_pin, pinned ? @"pin.fill" : @"pin", 14);
+    _pin.contentTintColor = pinned ? lilac(_light) : ink(_light,.7);
+}
+
+- (void)setMirrored:(BOOL)mirrored {
+    if (_mirrored == mirrored) return;
+    _mirrored = mirrored;
+    self.needsLayout = YES;
+}
+
+- (void)pin:(id)sender { self.pinned = !_pinned; }
+- (void)fold:(id)sender { if (_collapse) _collapse(); }
+
+- (void)layout {
+    [super layout];
+    CGFloat w = NSWidth(self.bounds);
+    _status.frame = NSMakeRect(_mirrored ? w-194 : 62, 6, 132, 22);
+    _pin.frame = NSMakeRect(_mirrored ? 33 : w-61, 0, 30, 30);
+    _fold.frame = NSMakeRect(_mirrored ? 0 : w-28, 0, 30, 30);
+    symbol(_fold, _mirrored ? @"chevron.left" : @"chevron.right", 13);
+    [self arrange:NO];
+}
+
+- (void)arrange:(BOOL)forceBottom {
+    NSRect visible = _flow.documentVisibleRect;
+    BOOL follow = forceBottom || NSMaxY(visible) >= NSHeight(_stack.frame)-3;
+    CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+    CGFloat bar = 26 + _inputHeight;
+    _composer.frame = NSMakeRect(0,h-bar,w,bar);
+    _input.frame = NSMakeRect(17,13,w-68,_inputHeight);
+    _placeholder.frame = NSMakeRect(17,13,w-68,21);
+    _send.frame = NSMakeRect(w-39,bar-39,32,32);
+    _flow.frame = NSMakeRect(0,54,w,MAX(1,h-bar-66));
+    CGFloat y = 4;
+    for (DockRow *row in _stack.subviews) {
+        CGFloat height = [row arrange:w-4 light:_light];
+        if (_stream && row == _stack.subviews.lastObject) {
+            if (_spark.superview != row) [row addSubview:_spark];
+            _spark.frame = NSMakeRect(2,height+2,24,23);
+            height += 26;
+        }
+        row.frame = NSMakeRect(0,y,w-4,height);
+        y += height + (row.message.fromUser ? 13 : 19);
+    }
+    _stack.frame = NSMakeRect(0,0,w,MAX(y-14,NSHeight(_flow.bounds)));
+    if (follow) [_stack scrollPoint:NSMakePoint(0, NSHeight(_stack.frame)-NSHeight(_flow.bounds))];
+}
+
+- (void)textDidChange:(NSNotification *)notification {
+    _placeholder.hidden = _entry.string.length > 0;
+    [self resizeContent];
+}
+
+- (void)resizeContent {
+    [_animation invalidate];
+    [_entry.layoutManager ensureLayoutForTextContainer:_entry.textContainer];
+    NSRect used = [_entry.layoutManager usedRectForTextContainer:_entry.textContainer];
+    CGFloat line = ceil([_entry.layoutManager defaultLineHeightForFont:_entry.font]);
+    CGFloat bottom = MAX(NSMaxY(used), NSMaxY(_entry.layoutManager.extraLineFragmentRect));
+    CGFloat target = std::clamp(ceil(bottom), 20., line * 4);
+    CGFloat start = _inputHeight;
+    BOOL resizing = NO;
+    for (DockRow *row in _stack.subviews)
+        if (row.reveal != (row.opened ? 1 : 0)) resizing = YES;
+    if (!resizing && target == start) {
+        [self arrange:NO];
+        return;
+    }
+    __weak DockChatView *weak = self;
+    CFTimeInterval began = CACurrentMediaTime();
+    void (^step)(CGFloat) = ^(CGFloat t) {
+        DockChatView *view = weak;
+        if (!view) return;
+        view->_inputHeight = round(start + (target-start)*t);
+        for (DockRow *row in view->_stack.subviews) {
+            row.reveal += ((row.opened ? 1 : 0) - row.reveal) * t;
+        }
+        [view arrange:NO];
+    };
+    if (_reducedMotion || self.hidden) { step(1); return; }
+    _animation = [NSTimer scheduledTimerWithTimeInterval:1./60 repeats:YES block:^(NSTimer *timer) {
+        CGFloat t = MIN(1.,(CACurrentMediaTime()-began)/.2);
+        step(1 - pow(1-t,3));
+        if (t >= 1 || !weak) [timer invalidate];
+    }];
+}
+
+- (void)setReducedMotion:(BOOL)reduced {
+    _reducedMotion = reduced;
+    if (reduced) {
+        [_animation invalidate];
+        [self resizeContent];
+        [_send.layer removeAllAnimations];
+    }
+    [self refreshStream];
+}
+
+- (void)refreshStream {
+    if (!_reducedMotion && !self.hidden) {
+        CATransition *fade = [CATransition animation];
+        fade.duration = .16;
+        [_send.layer addAnimation:fade forKey:@"icon"];
+    }
+    _send.toolTip = _stream ? @"停止" : @"发送";
+    _send.accessibilityLabel = _send.toolTip;
+    symbol(_send, _stream ? @"stop.fill" : @"arrow.up", 15);
+    _spark.hidden = !_stream;
+    [_spark.layer removeAllAnimations];
+    if (_stream && !_reducedMotion) {
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        pulse.fromValue = @.32;
+        pulse.toValue = @1;
+        pulse.duration = .68;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = HUGE_VALF;
+        [_spark.layer addAnimation:pulse forKey:@"pulse"];
+    }
+}
+
+- (void)stop {
+    if (!_stream) return;
+    ++_generation;
+    [_stream cancel];
+    _stream = nil;
+    DockRow *row = (DockRow *)_stack.subviews.lastObject;
+    if (!row.message.text.length) [row removeFromSuperview];
+    [self refreshStream];
+    [self arrange:NO];
+}
+
+- (void)sendOrStop:(id)sender {
+    if (_stream) [self stop];
+    else [self submit];
+    [self.window makeFirstResponder:_entry];
+}
+
+- (void)submit {
+    if (_stream || _entry.hasMarkedText) return;
+    NSString *text = [_entry.string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!text.length) return;
+    [self append:[[DockMessage alloc] initWithText:text fromUser:YES memory:nil]];
+    DockRow *row = [self append:[[DockMessage alloc] initWithText:@"" fromUser:NO memory:nil]];
+    _entry.string = @"";
+    [_entry.undoManager removeAllActionsWithTarget:_entry];
+    _placeholder.hidden = NO;
+    [self resizeContent];
+    NSUInteger generation = ++_generation;
+    __weak DockChatView *weak = self;
+    _stream = [_service replyTo:text update:^(DockMessage *message, BOOL final) {
+        DockChatView *view = weak;
+        if (!view || generation != view->_generation || !view.streaming) return;
+        row.message = message;
+        if (final) {
+            view->_stream = nil;
+            [view refreshStream];
+        }
+        [view arrange:NO];
+    }];
+    [self refreshStream];
+    [self arrange:YES];
+}
+@end

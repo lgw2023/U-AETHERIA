@@ -1,0 +1,207 @@
+#import "PerchAvatarLayer.h"
+#import "PerchGeometry.h"
+#import <ImageIO/ImageIO.h>
+#import <Accelerate/Accelerate.h>
+#include <algorithm>
+#include <vector>
+
+namespace {
+// Decode at bounded preview resolution. Keep the same pixels for drawing and picking.
+CGImageRef readPNG(NSString *path) CF_RETURNS_RETAINED {
+    NSURL *url = [NSURL fileURLWithPath:path.stringByExpandingTildeInPath];
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, nullptr);
+    if (!source) return nullptr;
+    CGImageRef image = nullptr;
+    if (CGImageSourceGetType(source) && CFEqual(CGImageSourceGetType(source), CFSTR("public.png"))) {
+        NSDictionary *options = @{(id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+                                  (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+                                  (id)kCGImageSourceThumbnailMaxPixelSize: @512};
+        image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+    }
+    CFRelease(source);
+    return image;
+}
+
+void star(CGContextRef c, CGFloat x, CGFloat y, CGFloat r) {
+    CGContextSaveGState(c);
+    CGContextTranslateCTM(c, x, y);
+    CGContextScaleCTM(c, r * 0.82, r);
+    CGContextMoveToPoint(c, 0, 1);
+    for (int i = 0; i < 4; ++i) {
+        CGContextAddCurveToPoint(c, 0.14, 0.23, 0.23, 0.14, 1, 0);
+        CGContextRotateCTM(c, -M_PI_2);
+    }
+    CGContextFillPath(c);
+    CGContextRestoreGState(c);
+}
+
+CGImageRef badge() CF_RETURNS_RETAINED {
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(nullptr, 240, 240, 8, 0, rgb, kCGImageAlphaPremultipliedLast);
+    CGContextScaleCTM(c, 3, 3);
+    CGRect disc = CGRectMake(12, 12, 56, 56);
+    CGContextSaveGState(c);
+    CGContextAddEllipseInRect(c, disc);
+    CGContextClip(c);
+    CGFloat colors[] = {0.65,0.62,1,1, 0.27,0.24,0.52,1, 0.09,0.09,0.2,1};
+    CGGradientRef g = CGGradientCreateWithColorComponents(rgb, colors, nullptr, 3);
+    CGContextDrawRadialGradient(c, g, {27,62}, 0, {27,62}, 55, kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(g);
+    CGContextRestoreGState(c);
+    CGContextSetLineWidth(c, 0.85);
+    CGContextSetRGBStrokeColor(c, 0.89, 0.87, 1, 0.85);
+    CGContextStrokeEllipseInRect(c, disc);
+    CGContextSetRGBStrokeColor(c, 0.87, 0.83, 1, 0.45);
+    CGContextAddArc(c, 40, 40, 24, 3.45, 5.9, false);
+    CGContextStrokePath(c);
+    CGContextSetRGBFillColor(c, 1, 0.91, 0.69, 1);
+    star(c, 39, 40, 18);
+    star(c, 13, 64, 5);
+    CGContextSetRGBFillColor(c, 1, 1, 1, 1);
+    star(c, 39, 40, 11);
+    star(c, 52, 51, 4);
+    star(c, 6, 53, 2.3);
+    CGImageRef result = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    CGColorSpaceRelease(rgb);
+    return result;
+}
+}
+
+@implementation PerchAvatarLayer {
+    std::vector<uint8_t> _alpha;
+    size_t _w, _h, _stride, _left, _top;
+}
+
+- (instancetype)initWithPNG:(NSString *)path {
+    return [self initWithPNG:path preserveCanvas:NO];
+}
+
+- (instancetype)initWithPNG:(NSString *)path preserveCanvas:(BOOL)preserve {
+    if (!(self = [super init])) return nil;
+    CGImageRef image = path ? readPNG(path) : badge();
+    if (!image) return nil;
+    _w = CGImageGetWidth(image);
+    _h = CGImageGetHeight(image);
+    _stride = _w;
+    _alpha.resize(_w * _h);
+    CGContextRef mask = CGBitmapContextCreate(_alpha.data(), _w, _h, 8, _w, nullptr, kCGImageAlphaOnly);
+    CGContextDrawImage(mask, CGRectMake(0, 0, _w, _h), image);
+    CGContextRelease(mask);
+    if (preserve && std::none_of(_alpha.begin(), _alpha.end(), [](uint8_t a) { return a; })) {
+        CGImageRelease(image);
+        return nil;
+    }
+    if (path && !preserve) {
+        // Fit the visible art, even when the source uses a padded registration canvas.
+        // Ignore near-invisible resampling debris when fitting a portrait.
+        // Registered pairs never crop. Keep faint art if the whole PNG is faint.
+        const uint8_t floor = *std::max_element(_alpha.begin(), _alpha.end()) > 5 ? 5 : 0;
+        size_t right = 0, bottom = 0;
+        _left = _w;
+        _top = _h;
+        for (size_t y = 0; y < _h; ++y) {
+            for (size_t x = 0; x < _w; ++x) {
+                if (_alpha[y * _stride + x] <= floor) continue;
+                _left = std::min(x, _left);
+                _top = std::min(y, _top);
+                right = std::max(x + 1, right);
+                bottom = std::max(y + 1, bottom);
+            }
+        }
+        if (!right) { CGImageRelease(image); return nil; }
+        _w = right - _left;
+        _h = bottom - _top;
+        CGImageRef crop = CGImageCreateWithImageInRect(image, CGRectMake(_left, _top, _w, _h));
+        CGImageRelease(image);
+        if (!crop) return nil;
+        image = crop;
+    }
+    CGFloat scale = path ? std::min(108.0 / _w, 124.0 / _h) : 1.0 / 3;
+    self.bounds = CGRectMake(0, 0, _w * scale, _h * scale);
+    // Keep registered pairs fixed. Bring a cropped portrait into the arc.
+    CGFloat x = preserve ? 67 : 73;
+    self.position = CGPointMake(x, 142);
+    self.contents = (__bridge id)image;
+    CGImageRelease(image);
+    return self;
+}
+
+// Blur premultiplied pixels once on the CPU. The window's behind-window
+// material cannot blur layers from its own window.
+- (CALayer *)frostedBackdrop {
+    CGSize size = self.bounds.size;
+    size_t w = ceil(size.width * 2), h = ceil(size.height * 2);
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(nullptr, w, h, 8, 4 * w, rgb, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!c) return nil;
+    CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), (__bridge CGImageRef)self.contents);
+    std::vector<uint8_t> pixels(4 * w * h);
+    vImage_Buffer src = {CGBitmapContextGetData(c), h, w, 4 * w};
+    vImage_Buffer dest = {pixels.data(), h, w, 4 * w};
+    Pixel_8888 clear = {};
+    if (vImageTentConvolve_ARGB8888(&src, &dest, nullptr, 0, 0, 27, 27, clear,
+                                    kvImageBackgroundColorFill) == kvImageNoError) {
+        memcpy(src.data, dest.data, pixels.size());
+    }
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    CALayer *plate = [CALayer layer];
+    plate.contents = (__bridge id)image;
+    CGImageRelease(image);
+    plate.frame = self.frame;
+    plate.opacity = .56;
+    return plate;
+}
+
+- (BOOL)breathingCrossesPoint:(CGPoint)point {
+    // Only a mixed strip of transparent and painted pixels needs resampling.
+    CGFloat scale = _w / self.bounds.size.width;
+    CGAffineTransform inv = CGAffineTransformInvert(self.affineTransform);
+    CGPoint p = CGPointApplyAffineTransform(CGPointMake(point.x - self.position.x,
+                                                        point.y - self.position.y), inv);
+    CGFloat x = _w * .5 + p.x * scale, y = _h * .5 + p.y * scale;
+    CGFloat travel = perch::breath * scale;
+    int left = floor(std::min(x, x - inv.c * travel));
+    int right = floor(std::max(x, x - inv.c * travel));
+    bool opaque = false, clear = false;
+    for (int j = floor(y - inv.d * travel); j <= y; ++j) {
+        for (int i = left; i <= right; ++i) {
+            if (i >= 0 && j >= 0 && i < (int)_w && j < (int)_h &&
+                _alpha[(_top + _h - 1 - j) * _stride + _left + i]) opaque = true;
+            else clear = true;
+        }
+    }
+    return opaque && clear;
+}
+
+- (BOOL)coversPointInParent:(CGPoint)point {
+    return [self nearPointInParent:point radius:0];
+}
+
+- (BOOL)nearPointInParent:(CGPoint)point radius:(CGFloat)radius {
+    // Use the animated position, then undo the tilt about the layer center.
+    CALayer *visible = self.presentationLayer ?: self;
+    CGPoint p = CGPointApplyAffineTransform(CGPointMake(point.x - visible.position.x,
+                                                        point.y - visible.position.y),
+                                            CGAffineTransformInvert(visible.affineTransform));
+    CGSize size = self.bounds.size;
+    p.x += size.width / 2;
+    p.y += size.height / 2;
+    if (!CGRectContainsPoint(CGRectInset(self.bounds, -radius, -radius), p)) return NO;
+    CGFloat scale = _w / size.width;
+    CGFloat x = p.x * scale, y = p.y * scale;
+    CGFloat r = radius * scale / hypot(visible.affineTransform.a, visible.affineTransform.b);
+    int x0 = std::max(0., floor(x - r)), x1 = std::min(double(_w - 1), floor(x + r));
+    int y0 = std::max(0., floor(y - r)), y1 = std::min(double(_h - 1), floor(y + r));
+    for (int j = y0; j <= y1; ++j) {
+        for (int i = x0; i <= x1; ++i) {
+            if (!_alpha[(_top + _h - 1 - j) * _stride + _left + i]) continue;
+            if (!radius || hypot(i + .5 - x, j + .5 - y) <= r) return YES;
+        }
+    }
+    return NO;
+}
+@end

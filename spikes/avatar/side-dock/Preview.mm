@@ -1,0 +1,216 @@
+#import "DockChatView.h"
+#import "DockMockChatService.h"
+// Offline comparison. Only the desktop and system blur are simulated.
+// All foreground layers, including the glass highlights, come from PerchView.
+#import "PerchView.h"
+#import "PerchGeometry.h"
+#import "PerchAvatarLayer.h"
+
+// Two registered, synthetic PNGs let the preview exercise the full loader
+// without redistributing art. The palms belong to the sharp foreground.
+static BOOL fixture(NSString *path, BOOL front) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:324 pixelsHigh:372 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    CGContextRef c = NSGraphicsContext.currentContext.CGContext;
+    CGContextScaleCTM(c, 3, 3);
+    CGContextClearRect(c, CGRectMake(0, 0, 108, 124));
+    auto oval = [c](CGRect rect, unsigned rgb) {
+        CGContextSetRGBFillColor(c, (rgb >> 16) / 255., ((rgb >> 8) & 255) / 255., (rgb & 255) / 255., 1);
+        CGContextFillEllipseInRect(c, rect);
+    };
+    if (front) {
+        oval(CGRectMake(8, 46, 79, 70), 0x39375e);
+        NSGradient *glaze = [[NSGradient alloc] initWithStartingColor:NSColor.whiteColor
+            endingColor:[NSColor colorWithSRGBRed:.65 green:.63 blue:.97 alpha:1]];
+        [glaze drawInBezierPath:[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(9, 47, 77, 68)] angle:-60];
+        oval(CGRectMake(14, 56, 64, 45), 0x302d55);
+        for (CGFloat x : {29., 55.}) {
+            oval(CGRectMake(x, 74, 6, 12), 0xffdf99);
+            oval(CGRectMake(x + 1, 80, 3, 5), 0xffffff);
+            oval(CGRectMake(x - 2, 68, 9, 2), 0xe19399);
+        }
+        oval(CGRectMake(40, 71, 7, 4), 0xe4deff);
+        oval(CGRectMake(39, 72.5, 9, 4), 0x302d55);
+        for (CGFloat y : {24., 45.}) {
+            oval(CGRectMake(61, y, 20, 15), 0x403962);
+            oval(CGRectMake(62, y + 1, 18, 13), 0xe8e4ff);
+            oval(CGRectMake(64, y + 7, 11, 6), 0xffffff);
+        }
+    } else {
+        oval(CGRectMake(51, 5, 56, 66), 0x7365da);
+        oval(CGRectMake(52, 36, 54, 22), 0xf9c16d);
+        oval(CGRectMake(80, 19, 10, 10), 0xfce5a4);
+    }
+    [NSGraphicsContext restoreGraphicsState];
+    return [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+}
+
+static void backdrop(CGContextRef c, BOOL light, BOOL glass) {
+    CGFloat night[] = {.09,.11,.21,1, .21,.28,.41,1, .08,.12,.22,1};
+    CGFloat day[] = {.66,.72,.86,1, .82,.85,.95,1, .55,.65,.81,1};
+    CGFloat obsidian[] = {.12,.13,.21,1, .21,.23,.33,1, .13,.15,.24,1};
+    CGFloat pearl[] = {.84,.87,.95,1, .95,.95,1,1, .78,.81,.91,1};
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGGradientRef g = CGGradientCreateWithColorComponents(rgb,
+        glass ? (light ? pearl : obsidian) : (light ? day : night), nullptr, 3);
+    CGContextDrawLinearGradient(c, g, {0, 0}, {40, 300},
+        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(g);
+    CGColorSpaceRelease(rgb);
+}
+
+static BOOL drawColumn(CGContextRef c, NSInteger index, NSString *path, NSString *backPath, BOOL white) {
+    BOOL light = white || index >= 2, hover = index % 2;
+    PerchDockSide side = white && index >= 2 ? PerchLeft : PerchRight;
+    PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:backPath != nil];
+    PerchAvatarLayer *back = backPath ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
+    if (!front || (backPath && !back)) return NO;
+    PerchView *view = [[PerchView alloc] initWithAvatar:front back:back];
+    view.dockSide = side;
+    view.materialMode = light ? PerchLight : PerchDark;
+    view.motionPaused = NO;
+    CGFloat extension = hover ? perch::lift : 0;
+    [view displayExtension:extension];
+
+    CGContextSaveGState(c);
+    CGContextTranslateCTM(c, index * 196, 0);
+    CGContextClipToRect(c, CGRectMake(0, 0, 195, 324));
+    if (white) {
+        CGContextSetGrayFillColor(c, 1, 1);
+        CGContextFillRect(c, CGRectMake(0, 0, 195, 324));
+    } else backdrop(c, light, NO);
+    NSString *label = white ? (side == PerchRight ? @"右侧" : @"左侧") : (light ? @"浅色柔雾" : @"深色星雾");
+    NSString *caption = [NSString stringWithFormat:@"%@   /   %@", label,
+                         hover ? @"悬停" : @"常驻"];
+    [caption drawAtPoint:NSMakePoint(16, 294) withAttributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName: light ? [NSColor colorWithWhite:.15 alpha:.9] : NSColor.whiteColor
+    }];
+    CGContextTranslateCTM(c, side == PerchLeft ? 0 : 195 - perch::width, 16);
+    CGContextSaveGState(c);
+    CGPathRef shape = perch::contour(extension, true, side);
+    CGContextAddPath(c, shape);
+    CGPathRelease(shape);
+    CGContextClip(c);
+    if (!white) backdrop(c, light, YES);
+    CGContextRestoreGState(c);
+    [view.subviews.lastObject.layer renderInContext:c];
+    CGContextRestoreGState(c);
+    return YES;
+}
+
+// Exercise the same controls, text layout, materials and layer stack as the panel.
+static NSButton *findButton(NSView *view, NSString *hint) {
+    if ([view isKindOfClass:NSButton.class] && [view.toolTip isEqual:hint]) return (NSButton *)view;
+    for (NSView *child in view.subviews) {
+        NSButton *b = findButton(child, hint);
+        if (b) return b;
+    }
+    return nil;
+}
+
+static BOOL whisper(NSString *dir, NSString *path, NSString *backPath, NSInteger pair) {
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:1922 pixelsHigh:1168 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    CGContextRef c = NSGraphicsContext.currentContext.CGContext;
+    CGContextScaleCTM(c, 2, 2);
+    CGContextSetGrayFillColor(c, .65, 1);
+    CGContextFillRect(c, CGRectMake(0,0,961,584));
+    for (int i : {0,1}) {
+        BOOL white = pair == 1 && i, left = pair == 2;
+        BOOL light = pair == 1 || (left && i);
+        PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:backPath != nil];
+        PerchAvatarLayer *back = backPath ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
+        PerchView *view = [[PerchView alloc] initWithAvatar:front back:back];
+        NSRect frame = NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight);
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+            backing:NSBackingStoreBuffered defer:NO];
+        window.releasedWhenClosed = NO;
+        window.contentView = view;
+        view.frame = frame;
+        view.motionPaused = YES;
+        view.materialMode = light ? PerchLight : PerchDark;
+        view.dockSide = left ? PerchLeft : PerchRight;
+        view.chat = [[DockChatView alloc] initWithService:[DockMockChatService new]];
+        view.expansion = 1;
+        [view layoutSubtreeIfNeeded];
+        if ((pair == 0 && i) || (pair == 1 && !i) || left) {
+            NSButton *b = findButton(view.chat, @"查看记忆");
+            if (!b) return NO;
+            [b sendAction:b.action to:b.target];
+        }
+        [view layoutSubtreeIfNeeded];
+        CGContextSaveGState(c);
+        CGContextTranslateCTM(c, 481*i, 0);
+        CGContextClipToRect(c, CGRectMake(0,0,480,584));
+        if (white) {
+            CGContextSetGrayFillColor(c, 1, 1);
+            CGContextFillRect(c, CGRectMake(0,0,480,584));
+        } else backdrop(c, light, NO);
+        CGContextTranslateCTM(c, left ? 0 : 32, 16);
+        CGContextSaveGState(c);
+        CGPathRef shape = perch::liquid(frame.size, 0, 1, true, view.dockSide);
+        CGContextAddPath(c,shape);
+        CGPathRelease(shape);
+        CGContextClip(c);
+        if (!white) backdrop(c, light, YES);
+        CGContextRestoreGState(c);
+        [view.subviews[1].layer renderInContext:c];
+        NSBitmapImageRep *chat = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+            pixelsWide:NSWidth(view.chat.bounds)*2 pixelsHigh:NSHeight(view.chat.bounds)*2
+            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+            colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+        chat.size = view.chat.bounds.size;
+        [view.chat cacheDisplayInRect:view.chat.bounds toBitmapImageRep:chat];
+        [chat drawInRect:view.chat.frame fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:NO hints:nil];
+        CGContextRestoreGState(c);
+        [window close];
+    }
+    [NSGraphicsContext restoreGraphicsState];
+    NSString *name = @[@"dark.png", @"light.png", @"left.png"][pair];
+    return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+        writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
+}
+
+int main() {
+    @autoreleasepool {
+        [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        NSArray *args = NSProcessInfo.processInfo.arguments;
+        BOOL white = [args.lastObject isEqual:@"--white"];
+        if (white) args = [args subarrayWithRange:NSMakeRange(0, args.count - 1)];
+        if (args.count < 2 || args.count > 4) return 2;
+        NSString *front = args.count > 2 ? args[2] : nil;
+        NSString *back = args.count > 3 ? args[3] : nil;
+        if (!front) {
+            NSString *dir = [args[1] stringByDeletingLastPathComponent];
+            front = [dir stringByAppendingPathComponent:@"front.png"];
+            back = [dir stringByAppendingPathComponent:@"back.png"];
+            if (!fixture(front, YES) || !fixture(back, NO)) return 1;
+        }
+        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+            pixelsWide:1566 pixelsHigh:648 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+            colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+        CGContextRef c = NSGraphicsContext.currentContext.CGContext;
+        CGContextScaleCTM(c, 2, 2);
+        CGContextSetGrayFillColor(c, white ? .88 : .45, 1);
+        CGContextFillRect(c, CGRectMake(0, 0, 783, 324));
+        for (int i = 0; i < 4; ++i) {
+            if (!drawColumn(c, i, front, back, white)) {
+                fprintf(stderr, "Cannot load preview input.\n");
+                return 1;
+            }
+        }
+        for (int pair : {0,1,2}) {
+            if (!whisper([args[1] stringByDeletingLastPathComponent], front, back, pair)) return 1;
+        }
+        NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        return [png writeToFile:args[1] atomically:YES] ? 0 : 1;
+    }
+}
