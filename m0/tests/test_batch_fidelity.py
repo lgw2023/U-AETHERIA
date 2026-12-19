@@ -8,13 +8,13 @@ from aetheria_m0.identity import Rejected
 class FidelityTests(unittest.TestCase):
     def test_exact_one_decision_per_requested_position(self):
         def parse(*rows):
-            return audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=rows)), [{"id": 1}, {"id": 3}])
+            return audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=rows)), [{"id": 1, "original": "one"}, {"id": 3, "original": "two"}])
 
-        yes = dict(id=1, verdict="pass")
-        no = dict(id=3, verdict="unsupported")
+        yes = dict(id=1, evidence="one", verdict="pass")
+        no = dict(id=3, evidence="two", verdict="unsupported")
         self.assertEqual(parse(no, yes), {1})
         for rows in [(yes,), (yes, yes), (yes, dict(no, id=4)), (dict(yes, id=True), no),
-                     (dict(yes, content="replacement"), no), (dict(yes, verdict="yes"), no)]:
+                     (dict(yes, evidence="two"), no), (dict(yes, content="replacement"), no), (dict(yes, verdict="yes"), no)]:
             with self.assertRaises(Rejected):
                 parse(*rows)
 
@@ -22,7 +22,7 @@ class FidelityTests(unittest.TestCase):
         binding = dict(protocol.controls(4096), **audit.controls(), policy={"plan": {"auto": True}},
                        purpose="api_full_message", categories=["selected_owner_text"],
                        follow_character=True, model="deepseek-flash")
-        self.assertEqual(protocol.transport(binding, audit.INSTRUCTION)["output_config"]["effort"], "high")
+        self.assertEqual(protocol.transport(binding, audit.INSTRUCTION)["output_config"]["effort"], "low")
         for key in ("policy", "review_hash", "review_model", "review_effort", "instruction_hash"):
             with self.assertRaises(Rejected):
                 protocol.transport(dict(binding, **{key: None}), audit.INSTRUCTION)
