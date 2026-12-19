@@ -91,7 +91,7 @@ def parse(raw, messages, *, bases=None):
                 require(data.keys() == {"content", "from", "to", "relation", "direction", "state"})
                 require(v3.protocol_labels(data["content"]) <= v3.protocol_labels(text))
                 data.update(kind="relation", speaker="owner", evidence_id="source", quote=text, modality="asserted")
-                v3.validate(data, text)
+                v3.validate(data, text, message_level=True)
                 proposals.append((pos, n, data, stance, None))
                 continue
             require(stance in ("like", "dislike", "habit", "event"))
@@ -113,7 +113,7 @@ def parse(raw, messages, *, bases=None):
                 quote=text,
                 modality="planned" if data["phase"] == "planned" else "asserted",
             )
-            v3.validate(data, text)
+            v3.validate(data, text, message_level=True)
             proposals.append((pos, n, data, stance, replaces))
         except (TypeError, ValueError, KeyError, RecursionError, AttributeError):
             continue

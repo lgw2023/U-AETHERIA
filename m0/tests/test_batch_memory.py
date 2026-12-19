@@ -108,6 +108,25 @@ class Contract(unittest.TestCase):
         matches = compare([proposal, (3, *proposal[1:])], [], None)
         self.assertEqual(matches, [("candidate", None, None), ("duplicate", None, 2)])
 
+    def test_repeated_mention_still_requires_one_alias_per_person(self):
+        text = "阿遥是我同桌，阿遥喜欢骑行。"
+        actor = dict(mention="阿遥", external_id="p1")
+        habit = dict(source=1, stance="like", actor=actor, basis="third_party",
+                     content="阿遥喜欢骑行", phase="in_progress", action="喜欢", object="骑行")
+        relation = {"source": 1, "stance": "relation", "basis": "third_party",
+                    "from": actor, "to": "owner", "content": "阿遥是我同桌",
+                    "relation": "同桌", "direction": "mutual", "state": "confirmed"}
+
+        def parse(*items):
+            return batch_protocol.parse(json.dumps(dict(schema=batch_protocol.SCHEMA, items=items)),
+                                        [dict(content=text)])
+
+        self.assertEqual([r[2]["kind"] for r in parse(habit, relation)], ["event", "relation"])
+        with self.assertRaises(Rejected):
+            parse(dict(habit, actor=dict(actor, mention="小遥")))
+        with self.assertRaises(Rejected):
+            parse(dict(relation, to=dict(actor, external_id="p2")))
+
     def test_identity_and_qualifiers(self):
         data = dict(actor="owner", content="我喜欢咖啡", object="咖啡", action="喝", phase="in_progress")
         for other in (
