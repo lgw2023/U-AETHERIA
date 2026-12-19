@@ -68,20 +68,21 @@ def ledger(memory, scope, permission, now):
 
 def same_activity(data, old, move, similarity):
     """A shared label or corroborated paraphrase, only for a dated move."""
+    from .natural_recall import pairs
+
     previous, destination = (word for word, _ in move)
     before = old.get("object", "").removeprefix(previous).strip()
     after = data["object"].removeprefix(destination).strip()
-    evidence = (data["quote"], data["content"], old["content"])
-    for label in (before, after):
-        if (len(label) >= 2 and label not in previous and label not in destination
-                and all(label in text for text in evidence)):
-            return True
-    # Removing a date prefix only changes the local similarity input.
-    # A model can rephrase the activity in both object and summary.
-    return (all(len(label) >= 2 and label not in previous and label not in destination for label in (before, after))
-            and before in old["content"] and after in data["content"]
-            and (before in data["quote"] or after in data["quote"])
-            and similarity(before, after) >= 0.87)
+    # A paraphrase can alter BOTH object labels. Ground their shared terms
+    # in both summaries and both sources, excluding calendar evidence.
+    terms = (pairs(before) & pairs(after)) - pairs(previous) - pairs(destination)
+    evidence = (old.get("quote", ""), data["quote"], old["content"], data["content"])
+    for text in evidence:
+        terms &= pairs(text)
+        if not terms:
+            return False
+    return (len(terms) >= 2 or any(all(label in text for text in evidence) for label in (before, after))
+            or similarity(before, after) >= 0.80)
 
 
 def compare(proposals, snapshot, encoder, received=None):

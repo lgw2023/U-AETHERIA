@@ -230,15 +230,18 @@ class Contract(unittest.TestCase):
     def test_calendar_prefix_is_removed_only_for_corroborated_semantic_matching(self):
         from aetheria_m0.batch_match import same_activity
 
-        old = dict(content="下周五有人来修洗衣机", object="下周五修洗衣机")
-        new = dict(content="洗衣机维修从下周五提前到周五", object="洗衣机维修", quote="修洗衣机从下周五提前到周五啦")
+        old = dict(content="下周五有人来修烤箱", quote="下周五有人来修烤箱", object="下周五修烤箱")
+        new = dict(content="烤箱维修从下周五提前到周五", object="烤箱维修", quote="修烤箱从下周五提前到周五啦")
         move = (("下周五", None), ("周五", None))
         similarity = unittest.mock.Mock(return_value=0.91)
         self.assertTrue(same_activity(new, old, move, similarity))
-        similarity.assert_called_once_with("修洗衣机", "洗衣机维修")
+        similarity.assert_called_once_with("修烤箱", "烤箱维修")
         self.assertFalse(same_activity(dict(new, quote="送货从下周五提前到周五"), old, move, similarity))
         self.assertFalse(same_activity(new, old, move, lambda a, b: 0.6))
-        self.assertEqual(old["object"], "下周五修洗衣机")
+        self.assertEqual(old["object"], "下周五修烤箱")
+        rephrased = dict(new, object="修烤箱时间", content="修烤箱的时间提前到周五")
+        self.assertTrue(same_activity(rephrased, dict(old, object="烤箱维修"), move, similarity))
+        self.assertFalse(same_activity(rephrased, dict(old, object="电视维修"), move, similarity))
 
     def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):
         old = dict(actor="owner", phase="planned", object="古城", content="我打算去古城。")
