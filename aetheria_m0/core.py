@@ -199,9 +199,12 @@ class Core:
     def background_send(self, table, attempt, deadline, validate, clock):
         """Capture the original window. Called once after connect, just before writer.write."""
         wall, started = clock(), time.monotonic_ns()
-        if table not in ("continuous_attempts", "extraction_attempts", "reflection_attempts", "proactive_attempts"):
+        if table not in ("memory_batches", "continuous_attempts", "extraction_attempts", "reflection_attempts", "proactive_attempts"):
             raise Rejected("invalidated")
         state = "generation='generating'" if table == "proactive_attempts" else "status='admitted'"
+
+        if table == "memory_batches":
+            state = "state='running'"
 
         def check_window():
             elapsed = (time.monotonic_ns() - started) // 1_000_000

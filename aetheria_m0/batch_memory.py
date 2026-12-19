@@ -1,0 +1,295 @@
+"""Core-owned batch queue. No presence lease or system idle signal."""
+
+import asyncio
+from datetime import datetime
+import json
+import sqlite3
+
+from . import batch_protocol as protocol, full_message_claim, typed_memory
+from .assisted_memory import hash_text
+from .identity import Rejected, new_id
+from .memory import VISIBILITY, digest
+from .wire import ProtocolError
+
+
+def enabled(grant):
+    return grant is not None and json.loads(grant["binding"]).get("discovery_rules") == protocol.SCHEMA
+
+
+def day(now):
+    return datetime.fromtimestamp(now / 1000).date().isoformat()
+
+
+class Scheduler:
+    def __init__(self, driver):
+        self.driver = driver
+        self.db = driver.db
+        self.task = None
+
+    def summary(self, grant):
+        used, sent = self.db.execute(
+            """SELECT count(*),count(sent_at) FROM memory_batches
+            WHERE budget_day=?""",
+            (day(self.driver.clock()),),
+        ).fetchone()
+        pending = self.db.execute(
+            """SELECT count(*) FROM memory_inbox WHERE grant_id=?
+            AND state IN ('pending','running')""",
+            (grant["id"],),
+        ).fetchone()[0]
+        return dict(used=used, sent=sent, queued=pending, limit=60)
+
+    def moving(self, grant):
+        if not enabled(grant):
+            return []
+        return self.db.execute(
+            """SELECT source_event_id,state FROM memory_inbox
+            WHERE grant_id=? AND state IN ('pending','running')""",
+            (grant["id"],),
+        ).fetchall()
+
+    def move(self, rows, grant):
+        # Only the same transaction's exact follow-character handoff may
+        # carry these rows past the old grant's retirement trigger.
+        self.db.executemany(
+            "UPDATE memory_inbox SET grant_id=?,state=? WHERE source_event_id=?",
+            [(grant["id"], state, event) for event, state in rows],
+        )
+
+    def recover(self):
+        if not self.driver.memory.batch:
+            return
+        with self.db:
+            for row in self.db.execute("SELECT attempt_id FROM memory_batches WHERE state='running'").fetchall():
+                self.end(row[0], "unknown")
+
+    async def stop(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+
+    def end(self, key, state):
+        sent = self.db.execute(
+            "SELECT sent_at FROM memory_batches WHERE attempt_id=? AND state='running'", (key,)
+        ).fetchone()
+        if not sent:
+            return
+        self.db.execute("UPDATE memory_batches SET state=? WHERE attempt_id=?", (state, key))
+        if sent[0] is None and state in ("busy", "unknown", "invalidated"):
+            self.db.execute(
+                """UPDATE memory_inbox SET batch_id=NULL,source_no=NULL,state='pending'
+                WHERE batch_id=? AND state='running' AND grant_id IN (SELECT id FROM continuous_grants WHERE enabled=1)""",
+                (key,),
+            )
+        self.db.execute("UPDATE memory_inbox SET state=? WHERE batch_id=? AND state='running'", (state, key))
+
+    def available(self, scope, now):
+        core = self.driver.core
+        p = core.proactive
+        settings = p.settings(scope)
+        return (
+            not core.retiring
+            and core.runtime_state == "ready"
+            and not p.context.gate(scope)
+            and not p.quiet(settings, p.calendar(now))
+            and (settings["paused_until"] or 0) <= now
+            and not p.open_event()
+        )
+
+    def tick(self, setting, grant, now):
+        d = self.driver
+        if (
+            (self.task and not self.task.done())
+            or setting["mode"] != "local"
+            or d.active
+            or d.core.active
+            or d.core.store.queued()
+            or d.core.assisted.active
+            or d.core.reflection.active
+            or not self.available(d.scope_of(setting), now)
+        ):
+            return
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute(
+                "UPDATE memory_inbox SET state='expired' WHERE state='pending' AND expires_at<=?", (now,)
+            )
+            group = self.db.execute(
+                """SELECT scope_id FROM memory_inbox WHERE grant_id=? AND state='pending'
+                GROUP BY scope_id HAVING count(*)>=4 OR max(quiet_since)<=?
+                ORDER BY min(finished_at) LIMIT 1""",
+                (grant["id"], now - 45000),
+            ).fetchone()
+            if not group:
+                return
+            used = self.db.execute(
+                "SELECT count(*) FROM memory_batches WHERE budget_day=?", (day(now),)
+            ).fetchone()[0]
+            if used >= 60:
+                self.db.execute(
+                    "UPDATE memory_inbox SET state='budget' WHERE grant_id=? AND state='pending'", (grant["id"],)
+                )
+                return
+            binding = json.loads(grant["binding"])
+            key = new_id()
+            self.db.execute(
+                "INSERT INTO memory_batches VALUES (?,?,?,?,?,?,NULL,'running')",
+                (key, grant["id"], grant["binding_hash"], binding["model"], day(now), now),
+            )
+            rows = self.db.execute(
+                """SELECT source_event_id FROM memory_inbox
+                WHERE grant_id=? AND scope_id=? AND state='pending' ORDER BY finished_at,rowid LIMIT 4""",
+                (grant["id"], group[0]),
+            ).fetchall()
+            self.db.executemany(
+                "UPDATE memory_inbox SET batch_id=?,source_no=?,state='running' WHERE source_event_id=?",
+                [(key, i, row[0]) for i, row in enumerate(rows, 1)],
+            )
+        self.task = asyncio.create_task(self.run(key, binding))
+
+    def validate(self, key, binding):
+        d, now = self.driver, self.driver.clock()
+        setting = d.current()
+        grant = d.grant(setting)
+        if (
+            not enabled(grant)
+            or setting["mode"] != "local"
+            or not grant["starts_at"] <= now
+            or not self.available(d.scope_of(setting), now)
+            or d.api_binding(ready=False)[1] != binding
+            or grant["binding_hash"] != digest(binding)
+            or json.loads(grant["binding"]) != binding
+        ):
+            raise Rejected("authorization_changed")
+        sources = []
+        rows = self.db.execute(
+            """SELECT n.*, b.budget_day FROM memory_inbox n
+            JOIN memory_batches b ON b.attempt_id=n.batch_id WHERE n.batch_id=? AND b.state='running'
+            ORDER BY n.source_no""",
+            (key,),
+        ).fetchall()
+        for row in rows:
+            original = self.db.execute("SELECT * FROM cognition_scopes WHERE id=?", (row["scope_id"],)).fetchone()
+            scope = d.scope_of(original)
+            event = row["source_event_id"]
+            raw, stamp, evidence = d.source(scope, event)
+            if (
+                row["grant_id"] != grant["id"]
+                or row["state"] != "running"
+                or row["scope_id"] != rows[0]["scope_id"]
+                or scope[:2] != d.scope_of(setting)[:2]
+                or row["source_no"] != len(sources) + 1
+                or not row["finished_at"] <= now < row["expires_at"]
+                or day(now) != row["budget_day"]
+                or stamp
+                != tuple(original[k] for k in ("permission_version", "conversation_version", "context_generation"))
+                or hash_text(raw["content"]) != row["source_hash"]
+                or evidence
+                or not full_message_claim.structured_source(raw["content"])
+                or self.db.execute(
+                    """SELECT 1 FROM extraction_attempts WHERE source_event_id=?
+                        AND (status='admitted' OR sent_at IS NOT NULL)""",
+                    (event,),
+                ).fetchone()
+            ):
+                raise Rejected("source_ineligible")
+            sources.append(raw)
+        if not sources:
+            raise Rejected("invalidated")
+        return scope[:2], stamp[0], sources
+
+    def revision(self, scope):
+        from .hybrid_recall import epoch
+
+        pending = self.db.execute(
+            """SELECT id,version FROM memory_candidates
+            WHERE owner_id=? AND character_id=? AND status='pending' ORDER BY id""",
+            scope,
+        )
+        return epoch(self.db), [tuple(row) for row in pending]
+
+    async def run(self, key, binding):
+        from .batch_match import compare, ledger, match_file
+
+        d = self.driver
+        state = "unknown"
+        try:
+            scope, permission, messages = self.validate(key, binding)
+            tombstones = d.memory.suppression_epoch(scope)
+            text = json.dumps(
+                [dict(source=i, text=row["content"]) for i, row in enumerate(messages, 1)], ensure_ascii=False
+            )
+            guard = d.core.background_send(
+                "memory_batches", key, d.clock() + 2000, lambda: self.validate(key, binding), d.clock
+            )
+            async with asyncio.timeout(90):
+                output = await d.core.gateway.messages(key, binding, protocol.INSTRUCTION, text, guard)
+            self.validate(key, binding)
+            proposals = protocol.parse(output, messages)
+            revision = self.revision(scope)
+            engine = d.core.hybrid_recall
+            if engine and engine.warming is not None:
+                try:
+                    await asyncio.shield(asyncio.wrap_future(engine.warming))
+                except (ImportError, OSError, ValueError, RuntimeError):
+                    pass
+            encoder = engine.worker.encoder if engine else None
+            path = self.db.execute("PRAGMA database_list").fetchone()[2]
+            if path:
+                matches = await asyncio.to_thread(
+                    match_file, path, scope, permission, d.clock(), proposals, encoder
+                )
+            else:
+                snapshot = ledger(d.memory, scope, permission, d.clock())
+                matches = await asyncio.to_thread(compare, proposals, snapshot, encoder)
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                d.core.check_text_database()
+                d.core.check_text_credential()
+                self.validate(key, binding)
+                if tombstones != d.memory.suppression_epoch(scope) or revision != self.revision(scope):
+                    raise Rejected("version_conflict")
+                if not self.db.execute(
+                    "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (key,)
+                ).fetchone():
+                    raise Rejected("invalidated")
+                self.save(key, scope, permission, messages, proposals, matches)
+                self.end(key, "done")
+        except Rejected as exc:
+            state = str(exc)
+        except (TimeoutError, OSError, ProtocolError, sqlite3.Error, ValueError):
+            state = "failed"
+        finally:
+            with self.db:
+                self.end(key, state)
+
+    def save(self, key, scope, permission, messages, proposals, matches):
+        memory = self.driver.memory
+        evidence, candidates = {}, {}
+        for (pos, n, data, stance, _), (decision, target, sibling) in zip(proposals, matches, strict=True):
+            raw = messages[n - 1]
+            if n not in evidence:
+                evidence[n] = new_id()
+                self.db.execute(
+                    "INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)",
+                    (
+                        evidence[n],
+                        *scope,
+                        raw["source_event_id"],
+                        permission,
+                        VISIBILITY,
+                        memory.owner_actor(),
+                        self.driver.clock(),
+                    ),
+                )
+            if decision == "duplicate":
+                cid = candidates.get(sibling) if isinstance(sibling, int) else sibling
+            else:
+                cid = typed_memory.propose(
+                    memory, scope, permission, raw, evidence[n], data, target if decision == "conflict" else None
+                )
+            candidates[pos] = cid
+            self.db.execute(
+                "INSERT INTO memory_batch_items VALUES (?,?,?,?,?,?,?,?,?)",
+                (key, pos, n, evidence[n], stance, decision, cid, *(target or (None, None))),
+            )

@@ -24,6 +24,7 @@ class Memory:
     def __init__(self, db, identity, extractor=None):
         self.db = db
         version = db.execute("PRAGMA user_version").fetchone()[0]
+        self.batch = version >= 28
         self.typed = version >= 26
         self.full_message = version >= 22
         self.result_table = "model_memory_results" if version >= 21 else "assisted_results"
@@ -84,6 +85,9 @@ class Memory:
 
     def extract(self, character, source_event_id):
         scope, permission = self.access(character)
+        if self.batch and self.db.execute(
+                "SELECT 1 FROM memory_inbox WHERE source_event_id=?", (source_event_id,)).fetchone():
+            raise Rejected("source_already_reviewed")
         raw = self.collect_source(scope, source_event_id)
         with self.db:
             admitted = self.db.execute("""
@@ -197,7 +201,7 @@ class Memory:
             link = "JOIN memory_source_links r ON r.evidence_id=e.id WHERE r.memory_id=? AND r.version=?"
             keys = (memory, version)
         return [dict(row) for row in self.db.execute(f"""
-            SELECT e.id AS evidence_id,e.source_event_id,x.history_seq,x.message_id,x.conversation_id,x.turn_id,
+            SELECT DISTINCT e.id AS evidence_id,e.source_event_id,x.history_seq,x.message_id,x.conversation_id,x.turn_id,
                    x.actor_id,x.subject_actor_id AS source_subject_actor_id,x.occurred_at,x.received_at,
                    e.permission_version,e.visibility_scope,h.kind AS source_kind,
                    q.extractor,q.model,q.rules_version,q.explicit_request,
@@ -227,6 +231,27 @@ class Memory:
             self.usable_ids(scope, permission, memory=memory, version=version)
         rows = self.evidence(scope, candidate=candidate, memory=memory, version=version,
                              limit=limit+1, after=time_bound(after))
+        if self.batch:
+            column = "b.candidate_id=?" if candidate else """((b.memory_id,b.version)=(?,?) OR
+                b.candidate_id=(SELECT candidate_id FROM memory_reviews WHERE id=(
+                    SELECT review_id FROM memory_versions WHERE memory_id=? AND version=?)))"""
+            params = (candidate,) if candidate else (memory,version,memory,version)
+            extras = self.db.execute(f"""
+                SELECT DISTINCT e.id AS evidence_id,e.source_event_id,x.history_seq,x.message_id,x.conversation_id,
+                    x.turn_id,x.actor_id,x.subject_actor_id AS source_subject_actor_id,x.occurred_at,x.received_at,
+                    e.permission_version,e.visibility_scope,h.kind AS source_kind,'memory_extraction' AS extractor,
+                    z.model,'memory_batch_v1' AS rules_version,0 AS explicit_request,0 AS suppressed
+                FROM memory_batch_items b JOIN memory_evidence e ON e.id=b.evidence_id
+                JOIN memory_batches z ON z.attempt_id=b.batch_id
+                JOIN experience_sources x USING(source_event_id) JOIN conversation_history h ON h.seq=x.history_seq
+                JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q ON q.operation=x.operation
+                WHERE b.decision='duplicate' AND {column} AND (e.owner_id,e.character_id)=(?,?)
+                  AND x.history_seq>? AND c.state='active' AND q.withdrawn_at IS NULL
+                  AND q.context_generation=c.context_generation AND e.permission_version=?
+                  AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns WHERE operation=x.operation)
+                ORDER BY x.history_seq LIMIT ?""", (*params,*scope,after or 0,permission,limit+1))
+            combined = {r["evidence_id"]: dict(r) for r in [*rows,*extras]}
+            rows = sorted(combined.values(), key=lambda r:r["history_seq"])
         if self.assisted:
             for ref in rows[:limit]:
                 if ref["permission_version"] == permission and not ref["suppressed"]:
@@ -235,6 +260,8 @@ class Memory:
                     if not result and self.observations:
                         result = self.db.execute("SELECT quote FROM role_observations WHERE evidence_id=?",
                                                  (ref["evidence_id"],)).fetchone()
+                    if not result and self.batch and ref["rules_version"] == "memory_batch_v1":
+                        result = (self.collect_source(scope, ref["source_event_id"])["content"],)
                     if result:
                         ref["quote"] = result[0]
                         ref.update(self.quote_span(ref["evidence_id"]))
@@ -361,6 +388,9 @@ class Memory:
             VALUES (?,?,?,?,?,?,?,?,?,?,?)
         """, (review_id, *scope, request_key, proof, candidate_id, memory_id, action,
               json.dumps(result, sort_keys=True), actor, timestamp))
+        if action == "forget" and self.batch:
+            from .memory_restore import protect
+            protect(self.db)
         return result
 
     def change_candidate(self, scope, permission, candidate_id, action, change, review_id, actor, timestamp):
@@ -565,10 +595,20 @@ class Memory:
             INSERT INTO memory_tombstones(owner_id,character_id,memory_id,review_id,created_at)
             VALUES (?,?,?,?,?)
         """, (*scope, memory_id, review_id, timestamp)).lastrowid
+        if self.batch:
+            # A batch evidence row can belong to several unrelated facts.
+            # Never propagate a tombstone along those shared edges.
+            self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (memory_id,))
+        self.suppress_legacy_sources(memory_id, marker)
+        self.invalidate_forgotten(scope, memory_id, timestamp)
+
+    def suppress_legacy_sources(self, memory_id, marker):
+        independent = """AND NOT EXISTS (SELECT 1 FROM memory_batch_items b
+            WHERE b.evidence_id=l.evidence_id)""" if self.batch else ""
         # Keep the evidence and raw conversation. Suppress cited turns for new projections.
-        self.db.execute("""
+        self.db.execute(f"""
             INSERT INTO memory_suppressed_sources
-            SELECT DISTINCT owner_id,character_id,evidence_id,? FROM memory_source_links WHERE memory_id=?
+            SELECT DISTINCT owner_id,character_id,evidence_id,? FROM memory_source_links l WHERE memory_id=? {independent}
             ON CONFLICT DO NOTHING
         """, (marker, memory_id))
         table = "candidate_sources" if self.assisted else "memory_extractions"
@@ -577,9 +617,11 @@ class Memory:
             SELECT x.owner_id,x.character_id,x.evidence_id,? FROM memory_items i
             JOIN memory_candidates c ON (c.owner_id,c.character_id,c.subject_actor_id,c.topic)=
                                         (i.owner_id,i.character_id,i.subject_actor_id,i.topic)
-            JOIN {table} x ON x.candidate_id=c.id WHERE i.id=?
+            JOIN {table} x ON x.candidate_id=c.id WHERE i.id=? {independent.replace("l.", "x.")}
             ON CONFLICT DO NOTHING
         """, (marker, memory_id))
+
+    def invalidate_forgotten(self, scope, memory_id, timestamp):
         self.db.execute("""
             INSERT INTO memory_invalidations(owner_id,character_id,memory_id,version,reason,created_at)
             SELECT owner_id,character_id,memory_id,version,'forgotten',? FROM memory_versions WHERE memory_id=?

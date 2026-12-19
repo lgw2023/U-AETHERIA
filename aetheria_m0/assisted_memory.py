@@ -137,6 +137,9 @@ class AssistedMemory:
             os.kill(pid, 0)
         except OSError:
             raise Rejected("surface_lost") from None
+        if self.memory.batch and self.db.execute(
+                "SELECT 1 FROM memory_inbox WHERE source_event_id=?", (req["source_event_id"],)).fetchone():
+            raise Rejected("source_already_reviewed")
         raw, stamp, _ = self.source(scope, req["source_event_id"])
         if self.core.schema:
             from .full_message_claim import structured_source

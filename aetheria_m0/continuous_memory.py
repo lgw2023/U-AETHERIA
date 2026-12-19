@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 
-from . import daily_memory, memory_extraction_v3 as v3
+from . import batch_protocol, batch_memory, daily_memory, memory_extraction_v3 as v3
 from . import assisted_claim, full_message_claim, memory_api, visit
 from .assisted_memory import AssistedMemory, hash_text
 from .cognition import DAY, RULES, classify
@@ -16,6 +16,7 @@ from .reflection_contract import FIELDS
 from .wire import FRAME, ProtocolError
 
 COMMANDS = {
+    "cognition_batch_review": ("maximum","days"), "cognition_batch_authorize": ("maximum","days","review"),
     "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
     "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
     "cognition_api_review": ("maximum", "days"), "cognition_api_authorize": ("maximum", "days", "review"),
@@ -37,6 +38,7 @@ class ContinuousMemory(AssistedMemory):
 
     def __init__(self, core):
         super().__init__(core)
+        self.batches = batch_memory.Scheduler(self)
         self.epoch = new_id()
         self.api_review_epoch = self.epoch
         self.retired_review_revision = {}
@@ -49,6 +51,7 @@ class ContinuousMemory(AssistedMemory):
         return self.core.config.state / "continuous-runtime"
 
     def recover(self):
+        self.batches.recover()
         with self.db:
             self.db.execute("UPDATE continuous_attempts SET status='unknown' WHERE status='admitted'")
         if self.root.is_dir() and not self.root.is_symlink():
@@ -100,7 +103,7 @@ class ContinuousMemory(AssistedMemory):
     def expired(self, grant, now):
         return now >= grant["expires_at"] and not self.unlimited(grant)
 
-    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False):
+    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False, batch=False):
         if self.core.schema_v2:
             setting = self.current()
             route = self.core.live
@@ -120,6 +123,7 @@ class ContinuousMemory(AssistedMemory):
                 grant = self.grant(setting)
                 follow = self.follows(grant)
                 unlimited = self.unlimited(grant)
+                batch = batch_memory.enabled(grant)
                 daily = grant is not None and json.loads(grant["binding"]).get("daily_policy") == daily_memory.POLICY
             if daily:
                 if not (self.core.natural_chat and route.memory_enabled and unlimited and follow):
@@ -134,7 +138,13 @@ class ContinuousMemory(AssistedMemory):
                 binding["dev_unlimited"] = True
             if follow:
                 binding["follow_character"] = True
-            v3.transport(binding, v3.INSTRUCTION)
+            if batch:
+                if not (self.memory.batch and self.core.natural_chat and follow and unlimited and not daily):
+                    raise Rejected("source_ineligible")
+                binding.update(batch_protocol.controls(binding["max_tokens"]))
+                batch_protocol.transport(binding, batch_protocol.INSTRUCTION)
+            else:
+                v3.transport(binding, v3.INSTRUCTION)
             return digest(binding), binding
         if follow:
             raise Rejected("source_ineligible")
@@ -216,7 +226,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         self.invalidate_api_reviews()
 
-    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False):
+    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False, batch=False):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
@@ -228,16 +238,16 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("invalid_request")
         revision = self.revision(scope)
         if api:
-            identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily)
+            identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily, batch=batch)
             rules = binding["discovery_rules"]
-            instruction = (v3.INSTRUCTION if rules == v3.SCHEMA else
+            instruction = (batch_protocol.INSTRUCTION if batch else v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
             grant = self.grant(setting)
             now = self.clock()
             renewing = (grant is not None and grant["starts_at"] <= now and not self.expired(grant, now)
                         and grant["binding_hash"] == identity)
             carry = False
-            if unlimited and grant and grant["starts_at"] <= now and not self.expired(grant, now):
+            if unlimited and not batch and grant and grant["starts_at"] <= now and not self.expired(grant, now):
                 previous = json.loads(grant["binding"])
                 carry = (grant["binding_hash"] == digest(previous)
                          and {**previous, "dev_unlimited": True} == binding)
@@ -260,6 +270,8 @@ class ContinuousMemory(AssistedMemory):
         if self.core.schema:
             visible["discovery_rules"] = rules
             visible["instruction"] = instruction
+            if batch:
+                visible.update(batch_protocol.controls(binding["max_tokens"]))
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
         if follow:
@@ -356,10 +368,14 @@ class ContinuousMemory(AssistedMemory):
             state["cognition_follow"] = 1
             if self.memory.dev_continuous:
                 state["dev_continuous"] = True
+                state["batch_available"] = bool(self.core.natural_chat and self.memory.batch)
                 state["daily_available"] = bool(self.core.natural_chat and self.core.live.memory_enabled)
                 state["queued"] = self.db.execute("""SELECT count(*) FROM cognition_opportunities o
                     JOIN cognition_scopes s ON o.scope_id=s.id WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
                     AND s.mode='local' AND o.status='pending' AND o.expires_at>?""", (*scope,self.clock())).fetchone()[0]
+        grant = self.grant(self.current(scope))
+        if batch_memory.enabled(grant):
+            state["batch"] = self.batches.summary(grant)
         return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
                     items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())
@@ -446,7 +462,7 @@ class ContinuousMemory(AssistedMemory):
         self.db.execute("UPDATE continuous_grants SET enabled=1 WHERE id=?", (key,))
 
     def switch(self, scope, target):
-        """Move explicit character consent, never the old conversation's work."""
+        """Only reviewed batch consent carries work across same-character switches."""
         setting = self.current(scope)
         if not setting:
             return
@@ -460,11 +476,15 @@ class ContinuousMemory(AssistedMemory):
                           and self.memory.access(scope.character_id) == (scope[:2], setting["permission_version"]))
             except Rejected:
                 pass
+        if not target and batch_memory.enabled(grant):
+            # Window departure is not a withdrawal of follow-character consent.
+            return
         if not follow:
             self.change_mode(scope, setting, "closed")
             return
         # change_mode retires the previous grant, pending work and admitted
         # attempts in the same transaction. Usage is counted across scopes.
+        moving = self.batches.moving(grant)
         self.change_mode(target, None, "local")
         new = self.current(target)
         if setting["mode"] == "paused":
@@ -472,6 +492,7 @@ class ContinuousMemory(AssistedMemory):
         self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
                         (new_id(), new["id"], identity, grant["binding"], grant["max_calls"],
                          grant["starts_at"], grant["expires_at"], new["after_seq"]))
+        self.batches.move(moving, self.grant(new))
 
     def command(self, scope, method, req, valid_id):
         if (not scope.conversation_id or req.get("owner_id")!=scope.owner_id
@@ -510,6 +531,8 @@ class ContinuousMemory(AssistedMemory):
             elif method=="cognition_ignore":
                 if not setting or not valid_id(req["source_event_id"]):
                     raise Rejected("invalid_request")
+                self.db.execute("""UPDATE memory_inbox SET state='ignored' WHERE scope_id=? AND source_event_id=?
+                                   AND state IN ('pending','running')""",(setting["id"],req["source_event_id"]))
                 self.db.execute("UPDATE cognition_opportunities SET status='ignored' WHERE scope_id=? AND source_event_id=? AND status='pending'",
                                 (setting["id"],req["source_event_id"]))
                 self.db.execute("""UPDATE continuous_attempts SET status='ignored' WHERE status='admitted' AND
@@ -529,13 +552,14 @@ class ContinuousMemory(AssistedMemory):
                 if not plan["items"] or plan["signature"]!=req["signature"]:
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
-            elif method in ("cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
+            elif method in ("cognition_batch_review", "cognition_batch_authorize", "cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
                             "cognition_follow_review", "cognition_follow_authorize",
                             "cognition_daily_review", "cognition_daily_authorize"):
                 daily = method.startswith("cognition_daily_")
-                follow = daily or method.startswith("cognition_follow_")
+                batch = method.startswith("cognition_batch_")
+                follow = batch or daily or method.startswith("cognition_follow_")
                 plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"],
-                                                       api=follow or method.startswith("cognition_api_"), follow=follow, daily=daily)
+                                                       api=follow or method.startswith("cognition_api_"), follow=follow, daily=daily, batch=batch)
                 if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:
@@ -573,6 +597,9 @@ class ContinuousMemory(AssistedMemory):
             self.db.execute("UPDATE cognition_opportunities SET status='expired' WHERE status='pending' AND expires_at<=?",(now,))
         grant = self.grant(setting)
         scope = self.scope_of(setting)
+        if batch_memory.enabled(grant):
+            self.batches.tick(setting, grant, now)
+            return
         if (self.active or setting["mode"]!="local" or not grant or not self.available(scope,now)
                 or now < grant["starts_at"] or self.expired(grant, now)):
             return
@@ -784,10 +811,16 @@ class ContinuousMemory(AssistedMemory):
             if (not p or p.scope != self.scope_of(setting) or
                     (reflection.active == reflection.idle_key and (not p.available or not p.cognition_idle))):
                 reflection.retire_idle()
+            if batch_memory.enabled(self.grant(setting)):
+                return
             if p and p.scope!=self.scope_of(setting):
                 self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE id=?", (setting["id"],))
             elif not p or not p.cognition_idle:
                 self.preempt("surface_lost")
+
+    async def stop(self):
+        await self.batches.stop()
+        await super().stop()
 
     def preempt(self, reason):
         # The caller owns the admission transaction. The predecessor exits before the next SDK starts.
