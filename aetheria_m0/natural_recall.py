@@ -1,0 +1,210 @@
+"""Natural chat ranking. Only admitted local rows reach these functions."""
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+from heapq import nlargest
+import time
+
+from .memory_relevance import BENEFICIARY, CLAUSES, CUES, EXCLUDED_CLAUSE, OTHER
+from .plan_calendar import resolve
+
+LIMIT = 5
+WORKING_LIMIT = 2
+LANE_SIZE = 24
+# Search labels, never extraction rules. No subject, value or time is inferred
+# from them. Exact fields and dense retrieval also work outside this vocabulary.
+LABELS = {
+    "preference.food": ("早餐", "早饭", "午饭", "晚饭", "吃啥", "吃点", "喜欢吃", "美食", "肚子饿", "垫肚子"),
+    "preference.drink": ("喝啥", "喝点", "喝的", "饮品", "饮料", "口渴"),
+}
+PLANNING = ("计划", "安排", "行程", "打算", "约定", "出行", "去哪", "出发", "目的地", "日程")
+GENERIC = frozenset("喜欢 一直 之前 平时 什么 记得 打算 计划 准备 明天 今天 后天 我的 朋友".split())
+
+
+@dataclass(frozen=True, slots=True)
+class Fields:
+    topic: str = ""
+    people: tuple = ()
+    actor: str = "owner"
+    phase: str = ""
+    day: str = ""
+    terms: tuple = ()
+
+    @classmethod
+    def typed(cls, data):
+        actor = data.get("actor", data.get("holder", data.get("from")))
+        people = tuple(sorted((x["mention"], data["_people"][x["external_id"]])
+                              for x in data.values() if isinstance(x, dict) and "mention" in x))
+        terms = tuple(x for k in ("action", "object", "location", "commitment", "relation")
+                      if isinstance(x := data.get(k), str) and len(x) >= 2)
+        day = data.get("plan_day", "")
+        if data["kind"] == "open_loop" and data.get("due_from"):
+            day = date.fromtimestamp(data["due_from"] / 1000).isoformat()
+        return cls(people=people, actor=actor["mention"] if isinstance(actor, dict) else actor,
+                   phase=data.get("phase", data.get("state", "")), day=day, terms=terms)
+
+    @property
+    def plan(self):
+        return self.phase in ("planned", "intended", "changed", "open", "deferred")
+
+    def working(self, today):
+        if self.people or self.actor != "owner":
+            return False
+        if self.topic.startswith("preference."):
+            return True
+        return bool(self.plan and self.day and -1 <= (date.fromisoformat(self.day) - today).days <= 7)
+
+
+def pairs(text):
+    return {a + b for a, b in zip(text, text[1:]) if a.isalnum() and b.isalnum()} - GENERIC
+
+
+def postings(entries):
+    """Page-local offsets only. Drop together with the authorized vector page."""
+    words, topics, plans = {}, {}, []
+    for i, entry in enumerate(entries):
+        for gram in pairs(entry.item.content):
+            words.setdefault(gram, []).append(i)
+        if entry.fields.topic:
+            topics.setdefault(entry.fields.topic, []).append(i)
+        if entry.fields.plan:
+            plans.append(i)
+    return words, topics, plans
+
+
+def matches_topic(topic, text):
+    return (any(word in text for word in LABELS.get(topic, ()))
+            or any(word in text for word in CUES.get(topic, ("", ""))[0].split()))
+
+
+class Query:
+    def __init__(self, text, index, now):
+        self.today = date.fromtimestamp(now / 1000)
+        self.conflicts = index.conflicts
+        self.names = {name for name in index.names if name in text}
+        # Keep the subjects of independent clauses separate. "我朋友" alone
+        # does not license substituting the owner's preferences for theirs.
+        parts = [p for p in CLAUSES.split(text) if p and not EXCLUDED_CLAUSE.search(p)]
+        owner = [p for p in parts if not (any(n in p for n in self.names) or OTHER.search(p)
+                 or BENEFICIARY.search(p) or any(w in p for w in ("朋友", "同事", "家人", "室友"))
+                 or ("你" in p and "我" not in p) or "您" in p)]
+        self.owner = "，".join(owner)
+        self.named = "，".join(p for p in parts if p not in owner or "我" not in p)
+        self.personal = len(owner) == len(parts) or any("我" in p or "本人" in p for p in owner)
+        self.grams = pairs(self.owner)
+        self.named_grams = pairs(self.named)
+        self.dates = {d[1].date().isoformat() for p in parts if (d := resolve(p, now))}
+        self.dates.update((self.today + timedelta(days=offset)).isoformat()
+                          for word, offset in (("今天", 0), ("昨天", -1)) if word in text)
+
+    def candidates(self, page):
+        words, topics, plans = page
+        offsets = set()
+        for gram in self.named_grams | self.grams:
+            offsets.update(words.get(gram, ()))
+        for topic, rows in topics.items():
+            if matches_topic(topic, self.owner):
+                offsets.update(rows)
+        if any(word in self.named or word in self.owner for word in PLANNING):
+            offsets.update(plans)
+        return offsets
+
+    def scores(self, entry, similarity, objects):
+        f = entry.fields
+        text = self.named if f.people else self.owner
+        if not text or any(label in self.conflicts for label in entry.names):
+            return
+        if f.people:
+            if not any(n in text for n in entry.names) or (f.actor in entry.names and f.actor not in text):
+                return
+            if len(self.names) > 1:
+                text = "，".join(p for p in CLAUSES.split(text) if any(n in p for n in entry.names))
+        elif f.actor == "owner" and not self.personal:
+            return
+        if f.plan and f.day and self.dates and f.day not in self.dates:
+            return
+        content = entry.item.content
+        if objects:
+            if all(o in content for o in objects):
+                return 0., 1., 1.
+            return
+        exact = content in text or (len(text) >= 2 and text in content and text not in entry.names and text not in GENERIC)
+        fields = sum(1 for word in f.terms if word in text and word not in GENERIC)
+        topic = f.topic and matches_topic(f.topic, text)
+        plan = f.plan and any(word in text for word in PLANNING)
+        same_day = bool(f.day and f.day in self.dates)
+        grams = pairs(content) & (pairs(text) if f.people else self.grams)
+        for name in entry.names:
+            grams -= pairs(name)
+        # A date or a person's name by itself is insufficient. Dense scores
+        # corroborate partial overlaps, or can admit a strong paraphrase alone.
+        keyword = 2 * int(exact) + min(len(grams), 4) / 4
+        structured = fields + int(bool(topic)) + int(plan) + 0.25 * same_day
+        if f.people:
+            # Whole-query similarity must not transfer a different person's
+            # clause to this participant.
+            if "我" in self.owner or len(self.names) > 1:
+                similarity = 0.
+            # A named actor must also match the requested subject matter.
+            activity = any(verb in content and matches_topic(key, text)
+                           for verb, key in (("吃", "preference.food"), ("喝", "preference.drink"),
+                                             ("读", "interest.reading")))
+            structured += int(activity)
+            if not (exact or fields or activity or plan and same_day
+                    or similarity >= 0.60 or grams and similarity >= 0.50):
+                return
+        else:
+            if self.names:
+                similarity = 0.
+            if not (exact or fields or topic or plan and (same_day or similarity >= 0.48)
+                    or similarity >= 0.63 or grams and similarity >= 0.50 or len(grams) >= 2):
+                return
+        return similarity, keyword, structured
+
+
+def lanes_for(index, text, objects, encoder, now, deadline):
+    """Threshold per record before lane truncation, then reciprocal rank fusion."""
+    from .memory_embedding import DIM
+    from .memory_relevance import MAX_ELIGIBLE
+    query = Query(text, index, now)
+    dense = encoder is not None and not objects
+    if dense:
+        import numpy as np
+        vector = encoder.embed(text, query=True)
+    lanes = [[], [], []]
+    count = 0
+    if index.keywords and len(index.keywords) != len(index.pages):
+        raise ValueError("incomplete_index")
+    for page, (offset, entries, matrix) in enumerate(index.pages):
+        if offset != count or not 0 < len(entries) <= MAX_ELIGIBLE:
+            raise ValueError("incomplete_index")
+        count += len(entries)
+        if dense:
+            if matrix is None or matrix.shape != (len(entries), DIM):
+                raise ValueError("incomplete_index")
+            scores = np.einsum("ij,j->i", matrix.astype(np.float32, copy=False), vector)
+            if not np.isfinite(scores).all():
+                raise ValueError("invalid_scores")
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        if index.keywords and not objects:
+            offsets = query.candidates(index.keywords[page])
+            if dense:
+                offsets.update(np.flatnonzero(scores >= 0.50))
+            candidates = sorted(offsets)
+        else:
+            candidates = range(len(entries))
+        for pos, i in enumerate(candidates):
+            if pos % 32 == 0 and time.monotonic() >= deadline:
+                raise TimeoutError
+            entry = entries[i]
+            values = query.scores(entry, float(scores[i]) if dense else 0., objects)
+            if values:
+                for lane, value in zip(lanes, values):
+                    if value > 0:
+                        lane.append((value, entry))
+        for lane in lanes:
+            lane[:] = nlargest(LANE_SIZE, lane, key=lambda pair: pair[0])
+    if count != index.count:
+        raise ValueError("incomplete_index")
+    return tuple(tuple(e for _, e in lane) for lane in lanes), query.today

@@ -37,7 +37,7 @@ from .history import ESTIMATOR_VERSION, build as build_context, context_generati
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope, valid_id
-from .memory_relevance import current_only, natural_lookup
+from .memory_relevance import current_only
 from .turn_privacy import local_only, local_receipt
 from .memory_commands import (COMMANDS as MEMORY_COMMANDS, command as memory_command,
                               forget_guidance, forget_requested, memory_control, memory_receipts)
@@ -309,6 +309,8 @@ class Core:
                 return
             worker = self.text_worker = TextWorker(self.config, self.generation, gateway=self.gateway)
             try:
+                if self.named_chat and self.live.enabled and self.live.memory_enabled and not self.preview:
+                    self.recall_engine(os.getenv("AETHERIA_MEMORY_ONNX_DIR")).preheat()
                 await self.supervise_sessions()
             finally:
                 if self.hybrid_recall:
@@ -489,26 +491,30 @@ class Core:
             return request[2]
         return schema_v2.Decision() if self.schema_v2 else Intent()
 
-    async def prepare_recall(self):
-        root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
-        if not (root and self.named_chat and self.live.memory_enabled and not self.preview):
-            return None
-        pending = self.store.next_input()
-        if not pending or pending[0] == LEGACY:
-            return None
+    def recall_engine(self, root):
         from .hybrid_recall import Recall
         if self.hybrid_recall and self.hybrid_recall.worker.root != root:
             self.hybrid_recall.close()
             self.hybrid_recall = None
         if not self.hybrid_recall:
             self.hybrid_recall = Recall(root)
+        return self.hybrid_recall
+
+    async def prepare_recall(self):
+        root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
+        if not ((root or self.natural_chat) and self.named_chat and self.live.memory_enabled and not self.preview):
+            return None
+        pending = self.store.next_input()
+        if not pending or pending[0] == LEGACY:
+            return None
+        engine = self.recall_engine(root)
         scope, op, text = pending
         request = LiveMemoryContextRequest(scope, text, self.recipient, self.live.snapshot())
         decision = self.recall_terms(scope, op)
         selections = getattr(self.config, "selected_objects", None)
         if (op in self.recall_requests or type(selections) is dict and op in selections) and not decision.recall:
             return None
-        prepared = await self.hybrid_recall.prepare(self.store, request, decision)
+        prepared = await engine.prepare(self.store, request, decision)
         if prepared and self.store.next_input() == pending and not self.retiring:
             return prepared
 
@@ -1119,6 +1125,7 @@ class Core:
                 retiring = bool(self.active and self.scope == scope and self.store.context_reset(self.active))
                 status = conversations.status(scope)
                 if self.natural_chat and conversations.active(scope):
+                    self.warm_scope(scope)
                     status["memory_receipts"] = memory_receipts(
                         self.store, scope, self.live.grant, status["context_generation"])
                 return {"ending_reset_reply": retiring, **status, "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
@@ -1199,6 +1206,13 @@ class Core:
                 if self.hybrid_recall:
                     self.hybrid_recall.invalidate_if_changed(self.store)
 
+    def warm_scope(self, scope):
+        engine = self.hybrid_recall
+        if (self.natural_chat and engine and not self.retiring and self.runtime_state == "ready"
+                and (not engine.pending or engine.pending.scope != scope)):
+            req = LiveMemoryContextRequest(scope, "", self.recipient, self.live.snapshot())
+            engine.activate(self.store, req)
+
     async def dispatch_command(self, request):
         method = request.get("method")
         if method == "hello":
@@ -1236,6 +1250,8 @@ class Core:
                         "proactive_retire", "proactive_configure") or (method == "proactive_presence"
                         and (not previous or previous.scope != scope or previous.available != request["available"]))):
                     self.desktop_changed.set()
+                if method == "proactive_presence" and self.proactive.presence:
+                    self.warm_scope(self.proactive.presence.scope)
                 if method in ("proactive_presence","proactive_retire"):
                     self.continuous.surface_changed()
                 return result
@@ -1326,8 +1342,7 @@ class Core:
                             # versions directly from the full query.
                             selections = getattr(self.config, "selected_objects", None)
                             selected = selections.get(op) if type(selections) is dict else None
-                            decision = (natural_lookup(content) if self.natural_chat and selected is None
-                                        else object_query(content, selected))
+                            decision = object_query(content, selected)
                         else:
                             self.intent_pending = True
                             try:
