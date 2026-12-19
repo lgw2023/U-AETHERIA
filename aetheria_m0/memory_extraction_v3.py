@@ -88,7 +88,7 @@ def transport(binding, instruction):
     return dict(thinking={"type": "enabled"}, output_config={"effort": "low"})
 
 
-def validate(data, text):
+def validate(data, text, *, message_level=False):
     """Also check owner corrections. Never normalize a semantic role by language."""
     kind = data["kind"]
     fields, optional = KINDS[kind]
@@ -109,7 +109,7 @@ def validate(data, text):
         # Preserve ordered endpoints. Which role the speaker actually holds
         # must be checked against the quote at review, never inferred locally.
         require(data["direction"] in ("directed", "mutual"))
-        holder, counterpart = (subject_reference(data[k], text, bindings, "source") for k in ("from", "to"))
+        holder, counterpart = (subject_reference(data[k], text, bindings, "source", message_level=message_level) for k in ("from", "to"))
         require(holder != counterpart)
     if kind == "open_loop":
         require(data["loop_kind"] in ("owner_plan", "agreement", "pending_confirmation"))
@@ -120,7 +120,7 @@ def validate(data, text):
     for key, value in data.items():
         if key in ROLES:
             if key not in ("from", "to"):
-                subject_reference(value, text, bindings, "source")
+                subject_reference(value, text, bindings, "source", message_level=message_level)
         elif key in TIMES:
             require(type(value) is int and 0 <= value < 2**63 and "precision" in data)
         elif key != "quote":

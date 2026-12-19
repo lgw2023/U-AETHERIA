@@ -145,6 +145,10 @@ void evidence(NSDictionary *body) {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     _root = env[@"AETHERIA_STATE"] ?: [NSHomeDirectory() stringByAppendingPathComponent:
                                        @"Library/Application Support/U-AETHERIA/Native/Core"];
+#ifdef AETHERIA_H_CANDIDATE
+    if (!env[@"AETHERIA_STATE"])
+        _root = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/U-AETHERIA/H01/Core"];
+#endif
     _bundled = [NSBundle.mainBundle.bundlePath.pathExtension isEqual:@"app"];
     if (!_bundled) {
         _python = env[@"AETHERIA_PYTHON"];
@@ -174,6 +178,15 @@ void evidence(NSDictionary *body) {
     NSString *active = nil;
     if (metal) _package = verifiedStage(_root,_stageRoot,&message,&active,
         ^BOOL(NSData *pair){ return [self preflight:pair]; });
+#ifdef AETHERIA_H_CANDIDATE
+    if (!_package && metal && _stageRoot) {
+        NSString *folder = [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent
+                            stringByAppendingPathComponent:@"C03"];
+        _package = verifiedStage(folder,_stageRoot,&message,&active);
+    }
+    message = [@"启动时自动验证同目录的栖光 H01。可从菜单栏小鱼切换外观或纯聊天。\nQ 版备用包 · "
+               stringByAppendingString:message];
+#endif
     _activeStage = active;
     _stageStatus = message;
     _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];
@@ -230,7 +243,7 @@ void evidence(NSDictionary *body) {
     alert.messageText = @"本机连接与权限";
     alert.informativeText = [NSString stringWithFormat:
         @"%@ · %@\n%@\n%@\n聊天和浮窗无需录屏、辅助功能或麦克风。清除将停止当前连接并重新打开引导，保留角色、会话和文字服务设置。",
-        _epoch && _host.running ? @"Core 已连接" : @"等待本机服务", _hasKey ? @"已提供密钥，请在文字服务核对" : @"未加载本次密钥",
+        _epoch && _host.running ? @"本机服务已连接" : @"等待本机服务", _hasKey ? @"已提供密钥，请在文字服务核对" : @"未加载本次密钥",
         _stageStatus, _root];
     [alert addButtonWithTitle:@"完成"];
     if (_bundled) [alert addButtonWithTitle:@"清除已保存密钥"];
@@ -285,7 +298,7 @@ void evidence(NSDictionary *body) {
     [_menu insertItemWithTitle:@"桌宠大小" action:nil keyEquivalent:@"" atIndex:1].submenu = _sizes;
     if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
         _stages = [NSMenu new];
-        [_menu insertItemWithTitle:@"切换角色" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
+        [_menu insertItemWithTitle:@"更换外观（聊天对象不变）" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
         [self refreshStages];
     }
     [self installSoundMenu:ui];

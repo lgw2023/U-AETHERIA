@@ -13,7 +13,7 @@ static void exerciseDrop(NSPanel *panel, QuickChat *chat, NSString *root) {
     drag.draggingPasteboard = NSPasteboard.pasteboardWithUniqueName;
     id<NSDraggingInfo> info = (id)drag;
     NSCAssert([view.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL], @"registration");
-    for (NSString *name in @[@"file.bin",@"sample.py",@"image.png"]) {
+    for (NSString *name in @[@"file.bin",@"notes.txt",@"sample.py",@"image.png"]) {
         BOOL picture = [name hasSuffix:@"png"];
         NSURL *url = [NSURL fileURLWithPath:[root stringByAppendingPathComponent:name]];
         NSData *bytes = [@"print('local preview')" dataUsingEncoding:NSUTF8StringEncoding];
@@ -36,6 +36,8 @@ static void exerciseDrop(NSPanel *panel, QuickChat *chat, NSString *root) {
         NSCAssert(!view.layer.borderWidth && [view draggingEntered:info], @"leave");
         NSCAssert([view performDragOperation:info] && !view.layer.borderWidth, @"drop");
         NSStackView *preview = [chat valueForKey:@"preview"];
+        NSTextField *label = [chat valueForKey:@"fileLabel"];
+        NSCAssert([label.stringValue containsString:@"未发送"], @"explicit preview state");
         NSImageView *thumbnail = [chat valueForKey:@"thumbnail"];
         NSTextView *input = [chat valueForKey:@"input"];
         NSCAssert(chat.occupiesPresentation && !preview.hidden && !!thumbnail.image == picture &&

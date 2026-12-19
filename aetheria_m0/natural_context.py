@@ -6,7 +6,7 @@ import sqlite3
 from . import history
 from .identity import Rejected
 from .live import STYLE_CATEGORY, route_memory_enabled, route_persona_enabled, style_grant
-from .turn_privacy import current_only
+from .turn_privacy import current_only, sensitive_turn
 
 
 @dataclass
@@ -23,7 +23,7 @@ def natural_context(self, request, schema_query, prepared):
     timestamp = self.clock()
     scope, budget = request.scope, request.budget
     identity, policy = self.live_permission(scope, request.recipient, request.route)
-    restricted = current_only(request.user_input)
+    restricted = current_only(request.user_input) or sensitive_turn(request.user_input)
     if restricted:
         conversation = block("conversation", (), reason="current_input_only")
         cutoff, skipped, reply_stripped = 0, {}, 0
@@ -31,6 +31,13 @@ def natural_context(self, request, schema_query, prepared):
         conversation, cutoff, skipped, reply_stripped = self.live_conversation_block(
             scope, request.recipient, request.route, budget.max_turns,
         )
+        # A reply may echo the input. Drop the complete exchange, including
+        # its citations, only from this projection. Never edit stored history.
+        kept = [unit for unit in conversation.units
+                if not any(sensitive_turn(item["text"]) for item in unit.value["entries"])]
+        if len(kept) != len(conversation.units):
+            skipped["sensitive"] = len(conversation.units) - len(kept)
+            conversation = block("conversation", kept, available=conversation.available)
     persona_on = route_persona_enabled(request.route)
     strategy = LIVE_PERSONA_STRATEGY if persona_on else LIVE_MEMORY_STRATEGY
     optional = {
@@ -46,7 +53,8 @@ def natural_context(self, request, schema_query, prepared):
             structured = RecallStats(getattr(schema_query, "version", "intent_decision_v1"),
                                      () if restricted else schema_query.recall,
                                      None if restricted else schema_query.recall_topic)
-            if prepared is not None and not restricted:
+            if (prepared is not None and not restricted
+                    and not (prepared.ranking.opening_only and conversation.units)):
                 try:
                     projected = prepared.project(self.store, request, schema_query, timestamp)
                 except (Rejected, sqlite3.Error, ValueError, KeyError):

@@ -12,6 +12,7 @@ struct Signal {
     let state: Intent
     let gaze: SIMD2<Double>?
     var speechEnergy: Double? = nil
+    var contact = false
 
     static func demo(_ t: Double) -> Signal {
         Signal(state: .demo(t), gaze: SIMD2(sin(t * 1.6), cos(t * 1.1)) * 0.8)

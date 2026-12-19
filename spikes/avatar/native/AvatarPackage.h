@@ -8,7 +8,7 @@
 
 static constexpr NSUInteger stageLimit = 96u << 20;
 static NSString *const importedName = @"ImportedStage.bundledata";
-static NSString *const stageHelp = @"请向角色发布方获取已签名的角色包。将 .avatar 和同名的 .avatar.sig 放在同一文件夹，导入时选择 .avatar 文件。也可以稍后从菜单栏的小鱼图标导入。";
+static NSString *const stageHelp = @"点「导入角色包…」，只选 .avatar 文件。同名的 .avatar.sig 留在同一文件夹。也可稍后点菜单栏的小鱼导入。";
 
 // Take a bounded snapshot from one regular file. Do not follow a substituted
 // symlink or block on a pipe in an untrusted download directory.
@@ -110,7 +110,7 @@ static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **statu
     }
     NSData *pair = installedPair(root);
     NSData *data = stagePayload(pub,pair);
-    *status = pair ? @"角色包格式或签名验证失败。请重新导入配套文件。" : @"未找到可读取的角色包和签名，仍可聊天。";
+    *status = pair ? @"角色包格式或签名验证失败。请重新导入配套文件。" : @"还没添加可用的桌宠外观，仍可聊天。";
     if (!data) return nil;
     if (preflight && !memcmp(data.bytes,"FLOATMT1",8) && !preflight(pair)) {
         *status = @"角色包未通过 Metal 检查，仍可聊天。";
@@ -118,7 +118,7 @@ static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **statu
     }
     NSFileHandle *file = stageHandle(data);
     if (file && key) *key = stageID(data);
-    *status = file ? @"角色包签名已验证。" : @"已验签，临时空间不足，无法加载桌宠。";
+    *status = file ? @"桌宠外观已验证。" : @"已验签，临时空间不足，无法加载桌宠。";
     return file;
 }
 

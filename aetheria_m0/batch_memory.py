@@ -226,6 +226,7 @@ class Scheduler:
             self.validate(key, binding)
             bases = {}
             proposals = protocol.parse(output, messages, bases=bases)
+            received = [row["received_at"] for row in messages]
             engine = d.core.hybrid_recall
             if engine and engine.warming is not None:
                 try:
@@ -241,11 +242,11 @@ class Scheduler:
                 revision = self.revision(scope)
                 if path:
                     matches = await asyncio.to_thread(
-                        match_file, path, scope, permission, d.clock(), proposals, encoder
+                        match_file, path, scope, permission, d.clock(), proposals, encoder, received
                     )
                 else:
                     snapshot = ledger(d.memory, scope, permission, d.clock())
-                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder)
+                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder, received)
                 with self.db:
                     self.db.execute("BEGIN IMMEDIATE")
                     d.core.check_text_database()
@@ -272,9 +273,14 @@ class Scheduler:
                 self.end(key, state)
 
     def save(self, key, scope, permission, messages, proposals, matches):
+        from .batch_match import merge_reschedules
+
         memory = self.driver.memory
         evidence, candidates = {}, {}
-        for (pos, n, data, stance, _), (decision, target, sibling) in zip(proposals, matches, strict=True):
+        matches = merge_reschedules(messages, proposals, matches)
+        # The model can mention the restatement before the actual change.
+        rows = sorted(zip(proposals, matches, strict=True), key=lambda pair: pair[1][0] == "duplicate")
+        for (pos, n, data, stance, _), (decision, target, sibling) in rows:
             raw = messages[n - 1]
             if n not in evidence:
                 evidence[n] = new_id()
