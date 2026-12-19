@@ -245,6 +245,56 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         try relaunchEmpty(checkpoint: "layout-cleanup")
     }
 
+    func testLocalPortraitFeedbackIsExplicitAndProcessLocal() throws {
+        app.launch()
+        assertPortraitStatus("尚未选取图片")
+        XCTAssertFalse(app.buttons["localPortrait.greet"].exists)
+        selectPhoto(.png)
+        try verifyPortrait(.png, screenshot: "ios17-before-feedback")
+        assertFeedbackStatus("本机固定互动：轻触图片或打招呼。")
+        tap(app.images["localPortrait.image"])
+        assertFeedbackStatus("本机固定互动：你好。")
+        assertFeedbackStatus("本机固定互动：轻触图片或打招呼。")
+        try verifyPortrait(.png, screenshot: "ios17-after-feedback")
+
+        tapPortraitControl("localPortrait.toggleFeedback")
+        assertFeedbackStatus("本机固定互动已暂停。")
+        XCTAssertFalse(app.buttons["localPortrait.greet"].isEnabled)
+        tap(app.images["localPortrait.image"])
+        assertFeedbackStatus("本机固定互动已暂停。")
+        tap(app.tabBars.buttons["设置"])
+        XCTAssertEqual(app.staticTexts["mock.sentCount"].label, "0")
+        tap(app.tabBars.buttons["陪伴"])
+        assertFeedbackStatus("本机固定互动已暂停。")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        assertFeedbackStatus("本机固定互动已暂停。")
+        tapPortraitControl("localPortrait.toggleFeedback")
+        assertFeedbackStatus("本机固定互动：轻触图片或打招呼。")
+        tapPortraitControl("localPortrait.greet")
+        assertFeedbackStatus("本机固定互动：你好。")
+        tap(app.tabBars.buttons["设置"])
+        tap(app.tabBars.buttons["陪伴"])
+        assertFeedbackStatus("本机固定互动：轻触图片或打招呼。")
+
+        selectPhoto(.jpeg)
+        assertFeedbackStatus("本机固定互动：轻触图片或打招呼。")
+        try verifyPortrait(.jpeg, screenshot: "ios17-replacement")
+        try diskCheckpoint("ios17-interaction-does-not-save", expected: "empty")
+        tapPortraitControl("localPortrait.clear")
+        assertPortraitStatus("尚未选取图片")
+        XCTAssertFalse(app.buttons["localPortrait.greet"].exists)
+        try relaunchEmpty(checkpoint: "ios17-clear")
+    }
+
+    private func assertFeedbackStatus(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let status = app.staticTexts["localPortrait.feedback"]
+        let predicate = NSPredicate(format: "exists == true AND label == %@", text)
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: status)], timeout: 10)
+        XCTAssertEqual(result, .completed, "Expected feedback: \(text)", file: file, line: line)
+    }
+
     private func savePortrait() {
         tapPortraitControl("localPortrait.save")
         assertPortraitStatus("已保存到本机，下次启动自动恢复。")
