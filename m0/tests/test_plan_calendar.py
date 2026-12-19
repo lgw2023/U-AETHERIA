@@ -77,6 +77,14 @@ class PlanCalendar(unittest.TestCase):
                     self.assertEqual(chat_memory(dict(plan, plan_day=day), wednesday)["content"], label)
                     self.assertEqual(plan["content"], summary)
 
+    def test_summary_may_repeat_only_the_destination(self):
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        data = dict(self.plan, quote="音乐节从下周五提前到周五了", time_quote="从下周五提前到周五")
+        for extra, expected in (("周五", "2026-12-25"), ("本周五", "2026-12-25"),
+                                ("下周五", None), ("周三", None)):
+            plan = anchor(dict(data, content=f"我{extra}去音乐节，通知说从下周五提前到了周五"), monday)
+            self.assertEqual(schedule(plan, monday), expected)
+
     def test_no_anchor_from_suffix_in_summary(self):
         monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
         data = dict(self.plan, quote="周五去写生", content="下周五去写生")

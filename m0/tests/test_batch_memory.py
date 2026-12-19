@@ -210,7 +210,7 @@ class Contract(unittest.TestCase):
                 self.text = text
 
             def __matmul__(self, other):
-                return 0.79 if self.text == move["content"] else 0.74
+                return 0.77 if self.text == move["content"] else 0.74
 
         def match(*versions):
             rows = [((str(i), 1), None, prior, "event") for i, prior in enumerate(versions)]

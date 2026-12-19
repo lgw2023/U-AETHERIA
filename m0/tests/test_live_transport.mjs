@@ -245,7 +245,7 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   assert.match(empty, /不要提及内部结构/)
   assert.match(empty, /不能猜测具体答案/)
   const system = naturalInstructions({ ...doc, turns: [{ entries: [{role: 'user', text: '测试'}] }], memory: [memory] })
-  for (const label of ['角色基础设定', '已审核的长期记忆', '近期对话', '只读', '回执', '用户自己改期', '区分原定日期和新日期'])
+  for (const label of ['角色基础设定', '已审核的长期记忆', '近期对话', '只读', '回执', '用户自己改期', '区分原定日期和新日期', '禁止用任何标签或占位符包裹回复'])
     assert.ok(system.includes(label))
   for (const prompt of [empty, system]) {
     assert.match(prompt, /只在开头写一次/)

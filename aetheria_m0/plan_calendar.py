@@ -63,32 +63,43 @@ def move_days(data, received_at):
     literal = data.get("time_quote")
     if not literal or data.get("phase") != "planned" or "condition" in data:
         return None
-    summary = data["content"]
-    days = [_day_key(w) for w in _DAY.findall(summary)]
-    if len(days) != 2 or days[0] == days[1]:
-        return None
-
-    # Check the same ordered transition in the summary and source. Only
-    # the source determines the dates, never the model's paraphrase.
     def transition(clause):
         tokens = list(_DAY.finditer(clause))
-        if [_day_key(m.group()) for m in tokens] != days:
+        if len(tokens) != 2:
             return None
         old, new = tokens
         link = clause[old.end():new.start()].removesuffix("了")
-        if link in _MOVE:
-            return clause[:old.end()], clause[new.start():]
-        return None
+        if link not in _MOVE:
+            return None
+        return old, new
 
-    if not any(transition(c) for c in _CLAUSE.split(summary)):
-        return None
-    if [_day_key(w) for w in _DAY.findall(literal)] not in ([days[0]], [days[1]], days):
-        return None
-    matches = [pair for c in _CLAUSE.split(data["quote"]) if literal in c and (pair := transition(c))]
+    # Only one source clause may establish the move. Resolve both days
+    # against the original message time, including across a batch rollover.
+    matches = [(c, pair) for c in _CLAUSE.split(data["quote"])
+               if literal in c and (pair := transition(c))]
     if len(matches) != 1:
         return None
-    old, new = (resolve(part, received_at) for part in matches[0])
-    return (old, new) if old and new and old[1] != new[1] else None
+    clause, (first, last) = matches[0]
+    old = resolve(clause[:first.end()], received_at)
+    new = resolve(clause[last.start():], received_at)
+    if not old or not new or old[1] == new[1]:
+        return None
+    days = [_day_key(old[0]), _day_key(new[0])]
+    if [_day_key(w) for w in _DAY.findall(literal)] not in ([days[0]], [days[1]], days):
+        return None
+
+    # A paraphrase may repeat the destination outside the move. A second
+    # transition, a reversed pair or any other day is not corroboration.
+    confirmed = False
+    for part in _CLAUSE.split(data["content"]):
+        pair = transition(part)
+        if pair:
+            if confirmed or [_day_key(m.group()) for m in pair] != days:
+                return None
+            confirmed = True
+        elif any(_day_key(word) != days[1] for word in _DAY.findall(part)):
+            return None
+    return (old, new) if confirmed else None
 
 
 def rescheduled(data):

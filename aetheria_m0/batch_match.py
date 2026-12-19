@@ -99,8 +99,6 @@ def compare(proposals, snapshot, encoder, received=None):
         decision = ("candidate", None, None)
         conflicts = []
         for best, score, affinity, target, sibling, old, prior in top:
-            if best < 0.78:
-                continue
             cancellation = data["phase"] == "cancelled" and old.get("phase") in ("planned", "changed")
             if (moving or data["phase"] == "cancelled") and old.get("phase") not in ("planned", "changed"):
                 continue
@@ -112,6 +110,20 @@ def compare(proposals, snapshot, encoder, received=None):
             dated_move = previous_day is not None and old.get("precision") == "day"
             if dated_move and old.get("valid_at") != previous_day:
                 continue
+            # A ticket and the performance can have different object labels.
+            # Require both semantic signals, a shared activity and the exact
+            # previous day. Only propose a review for a unique live match.
+            supported_move = False
+            if dated_move and min(score, affinity) >= 0.70:
+                old_day, new_day = (word for word, _ in move)
+                evidence = (data["quote"], data["content"], old["content"])
+                for activity in (data["object"], old.get("object", "")):
+                    if (len(activity) >= 2 and activity not in old_day and activity not in new_day
+                            and all(activity in text for text in evidence)):
+                        supported_move = True
+                        break
+            if best < 0.78 and not supported_move:
+                continue
             if prior is None:
                 if data["content"] == old["content"]:
                     decision = ("duplicate", target, None)
@@ -119,22 +131,12 @@ def compare(proposals, snapshot, encoder, received=None):
                 if score >= 0.86:
                     decision = ("ambiguous", target, None)
                 continue
-            same_object = affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
+            same_object = supported_move or affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
             # A cancellation often names the whole itinerary instead of a
             # destination. Require both semantic signals and a unique live
             # plan. This can only propose a review, never apply the change.
             if (cancellation or moving) and score >= 0.80 and affinity >= 0.70:
                 same_object = True
-            # A ticket and the performance can have different object labels.
-            # Require both semantic signals, a shared activity and the exact
-            # previous day. Only propose a review for a unique live match.
-            if dated_move and min(score, affinity) >= 0.70:
-                evidence = (data["quote"], data["content"], old["content"])
-                for activity in (data["object"], old.get("object", "")):
-                    if (len(activity) >= 2 and activity not in move[0][0] and activity not in move[1][0]
-                            and all(activity in text for text in evidence)):
-                        same_object = True
-                        break
             if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
