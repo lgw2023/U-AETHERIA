@@ -23,7 +23,7 @@ class PlanCalendar(unittest.TestCase):
         for delay in (-1, 0, 60000):
             item = chat_memory(dict(plan, plan_day=day), plan["valid_at"] + delay)
             label = "今天" if delay >= 0 else "明天"
-            self.assertEqual(item["content"], f"我{label}（2027-01-01）去西湖旅游。")
+            self.assertEqual(item["content"], f"我{label}（2027-01-01 周五）去西湖旅游。")
             self.assertEqual(item["event"], dict(actor="owner", phase="planned", follow_up=delay >= 0))
         self.assertIsNone(schedule(dict(plan, valid_at=plan["valid_at"] + 1), self.received))
 
