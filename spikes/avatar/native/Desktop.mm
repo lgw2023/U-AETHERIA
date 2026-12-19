@@ -189,7 +189,7 @@ void evidence(NSDictionary *body) {
         entry.target = self;
     }
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    _item.button.image = [NSImage imageWithSystemSymbolName:@"fish.fill" accessibilityDescription:@"U-AETHERIA"];
+    _item.button.image = [NSImage imageWithSystemSymbolName:@"sparkle" accessibilityDescription:@"U-AETHERIA"];
     if (!_item.button.image) _item.button.title = @"U";
     _item.menu = _menu;
     __weak Desktop *weak = self;

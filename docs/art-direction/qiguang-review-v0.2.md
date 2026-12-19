@@ -99,5 +99,5 @@ Release 草稿仍未发布；后续制作应直接从该 Release 下载原图作
 3. **结构补齐：** 绘制匹配正侧背与半身，确定披肩层次和折页簿的遮挡关系。
 4. **动作交接：** 先画待机与打开簿页工作的关键姿态，再进入分层、建模或序列帧试制。
 
-本轮不关闭完整 [ART-QA](asset-quality-standard.md) 场景。正式女性设计参考以[用户上传的 Release 原图](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)为准；v0.2 中性稿不再参与正式造型验收。栖光女性辅助角色的定位已由 OD-041 确认，蓝色大肥鱼默认主角及八款模型外观配置不变；八模型角色新增制作暂缓。
+本轮不关闭完整 [ART-QA](asset-quality-standard.md) 场景。正式女性设计参考以[用户上传的 Release 原图](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)为准；v0.2 中性稿不再参与正式造型验收。现行定位见 [OD-041](../implementation/open-decisions.md#od-041)。
 

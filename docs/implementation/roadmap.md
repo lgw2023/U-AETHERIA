@@ -16,7 +16,7 @@
 
 ## Spike B：Live2D 双端
 
-默认 DeepSeek 蓝色大肥鱼。macOS 桌宠验收六款逐帧动作和八款表情切换，Mac 与 iPhone 前台预览验收八款静态拟人形象。Hiyori 独立验证 Native/Metal 与 Web 渲染候选。记录 Cubism 授权、帧率、内存、换装、动作、口型和前后台生命周期。公开包仅使用可分发资源。
+历史双端试验保留原记录。macOS 单端 Public Alpha 是当前唯一发行目标。iOS 冻结现有基线，不新增研发或阻塞 macOS 验收。
 
 ## Spike C：Mac-iPhone 配对与 API
 
@@ -76,7 +76,7 @@ Spike B 验证 Mac 与 iPhone 模拟器的真实渲染、generation 首帧确认
 
 ### 角色美术制作（并行设计工作）
 
-[Art Direction](../art-direction/README.md)补齐角色造型、Q 版、表情、动作、衣装、建模及美术质量要求。当前交付为文档与原创文字 brief，样张和视觉验收仍为 Planned。按[制作计划](../art-direction/delivery-plan.md)先完成一套同角色样张，再衔接动作、衣装、模型与 Appearance Studio 视觉稿。默认 DeepSeek、八款外观和现有工程路线保持；新增形象与美术选择归 OD-041，运行策略继续归 OD-010～015。
+栖光是唯一公开默认主角。H01 类真人半身主舞台为 P0，C03 仅保留已验收的轻量挂件形态。见[制作计划](../art-direction/delivery-plan.md)和 OD-041。
 
 ## M3：iPhone 客户端
 

@@ -37,7 +37,7 @@ async def check(app, root, package):
         assert desktop["pid"] == proc.pid and desktop["visible"] == bool(package)
         assert not package or desktop["transparent"]
         assert status["runtime"] == "unconfigured"
-        created = await request(state, "character_create", profile={"display_name": "小鱼"})
+        created = await request(state, "character_create", profile={"display_name": "栖光"})
         await request(state, "conversation_create", character_id=created["character_id"])
         await request(state, "stop")
         assert await asyncio.to_thread(proc.wait, 15) == 0

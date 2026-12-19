@@ -1,13 +1,13 @@
 # U-AETHERIA
 
-U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色身份、长期记忆、人格演化和关系成长为核心，通过模型拟人化形象呈现角色，并使用独立配置的 DeepSeek Harness（DSH）承担 Agent 对话、工具与插件执行。
+U-AETHERIA 是一个开源个人 AI 陪伴平台。原创角色栖光拥有稳定身份、长期记忆和可持续发展的关系。模型服务可以独立配置。
 
 ## 产品方向与本机预览
 
 - **主机：** macOS Companion Host，拥有 Companion Core、SQLite、感知服务和陪伴专用 DSH 的生命周期。
-- **移动端目标：** iPhone 客户端保留本机预览。产品已移除局域网设备发现与直连。后续设备配对或同步在选定连接方式后另订需求和验收。[产品范围](docs/decisions/0023-device-pairing-and-local-sync.md)
-- **发行目标：** macOS 独立发行，iOS 计划经 TestFlight 测试后进入 App Store。正式发行处于规划阶段。
-- **视觉：** 默认显示 DeepSeek 蓝色大肥鱼。macOS 桌宠与前台预览可以从八款拟人形象中选择，桌宠支持六款逐帧动作与全部八款的八种表情。前台预览显示所选角色的静态形象。[启动与切换](spikes/avatar/pet/README.md)
+- macOS 单端 Public Alpha 是当前唯一发行目标。iOS 冻结现有基线，不新增研发或阻塞 macOS 验收。
+- **发行状态**　独立安装包仍在验证。发布前逐件核对角色包、图标与运行依赖的来源和分发权。
+- **角色**　栖光是唯一公开默认主角。H01 类真人半身主舞台为 P0，C03 仅保留已验收的轻量挂件形态。蓝色大肥鱼与八模型仅作历史本地兼容选项，公开构建不收录其素材，也不以它们回退。[角色设定](docs/art-direction/official-character.md) · [交付计划](docs/art-direction/delivery-plan.md)
 - **代码许可：** 自有软件采用 Apache-2.0。第三方代码、SDK、模型、美术、语音和角色资源分别授权。
 - **治理：** Founder-led；社区欢迎贡献，项目方向、官方发布和维护者任命由 Founder 最终负责。
 - **复用：** Hybrid，按能力决定复用、适配或重写。
@@ -40,7 +40,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [模块规格模板](docs/architecture/module-spec-template.md)：后续逐模块深化的统一模板。
 - [模块规格索引](docs/architecture/module-spec-index.md)：20 个模块的现有文档覆盖情况和深化顺序。
 - [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约、P0 页面覆盖和设计评审规范。
-- [宠物外观与角色美术](docs/art-direction/README.md)：美术基准、Q 版比例、表情动作、衣装、建模交付、原创角色候选和视觉验收。
+- [宠物外观与角色美术](docs/art-direction/README.md)：美术基准、Q 版比例、表情动作、衣装、建模交付、栖光和视觉验收。
 - [前端工程](docs/frontend/README.md)：状态管理、API Client、组件和窗口规范。
 - [后端工程](docs/backend/README.md)：领域层、记忆/证据、人格演化、关系、情绪、目标和上下文组装规格。
 - [陪伴认知产品模型](docs/product/companion-cognition-model.md)：角色身份、记忆、人格、关系、情绪、目标与主动表达的整体闭环。

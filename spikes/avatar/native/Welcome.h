@@ -112,7 +112,7 @@ static NSString *welcome(NSString *root, BOOL package, BOOL metal, BOOL offline)
     alert.messageText = status == errSecItemNotFound ? @"开始使用 U-AETHERIA" : @"未能读取钥匙串，请临时输入密钥或离线进入";
     alert.informativeText = [NSString stringWithFormat:
         @"资料仅保存在 %@。%@\n无需录屏、辅助功能、麦克风或通知权限。\n\n"
-        @"进入快捷聊天后，新建角色和会话，或选择已有会话并绑定。\n\n"
+        @"首次使用可在快捷聊天中新建角色「栖光」和会话，也可绑定已有会话。\n\n"
         @"可选 · DeepSeek Flash（deepseek-flash）\nhttps://api.deepseek.com/anthropic/v1/messages\n"
         @"发送时会提供当前输入、角色身份和近期对话。新配置限 16 次调用，每次最多 4096 输出 token。已有配置保留，发送前请在「文字服务」核对。\n"
         @"默认仅本次有效。勾选保存并同意连接后，下次启动会自动读取。可在「状态与设置…」清除。",

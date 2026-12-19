@@ -45,7 +45,7 @@
             [self->_chat probe:@{@"chat":@"inspect"}];
             if (!chatReady) return;
             [t invalidate];
-            [self->_chat probe:@{@"chat":@"input",@"text":@"请用两句话讲讲小鱼和星星的故事。"}];
+            [self->_chat probe:@{@"chat":@"input",@"text":@"请用两句话讲讲栖光和星星的故事。"}];
             [self->_chat probe:@{@"chat":@"send"}];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,45*NSEC_PER_SEC),dispatch_get_main_queue(),^{
                 [self->_chat probe:@{@"chat":@"close"}];

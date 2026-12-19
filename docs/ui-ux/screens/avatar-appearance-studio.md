@@ -1,5 +1,7 @@
 # Avatar Appearance Studio
 
+> macOS Public Alpha 默认使用栖光 H01。下文涉及 DeepSeek 外观、八模型安装和返回旧默认形象的操作仅适用于历史本地版本。
+
 **Feature ID:** AVA-001  
 **平台：** macOS 主编辑体验；iPhone 提供受限浏览、预览和选择入口。  
 **状态：Proposed UI contract；ART-W07 提供独立可运行原型，跨平台工作室与 Figma 视觉稿继续评审。macOS 原生桌宠已实现第 10 节。**
