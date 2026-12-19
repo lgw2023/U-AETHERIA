@@ -30,7 +30,19 @@ def sign(path, *options):
     run("codesign", "--force", "--sign", IDENTITY or "-", *args, *options, path)
 
 
-def audit(app):
+# Until a signed stage is admitted, Icon.m is the only artwork source.
+ICON = "Contents/Resources/App.icns"
+ART_SUFFIXES = (".avatar", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".avif",
+                ".bmp", ".tiff", ".tif", ".svg", ".icns", ".ico", ".car", ".psd", ".zip",
+                ".moc3", ".model3.json", ".motion3.json", ".exp3.json", ".mp4", ".mov")
+ART_HEADERS = (b"icns", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a", b"\xff\xd8\xff",
+               b"PK\x03\x04", b"MOC3", b"C03METAL", b"AVSTAGE2", b"AVATAR-STUDIO/")
+
+
+def audit(app, icon_sha256):
+    icon = app/ICON
+    if not icon.is_file() or sha256(icon.read_bytes()).hexdigest() != icon_sha256:
+        raise ValueError("missing or changed application icon")
     native = {}
     for path in sorted(app.rglob("*")):
         name = str(path.relative_to(app))
@@ -39,7 +51,10 @@ def audit(app):
         if path.is_dir():
             continue
         data = path.read_bytes()
-        if (path.suffix.lower() in (".avatar", ".pem", ".p12", ".key", ".png", ".env", ".sqlite", ".pyc")
+        if name != ICON and (name.lower().endswith(ART_SUFFIXES) or data.startswith(ART_HEADERS)
+                             or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")):
+            raise ValueError("unexpected artwork or archive: "+name)
+        if (path.suffix.lower() in (".pem", ".p12", ".key", ".env", ".sqlite", ".pyc")
                 or any(item in data for item in (b"/Volumes/SSD1", os.fsencode(Path.home())+b"/", b"adapters/langcore/"))
                 or re.search(rb'-----BEGIN (?:EC |RSA )?PRIVATE KEY-----|\bsk-[a-zA-Z0-9]{24,}\b', data)):
             raise ValueError("private content: "+name)
@@ -97,6 +112,7 @@ def build(args):
     run("xcrun", "clang", "-fobjc-arc", "-framework", "Cocoa", HERE/"Icon.m", "-o", out/"icon")
     run(out/"icon", icons)
     run("iconutil", "-c", "icns", icons, "-o", res/"App.icns")
+    icon_sha256 = sha256((app/ICON).read_bytes()).hexdigest()
     info = dict(CFBundleIdentifier="org.uaetheria.native", CFBundleExecutable="Aetheria", CFBundleName="U-AETHERIA",
                 CFBundleIconFile="App.icns", CFBundlePackageType="APPL", CFBundleShortVersionString=VERSION,
                 CFBundleVersion=output("git", "rev-list", "--count", "HEAD"), LSUIElement=True,
@@ -117,7 +133,7 @@ def build(args):
     (res/"build.json").write_text(json.dumps(dict(commit=head, version=VERSION, runtime=sbom), indent=2))
     entitlements = out/"node.plist"
     entitlements.write_bytes(plistlib.dumps({"com.apple.security.cs.allow-jit": True}))
-    for name in audit(app):
+    for name in audit(app, icon_sha256):
         binary = app/name
         if binary != mac/"Aetheria":
             sign(binary, *(["--entitlements", entitlements] if binary == runtime/"node" and IDENTITY else []))
@@ -132,7 +148,7 @@ def build(args):
     """], cwd=runtime, env={"PATH":"/usr/bin:/bin"}, check=True)
     sign(app)
     run("codesign", "--verify", "--deep", "--strict", app)
-    links = audit(app)
+    links = audit(app, icon_sha256)
     if head != output("git", "rev-parse", "HEAD") or output("git", "status", "--porcelain"):
         raise ValueError("checkout changed")
     dmg = out/f"U-AETHERIA-{VERSION}-arm64.dmg"
@@ -146,7 +162,7 @@ def build(args):
         run("xcrun", "stapler", "validate", dmg)
     run("hdiutil", "verify", dmg)
     report = dict(commit=head, version=VERSION, signature="Developer ID" if IDENTITY else "ad-hoc",
-                  notarized=bool(PROFILE), dmg_sha256=sha256(dmg.read_bytes()).hexdigest(), links=links)
+                  notarized=bool(PROFILE), icon_sha256=icon_sha256, dmg_sha256=sha256(dmg.read_bytes()).hexdigest(), links=links)
     (out/"verification.json").write_text(json.dumps(report, indent=2)+"\n")
 
 
