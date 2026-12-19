@@ -6,6 +6,7 @@ const id=(x,n)=>typeof x==='string'&&x.length===n&&/^[0-9a-f]+$/.test(x);
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const bindingKeys=['core_epoch','presentation_generation'];
 const keys=[...bindingKeys,'sequence','command_id','expires_at','style','phase','invite'];
+const expressions=new Set(['neutral','happy','surprised','shy','pout','annoyed','warm_laugh','serious','sad','comfort']);
 const validStyle=s=>s===null||(exact(s,['state','intensity'])&&(
   (s.state==='fading'&&s.intensity==='low')||
   (['engaged','settled'].includes(s.state)&&s.intensity==='moderate')));
@@ -24,13 +25,15 @@ export class AvatarSignal {
 
   clear(){
     this.phase='idle';
+    this.turnExpression=null;
     this.style=null;
     this.invite=null;
     this.expires=0;
   }
 
   accept(packet,now=Date.now()){
-    if(!exact(packet,keys)||!bindingKeys.every(k=>packet[k]===this.binding[k])||
+    const fields=packet?.turnExpression===undefined?keys:[...keys,'turnExpression'];
+    if(!exact(packet,fields)||!bindingKeys.every(k=>packet[k]===this.binding[k])||
        !positive(packet.sequence)||packet.sequence<=this.sequence||
        !id(packet.command_id,64)||this.retired.has(packet.command_id)||
        !positive(packet.expires_at)||packet.expires_at<=now||packet.expires_at>now+2000||
@@ -45,6 +48,8 @@ export class AvatarSignal {
     this.sequence=packet.sequence;
     this.expires=packet.expires_at;
     this.phase=packet.phase;
+    this.turnExpression=!packet.invite&&['idle','speaking'].includes(packet.phase)&&expressions.has(packet.turnExpression)
+      ?packet.turnExpression:null;
     this.style=packet.style?.state??null;
     const event=packet.invite?.event_id;
     if(!event||event!==this.invite?.event)this.invite=null;

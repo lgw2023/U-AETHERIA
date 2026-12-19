@@ -7,12 +7,15 @@ final class StageRenderer {
     private let textures: [String:MTLTexture]
     private let kernels: [String:MTLComputePipelineState]
     private let display: MTLRenderPipelineState
+    private let skin, proof: MTLRenderPipelineState
+    let rig: Rig?
     let allocated: Int
     private let left, top: Int
     var resident: Int { allocated + frame.allocatedSize }
 
     init(_ package: Package, device: MTLDevice) throws {
         stage = package.stage
+        rig = stage.motionModel == nil ? nil : try Rig(stage,device)
         var atlas = [String:MTLTexture]()
         var bytes = 0
         for (name,p) in package.planes {
@@ -59,6 +62,11 @@ final class StageRenderer {
         pipeline.vertexFunction = lib.makeFunction(name:"presentVertex")
         pipeline.fragmentFunction = lib.makeFunction(name:"presentStage")
         display = try device.makeRenderPipelineState(descriptor:pipeline)
+        pipeline.vertexFunction = lib.makeFunction(name:"skinVertex")
+        skin = try device.makeRenderPipelineState(descriptor:pipeline)
+        pipeline.fragmentFunction = lib.makeFunction(name:"auditStage")
+        pipeline.colorAttachments[0].pixelFormat = .rgba8Unorm
+        proof = try device.makeRenderPipelineState(descriptor:pipeline)
     }
 
     private func composite(_ command: MTLCommandBuffer, _ pose: Pose, _ smile: Double,
@@ -109,30 +117,55 @@ final class StageRenderer {
     }
 
     func present(_ command: MTLCommandBuffer, _ target: MTLTexture, _ pose: Pose) throws {
-        try composite(command,pose,0)
+        let p = stage.bounded(pose)
+        try composite(command,p,p.smile)
+        try draw(command,target,p,audit:false)
+    }
+
+    private func draw(_ command: MTLCommandBuffer, _ target: MTLTexture, _ pose: Pose, audit: Bool) throws {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
-        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
         pass.colorAttachments[0].storeAction = .store
         guard let e = command.makeRenderCommandEncoder(descriptor:pass) else { throw Failure("display") }
         let r = stage.canvas.viewport
         var viewport = SIMD4<Float>(Float(r[0]-left),Float(r[1]-top),Float(r[2]),Float(r[3]))
             / SIMD4(Float(frame.width),Float(frame.height),Float(frame.width),Float(frame.height))
-        e.setRenderPipelineState(display)
+        defer { e.endEncoding() }
         e.setVertexBytes(&viewport,length:16,index:0)
         e.setFragmentTexture(frame,index:0)
-        e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
-        e.endEncoding()
+        if let rig = rig {
+            let vertices = rig.vertices(pose)
+            guard let buffer = target.device.makeBuffer(bytes:vertices,length:vertices.count*16)
+                else { throw Failure("skin vertices") }
+            var canvas = rig.size
+            e.setRenderPipelineState(audit ? proof : skin)
+            e.setVertexBuffer(buffer,offset:0,index:1)
+            e.setVertexBytes(&canvas,length:8,index:2)
+            e.drawIndexedPrimitives(type:.triangle,indexCount:rig.indices.count,indexType:.uint16,
+                                    indexBuffer:rig.index,indexBufferOffset:0)
+        } else {
+            e.setRenderPipelineState(display)
+            e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
+        }
     }
 
-    func render(_ queue: MTLCommandQueue, _ pose: Pose, smile: Double = 0, uncover: Stage.Guard? = nil) throws -> Pixels {
+    func render(_ queue: MTLCommandQueue, _ pose: Pose, smile: Double = 0, animated: Bool = false, uncover: Stage.Guard? = nil) throws -> Pixels {
         let w = stage.canvas.width, h = stage.canvas.height
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
-        d.usage = .shaderWrite
+        d.usage = animated ? .renderTarget : .shaderWrite
         d.storageMode = .shared
         guard let command = queue.makeCommandBuffer(), let dst = queue.device.makeTexture(descriptor:d)
             else { throw Failure("readback") }
-        try composite(command,pose,smile,uncover:uncover,readback:dst)
+        let p = stage.bounded(pose)
+        if animated {
+            try require(rig != nil,"signed skin missing")
+            try composite(command,p,p.smile)
+            try draw(command,dst,p,audit:true)
+        } else {
+            try composite(command,p,max(smile,p.smile),uncover:uncover,readback:dst)
+        }
         command.commit()
         command.waitUntilCompleted()
         try require(command.status == .completed,"GPU composition failed")

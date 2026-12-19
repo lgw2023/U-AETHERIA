@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import "Audio.h"
 
 NSFileHandle *checkedStageInput(void);
 
@@ -10,6 +11,8 @@ NSFileHandle *checkedStageInput(void);
 @property(copy) void (^replaceStage)(NSString *path);
 @property(copy) void (^resizePet)(CGFloat zoom);
 @property(readonly) CGFloat zoom;
+@property(readonly) AudioEngine *audio;
+@property(readonly) double mouthOpen;
 @property(readonly) BOOL passThrough;
 - (void)positionBadges;
 - (BOOL)acceptDrop:(NSPasteboard *)board perform:(BOOL)perform;

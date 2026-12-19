@@ -130,15 +130,34 @@ vertex Quad presentVertex(uint i [[vertex_id]],constant float4 &rect [[buffer(0)
     float2 uv=float2(i%2,i/2);
     return {float4(uv*float2(2,-2)+float2(-1,1),0,1),rect.xy+rect.zw*uv};
 }
-fragment float4 presentStage(Quad in [[stage_in]],texture2d<float> frame [[texture(0)]]) {
+vertex Quad skinVertex(uint i [[vertex_id]], constant float4 &rect [[buffer(0)]],
+                       device const float4 *vertices [[buffer(1)]],
+                       constant float2 &canvas [[buffer(2)]]) {
+    float4 v = vertices[i];
+    return {float4(v.xy/canvas*float2(2,-2)+float2(-1,1),0,1),rect.xy+rect.zw*v.zw/canvas};
+}
+
+float4 filtered(float2 uv, texture2d<float> frame) {
     // Filter after linearization and premultiplication, including at the
     // transparent border of the tight surface.
     constexpr sampler s(coord::pixel,filter::nearest,address::clamp_to_zero);
-    float2 xy=in.uv*float2(frame.get_width(),frame.get_height())-0.5f;
+    float2 xy=uv*float2(frame.get_width(),frame.get_height())-0.5f;
+    // Discard only sub-ULP interpolation noise near exact texel centres.
+    // This also keeps transparent pixels black on an identity mesh.
+    xy=select(xy,round(xy),abs(xy-round(xy)) < 0.0005f);
     float2 f=fract(xy), p=floor(xy)+0.5f;
     float4 a=premultiplied(frame.sample(s,p));
     float4 b=premultiplied(frame.sample(s,p+float2(1,0)));
     float4 c=premultiplied(frame.sample(s,p+float2(0,1)));
     float4 d=premultiplied(frame.sample(s,p+float2(1,1)));
     return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+
+fragment float4 presentStage(Quad in [[stage_in]],texture2d<float> frame [[texture(0)]]) {
+    return filtered(in.uv,frame);
+}
+
+fragment float4 auditStage(Quad in [[stage_in]],texture2d<float> frame [[texture(0)]]) {
+    float4 c = filtered(in.uv,frame);
+    return c.a >= 0.5f/255.0f ? float4(encodedRGB(c.rgb/c.a),c.a) : float4(0);
 }

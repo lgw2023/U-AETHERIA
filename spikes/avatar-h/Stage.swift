@@ -43,6 +43,7 @@ struct Stage: Codable {
     let regions: [String:Region]
     let guards: [Guard]
     let limits: [String:[Int]]
+    var motionModel: String? = nil
 
     static func safeID(_ s: String) -> Bool {
         !s.isEmpty && s.utf8.count <= 80 && s.utf8.allSatisfy {
@@ -61,6 +62,9 @@ struct Stage: Codable {
         let required = "root chest shoulderL shoulderR neck head crown lockL lockR starL dropL eyeL eyeR browL browR lipL lipR jaw"
         for id in required.split(separator:" ") { try require(anchors[String(id)] != nil, "missing anchor") }
         for (name,p) in anchors { try require(Self.safeID(name) && canvas.contains(p+[1,1]), "anchor") }
+        if let model = motionModel {
+            try require(model == "welded-v1" && anchors["ribbonL"] != nil,"motion model")
+        }
         let controls = ["x","y","blink","mouth","brow","breath","head","hair","pendant"]
         try require(Set(limits.keys) == Set(controls), "channels")
         for (name,a) in limits {

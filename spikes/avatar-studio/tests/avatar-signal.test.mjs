@@ -51,3 +51,15 @@ test('phase edges force presentation and pointer ownership survives a signal cha
   assert(press.interrupt);
   assert.deepEqual(press.values,row.values);
 });
+
+test('optional reply expression expires independently of style permissions',()=>{
+  const s=new AvatarSignal(binding);
+  assert(s.accept({...packet,turnExpression:'shy'},1000));
+  assert.equal(s.turnExpression,'shy');
+  assert(s.accept({...packet,sequence:2,turnExpression:'invalid'},1100));
+  assert.equal(s.turnExpression,null);
+  assert.equal(s.style,'engaged');
+  assert(s.accept({...packet,sequence:3,turnExpression:'sad',style:null},1200));
+  s.project(idle(0),0,false,2500);
+  assert.equal(s.turnExpression,null);
+});

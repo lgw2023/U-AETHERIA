@@ -124,6 +124,7 @@ static NSString *failure(NSString *code) {
     NSURL *_draftFile;
     NSMutableString *_delta;
     NSUInteger _committedLength;
+    NSString *_replyToRead;
     NSString *_operation, *_epoch, *_turnState, *_sendID, *_sendText;
     id _attempt;
     NSNumber *_seq, *_offset;
@@ -696,7 +697,11 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)interruptAudio {
+    _replyToRead = nil;
+    if (_stopAudio) _stopAudio();
+}
+- (void)stop { [self interruptAudio]; [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note {
 #ifdef NATIVE_DESKTOP
     [self clearPreview:nil];
@@ -903,6 +908,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)resetHistory {
+    [self interruptAudio];
     ++_readingGeneration;
     _read = @"latest";
     _locateTarget = nil;
@@ -958,6 +964,7 @@ static NSString *failure(NSString *code) {
     return NO;
 }
 - (void)inputChanged:(NSNotification *)note {
+    [self interruptAudio];
     if (!_input.hasMarkedText) {
         if (_sendID) _editedSinceSend = YES;
         [self persistInput];
@@ -1425,6 +1432,17 @@ static NSString *failure(NSString *code) {
     }
     NSDictionary *page = [r[@"page"] isKindOfClass:NSDictionary.class] ? r[@"page"] : nil;
     NSDictionary *receipts = [r[@"memory_receipts"] isKindOfClass:NSDictionary.class] ? r[@"memory_receipts"] : @{};
+    // Only a new committed row for our own send can start narration. Never
+    // replay cached pages, history navigation, streamed deltas or restored drafts.
+    if (_replyToRead && page && !_browsing && !_read && !_archived && _window.visible) {
+        for (NSDictionary *row in page[@"items"]) {
+            if ([_replyToRead isEqual:row[@"operation"]] && [row[@"kind"] isEqual:@"assistant"]) {
+                _replyToRead = nil;
+                if (_readReply && [row[@"content"] isKindOfClass:NSString.class]) _readReply(row[@"content"]);
+                break;
+            }
+        }
+    }
     BOOL refreshReceipts = !page && !_read && !_readError && (_browsing || [_seq isEqual:r[@"high"]])
         && ![_memoryReceipts isEqual:receipts];
     if (refreshReceipts) page = _focus;
@@ -1744,6 +1762,8 @@ static NSString *failure(NSString *code) {
     NSMutableDictionary *body = [_scope mutableCopy];
     [body addEntriesFromDictionary:@{@"operation":_sendID, @"text":text}];
     NSUInteger revision = _revision;
+    [self interruptAudio];
+    if (_readReply) _replyToRead = [_sendID copy];
     [self rpc:@"chat_submit" body:body done:^(NSDictionary *r){
         self->_busy = NO;
         if (revision != self->_revision || !self->_window.visible) { [self controls]; return; }
@@ -1753,6 +1773,7 @@ static NSString *failure(NSString *code) {
             self->_notice.stringValue = @"";
             [self persistInput];
         } else {
+            self->_replyToRead = nil;
             self->_notice.stringValue = [failure(r[@"error"] ?: @"unavailable") stringByAppendingString:@"。草稿已保留，可再次发送。"];
         }
         [self controls];
@@ -1762,6 +1783,7 @@ static NSString *failure(NSString *code) {
 
 - (void)cancel:(id)sender {
     if (!_cancel.enabled || !_operation) return;
+    [self interruptAudio];
     [self clearBasis];
     _busy = YES;
     ++_revision;

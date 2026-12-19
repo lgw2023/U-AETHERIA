@@ -6,8 +6,11 @@ func fixture(_ dir: URL) throws {
     let w = 1024, h = 1365
     var reference = Pixels(w:w,h:h,rgba:Array(repeating:0,count:w*h*4))
     let path = { (id: String) in dir.appendingPathComponent(id+".png") }
-    let names = "root chest shoulderL shoulderR neck head crown lockL lockR starL dropL eyeL eyeR browL browR lipL lipR jaw"
-    let anchors = Dictionary(uniqueKeysWithValues:names.split(separator:" ").map { (String($0),[768,1024]) })
+    let anchors = ["root":[500,1354],"chest":[500,912],"neck":[500,734],"head":[500,588],
+                   "shoulderL":[704,821],"shoulderR":[316,821],"crown":[506,222],
+                   "lockL":[702,443],"lockR":[347,448],"starL":[666,339],
+                   "dropL":[701,392],"ribbonL":[728,372],"eyeL":[606,511],"eyeR":[444,518],
+                   "browL":[604,454],"browR":[444,453],"lipL":[526,635],"lipR":[474,632],"jaw":[500,688]]
     let limits = Dictionary(uniqueKeysWithValues:"x y blink mouth brow breath head hair pendant"
         .split(separator:" ").map { (String($0),[($0 == "blink" || $0 == "mouth") ? 0 : -1000,0,1000,20000]) })
     var layers = [Stage.Layer](), groups = [String:[String]](), regions = [String:Stage.Region]()
@@ -23,7 +26,7 @@ func fixture(_ dir: URL) throws {
         var image = tile([0,0,0,0])
         for row in 3..<109 {
             for col in 2..<94 {
-                let color: [UInt8] = [UInt8(col),UInt8(row),180,UInt8(152+i)]
+                let color: [UInt8] = [UInt8(col),UInt8(row),row % 8 < 4 ? 180 : 68,UInt8(152+i)]
                 let a = (row*96+col)*4, b = ((y+row)*w+x+col)*4
                 image.rgba[a..<a+4] = color[...]
                 reference.rgba[b..<b+4] = color[...]
@@ -61,6 +64,6 @@ func fixture(_ dir: URL) throws {
     let stage = Stage(format:"h-stage-v1",packageID:"calibration",sourceDigest:digest(master),
         licenseRef:"synthetic",version:1,revision:1,
         canvas:.init(width:w,height:h,cropEdges:["bottom"],viewport:[0,0,w,h]),
-        anchors:anchors,groups:groups,layers:layers,images:[],regions:regions,guards:[guardPlate],limits:limits)
+        anchors:anchors,groups:groups,layers:layers,images:[],regions:regions,guards:[guardPlate],limits:limits,motionModel:"welded-v1")
     try stage.canonical().write(to:dir.appendingPathComponent("stage.json"))
 }

@@ -11,6 +11,7 @@ enum Intent: String, CaseIterable {
 struct Signal {
     let state: Intent
     let gaze: SIMD2<Double>?
+    var speechEnergy: Double? = nil
 
     static func demo(_ t: Double) -> Signal {
         Signal(state: .demo(t), gaze: SIMD2(sin(t * 1.6), cos(t * 1.1)) * 0.8)
@@ -40,6 +41,7 @@ struct Spring {
 struct Pose: Codable, Equatable {
     var x = 0.0, y = 0.0, brow = 0.0, blink = 0.0, mouth = 0.0
     var breath = 0.0, head = 0.0, hair = 0.0, pendant = 0.0
+    var shoulders = 0.0, nod = 0.0, smile = 0.0, rear = 0.0, locks = 0.0, ribbon = 0.0
 
     var uniforms: [SIMD4<Float>] {
         [SIMD4(Float(x), Float(y), Float(brow), Float(blink)),

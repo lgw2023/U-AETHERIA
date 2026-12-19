@@ -3,6 +3,7 @@
 No hub, download, custom op, model path passed to ORT, or persistent query cache.
 """
 
+from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 
@@ -19,11 +20,42 @@ def checked(path, expected):
     return raw
 
 
+# CPython 3.12 arm64. Never add the user-supplied model folder to sys.path.
+# The slim app may use one pinned offline dependency archive, installed
+# alongside the two separately pinned model files.
+ARM64_SHA256 = "20c6b4bdb33e76c2c1d73813e7e16fefd0d970c4e1a77269bfd1da7ed601d626"
+ARM64_SIZE = 18134955
+
+
+@lru_cache(maxsize=1)
+def load_native_packages(archive):
+    from io import BytesIO
+    import sys
+    from tempfile import TemporaryDirectory
+    from zipfile import ZipFile
+
+    if archive.stat().st_size != ARM64_SIZE or archive.is_symlink():
+        raise ValueError("encoder_package")
+    with archive.open("rb") as stream:
+        data = stream.read(ARM64_SIZE + 1)
+    if sha256(data).hexdigest() != ARM64_SHA256:
+        raise ValueError("encoder_integrity")
+    # Extract exactly the bytes just verified into a fresh private directory.
+    # Keep the directory alive for lazy imports until Core exits.
+    folder = TemporaryDirectory(prefix="ua-encoder-")
+    with ZipFile(BytesIO(data)) as z:
+        z.extractall(folder.name)
+    sys.path.append(folder.name)
+    return folder
+
+
 class Encoder:
     def __init__(self, root):
         root = Path(root)
         tokenizer = checked(root / "tokenizer.json", VOCAB_SHA256)
         model = checked(root / "model_quantized.onnx", MODEL)
+        if (root / "arm64.zip").is_file():
+            load_native_packages(root / "arm64.zip")
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
