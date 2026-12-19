@@ -324,6 +324,11 @@ struct Clock {
 }
 @end
 
+#if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
+#include <cassert>
+#include "OfflinePlayback.inc"
+#endif
+
 @implementation AudioEngine {
     AudioPlayback *_current;
 }
@@ -382,7 +387,15 @@ struct Clock {
         AVSpeechUtteranceMaximumSpeechRate) : AVSpeechUtteranceDefaultSpeechRate;
 }
 
-- (AudioPlayback *)makePlayback { return [AudioPlayback new]; }
+- (AudioPlayback *)makePlayback {
+#if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
+    OfflinePlayback *item = [OfflinePlayback new];
+    item.route = 1;
+    return item;
+#else
+    return [AudioPlayback new];
+#endif
+}
 
 - (AudioPlayback *)prepare:(BOOL)speech {
     if (_quiet || _muted || !_volume || (speech ? !_readReplies : (!_feedback || _current))) return nil;

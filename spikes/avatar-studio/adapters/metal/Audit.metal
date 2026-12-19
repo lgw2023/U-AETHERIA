@@ -358,10 +358,83 @@ kernel void stagePaint(device const EyeData &data [[buffer(2)]], array<Image,18>
     dst.write(color,xy);
 }
 
+// Portrait v1 is an optional, fixed layout. All offsets below are in source
+// pixels. Clamp before adding the tile offset, never into the next material.
+inline float4 tileSample(Image atlas,int n,float2 q) {
+    return atlas.sample(linearZero,float2(n%3*384,n/3*192)+clamp(q,float2(.5),float2(383.5,191.5)));
+}
+inline float2 lidCenters(Image atlas,int n,float x) {
+    return 255*float2(tileSample(atlas,16,float2(x,2*n+.5)).a,
+                      tileSample(atlas,16,float2(x,2*n+1.5)).a);
+}
+inline float4 eyelids(Image atlas, int n, float2 p, float2 center, float2 target, float4 eye) {
+    int k=3+3*n;
+    float2 y=p.y+center-target;
+    float4 upper=tileSample(atlas,k,float2(p.x,y.x));
+    float4 lower=tileSample(atlas,k+1,float2(p.x,y.y));
+    float height=max(1.f,target.y-target.x);
+    float sy=center.x+(p.y-target.x)*max(1.f,center.y-center.x)/height;
+    float mask=tileSample(atlas,k+2,float2(p.x,sy)).a;
+    return over(upper,over(lower,eye*mask));
+}
+inline float4 portraitEyes(Image atlas,float2 p,float blink,float2 gaze) {
+    float4 under=tileSample(atlas,0,p);
+    float4 eye=over(tileSample(atlas,2,p-gaze*float2(7,4)),tileSample(atlas,1,p));
+    int n=min(2,int(blink*3));
+    float t=blink*3-n;
+    float2 a=lidCenters(atlas,n,p.x), b=lidCenters(atlas,n+1,p.x);
+    float2 target=mix(a,b,t);
+    // Align each upper and lower stroke before dissolving. The iris is
+    // translated independently, but the moving aperture clips all highlights.
+    float4 lids=mix(eyelids(atlas,n,p,a,target,eye),eyelids(atlas,n+1,p,b,target,eye),t);
+    return over(tileSample(atlas,15,p),over(lids,under));
+}
+inline float4 mouthTile(Image atlas,int n,float2 p) {
+    float2 origin=float2(768+(n%4)*96,960+(n/4)*64);
+    return atlas.sample(linearZero,origin+clamp(p,float2(.5),float2(95.5,63.5)));
+}
+inline float4 portraitLips(Image atlas,float2 p,constant float4 *v) {
+    // Source lip bounds, not the nominal rectangle center. Rebase every
+    // vowel onto the original closed stroke, including the half-pixel phase.
+    constexpr float2 span[7]={{47,15},{47,16},{42,28},{52,8},{12,16},{46,16},{22,24}};
+    float2 size=0;
+    for (int i=0;i<7;i++) size+=span[i]*v[8+i/4][i%4];
+    float4 lips=0;
+    for (int i=0;i<7;i++) {
+        float w=v[8+i/4][i%4];
+        if (w<=0) continue;
+        float2 center=i==0 ? float2(47.5,32.5) : i==1 ? float2(47.5,33) : float2(42,30);
+        lips+=w*mouthTile(atlas,i+1,center+(p-float2(47.5,32.5))*span[i]/size);
+    }
+    return over(lips,mouthTile(atlas,0,p));
+}
+inline float4 portraitPaint(Image atlas,float2 uv,float4 base,constant float4 *v,
+                            device atomic_uint *status) {
+    float2 eye=uv*2-float2(348,384), lip=uv*2-float2(498,564);
+    float4 detail=0;
+    if (v[7].x && all(eye>=0) && all(eye<float2(384,192)))
+        // The portrait is sampled at ~0.44x. Integrate narrow lashes
+        // over the output footprint instead of aliasing single-pixel ink.
+        for (float y=-.55; y<1; y+=1.1)
+            for (float x=-.55; x<1; x+=1.1)
+                detail+=.25*portraitEyes(atlas,eye+float2(x,y),v[1].x,v[6].xy);
+    if (v[7].y && all(lip>=0) && all(lip<float2(96,64))) {
+        float2 edge=min(lip,float2(96,64)-lip);
+        float blend=smoothstep(0.f,9.f,min(edge.x,edge.y));
+        detail=0;
+        for (float y=-.55; y<1; y+=1.1)
+            for (float x=-.55; x<1; x+=1.1)
+                detail+=.25*blend*portraitLips(atlas,lip+float2(x,y),v);
+        if (blend>.99 && detail.a<.94) atomic_fetch_or_explicit(status,2,memory_order_relaxed);
+    }
+    // Source-atop preserves every published silhouette and hit-test alpha.
+    return float4(detail.rgb*base.a+base.rgb*(1-detail.a),base.a);
+}
+
 // A single inverse map preserves shared coverage at every internal seam.
 // The vertical displacement has |d/dy| <= 18*1.5/135 = .2, so there is no fold.
 kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Image vowel [[texture(2)]],
-                       Image prior [[texture(4)]],
+                       Image prior [[texture(4)]], Image atlas [[texture(5)]],
                        texture2d<float,access::write> dst [[texture(3)]],
                        device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
                        uint2 xy [[thread_position_in_grid]]) {
@@ -376,26 +449,31 @@ kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Imag
                  (1-smoothstep(80.f,215.f,abs(uv.y-tip.y)));
     uv.y+=18*v[0].w*weight;
     float2 priorUV=uv;
-    // Restrict following to the interior of each registered iris. The
-    // displacement vanishes before the lash and the feathered patch border.
-    for (int i=0;i<2;i++) {
-        float4 box=v[3+i];
-        float2 d=(uv-box.xy)/box.zw-float2(.5,.59);
-        uv-=float2(1.8,1.3)*v[6].xy*(1-smoothstep(.045f,.22f,length(d)));
-    }
-    float4 color=base.sample(linearZero,uv);
-    for (int i=0;i<3;i++) {
-        bool lip=i==2;
-        if (lip ? v[1].y<.14 : !v[1].x) continue;
-        float4 box=v[3+i];
-        float2 d=uv-box.xy;
-        float2 edge=min(d,box.zw-d);
-        if (min(edge.x,edge.y)<=0) continue;
-        float2 samplePoint=uv;
-        if (lip) samplePoint.y+=(d.y-box.w*.5)*(.75-.75*v[1].y);
-        float4 detail=lip ? vowel.sample(linearZero,samplePoint) : lid.sample(linearZero,uv);
-        if (min(color.a,detail.a)<250./255.) atomic_fetch_or_explicit(status,2,memory_order_relaxed);
-        color=mix(color,detail,smoothstep(0.f,lip?4.f:7.f,min(edge.x,edge.y)));
+    float4 color;
+    if (v[6].w) {
+        color=portraitPaint(atlas,uv,base.sample(linearZero,uv),v,status);
+    } else {
+        // Restrict following to the interior of each registered iris. The
+        // displacement vanishes before the lash and the feathered patch border.
+        for (int i=0;i<2;i++) {
+            float4 box=v[3+i];
+            float2 d=(uv-box.xy)/box.zw-float2(.5,.59);
+            uv-=float2(1.8,1.3)*v[6].xy*(1-smoothstep(.045f,.22f,length(d)));
+        }
+        color=base.sample(linearZero,uv);
+        for (int i=0;i<3;i++) {
+            bool lip=i==2;
+            if (lip ? v[1].y<.14 : !v[1].x) continue;
+            float4 box=v[3+i];
+            float2 d=uv-box.xy;
+            float2 edge=min(d,box.zw-d);
+            if (min(edge.x,edge.y)<=0) continue;
+            float2 samplePoint=uv;
+            if (lip) samplePoint.y+=(d.y-box.w*.5)*(.75-.75*v[1].y);
+            float4 detail=lip ? vowel.sample(linearZero,samplePoint) : lid.sample(linearZero,uv);
+            if (min(color.a,detail.a)<250./255.) atomic_fetch_or_explicit(status,2,memory_order_relaxed);
+            color=mix(color,detail,smoothstep(0.f,lip?4.f:7.f,min(edge.x,edge.y)));
+        }
     }
     if (v[6].z>0) color=mix(color,prior.sample(linearZero,priorUV),v[6].z);
     if (v[1].w || !all(isfinite(color)) || any(color.rgb>color.a+.006) ||

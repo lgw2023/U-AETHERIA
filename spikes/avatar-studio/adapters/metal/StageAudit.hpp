@@ -23,6 +23,8 @@ struct StageAudit {
             @"adapter":pool.index[@"adapter"],
             @"pose":@[@(p.floating.x),@(p.floating.y),@(p.floating.z),@(p.floating.w)],
             @"face":p.frameKey ?: (pool.floating ? pool.floating[@"faces"][p.face] : faceName(p.face)), @"blink":@(p.blink), @"dy":@(p.dy), @"open":@(p.open),
+            @"articulating":@(p.articulating), @"gaze":@(p.g), @"viseme":@(p.viseme),
+            @"lips":@[@(p.lips[0]),@(p.lips[1]),@(p.lips[2]),@(p.lips[3]),@(p.lips[4]),@(p.lips[5]),@(p.lips[6])],
             @"color":@(p.color), @"sway":@[@(p.sway.x),@(p.sway.y),@(p.sway.z),@(p.sway.w)],
             @"wave":@(p.wave), @"walk":@(p.walk), @"page":@(p.book), @"work":@(p.work),
             @"cache":@(pool.resident), @"peak":@(pool.peak), @"decodes":@(pool.misses),

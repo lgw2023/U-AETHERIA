@@ -10,10 +10,11 @@ struct FloatMotion {
     double end = 0, tap = -2, blink = 5, nod = -2, speech = -1, last = -1;
     double lift = 0, roll = 0, gain = 1, aim = 0, gaze = 0;
     bool reviewing = false;
+    std::array<float,7> lips{1};
     long long seen = 0;
 
     void step(Pose &p, double t, Event event, NSDictionary *packet, double invitation,
-              optional<double> mouth, bool narrating) {
+              optional<double> mouth, bool narrating, unsigned viseme) {
         NSString *phase = narrating ? @"speaking" : packet[@"phase"] ?: @"idle";
         bool speaking=[phase isEqual:@"speaking"], busy=![phase isEqual:@"idle"];
         id style=packet[@"style"];
@@ -56,6 +57,24 @@ struct FloatMotion {
             reaction=event.action==Event::tapBody ? @"manual" : event.action==Event::tapHead ?
                      @"tapHead" : event.action==Event::tapFace ? @"tapFace" : @"greet";
         }
+        bool detailed=rig[@"portrait"]!=nil;
+        if (detailed) {
+            // No vowel guessing from a reply packet or a timer. Zero and
+            // stop are authoritative, including during a transient expression.
+            p.articulating=speaking && mouth && isfinite(*mouth);
+            double level=p.articulating ? clamp(*mouth,0.,1.) : 0;
+            p.open=level;
+            p.viseme=level>0 ? (viseme>=2 && viseme<=6 ? viseme : 1) : 0;
+            double amount=p.viseme<2 ? 0 : smooth(level/.24);
+            double blend=last<0 || !p.viseme ? 1 : 1-exp(-32*max(0.,t-last));
+            for (unsigned i=0;i<lips.size();++i) {
+                double target=!p.viseme ? double(i==0) :
+                    (i==1 ? 1-amount : i==p.viseme ? amount : 0);
+                lips[i]+=blend*(target-lips[i]);
+                if (abs(lips[i]-target)<.0001) lips[i]=target;
+            }
+            p.lips=lips;
+        }
         if (clip) {
             NSArray *rows=rig[@"tracks"][clip];
             bool advance=!end || t>=end;
@@ -90,8 +109,12 @@ struct FloatMotion {
             p.faceBlend=1-smooth((t-blendAt)/.18);
             if (!p.faceBlend) blendAt=-1;
         }
-        if (!p.face && t>=blink) p.blink=1;
-        if (!speaking) speech=-1;
+        if (!p.face && detailed) {
+            // Fast close, brief contact, slower release. Keep the old
+            // full-contact instant for the existing five-second fixture.
+            p.blink=smooth((t-blink+.116)/.116)-smooth((t-blink-.034)/.126);
+        } else if (!p.face && t>=blink) p.blink=1;
+        if (!speaking || detailed) speech=-1;
         else {
             if (speech<0) speech=t;
             p.open=mouth && isfinite(*mouth) ? clamp(*mouth,0.,1.) : .42-.42*cos((t-speech)*19);

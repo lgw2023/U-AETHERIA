@@ -15,7 +15,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def build(root, target):
+def build(root, target, portrait=None):
     raw = (root / "sample.json").read_bytes()
     if digest(raw) != SAMPLE:
         raise ValueError("unregistered sample")
@@ -62,6 +62,15 @@ def build(root, target):
         png = output.getvalue()
         images[key] = [len(payload), len(png), digest(png), 543, 724]
         payload.extend(png)
+    if portrait is not None:
+        from portrait_atlas import build_atlas
+        atlas = build_atlas(portrait)
+        output = io.BytesIO()
+        atlas.save(output, "PNG")
+        png = output.getvalue()
+        rig["portrait"] = "portrait/eyes-lips-v1"
+        images[rig["portrait"]] = [len(payload), len(png), digest(png), *atlas.size]
+        payload.extend(png)
     index = json.dumps(dict(adapter="float-v1", version=1, rig=rig, images=images),
                        sort_keys=True, separators=(",", ":")).encode()
     with target.open("xb") as out:
@@ -74,5 +83,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sample", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--portrait", type=Path, help="registered E1/E2/M1–4 layer root")
     args = parser.parse_args()
-    build(args.sample, args.output)
+    build(args.sample, args.output, args.portrait)

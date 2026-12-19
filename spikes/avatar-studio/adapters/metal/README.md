@@ -176,3 +176,25 @@ STAGE_MATRIX="$OUT/matrix" "$OUT/StageTests" "$OUT/stage.avatar" "$OUT/Audit.met
 同装静止表情用 180 ms 混合过渡。
 
 `float-v1` 也使用上表的日常槽序。运行时通过签名清单的 `rig.faces` 取纹理，槽 0–7 依次对应 E02、E01、E03、E04、E05、E06、E07、E08。已有 FLOATMT1 包无需重建。回合表情只覆盖脸，姿态和浮动仍来自当前状态。语音能量驱动起伏，局部嘴型替换仅在已配准的 E02 上使用。静默时可轻触打断，续包不恢复被打断的脸。正常结束在 180 ms 内淡回当时的状态，失效、换指令和邀请立即停止使用旧图。记忆点头、待审提示和语音采样独立计算。姿态版角色继续使用原动作。
+
+## F-P2 · 独立眼口图集
+
+`float-v1` 可选能力 `rig.portrait = "portrait/eyes-lips-v1"`。缺省保持 F-P1 的供体与姿态路径。该键只能指向独立的 1152 × 1152 图集，不能充当全身表情或动作帧。原始包、渲染器、签名和 24 MiB 纹理池继续共用。未给旧包增加默认能力。
+
+在本目录执行。P0 指向六个分组的共同父目录，须有 E1、E2、M1 至 M4 各自的 layers 子目录。使用 Pillow、NumPy、psd-tools。构建前核对 61 张 PNG 与 E1 PSD 的组合摘要，从 PSD 读出两张原位眼裂组蒙版。输出目录使用仓库外的空目录。
+
+```sh
+mkdir -p "$OUT/matrix"
+python3 float_pack.py "$SAMPLE" "$OUT/portrait.avatar" --portrait "$P0"
+xcrun clang++ -std=c++20 -O3 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FloatTests.mm -o "$OUT/FloatTests"
+"$OUT/FloatTests" "$OUT/portrait.avatar" Audit.metal "$OUT/matrix"
+python3 portrait_check.py "$OUT/matrix"
+bash ../../../avatar/native/audio_tests.sh
+bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
+```
+
+实窗检查使用独立临时资料目录、上节的原生宿主运行环境和新包。仅联用上述两个测试宏时，宿主使用 AVAudioEngine 离线输出设备，驱动系统中文 AVSpeech、双向指针、透明处点击及第二次朗读中断。运行至少 16 秒，正常退出后执行 `python3 portrait_check.py "$OUT/matrix" --window "$OUT/trace/stage-$PID.jsonl"`。需要已安装的本机普通话语音。测试构建不用于分发。
+
+- 图集按每行三格、每格 384 × 192 原像素排列。0–2 是补底与遮挡、眼白和虹膜，3–14 是四档上下睑与眼裂，15 是眉，16 用 Alpha 保存逐列睑线中心，17 是肤底和七种嘴型。仅 E02 注册了独立眼部。其余表情保留自己的眼神，朗读时仍可切换嘴型。吃饭、工作与步态按原轨道播放。
+- 眼裂随睑线连续变形，虹膜高光整体在遮罩内移动。原画右下为正，水平和垂直行程分别限制为 ±7、±4 原像素。闭眼约 116 ms，停留 34 ms，睁眼约 126 ms。最终合成保留底图 Alpha。嘴型统一锚定 E02 闭口中心 (545.5, 596.5)，先对齐尺寸、再按权重混合。发音顺序为闭口、微开、A、I、U、E、O。
+- 音频生产端每 10 ms 分析最近 30 ms 的 PCM，按 12 个对数频带与本机普通话元音样本的归一化谱形做近似匹配。低置信度或轻声过渡用微开，静音、停读与打断立即收口。播放线程按已消费样本取对应标签，不预测未来发音。未使用文本时间估计、麦克风或新增云端请求。这是视觉近似，未对其他音色或语言保证逐音素准确率。

@@ -604,11 +604,15 @@ struct PulseFrame {
     _previous = _motion.attention;
     optional<double> mouthOpen;
     bool narrating = false;
+    unsigned viseme = 0;
 #ifdef NATIVE_DESKTOP
     narrating = desktop.audio.reading;
-    if (narrating) mouthOpen = desktop.mouthOpen;
+    if (narrating) {
+        mouthOpen = desktop.mouthOpen;
+        viseme = desktop.audio.viseme;
+    }
 #endif
-    if (!_motion.next(t, _event, p, mouthOpen, narrating) && !compare)
+    if (!_motion.next(t, _event, p, mouthOpen, narrating, viseme) && !compare)
         return;
     if (![self valid:f]) {
         _motion.attention = _previous;
@@ -646,6 +650,9 @@ struct PulseFrame {
     _audit.started = now;
     _sample = nil;
     if (_audit.output) {
+#ifdef PORTRAIT_AUDIT
+        readback |= r->pool.floating[@"portrait"]!=nil;
+#endif
         auto &prev = _motion.shown;
         readback |= first || p.touch || prev.touch || p.walk>=0 || p.wave>=0 || p.book>=0 ||
                     p.blink || prev.blink || p.open || prev.open || p.face!=prev.face ||
@@ -791,6 +798,28 @@ struct PulseFrame {
             if (type==NSEventTypeMouseMoved) [v mouseMoved:e];
         });
     };
+#if defined(PORTRAIT_AUDIT) && defined(NATIVE_DESKTOP)
+    if (_engine->pool.floating[@"portrait"]) {
+        // Drive the published window from real local AVSpeech PCM. In this
+        // test binary only, the audio graph renders into the offline sink.
+        send(.4,NSEventTypeMouseMoved,.2,.62,0);
+        send(1.,NSEventTypeMouseMoved,.8,.34,0);
+        send(1.8,NSEventTypeLeftMouseDown,.01,.99,0);
+        send(1.86,NSEventTypeLeftMouseUp,.01,.99,0);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            desktop.audio.readReplies=YES;
+            desktop.audio.rate=.4;
+            [desktop.audio readReply:@"妈妈，米，乌，鹅，波。你好，我是蓝色大肥鱼。"];
+        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,12*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            [desktop.audio readReply:@"欢迎你来到我的小小世界。"];
+        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,13*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            [desktop.audio stop];
+        });
+        return;
+    }
+#endif
     auto click = [&](double t,NSEventModifierFlags flags) {
         send(t,NSEventTypeLeftMouseDown,.5,.37,flags);
         send(t+.08,NSEventTypeLeftMouseUp,.5,.37,flags);
@@ -1075,9 +1104,16 @@ int main(int argc, char **argv) {
                       "float coverage");
             };
             for (NSString *key in r.pool.images) @autoreleasepool {
-                probe({.frameKey=key});
+                if (![key isEqual:r.pool.floating[@"portrait"]]) probe({.frameKey=key});
             }
             probe({.blink=1,.open=1});
+            if (r.pool.floating[@"portrait"]) for (unsigned i=0;i<7;++i) {
+                Pose test;
+                test.blink=i/6.;
+                test.lips={};
+                test.lips[i]=1;
+                probe(test);
+            }
         }
         if (!r.pose({},false)) return 8;
         auto cmd = r.encode(true,false);

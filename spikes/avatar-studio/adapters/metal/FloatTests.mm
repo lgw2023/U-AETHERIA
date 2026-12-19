@@ -41,6 +41,42 @@ int main(int argc, char **argv) {
                 if (!fault) ++count;
             }
         };
+        bool portrait=rig[@"portrait"]!=nil;
+        if (portrait) {
+            for (int i=0;i<7;++i) {
+                Pose voice;
+                voice.lips={};
+                voice.lips[i]=1;
+                voice.viseme=i;
+                draw(voice,[NSString stringWithFormat:@"lip%d",i]);
+            }
+            for (int i=0;i<=12;++i) {
+                draw({.blink=i/12.},[NSString stringWithFormat:@"lid%d",i]);
+                for (double x:{-1.,1.}) for (double y:{-1.,1.})
+                    draw({.g=x,.blink=i/12.,.dy=y});
+            }
+            // Exercise the production clock including short vowels, a
+            // silence in the middle of a word and cancellation.
+            Motion timed;
+            timed.floating.rig=rig;
+            for (unsigned j=0;j<56;++j) {
+                unsigned slot=(j/8+1)%7;
+                Pose sample;
+                timed.next(.016*j,{},sample,slot?.8:0.,true,slot);
+                check(sample.viseme==slot && sample.lips[slot]>(j%8==7?.95:0.),"playback alignment");
+                draw(sample);
+                timed.publish(sample,.016*j);
+            }
+            Pose stop;
+            timed.next(1,{},stop);
+            check(!stop.articulating && stop.lips[0]==1 && !stop.open,"no delayed vowel");
+            draw({.g=-1},@"left");
+            draw({.g=1},@"right");
+            draw({.g=-1,.blink=1},@"blindLeft");
+            draw({.g=1,.blink=1},@"blindRight");
+            check(!r.pose({.frameKey=rig[@"portrait"]},false) &&
+                  !r.pose({.viseme=7},false) && !r.pose({.lips={.4f}},false),"portrait range");
+        }
         draw({},@"neutral");
         draw({},nil,true);
         check(!r.pose({.face=8},false) && !r.pose({.floating={0,6,1,0}},false),"reject range");
@@ -86,7 +122,7 @@ int main(int argc, char **argv) {
                       "float thinking uses the manifest face and moves off idle");
             if (tap) check(p.face==3 && p.floating.z>1.02,"tap");
             if (memory) check(m.nextFloat.nod==0 && p.floating.x>3,"nod once");
-            if ([name isEqual:@"speaking"]) check(p.open>.5,"speech");
+            if ([name isEqual:@"speaking"]) check(portrait ? !p.open : p.open>.5,"speech");
             draw(p,name);
             if (memory) {
                 m.publish(p,.3);
