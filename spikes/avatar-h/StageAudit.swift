@@ -38,9 +38,9 @@ func rejectionTests(_ data: Data) throws {
     m.images[0] = .init(id:a.id,offset:1,length:a.length,width:a.width,height:a.height,sha256:a.sha256)
     try altered(m.canonical())
     m.images[0] = a
-    for i in 0..<4 {
+    for i in 0..<5 {
         let item = m.images[i]
-        m.images[i] = .init(id:item.id,offset:item.offset,length:item.length,width:1024,height:2048,sha256:item.sha256)
+        m.images[i] = .init(id:item.id,offset:item.offset,length:item.length,width:1024,height:1365,sha256:item.sha256)
     }
     do {
         try m.validate()
@@ -52,7 +52,7 @@ func rejectionTests(_ data: Data) throws {
     throw Failure("accepted excess memory")
 }
 
-func audit(_ renderer: StageRenderer, _ queue: MTLCommandQueue, _ file: URL, _ out: URL) throws {
+func audit(_ renderer: StageRenderer, _ package: Package, _ queue: MTLCommandQueue, _ file: URL, _ out: URL) throws {
     let m = renderer.stage, c = m.canvas
     try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
     let master = try Pixels(snapshot(file,96*MiB),width:c.width,height:c.height)
@@ -67,6 +67,16 @@ func audit(_ renderer: StageRenderer, _ queue: MTLCommandQueue, _ file: URL, _ o
     }
     print("\(queue.device.name) planes=\(m.images.count) layers=\(m.layers.count) allocated=\(renderer.allocated) resident=\(renderer.resident) total=\(c.width*c.height) RGBA_mismatches=\(diff.count)")
     try require(diff.isEmpty,"neutral mismatch at byte \(diff.first ?? -1)")
+    if m.regions.values.contains(where: { $0.lidModel == "arc-v1" }) {
+        let b = try rest.bounds()
+        let right = c.width-b[0]-b[2], bottom = c.height-b[1]-b[3]
+        let waist = ((c.height-1)*c.width+c.width/2)*4
+        try require(c.viewport == [0,0,c.width,c.height] && bottom == 0 && rest.rgba[waist+3] >= 128,
+                    "floating waist or padded viewport")
+        try require(min(b[0],right)*20 >= c.width && (6*c.height...8*c.height).contains(100*b[1]),
+                    "headroom or sleeve margin")
+        print("margins top=\(b[1]) left=\(b[0]) right=\(right) bottom=\(bottom)")
+    }
     for g in m.guards {
         let visible = try renderer.render(queue,Pose(),uncover:g).crop(g.rect)
         let neutral = rest.crop(g.rect)
@@ -88,6 +98,12 @@ func audit(_ renderer: StageRenderer, _ queue: MTLCommandQueue, _ file: URL, _ o
                 let r = a.rect
                 return (k == "mouth") == lips && x >= r[0] && x < r[0]+r[2] && y >= r[1] && y < r[1]+r[3]
             })?.key else { throw Failure("region escape") }
+            if let area = m.regions[key], area.lidModel == "arc-v1",
+               let mask = package.planes[area.mask] {
+                let index = 4*((y-area.rect[1])*mask.w+x-area.rect[0])
+                try require(mask.rgba[index+3] > 0, "changed pixel outside orbital feather")
+                if pose.blink == 0 { try require(mask.rgba[index] > 0, "gaze outside aperture") }
+            }
             count[key,default:0] += 1
         }
         try require(count.count == (lips ? 1 : 2),"inactive region")
@@ -101,10 +117,13 @@ func audit(_ renderer: StageRenderer, _ queue: MTLCommandQueue, _ file: URL, _ o
     var driver = Driver(), blink = [Pose]()
     for i in 0...150 { blink.append(driver.step(Double(i)/60,Signal(state:.idle,gaze:nil),reduce:false)) }
     guard let closed = blink.first(where: { $0.blink == 1 }),
-          let mid = blink.first(where: { (0.35...0.65).contains($0.blink) }) else { throw Failure("blink timing") }
-    _ = try changed("half",Pose(blink:mid.blink))
-    _ = try changed("closing",Pose(blink:0.76))
+          blink.contains(where: { (0.35...0.65).contains($0.blink) }) else { throw Failure("blink timing") }
+    let quarter = try changed("quarter",Pose(blink:0.25))
+    let half = try changed("half",Pose(blink:0.50))
+    let closing = try changed("closing",Pose(blink:0.75))
     let end = try changed("closed",Pose(blink:closed.blink))
+    try require(quarter.rgba != half.rgba && half.rgba != closing.rgba && closing.rgba != end.rgba,
+                "collapsed blink phases")
     let away = try renderer.render(queue,Pose(x:1,y:1,blink:1))
     try require(away.rgba == end.rgba,"iris leak")
     _ = try changed("open",Pose(mouth:1),lips:true)

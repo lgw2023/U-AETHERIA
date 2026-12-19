@@ -27,6 +27,7 @@ struct Stage: Codable {
         let layer, mask, base, target, detail: String
         let rect: [Int]
         let travel: [Int]
+        let lidModel: String?
     }
     struct Guard: Codable {
         let anchor, cover, fill: String
@@ -54,9 +55,9 @@ struct Stage: Codable {
                     Self.safeID(packageID) && Self.safeID(licenseRef) && sourceDigest.count == 64 &&
                     sourceDigest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }, "identity")
         let v = canvas.viewport
-        try require((1536...3072).contains(canvas.width) &&
-                    (2048...4096).contains(canvas.height) && canvas.width*4 == canvas.height*3 &&
-                    canvas.cropEdges == ["bottom"] && canvas.contains(v) && v[2]*4 == v[3]*3, "canvas")
+        try require((1024...3072).contains(canvas.width) &&
+                    (1365...4096).contains(canvas.height) && abs(canvas.width*4 - canvas.height*3) <= 1 &&
+                    canvas.cropEdges == ["bottom"] && canvas.contains(v) && abs(v[2]*4 - v[3]*3) <= 1, "canvas")
         let required = "root chest shoulderL shoulderR neck head crown lockL lockR starL dropL eyeL eyeR browL browR lipL lipR jaw"
         for id in required.split(separator:" ") { try require(anchors[String(id)] != nil, "missing anchor") }
         for (name,p) in anchors { try require(Self.safeID(name) && canvas.contains(p+[1,1]), "anchor") }
@@ -106,6 +107,7 @@ struct Stage: Codable {
             try require(canvas.contains(r) && a.travel.count == 2 && a.travel.allSatisfy { (0...12).contains($0) }
                 && layers.contains { $0.id == a.layer && $0.group == (name == "mouth" ? "mouth" : "optics") },
                         "region")
+            try require(a.lidModel == nil || (name != "mouth" && a.lidModel == "arc-v1"), "lid model")
             let rect = CGRect(x:r[0],y:r[1],width:r[2],height:r[3])
             try require(!prior.contains { $0.intersects(rect) }, "overlapping regions")
             prior.append(rect)
@@ -199,6 +201,17 @@ struct Package {
             end += item.length
         }
         try require(end == data.count, "trailing data")
+        for region in m.regions.values where region.lidModel == "arc-v1" {
+            guard let mask = decoded[region.mask] else { throw Failure("missing orbital mask") }
+            for y in 0..<mask.h {
+                for x in 0..<mask.w {
+                    let i = 4*(y*mask.w+x)
+                    let border = x == 0 || y == 0 || x == mask.w-1 || y == mask.h-1
+                    try require(!border || mask.rgba[i+3] == 0, "unsealed orbital boundary")
+                    try require(mask.rgba[i] == 0 || mask.rgba[i+3] == 255, "exposed iris")
+                }
+            }
+        }
         stage = m
         planes = decoded
     }
