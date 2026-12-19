@@ -361,9 +361,15 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
     memory.write_version(scope, mid, version, {**dict(row), "content": data["content"]}, permission,
                          timestamp, None, actor, timestamp, review, reason, [d["evidence"]])
     plan_day = None
-    if candidate and data == d["payload"] and data.get("precision") == "day":
+    # Only a summary edit may retain the prior exception to valid_at.
+    # Reproduce it from the original source clock, never the correction clock.
+    summary_only = (not candidate and d.get("plan_day") and people == d["people"]
+                    and data == dict(d["payload"], content=data["content"]))
+    if (candidate and data == d["payload"] or summary_only) and data.get("precision") == "day":
         raw, _ = source(memory, scope, permission, d["evidence"])
-        plan_day = plan_calendar.schedule(data, raw["received_at"])
+        day = plan_calendar.schedule(data, raw["received_at"])
+        if candidate or day == d["plan_day"]:
+            plan_day = day
     write_payload(memory, scope, mid, version, d["evidence"], data, people, edges, plan_day)
     closure(memory, scope, permission, mid, version)
     if not candidate:
