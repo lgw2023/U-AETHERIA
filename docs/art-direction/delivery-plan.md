@@ -11,7 +11,7 @@ macOS 单端 Public Alpha 是当前唯一发行目标。iOS 冻结现有基线�
 | A | 复核已合入的联合召回与工作记忆。小批提取先复核迁移方案 |
 | 独立包 | 签名栖光首帧、三步引导、聊天、后台记忆与主动陪伴在无开发环境的 Mac 上通过，审计受限素材零收录 |
 
-[H0 规格](qiguang-h-series-spec.md) · [H1 出图单](prompts/qiguang-h01-bust-r01.md) · [Metal 契约草案](../architecture/avatar-stage-v2.md)
+[合并排期与迁移复核](../delivery/macos-public-alpha.md) · [H0 规格](qiguang-h-series-spec.md) · [H1 出图单](prompts/qiguang-h01-bust-r01.md) · [Metal 契约草案](../architecture/avatar-stage-v2.md)
 
 ## 历史制作记录
 
