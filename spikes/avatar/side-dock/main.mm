@@ -6,14 +6,14 @@
 #include <sys/file.h>
 #include <unistd.h>
 
-static NSString *const domain = @"net.ultrahardcore.aetheria.side-dock";
+static NSString *const domain = @"org.uaetheria.side-dock";
 
 static int acquireInstance() {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSURL *root = [manager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     NSURL *directory = [root URLByAppendingPathComponent:domain isDirectory:YES];
     if (![manager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil]) return -1;
-    NSURL *file = [directory URLByAppendingPathComponent:@"instance.lock"];
+    NSURL *file = [directory URLByAppendingPathComponent:[domain stringByAppendingString:@".lock"]];
     int fd = open(file.fileSystemRepresentation, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) return -1;
     if (flock(fd, LOCK_EX | LOCK_NB) == 0) return fd;

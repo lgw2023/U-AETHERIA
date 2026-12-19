@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-out=$(mktemp -d "${TMPDIR:-/tmp}/side-dock.XXXXXXXX")
+out=$(mktemp -d "${TMPDIR:-/tmp}/org.uaetheria.side-dock.XXXXXXXX")
 app="$out/AetheriaSideDock.app"
 mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
@@ -16,6 +16,11 @@ if [[ ${1:-} == --preview ]]; then
     printf 'Preview: %s\n' "$out/preview.png" >&2
 elif [[ ${1:-} == --test ]]; then
     xcrun clang++ "${flags[@]}" Perch*.mm Tests.mm -o "$out/PerchTests"
+    [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == org.uaetheria.side-dock ]]
+    # Scan binary payloads too. Split the retired name so the check scans itself.
+    status=0
+    LC_ALL=C grep -Rail 'ultra''hardcore' . "$out" >&2 || status=$?
+    [[ $status == 1 ]] || { echo 'Namespace audit failed' >&2; exit 1; }
     "$out/PerchTests" >&2
 fi
 printf '%s\n' "$app"

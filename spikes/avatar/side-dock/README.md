@@ -30,7 +30,7 @@ open -n "$app" --args -avatarImage "$dir/front.png" -avatarBackImage "$dir/back.
 - `PerchAvatarLayer` 用 ImageIO 将长边限制在 512 px 以内。单图裁掉全透明留白后等比放入 108 × 124 pt。分层模式请提供同画布、同锚点的透明 PNG，前景绘制头部和手，背图绘制躯干和肩部。两层保留画布，背图只在玻璃内部显示。独立窗口内的背图由 vImage 在载入时做一次 CPU 柔化，桌面模糊由 NSVisualEffectView 实现。背图不可用时退回单图，前景不可用时退回徽章。
 - `PerchView` 在弧内叠放背图、雾色、接触阴影和点击涟漪。高光位于前景下方。角色浮沉 1.5 pt，周期 6.3 秒，星光周期 4.8 秒。悬停时角色向左轻探 5.25 pt 并倾斜 1.5°。开启减少动态效果时仅保留静态反馈，屏幕休眠时停止动画。系统减少透明度设置会影响模糊感。
 - `PerchPanel` 在远离窗口时跳过路径和 alpha 判断。距离窗口超过 320 pt 并连续移动时，暂停全局监听，改为 24 Hz 位置采样。进入 260 pt 范围或静止 250 ms 后恢复逐事件监听并停止采样。若指针从远处瞬间跳进窗口，首帧响应可能延后约 42 ms。只有呼吸可能改变命中的像素才按 12 Hz 复核。6 pt 退出缓冲只控制视觉，透明区立即切换 `ignoresMouseEvents`。AppKit 的开关作用于整个窗口，极快移动并按下时仍可能滞后。应用不合成跨进程点击。
-- 按下后屏幕坐标位移一旦达到 5 pt 就锁定为拖拽，回到原点也不触发轻点。轻点触发一次 `onExpandRequested` 并记录事件，M2 不打开对话面板。外观和 `yRatio` 保存在单独的 `net.ultrahardcore.aetheria.side-dock.preferences` 域中，默认深色星雾、右缘居中。
+- 按下后屏幕坐标位移一旦达到 5 pt 就锁定为拖拽，回到原点也不触发轻点。轻点触发一次 `onExpandRequested` 并记录事件，M2 不打开对话面板。外观和 `yRatio` 保存在单独的 `org.uaetheria.side-dock.preferences` 域中，默认深色星雾、右缘居中。
 
 ## 验证边界
 

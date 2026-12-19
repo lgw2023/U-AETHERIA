@@ -140,7 +140,7 @@ void testPanel() {
     assert([mask colorAtX:mask.pixelsWide * 3 / 4 y:mask.pixelsHigh / 2].alphaComponent == 1);
     view.materialMode = PerchLight;
     assert(effect.material == NSVisualEffectMaterialPopover);
-    NSString *domain = [@"side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSString *domain = [@"org.uaetheria.side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     PerchPanel *p = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
     __block int taps = 0;
