@@ -78,15 +78,15 @@ static NSString *welcome(NSString *root, NSString *packageStatus, BOOL offline, 
     if (NSString *value = loadDialogueKey(root, &status)) return value;
     NSAlert *alert = [NSAlert new];
     alert.messageText = status == errSecItemNotFound ? @"开始使用 U-AETHERIA" : @"未能读取钥匙串，请临时输入密钥或离线进入";
-    NSString *instructions = [NSString stringWithFormat:
-        @"资料目录为 %@。聊天和桌宠无需录屏、辅助功能或麦克风权限。\n\n"
-        @"进入快捷聊天后，新建角色和会话，或选择已有会话并绑定。\n\n"
-        @"可选 · DeepSeek Flash（deepseek-flash）\nhttps://api.deepseek.com/anthropic/v1/messages\n"
-        @"发送时会提供当前输入、角色身份和近期对话。新配置限 16 次调用，每次最多 4096 输出 token。已有配置保留，发送前请在「文字服务」核对。\n"
-        @"默认仅本次有效。勾选保存并同意连接后，下次启动会自动读取。可在「状态与设置…」清除。",
-        root];
+    NSString *instructions =
+        @"首次聊天要先新建聊天角色，再点「新建会话」。桌宠外观可以单独更换。\n\n"
+        @"想先看看桌宠？选「离线进入」。聊天和桌宠无需录屏、辅助功能或麦克风权限。\n\n"
+        @"在线聊天 · DeepSeek Flash（可选）\nhttps://api.deepseek.com/anthropic/v1/messages\n"
+        @"发送时，当前输入、角色身份和近期对话会交给 DeepSeek。新配置限 16 次，每次最多输出 4096 个词元。已有配置保留，发送前请在「文字服务」核对。\n"
+        @"密钥默认仅本次使用。勾选后下次自动读取，可在「状态与设置…」清除。";
     NSSecureTextField *key = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0,0,360,26)];
-    key.placeholderString = @"DeepSeek API Key（可稍后设置）";
+    key.placeholderString = @"在线聊天请填 DeepSeek API Key";
+    key.toolTip = @"deepseek-flash · https://api.deepseek.com/anthropic/v1/messages";
     NSButton *save = [NSButton checkboxWithTitle:@"将密钥保存到本机钥匙串" target:nil action:nil];
     save.state = NSControlStateValueOff;
     save.enabled = status == errSecItemNotFound;
@@ -98,18 +98,18 @@ static NSString *welcome(NSString *root, NSString *packageStatus, BOOL offline, 
     alert.accessoryView = options;
     [alert addButtonWithTitle:@"离线进入"];
     [alert addButtonWithTitle:@"同意上述范围并连接"];
-    [alert addButtonWithTitle:@"退出"];
     if (importPackage) [alert addButtonWithTitle:@"导入角色包…"];
+    [alert addButtonWithTitle:@"退出"];
     [NSApp activateIgnoringOtherApps:YES];
     while (true) {
         alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@",packageStatus,instructions];
         NSModalResponse result = [alert runModal];
-        if (result == NSAlertFirstButtonReturn+3 && importPackage) {
+        if (importPackage && result == NSAlertThirdButtonReturn) {
             NSString *updated = importPackage();
             if (updated) packageStatus = updated;
             continue;
         }
-        if (result == NSAlertThirdButtonReturn) exit(0);
+        if (result != NSAlertFirstButtonReturn && result != NSAlertSecondButtonReturn) exit(0);
         if (result == NSAlertFirstButtonReturn) return nil;
         NSString *value = key.stringValue;
         key.stringValue = @"";
@@ -121,6 +121,6 @@ static NSString *welcome(NSString *root, NSString *packageStatus, BOOL offline, 
             }
             return value;
         }
-        alert.messageText = @"请核对密钥格式，或选择离线进入";
+        alert.messageText = @"密钥格式不对，请重新粘贴以 sk- 开头的完整密钥，或选择离线进入";
     }
 }

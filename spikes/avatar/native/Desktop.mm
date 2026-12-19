@@ -243,7 +243,7 @@ void evidence(NSDictionary *body) {
     alert.messageText = @"本机连接与权限";
     alert.informativeText = [NSString stringWithFormat:
         @"%@ · %@\n%@\n%@\n聊天和浮窗无需录屏、辅助功能或麦克风。清除将停止当前连接并重新打开引导，保留角色、会话和文字服务设置。",
-        _epoch && _host.running ? @"Core 已连接" : @"等待本机服务", _hasKey ? @"已提供密钥，请在文字服务核对" : @"未加载本次密钥",
+        _epoch && _host.running ? @"本机服务已连接" : @"等待本机服务", _hasKey ? @"已提供密钥，请在文字服务核对" : @"未加载本次密钥",
         _stageStatus, _root];
     [alert addButtonWithTitle:@"完成"];
     if (_bundled) [alert addButtonWithTitle:@"清除已保存密钥"];
@@ -298,7 +298,7 @@ void evidence(NSDictionary *body) {
     [_menu insertItemWithTitle:@"桌宠大小" action:nil keyEquivalent:@"" atIndex:1].submenu = _sizes;
     if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
         _stages = [NSMenu new];
-        [_menu insertItemWithTitle:@"切换角色" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
+        [_menu insertItemWithTitle:@"更换外观（聊天对象不变）" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
         [self refreshStages];
     }
     [self installSoundMenu:ui];

@@ -157,7 +157,7 @@ def run(opts):
                         "submitted turn did not settle", timeout=90))
                     assert result["turn_state"] == "completed", (turn["operation"], result["turn_state"])
                     native = inspect(pet, lambda r: not r["operation"] and "回复　" + result["response"] in r["history"])
-                    assert "已完成文字回合" in native["mode"] and route.public["model"] in native["mode"]
+                    assert "回复完成" in native["mode"] and route.public["model"] in native["mode"]
                     assert result["route"] == route.snapshot()
                     if not endpoint or index == 0:
                         rendered = pet.wait(lambda r: r["kind"] == "chat_stream_rendered" and
