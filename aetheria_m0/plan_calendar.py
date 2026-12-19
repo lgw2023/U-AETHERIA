@@ -63,6 +63,7 @@ def move_days(data, received_at):
     literal = data.get("time_quote")
     if not literal or data.get("phase") != "planned" or "condition" in data:
         return None
+
     def transition(clause):
         tokens = list(_DAY.finditer(clause))
         if len(tokens) != 2:

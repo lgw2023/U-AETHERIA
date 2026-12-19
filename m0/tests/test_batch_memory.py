@@ -227,6 +227,19 @@ class Contract(unittest.TestCase):
                      (dict(ticket, precision="relative"),), (dict(ticket, object="周五"),)):
             self.assertEqual(match(*rows)[0], "ambiguous")
 
+    def test_calendar_prefix_is_removed_only_for_corroborated_semantic_matching(self):
+        from aetheria_m0.batch_match import same_activity
+
+        old = dict(content="下周五有人来修洗衣机", object="下周五修洗衣机")
+        new = dict(content="洗衣机维修从下周五提前到周五", object="洗衣机维修", quote="修洗衣机从下周五提前到周五啦")
+        move = (("下周五", None), ("周五", None))
+        similarity = unittest.mock.Mock(return_value=0.91)
+        self.assertTrue(same_activity(new, old, move, similarity))
+        similarity.assert_called_once_with("修洗衣机", "洗衣机维修")
+        self.assertFalse(same_activity(dict(new, quote="送货从下周五提前到周五"), old, move, similarity))
+        self.assertFalse(same_activity(new, old, move, lambda a, b: 0.6))
+        self.assertEqual(old["object"], "下周五修洗衣机")
+
     def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):
         old = dict(actor="owner", phase="planned", object="古城", content="我打算去古城。")
         cancelled = dict(actor="owner", phase="cancelled", object="去古城的行程", content="我取消了去古城的行程。")

@@ -66,6 +66,24 @@ def ledger(memory, scope, permission, now):
     return entries
 
 
+def same_activity(data, old, move, similarity):
+    """A shared label or corroborated paraphrase, only for a dated move."""
+    previous, destination = (word for word, _ in move)
+    before = old.get("object", "").removeprefix(previous).strip()
+    after = data["object"].removeprefix(destination).strip()
+    evidence = (data["quote"], data["content"], old["content"])
+    for label in (before, after):
+        if (len(label) >= 2 and label not in previous and label not in destination
+                and all(label in text for text in evidence)):
+            return True
+    # Removing a date prefix only changes the local similarity input.
+    # A model can rephrase the activity in both object and summary.
+    return (all(len(label) >= 2 and label not in previous and label not in destination for label in (before, after))
+            and before in old["content"] and after in data["content"]
+            and (before in data["quote"] or after in data["quote"])
+            and similarity(before, after) >= 0.87)
+
+
 def compare(proposals, snapshot, encoder, received=None):
     cache = {}
 
@@ -113,15 +131,8 @@ def compare(proposals, snapshot, encoder, received=None):
             # A ticket and the performance can have different object labels.
             # Require both semantic signals, a shared activity and the exact
             # previous day. Only propose a review for a unique live match.
-            supported_move = False
-            if dated_move and min(score, affinity) >= 0.70:
-                old_day, new_day = (word for word, _ in move)
-                evidence = (data["quote"], data["content"], old["content"])
-                for activity in (data["object"], old.get("object", "")):
-                    if (len(activity) >= 2 and activity not in old_day and activity not in new_day
-                            and all(activity in text for text in evidence)):
-                        supported_move = True
-                        break
+            supported_move = (dated_move and min(score, affinity) >= 0.70
+                              and same_activity(data, old, move, similarity))
             if best < 0.78 and not supported_move:
                 continue
             if prior is None:
