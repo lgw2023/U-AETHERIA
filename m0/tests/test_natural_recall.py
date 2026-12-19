@@ -173,7 +173,10 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(load.call_count, 1)
 
     def test_blank_greeting_only_offers_one_owners_due_plan(self):
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
         today = date.today()
         def event(day, actor="owner", phase="planned"):
             fields = Fields(category="plan", phase=phase, actor=actor, day=day.isoformat())
