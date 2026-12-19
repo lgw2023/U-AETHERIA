@@ -62,13 +62,10 @@ static void backdrop(CGContextRef c, BOOL light, BOOL glass) {
     CGColorSpaceRelease(rgb);
 }
 
-static BOOL drawColumn(CGContextRef c, NSInteger index, NSString *path, NSString *backPath, BOOL white) {
+static BOOL drawColumn(CGContextRef c, NSInteger index, NSDictionary *images, BOOL white) {
     BOOL light = white || index >= 2, hover = index % 2;
     PerchDockSide side = white && index >= 2 ? PerchLeft : PerchRight;
-    PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:backPath != nil];
-    PerchAvatarLayer *back = backPath ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
-    if (!front || (backPath && !back)) return NO;
-    PerchView *view = [[PerchView alloc] initWithAvatar:front back:back];
+    PerchView *view = [[PerchView alloc] initWithImages:images];
     view.dockSide = side;
     view.materialMode = light ? PerchLight : PerchDark;
     view.motionPaused = NO;
@@ -112,10 +109,12 @@ static NSButton *findButton(NSView *view, NSString *hint) {
     return nil;
 }
 
-static BOOL comparison(NSString *dir, NSString *path, NSString *backPath, NSInteger pair) {
+static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
     BOOL blade = pair >= 4;
     NSRect frame = blade ? perch::bladeFrame(NSMakeRect(0,0,1440,1000),PerchRight)
                          : NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight);
+    BOOL dual = images[@"expandedAvatarImage"] != nil;
+    if (!blade && dual) frame.size.height += perch::restInset;
     frame.origin = NSZeroPoint;
     CGFloat column = NSWidth(frame)+32, height = NSHeight(frame)+(blade ? 28 : 32);
     NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
@@ -130,9 +129,7 @@ static BOOL comparison(NSString *dir, NSString *path, NSString *backPath, NSInte
     for (int i : {0,1}) {
         BOOL white = pair == 1 && i, left = pair == 2;
         BOOL light = pair == 1 || (pair >= 2 && i);
-        PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:backPath != nil];
-        PerchAvatarLayer *back = backPath ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
-        PerchView *view = [[PerchView alloc] initWithAvatar:front back:back];
+        PerchView *view = [[PerchView alloc] initWithImages:images];
         NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
             backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
@@ -165,7 +162,7 @@ static BOOL comparison(NSString *dir, NSString *path, NSString *backPath, NSInte
         } else backdrop(c, light, NO);
         CGContextTranslateCTM(c, left ? 0 : 32, blade ? 14 : 16);
         CGContextSaveGState(c);
-        CGPathRef shape = perch::liquid(frame.size, 0, 1, true, view.dockSide);
+        CGPathRef shape = perch::liquid(frame.size, 0, 1, true, view.dockSide, view.dualPose);
         CGContextAddPath(c,shape);
         CGPathRelease(shape);
         CGContextClip(c);
@@ -194,6 +191,11 @@ int main() {
         NSArray *args = NSProcessInfo.processInfo.arguments;
         BOOL white = [args.lastObject isEqual:@"--white"];
         if (white) args = [args subarrayWithRange:NSMakeRange(0, args.count - 1)];
+        NSMutableDictionary *images = [NSMutableDictionary dictionary];
+        while (args.count >= 4 && [args[args.count-2] hasPrefix:@"-expandedAvatar"]) {
+            images[[args[args.count-2] substringFromIndex:1]] = args.lastObject;
+            args = [args subarrayWithRange:NSMakeRange(0,args.count-2)];
+        }
         if (args.count < 2 || args.count > 4) return 2;
         NSString *front = args.count > 2 ? args[2] : nil;
         NSString *back = args.count > 3 ? args[3] : nil;
@@ -203,6 +205,10 @@ int main() {
             back = [dir stringByAppendingPathComponent:@"back.png"];
             if (!fixture(front, YES) || !fixture(back, NO)) return 1;
         }
+        images[@"avatarImage"] = front;
+        images[@"avatarBackImage"] = back;
+        for (NSString *file in images.allValues)
+            if (![[PerchAvatarLayer alloc] initWithPNG:file]) return 1;
         NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
             pixelsWide:1566 pixelsHigh:648 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
             colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
@@ -212,13 +218,13 @@ int main() {
         CGContextSetGrayFillColor(c, white ? .88 : .45, 1);
         CGContextFillRect(c, CGRectMake(0, 0, 783, 324));
         for (int i = 0; i < 4; ++i) {
-            if (!drawColumn(c, i, front, back, white)) {
+            if (!drawColumn(c, i, images, white)) {
                 fprintf(stderr, "Cannot load preview input.\n");
                 return 1;
             }
         }
         for (int pair : {0,1,2,3,4,5}) {
-            if (!comparison([args[1] stringByDeletingLastPathComponent], front, back, pair)) return 1;
+            if (!comparison([args[1] stringByDeletingLastPathComponent], images, pair)) return 1;
         }
         NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         return [png writeToFile:args[1] atomically:YES] ? 0 : 1;
