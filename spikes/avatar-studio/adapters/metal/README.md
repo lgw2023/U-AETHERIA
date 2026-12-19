@@ -198,3 +198,31 @@ bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
 - 图集按每行三格、每格 384 × 192 原像素排列。0–2 是补底与遮挡、眼白和虹膜，3–14 是四档上下睑与眼裂，15 是眉，16 用 Alpha 保存逐列睑线中心，17 是肤底和七种嘴型。仅 E02 注册了独立眼部。其余表情保留自己的眼神，朗读时仍可切换嘴型。吃饭、工作与步态按原轨道播放。
 - 眼裂随睑线连续变形，虹膜高光整体在遮罩内移动。原画右下为正，水平和垂直行程分别限制为 ±7、±4 原像素。闭眼约 116 ms，停留 34 ms，睁眼约 126 ms。最终合成保留底图 Alpha。嘴型统一锚定 E02 闭口中心 (545.5, 596.5)，先对齐尺寸、再按权重混合。发音顺序为闭口、微开、A、I、U、E、O。
 - 音频生产端每 10 ms 分析最近 30 ms 的 PCM，按 12 个对数频带与本机普通话元音样本的归一化谱形做近似匹配。低置信度或轻声过渡用微开，静音、停读与打断立即收口。播放线程按已消费样本取对应标签，不预测未来发音。未使用文本时间估计、麦克风或新增云端请求。这是视觉近似，未对其他音色或语言保证逐音素准确率。
+
+## Q 版共用互动验收
+
+`FaceBinding` 从已验证的适配器、眼口图集、当前表情和动作帧选择可见通道。侧面、整张动作帧和未配准的眼睛沿用原画。绑定时检查眼裂的覆盖、左右分区、上下睑顺序与嘴部补底。透明边缘保留原始 Alpha。渲染器不读角色名称。
+
+| 资源类型 | 眼部 | 口部 | 朗读打断动作后 |
+| --- | --- | --- | --- |
+| C03METAL | 正面分层及部分表情的瞳孔局部位移 | 原有双排 17 级 | 保留读书页和衣装，步态按包内 resume 恢复 |
+| FLOATMT1 含 portrait | 注册正脸眼裂与虹膜 | 七种口型 | 取消当前动作，下次明确触发从首帧开始 |
+| FLOATMT1 基础版 | 原有局部供体 | 注册正脸供体 | 与含 portrait 的动作规则相同 |
+
+两个方向的视线同步回到角色自己的待机轨迹。窗口不可见期间暂停视觉时钟，音频和指令有效期继续走时。播放结束或替换后，尚未发布的旧语音帧失效。新语音从闭口权重开始，不能混入前一段的元音。pose-v1 仍按原有独立路径绘制。
+
+在本目录运行下列专项。OUT 指向仓外目录，STAGE、PORTRAIT、DONOR 分别指向本机已验收的三个原包。18 项遮挡反例只改写测试进程的内存副本。
+
+```sh
+mkdir -p "$OUT"
+xcrun clang++ -std=c++20 -O2 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FaceTests.mm -o "$OUT/FaceTests"
+"$OUT/FaceTests" "$STAGE" "$PORTRAIT" "$DONOR"
+bash ../../../avatar/native/audio_tests.sh
+bash ../../../avatar/native/build.sh "$OUT/window" -DSTAGE_AUDIT -DPORTRAIT_AUDIT -DSHARED_INTERACTION_AUDIT
+```
+
+使用前文的独立原生测试环境，依次以 STAGE、PORTRAIT 为 AETHERIA_PACKAGE，分别使用新的 AETHERIA_STATE。每个实窗首帧发布后运行至少 17 秒再正常退出。测试向自己的窗口发送指针与 Option 单击，调用本机中文朗读两次并中断，在 8.6 秒至 9.35 秒短暂收起本测试窗口。只在测试构建设置首轮眨眼时点，保留各包自身曲线。检查已发布帧的摘要、可见性、视线、嘴型、恢复页及纹理峰值。全部测试宏均不用于发行。
+
+```sh
+python3 shared_window_check.py "$OUT/window/stage-$STAGE_PID.jsonl" "$OUT/window/stage-$PORTRAIT_PID.jsonl"
+```

@@ -50,6 +50,87 @@ static void coverage(StagePool &pool) {
     }
 }
 
+// Exercise published and abandoned samples on the same clock for each rig.
+static void interaction(StagePool &pool) {
+    auto bind=[&](Motion &m) {
+        if (pool.floating) m.floating.rig=pool.floating;
+        else m.stage.index=pool.index;
+    };
+    Motion follow{};
+    bind(follow);
+    double previous=0;
+    for (int i=0;i<=120;i++) {
+        Pose p;
+        double t=i/60.;
+        Event event=i==0 ? Event{Input::move,.75,Event::normal,.9} : Event{};
+        if (!follow.next(t,event,p)) continue;
+        if (i==50) check(p.dy>.85 && p.g>.7 && p.focus==1,"pointer follow");
+        if (i==86) check(p.focus>.4 && p.focus<.6 && p.dy<.89,"two-axis release");
+        if (i>=65) check(abs(p.dy-previous)<.1,"vertical discontinuity");
+        previous=p.dy;
+        follow.publish(p,t);
+    }
+    check(follow.attention.phase==Attention::idle && !follow.shown.focus,"return to idle");
+    for (auto action:{Event::read,Event::closeBook,Event::stroll}) {
+        Motion motion{};
+        bind(motion);
+        Pose p;
+        motion.next(0,{Input::press,0,action},p);
+        motion.publish(p,0);
+        motion.next(.05,{Input::release},p);
+        motion.publish(p,.05);
+        int page=p.book;
+        for (int i=1;i<=6;i++) {
+            double t=.05+.04*i;
+            motion.next(t,{},p,.8,true,i);
+            check(p.open==.8 && !p.frameKey && p.book<0 && p.walk<0 && !p.travel,"interrupt");
+            motion.publish(p,t);
+        }
+        motion.next(.31,{},p,.6,true,2);
+        check(motion.shown.open==.8,"unpublished sample");
+        motion.next(.34,{},p);
+        check(!p.open && !p.viseme && p.lips[0]==1 && !p.frameKey && !p.travel,"stop");
+        if (!pool.floating && action!=Event::stroll)
+            check(page>=0 && p.book==page && p.work==(action==Event::closeBook),"resume held page");
+        motion.publish(p,.34);
+        if (pool.floating) {
+            motion.next(.6,{Input::press,0,action},p);
+            check(p.frameKey && !motion.nextFloat.cursor,"explicit restart");
+        }
+    }
+    Motion voice{};
+    bind(voice);
+    double now=wall();
+    NSDictionary *packet=@{@"core_epoch":@"00000000000000000000000000000000",
+        @"presentation_generation":@1,@"sequence":@1,@"expires_at":@(floor(now)+1900),
+        @"command_id":@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        @"phase":@"speaking",@"style":NSNull.null,@"invite":NSNull.null};
+    check(voice.accept(packet,now),"live command");
+    Pose p;
+    voice.next(0,{},p,.8,true,3);
+    check(!voice.voicedCommand,"unpublished speech");
+    voice.publish(p,0);
+    for (int i=1;i<=10;i++) {
+        voice.next(i*.025,{},p);
+        check(!p.open && p.lips[0]==1,"stale procedural mouth");
+        voice.publish(p,i*.025);
+    }
+    NSMutableDictionary *other=[packet mutableCopy];
+    other[@"sequence"]=@2;
+    other[@"command_id"]=@"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    check(voice.accept(other,now),"replace speech");
+    voice.next(.3,{},p,.65,true,4);
+    check(p.open==.65,"fresh speech");
+    if (pool.floating[@"portrait"]) {
+        voice.publish(p,.3);
+        voice.next(.4,{},p,.9,true,2,1);
+        voice.publish(p,.4);
+        voice.next(.41,{},p,.9,true,6,3);
+        check(!p.lips[2] && p.lips[6]>0 && voice.floating.speechRevision==1,
+              "no blend across replacement, no unpublished revision");
+    }
+}
+
 int main(int argc,char **argv) {
     @autoreleasepool {
         check(argc==4,"FaceTests stage portrait donor");
@@ -60,6 +141,7 @@ int main(int argc,char **argv) {
             auto &pool=r.pool;
             check(pool.file && !pool.resident,"lazy pool");
             coverage(pool);
+            interaction(pool);
             using F=FaceBinding;
             auto bind=[&](Pose p){ return F::bind(pool.index,p); };
             F base=bind({});
@@ -78,6 +160,6 @@ int main(int argc,char **argv) {
                       "clip owns face");
             }
         }
-        puts("PASS three bindings, 18 coverage faults and invalid channel combinations");
+        puts("PASS three bindings, 18 coverage faults, gaze release, interrupt, resume and rebind");
     }
 }

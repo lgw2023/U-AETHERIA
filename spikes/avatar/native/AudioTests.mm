@@ -193,7 +193,9 @@ static void exercise() {
         [audio readApprovedReply:@"fixture" provider:probe keychainAccount:account];
         until(^BOOL{ return open > 0; });
         auto stream = audio.last;
+        NSUInteger revision = audio.speechRevision;
         [audio playCue:AudioCueTouch];
+        assert(audio.speechRevision==revision);
         assert(audio.last == stream);
         auto start = mach_absolute_time();
         switch (i) {
@@ -207,6 +209,7 @@ static void exercise() {
         double ms = [AVAudioTime secondsForHostTime:mach_absolute_time()-start]*1000;
         printf("interrupt %d through graph stop %.3f ms\n", i, ms);
         assert(!audio.reading && ms <= 50);
+        assert(audio.speechRevision==revision+1 && !audio.viseme);
         auto before = stream->clock->written.load();
         probe.emit(block(.5));
         assert(stream->clock->written == before);

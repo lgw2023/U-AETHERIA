@@ -363,6 +363,7 @@ struct Clock {
 - (void)stop {
     AudioPlayback *old = _current;
     _current = nil;
+    if (old && old->clock->speech) ++_speechRevision;
     _viseme = 0;
     [old cancel];
     if (_onPose && old && old->clock->speech) _onPose(0, 0);
@@ -403,6 +404,7 @@ struct Clock {
     AudioPlayback *item = _current = [self makePlayback];
     item->clock->volume = _volume;
     item->clock->speech = speech;
+    if (speech) ++_speechRevision;
     __weak AudioEngine *weak = self;
     __weak AudioPlayback *expected = item;
     item->pose = ^(double seconds, float open, unsigned shape) {
