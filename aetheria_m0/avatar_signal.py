@@ -44,7 +44,7 @@ class AvatarProjection:
 
     async def snapshot(self):
         item = await self._command("workshop_state")
-        phase = {"attentive": "listening", "thinking": "listening",
+        phase = {"attentive": "listening", "thinking": "thinking",
                  "speaking": "speaking", "idle": "idle"}.get(item.get("semantic_state"))
         if not phase or "command_id" not in item:
             # A new conversation has no workshop command. Only its validated

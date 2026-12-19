@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <optional>
 #include <simd/simd.h>
 #include <algorithm>
 using namespace std;
@@ -103,7 +104,7 @@ struct Motion {
             [seq longLongValue] <= [packet[@"sequence"] longLongValue] || !hexID(cmd, 64) ||
             [retired containsObject:cmd] || !positive(expiry) || [expiry doubleValue] <= now ||
             [expiry doubleValue] > now + 2000 ||
-            ![@[ @"idle", @"listening", @"speaking" ] containsObject:phase])
+            ![@[ @"idle", @"listening", @"thinking", @"speaking" ] containsObject:phase])
             return false;
         if (style != NSNull.null &&
             (!exact(style, @[ @"state", @"intensity" ]) ||
@@ -128,7 +129,9 @@ struct Motion {
     }
     double expiry() { return [packet[@"expires_at"] doubleValue]; }
     bool active = false;
-    bool next(double t, Event event, Pose &p) {
+    // R-P9.3 can supply one local playback sample per frame. Silence (0)
+    // overrides the fallback too. Never latch a sample across deliveries.
+    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt) {
         double u = fmod(t, 8.);
         auto pulse = [&](double a, double b, double c, double d) {
             return smooth((u - a) / b) - smooth((u - a - b - c) / d);
@@ -145,6 +148,7 @@ struct Motion {
             if ([s isEqual:@"settled"]) {
                 h *= .85;
                 g *= .9;
+                if (stage.index) breath = .48*sin(t*1.12);
             }
             if ([s isEqual:@"fading"]) {
                 h *= .8;
@@ -152,6 +156,10 @@ struct Motion {
             }
             if ([packet[@"phase"] isEqual:@"listening"])
                 g = .9 * g + .045;
+            if (stage.index && [packet[@"phase"] isEqual:@"thinking"]) {
+                h = .15 + .06*sin(t*2.1);
+                g = -.38 + .09*cos(t*1.6);
+            }
             speaking = [packet[@"phase"] isEqual:@"speaking"];
             if (speaking) {
                 double b = sin(4 * M_PI * t);
@@ -206,7 +214,7 @@ struct Motion {
                 pending.expression=shown.face;
                 pending.hold=max(pending.hold,t+.25);
             }
-            pending.step(p,t,event,live ? packet : nil,waveRequested);
+            pending.step(p,t,event,live ? packet : nil,waveRequested,mouthOpen);
             if (pending.workReply>=0) {
                 p.b=clamp(p.b+.10*contribution,-1.,1.);
                 p.dy=clamp(p.dy-.35*contribution,-1.,1.);

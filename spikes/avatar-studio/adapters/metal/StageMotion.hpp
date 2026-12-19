@@ -9,7 +9,7 @@ struct StageMotion {
     NSDictionary *index = nil;
     double blinkAt = 0, hold = -1, speechAt = -1;
     StageSwing swing;
-    int expression = 0, color = 0;
+    int expression = 0, color = 0, busyWork = -1;
     double aimY = 0, gazeY = 0, gazeAt = 0;
     int stride = -1, arm = -1;
     double nextWalk = 12, nextFrame = 0, resumeAt = 0;
@@ -69,9 +69,10 @@ struct StageMotion {
             if (![index[@"resume"] boolValue]) stride = -1;
         }
         if (busy) {
-            arm = page = -1;
-            invitationArm = false;
-            hold = -1;
+            arm = -1;
+            greet = invitationArm = false;
+            // Suspend reading through the turn. Resume in the same outfit.
+            if (page >= 0) pageEnd = 0;
             return;
         }
         // Work has no registered waving arm. Keep its face and suspend the
@@ -137,9 +138,11 @@ struct StageMotion {
         p.travel = x-previousX;
         previousX = x;
     }
-    void step(Pose &p, double t, Event event, NSDictionary *packet, bool greeting) {
+    void step(Pose &p, double t, Event event, NSDictionary *packet, bool greeting,
+              optional<double> mouthOpen = nullopt) {
         bool speaking = [packet[@"phase"] isEqual:@"speaking"];
         bool listening = [packet[@"phase"] isEqual:@"listening"];
+        bool thinking = [packet[@"phase"] isEqual:@"thinking"];
         id style = packet[@"style"];
         id mood = style == NSNull.null ? nil : style[@"state"];
         if (event.type == Input::press && event.action == Event::normal) {
@@ -150,15 +153,27 @@ struct StageMotion {
         if (!speaking) speechAt = -1;
         if (speaking) {
             double u = t-speechAt;
-            p.open = (.5-.5*cos(u*2*M_PI*3.7))*(.64+.25*sin(11*u));
-            p.smile = [mood isEqual:@"engaged"] ? .84 : .22;
+            p.open = mouthOpen && isfinite(*mouthOpen) ? clamp(*mouthOpen,0.,1.) :
+                     (.5-.5*cos(u*2*M_PI*3.7))*(.64+.25*sin(11*u));
+            p.smile = [mood isEqual:@"engaged"] ? .84 : [mood isEqual:@"settled"] ? .54 : .22;
         }
-        p.face = speaking ? 0 : t < hold ? expression : listening ? 6 :
-                 [mood isEqual:@"engaged"] ? 1 : [mood isEqual:@"fading"] ? 4 : 0;
+        bool busy = speaking || listening || thinking;
+        bool warm = [mood isEqual:@"engaged"] || [mood isEqual:@"settled"];
+        // E02 has the continuous pupil and brow rig. Use it to look away
+        // in thought, keeping the focused E07 listener and manual holds.
+        p.face = t < hold ? expression : listening ? 6 : thinking ? 0 :
+                 warm ? 1 : [mood isEqual:@"fading"] ? 4 : 0;
+        if (busy && working && page >= 0) p.face = speaking ? (warm ? 9 : 8) : 10;
+        if (!busy || t < hold || page >= 0) busyWork = -1;
+        if (busy && p.face >= 8) busyWork = p.face;
+        if (busyWork >= 8) {
+            p.face = busyWork;
+            p.work = true;
+        }
         if (event.type==Input::press && event.action==Event::palette && [index[@"colors"] boolValue])
             color=(color+1)%3;
         p.color=color;
-        act(p,t,event,speaking || listening,greeting);
+        act(p,t,event,busy,greeting);
         double drive=p.h+.16*p.g+.12*gazeY;
         if (p.wave>=0) drive+=.32*[index[@"wave"][p.wave][0] doubleValue]*sin(.40*p.wave);
         if (p.walk>=0) {
@@ -170,6 +185,7 @@ struct StageMotion {
         if (event.type==Input::move || event.type==Input::press || event.type==Input::touch)
             aimY=event.y;
         double target=p.touch ? aimY : .38*sin(t*1.5)-.16*cos(t*.8);
+        if (thinking && !p.touch) target = -.57 + .09*cos(t*1.4);
         gazeY+=(target-gazeY)*(1-exp(-clamp(t-gazeAt,0.,.5)*16));
         gazeAt=t;
         p.dy=gazeY;
@@ -181,6 +197,11 @@ struct StageMotion {
         float lift=.28*p.open+.34*p.touch-.18*p.blink-.14*gazeY;
         float arch=.19*sin(t*1.9)+.28*p.touch;
         float tilt=.38*p.g+.10*sin(t*1.3);
+        if (thinking && !p.touch) {
+            lift -= .18;
+            arch += .22;
+            tilt += .36;
+        }
         p.brows={lift-tilt,arch-tilt,lift+tilt,arch+tilt};
         p.brows=simd_clamp(p.brows,-1.f,1.f);
     }

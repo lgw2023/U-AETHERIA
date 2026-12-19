@@ -102,6 +102,52 @@ static void retryInvitation(NSDictionary *index) {
     check(cancelled.next(1.05,{},rest) && rest.wave<0,"cancel before retry");
 }
 
+static void conversation(NSDictionary *index) {
+    auto sample = [&](NSString *phase, NSString *mood, optional<double> aperture = nullopt) {
+        Motion m{};
+        m.stage.index = index;
+        m.caps = {{-1,1},{-1,1},{-1,1}};
+        m.packet = @{@"phase":phase, @"expires_at":@(wall()+1800),
+                     @"style":mood ? @{@"state":mood} : NSNull.null};
+        Pose p;
+        check(m.next(1,{},p,aperture),"conversation frame");
+        return p;
+    };
+    Pose focus = sample(@"listening",nil), thought = sample(@"thinking",nil);
+    check(focus.face==6 && !thought.face && thought.g<0 && thought.dy<-.4 &&
+          thought.h!=focus.h && thought.brows.x!=thought.brows.z,"independent thought");
+    Pose settled = sample(@"idle",@"settled");
+    check(settled.face==1 && settled.b!=sample(@"idle",nil).b,"soft idle");
+    for (NSString *mood in @[@"engaged",@"settled",@"fading"]) {
+        Pose talk = sample(@"speaking",mood,.37);
+        check(talk.face==sample(@"idle",mood).face && talk.face && talk.open==.37,"talk in mood");
+    }
+    check(!sample(@"idle",nil,.9).open && !sample(@"speaking",nil,-1).open &&
+          sample(@"speaking",nil,2).open==1,"local sample bounds");
+    StageMotion state;
+    state.index=index;
+    state.expression=9;
+    state.hold=2;
+    Pose p;
+    state.step(p,1,{},@{@"phase":@"thinking"},false);
+    state.step(p,3,{},@{@"phase":@"speaking"},false,.7);
+    check(p.work && p.face==9 && p.open==.7,"hold work across turn");
+    Pose quiet;
+    state.step(quiet,3.1,{},@{@"phase":@"speaking"},false,0.);
+    check(!quiet.open,"explicit silence");
+    Pose fallback;
+    state.step(fallback,3.2,{},@{@"phase":@"speaking"},false,NAN);
+    check(fallback.open>0,"invalid sample fallback");
+    StageMotion reading;
+    reading.index=index;
+    Pose page, reply, resumed;
+    reading.step(page,1,{Input::press,0,Event::closeBook},nil,false);
+    reading.step(reply,2,{},@{@"phase":@"speaking"},false,.3);
+    reading.step(resumed,3,{},nil,false);
+    check(page.book==0 && reply.book<0 && reply.work && reply.face==8 &&
+          resumed.work && resumed.book==0,"work page resumes after speech");
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         check(argc == 3, "StageTests archive Audit.metal");
@@ -110,6 +156,7 @@ int main(int argc, char **argv) {
         r.load(@(argv[1]));
         check(r.pool.file && !r.pool.resident, "lazy");
         r.setup(@(argv[2]));
+        conversation(r.pool.index);
         cancelInvitation(r.pool.index);
         retryInvitation(r.pool.index);
         workInvitation(r.pool.index);
@@ -186,6 +233,17 @@ int main(int argc, char **argv) {
                   !r.pose({.brows={0,-2,0,0}},false),"optical bounds");
         }
 
+        for (int face=1;face<11;face++) @autoreleasepool {
+            auto rest=snapshot(@"stillFace",{.face=face});
+            auto talk=snapshot(@"speakingFace",{.face=face,.open=.75,.smile=.6});
+            check(![rest isEqual:talk],"mouth on expression");
+            for (size_t i=0;i<rest.length;i+=4) {
+                int x=(i/4)%r.w,y=(i/4)/r.w;
+                auto a=(uint8_t *)rest.bytes+i, b=(uint8_t *)talk.bytes+i;
+                check(a[3]==b[3],"mouth alpha");
+                if (x<269 || x>=309 || y<371 || y>=391) check(!memcmp(a,b,4),"mouth region");
+            }
+        }
         StageMotion m;
         m.blinkAt = 3;
         for (int i=0;i<4;i++) {
