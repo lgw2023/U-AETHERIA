@@ -221,7 +221,16 @@ def run(opts):
                 assert final["history"].count(prefix) == 1 and a.requested[prompt] == 1
                 assert a.archives[prompt]["identity"]["display_name"] == ROLE
                 assert "grounding" not in a.archives[prompt]
-                result = dict(protocol=route["reply_schema"], prefix_visible_while_running=True)
+                a.responder = lambda *_: "紧张很正常。 要不要一起试试开头？"
+                send_from_field(pet, "帮我记住下周汇报我好紧张")
+                receipt = inspect(pet, lambda r: not r["operation"] and "记忆 · 未保存" in r["history"])
+                assert "回复　紧张很正常。 要不要一起试试开头？" in receipt["history"]
+                assert receipt["history"].count("记忆 · 未保存") == 1
+                send_from_field(pet, "记住这次教训！")
+                final = inspect(pet, lambda r: not r["operation"] and r["history"].count("试试开头") == 2)
+                assert final["history"].count("记忆 · 未保存") == 1
+                assert "记忆 · 未保存" not in str(a.archives["记住这次教训！"])
+                result = dict(protocol=route["reply_schema"], prefix_visible_while_running=True, separate_receipt=True)
             elif opts.mode == "resident":
                 result = measured(opts, out, pet, core, a, scope, counts)
             elif opts.mode == "races":

@@ -84,7 +84,7 @@ static NSString *failure(NSString *code) {
     NSTextView *_history, *_input;
     NSMutableArray<NSDictionary *> *_pages;
     NSDictionary<NSNumber *, NSValue *> *_ranges;
-    NSDictionary *_focus;
+    NSDictionary *_focus, *_memoryReceipts;
     NSNumber *_readingRecord;
     NSUInteger _recordOffset;
     CGFloat _restoredY;
@@ -776,7 +776,7 @@ static NSString *failure(NSString *code) {
     [_pages removeAllObjects];
     _ranges = nil;
     _readingRecord = nil;
-    _focus = nil;
+    _focus = _memoryReceipts = nil;
     _pageStatus.stringValue = @"正在读取…";
     [self clearBasis];
     [_turns removeAllItems];
@@ -1274,6 +1274,11 @@ static NSString *failure(NSString *code) {
         [_memory observeBasis:r[@"basis_revision"] route:_route];
     }
     NSDictionary *page = [r[@"page"] isKindOfClass:NSDictionary.class] ? r[@"page"] : nil;
+    NSDictionary *receipts = [r[@"memory_receipts"] isKindOfClass:NSDictionary.class] ? r[@"memory_receipts"] : @{};
+    if (!page && !_browsing && !_read && !_readError && [_seq isEqual:r[@"high"]]
+        && ![_memoryReceipts isEqual:receipts]) page = _focus;
+    if (page) _memoryReceipts = receipts;
+    NSMutableArray<NSValue *> *tags = [NSMutableArray array];
     NSDictionary *oldRanges = _ranges;
     NSRange selection = _history.selectedRange;
     NSString *selectedText = page && selection.length ? [_history.string substringWithRange:selection] : nil;
@@ -1362,7 +1367,18 @@ static NSString *failure(NSString *code) {
                     locatedMatch = [content rangeOfString:located[@"query"] options:NSLiteralSearch];
                     if (locatedMatch.location != NSNotFound) locatedMatch.location += start + speaker.length + 1;
                 }
-                [added appendFormat:@"%@　%@\n\n", speaker, content];
+                [added appendFormat:@"%@　%@\n", speaker, content];
+                if ([kind isEqual:@"assistant"] && row[@"operation"]) {
+                    NSString *code = receipts[row[@"operation"]];
+                    NSString *label = @{@"queued":@"已排队", @"review":@"需确认 · 打开角色记忆",
+                        @"saved":@"已保存到本机", @"not_saved":@"未保存"}[code ?: @""];
+                    if (label) {
+                        NSUInteger at = added.length;
+                        [added appendFormat:@"　　 记忆 · %@\n", label];
+                        [tags addObject:[NSValue valueWithRange:NSMakeRange(at, added.length-at)]];
+                    }
+                }
+                [added appendString:@"\n"];
             } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
                 [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
                     [row[@"state"] isEqual:@"unknown"] ?
@@ -1431,6 +1447,9 @@ static NSString *failure(NSString *code) {
                             NSForegroundColorAttributeName:NSColor.textColor};
     [storage replaceCharactersInRange:NSMakeRange(_committedLength, storage.length - _committedLength)
                 withAttributedString:[[NSAttributedString alloc] initWithString:added attributes:style]];
+    for (NSValue *tag in tags)
+        [storage addAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],
+            NSForegroundColorAttributeName:NSColor.secondaryLabelColor} range:tag.rangeValue];
     _committedLength = storage.length;
     if (!_browsing && [_seq isEqual:r[@"high"]] && _delta.length)
         [storage replaceCharactersInRange:NSMakeRange(storage.length,0)
