@@ -17,4 +17,11 @@
 
 未开启角色记忆和人格时，先说饮品偏好和明日计划，再把日期更正为后天。退出应用，重启后回到原会话，不给出答案地追问。查看这条回复的「回合记忆依据」，与「角色记忆」中的「有效记忆」交叉核对。再为同一角色新建空会话，原样追问。分别记录模型原话、回合依据和有效列表。答对旧问题本身不能证明它已保存为长期记忆。
 
-普通在线聊天应提示新会话不带入旧对话。切换到已授权的角色记忆配置后，普通模式的提示应消失，旧回合仍应按当时的授权解释。服务状态的完成提示指向上次回复，避免让空会话看起来刚收到一条消息。用本地服务执行 `live_memory_acceptance.py`，覆盖两种配置和历史回合。
+普通在线聊天应提示新会话不带入旧对话。切换到已授权的角色记忆配置后，普通模式的提示应消失，旧回合仍应按当时的授权解释。服务状态的完成提示指向上次回复，避免让空会话看起来刚收到一条消息。用本地合成服务运行以下专项，覆盖两种配置和历史回合。沿用 [A9 验收环境](avatar-a9-live-memory-acceptance.md)，不需要真实凭据。
+
+```sh
+export PYTHONPATH="$PWD:$PWD/spikes/avatar"
+python3.12 -B spikes/avatar/pet/live_memory_acceptance.py --chat-boundary \
+  --dsh "$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" \
+  --output "$(mktemp -d)/chat-boundary"
+```
