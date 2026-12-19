@@ -228,7 +228,7 @@ struct Motion {
             nextFloat = floating;
             nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating);
             due |= age >= 1000./24 || p.blink!=shown.blink || p.open!=shown.open ||
-                   p.frameKey!=shown.frameKey || p.travel || p.face!=shown.face;
+                   p.frameKey!=shown.frameKey || p.travel || p.face!=shown.face || p.faceBlend!=shown.faceBlend;
         }
         if (stage.index) {
             pending = stage;

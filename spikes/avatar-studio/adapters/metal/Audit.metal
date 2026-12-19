@@ -361,6 +361,7 @@ kernel void stagePaint(device const EyeData &data [[buffer(2)]], array<Image,18>
 // A single inverse map preserves shared coverage at every internal seam.
 // The vertical displacement has |d/dy| <= 18*1.5/135 = .2, so there is no fold.
 kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Image vowel [[texture(2)]],
+                       Image prior [[texture(4)]],
                        texture2d<float,access::write> dst [[texture(3)]],
                        device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
                        uint2 xy [[thread_position_in_grid]]) {
@@ -374,6 +375,7 @@ kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Imag
     float weight=smoothstep(0.f,2.f,(uv.x-root.x)/(tip.x-root.x)) *
                  (1-smoothstep(80.f,215.f,abs(uv.y-tip.y)));
     uv.y+=18*v[0].w*weight;
+    float2 priorUV=uv;
     // Restrict following to the interior of each registered iris. The
     // displacement vanishes before the lash and the feathered patch border.
     for (int i=0;i<2;i++) {
@@ -395,6 +397,7 @@ kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Imag
         if (min(color.a,detail.a)<250./255.) atomic_fetch_or_explicit(status,2,memory_order_relaxed);
         color=mix(color,detail,smoothstep(0.f,lip?4.f:7.f,min(edge.x,edge.y)));
     }
+    if (v[6].z>0) color=mix(color,prior.sample(linearZero,priorUV),v[6].z);
     if (v[1].w || !all(isfinite(color)) || any(color.rgb>color.a+.006) ||
         (color.a>0 && (any(xy<2) || xy.x>=574 || xy.y>=766)))
         atomic_fetch_or_explicit(status,1,memory_order_relaxed);

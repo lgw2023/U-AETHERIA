@@ -21,6 +21,7 @@ struct FloatDraw {
         [e setTexture:local && p.blink ? donor(@"lid") : base atIndex:1];
         [e setTexture:local && p.open>=.14 ? donor(@"vowel") : base atIndex:2];
         [e setTexture:full atIndex:3];
+        [e setTexture:p.faceBlend ? pool.get(full.device,faces[p.previousFace]) : base atIndex:4];
         Vec v[7]={p.floating, {local ? float(p.blink) : 0,local ? float(p.open) : 0,
                               float(p.mirror),float(fault)}};
         for (int i=0;i<2;i++) {
@@ -30,6 +31,7 @@ struct FloatDraw {
         for (int i=0;i<3;i++) for (int j=0;j<4;j++)
             v[i+3][j]=[rig[@"patches"][i][j] floatValue];
         if (local && !p.blink) v[6]={float(p.g),float(p.dy),0,0};
+        v[6].z=float(p.faceBlend);
         [e setBuffer:status offset:0 atIndex:0];
         [e setBytes:v length:sizeof v atIndex:1];
         [e dispatchThreads:MTLSizeMake(full.width,full.height,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];

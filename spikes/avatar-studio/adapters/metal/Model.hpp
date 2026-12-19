@@ -446,6 +446,8 @@ struct Model {
             if (pool.floating) {
                 auto v=p.floating;
                 if (!(p.face>=0 && p.face<8 && (!p.frameKey || pool.images[p.frameKey]) &&
+                      p.faceBlend>=0 && p.faceBlend<=1 &&
+                      (!p.faceBlend || (!p.frameKey && p.previousFace>=0 && p.previousFace<8)) &&
                       v.x>=-25 && v.x<=21 && abs(v.y)<=5 && v.z>=.97f && v.z<=1.045f && abs(v.w)<=1))
                     return false;
             }

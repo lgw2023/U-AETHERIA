@@ -95,6 +95,73 @@ int main(int argc, char **argv) {
                 check(!m.contribution && !p.face,"cancel invitation");
             }
         }
+        // Resolve the same live signal against the rig, including aliases
+        // and a non-neutral underlying state. Never change the mood itself.
+        NSArray *labels=@[@"neutral",@"happy",@"surprised",@"shy",@"pout",@"warm_laugh",
+                          @"serious",@"sad",@"annoyed",@"comfort",@"unknown",NSNull.null];
+        int slots[]={0,1,2,3,4,5,6,7,4,7};
+        for (NSUInteger i=0;i<labels.count;i++) {
+            Motion m{};
+            int slot=i<10 ? slots[i] : -1;
+            m.floating.rig=rig;
+            NSMutableDictionary *row=[@{@"core_epoch":@"00000000000000000000000000000000",
+                @"presentation_generation":@1,@"sequence":@1,
+                @"command_id":@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                @"expires_at":@(floor(wall())+1900),@"phase":@"idle",@"invite":NSNull.null,
+                @"style":@{@"state":@"engaged",@"intensity":@"moderate"},
+                @"memoryCommittedPulse":@YES,@"turnExpression":labels[i]} mutableCopy];
+            check(m.accept([row copy],wall()),"float reply packet");
+            Pose p;
+            check(m.next(1,{},p,.35,true) && p.face==(slot<0 ? 0 : slot) &&
+                  p.open==.35 && m.nextFloat.nod==1,"float voice, expression and memory");
+            check(m.floating.replyFace<0,"unpublished candidate");
+            draw(p);
+            m.publish(p,1);
+            m.next(1.3,{},p);
+            check(p.face==(slot<0 ? 1 : slot) && !p.open && m.nextFloat.nod==1,"float silent reply or fallback");
+            m.publish(p,1.3);
+            if (i==2) {
+                // Use an already elapsed wall-clock lease without sleeping.
+                row[@"expires_at"]=@(floor(wall())-1);
+                row[@"sequence"]=@2;
+                check(m.accept([row copy],wall()-100) && m.next(1.4,{},p) &&
+                      !p.face && !p.faceBlend,"expired reply cannot leak through a blend");
+            }
+            if (i==3) {
+                m.next(1.4,{Input::release,0,Event::tapFace},p);
+                check(p.face==2 && !p.faceBlend,"explicit tap dismisses reply");
+                m.publish(p,1.4);
+                row[@"sequence"]=@2;
+                check(m.accept([row copy],wall()),"renew dismissed reply");
+                m.next(2.6,{},p);
+                check(p.face==1,"renewal cannot revive dismissed reply");
+            }
+            if (i!=7) continue;
+            [row removeObjectForKey:@"turnExpression"];
+            [row removeObjectForKey:@"memoryCommittedPulse"];
+            row[@"sequence"]=@2;
+            check(m.accept([row copy],wall()) && m.next(1.5,{},p) && p.face==1 &&
+                  p.previousFace==7 && p.faceBlend==1,"float return to current mood");
+            draw(p);
+            m.publish(p,1.5);
+            check(m.next(1.59,{},p) && abs(p.faceBlend-.5)<.001,"float half blend");
+            draw(p);
+            m.publish(p,1.59);
+            check(m.next(1.7,{},p) && !p.faceBlend && p.face==1,"float release blend");
+            m.publish(p,1.7);
+            row[@"sequence"]=@3;
+            row[@"turnExpression"]=@"sad";
+            row[@"phase"]=@"speaking";
+            check(m.accept([row copy],wall()) && m.next(2,{},p,.7) && p.face==7 && p.open==.7,"float speaking");
+            m.publish(p,2);
+            row[@"sequence"]=@4;
+            row[@"phase"]=@"idle";
+            row[@"invite"]=@{@"event_id":@"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"};
+            check(m.accept([row copy],wall()) && m.next(2.1,{},p) && !p.faceBlend && p.face==1,
+                  "invitation strips turn face");
+        }
+        check(!r.pose({.previousFace=8,.faceBlend=.1},false),"bad blend slot");
+        puts("PASS float turn expressions, aliases, nod, audio, tap, invitation and return");
         Motion manual;
         manual.floating.rig=rig;
         for (int i=1;i<=8;i++) {

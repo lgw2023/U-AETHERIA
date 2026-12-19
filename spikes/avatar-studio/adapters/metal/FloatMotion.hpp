@@ -4,6 +4,9 @@ struct FloatMotion {
     NSDictionary *rig = nil;
     NSString *clip = nil, *reaction = nil;
     int cursor = 0, manual = 0;
+    NSString *dismissed = nil, *replyCommand = nil;
+    int replyFace = -1, blendFrom = 0;
+    double blendAt = -1;
     double end = 0, tap = -2, blink = 5, nod = -2, speech = -1, last = -1;
     double lift = 0, roll = 0, gain = 1, aim = 0, gaze = 0;
     bool reviewing = false;
@@ -18,6 +21,22 @@ struct FloatMotion {
         bool invited=packet && packet[@"invite"]!=NSNull.null;
         bool pressed=event.type==Input::press || event.type==Input::touch;
         bool tapped=event.type==Input::release && event.action>=Event::tapHead && event.action<=Event::tapBody;
+        // Use the common expression slots. Only the rig can name their textures.
+        NSString *command=packet[@"command_id"];
+        int face=invited ? -1 : turnFace(packet);
+        if (face>=0 && !speaking && (pressed || tapped)) dismissed=command;
+        if ([dismissed isEqual:command]) face=-1;
+        // Fade back only on an ordinary release of this live reply. Never
+        // sample a retired command after expiry, replacement or interruption.
+        if (![replyCommand isEqual:command] || busy || invited || pressed || tapped || face>=0)
+            blendAt=-1;
+        else if (replyFace>=0) {
+            blendFrom=replyFace;
+            blendAt=t;
+        }
+        replyCommand=command;
+        replyFace=face;
+        busy |= face>=0;
         if (event.type==Input::move || pressed) aim=event.y;
         if (busy || invited || pressed || tapped) {
             clip=nil;
@@ -65,6 +84,12 @@ struct FloatMotion {
         if (invitation>0) state=@"greet";
         NSArray *response=rig[@"states"][state];
         p.face=manualFace && t-tap<4 ? manual : [response[0] intValue];
+        if (face>=0) p.face=face;
+        if (blendAt>=0) {
+            p.previousFace=blendFrom;
+            p.faceBlend=1-smooth((t-blendAt)/.18);
+            if (!p.faceBlend) blendAt=-1;
+        }
         if (!p.face && t>=blink) p.blink=1;
         if (!speaking) speech=-1;
         else {
