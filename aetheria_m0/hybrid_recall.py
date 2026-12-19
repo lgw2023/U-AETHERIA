@@ -11,7 +11,7 @@ import sqlite3
 import time
 from threading import Event
 
-from . import typed_memory
+from . import natural_recall, typed_memory
 from .identity import Rejected, valid_id
 from .live import route_memory_enabled
 from .schema_v2 import NAMED_CHATS, NATURAL_CHAT
@@ -76,6 +76,7 @@ def authority(store, request):
         epoch(store.db),
         id(store),
         digest(request.route),
+        request.route.get("reply_schema") == NATURAL_CHAT,
     )
 
 
@@ -95,6 +96,7 @@ class Access(GateAccess):
     epoch: int
     ledger: int
     route: str
+    natural: bool = False
 
 
 PAGE_KEYS = """
@@ -104,6 +106,86 @@ WHERE (i.owner_id,i.character_id)=(?,?) AND i.id>? AND i.topic GLOB 'm2.*'
  AND (v.owner_id,v.character_id)=(i.owner_id,i.character_id) AND v.status='active'
 ORDER BY i.id LIMIT ?
 """
+
+NATURAL_PAGE_KEYS = """
+SELECT i.id,v.version,i.topic FROM memory_items i
+JOIN memory_versions v INDEXED BY recall_active ON v.memory_id=i.id
+WHERE (i.owner_id,i.character_id)=(?,?) AND i.id>?
+ AND (i.topic GLOB 'm2.*' OR (i.memory_type='fact' AND i.topic NOT GLOB 'observation.*'))
+ AND (v.owner_id,v.character_id)=(i.owner_id,i.character_id) AND v.status='active'
+ORDER BY i.id LIMIT ?
+"""
+
+# Manual facts retain the existing route grant. Assisted versions additionally
+# need the exact active receipt. Do not touch content before the gate passes.
+FACT_GATE = """
+SELECT w.memory_id,w.version,i.topic,v.valid_from,v.valid_until,ar.receipt
+FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
+JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(w.owner_id,w.character_id,w.memory_id)
+LEFT JOIN assisted_versions av USING(owner_id,character_id,memory_id,version)
+LEFT JOIN eligible_assisted_recall ar ON (ar.memory_id,ar.version)=(av.memory_id,av.version)
+ AND (ar.recipient,ar.binding_hash,ar.permission_version)=(?,?,?)
+WHERE i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='fact'
+ AND i.topic NOT GLOB 'm2.*' AND i.topic NOT GLOB 'observation.*'
+ AND v.status='active' AND v.sensitivity='ordinary' AND v.permission_version=?
+ AND (av.memory_id IS NULL OR ar.receipt IS NOT NULL)
+ AND NOT EXISTS (SELECT 1 FROM memory_invalidations z WHERE (z.memory_id,z.version)=(w.memory_id,w.version))
+ AND NOT EXISTS (SELECT 1 FROM memory_tombstones t JOIN memory_items f ON f.id=t.memory_id
+                 WHERE (f.owner_id,f.character_id,f.subject_actor_id,f.topic)=
+                       (i.owner_id,i.character_id,i.subject_actor_id,i.topic))
+ AND EXISTS (SELECT 1 FROM memory_source_links l WHERE (l.memory_id,l.version)=(w.memory_id,w.version))
+ AND NOT EXISTS (
+    SELECT 1 FROM memory_source_links l JOIN memory_evidence e ON e.id=l.evidence_id
+    JOIN experience_sources x USING(owner_id,character_id,source_event_id)
+    JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q USING(operation)
+    JOIN turns t USING(operation)
+    WHERE (l.memory_id,l.version)=(w.memory_id,w.version)
+    AND ((e.permission_version,x.actor_id)<>(v.permission_version,i.subject_actor_id)
+         OR c.state<>'active' OR q.withdrawn_at IS NOT NULL OR t.state<>'completed'
+         OR q.context_generation<>c.context_generation
+         OR EXISTS (SELECT 1 FROM memory_suppressed_turns z WHERE z.operation=x.operation)))
+"""
+
+
+def facts(db, access, keys, now, boundaries):
+    args = (*access.receipt, access.permission, VISIBILITY, access.actor, access.permission)
+    allowed = {}
+    for mid, version, topic, start, end, receipt in batch(db, access, keys, FACT_GATE, args):
+        if start > now:
+            boundaries.append(start)
+        elif end is None or end > now:
+            if end is not None:
+                boundaries.append(end)
+            allowed[mid, version] = topic, end, receipt
+    if not allowed:
+        return
+    for mid, version, body in batch(db, access, allowed, """
+        SELECT w.memory_id,w.version,v.content FROM wanted w
+        JOIN memory_versions v USING(owner_id,character_id,memory_id,version) ORDER BY w.memory_id
+    """):
+        topic, end, receipt = allowed[mid, version]
+        item = Candidate(mid, version, body)
+        proof = digest([mid, version, topic, body, end, receipt])
+        yield Entry(item, bytes.fromhex(proof), (), None, natural_recall.Fields(topic=topic)), end, receipt
+
+
+def project_fact(store, access, entry, now):
+    key = entry.item.memory_id, entry.item.version
+    current = next(facts(store.db, access, [key], now, []), None)
+    if not current or current[0] != entry:
+        raise Rejected("stale_fact")
+    evidence = store.memory.evidence(access.scope[:2], memory=key[0], version=key[1], limit=9)
+    if not evidence:
+        raise Rejected("missing_evidence")
+    ref = dict(memory_id=key[0], version=key[1], type="fact", subject_actor_id=access.actor,
+               fact_proof=entry.proof.hex(),
+               content_sha256=sha256(entry.item.content.encode()).hexdigest(), valid_until=current[1],
+               evidence=[dict(evidence_id=r["evidence_id"], source_event_id=r["source_event_id"])
+                         for r in evidence[:8]], more_evidence=len(evidence) > 8)
+    if current[2] is not None:
+        ref["recall_receipt"] = current[2]
+    return dict(type="fact", content=entry.item.content), ref
+
 
 # Read only keys, receipts and time bounds here. No summary, qualifier or
 # source text can be requested until every dependency passes this gate.
@@ -212,6 +294,14 @@ def graph(db, access, key, now, boundaries, cache):
     return nodes
 
 
+def fact_current(store, access, ref, now):
+    key = ref["memory_id"], ref["version"]
+    current = next(facts(store.db, access, [key], now, []), None)
+    return bool(current and current[0].proof.hex() == ref["fact_proof"]
+                and sha256(current[0].item.content.encode()).hexdigest() == ref["content_sha256"]
+                and current[1:] == (ref["valid_until"], ref.get("recall_receipt")))
+
+
 def witness_current(store, access, ref, now):
     """Check the complete metadata graph before reading any quoted text."""
     key = ref["memory_id"], ref["version"]
@@ -249,7 +339,9 @@ def bodies(db, access, nodes):
                 if stored.get("span") != dict(evidence_id=src[3], start=0, end=len(row[2]), sha256=src[1]):
                     continue
                 if data["content"] == row[4] and data["quote"] == row[2]:
-                    results[key] = dict(data, plan_day=stored["plan_day"]) if "plan_day" in stored else data
+                    results[key] = dict(data, _people=stored["people"])
+                    if "plan_day" in stored:
+                        results[key]["plan_day"] = stored["plan_day"]
     return results
 
 
@@ -297,7 +389,7 @@ def admit(db, access, key, now, boundaries):
     return verified(key, nodes, bodies(db, access, nodes), boundaries)
 
 
-def admit_page(db, access, keys, now, boundaries):
+def admit_page(db, access, keys, now, boundaries, *, fields=None):
     groups, cache, graphs, approved = {}, {}, {}, {}
     for mid, version, topic in keys:
         groups.setdefault(topic.split(".")[1], []).append((mid, version))
@@ -314,7 +406,10 @@ def admit_page(db, access, keys, now, boundaries):
     payloads = bodies(db, access, approved)
     for key, nodes in graphs.items():
         try:
-            yield verified(key, nodes, payloads, boundaries)
+            row = verified(key, nodes, payloads, boundaries)
+            if fields is not None:
+                fields[key] = natural_recall.Fields.typed(payloads[key])
+            yield row
         except Rejected:
             continue
 
@@ -325,6 +420,7 @@ class Entry:
     proof: bytes
     names: tuple
     anchor: str | None
+    fields: natural_recall.Fields = natural_recall.Fields()
 
 
 @dataclass(frozen=True)
@@ -336,6 +432,8 @@ class Index:
     count: int
     conflicts: frozenset
     incomplete_identity: bool
+    names: frozenset = frozenset()
+    keywords: tuple = ()
 
     def current(self, access, now):
         return self.access == access and self.since <= now < self.until
@@ -348,6 +446,7 @@ class Ranking:
     structure: tuple
     hybrid: tuple
     selected: tuple
+    working: tuple = ()
 
 
 def complete_scores(query, candidates, scorer):
@@ -357,6 +456,22 @@ def complete_scores(query, candidates, scorer):
     }:
         raise ValueError("incomplete_scores")
     return ranked
+
+
+def natural_rank(index, text, objects, encoder, now, deadline):
+    lanes, today = natural_recall.lanes_for(index, text, objects, encoder, now, deadline)
+    fusion, rows = {}, {}
+    for lane in lanes:
+        for place, entry in enumerate(lane):
+            item = entry.item
+            rows[item.memory_id, item.version] = entry
+            fusion[item] = fusion.get(item, 0.) + 1 / (61 + place)
+    ranked = complete_scores(text, tuple(fusion),
+                             lambda _, items: [(r.memory_id, r.version, fusion[r]) for r in items])
+    ordered = tuple(rows[mid, v] for mid, v, _ in ranked)
+    working = tuple(e for e in ordered if e.fields.working(today))[:natural_recall.WORKING_LIMIT]
+    selected = (working + tuple(e for e in ordered if e not in working))[:natural_recall.LIMIT]
+    return Ranking(*lanes, ordered, selected, working)
 
 
 def legacy_match(text, content):
@@ -489,9 +604,14 @@ class Worker:
         self.root, self.precision = root, precision
         self.encoder = None
 
-    def encode(self, rows, cancelled):
+    def warm(self):
         if self.encoder is None:
-            self.encoder = Encoder(self.root)
+            encoder = Encoder(self.root)
+            encoder.embed("预热", query=True)
+            self.encoder = encoder
+
+    def encode(self, rows, cancelled):
+        self.warm()
         import numpy as np
 
         out = np.empty((len(rows), DIM), dtype=self.precision)
@@ -509,6 +629,14 @@ class Recall:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="memory-onnx")
         self.index = self.building = self.pending = None
         self.cancelled = Event()
+        self.warming = None
+
+    def preheat(self):
+        if self.worker.root and self.warming is None:
+            self.warming = self.pool.submit(self.worker.warm)
+
+    def unavailable(self):
+        return self.warming is not None and self.warming.done() and self.warming.exception() is not None
 
     def invalidate(self):
         self.cancelled.set()
@@ -524,6 +652,8 @@ class Recall:
         db, now = store.db, store.cognitive.clock()
         cursor, count = "", 0
         pages, buffer, seen, conflicts = [], [], set(), set()
+        identities, keywords = {}, []
+        page_sql = NATURAL_PAGE_KEYS if access.natural else PAGE_KEYS
         until = END
         excluded = False
         while True:
@@ -532,30 +662,46 @@ class Recall:
             if literal_deadline is not None and time.monotonic() >= literal_deadline:
                 raise TimeoutError
             with bounded(db, literal_deadline):
-                keys = db.execute(PAGE_KEYS, (*access.scope[:2], cursor, PAGE)).fetchall()
+                keys = db.execute(page_sql, (*access.scope[:2], cursor, PAGE)).fetchall()
                 if keys:
                     cursor = keys[-1][0]
                 boundaries = []
-                accepted = list(admit_page(db, access, keys, now, boundaries))
-                excluded |= len(accepted) != len(keys)
+                fields = {}
+                if access.natural:
+                    plain = [(mid, v) for mid, v, topic in keys if not topic.startswith("m2.")]
+                    if plain:
+                        buffer.extend(row[0] for row in facts(db, access, plain, now, boundaries))
+                    typed = [row for row in keys if row[2].startswith("m2.")]
+                else:
+                    typed = keys
+                accepted = list(admit_page(db, access, typed, now, boundaries, fields=fields))
+                excluded |= len(accepted) != len(typed)
                 until = min([until, *boundaries])
                 for item, proof, names, anchor, _, _ in accepted:
-                    for label in set((*names, anchor)) - {None}:
+                    for label in (() if access.natural else set((*names, anchor)) - {None}):
                         if label in seen:
                             conflicts.add(label)
                         seen.add(label)
-                    buffer.append(Entry(item, bytes.fromhex(proof), names, anchor))
+                    meta = fields[item.memory_id, item.version]
+                    for name, pid in meta.people:
+                        if identities.setdefault(name, pid) != pid:
+                            conflicts.add(name)
+                    buffer.append(Entry(item, bytes.fromhex(proof), names, anchor, meta))
             if not self.fresh(store, access, now, until):
                 raise Rejected("stale_generation")
             if buffer and (len(buffer) >= MAX_ELIGIBLE or len(keys) < PAGE):
                 batch, buffer = tuple(buffer[:MAX_ELIGIBLE]), buffer[MAX_ELIGIBLE:]
                 mat = None
                 if literal_deadline is None:
+                    if self.warming is not None:
+                        await asyncio.shield(asyncio.wrap_future(self.warming))
                     mat = await asyncio.get_running_loop().run_in_executor(
                         self.pool, self.worker.encode, tuple(e.item for e in batch), self.cancelled
                     )
                 if not self.fresh(store, access, now, until):
                     raise Rejected("stale_generation")
+                if access.natural and mat is not None:
+                    keywords.append(natural_recall.postings(batch))
                 pages.append((count, batch, mat))
                 count += len(batch)
                 if count > 120000:
@@ -564,7 +710,8 @@ class Recall:
                 break
             await asyncio.sleep(0)
         if self.fresh(store, access, now, until):
-            index = Index(access, now, until, tuple(pages), count, frozenset(conflicts), excluded)
+            index = Index(access, now, until, tuple(pages), count, frozenset(conflicts), excluded,
+                          frozenset(identities), tuple(keywords))
             if literal_deadline is not None:
                 return index  # Never publish a vectorless snapshot as a warm index.
             if self.pending == access:
@@ -589,10 +736,67 @@ class Recall:
     def fresh(cls, store, access, since, until):
         return since <= store.cognitive.clock() < until and cls.unchanged(store, access)
 
+    def ensure(self, store, access):
+        if (
+            self.pending != access
+            or self.index
+            and not self.index.current(access, store.cognitive.clock())
+            or not self.index
+            and self.building
+            and self.building.done()
+        ):
+            self.invalidate()
+            self.cancelled = Event()
+            self.pending = access
+            self.building = asyncio.create_task(self.build(store, access))
+            self.building.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+
+    def activate(self, store, request):
+        if not self.worker.root or self.unavailable():
+            return
+        try:
+            self.ensure(store, authority(store, request))
+        except (Rejected, sqlite3.Error):
+            self.invalidate()
+
+    async def natural(self, store, request, access, decision, deadline):
+        index = self.index
+        if not index or not index.current(access, store.cognitive.clock()):
+            index = None
+            if self.worker.root and not decision.recall and not self.unavailable():
+                self.ensure(store, access)
+                # A ready encoder can index a small ledger within the same
+                # budget. Never join native startup or a full rebuild.
+                if self.worker.encoder is not None:
+                    await asyncio.wait((self.building,), timeout=min(0.055, max(0, deadline - time.monotonic())))
+                    index = self.index
+            if index is None:
+                index = await self.build(store, access, literal_deadline=deadline)
+        if not index or not index.count or not index.current(access, store.cognitive.clock()):
+            return None
+        args = (index, request.user_input, decision.recall)
+        now = store.cognitive.clock()
+        ranking = None
+        if index is self.index and self.worker.encoder is not None and not decision.recall:
+            cutoff = deadline - 0.025
+            work = asyncio.get_running_loop().run_in_executor(
+                self.pool, natural_rank, *args, self.worker.encoder,
+                now, cutoff)
+            try:
+                ranking = await asyncio.wait_for(work, max(0, cutoff - time.monotonic()))
+            except (TimeoutError, RuntimeError, OSError, ImportError, ValueError):
+                pass
+        if ranking is None:
+            ranking = natural_rank(*args, None, now, deadline)
+        if time.monotonic() < deadline and index.current(authority(store, request), store.cognitive.clock()):
+            return Prepared(index, ranking, request.user_input, decision, deadline)
+
     async def prepare(self, store, request, decision):
         deadline = time.monotonic() + DEADLINE
         try:
             access = authority(store, request)
+            if access.natural:
+                return await self.natural(store, request, access, decision, deadline)
             if decision.recall:
                 index = self.index
                 if not index or not index.current(access, store.cognitive.clock()):
@@ -603,19 +807,7 @@ class Recall:
                 if time.monotonic() < deadline and index.current(authority(store, request), store.cognitive.clock()):
                     return Prepared(index, ranking, request.user_input, decision, deadline)
                 return None
-            if (
-                self.pending != access
-                or self.index
-                and not self.index.current(access, store.cognitive.clock())
-                or not self.index
-                and self.building
-                and self.building.done()
-            ):
-                self.invalidate()
-                self.cancelled = Event()
-                self.pending = access
-                self.building = asyncio.create_task(self.build(store, access))
-                self.building.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+            self.ensure(store, access)
             if self.index is None:
                 # Cold native imports can briefly hold the GIL. Let them finish
                 # off the foreground path and keep the build for later turns.
@@ -637,7 +829,7 @@ class Recall:
                 and index.current(authority(store, request), store.cognitive.clock())
             ):
                 return Prepared(index, ranking, request.user_input, decision, deadline)
-        except (TimeoutError, Rejected, ValueError, sqlite3.Error, RuntimeError, KeyError):
+        except (TimeoutError, Rejected, ValueError, sqlite3.Error, RuntimeError, KeyError, OverflowError, OSError):
             return None
 
 
@@ -657,54 +849,46 @@ class Prepared:
             return []
         results = []
         with bounded(store.db, self.deadline):
-            for e in self.ranking.selected:
-                key = e.item.memory_id, e.item.version
-                nodes = graph(store.db, access, key, now, [], {})
-                payloads = bodies(store.db, access, nodes)
-                item, proof, _, _, nodes, end = verified(key, nodes, payloads, [])
-                if bytes.fromhex(proof) != e.proof or item != e.item:
-                    return []
-                group = typed_memory.closure(
-                    store.memory, access.scope[:2], access.permission, *key, at=now, receipt=access.receipt
-                )
-                if group != {k: n[0] for k, n in nodes.items()}:
-                    return []
-                evidence = nodes[key][3]
-                reference = dict(
-                    memory_id=key[0],
-                    version=key[1],
-                    type="summary",
-                    subject_actor_id=access.actor,
-                    content_sha256=sha256(item.content.encode()).hexdigest(),
-                    evidence=[dict(evidence_id=evidence[3], source_event_id=evidence[2])],
-                    more_evidence=False,
-                    valid_until=None if end == END else end,
-                    recall_receipt=group[key],
-                    progress_sources=[
-                        dict(memory_id=k[0], version=k[1], recall_receipt=receipt)
-                        for k, receipt in group.items()
-                        if k != key
-                    ],
-                )
-                data = payloads[key]
-                if decision.lookup == "named_preference":
-                    actor = data.get("actor")
-                    if (data["kind"] != "event" or not isinstance(actor, dict)
-                            or actor.get("mention") != decision.recall[0]
-                            or data["phase"] != "in_progress"
-                            or not any(verb + decision.recall[1] in data["quote"] for verb in ("喜欢", "爱"))):
-                        return []
-                if decision.lookup == "owner_plan" and (
-                        data["kind"] != "event" or data["actor"] != "owner"
-                        or data["phase"] not in ("planned", "intended", "changed")
-                        or data.get("time_quote") != decision.recall[0]):
-                    return []
-                if decision.lookup == "owner_plan" and data.get("plan_day"):
-                    from .plan_calendar import resolve
-                    current = resolve(request.user_input, now)
-                    if not current or current[1].date().isoformat() != data["plan_day"]:
-                        return []
-                unit = (chat_memory(payloads[key], now) if request.route.get("reply_schema") == NATURAL_CHAT
-                        else dict(type="summary", content=item.content))
-                results.append((unit, reference))
+            for e in self.ranking.selected[:natural_recall.LIMIT]:
+                try:
+                    unit, ref = (project_fact(store, access, e, now) if e.fields.topic
+                                 else project_typed(store, access, e, now))
+                except Rejected:
+                    continue
+                if e in self.ranking.working:
+                    ref["working"] = True
+                results.append((unit, ref))
         return results if time.monotonic() < self.deadline else []
+
+
+def project_typed(store, access, e, now):
+    key = e.item.memory_id, e.item.version
+    nodes = graph(store.db, access, key, now, [], {})
+    payloads = bodies(store.db, access, nodes)
+    item, proof, _, _, nodes, end = verified(key, nodes, payloads, [])
+    if bytes.fromhex(proof) != e.proof or item != e.item:
+        raise Rejected("stale_node")
+    group = typed_memory.closure(
+        store.memory, access.scope[:2], access.permission, *key, at=now, receipt=access.receipt
+    )
+    if group != {k: n[0] for k, n in nodes.items()}:
+        raise Rejected("stale_node")
+    evidence = nodes[key][3]
+    reference = dict(
+        memory_id=key[0],
+        version=key[1],
+        type="summary",
+        subject_actor_id=access.actor,
+        content_sha256=sha256(item.content.encode()).hexdigest(),
+        evidence=[dict(evidence_id=evidence[3], source_event_id=evidence[2])],
+        more_evidence=False,
+        valid_until=None if end == END else end,
+        recall_receipt=group[key],
+        progress_sources=[
+            dict(memory_id=k[0], version=k[1], recall_receipt=receipt)
+            for k, receipt in group.items()
+            if k != key
+        ],
+    )
+    unit = chat_memory(payloads[key], now) if access.natural else dict(type="summary", content=item.content)
+    return unit, reference
