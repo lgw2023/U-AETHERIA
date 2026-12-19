@@ -38,7 +38,7 @@ async def scenario(s, realtime=False):
                 object="天文台", action="参观", time_quote="明天", phase="planned")
     text = "好累，我睡前习惯拼模型，明天打算参观天文台。"
 
-    async def run(message, *items, live=False):
+    async def run(message, *items, live=False, verdict="pass"):
         if live:
             s.endpoint.responder = lambda *_: "好呀。"
             op = await submit(s, message)
@@ -51,8 +51,10 @@ async def scenario(s, realtime=False):
         def respond(text, archive):
             data = json.loads(text)
             if "claim" in data[0]:
+                if verdict is None:
+                    return "{}"
                 return json.dumps(dict(schema="memory_fidelity_v1",
-                                       reviews=[dict(id=r["id"], evidence=r["original"], verdict="pass") for r in data]))
+                                       reviews=[dict(id=r["id"], evidence=r["original"], verdict=verdict) for r in data]))
             return json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
         s.endpoint.responder = respond
         last = driver.batches.task
@@ -210,6 +212,21 @@ async def scenario(s, realtime=False):
     enable(s)
     await correct(approved["memory_id"])
     assert not active(approved["memory_id"])
+    # An independent veto, malformed response or exhausted daily allowance
+    # must leave the ordinary proposal reviewable and absent from chat.
+    for verdict, obj in (("transient", "沙画"), (None, "版画")):
+        raw = "我每周练习" + obj
+        proposed = dict(choice, content=raw, object=obj, action="练习", condition="每周")
+        refused, = await run(raw, proposed, verdict=verdict)
+        assert refused["status"] == "pending" and not refused["saved"]
+    used = cognition(s, "status")["batch"]["used"]
+    enable(s, DEFAULT, used + 1)
+    raw = "我每天清晨去慢跑"
+    limited, = await run(raw, dict(choice, content=raw, object="慢跑", action="去", condition="每天清晨"))
+    assert limited["status"] == "pending" and not limited["saved"]
+    assert cognition(s, "status")["batch"]["used"] == used + 1
+    enable(s)
+    print("veto, malformed response and budget exhaustion never auto-publish")
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)
