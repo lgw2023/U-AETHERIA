@@ -19,7 +19,7 @@ static NSRect safeArea(NSScreen *screen) {
     NSRect _restFrame, _openFrame;
     id _globalMonitor, _localMonitor;
     NSUserDefaults *_preferences;
-    BOOL _pressed, _dragging, _sleeping, _accepting;
+    BOOL _pressed, _dragging, _sleeping, _accepting, _focusOnOpen;
     NSPoint _pressPoint;
     NSRect _frameCache, _visibleCache;
     CGFloat _ratio;
@@ -81,6 +81,7 @@ static NSRect safeArea(NSScreen *screen) {
     _openFrame = perch::expandedFrame(anchor, _perch.dualPose);
     _perch.chat.blade = NO;
     _expanded = YES;
+    _focusOnOpen = YES;
     _hovering = NO;
     [_motion invalidate];
     _motion = nil;
@@ -96,12 +97,15 @@ static NSRect safeArea(NSScreen *screen) {
     _openFrame = _blade ? perch::bladeFrame(_visibleCache, _perch.dockSide)
         : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,NSMidY(_restFrame)}, _perch.materialMode}, _perch.dualPose);
     _perch.chat.blade = _blade;
+    // The archive field editor disappears when narrowing. Route typing to the
+    // composer immediately, without waiting for the frame animation to finish.
+    if (!_blade && self.isKeyWindow) [self makeFirstResponder:_perch.chat.editor];
     [self animateExpansion];
 }
 
 - (void)collapse {
     if (!_expanded) return;
-    _expanded = _blade = NO;
+    _expanded = _blade = _focusOnOpen = NO;
     [_perch.chat stop];
     [self makeFirstResponder:nil];
     if (self.isKeyWindow) {
@@ -114,6 +118,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)lostFocus {
+    _focusOnOpen = NO;
     if (!_perch.chat.pinned) [self collapse];
 }
 
@@ -138,7 +143,10 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_expanded && _extension != 0) [_perch displayExtension:(_extension = 0)];
     [self drawExpansion:_expanded ? 1 : 0 frame:_expanded ? _openFrame : _restFrame];
     if (!_expanded) _perch.chat.blade = NO;
-    if (_expanded) {
+    // A side change or display reflow also finishes geometry. Only an actual
+    // open should take key focus from another app or replace a field editor.
+    if (_focusOnOpen) {
+        _focusOnOpen = NO;
         [self makeKeyAndOrderFront:nil];
         [self makeFirstResponder:_perch.chat.editor];
     }
@@ -360,7 +368,7 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)close {
     [_hotKey invalidate];
     _hotKey = nil;
-    _expanded = _blade = NO;
+    _expanded = _blade = _focusOnOpen = NO;
     [_transition invalidate];
     _transition = nil;
     [_perch.chat stop];
@@ -540,7 +548,11 @@ static NSRect safeArea(NSScreen *screen) {
             if ([_perch avatarAt:event.locationInWindow]) { [self collapse]; return; }
             if (!self.isKeyWindow) [self makeKeyWindow];
         }
-        if (!_transition) [super sendEvent:event];
+        // Moving mouse targets stay gated. An already active text responder
+        // can keep editing throughout a whisper ↔ blade resize.
+        BOOL keyboard = event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp ||
+                        event.type == NSEventTypeFlagsChanged;
+        if (!_transition || (keyboard && _expanded && self.isKeyWindow)) [super sendEvent:event];
         return;
     }
     switch (event.type) {

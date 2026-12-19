@@ -459,6 +459,56 @@ void testShortcutSelection() {
     [prefs removePersistentDomainForName:domain];
 }
 
+void testEditingFocus() {
+    NSString *domain = [@"org.uaetheria.side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    PerchView *view = [[PerchView alloc] initWithAvatar:[[PerchAvatarLayer alloc] initWithPNG:nil]];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
+    [p connectChat:[DockMockChatService new]];
+    view.motionPaused = YES;
+    [p present];
+    [p toggleChat:nil];
+    DockChatView *chat = view.chat;
+    [chat.editor insertText:@"晚舟" replacementRange:NSMakeRange(NSNotFound,0)];
+    view.motionPaused = NO;
+    [p toggleBlade];
+    assert([p valueForKey:@"transition"]);
+    [p sendEvent:key(p,36,NSEventModifierFlagShift)];
+    assert([chat.editor.string isEqual:@"晚舟\n"]);
+    spin(.45);
+    press(chat,@"记忆星匣");
+    NSTextField *search = [chat valueForKey:@"search"];
+    NSTextView *field = (NSTextView *)search.currentEditor;
+    [field insertText:@"银杏" replacementRange:NSMakeRange(NSNotFound,0)];
+    field.selectedRange = NSMakeRange(1,0);
+    [p resetPosition:nil];
+    assert(field && search.currentEditor == field && p.firstResponder == field);
+    assert(NSEqualRanges(field.selectedRange,NSMakeRange(1,0)) && [field.string isEqual:@"银杏"]);
+    [p toggleBlade];
+    [p sendEvent:key(p,36,NSEventModifierFlagShift)];
+    assert([chat.editor.string isEqual:@"晚舟\n\n"] && p.firstResponder == chat.editor);
+    spin(.45);
+    press(chat,@"固定展开");
+    [p orderOut:nil];
+    [p orderFrontRegardless];
+    assert(p.expanded && !p.isKeyWindow);
+    [p resetPosition:nil];
+    assert(p.expanded && !p.isKeyWindow);
+
+    // A click elsewhere during a pinned reopen also cancels delayed activation.
+    view.motionPaused = YES;
+    [p collapse];
+    view.motionPaused = NO;
+    [p toggleChat:nil];
+    [p lostFocus];
+    spin(.55);
+    assert(p.expanded && !p.isKeyWindow);
+    assert([chat.editor.string isEqual:@"晚舟\n\n"]);
+    [p close];
+    [prefs removePersistentDomainForName:domain];
+}
+
 void testBlade() {
     NSString *domain = [@"org.uaetheria.side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
@@ -990,6 +1040,8 @@ int main() {
             residency(args[2],args.count==4 ? args[3] : nil,[args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
+        testEditingFocus();
+        puts("PASS edit during resize, archive caret, passive reflow and pinned reopen");
         testPoses();
         puts("PASS poses, grip, palm line, crossfade, feedback and cancellation");
         testLiquid();
