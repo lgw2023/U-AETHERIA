@@ -44,6 +44,14 @@ class FidelityTests(unittest.TestCase):
         policy["plan"]["auto"] = False
         self.assertFalse(audit.request(proposals, bases, policy))
 
+    def test_unstated_object_does_not_become_a_habit(self):
+        from aetheria_m0.memory_policy import explicit
+        habit = dict(kind="event", actor="owner", phase="in_progress", modality="asserted",
+                     content="我每周都练习。", quote="我每周都练习，练啥你还记得吗？", object="未提及的内容")
+        self.assertFalse(explicit(habit, "explicit"))
+        self.assertTrue(explicit(dict(habit, object="木琴曲", content="我每周都练木琴。",
+                                      quote="我每周都练习木琴。"), "explicit"))
+
     def test_only_timed_owner_plans_advance_to_review(self):
         from aetheria_m0.memory_policy import explicit
         def plan(quote, summary, literal, basis="explicit"):

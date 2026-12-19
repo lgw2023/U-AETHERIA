@@ -118,6 +118,14 @@ def explicit(payload, basis):
             or payload.keys() & {"recipient", "object_person", "invalid_at"}
             or not all(clean(t) for t in (payload["quote"], payload["content"]))):
         return False
+    # A placeholder for a missing object cannot establish a standalone
+    # memory. Allow paraphrases if the object has a shared lexical anchor.
+    from .natural_recall import pairs
+    obj = compact(payload.get("object", ""))
+    if obj:
+        quote, summary = compact(payload["quote"]), compact(payload["content"])
+        if not (obj in quote and obj in summary or pairs(obj) & pairs(quote) & pairs(summary)):
+            return False
     if payload["phase"] == "planned":
         # Immediate errands and incidental choices can be labelled planned
         # by both models. Require a shared time reference for auto-save.
