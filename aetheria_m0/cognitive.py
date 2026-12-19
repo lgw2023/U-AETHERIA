@@ -12,6 +12,7 @@ from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, STYLE_CATEGORY, route_memory_enabled, route_persona_enabled, style_grant
 from .memory import VISIBILITY, digest
 from .social_signals import emotion_style
+from .schema_v2 import NATURAL_CHAT
 from .wording_review import disputed
 from .memory_relevance import LocalKeywordQuery, RecallQuery, StructuredQuery, current_only
 
@@ -723,17 +724,19 @@ class CognitiveContextOrchestrator:
         structured = None
         if route_memory_enabled(request.route) and schema_query is not None:
             structured = StructuredQuery(schema_query, restricted=restricted)
-            optional["memory"] = (block("memory", (), reason="current_input_only") if restricted else
-                                  self.live_memory_block(request, policy, timestamp, terms=structured))
+            natural = request.route.get("reply_schema") == NATURAL_CHAT
+            if natural or restricted:
+                reason = "current_input_only" if restricted else "no_relevant_approved_item"
+                optional["memory"] = block("memory", (), reason=reason)
+            else:
+                optional["memory"] = self.live_memory_block(request, policy, timestamp, terms=structured)
             if prepared is not None and not restricted:
-                # Preserve explicit legacy lookup. Never resolve competition
-                # between two independent evidence sets by their order.
                 import sqlite3
                 try:
                     projected = prepared.project(self.store, request, schema_query, timestamp)
                 except (Rejected, sqlite3.Error, ValueError, KeyError):
                     projected = []
-                if projected and optional["memory"].units:
+                if not natural and projected and optional["memory"].units:
                     optional["memory"] = block("memory", (), reason="unclear_reference")
                 elif projected:
                     optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected])
@@ -959,6 +962,9 @@ class CognitiveContextOrchestrator:
             "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
         }
         if structured is not None:
+            if natural and prepared is not None:
+                structured.scored = prepared.index.count
+                structured.matched = len(prepared.ranking.hybrid)
             manifest["query_version"] = structured.version
             manifest["recall_counts"] = dict(phrases=len(structured.phrases), topic=bool(structured.topic),
                                               scored=structured.scored,
@@ -1143,11 +1149,12 @@ class CognitiveContextOrchestrator:
                 continue
             if live_mode and self.store.memory.typed:
                 from .typed_memory import version_kind
-                if version_kind(self.store.memory, scope[:2], ref["memory_id"], ref["version"]):
-                    from .hybrid_recall import GateAccess, witness_current
+                if "fact_proof" in ref or version_kind(self.store.memory, scope[:2], ref["memory_id"], ref["version"]):
+                    from .hybrid_recall import GateAccess, fact_current, witness_current
                     access = GateAccess(scope, revision, ref["subject_actor_id"],
                                         (digest(saved_recipient), self.recall_binding(scope)))
-                    if ref["type"] != "summary" or not witness_current(self.store, access, ref, now):
+                    kind, verify = ("fact", fact_current) if "fact_proof" in ref else ("summary", witness_current)
+                    if ref["type"] != kind or not verify(self.store, access, ref, now):
                         issues.append(ContextIssue("memory", "memory_use_revoked", ref))
                     continue
             if (ref.get("progress") and self.store.memory_projection.revision(scope[:2])
