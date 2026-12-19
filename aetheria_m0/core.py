@@ -1090,7 +1090,7 @@ class Core:
                 if self.natural_chat and conversations.active(scope):
                     self.warm_scope(scope)
                     status["memory_receipts"] = memory_receipts(
-                        self.store, scope, self.live.grant, status["context_generation"])
+                        self.store, scope, self.live.grant, status["context_generation"], display=status)
                 return {"ending_reset_reply": retiring, **status, "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
                         "basis_revision": self.basis_revision(scope, self.effective_recipient)}
             if method == "conversation_history_window":

@@ -108,6 +108,65 @@ class Contract(unittest.TestCase):
         matches = compare([proposal, (3, *proposal[1:])], [], None)
         self.assertEqual(matches, [("candidate", None, None), ("duplicate", None, 2)])
 
+    def test_repeated_mention_still_requires_one_alias_per_person(self):
+        text = "阿遥是我同桌，阿遥喜欢骑行。"
+        actor = dict(mention="阿遥", external_id="p1")
+        habit = dict(source=1, stance="like", actor=actor, basis="third_party",
+                     content="阿遥喜欢骑行", phase="in_progress", action="喜欢", object="骑行")
+        relation = {"source": 1, "stance": "relation", "basis": "third_party",
+                    "from": actor, "to": "owner", "content": "阿遥是我同桌",
+                    "relation": "同桌", "direction": "mutual", "state": "confirmed"}
+
+        def parse(*items):
+            return batch_protocol.parse(json.dumps(dict(schema=batch_protocol.SCHEMA, items=items)),
+                                        [dict(content=text)])
+
+        self.assertEqual([r[2]["kind"] for r in parse(habit, relation)], ["event", "relation"])
+        copied = dict(habit, actor=dict(actor, external_id=actor["mention"]))
+        self.assertEqual(parse(copied)[0][2]["actor"]["external_id"], "p1")
+        with self.assertRaises(Rejected):
+            parse(dict(habit, actor=dict(actor, external_id="database_key")))
+        with self.assertRaises(Rejected):
+            parse(dict(habit, actor=dict(actor, mention="小遥")))
+        with self.assertRaises(Rejected):
+            parse(dict(relation, to=dict(actor, external_id="p2")))
+
+    def test_model_cannot_launder_a_condition_or_request_into_a_preference(self):
+        from aetheria_m0.memory_policy import explicit
+
+        def accepts(quote, content, obj):
+            return explicit(dict(quote=quote, content=content, object=obj, phase="in_progress",
+                                 modality="asserted", actor="owner", kind="event"), "explicit")
+
+        quote = "下雨天习惯听黑胶，周末要是放晴才去看帆船。"
+        self.assertTrue(accepts(quote, "我下雨天听黑胶", "黑胶"))
+        self.assertFalse(accepts(quote, "我周末去看帆船", "帆船"))
+        self.assertFalse(accepts("给我讲个海盗故事呗？我困死了", "我喜欢听海盗故事", "海盗故事"))
+        self.assertTrue(accepts("我平时爱听海盗故事。给我讲个笑话？", "我爱听海盗故事", "海盗故事"))
+        self.assertFalse(accepts("破例买奶茶解气，我平时喝白茶", "我喜欢奶茶", "奶茶"))
+        self.assertTrue(accepts("破例买奶茶解气，我平时喝白茶", "我平时喝白茶", "白茶"))
+
+    def test_one_update_for_repeated_day_of_same_rescheduled_plan(self):
+        from datetime import datetime
+        from aetheria_m0.batch_match import merge_reschedules
+
+        move = dict(kind="event", modality="planned", phase="planned", actor="owner", object="篆刻课",
+                    time_quote="本周日", quote="篆刻课改到本周日，周日一整天泡在那儿", content="我的篆刻课改到本周日")
+        echo = dict(move, time_quote="周日", content="周日一整天参加篆刻课")
+        messages = [dict(received_at=int(datetime(2026, 12, 21).timestamp()*1000))] * 2
+        hit = ("conflict", ("plan", 1), None)
+        def merge(data, source=1, second=hit):
+            proposals = [(1, source, data, "event", None), (2, 1, move, "event", None)]
+            return merge_reschedules(messages, proposals, [hit, second])
+        self.assertEqual(merge(echo), [("duplicate", ("plan", 1), 2), hit])
+        for change in (dict(time_quote="下周日"), dict(condition="晚上"), dict(object="书法课"),
+                       dict(phase="cancelled"), dict(time_quote="周日上午")):
+            self.assertEqual(merge(dict(echo, **change)), [hit, hit])
+        self.assertEqual(merge(dict(echo, quote="篆刻课改到本周日")), [hit, hit])
+        self.assertEqual(merge(echo, source=2), [hit, hit])
+        other = ("conflict", ("second", 2), None)
+        self.assertEqual(merge(echo, second=other), [hit, other])
+
     def test_identity_and_qualifiers(self):
         data = dict(actor="owner", content="我喜欢咖啡", object="咖啡", action="喝", phase="in_progress")
         for other in (
@@ -117,6 +176,72 @@ class Contract(unittest.TestCase):
         ):
             matches = compare([(1, 1, data, "like", None)], [(("id", 1), None, other, "like")], None)
             self.assertEqual(matches, [("candidate", None, None)])
+
+    def test_reschedule_requires_unique_existing_plan_and_real_change(self):
+        old = dict(actor="owner", phase="planned", action="看", object="影展",
+                   time_quote="周五", content="我周五去看影展")
+        new = dict(old, time_quote="周日", content="我周五的影展改到周日", quote="周五影展改到周日")
+        prior = [(("plan", 1), None, old, "event")]
+        def match(data, rows=prior, replaces=None):
+            return compare([(1, 1, data, "event", replaces)], rows, None)[0]
+        self.assertEqual(match(new), ("conflict", ("plan", 1), None))
+        self.assertEqual(match(new, replaces="周五影展")[0], "conflict")
+        self.assertEqual(match(new, prior + [(("another", 1), None, old, "event")])[0], "ambiguous")
+        self.assertEqual(match(dict(new, content="我周日也去看影展", quote="周日再去看影展"))[0], "candidate")
+        self.assertEqual(match(dict(new, object="音乐会"))[0], "ambiguous")
+        self.assertEqual(match(new, [(("old", 1), None, dict(old, phase="cancelled"), "event")])[0],
+                         "ambiguous")
+
+    def test_ticket_move_needs_exact_old_day_shared_activity_and_unique_target(self):
+        from datetime import datetime
+        from aetheria_m0.plan_calendar import anchor
+
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        old = anchor(dict(kind="event", phase="planned", modality="planned", actor="owner",
+                          action="订", object="下周五的音乐节票", content="订好下周五的音乐节票",
+                          quote="订好下周五的音乐节票", time_quote="下周五"), monday)
+        move = dict(old, content="音乐节从下周五提前到周五", quote="音乐节从下周五提前到周五",
+                    action="参加", object="音乐节")
+        for key in ("valid_at", "precision", "time_zone"):
+            del move[key]
+
+        class Vector:
+            def __init__(self, text):
+                self.text = text
+
+            def __matmul__(self, other):
+                return 0.77 if self.text == move["content"] else 0.74
+
+        def match(*versions):
+            rows = [((str(i), 1), None, prior, "event") for i, prior in enumerate(versions)]
+            return compare([(1, 2, move, "event", None)], rows, unittest.mock.Mock(embed=Vector),
+                           [monday + 7 * 86400000, monday])[0]
+
+        wrong_day = dict(old, valid_at=old["valid_at"] + 86400000)
+        self.assertEqual(match(wrong_day, old), ("conflict", ("1", 1), None))
+        # A different canonical label does not erase shared text evidence.
+        move["object"] = "音乐盛会"
+        ticket = dict(old, object="音乐节")
+        self.assertEqual(match(ticket), ("conflict", ("0", 1), None))
+        for rows in ((wrong_day,), (ticket, ticket), (dict(old, object="歌剧票"),),
+                     (dict(ticket, precision="relative"),), (dict(ticket, object="周五"),)):
+            self.assertEqual(match(*rows)[0], "ambiguous")
+
+    def test_calendar_prefix_is_removed_only_for_corroborated_semantic_matching(self):
+        from aetheria_m0.batch_match import same_activity
+
+        old = dict(content="下周五有人来修烤箱", quote="下周五有人来修烤箱", object="下周五修烤箱")
+        new = dict(content="烤箱维修从下周五提前到周五", object="烤箱维修", quote="修烤箱从下周五提前到周五啦")
+        move = (("下周五", None), ("周五", None))
+        similarity = unittest.mock.Mock(return_value=0.91)
+        self.assertTrue(same_activity(new, old, move, similarity))
+        similarity.assert_called_once_with("修烤箱", "烤箱维修")
+        self.assertFalse(same_activity(dict(new, quote="送货从下周五提前到周五"), old, move, similarity))
+        self.assertFalse(same_activity(new, old, move, lambda a, b: 0.6))
+        self.assertEqual(old["object"], "下周五修烤箱")
+        rephrased = dict(new, object="修烤箱时间", content="修烤箱的时间提前到周五")
+        self.assertTrue(same_activity(rephrased, dict(old, object="烤箱维修"), move, similarity))
+        self.assertFalse(same_activity(rephrased, dict(old, object="电视维修"), move, similarity))
 
     def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):
         old = dict(actor="owner", phase="planned", object="古城", content="我打算去古城。")

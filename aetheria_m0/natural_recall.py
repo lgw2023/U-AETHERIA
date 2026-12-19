@@ -102,11 +102,52 @@ class Query:
         self.owner = "，".join(owner)
         self.named = "，".join(p for p in parts if p not in owner or "我" not in p)
         self.personal = len(owner) == len(parts) or any("我" in p or "本人" in p for p in owner)
+        # A direct call to the companion can be a greeting. It must not
+        # license owner preferences or override a third-person attribution.
+        self.address = (len(parts) == 1 and "你" in text and len(text) <= 12
+                        and not (OTHER.search(text) or BENEFICIARY.search(text))
+                        and not any(w in text for w in ("朋友", "同事", "家人", "室友")))
+        self.participant = None
+        if len(self.names) == 1:
+            name, = self.names
+            clauses = [part for part in parts if name in part]
+            if len(clauses) == 1 and len(clauses[0].replace(name, "")) >= 3:
+                self.participant = clauses[0]
         self.grams = pairs(self.owner)
         self.named_grams = pairs(self.named)
         self.dates = {d[1].date().isoformat() for p in parts if (d := resolve(p, now))}
         self.dates.update((self.today + timedelta(days=offset)).isoformat()
                           for word, offset in (("今天", 0), ("昨天", -1)) if word in text)
+
+        # Resolve a week only for a calendar question with no more precise day.
+        self.next_week = not self.dates and "下周" in self.owner and "下下周" not in self.owner
+        self.week = False
+        self.appointment = bool(self.dates and not self.names and self.personal
+                                and "几点" in self.owner and any(w in self.owner for w in ("约", "定", "安排")))
+        if self.next_week and any(word in self.owner for word in PLANNING):
+            self.calendar_week()
+
+    def calendar_week(self):
+        self.week = True
+        start = self.today + timedelta(days=7 - self.today.weekday())
+        self.dates = {(start + timedelta(days=n)).isoformat() for n in range(7)}
+
+    def calendar_intent(self, vector, encoder):
+        # Only corroborate a known day or week, never invent one. Use the
+        # same embedding as ranking; no second inference or per-row I/O.
+        anchors = getattr(encoder, "calendar_vectors", None)
+        if (not anchors or self.names or not self.personal or self.week
+                or not (self.dates or self.next_week)):
+            return
+        positive, negative = anchors
+        score = (positive @ vector).max()
+        if score >= .65 and score > (negative @ vector).max() + .02:
+            if self.next_week:
+                self.calendar_week()
+            self.appointment = True
+
+    def embedding_text(self, original):
+        return self.participant or original
 
     def candidates(self, page):
         words, topics, plans = page
@@ -116,7 +157,7 @@ class Query:
         for topic, rows in topics.items():
             if matches_topic(topic, self.owner):
                 offsets.update(rows)
-        if any(word in self.named or word in self.owner for word in PLANNING):
+        if self.appointment or any(word in self.named or word in self.owner for word in PLANNING):
             offsets.update(plans)
         return offsets
 
@@ -132,7 +173,7 @@ class Query:
                 text = "，".join(p for p in CLAUSES.split(text) if any(n in p for n in entry.names))
         elif f.actor == "owner" and not self.personal:
             return
-        if f.plan and f.day and self.dates and f.day not in self.dates:
+        if f.plan and (f.day or self.week) and self.dates and f.day not in self.dates:
             return
         content = entry.item.content
         if objects:
@@ -142,8 +183,8 @@ class Query:
         exact = content in text or (len(text) >= 2 and text in content and text not in entry.names and text not in GENERIC)
         fields = sum(1 for word in f.terms if word in text and word not in GENERIC)
         topic = any(matches_topic(key, text) for key in f.search_topics(content))
-        plan = f.plan and any(word in text for word in PLANNING)
         same_day = bool(f.day and f.day in self.dates)
+        plan = f.plan and (any(word in text for word in PLANNING) or self.appointment and same_day)
         grams = pairs(content) & (pairs(text) if f.people else self.grams)
         for name in entry.names:
             grams -= pairs(name)
@@ -154,7 +195,7 @@ class Query:
         if f.people:
             # Whole-query similarity must not transfer a different person's
             # clause to this participant.
-            if "我" in self.owner or len(self.names) > 1:
+            if not self.participant and ("我" in self.owner or len(self.names) > 1):
                 similarity = 0.
             # A named actor must also match the requested subject matter.
             activity = any(verb in content and matches_topic(key, text)
@@ -167,10 +208,45 @@ class Query:
         else:
             if self.names:
                 similarity = 0.
+            # A single incidental bigram in a summary (e.g. a shared
+            # expression of enthusiasm) is weak evidence for a preference.
+            # Keep genuine object overlap, topic matches and strong paraphrases.
+            overlap = bool(grams)
+            if f.category == "preference" and f.terms and len(grams) == 1:
+                gram, = grams
+                overlap = any(gram in term for term in f.terms)
             if not (exact or fields or topic or plan and (same_day or similarity >= 0.48)
-                    or similarity >= 0.63 or grams and similarity >= 0.50 or len(grams) >= 2):
+                    or similarity >= 0.63 or overlap and similarity >= 0.50 or len(grams) >= 2):
                 return
         return similarity, keyword, structured
+
+
+def opening_vectors(encoder):
+    """Contrast personal greetings with questions about sleep or mornings.
+    Encode once on the worker, never one query per memory."""
+    import numpy as np
+    def matrix(*labels):
+        return np.stack([encoder.embed(label, query=True) for label in labels])
+    encoder.calendar_vectors = (
+        matrix("我们下周排了什么", "那天我们定了什么事", "我的日程安排", "那件事定了吗",
+               "我们那天的事怎么定", "这周约好的事情是什么", "周末那件事怎么说"),
+        matrix("明天什么时候天亮", "今天星期几", "周日有啥好玩的", "明天会下雨吗", "怎么排队",
+               "下周天气怎么样", "明天该吃什么", "你下周的安排", "下一周有什么新闻"))
+    return (matrix("早", "早上好，刚睡醒", "醒得太早，没睡够", "你在吗"),
+            matrix("早起有什么好处", "早晨天气如何", "为什么会做梦", "你睡了吗", "晚安"))
+
+
+def greeting(query, vector, encoder):
+    anchors = getattr(encoder, "opening_vectors", None)
+    if (anchors is None or query.names or query.dates - {query.today.isoformat()}
+            or (query.dates and len(query.owner) <= 2) or not (query.personal or query.address)
+            or len(query.owner) > 90):
+        return False
+    positive, negative = anchors
+    score = (positive @ vector).max()
+    if not query.personal:
+        return score >= .84 and score > (negative @ vector).max() + .15
+    return score >= .64 and score > (negative @ vector).max() + .025
 
 
 def lanes_for(index, text, objects, encoder, now, deadline):
@@ -179,9 +255,13 @@ def lanes_for(index, text, objects, encoder, now, deadline):
     from .memory_relevance import MAX_ELIGIBLE
     query = Query(text, index, now)
     dense = encoder is not None and not objects
+    opening = False
+    due = None
     if dense:
         import numpy as np
-        vector = encoder.embed(text, query=True)
+        vector = encoder.embed(query.embedding_text(text), query=True)
+        query.calendar_intent(vector, encoder)
+        opening = greeting(query, vector, encoder)
     lanes = [[], [], []]
     count = 0
     if index.keywords and len(index.keywords) != len(index.pages):
@@ -200,6 +280,8 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             raise TimeoutError
         if index.keywords and not objects:
             offsets = query.candidates(index.keywords[page])
+            if opening:
+                offsets.update(index.keywords[page][2])
             if dense:
                 offsets.update(np.flatnonzero(scores >= 0.50))
             candidates = sorted(offsets)
@@ -209,6 +291,10 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             if pos % 32 == 0 and time.monotonic() >= deadline:
                 raise TimeoutError
             entry = entries[i]
+            f = entry.fields
+            if (opening and due is None and f.category == "plan" and f.plan
+                    and not f.people and f.actor == "owner" and f.day == query.today.isoformat()):
+                due = entry
             values = query.scores(entry, float(scores[i]) if dense else 0., objects)
             if values:
                 for lane, value in zip(lanes, values):
@@ -218,4 +304,7 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             lane[:] = nlargest(LANE_SIZE, lane, key=lambda pair: pair[0])
     if count != index.count:
         raise ValueError("incomplete_index")
-    return tuple(tuple(e for _, e in lane) for lane in lanes), query.today
+    fallback = due is not None and not any(lanes)
+    if fallback:
+        lanes[2].append((1., due))
+    return tuple(tuple(e for _, e in lane) for lane in lanes), query.today, fallback

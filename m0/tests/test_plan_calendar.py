@@ -38,6 +38,83 @@ class PlanCalendar(unittest.TestCase):
             plan = dict(self.plan, **change)
             self.assertIs(anchor(plan, self.received), plan)
 
+    def test_independent_dates_in_one_message_and_moved_day(self):
+        monday = int(datetime(2026, 12, 21, 19).timestamp() * 1000)
+        for source, literal, content, expected in (
+            ("今天好烦，明天去写生。", "明天", "我明天去写生", "2026-12-22"),
+            ("周五去看展，下周一读书。", "周五", "我周五看展", "2026-12-25"),
+            ("周五去看展，下周一读书。", "下周一", "我下周一读书", "2026-12-28"),
+            ("周五的展改到本周日。", "本周日", "周五的展改到本周日", "2026-12-27"),
+            ("明天去写生改到下周三下午。", "下周三下午", "下周三下午去写生", "2026-12-30"),
+        ):
+            with self.subTest(literal=literal):
+                data = dict(self.plan, quote=source, content=content, time_quote=literal)
+                plan = anchor(data, monday)
+                self.assertEqual(schedule(plan, monday), expected)
+                self.assertIn(expected, chat_memory(dict(plan, plan_day=expected), monday)["content"])
+        for source, literal in (("下周五再去", "周五"), ("明天或后天再去", "明天"),
+                                ("明天到后天", "后天"), ("可能明天去", "明天")):
+            data = dict(self.plan, quote=source, time_quote=literal)
+            self.assertIs(anchor(data, monday), data)
+
+    def test_move_labels_only_the_destination_not_a_suffix_of_the_previous_day(self):
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        wednesday = int(datetime(2026, 12, 23, 9).timestamp() * 1000)
+        for source, summary, previous, target, span, label, day in (
+            ("刚通知，从下周五提前到周五了", "脱口秀从下周五提前到周五", "下周五", "周五", "从下周五提前到周五",
+             "脱口秀从下周五提前到后天（2026-12-25 周五）", "2026-12-25"),
+            ("陶艺从下周五提前到周五", "陶艺从下周五提前到了本周五", "下周五", "周五", "下周五提前到周五",
+             "陶艺从下周五提前到了后天（2026-12-25 周五）", "2026-12-25"),
+            ("录音从大后天改到后天，明天备好东西", "录音时间从大后天改到了后天", "大后天", "后天", "从大后天改到后天",
+             "录音时间从大后天改到了今天（2026-12-23 周三）", "2026-12-23"),
+        ):
+            for literal in (target, previous, span):
+                with self.subTest(literal=literal):
+                    data = dict(self.plan, quote=source, content=summary, time_quote=literal)
+                    plan = anchor(data, monday)
+                    self.assertEqual(schedule(plan, monday), day)
+                    self.assertEqual(plan["time_quote"], target)
+                    self.assertEqual(chat_memory(dict(plan, plan_day=day), wednesday)["content"], label)
+                    self.assertEqual(plan["content"], summary)
+
+    def test_summary_may_repeat_only_the_destination(self):
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        data = dict(self.plan, quote="音乐节从下周五提前到周五了", time_quote="从下周五提前到周五")
+        for extra, expected in (("周五", "2026-12-25"), ("本周五", "2026-12-25"),
+                                ("下周五", None), ("周三", None)):
+            plan = anchor(dict(data, content=f"我{extra}去音乐节，通知说从下周五提前到了周五"), monday)
+            self.assertEqual(schedule(plan, monday), expected)
+
+    def test_cross_day_repeat_never_leaves_a_second_stale_destination(self):
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        data = dict(self.plan, quote="录音从大后天改到后天", time_quote="大后天改到后天",
+                    content="我后天要录音，时间从大后天改到后天。")
+        plan = anchor(data, monday)
+        day = schedule(plan, monday)
+        self.assertEqual(day, "2026-12-23")
+        rendered = chat_memory(dict(plan, plan_day=day), plan["valid_at"])
+        self.assertEqual(rendered["content"], "我今天（2026-12-23 周三）要录音，时间从大后天改到今天（2026-12-23 周三）。")
+        self.assertEqual(plan["content"], data["content"])
+
+    def test_no_anchor_from_suffix_in_summary(self):
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        data = dict(self.plan, quote="周五去写生", content="下周五去写生")
+        del data["time_quote"]
+        self.assertIs(anchor(data, monday), data)
+        move = dict(data, quote="下周五提前到周五", time_quote="周五")
+        self.assertIs(anchor(move, monday), move)
+
+    def test_no_repair_without_matching_dates_and_direction(self):
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        source = "排练从下周五提前到周五"
+        for quote, content in (
+            ("可能" + source, source), (source, "排练从周五改到下周五"),
+            (source, "排练还是下周五"), (source + "或者周六", source),
+            (source, "排练从下周五提前到明天"), ("排练从下周五到周五", source),
+        ):
+            data = dict(self.plan, quote=quote, content=content, time_quote="下周五")
+            self.assertIs(anchor(data, monday), data)
+
     @unittest.skipUnless(hasattr(time, "tzset"), "requires system time zone support")
     def test_calendar_days_across_dst(self):
         try:

@@ -19,7 +19,7 @@ from .local_intent import Candidate, rank_admitted
 from .memory import VISIBILITY, digest
 from .memory_embedding import DIM, MODEL, VOCAB_SHA256, Encoder
 from .memory_relevance import current_only, MAX_ELIGIBLE, VM_BUDGET
-from .turn_privacy import private
+from .turn_privacy import private, sensitive_turn
 
 DEADLINE = 0.135  # Leave scheduling headroom below the 150ms foreground ceiling.
 PAGE = min(32, MAX_ELIGIBLE)
@@ -57,7 +57,7 @@ def authority(store, request):
         or request.route.get("reply_schema") != NATURAL_CHAT
         or request.route.get("role_schema") != "semantic_roles_v1"
         or current_only(request.user_input)
-        or private(request.user_input)
+        or sensitive_turn(request.user_input)
     ):
         raise Rejected("not_applicable")
     _, policy = store.cognitive.live_permission(scope, request.recipient, request.route)
@@ -356,11 +356,10 @@ def chat_memory(data, now):
             word = data["time_quote"]
             offset = (date.fromisoformat(day) - date.fromtimestamp(now / 1000)).days
             relative = {-1: "昨天", 0: "今天", 1: "明天", 2: "后天"}.get(offset)
-            from .plan_calendar import weekday_label
+            from .plan_calendar import label_day, weekday_label
             week = weekday_label(date.fromisoformat(day))
             label = f"{relative}（{day} {week}）" if relative else f"{day}（{week}）"
-            result["content"] = (data["content"].replace(word, label, 1) if word in data["content"]
-                                 else label + " " + data["content"])
+            result["content"] = label_day(data["content"], word, label)
         # Unresolved relative times have no reliable anchor. Never advance phase.
         follow_up = (phase not in ("completed", "cancelled") and start is not None
                      and start <= now and data.get("precision") != "relative")
@@ -449,6 +448,7 @@ class Ranking:
     hybrid: tuple
     selected: tuple
     working: tuple = ()
+    opening_only: bool = False
 
 
 def complete_scores(query, candidates, scorer):
@@ -461,7 +461,7 @@ def complete_scores(query, candidates, scorer):
 
 
 def natural_rank(index, text, objects, encoder, now, deadline):
-    lanes, today = natural_recall.lanes_for(index, text, objects, encoder, now, deadline)
+    lanes, today, opening = natural_recall.lanes_for(index, text, objects, encoder, now, deadline)
     fusion, rows = {}, {}
     for lane in lanes:
         for place, entry in enumerate(lane):
@@ -473,7 +473,7 @@ def natural_rank(index, text, objects, encoder, now, deadline):
     ordered = tuple(rows[mid, v] for mid, v, _ in ranked)
     working = tuple(e for e in ordered if e.fields.working(today))[:natural_recall.WORKING_LIMIT]
     selected = (working + tuple(e for e in ordered if e not in working))[:natural_recall.LIMIT]
-    return Ranking(*lanes, ordered, selected, working)
+    return Ranking(*lanes, ordered, selected, working, opening)
 
 
 class Worker:
@@ -486,7 +486,7 @@ class Worker:
     def warm(self):
         if self.encoder is None:
             encoder = Encoder(self.root)
-            encoder.embed("预热", query=True)
+            encoder.opening_vectors = natural_recall.opening_vectors(encoder)
             self.encoder = encoder
 
     def encode(self, rows, cancelled):

@@ -16,12 +16,21 @@
     NSArray *states = @[@(_quiet),@(paused),@(_passThrough),@NO];
     NSArray *titles = @[_quiet ? @"解除勿扰" : @"勿扰模式",
                         paused ? @"恢复此角色搭话" : @"暂停此角色搭话 1 小时",
-                        _passThrough ? @"关闭穿透模式" : @"穿透模式", @"反思待审…"];
+                        _passThrough ? @"关闭鼠标穿透" : @"鼠标穿透", @"反思待审…"];
+    // Keep the escape action on the interactive strip, outside the transparent pet.
+    CGFloat extra = _passThrough ? 64 : 0;
+    [_badges setContentSize:NSMakeSize(100+extra,26)];
     for (NSUInteger i=0; i<_commands.count; ++i) {
         NSMenuItem *entry = _commands[i];
         NSButton *button = _badges.contentView.subviews[i];
         BOOL active = [states[i] boolValue];
-        entry.title = button.toolTip = titles[i];
+        button.frame = NSMakeRect(2+i*24+(i==3 ? extra : 0),1,24+(i==2 ? extra : 0),24);
+        if (i==2) {
+            button.title = active ? @"关闭穿透" : @"";
+            button.imagePosition = active ? NSImageLeading : NSImageOnly;
+        }
+        entry.title = titles[i];
+        button.toolTip = i==2 && !active ? @"让鼠标穿过桌宠。再点这里或菜单栏的小鱼即可关闭。" : titles[i];
         [button setAccessibilityLabel:titles[i]];
         entry.state = active ? NSControlStateValueOn : NSControlStateValueOff;
         button.contentTintColor = active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;

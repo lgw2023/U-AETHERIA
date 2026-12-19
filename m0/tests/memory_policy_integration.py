@@ -43,6 +43,7 @@ async def scenario(s, realtime=False):
             s.endpoint.responder = lambda *_: "好呀。"
             op = await submit(s, message)
             await completed(s, op)
+            assert (await call(s, "conversation_status"))["pending_receipt"] == op
         else:
             source(s.core.store, s.scope, new_id(), message)
         with db:
@@ -62,6 +63,7 @@ async def scenario(s, realtime=False):
     assert a["status"] == b["status"] == "accepted"
     async def receipt():
         return (await call(s, "conversation_status"))["memory_receipts"]
+    assert "pending_receipt" not in await call(s, "conversation_status")
     pair, = (await receipt()).values()
     assert [r["memory_id"] for r in pair] == [a["saved"], b["saved"]] and pair[1]["plan_day"]
     assert db.execute("SELECT count(*) FROM eligible_assisted_recall").fetchone()[0] == 2
@@ -115,6 +117,29 @@ async def scenario(s, realtime=False):
     assert not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=?", (mid,)).fetchone()
     print("correction inherits metadata, explicit denial survives conflict confirmation")
 
+    moved = dict(plan, content="天文台改到后天参观", time_quote="后天")
+    echo = dict(moved, content="后天在天文台参观一整天")
+    candidate, duplicate = await run("明天参观天文台改到后天，后天一整天都在那。", moved, echo, live=True)
+    assert duplicate["decision"] == "duplicate" and duplicate["candidate_id"] == candidate["candidate_id"]
+    assert candidate["decision"] == "conflict" and candidate["memory_id"] == b["saved"]
+    op, line = next((op, r) for op, group in (await receipt()).items() for r in group
+                    if r.get("candidate_id") == candidate["candidate_id"])
+    assert line["plan_day"] == (datetime.now() + timedelta(days=2)).date().isoformat()
+    cognition(s, "resolve", operation=op, candidate_id=line["candidate_id"], token=line["token"], choice="update")
+    assert active(b["saved"])[0]["version"] == 3
+    updated = closure(driver.memory, s.scope[:2], 1, b["saved"], 3)
+    assert updated[b["saved"], 3]["plan_day"] == line["plan_day"]
+    print("confirmed reschedule replaces previous day with reviewed date")
+
+    later = dict(moved, content="天文台改到大后天", time_quote="大后天")
+    sooner = dict(moved, content="天文台改到明天", time_quote="明天")
+    options = await run("天文台改到大后天，还是改到明天？", later, sooner, live=True)
+    assert len(options) == 2 and all(row["decision"] == "conflict" for row in options)
+    pending = {row["candidate_id"] for row in options}
+    assert all(r.get("candidate_id") not in pending for group in (await receipt()).values() for r in group)
+    assert active(b["saved"])[0]["version"] == 3
+    print("incompatible days stay pending without misleading one-click actions")
+
     person = dict(external_id="p1", mention="柏川")
     relation = dict(source=1, stance="relation", basis="third_party", content="柏川是我的同学",
                     to="owner", relation="同学", direction="mutual", state="confirmed", **{"from": person})
@@ -122,7 +147,7 @@ async def scenario(s, realtime=False):
     policy = dict(DEFAULT, people=dict(auto=False, chat=True))
     assert enable(s, policy, 600)["limit"] == 600
     music = dict(third, content="柏川周末弹吉他", object="吉他", action="弹", condition="周末")
-    r, t, u = await run("柏川是我的同学，喜欢拼模型，周末弹吉他。", relation, third, music)
+    r, t, u = await run("柏川是我的同学，柏川喜欢拼模型，周末弹吉他。", relation, third, music)
     assert r["status"] == t["status"] == u["status"] == "pending"
 
     async def approve_person(item, who="new", parent=None):
@@ -150,7 +175,7 @@ async def scenario(s, realtime=False):
 
     local = dict(DEFAULT, preference=dict(auto=True, chat=False))
     usage = enable(s, local, 12)
-    assert usage["used"] == 3 and usage["limit"] == 12, usage
+    assert usage["used"] == 5 and usage["limit"] == 12, usage
     habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
     (candidate,) = await run(habit["content"], habit)
     assert candidate["status"] == "accepted"
@@ -192,6 +217,20 @@ async def scenario(s, realtime=False):
     assert kept["status"] == "accepted"
     assert cognition(s, "status")["batch"]["used"] == 0
     print("HTTP crosses midnight and unrelated forget, charge stayed on admission day")
+
+    # Sensitive messages can be sent for an answer but never replayed as
+    # recent history. Keep both sides of the exchange in local history.
+    secret = "今天聊到了工资和病历，好烦。"
+    reply = "先歇一会，别急着解释。"
+    later = "方便陪我聊点别的吗？"
+    s.endpoint.responder = lambda *_: reply
+    for message in (secret, later):
+        await completed(s, await submit(s, message))
+    assert db.execute("SELECT 1 FROM conversation_history WHERE content=?", (secret,)).fetchone()
+    assert not s.endpoint.archives[secret].get("turns")
+    assert not s.endpoint.archives[secret].get("memory")
+    assert all(x not in str(s.endpoint.archives[later]) for x in (secret, reply))
+    print("sensitive turn answered once and retained locally without replay")
 
 
 if __name__ == "__main__":
