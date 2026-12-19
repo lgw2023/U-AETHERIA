@@ -443,6 +443,12 @@ struct Model {
     }
     bool pose(Pose p, bool interrupt) {
         if (pool.file) {
+            if (pool.floating) {
+                auto v=p.floating;
+                if (!(p.face>=0 && p.face<8 && (!p.frameKey || pool.images[p.frameKey]) &&
+                      v.x>=-25 && v.x<=21 && abs(v.y)<=5 && v.z>=.97f && v.z<=1.045f && abs(v.w)<=1))
+                    return false;
+            }
             stagePose = p;
             return caps.head.contains(p.h) && caps.gaze.contains(p.g) && caps.breath.contains(p.b)
                 && p.face >= 0 && p.face < 11 && p.blink >= 0 && p.blink <= 1 && abs(p.dy)<=1 && simd_all(simd_abs(p.brows)<=1)

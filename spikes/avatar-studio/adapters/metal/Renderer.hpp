@@ -2,8 +2,10 @@
 #include "Model.hpp"
 using Command = id<MTLCommandBuffer>;
 #include "StageDraw.hpp"
+#include "FloatDraw.hpp"
 struct Renderer : Model {
     StageDraw stage;
+    FloatDraw floating;
     id<MTLCommandQueue> queue;
     id<MTLRenderPipelineState> paint;
     id<MTLComputePipelineState> cover, eyes;
@@ -20,7 +22,8 @@ struct Renderer : Model {
         if (!lib)
             NSLog(@"%@", error);
         check(lib && queue, "shader");
-        if (pool.file) stage.setup(dev,lib);
+        if (pool.floating) floating.setup(dev,lib);
+        else if (pool.file) stage.setup(dev,lib);
         MTLRenderPipelineDescriptor *desc = [MTLRenderPipelineDescriptor new];
         desc.vertexFunction = [lib newFunctionWithName:@"mesh"];
         desc.fragmentFunction = [lib newFunctionWithName:@"paint"];
@@ -93,6 +96,10 @@ struct Renderer : Model {
         Command cmd = [queue commandBuffer];
         check(cmd != nil, "queue");
         memset(status.contents, 0, 8);
+        if (pool.floating) {
+            floating.draw(cmd,pool,full,status,stagePose,fault);
+            return cmd;
+        }
         if (pool.file) {
             stage.pose = stagePose;
             stage.draw(cmd,pool,full,status,fault);
