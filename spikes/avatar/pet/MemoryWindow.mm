@@ -462,13 +462,14 @@ static NSString *typedDescription(NSDictionary *detail) {
     _reject = [self button:@"拒绝" action:@selector(review:)];
     _save = [self button:@"保存编辑" action:@selector(review:)];
     _forget = [self button:@"停止使用" action:@selector(review:)];
+    _forget.toolTip = @"停止使用这条记忆并封锁其来源。原始聊天记录仍会保留。";
     _notice = [NSTextField wrappingLabelWithString:@""];
     _retry = [self button:@"重试原请求" action:@selector(retry:)];
     NSStackView *(^row)(NSArray *) = ^NSStackView *(NSArray *views){ return [NSStackView stackViewWithViews:views]; };
     NSStackView *stack = row(@[row(@[_overview,_cognition]),_role,row(@[_source,_extract,_assist]),row(@[_section,_keyword,_search,_refresh]),
         row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
         row(@[_observe,_restore,_cancelExtraction,_disableExtraction]),
-        [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
+        [NSTextField labelWithString:@"接受前请核对原话、人物、时间和条件。修改会留记录。「停止使用」会保留聊天原文。"],
         _edit,row(@[_accept,_reject,_save,_forget,_recall,_followup]),row(@[_autoItem,_autoConfirm,_autoClear,_autoView]),row(@[_retry,_notice]),row(@[_viewAccepted,_reviewAccepted,_cancelUse])]);
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
@@ -1754,7 +1755,7 @@ static NSString *typedDescription(NSDictionary *detail) {
                 return;
             }
             NSString *cid = stringValue(r[@"candidate_id"]);
-            if (!cid.length) { self->_notice.stringValue = @"此消息未产生候选"; return; }
+            if (!cid.length) { self->_notice.stringValue = @"此消息未产生候选。可选中一条偏好，点「模型辅助提取…」核对后再发送。"; return; }
             [self rpc:@"memory_inspect" fields:@{@"candidate_id":cid} done:^(NSDictionary *detail){
                 if (detail[@"error"]) { self->_notice.stringValue = reason(detail[@"error"]); return; }
                 NSDictionary *states = @{@"pending":@"等待审核", @"accepted":@"已接受", @"rejected":@"已拒绝"};
@@ -1823,7 +1824,7 @@ static NSString *typedDescription(NSDictionary *detail) {
             [self->_items selectItemAtIndex:0];
             self->_summary.stringValue = @"请选择要查看的条目";
         } else if (self->_items.numberOfItems) [self selected:nil];
-        else self->_summary.stringValue = self.candidates ? @"没有待审候选" : @"没有符合条件的有效记忆";
+        else self->_summary.stringValue = self.candidates ? @"没有待审内容。想知道记住了什么？点「有效记忆」。" : @"没有符合条件的有效记忆。聊天里提过的事不一定会保存。";
     }];
 }
 

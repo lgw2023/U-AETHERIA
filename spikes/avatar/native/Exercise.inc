@@ -76,7 +76,12 @@
                 [buttons[0] performClick:nil];
                 [buttons[2] performClick:nil];
                 NSCAssert(self.passThrough && self->_commands[2].state && panel.ignoresMouseEvents, @"pass");
-                [buttons[2] performClick:nil];
+                NSButton *escape = buttons[2];
+                NSCAssert([escape.title containsString:@"关闭"] && escape.imagePosition != NSImageOnly &&
+                    NSContainsRect(self->_badges.contentView.bounds,escape.frame) &&
+                    !NSIntersectsRect(escape.frame,[buttons[3] frame]), @"visible escape");
+                [escape performClick:nil];
+                NSCAssert(!escape.title.length && self->_badges.frame.size.width==100, @"compact strip");
                 NSCAssert(!self.passThrough && !self->_quiet, @"restore");
                 fprintf(stderr,"zoom: 4 scales, wheel, GPU alpha, quiet and pass passed\n");
                 exerciseDrop(panel,self->_chat,self->_root);
@@ -149,8 +154,18 @@
             } else if (step == 1) {
                 [self->_chat probe:@{@"chat":@"inspect"}];
                 if (!chatReady) return;
-                [self->_chat probe:@{@"chat":@"input",@"text":@"你好"}];
-                [self->_chat probe:@{@"chat":@"send"}];
+                NSTextView *input = [self->_chat valueForKey:@"input"];
+                [input.window makeFirstResponder:input];
+                NSEvent *shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                    modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:input.window.windowNumber
+                    context:nil characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+                [input setMarkedText:@"ni" selectedRange:NSMakeRange(2,0) replacementRange:NSMakeRange(NSNotFound,0)];
+                NSCAssert(![input performKeyEquivalent:shortcut] && input.hasMarkedText, @"keep IME composition");
+                [input insertText:@"你好" replacementRange:NSMakeRange(NSNotFound,0)];
+                [input insertNewline:nil];
+                NSCAssert([input.string hasSuffix:@"\n"], @"Return inserts a newline");
+                NSCAssert([input performKeyEquivalent:shortcut], @"Command-Return sends");
+                fprintf(stderr,"composer: marked text, newline and shortcut passed\n");
             } else if (step == 2) {
                 if (!deliveries) return;
             } else if (step == 7) {

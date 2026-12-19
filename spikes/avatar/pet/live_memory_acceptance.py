@@ -602,6 +602,45 @@ def measure_residency(opts, out):
     save(out / "summary.json", meta)
 
 
+def check_chat_boundary(opts, out):
+    """Check the current route label and the original receipt after a route change."""
+    out.mkdir(mode=0o700, exist_ok=False)
+    with tempfile.TemporaryDirectory(prefix="ux01-") as tmp, ExitStack() as stack:
+        root = Path(tmp)
+        core = root / "core"
+        core.mkdir(mode=0o700)
+        endpoint = stack.enter_context(provider())
+        endpoint.key = uuid.uuid4().hex
+        endpoint.responder = responder
+        synthetic_art(stack)
+        args = parser().parse_args(["--state", tmp, "--start-host", "live", "--core-state", str(core)])
+        args.probe, args.node, args.dsh = True, shutil.which("node"), opts.dsh.resolve()
+        binary = build(args, out / "build")
+        catalog = Catalog(root / "assets")
+        for label, categories in (("plain", BASE_CATEGORIES), ("memory", MEMORY_CATEGORIES)):
+            cfg = configure(core, endpoint, calls=4, categories=categories)
+            with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}), owned_host(args):
+                asyncio.run(ready(core))
+                if label == "plain":
+                    char = ipc(core, "character_create", profile={"display_name": "栖光", "description": "温和的日程伙伴"})["character_id"]
+                    ipc(core, "conversation_create", character_id=char)
+                with session(args, binary, catalog, out / f"{label}.jsonl") as pet:
+                    open_chat(pet)
+                    scope = choose(pet, "栖光", "会话 1")["scope"]
+                    mode = control(pet, "inspect")["mode"]
+                    if label == "plain":
+                        assert "角色记忆未启用 · 新会话不带入旧对话" in mode
+                        turn, result = ask_live(pet, core, scope, "我喜欢茶")
+                        assert result["turn_state"] == "completed", result["turn_state"]
+                        inspect(pet, lambda r: "上次回复完成" in r["mode"])
+                    else:
+                        assert "角色记忆已启用" in mode and "新会话不带入旧对话" not in mode
+                    detail = basis(pet, turn, "本回合未启用角色记忆，未纳入长期记忆")
+                    assert "近期聊天记录" in detail and "「有效记忆」" in detail
+                    pet.quit()
+    save(out / "summary.json", dict(provenance(), mode="chat_boundary", status="passed"))
+
+
 def run_local_acceptance(opts, out):
     out.mkdir(mode=0o700, exist_ok=False)
     meta = dict(provenance(), mode="local_acceptance", status="partial", checks=[])
@@ -962,12 +1001,15 @@ def main():
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--chat-boundary", action="store_true")
     mode.add_argument("--residency", action="store_true")
     mode.add_argument("--prepare-state", type=Path)
     mode.add_argument("--live-state", type=Path)
     opts = cli.parse_args()
     out = opts.output.expanduser().resolve()
-    if opts.residency:
+    if opts.chat_boundary:
+        check_chat_boundary(opts, out)
+    elif opts.residency:
         measure_residency(opts, out)
     elif opts.prepare_state:
         prepare_state(opts, opts.prepare_state.expanduser().resolve(), out)
