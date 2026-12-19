@@ -1,10 +1,11 @@
 """Owner-scoped discovery settings and the Core's background extraction lease."""
 import asyncio
+from dataclasses import asdict
 import json
 import os
 import shutil
 
-from . import memory_extraction_v3 as v3
+from . import daily_memory, memory_extraction_v3 as v3
 from . import assisted_claim, full_message_claim, memory_api, visit
 from .assisted_memory import AssistedMemory, hash_text
 from .cognition import DAY, RULES, classify
@@ -19,6 +20,7 @@ COMMANDS = {
     "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
     "cognition_api_review": ("maximum", "days"), "cognition_api_authorize": ("maximum", "days", "review"),
     "cognition_switch": ("next_conversation_id",),
+    "cognition_daily_review": ("maximum", "days"), "cognition_daily_authorize": ("maximum", "days", "review"),
     "cognition_follow_review": ("maximum", "days"), "cognition_follow_authorize": ("maximum", "days", "review"),
     "cognition_revoke": ("revision",), "cognition_ignore": ("source_event_id",),
     "cognition_growth": ("field_id",), "cognition_dismiss": ("field_id", "signature"),
@@ -98,7 +100,7 @@ class ContinuousMemory(AssistedMemory):
     def expired(self, grant, now):
         return now >= grant["expires_at"] and not self.unlimited(grant)
 
-    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False):
+    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False):
         if self.core.schema_v2:
             setting = self.current()
             route = self.core.live
@@ -118,6 +120,14 @@ class ContinuousMemory(AssistedMemory):
                 grant = self.grant(setting)
                 follow = self.follows(grant)
                 unlimited = self.unlimited(grant)
+                daily = grant is not None and json.loads(grant["binding"]).get("daily_policy") == daily_memory.POLICY
+            if daily:
+                if not (self.core.natural_chat and route.memory_enabled and unlimited and follow):
+                    raise Rejected("memory_category_unapproved")
+                scope = self.scope_of(setting)
+                binding.update(daily_policy=daily_memory.POLICY,
+                               daily_recall=self.core.assisted.binding(scope, recall=True, ready=ready)[0],
+                               daily_recipient=digest(asdict(self.core.effective_recipient)))
             if unlimited:
                 if not self.memory.dev_continuous or not follow:
                     raise Rejected("source_ineligible")
@@ -206,17 +216,19 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         self.invalidate_api_reviews()
 
-    def review(self, scope, setting, maximum, days, *, api=False, follow=False):
+    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
         unlimited = api and follow and self.memory.dev_continuous and maximum is None and days is None
+        if daily and not unlimited:
+            raise Rejected("invalid_request")
         if not unlimited and (type(maximum) is not int or not max(1,used)<=maximum<=8
                               or type(days) is not int or not 1<=days<=7):
             raise Rejected("invalid_request")
         revision = self.revision(scope)
         if api:
-            identity, binding = self.api_binding(follow=follow, unlimited=unlimited)
+            identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily)
             rules = binding["discovery_rules"]
             instruction = (v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
@@ -252,6 +264,8 @@ class ContinuousMemory(AssistedMemory):
                 visible.update(v3.controls(binding["max_tokens"]))
         if follow:
             visible["follow_character"] = True
+        if daily:
+            visible["daily_policy"] = daily_memory.POLICY
         if unlimited:
             visible.update(unlimited=True, keep_pending=carry)
         return dict(review=review, used=used, sent=sent, maximum=maximum, days=days, **visible), identity, binding
@@ -288,6 +302,8 @@ class ContinuousMemory(AssistedMemory):
                     result["authorized_recipient"] = recipient(bound)
                     if self.follows(grant):
                         result["follow_character"] = True
+                    if bound.get("daily_policy") == daily_memory.POLICY:
+                        result["daily_policy"] = daily_memory.POLICY
         return result
 
     def status(self, scope, before=None):
@@ -340,6 +356,7 @@ class ContinuousMemory(AssistedMemory):
             state["cognition_follow"] = 1
             if self.memory.dev_continuous:
                 state["dev_continuous"] = True
+                state["daily_available"] = bool(self.core.natural_chat and self.core.live.memory_enabled)
                 state["queued"] = self.db.execute("""SELECT count(*) FROM cognition_opportunities o
                     JOIN cognition_scopes s ON o.scope_id=s.id WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
                     AND s.mode='local' AND o.status='pending' AND o.expires_at>?""", (*scope,self.clock())).fetchone()[0]
@@ -513,10 +530,12 @@ class ContinuousMemory(AssistedMemory):
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
             elif method in ("cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
-                            "cognition_follow_review", "cognition_follow_authorize"):
-                follow = method.startswith("cognition_follow_")
+                            "cognition_follow_review", "cognition_follow_authorize",
+                            "cognition_daily_review", "cognition_daily_authorize"):
+                daily = method.startswith("cognition_daily_")
+                follow = daily or method.startswith("cognition_follow_")
                 plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"],
-                                                       api=follow or method.startswith("cognition_api_"), follow=follow)
+                                                       api=follow or method.startswith("cognition_api_"), follow=follow, daily=daily)
                 if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:
@@ -670,6 +689,8 @@ class ContinuousMemory(AssistedMemory):
                             scope[:2], self.memory.owner_actor(), proposal[0].topic):
                         proposal = None
                     outcome = self.save_result(scope, row, plan, proposal)
+                    if outcome == "candidate" and plan["binding"].get("daily_policy") == daily_memory.POLICY:
+                        daily_memory.consider(self, scope, row, plan, output)
                 return
             try:
                 obj = json.loads(output)

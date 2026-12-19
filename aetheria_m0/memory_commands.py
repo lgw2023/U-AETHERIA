@@ -59,7 +59,7 @@ def memory_receipts(store, scope, grant, generation):
     """Local display only. Bound work by the route's admission cap, never read another scope."""
     rows = store.db.execute("""
         SELECT a.operation, h.content, o.status, o.expires_at, g.enabled, g.expires_at,
-               c.status, c.memory_id, t.memory_id, s.mode
+               c.status, c.memory_id, t.memory_id, s.mode, auto.id
         FROM live_admissions a INDEXED BY live_budget
         JOIN conversation_turns q USING(operation) JOIN turns v USING(operation)
         JOIN conversation_history h ON h.operation=a.operation AND h.entry_key='user'
@@ -75,6 +75,8 @@ def memory_receipts(store, scope, grant, generation):
         LEFT JOIN memory_candidates c ON c.id=coalesce(r.candidate_id,m.candidate_id)
             AND c.permission_version=ch.permission_version
         LEFT JOIN memory_tombstones t ON t.memory_id=c.memory_id
+        LEFT JOIN memory_reviews auto ON (auto.owner_id, auto.character_id, auto.request_key)=
+            (q.owner_id, q.character_id, 'daily_' || r.attempt_id) AND auto.candidate_id=c.id
         WHERE a.grant_id=? AND (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
           AND q.context_generation=? AND q.withdrawn_at IS NULL AND v.state='completed'
           AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns b WHERE b.operation=a.operation)
@@ -82,12 +84,12 @@ def memory_receipts(store, scope, grant, generation):
     """, (grant, *scope, generation))
     now = store.cognition_clock()
     result = {}
-    for op, text, state, expiry, enabled, until, candidate, mid, forgotten, mode in rows:
-        if not remember_request(text):
+    for op, text, state, expiry, enabled, until, candidate, mid, forgotten, mode, automatic in rows:
+        if not automatic and not remember_request(text):
             continue
         receipt = "not_saved"
         if candidate == "accepted" and mid and not forgotten:
-            receipt = "saved"
+            receipt = "auto_saved" if automatic else "saved"
         elif candidate == "pending":
             receipt = "review"
         elif (state in ("pending", "admitted") and enabled and mode == "local"

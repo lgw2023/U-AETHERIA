@@ -199,7 +199,8 @@ def run(opts):
             opened = settings(pet, "open")
             assert opened["status"]["state"] == "unconfigured" and opened["draft"]["data_categories"] == BASE_CATEGORIES
             assert settings(pet, "open")["window"] == opened["window"]
-            receipt = apply(pet, a, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
+            daily = opts.mode == "natural" and os.getenv("AETHERIA_DEV_CONTINUOUS") == "1"
+            receipt = apply(pet, a, memory=daily, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
             save(out/"first-settings.json", receipt)
             create_source(pet, core)
             scope = new_conversation(pet)
@@ -231,6 +232,18 @@ def run(opts):
                 assert final["history"].count("记忆 · 未保存") == 1
                 assert "记忆 · 未保存" not in str(a.archives["记住这次教训！"])
                 result = dict(protocol=route["reply_schema"], prefix_visible_while_running=True, separate_receipt=True)
+                if daily:
+                    from continuous_acceptance import manager, choose, memory, settled, back
+                    settings(pet, "close")
+                    manager(pet)
+                    choose(pet, "local", "本机来源登记：已开启")
+                    consent = choose(pet, "daily_review", "开启日常自动保存")
+                    assert "不限次数" in consent["cognition_state"] and "单独撤销" in consent["cognition_state"]
+                    memory(pet, "cognition_confirm")
+                    settled(pet, lambda r: "已开启日常自动保存" in r["cognition_state"])
+                    choose(pet, "revoke", "尚未授权")
+                    back(pet)
+                    result.update(daily_consent_and_revoke=True)
             elif opts.mode == "resident":
                 result = measured(opts, out, pet, core, a, scope, counts)
             elif opts.mode == "races":

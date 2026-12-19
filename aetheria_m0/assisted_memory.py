@@ -1,5 +1,6 @@
 """One explicitly reviewed source, one durable admission and one bounded inference."""
 import asyncio
+from contextlib import nullcontext
 from dataclasses import asdict
 from hashlib import sha256
 import json
@@ -269,7 +270,9 @@ class AssistedMemory:
             driver.finish(event["event_id"], reason)
         return self.core.continuous.preempt(reason) or previous_task
 
-    def recall(self, scope, method, req):
+    def recall(self, scope, method, req, *, join=False):
+        if join and (not self.db.in_transaction or req.get("allow") is not True):
+            raise Rejected("invalid_request")
         mid, version = req["memory_id"], req["memory_version"]
         if type(version) is not int or not self.memory.assisted_version(mid, version):
             raise Rejected("evidence_unavailable")
@@ -307,7 +310,7 @@ class AssistedMemory:
                         messages_url=binding["messages_url"], model=binding["model"])
         if req["allow"] is not True or review != req["review"]:
             raise Rejected("authorization_changed")
-        with self.db:
+        with (nullcontext() if join else self.db):
             if typed:
                 typed_memory.revoke(self.db, scope[:2], mid, version)
             self.db.execute("""INSERT OR REPLACE INTO assisted_recall VALUES (?,?,?,?,?,?,1)""",

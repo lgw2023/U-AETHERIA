@@ -1371,7 +1371,7 @@ static NSString *failure(NSString *code) {
                 if ([kind isEqual:@"assistant"] && row[@"operation"]) {
                     NSString *code = receipts[row[@"operation"]];
                     NSString *label = @{@"queued":@"已排队", @"review":@"需确认 · 打开角色记忆",
-                        @"saved":@"已保存到本机", @"not_saved":@"未保存"}[code ?: @""];
+                        @"saved":@"已保存到本机", @"auto_saved":@"已自动保存 · 可在角色记忆中管理", @"not_saved":@"未保存"}[code ?: @""];
                     if (label) {
                         NSUInteger at = added.length;
                         [added appendFormat:@"　　 记忆 · %@\n", label];
