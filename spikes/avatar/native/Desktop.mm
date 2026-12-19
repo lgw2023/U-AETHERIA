@@ -1,4 +1,5 @@
 #import "Desktop.h"
+#import "DesktopGeometry.h"
 #import "Welcome.h"
 #import "Crash.h"
 #import "../pet/QuickChat.h"
@@ -117,6 +118,13 @@ void evidence(NSDictionary *body) {
     NSURL *_preferences;
     NSMenu *_sizes;
     NSInteger _step;
+    __weak NSPanel *_panel;
+    NSPanel *_badges;
+    NSArray<NSMenuItem *> *_commands;
+    BOOL _quiet, _readingStatus;
+    NSUInteger _statusRevision;
+    double _pausedUntil, _nextStatus;
+    NSDictionary *_currentStatus;
 }
 - (NSString *)prepare {
     umask(0077);
@@ -231,6 +239,7 @@ void evidence(NSDictionary *body) {
     startupError(@"密钥已清除。请重新打开应用。");
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
+#include "Badges.inc"
 - (CGFloat)zoom { return .75 + .25*_step; }
 - (void)chooseZoom:(NSMenuItem *)sender { [self stepZoom:sender.tag-_step]; }
 - (void)stepZoom:(NSInteger)direction {
@@ -269,6 +278,7 @@ void evidence(NSDictionary *body) {
                                        keyEquivalent:@"" atIndex:2];
         entry.target = self;
     }
+    [self installBadges:panel];
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     _item.button.image = [NSImage imageWithSystemSymbolName:@"fish.fill" accessibilityDescription:@"U-AETHERIA"];
     if (!_item.button.image) _item.button.title = @"U";
@@ -276,11 +286,19 @@ void evidence(NSDictionary *body) {
     __weak Desktop *weak = self;
     _companion = [[ProactiveCompanion alloc] initWithPet:panel journalDirectory:[NSURL fileURLWithPath:ui]];
     _companion.desktop = YES;
+    _companion.statusChanged = ^(NSDictionary *state) {
+        Desktop *s = weak;
+        if (!s) return;
+        ++s->_statusRevision;
+        s->_currentStatus = state;
+        s->_nextStatus = 0;
+        [s refreshBadges];
+    };
     _companion.desktopToken = _token;
     _companion.cancelPulse = ^{ if (weak.cancel) weak.cancel(); };
     _companion.presentationScope = ^NSDictionary *{
         Desktop *s = weak;
-        return s && s.idle() && !s->_chat.occupiesPresentation ? s->_companion.binding : nil;
+        return s && !s->_quiet && s.idle() && !s->_chat.occupiesPresentation ? s->_companion.binding : nil;
     };
     _companion.cognitionIdle = ^NSNumber *{ Desktop *s = weak; return s ? s->_chat.cognitionIdle : nil; };
     _companion.openChat = ^{ [weak chat:nil]; };
@@ -353,6 +371,7 @@ void evidence(NSDictionary *body) {
     _tick = [NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *t){
         self.heartbeat = self.health();
         [self->_companion poll];
+        [self syncStatus];
     }];
     [NSRunLoop.mainRunLoop addTimer:_tick forMode:NSRunLoopCommonModes];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
@@ -426,6 +445,8 @@ void evidence(NSDictionary *body) {
     if (_finished) return;
     _finished = YES;
     [_tick invalidate];
+    if (_badges.parentWindow) [_panel removeChildWindow:_badges];
+    [_badges orderOut:nil];
     [_companion finish];
     if (presenceFD >= 0) { close(presenceFD); presenceFD = -1; }
     [_chat stop];

@@ -51,7 +51,7 @@ struct PointerSample {
     self.layer.borderWidth = show ? 2 : 0;
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    BOOL ok = (sender.draggingSourceOperationMask & NSDragOperationCopy) &&
+    BOOL ok = !_controls.passThrough && (sender.draggingSourceOperationMask & NSDragOperationCopy) &&
               [_controls acceptDrop:sender.draggingPasteboard perform:NO];
     [self highlightDrop:ok];
     return ok ? NSDragOperationCopy : NSDragOperationNone;
@@ -60,7 +60,7 @@ struct PointerSample {
 - (void)draggingEnded:(id<NSDraggingInfo>)sender { [self highlightDrop:NO]; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     [self highlightDrop:NO];
-    return [_controls acceptDrop:sender.draggingPasteboard perform:YES];
+    return !_controls.passThrough && [_controls acceptDrop:sender.draggingPasteboard perform:YES];
 }
 - (void)scrollWheel:(NSEvent *)event {
     if (_captured || event.momentumPhase || self.window.ignoresMouseEvents) return;
@@ -82,6 +82,9 @@ struct PointerSample {
     _events.push_back(make_shared<PointerSample>(PointerSample{{Input::cancel},false}));
 }
 - (void)send:(NSEvent *)e type:(Input)type drag:(bool)drag {
+#ifdef NATIVE_DESKTOP
+    if (_controls.passThrough) return;
+#endif
     if (!_published) return;
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     double u = (p.x - CGRectGetMinX(_image)) / CGRectGetWidth(_image);
@@ -134,6 +137,9 @@ struct PointerSample {
 }
 // Sample only our last audited character texture, never the desktop.
 - (void)updatePassThrough {
+#ifdef NATIVE_DESKTOP
+    if (_controls.passThrough) return;
+#endif
     if (_captured || !_events.empty() || _probing || !_published) return;
     NSPoint p = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
     double u = (p.x - CGRectGetMinX(_image)) / CGRectGetWidth(_image);
@@ -152,6 +158,9 @@ struct PointerSample {
     [self readInk:u y:v reply:^(BOOL ink) {
         self->_probing = NO;
         if (geometry != self->_geometry) return;
+#ifdef NATIVE_DESKTOP
+        if (self.controls.passThrough) return;
+#endif
         if (!self->_captured && self->_events.empty() && self.window.ignoresMouseEvents == ink)
             self.window.ignoresMouseEvents = !ink;
     }];

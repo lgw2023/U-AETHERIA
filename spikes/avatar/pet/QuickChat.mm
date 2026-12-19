@@ -42,6 +42,7 @@ static NSString *failure(NSString *code) {
 @implementation QuickChat {
     NSWindow *_window;
 #ifdef NATIVE_DESKTOP
+    NSDictionary *_inboxScope;
     NSStackView *_preview;
     NSImageView *_thumbnail;
     NSTextField *_fileLabel;
@@ -492,6 +493,12 @@ static NSString *failure(NSString *code) {
 }
 
 #ifdef NATIVE_DESKTOP
+- (void)openInbox:(NSDictionary *)scope {
+    [self open];
+    _inboxScope = scope.count ? [scope copy] : nil;
+    if (!_inboxScope) _notice.stringValue = @"请先绑定角色和会话，再查看反思待审。";
+    else [self refresh];
+}
 - (void)clearPreview:(id)sender {
     _preview.hidden = YES;
     _fileText = nil;
@@ -676,6 +683,7 @@ static NSString *failure(NSString *code) {
 - (void)windowWillClose:(NSNotification *)note {
 #ifdef NATIVE_DESKTOP
     [self clearPreview:nil];
+    _inboxScope = nil;
 #endif
     ++_revision; ++_resetBindingRevision; [self stop];
 }
@@ -1371,6 +1379,17 @@ static NSString *failure(NSString *code) {
     if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
     binding[@"continuous_memory"] = _cognitionCapability ?: @0;
     [_persona bindReflection:(!_archived && [_observationCapability boolValue]) ? binding : nil];
+#ifdef NATIVE_DESKTOP
+    if (_inboxScope) {
+        BOOL valid = [_scope isEqual:_inboxScope] && !_archived && [_observationCapability boolValue] &&
+            [_cognitionCapability boolValue] && [_personaOwner isEqual:binding[@"owner_id"]] && index >= 0;
+        _inboxScope = nil;
+        if (valid) {
+            [_persona openForOwner:_personaOwner character:_scope[@"character_id"] name:name];
+            [_persona showReflectionInbox];
+        } else _notice.stringValue = @"当前绑定无法查看反思待审，请核对会话与记忆权限。";
+    }
+#endif
     if (!_archived) {
         NSMutableDictionary *memoryBinding = [binding mutableCopy];
         memoryBinding[@"role_observation"] = _observationCapability ?: @0;

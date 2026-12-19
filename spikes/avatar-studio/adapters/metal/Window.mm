@@ -166,6 +166,7 @@ struct PulseFrame {
     _surface.frame = CGRectMake((bounds.width - width) / 2, (bounds.height - height) / 2, width, height);
     _pointer.image = _surface.frame;
     [CATransaction commit];
+    [desktop positionBadges];
 }
 - (void)screenChanged:(NSNotification *)note { [self fitDesktop:desktop.zoom]; }
 - (void)windowDidChangeBackingProperties:(NSNotification *)note { [self screenChanged:note]; }
@@ -254,7 +255,12 @@ struct PulseFrame {
     notify_post([_desktop stringByAppendingString:@".lost"].UTF8String);
 #endif
 }
-- (void)windowDidMove:(NSNotification *)note { [self cancelPulse]; }
+- (void)windowDidMove:(NSNotification *)note {
+    [self cancelPulse];
+#ifdef NATIVE_DESKTOP
+    [desktop positionBadges];
+#endif
+}
 - (void)spaceChanged:(NSNotification *)note { [self cancelPulse]; }
 - (void)windowDidChangeOcclusionState:(NSNotification *)note {
     if (![self visible]) [self cancelPulse];
@@ -938,6 +944,9 @@ struct PulseFrame {
 #endif
     [self open];
     if (_desktop) [_window orderFrontRegardless];
+#ifdef NATIVE_DESKTOP
+    [desktop positionBadges];
+#endif
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
       if (!self->_started)
           [self finish:9];

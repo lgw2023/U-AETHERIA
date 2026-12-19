@@ -26,6 +26,10 @@ static inline NSPoint companionOrigin(NSRect work, NSRect anchor, NSSize size) {
 @property(copy) void (^willPresent)(void);
 @property(readonly) BOOL ownsPresentation;
 - (void)interrupt;
+#ifdef NATIVE_DESKTOP
+@property(copy) void (^statusChanged)(NSDictionary *state);
+- (void)shortcutPause:(BOOL)pause status:(NSDictionary *)status;
+#endif
 - (void)openSettings;
 - (void)finish;
 #ifdef PET_INSTRUMENTATION
