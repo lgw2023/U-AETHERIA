@@ -114,6 +114,13 @@ class Query:
             if len(clauses) == 1 and len(clauses[0].replace(name, "")) >= 3:
                 self.participant = clauses[0]
         self.question = "?" in text or "？" in text
+        # Evidence before a trailing address may corroborate a first-person
+        # question, but a second-person clause can never supply the topic.
+        self.question_terms = set()
+        if self.question and self.personal and not self.names and "我" in self.owner:
+            for part in parts:
+                if not (OTHER.search(part) or BENEFICIARY.search(part)):
+                    self.question_terms.update(c for c in part.partition("你")[0] if c.isalnum() and c != "我")
         self.grams = pairs(self.owner)
         self.named_grams = pairs(self.named)
         self.dates = {d[1].date().isoformat() for p in parts if (d := resolve(p, now))}
@@ -165,6 +172,14 @@ class Query:
             offsets.update(plans)
         return offsets
 
+    def isolated_preference(self, entry, first, second):
+        """A single distinct leader, only when all three lanes were empty."""
+        f = entry.fields
+        return (f.category == "preference" and f.actor == "owner" and not f.people
+                and self.personal and not self.names and not entry.names
+                and first >= .55 and first - second >= .05
+                and len(self.question_terms.intersection(entry.item.content)) >= 3)
+
     def scores(self, entry, similarity, objects):
         f = entry.fields
         text = self.named if f.people else self.owner
@@ -199,7 +214,11 @@ class Query:
         if f.people:
             # Whole-query similarity must not transfer a different person's
             # clause to this participant.
-            if not self.participant and ("我" in self.owner or len(self.names) > 1):
+            # A detached vocative and its relationship question span
+            # clauses. Only a confirmed owner link can use this evidence.
+            relation = (self.question and len(self.names) == 1 and f.phase == "confirmed"
+                        and len(f.people) == 1 and "我" in self.named and similarity >= .62)
+            if not relation and not self.participant and ("我" in self.owner or len(self.names) > 1):
                 similarity = 0.
             # A named actor must also match the requested subject matter.
             activity = any(verb in content and matches_topic(key, text)
@@ -270,6 +289,7 @@ def lanes_for(index, text, objects, encoder, now, deadline):
         query.calendar_intent(vector, encoder)
         opening = greeting(query, vector, encoder)
     lanes = [[], [], []]
+    leaders = []
     count = 0
     if index.keywords and len(index.keywords) != len(index.pages):
         raise ValueError("incomplete_index")
@@ -283,6 +303,12 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             scores = np.einsum("ij,j->i", matrix.astype(np.float32, copy=False), vector)
             if not np.isfinite(scores).all():
                 raise ValueError("invalid_scores")
+            if query.question_terms and len(entries):
+                # Compare against the full authorized index, even rows
+                # below the normal candidate cutoff and across pages.
+                for i in np.argpartition(scores, -min(2, len(entries)))[-2:]:
+                    leaders.append((float(scores[i]), entries[i]))
+                leaders = nlargest(2, leaders, key=lambda pair: pair[0])
         if time.monotonic() >= deadline:
             raise TimeoutError
         if index.keywords and not objects:
@@ -311,6 +337,10 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             lane[:] = nlargest(LANE_SIZE, lane, key=lambda pair: pair[0])
     if count != index.count:
         raise ValueError("incomplete_index")
+    if not any(lanes) and not opening and len(leaders) == 2:
+        (first, entry), (second, _) = leaders
+        if query.isolated_preference(entry, first, second):
+            lanes[0].append((first, entry))
     fallback = due is not None and not any(lanes)
     if fallback:
         lanes[2].append((1., due))

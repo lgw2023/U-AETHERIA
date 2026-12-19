@@ -83,6 +83,35 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(score("酸辣的呢", .58))
         self.assertIsNotNone(score("重口味那家店呢", .72))
 
+    def test_empty_lane_fallback_requires_owner_topic_and_a_clear_margin(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(conflicts=set(), names={"林澈"})
+        entry = hr.Entry(hr.Candidate("a", 1, "我每周去练习蛙泳"), b"", (), "",
+                         Fields(category="preference"))
+        def check(text, second=.45, candidate=entry):
+            return Query(text, index, now_ms()).isolated_preference(candidate, .57, second)
+        self.assertTrue(check("我周末练的是哪种泳姿？"))
+        self.assertFalse(check("我周末练的是哪种泳姿？", .53))
+        self.assertFalse(check("我周末练的是哪种泳姿"))
+        self.assertFalse(check("我想知道，林澈周末练的是哪种泳姿？"))
+        self.assertFalse(check("我想知道，你周末练的是哪种泳姿？"))
+        self.assertFalse(check("我最近爱听什么？"))
+        self.assertFalse(check("我周末练的是哪种泳姿？", candidate=replace(entry, names=("林澈",))))
+
+    def test_detached_subject_can_only_recover_an_unambiguous_confirmed_link(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(conflicts=set(), names={"林澈"})
+        entry = hr.Entry(hr.Candidate("a", 1, "林澈是我表哥"), b"", ("林澈",), "",
+                         Fields(people=(("林澈", "pid"),), phase="confirmed", actor="林澈"))
+        q = Query("林澈啊，我记性不好，他跟我是什么关系？", index, now_ms())
+        self.assertIsNotNone(q.scores(entry, .65, ()))
+        self.assertIsNone(q.scores(entry, .57, ()))
+        self.assertIsNone(q.scores(replace(entry, fields=replace(entry.fields, phase="ended")), .65, ()))
+        index.conflicts.add("林澈")
+        self.assertIsNone(q.scores(entry, .82, ()))
+
     async def test_batch_preference_category_drives_cold_working_recall(self):
         mid = self.event(1, "我睡前常拼模型", "拼")
         with self.db:
