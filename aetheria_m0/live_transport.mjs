@@ -208,7 +208,7 @@ export function naturalInstructions(archive) {
     '【角色基础设定】identity 是你的名字、简介和语言，persona 是按场景使用的设定。它们不是曾经发生的对话。',
     '【近期对话】turns 中 user 是用户，assistant 是你。你的推测不能作为用户说过的话。区分朋友和用户，保留否定、条件和更正。',
     ...(archive.memory ? [
-      '【已审核的长期记忆】memory 的第一人称是用户。event.actor 表示当事人，external 是他人。优先尊重用户现在的更正。',
+      '【已审核的长期记忆】memory 中 fact 是用户本人的已核准事实或偏好，第一人称是用户。按每条的主语、日期和阶段分别理解，event.actor 中 owner 是用户，external 是他人，character 是你。只用与当前话题相关的部分，优先尊重用户现在的更正。',
       '计划和约定不能推定为已发生，时间过去也一样。遇到 follow_up 或结果不明时，可以顺着话题问后来怎样了。'
     ] : ['本轮未提供长期记忆。']),
     '不要从上文推断计划已完成。资料不够时坦白不确定，或自然地问一句。',

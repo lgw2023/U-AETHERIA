@@ -1,0 +1,178 @@
+"""Exercise the actual authorized ledger, including vectorless first turns."""
+
+import asyncio
+from dataclasses import asdict, replace
+from datetime import date, timedelta
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from aetheria_m0 import hybrid_recall as hr, typed_memory
+from aetheria_m0.identity import new_id, now_ms
+from aetheria_m0.memory import digest
+from aetheria_m0.natural_recall import Fields
+from aetheria_m0.schema_v2 import NATURAL_CHAT, Decision
+from aetheria_m0.store import Store
+from m0.tests.hybrid_recall_benchmark import RECIPIENT, ROUTE, LiveMemoryContextRequest, seed, setup
+from m0.tests.test_memory import scopes_card, source
+
+
+class NaturalRecall(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.store = Store(":memory:")
+        self.addCleanup(self.store.close)
+        self.db = self.store.db
+        self.origin = setup(self.store)
+        self.scope = scopes_card(self.store, self.origin.character_id)
+        self.store.cognitive.assisted_binding = lambda *_a, **_kw: ("binding",)
+        self.request = LiveMemoryContextRequest(self.scope, "", RECIPIENT, dict(ROUTE, reply_schema=NATURAL_CHAT))
+        self.engine = hr.Recall(None)
+        self.addCleanup(self.engine.close)
+
+    def fact(self, grant=True):
+        memory = self.store.memory
+        event = source(self.store, self.origin, new_id(), "我喜欢红茶")
+        cid = memory.extract(self.scope.character_id, event)["candidate_id"]
+        result = memory.review(self.scope.character_id, cid, new_id(), dict(action="accept", expected_version=1))
+        mid = result["memory_id"]
+        if grant is not None:
+            with self.db:
+                self.db.execute("INSERT INTO assisted_versions VALUES (?,?,?,1)", (*self.scope[:2], mid))
+                self.db.execute("INSERT INTO assisted_recall VALUES (?,1,?,?,'binding',1,?)",
+                                (mid, new_id(), digest(asdict(RECIPIENT)), grant))
+        return mid
+
+    def event(self, n, text, action, friend=None, **fields):
+        with self.db:
+            people = {}
+            actor = "owner"
+            if friend:
+                people = typed_memory.resolve(self.store.memory, self.scope[:2], {"p": friend}, {"p": "new"}, set())
+                actor = dict(external_id="p", mention=friend)
+            payload = dict(kind="event", speaker="owner", evidence_id="source", quote=text, content=text,
+                           modality="asserted", phase="in_progress", actor=actor, action=action)
+            payload.update(fields)
+            return seed(self.store, self.origin, n, text, payload=payload, people=people)
+
+    async def ask(self, text, decision=Decision()):
+        request = replace(self.request, user_input=text)
+        prepared = await self.engine.prepare(self.store, request, decision)
+        return self.store.cognitive.build_live_memory(request, schema_query=decision, prepared=prepared)
+
+    async def test_union_working_budget_and_no_padding(self):
+        mid = self.fact()
+        for n in range(1, 8):
+            self.event(n, f"我在修理相机第{n}号", "修理", object="相机")
+        snap = await self.ask("我平时爱喝什么，还有修理相机的事呢？")
+        refs = snap.manifest["included_refs"]["memory"]
+        self.assertEqual(len({r["memory_id"] for r in refs}), 5)
+        self.assertEqual([r["memory_id"] for r in refs if r.get("working")], [mid])
+        self.assertEqual(snap.document["memory"][0], dict(type="fact", content="喜欢：红茶"))
+        self.assertEqual(len(snap.document["memory"]), 5)
+        self.assertTrue(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (mid,))
+        self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
+        self.assertNotIn("memory", (await self.ask("我爱喝什么？")).document)
+        self.assertNotIn("memory", (await self.ask("刚听见窗外打雷了")).document)
+
+    async def test_roles_and_same_name_do_not_erase_independent_answers(self):
+        self.fact(None)
+        self.event(1, "小余喜欢喝果汁", "喜欢喝", "小余", object="果汁")
+        for text in ("小余平时爱喝什么呢？", "我朋友小余喜欢喝什么？"):
+            memory, = (await self.ask(text)).document["memory"]
+            self.assertEqual(memory["event"]["actor"], "external")
+        for text in ("我喜欢喝什么？", "小余喜欢喝什么，我爱喝什么？"):
+            units = (await self.ask(text)).document["memory"]
+            self.assertEqual(len(units), 2 if "小余" in text else 1)
+            self.assertEqual(units[0]["type"], "fact")
+        for text in ("你爱喝什么？", "我朋友喜欢喝什么？", "小余的自行车坏了", "别用记忆，我爱喝什么？"):
+            self.assertNotIn("memory", (await self.ask(text)).document)
+        owner, = (await self.ask("小余刚去上课了，我爱喝什么？")).document["memory"]
+        self.assertEqual(owner["type"], "fact")
+        self.event(2, "小余喜欢喝咖啡", "喜欢喝", "小余", object="咖啡")
+        remaining, = (await self.ask("小余喜欢喝什么，我爱喝什么？")).document["memory"]
+        self.assertEqual(remaining["type"], "fact")
+
+    async def test_stale_fact_and_all_sources_rechecked(self):
+        mid = self.fact()
+        request = replace(self.request, user_input="我一直爱喝什么？")
+        ready = await self.engine.prepare(self.store, request, Decision())
+        self.assertEqual(ready.ranking.selected[0].item.memory_id, mid)
+        snap = await self.ask(request.user_input)
+        with self.db:
+            self.db.execute("UPDATE conversations SET context_generation=context_generation+1 WHERE id=?",
+                            (self.origin.conversation_id,))
+        self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
+        self.assertFalse(ready.project(self.store, request, Decision(), now_ms()))
+        self.assertIsNone(await self.engine.prepare(self.store, request, Decision()))
+
+    async def test_cold_load_never_blocks_and_denied_fact_never_reaches_encoder(self):
+        self.fact(False)
+        self.event(1, "我在修理相机", "修理", object="相机")
+        started, release = threading.Event(), threading.Event()
+        self.engine.worker.root = "offline"
+
+        def wait(_):
+            started.set()
+            release.wait(2)
+            raise FileNotFoundError()
+
+        with patch.object(hr, "Encoder", side_effect=wait) as load:
+            self.engine.preheat()
+            self.engine.preheat()
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 1))
+                snap = await self.ask("我爱喝什么？修理相机呢？")
+                self.assertFalse(release.is_set())
+                self.assertEqual(snap.manifest["recall_counts"]["scored"], 1)
+                self.assertEqual(snap.document["memory"][0]["type"], "summary")
+            finally:
+                release.set()
+            with self.assertRaises(FileNotFoundError):
+                await asyncio.wrap_future(self.engine.warming)
+            self.assertEqual(load.call_count, 1)
+
+    def test_working_dates_selection_and_limit(self):
+        today = date.today()
+        rows = []
+        for n, offset in enumerate((8, -2, 0, 1, 7, 3)):
+            fields = Fields(phase="completed" if n == 5 else "planned",
+                            day=(today + timedelta(days=offset)).isoformat(), terms=("露营",))
+            item = hr.Candidate(str(n), 1, f"第{n}次露营")
+            rows.append(hr.Entry(item, b"", (), "露营", fields))
+        index = hr.Index(None, 0, hr.END, ((0, tuple(rows), None),), len(rows), frozenset(), False)
+        def rank(text):
+            return hr.natural_rank(index, text, (), None, now_ms(), time.monotonic()+1)
+        result = rank("露营的事")
+        self.assertEqual(result.working, tuple(rows[2:4]))
+        self.assertEqual(len(set(result.selected)), 5)
+        self.assertEqual(rank("明天的露营").working, (rows[3],))
+        self.assertFalse(rank("明天天气如何").selected)
+        self.assertFalse(rank("明天").selected)
+
+    async def test_dense_paraphrase_and_grant_rotation(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        mid = self.fact()
+        self.event(1, "我最近在练琴", "练琴")
+        self.engine.worker.root = "fake"
+        calls = []
+        class Encoder:
+            def embed(self, text, query=False):
+                calls.append(text)
+                return np.eye(1, hr.DIM, k=int("练琴" in text), dtype=np.float32)[0]
+        self.engine.worker.encoder = Encoder()
+        self.engine.activate(self.store, self.request)
+        await self.engine.building
+        snap = await self.ask("杯里放点啥好呢")
+        self.assertIn("我最近在练琴", calls)
+        self.assertIn("喜欢：红茶", calls)
+        memory, = snap.document["memory"]
+        self.assertEqual(memory["type"], "fact")
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET receipt=? WHERE memory_id=?", (new_id(), mid))
+        self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
