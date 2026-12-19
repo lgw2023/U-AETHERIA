@@ -260,6 +260,35 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         query.calendar_intent(np.array([.7, .8]), encoder)
         self.assertFalse(query.week or query.appointment)
 
+    def test_calendar_question_needs_one_day_and_positive_margin(self):
+        from types import SimpleNamespace
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        idx = SimpleNamespace(names=set(), conflicts=set())
+        encoder = SimpleNamespace(calendar_vectors=(np.eye(2)[:1], np.eye(2)[1:]))
+        for text, vector, expected in (("明天我跟谁碰头？", [.63, .60], True),
+                                       ("明天我跟谁碰头？", [.63, .62], False),
+                                       ("明天我这边会起雾吗？", [.63, .80], False),
+                                       ("明天我出门", [.63, .50], False)):
+            query = hr.natural_recall.Query(text, idx, now_ms())
+            query.calendar_intent(np.array(vector), encoder)
+            self.assertEqual(query.appointment, expected)
+
+    def test_scoped_question_does_not_override_namesakes(self):
+        from types import SimpleNamespace
+        idx = SimpleNamespace(names={"顾楠"}, conflicts=set())
+        fields = Fields(actor="顾楠", people=(("顾楠", "p1"),), category="people")
+        row = hr.Entry(hr.Candidate("a", 1, "顾楠偏爱花草茶"), b"", ("顾楠",), "", fields)
+        def score(text):
+            return hr.natural_recall.Query(text, idx, now_ms()).scores(row, .56, ())
+        self.assertIsNotNone(score("顾楠一般喝哪种茶？"))
+        self.assertIsNone(score("顾楠呢？"))
+        self.assertIsNone(score("顾楠刚到家"))
+        idx.conflicts.add("顾楠")
+        self.assertIsNone(score("顾楠一般喝哪种茶？"))
+
     def test_named_embedding_is_scoped_to_the_participant_clause(self):
         from types import SimpleNamespace
         idx = SimpleNamespace(names={"阿文", "小乔"}, conflicts=set())

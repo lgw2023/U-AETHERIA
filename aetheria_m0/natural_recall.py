@@ -113,6 +113,7 @@ class Query:
             clauses = [part for part in parts if name in part]
             if len(clauses) == 1 and len(clauses[0].replace(name, "")) >= 3:
                 self.participant = clauses[0]
+        self.question = "?" in text or "？" in text
         self.grams = pairs(self.owner)
         self.named_grams = pairs(self.named)
         self.dates = {d[1].date().isoformat() for p in parts if (d := resolve(p, now))}
@@ -141,7 +142,10 @@ class Query:
             return
         positive, negative = anchors
         score = (positive @ vector).max()
-        if score >= .65 and score > (negative @ vector).max() + .02:
+        # An explicit first-person question on one exact day has more
+        # evidence than an unqualified week. Keep the negative comparison.
+        threshold = .60 if self.question and len(self.dates) == 1 and "我" in self.owner else .65
+        if score >= threshold and score > (negative @ vector).max() + .02:
             if self.next_week:
                 self.calendar_week()
             self.appointment = True
@@ -202,7 +206,10 @@ class Query:
                            for verb, key in (("吃", "preference.food"), ("喝", "preference.drink"),
                                              ("读", "interest.reading")))
             structured += int(activity)
-            if not (exact or fields or activity or plan and same_day
+            # A single named question uses its own clause embedding. Another
+            # speaker's clause, a bare name and namesakes cannot qualify.
+            direct = self.question and self.participant and f.actor in entry.names and similarity >= .55
+            if not (exact or fields or activity or direct or plan and same_day
                     or similarity >= 0.60 or grams and similarity >= 0.50):
                 return
         else:
