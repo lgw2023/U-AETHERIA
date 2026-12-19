@@ -198,6 +198,11 @@ static NSString *typedValue(NSString *key, id value) {
         @"instant":@"时刻",@"day":@"日",@"month":@"月",@"year":@"年",@"interval":@"区间",@"relative":@"相对时间"})[value] ?: value;
 }
 
+static NSString *memoryTitle(NSDictionary *item) {
+    NSString *content = stringValue(item[@"content"]);
+    return [item[@"automatic"] boolValue] ? [@"〔自动〕" stringByAppendingString:content] : content;
+}
+
 static NSString *typedDescription(NSDictionary *detail) {
     NSDictionary *data = detail[@"payload"], *labels = typedLabels();
     NSMutableString *text = [NSMutableString string];
@@ -1534,6 +1539,29 @@ static NSString *typedDescription(NSDictionary *detail) {
     [self controls];
 }
 
+- (BOOL)openReceipt:(NSDictionary *)receipt withdraw:(BOOL)withdraw {
+    if (!_online || _busy || _pending || _autoPending || _window.attachedSheet) return NO;
+    if (!_window) [self build];
+    [self closeOverview:nil];
+    [_window makeKeyAndOrderFront:nil];
+    _role.stringValue = _title;
+    [self fillSources];
+    [self clearAccepted];
+    [self clearPage];
+    _section.selectedSegment = 1;
+    _query = _keyword.stringValue = @"";
+    _notice.stringValue = @"正在核对自动保存的版本…";
+    if (withdraw) {
+        _pending = @{@"target_id":receipt[@"memory_id"], @"request_key":NSUUID.UUID.UUIDString,
+                     @"change":@{@"action":@"forget", @"expected_version":receipt[@"memory_version"]}};
+        [self retry:nil];
+    } else {
+        _accepted = receipt;
+        [self findAccepted:nil action:_viewAccepted];
+    }
+    return YES;
+}
+
 - (void)openAccepted:(NSButton *)sender {
     if (!_accepted || _busy || _pending) return;
     [self findAccepted:nil action:sender];
@@ -1572,7 +1600,7 @@ static NSString *typedDescription(NSDictionary *detail) {
         [self clearPage];
         self->_section.selectedSegment = 1;
         self->_query = self->_keyword.stringValue = @"";
-        [self->_items addItemWithTitle:stringValue(match[@"content"])];
+        [self->_items addItemWithTitle:memoryTitle(match)];
         self->_items.selectedItem.representedObject = match;
         self->_reviewAfterEvidence = action == self->_reviewAccepted && self->_canReviewAccepted && self->_routeAllowsMemory;
         self->_notice.stringValue = @"已保存到本机";
@@ -1665,7 +1693,7 @@ static NSString *typedDescription(NSDictionary *detail) {
         if (r[@"error"]) { self->_summary.stringValue = reason(r[@"error"]); return; }
         self->_listCursor = cursor(r);
         for (NSDictionary *item in r[@"items"]) {
-            NSString *text = stringValue(item[@"content"]);
+            NSString *text = memoryTitle(item);
             NSMenuItem *option = [[NSMenuItem alloc] initWithTitle:text.length ? text : @"来源不可用" action:nil keyEquivalent:@""];
             option.representedObject = item;
             [self->_items.menu addItem:option];
@@ -1735,6 +1763,8 @@ static NSString *typedDescription(NSDictionary *detail) {
             prior ? [NSString stringWithFormat:@"原版本 v%@　%@\n",item[@"base_version"],typedDescription(prior)] : @"",
             self.candidates ? @"待核对　" : @"已确认　", typedDescription(typed)];
     }
+    if ([item[@"automatic"] boolValue])
+        _summary.stringValue = [@"〔自动〕" stringByAppendingString:_summary.stringValue];
     NSURL *url = [self draftURL:item[@"id"]];
     NSString *draft = [_unsavedURL isEqual:url] ? _unsavedText :
         (url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil);

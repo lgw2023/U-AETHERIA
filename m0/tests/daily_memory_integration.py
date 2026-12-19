@@ -99,7 +99,70 @@ async def run(s):
     print("automatic admission, conflicts, rollback, switch, revoke and version withdrawal passed")
 
 
-async def main(dsh):
+async def receipts(s):
+    cognition(s, "mode", mode="local", revision=cognition(s, "status")["revision"])
+    terms = dict(maximum=None, days=None)
+    consent = cognition(s, "daily_review", **terms)
+    cognition(s, "daily_authorize", review=consent["review"], **terms)
+    driver = s.core.continuous
+    now = now_ms()
+    driver.clock = s.core.store.cognition_clock = lambda: now
+
+    async def send(text, proposal):
+        nonlocal now
+        s.endpoint.responder = lambda *_: "好呀。"
+        op = await submit(s, text)
+        await completed(s, op)
+        s.endpoint.responder = lambda *_: json.dumps(proposal)
+        s.delivery("presence", available=True, cognition_idle=True)
+        driver.tick()
+        await asyncio.wait_for(driver.task, 10)
+        s.delivery("retire")
+        now += INTERVAL
+        return op
+
+    async def status():
+        return (await call(s, "conversation_status"))["memory_receipts"]
+
+    mixed = "我朋友爱喝咖啡，我喜欢绿茶"
+    await send(mixed, fact(mixed, action="喜欢", object="绿茶"))
+    assert cognition(s, "status")["items"][0]["review_status"] == "pending" and not await status()
+    text = "我明天打算去旅游。"
+    await send(text, dict(plan(text, "去旅游"), content="owner 明天打算去旅游。"))
+    assert not cognition(s, "status")["items"][0].get("candidate_id") and not await status()
+    op = await send(text, plan(text, "去旅游"))
+    query = dict(query={"include_typed": True}, limit=5)
+    item, = (await call(s, "memory_search", **query))["items"]
+    assert item["automatic"]
+    d = item["typed"]
+    ref = dict(memory_id=item["id"], memory_version=1)
+    receipt = dict(**ref, status="auto_saved", plan_day=d["plan_day"], summary=text, chat_revoked=False)
+    assert await status() == {op: receipt}
+    await call(s, "assisted_recall_set", **ref, allow=False, review="")
+    assert await status() == {op: dict(receipt, chat_revoked=True)}
+    edit = dict(stamp=d["stamp"], payload=dict(d["payload"], content="我明天计划去旅游。"),
+                people={}, parents=d["parents"])
+    await call(s, "memory_review", target_id=item["id"], request_key=new_id(),
+               change=dict(action="correct", expected_version=1, typed=edit))
+    assert await status() == {op: "updated"}
+    updated, = (await call(s, "memory_search", **query))["items"]
+    assert not updated.get("automatic") and updated["typed"]["plan_day"] == d["plan_day"]
+    try:
+        await call(s, "memory_review", target_id=item["id"], request_key=new_id(),
+                   change=dict(action="forget", expected_version=1))
+    except Rejected as error:
+        assert str(error) == "version_conflict"
+    else:
+        raise AssertionError("stale withdrawal")
+    ref["memory_version"] = 2
+    review = await call(s, "assisted_recall_review", **ref)
+    assert not review["enabled"]
+    await call(s, "assisted_recall_set", **ref, review=review["review"], allow=True)
+    assert (await call(s, "assisted_recall_review", **ref))["enabled"]
+    print("silent review, invalid summary, plan receipt, revoke, stale withdrawal and reapproval passed")
+
+
+async def main(dsh, scenario):
     with TemporaryDirectory() as tmp, provider() as endpoint:
         root = Path(tmp).resolve()
         cfg = route(root, endpoint)
@@ -111,8 +174,9 @@ async def main(dsh):
         with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key, "AETHERIA_DEV_CONTINUOUS":"1",
                                      "AETHERIA_MEMORY_ONNX_DIR":str(root)}):
             async with boot(root, endpoint, dsh) as s:
-                await run(s)
+                await scenario(s)
 
 
 if __name__ == "__main__":
-    asyncio.run(main(Path(sys.argv[1]).resolve()))
+    for scenario in (run, receipts):
+        asyncio.run(main(Path(sys.argv[1]).resolve(), scenario))

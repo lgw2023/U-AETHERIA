@@ -94,6 +94,11 @@ class KeywordRetrieval:
                 item["more_evidence"] = len(refs) > 8
             if self.memory.assisted_version(item["id"],item["version"]):
                 item["assisted"] = True
+                if owner_review and self.db.execute("""
+                    SELECT 1 FROM memory_reviews a JOIN continuous_results r ON r.candidate_id=a.candidate_id
+                    WHERE a.id=? AND a.request_key='daily_' || r.attempt_id
+                """, (item["review_id"],)).fetchone():
+                    item["automatic"] = True
             items.append(item)
         next_cursor = None
         if len(rows) > limit:

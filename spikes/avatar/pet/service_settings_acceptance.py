@@ -1,6 +1,8 @@
 """A14 native settings and visible residency with an unconfigured live Host."""
 import argparse
 import asyncio
+from datetime import datetime, timedelta
+import json
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -200,7 +202,7 @@ def run(opts):
             assert opened["status"]["state"] == "unconfigured" and opened["draft"]["data_categories"] == BASE_CATEGORIES
             assert settings(pet, "open")["window"] == opened["window"]
             daily = opts.mode == "natural" and os.getenv("AETHERIA_DEV_CONTINUOUS") == "1"
-            receipt = apply(pet, a, memory=daily, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
+            receipt = apply(pet, a, memory=daily, calls=4 if daily else 3, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
             save(out/"first-settings.json", receipt)
             create_source(pet, core)
             scope = new_conversation(pet)
@@ -241,6 +243,28 @@ def run(opts):
                     assert "不限次数" in consent["cognition_state"] and "单独撤销" in consent["cognition_state"]
                     memory(pet, "cognition_confirm")
                     settled(pet, lambda r: "已开启日常自动保存" in r["cognition_state"])
+                    back(pet)
+                    from m0.tests.daily_memory_integration import plan
+                    text = "我明天打算去旅游。"
+                    a.responder = lambda _, archive: "去哪里呀？" if archive else json.dumps(plan(text, "去旅游"))
+                    day = (datetime.now() + timedelta(days=1)).strftime("%m/%d")
+                    send_from_field(pet, text)
+                    line = f"已自动保存　{text}（{day}）"
+                    inspect(pet, lambda r: line + "　查看　撤回" in r["history"])
+                    memory(pet, "receipt", label="查看")
+                    row = settled(pet, lambda r: "〔自动〕" in r["summary"])
+                    assert row["items"] == ["〔自动〕" + text] and text in row["evidence"]
+                    memory(pet, "recall")
+                    settled(pet, lambda r: r["use_preview"])
+                    memory(pet, "recall")
+                    settled(pet, lambda r: "已撤销" in r["notice"])
+                    inspect(pet, lambda r: line + " · 已撤销文字聊天用途" in r["history"])
+                    memory(pet, "close")
+                    memory(pet, "receipt", label="撤回")
+                    settled(pet, lambda r: "已在本机停止使用" in r["notice"] and not r["items"])
+                    inspect(pet, lambda r: line not in r["history"] and text in r["history"])
+                    result.update(receipt_links=True, version_revoked=True, source_retained=True)
+                    manager(pet)
                     choose(pet, "revoke", "尚未授权")
                     back(pet)
                     result.update(daily_consent_and_revoke=True)

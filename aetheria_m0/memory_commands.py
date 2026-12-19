@@ -1,4 +1,5 @@
 """Private Host socket validation for M1.1 Memory commands."""
+import json
 import re
 
 from .identity import Rejected
@@ -59,7 +60,8 @@ def memory_receipts(store, scope, grant, generation):
     """Local display only. Bound work by the route's admission cap, never read another scope."""
     rows = store.db.execute("""
         SELECT a.operation, h.content, o.status, o.expires_at, g.enabled, g.expires_at,
-               c.status, c.memory_id, t.memory_id, s.mode, auto.id
+               c.status, c.memory_id, t.memory_id, s.mode, auto.id,
+               saved.version, saved.content, ar.enabled, ev.qualifiers
         FROM live_admissions a INDEXED BY live_budget
         JOIN conversation_turns q USING(operation) JOIN turns v USING(operation)
         JOIN conversation_history h ON h.operation=a.operation AND h.entry_key='user'
@@ -77,6 +79,11 @@ def memory_receipts(store, scope, grant, generation):
         LEFT JOIN memory_tombstones t ON t.memory_id=c.memory_id
         LEFT JOIN memory_reviews auto ON (auto.owner_id, auto.character_id, auto.request_key)=
             (q.owner_id, q.character_id, 'daily_' || r.attempt_id) AND auto.candidate_id=c.id
+        LEFT JOIN memory_versions saved ON saved.memory_id=c.memory_id AND saved.status='active'
+            AND saved.permission_version=ch.permission_version
+            AND (auto.id IS NULL OR saved.review_id=auto.id)
+        LEFT JOIN assisted_recall ar ON (ar.memory_id,ar.version)=(saved.memory_id,saved.version)
+        LEFT JOIN memory_events ev ON (ev.memory_id,ev.version)=(saved.memory_id,saved.version)
         WHERE a.grant_id=? AND (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
           AND q.context_generation=? AND q.withdrawn_at IS NULL AND v.state='completed'
           AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns b WHERE b.operation=a.operation)
@@ -84,12 +91,22 @@ def memory_receipts(store, scope, grant, generation):
     """, (grant, *scope, generation))
     now = store.cognition_clock()
     result = {}
-    for op, text, state, expiry, enabled, until, candidate, mid, forgotten, mode, automatic in rows:
+    for (op, text, state, expiry, enabled, until, candidate, mid, forgotten, mode, automatic,
+         version, summary, chat_enabled, qualifiers) in rows:
         if not automatic and not remember_request(text):
             continue
         receipt = "not_saved"
         if candidate == "accepted" and mid and not forgotten:
-            receipt = "auto_saved" if automatic else "saved"
+            if automatic and not version:
+                # The original version has been replaced. Retire both actions.
+                receipt = "updated"
+            elif automatic:
+                receipt = dict(status="auto_saved", memory_id=mid, memory_version=version,
+                               summary=summary, chat_revoked=chat_enabled == 0)
+                if qualifiers and (day := json.loads(qualifiers).get("plan_day")):
+                    receipt["plan_day"] = day
+            else:
+                receipt = "chat_revoked" if chat_enabled == 0 else "saved"
         elif candidate == "pending":
             receipt = "review"
         elif (state in ("pending", "admitted") and enabled and mode == "local"

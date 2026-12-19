@@ -33,6 +33,9 @@ static NSString *failure(NSString *code) {
     return messages[code] ?: @"连接或请求失败，请确认 Host 已启动后重试";
 }
 
+@interface QuickChat () <NSTextViewDelegate>
+@end
+
 @implementation QuickChat {
     NSWindow *_window;
     MemoryWindow *_memory;
@@ -85,6 +88,8 @@ static NSString *failure(NSString *code) {
     NSMutableArray<NSDictionary *> *_pages;
     NSDictionary<NSNumber *, NSValue *> *_ranges;
     NSDictionary *_focus, *_memoryReceipts;
+    NSDictionary<NSValue *, NSDictionary *> *_receiptLinks;
+    BOOL _separatedPages;
     NSNumber *_readingRecord;
     NSUInteger _recordOffset;
     CGFloat _restoredY;
@@ -185,7 +190,11 @@ static NSString *failure(NSString *code) {
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inputChanged:)
             name:NSTextDidChangeNotification object:view];
     }
-    else _history = view;
+    else {
+        _history = view;
+        view.richText = YES;
+        view.delegate = self;
+    }
     [view setAccessibilityLabel:editable ? @"消息输入" : @"聊天历史"];
     return scroll;
 }
@@ -566,6 +575,21 @@ static NSString *failure(NSString *code) {
 - (void)openProfile:(id)sender {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
+- (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
+    // Only links installed on a local receipt are actionable. Never open chat text as a URL.
+    if (view != _history || index >= view.string.length) return YES;
+    NSRange range;
+    id token = [view.textStorage attribute:NSLinkAttributeName atIndex:index effectiveRange:&range];
+    NSDictionary *action = _receiptLinks[[NSValue valueWithRange:range]];
+    if (!action || ![token isEqual:link] || !_memoryButton.enabled) return YES;
+    NSDictionary *receipt = _memoryReceipts[action[@"operation"]];
+    if (![receipt isEqual:action[@"receipt"]]) return YES;
+    [self clearBasis];
+    if (![_memory openReceipt:receipt withdraw:[action[@"withdraw"] boolValue]])
+        _notice.stringValue = @"请先完成角色记忆窗口中的操作。";
+    return YES;
+}
+
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
 - (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; ++_resetBindingRevision; [self stop]; }
@@ -776,7 +800,7 @@ static NSString *failure(NSString *code) {
     [_pages removeAllObjects];
     _ranges = nil;
     _readingRecord = nil;
-    _focus = _memoryReceipts = nil;
+    _focus = _memoryReceipts = _receiptLinks = nil;
     _pageStatus.stringValue = @"正在读取…";
     [self clearBasis];
     [_turns removeAllItems];
@@ -1275,9 +1299,11 @@ static NSString *failure(NSString *code) {
     }
     NSDictionary *page = [r[@"page"] isKindOfClass:NSDictionary.class] ? r[@"page"] : nil;
     NSDictionary *receipts = [r[@"memory_receipts"] isKindOfClass:NSDictionary.class] ? r[@"memory_receipts"] : @{};
-    if (!page && !_browsing && !_read && !_readError && [_seq isEqual:r[@"high"]]
-        && ![_memoryReceipts isEqual:receipts]) page = _focus;
+    BOOL refreshReceipts = !page && !_read && !_readError && (_browsing || [_seq isEqual:r[@"high"]])
+        && ![_memoryReceipts isEqual:receipts];
+    if (refreshReceipts) page = _focus;
     if (page) _memoryReceipts = receipts;
+    NSMutableDictionary<NSValue *, NSDictionary *> *links = [NSMutableDictionary dictionary];
     NSMutableArray<NSValue *> *tags = [NSMutableArray array];
     NSDictionary *oldRanges = _ranges;
     NSRange selection = _history.selectedRange;
@@ -1301,11 +1327,11 @@ static NSString *failure(NSString *code) {
     NSRange locatedMatch = NSMakeRange(NSNotFound, 0);
     if (page) {
         BOOL older = [_read isEqual:@"older"], newer = [_read isEqual:@"newer"];
-        _browsing = older || newer || located || [_read isEqual:@"all"];
+        if (!refreshReceipts) _browsing = older || newer || located || [_read isEqual:@"all"];
         NSDictionary *previous = _focus;
         NSSet *nextIDs = [NSSet setWithArray:[page[@"items"] valueForKey:@"seq"]];
-        BOOL separated = NO;
-        if (_browsing) {
+        BOOL separated = refreshReceipts && _separatedPages;
+        if (_browsing && !refreshReceipts) {
             NSNumber *anchor = nil;
             for (NSNumber *key in oldRanges) {
                 if (NSLocationInRange(visibleIndex,[oldRanges[key] rangeValue])) { anchor = key; break; }
@@ -1322,9 +1348,11 @@ static NSString *failure(NSString *code) {
         }
         _readingRecord = nil;
         _focus = page;
-        [_pages removeAllObjects];
-        [_pages addObject:page];
-        if (_browsing && !located && ![_read isEqual:@"all"] && previous && _pages.count < HistoryPageLimit) {
+        if (!refreshReceipts) {
+            [_pages removeAllObjects];
+            [_pages addObject:page];
+        }
+        if (!refreshReceipts && _browsing && !located && ![_read isEqual:@"all"] && previous && _pages.count < HistoryPageLimit) {
             // A byte-limited page traversed in reverse may intersect the preserved
             // page without containing the reader's anchor. Keep its other records.
             NSMutableArray *remaining = [NSMutableArray array];
@@ -1340,6 +1368,7 @@ static NSString *failure(NSString *code) {
         for (NSDictionary *part in _pages) [rows addObjectsFromArray:part[@"items"]];
         [rows sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"seq" ascending:YES]]];
         NSNumber *divider = nil;
+        _separatedPages = separated;
         if (separated && _pages.count == 2) {
             NSNumber *left = [_pages.firstObject[@"items"] firstObject][@"seq"];
             NSNumber *right = [_pages.lastObject[@"items"] firstObject][@"seq"];
@@ -1369,12 +1398,31 @@ static NSString *failure(NSString *code) {
                 }
                 [added appendFormat:@"%@　%@\n", speaker, content];
                 if ([kind isEqual:@"assistant"] && row[@"operation"]) {
-                    NSString *code = receipts[row[@"operation"]];
+                    id entry = receipts[row[@"operation"]];
+                    NSDictionary *detail = [entry isKindOfClass:NSDictionary.class] ? entry : nil;
+                    NSString *code = detail ? detail[@"status"] : entry;
                     NSString *label = @{@"queued":@"已排队", @"review":@"需确认 · 打开角色记忆",
-                        @"saved":@"已保存到本机", @"auto_saved":@"已自动保存 · 可在角色记忆中管理", @"not_saved":@"未保存"}[code ?: @""];
+                        @"saved":@"已保存到本机", @"updated":@"已更新版本",
+                        @"chat_revoked":@"已保存到本机 · 已撤销文字聊天用途",
+                        @"auto_saved":@"已自动保存", @"not_saved":@"未保存"}[code ?: @""];
                     if (label) {
                         NSUInteger at = added.length;
-                        [added appendFormat:@"　　 记忆 · %@\n", label];
+                        [added appendFormat:@"　　 记忆 · %@", label];
+                        if (detail && [code isEqual:@"auto_saved"]) {
+                            [added appendFormat:@"　%@", detail[@"summary"]];
+                            NSString *day = detail[@"plan_day"];
+                            if (day.length == 10)
+                                [added appendFormat:@"（%@/%@）",[day substringWithRange:NSMakeRange(5,2)], [day substringFromIndex:8]];
+                            if ([detail[@"chat_revoked"] boolValue]) [added appendString:@" · 已撤销文字聊天用途"];
+                            for (NSString *action in @[@"查看", @"撤回"]) {
+                                [added appendString:@"　"];
+                                NSRange range = NSMakeRange(added.length, action.length);
+                                [added appendString:action];
+                                links[[NSValue valueWithRange:range]] = @{@"operation":row[@"operation"],
+                                    @"receipt":detail, @"withdraw":@([action isEqual:@"撤回"])};
+                            }
+                        }
+                        [added appendString:@"\n"];
                         [tags addObject:[NSValue valueWithRange:NSMakeRange(at, added.length-at)]];
                     }
                 }
@@ -1450,6 +1498,13 @@ static NSString *failure(NSString *code) {
     for (NSValue *tag in tags)
         [storage addAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],
             NSForegroundColorAttributeName:NSColor.secondaryLabelColor} range:tag.rangeValue];
+    // Keep local IDs and ledger metadata out of copied rich text.
+    if (page) _receiptLinks = links;
+    for (NSValue *key in links) {
+        [storage addAttribute:NSLinkAttributeName value:NSUUID.UUID.UUIDString range:key.rangeValue];
+        if ([links[key][@"withdraw"] boolValue])
+            [storage addAttribute:NSToolTipAttributeName value:@"停止使用这条记忆，保留原始聊天" range:key.rangeValue];
+    }
     _committedLength = storage.length;
     if (!_browsing && [_seq isEqual:r[@"high"]] && _delta.length)
         [storage replaceCharactersInRange:NSMakeRange(storage.length,0)
@@ -1477,7 +1532,7 @@ static NSString *failure(NSString *code) {
                     [[storage.string substringWithRange:restored] isEqual:selectedText]) [_history setSelectedRange:restored];
             }
             if (NSLocationInRange(visibleIndex,old) && (_browsing || !atEnd)) {
-                NSUInteger position = now.location + visibleIndex - old.location;
+                NSUInteger position = now.location + MIN(visibleIndex - old.location, now.length - 1);
                 NSUInteger target = [layout glyphIndexForCharacterAtIndex:position];
                 CGFloat y = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].origin.y;
                 CGFloat height = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].size.height;
@@ -1618,6 +1673,15 @@ static NSString *failure(NSString *code) {
         return;
     }
     if ([action isEqual:@"memory"]) {
+        if ([command[@"memory"] isEqual:@"receipt"]) {
+            [_history.textStorage enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0, _history.string.length)
+                options:0 usingBlock:^(id link, NSRange range, BOOL *stop) {
+                if (link && [[self->_history.string substringWithRange:range] isEqual:command[@"label"]]) {
+                    *stop = YES;
+                    [self->_history clickedOnLink:link atIndex:range.location];
+                }
+            }];
+        }
         if ([command[@"memory"] isEqual:@"open"] && _memoryButton.enabled) [_memoryButton performClick:nil];
         evidence(@{@"kind":@"chat_probe", @"action":action, @"memory":[_memory probe:command]});
         return;
