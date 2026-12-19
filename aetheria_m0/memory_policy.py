@@ -108,12 +108,22 @@ def questionable_basis(payload):
 
 
 def explicit(payload, basis):
-    if (basis != "explicit" or payload.get("actor") != "owner" or payload["kind"] != "event"
+    # An owner plan may mention a companion. It still needs its own time
+    # evidence and independent review; a person claim cannot take this path.
+    planned = payload.get("phase") == "planned" and payload.get("modality") == "planned"
+    if ((basis != "explicit" and not (planned and basis == "third_party"))
+            or payload.get("actor") != "owner" or payload["kind"] != "event"
             or payload["modality"] not in ("asserted", "planned")
             or payload["phase"] not in ("planned", "in_progress")
             or payload.keys() & {"recipient", "object_person", "invalid_at"}
             or not all(clean(t) for t in (payload["quote"], payload["content"]))):
         return False
+    if payload["phase"] == "planned":
+        # Immediate errands and incidental choices can be labelled planned
+        # by both models. Require a shared time reference for auto-save.
+        from .plan_calendar import shared_time
+        if not planned or not shared_time(payload):
+            return False
     # An ordinary recurring occasion is not the conditional modality.
     if any(full_message_claim.FRAMED.search(t) or any(marker in compact(t) for marker in _UNCERTAIN)
            for t in (payload["content"], payload.get("condition", ""))):

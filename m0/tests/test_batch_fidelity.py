@@ -44,6 +44,18 @@ class FidelityTests(unittest.TestCase):
         policy["plan"]["auto"] = False
         self.assertFalse(audit.request(proposals, bases, policy))
 
+    def test_only_timed_owner_plans_advance_to_review(self):
+        from aetheria_m0.memory_policy import explicit
+        def plan(quote, summary, literal, basis="explicit"):
+            return explicit(dict(kind="event", actor="owner", phase="planned", modality="planned",
+                                 quote=quote, content=summary, time_quote=literal), basis)
+        self.assertFalse(plan("我去买点心，顺便也尝一口好了。", "我去买点心。", ""))
+        self.assertFalse(plan("明天去书店，我先买点心。", "我买点心。", "明天"))
+        self.assertFalse(plan("下周五我去补鞋。", "周五我去补鞋。", "周五"))
+        self.assertTrue(plan("周六我和舅舅去看展。", "我周六和舅舅去看展。", "周六", "third_party"))
+        self.assertTrue(plan("我下周三去取鞋。", "我下周三去取鞋。", ""))
+        self.assertFalse(plan("我明天和舅舅去看展。", "我明天和舅舅去看展。", "明天", "reported"))
+
     def test_relations_preserve_identity_ambiguity_and_direction(self):
         from aetheria_m0.batch_match import compare
         ref = dict(mention="夏雨", external_id="p1")

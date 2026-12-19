@@ -49,6 +49,19 @@ _CLAUSE = re.compile(r"[，,。；;！？!?\n]")
 _MOVE = ("改到", "改成", "改至", "挪到", "推迟到", "提前到", "改期")
 
 
+def shared_time(payload):
+    quote, summary = payload["quote"], payload["content"]
+    literal = payload.get("time_quote", "").strip()
+    if literal and literal not in quote:
+        return False
+    if len(literal) >= 2 and literal in summary and not _DAY.search(literal):
+        return True
+    source = [_day_key(m.group()) for m in _DAY.finditer(quote)]
+    stated = [_day_key(m.group()) for m in _DAY.finditer(summary)]
+    return bool(stated and len(set(stated)) == 1 and stated[0] in source
+                and (not literal or any(_day_key(m.group()) == stated[0] for m in _DAY.finditer(literal))))
+
+
 def mentions_day(text, literal):
     return any(match.group() == literal for match in _DAY.finditer(text))
 
