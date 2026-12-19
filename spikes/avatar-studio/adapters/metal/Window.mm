@@ -140,7 +140,7 @@ struct PulseFrame {
     [_surface removeFromSuperlayer];
     _surface = nil;
     if (_engine && _engine->pool.file)
-        os_log(OS_LOG_DEFAULT,"C03 texture pool peak %{public}zu bytes",_engine->pool.peak);
+        os_log(OS_LOG_DEFAULT,"Stage texture pool peak %{public}zu bytes",_engine->pool.peak);
     _engine.reset();
     _busy = NO;
 }
@@ -219,7 +219,22 @@ struct PulseFrame {
     _origin = mono();
     _motion.caps = r.caps;
     _motion.stage = {};
-    _motion.stage.index = r.pool.index;
+    _motion.stage.index = r.pool.floating ? nil : r.pool.index;
+    _motion.floating = {};
+    _motion.floating.rig = r.pool.floating;
+    _motion.nextFloat = _motion.floating;
+    TapZones zones;
+    if (r.pool.floating) {
+        auto rect = [&](int i) {
+            NSArray *a=r.pool.floating[@"zones"][i];
+            return CGRectMake([a[0] doubleValue],[a[1] doubleValue],[a[2] doubleValue],[a[3] doubleValue]);
+        };
+        zones.head=rect(0);
+        zones.face=rect(1);
+        zones.leftHand=rect(2);
+        zones.rightHand=rect(3);
+    }
+    _pointer.tapZones=zones;
     _motion.last = -1;
     _motion.attention = {};
     _motion.shown = {};
@@ -465,6 +480,10 @@ struct PulseFrame {
         _fractionX = abs(delta)<1 ? delta : 0;
     }
     _seq = f.sequence;
+#ifdef NATIVE_DESKTOP
+    if (_event.type == Input::release && _event.action >= Event::tapHead && _event.action <= Event::tapBody)
+        [desktop.audio playCue:AudioCueTouch];
+#endif
     _event = {};
     if (_pointer) {
         Texture next = _pointer.published ?: r->texture(r->w,r->h,true);
@@ -550,7 +569,7 @@ struct PulseFrame {
     // A skipped tick neither publishes nor consumes input. Query the active
     // Space only on ticks that can actually advance the renderer.
     const auto &stage = _motion.stage;
-    if (!_tap && ![_pointer hasPendingInput] && stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
+    if (!desktop.audio.reading && !_tap && ![_pointer hasPendingInput] && stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
         _event.type == Input::none && _motion.attention.phase == Attention::idle &&
         !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
         !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
@@ -583,7 +602,13 @@ struct PulseFrame {
     if (_pointer && !first && _event.type == Input::none) _event = [_pointer take];
     if (_event.type != Input::none && _invitation) [self cancelPulse];
     _previous = _motion.attention;
-    if (!_motion.next(t, _event, p) && !compare)
+    optional<double> mouthOpen;
+    bool narrating = false;
+#ifdef NATIVE_DESKTOP
+    narrating = desktop.audio.reading;
+    if (narrating) mouthOpen = desktop.mouthOpen;
+#endif
+    if (!_motion.next(t, _event, p, mouthOpen, narrating) && !compare)
         return;
     if (![self valid:f]) {
         _motion.attention = _previous;
@@ -797,6 +822,10 @@ struct PulseFrame {
             if (event && self->_motion.invite == -2) self->_invitation = event;
         }
     }
+#ifdef NATIVE_DESKTOP
+    if (accepted && [packet[@"memoryCommittedPulse"] boolValue])
+        [desktop.audio playCue:AudioCueRemembered];
+#endif
     if (accepted) self->_generation++;
     if (protocol) [self reply:accepted];
     else record(@"signal", @{@"accepted" : @(accepted)});
@@ -927,6 +956,7 @@ struct PulseFrame {
         if (![self->_motion.binding isEqual:binding]) {
             [self cancelPulse];
             self->_generation++;
+            [desktop.audio stop];
             self->_motion.binding = binding;
             self->_motion.packet = nil;
             [self->_motion.seen removeAllObjects];
@@ -940,12 +970,16 @@ struct PulseFrame {
         [self releaseStage];
         self->_file = path;
         self->_event = {};
+        // Drop gestures and one-shot feedback from the old appearance.
+        // Keep the binding, sequence fence and retired identities.
         self->_motion.pending = {};
         self->_motion.waveRequested = false;
         self->_motion.baseline = {};
         self->_displayed = 0;
         self->_pulsing = NO;
         [self open];
+        self->_motion.floating.seen = [self->_motion.packet[@"sequence"] longLongValue];
+        self->_motion.floating.reviewing = [self->_motion.packet[@"hasPendingReflection"] boolValue];
         [self->_window orderFrontRegardless];
         [desktop positionBadges];
     };
@@ -1021,6 +1055,23 @@ int main(int argc, char **argv) {
             StagePool::decode(r.pool.file,r.pool.start,r.pool.images[name]);
         }
         r.setup([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Audit.metal"]);
+        // Validate the entire clip library and both local donors before
+        // replacing a working signed snapshot, even when idle renders fine.
+        if (r.pool.floating) {
+            auto probe = [&](Pose p) {
+                check(r.pose(p,false),"float preflight");
+                auto test=r.encode(false,false);
+                [test commit];
+                [test waitUntilCompleted];
+                unsigned *bits=(unsigned *)r.status.contents;
+                check(test.status==MTLCommandBufferStatusCompleted && !bits[0] && bits[1]==r.expectedMask,
+                      "float coverage");
+            };
+            for (NSString *key in r.pool.images) @autoreleasepool {
+                probe({.frameKey=key});
+            }
+            probe({.blink=1,.open=1});
+        }
         if (!r.pose({},false)) return 8;
         auto cmd = r.encode(true,false);
         [cmd commit];

@@ -23,6 +23,7 @@ typedef void (^AudioStream)(AVAudioPCMBuffer *_Nullable pcm); // nil = end
 // persisted here. The host owns profile selection, consent and persistence.
 @interface AudioEngine : NSObject
 @property(nonatomic, copy, nullable) AudioPose onPose;
+@property(nonatomic, readonly) BOOL reading;
 @property(nonatomic) BOOL muted;
 @property(nonatomic) BOOL quiet;
 @property(nonatomic) BOOL readReplies;       // default NO

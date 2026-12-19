@@ -12,6 +12,8 @@
             if (self->_switching || [health[@"frames"] integerValue] < frames+5 || !panel.visible) return;
             NSCAssert([health[@"poolPeak"] unsignedIntegerValue] <= (24u<<20), @"LRU");
             frames = [health[@"frames"] integerValue];
+            fprintf(stderr,"switch step=%d pid=%d frames=%ld active=%.8s peak=%lu\n",step,getpid(),
+                    (long)frames,self->_activeStage.UTF8String,(unsigned long)[health[@"poolPeak"] unsignedIntegerValue]);
             if (step==0) {
                 NSCAssert(first.length && self->_stages, @"signed start");
                 [self changeAvatar:[self->_root stringByAppendingPathComponent:@"second.avatar"] key:nil];
@@ -115,6 +117,54 @@
                 NSCAssert(!tip.visible, @"close revokes draw");
                 [timer invalidate];
             }
+        }];
+    }
+    if ([mode isEqual:@"audio"]) {
+        // Synthetic Core and isolated profile. Test the UI boundary without
+        // prompting for Focus access or driving a physical output device.
+        __block NSInteger deliveries = 0, stops = 0;
+        __weak Desktop *weak = self;
+        _chat.readReply = ^(NSString *text) {
+            NSCAssert(text.length && weak.audio.readReplies, @"opted-in reply");
+            ++deliveries;
+        };
+        _chat.stopAudio = ^{ ++stops; [weak.audio stop]; };
+        __block int step = 0;
+        [NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(NSTimer *timer) {
+            if (!self->_companion.binding.count) return;
+            NSMenu *menu = self->_sounds;
+            if (!step) {
+                NSCAssert(!self.audio.readReplies && self.audio.feedback && !self.audio.muted, @"audio defaults");
+                [menu performActionForItemAtIndex:1];
+                [[menu itemAtIndex:3].submenu performActionForItemAtIndex:1];
+                [[menu itemAtIndex:4].submenu performActionForItemAtIndex:0];
+                NSCAssert(self.audio.rate == .4f && self.audio.volume == .2f, @"rate and volume");
+                [menu performActionForItemAtIndex:0];
+                NSCAssert(self.audio.muted, @"mute");
+                [menu performActionForItemAtIndex:0];
+                [self shortcut:self->_commands[0]];
+                NSCAssert(self.audio.quiet, @"quiet");
+                [self shortcut:self->_commands[0]];
+                [self chat:nil];
+            } else if (step == 1) {
+                [self->_chat probe:@{@"chat":@"inspect"}];
+                if (!chatReady) return;
+                [self->_chat probe:@{@"chat":@"input",@"text":@"你好"}];
+                [self->_chat probe:@{@"chat":@"send"}];
+            } else if (step == 2) {
+                if (!deliveries) return;
+            } else if (step == 7) {
+                NSCAssert(deliveries == 1, @"no snapshot replay");
+                stops = 0;
+                [self->_chat probe:@{@"chat":@"input",@"text":@"下一条"}];
+                NSCAssert(stops, @"typing stops");
+                stops = 0;
+                [self->_chat probe:@{@"chat":@"close"}];
+                NSCAssert(stops, @"close stops");
+                fprintf(stderr,"audio menu, single reply, typing and close passed\n");
+                [timer invalidate];
+            }
+            ++step;
         }];
     }
     if ([mode isEqual:@"chat"]) {

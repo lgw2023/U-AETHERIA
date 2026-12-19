@@ -17,6 +17,31 @@ node compare.cjs "$PAGE" "$OUT/compare" "$INDEX" "$OUT/checked.avatar"
 
 compare.cjs 对照离线页指定的角色，取 0、1、2、3 秒预乘像素，报告平均与最大通道差、超差像素和 alpha 128 跨界数。脚本仅拦截大面积偏差。只有 compare 模式把四帧异步拷到共享缓冲区，正常路径只在 GPU 完成后读两个状态字。
 
+## F-P1 · 可悬浮的完整画面包
+
+`FLOATMT1` 对应 `float-v1`。离线准备器仅接受已登记的蓝色大肥鱼 Q 版母版。运行时读取角色包的状态表、表情索引、局部替换区、关节、触区和帧轨道。旧 `AVATAR-STUDIO/1` 与 `C03METAL` 沿用各自的绑定与绘制路径。
+
+在本目录使用带 Pillow 的 Python、macOS 和 Xcode。SAMPLE 指向含有 sample.json 的原件目录。OUT 为仓库外的新目录。下列命令只准备本机验证包，原画、导出包和测试输出均不提交。
+
+```sh
+umask 077
+mkdir -p "$OUT/matrix"
+python3 float_pack.py "$SAMPLE" "$OUT/float.avatar"
+bash build.sh "$OUT"
+xcrun clang++ -std=c++20 -O3 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FloatTests.mm -o "$OUT/FloatTests"
+"$OUT/FloatTests" "$OUT/float.avatar" Audit.metal "$OUT/matrix"
+python3 preview.py "$OUT/MetalPreview" "$OUT/float.avatar"
+```
+
+矩阵为 576×768 预乘 BGRA。检查八张正面表情、四轴端点、481 个待机时刻、状态信号、音频静音、打断和动作序列。旧包用同一个 MetalPreview 的 compare 输出逐帧与 R-P3 留存的四张 BGRA 做 cmp。正式宿主只允许通过原有 P-256 签名、隔离渲染和原子导入流程加载。切换前校验所有帧的摘要与覆盖、眼口组合和中性帧。坏候选保留上一个角色。冷启动时无有效包则保留聊天。
+
+### 资产边界
+
+- `lgw/feiyu-r01` 记录 55 个源文件名，53 张不同原件。Q 版有 38 个位置、37 张不同 PNG，含 8 张半身。全身 1086×1448，半身 1086×1260。其余 16 张为类真人。样本清单 SHA-256 为 `917611becf28d90eac76c6021f8c8c761f78e4d1d3382532bef1a82163f3b1ec`。
+- `lgw/feiyu-studio-r01` 的母版为全身 E02，SHA-256 为 `07e6f31b72f52f04b656e067eda4d16470d68cd238d76367f351e6cf5ec299d7`。R01 编译包 `6a4dfa88` 的 23 张纹理全部进入旧 pose-v1。包含头、帽、发、眼、嘴、蝴蝶结、领带、衣裙、围裙、袖、手、脚、尾柄、尾鳍和微透明边缘。input 的黑白分区只是归属掩码。编译后的眼嘴和尾鳍与周围像素互斥，没有可单独移开的底图。
+- 新包从原始全身图缩至 543×724。使用 E01–E08、吃饭与工作各四张、四向步态的 11 张迈步和过渡图，共 27 张。侧背静立、半身、类真人、社区参考、未验收补绘和第三方绑定均未使用。E02 用 E06 眼区做闭眼停帧、E03 嘴区做说话开合。没有逐级眼睑、音素或独立挥手素材。完整母版共用一个逆采样场，尾柄到鳍尖连续偏移，纵向导数下界 0.8。眼口区底图和替换源都需满足 alpha ≥ 250/255。GPU 同步检查裁边、预乘颜色与上中下覆盖。命中测试仍读最近一次安全提交的单像素，阈值 128。
+- 单击身体轮换表情，头部害羞、脸部惊讶、手部或双击轻跃。Option 单击吃饭，Shift 单击工作，Command 单击踱步。对话或邀请可中断动作。音效遵守勿扰和专注状态，朗读默认关闭。邀请使用原宿主的呈现证据与撤销机制。外观切换不更换聊天绑定。
+
 ## 支持范围
 
 - 刚性包沿用单侧歪头、双向注视、呼吸归零和睁眼补绘。离线使用 PoseEvaluator 和 tiltEvaluator 生成中性顶点与四组参考，原生装载逐顶点校验。运行时以解析旋转、局部插值和位移重建。无角色名、画布尺寸、固定部件标识或帧库依赖。拖动改变注视和歪头，标题栏可移动窗口。行走、音素口型和默认桌宠接管尚未接入。

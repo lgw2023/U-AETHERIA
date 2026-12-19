@@ -20,7 +20,9 @@ struct StageAudit {
         auto &pool = r.pool;
         NSDictionary *row = @{
             @"sha256":sha, @"seq":@(seq), @"t":@(now), @"ms":@((now-started)*1000),
-            @"face":faceName(p.face), @"blink":@(p.blink), @"dy":@(p.dy), @"open":@(p.open),
+            @"adapter":pool.index[@"adapter"],
+            @"pose":@[@(p.floating.x),@(p.floating.y),@(p.floating.z),@(p.floating.w)],
+            @"face":p.frameKey ?: (pool.floating ? pool.floating[@"faces"][p.face] : faceName(p.face)), @"blink":@(p.blink), @"dy":@(p.dy), @"open":@(p.open),
             @"color":@(p.color), @"sway":@[@(p.sway.x),@(p.sway.y),@(p.sway.z),@(p.sway.w)],
             @"wave":@(p.wave), @"walk":@(p.walk), @"page":@(p.book), @"work":@(p.work),
             @"cache":@(pool.resident), @"peak":@(pool.peak), @"decodes":@(pool.misses),
