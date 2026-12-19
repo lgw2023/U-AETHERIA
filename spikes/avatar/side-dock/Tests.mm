@@ -1,3 +1,6 @@
+#include <mach/mach.h>
+#include <sys/resource.h>
+#import "DockChatView.h"
 #import "DockMockChatService.h"
 #import "PerchGeometry.h"
 #import "PerchAvatarLayer.h"
@@ -24,6 +27,7 @@
 @end
 
 @interface PerchPanel (Tests)
+- (void)lostFocus;
 - (void)observeMovement:(NSPoint)point;
 - (void)sampleProximity:(NSPoint)point at:(CFTimeInterval)time;
 - (void)selectSide:(NSMenuItem *)item;
@@ -188,6 +192,210 @@ void expectTarget(PerchPanel *p, NSPoint local, NSWindow *target) {
         assert(deadline.timeIntervalSinceNow > 0);
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
     }
+}
+
+NSEvent *key(NSWindow *window, unsigned short code, NSEventModifierFlags flags = 0) {
+    NSString *chars = code == 53 ? @"\033" : @"\r";
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
+        timestamp:0 windowNumber:window.windowNumber context:nil characters:chars
+        charactersIgnoringModifiers:chars isARepeat:NO keyCode:code];
+}
+
+NSView *findControl(NSView *view, NSString *text) {
+    if ([view.toolTip isEqual:text] || ([view isKindOfClass:NSTextField.class] &&
+        [[(NSTextField *)view stringValue] containsString:text])) return view;
+    for (NSView *child in view.subviews) {
+        NSView *match = findControl(child,text);
+        if (match) return match;
+    }
+    return nil;
+}
+
+void press(NSView *view, NSString *hint) {
+    NSButton *b = (NSButton *)findControl(view,hint);
+    assert([b isKindOfClass:NSButton.class] && !b.hiddenOrHasHiddenAncestor);
+    assert([b sendAction:b.action to:b.target]);
+}
+
+void testLiquid() {
+    using namespace perch;
+    for (CGFloat t : {.01,.2,.5,.99,1.}) {
+        CGSize size = {mix(width,expandedWidth,t),mix(height,expandedHeight,t)};
+        CGPathRef right = liquid(size, lift, t, true, PerchRight);
+        CGPathRef left = liquid(size, lift, t, true, PerchLeft);
+        for (int x = 0; x < size.width; x += 5)
+            for (int y = 0; y < size.height; y += 5)
+                assert(CGPathContainsPoint(left,nullptr,{x+.25,y+.25},false) ==
+                       CGPathContainsPoint(right,nullptr,{size.width-x-.25,y+.25},false));
+        if (t == 1) assert(CGRectGetWidth(CGPathGetPathBoundingBox(left)) == 376);
+        CGPathRelease(right);
+        CGPathRelease(left);
+    }
+    for (PerchDockSide side : {PerchLeft,PerchRight}) {
+        for (CGFloat h : {400.,552.,864.}) {
+            NSRect safe = NSMakeRect(-1380,58,1200,h);
+            for (CGFloat y : {-300.,420.,1900.}) {
+                NSRect frame = expandedFrame({side,safe,{0,y},PerchDark});
+                assert(NSContainsRect(safe,frame));
+                assert(side == PerchLeft ? NSMinX(frame)==NSMinX(safe) : NSMaxX(frame)==NSMaxX(safe));
+                if (y < 0) assert(NSMinY(frame)==NSMinY(safe));
+                if (y > 1000) assert(NSMaxY(frame)==NSMaxY(safe));
+            }
+        }
+    }
+}
+
+void testWhisper() {
+    NSString *domain = [@"org.uaetheria.side-dock.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:nil];
+    PerchView *view = [[PerchView alloc] initWithAvatar:avatar];
+    PerchPanel *p = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
+    [p connectChat:[DockMockChatService new]];
+    [p present];
+    for (PerchDockSide side : {PerchRight,PerchLeft}) {
+        NSMenuItem *item = [NSMenuItem new];
+        item.tag = side;
+        [p selectSide:item];
+        view.motionPaused = side == PerchLeft;
+        NSRect rest = p.frame;
+        NSPoint tap = {perch::dockX(112,side), 130};
+        auto open = [&] {
+            [p updatePointer:[p convertPointToScreen:tap]];
+            mouse(p,NSEventTypeLeftMouseDown,tap);
+            mouse(p,NSEventTypeLeftMouseUp,tap);
+            assert(p.expanded && p.canBecomeKeyWindow);
+            if (!view.motionPaused) {
+                spin(.14);
+                assert(view.expansion > 0 && view.expansion < 1);
+                spin(.5);
+            }
+            assert(view.expansion == 1 && NSContainsRect(p.dockAnchor.safeFrame,p.frame));
+            assert(p.isKeyWindow && p.firstResponder == view.chat.editor);
+            assert(view.chat.mirrored == (side == PerchLeft));
+        };
+        open();
+        NSPoint gap = {side == PerchLeft ? NSWidth(p.frame)-1 : 1., 120};
+        [p updatePointer:[p convertPointToScreen:gap]];
+        assert(p.ignoresMouseEvents);
+        [p updatePointer:[p convertPointToScreen:{NSMidX(view.bounds),120}]];
+        assert(!p.ignoresMouseEvents);
+        DockChatView *chat = view.chat;
+        press(chat,@"固定展开");
+        [p lostFocus];
+        assert(p.expanded && chat.pinned);
+        press(chat,@"取消固定");
+        if (side == PerchRight) {
+            NSView *body = findControl(chat,@"故事里的小船");
+            NSView *tech = findControl(chat,@"Perch Mock");
+            assert(body && tech && body.hiddenOrHasHiddenAncestor && tech.hiddenOrHasHiddenAncestor);
+            press(chat,@"查看记忆");
+            spin(.25);
+            assert(!body.hiddenOrHasHiddenAncestor && tech.hiddenOrHasHiddenAncestor);
+            press(chat,@"技术详情");
+            spin(.25);
+            assert(!tech.hiddenOrHasHiddenAncestor);
+            press(chat,@"查看记忆");
+            spin(.25);
+            assert(body.hiddenOrHasHiddenAncestor && tech.hiddenOrHasHiddenAncestor);
+            NSTextView *editor = chat.editor;
+            [editor setMarkedText:@"wan" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(NSNotFound,0)];
+            assert(editor.hasMarkedText);
+            [editor keyDown:key(p,36)];
+            assert(!chat.streaming);
+            [editor unmarkText];
+            editor.string = @"继续";
+            [editor keyDown:key(p,36,NSEventModifierFlagShift)];
+            assert([editor.string containsString:@"\n"] && !chat.streaming);
+            spin(.3);
+            CGFloat two = NSHeight(editor.enclosingScrollView.frame);
+            assert(two > 20 && two <= 44);
+            [editor insertText:@"一\n二\n三\n四\n五" replacementRange:NSMakeRange(NSNotFound,0)];
+            spin(.3);
+            CGFloat four = NSHeight(editor.enclosingScrollView.frame);
+            assert(four > two && four <= 84 && NSHeight(editor.frame) > four);
+            [editor keyDown:key(p,36)];
+            spin(.5);
+            assert(chat.streaming && !editor.string.length && findControl(chat,@"风停"));
+            press(chat,@"停止");
+            assert(!chat.streaming);
+            editor.string = @"晚舟";
+            [editor keyDown:key(p,36)];
+            assert(chat.streaming);
+            [p sendEvent:key(p,53)];
+        } else {
+            [CATransaction flush];
+            spin(.05);
+            assert([view avatarAt:avatar.position]);
+            mouse(p,NSEventTypeLeftMouseDown,avatar.position);
+        }
+        assert(!chat.streaming && !p.expanded && !p.canBecomeKeyWindow && !p.isKeyWindow);
+        spin(.5);
+        assert(NSEqualRects(p.frame,rest) && chat.hidden && view.expansion == 0);
+        [p updatePointer:[p convertPointToScreen:{perch::dockX(1,side),5}]];
+        assert(p.ignoresMouseEvents);
+        open();
+        [p lostFocus];
+        assert(!p.expanded);
+        spin(.5);
+        assert(NSEqualRects(p.frame,rest));
+    }
+    [p close];
+    [prefs removePersistentDomainForName:domain];
+}
+
+// Optional foreground-session soak. Exercise the production panel before
+// sampling so text insertion, the animation timer and the stream all ran.
+void residency(NSString *path) {
+    NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:path];
+    assert(avatar);
+    PerchView *view = [[PerchView alloc] initWithAvatar:avatar];
+    PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
+    [panel connectChat:[DockMockChatService new]];
+    [panel present];
+    @autoreleasepool {
+        mouse(panel,NSEventTypeLeftMouseDown,{110,130});
+        mouse(panel,NSEventTypeLeftMouseUp,{110,130});
+        spin(.75);
+        assert(panel.expanded && panel.firstResponder == view.chat.editor);
+        view.chat.editor.string = @"继续";
+        [view.chat.editor keyDown:key(panel,36)];
+        spin(.45);
+        assert(view.chat.streaming);
+        [panel sendEvent:key(panel,53)];
+        spin(1);
+        assert(!panel.isKeyWindow && !panel.expanded && !view.chat.streaming && view.expansion == 0);
+    }
+    auto cpu = [] {
+        struct rusage r{};
+        assert(!getrusage(RUSAGE_SELF,&r));
+        return r.ru_utime.tv_sec + r.ru_stime.tv_sec + (r.ru_utime.tv_usec + r.ru_stime.tv_usec)/1e6;
+    };
+    double start = CACurrentMediaTime(), baseline = cpu();
+    NSTimer *sample = [NSTimer scheduledTimerWithTimeInterval:60 repeats:YES block:^(NSTimer *timer) {
+        double elapsed = CACurrentMediaTime()-start, consumed = cpu()-baseline;
+        mach_task_basic_info_data_t info{};
+        mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+        assert(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS);
+        NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) resident %.2f MiB",elapsed,consumed,
+              consumed*100/MAX(elapsed,1.),info.resident_size/1048576.);
+        assert(!panel.expanded && !panel.canBecomeKeyWindow && !view.chat.streaming);
+        if (elapsed >= 1800) {
+            [timer invalidate];
+            [NSApp stop:nil];
+            [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+                subtype:0 data1:0 data2:0] atStart:NO];
+        }
+    }];
+    [sample fire];
+    [NSApp run];
+    [panel close];
+    [prefs removePersistentDomainForName:domain];
+    assert(!panel.visible);
+    NSLog(@"PASS closed");
 }
 
 void testPanel() {
@@ -379,6 +587,14 @@ int main() {
     @autoreleasepool {
         testGeometry();
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        NSArray *args = NSProcessInfo.processInfo.arguments;
+        if (args.count == 3 && [args[1] isEqual:@"--residency"]) {
+            residency(args[2]);
+            return 0;
+        }
+        testLiquid();
+        testWhisper();
+        puts("PASS liquid, key restoration, mirror, pin, blur, IME, Shift+Enter, stop, memory and disclosure");
         testService();
         testAlpha();
         testPanel();

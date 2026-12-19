@@ -1,5 +1,5 @@
 #import "PerchDockAnchor.h"
-@class PerchAvatarLayer;
+@class PerchAvatarLayer, DockChatView;
 
 @interface PerchView : NSView
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar;
@@ -9,6 +9,9 @@
 - (BOOL)retainsHoverAt:(NSPoint)point;
 - (void)displayExtension:(CGFloat)amount;
 - (void)pulse;
+- (BOOL)avatarAt:(NSPoint)point;
+@property(nonatomic) DockChatView *chat;
+@property(nonatomic) CGFloat expansion;
 @property(nonatomic) PerchAppearance materialMode;
 @property(nonatomic) PerchDockSide dockSide;
 @property(nonatomic) BOOL motionPaused;

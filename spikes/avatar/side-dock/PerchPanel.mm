@@ -1,3 +1,5 @@
+#import <QuartzCore/QuartzCore.h>
+#import "DockChatView.h"
 #import "PerchPanel.h"
 #import "PerchView.h"
 #import "PerchGeometry.h"
@@ -10,6 +12,9 @@ static NSRect safeArea(NSScreen *screen) {
 
 @implementation PerchPanel {
     PerchView *_perch;
+    NSTimer *_transition;
+    id<DockChatService> _service;
+    NSRect _restFrame, _openFrame;
     id _globalMonitor, _localMonitor;
     NSUserDefaults *_preferences;
     BOOL _pressed, _dragging, _sleeping, _accepting;
@@ -50,8 +55,110 @@ static NSRect safeArea(NSScreen *screen) {
     return self;
 }
 
-- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeKeyWindow { return _expanded; }
 - (BOOL)canBecomeMainWindow { return NO; }
+
+- (void)connectChat:(id<DockChatService>)service {
+    _service = service;
+    __weak PerchPanel *weak = self;
+    self.onExpandRequested = ^(PerchDockAnchor anchor) {
+        [weak expandFrom:anchor];
+    };
+}
+
+- (void)expandFrom:(PerchDockAnchor)anchor {
+    if (_expanded || _sleeping || !_service) return;
+    if (!_perch.chat) {
+        _perch.chat = [[DockChatView alloc] initWithService:_service];
+        __weak PerchPanel *weak = self;
+        _perch.chat.collapse = ^{ [weak collapse]; };
+    }
+    _restFrame = self.frame;
+    _openFrame = perch::expandedFrame(anchor);
+    _expanded = YES;
+    _hovering = NO;
+    [_motion invalidate];
+    _motion = nil;
+    [_proximity invalidate];
+    _proximity = nil;
+    [self monitorPointer];
+    [self animateExpansion];
+}
+
+- (void)collapse {
+    if (!_expanded) return;
+    _expanded = NO;
+    [_perch.chat stop];
+    [self makeFirstResponder:nil];
+    if (self.isKeyWindow) {
+        // Ordering out releases a nonactivating panel's keyboard focus to
+        // the previous app. Bring the same surface back without taking key.
+        [self orderOut:nil];
+        [self orderFrontRegardless];
+    }
+    [self animateExpansion];
+}
+
+- (void)lostFocus {
+    if (!_perch.chat.pinned) [self collapse];
+}
+
+- (void)resignKeyWindow {
+    [super resignKeyWindow];
+    [self lostFocus];
+}
+
+- (void)drawExpansion:(CGFloat)t {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    auto lerp = [t](CGFloat a, CGFloat b) { return round(perch::mix(a,b,t)); };
+    NSRect frame = NSMakeRect(lerp(NSMinX(_restFrame), NSMinX(_openFrame)),
+        lerp(NSMinY(_restFrame), NSMinY(_openFrame)), lerp(NSWidth(_restFrame), NSWidth(_openFrame)),
+        lerp(NSHeight(_restFrame), NSHeight(_openFrame)));
+    frame.origin.x = _perch.dockSide == PerchLeft ? NSMinX(_visibleCache) : NSMaxX(_visibleCache)-NSWidth(frame);
+    frame.origin.y = std::clamp(frame.origin.y, NSMinY(_visibleCache),
+        MAX(NSMinY(_visibleCache), NSMaxY(_visibleCache)-NSHeight(frame)));
+    if (t == 0) frame = _restFrame;
+    if (t == 1) frame = _openFrame;
+    [self setFrame:frame display:NO];
+    _frameCache = self.frame;
+    _perch.expansion = t;
+    [CATransaction commit];
+    [self updatePointer:NSEvent.mouseLocation];
+}
+
+- (void)finishExpansion {
+    [_transition invalidate];
+    _transition = nil;
+    if (!_expanded && _extension != 0) [_perch displayExtension:(_extension = 0)];
+    [self drawExpansion:_expanded ? 1 : 0];
+    if (_expanded) {
+        [self makeKeyAndOrderFront:nil];
+        [self makeFirstResponder:_perch.chat.editor];
+    }
+}
+
+- (void)animateExpansion {
+    [_transition invalidate];
+    CGFloat start = _perch.expansion, end = _expanded ? 1 : 0;
+    // The open contour is independent of hover. Return directly to the
+    // resting depth so the final frame never snaps back by 12 points.
+    if (start == 1 && !_expanded) [_perch displayExtension:(_extension = 0)];
+    if (_perch.motionPaused || start == end) {
+        [self finishExpansion];
+        return;
+    }
+    CFTimeInterval began = CACurrentMediaTime(), duration = _expanded ? .46 : .39;
+    __weak PerchPanel *weak = self;
+    _transition = [NSTimer scheduledTimerWithTimeInterval:1./60 repeats:YES block:^(NSTimer *timer) {
+        PerchPanel *panel = weak;
+        if (!panel) { [timer invalidate]; return; }
+        CGFloat u = (CACurrentMediaTime() - began) / duration;
+        if (u >= 1) { [panel finishExpansion]; return; }
+        CGFloat t = (1 - (1 + 7*u) * exp(-7*u)) / (1 - 8 * exp(-7));
+        [panel drawExpansion:perch::mix(start, end, t)];
+    }];
+}
 
 - (NSScreen *)targetScreen {
     for (NSScreen *screen in NSScreen.screens) {
@@ -74,7 +181,16 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)restorePosition {
     NSScreen *screen = self.targetScreen;
-    [self placeOn:screen centerY:perch::centerY(safeArea(screen), _ratio)];
+    if (_expanded || _transition) {
+        _screenID = screen.deviceDescription[@"NSScreenNumber"];
+        _visibleCache = safeArea(screen);
+        CGFloat y = perch::centerY(_visibleCache, _ratio);
+        _restFrame.origin = perch::origin(_visibleCache, y, _perch.dockSide);
+        _openFrame = perch::expandedFrame({_perch.dockSide, _visibleCache, {0,y}, _perch.materialMode});
+        [self finishExpansion];
+    } else {
+        [self placeOn:screen centerY:perch::centerY(safeArea(screen), _ratio)];
+    }
     [self updatePointer:NSEvent.mouseLocation];
 }
 
@@ -110,6 +226,8 @@ static NSRect safeArea(NSScreen *screen) {
     }
     if (!_sleeping) [self monitorPointer];
     _perch.motionPaused = pause;
+    if (_sleeping) [self collapse];
+    if (_transition && pause) [self finishExpansion];
     if (_sleeping) {
         _pressed = _dragging = _hovering = _accepting = NO;
         self.ignoresMouseEvents = YES;
@@ -146,8 +264,14 @@ static NSRect safeArea(NSScreen *screen) {
     if (_globalMonitor || _sleeping) return;
     __weak PerchPanel *panel = self;
     _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:
-        NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp
+        NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp |
+        NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown
         handler:^(NSEvent *event) {
+            if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown ||
+                event.type == NSEventTypeOtherMouseDown) {
+                [panel lostFocus];
+                return;
+            }
             NSPoint point = event.window ? NSEvent.mouseLocation : event.locationInWindow;
             [panel observeMovement:point];
         }];
@@ -158,7 +282,7 @@ static NSRect safeArea(NSScreen *screen) {
 // event delivery before reaching the panel, or when the pointer settles.
 - (void)observeMovement:(NSPoint)point {
     [self updatePointer:point];
-    if (_sleeping || _pressed || _proximity || !_globalMonitor ||
+    if (_expanded || _transition || _sleeping || _pressed || _proximity || !_globalMonitor ||
         perch::nearWindow(_frameCache, point, 320)) return;
     CFTimeInterval now = CACurrentMediaTime();
     BOOL continuous = _lastFarMove > 0 && now - _lastFarMove < .1;
@@ -189,6 +313,10 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)close {
+    _expanded = NO;
+    [_transition invalidate];
+    _transition = nil;
+    [_perch.chat stop];
     [_proximity invalidate];
     _proximity = nil;
     if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
@@ -207,7 +335,7 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)updatePointer:(NSPoint)point {
     if (_pressed || _sleeping) return;
     BOOL near = perch::nearWindow(_frameCache, point);
-    if (!near && !_hovering && !_tracking) {
+    if (!near && !_accepting && !_hovering && !_tracking) {
         if (_motion) _lastPointer = point;
         return;
     }
@@ -235,7 +363,7 @@ static NSRect safeArea(NSScreen *screen) {
         [_tracking invalidate];
         _tracking = nil;
     }
-    if (inside == _hovering) return;
+    if (_expanded || _transition || inside == _hovering) return;
     _hovering = inside;
     [_motion invalidate];
     _motion = nil;
@@ -286,6 +414,11 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)showMenu:(NSEvent *)event {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    if (_expanded) {
+        NSMenuItem *pin = [menu addItemWithTitle:@"固定展开" action:@selector(togglePin:) keyEquivalent:@""];
+        pin.target = self;
+        pin.state = _perch.chat.pinned ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     NSMenu *side = [[NSMenu alloc] initWithTitle:@"停靠侧"];
     [menu addItemWithTitle:@"停靠侧" action:NULL keyEquivalent:@""].submenu = side;
     for (NSString *title in @[@"右侧（默认）", @"左侧"]) {
@@ -309,7 +442,32 @@ static NSRect safeArea(NSScreen *screen) {
     [self updatePointer:NSEvent.mouseLocation];
 }
 
+- (void)togglePin:(id)sender { _perch.chat.pinned = !_perch.chat.pinned; }
+
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    if (_expanded && (event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) == NSEventModifierFlagCommand) {
+        NSDictionary *commands = @{@"a": @"selectAll:", @"c": @"copy:", @"v": @"paste:", @"x": @"cut:", @"z": @"undo:"};
+        NSString *command = commands[event.charactersIgnoringModifiers];
+        if (command && [self.firstResponder tryToPerform:NSSelectorFromString(command) with:self]) return YES;
+    }
+    return [super performKeyEquivalent:event];
+}
+
 - (void)sendEvent:(NSEvent *)event {
+    if (_expanded || _transition) {
+        if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && !_perch.chat.editor.hasMarkedText) {
+            [self collapse];
+            return;
+        }
+        if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown) {
+            if (![_perch coversPoint:event.locationInWindow] || _transition) return;
+            if (event.type == NSEventTypeRightMouseDown) { [self showMenu:event]; return; }
+            if ([_perch avatarAt:event.locationInWindow]) { [self collapse]; return; }
+            if (!self.isKeyWindow) [self makeKeyWindow];
+        }
+        if (!_transition) [super sendEvent:event];
+        return;
+    }
     switch (event.type) {
         case NSEventTypeLeftMouseDown:
         case NSEventTypeRightMouseDown:

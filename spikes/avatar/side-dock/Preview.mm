@@ -1,3 +1,5 @@
+#import "DockChatView.h"
+#import "DockMockChatService.h"
 // Offline comparison. Only the desktop and system blur are simulated.
 // All foreground layers, including the glass highlights, come from PerchView.
 #import "PerchView.h"
@@ -100,6 +102,82 @@ static BOOL drawColumn(CGContextRef c, NSInteger index, NSString *path, NSString
     return YES;
 }
 
+// Exercise the same controls, text layout, materials and layer stack as the panel.
+static NSButton *findButton(NSView *view, NSString *hint) {
+    if ([view isKindOfClass:NSButton.class] && [view.toolTip isEqual:hint]) return (NSButton *)view;
+    for (NSView *child in view.subviews) {
+        NSButton *b = findButton(child, hint);
+        if (b) return b;
+    }
+    return nil;
+}
+
+static BOOL whisper(NSString *dir, NSString *path, NSString *backPath, NSInteger pair) {
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:1922 pixelsHigh:1168 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    CGContextRef c = NSGraphicsContext.currentContext.CGContext;
+    CGContextScaleCTM(c, 2, 2);
+    CGContextSetGrayFillColor(c, .65, 1);
+    CGContextFillRect(c, CGRectMake(0,0,961,584));
+    for (int i : {0,1}) {
+        BOOL white = pair == 1 && i, left = pair == 2;
+        BOOL light = pair == 1 || (left && i);
+        PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:backPath != nil];
+        PerchAvatarLayer *back = backPath ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
+        PerchView *view = [[PerchView alloc] initWithAvatar:front back:back];
+        NSRect frame = NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight);
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+            backing:NSBackingStoreBuffered defer:NO];
+        window.releasedWhenClosed = NO;
+        window.contentView = view;
+        view.frame = frame;
+        view.motionPaused = YES;
+        view.materialMode = light ? PerchLight : PerchDark;
+        view.dockSide = left ? PerchLeft : PerchRight;
+        view.chat = [[DockChatView alloc] initWithService:[DockMockChatService new]];
+        view.expansion = 1;
+        [view layoutSubtreeIfNeeded];
+        if ((pair == 0 && i) || (pair == 1 && !i) || left) {
+            NSButton *b = findButton(view.chat, @"查看记忆");
+            if (!b) return NO;
+            [b sendAction:b.action to:b.target];
+        }
+        [view layoutSubtreeIfNeeded];
+        CGContextSaveGState(c);
+        CGContextTranslateCTM(c, 481*i, 0);
+        CGContextClipToRect(c, CGRectMake(0,0,480,584));
+        if (white) {
+            CGContextSetGrayFillColor(c, 1, 1);
+            CGContextFillRect(c, CGRectMake(0,0,480,584));
+        } else backdrop(c, light, NO);
+        CGContextTranslateCTM(c, left ? 0 : 32, 16);
+        CGContextSaveGState(c);
+        CGPathRef shape = perch::liquid(frame.size, 0, 1, true, view.dockSide);
+        CGContextAddPath(c,shape);
+        CGPathRelease(shape);
+        CGContextClip(c);
+        if (!white) backdrop(c, light, YES);
+        CGContextRestoreGState(c);
+        [view.subviews[1].layer renderInContext:c];
+        NSBitmapImageRep *chat = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+            pixelsWide:NSWidth(view.chat.bounds)*2 pixelsHigh:NSHeight(view.chat.bounds)*2
+            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+            colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+        chat.size = view.chat.bounds.size;
+        [view.chat cacheDisplayInRect:view.chat.bounds toBitmapImageRep:chat];
+        [chat drawInRect:view.chat.frame fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:NO hints:nil];
+        CGContextRestoreGState(c);
+        [window close];
+    }
+    [NSGraphicsContext restoreGraphicsState];
+    NSString *name = @[@"dark.png", @"light.png", @"left.png"][pair];
+    return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+        writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -128,6 +206,9 @@ int main() {
                 fprintf(stderr, "Cannot load preview input.\n");
                 return 1;
             }
+        }
+        for (int pair : {0,1,2}) {
+            if (!whisper([args[1] stringByDeletingLastPathComponent], front, back, pair)) return 1;
         }
         NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         return [png writeToFile:args[1] atomically:YES] ? 0 : 1;

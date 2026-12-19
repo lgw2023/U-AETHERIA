@@ -1,3 +1,4 @@
+#import "DockMockChatService.h"
 #import "PerchAvatarLayer.h"
 #import "PerchPanel.h"
 #import "PerchView.h"
@@ -44,9 +45,7 @@ static int acquireInstance() {
     PerchView *view = [[PerchView alloc] initWithAvatar:avatar back:back];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:[domain stringByAppendingString:@".preferences"]];
     _panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults];
-    _panel.onExpandRequested = ^(PerchDockAnchor anchor) {
-        NSLog(@"SideDock: expand requested (%@)", anchor.side == PerchLeft ? @"left" : @"right");
-    };
+    [_panel connectChat:[DockMockChatService new]];
     [_panel present];
 }
 

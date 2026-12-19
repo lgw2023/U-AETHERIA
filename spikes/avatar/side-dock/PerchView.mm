@@ -1,3 +1,4 @@
+#import "DockChatView.h"
 #import "PerchView.h"
 #import "PerchAvatarLayer.h"
 #import "PerchGeometry.h"
@@ -45,6 +46,9 @@ static id glowImage(BOOL star, BOOL light) {
 
 @implementation PerchView {
     NSVisualEffectView *_glass;
+    NSView *_surface;
+    CALayer *_interior;
+    CAGradientLayer *_reflection;
     PerchAvatarLayer *_avatar;
     CAGradientLayer *_mist, *_rim;
     CAShapeLayer *_fill, *_line, *_halo, *_refraction;
@@ -69,11 +73,11 @@ static id glowImage(BOOL star, BOOL light) {
     [self addSubview:_glass];
 
     // Separate sibling above the backdrop so its mask never cuts the portrait or glow.
-    NSView *surface = [[NSView alloc] initWithFrame:self.bounds];
+    NSView *surface = _surface = [[NSView alloc] initWithFrame:self.bounds];
     surface.wantsLayer = YES;
     [self addSubview:surface];
     CALayer *root = surface.layer;
-    CALayer *interior = [CALayer layer];
+    CALayer *interior = _interior = [CALayer layer];
     interior.name = @"interior";
     interior.frame = self.bounds;
     [root addSublayer:interior];
@@ -118,7 +122,7 @@ static id glowImage(BOOL star, BOOL light) {
     [interior addSublayer:_ripple];
 
     // Clip the wider reflection to the inside of the glass.
-    CAGradientLayer *reflection = [CAGradientLayer layer];
+    CAGradientLayer *reflection = _reflection = [CAGradientLayer layer];
     reflection.frame = self.bounds;
     reflection.colors = @[color(0xb4abff, 0), color(0xe4e2ff, .16), color(0x9991ff, .04),
                           color(0xeceaff, .12), color(0xb4abff, 0)];
@@ -189,6 +193,7 @@ static id glowImage(BOOL star, BOOL light) {
         light = [match isEqualToString:NSAppearanceNameAqua];
     }
     _light = light;
+    _chat.light = light;
     _ripple.strokeColor = (__bridge CGColorRef)color(light ? 0x8673db : 0xe7ddff, .9);
     _glass.appearance = [NSAppearance appearanceNamed:light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
     _glass.material = light ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialHUDWindow;
@@ -210,6 +215,7 @@ static id glowImage(BOOL star, BOOL light) {
 
 - (void)setMotionPaused:(BOOL)paused {
     _motionPaused = paused;
+    _chat.reducedMotion = paused;
     if (paused) {
         for (CALayer *layer in @[_avatar, _contact, _beacon]) [layer removeAnimationForKey:@"breath"];
         [_back removeAnimationForKey:@"breath"];
@@ -258,6 +264,20 @@ static id glowImage(BOOL star, BOOL light) {
     [self displayExtension:_amount];
 }
 
+- (void)setChat:(DockChatView *)chat {
+    [_chat removeFromSuperview];
+    _chat = chat;
+    chat.hidden = YES;
+    chat.light = _light;
+    chat.reducedMotion = _motionPaused;
+    [self addSubview:chat];
+}
+
+- (void)setExpansion:(CGFloat)value {
+    _expansion = value;
+    [self displayExtension:_amount];
+}
+
 - (void)displayExtension:(CGFloat)amount {
     _amount = std::clamp(amount, 0., lift);
     amount = _amount;
@@ -266,21 +286,30 @@ static id glowImage(BOOL star, BOOL light) {
     CGFloat progress = amount / lift;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    CGPathRef fill = contour(amount, true, side);
+    CGFloat t = _expansion;
+    CGSize size = self.bounds.size;
+    CGFloat w = size.width, h = size.height;
+    if (!NSEqualRects(_surface.frame, self.bounds)) {
+        _surface.frame = _glass.frame = self.bounds;
+        for (CALayer *layer in @[_interior, _fill, _mist, _reflection, _refraction, _halo, _rim])
+            layer.frame = self.bounds;
+        _line.bounds = self.bounds;
+    }
+    CGPathRef fill = liquid(size, amount, t, true, side);
     _fill.path = fill;
     CGPathRelease(fill);
     _glass.maskImage = [NSImage imageWithSize:self.bounds.size flipped:NO drawingHandler:^BOOL(NSRect) {
         CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
-        CGPathRef shape = contour(amount, true, side);
+        CGPathRef shape = liquid(size, amount, t, true, side);
         CGContextAddPath(ctx, shape);
         CGContextFillPath(ctx);
         CGPathRelease(shape);
         return YES;
     }];
-    CGPathRef curve = contour(amount, false, side);
+    CGPathRef curve = liquid(size, amount, t, false, side);
     _refraction.path = curve;
     // The light rim sits just inside the thin cool outer contour.
-    _line.position = CGPointMake(width / 2 + (_light ? .55 * sign : 0), height / 2);
+    _line.position = CGPointMake(w / 2 + (_light ? .55 * sign : 0), h / 2);
     _line.path = curve;
     _halo.path = curve;
     // A broader light source gives the rim a soft falloff without widening its hit area.
@@ -291,31 +320,46 @@ static id glowImage(BOOL star, BOOL light) {
     _exitBand = CGPathCreateCopyByStrokingPath(curve, nullptr, 2 * hysteresis,
                                                kCGLineCapRound, kCGLineJoinRound, 1);
     CGPathRelease(curve);
-    CGFloat lean = _motionPaused ? 0 : progress;
-    CGPoint position = CGPointMake(dockX(_anchor.x - 8 * lean, side), _anchor.y);
-    CGFloat scale = 1 + .03 * lean;
+    CGFloat lean = _motionPaused ? 0 : progress * (1 - t);
+    auto mirror = [=](CGFloat x) { return side == PerchLeft ? w - x : x; };
+    CGPoint position = CGPointMake(mirror(mix(_anchor.x - 8 * lean, margin + 17, t)),
+        h - mix(height - _anchor.y, 77, t) + 32 * t * (1-t));
+    CGFloat scale = 1 + .03 * lean + .16 * t;
     CGAffineTransform tilt = CGAffineTransformMakeScale(sign * scale, scale);
     tilt = CGAffineTransformRotate(tilt, lean * M_PI / 60);
     _avatar.position = _contact.position = _back.position = position;
     _avatar.affineTransform = _contact.affineTransform = _back.affineTransform = tilt;
     _mist.startPoint = CGPointMake(side == PerchLeft ? .1 : .9, 1);
     _mist.endPoint = CGPointMake(side == PerchLeft ? .4 : .6, 0);
-    _beacon.position = _ripple.position = CGPointMake(dockX(112, side), 69);
-    _bloom.position = CGPointMake(peak(amount, side).x + sign * 14, height / 2);
+    _beacon.position = _ripple.position = CGPointMake(mirror(mix(112, margin + 76, t)),
+        mix(69, h - 66, t));
+    progress = mix(progress, .88, t);
+    _bloom.position = CGPointMake(mirror(mix(width - depth - amount + 14, margin + 43, t)), mix(height / 2, h - 92, t));
     _bloom.opacity = (_light ? .19 : .39) * progress;
     _rim.opacity = _light ? .91 + .09 * progress : .64 + .36 * progress;
     _halo.shadowRadius = 3 + 4 * progress;
     _halo.shadowOpacity = _light ? .12 + .18 * progress : .26 + .66 * progress;
+    if (_chat) {
+        _chat.hidden = t < .92;
+        if (!_chat.hidden) {
+            _chat.mirrored = side == PerchLeft;
+            _chat.frame = NSMakeRect(side == PerchLeft ? 20 : margin + 20, 50,
+                                     w - margin - 40, h - 140);
+            _chat.alphaValue = std::clamp((t - .92) / .08, 0., 1.);
+        }
+    }
     [CATransaction commit];
 }
 
+- (BOOL)avatarAt:(NSPoint)point { return [_avatar coversPointInParent:point]; }
+
 - (BOOL)coversPoint:(NSPoint)point {
-    return inGlass(_fill.path, point) || [_avatar coversPointInParent:point];
+    return CGPathContainsPoint(_fill.path, nullptr, point, false) || [_avatar coversPointInParent:point];
 }
 
 - (BOOL)needsBreathingCheck:(NSPoint)point {
     return CGRectContainsPoint(CGRectInset(_avatar.frame, 0, -breath), point)
-        && !inGlass(_fill.path, point) && [_avatar breathingCrossesPoint:point];
+        && !CGPathContainsPoint(_fill.path, nullptr, point, false) && [_avatar breathingCrossesPoint:point];
 }
 
 - (BOOL)retainsHoverAt:(NSPoint)point {

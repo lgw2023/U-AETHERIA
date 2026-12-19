@@ -1,8 +1,24 @@
-# Side-Edge Living Perch · M3
+# Side-Edge Living Perch · S2-M1
 
-独立 macOS AppKit 侧边常驻态原型。使用系统框架，在此目录构建。脚本将应用写到临时目录，标准输出只有应用路径。可将 `TMPDIR` 指向仓库外已有的 SSD 临时目录。
+独立 macOS AppKit 栖息态与轻语态原型。使用系统框架，在此目录构建。脚本将应用写到临时目录，标准输出只有应用路径。可将 `TMPDIR` 指向仓库外已有的 SSD 临时目录。
 
 ## 本机运行
+
+```sh
+./launch.sh                              # 默认用合成前后景
+./launch.sh perch "$HOME/Pictures/avatar.png"
+./launch.sh sandwich front.png back.png
+./launch.sh badge
+```
+
+`PERCH_IMAGE` 与 `PERCH_FRONT_IMAGE` 可分别指定 `perch` 与 `front` 的本地 PNG。未提供时自动生成示例。外部启动器也可用 `PERCH_APP` 指定已构建的应用。不会打包个人图片。
+
+1. 轻点角色或弧面，等输入光标出现。拖动常驻态可调整高度，右键切换停靠侧。
+2. 点「✦ 晚舟」展开来源，再点「技术详情」。收起星片后详情复位。没有记忆的回复只有正文。
+3. 输入「继续」后回车发送，可点原位停止按钮。Shift+Enter 换行，组字时回车交给输入法。输入框从一行增高到四行，之后内部滚动。回复可选中复制。
+4. 切换到其他应用自动收起。顶部图钉或右键「固定展开」可保持展开。Esc、轻点角色或朝屏幕边缘的箭头始终可以收起。收起会停止当前生成，已出现的文字和草稿保留在内存里。关闭进程后清空。
+
+### 构建与离屏对照
 
 ```sh
 app="$(./build.sh --test)" && open -n "$app"
@@ -22,13 +38,13 @@ dir="$(dirname "$app")" &&
 open -n "$app" --args -avatarImage "$dir/front.png" -avatarBackImage "$dir/back.png"
 ```
 
-对比图为同目录的 `preview.png`。也可执行 `./build.sh --preview front.png [back.png]`，方括号表示可选参数。预览使用实际前景和玻璃装饰图层，以合成渐变代替桌面和系统模糊，不采集屏幕。
+同目录下 `preview.png` 保留 M3 四栏图，`dark.png` 对比星片收起与展开，`light.png` 对比浅色背景与纯白底，`left.png` 对比左缘深浅两色。对话区由实际控件离屏绘制。也可执行 `./build.sh --preview front.png [back.png]`，方括号表示可选参数。预览使用实际前景和玻璃装饰图层，以合成渐变代替桌面和系统模糊，不采集屏幕。
 
 纯白对照条可用 `./build.sh --preview front.png --white` 生成。四栏依次为右侧常驻、右侧悬停、左侧常驻、左侧悬停。纯白模式取消模拟模糊底色，直接检验描边和雾层。
 
 ## 状态一的展开接口
 
-在主线程读取 `PerchPanel.dockAnchor`，或设置 `panel.onExpandRequested = ^(PerchDockAnchor anchor) { … };`。轻点抬起时触发一次涟漪和回调。状态一仅记录展开请求。回调收到当时的值副本，后续定位可重新读取属性，无需接管指针监听或重算曲线。
+在主线程读取 `PerchPanel.dockAnchor`，或设置 `panel.onExpandRequested = ^(PerchDockAnchor anchor) { … };`。轻点抬起时触发一次涟漪和回调。启动时通过 `connectChat:` 注册展开回调，按需创建对话视图。回调收到当时的值副本，后续定位可重新读取属性，无需接管指针监听或重算曲线。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -38,6 +54,12 @@ open -n "$app" --args -avatarImage "$dir/front.png" -avatarBackImage "$dir/back.
 | `appearance` | 用户选择的深色、浅色或跟随系统模式 |
 
 坐标均为 AppKit 全局屏幕点，原点在主屏左下，允许负值。调用 `present` 后读取。位置比例、停靠侧和外观分别用 `yRatio`、`dockSide`、`appearance` 保存至 `org.uaetheria.side-dock.preferences`。首次启动默认右侧居中、深色星雾。单实例锁为用户 Application Support 下的 `org.uaetheria.side-dock/org.uaetheria.side-dock.lock`。
+
+## 展开与复位
+
+- 复用同一块无标题、非激活面板。将 M3 半弧按参数 1/2、3/4 细分，用阻尼进度同步插值控制点、窗口、头像、背图和接触阴影。展开时窗口为 448 × 552 pt，含 72 pt 外侧透明区和上方破框留白。玻璃主体约 376 × 444 pt，空间不足时按当前安全区缩小。
+- 常驻时不能成为键盘窗口。展开约 460 ms 后将焦点交给输入框，收起开始时撤销键盘资格，约 390 ms 后复位。减少动态效果时直接切换。固定状态只在进程内保留。
+- 玻璃路径和前景像素决定鼠标命中，雾、外晕和背景不参与。展开时保持逐事件追踪。动画结束后不再逐帧计算几何。
 
 ## 图层与输入
 
@@ -49,7 +71,14 @@ open -n "$app" --args -avatarImage "$dir/front.png" -avatarBackImage "$dir/back.
 
 ## 验证边界
 
-`./build.sh --test` 需当前用户的图形会话。脚本核对 bundle ID，并扫描本目录及构建目录中的旧命名空间。测试覆盖左右镜像、屏幕安全区、回调坐标、PNG 透明孔洞、分层顺序、悬停、按下与拖拽、偏好恢复及休眠通知。测试将最大化与全屏尺寸的原生滚动视图裁切到面板范围，通过 AppKit 查询点击目标。显示参数变化和休眠使用合成通知。实际全屏空间切换、应用焦点、显示器热插拔及桌面模糊观感需单独实机确认。
+`./build.sh --test` 需当前用户的图形会话。脚本核对 bundle ID，并扫描本目录及构建目录中的旧命名空间。专项还覆盖过渡中间帧、展开与收起、键盘资格与输入焦点、失焦处理、图钉、真实 NSTextView 的合成标记文本、自动增高、星片折叠、流式快照和取消。测试覆盖左右镜像、屏幕安全区、回调坐标、PNG 透明孔洞、分层顺序、悬停、按下与拖拽、偏好恢复及休眠通知。测试将最大化与全屏尺寸的原生滚动视图裁切到面板范围，通过 AppKit 查询点击目标。显示参数变化和休眠使用合成通知。实际全屏空间切换、跨应用焦点交还、第三方输入法候选窗、显示器热插拔及桌面模糊观感需单独实机确认。
+
+可选常驻测量使用同一个面板类、独立偏好域和合成事件。展开、发送、Esc 收起后进入 AppKit 事件循环，每分钟记录进程 CPU 时间及 RSS，连续 1800 秒后关闭面板并清理偏好。观测中请勿主动操作该测试面板。
+
+```sh
+app="$(./build.sh --test)" &&
+"$(dirname "$app")/PerchTests" --residency "$HOME/Pictures/avatar.png"
+```
 
 ## 本地会话协议
 

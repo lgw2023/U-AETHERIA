@@ -34,6 +34,58 @@ inline CGPathRef contour(CGFloat extension, bool close, PerchDockSide side = Per
     return p;
 }
 
+constexpr CGFloat expandedWidth = 448, expandedHeight = 552, margin = 72;
+
+inline CGRect expandedFrame(PerchDockAnchor a) {
+    const CGRect safe = a.safeFrame;
+    CGFloat w = std::min(expandedWidth, safe.size.width);
+    CGFloat h = std::min(expandedHeight, safe.size.height);
+    CGFloat x = a.side == PerchLeft ? CGRectGetMinX(safe) : CGRectGetMaxX(safe) - w;
+    CGFloat y = std::clamp(a.peakCenter.y - h / 2, CGRectGetMinY(safe), CGRectGetMaxY(safe) - h);
+    return CGRectMake(x, y, w, h);
+}
+
+inline CGFloat mix(CGFloat a, CGFloat b, CGFloat t) { return a + (b - a) * t; }
+
+// Split each original cubic at 1/2 and 3/4. Matching control points let
+// the edge, shoulder and wall unfold without changing the M3 silhouette.
+inline CGPathRef liquid(CGSize size, CGFloat extension, CGFloat t, bool close,
+                        PerchDockSide side) CF_RETURNS_RETAINED {
+    if (!t) return contour(extension, close, side);
+    CGFloat w = size.width, h = size.height;
+    CGFloat d = depth + extension, span = width - margin + (w - width) / t;
+    CGFloat mid = h / 2;
+    CGPoint target[] = {
+        {0,0}, {0,23}, {14,32}, {43,32},
+        {span * .43,32}, {span - 58,32}, {span - 25,50},
+        {span,63.64}, {span,96}, {span,mid}
+    };
+    CGMutablePathRef path = CGPathCreateMutable();
+    // Coordinates measured inward from the hardware edge.
+    for (int half : {0,1}) {
+        CGPoint points[10];
+        for (int i = 0; i < 10; ++i) {
+            int segment = std::min(i / 3, 2);
+            CGFloat knots[] = {0, .5, .75, 1};
+            CGFloat a = knots[segment], b = knots[segment + 1];
+            CGFloat u = i % 3 == 2 || i == 9 ? b : a, v = 1 - u;
+            CGFloat k = (i % 3 == 1 ? 1 : i % 3 == 2 ? -1 : 0) * (b - a);
+            CGFloat x = d * (u*u*(3-2*u) + k*2*u*v);
+            CGFloat y = 195*u*v*v + 156*u*u*v + 130*u*u*u + k*(65*v*v - 26*u*v + 78*u*u);
+            x = mix(x, target[i].x, t);
+            y = i == 9 ? mid : mix(y, target[i].y + (half ? 44. : 0.), t);
+            points[half ? 9-i : i] = {side == PerchLeft ? x : w-x, half ? h-y : y};
+        }
+        if (!half) CGPathMoveToPoint(path, nullptr, points[0].x, points[0].y);
+        for (int i : {1,4,7}) {
+            CGPathAddCurveToPoint(path, nullptr, points[i].x, points[i].y,
+                points[i+1].x, points[i+1].y, points[i+2].x, points[i+2].y);
+        }
+    }
+    if (close) CGPathCloseSubpath(path);
+    return path;
+}
+
 inline CGPoint origin(CGRect visible, CGFloat centerY, PerchDockSide side = PerchRight) {
     CGFloat low = CGRectGetMinY(visible);
     CGFloat high = std::max(low, CGRectGetMaxY(visible) - height);
