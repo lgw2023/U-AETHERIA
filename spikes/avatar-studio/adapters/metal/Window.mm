@@ -188,7 +188,14 @@ struct PulseFrame {
         if (_skins.stage) prepareSkin(_skins.stage,r);
         else
 #endif
-        r.load(_file);
+        {
+#ifdef AETHERIA_H_CANDIDATE
+            // C03 is a verified /dev/fd snapshot. Reopening it shares the offset.
+            if ([_file hasPrefix:@"/dev/fd/"])
+                [[NSFileHandle fileHandleForReadingAtPath:_file] seekToFileOffset:0];
+#endif
+            r.load(_file);
+        }
     }
     record(@"textures", @{@"vertices":@(r.rest.size()), @"pairs":@(r.coincident.size()),
                            @"covers":@(r.regions.size()), @"eyes":@(r.hasEyes)});
@@ -1062,13 +1069,26 @@ struct PulseFrame {
     void (^swap)(NSString *) = desktop.replaceStage;
     desktop.replaceStage = ^(NSString *path){
         [self->_skins detach];
+#ifdef AETHERIA_H_CANDIDATE
+        self->_skins.basePath = path;
+        [self->_skins updateSelection];
+#endif
         swap(path);
     };
     __weak Preview *weak = self;
     _skins.reload = ^{
         Preview *host = weak;
+#ifdef AETHERIA_H_CANDIDATE
+        if (!host) return;
+        [host->_skins updateSelection];
+        swap(host->_skins.chatOnly ? nil : host->_skins.basePath);
+#else
         if (host) swap(host->_file);
+#endif
     };
+#ifdef AETHERIA_H_CANDIDATE
+    _skins.basePath = _file;
+#endif
     [_skins install:desktop.menu];
 #endif
     if (!_file) return;
@@ -1079,6 +1099,9 @@ struct PulseFrame {
     [desktop positionBadges];
 #endif
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+#ifdef AETHERIA_H_CANDIDATE
+      if (!self->_engine || ![self visible]) return;
+#endif
       if (!self->_started)
           [self finish:9];
     });
