@@ -897,10 +897,17 @@ struct PulseFrame {
     if (protocol) {
         if (_desktop) _pointer.menuName = [_desktop stringByAppendingString:@".menu"];
         _window.delegate = self;
-        _window.acceptsMouseMovedEvents = YES;
-        [_pointer addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
-                  options:NSTrackingActiveAlways | NSTrackingInVisibleRect | NSTrackingMouseMoved |
-                          NSTrackingMouseEnteredAndExited owner:_pointer userInfo:nil]];
+#ifndef NATIVE_DESKTOP
+        if ([NSProcessInfo.processInfo.environment[@"AVATAR_PROJECTION_ONLY"] isEqual:@"1"]) {
+            _window.ignoresMouseEvents = YES;
+        } else
+#endif
+        {
+            _window.acceptsMouseMovedEvents = YES;
+            [_pointer addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                      options:NSTrackingActiveAlways | NSTrackingInVisibleRect | NSTrackingMouseMoved |
+                              NSTrackingMouseEnteredAndExited owner:_pointer userInfo:nil]];
+        }
     }
     _window.releasedWhenClosed = NO;
     _window.title = @"Avatar Studio · Metal";

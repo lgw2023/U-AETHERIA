@@ -1,4 +1,4 @@
-"""Standalone integration fixture. Run with a local WebKit harness and trusted Studio HTML."""
+"""Standalone signal projection fixture. Use MetalPreview and a trusted avatar."""
 import asyncio
 import json
 import os
@@ -50,6 +50,8 @@ class PreviewWindow(signals.SignalFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_live_projection(self):
         env = {k:os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "USER") if k in os.environ}
+        # Real hover can occupy the whole modulation window. Pointer tests run separately.
+        env["AVATAR_PROJECTION_ONLY"] = "1"
         with subprocess.Popen([window, page, json.dumps(self.preview.binding)], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, text=True, env=env) as child:
             self.child = child
