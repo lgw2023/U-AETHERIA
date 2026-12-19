@@ -2,6 +2,42 @@
 - (void)exercise:(NSPanel *)panel {
     config = @{@"probe":@YES};
     NSString *mode = NSProcessInfo.processInfo.environment[@"NATIVE_EXERCISE"];
+    if ([mode isEqual:@"switch"]) {
+        NSString *first = _activeStage;
+        __block NSString *second;
+        __block int step = 0;
+        __block NSInteger frames = 0;
+        [NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(NSTimer *timer) {
+            NSDictionary *health = self.health();
+            if (self->_switching || [health[@"frames"] integerValue] < frames+5 || !panel.visible) return;
+            NSCAssert([health[@"poolPeak"] unsignedIntegerValue] <= (24u<<20), @"LRU");
+            frames = [health[@"frames"] integerValue];
+            if (step==0) {
+                NSCAssert(first.length && self->_stages, @"signed start");
+                [self changeAvatar:[self->_root stringByAppendingPathComponent:@"second.avatar"] key:nil];
+            } else if (step==1) {
+                second = self->_activeStage;
+                NSCAssert(![second isEqual:first] && self->_stages.numberOfItems==4, @"second package");
+                NSDictionary *bad = [self loadStage:[self->_root stringByAppendingPathComponent:@"bad.avatar"] key:nil];
+                NSString *key = nil, *status = nil;
+                NSCAssert(bad[@"error"] && verifiedStage(self->_root,self->_stageRoot,&status,&key) &&
+                    [key isEqual:second], @"signed broken package must not replace current");
+                NSInteger index = [self->_stages indexOfItemWithRepresentedObject:first];
+                NSCAssert(index >= 0, @"library");
+                [self->_stages performActionForItemAtIndex:index];
+            } else {
+                NSCAssert([self->_activeStage isEqual:first], @"menu restore");
+                NSString *file = stagePath(self->_root,second);
+                NSCAssert([[@"invalid" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:file atomically:YES],
+                          @"corrupt test copy");
+                NSCAssert([self loadStage:nil key:second][@"error"], @"reject tamper");
+                fprintf(stderr,"switch complete: two signed packages, invalid render, menu restore, tamper, frames=%ld\n",
+                        (long)frames);
+                [timer invalidate];
+            }
+            ++step;
+        }];
+    }
     if ([mode isEqual:@"desktop"]) {
         __block int step = 0;
         __block NSInteger hits, misses;

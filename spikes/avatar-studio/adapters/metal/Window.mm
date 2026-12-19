@@ -935,6 +935,20 @@ struct PulseFrame {
         [self consume:packet];
     };
     _pointer.controls = desktop;
+    desktop.replaceStage = ^(NSString *path){
+        [self cancelPulse];
+        [self releaseStage];
+        self->_file = path;
+        self->_event = {};
+        self->_motion.pending = {};
+        self->_motion.waveRequested = false;
+        self->_motion.baseline = {};
+        self->_displayed = 0;
+        self->_pulsing = NO;
+        [self open];
+        [self->_window orderFrontRegardless];
+        [desktop positionBadges];
+    };
     desktop.resizePet = ^(CGFloat zoom){ [self fitDesktop:zoom]; };
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(screenChanged:)
         name:NSApplicationDidChangeScreenParametersNotification object:nil];
@@ -995,6 +1009,25 @@ static void verify(NSString *file, NSString *dir) {
 #endif
 int main(int argc, char **argv) {
 #ifdef NATIVE_DESKTOP
+    if (argc == 2 && !strcmp(argv[1],"--check-avatar")) @autoreleasepool {
+        NSFileHandle *input = checkedStageInput();
+        if (!input) return 8;
+        Renderer r;
+        r.dev = MTLCreateSystemDefaultDevice();
+        if (!r.dev) return 8;
+        r.load([NSString stringWithFormat:@"/dev/fd/%d",input.fileDescriptor]);
+        // Check even lazy frames that are invisible on the first draw.
+        for (NSString *name in r.pool.images) @autoreleasepool {
+            StagePool::decode(r.pool.file,r.pool.start,r.pool.images[name]);
+        }
+        r.setup([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Audit.metal"]);
+        if (!r.pose({},false)) return 8;
+        auto cmd = r.encode(true,false);
+        [cmd commit];
+        [cmd waitUntilCompleted];
+        unsigned *status = (unsigned *)r.status.contents;
+        return cmd.status==MTLCommandBufferStatusCompleted && !status[0] && status[1]==r.expectedMask ? 0 : 8;
+    }
     protocol = true;
 #else
     protocol = argc == 3;

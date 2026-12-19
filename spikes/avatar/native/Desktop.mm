@@ -10,6 +10,15 @@
 #import <sys/stat.h>
 #import <signal.h>
 
+NSFileHandle *checkedStageInput(void) {
+    NSBundle *app = NSBundle.mainBundle;
+    NSData *pub = stageRoot(app.resourcePath,[app objectForInfoDictionaryKey:@"AetheriaAvatarTrust"]);
+    if (!pub) return nil;
+    NSFileHandle *input = NSFileHandle.fileHandleWithStandardInput;
+    NSData *pair = [input readDataOfLength:stageLimit+130];
+    return stageHandle(stagePayload(pub,pair));
+}
+
 NSDictionary *config;
 double nowMs() { return NSProcessInfo.processInfo.systemUptime * 1000; }
 static NSString *socketPath;
@@ -109,7 +118,9 @@ void evidence(NSDictionary *body) {
     NSFileHandle *_package;
     BOOL _bundled, _offline, _hasKey;
     NSData *_stageRoot;
-    NSString *_stageStatus;
+    NSString *_stageStatus, *_activeStage;
+    NSMenu *_stages;
+    BOOL _switching;
     NSTask *_host;
     NSPipe *_lease;
     int _frames;
@@ -159,18 +170,21 @@ void evidence(NSDictionary *body) {
     NSDictionary *trust = [NSBundle.mainBundle objectForInfoDictionaryKey:@"AetheriaAvatarTrust"];
     _stageRoot = stageRoot(resources,trust);
     NSString *message = @"当前设备不支持 Metal，仍可聊天。";
-    if (metal) _package = verifiedStage(_root,_stageRoot,&message);
+    NSString *active = nil;
+    if (metal) _package = verifiedStage(_root,_stageRoot,&message,&active);
+    _activeStage = active;
     _stageStatus = message;
     _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];
     NSString *(^importPackage)(void) = nil;
     if (!_package && metal && _stageRoot) {
         _stageStatus = [NSString stringWithFormat:@"%@\n%@",_stageStatus,stageHelp];
         importPackage = ^NSString *{
-            if (!chooseStage(self->_root,self->_stageRoot)) return nil;
-            NSString *status = nil;
-            self->_package = verifiedStage(self->_root,self->_stageRoot,&status);
-            self->_stageStatus = status;
-            return status;
+            NSString *path = chooseStage();
+            if (!path) return nil;
+            NSDictionary *result = [self loadStage:path key:nil];
+            if (result[@"error"]) return result[@"error"];
+            [self takeStage:result];
+            return self->_stageStatus;
         };
     }
     if ([trust[@"channel"] isEqual:@"acceptance"])
@@ -207,14 +221,7 @@ void evidence(NSDictionary *body) {
     if (_companion.binding.count) [_companion openSettings];
     else [self chat:nil];
 }
-- (void)importAvatar:(id)sender {
-    if (!chooseStage(_root,_stageRoot)) return;
-    _stageStatus = @"新角色包已验签并保存。退出后重新打开应用即可加载。";
-    NSAlert *alert = [NSAlert new];
-    alert.messageText = @"角色包已导入";
-    alert.informativeText = _stageStatus;
-    [alert runModal];
-}
+#include "StageMenu.inc"
 - (void)status:(id)sender {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"本机连接与权限";
@@ -274,9 +281,9 @@ void evidence(NSDictionary *body) {
     }
     [_menu insertItemWithTitle:@"桌宠大小" action:nil keyEquivalent:@"" atIndex:1].submenu = _sizes;
     if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
-        NSMenuItem *entry = [_menu insertItemWithTitle:@"导入角色包…" action:@selector(importAvatar:)
-                                       keyEquivalent:@"" atIndex:2];
-        entry.target = self;
+        _stages = [NSMenu new];
+        [_menu insertItemWithTitle:@"切换角色" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
+        [self refreshStages];
     }
     [self installBadges:panel];
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
