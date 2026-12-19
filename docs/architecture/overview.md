@@ -2,9 +2,9 @@
 
 **文档状态：** 设计基线；模块与协议仍按 ADR 标记提议/已确认。  
 **主端：** macOS Companion Host。  
-**移动端：** iPhone 客户端。
+**移动端：** iPhone 客户端基线冻结。
 
-**产品形态：** 本地优先的个人 AI 陪伴平台。默认形象为 DeepSeek 蓝色大肥鱼，DSH 负责 Agent 后端。
+**产品形态：** 本地优先的个人 AI 陪伴平台。macOS Public Alpha 唯一公开默认主角为栖光，DSH 负责 Agent 后端。
 
 ## 1. 核心原则
 

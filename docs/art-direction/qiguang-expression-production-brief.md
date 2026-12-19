@@ -7,7 +7,7 @@
 
 C03 已通过 PR #67 的本地实际网页审阅，#61 为 Completed。本阶段保留原件为 E02，制作另外七种低强度全身表情及同尺度八格对照。母版验收不重新列为待办；正式八表情的网页复核在本阶段单独记录。
 
-栖光仍为原创女性辅助角色 P1，DeepSeek 保持默认主角。当前阶段提供静态全身图与制作/预览工具，不改变 Core、表现语义、Asset / Presentation / Binding 契约。跨形态、关键动作、分层、建模及原生接入按后续切片推进。
+当前阶段提供静态全身图与制作/预览工具，不改变 Core、表现语义、Asset / Presentation / Binding 契约。跨形态、关键动作、分层、建模及原生接入按后续切片推进。
 
 - [母版审阅及本地网页证据](../quality/qiguang-master-candidate-2026-11-25.md#browser-review)
 - [本阶段实际制作与审阅](../quality/qiguang-expressions-c03-r01-2026-11-25.md)

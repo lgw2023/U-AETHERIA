@@ -1,5 +1,7 @@
 # Avatar Presentation Coordinator
 
+> macOS Public Alpha 默认使用栖光 H01。下文涉及 DeepSeek 外观、八模型安装和返回旧默认形象的操作仅适用于历史本地版本。
+
 **Module:** MOD-13 · **状态：Proposed domain/presentation contract**  
 **关联：** ADR-0005、ADR-0018；AVA-001、Emotion/Behavior、Conversation、Voice、Proactive、Asset Manager。
 

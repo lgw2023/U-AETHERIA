@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-本页定义美术验收规格，并保留默认 DeepSeek 原生工坊、栖光 C03 网页原画和 ART-W06 原生样本的历史记录。三套形象当前的运行、平台和发行状态见 [macOS 阶段能力矩阵](../quality/macos-avatar-integrated-r01.md)。[AVA-A2 证据](../quality/avatar-a2-native-acceptance.md)
+本页定义美术验收规格，并保留旧版 DeepSeek 原生工坊、栖光 C03 网页原画和 ART-W06 原生样本的历史记录。三套形象当前的运行、平台和发行状态见 [macOS 阶段能力矩阵](../quality/macos-avatar-integrated-r01.md)。[AVA-A2 证据](../quality/avatar-a2-native-acceptance.md)
 
 ## 1. 验收对象与证据
 

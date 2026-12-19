@@ -6,12 +6,12 @@
 
 | 选择 | 当前约束 |
 |---|---|
-| 主端 | macOS Companion Host；Core/SQLite/DSH 由 Mac 管理 |
-| 移动端 | iPhone 客户端；配对与同步待连接方式选型 |
-| iOS 发行 | App Store 为目标渠道，TestFlight 用于测试 |
+| 主端 | macOS Companion Host 管理 Core、SQLite 和 DSH。唯一发行目标为 macOS Public Alpha |
+| 移动端 | iPhone 客户端冻结现有基线 |
+| iOS 发行 | 暂停，不阻塞 macOS |
 | 软件代码许可 | Apache-2.0 |
 | 社区治理 | Founder-led，逐步授权领域 Maintainer |
-| 角色表现 | 默认 DeepSeek 蓝色大肥鱼，可选八款拟人形象。桌宠已接入六款动作与八款表情板，Live2D 动画依赖适配模型，公开发行需逐件核对分发权 |
+| 角色表现 | 栖光是唯一公开默认主角。H01 类真人半身主舞台为 P0，C03 仅保留已验收的轻量挂件形态。蓝色大肥鱼与八模型仅作历史本地兼容选项，公开构建不收录其素材，也不以它们回退。 |
 | 复用 | Hybrid，按能力复用、适配或重写 |
 | 人格成长 | 日常习惯、性格、核心人设均可随经历演化；用户可查看、编辑、回滚；默认自动提交范围及GROW优先级仍待OD-001 |
 | DSH | 陪伴环境独立管理模型、插件、凭据和会话 |
@@ -33,7 +33,7 @@
 | [0002 DSH Agent 后端](0002-harness.md) | DSH 运行时与隔离 | 产品方向已确认，SDK/profile 待验证 |
 | [0003 状态与事件](0003-state-and-events.md) | 单写入边界、幂等、Outbox | 提议 |
 | [0004 记忆与人格](0004-memory.md) | 五层记忆、证据和纠正 | 提议 |
-| [0005 Live2D 与语音](0005-avatar.md) | 语义动作、衣装、播放回执 | 默认 DeepSeek，桌宠按资源能力提供动作和表情 |
+| [0005 角色表现与语音](0005-avatar.md) | 语义动作、衣装、播放回执 | 栖光已确认，Metal 参数驱动待验证 |
 | [0006 感知与主动互动](0006-perception.md) | 环境观察、授权和打扰策略 | 首次询问已确认，策略待验证 |
 | [0007 上游复用](0007-reuse.md) | 代码、接口、素材与许可 | Hybrid 已确认，逐项复用待审 |
 | [0008 旧数据迁移与回退](0008-migration.md) | 快照、增量、撤回和恢复 | 提议 |
@@ -46,7 +46,7 @@
 | [0015 本地安全与密钥](0015-local-security-and-secrets.md) | 进程认证、权限、凭据和威胁模型 | 提议 |
 | [0016 模型路由与上下文](0016-model-routing-and-context.md) | DSH 与 Core 的推理任务边界 | 云端 API 已确认，其余编排细节为提议 |
 | [0017 调度与时间](0017-scheduler-and-time.md) | 持久提醒、时区、睡眠恢复 | 提议 |
-| [0018 角色资源包](0018-avatar-assets-and-packaging.md) | 模型、衣装、动作、许可和资源生命周期 | 提议 |
+| [0018 角色资源包](0018-avatar-assets-and-packaging.md) | 模型、衣装、动作、许可和资源生命周期 | avatar-stage-v2 待验证 |
 | [0019 可观测性与质量门禁](0019-observability-and-quality.md) | Trace、测试、指标和发布阻断 | 提议 |
 | [0020 多角色与跨设备同步](0020-multi-character-and-sync.md) | 本地隔离、异机迁移和同步边界 | 首版不做云同步；Mac-host 细化见 0023 |
 | [0021 macOS / iPhone 架构](0021-macos-ios-client-architecture.md) | Mac 主端、iPhone 配对客户端 | 产品方向已确认，平台细节待验证 |

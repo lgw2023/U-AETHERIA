@@ -1,5 +1,7 @@
 # macOS Pet Window
 
+> macOS Public Alpha 默认使用栖光 H01。下文涉及 DeepSeek 外观、八模型安装和返回旧默认形象的操作仅适用于历史本地版本。
+
 **Feature IDs:** AVA-001, PER-001, PER-002, PRO-001  
 **状态：Proposed UI contract。**
 
