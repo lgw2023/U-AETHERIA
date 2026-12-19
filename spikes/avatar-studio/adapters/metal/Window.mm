@@ -20,6 +20,9 @@ static Desktop *desktop;
 static bool protocol = false;
 
 static double mono() { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
+#ifdef AETHERIA_OPTIONAL_SKIN
+#include "OptionalSkin.h"
+#endif
 static void record(NSString *event, NSDictionary *fields = @{}) {
     if (protocol && ![event isEqual:@"state"]) return;
 #ifdef NATIVE_DESKTOP
@@ -75,6 +78,9 @@ struct PulseFrame {
 @interface Preview : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
 @implementation Preview {
+#ifdef AETHERIA_OPTIONAL_SKIN
+    OptionalSkin *_skins;
+#endif
     NSWindow *_window;
     NSString *_desktop;
     int _closeToken, _abortToken;
@@ -178,6 +184,10 @@ struct PulseFrame {
     check(r.dev != nil, "device");
     record(@"load");
     @autoreleasepool {
+#ifdef AETHERIA_OPTIONAL_SKIN
+        if (_skins.stage) prepareSkin(_skins.stage,r);
+        else
+#endif
         r.load(_file);
     }
     record(@"textures", @{@"vertices":@(r.rest.size()), @"pairs":@(r.coincident.size()),
@@ -188,6 +198,9 @@ struct PulseFrame {
 #endif
 #ifdef STAGE_AUDIT
     if (r.pool.file && _desktop && !_audit.output) _audit.begin(dir);
+#endif
+#ifdef AETHERIA_OPTIONAL_SKIN
+    if (!_skins.stage)
 #endif
     r.setup([dir stringByAppendingPathComponent:@"Audit.metal"]);
     _surface = [CAMetalLayer layer];
@@ -373,6 +386,9 @@ struct PulseFrame {
 }
 - (void)fail:(unsigned)bits {
     [self cancelPulse];
+#ifdef AETHERIA_OPTIONAL_SKIN
+    if (_skins.stage) { [_skins fallback]; return; }
+#endif
     _stopped = YES;
     if (_desktop) [_window orderOut:nil];
     [_timer invalidate];
@@ -561,6 +577,15 @@ struct PulseFrame {
     if (!r) return;
     double now = mono();
     bool first = r->prior.empty();
+#ifdef AETHERIA_OPTIONAL_SKIN
+    if (_skins.stage) {
+        first = _motion.last < 0;
+        if ((!desktop.audio.reading || _skins.stage.reduced) && !_motion.changed &&
+            _event.type == Input::none && ![_pointer hasPendingInput] &&
+            _skins.stage.reduced == NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion &&
+            now < _skins.stage.nextFrame) return;
+    }
+#endif
     double t = first ? 0 : now - _origin;
 #ifdef NATIVE_DESKTOP
     // Coalesce only neutral micro-motion submissions. Keep sampling input,
@@ -602,6 +627,9 @@ struct PulseFrame {
     if (_pointer && !first && _event.type == Input::none) _event = [_pointer take];
     if (_event.type != Input::none && _invitation) [self cancelPulse];
     _previous = _motion.attention;
+#ifdef AETHERIA_OPTIONAL_SKIN
+    if (_skins.stage) _motion.changed = true;
+#endif
     optional<double> mouthOpen;
     bool narrating = false;
 #ifdef NATIVE_DESKTOP
@@ -623,6 +651,28 @@ struct PulseFrame {
         p = {}; // Always establish the protected reference at rest.
         _motion.pending = _motion.stage;
     }
+#ifdef AETHERIA_OPTIONAL_SKIN
+    if (_skins.stage) {
+        Command cmd = encodeSkin(_skins.stage,*r,_motion,_event,now,mouthOpen);
+        if (!cmd) { [self fail:8]; return; }
+        Buffer pixels = nil;
+        if (_invitation && !_proof && !p.touch && _motion.contribution > .25) {
+            pixels = [r->dev newBufferWithLength:4*r->w*r->h options:MTLResourceStorageModeShared];
+            if (!pixels) { [self fail:32]; return; }
+        }
+        _busy = YES;
+        _issued++;
+        [cmd addCompletedHandler:^(Command done) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (f.epoch != self->_epoch) return;
+                if (done.status != MTLCommandBufferStatusCompleted) { [self fail:8]; return; }
+                [self publish:f row:p time:t renderer:r proof:pixels];
+            });
+        }];
+        [cmd commit];
+        return;
+    }
+#endif
     if (!r->pose(p, _motion.attention.interrupt)) {
         [self fail:4];
         return;
@@ -963,6 +1013,9 @@ struct PulseFrame {
         if (![self->_motion.binding isEqual:binding]) {
             [self cancelPulse];
             self->_generation++;
+#ifdef AETHERIA_OPTIONAL_SKIN
+            [self->_skins.stage reset];
+#endif
             [desktop.audio stop];
             self->_motion.binding = binding;
             self->_motion.packet = nil;
@@ -972,6 +1025,9 @@ struct PulseFrame {
         [self consume:packet];
     };
     _pointer.controls = desktop;
+#ifdef AETHERIA_OPTIONAL_SKIN
+    _skins = [OptionalSkin new];
+#endif
     desktop.replaceStage = ^(NSString *path){
         [self cancelPulse];
         [self releaseStage];
@@ -982,6 +1038,13 @@ struct PulseFrame {
         self->_motion.pending = {};
         self->_motion.waveRequested = false;
         self->_motion.baseline = {};
+#ifdef AETHERIA_OPTIONAL_SKIN
+        if (!path && !self->_skins.stage) {
+            [self->_window orderOut:nil];
+            [desktop positionBadges];
+            return;
+        }
+#endif
         self->_displayed = 0;
         self->_pulsing = NO;
         [self open];
@@ -995,6 +1058,19 @@ struct PulseFrame {
         name:NSApplicationDidChangeScreenParametersNotification object:nil];
     [desktop start:(NSPanel *)_window];
     _pointer.menu = desktop.menu;
+#ifdef AETHERIA_OPTIONAL_SKIN
+    void (^swap)(NSString *) = desktop.replaceStage;
+    desktop.replaceStage = ^(NSString *path){
+        [self->_skins detach];
+        swap(path);
+    };
+    __weak Preview *weak = self;
+    _skins.reload = ^{
+        Preview *host = weak;
+        if (host) swap(host->_file);
+    };
+    [_skins install:desktop.menu];
+#endif
     if (!_file) return;
 #endif
     [self open];

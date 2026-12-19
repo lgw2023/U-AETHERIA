@@ -99,8 +99,8 @@ struct Life {
             return pose
         }
         last = now
-        let touch = current != input.state && input.state == .touch
-        if current != input.state { age = 0; current = input.state }
+        let touch = input.contact || (current != input.state && input.state == .touch)
+        if current != input.state || (input.contact && input.state == .touch) { age = 0; current = input.state }
         time += dt
         age += dt
         let gaze = input.gaze.flatMap { Signal.pointer($0.x,$0.y) }
