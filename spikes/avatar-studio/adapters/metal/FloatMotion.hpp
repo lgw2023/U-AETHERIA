@@ -1,0 +1,117 @@
+#pragma once
+// Like StageMotion, a candidate is discarded when its drawable is retired.
+struct FloatMotion {
+    NSDictionary *rig = nil;
+    NSString *clip = nil, *reaction = nil;
+    int cursor = 0, manual = 0;
+    NSString *dismissed = nil, *replyCommand = nil;
+    int replyFace = -1, blendFrom = 0;
+    double blendAt = -1;
+    double end = 0, tap = -2, blink = 5, nod = -2, speech = -1, last = -1;
+    double lift = 0, roll = 0, gain = 1, aim = 0, gaze = 0;
+    bool reviewing = false;
+    long long seen = 0;
+
+    void step(Pose &p, double t, Event event, NSDictionary *packet, double invitation,
+              optional<double> mouth, bool narrating) {
+        NSString *phase = narrating ? @"speaking" : packet[@"phase"] ?: @"idle";
+        bool speaking=[phase isEqual:@"speaking"], busy=![phase isEqual:@"idle"];
+        id style=packet[@"style"];
+        NSString *state=busy ? phase : !style || style==NSNull.null ? @"idle" : style[@"state"];
+        bool invited=packet && packet[@"invite"]!=NSNull.null;
+        bool pressed=event.type==Input::press || event.type==Input::touch;
+        bool tapped=event.type==Input::release && event.action>=Event::tapHead && event.action<=Event::tapBody;
+        // Use the common expression slots. Only the rig can name their textures.
+        NSString *command=packet[@"command_id"];
+        int face=invited ? -1 : turnFace(packet);
+        if (face>=0 && !speaking && (pressed || tapped)) dismissed=command;
+        if ([dismissed isEqual:command]) face=-1;
+        // Fade back only on an ordinary release of this live reply. Never
+        // sample a retired command after expiry, replacement or interruption.
+        if (![replyCommand isEqual:command] || busy || invited || pressed || tapped || face>=0)
+            blendAt=-1;
+        else if (replyFace>=0) {
+            blendFrom=replyFace;
+            blendAt=t;
+        }
+        replyCommand=command;
+        replyFace=face;
+        busy |= face>=0;
+        if (event.type==Input::move || pressed) aim=event.y;
+        if (busy || invited || pressed || tapped) {
+            clip=nil;
+            reaction=nil;
+            tap=-2;
+        }
+        if (!busy && !invited && pressed) {
+            if (event.action==Event::read) clip=@"primary";
+            if (event.action==Event::closeBook) clip=@"secondary";
+            if (event.action==Event::stroll) clip=@"stroll";
+            cursor=0;
+            end=0;
+        }
+        if (!busy && !invited && (tapped || event.type==Input::touch)) {
+            tap=t;
+            if (event.action==Event::tapBody) manual=(manual+1)%8;
+            reaction=event.action==Event::tapBody ? @"manual" : event.action==Event::tapHead ?
+                     @"tapHead" : event.action==Event::tapFace ? @"tapFace" : @"greet";
+        }
+        if (clip) {
+            NSArray *rows=rig[@"tracks"][clip];
+            bool advance=!end || t>=end;
+            if (end && advance && ++cursor==rows.count) clip=nil;
+            if (clip) {
+                NSArray *row=rows[cursor];
+                if (advance) end=t+[row[1] doubleValue]*.001;
+                p.frameKey=row[0];
+                p.mirror=[row[2] boolValue];
+                p.travel=advance ? [row[3] doubleValue] : 0;
+                return;
+            }
+        }
+        if (t>=blink+.16) blink=t+4+arc4random_uniform(5001)*.001;
+        if (packet && !invited) {
+            bool review=[packet[@"hasPendingReflection"] boolValue];
+            auto seq=[packet[@"sequence"] longLongValue];
+            if ((review && !reviewing) || ([packet[@"memoryCommittedPulse"] boolValue] && seq!=seen)) nod=t;
+            reviewing=review;
+            seen=seq;
+        }
+        if (!packet || invited || p.touch || pressed || tapped || t-nod>=.68) nod=-2;
+        double dip=nod>=0 ? pow(sin(M_PI*(t-nod)/.68),2) : 0;
+        bool manualFace=[reaction isEqual:@"manual"];
+        if (reaction && !manualFace && t-tap<1.05) state=reaction;
+        if (invitation>0) state=@"greet";
+        NSArray *response=rig[@"states"][state];
+        p.face=manualFace && t-tap<4 ? manual : [response[0] intValue];
+        if (face>=0) p.face=face;
+        if (blendAt>=0) {
+            p.previousFace=blendFrom;
+            p.faceBlend=1-smooth((t-blendAt)/.18);
+            if (!p.faceBlend) blendAt=-1;
+        }
+        if (!p.face && t>=blink) p.blink=1;
+        if (!speaking) speech=-1;
+        else {
+            if (speech<0) speech=t;
+            p.open=mouth && isfinite(*mouth) ? clamp(*mouth,0.,1.) : .42-.42*cos((t-speech)*19);
+        }
+        // Integrate the state offsets, never reset the carrier on packet refresh.
+        double mix=last<0 ? 1 : 1-exp(-12*(t-last));
+        last=t;
+        lift+=mix*([response[1] doubleValue]-lift);
+        roll+=mix*([response[2] doubleValue]-roll);
+        gain+=mix*([response[3] doubleValue]-gain);
+        double u=t*2*M_PI/[rig[@"period"] doubleValue];
+        gaze+=mix*((p.touch ? aim : .26*sin(u))-gaze);
+        p.dy=gaze;
+        double bounce=t-tap<.82 ? sin((t-tap)*10)*exp(-4*(t-tap)) : 0;
+        double rise=clamp(bounce*1.6+invitation, -.4, 1.);
+        double y=lift-gain*(8*sin(u)+2*sin(2*u-.55))-15*rise+11*dip-4*p.open;
+        double degrees=roll+1.4*sin(u-.8)+2.7*p.h+2.2*rise-3*dip;
+        double scale=1+.012*p.b+.034*rise-.014*dip+.009*p.open;
+        double flex=.76*sin(2*u-.8)+.18*sin(3*u)+.3*p.g+.42*rise;
+        p.floating={float(clamp(y,-25.,21.)),float(clamp(degrees,-5.,5.)),
+                    float(clamp(scale,.97,1.045)),float(clamp(flex,-1.,1.))};
+    }
+};

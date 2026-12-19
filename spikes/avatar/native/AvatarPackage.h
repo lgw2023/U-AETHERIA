@@ -38,7 +38,7 @@ static NSData *stageRoot(NSString *resources, NSDictionary *trust) {
 
 static BOOL authenticStage(NSData *pub, NSData *data, NSData *sig) {
     if (!pub || data.length < 80 || data.length > stageLimit || (memcmp(data.bytes,"C03METAL",8) &&
-        memcmp(data.bytes,"AVATAR-STUDIO/1\n",16)) ||
+        memcmp(data.bytes,"FLOATMT1",8) && memcmp(data.bytes,"AVATAR-STUDIO/1\n",16)) ||
         !sig.length || sig.length > 128) return NO;
     NSDictionary *attrs = @{(__bridge id)kSecAttrKeyType:(__bridge id)kSecAttrKeyTypeECSECPrimeRandom,
                             (__bridge id)kSecAttrKeyClass:(__bridge id)kSecAttrKeyClassPublic};
@@ -101,7 +101,9 @@ static NSData *installedPair(NSString *root) {
     return stagePair(stageBytes(path,stageLimit),stageBytes([path stringByAppendingPathExtension:@"sig"],128));
 }
 
-static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **status, NSString **key = nullptr) {
+typedef BOOL (^StageCheck)(NSData *pair);
+static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **status, NSString **key = nullptr,
+                                   StageCheck preflight = nil) {
     if (!pub) {
         *status = @"当前应用缺少有效的角色发行公钥，暂时只能聊天。请获取带公钥的完整版本。";
         return nil;
@@ -110,6 +112,10 @@ static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **statu
     NSData *data = stagePayload(pub,pair);
     *status = pair ? @"角色包格式或签名验证失败。请重新导入配套文件。" : @"未找到可读取的角色包和签名，仍可聊天。";
     if (!data) return nil;
+    if (preflight && !memcmp(data.bytes,"FLOATMT1",8) && !preflight(pair)) {
+        *status = @"角色包未通过 Metal 检查，仍可聊天。";
+        return nil;
+    }
     NSFileHandle *file = stageHandle(data);
     if (file && key) *key = stageID(data);
     *status = file ? @"角色包签名已验证。" : @"已验签，临时空间不足，无法加载桌宠。";
@@ -118,7 +124,6 @@ static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **statu
 
 // The old active pair remains authoritative until the candidate has passed
 // signature, identity and renderer checks and both library writes succeeded.
-typedef BOOL (^StageCheck)(NSData *pair);
 static NSString *activateStage(NSString *root, NSData *pub, NSData *pair, NSString *expected,
                                StageCheck check, NSFileHandle **snapshot, NSString **selected) {
     NSData *data = stagePayload(pub,pair);

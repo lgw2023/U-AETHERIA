@@ -146,7 +146,7 @@ struct PulseFrame {
     [_surface removeFromSuperlayer];
     _surface = nil;
     if (_engine && _engine->pool.file)
-        os_log(OS_LOG_DEFAULT,"C03 texture pool peak %{public}zu bytes",_engine->pool.peak);
+        os_log(OS_LOG_DEFAULT,"Stage texture pool peak %{public}zu bytes",_engine->pool.peak);
     _engine.reset();
     _busy = NO;
 }
@@ -232,7 +232,22 @@ struct PulseFrame {
     _origin = mono();
     _motion.caps = r.caps;
     _motion.stage = {};
-    _motion.stage.index = r.pool.index;
+    _motion.stage.index = r.pool.floating ? nil : r.pool.index;
+    _motion.floating = {};
+    _motion.floating.rig = r.pool.floating;
+    _motion.nextFloat = _motion.floating;
+    TapZones zones;
+    if (r.pool.floating) {
+        auto rect = [&](int i) {
+            NSArray *a=r.pool.floating[@"zones"][i];
+            return CGRectMake([a[0] doubleValue],[a[1] doubleValue],[a[2] doubleValue],[a[3] doubleValue]);
+        };
+        zones.head=rect(0);
+        zones.face=rect(1);
+        zones.leftHand=rect(2);
+        zones.rightHand=rect(3);
+    }
+    _pointer.tapZones=zones;
     _motion.last = -1;
     _motion.attention = {};
     _motion.shown = {};
@@ -1018,6 +1033,8 @@ struct PulseFrame {
         [self releaseStage];
         self->_file = path;
         self->_event = {};
+        // Drop gestures and one-shot feedback from the old appearance.
+        // Keep the binding, sequence fence and retired identities.
         self->_motion.pending = {};
         self->_motion.waveRequested = false;
         self->_motion.baseline = {};
@@ -1031,6 +1048,8 @@ struct PulseFrame {
         self->_displayed = 0;
         self->_pulsing = NO;
         [self open];
+        self->_motion.floating.seen = [self->_motion.packet[@"sequence"] longLongValue];
+        self->_motion.floating.reviewing = [self->_motion.packet[@"hasPendingReflection"] boolValue];
         [self->_window orderFrontRegardless];
         [desktop positionBadges];
     };
@@ -1119,6 +1138,23 @@ int main(int argc, char **argv) {
             StagePool::decode(r.pool.file,r.pool.start,r.pool.images[name]);
         }
         r.setup([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Audit.metal"]);
+        // Validate the entire clip library and both local donors before
+        // replacing a working signed snapshot, even when idle renders fine.
+        if (r.pool.floating) {
+            auto probe = [&](Pose p) {
+                check(r.pose(p,false),"float preflight");
+                auto test=r.encode(false,false);
+                [test commit];
+                [test waitUntilCompleted];
+                unsigned *bits=(unsigned *)r.status.contents;
+                check(test.status==MTLCommandBufferStatusCompleted && !bits[0] && bits[1]==r.expectedMask,
+                      "float coverage");
+            };
+            for (NSString *key in r.pool.images) @autoreleasepool {
+                probe({.frameKey=key});
+            }
+            probe({.blink=1,.open=1});
+        }
         if (!r.pose({},false)) return 8;
         auto cmd = r.encode(true,false);
         [cmd commit];

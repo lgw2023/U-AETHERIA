@@ -172,7 +172,8 @@ void evidence(NSDictionary *body) {
     _stageRoot = stageRoot(resources,trust);
     NSString *message = @"当前设备不支持 Metal，仍可聊天。";
     NSString *active = nil;
-    if (metal) _package = verifiedStage(_root,_stageRoot,&message,&active);
+    if (metal) _package = verifiedStage(_root,_stageRoot,&message,&active,
+        ^BOOL(NSData *pair){ return [self preflight:pair]; });
     _activeStage = active;
     _stageStatus = message;
     _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];

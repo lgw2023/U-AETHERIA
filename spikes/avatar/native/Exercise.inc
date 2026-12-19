@@ -12,6 +12,8 @@
             if (self->_switching || [health[@"frames"] integerValue] < frames+5 || !panel.visible) return;
             NSCAssert([health[@"poolPeak"] unsignedIntegerValue] <= (24u<<20), @"LRU");
             frames = [health[@"frames"] integerValue];
+            fprintf(stderr,"switch step=%d pid=%d frames=%ld active=%.8s peak=%lu\n",step,getpid(),
+                    (long)frames,self->_activeStage.UTF8String,(unsigned long)[health[@"poolPeak"] unsignedIntegerValue]);
             if (step==0) {
                 NSCAssert(first.length && self->_stages, @"signed start");
                 [self changeAvatar:[self->_root stringByAppendingPathComponent:@"second.avatar"] key:nil];
