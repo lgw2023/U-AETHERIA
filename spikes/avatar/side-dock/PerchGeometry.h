@@ -30,9 +30,9 @@ inline bool inGlass(CGPathRef path, CGPoint point) {
 
 constexpr CGFloat hysteresis = 6, breath = 1.5;
 
-inline bool nearWindow(CGRect frame, CGPoint p) {
-    return p.x >= frame.origin.x - hysteresis && p.x < frame.origin.x + frame.size.width + hysteresis
-        && p.y >= frame.origin.y - hysteresis && p.y < frame.origin.y + frame.size.height + hysteresis;
+inline bool nearWindow(CGRect frame, CGPoint p, CGFloat inset = hysteresis) {
+    return p.x >= frame.origin.x - inset && p.x < frame.origin.x + frame.size.width + inset
+        && p.y >= frame.origin.y - inset && p.y < frame.origin.y + frame.size.height + inset;
 }
 
 inline bool crossedThreshold(CGPoint start, CGPoint now) {

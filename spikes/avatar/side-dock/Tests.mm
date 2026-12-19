@@ -23,6 +23,8 @@
 @end
 
 @interface PerchPanel (Tests)
+- (void)observeMovement:(NSPoint)point;
+- (void)sampleProximity:(NSPoint)point at:(CFTimeInterval)time;
 - (void)selectAppearance:(NSMenuItem *)item;
 @end
 
@@ -156,6 +158,22 @@ void testPanel() {
     view.probes = 0;
     for (int i = 0; i < 10000; ++i) [p updatePointer:NSMakePoint(-50000 - i, -50000)];
     assert(view.probes == 0);
+    NSPoint far = NSMakePoint(-50000, -50000);
+    NSPoint glass = [p convertPointToScreen:NSMakePoint(110, 130)];
+    [p observeMovement:far];
+    [p observeMovement:far];
+    [p sampleProximity:NSMakePoint(far.x + 1, far.y) at:CACurrentMediaTime()];
+    assert(view.probes == 0);
+    [p sampleProximity:glass at:CACurrentMediaTime()];
+    assert(p.hovering && !p.ignoresMouseEvents);
+    [p observeMovement:far];
+    [p observeMovement:far];
+    [p sampleProximity:far at:CACurrentMediaTime() + 1];
+    [p sampleProximity:glass at:CACurrentMediaTime() + 2];
+    assert(!p.hovering && p.ignoresMouseEvents); // settled far away, timer retired
+    [p observeMovement:glass];
+    assert(p.hovering && !p.ignoresMouseEvents);
+    [p updatePointer:far];
     NSPanel *under = [[NSPanel alloc] initWithContentRect:start
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];

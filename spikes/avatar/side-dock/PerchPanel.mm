@@ -12,7 +12,9 @@
     CGFloat _ratio;
     CGFloat _grabY, _extension;
     NSPoint _lastPointer;
-    NSTimer *_motion, *_tracking;
+    NSTimer *_motion, *_tracking, *_proximity;
+    NSPoint _lastFarPoint;
+    CFTimeInterval _lastFarMove;
     NSNumber *_screenID;
 }
 
@@ -93,6 +95,13 @@
     _motion = nil;
     [_tracking invalidate];
     _tracking = nil;
+    [_proximity invalidate];
+    _proximity = nil;
+    if (_sleeping && _globalMonitor) {
+        [NSEvent removeMonitor:_globalMonitor];
+        _globalMonitor = nil;
+    }
+    if (!_sleeping) [self monitorPointer];
     _perch.motionPaused = pause;
     if (_sleeping) {
         _pressed = _dragging = _hovering = _accepting = NO;
@@ -118,10 +127,7 @@
     // WindowServer gate in sync even while the panel itself is mouse-transparent.
     __weak PerchPanel *panel = self;
     NSEventMask motion = NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp;
-    _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:motion
-        handler:^(NSEvent *event) {
-            [panel updatePointer:event.window ? NSEvent.mouseLocation : event.locationInWindow];
-        }];
+    [self monitorPointer];
     _localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:motion
         handler:^NSEvent *(NSEvent *event) {
             [panel updatePointer:NSEvent.mouseLocation];
@@ -129,7 +135,55 @@
         }];
 }
 
+- (void)monitorPointer {
+    if (_globalMonitor || _sleeping) return;
+    __weak PerchPanel *panel = self;
+    _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:
+        NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp
+        handler:^(NSEvent *event) {
+            NSPoint point = event.window ? NSEvent.mouseLocation : event.locationInWindow;
+            [panel observeMovement:point];
+        }];
+}
+
+// Delivering every global mouse event costs CPU even when the hit test exits
+// immediately. While moving far away, sample the pointer instead. Restore
+// event delivery before reaching the panel, or when the pointer settles.
+- (void)observeMovement:(NSPoint)point {
+    [self updatePointer:point];
+    if (_sleeping || _pressed || _proximity || !_globalMonitor ||
+        perch::nearWindow(_frameCache, point, 320)) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    BOOL continuous = _lastFarMove > 0 && now - _lastFarMove < .1;
+    _lastFarMove = now;
+    if (!continuous) return;
+    [NSEvent removeMonitor:_globalMonitor];
+    _globalMonitor = nil;
+    _lastFarPoint = point;
+    __weak PerchPanel *panel = self;
+    _proximity = [NSTimer scheduledTimerWithTimeInterval:1./24 repeats:YES block:^(NSTimer *timer) {
+        PerchPanel *owner = panel;
+        if (!owner) { [timer invalidate]; return; }
+        [owner sampleProximity:NSEvent.mouseLocation at:CACurrentMediaTime()];
+    }];
+}
+
+- (void)sampleProximity:(NSPoint)current at:(CFTimeInterval)now {
+    if (!_proximity) return;
+    if (!NSEqualPoints(current, _lastFarPoint)) {
+        _lastFarMove = now;
+        _lastFarPoint = current;
+    }
+    if (now - _lastFarMove < .25 && !perch::nearWindow(_frameCache, current, 260)) return;
+    [_proximity invalidate];
+    _proximity = nil;
+    [self monitorPointer];
+    [self updatePointer:current];
+}
+
 - (void)close {
+    [_proximity invalidate];
+    _proximity = nil;
     if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
     if (_localMonitor) [NSEvent removeMonitor:_localMonitor];
     _globalMonitor = _localMonitor = nil;
