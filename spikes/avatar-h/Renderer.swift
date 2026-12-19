@@ -11,6 +11,9 @@ func require(_ condition: Bool, _ message: String) throws {
 }
 
 final class Renderer {
+    #if SIGNED_STAGE
+    var signedStage: StageRenderer?
+    #endif
     let device: MTLDevice
     let pipeline: MTLRenderPipelineState
     let queue: MTLCommandQueue
@@ -37,6 +40,13 @@ final class Renderer {
     }
 
     func encode(_ pose: Pose, into texture: MTLTexture, layers: Range<Int> = 0..<8) throws -> MTLCommandBuffer {
+        #if SIGNED_STAGE
+        if let stage = signedStage {
+            guard let command = queue.makeCommandBuffer() else { throw Failure("command buffer") }
+            try stage.present(command,texture,pose)
+            return command
+        }
+        #endif
         let pass = MTLRenderPassDescriptor()
         let target = pass.colorAttachments[0]!
         target.texture = texture
