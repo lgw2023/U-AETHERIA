@@ -105,7 +105,9 @@ struct PointerSample {
     }];
 }
 - (void)rightMouseDown:(NSEvent *)e {
-    if (_menuName && !self.window.ignoresMouseEvents) notify_post(_menuName.UTF8String);
+    if (self.menu && !self.window.ignoresMouseEvents)
+        [NSMenu popUpContextMenu:self.menu withEvent:e forView:self];
+    else if (_menuName && !self.window.ignoresMouseEvents) notify_post(_menuName.UTF8String);
     else [super rightMouseDown:e];
 }
 - (void)movePanel:(NSPoint)point {

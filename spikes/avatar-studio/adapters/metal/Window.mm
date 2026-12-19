@@ -13,11 +13,18 @@
 #ifdef STAGE_AUDIT
 #include "StageAudit.hpp"
 #endif
+#ifdef NATIVE_DESKTOP
+#import "../../../avatar/native/Desktop.h"
+static Desktop *desktop;
+#endif
 static bool protocol = false;
 
 static double mono() { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
 static void record(NSString *event, NSDictionary *fields = @{}) {
     if (protocol && ![event isEqual:@"state"]) return;
+#ifdef NATIVE_DESKTOP
+    if (desktop) { [desktop reply:fields]; return; }
+#endif
     struct proc_taskinfo t = {};
     mach_timebase_info_data_t scale;
     mach_timebase_info(&scale);
@@ -149,6 +156,9 @@ struct PulseFrame {
     record(@"textures", @{@"vertices":@(r.rest.size()), @"pairs":@(r.coincident.size()),
                            @"covers":@(r.regions.size()), @"eyes":@(r.hasEyes)});
     NSString *dir = NSProcessInfo.processInfo.arguments[0].stringByDeletingLastPathComponent;
+#ifdef NATIVE_DESKTOP
+    if ([NSBundle.mainBundle.bundlePath.pathExtension isEqual:@"app"]) dir = NSBundle.mainBundle.resourcePath;
+#endif
 #ifdef STAGE_AUDIT
     if (r.pool.file && _desktop && !_audit.output) _audit.begin(dir);
 #endif
@@ -208,7 +218,11 @@ struct PulseFrame {
     [self removeRedraw];
     _motion.cancelPulse();
     _generation++;
+#ifdef NATIVE_DESKTOP
+    [desktop lost];
+#else
     notify_post([_desktop stringByAppendingString:@".lost"].UTF8String);
+#endif
 }
 - (void)windowDidMove:(NSNotification *)note { [self cancelPulse]; }
 - (void)spaceChanged:(NSNotification *)note { [self cancelPulse]; }
@@ -266,16 +280,21 @@ struct PulseFrame {
                @"presentedTime":@(sample->presented), @"wall":@(wall())};
     _sampleFrame.reset();
 }
+- (BOOL)transparentDesktop {
+    return _desktop && !_window.opaque && !_window.hasShadow && _window.backgroundColor.alphaComponent == 0 &&
+           !_surface.opaque && !(_window.styleMask & NSWindowStyleMaskTitled) && _window.level == NSFloatingWindowLevel;
+}
 - (void)reply:(BOOL)accepted {
     if (![self visible] || _stopped) [self cancelPulse];
+#ifndef NATIVE_DESKTOP
     if (_desktop && _callbacks && !_stopped && mono() >= _nextHeartbeat) {
         _nextHeartbeat = mono() + 1;
         notify_post([_desktop stringByAppendingString:@".alive"].UTF8String);
     }
+#endif
     record(@"state", @{
-        @"desktop": @(_desktop && !_window.opaque && !_window.hasShadow &&
-                      _window.backgroundColor.alphaComponent == 0 && !_surface.opaque &&
-                      !(_window.styleMask & NSWindowStyleMaskTitled) && _window.level == NSFloatingWindowLevel),
+        @"poolPeak":@(_engine ? _engine->pool.peak : 0),
+        @"desktop": @([self transparentDesktop]),
         @"window":@(_window.windowNumber), @"binding":_motion.binding,
         @"anchor":[self anchor], @"proof":_proof ?: NSNull.null,
         @"acceptedSequence":accepted ? _motion.packet[@"sequence"] : @0,
@@ -290,7 +309,11 @@ struct PulseFrame {
 - (BOOL)windowShouldClose:(NSWindow *)window { [self finish:0]; return NO; }
 - (void)finish:(int)code {
     [self cancelPulse];
+#ifdef NATIVE_DESKTOP
+    [desktop finish];
+#else
     if (_desktop) { notify_cancel(_closeToken); notify_cancel(_abortToken); }
+#endif
     [self log:@"exit"];
     [self releaseStage];
     _window.delegate = nil;
@@ -451,7 +474,9 @@ struct PulseFrame {
     }
     if (_seq == 1) {
         [self log:@"firstSafe"];
+#ifndef NATIVE_DESKTOP
         if (protocol) { [self reply:NO]; [self listen]; }
+#endif
         if ([_mode isEqual:@"probe"]) [self exercise];
 #ifdef METAL_INVITE_DRAG
         if (_desktop) {
@@ -505,6 +530,19 @@ struct PulseFrame {
     if (tap) _event = {Input::touch};
     if (_pointer && !first && _event.type == Input::none) _event = [_pointer take];
     if (_event.type != Input::none && _invitation) [self cancelPulse];
+#ifdef NATIVE_DESKTOP
+    // Coalesce only neutral micro-motion submissions. Keep sampling input,
+    // blinks, all tracks and leases at the original rate. Swing still uses
+    // the elapsed time and its own fixed 120 Hz integration step.
+    const auto &stage = _motion.stage;
+    if (stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
+        _event.type == Input::none && _motion.attention.phase == Attention::idle &&
+        !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
+        !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
+        _motion.shown.wave < 0 && stage.workReply < 0 && t < stage.nextWalk &&
+        t < stage.blinkAt && (!_motion.active || [_motion.packet[@"phase"] isEqual:@"idle"]) &&
+        t - _motion.last < .075) return;
+#endif
     _previous = _motion.attention;
     if (!_motion.next(t, _event, p) && !compare)
         return;
@@ -707,6 +745,23 @@ struct PulseFrame {
     send(96.6,NSEventTypeLeftMouseUp,.36,.54,0);
 }
 #endif
+- (void)consume:(NSDictionary *)packet {
+    NSString *prior = self->_motion.packet[@"command_id"];
+    BOOL accepted = !self->_paused && !self->_stopped && self->_motion.accept(packet, wall());
+    if (self->_desktop) {
+        id inv = accepted ? packet[@"invite"] : nil;
+        NSString *event = inv == NSNull.null ? nil : inv[@"event_id"];
+        if (self->_invitation && ![prior isEqual:self->_motion.packet[@"command_id"]])
+            [self cancelPulse];
+        if (![event isEqual:self->_invitation]) {
+            [self cancelPulse];
+            if (event && self->_motion.invite == -2) self->_invitation = event;
+        }
+    }
+    if (accepted) self->_generation++;
+    if (protocol) [self reply:accepted];
+    else record(@"signal", @{@"accepted" : @(accepted)});
+}
 - (void)listen {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
       char line[2048];
@@ -716,21 +771,7 @@ struct PulseFrame {
               NSData *raw = [NSData dataWithBytes:line length:strlen(line)];
               NSDictionary *packet = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
               dispatch_sync(dispatch_get_main_queue(), ^{
-                NSString *prior = self->_motion.packet[@"command_id"];
-                BOOL accepted = !self->_paused && !self->_stopped && self->_motion.accept(packet, wall());
-                if (self->_desktop) {
-                    id inv = accepted ? packet[@"invite"] : nil;
-                    NSString *event = inv == NSNull.null ? nil : inv[@"event_id"];
-                    if (self->_invitation && ![prior isEqual:self->_motion.packet[@"command_id"]])
-                        [self cancelPulse];
-                    if (![event isEqual:self->_invitation]) {
-                        [self cancelPulse];
-                        if (event && self->_motion.invite == -2) self->_invitation = event;
-                    }
-                }
-                if (accepted) self->_generation++;
-                if (protocol) [self reply:accepted];
-                else record(@"signal", @{@"accepted" : @(accepted)});
+                [self consume:packet];
               });
           }
       }
@@ -739,7 +780,21 @@ struct PulseFrame {
       });
     });
 }
+#ifdef NATIVE_DESKTOP
+- (void)applicationWillTerminate:(NSNotification *)note {
+    [self cancelPulse];
+    [desktop finish];
+    [self releaseStage];
+}
+#endif
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+#ifdef NATIVE_DESKTOP
+    desktop = [Desktop new];
+    _file = [desktop prepare];
+    _mode = @"preview";
+    _motion.binding = @{};
+    NSString *token = desktop.token;
+#else
     NSArray *args = NSProcessInfo.processInfo.arguments;
     if (protocol) args = @[args[0],args[1],@"preview",@"1",args[2]];
     check(args.count == 5, "arguments");
@@ -758,10 +813,12 @@ struct PulseFrame {
               positive(_motion.binding[@"presentation_generation"]),
           "binding");
     _generation = [_motion.binding[@"presentation_generation"] integerValue];
-    _session = NSUUID.UUID.UUIDString;
     NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
+#endif
+    _session = NSUUID.UUID.UUIDString;
     if (protocol && hexID(token, 32)) {
         _desktop = [@"org.uaetheria.dev." stringByAppendingString:token];
+#ifndef NATIVE_DESKTOP
         int status = notify_register_dispatch([_desktop stringByAppendingString:@".close"].UTF8String,
                                               &_closeToken, dispatch_get_main_queue(), ^(int unused) {
             if (!self->_stopped) [self finish:0];
@@ -772,6 +829,7 @@ struct PulseFrame {
             [self cancelPulse];
         });
         check(status == NOTIFY_STATUS_OK, "abort");
+#endif
         [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(spaceChanged:)
                   name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
     }
@@ -814,6 +872,33 @@ struct PulseFrame {
         [_window center];
         [_window orderFrontRegardless];
     }
+#ifdef NATIVE_DESKTOP
+    desktop.health = ^NSDictionary *{
+        return @{@"frames":@(self->_seq), @"poolPeak":@(self->_engine ? self->_engine->pool.peak : 0),
+                 @"desktop":@([self transparentDesktop]), @"visible":@([self visible]),
+                 @"pid":@(getpid()), @"updated":@(NSProcessInfo.processInfo.systemUptime * 1000)};
+    };
+    desktop.cancel = ^{ [self cancelPulse]; };
+    desktop.idle = ^BOOL{
+        return self->_seq && [self visible] && self->_motion.attention.phase == Attention::idle &&
+               !self->_stopped && !self->_paused;
+    };
+    desktop.apply = ^(NSDictionary *binding, id packet) {
+        binding = binding ?: @{};
+        if (![self->_motion.binding isEqual:binding]) {
+            [self cancelPulse];
+            self->_generation++;
+            self->_motion.binding = binding;
+            self->_motion.packet = nil;
+            [self->_motion.seen removeAllObjects];
+            [self->_motion.retired removeAllObjects];
+        }
+        [self consume:packet];
+    };
+    [desktop start:(NSPanel *)_window];
+    _pointer.menu = desktop.menu;
+    if (!_file) return;
+#endif
     [self open];
     if (_desktop) [_window orderFrontRegardless];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -822,6 +907,7 @@ struct PulseFrame {
     });
 }
 @end
+#ifndef NATIVE_DESKTOP
 // Offline regression only. Same model, shaders and audit, no drawable.
 static void verify(NSString *file, NSString *dir) {
     Renderer r;
@@ -860,13 +946,20 @@ static void verify(NSString *file, NSString *dir) {
         }
     check(!first && feof(stdin), "track");
 }
+#endif
 int main(int argc, char **argv) {
+#ifdef NATIVE_DESKTOP
+    protocol = true;
+#else
     protocol = argc == 3;
+#endif
     @autoreleasepool {
+#ifndef NATIVE_DESKTOP
         if (argc == 3 && !strcmp(argv[1], "--verify")) {
             verify(@(argv[2]), NSProcessInfo.processInfo.arguments[0].stringByDeletingLastPathComponent);
             return 0;
         }
+#endif
         record(@"launch");
         auto app = NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];

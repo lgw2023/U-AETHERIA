@@ -92,6 +92,7 @@ static NSString *clockText(id number) {
         _pet = pet;
         _directory = directory;
         _io = dispatch_queue_create("org.uaetheria.pet.proactive", DISPATCH_QUEUE_SERIAL);
+#ifndef NATIVE_DESKTOP
         _expression = [[PetTouch alloc] initWithStage:pet.contentView log:nil];
         __weak ProactiveCompanion *weak = self;
         _expression.currentScope = ^NSDictionary *{ return weak.presentationScope ? weak.presentationScope() : nil; };
@@ -101,6 +102,7 @@ static NSString *clockText(id number) {
             ProactiveCompanion *s = weak;
             if (s && s->_event && !s->_drawTime) [s failedPresentation:reason];
         };
+#endif
     }
     return self;
 }
@@ -149,7 +151,7 @@ static NSString *clockText(id number) {
 - (BOOL)renewDraw {
     if (!self.tipVisible || !_message.presented || ![_message.stringValue isEqual:_event[@"message"]]) return NO;
     if (!_registered) {
-        NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
+        NSString *token = _desktopToken ?: NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
         NSString *name = [NSString stringWithFormat:@"org.uaetheria.dev.%@.draw.%@", token, _visual[@"digest"]];
         if (notify_register_check(name.UTF8String, &_drawToken) != NOTIFY_STATUS_OK) return NO;
         _registered = YES;
@@ -237,7 +239,7 @@ static NSString *clockText(id number) {
     if (_pauseNoticeUntil) [self clearTip];
     if (self.willPresent) self.willPresent();
     NSDictionary *scope = self.presentationScope();
-    PortraitView *source = self.portrait();
+    PortraitView *source = self.portrait ? self.portrait() : nil;
     if (!scope || (!_desktop && (!source || !self.loadExpression))) return;
     _event = claim;
     NSTimeInterval remaining = [claim[@"expires_at"] doubleValue] - NSDate.date.timeIntervalSince1970 * 1000;
@@ -250,6 +252,7 @@ static NSString *clockText(id number) {
         [NSRunLoop.mainRunLoop addTimer:_guard forMode:NSRunLoopCommonModes];
         return;
     }
+#ifndef NATIVE_DESKTOP
     NSDictionary *(^load)(NSDictionary *, NSString *) = self.loadExpression;
     NSString *state = claim[@"social"][@"expression"][@"state"];
     // Explicitly reviewed expression takes precedence over the invitation's tone.
@@ -269,6 +272,7 @@ static NSString *clockText(id number) {
         asset = load(scope, state);
         return asset[@"image"];
     }];
+#endif
 }
 
 - (void)validateDraw:(void (^)(BOOL))reply {
@@ -400,7 +404,11 @@ static NSString *clockText(id number) {
             @"message":self->_message.stringValue, @"pet_window":self->_metal[@"window"] ?: @(pet.windowNumber),
             @"tip_origin":@[@(self->_tip.frame.origin.x), @(self->_tip.frame.origin.y)],
             @"anchor":self->_metal[@"anchor"] ?: @[], @"tip_window":@(self->_tip.windowNumber),
-            @"expression":[self->_visual[@"resource"] lastPathComponent], @"visual":self->_visual, @"draw_ms":@(when), @"digest":image ? (workshopImageDigest(image) ?: @"") : self->_visual[@"digest"],
+            @"expression":[self->_visual[@"resource"] lastPathComponent], @"visual":self->_visual, @"draw_ms":@(when), @"digest":
+#ifndef NATIVE_DESKTOP
+            image ? (workshopImageDigest(image) ?: @"") :
+#endif
+            self->_visual[@"digest"],
             @"stages":stages(), @"became_key":@(self->_tip.keyWindow)});
 #endif
         [self settle:@"displayed" completion:^(BOOL ok, NSDictionary *receipt) {
@@ -459,8 +467,9 @@ static NSString *clockText(id number) {
     [_guard invalidate];
     _guard = nil;
     if (_desktop && _event && !_handling) {
-        NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
-        notify_post([NSString stringWithFormat:@"org.uaetheria.dev.%@.abort",token].UTF8String);
+        NSString *token = _desktopToken ?: NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
+        if (_cancelPulse) { _event = nil; _cancelPulse(); }
+        else notify_post([NSString stringWithFormat:@"org.uaetheria.dev.%@.abort",token].UTF8String);
     }
 #ifdef PET_INSTRUMENTATION
     if (_desktop && _event && [config[@"probe"] boolValue])
@@ -514,6 +523,10 @@ static NSString *clockText(id number) {
     [self settle:action completion:^(BOOL ok, NSDictionary *receipt) {
         self->_handling = NO;
         if (revision != self->_revision || self->_ended) return;
+        // clearTip already revoked the draw witness. Let the terminal write
+        // reach Core before retiring the pulse, or the next frame can suppress
+        // the displayed event as unavailable before the user's close arrives.
+        if (self->_cancelPulse) self->_cancelPulse();
         if ([action isEqual:@"pause_hour"] && !self->_event && [self eligible]) {
             BOOL expired = [receipt[@"event_id"] isEqual:eventID] && [receipt[@"outcome"] isEqual:@"ttl"];
             [self showPauseNotice:ok ? receipt[@"paused_until"] : nil expired:expired];
@@ -988,7 +1001,7 @@ static NSString *clockText(id number) {
 - (NSDictionary *)metrics {
     return @{@"requests":@(_requests), @"peak_in_flight":@(_peakRequests), @"in_flight":@(_inFlight),
         @"assignments":@(_assignments), @"event_id":_event[@"event_id"] ?: @"",
-        @"tip_visible":@(_tip.visible), @"tip_window":@(_tip.windowNumber), @"event_displayed":@(_displayed), @"expression":[_expression metrics]};
+        @"tip_visible":@(_tip.visible), @"tip_window":@(_tip.windowNumber), @"event_displayed":@(_displayed), @"expression":[_expression metrics] ?: @{}};
 }
 #endif
 @end

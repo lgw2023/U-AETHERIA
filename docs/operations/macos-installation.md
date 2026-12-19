@@ -57,3 +57,20 @@ open "$HOME/Applications/U-AETHERIA.app"
 ### 发布验收
 
 在无 Node/Python/DSH 开发环境的干净账户安装；验证登录启动、托盘/窗口生命周期、权限拒绝与撤回、睡眠恢复、升级、回滚和卸载。
+
+## R-P7 独立包候选（仅本机隔离验收）
+
+在干净的 Apple Silicon 检出中构建。构建机使用 Xcode 命令行工具和 uv 的 CPython 3.12.12。输出目录必须新建。缓存可复用，首次从 Node 与 npm 下载，按摘要校验。
+
+```sh
+native=spikes/avatar/native
+py="$(uv python find 3.12.12)"
+"$py" -B "$native/release.py" --output "$OUT" --cache "$CACHE" --python "$py" --avatar-key "$PUBLIC_POINT"
+"$py" -B "$native/smoke.py" "$OUT/image/U-AETHERIA.app"
+```
+
+公钥是非压缩 P-256 公共点，65 字节。省略 --avatar-key 时只提供聊天。加载顺序为私有资料目录、应用 Resources。stage.avatar.sig 使用 ECDSA SHA-256 DER，对整个 stage.avatar 签名。只将验证成功的快照交给 C03Metal。普通构建禁止携带原画、角色包及私钥。验收可另传 `smoke.py APP --package /path/to/stage.avatar`，须有同目录配套签名。自动冒烟仅选择离线分支，隔离目录在退出后清理。
+
+运行时随包提供 CPython 标准库、Node 24.14.0、DSH 0.2.2-rc.5 元数据和文字工作进程所需公开包，不需要 Homebrew、npm、Pillow 或开发目录。完整 DSH SDK、专用模型主动生成和后台模型提取链不随包，专用 SDK 调用返回不可用。普通聊天与本地短句邀请独立工作。版本、提交、依赖清单在 Resources/build.json，链接审计与映像摘要在 verification.json。异常信号只在资料目录 native-crash.log 记录固定文本。
+
+缺少 Developer ID 时只做本机 ad-hoc 签名。正式流程须另行授权，在发布环境提供 DEVELOPER_ID_APPLICATION 和 NOTARY_KEYCHAIN_PROFILE 后才提交公证并装订 DMG。此候选不用于正式分发，仍需完成发行清单中的权限、最低系统、隐私、软件物料、签名、公证及恢复验证。回退时退出独立宿主再打开旧应用，两个默认资料目录分开保留。

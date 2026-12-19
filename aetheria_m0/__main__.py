@@ -8,6 +8,12 @@ from pathlib import Path
 import sys
 import uuid
 
+if __name__ == "__main__":
+    from .entry import configure, launch
+    if len(sys.argv) == 1 and sys.platform == "darwin":
+        launch()
+    configure()
+
 from . import core
 from .live import read_route
 from .host import Host, SOCKET, secure_root
