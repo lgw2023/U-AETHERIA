@@ -357,7 +357,7 @@ class QuickChat:
         route = await self.chat_route(status, check_disk=item.get("observe_service") is True)
         return {"archived": archived, "context_generation": generation,
                 "pending_receipt": status.get("pending_receipt"),
-                "memory_receipts": status.get("memory_receipts", {}),
+                "memory_receipts": {**status.get("memory_states", {}), **status.get("memory_receipts", {})},
                 "ending_reset_reply": status.get("ending_reset_reply", False), "character_state": status["character_state"], "owner_id": status.get("owner_id"),
                 "permission_version": revision[2] if revision else None,
                 "overview_stamp": [revision[2], status["version"], generation] if revision else None,

@@ -293,3 +293,20 @@ test('ambiguous natural speech prefix is preserved when it is not a header', asy
     assert.equal(await new Response(filtered).text(), raw)
   }
 })
+
+test('save settings select fixed instructions only on approved memory routes', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const base = { ...doc, local_date: '2026-12-20 周日' }
+  assert.ok(naturalInstructions(base).includes('未授权读取长期记忆'))
+  assert.ok(naturalInstructions(base, true).includes('没有自动保存依据'))
+  for (const [save_mode, label] of [['conditional', '有条件的自动保存'], ['review', '候选需要审核']]) {
+    const archive = { ...base, save_mode }
+    validateArchive(archive, true, false, false, true)
+    assert.throws(() => validateArchive(archive, false, false, false, true))
+    assert.throws(() => validateArchive(archive, true, false))
+    const system = naturalInstructions(archive, true)
+    assert.ok(system.includes(label) && system.includes('尚无本轮写入回执'))
+  }
+  for (const save_mode of ['saved', true, {}, null])
+    assert.throws(() => validateArchive({ ...base, save_mode }, true, false, false, true))
+})
