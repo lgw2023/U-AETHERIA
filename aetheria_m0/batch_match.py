@@ -10,13 +10,13 @@ from .identity import Identity, Rejected
 from .memory import Memory
 
 
-def match_file(path, scope, permission, now, proposals, encoder):
+def match_file(path, scope, permission, now, proposals, encoder, received):
     # Do not keep a read transaction open during inference. Core verifies
     # the ledger revision and candidate states again in the write transaction.
     with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         snapshot = ledger(Memory(db, Identity(db)), scope, permission, now)
-    return compare(proposals, snapshot, encoder)
+    return compare(proposals, snapshot, encoder, received)
 
 
 def ledger(memory, scope, permission, now):
@@ -66,7 +66,26 @@ def ledger(memory, scope, permission, now):
     return entries
 
 
-def compare(proposals, snapshot, encoder):
+def same_activity(data, old, move, similarity):
+    """A shared label or corroborated paraphrase, only for a dated move."""
+    from .natural_recall import pairs
+
+    previous, destination = (word for word, _ in move)
+    before = old.get("object", "").removeprefix(previous).strip()
+    after = data["object"].removeprefix(destination).strip()
+    # A paraphrase can alter BOTH object labels. Ground their shared terms
+    # in both summaries and both sources, excluding calendar evidence.
+    terms = (pairs(before) & pairs(after)) - pairs(previous) - pairs(destination)
+    evidence = (old.get("quote", ""), data["quote"], old["content"], data["content"])
+    for text in evidence:
+        terms &= pairs(text)
+        if not terms:
+            return False
+    return (len(terms) >= 2 or any(all(label in text for text in evidence) for label in (before, after))
+            or similarity(before, after) >= 0.80)
+
+
+def compare(proposals, snapshot, encoder, received=None):
     cache = {}
 
     def similarity(a, b):
@@ -78,9 +97,11 @@ def compare(proposals, snapshot, encoder):
         return float(cache[a] @ cache[b])
 
     results, rows = [], list(snapshot)
-    for pos, _, data, stance, replaces in proposals:
+    for pos, source, data, stance, replaces in proposals:
         matches = []
         moving = plan_calendar.rescheduled(data) or (stance == "event" and bool(replaces))
+        move = plan_calendar.move_days(data, received[source - 1]) if moving and received else None
+        previous_day = int(move[0][1].timestamp() * 1000) if move else None
         updating = moving or data.get("phase") == "cancelled" or bool(replaces)
         if data.get("actor") == "owner":
             for target, sibling, old, prior in rows:
@@ -97,8 +118,6 @@ def compare(proposals, snapshot, encoder):
         decision = ("candidate", None, None)
         conflicts = []
         for best, score, affinity, target, sibling, old, prior in top:
-            if best < 0.78:
-                continue
             cancellation = data["phase"] == "cancelled" and old.get("phase") in ("planned", "changed")
             if (moving or data["phase"] == "cancelled") and old.get("phase") not in ("planned", "changed"):
                 continue
@@ -107,6 +126,16 @@ def compare(proposals, snapshot, encoder):
                 for k in ("condition", "recipient", "object_person", "quantity", "location")
             ):
                 continue
+            dated_move = previous_day is not None and old.get("precision") == "day"
+            if dated_move and old.get("valid_at") != previous_day:
+                continue
+            # A ticket and the performance can have different object labels.
+            # Require both semantic signals, a shared activity and the exact
+            # previous day. Only propose a review for a unique live match.
+            supported_move = (dated_move and min(score, affinity) >= 0.70
+                              and same_activity(data, old, move, similarity))
+            if best < 0.78 and not supported_move:
+                continue
             if prior is None:
                 if data["content"] == old["content"]:
                     decision = ("duplicate", target, None)
@@ -114,7 +143,7 @@ def compare(proposals, snapshot, encoder):
                 if score >= 0.86:
                     decision = ("ambiguous", target, None)
                 continue
-            same_object = affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
+            same_object = supported_move or affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
             # A cancellation often names the whole itinerary instead of a
             # destination. Require both semantic signals and a unique live
             # plan. This can only propose a review, never apply the change.

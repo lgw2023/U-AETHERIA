@@ -44,6 +44,69 @@ def mentions_day(text, literal):
     return any(match.group() == literal for match in _DAY.finditer(text))
 
 
+def _day_key(word):
+    # Same-week qualifiers are optional in summaries. Keep next week
+    # distinct and preserve the literal source word in the stored evidence.
+    return word[1:] if word.startswith(("本", "这")) else word
+
+
+def label_day(content, word, label):
+    """Relabel all restatements, never a suffix such as 周五 in 下周五."""
+    target = _day_key(word)
+
+    def render(match):
+        token = match.group()
+        return label if _day_key(token) == target else token
+
+    rendered = _DAY.sub(render, content)
+    return rendered if rendered != content else label + " " + content
+
+
+def move_days(data, received_at):
+    """Corroborate a direct move when the extractor quotes the old day or both."""
+    literal = data.get("time_quote")
+    if not literal or data.get("phase") != "planned" or "condition" in data:
+        return None
+
+    def transition(clause):
+        tokens = list(_DAY.finditer(clause))
+        if len(tokens) != 2:
+            return None
+        old, new = tokens
+        link = clause[old.end():new.start()].removesuffix("了")
+        if link not in _MOVE:
+            return None
+        return old, new
+
+    # Only one source clause may establish the move. Resolve both days
+    # against the original message time, including across a batch rollover.
+    matches = [(c, pair) for c in _CLAUSE.split(data["quote"])
+               if literal in c and (pair := transition(c))]
+    if len(matches) != 1:
+        return None
+    clause, (first, last) = matches[0]
+    old = resolve(clause[:first.end()], received_at)
+    new = resolve(clause[last.start():], received_at)
+    if not old or not new or old[1] == new[1]:
+        return None
+    days = [_day_key(old[0]), _day_key(new[0])]
+    if [_day_key(w) for w in _DAY.findall(literal)] not in ([days[0]], [days[1]], days):
+        return None
+
+    # A paraphrase may repeat the destination outside the move. A second
+    # transition, a reversed pair or any other day is not corroboration.
+    confirmed = False
+    for part in _CLAUSE.split(data["content"]):
+        pair = transition(part)
+        if pair:
+            if confirmed or [_day_key(m.group()) for m in pair] != days:
+                return None
+            confirmed = True
+        elif any(_day_key(word) != days[1] for word in _DAY.findall(part)):
+            return None
+    return (old, new) if confirmed else None
+
+
 def rescheduled(data):
     # Only the item's own date clause can supply an omitted change marker.
     literal = data.get("time_quote")
@@ -63,9 +126,11 @@ def event_day(data, received_at):
     literal = data.get("time_quote")
     if not literal:
         result = resolve(quote, received_at)
-        return result if result and result[0] in data["content"] else None
+        return result if result and mentions_day(data["content"], result[0]) else None
     if literal not in quote:
         return None
+    if move := move_days(data, received_at):
+        return move[1]
     result = resolve(literal, received_at)
     if not result:
         return None
@@ -77,7 +142,7 @@ def event_day(data, received_at):
             continue
         if resolve(clause, received_at) == result:
             return result
-        if word not in data.get("content", ""):
+        if not mentions_day(data.get("content", ""), word):
             continue
         dates = list(_DAY.finditer(clause))
         if dates and dates[-1].group() == word:
