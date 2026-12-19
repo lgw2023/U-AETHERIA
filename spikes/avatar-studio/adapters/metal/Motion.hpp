@@ -236,6 +236,10 @@ struct Motion {
                 p.b=clamp(p.b+.10*contribution,-1.,1.);
                 p.dy=clamp(p.dy-.35*contribution,-1.,1.);
             }
+            // A local reply may outlive the Core speaking lease. Apply only
+            // its aperture to the stage, leaving packet and action selection intact.
+            if (narrating && mouthOpen && isfinite(*mouthOpen))
+                p.open = clamp(*mouthOpen,0.,1.);
             bool channel = p.walk != shown.walk || p.wave != shown.wave || p.book != shown.book ||
                 p.color != shown.color || p.work != shown.work || p.blink != shown.blink || p.face != shown.face || p.open != shown.open;
             if (p.walk>=0 || p.wave>=0 || p.book>=0)
