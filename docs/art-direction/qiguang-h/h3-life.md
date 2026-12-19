@@ -16,7 +16,8 @@ bash spikes/avatar-h/build.sh "$D" --signed
 也可在可信的本机预览目录中将 `qiguang-h01.avatar`、`qiguang-h01.avatar.sig` 和独立预置的 `h01.x963` 与可执行文件放在一起，直接运行 `"$D/HPreview"`。拒绝来源不明的公钥。缺包、验签失败或首帧空白会终止加载。制作端原件和这些本机文件都不进仓库。
 
 - 默认静息，右键切换六种状态、每态 3 秒的自动演示、模拟语音包络、减少动态、三种尺寸或退出。语音包络只控制说话态，不播放声音。单击触碰后恢复基础状态。拖动超过 3 pt 时取消点击，松手靠近屏幕底缘或 Dock 上沿就吸附。窗口为 240×320、300×400 或 360×480 pt。
-- 活跃计时器目标 60 Hz。静息且连续 13 秒无近距输入，动作在两秒内收小，随后停止重复提交。遮挡和隐藏时不取 drawable。低功耗时用 4 Hz 检测唤醒，菜单、点击和系统偏好通知可立即唤醒。显式选择其他状态或自动演示可持续观察。系统减少动态与右键开关取并集，清空位移、表情和速度。恢复时丢弃暂停时长。
+- 近距指针、交互、状态切换和演示目标 60 Hz。可见静息连续 15 秒无近距输入后改用 15 Hz，保持同一呼吸相位和弹簧，在预计眨眼前至双眨完全睁开暂回 60 Hz。触碰完整闭眼，遇到正在睁眼会排到该次眨眼结束。静息统计包含眨眼加速。
+- 遮挡、隐藏或收到锁屏通知时停止提交。系统减少动态与右键开关取并集，清零姿势后停止重复提交。停止期间只用 4 Hz 看门定时器并监听唤醒事件，恢复时丢弃暂停时长。
 - 指针采样只使用鼠标相对当前角色的坐标。远离后目光平滑回位，停留约 2 秒后注意力开始衰减。视线滤波后延迟约 104 ms 才送到头部。思考有短暂右上偏视，聆听有抬眉和轻倾，邀请会回望，触碰有轻眨、微笑及余摆。
 
 ## 驱动和边界
@@ -36,10 +37,11 @@ bash spikes/avatar-h/verify-signed.sh "$PRIVATE"
 "$D/HPreview" --avatar "$FILE" --public-key "$PIN" --test --master "$MASTER" --output "$AUDIT"
 "$D/HPreview" --avatar "$FILE" --public-key "$PIN" --window-test
 python3 spikes/avatar-h/residency.py --binary "$D/HPreview" --avatar "$FILE" --public-key "$PIN" --seconds 180 --output "$SHORT"
-python3 spikes/avatar-h/residency.py --binary "$D/HPreview" --avatar "$FILE" --public-key "$PIN" --mode idle --seconds 25 --output "$IDLE"
+python3 spikes/avatar-h/residency.py --binary "$D/HPreview" --avatar "$FILE" --public-key "$PIN" --mode power --seconds 180 --output "$POWER"
 ```
 
 - `--test` 包含验签拒绝、原图与网格中性逐字节对比、遮挡底图、眼口保护、时序、刚性锚点和八种极值。以独立 CPU 三角形光栅化对照 Metal 的全画布 Alpha，检查三角形方向与面积比、未覆盖像素、腰线末行、轮廓和各材料变化。双线性插值容差为 1.5 个 Alpha 色阶。输出原尺寸 PNG 与固定种子轨迹，局部画风和表情仍需实看。
 - `--demo-bgra` 向标准输出写 600×800、60 fps、18 秒的 BGRA 离屏采样流，仅用于验收视频。窗口和采样均实时计算姿势，不读取帧序列。
 - `--window-test` 只操控本进程面板，验证尺寸、吸附、隐藏、减少动态和恢复。常驻测试按进程 CPU 时间除以墙钟时间计均值，每约 1 秒取增量峰值，单核满载为 100%。RSS 取 macOS 进程高水位，帧率按提交数计算。测试只读系统减少动态设置。自动演示测试需系统允许动态。
+- `--mode power` 在同一进程依次完成六态演示、静息过渡、可见心跳、同进程不透明面板完全覆盖、恢复演示。按系统遮挡状态分段，允许窗口刚显示或撤盖时短暂不可见。静息 CPU 均值上限为 1.5%，覆盖段必须零提交，前后活跃段分别检查帧率。
 - 180 秒为本轮指定的短测。完整常驻取默认 1800 秒，连续记录起止、资源、计时器停止、窗口关闭和进程退出。证据保存在仓外新目录。

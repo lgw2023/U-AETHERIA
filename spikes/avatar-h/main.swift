@@ -2,7 +2,7 @@ import AppKit
 import CryptoKit
 
 do {
-    var probe = false, movie = false
+    var probe = false, movie = false, power = false
     var avatar: URL?, key: URL?, master: URL?, output: URL?, build: URL?
     var seconds: Double?
     var fixed: Intent?
@@ -22,6 +22,7 @@ do {
             default: build = url
             }
         #if SIGNED_STAGE
+        case "--power-test": power = true
         case "--demo-bgra": movie = true
         case "--window-test": probe = true; seconds = 10
         case "--fixture":
@@ -47,6 +48,8 @@ do {
         }
     }
     #if SIGNED_STAGE
+    try require(!power || ((seconds ?? 0) >= 60 && !probe && !movie && fixed == nil &&
+        !reduce && !simulateOnly && !test && build == nil && samples == nil), "power test needs >=60 s")
     try require(!movie || (!simulateOnly && !test && !probe && build == nil && samples == nil),
                 "demo output requires signed playback")
     try require(!probe || (!simulateOnly && !test && build == nil && samples == nil),
@@ -102,7 +105,7 @@ do {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        let host = try Desktop(gpu,stage,duration:seconds,fixed:fixed,reduce:reduce,probe:probe)
+        let host = try Desktop(gpu,stage,duration:seconds,fixed:fixed,reduce:reduce,probe:probe,power:power)
         host.start()
         withExtendedLifetime(host) { app.run() }
         exit(0)

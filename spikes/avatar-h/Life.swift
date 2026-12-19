@@ -32,14 +32,23 @@ extension Signal {
 
 private struct Blink {
     var start = -10.0, next = 0.0, depth = 1.0
-    var pair = false
+    var pair = false, pendingTouch = false
     var count = 0, doubles = 0
 
     mutating func sample(_ now: Double, _ random: inout Rhythm, touch: Bool, turn: Bool) -> Double {
-        if now-start > 0.6 && (touch || (turn && random.random() < 0.33)) {
+        if touch {
+            // Finish an in-flight close. Never reverse an opening eyelid mid-stroke.
+            if now-start < 0.08 {
+                depth = 1
+                pair = false
+            } else { pendingTouch = true }
+        }
+        let respond = pendingTouch && now-start >= (pair ? 0.65 : 0.32)
+        if respond || (!pendingTouch && now-start > 0.6 && turn && random.random() < 0.33) {
+            pendingTouch = false
             start = now
             next = now + 2.4 + random.random()*3
-            depth = touch ? 0.78 : 0.50
+            depth = respond ? 1 : 0.50
             pair = false
         } else if now >= next {
             start = now
@@ -71,6 +80,11 @@ struct Life {
     private(set) var pose = Pose()
     private(set) var speechEnergy = 0.0
     var blinkCounts: (Int,Int) { (blink.count,blink.doubles) }
+
+    // Wake before onset and stay at full cadence through the second opening.
+    var blinkWindow: Bool {
+        blink.next-time <= 0.075 || time-blink.start < (blink.pair ? 0.60 : 0.27) || blink.pendingTouch
+    }
 
     init(seed: UInt64 = 817) {
         random = Rhythm(seed:seed)
@@ -106,12 +120,13 @@ struct Life {
         switch input.state {
         case .idle: break
         case .listening:
-            brow = 0.47 + 0.13*react
-            tilt = 0.010
+            brow = 0.76 + 0.14*react
+            tilt = 0.019 + 0.004*react
         case .thinking:
-            brow = -0.49
-            let look = ease(age/0.17)*(1-ease((age-0.92)/0.72))
-            goal += (SIMD2(0.59,-0.53)-goal)*look
+            brow = -0.78
+            tilt = -0.019
+            let look = ease(age/0.17)*(1-ease((age-1.28)/0.80))
+            goal += (SIMD2(0.77,-0.64)-goal)*look
             smile = 0
         case .speaking: brow = 0.15; smile = 0
         case .invite:
@@ -143,7 +158,7 @@ struct Life {
         }
         let old = pose.head
         pose.head = follow(old,tilt + 0.016*delayed.x,8)
-        pose.nod = follow(pose.nod,0.48*delayed.y + 0.51*pose.mouth,11)
+        pose.nod = follow(pose.nod,0.48*delayed.y + 0.51*pose.mouth + (input.state == .listening ? 0.34 : 0),11)
         let velocity = dt > 0 ? (pose.head-old)/dt : 0
         if touch {
             tuft.velocity += 1.04

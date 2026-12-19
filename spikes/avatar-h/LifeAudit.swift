@@ -27,6 +27,17 @@ private func checkDriver() throws {
     for i in 1...180 { pulse.append(life.step(18+Double(i)/60,touch,reduce:false)) }
     try require(pulse[0].mouth == 0 && pulse.contains { $0.pendant < -0.04 && $0.ribbon > 0 }
         && pulse.contains { $0.pendant > 0.005 } && abs(life.pose.pendant)<0.002, "touch damping")
+    try require(pulse.prefix(16).contains { $0.blink == 1 } && pulse[17].blink == 0 &&
+                pulse.contains { $0.hair > 0.02 } && pulse.contains { $0.hair < -0.005 }, "touch close or rebound")
+    for state in [Intent.listening, .thinking] {
+        var driver = Life()
+        for i in 0...36 {
+            _ = driver.step(Double(i)/60,Signal(state:state,gaze:nil),reduce:false)
+        }
+        let p = driver.pose
+        try require(state == .listening ? p.brow > 0.7 && p.head > 0.017 && p.nod > 0.3 :
+                    p.brow < -0.65 && p.x > 0.72 && p.y < -0.60, "state readability")
+    }
     let silent = Signal(state:.speaking,gaze:nil,speechEnergy:0)
     try require(life.step(21.01,silent,reduce:true) == Pose()
         && life.step(85,talk,reduce:false) == Pose(), "reduce or recovery")
@@ -103,6 +114,13 @@ func lifeAudit(_ renderer: StageRenderer, _ package: Package, _ queue: MTLComman
                _ rest: Pixels, _ out: URL) throws {
     guard let rig = renderer.rig else { return }
     try checkDriver()
+    var contact = Life(), prior = Pose(), closed = false
+    for i in 0...36 {
+        let p = contact.step(Double(i)/60,Signal(state:i < 6 ? .idle : .touch,gaze:nil),reduce:false)
+        prior = package.stage.bounded(p,previous:prior,dt:1/60)
+        closed = closed || prior.blink == 1
+    }
+    try require(closed && prior.blink == 0,"signed touch blink")
     let isolated = rig.vertices(Pose(hair:0.085,pendant:0.065,rear:0.012,locks:0.018,ribbon:-0.046))
     for k in ["starL","eyeL","eyeR"] {
         let a = package.stage.anchors[k]!
