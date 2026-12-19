@@ -3,5 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:?supply output directory outside the checkout}
 mkdir -p "$out"
-xcrun swiftc -swift-version 5 -O -warnings-as-errors Motion.swift Renderer.swift Window.swift Tests.swift main.swift -o "$out/HPreview"
+sources=(Motion.swift Renderer.swift Window.swift Tests.swift main.swift)
+case ${2:-} in
+    --signed)
+        png=$(pkg-config --variable=prefix libpng)
+        sources+=(-D SIGNED_STAGE -import-objc-header Pixels.h -Xcc "-I$png/include"
+                  -L"$png/lib" -lpng16 Pixels.swift Stage.swift StageRenderer.swift StageAudit.swift Fixture.swift)
+        cp Stage.metal "$out/"
+        ;;
+    "") ;;
+    *) echo "Expected --signed or no option" >&2; exit 2 ;;
+esac
+xcrun swiftc -swift-version 5 -O -warnings-as-errors "${sources[@]}" -o "$out/HPreview"
 cp Preview.metal "$out/"
