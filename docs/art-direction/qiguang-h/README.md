@@ -1,4 +1,8 @@
-# 栖光 H0 · 独立 Metal 半身预览
+# 栖光 H 系列 · 独立 Metal 半身预览
+
+[H3 真实签名包桌面预览与验收](h3-life.md)
+
+## H0 合成预览
 
 [冻结契约](h-stage-v1.md) · [H1 出图单](h1-brief.md) · [沙盒源码](../../../spikes/avatar-h/)
 
