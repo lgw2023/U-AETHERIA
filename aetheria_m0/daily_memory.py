@@ -1,19 +1,15 @@
 """Optional, explicitly reviewed daily rules. Never infer confidence from a model score."""
 from dataclasses import asdict
 import json
-import re
 
 from .identity import Rejected
 from .memory import digest
 from .memory_review_authority import review_payload
 from .plan_calendar import schedule
 
-POLICY = "daily_owner_v1"
-# Only simple, affirmative, entire utterances about a small set of neutral activities.
-_PREFIX = r"(?:(?:请|帮我)?记住[，,]?)?我"
-_FOOD = re.compile(_PREFIX + r"(?:一直|平时)?(?:喜欢|爱)吃(?:豆浆油条|面条|米饭|意面|早餐|苹果|面包)[。！!]?")
-_DRINK = re.compile(_PREFIX + r"(?:一直|平时)?(?:喜欢|爱)喝(?:豆浆|绿茶|红茶|牛奶|咖啡|白开水)[。！!]?")
-_PLAN = re.compile(_PREFIX + r"(明天|后天|下周[一二三四五六日天])(?:打算|计划)?(去旅游|散步|看书|画画|练琴|跑步)[。！!]?")
+from .memory_policy import clean, explicit
+
+POLICY = "daily_owner_v2"
 
 
 def rule(text, item, output):
@@ -22,25 +18,27 @@ def rule(text, item, output):
             or item["subject_kind"] != "owner" or item["created_by"] != "memory_extraction"
             or item["content"] != text or len(item["evidence_refs"]) != 1):
         return None
+    if not clean(text):
+        return None
     if item["memory_type"] == "fact":
-        cue = {"preference.food": _FOOD, "preference.drink": _DRINK}.get(item["topic"])
         fact = output.get("fact")
-        if (cue and cue.fullmatch(text) and isinstance(fact, dict)
-                and fact["negated"] is False and fact["condition"] is None
-                and fact["topic"] == item["topic"] and fact["source_quote"] == text):
+        if (isinstance(fact, dict) and item["topic"].startswith("preference.")
+                and fact.get("subject") == "owner" and fact.get("speaker") == "owner"
+                and fact.get("phase") == "standing" and fact.get("reported") is False
+                and fact.get("negated") is False and fact.get("condition") is None
+                and fact.get("topic") == item["topic"] and fact.get("source_quote") == text
+                and fact.get("object") and fact["object"] in text
+                and not any(separator in text for separator in "，,；;、\n")
+                and explicit(dict(kind="event", actor="owner", phase="in_progress",
+                                  modality="asserted", quote=text, content=text), "explicit")):
             return {}
         return None
-    match = _PLAN.fullmatch(text)
     detail = item.get("typed")
-    if not match or not detail or detail["confirm_distinct"] or detail["previous"]:
+    if not detail or detail["confirm_distinct"] or detail["previous"]:
         return None
     data = detail["payload"]
-    if (data["kind"] != "event" or data["actor"] != "owner" or data["phase"] != "planned"
-            or data["modality"] != "planned" or data.get("time_quote") != match[1]
-            or data["action"] != match[2] or data["quote"] != text
-            or data.keys() & {"recipient", "object_person", "location", "condition", "quantity", "invalid_at"}
-            or ("object" in data and data["object"] not in match[2])
-            or not schedule(data, item["received_at"])):
+    if (not explicit(data, "explicit") or data["phase"] != "planned" or data["modality"] != "planned"
+            or data["quote"] != text or not schedule(data, item["received_at"])):
         return None
     return dict(typed=dict(stamp=detail["stamp"], payload=data, people={}, parents=[]))
 

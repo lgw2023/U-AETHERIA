@@ -1,0 +1,151 @@
+"""Role consent, batch races, publication and single-item denials on a loopback SDK."""
+import asyncio
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+from aetheria_m0.identity import new_id, now_ms, Rejected
+from aetheria_m0.batch_protocol import SCHEMA
+from m0.tests import batch_memory_integration as batch
+from m0.tests.model_gateway_integration import cognition, completed, submit
+from m0.tests.test_memory import source, scopes_card
+from m0.tests.typed_memory_integration import call
+
+DEFAULT = dict(preference=dict(auto=True, chat=True), plan=dict(auto=True, chat=True),
+               people=dict(auto=False, chat=False))
+
+
+def enable(s, categories=DEFAULT, limit=60):
+    if cognition(s, "status")["mode"] == "closed":
+        cognition(s, "mode", mode="local", revision=cognition(s, "status")["revision"])
+    options = dict(limit=limit, categories=categories)
+    preview = cognition(s, "policy_review", **options)
+    return cognition(s, "policy_authorize", review=preview["review"], **options)["batch"]
+
+
+async def scenario(s, realtime=False):
+    db, driver = s.db, s.core.continuous
+    assert not driver.memory.dev_continuous
+    assert enable(s)["limit"] == 60
+    driver.clock = s.core.store.cognition_clock = now_ms
+    s.delivery("presence", available=True, cognition_idle=False)
+    choice = dict(source=1, stance="habit", basis="explicit", content="我睡前习惯拼模型", actor="owner",
+                  object="模型", action="拼", condition="睡前", phase="in_progress")
+    plan = dict(source=1, stance="event", basis="explicit", content="我明天打算参观天文台", actor="owner",
+                object="天文台", action="参观", time_quote="明天", phase="planned")
+    text = "好累，我睡前习惯拼模型，明天打算参观天文台。"
+
+    async def run(message, *items, live=False):
+        if live:
+            s.endpoint.responder = lambda *_: "好呀。"
+            op = await submit(s, message)
+            await completed(s, op)
+        else:
+            source(s.core.store, s.scope, new_id(), message)
+        with db:
+            db.execute("UPDATE memory_inbox SET quiet_since=quiet_since-45000 WHERE state='pending'")
+        s.endpoint.responder = lambda *_: json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
+        last = driver.batches.task
+        driver.tick()
+        assert last != driver.batches.task
+        await asyncio.wait_for(driver.batches.task, 15)
+        current = db.execute("SELECT * FROM memory_batches ORDER BY rowid DESC LIMIT 1").fetchone()
+        assert current["state"] == "done", dict(current)
+        return db.execute("""SELECT i.*,c.status,c.memory_id AS saved FROM memory_batch_items i
+            LEFT JOIN memory_candidates c ON c.id=i.candidate_id WHERE batch_id=? ORDER BY item_no""",
+            (current["attempt_id"],)).fetchall()
+
+    a, b = await run(text, choice, plan, live=True)
+    assert a["status"] == b["status"] == "accepted"
+    assert db.execute("SELECT count(*) FROM eligible_assisted_recall").fetchone()[0] == 2
+    assert cognition(s, "status")["batch"]["sent"] == 1
+    print("ordinary automatic publication and scoped chat permissions OK", flush=True)
+
+
+    from aetheria_m0.memory_policy import change
+    from aetheria_m0.typed_memory import closure
+
+    async def deny(mid):
+        await call(s, "assisted_recall_set", memory_id=mid, memory_version=1, allow=False, review="")
+
+    async def review(target, command):
+        return await call(s, "memory_review", target_id=target, request_key=new_id(), change=command)
+
+    mid = a["saved"]
+    await deny(mid)
+    detail = closure(driver.memory, s.scope[:2], 1, mid, 1)[mid, 1]
+    await review(mid, dict(action="correct", expected_version=1, typed=dict(
+        stamp=detail["stamp"], payload=dict(detail["payload"], content="我睡前习惯拼模型。"),
+        people={}, parents=[])))
+    meta = db.execute("SELECT * FROM memory_version_policy WHERE memory_id=? AND version=2", (mid,)).fetchone()
+    assert meta["category"] == "preference" and meta["stance"] == "habit" and meta["denied"]
+    changed = dict(choice, content="我睡前不喜欢拼模型了", stance="dislike")
+    (conflict,) = await run(changed["content"], changed)
+    assert conflict["decision"] == "conflict", dict(conflict)
+    await review(conflict["candidate_id"], change(driver.memory.inspect(s.scope.character_id, conflict["candidate_id"])))
+    assert not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=?", (mid,)).fetchone()
+    print("correction inherits metadata, explicit denial survives conflict confirmation")
+
+    person = dict(external_id="p1", mention="柏川")
+    relation = dict(source=1, stance="relation", basis="third_party", content="柏川是我的同学",
+                    to="owner", relation="同学", direction="mutual", state="confirmed", **{"from": person})
+    third = dict(choice, actor=person, content="柏川喜欢拼模型", basis="third_party")
+    r, t = await run("柏川是我的同学，喜欢拼模型。", relation, third)
+    assert r["status"] == t["status"] == "pending"
+    source(s.core.store, s.scope, new_id(), "我对腰果过敏。")
+    assert db.execute("SELECT 1 FROM memory_candidates WHERE sensitivity='restricted' AND status='pending'").fetchone()
+    source(s.core.store, s.scope, new_id(), "只看这一条，我的银行卡密码不要记。")
+    assert db.execute("SELECT count(*) FROM memory_candidates WHERE sensitivity='restricted'").fetchone()[0] == 1
+    print("relationship, third party, restricted local-only placeholder and private turn OK")
+
+    local = dict(DEFAULT, preference=dict(auto=True, chat=False))
+    usage = enable(s, local, 12)
+    assert usage["used"] == 3 and usage["limit"] == 12, usage
+    habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
+    (candidate,) = await run(habit["content"], habit)
+    assert candidate["status"] == "accepted"
+    assert not db.execute("SELECT 1 FROM assisted_recall WHERE memory_id=?", (candidate["saved"],)).fetchone()
+    qualified = dict(choice, content="我也许会去看鲸鱼", object="鲸鱼", action="看")
+    (uncertain,) = await run(qualified["content"], qualified)
+    assert uncertain["status"] == "pending"
+    enable(s)
+    await review(uncertain["candidate_id"], change(driver.memory.inspect(s.scope.character_id, uncertain["candidate_id"])))
+    assert db.execute("SELECT count(*) FROM eligible_assisted_recall").fetchone()[0] == 1
+    print("policy changes neither grant old local versions nor widen old pending items")
+    manual = dict(DEFAULT, preference=dict(auto=False, chat=True))
+    enable(s, manual)
+    recent = dict(choice, content="我周末练习长笛", object="长笛", condition="周末", action="练习")
+    (item,) = await run(recent["content"], recent)
+    assert item["status"] == "pending"
+    approved = await review(item["candidate_id"], change(driver.memory.inspect(s.scope.character_id, item["candidate_id"])))
+    assert db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=?", (approved["memory_id"],)).fetchone()
+    enable(s, local)
+    assert not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=?", (approved["memory_id"],)).fetchone()
+    print("manual acceptance issues chat receipt once, narrowing retires it")
+
+    enable(s)
+    original = s.core.gateway.messages
+    now = datetime.now()
+    midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)
+    # Cross midnight after the actual transport guard. Keep the paid reply.
+    driver.clock = lambda: midnight - 10000
+    async def pending(*args):
+        answer = await original(*args)
+        driver.clock = lambda: midnight + 1000
+        driver.memory.review(s.scope.character_id, candidate["saved"], new_id(), dict(action="forget", expected_version=1))
+        return answer
+    other = dict(choice, content="我睡前习惯整理邮票", object="邮票", action="整理")
+    with patch.object(s.core.gateway, "messages", pending):
+        (kept,) = await run(other["content"], other)
+    assert kept["status"] == "accepted"
+    assert cognition(s, "status")["batch"]["used"] == 0
+    print("HTTP crosses midnight and unrelated forget, charge stayed on admission day")
+
+
+if __name__ == "__main__":
+    os.environ.pop("AETHERIA_DEV_CONTINUOUS", None)
+    with patch.object(batch, "scenario", scenario):
+        asyncio.run(batch.main(Path(sys.argv[1])))

@@ -112,7 +112,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     }
     if ([api[@"follow_character"] isEqual:@YES])
         [lines addObject:@"已授权跟随此角色切换会话。切换后只处理新完成的消息。"];
-    if ([api[@"daily_policy"] isEqual:@"daily_owner_v1"])
+    if ([api[@"daily_policy"] isEqual:@"daily_owner_v2"])
         [lines addObject:@"已开启日常自动保存和文字聊天使用。可撤销后台授权以停止新增，已保存的版本可单独停止使用。"];
     NSString *configured = discoveryRecipient(api[@"configured_recipient"]);
     NSString *authorized = discoveryRecipient(api[@"authorized_recipient"]);
@@ -1263,10 +1263,10 @@ static NSString *typedDescription(NSDictionary *detail) {
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
             r[@"maximum"],r[@"days"],r[@"max_tokens"]];
         if (daily) {
-            if (![r[@"daily_policy"] isEqual:@"daily_owner_v1"]) return;
+            if (![r[@"daily_policy"] isEqual:@"daily_owner_v2"]) return;
             sheet.messageText = @"开启日常自动保存并允许文字聊天使用？";
             sheet.informativeText = [NSString stringWithFormat:
-                @"此角色今后完成的整条本人消息可发送至 %@（%@），每次最多 %@ tokens，至少间隔 10 分钟。不限次数、无到期日，按量计费。\n明确无冲突的常见饮食偏好、指定日期的简单休闲计划会自动保存，允许同一文字服务在聊天中使用。其他候选仍需逐项确认。\n这会替换旧的后台授权。撤销后台授权可停止新增，已有版本需在「文字聊天用途」单独撤销。",
+                @"此角色今后完成的整条本人消息可发送至 %@（%@），每次最多 %@ tokens，至少间隔 10 分钟。不限次数、无到期日，按量计费。\n明确无冲突的本人偏好、指定日期的本人计划会自动保存，允许同一文字服务在聊天中使用。其他候选仍需逐项确认。\n这会替换旧的后台授权。撤销后台授权可停止新增，已有版本需在「文字聊天用途」单独撤销。",
                 r[@"messages_url"], r[@"model"], r[@"max_tokens"]];
         }
         if (batch) {

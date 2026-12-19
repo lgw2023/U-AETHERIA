@@ -80,7 +80,7 @@ def compare(proposals, snapshot, encoder):
     results, rows = [], list(snapshot)
     for pos, _, data, stance, replaces in proposals:
         matches = []
-        if data["actor"] == "owner":
+        if data.get("actor") == "owner":
             for target, sibling, old, prior in rows:
                 if old.get("actor") != "owner":
                     continue
@@ -94,9 +94,10 @@ def compare(proposals, snapshot, encoder):
         for best, score, affinity, target, sibling, old, prior in top:
             if best < 0.78:
                 continue
-            if any(
+            cancellation = data["phase"] == "cancelled" and old.get("phase") == "planned"
+            if (not cancellation and old.get("time_quote") != data.get("time_quote")) or any(
                 old.get(k) != data.get(k)
-                for k in ("time_quote", "condition", "recipient", "object_person", "quantity", "location")
+                for k in ("condition", "recipient", "object_person", "quantity", "location")
             ):
                 continue
             if prior is None:
@@ -107,7 +108,7 @@ def compare(proposals, snapshot, encoder):
                     decision = ("ambiguous", target, None)
                 continue
             same_object = affinity >= 0.94 or affinity >= 0.87 and score >= 0.78
-            if not same_object:
+            if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
                 replaces
@@ -132,6 +133,8 @@ def compare(proposals, snapshot, encoder):
                 break
         if conflicts and decision[0] != "duplicate":
             decision = ("conflict", conflicts[0], None) if len(conflicts) == 1 else ("ambiguous", None, None)
+        if decision[0] == "candidate" and (replaces or data.get("phase") == "cancelled"):
+            decision = ("ambiguous", None, None)
         results.append(decision)
         if decision[0] == "candidate":
             rows.append((None, pos, data, stance))
