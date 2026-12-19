@@ -1079,3 +1079,23 @@ test('V3 labels match the exact evidence order without changing admitted text', 
   assert.match(prompt, /read-only/)
   assert.ok(prompt.endsWith([0, 1, 3, 4].map(i => nonce + '.' + i).join(', ')))
 })
+
+test('natural chat isolates read-only context and has no citation protocol', async () => {
+  const { generationOptions, naturalInstructions, validMemory } = await import('../../aetheria_m0/live_transport.mjs')
+  const schema = 'natural_chat_v1'
+  const grant = { version: 2, model: 'deepseek-flash', reply_schema: schema,
+    role_schema: 'semantic_roles_v1', thinking_effort: 'low' }
+  assert.deepEqual(generationOptions(grant, schema, {}).output_config, { effort: 'low' })
+  for (const change of [{ public_chars: 1 }, { role_schema: null }, { reply_schema: 'grounded_reply_v3' }])
+    assert.throws(() => generationOptions({ ...grant, ...change }, schema, {}))
+  const memory = { type: 'summary', content: '小林计划旅行',
+    event: { actor: 'external', phase: 'planned', follow_up: true } }
+  assert.ok(validMemory(memory, true))
+  assert.ok(!validMemory(memory, false))
+  for (const change of [{ actor: 'p1' }, { phase: 'completed' }, { subject_id: 'local' }, { follow_up: 'yes' }])
+    assert.ok(!validMemory({ ...memory, event: { ...memory.event, ...change } }, true))
+  const system = naturalInstructions({ ...doc, memory: [memory] })
+  for (const label of ['角色基础设定', '已审核的长期记忆', '近期对话', '只读', '回执'])
+    assert.ok(system.includes(label))
+  assert.doesNotMatch(system, /测试|小林|JSON|grounded_reply|evidence_id|basis|quote/)
+})

@@ -53,9 +53,9 @@ def traffic():
         yield counts
 
 
-def apply(pet, endpoint, *, memory=False, persona=False, calls=3, ref=REF, failed=None):
+def apply(pet, endpoint, *, memory=False, persona=False, calls=3, ref=REF, failed=None, model="a14-fixture"):
     fields = dict(service="本机文字服务", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
-                  model="a14-fixture", credential_ref=ref, max_calls=calls, max_output_tokens=180,
+                  model=model, credential_ref=ref, max_calls=calls, max_output_tokens=180,
                   memory=memory, persona=persona)
     count = len(endpoint.requests)
     settings(pet, "fill", fields=fields)
@@ -197,11 +197,30 @@ def run(opts):
             opened = settings(pet, "open")
             assert opened["status"]["state"] == "unconfigured" and opened["draft"]["data_categories"] == BASE_CATEGORIES
             assert settings(pet, "open")["window"] == opened["window"]
-            receipt = apply(pet, a)
+            receipt = apply(pet, a, model="deepseek-flash" if opts.mode == "natural" else "a14-fixture")
             save(out/"first-settings.json", receipt)
             create_source(pet, core)
             scope = new_conversation(pet)
-            if opts.mode == "resident":
+            if opts.mode == "natural":
+                route = receipt["status"]["applied"]
+                assert route["reply_schema"] == "natural_chat_v1"
+                prompt = "你叫什么？"
+                prefix = "我叫" + ROLE + "。"
+                a.responder = lambda *_: prefix + " 很高兴见到你。"
+                gate = a.hold(prompt)
+                try:
+                    send_from_field(pet, prompt)
+                    partial = inspect(pet, lambda r: r["operation"] and "回复　" + prefix in r["history"])
+                    assert "很高兴见到你" not in partial["history"]
+                    assert ipc(core, "get", operation=partial["operation"], **scope)["turn_state"] == "running"
+                finally:
+                    gate.set()
+                final = inspect(pet, lambda r: not r["operation"] and "很高兴见到你。" in r["history"])
+                assert final["history"].count(prefix) == 1 and a.requested[prompt] == 1
+                assert a.archives[prompt]["identity"]["display_name"] == ROLE
+                assert "grounding" not in a.archives[prompt]
+                result = dict(protocol=route["reply_schema"], prefix_visible_while_running=True)
+            elif opts.mode == "resident":
                 result = measured(opts, out, pet, core, a, scope, counts)
             elif opts.mode == "races":
                 result = receipts_and_stream(out,pet,core,a,scope)
@@ -247,7 +266,7 @@ def run(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["resident","functional","races"], required=True)
+    parser.add_argument("--mode", choices=["resident","functional","races","natural"], required=True)
     parser.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     for key in ("core","output","dsh"):
         parser.add_argument("--"+key,type=Path,required=True)

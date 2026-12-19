@@ -13,6 +13,7 @@ from threading import Event
 from . import typed_memory
 from .identity import Rejected, valid_id
 from .live import route_memory_enabled
+from .schema_v2 import NAMED_CHATS, NATURAL_CHAT
 from .local_intent import Candidate, rank_admitted
 from .memory import VISIBILITY, digest
 from .memory_embedding import DIM, MODEL, VOCAB_SHA256, Encoder
@@ -52,7 +53,7 @@ def authority(store, request):
     if (
         not store.memory.typed
         or not route_memory_enabled(request.route)
-        or request.route.get("reply_schema") != "grounded_reply_v3"
+        or request.route.get("reply_schema") not in NAMED_CHATS
         or request.route.get("role_schema") != "semantic_roles_v1"
         or current_only(request.user_input)
         or private(request.user_input)
@@ -248,6 +249,21 @@ def bodies(db, access, nodes):
                 if data["content"] == row[4] and data["quote"] == row[2]:
                     results[key] = data
     return results
+
+
+def chat_memory(data, now):
+    """Send reviewed status without local actor IDs, evidence or raw dates."""
+    result = dict(type="summary", content=data["content"])
+    if data["kind"] == "event":
+        actor = data["actor"]
+        phase = data["phase"]
+        start = data.get("valid_at")
+        # Relative times have no reliable clock anchor. Never advance phase.
+        follow_up = (phase not in ("completed", "cancelled") and start is not None
+                     and start <= now and data.get("precision") != "relative")
+        result["event"] = dict(actor="external" if isinstance(actor, dict) else actor,
+                               phase=phase, follow_up=follow_up)
+    return result
 
 
 def verified(key, nodes, payloads, boundaries):
@@ -634,7 +650,9 @@ class Prepared:
         with bounded(store.db, self.deadline):
             for e in self.ranking.selected:
                 key = e.item.memory_id, e.item.version
-                item, proof, _, _, nodes, end = admit(store.db, access, key, now, [])
+                nodes = graph(store.db, access, key, now, [], {})
+                payloads = bodies(store.db, access, nodes)
+                item, proof, _, _, nodes, end = verified(key, nodes, payloads, [])
                 if bytes.fromhex(proof) != e.proof or item != e.item:
                     return []
                 group = typed_memory.closure(
@@ -659,5 +677,7 @@ class Prepared:
                         if k != key
                     ],
                 )
-                results.append((dict(type="summary", content=item.content), reference))
+                unit = (chat_memory(payloads[key], now) if request.route.get("reply_schema") == NATURAL_CHAT
+                        else dict(type="summary", content=item.content))
+                results.append((unit, reference))
         return results if time.monotonic() < self.deadline else []

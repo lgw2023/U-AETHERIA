@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from .credential_binding import BINDING, available, database_scope
 from .wire import ProtocolError
+from .schema_v2 import NAMED_CHATS, NATURAL_CHAT
 
 BASE_CATEGORIES = ["current_input", "character_identity", "recent_conversation_text"]
 CATEGORIES = BASE_CATEGORIES
@@ -38,7 +39,7 @@ def route_persona_enabled(route):
 
 def style_grant(public, grant):
     return (public.get("data_categories") in STYLE_ROUTES and public.get("version") == 2
-            and public.get("reply_schema") == "grounded_reply_v3"
+            and public.get("reply_schema") in NAMED_CHATS
             and sha256(json.dumps(public, sort_keys=True).encode()).hexdigest() == grant)
 
 
@@ -126,7 +127,7 @@ def parse_route(raw, scope=None):
         if data["version"] == 2:
             fields = FIELDS | {"thinking", "thinking_effort", "public_chars"}
             if "reply_schema" in data:
-                if data["reply_schema"] != "grounded_reply_v3":
+                if data["reply_schema"] not in NAMED_CHATS:
                     raise ValueError
                 fields |= {"reply_schema"}
                 if "role_schema" in data:
@@ -138,6 +139,10 @@ def parse_route(raw, scope=None):
             data.setdefault("thinking", "enabled")
             data.setdefault("thinking_effort", "max")
             data.setdefault("public_chars", 0)
+            # Streaming never cuts or rewrites speech to meet a local character cap.
+            if data.get("reply_schema") == NATURAL_CHAT and (
+                    data.get("role_schema") != "semantic_roles_v1" or data["public_chars"] != 0):
+                raise ValueError
             if (data.get("model") != "deepseek-flash" or data["thinking"] not in ("enabled", "disabled")
                     or data["thinking_effort"] not in ("low", "high", "max")
                     or type(data["public_chars"]) is not int or not 0 <= data["public_chars"] <= 8000):

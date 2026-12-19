@@ -31,6 +31,36 @@ _FORGET = re.compile(
 )
 
 
+# An explicit control can request review, never approve a candidate, choose
+# a target version or confer a new outbound grant. Leave questions in chat.
+_CONTROL = re.compile(r"^(?:栖光[,，]?)?(?:请你?|麻烦你?|帮我)?"
+                      r"(?P<action>记住|记下来|记一下|记到长期记忆里|保存到记忆里|修改记忆|更新记忆|更正记忆)"
+                      r"(?!了|没|吗|的|什么)")
+
+
+def memory_control(text, store, operation):
+    match = _CONTROL.match("".join(text.split()))
+    if not match or text.rstrip().endswith(("?", "？")):
+        return None
+    if match["action"] in ("修改记忆", "更新记忆", "更正记忆"):
+        return lambda _: "还没有修改。请在「角色记忆」的「有效记忆」里选中要改的那一条。"
+
+    def request_review(scope):
+        # Store.submit has already recorded this owner's input. Enqueue and
+        # acknowledge once in its transaction, with the existing privacy rules.
+        from .cognition import discover
+        discover(store, operation, store.cognition_clock)
+        pending = store.db.execute("""
+            SELECT 1 FROM cognition_opportunities o JOIN experience_sources x USING(source_event_id)
+            WHERE x.operation=? AND o.status='pending' AND o.grant_id IS NOT NULL
+        """, (operation,)).fetchone()
+        if pending:
+            return "已排队提取，还没保存为长期记忆。提取后可在「角色记忆」里审核。"
+        return "这条还没保存为长期记忆。可以在「角色记忆」里选择这条消息，提取后再审核。"
+
+    return request_review
+
+
 def forget_requested(text):
     return bool(_FORGET.match("".join(text.split())))
 

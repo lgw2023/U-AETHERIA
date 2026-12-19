@@ -11,6 +11,7 @@ from .credential_binding import BINDING, GENERATION, messages_url
 from .history import encode, turn_snapshot_live
 from .identity import valid_id, new_id
 from .fact_review import plan_review
+from .schema_v2 import NATURAL_CHAT
 from .wire import ProtocolError
 from .text_authority import (HANDOFF_KEY, IDS, SOURCE, credential_account, credential_stamp, database_identity,
                              digest, private_bytes, valid_database)
@@ -359,7 +360,12 @@ def settle_text(core, row, *, offline=False):
             core.discard_context_turn(op, join=True)
             return True
         try:
-            outcome = reviewed_terminal(*verified)
+            # The admission and immutable route must agree, including on cold
+            # replay. Never infer the protocol from the assistant's prose.
+            natural = snapshot[1].get("reply_protocol") == NATURAL_CHAT
+            if natural != (store.live_route(op).get("reply_schema") == NATURAL_CHAT):
+                return False
+            outcome = verified[0] if natural else reviewed_terminal(*verified)
         except (KeyError, ValueError, TypeError, AttributeError, IndexError, RecursionError):
             # An unusable archive cannot authorize an unchecked answer.
             return False
