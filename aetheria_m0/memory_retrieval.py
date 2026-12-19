@@ -3,7 +3,6 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 import sqlite3
 
-from . import narrative, progress_dialogue, progress_event, shared_scene, visit
 from .memory_relevance import MAX_ELIGIBLE, VM_BUDGET
 
 from .identity import Rejected, now_ms
@@ -267,6 +266,7 @@ class MemoryProjection:
                                         timestamp, None, 5, True, automatic=True, recipient=recipient,
                                         recall_binding=recall_binding)
             if terms.progress and len(rows) <= MAX_ELIGIBLE:
+                from . import narrative, progress_dialogue, progress_event, shared_scene, visit
                 query = terms.progress
                 if query.field == "visit":
                     return visit.select(db, scope, subject, query, rows, dependencies)

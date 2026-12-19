@@ -502,10 +502,12 @@ class Memory:
             from .role_observation import eligible
             return eligible(row["topic"], content)
         if local and assisted:
-            from . import named_event, progress_event
+            from . import named_event
+            from .legacy_reply import PROGRESS_TOPIC
             from .full_message_claim import editable, eligible_source
             if row["memory_type"] == "summary" and eligible_source(content):
-                if row["topic"].startswith(progress_event.TOPIC + "."):
+                if row["topic"].startswith(PROGRESS_TOPIC + "."):
+                    from . import progress_event
                     entry = progress_event.parse(content)
                     if not entry or not row["topic"].startswith(entry.prefix):
                         return False

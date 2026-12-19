@@ -4,7 +4,7 @@ import json
 import re
 import unicodedata
 
-from . import named_event, progress_event, visit
+from . import named_event
 from .assisted_claim import (
     ATTACHED_CONDITION, EXAMPLE_INTRO, HARD_END, REPORT_INTRO,
     RETROSPECTIVE_FRAME, TOPICS,
@@ -174,6 +174,7 @@ def editable(topic, value):
             or len(value) > VALUE_LIMIT or value != value.strip() or "我" not in value):
         return False
     clause = value.rstrip("。！!")
+    from . import progress_event
     if (not clause or progress_event.parse(value) or named_event.parse(value) or not compatible_topic(topic, clause) or HARD_END.search(clause)
             or re.search(r"[？?<>\[\]`{}]", value)
             or any(c in value for c in QUOTING) or REPORT_INTRO.search(value)
@@ -306,6 +307,7 @@ def parse_result(raw, source, *, source_id=None, predecessor=None):
             if start < 0 or source.find(quote, start + 1) != -1:
                 raise ValueError
             end = start + len(quote)
+        from . import progress_event, visit
         if topic == progress_event.TOPIC:
             entry = progress_event.parse(source)
             if not source_id or not entry or quote != source or quals:

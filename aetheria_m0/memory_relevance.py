@@ -1,9 +1,14 @@
 """Local Chinese lookup cues. A cue selects an existing statement, never a new fact."""
 from dataclasses import dataclass
 import re
+from typing import TYPE_CHECKING
 
-from . import named_event, narrative, progress_event, shared_scene
+from . import named_event
+from .legacy_reply import PROGRESS_TOPIC
 from .turn_privacy import current_only
+
+if TYPE_CHECKING:
+    from . import progress_event
 
 VERSION = "zh-topic-phrase-v29"
 MAX_ELIGIBLE = 512
@@ -92,7 +97,7 @@ class RecallQuery:
     values: tuple
     phrases: tuple
     event: tuple | None = None
-    progress: progress_event.Query | None = None
+    progress: "progress_event.Query | None" = None
 
     def __bool__(self):
         return bool(self.progress or self.event or self.topics or self.values or self.phrases)
@@ -104,7 +109,7 @@ class RecallQuery:
     def score(self, topic, content, *, received_at=None, now=None):
         if self.event:
             return 300 if named_event.matches(self.event, topic, content, received_at, now) else 0
-        if self.progress or topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + ".")):
+        if self.progress or topic.startswith((named_event.TOPIC + ".", PROGRESS_TOPIC + ".")):
             return 0
         text = content[:512].lower()
         if (self.topics or self.values) and NEGATIVE_PREFERENCE.search(text):
@@ -146,6 +151,7 @@ class LocalKeywordQuery:
         text = text.strip().lower()
         if current_only(text):
             return RecallQuery((), (), ())
+        from . import narrative, progress_event, shared_scene
         event = named_event.lookup(text)
         if (event and not shared_scene.REMEMBER.fullmatch(text)
                 and not (clarified_scene and shared_scene.SHORT.fullmatch(text))):
@@ -249,7 +255,7 @@ class StructuredQuery:
     def score(self, topic, content, **_):
         self.scored += 1
         # Linked event records require their own authorized dependency closure.
-        if topic.startswith((progress_event.TOPIC + ".", named_event.TOPIC + ".")):
+        if topic.startswith((PROGRESS_TOPIC + ".", named_event.TOPIC + ".")):
             return 0
         if self.topic and self.topic != topic:
             return 0

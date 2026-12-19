@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conversationInstructions, validateArchive, speechSubjects } from '../../aetheria_m0/live_transport.mjs'
+import { validateArchive } from '../../aetheria_m0/live_transport.mjs'
+import { conversationInstructions, speechSubjects, speechFocus, evidencePlan,
+  groundedInstructions, labelSources } from '../../aetheria_m0/legacy_reply.mjs'
 
 const doc = { version: 1, identity: { display_name: '测试', description: '', language: 'zh' }, turns: [] }
 const field = { field: 'values', value: '求真', scene: '讨论时' }
@@ -555,7 +557,6 @@ test('an embedded wording check keeps the owner as the subject', () => {
 })
 
 test('embedded speech checks use the outer speaker and ignore quoted questions', async () => {
-  const { speechFocus } = await import('../../aetheria_m0/live_transport.mjs')
   for (const [word, subject] of [['我', 'user'], ['你', 'assistant'], ['他', 'third']]) {
     const q = '你说「她问‘我说过吗’」，' + word + '有没有说过要换车？'
     assert.equal(speechFocus(q), subject)
@@ -566,7 +567,6 @@ test('embedded speech checks use the outer speaker and ignore quoted questions',
 })
 
 test('independent evidence for each outer question, no borrowing across gaps', async () => {
-  const { speechSubjects, evidencePlan } = await import('../../aetheria_m0/live_transport.mjs')
   const targets = speechSubjects('你刚才说了什么？我提到过时间吗？')
   assert.deepEqual(targets, ['assistant', 'user'])
   assert.deepEqual(speechSubjects('你说「我说过吗？」。他有提过日期吗？'), ['third'])
@@ -658,13 +658,11 @@ test('delivery evidence is bounded and requires a visible last reply', () => {
 })
 
 test('a disputed interpretation retains its speaker across the clause boundary', async () => {
-  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你刚才说蓝色，是在说我穿了蓝色吗？我说过我穿什么吗？'), ['assistant', 'user'])
   assert.deepEqual(speechSubjects('你刚才说蓝色，可我说过我穿什么吗？'), ['user'])
 })
 
 test('a focused speaker in the tail overrides the prior topic', async () => {
-  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你刚才说那里有桥，是我有提到桥吗？'), ['user'])
 })
 
@@ -679,7 +677,6 @@ test('partial recall never tells the model whether another source exists', () =>
 })
 
 test('quoted lead and new focused speaker govern different questions', async () => {
-  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你说“听着”，是说听见了吗？是我有提到时间吗？'), ['assistant', 'user'])
   assert.deepEqual(speechSubjects('你说“听着”，是我有提到时间吗？'), ['user'])
 })
@@ -693,7 +690,6 @@ test('phase scope describes only visible sources in archive order', () => {
 })
 
 test('a role binding never places a configurable display name in system text', async () => {
-  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你说赶路，是在想象还是看见了？我有提过具体时间吗？'), ['assistant', 'user'])
   const system = conversationInstructions(doc, '晚安。', true, {})
   assert.match(system, /identity 是你自己的角色/)
@@ -701,14 +697,12 @@ test('a role binding never places a configurable display name in system text', a
 })
 
 test('a coordinated interpretation stays under the same speech predicate', async () => {
-  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你说回来，是在写一个故事，还是觉得我回来了？我有提过回家吗？'), ['assistant', 'user'])
   assert.deepEqual(speechSubjects('你说回来，是在写故事，还是我提过回家吗？'), ['user'])
   assert.match(conversationInstructions(doc, '想去。', true, {intentOnly: true}), /并存的动机/)
 })
 
 test('alternative participants do not displace the speaker of a reported phrase', async () => {
-  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你说等车，是举例，或是他参加了，还是你认为她去了？我提过车吗？'),
     ['assistant', 'user'])
   assert.deepEqual(speechSubjects('你说他要去，是他讲过的，还是你推的？'), [])
@@ -755,7 +749,6 @@ test('daily reaction fields need an admitted review, not a model decision', () =
 })
 
 test('a focused alternative asks about the speaker, not the embedded actor', async () => {
-  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
   for (const q of ['你说的是自己的感受还是你觉得我也心动了？', '你写的是比喻，还是觉得我已经出门了？']) {
     assert.deepEqual(speechSubjects(q + '我说过吗？'), ['assistant', 'user'])
   }
@@ -789,7 +782,6 @@ test('an admitted single reason does not request both phases', () => {
 })
 
 test('the addressee of a report does not replace its author', async () => {
-  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你说等车，是比喻还是在猜？我跟你说过去哪儿吗？'), ['assistant', 'user'])
   assert.deepEqual(speechSubjects('他对我说过吗？'), ['third'])
 })
@@ -866,7 +858,6 @@ test('measured predicates expose bounded positions only', () => {
 })
 
 test('grounded reply binds only indexed admitted data without copying it into system', async () => {
-  const { groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
   const grounding = { schema: 'grounded_reply_v1', nonce: '0123456789abcdef', delivery: null }
   const archive = { ...doc, grounding, turns: [{ entries: [{ role: 'user', text: 'fixture-private' },
     { role: 'assistant', text: 'fixture-spoken' }] }], memory: [{ type: 'fact', content: 'fixture-memory' }],
@@ -883,7 +874,7 @@ test('grounded reply binds only indexed admitted data without copying it into sy
 })
 
 test('v2 route controls thinking independently of the delivery limit', async () => {
-  const { generationOptions, groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const { generationOptions } = await import('../../aetheria_m0/live_transport.mjs')
   const config = { version: 2, model: 'deepseek-flash' }
   const schema = 'grounded_reply_v2'
   const payload = { thinking: { type: 'disabled' } }
@@ -946,7 +937,7 @@ test('V2 reads large private streams with a separate bounded input budget', asyn
 })
 
 test('named replies require the explicit V2 grant, with the same privacy controls', async () => {
-  const { generationOptions, groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const { generationOptions } = await import('../../aetheria_m0/live_transport.mjs')
   const schema = 'grounded_reply_v3'
   const base = { version: 2, model: 'deepseek-flash', thinking_effort: 'low' }
   const grant = { ...base, reply_schema: schema }
@@ -1037,7 +1028,6 @@ test('non-handoff live fetch records the bytes it forwards and enforces 1 MiB', 
 })
 
 test('role protocol requires an explicit V3 marker, preserving legacy prompts', async () => {
-  const { groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
   const grounding = { schema: 'grounded_reply_v3', public_chars: 0, nonce: '0123456789abcdef', delivery: null }
   const prompt = update => groundedInstructions({ ...doc, grounding: { ...grounding, ...update } })
   assert.match(prompt({}), /Copy each anchor literally/)
@@ -1061,7 +1051,6 @@ test('role protocol requires an explicit V3 marker, preserving legacy prompts', 
 })
 
 test('V3 labels match the exact evidence order without changing admitted text', async () => {
-  const { labelSources, groundedInstructions } = await import('../../aetheria_m0/live_transport.mjs')
   const nonce = '0123456789abcdef'
   const archive = { ...doc, grounding: { nonce, role_schema: 'semantic_roles_v1', schema: 'grounded_reply_v3',
     public_chars: 0, delivery: null }, turns: [

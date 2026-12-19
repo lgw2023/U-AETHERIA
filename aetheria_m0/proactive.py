@@ -7,7 +7,8 @@ import json
 import re
 import time
 
-from . import named_event, progress_event, typed_memory
+from . import named_event, typed_memory
+from .legacy_reply import PROGRESS_TOPIC
 from .auto_followup import AutoFollowup, MESSAGES as FOLLOWUP_MESSAGES, REASON as AUTO_FOLLOWUP, STAMP as BINDING_STAMP
 from .contextual_companion import ContextualCompanion
 from .social_evidence import write_transaction
@@ -58,12 +59,12 @@ _ACK = re.compile(r"(?:嗯嗯?|好的?|唔|谢谢你?)[。…]*")
 
 
 def single_event(topic):
-    return (topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + "."))
-            and not topic.startswith((progress_event.TOPIC + ".scene.", progress_event.TOPIC + ".narrative.")))
+    return (topic.startswith((named_event.TOPIC + ".", PROGRESS_TOPIC + "."))
+            and not topic.startswith((PROGRESS_TOPIC + ".scene.", PROGRESS_TOPIC + ".narrative.")))
 
 
 def invitation(topic):
-    if topic.startswith(("m2.", progress_event.TOPIC + ".")):
+    if topic.startswith(("m2.", PROGRESS_TOPIC + ".")):
         return PROGRESS_INVITATION
     return EVENT_INVITATION if topic.startswith(named_event.TOPIC + ".") else FOLLOWUP_MESSAGES[topic]
 
@@ -241,16 +242,16 @@ class Proactive:
             scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now,
             metadata_only=metadata_only)
         if single and memory["memory_type"] == "summary" and single_event(memory["topic"]):
-            if memory["topic"].startswith(progress_event.TOPIC + "."):
+            if memory["topic"].startswith(PROGRESS_TOPIC + "."):
                 # Don't follow a closed or overtaken balance. Check metadata
                 # only, never read later accounts for the invitation.
-                kind, unit, _ = memory["topic"][len(progress_event.TOPIC)+1:].split(".")
+                kind, unit, _ = memory["topic"][len(PROGRESS_TOPIC)+1:].split(".")
                 if kind in ("done", "linked") or self.db.execute("""
                     SELECT 1 FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
                     WHERE (i.owner_id,i.character_id)=(?,?) AND i.topic GLOB ? AND v.status='active'
                     AND i.id<>? AND v.received_at >= (SELECT received_at FROM memory_versions
                         WHERE memory_id=? AND version=?) LIMIT 1
-                """, (*scope[:2], f"{progress_event.TOPIC}.*.{unit}.*", memory_id, memory_id, version)).fetchone():
+                """, (*scope[:2], f"{PROGRESS_TOPIC}.*.{unit}.*", memory_id, memory_id, version)).fetchone():
                     raise Rejected("followup_topic_unavailable")
             return memory
         if memory["topic"] not in FOLLOWUP_MESSAGES:

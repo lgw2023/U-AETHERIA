@@ -13,9 +13,7 @@ import uuid
 from .credential_binding import loaded
 from . import schema_v2, text_authority
 from .local_intent import IntentTicket, object_query
-from .fact_review import plan_review
-from .progress_event import MOTIVE
-from .wording_review import disputed
+from . import legacy_reply
 from .text_authority import SOURCE as TEXT_SOURCE
 from .text_recovery import reconcile_formats, settle_text
 from . import history_search, memory_api, memory_overview
@@ -544,7 +542,7 @@ class Core:
                 self.context_operation = pending[1]
             else:
                 restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
-                adjacent = bool(not self.schema and self.live and pending and scope != LEGACY and disputed(pending[2]))
+                adjacent = bool(not self.schema and self.live and pending and scope != LEGACY and legacy_reply.disputed(pending[2]))
                 if restricted or adjacent:
                     self.context_operation = pending[1]
                 history, metadata = build_context(
@@ -683,7 +681,7 @@ class Core:
                             self.discard_context_turn(op)
                             return True
                         natural = adapter is self.text_worker and self.natural_chat
-                        review = (plan_review(content, adapter.history)
+                        review = (legacy_reply.plan_review(content, adapter.history)
                                   if adapter is self.text_worker and not natural else None)
                         self.review_operation = op if review else None
                         if natural:
@@ -695,14 +693,7 @@ class Core:
                                 raise ProtocolError("missing_reply_protocol")
                             message = await adapter.submit(content, guidance={"schema": adapter.history["grounding"]["schema"]})
                         elif adapter is self.text_worker:
-                            guidance = review.guidance() if review else {}
-                            from .turn_sources import coordinates
-                            guidance["coordinates"] = coordinates(content, adapter.history)
-                            # Reuse the event parser for an initial wish.
-                            # Never turn this prompt hint into a memory grant.
-                            if (not adapter.history.get("turns") and not adapter.history.get("memory")
-                                    and MOTIVE.fullmatch(content)):
-                                guidance["intentOnly"] = True
+                            guidance = legacy_reply.guidance(content, adapter.history, review)
                             receipt = text_authority.previous_delivery(self.store, scope, self.context, adapter.history)
                             if receipt:
                                 guidance["delivery"] = receipt
@@ -769,7 +760,7 @@ class Core:
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
         # A warm plain session may already have seeded the previous history.
         # Bind a clean replacement to this operation, even after queue cancellation.
-        if self.context_operation != (operation if self.schema or current_only(text) or (self.live and disputed(text)) else None):
+        if self.context_operation != (operation if self.schema or current_only(text) or (self.live and legacy_reply.disputed(text)) else None):
             return False
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]

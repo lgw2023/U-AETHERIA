@@ -5,8 +5,8 @@ from hashlib import sha256
 import re
 
 from . import narrative, shared_scene, visit
+from .legacy_reply import PROGRESS_TOPIC as TOPIC
 
-TOPIC = "interaction.progress"
 UNITS = "页张件份幅段封章篇本项个首箱册集块套组条卷"
 NUMBER = r"(?:[零一二两三四五六七八九十百]{1,5}|[0-9]{1,4})"
 COUNT = re.compile(rf"{NUMBER}([{UNITS}])")

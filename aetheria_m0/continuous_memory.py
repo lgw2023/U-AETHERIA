@@ -6,7 +6,7 @@ import os
 import shutil
 
 from . import batch_protocol, batch_memory, daily_memory, memory_extraction_v3 as v3
-from . import assisted_claim, full_message_claim, memory_api, visit
+from . import assisted_claim, full_message_claim, memory_api
 from .assisted_memory import AssistedMemory, hash_text
 from .cognition import DAY, RULES, classify
 from .schema_pipeline import MEMORY_INSTRUCTION, MEMORY_SCHEMA
@@ -777,6 +777,7 @@ class ContinuousMemory(AssistedMemory):
                 if self.core.schema:
                     fact = full_message_claim.structured_result(output, plan["text"])
                 else:
+                    from . import visit
                     fact = full_message_claim.parse_result(
                         output, plan["text"], source_id=row["source_event_id"],
                         predecessor=lambda phase: visit.predecessor(self.db, row, phase),

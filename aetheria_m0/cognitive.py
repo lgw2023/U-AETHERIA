@@ -6,14 +6,14 @@ import re
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from . import history, progress_dialogue, progress_event, shared_scene, visit
+from . import history
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, STYLE_CATEGORY, route_memory_enabled, route_persona_enabled, style_grant
 from .memory import VISIBILITY, digest
 from .social_signals import emotion_style
 from .schema_v2 import NATURAL_CHAT
-from .wording_review import disputed
+from .legacy_reply import disputed
 from .memory_relevance import LocalKeywordQuery, RecallQuery, StructuredQuery, current_only
 
 VERSION = 1
@@ -459,6 +459,7 @@ class CognitiveContextOrchestrator:
 
     def prior_occasion(self, scope, original, timestamp):
         """Follow a single, already revalidated history link, never the last matching topic."""
+        from . import progress_dialogue
         seen = original["included_refs"].get("conversation", ())
         if (not original["excluded_reasons"].get("memory", {}).get("occasion_context")
                 or len(seen) != 1 or not seen[0]["assistant_included"]):
@@ -477,6 +478,7 @@ class CognitiveContextOrchestrator:
         return manifest["included_refs"].get("memory", ())
 
     def followup_query(self, request, conversation, terms, timestamp):
+        from . import progress_dialogue, progress_event, shared_scene
         text = request.user_input.strip()
         if not conversation or not conversation.units or not isinstance(self.query, LocalKeywordQuery):
             return terms
@@ -602,6 +604,7 @@ class CognitiveContextOrchestrator:
         return RecallQuery((), (), (), progress=query) if query else terms
 
     def live_memory_block(self, request, policy, timestamp, conversation=None, *, plan=None, terms=None):
+        from . import progress_event
         if terms is None:
             if plan is None:
                 plan = self.memory_query(request.user_input)
@@ -699,6 +702,7 @@ class CognitiveContextOrchestrator:
         from .natural_context import natural_context, compose
         if request.route.get("reply_schema") == NATURAL_CHAT:
             return natural_context(self, request, schema_query, prepared)
+        from . import progress_dialogue, progress_event, shared_scene, visit
         timestamp = self.clock()
         scope, budget = request.scope, request.budget
         identity, policy = self.live_permission(scope, request.recipient, request.route)

@@ -10,7 +10,7 @@ import stat
 from .credential_binding import BINDING, GENERATION, messages_url
 from .history import encode, turn_snapshot_live
 from .identity import valid_id, new_id
-from .fact_review import plan_review
+from .legacy_reply import plan_review
 from .schema_v2 import NATURAL_CHAT
 from .wire import ProtocolError
 from .text_authority import (HANDOFF_KEY, IDS, SOURCE, credential_account, credential_stamp, database_identity,

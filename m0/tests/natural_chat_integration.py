@@ -132,7 +132,15 @@ async def reviewed_plan(s):
     print("review receipt and separately authorized plan recalled without local IDs", flush=True)
 
 
+def check_dependencies():
+    reviewers = {"fact_review", "sharing_review", "wording_review", "relation_review"}
+    reviewers.update({"progress_event", "progress_dialogue", "narrative", "shared_scene", "visit"})
+    loaded = {f"aetheria_m0.{name}" for name in reviewers}.intersection(sys.modules)
+    assert not loaded, loaded
+
+
 async def main(dsh):
+    check_dependencies()
     with TemporaryDirectory() as tmp, provider() as endpoint:
         root = Path(tmp).resolve()
         cfg = route(root, endpoint)
@@ -146,7 +154,7 @@ async def main(dsh):
                 "m0.tests.typed_memory_integration.new_conversation", lambda store: new_conversation(store, "栖光")):
             async with boot(root, endpoint, dsh) as s:
                 assert s.core.natural_chat and s.core.settings.status()["natural_chat_available"]
-                with patch("aetheria_m0.core.plan_review", side_effect=AssertionError), \
+                with patch("aetheria_m0.legacy_reply.plan_review", side_effect=AssertionError), \
                         patch("aetheria_m0.text_recovery.reviewed_terminal", side_effect=AssertionError):
                     await streamed(s, "你叫什么？", "我是栖光。", "很高兴见到你。")
                     assert endpoint.archives["你叫什么？"]["identity"]["display_name"] == "栖光"
@@ -177,6 +185,7 @@ async def main(dsh):
                 (root / "live-route.json").write_text(json.dumps(cfg))
                 async with boot(root, endpoint, dsh) as s:
                     await reviewed_plan(s)
+    check_dependencies()
 
 
 if __name__ == "__main__":
