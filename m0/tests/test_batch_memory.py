@@ -192,6 +192,36 @@ class Contract(unittest.TestCase):
         self.assertEqual(match(new, [(("old", 1), None, dict(old, phase="cancelled"), "event")])[0],
                          "ambiguous")
 
+    def test_ticket_move_needs_exact_old_day_shared_activity_and_unique_target(self):
+        from datetime import datetime
+        from aetheria_m0.plan_calendar import anchor
+
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        old = anchor(dict(kind="event", phase="planned", modality="planned", actor="owner",
+                          action="订", object="下周五的音乐节票", content="订好下周五的音乐节票",
+                          quote="订好下周五的音乐节票", time_quote="下周五"), monday)
+        move = dict(old, content="音乐节从下周五提前到周五", quote="音乐节从下周五提前到周五",
+                    action="参加", object="音乐节")
+        for key in ("valid_at", "precision", "time_zone"):
+            del move[key]
+
+        class Vector:
+            def __init__(self, text):
+                self.text = text
+
+            def __matmul__(self, other):
+                return 0.79 if self.text == move["content"] else 0.74
+
+        def match(*versions):
+            rows = [((str(i), 1), None, prior, "event") for i, prior in enumerate(versions)]
+            return compare([(1, 2, move, "event", None)], rows, unittest.mock.Mock(embed=Vector),
+                           [monday + 7 * 86400000, monday])[0]
+
+        wrong_day = dict(old, valid_at=old["valid_at"] + 86400000)
+        self.assertEqual(match(wrong_day, old), ("conflict", ("1", 1), None))
+        for rows in ((wrong_day,), (old, old), (dict(old, object="歌剧票"),), (dict(old, precision="relative"),)):
+            self.assertEqual(match(*rows)[0], "ambiguous")
+
     def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):
         old = dict(actor="owner", phase="planned", object="古城", content="我打算去古城。")
         cancelled = dict(actor="owner", phase="cancelled", object="去古城的行程", content="我取消了去古城的行程。")

@@ -44,6 +44,47 @@ def mentions_day(text, literal):
     return any(match.group() == literal for match in _DAY.finditer(text))
 
 
+def label_day(content, word, label):
+    """Never replace the suffix of another date, e.g. 周五 in 下周五."""
+    for token in _DAY.finditer(content):
+        if token.group() == word:
+            return content[:token.start()] + label + content[token.end():]
+    return label + " " + content
+
+
+def move_days(data, received_at):
+    """Corroborate a direct move when the extractor quotes the old day or both."""
+    literal = data.get("time_quote")
+    if not literal or data.get("phase") != "planned" or "condition" in data:
+        return None
+    summary = data["content"]
+    days = _DAY.findall(summary)
+    if len(days) != 2 or days[0] == days[1]:
+        return None
+
+    # Check the same ordered transition in the summary and source. Only
+    # the source determines the dates, never the model's paraphrase.
+    def transition(clause):
+        tokens = list(_DAY.finditer(clause))
+        if [m.group() for m in tokens] != days:
+            return None
+        old, new = tokens
+        link = clause[old.end():new.start()].removesuffix("了")
+        if link in _MOVE:
+            return clause[:old.end()], clause[new.start():]
+        return None
+
+    if not any(transition(c) for c in _CLAUSE.split(summary)):
+        return None
+    if _DAY.findall(literal) not in ([days[0]], [days[1]], days):
+        return None
+    matches = [pair for c in _CLAUSE.split(data["quote"]) if literal in c and (pair := transition(c))]
+    if len(matches) != 1:
+        return None
+    old, new = (resolve(part, received_at) for part in matches[0])
+    return (old, new) if old and new and old[1] != new[1] else None
+
+
 def rescheduled(data):
     # Only the item's own date clause can supply an omitted change marker.
     literal = data.get("time_quote")
@@ -63,9 +104,11 @@ def event_day(data, received_at):
     literal = data.get("time_quote")
     if not literal:
         result = resolve(quote, received_at)
-        return result if result and result[0] in data["content"] else None
+        return result if result and mentions_day(data["content"], result[0]) else None
     if literal not in quote:
         return None
+    if move := move_days(data, received_at):
+        return move[1]
     result = resolve(literal, received_at)
     if not result:
         return None
@@ -77,7 +120,7 @@ def event_day(data, received_at):
             continue
         if resolve(clause, received_at) == result:
             return result
-        if word not in data.get("content", ""):
+        if not mentions_day(data.get("content", ""), word):
             continue
         dates = list(_DAY.finditer(clause))
         if dates and dates[-1].group() == word:

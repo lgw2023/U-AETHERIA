@@ -10,13 +10,13 @@ from .identity import Identity, Rejected
 from .memory import Memory
 
 
-def match_file(path, scope, permission, now, proposals, encoder):
+def match_file(path, scope, permission, now, proposals, encoder, received):
     # Do not keep a read transaction open during inference. Core verifies
     # the ledger revision and candidate states again in the write transaction.
     with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         snapshot = ledger(Memory(db, Identity(db)), scope, permission, now)
-    return compare(proposals, snapshot, encoder)
+    return compare(proposals, snapshot, encoder, received)
 
 
 def ledger(memory, scope, permission, now):
@@ -66,7 +66,7 @@ def ledger(memory, scope, permission, now):
     return entries
 
 
-def compare(proposals, snapshot, encoder):
+def compare(proposals, snapshot, encoder, received=None):
     cache = {}
 
     def similarity(a, b):
@@ -78,9 +78,11 @@ def compare(proposals, snapshot, encoder):
         return float(cache[a] @ cache[b])
 
     results, rows = [], list(snapshot)
-    for pos, _, data, stance, replaces in proposals:
+    for pos, source, data, stance, replaces in proposals:
         matches = []
         moving = plan_calendar.rescheduled(data) or (stance == "event" and bool(replaces))
+        move = plan_calendar.move_days(data, received[source - 1]) if moving and received else None
+        previous_day = int(move[0][1].timestamp() * 1000) if move else None
         updating = moving or data.get("phase") == "cancelled" or bool(replaces)
         if data.get("actor") == "owner":
             for target, sibling, old, prior in rows:
@@ -107,6 +109,9 @@ def compare(proposals, snapshot, encoder):
                 for k in ("condition", "recipient", "object_person", "quantity", "location")
             ):
                 continue
+            dated_move = previous_day is not None and old.get("precision") == "day"
+            if dated_move and old.get("valid_at") != previous_day:
+                continue
             if prior is None:
                 if data["content"] == old["content"]:
                     decision = ("duplicate", target, None)
@@ -120,6 +125,14 @@ def compare(proposals, snapshot, encoder):
             # plan. This can only propose a review, never apply the change.
             if (cancellation or moving) and score >= 0.80 and affinity >= 0.70:
                 same_object = True
+            # A ticket and the performance can have different object labels.
+            # Require both semantic signals, a shared activity and the exact
+            # previous day. Only propose a review for a unique live match.
+            if dated_move and min(score, affinity) >= 0.70:
+                activity = min(data["object"], old.get("object", ""), key=len)
+                evidence = (data["quote"], data["content"], old["content"], data["object"], old["object"])
+                if len(activity) >= 2 and all(activity in text for text in evidence):
+                    same_object = True
             if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
