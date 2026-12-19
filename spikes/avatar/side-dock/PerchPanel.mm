@@ -106,6 +106,7 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)collapse {
     if (!_expanded) return;
     _expanded = _blade = _focusOnOpen = NO;
+    _perch.hoveringRest = NO;
     [_perch.chat stop];
     [self makeFirstResponder:nil];
     if (self.isKeyWindow) {
@@ -132,7 +133,7 @@ static NSRect safeArea(NSScreen *screen) {
     [CATransaction setDisableActions:YES];
     [self setFrame:frame display:NO];
     _frameCache = self.frame;
-    _perch.expansion = t;
+    [_perch displayExpansion:t extension:_extension];
     [CATransaction commit];
     [self updatePointer:NSEvent.mouseLocation];
 }
@@ -140,7 +141,7 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)finishExpansion {
     [_transition invalidate];
     _transition = nil;
-    if (!_expanded && _extension != 0) [_perch displayExtension:(_extension = 0)];
+    _extension = 0;
     [self drawExpansion:_expanded ? 1 : 0 frame:_expanded ? _openFrame : _restFrame];
     if (!_expanded) _perch.chat.blade = NO;
     // A side change or display reflow also finishes geometry. Only an actual
@@ -155,16 +156,19 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)animateExpansion {
     [_transition invalidate];
     CGFloat start = _perch.expansion, end = _expanded ? 1 : 0;
-    // The open contour is independent of hover. Return directly to the
-    // resting depth so the final frame never snaps back by 12 points.
-    if (start == 1 && !_expanded) [_perch displayExtension:(_extension = 0)];
+    // Release the hover depth continuously even if the opening was interrupted.
+    CGFloat initialLift = _extension;
     // Start at the actual frame, even if a hotkey interrupts another morph.
     NSRect from = self.frame, to = _expanded ? _openFrame : _restFrame;
     if (_perch.motionPaused || (start == end && NSEqualRects(from,to))) {
         [self finishExpansion];
         return;
     }
-    CFTimeInterval began = CACurrentMediaTime(), duration = start == end ? .36 : (_expanded ? .46 : .39);
+    NSRect whisper = perch::expandedFrame({_perch.dockSide,_visibleCache,{0,NSMidY(_restFrame)},
+                                           _perch.materialMode},_perch.dualPose);
+    NSRect blade = perch::bladeFrame(_visibleCache,_perch.dockSide);
+    CFTimeInterval began = CACurrentMediaTime();
+    CGFloat duration = perch::morphDuration(from,to,start,end,whisper,blade);
     __weak PerchPanel *weak = self;
     _transition = [NSTimer scheduledTimerWithTimeInterval:1./60 repeats:YES block:^(NSTimer *timer) {
         PerchPanel *panel = weak;
@@ -177,6 +181,7 @@ static NSRect safeArea(NSScreen *screen) {
         NSRect safe = panel->_visibleCache;
         CGFloat x = panel->_perch.dockSide == PerchLeft ? NSMinX(safe) : NSMaxX(safe)-w;
         CGFloat y = std::clamp(lerp(NSMinY(from),NSMinY(to)), NSMinY(safe), MAX(NSMinY(safe), NSMaxY(safe)-h));
+        panel->_extension = initialLift*(1-t);
         [panel drawExpansion:perch::mix(start,end,t) frame:NSMakeRect(x,y,w,h)];
     }];
 }
@@ -371,6 +376,7 @@ static NSRect safeArea(NSScreen *screen) {
     _expanded = _blade = _focusOnOpen = NO;
     [_transition invalidate];
     _transition = nil;
+    _perch.hoveringRest = NO;
     [_perch.chat stop];
     [_proximity invalidate];
     _proximity = nil;
@@ -397,6 +403,9 @@ static NSRect safeArea(NSScreen *screen) {
     _lastPointer = point;
     NSPoint local = NSMakePoint(point.x - _frameCache.origin.x, point.y - _frameCache.origin.y);
     BOOL hit = near && NSPointInRect(point, _frameCache) && [_perch coversPoint:local];
+    if (_expanded && _perch.dualPose) {
+        _perch.hoveringRest = !_transition && hit && [_perch avatarAt:local];
+    }
     // Hysteresis affects visuals only. Even a one-pixel gap must pass clicks through.
     if (hit != _accepting) {
         _accepting = hit;
@@ -423,17 +432,18 @@ static NSRect safeArea(NSScreen *screen) {
     [_motion invalidate];
     _motion = nil;
     CGFloat start = _extension, end = inside ? perch::lift : 0;
-    if (_perch.motionPaused) {
+    if (_perch.motionPaused || fabs(end-start)<.01) {
         [_perch displayExtension:(_extension = end)];
         return;
     }
     // Update material mask, rim and hit path together during a short damped spring.
     CFTimeInterval began = CACurrentMediaTime();
     __weak PerchPanel *panel = self;
+    CGFloat duration = .14 + .28*sqrt(fabs(end-start)/perch::lift);
     _motion = [NSTimer scheduledTimerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) {
         PerchPanel *owner = panel;
         if (!owner) { [timer invalidate]; return; }
-        CGFloat t = (CACurrentMediaTime() - began) / .42;
+        CGFloat t = (CACurrentMediaTime() - began) / duration;
         CGFloat progress = t >= 1 ? 1 : 1 - exp(-9*t) * (1 + 9*t);
         owner->_extension = start + (end - start) * progress;
         [owner->_perch displayExtension:owner->_extension];

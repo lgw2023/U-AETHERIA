@@ -118,6 +118,12 @@ void testGeometry() {
         CGPathRef left = contour(amount, true, PerchLeft);
         assert(CGRectEqualToRect(CGPathGetPathBoundingBox(left), CGRectMake(0, 0, 57 + amount, 260)));
         assert(peak(amount, PerchLeft).x == 57 + amount);
+        for (bool reduced : {true,false}) {
+            CGPoint star = glintPoint(amount,PerchRight,reduced);
+            CGPoint mirrored = glintPoint(amount,PerchLeft,reduced);
+            assert(fabs(star.x+mirrored.x-width)<.001 && star.y == mirrored.y);
+            assert(inGlass(path,{star.x+.4,star.y}) && !inGlass(path,{star.x-.4,star.y}));
+        }
         for (int y = 0; y < height; y += 3) {
             for (int x = 0; x < width; x += 3) {
                 assert(inGlass(path, {x + .5, y + .5}) == inGlass(left, {width - x - .5, y + .5}));
@@ -138,6 +144,11 @@ void testGeometry() {
     assert(CGPointEqualToPoint(origin(safe, 9999, PerchRight), CGPointMake(-212, 530)));
     assert(ratio(visible, centerY(visible, .75) - height / 2) == .75);
     assert(ratio(visible, -4000) == 0 && ratio(visible, 4000) == 1);
+    CGRect compact = expandedFrame({PerchRight,safe,{0,300},PerchDark},true);
+    CGRect blade = bladeFrame(safe,PerchRight);
+    assert(morphDuration(compact,blade,1,1,compact,blade)==.36);
+    assert(morphDuration(CGRectOffset(compact,0,10),compact,1,1,compact,blade)<.21);
+    assert(morphDuration(compact,blade,.94,1,compact,blade)<.25);
     assert(!crossedThreshold({0, 0}, {4.999, 0}));
     assert(crossedThreshold({0, 0}, {-3, 4}));
     assert(nearWindow(visible, {-1605, 5}) && !nearWindow(visible, {-1607, 5}));
@@ -659,7 +670,8 @@ void checkQuiet(PerchPanel *p, PerchView *v) {
     assert(![v.chat valueForKey:@"animation"] && ![p valueForKey:@"transition"]);
     CALayer *rest = [v valueForKey:@"rest"];
     assert(rest.opacity == 0 && !rest.animationKeys.count);
-    for (NSString *key in @[@"restContact",@"glint",@"bloom",@"ripple"])
+    assert(!v.hoveringRest && ![(CALayer *)[v valueForKey:@"palmLight"] opacity]);
+    for (NSString *key in @[@"restContact",@"glint",@"bloom",@"ripple",@"gripLight",@"palmLight",@"catchLight"])
         assert(![(CALayer *)[v valueForKey:key] animationKeys].count);
     for (NSString *key in @[@"star",@"spark",@"send"])
         assert(![(NSView *)[v.chat valueForKey:key] layer].animationKeys.count);
@@ -681,6 +693,15 @@ void testPoses() {
     NSDictionary *options = @{@"avatarImage":path,@"expandedAvatarImage":path};
     PerchView *v = [[PerchView alloc] initWithImages:options];
     assert(v.dualPose);
+    PerchAvatarLayer *raw = [[PerchAvatarLayer alloc] initWithPNG:path];
+    NSArray *grips = [raw contactSpansVertical:YES], *palms = [raw contactSpansVertical:NO];
+    assert(grips.count==1 && palms.count==1);
+    assert(NSEqualPoints([grips[0] pointValue],NSMakePoint(81./160,99./160)));
+    assert(NSEqualPoints([palms[0] pointValue],NSMakePoint(.41,.60)));
+    assert(![[[PerchAvatarLayer alloc] initWithPNG:nil] contactSpansVertical:NO].count);
+    CALayer *grip = [v valueForKey:@"gripLight"], *palm = [v valueForKey:@"palmLight"];
+    CALayer *reflection = [v valueForKey:@"catchLight"];
+    assert(grip.contents && palm.contents && reflection.mask);
     PerchView *layered = [[PerchView alloc] initWithImages:@{@"avatarImage":path,@"avatarBackImage":path,
         @"expandedAvatarImage":path,@"expandedAvatarBackImage":path}];
     assert([layered valueForKey:@"back"] && [layered valueForKey:@"restBack"]);
@@ -705,15 +726,26 @@ void testPoses() {
             [v displayExtension:amount];
             assert(fabs(peek.position.x-dockX(width,side))<.001 && peek.affineTransform.a*direction(side)>0);
             assert(NSMinY(peek.frame)>0 && NSMaxY(peek.frame)<height);
+            assert(grip.superlayer==peek && !grip.animationKeys.count);
+            assert(fabs(grip.position.x-peek.anchorPoint.x*NSWidth(peek.bounds))<.001);
+            assert(grip.opacity > 0 && !palm.opacity && (reflection.opacity > 0)==(amount > 0));
+            CGPoint star = [(CALayer *)[v valueForKey:@"beacon"] position];
+            assert(CGPointEqualToPoint(star,glintPoint(amount,side,false)));
+            assert(![v coversPoint:CGPointMake(star.x-5*direction(side),star.y)]);
         }
         for (CGFloat t : {0.,.52,1.,.52,0.}) {
             v.frame = NSMakeRect(0,0,mix(width,expandedWidth,t),mix(height,expandedHeight+restInset,t));
             v.expansion = t;
             assert(fabs(rest.opacity+peek.opacity-1)<1e-5);
             if (!t) assert(!rest.opacity && peek.opacity==1);
-            else if (t < 1) assert(fabs(rest.opacity-.5)<1e-5);
+            else if (t < 1) {
+                assert(fabs(rest.opacity-.5)<1e-5);
+                assert(!palm.opacity && !grip.opacity && !reflection.opacity);
+            }
             else {
                 assert(rest.opacity==1 && !peek.opacity && rest.affineTransform.a>0);
+                assert(CGPointEqualToPoint(palm.position,rest.position) && palm.opacity && !grip.opacity);
+                assert(CGRectGetMaxY(palm.frame) == rest.position.y);
                 CGFloat y = NSHeight(v.bounds)-ledge;
                 assert(fabs(rest.position.y-y)<.001 && NSMinY(rest.frame)<y && NSMaxY(rest.frame)<NSHeight(v.bounds));
                 CGPathRef path = liquid(v.frame.size,lift,t,true,side,true);
@@ -731,8 +763,50 @@ void testPoses() {
     PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
     [p connectChat:[DockMockChatService new]];
     [p present];
+    NSRect home = p.frame;
+    NSPoint glass = [p convertPointToScreen:{110,130}];
+    for (int i=0;i<3;++i) {
+        [p updatePointer:glass];
+        spin(.04);
+        [p updatePointer:{-50000,-50000}];
+        assert(!p.hovering && p.ignoresMouseEvents);
+    }
+    [p updatePointer:glass];
+    spin(.11);
+    [p toggleChat:nil];
+    spin(.09);
+    NSRect interrupted = p.frame;
+    assert(v.expansion>0 && v.expansion<1);
+    [p toggleChat:nil];
+    assert(NSEqualRects(interrupted,p.frame));
+    spin(.44);
+    checkQuiet(p,v);
+    assert(NSEqualRects(home,p.frame));
     [p toggleChat:nil];
     spin(.56);
+    [p toggleBlade];
+    spin(.075);
+    interrupted = p.frame;
+    [p toggleBlade];
+    assert(NSEqualRects(interrupted,p.frame));
+    spin(.4);
+    assert(!p.blade && p.isKeyWindow && p.firstResponder==v.chat.editor);
+    NSPoint face = [p convertPointToScreen:{rest.position.x,rest.position.y+38}];
+    NSPoint away = {-50000,-50000};
+    [p updatePointer:away];
+    float quiet = palm.opacity;
+    [p updatePointer:face];
+    assert(v.hoveringRest && palm.opacity > quiet && [palm animationForKey:@"touch"]);
+    [p updatePointer:away];
+    assert(!v.hoveringRest && palm.opacity==quiet && p.ignoresMouseEvents);
+    [p updatePointer:face];
+    v.motionPaused = YES;
+    assert(!palm.animationKeys.count && !reflection.animationKeys.count && !grip.animationKeys.count);
+    [p updatePointer:away];
+    [p updatePointer:face];
+    assert(v.hoveringRest && !palm.animationKeys.count && !reflection.animationKeys.count);
+    [p updatePointer:away];
+    v.motionPaused = NO;
     DockChatView *chat = v.chat;
     NSView *star = [chat valueForKey:@"star"];
     CALayer *glint = [v valueForKey:@"glint"];
@@ -780,6 +854,8 @@ void testPoses() {
 void residency(NSString *path, NSString *expanded, double duration) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    // Keep the long-running fixture clear of the usual mid-edge prototype.
+    if (duration >= 1800) [prefs setDouble:.22 forKey:@"yRatio"];
     NSMutableDictionary *images = [@{@"avatarImage":path} mutableCopy];
     images[@"expandedAvatarImage"] = expanded;
     PerchView *view = [[PerchView alloc] initWithImages:images];
@@ -790,10 +866,27 @@ void residency(NSString *path, NSString *expanded, double duration) {
     [panel present];
     if ([panel.perchMenu.itemArray[1].title containsString:@"不可用"]) [panel toggleShift:nil];
     @autoreleasepool {
+        if (expanded) {
+            [panel updatePointer:[panel convertPointToScreen:{110,130}]];
+            spin(.46);
+        }
         mouse(panel,NSEventTypeLeftMouseDown,{110,130});
         mouse(panel,NSEventTypeLeftMouseUp,{110,130});
         spin(.75);
         assert(panel.expanded && panel.firstResponder == view.chat.editor);
+        if (expanded) {
+            CALayer *rest = [view valueForKey:@"rest"];
+            [panel updatePointer:[panel convertPointToScreen:{rest.position.x,rest.position.y+42}]];
+            NSLog(@"grip %d, palm %d, portrait hover %d, reduce motion %d",
+                  [view valueForKey:@"gripLight"] != nil,[view valueForKey:@"palmLight"] != nil,
+                  view.hoveringRest,view.motionPaused);
+            spin(.2);
+            [panel updatePointer:{-50000,-50000}];
+            [panel toggleBlade];
+            spin(.09);
+            [panel toggleBlade];
+            spin(.4);
+        }
         [panel toggleBlade];
         spin(.5);
         assert(panel.blade && panel.isKeyWindow);
@@ -829,7 +922,7 @@ void residency(NSString *path, NSString *expanded, double duration) {
         assert(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS);
         NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) resident %.2f MiB",elapsed,consumed,
               consumed*100/MAX(elapsed,1.),info.resident_size/1048576.);
-        assert(!panel.expanded && !panel.canBecomeKeyWindow && !view.chat.streaming);
+        checkQuiet(panel,view);
         if (elapsed >= duration) {
             [timer invalidate];
             [NSApp stop:nil];
@@ -843,7 +936,9 @@ void residency(NSString *path, NSString *expanded, double duration) {
     [panel close];
     [prefs removePersistentDomainForName:domain];
     assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
-    NSLog(@"PASS closed");
+    for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"localMonitor",@"hotKey"])
+        assert(![panel valueForKey:key]);
+    NSLog(@"PASS closed, timers, monitors and shortcut released");
 }
 
 void testPanel() {
@@ -1043,7 +1138,7 @@ int main() {
         testEditingFocus();
         puts("PASS edit during resize, archive caret, passive reflow and pinned reopen");
         testPoses();
-        puts("PASS poses, grip, palm line, crossfade, feedback and cancellation");
+        puts("PASS grip, palm light, rim tracking, reversals, crossfade, feedback and cancellation");
         testLiquid();
         testShortcutSelection();
         testBlade();

@@ -16,6 +16,25 @@ inline CGPoint peak(CGFloat extension, PerchDockSide side) {
     return {dockX(width - depth - extension, side), height / 2};
 }
 
+// Sample the lower glass cubic so the star travels along the moving rim.
+inline CGPoint glintPoint(CGFloat extension, PerchDockSide side, bool reduced) {
+    CGFloat u = reduced ? .437 : .437 - .034*extension/lift, v = 1-u;
+    return {dockX(width-(depth+extension)*u*u*(3-2*u),side),
+            195*u*v*v+156*u*u*v+height/2*u*u*u};
+}
+
+// A short reversal should not replay an entire opening spring. Keep excursions
+// between whisper and blade proportional to the remaining frame distance too.
+inline CGFloat morphDuration(CGRect from, CGRect to, CGFloat start, CGFloat end, CGRect compact, CGRect blade) {
+    CGFloat duration = start == end ? .36 : (end ? .46 : .39);
+    auto travel = [](CGRect a, CGRect b) {
+        return std::max({fabs(CGRectGetWidth(a)-CGRectGetWidth(b)),fabs(CGRectGetMinY(a)-CGRectGetMinY(b)),
+                         fabs(CGRectGetMaxY(a)-CGRectGetMaxY(b))});
+    };
+    CGFloat fraction = start == end ? travel(from,to)/std::max(1.,travel(compact,blade)) : fabs(end-start);
+    return duration * (.35 + .65*sqrt(std::min(1.,fraction)));
+}
+
 inline CGRect safeFrame(CGRect frame, CGRect visible, NSEdgeInsets insets) {
     CGRect safe = CGRectMake(frame.origin.x + insets.left, frame.origin.y + insets.bottom,
                              frame.size.width - insets.left - insets.right,

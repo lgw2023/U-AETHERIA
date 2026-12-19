@@ -5,6 +5,8 @@
 - (instancetype)initWithPNG:(NSString *)path preserveCanvas:(BOOL)preserve;
 - (instancetype)initWithPNG:(NSString *)path preserveCanvas:(BOOL)preserve fittedPose:(BOOL)pose;
 - (CGFloat)registrationEdgeVertical:(BOOL)vertical;
+// Normalized spans along the cut, measured before the side grip is fitted.
+- (NSArray<NSValue *> *)contactSpansVertical:(BOOL)vertical;
 - (void)fitGripAndHem;
 - (BOOL)breathingCrossesPoint:(CGPoint)point;
 - (BOOL)coversPointInParent:(CGPoint)point;

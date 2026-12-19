@@ -9,6 +9,7 @@
 - (BOOL)coversPoint:(NSPoint)point;
 - (BOOL)needsBreathingCheck:(NSPoint)point;
 - (BOOL)retainsHoverAt:(NSPoint)point;
+- (void)displayExpansion:(CGFloat)value extension:(CGFloat)amount;
 - (void)displayExtension:(CGFloat)amount;
 - (void)pulse;
 - (BOOL)avatarAt:(NSPoint)point;
@@ -17,4 +18,5 @@
 @property(nonatomic) PerchAppearance materialMode;
 @property(nonatomic) PerchDockSide dockSide;
 @property(nonatomic) BOOL motionPaused;
+@property(nonatomic) BOOL hoveringRest;
 @end

@@ -44,15 +44,60 @@ static id glowImage(BOOL star, BOOL light) {
     return CFBridgingRelease(image);
 }
 
+// A thin plate in local cut coordinates. X follows the fingers, Y travels
+// into the glass. Bake the falloff once, leaving only opacity and placement
+// to the compositor during hover. No artwork pixels go into the plate.
+static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL vertical) {
+    if (!spans.count) return nil;
+    CGFloat w = ceil(length) + 48, h = 16;
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(nullptr,3*w,3*h,8,0,rgb,kCGImageAlphaPremultipliedLast);
+    if (!c) { CGColorSpaceRelease(rgb); return nil; }
+    CGContextScaleCTM(c,3,3);
+    auto pool = [=](CGFloat x, CGFloat y, CGFloat rx, CGFloat ry, unsigned tint, CGFloat alpha) {
+        NSArray *colors = @[color(tint,alpha),color(tint,alpha*.44),color(tint,0)];
+        CGGradientRef gradient = CGGradientCreateWithColors(rgb,(__bridge CFArrayRef)colors,nullptr);
+        CGContextSaveGState(c);
+        CGContextTranslateCTM(c,x,y);
+        CGContextScaleCTM(c,rx,ry);
+        CGContextDrawRadialGradient(c,gradient,CGPointZero,0,CGPointZero,1,0);
+        CGContextRestoreGState(c);
+        CGGradientRelease(gradient);
+    };
+    for (NSValue *value in spans) {
+        NSPoint span = value.pointValue;
+        CGFloat x = w/2 + ((span.x+span.y)/2-.5)*length;
+        CGFloat r = MAX(3.,(span.y-span.x)*length/2);
+        if (!vertical) {
+            pool(x,2,r+18,13,0xb59aff,.52);
+            pool(x,2,r+4,3.6,0x241738,.85);
+            pool(x,4.6,r+3,2.4,0xffcd90,.32);
+        }
+        for (CGFloat side : {-1.,1.}) {
+            CGFloat edge = x + side*(r+2);
+            pool(edge,0,13,vertical ? 3 : 5,0xffd99a,.56);
+            pool(edge,0,11,1.25,0xfff3cb,1);
+        }
+    }
+    CALayer *plate = [CALayer layer];
+    plate.bounds = CGRectMake(0,0,w,h);
+    plate.anchorPoint = CGPointMake(.5,0);
+    plate.contents = CFBridgingRelease(CGBitmapContextCreateImage(c));
+    CGContextRelease(c);
+    CGColorSpaceRelease(rgb);
+    return plate;
+}
+
 @implementation PerchView {
     NSVisualEffectView *_glass;
     NSView *_surface;
     CALayer *_interior;
     CAGradientLayer *_reflection;
     PerchAvatarLayer *_avatar, *_rest;
-    CALayer *_restBack, *_restContact;
+    CALayer *_restBack, *_restContact, *_gripLight, *_palmLight;
     CAGradientLayer *_mist, *_rim, *_glint;
-    CAShapeLayer *_glintMask;
+    CAShapeLayer *_glintMask, *_catchMask;
+    CAGradientLayer *_catchLight;
     CAShapeLayer *_fill, *_line, *_halo, *_refraction;
     CALayer *_beacon, *_back, *_contact, *_bloom;
     BOOL _light;
@@ -73,6 +118,7 @@ static id glowImage(BOOL star, BOOL light) {
     PerchAvatarLayer *rest = load(images[@"expandedAvatarImage"],rear != nil,YES);
     PerchAvatarLayer *back = load(images[@"avatarBackImage"],YES,NO);
     PerchAvatarLayer *front = load(images[@"avatarImage"],back != nil,rest != nil);
+    NSArray *grips = rest ? [front contactSpansVertical:YES] : nil;
     if (!front) {
         back = nil;
         front = [[PerchAvatarLayer alloc] initWithPNG:nil];
@@ -81,6 +127,32 @@ static id glowImage(BOOL star, BOOL light) {
     }
     if (!(self = [self initWithAvatar:front back:back]) || !rest) return self;
 
+    _catchLight = [CAGradientLayer layer];
+    _catchLight.name = @"catchLight";
+    _catchLight.colors = @[color(0xb294ff,0),color(0xd8caff,.85),color(0xffda91,1),
+                           color(0xfff3ce,1),color(0xcab6ff,0)];
+    _catchLight.locations = @[@0,@.21,@.48,@.70,@1];
+    _catchMask = [CAShapeLayer layer];
+    _catchMask.fillColor = nil;
+    _catchMask.strokeColor = NSColor.whiteColor.CGColor;
+    _catchMask.lineWidth = 1.6;
+    _catchLight.mask = _catchMask;
+    [_surface.layer insertSublayer:_catchLight above:_rim];
+
+    _gripLight = contactLight(grips, NSHeight(front.bounds), YES);
+    if (_gripLight) {
+        _gripLight.name = @"gripLight";
+        // Inherit the exact grip transform and breath without a second animation.
+        _gripLight.position = CGPointMake([front registrationEdgeVertical:YES]*NSWidth(front.bounds),
+                                         NSMidY(front.bounds));
+        _gripLight.affineTransform = CGAffineTransformMakeRotation(M_PI_2);
+        [front addSublayer:_gripLight];
+    }
+    _palmLight = contactLight([rest contactSpansVertical:NO], NSWidth(rest.bounds), NO);
+    if (_palmLight) {
+        _palmLight.name = @"palmLight";
+        [_interior insertSublayer:_palmLight above:_contact];
+    }
     _rest = rest;
     _rest.name = @"rest";
     _rest.shadowColor = _avatar.shadowColor;
@@ -99,8 +171,8 @@ static id glowImage(BOOL star, BOOL light) {
     _restContact.bounds = rest.bounds;
     _restContact.shadowColor = _contact.shadowColor;
     _restContact.shadowOffset = CGSizeMake(0,-2);
-    _restContact.shadowRadius = 3;
-    _restContact.shadowOpacity = .55;
+    _restContact.shadowRadius = _palmLight ? 1.65 : 3;
+    _restContact.shadowOpacity = _palmLight ? .43 : .55;
     [_interior insertSublayer:_restContact above:_contact];
     _avatar.anchorPoint = _contact.anchorPoint = _back.anchorPoint =
         CGPointMake([front registrationEdgeVertical:YES], .5);
@@ -233,6 +305,7 @@ static id glowImage(BOOL star, BOOL light) {
 - (void)viewDidChangeBackingProperties {
     [super viewDidChangeBackingProperties];
     CGFloat scale = self.window.backingScaleFactor ?: 1;
+    _catchMask.contentsScale = scale;
     for (CALayer *layer in @[_fill, _line, _halo, _refraction]) layer.contentsScale = scale;
 }
 
@@ -346,6 +419,8 @@ static id glowImage(BOOL star, BOOL light) {
         [self respond:DockQuiet];
         for (CALayer *layer in @[_avatar, _contact, _beacon]) [layer removeAnimationForKey:@"breath"];
         [_back removeAnimationForKey:@"breath"];
+        [_palmLight removeAllAnimations];
+        [_catchLight removeAllAnimations];
         [_ripple removeAllAnimations];
         return;
     }
@@ -404,12 +479,47 @@ static id glowImage(BOOL star, BOOL light) {
 }
 
 - (void)setExpansion:(CGFloat)value {
-    if (!value && _expansion) {
+    [self displayExpansion:value extension:_amount];
+}
+
+- (void)displayExpansion:(CGFloat)value extension:(CGFloat)amount {
+    if (value < 1 && _expansion == 1) {
+        _hoveringRest = NO;
+        [_palmLight removeAnimationForKey:@"touch"];
+        [_catchLight removeAnimationForKey:@"touch"];
+    }
+    if (!value) {
         [self respond:DockQuiet];
         [_ripple removeAllAnimations];
     }
     _expansion = value;
-    [self displayExtension:_amount];
+    [self displayExtension:amount];
+}
+
+- (CGFloat)palmIntensity {
+    return _hoveringRest ? 1 : (_light ? .53 : .65);
+}
+
+- (void)setHoveringRest:(BOOL)hovering {
+    hovering = hovering && _expansion == 1 && _palmLight;
+    if (_hoveringRest == hovering) return;
+    _hoveringRest = hovering;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (CALayer *layer in @[_palmLight,_catchLight]) {
+        float start = (layer.presentationLayer ?: layer).opacity;
+        layer.opacity = layer == _palmLight ? self.palmIntensity : (hovering ? .93 : .24);
+        [layer removeAnimationForKey:@"touch"];
+        if (!_motionPaused) {
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fade.fromValue = @(start);
+            fade.toValue = @(layer.opacity);
+            fade.duration = hovering ? .16 : .24;
+            fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            [layer addAnimation:fade forKey:@"touch"];
+        }
+    }
+    [CATransaction commit];
 }
 
 // Keep both poses on a common trajectory through interrupted springs.
@@ -440,6 +550,12 @@ static id glowImage(BOOL star, BOOL light) {
         CGAffineTransformMakeScale(restScale,restScale);
     _rest.opacity = _restContact.opacity = fade;
     _restBack.opacity = .56*fade;
+
+    // Only show the caustics when their cut is actually touching glass.
+    _gripLight.opacity = MAX(0.,1-10*t)*(.39+.48*_amount/lift);
+    _palmLight.position = _rest.position;
+    _palmLight.affineTransform = CGAffineTransformMakeScale(restScale,-restScale);
+    _palmLight.opacity = self.palmIntensity * MAX(0.,1-14*(1-t));
 }
 
 - (void)displayExtension:(CGFloat)amount {
@@ -473,6 +589,7 @@ static id glowImage(BOOL star, BOOL light) {
     }];
     CGPathRef curve = liquid(size, amount, t, false, side, dual);
     _refraction.path = curve;
+    _catchMask.path = curve;
     CGFloat band = MIN(132.,h);
     _glint.frame = CGRectMake(0,h-band,w,band);
     _glintMask.frame = CGRectMake(0,band-h,w,h);
@@ -510,10 +627,33 @@ static id glowImage(BOOL star, BOOL light) {
     _mist.startPoint = CGPointMake(side == PerchLeft ? .1 : .9, 1);
     _mist.endPoint = CGPointMake(side == PerchLeft ? .4 : .6, 0);
     _beacon.hidden = t > 0;
-    _beacon.position = _ripple.position = CGPointMake(mirror(mix(112, margin + 76, t)),
-        mix(dual ? 55 : 69, h - 66, t));
+    CGPoint origin = dual ? glintPoint(amount, side, _motionPaused) : CGPointMake(dockX(112,side),69);
+    if (side == PerchLeft) origin.x += w-width;
+    _beacon.position = _ripple.position = CGPointMake(mix(origin.x,mirror(margin + 76),t),
+                                                     mix(origin.y,h-66,t));
+    if (dual && !t) {
+        CGFloat scale = _motionPaused ? 1 : 1+.16*progress;
+        _beacon.affineTransform = CGAffineTransformMakeScale(scale,scale);
+    }
+    if (dual) {
+        // Clip a short reflection to the glass stroke. Its clear surroundings
+        // never take part in picking, on either edge.
+        BOOL atTop = t > .5;
+        CGPoint center = atTop ? _rest.position : _beacon.position;
+        CGRect strip = atTop ? CGRectMake(center.x-76,center.y-4,152,8)
+                             : CGRectMake(center.x-40,center.y-30,80,60);
+        _catchLight.frame = strip;
+        _catchMask.frame = CGRectOffset(self.bounds,-strip.origin.x,-strip.origin.y);
+        _catchLight.startPoint = atTop ? CGPointMake(0,.5) : CGPointMake(.5,0);
+        _catchLight.endPoint = atTop ? CGPointMake(1,.5) : CGPointMake(.5,1);
+        _catchLight.opacity = atTop ? (_hoveringRest ? .93 : .24)*MAX(0.,1-14*(1-t))
+                                   : progress*.92*MAX(0.,1-10*t);
+    }
     progress = mix(progress, .88, t);
-    _bloom.position = CGPointMake(mirror(mix(width - depth - amount + 14, margin + 43, t)), mix(height / 2, h - 92 - (dual ? restInset : 0), t));
+    CGFloat lightX = _palmLight ? restCenter : margin + 43;
+    CGFloat lightY = _palmLight ? ledge : 92 + (dual ? restInset : 0);
+    _bloom.position = CGPointMake(mirror(mix(width-depth-amount+14, lightX, t)),mix(height/2,h-lightY,t));
+    if (_palmLight) _bloom.bounds = CGRectMake(0,0,136+36*t,170-98*t);
     _bloom.opacity = (_light ? .19 : .39) * progress;
     _rim.opacity = _light ? .91 + .09 * progress : .64 + .36 * progress;
     _halo.shadowRadius = 3 + 4 * progress;

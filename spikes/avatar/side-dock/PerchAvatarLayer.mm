@@ -150,6 +150,31 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     return vertical ? fraction : 1-fraction;
 }
 
+// Probe just past the straight cut. Ignore isolated pixels and broad
+// silhouettes. A pose without distinct overhangs keeps its ordinary shadow.
+- (NSArray<NSValue *> *)contactSpansVertical:(BOOL)vertical {
+    CGFloat edge = [self registrationEdgeVertical:vertical];
+    size_t extent = vertical ? _w : _h, lines = vertical ? _h : _w;
+    size_t cut = lround((vertical ? edge : 1-edge) * extent);
+    if (cut >= extent || cut < extent * .85) return @[];
+    size_t probe = cut + (extent-cut)/3;
+    NSMutableArray *spans = [NSMutableArray array];
+    size_t start = 0;
+    for (size_t i = 0; i <= lines; ++i) {
+        if (i < lines) {
+            size_t x = vertical ? probe : i, y = vertical ? lines-1-i : probe;
+            if (_alpha[(_top+y)*_stride+_left+x] >= 128) continue;
+        }
+        CGFloat width = (i-start)/CGFloat(lines);
+        if (width >= .035 && width <= .28) {
+            NSPoint span = NSMakePoint(start/CGFloat(lines), i/CGFloat(lines));
+            [spans addObject:[NSValue valueWithPoint:span]];
+        }
+        start = i+1;
+    }
+    return spans.count <= 2 ? spans : @[];
+}
+
 // Feather a cut-off garment once, including the picking mask and contact copy.
 - (void)fitGripAndHem {
     CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
