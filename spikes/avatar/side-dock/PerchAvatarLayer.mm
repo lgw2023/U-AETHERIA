@@ -94,12 +94,15 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     }
     if (path && !preserve) {
         // Fit the visible art, even when the source uses a padded registration canvas.
+        // Ignore near-invisible resampling debris when fitting a portrait.
+        // Registered pairs never crop. Keep faint art if the whole PNG is faint.
+        const uint8_t floor = *std::max_element(_alpha.begin(), _alpha.end()) > 5 ? 5 : 0;
         size_t right = 0, bottom = 0;
         _left = _w;
         _top = _h;
         for (size_t y = 0; y < _h; ++y) {
             for (size_t x = 0; x < _w; ++x) {
-                if (!_alpha[y * _stride + x]) continue;
+                if (_alpha[y * _stride + x] <= floor) continue;
                 _left = std::min(x, _left);
                 _top = std::min(y, _top);
                 right = std::max(x + 1, right);
@@ -116,7 +119,9 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     }
     CGFloat scale = path ? std::min(108.0 / _w, 124.0 / _h) : 1.0 / 3;
     self.bounds = CGRectMake(0, 0, _w * scale, _h * scale);
-    self.position = CGPointMake(path ? 67 : 73, 142);
+    // Keep registered pairs fixed. Bring a cropped portrait into the arc.
+    CGFloat x = preserve ? 67 : 73;
+    self.position = CGPointMake(x, 142);
     self.contents = (__bridge id)image;
     CGImageRelease(image);
     return self;
@@ -188,7 +193,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     if (!CGRectContainsPoint(CGRectInset(self.bounds, -radius, -radius), p)) return NO;
     CGFloat scale = _w / size.width;
     CGFloat x = p.x * scale, y = p.y * scale;
-    CGFloat r = radius * scale;
+    CGFloat r = radius * scale / hypot(visible.affineTransform.a, visible.affineTransform.b);
     int x0 = std::max(0., floor(x - r)), x1 = std::min(double(_w - 1), floor(x + r));
     int y0 = std::max(0., floor(y - r)), y1 = std::min(double(_h - 1), floor(y + r));
     for (int j = y0; j <= y1; ++j) {

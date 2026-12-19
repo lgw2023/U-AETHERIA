@@ -11,12 +11,46 @@ static id color(unsigned rgb, CGFloat alpha) {
                                            alpha:alpha].CGColor;
 }
 
+// Pre-render both radial falloffs. Only layer opacity changes while idle.
+static id glowImage(BOOL star, BOOL light) {
+    CGFloat size = star ? 28 : 144;
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(nullptr, size * 3, size * 3, 8, 0, rgb,
+                                            kCGImageAlphaPremultipliedLast);
+    CGContextScaleCTM(c, 3, 3);
+    CGContextTranslateCTM(c, size / 2, size / 2);
+    unsigned tint = light ? 0x7762ce : 0xb99aff;
+    NSArray *colors = @[color(star ? tint : 0xefeaff, .9), color(tint, .45), color(tint, 0)];
+    CGFloat stops[] = {0, star ? .23 : .42, 1};
+    CGGradientRef g = CGGradientCreateWithColors(rgb, (__bridge CFArrayRef)colors, stops);
+    CGContextDrawRadialGradient(c, g, CGPointZero, 0, CGPointZero, size / 2, 0);
+    CGGradientRelease(g);
+    if (star) {
+        CGContextSetFillColorWithColor(c, (__bridge CGColorRef)color(light ? 0x7056ba : 0xfff5ea, 1));
+        CGContextScaleCTM(c, .79, 1);
+        CGContextMoveToPoint(c, 0, 8);
+        for (int i = 0; i < 4; ++i) {
+            CGContextAddCurveToPoint(c, .8, 1.2, 1.2, .8, 8, 0);
+            CGContextRotateCTM(c, -M_PI_2);
+        }
+        CGContextFillPath(c);
+        CGContextSetRGBFillColor(c, 1, 1, 1, .98);
+        CGContextFillEllipseInRect(c, CGRectMake(-1.35, -1.35, 2.7, 2.7));
+    }
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    CGColorSpaceRelease(rgb);
+    return CFBridgingRelease(image);
+}
+
 @implementation PerchView {
     NSVisualEffectView *_glass;
     PerchAvatarLayer *_avatar;
     CAGradientLayer *_mist, *_rim;
     CAShapeLayer *_fill, *_line, *_halo, *_refraction;
-    CALayer *_beacon, *_back, *_contact;
+    CALayer *_beacon, *_back, *_contact, *_bloom;
+    BOOL _light;
+    CGFloat _amount;
     CAShapeLayer *_ripple;
     CGPoint _anchor;
     CGPathRef _exitBand;
@@ -54,9 +88,11 @@ static id color(unsigned rgb, CGFloat alpha) {
     _mist = [CAGradientLayer layer];
     _mist.name = @"mist";
     _mist.frame = self.bounds;
-    _mist.startPoint = CGPointMake(0.9, 1);
-    _mist.endPoint = CGPointMake(0.6, 0);
     [interior addSublayer:_mist];
+    _bloom = [CALayer layer];
+    _bloom.name = @"bloom";
+    _bloom.bounds = CGRectMake(0, 0, 136, 170);
+    [interior addSublayer:_bloom];
 
     // The portrait covers its duplicate. Only the silhouette's soft contact
     // shadow spills onto the glass, never into the transparent margin.
@@ -65,7 +101,7 @@ static id color(unsigned rgb, CGFloat alpha) {
     _contact.contents = avatar.contents;
     _contact.bounds = avatar.bounds;
     _contact.shadowColor = (__bridge CGColorRef)color(0x0c092a, 1);
-    _contact.shadowOffset = CGSizeMake(3, -4);
+    _contact.shadowOffset = CGSizeMake(3, -4); // transformed with the mirrored silhouette
     _contact.shadowRadius = 6;
     _contact.shadowOpacity = .48;
     [interior addSublayer:_contact];
@@ -73,7 +109,6 @@ static id color(unsigned rgb, CGFloat alpha) {
     _ripple = [CAShapeLayer layer];
     _ripple.name = @"ripple";
     _ripple.bounds = CGRectMake(0, 0, 44, 44);
-    _ripple.position = CGPointMake(112, 69);
     CGPathRef circle = CGPathCreateWithEllipseInRect(_ripple.bounds, nullptr);
     _ripple.path = circle;
     CGPathRelease(circle);
@@ -103,27 +138,19 @@ static id color(unsigned rgb, CGFloat alpha) {
         stroke.lineWidth = 0.85;
         stroke.strokeColor = NSColor.whiteColor.CGColor;
     }
-    _halo.strokeColor = (__bridge CGColorRef)color(0xb6a6ff, 0.16);
-    _halo.shadowColor = (__bridge CGColorRef)color(0xb097ff, 1);
+    _halo.name = @"halo";
     _halo.shadowOffset = CGSizeZero;
-    _halo.shadowRadius = 4.5;
-    _halo.shadowOpacity = 0.48;
     [root addSublayer:_halo];
 
     _rim = [CAGradientLayer layer];
     _rim.name = @"rim";
     _rim.frame = self.bounds;
     _rim.mask = _line;
-    _rim.locations = @[@0, @0.19, @0.34, @0.54, @0.73, @1];
     [root addSublayer:_rim];
 
     _beacon = [CALayer layer];
-    _beacon.frame = CGRectMake(110, 67, 4, 4);
-    _beacon.cornerRadius = 2;
-    _beacon.shadowOffset = CGSizeZero;
-    _beacon.shadowColor = (__bridge CGColorRef)color(0xb89aff, 1);
-    _beacon.shadowRadius = 4;
-    _beacon.shadowOpacity = 1;
+    _beacon.name = @"beacon";
+    _beacon.bounds = CGRectMake(0, 0, 28, 28);
     [root addSublayer:_beacon];
     avatar.name = @"front";
     avatar.shadowOpacity = .36;
@@ -135,7 +162,6 @@ static id color(unsigned rgb, CGFloat alpha) {
     [root addSublayer:avatar];
     self.materialMode = PerchDark;
     self.motionPaused = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    [self displayExtension:0];
     return self;
 }
 
@@ -162,15 +188,24 @@ static id color(unsigned rgb, CGFloat alpha) {
                            @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
         light = [match isEqualToString:NSAppearanceNameAqua];
     }
+    _light = light;
     _ripple.strokeColor = (__bridge CGColorRef)color(light ? 0x8673db : 0xe7ddff, .9);
     _glass.appearance = [NSAppearance appearanceNamed:light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
     _glass.material = light ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialHUDWindow;
-    _mist.colors = light ? @[color(0xedefff, .18), color(0xaaa5e7, .25)]
+    _mist.colors = light ? @[color(0xedefff, .09), color(0xaaa5e7, .16)]
                          : @[color(0x121426, .28), color(0x373264, .17), color(0x1e1b3a, .38)];
-    unsigned violet = light ? 0x8173d9 : 0xa79bff;
-    _rim.colors = @[color(violet, 0), color(violet, .72), color(0xf6f5ff, 1),
-                    color(violet, .6), color(0xedeaff, .96), color(violet, 0)];
-    _beacon.backgroundColor = (__bridge CGColorRef)color(light ? 0x8673db : 0xf6edff, 1);
+    _line.lineWidth = 1;
+    _halo.lineWidth = light ? 1.35 : 1;
+    _halo.strokeColor = (__bridge CGColorRef)color(light ? 0x605580 : 0xb6a6ff, light ? .49 : .37);
+    _halo.shadowColor = (__bridge CGColorRef)color(light ? 0x695693 : 0xb397ff, 1);
+    _rim.locations = nil;
+    _rim.colors = light ? @[color(0xffffff, 1), color(0xffffff, 1)]
+        : @[color(0xada1ff, 0), color(0xc7baff, .94), color(0xffffff, 1),
+            color(0xd7ceff, .96), color(0xffffff, 1), color(0xada1ff, 0)];
+    if (!light) _rim.locations = @[@0, @0.19, @0.34, @0.54, @0.73, @1];
+    _beacon.contents = glowImage(YES, light);
+    _bloom.contents = glowImage(NO, light);
+    [self displayExtension:_amount];
 }
 
 - (void)setMotionPaused:(BOOL)paused {
@@ -217,22 +252,35 @@ static id color(unsigned rgb, CGFloat alpha) {
     [_ripple addAnimation:wave forKey:@"tap"];
 }
 
+- (void)setDockSide:(PerchDockSide)side {
+    if (_dockSide == side) return;
+    _dockSide = side;
+    [self displayExtension:_amount];
+}
+
 - (void)displayExtension:(CGFloat)amount {
+    _amount = std::clamp(amount, 0., lift);
+    amount = _amount;
+    PerchDockSide side = _dockSide;
+    CGFloat sign = direction(side);
+    CGFloat progress = amount / lift;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    CGPathRef fill = contour(amount, true);
+    CGPathRef fill = contour(amount, true, side);
     _fill.path = fill;
     CGPathRelease(fill);
     _glass.maskImage = [NSImage imageWithSize:self.bounds.size flipped:NO drawingHandler:^BOOL(NSRect) {
         CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
-        CGPathRef shape = contour(amount, true);
+        CGPathRef shape = contour(amount, true, side);
         CGContextAddPath(ctx, shape);
         CGContextFillPath(ctx);
         CGPathRelease(shape);
         return YES;
     }];
-    CGPathRef curve = contour(amount, false);
+    CGPathRef curve = contour(amount, false, side);
     _refraction.path = curve;
+    // The light rim sits just inside the thin cool outer contour.
+    _line.position = CGPointMake(width / 2 + (_light ? .55 * sign : 0), height / 2);
     _line.path = curve;
     _halo.path = curve;
     // A broader light source gives the rim a soft falloff without widening its hit area.
@@ -243,13 +291,21 @@ static id color(unsigned rgb, CGFloat alpha) {
     _exitBand = CGPathCreateCopyByStrokingPath(curve, nullptr, 2 * hysteresis,
                                                kCGLineCapRound, kCGLineJoinRound, 1);
     CGPathRelease(curve);
-    CGFloat lean = _motionPaused ? 0 : amount / lift;
-    CGPoint position = CGPointMake(_anchor.x - 5.25 * lean, _anchor.y);
-    CGAffineTransform tilt = CGAffineTransformMakeRotation(lean * M_PI / 120);
+    CGFloat lean = _motionPaused ? 0 : progress;
+    CGPoint position = CGPointMake(dockX(_anchor.x - 8 * lean, side), _anchor.y);
+    CGFloat scale = 1 + .03 * lean;
+    CGAffineTransform tilt = CGAffineTransformMakeScale(sign * scale, scale);
+    tilt = CGAffineTransformRotate(tilt, lean * M_PI / 60);
     _avatar.position = _contact.position = _back.position = position;
     _avatar.affineTransform = _contact.affineTransform = _back.affineTransform = tilt;
-    _rim.opacity = .78 + .22 * amount / lift;
-    _halo.opacity = .60 + .40 * amount / lift;
+    _mist.startPoint = CGPointMake(side == PerchLeft ? .1 : .9, 1);
+    _mist.endPoint = CGPointMake(side == PerchLeft ? .4 : .6, 0);
+    _beacon.position = _ripple.position = CGPointMake(dockX(112, side), 69);
+    _bloom.position = CGPointMake(peak(amount, side).x + sign * 14, height / 2);
+    _bloom.opacity = (_light ? .19 : .39) * progress;
+    _rim.opacity = _light ? .91 + .09 * progress : .64 + .36 * progress;
+    _halo.shadowRadius = 3 + 4 * progress;
+    _halo.shadowOpacity = _light ? .12 + .18 * progress : .26 + .66 * progress;
     [CATransaction commit];
 }
 

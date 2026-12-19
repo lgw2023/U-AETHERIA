@@ -2,6 +2,12 @@
 #import "PerchView.h"
 #import "PerchGeometry.h"
 
+static NSRect safeArea(NSScreen *screen) {
+    NSEdgeInsets insets = NSEdgeInsetsZero;
+    if (@available(macOS 12.0, *)) insets = screen.safeAreaInsets;
+    return perch::safeFrame(screen.frame, screen.visibleFrame, insets);
+}
+
 @implementation PerchPanel {
     PerchView *_perch;
     id _globalMonitor, _localMonitor;
@@ -35,6 +41,7 @@
     self.ignoresMouseEvents = YES;
     self.contentView = _perch = view;
     _preferences = preferences;
+    _perch.dockSide = [preferences integerForKey:@"dockSide"] == PerchLeft ? PerchLeft : PerchRight;
     NSNumber *saved = [preferences objectForKey:@"yRatio"];
     _ratio = [saved isKindOfClass:NSNumber.class] && std::isfinite(saved.doubleValue)
         ? std::clamp(saved.doubleValue, 0., 1.) : .5;
@@ -59,15 +66,15 @@
 - (void)placeOn:(NSScreen *)screen centerY:(CGFloat)y {
     if (!screen) return;
     _screenID = screen.deviceDescription[@"NSScreenNumber"];
-    _visibleCache = screen.visibleFrame;
-    NSPoint origin = perch::origin(_visibleCache, y);
+    _visibleCache = safeArea(screen);
+    NSPoint origin = perch::origin(_visibleCache, y, _perch.dockSide);
     if (!NSEqualPoints(origin, self.frame.origin)) [self setFrameOrigin:origin];
     _frameCache = self.frame;
 }
 
 - (void)restorePosition {
     NSScreen *screen = self.targetScreen;
-    [self placeOn:screen centerY:perch::centerY(screen.visibleFrame, _ratio)];
+    [self placeOn:screen centerY:perch::centerY(safeArea(screen), _ratio)];
     [self updatePointer:NSEvent.mouseLocation];
 }
 
@@ -82,7 +89,7 @@
     // untouched. Avoid moving the window or interrupting an in-flight gesture.
     NSScreen *screen = self.targetScreen;
     if ([_screenID isEqual:screen.deviceDescription[@"NSScreenNumber"]] &&
-        NSEqualRects(screen.visibleFrame, _visibleCache) && NSEqualRects(self.frame, _frameCache)) return;
+        NSEqualRects(safeArea(screen), _visibleCache) && NSEqualRects(self.frame, _frameCache)) return;
     _pressed = _dragging = NO;
     [self restorePosition];
 }
@@ -244,7 +251,7 @@
         PerchPanel *owner = panel;
         if (!owner) { [timer invalidate]; return; }
         CGFloat t = (CACurrentMediaTime() - began) / .42;
-        CGFloat progress = t >= 1 ? 1 : 1 - exp(-7*t) * (cos(9*t) + 7./9 * sin(9*t));
+        CGFloat progress = t >= 1 ? 1 : 1 - exp(-9*t) * (1 + 9*t);
         owner->_extension = start + (end - start) * progress;
         [owner->_perch displayExtension:owner->_extension];
         if (t >= 1) {
@@ -255,6 +262,23 @@
     }];
 }
 
+- (PerchDockAnchor)dockAnchor {
+    NSPoint peak = perch::peak(_extension, _perch.dockSide);
+    return {_perch.dockSide, _visibleCache, [self convertPointToScreen:peak], _perch.materialMode};
+}
+
+- (void)selectSide:(NSMenuItem *)item {
+    if (item.tag == _perch.dockSide) return;
+    [_motion invalidate];
+    _motion = nil;
+    _hovering = _pressed = _dragging = _accepting = NO;
+    self.ignoresMouseEvents = YES;
+    _perch.dockSide = (PerchDockSide)item.tag;
+    [_perch displayExtension:(_extension = 0)];
+    [_preferences setInteger:item.tag forKey:@"dockSide"];
+    [self restorePosition];
+}
+
 - (void)selectAppearance:(NSMenuItem *)item {
     _perch.materialMode = (PerchAppearance)item.tag;
     [_preferences setInteger:item.tag forKey:@"appearance"];
@@ -262,6 +286,14 @@
 
 - (void)showMenu:(NSEvent *)event {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    NSMenu *side = [[NSMenu alloc] initWithTitle:@"停靠侧"];
+    [menu addItemWithTitle:@"停靠侧" action:NULL keyEquivalent:@""].submenu = side;
+    for (NSString *title in @[@"右侧（默认）", @"左侧"]) {
+        NSMenuItem *item = [side addItemWithTitle:title action:@selector(selectSide:) keyEquivalent:@""];
+        item.target = self;
+        item.tag = side.numberOfItems - 1;
+        item.state = item.tag == _perch.dockSide ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     NSMenu *appearance = [[NSMenu alloc] initWithTitle:@"外观"];
     [menu addItemWithTitle:@"外观" action:NULL keyEquivalent:@""].submenu = appearance;
     for (NSString *title in @[@"跟随系统", @"深色星雾", @"浅色柔雾"]) {
@@ -302,11 +334,11 @@
             if (event.type == NSEventTypeLeftMouseUp) {
                 _pressed = NO;
                 if (_dragging) {
-                    _ratio = perch::ratio(self.targetScreen.visibleFrame, NSMinY(self.frame));
+                    _ratio = perch::ratio(_visibleCache, NSMinY(self.frame));
                     [_preferences setDouble:_ratio forKey:@"yRatio"];
                 } else {
                     [_perch pulse];
-                    if (self.onExpandRequested) self.onExpandRequested();
+                    if (self.onExpandRequested) self.onExpandRequested(self.dockAnchor);
                 }
                 _dragging = NO;
                 [self updatePointer:point];

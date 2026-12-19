@@ -1,15 +1,32 @@
 #pragma once
 
-#include <CoreGraphics/CoreGraphics.h>
+#import "PerchDockAnchor.h"
 #include <algorithm>
 
 namespace perch {
-constexpr CGFloat width = 132, height = 260, depth = 52, lift = 8;
+constexpr CGFloat width = 132, height = 260, depth = 57, lift = 12;
+
+inline CGFloat direction(PerchDockSide side) { return side == PerchLeft ? -1 : 1; }
+
+inline CGFloat dockX(CGFloat rightX, PerchDockSide side) {
+    return side == PerchLeft ? width - rightX : rightX;
+}
+
+inline CGPoint peak(CGFloat extension, PerchDockSide side) {
+    return {dockX(width - depth - extension, side), height / 2};
+}
+
+inline CGRect safeFrame(CGRect frame, CGRect visible, NSEdgeInsets insets) {
+    CGRect safe = CGRectMake(frame.origin.x + insets.left, frame.origin.y + insets.bottom,
+                             frame.size.width - insets.left - insets.right,
+                             frame.size.height - insets.top - insets.bottom);
+    return CGRectIntersection(visible, safe);
+}
 
 // Bottom-left origin. Only the fill closes along the screen edge.
-inline CGPathRef contour(CGFloat extension, bool close) CF_RETURNS_RETAINED {
+inline CGPathRef contour(CGFloat extension, bool close, PerchDockSide side = PerchRight) CF_RETURNS_RETAINED {
     CGMutablePathRef p = CGPathCreateMutable();
-    const CGFloat edge = width, waist = edge - depth - extension;
+    const CGFloat edge = dockX(width, side), waist = peak(extension, side).x;
     CGPathMoveToPoint(p, nullptr, edge, 0);
     CGPathAddCurveToPoint(p, nullptr, edge, 65, waist, 52, waist, height / 2);
     CGPathAddCurveToPoint(p, nullptr, waist, height - 52, edge, height - 65, edge, height);
@@ -17,10 +34,11 @@ inline CGPathRef contour(CGFloat extension, bool close) CF_RETURNS_RETAINED {
     return p;
 }
 
-inline CGPoint origin(CGRect visible, CGFloat centerY) {
+inline CGPoint origin(CGRect visible, CGFloat centerY, PerchDockSide side = PerchRight) {
     CGFloat low = CGRectGetMinY(visible);
     CGFloat high = std::max(low, CGRectGetMaxY(visible) - height);
-    return {CGRectGetMaxX(visible) - width, std::clamp(centerY - height / 2, low, high)};
+    CGFloat x = side == PerchLeft ? CGRectGetMinX(visible) : CGRectGetMaxX(visible) - width;
+    return {x, std::clamp(centerY - height / 2, low, high)};
 }
 
 inline bool inGlass(CGPathRef path, CGPoint point) {

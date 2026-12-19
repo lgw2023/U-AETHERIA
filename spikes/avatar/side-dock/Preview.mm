@@ -60,12 +60,14 @@ static void backdrop(CGContextRef c, BOOL light, BOOL glass) {
     CGColorSpaceRelease(rgb);
 }
 
-static BOOL drawColumn(CGContextRef c, NSInteger index, NSString *path, NSString *backPath) {
-    BOOL light = index >= 2, hover = index % 2;
+static BOOL drawColumn(CGContextRef c, NSInteger index, NSString *path, NSString *backPath, BOOL white) {
+    BOOL light = white || index >= 2, hover = index % 2;
+    PerchDockSide side = white && index >= 2 ? PerchLeft : PerchRight;
     PerchAvatarLayer *front = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:backPath != nil];
     PerchAvatarLayer *back = backPath ? [[PerchAvatarLayer alloc] initWithPNG:backPath preserveCanvas:YES] : nil;
     if (!front || (backPath && !back)) return NO;
     PerchView *view = [[PerchView alloc] initWithAvatar:front back:back];
+    view.dockSide = side;
     view.materialMode = light ? PerchLight : PerchDark;
     view.motionPaused = NO;
     CGFloat extension = hover ? perch::lift : 0;
@@ -74,20 +76,24 @@ static BOOL drawColumn(CGContextRef c, NSInteger index, NSString *path, NSString
     CGContextSaveGState(c);
     CGContextTranslateCTM(c, index * 196, 0);
     CGContextClipToRect(c, CGRectMake(0, 0, 195, 324));
-    backdrop(c, light, NO);
-    NSString *caption = [NSString stringWithFormat:@"%@   /   %@", light ? @"浅色柔雾" : @"深色星雾",
+    if (white) {
+        CGContextSetGrayFillColor(c, 1, 1);
+        CGContextFillRect(c, CGRectMake(0, 0, 195, 324));
+    } else backdrop(c, light, NO);
+    NSString *label = white ? (side == PerchRight ? @"右侧" : @"左侧") : (light ? @"浅色柔雾" : @"深色星雾");
+    NSString *caption = [NSString stringWithFormat:@"%@   /   %@", label,
                          hover ? @"悬停" : @"常驻"];
     [caption drawAtPoint:NSMakePoint(16, 294) withAttributes:@{
         NSFontAttributeName: [NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
         NSForegroundColorAttributeName: light ? [NSColor colorWithWhite:.15 alpha:.9] : NSColor.whiteColor
     }];
-    CGContextTranslateCTM(c, 195 - perch::width, 16);
+    CGContextTranslateCTM(c, side == PerchLeft ? 0 : 195 - perch::width, 16);
     CGContextSaveGState(c);
-    CGPathRef shape = perch::contour(extension, true);
+    CGPathRef shape = perch::contour(extension, true, side);
     CGContextAddPath(c, shape);
     CGPathRelease(shape);
     CGContextClip(c);
-    backdrop(c, light, YES);
+    if (!white) backdrop(c, light, YES);
     CGContextRestoreGState(c);
     [view.subviews.lastObject.layer renderInContext:c];
     CGContextRestoreGState(c);
@@ -98,6 +104,8 @@ int main() {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSArray *args = NSProcessInfo.processInfo.arguments;
+        BOOL white = [args.lastObject isEqual:@"--white"];
+        if (white) args = [args subarrayWithRange:NSMakeRange(0, args.count - 1)];
         if (args.count < 2 || args.count > 4) return 2;
         NSString *front = args.count > 2 ? args[2] : nil;
         NSString *back = args.count > 3 ? args[3] : nil;
@@ -113,8 +121,10 @@ int main() {
         NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
         CGContextRef c = NSGraphicsContext.currentContext.CGContext;
         CGContextScaleCTM(c, 2, 2);
+        CGContextSetGrayFillColor(c, white ? .88 : .45, 1);
+        CGContextFillRect(c, CGRectMake(0, 0, 783, 324));
         for (int i = 0; i < 4; ++i) {
-            if (!drawColumn(c, i, front, back)) {
+            if (!drawColumn(c, i, front, back, white)) {
                 fprintf(stderr, "Cannot load preview input.\n");
                 return 1;
             }

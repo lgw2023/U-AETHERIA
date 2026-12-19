@@ -1,9 +1,5 @@
-#import <AppKit/AppKit.h>
+#import "PerchDockAnchor.h"
 @class PerchAvatarLayer;
-
-typedef NS_ENUM(NSInteger, PerchAppearance) {
-    PerchFollowSystem, PerchDark, PerchLight
-};
 
 @interface PerchView : NSView
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar;
@@ -14,5 +10,6 @@ typedef NS_ENUM(NSInteger, PerchAppearance) {
 - (void)displayExtension:(CGFloat)amount;
 - (void)pulse;
 @property(nonatomic) PerchAppearance materialMode;
+@property(nonatomic) PerchDockSide dockSide;
 @property(nonatomic) BOOL motionPaused;
 @end

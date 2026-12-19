@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "PerchDockAnchor.h"
 @class PerchView;
 
 @interface PerchPanel : NSPanel
@@ -6,6 +6,7 @@
 - (void)present;
 - (void)updatePointer:(NSPoint)screenPoint;
 - (void)resetPosition:(id)sender;
-@property(nonatomic, copy) void (^onExpandRequested)(void);
+@property(nonatomic, readonly) PerchDockAnchor dockAnchor;
+@property(nonatomic, copy) void (^onExpandRequested)(PerchDockAnchor anchor);
 @property(nonatomic, readonly, getter=isHovering) BOOL hovering;
 @end

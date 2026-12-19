@@ -44,8 +44,8 @@ static int acquireInstance() {
     PerchView *view = [[PerchView alloc] initWithAvatar:avatar back:back];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:[domain stringByAppendingString:@".preferences"]];
     _panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults];
-    _panel.onExpandRequested = ^{
-        NSLog(@"SideDock: expand requested");
+    _panel.onExpandRequested = ^(PerchDockAnchor anchor) {
+        NSLog(@"SideDock: expand requested (%@)", anchor.side == PerchLeft ? @"left" : @"right");
     };
     [_panel present];
 }
