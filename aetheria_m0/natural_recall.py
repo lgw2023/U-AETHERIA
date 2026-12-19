@@ -14,6 +14,7 @@ LANE_SIZE = 24
 # Search labels, never extraction rules. No subject, value or time is inferred
 # from them. Exact fields and dense retrieval also work outside this vocabulary.
 LABELS = {
+    "preference": ("我的偏好", "我的喜好", "有什么习惯", "有哪些习惯", "有什么偏好", "平时喜欢什么"),
     "preference.food": ("早餐", "早饭", "午饭", "晚饭", "吃啥", "吃点", "喜欢吃", "美食", "肚子饿", "垫肚子"),
     "preference.drink": ("喝啥", "喝点", "喝的", "饮品", "饮料", "口渴"),
 }
@@ -29,9 +30,10 @@ class Fields:
     phase: str = ""
     day: str = ""
     terms: tuple = ()
+    category: str = ""
 
     @classmethod
-    def typed(cls, data):
+    def typed(cls, data, category=""):
         actor = data.get("actor", data.get("holder", data.get("from")))
         people = tuple(sorted((x["mention"], data["_people"][x["external_id"]])
                               for x in data.values() if isinstance(x, dict) and "mention" in x))
@@ -40,17 +42,26 @@ class Fields:
         day = data.get("plan_day", "")
         if data["kind"] == "open_loop" and data.get("due_from"):
             day = date.fromtimestamp(data["due_from"] / 1000).isoformat()
-        return cls(people=people, actor=actor["mention"] if isinstance(actor, dict) else actor,
+        return cls(category=category, people=people, actor=actor["mention"] if isinstance(actor, dict) else actor,
                    phase=data.get("phase", data.get("state", "")), day=day, terms=terms)
 
     @property
     def plan(self):
         return self.phase in ("planned", "intended", "changed", "open", "deferred")
 
+    def search_topics(self, content):
+        if self.topic:
+            yield self.topic
+        if self.category == "preference" and self.actor == "owner" and not self.people:
+            yield self.category
+            for verb, topic in (("吃", "preference.food"), ("喝", "preference.drink"), ("读", "interest.reading")):
+                if verb in content:
+                    yield topic
+
     def working(self, today):
         if self.people or self.actor != "owner":
             return False
-        if self.topic.startswith("preference."):
+        if self.category == "preference" or self.topic.startswith("preference."):
             return True
         return bool(self.plan and self.day and -1 <= (date.fromisoformat(self.day) - today).days <= 7)
 
@@ -65,8 +76,8 @@ def postings(entries):
     for i, entry in enumerate(entries):
         for gram in pairs(entry.item.content):
             words.setdefault(gram, []).append(i)
-        if entry.fields.topic:
-            topics.setdefault(entry.fields.topic, []).append(i)
+        for topic in entry.fields.search_topics(entry.item.content):
+            topics.setdefault(topic, []).append(i)
         if entry.fields.plan:
             plans.append(i)
     return words, topics, plans
@@ -130,7 +141,7 @@ class Query:
             return
         exact = content in text or (len(text) >= 2 and text in content and text not in entry.names and text not in GENERIC)
         fields = sum(1 for word in f.terms if word in text and word not in GENERIC)
-        topic = f.topic and matches_topic(f.topic, text)
+        topic = any(matches_topic(key, text) for key in f.search_topics(content))
         plan = f.plan and any(word in text for word in PLANNING)
         same_day = bool(f.day and f.day in self.dates)
         grams = pairs(content) & (pairs(text) if f.people else self.grams)

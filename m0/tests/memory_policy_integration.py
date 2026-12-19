@@ -78,6 +78,20 @@ async def scenario(s, realtime=False):
     async def review(target, command):
         return await call(s, "memory_review", target_id=target, request_key=new_id(), change=command)
 
+    async def correct(mid):
+        detail = closure(driver.memory, s.scope[:2], 1, mid, 1)[mid, 1]
+        await review(mid, dict(action="correct", expected_version=1, typed=dict(
+            stamp=detail["stamp"], payload=dict(detail["payload"], content=detail["payload"]["content"]+"。"),
+            people={}, parents=[])))
+
+    def active(mid):
+        return db.execute("SELECT * FROM eligible_assisted_recall WHERE memory_id=?", (mid,)).fetchall()
+
+    first, = active(b["saved"])
+    await correct(b["saved"])
+    second, = active(b["saved"])
+    assert second["version"] == 2 and second["receipt"] != first["receipt"]
+    assert all(first[k] == second[k] for k in ("recipient", "binding_hash", "permission_version"))
     mid = a["saved"]
     await deny(mid)
     detail = closure(driver.memory, s.scope[:2], 1, mid, 1)[mid, 1]
@@ -139,6 +153,8 @@ async def scenario(s, realtime=False):
     print("manual acceptance issues chat receipt once, narrowing retires it")
 
     enable(s)
+    await correct(approved["memory_id"])
+    assert not active(approved["memory_id"])
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)
