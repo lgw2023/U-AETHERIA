@@ -9,6 +9,7 @@ from aetheria_m0.hybrid_recall import chat_memory
 from aetheria_m0.identity import Rejected
 from aetheria_m0.live import parse_route
 from aetheria_m0.memory_commands import memory_control
+from aetheria_m0.memory_relevance import natural_lookup, StructuredQuery
 from aetheria_m0.memory_extraction_v3 import MEMORY_SCHEMA, SCHEMA, parse
 from aetheria_m0.schema_v2 import NATURAL_CHAT, NAMED_REPLY
 from aetheria_m0.service_settings import document
@@ -62,6 +63,17 @@ class NaturalChat(unittest.TestCase):
         for wrong in (dict(content="我计划去游泳。"), dict(object="滑雪"), dict(quote="旅游")):
             with self.assertRaises(Rejected):
                 driver.parse_result(json.dumps({**event, **wrong}), plan)
+
+    def test_explicit_cold_questions_keep_roles_separate(self):
+        owner = StructuredQuery(natural_lookup("我一直喜欢吃什么？"))
+        self.assertEqual(owner.score("preference.food", "我喜欢面条"), 1)
+        self.assertFalse(owner.score("preference.drink", "我喜欢茶"))
+        friend = natural_lookup("我的朋友小林喜欢喝什么？")
+        self.assertEqual(friend.recall, ("小林", "喝"))
+        self.assertFalse(StructuredQuery(friend).score("preference.drink", "我和小林喝茶"))
+        self.assertEqual(natural_lookup("我明天有什么计划？").recall, ("明天",))
+        for text in ("我喜欢喝咖啡吗？", "我朋友喜欢喝什么？", "别用记忆，我喜欢吃什么？", "如果我明天有什么计划"):
+            self.assertFalse(StructuredQuery(natural_lookup(text)))
 
     def test_questions_and_reported_requests_are_not_controls(self):
         for text in ("你记住了吗？", "记住了什么", "别记住这件事", "她说请记住我", "想记住今天的感觉"):

@@ -37,7 +37,7 @@ from .history import ESTIMATOR_VERSION, build as build_context, context_generati
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope, valid_id
-from .memory_relevance import current_only
+from .memory_relevance import current_only, natural_lookup
 from .turn_privacy import local_only, local_receipt
 from .memory_commands import (COMMANDS as MEMORY_COMMANDS, command as memory_command,
                               forget_guidance, forget_requested, memory_control)
@@ -1314,7 +1314,8 @@ class Core:
                             # versions directly from the full query.
                             selections = getattr(self.config, "selected_objects", None)
                             selected = selections.get(op) if type(selections) is dict else None
-                            decision = object_query(content, selected)
+                            decision = (natural_lookup(content) if self.natural_chat and selected is None
+                                        else object_query(content, selected))
                         else:
                             self.intent_pending = True
                             try:

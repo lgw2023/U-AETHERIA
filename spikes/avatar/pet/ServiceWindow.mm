@@ -234,7 +234,10 @@ static NSString *stateName(NSString *state) {
             self->_pending = record[@"pending"];
             self->_checked = nil;
             [self fill:record[@"draft"] ?: r[@"disk"]];
-            self->_notice.stringValue = record[@"draft"] ? @"已读取本机草稿，可离线核对后应用。" : @"填写本地草稿，核对后可启用或应用。";
+            if ([r[@"natural_chat_available"] boolValue] && [self->_fields[@"model"].stringValue isEqual:@"deepseek-flash"]
+                    && ![r[@"applied"][@"reply_schema"] isEqual:@"natural_chat_v1"])
+                self->_notice.stringValue = @"切换到自然流式（只读）需重新核准。点「离线核对」，确认接收方、类别和额度，再点「启用或应用修改」。之后请重新核对持续认知及记忆使用授权。";
+            else self->_notice.stringValue = record[@"draft"] ? @"已读取本机草稿，可离线核对后应用。" : @"填写本地草稿，核对后可启用或应用。";
         }
         if (self->_checked && ![self->_checked[@"revision"] isEqual:r[@"revision"]]) {
             self->_checked = nil;

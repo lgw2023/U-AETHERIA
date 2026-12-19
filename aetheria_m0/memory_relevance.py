@@ -244,6 +244,23 @@ class LocalKeywordQuery:
         return RecallQuery(tuple(topics), tuple(values), phrases[:16])
 
 
+def natural_lookup(text):
+    """Only complete, explicit questions. Resolve typed roles again at projection."""
+    from .schema_v2 import Decision
+    question = text.strip().rstrip("？?")
+    owner = re.fullmatch(r"(?:你还记得)?我(?:一直|平时|最)?(?:喜欢|爱)(吃|喝)什么(?:吗)?", question)
+    if owner:
+        topic = "preference.food" if owner[1] == "吃" else "preference.drink"
+        return Decision(lookup="topic", recall_topic=topic)
+    friend = re.fullmatch(r"我(?:的)?朋友([一-鿿]{2,4})(?:喜欢|爱)(吃|喝)什么", question)
+    if friend:
+        return Decision(lookup="named_preference", recall=(friend[1], friend[2]))
+    plan = re.fullmatch(r"我(明天|后天|下周[一二三四五六日天]?)(?:有什么(?:安排|计划)|打算做什么|打算去哪里([一-鿿]{2,6})?)", question)
+    if plan:
+        return Decision(lookup="owner_plan", recall=tuple(v for v in plan.groups() if v))
+    return Decision()
+
+
 class StructuredQuery:
     """Score only rows already admitted by MemoryProjection, without parsing the user's language."""
     progress = None

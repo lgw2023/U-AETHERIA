@@ -677,6 +677,19 @@ class Prepared:
                         if k != key
                     ],
                 )
+                data = payloads[key]
+                if decision.lookup == "named_preference":
+                    actor = data.get("actor")
+                    if (data["kind"] != "event" or not isinstance(actor, dict)
+                            or actor.get("mention") != decision.recall[0]
+                            or data["phase"] != "in_progress"
+                            or not any(verb + decision.recall[1] in data["quote"] for verb in ("喜欢", "爱"))):
+                        return []
+                if decision.lookup == "owner_plan" and (
+                        data["kind"] != "event" or data["actor"] != "owner"
+                        or data["phase"] not in ("planned", "intended", "changed")
+                        or data.get("time_quote") != decision.recall[0]):
+                    return []
                 unit = (chat_memory(payloads[key], now) if request.route.get("reply_schema") == NATURAL_CHAT
                         else dict(type="summary", content=item.content))
                 results.append((unit, reference))

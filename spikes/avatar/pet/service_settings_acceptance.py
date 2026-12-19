@@ -62,6 +62,8 @@ def apply(pet, endpoint, *, memory=False, persona=False, calls=3, ref=REF, faile
     assert "已保存" in settings(pet, "save")["notice"]
     checked = settings(pet, "review")
     review = checked["checked"]["review"]
+    if model == "deepseek-flash":
+        assert "自然流式（只读）" in checked["review_text"] and checked["apply_enabled"]
     assert review["messages_url"] == fields["endpoint"] + "/v1/messages"
     assert ("approved_character_memory" in review["data_categories"]) == memory
     assert ("approved_character_persona" in review["data_categories"]) == persona
