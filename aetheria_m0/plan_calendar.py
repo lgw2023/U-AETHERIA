@@ -6,6 +6,10 @@ _DAY = re.compile(r"大后天|明天|后天|下(?:周|星期)[一二三四五六
 _UNCLEAR = re.compile(r"不是|今天|昨天|本周|这周|下下|之前|之后|以前|以后|起码|左右|大概|也许|可能|如果|或者|改到|[至到]下|\d+[月日号]|时区|时间|月底|周末")
 
 
+def weekday_label(day):
+    return "周" + "一二三四五六日"[day.weekday()]
+
+
 def resolve(text, received_at):
     """Return (literal, local midnight) using the system calendar including DST."""
     matches = list(_DAY.finditer(text))

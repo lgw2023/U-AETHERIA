@@ -108,8 +108,9 @@ ORDER BY i.id LIMIT ?
 """
 
 NATURAL_PAGE_KEYS = """
-SELECT i.id,v.version,i.topic FROM memory_items i
+SELECT i.id,v.version,i.topic,{category} FROM memory_items i
 JOIN memory_versions v INDEXED BY recall_active ON v.memory_id=i.id
+{policy}
 WHERE (i.owner_id,i.character_id)=(?,?) AND i.id>?
  AND (i.topic GLOB 'm2.*' OR (i.memory_type='fact' AND i.topic NOT GLOB 'observation.*'))
  AND (v.owner_id,v.character_id)=(i.owner_id,i.character_id) AND v.status='active'
@@ -357,7 +358,9 @@ def chat_memory(data, now):
             word = data["time_quote"]
             offset = (date.fromisoformat(day) - date.fromtimestamp(now / 1000)).days
             relative = {-1: "昨天", 0: "今天", 1: "明天", 2: "后天"}.get(offset)
-            label = f"{relative}（{day}）" if relative else day
+            from .plan_calendar import weekday_label
+            week = weekday_label(date.fromisoformat(day))
+            label = f"{relative}（{day} {week}）" if relative else f"{day}（{week}）"
             result["content"] = (data["content"].replace(word, label, 1) if word in data["content"]
                                  else label + " " + data["content"])
         # Unresolved relative times have no reliable anchor. Never advance phase.
@@ -390,7 +393,7 @@ def admit(db, access, key, now, boundaries):
     return verified(key, nodes, bodies(db, access, nodes), boundaries)
 
 
-def admit_page(db, access, keys, now, boundaries, *, fields=None):
+def admit_page(db, access, keys, now, boundaries, *, fields=None, categories=None):
     groups, cache, graphs, approved = {}, {}, {}, {}
     for mid, version, topic in keys:
         groups.setdefault(topic.split(".")[1], []).append((mid, version))
@@ -409,7 +412,7 @@ def admit_page(db, access, keys, now, boundaries, *, fields=None):
         try:
             row = verified(key, nodes, payloads, boundaries)
             if fields is not None:
-                fields[key] = natural_recall.Fields.typed(payloads[key])
+                fields[key] = natural_recall.Fields.typed(payloads[key], (categories or {}).get(key) or "")
             yield row
         except Rejected:
             continue
@@ -654,7 +657,13 @@ class Recall:
         cursor, count = "", 0
         pages, buffer, seen, conflicts = [], [], set(), set()
         identities, keywords = {}, []
-        page_sql = NATURAL_PAGE_KEYS if access.natural else PAGE_KEYS
+        page_sql = PAGE_KEYS
+        if access.natural:
+            policy = store.memory.category_policy
+            page_sql = NATURAL_PAGE_KEYS.format(
+                category="p.category" if policy else "NULL",
+                policy="LEFT JOIN memory_version_policy p USING(memory_id,version)" if policy else "",
+            )
         until = END
         excluded = False
         while True:
@@ -669,13 +678,14 @@ class Recall:
                 boundaries = []
                 fields = {}
                 if access.natural:
-                    plain = [(mid, v) for mid, v, topic in keys if not topic.startswith("m2.")]
+                    plain = [(mid, v) for mid, v, topic, _ in keys if not topic.startswith("m2.")]
                     if plain:
                         buffer.extend(row[0] for row in facts(db, access, plain, now, boundaries))
-                    typed = [row for row in keys if row[2].startswith("m2.")]
+                    typed = [row[:3] for row in keys if row[2].startswith("m2.")]
                 else:
                     typed = keys
-                accepted = list(admit_page(db, access, typed, now, boundaries, fields=fields))
+                categories = {(m, v): c for m, v, _, c in keys} if access.natural else None
+                accepted = list(admit_page(db, access, typed, now, boundaries, fields=fields, categories=categories))
                 excluded |= len(accepted) != len(typed)
                 until = min([until, *boundaries])
                 for item, proof, names, anchor, _, _ in accepted:
