@@ -176,7 +176,8 @@ async function run(turn, text) {
         eventSeq: 4 + toolCalls.length * 2, kind, cause, messages },
     })
     active = undefined
-    output({ event: 'proof', ...ids })
+    // Transient metadata travels on the live bridge only, never in the seal.
+    output({ event: 'proof', ...ids, turnExpression: kind === 'completed' ? witness.turnExpression : undefined })
   } catch {
     bridge.destroy()
   } finally {

@@ -217,6 +217,20 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
                 self.age(60000)
                 self.assertIsNone(dev_metal.binding(self.core))
 
+    async def test_natural_chat_projection_without_retired_reviewer(self):
+        from m0.tests.test_identity_conversation import complete
+        self.core.schema = True
+        self.surface(available=False)
+        preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "a"*64)
+        complete(self.store, self.scope, "reply", "private", "speech")
+        preview.show_reply("reply", "annoyed")
+        packet = await preview.snapshot()
+        self.assertEqual((packet["phase"], packet["turnExpression"]), ("idle", "annoyed"))
+        self.store.submit("next", "another message", scope=self.scope)
+        packet = await preview.snapshot()
+        self.assertEqual(packet["phase"], "listening")
+        self.assertNotIn("turnExpression", packet)
+
     async def test_only_fresh_reviewed_speech_once(self):
         from aetheria_m0.history import build
         from aetheria_m0.identity import now_ms

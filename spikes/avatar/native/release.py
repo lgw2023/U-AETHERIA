@@ -15,7 +15,7 @@ if __package__:
 else:
     from runtime import HERE, ROOT, excluded, install
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 IDENTITY = os.getenv("DEVELOPER_ID_APPLICATION")
 PROFILE = os.getenv("NOTARY_KEYCHAIN_PROFILE")
 

@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
+
+from aetheria_m0.avatar_signal import AvatarProjection
 
 from aetheria_m0.identity import new_id
 from aetheria_m0.live import read_route
@@ -18,7 +21,7 @@ from m0.tests.typed_memory_integration import boot, call, provider, route
 
 async def streamed(s, prompt, prefix, ending, *, cancel=False):
     gate = s.endpoint.hold(prompt)
-    s.endpoint.responder = lambda *_: prefix + " " + ending
+    s.endpoint.responder = lambda *_: "<face:surprised>" + prefix + " " + ending
     try:
         op = await submit(s, prompt)
         await s.wait(lambda: any(d["id"] == op for d in s.core.deltas)
@@ -157,7 +160,13 @@ async def main(dsh):
                 "m0.tests.typed_memory_integration.new_conversation", lambda store: new_conversation(store, "栖光")):
             async with boot(root, endpoint, dsh) as s:
                 assert s.core.natural_chat and s.core.settings.status()["natural_chat_available"]
-                await streamed(s, "你叫什么？", "我是栖光。", "很高兴见到你。")
+                preview = AvatarProjection(s.core, s.scope, 1)
+                with patch.object(s.core.proactive, "desktop", SimpleNamespace(projection=preview)):
+                    await streamed(s, "你叫什么？", "我是栖光。", "很高兴见到你。")
+                    assert (await preview.snapshot())["turnExpression"] == "surprised"
+                assert "<face:surprised>" not in "\n".join(s.db.iterdump())
+                files = list(root.rglob("*.sse"))
+                assert files and all(b"surprised" not in file.read_bytes() for file in files)
                 assert endpoint.archives["你叫什么？"]["identity"]["display_name"] == "栖光"
                 await streamed(s, "比如我喜欢豆浆油条。", "早餐想吃豆浆油条呀。", "喜欢咸的还是甜的？")
                 await streamed(s, "那我喜欢什么？", "你说过喜欢豆浆油条。", "今天也想吃吗？")
@@ -171,7 +180,7 @@ async def main(dsh):
                 assert not row["response"] and row["effect_state"] != "succeeded"
                 assert not endpoint.rosters["tool:untrusted"]
                 print("unrequested tool had no effect or success receipt", flush=True)
-                endpoint.responder = lambda *_: "下次接着聊。"
+                endpoint.responder = lambda *_: "<face:sad>下次接着聊。"
                 with patch("aetheria_m0.core.settle_text", side_effect=asyncio.CancelledError):
                     op = await submit(s, "待会儿见")
                     await s.wait(s.core.runtime.done, renew=False)
@@ -180,6 +189,7 @@ async def main(dsh):
                 row = reboot.core.store.get(op)
                 assert row["turn_state"] == "completed" and row["response"] == "下次接着聊。", row
                 assert endpoint.requested["待会儿见"] == 1
+                assert "turnExpression" not in await AvatarProjection(reboot.core, s.scope, 2).snapshot()
                 print("cold recovery preserved speech without a second POST", flush=True)
             with TemporaryDirectory() as other:
                 root = Path(other).resolve()

@@ -130,3 +130,22 @@ STAGE_MATRIX="$OUT/matrix" "$OUT/StageTests" "$OUT/stage.avatar" "$OUT/Audit.met
 ```
 
 只在独立验收目录中用 build.sh 的编译命令加 `-DSTAGE_AUDIT` 构建 Window.mm，并重新固定可执行文件摘要。仪器版在配对的透明 C03 浮窗内投递局部 NSEvent，记录通过审核并提交给 drawable 的 BGRA 帧摘要、动作、缓存和窗口边界。每个进程写一份独立的 stage-PID.jsonl。测试时在浮窗启动约 33 秒后通过快捷聊天提交一条真实对话，持续观测至少 180 秒后退出。运行 `python3 stage_report.py "$TRACE" "$OUT/stage.avatar"` 核对矩阵。StageTests 的 STAGE_MATRIX 输出为 576×768 BGRA 合成面，包含局部眼眉、工作装、四组阻尼正负端点及三种发饰的视角对照。冷切换计时包含从取帧、解码、GPU 审计到提交呈现命令的时间，未测物理屏幕发光时刻。常规版本不投递测试事件，仅在主动邀请取证时回读对应帧。
+
+### 快捷聊天的回合表情
+
+自然对话可在正文开头返回一个 `<face:值>`。流适配器在 SDK 和响应证据前分离这个头，只有通过原有验证、完成提交的在线回复能把枚举交给当前会话的投影。恢复、重新绑定和旧版本消息不重放。此字段不授予共享情绪或长期记忆权限，`style` 仍由原授权决定。
+
+可选的 `turnExpression` 对应如下。缺失或非法时沿用当前动作。静默展示约 5 秒，朗读期间随当前回合续投，停播后释放。每包继续独立校验 2000 ms 上限，邀请不携带此字段。
+
+| 标签 | 日常 | 工作 |
+| --- | --- | --- |
+| neutral | E02 | W01 |
+| happy | E01 | E01 |
+| surprised | E03 | E07 |
+| shy | E04 | E01 |
+| pout / annoyed | E05 | E07 |
+| warm_laugh | E06 | E01 |
+| serious | E07 | E07 |
+| sad / comfort | E08 | E07 |
+
+同装静止表情用 180 ms 混合过渡。记忆点头、待审提示和语音采样独立计算。姿态版角色继续使用原动作。

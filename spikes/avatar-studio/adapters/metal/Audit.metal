@@ -218,6 +218,13 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,18> tex, devic
         color.rgb+=smoothstep(0.f,1.f,motion)*(eye.rgb*color.a-eye.a*color.rgb);
         color.rgb=clamp(color.rgb+arch*color.a,0.f,color.a);
     }
+    if (v[28].z > 0 && v[2].x == 0) {
+        float2 uv = p*.5, patch = uv-v[30].xy;
+        float4 prior = tex[3].sample(linearZero,uv);
+        if (v[28].y && all(patch>=.5) && all(patch<=v[30].zw-.5))
+            prior = tex[4].sample(linearZero,patch+float2(0,(v[28].y-1)*v[30].w));
+        color = mix(color,prior,v[28].z);
+    }
     float2 q = p-float2(514,704);
     if (v[1].x>0 && all(q>=.5) && all(q<float2(79.5,39.5))) {
         float u = 16*v[1].x;

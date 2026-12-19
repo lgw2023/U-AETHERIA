@@ -199,15 +199,52 @@ static void feedback(NSDictionary *index) {
     check(m.accept(row,wall()),"accept thinking");
 }
 
+static void replyFaces(NSDictionary *index) {
+    NSArray *labels = @[@"neutral",@"happy",@"surprised",@"shy",@"pout",@"warm_laugh",
+                        @"serious",@"sad",@"annoyed",@"comfort",@42,@"unknown"];
+    int daily[] = {0,1,2,3,4,5,6,7,4,7,1,1};
+    int work[] = {8,9,10,9,10,9,10,10,10,10,9,9};
+    for (bool working : {false,true}) for (NSUInteger i=0; i<labels.count; ++i) {
+        Motion m{};
+        m.stage.index=index;
+        if (working) m.stage.act(m.shown,0,{Input::press,0,Event::closeBook},false,false);
+        NSMutableDictionary *row = [@{@"core_epoch":@"00000000000000000000000000000000",
+            @"presentation_generation":@1, @"sequence":@1,
+            @"command_id":@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            @"expires_at":@(floor(wall())+1900), @"phase":@"idle", @"invite":NSNull.null,
+            @"style":@{@"state":@"settled",@"intensity":@"moderate"},
+            @"memoryCommittedPulse":@YES, @"turnExpression":labels[i]} mutableCopy];
+        check(m.accept([row copy],wall()),"reply signal");
+        Pose p;
+        check(m.next(1,{},p,.35,true) && p.open==.35 && p.work==working &&
+              p.face==(working?work:daily)[i] && m.pending.feedbackAt==1,"voice, face and nod");
+        m.publish(p,1);
+        if (!working && i==7) {
+            Pose held, back, rest;
+            check(m.next(1.3,{},held) && held.face==7 && !held.open && !held.faceBlend,"silent hold");
+            m.publish(held,1.3);
+            [row removeObjectForKey:@"turnExpression"];
+            [row removeObjectForKey:@"memoryCommittedPulse"];
+            row[@"sequence"]=@2;
+            check(m.accept(row,wall()) && m.next(1.5,{},back) && back.face==1 &&
+                  back.previousFace==7 && back.faceBlend==1,"return to settled");
+            m.publish(back,1.5);
+            check(m.next(1.8,{},rest) && !rest.faceBlend && rest.face==1,"release blend");
+        }
+    }
+    puts("PASS reply faces, work variants, fallback, mouth, nod and return");
+}
+
 static void conversation(NSDictionary *index) {
-    auto sample = [&](NSString *phase, NSString *mood, optional<double> aperture = nullopt) {
+    replyFaces(index);
+    auto sample = [&](NSString *phase, NSString *mood, optional<double> aperture = nullopt, bool narrating = false) {
         Motion m{};
         m.stage.index = index;
         m.caps = {{-1,1},{-1,1},{-1,1}};
         m.packet = @{@"phase":phase, @"expires_at":@(wall()+1800),
                      @"style":mood ? @{@"state":mood} : NSNull.null};
         Pose p;
-        check(m.next(1,{},p,aperture),"conversation frame");
+        check(m.next(1,{},p,aperture,narrating),"conversation frame");
         return p;
     };
     Pose focus = sample(@"listening",nil), thought = sample(@"thinking",nil);
@@ -219,6 +256,9 @@ static void conversation(NSDictionary *index) {
         Pose talk = sample(@"speaking",mood,.37);
         check(talk.face==sample(@"idle",mood).face && talk.face && talk.open==.37,"talk in mood");
     }
+    Pose narrated = sample(@"idle",@"settled",.42,true);
+    check(narrated.open==.42 && narrated.face==settled.face &&
+          !sample(@"idle",nil,0.,true).open,"post-commit speech and silence");
     check(!sample(@"idle",nil,.9).open && !sample(@"speaking",nil,-1).open &&
           sample(@"speaking",nil,2).open==1,"local sample bounds");
     StageMotion state;
@@ -431,6 +471,9 @@ int main(int argc, char **argv) {
         }
         snapshot(@"wp02",{.book=1,.work=true});
         snapshot(@"hold",{.book=0,.work=true});
+        auto sad=snapshot(@"sad",{.face=7});
+        auto blend=snapshot(@"return",{.face=1,.previousFace=7,.faceBlend=.5});
+        check(![blend isEqual:sad] && ![blend isEqual:snapshot(@"settled",{.face=1})],"mixed pixels");
         auto work=snapshot(@"work",{.face=8});
         check(![work isEqual:snapshot(@"reply",{.g=.7,.face=8,.dy=-.6})],"work gaze");
         StageSwing swing;
