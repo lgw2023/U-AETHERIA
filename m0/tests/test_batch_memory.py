@@ -137,6 +137,21 @@ class Contract(unittest.TestCase):
             matches = compare([(1, 1, data, "like", None)], [(("id", 1), None, other, "like")], None)
             self.assertEqual(matches, [("candidate", None, None)])
 
+    def test_reschedule_requires_unique_existing_plan_and_real_change(self):
+        old = dict(actor="owner", phase="planned", action="看", object="影展",
+                   time_quote="周五", content="我周五去看影展")
+        new = dict(old, time_quote="周日", content="我周五的影展改到周日", quote="周五影展改到周日")
+        prior = [(("plan", 1), None, old, "event")]
+        def match(data, rows=prior, replaces=None):
+            return compare([(1, 1, data, "event", replaces)], rows, None)[0]
+        self.assertEqual(match(new), ("conflict", ("plan", 1), None))
+        self.assertEqual(match(new, replaces="周五影展")[0], "conflict")
+        self.assertEqual(match(new, prior + [(("another", 1), None, old, "event")])[0], "ambiguous")
+        self.assertEqual(match(dict(new, content="我周日也去看影展", quote="周日再去看影展"))[0], "candidate")
+        self.assertEqual(match(dict(new, object="音乐会"))[0], "ambiguous")
+        self.assertEqual(match(new, [(("old", 1), None, dict(old, phase="cancelled"), "event")])[0],
+                         "ambiguous")
+
     def test_only_one_compatible_plan_can_be_offered_for_cancellation(self):
         old = dict(actor="owner", phase="planned", object="古城", content="我打算去古城。")
         cancelled = dict(actor="owner", phase="cancelled", object="去古城的行程", content="我取消了去古城的行程。")

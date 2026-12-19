@@ -2,6 +2,7 @@
 
 import json
 
+from .plan_calendar import schedule
 from .identity import Rejected, new_id
 from .memory import digest
 from .memory_policy import change, clean
@@ -14,7 +15,7 @@ def receipts(db, scope, operations):
     rows = db.execute("""
         SELECT x.operation,i.decision,i.memory_id,i.version,c.id,c.status,c.content,c.version,
                v.memory_id,v.version,v.content,ar.enabled,e.qualifiers,p.automatic,
-               json_extract(d.payload,'$.actor') AS actor, d.payload
+               json_extract(d.payload,'$.actor') AS actor, d.payload,x.received_at
         FROM json_each(?) wanted JOIN experience_sources x ON x.operation=wanted.value
         JOIN memory_inbox n USING(source_event_id)
         JOIN memory_batch_items i USING(batch_id,source_no)
@@ -35,7 +36,7 @@ def receipts(db, scope, operations):
         ORDER BY i.decision DESC,i.item_no
     """, (json.dumps(operations), *scope))
     result = {}
-    for op, decision, base, revision, cid, status, text, number, mid, ver, summary, enabled, meta, auto, actor, raw in rows:
+    for op, decision, base, revision, cid, status, text, number, mid, ver, summary, enabled, meta, auto, actor, raw, received_at in rows:
         if auto:
             entry = dict(status="auto_saved", memory_id=mid, memory_version=ver, summary=summary,
                          chat_revoked=enabled == 0, local_only=enabled is None)
@@ -45,6 +46,8 @@ def receipts(db, scope, operations):
         elif actor == "owner" and clean(text) and clean(json.loads(raw)["quote"]):
             entry = dict(status="conflict", candidate_id=cid, summary=text,
                          token=digest([op, cid, number, base, revision, raw]))
+            if day := schedule(json.loads(raw), received_at):
+                entry["plan_day"] = day
         else:
             continue
         group = result.setdefault(op, [])

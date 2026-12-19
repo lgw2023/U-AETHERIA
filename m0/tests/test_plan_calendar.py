@@ -38,6 +38,25 @@ class PlanCalendar(unittest.TestCase):
             plan = dict(self.plan, **change)
             self.assertIs(anchor(plan, self.received), plan)
 
+    def test_independent_dates_in_one_message_and_moved_day(self):
+        monday = int(datetime(2026, 12, 21, 19).timestamp() * 1000)
+        for source, literal, content, expected in (
+            ("今天好烦，明天去写生。", "明天", "我明天去写生", "2026-12-22"),
+            ("周五去看展，下周一读书。", "周五", "我周五看展", "2026-12-25"),
+            ("周五去看展，下周一读书。", "下周一", "我下周一读书", "2026-12-28"),
+            ("周五的展改到本周日。", "本周日", "周五的展改到本周日", "2026-12-27"),
+            ("明天去写生改到下周三下午。", "下周三下午", "下周三下午去写生", "2026-12-30"),
+        ):
+            with self.subTest(literal=literal):
+                data = dict(self.plan, quote=source, content=content, time_quote=literal)
+                plan = anchor(data, monday)
+                self.assertEqual(schedule(plan, monday), expected)
+                self.assertIn(expected, chat_memory(dict(plan, plan_day=expected), monday)["content"])
+        for source, literal in (("下周五再去", "周五"), ("明天或后天再去", "明天"),
+                                ("明天到后天", "后天"), ("可能明天去", "明天")):
+            data = dict(self.plan, quote=source, time_quote=literal)
+            self.assertIs(anchor(data, monday), data)
+
     @unittest.skipUnless(hasattr(time, "tzset"), "requires system time zone support")
     def test_calendar_days_across_dst(self):
         try:

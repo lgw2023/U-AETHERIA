@@ -115,6 +115,18 @@ async def scenario(s, realtime=False):
     assert not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=?", (mid,)).fetchone()
     print("correction inherits metadata, explicit denial survives conflict confirmation")
 
+    moved = dict(plan, content="天文台改到后天参观", time_quote="后天")
+    (candidate,) = await run("明天参观天文台改到后天。", moved, live=True)
+    assert candidate["decision"] == "conflict" and candidate["memory_id"] == b["saved"]
+    op, line = next((op, r) for op, group in (await receipt()).items() for r in group
+                    if r.get("candidate_id") == candidate["candidate_id"])
+    assert line["plan_day"] == (datetime.now() + timedelta(days=2)).date().isoformat()
+    cognition(s, "resolve", operation=op, candidate_id=line["candidate_id"], token=line["token"], choice="update")
+    assert active(b["saved"])[0]["version"] == 3
+    updated = closure(driver.memory, s.scope[:2], 1, b["saved"], 3)
+    assert updated[b["saved"], 3]["plan_day"] == line["plan_day"]
+    print("confirmed reschedule replaces previous day with reviewed date")
+
     person = dict(external_id="p1", mention="柏川")
     relation = dict(source=1, stance="relation", basis="third_party", content="柏川是我的同学",
                     to="owner", relation="同学", direction="mutual", state="confirmed", **{"from": person})
@@ -122,7 +134,7 @@ async def scenario(s, realtime=False):
     policy = dict(DEFAULT, people=dict(auto=False, chat=True))
     assert enable(s, policy, 600)["limit"] == 600
     music = dict(third, content="柏川周末弹吉他", object="吉他", action="弹", condition="周末")
-    r, t, u = await run("柏川是我的同学，喜欢拼模型，周末弹吉他。", relation, third, music)
+    r, t, u = await run("柏川是我的同学，柏川喜欢拼模型，周末弹吉他。", relation, third, music)
     assert r["status"] == t["status"] == u["status"] == "pending"
 
     async def approve_person(item, who="new", parent=None):
@@ -150,7 +162,7 @@ async def scenario(s, realtime=False):
 
     local = dict(DEFAULT, preference=dict(auto=True, chat=False))
     usage = enable(s, local, 12)
-    assert usage["used"] == 3 and usage["limit"] == 12, usage
+    assert usage["used"] == 4 and usage["limit"] == 12, usage
     habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
     (candidate,) = await run(habit["content"], habit)
     assert candidate["status"] == "accepted"
