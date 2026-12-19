@@ -76,7 +76,7 @@ do {
         let gpu = try Renderer()
         let stage = try StageRenderer(pkg,device:gpu.device)
         if let master = master, let output = output {
-            try audit(stage,gpu.queue,master,output)
+            try audit(stage,pkg,gpu.queue,master,output)
             exit(0)
         }
         try require(master == nil && output == nil && !test,"expected --master PNG --output DIR")
