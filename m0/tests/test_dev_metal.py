@@ -285,6 +285,14 @@ class BindingTests(SignalFixture, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(preview.present(shorter)["expires_at"], shorter["expires_at"])
         await preview.retire()
 
+    async def test_bound_desktop_survives_absent_review_operation(self):
+        self.surface()
+        self.core.schema = True
+        preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "a"*64)
+        self.store.submit("next", "private", scope=self.scope)
+        self.assertEqual((await preview.snapshot())["phase"], "listening")
+        await preview.retire()
+
     async def test_cancelled_turn_never_speaks(self):
         self.surface()
         preview = dev_metal.BoundProjection(self.core, dev_metal.binding(self.core), 1, "a"*64)

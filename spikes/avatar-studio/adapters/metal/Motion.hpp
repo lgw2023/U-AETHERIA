@@ -45,6 +45,9 @@ struct Pose {
     bool work = false;
     int color = 0;
     simd_float4 sway = {};
+    simd_float4 floating = {0,0,1,0};
+    NSString *frameKey = nil;
+    bool mirror = false;
 };
 struct Range {
     double low = 0, high = 0;
@@ -65,8 +68,10 @@ static double ease(double x) {
 }
 #include "Attention.hpp"
 #include "StageMotion.hpp"
+#include "FloatMotion.hpp"
 struct Motion {
     StageMotion stage, pending;
+    FloatMotion floating, nextFloat;
     Caps caps{{0, 1}, {-1, 1}, {}};
     Attention attention;
     Pose baseline;
@@ -86,6 +91,7 @@ struct Motion {
     }
     void publish(Pose p, double t) {
         stage = pending;
+        floating = nextFloat;
         if (p.wave >= 0 || stage.workReply>=0) waveRequested = false;
         shown = p;
         last = t;
@@ -167,7 +173,7 @@ struct Motion {
             }
             if ([packet[@"phase"] isEqual:@"listening"])
                 g = .9 * g + .045;
-            if (stage.index && [packet[@"phase"] isEqual:@"thinking"]) {
+            if ((stage.index || floating.rig) && [packet[@"phase"] isEqual:@"thinking"]) {
                 h = .15 + .06*sin(t*2.1);
                 g = -.38 + .09*cos(t*1.6);
             }
@@ -218,6 +224,12 @@ struct Motion {
                    ((eye > .002 || head > .001)
                         ? age >= 32
                         : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
+        if (floating.rig) {
+            nextFloat = floating;
+            nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating);
+            due |= age >= 1000./24 || p.blink!=shown.blink || p.open!=shown.open ||
+                   p.frameKey!=shown.frameKey || p.travel || p.face!=shown.face || p.faceBlend!=shown.faceBlend;
+        }
         if (stage.index) {
             pending = stage;
             // Pin the last visible outfit across an expiring expression hold.

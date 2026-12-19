@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include "FloatRig.hpp"
 #include <memory>
 #include <fcntl.h>
 #include <unistd.h>
@@ -11,6 +12,7 @@ struct StagePool {
         uint64_t used;
     };
     NSFileHandle *file = nil;
+    NSDictionary *floating = nil;
     NSDictionary *index, *images;
     uint64_t start, clock = 0, frame = 0;
     size_t resident = 0, peak = 0, misses = 0;
@@ -27,7 +29,8 @@ struct StagePool {
     bool open(NSString *path) {
         auto input = [NSFileHandle fileHandleForReadingAtPath:path];
         NSData *header = [input readDataOfLength:80];
-        if (header.length != 80 || memcmp(header.bytes, "C03METAL", 8)) {
+        bool plates = header.length==80 && !memcmp(header.bytes,"FLOATMT1",8);
+        if (!plates && (header.length != 80 || memcmp(header.bytes, "C03METAL", 8))) {
             // /dev/fd snapshots share an offset with the pose-v1 fallback.
             [input seekToFileOffset:0];
             return false;
@@ -41,7 +44,7 @@ struct StagePool {
         verify(raw, [[NSString alloc] initWithData:[header subdataWithRange:NSMakeRange(16,64)]
                                          encoding:NSASCIIStringEncoding]);
         index = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
-        check([index isKindOfClass:NSDictionary.class] && [index[@"adapter"] isEqual:@"c03-stage-v1"]
+        check([index isKindOfClass:NSDictionary.class] && [index[@"adapter"] isEqual:(plates ? @"float-v1" : @"c03-stage-v1")]
               && [index[@"version"] isEqual:@1], "stage version");
         images = index[@"images"];
         start = length + 80;
@@ -53,6 +56,11 @@ struct StagePool {
                   && [a[0] doubleValue] + [a[1] doubleValue] + start <= size && [a[1] doubleValue] <= 8<<20
                   && hexID(a[2],64) && positive(a[3]) && positive(a[4])
                   && [a[3] doubleValue]*[a[4] doubleValue] <= 2097152, "stage range");
+        }
+        if (plates) {
+            floating=index[@"rig"];
+            validateFloatRig(floating,images);
+            return true;
         }
         validate();
 #ifdef NATIVE_DESKTOP

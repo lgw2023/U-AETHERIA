@@ -357,3 +357,51 @@ kernel void stagePaint(device const EyeData &data [[buffer(2)]], array<Image,18>
     }
     dst.write(color,xy);
 }
+
+// A single inverse map preserves shared coverage at every internal seam.
+// The vertical displacement has |d/dy| <= 18*1.5/135 = .2, so there is no fold.
+kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Image vowel [[texture(2)]],
+                       Image prior [[texture(4)]],
+                       texture2d<float,access::write> dst [[texture(3)]],
+                       device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
+                       uint2 xy [[thread_position_in_grid]]) {
+    float2 q=float2(xy)+.5-float2(288,384+v[0].x);
+    float angle=v[0].y*M_PI_F/180;
+    float c=cos(angle), s=sin(angle);
+    float2 uv=float2(c*q.x+s*q.y,c*q.y-s*q.x)/(.88*v[0].z);
+    if (v[1].z) uv.x=-uv.x;
+    uv+=float2(271.5,362);
+    float2 root=v[2].xy, tip=v[2].zw;
+    float weight=smoothstep(0.f,2.f,(uv.x-root.x)/(tip.x-root.x)) *
+                 (1-smoothstep(80.f,215.f,abs(uv.y-tip.y)));
+    uv.y+=18*v[0].w*weight;
+    float2 priorUV=uv;
+    // Restrict following to the interior of each registered iris. The
+    // displacement vanishes before the lash and the feathered patch border.
+    for (int i=0;i<2;i++) {
+        float4 box=v[3+i];
+        float2 d=(uv-box.xy)/box.zw-float2(.5,.59);
+        uv-=float2(1.8,1.3)*v[6].xy*(1-smoothstep(.045f,.22f,length(d)));
+    }
+    float4 color=base.sample(linearZero,uv);
+    for (int i=0;i<3;i++) {
+        bool lip=i==2;
+        if (lip ? v[1].y<.14 : !v[1].x) continue;
+        float4 box=v[3+i];
+        float2 d=uv-box.xy;
+        float2 edge=min(d,box.zw-d);
+        if (min(edge.x,edge.y)<=0) continue;
+        float2 samplePoint=uv;
+        if (lip) samplePoint.y+=(d.y-box.w*.5)*(.75-.75*v[1].y);
+        float4 detail=lip ? vowel.sample(linearZero,samplePoint) : lid.sample(linearZero,uv);
+        if (min(color.a,detail.a)<250./255.) atomic_fetch_or_explicit(status,2,memory_order_relaxed);
+        color=mix(color,detail,smoothstep(0.f,lip?4.f:7.f,min(edge.x,edge.y)));
+    }
+    if (v[6].z>0) color=mix(color,prior.sample(linearZero,priorUV),v[6].z);
+    if (v[1].w || !all(isfinite(color)) || any(color.rgb>color.a+.006) ||
+        (color.a>0 && (any(xy<2) || xy.x>=574 || xy.y>=766)))
+        atomic_fetch_or_explicit(status,1,memory_order_relaxed);
+    if (color.a>.95 && any(color.rgb>.1) && xy.x%8==0 && xy.y%8==0)
+        atomic_fetch_or_explicit(status+1,xy.y<380?1u:xy.y<560?2u:4u,memory_order_relaxed);
+    dst.write(color,xy);
+}
