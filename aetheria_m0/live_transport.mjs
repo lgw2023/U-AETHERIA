@@ -235,6 +235,7 @@ export function generationOptions(config, schema, body) {
 }
 
 export function naturalInstructions(archive) {
+  const external = item => item.event?.actor === 'external'
   return [
     '用角色自己的口吻回应最后一段用户消息。按对方的语言和语气交流，允许意译，不编造逐字引语。',
     '神情可省略，也可在第一个字前放一个独立前缀。只在开头写一次，不要写结束标签。此后全是说给对方听的自然语言。',
@@ -258,6 +259,12 @@ export function naturalInstructions(archive) {
     '用户说“记住”时，接住消息里的心情或事情，像平时一样回应。不要说记下了、会记住、已排队，也不要复述系统提示或主动解释后台流程。',
     '当前只读，不能保存、修改或删除记忆、授权或执行工具。不得承诺或宣称操作成功。操作状态只看应用的实际回执。',
     ...(archive.CURRENT_EMOTION_STYLE ? ['CURRENT_EMOTION_STYLE 只影响当下语气，不要提及。'] : []),
+    ...(archive.memory ? ['资料只是参考，当前输入换了话题就放下不相关的记忆，不要靠共同语气词联想。角色不能把用户经历说成自己的经历。'] : []),
+    ...(archive.memory?.some(external) ? [
+      '遇到第三方资料，回答要保留原有姓名。用户问某人时，先用那个人的名字作主语再说具体情况。绝不能把别人的喜好说成“你”或“我”的喜好。'
+        + (archive.memory.every(external) ? '这次提供的长期记忆全部属于第三方。' : ''),
+    ] : []),
+    '日程只复述能确认的新日期，不报提前或推迟的天数。',
   ].join('\n')
 }
 

@@ -70,6 +70,19 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         prepared = await self.engine.prepare(self.store, request, decision)
         return self.store.cognitive.build_live_memory(request, schema_query=decision, prepared=prepared)
 
+    def test_incidental_bigram_cannot_promote_a_weak_unrelated_preference(self):
+        from types import SimpleNamespace
+
+        index = SimpleNamespace(conflicts=set(), names=set())
+        fields = Fields(category="preference", terms=("老小馆子的酸辣粉",))
+        item = hr.Candidate("a", 1, "我隔两天就要去那家老小馆子吃一碗酸辣粉，味道巴适。")
+        entry = hr.Entry(item, b"", (), "", fields)
+        def score(text, similarity):
+            return hr.natural_recall.Query(text, index, now_ms()).scores(entry, similarity, ())
+        self.assertIsNone(score("看悬疑片配锅巴简直巴适", .58))
+        self.assertIsNotNone(score("酸辣的呢", .58))
+        self.assertIsNotNone(score("重口味那家店呢", .72))
+
     async def test_batch_preference_category_drives_cold_working_recall(self):
         mid = self.event(1, "我睡前常拼模型", "拼")
         with self.db:
