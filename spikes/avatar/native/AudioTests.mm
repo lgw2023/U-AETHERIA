@@ -59,31 +59,7 @@ static void curve() {
     }
 }
 
-@interface OfflinePlayback : AudioPlayback
-@property(atomic) AudioDeviceID route;
-@property(atomic, strong) AVAudioEngine *offline;
-@property(atomic) float peak;
-@end
-@implementation OfflinePlayback
-- (AudioDeviceID)device { return self.route; }
-- (AVAudioEngine *)graphForFormat:(AVAudioFormat *)format {
-    self.offline = [AVAudioEngine new];
-    assert([self.offline enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline
-        format:format maximumFrameCount:1024 error:nil]);
-    return self.offline;
-}
-- (void)tick {
-    [super tick];
-    if (!self.offline.running) return;
-    auto format = self.offline.manualRenderingFormat;
-    auto pcm = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:1024];
-    auto result = [self.offline renderOffline:ceil(format.sampleRate*.01) toBuffer:pcm error:nil];
-    assert(result == AVAudioEngineManualRenderingStatusSuccess);
-    float peak = self.peak;
-    for (unsigned i = 0; i < pcm.frameLength; i++) peak = std::max(peak, fabsf(pcm.floatChannelData[0][i]));
-    self.peak = peak;
-}
-@end
+#include "OfflinePlayback.inc"
 
 @interface FixtureEngine : AudioEngine
 @property(nonatomic) AudioDeviceID route;
@@ -126,6 +102,7 @@ static void exercise() {
     assert(!focusAllowsAudio(INFocusStatusAuthorizationStatusAuthorized, @YES));
     FixtureEngine *audio = [FixtureEngine new];
     __block float open = 0, peak = 0;
+    __block unsigned shapes=0;
     __block unsigned voiced = 0, silent = 0;
     Motion motion{};
     motion.stage.index = @{};
@@ -136,6 +113,8 @@ static void exercise() {
         Pose pose;
         track->next(t, {}, pose, static_cast<double>(value), weak.reading);
         assert(pose.open == value);
+        assert(weak.viseme<=6 && (value || !weak.viseme));
+        shapes |= 1u<<weak.viseme;
         if (value > 0) ++voiced;
         else ++silent;
         open = value;
@@ -188,6 +167,14 @@ static void exercise() {
         printf("native speech hz=%.0f pcmPeak=%.4f mouthPeak=%.4f\n",
                audio.last->clock->hz, audio.last.peak, peak);
         [audio stop];
+        assert(!audio.viseme);
+        shapes=0;
+        [audio readReply:@"妈妈，米，乌，鹅，波。"];
+        until(^BOOL{ return !audio.reading; });
+        assert(!audio.viseme && !open && (shapes&1));
+        printf("native PCM shape mask=0x%x\n", shapes);
+        if ([AudioEngine.chineseVoice.identifier isEqual:@"com.apple.voice.compact.zh-CN.Tingting"])
+            assert(shapes==127);
     } else puts("SKIP no installed Chinese voice");
 
     NSString *account = NSUUID.UUID.UUIDString;

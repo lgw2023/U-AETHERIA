@@ -444,6 +444,15 @@ struct Model {
     bool pose(Pose p, bool interrupt) {
         if (pool.file) {
             if (pool.floating) {
+                if (pool.floating[@"portrait"]) {
+                    if (p.viseme>6 || [p.frameKey isEqual:pool.floating[@"portrait"]]) return false;
+                    float sum=0;
+                    for (float weight:p.lips) {
+                        if (!(weight>=0 && weight<=1)) return false;
+                        sum+=weight;
+                    }
+                    if (abs(sum-1)>.001f) return false;
+                }
                 auto v=p.floating;
                 if (!(p.face>=0 && p.face<8 && (!p.frameKey || pool.images[p.frameKey]) &&
                       p.faceBlend>=0 && p.faceBlend<=1 &&

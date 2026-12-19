@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cmath>
 #include <optional>
 #include <simd/simd.h>
@@ -48,6 +49,9 @@ struct Pose {
     simd_float4 floating = {0,0,1,0};
     NSString *frameKey = nil;
     bool mirror = false;
+    bool articulating = false;
+    unsigned viseme = 0;
+    std::array<float,7> lips{1};
 };
 struct Range {
     double low = 0, high = 0;
@@ -148,7 +152,7 @@ struct Motion {
     bool active = false;
     // R-P9.3 can supply one local playback sample per frame. Silence (0)
     // overrides the fallback too. Never latch a sample across deliveries.
-    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt, bool narrating = false) {
+    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt, bool narrating = false, unsigned viseme = 0) {
         double u = fmod(t, 8.);
         auto pulse = [&](double a, double b, double c, double d) {
             return smooth((u - a) / b) - smooth((u - a - b - c) / d);
@@ -226,7 +230,8 @@ struct Motion {
                         : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
         if (floating.rig) {
             nextFloat = floating;
-            nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating);
+            nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating,viseme);
+            due |= p.articulating!=shown.articulating || p.lips!=shown.lips || p.viseme!=shown.viseme;
             due |= age >= 1000./24 || p.blink!=shown.blink || p.open!=shown.open ||
                    p.frameKey!=shown.frameKey || p.travel || p.face!=shown.face || p.faceBlend!=shown.faceBlend;
         }
