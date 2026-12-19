@@ -31,6 +31,9 @@ func rejectionTests(_ data: Data) throws {
     }
     try altered(Data("{\"version\":1,".utf8)+json.dropFirst())
     var m = try JSONDecoder().decode(Stage.self,from:json)
+    m.motionModel = "unsupported"
+    try altered(m.canonical())
+    m = try JSONDecoder().decode(Stage.self,from:json)
     m.layers[0].rect[0] = Int.max
     try altered(m.canonical())
     m = try JSONDecoder().decode(Stage.self,from:json)
@@ -131,5 +134,6 @@ func audit(_ renderer: StageRenderer, _ package: Package, _ queue: MTLCommandQue
     let reset = driver.step(3,Signal(state:.idle,gaze:nil),reduce:true)
     let neutral = try renderer.render(queue,reset)
     try require(neutral.rgba == rest.rgba && blink.last?.blink == 0,"reset")
+    try lifeAudit(renderer,package,queue,rest,out)
     print("PASS signed Metal neutral, blink, gaze, lips, coverage and reset")
 }
