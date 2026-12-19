@@ -85,6 +85,9 @@ class Host:
         hello = await self.core.call("hello", {"version": 1})
         if hello["version"] != 1:
             raise ProtocolError("unsupported_version")
+        if self.desktop and os.getenv("AETHERIA_SESSION_BYOK") == "1":
+            from .desktop import first_route
+            await first_route(self.core)
         if self.perception:
             await self.perception.attach(self.core)
 

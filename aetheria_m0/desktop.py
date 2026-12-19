@@ -92,3 +92,23 @@ async def project(core, fd, parent):
             projection.receipt.invalidate()
             with suppress(Rejected):
                 await projection.retire()
+
+
+async def first_route(peer):
+    """User accepted the fixed recipient in the secure startup dialog."""
+    from .live import BASE_CATEGORIES
+    owner = await peer.call("owner")
+    scope = {k: owner[k] for k in ("owner_id", "host_id")}
+    status = await peer.call("service_status", scope)
+    if status["disk"] or status["disk_changed"] or not status["natural_chat_available"]:
+        return
+    if status["revision"] != "0.unconfigured":
+        return
+    draft = dict(version=2, service="DeepSeek", endpoint="https://api.deepseek.com/anthropic",
+                 provider="deepseek-official", model="deepseek-flash", credential_ref="AETHERIA_DIALOGUE_KEY",
+                 data_categories=BASE_CATEGORIES, max_calls=16, max_output_tokens=4096, thinking="enabled",
+                 thinking_effort="low", public_chars=0, reply_schema="natural_chat_v1", role_schema="semantic_roles_v1")
+    fields = dict(**scope, expected_revision=status["revision"], draft=draft)
+    review = await peer.call("service_review", dict(**fields, request_key=token_hex(16)))
+    if review["review"]["credential_available"]:
+        await peer.call("service_apply", dict(**fields, review_key=review["request_key"], request_key=token_hex(16)))

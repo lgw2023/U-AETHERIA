@@ -1,4 +1,5 @@
 #import "Desktop.h"
+#import "Welcome.h"
 #import "../pet/QuickChat.h"
 #import "../pet/ProactiveCompanion.h"
 #import "../apple/Spike.h"
@@ -77,7 +78,9 @@ void evidence(NSDictionary *body) {
     NSStatusItem *_item;
     QuickChat *_chat;
     ProactiveCompanion *_companion;
-    NSString *_root, *_epoch, *_nonce;
+    NSString *_root, *_epoch, *_nonce, *_python, *_node, *_dsh, *_runtime, *_key;
+    NSFileHandle *_package;
+    BOOL _bundled, _offline, _hasKey;
     NSTask *_host;
     NSPipe *_lease;
     int _frames;
@@ -89,8 +92,34 @@ void evidence(NSDictionary *body) {
     signal(SIGPIPE,SIG_IGN);
     _token = [[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
     NSDictionary *env = NSProcessInfo.processInfo.environment;
-    _root = env[@"AETHERIA_STATE"];
-    return env[@"AETHERIA_PACKAGE"];
+    _root = env[@"AETHERIA_STATE"] ?: [NSHomeDirectory() stringByAppendingPathComponent:
+                                       @"Library/Application Support/U-AETHERIA/Native/Core"];
+    _bundled = [NSBundle.mainBundle.bundlePath.pathExtension isEqual:@"app"];
+    if (!_bundled) {
+        _python = env[@"AETHERIA_PYTHON"];
+        _node = env[@"AETHERIA_NODE"];
+        _dsh = env[@"AETHERIA_DSH"];
+        return env[@"AETHERIA_PACKAGE"];
+    }
+    NSString *resources = NSBundle.mainBundle.resourcePath;
+    _runtime = [resources stringByAppendingPathComponent:@"Runtime"];
+    _python = [_runtime stringByAppendingPathComponent:@"python/bin/python3.12"];
+    _node = [_runtime stringByAppendingPathComponent:@"node"];
+    _dsh = [_runtime stringByAppendingPathComponent:@"node_modules/@deepseek-ai/dsh/lib/bin.js"];
+    NSFileManager *fs = NSFileManager.defaultManager;
+    if (![fs isExecutableFileAtPath:_python] || ![fs isExecutableFileAtPath:_node] || ![fs isReadableFileAtPath:_dsh])
+        startupError(@"随附运行时不完整，请重新复制完整的应用程序。");
+    struct stat st;
+    if (!_root.isAbsolutePath || strlen(_root.fileSystemRepresentation)+10 > 103 ||
+        ![fs createDirectoryAtPath:_root withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:nil] ||
+        lstat(_root.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
+        (st.st_mode & 077) || ![fs isWritableFileAtPath:_root])
+        startupError(@"请使用当前账户的可写私有目录，资料路径过长时请缩短路径。");
+    BOOL metal = MTLCreateSystemDefaultDevice() != nil;
+    if (metal) _package = verifiedStage(_root,resources);
+    _offline = [env[@"AETHERIA_OFFLINE"] isEqual:@"1"];
+    if (!_offline) _key = welcome(_root, _package != nil, metal);
+    return _package ? [NSString stringWithFormat:@"/dev/fd/%d",_package.fileDescriptor] : nil;
 }
 - (void)chat:(id)sender {
     [_companion interrupt];
@@ -100,13 +129,22 @@ void evidence(NSDictionary *body) {
     if (_companion.binding.count) [_companion openSettings];
     else [self chat:nil];
 }
+- (void)status:(id)sender {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"本机连接与权限";
+    alert.informativeText = [NSString stringWithFormat:
+        @"%@ · %@\n%@\n%@\n聊天和浮窗无需录屏、辅助功能或麦克风。可退出后重新打开应用以更换本次密钥。",
+        _epoch && _host.running ? @"Core 已连接" : @"等待本机服务", _hasKey ? @"已提供密钥，请在文字服务核对" : @"未加载本次密钥",
+        _package ? @"已验证角色包" : @"未加载签名角色包", _root];
+    [alert runModal];
+}
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 - (void)start:(NSPanel *)panel {
     NSString *ui = [_root stringByAppendingPathComponent:@"Desktop"];
     socketPath = [_root stringByAppendingPathComponent:@"host.sock"];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"petPreferences":[ui stringByAppendingPathComponent:@"prefs"]}];
     _menu = [NSMenu new];
-    for (NSArray *row in @[@[@"快捷聊天…",@"chat:"], @[@"主动陪伴设置…",@"settings:"], @[@"退出应用",@"quit:"]]) {
+    for (NSArray *row in @[@[@"快捷聊天…",@"chat:"], @[@"主动陪伴设置…",@"settings:"], @[@"本机连接与权限…",@"status:"], @[@"退出应用",@"quit:"]]) {
         NSMenuItem *entry = [_menu addItemWithTitle:row[0] action:NSSelectorFromString(row[1]) keyEquivalent:@""];
         entry.target = self;
     }
@@ -150,17 +188,27 @@ void evidence(NSDictionary *body) {
 - (void)launch {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     _host = [NSTask new];
-    _host.executableURL = [NSURL fileURLWithPath:env[@"AETHERIA_PYTHON"]];
-    _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0.dev",@"--state",_root,@"start",@"--adapter",@"live",
-                        @"--node",env[@"AETHERIA_NODE"],@"--dsh",env[@"AETHERIA_DSH"]];
+    _host.executableURL = [NSURL fileURLWithPath:_python];
+    if (_runtime) _host.currentDirectoryURL = [NSURL fileURLWithPath:_runtime];
+    _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",@"--adapter",@"live",
+                        @"--node",_node,@"--dsh",_dsh];
 #ifdef PET_INSTRUMENTATION
     if ([env[@"NATIVE_EXERCISE"] isEqual:@"invite"])
-        _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0.dev",@"--state",_root,@"start",
+        _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",
                             @"--adapter",@"mock",@"--fixture-faults",@"--proactive-test-interval",@"10"];
 #endif
     NSMutableDictionary *child = [NSMutableDictionary new];
-    for (NSString *key in @[@"HOME",@"PATH",@"TMPDIR",@"USER",@"LANG",@"AETHERIA_DIALOGUE_KEY"])
+    for (NSString *key in @[@"HOME",@"TMPDIR",@"USER",@"LANG",@"AETHERIA_UNIFIED_GATEWAY",
+            @"AETHERIA_SCHEMA_PIPELINE",@"AETHERIA_SCHEMA_V2",@"AETHERIA_EMOTION_PROJECTION",@"AETHERIA_PROACTIVE_HINTS"])
         child[key] = env[key];
+    child[@"PATH"] = @"/usr/bin:/bin";
+    if (!_bundled) child[@"AETHERIA_DIALOGUE_KEY"] = env[@"AETHERIA_DIALOGUE_KEY"];
+    if (_key) {
+        _hasKey = YES;
+        child[@"AETHERIA_DIALOGUE_KEY"] = _key;
+        child[@"AETHERIA_SESSION_BYOK"] = @"1";
+        _key = nil;
+    }
     child[@"AETHERIA_DESKTOP_PID"] = @(getpid()).stringValue;
     child[@"AETHERIA_HOST_PARENT_PIPE"] = @"1";
     child[@"AETHERIA_DEV_METAL_DESKTOP"] = _token;
@@ -174,7 +222,7 @@ void evidence(NSDictionary *body) {
     boundIO(_frames);
     NSFileHandle *stream = [[NSFileHandle alloc] initWithFileDescriptor:pair[1] closeOnDealloc:YES];
     _host.standardOutput = stream;
-    if (![_host launchAndReturnError:nil]) exit(11);
+    if (![_host launchAndReturnError:nil]) startupError(@"无法启动内置运行时，请检查应用完整性。");
     ownedHost = _host.processIdentifier;
     [stream closeFile];
     _tick = [NSTimer scheduledTimerWithTimeInterval:.2 repeats:YES block:^(NSTimer *t){ [self->_companion poll]; }];
@@ -191,12 +239,15 @@ void evidence(NSDictionary *body) {
                         [self->_companion interrupt];
                         [self->_chat coreRestarted];
                     }
+                    BOOL initial = self->_epoch == nil;
                     self->_epoch = epoch;
                     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
                         NSDictionary *scope = post(@"chat_choices", @{})[@"binding"];
                         dispatch_async(dispatch_get_main_queue(), ^{
                             if (!self->_companion.binding && [self->_epoch isEqual:epoch])
                                 self->_companion.binding = scope;
+                            if (initial && self->_bundled && !self->_offline && (!scope.count || !self->_package))
+                                [self chat:nil];
                         });
                     });
                 }

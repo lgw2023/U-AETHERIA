@@ -34,6 +34,10 @@ def database_scope(directory):
 
 
 def available(route, scope=None):
+    # A transient desktop key cannot follow a service edit to another recipient.
+    if os.getenv("AETHERIA_SESSION_BYOK") == "1" and route["credential_ref"] == "AETHERIA_DIALOGUE_KEY":
+        if route["endpoint"] != "https://api.deepseek.com/anthropic" or route["provider"] != "deepseek-official":
+            return False
     if BINDING in os.environ:
         try:
             if not scope or json.loads(os.environ[BINDING]) != target(scope, route):

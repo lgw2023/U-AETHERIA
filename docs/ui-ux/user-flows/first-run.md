@@ -24,3 +24,11 @@
 7. Ready：进入桌宠与聊天。缺少 DSH 时显示“角色已创建，聊天后端尚未配置”。
 
 用户可随时返回设置修改权限；拒绝某项不应导致无关功能不可用。
+
+## R-P7 原生候选入口
+
+双击独立包后先核对本机目录、Metal、角色包和模型接收方。新资料放在 `~/Library/Application Support/U-AETHERIA/Native/Core`。可以离线进入，缺少可信角色包时仍可打开菜单栏的快捷聊天。创建角色、新建或绑定会话沿用以上步骤。不会自动申请系统隐私权限。
+
+可选的 DeepSeek 密钥由安全输入框采集，仅供当前进程树使用。确认后仅为全新资料离线核对并应用界面列出的范围，首次发送时才能验证远端鉴权。已有设置保留，发送前请查看「文字服务」。密钥不会随应用或资料持久化，重开后可更换。离线进入不会加载环境中的开发密钥。
+
+无参数 `python3 -m aetheria_m0` 在 Mac 上打开已安装的 U-AETHERIA.app。可用 AETHERIA_NATIVE_APP 指向独立包，或显式设置 AETHERIA_LEGACY_APP 为旧应用的绝对路径。带参数的 Host 和 CLI 继续可用。UNIFIED_GATEWAY、SCHEMA_PIPELINE、SCHEMA_V2、EMOTION_PROJECTION、PROACTIVE_HINTS 五项默认开启，逐项设置带 AETHERIA_ 前缀的环境变量为 0 即可回退。关闭协议开关后 V2 路由会安全拒绝。长期授权实验仍需开发入口。
