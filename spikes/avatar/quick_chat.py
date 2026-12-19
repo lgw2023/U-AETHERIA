@@ -266,16 +266,28 @@ class QuickChat:
                 if checked.get("error"):
                     return checked
                 self.require_active(checked)
+            switched = False
             if self.scope and self.scope!=scope:
                 owner = await request(self.state, "owner")
-                if owner.get("continuous_memory")==1:
+                if owner.get("cognition_follow") == 1 and self.scope["character_id"] == scope["character_id"]:
+                    # Drain old surface pulses before the new scope becomes active.
+                    await asyncio.to_thread(self.binding_changed, scope)
+                    try:
+                        await request(self.state, "cognition_switch", owner_id=owner["owner_id"], **self.scope,
+                                      next_conversation_id=scope["conversation_id"])
+                    except Exception:
+                        await asyncio.to_thread(self.binding_changed, self.scope)
+                        raise
+                    switched = True
+                elif owner.get("continuous_memory")==1:
                     await request(self.state, "cognition_depart", owner_id=owner["owner_id"], **self.scope)
             saved = dict(core=str(self.state.resolve()), **scope)
             temp = self.path.with_suffix(".tmp")
             temp.write_text(json.dumps(saved))
             temp.replace(self.path)
             await asyncio.to_thread(self.retire_extraction, scope)
-            await asyncio.to_thread(self.binding_changed, scope)
+            if not switched:
+                await asyncio.to_thread(self.binding_changed, scope)
             return {"binding": scope}
         if not self.scope or scope != self.scope:
             return {"error": "stale_binding"}

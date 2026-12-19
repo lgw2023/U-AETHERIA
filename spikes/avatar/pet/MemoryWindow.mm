@@ -102,6 +102,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:
         @"本机来源登记：%@。范围为此角色在本会话中由获准客户端新完成的本人消息。", modes[mode] ?: @"状态未知"]];
     NSDictionary *api = [state[@"full_message_api"] isKindOfClass:NSDictionary.class] ? state[@"full_message_api"] : nil;
+    if ([api[@"follow_character"] isEqual:@YES])
+        [lines addObject:@"已授权跟随此角色切换会话。切换后只处理新完成的消息。"];
     NSString *configured = discoveryRecipient(api[@"configured_recipient"]);
     NSString *authorized = discoveryRecipient(api[@"authorized_recipient"]);
     NSString *status = stringValue(api[@"state"]);
@@ -127,8 +129,12 @@ static NSString *discoverySummary(NSDictionary *state) {
         [lines addObject:discoveryConfigurationHint(nativeDiscoveryConfig(state))];
     [lines addObject:[NSString stringWithFormat:@"此角色累计准入 %@ 次，已出站 %@ 次，待审 %@ 条。",
         state[@"used"], state[@"sent"], state[@"pending"]]];
+    if ([state[@"queued"] isKindOfClass:NSNumber.class])
+        [lines addObject:[NSString stringWithFormat:@"本会话等待提取 %@ 条。待审候选经确认后才会写入长期记忆。",state[@"queued"]]];
     BOOL legacy = [status isEqual:@"legacy_only"];
-    if (bound || legacy) [lines addObject:[NSString stringWithFormat:@"%@累计上限 %@ 次，到期 %@。",
+    if (bound && [api[@"unlimited"] isEqual:@YES])
+        [lines addObject:@"开发版持续认知不限次数、无到期日，按实际使用计费，可随时撤销。"];
+    else if (bound || legacy) [lines addObject:[NSString stringWithFormat:@"%@累计上限 %@ 次，到期 %@。",
         legacy ? @"原后台提取授权" : @"云端完整消息授权", state[@"maximum"], discoveryDate(state[@"expires_at"])]];
     if ((legacy || ([status isEqual:@"authorized"] && bound)) && [mode isEqual:@"local"])
         [lines addObject:[@"计次间隔允许的最早时间：" stringByAppendingString:discoveryDate(state[@"next_at"])]];
@@ -585,7 +591,9 @@ static NSString *typedDescription(NSDictionary *detail) {
         @"exhausted":@"额度已用尽", @"binding_changed":@"配置或凭据已变化，需重新核对",
         @"unavailable":@"授权暂不可用，请核对配置"
     });
-    if ([grant[@"remaining"] isKindOfClass:NSNumber.class] && [grant[@"expires_at"] isKindOfClass:NSNumber.class])
+    if ([grant[@"unlimited"] isEqual:@YES])
+        grantState = [grantState stringByAppendingString:@" · 不限次数 · 无到期日"];
+    else if ([grant[@"remaining"] isKindOfClass:NSNumber.class] && [grant[@"expires_at"] isKindOfClass:NSNumber.class])
         grantState = [grantState stringByAppendingFormat:@" · 剩余 %@ 次 · 截止 %@", grant[@"remaining"], autoDate(grant[@"expires_at"])];
     NSDictionary *cognition = overviewObject(reply[@"cognition"]);
     NSString *mode = (@{@"local":@"本机来源登记已开启", @"paused":@"已暂停", @"closed":@"已关闭"})[
@@ -1125,6 +1133,9 @@ static NSString *typedDescription(NSDictionary *detail) {
         if ([item[@"kind"] isEqual:@"full_message"]) {
             if ([status hasPrefix:@"memory_api_"]) status = reason(status);
             else if ([status isEqual:@"invalid_output"]) status = @"模型建议未通过原文核对";
+            else if ([status isEqual:@"no_candidate"]) status = @"未提取到候选";
+            else if ([status isEqual:@"pending"]) status = [item[@"review_status"] isEqual:@"pending"] ? @"候选待审" : @"等待提取";
+            else if ([status isEqual:@"queue_full"]) status = @"队列已满，未提取";
         }
         NSString *title = [NSString stringWithFormat:@"#%@ · %@ · %@ · %@",item[@"seq"],
             [item[@"kind"] isEqual:@"observation"] ? @"待核对观察" : ([item[@"kind"] isEqual:@"full_message"] ? @"完整消息" : @"本人事实"),status,
@@ -1137,25 +1148,36 @@ static NSString *typedDescription(NSDictionary *detail) {
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
     NSDictionary *names = @{@"refresh":@"刷新状态", @"local":closed ? @"开启本机来源登记" : @"恢复本机来源登记", @"paused":@"暂停发现与提取",
-        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"revoke":@"撤销后台模型授权",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"follow_review":@"核对同角色跨会话授权…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObjects:@"refresh", local ? @"paused" : @"local", nil];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
     if (!closed) [actions addObject:@"closed"];
-    if (local) {
+    BOOL development = [state[@"dev_continuous"] isEqual:@YES];
+    if (local && development) {
+        [actions addObject:@"follow_review"];
+    } else if (local) {
         [actions addObject:@"review"];
         if (state[@"full_message_api"] || state[@"memory_api"] || state[@"memory_api_error"]) [actions addObject:@"api_review"];
+        if ([state[@"cognition_follow"] isEqual:@1]) [actions addObject:@"follow_review"];
     }
-    if ([state[@"maximum"] integerValue]) [actions addObject:@"revoke"];
+    if (state[@"maximum"] == NSNull.null || [state[@"maximum"] integerValue] > 0)
+        [actions addObject:@"revoke"];
     if ([state[@"items"] count]) [actions addObjectsFromArray:@[@"source",@"ignore"]];
     for (NSString *key in actions) { [_cognitionAction addItemWithTitle:names[key]]; _cognitionAction.lastItem.representedObject=key; }
-    _maximum = [NSPopUpButton new]; _days = [NSPopUpButton new];
-    for (int i=1; i<=8; ++i) [_maximum addItemWithTitle:[NSString stringWithFormat:@"%d 次",i]];
-    [_maximum selectItemAtIndex:MAX(2,[state[@"used"] integerValue]-1)];
-    for (int i=1; i<=7; ++i) [_days addItemWithTitle:[NSString stringWithFormat:@"%d 天",i]];
-    NSStackView *limits = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"授权累计上限"],_maximum,
-        [NSTextField labelWithString:@"有效期"],_days]];
-    NSStackView *panel = [NSStackView stackViewWithViews:@[_opportunities,_cognitionAction,limits]];
+    NSMutableArray *views = [NSMutableArray arrayWithObjects:_opportunities,_cognitionAction,nil];
+    if (development) {
+        [views addObject:[NSTextField labelWithString:@"开发版新授权不限次数、无到期日，按量计费。"]];
+    } else {
+        _maximum = [NSPopUpButton new]; _days = [NSPopUpButton new];
+        for (int i=1; i<=8; ++i) [_maximum addItemWithTitle:[NSString stringWithFormat:@"%d 次",i]];
+        [_maximum selectItemAtIndex:MIN(7, MAX(2,[state[@"used"] integerValue]-1))];
+        for (int i=1; i<=7; ++i) [_days addItemWithTitle:[NSString stringWithFormat:@"%d 天",i]];
+        NSStackView *limits = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"授权累计上限"],_maximum,
+            [NSTextField labelWithString:@"有效期"],_days]];
+        [views addObject:limits];
+    }
+    NSStackView *panel = [NSStackView stackViewWithViews:views];
     panel.orientation = NSUserInterfaceLayoutOrientationVertical;
     panel.alignment = NSLayoutAttributeLeading;
     panel.frame = NSMakeRect(0,0,430,100);
@@ -1177,9 +1199,11 @@ static NSString *typedDescription(NSDictionary *detail) {
             else [self assistance:self->_assist];
             return;
         }
-        if ([action isEqual:@"review"] || [action isEqual:@"api_review"]) {
-            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)}
-                 api:[action isEqual:@"api_review"] nativeConfig:nativeDiscoveryConfig(state)];
+        if ([action isEqual:@"review"] || [action isEqual:@"api_review"] || [action isEqual:@"follow_review"]) {
+            NSDictionary *terms = development ? @{@"maximum":NSNull.null, @"days":NSNull.null} :
+                @{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)};
+            [self reviewContinuous:terms
+                 api:![action isEqual:@"review"] follow:[action isEqual:@"follow_review"] nativeConfig:nativeDiscoveryConfig(state)];
             return;
         }
         NSString *method=@"cognition_mode";
@@ -1194,8 +1218,10 @@ static NSString *typedDescription(NSDictionary *detail) {
     }];
 }
 
-- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api nativeConfig:(BOOL)nativeConfig {
-    [self rpc:(api ? @"cognition_api_review" : @"cognition_review") fields:limits done:^(NSDictionary *r){
+- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api follow:(BOOL)follow nativeConfig:(BOOL)nativeConfig {
+    NSString *review = follow ? @"cognition_follow_review" : (api ? @"cognition_api_review" : @"cognition_review");
+    NSString *authorize = follow ? @"cognition_follow_authorize" : (api ? @"cognition_api_authorize" : @"cognition_authorize");
+    [self rpc:review fields:limits done:^(NSDictionary *r){
         if (r[@"error"]) {
             self->_notice.stringValue = [r[@"error"] isEqual:@"memory_api_unconfigured"] ?
                 discoveryConfigurationHint(nativeConfig) : reason(r[@"error"]);
@@ -1205,18 +1231,25 @@ static NSString *typedDescription(NSDictionary *detail) {
         self->_cognitionSheet=sheet;
         sheet.messageText=api ? @"授权云端 API 发现待审记忆" : @"授权后台提取待审记忆";
         if (api) {
-            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选，包括日常事实、共同命名、单次进展和共同经历中本人当时的感受。进展会保留整条原话，可能包含他人的安排，请逐条核对。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
-                self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],r[@"maximum"],r[@"days"]];
+            BOOL unlimited = [r[@"unlimited"] isEqual:@YES];
+            NSString *terms = unlimited ? @"开发版不限次数、无到期日，按实际使用计费，直至撤销或授权失效。" :
+                [NSString stringWithFormat:@"累计上限 %@ 次，期限 %@ 天。失败仍计次。", r[@"maximum"], r[@"days"]];
+            if ([r[@"keep_pending"] isEqual:@YES])
+                terms = [terms stringByAppendingString:@"保留本会话同一授权范围内仍有效的排队消息。"];
+            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，%@新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选，包括日常事实、共同命名、单次进展和共同经历中本人当时的感受。进展会保留整条原话，可能包含他人的安排，请逐条核对。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n%@间隔至少 10 分钟。",
+                self->_title,follow ? @"同一角色在当前及以后切换到的会话中" : @"此会话",r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],terms];
         } else sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
             r[@"maximum"],r[@"days"],r[@"max_tokens"]];
-        [sheet addButtonWithTitle:@"授权未来新消息"]; [sheet addButtonWithTitle:@"取消"];
+        if (follow) sheet.informativeText = [sheet.informativeText stringByAppendingString:
+            @"\n切换会话会终止旧会话的排队任务。授权随同一角色延续，可随时撤销。"];
+        [sheet addButtonWithTitle:[r[@"keep_pending"] isEqual:@YES] ? @"授权并保留排队消息" : @"授权未来新消息"]; [sheet addButtonWithTitle:@"取消"];
         NSUInteger generation=self->_revision;
         [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse response){
             self->_cognitionSheet=nil;
             if (response!=NSAlertFirstButtonReturn || generation!=self->_revision || !self->_window.visible) return;
             NSMutableDictionary *args=[limits mutableCopy]; args[@"review"]=r[@"review"];
-            [self rpc:(api ? @"cognition_api_authorize" : @"cognition_authorize") fields:args done:^(NSDictionary *reply){
+            [self rpc:authorize fields:args done:^(NSDictionary *reply){
                 if (reply[@"error"]) self->_notice.stringValue=reason(reply[@"error"]);
                 else [self showCognition:reply];
             }];

@@ -14,7 +14,7 @@ from .live import FIELDS, parse_route, read_route
 
 METHODS = {"service_status", "service_receipt", "service_review", "service_apply", "service_disable"}
 EDITABLE = FIELDS - {"version", "enabled", "approved_scope"}
-V2_EDITABLE = EDITABLE | {"version", "thinking", "thinking_effort", "public_chars"}
+V2_EDITABLE = EDITABLE | {"version", "thinking", "thinking_effort", "public_chars", "reply_schema", "role_schema"}
 SCOPE = {"owner_id", "host_id"}
 INPUTS = {
     "service_status": SCOPE,
@@ -98,7 +98,8 @@ class ServiceSettings:
         disk, drift, status, _, can_send = self.runtime_status()
         last = self.latest()
         return {**self.scope, "adapter": core.config.adapter, "state": status,
-                "connection": core.connection, "can_send": can_send, "disk_changed": drift,
+                "natural_chat_available": bool(core.schema_v2), "connection": core.connection,
+                "can_send": can_send, "disk_changed": drift,
                 "revision": self.revision(disk) if disk else "", "disk": projection(disk, self.db, self.scope),
                 "applied": projection(core.live, self.db, self.scope), "last": json.loads(last["result"]) if last else {}}
 

@@ -222,9 +222,34 @@ python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
 - [ ] 重新打开人格窗口时恢复仍在排队的反思请求对应的 `_idleKey`，让「取消排队」直接可见。
 - [ ] 结合日常反馈微调栖光主动邀请的语气，留意「随时欢迎」是否显得客套。
 
+### 自然流式聊天
+
+在开发入口的「文字服务」里填写 `deepseek-flash`，离线核对会显示「自然流式（只读）」。确认接收方、类别和额度后应用。版本 2 的新草稿使用 `reply_schema=natural_chat_v1`、`role_schema=semantic_roles_v1`、`public_chars=0`，由服务的 token 上限控制输出。协议变更会改变授权指纹，旧配置在重新核准前继续原行为。旧回合恢复仍按当时的协议处理。
+
+- 聊天只请求正文。角色资料、近期对话和获准记忆分别提供，允许自然转述。AppKit 在生成中显示临时前缀，取消后撤掉。Core 仍核对接收方、会话、授权、流完整性和终态，成功后写入完整历史。聊天不要求引证，不改写、拼接或自动重发回复。
+- 后台只从授权范围内的本人消息提取。新增候选检查来源、主语、事件阶段，以及对象、关系或约定的原文依据。审核时检查版本和冲突。采纳与准许模型使用是两个操作。召回的事件携带当事人类别和阶段，有明确生效时间且已到期的未结事件可提示在本次对话中询问。相对时间不猜日期，不自动标为完成，也不触发主动联络。
+- 临时防误承诺措施：句首「请记住」「帮我记住」「记下来」等会跳过模型，直接返回本地提示。「帮我记住下周汇报我好紧张」会中断情绪回应，「记住这次教训」也可能误触发。后续把操作状态移到独立标签，保留栖光对正文的回应。只有现有持续认知授权允许登记、且本次确实写入待处理队列，才回报已排队。未授权、排队和待审均不等于已保存。修改、停止使用仍需在「角色记忆」选择具体版本，结果看操作回执。聊天没有工具执行权限。普通语言可能出错，不提供执行凭证。
+
+本机开发启动器使用 `python3 -m aetheria_m0.dev`，在导入协议前默认开启下列三个开关。普通入口不自动开启。升级程序不会改写已核准配置。重新核准文字服务会终止未完成的请求，需在「持续认知」重新核对跨会话授权，在「角色记忆」检查逐条文字聊天授权。新提取指令的指纹也会使旧提取许可失效。请先处理需要保留的队列。
+
+自然模式可在向量索引预热前按明确问题查本人饮食偏好、具名朋友的饮食偏好和带日期词的本人安排。朋友须经审核绑定外部人物，持续偏好以进行中的偏好状态表示，不能据此断言实际消费。模糊指代、同名竞争或相互冲突时不据此选取记忆。
+
+以下专项使用隔离状态、本地合成服务和锁定的 DSH。原生测试需要 macOS。先按本页开头安装运行时。
+
+```sh
+export AETHERIA_UNIFIED_GATEWAY=1 AETHERIA_SCHEMA_PIPELINE=1 AETHERIA_SCHEMA_V2=1
+DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+python3 -B -m m0.tests.natural_chat_integration "$DSH"
+out=$(mktemp -d)
+PYTHONPATH=.:spikes/avatar python3 -B spikes/avatar/pet/service_settings_acceptance.py \
+  --mode natural --core "$out/core" --output "$out/out" --dsh "$DSH"
+```
+
+可选真实专项使用临时库、合成输入、已安装的本地向量模型与上述三个开关。设置 `AETHERIA_MEMORY_ONNX_DIR`、`AETHERIA_TRIAL_KEY` 后运行 `python3 -B -m m0.tests.natural_chat_live "$DSH" --send-synthetic`。会向 DeepSeek 官方接口发送 6 次聊天、3 次后台提取，按服务计费。仅推进测试库的空闲时钟。脚本检查候选、审核、逐版授权和三个空白会话的首问，需结合输出判读误丢和回复语义。
+
 ### 开发授权与验证
 
-- 情绪风格需要 `AETHERIA_EMOTION_PROJECTION=1`、角色表达许可和带 `grounded_reply_v3` 的 v2 路由。将 `current_emotion_style` 追加到记忆、人格或组合类别末尾后须重新核准接收方。只发送当前状态和强度，整块超预算便省略。风格不进入事实证据编号。
+- 情绪风格需要 `AETHERIA_EMOTION_PROJECTION=1`、角色表达许可和带 `natural_chat_v1` 或 `grounded_reply_v3` 的 v2 路由。将 `current_emotion_style` 追加到记忆、人格或组合类别末尾后须重新核准接收方。只发送当前状态和强度，整块超预算便省略。风格不进入事实证据编号。
 - 单次主动跟进沿用 `proactive_followup_preview` 和 `proactive_configure` 的 `followup_memory`、`followup_version`。只生成本地通用邀请，预览不会写许可。已结束事件、已结束关系、关闭的约定和失效祖先均不能触发。自动跟进和模型提示不继承许可。
 - 模型生成的单次邀请另需 `AETHERIA_PROACTIVE_HINTS=1` 和独立授权。先用 `proactive_hint_preview` 核对当前会话、记忆版本、官方接收方、提示和额度。用 `proactive_configure` 选择模型模式，`authorization` 使用当前模型授权的 `review`、预览的累计 `max_calls`、空数组 `fields` 以及 `hint` 中的 `memory_id`、`memory_version` 和提示预览的 `review`。仅外发指令、触发类型、角色显示名、语言和通用邀请。模型不接收记忆原文、摘要和证据标识。保留忙碌、频率和静默限制，过期、撤权或版本变化后停发。
 - 网关和两项协议开关同时开启时，连续记忆需要带 `semantic_roles_v1` 的已核准 DeepSeek Flash Messages 路由，启用低强度思考。通过 `cognition_api_review` 核对接收方、V3 指令、期限和预算，再用 `cognition_api_authorize` 单独授权。不兼容的配置拒绝发送。只处理授权后的消息。用 `cognition_status` 或 `cognition_history` 核对提议类型和结果，候选保留人工审核。

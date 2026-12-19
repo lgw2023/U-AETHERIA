@@ -9,10 +9,12 @@ static NSArray *baseCategories() {
 static NSString *describe(NSDictionary *r) {
     if (![r[@"grant"] length]) return @"尚无配置";
     NSArray *categories = r[@"data_categories"];
-    return [NSString stringWithFormat:@"%@ · %@ · %@\nBase URL %@\nMessages POST %@\n本轮输入、角色身份、近期对话%@%@\n额度已用 %@ / %@，剩余 %@。单次最多 %@ tokens\n凭据引用 %@ · %@",
-        r[@"service"], r[@"provider"], r[@"model"], r[@"endpoint"], r[@"messages_url"],
+    return [NSString stringWithFormat:@"%@ · %@ · %@%@\nBase URL %@\nMessages POST %@\n本轮输入、角色身份、近期对话%@%@%@\n额度已用 %@ / %@，剩余 %@。单次最多 %@ tokens\n凭据引用 %@ · %@",
+        r[@"service"], r[@"provider"], r[@"model"],
+        [r[@"reply_schema"] isEqual:@"natural_chat_v1"] ? @" · 自然流式（只读）" : @"", r[@"endpoint"], r[@"messages_url"],
         [categories containsObject:@"approved_character_memory"] ? @"、已批准记忆" : @"",
         [categories containsObject:@"approved_character_persona"] ? @"、已批准人格" : @"",
+        [categories containsObject:@"current_emotion_style"] ? @"、当前情绪风格" : @"",
         r[@"used_calls"], r[@"max_calls"], r[@"remaining_calls"], r[@"max_output_tokens"],
         r[@"credential_ref"], [NSString stringWithFormat:@"%@ · %@", [r[@"credential_source"] isEqual:@"keychain"] ? @"钥匙串" : @"环境变量",
         [r[@"credential_available"] boolValue] ? @"当前 Host 已加载" : @"当前 Host 缺少匹配凭据"]];
@@ -34,6 +36,7 @@ static NSString *stateName(NSString *state) {
     NSTextField *_current, *_notice, *_reviewText;
     NSDictionary<NSString *, NSTextField *> *_fields;
     NSButton *_memory, *_persona, *_apply, *_disable, *_save, *_review, *_refresh;
+    NSDictionary *_loadedDraft;
     NSDictionary *_status, *_checked, *_pending, *_scope;
     NSURL *_file;
     NSUInteger _generation, _polls;
@@ -69,7 +72,7 @@ static NSString *stateName(NSString *state) {
     [stack addArrangedSubview:_current];
     NSMutableDictionary *fields = [NSMutableDictionary new];
     NSArray *keys = @[@"service",@"endpoint",@"model",@"credential_ref",@"max_calls",@"max_output_tokens"];
-    NSArray *labels = @[@"服务名",@"Messages base URL",@"模型",@"凭据引用",@"调用上限（1–64）",@"单次输出上限（1–2048）"];
+    NSArray *labels = @[@"服务名",@"Messages base URL",@"模型",@"凭据引用",@"调用上限（1–64）",@"单次输出上限（tokens）"];
     for (NSUInteger i=0; i<keys.count; ++i) {
         NSTextField *field = [NSTextField textFieldWithString:@""];
         field.delegate = self;
@@ -103,18 +106,28 @@ static NSString *stateName(NSString *state) {
     NSMutableDictionary *d = [NSMutableDictionary dictionaryWithObject:@"deepseek-official" forKey:@"provider"];
     for (NSString *k in _fields) {
         NSString *value = _fields[k].stringValue;
-        BOOL numeric = [k hasPrefix:@"max_"] && value.length && value.length <= 4 &&
+        BOOL numeric = [k hasPrefix:@"max_"] && value.length && value.length <= 6 &&
             [value rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet]].location == NSNotFound;
         d[k] = numeric ? @(value.integerValue) : value;
     }
     NSMutableArray *cats = [baseCategories() mutableCopy];
     if (_memory.state == NSControlStateValueOn) [cats addObject:@"approved_character_memory"];
     if (_persona.state == NSControlStateValueOn) [cats addObject:@"approved_character_persona"];
+    if ([_status[@"natural_chat_available"] boolValue] && [d[@"model"] isEqual:@"deepseek-flash"]) {
+        // The offline review binds a fresh grant. Never rewrite the running service.
+        [d addEntriesFromDictionary:@{@"version":@2, @"reply_schema":@"natural_chat_v1",
+            @"role_schema":@"semantic_roles_v1", @"public_chars":@0,
+            @"thinking":_loadedDraft[@"thinking"] ?: @"enabled",
+            @"thinking_effort":_loadedDraft[@"thinking_effort"] ?: @"low"}];
+        if (cats.count > baseCategories().count && [_loadedDraft[@"data_categories"] containsObject:@"current_emotion_style"])
+            [cats addObject:@"current_emotion_style"];
+    }
     d[@"data_categories"] = cats;
     return d;
 }
 
 - (void)fill:(NSDictionary *)d {
+    _loadedDraft = d;
     for (NSString *k in _fields)
         _fields[k].stringValue = [d[k] description] ?: ([k isEqual:@"max_calls"] ? @"1" : [k isEqual:@"max_output_tokens"] ? @"256" : @"");
     _memory.state = [d[@"data_categories"] containsObject:@"approved_character_memory"];
@@ -221,7 +234,10 @@ static NSString *stateName(NSString *state) {
             self->_pending = record[@"pending"];
             self->_checked = nil;
             [self fill:record[@"draft"] ?: r[@"disk"]];
-            self->_notice.stringValue = record[@"draft"] ? @"已读取本机草稿，可离线核对后应用。" : @"填写本地草稿，核对后可启用或应用。";
+            if ([r[@"natural_chat_available"] boolValue] && [self->_fields[@"model"].stringValue isEqual:@"deepseek-flash"]
+                    && ![r[@"applied"][@"reply_schema"] isEqual:@"natural_chat_v1"])
+                self->_notice.stringValue = @"切换到自然流式（只读）需重新核准。点「离线核对」，确认接收方、类别和额度，再点「启用或应用修改」。之后请重新核对持续认知及记忆使用授权。";
+            else self->_notice.stringValue = record[@"draft"] ? @"已读取本机草稿，可离线核对后应用。" : @"填写本地草稿，核对后可启用或应用。";
         }
         if (self->_checked && ![self->_checked[@"revision"] isEqual:r[@"revision"]]) {
             self->_checked = nil;

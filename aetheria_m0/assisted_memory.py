@@ -430,6 +430,12 @@ class AssistedMemory:
     def parse_result(self, raw, plan):
         if plan.get("discovery_rules") == v3.SCHEMA:
             result = v3.parse(raw, plan["text"])
+            if isinstance(result, dict):
+                # Manual and continuous extraction share this model boundary.
+                # Only the specified literal field must survive summarization.
+                field = {"event": "object", "relation": "relation", "open_loop": "commitment"}.get(result["kind"])
+                if field and field in result and (result[field] not in plan["text"] or result[field] not in result["content"]):
+                    raise Rejected("invalid_output")
             if plan.get("target") and not isinstance(result, dict):
                 raise Rejected("unrepresented")
             return result

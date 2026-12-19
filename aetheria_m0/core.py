@@ -37,9 +37,10 @@ from .history import ESTIMATOR_VERSION, build as build_context, context_generati
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope, valid_id
-from .memory_relevance import current_only
+from .memory_relevance import current_only, natural_lookup
 from .turn_privacy import local_only, local_receipt
-from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command, forget_guidance, forget_requested
+from .memory_commands import (COMMANDS as MEMORY_COMMANDS, command as memory_command,
+                              forget_guidance, forget_requested, memory_control)
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
@@ -419,7 +420,11 @@ class Core:
 
     @property
     def named_chat(self):
-        return self.schema_v2 and self.live and self.live.public.get("reply_schema") == schema_v2.NAMED_REPLY
+        return self.schema_v2 and self.live and self.live.public.get("reply_schema") in schema_v2.NAMED_CHATS
+
+    @property
+    def natural_chat(self):
+        return self.named_chat and self.live.public["reply_schema"] == schema_v2.NATURAL_CHAT
 
     def intent_current(self, ticket):
         scope = ticket.scope
@@ -539,6 +544,11 @@ class Core:
                 )
             if self.schema and pending and scope != LEGACY:
                 self.context_operation = pending[1]
+                if self.natural_chat:
+                    # Bind delivery to the admission manifest. Keep local protocol
+                    # markers and evidence coordinates out of the model input.
+                    metadata["reply_protocol"] = schema_v2.NATURAL_CHAT
+                    return scope, history, metadata
                 delivery = text_authority.previous_delivery(self.store, scope, metadata, history)
                 history = freeze(history, delivery, v2=self.schema_v2,
                                  role_schema=self.live.public.get("role_schema") if self.live else None,
@@ -660,11 +670,15 @@ class Core:
                         if self.store.context_reset(op) or (scope != LEGACY and local_only(content)):
                             self.discard_context_turn(op)
                             return True
-                        # Only an operation ID survives dispatch. Never publish a
-                        # draft via either stream API while awaiting review.
-                        review = plan_review(content, adapter.history) if adapter is self.text_worker else None
+                        natural = adapter is self.text_worker and self.natural_chat
+                        review = (plan_review(content, adapter.history)
+                                  if adapter is self.text_worker and not natural else None)
                         self.review_operation = op if review else None
-                        if adapter is self.text_worker and self.schema:
+                        if natural:
+                            if self.context.get("reply_protocol") != schema_v2.NATURAL_CHAT:
+                                raise ProtocolError("missing_reply_protocol")
+                            message = await adapter.submit(content, guidance={"schema": schema_v2.NATURAL_CHAT})
+                        elif adapter is self.text_worker and self.schema:
                             if not review or "grounding" not in adapter.history:
                                 raise ProtocolError("missing_reply_protocol")
                             message = await adapter.submit(content, guidance={"schema": adapter.history["grounding"]["schema"]})
@@ -916,7 +930,7 @@ class Core:
                 cause = terminal.get("cause")
                 if cause == "unknown_service_error" and source == "core" and join:
                     snapshot = self.store.context_for_turn(op)
-                    if snapshot and snapshot[1].get("reply_protocol") in schema_v2.REPLIES:
+                    if snapshot and snapshot[1].get("reply_protocol") in (*schema_v2.REPLIES, schema_v2.NATURAL_CHAT):
                         cause = schema_v2.explain_failure(self.live.runtime_root(self.config.state),
                                                           self.store.native_turn(op)["session"])
                 safe = {"empty_reply", "output_exhausted", "grounded_reply_rejected", "authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",
@@ -927,6 +941,8 @@ class Core:
                 if cause in ("authentication", "model_unavailable"):
                     self.runtime_state = "unavailable"
                     self.store.retire_queue("", cause, join=join)
+            if live_route and live_route.get("reply_schema") == schema_v2.NATURAL_CHAT:
+                self.deltas = deque((d for d in self.deltas if d["id"] != op), maxlen=64)
             self.store.settle(op, state, [], source=source, native_seq=terminal.get("eventSeq"),
                               cause=terminal.get("cause"), join=join)
 
@@ -1006,6 +1022,8 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
+            if self.schema_v2:
+                capability["cognition_follow"] = 1
             return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_followup": 1, "proactive_auto_followup": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_overview": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "persona_control_receipts": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
@@ -1285,6 +1303,8 @@ class Core:
                 elif self.schema:
                     if forget_requested(content):
                         local_reply = forget_guidance
+                    elif self.natural_chat and (control := memory_control(content, self.store, op)):
+                        local_reply = control
                     elif not self.store.get(op):
                         active, stamp, _ = self.proactive.target(scope)
                         if not active:
@@ -1294,7 +1314,8 @@ class Core:
                             # versions directly from the full query.
                             selections = getattr(self.config, "selected_objects", None)
                             selected = selections.get(op) if type(selections) is dict else None
-                            decision = object_query(content, selected)
+                            decision = (natural_lookup(content) if self.natural_chat and selected is None
+                                        else object_query(content, selected))
                         else:
                             self.intent_pending = True
                             try:

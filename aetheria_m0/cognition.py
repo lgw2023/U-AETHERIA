@@ -44,8 +44,9 @@ def discover(store, operation, clock=now_ms):
         return
     grant = db.execute("""SELECT id,json_extract(binding,'$.purpose') AS purpose,
                        json_extract(binding,'$.discovery_rules') AS rules FROM continuous_grants
-                       WHERE scope_id=? AND enabled=1 AND starts_at<=? AND expires_at>? AND after_seq<?""",
-                       (row["id"], now, now, row["history_seq"])).fetchone()
+                       WHERE scope_id=? AND enabled=1 AND starts_at<=? AND after_seq<?
+                       AND (expires_at>? OR (expires_at=0 AND ? AND json_extract(binding,'$.dev_unlimited')=1))""",
+                       (row["id"], now, row["history_seq"], now, getattr(store.memory,"dev_continuous",False))).fetchone()
     rules = RULES
     structured = getattr(store.memory, "schema_pipeline", False)
     if structured:

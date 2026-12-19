@@ -55,6 +55,11 @@ relation and copy it unchanged inside a fuller content sentence. Keep other deta
 Each person is "owner" (the user speaking), "character" (the assistant only when explicitly involved)
 or {"external_id":"p1","mention":"unique exact name in quote"} (p1..p16 local to this message).
 Third parties are external, never character. No persistent IDs. Never infer identity by name.
+For a directly asserted ongoing preference of a uniquely named friend, use event with that external
+actor, modality="asserted", phase="in_progress", action (e.g. 喜欢喝), object (literal preference).
+Keep their name and preference in content. Never imply they consumed anything. For hearsay retain
+reported modality. Unnamed or ambiguous third parties: none. A definite trip plan is a planned
+event, not a promise. Keep its time_quote verbatim in content and location separate from activity.
 Only a stable owner preference uses the exception {"schema":"memory_extraction_v3","kind":"fact","fact":{...}}.
 The INNER fact object alone has exactly: schema="%s", kind="fact",%s source_quote (entire input),
 speaker="owner", subject="owner", topic (one of %s), phase="standing", reported=false, negated (boolean),

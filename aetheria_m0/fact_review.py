@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
+from .evidence_verifier import CompactReview, GroundedReview, NamedReview
 from .speech import outside_quotes
 from .utterance import Projection, fields
 from .progress_event import lookup, visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
@@ -250,16 +251,19 @@ class DeliveryReview:
         return Projection(self._read_only(result), draft if (self.bindings or self.relations) and not self.content else None)
 
     @staticmethod
-    def _read_only(result):
+    def _read_only(result, *, implicit=False):
         # Chat generation has no write capability. A retrieval receipt
         # authorizes reading a version, never confirms a mutation.
-        if not _STORAGE.search(result):
+        if not implicit and not _STORAGE.search(result):
             return result
         prefix = []
         for sentence in re.split(r'(?<=[。！？!?；;])', result):
-            if _STORAGE.search(sentence):
+            if _STORAGE.search(sentence) or (implicit and any(
+                    _STORAGE.match("我" + clause.lstrip()) for clause in _SPLIT.split(sentence))):
                 break
             prefix.append(sentence)
+        else:
+            return result
         kept = ''.join(prefix).strip()
         if kept.endswith(('；', ';')):
             kept = kept[:-1] + '。'
@@ -296,11 +300,23 @@ class OpenOccasion:
         return '我不确定。'
 
 
+class ChatDelivery(NamedReview):
+    def project(self, raw):
+        # Validate every part first. Only then apply the existing read-only
+        # delivery policy, including when the narrator omits the subject.
+        result = super().project(raw)
+        if not self.semantic_roles or not result.text:
+            return result
+        text = DeliveryReview._read_only(result.text, implicit=True)
+        if self.limit and len(text) > self.limit:
+            return Projection("")
+        return Projection(text, result.spoken if result.text.startswith(text) else None)
+
+
 def plan_review(text, archive):
     # Select by witnessed request format even after an opt-out or cold restart.
     if "grounding" in archive:
-        from .evidence_verifier import CompactReview, GroundedReview, NamedReview
-        reviews = {r.schema: r for r in (GroundedReview, CompactReview, NamedReview)}
+        reviews = {r.schema: r for r in (GroundedReview, CompactReview, ChatDelivery)}
         cls = reviews.get(archive["grounding"]["schema"])
         if cls is None:
             raise ValueError("unknown_grounding")

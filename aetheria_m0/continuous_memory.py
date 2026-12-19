@@ -1,6 +1,7 @@
 """Owner-scoped discovery settings and the Core's background extraction lease."""
 import asyncio
 import json
+import os
 import shutil
 
 from . import memory_extraction_v3 as v3
@@ -17,6 +18,8 @@ COMMANDS = {
     "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
     "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
     "cognition_api_review": ("maximum", "days"), "cognition_api_authorize": ("maximum", "days", "review"),
+    "cognition_switch": ("next_conversation_id",),
+    "cognition_follow_review": ("maximum", "days"), "cognition_follow_authorize": ("maximum", "days", "review"),
     "cognition_revoke": ("revision",), "cognition_ignore": ("source_event_id",),
     "cognition_growth": ("field_id",), "cognition_dismiss": ("field_id", "signature"),
     "cognition_receipt": ("request_key",),
@@ -35,6 +38,7 @@ class ContinuousMemory(AssistedMemory):
         self.epoch = new_id()
         self.api_review_epoch = self.epoch
         self.retired_review_revision = {}
+        self.memory.dev_continuous = core.schema_v2 and os.getenv("AETHERIA_DEV_CONTINUOUS") == "1"
         self.clock = core.proactive.clock
         self.core.store.cognition_clock = self.clock
 
@@ -81,7 +85,20 @@ class ContinuousMemory(AssistedMemory):
         binding = {**binding, "discovery_rules": RULES}
         return digest(binding), budget, binding
 
-    def api_binding(self, configured=None, *, ready=True):
+    @staticmethod
+    def follows(grant):
+        return grant is not None and json.loads(grant["binding"]).get("follow_character") is True
+
+    def unlimited(self, grant):
+        # v27 requires a small positive max_calls. Zero expiry makes these
+        # grants inert on older builds. Only the reviewed binding enables them.
+        return (self.memory.dev_continuous and grant is not None and grant["expires_at"] == 0
+                and self.follows(grant) and json.loads(grant["binding"]).get("dev_unlimited") is True)
+
+    def expired(self, grant, now):
+        return now >= grant["expires_at"] and not self.unlimited(grant)
+
+    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False):
         if self.core.schema_v2:
             setting = self.current()
             route = self.core.live
@@ -97,8 +114,20 @@ class ContinuousMemory(AssistedMemory):
                 raise Rejected("memory_api_unavailable")
             binding.update(v3.controls(route.public["max_output_tokens"]), purpose=full_message_claim.PURPOSE,
                            credential_ref=binding["credential_target"]["credential_ref"])
+            if follow is None:
+                grant = self.grant(setting)
+                follow = self.follows(grant)
+                unlimited = self.unlimited(grant)
+            if unlimited:
+                if not self.memory.dev_continuous or not follow:
+                    raise Rejected("source_ineligible")
+                binding["dev_unlimited"] = True
+            if follow:
+                binding["follow_character"] = True
             v3.transport(binding, v3.INSTRUCTION)
             return digest(binding), binding
+        if follow:
+            raise Rejected("source_ineligible")
         if configured is None:
             configured = memory_api.binding(self.core.config.state)
         binding = {**configured, "discovery_rules": MEMORY_SCHEMA if self.core.schema else full_message_claim.RULES}
@@ -123,7 +152,7 @@ class ContinuousMemory(AssistedMemory):
         setting = self.current()
         grant = self.grant(setting)
         if grant:
-            if self.clock() >= grant["expires_at"]:
+            if self.expired(grant, self.clock()):
                 self.revoke_service()
                 return
             if json.loads(grant["binding"]).get("purpose") == full_message_claim.LEGACY_PURPOSE:
@@ -177,23 +206,33 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         self.invalidate_api_reviews()
 
-    def review(self, scope, setting, maximum, days, *, api=False):
+    def review(self, scope, setting, maximum, days, *, api=False, follow=False):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
-        if type(maximum) is not int or not max(1,used)<=maximum<=8 or type(days) is not int or not 1<=days<=7:
+        unlimited = api and follow and self.memory.dev_continuous and maximum is None and days is None
+        if not unlimited and (type(maximum) is not int or not max(1,used)<=maximum<=8
+                              or type(days) is not int or not 1<=days<=7):
             raise Rejected("invalid_request")
         revision = self.revision(scope)
         if api:
-            identity, binding = self.api_binding()
+            identity, binding = self.api_binding(follow=follow, unlimited=unlimited)
             rules = binding["discovery_rules"]
             instruction = (v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
             grant = self.grant(setting)
-            renewing = (grant is not None and grant["binding_hash"] == identity
-                        and grant["starts_at"] <= self.clock() < grant["expires_at"])
+            now = self.clock()
+            renewing = (grant is not None and grant["starts_at"] <= now and not self.expired(grant, now)
+                        and grant["binding_hash"] == identity)
+            carry = False
+            if unlimited and grant and grant["starts_at"] <= now and not self.expired(grant, now):
+                previous = json.loads(grant["binding"])
+                carry = (grant["binding_hash"] == digest(previous)
+                         and {**previous, "dev_unlimited": True} == binding)
             revision = [self.api_review_epoch, self.retired_review_revision.get((revision, identity), revision),
                         renewing]
+            if unlimited:
+                revision.append(carry)
         else:
             if self.core.schema:
                 # A narrow, topic-filtered legacy grant cannot cover a whole message.
@@ -211,6 +250,10 @@ class ContinuousMemory(AssistedMemory):
             visible["instruction"] = instruction
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
+        if follow:
+            visible["follow_character"] = True
+        if unlimited:
+            visible.update(unlimited=True, keep_pending=carry)
         return dict(review=review, used=used, sent=sent, maximum=maximum, days=days, **visible), identity, binding
 
     def full_message_api_status(self, grant, used, now, configured):
@@ -224,7 +267,7 @@ class ContinuousMemory(AssistedMemory):
         if not grant:
             return result
         bound = json.loads(grant["binding"])
-        if now >= grant["expires_at"]:
+        if self.expired(grant, now):
             result["state"] = "expired"
         elif now < grant["starts_at"]:
             result["state"] = "unavailable"
@@ -238,8 +281,13 @@ class ContinuousMemory(AssistedMemory):
                 if identity != grant["binding_hash"] or identity != digest(bound):
                     result["state"] = "binding_changed"
                 else:
-                    result["state"] = "exhausted" if used >= grant["max_calls"] else "authorized"
+                    if self.unlimited(grant):
+                        result.update(state="authorized", unlimited=True)
+                    else:
+                        result["state"] = "exhausted" if used >= grant["max_calls"] else "authorized"
                     result["authorized_recipient"] = recipient(bound)
+                    if self.follows(grant):
+                        result["follow_character"] = True
         return result
 
     def status(self, scope, before=None):
@@ -288,6 +336,13 @@ class ContinuousMemory(AssistedMemory):
         except Rejected as exc:
             configured, model_error = None, str(exc)
         state = self.status_metadata(scope, configured)
+        if self.core.schema_v2:
+            state["cognition_follow"] = 1
+            if self.memory.dev_continuous:
+                state["dev_continuous"] = True
+                state["queued"] = self.db.execute("""SELECT count(*) FROM cognition_opportunities o
+                    JOIN cognition_scopes s ON o.scope_id=s.id WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
+                    AND s.mode='local' AND o.status='pending' AND o.expires_at>?""", (*scope,self.clock())).fetchone()[0]
         return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
                     items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())
@@ -305,11 +360,12 @@ class ContinuousMemory(AssistedMemory):
         pending = self.db.execute("""SELECT count(*) FROM memory_candidates WHERE owner_id=?
             AND character_id=? AND permission_version=? AND status='pending'""",
             (*scope[:2], self.memory.access(scope.character_id)[1])).fetchone()[0]
+        unlimited = self.unlimited(grant)
         return dict(mode=setting["mode"] if setting else "closed",
                     full_message_api=self.full_message_api_status(grant, used, now, configured),
                     grant_purpose=json.loads(grant["binding"]).get("purpose") if grant else None,
-                    used=used, sent=sent, maximum=grant["max_calls"] if grant else 0,
-                    expires_at=grant["expires_at"] if grant else None, pending=pending)
+                    used=used, sent=sent, maximum=None if unlimited else (grant["max_calls"] if grant else 0),
+                    expires_at=grant["expires_at"] if grant and not unlimited else None, pending=pending)
 
     def growth(self, scope, setting, field):
         if not isinstance(field,str) or field not in FIELDS:
@@ -355,15 +411,65 @@ class ContinuousMemory(AssistedMemory):
             signature = self.growth_signature(scope,plan["field"],plan["persona_version"],plan["evidence"])
             self.db.execute("INSERT OR IGNORE INTO growth_reviews VALUES (?,?)",(signature,attempt))
 
+    def authorize_unlimited(self, setting, plan, identity, binding, now):
+        # Retain only still-pending work of the very same approved recipient
+        # and scope. Do not rewrite previous attempts or re-enqueue history.
+        old = self.grant(setting) if plan["keep_pending"] else None
+        key = new_id()
+        boundary = old["after_seq"] if old else self.boundary()
+        self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,1,?,0,?,0)",
+                        (key, setting["id"], identity, json.dumps(binding), now, boundary))
+        if old:
+            if self.expired(old, now) or now < old["starts_at"]:
+                raise Rejected("authorization_changed")
+            self.db.execute("""UPDATE cognition_opportunities SET grant_id=?
+                WHERE scope_id=? AND grant_id=? AND status='pending' AND expires_at>?""",
+                (key, setting["id"], old["id"], now))
+        self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1", (setting["id"],))
+        self.db.execute("UPDATE continuous_grants SET enabled=1 WHERE id=?", (key,))
+
+    def switch(self, scope, target):
+        """Move explicit character consent, never the old conversation's work."""
+        setting = self.current(scope)
+        if not setting:
+            return
+        grant = self.grant(setting)
+        follow = False
+        if (target and self.core.schema_v2 and self.follows(grant) and self.api_grant(grant)
+                and grant["starts_at"] <= self.clock() and not self.expired(grant, self.clock())):
+            try:
+                identity, binding = self.api_binding(ready=False)
+                follow = (grant["binding_hash"] == identity and json.loads(grant["binding"]) == binding
+                          and self.memory.access(scope.character_id) == (scope[:2], setting["permission_version"]))
+            except Rejected:
+                pass
+        if not follow:
+            self.change_mode(scope, setting, "closed")
+            return
+        # change_mode retires the previous grant, pending work and admitted
+        # attempts in the same transaction. Usage is counted across scopes.
+        self.change_mode(target, None, "local")
+        new = self.current(target)
+        if setting["mode"] == "paused":
+            self.change_mode(target, new, "paused")
+        self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
+                        (new_id(), new["id"], identity, grant["binding"], grant["max_calls"],
+                         grant["starts_at"], grant["expires_at"], new["after_seq"]))
+
     def command(self, scope, method, req, valid_id):
         if (not scope.conversation_id or req.get("owner_id")!=scope.owner_id
                 or req.keys()-{"method","id"}!={"owner_id","character_id","conversation_id",*COMMANDS[method]}):
             raise Rejected("stale_binding")
-        if method=="cognition_depart":
+        if method in ("cognition_depart", "cognition_switch"):
             with self.db:
-                if self.current(scope):
-                    self.core.reflection.retire_idle()
-                self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE (owner_id,character_id,conversation_id)=(?,?,?) AND mode!='closed'",scope)
+                self.db.execute("BEGIN IMMEDIATE")
+                target = None
+                if method == "cognition_switch":
+                    cid = req["next_conversation_id"]
+                    if not valid_id(cid) or cid == scope.conversation_id:
+                        raise Rejected("invalid_request")
+                    target = self.core.store.conversations.scope(scope.character_id, cid)
+                self.switch(scope, target)
             return {}
         self.memory.access(scope.character_id)
         if self.core.store.conversations.get(scope)["state"]!="active":
@@ -406,18 +512,23 @@ class ContinuousMemory(AssistedMemory):
                 if not plan["items"] or plan["signature"]!=req["signature"]:
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
-            elif method in ("cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize"):
+            elif method in ("cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
+                            "cognition_follow_review", "cognition_follow_authorize"):
+                follow = method.startswith("cognition_follow_")
                 plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"],
-                                                       api=method.startswith("cognition_api_"))
+                                                       api=follow or method.startswith("cognition_api_"), follow=follow)
                 if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:
                     raise Rejected("authorization_changed")
                 now = self.clock()
-                self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
-                self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
-                                (new_id(),setting["id"],identity,json.dumps(binding),req["maximum"],now,
-                                 now+req["days"]*DAY,self.boundary()))
+                if plan.get("unlimited"):
+                    self.authorize_unlimited(setting, plan, identity, binding, now)
+                else:
+                    self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
+                    self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
+                                    (new_id(),setting["id"],identity,json.dumps(binding),req["maximum"],now,
+                                     now+req["days"]*DAY,self.boundary()))
                 self.invalidate_api_reviews()
             return self.status(scope)
 
@@ -444,7 +555,7 @@ class ContinuousMemory(AssistedMemory):
         grant = self.grant(setting)
         scope = self.scope_of(setting)
         if (self.active or setting["mode"]!="local" or not grant or not self.available(scope,now)
-                or not grant["starts_at"]<=now<grant["expires_at"]):
+                or now < grant["starts_at"] or self.expired(grant, now)):
             return
         if json.loads(grant["binding"]).get("purpose") == full_message_claim.LEGACY_PURPOSE:
             return
@@ -458,7 +569,8 @@ class ContinuousMemory(AssistedMemory):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             last = self.db.execute("SELECT max(last_at) FROM (SELECT max(admitted_at) AS last_at FROM continuous_attempts UNION ALL SELECT max(sent_at) FROM continuous_attempts)").fetchone()[0]
-            if (last is not None and now-last<INTERVAL) or self.usage(scope)[0]>=grant["max_calls"]:
+            if ((last is not None and now-last<INTERVAL)
+                    or (not self.unlimited(grant) and self.usage(scope)[0]>=grant["max_calls"])):
                 return
             row = self.db.execute("""SELECT * FROM cognition_opportunities WHERE scope_id=? AND status='pending'
                 AND grant_id=? AND created_at<=? ORDER BY created_at,rowid LIMIT 1""",(setting["id"],grant["id"],now)).fetchone()
@@ -479,7 +591,7 @@ class ContinuousMemory(AssistedMemory):
     def plan_for(self, scope, setting, grant, opp):
         now = self.clock()
         if (not setting or setting["mode"]!="local" or not grant or grant["id"]!=opp["grant_id"]
-                or not grant["starts_at"]<=now<grant["expires_at"] or not opp["created_at"]<=now<opp["expires_at"]
+                or now < grant["starts_at"] or self.expired(grant, now) or not opp["created_at"]<=now<opp["expires_at"]
                 or not self.available(scope,now)):
             raise Rejected("invalidated")
         api = self.api_grant(grant)

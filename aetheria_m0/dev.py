@@ -9,6 +9,8 @@ def configure():
         os.environ.setdefault("AETHERIA_" + name, "1")
     os.environ.setdefault("AETHERIA_EMOTION_PROJECTION", "1")
     os.environ.setdefault("AETHERIA_PROACTIVE_HINTS", "1")
+    # Enables review of an open-ended grant, never grants permission on startup.
+    os.environ.setdefault("AETHERIA_DEV_CONTINUOUS", "1")
 
 
 if __name__ == "__main__":

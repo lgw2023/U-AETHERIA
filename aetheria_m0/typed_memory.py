@@ -91,6 +91,7 @@ def base(memory, scope, permission, mid, version):
 
 
 def propose(memory, scope, permission, raw, eid, data, target):
+    check(data["quote"] == raw["content"], "invalid_output")
     current = base(memory, scope, permission, *target) if target else None
     prefix = "m2." + data["kind"] + "."
     topic = current["topic"] if current else prefix + new_id()
