@@ -10,7 +10,8 @@ JOIN conversations dst ON (dst.id,dst.version,dst.context_generation)=
                           (s.conversation_id,s.conversation_version,s.context_generation)
 JOIN experience_sources x ON (x.owner_id,x.character_id,x.actor_id)=(s.owner_id,s.character_id,s.actor_id)
 JOIN memory_inbox n ON n.source_event_id=x.source_event_id
-JOIN continuous_grants original ON original.id=n.grant_id AND original.binding_hash=g.binding_hash
+JOIN continuous_grants original ON original.id=n.grant_id AND original.binding_hash IN
+    (g.binding_hash,json_extract(g.binding,'$.history_parent'))
 JOIN cognition_scopes src ON (src.id,src.owner_id,src.character_id,src.permission_version)=
                              (n.scope_id,s.owner_id,s.character_id,s.permission_version)
 JOIN conversations c ON (c.id,c.version,c.context_generation)=
@@ -38,6 +39,8 @@ WHERE (s.owner_id,s.character_id,s.conversation_id,s.permission_version)=(clock.
               WHERE link.evidence_id=e.id AND link.memory_id=k.memory_id
                 AND ar.recipient=json_extract(g.binding,'$.chat_recipient')
                 AND ar.binding_hash=json_extract(g.binding,'$.chat_binding')
+                AND NOT EXISTS (SELECT 1 FROM memory_invalidations i WHERE i.memory_id=v.memory_id AND i.version=v.version)
+                AND NOT EXISTS (SELECT 1 FROM memory_version_policy p WHERE p.memory_id=v.memory_id AND p.version=v.version AND p.denied=1)
                 AND v.valid_from<=clock.now AND (v.valid_until IS NULL OR v.valid_until>clock.now)))))
         OR EXISTS (SELECT 1 FROM memory_batch_items b WHERE b.evidence_id=e.id AND b.decision='duplicate')
       )

@@ -25,6 +25,8 @@ class Emotion:
                                key).fetchone()[0]
 
     def evaluate(self, character, subject, memory_id, memory_version, permission, expected, policy, ttl_ms):
+        if getattr(self, "natural_chat", False):
+            return {"candidate_id": None, "status": "no_signal"}
         if (not isinstance(policy, str) or not 1 <= len(policy) <= 64 or policy not in self.policies
                 or (policy == DAILY_POLICY and ttl_ms != DAILY_TTL)
                 or type(ttl_ms) is not int or not 1 <= ttl_ms <= 3_600_000):

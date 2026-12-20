@@ -103,7 +103,7 @@ def command(service, scope, method, req):
             db.execute("BEGIN IMMEDIATE")
         raw, stamp, evidence = service.source(scope, req["source_event_id"])
         text = raw["content"]
-        if admitted_claim(Source(raw["kind"], raw["actor_kind"], text, raw["state"])):
+        if not getattr(ledger, "schema_pipeline", False) and admitted_claim(Source(raw["kind"], raw["actor_kind"], text, raw["state"])):
             raise Rejected("source_ineligible")
         snapshot = service.core.store.context_for_turn(raw["operation"])
         if snapshot:

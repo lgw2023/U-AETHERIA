@@ -46,9 +46,11 @@ def valid(store, scope, version, refs, now):
 
 def live(store, scope, manifest):
     refs = manifest.get("episode_sources", ())
-    if not refs:
-        return True
     try:
+        if manifest.get("growth_sources"):
+            from .evolution_projection import live as live_growth
+            if not all(live_growth(store, scope, ref, store.cognitive.clock()) for ref in manifest["growth_sources"]):
+                return False
         return valid(store, scope, manifest["permission_version"], refs, store.cognitive.clock())
     except (KeyError, ValueError, sqlite3.Error):
         return False
@@ -70,7 +72,7 @@ class Line:
 
 def sources(store, request, permission, *, include_current=False):
     now = store.cognitive.clock()
-    sql = SQL if include_current else SQL + " AND c.id<>dst.id"
+    sql = SQL + (" AND original.binding_hash=g.binding_hash" if include_current else " AND c.id<>dst.id")
     for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", (*request.scope, *permission, now, now)):
         if (ordinary(row["content"], row["source_hash"])
                 and store.live_route(row["operation"]) == request.route):

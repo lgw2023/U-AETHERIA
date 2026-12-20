@@ -93,6 +93,11 @@ def natural_context(self, request, schema_query, prepared):
             projected.sort(key=lambda pair: (sections.index(pair[1]["section"]), pair[1]["memory_id"]))
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
+    if not restricted and route_memory_enabled(request.route) and schema_query is not None:
+        from .evolution_projection import project
+        guidance = project(self.store, request, timestamp, not conversation.units)
+        if guidance:
+            optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
     if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
         from .continuity import valid
         from .hybrid_recall import authority
@@ -100,7 +105,7 @@ def natural_context(self, request, schema_query, prepared):
                 and prepared.index.current(authority(self.store, request), timestamp)):
             notes, covered = [], set()
             for item, refs in prepared.episodes:
-                if item["kind"] == "episode" and conversation.units:
+                if item["kind"] == "episode" and (conversation.units or "companionship" in optional):
                     continue
                 if (item["kind"] == "excerpt" and refs[0]["source"] in covered
                         and len(item["excerpts"][0]) <= 96):
@@ -131,10 +136,12 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
             for payload, ref in fields.values()
         ), reason="no_eligible_field")
         order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
+    if "companionship" in optional:
+        order = tuple(n for k in order for n in (("companionship", k) if k == "memory" else (k,)))
     if "episodes" in optional:
         order = tuple(n for k in order for n in (("episodes", k) if k == "conversation" else (k,)))
     # Last priority. A trimmed style leaves the old budget and hash untouched.
-    style = None if restricted else self.local_emotion_style(scope)
+    style = None if restricted or "companionship" in optional else self.local_emotion_style(scope)
     public = {k: v for k, v in request.route.items() if k != "grant"}
     if (style and schema_query is not None and style_grant(public, request.recipient.grant)
             and timestamp < style.reference["valid_until"]):
@@ -169,6 +176,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         for name in ("persona", "memory", "episodes"):
             if selected.get(name):
                 doc[name] = [unit.value for unit in selected[name]]
+        if selected.get("companionship"):
+            doc["companionship"] = selected["companionship"][0].value
         if selected.get("emotion"):
             doc.update(selected["emotion"][0].value)
         return doc
@@ -285,14 +294,19 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     }
     # Carry original dependencies forward when same-session replies quote an older episode.
     sources = {r["source"]: r for u in selected.get("episodes", ()) for r in u.reference["sources"]}
+    growth = {r["proof"]: r for r in included.get("companionship", ())}
     for unit in selected["conversation"]:
         if unit.reference["assistant_included"]:
             row = self.store.db.execute("SELECT operation FROM conversation_turns WHERE id=?",
                                         (unit.reference["turn_id"],)).fetchone()
             prior = self.store.context_for_turn(row[0]) if row else None
             if prior:
+                for r in prior[1].get("cognitive_manifest", {}).get("growth_sources", ()):
+                    growth[r["proof"]] = r
                 for r in prior[1].get("cognitive_manifest", {}).get("episode_sources", ()):
                     sources[r["source"]] = r
+    if growth:
+        manifest["growth_sources"] = list(growth.values())
     if sources:
         manifest["episode_sources"] = list(sources.values())
     if structured is not None:
