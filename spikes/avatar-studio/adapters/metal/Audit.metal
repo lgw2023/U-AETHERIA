@@ -464,7 +464,7 @@ kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Imag
     float2 root=v[2].xy, tip=v[2].zw;
     float weight=smoothstep(0.f,2.f,(uv.x-root.x)/(tip.x-root.x)) *
                  (1-smoothstep(80.f,215.f,abs(uv.y-tip.y)));
-    if (!v[10].y) uv.y+=18*v[0].w*weight;
+    uv.y+=18*v[0].w*weight;
     float2 priorUV=uv;
     float4 color;
     if (v[6].w) {

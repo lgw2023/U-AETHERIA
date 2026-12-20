@@ -49,6 +49,9 @@ struct FloatDraw {
             for (int i=0;i<7;++i) v[8+i/4][i%4]=p.lips[i];
         }
         v[6].z=float(p.faceBlend);
+        // Keep the legacy shader expression branch-free for byte-exact UV
+        // rounding. The keyed fin already carries its own displacement.
+        if (p.fin>=0) v[0].w=0;
         v[10]={float(p.salute+1),float(p.fin+1),0,0};
         [e setBuffer:status offset:0 atIndex:0];
         [e setBytes:v length:sizeof v atIndex:1];
