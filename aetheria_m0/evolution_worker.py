@@ -17,7 +17,7 @@ from .wire import ProtocolError
 def select(lines, conversation, mode):
     focus = tuple(r for r in lines if r.conversation == conversation)[:8]
     if not focus or mode == "brake":
-        return focus, focus
+        return focus[:1], focus[:1]
     # Reserve slots for older, possibly contradictory messages and recent independent sessions.
     terms = pairs(" ".join(r.text for r in focus))
     others = [r for r in lines if r.conversation != conversation]
@@ -91,7 +91,25 @@ class Worker:
             except (Rejected, sqlite3.Error, KeyError, ValueError):
                 self.cancel()
 
-    def schedule(self, setting, grant, now):
+    def after_turn(self):
+        """Start the correction check off the foreground path, without waiting for batch silence."""
+        d = self.driver
+        if (d.core.retiring or d.core.active or d.core.store.queued() or d.db.in_transaction
+                or (d.batches.task and not d.batches.task.done())):
+            return
+        try:
+            setting = d.current()
+            grant = d.grant(setting)
+            now = d.clock()
+            if (grant and setting["mode"] == "local" and json.loads(grant["binding"]).get("evolution") == SCHEMA
+                    and d.batches.available(d.scope_of(setting), now)):
+                with d.db:
+                    d.db.execute("BEGIN IMMEDIATE")
+                    self.schedule(setting, grant, now, brake_only=True)
+        except (Rejected, sqlite3.Error, KeyError, ValueError):
+            self.cancel()
+
+    def schedule(self, setting, grant, now, *, brake_only=False):
         d, db = self.driver, self.driver.db
         scope = d.scope_of(setting)
         persona = d.core.store.persona
@@ -110,7 +128,7 @@ class Worker:
                 continue
             sessions.add(conversation)
             mode = "brake" if state == "pending" else "reflect"
-            if mode == "reflect" and now < quiet + 45_000:
+            if mode == "reflect" and (brake_only or now < quiet + 45_000):
                 continue
             key = "grow_" + digest([mode, event])[:32]
             if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
@@ -134,7 +152,7 @@ class Worker:
             profile = persona.identity.get(scope[1])
             description = profile["description"]
             payload = dict(mode=mode, learned=learned, focus=list(range(1, len(focus)+1)),
-                           profile=description if description and safe(description, 500) else "",
+                           profile=description if mode == "reflect" and description and safe(description, 500) else "",
                            memories=memories(db, lines, now) if mode == "reflect" else [],
                            completed=[dict(id=i, session=r.conversation, day=r.day, owner=r.text)
                                       for i, r in enumerate(lines, 1)])

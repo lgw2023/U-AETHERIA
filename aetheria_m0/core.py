@@ -868,6 +868,8 @@ class Core:
                 adapter.release_attempt()
             adapter.used_at = time.monotonic()
             self.active = self.checkpoint = self.interrupt_target = None
+            if settled and self.natural_chat:
+                asyncio.get_running_loop().call_soon(self.continuous.evolution.after_turn)
         elif kind == "delta":
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]

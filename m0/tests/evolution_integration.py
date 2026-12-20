@@ -25,10 +25,10 @@ async def scenario(s, realtime):
     assert result["batch"]["evolution"] == SCHEMA
     s.delivery("presence", available=True, cognition_idle=False)
 
-    async def say(text):
+    async def say(text, background=None):
         nonlocal clock
         clock += 10000
-        s.endpoint.responder = lambda *_: "好呀。"
+        s.endpoint.responder = lambda t, archive: "好呀。" if archive is not None or not background else background()
         await completed(s, await submit(s, text))
         return s.endpoint.archives[text]
 
@@ -49,7 +49,7 @@ async def scenario(s, realtime):
         s.scope = target
 
     answer = dict(schema=SCHEMA, mood="joy", summary="讨论了上班路上的阅读节奏。", positive=True,
-                  corrections=[], proposal=None)
+                  corrections=dict(expression_style=False, interaction_preference=False), proposal=None)
     secret = "我的银行卡密码是123456。"
     await say(secret)
     for i in range(2):
@@ -63,20 +63,18 @@ async def scenario(s, realtime):
         assert await process(answer) == MODEL
         assert secret not in str(s.endpoint.requests[-1])
         switch()
-    actual = await say("今天又在通勤。")
-    assert "精简" in str(actual.get("companionship")), actual
-    assert len(actual["companionship"]["recent"]) == 2
-    assert not actual.get("persona") and not actual.get("relationship")
-    print("Pro receipt, source filters, independent sessions and SDK guidance OK", flush=True)
     sent, release = Event(), Event()
 
     def delayed(*_):
         sent.set()
         release.wait(8)
-        return json.dumps(dict(answer, corrections=["expression_style"]))
+        return json.dumps(dict(answer, corrections=dict(expression_style=True, interaction_preference=False)))
 
-    s.endpoint.responder = delayed
-    driver.tick()
+    actual = await say("今天又在通勤。", delayed)
+    assert "精简" in str(actual.get("companionship")), actual
+    assert len(actual["companionship"]["recent"]) == 2
+    assert not actual.get("persona") and not actual.get("relationship")
+    print("Pro receipt, source filters, independent sessions and SDK guidance OK", flush=True)
     try:
         assert await asyncio.to_thread(sent.wait, 5)
         task = driver.evolution.task

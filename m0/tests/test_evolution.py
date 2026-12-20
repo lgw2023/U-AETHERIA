@@ -14,7 +14,7 @@ def answer(**changes):
     proposal = dict(field="expression_style", value="brief", scene="通勤", support=[1, 2], contrary=[],
                     subject="interaction", check="两次均为通勤", until="离开该场景", anchor="")
     return dict(schema=contract.SCHEMA, mood="warm", positive=True, summary="聊了通勤，暂未选好路线。",
-                corrections=[], proposal=dict(proposal, **changes))
+                corrections=dict(expression_style=False, interaction_preference=False), proposal=dict(proposal, **changes))
 
 
 class Shadow(unittest.IsolatedAsyncioTestCase):
@@ -60,6 +60,16 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             contract.parse('{"schema":"companionship_v1","mood":0,"mood":1}', "reflect", 2)
 
+    def test_refusal_is_typed_and_wins_over_proposal(self):
+        conflict = answer()
+        for malformed in (["expression_style"], {"expression_style": True}, dict.fromkeys(contract.SURFACE, 1)):
+            with self.assertRaises(ValueError):
+                contract.parse(json.dumps(dict(conflict, corrections=malformed)), "reflect", 2)
+        conflict["corrections"]["expression_style"] = True
+        result = contract.parse(json.dumps(conflict), "reflect", 2)
+        self.assertEqual(result["corrections"], {"expression_style"})
+        self.assertIsNone(result["proposal"])
+
     def test_same_conversation_never_auto(self):
         lines = self.lines()
         self.assertIsNone(self.run_proposal(answer(), [lines[0], replace(lines[1], conversation=lines[0].conversation)]))
@@ -89,7 +99,7 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
         self.open_scope(self.scope)
         self.assertIsNone(self.run_proposal(answer()))
         self.assertEqual(self.persona.current(self.pair), 2)
-        self.run_proposal(dict(answer(), corrections=["expression_style"], summary=""))
+        self.run_proposal(dict(answer(), corrections=dict(expression_style=True, interaction_preference=False), summary=""))
         self.assertTrue(ledger.locked(self.persona, self.pair, "expression_style"))
         self.assertFalse(self.persona.get(self.char)["fields"])
         self.control("rollback", target_version=2)
