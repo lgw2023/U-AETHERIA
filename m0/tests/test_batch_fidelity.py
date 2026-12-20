@@ -116,7 +116,7 @@ class FidelityTests(unittest.TestCase):
     def test_disclosures_block_the_complete_source_before_sending(self):
         from aetheria_m0.full_message_claim import structured_source
         from aetheria_m0.turn_privacy import sensitive_turn
-        for text in ("薪 资调整为八千", "月薪三万", "口令是假的", "进楼门禁是七一三",
+        for text in ("薪 资调整为八千", "月薪三万", "我月薪三万元", "口令是假的", "进楼门禁是七一三",
                      "我把备用钥匙压在了走廊的地毯底下", "病历上写的是测试数据"):
             source = "下周我去赶集。" + text
             self.assertTrue(sensitive_turn(source), text)
