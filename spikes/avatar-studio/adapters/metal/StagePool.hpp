@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include "FloatRig.hpp"
+#include "FaceBinding.hpp"
 #include <memory>
 #include <fcntl.h>
 #include <unistd.h>
@@ -60,9 +61,17 @@ struct StagePool {
         if (plates) {
             floating=index[@"rig"];
             validateFloatRig(floating,images);
+            if (NSString *key=floating[@"portrait"]) @autoreleasepool {
+                if (auto issue=Coverage::portrait(decode(file,start,images[key]))) check(false,issue);
+            }
             return true;
         }
         validate();
+        check([images[@"mouth"][3] isEqual:@1360] && [images[@"mouth"][4] isEqual:@80],"mouth atlas");
+        @autoreleasepool {
+            if (auto issue=Coverage::stage(index,decode(file,start,images[@"eyes"]),
+                                           decode(file,start,images[@"mouth"]))) check(false,issue);
+        }
 #ifdef NATIVE_DESKTOP
         prepareWalk();
 #endif

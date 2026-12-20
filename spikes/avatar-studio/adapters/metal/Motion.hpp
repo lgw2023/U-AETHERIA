@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cmath>
 #include <optional>
 #include <simd/simd.h>
@@ -48,6 +49,10 @@ struct Pose {
     simd_float4 floating = {0,0,1,0};
     NSString *frameKey = nil;
     bool mirror = false;
+    double focus = 0;
+    bool articulating = false;
+    unsigned viseme = 0;
+    std::array<float,7> lips{1};
 };
 struct Range {
     double low = 0, high = 0;
@@ -67,6 +72,21 @@ static double ease(double x) {
     return x < .5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
 }
 #include "Attention.hpp"
+// Stored with each adapter's candidate, so a discarded frame cannot
+// advance the vertical filter. Each rig retains its own idle target/rate.
+struct VerticalLook {
+    double aim=0, value=0;
+    void input(Event e) {
+        if (e.type==Input::move || e.type==Input::press ||
+            e.type==Input::touch || e.type==Input::redirect)
+            aim=clamp(e.y,-1.,1.);
+    }
+    double sample(double idle,double focus,double mix) {
+        double target=idle+(aim-idle)*focus;
+        value+=(target-value)*mix;
+        return value;
+    }
+};
 #include "StageMotion.hpp"
 #include "FloatMotion.hpp"
 struct Motion {
@@ -89,7 +109,9 @@ struct Motion {
         pending.cancelInvitation();
         changed = true;
     }
+    NSString *voicedCommand=nil, *candidateVoice=nil;
     void publish(Pose p, double t) {
+        voicedCommand=candidateVoice;
         stage = pending;
         floating = nextFloat;
         if (p.wave >= 0 || stage.workReply>=0) waveRequested = false;
@@ -148,7 +170,8 @@ struct Motion {
     bool active = false;
     // R-P9.3 can supply one local playback sample per frame. Silence (0)
     // overrides the fallback too. Never latch a sample across deliveries.
-    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt, bool narrating = false) {
+    bool next(double t, Event event, Pose &p, optional<double> mouthOpen = nullopt, bool narrating = false,
+              unsigned viseme = 0, uint64_t speechRevision = 0) {
         double u = fmod(t, 8.);
         auto pulse = [&](double a, double b, double c, double d) {
             return smooth((u - a) / b) - smooth((u - a - b - c) / d);
@@ -213,6 +236,13 @@ struct Motion {
         candidate.sample(t, event, {h, g, false, breath});
         p = caps.map(candidate.pose);
         p.touch = candidate.phase != Attention::idle;
+        p.focus = candidate.focus();
+        // A packet lease can outlive local speech. Once local playback owns
+        // this command, silence must not revive the legacy procedural mouth.
+        NSString *command=live ? packet[@"command_id"] : nil;
+        candidateVoice=(narrating || [command isEqual:voicedCommand]) ? command : nil;
+        if (!narrating && candidateVoice && speaking && !mouthOpen && !floating.rig[@"portrait"])
+            mouthOpen=0.;
         double eye = abs(p.g - shown.g);
         // PoseCadence compares fractions of the original [-1,1] parameter range.
         // The sampled envelope scales the pose, not the clock.
@@ -226,7 +256,13 @@ struct Motion {
                         : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
         if (floating.rig) {
             nextFloat = floating;
-            nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating);
+            if (speechRevision!=floating.speechRevision) {
+                // Replacement speech can arrive without a silent display tick.
+                nextFloat.speechRevision=speechRevision;
+                nextFloat.lips={1};
+            }
+            nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating,viseme);
+            due |= p.articulating!=shown.articulating || p.lips!=shown.lips || p.viseme!=shown.viseme;
             due |= age >= 1000./24 || p.blink!=shown.blink || p.open!=shown.open ||
                    p.frameKey!=shown.frameKey || p.travel || p.face!=shown.face || p.faceBlend!=shown.faceBlend;
         }
@@ -246,6 +282,8 @@ struct Motion {
                 visual = local;
             }
             pending.step(p,t,event,visual,waveRequested,mouthOpen);
+            p.articulating=narrating && mouthOpen && isfinite(*mouthOpen);
+            due |= p.articulating!=shown.articulating;
             // Crossfade only between stationary faces of the same outfit.
             // The candidate clock advances only when the frame is published.
             if (pending.turnFaceActive != stage.turnFaceActive && live &&

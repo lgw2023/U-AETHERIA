@@ -9,16 +9,25 @@ static inline void validateFloatRig(NSDictionary *rig, NSDictionary *images) {
         return [n isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)n)!=CFBooleanGetTypeID()
             && [n doubleValue]>=lo && [n doubleValue]<=hi;
     };
-    check(exact(rig,@[@"faces",@"states",@"tracks",@"zones",@"patches",@"period",@"pivot",@"tip",@"lid",@"vowel"])
-          && number(rig[@"period"],3,8),"float rig");
+    check([rig isKindOfClass:NSDictionary.class],"float rig");
+    NSArray *keys=@[@"faces",@"states",@"tracks",@"zones",@"patches",@"period",@"pivot",@"tip",@"lid",@"vowel"];
+    NSString *atlas=rig[@"portrait"];
+    if (atlas) {
+        check([atlas isEqual:@"portrait/eyes-lips-v1"] && images[atlas],"portrait capability");
+        keys=[keys arrayByAddingObject:@"portrait"];
+    }
+    check(exact(rig,keys) && number(rig[@"period"],3,8),"float rig");
     NSArray *faces=rig[@"faces"];
     check(array(faces,8) && images.count<=48,"float faces");
     auto image = [&](id name) {
-        check([name isKindOfClass:NSString.class] && [name length]<=64 && images[name],"float image");
+        check([name isKindOfClass:NSString.class] && [name length]<=64 && images[name] && ![atlas isEqual:name],"float image");
     };
     for (id name in faces) image(name);
-    for (NSArray *a in images.allValues)
-        check([a[3] isEqual:@543] && [a[4] isEqual:@724],"float dimensions");
+    for (NSString *key in images) {
+        NSArray *a=images[key];
+        bool detail=[atlas isEqual:key];
+        check([a[3] isEqual:@(detail ? 1152 : 543)] && [a[4] isEqual:@(detail ? 1152 : 724)],"float dimensions");
+    }
     auto face = [&](id n) { return number(n,0,7) && [n doubleValue]==[n intValue]; };
     check(face(rig[@"lid"]) && face(rig[@"vowel"]),"float donors");
     NSDictionary *states=rig[@"states"];

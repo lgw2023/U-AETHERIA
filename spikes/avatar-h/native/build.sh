@@ -19,4 +19,4 @@ xcrun swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization -w
 cp Stage.metal "$out/"
 swiftlib=$(dirname "$(xcrun -f swiftc)")/../lib/swift/macosx
 bash ../avatar/native/build.sh "$out" -DAETHERIA_OPTIONAL_SKIN -I"$out" -I"$PWD/native" \
-    "$out/HNative.o" -L"$swiftlib" -L/usr/lib/swift -L"$png/lib" -lpng16 "$@"
+    "$out/HNative.o" -L"$swiftlib" -L/usr/lib/swift "$png/lib/libpng16.a" -lz "$@"

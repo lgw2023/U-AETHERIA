@@ -9,6 +9,8 @@
 #include <memory>
 #include <mach/mach_time.h>
 
+#include "SpeechShape.hpp"
+
 namespace {
 template<typename T>
 bool readProperty(AudioObjectID object, AudioObjectPropertySelector selector,
@@ -80,7 +82,7 @@ AVAudioPCMBuffer *chime(AudioCue cue) {
 // Single producer / single consumer. Only the source node advances the clock.
 // All allocations, framework calls and UI notifications stay off its render path.
 struct Clock {
-    struct Pose { uint64_t when; double seconds; float open; };
+    struct Pose { uint64_t when; double seconds; float open; unsigned shape; };
     static constexpr unsigned capacity = 1 << 22;
     std::unique_ptr<float[]> fifo;
     std::atomic<uint64_t> written{0}, consumed{0};
@@ -90,6 +92,7 @@ struct Clock {
     std::array<Pose, 128> poses;
     std::atomic<unsigned> published{0}, delivered{0};
     double hz = 0, ticksPerSecond = [AVAudioTime hostTimeForSeconds:1];
+    std::unique_ptr<SpeechShape> shapes;
     bool speech = true;
     unsigned window = 0;
     double squares = 0;
@@ -103,12 +106,23 @@ struct Clock {
             n > capacity - (start - consumed.load())) return false;
         if (!hz) {
             hz = pcm.format.sampleRate;
+            if (speech) {
+                shapes=std::make_unique<SpeechShape>();
+                shapes->configure(hz);
+            }
             fifo.reset(new float[speech ? capacity : n]);
         } else if (!speech) return false;
         if (hz != pcm.format.sampleRate) return false;
         for (unsigned i = 0; i < n; ++i) {
             float x = pcm.floatChannelData[0][i];
             fifo[(start+i)%capacity] = std::isfinite(x) ? std::clamp(x, -1.f, 1.f) : 0;
+        }
+        // Publish only completed windows. A short final buffer cannot
+        // overwrite the previous tag or race a partially consumed hop.
+        if (shapes) {
+            unsigned hop=shapes->hop;
+            for (uint64_t b=start/hop+1; b<=(start+n)/hop; ++b)
+                shapes->tags[b%SpeechShape::blocks]=shapes->classify(fifo.get(),capacity,b*hop);
         }
         written = start+n;
         return true;
@@ -138,7 +152,9 @@ struct Clock {
             unsigned head = published.load();
             if (head-delivered.load() < poses.size()) {
                 poses[head%poses.size()] = {host + uint64_t(i*ticksPerSecond/hz),
-                    pos/hz, speech && !cancelled ? envelope : 0.f};
+                    pos/hz, speech && !cancelled ? envelope : 0.f,
+                    shapes && envelope>0 && !cancelled ?
+                        unsigned(shapes->tags[(pos/shapes->hop)%SpeechShape::blocks]) : 0u};
                 published = head+1;
             }
             squares = window = 0;
@@ -163,7 +179,7 @@ struct Clock {
 @public
     std::shared_ptr<Clock> clock;
     dispatch_queue_t worker;
-    AudioPose pose;
+    void (^pose)(double, float, unsigned);
     dispatch_block_t finished;
 }
 - (void)begin:(dispatch_block_t)produce;
@@ -284,7 +300,7 @@ struct Clock {
         }
         if (pose && clock->speech) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!self->clock->cancelled) self->pose(sample.seconds, sample.open);
+                if (!self->clock->cancelled) self->pose(sample.seconds, sample.open, sample.shape);
             });
         }
     }
@@ -307,6 +323,11 @@ struct Clock {
     });
 }
 @end
+
+#if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
+#include <cassert>
+#include "OfflinePlayback.inc"
+#endif
 
 @implementation AudioEngine {
     AudioPlayback *_current;
@@ -342,6 +363,8 @@ struct Clock {
 - (void)stop {
     AudioPlayback *old = _current;
     _current = nil;
+    if (old && old->clock->speech) ++_speechRevision;
+    _viseme = 0;
     [old cancel];
     if (_onPose && old && old->clock->speech) _onPose(0, 0);
 }
@@ -365,7 +388,15 @@ struct Clock {
         AVSpeechUtteranceMaximumSpeechRate) : AVSpeechUtteranceDefaultSpeechRate;
 }
 
-- (AudioPlayback *)makePlayback { return [AudioPlayback new]; }
+- (AudioPlayback *)makePlayback {
+#if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
+    OfflinePlayback *item = [OfflinePlayback new];
+    item.route = 1;
+    return item;
+#else
+    return [AudioPlayback new];
+#endif
+}
 
 - (AudioPlayback *)prepare:(BOOL)speech {
     if (_quiet || _muted || !_volume || (speech ? !_readReplies : (!_feedback || _current))) return nil;
@@ -373,11 +404,15 @@ struct Clock {
     AudioPlayback *item = _current = [self makePlayback];
     item->clock->volume = _volume;
     item->clock->speech = speech;
+    if (speech) ++_speechRevision;
     __weak AudioEngine *weak = self;
     __weak AudioPlayback *expected = item;
-    item->pose = ^(double seconds, float open) {
+    item->pose = ^(double seconds, float open, unsigned shape) {
         AudioEngine *engine = weak;
-        if (engine && engine->_current == expected && engine.onPose) engine.onPose(seconds, open);
+        if (engine && engine->_current == expected) {
+            engine->_viseme = shape;
+            if (engine.onPose) engine.onPose(seconds, open);
+        }
     };
     item->finished = ^{
         AudioEngine *engine = weak;

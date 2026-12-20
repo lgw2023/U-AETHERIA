@@ -76,12 +76,14 @@ struct StageDraw {
             if (p.color) bind(4, [@"ice" stringByAppendingString:prior]);
             rows[28].z = p.faceBlend;
         }
-        if (!p.face && (kind==0 || kind==5 || kind==6)) {
+        auto face=FaceBinding::bind(chart,p);
+        rows[31].x=face.eyes==FaceBinding::pupils;
+        if (face.eyes==FaceBinding::layered) {
             bind(1,@"eyes");
             controls(15,chart[@"optics"],48);
             rows[27] = p.brows;
         }
-        if (p.open && (kind==0 || kind==5 || kind==6)) bind(2,@"mouth");
+        if (p.open && face.mouth==FaceBinding::envelope) bind(2,@"mouth");
         if (kind==0 || kind==5 || kind==6) bind(17,@"hair");
         if (p.color && kind!=4 && (kind!=1 || [step[1] intValue]<=30) &&
             (kind!=2 || [step[1] intValue]>=7)) {
