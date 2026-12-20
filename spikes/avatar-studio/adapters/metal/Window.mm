@@ -1017,7 +1017,7 @@ struct PulseFrame {
 #endif
 - (void)consume:(NSDictionary *)packet {
     NSString *prior = self->_motion.packet[@"command_id"];
-    BOOL accepted = !self->_paused && !self->_stopped && self->_motion.accept(packet, wall());
+    BOOL accepted = !self->_paused && !self->_stopped && self->_motion.acceptBound(packet, wall());
     if (self->_desktop) {
         id inv = accepted ? packet[@"invite"] : nil;
         NSString *event = inv == NSNull.null ? nil : inv[@"event_id"];
@@ -1082,10 +1082,7 @@ struct PulseFrame {
     _motion.binding = [NSJSONSerialization JSONObjectWithData:[args[4] dataUsingEncoding:NSUTF8StringEncoding]
                                                       options:0
                                                         error:nil];
-    check(exact(_motion.binding, @[ @"core_epoch", @"presentation_generation" ]) &&
-              hexID(_motion.binding[@"core_epoch"], 32) &&
-              positive(_motion.binding[@"presentation_generation"]),
-          "binding");
+    check(Motion::validBinding(_motion.binding), "binding");
     _generation = [_motion.binding[@"presentation_generation"] integerValue];
     NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
 #endif
@@ -1165,6 +1162,12 @@ struct PulseFrame {
                !self->_stopped && !self->_paused;
     };
     desktop.apply = ^(NSDictionary *binding, id packet) {
+        // NSNumber compares true equal to 1. Reject malformed scopes before
+        // comparing, and never clear sequence history on a malformed frame.
+        if (binding && !Motion::validBinding(binding)) {
+            [self consume:nil];
+            return;
+        }
         binding = binding ?: @{};
         if (![self->_motion.binding isEqual:binding]) {
             [self cancelPulse];
@@ -1205,8 +1208,7 @@ struct PulseFrame {
         self->_displayed = 0;
         self->_pulsing = NO;
         [self open];
-        self->_motion.floating.seen = [self->_motion.packet[@"sequence"] longLongValue];
-        self->_motion.floating.reviewing = [self->_motion.packet[@"hasPendingReflection"] boolValue];
+        self->_motion.seedFeedback();
         [self->_window orderFrontRegardless];
         [desktop positionBadges];
     };

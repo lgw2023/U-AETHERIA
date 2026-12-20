@@ -145,6 +145,19 @@ struct Motion {
         shown = p;
         last = t;
     }
+    static bool validBinding(id scope) {
+        return exact(scope,@[@"core_epoch",@"presentation_generation"]) &&
+               hexID(scope[@"core_epoch"],32) && positive(scope[@"presentation_generation"]);
+    }
+    // The offline motion fixtures have no peer. A live peer must always
+    // present both keys, even immediately after a null binding.
+    bool acceptBound(NSDictionary *p, double now) {
+        return validBinding(binding) && accept(p,now);
+    }
+    void seedFeedback() {
+        stage.feedbackSequence=floating.seen=[packet[@"sequence"] longLongValue];
+        stage.reviewPending=floating.reviewing=[packet[@"hasPendingReflection"] boolValue];
+    }
     bool accept(NSDictionary *p, double now) {
         if (![p isKindOfClass:NSDictionary.class]) return false;
         NSMutableArray *keys = [@[@"core_epoch", @"presentation_generation", @"sequence",
