@@ -295,3 +295,13 @@ test('ambiguous natural speech prefix is preserved when it is not a header', asy
     assert.equal(await new Response(filtered).text(), raw)
   }
 })
+
+test('isolated turns receive retention guidance only in the system message', async () => {
+  const { naturalInstructions, validateArchive } = await import('../../aetheria_m0/live_transport.mjs')
+  const isolated = {version: 1, turns: [], local_date: '2026-12-20 周日 上午 08:30',
+    identity: {display_name: 'Fixture', description: '', language: 'zh'}, no_retention: true}
+  validateArchive(isolated, true, false, false, true)
+  assert.match(naturalInstructions(isolated), /整条不写入长期记忆/)
+  assert.throws(() => validateArchive({...isolated, memory: []}, true, false, false, true))
+  assert.throws(() => validateArchive({...isolated, no_retention: 'yes'}, true, false, false, true))
+})

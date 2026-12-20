@@ -266,6 +266,9 @@ export function naturalInstructions(archive) {
         + (archive.memory.every(external) ? '这次提供的长期记忆全部属于第三方。' : ''),
     ] : []),
     '日程只复述能确认的新日期，不报提前或推迟的天数。',
+    ...(archive.no_retention ? [
+      '本条整条不写入长期记忆，连同其中的安排也不会保存。不要重复私密内容或说记下、记得、已安排、会提醒。若涉及计划或记忆请求，明确说这条没有存为长期记忆，可以请对方把要记的普通事情单独再说一次。不能声称已删除聊天记录。'
+    ] : []),
   ].join('\n')
 }
 
@@ -287,6 +290,9 @@ export function validateArchive(archive, memoryAllowed, personaAllowed, styleAll
     if (typeof archive?.local_date !== 'string' || !/^\d{4}-\d{2}-\d{2} 周[一二三四五六日] (?:凌晨 0[0-5]|上午 (?:0[6-9]|1[01])|中午 1[23]|下午 1[4-7]|晚上 (?:1[89]|2[0-3])):[0-5]\d$/u.test(archive.local_date))
       throw Error('unapproved_context_category')
     keys.push('local_date')
+    if (archive.no_retention === true && !archive.memory && !archive.persona &&
+        !archive.CURRENT_EMOTION_STYLE && archive.turns?.length === 0 && archive.identity?.description === '')
+      keys.push('no_retention')
   }
   if (styleAllowed && archive?.CURRENT_EMOTION_STYLE !== undefined) {
     const style = archive.CURRENT_EMOTION_STYLE
@@ -494,7 +500,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
     const generation = generationOptions(config, admission.guidance?.schema, body)
     const system = naturalInstructions(archive)
-    const context = marker + JSON.stringify({ ...archive, turns: archive.turns.length ? archive.turns : undefined })
+    const context = marker + JSON.stringify({ ...archive, no_retention: undefined, turns: archive.turns.length ? archive.turns : undefined })
     const render = context => JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true,
       ...generation,

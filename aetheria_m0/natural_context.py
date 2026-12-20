@@ -23,7 +23,8 @@ def natural_context(self, request, schema_query, prepared):
     timestamp = self.clock()
     scope, budget = request.scope, request.budget
     identity, policy = self.live_permission(scope, request.recipient, request.route)
-    restricted = current_only(request.user_input) or sensitive_turn(request.user_input)
+    sensitive = sensitive_turn(request.user_input)
+    restricted = current_only(request.user_input) or sensitive
     if restricted:
         conversation = block("conversation", (), reason="current_input_only")
         cutoff, skipped, reply_stripped = 0, {}, 0
@@ -64,11 +65,11 @@ def natural_context(self, request, schema_query, prepared):
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-                   reply_stripped, persona_on, strategy, optional, structured, schema_query)
+                   reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive)
 
 
 def compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-        reply_stripped, persona_on, strategy, optional, structured, schema_query):
+        reply_stripped, persona_on, strategy, optional, structured, schema_query, *, isolated=False):
     from .cognitive import ContextUnit, block, CognitiveContextSnapshot, VERSION
     scope, budget = request.scope, request.budget
     order = budget.order
@@ -110,6 +111,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         }
         if request.route.get("reply_schema") == "natural_chat_v1":
             doc["local_date"] = local_date
+            if isolated:
+                doc["no_retention"] = True
         for name in ("persona", "memory"):
             if selected.get(name):
                 doc[name] = [unit.value for unit in selected[name]]

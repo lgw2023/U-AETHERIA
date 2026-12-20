@@ -51,6 +51,8 @@ def current_only(text):
 def sensitive_turn(text):
     """Do not reuse a sensitive exchange as background in later live requests."""
     from .memory_extractor import SENSITIVE
+    from .local_disclosure import disclosure
     normalized = compact(text)
-    return bool(SENSITIVE.search(normalized) or any(
-        word in normalized for word in ("工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))
+    joined = "".join(c for c in normalized if c.isalnum())
+    return bool(SENSITIVE.search(normalized) or SENSITIVE.search(joined) or disclosure(normalized) or any(
+        word in joined for word in ("工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))
