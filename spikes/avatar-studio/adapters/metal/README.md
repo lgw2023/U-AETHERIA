@@ -189,6 +189,7 @@ python3 float_pack.py "$SAMPLE" "$OUT/portrait.avatar" --portrait "$P0"
 xcrun clang++ -std=c++20 -O3 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FloatTests.mm -o "$OUT/FloatTests"
 "$OUT/FloatTests" "$OUT/portrait.avatar" Audit.metal "$OUT/matrix"
 python3 portrait_check.py "$OUT/matrix"
+python3 portrait_routes_check.py "$OUT/FloatTests" "$OUT/portrait.avatar"
 bash ../../../avatar/native/audio_tests.sh
 bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
 ```
@@ -198,6 +199,21 @@ bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
 - 图集按每行三格、每格 384 × 192 原像素排列。0–2 是补底与遮挡、眼白和虹膜，3–14 是四档上下睑与眼裂，15 是眉，16 用 Alpha 保存逐列睑线中心，17 是肤底和七种嘴型。仅 E02 注册了独立眼部。其余表情保留自己的眼神，朗读时仍可切换嘴型。吃饭、工作与步态按原轨道播放。
 - 眼裂随睑线连续变形，虹膜高光整体在遮罩内移动。原画右下为正，水平和垂直行程分别限制为 ±7、±4 原像素。闭眼约 116 ms，停留 34 ms，睁眼约 126 ms。最终合成保留底图 Alpha。嘴型统一锚定 E02 闭口中心 (545.5, 596.5)，先对齐尺寸、再按权重混合。发音顺序为闭口、微开、A、I、U、E、O。
 - 音频生产端每 10 ms 分析最近 30 ms 的 PCM，按 12 个对数频带与本机普通话元音样本的归一化谱形做近似匹配。低置信度或轻声过渡用微开，静音、停读与打断立即收口。播放线程按已消费样本取对应标签，不预测未来发音。未使用文本时间估计、麦克风或新增云端请求。这是视觉近似，未对其他音色或语言保证逐音素准确率。
+
+### F-P3 · 原件盘点与回归边界（2026-12-20）
+
+核对本机原件与两处 Drive 交接清单，六组共 7 个 PSD、61 张 PNG 的 SHA-256 全部相符。下表尺寸指现有参考画布。缺件组保持原画，不跨表情或跨服装套用分层。
+
+| 目标 | 已有文件或目录（相对各自交接包） | 尺寸 | 仍需画师提供 |
+| --- | --- | --- | --- |
+| 大肥鱼 E01、E03–E08 | 样本清单 `sample.json` 中的 `full/E01`、`full/E03` 至 `full/E08` 均为单帧 RGBA。P0 的 E1 睁眼、E2 眨眼两组均按 E02 配准 | 1086 × 1448 | 每张脸各自的左右眼补底、眼白、完整虹膜与高光、上下睑、眼裂蒙版和刘海遮挡。睁眼、约 1/3、2/3 和全闭需原位对齐。E06 保留闭眼笑的默认姿态 |
+| 大肥鱼挥手 | R01 的 E02 静态 PSD，含手与袖口可见区域 | 1086 × 1448 | 肩后衣身补底、上下臂、袖口前后片、手掌，附抬手、摆动和收手姿态 |
+| 大肥鱼尾鳍 | R01 的 Tail、Fluke 静态分区 | 1086 × 1448 | 尾柄、鳍根补底、分层尾鳍，附中位、两端和回中关键帧及循环时序 |
+| 栖光 C03 工作装挥手 | W01 工作装整图和持书、合书姿态。手势 PSD 对应日常装 | 1086 × 1448 | 按 W01 配准的衣身补底、袖口、手臂与手掌，附挥手关键姿态和遮挡顺序 |
+
+请交付可编辑 PSD 或原位透明 PNG 组，标明画面左右、支点、层序与参考母版。单张合成预览不能用于绑定。
+
+上述 `FloatTests` 对 v1 的七个未配准槽分别测试静默和发音，并遍历各动作轨道的每一步。在姿态不变时改变注视和眨眼，整帧 BGRA 必须不变。以已配准槽左右注视产生差异为正例。新增读回仅在内存中比较，原矩阵文件名和数量不变。`portrait_routes_check.py` 逐一把图集误接到八个表情槽和三条动作轨道，要求加载器在输出首帧前拒绝。通过这些检查只能说明旧包没有串用眼层，新增追视和动作仍待原件与专项验收。
 
 ## Q 版共用互动验收
 

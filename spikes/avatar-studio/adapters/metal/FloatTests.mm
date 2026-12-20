@@ -14,12 +14,12 @@ int main(int argc, char **argv) {
         check(rig && !r.pool.resident,"lazy float archive");
         r.setup(@(argv[2]));
         int count=0;
-        auto draw=[&](Pose p, NSString *label=nil, bool fault=false) {
+        auto draw=[&](Pose p, NSString *label=nil, bool fault=false, bool readback=false) -> Buffer {
             @autoreleasepool {
                 check(r.pose(p,false),"pose");
                 auto cmd=r.encode(false,fault);
                 Buffer buf=nil;
-                if (label) {
+                if (label || readback) {
                     buf=[r.dev newBufferWithLength:r.w*r.h*4 options:MTLResourceStorageModeShared];
                     auto b=[cmd blitCommandEncoder];
                     [b copyFromTexture:r.full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
@@ -39,6 +39,7 @@ int main(int argc, char **argv) {
                         label.UTF8String,p.face,p.floating.x,p.floating.y,p.floating.z,p.floating.w,p.blink,p.open);
                 }
                 if (!fault) ++count;
+                return buf;
             }
         };
         bool portrait=rig[@"portrait"]!=nil;
@@ -55,6 +56,30 @@ int main(int argc, char **argv) {
                 for (double x:{-1.,1.}) for (double y:{-1.,1.})
                     draw({.g=x,.blink=i/12.,.dy=y});
             }
+            // A speaking plate can sample the mouth atlas without owning its eyes.
+            // Compare the entire surface so leaks outside the eye box count too.
+            auto sample=[&](Pose p) { return draw(p,nil,false,true); };
+            auto same=[](Buffer a, Buffer b) {
+                return a.length==b.length && !memcmp(a.contents,b.contents,a.length);
+            };
+            check(!same(sample({.g=-1}),sample({.g=1})),"registered gaze inactive");
+            auto fixedEyes=[&](Pose p) {
+                Buffer original=sample(p);
+                p.g=-1;
+                p.dy=1;
+                check(same(original,sample(p)),"gaze leaked into fixed eyes");
+                p.g=1;
+                p.dy=-1;
+                p.blink=1;
+                check(same(original,sample(p)),"blink leaked into fixed eyes");
+            };
+            for (int face=1;face<8;++face) {
+                fixedEyes({.face=face});
+                fixedEyes({.face=face,.articulating=true,.viseme=2,.lips={0,0,1}});
+            }
+            for (NSArray *track in [rig[@"tracks"] allValues])
+                for (NSArray *step in track)
+                    fixedEyes({.frameKey=step[0],.mirror=[step[2] boolValue]});
             // Exercise the production clock including short vowels, a
             // silence in the middle of a word and cancellation.
             Motion timed;
