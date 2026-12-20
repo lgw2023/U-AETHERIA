@@ -327,3 +327,35 @@ test('save settings select fixed instructions only on approved memory routes', a
   for (const save_mode of ['saved', true, {}, null])
     assert.throws(() => validateArchive({ ...base, save_mode }, true, false, false, true))
 })
+
+test('strip repeated face controls across bytes, text blocks and intervening frames', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected, expression] of [
+    ['<pout>甲<happy>乙</face:happy>', '甲乙', []],
+    ['<face:sad>甲<face:happy><face:unknown>乙</face>', '甲乙', ['sad']],
+    ['甲<face:happy>乙<3 <fax> <face', '甲乙<3 <fax> <face', []],
+    ['甲<face:unfinished', '甲', []],
+    ['<<happy>甲</happy><face:bad>末尾', '<甲末尾', []],
+  ]) {
+    for (let i = 0; i <= input.length; i++) {
+      const values = []
+      const events = [
+        { type:'content_block_start', content_block:{ type:'text', text:input.slice(0, i) } },
+        { type:'content_block_stop' }, { type:'ping' },
+        { type:'content_block_start', content_block:{ type:'text', text:'' } },
+        ...[...input.slice(i)].map(text => ({ type:'content_block_delta', delta:{ type:'text_delta', text } })),
+        { type:'message_stop' },
+      ]
+      const raw = events.map(e => 'data: '+JSON.stringify(e)+'\r\n\r\n').join('')
+      const source = new ReadableStream({start(c) {
+        for (const b of new TextEncoder().encode(raw)) c.enqueue(Uint8Array.of(b))
+        c.close()
+      }})
+      const out = await new Response(source.pipeThrough(publicEvents({}, v => values.push(v)))).text()
+      const frames = out.trim().split('\n\n').map(line => JSON.parse(line.slice(6)))
+      assert.deepEqual(frames.map(e => e.type), events.map(e => e.type))
+      assert.equal(frames.map(e => e.delta?.text ?? e.content_block?.text ?? '').join(''), expected)
+      assert.deepEqual(values, expression)
+    }
+  }
+})

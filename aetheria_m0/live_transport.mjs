@@ -52,60 +52,81 @@ function exceeded(witness, cause, limit) {
   throw Error(cause)
 }
 
-// Reserve one leading control header for natural chat only. It must leave
-// the stream BEFORE both the SDK (including prefixes) and recovery files.
 const faces = new Set(['neutral', 'happy', 'surprised', 'shy', 'pout', 'annoyed',
   'warm_laugh', 'serious', 'sad', 'comfort'])
 
-function faceHeader(onFace) {
-  const marker = '<face:'
-  let prefix = '', done = false
-  // Delay only ambiguous text (e.g. a literal "<") until it is known
-  // whether this is a header. Preserve untagged speech even at block end.
+// Only the first leading canonical control may select an expression. Strip
+// repeated, closing and shorthand controls before SDK delivery and recovery.
+function faceControls(onFace) {
+  const markers = ['<face:', '</face:', '</face>', ...[...faces].flatMap(f => ['<' + f + '>', '</' + f + '>'])]
+  let leading = true, name = null, prefix = ''
   const pending = []
-  return (event, emit) => {
-    if (done) return emit()
+  const drain = () => {
+    for (const frame of pending) frame.emit(frame.changed)
+    pending.length = 0
+  }
+  // Preserve literal comparisons and non-protocol tags in their original
+  // frames, even if the prefix spans empty deltas or content blocks.
+  const literal = () => {
+    if (prefix) leading = false
+    prefix = ''
+    drain()
+  }
+  const accept = (event, emit) => {
     const block = event?.type === 'content_block_start' && event.content_block?.type === 'text'
       ? event.content_block : event?.type === 'content_block_delta' && event.delta?.type === 'text_delta'
       ? event.delta : null
-    const raw = prefix + (typeof block?.text === 'string' ? block.text : '')
-    const text = raw.trimStart()
-    if (block && typeof block.text === 'string' && block.text && text !== marker &&
-        marker.startsWith(text) && raw.length <= 32) {
-      pending.push({ block, emit })
-      prefix = raw
-      return
+    if (event?.type === 'message_stop') literal()
+    const frame = { block, emit, changed: false }
+    pending.push(frame)
+    if (typeof block?.text === 'string') {
+      const raw = block.text
+      let text = ''
+      for (const ch of raw) {
+        if (name !== null) {
+          if (ch === '>' || ch === '\n' || ch === '\r') {
+            if (leading && ch === '>' && faces.has(name)) onFace(name)
+            leading = false
+            name = null
+          } else if (name.length <= 32) name += ch
+          continue
+        }
+        if (prefix && !markers.some(tag => tag.startsWith(prefix + ch))) {
+          leading = false
+          prefix = ''
+        }
+        if (ch === '<') {
+          prefix = '<'
+        } else if (prefix) prefix += ch
+        else if (ch.trim()) leading = false
+        text += ch
+        if (!prefix || !markers.includes(prefix)) continue
+        if (prefix === '<face:' || prefix === '</face:') {
+          if (prefix[1] === '/') leading = false
+          name = ''
+        } else leading = false
+        let left = Math.max(0, prefix.length - text.length)
+        text = text.slice(0, -prefix.length)
+        for (let i = pending.length - 2; left && i >= 0; --i) {
+          const part = pending[i]
+          if (!part.block?.text) continue
+          const take = Math.min(left, part.block.text.length)
+          part.block.text = part.block.text.slice(0, -take)
+          part.changed = true
+          left -= take
+        }
+        prefix = ''
+      }
+      block.text = text
+      frame.changed = text !== raw
     }
-    const header = text.startsWith(marker)
-    for (const part of pending) {
-      if (header) part.block.text = ''
-      part.emit(header)
-    }
-    pending.length = 0
-    if (!block || typeof block.text !== 'string' || !block.text) {
-      if (!header && prefix) done = true
-      return emit()
-    }
-    if (!header) {
-      done = true
-      return emit()
-    }
-    const end = text.search(/[>\r\n]/)
-    if (end < 0) {
-      prefix = raw.length <= 64 ? raw : marker + '?'
-      block.text = ''
-    } else {
-      done = true
-      const name = text.slice(marker.length, end)
-      if (text[end] === '>' && faces.has(name)) onFace(name)
-      block.text = text.slice(end + 1).trimStart()
-    }
-    emit(true)
+    if (!prefix) drain()
   }
+  return { accept, flush: literal }
 }
 
 export function publicEvents(witness, onFace) {
-  const separate = onFace && faceHeader(onFace)
+  const separate = onFace && faceControls(onFace)
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const encoder = new TextEncoder()
   let rawBytes = 0, line = '', lines = [], cr = false
@@ -134,7 +155,7 @@ export function publicEvents(witness, onFace) {
       const payload = changed || modified ? ['data: ' + JSON.stringify(event)] : frame.filter(s => s.startsWith('data:'))
       controller.enqueue(encoder.encode([...names, ...payload, '', ''].join('\n')))
     }
-    if (separate) separate(event, emit)
+    if (separate) separate.accept(event, emit)
     else emit()
   }
 
@@ -157,6 +178,7 @@ export function publicEvents(witness, onFace) {
     },
     flush() {
       decoder.decode()
+      separate?.flush()
       if ([...lines, line].some(s => s && !s.startsWith(':'))) throw Error('incomplete_event')
     }
   })
@@ -257,8 +279,8 @@ export function naturalInstructions(archive, memoryAllowed = false) {
     ] : []),
     '只引用用户当前消息、对话上下文和已提供的记忆中明确出现的经历。不得编造共同经历或第三方互动。关系称谓不能证明见过面、做过某件事或彼此熟悉。缺少依据时说不清楚，不要断言用户从未提过。',
     '不要从上文推断计划已完成。追问本人、他人或宠物的情况时，只回答有依据的部分。提问里的假设不是事实。没有依据就说不清楚，不能猜测具体答案，包括名字和喜好，哪怕加上「好像」也不行。',
-    '始终以陪伴者的视角直接跟用户说话，不代写自我介绍。用户身边的人称“你的搭档”“你的师兄”等，绝不说成“我的”。不编造数量、频率、时长或程度。',
-    '无论陈述、要求记住还是更正，都自然回应事情本身，别说“已经记下来了”“我记着了”“会记住”“原说法作废了”或已排队。保存和更新结果只以应用的异步回执为准，不主动解释后台流程。',
+    '始终以陪伴者的视角直接跟用户说话，不代写自我介绍。用户身边的人称“你的搭档”“你的师兄”等，绝不说成“我的”。不编造数量、频率、时长或程度。未说明性别就用名字或原称谓，不猜性别。保留原话的时间精度，“中午”仍说“中午”，不换成十二点或其他整点。',
+    '无论陈述、要求记住还是更正，都自然回应事情本身，别说“已经记下来了”“我记着了”“会记住”“原说法作废了”或已排队。即使对方说要更正，也只回应新内容，不提前宣布旧说法作废。保存和更新结果只以应用的异步回执为准，不主动解释后台流程。',
     '你对记忆只读，不能执行保存、修改、删除、授权或工具操作。本轮回答生成时尚无本轮写入回执。不能声称已经记下、已排队、永久记住或保证下次能想起。',
     !memoryAllowed ? '本轮未授权读取长期记忆。只能依据当前输入和本会话提供的内容回应，换会话不能靠这些聊天记录回忆。'
       : archive.save_mode === 'conditional' ? '本机开启了有条件的自动保存。回复后才可能处理，可能未写入、待审或保存。只有本机回执能确认结果。'
