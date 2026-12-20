@@ -15,9 +15,13 @@ def percentiles(values):
 
 def summarize(lines):
     frames, callbacks = {}, {}
+    pool_peak = None
     for line in lines:
         fields = line.split()
-        if fields[:1] == ["PRESENT"]:
+        if fields[:1] == ["DONE"] and len(fields) == 7:
+            # The cache can shrink again before commit, especially on C03.
+            pool_peak = int(fields[-1])
+        elif fields[:1] == ["PRESENT"]:
             callbacks[int(fields[1])] = tuple(map(float, fields[2:]))
         elif fields[:1] == ["PUBLISH"]:
             frames[int(fields[1])] = tuple(map(float, fields[2:]))
@@ -66,7 +70,7 @@ def summarize(lines):
             if evicted:
                 samples["evictionGap"].append(gap)
         previous = committed
-    return dict(peakBytes=int(peak), misses=int(misses), evictions=int(evictions),
+    return dict(poolPeakBytes=pool_peak, maxResidentAtPublish=int(peak), misses=int(misses), evictions=int(evictions),
                 atlasLoads=int(atlases), ms={k: percentiles(v) for k, v in samples.items()})
 
 

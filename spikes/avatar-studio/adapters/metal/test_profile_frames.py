@@ -13,6 +13,7 @@ class ProfileTests(unittest.TestCase):
             "PRESENT 2 1.140 0",
             "PUBLISH 1 1 1 1.02 .002 1.024 1.025 1.026 1.027 1.028 1.03 .014 .004 2 1 1 90 1 5 4",
             "PUBLISH 2 1.1 1.1 1.12 .003 1.123 1.125 1.126 1.127 1.128 1.13 0 0 0 0 0 80 2 6 5",
+            "DONE 1 2 2 0 0 120",
         ])
         ms = stats["ms"]
         self.assertEqual(ms["waveFinGap"]["max"], 100)
@@ -21,5 +22,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(ms["composeCPU"]["p50"], 2)
         self.assertEqual(ms["decodeOnMiss"]["n"], 1)
         self.assertEqual(stats["evictions"], 1)
+        self.assertEqual(stats["maxResidentAtPublish"], 90)
+        self.assertEqual(stats["poolPeakBytes"], 120)
         with self.assertRaises(ValueError):
             summarize([])
