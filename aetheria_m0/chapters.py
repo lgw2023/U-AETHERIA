@@ -95,6 +95,15 @@ def group(raw, lines):
     require((max(days)-min(days)).days >= (7 if kind == "chapter" else 1))
     require(len({r.conversation for r in sources.values()}) >= 2)
     anchor = next((r.source for r in sources.values() if topic in r.text), None)
+    if not anchor:
+        # A generated title may append a category to a verbatim name. Only retain
+        # a prefix independently present in two dated originals from this group.
+        for end in range(len(topic)-1, 1, -1):
+            prefix = topic[:end]
+            matches = [r for r in sources.values() if prefix in r.text]
+            if len({r.day for r in matches}) >= 2 and safe(prefix, 16) and prefix == prefix.strip():
+                topic, anchor = prefix, matches[0].source
+                break
     require(anchor)
     result = dict(kind=kind, topic=topic, anchor=anchor, points=sorted(points, key=lambda p: p["day"]))
     guess = raw["interpretation"]
@@ -134,6 +143,8 @@ def parse(raw, lines):
         groups.append(data)
         if data["kind"] == "chapter":
             chapters.append(observations)
+    # An all-invalid reply must not replace good evidence or suppress repair for a week.
+    require(groups or not obj["groups"])
     try:
         proposal = anchored(obj["proposal"], lines, chapters)
     except (ValueError, TypeError, KeyError):

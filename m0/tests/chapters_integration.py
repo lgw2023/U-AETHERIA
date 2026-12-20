@@ -34,7 +34,7 @@ async def scenario(s, realtime):
             originals.append(data["originals"])
             points = [dict(id=r["id"], layer="fact", quote=r["owner"]) for r in data["originals"]]
             return json.dumps(dict(schema=chapters.SCHEMA, groups=[
-                dict(kind="chapter", topic="潮声", points=points, interpretation=None)], proposal=None))
+                dict(kind="chapter", topic="潮声短片" if len(originals) >= 3 else "潮声", points=points, interpretation=None)], proposal=None))
         return json.dumps(dict(schema="companionship_v1", mood="joy", positive=True, summary="不能回喂",
                                corrections=dict(expression_style=False, interaction_preference=False), proposal=None))
 
@@ -74,6 +74,7 @@ async def scenario(s, realtime):
         evolution_ledger.retire_invalid(s.db, clock)
     assert chapters.latest(s.db, s.scope[:2])["reason"] == "{}"
     await tick("consolidated")
+    assert json.loads(chapters.latest(s.db, s.scope[:2])["reason"])["groups"][0]["topic"] == "潮声"
     assert len(originals[-1]) == 2 and "第0版" not in str(originals[-1])
     print("Pro gate, cross-month SDK archive, immediate purge, raw-only repair OK")
 

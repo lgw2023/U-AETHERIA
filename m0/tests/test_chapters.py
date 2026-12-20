@@ -60,7 +60,8 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         for change in (dict(id=True), dict(id=8), dict(quote="新事实"), dict(layer="inference")):
             bad = result(self.lines)
             bad["groups"][0]["points"][0].update(change)
-            self.assertEqual(chapters.parse(json.dumps(bad), self.lines), ([], None))
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(bad), self.lines)
         for change in (dict(contrary=[2]), dict(support=[1, 2]), dict(field="energy"), dict(subject="owner")):
             bad = result(self.lines)
             bad["proposal"].update(change)
@@ -68,6 +69,20 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.control("lock", field_id="habit", locked=True)
         self.save(self.lines)
         self.assertFalse(self.persona.candidates_page(self.char, None, 10)["items"])
+
+    def test_label_requires_dated_originals_and_rejected_groups_do_not_count_as_success(self):
+        data = result(self.lines)
+        item = data["groups"][0]
+        item["topic"] = "录音计划"
+        groups, proposal = chapters.parse(json.dumps(data), self.lines)
+        self.assertEqual(groups[0]["topic"], "录音")
+        self.assertEqual(groups[0]["anchor"], self.lines[0].source)
+        self.assertIsNotNone(proposal)
+        for item["topic"] in ("不存在的标题", "第0次活动"):
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(data), self.lines)
+        data["groups"] = []
+        self.assertEqual(chapters.parse(json.dumps(data), self.lines), ([], None))
 
     async def test_immediate_hide_rebuild_and_rollback(self):
         self.save(self.lines)
