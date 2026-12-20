@@ -148,8 +148,17 @@ def move_days(data, received_at):
 
     # A paraphrase may repeat the destination outside the move. A second
     # transition, a reversed pair or any other day is not corroboration.
+    # A summary may put the activity or a clause boundary between the old
+    # date and the move verb. The original still needs the direct transition.
+    summary = data["content"]
+    tokens = list(_DAY.finditer(summary))
+    if [_day_key(t.group()) for t in tokens] == days:
+        bridge = summary[tokens[0].end():tokens[1].start()].removesuffix("了")
+        if (bridge.endswith(_MOVE) and sum(summary.count(k) for k in _MOVE) == 1
+                and not _UNCLEAR.search(summary.replace("改到", ""))):
+            return old, new
     confirmed = False
-    for part in _CLAUSE.split(data["content"]):
+    for part in _CLAUSE.split(summary):
         pair = transition(part)
         if pair:
             if confirmed or [_day_key(m.group()) for m in pair] != days:

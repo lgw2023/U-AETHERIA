@@ -126,3 +126,13 @@ class PlanCalendar(unittest.TestCase):
                 self.assertEqual(target.timestamp() - start/1000, 23 * 3600)
         finally:
             time.tzset()
+
+    def test_dated_move_allows_split_summary_only_in_the_same_direction(self):
+        from aetheria_m0.plan_calendar import move_days
+        monday = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        data = dict(self.plan, quote="取件从下周六改到本周日，还是中午去。",
+                    time_quote="本周日", content="原定下周六取件，改到本周日中午。")
+        self.assertEqual([word for word, _ in move_days(data, monday)], ["下周六", "本周日"])
+        for text in ("原定本周日取件，改到下周六", "原定下周六取件，可能改到本周日",
+                     "下周六和本周日都取件", "下周六取件，改到本周日或者周一"):
+            self.assertIsNone(move_days(dict(data, content=text), monday))
