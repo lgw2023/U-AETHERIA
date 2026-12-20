@@ -113,3 +113,14 @@ stop,3,5.1,3,1
         self.assertEqual(r["overFrameBudget"], 1)
         self.assertAlmostEqual(r["callbackBudgetRate"], 2/3)
         self.assertFalse(r["callbackBudgetPassed"])
+
+    def test_visible_resize_does_not_hide_late_submission(self):
+        trace = self.csv.replace("request,3,4.037,4.027,3",
+                                 "visible,4,4.023,0,0\nrequest,3,4.037,4.027,4")
+        trace = trace.replace("commit,3,4.029,3,3","commit,3,4.029,4,3")
+        trace = trace.replace("hidden,4,5","hidden,5,5")
+        self.assertTrue(analyze(io.StringIO(trace))["engineeringPassed"])
+        late = trace.replace("4.029,4,3","4.032,4,3")
+        result = analyze(io.StringIO(late))
+        self.assertEqual(result["resumedCommits"], [2])
+        self.assertFalse(result["engineeringPassed"])

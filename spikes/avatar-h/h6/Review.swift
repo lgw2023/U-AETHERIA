@@ -80,8 +80,9 @@ private final class Playback: @unchecked Sendable {
     private let gate = NSLock()
     private var generation = 0
     private var visible = false
-    private var scheduled = false
+    private var scheduled: Int?
     private var latest = 0.0
+    private var surfaceFrame: CAMetalDrawable?
     private var request = 0
 
     // Only the serial render queue touches these fields.
@@ -106,6 +107,7 @@ private final class Playback: @unchecked Sendable {
     func invalidate(_ show: Bool, _ change: @escaping (inout Input)->Void = { _ in }) {
         gate.withLock {
             visible = show
+            surfaceFrame = nil
             generation += 1
             let g = generation
             trace.event(show ? "visible":"hidden",g,CACurrentMediaTime())
@@ -116,22 +118,27 @@ private final class Playback: @unchecked Sendable {
             }
         }
     }
-    func pulse(_ target: Double) {
+    func pulse(_ target: Double, _ drawable: CAMetalDrawable, _ arrived: Double) {
         gate.withLock {
             guard visible else { return }
             request += 1
             latest = target
-            trace.event("request",request,target,CACurrentMediaTime(),Double(generation))
-            guard !scheduled else { return }
-            scheduled = true
+            surfaceFrame = drawable
+            trace.event("request",request,target,arrived,Double(generation))
+            // Keep at most one pending drawable for this generation. A stale
+            // worker must not consume the first drawable after a resize.
             let g = generation
+            guard scheduled != g else { return }
+            scheduled = g
             work.async { [self] in
-                let (valid,t,id) = gate.withLock { () -> (Bool,Double,Int) in
-                    scheduled = false
-                    return (visible && g == generation,latest,request)
+                let (frame,t,id) = gate.withLock { () -> (CAMetalDrawable?,Double,Int) in
+                    guard scheduled == g else { return (nil,0,0) }
+                    scheduled = nil
+                    defer { surfaceFrame = nil }
+                    return (visible && g == generation ? surfaceFrame : nil,latest,request)
                 }
-                if valid {
-                    do { try render(t,g,id) } catch {
+                if let frame {
+                    do { try render(t,g,id,frame) } catch {
                         trace.event("error",id,CACurrentMediaTime())
                         failed?()
                     }
@@ -139,7 +146,7 @@ private final class Playback: @unchecked Sendable {
             }
         }
     }
-    private func render(_ t: Double, _ g: Int, _ id: Int) throws {
+    private func render(_ t: Double, _ g: Int, _ id: Int, _ drawable: CAMetalDrawable) throws {
         let dt = t-previous
         // Advance the score independently of GPU availability. Never replay
         // missed frames. Reset the integration clock after a discontinuity.
@@ -176,8 +183,10 @@ private final class Playback: @unchecked Sendable {
             trace.event("busy",id,t)
             return
         }
+        // The display link has already supplied the drawable. This interval
+        // now measures command setup only.
         let acquire = CACurrentMediaTime()
-        guard let drawable = surface.nextDrawable(), let cmd = renderer.queue.makeCommandBuffer() else {
+        guard let cmd = renderer.queue.makeCommandBuffer() else {
             trace.event("unavailable",id,t)
             return
         }
@@ -219,8 +228,8 @@ private final class Playback: @unchecked Sendable {
     }
 }
 
-final class Review: NSView, NSWindowDelegate {
-    private var link: CADisplayLink?
+final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
+    private var link: CAMetalDisplayLink?
     private let playback: Playback
     private var closing = false, failed = false
     private let seconds: Double?
@@ -282,7 +291,8 @@ final class Review: NSView, NSWindowDelegate {
             name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         preference()
         resize()
-        let clock = displayLink(target:self,selector:#selector(update(_:)))
+        let clock = CAMetalDisplayLink(metalLayer:playback.surface)
+        clock.delegate = self
         clock.preferredFrameRateRange = CAFrameRateRange(minimum:60,maximum:60,preferred:60)
         clock.add(to:.main,forMode:.common)
         link = clock
@@ -292,7 +302,10 @@ final class Review: NSView, NSWindowDelegate {
         withExtendedLifetime(panel) {}
         if failed { exit(1) }
     }
-    @objc private func update(_ clock: CADisplayLink) { playback.pulse(clock.targetTimestamp) }
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        let arrived = CACurrentMediaTime()
+        playback.pulse(update.targetTimestamp,update.drawable,arrived)
+    }
     @objc private func preference() {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         playback.invalidate(visible) { $0.reduced = reduced; $0.choose($0.scene) }
@@ -305,7 +318,10 @@ final class Review: NSView, NSWindowDelegate {
     func windowDidChangeBackingProperties(_ notification: Notification) { resize() }
     func windowDidChangeScreen(_ notification: Notification) { resize() }
     func windowDidResize(_ notification: Notification) { resize() }
-    func windowDidChangeOcclusionState(_ notification: Notification) { playback.invalidate(visible) }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        playback.invalidate(visible)
+        link?.isPaused = !visible
+    }
     func windowWillClose(_ notification: Notification) {
         guard !closing else { return }
         closing = true
