@@ -1,4 +1,6 @@
 // Standalone M4 fixture. Real Preview, synthetic desktop peer. No host, sound or desktop capture.
+#define METAL_RETIRE_TEST
+static int retireBeforeCommit=0;
 #include "Window.mm"
 NSFileHandle *checkedStageInput() { return nil; }
 @implementation Desktop
@@ -61,6 +63,11 @@ NSFileHandle *checkedStageInput() { return nil; }
         }
     };
     verify("initial");
+    NSInteger retired=_retired;
+    retireBeforeCommit=3;
+    verify("late-retirement");
+    check(!retireBeforeCommit && _retired==retired+3 && _completed<=_seq && _callbacks<=_seq,
+          "retired callbacks must not reach the live window");
     NSWindow *cover=[[NSWindow alloc] initWithContentRect:NSInsetRect(_window.frame,-20,-20)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
     cover.releasedWhenClosed=NO;

@@ -466,7 +466,11 @@ struct PulseFrame {
                 destinationBytesPerRow:4*r->w destinationBytesPerImage:4*r->w*r->h];
     }
     [b endEncoding];
+    // Releasing an uncommitted buffer or drawable can invoke its handlers.
+    // A retired candidate may even share its sequence with the next attempt.
+    auto submitted = make_shared<atomic_bool>(false);
     [drawable addPresentedHandler:^(id<MTLDrawable> d) {
+      if (!submitted->load()) return;
       bool success = d.drawableID == token;
       double timestamp = d.presentedTime;
 #ifdef METAL_PROFILE
@@ -496,10 +500,12 @@ struct PulseFrame {
       });
     }];
     [cmd addCompletedHandler:^(Command done) {
+      if (!submitted->load()) return;
+      bool completed = done.status == MTLCommandBufferStatusCompleted;
       dispatch_async(dispatch_get_main_queue(), ^{
         if (f.epoch != self->_epoch)
             return;
-        if (done.status != MTLCommandBufferStatusCompleted) {
+        if (!completed) {
             [self fail:16];
             return;
         }
@@ -507,6 +513,12 @@ struct PulseFrame {
         if (sample) { sample->completed = true; [self joinPulse:sample]; }
       });
     }];
+#ifdef METAL_RETIRE_TEST
+    if (retireBeforeCommit) {
+        --retireBeforeCommit;
+        f.deadline=0;
+    }
+#endif
     if (![self valid:f]) {
         _motion.attention = _previous;
         _motion.changed = true;
@@ -519,6 +531,7 @@ struct PulseFrame {
 #ifdef METAL_PROFILE
     double submit=mono();
 #endif
+    submitted->store(true);
     [cmd presentDrawable:drawable];
     [cmd commit];
 #ifdef METAL_PROFILE
