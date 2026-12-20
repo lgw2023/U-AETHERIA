@@ -105,7 +105,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     if (state[@"batch"]) {
         NSDictionary *usage = state[@"batch"];
         [lines addObject:@"已授权同角色跨会话批次提取。静默 45 秒或满 4 轮后，在没有前台生成且未处于勿扰时发送。切换会话保留队列。"];
-        [lines addObject:[NSString stringWithFormat:@"此角色今日已准入 %@/%@ 批，已发出 %@ 批。此角色排队或处理中 %@ 条，待审 %@ 条。",
+        [lines addObject:[NSString stringWithFormat:@"此角色今日已准入 %@/%@ 次，已发出 %@ 次。此角色排队或处理中 %@ 条，待审 %@ 条。",
             usage[@"used"], usage[@"limit"], usage[@"sent"], usage[@"queued"], state[@"pending"]]];
         if ([usage[@"categories"] isKindOfClass:NSDictionary.class]) {
             for (NSString *key in @[@"preference",@"plan",@"people"]) {
@@ -1173,9 +1173,9 @@ static NSString *typedDescription(NSDictionary *detail) {
     }
     NSTextField *limit = [NSTextField textFieldWithString:[usage[@"limit"] stringValue] ?: @"60"];
     [limit.widthAnchor constraintEqualToConstant:64].active=YES;
-    [limit setAccessibilityLabel:@"每日批次上限"];
-    [rows addObject:[NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"每日批次上限"],limit,
-        [NSTextField labelWithString:[NSString stringWithFormat:@"1–600 批　今日已用 %@ 批",usage[@"used"] ?: @0]]]]];
+    [limit setAccessibilityLabel:@"每日请求上限"];
+    [rows addObject:[NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"每日请求上限"],limit,
+        [NSTextField labelWithString:[NSString stringWithFormat:@"1–600 次　今日已用 %@ 次",usage[@"used"] ?: @0]]]]];
     NSStackView *panel = [NSStackView stackViewWithViews:rows];
     panel.orientation = NSUserInterfaceLayoutOrientationVertical;
     panel.alignment = NSLayoutAttributeLeading;
@@ -1206,8 +1206,8 @@ static NSString *typedDescription(NSDictionary *detail) {
             self->_cognitionSheet = confirm;
             confirm.messageText = @"确认此角色的记忆设置？";
             confirm.informativeText = [NSString stringWithFormat:
-                @"%@\n\n%@（%@）按量计费，每天最多 %@ 批，每批最多 4 条完整消息、%@ 输出 tokens。切会话或关窗后仍可处理，最长排队 24 小时。\n只处理授权后的新消息。替换旧后台授权，不补发旧消息。收紧聊天用途会停用对应的类别许可，逐条拒绝始终有效。可随时撤销。",
-                [lines componentsJoinedByString:@"\n"],r[@"model"],r[@"messages_url"],r[@"batch_limit"],r[@"max_tokens"]];
+                @"%@\n\n%@（%@）按量计费，每天最多 %@ 次请求，提取每批最多 4 条完整消息，每次最多 %@ 输出 tokens。自动保存前另将候选和对应原话发往同一服务的 %@ 独立复核，单独计次计费。开启计划自动保存和聊天使用时，明确改期会一并发送本次授权内原定当天的本人计划摘要，用于匹配，更新仍需确认。复核未通过则待审。切会话或关窗后仍可处理，最长排队 24 小时。\n只处理授权后的新消息。替换旧后台授权，不补发旧消息。收紧聊天用途会停用对应的类别许可，逐条拒绝始终有效。可随时撤销。",
+                [lines componentsJoinedByString:@"\n"],r[@"model"],r[@"messages_url"],r[@"batch_limit"],r[@"max_tokens"],r[@"review_model"]];
             [confirm addButtonWithTitle:@"保存并开启"]; [confirm addButtonWithTitle:@"取消"];
             [confirm beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse answer) {
                 self->_cognitionSheet=nil;
@@ -1967,8 +1967,10 @@ static NSString *typedDescription(NSDictionary *detail) {
         if (![ref isKindOfClass:NSDictionary.class]) continue;
         NSPopUpButton *menu = [NSPopUpButton new];
         [menu addItemWithTitle:[NSString stringWithFormat:@"%@　请选择身份",roleName(ref)]];
-        [menu addItemWithTitle:@"独立的新人物"];
-        menu.lastItem.representedObject = @"new";
+        if (!data[@"alias"]) {
+            [menu addItemWithTitle:@"独立的新人物"];
+            menu.lastItem.representedObject = @"new";
+        }
         for (NSString *pid in [previous[@"people"] allValues]) {
             for (id old in [previous[@"payload"] allValues]) {
                 if (![old isKindOfClass:NSDictionary.class] || ![previous[@"people"][old[@"external_id"]] isEqual:pid]) continue;

@@ -6,7 +6,7 @@ from heapq import nlargest
 import time
 
 from .memory_relevance import BENEFICIARY, CLAUSES, CUES, EXCLUDED_CLAUSE, OTHER
-from .plan_calendar import resolve
+from .plan_calendar import resolve, weekday_evidence
 
 LIMIT = 5
 WORKING_LIMIT = 2
@@ -35,8 +35,8 @@ class Fields:
     @classmethod
     def typed(cls, data, category=""):
         actor = data.get("actor", data.get("holder", data.get("from")))
-        people = tuple(sorted((x["mention"], data["_people"][x["external_id"]])
-                              for x in data.values() if isinstance(x, dict) and "mention" in x))
+        from .typed_memory import labels
+        people = tuple(sorted(labels(data, data["_people"])))
         terms = tuple(x for k in ("action", "object", "location", "commitment", "relation")
                       if isinstance(x := data.get(k), str) and len(x) >= 2)
         day = data.get("plan_day", "")
@@ -91,16 +91,44 @@ def matches_topic(topic, text):
 class Query:
     def __init__(self, text, index, now):
         self.today = date.fromtimestamp(now / 1000)
-        self.conflicts = index.conflicts
+        from .reference_scope import ambiguous, shared_subject, personal_action
         self.names = {name for name in index.names if name in text}
-        # Keep the subjects of independent clauses separate. "我朋友" alone
-        # does not license substituting the owner's preferences for theirs.
-        parts = [p for p in CLAUSES.split(text) if p and not EXCLUDED_CLAUSE.search(p)]
-        owner = [p for p in parts if not (any(n in p for n in self.names) or OTHER.search(p)
-                 or BENEFICIARY.search(p) or any(w in p for w in ("朋友", "同事", "家人", "室友"))
-                 or ("你" in p and "我" not in p) or "您" in p)]
+        self.conflicts = index.conflicts
+        self.uncertain = {n for n in self.names if ambiguous(text, n, self.names)}
+        parts = [p.strip() for p in CLAUSES.split(text) if p.strip() and not EXCLUDED_CLAUSE.search(p)]
+        owner, named = [], {n: [] for n in self.names}
+        antecedent = None
+        self.restricted_owner = False
+        for part in parts:
+            names = sorted((n for n in self.names if n in part), key=part.index)
+            first = "我" in part or "本人" in part
+            other = OTHER.search(part)
+            beneficiary = BENEFICIARY.search(part)
+            related = any(w in part for w in ("朋友", "同事", "家人", "室友"))
+            if names:
+                # Preserve a coordinated predicate. Separate independent
+                # predicates even when punctuation between names is missing.
+                for i, name in enumerate(names):
+                    left = part.index(name)
+                    right = part.index(names[i+1]) if i+1 < len(names) else len(part)
+                    split = len(names) > 1 and part.index(names[1]) - part.index(names[0]) - len(names[0]) >= 3
+                    named[name].append(part[left:right] if split else part)
+                antecedent = names[0] if len(names) == 1 else None
+                if first and shared_subject(part, names):
+                    owner.append(part)
+            elif antecedent and other and other.group() in ("他", "她"):
+                named[antecedent].append(part.replace(other.group(), antecedent, 1))
+            else:
+                antecedent = None
+                if first and beneficiary and not other and personal_action(part, beneficiary):
+                    owner.append(part)
+                    self.restricted_owner = True
+                elif not (other or beneficiary or related or ("你" in part and not first) or "您" in part):
+                    owner.append(part)
         self.owner = "，".join(owner)
-        self.named = "，".join(p for p in parts if p not in owner or "我" not in p)
+        self.owner_parts = tuple(dict.fromkeys(owner))
+        self.subjects = {n: tuple(ps) for n, ps in named.items() if ps}
+        self.named = "，".join(p for p in parts if p not in owner or any(n in p for n in self.names))
         self.personal = len(owner) == len(parts) or any("我" in p or "本人" in p for p in owner)
         # A direct call to the companion can be a greeting. It must not
         # license owner preferences or override a third-person attribution.
@@ -110,9 +138,17 @@ class Query:
         self.participant = None
         if len(self.names) == 1:
             name, = self.names
-            clauses = [part for part in parts if name in part]
-            if len(clauses) == 1 and len(clauses[0].replace(name, "")) >= 3:
-                self.participant = clauses[0]
+            clauses = self.subjects.get(name, ())
+            if clauses and len(clauses[0].replace(name, "")) >= 3:
+                self.participant = "，".join(clauses)
+        self.question = "?" in text or "？" in text
+        # Evidence before a trailing address may corroborate a first-person
+        # question, but a second-person clause can never supply the topic.
+        self.question_terms = set()
+        if self.question and self.personal and not self.names and "我" in self.owner:
+            for part in parts:
+                if not (OTHER.search(part) or BENEFICIARY.search(part)):
+                    self.question_terms.update(c for c in part.partition("你")[0] if c.isalnum() and c != "我")
         self.grams = pairs(self.owner)
         self.named_grams = pairs(self.named)
         self.dates = {d[1].date().isoformat() for p in parts if (d := resolve(p, now))}
@@ -141,13 +177,43 @@ class Query:
             return
         positive, negative = anchors
         score = (positive @ vector).max()
-        if score >= .65 and score > (negative @ vector).max() + .02:
+        # An explicit first-person question on one exact day has more
+        # evidence than an unqualified week. Keep the negative comparison.
+        threshold = .60 if self.question and len(self.dates) == 1 and "我" in self.owner else .65
+        if score >= threshold and score > (negative @ vector).max() + .02:
             if self.next_week:
                 self.calendar_week()
             self.appointment = True
 
     def embedding_text(self, original):
         return self.participant or original
+
+    def views(self, original):
+        # Each matrix column belongs to exactly one subject. Reuse equal
+        # columns, and cap fan-out independently of the number of records.
+        owner = self.owner if self.names or self.restricted_owner else original
+        yield None, owner or original
+        for name, parts in self.subjects.items():
+            if name not in self.conflicts:
+                yield name, "，".join(parts)
+                if len(parts) > 1:
+                    for part in parts[:LIMIT]:
+                        yield name, part
+        if self.question and self.personal and not self.names and len(self.owner_parts) > 1:
+            for part in self.owner_parts[:LIMIT]:
+                if len(part) >= 4:
+                    yield "", part
+
+    def subject(self, entry):
+        if not entry.fields.people:
+            return None
+        actor = entry.fields.actor
+        if actor in entry.names:
+            if actor in self.subjects:
+                return actor
+            ids = dict(entry.fields.people)
+            return next((n for n in entry.names if n in self.subjects and ids.get(n) == ids.get(actor)), None)
+        return next((n for n in entry.names if n in self.subjects), None)
 
     def candidates(self, page):
         words, topics, plans = page
@@ -161,16 +227,43 @@ class Query:
             offsets.update(plans)
         return offsets
 
+    def isolated_preference(self, entry, first, second):
+        """A single distinct leader, only when all three lanes were empty."""
+        f = entry.fields
+        if (f.category != "preference" or f.actor != "owner" or f.people or not self.personal
+                or self.names or entry.names or not self.question_terms):
+            return False
+        content = entry.item.content
+        if second is not None:
+            if first - second < .05:
+                return False
+            if first >= .55:
+                return len(self.question_terms.intersection(content)) >= 3
+        # A one-item index has no runner-up. Only the corroborated
+        # weekday path below is available without a measured margin.
+        # A weekday alone is a weak incidental bigram. For recurring
+        # activities require independent topic evidence outside that span.
+        if first < .50 or f.phase != "in_progress" or self.appointment:
+            return False
+        day, rest = weekday_evidence(self.owner)
+        other, detail = weekday_evidence(content)
+        if not day or day != other:
+            return False
+        common = self.question_terms.intersection(rest, detail)
+        return len(common) >= 2 and any(common.intersection(term) for term in f.terms)
+
     def scores(self, entry, similarity, objects):
         f = entry.fields
         text = self.named if f.people else self.owner
-        if not text or any(label in self.conflicts for label in entry.names):
+        if not text or any(label in self.conflicts or label in self.uncertain for label in entry.names):
             return
         if f.people:
-            if not any(n in text for n in entry.names) or (f.actor in entry.names and f.actor not in text):
+            name = self.subject(entry)
+            if name not in self.subjects:
                 return
-            if len(self.names) > 1:
-                text = "，".join(p for p in CLAUSES.split(text) if any(n in p for n in entry.names))
+            parts = self.subjects[name]
+            text = "，".join(parts)
+            scoped = len(parts[0].replace(name, "")) >= (2 if self.question else 3)
         elif f.actor == "owner" and not self.personal:
             return
         if f.plan and (f.day or self.week) and self.dates and f.day not in self.dates:
@@ -195,19 +288,29 @@ class Query:
         if f.people:
             # Whole-query similarity must not transfer a different person's
             # clause to this participant.
-            if not self.participant and ("我" in self.owner or len(self.names) > 1):
+            # A detached vocative and its relationship question span
+            # clauses. Only a confirmed owner link can use this evidence.
+            relation = (self.question and len(self.names) == 1 and f.phase == "confirmed"
+                        and len(f.people) == 1 and "我" in self.named and similarity >= .62)
+            if not scoped and not relation:
                 similarity = 0.
             # A named actor must also match the requested subject matter.
             activity = any(verb in content and matches_topic(key, text)
                            for verb, key in (("吃", "preference.food"), ("喝", "preference.drink"),
                                              ("读", "interest.reading")))
             structured += int(activity)
-            if not (exact or fields or activity or plan and same_day
+            # A single named question uses its own clause embedding. Another
+            # speaker's clause, a bare name and namesakes cannot qualify.
+            direct = self.question and scoped and f.actor in entry.names and similarity >= .55
+            if not (exact or fields or activity or direct or plan and same_day
                     or similarity >= 0.60 or grams and similarity >= 0.50):
                 return
         else:
-            if self.names:
-                similarity = 0.
+            if self.names and f.category == "preference" and not (
+                    similarity >= .60 or any(pairs(term) & grams for term in f.terms[-1:])):
+                return
+            if self.restricted_owner and not (fields or len(grams) >= 2 or similarity >= .65):
+                return
             # A single incidental bigram in a summary (e.g. a shared
             # expression of enthusiasm) is weak evidence for a preference.
             # Keep genuine object overlap, topic matches and strong paraphrases.
@@ -259,10 +362,21 @@ def lanes_for(index, text, objects, encoder, now, deadline):
     due = None
     if dense:
         import numpy as np
-        vector = encoder.embed(query.embedding_text(text), query=True)
+        vectors, columns = {}, {}
+        for subject, phrase in query.views(text):
+            if time.monotonic() >= deadline:
+                raise TimeoutError
+            if phrase not in vectors:
+                if len(vectors) >= 2 * LIMIT + 1:
+                    break
+                vectors[phrase] = encoder.embed(phrase, query=True)
+            columns.setdefault(subject, []).append(phrase)
+        vector = next(iter(vectors.values()))
         query.calendar_intent(vector, encoder)
         opening = greeting(query, vector, encoder)
+    extra = {}
     lanes = [[], [], []]
+    leaders = []
     count = 0
     if index.keywords and len(index.keywords) != len(index.pages):
         raise ValueError("incomplete_index")
@@ -273,9 +387,18 @@ def lanes_for(index, text, objects, encoder, now, deadline):
         if dense:
             if matrix is None or matrix.shape != (len(entries), DIM):
                 raise ValueError("incomplete_index")
-            scores = np.einsum("ij,j->i", matrix.astype(np.float32, copy=False), vector)
-            if not np.isfinite(scores).all():
+            values = matrix.astype(np.float32, copy=False)
+            sims = {p: np.einsum("ij,j->i", values, v) for p, v in vectors.items()}
+            if not all(np.isfinite(v).all() for v in sims.values()):
                 raise ValueError("invalid_scores")
+            by_subject = {k: np.maximum.reduce([sims[p] for p in ps]) for k, ps in columns.items()}
+            scores = by_subject[None]
+            if query.question_terms and len(entries):
+                # Compare against the full authorized index, even rows
+                # below the normal candidate cutoff and across pages.
+                for i in np.argpartition(scores, -min(2, len(entries)))[-2:]:
+                    leaders.append((float(scores[i]), entries[i]))
+                leaders = nlargest(2, leaders, key=lambda pair: pair[0])
         if time.monotonic() >= deadline:
             raise TimeoutError
         if index.keywords and not objects:
@@ -283,7 +406,7 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             if opening:
                 offsets.update(index.keywords[page][2])
             if dense:
-                offsets.update(np.flatnonzero(scores >= 0.50))
+                offsets.update(np.flatnonzero(np.maximum.reduce(list(by_subject.values())) >= 0.50))
             candidates = sorted(offsets)
         else:
             candidates = range(len(entries))
@@ -295,7 +418,21 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             if (opening and due is None and f.category == "plan" and f.plan
                     and not f.people and f.actor == "owner" and f.day == query.today.isoformat()):
                 due = entry
-            values = query.scores(entry, float(scores[i]) if dense else 0., objects)
+            group = by_subject.get(query.subject(entry)) if dense else None
+            similarity = float(group[i]) if group is not None else 0.
+            values = query.scores(entry, similarity, objects)
+            if (dense and "" in columns and not opening and not f.people and f.actor == "owner"
+                    and f.category == "preference" and f.phase == "in_progress" and not entry.names):
+                for phrase in columns[""]:
+                    local = float(sims[phrase][i])
+                    # Corroborate independent clauses with the complete owner
+                    # view. No global threshold change for single questions.
+                    support = max(local, .75 * similarity + .25 * local)
+                    shared = set(phrase).intersection(entry.item.content) - set("我本人")
+                    if values or (shared and support >= .56 and max(local, similarity) >= .60):
+                        row = (support, entry, bool(values))
+                        if phrase not in extra or support > extra[phrase][0]:
+                            extra[phrase] = row
             if values:
                 for lane, value in zip(lanes, values):
                     if value > 0:
@@ -304,6 +441,19 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             lane[:] = nlargest(LANE_SIZE, lane, key=lambda pair: pair[0])
     if count != index.count:
         raise ValueError("incomplete_index")
+    if not any(lanes) and not opening and leaders:
+        first, entry = leaders[0]
+        second = leaders[1][0] if len(leaders) == 2 else None
+        if query.isolated_preference(entry, first, second):
+            lanes[0].append((first, entry))
+    covered = {entry.item for lane in lanes for _, entry in lane}
+    if covered and len(covered) < LIMIT:
+        for score, entry, admitted in extra.values():
+            if not admitted and entry.item not in covered:
+                lanes[0].append((score, entry))
+                covered.add(entry.item)
+                if len(covered) == LIMIT:
+                    break
     fallback = due is not None and not any(lanes)
     if fallback:
         lanes[2].append((1., due))

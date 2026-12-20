@@ -360,6 +360,12 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
         if prior["kind"] == "open_loop":
             check(prior["state"] not in ("completed", "withdrawn", "expired"), "memory_conflict")
     allowed = set(previous["people"].values()) if previous else set()
+    if message_level:
+        check(data.get("alias") == d["payload"].get("alias"), "subject_unresolved")
+    alias = data.get("alias")
+    if alias:
+        check(data["actor"] == d["payload"]["actor"], "subject_unresolved")
+    anchors = set()
     edges, ancestors = [], set()
     check(type(parents) is list and len(parents) <= 8, "invalid_request")
     # A correction cannot silently discard its provenance.
@@ -376,10 +382,20 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
             if role == "closure":
                 check(data["state"] == "completed" and ancestor["payload"]["phase"] == "completed")
         check(not any(e[0] == parent for e in edges), "invalid_request")
+        if alias and role == "identity":
+            for label, pid in labels(ancestor["payload"], ancestor["people"]):
+                if label == data["actor"]["mention"]:
+                    anchors.add(pid)
         allowed.update(ancestor["people"].values())
         edges.append((parent, revision, role))
         ancestors.update(group)
     check(len(ancestors) < 32)
+    if alias:
+        # The user must choose the exact reviewed parent, even for a unique
+        # name. A stale, unrelated or newly minted identity cannot bind.
+        check(type(request["people"]) is dict and len(anchors) == 1
+              and request["people"].get(data["actor"]["external_id"]) in anchors,
+              "subject_unresolved")
     people = resolve(memory, scope, aliases, request["people"], allowed)
     if current:
         check(timestamp >= current["valid_from"], "version_conflict")
@@ -454,6 +470,15 @@ def forget_related(memory, scope, permission, row, impact):
                               digest(["typed-person-forget", actual["stamp"], item]))
 
 
+def labels(payload, people):
+    for ref in payload.values():
+        if isinstance(ref, dict) and "mention" in ref:
+            pid = people[ref["external_id"]]
+            yield ref["mention"], pid
+            if payload.get("alias") and ref == payload.get("actor"):
+                yield payload["alias"], pid
+
+
 def identity_options(memory, scope, permission):
     """Bounded local picker. Never infer matches or send labels to extraction."""
     options, seen = [], set()
@@ -467,14 +492,11 @@ def identity_options(memory, scope, permission):
             d = closure(memory, scope, permission, *key)[key]
         except Rejected:
             continue
-        for ref in d["payload"].values():
-            if not isinstance(ref, dict):
-                continue
-            pid = d["people"][ref["external_id"]]
-            if pid not in seen:
-                options.append(dict(person=pid, mention=ref["mention"], content=d["payload"]["content"],
+        for label, pid in labels(d["payload"], d["people"]):
+            if (label, pid) not in seen:
+                options.append(dict(person=pid, mention=label, content=d["payload"]["content"],
                                     parent=dict(id=key[0], version=key[1], role="identity")))
-                seen.add(pid)
+                seen.add((label, pid))
                 if len(options) == 12:
                     return options
     return options

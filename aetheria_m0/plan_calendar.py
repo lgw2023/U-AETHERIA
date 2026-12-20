@@ -10,6 +10,15 @@ def weekday_label(day):
     return "周" + "一二三四五六日"[day.weekday()]
 
 
+def local_clock(timestamp):
+    """One local snapshot for both the calendar day and the minute."""
+    moment = datetime.fromtimestamp(timestamp / 1000)
+    hour = moment.hour
+    period = ("凌晨" if hour < 6 else "上午" if hour < 12 else "中午" if hour < 14
+              else "下午" if hour < 18 else "晚上")
+    return f"{moment.date()} {weekday_label(moment)} {period} {moment:%H:%M}"
+
+
 def resolve(text, received_at):
     """Return (literal, local midnight) using the system calendar including DST."""
     matches = list(_DAY.finditer(text))
@@ -40,6 +49,31 @@ _CLAUSE = re.compile(r"[，,。；;！？!?\n]")
 _MOVE = ("改到", "改成", "改至", "挪到", "推迟到", "提前到", "改期")
 
 
+def weekday_evidence(text):
+    """One unqualified weekday and the non-calendar text, independent of today's date."""
+    matches = list(_DAY.finditer(text))
+    if len(matches) != 1:
+        return None, text
+    match, = matches
+    literal = match.group()
+    if not literal.startswith(("周", "星期")) or _UNCLEAR.search(text):
+        return None, text
+    return literal[-1].replace("天", "日"), text[:match.start()] + text[match.end():]
+
+
+def shared_time(payload):
+    quote, summary = payload["quote"], payload["content"]
+    literal = payload.get("time_quote", "").strip()
+    if literal and literal not in quote:
+        return False
+    if len(literal) >= 2 and literal in summary and not _DAY.search(literal):
+        return True
+    source = [_day_key(m.group()) for m in _DAY.finditer(quote)]
+    stated = [_day_key(m.group()) for m in _DAY.finditer(summary)]
+    return bool(stated and len(set(stated)) == 1 and stated[0] in source
+                and (not literal or any(_day_key(m.group()) == stated[0] for m in _DAY.finditer(literal))))
+
+
 def mentions_day(text, literal):
     return any(match.group() == literal for match in _DAY.finditer(text))
 
@@ -60,6 +94,25 @@ def label_day(content, word, label):
 
     rendered = _DAY.sub(render, content)
     return rendered if rendered != content else label + " " + content
+
+
+def move_literal(data, received_at):
+    """Recover only a corroborated destination from a joined day and time.
+
+    Require the same two days and transition in source and summary. A
+    detached qualifier must itself be present. Never alter either text.
+    """
+    literal = data.get("time_quote")
+    if not isinstance(literal, str) or not literal or literal in data["quote"]:
+        return literal
+    match = _DAY.match(literal)
+    if not match or len(_DAY.findall(literal)) != 1:
+        return literal
+    day, suffix = match.group(), literal[match.end():]
+    if not suffix.strip() or suffix not in data["quote"] or literal not in data["content"]:
+        return literal
+    pair = move_days(dict(data, time_quote=day), received_at)
+    return day if pair and pair[1][0] == day else literal
 
 
 def move_days(data, received_at):
@@ -95,8 +148,17 @@ def move_days(data, received_at):
 
     # A paraphrase may repeat the destination outside the move. A second
     # transition, a reversed pair or any other day is not corroboration.
+    # A summary may put the activity or a clause boundary between the old
+    # date and the move verb. The original still needs the direct transition.
+    summary = data["content"]
+    tokens = list(_DAY.finditer(summary))
+    if [_day_key(t.group()) for t in tokens] == days:
+        bridge = summary[tokens[0].end():tokens[1].start()].removesuffix("了")
+        if (bridge.endswith(_MOVE) and sum(summary.count(k) for k in _MOVE) == 1
+                and not _UNCLEAR.search(summary.replace("改到", ""))):
+            return old, new
     confirmed = False
-    for part in _CLAUSE.split(data["content"]):
+    for part in _CLAUSE.split(summary):
         pair = transition(part)
         if pair:
             if confirmed or [_day_key(m.group()) for m in pair] != days:

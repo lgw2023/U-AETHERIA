@@ -83,6 +83,57 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(score("酸辣的呢", .58))
         self.assertIsNotNone(score("重口味那家店呢", .72))
 
+    def test_empty_lane_fallback_requires_owner_topic_and_a_clear_margin(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(conflicts=set(), names={"林澈"})
+        entry = hr.Entry(hr.Candidate("a", 1, "我每周去练习蛙泳"), b"", (), "",
+                         Fields(category="preference"))
+        def check(text, second=.45, candidate=entry):
+            return Query(text, index, now_ms()).isolated_preference(candidate, .57, second)
+        self.assertTrue(check("我周末练的是哪种泳姿？"))
+        self.assertFalse(check("我周末练的是哪种泳姿？", .53))
+        self.assertFalse(check("我周末练的是哪种泳姿"))
+        self.assertFalse(check("我想知道，林澈周末练的是哪种泳姿？"))
+        self.assertFalse(check("我想知道，你周末练的是哪种泳姿？"))
+        self.assertFalse(check("我最近爱听什么？"))
+        self.assertFalse(check("我周末练的是哪种泳姿？", candidate=replace(entry, names=("林澈",))))
+
+    def test_weekly_preference_requires_independent_activity_evidence(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(conflicts=set(), names={"方渝"})
+        entry = hr.Entry(hr.Candidate("a", 1, "星期五我常去学木雕"), b"", (), "",
+                         Fields(category="preference", phase="in_progress", terms=("木雕",)))
+        def check(text, first=.52, second=.38, candidate=entry):
+            return Query(text, index, now_ms()).isolated_preference(candidate, first, second)
+        self.assertTrue(check("我每周五都学哪种雕刻？"))
+        self.assertTrue(check("我每周五都学哪种雕刻？", second=None))
+        self.assertFalse(check("我学哪种雕刻？", first=.59, second=None))
+        self.assertFalse(check("我周五学什么？", second=None))
+        self.assertFalse(check("我每周四都学哪种雕刻？"))
+        self.assertFalse(check("我下周五学哪种雕刻？"))
+        self.assertFalse(check("我周五学什么？"))
+        self.assertFalse(check("我周五常去学摄影吗？"))
+        self.assertFalse(check("方渝每周五都学哪种雕刻？"))
+        self.assertFalse(check("我每周五都学哪种雕刻？", second=.51))
+        self.assertFalse(check("我每周五都学哪种雕刻？", first=.49))
+        self.assertFalse(check("我每周五都学哪种雕刻？",
+                               candidate=replace(entry, fields=replace(entry.fields, phase="planned"))))
+
+    def test_detached_subject_can_only_recover_an_unambiguous_confirmed_link(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(conflicts=set(), names={"林澈"})
+        entry = hr.Entry(hr.Candidate("a", 1, "林澈是我表哥"), b"", ("林澈",), "",
+                         Fields(people=(("林澈", "pid"),), phase="confirmed", actor="林澈"))
+        q = Query("林澈啊，我记性不好，他跟我是什么关系？", index, now_ms())
+        self.assertIsNotNone(q.scores(entry, .65, ()))
+        self.assertIsNone(q.scores(entry, .57, ()))
+        self.assertIsNone(q.scores(replace(entry, fields=replace(entry.fields, phase="ended")), .65, ()))
+        index.conflicts.add("林澈")
+        self.assertIsNone(q.scores(entry, .82, ()))
+
     async def test_batch_preference_category_drives_cold_working_recall(self):
         mid = self.event(1, "我睡前常拼模型", "拼")
         with self.db:
@@ -260,6 +311,35 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         query.calendar_intent(np.array([.7, .8]), encoder)
         self.assertFalse(query.week or query.appointment)
 
+    def test_calendar_question_needs_one_day_and_positive_margin(self):
+        from types import SimpleNamespace
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline numerical runtime")
+        idx = SimpleNamespace(names=set(), conflicts=set())
+        encoder = SimpleNamespace(calendar_vectors=(np.eye(2)[:1], np.eye(2)[1:]))
+        for text, vector, expected in (("明天我跟谁碰头？", [.63, .60], True),
+                                       ("明天我跟谁碰头？", [.63, .62], False),
+                                       ("明天我这边会起雾吗？", [.63, .80], False),
+                                       ("明天我出门", [.63, .50], False)):
+            query = hr.natural_recall.Query(text, idx, now_ms())
+            query.calendar_intent(np.array(vector), encoder)
+            self.assertEqual(query.appointment, expected)
+
+    def test_scoped_question_does_not_override_namesakes(self):
+        from types import SimpleNamespace
+        idx = SimpleNamespace(names={"顾楠"}, conflicts=set())
+        fields = Fields(actor="顾楠", people=(("顾楠", "p1"),), category="people")
+        row = hr.Entry(hr.Candidate("a", 1, "顾楠偏爱花草茶"), b"", ("顾楠",), "", fields)
+        def score(text):
+            return hr.natural_recall.Query(text, idx, now_ms()).scores(row, .56, ())
+        self.assertIsNotNone(score("顾楠一般喝哪种茶？"))
+        self.assertIsNone(score("顾楠呢？"))
+        self.assertIsNone(score("顾楠刚到家"))
+        idx.conflicts.add("顾楠")
+        self.assertIsNone(score("顾楠一般喝哪种茶？"))
+
     def test_named_embedding_is_scoped_to_the_participant_clause(self):
         from types import SimpleNamespace
         idx = SimpleNamespace(names={"阿文", "小乔"}, conflicts=set())
@@ -294,3 +374,47 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         with self.db:
             self.db.execute("UPDATE assisted_recall SET receipt=? WHERE memory_id=?", (new_id(), mid))
         self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
+
+    def test_subject_columns_carry_only_their_own_continuations(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(names={"齐明", "林音"}, conflicts=set())
+        q = Query("齐明爱看什么？林音是我什么人？她常听什么曲子？", index, now_ms())
+        self.assertEqual(q.subjects["齐明"], ("齐明爱看什么",))
+        self.assertEqual(q.subjects["林音"], ("林音是我什么人", "林音常听什么曲子"))
+        self.assertFalse(q.personal)
+        q = Query("我跟齐明谁爱吃辣椒？", index, now_ms())
+        self.assertTrue(q.personal and q.owner and q.subjects["齐明"])
+        self.assertFalse(Query("我朋友齐明爱吃什么？", index, now_ms()).personal)
+        self.assertFalse(Query("我想给客户挑什么？", index, now_ms()).personal)
+        self.assertTrue(Query("我平常给老顾客寄什么？", index, now_ms()).personal)
+        self.assertIn("齐明", Query("齐明喜欢汤？我也分不清是哪位。", index, now_ms()).uncertain)
+
+    def test_dense_views_are_not_transferable_and_partial_coverage_can_recover(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional numerical runtime")
+        def row(key, text, name=None):
+            f = Fields(phase="in_progress", category="preference")
+            if name:
+                f = replace(f, actor=name, people=((name, key),), category="people")
+            return hr.Entry(hr.Candidate(key, 1, text), b"", (name,) if name else (), "", f)
+        rows = (row("a","我常上绘画课"), row("b","随身带油彩"),
+                row("c","苏荷爱游泳","苏荷"), row("d","丁宁爱读诗","丁宁"))
+        matrix = np.eye(4, hr.DIM, dtype=np.float32)
+        idx = hr.Index(None, 0, hr.END, ((0, rows, matrix),), 4, frozenset(), False,
+                       frozenset(("苏荷","丁宁")), (hr.natural_recall.postings(rows),))
+        class Encoder:
+            def embed(self, text, query=False):
+                vector = np.zeros(hr.DIM)
+                vector[:4] = {"苏荷的运动": (0,0,.62,0), "丁宁的书": (0,0,0,.65),
+                              "我上什么课？还要带啥？": (.68,.628,0,0),
+                              "我上什么课": (.70,.2,0,0), "还要带啥": (.2,.59,0,0)}.get(text, (0,)*4)
+                return vector
+        def rank(text):
+            return {e.item.memory_id for e in hr.natural_rank(idx, text, (), Encoder(), now_ms(),
+                                                              time.monotonic()+1).selected}
+        self.assertEqual(rank("苏荷的运动？丁宁的书？"), {"c","d"})
+        self.assertEqual(rank("我上什么课？还要带啥？"), {"a","b"})
+        self.assertFalse(rank("我在看云？还要带啥？"))

@@ -373,7 +373,7 @@ def verified(key, nodes, payloads, boundaries):
         raise Rejected("invalid_source")
     data = payloads[key]
     candidate = Candidate(*key, data["content"])
-    labels = tuple({v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v})
+    labels = tuple(sorted({label for label, _ in typed_memory.labels(data, data["_people"])}))
     anchor = data.get("object") or data.get("commitment") or data.get("relation")
     if anchor and (anchor not in candidate.content or anchor == candidate.content):
         anchor = None
@@ -470,7 +470,20 @@ def natural_rank(index, text, objects, encoder, now, deadline):
             fusion[item] = fusion.get(item, 0.) + 1 / (61 + place)
     ranked = complete_scores(text, tuple(fusion),
                              lambda _, items: [(r.memory_id, r.version, fusion[r]) for r in items])
-    ordered = tuple(rows[mid, v] for mid, v, _ in ranked)
+    # Older ledgers may already contain repeated, independently confirmed
+    # assertions. Collapse only identical summaries for the same bound people.
+    seen = set()
+    distinct = []
+    for mid, v, _ in ranked:
+        entry = rows[mid, v]
+        fields = entry.fields
+        if fields.people and fields.phase == "confirmed":
+            key = fields.people, fields.actor, fields.terms, entry.item.content
+            if key in seen:
+                continue
+            seen.add(key)
+        distinct.append(entry)
+    ordered = tuple(distinct)
     working = tuple(e for e in ordered if e.fields.working(today))[:natural_recall.WORKING_LIMIT]
     selected = (working + tuple(e for e in ordered if e not in working))[:natural_recall.LIMIT]
     return Ranking(*lanes, ordered, selected, working, opening)

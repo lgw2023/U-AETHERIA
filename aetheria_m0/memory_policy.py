@@ -108,12 +108,30 @@ def questionable_basis(payload):
 
 
 def explicit(payload, basis):
-    if (basis != "explicit" or payload.get("actor") != "owner" or payload["kind"] != "event"
+    # An owner plan may mention a companion. It still needs its own time
+    # evidence and independent review; a person claim cannot take this path.
+    planned = payload.get("phase") == "planned" and payload.get("modality") == "planned"
+    if ((basis != "explicit" and not (planned and basis == "third_party"))
+            or payload.get("actor") != "owner" or payload["kind"] != "event"
             or payload["modality"] not in ("asserted", "planned")
             or payload["phase"] not in ("planned", "in_progress")
             or payload.keys() & {"recipient", "object_person", "invalid_at"}
             or not all(clean(t) for t in (payload["quote"], payload["content"]))):
         return False
+    # A placeholder for a missing object cannot establish a standalone
+    # memory. Allow paraphrases if the object has a shared lexical anchor.
+    from .natural_recall import pairs
+    obj = compact(payload.get("object", ""))
+    if obj:
+        quote, summary = compact(payload["quote"]), compact(payload["content"])
+        if not (obj in quote and obj in summary or pairs(obj) & pairs(quote) & pairs(summary)):
+            return False
+    if payload["phase"] == "planned":
+        # Immediate errands and incidental choices can be labelled planned
+        # by both models. Require a shared time reference for auto-save.
+        from .plan_calendar import shared_time
+        if not planned or not shared_time(payload):
+            return False
     # An ordinary recurring occasion is not the conditional modality.
     if any(full_message_claim.FRAMED.search(t) or any(marker in compact(t) for marker in _UNCERTAIN)
            for t in (payload["content"], payload.get("condition", ""))):
@@ -127,11 +145,11 @@ def change(item):
                 typed=dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={}))
 
 
-def consider(driver, batch, scope, permission, proposals, bases, encoded):
+def consider(driver, batch, scope, permission, proposals, bases, passed):
     memory, db = driver.memory, driver.db
     eligible = decisions(db, batch)
     for pos, _, payload, stance, replaces in proposals:
-        if not encoded or replaces or not explicit(payload, bases[pos]):
+        if pos not in passed or replaces or not explicit(payload, bases[pos]):
             continue
         row = next((r for r in eligible.values() if r["item_no"] == pos), None)
         if not row or not row["auto"]:

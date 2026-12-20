@@ -47,7 +47,8 @@ def natural_context(self, request, schema_query, prepared):
     timestamp = self.clock()
     scope, budget = request.scope, request.budget
     identity, policy = self.live_permission(scope, request.recipient, request.route)
-    restricted = current_only(request.user_input) or sensitive_turn(request.user_input)
+    sensitive = sensitive_turn(request.user_input)
+    restricted = current_only(request.user_input) or sensitive
     if restricted:
         conversation = block("conversation", (), reason="current_input_only")
         cutoff, skipped, reply_stripped = 0, {}, 0
@@ -88,11 +89,11 @@ def natural_context(self, request, schema_query, prepared):
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-                   reply_stripped, persona_on, strategy, optional, structured, schema_query)
+                   reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive)
 
 
 def compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-        reply_stripped, persona_on, strategy, optional, structured, schema_query):
+        reply_stripped, persona_on, strategy, optional, structured, schema_query, *, isolated=False):
     from .cognitive import ContextUnit, block, CognitiveContextSnapshot, VERSION
     scope, budget = request.scope, request.budget
     order = budget.order
@@ -120,9 +121,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     selected = {name: [] for name in order}
     base_identity = {"display_name": identity["display_name"], "description": "", "language": identity["language"]}
 
-    from datetime import date
-    from .plan_calendar import weekday_label
-    today = date.fromtimestamp(timestamp / 1000)
+    from .plan_calendar import local_clock
+    local_date = local_clock(timestamp)
 
     mode = (save_mode(self.store, scope, timestamp)
             if not restricted and schema_query is not None and route_memory_enabled(request.route) else None)
@@ -137,8 +137,10 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
             "turns": [unit.value for unit in reversed(selected["conversation"])],
         }
         if request.route.get("reply_schema") == "natural_chat_v1":
-            doc["local_date"] = f"{today} {weekday_label(today)}"
-            if mode:
+            doc["local_date"] = local_date
+            if isolated:
+                doc["no_retention"] = True
+            elif mode:
                 doc["save_mode"] = mode
         for name in ("persona", "memory"):
             if selected.get(name):
