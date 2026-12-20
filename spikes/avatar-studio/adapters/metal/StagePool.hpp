@@ -20,6 +20,14 @@ struct StagePool {
     uint64_t start, clock = 0, frame = 0;
     size_t resident = 0, peak = 0, misses = 0;
     double worstMS = 0;
+#ifdef METAL_PROFILE
+    // Per candidate. Decode includes archive reads and validation. Upload
+    // includes eviction, allocation and the shared texture copy.
+    struct Costs {
+        double decode=0, upload=0;
+        unsigned evictions=0, misses=0, atlases=0;
+    } costs;
+#endif
     using CacheKey = pair<bool,string>; // inset page or original named plate
     map<CacheKey, Entry> cache;
 
@@ -284,6 +292,9 @@ struct StagePool {
             if (it == cache.end() || it->second.used >= frame) break;
             resident -= it->second.texture.allocatedSize;
             cache.erase(it);
+#ifdef METAL_PROFILE
+            ++costs.evictions;
+#endif
         }
     }
     Texture inset(id<MTLDevice> device,int page) {
@@ -316,6 +327,9 @@ struct StagePool {
             check(tex && actual <= budget, "texture allocation");
             if (actual > size) trim(budget-actual);
             check(resident <= budget-actual, "texture budget");
+#ifdef METAL_PROFILE
+            double readStart=CACurrentMediaTime();
+#endif
             NSData *pixels = nil;
 #ifdef NATIVE_DESKTOP
             if (walk && !name.first) pixels = walk->read(name.second, size_t(w)*h*4);
@@ -324,7 +338,16 @@ struct StagePool {
                 pixels = decode(file,start,a);
                 decodes++;
             }
+#ifdef METAL_PROFILE
+            double decoded=CACurrentMediaTime();
+#endif
             [tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:4*w];
+#ifdef METAL_PROFILE
+            costs.decode+=decoded-readStart;
+            costs.upload+=readStart-before+(CACurrentMediaTime()-decoded);
+            ++costs.misses;
+            if (w==1152 && h==1152) ++costs.atlases;
+#endif
             resident += actual;
             peak = max(peak,resident);
             misses++;

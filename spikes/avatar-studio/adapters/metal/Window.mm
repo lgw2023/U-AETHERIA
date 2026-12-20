@@ -50,6 +50,9 @@ struct Ticket {
     double deadline;
     CAMetalLayer *surface;
     NSUInteger speechRevision=0;
+#ifdef METAL_PROFILE
+    double start=0, posed=0, encoded=0, gpu=0, completed=0, resumed=0;
+#endif
 };
 // The extra draw, if required, uses only our own audited BGRA composite.
 // Do not sample the window server or infer presentation from a callback.
@@ -273,6 +276,11 @@ struct PulseFrame {
                                                block:^(NSTimer *t) {
                                                  [self tick];
                                                }];
+#ifdef NATIVE_DESKTOP
+    // Keep the same timer alive while AppKit tracks menus and drags.
+    // The main-queue audit callback already runs in these modes.
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSEventTrackingRunLoopMode];
+#endif
 }
 - (NSArray *)anchor {
     NSRect r = _window.frame;
@@ -425,7 +433,13 @@ struct PulseFrame {
         _busy = NO;
         return;
     }
+#ifdef METAL_PROFILE
+    double acquire=mono();
+#endif
     id<CAMetalDrawable> drawable = [_surface nextDrawable];
+#ifdef METAL_PROFILE
+    double acquired=mono();
+#endif
     if (!drawable || drawable.layer != _surface || ![self valid:f]) {
         _motion.attention = _previous;
         _motion.changed = true;
@@ -455,6 +469,10 @@ struct PulseFrame {
     [drawable addPresentedHandler:^(id<MTLDrawable> d) {
       bool success = d.drawableID == token;
       double timestamp = d.presentedTime;
+#ifdef METAL_PROFILE
+      if (success && f.start)
+          fprintf(stderr,"PRESENT %ld %.9f %.9f\n",long(f.sequence),mono(),timestamp);
+#endif
 
       dispatch_async(dispatch_get_main_queue(), ^{
         if (success && f.epoch == self->_epoch && f.surface == self->_surface) {
@@ -498,8 +516,22 @@ struct PulseFrame {
     }
     [self removeRedraw];
     _sampleFrame = sample;
+#ifdef METAL_PROFILE
+    double submit=mono();
+#endif
     [cmd presentDrawable:drawable];
     [cmd commit];
+#ifdef METAL_PROFILE
+    if (f.start) {
+        double committed=mono();
+        auto c=r->pool.costs;
+        fprintf(stderr,"PUBLISH %ld %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f "
+                       "%u %u %u %zu %d %d %d\n",
+                long(f.sequence),f.start,f.posed,f.encoded,f.gpu,f.completed,f.resumed,
+                acquire,acquired,submit,committed,c.decode,c.upload,c.misses,c.evictions,c.atlases,
+                r->pool.resident,p.face,p.salute,p.fin);
+    }
+#endif
     if (_desktop && p.travel) {
         [self cancelPulse];
         NSRect bounds = (_window.screen ?: NSScreen.mainScreen).visibleFrame;
@@ -727,6 +759,9 @@ struct PulseFrame {
 #ifdef METAL_INVITE_AUDIT_FAULT
     fault |= pulse;
 #endif
+#ifdef METAL_PROFILE
+    r->pool.costs={};
+#endif
     auto cmd = r->encode(first, fault);
     bool readback = compare;
 #ifdef STAGE_AUDIT
@@ -767,10 +802,24 @@ struct PulseFrame {
     }
     double encoded = mono();
     _encodeMS += (encoded - posed) * 1000;
+#ifdef METAL_PROFILE
+    f.start=now;
+    f.posed=posed;
+    f.encoded=encoded;
+#endif
     [cmd addCompletedHandler:^(Command done) {
+#ifdef METAL_PROFILE
+      double completed=mono();
+#endif
       dispatch_async(dispatch_get_main_queue(), ^{
         if (f.epoch != self->_epoch)
             return;
+#ifdef METAL_PROFILE
+        Ticket measured=f;
+        measured.completed=completed;
+        measured.resumed=mono();
+        measured.gpu=done.GPUEndTime-done.GPUStartTime;
+#endif
         self->_auditMS += (mono() - encoded) * 1000;
         self->_gpuMS += (done.GPUEndTime - done.GPUStartTime) * 1000;
         unsigned *status = (unsigned *)r->status.contents;
@@ -785,7 +834,11 @@ struct PulseFrame {
                                error:nil],
                   "sample");
         }
+#ifdef METAL_PROFILE
+        [self publish:measured row:p time:t renderer:r proof:pixels];
+#else
         [self publish:f row:p time:t renderer:r proof:pixels];
+#endif
       });
     }];
     [cmd commit];
