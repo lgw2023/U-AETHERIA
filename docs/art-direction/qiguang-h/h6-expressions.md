@@ -72,8 +72,8 @@ python3 -B "$H/lid_check.py" "$V1_AUDIT"
 
 CAMetalDisplayLink 在回调中交付 drawable 和 targetTimestamp，渲染队列只保留当前代次的最新请求。隐藏时暂停，恢复后强制重绘。最后一次代次核对、登记处理器、提交和采集提交返回时间与失效操作互斥。取帧、编码和等待 GPU 都在锁外。串行渲染队列按最新时刻推进，连续运动前预热一次积分时钟。单在途命令结束后才复用顶点流。静止时记录 hold，跳过合成与重复提交。独立队列批写数字事件，丢记录则进程失败。stages 记录命令准备起止与编码结束。旧 CADisplayLink 记录的准备段还包含 nextDrawable。仅实际隐藏再恢复分开统计，可见期间的代次切换仍计间隔。
 
-1. 工程门禁按本次 CAMetalDisplayLink.Update 的 targetTimestamp 核对 addCompletedHandler 入口时间。按时率至少 99.9%，busy、不可用和无法解释的漏提计入分母。动态提交 P99 不超过 18 ms，超过 100 ms 的动态提交间隔为零。错误代次、隐藏提交、未知漏提、缺记录、连续运动误保持均阻断。结合实际进程退出码判断。
-2. 物理门禁只认 addPresentedHandler 返回的非零 presentedTime。--physical 同时要求工程和物理通过。全零单列 no-timestamps，在有可观测时间的显示器或获授权的实机录屏上另验。禁止使用提交、GPU 完成、回调时刻或插值代替。最小探针只画纯色，比较透明和不透明悬浮窗、直接呈现和最短呈现时长。
+1. 工程门禁按本次 CAMetalDisplayLink.Update 的 targetTimestamp 核对 addCompletedHandler 入口时间。按时率至少 99.9%，busy、不可用和无法解释的漏提计入分母。动态提交 P99 不超过 18 ms，超过 100 ms 的回调或动态提交间隔均为零。错误代次、隐藏提交、未知漏提、缺记录、连续运动期间任意漏提均阻断。结合实际进程退出码判断。
+2. 物理门禁只认 addPresentedHandler 返回的非零 presentedTime。--physical 同时要求工程和物理通过。默认命令仅在启动及换屏记录均为活动 virt 型号、回调齐全且时间戳严格全零时标记 virt-no-timestamps，按工程结果退出。缺少显示记录、未知或混合显示链路均不享受该例外。非零时间戳自动走物理校验，缺失、混合零值、越界、倒序和异常间隔均阻断。禁止使用提交、GPU 完成、回调时刻或插值代替。最小探针只画纯色，比较透明和不透明悬浮窗、直接呈现和最短呈现时长。
 
 另列 callbackBudgetRate，按显示回调到完成处理器是否在 1/60 秒内计算，同样将忙碌和不可用计入分母。callbackBudgetPassed 还要求通过提交间隔、代次与完整性检查。若显示目标在回调到达前已过期，expiredOnArrival 计数，原始目标仍算未命中。固定帧预算不覆盖原始门禁退出码，也不推算上屏。
 

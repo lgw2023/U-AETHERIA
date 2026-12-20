@@ -55,6 +55,22 @@ stop,3,5.1,3,1
         self.assertIsNone(r["dynamicPresentMs"])
         self.assertEqual(r["presentation"], "no-timestamps")
 
+    def test_virtual_requires_consistent_screen_and_complete_zero_clock(self):
+        display = "display,0,0.99,43,1986622068\n"
+        trace = display + self.csv
+        for n, stamp in [(1,"1.22"),(2,"4.02"),(3,"4.037")]:
+            trace = trace.replace(f"present,{n},{stamp},", f"present,{n},0,")
+        result = analyze(io.StringIO(trace))
+        self.assertTrue(result["passed"])
+        self.assertFalse(result["physicalPassed"])
+        self.assertEqual(result["presentation"], "virt-no-timestamps")
+        self.assertTrue(analyze(io.StringIO(display+self.csv))["physicalPassed"])
+        for bad in [trace.replace(display, ""), trace.replace("1986622068", "123"),
+                    trace + "display,1,4.01,44,456\n", trace.replace("43,198", "0,198"),
+                    trace.replace("0,4.038", "4.037,4.038"), trace.replace("0,4.038", "-1,4.038"),
+                    trace.replace("0,4.038", "0,1.038"), trace.replace("present,3,0,4.038,3\n", "")]:
+            self.assertFalse(analyze(io.StringIO(bad))["passed"])
+
     def test_deadline_uses_completed_handler(self):
         r = analyze(io.StringIO(self.csv.replace("4.032", "4.038")))
         self.assertEqual(r["deadlineMisses"], [3])
@@ -79,7 +95,7 @@ stop,3,5.1,3,1
 
     def test_attempt_deadline_boundary(self):
         # Three original requests and 997 more. A busy request costs a deadline.
-        prefix = self.csv.split("hidden,4,")[0]
+        prefix = self.csv.split("hidden,4,")[0].replace("motion,0,4,5","motion,0,4,4.04")
         for count in (1, 2):
             trace = [prefix]
             for i in range(4, 1001):
@@ -96,6 +112,9 @@ stop,3,5.1,3,1
             self.assertEqual(result["attempts"], 1000)
             self.assertEqual(result["engineeringPassed"], count == 1)
             self.assertFalse(result["physicalPassed"])
+            if count == 1:
+                motion = "".join(trace).replace("motion,0,4,4.04", "motion,0,4,5")
+                self.assertFalse(analyze(io.StringIO(motion))["engineeringPassed"])
 
     def test_expired_target_remains_a_miss(self):
         r = analyze(io.StringIO(self.csv.replace("4.037,4.027", "4.0269,4.027")))

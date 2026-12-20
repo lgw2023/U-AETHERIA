@@ -123,6 +123,9 @@ def analyze(stream):
         valid = False
     if any(not (requests[i][1] <= a <= b <= c <= times[i]) for i,(a,b,c) in stages.items()):
         valid = False
+    if any(stamp < 0 or callback < requests[i][1] or (stamp and not times[i] <= stamp <= callback)
+           for i, (stamp, callback, _) in present.items() if i in times):
+        valid = False
     result.update(valid=valid, deadlineRate=rate, deadlineMisses=misses,
                   callbackToCompletionMs=distribution(callbacks),
                   deadlineSlackMs=distribution(requests[i][0]-t for i,t in finished.items()),
@@ -164,7 +167,7 @@ def analyze(stream):
     durations = sorted(times[j]-times[i] for i,j in pairs)
     integrity = bool(
         valid and durations and continuous_pairs and not result["longCommits"]
-        and not late and not any(i in held for i in missing)
+        and not late and not missing
         and max(delays) <= .100 and min(durations) > 0
         and durations[math.ceil(len(durations)*.99)-1] <= .018
         and not lost and any(u < end for _,u in intervals)
@@ -179,7 +182,18 @@ def analyze(stream):
     result["presentation"] = ("verified" if physical else
                               "no-timestamps" if not actual and present else "failed")
     result["physicalPassed"] = physical
-    result["passed"] = result["engineeringPassed"] and physical
+    displays = events.get("display", {})
+    virtual = (bool(displays) and sorted(displays) == list(range(len(displays)))
+               and displays[0][0] <= start
+               and all(0 < screen <= 0xffffffff and screen.is_integer() and model == 0x76697274
+                       for _, screen, model in displays.values()))
+    zero_virtual = (virtual and bool(present) and valid and
+                    all(t == 0 for t, _, _ in present.values()))
+    result["displayModels"] = sorted({model for _, _, model in displays.values()})
+    result["virtualClockUnavailable"] = zero_virtual
+    if zero_virtual:
+        result["presentation"] = "virt-no-timestamps"
+    result["passed"] = result["engineeringPassed"] and (physical or zero_virtual)
     return result
 
 
@@ -195,5 +209,5 @@ if __name__ == "__main__":
                 and report["counts"].get("hold", 0) > 0)
     report["fullObservation"] = complete
     print(json.dumps(report, indent=2))
-    ok = report["passed" if args.physical else "engineeringPassed"]
+    ok = report["passed"] and (not args.physical or report["physicalPassed"])
     raise SystemExit(0 if ok and (complete or not args.soak) else 1)

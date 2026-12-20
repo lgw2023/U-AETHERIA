@@ -237,6 +237,16 @@ private final class Playback: @unchecked Sendable {
 final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
     private var link: CAMetalDisplayLink?
     private let playback: Playback
+    private var displaySample = 0
+    private func recordDisplay() {
+        // Resolve the window's actual screen, including moves across displays.
+        // Zero marks unknown. Only the exact CoreGraphics 'virt' model qualifies.
+        let number = window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        let id = number?.uint32Value ?? 0
+        let model = id != 0 && CGDisplayIsActive(id) != 0 ? CGDisplayModelNumber(id) : 0
+        playback.trace.event("display",displaySample,CACurrentMediaTime(),Double(id),Double(model))
+        displaySample += 1
+    }
     private var closing = false, failed = false
     private let seconds: Double?
     private var visible: Bool { window?.occlusionState.contains(.visible) == true && !closing }
@@ -303,6 +313,7 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
             name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         preference()
         resize()
+        recordDisplay()
         let clock = CAMetalDisplayLink(metalLayer:playback.surface)
         clock.delegate = self
         clock.preferredFrameRateRange = CAFrameRateRange(minimum:60,maximum:60,preferred:60)
@@ -328,7 +339,7 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
         playback.invalidate(visible)
     }
     func windowDidChangeBackingProperties(_ notification: Notification) { resize() }
-    func windowDidChangeScreen(_ notification: Notification) { resize() }
+    func windowDidChangeScreen(_ notification: Notification) { recordDisplay(); resize() }
     func windowDidResize(_ notification: Notification) { resize() }
     func windowDidChangeOcclusionState(_ notification: Notification) {
         playback.invalidate(visible)
