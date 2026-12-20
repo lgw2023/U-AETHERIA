@@ -294,6 +294,17 @@ class ContinuousMemory(AssistedMemory):
             identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily, batch=batch,
                 limit=maximum if maximum is not None else 60, policy=policy,
                 continuity=continuity, evolution=evolution, policy_id=digest([self.api_review_epoch, revision, policy]) if policy else None)
+            if evolution:
+                # Preserve the current M4 grant only for an identical recipient,
+                # policy, model and purpose. A new purpose has a separate cutoff.
+                grant = self.grant(setting)
+                if grant and grant["starts_at"] <= self.clock() and not self.expired(grant, self.clock()):
+                    old = json.loads(grant["binding"])
+                    comparable = dict(binding, policy_id=old.get("policy_id"))
+                    if old.get("history_parent"):
+                        comparable["history_parent"] = old["history_parent"]
+                    if old == comparable and digest(old) == grant["binding_hash"]:
+                        identity, binding = grant["binding_hash"], old
             rules = binding["discovery_rules"]
             instruction = (batch_protocol.INSTRUCTION if batch else v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
@@ -316,6 +327,9 @@ class ContinuousMemory(AssistedMemory):
                 raise Rejected("source_ineligible")
             identity, _, binding = self.binding(scope)
             rules, instruction = RULES, assisted_claim.INSTRUCTION
+        if evolution:
+            from . import chapters
+            revision = [revision, chapters.approval(identity)]
         review = digest([revision, *scope, identity, used, maximum, days, rules, instruction])
         if api:
             visible = {key:binding[key] for key in (
@@ -336,6 +350,8 @@ class ContinuousMemory(AssistedMemory):
                         if evolution:
                             from .evolution_contract import controls as evolution_controls, INSTRUCTION
                             visible.update(evolution_controls(), evolution_instruction=INSTRUCTION,
+                                           chapters=chapters.SCHEMA, chapter_instruction=chapters.INSTRUCTION,
+                                           chapter_approval=chapters.approval(identity),
                                            preserve_history=bool(binding.get("history_parent")))
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
@@ -448,6 +464,9 @@ class ContinuousMemory(AssistedMemory):
                 state["batch"]["continuity"] = "owner_history_v1"
                 bound = json.loads(grant["binding"])
                 if "evolution" in bound:
+                    from . import chapters
+                    if chapters.consent(self.db, scope, grant["binding_hash"]):
+                        state["batch"]["chapters"] = chapters.SCHEMA
                     state["batch"].update(evolution=bound["evolution"], paused=self.core.store.persona.paused(scope[:2]))
         return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
@@ -661,7 +680,14 @@ class ContinuousMemory(AssistedMemory):
                     from .memory_policy import narrow
                     narrow(self.db, scope[:2], policy)
                 if batch or plan.get("unlimited"):
-                    self.authorize_follow(setting, plan, identity, binding, now)
+                    current = self.grant(setting)
+                    if not (evolution and current and current["binding_hash"] == identity):
+                        self.authorize_follow(setting, plan, identity, binding, now)
+                    if evolution:
+                        from . import care, chapters
+                        if not chapters.consent(self.db, scope, identity):
+                            care.write(self.db, scope, "chapters", approval=plan["chapter_approval"],
+                                       after=self.boundary())
                 else:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
                     self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",

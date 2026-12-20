@@ -41,6 +41,10 @@ def valid(persona, scope, candidate):
         return False
     data = json.loads(candidate["reason"])
     auth = active(persona.db, scope)
+    if data.get("chapter"):
+        from . import chapters
+        if not auth or not chapters.consent(persona.db, scope, auth[2]):
+            return False
     return bool(auth and tuple(auth)[1:] == (candidate["permission_version"], data["binding"], data["profile"])
                 and eligible(persona.db, scope, auth, data["refs"], getattr(persona, "clock", now_ms)()))
 
@@ -69,14 +73,14 @@ def origin(persona, scope, version):
         return persona.candidate(scope, cid)
 
 
-def insert(persona, scope, permission, field, value, data, signature, when, status):
+def insert(persona, scope, permission, field, value, data, signature, when, status, *, extractor=None):
     db, cid = persona.db, new_id()
     db.execute("""
         INSERT INTO evolution_candidates(id,owner_id,character_id,subject_actor_id,base_persona_version,
           permission_version,visibility_scope,confidence,extractor,model,rules_version,reason,signature,created_at,status)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     """, (cid, *scope, persona.memory_projection.retrieval.memory.subject(scope, "character"), persona.current(scope), permission,
-          VISIBILITY, 1, OBSERVATION if field == "energy" else SCHEMA, MODEL, SCHEMA, json.dumps(data),
+          VISIBILITY, 1, extractor or (OBSERVATION if field == "energy" else SCHEMA), MODEL, SCHEMA, json.dumps(data),
           signature, when, status))
     db.execute("INSERT INTO evolution_candidate_changes VALUES (?,?,?,?,?,NULL)", (*scope, cid, field, value))
     return cid
@@ -200,24 +204,25 @@ def affect(mood, age):
 
 
 def warmth(days):
-    return ("称呼自然熟悉，玩笑点到为止" if days >= 7 else
+    return ("称呼自然熟悉。开心时可借共同经历接梗，低落时先陪伴不逗趣。尊重边界，不盲从" if days >= 7 else
             "可以略熟络，尊重称呼习惯" if days >= 3 else "")
 
 
 def retire_invalid(db, now):
     """Discard summaries and reasons on authority loss. Keep immutable version IDs for audit."""
+    from .chapters import SCHEMA as CHAPTERS
     scopes = db.execute("""
         SELECT DISTINCT owner_id,character_id FROM evolution_candidates
-        WHERE extractor IN (?,?) AND status IN ('pending','accepted')
-    """, (SCHEMA, OBSERVATION)).fetchall()
+        WHERE extractor IN (?,?,?) AND status IN ('pending','accepted')
+    """, (SCHEMA, OBSERVATION, CHAPTERS)).fetchall()
     for pair in scopes:
         scope = tuple(pair)
         auth = active(db, scope)
         if not auth and db.execute(f"SELECT 1 FROM cognition_scopes WHERE {SCOPE} AND mode='paused'", scope).fetchone():
             continue
         rows = db.execute(f"""SELECT id,permission_version,reason FROM evolution_candidates
-            WHERE {SCOPE} AND extractor IN (?,?) AND status IN ('pending','accepted')""",
-            (*scope, SCHEMA, OBSERVATION)).fetchall()
+            WHERE {SCOPE} AND extractor IN (?,?,?) AND status IN ('pending','accepted')""",
+            (*scope, SCHEMA, OBSERVATION, CHAPTERS)).fetchall()
         expired = []
         for cid, permission, raw in rows:
             data = json.loads(raw)
