@@ -176,11 +176,16 @@ class Query:
         """A single distinct leader, only when all three lanes were empty."""
         f = entry.fields
         if (f.category != "preference" or f.actor != "owner" or f.people or not self.personal
-                or self.names or entry.names or first - second < .05 or not self.question_terms):
+                or self.names or entry.names or not self.question_terms):
             return False
         content = entry.item.content
-        if first >= .55:
-            return len(self.question_terms.intersection(content)) >= 3
+        if second is not None:
+            if first - second < .05:
+                return False
+            if first >= .55:
+                return len(self.question_terms.intersection(content)) >= 3
+        # A one-item index has no runner-up. Only the corroborated
+        # weekday path below is available without a measured margin.
         # A weekday alone is a weak incidental bigram. For recurring
         # activities require independent topic evidence outside that span.
         if first < .50 or f.phase != "in_progress" or self.appointment:
@@ -349,8 +354,9 @@ def lanes_for(index, text, objects, encoder, now, deadline):
             lane[:] = nlargest(LANE_SIZE, lane, key=lambda pair: pair[0])
     if count != index.count:
         raise ValueError("incomplete_index")
-    if not any(lanes) and not opening and len(leaders) == 2:
-        (first, entry), (second, _) = leaders
+    if not any(lanes) and not opening and leaders:
+        first, entry = leaders[0]
+        second = leaders[1][0] if len(leaders) == 2 else None
         if query.isolated_preference(entry, first, second):
             lanes[0].append((first, entry))
     fallback = due is not None and not any(lanes)
