@@ -40,7 +40,14 @@ or a named other person as {"external_id":"p1","mention":"their exact name"}.
 For explicit same-person nickname declarations use actor.mention = the full name,
 and an extra flat alias field with the exact nickname. Keep BOTH names and their
 equivalence in content. Attach alias to each preference about that person in that
-source. If no preference, use stance event, phase in_progress, action the naming
+source. When a nickname and preference occur together, return ONE combined
+third_party preference per fact, phase in_progress, not a separate naming event.
+For instance for "Jo is my nickname for Jordan. Jo loves jazz." emit
+{"source":1,"actor":{"external_id":"p1","mention":"Jordan"},"alias":"Jo",
+"content":"Jo is Jordan, who loves jazz.","action":"loves","object":"jazz",
+"basis":"third_party","stance":"like","phase":"in_progress"}.
+Always check that BOTH literal names occur inside each such content string.
+If no preference, use stance event, phase in_progress, action the naming
 verb and object the nickname. Never turn the nickname into a new actor. If uncertain,
 namesakes or disputed attribution, use basis uncertain, never infer equivalence.
 Prefer verbatim action and object spans with all distinguishing attributes.
