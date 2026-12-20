@@ -6,8 +6,8 @@ typedef NS_ENUM(NSUInteger, AudioCue) {
     AudioCueTouch, AudioCueInvitation, AudioCueRemembered, AudioCueCharacter
 };
 
-// Seconds of speech PCM consumed, excluding starvation. Future phoneme/viseme
-// tracks use this same timebase. A zero opening is authoritative, even mid-word.
+// Seconds of speech PCM consumed, excluding starvation. Viseme samples
+// use this same timebase. A zero opening is authoritative, even mid-word.
 typedef void (^AudioPose)(double seconds, float mouthOpen);
 typedef void (^AudioStream)(AVAudioPCMBuffer *_Nullable pcm); // nil = end
 
@@ -24,6 +24,10 @@ typedef void (^AudioStream)(AVAudioPCMBuffer *_Nullable pcm); // nil = end
 @interface AudioEngine : NSObject
 @property(nonatomic, copy, nullable) AudioPose onPose;
 @property(nonatomic, readonly) BOOL reading;
+// Main-thread, sampled with onPose. 0 closed, 1 parted, 2..6 A I U E O.
+@property(nonatomic, readonly) unsigned viseme;
+// Changes on speech start/stop, not on every PCM hop or feedback cue.
+@property(nonatomic, readonly) NSUInteger speechRevision;
 @property(nonatomic) BOOL muted;
 @property(nonatomic) BOOL quiet;
 @property(nonatomic) BOOL readReplies;       // default NO

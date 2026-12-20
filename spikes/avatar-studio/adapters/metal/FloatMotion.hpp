@@ -8,12 +8,15 @@ struct FloatMotion {
     int replyFace = -1, blendFrom = 0;
     double blendAt = -1;
     double end = 0, tap = -2, blink = 5, nod = -2, speech = -1, last = -1;
-    double lift = 0, roll = 0, gain = 1, aim = 0, gaze = 0;
+    double lift = 0, roll = 0, gain = 1;
+    VerticalLook vertical;
     bool reviewing = false;
+    std::array<float,7> lips{1};
+    uint64_t speechRevision=0;
     long long seen = 0;
 
     void step(Pose &p, double t, Event event, NSDictionary *packet, double invitation,
-              optional<double> mouth, bool narrating) {
+              optional<double> mouth, bool narrating, unsigned viseme) {
         NSString *phase = narrating ? @"speaking" : packet[@"phase"] ?: @"idle";
         bool speaking=[phase isEqual:@"speaking"], busy=![phase isEqual:@"idle"];
         id style=packet[@"style"];
@@ -37,7 +40,7 @@ struct FloatMotion {
         replyCommand=command;
         replyFace=face;
         busy |= face>=0;
-        if (event.type==Input::move || pressed) aim=event.y;
+        vertical.input(event);
         if (busy || invited || pressed || tapped) {
             clip=nil;
             reaction=nil;
@@ -55,6 +58,24 @@ struct FloatMotion {
             if (event.action==Event::tapBody) manual=(manual+1)%8;
             reaction=event.action==Event::tapBody ? @"manual" : event.action==Event::tapHead ?
                      @"tapHead" : event.action==Event::tapFace ? @"tapFace" : @"greet";
+        }
+        bool detailed=rig[@"portrait"]!=nil;
+        if (detailed) {
+            // No vowel guessing from a reply packet or a timer. Zero and
+            // stop are authoritative, including during a transient expression.
+            p.articulating=speaking && mouth && isfinite(*mouth);
+            double level=p.articulating ? clamp(*mouth,0.,1.) : 0;
+            p.open=level;
+            p.viseme=level>0 ? (viseme>=2 && viseme<=6 ? viseme : 1) : 0;
+            double amount=p.viseme<2 ? 0 : smooth(level/.24);
+            double blend=last<0 || !p.viseme ? 1 : 1-exp(-32*max(0.,t-last));
+            for (unsigned i=0;i<lips.size();++i) {
+                double target=!p.viseme ? double(i==0) :
+                    (i==1 ? 1-amount : i==p.viseme ? amount : 0);
+                lips[i]+=blend*(target-lips[i]);
+                if (abs(lips[i]-target)<.0001) lips[i]=target;
+            }
+            p.lips=lips;
         }
         if (clip) {
             NSArray *rows=rig[@"tracks"][clip];
@@ -90,8 +111,12 @@ struct FloatMotion {
             p.faceBlend=1-smooth((t-blendAt)/.18);
             if (!p.faceBlend) blendAt=-1;
         }
-        if (!p.face && t>=blink) p.blink=1;
-        if (!speaking) speech=-1;
+        if (!p.face && detailed) {
+            // Fast close, brief contact, slower release. Keep the old
+            // full-contact instant for the existing five-second fixture.
+            p.blink=smooth((t-blink+.116)/.116)-smooth((t-blink-.034)/.126);
+        } else if (!p.face && t>=blink) p.blink=1;
+        if (!speaking || detailed) speech=-1;
         else {
             if (speech<0) speech=t;
             p.open=mouth && isfinite(*mouth) ? clamp(*mouth,0.,1.) : .42-.42*cos((t-speech)*19);
@@ -103,8 +128,7 @@ struct FloatMotion {
         roll+=mix*([response[2] doubleValue]-roll);
         gain+=mix*([response[3] doubleValue]-gain);
         double u=t*2*M_PI/[rig[@"period"] doubleValue];
-        gaze+=mix*((p.touch ? aim : .26*sin(u))-gaze);
-        p.dy=gaze;
+        p.dy=vertical.sample(.26*sin(u),p.focus,mix);
         double bounce=t-tap<.82 ? sin((t-tap)*10)*exp(-4*(t-tap)) : 0;
         double rise=clamp(bounce*1.6+invitation, -.4, 1.);
         double y=lift-gain*(8*sin(u)+2*sin(2*u-.55))-15*rise+11*dip-4*p.open;
