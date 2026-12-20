@@ -3,7 +3,7 @@ import asyncio
 import json
 import sqlite3
 
-from . import continuity, evolution_ledger as ledger
+from . import chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
 from .evolution_contract import INSTRUCTION, MODEL, SCHEMA, SURFACE, parse, safe
@@ -77,6 +77,8 @@ class Worker:
         setting = d.current(scope)
         current = d.grant(setting)
         now = d.clock()
+        if self.key.startswith("chapter_") and not chapters.consent(d.db, scope, digest(binding)):
+            raise Rejected("authorization_changed")
         if (not current or current["id"] != grant_id or setting["mode"] != "local"
                 or d.core.active or d.core.store.queued() or not d.batches.available(scope, now)
                 or d.core.store.persona.paused(scope[:2]) or stamp(d.db, scope) != before
@@ -159,13 +161,54 @@ class Worker:
             aliases = {c: i for i, c in enumerate(dict.fromkeys(r.conversation for r in lines), 1)}
             for item in payload["completed"]:
                 item["session"] = aliases[item["session"]]
-            db.execute("INSERT INTO memory_batches VALUES (?,?,?,?,?,?,NULL,'running')",
-                       (key, grant["id"], grant["binding_hash"], MODEL, day(now), now))
-            self.snapshot = (scope, grant["id"], binding, stamp(db, scope), [r.ref() for r in lines])
-            self.key = key
-            self.task = d.batches.task = asyncio.create_task(self.run(key, payload, lines, focus, permission))
-            self.task.add_done_callback(lambda task: self.retire() if task is self.task else None)
+            return self.start(key, scope, grant, binding, payload, lines, focus, permission, now)
+        if not brake_only:
+            self.consolidate(scope, grant, binding, now)
+
+    def consolidate(self, scope, grant, binding, now):
+        d, db = self.driver, self.driver.db
+        approved = chapters.consent(db, scope, grant["binding_hash"])
+        if not approved:
             return
+        prior = chapters.latest(db, scope[:2])
+        if prior and prior["status"] == "accepted" and now < prior["created_at"] + chapters.WEEK:
+            return
+        if db.execute("""SELECT 1 FROM memory_inbox n JOIN continuous_grants g ON g.id=n.grant_id
+                          WHERE g.binding_hash=? AND n.state IN ('pending','running')""",
+                      (grant["binding_hash"],)).fetchone():
+            return
+        request = LiveMemoryContextRequest(scope, "", d.core.recipient, d.core.live.snapshot())
+        permission = continuity.grant(d.core.store, request)
+        if not permission or permission[1] != grant["binding_hash"]:
+            return
+        profile = d.core.store.persona.identity.get(scope[1])
+        # Do not scan the archive every five seconds when the evidence has not changed.
+        fingerprint = (scope, permission, stamp(db, scope), day(now), profile["version"],
+                       tuple(prior[:3]) if prior else None, approved["after"])
+        if getattr(self, "scanned", None) == fingerprint:
+            return
+        self.scanned = fingerprint
+        originals = continuity.sources(d.core.store, request, permission, include_current=True)
+        lines = chapters.inputs(originals, approved["after"], now)
+        if len({r.conversation for r in lines}) < 2 or len({r.day for r in lines}) < 2:
+            return
+        refs = [r.ref() for r in lines]
+        if prior and prior["status"] == "accepted" and json.loads(prior["reason"])["refs"] == refs:
+            return
+        key = "chapter_" + digest([approved, profile["version"], refs, prior["id"] if prior else None, day(now)])[:32]
+        if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
+            return
+        self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"]),
+                   lines, (), permission, now)
+
+    def start(self, key, scope, grant, binding, payload, lines, focus, permission, now):
+        d, db = self.driver, self.driver.db
+        db.execute("INSERT INTO memory_batches VALUES (?,?,?,?,?,?,NULL,'running')",
+                   (key, grant["id"], grant["binding_hash"], MODEL, day(now), now))
+        self.snapshot = (scope, grant["id"], binding, stamp(db, scope), [r.ref() for r in lines])
+        self.key = key
+        self.task = d.batches.task = asyncio.create_task(self.run(key, payload, lines, focus, permission))
+        self.task.add_done_callback(lambda task: self.retire() if task is self.task else None)
 
     async def run(self, key, payload, lines, focus, permission):
         d = self.driver
@@ -173,20 +216,36 @@ class Worker:
         state = "invalidated"
         try:
             self.check()
+            chapter = payload["mode"] == "chapters"
+            outbound = binding
+            if chapter:
+                approval = chapters.consent(d.db, scope, permission[1])
+                if not approval:
+                    raise Rejected("authorization_changed")
+                outbound = dict(binding, chapter_approval=approval["approval"])
             guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
             async with asyncio.timeout(90):
-                raw = await d.core.gateway.messages(key, binding, INSTRUCTION, json.dumps(payload, ensure_ascii=False), guard)
-            result = parse(raw, payload["mode"], len(lines))
+                raw = await d.core.gateway.messages(
+                    key, outbound, chapters.INSTRUCTION if chapter else INSTRUCTION,
+                    json.dumps(payload, ensure_ascii=False), guard)
+            result = chapters.parse(raw, lines) if chapter else parse(raw, payload["mode"], len(lines))
             with d.db:
                 d.db.execute("BEGIN IMMEDIATE")
                 self.check()
                 if not d.db.execute("""SELECT 1 FROM memory_batches WHERE attempt_id=? AND state='running'
                                         AND sent_at IS NOT NULL""", (key,)).fetchone():
                     return
+                if chapter:
+                    chapters.save(d.core.store.persona, scope[:2], permission[0], lines, result, d.clock(), key)
+                    d.batches.end(key, "consolidated")
+                    return
                 if "summary" in result:
                     from . import care, reply_status
                     if care.active(d.db, scope, d.clock()):
                         result["summary"] = reply_status.summary(focus[0].text, result["mood"])
+                if (result.get("proposal") and result["proposal"]["field"] not in SURFACE
+                        and chapters.consent(d.db, scope, permission[1])):
+                    result["proposal"] = None
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
                 d.batches.end(key, "reflected")
         except Rejected:

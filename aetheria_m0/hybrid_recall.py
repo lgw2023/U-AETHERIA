@@ -422,6 +422,7 @@ class Entry:
     names: tuple
     anchor: str | None
     fields: natural_recall.Fields = natural_recall.Fields()
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -562,12 +563,13 @@ class Recall:
                 accepted = list(admit_page(db, access, typed, now, boundaries, fields=fields, categories=categories))
                 excluded |= len(accepted) != len(typed)
                 until = min([until, *boundaries])
+                kinds = {(mid, v): topic.split(".")[1] for mid, v, topic in typed}
                 for item, proof, names, anchor, _, _ in accepted:
                     meta = fields[item.memory_id, item.version]
                     for name, pid in meta.people:
                         if identities.setdefault(name, pid) != pid:
                             conflicts.add(name)
-                    buffer.append(Entry(item, bytes.fromhex(proof), names, anchor, meta))
+                    buffer.append(Entry(item, bytes.fromhex(proof), names, anchor, meta, kinds[item.memory_id, item.version]))
             if not self.fresh(store, access, now, until):
                 raise Rejected("stale_generation")
             if buffer and (len(buffer) >= MAX_ELIGIBLE or len(keys) < PAGE):
@@ -705,12 +707,24 @@ class Prepared:
         results = []
         with bounded(store.db, self.deadline):
             remaining = natural_recall.MEMORY_TOKENS
-            for e in self.ranking.selected:
+            # Share only this synchronous projection's gate reads. The complete
+            # graph, proofs and final closure remain mandatory for every result.
+            cache = {}
+            for pos, e in enumerate(self.ranking.selected):
                 if remaining < 10:
                     break
+                if pos % PAGE == 0:
+                    groups = {}
+                    for entry in self.ranking.selected[pos:pos+PAGE]:
+                        if entry.kind:
+                            key = entry.item.memory_id, entry.item.version
+                            groups.setdefault(entry.kind, []).append(key)
+                            cache[key] = None
+                    for kind, keys in groups.items():
+                        cache.update(gate(store.db, access, keys, kind, now, []))
                 try:
                     unit, ref = (project_fact(store, access, e, now) if e.fields.topic
-                                 else project_typed(store, access, e, now))
+                                 else project_typed(store, access, e, now, cache))
                 except Rejected:
                     continue
                 cost = natural_recall.estimate(unit)
@@ -727,17 +741,31 @@ class Prepared:
         return results if time.monotonic() < self.deadline else []
 
 
-def project_typed(store, access, e, now):
+def project_typed(store, access, e, now, cache=None):
     key = e.item.memory_id, e.item.version
-    nodes = graph(store.db, access, key, now, [], {})
+    nodes = graph(store.db, access, key, now, [], {} if cache is None else cache)
     payloads = bodies(store.db, access, nodes)
     item, proof, _, _, nodes, end = verified(key, nodes, payloads, [])
     if bytes.fromhex(proof) != e.proof or item != e.item:
         raise Rejected("stale_node")
-    group = typed_memory.closure(
+    group = {k: n[0] for k, n in nodes.items()}
+    data = payloads[key]
+    if (len(nodes) == 1 and not data.keys() & {"valid_at", "invalid_at", "due_until"}
+            and nodes[key][2] == "memory_events" and data["kind"] == "event"
+            and data["modality"] in ("asserted", "planned", "corrected")):
+        # A standalone, untimed event has no ancestor or payload time checks.
+        # gate + bodies already re-read version, source, hash, span and content.
+        # Re-read the live receipt too, without expanding that same graph twice.
+        if not store.memory.batch and store.db.execute(
+                "SELECT 1 FROM memory_inbox WHERE source_event_id=?", (nodes[key][3][2],)).fetchone():
+            raise Rejected("unavailable")
+        if not store.db.execute("""SELECT 1 FROM eligible_assisted_recall
+                WHERE (memory_id,version,recipient,binding_hash,permission_version,receipt)=(?,?,?,?,?,?)""",
+                (*key, *access.receipt, access.permission, group[key])).fetchone():
+            raise Rejected("stale_node")
+    elif group != typed_memory.closure(
         store.memory, access.scope[:2], access.permission, *key, at=now, receipt=access.receipt
-    )
-    if group != {k: n[0] for k, n in nodes.items()}:
+    ):
         raise Rejected("stale_node")
     evidence = nodes[key][3]
     reference = dict(

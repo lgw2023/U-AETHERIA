@@ -271,6 +271,9 @@ export function naturalInstructions(archive, memoryAllowed = false) {
       'care 仅供开场顺带关心。先回应眼前的话。闲聊且合适时才顺口提一次 topic，today 是今天尚未到点的安排，elapsed 已过时点，followup 是昨天。后两种只能问是否想聊，结果未知，不猜完成情况。日期看 day，time 为空不报时。不催促。用户忙、有明确问题、改期、取消、已办、拒绝或含糊时不再提醒和追问。'
     ] : []),
     ...(archive.companionship ? [
+      ...(archive.companionship.archive ? [
+        'archive 是只读的共同经历。chapter 是跨周章节，preference、plan、people 保留变化轨迹。按 day 区分当时和现在，遇到矛盾并列说，不推断已经完成。fact 是本人当时的说法，feeling 是当时感受，observation 是对你的观察，inference 仅为推测，不当事实。只回应有关部分，尊重当下纠正和明示边界。不要复述档案结构，保持自己的判断。'
+      ] : []),
       'companionship 是只读相处提示。recent 是过往会话的概述，不是原话，不可逐字引用；只在相关时接续。tone 仅在场景相符时融入措辞和节奏，优先听从当下纠正，不介绍属性、关系等级或变化，绝不据此推断用户喜好、许诺、改变权限或主动联系。'
     ] : []),
     ...(archive.episodes ? [
@@ -341,7 +344,19 @@ export function validateArchive(archive, memoryAllowed, personaAllowed, styleAll
     if (memoryAllowed && !archive.no_retention && archive.companionship !== undefined) {
       const c = archive.companionship
       const safe = (v, n) => typeof v === 'string' && v.length && [...v].length <= n && !/[<>\u0000-\u001f]/u.test(v)
-      if (!exact(c, ['tone', 'recent']) || !Array.isArray(c.tone) || c.tone.length > 10 ||
+      const fields = ['tone', 'recent']
+      if (c?.archive !== undefined) {
+        fields.push('archive')
+        if (!Array.isArray(c.archive) || !c.archive.length || c.archive.length > 4 ||
+            c.archive.some(g => !exact(g, ['kind', 'topic', 'points', ...(g?.inference !== undefined ? ['inference'] : [])]) ||
+              !['chapter', 'preference', 'plan', 'people'].includes(g.kind) || !safe(g.topic, 16) ||
+              (g.inference !== undefined && !safe(g.inference, 32)) || !Array.isArray(g.points) ||
+              g.points.length < 2 || g.points.length > 10 ||
+              g.points.some(p => !exact(p, ['day', 'layer', 'text']) || !/^\d{4}-\d{2}-\d{2}$/.test(p.day) ||
+                !['fact', 'feeling', 'observation'].includes(p.layer) || !safe(p.text, 60))))
+          throw Error('unapproved_context_category')
+      }
+      if (!exact(c, fields) || !Array.isArray(c.tone) || c.tone.length > 10 ||
           c.tone.some(t => !safe(t, 48)) || !Array.isArray(c.recent) || c.recent.length > 4 ||
           c.recent.some(r => !exact(r, ['day', 'summary']) || !/^\d{4}-\d{2}-\d{2}$/.test(r.day) || !safe(r.summary, 96)))
         throw Error('unapproved_context_category')
@@ -454,6 +469,11 @@ export function checkRecall(db, session) {
     }
     for (const receipt of manifest.growth_sources ?? []) {
       const [conversation, permission, binding, profile] = receipt.authority
+      if (receipt.chapterApproval) {
+        const grant = db.prepare(`SELECT result FROM proactive_receipts WHERE owner_id=? AND character_id=?
+          AND request_key='m4/'||character_id||'/chapters'`).get(manifest.owner_id, manifest.character_id)
+        if (!grant || JSON.parse(grant.result).approval !== receipt.chapterApproval) throw Error('growth_use_revoked')
+      }
       if (conversation !== manifest.conversation_id || permission !== manifest.permission_version ||
           !receipt.sources.length || !db.prepare(`SELECT 1 FROM personas p
             JOIN character_profiles i ON i.character_id=p.character_id

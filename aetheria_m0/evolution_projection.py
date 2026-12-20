@@ -1,7 +1,7 @@
 """Minimal natural-chat guidance. A separate purpose receipt protects both direct and quoted use."""
 import json
 
-from . import continuity, evolution_ledger as ledger
+from . import chapters, continuity, evolution_ledger as ledger
 from .evolution_contract import SURFACE
 from .memory import digest
 
@@ -12,6 +12,9 @@ def scene_hint(scene, value):
 
 def live(store, scope, receipt, now):
     auth = ledger.active(store.db, scope[:2])
+    if receipt.get("chapterApproval") and (not auth or not chapters.consent(store.db, scope, auth[2])
+            or receipt["chapterApproval"] != chapters.approval(auth[2])):
+        return False
     return bool(auth and list(auth) == receipt["authority"] and auth[0] == scope[2]
                 and not store.persona.paused(scope[:2])
                 and store.persona.current(scope[:2]) == receipt["version"]
@@ -38,11 +41,16 @@ def project(store, request, now, opening):
         refs.update((r["source"], r) for r in missing)
         return True
 
+    deep = False
     for field, (raw, origin) in persona.values(scope, auth[1], version).items():
         candidate = ledger.origin(persona, scope, origin)
         if not candidate or candidate["extractor"] != ledger.SCHEMA or (pending and field in SURFACE):
             continue
-        if include(json.loads(candidate["reason"])):
+        meta = json.loads(candidate["reason"])
+        if meta.get("chapter") and not chapters.consent(db, scope, auth[2]):
+            continue
+        if include(meta):
+            deep |= bool(meta.get("chapter"))
             item = json.loads(raw)
             hints.append(scene_hint(item["scene"], item["value"]))
     days, mood_seen = set(), False
@@ -66,6 +74,14 @@ def project(store, request, now, opening):
             break
     if tone := ledger.warmth(len(days)):
         hints.append(tone)
-    if hints or summaries:
+    # Never export the archive to the separate proactive purpose.
+    archive = chapters.project(db, scope, request.user_input, include) if request.user_input else []
+    if hints or summaries or archive:
         payload = dict(tone=hints, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])
-        return payload, dict(authority=list(auth), version=version, sources=list(refs.values()), proof=digest([payload, list(refs)]))
+        if archive:
+            payload["archive"] = archive
+        receipt = dict(authority=list(auth), version=version, sources=list(refs.values()),
+                       proof=digest([payload, list(refs)]))
+        if archive or deep:
+            receipt["chapterApproval"] = chapters.approval(auth[2])
+        return payload, receipt

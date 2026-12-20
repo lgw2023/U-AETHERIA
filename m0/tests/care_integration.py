@@ -37,7 +37,7 @@ async def scenario(s, realtime):
         return s.delivery("presence", available=True, cognition_idle=True, care_ready=ready)
 
     async def chat(text):
-        s.endpoint.responder = lambda *_: "先留些空。\n\n让主声出来。"
+        s.endpoint.responder = lambda *_: "天文台见。" if realtime == "spoken" and text.startswith("午后") else "先留些空。\n\n让主声出来。"
         await completed(s, await submit(s, text))
         return s.endpoint.archives[text]
 
@@ -66,6 +66,8 @@ async def scenario(s, realtime):
             plan = dict(source=1, stance="event", basis="explicit", content="我明天下午三点要去参观天文台",
                         actor="owner", object="天文台", action="参观", time_quote="明天", phase="planned")
             return json.dumps(dict(schema=batch.SCHEMA, items=[plan]))
+        if "assistant" in data and "day" in data:
+            return json.dumps(dict(schema="care_mention_v1", quote="天文台" if realtime != "opening" else None))
         if "assistant" in data:
             assert "主声" in data["assistant"]
             return json.dumps(dict(schema="reply_status_v1", addressed=True, topic="配乐需要一开始就铺满吗"))
@@ -83,6 +85,24 @@ async def scenario(s, realtime):
     s.endpoint.responder = respond
     assert await step() == "done"
     plan, = care.plans(s.core.store, s.scope, clock)
+    if realtime in ("fence", "malformed"):
+        async def fail_once(key, binding, prompt, text, guard):
+            assert prompt == contract.CALENDAR
+            if realtime == "fence":
+                await asyncio.sleep(2.05)
+            guard()
+            return "{"
+        with patch.object(s.core.gateway, "messages", fail_once):
+            driver.tick()
+            await driver.batches.task
+        row = s.db.execute("SELECT state,sent_at FROM memory_batches ORDER BY rowid DESC LIMIT 1").fetchone()
+        assert tuple(row) == (("care_fence", None) if realtime == "fence" else ("care_format", clock)), tuple(row)
+        assert not care.decision(s.db, s.scope, plan)
+        assert await step() == "care_done"
+        assert care.decision(s.db, s.scope, plan)["state"] == "open"
+        assert not policy.care.calendar(s.scope, clock)
+        print(realtime, "recovered under a fresh budgeted admission")
+        return
     if realtime == "isolation":
         from aetheria_m0.care_worker import calendar_key
         from aetheria_m0.batch_memory import day
@@ -109,11 +129,21 @@ async def scenario(s, realtime):
     s.delivery("retire")
     s.scope = target
     clock = plan["midnight"] + (14*60+40)*60000
-    if realtime == "opening":
-        doc = await chat("午后好，来聊几句。")
+    if realtime in ("opening", "spoken", "owner"):
+        with patch("aetheria_m0.identity.time") as simulated:
+            simulated.time_ns.return_value = clock * 1_000_000
+            doc = await chat("天文台那事我还记得。" if realtime == "owner" else "午后好，来聊几句。")
         assert doc["care"]["topic"] == "天文台" and doc["care"]["phase"] == "today", doc
         assert not care.choose(policy, s.scope, clock)
-        print("Opening document reached SDK, duplicate blocked")
+        token = care.identity(plan)
+        assert not care.read(s.db, s.scope, "offer/" + token)
+        s.endpoint.responder = respond
+        assert await step() == "care_done"
+        assert bool(care.read(s.db, s.scope, "offer/" + token)) == (realtime != "opening")
+        if realtime == "opening":
+            assert await step() == "care_done"
+            assert care.choose(policy, s.scope, clock)
+        print(realtime, "only a verified mention spends the opening")
         return
     pulse(False)
     assert not policy.care.bubble(s.scope, clock)
@@ -208,5 +238,5 @@ async def scenario(s, realtime):
 
 if __name__ == "__main__":
     with patch.object(batch, "scenario", scenario):
-        for mode in ("isolation", False, "opening", "forget", "reset", "revoke", "update", "audit", "crash", "later", "pause", "followup"):
+        for mode in ("fence", "malformed", "opening", "owner", "spoken", "isolation", False, "forget", "reset", "revoke", "update", "audit", "crash", "later", "pause", "followup"):
             asyncio.run(batch.main(Path(sys.argv[1]), mode))
