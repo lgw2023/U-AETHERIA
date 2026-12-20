@@ -1074,7 +1074,12 @@ static NSRect safeArea(NSScreen *screen) {
         if (event.type == NSEventTypeKeyDown && [self handleBladeKey:event]) return;
         BOOL composing = [self.firstResponder isKindOfClass:NSTextView.class] &&
             [(NSTextView *)self.firstResponder hasMarkedText];
-        if (event.type == NSEventTypeKeyDown && !composing && self.firstResponder == _perch.chat.editor &&
+        if (event.type == NSEventTypeKeyDown && !composing && event.keyCode==9 &&
+            (event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask)==NSEventModifierFlagOption) {
+            if (!event.isARepeat) [_perch.chat toggleVoice:nil];
+            return;
+        }
+        if (event.type == NSEventTypeKeyDown && !composing && (_perch.chat.listening || self.firstResponder == _perch.chat.editor) &&
             [_perch.chat handleCommandKey:event.keyCode]) return;
         if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && !composing) {
             [self collapse];

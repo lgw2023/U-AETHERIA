@@ -47,11 +47,12 @@
     NSInteger rows = _links.count/3;
     CGFloat step = MAX(100.,MIN(152.,height/MAX(1,rows)));
     NSMutableArray *rects = [NSMutableArray array];
-    const CGFloat offsets[][3] = {{.54,.21,.49},{.22,.55,.32},{.46,.24,.56}};
+    const CGFloat offsets[][3] = {{.56,.19,.39},{.19,.56,.33},{.35,.17,.58}};
+    const CGFloat drift[][3] = {{0,-.04,-.035},{.045,.04,.005},{0,-.025,-.01}};
     for (NSInteger r=0; r<rows; ++r) for (int j=0;j<3;++j) {
-        CGFloat x = width*(j+.5)/3;
+        CGFloat x = width*((j+.5)/3+drift[r%3][j]);
         CGFloat y = step*(r+offsets[r%3][j]);
-        [rects addObject:[NSValue valueWithRect:NSMakeRect(x-width/6+3,y-14,width/3-6,48)]];
+        [rects addObject:[NSValue valueWithRect:NSMakeRect(x-width*.123,y-14,width*.246,48)]];
     }
     _targets = rects;
     self.needsDisplay = YES;
@@ -116,7 +117,7 @@
         if (i%3==2) continue;
         BOOL lit = i==_hover || i+1==_hover;
         BOOL match = [_matches containsIndex:i] && [_matches containsIndex:i+1];
-        [[(lit ? flare : tone) colorWithAlphaComponent:lit ? 1 : match ? .72 : .19] setStroke];
+        [[(lit ? flare : tone) colorWithAlphaComponent:lit ? 1 : match ? .82 : _light ? .35 : .19] setStroke];
         NSBezierPath *arc = [NSBezierPath bezierPath];
         arc.lineWidth = lit ? 1.65 : .95;
         [arc moveToPoint:[self center:i]];
@@ -128,7 +129,7 @@
         BOOL lit = i==_hover, bright = lit || [_matches containsIndex:i];
         CGFloat r = lit ? 11 : i%3==1 ? 6 : 8;
         mist(p,r*2.6,lit ? .55 : bright ? .31 : .08);
-        NSColor *ink = [(lit || i%3!=1 ? flare : tone) colorWithAlphaComponent:bright ? 1 : .34];
+        NSColor *ink = [(lit || i%3!=1 ? flare : tone) colorWithAlphaComponent:bright ? 1 : _light ? .58 : .34];
         [ink setFill];
         NSBezierPath *star = [NSBezierPath bezierPath];
         for (int k=0;k<8;k++) {

@@ -100,7 +100,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     CAGradientLayer *_reflection, *_aura;
     CAShapeLayer *_reception;
     CAShapeLayer *_arc;
-    CATextLayer *_clock, *_sound;
+    CATextLayer *_clock, *_sound, *_count;
     CATextLayer *_hint;
     DockExpressionState _tone;
     PerchAvatarLayer *_avatar, *_rest;
@@ -360,6 +360,13 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _sound.zPosition = 2;
     _sound.hidden = YES;
     [root addSublayer:_sound];
+    _count = [CATextLayer layer];
+    _count.alignmentMode = kCAAlignmentCenter;
+    _count.zPosition = 2;
+    _count.contentsScale = 3;
+    _count.cornerRadius = 9;
+    _count.hidden = YES;
+    [root addSublayer:_count];
     _hint = [CATextLayer layer];
     _hint.alignmentMode = kCAAlignmentCenter;
     _hint.contentsScale = 3;
@@ -423,7 +430,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _rim.locations = @[@0, @0.19, @0.34, @0.54, @0.73, @1];
     _reception.strokeColor = _reception.shadowColor = (__bridge CGColorRef)color(light ? 0x298caa : 0x98f4f4,.88);
     _arc.strokeColor = _arc.shadowColor = (__bridge CGColorRef)color(light ? 0x5955d6 : 0x99dfff,1);
-    _sound.backgroundColor = _clock.backgroundColor = _hint.backgroundColor = (__bridge CGColorRef)color(light ? 0xf3ffff : 0x202644,.94);
+    _count.backgroundColor = _sound.backgroundColor = _clock.backgroundColor = _hint.backgroundColor = (__bridge CGColorRef)color(light ? 0xf3ffff : 0x202644,.94);
     _hint.string = [[NSAttributedString alloc] initWithString:@"✦ 递给栖光" attributes:@{
         NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName:light ? [NSColor colorWithSRGBRed:.12 green:.26 blue:.39 alpha:1]
@@ -595,6 +602,13 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 - (void)refreshSound {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    _count.hidden = !_hoveringPerch || !_chat.noteCount || _expansion>0 || _feeding;
+    if (!_count.hidden) {
+        _count.string = [[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"✦ %lu",_chat.noteCount]
+            attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],
+                NSForegroundColorAttributeName:_light ? NSColor.systemIndigoColor : NSColor.whiteColor,
+                NSBaselineOffsetAttributeName:@(-2)}];
+    }
     _sound.hidden = !_hoveringPerch || !_soundName || _expansion>0 || _feeding;
     if (!_sound.hidden) {
         _sound.string = [[NSAttributedString alloc] initWithString:
@@ -629,7 +643,9 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 // The compositor holds the listening pose, then eases back on its own.
 // The one-shot mood deadline separately restores the artwork and status.
 - (void)respond:(DockFeedback)event {
+    if (_chat.listening) event = DockListening;
     switch (event) {
+        case DockListening: [self setMood:DockExpressionListening hold:0]; break;
         case DockQuiet: [self setMood:_whispering ? DockExpressionCurious : DockExpressionNeutral hold:0]; break;
         case DockTyping: [self setMood:DockExpressionListening hold:1.8]; break;
         case DockThinking: [self setMood:DockExpressionThinking hold:0]; break;
@@ -953,6 +969,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _arc.frame = self.bounds;
     _arc.path = curve;
     _arc.hidden = _clock.hidden = t > 0 || _feeding;
+    _count.frame = CGRectMake(side == PerchLeft ? 7 : w-39,208,32,18);
     _sound.frame = CGRectMake(side == PerchLeft ? 6 : w-126,44,120,22);
     [self refreshSound];
     _clock.frame = CGRectMake(side == PerchLeft ? 8 : w-124,17,116,22);

@@ -292,12 +292,15 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     for (NSTrackingArea *area in self.trackingAreas)
         if (area.owner == self) [self removeTrackingArea:area];
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingInVisibleRect |
-        NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways owner:self userInfo:nil]];
+        NSTrackingMouseMoved | NSTrackingActiveAlways owner:self userInfo:nil]];
 }
-- (void)mouseEntered:(NSEvent *)event { if (_hover) _hover(self.tag); }
+// Keyboard scrolling can move rows under a stationary pointer.
+- (void)mouseMoved:(NSEvent *)event { if (_hover) _hover(self.tag); }
 @end
 
 @interface DockCommands : NSVisualEffectView
+@property(nonatomic, readonly) DockStack *rows;
+- (void)arrange:(CGFloat)width bottom:(CGFloat)bottom;
 @property(nonatomic, copy) void (^execute)(NSString *);
 @property(nonatomic) NSInteger selection;
 @property(nonatomic) BOOL light;
@@ -310,6 +313,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 - (instancetype)init {
     if (!(self=[super init])) return nil;
     self.hidden = YES;
+    _rows = [DockStack new];
+    scroll(self,_rows);
     self.blendingMode = NSVisualEffectBlendingModeWithinWindow;
     self.material = NSVisualEffectMaterialPopover;
     self.state = NSVisualEffectStateActive;
@@ -323,19 +328,32 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 }
 - (void)setSelection:(NSInteger)selection {
     _selection = selection;
-    for (NSButton *row in self.subviews) {
+    for (NSButton *row in _rows.subviews) {
         BOOL active = row.tag == selection;
         glass(row,9,active ? lilac(_light,.17) : NSColor.clearColor,NSColor.clearColor);
         row.contentTintColor = active ? lilac(_light) : ink(_light,.94);
     }
 }
+- (void)arrange:(CGFloat)width bottom:(CGFloat)bottom {
+    NSUInteger count = _rows.subviews.count;
+    CGFloat visible = MIN(count,5UL);
+    CGFloat step = MAX(18.,MIN(29.,floor((bottom-66)/MAX(visible,1.))));
+    CGFloat height = step*visible;
+    self.frame = NSMakeRect(0,bottom-height-14,width,height+14);
+    _rows.enclosingScrollView.frame = NSMakeRect(0,7,width,height);
+    _rows.frame = NSMakeRect(0,0,width,step*count);
+    for (NSButton *row in _rows.subviews) row.frame = NSMakeRect(8,row.tag*step,width-16,step);
+}
 - (void)choose:(NSButton *)row { _execute(row.toolTip); }
 - (BOOL)handle:(unsigned short)code {
-    NSInteger n = self.subviews.count;
+    NSInteger n = _rows.subviews.count;
     if (self.hidden || !n) return NO;
     if (code==53) self.hidden = YES;
-    else if (code==125 || code==126) self.selection = (_selection+n+(code==125 ? 1 : -1))%n;
-    else if (code==36 || code==76 || code==48) [self choose:(NSButton *)self.subviews[_selection]];
+    else if (code==125 || code==126) {
+        self.selection = (_selection+n+(code==125 ? 1 : -1))%n;
+        [_rows scrollRectToVisible:_rows.subviews[_selection].frame];
+    }
+    else if (code==36 || code==76 || code==48) [self choose:(NSButton *)_rows.subviews[_selection]];
     else return NO;
     return YES;
 }
@@ -343,17 +361,19 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     static NSArray *commands = @[
         @[@"专注 25",@"timer",@"25 分钟"], @[@"专注 45",@"timer",@"45 分钟"],
         @[@"结束专注",@"stop.circle",@"提前结束"], @[@"临时",@"star",@"临时轻语"],
+        @[@"语音",@"mic",@"模拟口述"],
         @[@"白噪",@"waveform",@"伴随开关"], @[@"白噪 雨",@"cloud.rain",@"静夜细雨"],
         @[@"白噪 风",@"wind",@"轻风拂林"], @[@"白噪 炉",@"flame",@"暖炉余温"],
         @[@"代码",@"chevron.left.forwardslash.chevron.right",@"排版示例"],
         @[@"记忆",@"bookmark",@"打开星匣"], @[@"换边",@"arrow.left.arrow.right",@"切换停靠侧"],
         @[@"深浅",@"circle.lefthalf.filled",@"切换外观"], @[@"清空",@"trash",@"草稿与附件"]];
-    self.subviews = @[];
+    _rows.subviews = @[];
+    [_rows scrollPoint:NSZeroPoint];
     __weak DockCommands *weak = self;
     for (NSArray<NSString *> *item in commands) {
         if (term.length && ![item[0] containsString:term] && ![item[2] containsString:term]) continue;
         DockCommandRow *row = [DockCommandRow buttonWithTitle:@"" target:self action:@selector(choose:)];
-        row.tag = self.subviews.count;
+        row.tag = _rows.subviews.count;
         row.bordered = NO;
         row.focusRingType = NSFocusRingTypeNone;
         row.toolTip = [@"/" stringByAppendingString:item[0]];
@@ -362,21 +382,36 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
         row.alignment = NSTextAlignmentLeft;
         symbol(row,item[1],12);
         row.imagePosition = NSImageLeft;
-        row.hover = ^(NSInteger i) { weak.selection = i; };
-        [self addSubview:row];
+        row.hover = ^(NSInteger i) { if (weak.selection!=i) weak.selection = i; };
+        [_rows addSubview:row];
     }
     self.selection = 0;
-    if (self.hidden && self.subviews.count && !reduced) {
+    if (self.hidden && _rows.subviews.count && !reduced) {
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
         fade.fromValue = @0;
         fade.duration = .15;
         [self.layer addAnimation:fade forKey:@"open"];
     }
-    self.hidden = self.subviews.count == 0;
+    self.hidden = _rows.subviews.count == 0;
 }
 @end
 
+static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) {
+    board = board ?: NSPasteboard.generalPasteboard;
+    [board clearContents];
+    [board setString:text forType:NSPasteboardTypeString];
+    [haptics play:NSHapticFeedbackPatternGeneric];
+}
+
+@interface DockNote : NSObject
+@property(nonatomic, copy) NSString *thread, *text;
+@property(nonatomic) NSUInteger index;
+@end
+@implementation DockNote
+@end
+
 @interface DockRow : DockStack
+@property(nonatomic, copy) void (^pinReply)(DockRow *);
 @property(nonatomic) NSPasteboard *pasteboard;
 @property(nonatomic) DockHaptics *haptics;
 @property(nonatomic) DockMessage *message;
@@ -389,6 +424,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 @end
 
 @implementation DockRow {
+    DockStack *_actions;
+    NSButton *_pinAction, *_copyAction;
     DockMarkdown *_rich;
     NSTextField *_copy;
     DockBookmark *_card;
@@ -404,8 +441,30 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     return self;
 }
 
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea *area in self.trackingAreas)
+        if (area.owner == self) [self removeTrackingArea:area];
+    if (_actions) [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingInVisibleRect|NSTrackingMouseEnteredAndExited|NSTrackingActiveAlways owner:self userInfo:nil]];
+}
+- (void)mouseEntered:(NSEvent *)event { _actions.hidden = NO; }
+- (void)mouseExited:(NSEvent *)event { _actions.hidden = YES; }
+- (void)pinReply:(id)sender { if (_pinReply) _pinReply(self); }
+- (void)copyReply:(id)sender { copyText(_message.text,_pasteboard,_haptics); }
 - (void)setMessage:(DockMessage *)message {
     _message = message;
+    if (!message.fromUser && !_actions) {
+        _actions = [DockStack new];
+        [self addSubview:_actions];
+        _actions.hidden = YES;
+        _pinAction = button(_actions,self,@selector(pinReply:),@"钉为便签");
+        _copyAction = button(_actions,self,@selector(copyReply:),@"复制回复");
+        symbol(_pinAction,@"pin",11);
+        symbol(_copyAction,@"doc.on.doc",11);
+        _pinAction.frame = NSMakeRect(1,0,22,21);
+        _copyAction.frame = NSMakeRect(24,0,22,21);
+    }
     if (message.attachments.count) {
         _tags = [DockStack new];
         [self addSubview:_tags];
@@ -438,8 +497,13 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 
 - (CGFloat)arrange:(CGFloat)width light:(BOOL)light {
     BOOL user = _message.fromUser;
-    CGFloat w = user ? std::min(ceil(_copy.intrinsicContentSize.width) + 4, width * .8) : width - 12;
+    CGFloat w = user ? std::min(ceil(_copy.intrinsicContentSize.width) + 4, width * .8) : MAX(1,width - 55);
     CGFloat h = measure(_copy, w);
+    if (!user) {
+        _actions.frame = NSMakeRect(width-48,0,47,21);
+        _pinAction.contentTintColor = _copyAction.contentTintColor = lilac(light);
+        glass(_actions,10,lilac(light,.09),lilac(light,.18));
+    }
     _copy.textColor = ink(light, user ? .88 : 1);
     CGFloat inset = _divider ? 22 : 0;
     _divider.frame = NSMakeRect(1,0,width-4,16);
@@ -467,6 +531,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
         glass(_echo,17,lilac(light,.12),lilac(light,.14));
         return h + 16;
     }
+    h = MAX(h,21.);
     if (!_chip) return h;
     _chip.title = [NSString stringWithFormat:@"✦  %@  %@", _message.memory.title, _opened ? @"⌃" : @"⌄"];
     _chip.contentTintColor = lilac(light);
@@ -492,6 +557,17 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 @implementation DockChatView {
     id<DockChatService> _service, _mainService;
     DockCommands *_commands;
+    NSMutableArray<DockNote *> *_notes, *_savedNotes;
+    DockStack *_strip, *_detail;
+    NSScrollView *_noteScroll;
+    NSTextField *_noteText;
+    DockNote *_selected;
+    NSButton *_mic;
+    DockStack *_wave;
+    NSTextField *_transcript;
+    CAGradientLayer *_ribbon;
+    BOOL _restoreCommands;
+    NSUInteger _voiceToken;
     NSButton *_temporary;
     NSString *_beforeCommand;
     id<DockTurnStream> _stream;
@@ -540,6 +616,19 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _pin = tool(self, @selector(pin:), @"固定展开");
     _expand = tool(self, @selector(expand:), @"展开侧刃");
     _fold = tool(self, @selector(fold:), @"收起  Esc");
+    _notes = [NSMutableArray array];
+    _strip = [DockStack new];
+    _strip.wantsLayer = YES;
+    [self addSubview:_strip];
+    _detail = [DockStack new];
+    [self addSubview:_detail];
+    _noteText = label(nil,@"",12);
+    _noteScroll = scroll(_detail,_noteText);
+    for (NSString *name in @[@"复制便签",@"跳回原消息",@"取消钉选"]) {
+        NSButton *b = button(_detail,self,@selector(noteAction:),name);
+        b.tag = _detail.subviews.count-2;
+        symbol(b,@[@"doc.on.doc",@"arrow.up.right",@"pin.slash"][b.tag],12);
+    }
     _stack = [DockStack new];
     _flow = scroll(self, _stack);
     _openings = [NSHashTable weakObjectsHashTable];
@@ -574,6 +663,19 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _input = scroll(_composer, _entry);
     _input.hasVerticalScroller = NO;
     _send = button(_composer, self, @selector(sendOrStop:), @"发送");
+    _voiceService = [DockMockVoiceInputService new];
+    _wave = [DockStack new];
+    [_composer addSubview:_wave];
+    _wave.hidden = YES;
+    _wave.wantsLayer = YES;
+    _ribbon = [CAGradientLayer layer];
+    _ribbon.startPoint = CGPointMake(0,.5);
+    _ribbon.endPoint = CGPointMake(1,.5);
+    [_wave.layer addSublayer:_ribbon];
+    _transcript = label(_wave,@"",12);
+    _transcript.alignment = NSTextAlignmentCenter;
+    _mic = button(_composer,self,@selector(toggleVoice:),@"语音预览  ⌥V");
+    symbol(_mic,@"mic",14);
     _spark = label(nil, @"✦", 17);
     _spark.wantsLayer = YES;
     _inputHeight = 20;
@@ -635,6 +737,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     row.message = message;
     __weak DockChatView *weak = self;
     row.resize = ^{ [weak resizeContent]; };
+    row.pinReply = ^(DockRow *source) { [weak pinRow:source]; };
     [_stack addSubview:row];
     return row;
 }
@@ -694,6 +797,11 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _placeholder.textColor = ink(light,.58);
     _star.textColor = lilac(light);
     _commands.light = light;
+    _transcript.textColor = ink(light);
+    _mic.contentTintColor = lilac(light);
+    _ribbon.colors = @[(id)lilac(light).CGColor,(id)(light ? NSColor.systemBlueColor : NSColor.cyanColor).CGColor,
+        (id)lilac(light).CGColor];
+    [self rebuildNotes];
     _temporary.contentTintColor = lilac(light);
     ((CAShapeLayer *)_temporary.layer.sublayers.firstObject).strokeColor = lilac(light,.72).CGColor;
     _time.textColor = _end.contentTintColor = lilac(light);
@@ -750,6 +858,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _commands.hidden = YES;
     _browsing = archive;
     _choosing = NO;
+    if (archive && _listening) [self finishVoice:NO];
     if (archive) [self populateArchive];
     [self arrange:NO];
     [self.window makeFirstResponder:archive ? (NSView *)_search : _entry];
@@ -898,7 +1007,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _placeholder.hidden = thread.draft.length > 0;
     _entry.selectedRange = NSMakeRange(thread.draft.length,0);
     DockRow *target = index < _stack.subviews.count ? (DockRow *)_stack.subviews[index] : nil;
-    if (target) {
+    if (target.message.memory) {
         target.opened = YES;
         target.reveal = 1;
     }
@@ -951,8 +1060,9 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _drawer.hidden = !_choosing;
     _archive.hidden = _searchBar.hidden = !_browsing;
     _flow.hidden = _composer.hidden = _browsing;
-    if (!_blade || _ephemeral) return 61;
-    _tabs.frame = NSMakeRect(round((w-196)/2),52,196,32);
+    if (!_blade || _ephemeral) return [self arrangeNotes:w top:61];
+    CGFloat shift = [self arrangeNotes:w top:52]-52;
+    _tabs.frame = NSMakeRect(round((w-196)/2),52+shift,196,32);
     _dialogue.frame = NSMakeRect(3,3,92,26);
     _memories.frame = NSMakeRect(97,3,96,26);
     for (NSButton *b in @[_dialogue,_memories]) {
@@ -962,17 +1072,17 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
               active ? lilac(_light,.18) : NSColor.clearColor);
     }
     if (_browsing) {
-        _searchBar.frame = NSMakeRect(2,99,w-8,34);
+        _searchBar.frame = NSMakeRect(2,99+shift,w-8,34);
         _search.frame = NSMakeRect(14,7,MAX(1,w-145),20);
         _mode.frame = NSMakeRect(w-126,2,113,30);
-        _archive.frame = NSMakeRect(0,148,w,MAX(1,h-148));
+        _archive.frame = NSMakeRect(0,148+shift,w,MAX(1,h-148-shift));
         [self arrangeArchive];
-        return 148;
+        return 148+shift;
     }
-    _title.frame = NSMakeRect(1,96,w-6,26);
+    _title.frame = NSMakeRect(1,96+shift,w-6,26);
     _title.title = [NSString stringWithFormat:@"%@  ·  %lu 条消息   %@",_service.currentConversation.title,
         _stack.subviews.count,_choosing ? @"⌃" : @"⌄"];
-    if (!_choosing) return 137;
+    if (!_choosing) return 137+shift;
     CGFloat y = 6;
     for (NSButton *b in _threads.subviews) {
         if (b == _create) continue;
@@ -981,8 +1091,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     }
     _create.frame = NSMakeRect(9,y,w-26,29);
     _threads.frame = NSMakeRect(0,0,w-6,y+35);
-    CGFloat limit = MAX(40,(h-137-bar)*.6);
-    _drawer.frame = NSMakeRect(1,127,w-6,MIN(limit,y+35));
+    CGFloat limit = MAX(40,(h-137-bar-shift)*.6);
+    _drawer.frame = NSMakeRect(1,127+shift,w-6,MIN(limit,y+35));
     return NSMaxY(_drawer.frame)+14;
 }
 
@@ -990,7 +1100,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     NSRect visible = _flow.documentVisibleRect;
     BOOL follow = forceBottom || NSMaxY(visible) >= NSHeight(_stack.frame)-3;
     CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
-    CGFloat bar = 26 + _inputHeight;
+    CGFloat bar = _listening ? 65 : 26 + _inputHeight;
     CGFloat extra = _tray.subviews.count ? 52 : 0;
     CGFloat top = [self arrangeBlade:w height:h bar:bar+extra];
     _tray.hidden = _browsing || !extra;
@@ -998,15 +1108,11 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     layoutTags(_tray,w,YES,_light);
     _composer.frame = NSMakeRect(0,h-bar,w,bar);
     _temporary.frame = NSMakeRect(10,bar-35,25,25);
-    _input.frame = NSMakeRect(43,13,w-94,_inputHeight);
-    _placeholder.frame = NSMakeRect(43,13,w-94,21);
-    if (!_commands.hidden) {
-        CGFloat n = _commands.subviews.count;
-        CGFloat step = MIN(29.,floor((h-bar-54)/MAX(n,1.)));
-        CGFloat height = step*n+14;
-        _commands.frame = NSMakeRect(0,h-bar-7-height,w,height);
-        for (NSButton *row in _commands.subviews) row.frame = NSMakeRect(8,7+row.tag*step,w-16,step);
-    }
+    _input.frame = NSMakeRect(43,13,MAX(1,w-120),_inputHeight);
+    _placeholder.frame = NSMakeRect(43,13,MAX(1,w-120),21);
+    _mic.frame = NSMakeRect(_listening ? w-43 : w-70,bar/2-14,28,28);
+    if (_listening) [self arrangeWave:w];
+    if (!_commands.hidden) [_commands arrange:w bottom:h-bar-7];
     _send.frame = NSMakeRect(w-39,bar-39,32,32);
     _flow.frame = NSMakeRect(0,top,w,MAX(1,h-bar-extra-top-12));
     constexpr CGFloat fade = 14;
@@ -1034,7 +1140,185 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     if (follow) [_stack scrollPoint:NSMakePoint(0, NSHeight(_stack.frame)-NSHeight(_flow.bounds))];
 }
 
+- (NSUInteger)noteCount { return _notes.count; }
+
+- (void)pinRow:(DockRow *)row {
+    NSUInteger index = [_stack.subviews indexOfObject:row];
+    if (index==NSNotFound || row.message.fromUser || !row.message.text.length) return;
+    for (DockNote *note in _notes) {
+        if (note.index==index && [note.thread isEqual:_threadID]) {
+            _selected = note;
+            [self rebuildNotes];
+            return;
+        }
+    }
+    if (_notes.count+_savedNotes.count>=3) {
+        [_strip.layer removeAnimationForKey:@"limit"];
+        if (!_reducedMotion) {
+            CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            pulse.fromValue = @.4;
+            pulse.duration = .25;
+            [_strip.layer addAnimation:pulse forKey:@"limit"];
+        }
+        [_haptics play:NSHapticFeedbackPatternLevelChange];
+        return;
+    }
+    DockNote *note = [DockNote new];
+    note.index = index;
+    note.thread = _threadID;
+    note.text = row.message.text;
+    [_notes addObject:note];
+    _selected = nil;
+    [_haptics play:NSHapticFeedbackPatternAlignment];
+    [self rebuildNotes];
+}
+- (void)openNote:(NSButton *)sender {
+    DockNote *note = _notes[sender.tag];
+    _selected = note==_selected ? nil : note;
+    [self rebuildNotes];
+}
+- (void)noteAction:(NSButton *)sender {
+    DockNote *note = _selected;
+    if (!note) return;
+    if (!sender.tag) { copyText(note.text,_pasteboard,_haptics); return; }
+    _selected = nil;
+    if (sender.tag==2) [_notes removeObject:note];
+    [self rebuildNotes];
+    if (sender.tag==1) [self switchTo:note.thread message:note.index];
+}
+- (void)rebuildNotes {
+    _strip.subviews = @[];
+    _strip.toolTip = _notes.count+_savedNotes.count==3 ? @"已钉满 3 条，请先取消一条" : nil;
+    for (DockNote *note in _notes) {
+        NSButton *b = button(_strip,self,@selector(openNote:),@"展开便签");
+        b.tag = _strip.subviews.count-1;
+        b.title = [@"  " stringByAppendingString:[note.text componentsSeparatedByString:@"\n"].firstObject];
+        b.lineBreakMode = NSLineBreakByTruncatingTail;
+        b.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+        b.contentTintColor = lilac(_light);
+        symbol(b,@"pin.fill",10);
+        b.imagePosition = NSImageLeft;
+        glass(b,11,lilac(_light,note==_selected ? .21 : .09),lilac(_light,.22));
+    }
+    if (!_selected) _noteText.stringValue = @"";
+    if (_selected) {
+        glass(_detail,12,lilac(_light,.08),lilac(_light,.2));
+        _noteText.textColor = ink(_light);
+        _noteText.stringValue = _selected.text;
+        [_noteText scrollPoint:NSZeroPoint];
+    }
+    [self arrange:NO];
+}
+- (CGFloat)arrangeNotes:(CGFloat)w top:(CGFloat)top {
+    _strip.hidden = !_notes.count;
+    _detail.hidden = _strip.hidden || !_selected;
+    if (_strip.hidden) return top;
+    CGFloat span = (w-2)/_notes.count;
+    _strip.frame = NSMakeRect(0,top,w,24);
+    for (NSButton *b in _strip.subviews) b.frame = NSMakeRect(1+b.tag*span,0,span-4,23);
+    top += 29;
+    if (_detail.hidden) return top;
+    CGFloat width = MAX(1,w-103);
+    CGFloat height = MAX(20.,measure(_noteText,width));
+    CGFloat visible = MIN(78.,height);
+    _detail.frame = NSMakeRect(1,top,w-6,visible+14);
+    _noteScroll.frame = NSMakeRect(10,7,width,visible);
+    _noteText.frame = NSMakeRect(0,0,width,height);
+    for (NSButton *b in _detail.subviews) if ([b isKindOfClass:NSButton.class]) {
+        b.frame = NSMakeRect(w-86+b.tag*24,6,23,22);
+        b.contentTintColor = lilac(_light);
+    }
+    return top+visible+20;
+}
+
+- (void)arrangeWave:(CGFloat)w {
+    _wave.frame = NSMakeRect(6,2,w-52,61);
+    _transcript.frame = NSMakeRect(8,4,w-68,20);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _ribbon.frame = NSMakeRect(12,25,w-76,32);
+    CGMutablePathRef path = CGPathCreateMutable();
+    for (int i=0;i<53;++i) {
+        CGFloat x = i/52.;
+        CGFloat h = 3+sin(M_PI*x)*(6+18*pow(sin(i*.43+_transcript.stringValue.length*.27),2));
+        CGPathAddRoundedRect(path,nil,CGRectMake(1+x*(w-81),16-h/2,3,h),1.5,1.5);
+    }
+    CAShapeLayer *mask = [CAShapeLayer layer];
+    mask.frame = _ribbon.bounds;
+    mask.path = path;
+    CGPathRelease(path);
+    _ribbon.mask = mask;
+    _ribbon.shadowColor = NSColor.systemBlueColor.CGColor;
+    _ribbon.shadowRadius = 6;
+    _ribbon.shadowOpacity = .6;
+    [CATransaction commit];
+}
+- (void)voiceAppearance {
+    _wave.hidden = !_listening;
+    _input.hidden = _send.hidden = _temporary.hidden = _listening;
+    _placeholder.hidden = _listening || _entry.string.length;
+    symbol(_mic,_listening ? @"checkmark.circle.fill" : @"mic",_listening ? 21 : 14);
+    _mic.toolTip = _mic.accessibilityLabel = _listening ? @"完成口述  ↩" : @"语音预览  ⌥V";
+    [_ribbon removeAllAnimations];
+    if (!_reducedMotion) {
+        CATransition *fade = [CATransition animation];
+        fade.duration = .21;
+        [_composer.layer addAnimation:fade forKey:@"voice"];
+        if (_listening) {
+            CABasicAnimation *glow = [CABasicAnimation animationWithKeyPath:@"locations"];
+            glow.fromValue = @[@(-.55),@0,@.55];
+            glow.toValue = @[@.45,@1,@1.55];
+            glow.duration = 1.8;
+            glow.autoreverses = YES;
+            glow.repeatCount = HUGE_VALF;
+            [_ribbon addAnimation:glow forKey:@"glow"];
+        }
+    }
+    [self arrange:NO];
+}
+- (void)toggleVoice:(id)sender {
+    if (_listening) { [self finishVoice:YES]; return; }
+    if (_entry.hasMarkedText || _browsing) return;
+    _restoreCommands = !_commands.hidden;
+    _commands.hidden = YES;
+    _listening = YES;
+    _transcript.stringValue = @"";
+    [self.window makeFirstResponder:nil];
+    [self voiceAppearance];
+    if (_feedback) _feedback(DockListening);
+    NSUInteger token = ++_voiceToken;
+    __weak DockChatView *weak = self;
+    [_voiceService start:^(NSString *text) {
+        DockChatView *chat = weak;
+        if (!chat || chat->_voiceToken!=token || !chat.listening) return;
+        chat->_transcript.stringValue = text;
+        [chat arrangeWave:NSWidth(chat.bounds)];
+    }];
+}
+- (void)finishVoice:(BOOL)commit {
+    _listening = NO;
+    ++_voiceToken;
+    [_voiceService stop];
+    if (commit && _transcript.stringValue.length) {
+        NSString *base = _restoreCommands ? (_beforeCommand ?: @"") : _entry.string;
+        [_entry.undoManager removeAllActionsWithTarget:_entry];
+        _entry.string = [base stringByAppendingString:_transcript.stringValue];
+        _entry.selectedRange = NSMakeRange(_entry.string.length,0);
+        _beforeCommand = nil;
+        [_service saveDraft:_entry.string];
+    } else if (_restoreCommands && !_browsing) _commands.hidden = NO;
+    _transcript.stringValue = @"";
+    [self voiceAppearance];
+    [self resizeContent];
+    [self.window makeFirstResponder:_entry];
+    if (_feedback) _feedback(_stream ? DockThinking : DockQuiet);
+}
+
 - (BOOL)handleCommandKey:(unsigned short)code {
+    if (_listening) {
+        if (code==53 || code==36 || code==76) [self finishVoice:code!=53];
+        return YES;
+    }
     if (_entry.hasMarkedText || _browsing) return NO;
     return [_commands handle:code];
 }
@@ -1058,7 +1342,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _beforeCommand = nil;
     _placeholder.hidden = _entry.string.length > 0;
     [_service saveDraft:_entry.string];
-    if ([command isEqual:@"/临时"]) [self toggleTemporary:nil];
+    if ([command isEqual:@"/语音"]) [self toggleVoice:nil];
+    else if ([command isEqual:@"/临时"]) [self toggleTemporary:nil];
     else if ([command isEqual:@"/清空"]) {
         _entry.string = @"";
         [_service saveDraft:@""];
@@ -1082,7 +1367,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
         }
     } else if (_command) _command(command);
     [self resizeContent];
-    if (!_browsing) [self.window makeFirstResponder:_entry];
+    if (!_browsing && !_listening) [self.window makeFirstResponder:_entry];
 }
 
 - (void)toggleTemporary:(id)sender {
@@ -1091,13 +1376,19 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     [_service saveDraft:_entry.string];
     if (_ephemeral) {
         [_drafts removeObjectForKey:_threadID];
+        _notes = _savedNotes;
+        _savedNotes = nil;
         _service = _mainService;
         _mainService = nil;
     } else {
+        _savedNotes = _notes;
+        _notes = [NSMutableArray array];
         _mainService = _service;
         _service = [[DockMockChatService alloc] initTemporary];
     }
     _ephemeral = !_ephemeral;
+    _selected = nil;
+    [self rebuildNotes];
     [self loadThread:_service.currentConversation message:NSNotFound];
     [self showStatus:_lastState];
     if (_modeChanged) _modeChanged(_ephemeral);
@@ -1155,6 +1446,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 
 - (void)setReducedMotion:(BOOL)reduced {
     _reducedMotion = reduced;
+    if (_listening) [self voiceAppearance];
     if (reduced) {
         [_animation invalidate];
         [self resizeContent];
@@ -1190,6 +1482,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 }
 
 - (void)stop {
+    if (_listening) [self finishVoice:NO];
     _commands.hidden = YES;
     if (_feedback) _feedback(DockQuiet);
     if (_animation.valid) {

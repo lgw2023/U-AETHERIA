@@ -1,9 +1,10 @@
 #import <AppKit/AppKit.h>
 #import "DockChatService.h"
 #import "DockExpression.h"
+#import "DockVoiceInputService.h"
 
 typedef NS_ENUM(NSInteger, DockFeedback) {
-    DockQuiet, DockTyping, DockThinking, DockReplied, DockRemembered
+    DockQuiet, DockTyping, DockThinking, DockReplied, DockRemembered, DockListening
 };
 
 @class DockHaptics;
@@ -15,7 +16,10 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic, readonly) NSTextView *editor;
 @property(nonatomic, readonly) BOOL streaming;
 @property(nonatomic, copy) void (^command)(NSString *), (^modeChanged)(BOOL);
-@property(nonatomic, readonly) BOOL ephemeral;
+@property(nonatomic, readonly) BOOL ephemeral, listening;
+@property(nonatomic, readonly) NSUInteger noteCount;
+@property(nonatomic) id<DockVoiceInputService> voiceService;
+- (void)toggleVoice:(id)sender;
 @property(nonatomic) NSPasteboard *pasteboard;
 - (BOOL)handleCommandKey:(unsigned short)code;
 @property(nonatomic) NSUserDefaults *preferences;

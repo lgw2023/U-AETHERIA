@@ -1,5 +1,6 @@
 #import "ExpressionAudit.h"
 #import "DockChatView.h"
+#import "DockConstellation.h"
 #import "DockWhisperPanel.h"
 #import "DockMockProactiveService.h"
 #import "DockMockChatService.h"
@@ -363,15 +364,25 @@ static BOOL feedSheets(NSString *dir, NSDictionary *images) {
     });
 }
 
-static BOOL chatSheet(NSString *dir, NSDictionary *images, BOOL markdown) {
-    NSString *file = markdown ? @"markdown-code.png" : @"slash-ephemeral.png";
+enum SheetKind { Markdown, Slash, Stars, Sound, Notes };
+
+static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
+    BOOL markdown = kind==Markdown;
+    NSString *file = @[@"markdown-code.png",@"slash-ephemeral.png",@"constellation.png",
+        @"soundscape-focus.png",@"notes-voice-slash.png"][kind];
+    int columns = kind==Stars ? 3 : 2;
+    int rows = kind==Stars ? 1 : 2;
+    int height = kind==Stars ? 1000 : 716;
+    int width = kind==Sound ? 688 : 496;
     __block BOOL ok = YES;
     NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
-    BOOL written = sheet([dir stringByAppendingPathComponent:file],993,1433,^(CGContextRef c) {
-        for (int row : {0,1}) for (int col : {0,1}) {
-            BOOL light = row, blade = markdown && col;
+    BOOL written = sheet([dir stringByAppendingPathComponent:file],kind==Sound ? width : (width+1)*columns-1,
+                         (height+1)*rows-1,^(CGContextRef c) {
+        for (int row=0;row<rows;++row) for (int col=0;col<(kind==Sound ? 1 : columns);++col) {
+            BOOL light = kind==Stars ? col>0 : row, white = kind==Stars && col==2;
+            BOOL blade = (markdown && col) || kind==Stars;
             PerchView *view = [[PerchView alloc] initWithImages:images];
-            NSRect frame = NSMakeRect(0,0,blade ? 484 : 448,blade ? 688 : 552+(view.dualPose ? perch::restInset : 0));
+            NSRect frame = NSMakeRect(0,0,blade ? 484 : 448,blade ? height-28 : 552+(view.dualPose ? perch::restInset : 0));
             NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
                 backing:NSBackingStoreBuffered defer:NO];
             window.releasedWhenClosed = NO;
@@ -390,7 +401,39 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, BOOL markdown) {
             chat.blade = blade;
             view.expansion = 1;
             [view layoutSubtreeIfNeeded];
-            if (markdown) {
+            if (kind==Stars) {
+                NSButton *b = findButton(chat,@"记忆星匣");
+                [b sendAction:b.action to:b.target];
+                NSSegmentedControl *mode = [chat valueForKey:@"mode"];
+                NSTextField *search = [chat valueForKey:@"search"];
+                search.stringValue = col==2 ? @"薄荷" : col==1 ? @"听雨" : @"";
+                mode.selectedSegment = 1;
+                [mode sendAction:mode.action to:mode.target];
+                DockConstellation *sky = [chat valueForKey:@"sky"];
+                [sky highlight:col==2 ? 8 : col==1 ? 5 : 0];
+                if (!sky.matches.count) ok = NO;
+            } else if (kind==Sound) {
+                chat.focusSeconds = 1070;
+                view.soundName = @"静夜细雨";
+                [view showExpression:DockExpressionNeutral];
+            } else if (kind==Notes) {
+                NSView *stack = [chat valueForKey:@"stack"];
+                for (int n : {1,3}) {
+                    NSButton *pin = findButton(stack.subviews[n],@"钉为便签");
+                    [pin sendAction:pin.action to:pin.target];
+                }
+                if (chat.noteCount!=2) ok = NO;
+                if (col) {
+                    [chat toggleVoice:nil];
+                    NSTextField *echo = [chat valueForKey:@"transcript"];
+                    echo.stringValue = @"今晚的雨很轻，我们继续写晚舟的故事吧。";
+                    [view showExpression:DockExpressionListening];
+                    [[stack.subviews[3] valueForKey:@"actions"] setHidden:NO];
+                } else {
+                    [chat.editor insertText:@"/" replacementRange:NSMakeRange(0,0)];
+                    for (int i=0;i<4;++i) [chat handleCommandKey:125];
+                }
+            } else if (markdown) {
                 chat.pasteboard = board;
                 [chat layoutSubtreeIfNeeded];
                 NSButton *b = findButton(chat,@"复制代码");
@@ -407,16 +450,34 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, BOOL markdown) {
             }
             [view layoutSubtreeIfNeeded];
             CGContextSaveGState(c);
-            CGContextTranslateCTM(c,497*col,717*(1-row));
-            CGContextClipToRect(c,CGRectMake(0,0,496,716));
-            backdrop(c,light,NO);
-            CGContextTranslateCTM(c,light ? 0 : 496-NSWidth(frame),(716-NSHeight(frame))/2);
+            CGContextTranslateCTM(c,(width+1)*col,(height+1)*(rows-row-1));
+            CGRect cell = CGRectMake(0,0,width,height);
+            CGContextClipToRect(c,cell);
+            if (white) {
+                CGContextSetGrayFillColor(c,1,1);
+                CGContextFillRect(c,cell);
+            } else backdrop(c,light,NO);
+            if (kind==Sound) {
+                PerchView *perchView = [[PerchView alloc] initWithImages:images];
+                perchView.dockSide = view.dockSide;
+                perchView.materialMode = view.materialMode;
+                perchView.motionPaused = YES;
+                [perchView displayExtension:perch::lift];
+                perchView.soundName = view.soundName;
+                perchView.hoveringPerch = YES;
+                [perchView focusRemaining:1070 total:1500 hover:YES];
+                CGContextSaveGState(c);
+                CGContextTranslateCTM(c,light ? width-188 : 56,(height-260)/2);
+                [perchView.subviews[1].layer renderInContext:c];
+                CGContextRestoreGState(c);
+            }
+            CGContextTranslateCTM(c,light ? 0 : width-NSWidth(frame),(height-NSHeight(frame))/2);
             CGContextSaveGState(c);
             CGPathRef shape = perch::liquid(frame.size,0,1,true,view.dockSide,view.dualPose);
             CGContextAddPath(c,shape);
             CGPathRelease(shape);
             CGContextClip(c);
-            backdrop(c,light,YES);
+            if (!white) backdrop(c,light,YES);
             CGContextRestoreGState(c);
             [view.subviews[1].layer renderInContext:c];
             NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
@@ -662,7 +723,7 @@ int main() {
         }
         if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
         NSString *dir = [args[1] stringByDeletingLastPathComponent];
-        if (!chatSheet(dir,images,YES) || !chatSheet(dir,images,NO)) return 1;
+        for (SheetKind kind : {Markdown,Slash,Stars,Sound,Notes}) if (!chatSheet(dir,images,kind)) return 1;
         if (!focusSheet(dir,images) || !feedSheets(dir,images) || !proactive(dir,images) || !expressions(dir,images)) return 1;
         for (int pair : {0,1,2,3,4,5,6,7}) {
             if (!comparison([args[1] stringByDeletingLastPathComponent], images, pair)) return 1;

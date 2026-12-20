@@ -1291,7 +1291,7 @@ void testCommands() {
     assert(editor.hasMarkedText && commands.hidden);
     [editor unmarkText];
     [editor insertText:@"/" replacementRange:NSMakeRange(0,editor.string.length)];
-    assert(!commands.hidden && commands.subviews.count==13);
+    assert(!commands.hidden && [(NSView *)[commands valueForKey:@"rows"] subviews].count==14);
     [editor setMarkedText:@"lin" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(1,0)];
     assert(editor.hasMarkedText && commands.hidden && ![chat handleCommandKey:36]);
     [editor unmarkText];
@@ -1306,7 +1306,7 @@ void testCommands() {
     assert(!p.expanded);
     [p toggleChat:nil];
     [editor insertText:@"/45" replacementRange:NSMakeRange(0,editor.string.length)];
-    assert(commands.subviews.count==1);
+    assert([(NSView *)[commands valueForKey:@"rows"] subviews].count==1);
     [p sendEvent:key(p,48)];
     assert(chat.focusSeconds==2700);
     enter(p,@"/结束专注");
@@ -1554,7 +1554,74 @@ void testFeed() {
     [prefs removePersistentDomainForName:domain];
 }
 
-void residency(NSString *path, NSString *expanded, NSString *slots, double duration) {
+NSEvent *tracking(NSView *row, BOOL enter) {
+    return [NSEvent enterExitEventWithType:enter ? NSEventTypeMouseEntered : NSEventTypeMouseExited
+        location:[row convertPoint:NSZeroPoint toView:nil] modifierFlags:0 timestamp:0
+        windowNumber:row.window.windowNumber context:nil eventNumber:1 trackingNumber:1 userData:nullptr];
+}
+
+void exercisePerch(PerchPanel *panel, PerchView *view, BOOL live) {
+    [panel toggleChat:nil];
+    spin(.61);
+    [panel toggleBlade];
+    spin(.5);
+    DockChatView *chat = view.chat;
+    press(chat,@"记忆星匣");
+    NSSegmentedControl *mode = [chat valueForKey:@"mode"];
+    mode.selectedSegment = 1;
+    [mode sendAction:mode.action to:mode.target];
+    DockConstellation *sky = [chat valueForKey:@"sky"];
+    [sky highlight:0];
+    press([chat valueForKey:@"preview"],@"回到对应对话");
+    spin(.4);
+    NSView *stack = [chat valueForKey:@"stack"];
+    assert([[stack.subviews[1] valueForKey:@"opened"] boolValue]);
+    if (!live) [panel setValue:[[DockSound alloc] initOffline] forKey:@"audio"];
+    enter(panel,@"/白噪 雨");
+    DockSound *audio = [panel valueForKey:@"audio"];
+    assert(audio.running && [chat.soundName isEqual:@"静夜细雨"]);
+    if (live) {
+        [panel collapse];
+        spin(1.3);
+        auto cpu = [] {
+            struct rusage r{};
+            assert(!getrusage(RUSAGE_SELF,&r));
+            return r.ru_utime.tv_sec+r.ru_stime.tv_sec+(r.ru_utime.tv_usec+r.ru_stime.tv_usec)/1e6;
+        };
+        double start = CACurrentMediaTime(), baseline = cpu();
+        for (int i=0;i<=6;++i) {
+            if (i) spin(5);
+            task_vm_info_data_t vm{};
+            mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+            assert(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS);
+            double elapsed = CACurrentMediaTime()-start;
+            assert(audio.running && !panel.expanded);
+            NSLog(@"rain %.3f s cpu %.4f%% RSS %.2f MiB physical footprint %.2f MiB",elapsed,
+                (cpu()-baseline)*100/MAX(1.,elapsed),vm.resident_size/1048576.,vm.phys_footprint/1048576.);
+        }
+        [panel toggleChat:nil];
+        spin(.65);
+    }
+    enter(panel,@"/白噪");
+    spin(.96);
+    assert(!audio.running && ![audio valueForKey:@"engine"]);
+    NSView *row = stack.subviews[1];
+    [row mouseEntered:tracking(row,YES)];
+    press(row,@"钉为便签");
+    assert(chat.noteCount>=1);
+    enter(panel,@"/语音");
+    spin(.64);
+    assert(chat.listening && view.expression==DockExpressionListening);
+    [panel sendEvent:key(panel,53)];
+    assert(panel.expanded && !chat.listening);
+    [panel sendEvent:key(panel,53)];
+    spin(1);
+    checkQuiet(panel,view);
+    assert(![(CALayer *)[chat valueForKey:@"ribbon"] animationKeys].count);
+    NSLog(@"PASS constellation → audio on/off → pin → mock voice → Esc → perch");
+}
+
+void residency(NSString *path, NSString *expanded, NSString *slots, double duration, BOOL live) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     // Keep the long-running fixture clear of the usual mid-edge prototype.
@@ -1684,6 +1751,7 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
         checkQuiet(panel,view);
         NSLog(@"PASS /代码 → private copy → /临时 on/off → 专注 %ld 分钟 → Esc",view.chat.focusSeconds/60);
     }
+    @autoreleasepool { exercisePerch(panel,view,live); }
     auto cpu = [] {
         struct rusage r{};
         assert(!getrusage(RUSAGE_SELF,&r));
@@ -1700,6 +1768,7 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
         task_vm_info_data_t vm{};
         count = TASK_VM_INFO_COUNT;
         assert(task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS);
+        assert(![(DockSound *)[panel valueForKey:@"audio"] running]);
         assert([panel valueForKey:@"focusTimer"] && mock.suppressed);
         assert([[panel valueForKey:@"focusDeadline"] timeIntervalSinceNow]>0);
         [samples addObject:@(vm.phys_footprint/1048576.)];
@@ -1931,6 +2000,84 @@ void testPanel() {
 }
 }
 
+static void testVoiceAndNotes() {
+    NSString *domain = [@"org.uaetheria.side-dock.notes." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    PerchView *view = [[PerchView alloc] initWithImages:@{}];
+    PerchPanel *panel = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
+    DockMockChatService *service = [DockMockChatService new];
+    [panel connectChat:service];
+    [panel present];
+    view.motionPaused = YES;
+    [panel toggleChat:nil];
+    DockChatView *chat = view.chat;
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    chat.pasteboard = board;
+    NSView *stack = [chat valueForKey:@"stack"];
+    NSString *origin = service.currentConversation.identifier;
+    NSString *first = service.initialMessages[1].text;
+    for (int i=0;i<4;++i) {
+        if (i>=2) [chat receiveOpening:[[DockMessage alloc] initWithText:@"测试便签" fromUser:NO memory:nil]];
+        NSView *row = i==0 ? stack.subviews[1] : stack.subviews.lastObject;
+        [row mouseEntered:tracking(row,YES)];
+        press(row,@"钉为便签");
+        if (!i) {
+            press(row,@"复制回复");
+            assert([[board stringForType:NSPasteboardTypeString] isEqual:first]);
+        }
+        [row mouseExited:tracking(row,NO)];
+        assert(chat.noteCount==NSUInteger(MIN(i+1,3)));
+    }
+    [panel toggleBlade];
+    press(chat,@"切换会话");
+    press(chat,@"新建会话");
+    assert(![service.currentConversation.identifier isEqual:origin]);
+    press(chat,@"展开便签");
+    [board clearContents];
+    press(chat,@"复制便签");
+    assert([[board stringForType:NSPasteboardTypeString] isEqual:first]);
+    press(chat,@"跳回原消息");
+    assert([service.currentConversation.identifier isEqual:origin]);
+    press(chat,@"展开便签");
+    press(chat,@"取消钉选");
+    assert(chat.noteCount==2);
+    [panel toggleBlade];
+    [chat.editor insertText:@"/" replacementRange:NSMakeRange(0,0)];
+    NSView *commands = [chat valueForKey:@"commands"];
+    NSView *rows = [commands valueForKey:@"rows"];
+    assert(NSHeight(rows.visibleRect)==5*NSHeight(rows.subviews[0].frame));
+    for (int i=0;i<10;++i) [panel sendEvent:key(panel,125)];
+    assert(NSContainsRect(rows.visibleRect,rows.subviews[10].frame));
+    for (int i=0;i<10;++i) [panel sendEvent:key(panel,126)];
+    assert(NSContainsRect(rows.visibleRect,rows.subviews[0].frame));
+    [panel sendEvent:key(panel,9,NSEventModifierFlagOption)];
+    assert(chat.listening && commands.hidden && view.expression==DockExpressionListening);
+    NSTextField *echo = [chat valueForKey:@"transcript"];
+    NSUInteger length = echo.stringValue.length;
+    spin(.56);
+    assert(length && echo.stringValue.length>length);
+    [panel sendEvent:key(panel,53)];
+    assert(!chat.listening && !commands.hidden && [chat.editor.string isEqual:@"/"]);
+    [panel sendEvent:key(panel,53)];
+    assert(commands.hidden && panel.expanded);
+    enter(panel,@"/语音");
+    assert(chat.listening);
+    spin(.5);
+    [panel sendEvent:key(panel,36)];
+    assert(!chat.listening && [chat.editor.string containsString:@"今晚的雨"]);
+    assert([service.currentConversation.draft isEqual:chat.editor.string]);
+    press(chat,@"语音预览  ⌥V");
+    press(chat,@"完成口述  ↩");
+    assert(!chat.listening && [chat.editor.string hasSuffix:@"今晚"]);
+    [panel sendEvent:key(panel,53)];
+    assert(!panel.expanded);
+    exercisePerch(panel,view,NO);
+    [panel close];
+    [board releaseGlobally];
+    [prefs removePersistentDomainForName:domain];
+}
+
 static void testSound() {
     for (int scene=0;scene<=3;++scene) {
         dock::DSP dsp;
@@ -2038,11 +2185,13 @@ int main() {
         testGeometry();
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSArray *args = NSProcessInfo.processInfo.arguments;
-        if ((args.count >= 3 && args.count <= 5) && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"])) {
+        if ((args.count >= 3 && args.count <= 5) && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"] || [args[1] isEqual:@"--m8-live"])) {
             residency(args[2],args.count>=4 ? args[3] : nil,args.count==5 ? args[4] : nil,
-                      [args[1] isEqual:@"--idle-180"] ? 180 : 1800);
+                      [args[1] isEqual:@"--residency"] ? 1800 : 180,[args[1] isEqual:@"--m8-live"]);
             return 0;
         }
+        testVoiceAndNotes();
+        puts("PASS note cap, copy, unpin, jump, slash viewport, voice stream, draft and Esc priority");
         testSound();
         puts("PASS offline noise, chime, limits, ramps and engine teardown");
         testStars();
