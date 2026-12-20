@@ -458,7 +458,10 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     id accent = color(classic ? (_light ? 0xffffff : 0xd7ceff) : tint, _light ? 1 : .96);
     id white = color(0xffffff,1);
     id end = _light ? white : color(0xada1ff,0);
-    change(_rim,@"colors",@[end,_light ? white : color(0xc7baff,.94),white,accent,classic ? white : accent,end]);
+    _line.lineDashPattern = _chat.ephemeral ? @[@4,@4] : nil;
+    _halo.lineDashPattern = _line.lineDashPattern;
+    id silver = color(_light ? 0x717991 : 0xe8f1ff,.95);
+    change(_rim,@"colors",_chat.ephemeral ? @[silver,white,silver,white,silver,white] : @[end,_light ? white : color(0xc7baff,.94),white,accent,classic ? white : accent,end]);
     change(_aura,@"colors",@[color(tint,classic ? 0 : (_light ? .14 : .21)),color(tint,0)]);
     id wash = color(tint,classic ? 0 : .65);
     change(_gripLight.sublayers.firstObject,@"backgroundColor",wash);
@@ -787,6 +790,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _chat.feedback = nil;
     _chat = chat;
     __weak PerchView *weak = self;
+    chat.modeChanged = ^(BOOL) { [weak refreshAura]; };
     chat.feedback = ^(DockFeedback event) { [weak respond:event]; };
     chat.hidden = YES;
     chat.light = _light;

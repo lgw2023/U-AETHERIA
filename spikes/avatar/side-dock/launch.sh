@@ -10,6 +10,9 @@ fi
 # An external launcher can supply prebuilt binaries and local art. No artwork
 # paths are compiled in, and a checkout works with generated fixtures alone.
 app=${PERCH_APP:-}
+if [[ -z $app && -x "$here/AetheriaSideDock.app/Contents/MacOS/AetheriaSideDock" ]]; then
+    app="$here/AetheriaSideDock.app"
+fi
 expressions=${PERCH_EXPRESSION_DIR:-}
 if (( $# >= 2 )); then
     option=$(($# - 1))
@@ -20,6 +23,7 @@ if (( $# >= 2 )); then
 fi
 mode=${1:-perch}
 printf '%s\n' '轻点角色展开轻语，⌘⇧E 切换全高侧刃，Esc 回到栖息。' \
+    '输入 / 选择指令，试试 /代码 和 /临时。右键 → 专注陪伴 → 演示 15 秒。' \
     '右键 → 主动搭话 → 立即预览一条搭话。⌃⌥Space 被占用时自动尝试 ⌃⌥⇧Space。' >&2
 if /usr/bin/pgrep -x -u "$UID" AetheriaSideDock >/dev/null; then
     echo '检测到正在运行的实例。切换版本前请先从旧版右键菜单退出，未发送的草稿会随退出清空。' >&2

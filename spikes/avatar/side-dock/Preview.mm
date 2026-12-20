@@ -363,6 +363,77 @@ static BOOL feedSheets(NSString *dir, NSDictionary *images) {
     });
 }
 
+static BOOL chatSheet(NSString *dir, NSDictionary *images, BOOL markdown) {
+    NSString *file = markdown ? @"markdown-code.png" : @"slash-ephemeral.png";
+    __block BOOL ok = YES;
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    BOOL written = sheet([dir stringByAppendingPathComponent:file],993,1433,^(CGContextRef c) {
+        for (int row : {0,1}) for (int col : {0,1}) {
+            BOOL light = row, blade = markdown && col;
+            PerchView *view = [[PerchView alloc] initWithImages:images];
+            NSRect frame = NSMakeRect(0,0,blade ? 484 : 448,blade ? 688 : 552+(view.dualPose ? perch::restInset : 0));
+            NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+                backing:NSBackingStoreBuffered defer:NO];
+            window.releasedWhenClosed = NO;
+            window.contentView = view;
+            view.frame = frame;
+            view.motionPaused = YES;
+            view.materialMode = light ? PerchLight : PerchDark;
+            view.dockSide = row ? PerchLeft : PerchRight;
+            DockMockChatService *service = [DockMockChatService new];
+            if (markdown) {
+                [service createConversation];
+                [service appendOpening:[[DockMessage alloc] initWithText:DockCodeDemo() fromUser:NO memory:nil]];
+            }
+            DockChatView *chat = [[DockChatView alloc] initWithService:service];
+            view.chat = chat;
+            chat.blade = blade;
+            view.expansion = 1;
+            [view layoutSubtreeIfNeeded];
+            if (markdown) {
+                chat.pasteboard = board;
+                [chat layoutSubtreeIfNeeded];
+                NSButton *b = findButton(chat,@"复制代码");
+                if (!b) ok = NO;
+                [b sendAction:b.action to:b.target];
+            } else if (col) {
+                NSButton *b = findButton(chat,@"切换临时轻语");
+                [b sendAction:b.action to:b.target];
+                if (!chat.ephemeral) ok = NO;
+                [chat receiveOpening:[[DockMessage alloc] initWithText:@"嗯，我在听。我们可以从这句话慢慢聊起。" fromUser:NO memory:nil]];
+            } else {
+                [chat.editor insertText:@"/" replacementRange:NSMakeRange(0,0)];
+                if (![chat handleCommandKey:125]) ok = NO;
+            }
+            [view layoutSubtreeIfNeeded];
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,497*col,717*(1-row));
+            CGContextClipToRect(c,CGRectMake(0,0,496,716));
+            backdrop(c,light,NO);
+            CGContextTranslateCTM(c,light ? 0 : 496-NSWidth(frame),(716-NSHeight(frame))/2);
+            CGContextSaveGState(c);
+            CGPathRef shape = perch::liquid(frame.size,0,1,true,view.dockSide,view.dualPose);
+            CGContextAddPath(c,shape);
+            CGPathRelease(shape);
+            CGContextClip(c);
+            backdrop(c,light,YES);
+            CGContextRestoreGState(c);
+            [view.subviews[1].layer renderInContext:c];
+            NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+                pixelsWide:NSWidth(chat.bounds)*2 pixelsHigh:NSHeight(chat.bounds)*2
+                bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+            rep.size = chat.bounds.size;
+            [chat cacheDisplayInRect:chat.bounds toBitmapImageRep:rep];
+            [rep drawInRect:chat.frame fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:NO hints:nil];
+            CGContextRestoreGState(c);
+            [window close];
+        }
+    });
+    [board releaseGlobally];
+    return written && ok;
+}
+
 static BOOL focusSheet(NSString *dir, NSDictionary *images) {
     return sheet([dir stringByAppendingPathComponent:@"focus-arc.png"],802,842,^(CGContextRef c) {
         for (int row : {0,1,2}) for (int col : {0,1,2}) {
@@ -591,6 +662,7 @@ int main() {
         }
         if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
         NSString *dir = [args[1] stringByDeletingLastPathComponent];
+        if (!chatSheet(dir,images,YES) || !chatSheet(dir,images,NO)) return 1;
         if (!focusSheet(dir,images) || !feedSheets(dir,images) || !proactive(dir,images) || !expressions(dir,images)) return 1;
         for (int pair : {0,1,2,3,4,5,6,7}) {
             if (!comparison([args[1] stringByDeletingLastPathComponent], images, pair)) return 1;

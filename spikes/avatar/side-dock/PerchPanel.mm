@@ -155,7 +155,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)syncSuppression {
-    _proactive.suppressed = _focusDeadline || _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || !_service;
+    _proactive.suppressed = _perch.chat.ephemeral || _focusDeadline || _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || !_service;
 }
 
 - (void)connectProactive:(id<DockProactiveService>)service {
@@ -282,12 +282,28 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_proactive.demoEnabled) [self dismiss:DockWhisperClosed];
 }
 
+- (void)command:(NSString *)command {
+    if ([command isEqual:@"/专注 25"]) [self startFocus:1500];
+    if ([command isEqual:@"/专注 45"]) [self startFocus:2700];
+    if ([command isEqual:@"/结束专注"]) [self endFocus];
+    NSMenuItem *item = [NSMenuItem new];
+    if ([command isEqual:@"/换边"]) {
+        item.tag = _perch.dockSide == PerchRight ? PerchLeft : PerchRight;
+        [self selectSide:item];
+    }
+    if ([command isEqual:@"/深浅"]) {
+        item.tag = _perch.chat.light ? PerchDark : PerchLight;
+        [self selectAppearance:item];
+    }
+}
+
 - (void)expandFrom:(PerchDockAnchor)anchor {
     if (_expanded || _sleeping || !_service) return;
     if (!_perch.chat) {
         _perch.chat = [[DockChatView alloc] initWithService:_service];
         __weak PerchPanel *weak = self;
         _perch.chat.haptics = _haptics;
+        _perch.chat.command = ^(NSString *command) { [weak command:command]; };
         _perch.chat.endFocus = ^{ [weak endFocus]; };
         _perch.chat.toggleBlade = ^{ [weak toggleBlade]; };
         _perch.chat.collapse = ^{ [weak collapse]; };
@@ -988,6 +1004,8 @@ static NSRect safeArea(NSScreen *screen) {
         if (event.type == NSEventTypeKeyDown && [self handleBladeKey:event]) return;
         BOOL composing = [self.firstResponder isKindOfClass:NSTextView.class] &&
             [(NSTextView *)self.firstResponder hasMarkedText];
+        if (event.type == NSEventTypeKeyDown && !composing && self.firstResponder == _perch.chat.editor &&
+            [_perch.chat handleCommandKey:event.keyCode]) return;
         if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && !composing) {
             [self collapse];
             return;

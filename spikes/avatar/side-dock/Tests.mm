@@ -1,4 +1,5 @@
 #import "DockFeed.h"
+#import "DockMarkdown.h"
 #import "DockHaptics.h"
 #import "ExpressionAudit.h"
 #import <Carbon/Carbon.h>
@@ -1223,6 +1224,130 @@ void testAura() {
     v.feeding = NO;
 }
 
+void enter(PerchPanel *panel, NSString *text, unsigned short code=36) {
+    NSTextView *editor = ((PerchView *)panel.contentView).chat.editor;
+    [editor insertText:text replacementRange:NSMakeRange(0,editor.string.length)];
+    [panel sendEvent:key(panel,code)];
+}
+
+void exerciseCode(PerchPanel *panel, DockChatView *chat) {
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    chat.pasteboard = board;
+    enter(panel,@"/代码");
+    assert(chat.streaming);
+    for (int i=0;i<300 && chat.streaming;++i) spin(.025);
+    assert(!chat.streaming);
+    press(chat,@"复制代码");
+    NSString *code = [board stringForType:NSPasteboardTypeString];
+    assert([code hasPrefix:@"let stars"] && [code hasSuffix:@"print(\"星光\", lights)"]);
+    NSButton *copy = (NSButton *)findControl(chat,@"复制代码");
+    assert([copy.title containsString:@"已复制"]);
+    spin(1.6);
+    assert(!copy.title.length);
+    chat.pasteboard = nil;
+    [board releaseGlobally];
+}
+
+void testCommands() {
+    for (NSString *partial in @[@"**还没结束",@"`片段",@"*半句"]) assert([DockProse(partial,NO).string isEqual:partial]);
+    NSAttributedString *styled = DockProse(@"**Bold** *soft* `var`\n> quote\n- first\n1. next",YES);
+    assert([styled.string isEqual:@"Bold soft var\nquote\n•  first\n1. next"]);
+    auto attr = [=](NSString *key, NSString *token) {
+        return [styled attribute:key atIndex:[styled.string rangeOfString:token].location effectiveRange:nil];
+    };
+    assert([NSFontManager.sharedFontManager traitsOfFont:attr(NSFontAttributeName,@"Bold")] & NSBoldFontMask);
+    assert(attr(NSObliquenessAttributeName,@"soft") && attr(@"DockInline",@"var") && [attr(@"DockQuote",@"quote") boolValue]);
+    for (NSString *token in @[@"next",@"first"]) {
+        NSParagraphStyle *s = attr(NSParagraphStyleAttributeName,token);
+        assert(s.headIndent > s.firstLineHeadIndent);
+    }
+    DockMarkdown *md = [DockMarkdown new];
+    NSString *source = @"```swift\nlet value = \"a somewhat longer line of text\"";
+    [md arrange:source width:140 light:NO];
+    NSView *card = md.subviews.firstObject;
+    NSTextView *body = [card valueForKey:@"body"];
+    assert([body.string isEqual:[source substringFromIndex:9]] && body.selectable && !body.editable);
+    assert(NSWidth(body.frame)>140 && NSWidth(body.enclosingScrollView.frame)<140);
+    [md arrange:[source stringByAppendingString:@"\n```"] width:140 light:YES];
+    assert(md.subviews.firstObject==card && [body.string isEqual:[source substringFromIndex:9]]);
+
+    NSString *domain = [@"org.uaetheria.side-dock.commands." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    PerchView *v = [[PerchView alloc] initWithImages:@{}];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
+    DockMockChatService *main = [DockMockChatService new];
+    [p connectChat:main];
+    [p present];
+    v.motionPaused = YES;
+    [p toggleChat:nil];
+    DockChatView *chat = v.chat;
+    NSTextView *editor = chat.editor;
+    NSView *commands = [chat valueForKey:@"commands"];
+    [editor setMarkedText:@"/" selectedRange:NSMakeRange(1,0) replacementRange:NSMakeRange(NSNotFound,0)];
+    assert(editor.hasMarkedText && commands.hidden);
+    [editor unmarkText];
+    [editor insertText:@"/" replacementRange:NSMakeRange(0,editor.string.length)];
+    assert(!commands.hidden && commands.subviews.count==9);
+    [editor setMarkedText:@"lin" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(1,0)];
+    assert(editor.hasMarkedText && commands.hidden && ![chat handleCommandKey:36]);
+    [editor unmarkText];
+    [editor insertText:@"/" replacementRange:NSMakeRange(0,editor.string.length)];
+    [p sendEvent:key(p,125)];
+    assert([[commands valueForKey:@"selection"] integerValue]==1);
+    [p sendEvent:key(p,126)];
+    assert(![[commands valueForKey:@"selection"] integerValue]);
+    [p sendEvent:key(p,53)];
+    assert(commands.hidden && p.expanded && p.firstResponder==editor && [editor.string isEqual:@"/"]);
+    [p sendEvent:key(p,53)];
+    assert(!p.expanded);
+    [p toggleChat:nil];
+    [editor insertText:@"/45" replacementRange:NSMakeRange(0,editor.string.length)];
+    assert(commands.subviews.count==1);
+    [p sendEvent:key(p,48)];
+    assert(chat.focusSeconds==2700);
+    enter(p,@"/结束专注");
+    assert(!chat.focusSeconds);
+    enter(p,@"/换边");
+    enter(p,@"/深浅");
+    assert(v.dockSide==PerchLeft && chat.light);
+    enter(p,@"/清空");
+    __block NSInteger copied = 0;
+    p.haptics.recorder = ^(NSHapticFeedbackPattern pattern) { if (pattern==NSHapticFeedbackPatternGeneric) ++copied; };
+    exerciseCode(p,chat);
+    assert(copied==1 && [main.initialMessages.lastObject.text isEqual:DockCodeDemo()]);
+    [editor insertText:@"保留草稿" replacementRange:NSMakeRange(0,editor.string.length)];
+    FeedFixture *drag = [FeedFixture new];
+    [drag setString:@"主附件" type:NSPasteboardTypeString];
+    NSArray *items = DockReadFeed(drag.draggingPasteboard,1);
+    assert([chat attach:items]);
+    NSArray *history = main.initialMessages, *archive = [main memoriesMatching:@""];
+    enter(p,@"/临时");
+    assert(chat.ephemeral && !editor.string.length && !chat.draftAttachments.count);
+    assert([(CAShapeLayer *)[v valueForKey:@"line"] lineDashPattern].count);
+    enter(p,@"晚舟");
+    spin(2.3);
+    id<DockChatService> temp = [chat valueForKey:@"service"];
+    assert(!chat.streaming && temp.initialMessages.count==2 && !temp.initialMessages.lastObject.memory);
+    assert(![temp memoriesMatching:@""].count && [main.initialMessages isEqual:history]);
+    enter(p,@"/记忆");
+    assert(chat.ephemeral && !p.blade && [editor.string containsString:@"刚才"]);
+    assert([chat attach:items]);
+    press(chat,@"切换临时轻语");
+    assert(!chat.ephemeral && [editor.string isEqual:@"保留草稿"] && [chat.draftAttachments isEqual:items]);
+    assert([[main memoriesMatching:@""] isEqual:archive] && [main.initialMessages isEqual:history]);
+    press(chat,@"切换临时轻语");
+    assert(chat.ephemeral && !chat.draftAttachments.count);
+    enter(p,@"/临时");
+    assert(!chat.ephemeral && [editor.string isEqual:@"保留草稿"]);
+    enter(p,@"/清空");
+    assert(!chat.draftAttachments.count && !editor.string.length);
+    enter(p,@"/记忆");
+    assert(p.blade && [[chat valueForKey:@"browsing"] boolValue]);
+    [p close];
+    [prefs removePersistentDomainForName:domain];
+}
+
 void testFocus() {
     NSString *domain = [@"org.uaetheria.side-dock.focus." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
@@ -1255,6 +1380,8 @@ void testFocus() {
     assert(![p valueForKey:@"focusTimer"]);
     [p motionChanged:[NSNotification notificationWithName:NSWorkspaceDidWakeNotification object:nil]];
     assert([p valueForKey:@"focusTimer"]);
+    CAShapeLayer *gold = [view focusFlare];
+    assert(CGPathEqualToPath(gold.path,arc.path) && gold.shadowOpacity==1 && gold.lineWidth==2);
     [p setValue:NSDate.distantPast forKey:@"focusDeadline"];
     [[p valueForKey:@"focusTimer"] fire];
     DockWhisperPanel *pill = [p valueForKey:@"pill"];
@@ -1539,12 +1666,27 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
         checkQuiet(panel,view);
         NSLog(@"PASS feed → happy → listening → thinking → memory → neutral → Esc");
     }
+    @autoreleasepool {
+        [panel toggleChat:nil];
+        spin(.65);
+        exerciseCode(panel,view.chat);
+        enter(panel,@"/临时");
+        assert(view.chat.ephemeral);
+        enter(panel,@"/临时");
+        assert(!view.chat.ephemeral);
+        enter(panel,duration >= 1500 ? @"/专注 45" : @"/专注 25");
+        assert(view.chat.focusSeconds==(duration >= 1500 ? 2700 : 1500));
+        [panel sendEvent:key(panel,53)];
+        spin(1);
+        checkQuiet(panel,view);
+        NSLog(@"PASS /代码 → private copy → /临时 on/off → 专注 %ld 分钟 → Esc",view.chat.focusSeconds/60);
+    }
     auto cpu = [] {
         struct rusage r{};
         assert(!getrusage(RUSAGE_SELF,&r));
         return r.ru_utime.tv_sec + r.ru_stime.tv_sec + (r.ru_utime.tv_usec + r.ru_stime.tv_usec)/1e6;
     };
-    NSLog(@"feed → Esc → rest, %@, start %.0f s",panel.perchMenu.itemArray[1].title,duration);
+    NSLog(@"focus running, %@, start %.0f s",panel.perchMenu.itemArray[1].title,duration);
     double start = CACurrentMediaTime(), baseline = cpu();
     NSMutableArray<NSNumber *> *samples = [NSMutableArray array];
     NSTimer *sample = [NSTimer scheduledTimerWithTimeInterval:15 repeats:YES block:^(NSTimer *timer) {
@@ -1555,6 +1697,8 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
         task_vm_info_data_t vm{};
         count = TASK_VM_INFO_COUNT;
         assert(task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS);
+        assert([panel valueForKey:@"focusTimer"] && mock.suppressed);
+        assert([[panel valueForKey:@"focusDeadline"] timeIntervalSinceNow]>0);
         [samples addObject:@(vm.phys_footprint/1048576.)];
         NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) RSS %.2f MiB physical footprint %.2f MiB",elapsed,consumed,
               consumed*100/MAX(elapsed,1.),info.resident_size/1048576.,samples.lastObject.doubleValue);
@@ -1575,6 +1719,11 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
     }];
     [sample fire];
     [NSApp run];
+    [panel endFocus];
+    spin(.5);
+    assert(![panel valueForKey:@"focusTimer"] && ![panel valueForKey:@"focusDeadline"] && !mock.suppressed);
+    checkQuiet(panel,view);
+    NSLog(@"PASS focus stopped, no residual focus timer");
     [panel close];
     [prefs removePersistentDomainForName:domain];
     assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
@@ -1789,6 +1938,8 @@ int main() {
                       [args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
+        testCommands();
+        puts("PASS Markdown streaming, private copy, commands, IME, two Esc levels and temporary isolation");
         testAura();
         testFocus();
         puts("PASS focus cadence, suppression, sleep, completion, cancel and haptics");

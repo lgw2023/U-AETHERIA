@@ -23,6 +23,7 @@
 @end
 
 @implementation DockMockChatService {
+    BOOL _temporary;
     NSMutableArray<DockThread *> *_recent;
     NSMutableArray<DockMemoryLink *> *_archive;
 }
@@ -48,6 +49,15 @@
     [thread.messages addObject:[[DockMessage alloc] initWithText:reply fromUser:NO memory:card]];
     [_archive insertObject:[[DockMemoryLink alloc] initWithID:thread.identifier
         index:thread.messages.count-1 card:card] atIndex:0];
+}
+
+- (instancetype)initTemporary {
+    if (!(self = [super init])) return nil;
+    _temporary = YES;
+    _recent = [NSMutableArray array];
+    _archive = [NSMutableArray array];
+    [self addThread:@"临时轻语"];
+    return self;
 }
 
 - (instancetype)init {
@@ -110,10 +120,19 @@
     return [result copy];
 }
 
+NSString *DockCodeDemo(void) {
+    return @"**把星光装进数组**，用 `map` 逐颗点亮。\n"
+           @"> 原数组保持不变，结果放进新数组。\n"
+           @"```swift\nlet stars = [1, 3, 5]  // 亮度\nlet lights = stars.map { $0 * 2 }\nprint(\"星光\", lights)\n```\n"
+           @"```python\nstars = [1, 3, 5]\nprint(\"星光\", [s * 2 for s in stars])\n```";
+}
+
 - (DockMessage *)answer:(NSString *)prompt {
     NSString *text;
     DockMemoryCard *memory = nil;
-    if ([prompt containsString:@"船"] || [prompt containsString:@"晚舟"]) {
+    if ([prompt isEqual:@"/代码"]) text = DockCodeDemo();
+    else if (_temporary) text = @"嗯，我在听。我们可以从这句话慢慢聊起。";
+    else if ([prompt containsString:@"船"] || [prompt containsString:@"晚舟"]) {
         DockTechDetail *detail = [[DockTechDetail alloc] initWithModel:@"Perch Mock"
             route:@"本地关键词 · 故事" persona:@"栖光 v1"];
         memory = [[DockMemoryCard alloc] initWithTitle:@"晚舟" body:@"故事里的小船叫「晚舟」。"
@@ -172,7 +191,7 @@
     thread.draft = @"";
     NSUInteger index = thread.messages.count;
     __block NSUInteger cursor = 0;
-    stream.timer = [NSTimer timerWithTimeInterval:.058 repeats:YES block:^(NSTimer *timer) {
+    stream.timer = [NSTimer timerWithTimeInterval:[prompt isEqual:@"/代码"] ? .016 : .058 repeats:YES block:^(NSTimer *timer) {
         cursor = NSMaxRange([answer.text rangeOfComposedCharacterSequenceAtIndex:cursor]);
         if (cursor == answer.text.length) {
             [timer invalidate];

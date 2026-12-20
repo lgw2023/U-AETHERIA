@@ -14,6 +14,10 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic) BOOL blade, pinned, light, mirrored, reducedMotion;
 @property(nonatomic, readonly) NSTextView *editor;
 @property(nonatomic, readonly) BOOL streaming;
+@property(nonatomic, copy) void (^command)(NSString *), (^modeChanged)(BOOL);
+@property(nonatomic, readonly) BOOL ephemeral;
+@property(nonatomic) NSPasteboard *pasteboard;
+- (BOOL)handleCommandKey:(unsigned short)code;
 @property(nonatomic) DockHaptics *haptics;
 @property(nonatomic, copy) void (^endFocus)(void);
 @property(nonatomic) NSInteger focusSeconds;
