@@ -79,7 +79,9 @@ def turn_snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None
 
 def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
     if manifest := metadata.get("cognitive_manifest"):
-        return store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch)
+        from .continuity import live
+        return (live(store, scope, manifest)
+                and store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch))
     route = metadata.get("route") or {}
     if recipient is not None and route.get("grant") and any(
         route.get(k) != getattr(recipient, k) for k in ("mode", "endpoint", "provider", "model", "grant")

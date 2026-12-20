@@ -16,7 +16,7 @@ def validate(policy, limit):
         raise Rejected("invalid_request")
     for name, row in policy.items():
         if (type(row) is not dict or row.keys() != {"auto", "chat"}
-                or any(type(flag) is not bool for flag in row.values()) or name == "people" and row["auto"]):
+                or any(type(flag) is not bool for flag in row.values())):
             raise Rejected("invalid_request")
 
 
@@ -145,14 +145,29 @@ def change(item):
                 typed=dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={}))
 
 
+def person_fact(payload, stance):
+    if stance in ("relation", "habit", "like", "dislike"):
+        return True
+    # A name-only declaration is encoded as an event, never a new person.
+    # The unique live parent is required both before review and on publication.
+    alias = payload.get("alias")
+    return bool(stance == "event" and alias and payload.get("object") == alias
+                and payload.get("phase") == "in_progress" and payload.get("modality") == "asserted"
+                and isinstance(payload.get("actor"), dict) and payload["actor"].get("mention") != alias
+                and not payload.keys() & {"condition", "time_quote", "recipient", "object_person"})
+
+
 def consider(driver, batch, scope, permission, proposals, bases, passed):
     memory, db = driver.memory, driver.db
     eligible = decisions(db, batch)
-    for pos, _, payload, stance, replaces in proposals:
-        if pos not in passed or replaces or not explicit(payload, bases[pos]):
+    for pos, _, payload, stance, replaces in sorted(proposals, key=lambda r: r[3] != "relation"):
+        person = category(payload, stance) == "people"
+        if pos not in passed or replaces or (not person and not explicit(payload, bases[pos])):
+            continue
+        if person and (bases[pos] != "third_party" or not person_fact(payload, stance)):
             continue
         row = next((r for r in eligible.values() if r["item_no"] == pos), None)
-        if not row or not row["auto"]:
+        if not row or not row["auto"] or (person and (row["category"] != "people" or not row["chat"])):
             continue
         cid = row["candidate_id"]
         db.execute("SAVEPOINT automatic")
@@ -163,8 +178,14 @@ def consider(driver, batch, scope, permission, proposals, bases, passed):
                     or item["typed"]["confirm_distinct"] or item["typed"]["previous"]):
                 continue
             command = change(item)
+            if person:
+                from .batch_people import bind
+                bind(memory, scope, permission, command, driver.clock())
             result = memory._review_locked(scope, permission, cid, "batch_" + cid, command,
                                            review_payload(cid, command, digest))
+            if person and not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?",
+                                         (result["memory_id"], result["memory_version"])).fetchone():
+                raise Rejected("subject_unresolved")
             db.execute("UPDATE memory_version_policy SET automatic=1 WHERE memory_id=? AND version=?",
                        (result["memory_id"], result["memory_version"]))
         except Rejected:

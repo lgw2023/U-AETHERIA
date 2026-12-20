@@ -461,21 +461,10 @@ def complete_scores(query, candidates, scorer):
 
 
 def natural_rank(index, text, objects, encoder, now, deadline):
-    lanes, today, opening = natural_recall.lanes_for(index, text, objects, encoder, now, deadline)
-    fusion, rows = {}, {}
-    for lane in lanes:
-        for place, entry in enumerate(lane):
-            item = entry.item
-            rows[item.memory_id, item.version] = entry
-            fusion[item] = fusion.get(item, 0.) + 1 / (61 + place)
-    ranked = complete_scores(text, tuple(fusion),
-                             lambda _, items: [(r.memory_id, r.version, fusion[r]) for r in items])
-    # Older ledgers may already contain repeated, independently confirmed
-    # assertions. Collapse only identical summaries for the same bound people.
-    seen = set()
-    distinct = []
-    for mid, v, _ in ranked:
-        entry = rows[mid, v]
+    vector, literal, inventory, ranked, today = natural_recall.rank(
+        index, text, objects, encoder, now, deadline, complete_scores)
+    seen, distinct = set(), []
+    for entry in ranked:
         fields = entry.fields
         if fields.people and fields.phase == "confirmed":
             key = fields.people, fields.actor, fields.terms, entry.item.content
@@ -484,9 +473,8 @@ def natural_rank(index, text, objects, encoder, now, deadline):
             seen.add(key)
         distinct.append(entry)
     ordered = tuple(distinct)
-    working = tuple(e for e in ordered if e.fields.working(today))[:natural_recall.WORKING_LIMIT]
-    selected = (working + tuple(e for e in ordered if e not in working))[:natural_recall.LIMIT]
-    return Ranking(*lanes, ordered, selected, working, opening)
+    working = tuple(e for e in ordered if e.fields.working(today))
+    return Ranking(vector, literal, inventory, ordered, ordered, working)
 
 
 class Worker:
@@ -499,7 +487,7 @@ class Worker:
     def warm(self):
         if self.encoder is None:
             encoder = Encoder(self.root)
-            encoder.opening_vectors = natural_recall.opening_vectors(encoder)
+            encoder.inventory = natural_recall.inventory_vectors(encoder)
             self.encoder = encoder
 
     def encode(self, rows, cancelled):
@@ -517,6 +505,8 @@ class Worker:
 
 class Recall:
     def __init__(self, root, *, precision="float16"):
+        from .continuity import Episodes
+        self.episodes = Episodes()
         self.worker = Worker(root, precision)
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="memory-onnx")
         self.index = self.building = self.pending = None
@@ -538,6 +528,7 @@ class Recall:
 
     def close(self):
         self.invalidate()
+        self.episodes.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
 
     async def build(self, store, access, *, literal_deadline=None):
@@ -591,7 +582,7 @@ class Recall:
                 if not self.fresh(store, access, now, until):
                     raise Rejected("stale_generation")
                 if mat is not None:
-                    keywords.append(natural_recall.postings(batch))
+                    keywords.append(tuple(frozenset(natural_recall.pairs(e.item.content)) for e in batch))
                 pages.append((count, batch, mat))
                 count += len(batch)
                 if count > 120000:
@@ -646,6 +637,7 @@ class Recall:
             return
         try:
             self.ensure(store, authority(store, request))
+            self.episodes.refresh(self, store, request)
         except (Rejected, sqlite3.Error):
             self.invalidate()
 
@@ -662,7 +654,12 @@ class Recall:
                     index = self.index
             if index is None:
                 index = await self.build(store, access, literal_deadline=deadline)
-        if not index or not index.count or not index.current(access, store.cognitive.clock()):
+        if not index or not index.current(access, store.cognitive.clock()):
+            return None
+        episodes = () if decision.recall else await self.episodes.lookup(self, store, request)
+        if not index.count:
+            if episodes:
+                return Prepared(index, Ranking((), (), (), (), ()), request.user_input, decision, deadline, episodes)
             return None
         args = (index, request.user_input, decision.recall)
         now = store.cognitive.clock()
@@ -679,7 +676,7 @@ class Recall:
         if ranking is None:
             ranking = natural_rank(*args, None, now, deadline)
         if time.monotonic() < deadline and index.current(authority(store, request), store.cognitive.clock()):
-            return Prepared(index, ranking, request.user_input, decision, deadline)
+            return Prepared(index, ranking, request.user_input, decision, deadline, episodes)
 
     async def prepare(self, store, request, decision):
         deadline = time.monotonic() + DEADLINE
@@ -697,6 +694,7 @@ class Prepared:
     query: str
     decision: object
     deadline: float
+    episodes: tuple = ()
 
     def project(self, store, request, decision, now):
         if self.query != request.user_input or self.decision != decision or time.monotonic() >= self.deadline:
@@ -706,14 +704,25 @@ class Prepared:
             return []
         results = []
         with bounded(store.db, self.deadline):
-            for e in self.ranking.selected[:natural_recall.LIMIT]:
+            remaining = natural_recall.MEMORY_TOKENS
+            for e in self.ranking.selected:
+                if remaining < 10:
+                    break
                 try:
                     unit, ref = (project_fact(store, access, e, now) if e.fields.topic
                                  else project_typed(store, access, e, now))
                 except Rejected:
                     continue
+                cost = natural_recall.estimate(unit)
+                if cost > remaining:
+                    continue
+                remaining -= cost
                 if e in self.ranking.working:
                     ref["working"] = True
+                fields = e.fields
+                ref["section"] = ("people" if fields.people else "plan" if fields.plan else "preference"
+                                  if fields.category == "preference" or fields.topic.startswith("preference.")
+                                  else "other")
                 results.append((unit, ref))
         return results if time.monotonic() < self.deadline else []
 

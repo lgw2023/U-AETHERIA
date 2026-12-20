@@ -59,7 +59,7 @@ def natural_context(self, request, schema_query, prepared):
         # A reply may echo the input. Drop the complete exchange, including
         # its citations, only from this projection. Never edit stored history.
         kept = [unit for unit in conversation.units
-                if not any(sensitive_turn(item["text"]) for item in unit.value["entries"])]
+                if not any(sensitive_turn(item["text"]) or current_only(item["text"]) for item in unit.value["entries"])]
         if len(kept) != len(conversation.units):
             skipped["sensitive"] = len(conversation.units) - len(kept)
             conversation = block("conversation", kept, available=conversation.available)
@@ -86,8 +86,30 @@ def natural_context(self, request, schema_query, prepared):
                     pass
                 structured.scored = prepared.index.count
                 structured.matched = len(prepared.ranking.hybrid)
+        # Choose by retrieval priority first. Keep the small-ledger prefix stable
+        # on the wire without changing rank diagnostics or signed item mappings.
+        if len(projected) > 5 and budget.maximum == 24_576:
+            sections = ("preference", "plan", "people", "other")
+            projected.sort(key=lambda pair: (sections.index(pair[1]["section"]), pair[1]["memory_id"]))
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
+    if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
+        from .continuity import valid
+        from .hybrid_recall import authority
+        if (prepared.query == request.user_input and prepared.decision == schema_query
+                and prepared.index.current(authority(self.store, request), timestamp)):
+            notes, covered = [], set()
+            for item, refs in prepared.episodes:
+                if item["kind"] == "episode" and conversation.units:
+                    continue
+                if (item["kind"] == "excerpt" and refs[0]["source"] in covered
+                        and len(item["excerpts"][0]) <= 96):
+                    continue
+                if valid(self.store, scope, policy["permission_version"], refs, timestamp):
+                    notes.append(ContextUnit(item, {"sources": refs}))
+                    covered.update(r["source"] for r in refs)
+            if notes:
+                optional["episodes"] = block("episodes", notes)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
                    reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive)
 
@@ -109,6 +131,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
             for payload, ref in fields.values()
         ), reason="no_eligible_field")
         order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
+    if "episodes" in optional:
+        order = tuple(n for k in order for n in (("episodes", k) if k == "conversation" else (k,)))
     # Last priority. A trimmed style leaves the old budget and hash untouched.
     style = None if restricted else self.local_emotion_style(scope)
     public = {k: v for k, v in request.route.items() if k != "grant"}
@@ -142,7 +166,7 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
                 doc["no_retention"] = True
             elif mode:
                 doc["save_mode"] = mode
-        for name in ("persona", "memory"):
+        for name in ("persona", "memory", "episodes"):
             if selected.get(name):
                 doc[name] = [unit.value for unit in selected[name]]
         if selected.get("emotion"):
@@ -259,6 +283,18 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         "history_as_of_seq": cutoff, "query_version": getattr(self.query, "version", "custom"),
         "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
     }
+    # Carry original dependencies forward when same-session replies quote an older episode.
+    sources = {r["source"]: r for u in selected.get("episodes", ()) for r in u.reference["sources"]}
+    for unit in selected["conversation"]:
+        if unit.reference["assistant_included"]:
+            row = self.store.db.execute("SELECT operation FROM conversation_turns WHERE id=?",
+                                        (unit.reference["turn_id"],)).fetchone()
+            prior = self.store.context_for_turn(row[0]) if row else None
+            if prior:
+                for r in prior[1].get("cognitive_manifest", {}).get("episode_sources", ()):
+                    sources[r["source"]] = r
+    if sources:
+        manifest["episode_sources"] = list(sources.values())
     if structured is not None:
         manifest["query_version"] = structured.version
         manifest["recall_counts"] = dict(phrases=len(structured.phrases), topic=bool(structured.topic),
