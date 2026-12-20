@@ -25,6 +25,19 @@ class FidelityTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             audit.parse(raw.replace('"schema"', '"schema":null,"schema"'), [])
 
+    def test_identity_verdict_requires_all_four_explicit_true_booleans(self):
+        claims = [dict(id=1, original="fixture", identity=[])]
+        row = dict(id=1, reason="fixture", verdict="pass", named=True, unique=True, consistent=True, ordinary=True)
+
+        def accepted(review):
+            return audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=[review])), claims)
+
+        self.assertEqual(accepted(row), {1})
+        for field in ("named", "unique", "consistent", "ordinary"):
+            self.assertFalse(accepted({k: v for k, v in row.items() if k != field}))
+            for invalid in (False, 1, "true", None):
+                self.assertFalse(accepted(dict(row, **{field: invalid})))
+
     def test_sensitive_verdict_cannot_be_overridden_by_reason(self):
         claims = [{"id": 1, "original": "我一直把门卡放在抽屉里。"}]
         row = dict(id=1, reason="习惯明确", verdict="sensitive")

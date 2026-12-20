@@ -39,6 +39,13 @@ planned 是未来安排。action 和 object 是索引短语，允许语序变化
 不可用改标签挽救无依据、含义有变、敏感或临时的主张。
 2. 用户本人已确定的安排。即使只发生一次、与别人同行也有价值。保留同行人及时间，不推断关系。
 3. 明确具名第三方的稳定喜恶或关系。核对关系方向和人名，不能凭称谓推断身份。
+仅含 identity 的候选需要额外核实身份。identity 是同人已授权的历史摘要，空列表表示无旧记录。
+对照本批全部原话和旧摘要，必须确有明确名字、指向唯一同一人、没有冲突或改口、普通非敏感。
+职务和亲属称谓不是名字。同名、近名不明、代词不明、可能为不同人、传闻、关系变化一律不通过。
+昵称必须明确声明同一人，且有 alias 和可绑定的旧身份。不同的相容偏好可以并存。
+已保存的近义重述不再通过。对同人同批相同事实只通过一个，冲突事实都不通过。
+只有同时满足这些要求的 identity 项才给 pass，且该项 review 必须另加
+"named":true,"unique":true,"consistent":true,"ordinary":true 四个布尔字段。其他项严禁加这些字段。
 反讽、气话、玩笑、临时例外或无长期价值给 transient；主语不明、同名、假设、问题或转述给 ambiguous；
 敏感内容给 sensitive；任一实质细节无依据或含义变化给 unsupported。除上述标签规范化外禁止修改候选。"""
 
@@ -55,12 +62,14 @@ def request(proposals, bases, policy, *, include_people=False):
         if replaces or kind not in policy or not all(clean(data[k]) for k in ("content", "quote")):
             continue
         if kind == "people":
-            if not include_people or bases[pos] != "third_party" or stance not in ("relation", "like", "dislike", "habit"):
+            if not (include_people or policy[kind]["auto"] and policy[kind]["chat"]) or bases[pos] != "third_party" or stance not in ("relation", "like", "dislike", "habit"):
                 continue
         elif not policy[kind]["auto"] or not explicit(data, bases[pos]):
             continue
         fields = {k: v for k, v in data.items() if k not in ("quote", "speaker", "evidence_id")}
         claims.append(dict(id=pos, original=data["quote"], claim=dict(fields, stance=stance)))
+        if kind == "people":
+            claims[-1]["identity"] = []
     return claims
 
 
@@ -110,7 +119,9 @@ def parse(raw, claims, *, corrections=None, selected=None):
                 if selected is not None:
                     selected[pos] = target
                 continue  # Never grant automatic publication for a move.
-            exact(row, "id", "verdict", "reason", *extra)
+            checks = ("named", "unique", "consistent", "ordinary") if "identity" in claim else ()
+            exact(row, "id", "verdict", "reason", *extra, *checks)
+            require(all(row[k] is True for k in checks))
             if extra:
                 old, new = claim["claim"]["stance"], row["normalized_stance"]
                 require({old, new} == {"like", "habit"} and corrections is not None)

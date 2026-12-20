@@ -16,7 +16,7 @@ def validate(policy, limit):
         raise Rejected("invalid_request")
     for name, row in policy.items():
         if (type(row) is not dict or row.keys() != {"auto", "chat"}
-                or any(type(flag) is not bool for flag in row.values()) or name == "people" and row["auto"]):
+                or any(type(flag) is not bool for flag in row.values())):
             raise Rejected("invalid_request")
 
 
@@ -148,11 +148,14 @@ def change(item):
 def consider(driver, batch, scope, permission, proposals, bases, passed):
     memory, db = driver.memory, driver.db
     eligible = decisions(db, batch)
-    for pos, _, payload, stance, replaces in proposals:
-        if pos not in passed or replaces or not explicit(payload, bases[pos]):
+    for pos, _, payload, stance, replaces in sorted(proposals, key=lambda r: r[3] != "relation"):
+        person = category(payload, stance) == "people"
+        if pos not in passed or replaces or (not person and not explicit(payload, bases[pos])):
+            continue
+        if person and (bases[pos] != "third_party" or stance not in ("relation", "habit", "like", "dislike")):
             continue
         row = next((r for r in eligible.values() if r["item_no"] == pos), None)
-        if not row or not row["auto"]:
+        if not row or not row["auto"] or (person and (row["category"] != "people" or not row["chat"])):
             continue
         cid = row["candidate_id"]
         db.execute("SAVEPOINT automatic")
@@ -160,11 +163,17 @@ def consider(driver, batch, scope, permission, proposals, bases, passed):
             item = memory.inspect(scope[1], cid)
             if (item["blocks"] or item["conflicts"] or item["base_version"] or item["status"] != "pending"
                     or item["subject_kind"] != "owner" or item["version"] != 1
-                    or item["typed"]["confirm_distinct"] or item["typed"]["previous"]):
+                    or (not person and item["typed"]["confirm_distinct"]) or item["typed"]["previous"]):
                 continue
             command = change(item)
+            if person:
+                from .batch_people import bind
+                bind(memory, scope, permission, command, driver.clock())
             result = memory._review_locked(scope, permission, cid, "batch_" + cid, command,
                                            review_payload(cid, command, digest))
+            if person and not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?",
+                                         (result["memory_id"], result["memory_version"])).fetchone():
+                raise Rejected("subject_unresolved")
             db.execute("UPDATE memory_version_policy SET automatic=1 WHERE memory_id=? AND version=?",
                        (result["memory_id"], result["memory_version"]))
         except Rejected:

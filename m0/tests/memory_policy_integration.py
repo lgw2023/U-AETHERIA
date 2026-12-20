@@ -60,7 +60,9 @@ async def scenario(s, realtime=False):
                 if verdict is None:
                     return "{}"
                 return json.dumps(dict(schema="memory_fidelity_v2",
-                                       reviews=[dict(id=r["id"], reason="verified", verdict=verdict) for r in data]))
+                                       reviews=[dict(id=r["id"], reason="verified", verdict=verdict,
+                                            **(dict(named=True, unique=True, consistent=True, ordinary=True)
+                                               if "identity" in r else {})) for r in data]))
             return json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
         s.endpoint.responder = respond
         last = driver.batches.task
@@ -270,6 +272,34 @@ async def scenario(s, realtime=False):
         source(s.core.store, s.scope, new_id(), secret)
     assert db.execute("SELECT count(*) FROM memory_inbox").fetchone()[0] == before
     print("salary, access and mixed turns stayed off the extraction queue")
+    auto = dict(DEFAULT, people=dict(auto=True, chat=True))
+    enable(s, auto, 600)
+    ref = dict(person, mention="方栩")
+    colleague = dict(relation, content="方栩是我的同学", **{"from": ref})
+    likes = dict(third, actor=ref, content="方栩喜欢拼模型", stance="like", action="喜欢")
+    del likes["condition"]
+    parent, child = await run("方栩是我的同学，方栩喜欢拼模型。", colleague, likes)
+    assert all(r["status"] == "accepted" and active(r["saved"]) for r in (parent, child)), (dict(parent), dict(child))
+    assert all(db.execute("SELECT automatic FROM memory_version_policy WHERE memory_id=?",
+                          (r["saved"],)).fetchone()[0] for r in (parent, child))
+    nick = dict(nickname, actor=ref, alias="小栩", content="方栩又叫小栩，小栩爱游泳")
+    linked, = await run(nick["content"], nick)
+    assert linked["saved"] and active(linked["saved"]), dict(linked)
+    def person_id(r):
+        key = r["saved"], 1
+        return closure(driver.memory, s.scope[:2], 1, *key)[key]["people"]["p1"]
+    assert person_id(parent) == person_id(child) == person_id(linked)
+    repeat = dict(same, actor=dict(person, mention="小栩"), content="小栩爱游泳")
+    dupe, = await run(repeat["content"], repeat)
+    assert dupe["decision"] == "duplicate" and dupe["memory_id"] == linked["saved"]
+    changed = dict(likes, stance="dislike", action="讨厌", content="方栩讨厌拼模型")
+    veto, = await run(changed["content"], changed)
+    assert not veto["saved"] and veto["status"] == "pending"
+    await deny(parent["saved"])
+    assert not active(linked["saved"]) and not active(child["saved"])
+    enable(s)
+    print("named automatic relation, shared identity, nickname, duplicate, conflict and revocation OK")
+
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)
