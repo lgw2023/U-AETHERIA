@@ -127,7 +127,10 @@ async def receipts(s):
         return (await call(s, "conversation_status"))["memory_receipts"]
 
     mixed = "我朋友爱喝咖啡，我喜欢绿茶"
-    await send(mixed, fact(mixed, action="喜欢", object="绿茶"))
+    pending = await send(mixed, fact(mixed, action="喜欢", object="绿茶"))
+    assert (await call(s, "conversation_status"))["memory_states"][pending] == "review"
+    assert "有条件的自动保存" in s.endpoint.requests[-2]["system"]
+    assert "save_mode" not in json.dumps(s.endpoint.requests[-2])
     assert cognition(s, "status")["items"][0]["review_status"] == "pending" and not await status()
     text = "我明天打算去旅游。"
     await send(text, dict(plan(text, "去旅游"), content="owner 明天打算去旅游。"))

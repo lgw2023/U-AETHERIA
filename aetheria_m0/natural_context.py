@@ -1,6 +1,7 @@
 """Natural chat composition and shared, protocol-neutral budget/manifest writer."""
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+import json
 import sqlite3
 
 from . import history
@@ -16,6 +17,29 @@ class RecallStats:
     topic: str | None
     scored: int = 0
     matched: int = 0
+
+
+def save_mode(store, scope, now):
+    """Describe the scoped setting only. Extraction runs after the chat commits."""
+    from .daily_memory import POLICY
+    row = store.db.execute("""
+        SELECT g.binding FROM cognition_scopes s
+        JOIN continuous_grants g ON g.scope_id=s.id AND g.enabled=1
+        JOIN characters c ON c.id=s.character_id AND c.permission_version=s.permission_version
+        JOIN conversations v ON v.id=s.conversation_id AND v.context_generation=s.context_generation
+            AND v.version=s.conversation_version
+        WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?) AND s.mode='local'
+          AND g.starts_at<=? AND (g.expires_at=0 OR g.expires_at>?)
+    """, (*scope, now, now)).fetchone()
+    if not row:
+        return None
+    binding = json.loads(row[0])
+    if binding.get("dev_unlimited") and not getattr(store.memory, "dev_continuous", False):
+        return None
+    if (binding.get("daily_policy") == POLICY or
+            any(category["auto"] for category in binding.get("policy", {}).values())):
+        return "conditional"
+    return "review"
 
 
 def natural_context(self, request, schema_query, prepared):
@@ -100,6 +124,9 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     from .plan_calendar import weekday_label
     today = date.fromtimestamp(timestamp / 1000)
 
+    mode = (save_mode(self.store, scope, timestamp)
+            if not restricted and schema_query is not None and route_memory_enabled(request.route) else None)
+
     def render():
         ident = dict(base_identity)
         if selected["identity_profile"]:
@@ -111,6 +138,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         }
         if request.route.get("reply_schema") == "natural_chat_v1":
             doc["local_date"] = f"{today} {weekday_label(today)}"
+            if mode:
+                doc["save_mode"] = mode
         for name in ("persona", "memory"):
             if selected.get(name):
                 doc[name] = [unit.value for unit in selected[name]]
