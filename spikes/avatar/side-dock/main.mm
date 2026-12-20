@@ -34,6 +34,7 @@ static int acquireInstance() {
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     NSDictionary *args = [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain];
     PerchView *view = [[PerchView alloc] initWithImages:args];
+    NSLog(@"表情槽位已加载 %lu",(unsigned long)view.slotCount);
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:[domain stringByAppendingString:@".preferences"]];
     _panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults];
     id<DockChatService> chat = [DockMockChatService new];

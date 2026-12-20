@@ -5,6 +5,8 @@
 @interface PerchView : NSView
 - (instancetype)initWithImages:(NSDictionary<NSString *, NSString *> *)images;
 @property(nonatomic, readonly) BOOL dualPose;
+@property(nonatomic, readonly) NSUInteger slotCount;
+- (BOOL)hasSlot:(DockExpressionState)state resting:(BOOL)resting;
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar;
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar back:(PerchAvatarLayer *)back;
 - (BOOL)coversPoint:(NSPoint)point;

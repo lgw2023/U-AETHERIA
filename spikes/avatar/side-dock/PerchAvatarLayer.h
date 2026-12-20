@@ -11,6 +11,8 @@
 - (void)fitGripAndHem;
 - (BOOL)loadSlots:(NSString *)directory pose:(NSString *)pose back:(CALayer *)back fit:(BOOL)fit;
 - (BOOL)usingSlot;
+- (NSUInteger)slotCount;
+- (BOOL)hasSlot:(DockExpressionState)state;
 - (BOOL)hasBlink;
 - (void)showSlot:(DockExpressionState)state contact:(CALayer *)contact back:(CALayer *)back
         duration:(CGFloat)duration;

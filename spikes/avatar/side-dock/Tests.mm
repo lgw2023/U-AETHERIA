@@ -1,3 +1,4 @@
+#import "ExpressionAudit.h"
 #import <Carbon/Carbon.h>
 #include <mach/mach.h>
 #include <sys/resource.h>
@@ -756,7 +757,103 @@ void testExpressions(NSBitmapImageRep *rep, NSString *base) {
     assert(![v valueForKey:@"blink"] && ![v valueForKey:@"releaseMood"]);
 }
 
+void testDiscovery(NSString *dir) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    // Exercise both real entry points without starting an app or inspecting local art.
+    for (NSString *script in @[@"launch.sh",@"栖光三态.command"])
+        assert([files copyItemAtPath:script toPath:[dir stringByAppendingPathComponent:script] error:nil]);
+    NSString *stub = [dir stringByAppendingPathComponent:@"open"];
+    assert([@"#!/bin/bash\nprintf '%s\\n' \"$@\"\n" writeToFile:stub atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    assert([files setAttributes:@{NSFilePosixPermissions:@0700} ofItemAtPath:stub error:nil]);
+    auto run = ^(NSString *script) {
+        NSTask *task = [NSTask new];
+        task.executableURL = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:script]];
+        task.environment = @{@"PATH":[dir stringByAppendingString:@":/bin:/usr/bin"],
+                             @"PERCH_APP":@"fixture.app",@"PERCH_ART_DIR":dir};
+        NSPipe *out = [NSPipe pipe];
+        task.standardOutput = out;
+        task.standardError = NSFileHandle.fileHandleWithNullDevice;
+        assert([task launchAndReturnError:nil]);
+        [task waitUntilExit];
+        assert(task.terminationStatus==0);
+        return [[NSString alloc] initWithData:out.fileHandleForReading.readDataToEndOfFile encoding:NSUTF8StringEncoding];
+    };
+    NSString *slots = [dir stringByAppendingPathComponent:@"expressions"];
+    assert(![run(@"launch.sh") containsString:@"-expressionDir"]);
+    assert([files createDirectoryAtPath:slots withIntermediateDirectories:NO attributes:nil error:nil]);
+    assert(![run(@"栖光三态.command") containsString:@"-expressionDir"]);
+    NSString *base = [dir stringByAppendingPathComponent:@"qiguang-dock-rest.png"];
+    assert([files copyItemAtPath:base toPath:[slots stringByAppendingPathComponent:@"rest-unknown.png"] error:nil]);
+    assert(![run(@"launch.sh") containsString:@"-expressionDir"]);
+    assert([files copyItemAtPath:base toPath:[slots stringByAppendingPathComponent:@"rest-blink.png"] error:nil]);
+    for (NSString *script in @[@"launch.sh",@"栖光三态.command"])
+        assert([run(script) containsString:[@"-expressionDir\n" stringByAppendingString:slots]]);
+}
+
+void testLargePack() {
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSFileManager *files = NSFileManager.defaultManager;
+    assert([files createDirectoryAtPath:dir withIntermediateDirectories:NO attributes:nil error:nil]);
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:2048 pixelsHigh:2048 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:8192 bitsPerPixel:32];
+    auto pixel = ^(int x,int y) { return rep.bitmapData + y*8192 + x*4; };
+    memset(rep.bitmapData,0,2048*8192);
+    for (int y=0;y<2048;++y) for (int x=0;x<2048;++x)
+        if ((x<1984 && y<1984) || (x>=800 && x<1120) || (y>=800 && y<1120))
+            pixel(x,y)[3] = 255;
+    auto write = ^(NSString *name) {
+        NSString *file = [dir stringByAppendingPathComponent:name];
+        assert([[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES]);
+        return file;
+    };
+    NSString *base = write(@"qiguang-dock-rest.png");
+    NSString *peek = write(@"qiguang-perch-peek.png");
+    testDiscovery(dir);
+    NSString *slots = [dir stringByAppendingPathComponent:@"expressions"];
+    pixel(1000,1100)[0] = 175;
+    NSString *good = write(@"expressions/rest-happy.png");
+    assert(auditExpression(base,good,NO));
+    fprintf(stderr,"Expect three rejections: ornament, palm, shifted canvas\n");
+    pixel(1430,300)[0] = 180;
+    assert(!auditExpression(base,write(@"hair-shift.png"),NO));
+    pixel(1430,300)[0] = 0;
+    pixel(920,2012)[0] = 155;
+    assert(!auditExpression(base,write(@"hand-shift.png"),NO));
+    pixel(920,2012)[0] = 0;
+    for (int y=0;y<2048;++y) {
+        memmove(pixel(12,y),pixel(0,y),2036*4);
+        memset(pixel(0,y),0,12*4);
+    }
+    assert(!auditExpression(base,write(@"expressions/rest-thinking.png"),NO));
+    PerchView *v = [[PerchView alloc] initWithImages:@{@"avatarImage":peek,@"expandedAvatarImage":base,
+                                                       @"expressionDir":slots}];
+    assert(v.slotCount == 2 && [v hasSlot:DockExpressionHappy resting:YES]);
+    PerchAvatarLayer *rest = [v valueForKey:@"rest"];
+    for (BOOL vertical : {YES,NO}) {
+        CGFloat scale = NSWidth(rest.bounds);
+        CGFloat edge = [rest registrationEdgeVertical:vertical];
+        assert(fabs(edge-(vertical ? 1984./2048 : 64./2048))*scale < .5);
+        NSArray *spans = [rest contactSpansVertical:vertical];
+        assert(spans.count==1);
+        NSPoint span = [spans[0] pointValue];
+        assert(fabs(span.x-(vertical ? 928. : 800.)/2048)*scale < .5);
+        assert(fabs(span.y-(vertical ? 1248. : 1120.)/2048)*scale < .5);
+    }
+    // Switch with no files left on disk. All copies must already be decoded.
+    assert([files removeItemAtPath:dir error:nil]);
+    for (DockExpressionState state : {DockExpressionHappy,DockExpressionBlink,DockExpressionThinking}) {
+        [v showExpression:state];
+        assert(rest.usingSlot == (state!=DockExpressionThinking));
+        CGImageRef image = (__bridge CGImageRef)rest.contents;
+        assert(CGImageGetWidth(image)==324 && CGImageGetHeight(image)==324);
+        assert(CGImageGetBytesPerRow(image)*CGImageGetHeight(image)<512*1024);
+    }
+}
+
 void testPoses() {
+    @autoreleasepool { testLargePack(); }
+    puts("PASS 2K cache, subpoint registration, audit, launch discovery and fallback");
     using namespace perch;
     // Long straight edges with deliberate finger overhang on both axes.
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
@@ -1072,16 +1169,30 @@ void testProactive() {
 
 // Optional foreground-session soak. Exercise the production panel before
 // sampling so text insertion, the animation timer and the stream all ran.
-void residency(NSString *path, NSString *expanded, double duration) {
+void residency(NSString *path, NSString *expanded, NSString *slots, double duration) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     // Keep the long-running fixture clear of the usual mid-edge prototype.
     [prefs setDouble:.22 forKey:@"yRatio"];
     NSMutableDictionary *images = [@{@"avatarImage":path} mutableCopy];
     images[@"expandedAvatarImage"] = expanded;
+    images[@"expressionDir"] = slots;
     PerchView *view = [[PerchView alloc] initWithImages:images];
     assert(view.dualPose == (expanded != nil));
-    NSLog(@"dual pose %d",view.dualPose);
+    NSLog(@"dual pose %d, loaded %lu expression slots",view.dualPose,(unsigned long)view.slotCount);
+    if (slots) {
+        assert(view.slotCount);
+        double longest = 0;
+        for (int i=0;i<60;++i) {
+            auto state = (DockExpressionState)(i%6);
+            double start = CACurrentMediaTime();
+            [view showExpression:state];
+            [CATransaction flush];
+            longest = MAX(longest,CACurrentMediaTime()-start);
+        }
+        [view showExpression:DockExpressionNeutral];
+        NSLog(@"60 cached switches including blink, max main-thread submission %.3f ms",longest*1000);
+    }
     PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
     DockMockChatService *chat = [DockMockChatService new];
     DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:chat];
@@ -1374,8 +1485,9 @@ int main() {
         testGeometry();
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSArray *args = NSProcessInfo.processInfo.arguments;
-        if ((args.count == 3 || args.count == 4) && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"])) {
-            residency(args[2],args.count==4 ? args[3] : nil,[args[1] isEqual:@"--idle-180"] ? 180 : 1800);
+        if ((args.count >= 3 && args.count <= 5) && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"])) {
+            residency(args[2],args.count>=4 ? args[3] : nil,args.count==5 ? args[4] : nil,
+                      [args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
         testProactive();

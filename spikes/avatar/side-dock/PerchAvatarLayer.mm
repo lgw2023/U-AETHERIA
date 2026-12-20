@@ -6,15 +6,20 @@
 #include <vector>
 
 namespace {
-// Decode at bounded preview resolution. Keep the same pixels for drawing and picking.
-CGImageRef readPNG(NSString *path) CF_RETURNS_RETAINED {
+// Decode at bounded preview resolution. Keep the original canvas dimensions for slot validation.
+CGImageRef readPNG(NSString *path, CGSize &canvas) CF_RETURNS_RETAINED {
     NSURL *url = [NSURL fileURLWithPath:path.stringByExpandingTildeInPath];
-    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, nullptr);
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,
+        (__bridge CFDictionaryRef)@{(id)kCGImageSourceShouldCache:@NO});
     if (!source) return nullptr;
     CGImageRef image = nullptr;
     if (CGImageSourceGetType(source) && CFEqual(CGImageSourceGetType(source), CFSTR("public.png"))) {
+        NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,nullptr));
+        canvas = CGSizeMake([props[(id)kCGImagePropertyPixelWidth] doubleValue],
+                            [props[(id)kCGImagePropertyPixelHeight] doubleValue]);
         NSDictionary *options = @{(id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
                                   (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+                                  (id)kCGImageSourceShouldCacheImmediately: @YES,
                                   (id)kCGImageSourceThumbnailMaxPixelSize: @512};
         image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
     }
@@ -74,6 +79,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     NSMutableDictionary<NSNumber *,id> *_backs;
     PerchAvatarLayer *_selected;
     id _baseImage, _baseBack;
+    CGSize _canvas;
     size_t _w, _h, _stride, _left, _top;
 }
 
@@ -87,7 +93,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 
 - (instancetype)initWithPNG:(NSString *)path preserveCanvas:(BOOL)preserve fittedPose:(BOOL)pose {
     if (!(self = [super init])) return nil;
-    CGImageRef image = path ? readPNG(path) : badge();
+    CGImageRef image = path ? readPNG(path,_canvas) : badge();
     if (!image) return nil;
     _w = CGImageGetWidth(image);
     _h = CGImageGetHeight(image);
@@ -141,7 +147,8 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 - (PerchAvatarLayer *)registeredPNG:(NSString *)path {
     if (![NSFileManager.defaultManager fileExistsAtPath:path]) return nil;
     PerchAvatarLayer *slot = [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:YES];
-    if (!slot || slot->_stride != _stride || slot->_alpha.size() != _alpha.size()) return nil;
+    if (!slot || !CGSizeEqualToSize(_canvas,slot->_canvas) ||
+        slot->_stride != _stride || slot->_alpha.size() != _alpha.size()) return nil;
     CGImageRef image = CGImageCreateWithImageInRect((__bridge CGImageRef)slot.contents,
         CGRectMake(_left,_top,_w,_h));
     if (!image) return nil;
@@ -154,32 +161,52 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     return slot;
 }
 
-- (BOOL)matchesContact:(PerchAvatarLayer *)slot vertical:(BOOL)vertical {
-    size_t painted = 0;
-    for (size_t y = 0; y < _h; ++y) {
-        for (size_t x = 0; x < _w; ++x) {
-            size_t i = (_top+y)*_stride+_left+x;
-            if (slot->_alpha[i]) ++painted;
-            if ((vertical ? x >= .85*_w : y >= .85*_h) &&
-                (_alpha[i] >= 128) != (slot->_alpha[i] >= 128)) return NO;
-        }
+// Reject silhouette changes on the entire registration canvas, including
+// the transparent padding outside the crop. The offline audit also checks RGB.
+- (BOOL)matchesSilhouette:(PerchAvatarLayer *)slot {
+    for (size_t i = 0; i < _alpha.size(); ++i) {
+        int a = _alpha[i], b = slot->_alpha[i];
+        if (abs(a-b)>8 || (a>=128)!=(b>=128)) return NO;
     }
-    return painted > 0;
+    return YES;
+}
+
+// Preserve the 512 px registration grid for picking and contact measurements.
+// The display copy owns only the visible 3x pixels, never a source-backed crop.
+- (void)prepareDisplay:(CGFloat)scale {
+    size_t w = std::min(_w,size_t(ceil(NSWidth(self.bounds)*scale)));
+    size_t h = std::min(_h,size_t(ceil(NSHeight(self.bounds)*scale)));
+    if (!w || !h || (w == _w && h == _h)) return;
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(nullptr,w,h,8,4*w,rgb,
+        kCGBitmapByteOrder32Host | (uint32_t)kCGImageAlphaPremultipliedFirst);
+    CGColorSpaceRelease(rgb);
+    if (!c) return;
+    CGContextSetInterpolationQuality(c,kCGInterpolationHigh);
+    CGContextDrawImage(c,CGRectMake(0,0,w,h),(__bridge CGImageRef)self.contents);
+    CGImageRef pixels = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    if (pixels) self.contents = CFBridgingRelease(pixels);
 }
 
 - (BOOL)loadSlots:(NSString *)directory pose:(NSString *)pose back:(CALayer *)back fit:(BOOL)fit {
+    // The mirrored grip can grow to 120 x 162 pt before hover.
+    CGFloat scale = fit ? 3 * MIN(120./NSWidth(self.bounds),162./NSHeight(self.bounds)) * 1.08 : 3;
+    [self prepareDisplay:scale];
     if (!directory.length) return NO;
     _baseImage = self.contents;
     _baseBack = back.contents;
     _slots = [NSMutableDictionary dictionary];
     _backs = [NSMutableDictionary dictionary];
-    for (NSInteger i = DockExpressionNeutral; i <= DockExpressionBlink; ++i) {
+    for (NSInteger i = DockExpressionNeutral; i <= DockExpressionBlink; ++i) @autoreleasepool {
         NSString *name = [NSString stringWithFormat:@"%@-%@",pose,DockExpressionName((DockExpressionState)i)];
         NSString *path = [directory stringByAppendingPathComponent:name];
         PerchAvatarLayer *slot = [self registeredPNG:[path stringByAppendingString:@".png"]];
         if (!slot) continue;
         if (fit) [slot fitGripAndHem];
-        if (![self matchesContact:slot vertical:[pose isEqual:@"perch"]]) continue;
+        if (![self matchesSilhouette:slot]) continue;
+        [slot prepareDisplay:scale];
+        if (slot->_alpha == _alpha) std::vector<uint8_t>().swap(slot->_alpha);
         _slots[@(i)] = slot;
         PerchAvatarLayer *rear = [self registeredPNG:[path stringByAppendingString:@"-back.png"]];
         if (rear) _backs[@(i)] = rear.frostedBackdrop.contents;
@@ -188,7 +215,13 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 }
 
 - (BOOL)usingSlot { return _selected != nil; }
-- (BOOL)hasBlink { return _slots[@(DockExpressionBlink)] != nil; }
+- (NSUInteger)slotCount { return _slots.count; }
+- (BOOL)hasSlot:(DockExpressionState)state { return _slots[@(state)] != nil; }
+- (BOOL)hasBlink { return [self hasSlot:DockExpressionBlink]; }
+
+- (const std::vector<uint8_t> &)pickingMask {
+    return _selected && !_selected->_alpha.empty() ? _selected->_alpha : _alpha;
+}
 
 - (void)showSlot:(DockExpressionState)state contact:(CALayer *)contact back:(CALayer *)back
         duration:(CGFloat)duration {
@@ -339,7 +372,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 
 - (BOOL)breathingCrossesPoint:(CGPoint)point {
     // Only a mixed strip of transparent and painted pixels needs resampling.
-    const auto &alpha = _selected ? _selected->_alpha : _alpha;
+    const auto &alpha = [self pickingMask];
     CGFloat scale = _w / self.bounds.size.width;
     CGAffineTransform inv = CGAffineTransformInvert(self.affineTransform);
     CGPoint p = CGPointApplyAffineTransform(CGPointMake(point.x - self.position.x,
@@ -373,7 +406,7 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     p.x += size.width * self.anchorPoint.x;
     p.y += size.height * self.anchorPoint.y;
     if (!CGRectContainsPoint(CGRectInset(self.bounds, -radius, -radius), p)) return NO;
-    const auto &alpha = _selected ? _selected->_alpha : _alpha;
+    const auto &alpha = [self pickingMask];
     CGFloat scale = _w / size.width;
     CGFloat x = p.x * scale, y = p.y * scale;
     CGFloat r = radius * scale / hypot(visible.affineTransform.a, visible.affineTransform.b);

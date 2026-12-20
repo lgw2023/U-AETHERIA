@@ -110,6 +110,10 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 }
 
 - (BOOL)dualPose { return _rest != nil; }
+- (NSUInteger)slotCount { return _avatar.slotCount + _rest.slotCount; }
+- (BOOL)hasSlot:(DockExpressionState)state resting:(BOOL)resting {
+    return [(resting ? _rest : _avatar) hasSlot:state];
+}
 
 - (instancetype)initWithImages:(NSDictionary<NSString *,NSString *> *)images {
     auto load = ^PerchAvatarLayer *(NSString *path, BOOL preserve, BOOL pose) {

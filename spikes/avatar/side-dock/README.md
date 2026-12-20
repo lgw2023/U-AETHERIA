@@ -1,4 +1,4 @@
-# Side-Edge Living Perch · S2-M5
+# Side-Edge Living Perch · S2-M5.2
 
 独立 macOS AppKit 三态原型。使用系统框架，在此目录构建。脚本将应用写到临时目录，标准输出只有应用路径。可将 `TMPDIR` 指向仓库外已有的 SSD 临时目录。
 
@@ -36,9 +36,23 @@ PERCH_ART_DIR="$HOME/Pictures" ./launch.sh
 
 ### 可选表情
 
-在启动命令末尾加 `-expressionDir 目录`，或设置 `PERCH_EXPRESSION_DIR`。每个槽位按 `perch-{state}.png`、`rest-{state}.png` 查找前景，匹配的背图可命名为 `perch-{state}-back.png`、`rest-{state}-back.png`。使用相同姿态的完整原画画布，保持手、切口和透明边距一致。载入按基础图裁切框取样，复用锚点、指尖光和接触阴影。缩略图尺寸不匹配或末端 15% 接触带的实心轮廓改变时舍弃该前景。缺失槽位使用相应基础立绘，背图缺失沿用基础背图。
+两个入口先找探头基图旁的 `expressions/`，再找启动脚本同级的 `expressions/`。第一个含已知前景名的目录生效。指定 `-expressionDir 目录` 优先于 `PERCH_EXPRESSION_DIR` 和自动发现。空目录、缺图或无合法名称时静默回退，启动日志只记录实际载入的前景槽位数。
+
+每个槽位按 `perch-{state}.png`、`rest-{state}.png` 查找前景，匹配的背图可命名为 `perch-{state}-back.png`、`rest-{state}-back.png`。使用相同姿态的完整原画画布，保持手、切口和透明边距一致。载入按基础图裁切框取样，复用锚点、指尖光和接触阴影。原画尺寸、缩略图尺寸或轮廓不匹配时舍弃该前景。缺失槽位使用相应基础立绘，背图缺失沿用基础背图。
 
 常态 `neutral`，搭话 `curious`，输入 `listening`，生成 `thinking`，完成回复或接下带星片的轻语时 `happy` 约 1.8 秒。常规切换淡变 160 毫秒。没有表情素材时保留状态词、轮廓色温、轻倾和星光。仅当前姿态有可用的 `blink` 且处于展开或栖息悬停时安排下一次眨眼，间隔 4.2 至 7.8 秒，闭眼约 120 毫秒，开合各用 55 毫秒淡变。远离常驻角色、减少动态效果或休眠时取消眨眼。
+
+### 离屏审计与对照
+
+把 `expressions/` 放在 `qiguang-perch-peek.png`、`qiguang-dock-rest.png` 旁。优先准备 rest 的 listening、thinking、happy、blink 和 perch 的 curious、happy、blink。回传原件后先审计，成功再启动。基图另存时设置 `PERCH_ART_DIR`。
+
+```sh
+./build.sh --audit-expressions "$HOME/Downloads/expressions"
+```
+
+命令检查六态的所有已提供前景，按原尺寸逐对解码。支持单帧、正向、每边至多 4096 px 的 PNG，要求含全透明和实心像素，画布尺寸与基图一致。按 alpha > 64 计算可见框，四边偏移容差为 0 px。对整张图检查 alpha 差值 ≤ 8，且不得跨越 128 的实心阈值。以这两张基图的归一化眉眼和嘴部范围为可改区，其余区域逐像素比较预乘 sRGB，每通道容差 12/255。日志按头发与发饰、手部与切口、其余区域报告超差像素数。若改变基图构图，需重新标定 `ExpressionAudit.mm` 的可改区。审计不判断表情是否自然。
+
+缺图标注 BASE，允许部分交付。空包、超差、运行时无法载入或写图失败均返回非零。只有成功时才使用本次生成的 `expressions/expressions-real.png`，上排探头、下排趴沿，标有 base 的格子使用基础姿态。原图审计只在离屏工具中运行。常驻时按 ImageIO 512 px 上限提取抓握和命中数据，前景显示缓存限制为约 3×，探头预留悬停放大余量。逐张预解码并释放临时对象，相同的命中遮罩共用基图数据。切换时只交换已准备的图层内容。
 
 ### 双姿态和陪伴反馈
 
@@ -87,7 +101,7 @@ open -n "$app" --args -avatarImage "$dir/front.png" -avatarBackImage "$dir/back.
 | --- | --- |
 | `proactive.png` | 上中下为深色、浅色、白底，左列左停靠并悬停，右列右停靠 |
 | `continuation.png` | 接下「晚舟」后的状态二与展开的星片，左深右浅 |
-| `expressions.png` | 趴沿六槽位与手部对齐，默认使用预览工具生成的合成图，指定目录时用提供的图片 |
+| `expressions.png` | 趴沿六槽位与手部对齐，默认使用预览工具生成的合成图，指定目录时增加探头一排并标注缺图 |
 | `whisper.png` | 轻语、展开的晚舟星片 |
 | `blade.png` | 全高对话、近期会话抽屉和输入坞 |
 | `memories.png` | 记忆星匣、筛选框和五条记忆 |
@@ -137,7 +151,7 @@ open -n "$app" --args -avatarImage "$dir/front.png" -avatarBackImage "$dir/back.
 
 ```sh
 app="$(./build.sh --test)" &&
-"$(dirname "$app")/PerchTests" --idle-180 peek.png rest.png
+"$(dirname "$app")/PerchTests" --idle-180 peek.png rest.png expressions/
 ```
 
 ## 本地会话协议

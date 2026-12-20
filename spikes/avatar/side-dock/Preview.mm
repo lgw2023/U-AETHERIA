@@ -1,3 +1,4 @@
+#import "ExpressionAudit.h"
 #import "DockChatView.h"
 #import "DockWhisperPanel.h"
 #import "DockMockProactiveService.h"
@@ -324,7 +325,7 @@ static BOOL proactive(NSString *dir, NSDictionary *images) {
     });
 }
 
-static BOOL expressions(NSString *dir, NSDictionary *images) {
+static BOOL expressions(NSString *dir, NSDictionary *images, BOOL auditMode = NO) {
     NSMutableDictionary *options = [images mutableCopy];
     if (!images[@"expressionDir"]) {
         NSString *slots = [dir stringByAppendingPathComponent:@"synthetic"];
@@ -340,38 +341,82 @@ static BOOL expressions(NSString *dir, NSDictionary *images) {
     }
     PerchView *v = [[PerchView alloc] initWithImages:options];
     v.motionPaused = YES;
-    v.frame = NSMakeRect(0,0,448,586);
-    v.expansion = 1;
-    return sheet([dir stringByAppendingPathComponent:@"expressions.png"],965,197,^(CGContextRef c) {
-        for (NSInteger i = 0; i <= DockExpressionBlink; ++i) {
-            DockExpressionState state = (DockExpressionState)i;
-            [v showExpression:state];
-            CGContextSaveGState(c);
-            CGContextTranslateCTM(c,161*i,0);
-            CGContextClipToRect(c,CGRectMake(0,0,160,197));
-            backdrop(c,NO,NO);
-            NSString *name = DockExpressionName(state);
-            NSDictionary *attrs = @{NSForegroundColorAttributeName:NSColor.whiteColor,
-                NSFontAttributeName:[NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightMedium]};
-            [name drawAtPoint:{80-[name sizeWithAttributes:attrs].width/2,164} withAttributes:attrs];
-            CGContextTranslateCTM(c,80-perch::restCenter,147-586);
-            CGContextSaveGState(c);
-            CGPathRef path = perch::liquid(v.bounds.size,0,1,true,PerchRight,YES);
-            CGContextAddPath(c,path);
-            CGPathRelease(path);
-            CGContextClip(c);
-            backdrop(c,NO,YES);
-            CGContextRestoreGState(c);
-            [v.subviews[1].layer renderInContext:c];
-            CGContextRestoreGState(c);
+    BOOL real = images[@"expressionDir"] != nil;
+    NSString *file = auditMode ? @"expressions-real.png" : @"expressions.png";
+    return sheet([dir stringByAppendingPathComponent:file],965,real ? 395 : 197,^(CGContextRef c) {
+        for (int row = 0; row <= (real ? 1 : 0); ++row) {
+            BOOL rest = row == 0;
+            v.frame = rest ? NSMakeRect(0,0,448,586) : NSMakeRect(0,0,132,260);
+            v.expansion = rest ? 1 : 0;
+            [v displayExtension:0];
+            for (NSInteger i = 0; i <= DockExpressionBlink; ++i) {
+                DockExpressionState state = (DockExpressionState)i;
+                [v showExpression:state];
+                CGContextSaveGState(c);
+                CGContextTranslateCTM(c,161*i,198*row);
+                CGContextClipToRect(c,CGRectMake(0,0,160,197));
+                backdrop(c,NO,NO);
+                NSString *name = DockExpressionName(state);
+                if (real && ![v hasSlot:state resting:rest]) name = [name stringByAppendingString:@" · base"];
+                NSDictionary *attrs = @{NSForegroundColorAttributeName:NSColor.whiteColor,
+                    NSFontAttributeName:[NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightMedium]};
+                [name drawAtPoint:{80-[name sizeWithAttributes:attrs].width/2,164} withAttributes:attrs];
+                CGContextClipToRect(c,CGRectMake(0,0,160,155));
+                CGContextTranslateCTM(c,rest ? 80-perch::restCenter : 10,rest ? 147-586 : -78);
+                CGContextSaveGState(c);
+                CGPathRef path = rest ? perch::liquid(v.bounds.size,0,1,true,PerchRight,YES)
+                                      : perch::contour(0,true,PerchRight);
+                CGContextAddPath(c,path);
+                CGPathRelease(path);
+                CGContextClip(c);
+                backdrop(c,NO,YES);
+                CGContextRestoreGState(c);
+                [v.subviews[1].layer renderInContext:c];
+                CGContextRestoreGState(c);
+            }
         }
     });
+}
+
+static int audit(NSString *dir, NSString *art) {
+    NSString *peek = [art stringByAppendingPathComponent:@"qiguang-perch-peek.png"];
+    NSString *rest = [art stringByAppendingPathComponent:@"qiguang-dock-rest.png"];
+    NSDictionary *images = @{@"avatarImage":peek,@"expandedAvatarImage":rest,@"expressionDir":dir};
+    if (![[PerchAvatarLayer alloc] initWithPNG:peek] || ![[PerchAvatarLayer alloc] initWithPNG:rest]) {
+        fprintf(stderr,"FAIL need qiguang-perch-peek.png and qiguang-dock-rest.png in art directory\n");
+        return 1;
+    }
+    PerchView *v = [[PerchView alloc] initWithImages:images];
+    BOOL valid = YES;
+    NSUInteger found = 0;
+    for (NSString *pose in @[@"perch",@"rest"]) {
+        BOOL resting = [pose isEqual:@"rest"];
+        for (NSInteger i=0;i<=DockExpressionBlink;++i) @autoreleasepool {
+            DockExpressionState state = (DockExpressionState)i;
+            NSString *name = [NSString stringWithFormat:@"%@-%@.png",pose,DockExpressionName(state)];
+            NSString *file = [dir stringByAppendingPathComponent:name];
+            if (![NSFileManager.defaultManager fileExistsAtPath:file]) {
+                fprintf(stderr,"BASE %s missing, using pose\n",name.UTF8String);
+                continue;
+            }
+            ++found;
+            if (!auditExpression(resting ? rest : peek,file,!resting)) valid = NO;
+            if (![v hasSlot:state resting:resting]) {
+                fprintf(stderr,"FAIL %s rejected by runtime registration\n",name.UTF8String);
+                valid = NO;
+            }
+        }
+    }
+    fprintf(stderr,"Loaded %lu of %lu supplied slots\n",(unsigned long)v.slotCount,(unsigned long)found);
+    if (!found || !valid || !v.dualPose) return 1;
+    return expressions(dir,images,YES) ? 0 : 1;
 }
 
 int main() {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSArray *args = NSProcessInfo.processInfo.arguments;
+        if (args.count==4 && [args[1] isEqual:@"--audit-expressions"]) return audit(args[2],args[3]);
         BOOL white = [args.lastObject isEqual:@"--white"];
         if (white) args = [args subarrayWithRange:NSMakeRange(0, args.count - 1)];
         NSMutableDictionary *images = [NSMutableDictionary dictionary];

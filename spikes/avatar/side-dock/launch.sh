@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-build="$(cd "$(dirname "$0")" && pwd)/build.sh"
+here=$(cd "$(dirname "$0")" && pwd)
+build="$here/build.sh"
+if [[ -z ${PERCH_ART_DIR:-} && $here == /Volumes/*/* ]]; then
+    volume=${here#/Volumes/}
+    PERCH_ART_DIR="/Volumes/${volume%%/*}/下载"
+fi
 
 # An external launcher can supply prebuilt binaries and local art. No artwork
 # paths are compiled in, and a checkout works with generated fixtures alone.
@@ -12,9 +17,6 @@ if (( $# >= 2 )); then
         expressions=${!#}
         set -- "${@:1:$#-2}"
     fi
-fi
-if [[ -n $expressions ]]; then
-    expressions=$(cd "$expressions" && pwd)
 fi
 mode=${1:-perch}
 printf '%s\n' '轻点角色展开轻语，⌘⇧E 切换全高侧刃，Esc 回到栖息。' \
@@ -52,6 +54,22 @@ elif [[ -z $image ]]; then
     image="$(dirname "$app")/front.png"
     if [[ $mode != front ]]; then back="$(dirname "$app")/back.png"; fi
 fi
+# Explicit paths win. Missing directories and unrelated PNGs are quiet.
+if [[ -n $expressions ]]; then
+    candidates=("$expressions")
+else
+    candidates=("$(dirname "$image")/expressions" "$here/expressions")
+fi
+expressions=
+for dir in "${candidates[@]}"; do
+    [[ -d $dir ]] || continue
+    for file in "$dir"/{perch,rest}-{neutral,listening,thinking,happy,curious,blink}.png; do
+        if [[ -f $file && -r $file ]]; then
+            expressions=$(cd "$dir" && pwd)
+            break 2
+        fi
+    done
+done
 app=${app:-$("$build")}
 args=(-avatarImage "$image")
 if [[ -n $back ]]; then args+=(-avatarBackImage "$back"); fi
