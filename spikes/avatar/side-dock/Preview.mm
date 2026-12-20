@@ -311,10 +311,11 @@ static BOOL proactive(NSString *dir, NSDictionary *images) {
             CGContextRestoreGState(c);
 
             DockWhisperPanel *pill = [DockWhisperPanel new];
-            NSRect rect = perch::pillFrame(safe,panel,side);
             pill.mode = v.materialMode;
             pill.hovered = col;
             pill.text = row == 1 ? @"要不要一起歇一会儿，听听窗外的声音？" : @"刚才想到「晚舟」的新段落了。";
+            NSRect rect = [DockWhisperPanel frameForText:pill.text safe:safe perch:panel side:side];
+            [pill setFrame:rect display:NO];
             CGContextTranslateCTM(c,NSMinX(rect),NSMinY(rect));
             [pill drawPill];
             [pill close];

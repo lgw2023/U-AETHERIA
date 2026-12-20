@@ -208,6 +208,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 
 @interface DockRow : DockStack
 @property(nonatomic) DockMessage *message;
+@property(nonatomic) NSTextField *divider;
 @property(nonatomic, readonly) NSButton *chip;
 @property(nonatomic) BOOL opened;
 @property(nonatomic) CGFloat reveal;
@@ -253,7 +254,11 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     CGFloat w = user ? std::min(ceil(_copy.intrinsicContentSize.width) + 4, width * .8) : width - 12;
     CGFloat h = measure(_copy, w);
     _copy.textColor = ink(light, user ? .88 : 1);
-    _copy.frame = NSMakeRect(user ? width - w - 13 : 1, user ? 8 : 0, w, h);
+    CGFloat inset = _divider ? 22 : 0;
+    _divider.frame = NSMakeRect(1,0,width-4,16);
+    _divider.textColor = ink(light,.50);
+    _copy.frame = NSMakeRect(user ? width - w - 13 : 1, user ? 8 : inset, w, h);
+    h += inset;
     _echo.hidden = !user;
     if (user) {
         _echo.frame = NSMakeRect(width-w-26,0,w+26,h+16);
@@ -294,6 +299,8 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     NSTextField *_search, *_empty;
     BOOL _browsing, _choosing;
     NSScrollView *_flow, *_input;
+    CAGradientLayer *_edges;
+    NSHashTable<DockMessage *> *_openings;
     DockStack *_stack, *_composer;
     DockEditor *_entry;
     NSTimer *_animation;
@@ -318,6 +325,12 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     _fold = tool(self, @selector(fold:), @"收起  Esc");
     _stack = [DockStack new];
     _flow = scroll(self, _stack);
+    _openings = [NSHashTable weakObjectsHashTable];
+    _edges = [CAGradientLayer layer];
+    id clear = (id)NSColor.clearColor.CGColor, solid = (id)NSColor.blackColor.CGColor;
+    _edges.colors = @[clear,solid,solid,clear];
+    _flow.wantsLayer = YES;
+    _flow.layer.mask = _edges;
     _composer = [DockStack new];
     [self addSubview:_composer];
     _entry = [[DockEditor alloc] initWithFrame:NSMakeRect(0,0,264,20)];
@@ -374,6 +387,9 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 
 - (DockRow *)append:(DockMessage *)message {
     DockRow *row = [DockRow new];
+    DockRow *previous = (DockRow *)_stack.subviews.lastObject;
+    if (previous && !previous.message.fromUser && [_openings containsObject:message])
+        row.divider = label(row,@"刚才 · 主动搭话",11);
     row.message = message;
     __weak DockChatView *weak = self;
     row.resize = ^{ [weak resizeContent]; };
@@ -389,6 +405,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 }
 
 - (void)receiveOpening:(DockMessage *)message {
+    [_openings addObject:message];
     [_service appendOpening:message];
     DockRow *row = [self append:message];
     if (message.memory) {
@@ -563,7 +580,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     [self.window makeFirstResponder:_entry];
     if (!target) return;
     NSClipView *clip = _flow.contentView;
-    CGFloat y = std::clamp(NSMinY(target.frame)-10,0.,MAX(0.,NSHeight(_stack.frame)-NSHeight(clip.bounds)));
+    CGFloat y = std::clamp(NSMinY(target.frame)-14,0.,MAX(0.,NSHeight(_stack.frame)-NSHeight(clip.bounds)));
     if (_reducedMotion) [_stack scrollPoint:NSMakePoint(0,y)];
     else {
         // Even on a tall display where the whole story fits, reveal its citation in place.
@@ -649,7 +666,16 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     _placeholder.frame = NSMakeRect(17,13,w-68,21);
     _send.frame = NSMakeRect(w-39,bar-39,32,32);
     _flow.frame = NSMakeRect(0,top,w,MAX(1,h-bar-top-12));
-    CGFloat y = 4;
+    constexpr CGFloat fade = 14;
+    if (!CGSizeEqualToSize(_edges.bounds.size,_flow.bounds.size)) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        _edges.frame = _flow.bounds;
+        CGFloat stop = MIN(.5,fade/NSHeight(_flow.bounds));
+        _edges.locations = @[@0,@(stop),@(1-stop),@1];
+        [CATransaction commit];
+    }
+    CGFloat y = fade;
     for (DockRow *row in _stack.subviews) {
         CGFloat height = [row arrange:w-4 light:_light];
         if (_stream && row == _stack.subviews.lastObject) {
@@ -658,9 +684,10 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
             height += 26;
         }
         row.frame = NSMakeRect(0,y,w-4,height);
-        y += height + (row.message.fromUser ? 9 : 14);
+        y += height;
+        if (row != _stack.subviews.lastObject) y += row.message.fromUser ? 9 : 14;
     }
-    _stack.frame = NSMakeRect(0,0,w,MAX(y-12,NSHeight(_flow.bounds)));
+    _stack.frame = NSMakeRect(0,0,w,MAX(y+fade,NSHeight(_flow.bounds)));
     if (follow) [_stack scrollPoint:NSMakePoint(0, NSHeight(_stack.frame)-NSHeight(_flow.bounds))];
 }
 

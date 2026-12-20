@@ -1,6 +1,7 @@
 #import "PerchDockAnchor.h"
 
 @interface DockWhisperPanel : NSPanel
++ (NSRect)frameForText:(NSString *)text safe:(NSRect)safe perch:(NSRect)panel side:(PerchDockSide)side;
 @property(nonatomic, copy) void (^choose)(BOOL close);
 @property(nonatomic, copy) void (^contextMenu)(NSEvent *event);
 @property(nonatomic, copy) NSString *text;

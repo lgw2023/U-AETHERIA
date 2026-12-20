@@ -148,7 +148,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)showWhisper:(DockWhisperItem *)item {
-    NSRect frame = perch::pillFrame(_visibleCache,_frameCache,_perch.dockSide);
+    NSRect frame = [DockWhisperPanel frameForText:item.opening.text safe:_visibleCache perch:_frameCache side:_perch.dockSide];
     if (!_service || _sleeping || _expanded || _transition || _item || _fading || _pressed || !self.visible ||
         _proactive.mutedUntil.timeIntervalSinceNow > 0 || !item.opening.text.length || NSIsEmptyRect(frame)) {
         [_proactive acknowledge:item receipt:DockWhisperSuppressed];
@@ -346,7 +346,7 @@ static NSRect safeArea(NSScreen *screen) {
     if (!NSEqualPoints(origin, self.frame.origin)) [self setFrameOrigin:origin];
     _frameCache = self.frame;
     if (_pill) {
-        NSRect frame = perch::pillFrame(_visibleCache,_frameCache,_perch.dockSide);
+        NSRect frame = [DockWhisperPanel frameForText:_pill.text safe:_visibleCache perch:_frameCache side:_perch.dockSide];
         if (NSIsEmptyRect(frame)) [self dismiss:DockWhisperSuppressed];
         else [_pill setFrame:frame display:YES];
     }

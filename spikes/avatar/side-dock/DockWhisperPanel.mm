@@ -1,8 +1,11 @@
 #include <initializer_list>
 #import "DockWhisperPanel.h"
+#import "PerchGeometry.h"
 #import <QuartzCore/QuartzCore.h>
 
 namespace {
+NSFont *pillFont() { return [NSFont systemFontOfSize:14 weight:NSFontWeightMedium]; }
+
 NSBezierPath *pillOutline(NSRect bounds) {
     return [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds,1,1) xRadius:27 yRadius:27];
 }
@@ -23,6 +26,13 @@ NSColor *tone(unsigned rgb, CGFloat a = 1) {
     DockPillInk *_ink;
     BOOL _down, _closing;
 }
++ (NSRect)frameForText:(NSString *)text safe:(NSRect)safe perch:(NSRect)panel side:(PerchDockSide)side {
+    NSRect compact = perch::pillFrame(safe,panel,side,56);
+    BOOL wraps = [text sizeWithAttributes:@{NSFontAttributeName:pillFont()}].width > NSWidth(compact)-72 ||
+        [text rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location != NSNotFound;
+    return wraps ? perch::pillFrame(safe,panel,side) : compact;
+}
+
 - (instancetype)init {
     if (!(self = [super initWithContentRect:NSMakeRect(0,0,266,76)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
@@ -114,21 +124,23 @@ NSColor *tone(unsigned rgb, CGFloat a = 1) {
     glow.shadowColor = [accent colorWithAlphaComponent:.45];
     glow.shadowBlurRadius = 6;
     glow.shadowOffset = NSZeroSize;
-    [@"✦" drawAtPoint:{15,31} withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:20],
+    // Both layouts share the first baseline. The second line grows downwards.
+    CGFloat top = NSHeight(b)-10;
+    [@"✦" drawAtPoint:{15,top-23} withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:20],
         NSForegroundColorAttributeName:accent, NSShadowAttributeName:glow}];
     [accent setFill];
-    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(31,52,2.6,2.6)] fill];
-    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(15,33,1.7,1.7)] fill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(31,top-3,2.6,2.6)] fill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(15,top-22,1.7,1.7)] fill];
 
-    NSDictionary *style = @{NSFontAttributeName:[NSFont systemFontOfSize:14 weight:NSFontWeightMedium],
+    NSDictionary *style = @{NSFontAttributeName:pillFont(),
         NSForegroundColorAttributeName:light ? tone(0x282445) : tone(0xfcf9ff)};
     CGFloat w = NSWidth(b)-72;
-    CGFloat h = [_text sizeWithAttributes:style].width > w ? 41 : 21;
-    [_text drawWithRect:NSMakeRect(39,44-h/2,w,h)
+    CGFloat h = NSHeight(b)-35;
+    [_text drawWithRect:NSMakeRect(39,top-h,w,h)
         options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine
         attributes:style context:nil];
     NSColor *hint = light ? tone(0x655887) : tone(0xd4cafa);
-    [@"聊聊  ›" drawAtPoint:{NSWidth(b)-60,9} withAttributes:@{
+    [@"聊聊  ›" drawAtPoint:{NSWidth(b)-60,7} withAttributes:@{
         NSFontAttributeName:[NSFont systemFontOfSize:11], NSForegroundColorAttributeName:hint}];
     if (_hovered) {
         NSRect r = closeBox(b);

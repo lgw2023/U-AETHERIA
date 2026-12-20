@@ -952,6 +952,11 @@ void testProactive() {
         assert(NSWidth(l)==NSWidth(r) && NSMinY(l)==NSMinY(r));
         assert(NSMinX(l)-NSMinX(safe)==NSMaxX(safe)-NSMaxX(r));
     }
+    NSRect safe = NSMakeRect(0,0,900,600), panel = NSMakeRect(0,0,132,260);
+    NSRect one = [DockWhisperPanel frameForText:@"刚才想到「晚舟」的新段落了。" safe:safe perch:panel side:PerchLeft];
+    NSRect two = [DockWhisperPanel frameForText:@"要不要一起歇一会儿，听听窗外的声音？" safe:safe perch:panel side:PerchLeft];
+    assert(NSHeight(one)==56 && NSHeight(two)==76 && NSMidY(one)==NSMidY(two));
+    assert(NSMinX(one)==124);
     NSString *domain = [@"org.uaetheria.side-dock.pill." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     [prefs setBool:NO forKey:@"hotKeyEnabled"];
@@ -1001,6 +1006,11 @@ void testProactive() {
     assert(chat.initialMessages.count == 5 && chat.initialMessages.lastObject == mock.lastItem.opening);
     assert([chat.initialMessages.lastObject.memory.title isEqual:@"晚舟"]);
     assert([v.chat.editor.string isEqual:@"先留着"]);
+    NSView *stack = [v.chat valueForKey:@"stack"], *flow = [v.chat valueForKey:@"flow"];
+    assert([[stack.subviews.lastObject valueForKey:@"divider"] isKindOfClass:NSTextField.class]);
+    assert(![stack.subviews.firstObject valueForKey:@"divider"]);
+    CAGradientLayer *edges = (CAGradientLayer *)flow.layer.mask;
+    assert(edges.locations.count == 4 && fabs(edges.locations[1].doubleValue*NSHeight(flow.bounds)-14)<.01);
     assert([[[[v.chat valueForKey:@"stack"] subviews].lastObject valueForKey:@"opened"] boolValue]);
     [mock preview];
     assert(mock.suppressed && ![p valueForKey:@"pill"]);
@@ -1010,7 +1020,7 @@ void testProactive() {
     [p collapse];
     spin(.58);
     [mock preview];
-    clickPill(p,{244,55});
+    clickPill(p,{244,NSHeight([[p valueForKey:@"pill"] frame])-21});
     spin(.46);
     assert(![p valueForKey:@"fading"]);
     assert(!p.expanded && mock.lastReceipt == DockWhisperClosed && chat.initialMessages.count == 5);

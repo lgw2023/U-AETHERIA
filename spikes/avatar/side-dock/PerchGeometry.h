@@ -6,11 +6,11 @@
 namespace perch {
 constexpr CGFloat width = 132, height = 260, depth = 57, lift = 12;
 
-inline NSRect pillFrame(NSRect safe, NSRect perch, PerchDockSide side) {
+inline NSRect pillFrame(NSRect safe, NSRect perch, PerchDockSide side, CGFloat h = 76) {
     CGFloat available = side == PerchRight ? NSMinX(perch)-NSMinX(safe) : NSMaxX(safe)-NSMaxX(perch);
-    CGFloat w = std::min(266., available-8), h = 76;
+    CGFloat w = std::min(266., available+4);
     if (w < 176 || NSHeight(safe) < h) return NSZeroRect;
-    CGFloat x = side == PerchRight ? NSMinX(perch)-w-4 : NSMaxX(perch)+4;
+    CGFloat x = side == PerchRight ? NSMinX(perch)-w+8 : NSMaxX(perch)-8;
     CGFloat y = std::clamp(NSMidY(perch)+12-h/2, NSMinY(safe), NSMaxY(safe)-h);
     return NSMakeRect(x,y,w,h);
 }
