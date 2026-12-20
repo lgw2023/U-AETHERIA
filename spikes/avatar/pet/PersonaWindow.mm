@@ -122,7 +122,7 @@ static BOOL writable(NSDictionary *schema) {
     NSStackView *actions = [NSStackView stackViewWithViews:@[save,[self button:@"clear" title:@"清除字段"],
         [self button:@"lock" title:@"锁定字段"],[self button:@"evaluate" title:@"允许此版本用于成长评估"],
         [self button:@"sources" title:@"更多来源"],[self button:@"reviewReflection" title:@"审阅"],[self button:@"accept" title:@"接受"],[self button:@"reject" title:@"拒绝"],
-        [self button:@"rollback" title:@"确认回滚到此版"],[self button:@"pause" title:@"暂停自动提交"]]];
+        [self button:@"rollback" title:@"确认回滚到此版"],[self button:@"pause" title:@"暂停演化"]]];
     NSStackView *recovery = [NSStackView stackViewWithViews:@[[self button:@"retry" title:@"恢复原操作"],
         [self button:@"rebase" title:@"核对后继续用此草稿"],[self button:@"discard" title:@"采用当前内容"]]];
     _reports = [NSPopUpButton new];
@@ -320,7 +320,7 @@ static BOOL writable(NSDictionary *schema) {
     _value.editable = _scene.editable = ready && editable;
     _buttons[@"save"].title = field ? @"保存字段" : @"保存编辑并保留待审";
     _buttons[@"lock"].title = locked ? @"解除字段锁" : @"锁定字段";
-    _buttons[@"pause"].title = [_current[@"paused"] boolValue] ? @"解除自动提交暂停" : @"暂停自动提交";
+    _buttons[@"pause"].title = [_current[@"paused"] boolValue] ? @"恢复演化" : @"暂停演化";
     [self show:@"save" when:editable enabled:ready && !_conflict];
     [self show:@"clear" when:field && editable enabled:ready && !_conflict];
     [self show:@"lock" when:field && editable enabled:ready];
@@ -474,6 +474,7 @@ static BOOL writable(NSDictionary *schema) {
             for (NSString *k in [v[@"fields"] allKeys]) [lines addObject:[NSString stringWithFormat:@"%@　%@",label(k),valueText(v[@"fields"][k])]];
             [lines addObject:@"本版差异"];
             for (NSDictionary *c in v[@"field_changes"]) [lines addObject:[NSString stringWithFormat:@"%@　%@ → %@",label(c[@"field_id"]),valueText(c[@"before"]),valueText(c[@"after"])]];
+            if ([v[@"reason"] isKindOfClass:NSString.class]) [lines addObject:v[@"reason"]];
             [lines addObject:references(v[@"evidence_refs"])];
             self->_detail.string = [lines componentsJoinedByString:@"\n"];
         }];
@@ -481,7 +482,7 @@ static BOOL writable(NSDictionary *schema) {
         NSDictionary *result = r[@"result"];
         _detail.string = [NSString stringWithFormat:@"控制记录 #%@ · %@\n人格 v%@\n%@ %@\n操作者 %@",r[@"seq"],label(r[@"action"]),
             result[@"version"], label(result[@"field_id"]), result[@"locked"] ? ([result[@"locked"] boolValue] ? @"已锁定" : @"已解锁") :
-            result[@"paused"] ? ([result[@"paused"] boolValue] ? @"已暂停自动提交" : @"已解除暂停") : label(result[@"status"]),r[@"created_by"]];
+            result[@"paused"] ? ([result[@"paused"] boolValue] ? @"已暂停演化" : @"已恢复演化") : label(result[@"status"]),r[@"created_by"]];
     }
     [self controls];
 }

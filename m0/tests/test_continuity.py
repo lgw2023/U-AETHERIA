@@ -103,7 +103,7 @@ class Continuity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(r["kind"] == "episode" for r in notes), 4)
         self.assertIn("晨间灯塔", next(r for r in notes if r["kind"] == "excerpt")["excerpts"][0])
 
-    async def test_forgetting_and_pending_review_cannot_be_bypassed_by_history(self):
+    async def test_ordinary_pending_is_recallable_but_restricted_rejected_and_forgotten_are_not(self):
         event = self.add(self.first, self.sid, "我喜欢红茶")
         self.open_scope(self.scope)
         old = await self.ask()
@@ -113,7 +113,7 @@ class Continuity(unittest.IsolatedAsyncioTestCase):
         with self.db:
             self.db.execute("DELETE FROM memory_inbox WHERE source_event_id=? AND batch_id IS NULL", (event,))
         cid = memory.extract(char, event)["candidate_id"]
-        # A queue reference alone cannot make the pending source visible again.
+        # Restore the authorized history reference independently of the card.
         with self.db:
             self.db.execute("UPDATE cognition_scopes SET mode='closed'")
             self.db.execute("UPDATE cognition_scopes SET mode='local' WHERE id=?", (self.sid,))
@@ -121,8 +121,14 @@ class Continuity(unittest.IsolatedAsyncioTestCase):
             self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
                             (event, self.sid, self.sid, hash_text("我喜欢红茶"), now_ms()+60000))
         self.open_scope(self.scope)
-        self.assertFalse(history.snapshot_live(self.store, self.scope, old.metadata, recipient=RECIPIENT))
-        self.assertNotIn("episodes", (await self.ask()).document)
+        self.assertTrue(history.snapshot_live(self.store, self.scope, old.metadata, recipient=RECIPIENT))
+        self.assertIn("红茶", str((await self.ask()).document["episodes"]))
+        for clause in ("sensitivity='restricted'", "status='rejected'"):
+            self.db.execute("SAVEPOINT veto")
+            self.db.execute("UPDATE memory_candidates SET " + clause + " WHERE id=?", (cid,))
+            self.assertFalse(history.snapshot_live(self.store, self.scope, old.metadata, recipient=RECIPIENT))
+            self.db.execute("ROLLBACK TO veto")
+            self.db.execute("RELEASE veto")
         mid = memory.review(char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
         memory.review(char, mid, new_id(), dict(action="forget", expected_version=1))
         self.assertFalse(history.snapshot_live(self.store, self.scope, old.metadata, recipient=RECIPIENT))

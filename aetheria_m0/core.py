@@ -123,6 +123,8 @@ class Core:
         self.assisted = AssistedMemory(self)
         self.reflection = AssistedPersona(self)
         self.continuous = ContinuousMemory(self)
+        for domain in (store.persona, store.relationship, store.emotion):
+            domain.natural_chat = self.natural_chat
         self.store.persona.reflection_use = self.reflection.text_receipt
         self.store.cognitive.assisted_binding = self.assisted.binding
         self.proactive.generator = self.generation_driver
@@ -568,6 +570,7 @@ class Core:
             self.generation_driver.revoke_service()
             self.assisted.revoke_service()
             self.reflection.revoke_service()
+            self.continuous.evolution.cancel()
             self.continuous.revoke_service()
         self.store.retire_queue("", cause)
         if self.active:
@@ -865,6 +868,8 @@ class Core:
                 adapter.release_attempt()
             adapter.used_at = time.monotonic()
             self.active = self.checkpoint = self.interrupt_target = None
+            if settled and self.natural_chat:
+                asyncio.get_running_loop().call_soon(self.continuous.evolution.after_turn)
         elif kind == "delta":
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]
@@ -1179,6 +1184,19 @@ class Core:
             finally:
                 if self.hybrid_recall:
                     self.hybrid_recall.invalidate_if_changed(self.store)
+                if self.continuous.evolution.snapshot:
+                    self.continuous.evolution.invalidate()
+                method = str(request.get("method", ""))
+                if self.natural_chat and (method in (RESET, "memory_review", "memory_review_guarded",
+                        "cognition_ignore", "cognition_revoke", "cognition_mode", "cognition_resolve",
+                        "assisted_recall_set", "conversation_archive", "conversation_archive_receipted")
+                        or method.startswith(("character_edit", "character_archive"))
+                        or method.startswith("cognition_") and method.endswith("_authorize")):
+                    from .evolution_ledger import retire_invalid
+                    if self.hybrid_recall:
+                        self.hybrid_recall.episodes.close()
+                    with self.store.db:
+                        retire_invalid(self.store.db, self.continuous.clock())
 
     def warm_scope(self, scope):
         engine = self.hybrid_recall

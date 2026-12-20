@@ -135,6 +135,8 @@ class ModelGateway:
             params = batch_protocol.transport(binding, instruction)
             if instruction == batch_protocol.batch_fidelity.INSTRUCTION:
                 model = binding["review_model"]
+            if instruction == batch_protocol.evolution_contract.INSTRUCTION:
+                model = binding["evolution_model"]
             typed = True
         reflection = binding.get("purpose") == "persona_reflection" and "instruction_hash" in binding
         if reflection:

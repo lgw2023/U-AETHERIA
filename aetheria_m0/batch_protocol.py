@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from . import batch_fidelity, memory_extraction_v3 as v3
+from . import evolution_contract, batch_fidelity, memory_extraction_v3 as v3
 from .evidence_verifier import EXTERNAL_IDS, exact, record, require, string
 from .identity import Rejected
 
@@ -81,7 +81,7 @@ def controls(maximum, limit=60):
 
 def transport(binding, instruction):
     if (
-        instruction not in (INSTRUCTION, batch_fidelity.INSTRUCTION)
+        instruction not in (INSTRUCTION, batch_fidelity.INSTRUCTION, evolution_contract.INSTRUCTION)
         or binding.get("purpose") != "api_full_message"
         or binding.get("categories") != ["selected_owner_text"]
         or binding.get("model") != "deepseek-flash"
@@ -91,6 +91,11 @@ def transport(binding, instruction):
         or any(binding.get(k) != v for k, v in controls(binding["max_tokens"], binding["batch_limit"]).items())
     ):
         raise Rejected("authorization_changed")
+    if instruction == evolution_contract.INSTRUCTION:
+        if (binding.get("continuity") != "owner_history_v1" or not binding.get("policy")
+                or any(binding.get(k) != v for k, v in evolution_contract.controls().items())):
+            raise Rejected("authorization_changed")
+        return dict(thinking={"type": "enabled"}, output_config={"effort": "low"})
     if instruction == batch_fidelity.INSTRUCTION:
         if not binding.get("policy") or any(binding.get(k) != v for k, v in batch_fidelity.controls().items()):
             raise Rejected("authorization_changed")
