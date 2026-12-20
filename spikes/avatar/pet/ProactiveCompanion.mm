@@ -55,7 +55,9 @@ static NSString *clockText(id number) {
     CompanionPanel *_tip;
     CompanionLabel *_message;
     NSButton *_whyButton, *_closeButton, *_continueButton, *_tipPause;
-    NSStackView *_tipActions;
+    NSStackView *_tipActions, *_careActions;
+    NSButton *_careToggle, *_later, *_stopCare, *_pauseCare;
+    BOOL _careArmed;
     double _pauseNoticeUntil;
     NSTextField *_tipReason;
     NSWindow *_settingsWindow;
@@ -111,6 +113,7 @@ static NSString *clockText(id number) {
     if ([_binding isEqual:binding]) return;
     [self interrupt];
     _binding = [binding copy];
+    _careArmed = NO;
     _settings = nil;
 #ifdef NATIVE_DESKTOP
     if (self.statusChanged) self.statusChanged(nil);
@@ -163,6 +166,16 @@ static NSString *clockText(id number) {
     return notify_set_state(_drawToken, ((uint64_t)getpid() << 32) | (now & UINT32_MAX)) == NOTIFY_STATUS_OK;
 }
 
+- (BOOL)careReady {
+    // Only an authorized yes/no availability bit leaves this process. Never sample input contents.
+    if (!_careArmed) return NO;
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    if (![session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue] ||
+        [session[@"CGSSessionScreenIsLocked"] boolValue]) return NO;
+    double seconds = CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType);
+    return isfinite(seconds) && seconds >= 6 && seconds < 300;
+}
+
 - (void)poll {
     if (_ended || !_binding.count) return;
     BOOL desktop = _desktop, available = [self eligible];
@@ -182,6 +195,8 @@ static NSString *clockText(id number) {
 
     _available = available;
     _lastCognitionIdle = idle;
+    BOOL careArmed = _careArmed;
+    BOOL careReady = available && [self careReady];
     _nextPulse = now + (desktop && _event ? 100 : 2000);
     _inFlight = YES;
     NSUInteger revision = _revision;
@@ -194,6 +209,7 @@ static NSString *clockText(id number) {
         NSMutableDictionary *presence = [@{@"binding":binding, @"available":@(available), @"auto_followup":@YES} mutableCopy];
         if (desktop) presence[@"desktop"] = @YES;
         if (idle) presence[@"cognition_idle"] = idle;
+        if (careArmed) presence[@"care_ready"] = @(careReady);
         NSDictionary *state = post(@"proactive_presence", presence);
         NSDictionary *claim = nil;
         if (available && [state[@"status"] isEqual:@"pending"])
@@ -209,6 +225,7 @@ static NSString *clockText(id number) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_inFlight = NO;
             if (self->_ended || revision != self->_revision) return;
+            self->_careArmed = [state[@"care_armed"] boolValue];
             self->_contextDeadline = [state[@"valid_until"] doubleValue];
             if (self->_settingsWindow.visible && state[@"context_state"] && self->_settings)
                 [self showContext:state[@"context_state"]];
@@ -318,6 +335,11 @@ static NSString *clockText(id number) {
     [stack addArrangedSubview:_message];
     [stack addArrangedSubview:_tipActions];
     [stack addArrangedSubview:_tipPause];
+    _later = [NSButton buttonWithTitle:@"稍后" target:self action:@selector(careAction:)];
+    _stopCare = [NSButton buttonWithTitle:@"这件事不再问" target:self action:@selector(careAction:)];
+    _pauseCare = [NSButton buttonWithTitle:@"暂停全部" target:self action:@selector(careAction:)];
+    _careActions = [NSStackView stackViewWithViews:@[_later, _stopCare, _pauseCare]];
+    [stack addArrangedSubview:_careActions];
     _tipReason = multiline(reasonText());
     _tipReason.textColor = NSColor.secondaryLabelColor;
     [stack addArrangedSubview:_tipReason];
@@ -367,7 +389,14 @@ static NSString *clockText(id number) {
 #endif
     _tipReason.hidden = YES;
     _tipActions.hidden = NO;
-    _tipPause.hidden = ![_event[@"pause_hour_supported"] boolValue];
+    BOOL care = [_event[@"care"] boolValue];
+    _careActions.hidden = !care;
+    _later.enabled = _stopCare.enabled = _pauseCare.enabled = NO;
+    if (care) {
+        _sourceLabel.stringValue = @"日程关怀";
+        _tipReason.stringValue = @"来自已确认的本人日程。近期经历与相处习惯只辅助措辞。稍后仍遵守冷却与勿扰，过点不补提醒。";
+    }
+    _tipPause.hidden = care || ![_event[@"pause_hour_supported"] boolValue];
     _tipPause.enabled = _whyButton.enabled = _closeButton.enabled = _continueButton.enabled = NO;
     NSRect work = pet.screen.visibleFrame, frame = _tip.frame, anchor = pet.frame;
     if (_desktop) {
@@ -419,6 +448,7 @@ static NSString *clockText(id number) {
             if (!ok) { [self clearTip]; return; }
             self->_displayed = YES;
             if (self.invitationDisplayed) self.invitationDisplayed();
+            self->_later.enabled = self->_stopCare.enabled = self->_pauseCare.enabled = !self->_careActions.hidden;
             self->_tipPause.enabled = !self->_tipPause.hidden;
             self->_whyButton.enabled = self->_closeButton.enabled = self->_continueButton.enabled = YES;
         }];
@@ -426,6 +456,9 @@ static NSString *clockText(id number) {
 }
 
 - (BOOL)receipt:(NSDictionary *)receipt confirms:(NSString *)action event:(NSString *)eventID {
+    if ([action hasPrefix:@"care_"])
+        return [receipt[@"event_id"] isEqual:eventID] && [receipt[@"status"] isEqual:@"closed"] &&
+            [receipt[@"outcome"] isEqual:action];
     if ([action isEqual:@"pause_hour"])
         return [receipt[@"event_id"] isEqual:eventID] && [receipt[@"status"] isEqual:@"closed"] &&
             [receipt[@"outcome"] isEqual:@"paused_hour"] && [receipt[@"paused_until"] isKindOfClass:NSNumber.class];
@@ -541,7 +574,7 @@ static NSString *clockText(id number) {
 }
 
 - (void)showPauseNotice:(NSNumber *)deadline expired:(BOOL)expired {
-    _tipActions.hidden = _tipPause.hidden = _tipReason.hidden = YES;
+    _careActions.hidden = _tipActions.hidden = _tipPause.hidden = _tipReason.hidden = YES;
     _sourceLabel.stringValue = @"主动陪伴";
     if (deadline) {
         NSDate *date = [NSDate dateWithTimeIntervalSince1970:deadline.doubleValue / 1000];
@@ -556,6 +589,11 @@ static NSString *clockText(id number) {
     if (!_desktop) [_pet addChildWindow:_tip ordered:NSWindowAbove];
     if (_desktop) [_tip orderFrontRegardless];
     else [_tip orderFront:nil];
+}
+
+- (void)careAction:(NSButton *)sender {
+    if (_careActions.hidden || !sender.enabled || ![_event[@"care"] boolValue]) return;
+    [self endTip:sender == _later ? @"care_later" : sender == _stopCare ? @"care_stop" : @"care_pause" then:nil];
 }
 
 - (void)pauseFromTip:(NSButton *)sender {
@@ -592,7 +630,7 @@ static NSString *clockText(id number) {
 - (void)continueChat:(id)sender { [self endTip:@"continued" then:self.openChat]; }
 
 - (void)buildSettings {
-    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,620)
+    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,660)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     _settingsWindow.releasedWhenClosed = NO;
     _settingsWindow.title = @"主动陪伴 · 本机实验";
@@ -634,7 +672,9 @@ static NSString *clockText(id number) {
     _cancelFollowup = [NSButton buttonWithTitle:@"撤销续聊使用" target:self action:@selector(cancelFollowup:)];
     NSStackView *followup = [NSStackView stackViewWithViews:@[_followupStatus,_cancelFollowup]];
     NSStackView *context = [NSStackView stackViewWithViews:@[_contextEnable,_hours]];
+    _careToggle = [NSButton buttonWithTitle:@"开启日程关怀" target:self action:@selector(toggleCare:)];
     NSStackView *root = [NSStackView stackViewWithViews:@[_scopeLabel, _status, _enable,
+        [NSStackView stackViewWithViews:@[_careToggle,[NSTextField labelWithString:@"08:30–22:30 · 开窗顺带关心或空闲时轻提醒"]]],
         [NSStackView stackViewWithViews:@[_mode, [NSTextField labelWithString:@"主动总额度"], _budget, _style, _preference]],
         [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"频率"], _frequency]],
         _adaptive, quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, [NSStackView stackViewWithViews:@[_contextPause,_contextRevoke,_captureRevoke,_contextOff]], _contextLabel, followup, _latest]];
@@ -672,10 +712,32 @@ static NSString *clockText(id number) {
 - (void)modeChanged:(id)sender {
     [self controls];
 }
+- (void)toggleCare:(NSButton *)sender {
+    NSDictionary *care = _settings[@"care"];
+    if ([care[@"enabled"] boolValue] && ![care[@"paused"] boolValue]) {
+        [self commit:@{@"care":@NO}];
+        return;
+    }
+    if (![care[@"review"] isKindOfClass:NSString.class]) return;
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"开启日程关怀？";
+    alert.informativeText = @"本机只判断是否在场、空闲，不读取屏幕。V4 Pro 使用已确认的本人日程、后续原话及近期摘要和语气。对应回复只供核对是否已回应。与持续记忆共用每日额度。";
+    [alert addButtonWithTitle:@"开启"]; [alert addButtonWithTitle:@"取消"];
+    NSDictionary *prior = _settings;
+    [alert beginSheetModalForWindow:_settingsWindow completionHandler:^(NSModalResponse result) {
+        if (result == NSAlertFirstButtonReturn && prior == self->_settings)
+            [self commit:@{@"care":@YES, @"review":care[@"review"]}];
+    }];
+}
+
 - (void)controls {
     NSDictionary *settings = _settings[@"settings"];
     BOOL active = [_settings[@"active"] boolValue] && !_settingsBusy;
     BOOL enabled = [settings[@"enabled"] boolValue];
+    NSDictionary *care = _settings[@"care"];
+    _careToggle.enabled = active && [care[@"review"] isKindOfClass:NSString.class];
+    _careToggle.title = ![care[@"enabled"] boolValue] ? @"开启日程关怀" :
+        [care[@"paused"] boolValue] ? @"恢复日程关怀" : @"关闭日程关怀";
     _enable.enabled = _frequency.enabled = _start.enabled = _end.enabled = _save.enabled = active;
     _adaptive.enabled = active && !_adaptive.hidden;
     _mode.enabled = active && _settings[@"model"] != nil;
@@ -1009,6 +1071,9 @@ static NSString *clockText(id number) {
     else if ([action isEqual:@"refresh"]) [_refresh performClick:nil];
     else if ([action isEqual:@"hide_settings"]) [_settingsWindow close];
     else if ([action isEqual:@"why"]) [_whyButton performClick:nil];
+    else if ([action isEqual:@"care_later"]) [_later performClick:nil];
+    else if ([action isEqual:@"care_stop"]) [_stopCare performClick:nil];
+    else if ([action isEqual:@"care_pause"]) [_pauseCare performClick:nil];
     else if ([action isEqual:@"pause_hour"]) [_tipPause performClick:nil];
     else if ([action isEqual:@"close"]) [_closeButton performClick:nil];
     else if ([action isEqual:@"continue"]) [_continueButton performClick:nil];

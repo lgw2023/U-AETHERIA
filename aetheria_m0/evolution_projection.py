@@ -6,6 +6,10 @@ from .evolution_contract import SURFACE
 from .memory import digest
 
 
+def scene_hint(scene, value):
+    return f"{scene.removesuffix('时')}时，{value}"
+
+
 def live(store, scope, receipt, now):
     auth = ledger.active(store.db, scope[:2])
     return bool(auth and list(auth) == receipt["authority"] and auth[0] == scope[2]
@@ -40,7 +44,7 @@ def project(store, request, now, opening):
             continue
         if include(json.loads(candidate["reason"])):
             item = json.loads(raw)
-            hints.append(f'{item["scene"]}时，{item["value"]}')
+            hints.append(scene_hint(item["scene"], item["value"]))
     days, mood_seen = set(), False
     for _, _, data in ledger.observations(db, scope):
         conversation = data["conversation"]

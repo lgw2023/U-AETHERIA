@@ -132,7 +132,15 @@ class ModelGateway:
         typed = binding.get("discovery_rules") == v3.SCHEMA
         params = v3.transport(binding, instruction) if typed else {}
         if binding.get("discovery_rules") == batch_protocol.SCHEMA:
-            params = batch_protocol.transport(binding, instruction)
+            from . import care_contract as care
+            if instruction in care.PURPOSES:
+                if (binding.get("care_authorization") != care.controls()
+                        or binding.get("care_purpose") != care.PURPOSES[instruction]):
+                    raise Rejected("authorization_changed")
+                params = batch_protocol.transport(binding, batch_protocol.evolution_contract.INSTRUCTION)
+                model = binding["evolution_model"]
+            else:
+                params = batch_protocol.transport(binding, instruction)
             if instruction == batch_protocol.batch_fidelity.INSTRUCTION:
                 model = binding["review_model"]
             if instruction == batch_protocol.evolution_contract.INSTRUCTION:

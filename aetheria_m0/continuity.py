@@ -47,6 +47,10 @@ def valid(store, scope, version, refs, now):
 def live(store, scope, manifest):
     refs = manifest.get("episode_sources", ())
     try:
+        if manifest.get("care_sources"):
+            from .care import live as live_care
+            if not all(live_care(store, scope, ref, store.cognitive.clock()) for ref in manifest["care_sources"]):
+                return False
         if manifest.get("growth_sources"):
             from .evolution_projection import live as live_growth
             if not all(live_growth(store, scope, ref, store.cognitive.clock()) for ref in manifest["growth_sources"]):

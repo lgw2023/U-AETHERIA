@@ -267,6 +267,9 @@ export function naturalInstructions(archive, memoryAllowed = false) {
     '本地日期、星期、时段和24小时制时刻见 local_date。以资料中的日期和星期为准，区分说话当天和今天。不能据此断言实时天气、路况或用户所在地的情况。',
     '用户明确改期时，以这次说的目标日期为准。区分原定日期和新日期，别把前后说反，也别猜相差几天或另有安排。日期有歧义时先问清。',
     '【角色基础设定】用设定的名字和语言自然说话。不要向用户介绍设定、输入格式或你能看到哪些资料。',
+    ...(archive.care ? [
+      'care 仅供开场顺带关心。先回应眼前的话。闲聊且合适时才顺口提一次 topic，today 是今天尚未到点的安排，elapsed 已过时点，followup 是昨天。后两种只能问是否想聊，结果未知，不猜完成情况。日期看 day，time 为空不报时。不催促。用户忙、有明确问题、改期、取消、已办、拒绝或含糊时不再提醒和追问。'
+    ] : []),
     ...(archive.companionship ? [
       'companionship 是只读相处提示。recent 是过往会话的概述，不是原话，不可逐字引用；只在相关时接续。tone 仅在场景相符时融入措辞和节奏，优先听从当下纠正，不介绍属性、关系等级或变化，绝不据此推断用户喜好、许诺、改变权限或主动联系。'
     ] : []),
@@ -300,7 +303,7 @@ export function naturalInstructions(archive, memoryAllowed = false) {
       '遇到第三方资料，回答要保留原有姓名。用户问某人时，先用那个人的名字作主语再说具体情况。绝不能把别人的喜好说成“你”或“我”的喜好。'
         + (archive.memory.every(external) ? '这次提供的长期记忆全部属于第三方。' : ''),
     ] : []),
-    '日程只复述能确认的新日期，不报提前或推迟的天数。',
+    '日程只复述能确认的新日期，不报提前或推迟的天数。若要求定时提醒，说明开启日程关怀后，已确认的本人安排可在合适时轻提醒；不能保证准点或声称已设好闹钟。',
     ...(archive.no_retention ? [
       '本条整条不写入长期记忆，连同其中的安排也不会保存。不要重复私密内容或说记下、记得、已安排、会提醒。若涉及计划或记忆请求，明确说这条没有存为长期记忆，无需追问。不能声称已删除聊天记录。'
     ] : []),
@@ -326,6 +329,15 @@ export function validateArchive(archive, memoryAllowed, personaAllowed, styleAll
     if (typeof archive?.local_date !== 'string' || !/^\d{4}-\d{2}-\d{2} 周[一二三四五六日] (?:凌晨 0[0-5]|上午 (?:0[6-9]|1[01])|中午 1[23]|下午 1[4-7]|晚上 (?:1[89]|2[0-3])):[0-5]\d$/u.test(archive.local_date))
       throw Error('unapproved_context_category')
     keys.push('local_date')
+    if (memoryAllowed && !archive.no_retention && archive.care !== undefined) {
+      const c = archive.care
+      if (!exact(c, ['day', 'time', 'topic', 'phase']) || !['today', 'elapsed', 'followup'].includes(c.phase) ||
+          typeof c.topic !== 'string' || !c.topic.trim() || [...c.topic].length > 20 || /[<>\u0000-\u001f]/u.test(c.topic) ||
+          typeof c.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.day) ||
+          !(c.time === null || (typeof c.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(c.time))))
+        throw Error('unapproved_context_category')
+      keys.push('care')
+    }
     if (memoryAllowed && !archive.no_retention && archive.companionship !== undefined) {
       const c = archive.companionship
       const safe = (v, n) => typeof v === 'string' && v.length && [...v].length <= n && !/[<>\u0000-\u001f]/u.test(v)
@@ -428,6 +440,18 @@ export function checkRecall(db, session) {
     seen.add(current)
     const manifest = JSON.parse(snapshot.get(current)?.metadata ?? '{}').cognitive_manifest
     if (!manifest) continue
+    for (const ref of manifest.care_sources ?? []) {
+      const args = [manifest.owner_id, manifest.character_id]
+      const grant = db.prepare(`SELECT result FROM proactive_receipts WHERE owner_id=? AND character_id=?
+        AND request_key='m4/'||character_id||'/grant'`).get(...args)
+      const row = consent.get(ref.mid, ref.version)
+      if (!grant || JSON.parse(grant.result).paused || !row || row.receipt !== ref.receipt ||
+          !db.prepare(`SELECT 1 FROM proactive_settings p JOIN cognition_scopes s USING(owner_id,character_id)
+            JOIN continuous_grants g ON g.scope_id=s.id
+            WHERE (p.owner_id,p.character_id,p.version)=(?,?,?) AND p.enabled=1 AND g.enabled=1
+              AND s.mode='local' AND s.conversation_id=? AND (p.paused_until IS NULL OR p.paused_until<=?)`
+          ).get(...args, ref.settings, manifest.conversation_id, Date.now())) throw Error('care_use_revoked')
+    }
     for (const receipt of manifest.growth_sources ?? []) {
       const [conversation, permission, binding, profile] = receipt.authority
       if (conversation !== manifest.conversation_id || permission !== manifest.permission_version ||

@@ -183,6 +183,10 @@ class Worker:
                 if not d.db.execute("""SELECT 1 FROM memory_batches WHERE attempt_id=? AND state='running'
                                         AND sent_at IS NOT NULL""", (key,)).fetchone():
                     return
+                if "summary" in result:
+                    from . import care, reply_status
+                    if care.active(d.db, scope, d.clock()):
+                        result["summary"] = reply_status.summary(focus[0].text, result["mood"])
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
                 d.batches.end(key, "reflected")
         except Rejected:
