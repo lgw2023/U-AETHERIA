@@ -18,7 +18,7 @@ final class StageH6 {
     let stage: Stage
     let resident: Int
     private let rig: Rig
-    private let frame, patch: MTLTexture
+    private let frame, patch, fixedEyes: MTLTexture
     private let textures: [String:MTLTexture]
     private let kernels: [String:MTLComputePipelineState]
     private let display, proof: MTLRenderPipelineState
@@ -33,7 +33,7 @@ final class StageH6 {
         let file = dir.appendingPathComponent("H6.metal")
         let lib = try gpu.makeLibrary(source:String(contentsOf:file,encoding:.utf8),options:nil)
         var states = [String:MTLComputePipelineState]()
-        for name in ["clearStage","over","expression","shapeFace"] {
+        for name in ["clearStage","over","expression","cacheEyes","shapeFace"] {
             guard let fn = lib.makeFunction(name:name) else { throw Failure(name) }
             states[name] = try gpu.makeComputePipelineState(function:fn)
         }
@@ -67,8 +67,9 @@ final class StageH6 {
         textures = try package.planes.mapValues { try allocate($0.w,$0.h,pixels:$0) }
         frame = try allocate(1000,1427)
         patch = try allocate(384,256)
+        fixedEyes = try allocate(384,112)
         resident = total
-        print("\(gpu.name) planes=\(textures.count) surface=\(frame.allocatedSize) patch=\(patch.allocatedSize) resident=\(total)")
+        print("\(gpu.name) planes=\(textures.count) surface=\(frame.allocatedSize) patch=\(patch.allocatedSize) fixedEyes=\(fixedEyes.allocatedSize) resident=\(total)")
     }
 
     func encode(_ command: MTLCommandBuffer, _ output: MTLTexture, _ input: Pose,
@@ -96,19 +97,33 @@ final class StageH6 {
             e.setTexture(textures[l.image],index:1)
             dispatch("over",l.rect[2],l.rect[3])
         }
-        for (name,r) in stage.regions {
+        // The eyelid warp can read across the signed iris boundary. Outside
+        // the aperture use an identically posed eye with no gaze translation.
+        let guardGaze = (pose.x != 0 || pose.y != 0) && (affect.squeeze > 0 || affect.crescent > 0)
+        func express(_ name: String, _ r: Stage.Region, fixed: Bool) {
             let mouth = name == "mouth"
             let drive = mouth ? pose.mouth : pose.blink
-            if drive == 0 && (mouth ? pose.smile == 0 : pose.x == 0 && pose.y == 0) { continue }
-            let o = SIMD2<Float>(offset(r.rect))
-            let args = [SIMD4(o.x,o.y,Float(pose.x)*Float(r.travel[0]),Float(pose.y)*Float(r.travel[1])),
-                        SIMD4(Float(drive),mouth ? 1 : 0,Float(pose.smile),mouth ? 0 : 1)]
+            let x = fixed ? 0 : Float(pose.x)*Float(r.travel[0])
+            let y = fixed ? 0 : Float(pose.y)*Float(r.travel[1])
+            if drive == 0 && (mouth ? pose.smile == 0 : x == 0 && y == 0) { return }
+            let o = SIMD2<Float>(offset(r.rect)) - (fixed ? SIMD2<Float>(offset([400,520])) : .zero)
+            let args = [SIMD4(o.x,o.y,x,y), SIMD4(Float(drive),mouth ? 1 : 0,Float(pose.smile),mouth ? 0 : 1)]
             args.withUnsafeBytes { e.setBytes($0.baseAddress!,length:$0.count,index:0) }
             for (i,key) in [r.mask,r.base,r.target,r.detail].enumerated() {
                 e.setTexture(textures[key],index:i+1)
             }
             dispatch("expression",r.rect[2],r.rect[3])
         }
+        if guardGaze {
+            var start = offset([400,520])
+            e.setBytes(&start,length:8,index:0)
+            e.setTexture(fixedEyes,index:1)
+            dispatch("cacheEyes",fixedEyes.width,fixedEyes.height)
+            e.setTexture(fixedEyes,index:0)
+            for (name,r) in stage.regions where name != "mouth" { express(name,r,fixed:true) }
+            e.setTexture(frame,index:0)
+        }
+        for (name,r) in stage.regions { express(name,r,fixed:false) }
         e.endEncoding()
 
         if affect != Affect() {
@@ -122,6 +137,7 @@ final class StageH6 {
             face.setComputePipelineState(kernels["shapeFace"]!)
             face.setTexture(frame,index:0)
             face.setTexture(patch,index:1)
+            face.setTexture(fixedEyes,index:5)
             for (i,id) in ["eyeR","eyeL","mouth"].enumerated() {
                 face.setTexture(textures[stage.regions[id]!.mask],index:i+2)
             }
@@ -131,7 +147,7 @@ final class StageH6 {
             let corners = affect.corners * (1-0.8*pose.mouth)
             let args = [SIMD4(Float(o.x),Float(o.y),Float(squeeze),Float(arc)),
                         SIMD4(Float(affect.left),Float(affect.right),Float(affect.inner),Float(corners)),
-                        SIMD4(Float(affect.blush),0,0,0)]
+                        SIMD4(Float(affect.blush),guardGaze ? 1 : 0,0,0)]
             args.withUnsafeBytes { face.setBytes($0.baseAddress!,length:$0.count,index:0) }
             face.dispatchThreads(MTLSizeMake(patch.width,patch.height,1),threadsPerThreadgroup:MTLSizeMake(16,8,1))
             face.endEncoding()
@@ -157,6 +173,12 @@ final class StageH6 {
     }
 
     func sample(_ pose: Pose, _ affect: Affect, width w: Int = 1152) throws -> Pixels {
+        // Bound autoreleased command buffers to one readback, even when
+        // the audit holds two CPU images for a differential comparison.
+        try autoreleasepool { try readback(pose,affect,w) }
+    }
+
+    private func readback(_ pose: Pose, _ affect: Affect, _ w: Int) throws -> Pixels {
         let h = w*4/3
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         d.usage = .renderTarget

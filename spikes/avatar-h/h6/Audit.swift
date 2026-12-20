@@ -68,6 +68,26 @@ private func mechanics(_ r: StageH6, _ p: Package, _ neutral: Pixels) throws {
     }
     let smile = try r.sample(Pose(),Emotion.E04.target)
     try require(eyes(smile) != eyes(shut),"missing crescent")
+    // Vary gaze without changing the lid pose. Even an intermediate
+    // smile arc must not pull iris colour outside the signed aperture.
+    func checkIris(_ affect: Affect, _ blink: Double) throws {
+        let a = try r.sample(Pose(x:-1,y:-1,blink:blink),affect)
+        let b = try r.sample(Pose(x:1,y:1,blink:blink),affect)
+        for side in ["eyeL","eyeR"] {
+            let area = p.stage.regions[side]!, mask = p.planes[area.mask]!
+            let first = a.crop(area.rect), second = b.crop(area.rect)
+            for i in 0..<mask.w*mask.h where mask.rgba[i*4] == 0 {
+                let range = i*4..<i*4+4
+                try require(first.rgba[range] == second.rgba[range],"iris escaped during warp")
+            }
+        }
+    }
+    for e in Emotion.allCases {
+        for b in [0.0,0.5,1.0] { try autoreleasepool { try checkIris(e.target,b) } }
+    }
+    for i in 1..<10 {
+        try autoreleasepool { try checkIris(Affect().toward(Emotion.E04.target,Double(i)/10),0) }
+    }
     for side in ["eyeL","eyeR"] {
         let area = p.stage.regions[side]!
         let mask = p.planes[area.mask]!

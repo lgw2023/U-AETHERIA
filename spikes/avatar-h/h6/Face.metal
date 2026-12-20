@@ -1,10 +1,17 @@
 // Appended to the signed stage shader in the H6 target only.
 // The input patch is a snapshot after the signed iris, lash and lip passes.
+kernel void cacheEyes(texture2d<float,access::read> src [[texture(0)]],
+                      texture2d<float,access::write> eyes [[texture(1)]],
+                      constant uint2 &origin [[buffer(0)]], uint2 p [[thread_position_in_grid]]) {
+    eyes.write(src.read(p+origin),p);
+}
+
 kernel void shapeFace(texture2d<float,access::write> dst [[texture(0)]],
                       texture2d<float> patch [[texture(1)]],
                       texture2d<float,access::read> rightMask [[texture(2)]],
                       texture2d<float,access::read> leftMask [[texture(3)]],
                       texture2d<float,access::read> lipMask [[texture(4)]],
+                      texture2d<float> fixedEyes [[texture(5)]],
                       constant float4 *u [[buffer(0)]], uint2 p [[thread_position_in_grid]]) {
     float2 q = float2(p)+float2(400,480);
     float4 a = patch.read(p);
@@ -15,6 +22,7 @@ kernel void shapeFace(texture2d<float,access::write> dst [[texture(0)]],
     float2 lip = q-float2(587,704);
     float2 cheek = (q-(left ? float2(670,638) : float2(505,641)))/float2(57,31);
     float dy=0, dx=0;
+    bool useFixed=false;
     if (abs(brow.y)<20 && abs(brow.x)<52) {
         float side=left ? u[1].x : u[1].y;
         float inner=clamp(brow.x*(left ? -1.f : 1.f)/32.f,-1.f,1.f);
@@ -23,6 +31,7 @@ kernel void shapeFace(texture2d<float,access::write> dst [[texture(0)]],
     }
     if (all(orbital>=0) && all(orbital<float2(160,104))) {
         float4 m=left ? leftMask.read(uint2(orbital)) : rightMask.read(uint2(orbital));
+        useFixed=u[2].y>0 && m.r==0;
         float x=orbital.x-(left ? 66.f : 85.f);
         float dome=max(0.f,1-x*x/(58.f*58.f));
         float lower=orbital.y-m.b*103;
@@ -41,7 +50,8 @@ kernel void shapeFace(texture2d<float,access::write> dst [[texture(0)]],
     float blush=u[2].x*smoothstep(612.f,624.f,q.y)*pow(max(0.f,1-dot(cheek,cheek)),1.65f);
     if (dy==0 && dx==0 && blush==0) return;
     constexpr sampler s(coord::pixel,filter::linear,address::clamp_to_edge);
-    float3 c=patch.sample(s,float2(p)+0.5f+float2(dx,dy)).rgb;
+    float2 sampleAt=float2(p)+0.5f+float2(dx,dy);
+    float3 c=useFixed ? fixedEyes.sample(s,sampleAt-float2(0,40)).rgb : patch.sample(s,sampleAt).rgb;
     // Warm only opaque skin, retaining local luminance variation and painted texture.
     float skin=smoothstep(0.72f,0.94f,c.r)*smoothstep(0.015f,0.095f,c.r-c.b);
     c+=blush*skin*float3((1-c.r)*0.6f,-0.112f*c.g,-0.060f*c.b);
