@@ -1,3 +1,4 @@
+#import "DockConstellation.h"
 #import "DockFeed.h"
 #import "DockMarkdown.h"
 #import "DockHaptics.h"
@@ -1928,6 +1929,43 @@ void testPanel() {
 }
 }
 
+static void testStars() {
+    DockMockChatService *service = [DockMockChatService new];
+    DockChatView *chat = [[DockChatView alloc] initWithService:service];
+    chat.reducedMotion = YES;
+    chat.blade = YES;
+    NSButton *tab = [chat valueForKey:@"memories"];
+    [tab sendAction:tab.action to:tab.target];
+    NSSegmentedControl *mode = [chat valueForKey:@"mode"];
+    assert(!mode.selectedSegment);
+    mode.selectedSegment = 1;
+    [mode sendAction:mode.action to:mode.target];
+    DockConstellation *sky = [chat valueForKey:@"sky"];
+    NSArray *layout = sky.targets;
+    assert(layout.count==9 && sky.matches.count==9);
+    for (NSUInteger i=0;i<layout.count;++i) {
+        NSRect box = sky.targets[i].rectValue;
+        assert(NSContainsRect(sky.bounds,box));
+        assert([sky indexAt:NSMakePoint(NSMidX(box),NSMinY(box)+14)]==(NSInteger)i);
+        for (NSUInteger j=0;j<i;++j) assert(!NSIntersectsRect(box,sky.targets[j].rectValue));
+    }
+    assert([sky indexAt:NSZeroPoint]<0);
+    NSTextField *search = [chat valueForKey:@"search"];
+    search.stringValue = @"薄荷";
+    [search.delegate controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:search]];
+    sky = [chat valueForKey:@"sky"];
+    assert([layout isEqual:sky.targets] && sky.matches.count==2 && [sky.matches containsIndex:8]);
+    [sky highlight:8];
+    assert([[[[chat valueForKey:@"preview"] valueForKey:@"title"] stringValue] containsString:@"薄荷"]);
+    NSRect box = sky.targets[8].rectValue;
+    NSPoint click = [sky convertPoint:NSMakePoint(NSMidX(box),NSMinY(box)+14) toView:nil];
+    [sky mouseDown:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:click modifierFlags:0
+        timestamp:0 windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1]];
+    NSView *stack = [chat valueForKey:@"stack"];
+    assert([service.currentConversation.title isEqual:@"清晨备忘"] && ![[chat valueForKey:@"browsing"] boolValue]);
+    assert([[stack.subviews[1] valueForKey:@"opened"] boolValue]);
+}
+
 int main() {
     @autoreleasepool {
         testGeometry();
@@ -1938,6 +1976,8 @@ int main() {
                       [args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
+        testStars();
+        puts("PASS star geometry, hits, filtering, hover and source");
         testCommands();
         puts("PASS Markdown streaming, private copy, commands, IME, two Esc levels and temporary isolation");
         testAura();

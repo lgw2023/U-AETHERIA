@@ -18,6 +18,7 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic, readonly) BOOL ephemeral;
 @property(nonatomic) NSPasteboard *pasteboard;
 - (BOOL)handleCommandKey:(unsigned short)code;
+@property(nonatomic) NSUserDefaults *preferences;
 @property(nonatomic) DockHaptics *haptics;
 @property(nonatomic, copy) void (^endFocus)(void);
 @property(nonatomic) NSInteger focusSeconds;

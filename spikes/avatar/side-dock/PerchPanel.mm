@@ -302,6 +302,7 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_perch.chat) {
         _perch.chat = [[DockChatView alloc] initWithService:_service];
         __weak PerchPanel *weak = self;
+        _perch.chat.preferences = _preferences;
         _perch.chat.haptics = _haptics;
         _perch.chat.command = ^(NSString *command) { [weak command:command]; };
         _perch.chat.endFocus = ^{ [weak endFocus]; };

@@ -1,3 +1,4 @@
+#import "DockConstellation.h"
 #import "DockFeed.h"
 #import "DockMockChatService.h"
 #import "DockMarkdown.h"
@@ -499,6 +500,9 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     DockTool *_pin, *_fold, *_expand;
     NSButton *_send, *_dialogue, *_memories, *_title, *_create;
     DockStack *_tabs, *_threads, *_timeline, *_searchBar;
+    DockConstellation *_sky;
+    DockBookmark *_preview;
+    NSSegmentedControl *_mode;
     NSScrollView *_drawer, *_archive;
     NSTextField *_search, *_empty;
     BOOL _browsing, _choosing;
@@ -594,6 +598,11 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _search.focusRingType = NSFocusRingTypeNone;
     _search.delegate = self;
     [_searchBar addSubview:_search];
+    _mode = [NSSegmentedControl segmentedControlWithLabels:@[@"卡片",@"星象"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeMode:)];
+    _mode.segmentStyle = NSSegmentStyleRounded;
+    _mode.selectedSegment = 0;
+    [_searchBar addSubview:_mode];
     _timeline = [DockStack new];
     _archive = scroll(self,_timeline);
     _temporary = button(_composer,self,@selector(toggleTemporary:),@"切换临时轻语");
@@ -742,16 +751,50 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     if (note.object == _search) [self populateArchive];
 }
 
+- (void)setPreferences:(NSUserDefaults *)preferences {
+    _preferences = preferences;
+    _mode.selectedSegment = [preferences boolForKey:@"constellation"] ? 1 : 0;
+}
+- (void)changeMode:(id)sender {
+    [_preferences setBool:_mode.selectedSegment==1 forKey:@"constellation"];
+    [self populateArchive];
+}
+- (DockBookmark *)bookmark:(DockMemoryLink *)link {
+    __weak DockChatView *weak = self;
+    DockBookmark *card = [[DockBookmark alloc] initWithMemory:link.card archived:YES];
+    card.resize = ^{ [weak arrangeArchive]; };
+    card.jump = ^{ [weak switchTo:link.conversationID message:link.messageIndex]; };
+    [_timeline addSubview:card];
+    return card;
+}
+- (void)previewLink:(DockMemoryLink *)link {
+    [_haptics play:NSHapticFeedbackPatternAlignment];
+    [_preview removeFromSuperview];
+    _preview = [self bookmark:link];
+    [self arrangeArchive];
+    if (!_reducedMotion) {
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @.25;
+        fade.duration = .16;
+        [_preview.layer addAnimation:fade forKey:@"hover"];
+    }
+}
+
 - (void)populateArchive {
     _timeline.subviews = @[];
     __weak DockChatView *weak = self;
-    for (DockMemoryLink *link in [_service memoriesMatching:_search.stringValue]) {
-        DockBookmark *card = [[DockBookmark alloc] initWithMemory:link.card archived:YES];
-        card.resize = ^{ [weak arrangeArchive]; };
-        card.jump = ^{ [weak switchTo:link.conversationID message:link.messageIndex]; };
-        [_timeline addSubview:card];
-    }
-    _empty = _timeline.subviews.count ? nil : label(_timeline,@"没有找到这条记忆，换个词试试。",13);
+    _sky = nil;
+    _preview = nil;
+    NSArray *hits = [_service memoriesMatching:_search.stringValue];
+    if (_mode.selectedSegment==1) {
+        _sky = [DockConstellation new];
+        _sky.preview = ^(DockMemoryLink *link) { [weak previewLink:link]; };
+        _sky.jump = ^(DockMemoryLink *link) { [weak switchTo:link.conversationID message:link.messageIndex]; };
+        [_sky load:_service query:_search.stringValue];
+        [_timeline addSubview:_sky];
+        if (hits.count) _preview = [self bookmark:hits.firstObject];
+    } else for (DockMemoryLink *link in hits) [self bookmark:link];
+    _empty = hits.count ? nil : label(_timeline,@"没有找到这条记忆，换个词试试。",13);
     [self arrangeArchive];
     [_timeline scrollPoint:NSZeroPoint];
 }
@@ -759,8 +802,17 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 - (void)arrangeArchive {
     CGFloat w = NSWidth(self.bounds), y = 2;
     for (DockBookmark *card in _timeline.subviews) {
+        if ((NSView *)card == _sky) {
+            _sky.light = _light;
+            CGFloat height = [_sky arrange:w-8 height:NSHeight(_archive.bounds)-165];
+            _sky.frame = NSMakeRect(2,y,w-8,height);
+            glass(_sky,18,NSColor.clearColor,lilac(_light,.2));
+            y += height+12;
+            continue;
+        }
         if ((NSView *)card == _empty) {
-            _empty.frame = NSMakeRect(4,16,w-8,22);
+            _empty.frame = NSMakeRect(4,y+12,w-8,22);
+            y += 45;
             _empty.textColor = ink(_light,.74);
             break;
         }
@@ -902,7 +954,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     }
     if (_browsing) {
         _searchBar.frame = NSMakeRect(2,99,w-8,34);
-        _search.frame = NSMakeRect(14,7,w-36,20);
+        _search.frame = NSMakeRect(14,7,MAX(1,w-145),20);
+        _mode.frame = NSMakeRect(w-126,2,113,30);
         _archive.frame = NSMakeRect(0,148,w,MAX(1,h-148));
         [self arrangeArchive];
         return 148;
