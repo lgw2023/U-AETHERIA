@@ -253,7 +253,9 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   assert.match(mixed, /保留原有姓名/)
   assert.doesNotMatch(mixed, /全部属于第三方|我订票|小林/)
   assert.doesNotMatch(naturalInstructions({ ...doc, turns: [], memory: [own] }), /保留原有姓名|全部属于第三方/)
-  for (const prompt of [empty, system]) {
+  for (const prompt of [empty, system, mixed]) {
+    assert.match(prompt, /不得编造共同经历或第三方互动/)
+    assert.match(prompt, /不要断言用户从未提过/)
     assert.match(prompt, /只在开头写一次/)
     assert.match(prompt, /不要写结束标签/)
     for (const label of ['neutral','happy','surprised','shy','pout','annoyed','warm_laugh','serious','sad','comfort'])
