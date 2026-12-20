@@ -5,33 +5,76 @@
     NSMutableArray<DockMemoryLink *> *_links;
     NSMutableArray<NSString *> *_labels;
     NSInteger _hover;
+    NSArray<NSString *> *_topics;
+    NSMutableIndexSet *_starts;
+    NSButton *_clear;
+    BOOL _dense, _filtering;
+    CGFloat _header, _rowHeight;
+    NSInteger _columns;
 }
 - (BOOL)isFlipped { return YES; }
 
-// Each arc has a conversation hub between two memories. A single memory
-// gets a date satellite. Preserve archive order even after a thread jump.
+- (NSButton *)chip:(NSString *)title key:(NSString *)key {
+    NSButton *b = [NSButton buttonWithTitle:title target:self action:@selector(choose:)];
+    b.identifier = key;
+    b.bordered = NO;
+    b.wantsLayer = YES;
+    b.layer.cornerRadius = 11;
+    b.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+    b.lineBreakMode = NSLineBreakByTruncatingTail;
+    b.toolTip = title;
+    [self addSubview:b];
+    return b;
+}
+- (void)choose:(NSButton *)button {
+    if (_selectTopic) _selectTopic(button.identifier, button == _clear);
+}
 - (void)load:(id<DockChatService>)service query:(NSString *)query {
+    self.subviews = @[];
+    _clear = nil;
     NSMutableOrderedSet *ids = [NSMutableOrderedSet orderedSet];
     NSMutableDictionary *titles = [NSMutableDictionary dictionary];
     for (DockConversation *thread in service.conversations) titles[thread.identifier] = thread.title;
     NSArray *all = [service memoriesMatching:@""];
     for (DockMemoryLink *link in all) [ids addObject:link.conversationID];
-    NSArray *filtered = [service memoriesMatching:query];
+    _topics = ids.array;
+    if (_topic && ![ids containsObject:_topic]) _topic = nil;
+    if (all.count) {
+        [self chip:@"全部" key:nil];
+        for (NSString *key in ids) [self chip:titles[key] ?: @"会话" key:key];
+    }
+    _dense = all.count > 8;
+    _filtering = [query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+    NSMutableDictionary<NSString *,NSMutableIndexSet *> *filtered = [NSMutableDictionary dictionary];
+    for (DockMemoryLink *link in [service memoriesMatching:query]) {
+        if (!filtered[link.conversationID]) filtered[link.conversationID] = [NSMutableIndexSet indexSet];
+        [filtered[link.conversationID] addIndex:link.messageIndex];
+    }
     NSMutableIndexSet *hits = [NSMutableIndexSet indexSet];
+    _starts = [NSMutableIndexSet indexSet];
     _links = [NSMutableArray array];
     _labels = [NSMutableArray array];
     for (NSString *key in ids) {
+        if (_topic && ![_topic isEqual:key]) continue;
         NSMutableArray<DockMemoryLink *> *group = [NSMutableArray array];
         for (DockMemoryLink *link in all) if ([key isEqual:link.conversationID]) [group addObject:link];
+        if (_dense) {
+            [_starts addIndex:_links.count];
+            for (DockMemoryLink *link in group) {
+                if ([filtered[key] containsIndex:link.messageIndex]) [hits addIndex:_links.count];
+                [_links addObject:link];
+                [_labels addObject:link.card.title];
+            }
+            continue;
+        }
+        // Small archives retain the M8 conversation hubs and date satellites.
         for (NSUInteger i=0; i<group.count; i+=2) {
             DockMemoryLink *a = group[i], *b = group[MIN(i+1,group.count-1)];
             NSString *date = [a.card.source componentsSeparatedByString:@" "].firstObject;
             NSUInteger base = _links.count;
-            BOOL first = NO, last = NO;
-            for (DockMemoryLink *hit in filtered) if ([key isEqual:hit.conversationID]) {
-                first |= hit.messageIndex == a.messageIndex;
-                last |= hit.messageIndex == b.messageIndex;
-            }
+            [_starts addIndex:base];
+            BOOL first = [filtered[key] containsIndex:a.messageIndex];
+            BOOL last = [filtered[key] containsIndex:b.messageIndex];
             [_links addObjectsFromArray:@[a, first ? a : b, b]];
             [_labels addObjectsFromArray:@[a.card.title,titles[key] ?: @"会话",a == b ? date : b.card.title]];
             if (first) [hits addIndex:base];
@@ -40,23 +83,84 @@
         }
     }
     _matches = hits;
+    _firstMatch = hits.count ? _links[hits.firstIndex] : nil;
+    if (!hits.count) {
+        [_links removeAllObjects];
+        if (_filtering || _topic) _clear = [self chip:@"清除筛选" key:nil];
+    }
     _hover = -1;
     self.needsDisplay = YES;
 }
+
+// Reserve one text lane per row. Hover takes precedence over search, then
+// primary stars. The remaining points never move when the pointer moves.
+- (void)placeLabels:(CGFloat)width {
+    NSMutableArray<NSValue *> *labels = [NSMutableArray array];
+    for (NSValue *value in _targets) {
+        NSRect box = value.rectValue;
+        NSRect label = NSMakeRect(NSMinX(box),NSMinY(box)+29,NSWidth(box),19);
+        [labels addObject:[NSValue valueWithRect:_dense ? NSZeroRect : label]];
+    }
+    if (_dense) {
+        CGFloat w = MIN(92.,width-16);
+        for (int pass=0;pass<3;++pass) for (NSUInteger i=0;i<_targets.count;++i) {
+            BOOL primary = [_starts containsIndex:i] || i%3==1;
+            if (pass==0 ? (NSInteger)i!=_hover : pass==1 ? !_filtering || ![_matches containsIndex:i] : !primary)
+                continue;
+            NSPoint p = [self center:i];
+            CGFloat lane = _header+_rowHeight*(i/_columns+.36)+21;
+            NSRect rect = NSMakeRect(MAX(8,MIN(width-w-8,p.x-w/2)),lane,w,17);
+            BOOL free = YES;
+            for (NSValue *other in labels)
+                if (NSIntersectsRect(NSInsetRect(rect,-3,-1),other.rectValue)) { free = NO; break; }
+            if (free) labels[i] = [NSValue valueWithRect:rect];
+        }
+    }
+    _labelRects = labels;
+}
 - (CGFloat)arrange:(CGFloat)width height:(CGFloat)height {
-    NSInteger rows = _links.count/3;
-    CGFloat step = MAX(100.,MIN(152.,height/MAX(1,rows)));
+    CGFloat x = 8, y = 9;
+    NSColor *ink = _light ? [NSColor colorWithSRGBRed:.2 green:.14 blue:.56 alpha:1] : NSColor.whiteColor;
+    for (NSButton *b in self.subviews) {
+        BOOL chosen = b == _clear || [b.identifier isEqual:_topic] || (!b.identifier && !_topic);
+        b.contentTintColor = ink;
+        b.layer.backgroundColor = [ink colorWithAlphaComponent:chosen ? .20 : .055].CGColor;
+        CGFloat w = MIN(90,ceil([b.title sizeWithAttributes:@{NSFontAttributeName:b.font}].width)+20);
+        if (x+w > width-8) { x = 8; y += 26; }
+        b.frame = NSMakeRect(x,y,w,22);
+        x += w+4;
+    }
+    _header = _topics.count ? y+31 : 0;
+    CGFloat area = MAX(160,height-_header);
+    if (_clear) _clear.frame = NSMakeRect((width-88)/2,_header+area/2+16,88,22);
     NSMutableArray *rects = [NSMutableArray array];
-    const CGFloat offsets[][3] = {{.56,.19,.39},{.19,.56,.33},{.35,.17,.58}};
-    const CGFloat drift[][3] = {{0,-.04,-.035},{.045,.04,.005},{0,-.025,-.01}};
-    for (NSInteger r=0; r<rows; ++r) for (int j=0;j<3;++j) {
-        CGFloat x = width*((j+.5)/3+drift[r%3][j]);
-        CGFloat y = step*(r+offsets[r%3][j]);
-        [rects addObject:[NSValue valueWithRect:NSMakeRect(x-width*.123,y-14,width*.246,48)]];
+    if (_dense) {
+        NSInteger columns = _columns = MAX(1,MIN(_topic ? 4 : 6,(NSInteger)(width/52)));
+        NSInteger rows = (_links.count+columns-1)/columns;
+        CGFloat dx = width/columns, dy = _rowHeight = MAX(72.,area/MAX(1,rows));
+        for (NSInteger i=0;i<(NSInteger)_links.count;i++) {
+            NSInteger row = i/columns, col = row%2 ? columns-1-i%columns : i%columns;
+            CGFloat px = dx*(col+.5)+5*sin(2.3*i);
+            CGFloat py = _header+dy*(row+.36)+6*cos(i*2.6);
+            [rects addObject:[NSValue valueWithRect:NSMakeRect(px-15,py-14,30,29)]];
+        }
+        area = MAX(area,rows*dy);
+    } else if (_links.count) {
+        NSInteger rows = _links.count/3;
+        CGFloat step = MAX(100.,MIN(_topic ? 260. : 152.,area/rows));
+        const CGFloat offsets[][3] = {{.56,.19,.39},{.19,.56,.33},{.35,.17,.58}};
+        const CGFloat drift[][3] = {{0,-.04,-.035},{.045,.04,.005},{0,-.025,-.01}};
+        for (NSInteger r=0; r<rows; ++r) for (int j=0;j<3;++j) {
+            CGFloat px = width*((j+.5)/3+drift[r%3][j]);
+            CGFloat py = _header+step*(r+offsets[r%3][j]);
+            [rects addObject:[NSValue valueWithRect:NSMakeRect(px-width*.123,py-14,width*.246,48)]];
+        }
+        area = step*rows;
     }
     _targets = rects;
+    [self placeLabels:width];
     self.needsDisplay = YES;
-    return step*rows;
+    return _header+area;
 }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -75,7 +179,9 @@
 }
 - (void)highlight:(NSInteger)i {
     if (_hover == i) return;
+    if (i >= (NSInteger)_links.count) return;
     _hover = i;
+    [self placeLabels:NSWidth(self.bounds)];
     self.needsDisplay = YES;
     if (i>=0 && _preview) _preview(_links[i]);
 }
@@ -113,8 +219,25 @@
         [[tone colorWithAlphaComponent:.16+.06*(i%5)] setFill];
         [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(fmod(i*137.1,w),fmod(i*i*19.1,h),size,size)] fill];
     }
-    for (NSInteger i=0;i<(NSInteger)_targets.count;++i) {
-        if (i%3==2) continue;
+    if (!_targets.count) {
+        NSString *message = _topics.count ? @"星光藏起来了，换个词找找看。" : @"聊过的点滴，会在这里慢慢成星。";
+        NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+        style.alignment = NSTextAlignmentCenter;
+        [message drawInRect:NSMakeRect(8,(h+_header)/2-15,w-16,24) withAttributes:@{
+            NSFontAttributeName:[NSFont systemFontOfSize:13],NSForegroundColorAttributeName:tone,
+            NSParagraphStyleAttributeName:style}];
+        return;
+    }
+    [NSGraphicsContext saveGraphicsState];
+    if (_dense) {
+        NSBezierPath *rails = [NSBezierPath bezierPathWithRect:self.bounds];
+        rails.windingRule = NSWindingRuleEvenOdd;
+        for (NSValue *v in _labelRects)
+            if (!NSIsEmptyRect(v.rectValue)) [rails appendBezierPathWithRect:v.rectValue];
+        [rails addClip];
+    }
+    for (NSInteger i=0;i+1<(NSInteger)_targets.count;++i) {
+        if ([_starts containsIndex:i+1]) continue;
         BOOL lit = i==_hover || i+1==_hover;
         BOOL match = [_matches containsIndex:i] && [_matches containsIndex:i+1];
         [[(lit ? flare : tone) colorWithAlphaComponent:lit ? 1 : match ? .82 : _light ? .35 : .19] setStroke];
@@ -124,10 +247,12 @@
         [arc lineToPoint:[self center:i+1]];
         [arc stroke];
     }
+    [NSGraphicsContext restoreGraphicsState];
     for (NSInteger i=0;i<(NSInteger)_targets.count;++i) {
         NSPoint p = [self center:i];
         BOOL lit = i==_hover, bright = lit || [_matches containsIndex:i];
-        CGFloat r = lit ? 11 : i%3==1 ? 6 : 8;
+        NSRect label = _labelRects[i].rectValue;
+        CGFloat r = lit ? 11 : _dense ? (NSIsEmptyRect(label) ? 3.6 : 8) : i%3==1 ? 6 : 8;
         mist(p,r*2.6,lit ? .55 : bright ? .31 : .08);
         NSColor *ink = [(lit || i%3!=1 ? flare : tone) colorWithAlphaComponent:bright ? 1 : _light ? .58 : .34];
         [ink setFill];
@@ -145,12 +270,12 @@
             ring.lineWidth = .75;
             [ring stroke];
         }
+        if (NSIsEmptyRect(label)) continue;
         NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
         style.alignment = NSTextAlignmentCenter;
         style.lineBreakMode = NSLineBreakByTruncatingTail;
-        NSRect box = _targets[i].rectValue;
-        [_labels[i] drawInRect:NSMakeRect(NSMinX(box),p.y+15,NSWidth(box),19) withAttributes:@{
-            NSFontAttributeName:[NSFont systemFontOfSize:i%3==1 ? 11 : 12.5 weight:NSFontWeightMedium],
+        [_labels[i] drawInRect:label withAttributes:@{
+            NSFontAttributeName:[NSFont systemFontOfSize:_dense ? 11.5 : i%3==1 ? 11 : 12.5 weight:NSFontWeightMedium],
             NSForegroundColorAttributeName:ink,NSParagraphStyleAttributeName:style}];
     }
 }

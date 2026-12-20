@@ -900,18 +900,27 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 - (void)populateArchive {
     _timeline.subviews = @[];
     __weak DockChatView *weak = self;
+    NSString *topic = _sky.topic;
     _sky = nil;
     _preview = nil;
     NSArray *hits = [_service memoriesMatching:_search.stringValue];
     if (_mode.selectedSegment==1) {
         _sky = [DockConstellation new];
+        _sky.topic = topic;
+        _sky.selectTopic = ^(NSString *key, BOOL clear) {
+            DockChatView *chat = weak;
+            if (!chat) return;
+            chat->_sky.topic = key;
+            if (clear) chat->_search.stringValue = @"";
+            [chat populateArchive];
+        };
         _sky.preview = ^(DockMemoryLink *link) { [weak previewLink:link]; };
         _sky.jump = ^(DockMemoryLink *link) { [weak switchTo:link.conversationID message:link.messageIndex]; };
         [_sky load:_service query:_search.stringValue];
         [_timeline addSubview:_sky];
-        if (hits.count) _preview = [self bookmark:hits.firstObject];
+        if (_sky.firstMatch) _preview = [self bookmark:_sky.firstMatch];
     } else for (DockMemoryLink *link in hits) [self bookmark:link];
-    _empty = hits.count ? nil : label(_timeline,@"没有找到这条记忆，换个词试试。",13);
+    _empty = (_sky || hits.count) ? nil : label(_timeline,@"没有找到这条记忆，换个词试试。",13);
     [self arrangeArchive];
     [_timeline scrollPoint:NSZeroPoint];
 }

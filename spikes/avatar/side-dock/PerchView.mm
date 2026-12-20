@@ -100,6 +100,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     CAGradientLayer *_reflection, *_aura;
     CAShapeLayer *_reception;
     CAShapeLayer *_arc;
+    CALayer *_hud;
     CATextLayer *_clock, *_sound, *_count;
     CATextLayer *_hint;
     DockExpressionState _tone;
@@ -346,27 +347,30 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _arc.shadowOpacity = .9;
     _arc.opacity = 0;
     [root addSublayer:_arc];
+    _hud = [CALayer layer];
+    _hud.zPosition = 2;
+    [root addSublayer:_hud];
     _clock = [CATextLayer layer];
     _clock.alignmentMode = kCAAlignmentCenter;
     _clock.contentsScale = 3;
     _clock.cornerRadius = 11;
     _clock.zPosition = 2;
     _clock.opacity = 0;
-    [root addSublayer:_clock];
+    [_hud addSublayer:_clock];
     _sound = [CATextLayer layer];
     _sound.contentsScale = 3;
     _sound.alignmentMode = kCAAlignmentCenter;
     _sound.cornerRadius = 11;
     _sound.zPosition = 2;
     _sound.hidden = YES;
-    [root addSublayer:_sound];
+    [_hud addSublayer:_sound];
     _count = [CATextLayer layer];
     _count.alignmentMode = kCAAlignmentCenter;
     _count.zPosition = 2;
     _count.contentsScale = 3;
     _count.cornerRadius = 9;
     _count.hidden = YES;
-    [root addSublayer:_count];
+    [_hud addSublayer:_count];
     _hint = [CATextLayer layer];
     _hint.alignmentMode = kCAAlignmentCenter;
     _hint.contentsScale = 3;
@@ -591,15 +595,15 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     if (_hoveringPerch == hovering) return;
     _hoveringPerch = hovering;
     [self syncBlink];
-    [self refreshSound];
+    [self refreshHUD];
 }
 
 - (void)setSoundName:(NSString *)soundName {
     _soundName = [soundName copy];
     _chat.soundName = soundName;
-    [self refreshSound];
+    [self refreshHUD];
 }
-- (void)refreshSound {
+- (void)refreshHUD {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _count.hidden = !_hoveringPerch || !_chat.noteCount || _expansion>0 || _feeding;
@@ -607,7 +611,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         _count.string = [[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"✦ %lu",_chat.noteCount]
             attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],
                 NSForegroundColorAttributeName:_light ? NSColor.systemIndigoColor : NSColor.whiteColor,
-                NSBaselineOffsetAttributeName:@(-2)}];
+                NSBaselineOffsetAttributeName:@(0)}];
     }
     _sound.hidden = !_hoveringPerch || !_soundName || _expansion>0 || _feeding;
     if (!_sound.hidden) {
@@ -615,12 +619,38 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
             [NSString stringWithFormat:@"✦ %@ · 点击静音",_soundName] attributes:@{
             NSFontAttributeName:[NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium],
             NSForegroundColorAttributeName:_light ? NSColor.systemIndigoColor : NSColor.whiteColor,
-            NSBaselineOffsetAttributeName:@(-3)}];
+            NSBaselineOffsetAttributeName:@(-1)}];
     }
+    // The tallest fitted pose reaches y=58.54 at maximum hover lean.
+    // Keep all three pills below y=56, including their two-point gutters.
+    BOOL left = _dockSide == PerchLeft;
+    CGFloat top = 56;
+    _hud.frame = self.bounds;
+    _hud.hidden = YES;
+    for (CATextLayer *pill in @[_sound, _clock, _count]) {
+        if (pill.hidden || !pill.opacity) continue;
+        _hud.hidden = NO;
+        CGFloat w = pill == _count ? 40 : pill == _sound ? 120 : 114;
+        CGFloat h = pill == _count ? 14 : 17;
+        pill.cornerRadius = h/2;
+        pill.frame = CGRectMake(left ? 6 : NSWidth(self.bounds)-6-w,top-h,w,h);
+        top -= h+2;
+    }
+    // Move the breathing marker atomically, never sweep it across text.
+    CGPoint origin = self.dualPose ? glintPoint(_amount,_dockSide,_motionPaused)
+                                  : CGPointMake(dockX(112,_dockSide),69);
+    if (left) origin.x += NSWidth(self.bounds)-width;
+    CGFloat scale = self.dualPose && !_motionPaused ? 1+.16*MIN(1.,_amount/lift) : 1;
+    if (!_hud.hidden) {
+        origin = CGPointMake(dockX(15,_dockSide),height-15);
+        scale = .75;
+    }
+    _beacon.position = origin;
+    _beacon.affineTransform = CGAffineTransformMakeScale(scale,scale);
     [CATransaction commit];
 }
 - (BOOL)muteAt:(NSPoint)point {
-    return !_sound.hidden && NSPointInRect(point,_sound.frame);
+    return !_hud.hidden && !_sound.hidden && NSPointInRect(point,_sound.frame);
 }
 
 - (void)setMood:(DockExpressionState)state hold:(NSTimeInterval)hold {
@@ -769,7 +799,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         _clock.string = [[NSAttributedString alloc] initWithString:text attributes:@{
             NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
             NSForegroundColorAttributeName:_light ? NSColor.systemIndigoColor : NSColor.whiteColor,
-            NSBaselineOffsetAttributeName:@(-3)}];
+            NSBaselineOffsetAttributeName:@(-1)}];
     }
     float opacity = hover && seconds ? 1 : 0;
     if (_clock.opacity != opacity && !_motionPaused && seconds) {
@@ -778,7 +808,9 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         fade.duration = .18;
         [_clock addAnimation:fade forKey:@"hover"];
     }
+    if (!opacity) [_clock removeAnimationForKey:@"hover"];
     _clock.opacity = opacity;
+    [self refreshHUD];
     [CATransaction commit];
 }
 
@@ -969,10 +1001,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _arc.frame = self.bounds;
     _arc.path = curve;
     _arc.hidden = _clock.hidden = t > 0 || _feeding;
-    _count.frame = CGRectMake(side == PerchLeft ? 7 : w-39,208,32,18);
-    _sound.frame = CGRectMake(side == PerchLeft ? 6 : w-126,44,120,22);
-    [self refreshSound];
-    _clock.frame = CGRectMake(side == PerchLeft ? 8 : w-124,17,116,22);
+    [self refreshHUD];
     _halo.path = curve;
     _reception.hidden = !_feeding;
     _reception.frame = self.bounds;
@@ -1013,19 +1042,13 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _beacon.hidden = t > 0 || _feeding;
     CGPoint origin = dual ? glintPoint(amount, side, _motionPaused) : CGPointMake(dockX(112,side),69);
     if (side == PerchLeft) origin.x += w-width;
-    _beacon.position = CGPointMake(mix(origin.x,mirror(margin + 76),t),
-                                                     mix(origin.y,h-66,t));
     _ripple.position = CGPointMake(mix(origin.x,mirror(margin+76),t),
                                    mix(origin.y,h-(dual ? ledge : 76)-13,t));
-    if (dual && !t) {
-        CGFloat scale = _motionPaused ? 1 : 1+.16*progress;
-        _beacon.affineTransform = CGAffineTransformMakeScale(scale,scale);
-    }
     if (dual) {
         // Clip a short reflection to the glass stroke. Its clear surroundings
         // never take part in picking, on either edge.
         BOOL atTop = t > .5;
-        CGPoint center = atTop ? _rest.position : _beacon.position;
+        CGPoint center = atTop ? _rest.position : origin;
         CGRect strip = atTop ? CGRectMake(center.x-54,center.y-16,108,20)
                              : CGRectMake(center.x-40,center.y-30,80,60);
         _catchLight.frame = strip;
@@ -1073,6 +1096,10 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 }
 
 - (BOOL)retainsHoverAt:(NSPoint)point {
+    if (!_hud.hidden) {
+        for (CALayer *pill in _hud.sublayers)
+            if (!pill.hidden && pill.opacity && NSPointInRect(point,NSInsetRect(pill.frame,-5,-5))) return YES;
+    }
     return CGPathContainsPoint(_exitBand, nullptr, point, false)
         || [_avatar nearPointInParent:point radius:hysteresis];
 }

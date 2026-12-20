@@ -906,7 +906,7 @@ static NSRect safeArea(NSScreen *screen) {
         _hovering = inside;
         [self refreshFocus];
     }
-    _perch.hoveringPerch = hit;
+    _perch.hoveringPerch = inside;
     CGFloat target = inside ? perch::lift : _item ? perch::lift*.63 : 0;
     [self animateLift:target];
 }

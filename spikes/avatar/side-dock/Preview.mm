@@ -1,3 +1,4 @@
+#import "DockScaleFixture.h"
 #import "ExpressionAudit.h"
 #import "DockChatView.h"
 #import "DockConstellation.h"
@@ -364,15 +365,49 @@ static BOOL feedSheets(NSString *dir, NSDictionary *images) {
     });
 }
 
-enum SheetKind { Markdown, Slash, Stars, Sound, Notes };
+static BOOL hudSheet(NSString *dir, NSDictionary *images) {
+    return sheet([dir stringByAppendingPathComponent:@"state1-hud-fix.png"],602,641,^(CGContextRef c) {
+        for (int col=0;col<3;++col) for (int row=0;row<2;++row) {
+            BOOL light = col>0;
+            PerchView *v = [[PerchView alloc] initWithImages:images];
+            v.chat = [[DockChatView alloc] initWithService:scaleArchive(NO)];
+            pinThree(v.chat);
+            v.motionPaused = NO;
+            v.materialMode = light ? PerchLight : PerchDark;
+            v.dockSide = row ? PerchLeft : PerchRight;
+            [v displayExtension:perch::lift];
+            v.soundName = @"静夜细雨";
+            v.hoveringPerch = YES;
+            [v focusRemaining:1070 total:1500 hover:YES];
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,col*201,row*321);
+            CGRect cell = CGRectMake(0,0,200,320);
+            CGContextClipToRect(c,cell);
+            if (col==2) {
+                CGContextSetGrayFillColor(c,1,1);
+                CGContextFillRect(c,cell);
+            } else backdrop(c,light,NO);
+            NSString *caption = [NSString stringWithFormat:@"%@   /   %@",@[@"深空",@"浅雾",@"纯白"][col],
+                                  row ? @"左侧停靠" : @"右侧停靠"];
+            [caption drawAtPoint:{16,287} withAttributes:@{
+                NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
+                NSForegroundColorAttributeName:light ? NSColor.darkGrayColor : NSColor.whiteColor}];
+            CGContextTranslateCTM(c,row ? 0 : 200-perch::width,13);
+            [v.subviews[1].layer renderInContext:c];
+            CGContextRestoreGState(c);
+        }
+    });
+}
+
+enum SheetKind { Markdown, Slash, Stars, Sound, Notes, Scale };
 
 static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
     BOOL markdown = kind==Markdown;
     NSString *file = @[@"markdown-code.png",@"slash-ephemeral.png",@"constellation.png",
-        @"soundscape-focus.png",@"notes-voice-slash.png"][kind];
-    int columns = kind==Stars ? 3 : 2;
+        @"soundscape-focus.png",@"notes-voice-slash.png",@"constellation-scale.png"][kind];
+    int columns = (kind==Stars || kind==Scale) ? 3 : 2;
     int rows = kind==Stars ? 1 : 2;
-    int height = kind==Stars ? 1000 : 716;
+    int height = kind==Scale ? 1024 : kind==Stars ? 1000 : 716;
     int width = kind==Sound ? 688 : 496;
     __block BOOL ok = YES;
     NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
@@ -380,7 +415,7 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
                          (height+1)*rows-1,^(CGContextRef c) {
         for (int row=0;row<rows;++row) for (int col=0;col<(kind==Sound ? 1 : columns);++col) {
             BOOL light = kind==Stars ? col>0 : row, white = kind==Stars && col==2;
-            BOOL blade = (markdown && col) || kind==Stars;
+            BOOL blade = (markdown && col) || kind==Stars || kind==Scale;
             PerchView *view = [[PerchView alloc] initWithImages:images];
             NSRect frame = NSMakeRect(0,0,blade ? 484 : 448,blade ? height-28 : 552+(view.dualPose ? perch::restInset : 0));
             NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
@@ -391,7 +426,7 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
             view.motionPaused = YES;
             view.materialMode = light ? PerchLight : PerchDark;
             view.dockSide = row ? PerchLeft : PerchRight;
-            DockMockChatService *service = [DockMockChatService new];
+            DockMockChatService *service = kind==Scale ? scaleArchive(col==0) : [DockMockChatService new];
             if (markdown) {
                 [service createConversation];
                 [service appendOpening:[[DockMessage alloc] initWithText:DockCodeDemo() fromUser:NO memory:nil]];
@@ -401,17 +436,27 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
             chat.blade = blade;
             view.expansion = 1;
             [view layoutSubtreeIfNeeded];
-            if (kind==Stars) {
+            if (kind==Stars || kind==Scale) {
                 NSButton *b = findButton(chat,@"记忆星匣");
                 [b sendAction:b.action to:b.target];
                 NSSegmentedControl *mode = [chat valueForKey:@"mode"];
                 NSTextField *search = [chat valueForKey:@"search"];
-                search.stringValue = col==2 ? @"薄荷" : col==1 ? @"听雨" : @"";
+                search.stringValue = kind==Scale ? @"" : col==2 ? @"薄荷" : col==1 ? @"听雨" : @"";
                 mode.selectedSegment = 1;
                 [mode sendAction:mode.action to:mode.target];
                 DockConstellation *sky = [chat valueForKey:@"sky"];
-                [sky highlight:col==2 ? 8 : col==1 ? 5 : 0];
-                if (!sky.matches.count) ok = NO;
+                if (kind==Scale) {
+                    if (col==2) {
+                        NSButton *chip = findButton(sky,@"旅行手帐");
+                        [chip sendAction:chip.action to:chip.target];
+                        sky = [chat valueForKey:@"sky"];
+                    }
+                    if (sky.targets.count!=(col==0 ? 0 : col==1 ? 36 : 12)) ok = NO;
+                    if (col) [sky highlight:5];
+                } else {
+                    [sky highlight:col==2 ? 8 : col==1 ? 5 : 0];
+                    if (!sky.matches.count) ok = NO;
+                }
             } else if (kind==Sound) {
                 chat.focusSeconds = 1070;
                 view.soundName = @"静夜细雨";
@@ -723,6 +768,7 @@ int main() {
         }
         if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
         NSString *dir = [args[1] stringByDeletingLastPathComponent];
+        if (!hudSheet(dir,images) || !chatSheet(dir,images,Scale)) return 1;
         for (SheetKind kind : {Markdown,Slash,Stars,Sound,Notes}) if (!chatSheet(dir,images,kind)) return 1;
         if (!focusSheet(dir,images) || !feedSheets(dir,images) || !proactive(dir,images) || !expressions(dir,images)) return 1;
         for (int pair : {0,1,2,3,4,5,6,7}) {

@@ -41,7 +41,7 @@ struct DSP {
             bool on = scene == i+1;
             gains[i].set(on, on ? 52800 : 33600);
         }
-        level.set(volume==1 ? .085f : volume==2 ? .055f : .035f,4800);
+        level.set(volume==1 ? .085f : volume==2 ? .035f : .055f,4800);
     }
     void ring() {
         chime = 57600;

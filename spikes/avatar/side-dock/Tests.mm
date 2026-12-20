@@ -1,3 +1,4 @@
+#import "DockScaleFixture.h"
 #import "DockConstellation.h"
 #import "DockSound.h"
 #import "DockDSP.h"
@@ -2078,6 +2079,143 @@ static void testVoiceAndNotes() {
     [prefs removePersistentDomainForName:domain];
 }
 
+static void testHUD(NSDictionary *images) {
+    PerchView *v = [[PerchView alloc] initWithImages:images];
+    v.chat = [[DockChatView alloc] initWithService:scaleArchive(NO)];
+    pinThree(v.chat);
+    assert(v.chat.noteCount==3);
+    v.soundName = @"静夜细雨";
+    for (auto side : {PerchLeft,PerchRight}) for (BOOL paused : {YES,NO}) {
+        v.dockSide = side;
+        v.motionPaused = paused;
+        v.hoveringPerch = YES;
+        [v focusRemaining:1070 total:1500 hover:YES];
+        CALayer *hud = [v valueForKey:@"hud"], *avatar = [v valueForKey:@"avatar"];
+        CALayer *star = [v valueForKey:@"beacon"];
+        for (CGFloat amount : {0.,6.,12.}) {
+            [v displayExtension:amount];
+            assert(!hud.hidden && hud.sublayers.count==3 && !star.hidden);
+            assert(NSContainsRect(v.bounds,star.frame));
+            for (CALayer *pill in hud.sublayers) {
+                NSRect box = pill.frame;
+                assert(!pill.hidden && pill.opacity && NSContainsRect(NSInsetRect(v.bounds,3,3),box));
+                assert(side==PerchLeft ? NSMinX(box)==6 : NSMaxX(box)==126);
+                assert(!NSIntersectsRect(box,avatar.frame) && !NSIntersectsRect(box,star.frame));
+                for (CALayer *other in hud.sublayers) if (other!=pill)
+                    assert(!NSIntersectsRect(box,other.frame));
+            }
+        }
+        v.hoveringPerch = NO;
+        [v focusRemaining:1070 total:1500 hover:NO];
+        assert(hud.hidden && star.position.y<100);
+    }
+}
+
+static void testAcoustics() {
+    using namespace dock;
+    for (int scene : {1,2,3}) {
+        double previous = 0;
+        for (int volume : {2,0,1}) { // 柔 / 轻 / 中, same seed and steady-state interval
+            DSP dsp;
+            dsp.select(scene,volume);
+            double sum = 0, squares = 0, peak = 0, delta = 0, last = 0;
+            constexpr int count = rate*10;
+            for (int i=-2*rate;i<count;++i) {
+                double x = dsp.next();
+                assert(std::isfinite(x));
+                peak = std::max(peak,fabs(x));
+                delta = std::max(delta,fabs(x-last));
+                last = x;
+                if (i>=0) { sum += x; squares += x*x; }
+            }
+            double rms = sqrt(squares/count), dc = sum/count;
+            NSLog(@"DSP %d/%d rms %.6f peak %.6f dc %.6f delta %.6f",scene,volume,rms,peak,dc,delta);
+            assert(rms>.003 && rms<.035 && peak<.90 && fabs(dc)<.0015 && delta<.05);
+            if (previous) {
+                double db = 20*log10(rms/previous);
+                assert(db>3 && db<4.5);
+            }
+            previous = rms;
+        }
+        for (int other : {1,2,3}) if (other!=scene) {
+            DSP dsp;
+            double last = 0;
+            for (int step : {scene,other,0}) {
+                if (step) dsp.select(step,1); else dsp.stop();
+                for (int i=0;i<2*rate;++i) {
+                    double x = dsp.next();
+                    assert(std::isfinite(x) && fabs(x)<.90 && fabs(x-last)<.05);
+                    if (step==other && i==rate/3) assert(dsp.gains[scene-1].value>0 && dsp.gains[other-1].value>0);
+                    last = x;
+                }
+            }
+            assert(last==0);
+        }
+    }
+    DSP bell;
+    bell.select(0,1);
+    bell.ring();
+    double last = 0;
+    for (int i=0;i<2*rate;i++) {
+        double x = bell.next();
+        assert(fabs(x-last)<.01);
+        if (i>=56640) assert(fabs(x)<.000001);
+        if (i>=57600) assert(!x);
+        last = x;
+    }
+}
+
+static void checkSky(DockConstellation *sky) {
+    NSRect safe = NSInsetRect(sky.bounds,5,5);
+    NSUInteger visible = 0;
+    for (NSUInteger i=0;i<sky.targets.count;i++) {
+        NSRect box = sky.targets[i].rectValue, label = sky.labelRects[i].rectValue;
+        assert(NSContainsRect(safe,box));
+        assert([sky indexAt:NSMakePoint(NSMidX(box),NSMinY(box)+14)]==(NSInteger)i);
+        if (NSIsEmptyRect(label)) continue;
+        visible++;
+        assert(NSContainsRect(safe,label));
+        for (NSUInteger j=0;j<sky.targets.count;j++) {
+            assert(!NSIntersectsRect(label,sky.labelRects[j].rectValue) || i==j);
+            assert(!NSIntersectsRect(label,NSInsetRect(sky.targets[j].rectValue,1,1)));
+        }
+    }
+    assert(visible>=3 && visible<sky.targets.count);
+}
+
+static void testScaleArchive() {
+    DockChatView *chat = [[DockChatView alloc] initWithService:scaleArchive(NO)];
+    chat.blade = YES;
+    chat.reducedMotion = YES;
+    press(chat,@"记忆星匣");
+    NSSegmentedControl *mode = [chat valueForKey:@"mode"];
+    mode.selectedSegment = 1;
+    [mode sendAction:mode.action to:mode.target];
+    DockConstellation *sky = [chat valueForKey:@"sky"];
+    NSArray *layout = sky.targets;
+    assert(layout.count==36);
+    checkSky(sky);
+    for (int i=0;i<36;++i) {
+        [sky highlight:i];
+        assert(!NSIsEmptyRect(sky.labelRects[i].rectValue) && [layout isEqual:sky.targets]);
+        checkSky(sky);
+    }
+    press(sky,@"窗台花园");
+    sky = [chat valueForKey:@"sky"];
+    assert(sky.targets.count==12 && [sky.firstMatch.card.title containsString:@"薄荷"]);
+    checkSky(sky);
+    NSTextField *search = [chat valueForKey:@"search"];
+    search.stringValue = @"晚舟";
+    [search.delegate controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:search]];
+    sky = [chat valueForKey:@"sky"];
+    assert(!sky.targets.count && ![chat valueForKey:@"preview"]);
+    press(sky,@"清除筛选");
+    sky = [chat valueForKey:@"sky"];
+    assert(!search.stringValue.length && [layout isEqual:sky.targets]);
+    [sky load:scaleArchive(YES) query:@""];
+    assert([sky arrange:336 height:330]>=160 && !sky.targets.count && !sky.firstMatch);
+}
+
 static void testSound() {
     for (int scene=0;scene<=3;++scene) {
         dock::DSP dsp;
@@ -2190,6 +2328,13 @@ int main() {
                       [args[1] isEqual:@"--residency"] ? 1800 : 180,[args[1] isEqual:@"--m8-live"]);
             return 0;
         }
+        testHUD(@{});
+        if (args.count==5 && [args[1] isEqual:@"--m91"])
+            testHUD(@{@"avatarImage":args[2],@"expandedAvatarImage":args[3],@"expressionDir":args[4]});
+        testAcoustics();
+        testScaleArchive();
+        puts("PASS mirrored HUD bounds, 36-star label lanes, topic reset, RMS/DC/dB, crossfades and chime tail");
+        if (args.count>1 && [args[1] isEqual:@"--m91"]) return 0;
         testVoiceAndNotes();
         puts("PASS note cap, copy, unpin, jump, slash viewport, voice stream, draft and Esc priority");
         testSound();
