@@ -63,6 +63,20 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
     def render(self, r):
         return self.store.cognitive.build_live_memory(self.request, schema_query=Decision(), prepared=r)
 
+    async def test_grouped_projection_rechecks_every_witness(self):
+        ids = [self.make(i, f"蓝伞 {i}") for i in range(1, 9)]
+        engine = hr.Recall(None)
+        self.addCleanup(engine.close)
+        decision = Decision()
+        result = await engine.prepare(self.store, self.request, decision)
+        with patch.object(hr, "gate", wraps=hr.gate) as calls:
+            units = result.project(self.store, self.request, decision, now_ms())
+            self.assertEqual(calls.call_count, 1)
+        self.assertEqual({ref["memory_id"] for _, ref in units}, set(ids))
+        with self.db:
+            self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (ids[2],))
+        self.assertFalse(result.project(self.store, self.request, decision, now_ms()))
+
     def test_per_item_and_deadline(self):
         until = now_ms() + 90000
         a = self.make(
