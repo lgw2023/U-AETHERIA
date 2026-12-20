@@ -96,3 +96,20 @@ stop,3,5.1,3,1
             self.assertEqual(result["attempts"], 1000)
             self.assertEqual(result["engineeringPassed"], count == 1)
             self.assertFalse(result["physicalPassed"])
+
+    def test_expired_target_remains_a_miss(self):
+        r = analyze(io.StringIO(self.csv.replace("4.037,4.027", "4.0269,4.027")))
+        self.assertEqual(r["expiredOnArrival"], 1)
+        self.assertEqual(r["committedAfterExpiredRequest"], 1)
+        self.assertEqual(r["deadlineMisses"], [3])
+        self.assertTrue(r["callbackBudgetPassed"])
+        self.assertFalse(r["engineeringPassed"])
+        self.assertFalse(r["passed"])
+
+    def test_completion_cost_and_absolute_target_are_independent(self):
+        csv = self.csv.replace("4.037,4.027", "4.050,4.027").replace("4.032", "4.045")
+        r = analyze(io.StringIO(csv))
+        self.assertEqual(r["expiredOnArrival"], 0)
+        self.assertEqual(r["overFrameBudget"], 1)
+        self.assertAlmostEqual(r["callbackBudgetRate"], 2/3)
+        self.assertFalse(r["callbackBudgetPassed"])

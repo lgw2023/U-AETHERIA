@@ -138,6 +138,15 @@ def analyze(stream):
     attempts = len(ids)+len(dropped)
     ratio = on_time/attempts if attempts else 0
     result["attemptDeadlineRate"] = ratio
+    # Some display clocks wrap from almost one frame of lead to a target
+    # already in the past. Preserve every miss against that absolute target.
+    # Independently measure the requested 60 Hz callback-to-completion cost.
+    leads = [target-at for target, at, _ in requests.values()]
+    result["targetLeadMs"] = distribution(leads)
+    result["expiredOnArrival"] = sum(t <= 0 for t in leads)
+    result["committedAfterExpiredRequest"] = sum(requests[i][0] <= requests[i][1] for i in ids)
+    result["budgetOnTime"] = sum(t <= 1/60 for t in callbacks)
+    result["callbackBudgetRate"] = result["budgetOnTime"]/attempts if attempts else 0
     result["continuousCallbackMs"] = gaps(
         {i: r[1] for i, r in requests.items()},
         [(i,j) for i,j in refresh if begin <= requests[i][0] and requests[j][0] < limit])
@@ -153,13 +162,15 @@ def analyze(stream):
         for i, j in pairs if times[j]-times[i] > .025
     ]
     durations = sorted(times[j]-times[i] for i,j in pairs)
-    result["engineeringPassed"] = bool(
+    integrity = bool(
         valid and durations and continuous_pairs and not result["longCommits"]
         and not late and not any(i in held for i in missing)
         and max(delays) <= .100 and min(durations) > 0
-        and durations[math.ceil(len(durations)*.99)-1] <= .018 and ratio >= .999
+        and durations[math.ceil(len(durations)*.99)-1] <= .018
         and not lost and any(u < end for _,u in intervals)
         and all(v is not None for v in resumes))
+    result["engineeringPassed"] = integrity and ratio >= .999
+    result["callbackBudgetPassed"] = integrity and result["callbackBudgetRate"] >= .999
     # A zero sample remains a zero. Never derive presentation from callbacks.
     physical = bool(valid and continuous_pairs and actual.keys() == commits.keys()
                     and not missing and not dropped and not late
