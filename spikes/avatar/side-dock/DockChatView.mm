@@ -343,6 +343,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     static NSArray *commands = @[
         @[@"专注 25",@"timer",@"25 分钟"], @[@"专注 45",@"timer",@"45 分钟"],
         @[@"结束专注",@"stop.circle",@"提前结束"], @[@"临时",@"star",@"临时轻语"],
+        @[@"白噪",@"waveform",@"伴随开关"], @[@"白噪 雨",@"cloud.rain",@"静夜细雨"],
+        @[@"白噪 风",@"wind",@"轻风拂林"], @[@"白噪 炉",@"flame",@"暖炉余温"],
         @[@"代码",@"chevron.left.forwardslash.chevron.right",@"排版示例"],
         @[@"记忆",@"bookmark",@"打开星匣"], @[@"换边",@"arrow.left.arrow.right",@"切换停靠侧"],
         @[@"深浅",@"circle.lefthalf.filled",@"切换外观"], @[@"清空",@"trash",@"草稿与附件"]];
@@ -650,6 +652,11 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 
 - (void)stopFocus:(id)sender { if (_endFocus) _endFocus(); }
 
+- (void)setSoundName:(NSString *)name {
+    _soundName = [name copy];
+    [self showStatus:_lastState];
+}
+
 - (void)setFocusSeconds:(NSInteger)seconds {
     _focusSeconds = seconds;
     _end.hidden = !seconds;
@@ -660,8 +667,9 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     if (state == DockExpressionBlink) return;
     NSString *word = @[@"在你桌边",@"在听呢",@"想一想",@"有点开心",@"想和你说"][state];
     _lastState = state;
-    _time.hidden = !_ephemeral || !_focusSeconds;
-    if (!_time.hidden) _time.stringValue = [NSString stringWithFormat:@"专注中 · %02ld:%02ld",_focusSeconds/60,_focusSeconds%60];
+    _time.hidden = !_soundName && (!_ephemeral || !_focusSeconds);
+    NSString *clock = _ephemeral && _focusSeconds ? [NSString stringWithFormat:@"专注 %02ld:%02ld  ",_focusSeconds/60,_focusSeconds%60] : @"";
+    _time.stringValue = [clock stringByAppendingString:_soundName ? [@"✦ " stringByAppendingString:_soundName] : @""];
     _status.stringValue = _ephemeral ? @"临时轻语 · 不入星匣" : _focusSeconds ? [NSString stringWithFormat:@"专注中 · %02ld:%02ld",_focusSeconds/60,_focusSeconds%60]
         : [@"栖光  ·  " stringByAppendingString:word];
     self.needsLayout = YES;
@@ -925,7 +933,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     CGFloat textX = _mirrored ? w-inset-textWidth : inset+16;
     _star.frame = NSMakeRect(textX-16,6,16,22);
     _status.frame = NSMakeRect(textX,6,textWidth,22);
-    _time.frame = NSMakeRect(textX,28,textWidth,16);
+    _time.frame = NSMakeRect(_mirrored ? w-inset-153 : textX,28,153,16);
+    _time.alignment = _status.alignment;
     _end.frame = NSMakeRect(_mirrored ? 83 : w-107,3,24,24);
     _pin.frame = NSMakeRect(_mirrored ? 56 : w-80,3,24,24);
     _expand.frame = NSMakeRect(_mirrored ? 28 : w-52,3,24,24);

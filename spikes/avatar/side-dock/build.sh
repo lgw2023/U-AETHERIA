@@ -11,7 +11,7 @@ app="$out/AetheriaSideDock.app"
 mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
 flags=(-std=c++17 -fobjc-arc -Wall -Wextra -Werror -O2 -framework AppKit -framework Carbon
-       -framework QuartzCore -framework ImageIO -framework CoreGraphics -framework Accelerate)
+       -framework QuartzCore -framework ImageIO -framework CoreGraphics -framework Accelerate -framework AVFoundation)
 if [[ ${1:-} == --audit-expressions ]]; then
     xcrun clang++ "${flags[@]}" Perch*.mm Dock*.mm ExpressionAudit.mm Preview.mm -o "$out/PerchPreview"
     "$out/PerchPreview" --audit-expressions "$slots" "$art"

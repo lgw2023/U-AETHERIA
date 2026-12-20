@@ -1,3 +1,4 @@
+#import "DockSound.h"
 #import "DockFeed.h"
 #import "DockHaptics.h"
 #import "DockHotKey.h"
@@ -19,6 +20,9 @@ static NSRect safeArea(NSScreen *screen) {
 @end
 
 @implementation PerchPanel {
+    id<DockAudioOutput> _audio;
+    NSInteger _scene, _volume, _favorite;
+    BOOL _autoSound, _automatic, _chime;
     NSInteger _limit, _focusDuration;
     NSDate *_focusDeadline;
     NSTimer *_focusTimer;
@@ -67,6 +71,11 @@ static NSRect safeArea(NSScreen *screen) {
     self.ignoresMouseEvents = YES;
     self.contentView = _perch = view;
     _preferences = preferences;
+    _audio = [DockSound new];
+    _favorite = std::clamp<NSInteger>([preferences integerForKey:@"scene"],1,3);
+    _volume = std::clamp<NSInteger>([preferences integerForKey:@"volume"],0,2);
+    _autoSound = [preferences boolForKey:@"focusSound"];
+    _chime = [preferences boolForKey:@"focusChime"];
     _haptics = [DockHaptics new];
     _haptics.enabled = ![preferences objectForKey:@"haptics"] || [preferences boolForKey:@"haptics"];
     _perch.auraEnabled = ![preferences objectForKey:@"moodAura"] || [preferences boolForKey:@"moodAura"];
@@ -95,8 +104,51 @@ static NSRect safeArea(NSScreen *screen) {
     };
 }
 
+- (void)sound:(NSInteger)scene chime:(BOOL)chime {
+    if (![_audio play:scene volume:_volume chime:chime]) scene = 0;
+    _scene = scene;
+    if (scene) {
+        _favorite = scene;
+        [_preferences setInteger:scene forKey:@"scene"];
+    }
+    _perch.soundName = scene ? @[@"静夜细雨",@"轻风拂林",@"暖炉余温"][scene-1] : nil;
+}
+- (void)soundChoice:(NSMenuItem *)item {
+    if (item.tag==7) {
+        _autoSound = !_autoSound;
+        [_preferences setBool:_autoSound forKey:@"focusSound"];
+        if (_automatic && !_autoSound) { _automatic = NO; [self sound:0 chime:NO]; }
+    } else if (item.tag==8) {
+        _chime = !_chime;
+        [_preferences setBool:_chime forKey:@"focusChime"];
+    } else if (item.tag>=4) {
+        _volume = item.tag-4;
+        [_preferences setInteger:_volume forKey:@"volume"];
+        if (_scene) [self sound:_scene chime:NO];
+    } else {
+        _automatic = NO;
+        [self sound:item.tag chime:NO];
+    }
+}
+- (NSMenu *)soundMenu {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"伴随白噪"];
+    NSArray *names = @[@"静音 / 停止",@"静夜细雨",@"轻风拂林",@"暖炉余温",@"轻",@"中",@"柔",@"专注时自动伴随",@"专注完成星铃"];
+    for (NSInteger i=0;i<9;++i) {
+        if (i==4 || i==7) [menu addItem:NSMenuItem.separatorItem];
+        NSMenuItem *item = [menu addItemWithTitle:names[i] action:@selector(soundChoice:) keyEquivalent:@""];
+        item.target = self;
+        item.tag = i;
+        item.state = (i==_scene || i==4+_volume || (i==7 && _autoSound) || (i==8 && _chime))
+            ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    return menu;
+}
 - (void)startFocus:(NSInteger)seconds {
     if (seconds <= 0) return;
+    if (_autoSound && !_scene) {
+        [self sound:_favorite chime:NO];
+        _automatic = _scene != 0;
+    }
     _focusDuration = seconds;
     _focusDeadline = [NSDate dateWithTimeIntervalSinceNow:seconds];
     [self dismiss:DockWhisperSuppressed];
@@ -107,6 +159,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)endFocus {
+    if (_automatic) { _automatic = NO; [self sound:0 chime:NO]; }
     [_focusTimer invalidate];
     _focusTimer = nil;
     _focusDeadline = nil;
@@ -125,6 +178,7 @@ static NSRect safeArea(NSScreen *screen) {
         NSString *span = _focusDuration < 60 ? [NSString stringWithFormat:@"%ld 秒",_focusDuration]
             : [NSString stringWithFormat:@"%ld 分钟",_focusDuration/60];
         [self endFocus];
+        if (_chime) [self sound:_scene chime:YES];
         _completion = [[DockWhisperItem alloc] initWithText:[span stringByAppendingString:@"专注完成，要不要起身喝口水？"] memory:nil];
         [self showWhisper:_completion];
         [_perch celebrateFocus];
@@ -283,6 +337,12 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)command:(NSString *)command {
+    if ([command hasPrefix:@"/白噪"]) {
+        _automatic = NO;
+        NSInteger choice = [@[@"/白噪",@"/白噪 雨",@"/白噪 风",@"/白噪 炉"] indexOfObject:command];
+        [self sound:choice ? choice : (_scene ? 0 : _favorite) chime:NO];
+        return;
+    }
     if ([command isEqual:@"/专注 25"]) [self startFocus:1500];
     if ([command isEqual:@"/专注 45"]) [self startFocus:2700];
     if ([command isEqual:@"/结束专注"]) [self endFocus];
@@ -303,6 +363,7 @@ static NSRect safeArea(NSScreen *screen) {
         _perch.chat = [[DockChatView alloc] initWithService:_service];
         __weak PerchPanel *weak = self;
         _perch.chat.preferences = _preferences;
+        _perch.chat.soundName = _perch.soundName;
         _perch.chat.haptics = _haptics;
         _perch.chat.command = ^(NSString *command) { [weak command:command]; };
         _perch.chat.endFocus = ^{ [weak endFocus]; };
@@ -522,7 +583,13 @@ static NSRect safeArea(NSScreen *screen) {
     if (_sleeping) [self stopGlobalMonitors];
     else [self monitorPointer];
     _perch.motionPaused = pause;
-    if (_sleeping) [self collapse];
+    if (_sleeping) {
+        _automatic = NO;
+        _scene = 0;
+        _perch.soundName = nil;
+        [_audio shutdown];
+        [self collapse];
+    }
     if (_transition && pause) [self finishExpansion];
     if (_sleeping) {
         _perch.hoveringPerch = NO;
@@ -763,6 +830,7 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)close {
     [self endFocus];
+    [_audio shutdown];
     [self endFeed];
     [_perch unregisterDraggedTypes];
     _perch.feedTarget = nil;
@@ -933,6 +1001,7 @@ static NSRect safeArea(NSScreen *screen) {
         choice.target = self;
         choice.enabled = choice.tag || _focusDeadline;
     }
+    [menu addItemWithTitle:@"伴随白噪" action:NULL keyEquivalent:@""].submenu = self.soundMenu;
     NSMenuItem *touch = [menu addItemWithTitle:@"触感反馈" action:@selector(toggleHaptics:) keyEquivalent:@""];
     touch.target = self;
     touch.state = _haptics.enabled ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1030,6 +1099,9 @@ static NSRect safeArea(NSScreen *screen) {
             if (![_perch coversPoint:event.locationInWindow]) return;
             if (event.type == NSEventTypeRightMouseDown) {
                 [self showMenu:event];
+            } else if ([_perch muteAt:event.locationInWindow]) {
+                _automatic = NO;
+                [self sound:0 chime:NO];
             } else {
                 _pressPoint = [self convertPointToScreen:event.locationInWindow];
                 _grabY = event.locationInWindow.y;

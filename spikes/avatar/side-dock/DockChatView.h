@@ -21,6 +21,7 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic) NSUserDefaults *preferences;
 @property(nonatomic) DockHaptics *haptics;
 @property(nonatomic, copy) void (^endFocus)(void);
+@property(nonatomic, copy) NSString *soundName;
 @property(nonatomic) NSInteger focusSeconds;
 - (void)showStatus:(DockExpressionState)state;
 - (void)receiveOpening:(DockMessage *)message;

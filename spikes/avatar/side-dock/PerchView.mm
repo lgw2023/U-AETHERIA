@@ -100,7 +100,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     CAGradientLayer *_reflection, *_aura;
     CAShapeLayer *_reception;
     CAShapeLayer *_arc;
-    CATextLayer *_clock;
+    CATextLayer *_clock, *_sound;
     CATextLayer *_hint;
     DockExpressionState _tone;
     PerchAvatarLayer *_avatar, *_rest;
@@ -353,6 +353,13 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _clock.zPosition = 2;
     _clock.opacity = 0;
     [root addSublayer:_clock];
+    _sound = [CATextLayer layer];
+    _sound.contentsScale = 3;
+    _sound.alignmentMode = kCAAlignmentCenter;
+    _sound.cornerRadius = 11;
+    _sound.zPosition = 2;
+    _sound.hidden = YES;
+    [root addSublayer:_sound];
     _hint = [CATextLayer layer];
     _hint.alignmentMode = kCAAlignmentCenter;
     _hint.contentsScale = 3;
@@ -416,7 +423,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _rim.locations = @[@0, @0.19, @0.34, @0.54, @0.73, @1];
     _reception.strokeColor = _reception.shadowColor = (__bridge CGColorRef)color(light ? 0x298caa : 0x98f4f4,.88);
     _arc.strokeColor = _arc.shadowColor = (__bridge CGColorRef)color(light ? 0x5955d6 : 0x99dfff,1);
-    _clock.backgroundColor = _hint.backgroundColor = (__bridge CGColorRef)color(light ? 0xf3ffff : 0x202644,.94);
+    _sound.backgroundColor = _clock.backgroundColor = _hint.backgroundColor = (__bridge CGColorRef)color(light ? 0xf3ffff : 0x202644,.94);
     _hint.string = [[NSAttributedString alloc] initWithString:@"✦ 递给栖光" attributes:@{
         NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName:light ? [NSColor colorWithSRGBRed:.12 green:.26 blue:.39 alpha:1]
@@ -577,6 +584,29 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     if (_hoveringPerch == hovering) return;
     _hoveringPerch = hovering;
     [self syncBlink];
+    [self refreshSound];
+}
+
+- (void)setSoundName:(NSString *)soundName {
+    _soundName = [soundName copy];
+    _chat.soundName = soundName;
+    [self refreshSound];
+}
+- (void)refreshSound {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _sound.hidden = !_hoveringPerch || !_soundName || _expansion>0 || _feeding;
+    if (!_sound.hidden) {
+        _sound.string = [[NSAttributedString alloc] initWithString:
+            [NSString stringWithFormat:@"✦ %@ · 点击静音",_soundName] attributes:@{
+            NSFontAttributeName:[NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName:_light ? NSColor.systemIndigoColor : NSColor.whiteColor,
+            NSBaselineOffsetAttributeName:@(-3)}];
+    }
+    [CATransaction commit];
+}
+- (BOOL)muteAt:(NSPoint)point {
+    return !_sound.hidden && NSPointInRect(point,_sound.frame);
 }
 
 - (void)setMood:(DockExpressionState)state hold:(NSTimeInterval)hold {
@@ -923,6 +953,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _arc.frame = self.bounds;
     _arc.path = curve;
     _arc.hidden = _clock.hidden = t > 0 || _feeding;
+    _sound.frame = CGRectMake(side == PerchLeft ? 6 : w-126,44,120,22);
+    [self refreshSound];
     _clock.frame = CGRectMake(side == PerchLeft ? 8 : w-124,17,116,22);
     _halo.path = curve;
     _reception.hidden = !_feeding;
@@ -1015,7 +1047,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 }
 
 - (BOOL)coversPoint:(NSPoint)point {
-    return CGPathContainsPoint(_fill.path, nullptr, point, false) || [self avatarAt:point];
+    return [self muteAt:point] || CGPathContainsPoint(_fill.path, nullptr, point, false) || [self avatarAt:point];
 }
 
 - (BOOL)needsBreathingCheck:(NSPoint)point {

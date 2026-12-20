@@ -15,6 +15,8 @@
 - (void)displayExpansion:(CGFloat)value extension:(CGFloat)amount;
 - (void)displayExtension:(CGFloat)amount;
 - (void)pulse;
+@property(nonatomic, copy) NSString *soundName;
+- (BOOL)muteAt:(NSPoint)point;
 - (void)focusRemaining:(NSInteger)seconds total:(NSInteger)total hover:(BOOL)hover;
 - (CAShapeLayer *)focusFlare;
 - (void)celebrateFocus;

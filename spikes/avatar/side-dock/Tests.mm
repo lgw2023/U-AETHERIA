@@ -1,4 +1,6 @@
 #import "DockConstellation.h"
+#import "DockSound.h"
+#import "DockDSP.h"
 #import "DockFeed.h"
 #import "DockMarkdown.h"
 #import "DockHaptics.h"
@@ -1289,7 +1291,7 @@ void testCommands() {
     assert(editor.hasMarkedText && commands.hidden);
     [editor unmarkText];
     [editor insertText:@"/" replacementRange:NSMakeRange(0,editor.string.length)];
-    assert(!commands.hidden && commands.subviews.count==9);
+    assert(!commands.hidden && commands.subviews.count==13);
     [editor setMarkedText:@"lin" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(1,0)];
     assert(editor.hasMarkedText && commands.hidden && ![chat handleCommandKey:36]);
     [editor unmarkText];
@@ -1929,6 +1931,71 @@ void testPanel() {
 }
 }
 
+static void testSound() {
+    for (int scene=0;scene<=3;++scene) {
+        dock::DSP dsp;
+        dsp.select(scene,1);
+        if (!scene) dsp.ring();
+        float peak = 0, last = 0;
+        for (int i=0;i<2*dock::rate;++i) {
+            float sample = dsp.next();
+            assert(std::isfinite(sample) && fabs(sample)<.23);
+            peak = std::max(peak,std::abs(sample));
+            if (scene) {
+                float gain = dsp.gains[scene-1].value;
+                assert(gain>=last-.000001 && gain-last<.00004);
+                last = gain;
+            } else if (i>=57600) assert(!sample);
+        }
+        assert(peak>.001 && (!scene || last==1));
+        dsp.stop();
+        for (int i=0;i<dock::rate;++i) {
+            float sample = dsp.next();
+            if (scene) {
+                float gain = dsp.gains[scene-1].value;
+                assert(gain<=last+.000001 && last-gain<.00005);
+                last = gain;
+            }
+            if (i>=33600) assert(!sample);
+        }
+    }
+    DockSound *output = [[DockSound alloc] initOffline];
+    assert(!output.running && [output play:1 volume:0 chime:NO] && [output renderOffline]);
+    [output fadeOut];
+    for (int i=0;i<36;++i) assert([output renderOffline]);
+    spin(.86);
+    assert(!output.running && ![output valueForKey:@"engine"] && ![output valueForKey:@"node"]);
+    NSString *domain = [@"org.uaetheria.side-dock.sound." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    PerchView *view = [[PerchView alloc] initWithImages:@{}];
+    PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
+    [panel setValue:output forKey:@"audio"];
+    NSMenu *menu = [panel.perchMenu itemWithTitle:@"伴随白噪"].submenu;
+    auto choose = ^(NSString *title) {
+        NSInteger index = [menu indexOfItemWithTitle:title];
+        assert(index>=0);
+        [menu performActionForItemAtIndex:index];
+    };
+    [panel startFocus:60];
+    assert(!output.running);
+    [panel endFocus];
+    choose(@"专注时自动伴随");
+    choose(@"中");
+    [panel startFocus:60];
+    assert(output.running && [view.soundName isEqual:@"静夜细雨"]);
+    [panel endFocus];
+    assert(!view.soundName);
+    choose(@"轻风拂林");
+    view.hoveringPerch = YES;
+    assert([view muteAt:NSMakePoint(70,55)] && [prefs integerForKey:@"scene"]==2);
+    [panel sendEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSMakePoint(70,55)
+        modifierFlags:0 timestamp:0 windowNumber:panel.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1]];
+    assert(!view.soundName && !panel.expanded);
+    [panel close];
+    assert(!output.running);
+    [prefs removePersistentDomainForName:domain];
+}
+
 static void testStars() {
     DockMockChatService *service = [DockMockChatService new];
     DockChatView *chat = [[DockChatView alloc] initWithService:service];
@@ -1976,8 +2043,11 @@ int main() {
                       [args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
+        testSound();
+        puts("PASS offline noise, chime, limits, ramps and engine teardown");
         testStars();
         puts("PASS star geometry, hits, filtering, hover and source");
+        if ([args.lastObject isEqual:@"--m8"]) return 0;
         testCommands();
         puts("PASS Markdown streaming, private copy, commands, IME, two Esc levels and temporary isolation");
         testAura();
