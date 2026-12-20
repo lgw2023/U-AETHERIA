@@ -181,3 +181,23 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(match(row, row)[0], "ambiguous")
         for changed in ((), choices[:1], choices[::-1], (choices[0], (("b", 3), "new", "乙"))):
             self.assertEqual(match(row, current=changed)[0], "ambiguous")
+
+    def test_move_day_recovered_only_from_corroborated_transition(self):
+        from datetime import datetime
+        received = int(datetime(2026, 12, 21, 10).timestamp() * 1000)
+        text = "交稿从下周三提前到本周日，还是下午去交稿。"
+        item = dict(source=1, actor="owner", phase="planned", stance="event", basis="explicit",
+                    content="交稿从下周三提前到本周日下午。", time_quote="本周日下午",
+                    action="交", object="稿")
+        def parse(quote, **kw):
+            raw = json.dumps(dict(schema=protocol.SCHEMA, items=[dict(item, **kw)]))
+            return protocol.parse(raw, [dict(content=quote, received_at=received)])[0][2]
+        data = parse(text)
+        self.assertEqual(data["time_quote"], "本周日")
+        self.assertEqual((data["content"], data["quote"]), (item["content"], text))
+        with self.assertRaises(Rejected):
+            parse(text.replace("下午", "中午"))
+        with self.assertRaises(Rejected):
+            parse(text.replace("下周三", "下周四"))
+        with self.assertRaises(Rejected):
+            parse(text, time_quote="下周三下午")

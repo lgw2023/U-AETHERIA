@@ -27,7 +27,8 @@ For a definite plan the speaker participates in, use actor="owner", stance="even
 phase="planned", basis="explicit" even with named or unnamed companions. Retain companions,
 day and time in content. Do not infer any person facts. Split independently asserted
 relationships or preferences into separate third_party items. For a reschedule retain both
-days and the move in content, with the new day as time_quote and the original activity as object.
+days and the move in content, with ONLY the exact new day as time_quote and the original activity as object.
+Keep the time of day in content. Never join separate excerpts in time_quote.
 Recurring occasions (before sleep, on rainy days) are explicit routines with condition,
 not hypotheticals. Keep the condition in content too. Distinguish hypothetical plans.
 For a relationship return instead: {"source":1,"stance":"relation","basis":"third_party",
@@ -158,6 +159,10 @@ def parse(raw, messages, *, bases=None):
                 quote=text,
                 modality="planned" if data["phase"] == "planned" else "asserted",
             )
+            if (stance == "event" and data["actor"] == "owner" and "time_quote" in data
+                    and "received_at" in messages[n - 1]):
+                from .plan_calendar import move_literal
+                data["time_quote"] = move_literal(data, messages[n - 1]["received_at"])
             v3.validate(data, text, message_level=True)
             proposals.append((pos, n, data, stance, replaces))
             if bases is not None:

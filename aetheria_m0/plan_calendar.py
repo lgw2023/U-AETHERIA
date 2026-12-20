@@ -96,6 +96,25 @@ def label_day(content, word, label):
     return rendered if rendered != content else label + " " + content
 
 
+def move_literal(data, received_at):
+    """Recover only a corroborated destination from a joined day and time.
+
+    Require the same two days and transition in source and summary. A
+    detached qualifier must itself be present. Never alter either text.
+    """
+    literal = data.get("time_quote")
+    if not isinstance(literal, str) or not literal or literal in data["quote"]:
+        return literal
+    match = _DAY.match(literal)
+    if not match or len(_DAY.findall(literal)) != 1:
+        return literal
+    day, suffix = match.group(), literal[match.end():]
+    if not suffix.strip() or suffix not in data["quote"] or literal not in data["content"]:
+        return literal
+    pair = move_days(dict(data, time_quote=day), received_at)
+    return day if pair and pair[1][0] == day else literal
+
+
 def move_days(data, received_at):
     """Corroborate a direct move when the extractor quotes the old day or both."""
     literal = data.get("time_quote")
