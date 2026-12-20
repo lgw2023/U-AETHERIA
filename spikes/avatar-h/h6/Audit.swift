@@ -237,6 +237,12 @@ private func paintedAudit(_ r: StageH6, _ p: Package, _ neutral: Pixels,
                 if a != previous || next != pose || [0,67,90,155].contains(frame) {
                     let image = try r.sample(next,a)
                     let delta = try gate.check(image,neutral)
+                    if name == "E04" && (16...26).contains(frame) {
+                        // These two pupil cores are still exposed before the rims meet.
+                        for area in [[485,573,16,5],[668,570,16,5]] {
+                            try require(image.crop(area).rgba == neutral.crop(area).rgba,"compressed iris")
+                        }
+                    }
                     if frame == 0 || frame == 155 { try require(delta == 0,"return "+name) }
                     if frame == 67 && !interaction {
                         unique.insert(digest(Data(image.rgba)))
@@ -260,8 +266,9 @@ private func paintedAudit(_ r: StageH6, _ p: Package, _ neutral: Pixels,
                     if interaction && scene != 9 && frame > 90 {
                         try require(next.mouth == 0 && lips(image) == lips(neutral),"reopened after stop")
                     }
-                    if scene == 9 && next.blink == 1 {
-                        try require(eyes(image) == eyes(shut),"natural track")
+                    if scene == 9 && next.blink >= 0.05 {
+                        let reference = next.blink == 1 ? shut : try r.sample(next,Affect())
+                        try require(eyes(image) == eyes(reference),"natural track")
                     }
                     if interaction || (["E04","E09","E12"].contains(name) && [20,25,28,32,37,115].contains(frame)) {
                         try save(image.crop([400,480,384,256]),"\(name)-crop-\(frame)")

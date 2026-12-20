@@ -266,7 +266,7 @@ final class StageH6 {
                 dispatch("paintFace",cell.w,cell.h)
             }
             let a = affect.amount, id = String(affect.plate)
-            let strength = a*max(0,1-natural*4)
+            let strength = a*max(0,1-natural*20)
             paint("blush",affect.blush)
             paint("R"+id,a)
             paint("L"+id,a)

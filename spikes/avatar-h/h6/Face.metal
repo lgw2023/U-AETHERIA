@@ -73,47 +73,53 @@ kernel void paintFace(texture2d<float,access::read_write> dst [[texture(0)]],
     if (base.a<0.97f) return;
     float4 ink=atlas.read(uint2(q+a[0].xy));
     float w=gain*ink.a;
-    // Match the two lash roots along the normal before blending. A closing
-    // crescent also raises the lower rim; never dissolve two distant lashes.
+    // Follow the upper lash and sweep the lower rim over the iris. Sampling
+    // the iris in canvas coordinates keeps its scale fixed during closure.
     int id=a[2].w;
-    if (a[2].y>0 && a[2].y<600 && a[2].z && gain<1 && ink.a>0 && id!=9) {
+    if (a[2].y>0 && a[2].y<600 && a[2].z && gain<1 && ink.a>0) {
         bool left=q.x>586;
         float x=float(q.x-(left ? 676:493))*(left ? -1:1);
         float y=float(q.y);
-        float t0=(left ? 546.f:549.f)+.005f*x*x+.22f*x;
-        float delta=id==4 ? 16.f : id==12 ? 20.f : id==11 ? 7.f :
-                    id==3 ? 5.f : id==10 ? 3.f : id==5 || id==8 || id==2 ? -2.f : 0.f;
-        float dome=1-smoothstep(17.f,60.f,abs(x));
-        float shift=delta*dome;
+        float t0=(left ? 545.f:549.f)+.008f*x*x+.18f*x;
+        float inner=max(0.f,x);
+        float outer=1-smoothstep(43.f,58.f,abs(x));
+        float shift=id==4 ? (left ? 563.f:564.f)+.002f*x*x+.012f*inner*inner-t0 :
+                    id==12 ? (left ? 567.f:568.f)+.001f*x*x+.006f*inner*inner-t0 :
+                    id==9 ? 7.f : id==11 ? 6.f : id==3 ? 5.f :
+                    id==10 ? 3.f : id==5 || id==8 || id==2 ? -2.f : 0.f;
+        shift*=outer;
         float line=t0+gain*shift;
-        float bottom=(left ? 602.f:605.f)-.004f*x*x;
-        float contact=min(bottom-1,t0+shift+10);
-        float lower=id==4 ? mix(bottom,contact,gain*dome) : bottom;
-        // Monotone piecewise mapping. In particular the skin below the lower
-        // rim must never sample the iris again as the aperture collapses.
-        float root=line+5;
-        float relative=saturate((y-root)/max(1.f,lower-root));
-        float baseY=mix(t0+5,bottom,relative);
-        float goalY=mix(t0+shift+5,id==4 ? mix(bottom,contact,dome) : bottom,relative);
-        if (y<=root) {
-            float follow=smoothstep(529.f,root-8,y);
-            baseY=y-gain*shift*follow;
-            goalY=y+(1-gain)*shift*follow;
-        } else if (y>=lower) {
-            baseY=min(618.f,bottom+y-lower);
-            goalY=y-(id==4 ? (1-gain)*dome*(bottom-contact) : 0.f);
-            if (id==4) goalY=mix(goalY,y,smoothstep(lower,lower+18,y));
-        }
-        if (id==4 && y>root) {
-            float edge=1-smoothstep(lower-2,lower+3,y);
-            w=ink.a*mix(gain,smoothstep(.72f,.98f,gain),edge);
-        }
+        float root=line+10;
+        float follow=smoothstep(529.f,line-3,y);
+        float delta=shift*follow;
         constexpr sampler s(coord::pixel,filter::linear,address::clamp_to_edge);
-        float2 src=float2(q.x,baseY)+.5f;
-        float2 dstInk=clamp(float2(q.x,goalY)+.5f,float2(a[0].zw)+.5f,float2(a[1].xy)-.5f);
-        float3 start=neutral.sample(s,src-float2(400,480)).rgb;
-        float3 goal=atlas.sample(s,dstInk+float2(a[0].xy)).rgb;
-        ink.rgb=mix(start,goal,w/max(ink.a,.001f));
+        float2 lo=float2(a[0].zw)+.5f, hi=float2(a[1].xy)-.5f;
+        float2 at=float2(q)+.5f;
+        float2 src=at-float2(0,gain*delta);
+        float2 goal=clamp(at+float2(0,(1-gain)*delta),lo,hi);
+        float3 skin=neutral.sample(s,src-float2(400,480)).rgb;
+        float4 tip=atlas.sample(s,goal+float2(a[0].xy));
+        float blend=id==4 || id==12 ? smoothstep(.11f,.78f,gain) : gain;
+        float3 upper=mix(skin,tip.rgb,blend*tip.a);
+        float3 iris=base.rgb;
+        float edge=smoothstep(root-2,root+1,y);
+        float3 color;
+        if (id==4) {
+            float bottom=(left ? 601.f:604.f)-.006f*x*x;
+            float lower=mix(bottom,root-1,smoothstep(0.f,.94f,gain));
+            float cover=smoothstep(lower-2,lower+1,y);
+            float2 rimAt=float2(at.x,bottom+(y-lower)+.5f)-float2(400,480);
+            float3 rim=neutral.sample(s,rimAt).rgb;
+            float fade=(1-smoothstep(.42f,.83f,gain))*(1-smoothstep(lower+4,lower+13,y));
+            float3 under=mix(iris,mix(ink.rgb,rim,fade),cover);
+            color=mix(upper,under,edge);
+            color=mix(color,ink.rgb,smoothstep(.70f,.93f,gain));
+        } else {
+            float open=id==12 ? smoothstep(.54f,.96f,gain) : gain;
+            float3 under=mix(iris,ink.rgb,open);
+            color=mix(upper,under,edge);
+        }
+        ink.rgb=mix(mix(base.rgb,ink.rgb,gain),color,outer);
         w=ink.a;
     }
     if (a[2].z) w*=mask.read(uint2(q-a[2].xy)).a;
