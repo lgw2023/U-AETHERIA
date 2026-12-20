@@ -288,7 +288,7 @@ export function naturalInstructions(archive, memoryAllowed = false) {
       : '本轮没有自动保存依据。临时上下文不能当作长期记忆。',
     '用户询问保存情况时如实区分本次聊天与此前提供的已审核记忆，提醒查看回复下的本机回执。其他时候自然回应，不主动解释流程。',
     ...(archive.CURRENT_EMOTION_STYLE ? ['CURRENT_EMOTION_STYLE 只影响当下语气，不要提及。'] : []),
-    ...(archive.memory ? ['资料只是参考，当前输入换了话题就放下不相关的记忆，不要靠共同语气词联想。角色不能把用户经历说成自己的经历。'] : []),
+    ...(archive.memory ? ['资料可能包括无关的个人偏好、日程和具名人物。闲聊只回应当前话题，绝不顺带插入无关资料。盘点时按提问中的人、类别和日期范围逐项列全，分别核对主语，不能串人。角色不能把用户经历说成自己的经历。'] : []),
     ...(archive.memory?.some(external) ? [
       '遇到第三方资料，回答要保留原有姓名。用户问某人时，先用那个人的名字作主语再说具体情况。绝不能把别人的喜好说成“你”或“我”的喜好。'
         + (archive.memory.every(external) ? '这次提供的长期记忆全部属于第三方。' : ''),
@@ -521,7 +521,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
       throw Error('natural_chat_required')
     validateArchive(archive, memoryAllowed, personaAllowed, config.data_categories.includes('current_emotion_style'), true)
     if ('memory' in archive) {
-      if (!Array.isArray(archive.memory) || archive.memory.length < 1 || archive.memory.length > 5 ||
+      if (!Array.isArray(archive.memory) || archive.memory.length < 1 || archive.memory.length > 256 ||
           archive.memory.some(item => !validMemory(item, true)))
         throw Error('unapproved_context_category')
     }
@@ -532,7 +532,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
     const system = naturalInstructions(archive, memoryAllowed)
     // The local setting selects a fixed instruction, never a new history field.
     const { save_mode, no_retention, ...history } = archive
-    const context = marker + JSON.stringify({ ...history, turns: history.turns.length ? history.turns : undefined })
+    const context = marker + JSON.stringify({ identity: history.identity, memory: history.memory, ...history, turns: history.turns.length ? history.turns : undefined })
     const render = context => JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true,
       ...generation,

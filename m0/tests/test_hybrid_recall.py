@@ -208,7 +208,7 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
             raise FileNotFoundError()
 
         engine.worker.encode = capture
-        self.assertFalse((await engine.prepare(self.store, self.request, Decision())).ranking.selected)
+        self.assertEqual([e.item.content for e in (await engine.prepare(self.store, self.request, Decision())).ranking.selected], ["许可项"])
         with self.assertRaises(FileNotFoundError):
             await engine.building
         self.assertEqual(sent, ["许可项"])
@@ -272,7 +272,7 @@ class Hybrid(unittest.IsolatedAsyncioTestCase):
             release.wait(2)
 
         engine.worker.encode = hold
-        self.assertFalse((await engine.prepare(self.store, self.request, Decision())).ranking.selected)
+        self.assertEqual([e.item.content for e in (await engine.prepare(self.store, self.request, Decision())).ranking.selected], ["authorized"])
         try:
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
             with self.db:

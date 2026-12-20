@@ -461,21 +461,10 @@ def complete_scores(query, candidates, scorer):
 
 
 def natural_rank(index, text, objects, encoder, now, deadline):
-    lanes, today, opening = natural_recall.lanes_for(index, text, objects, encoder, now, deadline)
-    fusion, rows = {}, {}
-    for lane in lanes:
-        for place, entry in enumerate(lane):
-            item = entry.item
-            rows[item.memory_id, item.version] = entry
-            fusion[item] = fusion.get(item, 0.) + 1 / (61 + place)
-    ranked = complete_scores(text, tuple(fusion),
-                             lambda _, items: [(r.memory_id, r.version, fusion[r]) for r in items])
-    # Older ledgers may already contain repeated, independently confirmed
-    # assertions. Collapse only identical summaries for the same bound people.
-    seen = set()
-    distinct = []
-    for mid, v, _ in ranked:
-        entry = rows[mid, v]
+    vector, literal, inventory, ranked, today = natural_recall.rank(
+        index, text, objects, encoder, now, deadline, complete_scores)
+    seen, distinct = set(), []
+    for entry in ranked:
         fields = entry.fields
         if fields.people and fields.phase == "confirmed":
             key = fields.people, fields.actor, fields.terms, entry.item.content
@@ -484,9 +473,8 @@ def natural_rank(index, text, objects, encoder, now, deadline):
             seen.add(key)
         distinct.append(entry)
     ordered = tuple(distinct)
-    working = tuple(e for e in ordered if e.fields.working(today))[:natural_recall.WORKING_LIMIT]
-    selected = (working + tuple(e for e in ordered if e not in working))[:natural_recall.LIMIT]
-    return Ranking(*lanes, ordered, selected, working, opening)
+    working = tuple(e for e in ordered if e.fields.working(today))
+    return Ranking(vector, literal, inventory, ordered, ordered, working)
 
 
 class Worker:
@@ -499,7 +487,7 @@ class Worker:
     def warm(self):
         if self.encoder is None:
             encoder = Encoder(self.root)
-            encoder.opening_vectors = natural_recall.opening_vectors(encoder)
+            encoder.inventory = natural_recall.inventory_vectors(encoder)
             self.encoder = encoder
 
     def encode(self, rows, cancelled):
@@ -591,7 +579,7 @@ class Recall:
                 if not self.fresh(store, access, now, until):
                     raise Rejected("stale_generation")
                 if mat is not None:
-                    keywords.append(natural_recall.postings(batch))
+                    keywords.append(tuple(frozenset(natural_recall.pairs(e.item.content)) for e in batch))
                 pages.append((count, batch, mat))
                 count += len(batch)
                 if count > 120000:
@@ -706,12 +694,19 @@ class Prepared:
             return []
         results = []
         with bounded(store.db, self.deadline):
-            for e in self.ranking.selected[:natural_recall.LIMIT]:
+            remaining = natural_recall.MEMORY_TOKENS
+            for e in self.ranking.selected:
+                if remaining < 10:
+                    break
                 try:
                     unit, ref = (project_fact(store, access, e, now) if e.fields.topic
                                  else project_typed(store, access, e, now))
                 except Rejected:
                     continue
+                cost = natural_recall.estimate(unit)
+                if cost > remaining:
+                    continue
+                remaining -= cost
                 if e in self.ranking.working:
                     ref["working"] = True
                 results.append((unit, ref))
