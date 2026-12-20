@@ -51,6 +51,12 @@ async def scenario(s, realtime=False):
         def respond(text, archive):
             data = json.loads(text)
             if "claim" in data[0]:
+                if "plans" in data[0]:
+                    assert set(data[0]["plans"]) == {"我明天去南门送花", "我明天去北门送书"}
+                    assert len(data) == 1 and "memory_id" not in text
+                    return json.dumps(dict(schema="memory_fidelity_v2", reviews=[
+                        dict(id=data[0]["id"], reason="同一活动", verdict="pass",
+                             target=data[0]["plans"].index("我明天去北门送书") + 1)]))
                 if verdict is None:
                     return "{}"
                 return json.dumps(dict(schema="memory_fidelity_v2",
@@ -230,6 +236,20 @@ async def scenario(s, realtime=False):
     enable(s)
     await correct(approved["memory_id"])
     assert not active(approved["memory_id"])
+    flowers = dict(plan, content="我明天去南门送花", action="送", object="花")
+    books = dict(plan, content="我明天去北门送书", action="送", object="书")
+    one, two = await run("我明天去南门送花，明天去北门送书", flowers, books)
+    assert one["saved"] and two["saved"]
+    shifted = dict(books, content="送书从明天改到大后天，我去北门送书", time_quote="大后天",
+                   object="去北门送书")
+    update, = await run(shifted["content"], shifted)
+    assert update["decision"] == "conflict" and update["memory_id"] == two["saved"]
+    await deny(one["saved"])
+    used = cognition(s, "status")["batch"]["used"]
+    withheld, = await run(shifted["content"], shifted)
+    assert withheld["decision"] == "ambiguous"
+    assert cognition(s, "status")["batch"]["used"] == used + 1
+    print("unique dated match, no partial shortlist after withdrawal")
     # An independent veto, malformed response or exhausted daily allowance
     # must leave the ordinary proposal reviewable and absent from chat.
     for verdict, obj in (("transient", "沙画"), (None, "版画")):

@@ -234,15 +234,29 @@ class Scheduler:
                 except (ImportError, OSError, ValueError, RuntimeError):
                     pass
             encoder = engine.worker.encoder if engine else None
-            passed = set()
-            if binding.get("policy") and encoder is not None:
-                from . import batch_fidelity
-                claims = batch_fidelity.request(proposals, bases, binding["policy"])
-                if claims:
+            passed, moves, selected = set(), {}, {}
+            if binding.get("policy"):
+                from . import batch_fidelity, batch_moves
+                moves, claims = batch_moves.prepare(d, scope, permission, binding, proposals, bases, received)
+
+                def current(day):
+                    return batch_moves.options(d, scope, permission, binding, day)
+
+                def validate_moves():
+                    for day, choices in moves.values():
+                        if choices and current(day) != choices:
+                            raise Rejected("authorization_changed")
+
+                ordinary = [p for p in proposals if p[0] not in moves]
+                claims.extend(batch_fidelity.request(ordinary, bases, binding["policy"]))
+                if claims and encoder is not None:
                     corrections = {}
-                    passed = await batch_fidelity.review(self, key, binding, claims, corrections=corrections)
+                    passed = await batch_fidelity.review(
+                        self, key, binding, claims, corrections=corrections, selected=selected,
+                        validate_moves=validate_moves)
                     proposals = [(pos, n, data, corrections.get(pos, stance), replaces)
                                  for pos, n, data, stance, replaces in proposals]
+            local = [p for p in proposals if p[0] not in moves]
             path = self.db.execute("PRAGMA database_list").fetchone()[2]
             # A concurrent review only invalidates the local comparison.
             # Keep the paid response, validate its own sources and compare anew.
@@ -251,11 +265,11 @@ class Scheduler:
                 revision = self.revision(scope)
                 if path:
                     matches = await asyncio.to_thread(
-                        match_file, path, scope, permission, d.clock(), proposals, encoder, received, bases
+                        match_file, path, scope, permission, d.clock(), local, encoder, received, bases
                     )
                 else:
                     snapshot = ledger(d.memory, scope, permission, d.clock())
-                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder, received, bases)
+                    matches = await asyncio.to_thread(compare, local, snapshot, encoder, received, bases)
                 with self.db:
                     self.db.execute("BEGIN IMMEDIATE")
                     d.core.check_text_database()
@@ -267,6 +281,10 @@ class Scheduler:
                         "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (key,)
                     ).fetchone():
                         raise Rejected("invalidated")
+                    if moves:
+                        decisions = dict(zip((p[0] for p in local), matches, strict=True))
+                        decisions.update(batch_moves.resolve(moves, selected, current))
+                        matches = [decisions[p[0]] for p in proposals]
                     self.save(key, scope, permission, messages, proposals, matches)
                     self.end(key, "done")
                     if binding.get("policy"):

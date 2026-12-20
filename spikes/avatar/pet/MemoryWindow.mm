@@ -1206,7 +1206,7 @@ static NSString *typedDescription(NSDictionary *detail) {
             self->_cognitionSheet = confirm;
             confirm.messageText = @"确认此角色的记忆设置？";
             confirm.informativeText = [NSString stringWithFormat:
-                @"%@\n\n%@（%@）按量计费，每天最多 %@ 次请求，提取每批最多 4 条完整消息，每次最多 %@ 输出 tokens。自动保存前另将候选和对应原话发往同一服务的 %@ 独立复核，单独计次计费。复核未通过则待审。切会话或关窗后仍可处理，最长排队 24 小时。\n只处理授权后的新消息。替换旧后台授权，不补发旧消息。收紧聊天用途会停用对应的类别许可，逐条拒绝始终有效。可随时撤销。",
+                @"%@\n\n%@（%@）按量计费，每天最多 %@ 次请求，提取每批最多 4 条完整消息，每次最多 %@ 输出 tokens。自动保存前另将候选和对应原话发往同一服务的 %@ 独立复核，单独计次计费。开启计划自动保存和聊天使用时，明确改期会一并发送本次授权内原定当天的本人计划摘要，用于匹配，更新仍需确认。复核未通过则待审。切会话或关窗后仍可处理，最长排队 24 小时。\n只处理授权后的新消息。替换旧后台授权，不补发旧消息。收紧聊天用途会停用对应的类别许可，逐条拒绝始终有效。可随时撤销。",
                 [lines componentsJoinedByString:@"\n"],r[@"model"],r[@"messages_url"],r[@"batch_limit"],r[@"max_tokens"],r[@"review_model"]];
             [confirm addButtonWithTitle:@"保存并开启"]; [confirm addButtonWithTitle:@"取消"];
             [confirm beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse answer) {

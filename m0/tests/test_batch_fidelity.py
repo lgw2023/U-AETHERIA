@@ -162,3 +162,22 @@ class FidelityTests(unittest.TestCase):
             self.assertEqual(run(text), ["candidate", "candidate"])
         self.assertEqual(run("林音常登山。两个齐明我分不清。"), ["candidate", "ambiguous"])
         self.assertTrue(ambiguous("他们俩都叫齐明，我也不知道指哪位。", "齐明"))
+
+    def test_old_day_choices_never_grant_auto_and_must_survive_revalidation(self):
+        from aetheria_m0.batch_moves import resolve
+        choices = ((("a", 1), "r1", "甲"), (("b", 3), "r2", "乙"))
+        pending = {1: (100, choices)}
+        claims = [dict(id=1, original="改期", plans=["甲", "乙"])]
+        row = dict(id=1, reason="同一行程", verdict="pass", target=2)
+        def match(*rows, current=choices):
+            selected = {}
+            result = audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=rows)), claims, selected=selected)
+            self.assertFalse(result)
+            return resolve(pending, selected, lambda _: current)[1]
+        self.assertEqual(match(row), ("conflict", ("b", 3), None))
+        for bad in (dict(row, target=True), dict(row, target=3), dict(row, verdict="ambiguous"),
+                    dict(row, target=[1, 2]), dict(row, target=None)):
+            self.assertEqual(match(bad)[0], "ambiguous")
+        self.assertEqual(match(row, row)[0], "ambiguous")
+        for changed in ((), choices[:1], choices[::-1], (choices[0], (("b", 3), "new", "乙"))):
+            self.assertEqual(match(row, current=changed)[0], "ambiguous")

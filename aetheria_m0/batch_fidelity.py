@@ -22,6 +22,10 @@ reason 必须给出简短具体依据（不超过80字），拒绝时指出缺�
 planned 是未来安排。action 和 object 是索引短语，允许语序变化、代词还原、拆句、略去无关语气
 及非必要背景。只要整条事实含义相同，无需逐字重合。不得增加品类、行为、程度、时间或频率，
 不得删除关键限制。兴趣不能推成消费，未做过某事的历史陈述也不能当成日常习惯。
+若有 plans，列表是 old_day 当天本人已核准的计划摘要。核查 original 明确改期到 destination，
+且 claim 忠实。结合活动、时段、地点、参与者比对全部摘要，允许修饰词增减、换序和同义表达。
+仅唯一同一活动才给 pass 并另加 target（从1开始的整数序号）。无匹配、竞争或不确定给 ambiguous。
+无 plans 禁止返回 target。
 仅在原文明确支持下列一类、整条忠实且普通安全时给 pass：
 1. 明确的长期喜恶或重复行为。habit 要有实际规律，区别一时选择、偶发经历和不曾发生。
 职业、物品当前所在、评价本身都不证明反复行为。陈述惯用方法不等于喜欢，按以下共同标准核准标签。
@@ -82,7 +86,7 @@ def decisions(raw):
     return rows
 
 
-def parse(raw, claims, *, corrections=None):
+def parse(raw, claims, *, corrections=None, selected=None):
     rows = decisions(raw)
     passed = set()
     for claim in claims:
@@ -92,10 +96,17 @@ def parse(raw, claims, *, corrections=None):
             continue
         try:
             extra = ("normalized_stance",) if "normalized_stance" in row else ()
-            exact(row, "id", "verdict", "reason", *extra)
-            require(1 <= len(string(claim["original"])))
+            string(claim["original"])
             require(len(string(row["reason"])) <= 80)
             require(row["verdict"] == "pass")
+            if "plans" in claim:
+                exact(row, "id", "verdict", "reason", "target")
+                target = row["target"]
+                require(type(target) is int and 1 <= target <= len(claim["plans"]))
+                if selected is not None:
+                    selected[pos] = target
+                continue  # Never grant automatic publication for a move.
+            exact(row, "id", "verdict", "reason", *extra)
             if extra:
                 old, new = claim["claim"]["stance"], row["normalized_stance"]
                 require({old, new} == {"like", "habit"} and corrections is not None)
@@ -107,7 +118,7 @@ def parse(raw, claims, *, corrections=None):
     return passed
 
 
-async def review(scheduler, key, binding, claims, *, corrections=None):
+async def review(scheduler, key, binding, claims, *, corrections=None, selected=None, validate_moves=None):
     """A separate charged send, with a fresh admission and the original source guards."""
     import asyncio
     from .wire import ProtocolError
@@ -117,6 +128,8 @@ async def review(scheduler, key, binding, claims, *, corrections=None):
 
     def check():
         scheduler.validate(key, binding)
+        if validate_moves:
+            validate_moves()
         grant = d.grant(d.current())
         if scheduler.summary(grant)["used"] >= binding["batch_limit"]:
             raise Rejected("budget")
@@ -130,7 +143,7 @@ async def review(scheduler, key, binding, claims, *, corrections=None):
         scheduler.validate(key, binding)
         if scheduler.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state='review_sent'",
                                 (attempt,)).fetchone():
-            return parse(raw, claims, corrections=corrections)
+            return parse(raw, claims, corrections=corrections, selected=selected)
     except (Rejected, TimeoutError, OSError, ProtocolError, ValueError):
         pass
     return set()
