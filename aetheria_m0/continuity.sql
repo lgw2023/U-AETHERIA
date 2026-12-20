@@ -21,7 +21,7 @@ WHERE (s.owner_id,s.character_id,s.conversation_id,s.permission_version)=(?,?,?,
   AND g.binding_hash=? AND g.starts_at<=? AND (g.expires_at=0 OR g.expires_at>?)
   AND json_extract(g.binding,'$.continuity')='owner_history_v1'
   AND s.mode='local' AND dst.state='active' AND c.state='active' AND a.state='active'
-  AND c.id=x.conversation_id AND c.id<>dst.id AND dst.context_generation=1
+  AND c.id=x.conversation_id AND dst.context_generation=1
   AND t.state='completed' AND q.withdrawn_at IS NULL AND n.state IN ('pending','running','done')
   AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns z WHERE z.operation=x.operation)
   AND NOT EXISTS (SELECT 1 FROM memory_evidence e WHERE e.source_event_id=x.source_event_id)

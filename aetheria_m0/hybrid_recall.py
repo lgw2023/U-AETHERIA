@@ -719,6 +719,10 @@ class Prepared:
                 remaining -= cost
                 if e in self.ranking.working:
                     ref["working"] = True
+                fields = e.fields
+                ref["section"] = ("people" if fields.people else "plan" if fields.plan else "preference"
+                                  if fields.category == "preference" or fields.topic.startswith("preference.")
+                                  else "other")
                 results.append((unit, ref))
         return results if time.monotonic() < self.deadline else []
 

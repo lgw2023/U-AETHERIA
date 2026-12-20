@@ -413,6 +413,8 @@ class ContinuousMemory(AssistedMemory):
         grant = self.grant(self.current(scope))
         if batch_memory.enabled(grant):
             state["batch"] = self.batches.summary(grant)
+            if json.loads(grant["binding"]).get("continuity") == "owner_history_v1":
+                state["batch"]["continuity"] = "owner_history_v1"
         return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
                     items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())

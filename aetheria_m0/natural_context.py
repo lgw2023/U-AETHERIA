@@ -59,7 +59,7 @@ def natural_context(self, request, schema_query, prepared):
         # A reply may echo the input. Drop the complete exchange, including
         # its citations, only from this projection. Never edit stored history.
         kept = [unit for unit in conversation.units
-                if not any(sensitive_turn(item["text"]) for item in unit.value["entries"])]
+                if not any(sensitive_turn(item["text"]) or current_only(item["text"]) for item in unit.value["entries"])]
         if len(kept) != len(conversation.units):
             skipped["sensitive"] = len(conversation.units) - len(kept)
             conversation = block("conversation", kept, available=conversation.available)
@@ -86,6 +86,11 @@ def natural_context(self, request, schema_query, prepared):
                     pass
                 structured.scored = prepared.index.count
                 structured.matched = len(prepared.ranking.hybrid)
+        # Choose by retrieval priority first. Keep the small-ledger prefix stable
+        # on the wire without changing rank diagnostics or signed item mappings.
+        if len(projected) > 5 and budget.maximum == 24_576:
+            sections = ("preference", "plan", "people", "other")
+            projected.sort(key=lambda pair: (sections.index(pair[1]["section"]), pair[1]["memory_id"]))
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
     if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
@@ -93,9 +98,16 @@ def natural_context(self, request, schema_query, prepared):
         from .hybrid_recall import authority
         if (prepared.query == request.user_input and prepared.decision == schema_query
                 and prepared.index.current(authority(self.store, request), timestamp)):
-            notes = [ContextUnit(item, {"sources": refs}) for item, refs in prepared.episodes
-                     if (item["kind"] != "episode" or not conversation.units)
-                     and valid(self.store, scope, policy["permission_version"], refs, timestamp)]
+            notes, covered = [], set()
+            for item, refs in prepared.episodes:
+                if item["kind"] == "episode" and conversation.units:
+                    continue
+                if (item["kind"] == "excerpt" and refs[0]["source"] in covered
+                        and len(item["excerpts"][0]) <= 96):
+                    continue
+                if valid(self.store, scope, policy["permission_version"], refs, timestamp):
+                    notes.append(ContextUnit(item, {"sources": refs}))
+                    covered.update(r["source"] for r in refs)
             if notes:
                 optional["episodes"] = block("episodes", notes)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
@@ -120,7 +132,7 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         ), reason="no_eligible_field")
         order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
     if "episodes" in optional:
-        order = (*order, "episodes")
+        order = tuple(n for k in order for n in (("episodes", k) if k == "conversation" else (k,)))
     # Last priority. A trimmed style leaves the old budget and hash untouched.
     style = None if restricted else self.local_emotion_style(scope)
     public = {k: v for k, v in request.route.items() if k != "grant"}

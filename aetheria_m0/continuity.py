@@ -37,7 +37,7 @@ def ordinary(text, expected):
 
 def valid(store, scope, version, refs, now):
     for ref in refs:
-        row = store.db.execute(SQL + " AND x.source_event_id=?",
+        row = store.db.execute(SQL + " AND c.id<>dst.id AND x.source_event_id=?",
                                (*scope, version, ref["binding"], now, now, ref["source"])).fetchone()
         if not row or row["source_hash"] != ref["hash"] or not ordinary(row["content"], ref["hash"]):
             return False
@@ -70,7 +70,7 @@ class Line:
 
 def sources(store, request, permission, *, include_current=False):
     now = store.cognitive.clock()
-    sql = SQL.replace(" AND c.id<>dst.id", "") if include_current else SQL
+    sql = SQL if include_current else SQL + " AND c.id<>dst.id"
     for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", (*request.scope, *permission, now, now)):
         if (ordinary(row["content"], row["source_hash"])
                 and store.live_route(row["operation"]) == request.route):
@@ -98,9 +98,8 @@ def notes(lines, vectors, prompts):
 
 
 def select(lines, summaries, text, vectors, query):
-    result, seen = [], set()
+    result = []
     for group in summaries:
-        seen.update(group)
         result.append((dict(kind="episode", day=group[-1].day,
                             excerpts=[r.text[:96] for r in group]), [r.ref() for r in group]))
     terms = pairs(text)
@@ -113,8 +112,7 @@ def select(lines, summaries, text, vectors, query):
     scores = {}
     for lane in (lexical, semantic):
         for i, line in enumerate(lane):
-            if line not in seen or len(line.text) > 96:
-                scores[line] = scores.get(line, 0) + 1 / (5 + i)
+            scores[line] = scores.get(line, 0) + 1 / (5 + i)
     for line in sorted(scores, key=scores.get, reverse=True)[:3]:
         # Choose a literal window from a single original, never join disjoint spans.
         start = max(0, min((line.text.index(t) for t in terms & pairs(line.text)), default=0) - 60)
@@ -162,6 +160,7 @@ class Episodes:
                         return
                     self.vectors[line.source] = vector
                 if len(self.vectors) % 32 == 0:
+                    self.summaries = notes(lines, self.vectors, prompts)
                     await asyncio.sleep(0)
             self.summaries = notes(lines, self.vectors, prompts)
 

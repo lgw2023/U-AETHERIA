@@ -38,7 +38,7 @@ def history(driver, scope, permission, binding, data, rows):
     prior = []
     for key, _, old, _ in rows:
         if not key:
-            if any(isinstance(v, dict) and v.get("mention") in (name, data.get("alias"))
+            if any(v["mention"] in (name, data.get("alias"))
                    for v in old.values() if isinstance(v, dict) and "mention" in v):
                 return
             continue

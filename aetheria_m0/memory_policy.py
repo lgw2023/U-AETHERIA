@@ -163,7 +163,7 @@ def consider(driver, batch, scope, permission, proposals, bases, passed):
             item = memory.inspect(scope[1], cid)
             if (item["blocks"] or item["conflicts"] or item["base_version"] or item["status"] != "pending"
                     or item["subject_kind"] != "owner" or item["version"] != 1
-                    or (not person and item["typed"]["confirm_distinct"]) or item["typed"]["previous"]):
+                    or item["typed"]["confirm_distinct"] or item["typed"]["previous"]):
                 continue
             command = change(item)
             if person:
