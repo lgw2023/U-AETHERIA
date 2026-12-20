@@ -95,9 +95,6 @@ private final class Playback: @unchecked Sendable {
     private let gate = NSLock()
     private var generation = 0
     private var visible = false
-    private var scheduled: Int?
-    private var latest = 0.0
-    private var surfaceFrame: CAMetalDrawable?
     private var request = 0
 
     // Only the serial render queue touches these fields.
@@ -122,7 +119,6 @@ private final class Playback: @unchecked Sendable {
     func invalidate(_ show: Bool, _ change: @escaping (inout Input)->Void = { _ in }) {
         gate.withLock {
             visible = show
-            surfaceFrame = nil
             generation += 1
             let g = generation
             trace.event(show ? "visible":"hidden",g,CACurrentMediaTime())
@@ -134,30 +130,21 @@ private final class Playback: @unchecked Sendable {
         }
     }
     func pulse(_ target: Double, _ drawable: CAMetalDrawable, _ arrived: Double) {
-        gate.withLock {
-            guard visible else { return }
+        let ticket: (Int,Int)? = gate.withLock {
+            guard visible else { return nil }
             request += 1
-            latest = target
-            surfaceFrame = drawable
             trace.event("request",request,target,arrived,Double(generation))
-            // Keep at most one pending drawable for this generation. A stale
-            // worker must not consume the first drawable after a resize.
-            let g = generation
-            guard scheduled != g else { return }
-            scheduled = g
-            work.async { [self] in
-                let (frame,t,id) = gate.withLock { () -> (CAMetalDrawable?,Double,Int) in
-                    guard scheduled == g else { return (nil,0,0) }
-                    scheduled = nil
-                    defer { surfaceFrame = nil }
-                    return (visible && g == generation ? surfaceFrame : nil,latest,request)
-                }
-                if let frame {
-                    do { try render(t,g,id,frame) } catch {
-                        trace.event("error",id,CACurrentMediaTime())
-                        failed?()
-                    }
-                }
+            return (generation,request)
+        }
+        guard let (g,id) = ticket else { return }
+        // The dedicated clock serializes pulses. Run on its thread when the
+        // queue is idle instead of waking a second worker for every hold.
+        // Never wait for GPU completion or for AppKit on this path.
+        work.sync {
+            guard gate.withLock({ visible && generation == g }) else { return }
+            do { try render(target,g,id,drawable) } catch {
+                trace.event("error",id,CACurrentMediaTime())
+                failed?()
             }
         }
     }
@@ -292,6 +279,14 @@ private final class DisplayClock: NSObject, CAMetalDisplayLinkDelegate, @uncheck
         CFRunLoopWakeUp(loop)
     }
     func pause(_ paused: Bool) { schedule { [self] in link?.isPaused = paused } }
+    // A timed stop must not cut the final motion request in half. Quiesce
+    // between pulses before requesting window closure on the main thread.
+    func finish(_ done: @escaping () -> Void) {
+        schedule { [self] in
+            link?.isPaused = true
+            DispatchQueue.main.async { done() }
+        }
+    }
     func stop() {
         schedule { [self] in
             link?.invalidate()
@@ -393,7 +388,9 @@ final class Review: NSView, NSWindowDelegate {
         playback.trace.event("resident",playback.renderer.resident,CACurrentMediaTime())
         playback.trace.event("start",0,CACurrentMediaTime(),Date().timeIntervalSince1970,panel.backingScaleFactor)
         if let seconds {
-            DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { panel.close() }
+            DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { [weak self] in
+                self?.clock?.finish { panel.close() }
+            }
         }
         clock?.pause(!visible)
         NSApp.run()
@@ -405,8 +402,11 @@ final class Review: NSView, NSWindowDelegate {
         playback.invalidate(visible) { $0.reduced = reduced; $0.choose($0.scene) }
     }
     private func resize() {
-        playback.surface.contentsScale = window?.backingScaleFactor ?? 1
-        playback.surface.drawableSize = convertToBacking(bounds).size
+        let scale = window?.backingScaleFactor ?? 1
+        let size = convertToBacking(bounds).size
+        if playback.surface.contentsScale != scale { playback.surface.contentsScale = scale }
+        if playback.surface.drawableSize != size { playback.surface.drawableSize = size }
+        // Even same-size notifications still exercise the generation fence.
         playback.invalidate(visible)
     }
     func windowDidChangeBackingProperties(_ notification: Notification) { resize() }

@@ -8,6 +8,7 @@ func artProof(_ p: Package, _ art: Painted, _ out: URL) throws {
     func save(_ pixels: Pixels, _ name: String) throws {
         try pixels.encode().write(to:out.appendingPathComponent(name+".png"))
     }
+    try r.checkVerticalMesh()
     let rest = try r.sample(Pose(),Affect())
     let closed = try r.sample(Pose(blink:1),Affect())
     for n in 1...12 {

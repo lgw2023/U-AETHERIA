@@ -186,6 +186,34 @@ final class StageH6 {
         }
     }
 
+    // E05/E11 move only vertically. With shoulders and all rotations at
+    // zero, Rig.vertices reduces to these two signed binding coefficients.
+    // Write directly to the fenced stream without a temporary vertex array.
+    private func updateMesh(_ pose: Pose) {
+        if pose == Pose(breath:pose.breath,nod:pose.nod) {
+            let out = stream.contents().assumingMemoryBound(to:Rig.Vertex.self)
+            let lift = -6 * Float(pose.breath), nod = 4 * Float(pose.nod)
+            for (i,v) in rig.bind.enumerated() {
+                let dy = v.body.y*lift + v.body.w*nod
+                out[i] = Rig.Vertex(v.p.x,v.p.y+dy,v.p.x,v.p.y)
+            }
+        } else {
+            rig.vertices(pose).withUnsafeBytes { bytes in
+                stream.contents().copyMemory(from:bytes.baseAddress!,byteCount:bytes.count)
+            }
+        }
+    }
+
+    func checkVerticalMesh() throws {
+        defer { discard() }
+        for pose in [Pose(),Pose(breath:0.16),Pose(nod:-0.045),Pose(breath:-0.1,nod:0.03)] {
+            updateMesh(pose)
+            let expected = rig.vertices(pose)
+            let actual = stream.contents().assumingMemoryBound(to:Rig.Vertex.self)
+            try require(expected.indices.allSatisfy { actual[$0] == expected[$0] },"vertical mesh")
+        }
+    }
+
     // Exactly one writer. The caller fences against completion before reusing
     // the stream or the single composition surface.
     func encode(_ command: MTLCommandBuffer, _ output: MTLTexture, _ input: Pose,
@@ -194,9 +222,7 @@ final class StageH6 {
         var geometry = pose
         geometry.x = 0; geometry.y = 0; geometry.blink = 0; geometry.mouth = 0; geometry.smile = 0
         if meshKey != geometry {
-            rig.vertices(geometry).withUnsafeBytes { bytes in
-                stream.contents().copyMemory(from:bytes.baseAddress!,byteCount:bytes.count)
-            }
+            updateMesh(geometry)
             meshKey = geometry
             meshWrites += 1
         }
