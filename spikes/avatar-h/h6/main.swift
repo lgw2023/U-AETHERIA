@@ -19,7 +19,10 @@ do {
     } else {
         let option = args.count == 4 ? args[3] : ""
         try require(["","--soak","--probe"].contains(option),"invalid option")
+        // Release decoded source planes and the signed payload before the
+        // first dynamic frame. Retain only the renderer and its GPU resources.
         let player = try autoreleasepool { try renderer(load()) }
+        try player.prepareDisplay()
         malloc_zone_pressure_relief(nil,0)
         NSApplication.shared.setActivationPolicy(option.isEmpty ? .regular : .accessory)
         try Review(player,seconds:option.isEmpty ? nil : (option == "--probe" ? 12 : 1800)).run()

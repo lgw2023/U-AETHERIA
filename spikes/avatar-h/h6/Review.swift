@@ -6,11 +6,14 @@ import QuartzCore
 // a command, or a lock needed by the display link.
 private final class Trace: @unchecked Sendable {
     private let writer = DispatchQueue(label:"h6.trace",qos:.utility)
-    private let slots = DispatchSemaphore(value:2048)
+    private typealias Row = (String,Int,Double,Double,Double)
+    private let slots = DispatchSemaphore(value:16)
+    private let lock = NSLock()
+    private var rows = [Row]()
     private let lost = NSLock()
     private var dropped = 0
     private let file: FileHandle?
-    private var batch = ""
+
     init(_ enabled: Bool) throws {
         if enabled {
             let url = URL(fileURLWithPath:"h6-events.csv")
@@ -20,24 +23,36 @@ private final class Trace: @unchecked Sendable {
     }
     func event(_ kind: String, _ id: Int, _ a: Double, _ b: Double = 0, _ c: Double = 0) {
         guard file != nil else { return }
+        lock.withLock {
+            rows.append((kind,id,a,b,c))
+            if rows.count == 128 { submit() }
+        }
+    }
+    // Bound queued records to 16 blocks. Never format or write under lock.
+    private func submit() {
+        guard !rows.isEmpty else { return }
         guard slots.wait(timeout:.now()) == .success else {
-            lost.withLock { dropped += 1 }
+            lost.withLock { dropped += rows.count }
+            rows.removeAll(keepingCapacity:true)
             return
         }
+        let block = rows
+        rows = []
+        rows.reserveCapacity(128)
         writer.async { [self] in
-            batch += "\(kind),\(id),\(a),\(b),\(c)\n"
-            if batch.utf8.count >= 32768 { flush() }
+            var batch = ""
+            batch.reserveCapacity(block.count*72)
+            for (kind,id,a,b,c) in block {
+                batch += "\(kind),\(id),\(a),\(b),\(c)\n"
+            }
+            do { try file?.write(contentsOf:Data(batch.utf8)) }
+            catch { lost.withLock { dropped += 1 } }
             slots.signal()
         }
     }
-    private func flush() {
-        do { try file?.write(contentsOf:Data(batch.utf8)) }
-        catch { lost.withLock { dropped += 1 } }
-        batch.removeAll(keepingCapacity:true)
-    }
     func finish(_ done: @escaping (Bool)->Void) {
+        lock.withLock { submit() }
         writer.async { [self] in
-            flush()
             do { try file?.close() } catch { done(false); return }
             done(lost.withLock { dropped == 0 })
         }
@@ -96,7 +111,7 @@ private final class Playback: @unchecked Sendable {
     private var last: MTLCommandBuffer?
     var title: ((String)->Void)?
     var failed: (()->Void)?
-    private var label = ""
+    private var label: (Int,Bool) = (-1,false)
 
     init(_ renderer: StageH6, _ layer: CAMetalLayer, _ trace: Trace) {
         input.painted = renderer.painted
@@ -153,8 +168,10 @@ private final class Playback: @unchecked Sendable {
         phase += previous == 0 || dt > 0.25 ? 1 : max(0,dt*60)
         previous = t
         while phase >= 0.99999 { input.step(); phase -= 1 }
-        let name = input.titles[input.scene] + (input.held ? "   Ⅱ":"   ·   ← →")
-        if name != label { label = name; title?(name) }
+        if let title, label != (input.scene,input.held) {
+            label = (input.scene,input.held)
+            title(input.titles[input.scene] + (input.held ? "   Ⅱ":"   ·   ← →"))
+        }
         var pose = input.score.pose
         var face = input.score.mix.current
         if input.painted && !input.held && !input.reduced {
@@ -234,8 +251,62 @@ private final class Playback: @unchecked Sendable {
     }
 }
 
-final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
+// Window layout, resize transactions and font loading may block AppKit's
+// run loop. Keep display delivery on its own loop, with all link mutations
+// serialized there. No view or window access from this thread.
+private final class DisplayClock: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
+    private let playback: Playback
+    private let ready = DispatchSemaphore(value:0)
+    private var loop: CFRunLoop!
     private var link: CAMetalDisplayLink?
+
+    init(_ playback: Playback) {
+        self.playback = playback
+        super.init()
+        let thread = Thread { [self] in run() }
+        thread.name = "h6.display"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+    }
+
+    private func run() {
+        let port = Port() // Keep the loop alive while occluded.
+        RunLoop.current.add(port,forMode:.default)
+        loop = CFRunLoopGetCurrent()
+        let clock = CAMetalDisplayLink(metalLayer:playback.surface)
+        link = clock
+        clock.delegate = self
+        clock.preferredFrameRateRange = CAFrameRateRange(minimum:60,maximum:60,preferred:60)
+        clock.isPaused = true
+        clock.add(to:.current,forMode:.default)
+        ready.signal()
+        while link != nil {
+            autoreleasepool { _ = RunLoop.current.run(mode:.default,before:.distantFuture) }
+        }
+        port.invalidate()
+    }
+
+    private func schedule(_ action: @escaping ()->Void) {
+        CFRunLoopPerformBlock(loop,CFRunLoopMode.defaultMode.rawValue,action)
+        CFRunLoopWakeUp(loop)
+    }
+    func pause(_ paused: Bool) { schedule { [self] in link?.isPaused = paused } }
+    func stop() {
+        schedule { [self] in
+            link?.invalidate()
+            link = nil
+            CFRunLoopStop(loop)
+        }
+    }
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        let arrived = CACurrentMediaTime()
+        playback.pulse(update.targetTimestamp,update.drawable,arrived)
+    }
+}
+
+final class Review: NSView, NSWindowDelegate {
+    private var clock: DisplayClock?
     private let playback: Playback
     private var displaySample = 0
     private func recordDisplay() {
@@ -262,7 +333,9 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
         super.init(frame:NSRect(x:0,y:0,width:300,height:400))
         layer = surface
         wantsLayer = true
-        playback.title = { [weak self] name in DispatchQueue.main.async { self?.window?.title = "H6   "+name } }
+        if seconds == nil {
+            playback.title = { [weak self] name in DispatchQueue.main.async { self?.window?.title = "H6   "+name } }
+        }
         playback.failed = { [weak self] in DispatchQueue.main.async {
             self?.failed = true
             self?.window?.close()
@@ -271,7 +344,10 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
     required init(coder: NSCoder) { fatalError() }
     override var acceptsFirstResponder: Bool { true }
     func run() {
-        let panel = NSWindow(contentRect:bounds,styleMask:[.titled,.closable,.miniaturizable],
+        // The automated surface has no caption. Avoid loading and laying out
+        // new CJK title glyphs on the display-link run loop every scene.
+        let style: NSWindow.StyleMask = seconds == nil ? [.titled,.closable,.miniaturizable] : .borderless
+        let panel = NSWindow(contentRect:bounds,styleMask:style,
                              backing:.buffered,defer:false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
@@ -303,7 +379,6 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
             panel.orderFrontRegardless()
             DispatchQueue.main.asyncAfter(deadline:.now()+4) { panel.orderOut(nil) }
             DispatchQueue.main.asyncAfter(deadline:.now()+6) { panel.orderFrontRegardless() }
-            DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { panel.close() }
         } else {
             panel.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps:true)
@@ -314,20 +389,16 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
         preference()
         resize()
         recordDisplay()
-        let clock = CAMetalDisplayLink(metalLayer:playback.surface)
-        clock.delegate = self
-        clock.preferredFrameRateRange = CAFrameRateRange(minimum:60,maximum:60,preferred:60)
-        clock.add(to:.main,forMode:.common)
-        link = clock
+        clock = DisplayClock(playback)
         playback.trace.event("resident",playback.renderer.resident,CACurrentMediaTime())
         playback.trace.event("start",0,CACurrentMediaTime(),Date().timeIntervalSince1970,panel.backingScaleFactor)
+        if let seconds {
+            DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { panel.close() }
+        }
+        clock?.pause(!visible)
         NSApp.run()
         withExtendedLifetime(panel) {}
         if failed { exit(1) }
-    }
-    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
-        let arrived = CACurrentMediaTime()
-        playback.pulse(update.targetTimestamp,update.drawable,arrived)
     }
     @objc private func preference() {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -343,13 +414,13 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
     func windowDidResize(_ notification: Notification) { resize() }
     func windowDidChangeOcclusionState(_ notification: Notification) {
         playback.invalidate(visible)
-        link?.isPaused = !visible
+        clock?.pause(!visible)
     }
     func windowWillClose(_ notification: Notification) {
         guard !closing else { return }
         closing = true
-        link?.invalidate()
-        link = nil
+        clock?.stop()
+        clock = nil
         playback.stop { ok in DispatchQueue.main.async { [self] in
             failed = failed || !ok
             NSApp.stop(nil)

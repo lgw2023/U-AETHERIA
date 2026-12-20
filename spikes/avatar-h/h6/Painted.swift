@@ -15,7 +15,6 @@ struct Painted: Codable {
     struct Page: Codable {
         let w, h: Int
         let bytes: Data
-        var pixels: Pixels { Pixels(w:w,h:h,rgba:Array(bytes)) }
     }
     let format: String
     let base: String

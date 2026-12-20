@@ -70,19 +70,15 @@ final class StageH6 {
         proof = try pipeline("auditStage", .rgba8Unorm)
 
         var total = rig.index.allocatedSize + vertices.allocatedSize
-        func allocate(_ width: Int, _ height: Int, pixels: Pixels? = nil) throws -> MTLTexture {
+        func allocate(_ width: Int, _ height: Int, shared: Bool = false) throws -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,
                 width:width,height:height,mipmapped:false)
-            d.storageMode = pixels == nil ? .private : .shared
-            d.usage = pixels == nil ? [.shaderRead,.shaderWrite] : .shaderRead
+            d.storageMode = shared ? .shared : .private
+            d.usage = shared ? .shaderRead : [.shaderRead,.shaderWrite]
             try require(total + gpu.heapTextureSizeAndAlign(descriptor:d).size <= 35*MiB/2,"allocation cap \(total) + \(gpu.heapTextureSizeAndAlign(descriptor:d).size) \(width)x\(height)")
             guard let t = gpu.makeTexture(descriptor:d) else { throw Failure("allocation") }
             total += max(t.allocatedSize,gpu.heapTextureSizeAndAlign(descriptor:d).size)
             try require(total <= 35*MiB/2,"resident cap")
-            if let p = pixels {
-                t.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,
-                          withBytes:p.rgba,bytesPerRow:width*4)
-            }
             return t
         }
         var uploaded = [String:MTLTexture]()
@@ -96,7 +92,12 @@ final class StageH6 {
             let mask = leftMask || key == stage.regions["eyeR"]!.mask
             let pixels = eye ? try cleanLid(source,left:left)
                 : (mask ? lidCoverage(source,left:leftMask) : source)
-            uploaded[key] = try autoreleasepool { try allocate(pixels.w,pixels.h,pixels:pixels) }
+            uploaded[key] = try autoreleasepool {
+                let texture = try allocate(pixels.w,pixels.h,shared:true)
+                texture.replace(region:MTLRegionMake2D(0,0,pixels.w,pixels.h),mipmapLevel:0,
+                                withBytes:pixels.rgba,bytesPerRow:pixels.w*4)
+                return texture
+            }
         }
         frame = try allocate(1000,1427)
         patch = try allocate(384,256)
@@ -119,7 +120,14 @@ final class StageH6 {
             try require(checks.allSatisfy { $0() },"retained static layer")
         }
         textures = uploaded
-        pages = try (art?.pages ?? []).map { try allocate($0.w,$0.h,pixels:$0.pixels) }
+        pages = try (art?.pages ?? []).map { page in
+            let texture = try allocate(page.w,page.h,shared:true)
+            page.bytes.withUnsafeBytes {
+                texture.replace(region:MTLRegionMake2D(0,0,page.w,page.h),mipmapLevel:0,
+                                withBytes:$0.baseAddress!,bytesPerRow:page.w*4)
+            }
+            return texture
+        }
         resident = total
     }
 
@@ -150,6 +158,31 @@ final class StageH6 {
             cmd.commit()
             cmd.waitUntilCompleted()
             try require(cmd.status == .completed,"neutral cache")
+        }
+    }
+
+    // Exercise the real display pipeline and the first moving face before
+    // starting the display link. This target is never presented or traced.
+    func prepareDisplay() throws {
+        try autoreleasepool {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:Renderer.format,
+                width:64,height:64,mipmapped:false)
+            d.storageMode = .private
+            d.usage = .renderTarget
+            try require(resident + queue.device.heapTextureSizeAndAlign(descriptor:d).size <= 35*MiB/2,
+                        "warmup budget")
+            guard let target = queue.device.makeTexture(descriptor:d) else { throw Failure("warmup") }
+            var score = Score()
+            for tick in 0...14 { score.step(0,tick,painted:painted) }
+            for face in [score.mix.current,Affect()] {
+                guard let cmd = queue.makeCommandBuffer() else { throw Failure("warmup command") }
+                try encode(cmd,target,Pose(),face,audit:false)
+                cmd.commit()
+                cmd.waitUntilCompleted()
+                try require(cmd.status == .completed,"warmup GPU")
+            }
+            compositions = 0
+            meshWrites = 0
         }
     }
 
@@ -193,7 +226,8 @@ final class StageH6 {
     }
 
     private func compose(_ command: MTLCommandBuffer, _ input: Pose, _ affect: Affect) throws {
-        var pose = stage.bounded(input)
+        // encode has already bounded the incoming pose.
+        var pose = input
         let natural = pose.blink
         if let gaze = affect.trackedGaze {
             pose.x = gaze.x
