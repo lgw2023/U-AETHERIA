@@ -1,6 +1,8 @@
 # 本地检查与工程交付
 
-项目在开发者已有的机器上执行自动检查。仓库级 GitHub Actions 保持关闭，PR、推送、定时任务和发行均使用本地计算。所有开放任务和未来任务采用同一合并条件。
+正式合并和发行依据本机验收。R 线新增一项例外，公开仓库的 PR 与 main 推送通过 [R portable checks](../../.github/workflows/r-checks.yml) 在标准 Ubuntu runner 上执行只读检查。本地复跑用 `sh scripts/check_r.sh`，覆盖 Python 投影、心跳、协议 schema、素材索引、Node 包校验（含 pose-v1 和坏包）及原生源码静态检查。
+
+本机 M4 仍需执行 [宿主契约](../../spikes/avatar-studio/adapters/metal/HOST.md)、签名包预检、Metal 三组 BGRA、LRU、实窗恢复和压力测试。云端不接收角色包或验收原件。
 
 ## 运行与取证
 
