@@ -302,6 +302,12 @@ test('isolated turns receive retention guidance only in the system message', asy
     identity: {display_name: 'Fixture', description: '', language: 'zh'}, no_retention: true}
   validateArchive(isolated, true, false, false, true)
   assert.match(naturalInstructions(isolated), /整条不写入长期记忆/)
+  for (const input of [isolated, {...isolated, no_retention: false}]) {
+    const system = naturalInstructions(input)
+    for (const rule of ['不邀请重述', '不复述编号', '你的搭档', '不编造数量', '异步回执'])
+      assert.ok(system.includes(rule))
+    assert.doesNotMatch(system, /单独再说一次/)
+  }
   assert.throws(() => validateArchive({...isolated, memory: []}, true, false, false, true))
   assert.throws(() => validateArchive({...isolated, no_retention: 'yes'}, true, false, false, true))
 })
