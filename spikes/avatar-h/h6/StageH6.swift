@@ -18,6 +18,17 @@ final class StageH6 {
     let stage: Stage
     let resident: Int
     private let rig: Rig
+    private let stream: MTLBuffer
+    private let layers: [Stage.Layer]
+    private var meshKey, faceKey: Pose?
+    private var expressionKey: Affect?
+    private(set) var meshWrites = 0, compositions = 0
+
+    func discard() {
+        meshKey = nil
+        faceKey = nil
+        expressionKey = nil
+    }
     private let frame, patch, fixedEyes: MTLTexture
     private let textures: [String:MTLTexture]
     private let kernels: [String:MTLComputePipelineState]
@@ -30,6 +41,10 @@ final class StageH6 {
         queue = commands
         stage = package.stage
         rig = try Rig(package.stage,gpu)
+        layers = package.stage.layers.sorted { $0.z < $1.z }
+        guard let vertices = gpu.makeBuffer(length:rig.bind.count*16,options:.storageModeShared)
+            else { throw Failure("vertex pool") }
+        stream = vertices
         let file = dir.appendingPathComponent("H6.metal")
         let lib = try gpu.makeLibrary(source:String(contentsOf:file,encoding:.utf8),options:nil)
         var states = [String:MTLComputePipelineState]()
@@ -48,32 +63,79 @@ final class StageH6 {
         display = try pipeline("presentStage", Renderer.format)
         proof = try pipeline("auditStage", .rgba8Unorm)
 
-        var total = 0
+        var total = rig.index.allocatedSize + vertices.allocatedSize
         func allocate(_ width: Int, _ height: Int, pixels: Pixels? = nil) throws -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,
                 width:width,height:height,mipmapped:false)
             d.storageMode = pixels == nil ? .private : .shared
             d.usage = pixels == nil ? [.shaderRead,.shaderWrite] : .shaderRead
-            try require(total + gpu.heapTextureSizeAndAlign(descriptor:d).size <= 24*MiB,"allocation cap")
+            try require(total + gpu.heapTextureSizeAndAlign(descriptor:d).size <= 35*MiB/2,"allocation cap")
             guard let t = gpu.makeTexture(descriptor:d) else { throw Failure("allocation") }
             total += t.allocatedSize
-            try require(total <= 24*MiB,"resident cap")
+            try require(total <= 35*MiB/2,"resident cap")
             if let p = pixels {
                 t.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,
                           withBytes:p.rgba,bytesPerRow:width*4)
             }
             return t
         }
-        textures = try package.planes.mapValues { try allocate($0.w,$0.h,pixels:$0) }
+        var uploaded = [String:MTLTexture]()
+        for (key,source) in package.planes {
+            let left = key == stage.regions["eyeL"]!.target
+            let eye = left || key == stage.regions["eyeR"]!.target
+            let leftMask = key == stage.regions["eyeL"]!.mask
+            let mask = leftMask || key == stage.regions["eyeR"]!.mask
+            let pixels = eye ? try cleanLid(source,left:left)
+                : (mask ? lidCoverage(source,left:leftMask) : source)
+            uploaded[key] = try allocate(pixels.w,pixels.h,pixels:pixels)
+        }
+        textures = uploaded
         frame = try allocate(1000,1427)
         patch = try allocate(384,256)
         fixedEyes = try allocate(384,112)
         resident = total
-        print("\(gpu.name) planes=\(textures.count) surface=\(frame.allocatedSize) patch=\(patch.allocatedSize) fixedEyes=\(fixedEyes.allocatedSize) resident=\(total)")
     }
 
+    // Exactly one writer. The caller fences against completion before reusing
+    // the stream or the single composition surface.
     func encode(_ command: MTLCommandBuffer, _ output: MTLTexture, _ input: Pose,
                 _ affect: Affect, audit: Bool) throws {
+        let pose = stage.bounded(input)
+        var geometry = pose
+        geometry.x = 0; geometry.y = 0; geometry.blink = 0; geometry.mouth = 0; geometry.smile = 0
+        if meshKey != geometry {
+            rig.vertices(geometry).withUnsafeBytes { bytes in
+                stream.contents().copyMemory(from:bytes.baseAddress!,byteCount:bytes.count)
+            }
+            meshKey = geometry
+            meshWrites += 1
+        }
+        let face = Pose(x:pose.x,y:pose.y,blink:pose.blink,mouth:pose.mouth,smile:pose.smile)
+        if faceKey != face || expressionKey != affect {
+            try compose(command,face,affect)
+            faceKey = face
+            expressionKey = affect
+            compositions += 1
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = output
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        guard let draw = command.makeRenderCommandEncoder(descriptor:pass) else { throw Failure("skin") }
+        var size = rig.size
+        var rect = SIMD4(-Float(origin.x),-Float(origin.y),size.x,size.y)
+            / SIMD4(Float(frame.width),Float(frame.height),Float(frame.width),Float(frame.height))
+        draw.setRenderPipelineState(audit ? proof : display)
+        draw.setVertexBytes(&rect,length:16,index:0)
+        draw.setVertexBuffer(stream,offset:0,index:1)
+        draw.setVertexBytes(&size,length:8,index:2)
+        draw.setFragmentTexture(frame,index:0)
+        draw.drawIndexedPrimitives(type:.triangle,indexCount:rig.indices.count,indexType:.uint16,
+                                   indexBuffer:rig.index,indexBufferOffset:0)
+        draw.endEncoding()
+    }
+
+    private func compose(_ command: MTLCommandBuffer, _ input: Pose, _ affect: Affect) throws {
         var pose = stage.bounded(input)
         let natural = pose.blink
         pose.x += affect.gazeX
@@ -91,7 +153,7 @@ final class StageH6 {
         }
         e.setTexture(frame,index:0)
         dispatch("clearStage",frame.width,frame.height)
-        for l in stage.layers.sorted(by: { $0.z < $1.z }) {
+        for l in layers {
             var o = offset(l.rect)
             e.setBytes(&o,length:8,index:0)
             e.setTexture(textures[l.image],index:1)
@@ -152,24 +214,6 @@ final class StageH6 {
             face.dispatchThreads(MTLSizeMake(patch.width,patch.height,1),threadsPerThreadgroup:MTLSizeMake(16,8,1))
             face.endEncoding()
         }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = output
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        let vertices = rig.vertices(pose)
-        guard let buffer = output.device.makeBuffer(bytes:vertices,length:vertices.count*16),
-              let draw = command.makeRenderCommandEncoder(descriptor:pass) else { throw Failure("skin") }
-        var size = rig.size
-        var rect = SIMD4(-Float(origin.x),-Float(origin.y),size.x,size.y)
-            / SIMD4(Float(frame.width),Float(frame.height),Float(frame.width),Float(frame.height))
-        draw.setRenderPipelineState(audit ? proof : display)
-        draw.setVertexBytes(&rect,length:16,index:0)
-        draw.setVertexBuffer(buffer,offset:0,index:1)
-        draw.setVertexBytes(&size,length:8,index:2)
-        draw.setFragmentTexture(frame,index:0)
-        draw.drawIndexedPrimitives(type:.triangle,indexCount:rig.indices.count,indexType:.uint16,
-                                   indexBuffer:rig.index,indexBufferOffset:0)
-        draw.endEncoding()
     }
 
     func sample(_ pose: Pose, _ affect: Affect, width w: Int = 1152) throws -> Pixels {

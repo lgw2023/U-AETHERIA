@@ -127,7 +127,7 @@ func audit(_ r: StageH6, _ p: Package, _ master: URL, _ out: URL) throws {
     try FileManager.default.createDirectory(at:out,withIntermediateDirectories:false)
     let gate = Protection(p)
     try mechanics(r,p,neutral)
-    let sizes = [180,360,720]
+    let sizes = [180,300,360,600,720]
     let rests = try sizes.map { try r.sample(Pose(),Affect(),width:$0) }
     func save(_ pixels: Pixels, _ name: String) throws {
         try pixels.encode().write(to:out.appendingPathComponent(name+".png"))
@@ -146,7 +146,7 @@ func audit(_ r: StageH6, _ p: Package, _ master: URL, _ out: URL) throws {
     for scene in Score.titles.indices {
         let id = scene < 9 ? Emotion.allCases[scene].rawValue : (scene == 9 ? "blink" : "interrupt")
         let checkpoints = scene == 9 ? [0,60,65,67,72,80,155] :
-            (scene == 10 ? [0,52,65,89,90,105,132,155] : [0,67,155])
+            (scene == 10 ? [0,52,65,89,90,105,132,155] : ([0,4,8].contains(scene) ? [0,17,21,25,28,31,35,38,67,117,130,155] : [0,67,155]))
         var score = Score()
         var before = Affect()
         var latest = neutral
@@ -205,5 +205,5 @@ func audit(_ r: StageH6, _ p: Package, _ master: URL, _ out: URL) throws {
     }
     try require(targets.count == 9,"duplicate expression")
     try trace.write(to:out.appendingPathComponent("trace.jsonl"))
-    print("PASS 9 round trips, 2 interactions, protected RGBA, native and 180/360/720 px")
+    print("PASS 9 round trips, 2 interactions, protected RGBA, native and 180/300/360/600/720 px")
 }

@@ -1,32 +1,232 @@
 import AppKit
-import MetalKit
+import Metal
+import QuartzCore
 
-final class Review: MTKView, NSWindowDelegate {
-    private let renderer: StageH6
-    private let runSeconds: Double?
-    private var score = Score()
-    private var tick = 0, scene = 0, submitted = 0, switches = 0
-    private var automatic = true, held = false, dirty = true
-    private var timer: Timer?
-    private var last: MTLCommandBuffer?
-    private var start = 0.0, previous = 0.0, peakGap = 0.0, gpuTime = 0.0, cpuStart = 0.0
-    private var hiddenCount = 0, samples = 0
-    private var wasReduced = false
-    private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-
-    init(_ renderer: StageH6, seconds: Double?) {
-        self.renderer = renderer
-        runSeconds = seconds
-        super.init(frame:NSRect(x:0,y:0,width:360,height:480),device:renderer.queue.device)
-        isPaused = true
-        colorPixelFormat = Renderer.format
-        layer?.isOpaque = false
-        (layer as? CAMetalLayer)?.maximumDrawableCount = 2
+// Only numerical probes cross queues. A stalled sink never owns a drawable,
+// a command, or a lock needed by the display link.
+private final class Trace: @unchecked Sendable {
+    private let writer = DispatchQueue(label:"h6.trace",qos:.utility)
+    private let slots = DispatchSemaphore(value:2048)
+    private let lost = NSLock()
+    private var dropped = 0
+    private let file: FileHandle?
+    private var batch = ""
+    init(_ enabled: Bool) throws {
+        if enabled {
+            let url = URL(fileURLWithPath:"h6-events.csv")
+            try Data().write(to:url,options:.withoutOverwriting)
+            file = try FileHandle(forWritingTo:url)
+        } else { file = nil }
     }
+    func event(_ kind: String, _ id: Int, _ a: Double, _ b: Double = 0, _ c: Double = 0) {
+        guard file != nil else { return }
+        guard slots.wait(timeout:.now()) == .success else {
+            lost.withLock { dropped += 1 }
+            return
+        }
+        writer.async { [self] in
+            batch += "\(kind),\(id),\(a),\(b),\(c)\n"
+            if batch.utf8.count >= 32768 { flush() }
+            slots.signal()
+        }
+    }
+    private func flush() {
+        do { try file?.write(contentsOf:Data(batch.utf8)) }
+        catch { lost.withLock { dropped += 1 } }
+        batch.removeAll(keepingCapacity:true)
+    }
+    func finish(_ done: @escaping (Bool)->Void) {
+        writer.async { [self] in
+            flush()
+            do { try file?.close() } catch { done(false); return }
+            done(lost.withLock { dropped == 0 })
+        }
+    }
+}
 
+private struct Input {
+    var scene = 0, tick = 0
+    var automatic = true, held = false, reduced = false
+    var score = Score()
+    mutating func choose(_ i: Int) {
+        scene = (i+Score.titles.count)%Score.titles.count
+        score = Score()
+        tick = 0
+        held = false
+        if reduced { freeze() }
+    }
+    mutating func freeze() {
+        for i in 0...67 { score.step(scene,i) }
+        tick = 68
+        held = true
+    }
+    mutating func step() {
+        if held || reduced { return }
+        if tick == Score.frames { choose(scene+(automatic ? 1 : 0)) }
+        score.step(scene,tick)
+        tick += 1
+    }
+}
+
+private final class Playback: @unchecked Sendable {
+    let work = DispatchQueue(label:"h6.render",qos:.userInteractive,autoreleaseFrequency:.workItem)
+    let renderer: StageH6
+    let trace: Trace
+    let surface: CAMetalLayer
+    let pending = DispatchGroup()
+    private let gate = NSLock()
+    private var generation = 0
+    private var visible = false
+    private var scheduled = false
+    private var latest = 0.0
+    private var request = 0
+
+    // Only the serial render queue touches these fields.
+    var input = Input()
+    var driveFrom: Double?
+    private var motion = Driver()
+    private var previous = 0.0, phase = 0.0
+    private var drawn = -1, submitted = 0
+    private var lastPose: Pose?, lastFace: Affect?
+    private var last: MTLCommandBuffer?
+    var title: ((String)->Void)?
+    var failed: (()->Void)?
+    private var label = ""
+
+    init(_ renderer: StageH6, _ layer: CAMetalLayer, _ trace: Trace) {
+        self.renderer = renderer
+        surface = layer
+        self.trace = trace
+    }
+    func invalidate(_ show: Bool, _ change: @escaping (inout Input)->Void = { _ in }) {
+        gate.withLock {
+            visible = show
+            generation += 1
+            let g = generation
+            trace.event(show ? "visible":"hidden",g,CACurrentMediaTime())
+            work.async { [self] in
+                previous = 0
+                phase = 0
+                change(&input)
+            }
+        }
+    }
+    func pulse(_ target: Double) {
+        gate.withLock {
+            guard visible else { return }
+            request += 1
+            latest = target
+            trace.event("request",request,target,CACurrentMediaTime(),Double(generation))
+            guard !scheduled else { return }
+            scheduled = true
+            let g = generation
+            work.async { [self] in
+                let (valid,t,id) = gate.withLock { () -> (Bool,Double,Int) in
+                    scheduled = false
+                    return (visible && g == generation,latest,request)
+                }
+                if valid {
+                    do { try render(t,g,id) } catch {
+                        trace.event("error",id,CACurrentMediaTime())
+                        failed?()
+                    }
+                }
+            }
+        }
+    }
+    private func render(_ t: Double, _ g: Int, _ id: Int) throws {
+        let dt = t-previous
+        // Advance the score independently of GPU availability. Never replay
+        // missed frames. Reset the integration clock after a discontinuity.
+        phase += previous == 0 || dt > 0.25 ? 1 : max(0,dt*60)
+        previous = t
+        while phase >= 0.99999 { input.step(); phase -= 1 }
+        let name = Score.titles[input.scene] + (input.held ? "   Ⅱ":"   ·   ← →")
+        if name != label { label = name; title?(name) }
+        var pose = input.score.pose
+        let face = input.score.mix.current
+        if let from = driveFrom, (0..<60).contains(t-from), !input.reduced {
+            let body = motion.step(t,Signal(state:.idle,gaze:nil),reduce:false)
+            pose.breath = body.breath
+            pose.shoulders = body.shoulders
+            pose.hair = body.hair
+            pose.locks = body.locks
+            pose.blink = max(pose.blink,body.blink)
+        }
+        if last?.status == .error { throw Failure("GPU") }
+        if drawn == g && pose == lastPose && face == lastFace {
+            trace.event("hold",id,t)
+            return
+        }
+        if let last, last.status != .completed {
+            trace.event("busy",id,t)
+            return
+        }
+        guard let drawable = surface.nextDrawable(), let cmd = renderer.queue.makeCommandBuffer() else {
+            trace.event("unavailable",id,t)
+            return
+        }
+        guard gate.withLock({ visible && g == generation }) else { return }
+        try renderer.encode(cmd,drawable.texture,pose,face,audit:false)
+        guard gate.withLock({ visible && g == generation }) else {
+            renderer.discard()
+            return
+        }
+        pending.enter()
+        drawable.addPresentedHandler { [trace,pending] d in
+            trace.event("present",id,d.presentedTime,CACurrentMediaTime(),Double(d.drawableID))
+            pending.leave()
+        }
+        pending.enter()
+        cmd.addCompletedHandler { [trace,pending] c in
+            trace.event(c.status == .completed ? "gpu":"error",id,c.gpuStartTime,c.gpuEndTime,CACurrentMediaTime())
+            pending.leave()
+        }
+        cmd.present(drawable)
+        cmd.commit()
+        trace.event("commit",id,CACurrentMediaTime(),Double(g),Double(input.scene*1000+input.tick))
+        last = cmd
+        lastPose = pose
+        lastFace = face
+        submitted += 1
+        drawn = g
+    }
+    func stop(_ done: @escaping (Bool)->Void) {
+        invalidate(false)
+        work.async { [self] in
+            let drained = pending.wait(timeout:.now()+2) == .success
+            trace.event("stop",submitted,CACurrentMediaTime(),Double(renderer.compositions),Double(renderer.meshWrites))
+            trace.finish { ok in done(ok && drained) }
+        }
+    }
+}
+
+final class Review: NSView, NSWindowDelegate {
+    private var link: CADisplayLink?
+    private let playback: Playback
+    private var closing = false, failed = false
+    private let seconds: Double?
+    private var visible: Bool { window?.occlusionState.contains(.visible) == true && !closing }
+    init(_ renderer: StageH6, seconds: Double?) throws {
+        let surface = CAMetalLayer()
+        surface.device = renderer.queue.device
+        surface.pixelFormat = Renderer.format
+        surface.isOpaque = false
+        surface.displaySyncEnabled = true
+        surface.maximumDrawableCount = 3
+        playback = Playback(renderer,surface,try Trace(seconds != nil))
+        self.seconds = seconds
+        super.init(frame:NSRect(x:0,y:0,width:300,height:400))
+        layer = surface
+        wantsLayer = true
+        playback.title = { [weak self] name in DispatchQueue.main.async { self?.window?.title = "H6   "+name } }
+        playback.failed = { [weak self] in DispatchQueue.main.async {
+            self?.failed = true
+            self?.window?.close()
+        } }
+    }
     required init(coder: NSCoder) { fatalError() }
     override var acceptsFirstResponder: Bool { true }
-
     func run() {
         let panel = NSWindow(contentRect:bounds,styleMask:[.titled,.closable,.miniaturizable],
                              backing:.buffered,defer:false)
@@ -36,122 +236,86 @@ final class Review: MTKView, NSWindowDelegate {
         panel.contentView = self
         panel.delegate = self
         panel.center()
-        if runSeconds != nil, let screen = panel.screen {
+        if let seconds, let screen = panel.screen {
+            let from = CACurrentMediaTime() + (seconds > 60 ? 10 : 7)
+            playback.work.async { [playback] in playback.driveFrom = from }
+            playback.trace.event("motion",0,from,from+60)
+            if seconds < 60 {
+                DispatchQueue.main.asyncAfter(deadline:.now()+2) {
+                    panel.setContentSize(NSSize(width:180,height:240))
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+3) {
+                    panel.setContentSize(NSSize(width:300,height:400))
+                }
+            }
             let area = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(x:area.maxX-panel.frame.width-12,y:area.minY+12))
-        }
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(self)
-        NSApp.activate(ignoringOtherApps:true)
-        start = CACurrentMediaTime()
-        cpuStart = cpu()
-        print("start",ISO8601DateFormatter().string(from:Date()))
-        timer = Timer.scheduledTimer(withTimeInterval:1/60,repeats:true) { [weak self] _ in self?.present() }
-        if runSeconds != nil {
+            panel.level = .floating
+            panel.orderFrontRegardless()
             DispatchQueue.main.asyncAfter(deadline:.now()+4) { panel.orderOut(nil) }
-            DispatchQueue.main.asyncAfter(deadline:.now()+6) { panel.orderFront(nil) }
+            DispatchQueue.main.asyncAfter(deadline:.now()+6) { panel.orderFrontRegardless() }
+            DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { panel.close() }
+        } else {
+            panel.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps:true)
         }
+        panel.makeFirstResponder(self)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(preference),
+            name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+        preference()
+        resize()
+        let clock = displayLink(target:self,selector:#selector(update(_:)))
+        clock.preferredFrameRateRange = CAFrameRateRange(minimum:60,maximum:60,preferred:60)
+        clock.add(to:.main,forMode:.common)
+        link = clock
+        playback.trace.event("resident",playback.renderer.resident,CACurrentMediaTime())
+        playback.trace.event("start",0,CACurrentMediaTime(),Date().timeIntervalSince1970,panel.backingScaleFactor)
         NSApp.run()
         withExtendedLifetime(panel) {}
+        if failed { exit(1) }
     }
-
-    private func cpu() -> Double { Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID))*1e-9 }
-
+    @objc private func update(_ clock: CADisplayLink) { playback.pulse(clock.targetTimestamp) }
+    @objc private func preference() {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        playback.invalidate(visible) { $0.reduced = reduced; $0.choose($0.scene) }
+    }
+    private func resize() {
+        playback.surface.contentsScale = window?.backingScaleFactor ?? 1
+        playback.surface.drawableSize = convertToBacking(bounds).size
+        playback.invalidate(visible)
+    }
+    func windowDidChangeBackingProperties(_ notification: Notification) { resize() }
+    func windowDidChangeScreen(_ notification: Notification) { resize() }
+    func windowDidResize(_ notification: Notification) { resize() }
+    func windowDidChangeOcclusionState(_ notification: Notification) { playback.invalidate(visible) }
     func windowWillClose(_ notification: Notification) {
-        timer?.invalidate()
-        timer = nil
-        last?.waitUntilCompleted()
-        let elapsed = CACurrentMediaTime()-start
-        var usage = rusage()
-        getrusage(RUSAGE_SELF,&usage)
-        print("end",ISO8601DateFormatter().string(from:Date()),"elapsed",elapsed,"submitted",submitted,
-              "switches",switches,"hiddenTicks",hiddenCount,"maxGap",peakGap,"cpuPercent",100*(cpu()-cpuStart)/elapsed,
-              "peakRSS",usage.ru_maxrss,"gpuSeconds",gpuTime,"timerStopped",timer == nil)
-        NSApp.stop(nil)
-        NSApp.postEvent(NSEvent.otherEvent(with:.applicationDefined,location:.zero,modifierFlags:[],
-            timestamp:0,windowNumber:0,context:nil,subtype:0,data1:0,data2:0)!,atStart:false)
+        guard !closing else { return }
+        closing = true
+        link?.invalidate()
+        link = nil
+        playback.stop { ok in DispatchQueue.main.async { [self] in
+            failed = failed || !ok
+            NSApp.stop(nil)
+            NSApp.postEvent(NSEvent.otherEvent(with:.applicationDefined,location:.zero,modifierFlags:[],
+                timestamp:0,windowNumber:0,context:nil,subtype:0,data1:0,data2:0)!,atStart:false)
+        } }
     }
-
-    private func choose(_ index: Int) {
-        scene = (index+Score.titles.count)%Score.titles.count
-        tick = 0
-        held = false
-        dirty = true
-        switches += 1
+    private func change(_ step: Int) {
+        playback.invalidate(visible) { $0.automatic = false; $0.choose($0.scene+step) }
     }
-
-    override func mouseDown(with event: NSEvent) { automatic = false; choose(scene+1) }
+    override func mouseDown(with event: NSEvent) { change(1) }
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 123,124: automatic = false; choose(scene+(event.keyCode == 123 ? -1 : 1))
-        case 49: held.toggle(); dirty = true
-        case 36:
-            if scene < 9 {
-                score = Score()
-                for f in 0...67 { score.step(scene,f) }
-                tick = 68
-                held = true
-                dirty = true
-            }
+        case 123,124: change(event.keyCode == 123 ? -1 : 1)
+        case 49: playback.invalidate(visible) { $0.held.toggle() }
+        case 36: playback.invalidate(visible) { if $0.scene < 9 { $0.freeze() } }
         case 53: window?.close()
         default:
-            if event.charactersIgnoringModifiers == "a" { automatic = true; choose(0) }
+            if event.charactersIgnoringModifiers == "a" { playback.invalidate(visible) { $0.automatic = true; $0.choose(0) } }
             if event.charactersIgnoringModifiers == "s" {
                 let w: CGFloat = bounds.width == 360 ? 180 : 360
                 window?.setContentSize(NSSize(width:w,height:w*4/3))
-                dirty = true
             }
         }
-    }
-
-    private func present() {
-        let now = CACurrentMediaTime()
-        if let end = runSeconds, now-start >= end { window?.close(); return }
-        guard let panel = window, panel.occlusionState.contains(.visible) else {
-            hiddenCount += 1
-            previous = 0
-            return
-        }
-        if reduced != wasReduced {
-            wasReduced = reduced
-            choose(scene)
-        }
-        let still = reduced || held
-        if still && !dirty { return }
-        if let last {
-            if last.status == .error { print("Metal failed"); exit(1) }
-            if last.status != .completed { return }
-            gpuTime += last.gpuEndTime-last.gpuStartTime
-        }
-        guard let surface = layer as? CAMetalLayer, let drawable = surface.nextDrawable(),
-              let command = renderer.queue.makeCommandBuffer() else { return }
-        if wasReduced {
-            score = Score()
-            for f in 0...67 { score.step(scene,f) }
-        } else if !held {
-            score.step(scene,tick)
-        }
-        if tick == 0 || dirty {
-            panel.title = "H6   " + Score.titles[scene] + (still ? "   Ⅱ" : "   ·   ← →")
-        }
-        dirty = false
-        do {
-            try renderer.encode(command,drawable.texture,score.pose,score.mix.current,audit:false)
-            command.present(drawable)
-            command.commit()
-            last = command
-            submitted += 1
-            if previous > 0 { peakGap = max(peakGap,now-previous) }
-            previous = now
-            if !still {
-                tick += 1
-                if tick == Score.frames { choose(scene+(automatic ? 1 : 0)) }
-            }
-            if runSeconds != nil && Int(now-start) >= samples {
-                print("sample",samples,submitted,cpu()-cpuStart,gpuTime,hiddenCount)
-                fflush(stdout)
-                samples = Int(now-start)+1
-            }
-        } catch { print(error); exit(1) }
     }
 }
