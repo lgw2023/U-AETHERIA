@@ -126,6 +126,10 @@ func audit(_ r: StageH6, _ p: Package, _ master: URL, _ out: URL) throws {
     try require(neutral.rgba == reference.rgba,"master mismatch")
     try FileManager.default.createDirectory(at:out,withIntermediateDirectories:false)
     let gate = Protection(p)
+    if r.painted {
+        try paintedAudit(r,p,neutral,gate,out)
+        return
+    }
     try mechanics(r,p,neutral)
     let sizes = [180,300,360,600,720]
     let rests = try sizes.map { try r.sample(Pose(),Affect(),width:$0) }
@@ -206,4 +210,69 @@ func audit(_ r: StageH6, _ p: Package, _ master: URL, _ out: URL) throws {
     try require(targets.count == 9,"duplicate expression")
     try trace.write(to:out.appendingPathComponent("trace.jsonl"))
     print("PASS 9 round trips, 2 interactions, protected RGBA, native and 180/300/360/600/720 px")
+}
+
+private func paintedAudit(_ r: StageH6, _ p: Package, _ neutral: Pixels,
+                          _ gate: Protection, _ out: URL) throws {
+    print("v2 steady",r.resident,"load",r.loading,"speech",r.hasSpeech)
+    let widths = [180,300,360,600,720]
+    let rests = try widths.map { try r.sample(Pose(),Affect(),width:$0) }
+    func save(_ image: Pixels, _ name: String) throws {
+        try image.encode().write(to:out.appendingPathComponent(name+".png"))
+    }
+    let shut = try r.sample(Pose(blink:1),Affect())
+    try save(shut,"blink")
+    var unique = Set<String>()
+    let names = Emotion.allCases.map(\.rawValue)+["blinkSmile","interrupt","E01","E03","E08","stop03","stop08"]
+    var trace = Data()
+    for (scene,name) in names.enumerated() {
+        var score = Score(), previous = Affect()
+        var pose = Pose()
+        let interaction = [9,10,14,15].contains(scene)
+        for frame in 0..<Score.frames {
+            try autoreleasepool {
+                score.step(scene,frame,painted:true)
+                let a = score.mix.current, next = score.pose
+                trace.append(Data("\(scene),\(frame),\(a.plate),\(a.amount),\(next.mouth),\(next.blink)\n".utf8))
+                if a != previous || next != pose || [0,67,90,155].contains(frame) {
+                    let image = try r.sample(next,a)
+                    let delta = try gate.check(image,neutral)
+                    if frame == 0 || frame == 155 { try require(delta == 0,"return "+name) }
+                    if frame == 67 && !interaction {
+                        unique.insert(digest(Data(image.rgba)))
+                        try save(image,name)
+                        for (i,w) in widths.enumerated() {
+                            let scaled = try r.sample(next,a,width:w)
+                            let d = try gate.check(scaled,rests[i])
+                            try require((d == 0) == (name == "E01"),"scale "+name)
+                            try save(scaled,"\(name)-\(w)")
+                        }
+                        print(name,delta)
+                    }
+                    if interaction && scene != 9 && frame == 90 {
+                        var silent = previous
+                        silent.muted = true
+                        let held = try r.sample(Pose(),previous)
+                        try require(pose.mouth > 0 && next.mouth == 0 && a == silent &&
+                                    lips(image) == lips(neutral) && eyes(image) == eyes(held),
+                                    "speech did not stop first")
+                    }
+                    if interaction && scene != 9 && frame > 90 {
+                        try require(next.mouth == 0 && lips(image) == lips(neutral),"reopened after stop")
+                    }
+                    if scene == 9 && next.blink == 1 {
+                        try require(eyes(image) == eyes(shut),"natural track")
+                    }
+                    if interaction || (["E04","E09","E12"].contains(name) && [20,25,28,32,37,115].contains(frame)) {
+                        try save(image.crop([400,480,384,256]),"\(name)-crop-\(frame)")
+                    }
+                }
+                previous = a
+                pose = next
+            }
+        }
+    }
+    try require(unique.count == 12,"duplicate expression")
+    try trace.write(to:out.appendingPathComponent("score.csv"))
+    print("PASS 12 distinct, 4 interactions and protected RGBA")
 }

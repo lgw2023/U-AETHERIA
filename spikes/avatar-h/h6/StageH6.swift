@@ -16,7 +16,10 @@ func verifiedH01(_ file: URL, _ key: URL) throws -> Package {
 final class StageH6 {
     let queue: MTLCommandQueue
     let stage: Stage
-    let resident: Int
+    let resident, loading: Int
+    let painted, hasSpeech: Bool
+    let pages: [MTLTexture]
+    private let cells: [String:Painted.Entry]
     private let rig: Rig
     private let stream: MTLBuffer
     private let layers: [Stage.Layer]
@@ -35,7 +38,10 @@ final class StageH6 {
     private let display, proof: MTLRenderPipelineState
     private let origin = SIMD2<Int32>(75,109)
 
-    init(_ package: Package) throws {
+    init(_ package: Package, _ art: Painted? = nil) throws {
+        painted = art != nil
+        hasSpeech = art?.sources["C2"] != nil
+        cells = Dictionary(uniqueKeysWithValues:(art?.entries ?? []).map { ($0.key,$0) })
         guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue(),
               let dir = Bundle.main.executableURL?.deletingLastPathComponent() else { throw Failure("Metal") }
         queue = commands
@@ -48,7 +54,7 @@ final class StageH6 {
         let file = dir.appendingPathComponent("H6.metal")
         let lib = try gpu.makeLibrary(source:String(contentsOf:file,encoding:.utf8),options:nil)
         var states = [String:MTLComputePipelineState]()
-        for name in ["clearStage","over","expression","cacheEyes","shapeFace"] {
+        for name in ["clearStage","over","expression","cacheEyes","shapeFace","paintFace","restoreFace"] {
             guard let fn = lib.makeFunction(name:name) else { throw Failure(name) }
             states[name] = try gpu.makeComputePipelineState(function:fn)
         }
@@ -69,9 +75,9 @@ final class StageH6 {
                 width:width,height:height,mipmapped:false)
             d.storageMode = pixels == nil ? .private : .shared
             d.usage = pixels == nil ? [.shaderRead,.shaderWrite] : .shaderRead
-            try require(total + gpu.heapTextureSizeAndAlign(descriptor:d).size <= 35*MiB/2,"allocation cap")
+            try require(total + gpu.heapTextureSizeAndAlign(descriptor:d).size <= 35*MiB/2,"allocation cap \(total) + \(gpu.heapTextureSizeAndAlign(descriptor:d).size) \(width)x\(height)")
             guard let t = gpu.makeTexture(descriptor:d) else { throw Failure("allocation") }
-            total += t.allocatedSize
+            total += max(t.allocatedSize,gpu.heapTextureSizeAndAlign(descriptor:d).size)
             try require(total <= 35*MiB/2,"resident cap")
             if let p = pixels {
                 t.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,
@@ -80,20 +86,71 @@ final class StageH6 {
             return t
         }
         var uploaded = [String:MTLTexture]()
+        let lips = stage.regions["mouth"]!
         for (key,source) in package.planes {
+            if art != nil && (key == lips.base || key == lips.detail ||
+                              (key == lips.target && art?.sources["C2"] != nil)) { continue }
             let left = key == stage.regions["eyeL"]!.target
             let eye = left || key == stage.regions["eyeR"]!.target
             let leftMask = key == stage.regions["eyeL"]!.mask
             let mask = leftMask || key == stage.regions["eyeR"]!.mask
             let pixels = eye ? try cleanLid(source,left:left)
                 : (mask ? lidCoverage(source,left:leftMask) : source)
-            uploaded[key] = try allocate(pixels.w,pixels.h,pixels:pixels)
+            uploaded[key] = try autoreleasepool { try allocate(pixels.w,pixels.h,pixels:pixels) }
         }
-        textures = uploaded
         frame = try allocate(1000,1427)
         patch = try allocate(384,256)
-        fixedEyes = try allocate(384,112)
+        fixedEyes = try allocate(384,art == nil ? 112:256)
+        loading = total
+        if art != nil {
+            let ids = layers.map(\.image)
+            try require(Set(ids).count == ids.count,"duplicate layer")
+            try Self.freeze(commands,frame,fixedEyes,layers,uploaded,states,origin)
+            // The immutable body and occlusions now live on the composited
+            // surface. Only the face needs restoration on a dirty frame.
+            let checks = ids.map { id -> () -> Bool in
+                let t = uploaded[id]
+                return { [weak t] in t == nil }
+            }
+            for id in ids {
+                guard let retired = uploaded.removeValue(forKey:id) else { throw Failure("missing layer") }
+                total -= retired.allocatedSize
+            }
+            try require(checks.allSatisfy { $0() },"retained static layer")
+        }
+        textures = uploaded
+        pages = try (art?.pages ?? []).map { try allocate($0.w,$0.h,pixels:$0.pixels) }
         resident = total
+    }
+
+    private static func freeze(_ queue: MTLCommandQueue, _ frame: MTLTexture, _ base: MTLTexture,
+                               _ layers: [Stage.Layer], _ textures: [String:MTLTexture],
+                               _ kernels: [String:MTLComputePipelineState], _ origin: SIMD2<Int32>) throws {
+        try autoreleasepool {
+            guard let cmd = queue.makeCommandBuffer(), let e = cmd.makeComputeCommandEncoder()
+                else { throw Failure("base") }
+            func run(_ name: String, _ w: Int, _ h: Int) {
+                e.setComputePipelineState(kernels[name]!)
+                e.dispatchThreads(MTLSizeMake(w,h,1),threadsPerThreadgroup:MTLSizeMake(16,8,1))
+                e.memoryBarrier(scope:.textures)
+            }
+            e.setTexture(frame,index:0)
+            run("clearStage",frame.width,frame.height)
+            for layer in layers {
+                var o = SIMD2(Int32(layer.rect[0]),Int32(layer.rect[1])) &- origin
+                e.setBytes(&o,length:8,index:0)
+                e.setTexture(textures[layer.image],index:1)
+                run("over",layer.rect[2],layer.rect[3])
+            }
+            var start = SIMD2<Int32>(400,480) &- origin
+            e.setBytes(&start,length:8,index:0)
+            e.setTexture(base,index:1)
+            run("cacheEyes",base.width,base.height)
+            e.endEncoding()
+            cmd.commit()
+            cmd.waitUntilCompleted()
+            try require(cmd.status == .completed,"neutral cache")
+        }
     }
 
     // Exactly one writer. The caller fences against completion before reusing
@@ -152,18 +209,27 @@ final class StageH6 {
             SIMD2(Int32(r[0]),Int32(r[1])) &- origin
         }
         e.setTexture(frame,index:0)
-        dispatch("clearStage",frame.width,frame.height)
-        for l in layers {
-            var o = offset(l.rect)
-            e.setBytes(&o,length:8,index:0)
-            e.setTexture(textures[l.image],index:1)
-            dispatch("over",l.rect[2],l.rect[3])
+        let cache = painted && (affect.plate > 0 || affect == Affect())
+        var start = offset([400,480])
+        if !painted {
+            dispatch("clearStage",frame.width,frame.height)
+            for l in layers {
+                var o = offset(l.rect)
+                e.setBytes(&o,length:8,index:0)
+                e.setTexture(textures[l.image],index:1)
+                dispatch("over",l.rect[2],l.rect[3])
+            }
+        } else {
+            e.setBytes(&start,length:8,index:0)
+            e.setTexture(fixedEyes,index:1)
+            dispatch("restoreFace",patch.width,patch.height)
         }
         // The eyelid warp can read across the signed iris boundary. Outside
         // the aperture use an identically posed eye with no gaze translation.
-        let guardGaze = (pose.x != 0 || pose.y != 0) && (affect.squeeze > 0 || affect.crescent > 0)
+        let guardGaze = !painted && (pose.x != 0 || pose.y != 0) && (affect.squeeze > 0 || affect.crescent > 0)
         func express(_ name: String, _ r: Stage.Region, fixed: Bool) {
             let mouth = name == "mouth"
+            if painted && mouth { return }
             let drive = mouth ? pose.mouth : pose.blink
             let x = fixed ? 0 : Float(pose.x)*Float(r.travel[0])
             let y = fixed ? 0 : Float(pose.y)*Float(r.travel[1])
@@ -186,9 +252,51 @@ final class StageH6 {
             e.setTexture(frame,index:0)
         }
         for (name,r) in stage.regions { express(name,r,fixed:false) }
+        if cache {
+            func paint(_ key: String, _ gain: Double, _ region: String? = nil) {
+                guard gain > 0, let cell = cells[key] else { return }
+                let r = stage.regions[region ?? "mouth"]!
+                let args = [cell.address,cell.limit,SIMD4(Int32(r.rect[0]),Int32(r.rect[1]),region == nil ? 0:1,Int32(affect.plate))]
+                args.withUnsafeBytes { e.setBytes($0.baseAddress!,length:$0.count,index:0) }
+                var w = Float(min(1,gain))
+                e.setBytes(&w,length:4,index:1)
+                e.setTexture(pages[cell.page],index:1)
+                e.setTexture(textures[r.mask],index:2)
+                e.setTexture(fixedEyes,index:3)
+                dispatch("paintFace",cell.w,cell.h)
+            }
+            let a = affect.amount, id = String(affect.plate)
+            let strength = a*max(0,1-natural*4)
+            paint("blush",affect.blush)
+            paint("R"+id,a)
+            paint("L"+id,a)
+            paint("r"+id,strength,"eyeR")
+            paint("l"+id,strength,"eyeL")
+            if !affect.muted && pose.mouth == 0 { paint("m"+id,a,"mouth") }
+            if pose.mouth > 0 {
+                if hasSpeech {
+                    // Energy-only callers use parted. Explicit speech keeps its own slot.
+                    let slot = Painted.speech.indices.contains(affect.phoneme) ? affect.phoneme : 1
+                    paint("s"+Painted.speech[slot],1,"mouth")
+                } else {
+                    // Temporary non-phonemic track while the nine slots are empty.
+                    let lip = stage.regions["mouth"]!
+                    if let open = textures[lip.target] {
+                        let args: [SIMD4<Int32>] = [SIMD4(-530,-677,530,677),SIMD4(645,732,0,0),SIMD4(530,677,1,0)]
+                        args.withUnsafeBytes { e.setBytes($0.baseAddress!,length:$0.count,index:0) }
+                        var energy = Float(pose.mouth)
+                        e.setBytes(&energy,length:4,index:1)
+                        e.setTexture(open,index:1)
+                        e.setTexture(textures[lip.mask],index:2)
+                        e.setTexture(fixedEyes,index:3)
+                        dispatch("paintFace",lip.rect[2],lip.rect[3])
+                    }
+                }
+            }
+        }
         e.endEncoding()
 
-        if affect != Affect() {
+        if !cache && affect != Affect() {
             let o = offset([400,480])
             guard let copy = command.makeBlitCommandEncoder() else { throw Failure("snapshot") }
             copy.copy(from:frame,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOriginMake(Int(o.x),Int(o.y),0),
@@ -227,6 +335,7 @@ final class StageH6 {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         d.usage = .renderTarget
         d.storageMode = .shared
+        try require(resident + queue.device.heapTextureSizeAndAlign(descriptor:d).size <= 24*MiB,"readback preflight")
         guard let c = queue.makeCommandBuffer(), let t = queue.device.makeTexture(descriptor:d)
             else { throw Failure("readback") }
         try require(resident+t.allocatedSize <= 24*MiB,"including audit readback")

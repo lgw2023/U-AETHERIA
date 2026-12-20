@@ -162,8 +162,22 @@ func exercise(_ p: Package) throws {
 do {
     try contracts()
     let args = CommandLine.arguments
-    try require(args.count == 3,"H6Atlas AVATAR PIN")
-    try exercise(verifiedH01(URL(fileURLWithPath:args[1]),URL(fileURLWithPath:args[2])))
+    umask(0o077)
+    try require([3,5,6,7,8].contains(args.count),"H6Atlas AVATAR PIN [--pack|--speech MASTER LIST OUT VAULT]")
+    func file(_ i: Int) -> URL { URL(fileURLWithPath:args[i]).standardizedFileURL }
+    let p = try verifiedH01(file(1),file(2))
+    if args.count == 8 {
+        try require(["--pack","--speech"].contains(args[3]),"operation")
+        try slice(p,file(4),file(5),file(6),file(7),audio:args[3] == "--speech")
+    } else if args.count == 7 {
+        try require(args[3] == "--proof","proof")
+        try artProof(p,Painted.load(args[4],args[5],p.stage),file(6))
+    } else if args.count == 6 {
+        try replaceTest(p,Painted.load(args[3],args[5],p.stage),Painted.load(args[4],args[5],p.stage))
+    } else if args.count == 5 {
+        let art = try Painted.load(args[3],args[4],p.stage)
+        print("verified",art.entries.count)
+    } else { try exercise(p) }
 } catch {
     print(error)
     exit(1)

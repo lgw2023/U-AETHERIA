@@ -45,6 +45,54 @@ stop,3,5.1,3,1
             with self.subTest(new=new):
                 self.assertFalse(analyze(io.StringIO(self.csv.replace(old, new)))["passed"])
 
+    def test_zero_clock_is_not_physical_evidence(self):
+        csv = self.csv
+        for n, stamp in [(1,"1.22"),(2,"4.02"),(3,"4.037")]:
+            csv = csv.replace(f"present,{n},{stamp},", f"present,{n},0,")
+        r = analyze(io.StringIO(csv))
+        self.assertTrue(r["engineeringPassed"])
+        self.assertFalse(r["physicalPassed"])
+        self.assertIsNone(r["dynamicPresentMs"])
+        self.assertEqual(r["presentation"], "no-timestamps")
+
+    def test_deadline_uses_completed_handler(self):
+        r = analyze(io.StringIO(self.csv.replace("4.032", "4.038")))
+        self.assertEqual(r["deadlineMisses"], [3])
+        self.assertFalse(r["engineeringPassed"])
+
+    def test_invalid_generations_and_gaps(self):
+        for csv in [self.csv.replace("4.029,3,3", "4.0302,3,3"),
+                    self.csv.replace("commit,3", "visible,4,4.028,0,0\ncommit,3"),
+                    self.csv.replace("commit,3", "hidden,5,4.028,0,0\ncommit,3"),
+                    self.csv.replace("4.031,4.032","4.033,4.032")]:
+            self.assertFalse(analyze(io.StringIO(csv))["engineeringPassed"])
+
     def test_duplicate(self):
         with self.assertRaises(ValueError):
             analyze(io.StringIO(self.csv+"present,2,4.02,4.021,2\n"))
+
+    def test_exclusive_outcome(self):
+        for extra in ("busy,3,4.03,0,0", "hold,4,4.05,0,0",
+                      "unavailable,1,1.21,0,0", "stages,2,4.01,4.02,4.03"):
+            with self.subTest(extra=extra):
+                self.assertFalse(analyze(io.StringIO(self.csv + extra + "\n"))["engineeringPassed"])
+
+    def test_attempt_deadline_boundary(self):
+        # Three original requests and 997 more. A busy request costs a deadline.
+        prefix = self.csv.split("hidden,4,")[0]
+        for count in (1, 2):
+            trace = [prefix]
+            for i in range(4, 1001):
+                t = 4.027+(i-3)/60
+                trace.append(f"request,{i},{t+.010},{t},3\n")
+                if i <= 3+count:
+                    trace.append(f"busy,{i},{t+.010},0,0\n")
+                else:
+                    trace.append(f"commit,{i},{t+.002},3,0\n"
+                                 f"gpu,{i},{t+.003},{t+.004},{t+.005}\n"
+                                 f"present,{i},0,{t+.006},0\n")
+            trace.append(f"hidden,4,21,0,0\nstop,{1000-count},21.1,0,0\n")
+            result = analyze(io.StringIO("".join(trace)))
+            self.assertEqual(result["attempts"], 1000)
+            self.assertEqual(result["engineeringPassed"], count == 1)
+            self.assertFalse(result["physicalPassed"])

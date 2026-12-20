@@ -45,25 +45,28 @@ private final class Trace: @unchecked Sendable {
 }
 
 private struct Input {
+    var painted = false
+    static let extended = Score.titles + Score.extra
+    var titles: [String] { painted ? Self.extended : Score.titles }
     var scene = 0, tick = 0
     var automatic = true, held = false, reduced = false
     var score = Score()
     mutating func choose(_ i: Int) {
-        scene = (i+Score.titles.count)%Score.titles.count
+        scene = (i+titles.count)%titles.count
         score = Score()
         tick = 0
         held = false
         if reduced { freeze() }
     }
     mutating func freeze() {
-        for i in 0...67 { score.step(scene,i) }
+        for i in 0...67 { score.step(scene,i,painted:painted) }
         tick = 68
         held = true
     }
     mutating func step() {
         if held || reduced { return }
         if tick == Score.frames { choose(scene+(automatic ? 1 : 0)) }
-        score.step(scene,tick)
+        score.step(scene,tick,painted:painted)
         tick += 1
     }
 }
@@ -85,6 +88,7 @@ private final class Playback: @unchecked Sendable {
     var input = Input()
     var driveFrom: Double?
     private var motion = Driver()
+    private var motionPrimed = false
     private var previous = 0.0, phase = 0.0
     private var drawn = -1, submitted = 0
     private var lastPose: Pose?, lastFace: Affect?
@@ -94,6 +98,7 @@ private final class Playback: @unchecked Sendable {
     private var label = ""
 
     init(_ renderer: StageH6, _ layer: CAMetalLayer, _ trace: Trace) {
+        input.painted = renderer.painted
         self.renderer = renderer
         surface = layer
         self.trace = trace
@@ -141,11 +146,20 @@ private final class Playback: @unchecked Sendable {
         phase += previous == 0 || dt > 0.25 ? 1 : max(0,dt*60)
         previous = t
         while phase >= 0.99999 { input.step(); phase -= 1 }
-        let name = Score.titles[input.scene] + (input.held ? "   Ⅱ":"   ·   ← →")
+        let name = input.titles[input.scene] + (input.held ? "   Ⅱ":"   ·   ← →")
         if name != label { label = name; title?(name) }
         var pose = input.score.pose
-        let face = input.score.mix.current
+        var face = input.score.mix.current
+        if input.painted && !input.held && !input.reduced {
+            if pose.mouth > 0 && renderer.hasSpeech { face.phoneme = (input.tick/7)%7 }
+            if face.plate == 11 { pose.breath = 0.16*face.amount*sin(Double(input.tick)*0.041) }
+            if face.plate == 5 { pose.nod = 0.045*face.amount*sin(Double(input.tick)*0.058) }
+        }
         if let from = driveFrom, (0..<60).contains(t-from), !input.reduced {
+            if !motionPrimed {
+                _ = motion.step(t-1/60,Signal(state:.idle,gaze:nil),reduce:false)
+                motionPrimed = true
+            }
             let body = motion.step(t,Signal(state:.idle,gaze:nil),reduce:false)
             pose.breath = body.breath
             pose.shoulders = body.shoulders
@@ -162,16 +176,19 @@ private final class Playback: @unchecked Sendable {
             trace.event("busy",id,t)
             return
         }
+        let acquire = CACurrentMediaTime()
         guard let drawable = surface.nextDrawable(), let cmd = renderer.queue.makeCommandBuffer() else {
             trace.event("unavailable",id,t)
             return
         }
         guard gate.withLock({ visible && g == generation }) else { return }
+        let acquired = CACurrentMediaTime()
         try renderer.encode(cmd,drawable.texture,pose,face,audit:false)
         guard gate.withLock({ visible && g == generation }) else {
             renderer.discard()
             return
         }
+        let encoded = CACurrentMediaTime()
         pending.enter()
         drawable.addPresentedHandler { [trace,pending] d in
             trace.event("present",id,d.presentedTime,CACurrentMediaTime(),Double(d.drawableID))
@@ -185,6 +202,7 @@ private final class Playback: @unchecked Sendable {
         cmd.present(drawable)
         cmd.commit()
         trace.event("commit",id,CACurrentMediaTime(),Double(g),Double(input.scene*1000+input.tick))
+        trace.event("stages",id,acquire,acquired,encoded)
         last = cmd
         lastPose = pose
         lastFace = face
@@ -308,7 +326,7 @@ final class Review: NSView, NSWindowDelegate {
         switch event.keyCode {
         case 123,124: change(event.keyCode == 123 ? -1 : 1)
         case 49: playback.invalidate(visible) { $0.held.toggle() }
-        case 36: playback.invalidate(visible) { if $0.scene < 9 { $0.freeze() } }
+        case 36: playback.invalidate(visible) { if $0.scene < 9 || (11...13).contains($0.scene) { $0.freeze() } }
         case 53: window?.close()
         default:
             if event.charactersIgnoringModifiers == "a" { playback.invalidate(visible) { $0.automatic = true; $0.choose(0) } }

@@ -7,6 +7,10 @@ struct Affect: Equatable, Codable {
     var left = 0.0, right = 0.0, inner = 0.0
     var corners = 0.0, blush = 0.0
 
+    var plate = 0, amount = 0.0
+    var phoneme = -1
+    var muted = false
+
     func toward(_ goal: Affect, _ fraction: Double) -> Affect {
         if fraction >= 1 { return goal }
         let u = max(0, fraction)
@@ -15,6 +19,14 @@ struct Affect: Equatable, Codable {
         for key in [\Self.gazeX, \.gazeY, \.lids, \.crescent, \.squeeze,
                     \.left, \.right, \.inner, \.corners, \.blush] {
             next[keyPath:key] += (goal[keyPath:key] - self[keyPath:key])*t
+        }
+        // Cross through neutral when changing painted identities.
+        if plate != 0 && goal.plate != 0 && plate != goal.plate {
+            next.plate = t < 0.5 ? plate : goal.plate
+            next.amount = t < 0.5 ? amount*(1-2*t) : goal.amount*(2*t-1)
+        } else {
+            next.plate = goal.plate == 0 ? plate : goal.plate
+            next.amount = amount+(goal.amount-amount)*t
         }
         return next
     }
@@ -70,6 +82,14 @@ struct Mixer {
         elapsed = 0
     }
 
+    mutating func painted(_ id: Int) {
+        from = current
+        to = Affect(gazeX:id == 9 ? 0.95:0,gazeY:id == 9 ? 0.88:0,
+                    blush:id == 9 ? 1:0,plate:id,amount:1)
+        duration = 0.45
+        elapsed = 0
+    }
+
     mutating func beginSpeech() { speaking = true }
     mutating func energy(_ value: Double) {
         if speaking { speech = value.isFinite ? min(1,max(0,value)) : 0 }
@@ -78,6 +98,7 @@ struct Mixer {
     mutating func interrupt() {
         speaking = false
         speech = 0
+        if current.plate != 0 { current.muted = true }
         select(nil)
     }
 
@@ -93,12 +114,37 @@ struct Score {
     static let frames = 156
     static let titles = Emotion.allCases.map { $0.rawValue + "  " + $0.name } +
         ["微笑 × 自然眨眼", "说话 → 关切 → 打断"]
+    static let extra = ["E01  中性","E03  开心露齿","E08  惊喜","露齿 × 打断","惊喜 × 打断"]
+    private static let ids = [4,2,5,6,9,7,10,11,12,2,2,1,3,8,3,8]
     var mix = Mixer()
     var pose = Pose()
 
-    mutating func step(_ scene: Int, _ frame: Int) {
+    mutating func step(_ scene: Int, _ frame: Int, painted: Bool = false) {
         if frame == 0 { self = Score() }
         mix.advance(1/60)
+        if painted {
+            let id = Self.ids[scene]
+            if frame == 12 {
+                if id == 6 { mix.select(.E06) }
+                else if id != 1 { mix.painted(id) }
+            }
+            if scene == 10 || scene >= 14 {
+                if frame == 40 { mix.beginSpeech() }
+                if scene == 10 && frame == 52 { mix.painted(10) }
+                if frame == 90 { mix.interrupt() }
+                mix.energy(0.76 + 0.22*cos(Double(frame-52)*0.32))
+                pose.mouth = mix.speech
+            } else if frame == 99 { mix.select(nil) }
+            if scene == 9 {
+                let age = Double(frame-62)/60
+                func ease(_ x: Double) -> Double {
+                    let t = min(1,max(0,x))
+                    return t*t*(3-2*t)
+                }
+                pose.blink = ease(age/0.080)*(1-ease((age-0.110)/0.145))
+            }
+            return
+        }
         if frame == 12 {
             mix.select(scene < 9 ? Emotion.allCases[scene] : .E02)
         }
