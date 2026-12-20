@@ -454,7 +454,7 @@ struct Model {
             }
             if (pool.floating) {
                 if (pool.floating[@"portrait"]) {
-                    if (p.viseme>6 || [p.frameKey isEqual:pool.floating[@"portrait"]]) return false;
+                    if (p.viseme>6 || (p.frameKey && floatDetail(pool.floating,p.frameKey))) return false;
                     float sum=0;
                     for (float weight:p.lips) {
                         if (!(weight>=0 && weight<=1)) return false;

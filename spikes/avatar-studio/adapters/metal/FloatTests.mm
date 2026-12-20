@@ -13,13 +13,13 @@ int main(int argc, char **argv) {
         auto rig=r.pool.floating;
         check(rig && !r.pool.resident,"lazy float archive");
         r.setup(@(argv[2]));
-        int count=0;
-        auto draw=[&](Pose p, NSString *label=nil, bool fault=false) {
+        int count=0, faults=0;
+        auto draw=[&](Pose p, NSString *label=nil, bool fault=false, bool readback=false) -> Buffer {
             @autoreleasepool {
                 check(r.pose(p,false),"pose");
                 auto cmd=r.encode(false,fault);
                 Buffer buf=nil;
-                if (label) {
+                if (label || readback) {
                     buf=[r.dev newBufferWithLength:r.w*r.h*4 options:MTLResourceStorageModeShared];
                     auto b=[cmd blitCommandEncoder];
                     [b copyFromTexture:r.full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
@@ -38,7 +38,8 @@ int main(int argc, char **argv) {
                     printf("%s face=%d y=%.2f roll=%.2f scale=%.3f flex=%.2f blink=%.0f mouth=%.2f\n",
                         label.UTF8String,p.face,p.floating.x,p.floating.y,p.floating.z,p.floating.w,p.blink,p.open);
                 }
-                if (!fault) ++count;
+                if (fault) ++faults; else ++count;
+                return buf;
             }
         };
         bool portrait=rig[@"portrait"]!=nil;
@@ -55,6 +56,100 @@ int main(int argc, char **argv) {
                 for (double x:{-1.,1.}) for (double y:{-1.,1.})
                     draw({.g=x,.blink=i/12.,.dy=y});
             }
+            auto sample=[&](Pose p) { return draw(p,nil,false,true); };
+            auto same=[](Buffer a, Buffer b) {
+                return a.length==b.length && !memcmp(a.contents,b.contents,a.length);
+            };
+            check(!same(sample({.g=-1}),sample({.g=1})),"registered gaze inactive");
+            auto fixedEyes=[&](Pose p) {
+                Buffer original=sample(p);
+                p.g=-1;
+                p.dy=1;
+                check(same(original,sample(p)),"gaze leaked into fixed eyes");
+                p.g=1;
+                p.dy=-1;
+                p.blink=1;
+                check(same(original,sample(p)),"blink leaked into fixed eyes");
+            };
+            // Test both eyes independently. Unit pose maps [348,732) x
+            // [384,576) to the two eye halves below, including filter support.
+            auto eyeChange=[&](Buffer a,Buffer b,NSData *atlas,int key) {
+                int changed[2]={};
+                auto x0=static_cast<const uint8_t *>(a.contents);
+                auto x1=static_cast<const uint8_t *>(b.contents);
+                for (int y=0;y<r.h;y++) for (int x=0;x<r.w;x++) {
+                    auto i=4*(y*r.w+x);
+                    if (!memcmp(x0+i,x1+i,4)) continue;
+                    check(x>=202 && x<372 && y>=234 && y<320 && x0[i+3]==x1[i+3],"eye bounds");
+                    if (atlas) {
+                        // Independent mask oracle for gaze at a key pose. Include
+                        // both +/- .55 sub-samples and their bilinear neighbors.
+                        auto data=static_cast<const uint8_t *>(atlas.bytes);
+                        double u=(x+.5-288)*2/.88+543-348;
+                        double v=(y+.5-384)*2/.88+724-384;
+                        bool covered=false;
+                        for (int j=floor(v-1.05);j<=floor(v+.05)+1;++j)
+                            for (int i=floor(u-1.05);i<=floor(u+.05)+1;++i)
+                                if (i>=0 && i<384 && j>=0 && j<192)
+                                    covered|=data[4*(((key+1)*192+j)*1152+768+i)+3]!=0;
+                        check(covered,"gaze outside aperture");
+                    }
+                    changed[x>=287]++;
+                }
+                check(changed[0]>20 && changed[1]>20,"inactive eye");
+            };
+            NSArray *plates=rig[@"faces"];
+            for (int face=0;face<plates.count;++face) @autoreleasepool {
+                NSString *key=face ? rig[@"eyeAtlases"][plates[face]] : rig[@"portrait"];
+                if (key) check(!r.pose({.frameKey=key},false),"atlas used as plate");
+                NSData *mask=key ? StagePool::decode(r.pool.file,r.pool.start,r.pool.images[key]) : nil;
+                for (bool speaking:{false,true}) {
+                    Pose p{.face=face};
+                    if (speaking) {
+                        p.articulating=true;
+                        p.viseme=2;
+                        p.lips={0,0,1};
+                    }
+                    auto binding=FaceBinding::bind(r.pool.index,p);
+                    check(binding.eyes==(key ? FaceBinding::aperture : FaceBinding::fixed),"eye binding");
+                    if (!key || FaceBinding::closed(rig,face)) {
+                        fixedEyes(p);
+                        continue;
+                    }
+                    Buffer open=sample(p);
+                    for (int j=0;j<=3;j++) @autoreleasepool {
+                        p.blink=j/3.;
+                        p.g=p.dy=0;
+                        Buffer center=sample(p);
+                        if (j) eyeChange(open,center,nil,j);
+                        for (double x:{-1.,0.,1.}) for (double y:{-1.,0.,1.}) {
+                            if (!x && !y) continue;
+                            p.g=x;
+                            p.dy=y;
+                            Buffer moved=sample(p);
+                            if (j==3) check(same(center,moved),"closed gaze residue");
+                            else eyeChange(center,moved,mask,j);
+                        }
+                    }
+                }
+                if (!rig[@"eyeAtlases"]) continue;
+                draw({.face=face},nil,true);
+                // A retiring reply must still follow the live blink and gaze.
+                for (double blink:{0.,.5,1.}) {
+                    Pose p{.g=.9,.face=face,.blink=blink,.dy=-.8};
+                    Buffer before=sample(p);
+                    p.previousFace=face;
+                    p.face=(face+1)%plates.count;
+                    p.faceBlend=1;
+                    check(same(before,sample(p)),"blink discontinuity at release");
+                }
+                for (int j=0;j<4;j++) for (int x=-1;x<=1;x++)
+                    draw({.g=double(x),.face=face,.blink=j/3.,.dy=double(-x)},
+                         [NSString stringWithFormat:@"eye%d_%d_%d",face,j,x+1]);
+            }
+            for (NSArray *track in [rig[@"tracks"] allValues])
+                for (NSArray *step in track)
+                    fixedEyes({.frameKey=step[0],.mirror=[step[2] boolValue]});
             // Exercise the production clock including short vowels, a
             // silence in the middle of a word and cancellation.
             Motion timed;
@@ -206,8 +301,12 @@ int main(int argc, char **argv) {
         manual.floating.rig=rig;
         for (int i=1;i<=8;i++) {
             Pose p;
+            if (rig[@"eyeAtlases"]) manual.floating.blink=i;
             manual.next(i,{Input::release,0,Event::tapBody},p);
             check(p.face==i%8,"manual face");
+            if (rig[@"eyeAtlases"]) {
+                check(p.blink==1 && p.face==i%8,"expression blink clock");
+            }
             manual.publish(p,i);
         }
         Motion narrator;
@@ -236,6 +335,6 @@ int main(int argc, char **argv) {
             check(!p.frameKey && !travel,"clip return");
         }
         check(r.pool.peak<=StagePool::budget && r.pool.misses>=r.pool.images.count,"bounded pool");
-        printf("PASS frames=%d peak=%zu misses=%zu fault=1\n",count,r.pool.peak,r.pool.misses);
+        printf("PASS frames=%d peak=%zu misses=%zu fault=%d\n",count,r.pool.peak,r.pool.misses,faults);
     }
 }

@@ -189,6 +189,7 @@ python3 float_pack.py "$SAMPLE" "$OUT/portrait.avatar" --portrait "$P0"
 xcrun clang++ -std=c++20 -O3 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FloatTests.mm -o "$OUT/FloatTests"
 "$OUT/FloatTests" "$OUT/portrait.avatar" Audit.metal "$OUT/matrix"
 python3 portrait_check.py "$OUT/matrix"
+python3 portrait_routes_check.py "$OUT/FloatTests" "$OUT/portrait.avatar"
 bash ../../../avatar/native/audio_tests.sh
 bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
 ```
@@ -198,6 +199,36 @@ bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
 - 图集按每行三格、每格 384 × 192 原像素排列。0–2 是补底与遮挡、眼白和虹膜，3–14 是四档上下睑与眼裂，15 是眉，16 用 Alpha 保存逐列睑线中心，17 是肤底和七种嘴型。仅 E02 注册了独立眼部。其余表情保留自己的眼神，朗读时仍可切换嘴型。吃饭、工作与步态按原轨道播放。
 - 眼裂随睑线连续变形，虹膜高光整体在遮罩内移动。原画右下为正，水平和垂直行程分别限制为 ±7、±4 原像素。闭眼约 116 ms，停留 34 ms，睁眼约 126 ms。最终合成保留底图 Alpha。嘴型统一锚定 E02 闭口中心 (545.5, 596.5)，先对齐尺寸、再按权重混合。发音顺序为闭口、微开、A、I、U、E、O。
 - 音频生产端每 10 ms 分析最近 30 ms 的 PCM，按 12 个对数频带与本机普通话元音样本的归一化谱形做近似匹配。低置信度或轻声过渡用微开，静音、停读与打断立即收口。播放线程按已消费样本取对应标签，不预测未来发音。未使用文本时间估计、麦克风或新增云端请求。这是视觉近似，未对其他音色或语言保证逐音素准确率。
+
+### F-P3 · 接入前的原件盘点与回归边界（2026-12-20）
+
+核对本机原件与两处 Drive 交接清单，六组共 7 个 PSD、61 张 PNG 的 SHA-256 全部相符。下表尺寸指现有参考画布。缺件组保持原画，不跨表情或跨服装套用分层。
+
+| 目标 | 已有文件或目录（相对各自交接包） | 尺寸 | 仍需画师提供 |
+| --- | --- | --- | --- |
+| 大肥鱼 E01、E03–E08 | 样本清单 `sample.json` 中的 `full/E01`、`full/E03` 至 `full/E08` 均为单帧 RGBA。P0 的 E1 睁眼、E2 眨眼两组均按 E02 配准 | 1086 × 1448 | 每张脸各自的左右眼补底、眼白、完整虹膜与高光、上下睑、眼裂蒙版和刘海遮挡。睁眼、约 1/3、2/3 和全闭需原位对齐。E06 保留闭眼笑的默认姿态 |
+| 大肥鱼挥手 | R01 的 E02 静态 PSD，含手与袖口可见区域 | 1086 × 1448 | 肩后衣身补底、上下臂、袖口前后片、手掌，附抬手、摆动和收手姿态 |
+| 大肥鱼尾鳍 | R01 的 Tail、Fluke 静态分区 | 1086 × 1448 | 尾柄、鳍根补底、分层尾鳍，附中位、两端和回中关键帧及循环时序 |
+| 栖光 C03 工作装挥手 | W01 工作装整图和持书、合书姿态。手势 PSD 对应日常装 | 1086 × 1448 | 按 W01 配准的衣身补底、袖口、手臂与手掌，附挥手关键姿态和遮挡顺序 |
+
+请交付可编辑 PSD 或原位透明 PNG 组，标明画面左右、支点、层序与参考母版。单张合成预览不能用于绑定。
+
+### F-P3 P0 · R01 眼部试绑
+
+在 F-P2 的本机准备环境中，EYES_ZIP 指向验收过的原始 F-P3-P0-Eyes-Codex-R01.zip。工具先核对整个 ZIP 的 SHA-256 和各组母版摘要，再按原位读取每组 34 张 PNG。不要重压缩或修改原件。省略 `--eyes` 保持原 v1 行为。表中的 P1 动作仍缺原件。
+
+```sh
+mkdir -p "$OUT/bound"
+python3 float_pack.py "$SAMPLE" "$OUT/bound.avatar" --portrait "$P0" --eyes "$EYES_ZIP"
+"$OUT/FloatTests" "$OUT/bound.avatar" Audit.metal "$OUT/bound"
+python3 portrait_routes_check.py "$OUT/FloatTests" "$OUT/bound.avatar"
+xcrun clang++ -std=c++20 -O2 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FaceTests.mm -o "$OUT/FaceTests"
+"$OUT/FaceTests" "$STAGE" "$OUT/bound.avatar" "$OUT/float.avatar"
+```
+
+可选的 `rig.eyeAtlases` 按七张全身图的键注册各自的 1152 × 1152 图集，E02 沿用 `rig.portrait`。每组只复用第 17 格的口型。纹理按需进入原 24 MiB 池。E06 对应闭眼供体，采样强制 C100，含发音和退场。没有开放推定睁眼的产品开关。其余表情共享眨眼时钟，退场与当前表情分别采样再混合。动作轨道保持整帧。
+
+`FloatTests` 按绑定检查静默与口型联动、双眼九向输入、四档开合、眼裂外变化、全闭残留和退场首帧。旧包未配准槽与各轨道步必须整帧静止。新包增加 96 个 `eye槽_开合_方向.bgra` 样本，方向 0、1、2 依次为左下、居中、右上。单独保存新包的全部 144 帧，旧 139 帧仍用原包核对。路由测试向每个表情槽与每条轨道的每一步逐一注入所有图集，要求在输出帧前拒绝。
 
 ## Q 版共用互动验收
 

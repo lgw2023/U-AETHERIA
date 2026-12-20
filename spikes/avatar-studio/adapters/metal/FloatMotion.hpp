@@ -111,7 +111,7 @@ struct FloatMotion {
             p.faceBlend=1-smooth((t-blendAt)/.18);
             if (!p.faceBlend) blendAt=-1;
         }
-        if (!p.face && detailed) {
+        if (detailed && (!p.face || rig[@"eyeAtlases"])) {
             // Fast close, brief contact, slower release. Keep the old
             // full-contact instant for the existing five-second fixture.
             p.blink=smooth((t-blink+.116)/.116)-smooth((t-blink-.034)/.126);
