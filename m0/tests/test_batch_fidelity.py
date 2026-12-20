@@ -85,3 +85,30 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(match(dict(new, state="ended"), active), "candidate")
         other = (("another", 1), None, dict(old, _people={"p1": "second"}), "relation")
         self.assertEqual(match(new, active, other), "candidate")
+
+    def test_normalization_is_atomic_and_limited_to_two_standing_labels(self):
+        claims = [dict(id=1, original="固定做法", claim=dict(phase="in_progress", stance="like"))]
+        row = dict(id=1, evidence="固定做法", verdict="pass", normalized_stance="habit")
+        fixes = {}
+        def parse(*rows):
+            return audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=rows)), claims, corrections=fixes)
+        for bad in (dict(row, normalized_stance="event"), dict(row, verdict="sensitive"), dict(row, evidence="无")):
+            with self.assertRaises(Rejected):
+                parse(bad)
+        self.assertFalse(fixes)
+        self.assertEqual(parse(row), {1})
+        self.assertEqual(fixes, {1: "habit"})
+
+    def test_missing_indexes_leave_siblings_and_source_numbers_intact(self):
+        texts = [dict(content=f"我经常去第{i}馆练琴") for i in range(1, 5)]
+        rows = [dict(source=i, actor="owner", stance="habit", phase="in_progress",
+                     content=t["content"], action="练", object="琴", basis="explicit")
+                for i, t in enumerate(texts, 1)]
+        del rows[0]["action"]
+        rows[2]["object"] = " "
+        bases = {}
+        def parse(items):
+            return protocol.parse(json.dumps(dict(schema=protocol.SCHEMA, items=items)), texts, bases=bases)
+        self.assertEqual([p[:2] for p in parse(rows)], [(2, 2), (4, 4)])
+        self.assertEqual(bases, {2: "explicit", 4: "explicit"})
+        self.assertEqual(parse(rows[::2]), [])

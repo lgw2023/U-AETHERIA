@@ -41,13 +41,17 @@ Prefer verbatim action and object spans with all distinguishing attributes.
 Use only the role itself as relation, without possessive pronouns.
 phase is in_progress for standing preferences, planned for a future arrangement,
 completed or cancelled only if explicitly stated. stance is like, dislike, habit or event.
-Use like for preferred choices, including a regular order or exclusive choice; habit for
-other routines. An explicit rejection uses dislike. Keep a recurring restriction or occasion
+""" + batch_fidelity.CHOICE + """
+An explicit rejection uses dislike. Keep a recurring restriction or occasion
 in condition. Only for dated events include time_quote with the original time word.
 Do not emit time_quote for generic frequency, past-vs-present contrast or a standing preference. For explicit replacement only add replaces with the previous object.
 For cancellations use phase cancelled, object the original activity without negation,
 and stance event. For switching preferences set object to the NEW choice and replaces
-to the OLD choice. Do not include quotes, offsets or extra fields."""
+to the OLD choice. Do not include quotes, offsets or extra fields.
+Before returning, independently verify EVERY non-relation item has ALL of source, content,
+actor, action, object, phase, stance and basis. Even for habits and preferences, action
+and object are mandatory nonempty literal strings. A stance cannot stand in for an action.
+Repair each missing field from that same source or omit just that item."""
 
 
 def controls(maximum, limit=60):
@@ -89,6 +93,7 @@ def parse(raw, messages, *, bases=None):
     except (ValueError, KeyError, TypeError, RecursionError):
         raise Rejected("invalid_output") from None
     proposals = []
+    incomplete = 0
     for pos, item in enumerate(items, 1):
         try:
             require(type(item) is dict)
@@ -109,16 +114,19 @@ def parse(raw, messages, *, bases=None):
             stance = data.pop("stance")
             basis = data.pop("basis", "uncertain")
             require(basis in ("explicit", "reported", "uncertain", "sensitive", "third_party"))
-            if bases is not None:
-                bases[pos] = basis
             if stance == "relation":
                 require(data.keys() == {"content", "from", "to", "relation", "direction", "state"})
                 require(v3.protocol_labels(data["content"]) <= v3.protocol_labels(text))
                 data.update(kind="relation", speaker="owner", evidence_id="source", quote=text, modality="asserted")
                 v3.validate(data, text, message_level=True)
                 proposals.append((pos, n, data, stance, None))
+                if bases is not None:
+                    bases[pos] = basis
                 continue
             require(stance in ("like", "dislike", "habit", "event"))
+            if any(not isinstance(data.get(k), str) or not data[k].strip() for k in ("action", "object")):
+                incomplete += 1
+                continue
             replaces = data.pop("replaces", None)
             if replaces is not None:
                 require(len(string(replaces)) <= 180)
@@ -139,8 +147,10 @@ def parse(raw, messages, *, bases=None):
             )
             v3.validate(data, text, message_level=True)
             proposals.append((pos, n, data, stance, replaces))
+            if bases is not None:
+                bases[pos] = basis
         except (TypeError, ValueError, KeyError, RecursionError, AttributeError):
             continue
-    if items and not proposals:
+    if len(items) > incomplete and not proposals:
         raise Rejected("invalid_output")
     return proposals

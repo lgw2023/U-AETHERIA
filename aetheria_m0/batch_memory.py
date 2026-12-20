@@ -239,7 +239,10 @@ class Scheduler:
                 from . import batch_fidelity
                 claims = batch_fidelity.request(proposals, bases, binding["policy"])
                 if claims:
-                    passed = await batch_fidelity.review(self, key, binding, claims)
+                    corrections = {}
+                    passed = await batch_fidelity.review(self, key, binding, claims, corrections=corrections)
+                    proposals = [(pos, n, data, corrections.get(pos, stance), replaces)
+                                 for pos, n, data, stance, replaces in proposals]
             path = self.db.execute("PRAGMA database_list").fetchone()[2]
             # A concurrent review only invalidates the local comparison.
             # Keep the paid response, validate its own sources and compare anew.
