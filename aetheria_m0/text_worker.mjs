@@ -204,7 +204,7 @@ function command(frame) {
       if (history !== undefined || session !== frame.sessionId || frame.history?.version !== 1 ||
           !Array.isArray(frame.history.turns) || frame.history.turns.length > 16) throw Error('bad_history')
       const rendered = renderHistory(frame.history)
-      if (Buffer.byteLength(rendered.json) > 8192) throw Error('bad_history')
+      if (Buffer.byteLength(rendered.json) > 24576) throw Error('bad_history')
       history = rendered.text
       return { accepted: true }
     }

@@ -234,6 +234,35 @@ class Scheduler:
                 except (ImportError, OSError, ValueError, RuntimeError):
                     pass
             encoder = engine.worker.encoder if engine else None
+            passed, moves, selected = set(), {}, {}
+            if binding.get("policy"):
+                from . import batch_fidelity, batch_moves, batch_people
+                moves, claims = batch_moves.prepare(d, scope, permission, binding, proposals, bases, received)
+
+                def current(day):
+                    return batch_moves.options(d, scope, permission, binding, day)
+
+                def validate_moves():
+                    if people:
+                        if (self.revision(scope) != anchors or
+                                batch_people.prepare(d, scope, permission, binding, claims.copy(), ordinary) != people):
+                            raise Rejected("authorization_changed")
+                    for day, choices in moves.values():
+                        if choices and current(day) != choices:
+                            raise Rejected("authorization_changed")
+
+                ordinary = [p for p in proposals if p[0] not in moves]
+                claims.extend(batch_fidelity.request(ordinary, bases, binding["policy"]))
+                people = batch_people.prepare(d, scope, permission, binding, claims, ordinary)
+                anchors = self.revision(scope) if people else None
+                if claims and encoder is not None:
+                    corrections = {}
+                    passed = await batch_fidelity.review(
+                        self, key, binding, claims, corrections=corrections, selected=selected,
+                        validate_moves=validate_moves)
+                    proposals = [(pos, n, data, corrections.get(pos, stance), replaces)
+                                 for pos, n, data, stance, replaces in proposals]
+            local = [p for p in proposals if p[0] not in moves]
             path = self.db.execute("PRAGMA database_list").fetchone()[2]
             # A concurrent review only invalidates the local comparison.
             # Keep the paid response, validate its own sources and compare anew.
@@ -242,11 +271,11 @@ class Scheduler:
                 revision = self.revision(scope)
                 if path:
                     matches = await asyncio.to_thread(
-                        match_file, path, scope, permission, d.clock(), proposals, encoder, received
+                        match_file, path, scope, permission, d.clock(), local, encoder, received, bases
                     )
                 else:
                     snapshot = ledger(d.memory, scope, permission, d.clock())
-                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder, received)
+                    matches = await asyncio.to_thread(compare, local, snapshot, encoder, received, bases)
                 with self.db:
                     self.db.execute("BEGIN IMMEDIATE")
                     d.core.check_text_database()
@@ -258,11 +287,22 @@ class Scheduler:
                         "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (key,)
                     ).fetchone():
                         raise Rejected("invalidated")
+                    if moves:
+                        decisions = dict(zip((p[0] for p in local), matches, strict=True))
+                        decisions.update(batch_moves.resolve(moves, selected, current))
+                        matches = [decisions[p[0]] for p in proposals]
+                    if binding.get("policy") and people:
+                        try:
+                            validate_moves()
+                        except Rejected:
+                            passed.difference_update(people)
                     self.save(key, scope, permission, messages, proposals, matches)
                     self.end(key, "done")
                     if binding.get("policy"):
                         from .memory_policy import consider
-                        consider(d, key, scope, permission, proposals, bases, encoder is not None)
+                        consider(d, key, scope, permission, proposals, bases, passed)
+                    if engine and binding.get("continuity"):
+                        asyncio.get_running_loop().call_soon(engine.episodes.idle, d.core, d.scope_of(d.current()))
                     return
         except Rejected as exc:
             state = str(exc)

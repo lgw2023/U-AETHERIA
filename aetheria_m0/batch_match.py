@@ -10,13 +10,13 @@ from .identity import Identity, Rejected
 from .memory import Memory
 
 
-def match_file(path, scope, permission, now, proposals, encoder, received):
+def match_file(path, scope, permission, now, proposals, encoder, received, bases=None):
     # Do not keep a read transaction open during inference. Core verifies
     # the ledger revision and candidate states again in the write transaction.
     with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         snapshot = ledger(Memory(db, Identity(db)), scope, permission, now)
-    return compare(proposals, snapshot, encoder, received)
+    return compare(proposals, snapshot, encoder, received, bases)
 
 
 def ledger(memory, scope, permission, now):
@@ -26,7 +26,7 @@ def ledger(memory, scope, permission, now):
         FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
         LEFT JOIN memory_version_policy m USING(memory_id,version)
         WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
-          AND (i.topic GLOB 'm2.event.*' OR i.memory_type='fact')
+          AND (i.topic GLOB 'm2.event.*' OR i.topic GLOB 'm2.relation.*' OR i.memory_type='fact')
           AND v.status='active' AND v.permission_version=? AND v.sensitivity='ordinary'
           AND v.valid_from<=? AND (v.valid_until IS NULL OR v.valid_until>?)
           AND NOT EXISTS (SELECT 1 FROM memory_tombstones t WHERE t.memory_id=i.id)
@@ -42,9 +42,8 @@ def ledger(memory, scope, permission, now):
                 memory.usable_ids(scope, permission, memory=mid, version=version)
                 data = dict(content=content, actor="owner")
             else:
-                data = typed_memory.closure(memory, scope, permission, *key, at=now)[key]["payload"]
-                if data["actor"] != "owner":
-                    continue
+                detail = typed_memory.closure(memory, scope, permission, *key, at=now)[key]
+                data = dict(detail["payload"], _people=detail["people"])
             entries.append((key, None, data, stance))
         except Rejected:
             continue
@@ -85,7 +84,63 @@ def same_activity(data, old, move, similarity):
             or similarity(before, after) >= 0.80)
 
 
-def compare(proposals, snapshot, encoder, received=None):
+def relation_key(data):
+    if data.get("kind") != "relation" or data.get("state") != "confirmed" or data.get("condition"):
+        return None
+    ends = [data["from"], data["to"]]
+    if "owner" not in ends or not any(isinstance(r, dict) for r in ends):
+        return None
+    names = tuple(r["mention"] if isinstance(r, dict) else None for r in ends)
+    if data["direction"] == "mutual" and names[0] is None:
+        names = names[::-1]
+    return names, data["relation"], data["direction"]
+
+
+def duplicate_relation(data, rows):
+    """Suppress an exact role restatement. Never mint or bind a person by name."""
+    key = relation_key(data)
+    if key is None:
+        return None
+    name = next(n for n in key[0] if n)
+    identities, matches = set(), []
+    for target, sibling, old, _ in rows:
+        for ref in old.values():
+            if isinstance(ref, dict) and ref.get("mention") == name:
+                person = old.get("_people", {}).get(ref["external_id"])
+                if person:
+                    identities.add(person)
+        if relation_key(old) == key:
+            matches.append(("duplicate", target, sibling))
+    if matches and len(identities) <= 1:
+        return matches[0]
+    return None
+
+
+def identities(rows):
+    """Only versioned, closure-checked bindings count. Never use message-local IDs."""
+    people = {}
+    for target, _, data, _ in rows:
+        if target and data.get("_people"):
+            for label, pid in typed_memory.labels(data, data["_people"]):
+                people.setdefault(label, set()).add(pid)
+    return people
+
+
+def resolve_person(data, people, names=()):
+    from .reference_scope import ambiguous
+    actor = data.get("actor")
+    if not isinstance(actor, dict) or not actor.get("mention"):
+        return None
+    name = actor["mention"]
+    matches = people.get(name, set())
+    if len(matches) != 1 or ambiguous(data.get("quote", ""), name, names):
+        return None
+    if data.get("alias") and people.get(data["alias"], matches) != matches:
+        return None
+    return next(iter(matches))
+
+
+def compare(proposals, snapshot, encoder, received=None, bases=None):
     cache = {}
 
     def similarity(a, b):
@@ -97,16 +152,46 @@ def compare(proposals, snapshot, encoder, received=None):
         return float(cache[a] @ cache[b])
 
     results, rows = [], list(snapshot)
+    people = identities(rows)
+    mentions = {}
+    for _, source, data, _, _ in proposals:
+        mentions.setdefault(source, set()).update(
+            v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v)
     for pos, source, data, stance, replaces in proposals:
+        names = mentions[source] | people.keys()
+        if bases is not None and (stance == "relation" or isinstance(data.get("actor"), dict)):
+            from .reference_scope import ambiguous
+            refs = [v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v]
+            if bases.get(pos) != "third_party" or any(
+                    len(people.get(name, ())) > 1 or ambiguous(data["quote"], name, names) for name in refs):
+                results.append(("ambiguous", None, None))
+                continue
+        if stance == "relation":
+            duplicate = duplicate_relation(data, rows)
+            results.append(duplicate or ("candidate", None, None))
+            if not duplicate:
+                rows.append((None, pos, data, stance))
+            continue
         matches = []
         moving = plan_calendar.rescheduled(data) or (stance == "event" and bool(replaces))
         move = plan_calendar.move_days(data, received[source - 1]) if moving and received else None
         previous_day = int(move[0][1].timestamp() * 1000) if move else None
         updating = moving or data.get("phase") == "cancelled" or bool(replaces)
-        if data.get("actor") == "owner":
+        owner = data.get("actor") == "owner"
+        person = None if owner else resolve_person(data, people, names)
+        if data.get("alias") and not person:
+            results.append(("ambiguous", None, None))
+            continue
+        if owner or person and stance in ("like", "habit", "dislike"):
             for target, sibling, old, prior in rows:
-                if old.get("actor") != "owner":
-                    continue
+                if owner:
+                    if old.get("actor") != "owner":
+                        continue
+                else:
+                    ref = old.get("actor")
+                    if (not target or not isinstance(ref, dict) or prior not in ("like", "habit", "dislike")
+                            or old.get("_people", {}).get(ref.get("external_id")) != person):
+                        continue
                 score = similarity(data["content"], old["content"])
                 obj = old.get("object")
                 affinity = similarity(replaces or data["object"], obj) if obj else 0.0
@@ -149,6 +234,16 @@ def compare(proposals, snapshot, encoder, received=None):
             # plan. This can only propose a review, never apply the change.
             if (cancellation or moving) and score >= 0.80 and affinity >= 0.70:
                 same_object = True
+            if person and score >= .85 and affinity >= .75 and obj:
+                # One label may include a verb and the other an expanded
+                # paraphrase. Demand independent object evidence in both
+                # summaries and both sources before relaxing the object score.
+                from .natural_recall import pairs
+                shared = pairs(obj) & pairs(data["object"])
+                for claim in (data, old):
+                    shared &= pairs(claim["content"]) & pairs(claim.get("quote", ""))
+                if len(shared) >= 2:
+                    same_object = True
             if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
@@ -158,12 +253,16 @@ def compare(proposals, snapshot, encoder, received=None):
                 or old["phase"] in ("planned", "changed")
                 and data["phase"] == "cancelled"
             ):
+                if person:
+                    decision = ("ambiguous", None, None)
+                    break
                 if target and old["phase"] not in ("cancelled", "completed"):
                     conflicts.append(target)
                 else:
                     decision = ("ambiguous", None, None)
             elif (
-                (prior == stance or {prior, stance} == {"habit", "like"})
+                (prior == stance or owner and {prior, stance} == {"habit", "like"})
+                and (not data.get("alias") or data["alias"] == old.get("alias"))
                 and old["phase"] == data["phase"]
                 and score >= 0.78
                 # Preference vs habitual choice often changes both the verb

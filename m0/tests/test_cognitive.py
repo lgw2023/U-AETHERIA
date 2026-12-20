@@ -477,17 +477,15 @@ class CognitiveTests(unittest.TestCase):
             self.assertFalse(changed.allows())
             self.assertEqual(changed.issues[0].reason, "provider_recipient_changed")
 
-            # No reliable query and no matching approved item omit the memory key cleanly.
+            # Small ledgers send the approved fact only, even for unrelated prompts.
             no_query = self.compose_live(
                 LiveMemoryContextRequest(self.other, "今天，什么？", recipient, live.snapshot()),
             )
-            self.assertNotIn("memory", no_query.document)
-            self.assertEqual(no_query.manifest["excluded_reasons"]["memory"], {"no_relevant_approved_item": 1})
+            self.assertEqual(no_query.document["memory"], doc["memory"])
             no_hit = self.compose_live(
                 LiveMemoryContextRequest(self.other, "牛奶 豆浆 矿物", recipient, live.snapshot()),
             )
-            self.assertNotIn("memory", no_hit.document)
-            self.assertEqual(no_hit.manifest["excluded_reasons"]["memory"], {"no_relevant_approved_item": 1})
+            self.assertEqual(no_hit.document["memory"], doc["memory"])
 
     def test_eight_persona_fields_whole_unit_trimming_and_independent_categories(self):
         with TemporaryDirectory() as temp:
@@ -599,8 +597,9 @@ class CognitiveTests(unittest.TestCase):
             })
             self.assertIn("conversation_reply_invalidated",
                           {i.reason for i in self.cognitive.check(self.other, before.manifest, recipient).issues})
-            self.assertEqual(self.cognitive.turn_memory(self.other, "v1-turn", recipient)["items"],
-                             [{"memory_id": mem, "version": 1, "status": "updated"}])
+            items = self.cognitive.turn_memory(self.other, "v1-turn", recipient)["items"]
+            self.assertIn({"memory_id": mem, "version": 1, "status": "updated"}, items)
+            self.assertEqual(sorted(r["status"] for r in items), ["current", "updated"])
 
             # Also check corrected source turn in self.scope is excluded from conversation history.
             self.store.record_context("s-ok", {"hash": "ok"}, self.scope)
@@ -613,7 +612,7 @@ class CognitiveTests(unittest.TestCase):
                 LiveMemoryContextRequest(self.scope, "我的工作日是星期几？", recipient, live.snapshot()),
             )
             self.assertNotIn("我的工作日是周一", json.dumps(in_source_conv.document, ensure_ascii=False))
-            self.assertEqual(in_source_conv.document["memory"], [{"type": "fact", "content": "工作日：周二"}])
+            self.assertIn({"type": "fact", "content": "工作日：周二"}, in_source_conv.document["memory"])
 
             after = self.compose_live(
                 LiveMemoryContextRequest(self.other, "现在我的工作日是星期几？还有咖啡呢？", recipient, live.snapshot()),
@@ -658,7 +657,8 @@ class CognitiveTests(unittest.TestCase):
             other_recipient = ProviderRecipient.from_live(self.live_route(root, model="other-model"))
             revoked_view = self.cognitive.turn_memory(self.other, "v1-turn", other_recipient)
             self.assertEqual(revoked_view["turn_mode"], "live_memory")
-            self.assertEqual(revoked_view["items"], [{"memory_id": mem, "version": 1, "status": "unavailable"}])
+            self.assertEqual(revoked_view["items"], [{"memory_id": row["memory_id"], "version": 1,
+                                                      "status": "unavailable"} for row in items])
 
 
 if __name__ == "__main__":

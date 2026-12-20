@@ -38,7 +38,7 @@ async def scenario(s, realtime=False):
                 object="天文台", action="参观", time_quote="明天", phase="planned")
     text = "好累，我睡前习惯拼模型，明天打算参观天文台。"
 
-    async def run(message, *items, live=False):
+    async def run(message, *items, live=False, verdict="pass"):
         if live:
             s.endpoint.responder = lambda *_: "好呀。"
             op = await submit(s, message)
@@ -48,12 +48,28 @@ async def scenario(s, realtime=False):
             source(s.core.store, s.scope, new_id(), message)
         with db:
             db.execute("UPDATE memory_inbox SET quiet_since=quiet_since-45000 WHERE state='pending'")
-        s.endpoint.responder = lambda *_: json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
+        def respond(text, archive):
+            data = json.loads(text)
+            if "claim" in data[0]:
+                if "plans" in data[0]:
+                    assert set(data[0]["plans"]) == {"我明天去南门送花", "我明天去北门送书"}
+                    assert len(data) == 1 and "memory_id" not in text
+                    return json.dumps(dict(schema="memory_fidelity_v2", reviews=[
+                        dict(id=data[0]["id"], reason="同一活动", verdict="pass",
+                             target=data[0]["plans"].index("我明天去北门送书") + 1)]))
+                if verdict is None:
+                    return "{}"
+                return json.dumps(dict(schema="memory_fidelity_v2",
+                                       reviews=[dict(id=r["id"], reason="verified", verdict=verdict,
+                                            **(dict(named=True, unique=True, consistent=True, ordinary=True)
+                                               if "identity" in r else {})) for r in data]))
+            return json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
+        s.endpoint.responder = respond
         last = driver.batches.task
         driver.tick()
         assert last != driver.batches.task
         await asyncio.wait_for(driver.batches.task, 15)
-        current = db.execute("SELECT * FROM memory_batches ORDER BY rowid DESC LIMIT 1").fetchone()
+        current = db.execute("SELECT * FROM memory_batches WHERE state<>'review_sent' ORDER BY rowid DESC LIMIT 1").fetchone()
         assert current["state"] == "done", dict(current)
         return db.execute("""SELECT i.*,c.status,c.memory_id AS saved FROM memory_batch_items i
             LEFT JOIN memory_candidates c ON c.id=i.candidate_id WHERE batch_id=? ORDER BY item_no""",
@@ -67,7 +83,7 @@ async def scenario(s, realtime=False):
     pair, = (await receipt()).values()
     assert [r["memory_id"] for r in pair] == [a["saved"], b["saved"]] and pair[1]["plan_day"]
     assert db.execute("SELECT count(*) FROM eligible_assisted_recall").fetchone()[0] == 2
-    assert cognition(s, "status")["batch"]["sent"] == 1
+    assert cognition(s, "status")["batch"]["sent"] == 2
     print("ordinary automatic publication and scoped chat permissions OK", flush=True)
 
 
@@ -162,7 +178,28 @@ async def scenario(s, realtime=False):
     pid = closure(driver.memory, s.scope[:2], 1, anchor, 1)[anchor, 1]["people"]["p1"]
     linked = await approve_person(t, pid, anchor)
     assert active(anchor) and active(linked)
+    repeat, = await run("柏川是我的同学", relation)
+    assert repeat["decision"] == "duplicate" and repeat["memory_id"] == anchor
+    assert not repeat["candidate_id"]
+    nickname = dict(third, content="柏川又叫阿柏，阿柏爱游泳", alias="阿柏", object="游泳",
+                    action="爱", stance="like")
+    nickname.pop("condition")
+    alias, = await run(nickname["content"], nickname)
+    assert alias["status"] == "pending"
+    try:
+        await approve_person(alias)
+    except Rejected as exc:
+        assert str(exc) == "subject_unresolved"
+    else:
+        raise AssertionError("nickname minted a second person")
+    bound = await approve_person(alias, pid, anchor)
+    assert active(bound)
+    same = dict(nickname, actor=dict(person, mention="阿柏"), content="阿柏爱游泳")
+    del same["alias"]
+    restated, = await run(same["content"], same)
+    assert restated["decision"] == "duplicate" and restated["memory_id"] == bound
     await deny(anchor)
+    assert not active(bound)
     assert not active(linked)
     blocked = await approve_person(u, pid, anchor)
     assert not active(blocked) and not active(anchor)
@@ -174,8 +211,8 @@ async def scenario(s, realtime=False):
     print("relationship, third party, restricted local-only placeholder and private turn OK")
 
     local = dict(DEFAULT, preference=dict(auto=True, chat=False))
-    usage = enable(s, local, 12)
-    assert usage["used"] == 5 and usage["limit"] == 12, usage
+    usage = enable(s, local, 15)
+    assert usage["used"] == 12 and usage["limit"] == 15, usage
     habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
     (candidate,) = await run(habit["content"], habit)
     assert candidate["status"] == "accepted"
@@ -201,6 +238,76 @@ async def scenario(s, realtime=False):
     enable(s)
     await correct(approved["memory_id"])
     assert not active(approved["memory_id"])
+    flowers = dict(plan, content="我明天去南门送花", action="送", object="花")
+    books = dict(plan, content="我明天去北门送书", action="送", object="书")
+    one, two = await run("我明天去南门送花，明天去北门送书", flowers, books)
+    assert one["saved"] and two["saved"]
+    shifted = dict(books, content="送书从明天改到大后天，我去北门送书", time_quote="大后天",
+                   object="去北门送书")
+    update, = await run(shifted["content"], shifted)
+    assert update["decision"] == "conflict" and update["memory_id"] == two["saved"]
+    await deny(one["saved"])
+    used = cognition(s, "status")["batch"]["used"]
+    withheld, = await run(shifted["content"], shifted)
+    assert withheld["decision"] == "ambiguous"
+    assert cognition(s, "status")["batch"]["used"] == used + 1
+    print("unique dated match, no partial shortlist after withdrawal")
+    # An independent veto, malformed response or exhausted daily allowance
+    # must leave the ordinary proposal reviewable and absent from chat.
+    for verdict, obj in (("transient", "沙画"), (None, "版画")):
+        raw = "我每周练习" + obj
+        proposed = dict(choice, content=raw, object=obj, action="练习", condition="每周")
+        refused, = await run(raw, proposed, verdict=verdict)
+        assert refused["status"] == "pending" and not refused["saved"]
+    used = cognition(s, "status")["batch"]["used"]
+    enable(s, DEFAULT, used + 1)
+    raw = "我每天清晨去慢跑"
+    limited, = await run(raw, dict(choice, content=raw, object="慢跑", action="去", condition="每天清晨"))
+    assert limited["status"] == "pending" and not limited["saved"]
+    assert cognition(s, "status")["batch"]["used"] == used + 1
+    enable(s)
+    print("veto, malformed response and budget exhaustion never auto-publish")
+    before = db.execute("SELECT count(*) FROM memory_inbox").fetchone()[0]
+    for secret in ("下周一去海边。工资是虚构的四千元", "备用钥匙在屋外的长椅下", "门禁是三四九"):
+        source(s.core.store, s.scope, new_id(), secret)
+    assert db.execute("SELECT count(*) FROM memory_inbox").fetchone()[0] == before
+    print("salary, access and mixed turns stayed off the extraction queue")
+    auto = dict(DEFAULT, people=dict(auto=True, chat=True))
+    enable(s, auto, 600)
+    ref = dict(person, mention="方栩")
+    colleague = dict(relation, content="方栩是我的同学", **{"from": ref})
+    likes = dict(third, actor=ref, content="方栩喜欢拼模型", stance="like", action="喜欢")
+    del likes["condition"]
+    parent, child = await run("方栩是我的同学，方栩喜欢拼模型。", colleague, likes)
+    assert all(r["status"] == "accepted" and active(r["saved"]) for r in (parent, child)), (dict(parent), dict(child))
+    assert all(db.execute("SELECT automatic FROM memory_version_policy WHERE memory_id=?",
+                          (r["saved"],)).fetchone()[0] for r in (parent, child))
+    nick = dict(nickname, actor=ref, alias="小栩", content="方栩又叫小栩，小栩爱游泳")
+    linked, = await run(nick["content"], nick)
+    assert linked["saved"] and active(linked["saved"]), dict(linked)
+    def person_id(r):
+        key = r["saved"], 1
+        return closure(driver.memory, s.scope[:2], 1, *key)[key]["people"]["p1"]
+    assert person_id(parent) == person_id(child) == person_id(linked)
+    alias_only = dict(nick, content="方栩也叫松子", action="也叫", alias="松子",
+                      object="松子", stance="event")
+    pure, = await run(alias_only["content"], alias_only)
+    assert pure["saved"] and active(pure["saved"]) and person_id(pure) == person_id(parent), dict(pure)
+    orphan = dict(alias_only, actor=dict(person, mention="江彦"), content="江彦也叫老江",
+                  object="老江", alias="老江")
+    unknown, = await run(orphan["content"], orphan)
+    assert not unknown["saved"] and unknown["decision"] == "ambiguous"
+    repeat = dict(same, actor=dict(person, mention="小栩"), content="小栩爱游泳")
+    dupe, = await run(repeat["content"], repeat)
+    assert dupe["decision"] == "duplicate" and dupe["memory_id"] == linked["saved"]
+    changed = dict(likes, stance="dislike", action="讨厌", content="方栩讨厌拼模型")
+    veto, = await run(changed["content"], changed)
+    assert not veto["saved"] and veto["status"] == "pending"
+    await deny(parent["saved"])
+    assert not active(linked["saved"]) and not active(child["saved"]) and not active(pure["saved"])
+    enable(s)
+    print("named automatic relation, shared identity, nickname, duplicate, conflict and revocation OK")
+
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)
@@ -208,6 +315,8 @@ async def scenario(s, realtime=False):
     driver.clock = lambda: midnight - 10000
     async def pending(*args):
         answer = await original(*args)
+        if args[0].startswith("review_"):
+            return answer
         driver.clock = lambda: midnight + 1000
         driver.memory.review(s.scope.character_id, candidate["saved"], new_id(), dict(action="forget", expected_version=1))
         return answer
@@ -215,8 +324,8 @@ async def scenario(s, realtime=False):
     with patch.object(s.core.gateway, "messages", pending):
         (kept,) = await run(other["content"], other)
     assert kept["status"] == "accepted"
-    assert cognition(s, "status")["batch"]["used"] == 0
-    print("HTTP crosses midnight and unrelated forget, charge stayed on admission day")
+    assert cognition(s, "status")["batch"]["used"] == 1
+    print("HTTP crosses midnight and unrelated forget, each call charged on its own admission day")
 
     # Sensitive messages can be sent for an answer but never replayed as
     # recent history. Keep both sides of the exchange in local history.

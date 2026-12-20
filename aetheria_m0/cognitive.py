@@ -73,14 +73,14 @@ class ContextBudgetProfile:
 
 @dataclass(frozen=True)
 class LiveMemoryBudgetProfile:
-    name: str = "a9-live-memory-baseline"
+    name: str = "m2-live-memory"
     version: int = 1
-    maximum: int = history.TOKEN_BUDGET
+    maximum: int = 24_576
     max_turns: int = history.MAX_TURNS
     order: tuple[str, ...] = LIVE_MEMORY_BLOCKS
 
     def __post_init__(self):
-        if (not 0 < self.maximum <= history.TOKEN_BUDGET or not 0 <= self.max_turns <= history.MAX_TURNS
+        if (not 0 < self.maximum <= 24_576 or not 0 <= self.max_turns <= history.MAX_TURNS
                 or len(self.order) != len(LIVE_MEMORY_BLOCKS) or set(self.order) != set(LIVE_MEMORY_BLOCKS)):
             raise ValueError("invalid_live_memory_budget_profile")
 

@@ -16,6 +16,8 @@ from .reflection_contract import FIELDS
 from .wire import FRAME, ProtocolError
 
 COMMANDS = {
+    "cognition_continuity_review": ("limit", "categories"),
+    "cognition_continuity_authorize": ("limit", "categories", "review"),
     "cognition_resolve": ("operation", "candidate_id", "token", "choice"),
     "cognition_policy_review": ("limit", "categories"),
     "cognition_policy_authorize": ("limit", "categories", "review"),
@@ -106,7 +108,7 @@ class ContinuousMemory(AssistedMemory):
     def expired(self, grant, now):
         return now >= grant["expires_at"] and not (self.unlimited(grant) or batch_memory.enabled(grant))
 
-    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False, batch=False, limit=60, policy=None, policy_id=None):
+    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False, batch=False, limit=60, policy=None, policy_id=None, continuity=False):
         if self.core.schema_v2:
             setting = self.current()
             route = self.core.live
@@ -129,6 +131,7 @@ class ContinuousMemory(AssistedMemory):
                 batch = batch_memory.enabled(grant)
                 if batch:
                     bound = json.loads(grant["binding"])
+                    continuity = bound.get("continuity") == "owner_history_v1"
                     limit, policy, policy_id = bound["batch_limit"], bound.get("policy"), bound.get("policy_id")
                 daily = grant is not None and json.loads(grant["binding"]).get("daily_policy") == daily_memory.POLICY
             if daily:
@@ -151,7 +154,12 @@ class ContinuousMemory(AssistedMemory):
                 if policy is not None:
                     from .memory_policy import validate
                     validate(policy, limit)
-                    binding.update(policy=policy, policy_id=policy_id)
+                    from .batch_fidelity import controls
+                    binding.update(policy=policy, policy_id=policy_id, **controls())
+                    if continuity:
+                        if not all(row["chat"] for row in policy.values()):
+                            raise Rejected("memory_category_unapproved")
+                        binding["continuity"] = "owner_history_v1"
                     if any(row["chat"] for row in policy.values()):
                         if not route.memory_enabled:
                             raise Rejected("memory_category_unapproved")
@@ -242,7 +250,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         self.invalidate_api_reviews()
 
-    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False, batch=False, policy=None):
+    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False, batch=False, policy=None, continuity=False):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
@@ -258,7 +266,7 @@ class ContinuousMemory(AssistedMemory):
                 raise Rejected("invalid_request")
             identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily, batch=batch,
                 limit=maximum if maximum is not None else 60, policy=policy,
-                policy_id=digest([self.api_review_epoch, revision, policy]) if policy else None)
+                continuity=continuity, policy_id=digest([self.api_review_epoch, revision, policy]) if policy else None)
             rules = binding["discovery_rules"]
             instruction = (batch_protocol.INSTRUCTION if batch else v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
@@ -293,6 +301,11 @@ class ContinuousMemory(AssistedMemory):
             if batch:
                 visible.update(batch_protocol.controls(binding["max_tokens"], binding["batch_limit"]))
                 visible.update(policy=policy, keep_pending=False)
+                if policy:
+                    from .batch_fidelity import controls
+                    visible.update(controls())
+                    if continuity:
+                        visible["continuity"] = binding["continuity"]
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
         if follow:
@@ -400,6 +413,8 @@ class ContinuousMemory(AssistedMemory):
         grant = self.grant(self.current(scope))
         if batch_memory.enabled(grant):
             state["batch"] = self.batches.summary(grant)
+            if json.loads(grant["binding"]).get("continuity") == "owner_history_v1":
+                state["batch"]["continuity"] = "owner_history_v1"
         return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
                     items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())
@@ -517,6 +532,9 @@ class ContinuousMemory(AssistedMemory):
                         (new_id(), new["id"], identity, grant["binding"], grant["max_calls"],
                          grant["starts_at"], grant["expires_at"], new["after_seq"]))
         self.batches.move(moving, self.grant(new))
+        engine = self.core.hybrid_recall
+        if engine and binding.get("continuity"):
+            asyncio.get_running_loop().call_soon(engine.episodes.idle, self.core, target)
 
     def command(self, scope, method, req, valid_id):
         if (not scope.conversation_id or req.get("owner_id")!=scope.owner_id
@@ -582,12 +600,14 @@ class ContinuousMemory(AssistedMemory):
                 if not plan["items"] or plan["signature"]!=req["signature"]:
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
-            elif method in ("cognition_policy_review", "cognition_policy_authorize", "cognition_batch_review", "cognition_batch_authorize", "cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
+            elif method in ("cognition_continuity_review", "cognition_continuity_authorize",
+                            "cognition_policy_review", "cognition_policy_authorize", "cognition_batch_review", "cognition_batch_authorize", "cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
                             "cognition_follow_review", "cognition_follow_authorize",
                             "cognition_daily_review", "cognition_daily_authorize"):
                 daily = method.startswith("cognition_daily_")
                 policy = None
-                if method.startswith("cognition_policy_"):
+                continuity = method.startswith("cognition_continuity_")
+                if continuity or method.startswith("cognition_policy_"):
                     from .memory_policy import validate
                     policy = req["categories"]
                     validate(policy, req["limit"])
@@ -595,7 +615,7 @@ class ContinuousMemory(AssistedMemory):
                 follow = batch or daily or method.startswith("cognition_follow_")
                 plan, identity, binding = self.review(scope, setting, req["limit"] if policy else req["maximum"],
                     None if policy else req["days"], api=follow or method.startswith("cognition_api_"),
-                    follow=follow, daily=daily, batch=batch, policy=policy)
+                    follow=follow, daily=daily, batch=batch, policy=policy, continuity=continuity)
                 if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:

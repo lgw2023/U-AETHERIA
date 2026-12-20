@@ -128,10 +128,13 @@ class ModelGateway:
         key = os.environ.get(ref)
         if not key:
             raise Rejected("live_unavailable")
+        model = binding["model"]
         typed = binding.get("discovery_rules") == v3.SCHEMA
         params = v3.transport(binding, instruction) if typed else {}
         if binding.get("discovery_rules") == batch_protocol.SCHEMA:
             params = batch_protocol.transport(binding, instruction)
+            if instruction == batch_protocol.batch_fidelity.INSTRUCTION:
+                model = binding["review_model"]
             typed = True
         reflection = binding.get("purpose") == "persona_reflection" and "instruction_hash" in binding
         if reflection:
@@ -158,7 +161,7 @@ class ModelGateway:
                 raise Rejected("authorization_changed")
             params = dict(thinking={"type":"enabled"}, output_config={"effort":"low"})
         limit = v3.RAW_LIMIT if typed or reflection or hint else 65536
-        body = json.dumps(dict(**params, model=binding["model"], max_tokens=binding["max_tokens"],
+        body = json.dumps(dict(**params, model=model, max_tokens=binding["max_tokens"],
                                stream=True, system=instruction,
                                messages=[dict(role="user", content=[dict(type="text", text=text)])]),
                           ensure_ascii=False).encode()
@@ -172,7 +175,7 @@ class ModelGateway:
         try:
             raw = await self.run(attempt, lambda: self.transport.post(
                 binding["messages_url"], binding, headers, body, admit, limit))
-            text = stream_text(raw, expected_model=binding["model"] if typed or reflection or hint else None)
+            text = stream_text(raw, expected_model=model if typed or reflection or hint else None)
             if typed and len(text) > v3.PUBLIC_LIMIT:
                 raise Rejected("response_size_limit")
             return text

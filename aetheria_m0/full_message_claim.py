@@ -314,8 +314,8 @@ def parse_result(raw, source, *, source_id=None, predecessor=None):
 
 def structured_source(text):
     from .memory_relevance import current_only
-    from .turn_privacy import private
-    return eligible_source(text) and not current_only(text) and not private(text)
+    from .turn_privacy import sensitive_turn
+    return eligible_source(text) and not current_only(text) and not sensitive_turn(text)
 
 
 def structured_result(raw, text):

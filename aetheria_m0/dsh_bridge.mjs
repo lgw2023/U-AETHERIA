@@ -127,9 +127,9 @@ export function apply(ctx) {
               || ctx.agents.get(sessionId) || request.history?.version !== 1
               || !Array.isArray(request.history.turns) || request.history.turns.length > 16
               || (request.history.memory !== undefined && (!Array.isArray(request.history.memory)
-                  || request.history.memory.length > 5))) throw Error()
+                  || request.history.memory.length > 256))) throw Error()
           const { json, text } = renderHistory(request.history)
-          if (Buffer.byteLength(json) > 8192) throw Error()
+          if (Buffer.byteLength(json) > 24576) throw Error()
           historyContext = text
           result = { accepted: true }
           break
