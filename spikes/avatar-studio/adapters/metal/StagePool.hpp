@@ -64,6 +64,9 @@ struct StagePool {
             if (NSString *key=floating[@"portrait"]) @autoreleasepool {
                 if (auto issue=Coverage::portrait(decode(file,start,images[key]))) check(false,issue);
             }
+            for (NSString *key in [floating[@"eyeAtlases"] allValues]) @autoreleasepool {
+                if (auto issue=Coverage::portrait(decode(file,start,images[key]))) check(false,issue);
+            }
             return true;
         }
         validate();

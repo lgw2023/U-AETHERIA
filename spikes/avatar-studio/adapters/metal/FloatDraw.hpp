@@ -24,7 +24,10 @@ struct FloatDraw {
         [e setTexture:local && !detailed && p.open>=.14 ? donor(@"vowel") : base atIndex:2];
         [e setTexture:full atIndex:3];
         [e setTexture:p.faceBlend ? pool.get(full.device,faces[p.previousFace]) : base atIndex:4];
-        [e setTexture:detailed ? pool.get(full.device,rig[@"portrait"]) : base atIndex:5];
+        NSString *atlas=detailed ? (FaceBinding::atlas(rig,p.face) ?: rig[@"portrait"]) : nil;
+        NSString *prior=p.faceBlend && rig[@"eyeAtlases"] ? FaceBinding::atlas(rig,p.previousFace) : nil;
+        [e setTexture:atlas ? pool.get(full.device,atlas) : base atIndex:5];
+        [e setTexture:prior ? pool.get(full.device,prior) : base atIndex:6];
         Vec v[10]={p.floating, {local ? float(p.blink) : 0,local ? float(p.open) : 0,
                               float(p.mirror),float(fault)}};
         for (int i=0;i<2;i++) {
@@ -36,7 +39,11 @@ struct FloatDraw {
         if (local && !p.blink) v[6]={float(p.g),float(p.dy),0,0};
         if (detailed) {
             v[6]={float(p.g),float(p.dy),0,1};
-            v[7]={float(local),float(face.mouth==FaceBinding::shapes),0,0};
+            if (FaceBinding::closed(rig,p.face)) v[1].x=1;
+            // A retiring neutral plate uses its closed lip tile as well.
+            float priorMode=!prior ? 0.f : p.previousFace ? 1.f : 2.f;
+            v[7]={float(local),float(face.mouth==FaceBinding::shapes),priorMode,
+                  FaceBinding::closed(rig,p.previousFace) ? 1.f : float(p.blink)};
             for (int i=0;i<7;++i) v[8+i/4][i%4]=p.lips[i];
         }
         v[6].z=float(p.faceBlend);

@@ -1273,7 +1273,14 @@ int main(int argc, char **argv) {
         }
         if (r.pool.floating) {
             for (NSString *key in r.pool.images) @autoreleasepool {
-                if (![key isEqual:r.pool.floating[@"portrait"]]) probe({.frameKey=key});
+                if (!floatDetail(r.pool.floating,key)) probe({.frameKey=key});
+            }
+            NSArray *faces=r.pool.floating[@"faces"];
+            for (int i=1;i<faces.count;i++) if (FaceBinding::atlas(r.pool.floating,i)) {
+                for (double blink:{0.,.5,1.}) @autoreleasepool {
+                    probe({.g=1,.face=i,.blink=blink,.dy=-1});
+                    probe({.g=-1,.face=i,.blink=blink,.dy=1,.articulating=true,.lips={0,1}});
+                }
             }
             probe({.blink=1,.open=1});
             if (r.pool.floating[@"portrait"]) for (unsigned i=0;i<7;++i) {
