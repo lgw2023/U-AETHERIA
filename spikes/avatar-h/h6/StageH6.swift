@@ -40,7 +40,7 @@ final class StageH6 {
 
     init(_ package: Package, _ art: Painted? = nil) throws {
         painted = art != nil
-        hasSpeech = art?.sources["C2"] != nil
+        hasSpeech = art != nil
         cells = Dictionary(uniqueKeysWithValues:(art?.entries ?? []).map { ($0.key,$0) })
         guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue(),
               let dir = Bundle.main.executableURL?.deletingLastPathComponent() else { throw Failure("Metal") }
@@ -89,7 +89,7 @@ final class StageH6 {
         let lips = stage.regions["mouth"]!
         for (key,source) in package.planes {
             if art != nil && (key == lips.base || key == lips.detail ||
-                              (key == lips.target && art?.sources["C2"] != nil)) { continue }
+                              key == lips.target) { continue }
             let left = key == stage.regions["eyeL"]!.target
             let eye = left || key == stage.regions["eyeR"]!.target
             let leftMask = key == stage.regions["eyeL"]!.mask
@@ -195,8 +195,13 @@ final class StageH6 {
     private func compose(_ command: MTLCommandBuffer, _ input: Pose, _ affect: Affect) throws {
         var pose = stage.bounded(input)
         let natural = pose.blink
-        pose.x += affect.gazeX
-        pose.y += affect.gazeY
+        if let gaze = affect.trackedGaze {
+            pose.x = gaze.x
+            pose.y = gaze.y
+        } else if affect.plate != 9 || (pose.x == 0 && pose.y == 0) {
+            pose.x += affect.gazeX
+            pose.y += affect.gazeY
+        }
         pose.blink = max(natural,affect.lids)
         pose = stage.bounded(pose)
         guard let e = command.makeComputeCommandEncoder() else { throw Failure("composition") }
@@ -274,24 +279,9 @@ final class StageH6 {
             paint("l"+id,strength,"eyeL")
             if !affect.muted && pose.mouth == 0 { paint("m"+id,a,"mouth") }
             if pose.mouth > 0 {
-                if hasSpeech {
-                    // Energy-only callers use parted. Explicit speech keeps its own slot.
-                    let slot = Painted.speech.indices.contains(affect.phoneme) ? affect.phoneme : 1
-                    paint("s"+Painted.speech[slot],1,"mouth")
-                } else {
-                    // Temporary non-phonemic track while the nine slots are empty.
-                    let lip = stage.regions["mouth"]!
-                    if let open = textures[lip.target] {
-                        let args: [SIMD4<Int32>] = [SIMD4(-530,-677,530,677),SIMD4(645,732,0,0),SIMD4(530,677,1,0)]
-                        args.withUnsafeBytes { e.setBytes($0.baseAddress!,length:$0.count,index:0) }
-                        var energy = Float(pose.mouth)
-                        e.setBytes(&energy,length:4,index:1)
-                        e.setTexture(open,index:1)
-                        e.setTexture(textures[lip.mask],index:2)
-                        e.setTexture(fixedEyes,index:3)
-                        dispatch("paintFace",lip.rect[2],lip.rect[3])
-                    }
-                }
+                // Energy-only callers use parted. Explicit speech keeps its own slot.
+                let slot = Painted.speech.indices.contains(affect.phoneme) ? affect.phoneme : 1
+                paint("s"+Painted.speech[slot],1,"mouth")
             }
         }
         e.endEncoding()

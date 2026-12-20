@@ -33,9 +33,10 @@ struct Painted: Codable {
     }
 
     func validate(_ stage: Stage) throws {
-        let audio = sources["C2"] != nil
+        try require(sources["C2"] == "4ed89503da249c491417ce238ab21d0a6d2c48877192b7036ec217ad58beab3a",
+                    "expected approved C2 redraw")
         try require(slots == Self.speech && format == "h-stage-v2" && base == stage.sourceDigest &&
-                    Set(sources.keys) == Set(audio ? ["A","B","C1","C2"] : ["A","B","C1"]) &&
+                    Set(sources.keys) == Set(["A","B","C1","C2"]) &&
                     sources.values.allSatisfy { $0.count == 64 && $0.allSatisfy(\.isHexDigit) },"art identity")
         let groups = Self.groups()
         try require(pages.count == groups.count && entries.map(\.key) == groups.flatMap { $0 },"slot order")
@@ -72,7 +73,7 @@ struct Painted: Codable {
                         } else if page.bytes[j*4+3] != 0 { ink = true }
                     }
                 }
-                try require(ink == (audio || !e.key.hasPrefix("s")),"slot population")
+                try require(ink,"slot population")
             }
         }
     }

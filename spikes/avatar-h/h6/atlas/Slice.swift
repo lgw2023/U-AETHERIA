@@ -13,7 +13,7 @@ private struct Cut {
 
 // Offline only. All coordinates after registration are H01 canvas pixels.
 // Never paste a face, a fringe, or any alpha from an input sheet.
-func slice(_ p: Package, _ master: URL, _ selection: URL, _ out: URL, _ vault: URL, audio: Bool) throws {
+func slice(_ p: Package, _ master: URL, _ selection: URL, _ out: URL, _ vault: URL) throws {
     let data = try snapshot(master,16*MiB)
     try require(digest(data) == "6ffdddb26cff5f2867965c99d5f58b84a0871fd3a3fc63851fa8313aa2508636","different master")
     let skin = try Pixels(data,width:1152,height:1536)
@@ -121,7 +121,9 @@ func slice(_ p: Package, _ master: URL, _ selection: URL, _ out: URL, _ vault: U
                     let anchor = [id == 4 ? 9.0 : id == 12 ? 4.0 : 2.0,0,-2][k]
                     // Bring the fold into the fixed inner canthus at the
                     // protected edge. Keep the lash and aperture in place.
-                    let join = left && [4,9,12].contains(id) ?
+                    // E09 already follows the open canthus. Moving the fold
+                    // independently there kinks the continuous upper lash.
+                    let join = left && [4,12].contains(id) ?
                         fade(Double(721-x)/63)*fade(Double(562-y)/19)*10.5 : 0.0
                     let x0 = Double(center)+Double(x-eye)*ratio
                     return (x0*scale,(Double(y-336+yShift)+wing*anchor+join)*scale)
@@ -153,12 +155,7 @@ func slice(_ p: Package, _ master: URL, _ selection: URL, _ out: URL, _ vault: U
             }
         }
     }
-    if audio { try speechCuts(try read("C2",1448,1086),lip) }
-    else {
-        for slot in Painted.speech {
-            cuts["s"+slot] = Cut(pixels:Pixels(w:96,h:45,rgba:Array(repeating:0,count:96*45*4)),x:539,y:682)
-        }
-    }
+    try speechCuts(try read("C2",1448,1086),lip)
     var entries = [Painted.Entry](), pages = [Painted.Page]()
     for (i,group) in Painted.groups().enumerated() {
         let tiles = try group.map { key -> Tile in

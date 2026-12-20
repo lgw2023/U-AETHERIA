@@ -35,6 +35,28 @@ func artProof(_ p: Package, _ art: Painted, _ out: URL) throws {
             let half = try r.sample(Pose(),dry)
             try save(half,"half")
             let full = try r.sample(Pose(),a)
+            // Track the first dark pixel along the inner upper lash in
+            // native coordinates, excluding the intentional outer spikes.
+            var ridge = [Int]()
+            for x in 655...690 {
+                guard let y = (530...570).first(where: { full.rgba[4*($0*full.w+x)+1] < 90 })
+                    else { throw Failure("missing lash") }
+                ridge.append(y)
+            }
+            try require(ridge.allSatisfy { (554...563).contains($0) }
+                        && zip(ridge,ridge.dropFirst()).allSatisfy { abs($0-$1) <= 1 },"E09 lash ridge")
+            print("E09 ridge",ridge)
+            var neutral = a
+            neutral.gazeX = 0
+            neutral.gazeY = 0
+            for gaze in [SIMD2<Double>.zero, SIMD2(-0.35,0.2), SIMD2(0.8,-0.6)] {
+                var tracked = a
+                tracked.trackedGaze = gaze
+                let expected = try r.sample(Pose(x:gaze.x,y:gaze.y),neutral)
+                let actual = try r.sample(Pose(),tracked)
+                try require(actual.rgba == expected.rgba && actual.rgba != full.rgba,"preset leaked")
+            }
+            try save(blink,"E09-blink")
             var changed = 0
             for i in plain.rgba.indices where plain.rgba[i] != full.rgba[i] {
                 changed += 1

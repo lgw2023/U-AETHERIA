@@ -8,6 +8,8 @@ struct Affect: Equatable, Codable {
     var corners = 0.0, blush = 0.0
 
     var plate = 0, amount = 0.0
+    // nil uses the preset. A tracked center is a real override too.
+    var trackedGaze: SIMD2<Double>?
     var phoneme = -1
     var muted = false
 
@@ -84,7 +86,7 @@ struct Mixer {
 
     mutating func painted(_ id: Int) {
         from = current
-        to = Affect(gazeX:id == 9 ? 0.95:0,gazeY:id == 9 ? 0.88:0,
+        to = Affect(gazeX:id == 9 ? 0.42:0,gazeY:id == 9 ? 0.38:0,
                     blush:id == 9 ? 1:0,plate:id,amount:1)
         duration = 0.45
         elapsed = 0

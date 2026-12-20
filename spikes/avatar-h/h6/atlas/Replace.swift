@@ -4,27 +4,7 @@ import Metal
 // A page update is quiescent: the preview and offline acceptance runner never
 // share a queue. The old page remains bound until the staged copy completes.
 // Publication copies into that same allocation. No second persistent atlas.
-func replaceTest(_ p: Package, _ base: Painted, _ candidate: Painted) throws {
-    try require(base.sources["C2"] == nil && candidate.sources["C2"] != nil &&
-                candidate.sources.filter { $0.key != "C2" } == base.sources,"different sources")
-    for (a,b) in zip(base.entries,candidate.entries) {
-        try require(a.key == b.key && a.address == b.address && a.limit == b.limit,"different layout")
-    }
-    let target = 2
-    for (i,pair) in zip(base.pages,candidate.pages).enumerated() {
-        let (a,b) = pair
-        try require(a.w == b.w && a.h == b.h,"page extent")
-        if i != target { try require(a.bytes == b.bytes,"unrelated page"); continue }
-        var masked = b.bytes
-        for c in base.entries where c.key.hasPrefix("s") {
-            try require(c.page == target,"scattered speech")
-            for y in c.v-2..<c.v+c.h+2 {
-                let j = 4*(a.w*y+c.u-2)
-                masked.resetBytes(in:j..<j+4*(c.w+4))
-            }
-        }
-        try require(masked == a.bytes && a.bytes != b.bytes,"unexpected change")
-    }
+func replaceTest(_ p: Package, _ base: Painted) throws {
     let host = try autoreleasepool { try StageH6(p,base) }
     let device = host.queue.device
     var budget = Ledger()
@@ -36,8 +16,18 @@ func replaceTest(_ p: Package, _ base: Painted, _ candidate: Painted) throws {
         try require(Data(bytes) == page.bytes,"GPU mismatch")
     }
     for i in host.pages.indices {
-        let active = host.pages[i], page = candidate.pages[i]
-        try verifyBytes(active,base.pages[i])
+        let active = host.pages[i], page = base.pages[i]
+        try verifyBytes(active,page)
+        // Offline only. Make both a premature publication and a no-op
+        // publication observable, even when reloading the same signed page.
+        var marker = page.bytes
+        marker[0] ^= 0xff
+        let old = Painted.Page(w:page.w,h:page.h,bytes:marker)
+        marker.withUnsafeBytes {
+            active.replace(region:MTLRegionMake2D(0,0,1,1),mipmapLevel:0,
+                           withBytes:$0.baseAddress!,bytesPerRow:4)
+        }
+        try verifyBytes(active,old)
         for cancel in [true,false] {
             weak var staged: AnyObject?
             weak var staging: AnyObject?
@@ -89,7 +79,7 @@ func replaceTest(_ p: Package, _ base: Painted, _ candidate: Painted) throws {
             }
             try require(staged == nil && staging == nil,"upload retained")
             try budget.reclaimed()
-            try verifyBytes(active,cancel ? base.pages[i]:page)
+            try verifyBytes(active,cancel ? old:page)
         }
     }
     let peak = max(host.loading,budget.high)
