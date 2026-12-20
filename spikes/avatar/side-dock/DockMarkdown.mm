@@ -145,6 +145,8 @@ static NSAttributedString *highlight(NSString *code, BOOL light) {
     [self addSubview:_language];
     _copy = [NSButton buttonWithTitle:@"" target:self action:@selector(copyBlock:)];
     _copy.bordered = NO;
+    _copy.accessibilityElement = YES;
+    _copy.accessibilityRole = NSAccessibilityButtonRole;
     _copy.font = [NSFont systemFontOfSize:11];
     _copy.toolTip = _copy.accessibilityLabel = @"复制代码";
     [self feedback:NO];

@@ -183,7 +183,7 @@ static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
         view.materialMode = light ? PerchLight : PerchDark;
         view.dockSide = left ? PerchLeft : PerchRight;
         DockMockChatService *service = sample ?: [DockMockChatService new];
-        view.chat = [[DockChatView alloc] initWithService:service];
+        view.chat = [[DockChatView alloc] initWithServices:fixtureServices(service)];
         view.chat.blade = blade;
         view.expansion = 1;
         [view layoutSubtreeIfNeeded];
@@ -370,7 +370,7 @@ static BOOL hudSheet(NSString *dir, NSDictionary *images) {
         for (int col=0;col<3;++col) for (int row=0;row<2;++row) {
             BOOL light = col>0;
             PerchView *v = [[PerchView alloc] initWithImages:images];
-            v.chat = [[DockChatView alloc] initWithService:scaleArchive(NO)];
+            v.chat = [[DockChatView alloc] initWithServices:fixtureServices(scaleArchive(NO))];
             pinThree(v.chat);
             v.motionPaused = NO;
             v.materialMode = light ? PerchLight : PerchDark;
@@ -431,7 +431,7 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
                 [service createConversation];
                 [service appendOpening:[[DockMessage alloc] initWithText:DockCodeDemo() fromUser:NO memory:nil]];
             }
-            DockChatView *chat = [[DockChatView alloc] initWithService:service];
+            DockChatView *chat = [[DockChatView alloc] initWithServices:fixtureServices(service)];
             view.chat = chat;
             chat.blade = blade;
             view.expansion = 1;

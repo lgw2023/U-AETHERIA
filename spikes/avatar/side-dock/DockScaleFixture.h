@@ -1,6 +1,12 @@
 // Only Tests and Preview import this in-memory fixture.
 #import "DockMockChatService.h"
 #import "DockChatView.h"
+#import "DockMockProactiveService.h"
+
+static DockRuntimeServices *fixtureServices(id<DockChatService> chat) {
+    return [[DockRuntimeServices alloc] initWithChat:chat
+        proactive:[[DockMockProactiveService alloc] initWithChat:chat] voice:[DockMockVoiceInputService new]];
+}
 
 @interface DockMockChatService (ScaleFixture)
 - (id)addThread:(NSString *)title;

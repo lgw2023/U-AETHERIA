@@ -18,6 +18,17 @@ NSColor *tone(unsigned rgb, CGFloat a = 1) {
 @interface DockPillInk : NSView
 @end
 @implementation DockPillInk
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSAccessibilityRole)accessibilityRole { return NSAccessibilityButtonRole; }
+- (NSString *)accessibilityLabel {
+    return [@"轻语，点击展开对话，" stringByAppendingString:((DockWhisperPanel *)self.window).text ?: @""];
+}
+- (BOOL)accessibilityPerformPress {
+    DockWhisperPanel *panel = (DockWhisperPanel *)self.window;
+    if (!panel.choose) return NO;
+    panel.choose(NO);
+    return YES;
+}
 - (void)drawRect:(NSRect)dirty { [(DockWhisperPanel *)self.window drawPill]; }
 @end
 

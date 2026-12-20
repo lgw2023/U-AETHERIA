@@ -23,6 +23,7 @@ if (( $# >= 2 )); then
 fi
 mode=${1:-perch}
 printf '%s\n' '轻点角色展开轻语，⌘⇧E 切换全高侧刃，Esc 回到栖息。' \
+    '面板内 ⌘1 对话，⌘2 星匣，⌘F 搜索，⌘N 新建会话，⌘. 停止回复，⌥M 静音或恢复。' \
     '输入 / 选择指令，试试 /记忆 → 星象、/白噪 或 /语音。⌥V 模拟口述，悬停回复可钉便签。' \
     '右键 → 主动搭话 → 立即预览一条搭话。⌃⌥Space 被占用时自动尝试 ⌃⌥⇧Space。' >&2
 if /usr/bin/pgrep -x -u "$UID" AetheriaSideDock >/dev/null; then

@@ -60,6 +60,9 @@
 @end
 
 @interface PerchPanel (Tests)
+- (instancetype)initWithPerch:(PerchView *)view preferences:(NSUserDefaults *)preferences;
+- (void)connectProactive:(id<DockProactiveService>)proactive;
+- (BOOL)handlePanelKey:(NSEvent *)event;
 - (void)observeDrag:(NSPoint)point;
 - (NSMenu *)perchMenu;
 - (void)motionChanged:(NSNotification *)note;
@@ -79,6 +82,14 @@
 @end
 @implementation WhisperTestPanel
 - (void)monitorPointer {}
+@end
+
+// Use the real window notification path. Never change display preferences.
+@interface ScalePanel : PerchPanel
+@property(nonatomic) CGFloat simulatedScale;
+@end
+@implementation ScalePanel
+- (CGFloat)backingScaleFactor { return _simulatedScale ?: super.backingScaleFactor; }
 @end
 
 namespace {
@@ -380,8 +391,8 @@ void testWhisper() {
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:nil];
     PerchView *view = [[PerchView alloc] initWithAvatar:avatar];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
-    [p connectChat:[DockMockChatService new]];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs
+        services:fixtureServices([DockMockChatService new])];
     [p present];
     for (PerchDockSide side : {PerchRight,PerchLeft}) {
         NSMenuItem *item = [NSMenuItem new];
@@ -504,8 +515,8 @@ void testEditingFocus() {
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     [prefs setBool:NO forKey:@"hotKeyEnabled"];
     PerchView *view = [[PerchView alloc] initWithAvatar:[[PerchAvatarLayer alloc] initWithPNG:nil]];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
-    [p connectChat:[DockMockChatService new]];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs
+        services:fixtureServices([DockMockChatService new])];
     view.motionPaused = YES;
     [p present];
     [p toggleChat:nil];
@@ -554,9 +565,9 @@ void testBlade() {
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     PerchAvatarLayer *avatar = [[PerchAvatarLayer alloc] initWithPNG:nil];
     PerchView *view = [[PerchView alloc] initWithAvatar:avatar];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
     DockMockChatService *service = [DockMockChatService new];
-    [p connectChat:service];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs
+        services:fixtureServices(service)];
     [p present];
     NSMenu *menu = p.perchMenu;
     assert([menu.itemArray.firstObject.title containsString:@"展开对话"]);
@@ -731,7 +742,7 @@ void testExpressions(NSBitmapImageRep *rep, NSString *base) {
     PerchView *plain = [[PerchView alloc] initWithImages:@{@"avatarImage":base,@"expandedAvatarImage":base}];
     assert([files removeItemAtPath:dir error:nil]);
     v.motionPaused = plain.motionPaused = NO;
-    v.chat = [[DockChatView alloc] initWithService:[DockMockChatService new]];
+    v.chat = [[DockChatView alloc] initWithServices:fixtureServices([DockMockChatService new])];
     PerchAvatarLayer *peek = [v valueForKey:@"avatar"], *rest = [v valueForKey:@"rest"];
     CALayer *palm = [v valueForKey:@"palmLight"], *grip = [v valueForKey:@"gripLight"];
     assert(peek.hasBlink && rest.hasBlink && palm && grip && ![v valueForKey:@"blink"]);
@@ -965,8 +976,8 @@ void testPoses() {
     NSString *domain = [@"org.uaetheria.side-dock.poses." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     [prefs setBool:NO forKey:@"hotKeyEnabled"];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
-    [p connectChat:[DockMockChatService new]];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs
+        services:fixtureServices([DockMockChatService new])];
     [p present];
     NSRect home = p.frame;
     NSPoint glass = [p convertPointToScreen:{110,130}];
@@ -1087,9 +1098,8 @@ void testProactive() {
     [chat saveDraft:@"先留着"];
     DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:chat];
     PerchView *v = [[PerchView alloc] initWithImages:@{}];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
-    [p connectChat:chat];
-    [p connectProactive:mock];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs
+        services:[[DockRuntimeServices alloc] initWithChat:chat proactive:mock voice:[DockMockVoiceInputService new]]];
     [p present];
     assert(!mock.demoEnabled && ![mock valueForKey:@"demo"]);
     NSMenu *actions = [p.perchMenu itemWithTitle:@"主动搭话"].submenu;
@@ -1279,9 +1289,9 @@ void testCommands() {
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     [prefs setBool:NO forKey:@"hotKeyEnabled"];
     PerchView *v = [[PerchView alloc] initWithImages:@{}];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
     DockMockChatService *main = [DockMockChatService new];
-    [p connectChat:main];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs
+        services:fixtureServices(main)];
     [p present];
     v.motionPaused = YES;
     [p toggleChat:nil];
@@ -1357,11 +1367,10 @@ void testFocus() {
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     [prefs setBool:NO forKey:@"hotKeyEnabled"];
     PerchView *view = [[PerchView alloc] initWithImages:@{}];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
     DockMockChatService *service = [DockMockChatService new];
     DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:service];
-    [p connectChat:service];
-    [p connectProactive:mock];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs
+        services:[[DockRuntimeServices alloc] initWithChat:service proactive:mock voice:[DockMockVoiceInputService new]]];
     NSMutableArray *events = [NSMutableArray array];
     p.haptics.recorder = ^(NSHapticFeedbackPattern pattern) { [events addObject:@(pattern)]; };
     NSNumber *level = @(NSHapticFeedbackPatternLevelChange), *align = @(NSHapticFeedbackPatternAlignment);
@@ -1433,9 +1442,8 @@ void testFeed() {
     DockMockChatService *service = [DockMockChatService new];
     DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:service];
     CountingView *v = [[CountingView alloc] initWithImages:@{}];
-    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
-    [p connectChat:service];
-    [p connectProactive:mock];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs
+        services:[[DockRuntimeServices alloc] initWithChat:service proactive:mock voice:[DockMockVoiceInputService new]]];
     [p present];
     v.motionPaused = YES;
     [p updatePointer:{-50000,-50000}];
@@ -1622,6 +1630,288 @@ void exercisePerch(PerchPanel *panel, PerchView *view, BOOL live) {
     NSLog(@"PASS constellation → audio on/off → pin → mock voice → Esc → perch");
 }
 
+
+void changeScale(ScalePanel *panel, PerchView *v, CGFloat scale) {
+    CALayer *star = [v valueForKey:@"beacon"];
+    NSVisualEffectView *glass = [v valueForKey:@"glass"];
+    NSImage *oldMask = glass.maskImage;
+    id oldGlow = star.contents;
+    NSRect frame = panel.frame, bounds = star.frame;
+    CGFloat old = star.contentsScale;
+    panel.simulatedScale = scale;
+    [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidChangeBackingPropertiesNotification object:panel];
+    CGFloat actual = panel.backingScaleFactor;
+    assert(NSEqualRects(panel.frame,frame) && NSEqualRects(star.frame,bounds));
+    assert(star.contentsScale==actual && CGImageGetWidth((__bridge CGImageRef)star.contents)==28*actual);
+    if (old!=actual) assert(glass.maskImage!=oldMask && oldGlow!=star.contents);
+    for (NSString *name in @[@"fill",@"arc",@"line",@"glintMask",@"gripLight",@"palmLight"]) {
+        CALayer *layer = [v valueForKey:name];
+        if (!layer) { assert(!v.dualPose); continue; }
+        assert(layer.contentsScale==actual);
+        if (layer.contents) {
+            assert(CGImageGetWidth((__bridge CGImageRef)layer.contents)==ceil(actual*NSWidth(layer.bounds)));
+            assert(layer.sublayers.firstObject.mask.contents==layer.contents);
+        }
+    }
+}
+
+NSEvent *shortcut(NSWindow *panel, NSString *chars, BOOL option=NO) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:option ? NSEventModifierFlagOption : NSEventModifierFlagCommand
+        timestamp:0 windowNumber:panel.windowNumber context:nil characters:chars
+        charactersIgnoringModifiers:chars isARepeat:NO keyCode:option ? 46 : 0];
+}
+
+void assertButton(id element, NSString *name) {
+    assert([element isAccessibilityElement] && [[element accessibilityRole] isEqual:NSAccessibilityButtonRole]);
+    assert([[element accessibilityLabel] containsString:name]);
+}
+
+void verifyIdle(PerchPanel *panel, PerchView *v, DockSound *audio) {
+    checkQuiet(panel,v);
+    assert(!v.chat.listening && !v.feeding && !v.soundName && !v.chat.ephemeral);
+    assert(!audio.running && ![audio valueForKey:@"engine"] && ![audio valueForKey:@"node"]);
+    assert(![(id)v.chat.voiceService valueForKey:@"timer"]);
+    assert(![audio valueForKey:@"release"]);
+    for (NSString *key in @[@"transition",@"motion",@"tracking",@"proximity",@"expiry",@"focusTimer"])
+        assert(![panel valueForKey:key]);
+    assert(![v valueForKey:@"blink"] && ![v valueForKey:@"releaseMood"]);
+    assert(![[panel valueForKey:@"proactive"] valueForKey:@"demo"]);
+}
+
+void chaos(ScalePanel *p, PerchView *v, DockRuntimeServices *services) {
+    DockSound *audio = [[DockSound alloc] initOffline];
+    [p setValue:audio forKey:@"audio"];
+    id<DockChatService> service = services.chat;
+    assert([service memoriesMatching:@""].count==36 && [p valueForKey:@"proactive"]==services.proactive);
+    [services.proactive preview];
+    DockWhisperPanel *pill = [p valueForKey:@"pill"];
+    assertButton([pill valueForKey:@"ink"],@"轻语");
+    [p toggleChat:nil];
+    [p resetPosition:nil];
+    DockChatView *chat = v.chat;
+    assert(chat.voiceService==services.voice && [chat valueForKey:@"service"]==service);
+    [v layoutSubtreeIfNeeded];
+    for (NSString *label in @[@"固定展开",@"展开侧刃",@"收起  Esc",@"语音预览  ⌥V"])
+        assertButton(findControl(chat,label),label);
+    assertButton(findControl(chat,@"查看记忆"),@"记忆");
+    DockMarkdown *md = [DockMarkdown new];
+    [md arrange:DockCodeDemo() width:300 light:NO];
+    assertButton(findControl(md,@"复制代码"),@"复制代码");
+    [chat.editor setMarkedText:@"wan" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(NSNotFound,0)];
+    assert(chat.editor.hasMarkedText);
+    for (NSString *k in @[@"1",@"2",@"f",@"n",@".",@"m"])
+        assert(![p handlePanelKey:shortcut(p,k,[k isEqual:@"m"])]);
+    [chat.editor unmarkText];
+    [p collapse];
+    [p resetPosition:nil];
+    assert(![p handlePanelKey:shortcut(p,@"2")]);
+    uint32_t seed = 0x59a19;
+    auto roll = [&] (int n) { seed = 1664525*seed+1013904223; return (seed>>8)%n; };
+    auto cmd = ^(NSString *key) { assert([p performKeyEquivalent:shortcut(p,key)]); };
+    auto mute = ^{ [p sendEvent:shortcut(p,@"m",YES)]; };
+    NSLog(@"BEGIN 50 rounds, seed 0x59a19, local voice, offline AVAudioEngine");
+    for (int round=0;round<50;round++) @autoreleasepool {
+        v.motionPaused = NO;
+        [p toggleChat:nil];
+        // Wait for a delivered spring frame, not a fixed wall-clock guess.
+        spin(.025+roll(20)/1000.);
+        if (!v.expansion) [[p valueForKey:@"transition"] fire];
+        assert(v.expansion>0 && v.expansion<1);
+        [p collapse];
+        CGFloat first = v.expansion;
+        spin(.025);
+        if (v.expansion==first) [[p valueForKey:@"transition"] fire];
+        assert(v.expansion<first && v.expansion>0);
+        [p toggleChat:nil];
+        [p resetPosition:nil];
+        assert(p.expanded && p.isKeyWindow && !p.blade);
+        [p toggleBlade];
+        spin(.03);
+        if (NSWidth(p.frame)==perch::expandedWidth) [[p valueForKey:@"transition"] fire];
+        assert(NSWidth(p.frame)>perch::expandedWidth && [p valueForKey:@"transition"]);
+        [p toggleBlade];
+        NSMenuItem *item = [NSMenuItem new];
+        item.tag = v.dockSide==PerchLeft ? PerchRight : PerchLeft;
+        [p selectSide:item];
+        item.tag = v.materialMode==PerchDark ? PerchLight : PerchDark;
+        [p selectAppearance:item];
+        assert(!p.blade && ![p valueForKey:@"transition"]);
+        assert(v.materialMode==item.tag && v.dockSide==(round%2 ? PerchRight : PerchLeft));
+        changeScale(p,v,1);
+        changeScale(p,v,2);
+        BOOL soundFirst = roll(2);
+        if (soundFirst) mute();
+        [p startFocus:600+roll(1200)];
+        if (!soundFirst) mute();
+        assert(chat.focusSeconds && audio.running && [audio renderOffline]);
+        mute();
+        mute();
+        assert(audio.running && [audio renderOffline]);
+        cmd(@"n");
+        assert(p.firstResponder==chat.editor && !service.initialMessages.count);
+        NSString *created = service.currentConversation.identifier;
+        FeedFixture *drag = [FeedFixture new];
+        drag.draggingLocation = NSMakePoint(NSMidX(v.bounds),NSMidY(v.bounds));
+        NSMutableArray *payload = [NSMutableArray array];
+        for (NSString *text in @[@"笔记",@"https://example.org/",@"草稿"]) {
+            NSPasteboardItem *part = [NSPasteboardItem new];
+            assert([part setString:text forType:NSPasteboardTypeString]);
+            [payload addObject:part];
+        }
+        assert([drag.draggingPasteboard writeObjects:payload]);
+        id<NSDraggingInfo> info = (id)drag;
+        assert([v draggingEntered:info] && [v prepareForDragOperation:info] && [v performDragOperation:info]);
+        assert(chat.draftAttachments.count==3 && !v.feeding);
+        enter(p,@"继续");
+        assert(chat.streaming && !chat.draftAttachments.count);
+        id stream = [chat valueForKey:@"stream"];
+        NSTimer *streamTimer = [stream valueForKey:@"timer"];
+        [streamTimer fire];
+        cmd(@".");
+        assert(!streamTimer.valid && !chat.streaming);
+        [chat.editor insertText:@"/" replacementRange:NSMakeRange(0,chat.editor.string.length)];
+        NSView *commands = [chat valueForKey:@"commands"];
+        assert(!commands.hidden);
+        [p sendEvent:key(p,9,NSEventModifierFlagOption)];
+        assert(chat.listening && commands.hidden);
+        assertButton([chat valueForKey:@"mic"],@"完成口述");
+        [p sendEvent:key(p,53)];
+        assert(!chat.listening && !commands.hidden);
+        [p sendEvent:key(p,53)];
+        assert(p.expanded && commands.hidden);
+        enter(p,@"/临时");
+        assert(chat.ephemeral);
+        cmd(@"2");
+        assert(!p.blade && chat.ephemeral);
+        enter(p,@"/临时");
+        assert(!chat.ephemeral && [created isEqual:service.currentConversation.identifier]);
+        cmd(@"2");
+        assert(p.blade && [[chat valueForKey:@"browsing"] boolValue]);
+        [p resetPosition:nil];
+        cmd(@"1");
+        assert(![[chat valueForKey:@"browsing"] boolValue] && p.firstResponder==chat.editor);
+        cmd(@"f");
+        NSTextField *search = [chat valueForKey:@"search"];
+        assert(search.currentEditor && search.currentEditor==p.firstResponder);
+        NSString *term = @[@"薄荷",@"海岸",@"晚舟"][roll(3)];
+        [(NSTextView *)search.currentEditor insertText:term replacementRange:NSMakeRange(0,search.stringValue.length)];
+        DockConstellation *sky = [chat valueForKey:@"sky"];
+        assert(sky.targets.count==36 && sky.matches.count==12);
+        NSUInteger index = sky.matches.firstIndex+roll(12);
+        [sky highlight:index];
+        assert(!NSIsEmptyRect(sky.labelRects[index].rectValue));
+        id star = sky.accessibilityChildren[sky.subviews.count+index];
+        assertButton(star,term);
+        assert([star accessibilityPerformPress]);
+        assert(![created isEqual:service.currentConversation.identifier]);
+        NSView *stack = [chat valueForKey:@"stack"];
+        NSUInteger message = 23-2*(index%12);
+        assert([[stack.subviews[message] valueForKey:@"opened"] boolValue]);
+        if (soundFirst) [p endFocus];
+        mute();
+        if (!soundFirst) [p endFocus];
+        // Advance offline sample time through the fade, then dispatch the pending one-shot.
+        for (int i=0;i<36;++i) assert([audio renderOffline]);
+        NSTimer *releaseTimer = [audio valueForKey:@"release"];
+        assert(releaseTimer.valid);
+        [releaseTimer fire];
+        assert(!releaseTimer.valid);
+        [p sendEvent:key(p,53)];
+        [p resetPosition:nil];
+        [p updatePointer:[p convertPointToScreen:NSMakePoint(v.dockSide==PerchLeft ? 130 : 2,2)]];
+        assert(p.ignoresMouseEvents);
+        verifyIdle(p,v,audio);
+        if (round%10==9) NSLog(@"PASS %d/50, transparent corner, non-key, zero outstanding timers",round+1);
+    }
+    changeScale(p,v,0);
+    spin(1);
+    verifyIdle(p,v,audio);
+}
+
+void measureIdle(PerchPanel *panel, PerchView *view, id<DockProactiveService> mock,
+                 NSUserDefaults *prefs, NSString *domain, double duration, BOOL focused) {
+    auto cpu = [] {
+        struct rusage r{};
+        assert(!getrusage(RUSAGE_SELF,&r));
+        return r.ru_utime.tv_sec + r.ru_stime.tv_sec + (r.ru_utime.tv_usec + r.ru_stime.tv_usec)/1e6;
+    };
+    NSLog(@"%@, start %.0f s",focused ? @"focus running" : @"silent after chaos",duration);
+    double start = CACurrentMediaTime(), baseline = cpu();
+    NSMutableArray<NSNumber *> *samples = [NSMutableArray array];
+    NSTimer *sample = [NSTimer scheduledTimerWithTimeInterval:15 repeats:YES block:^(NSTimer *timer) {
+        double elapsed = CACurrentMediaTime()-start, consumed = cpu()-baseline;
+        mach_task_basic_info_data_t info{};
+        mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+        assert(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS);
+        task_vm_info_data_t vm{};
+        count = TASK_VM_INFO_COUNT;
+        assert(task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS);
+        assert(![(DockSound *)[panel valueForKey:@"audio"] running]);
+        if (focused) {
+            assert([panel valueForKey:@"focusTimer"] && mock.suppressed);
+            assert([[panel valueForKey:@"focusDeadline"] timeIntervalSinceNow]>0);
+        } else verifyIdle(panel,view,[panel valueForKey:@"audio"]);
+        [samples addObject:@(vm.phys_footprint/1048576.)];
+        NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) RSS %.2f MiB physical footprint %.2f MiB",elapsed,consumed,
+              consumed*100/MAX(elapsed,1.),info.resident_size/1048576.,samples.lastObject.doubleValue);
+        checkQuiet(panel,view);
+        assert(view.expression == DockExpressionNeutral && ![view valueForKey:@"blink"]);
+        assert(![panel valueForKey:@"expiry"] && ![(id)mock valueForKey:@"demo"]);
+        if (elapsed >= duration) {
+            [samples sortUsingSelector:@selector(compare:)];
+            NSUInteger n = samples.count;
+            NSLog(@"median footprint %.2f MiB (%lu samples)",
+                  (samples[n/2].doubleValue+samples[(n-1)/2].doubleValue)/2,n);
+            [timer invalidate];
+            [NSApp stop:nil];
+            [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+                subtype:0 data1:0 data2:0] atStart:NO];
+        }
+    }];
+    [sample fire];
+    [NSApp run];
+    assert(!sample.valid);
+    [panel endFocus];
+    spin(.5);
+    assert(![panel valueForKey:@"focusTimer"] && ![panel valueForKey:@"focusDeadline"] && !mock.suppressed);
+    checkQuiet(panel,view);
+    NSLog(@"PASS focus stopped, no residual focus timer");
+    [panel close];
+    [prefs removePersistentDomainForName:domain];
+    assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
+    assert(!view.feedTarget && !view.feeding && !view.chat && !view.registeredDraggedTypes.count);
+    for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"buttonMonitor",@"localMonitor",@"hotKey"])
+        assert(![panel valueForKey:key]);
+    assert(![view valueForKey:@"releaseMood"] && ![view valueForKey:@"blink"]);
+    assert(![panel valueForKey:@"pill"] && ![panel valueForKey:@"expiry"] && !mock.deliver);
+    NSLog(@"PASS closed, timers, monitors and shortcut released");
+}
+
+void testChaos(NSDictionary *images, BOOL measure) {
+    NSString *domain = [@"org.uaetheria.side-dock.chaos." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    [prefs setBool:NO forKey:@"haptics"];
+    [prefs setBool:YES forKey:@"constellation"];
+    PerchView *v = [[PerchView alloc] initWithImages:images];
+    if (images.count) {
+        assert(v.dualPose && v.slotCount==7);
+        NSLog(@"PASS loaded 9/9 poses and expression slots");
+    }
+    DockRuntimeServices *services = fixtureServices(scaleArchive(NO));
+    ScalePanel *panel = [[ScalePanel alloc] initWithPerch:v preferences:prefs services:services];
+    [panel present];
+    @autoreleasepool { chaos(panel,v,services); }
+    if (measure) measureIdle(panel,v,services.proactive,prefs,domain,180,NO);
+    else {
+        [panel close];
+        [prefs removePersistentDomainForName:domain];
+        assert(!panel.visible && !services.proactive.deliver && !v.chat);
+    }
+}
+
 void residency(NSString *path, NSString *expanded, NSString *slots, double duration, BOOL live) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
@@ -1654,11 +1944,10 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
         [view showExpression:DockExpressionNeutral];
         NSLog(@"60 cached switches including blink, max main-thread submission %.3f ms",longest*1000);
     }
-    PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs];
     DockMockChatService *chat = [DockMockChatService new];
     DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:chat];
-    [panel connectChat:chat];
-    [panel connectProactive:mock];
+    PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:prefs
+        services:[[DockRuntimeServices alloc] initWithChat:chat proactive:mock voice:[DockMockVoiceInputService new]]];
     [panel present];
     if ([panel.perchMenu.itemArray[1].title containsString:@"不可用"]) [panel toggleShift:nil];
     @autoreleasepool {
@@ -1753,59 +2042,7 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
         NSLog(@"PASS /代码 → private copy → /临时 on/off → 专注 %ld 分钟 → Esc",view.chat.focusSeconds/60);
     }
     @autoreleasepool { exercisePerch(panel,view,live); }
-    auto cpu = [] {
-        struct rusage r{};
-        assert(!getrusage(RUSAGE_SELF,&r));
-        return r.ru_utime.tv_sec + r.ru_stime.tv_sec + (r.ru_utime.tv_usec + r.ru_stime.tv_usec)/1e6;
-    };
-    NSLog(@"focus running, %@, start %.0f s",panel.perchMenu.itemArray[1].title,duration);
-    double start = CACurrentMediaTime(), baseline = cpu();
-    NSMutableArray<NSNumber *> *samples = [NSMutableArray array];
-    NSTimer *sample = [NSTimer scheduledTimerWithTimeInterval:15 repeats:YES block:^(NSTimer *timer) {
-        double elapsed = CACurrentMediaTime()-start, consumed = cpu()-baseline;
-        mach_task_basic_info_data_t info{};
-        mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
-        assert(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS);
-        task_vm_info_data_t vm{};
-        count = TASK_VM_INFO_COUNT;
-        assert(task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS);
-        assert(![(DockSound *)[panel valueForKey:@"audio"] running]);
-        assert([panel valueForKey:@"focusTimer"] && mock.suppressed);
-        assert([[panel valueForKey:@"focusDeadline"] timeIntervalSinceNow]>0);
-        [samples addObject:@(vm.phys_footprint/1048576.)];
-        NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) RSS %.2f MiB physical footprint %.2f MiB",elapsed,consumed,
-              consumed*100/MAX(elapsed,1.),info.resident_size/1048576.,samples.lastObject.doubleValue);
-        checkQuiet(panel,view);
-        assert(view.expression == DockExpressionNeutral && ![view valueForKey:@"blink"]);
-        assert(![panel valueForKey:@"expiry"] && ![mock valueForKey:@"demo"]);
-        if (elapsed >= duration) {
-            [samples sortUsingSelector:@selector(compare:)];
-            NSUInteger n = samples.count;
-            NSLog(@"median footprint %.2f MiB (%lu samples)",
-                  (samples[n/2].doubleValue+samples[(n-1)/2].doubleValue)/2,n);
-            [timer invalidate];
-            [NSApp stop:nil];
-            [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
-                subtype:0 data1:0 data2:0] atStart:NO];
-        }
-    }];
-    [sample fire];
-    [NSApp run];
-    [panel endFocus];
-    spin(.5);
-    assert(![panel valueForKey:@"focusTimer"] && ![panel valueForKey:@"focusDeadline"] && !mock.suppressed);
-    checkQuiet(panel,view);
-    NSLog(@"PASS focus stopped, no residual focus timer");
-    [panel close];
-    [prefs removePersistentDomainForName:domain];
-    assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
-    assert(!view.feedTarget && !view.feeding && !view.chat && !view.registeredDraggedTypes.count);
-    for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"buttonMonitor",@"localMonitor",@"hotKey"])
-        assert(![panel valueForKey:key]);
-    assert(![view valueForKey:@"releaseMood"] && ![view valueForKey:@"blink"]);
-    assert(![panel valueForKey:@"pill"] && ![panel valueForKey:@"expiry"] && !mock.deliver);
-    NSLog(@"PASS closed, timers, monitors and shortcut released");
+    measureIdle(panel,view,mock,prefs,domain,duration,YES);
 }
 
 void testPanel() {
@@ -2006,9 +2243,9 @@ static void testVoiceAndNotes() {
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
     [prefs setBool:NO forKey:@"hotKeyEnabled"];
     PerchView *view = [[PerchView alloc] initWithImages:@{}];
-    PerchPanel *panel = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
     DockMockChatService *service = [DockMockChatService new];
-    [panel connectChat:service];
+    PerchPanel *panel = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs
+        services:fixtureServices(service)];
     [panel present];
     view.motionPaused = YES;
     [panel toggleChat:nil];
@@ -2081,7 +2318,7 @@ static void testVoiceAndNotes() {
 
 static void testHUD(NSDictionary *images) {
     PerchView *v = [[PerchView alloc] initWithImages:images];
-    v.chat = [[DockChatView alloc] initWithService:scaleArchive(NO)];
+    v.chat = [[DockChatView alloc] initWithServices:fixtureServices(scaleArchive(NO))];
     pinThree(v.chat);
     assert(v.chat.noteCount==3);
     v.soundName = @"静夜细雨";
@@ -2184,7 +2421,7 @@ static void checkSky(DockConstellation *sky) {
 }
 
 static void testScaleArchive() {
-    DockChatView *chat = [[DockChatView alloc] initWithService:scaleArchive(NO)];
+    DockChatView *chat = [[DockChatView alloc] initWithServices:fixtureServices(scaleArchive(NO))];
     chat.blade = YES;
     chat.reducedMotion = YES;
     press(chat,@"记忆星匣");
@@ -2283,7 +2520,7 @@ static void testSound() {
 
 static void testStars() {
     DockMockChatService *service = [DockMockChatService new];
-    DockChatView *chat = [[DockChatView alloc] initWithService:service];
+    DockChatView *chat = [[DockChatView alloc] initWithServices:fixtureServices(service)];
     chat.reducedMotion = YES;
     chat.blade = YES;
     NSButton *tab = [chat valueForKey:@"memories"];
@@ -2323,11 +2560,18 @@ int main() {
         testGeometry();
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSArray *args = NSProcessInfo.processInfo.arguments;
+        if (args.count==5 && ([args[1] isEqual:@"--m9-idle"] || [args[1] isEqual:@"--m9-chaos"])) {
+            NSDictionary *images = @{@"avatarImage":args[2],@"expandedAvatarImage":args[3],@"expressionDir":args[4]};
+            testHUD(images);
+            testChaos(images,[args[1] isEqual:@"--m9-idle"]);
+            return 0;
+        }
         if ((args.count >= 3 && args.count <= 5) && ([args[1] isEqual:@"--residency"] || [args[1] isEqual:@"--idle-180"] || [args[1] isEqual:@"--m8-live"])) {
             residency(args[2],args.count>=4 ? args[3] : nil,args.count==5 ? args[4] : nil,
                       [args[1] isEqual:@"--residency"] ? 1800 : 180,[args[1] isEqual:@"--m8-live"]);
             return 0;
         }
+        if ([args.lastObject isEqual:@"--chaos"]) { testChaos(@{},NO); return 0; }
         testHUD(@{});
         if (args.count==5 && [args[1] isEqual:@"--m91"])
             testHUD(@{@"avatarImage":args[2],@"expandedAvatarImage":args[3],@"expressionDir":args[4]});
@@ -2342,6 +2586,7 @@ int main() {
         testStars();
         puts("PASS star geometry, hits, filtering, hover and source");
         if ([args.lastObject isEqual:@"--m8"]) return 0;
+        testChaos(@{},NO);
         testCommands();
         puts("PASS Markdown streaming, private copy, commands, IME, two Esc levels and temporary isolation");
         testAura();

@@ -1,7 +1,22 @@
 #import "DockConstellation.h"
 #import <QuartzCore/QuartzCore.h>
 
+@interface DockStarElement : NSAccessibilityElement
+@property(nonatomic, weak) DockConstellation *sky;
+@property(nonatomic) DockMemoryLink *link;
+@end
+
+@implementation DockStarElement
+- (BOOL)accessibilityPerformPress {
+    DockConstellation *sky = self.sky;
+    if (!sky.jump || sky.hiddenOrHasHiddenAncestor) return NO;
+    sky.jump(_link);
+    return YES;
+}
+@end
+
 @implementation DockConstellation {
+    NSArray<DockStarElement *> *_stars;
     NSMutableArray<DockMemoryLink *> *_links;
     NSMutableArray<NSString *> *_labels;
     NSInteger _hover;
@@ -12,17 +27,25 @@
     CGFloat _header, _rowHeight;
     NSInteger _columns;
 }
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSAccessibilityRole)accessibilityRole { return NSAccessibilityGroupRole; }
+- (NSString *)accessibilityLabel { return @"记忆星象"; }
+- (NSArray *)accessibilityChildren {
+    return [self.subviews arrayByAddingObjectsFromArray:_stars ?: @[]];
+}
 - (BOOL)isFlipped { return YES; }
 
 - (NSButton *)chip:(NSString *)title key:(NSString *)key {
     NSButton *b = [NSButton buttonWithTitle:title target:self action:@selector(choose:)];
     b.identifier = key;
     b.bordered = NO;
+    b.accessibilityElement = YES;
+    b.accessibilityRole = NSAccessibilityButtonRole;
     b.wantsLayer = YES;
     b.layer.cornerRadius = 11;
     b.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
     b.lineBreakMode = NSLineBreakByTruncatingTail;
-    b.toolTip = title;
+    b.toolTip = b.accessibilityLabel = title;
     [self addSubview:b];
     return b;
 }
@@ -88,6 +111,17 @@
         [_links removeAllObjects];
         if (_filtering || _topic) _clear = [self chip:@"清除筛选" key:nil];
     }
+    NSMutableArray *stars = [NSMutableArray array];
+    for (NSUInteger i=0;i<_links.count;++i) {
+        DockStarElement *star = [DockStarElement new];
+        star.sky = self;
+        star.link = _links[i];
+        star.accessibilityParent = self;
+        star.accessibilityRole = NSAccessibilityButtonRole;
+        star.accessibilityLabel = [NSString stringWithFormat:@"记忆星点，%@，回到%@的原文",_labels[i],star.link.card.title];
+        [stars addObject:star];
+    }
+    _stars = stars;
     _hover = -1;
     self.needsDisplay = YES;
 }
@@ -158,6 +192,7 @@
         area = step*rows;
     }
     _targets = rects;
+    for (NSUInteger i=0;i<_stars.count;++i) _stars[i].accessibilityFrameInParentSpace = _targets[i].rectValue;
     [self placeLabels:width];
     self.needsDisplay = YES;
     return _header+area;

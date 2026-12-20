@@ -1,3 +1,4 @@
+#import "DockRuntimeServices.h"
 #import "DockSound.h"
 #import "DockFeed.h"
 #import "DockHaptics.h"
@@ -20,6 +21,7 @@ static NSRect safeArea(NSScreen *screen) {
 @end
 
 @implementation PerchPanel {
+    DockRuntimeServices *_services;
     id<DockAudioOutput> _audio;
     NSInteger _scene, _volume, _favorite;
     BOOL _autoSound, _automatic, _chime;
@@ -52,6 +54,15 @@ static NSRect safeArea(NSScreen *screen) {
     NSPoint _lastFarPoint;
     CFTimeInterval _lastFarMove;
     NSNumber *_screenID;
+}
+
+- (instancetype)initWithPerch:(PerchView *)view preferences:(NSUserDefaults *)preferences
+                       services:(DockRuntimeServices *)services {
+    if (!services || !(self = [self initWithPerch:view preferences:preferences])) return nil;
+    _services = services;
+    [self connectChat:services.chat];
+    [self connectProactive:services.proactive];
+    return self;
 }
 
 - (instancetype)initWithPerch:(PerchView *)view preferences:(NSUserDefaults *)preferences {
@@ -360,7 +371,7 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)expandFrom:(PerchDockAnchor)anchor {
     if (_expanded || _sleeping || !_service) return;
     if (!_perch.chat) {
-        _perch.chat = [[DockChatView alloc] initWithService:_service];
+        _perch.chat = [[DockChatView alloc] initWithServices:_services];
         __weak PerchPanel *weak = self;
         _perch.chat.preferences = _preferences;
         _perch.chat.soundName = _perch.soundName;
@@ -858,6 +869,7 @@ static NSRect safeArea(NSScreen *screen) {
     _perch.motionPaused = YES;
     _perch.chat = nil;
     _service = nil;
+    _services = nil;
     [_motion invalidate];
     _motion = nil;
     [super close];
@@ -1001,6 +1013,11 @@ static NSRect safeArea(NSScreen *screen) {
         choice.target = self;
         choice.enabled = choice.tag || _focusDeadline;
     }
+    NSMenu *keys = [[NSMenu alloc] initWithTitle:@"面板快捷键"];
+    [menu addItemWithTitle:keys.title action:NULL keyEquivalent:@""].submenu = keys;
+    for (NSString *hint in @[@"对话   ⌘1", @"记忆星匣   ⌘2", @"搜索记忆   ⌘F", @"新建会话   ⌘N",
+                             @"静音或恢复   ⌥M", @"停止回复   ⌘.", @"模拟口述   ⌥V"])
+        [keys addItemWithTitle:hint action:NULL keyEquivalent:@""];
     [menu addItemWithTitle:@"伴随白噪" action:NULL keyEquivalent:@""].submenu = self.soundMenu;
     NSMenuItem *touch = [menu addItemWithTitle:@"触感反馈" action:@selector(toggleHaptics:) keyEquivalent:@""];
     touch.target = self;
@@ -1051,16 +1068,33 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)togglePin:(id)sender { _perch.chat.pinned = !_perch.chat.pinned; }
 
-- (BOOL)handleBladeKey:(NSEvent *)event {
-    NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-    if (!_expanded || flags != (NSEventModifierFlagCommand | NSEventModifierFlagShift) ||
-        ![event.charactersIgnoringModifiers.lowercaseString isEqual:@"e"]) return NO;
-    if (!event.isARepeat) [self toggleBlade];
-    return YES;
+- (BOOL)composing {
+    return [self.firstResponder isKindOfClass:NSTextView.class] && [(NSTextView *)self.firstResponder hasMarkedText];
+}
+
+- (BOOL)handlePanelKey:(NSEvent *)event {
+    if (!_expanded || !self.isKeyWindow || self.composing) return NO;
+    NSEventModifierFlags flags = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+        NSEventModifierFlagControl | NSEventModifierFlagOption);
+    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+    if (flags == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && [key isEqual:@"e"]) {
+        if (!event.isARepeat) [self toggleBlade];
+        return YES;
+    }
+    if (flags == NSEventModifierFlagOption) {
+        if ([key isEqual:@"m"]) {
+            if (!event.isARepeat) [self command:@"/白噪"];
+        } else if (event.keyCode==9) {
+            if (!event.isARepeat) [_perch.chat toggleVoice:nil];
+        } else return NO;
+        return YES;
+    }
+    if (flags != NSEventModifierFlagCommand) return NO;
+    return [_perch.chat handleShortcut:key repeated:event.isARepeat];
 }
 
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    if ([self handleBladeKey:event]) return YES;
+    if ([self handlePanelKey:event]) return YES;
     if (_expanded && (event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) == NSEventModifierFlagCommand) {
         NSDictionary *commands = @{@"a": @"selectAll:", @"c": @"copy:", @"v": @"paste:", @"x": @"cut:", @"z": @"undo:"};
         NSString *command = commands[event.charactersIgnoringModifiers];
@@ -1071,14 +1105,8 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)sendEvent:(NSEvent *)event {
     if (_expanded || _transition) {
-        if (event.type == NSEventTypeKeyDown && [self handleBladeKey:event]) return;
-        BOOL composing = [self.firstResponder isKindOfClass:NSTextView.class] &&
-            [(NSTextView *)self.firstResponder hasMarkedText];
-        if (event.type == NSEventTypeKeyDown && !composing && event.keyCode==9 &&
-            (event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask)==NSEventModifierFlagOption) {
-            if (!event.isARepeat) [_perch.chat toggleVoice:nil];
-            return;
-        }
+        if (event.type == NSEventTypeKeyDown && [self handlePanelKey:event]) return;
+        BOOL composing = self.composing;
         if (event.type == NSEventTypeKeyDown && !composing && (_perch.chat.listening || self.firstResponder == _perch.chat.editor) &&
             [_perch.chat handleCommandKey:event.keyCode]) return;
         if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && !composing) {

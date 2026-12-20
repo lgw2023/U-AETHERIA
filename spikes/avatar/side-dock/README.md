@@ -1,4 +1,27 @@
-# Side-Edge Living Perch · S2-M9.1
+# Side-Edge Living Perch · S2-M9.2
+
+面板获得键盘焦点后，⌘1 返回对话，⌘2 打开记忆星匣，⌘F 聚焦并选中搜索词，⌘N 新建会话，⌘. 中止回复，⌥M 静音或恢复上次音景。右键「面板快捷键」可查阅。组字时由输入法处理按键。临时轻语内的 ⌘2 和 ⌘F 不打开普通会话的星匣。
+
+窗口跨屏时根据当前 backing scale 更新玻璃遮罩、星芒、光晕和两处接触光。图钉、展开与收起、记忆书签、代码复制、口述与确认、轻语和星点均提供中文辅助标签。星点与轻语支持原生辅助按钮动作。
+
+`./build.sh --test` 包含固定种子的 50 轮交叉压测。用同一构建目录下的 `PerchTests --m9-idle peek.png rest.png expressions/` 加载九图并在压测后静音常驻 180 秒。每轮用合成拖放、窗口缩放通知和离线音频缓冲区，在淡出完成后触发释放定时器。独立音频测试另外验证定时器自然到期。离屏对照见 `state1-hud-fix.png` 和 `constellation-scale.png`。
+
+## 外部服务单向接入说明
+
+在应用启动处，用实现三个协议的对象构建一次 `DockRuntimeServices`，替换 `main.mm` 的 `DockRuntimeServices.defaultMockServices`。容器只读，每个面板持有自己的实例。后端只依赖协议与不可变消息快照，无需持有窗口或视图。
+
+```objc
+DockRuntimeServices *services = [[DockRuntimeServices alloc] initWithChat:chat
+    proactive:proactive voice:voice];
+PerchPanel *panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults services:services];
+[panel present];
+```
+
+- `DockChatService` 提供会话、稳定消息索引与记忆查询，异步回传累计回复，取消后停止回调。临时轻语独立使用本机内存服务。
+- `DockProactiveService` 遵守抑制和静音状态，通过 `deliver` 投递并接收一次终态回执。面板关闭时调用 `invalidate`。
+- `DockVoiceInputService` 通过 `start:` 回传累计文本，`stop` 同步终止。三个协议的界面调用与回调均在主队列执行。
+
+## 交互与验收
 
 栖息时悬停可见音景、倒计时与便签数量。三个胶囊沿停靠侧排列，星芒移到上方。记忆星象顶部可按会话主题筛选。超过八条记忆时每条各占一颗星，优先显示悬停项、关键词命中和主星标签。无匹配时可一键清除关键词和主题。
 
@@ -68,7 +91,7 @@ PERCH_ART_DIR="$HOME/Pictures" ./launch.sh
 
 右键「主动搭话 → 立即预览一条搭话」。首次为「晚舟」，点胶囊或轻点角色即可在当前会话接话，原草稿保留。悬停时可点 ×。未接话时展示 7.5 秒，停留在胶囊、角色或弧槽上会暂停，移出后至少留 2.5 秒。静音一小时后自动恢复，也可提前恢复。静音截止时间与演示开关写入原偏好域。演示默认关闭，开启后在可用时约每 90 秒安排一次。展开、切换、锁屏或休眠时丢弃搭话。
 
-主线程通过 `connectProactive:` 注入 `DockProactiveService`。推送带稳定 ID 与只读开场消息，接话、轻关、超时及被抑制均有终态回执。只有接话才通过 `DockChatService` 追加消息。独立胶囊使用非激活面板，始终没有键盘资格。两个窗口分别按圆角轮廓、玻璃曲线与角色像素切换鼠标穿透，胶囊显示时保持逐事件监听。极窄安全区无法放置胶囊时抑制该条。
+主线程通过服务容器注入 `DockProactiveService`。推送带稳定 ID 与只读开场消息，接话、轻关、超时及被抑制均有终态回执。只有接话才通过 `DockChatService` 追加消息。独立胶囊使用非激活面板，始终没有键盘资格。两个窗口分别按圆角轮廓、玻璃曲线与角色像素切换鼠标穿透，胶囊显示时保持逐事件监听。极窄安全区无法放置胶囊时抑制该条。
 
 ### 可选表情
 
@@ -201,4 +224,4 @@ app="$(./build.sh --test)" &&
 
 ## 本地会话协议
 
-在主线程向界面注入遵循 `DockChatService` 的对象。模拟服务按最近访问顺序返回 `DockConversation` 快照，每个会话单独保存草稿和消息。切换前取消当前流，已显示的部分回复留在原会话。星匣通过 `DockMemoryLink` 记录来源会话 ID 和消息索引。消息只追加，流式更新只替换末条回复。重复提到晚舟时引用原有星片。初始消息和流式回调均提供只读快照，回调异步返回截至当前的全文，结束时才附带可选记忆。调用方持有 `DockTurnStream` 到完成或取消。内置模拟器完全在本机运行，输入「小船」或「晚舟」可命中示例记忆，「继续」可测试长回复。
+模拟服务按最近访问顺序返回 `DockConversation` 快照，每个会话单独保存草稿和消息。切换前取消当前流，已显示的部分回复留在原会话。星匣通过 `DockMemoryLink` 记录来源会话 ID 和消息索引。消息只追加，流式更新只替换末条回复。重复提到晚舟时引用原有星片。初始消息和流式回调均提供只读快照，回调异步返回截至当前的全文，结束时才附带可选记忆。调用方持有 `DockTurnStream` 到完成或取消。内置模拟器完全在本机运行，输入「小船」或「晚舟」可命中示例记忆，「继续」可测试长回复。

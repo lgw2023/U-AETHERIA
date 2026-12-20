@@ -1,6 +1,5 @@
 #import "DockConstellation.h"
 #import "DockFeed.h"
-#import "DockMockChatService.h"
 #import "DockMarkdown.h"
 #import "DockHaptics.h"
 #import "DockChatView.h"
@@ -37,6 +36,8 @@ NSTextField *label(NSView *parent, NSString *text, CGFloat size) {
 NSButton *button(NSView *parent, id target, SEL action, NSString *hint) {
     NSButton *b = [NSButton buttonWithTitle:@"" target:target action:action];
     b.bordered = NO;
+    b.accessibilityElement = YES;
+    b.accessibilityRole = NSAccessibilityButtonRole;
     b.focusRingType = NSFocusRingTypeNone;
     b.toolTip = hint;
     b.accessibilityLabel = hint;
@@ -127,6 +128,8 @@ NSScrollView *scroll(NSView *parent, NSView *content) {
 static DockTool *tool(NSView *parent, SEL action, NSString *hint) {
     DockTool *b = [DockTool buttonWithTitle:@"" target:parent action:action];
     b.bordered = NO;
+    b.accessibilityElement = YES;
+    b.accessibilityRole = NSAccessibilityButtonRole;
     b.imagePosition = NSImageOnly;
     b.focusRingType = NSFocusRingTypeNone;
     b.toolTip = b.accessibilityLabel = hint;
@@ -533,6 +536,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     }
     h = MAX(h,21.);
     if (!_chip) return h;
+    _chip.accessibilityLabel = [(_opened ? @"收起记忆，" : @"展开记忆，") stringByAppendingString:_message.memory.title];
     _chip.title = [NSString stringWithFormat:@"✦  %@  %@", _message.memory.title, _opened ? @"⌃" : @"⌄"];
     _chip.contentTintColor = lilac(light);
     _chip.wantsLayer = YES;
@@ -599,7 +603,8 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 - (NSTextView *)editor { return _entry; }
 - (BOOL)streaming { return _stream != nil; }
 
-- (instancetype)initWithService:(id<DockChatService>)service {
+- (instancetype)initWithServices:(DockRuntimeServices *)services {
+    id<DockChatService> service = services.chat;
     if (!(self = [super initWithFrame:NSMakeRect(0,0,336,412)])) return nil;
     self.wantsLayer = YES;
     _service = service;
@@ -663,7 +668,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     _input = scroll(_composer, _entry);
     _input.hasVerticalScroller = NO;
     _send = button(_composer, self, @selector(sendOrStop:), @"发送");
-    _voiceService = [DockMockVoiceInputService new];
+    _voiceService = services.voice;
     _wave = [DockStack new];
     [_composer addSubview:_wave];
     _wave.hidden = YES;
@@ -1323,6 +1328,30 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     if (_feedback) _feedback(_stream ? DockThinking : DockQuiet);
 }
 
+- (BOOL)handleShortcut:(NSString *)key repeated:(BOOL)repeated {
+    if (repeated) return [@[@"1",@"2",@"f",@"n",@"."] containsObject:key];
+    if ([key isEqual:@"."]) {
+        if (_stream) [self stop];
+    } else if ([key isEqual:@"n"]) {
+        [self newThread:nil];
+    } else if ([key isEqual:@"1"]) {
+        if (_listening) [self finishVoice:NO];
+        [self selectTab:_dialogue];
+        if (_choosing) [self toggleDrawer:nil];
+        [self.window makeFirstResponder:_entry];
+    } else if ([key isEqual:@"2"] || [key isEqual:@"f"]) {
+        // Never expose the main archive from a temporary conversation.
+        if (_ephemeral) return YES;
+        if (!_blade && _toggleBlade) _toggleBlade();
+        if (_blade) {
+            [self selectTab:_memories];
+            [self.window makeFirstResponder:_search];
+            if ([key isEqual:@"f"]) [_search selectText:nil];
+        }
+    } else return NO;
+    return YES;
+}
+
 - (BOOL)handleCommandKey:(unsigned short)code {
     if (_listening) {
         if (code==53 || code==36 || code==76) [self finishVoice:code!=53];
@@ -1393,7 +1422,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
         _savedNotes = _notes;
         _notes = [NSMutableArray array];
         _mainService = _service;
-        _service = [[DockMockChatService alloc] initTemporary];
+        _service = [DockRuntimeServices isolatedTemporaryChat];
     }
     _ephemeral = !_ephemeral;
     _selected = nil;

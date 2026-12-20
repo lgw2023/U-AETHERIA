@@ -13,12 +13,12 @@ static id color(unsigned rgb, CGFloat alpha) {
 }
 
 // Pre-render both radial falloffs. Only layer opacity changes while idle.
-static id glowImage(BOOL star, BOOL light) {
+static id glowImage(BOOL star, BOOL light, CGFloat scale) {
     CGFloat size = star ? 28 : 144;
     CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(nullptr, size * 3, size * 3, 8, 0, rgb,
+    CGContextRef c = CGBitmapContextCreate(nullptr, ceil(size*scale), ceil(size*scale), 8, 0, rgb,
                                             kCGImageAlphaPremultipliedLast);
-    CGContextScaleCTM(c, 3, 3);
+    CGContextScaleCTM(c, scale, scale);
     CGContextTranslateCTM(c, size / 2, size / 2);
     unsigned tint = light ? 0x7762ce : 0xb99aff;
     NSArray *colors = @[color(star ? tint : 0xefeaff, .9), color(tint, .45), color(tint, 0)];
@@ -47,13 +47,13 @@ static id glowImage(BOOL star, BOOL light) {
 // A thin plate in local cut coordinates. X follows the fingers, Y travels
 // into the glass. Bake the falloff once, leaving only opacity and placement
 // to the compositor during hover. No artwork pixels go into the plate.
-static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL vertical) {
+static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL vertical, CGFloat scale, CALayer *plate = nil) {
     if (!spans.count) return nil;
     CGFloat w = ceil(length) + 48, h = 16;
     CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(nullptr,3*w,3*h,8,0,rgb,kCGImageAlphaPremultipliedLast);
+    CGContextRef c = CGBitmapContextCreate(nullptr,ceil(scale*w),ceil(scale*h),8,0,rgb,kCGImageAlphaPremultipliedLast);
     if (!c) { CGColorSpaceRelease(rgb); return nil; }
-    CGContextScaleCTM(c,3,3);
+    CGContextScaleCTM(c,scale,scale);
     auto pool = [=](CGFloat x, CGFloat y, CGFloat rx, CGFloat ry, unsigned tint, CGFloat alpha) {
         NSArray *colors = @[color(tint,alpha),color(tint,alpha*.44),color(tint,0)];
         CGGradientRef gradient = CGGradientCreateWithColors(rgb,(__bridge CFArrayRef)colors,nullptr);
@@ -79,17 +79,20 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
             pool(edge,0,11,1.25,0xfff3cb,1);
         }
     }
-    CALayer *plate = [CALayer layer];
-    plate.bounds = CGRectMake(0,0,w,h);
-    plate.anchorPoint = CGPointMake(.5,0);
-    plate.contents = CFBridgingRelease(CGBitmapContextCreateImage(c));
+    if (!plate) {
+        plate = [CALayer layer];
+        plate.bounds = CGRectMake(0,0,w,h);
+        plate.anchorPoint = CGPointMake(.5,0);
+        CALayer *tint = [CALayer layer];
+        tint.mask = [CALayer layer];
+        tint.frame = tint.mask.frame = plate.bounds;
+        [plate addSublayer:tint];
+    }
+    CALayer *mask = plate.sublayers.firstObject.mask;
+    plate.contentsScale = mask.contentsScale = scale;
+    plate.contents = mask.contents = CFBridgingRelease(CGBitmapContextCreateImage(c));
     CGContextRelease(c);
     CGColorSpaceRelease(rgb);
-    CALayer *tint = [CALayer layer], *mask = [CALayer layer];
-    mask.contents = plate.contents;
-    tint.frame = mask.frame = plate.bounds;
-    tint.mask = mask;
-    [plate addSublayer:tint];
     return plate;
 }
 
@@ -114,7 +117,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     BOOL _light, _registeredPair;
     NSTimer *_blink, *_releaseMood;
     DockExpressionState _mood;
-    CGFloat _amount;
+    CGFloat _amount, _pixelScale;
+    NSArray<NSValue *> *_grips, *_palms;
     CAShapeLayer *_ripple;
     CGPoint _anchor;
     CGPathRef _exitBand;
@@ -170,7 +174,9 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _catchLight.mask = _catchMask;
     [_surface.layer insertSublayer:_catchLight above:_rim];
 
-    _gripLight = contactLight(grips, NSHeight(front.bounds), YES);
+    _grips = grips;
+    _palms = [rest contactSpansVertical:NO];
+    _gripLight = contactLight(_grips, NSHeight(front.bounds), YES, _pixelScale);
     if (_gripLight) {
         _gripLight.name = @"gripLight";
         // Inherit the exact grip transform and breath without a second animation.
@@ -179,7 +185,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         _gripLight.affineTransform = CGAffineTransformMakeRotation(M_PI_2);
         [front addSublayer:_gripLight];
     }
-    _palmLight = contactLight([rest contactSpansVertical:NO], NSWidth(rest.bounds), NO);
+    _palmLight = contactLight(_palms, NSWidth(rest.bounds), NO, _pixelScale);
     if (_palmLight) {
         _palmLight.name = @"palmLight";
         [_interior insertSublayer:_palmLight above:_contact];
@@ -226,6 +232,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 
 - (instancetype)initWithAvatar:(PerchAvatarLayer *)avatar back:(PerchAvatarLayer *)back {
     if (!(self = [super initWithFrame:NSMakeRect(0, 0, width, height)])) return nil;
+    _pixelScale = 3; // Supersample stand-alone offline renders.
     self.wantsLayer = YES;
     _glass = [[NSVisualEffectView alloc] initWithFrame:self.bounds];
     _glass.blendingMode = NSVisualEffectBlendingModeBehindWindow;
@@ -395,11 +402,32 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     return self;
 }
 
-- (void)viewDidChangeBackingProperties {
-    [super viewDidChangeBackingProperties];
-    CGFloat scale = self.window.backingScaleFactor ?: 1;
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center removeObserver:self name:NSWindowDidChangeBackingPropertiesNotification object:nil];
+    if (!self.window) return;
+    [center addObserver:self selector:@selector(backingChanged:)
+        name:NSWindowDidChangeBackingPropertiesNotification object:self.window];
+    [self backingChanged:nil];
+}
+
+- (void)backingChanged:(NSNotification *)notification {
+    CGFloat scale = self.window.backingScaleFactor;
+    if (scale<=0 || _pixelScale==scale) return;
+    _pixelScale = scale;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     _catchMask.contentsScale = scale;
-    for (CALayer *layer in @[_fill, _line, _halo, _refraction]) layer.contentsScale = scale;
+    for (CALayer *layer in @[_fill,_line,_halo,_refraction,_glintMask,_arc,_reception,
+                            _beacon,_bloom,_clock,_sound,_count,_hint]) layer.contentsScale = scale;
+    _beacon.contents = glowImage(YES,_light,scale);
+    _bloom.contents = glowImage(NO,_light,scale);
+    if (_gripLight) contactLight(_grips,NSHeight(_avatar.bounds),YES,scale,_gripLight);
+    if (_palmLight) contactLight(_palms,NSWidth(_rest.bounds),NO,scale,_palmLight);
+    // Replace the resolution-dependent mask representation at the current morph.
+    [self displayExtension:_amount];
+    [CATransaction commit];
 }
 
 - (void)dealloc {
@@ -442,8 +470,11 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         NSBaselineOffsetAttributeName:@(-3)
     }];
     [self refreshAura];
-    _beacon.contents = glowImage(YES, light);
-    _bloom.contents = glowImage(NO, light);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _beacon.contents = glowImage(YES, light, _pixelScale);
+    _bloom.contents = glowImage(NO, light, _pixelScale);
+    [CATransaction commit];
     [self displayExtension:_amount];
 }
 
@@ -888,6 +919,9 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     }
     if (!value) {
         [self respond:DockQuiet];
+        [_rest removeAllAnimations];
+        [_restBack removeAllAnimations];
+        [_restContact removeAllAnimations];
         [_ripple removeAllAnimations];
     }
     _expansion = value;

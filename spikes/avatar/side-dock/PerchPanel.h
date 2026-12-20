@@ -1,12 +1,11 @@
 #import "PerchDockAnchor.h"
 @class PerchView, DockHaptics;
-@protocol DockChatService, DockProactiveService;
+@class DockRuntimeServices;
 
 @interface PerchPanel : NSPanel
-- (instancetype)initWithPerch:(PerchView *)view preferences:(NSUserDefaults *)preferences;
+- (instancetype)initWithPerch:(PerchView *)view preferences:(NSUserDefaults *)preferences
+                       services:(DockRuntimeServices *)services;
 - (void)present;
-- (void)connectChat:(id<DockChatService>)service;
-- (void)connectProactive:(id<DockProactiveService>)service;
 @property(nonatomic, readonly) DockHaptics *haptics;
 - (void)startFocus:(NSInteger)seconds;
 - (void)endFocus;

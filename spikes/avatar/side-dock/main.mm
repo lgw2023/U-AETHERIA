@@ -1,5 +1,4 @@
-#import "DockMockChatService.h"
-#import "DockMockProactiveService.h"
+#import "DockRuntimeServices.h"
 #import "PerchAvatarLayer.h"
 #import "PerchPanel.h"
 #import "PerchView.h"
@@ -36,10 +35,8 @@ static int acquireInstance() {
     PerchView *view = [[PerchView alloc] initWithImages:args];
     NSLog(@"表情槽位已加载 %lu",(unsigned long)view.slotCount);
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:[domain stringByAppendingString:@".preferences"]];
-    _panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults];
-    id<DockChatService> chat = [DockMockChatService new];
-    [_panel connectChat:chat];
-    [_panel connectProactive:[[DockMockProactiveService alloc] initWithChat:chat]];
+    _panel = [[PerchPanel alloc] initWithPerch:view preferences:defaults
+                                     services:DockRuntimeServices.defaultMockServices];
     [_panel present];
 }
 

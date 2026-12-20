@@ -1,7 +1,7 @@
 #import <AppKit/AppKit.h>
 #import "DockChatService.h"
 #import "DockExpression.h"
-#import "DockVoiceInputService.h"
+#import "DockRuntimeServices.h"
 
 typedef NS_ENUM(NSInteger, DockFeedback) {
     DockQuiet, DockTyping, DockThinking, DockReplied, DockRemembered, DockListening
@@ -9,7 +9,8 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 
 @class DockHaptics;
 @interface DockChatView : NSView
-- (instancetype)initWithService:(id<DockChatService>)service;
+- (instancetype)initWithServices:(DockRuntimeServices *)services;
+- (BOOL)handleShortcut:(NSString *)key repeated:(BOOL)repeated;
 @property(nonatomic, copy) void (^collapse)(void), (^toggleBlade)(void);
 @property(nonatomic, copy) void (^feedback)(DockFeedback);
 @property(nonatomic) BOOL blade, pinned, light, mirrored, reducedMotion;
@@ -18,7 +19,7 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic, copy) void (^command)(NSString *), (^modeChanged)(BOOL);
 @property(nonatomic, readonly) BOOL ephemeral, listening;
 @property(nonatomic, readonly) NSUInteger noteCount;
-@property(nonatomic) id<DockVoiceInputService> voiceService;
+@property(nonatomic,readonly) id<DockVoiceInputService> voiceService;
 - (void)toggleVoice:(id)sender;
 @property(nonatomic) NSPasteboard *pasteboard;
 - (BOOL)handleCommandKey:(unsigned short)code;
