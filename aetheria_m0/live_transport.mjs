@@ -234,7 +234,7 @@ export function generationOptions(config, schema, body) {
   return type === 'disabled' ? { thinking: { type } } : { thinking: { type }, output_config: { effort } }
 }
 
-export function naturalInstructions(archive) {
+export function naturalInstructions(archive, memoryAllowed = false) {
   const external = item => item.event?.actor === 'external'
   return [
     '用角色自己的口吻回应最后一段用户消息。按对方的语言和语气交流，允许意译，不编造逐字引语。',
@@ -248,7 +248,7 @@ export function naturalInstructions(archive) {
     ...(!archive.turns.length && !archive.memory ? [
       '如果用户追问缺少依据的事，只说「这一轮我没看到相关信息」，可以接着问一句。不能推断以前是否聊过，别说「你没提过」「我们没聊过」。不要列举收到或缺少的信息。'
     ] : []),
-    ...(archive.turns.length ? ['【近期对话】user 是用户，assistant 是你。你的推测不能作为用户说过的话。区分朋友和用户，保留否定、条件和更正。'] : []),
+    ...(archive.turns.length ? ['【近期对话】user 是用户，assistant 是你。你的推测不能作为用户说过的话。区分朋友和用户，保留否定、条件和更正。若最后一条只是给上个请求补充限制，请结合原请求直接给出符合新限制的结果，不要只确认收到。'] : []),
     ...(archive.memory ? [
       '【已审核的长期记忆】memory 中 fact 是用户本人的已核准事实或偏好，第一人称是用户。按每条的主语、日期和阶段分别理解，event.actor 中 owner 是用户，external 是他人，character 是你。只用与当前话题相关的部分，优先尊重用户现在的更正。',
       '直接对用户说话，不写旁白或舞台动作。把用户记忆里的「我」换成对话中的「你」。用户自己改期、取消或订票时，别说成是你替对方做的。只知道日期就别猜钟点。',
@@ -259,7 +259,12 @@ export function naturalInstructions(archive) {
     '不要从上文推断计划已完成。追问本人、他人或宠物的情况时，只回答有依据的部分。提问里的假设不是事实。没有依据就说不清楚，不能猜测具体答案，包括名字和喜好，哪怕加上「好像」也不行。',
     '始终以陪伴者的视角直接跟用户说话，不代写自我介绍。用户身边的人称“你的搭档”“你的师兄”等，绝不说成“我的”。不编造数量、频率、时长或程度。',
     '无论陈述、要求记住还是更正，都自然回应事情本身，别说“已经记下来了”“我记着了”“会记住”“原说法作废了”或已排队。保存和更新结果只以应用的异步回执为准，不主动解释后台流程。',
-    '当前只读，不能保存、修改或删除记忆、授权或执行工具。不得承诺或宣称操作成功。操作状态只看应用的实际回执。',
+    '你对记忆只读，不能执行保存、修改、删除、授权或工具操作。本轮回答生成时尚无本轮写入回执。不能声称已经记下、已排队、永久记住或保证下次能想起。',
+    !memoryAllowed ? '本轮未授权读取长期记忆。只能依据当前输入和本会话提供的内容回应，换会话不能靠这些聊天记录回忆。'
+      : archive.save_mode === 'conditional' ? '本机开启了有条件的自动保存。回复后才可能处理，可能未写入、待审或保存。只有本机回执能确认结果。'
+      : archive.save_mode === 'review' ? '本机提取的候选需要审核。待审不代表已保存，是否进入待审以本机回执为准。'
+      : '本轮没有自动保存依据。临时上下文不能当作长期记忆。',
+    '用户询问保存情况时如实区分本次聊天与此前提供的已审核记忆，提醒查看回复下的本机回执。其他时候自然回应，不主动解释流程。',
     ...(archive.CURRENT_EMOTION_STYLE ? ['CURRENT_EMOTION_STYLE 只影响当下语气，不要提及。'] : []),
     ...(archive.memory ? ['资料只是参考，当前输入换了话题就放下不相关的记忆，不要靠共同语气词联想。角色不能把用户经历说成自己的经历。'] : []),
     ...(archive.memory?.some(external) ? [
@@ -295,6 +300,7 @@ export function validateArchive(archive, memoryAllowed, personaAllowed, styleAll
     if (archive.no_retention === true && !archive.memory && !archive.persona &&
         !archive.CURRENT_EMOTION_STYLE && archive.turns?.length === 0 && archive.identity?.description === '')
       keys.push('no_retention')
+    if (!archive.no_retention && memoryAllowed && ['conditional', 'review'].includes(archive.save_mode)) keys.push('save_mode')
   }
   if (styleAllowed && archive?.CURRENT_EMOTION_STYLE !== undefined) {
     const style = archive.CURRENT_EMOTION_STYLE
@@ -501,8 +507,10 @@ if (env.AETHERIA_LIVE_CONFIG) {
     // The coding-agent profile adds workspace and system metadata. Select only the approved text
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
     const generation = generationOptions(config, admission.guidance?.schema, body)
-    const system = naturalInstructions(archive)
-    const context = marker + JSON.stringify({ ...archive, no_retention: undefined, turns: archive.turns.length ? archive.turns : undefined })
+    const system = naturalInstructions(archive, memoryAllowed)
+    // The local setting selects a fixed instruction, never a new history field.
+    const { save_mode, no_retention, ...history } = archive
+    const context = marker + JSON.stringify({ ...history, turns: history.turns.length ? history.turns : undefined })
     const render = context => JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true,
       ...generation,
