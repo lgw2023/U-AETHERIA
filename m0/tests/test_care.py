@@ -63,6 +63,19 @@ class Calendar(unittest.TestCase):
         self.assertFalse(contract.audited('{"schema":"care_audit_v1","pass":1}'))
         self.assertFalse(contract.audited('{"schema":"care_audit_v1","pass":false}'))
 
+    def test_purpose_and_mention_are_extractive(self):
+        row = dict(schema="care_calendar_v1", state="open", time="15:00", time_quote="15:00",
+                   remind="14:40", remind_quote="14:40", topic="天文台", purpose="出门")
+        plan = dict(self.plan, original=self.plan["original"]+"出门。")
+        self.assertEqual(contract.review(json.dumps(row), plan)["purpose_length"], 2)
+        with self.assertRaises(ValueError):
+            contract.review(json.dumps(row), self.plan)
+        payload = dict(topic="天文台", time="15:00", phase="today", purpose="出门")
+        self.assertIsNone(proactive_generation.care_invitation(
+            json.dumps(dict(kind="speak", text="15:00 天文台，留点时间给你。")), payload))
+        with self.assertRaises(ValueError):
+            contract.mentioned('{"schema":"care_mention_v1","quote":"天文台"}', dict(owner="早", assistant="嗨"))
+
     def test_priority(self):
         now = self.midnight+880*60000
         later = dict(self.plan, mid="a", remind=now, time=now+3600000)

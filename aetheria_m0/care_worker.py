@@ -1,6 +1,8 @@
 """Serialize reviewed care work on the existing single background batch lane."""
 import asyncio
 import json
+import logging
+import time
 import sqlite3
 
 from . import care, care_contract as contract, continuity, evolution_ledger, evolution_projection, reply_status
@@ -14,6 +16,18 @@ from .wire import ProtocolError
 
 def calendar_key(plan, through):
     return "care_" + digest([contract.PURPOSES[contract.CALENDAR], [plan["proof"], through]])[:36]
+
+
+def next_attempt(db, base):
+    # Exactly one fresh admission. A revoked/changed/cancelled job is terminal.
+    row = db.execute("SELECT state FROM memory_batches WHERE attempt_id=?", (base,)).fetchone()
+    if not row or row[0] == "running":
+        return base
+    if row[0] in ("care_format", "care_transient", "care_fence"):
+        retry = base + "_retry"
+        if not db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",
+                          (retry,)).fetchone():
+            return retry
 
 
 class CareWorker:
@@ -32,9 +46,8 @@ class CareWorker:
         for plan in care.plans(self.core.store, scope, now):
             # A terminal failure belongs to one plan and one history boundary.
             # Skip it without resending it or starving other independent plans.
-            attempt = calendar_key(plan, cutoff)
-            if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",
-                               (attempt,)).fetchone():
+            attempt = next_attempt(self.db, calendar_key(plan, cutoff))
+            if not attempt:
                 continue
             offered = care.read(self.db, scope, "offer/" + care.identity(plan))
             if offered and not offered.get("later"):
@@ -63,7 +76,41 @@ class CareWorker:
                     lines[line.seq] = line.text
             if any(r[0] not in lines for r in rows):
                 continue
-            return dict(plan=plan, through=cutoff, later=[lines[r[0]] for r in rows])
+            return dict(plan=plan, through=cutoff, attempt=attempt, later=[lines[r[0]] for r in rows])
+
+    def mention(self, scope, now):
+        # Resolve only the exact operation whose opening included this proof.
+        for plan in care.plans(self.core.store, scope, now):
+            token = care.identity(plan)
+            pending = care.read(self.db, scope, "check/" + token)
+            if not pending:
+                continue
+            event = pending["event"]
+            proof = care.read(self.db, scope, "event/" + event)
+            if (proof.get("signature") != plan["proof"] or proof["receipt"] != plan["receipt"]
+                    or proof["grant"] != digest(care.active(self.db, scope, now))
+                    or care.read(self.db, scope, "stop/" + plan["mid"])):
+                continue
+            attempt = next_attempt(self.db, "care_" + digest(["mention", event])[:36])
+            if not attempt:
+                continue
+            item = care.materialize(self.db, scope, plan, proof["cutoff"])
+            request = self.request(scope)
+            permission = continuity.grant(self.core.store, request)
+            if not item or not permission:
+                continue
+            for line in continuity.sources(self.core.store, request, permission, include_current=True):
+                if line.seq <= proof["cutoff"]:
+                    break
+                op = self.db.execute("SELECT operation FROM experience_sources WHERE source_event_id=?",
+                                     (line.source,)).fetchone()[0]
+                if "chat-" + digest(op) != event:
+                    continue
+                reply = reply_status.reference(self.core.store, line.source, self.core.recipient)
+                if reply:
+                    return dict(attempt=attempt, proof=proof, event=event,
+                                payload=dict(topic=item["topic"], day=item["day"], owner=line.text, assistant=reply))
+                break
 
     def status(self, scope, now, since):
         if self.core.store.persona.paused(scope[:2]):
@@ -102,7 +149,8 @@ class CareWorker:
         if (not approval or not self.core.natural_chat or self.core.intent_pending
                 or d.batches.summary(grant)["used"] >= json.loads(grant["binding"])["batch_limit"]):
             return False
-        for purpose, compute in ((contract.CALENDAR, lambda: self.calendar(scope, now)),
+        for purpose, compute in ((contract.MENTION, lambda: self.mention(scope, now)),
+                                 (contract.CALENDAR, lambda: self.calendar(scope, now)),
                                  (contract.BUBBLE, lambda: self.bubble(scope, now)),
                                  (contract.STATUS, lambda: self.status(scope, now, approval["since"]))):
             try:
@@ -115,7 +163,7 @@ class CareWorker:
                 identity = data["cid"]
             elif purpose == contract.BUBBLE:
                 identity = [data["proof"], care.read(self.db, scope, "offer/" + data["proof"]["token"])]
-            key = (calendar_key(data["plan"], data["through"]) if purpose == contract.CALENDAR
+            key = (data["attempt"] if purpose in (contract.CALENDAR, contract.MENTION)
                    else "care_" + digest([contract.PURPOSES[purpose], identity])[:36])
             if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
                 continue
@@ -143,6 +191,8 @@ class CareWorker:
               and d.api_binding(ready=False)[1] == json.loads(grant["binding"]))
         if purpose == contract.STATUS:
             current = self.status(scope, now, approval["since"])
+        elif purpose == contract.MENTION:
+            current = self.mention(scope, now)
         elif purpose == contract.CALENDAR:
             current = self.calendar(scope, now)
         else:
@@ -186,10 +236,15 @@ class CareWorker:
         key, scope, _, _, purpose, data = self.job
         d = self.driver
         state = "invalidated"
+        started = time.monotonic()
+        stage = "admission"
+        retryable = purpose in (contract.CALENDAR, contract.MENTION)
         try:
             binding = self.current()
             binding.update(care_authorization=contract.controls(), care_purpose=contract.PURPOSES[purpose])
-            if purpose == contract.STATUS:
+            if purpose == contract.MENTION:
+                payload = data["payload"]
+            elif purpose == contract.STATUS:
                 payload = dict(owner=data["owner"], assistant=data["assistant"])
             elif purpose == contract.CALENDAR:
                 payload = {k: data["plan"][k] for k in ("original", "plan", "day")}
@@ -197,9 +252,11 @@ class CareWorker:
             else:
                 payload = dict(data["payload"], **data["guidance"])
             guard = self.core.background_send("memory_batches", key, d.clock()+2000, self.current, d.clock)
+            stage = "transport"
             async with asyncio.timeout(60):
                 raw = await self.core.gateway.messages(key, binding, purpose,
                                                        json.dumps(payload, ensure_ascii=False), guard)
+            stage = "recheck"
             if purpose == contract.BUBBLE:
                 from .proactive_generation import care_invitation
                 message = care_invitation(raw, payload)
@@ -211,8 +268,16 @@ class CareWorker:
                 self.current()
                 check(self.db.execute("""SELECT 1 FROM memory_batches WHERE attempt_id=?
                     AND sent_at IS NOT NULL AND state='running'""", (key,)).fetchone())
-                if purpose == contract.CALENDAR:
-                    result = contract.review(raw, data["plan"])
+                if retryable:
+                    stage = "format"
+                    result = (contract.review(raw, data["plan"]) if purpose == contract.CALENDAR
+                              else contract.mentioned(raw, data["payload"]))
+                    stage = "publish"
+                if purpose == contract.MENTION:
+                    if result:
+                        care.reserve(self.policy, scope, d.clock(), data["proof"], data["event"])
+                    care.write(self.db, scope, "check/" + data["proof"]["token"])
+                elif purpose == contract.CALENDAR:
                     care.write(self.db, scope, "plan/" + data["plan"]["proof"], through=data["through"], **result)
                 elif purpose == contract.STATUS:
                     observation = data["data"]
@@ -223,12 +288,31 @@ class CareWorker:
                     if message:
                         self.deliver(scope, data, message, d.clock())
                 d.batches.end(key, "care_done")
-        except Rejected:
-            pass
-        except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
-            state = "failed"
+            state = "care_done"
+        except Rejected as exc:
+            if retryable and stage == "transport":
+                if exc.args == ("invalid_output",):
+                    state = "care_format"
+                elif exc.args == ("invalidated",) and time.monotonic() - started >= 2:
+                    sent = self.db.execute("SELECT sent_at FROM memory_batches WHERE attempt_id=?", (key,)).fetchone()
+                    if sent and sent[0] is None:
+                        try:
+                            self.current()
+                        except Rejected:
+                            pass
+                        else:
+                            state = "care_fence"
+        except contract.Unsupported:
+            state = "care_unsupported"
+        except (TimeoutError, ConnectionError, asyncio.IncompleteReadError):
+            state = "care_transient" if retryable and stage == "transport" else "failed"
+        except (OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
+            state = "care_format" if stage == "format" else "failed"
         finally:
             key = self.job[0]
+            if state != "care_done":
+                logging.getLogger(__name__).warning("care purpose=%s stage=%s state=%s retry=%d elapsed_ms=%d",
+                    contract.PURPOSES[purpose], stage, state, key.endswith("_retry"), (time.monotonic()-started)*1000)
             self.job = None
             with self.db:
                 d.batches.end(key, state)

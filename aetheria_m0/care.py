@@ -143,7 +143,9 @@ def materialize(db, scope, plan, cutoff):
     if row.get("state") != "open" or row["through"] < cutoff:
         return
     topic = plan["original"][row["start"]:row["start"]+row["length"]]
-    return dict(plan, topic=topic, time=row["time"], remind=row["remind"])
+    start = row.get("purpose_start", 0)
+    purpose = plan["original"][start:start+row.get("purpose_length", 0)]
+    return dict(plan, topic=topic, purpose=purpose, time=row["time"], remind=row["remind"])
 
 
 def identity(plan):
@@ -186,6 +188,8 @@ def choose(policy, scope, now, opening=False, reserved=None):
         due = plan["time"]
         payload = dict(phase=phase, day=plan["day"], topic=plan["topic"],
                        time=policy.calendar(due).strftime("%H:%M") if due else None)
+        if phase == "today" and not opening and plan["remind"] and plan.get("purpose"):
+            payload.update(purpose=plan["purpose"], requested=policy.calendar(plan["remind"]).strftime("%H:%M"))
         proof = dict(token=token, mid=plan["mid"], version=plan["version"], source=plan["source"],
                      receipt=plan["receipt"], signature=plan["proof"], phase=phase, zone=plan["zone"],
                      cutoff=cutoff, settings=settings["version"], grant=digest(grant))
@@ -237,7 +241,7 @@ def opening(store, request, decision, now):
     scope, op, _ = pending
     event = "chat-" + digest(op)
     previous = read(store.db, scope, "event/" + event)
-    choice = choose(worker.policy, scope, now, True, event if previous else None)
+    choice = choose(worker.policy, scope, now, True)
     if choice and (not previous or previous == choice[1]):
         payload, proof = choice
         return payload, dict(proof, event=event)
@@ -248,7 +252,10 @@ def commit(store, scope, manifest, now):
         proof = dict(ref)
         event = proof.pop("event")
         if not read(store.db, scope, "event/" + event):
-            reserve(store.care.policy, scope, now, proof, event)
+            # This is a dispatch witness only. No cooldown or offer until
+            # the completed turn is independently checked for a mention.
+            write(store.db, scope, "event/" + event, **proof)
+            write(store.db, scope, "check/" + proof["token"], event=event)
 
 
 def live(store, scope, receipt, now):
@@ -260,7 +267,7 @@ def live(store, scope, receipt, now):
     if read(store.db, scope, "event/" + event) != expected:
         return False
     if latest(store.db, scope) == expected["cutoff"]:
-        current = choose(worker.policy, scope, now, True, event)
+        current = choose(worker.policy, scope, now, True)
         return bool(current and current[1] == expected)
     approval = active(store.db, scope, now)
     return bool(worker.policy.settings(scope)["version"] == expected["settings"] and approval and digest(approval) == expected["grant"]
