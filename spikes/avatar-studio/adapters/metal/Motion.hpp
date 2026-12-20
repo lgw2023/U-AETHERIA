@@ -53,6 +53,31 @@ struct Pose {
     bool articulating = false;
     unsigned viseme = 0;
     std::array<float,7> lips{1};
+    int salute = -1, fin = -1;
+};
+
+// Only committed candidates consume a step. Approach and return are sampled
+// from the same keys. Invitations use one sweep within the existing lease.
+struct Salute {
+    int tick=-1;
+    double due=0;
+    bool automatic=false;
+    void cancel() { if (automatic) *this={}; }
+    void step(Pose &p,double t,bool manual,bool invite) {
+        if (tick<0 && (manual || invite)) {
+            automatic=!manual;
+            tick=0;
+            due=t+1./60;
+        } else if (tick>=0 && t+1e-6>=due) {
+            ++tick;
+            due=max(t,due+1./60);
+        }
+        int lower=automatic ? 68 : 104;
+        if (tick>=lower+32) *this={};
+        if (tick<0) return;
+        p.salute=tick<32 ? tick : tick>=lower ? lower+31-tick :
+            32+int(round(7.5+7.5*sin((tick-32)*M_PI/18)));
+    }
 };
 struct Range {
     double low = 0, high = 0;
@@ -105,6 +130,8 @@ struct Motion {
         invite = -1;
         waveRequested = false;
         contribution = 0;
+        floating.salute.cancel();
+        nextFloat.salute.cancel();
         stage.cancelInvitation();
         pending.cancelInvitation();
         changed = true;
@@ -114,7 +141,7 @@ struct Motion {
         voicedCommand=candidateVoice;
         stage = pending;
         floating = nextFloat;
-        if (p.wave >= 0 || stage.workReply>=0) waveRequested = false;
+        if (p.wave >= 0 || stage.workReply>=0 || p.salute>=0) waveRequested = false;
         shown = p;
         last = t;
     }
@@ -208,13 +235,14 @@ struct Motion {
                 h += .025 * (1 + b);
             }
         }
-        if ((invite != -1 || waveRequested || stage.invitationArm || stage.workReply>=0) &&
+        if ((invite != -1 || waveRequested || stage.invitationArm || stage.workReply>=0 ||
+             floating.salute.automatic || stage.salute.automatic) &&
             (!live || event.type != Input::none || attention.phase != Attention::idle))
             cancelPulse();
         if (invite == -2) {
             invite = t;
             // The short pulse clock can expire before a valid wave frame is published.
-            waveRequested = stage.index != nil;
+            waveRequested = stage.index != nil || floating.hasInsets;
         }
         contribution = 0;
         if (invite >= 0) {
@@ -261,7 +289,8 @@ struct Motion {
                 nextFloat.speechRevision=speechRevision;
                 nextFloat.lips={1};
             }
-            nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating,viseme);
+            nextFloat.step(p,t,event,live ? packet : nil,contribution,mouthOpen,narrating,viseme,waveRequested);
+            due |= p.fin!=shown.fin || p.salute!=shown.salute || p.salute>=0;
             due |= p.articulating!=shown.articulating || p.lips!=shown.lips || p.viseme!=shown.viseme;
             due |= age >= 1000./24 || p.blink!=shown.blink || p.open!=shown.open ||
                    p.frameKey!=shown.frameKey || p.travel || p.face!=shown.face || p.faceBlend!=shown.faceBlend;
@@ -310,7 +339,7 @@ struct Motion {
             if (p.walk>=0 || p.wave>=0 || p.book>=0)
                 due = event.type != Input::none || active != live || last < 0 || p.touch != shown.touch ||
                       invite >= 0 || waveRequested;
-            due |= channel;
+            due |= channel || p.salute!=shown.salute || p.salute>=0;
         }
         if (due)
             attention = candidate;

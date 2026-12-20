@@ -249,6 +249,7 @@ struct PulseFrame {
     _motion.stage.index = r.pool.floating ? nil : r.pool.index;
     _motion.floating = {};
     _motion.floating.rig = r.pool.floating;
+    _motion.floating.hasInsets = r.pool.floating && r.pool.insets;
     _motion.nextFloat = _motion.floating;
     TapZones zones;
     if (r.pool.floating) {
@@ -718,7 +719,8 @@ struct PulseFrame {
     _poseMS += (posed - now) * 1000;
     // Only the front and waving views are eligible for a stage pulse.
     bool outfitOK = !r->pool.file || p.face<8 ||
-                    (p.work && p.wave<0 && _motion.pending.workReply==p.face);
+                    (p.work && p.wave<0 && (_motion.pending.workReply==p.face ||
+                    (p.salute>=0 && _motion.pending.salute.automatic)));
     bool pulse = outfitOK && _invitation && !_proof && !p.touch && p.walk < 0 && p.book < 0 &&
                  _motion.contribution > .25;
     bool fault = [_mode isEqual:@"fault"] && _seq == 4;
@@ -1270,6 +1272,15 @@ int main(int argc, char **argv) {
         if (r.pool.file) {
             for (double direction:{-1.,1.}) for (double blink:{0.,.5,1.})
                 probe({.g=direction,.blink=blink,.dy=-direction,.open=.5});
+        }
+        if (r.pool.insets) {
+            for (int i=0;i<48;i++) @autoreleasepool {
+                Pose p;
+                p.salute=i;
+                if (r.pool.floating) p.fin=i%32;
+                else { p.work=true; p.face=8; }
+                probe(p);
+            }
         }
         if (r.pool.floating) {
             for (NSString *key in r.pool.images) @autoreleasepool {

@@ -35,9 +35,11 @@ struct StageMotion {
     int page = -1;
     bool working = false;
     double pageEnd = 0;
+    Salute salute;
     int workReply = -1;
     double replyEnd = 0;
     void cancelInvitation() {
+        salute.cancel();
         workReply = -1;
         if (invitationArm) arm = -1;
         invitationArm = false;
@@ -66,6 +68,24 @@ struct StageMotion {
                       event.action != Event::palette) || event.type == Input::touch ||
                      (event.type == Input::release && event.action >= Event::tapHead &&
                       event.action <= Event::tapBody && !busy);
+        // An in-progress work salute owns only the arm. Speech, expression
+        // and gaze continue on the work face, independently of the page clock.
+        bool manual=(event.type==Input::release && event.action==Event::tapHand) ||
+                    (event.type==Input::press && event.action==Event::wave);
+        bool workSurface=(working && page>=0) || p.face>=8;
+        if (index[@"insets"] && (salute.tick>=0 || ((manual || greeting) && workSurface))) {
+            if (press && !manual) salute={};
+            else {
+                salute.step(p,t,manual,greeting);
+                if (p.salute>=0) {
+                    if (p.face<8) p.face=8;
+                    p.work=true;
+                    if (page>=0) pageEnd=0;
+                    else { expression=p.face; hold=max(hold,t+.25); }
+                    return;
+                }
+            }
+        }
         if (press) {
             page = -1;
             if (event.action == Event::read || event.action == Event::closeBook) {
@@ -94,7 +114,7 @@ struct StageMotion {
             if (page >= 0) pageEnd = 0;
             return;
         }
-        // Work has no registered waving arm. Keep its face and suspend the
+        // Legacy work packages have no arm. Keep their face and suspend the
         // page timer. Rejected candidates must not start or consume the reply.
         if (greeting && arm<0 && !greet && ((working && page>=0) || p.face>=8)) {
             workReply = page>=0 ? 8 : p.face;
