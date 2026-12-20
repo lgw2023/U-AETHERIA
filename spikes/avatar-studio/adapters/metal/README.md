@@ -257,3 +257,20 @@ bash ../../../avatar/native/build.sh "$OUT/window" -DSTAGE_AUDIT -DPORTRAIT_AUDI
 ```sh
 python3 shared_window_check.py "$OUT/window/stage-$STAGE_PID.jsonl" "$OUT/window/stage-$PORTRAIT_PID.jsonl"
 ```
+
+## P1 local arm and fluke trial
+
+Codex 画师流程制作新稿。原件、PSD、定位和 SHA-256 在独立交接目录，仓库不包含图稿或可发行包。下列命令在本目录执行。ART 指向解压后包含 A、B、C 的目录。P0 和 STAGE 是原先的完整外置包。OUT 为空的仓库外目录。打包使用制作环境的 Pillow 11.3.0，页摘要绑定到该次编码。
+
+```sh
+python3 inset_pack.py "$P0" "$ART" "$OUT/front.avatar"
+python3 inset_pack.py "$STAGE" "$ART" "$OUT/work.avatar"
+xcrun clang++ -std=c++20 -O2 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore InsetTests.mm -o "$OUT/InsetTests"
+"$OUT/InsetTests" "$OUT/front.avatar" "$OUT/work.avatar" Audit.metal "$OUT"
+python3 inset_rejections.py "$OUT/InsetTests" "$OUT/front.avatar" "$OUT/work.avatar"
+```
+
+* The optional v2 index retains each adapter's v1 plates. Separate contiguous PNG records hold eight half-scale crops each, in four columns. The loader pins the ordered surface and page digests, validates decoded contacts and keeps the page namespace out of clip routes. Legacy packages use v1 without insets.
+* A hand tap or double click starts a 32-step rise, two sweeps over 16 poses and a reversed return. A live invitation uses one sweep and remains cancellable. Candidate timing advances on publication. W01, E01 and E07 work surfaces keep their face and book state. The original daily wave remains separate.
+* A 32-key front loop runs at 20 keys/s. Side, back and whole-action plates keep their original silhouettes. On return the loop starts near neutral. Avatar geometry, eyes and live lips still use the production pipelines. The same 24 MiB Metal budget covers every page.
+* The external negative suite corrupts contacts and order with rebuilt PNG digests, plus version, range, size and surface registration. The Metal test saves 128 independent BGRA keys, checks 128 individual contact losses and compares the face region during fades and speech.

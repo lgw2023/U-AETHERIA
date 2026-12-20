@@ -28,7 +28,9 @@ struct FloatDraw {
         NSString *prior=p.faceBlend && rig[@"eyeAtlases"] ? FaceBinding::atlas(rig,p.previousFace) : nil;
         [e setTexture:atlas ? pool.get(full.device,atlas) : base atIndex:5];
         [e setTexture:prior ? pool.get(full.device,prior) : base atIndex:6];
-        Vec v[10]={p.floating, {local ? float(p.blink) : 0,local ? float(p.open) : 0,
+        [e setTexture:p.salute>=0 ? pool.inset(full.device,p.salute/8) : base atIndex:7];
+        [e setTexture:p.fin>=0 ? pool.inset(full.device,6+p.fin/8) : base atIndex:8];
+        Vec v[11]={p.floating, {local ? float(p.blink) : 0,local ? float(p.open) : 0,
                               float(p.mirror),float(fault)}};
         for (int i=0;i<2;i++) {
             v[2][i]=[rig[@"pivot"][i] floatValue];
@@ -40,13 +42,14 @@ struct FloatDraw {
         if (detailed) {
             v[6]={float(p.g),float(p.dy),0,1};
             if (FaceBinding::closed(rig,p.face)) v[1].x=1;
-            // A retiring neutral plate uses its closed lip tile as well.
+            // A retiring neutral plate follows the same live p.lips weights.
             float priorMode=!prior ? 0.f : p.previousFace ? 1.f : 2.f;
             v[7]={float(local),float(face.mouth==FaceBinding::shapes),priorMode,
                   FaceBinding::closed(rig,p.previousFace) ? 1.f : float(p.blink)};
             for (int i=0;i<7;++i) v[8+i/4][i%4]=p.lips[i];
         }
         v[6].z=float(p.faceBlend);
+        v[10]={float(p.salute+1),float(p.fin+1),0,0};
         [e setBuffer:status offset:0 atIndex:0];
         [e setBytes:v length:sizeof v atIndex:1];
         [e dispatchThreads:MTLSizeMake(full.width,full.height,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];

@@ -76,6 +76,10 @@ struct StageDraw {
             if (p.color) bind(4, [@"ice" stringByAppendingString:prior]);
             rows[28].z = p.faceBlend;
         }
+        if (p.salute>=0) {
+            slots[15]=pool.inset(full.device,p.salute/8);
+            rows[31].y=p.salute+1;
+        }
         auto face=FaceBinding::bind(chart,p);
         rows[31].x=face.eyes==FaceBinding::pupils;
         if (face.eyes==FaceBinding::layered) {
