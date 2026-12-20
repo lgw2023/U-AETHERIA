@@ -99,6 +99,25 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(check("我最近爱听什么？"))
         self.assertFalse(check("我周末练的是哪种泳姿？", candidate=replace(entry, names=("林澈",))))
 
+    def test_weekly_preference_requires_independent_activity_evidence(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(conflicts=set(), names={"方渝"})
+        entry = hr.Entry(hr.Candidate("a", 1, "星期五我常去学木雕"), b"", (), "",
+                         Fields(category="preference", phase="in_progress", terms=("木雕",)))
+        def check(text, first=.52, second=.38, candidate=entry):
+            return Query(text, index, now_ms()).isolated_preference(candidate, first, second)
+        self.assertTrue(check("我每周五都学哪种雕刻？"))
+        self.assertFalse(check("我每周四都学哪种雕刻？"))
+        self.assertFalse(check("我下周五学哪种雕刻？"))
+        self.assertFalse(check("我周五学什么？"))
+        self.assertFalse(check("我周五常去学摄影吗？"))
+        self.assertFalse(check("方渝每周五都学哪种雕刻？"))
+        self.assertFalse(check("我每周五都学哪种雕刻？", second=.51))
+        self.assertFalse(check("我每周五都学哪种雕刻？", first=.49))
+        self.assertFalse(check("我每周五都学哪种雕刻？",
+                               candidate=replace(entry, fields=replace(entry.fields, phase="planned"))))
+
     def test_detached_subject_can_only_recover_an_unambiguous_confirmed_link(self):
         from types import SimpleNamespace
         from aetheria_m0.natural_recall import Query

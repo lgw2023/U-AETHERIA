@@ -49,6 +49,18 @@ _CLAUSE = re.compile(r"[，,。；;！？!?\n]")
 _MOVE = ("改到", "改成", "改至", "挪到", "推迟到", "提前到", "改期")
 
 
+def weekday_evidence(text):
+    """One unqualified weekday and the non-calendar text, independent of today's date."""
+    matches = list(_DAY.finditer(text))
+    if len(matches) != 1:
+        return None, text
+    match, = matches
+    literal = match.group()
+    if not literal.startswith(("周", "星期")) or _UNCLEAR.search(text):
+        return None, text
+    return literal[-1].replace("天", "日"), text[:match.start()] + text[match.end():]
+
+
 def shared_time(payload):
     quote, summary = payload["quote"], payload["content"]
     literal = payload.get("time_quote", "").strip()

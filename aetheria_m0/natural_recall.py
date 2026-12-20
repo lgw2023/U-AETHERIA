@@ -6,7 +6,7 @@ from heapq import nlargest
 import time
 
 from .memory_relevance import BENEFICIARY, CLAUSES, CUES, EXCLUDED_CLAUSE, OTHER
-from .plan_calendar import resolve
+from .plan_calendar import resolve, weekday_evidence
 
 LIMIT = 5
 WORKING_LIMIT = 2
@@ -175,10 +175,22 @@ class Query:
     def isolated_preference(self, entry, first, second):
         """A single distinct leader, only when all three lanes were empty."""
         f = entry.fields
-        return (f.category == "preference" and f.actor == "owner" and not f.people
-                and self.personal and not self.names and not entry.names
-                and first >= .55 and first - second >= .05
-                and len(self.question_terms.intersection(entry.item.content)) >= 3)
+        if (f.category != "preference" or f.actor != "owner" or f.people or not self.personal
+                or self.names or entry.names or first - second < .05 or not self.question_terms):
+            return False
+        content = entry.item.content
+        if first >= .55:
+            return len(self.question_terms.intersection(content)) >= 3
+        # A weekday alone is a weak incidental bigram. For recurring
+        # activities require independent topic evidence outside that span.
+        if first < .50 or f.phase != "in_progress" or self.appointment:
+            return False
+        day, rest = weekday_evidence(self.owner)
+        other, detail = weekday_evidence(content)
+        if not day or day != other:
+            return False
+        common = self.question_terms.intersection(rest, detail)
+        return len(common) >= 2 and any(common.intersection(term) for term in f.terms)
 
     def scores(self, entry, similarity, objects):
         f = entry.fields
