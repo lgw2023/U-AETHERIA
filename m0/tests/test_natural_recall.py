@@ -194,6 +194,23 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
             self.db.execute("UPDATE assisted_recall SET receipt=? WHERE memory_id=?", (new_id(), mid))
         self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
 
+    def test_nickname_inventory_requires_a_live_unambiguous_single_person_link(self):
+        def row(i, *people):
+            return hr.Entry(hr.Candidate(str(i), 1, str(i)), b"", tuple(n for n, _ in people),
+                            None, Fields(people=people, category="people"))
+        name, nick, colleague = ("林夏", "a"), ("小夏", "a"), ("林冬", "b")
+        first, link, other, relation = row(1, name), row(2, name, nick), row(3, colleague), row(4, name, colleague)
+
+        def rank(rows, conflicts=()):
+            index = hr.Index(None, 0, hr.END, ((0, rows, None),), len(rows), frozenset(conflicts), False)
+            return set(hr.natural_rank(index, "小夏有什么爱好", (), None, now_ms(), time.monotonic()+1).structure)
+
+        rows = (first, link, other, relation)
+        self.assertEqual(rank(rows), {first, link, relation})
+        self.assertFalse(rank((first, other, relation)))
+        for label in ("林夏", "小夏"):
+            self.assertFalse(rank(rows, [label]))
+
     def test_inventory_outgrows_shortlist_and_keeps_next_week_isolated(self):
         monday = date.today() + timedelta(days=7-date.today().weekday())
         rows = []

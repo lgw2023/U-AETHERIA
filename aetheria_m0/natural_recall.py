@@ -106,6 +106,19 @@ def rank(index, text, objects, encoder, now, deadline, validate):
     names = index.names or {n for _, rows, _ in index.pages for e in rows for n in e.names}
     mentioned = {n for n in names if n in text}
     blocked = index.conflicts | {n for n in mentioned if ambiguous(text, n, mentioned)}
+    # A verified alias is a link within a single admitted identity. Never
+    # expand across the two endpoints of a relation or a colliding label.
+    if mentioned - blocked:
+        links = {}
+        for _, entries, _ in index.pages:
+            for e in entries:
+                labels = e.fields.people
+                if (len(labels) > 1 and len({pid for _, pid in labels}) == 1
+                        and not blocked.intersection(e.names)):
+                    links.setdefault(labels[0][1], set()).update(e.names)
+        for group in links.values():
+            if group & mentioned:
+                mentioned.update(group)
     dense = encoder is not None and not objects
     intent = None
     if dense:
