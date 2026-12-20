@@ -1,6 +1,21 @@
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
+@class NSImage;
+
+typedef NS_ENUM(NSInteger, DockAttachmentKind) {
+    DockFile, DockCode, DockImage, DockLink, DockText
+};
+
+@interface DockAttachment : NSObject
+@property(readonly) DockAttachmentKind kind;
+@property(readonly, copy) NSString *displayName, *detail, *previewText;
+@property(readonly, copy, nullable) NSImage *thumbnailImage;
+- (instancetype)initWithKind:(DockAttachmentKind)kind name:(NSString *)name detail:(NSString *)detail
+                     preview:(NSString *)preview thumbnail:(nullable NSImage *)thumbnail;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 
 @interface DockTechDetail : NSObject
 @property(readonly, copy) NSString *model, *route, *persona;
@@ -18,6 +33,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface DockMessage : NSObject
 @property(readonly) BOOL fromUser;
+@property(readonly, copy) NSArray<DockAttachment *> *attachments;
+- (instancetype)initWithText:(NSString *)text fromUser:(BOOL)user memory:(nullable DockMemoryCard *)memory
+                 attachments:(NSArray<DockAttachment *> *)attachments;
 @property(readonly, copy) NSString *text;
 @property(readonly, nullable) DockMemoryCard *memory;
 - (instancetype)initWithText:(NSString *)text fromUser:(BOOL)user memory:(nullable DockMemoryCard *)memory;
@@ -58,6 +76,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Append to the current thread. Cancel the handle before switching.
 // Deliver immutable cumulative snapshots asynchronously. Only the final snapshot has memory.
 - (id<DockTurnStream>)replyTo:(NSString *)prompt
+                       update:(void (^)(DockMessage *message, BOOL final))update;
+@optional
+- (id<DockTurnStream>)replyTo:(NSString *)prompt attachments:(NSArray<DockAttachment *> *)attachments
                        update:(void (^)(DockMessage *message, BOOL final))update;
 @end
 NS_ASSUME_NONNULL_END

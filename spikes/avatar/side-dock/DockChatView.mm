@@ -1,3 +1,4 @@
+#import "DockFeed.h"
 #import "DockChatView.h"
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
@@ -206,6 +207,64 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 }
 @end
 
+// The composer and the transcript share the same label, but only the draft
+// owns a removal button. No drag source or file URL is retained by a chip.
+@interface DockTag : DockStack
+- (instancetype)initWithItem:(DockAttachment *)item owner:(id)owner index:(NSUInteger)index;
+- (void)style:(BOOL)light;
+@end
+@implementation DockTag {
+    NSImageView *_icon;
+    NSTextField *_name, *_detail;
+    NSButton *_remove;
+}
+- (instancetype)initWithItem:(DockAttachment *)item owner:(id)owner index:(NSUInteger)index {
+    if (!(self = [super init])) return nil;
+    NSString *symbolName = @[@"doc.text",@"chevron.left.forwardslash.chevron.right",@"photo",@"link",@"text.quote"][item.kind];
+    _icon = [NSImageView imageViewWithImage:[[NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:item.detail]
+        imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium]]];
+    [self addSubview:_icon];
+    _name = [NSTextField labelWithString:item.displayName];
+    _name.lineBreakMode = item.kind == DockText ? NSLineBreakByTruncatingTail : NSLineBreakByTruncatingMiddle;
+    self.toolTip = item.previewText.length ? item.previewText : item.displayName;
+    _name.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    [self addSubview:_name];
+    if (owner) {
+        _detail = [NSTextField labelWithString:item.detail];
+        _detail.font = [NSFont systemFontOfSize:10];
+        _detail.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self addSubview:_detail];
+        _remove = button(self,owner,@selector(removeAttachment:),@"移除附件");
+        _remove.tag = index;
+        symbol(_remove,@"xmark",9);
+    }
+    return self;
+}
+- (void)style:(BOOL)light {
+    CGFloat w = NSWidth(self.bounds);
+    _icon.frame = NSMakeRect(8,6,16,16);
+    _name.frame = NSMakeRect(27,5,MAX(1,w-(_remove ? 49 : 34)),17);
+    _detail.frame = NSMakeRect(9,23,w-14,15);
+    _remove.frame = NSMakeRect(w-23,3,21,21);
+    _icon.contentTintColor = lilac(light);
+    _name.textColor = ink(light,.95);
+    _remove.contentTintColor = _detail.textColor = ink(light,.71);
+    glass(self,13,[NSColor colorWithWhite:1 alpha:light ? .58 : .09],lilac(light,.25));
+}
+@end
+
+static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) {
+    NSUInteger n = strip.subviews.count;
+    if (!n) return;
+    CGFloat w = MIN(draft ? 194. : 148.,floor((width-6*(n-1))/n));
+    CGFloat x = draft ? 0 : width - (w+6)*n + 6;
+    for (DockTag *tag in strip.subviews) {
+        tag.frame = NSMakeRect(x,0,w,draft ? 44 : 27);
+        [tag style:light];
+        x += w+6;
+    }
+}
+
 @interface DockRow : DockStack
 @property(nonatomic) DockMessage *message;
 @property(nonatomic) NSTextField *divider;
@@ -219,7 +278,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 @implementation DockRow {
     NSTextField *_copy;
     DockBookmark *_card;
-    DockStack *_echo;
+    DockStack *_echo, *_tags;
 }
 
 - (instancetype)init {
@@ -233,6 +292,12 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 
 - (void)setMessage:(DockMessage *)message {
     _message = message;
+    if (message.attachments.count) {
+        _tags = [DockStack new];
+        [self addSubview:_tags];
+        for (DockAttachment *item in message.attachments)
+            [_tags addSubview:[[DockTag alloc] initWithItem:item owner:nil index:0]];
+    }
     _copy.attributedStringValue = prose(message.text,message.fromUser ? 13.5 : 15);
     DockMemoryCard *memory = message.memory;
     if (!memory || _chip) return;
@@ -257,11 +322,20 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     CGFloat inset = _divider ? 22 : 0;
     _divider.frame = NSMakeRect(1,0,width-4,16);
     _divider.textColor = ink(light,.50);
-    _copy.frame = NSMakeRect(user ? width - w - 13 : 1, user ? 8 : inset, w, h);
+    if (_tags) {
+        _tags.frame = NSMakeRect(0,0,width,27);
+        layoutTags(_tags,width,NO,light);
+        if (!_message.text.length) {
+            _echo.hidden = _copy.hidden = YES;
+            return 27;
+        }
+        inset = 32;
+    }
+    _copy.frame = NSMakeRect(user ? width - w - 13 : 1, (user ? 8 : 0)+inset, w, h);
     h += inset;
     _echo.hidden = !user;
     if (user) {
-        _echo.frame = NSMakeRect(width-w-26,0,w+26,h+16);
+        _echo.frame = NSMakeRect(width-w-26,inset,w+26,h+16-inset);
         glass(_echo,17,lilac(light,.12),lilac(light,.14));
         return h + 16;
     }
@@ -301,7 +375,9 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     NSScrollView *_flow, *_input;
     CAGradientLayer *_edges;
     NSHashTable<DockMessage *> *_openings;
-    DockStack *_stack, *_composer;
+    DockStack *_stack, *_composer, *_tray;
+    NSMutableDictionary<NSString *,NSArray<DockAttachment *> *> *_drafts;
+    NSString *_threadID;
     DockEditor *_entry;
     NSTimer *_animation;
     CGFloat _inputHeight;
@@ -331,6 +407,10 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     _edges.colors = @[clear,solid,solid,clear];
     _flow.wantsLayer = YES;
     _flow.layer.mask = _edges;
+    _drafts = [NSMutableDictionary dictionary];
+    _threadID = service.currentConversation.identifier;
+    _tray = [DockStack new];
+    [self addSubview:_tray];
     _composer = [DockStack new];
     [self addSubview:_composer];
     _entry = [[DockEditor alloc] initWithFrame:NSMakeRect(0,0,264,20)];
@@ -344,6 +424,8 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     _entry.horizontallyResizable = NO;
     _entry.autoresizingMask = NSViewWidthSizable;
     _entry.delegate = self;
+    // Let the enclosing destination handle text drops even on first contact.
+    if ([service respondsToSelector:@selector(replyTo:attachments:update:)]) [_entry unregisterDraggedTypes];
     __weak DockChatView *weak = self;
     _entry.submit = ^{ [weak submit]; };
     _placeholder = label(_composer, @"回应栖光…", 14);
@@ -567,6 +649,8 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     _stack.subviews = @[];
     for (DockMessage *m in thread.messages) [self append:m];
     [_entry.undoManager removeAllActionsWithTarget:_entry];
+    _threadID = thread.identifier;
+    [self reloadTray];
     _entry.string = thread.draft;
     _placeholder.hidden = thread.draft.length > 0;
     _entry.selectedRange = NSMakeRange(thread.draft.length,0);
@@ -660,12 +744,16 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     BOOL follow = forceBottom || NSMaxY(visible) >= NSHeight(_stack.frame)-3;
     CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
     CGFloat bar = 26 + _inputHeight;
-    CGFloat top = [self arrangeBlade:w height:h bar:bar];
+    CGFloat extra = _tray.subviews.count ? 52 : 0;
+    CGFloat top = [self arrangeBlade:w height:h bar:bar+extra];
+    _tray.hidden = _browsing || !extra;
+    _tray.frame = NSMakeRect(0,h-bar-extra,w,44);
+    layoutTags(_tray,w,YES,_light);
     _composer.frame = NSMakeRect(0,h-bar,w,bar);
     _input.frame = NSMakeRect(17,13,w-68,_inputHeight);
     _placeholder.frame = NSMakeRect(17,13,w-68,21);
     _send.frame = NSMakeRect(w-39,bar-39,32,32);
-    _flow.frame = NSMakeRect(0,top,w,MAX(1,h-bar-top-12));
+    _flow.frame = NSMakeRect(0,top,w,MAX(1,h-bar-extra-top-12));
     constexpr CGFloat fade = 14;
     if (!CGSizeEqualToSize(_edges.bounds.size,_flow.bounds.size)) {
         [CATransaction begin];
@@ -796,11 +884,44 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     [self.window makeFirstResponder:_entry];
 }
 
+- (NSArray<DockAttachment *> *)draftAttachments { return _drafts[_threadID] ?: @[]; }
+
+- (void)reloadTray {
+    _tray.subviews = @[];
+    for (DockAttachment *item in self.draftAttachments)
+        [_tray addSubview:[[DockTag alloc] initWithItem:item owner:self index:_tray.subviews.count]];
+    _placeholder.stringValue = _tray.subviews.count == DockMaxAttachments ? @"已放满 3 个附件，回车发送" :
+        _tray.subviews.count ? @"说点什么，或直接回车发送…" : @"回应栖光…";
+}
+
+- (BOOL)attach:(NSArray<DockAttachment *> *)items {
+    if (!items.count || ![_service respondsToSelector:@selector(replyTo:attachments:update:)]) return NO;
+    _browsing = _choosing = NO;
+    NSArray *current = self.draftAttachments;
+    NSUInteger n = MIN(items.count,DockMaxAttachments-current.count);
+    _drafts[_threadID] = [current arrayByAddingObjectsFromArray:[items subarrayWithRange:NSMakeRange(0,n)]];
+    [self reloadTray];
+    [self arrange:YES];
+    return n > 0;
+}
+
+- (void)removeAttachment:(NSButton *)sender {
+    NSMutableArray *items = [self.draftAttachments mutableCopy];
+    if ((NSUInteger)sender.tag >= items.count) return;
+    [items removeObjectAtIndex:sender.tag];
+    _drafts[_threadID] = items.count ? [items copy] : nil;
+    [self reloadTray];
+    [self arrange:NO];
+}
+
 - (void)submit {
     if (_stream || _entry.hasMarkedText) return;
     NSString *text = [_entry.string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (!text.length) return;
-    [self append:[[DockMessage alloc] initWithText:text fromUser:YES memory:nil]];
+    NSArray *items = self.draftAttachments;
+    if (!text.length && !items.count) return;
+    [_drafts removeObjectForKey:_threadID];
+    [self reloadTray];
+    [self append:[[DockMessage alloc] initWithText:text fromUser:YES memory:nil attachments:items]];
     DockRow *row = [self append:[[DockMessage alloc] initWithText:@"" fromUser:NO memory:nil]];
     _entry.string = @"";
     [_entry.undoManager removeAllActionsWithTarget:_entry];
@@ -808,7 +929,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     [self resizeContent];
     NSUInteger generation = ++_generation;
     __weak DockChatView *weak = self;
-    _stream = [_service replyTo:text update:^(DockMessage *message, BOOL final) {
+    void (^update)(DockMessage *, BOOL) = ^(DockMessage *message, BOOL final) {
         DockChatView *view = weak;
         if (!view || generation != view->_generation || !view.streaming) return;
         row.message = message;
@@ -818,7 +939,8 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
             if (view.feedback) view.feedback(message.memory ? DockRemembered : DockReplied);
         }
         [view arrange:NO];
-    }];
+    };
+    _stream = items.count ? [_service replyTo:text attachments:items update:update] : [_service replyTo:text update:update];
     [self refreshStream];
     [self arrange:YES];
 }

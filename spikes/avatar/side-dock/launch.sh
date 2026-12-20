@@ -21,6 +21,10 @@ fi
 mode=${1:-perch}
 printf '%s\n' '轻点角色展开轻语，⌘⇧E 切换全高侧刃，Esc 回到栖息。' \
     '右键 → 主动搭话 → 立即预览一条搭话。⌃⌥Space 被占用时自动尝试 ⌃⌥⇧Space。' >&2
+if /usr/bin/pgrep -x -u "$UID" AetheriaSideDock >/dev/null; then
+    echo '检测到正在运行的实例。切换版本前请先从旧版右键菜单退出，未发送的草稿会随退出清空。' >&2
+fi
+echo '拖入文件、网页链接或选中文字，看到「递给栖光」后松手。每次最多 3 件，可直接回车发送。' >&2
 expanded=
 rear=
 case "$mode" in
@@ -75,7 +79,14 @@ args=(-avatarImage "$image")
 if [[ -n $back ]]; then args+=(-avatarBackImage "$back"); fi
 if [[ -n $expanded ]]; then args+=(-expandedAvatarImage "$expanded"); fi
 if [[ -n $rear ]]; then args+=(-expandedAvatarBackImage "$rear"); fi
-if [[ -n $expressions ]]; then args+=(-expressionDir "$expressions"); fi
+if [[ -n $expressions ]]; then
+    args+=(-expressionDir "$expressions")
+    count=0
+    for slot in "$expressions"/{perch-{curious,happy,blink},rest-{listening,thinking,happy,blink}}.png; do
+        if [[ -r $slot ]]; then count=$((count+1)); fi
+    done
+    if [[ -n $expanded ]]; then echo "已发现双姿态基图，配套表情 $count/7。右键「外观」可切换情绪氛围光影。" >&2; fi
+fi
 for png in "$image" "$back" "$expanded" "$rear"; do
     if [[ -n $png && ! -r $png ]]; then echo "Cannot read $png" >&2; exit 1; fi
 done

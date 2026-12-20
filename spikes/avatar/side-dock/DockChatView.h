@@ -15,5 +15,8 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic, readonly) BOOL streaming;
 - (void)showStatus:(DockExpressionState)state;
 - (void)receiveOpening:(DockMessage *)message;
+@property(nonatomic, readonly) NSArray<DockAttachment *> *draftAttachments;
+- (BOOL)attach:(NSArray<DockAttachment *> *)items;
+- (void)removeAttachment:(NSButton *)sender;
 - (void)stop;
 @end

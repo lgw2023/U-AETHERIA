@@ -1,5 +1,19 @@
 #import "DockChatService.h"
 
+@implementation DockAttachment
+- (instancetype)initWithKind:(DockAttachmentKind)kind name:(NSString *)name detail:(NSString *)detail
+                     preview:(NSString *)preview thumbnail:(NSImage *)thumbnail {
+    if ((self = [super init])) {
+        _kind = kind;
+        _displayName = [name copy];
+        _detail = [detail copy];
+        _previewText = [preview copy];
+        _thumbnailImage = [(id)thumbnail copy];
+    }
+    return self;
+}
+@end
+
 @implementation DockTechDetail
 - (instancetype)initWithModel:(NSString *)model route:(NSString *)route persona:(NSString *)persona {
     if ((self = [super init])) {
@@ -26,10 +40,15 @@
 
 @implementation DockMessage
 - (instancetype)initWithText:(NSString *)text fromUser:(BOOL)user memory:(DockMemoryCard *)memory {
+    return [self initWithText:text fromUser:user memory:memory attachments:@[]];
+}
+- (instancetype)initWithText:(NSString *)text fromUser:(BOOL)user memory:(DockMemoryCard *)memory
+                 attachments:(NSArray<DockAttachment *> *)attachments {
     if ((self = [super init])) {
         _text = [text copy];
         _fromUser = user;
         _memory = memory;
+        _attachments = [attachments copy];
     }
     return self;
 }

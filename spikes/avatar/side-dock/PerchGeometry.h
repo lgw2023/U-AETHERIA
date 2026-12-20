@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace perch {
-constexpr CGFloat width = 132, height = 260, depth = 57, lift = 12;
+constexpr CGFloat width = 132, height = 260, depth = 57, lift = 12, pocket = 24;
 
 inline NSRect pillFrame(NSRect safe, NSRect perch, PerchDockSide side, CGFloat h = 76) {
     CGFloat available = side == PerchRight ? NSMinX(perch)-NSMinX(safe) : NSMaxX(safe)-NSMaxX(perch);

@@ -85,6 +85,11 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     plate.contents = CFBridgingRelease(CGBitmapContextCreateImage(c));
     CGContextRelease(c);
     CGColorSpaceRelease(rgb);
+    CALayer *tint = [CALayer layer], *mask = [CALayer layer];
+    mask.contents = plate.contents;
+    tint.frame = mask.frame = plate.bounds;
+    tint.mask = mask;
+    [plate addSublayer:tint];
     return plate;
 }
 
@@ -92,7 +97,10 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     NSVisualEffectView *_glass;
     NSView *_surface;
     CALayer *_interior;
-    CAGradientLayer *_reflection;
+    CAGradientLayer *_reflection, *_aura;
+    CAShapeLayer *_reception;
+    CATextLayer *_hint;
+    DockExpressionState _tone;
     PerchAvatarLayer *_avatar, *_rest;
     CALayer *_restBack, *_restContact, *_gripLight, *_palmLight;
     CAGradientLayer *_mist, *_rim, *_glint;
@@ -247,6 +255,12 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _bloom.name = @"bloom";
     _bloom.bounds = CGRectMake(0, 0, 136, 170);
     [interior addSublayer:_bloom];
+    _auraEnabled = YES;
+    _aura = [CAGradientLayer layer];
+    _aura.type = kCAGradientLayerRadial;
+    _aura.startPoint = CGPointMake(.5,.5);
+    _aura.endPoint = CGPointMake(1,1);
+    [interior addSublayer:_aura];
 
     // The portrait covers its duplicate. Only the silhouette's soft contact
     // shadow spills onto the glass, never into the transparent margin.
@@ -313,6 +327,21 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _glint.mask = _glintMask;
     [root addSublayer:_glint];
 
+    _reception = [CAShapeLayer layer];
+    _reception.fillColor = nil;
+    _reception.lineWidth = 1.7;
+    _reception.shadowOffset = CGSizeZero;
+    _reception.shadowRadius = 5;
+    _reception.shadowOpacity = .65;
+    _reception.contentsScale = 3;
+    [root addSublayer:_reception];
+    _hint = [CATextLayer layer];
+    _hint.alignmentMode = kCAAlignmentCenter;
+    _hint.contentsScale = 3;
+    _hint.cornerRadius = 11;
+    _hint.zPosition = 2;
+    [root addSublayer:_hint];
+
     _beacon = [CALayer layer];
     _beacon.name = @"beacon";
     _beacon.bounds = CGRectMake(0, 0, 28, 28);
@@ -366,16 +395,108 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _line.lineWidth = 1;
     _halo.lineWidth = light ? 1.35 : 1;
     _halo.strokeColor = (__bridge CGColorRef)color(light ? 0x605580 : 0xb6a6ff, light ? .49 : .37);
-    _halo.shadowColor = (__bridge CGColorRef)color(light ? 0x695693 : 0xb397ff, 1);
-    _rim.locations = nil;
-    _rim.colors = light ? @[color(0xffffff, 1), color(0xffffff, 1)]
-        : @[color(0xada1ff, 0), color(0xc7baff, .94), color(0xffffff, 1),
-            color(0xd7ceff, .96), color(0xffffff, 1), color(0xada1ff, 0)];
-    if (!light) _rim.locations = @[@0, @0.19, @0.34, @0.54, @0.73, @1];
+    _rim.locations = @[@0, @0.19, @0.34, @0.54, @0.73, @1];
+    _reception.strokeColor = _reception.shadowColor = (__bridge CGColorRef)color(light ? 0x298caa : 0x98f4f4,.88);
+    _hint.backgroundColor = (__bridge CGColorRef)color(light ? 0xf3ffff : 0x202644,.94);
+    _hint.string = [[NSAttributedString alloc] initWithString:@"✦ 递给栖光" attributes:@{
+        NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName:light ? [NSColor colorWithSRGBRed:.12 green:.26 blue:.39 alpha:1]
+                                            : [NSColor colorWithSRGBRed:.75 green:.99 blue:1 alpha:1],
+        NSBaselineOffsetAttributeName:@(-3)
+    }];
+    [self refreshAura];
     _beacon.contents = glowImage(YES, light);
     _bloom.contents = glowImage(NO, light);
     [self displayExtension:_amount];
 }
+
+// Blink swaps artwork only. Interpolate from the visible color when another
+// mood interrupts a fade. The base mist and the text palette stay untouched.
+- (void)refreshAura {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    DockExpressionState state = _auraEnabled ? _tone : DockExpressionNeutral;
+    static const unsigned dark[] = {0xb397ff,0x96cbff,0x9485ff,0xffd598,0x80f2ee};
+    static const unsigned pale[] = {0x695693,0x548ecd,0x5543bb,0xc18337,0x248f9e};
+    unsigned tint = (_light ? pale : dark)[state];
+    BOOL classic = state == DockExpressionNeutral;
+    auto change = [&](CALayer *layer, NSString *key, id value) {
+        if (!layer) return;
+        id old = [layer valueForKey:key];
+        if (_motionPaused) [layer removeAnimationForKey:key];
+        if ([old isEqual:value]) return;
+        if (!_motionPaused && old) {
+            CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:key];
+            a.fromValue = [(layer.presentationLayer ?: layer) valueForKey:key];
+            a.toValue = value;
+            a.duration = .29;
+            a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            [layer addAnimation:a forKey:key];
+        }
+        [layer setValue:value forKey:key];
+    };
+    change(_halo,@"shadowColor",color(tint,1));
+    id accent = color(classic ? (_light ? 0xffffff : 0xd7ceff) : tint, _light ? 1 : .96);
+    id white = color(0xffffff,1);
+    id end = _light ? white : color(0xada1ff,0);
+    change(_rim,@"colors",@[end,_light ? white : color(0xc7baff,.94),white,accent,classic ? white : accent,end]);
+    change(_aura,@"colors",@[color(tint,classic ? 0 : (_light ? .14 : .21)),color(tint,0)]);
+    id wash = color(tint,classic ? 0 : .65);
+    change(_gripLight.sublayers.firstObject,@"backgroundColor",wash);
+    change(_palmLight.sublayers.firstObject,@"backgroundColor",wash);
+    [_reflection removeAnimationForKey:@"flow"];
+    [_reception removeAnimationForKey:@"breathe"];
+    if (!_motionPaused && state == DockExpressionThinking) {
+        CABasicAnimation *flow = [CABasicAnimation animationWithKeyPath:@"locations"];
+        flow.fromValue = @[@0,@.12,@.24,@.46,@1];
+        flow.toValue = @[@0,@.56,@.74,@.90,@1];
+        flow.duration = 3.6;
+        flow.repeatCount = HUGE_VALF;
+        flow.autoreverses = YES;
+        flow.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [_reflection addAnimation:flow forKey:@"flow"];
+    }
+    if (!_motionPaused && _feeding) {
+        CABasicAnimation *breath = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        breath.fromValue = @.64;
+        breath.toValue = @1;
+        breath.duration = 1.15;
+        breath.autoreverses = YES;
+        breath.repeatCount = HUGE_VALF;
+        [_reception addAnimation:breath forKey:@"breathe"];
+    }
+    [CATransaction commit];
+}
+
+- (void)setAuraEnabled:(BOOL)enabled {
+    _auraEnabled = enabled;
+    [self refreshAura];
+}
+
+- (void)setFeeding:(BOOL)feeding {
+    if (_feeding == feeding) return;
+    _feeding = feeding;
+    [self syncBlink];
+    [self showExpression:feeding ? DockExpressionCurious : _mood];
+    [self displayExtension:_amount];
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+    // Route the entire destination including NSTextView through the feed path.
+    if (_feeding && NSPointInRect(point,self.frame)) return self;
+    return [super hitTest:point];
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { return [self draggingUpdated:sender]; }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    return _feedTarget ? [_feedTarget draggingUpdated:sender] : NSDragOperationNone;
+}
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
+    return [self draggingUpdated:sender] != NSDragOperationNone;
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender { return [_feedTarget performDragOperation:sender]; }
+- (void)draggingExited:(id<NSDraggingInfo>)sender { [_feedTarget draggingExited:sender]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)sender { [_feedTarget draggingEnded:sender]; }
 
 - (void)showExpression:(DockExpressionState)state {
     CGFloat duration = _motionPaused ? 0 :
@@ -387,6 +508,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     [_avatar showSlot:state contact:_contact back:_back duration:duration];
     [_rest showSlot:state contact:_restContact back:_restBack duration:duration];
     if (state != DockExpressionBlink) {
+        _tone = state;
+        [self refreshAura];
         unsigned tint = state == DockExpressionHappy ? 0xffc486 :
             state == DockExpressionCurious ? 0xffdbac :
             state == DockExpressionListening ? 0xc8acff :
@@ -407,7 +530,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 }
 
 - (void)syncBlink {
-    BOOL active = !_motionPaused && ((_expansion == 1 && (_rest ?: _avatar).hasBlink) ||
+    BOOL active = !_feeding && !_motionPaused && ((_expansion == 1 && (_rest ?: _avatar).hasBlink) ||
         (!_expansion && _hoveringPerch && _avatar.hasBlink));
     if (!active) {
         [_blink invalidate];
@@ -438,11 +561,11 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     [_releaseMood invalidate];
     _releaseMood = nil;
     _mood = state;
-    if (_expression != DockExpressionBlink && state != _expression) [self showExpression:state];
+    if (!_feeding && _expression != DockExpressionBlink && state != _expression) [self showExpression:state];
     if (!hold) return;
     __weak PerchView *weak = self;
     _releaseMood = [NSTimer scheduledTimerWithTimeInterval:hold repeats:NO block:^(NSTimer *) {
-        [weak setMood:DockExpressionNeutral hold:0];
+        [weak setMood:weak.chat.streaming ? DockExpressionThinking : DockExpressionNeutral hold:0];
     }];
 }
 
@@ -527,9 +650,10 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _motionPaused = paused;
     [self syncBlink];
     _chat.reducedMotion = paused;
+    [self refreshAura];
     if (paused) {
         [self respond:_chat.streaming ? DockThinking : DockQuiet];
-        [self showExpression:_mood];
+        [self showExpression:_feeding ? DockExpressionCurious : _mood];
         for (CALayer *layer in @[_avatar, _contact, _beacon]) [layer removeAnimationForKey:@"breath"];
         [_back removeAnimationForKey:@"breath"];
         [_palmLight removeAllAnimations];
@@ -588,7 +712,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     chat.hidden = YES;
     chat.light = _light;
     chat.reducedMotion = _motionPaused;
-    [self addSubview:chat];
+    if (chat) [self addSubview:chat];
 }
 
 - (void)setExpansion:(CGFloat)value {
@@ -666,18 +790,18 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _restBack.opacity = .56*fade;
 
     // Only show the caustics when their cut is actually touching glass.
-    _gripLight.opacity = MAX(0.,1-10*t)*(.39+.48*_amount/lift);
+    _gripLight.opacity = MAX(0.,1-10*t)*(.39+.48*MIN(1.,_amount/lift));
     _palmLight.position = _rest.position;
     _palmLight.affineTransform = CGAffineTransformMakeScale(restScale,-restScale);
     _palmLight.opacity = self.palmIntensity * MAX(0.,1-14*(1-t));
 }
 
 - (void)displayExtension:(CGFloat)amount {
-    _amount = std::clamp(amount, 0., lift);
+    _amount = std::clamp(amount, 0., _feeding || _amount > lift ? pocket : lift);
     amount = _amount;
     PerchDockSide side = _dockSide;
     CGFloat sign = direction(side);
-    CGFloat progress = amount / lift;
+    CGFloat progress = MIN(1., amount / lift);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     CGFloat t = _expansion;
@@ -714,6 +838,16 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _line.position = CGPointMake(w / 2 + (_light ? .55 * sign : 0), h / 2);
     _line.path = curve;
     _halo.path = curve;
+    _reception.hidden = !_feeding;
+    _reception.frame = self.bounds;
+    if (_feeding && t == 1) {
+        CGRect inset = CGRectMake(side == PerchLeft ? 6 : margin+6,39,w-margin-12,h-39-(dual ? ledge : 76)-7);
+        CGPathRef frame = CGPathCreateWithRoundedRect(inset,28,28,nullptr);
+        _reception.path = frame;
+        CGPathRelease(frame);
+    } else _reception.path = curve;
+    _hint.hidden = !_feeding || t > 0;
+    _hint.frame = CGRectMake(side == PerchLeft ? 3 : w-75,48,72,22);
     // A broader light source gives the rim a soft falloff without widening its hit area.
     CGPathRef glow = CGPathCreateCopyByStrokingPath(curve, nullptr, 5, kCGLineCapButt, kCGLineJoinRound, 1);
     _halo.shadowPath = glow;
@@ -725,7 +859,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     CGFloat lean = _motionPaused ? 0 : progress * (1 - t);
     auto mirror = [=](CGFloat x) { return side == PerchLeft ? w - x : x; };
     if (dual) {
-        [self placePoses:t lean:lean];
+        [self placePoses:t lean:lean * MAX(1.,amount/lift)];
     } else {
         CGFloat shoulder = margin + 17 + (_registeredPair ? 0 : (side == PerchLeft ? 12 : 10));
         CGPoint position = CGPointMake(mirror(mix(_anchor.x - 8 * lean, shoulder, t)),
@@ -740,11 +874,13 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     }
     _mist.startPoint = CGPointMake(side == PerchLeft ? .1 : .9, 1);
     _mist.endPoint = CGPointMake(side == PerchLeft ? .4 : .6, 0);
-    _beacon.hidden = t > 0;
+    _beacon.hidden = t > 0 || _feeding;
     CGPoint origin = dual ? glintPoint(amount, side, _motionPaused) : CGPointMake(dockX(112,side),69);
     if (side == PerchLeft) origin.x += w-width;
-    _beacon.position = _ripple.position = CGPointMake(mix(origin.x,mirror(margin + 76),t),
+    _beacon.position = CGPointMake(mix(origin.x,mirror(margin + 76),t),
                                                      mix(origin.y,h-66,t));
+    _ripple.position = CGPointMake(mix(origin.x,mirror(margin+76),t),
+                                   mix(origin.y,h-(dual ? ledge : 76)-13,t));
     if (dual && !t) {
         CGFloat scale = _motionPaused ? 1 : 1+.16*progress;
         _beacon.affineTransform = CGAffineTransformMakeScale(scale,scale);
@@ -768,6 +904,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     CGFloat lightY = _palmLight ? ledge : 92 + (dual ? restInset : 0);
     _bloom.position = CGPointMake(mirror(mix(width-depth-amount+14, lightX, t)),mix(height/2,h-lightY,t));
     if (_palmLight) _bloom.bounds = CGRectMake(0,0,136+36*t,170-98*t);
+    _aura.bounds = CGRectMake(0,0,160+224*t,184-44*t);
+    _aura.position = CGPointMake(mirror(mix(width-depth-amount+18,margin+154,t)),mix(height/2,h-lightY,t));
     _bloom.opacity = (_light ? .19 : .39) * progress;
     _rim.opacity = _light ? .91 + .09 * progress : .64 + .36 * progress;
     _halo.shadowRadius = 3 + 4 * progress;

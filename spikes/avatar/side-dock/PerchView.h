@@ -20,7 +20,8 @@
 @property(nonatomic) CGFloat expansion;
 @property(nonatomic) PerchAppearance materialMode;
 @property(nonatomic) PerchDockSide dockSide;
-@property(nonatomic) BOOL motionPaused;
+@property(nonatomic) BOOL motionPaused, feeding, auraEnabled;
+@property(nonatomic, weak) id<NSDraggingDestination> feedTarget;
 @property(nonatomic) BOOL hoveringRest, whispering, hoveringPerch;
 @property(nonatomic, readonly) DockExpressionState expression;
 - (void)showExpression:(DockExpressionState)state;

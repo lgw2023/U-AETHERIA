@@ -1,3 +1,4 @@
+#import "DockFeed.h"
 #import "ExpressionAudit.h"
 #import <Carbon/Carbon.h>
 #include <mach/mach.h>
@@ -35,7 +36,25 @@
 }
 @end
 
+@interface FeedFixture : NSObject
+@property(nonatomic) NSPasteboard *draggingPasteboard;
+@property(nonatomic) NSPoint draggingLocation;
+@end
+@implementation FeedFixture
+- (instancetype)init {
+    if ((self = [super init])) _draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+    return self;
+}
+- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationCopy; }
+- (void)setString:(NSString *)value type:(NSPasteboardType)type {
+    [_draggingPasteboard clearContents];
+    assert([_draggingPasteboard setString:value forType:type]);
+}
+- (void)dealloc { [_draggingPasteboard releaseGlobally]; }
+@end
+
 @interface PerchPanel (Tests)
+- (void)observeDrag:(NSPoint)point;
 - (NSMenu *)perchMenu;
 - (void)motionChanged:(NSNotification *)note;
 - (void)toggleHotKey:(id)sender;
@@ -1169,6 +1188,161 @@ void testProactive() {
 
 // Optional foreground-session soak. Exercise the production panel before
 // sampling so text insertion, the animation timer and the stream all ran.
+void testAura() {
+    PerchView *v = [[PerchView alloc] initWithImages:@{}];
+    v.motionPaused = NO;
+    CAGradientLayer *rim = [v valueForKey:@"rim"], *aura = [v valueForKey:@"aura"];
+    CAGradientLayer *edge = [v valueForKey:@"reflection"];
+    for (PerchAppearance mode : {PerchLight,PerchDark}) {
+        v.materialMode = mode;
+        NSMutableSet *tones = [NSMutableSet set];
+        NSArray *classic = rim.colors;
+        for (NSInteger i = 0; i < DockExpressionBlink; ++i) {
+            [v showExpression:(DockExpressionState)i];
+            [tones addObject:rim.colors];
+            if (i) assert(fabs([aura animationForKey:@"colors"].duration-.29)<.001);
+            assert(([edge animationForKey:@"flow"] != nil) == (i == DockExpressionThinking));
+            assert(![v valueForKey:@"releaseMood"] && ![v valueForKey:@"blink"]);
+        }
+        assert(tones.count == 5);
+        NSArray *before = rim.colors;
+        [v showExpression:DockExpressionBlink];
+        assert([rim.colors isEqual:before]);
+        v.auraEnabled = NO;
+        assert([rim.colors isEqual:classic]);
+        v.auraEnabled = YES;
+        [v showExpression:DockExpressionNeutral];
+    }
+    v.motionPaused = YES;
+    [v showExpression:DockExpressionThinking];
+    assert(!rim.animationKeys.count && !edge.animationKeys.count && !aura.animationKeys.count);
+    NSArray *thinking = rim.colors;
+    v.feeding = YES;
+    assert(![rim.colors isEqual:thinking] && ![(CALayer *)[v valueForKey:@"reception"] animationKeys].count);
+    v.feeding = NO;
+}
+
+void testFeed() {
+    NSString *domain = [@"org.uaetheria.side-dock.feed." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    DockMockChatService *service = [DockMockChatService new];
+    DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:service];
+    CountingView *v = [[CountingView alloc] initWithImages:@{}];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:v preferences:prefs];
+    [p connectChat:service];
+    [p connectProactive:mock];
+    [p present];
+    v.motionPaused = YES;
+    [p updatePointer:{-50000,-50000}];
+    v.probes = 0;
+    for (int i=0;i<10000;++i) [p observeDrag:{-50000.-i,0}];
+    assert(!v.probes && p.ignoresMouseEvents);
+    assert(v.auraEnabled && [v.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL]);
+    NSMenu *appearance = [p.perchMenu itemWithTitle:@"外观"].submenu;
+    [appearance performActionForItemAtIndex:[appearance indexOfItemWithTitle:@"情绪氛围光影"]];
+    assert(!v.auraEnabled && ![prefs boolForKey:@"moodAura"]);
+    [appearance performActionForItemAtIndex:[appearance indexOfItemWithTitle:@"情绪氛围光影"]];
+    assert(v.auraEnabled && [prefs boolForKey:@"moodAura"]);
+
+    FeedFixture *drag = [FeedFixture new];
+    NSPasteboard *board = drag.draggingPasteboard;
+    drag.draggingLocation = NSMakePoint(103,130);
+    id<NSDraggingInfo> info = (id)drag;
+    [board setString:@"rejected" forType:@"org.uaetheria.side-dock.tests.unsupported"];
+    assert(![v draggingEntered:info] && !v.feeding);
+    [drag setString:@"javascript:alert(1)" type:NSPasteboardTypeURL];
+    assert(!DockReadFeed(board,3).count);
+    [drag setString:@"https://example.org/path?secret=hidden" type:NSPasteboardTypeURL];
+    DockAttachment *url = DockReadFeed(board,3).firstObject;
+    assert(url.kind == DockLink && [url.displayName isEqual:@"example.org"] && [url.previewText isEqual:@"https://example.org/path"]);
+    [drag setString:@"fixture" type:NSPasteboardTypePNG];
+    assert(DockReadFeed(board,3).firstObject.kind == DockImage);
+    NSString *longText = [@"晚舟" stringByPaddingToLength:239 withString:@"月" startingAtIndex:0];
+    [drag setString:[longText stringByAppendingString:@"🌙尾"] type:NSPasteboardTypeString];
+    DockAttachment *text = DockReadFeed(board,3).firstObject;
+    assert(text.kind == DockText && [text.previewText hasSuffix:@"🌙"] && text.previewText.length==241);
+    for (PerchDockSide side : {PerchRight,PerchLeft}) {
+        NSMenuItem *item = [NSMenuItem new];
+        item.tag = side;
+        [p selectSide:item];
+        drag.draggingLocation = NSMakePoint(perch::dockX(103,side),130);
+        [mock preview];
+        assert([p valueForKey:@"pill"]);
+        assert([v draggingEntered:info] == NSDragOperationCopy && v.feeding && !p.ignoresMouseEvents);
+        assert(mock.lastReceipt == DockWhisperSuppressed && ![p valueForKey:@"pill"]);
+        assert(v.expression == DockExpressionCurious && [[v valueForKey:@"amount"] doubleValue] == 24);
+        [v draggingExited:info];
+        assert(!v.feeding && p.ignoresMouseEvents && ![p valueForKey:@"motion"]);
+        assert([v draggingEntered:info]);
+        [v draggingEnded:info];
+        assert(!v.feeding && p.ignoresMouseEvents && v.expression==DockExpressionNeutral);
+    }
+    for (NSString *suffix in @[@"pdf",@"png",@"swift",@"url",@"text"]) {
+        NSString *file = [NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:suffix]];
+        DockAttachmentKind expected;
+        if ([suffix isEqual:@"url"]) {
+            [drag setString:@"https://example.org/" type:NSPasteboardTypeURL];
+            expected = DockLink;
+        } else if ([suffix isEqual:@"text"]) {
+            [drag setString:@"晚舟泊在这里" type:NSPasteboardTypeString];
+            expected = DockText;
+        } else {
+            assert([@"metadata only" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+            [drag setString:[NSURL fileURLWithPath:file].absoluteString type:NSPasteboardTypeFileURL];
+            expected = [suffix isEqual:@"pdf"] ? DockFile : [suffix isEqual:@"png"] ? DockImage : DockCode;
+        }
+        assert([v draggingEntered:info] && [v prepareForDragOperation:info] && [v performDragOperation:info]);
+        assert(p.expanded && !p.blade && !v.feeding && p.firstResponder == v.chat.editor);
+        assert(v.expression == DockExpressionHappy && v.chat.draftAttachments.count == 1);
+        DockAttachment *tag = v.chat.draftAttachments.firstObject;
+        assert(tag.kind == expected && !tag.thumbnailImage && tag.detail.length);
+        if (expected != DockText && expected != DockLink) {
+            assert(!tag.previewText.length && [tag.displayName isEqual:file.lastPathComponent]);
+            assert([NSFileManager.defaultManager removeItemAtPath:file error:nil]);
+        }
+        if (expected == DockText) break;
+        press(v.chat,@"移除附件");
+        assert(!v.chat.draftAttachments.count);
+        [p collapse];
+    }
+    drag.draggingLocation = [v.chat.editor convertPoint:NSMakePoint(10,10) toView:nil];
+    [drag setString:@"https://example.org" type:NSPasteboardTypeURL];
+    assert([v draggingEntered:info] && [v hitTest:drag.draggingLocation] == v);
+    assert([v performDragOperation:info] && v.chat.draftAttachments.count==2 && !v.chat.editor.string.length);
+    [p toggleBlade];
+    drag.draggingLocation = NSMakePoint(150,NSMidY(v.bounds));
+    [drag setString:@"第三件" type:NSPasteboardTypeString];
+    assert([v draggingEntered:info] && [v performDragOperation:info] && p.blade);
+    assert(![v performDragOperation:info] && v.chat.draftAttachments.count==3);
+    press(v.chat,@"切换会话");
+    press(v.chat,@"日常碎片");
+    assert(!v.chat.draftAttachments.count);
+    assert([v.chat attach:@[url]]);
+    press(v.chat,@"切换会话");
+    press([v.chat valueForKey:@"threads"],@"晚舟的故事");
+    assert(v.chat.draftAttachments.count==3 && v.chat.draftAttachments.firstObject.kind == DockText);
+    press(v.chat,@"移除附件");
+    assert(v.chat.draftAttachments.count==2 && v.chat.draftAttachments.firstObject.kind == DockLink);
+    [v.chat.editor keyDown:key(p,36)];
+    DockMessage *sent = service.initialMessages.lastObject;
+    assert(sent.fromUser && !sent.text.length && sent.attachments.count==2 && !v.chat.draftAttachments.count);
+    assert(v.chat.streaming && !findControl(v.chat,@"移除附件"));
+    spin(3.6);
+    assert(!v.chat.streaming && [service.initialMessages.lastObject.text containsString:@"example.org"]);
+    assert([v.chat attach:@[text]]);
+    v.chat.editor.string = @"想起来了吗";
+    [v.chat.editor keyDown:key(p,36)];
+    assert(service.initialMessages.lastObject.attachments.count==1 && service.initialMessages.lastObject.text.length);
+    spin(4.1);
+    assert(!v.chat.streaming && [service.initialMessages.lastObject.memory.title isEqual:@"晚舟"]);
+    assert(![[prefs persistentDomainForName:domain].description containsString:@"example.org"]);
+    [p close];
+    assert(!v.feedTarget && !v.chat && !v.registeredDraggedTypes.count);
+    [prefs removePersistentDomainForName:domain];
+}
+
 void residency(NSString *path, NSString *expanded, NSString *slots, double duration) {
     NSString *domain = [@"org.uaetheria.side-dock.soak." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
@@ -1182,6 +1356,14 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
     NSLog(@"dual pose %d, loaded %lu expression slots",view.dualPose,(unsigned long)view.slotCount);
     if (slots) {
         assert(view.slotCount);
+        if (view.slotCount == 7 && expanded) {
+            for (DockExpressionState state : {DockExpressionHappy,DockExpressionBlink})
+                assert([view hasSlot:state resting:NO] && [view hasSlot:state resting:YES]);
+            assert([view hasSlot:DockExpressionCurious resting:NO] &&
+                   [view hasSlot:DockExpressionListening resting:YES] &&
+                   [view hasSlot:DockExpressionThinking resting:YES]);
+            NSLog(@"PASS two base poses + seven expression slots");
+        }
         double longest = 0;
         for (int i=0;i<60;++i) {
             auto state = (DockExpressionState)(i%6);
@@ -1250,24 +1432,59 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
         spin(1);
         checkQuiet(panel,view);
     }
+    @autoreleasepool {
+        FeedFixture *drag = [FeedFixture new];
+        [drag setString:@"晚舟的灯" type:NSPasteboardTypeString];
+        drag.draggingLocation = NSMakePoint(110,130);
+        id<NSDraggingInfo> info = (id)drag;
+        assert([view draggingEntered:info]);
+        spin(.45);
+        assert(view.feeding && view.expression==DockExpressionCurious && !panel.ignoresMouseEvents);
+        assert([view performDragOperation:info]);
+        spin(.65);
+        assert(view.expression==DockExpressionHappy && view.chat.draftAttachments.count==1);
+        assert(!view.feeding && panel.expanded && panel.firstResponder == view.chat.editor);
+        [view.chat.editor insertText:@"还记得吗" replacementRange:NSMakeRange(NSNotFound,0)];
+        assert(view.expression==DockExpressionListening);
+        [view.chat.editor keyDown:key(panel,36)];
+        assert(view.expression==DockExpressionThinking && !view.chat.draftAttachments.count);
+        for (int i=0;i<200 && view.chat.streaming;++i) spin(.025);
+        assert(!view.chat.streaming && view.expression==DockExpressionHappy && chat.initialMessages.lastObject.memory);
+        spin(2);
+        if (view.expression==DockExpressionBlink) spin(.2);
+        assert(view.expression==DockExpressionNeutral);
+        [panel sendEvent:key(panel,53)];
+        spin(1);
+        checkQuiet(panel,view);
+        NSLog(@"PASS feed → happy → listening → thinking → memory → neutral → Esc");
+    }
     auto cpu = [] {
         struct rusage r{};
         assert(!getrusage(RUSAGE_SELF,&r));
         return r.ru_utime.tv_sec + r.ru_stime.tv_sec + (r.ru_utime.tv_usec + r.ru_stime.tv_usec)/1e6;
     };
-    NSLog(@"blade → Esc → rest, %@, start %.0f s",panel.perchMenu.itemArray[1].title,duration);
+    NSLog(@"feed → Esc → rest, %@, start %.0f s",panel.perchMenu.itemArray[1].title,duration);
     double start = CACurrentMediaTime(), baseline = cpu();
-    NSTimer *sample = [NSTimer scheduledTimerWithTimeInterval:60 repeats:YES block:^(NSTimer *timer) {
+    NSMutableArray<NSNumber *> *samples = [NSMutableArray array];
+    NSTimer *sample = [NSTimer scheduledTimerWithTimeInterval:15 repeats:YES block:^(NSTimer *timer) {
         double elapsed = CACurrentMediaTime()-start, consumed = cpu()-baseline;
         mach_task_basic_info_data_t info{};
         mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
         assert(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS);
-        NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) resident %.2f MiB",elapsed,consumed,
-              consumed*100/MAX(elapsed,1.),info.resident_size/1048576.);
+        task_vm_info_data_t vm{};
+        count = TASK_VM_INFO_COUNT;
+        assert(task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS);
+        [samples addObject:@(vm.phys_footprint/1048576.)];
+        NSLog(@"elapsed %.3f cpu %.4f (%.4f%%) RSS %.2f MiB physical footprint %.2f MiB",elapsed,consumed,
+              consumed*100/MAX(elapsed,1.),info.resident_size/1048576.,samples.lastObject.doubleValue);
         checkQuiet(panel,view);
         assert(view.expression == DockExpressionNeutral && ![view valueForKey:@"blink"]);
         assert(![panel valueForKey:@"expiry"] && ![mock valueForKey:@"demo"]);
         if (elapsed >= duration) {
+            [samples sortUsingSelector:@selector(compare:)];
+            NSUInteger n = samples.count;
+            NSLog(@"median footprint %.2f MiB (%lu samples)",
+                  (samples[n/2].doubleValue+samples[(n-1)/2].doubleValue)/2,n);
             [timer invalidate];
             [NSApp stop:nil];
             [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
@@ -1280,6 +1497,7 @@ void residency(NSString *path, NSString *expanded, NSString *slots, double durat
     [panel close];
     [prefs removePersistentDomainForName:domain];
     assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
+    assert(!view.feedTarget && !view.feeding && !view.chat && !view.registeredDraggedTypes.count);
     for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"buttonMonitor",@"localMonitor",@"hotKey"])
         assert(![panel valueForKey:key]);
     assert(![view valueForKey:@"releaseMood"] && ![view valueForKey:@"blink"]);
@@ -1490,6 +1708,9 @@ int main() {
                       [args[1] isEqual:@"--idle-180"] ? 180 : 1800);
             return 0;
         }
+        testAura();
+        testFeed();
+        puts("PASS five tones, static fallback, drag gates, four payloads, cap, isolated drafts, attachment-only and memory");
         testProactive();
         puts("PASS proactive non-key, mirror, pass-through, pause, timeout, mute, lock, opening and draft");
         testEditingFocus();

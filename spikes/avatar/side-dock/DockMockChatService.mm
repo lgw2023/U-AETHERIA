@@ -137,10 +137,38 @@
 }
 
 - (id<DockTurnStream>)replyTo:(NSString *)prompt update:(void (^)(DockMessage *, BOOL))update {
+    return [self replyTo:prompt attachments:@[] update:update];
+}
+
+- (id<DockTurnStream>)replyTo:(NSString *)prompt attachments:(NSArray<DockAttachment *> *)attachments
+                       update:(void (^)(DockMessage *, BOOL))update {
     DockMockStream *stream = [DockMockStream new];
     DockMessage *answer = [self answer:prompt];
+    if (attachments.count) {
+        DockAttachment *first = attachments.firstObject;
+        NSString *name = first.displayName;
+        if (name.length > 16)
+            name = [[name substringToIndex:NSMaxRange([name rangeOfComposedCharacterSequenceAtIndex:14])]
+                    stringByAppendingString:@"…"];
+        NSString *line;
+        switch (first.kind) {
+            case DockImage: line = @"收到这张图啦。想先聊构图，还是一起挑一组配色？"; break;
+            case DockCode: line = @"「%@」收好啦。把最拿不准的几行贴过来，我们一起过一遍？"; break;
+            case DockFile: line = @"「%@」这个标题让我有点好奇。哪一页最想和我聊聊？"; break;
+            case DockLink: line = @"在 %@ 遇见什么有意思的了？说给我听听吧。"; break;
+            case DockText: line = @"你摘的「%@」，读到这里时想起了什么？"; break;
+        }
+        NSMutableString *context = [prompt mutableCopy];
+        for (DockAttachment *item in attachments) {
+            [context appendFormat:@" %@ %@",item.displayName,item.previewText];
+        }
+        DockMemoryCard *memory = [self answer:context].memory;
+        NSString *reply = [NSString stringWithFormat:line,name];
+        if (memory) reply = [NSString stringWithFormat:@"看到「%@」，我又想起晚舟了。要一起接着写吗？",name];
+        answer = [[DockMessage alloc] initWithText:reply fromUser:NO memory:memory];
+    }
     DockThread *thread = _recent.firstObject;
-    [thread.messages addObject:[[DockMessage alloc] initWithText:prompt fromUser:YES memory:nil]];
+    [thread.messages addObject:[[DockMessage alloc] initWithText:prompt fromUser:YES memory:nil attachments:attachments]];
     thread.draft = @"";
     NSUInteger index = thread.messages.count;
     __block NSUInteger cursor = 0;

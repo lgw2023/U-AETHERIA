@@ -1,3 +1,4 @@
+#import "DockFeed.h"
 #import "DockHotKey.h"
 #import "DockProactiveService.h"
 #import "DockWhisperPanel.h"
@@ -13,7 +14,11 @@ static NSRect safeArea(NSScreen *screen) {
     return perch::safeFrame(screen.frame, screen.visibleFrame, insets);
 }
 
+@interface PerchPanel () <NSDraggingDestination>
+@end
+
 @implementation PerchPanel {
+    BOOL _outsidePress;
     PerchView *_perch;
     NSTimer *_transition;
     DockHotKey *_hotKey;
@@ -57,6 +62,7 @@ static NSRect safeArea(NSScreen *screen) {
     self.ignoresMouseEvents = YES;
     self.contentView = _perch = view;
     _preferences = preferences;
+    _perch.auraEnabled = ![preferences objectForKey:@"moodAura"] || [preferences boolForKey:@"moodAura"];
     _perch.dockSide = [preferences integerForKey:@"dockSide"] == PerchLeft ? PerchLeft : PerchRight;
     NSNumber *saved = [preferences objectForKey:@"yRatio"];
     _ratio = [saved isKindOfClass:NSNumber.class] && std::isfinite(saved.doubleValue)
@@ -71,6 +77,10 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)connectChat:(id<DockChatService>)service {
     _service = service;
+    if ([service respondsToSelector:@selector(replyTo:attachments:update:)]) {
+        _perch.feedTarget = self;
+        [_perch registerForDraggedTypes:DockFeedTypes()];
+    }
     [self syncSuppression];
     __weak PerchPanel *weak = self;
     self.onExpandRequested = ^(PerchDockAnchor anchor) {
@@ -79,7 +89,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)syncSuppression {
-    _proactive.suppressed = _sleeping || _expanded || _transition || _item || _fading || !_service;
+    _proactive.suppressed = _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || !_service;
 }
 
 - (void)connectProactive:(id<DockProactiveService>)service {
@@ -127,7 +137,7 @@ static NSRect safeArea(NSScreen *screen) {
     pill.ignoresMouseEvents = YES;
     pill.choose = nil;
     pill.contextMenu = nil;
-    if (_sleeping || _perch.motionPaused || receipt == DockWhisperAccepted || receipt == DockWhisperSuppressed) {
+    if (_sleeping || _perch.motionPaused || receipt == DockWhisperAccepted || (receipt == DockWhisperSuppressed && !_perch.feeding)) {
         [pill close];
     } else {
         _fading = pill;
@@ -149,7 +159,7 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)showWhisper:(DockWhisperItem *)item {
     NSRect frame = [DockWhisperPanel frameForText:item.opening.text safe:_visibleCache perch:_frameCache side:_perch.dockSide];
-    if (!_service || _sleeping || _expanded || _transition || _item || _fading || _pressed || !self.visible ||
+    if (!_service || _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || _pressed || !self.visible ||
         _proactive.mutedUntil.timeIntervalSinceNow > 0 || !item.opening.text.length || NSIsEmptyRect(frame)) {
         [_proactive acknowledge:item receipt:DockWhisperSuppressed];
         return;
@@ -243,6 +253,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)collapse {
+    [self endFeed];
     if (!_expanded) return;
     _expanded = _blade = _focusOnOpen = NO;
     _perch.hoveringRest = NO;
@@ -264,7 +275,9 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)resignKeyWindow {
     [super resignKeyWindow];
-    [self lostFocus];
+    if (_perch.feeding) return;
+    if (NSEvent.pressedMouseButtons & 1) _outsidePress = YES;
+    else [self lostFocus];
 }
 
 - (void)drawExpansion:(CGFloat)t frame:(NSRect)frame {
@@ -353,6 +366,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)restorePosition {
+    [self endFeed];
     NSScreen *screen = self.targetScreen;
     if (_expanded || _transition) {
         _screenID = screen.deviceDescription[@"NSScreenNumber"];
@@ -385,6 +399,8 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)motionChanged:(NSNotification *)note {
+    [self endFeed];
+    _outsidePress = NO;
     NSString *name = note.name;
     if ([name isEqual:NSWorkspaceScreensDidSleepNotification]) _screenAsleep = YES;
     if ([name isEqual:NSWorkspaceScreensDidWakeNotification]) _screenAsleep = NO;
@@ -424,7 +440,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)toggleChat:(id)sender {
-    if (_pressed || _sleeping) return;
+    if (_pressed || _sleeping || _perch.feeding) return;
     if (_expanded) [self collapse];
     else [self expandFrom:self.dockAnchor];
 }
@@ -470,11 +486,11 @@ static NSRect safeArea(NSScreen *screen) {
     // hitTest:nil alone can't redirect an event to another process. Keep the
     // WindowServer gate in sync even while the panel itself is mouse-transparent.
     __weak PerchPanel *panel = self;
-    NSEventMask motion = NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp;
+    NSEventMask motion = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp;
     [self monitorPointer];
     _localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:motion
         handler:^NSEvent *(NSEvent *event) {
-            [panel updatePointer:NSEvent.mouseLocation];
+            [panel finishPointerEvent:event point:NSEvent.mouseLocation];
             return event;
         }];
 }
@@ -493,14 +509,117 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_buttonMonitor) {
         _buttonMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:
             NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown
-            handler:^(NSEvent *) { [panel lostFocus]; }];
+            handler:^(NSEvent *event) {
+                PerchPanel *owner = panel;
+                if (!owner) return;
+                [owner endFeed];
+                // Another app can be starting a drag. Delay click-away until release.
+                if (event.type == NSEventTypeLeftMouseDown && owner.expanded) owner->_outsidePress = YES;
+                else [owner lostFocus];
+            }];
     }
     _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:
-        NSEventMaskMouseMoved | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp
+        NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp
         handler:^(NSEvent *event) {
             NSPoint point = event.window ? NSEvent.mouseLocation : event.locationInWindow;
-            [panel observeMovement:point];
+            [panel finishPointerEvent:event point:point];
         }];
+}
+
+// Only the near-edge branch may consult the drag pasteboard. Never read a
+// representation until AppKit commits the drop.
+- (BOOL)inFeedBand:(NSPoint)point {
+    if (_pressed || _sleeping || _transition || !_perch.feedTarget) return NO;
+    if (!_expanded) {
+        NSRect band = NSInsetRect(_frameCache,0,16);
+        if (_perch.dockSide == PerchRight) band.origin.x -= 12;
+        band.size.width += 12;
+        return NSPointInRect(point,band);
+    }
+    if (!NSPointInRect(point,_frameCache)) return NO;
+    return [_perch coversPoint:NSMakePoint(point.x-_frameCache.origin.x,point.y-_frameCache.origin.y)];
+}
+
+- (void)endFeed {
+    if (!_perch.feeding) return;
+    _perch.feeding = NO;
+    _accepting = NO;
+    self.ignoresMouseEvents = YES;
+    [self syncSuppression];
+    if (!_expanded) {
+        _lastPointer = NSMakePoint(NSMinX(_frameCache)-32,NSMinY(_frameCache)-32);
+        [self animateLift:0];
+    }
+}
+
+- (BOOL)armFeed:(NSPoint)point pasteboard:(NSPasteboard *)board {
+    if (![self inFeedBand:point] || ![board availableTypeFromArray:DockFeedTypes()]) {
+        [self endFeed];
+        return NO;
+    }
+    if (_perch.feeding) return YES;
+    _perch.feeding = YES;
+    [self dismiss:DockWhisperSuppressed];
+    [self syncSuppression];
+    [_tracking invalidate];
+    _tracking = nil;
+    _hovering = _perch.hoveringPerch = _perch.hoveringRest = NO;
+    self.ignoresMouseEvents = NO;
+    if (!_expanded) [self animateLift:perch::pocket];
+    return YES;
+}
+
+- (void)observeDrag:(NSPoint)point {
+    if (![self inFeedBand:point]) {
+        [self endFeed];
+        if (_accepting && !_pressed) [self updatePointer:point];
+        if (!_expanded && !perch::nearWindow(_frameCache,point,320)) [self observeMovement:point];
+        return;
+    }
+    if (!_perch.feeding) [self armFeed:point pasteboard:[NSPasteboard pasteboardWithName:NSPasteboardNameDrag]];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    NSDragOperation mask = sender.draggingSourceOperationMask;
+    NSDragOperation op = (mask & NSDragOperationCopy) ? NSDragOperationCopy : mask & NSDragOperationLink;
+    if (!op || ![self armFeed:[self convertPointToScreen:sender.draggingLocation] pasteboard:sender.draggingPasteboard]) {
+        [self endFeed];
+        return NSDragOperationNone;
+    }
+    return op;
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender { [self endFeed]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)sender { [self endFeed]; }
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    if (![self draggingUpdated:sender]) return NO;
+    NSUInteger capacity = DockMaxAttachments - _perch.chat.draftAttachments.count;
+    NSArray *items = DockReadFeed(sender.draggingPasteboard,capacity);
+    _outsidePress = NO;
+    [self endFeed];
+    if (!items.count && capacity) return NO;
+    if (!_expanded) [self expandFrom:self.dockAnchor];
+    BOOL accepted = [_perch.chat attach:items];
+    if (accepted) {
+        [_perch pulse];
+        _perch.chat.feedback(DockReplied);
+    }
+    if (!_transition) {
+        [self makeKeyAndOrderFront:nil];
+        [self makeFirstResponder:_perch.chat.editor];
+    }
+    return accepted;
+}
+
+- (void)finishPointerEvent:(NSEvent *)event point:(NSPoint)point {
+    if (event.type == NSEventTypeLeftMouseDragged) { [self observeDrag:point]; return; }
+    if (event.type == NSEventTypeLeftMouseUp && _outsidePress) {
+        _outsidePress = NO;
+        if (!_perch.feeding) [self lostFocus];
+    }
+    if (_perch.feeding) { [self endFeed]; return; }
+    [self observeMovement:point];
 }
 
 // Delivering every global mouse event costs CPU even when the hit test exits
@@ -535,10 +654,14 @@ static NSRect safeArea(NSScreen *screen) {
     [_proximity invalidate];
     _proximity = nil;
     [self monitorPointer];
-    [self updatePointer:current];
+    if (NSEvent.pressedMouseButtons & 1) [self observeDrag:current];
+    else [self updatePointer:current];
 }
 
 - (void)close {
+    [self endFeed];
+    [_perch unregisterDraggedTypes];
+    _perch.feedTarget = nil;
     [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
     [self dismiss:DockWhisperSuppressed];
     [_proactive invalidate];
@@ -561,13 +684,15 @@ static NSRect safeArea(NSScreen *screen) {
     [_tracking invalidate];
     _tracking = nil;
     _perch.motionPaused = YES;
+    _perch.chat = nil;
+    _service = nil;
     [_motion invalidate];
     _motion = nil;
     [super close];
 }
 
 - (void)updatePointer:(NSPoint)point {
-    if (_pressed || _sleeping) return;
+    if (_pressed || _sleeping || _perch.feeding) return;
     BOOL near = perch::nearWindow(_frameCache, point);
     if (!near && !_item && !_targetLift && !_accepting && !_hovering && !_tracking) {
         if (_motion) _lastPointer = point;
@@ -608,6 +733,10 @@ static NSRect safeArea(NSScreen *screen) {
     _hovering = inside;
     _perch.hoveringPerch = hit;
     CGFloat target = inside ? perch::lift : _item ? perch::lift*.63 : 0;
+    [self animateLift:target];
+}
+
+- (void)animateLift:(CGFloat)target {
     if (target == _targetLift && (_motion || target == _extension)) return;
     _targetLift = target;
     [_motion invalidate];
@@ -620,8 +749,9 @@ static NSRect safeArea(NSScreen *screen) {
     // Update material mask, rim and hit path together during a short damped spring.
     CFTimeInterval began = CACurrentMediaTime();
     __weak PerchPanel *panel = self;
-    CGFloat duration = .14 + .28*sqrt(fabs(end-start)/perch::lift);
-    _motion = [NSTimer scheduledTimerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) {
+    BOOL pocket = start > perch::lift || end > perch::lift || _perch.feeding;
+    CGFloat duration = pocket ? .32 : .14 + .28*sqrt(fabs(end-start)/perch::lift);
+    _motion = [NSTimer timerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) {
         PerchPanel *owner = panel;
         if (!owner) { [timer invalidate]; return; }
         CGFloat t = (CACurrentMediaTime() - began) / duration;
@@ -632,8 +762,9 @@ static NSRect safeArea(NSScreen *screen) {
             [timer invalidate];
             owner->_motion = nil;
         }
-        [owner updatePointer:owner->_lastPointer];
+        if (!pocket) [owner updatePointer:owner->_lastPointer];
     }];
+    [NSRunLoop.mainRunLoop addTimer:_motion forMode:NSRunLoopCommonModes];
 }
 
 - (PerchDockAnchor)dockAnchor {
@@ -658,6 +789,11 @@ static NSRect safeArea(NSScreen *screen) {
     _perch.materialMode = (PerchAppearance)item.tag;
     _pill.mode = _perch.materialMode;
     [_preferences setInteger:item.tag forKey:@"appearance"];
+}
+
+- (void)toggleAura:(id)sender {
+    _perch.auraEnabled = !_perch.auraEnabled;
+    [_preferences setBool:_perch.auraEnabled forKey:@"moodAura"];
 }
 
 - (NSMenu *)perchMenu {
@@ -708,6 +844,10 @@ static NSRect safeArea(NSScreen *screen) {
         item.tag = appearance.numberOfItems - 1;
         item.state = item.tag == _perch.materialMode ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    [appearance addItem:NSMenuItem.separatorItem];
+    NSMenuItem *aura = [appearance addItemWithTitle:@"情绪氛围光影" action:@selector(toggleAura:) keyEquivalent:@""];
+    aura.target = self;
+    aura.state = _perch.auraEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItemWithTitle:@"重置位置" action:@selector(resetPosition:) keyEquivalent:@""].target = self;
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"退出" action:@selector(terminate:) keyEquivalent:@""].target = NSApp;

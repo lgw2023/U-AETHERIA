@@ -133,6 +133,25 @@ static NSButton *findButton(NSView *view, NSString *hint) {
 }
 
 static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
+    DockMockChatService *sample = nil;
+    auto tag = [](DockAttachmentKind kind, NSString *name, NSString *detail) {
+        return [[DockAttachment alloc] initWithKind:kind name:name detail:detail preview:@"" thumbnail:nil];
+    };
+    if (pair == 7) {
+        sample = [DockMockChatService new];
+        [sample createConversation];
+        [sample appendOpening:[[DockMessage alloc] initWithText:@"天快黑了。今天要不要把上次的故事写完？"
+            fromUser:NO memory:nil]];
+        __block BOOL done = NO;
+        id<DockTurnStream> stream = [sample replyTo:@"还记得故事里的小船吗？"
+            attachments:@[tag(DockFile,@"晚舟手记.pdf",@"PDF · 1.2 MB")]
+            update:^(DockMessage *, BOOL final) { done = final; }];
+        NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:6];
+        while (!done && limit.timeIntervalSinceNow > 0)
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];
+        [stream cancel];
+        if (!done) return NO;
+    }
     BOOL blade = pair == 4 || pair == 5;
     NSRect frame = blade ? perch::bladeFrame(NSMakeRect(0,0,1440,1000),PerchRight)
                          : NSMakeRect(0,0,perch::expandedWidth,perch::expandedHeight);
@@ -161,11 +180,17 @@ static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
         view.motionPaused = YES;
         view.materialMode = light ? PerchLight : PerchDark;
         view.dockSide = left ? PerchLeft : PerchRight;
-        DockMockChatService *service = [DockMockChatService new];
+        DockMockChatService *service = sample ?: [DockMockChatService new];
         view.chat = [[DockChatView alloc] initWithService:service];
         view.chat.blade = blade;
         view.expansion = 1;
         [view layoutSubtreeIfNeeded];
+        if (pair == 7) {
+            [view.chat attach:@[tag(DockImage,@"河灯.png",@"PNG · 860 KB"),
+                                tag(DockLink,@"example.org",@"网页链接"),
+                                tag(DockText,@"风停了，水面只剩一盏灯",@"文本 · 10 字")]];
+            [view showExpression:DockExpressionHappy];
+        }
         if (pair == 6) {
             DockMockProactiveService *source = [[DockMockProactiveService alloc] initWithChat:service];
             source.deliver = ^(DockWhisperItem *item) { [view.chat receiveOpening:item.opening]; };
@@ -210,7 +235,7 @@ static BOOL comparison(NSString *dir, NSDictionary *images, NSInteger pair) {
         [window close];
     }
     [NSGraphicsContext restoreGraphicsState];
-    NSString *name = @[@"dark.png", @"light.png", @"left.png", @"whisper.png", @"blade.png", @"memories.png", @"continuation.png"][pair];
+    NSString *name = @[@"dark.png", @"light.png", @"left.png", @"whisper.png", @"blade.png", @"memories.png", @"continuation.png", @"attachments.png"][pair];
     return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
         writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
 }
@@ -276,6 +301,66 @@ static BOOL sheet(NSString *path, int width, int height, void (^paint)(CGContext
     paint(c);
     [NSGraphicsContext restoreGraphicsState];
     return [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+}
+
+static BOOL feedSheets(NSString *dir, NSDictionary *images) {
+    PerchView *v = [[PerchView alloc] initWithImages:images];
+    v.feeding = YES;
+    [v displayExtension:perch::pocket];
+    if (!sheet([dir stringByAppendingPathComponent:@"drag-feed.png"],803,300,^(CGContextRef c) {
+        for (int i : {0,1,2,3}) {
+            BOOL light = i >= 2;
+            v.materialMode = light ? PerchLight : PerchDark;
+            v.dockSide = i%2 ? PerchRight : PerchLeft;
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,201*i,0);
+            CGContextClipToRect(c,CGRectMake(0,0,200,300));
+            backdrop(c,light,NO);
+            CGContextTranslateCTM(c,i%2 ? 68 : 0,20);
+            CGContextSaveGState(c);
+            CGPathRef path = perch::contour(perch::pocket,true,v.dockSide);
+            CGContextAddPath(c,path);
+            CGPathRelease(path);
+            CGContextClip(c);
+            backdrop(c,light,YES);
+            CGContextRestoreGState(c);
+            [v.subviews[1].layer renderInContext:c];
+            CGContextRestoreGState(c);
+        }
+    })) return NO;
+    v.feeding = NO;
+    v.motionPaused = YES;
+    v.frame = NSMakeRect(0,0,448,586);
+    v.expansion = 1;
+    return sheet([dir stringByAppendingPathComponent:@"mood-aura.png"],1104,599,^(CGContextRef c) {
+        for (int row : {0,1,2}) for (int i : {0,1,2,3,4}) {
+            BOOL light = row != 0;
+            v.materialMode = light ? PerchLight : PerchDark;
+            [v showExpression:(DockExpressionState)i];
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,221*i,200*(2-row));
+            CGContextClipToRect(c,CGRectMake(0,0,220,199));
+            if (row == 2) {
+                CGContextSetGrayFillColor(c,1,1);
+                CGContextFillRect(c,CGRectMake(0,0,220,199));
+            } else backdrop(c,light,NO);
+            NSString *name = DockExpressionName((DockExpressionState)i);
+            NSDictionary *attrs = @{NSForegroundColorAttributeName:light ? NSColor.blackColor : NSColor.whiteColor,
+                NSFontAttributeName:[NSFont systemFontOfSize:13 weight:NSFontWeightMedium]};
+            [name drawAtPoint:{110-[name sizeWithAttributes:attrs].width/2,168} withAttributes:attrs];
+            CGContextClipToRect(c,CGRectMake(0,0,220,160));
+            CGContextTranslateCTM(c,110-perch::restCenter,155-586);
+            CGContextSaveGState(c);
+            CGPathRef path = perch::liquid(v.bounds.size,0,1,true,PerchRight,v.dualPose);
+            CGContextAddPath(c,path);
+            CGPathRelease(path);
+            CGContextClip(c);
+            if (row != 2) backdrop(c,light,YES);
+            CGContextRestoreGState(c);
+            [v.subviews[1].layer renderInContext:c];
+            CGContextRestoreGState(c);
+        }
+    });
 }
 
 static BOOL proactive(NSString *dir, NSDictionary *images) {
@@ -454,8 +539,8 @@ int main() {
         }
         if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
         NSString *dir = [args[1] stringByDeletingLastPathComponent];
-        if (!proactive(dir,images) || !expressions(dir,images)) return 1;
-        for (int pair : {0,1,2,3,4,5,6}) {
+        if (!feedSheets(dir,images) || !proactive(dir,images) || !expressions(dir,images)) return 1;
+        for (int pair : {0,1,2,3,4,5,6,7}) {
             if (!comparison([args[1] stringByDeletingLastPathComponent], images, pair)) return 1;
         }
         NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
