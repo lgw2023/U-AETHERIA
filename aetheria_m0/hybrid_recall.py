@@ -373,7 +373,7 @@ def verified(key, nodes, payloads, boundaries):
         raise Rejected("invalid_source")
     data = payloads[key]
     candidate = Candidate(*key, data["content"])
-    labels = tuple({v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v})
+    labels = tuple(sorted({label for label, _ in typed_memory.labels(data, data["_people"])}))
     anchor = data.get("object") or data.get("commitment") or data.get("relation")
     if anchor and (anchor not in candidate.content or anchor == candidate.content):
         anchor = None

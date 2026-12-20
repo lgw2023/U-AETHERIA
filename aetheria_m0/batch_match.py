@@ -10,13 +10,13 @@ from .identity import Identity, Rejected
 from .memory import Memory
 
 
-def match_file(path, scope, permission, now, proposals, encoder, received):
+def match_file(path, scope, permission, now, proposals, encoder, received, bases=None):
     # Do not keep a read transaction open during inference. Core verifies
     # the ledger revision and candidate states again in the write transaction.
     with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         snapshot = ledger(Memory(db, Identity(db)), scope, permission, now)
-    return compare(proposals, snapshot, encoder, received)
+    return compare(proposals, snapshot, encoder, received, bases)
 
 
 def ledger(memory, scope, permission, now):
@@ -116,7 +116,31 @@ def duplicate_relation(data, rows):
     return None
 
 
-def compare(proposals, snapshot, encoder, received=None):
+def identities(rows):
+    """Only versioned, closure-checked bindings count. Never use message-local IDs."""
+    people = {}
+    for target, _, data, _ in rows:
+        if target and data.get("_people"):
+            for label, pid in typed_memory.labels(data, data["_people"]):
+                people.setdefault(label, set()).add(pid)
+    return people
+
+
+def resolve_person(data, people):
+    from .reference_scope import ambiguous
+    actor = data.get("actor")
+    if not isinstance(actor, dict) or not actor.get("mention"):
+        return None
+    name = actor["mention"]
+    matches = people.get(name, set())
+    if len(matches) != 1 or ambiguous(data.get("quote", ""), name):
+        return None
+    if data.get("alias") and people.get(data["alias"], matches) != matches:
+        return None
+    return next(iter(matches))
+
+
+def compare(proposals, snapshot, encoder, received=None, bases=None):
     cache = {}
 
     def similarity(a, b):
@@ -128,7 +152,15 @@ def compare(proposals, snapshot, encoder, received=None):
         return float(cache[a] @ cache[b])
 
     results, rows = [], list(snapshot)
+    people = identities(rows)
     for pos, source, data, stance, replaces in proposals:
+        if bases is not None and (stance == "relation" or isinstance(data.get("actor"), dict)):
+            from .reference_scope import ambiguous
+            refs = [v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v]
+            if bases.get(pos) != "third_party" or any(
+                    len(people.get(name, ())) > 1 or ambiguous(data["quote"], name) for name in refs):
+                results.append(("ambiguous", None, None))
+                continue
         if stance == "relation":
             duplicate = duplicate_relation(data, rows)
             results.append(duplicate or ("candidate", None, None))
@@ -140,10 +172,21 @@ def compare(proposals, snapshot, encoder, received=None):
         move = plan_calendar.move_days(data, received[source - 1]) if moving and received else None
         previous_day = int(move[0][1].timestamp() * 1000) if move else None
         updating = moving or data.get("phase") == "cancelled" or bool(replaces)
-        if data.get("actor") == "owner":
+        owner = data.get("actor") == "owner"
+        person = None if owner else resolve_person(data, people)
+        if data.get("alias") and not person:
+            results.append(("ambiguous", None, None))
+            continue
+        if owner or person and stance in ("like", "habit", "dislike"):
             for target, sibling, old, prior in rows:
-                if old.get("actor") != "owner":
-                    continue
+                if owner:
+                    if old.get("actor") != "owner":
+                        continue
+                else:
+                    ref = old.get("actor")
+                    if (not target or not isinstance(ref, dict) or prior not in ("like", "habit", "dislike")
+                            or old.get("_people", {}).get(ref.get("external_id")) != person):
+                        continue
                 score = similarity(data["content"], old["content"])
                 obj = old.get("object")
                 affinity = similarity(replaces or data["object"], obj) if obj else 0.0
@@ -186,6 +229,16 @@ def compare(proposals, snapshot, encoder, received=None):
             # plan. This can only propose a review, never apply the change.
             if (cancellation or moving) and score >= 0.80 and affinity >= 0.70:
                 same_object = True
+            if person and score >= .85 and affinity >= .75 and obj:
+                # One label may include a verb and the other an expanded
+                # paraphrase. Demand independent object evidence in both
+                # summaries and both sources before relaxing the object score.
+                from .natural_recall import pairs
+                shared = pairs(obj) & pairs(data["object"])
+                for claim in (data, old):
+                    shared &= pairs(claim["content"]) & pairs(claim.get("quote", ""))
+                if len(shared) >= 2:
+                    same_object = True
             if not same_object and not ((cancellation or replaces) and affinity >= 0.80):
                 continue
             if (
@@ -195,12 +248,16 @@ def compare(proposals, snapshot, encoder, received=None):
                 or old["phase"] in ("planned", "changed")
                 and data["phase"] == "cancelled"
             ):
+                if person:
+                    decision = ("ambiguous", None, None)
+                    break
                 if target and old["phase"] not in ("cancelled", "completed"):
                     conflicts.append(target)
                 else:
                     decision = ("ambiguous", None, None)
             elif (
-                (prior == stance or {prior, stance} == {"habit", "like"})
+                (prior == stance or owner and {prior, stance} == {"habit", "like"})
+                and (not data.get("alias") or data["alias"] == old.get("alias"))
                 and old["phase"] == data["phase"]
                 and score >= 0.78
                 # Preference vs habitual choice often changes both the verb

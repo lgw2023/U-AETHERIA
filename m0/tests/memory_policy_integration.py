@@ -173,7 +173,25 @@ async def scenario(s, realtime=False):
     repeat, = await run("柏川是我的同学", relation)
     assert repeat["decision"] == "duplicate" and repeat["memory_id"] == anchor
     assert not repeat["candidate_id"]
+    nickname = dict(third, content="柏川又叫阿柏，阿柏爱游泳", alias="阿柏", object="游泳",
+                    action="爱", stance="like")
+    nickname.pop("condition")
+    alias, = await run(nickname["content"], nickname)
+    assert alias["status"] == "pending"
+    try:
+        await approve_person(alias)
+    except Rejected as exc:
+        assert str(exc) == "subject_unresolved"
+    else:
+        raise AssertionError("nickname minted a second person")
+    bound = await approve_person(alias, pid, anchor)
+    assert active(bound)
+    same = dict(nickname, actor=dict(person, mention="阿柏"), content="阿柏爱游泳")
+    del same["alias"]
+    restated, = await run(same["content"], same)
+    assert restated["decision"] == "duplicate" and restated["memory_id"] == bound
     await deny(anchor)
+    assert not active(bound)
     assert not active(linked)
     blocked = await approve_person(u, pid, anchor)
     assert not active(blocked) and not active(anchor)
@@ -185,8 +203,8 @@ async def scenario(s, realtime=False):
     print("relationship, third party, restricted local-only placeholder and private turn OK")
 
     local = dict(DEFAULT, preference=dict(auto=True, chat=False))
-    usage = enable(s, local, 13)
-    assert usage["used"] == 10 and usage["limit"] == 13, usage
+    usage = enable(s, local, 15)
+    assert usage["used"] == 12 and usage["limit"] == 15, usage
     habit = dict(choice, condition="下雨天", object="黑胶", action="听", content="我下雨天习惯听黑胶")
     (candidate,) = await run(habit["content"], habit)
     assert candidate["status"] == "accepted"
@@ -227,6 +245,11 @@ async def scenario(s, realtime=False):
     assert cognition(s, "status")["batch"]["used"] == used + 1
     enable(s)
     print("veto, malformed response and budget exhaustion never auto-publish")
+    before = db.execute("SELECT count(*) FROM memory_inbox").fetchone()[0]
+    for secret in ("下周一去海边。工资是虚构的四千元", "备用钥匙在屋外的长椅下", "门禁是三四九"):
+        source(s.core.store, s.scope, new_id(), secret)
+    assert db.execute("SELECT count(*) FROM memory_inbox").fetchone()[0] == before
+    print("salary, access and mixed turns stayed off the extraction queue")
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)

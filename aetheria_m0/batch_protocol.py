@@ -37,6 +37,12 @@ confirmed or ended, exact names and the actual direction. Never invent a name. N
 Each item has integer source from the input, standalone content in the source language
 (up to 180 characters, first person for the user, retain negation and time), actor "owner"
 or a named other person as {"external_id":"p1","mention":"their exact name"}.
+For explicit same-person nickname declarations use actor.mention = the full name,
+and an extra flat alias field with the exact nickname. Keep BOTH names and their
+equivalence in content. Attach alias to each preference about that person in that
+source. If no preference, use stance event, phase in_progress, action the naming
+verb and object the nickname. Never turn the nickname into a new actor. If uncertain,
+namesakes or disputed attribution, use basis uncertain, never infer equivalence.
 Prefer verbatim action and object spans with all distinguishing attributes.
 Use only the role itself as relation, without possessive pronouns.
 phase is in_progress for standing preferences, planned for a future arrangement,
@@ -133,7 +139,7 @@ def parse(raw, messages, *, bases=None):
             require(
                 {"actor", "content", "action", "object", "phase"}
                 <= data.keys()
-                <= {"actor", "content", "action", "object", "phase", "condition", "time_quote"}
+                <= {"actor", "content", "action", "object", "phase", "condition", "time_quote", "alias"}
             )
             require(stance == "event" or data["phase"] == "in_progress")
             require(data["actor"] == "owner" or type(data["actor"]) is dict)

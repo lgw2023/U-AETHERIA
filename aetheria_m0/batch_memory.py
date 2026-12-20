@@ -251,11 +251,11 @@ class Scheduler:
                 revision = self.revision(scope)
                 if path:
                     matches = await asyncio.to_thread(
-                        match_file, path, scope, permission, d.clock(), proposals, encoder, received
+                        match_file, path, scope, permission, d.clock(), proposals, encoder, received, bases
                     )
                 else:
                     snapshot = ledger(d.memory, scope, permission, d.clock())
-                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder, received)
+                    matches = await asyncio.to_thread(compare, proposals, snapshot, encoder, received, bases)
                 with self.db:
                     self.db.execute("BEGIN IMMEDIATE")
                     d.core.check_text_database()

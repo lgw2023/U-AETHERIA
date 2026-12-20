@@ -1967,8 +1967,10 @@ static NSString *typedDescription(NSDictionary *detail) {
         if (![ref isKindOfClass:NSDictionary.class]) continue;
         NSPopUpButton *menu = [NSPopUpButton new];
         [menu addItemWithTitle:[NSString stringWithFormat:@"%@　请选择身份",roleName(ref)]];
-        [menu addItemWithTitle:@"独立的新人物"];
-        menu.lastItem.representedObject = @"new";
+        if (!data[@"alias"]) {
+            [menu addItemWithTitle:@"独立的新人物"];
+            menu.lastItem.representedObject = @"new";
+        }
         for (NSString *pid in [previous[@"people"] allValues]) {
             for (id old in [previous[@"payload"] allValues]) {
                 if (![old isKindOfClass:NSDictionary.class] || ![previous[@"people"][old[@"external_id"]] isEqual:pid]) continue;

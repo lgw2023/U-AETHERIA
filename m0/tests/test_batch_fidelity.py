@@ -123,3 +123,20 @@ class FidelityTests(unittest.TestCase):
             self.assertFalse(structured_source(source), text)
         for text in ("我每天出门前都先关灯", "我喜欢收藏钥匙扣", "我在书上写了一万字"):
             self.assertTrue(structured_source(text), text)
+
+    def test_person_dedup_never_uses_a_model_id_or_crosses_a_name_collision(self):
+        from aetheria_m0.batch_match import compare
+        ref = dict(mention="夏雨", external_id="p1")
+        data = dict(kind="event", actor=ref, content="夏雨爱看诗集", quote="夏雨爱看诗集",
+                    action="看", object="诗集", phase="in_progress")
+        def saved(name, pid):
+            return ((pid, 1), None, dict(data, actor=dict(ref, mention=name), _people={"p1": pid}), "like")
+        def match(*rows, claim=data, stance="like"):
+            return compare([(2, 1, claim, stance, None)], rows, None)[0][0]
+        original = saved("夏雨", "first")
+        self.assertEqual(match(original), "duplicate")
+        self.assertEqual(match(saved("方雨", "second")), "candidate")
+        self.assertNotEqual(match(original, saved("夏雨", "second")), "duplicate")
+        self.assertEqual(match(original, stance="dislike"), "ambiguous")
+        self.assertEqual(match(original, claim=dict(data, alias="小雨")), "candidate")
+        self.assertEqual(match(original, saved("小雨", "second"), claim=dict(data, alias="小雨")), "ambiguous")

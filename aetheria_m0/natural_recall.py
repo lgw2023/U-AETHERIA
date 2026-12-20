@@ -35,8 +35,8 @@ class Fields:
     @classmethod
     def typed(cls, data, category=""):
         actor = data.get("actor", data.get("holder", data.get("from")))
-        people = tuple(sorted((x["mention"], data["_people"][x["external_id"]])
-                              for x in data.values() if isinstance(x, dict) and "mention" in x))
+        from .typed_memory import labels
+        people = tuple(sorted(labels(data, data["_people"])))
         terms = tuple(x for k in ("action", "object", "location", "commitment", "relation")
                       if isinstance(x := data.get(k), str) and len(x) >= 2)
         day = data.get("plan_day", "")
@@ -209,7 +209,10 @@ class Query:
             return None
         actor = entry.fields.actor
         if actor in entry.names:
-            return actor
+            if actor in self.subjects:
+                return actor
+            ids = dict(entry.fields.people)
+            return next((n for n in entry.names if n in self.subjects and ids.get(n) == ids.get(actor)), None)
         return next((n for n in entry.names if n in self.subjects), None)
 
     def candidates(self, page):

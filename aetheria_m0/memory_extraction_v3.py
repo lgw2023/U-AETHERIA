@@ -94,6 +94,11 @@ def validate(data, text, *, message_level=False):
     fields, optional = KINDS[kind]
     required = {"kind", "speaker", "evidence_id", "quote", "content", "modality", *fields}
     allowed = required | {"condition", "time_quote", "time_zone", "precision", "valid_at", "invalid_at", *optional}
+    if message_level and kind == "event" and "alias" in data:
+        allowed.add("alias")
+        name, alias = string(data["actor"]["mention"]), string(data["alias"])
+        require(len(alias) <= 80 and name != alias and data["phase"] == "in_progress")
+        require(all(name in t and alias in t for t in (text, data["content"])))
     require(required <= data.keys() <= allowed)
     require(data["speaker"] == "owner" and data["evidence_id"] == "source" and data["quote"] == text)
     require(len(string(data["content"])) <= 180 and len(json.dumps(data, ensure_ascii=False)) <= 3900)
