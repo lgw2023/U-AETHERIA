@@ -10,17 +10,24 @@ class FidelityTests(unittest.TestCase):
         def parse(*rows):
             return audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=rows)), [{"id": 1, "original": "one"}, {"id": 3, "original": "two"}])
 
-        yes = dict(id=1, evidence="one", verdict="pass")
-        no = dict(id=3, evidence="two", verdict="unsupported")
-        self.assertEqual(parse(no, yes), {1})
-        for rows in [(yes,), (yes, yes), (yes, dict(no, id=4)), (dict(yes, id=True), no),
-                     (dict(yes, evidence="two"), no), (dict(yes, content="replacement"), no), (dict(yes, verdict="yes"), no)]:
-            with self.assertRaises(Rejected):
-                parse(*rows)
+        yes = dict(id=1, reason="明确表达惯用工具", verdict="pass")
+        other = dict(yes, id=3)
+        for bad in (None, [], dict(other, verdict="unsupported"), dict(other, reason=" "),
+                    dict(other, verdict="maybe"), dict(other, evidence="reconstructed"),
+                    dict(other, normalized_stance=[]), dict(other, id=True), dict(other, id=2)):
+            self.assertEqual(parse(bad, yes), {1})
+        self.assertEqual(parse(yes), {1})
+        self.assertEqual(parse(yes, other, yes), {3})
+        self.assertEqual(parse(yes, other), {1, 3})
+        raw = json.dumps(dict(schema=audit.SCHEMA, reviews=[yes, other]))
+        self.assertEqual(audit.parse(raw.replace('"id": 3', '"id": 3,"id": 3'),
+                                     [dict(id=1, original="a"), dict(id=3, original="b")]), {1})
+        with self.assertRaises(Rejected):
+            audit.parse(raw.replace('"schema"', '"schema":null,"schema"'), [])
 
-    def test_sensitive_verdict_cannot_be_overridden_by_literal_evidence(self):
+    def test_sensitive_verdict_cannot_be_overridden_by_reason(self):
         claims = [{"id": 1, "original": "我一直把门卡放在抽屉里。"}]
-        row = dict(id=1, evidence=claims[0]["original"], verdict="sensitive")
+        row = dict(id=1, reason="习惯明确", verdict="sensitive")
         self.assertFalse(audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=[row])), claims))
 
     def test_review_bound_to_policy_model_and_hash(self):
@@ -88,13 +95,12 @@ class FidelityTests(unittest.TestCase):
 
     def test_normalization_is_atomic_and_limited_to_two_standing_labels(self):
         claims = [dict(id=1, original="固定做法", claim=dict(phase="in_progress", stance="like"))]
-        row = dict(id=1, evidence="固定做法", verdict="pass", normalized_stance="habit")
+        row = dict(id=1, reason="固定做法", verdict="pass", normalized_stance="habit")
         fixes = {}
         def parse(*rows):
             return audit.parse(json.dumps(dict(schema=audit.SCHEMA, reviews=rows)), claims, corrections=fixes)
-        for bad in (dict(row, normalized_stance="event"), dict(row, verdict="sensitive"), dict(row, evidence="无")):
-            with self.assertRaises(Rejected):
-                parse(bad)
+        for bad in (dict(row, normalized_stance="event"), dict(row, verdict="sensitive"), dict(row, reason=None)):
+            self.assertFalse(parse(bad))
         self.assertFalse(fixes)
         self.assertEqual(parse(row), {1})
         self.assertEqual(fixes, {1: "habit"})

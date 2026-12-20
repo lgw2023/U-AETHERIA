@@ -53,8 +53,8 @@ async def scenario(s, realtime=False):
             if "claim" in data[0]:
                 if verdict is None:
                     return "{}"
-                return json.dumps(dict(schema="memory_fidelity_v1",
-                                       reviews=[dict(id=r["id"], evidence=r["original"], verdict=verdict) for r in data]))
+                return json.dumps(dict(schema="memory_fidelity_v2",
+                                       reviews=[dict(id=r["id"], reason="verified", verdict=verdict) for r in data]))
             return json.dumps(dict(schema=SCHEMA, items=items), ensure_ascii=False)
         s.endpoint.responder = respond
         last = driver.batches.task
