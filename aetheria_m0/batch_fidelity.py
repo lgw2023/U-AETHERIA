@@ -7,6 +7,7 @@ from .identity import Rejected
 
 MODEL = "deepseek-v4-pro"
 SCHEMA = "memory_fidelity_v2"
+IDENTITY_CHECKS = ("named", "unique", "consistent", "ordinary")
 CHOICE = """Use like only for explicitly expressed liking or preference. Use habit for a
 recurring practice, routine order or customary tool or method, even exclusive use,
 unless the user explicitly expresses liking. Neither label licenses invented intent."""
@@ -39,13 +40,18 @@ planned 是未来安排。action 和 object 是索引短语，允许语序变化
 不可用改标签挽救无依据、含义有变、敏感或临时的主张。
 2. 用户本人已确定的安排。即使只发生一次、与别人同行也有价值。保留同行人及时间，不推断关系。
 3. 明确具名第三方的稳定喜恶或关系。核对关系方向和人名，不能凭称谓推断身份。
-仅含 identity 的候选需要额外核实身份。identity 是同人已授权的历史摘要，空列表表示无旧记录。
+凡有 identity 键（包括 identity=[]）的每一项都必须独立核实身份。空列表表示无旧记录。
+identity 非空时是同人已授权的历史摘要。带 alias 的独立命名事件只允许明确的同人昵称声明，
+即说话人明确表示该具名第三方也叫这个昵称，且有唯一匹配的已有身份。禁止接纳其他第三方事件。
 对照本批全部原话和旧摘要，必须确有明确名字、指向唯一同一人、没有冲突或改口、普通非敏感。
 职务和亲属称谓不是名字。同名、近名不明、代词不明、可能为不同人、传闻、关系变化一律不通过。
 昵称必须明确声明同一人，且有 alias 和可绑定的旧身份。不同的相容偏好可以并存。
 已保存的近义重述不再通过。对同人同批相同事实只通过一个，冲突事实都不通过。
 只有同时满足这些要求的 identity 项才给 pass，且该项 review 必须另加
 "named":true,"unique":true,"consistent":true,"ordinary":true 四个布尔字段。其他项严禁加这些字段。
+例如人物条目的完整通过格式为
+{"id":2,"verdict":"pass","reason":"原话明确且与历史一致","named":true,"unique":true,"consistent":true,"ordinary":true}。
+逐条核对 required_pass_booleans 列表中所有字段。缺证或条件不满足时拒绝，禁止用默认值补齐。
 反讽、气话、玩笑、临时例外或无长期价值给 transient；主语不明、同名、假设、问题或转述给 ambiguous；
 敏感内容给 sensitive；任一实质细节无依据或含义变化给 unsupported。除上述标签规范化外禁止修改候选。"""
 
@@ -54,7 +60,7 @@ def controls():
 
 
 def request(proposals, bases, policy, *, include_people=False):
-    from .memory_policy import category, clean, explicit
+    from .memory_policy import category, clean, explicit, person_fact
 
     claims = []
     for pos, _, data, stance, replaces in proposals:
@@ -62,7 +68,7 @@ def request(proposals, bases, policy, *, include_people=False):
         if replaces or kind not in policy or not all(clean(data[k]) for k in ("content", "quote")):
             continue
         if kind == "people":
-            if not (include_people or policy[kind]["auto"] and policy[kind]["chat"]) or bases[pos] != "third_party" or stance not in ("relation", "like", "dislike", "habit"):
+            if not (include_people or policy[kind]["auto"] and policy[kind]["chat"]) or bases[pos] != "third_party" or not person_fact(data, stance):
                 continue
         elif not policy[kind]["auto"] or not explicit(data, bases[pos]):
             continue
@@ -70,6 +76,7 @@ def request(proposals, bases, policy, *, include_people=False):
         claims.append(dict(id=pos, original=data["quote"], claim=dict(fields, stance=stance)))
         if kind == "people":
             claims[-1]["identity"] = []
+            claims[-1]["required_pass_booleans"] = list(IDENTITY_CHECKS)
     return claims
 
 
@@ -119,7 +126,7 @@ def parse(raw, claims, *, corrections=None, selected=None):
                 if selected is not None:
                     selected[pos] = target
                 continue  # Never grant automatic publication for a move.
-            checks = ("named", "unique", "consistent", "ordinary") if "identity" in claim else ()
+            checks = IDENTITY_CHECKS if "identity" in claim else ()
             exact(row, "id", "verdict", "reason", *extra, *checks)
             require(all(row[k] is True for k in checks))
             if extra:

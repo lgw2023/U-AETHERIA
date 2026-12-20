@@ -289,6 +289,14 @@ async def scenario(s, realtime=False):
         key = r["saved"], 1
         return closure(driver.memory, s.scope[:2], 1, *key)[key]["people"]["p1"]
     assert person_id(parent) == person_id(child) == person_id(linked)
+    alias_only = dict(nick, content="方栩也叫松子", action="也叫", alias="松子",
+                      object="松子", stance="event")
+    pure, = await run(alias_only["content"], alias_only)
+    assert pure["saved"] and active(pure["saved"]) and person_id(pure) == person_id(parent), dict(pure)
+    orphan = dict(alias_only, actor=dict(person, mention="江彦"), content="江彦也叫老江",
+                  object="老江", alias="老江")
+    unknown, = await run(orphan["content"], orphan)
+    assert not unknown["saved"] and unknown["decision"] == "ambiguous"
     repeat = dict(same, actor=dict(person, mention="小栩"), content="小栩爱游泳")
     dupe, = await run(repeat["content"], repeat)
     assert dupe["decision"] == "duplicate" and dupe["memory_id"] == linked["saved"]
@@ -296,7 +304,7 @@ async def scenario(s, realtime=False):
     veto, = await run(changed["content"], changed)
     assert not veto["saved"] and veto["status"] == "pending"
     await deny(parent["saved"])
-    assert not active(linked["saved"]) and not active(child["saved"])
+    assert not active(linked["saved"]) and not active(child["saved"]) and not active(pure["saved"])
     enable(s)
     print("named automatic relation, shared identity, nickname, duplicate, conflict and revocation OK")
 

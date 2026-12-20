@@ -145,6 +145,18 @@ def change(item):
                 typed=dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={}))
 
 
+def person_fact(payload, stance):
+    if stance in ("relation", "habit", "like", "dislike"):
+        return True
+    # A name-only declaration is encoded as an event, never a new person.
+    # The unique live parent is required both before review and on publication.
+    alias = payload.get("alias")
+    return bool(stance == "event" and alias and payload.get("object") == alias
+                and payload.get("phase") == "in_progress" and payload.get("modality") == "asserted"
+                and isinstance(payload.get("actor"), dict) and payload["actor"].get("mention") != alias
+                and not payload.keys() & {"condition", "time_quote", "recipient", "object_person"})
+
+
 def consider(driver, batch, scope, permission, proposals, bases, passed):
     memory, db = driver.memory, driver.db
     eligible = decisions(db, batch)
@@ -152,7 +164,7 @@ def consider(driver, batch, scope, permission, proposals, bases, passed):
         person = category(payload, stance) == "people"
         if pos not in passed or replaces or (not person and not explicit(payload, bases[pos])):
             continue
-        if person and (bases[pos] != "third_party" or stance not in ("relation", "habit", "like", "dislike")):
+        if person and (bases[pos] != "third_party" or not person_fact(payload, stance)):
             continue
         row = next((r for r in eligible.values() if r["item_no"] == pos), None)
         if not row or not row["auto"] or (person and (row["category"] != "people" or not row["chat"])):
