@@ -10,26 +10,33 @@ static void coverage(StagePool &pool) {
     };
     if (pool.floating) {
         if (!pool.floating[@"portrait"]) return;
-        NSData *src=read(pool.floating[@"portrait"]);
-        check(!Coverage::portrait(src),"portrait reference");
-        auto reject=[&](int tile,int x,int y,int w,int h,uint8_t a,const char *why) {
-            @autoreleasepool {
-                NSMutableData *copy=[src mutableCopy];
-                auto bytes=static_cast<uint8_t *>(copy.mutableBytes);
-                for (int j=0;j<h;j++) for (int i=0;i<w;i++)
-                    bytes[4*((tile/3*192+y+j)*1152+tile%3*384+x+i)+3]=a;
-                auto issue=Coverage::portrait(copy);
-                check(issue && !strcmp(issue,why),"unexpected portrait diagnosis");
-            }
+        auto inject=[&](NSString *key) {
+            NSData *src=read(key);
+            check(!Coverage::portrait(src),"portrait reference");
+            auto reject=[&](int tile,int x,int y,int w,int h,uint8_t a,const char *why) {
+                @autoreleasepool {
+                    NSMutableData *copy=[src mutableCopy];
+                    auto bytes=static_cast<uint8_t *>(copy.mutableBytes);
+                    for (int j=0;j<h;j++) for (int i=0;i<w;i++)
+                        bytes[4*((tile/3*192+y+j)*1152+tile%3*384+x+i)+3]=a;
+                    auto issue=Coverage::portrait(copy);
+                    check(issue && !strcmp(issue,why),"unexpected portrait diagnosis");
+                }
+            };
+            reject(0,0,0,192,192,0,"uncovered aperture");
+            reject(1,192,0,192,192,0,"uncovered aperture");
+            reject(2,0,0,192,192,0,"aperture order");
+            reject(9,192,0,192,192,0,"missing eye stroke");
+            reject(14,0,0,1,1,1,"aperture order");
+            reject(16,0,0,1,1,255,"lid registration");
+            reject(17,46,32,1,1,0,"lip backing");
+            for (int k=1;k<=7;k++) reject(17,k%4*96,k/4*64,96,64,0,"missing mouth shape");
         };
-        reject(0,0,0,192,192,0,"uncovered aperture");
-        reject(1,192,0,192,192,0,"uncovered aperture");
-        reject(2,0,0,192,192,0,"aperture order");
-        reject(9,192,0,192,192,0,"missing eye stroke");
-        reject(14,0,0,1,1,1,"aperture order");
-        reject(16,0,0,1,1,255,"lid registration");
-        reject(17,46,32,1,1,0,"lip backing");
-        for (int k=1;k<=7;k++) reject(17,k%4*96,k/4*64,96,64,0,"missing mouth shape");
+        inject(pool.floating[@"portrait"]);
+        for (NSString *key in [pool.floating[@"eyeAtlases"] allValues]) @autoreleasepool {
+            inject(key);
+        }
+        printf("PASS %lu portrait coverage faults\n",14*(1+[pool.floating[@"eyeAtlases"] count]));
     } else {
         NSData *eyes=read(@"eyes"), *mouth=read(@"mouth");
         check(!Coverage::stage(pool.index,eyes,mouth),"layered reference");
@@ -155,11 +162,11 @@ int main(int argc,char **argv) {
                 check(base.eyes==(i==2 ? F::aperture : F::donor),"plate eye");
                 check(base.mouth==(i==2 ? F::shapes : F::patch),"plate lips");
                 auto speech=bind({.face=2,.articulating=true});
-                check(speech.eyes==F::fixed && speech.mouth==(i==2 ? F::shapes : F::baked),"expression");
+                check(speech.eyes==(pool.floating[@"eyeAtlases"] ? F::aperture : F::fixed) && speech.mouth==(i==2 ? F::shapes : F::baked),"expression");
                 check(bind({.frameKey=pool.floating[@"tracks"][@"primary"][0][0]}).mouth==F::baked,
                       "clip owns face");
             }
         }
-        puts("PASS three bindings, 18 coverage faults, gaze release, interrupt, resume and rebind");
+        puts("PASS three bindings, coverage faults, gaze release, interrupt, resume and rebind");
     }
 }

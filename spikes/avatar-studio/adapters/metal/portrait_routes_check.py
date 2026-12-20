@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from itertools import product
 import json
 from pathlib import Path
 import struct
@@ -18,17 +19,18 @@ def check_routes(binary: Path, package: Path, shader: Path) -> None:
     if magic != b"FLOATMT1" or hashlib.sha256(manifest).hexdigest().encode() != digest:
         raise ValueError("expected a valid float package")
     rig = json.loads(manifest)["rig"]
-    atlas = rig["portrait"]
-    targets = [("faces", i) for i in range(len(rig["faces"]))]
-    targets.extend(("tracks", key) for key in rig["tracks"])
+    atlases = [rig["portrait"], *rig.get("eyeAtlases", {}).values()]
+    targets = [("faces", i, None) for i in range(len(rig["faces"]))]
+    targets.extend(("tracks", key, j) for key, steps in rig["tracks"].items()
+                   for j in range(len(steps)))
     with tempfile.TemporaryDirectory() as folder:
         candidate = Path(folder) / "invalid.avatar"
-        for section, key in targets:
+        for atlas, (section, key, step) in product(atlases, targets):
             doc = json.loads(manifest)
             if section == "faces":
                 doc["rig"][section][key] = atlas
             else:
-                doc["rig"][section][key][0][0] = atlas
+                doc["rig"][section][key][step][0] = atlas
             # Keep the digest correct so the test reaches route validation.
             data = json.dumps(doc, separators=(",", ":")).encode()
             with candidate.open("wb") as output:
@@ -38,8 +40,8 @@ def check_routes(binary: Path, package: Path, shader: Path) -> None:
             result = subprocess.run([binary, candidate, shader, folder], capture_output=True, timeout=30)
             if (result.returncode != 8 or b"rejected float image" not in result.stderr
                     or any(Path(folder).glob("*.bgra"))):
-                raise AssertionError((section, key, result.returncode, result.stderr))
-    print(f"PASS {len(targets)} invalid portrait routes rejected before frame output")
+                raise AssertionError((section, key, step, atlas, result.returncode, result.stderr))
+    print(f"PASS {len(atlases)*len(targets)} invalid portrait routes rejected before frame output")
 
 
 if __name__ == "__main__":

@@ -7,13 +7,19 @@ struct FaceBinding {
     Eyes eyes = fixed;
     Mouth mouth = baked;
 
+    static NSString *atlas(NSDictionary *rig, int slot) {
+        return slot ? rig[@"eyeAtlases"][rig[@"faces"][slot]] : rig[@"portrait"];
+    }
+    static bool closed(NSDictionary *rig, int slot) {
+        return rig[@"eyeAtlases"] && slot==[rig[@"lid"] intValue];
+    }
     static FaceBinding bind(NSDictionary *index, const Pose &p) {
         NSDictionary *rig=index[@"rig"];
         if ([index[@"adapter"] isEqual:@"float-v1"]) {
             if (!rig || p.frameKey) return {};
             if (rig[@"portrait"]) {
                 bool speak=!p.face || p.articulating || p.lips[0]<1;
-                return {p.face ? fixed : aperture, speak ? shapes : baked};
+                return {atlas(rig,p.face) ? aperture : fixed, speak ? shapes : baked};
             }
             return p.face ? FaceBinding{} : FaceBinding{donor,patch};
         }
