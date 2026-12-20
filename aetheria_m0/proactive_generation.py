@@ -58,6 +58,18 @@ def result_text(raw):
         raise Rejected("invalid_output") from None
 
 
+def care_invitation(raw, payload):
+    # Separate grant and instructions. No schedule may enter the ordinary greeting route.
+    text = result_text(raw)
+    if not text or len(text) > 56 or payload["topic"] not in text:
+        return
+    if payload["phase"] == "today" and payload["time"] and payload["time"] not in text:
+        return
+    from .evolution_contract import safe
+    if safe(text, 56):
+        return text
+
+
 @dataclass(frozen=True)
 class FixtureFollowup:
     """Process-local comparison only. Never a send permit."""

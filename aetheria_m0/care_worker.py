@@ -1,0 +1,248 @@
+"""Serialize reviewed care work on the existing single background batch lane."""
+import asyncio
+import json
+import sqlite3
+
+from . import care, care_contract as contract, continuity, evolution_ledger, evolution_projection, reply_status
+from .batch_memory import day
+from .cognitive import LiveMemoryContextRequest
+from .identity import Rejected, new_id
+from .memory import digest
+from .typed_memory import check
+from .wire import ProtocolError
+
+
+class CareWorker:
+    def __init__(self, core):
+        self.core = core
+        self.policy = core.proactive
+        self.driver = core.continuous
+        self.db = core.store.db
+        self.task = self.job = None
+
+    def request(self, scope):
+        return LiveMemoryContextRequest(scope, "", self.core.recipient, self.core.live.snapshot())
+
+    def calendar(self, scope, now):
+        cutoff = care.latest(self.db, scope)
+        for plan in care.plans(self.core.store, scope, now):
+            prior = care.decision(self.db, scope, plan)
+            if prior and (prior["state"] != "open" or prior["through"] >= cutoff):
+                continue
+            if care.read(self.db, scope, "stop/" + plan["mid"]):
+                continue
+            base = prior.get("through", plan["seq"])
+            request = self.request(scope)
+            permission = continuity.grant(self.core.store, request)
+            if not permission:
+                return
+            # Unavailable or ambiguous later input stops the old plan, never confirms it.
+            rows = self.db.execute("""SELECT h.seq FROM conversation_history h
+                JOIN conversation_turns q USING(operation) JOIN turns t USING(operation)
+                WHERE (q.owner_id,q.character_id)=(?,?) AND h.kind='user' AND t.state='completed'
+                  AND t.session IS NOT 'local-control' AND h.seq>? ORDER BY h.seq LIMIT 9""",
+                (*scope[:2], base)).fetchall()
+            lines = {}
+            if rows and len(rows) <= 8:
+                for line in continuity.sources(self.core.store, request, permission, include_current=True):
+                    if line.seq <= base:
+                        break
+                    lines[line.seq] = line.text
+            if any(r[0] not in lines for r in rows):
+                continue
+            return dict(plan=plan, through=cutoff, later=[lines[r[0]] for r in rows])
+
+    def status(self, scope, now, since):
+        if self.core.store.persona.paused(scope[:2]):
+            return
+        authority = evolution_ledger.active(self.db, scope[:2])
+        for cid, at, data in evolution_ledger.observations(self.db, scope[:2]):
+            if at < since:
+                break
+            if (data["conversation"] != scope[2] or data.get("responded_checked")
+                    or not evolution_ledger.eligible(self.db, scope[:2], authority, data["refs"], now)):
+                continue
+            source = data["source"]
+            reply = reply_status.reference(self.core.store, source, self.core.recipient)
+            if reply:
+                owner = self.db.execute("""SELECT h.content FROM experience_sources x
+                    JOIN conversation_history h ON h.seq=x.history_seq WHERE x.source_event_id=?""",
+                    (source,)).fetchone()[0]
+                return dict(cid=cid, data=data, owner=owner, assistant=reply)
+            break
+
+    def bubble(self, scope, now):
+        p = self.policy.presence
+        if (not p or p.scope != scope or not p.care_ready or not p.cognition_idle
+                or self.policy.gate(p, self.policy.settings(scope), now, self.policy.monotonic())):
+            return
+        choice = care.choose(self.policy, scope, now)
+        if choice:
+            payload, proof = choice
+            prompt = evolution_projection.project(self.core.store, self.request(scope), now, True)
+            return dict(proof=proof, payload=payload, surface=p.surface, since=p.since,
+                        guidance=prompt[0] if prompt else {}, dependence=prompt[1] if prompt else None)
+
+    def schedule(self, scope, grant, now):
+        approval = care.active(self.db, scope, now)
+        d = self.driver
+        if (not approval or not self.core.natural_chat or self.core.intent_pending
+                or d.batches.summary(grant)["used"] >= json.loads(grant["binding"])["batch_limit"]):
+            return False
+        for purpose, compute in ((contract.CALENDAR, lambda: self.calendar(scope, now)),
+                                 (contract.BUBBLE, lambda: self.bubble(scope, now)),
+                                 (contract.STATUS, lambda: self.status(scope, now, approval["since"]))):
+            try:
+                data = compute()
+            except (Rejected, TypeError, KeyError, ValueError):
+                continue
+            if not data:
+                continue
+            if purpose == contract.STATUS:
+                identity = data["cid"]
+            elif purpose == contract.CALENDAR:
+                identity = [data["plan"]["proof"], data["through"]]
+            else:
+                identity = [data["proof"], care.read(self.db, scope, "offer/" + data["proof"]["token"])]
+            key = "care_" + digest([contract.PURPOSES[purpose], identity])[:36]
+            if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
+                continue
+            self.db.execute("INSERT INTO memory_batches VALUES(?,?,?,?,?,?,NULL,'running')",
+                            (key, grant["id"], grant["binding_hash"], care.MODEL, day(now), now))
+            self.job = (key, scope, grant["id"], approval, purpose, data)
+            self.task = d.batches.task = asyncio.create_task(self.run())
+            self.task.add_done_callback(self.retire)
+            return True
+        return False
+
+    def retire(self, task):
+        if task is self.task and self.job:
+            with self.db:
+                self.driver.batches.end(self.job[0], "invalidated")
+            self.job = None
+
+    def current(self):
+        key, scope, grant_id, approval, purpose, data = self.job
+        d = self.driver
+        now = d.clock()
+        grant = d.grant(d.current(scope))
+        check(grant and grant["id"] == grant_id and not self.policy.busy()
+              and d.batches.available(scope, now) and care.active(self.db, scope, now) == approval
+              and d.api_binding(ready=False)[1] == json.loads(grant["binding"]))
+        if purpose == contract.STATUS:
+            current = self.status(scope, now, approval["since"])
+        elif purpose == contract.CALENDAR:
+            current = self.calendar(scope, now)
+        else:
+            current = self.bubble(scope, now)
+        check(current == data)
+        return json.loads(grant["binding"])
+
+    def invalidate(self):
+        if self.job and not self.task.done():
+            try:
+                self.current()
+            except (Rejected, ValueError, TypeError, KeyError, sqlite3.Error):
+                self.task.cancel()
+
+    async def audit(self, binding, message, payload):
+        # A second independent decision receives no history or style. Charge another batch.
+        key, scope, grant_id, approval, purpose, data = self.job
+        d = self.driver
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.current()
+            grant = d.grant(d.current(scope))
+            check(d.batches.summary(grant)["used"] < binding["batch_limit"])
+            check(self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL",
+                                  (key,)).fetchone())
+            d.batches.end(key, "draft")
+            key += "_audit"
+            now = d.clock()
+            self.db.execute("INSERT INTO memory_batches VALUES(?,?,?,?,?,?,NULL,'running')",
+                            (key, grant_id, grant["binding_hash"], care.MODEL, day(now), now))
+            self.job = key, scope, grant_id, approval, purpose, data
+        instruction = contract.AUDIT
+        guard = self.core.background_send("memory_batches", key, now+2000, self.current, d.clock)
+        async with asyncio.timeout(40):
+            raw = await self.core.gateway.messages(key, dict(binding, care_purpose=contract.PURPOSES[instruction]),
+                                                   instruction, json.dumps(dict(payload, draft=message),
+                                                   ensure_ascii=False), guard)
+        return contract.audited(raw)
+
+    async def run(self):
+        key, scope, _, _, purpose, data = self.job
+        d = self.driver
+        state = "invalidated"
+        try:
+            binding = self.current()
+            binding.update(care_authorization=contract.controls(), care_purpose=contract.PURPOSES[purpose])
+            if purpose == contract.STATUS:
+                payload = dict(owner=data["owner"], assistant=data["assistant"])
+            elif purpose == contract.CALENDAR:
+                payload = {k: data["plan"][k] for k in ("original", "plan", "day")}
+                payload["later"] = data["later"]
+            else:
+                payload = dict(data["payload"], **data["guidance"])
+            guard = self.core.background_send("memory_batches", key, d.clock()+2000, self.current, d.clock)
+            async with asyncio.timeout(60):
+                raw = await self.core.gateway.messages(key, binding, purpose,
+                                                       json.dumps(payload, ensure_ascii=False), guard)
+            if purpose == contract.BUBBLE:
+                from .proactive_generation import care_invitation
+                message = care_invitation(raw, payload)
+                if message and not await self.audit(binding, message, data["payload"]):
+                    message = None
+                key = self.job[0]
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                self.current()
+                check(self.db.execute("""SELECT 1 FROM memory_batches WHERE attempt_id=?
+                    AND sent_at IS NOT NULL AND state='running'""", (key,)).fetchone())
+                if purpose == contract.CALENDAR:
+                    result = contract.review(raw, data["plan"])
+                    care.write(self.db, scope, "plan/" + data["plan"]["proof"], through=data["through"], **result)
+                elif purpose == contract.STATUS:
+                    observation = data["data"]
+                    summary = reply_status.summary(data["owner"], observation["mood"], raw)
+                    self.db.execute("""UPDATE evolution_candidates SET reason=? WHERE id=? AND status='accepted'""",
+                        (json.dumps(dict(observation, summary=summary, responded_checked=True)), data["cid"]))
+                else:
+                    if message:
+                        self.deliver(scope, data, message, d.clock())
+                d.batches.end(key, "care_done")
+        except Rejected:
+            pass
+        except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
+            state = "failed"
+        finally:
+            key = self.job[0]
+            self.job = None
+            with self.db:
+                d.batches.end(key, state)
+
+    def deliver(self, scope, data, message, now):
+        p, event = self.policy.presence, new_id()
+        proof = data["proof"]
+        care.reserve(self.policy, scope, now, proof, event)
+        self.db.execute("""INSERT INTO proactive_events(event_id,owner_id,character_id,conversation_id,
+            permission_version,conversation_version,context_generation,settings_version,surface_id,
+            policy_version,reason,message,due_at,created_at,expires_at,status,content_mode)
+            VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,'pending','model')""",
+            (event, *scope, *p.stamp, proof["settings"], p.surface, care.REASON, message, now, now, now+90000))
+        if data["dependence"]:
+            care.write(self.db, scope, "style/" + event, proof=data["dependence"]["proof"])
+
+    def valid(self, event, now):
+        p = self.policy.presence
+        if not p or (event["status"] != "displayed" and not (p.care_ready and p.cognition_idle)):
+            return False
+        choice = care.choose(self.policy, p.scope, now, reserved=event["event_id"])
+        if not choice or choice[1] != care.read(self.db, p.scope, "event/" + event["event_id"]):
+            return False
+        old = care.read(self.db, p.scope, "style/" + event["event_id"])
+        if old:
+            prompt = evolution_projection.project(self.core.store, self.request(p.scope), now, True)
+            if not prompt or prompt[1]["proof"] != old["proof"]:
+                return False
+        return True

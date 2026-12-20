@@ -123,6 +123,9 @@ class Core:
         self.assisted = AssistedMemory(self)
         self.reflection = AssistedPersona(self)
         self.continuous = ContinuousMemory(self)
+        if self.natural_chat:
+            from .care_worker import CareWorker
+            self.store.care = self.proactive.care = CareWorker(self)
         for domain in (store.persona, store.relationship, store.emotion):
             domain.natural_chat = self.natural_chat
         self.store.persona.reflection_use = self.reflection.text_receipt
@@ -546,6 +549,9 @@ class Core:
                     prepared=prepared,
                 )
                 history, metadata = snapshot.document, snapshot.metadata
+                if snapshot.manifest.get("care_sources"):
+                    from .care import commit
+                    commit(self.store, scope, snapshot.manifest, self.store.cognitive.clock())
                 self.context_operation = pending[1]
             else:
                 restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
@@ -1184,9 +1190,18 @@ class Core:
             finally:
                 if self.hybrid_recall:
                     self.hybrid_recall.invalidate_if_changed(self.store)
+                if getattr(self.proactive, "care", None) and self.proactive.care.job:
+                    self.proactive.care.invalidate()
                 if self.continuous.evolution.snapshot:
                     self.continuous.evolution.invalidate()
                 method = str(request.get("method", ""))
+                if self.natural_chat and method in ("cognition_revoke", "cognition_mode"):
+                    from . import care
+                    scope = tuple(request.get(k) for k in Scope._fields)
+                    if all(scope) and care.read(self.store.db, scope, "grant").get("review"):
+                        if not self.continuous.grant(self.continuous.current(scope)):
+                            with self.store.db:
+                                care.write(self.store.db, scope, "grant", paused=True)
                 if self.natural_chat and (method in (RESET, "memory_review", "memory_review_guarded",
                         "cognition_ignore", "cognition_revoke", "cognition_mode", "cognition_resolve",
                         "assisted_recall_set", "conversation_archive", "conversation_archive_receipted")

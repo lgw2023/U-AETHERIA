@@ -124,7 +124,9 @@ class Scheduler:
                 (grant["id"], now - 45000),
             ).fetchone()
             if not group:
-                d.evolution.schedule(setting, grant, now)
+                care = getattr(d.core.proactive, "care", None)
+                if not care or not care.schedule(d.scope_of(setting), grant, now):
+                    d.evolution.schedule(setting, grant, now)
                 return
             usage = self.summary(grant)
             if usage["used"] >= usage["limit"]:

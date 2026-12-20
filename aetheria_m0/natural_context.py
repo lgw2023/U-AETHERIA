@@ -94,6 +94,11 @@ def natural_context(self, request, schema_query, prepared):
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
     if not restricted and route_memory_enabled(request.route) and schema_query is not None:
+        if not conversation.units:
+            from .care import opening
+            candidate = opening(self.store, request, schema_query, timestamp)
+            if candidate:
+                optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
         guidance = project(self.store, request, timestamp, not conversation.units)
         if guidance:
@@ -136,6 +141,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
             for payload, ref in fields.values()
         ), reason="no_eligible_field")
         order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
+    if "care" in optional:
+        order = ("care", *order)
     if "companionship" in optional:
         order = tuple(n for k in order for n in (("companionship", k) if k == "memory" else (k,)))
     if "episodes" in optional:
@@ -176,6 +183,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         for name in ("persona", "memory", "episodes"):
             if selected.get(name):
                 doc[name] = [unit.value for unit in selected[name]]
+        if selected.get("care"):
+            doc["care"] = selected["care"][0].value
         if selected.get("companionship"):
             doc["companionship"] = selected["companionship"][0].value
         if selected.get("emotion"):
@@ -294,6 +303,7 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     }
     # Carry original dependencies forward when same-session replies quote an older episode.
     sources = {r["source"]: r for u in selected.get("episodes", ()) for r in u.reference["sources"]}
+    care_refs = {r["event"]: r for r in included.get("care", ())}
     growth = {r["proof"]: r for r in included.get("companionship", ())}
     for unit in selected["conversation"]:
         if unit.reference["assistant_included"]:
@@ -301,10 +311,14 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
                                         (unit.reference["turn_id"],)).fetchone()
             prior = self.store.context_for_turn(row[0]) if row else None
             if prior:
+                for r in prior[1].get("cognitive_manifest", {}).get("care_sources", ()):
+                    care_refs[r["event"]] = r
                 for r in prior[1].get("cognitive_manifest", {}).get("growth_sources", ()):
                     growth[r["proof"]] = r
                 for r in prior[1].get("cognitive_manifest", {}).get("episode_sources", ()):
                     sources[r["source"]] = r
+    if care_refs:
+        manifest["care_sources"] = list(care_refs.values())
     if growth:
         manifest["growth_sources"] = list(growth.values())
     if sources:
