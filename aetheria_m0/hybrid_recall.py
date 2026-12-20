@@ -505,6 +505,8 @@ class Worker:
 
 class Recall:
     def __init__(self, root, *, precision="float16"):
+        from .continuity import Episodes
+        self.episodes = Episodes()
         self.worker = Worker(root, precision)
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="memory-onnx")
         self.index = self.building = self.pending = None
@@ -526,6 +528,7 @@ class Recall:
 
     def close(self):
         self.invalidate()
+        self.episodes.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
 
     async def build(self, store, access, *, literal_deadline=None):
@@ -634,6 +637,7 @@ class Recall:
             return
         try:
             self.ensure(store, authority(store, request))
+            self.episodes.refresh(self, store, request)
         except (Rejected, sqlite3.Error):
             self.invalidate()
 
@@ -650,7 +654,12 @@ class Recall:
                     index = self.index
             if index is None:
                 index = await self.build(store, access, literal_deadline=deadline)
-        if not index or not index.count or not index.current(access, store.cognitive.clock()):
+        if not index or not index.current(access, store.cognitive.clock()):
+            return None
+        episodes = () if decision.recall else await self.episodes.lookup(self, store, request)
+        if not index.count:
+            if episodes:
+                return Prepared(index, Ranking((), (), (), (), ()), request.user_input, decision, deadline, episodes)
             return None
         args = (index, request.user_input, decision.recall)
         now = store.cognitive.clock()
@@ -667,7 +676,7 @@ class Recall:
         if ranking is None:
             ranking = natural_rank(*args, None, now, deadline)
         if time.monotonic() < deadline and index.current(authority(store, request), store.cognitive.clock()):
-            return Prepared(index, ranking, request.user_input, decision, deadline)
+            return Prepared(index, ranking, request.user_input, decision, deadline, episodes)
 
     async def prepare(self, store, request, decision):
         deadline = time.monotonic() + DEADLINE
@@ -685,6 +694,7 @@ class Prepared:
     query: str
     decision: object
     deadline: float
+    episodes: tuple = ()
 
     def project(self, store, request, decision, now):
         if self.query != request.user_input or self.decision != decision or time.monotonic() >= self.deadline:
