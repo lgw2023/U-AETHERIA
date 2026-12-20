@@ -274,3 +274,26 @@ python3 inset_rejections.py "$OUT/InsetTests" "$OUT/front.avatar" "$OUT/work.ava
 * A hand tap or double click starts a 32-step rise, two sweeps over 16 poses and a reversed return. A live invitation uses one sweep and remains cancellable. Candidate timing advances on publication. W01, E01 and E07 work surfaces keep their face and book state. The original daily wave remains separate.
 * A 32-key front loop runs at 20 keys/s. Side, back and whole-action plates keep their original silhouettes. On return the loop starts near neutral. Avatar geometry, eyes and live lips still use the production pipelines. The same 24 MiB Metal budget covers every page.
 * The external negative suite corrupts contacts and order with rebuilt PNG digests, plus version, range, size and surface registration. The Metal test saves 128 independent BGRA keys, checks 128 individual contact losses and compares the face region during fades and speech.
+
+## 发布时延与恢复（本机 M4）
+
+聊天壳接口见 [HOST.md](HOST.md)。常规构建不包含逐帧计时。给原生 build.sh 传入 `-DMETAL_PROFILE`，将单进程 stderr 留在仓外，再用 `python3 profile_frames.py trace.log` 汇总最近秩 p50、p95、p99、max。日志只写数值计时、计数、槽位和姿态编号。
+
+- 发布间隔按相邻成功 commit 计算，beforeCandidate 包括下一次候选开始前的主动降频、退帧、主线程等待和不可见期。不要把跨休眠的间隔计作连续动作抖动。
+- decode 含读取和校验，upload 含驱逐、分配和写入。命中帧两者为零，OnMiss 仅统计发生缺失的帧，atlasDecode 是装入 1152² 图集时的整帧解码。composeCPU 是编码扣除上述两项，composeGPU 是首个命令缓冲区执行时间，含审计。auditRoundTrip 与 GPU 时间重叠，mainQueue 是审计完成至主线程恢复。
+- nextDrawable 计取表面等待，submit 计 presentDrawable 和 commit 调用。presentCallback 从提交开始计至回调到达，displayGap 只使用正的 presentedTime。没有可信时间戳就不报告物理显示间隔。
+
+在本目录用下列独立夹具复测。OUT 指向空的仓外目录，FRONT、WORK 指向两份已验收的 P1 包。夹具只接入原生渲染窗口，合成桌面同伴和动作输入。edges 会让测试窗口短暂进入全屏，切换图层比例，隐藏并唤回窗口，反复重建表面。只读本窗口发布的纹理，不捕获桌面或改变系统设置。
+
+```sh
+xcrun clang++ -std=c++20 -O2 -fobjc-arc -Wall -Werror -DNATIVE_DESKTOP -DMETAL_PROFILE \
+  -framework Cocoa -framework Metal -framework QuartzCore -framework AVFoundation CloseoutTests.mm -o "$OUT/test"
+cp Audit.metal "$OUT/"
+for package in "$FRONT" "$WORK"; do
+  "$OUT/test" "$package" edges 2>"$OUT/$(basename "$package").edges"
+  "$OUT/test" "$package" 180 2>"$OUT/$(basename "$package").log"
+  python3 profile_frames.py "$OUT/$(basename "$package").log"
+done
+```
+
+压力模式每约 250 ms 切换表情，反复触发挥手，分别进入 363 ms 和 2.13 s 的 AppKit 事件跟踪模式。TRACK 记录进入、退出和期间发布数。RESOURCE 记录经过秒数、累计进程 CPU 秒数、RSS MiB、池内字节数和可见性。正式全应用资源测试仍需单独计入 Core 等子进程。
