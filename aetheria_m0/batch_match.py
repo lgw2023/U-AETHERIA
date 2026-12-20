@@ -126,14 +126,14 @@ def identities(rows):
     return people
 
 
-def resolve_person(data, people):
+def resolve_person(data, people, names=()):
     from .reference_scope import ambiguous
     actor = data.get("actor")
     if not isinstance(actor, dict) or not actor.get("mention"):
         return None
     name = actor["mention"]
     matches = people.get(name, set())
-    if len(matches) != 1 or ambiguous(data.get("quote", ""), name):
+    if len(matches) != 1 or ambiguous(data.get("quote", ""), name, names):
         return None
     if data.get("alias") and people.get(data["alias"], matches) != matches:
         return None
@@ -153,12 +153,17 @@ def compare(proposals, snapshot, encoder, received=None, bases=None):
 
     results, rows = [], list(snapshot)
     people = identities(rows)
+    mentions = {}
+    for _, source, data, _, _ in proposals:
+        mentions.setdefault(source, set()).update(
+            v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v)
     for pos, source, data, stance, replaces in proposals:
+        names = mentions[source] | people.keys()
         if bases is not None and (stance == "relation" or isinstance(data.get("actor"), dict)):
             from .reference_scope import ambiguous
             refs = [v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v]
             if bases.get(pos) != "third_party" or any(
-                    len(people.get(name, ())) > 1 or ambiguous(data["quote"], name) for name in refs):
+                    len(people.get(name, ())) > 1 or ambiguous(data["quote"], name, names) for name in refs):
                 results.append(("ambiguous", None, None))
                 continue
         if stance == "relation":
@@ -173,7 +178,7 @@ def compare(proposals, snapshot, encoder, received=None, bases=None):
         previous_day = int(move[0][1].timestamp() * 1000) if move else None
         updating = moving or data.get("phase") == "cancelled" or bool(replaces)
         owner = data.get("actor") == "owner"
-        person = None if owner else resolve_person(data, people)
+        person = None if owner else resolve_person(data, people, names)
         if data.get("alias") and not person:
             results.append(("ambiguous", None, None))
             continue

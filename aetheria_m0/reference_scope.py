@@ -32,10 +32,22 @@ _ROUTINE = fit((
 ))
 
 
-def ambiguous(text, name):
-    masked = text.replace(name, "X")
-    return any(margin(_COLLISION, p) > .65
-               for p in [masked, *CLAUSES.split(masked)] if len(p) >= 3)
+def ambiguous(text, name, names=()):
+    """Scope a contrast to its named clause or a single antecedent."""
+    others = {n for n in names if n != name and n in text}
+    current = False
+    for part in CLAUSES.split(text):
+        if not part:
+            continue
+        if any(n in part for n in others):
+            current = False
+            if part.count(name) < 2:
+                continue
+        if name in part:
+            current = True
+        if current and len(part) >= 3 and margin(_COLLISION, part.replace(name, "X")) > .65:
+            return True
+    return False
 
 
 def shared_subject(part, names):

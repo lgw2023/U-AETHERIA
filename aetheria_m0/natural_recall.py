@@ -94,7 +94,7 @@ class Query:
         from .reference_scope import ambiguous, shared_subject, personal_action
         self.names = {name for name in index.names if name in text}
         self.conflicts = index.conflicts
-        self.uncertain = {n for n in self.names if ambiguous(text, n)}
+        self.uncertain = {n for n in self.names if ambiguous(text, n, self.names)}
         parts = [p.strip() for p in CLAUSES.split(text) if p.strip() and not EXCLUDED_CLAUSE.search(p)]
         owner, named = [], {n: [] for n in self.names}
         antecedent = None

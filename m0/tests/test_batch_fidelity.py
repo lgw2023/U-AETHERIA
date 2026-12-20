@@ -146,3 +146,19 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(match(original, stance="dislike"), "ambiguous")
         self.assertEqual(match(original, claim=dict(data, alias="小雨")), "candidate")
         self.assertEqual(match(original, saved("小雨", "second"), claim=dict(data, alias="小雨")), "ambiguous")
+
+    def test_headcount_has_no_named_antecedent(self):
+        from aetheria_m0.batch_match import compare
+        from aetheria_m0.reference_scope import ambiguous
+
+        names = {"齐明", "林音"}
+        def run(text):
+            rows = [(i, 1, dict(kind="event", actor=dict(mention=n, external_id=f"p{i}"),
+                                content=n + "喜欢登山", quote=text, phase="in_progress",
+                                object="登山", action="喜欢"), "like", None)
+                    for i, n in enumerate(sorted(names), 1)]
+            return [d for d, *_ in compare(rows, [], None, bases={1: "third_party", 2: "third_party"})]
+        for text in ("后台还有两个人。齐明喜欢登山，林音也是。", "还有两个人叫齐明和林音，都喜欢登山。"):
+            self.assertEqual(run(text), ["candidate", "candidate"])
+        self.assertEqual(run("林音常登山。两个齐明我分不清。"), ["candidate", "ambiguous"])
+        self.assertTrue(ambiguous("他们俩都叫齐明，我也不知道指哪位。", "齐明"))
