@@ -374,3 +374,47 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         with self.db:
             self.db.execute("UPDATE assisted_recall SET receipt=? WHERE memory_id=?", (new_id(), mid))
         self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
+
+    def test_subject_columns_carry_only_their_own_continuations(self):
+        from types import SimpleNamespace
+        from aetheria_m0.natural_recall import Query
+        index = SimpleNamespace(names={"齐明", "林音"}, conflicts=set())
+        q = Query("齐明爱看什么？林音是我什么人？她常听什么曲子？", index, now_ms())
+        self.assertEqual(q.subjects["齐明"], ("齐明爱看什么",))
+        self.assertEqual(q.subjects["林音"], ("林音是我什么人", "林音常听什么曲子"))
+        self.assertFalse(q.personal)
+        q = Query("我跟齐明谁爱吃辣椒？", index, now_ms())
+        self.assertTrue(q.personal and q.owner and q.subjects["齐明"])
+        self.assertFalse(Query("我朋友齐明爱吃什么？", index, now_ms()).personal)
+        self.assertFalse(Query("我想给客户挑什么？", index, now_ms()).personal)
+        self.assertTrue(Query("我平常给老顾客寄什么？", index, now_ms()).personal)
+        self.assertIn("齐明", Query("齐明喜欢汤？我也分不清是哪位。", index, now_ms()).uncertain)
+
+    def test_dense_views_are_not_transferable_and_partial_coverage_can_recover(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional numerical runtime")
+        def row(key, text, name=None):
+            f = Fields(phase="in_progress", category="preference")
+            if name:
+                f = replace(f, actor=name, people=((name, key),), category="people")
+            return hr.Entry(hr.Candidate(key, 1, text), b"", (name,) if name else (), "", f)
+        rows = (row("a","我常上绘画课"), row("b","随身带油彩"),
+                row("c","苏荷爱游泳","苏荷"), row("d","丁宁爱读诗","丁宁"))
+        matrix = np.eye(4, hr.DIM, dtype=np.float32)
+        idx = hr.Index(None, 0, hr.END, ((0, rows, matrix),), 4, frozenset(), False,
+                       frozenset(("苏荷","丁宁")), (hr.natural_recall.postings(rows),))
+        class Encoder:
+            def embed(self, text, query=False):
+                vector = np.zeros(hr.DIM)
+                vector[:4] = {"苏荷的运动": (0,0,.62,0), "丁宁的书": (0,0,0,.65),
+                              "我上什么课？还要带啥？": (.68,.628,0,0),
+                              "我上什么课": (.70,.2,0,0), "还要带啥": (.2,.59,0,0)}.get(text, (0,)*4)
+                return vector
+        def rank(text):
+            return {e.item.memory_id for e in hr.natural_rank(idx, text, (), Encoder(), now_ms(),
+                                                              time.monotonic()+1).selected}
+        self.assertEqual(rank("苏荷的运动？丁宁的书？"), {"c","d"})
+        self.assertEqual(rank("我上什么课？还要带啥？"), {"a","b"})
+        self.assertFalse(rank("我在看云？还要带啥？"))
