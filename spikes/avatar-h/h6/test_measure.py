@@ -124,3 +124,10 @@ stop,3,5.1,3,1
         result = analyze(io.StringIO(late))
         self.assertEqual(result["resumedCommits"], [2])
         self.assertFalse(result["engineeringPassed"])
+
+    def test_generation_can_change_between_encoding_and_commit(self):
+        trace = self.csv.replace("commit,3,", "visible,4,4.028978,0,0\ncommit,3,")
+        trace = trace.replace("hidden,4,5", "hidden,5,5")
+        result = analyze(io.StringIO(trace))
+        self.assertEqual(result["invalidCommits"], [3])
+        self.assertFalse(result["engineeringPassed"])

@@ -193,24 +193,30 @@ private final class Playback: @unchecked Sendable {
         guard gate.withLock({ visible && g == generation }) else { return }
         let acquired = CACurrentMediaTime()
         try renderer.encode(cmd,drawable.texture,pose,face,audit:false)
-        guard gate.withLock({ visible && g == generation }) else {
+        let encoded = CACurrentMediaTime()
+        // Publish one generation atomically with respect to invalidation.
+        // Do not hold this lock while acquiring, encoding or waiting for GPU work.
+        let committed: Double? = gate.withLock {
+            guard visible && g == generation else { return nil }
+            pending.enter()
+            drawable.addPresentedHandler { [trace,pending] d in
+                trace.event("present",id,d.presentedTime,CACurrentMediaTime(),Double(d.drawableID))
+                pending.leave()
+            }
+            pending.enter()
+            cmd.addCompletedHandler { [trace,pending] c in
+                trace.event(c.status == .completed ? "gpu":"error",id,c.gpuStartTime,c.gpuEndTime,CACurrentMediaTime())
+                pending.leave()
+            }
+            cmd.present(drawable)
+            cmd.commit()
+            return CACurrentMediaTime()
+        }
+        guard let committed else {
             renderer.discard()
             return
         }
-        let encoded = CACurrentMediaTime()
-        pending.enter()
-        drawable.addPresentedHandler { [trace,pending] d in
-            trace.event("present",id,d.presentedTime,CACurrentMediaTime(),Double(d.drawableID))
-            pending.leave()
-        }
-        pending.enter()
-        cmd.addCompletedHandler { [trace,pending] c in
-            trace.event(c.status == .completed ? "gpu":"error",id,c.gpuStartTime,c.gpuEndTime,CACurrentMediaTime())
-            pending.leave()
-        }
-        cmd.present(drawable)
-        cmd.commit()
-        trace.event("commit",id,CACurrentMediaTime(),Double(g),Double(input.scene*1000+input.tick))
+        trace.event("commit",id,committed,Double(g),Double(input.scene*1000+input.tick))
         trace.event("stages",id,acquire,acquired,encoded)
         last = cmd
         lastPose = pose
@@ -268,6 +274,12 @@ final class Review: NSView, NSWindowDelegate, CAMetalDisplayLinkDelegate {
             playback.work.async { [playback] in playback.driveFrom = from }
             playback.trace.event("motion",0,from,from+60)
             if seconds < 60 {
+                // Race same-size visible invalidations against active encoding.
+                for i in 0..<40 {
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.25+Double(i)*0.037) { [weak self] in
+                        self?.resize()
+                    }
+                }
                 DispatchQueue.main.asyncAfter(deadline:.now()+2) {
                     panel.setContentSize(NSSize(width:180,height:240))
                 }

@@ -69,9 +69,9 @@ xcrun swiftc -swift-version 5 -O "$H/probes/Presentation.swift" -o "$BIN/probe"
 python3 -B "$H/lid_check.py" "$V1_AUDIT"
 ```
 
-使用空 RUN 目录。--probe 短测约 12 秒，含缩放、隐藏恢复和连续运动，可预填 stdout/stderr 管道，退出后才读取。--soak 测 1800 秒，第 4 至 6 秒请求隐藏，第 10 至 70 秒连续运动。另记进程起止、RSS 与退出清理。vmmap 与 footprint 在独立短测执行，避免暂停长测进程。lid_check 依赖 Pillow，限 v1 固定褶皱带回归。
+使用空 RUN 目录。--probe 短测约 12 秒，含 40 次可见期间同尺寸失效、缩放、隐藏恢复和连续运动，可预填 stdout/stderr 管道，退出后才读取。--soak 测 1800 秒，第 4 至 6 秒请求隐藏，第 10 至 70 秒连续运动。另记进程起止、RSS 与退出清理。vmmap 与 footprint 在独立短测执行，避免暂停长测进程。lid_check 依赖 Pillow，限 v1 固定褶皱带回归。
 
-CAMetalDisplayLink 在回调中交付 drawable 和 targetTimestamp，渲染队列只保留当前代次的最新请求。隐藏时暂停，恢复后强制重绘。串行渲染队列按最新时刻推进，连续运动前预热一次积分时钟。单在途命令结束后才复用顶点流。静止时记录 hold，跳过合成与重复提交。独立队列批写数字事件，丢记录则进程失败。stages 记录命令准备起止与编码结束。旧 CADisplayLink 记录的准备段还包含 nextDrawable。仅实际隐藏再恢复分开统计，可见期间的代次切换仍计间隔。
+CAMetalDisplayLink 在回调中交付 drawable 和 targetTimestamp，渲染队列只保留当前代次的最新请求。隐藏时暂停，恢复后强制重绘。最后一次代次核对、登记处理器、提交和采集提交返回时间与失效操作互斥。取帧、编码和等待 GPU 都在锁外。串行渲染队列按最新时刻推进，连续运动前预热一次积分时钟。单在途命令结束后才复用顶点流。静止时记录 hold，跳过合成与重复提交。独立队列批写数字事件，丢记录则进程失败。stages 记录命令准备起止与编码结束。旧 CADisplayLink 记录的准备段还包含 nextDrawable。仅实际隐藏再恢复分开统计，可见期间的代次切换仍计间隔。
 
 1. 工程门禁按本次 CAMetalDisplayLink.Update 的 targetTimestamp 核对 addCompletedHandler 入口时间。按时率至少 99.9%，busy、不可用和无法解释的漏提计入分母。动态提交 P99 不超过 18 ms，超过 100 ms 的动态提交间隔为零。错误代次、隐藏提交、未知漏提、缺记录、连续运动误保持均阻断。结合实际进程退出码判断。
 2. 物理门禁只认 addPresentedHandler 返回的非零 presentedTime。--physical 同时要求工程和物理通过。全零单列 no-timestamps，在有可观测时间的显示器或获授权的实机录屏上另验。禁止使用提交、GPU 完成、回调时刻或插值代替。最小探针只画纯色，比较透明和不透明悬浮窗、直接呈现和最短呈现时长。
