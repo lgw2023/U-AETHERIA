@@ -12,6 +12,10 @@ from .typed_memory import check
 from .wire import ProtocolError
 
 
+def calendar_key(plan, through):
+    return "care_" + digest([contract.PURPOSES[contract.CALENDAR], [plan["proof"], through]])[:36]
+
+
 class CareWorker:
     def __init__(self, core):
         self.core = core
@@ -26,6 +30,15 @@ class CareWorker:
     def calendar(self, scope, now):
         cutoff = care.latest(self.db, scope)
         for plan in care.plans(self.core.store, scope, now):
+            # A terminal failure belongs to one plan and one history boundary.
+            # Skip it without resending it or starving other independent plans.
+            attempt = calendar_key(plan, cutoff)
+            if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",
+                               (attempt,)).fetchone():
+                continue
+            offered = care.read(self.db, scope, "offer/" + care.identity(plan))
+            if offered and not offered.get("later"):
+                continue
             prior = care.decision(self.db, scope, plan)
             if prior and (prior["state"] != "open" or prior["through"] >= cutoff):
                 continue
@@ -100,11 +113,10 @@ class CareWorker:
                 continue
             if purpose == contract.STATUS:
                 identity = data["cid"]
-            elif purpose == contract.CALENDAR:
-                identity = [data["plan"]["proof"], data["through"]]
-            else:
+            elif purpose == contract.BUBBLE:
                 identity = [data["proof"], care.read(self.db, scope, "offer/" + data["proof"]["token"])]
-            key = "care_" + digest([contract.PURPOSES[purpose], identity])[:36]
+            key = (calendar_key(data["plan"], data["through"]) if purpose == contract.CALENDAR
+                   else "care_" + digest([contract.PURPOSES[purpose], identity])[:36])
             if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
                 continue
             self.db.execute("INSERT INTO memory_batches VALUES(?,?,?,?,?,?,NULL,'running')",

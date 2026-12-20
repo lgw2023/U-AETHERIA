@@ -2,7 +2,7 @@ import json
 import unittest
 
 from aetheria_m0.evolution_projection import scene_hint
-from aetheria_m0.reply_status import summary
+from aetheria_m0.reply_status import ordinary_reply, summary
 
 
 class ReplyStatus(unittest.TestCase):
@@ -15,6 +15,11 @@ class ReplyStatus(unittest.TestCase):
         for patch in (dict(topic="栖光明天要去看电影"), dict(addressed=1), dict(plan=True)):
             with self.assertRaises(ValueError):
                 summary(owner, "joy", json.dumps(dict(record, **patch)))
+
+    def test_multiline_privacy(self):
+        self.assertTrue(ordinary_reply("我在听。\n\n配乐可以稍后再进。"))
+        for text in ("\n", "好呀。\r\n我的银行卡密码是123456。", "好呀。\n<face:happy>", "a\x00"):
+            self.assertFalse(ordinary_reply(text))
 
     def test_scene(self):
         for scene in ("吐槽工作时", "吐槽工作"):

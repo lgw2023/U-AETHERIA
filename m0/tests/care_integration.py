@@ -37,7 +37,7 @@ async def scenario(s, realtime):
         return s.delivery("presence", available=True, cognition_idle=True, care_ready=ready)
 
     async def chat(text):
-        s.endpoint.responder = lambda *_: "先留些空，让主声出来。"
+        s.endpoint.responder = lambda *_: "先留些空。\n\n让主声出来。"
         await completed(s, await submit(s, text))
         return s.endpoint.archives[text]
 
@@ -83,6 +83,21 @@ async def scenario(s, realtime):
     s.endpoint.responder = respond
     assert await step() == "done"
     plan, = care.plans(s.core.store, s.scope, clock)
+    if realtime == "isolation":
+        from aetheria_m0.care_worker import calendar_key
+        from aetheria_m0.batch_memory import day
+        stale = dict(plan, proof="other-plan")
+        g = driver.grant(driver.current())
+        cutoff = care.latest(s.db, s.scope)
+        with s.db:
+            s.db.execute("INSERT INTO memory_batches VALUES(?,?,?,?,?,?,?,?)",
+                (calendar_key(stale, cutoff), g["id"], g["binding_hash"], care.MODEL, day(clock), clock, clock, "failed"))
+        with patch.object(care, "plans", lambda *_: (stale, plan)):
+            assert await step() == "care_done"
+            assert care.decision(s.db, s.scope, plan)["state"] == "open"
+            assert not care.decision(s.db, s.scope, stale)
+        print("Failed plan never suppresses next independent review")
+        return
     assert await step() == "care_done"
     assert await step() == "reflected"
     assert await step() == "care_done"
@@ -193,5 +208,5 @@ async def scenario(s, realtime):
 
 if __name__ == "__main__":
     with patch.object(batch, "scenario", scenario):
-        for mode in (False, "opening", "forget", "reset", "revoke", "update", "audit", "crash", "later", "pause", "followup"):
+        for mode in ("isolation", False, "opening", "forget", "reset", "revoke", "update", "audit", "crash", "later", "pause", "followup"):
             asyncio.run(batch.main(Path(sys.argv[1]), mode))
