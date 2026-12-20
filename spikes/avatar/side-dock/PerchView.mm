@@ -99,6 +99,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     CALayer *_interior;
     CAGradientLayer *_reflection, *_aura;
     CAShapeLayer *_reception;
+    CAShapeLayer *_arc;
+    CATextLayer *_clock;
     CATextLayer *_hint;
     DockExpressionState _tone;
     PerchAvatarLayer *_avatar, *_rest;
@@ -335,6 +337,22 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _reception.shadowOpacity = .65;
     _reception.contentsScale = 3;
     [root addSublayer:_reception];
+    _arc = [CAShapeLayer layer];
+    _arc.lineWidth = 1.4;
+    _arc.lineCap = kCALineCapRound;
+    _arc.fillColor = nil;
+    _arc.shadowOffset = CGSizeZero;
+    _arc.shadowRadius = 3;
+    _arc.shadowOpacity = .9;
+    _arc.opacity = 0;
+    [root addSublayer:_arc];
+    _clock = [CATextLayer layer];
+    _clock.alignmentMode = kCAAlignmentCenter;
+    _clock.contentsScale = 3;
+    _clock.cornerRadius = 11;
+    _clock.zPosition = 2;
+    _clock.opacity = 0;
+    [root addSublayer:_clock];
     _hint = [CATextLayer layer];
     _hint.alignmentMode = kCAAlignmentCenter;
     _hint.contentsScale = 3;
@@ -397,7 +415,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _halo.strokeColor = (__bridge CGColorRef)color(light ? 0x605580 : 0xb6a6ff, light ? .49 : .37);
     _rim.locations = @[@0, @0.19, @0.34, @0.54, @0.73, @1];
     _reception.strokeColor = _reception.shadowColor = (__bridge CGColorRef)color(light ? 0x298caa : 0x98f4f4,.88);
-    _hint.backgroundColor = (__bridge CGColorRef)color(light ? 0xf3ffff : 0x202644,.94);
+    _arc.strokeColor = _arc.shadowColor = (__bridge CGColorRef)color(light ? 0x5955d6 : 0x99dfff,1);
+    _clock.backgroundColor = _hint.backgroundColor = (__bridge CGColorRef)color(light ? 0xf3ffff : 0x202644,.94);
     _hint.string = [[NSAttributedString alloc] initWithString:@"✦ 递给栖光" attributes:@{
         NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName:light ? [NSColor colorWithSRGBRed:.12 green:.26 blue:.39 alpha:1]
@@ -682,6 +701,66 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     [_beacon addAnimation:pulse forKey:@"breath"];
 }
 
+- (void)focusRemaining:(NSInteger)seconds total:(NSInteger)total hover:(BOOL)hover {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    CGFloat fraction = total ? (CGFloat)seconds/total : 0;
+    if (seconds && _arc.opacity && !_motionPaused && fraction < _arc.strokeEnd) {
+        CABasicAnimation *tick = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
+        tick.fromValue = @(_arc.strokeEnd);
+        tick.duration = .38;
+        [_arc addAnimation:tick forKey:@"tick"];
+    }
+    _arc.strokeEnd = fraction;
+    _arc.opacity = seconds ? 1 : 0;
+    if (!seconds) [_arc removeAllAnimations];
+    if (hover && seconds) {
+        NSString *text = total < 60 ? [NSString stringWithFormat:@"✦ 专注中 · %ld 秒",seconds]
+            : [NSString stringWithFormat:@"✦ 专注中 · %ld 分钟",(seconds+59)/60];
+        _clock.string = [[NSAttributedString alloc] initWithString:text attributes:@{
+            NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName:_light ? NSColor.systemIndigoColor : NSColor.whiteColor,
+            NSBaselineOffsetAttributeName:@(-3)}];
+    }
+    float opacity = hover && seconds ? 1 : 0;
+    if (_clock.opacity != opacity && !_motionPaused && seconds) {
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @(_clock.opacity);
+        fade.duration = .18;
+        [_clock addAnimation:fade forKey:@"hover"];
+    }
+    _clock.opacity = opacity;
+    [CATransaction commit];
+}
+
+- (CAShapeLayer *)focusFlare {
+    CAShapeLayer *flare = [CAShapeLayer layer];
+    flare.frame = self.bounds;
+    flare.path = _line.path;
+    flare.fillColor = nil;
+    flare.lineWidth = 2;
+    flare.strokeColor = flare.shadowColor = (__bridge CGColorRef)color(0xffcf87,1);
+    flare.shadowOpacity = 1;
+    flare.shadowRadius = 7;
+    flare.shadowOffset = CGSizeZero;
+    return flare;
+}
+
+- (void)celebrateFocus {
+    [self setMood:DockExpressionHappy hold:2.4];
+    if (_motionPaused) return;
+    CAShapeLayer *flare = [self focusFlare];
+    [_surface.layer insertSublayer:flare above:_arc];
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{ [flare removeFromSuperlayer]; }];
+    CAKeyframeAnimation *flash = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+    flash.values = @[@0,@1,@.94,@0];
+    flash.duration = 1.6;
+    flare.opacity = 0;
+    [flare addAnimation:flash forKey:@"finish"];
+    [CATransaction commit];
+}
+
 - (void)pulse {
     if (_motionPaused) return;
     CABasicAnimation *spread = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
@@ -837,6 +916,10 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     // The light rim sits just inside the thin cool outer contour.
     _line.position = CGPointMake(w / 2 + (_light ? .55 * sign : 0), h / 2);
     _line.path = curve;
+    _arc.frame = self.bounds;
+    _arc.path = curve;
+    _arc.hidden = _clock.hidden = t > 0 || _feeding;
+    _clock.frame = CGRectMake(side == PerchLeft ? 8 : w-124,17,116,22);
     _halo.path = curve;
     _reception.hidden = !_feeding;
     _reception.frame = self.bounds;
@@ -847,7 +930,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         CGPathRelease(frame);
     } else _reception.path = curve;
     _hint.hidden = !_feeding || t > 0;
-    _hint.frame = CGRectMake(side == PerchLeft ? 3 : w-75,48,72,22);
+    _hint.frame = CGRectMake(side == PerchLeft ? 9 : w-81,48,72,22);
     // A broader light source gives the rim a soft falloff without widening its hit area.
     CGPathRef glow = CGPathCreateCopyByStrokingPath(curve, nullptr, 5, kCGLineCapButt, kCGLineJoinRound, 1);
     _halo.shadowPath = glow;

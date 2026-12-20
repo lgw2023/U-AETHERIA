@@ -363,6 +363,58 @@ static BOOL feedSheets(NSString *dir, NSDictionary *images) {
     });
 }
 
+static BOOL focusSheet(NSString *dir, NSDictionary *images) {
+    return sheet([dir stringByAppendingPathComponent:@"focus-arc.png"],802,842,^(CGContextRef c) {
+        for (int row : {0,1,2}) for (int col : {0,1,2}) {
+            BOOL light = row > 0, white = row == 2;
+            PerchDockSide side = row == 1 ? PerchLeft : PerchRight;
+            PerchView *v = [[PerchView alloc] initWithImages:images];
+            v.dockSide = side;
+            v.materialMode = light ? PerchLight : PerchDark;
+            v.motionPaused = YES;
+            CGFloat amount = col == 1 ? perch::lift : col == 2 ? perch::lift*.63 : 0;
+            [v displayExtension:amount];
+            if (col < 2) [v focusRemaining:1070 total:1500 hover:col == 1];
+            else {
+                [v celebrateFocus];
+                [v.subviews[1].layer insertSublayer:[v focusFlare] above:[v valueForKey:@"arc"]];
+            }
+            CGFloat w = col == 2 ? 440 : 180;
+            NSRect panel = NSMakeRect(side == PerchLeft ? 0 : w-perch::width,10,perch::width,260);
+            NSRect safe = NSMakeRect(0,0,w,280);
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,181*col,281*(2-row));
+            CGContextClipToRect(c,safe);
+            if (white) {
+                CGContextSetGrayFillColor(c,1,1);
+                CGContextFillRect(c,safe);
+            } else backdrop(c,light,NO);
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,NSMinX(panel),10);
+            CGContextSaveGState(c);
+            CGPathRef path = perch::contour(amount,true,side);
+            CGContextAddPath(c,path);
+            CGPathRelease(path);
+            CGContextClip(c);
+            if (!white) backdrop(c,light,YES);
+            CGContextRestoreGState(c);
+            [v.subviews[1].layer renderInContext:c];
+            CGContextRestoreGState(c);
+            if (col==2) {
+                DockWhisperPanel *pill = [DockWhisperPanel new];
+                pill.mode = v.materialMode;
+                pill.text = @"25 分钟专注完成，要不要起身喝口水？";
+                NSRect rect = [DockWhisperPanel frameForText:pill.text safe:safe perch:panel side:side];
+                [pill setFrame:rect display:NO];
+                CGContextTranslateCTM(c,NSMinX(rect),NSMinY(rect));
+                [pill drawPill];
+                [pill close];
+            }
+            CGContextRestoreGState(c);
+        }
+    });
+}
+
 static BOOL proactive(NSString *dir, NSDictionary *images) {
     return sheet([dir stringByAppendingPathComponent:@"proactive.png"],881,782,^(CGContextRef c) {
         for (int row : {0,1,2}) for (int col : {0,1}) {
@@ -539,7 +591,7 @@ int main() {
         }
         if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
         NSString *dir = [args[1] stringByDeletingLastPathComponent];
-        if (!feedSheets(dir,images) || !proactive(dir,images) || !expressions(dir,images)) return 1;
+        if (!focusSheet(dir,images) || !feedSheets(dir,images) || !proactive(dir,images) || !expressions(dir,images)) return 1;
         for (int pair : {0,1,2,3,4,5,6,7}) {
             if (!comparison([args[1] stringByDeletingLastPathComponent], images, pair)) return 1;
         }

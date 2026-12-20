@@ -1,5 +1,5 @@
 #import "PerchDockAnchor.h"
-@class PerchView;
+@class PerchView, DockHaptics;
 @protocol DockChatService, DockProactiveService;
 
 @interface PerchPanel : NSPanel
@@ -7,6 +7,9 @@
 - (void)present;
 - (void)connectChat:(id<DockChatService>)service;
 - (void)connectProactive:(id<DockProactiveService>)service;
+@property(nonatomic, readonly) DockHaptics *haptics;
+- (void)startFocus:(NSInteger)seconds;
+- (void)endFocus;
 - (void)collapse;
 @property(nonatomic, readonly) BOOL expanded, blade;
 - (void)toggleBlade;

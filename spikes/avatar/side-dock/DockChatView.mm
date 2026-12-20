@@ -1,4 +1,5 @@
 #import "DockFeed.h"
+#import "DockHaptics.h"
 #import "DockChatView.h"
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
@@ -214,6 +215,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
 - (void)style:(BOOL)light;
 @end
 @implementation DockTag {
+    NSString *_host;
     NSImageView *_icon;
     NSTextField *_name, *_detail;
     NSButton *_remove;
@@ -226,6 +228,10 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     [self addSubview:_icon];
     _name = [NSTextField labelWithString:item.displayName];
     _name.lineBreakMode = item.kind == DockText ? NSLineBreakByTruncatingTail : NSLineBreakByTruncatingMiddle;
+    if (item.kind == DockLink) {
+        _host = item.displayName;
+        _name.lineBreakMode = NSLineBreakByClipping;
+    }
     self.toolTip = item.previewText.length ? item.previewText : item.displayName;
     _name.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
     [self addSubview:_name];
@@ -244,6 +250,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     CGFloat w = NSWidth(self.bounds);
     _icon.frame = NSMakeRect(8,6,16,16);
     _name.frame = NSMakeRect(27,5,MAX(1,w-(_remove ? 49 : 34)),17);
+    if (_host) _name.stringValue = DockFitHost(_host,_name.font,NSWidth(_name.frame)-4);
     _detail.frame = NSMakeRect(9,23,w-14,15);
     _remove.frame = NSMakeRect(w-23,3,21,21);
     _icon.contentTintColor = lilac(light);
@@ -266,6 +273,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 }
 
 @interface DockRow : DockStack
+@property(nonatomic) DockHaptics *haptics;
 @property(nonatomic) DockMessage *message;
 @property(nonatomic) NSTextField *divider;
 @property(nonatomic, readonly) NSButton *chip;
@@ -309,6 +317,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
 }
 
 - (void)toggleMemory:(id)sender {
+    [_haptics play:NSHapticFeedbackPatternGeneric];
     _opened = !_opened;
     _card.disclosed = NO;
     _resize();
@@ -365,6 +374,8 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     id<DockChatService> _service;
     id<DockTurnStream> _stream;
     NSUInteger _generation;
+    DockExpressionState _lastState;
+    NSButton *_end;
     NSTextField *_status, *_star, *_placeholder, *_spark;
     DockTool *_pin, *_fold, *_expand;
     NSButton *_send, *_dialogue, *_memories, *_title, *_create;
@@ -396,6 +407,9 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _status = [NSTextField labelWithString:@"栖光  ·  在你桌边"];
     [self addSubview:_status];
     _status.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    _end = tool(self,@selector(stopFocus:),@"提前结束专注");
+    symbol(_end,@"stop.circle",13);
+    _end.hidden = YES;
     _pin = tool(self, @selector(pin:), @"固定展开");
     _expand = tool(self, @selector(expand:), @"展开侧刃");
     _fold = tool(self, @selector(fold:), @"收起  Esc");
@@ -472,6 +486,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     DockRow *previous = (DockRow *)_stack.subviews.lastObject;
     if (previous && !previous.message.fromUser && [_openings containsObject:message])
         row.divider = label(row,@"刚才 · 主动搭话",11);
+    row.haptics = _haptics;
     row.message = message;
     __weak DockChatView *weak = self;
     row.resize = ^{ [weak resizeContent]; };
@@ -479,10 +494,25 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     return row;
 }
 
+- (void)setHaptics:(DockHaptics *)haptics {
+    _haptics = haptics;
+    for (DockRow *row in _stack.subviews) row.haptics = haptics;
+}
+
+- (void)stopFocus:(id)sender { if (_endFocus) _endFocus(); }
+
+- (void)setFocusSeconds:(NSInteger)seconds {
+    _focusSeconds = seconds;
+    _end.hidden = !seconds;
+    [self showStatus:_lastState];
+}
+
 - (void)showStatus:(DockExpressionState)state {
     if (state == DockExpressionBlink) return;
     NSString *word = @[@"在你桌边",@"在听呢",@"想一想",@"有点开心",@"想和你说"][state];
-    _status.stringValue = [@"栖光  ·  " stringByAppendingString:word];
+    _lastState = state;
+    _status.stringValue = _focusSeconds ? [NSString stringWithFormat:@"专注中 · %02ld:%02ld",_focusSeconds/60,_focusSeconds%60]
+        : [@"栖光  ·  " stringByAppendingString:word];
     self.needsLayout = YES;
 }
 
@@ -503,6 +533,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     _entry.textColor = _entry.insertionPointColor = ink(light);
     _placeholder.textColor = ink(light,.58);
     _star.textColor = lilac(light);
+    _end.contentTintColor = lilac(light);
     _status.textColor = ink(light,.82);
     _spark.textColor = lilac(light);
     for (DockTool *b in @[_pin,_expand,_fold]) {
@@ -690,6 +721,7 @@ static void layoutTags(DockStack *strip, CGFloat width, BOOL draft, BOOL light) 
     CGFloat textX = _mirrored ? w-inset-textWidth : inset+16;
     _star.frame = NSMakeRect(textX-16,6,16,22);
     _status.frame = NSMakeRect(textX,6,textWidth,22);
+    _end.frame = NSMakeRect(_mirrored ? 83 : w-107,3,24,24);
     _pin.frame = NSMakeRect(_mirrored ? 56 : w-80,3,24,24);
     _expand.frame = NSMakeRect(_mirrored ? 28 : w-52,3,24,24);
     _fold.frame = NSMakeRect(_mirrored ? 0 : w-24,3,24,24);

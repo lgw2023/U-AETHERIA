@@ -1,4 +1,5 @@
 #import "DockFeed.h"
+#import "DockHaptics.h"
 #import "ExpressionAudit.h"
 #import <Carbon/Carbon.h>
 #include <mach/mach.h>
@@ -1222,6 +1223,78 @@ void testAura() {
     v.feeding = NO;
 }
 
+void testFocus() {
+    NSString *domain = [@"org.uaetheria.side-dock.focus." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    PerchView *view = [[PerchView alloc] initWithImages:@{}];
+    PerchPanel *p = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs];
+    DockMockChatService *service = [DockMockChatService new];
+    DockMockProactiveService *mock = [[DockMockProactiveService alloc] initWithChat:service];
+    [p connectChat:service];
+    [p connectProactive:mock];
+    NSMutableArray *events = [NSMutableArray array];
+    p.haptics.recorder = ^(NSHapticFeedbackPattern pattern) { [events addObject:@(pattern)]; };
+    NSNumber *level = @(NSHapticFeedbackPatternLevelChange), *align = @(NSHapticFeedbackPatternAlignment);
+    NSNumber *click = @(NSHapticFeedbackPatternGeneric);
+    [p present];
+    view.motionPaused = YES;
+    [p updatePointer:{-50000,-50000}];
+    [[p.perchMenu itemWithTitle:@"专注陪伴"].submenu performActionForItemAtIndex:0];
+    auto delay = [=] { return [[(NSTimer *)[p valueForKey:@"focusTimer"] fireDate] timeIntervalSinceNow]; };
+    CAShapeLayer *arc = [view valueForKey:@"arc"];
+    CATextLayer *clock = [view valueForKey:@"clock"];
+    assert(arc.strokeEnd==1 && arc.lineWidth==1.4 && !clock.opacity && delay()>24 && delay()<=25);
+    [mock preview];
+    assert(mock.suppressed && ![p valueForKey:@"pill"]);
+    [p updatePointer:[p convertPointToScreen:{110,130}]];
+    assert(clock.opacity && delay()<=1 && delay()>0);
+    [p updatePointer:{-50000,-50000}];
+    assert(!clock.opacity && delay()>24);
+    [p motionChanged:[NSNotification notificationWithName:NSWorkspaceWillSleepNotification object:nil]];
+    assert(![p valueForKey:@"focusTimer"]);
+    [p motionChanged:[NSNotification notificationWithName:NSWorkspaceDidWakeNotification object:nil]];
+    assert([p valueForKey:@"focusTimer"]);
+    [p setValue:NSDate.distantPast forKey:@"focusDeadline"];
+    [[p valueForKey:@"focusTimer"] fire];
+    DockWhisperPanel *pill = [p valueForKey:@"pill"];
+    assert(view.expression==DockExpressionHappy && !arc.opacity && ![p valueForKey:@"focusTimer"]);
+    assert([pill.text containsString:@"25 分钟专注完成"] && !pill.canBecomeKeyWindow);
+    assert(([events isEqual:@[level,level]]));
+    view.motionPaused = YES;
+    clickPill(p,{110,40});
+    assert(p.expanded && ![p valueForKey:@"pill"]);
+    [p toggleBlade];
+    [p toggleBlade];
+    press(view.chat,@"查看记忆");
+    press(view.chat,@"查看记忆");
+    [p startFocus:15];
+    assert(view.chat.focusSeconds==15 && delay()<=1);
+    press(view.chat,@"提前结束专注");
+    assert(![p valueForKey:@"focusTimer"] && !view.chat.focusSeconds);
+    [p collapse];
+    assert(([events isEqual:@[level,level,level,level,level,click,click,level,level]]));
+    [events removeAllObjects];
+    mouse(p,NSEventTypeLeftMouseDown,{110,130});
+    for (CGFloat y : {9999.,9999.,-9999.,-9999.}) mouse(p,NSEventTypeLeftMouseDragged,{110,y});
+    mouse(p,NSEventTypeLeftMouseUp,{110,-9999});
+    assert(([events isEqual:@[align,align]]));
+    FeedFixture *drag = [FeedFixture new];
+    [drag setString:@"fixture" type:NSPasteboardTypeString];
+    drag.draggingLocation = {110,130};
+    assert([view draggingEntered:(id)drag] && [view performDragOperation:(id)drag]);
+    assert(([events isEqual:@[align,align,align,level,click]]));
+    NSMenu *menu = p.perchMenu;
+    [menu performActionForItemAtIndex:[menu indexOfItemWithTitle:@"触感反馈"]];
+    [p collapse];
+    [p startFocus:15];
+    assert(![prefs boolForKey:@"haptics"] && events.count==5 && delay()<=1);
+    [p endFocus];
+    assert(!mock.suppressed && ![p valueForKey:@"focusTimer"]);
+    [p close];
+    [prefs removePersistentDomainForName:domain];
+}
+
 void testFeed() {
     NSString *domain = [@"org.uaetheria.side-dock.feed." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
@@ -1256,6 +1329,12 @@ void testFeed() {
     [drag setString:@"https://example.org/path?secret=hidden" type:NSPasteboardTypeURL];
     DockAttachment *url = DockReadFeed(board,3).firstObject;
     assert(url.kind == DockLink && [url.displayName isEqual:@"example.org"] && [url.previewText isEqual:@"https://example.org/path"]);
+    [drag setString:@"https://EXAMPLE.Org./path" type:NSPasteboardTypeURL];
+    assert([DockReadFeed(board,1).firstObject.displayName isEqual:@"example.org"]);
+    for (int width=36;width<120;++width) {
+        NSString *label = DockFitHost(@"exa.longname.org",[NSFont systemFontOfSize:12],width);
+        assert(![label containsString:@".…"] && ![label containsString:@"…."]);
+    }
     [drag setString:@"fixture" type:NSPasteboardTypePNG];
     assert(DockReadFeed(board,3).firstObject.kind == DockImage);
     NSString *longText = [@"晚舟" stringByPaddingToLength:239 withString:@"月" startingAtIndex:0];
@@ -1272,6 +1351,8 @@ void testFeed() {
         assert([v draggingEntered:info] == NSDragOperationCopy && v.feeding && !p.ignoresMouseEvents);
         assert(mock.lastReceipt == DockWhisperSuppressed && ![p valueForKey:@"pill"]);
         assert(v.expression == DockExpressionCurious && [[v valueForKey:@"amount"] doubleValue] == 24);
+        CGRect hint = [(CALayer *)[v valueForKey:@"hint"] frame];
+        assert((side==PerchLeft ? CGRectGetMinX(hint) : perch::width-CGRectGetMaxX(hint))==9);
         [v draggingExited:info];
         assert(!v.feeding && p.ignoresMouseEvents && ![p valueForKey:@"motion"]);
         assert([v draggingEntered:info]);
@@ -1709,6 +1790,8 @@ int main() {
             return 0;
         }
         testAura();
+        testFocus();
+        puts("PASS focus cadence, suppression, sleep, completion, cancel and haptics");
         testFeed();
         puts("PASS five tones, static fallback, drag gates, four payloads, cap, isolated drafts, attachment-only and memory");
         testProactive();

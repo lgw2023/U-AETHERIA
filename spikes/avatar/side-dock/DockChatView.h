@@ -6,6 +6,7 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
     DockQuiet, DockTyping, DockThinking, DockReplied, DockRemembered
 };
 
+@class DockHaptics;
 @interface DockChatView : NSView
 - (instancetype)initWithService:(id<DockChatService>)service;
 @property(nonatomic, copy) void (^collapse)(void), (^toggleBlade)(void);
@@ -13,6 +14,9 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic) BOOL blade, pinned, light, mirrored, reducedMotion;
 @property(nonatomic, readonly) NSTextView *editor;
 @property(nonatomic, readonly) BOOL streaming;
+@property(nonatomic) DockHaptics *haptics;
+@property(nonatomic, copy) void (^endFocus)(void);
+@property(nonatomic) NSInteger focusSeconds;
 - (void)showStatus:(DockExpressionState)state;
 - (void)receiveOpening:(DockMessage *)message;
 @property(nonatomic, readonly) NSArray<DockAttachment *> *draftAttachments;

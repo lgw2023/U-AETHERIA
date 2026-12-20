@@ -1,6 +1,6 @@
 #import "PerchDockAnchor.h"
 #import "DockExpression.h"
-@class PerchAvatarLayer, DockChatView;
+@class CAShapeLayer, PerchAvatarLayer, DockChatView;
 
 @interface PerchView : NSView
 - (instancetype)initWithImages:(NSDictionary<NSString *, NSString *> *)images;
@@ -15,6 +15,9 @@
 - (void)displayExpansion:(CGFloat)value extension:(CGFloat)amount;
 - (void)displayExtension:(CGFloat)amount;
 - (void)pulse;
+- (void)focusRemaining:(NSInteger)seconds total:(NSInteger)total hover:(BOOL)hover;
+- (CAShapeLayer *)focusFlare;
+- (void)celebrateFocus;
 - (BOOL)avatarAt:(NSPoint)point;
 @property(nonatomic) DockChatView *chat;
 @property(nonatomic) CGFloat expansion;

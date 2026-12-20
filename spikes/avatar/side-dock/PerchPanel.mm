@@ -1,4 +1,5 @@
 #import "DockFeed.h"
+#import "DockHaptics.h"
 #import "DockHotKey.h"
 #import "DockProactiveService.h"
 #import "DockWhisperPanel.h"
@@ -18,6 +19,10 @@ static NSRect safeArea(NSScreen *screen) {
 @end
 
 @implementation PerchPanel {
+    NSInteger _limit, _focusDuration;
+    NSDate *_focusDeadline;
+    NSTimer *_focusTimer;
+    DockWhisperItem *_completion;
     BOOL _outsidePress;
     PerchView *_perch;
     NSTimer *_transition;
@@ -62,6 +67,8 @@ static NSRect safeArea(NSScreen *screen) {
     self.ignoresMouseEvents = YES;
     self.contentView = _perch = view;
     _preferences = preferences;
+    _haptics = [DockHaptics new];
+    _haptics.enabled = ![preferences objectForKey:@"haptics"] || [preferences boolForKey:@"haptics"];
     _perch.auraEnabled = ![preferences objectForKey:@"moodAura"] || [preferences boolForKey:@"moodAura"];
     _perch.dockSide = [preferences integerForKey:@"dockSide"] == PerchLeft ? PerchLeft : PerchRight;
     NSNumber *saved = [preferences objectForKey:@"yRatio"];
@@ -88,8 +95,67 @@ static NSRect safeArea(NSScreen *screen) {
     };
 }
 
+- (void)startFocus:(NSInteger)seconds {
+    if (seconds <= 0) return;
+    _focusDuration = seconds;
+    _focusDeadline = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    [self dismiss:DockWhisperSuppressed];
+    [self finishFade];
+    [self syncSuppression];
+    [_haptics play:NSHapticFeedbackPatternLevelChange];
+    [self refreshFocus];
+}
+
+- (void)endFocus {
+    [_focusTimer invalidate];
+    _focusTimer = nil;
+    _focusDeadline = nil;
+    _focusDuration = 0;
+    [_perch focusRemaining:0 total:0 hover:NO];
+    _perch.chat.focusSeconds = 0;
+    [self syncSuppression];
+}
+
+- (void)refreshFocus {
+    [_focusTimer invalidate];
+    _focusTimer = nil;
+    if (!_focusDeadline || _sleeping) return;
+    NSTimeInterval left = _focusDeadline.timeIntervalSinceNow;
+    if (left <= 0) {
+        NSString *span = _focusDuration < 60 ? [NSString stringWithFormat:@"%ld 秒",_focusDuration]
+            : [NSString stringWithFormat:@"%ld 分钟",_focusDuration/60];
+        [self endFocus];
+        _completion = [[DockWhisperItem alloc] initWithText:[span stringByAppendingString:@"专注完成，要不要起身喝口水？"] memory:nil];
+        [self showWhisper:_completion];
+        [_perch celebrateFocus];
+        [_haptics play:NSHapticFeedbackPatternLevelChange];
+        return;
+    }
+    NSInteger seconds = ceil(left);
+    [_perch focusRemaining:seconds total:_focusDuration hover:_hovering && !_expanded];
+    if (_expanded) _perch.chat.focusSeconds = seconds;
+    // Align the next wakeup with the deadline, even after a delayed tick or wake.
+    BOOL precise = _expanded || _hovering || _focusDuration < 60;
+    NSTimeInterval delay = precise ? left-(seconds-1) : MIN(25.,left);
+    __weak PerchPanel *weak = self;
+    _focusTimer = [NSTimer timerWithTimeInterval:MAX(.005,delay) repeats:NO block:^(NSTimer *) {
+        [weak refreshFocus];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_focusTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)focusChoice:(NSMenuItem *)item {
+    if (item.tag) [self startFocus:item.tag];
+    else [self endFocus];
+}
+
+- (void)toggleHaptics:(id)sender {
+    _haptics.enabled = !_haptics.enabled;
+    [_preferences setBool:_haptics.enabled forKey:@"haptics"];
+}
+
 - (void)syncSuppression {
-    _proactive.suppressed = _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || !_service;
+    _proactive.suppressed = _focusDeadline || _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || !_service;
 }
 
 - (void)connectProactive:(id<DockProactiveService>)service {
@@ -150,7 +216,8 @@ static NSRect safeArea(NSScreen *screen) {
             if (panel && panel->_fading == pill) [panel finishFade];
         }];
     }
-    [_proactive acknowledge:item receipt:receipt];
+    if (item == _completion) _completion = nil;
+    else [_proactive acknowledge:item receipt:receipt];
     if (receipt != DockWhisperAccepted) {
         [self syncSuppression];
         [self updatePointer:NSEvent.mouseLocation];
@@ -159,8 +226,11 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)showWhisper:(DockWhisperItem *)item {
     NSRect frame = [DockWhisperPanel frameForText:item.opening.text safe:_visibleCache perch:_frameCache side:_perch.dockSide];
-    if (!_service || _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || _pressed || !self.visible ||
-        _proactive.mutedUntil.timeIntervalSinceNow > 0 || !item.opening.text.length || NSIsEmptyRect(frame)) {
+    BOOL completion = item == _completion;
+    if (!_service || _perch.feeding || _sleeping || _item || _fading || !self.visible ||
+        (!completion && (_expanded || _transition || _pressed || _focusDeadline || _proactive.mutedUntil.timeIntervalSinceNow > 0))
+        || !item.opening.text.length || NSIsEmptyRect(frame)) {
+        if (completion) { _completion = nil; return; }
         [_proactive acknowledge:item receipt:DockWhisperSuppressed];
         return;
     }
@@ -176,7 +246,10 @@ static NSRect safeArea(NSScreen *screen) {
     _pill.mode = _perch.materialMode;
     __weak PerchPanel *weak = self;
     _pill.choose = ^(BOOL close) {
-        if (close) [weak dismiss:DockWhisperClosed];
+        if (completion && weak.expanded && !close) {
+            [weak dismiss:DockWhisperClosed];
+            if (weak.blade) [weak toggleBlade];
+        } else if (close) [weak dismiss:DockWhisperClosed];
         else [weak toggleChat:nil];
     };
     _pill.contextMenu = ^(NSEvent *event) { [weak showMenu:event]; };
@@ -214,6 +287,8 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_perch.chat) {
         _perch.chat = [[DockChatView alloc] initWithService:_service];
         __weak PerchPanel *weak = self;
+        _perch.chat.haptics = _haptics;
+        _perch.chat.endFocus = ^{ [weak endFocus]; };
         _perch.chat.toggleBlade = ^{ [weak toggleBlade]; };
         _perch.chat.collapse = ^{ [weak collapse]; };
     }
@@ -228,10 +303,12 @@ static NSRect safeArea(NSScreen *screen) {
         [self dismiss:DockWhisperAccepted];
     }
     _expanded = YES;
+    [_haptics play:NSHapticFeedbackPatternLevelChange];
     [self finishFade];
     [self syncSuppression];
     _focusOnOpen = YES;
     _hovering = _perch.hoveringPerch = NO;
+    [self refreshFocus];
     [_motion invalidate];
     _motion = nil;
     [_proximity invalidate];
@@ -242,6 +319,8 @@ static NSRect safeArea(NSScreen *screen) {
 
 - (void)toggleBlade {
     if (!_expanded || _sleeping) return;
+    if (_completion) [self dismiss:DockWhisperClosed];
+    [_haptics play:NSHapticFeedbackPatternLevelChange];
     _blade = !_blade;
     _openFrame = _blade ? perch::bladeFrame(_visibleCache, _perch.dockSide)
         : perch::expandedFrame({_perch.dockSide, _visibleCache, {0,NSMidY(_restFrame)}, _perch.materialMode}, _perch.dualPose);
@@ -255,7 +334,10 @@ static NSRect safeArea(NSScreen *screen) {
 - (void)collapse {
     [self endFeed];
     if (!_expanded) return;
+    if (_completion) [self dismiss:DockWhisperClosed];
+    [_haptics play:NSHapticFeedbackPatternLevelChange];
     _expanded = _blade = _focusOnOpen = NO;
+    [self refreshFocus];
     _perch.hoveringRest = NO;
     [_perch.chat stop];
     [self makeFirstResponder:nil];
@@ -433,6 +515,7 @@ static NSRect safeArea(NSScreen *screen) {
     _extension = _hovering ? perch::lift : 0;
     [_perch displayExtension:_extension];
     if (!_sleeping) [self updatePointer:NSEvent.mouseLocation];
+    [self refreshFocus];
 }
 
 - (BOOL)hotKeyEnabled {
@@ -559,11 +642,13 @@ static NSRect safeArea(NSScreen *screen) {
     }
     if (_perch.feeding) return YES;
     _perch.feeding = YES;
+    [_haptics play:NSHapticFeedbackPatternAlignment];
     [self dismiss:DockWhisperSuppressed];
     [self syncSuppression];
     [_tracking invalidate];
     _tracking = nil;
     _hovering = _perch.hoveringPerch = _perch.hoveringRest = NO;
+    [self refreshFocus];
     self.ignoresMouseEvents = NO;
     if (!_expanded) [self animateLift:perch::pocket];
     return YES;
@@ -602,6 +687,7 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_expanded) [self expandFrom:self.dockAnchor];
     BOOL accepted = [_perch.chat attach:items];
     if (accepted) {
+        [_haptics play:NSHapticFeedbackPatternGeneric];
         [_perch pulse];
         _perch.chat.feedback(DockReplied);
     }
@@ -659,6 +745,7 @@ static NSRect safeArea(NSScreen *screen) {
 }
 
 - (void)close {
+    [self endFocus];
     [self endFeed];
     [_perch unregisterDraggedTypes];
     _perch.feedTarget = nil;
@@ -730,7 +817,10 @@ static NSRect safeArea(NSScreen *screen) {
         _tracking = nil;
     }
     if (_expanded || _transition) return;
-    _hovering = inside;
+    if (_hovering != inside) {
+        _hovering = inside;
+        [self refreshFocus];
+    }
     _perch.hoveringPerch = hit;
     CGFloat target = inside ? perch::lift : _item ? perch::lift*.63 : 0;
     [self animateLift:target];
@@ -783,11 +873,13 @@ static NSRect safeArea(NSScreen *screen) {
     [_perch displayExtension:(_extension = 0)];
     [_preferences setInteger:item.tag forKey:@"dockSide"];
     [self restorePosition];
+    [self refreshFocus];
 }
 
 - (void)selectAppearance:(NSMenuItem *)item {
     _perch.materialMode = (PerchAppearance)item.tag;
     _pill.mode = _perch.materialMode;
+    [self refreshFocus];
     [_preferences setInteger:item.tag forKey:@"appearance"];
 }
 
@@ -815,6 +907,18 @@ static NSRect safeArea(NSScreen *screen) {
         pin.target = self;
         pin.state = _perch.chat.pinned ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    NSMenu *focus = [[NSMenu alloc] initWithTitle:@"专注陪伴"];
+    focus.autoenablesItems = NO;
+    [menu addItemWithTitle:focus.title action:NULL keyEquivalent:@""].submenu = focus;
+    for (NSString *title in @[@"开始 25 分钟",@"开始 45 分钟",@"演示 15 秒",@"提前结束专注"]) {
+        NSMenuItem *choice = [focus addItemWithTitle:title action:@selector(focusChoice:) keyEquivalent:@""];
+        choice.tag = [@[@1500,@2700,@15,@0][focus.numberOfItems-1] integerValue];
+        choice.target = self;
+        choice.enabled = choice.tag || _focusDeadline;
+    }
+    NSMenuItem *touch = [menu addItemWithTitle:@"触感反馈" action:@selector(toggleHaptics:) keyEquivalent:@""];
+    touch.target = self;
+    touch.state = _haptics.enabled ? NSControlStateValueOn : NSControlStateValueOff;
     if (_proactive) {
         NSMenu *actions = [[NSMenu alloc] initWithTitle:@"主动搭话"];
         actions.autoenablesItems = NO;
@@ -911,6 +1015,7 @@ static NSRect safeArea(NSScreen *screen) {
                 _pressPoint = [self convertPointToScreen:event.locationInWindow];
                 _grabY = event.locationInWindow.y;
                 _pressed = YES;
+                _limit = 0;
                 _dragging = NO;
             }
             return;
@@ -921,6 +1026,10 @@ static NSRect safeArea(NSScreen *screen) {
             _dragging |= perch::crossedThreshold(_pressPoint, point);
             if (_dragging) {
                 [self placeOn:self.targetScreen centerY:point.y - _grabY + perch::height / 2];
+                NSInteger limit = NSMinY(self.frame) <= NSMinY(_visibleCache) ? -1 :
+                    NSMaxY(self.frame) >= NSMaxY(_visibleCache) ? 1 : 0;
+                if (limit && limit != _limit) [_haptics play:NSHapticFeedbackPatternAlignment];
+                _limit = limit;
             }
             if (event.type == NSEventTypeLeftMouseUp) {
                 _pressed = NO;

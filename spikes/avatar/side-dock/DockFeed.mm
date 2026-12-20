@@ -41,7 +41,7 @@ static DockAttachment *readItem(NSPasteboardItem *item) {
         parts.user = parts.password = parts.query = parts.fragment = nil;
         NSString *preview = parts.string;
         if (preview.length > 240) preview = url.host;
-        return [[DockAttachment alloc] initWithKind:DockLink name:url.host detail:@"网页链接"
+        return [[DockAttachment alloc] initWithKind:DockLink name:[url.host.lowercaseString stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]] detail:@"网页链接"
             preview:preview thumbnail:nil];
     }
     if (explicitURL) return nil;
@@ -68,4 +68,23 @@ NSArray<DockAttachment *> *DockReadFeed(NSPasteboard *board, NSUInteger limit) {
         if (tag) [result addObject:tag];
     }
     return [result copy];
+}
+
+// Fit the label ourselves so AppKit never places a truncation token beside a dot.
+NSString *DockFitHost(NSString *host, NSFont *font, CGFloat width) {
+    auto fits = [=](NSString *s) { return [s sizeWithAttributes:@{NSFontAttributeName:font}].width <= width; };
+    if (fits(host)) return host;
+    NSRange dot = [host rangeOfString:@"." options:NSBackwardsSearch];
+    NSString *tail = dot.location != NSNotFound ? [host substringFromIndex:NSMaxRange(dot)] : @"";
+    if (!fits([@"W…" stringByAppendingString:tail])) tail = @"";
+    NSString *best = @"…";
+    for (NSUInteger i=0; i<host.length;) {
+        i = NSMaxRange([host rangeOfComposedCharacterSequenceAtIndex:i]);
+        NSString *prefix = [host substringToIndex:i];
+        if ([prefix hasSuffix:@"."]) continue;
+        NSString *s = [NSString stringWithFormat:@"%@…%@",prefix,tail];
+        if (!fits(s)) break;
+        best = s;
+    }
+    return best;
 }
