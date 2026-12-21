@@ -34,6 +34,7 @@ static void waitUntil(BOOL (^condition)(void), double timeout = 3) {
 @property (nonatomic) int micRequests, speechRequests, taskStarts, taskCancels, endAudioCalls;
 @property (nonatomic) int captureStarts, captureStops;
 @property (nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *captureRequest;
+@property (nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *taskRequest;
 @property (nonatomic, copy) void (^taskHandler)(SFSpeechRecognitionResult *, NSError *);
 @property (nonatomic, copy) void (^pendingMic)(BOOL);
 @end
@@ -86,6 +87,7 @@ static void waitUntil(BOOL (^condition)(void), double timeout = 3) {
                                               NSError * _Nullable))handler {
     self.taskStarts++;
     self.taskHandler = handler;
+    self.taskRequest = request;
     return self.startTaskOK ? [NSObject new] : nil;
 }
 - (void)cancelRecognitionTask:(id)task {
@@ -128,6 +130,210 @@ static SFSpeechRecognitionResult *fakeResult(NSString *text, BOOL final) {
     return self.last;
 }
 @end
+
+@interface BudgetEngine : AudioEngine
+@property (nonatomic) NSTimeInterval budget;
+@property (nonatomic) BOOL active;
+@end
+@implementation BudgetEngine
+- (NSTimeInterval)stopWithResidualBudget {
+    BOOL wasActive = self.active;
+    self.active = NO;
+    return wasActive ? self.budget : 0;
+}
+@end
+
+@interface BudgetOfflinePlayback : OfflinePlayback
+@property (nonatomic) NSTimeInterval budget;
+@end
+@implementation BudgetOfflinePlayback
+- (NSTimeInterval)outputStopBudgetSeconds { return self.budget; }
+@end
+
+@interface DeadlineEngine : AudioEngine
+@property (nonatomic, strong) BudgetOfflinePlayback *last;
+@end
+@implementation DeadlineEngine
+- (AudioPlayback *)makePlayback {
+    self.last = [BudgetOfflinePlayback new];
+    self.last.route = 1;
+    self.last.budget = .07;
+    return self.last;
+}
+@end
+
+static void pump(double seconds) {
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+static AVAudioPCMBuffer *testPCM(float level) {
+    auto format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:24000 channels:1];
+    auto pcm = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:240];
+    pcm.frameLength = 240;
+    std::fill_n(pcm.floatChannelData[0], 240, level);
+    return pcm;
+}
+
+static void testTestInputAndResidualDelay(void) {
+    { // Test input fails closed without Speech authorization and never prompts.
+        FakeVoice *voice = [FakeVoice new];
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusNotDetermined;
+        NSError *error = nil;
+        REQUIRE(![voice startTestInputWithError:&error]);
+        REQUIRE(error != nil && voice.state == VoiceInputStateError &&
+                voice.lastError == VoiceInputErrorSpeechDenied);
+        REQUIRE(voice.speechRequests == 0 && voice.micRequests == 0);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0 && !voice.isCapturing);
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusAuthorized;
+        voice.onDevice = NO;
+        error = nil;
+        REQUIRE(![voice startTestInputWithError:&error]);
+        REQUIRE(voice.state == VoiceInputStateError &&
+                voice.lastError == VoiceInputErrorOnDeviceUnsupported);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+        voice.onDevice = YES;
+        voice.startTaskOK = NO;
+        REQUIRE(![voice startTestInputWithError:&error]);
+        REQUIRE(voice.state == VoiceInputStateError &&
+                voice.lastError == VoiceInputErrorRecognitionFailed);
+        REQUIRE(voice.taskStarts == 1 && voice.captureStarts == 0);
+    }
+    { // Test input uses the same on-device request path and accepts memory PCM.
+        FakeVoice *voice = [FakeVoice new];
+        __block int started = 0, firstBuffers = 0;
+        voice.onCaptureStarted = ^{ started++; };
+        voice.onFirstCaptureBuffer = ^{ firstBuffers++; };
+        NSError *error = nil;
+        REQUIRE([voice startTestInputWithError:&error]);
+        REQUIRE(voice.state == VoiceInputStateListening && voice.isCapturing);
+        REQUIRE(voice.taskStarts == 1 && voice.captureStarts == 0 && voice.micRequests == 0);
+        REQUIRE(voice.taskRequest.requiresOnDeviceRecognition == YES);
+        REQUIRE(voice.taskRequest.shouldReportPartialResults);
+        REQUIRE(voice.taskRequest.taskHint == SFSpeechRecognitionTaskHintDictation);
+        REQUIRE(started == 1 && firstBuffers == 0);
+        REQUIRE([voice appendTestInputBuffer:testPCM(.2f)]);
+        REQUIRE(firstBuffers == 1);
+        REQUIRE([voice appendTestInputBuffer:testPCM(.2f)]);
+        REQUIRE(firstBuffers == 1);
+        NSError *secondError = nil;
+        REQUIRE(![voice startTestInputWithError:&secondError]);
+        [voice releasePushToTalk];
+        REQUIRE(voice.state == VoiceInputStateTranscribing);
+        REQUIRE(![voice appendTestInputBuffer:testPCM(.2f)]);
+        REQUIRE(voice.endAudioCalls == 1 && voice.captureStops == 0);
+        voice.taskHandler(fakeResult(@"测试", YES), nil);
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        REQUIRE(voice.endAudioCalls == 1 && voice.taskCancels == 1);
+    }
+    { // Absolute monotonic deadline: repeated press cannot bypass when engine returns 0.
+        BudgetEngine *engine = [BudgetEngine new];
+        engine.budget = .08;
+        engine.active = YES;
+        FakeVoice *voice = [FakeVoice new];
+        voice.audioEngine = engine;
+        double t0 = voiceMonoSeconds();
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateIdle && !voice.isCapturing);
+        REQUIRE(voice.captureStarts == 0 && voice.taskStarts == 0);
+        REQUIRE(voice.inputProtectionRemaining > .05);
+        [voice press]; // engine already stopped: stopWithResidualBudget returns 0
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        REQUIRE(voice.inputProtectionRemaining > .03);
+        [voice press];
+        REQUIRE(voice.captureStarts == 0 && voice.taskStarts == 0);
+        waitUntil(^{ return voice.state == VoiceInputStateListening; }, 1);
+        REQUIRE(voice.state == VoiceInputStateListening);
+        double elapsed = voiceMonoSeconds() - t0;
+        REQUIRE(elapsed >= .065 && voice.captureStarts == 1 && voice.taskStarts == 1);
+        [voice cancel];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStops == 1);
+    }
+    { // Release or cancel during protection then re-press still waits for same deadline.
+        BudgetEngine *engine = [BudgetEngine new];
+        FakeVoice *voice = [FakeVoice new];
+        voice.audioEngine = engine;
+        engine.budget = .10;
+        engine.active = YES;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        [voice releasePushToTalk];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        REQUIRE(voice.inputProtectionRemaining > .07);
+        [voice press]; // engine inactive, absolute deadline still blocks early capture
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        pump(.03);
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        waitUntil(^{ return voice.state == VoiceInputStateListening; }, 1);
+        REQUIRE(voice.captureStarts == 1 && voice.taskStarts == 1);
+        [voice cancel];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStops == 1);
+
+        engine.budget = .10;
+        engine.active = YES;
+        [voice press];
+        [voice cancel]; // cancel during protection
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 1);
+        REQUIRE(voice.inputProtectionRemaining > .07);
+        [voice press]; // new press while still protected
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 1);
+        pump(.03);
+        REQUIRE(voice.captureStarts == 1);
+        waitUntil(^{ return voice.state == VoiceInputStateListening; }, 1);
+        REQUIRE(voice.captureStarts == 2 && voice.taskStarts == 2);
+        [voice cancel];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStops == 2);
+    }
+    { // Replacement-like active playback extends to max absolute deadline, not sum.
+        BudgetEngine *engine = [BudgetEngine new];
+        engine.budget = .10;
+        engine.active = YES;
+        FakeVoice *voice = [FakeVoice new];
+        voice.audioEngine = engine;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        pump(.01);
+        engine.active = YES; // replacement/new output starts while old protection runs
+        engine.budget = .10;
+        double t1 = voiceMonoSeconds();
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        REQUIRE(voice.inputProtectionRemaining <= .13); // max deadline, not .10 + .10
+        pump(.04);
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        waitUntil(^{ return voice.state == VoiceInputStateListening; }, 1);
+        double fromSecond = voiceMonoSeconds() - t1;
+        REQUIRE(voice.captureStarts == 1 && fromSecond < .17);
+        [voice cancel];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStops == 1);
+    }
+    { // External stop immediately followed by press still observes engine deadline.
+        DeadlineEngine *audio = [DeadlineEngine new];
+        audio.readReplies = YES;
+        __block BOOL voiced = NO;
+        audio.onPose = ^(double seconds, float open) {
+            if (open > 0) voiced = YES;
+        };
+        [audio readReply:@"早上好。"];
+        waitUntil(^{ return audio.reading && voiced; }, 6);
+        REQUIRE(audio.reading && voiced);
+        NSTimeInterval residual = [audio stopWithResidualBudget];
+        REQUIRE(residual > .02 && !audio.reading);
+        NSTimeInterval repeated = [audio stopWithResidualBudget];
+        REQUIRE(repeated > .005 && repeated <= residual + .001);
+        FakeVoice *voice = [FakeVoice new];
+        voice.audioEngine = audio;
+        double t0 = voiceMonoSeconds();
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateIdle && voice.captureStarts == 0);
+        REQUIRE(voice.inputProtectionRemaining > .01);
+        waitUntil(^{ return voice.state == VoiceInputStateListening; }, 1);
+        REQUIRE(voice.captureStarts == 1);
+        REQUIRE(voiceMonoSeconds() - t0 >= residual * .5);
+        [voice cancel];
+        puts("PASS absolute protection deadline blocks repeated/replaced/external-stop early capture");
+    }
+    puts("PASS test input authorization, request path, PCM feed and cleanup");
+}
 
 static void testDefaultsAndFailClosed(void) {
     FakeVoice *base = [FakeVoice new];
@@ -493,6 +699,7 @@ static void testCleanupTimeoutsAndLateCallbacks(void) {
 int main() {
     @autoreleasepool {
         REQUIRE(NSThread.isMainThread);
+        testTestInputAndResidualDelay();
         testDefaultsAndFailClosed();
         testPushToTalkAndInterrupt();
         testCleanupTimeoutsAndLateCallbacks();

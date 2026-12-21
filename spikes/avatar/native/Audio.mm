@@ -3,6 +3,9 @@
 #import <Intents/Intents.h>
 #import <Security/Security.h>
 #import <CommonCrypto/CommonDigest.h>
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+#import <AudioUnit/AudioUnit.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -11,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <mach/mach_time.h>
+#include <vector>
 
 #include "SpeechShape.hpp"
 
@@ -27,6 +31,15 @@ bool readProperty(AudioObjectID object, AudioObjectPropertySelector selector,
 
 bool focusAllowsAudio(INFocusStatusAuthorizationStatus status, NSNumber *focused) {
     return status == INFocusStatusAuthorizationStatusAuthorized && [focused isEqual:@NO];
+}
+
+double audioMonoSeconds() {
+    static const double scale = [] {
+        mach_timebase_info_data_t info = {};
+        mach_timebase_info(&info);
+        return double(info.numer) / double(info.denom) / 1e9;
+    }();
+    return double(mach_absolute_time()) * scale;
 }
 
 AudioDeviceID audibleDevice() {
@@ -65,6 +78,224 @@ NSData *speechKey(NSString *account) {
     return status == errSecSuccess ? CFBridgingRelease(result) : nil;
 }
 }
+
+double const AudioPlaybackFadeSeconds = .005;
+
+static BOOL queryOutputHardwareForDevice(AudioDeviceID device, AudioOutputHardwareInfo *info) {
+    memset(info, 0, sizeof(*info));
+    constexpr auto global = kAudioObjectPropertyScopeGlobal;
+    constexpr auto output = kAudioDevicePropertyScopeOutput;
+    constexpr auto element = kAudioObjectPropertyElementMain;
+    if (!device) return NO;
+    info->available = YES;
+    info->deviceID = device;
+    Float64 rate = 0;
+    if (!readProperty(device, kAudioDevicePropertyNominalSampleRate, global, rate) ||
+        !(rate > 0)) return NO;
+    info->sampleRate = rate;
+    UInt32 frames = 0;
+    if (!readProperty(device, kAudioDevicePropertyBufferFrameSize, output, frames))
+        readProperty(device, kAudioDevicePropertyBufferFrameSize, global, frames);
+    info->bufferFrames = frames;
+    AudioValueRange bufferRange = {};
+    if (!readProperty(device, kAudioDevicePropertyBufferFrameSizeRange, output, bufferRange))
+        readProperty(device, kAudioDevicePropertyBufferFrameSizeRange, global, bufferRange);
+    if (bufferRange.mMinimum > 0)
+        info->bufferRangeMinFrames = UInt32(std::ceil(bufferRange.mMinimum));
+    if (bufferRange.mMaximum > 0)
+        info->bufferRangeMaxFrames = UInt32(std::floor(bufferRange.mMaximum));
+    UInt32 safety = 0, latency = 0;
+    readProperty(device, kAudioDevicePropertySafetyOffset, output, safety, true);
+    readProperty(device, kAudioDevicePropertyLatency, output, latency, true);
+    info->safetyOffsetFrames = safety;
+    info->deviceLatencyFrames = latency;
+    UInt32 count = 0, maxLatency = 0, sumLatency = 0;
+    AudioObjectPropertyAddress streamsAddress{kAudioDevicePropertyStreams, output, element};
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(device, &streamsAddress, 0, nullptr, &size) == noErr &&
+        size >= sizeof(AudioStreamID)) {
+        std::vector<AudioStreamID> streams(size / sizeof(AudioStreamID));
+        if (AudioObjectGetPropertyData(device, &streamsAddress, 0, nullptr, &size,
+                                       streams.data()) == noErr) {
+            count = UInt32(size / sizeof(AudioStreamID));
+            for (AudioStreamID stream : streams) {
+                UInt32 streamLatency = 0;
+                if (readProperty(stream, kAudioStreamPropertyLatency, global, streamLatency, true)) {
+                    maxLatency = std::max(maxLatency, streamLatency);
+                    sumLatency += streamLatency;
+                }
+            }
+        }
+    }
+    info->streamCount = count;
+    info->streamLatencyFrames = maxLatency;
+    info->streamLatencySumFrames = sumLatency;
+    auto ms = [rate](UInt32 frameCount) { return double(frameCount) / rate * 1000.0; };
+    info->bufferMs = ms(frames);
+    info->bufferRangeMinMs = ms(info->bufferRangeMinFrames);
+    info->bufferRangeMaxMs = ms(info->bufferRangeMaxFrames);
+    info->safetyOffsetMs = ms(safety);
+    info->deviceLatencyMs = ms(latency);
+    info->streamLatencyMs = ms(maxLatency);
+    info->streamLatencySumMs = ms(sumLatency);
+    // Buffer, safety offset, device latency and one stream path are distinct
+    // HAL properties; AVAudioEngine presentation latency is reported separately
+    // and never added on top of this path.
+    info->coreAudioPathMs = info->bufferMs + info->safetyOffsetMs +
+                            info->deviceLatencyMs + info->streamLatencyMs;
+    return YES;
+}
+
+BOOL AudioQueryOutputHardware(uint32_t deviceID, AudioOutputHardwareInfo *info) {
+    if (!info) return NO;
+    return queryOutputHardwareForDevice(AudioDeviceID(deviceID), info);
+}
+
+BOOL AudioQueryDefaultOutputHardware(AudioOutputHardwareInfo *info) {
+    if (!info) return NO;
+    AudioDeviceID device = 0;
+    if (!readProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice,
+                      kAudioObjectPropertyScopeGlobal, device) || !device) {
+        memset(info, 0, sizeof(*info));
+        return NO;
+    }
+    return queryOutputHardwareForDevice(device, info);
+}
+
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+struct SpeakerRenderMetrics {
+    std::atomic<uint64_t> renderCallbacks{0};
+    std::atomic<uint64_t> renderFrames{0};
+    std::atomic<uint64_t> fadeCallbacks{0};
+    std::atomic<uint64_t> fadeFrames{0};
+    std::atomic<float> fadeFirst{0};
+    std::atomic<float> fadeLast{0};
+    std::atomic<float> fadeMaxStep{0};
+    std::atomic<uint64_t> postFadeSilentFrames{0};
+    std::atomic<uint64_t> postFadeNonZeroFrames{0};
+    std::atomic<uint64_t> postFadeCallbacks{0};
+    std::atomic<bool> fadeStarted{false};
+    std::atomic<bool> fadeCompleted{false};
+    std::atomic<int> activePlaybacks{0};
+    void reset() {
+        renderCallbacks.store(0, std::memory_order_relaxed);
+        renderFrames.store(0, std::memory_order_relaxed);
+        fadeCallbacks.store(0, std::memory_order_relaxed);
+        fadeFrames.store(0, std::memory_order_relaxed);
+        fadeFirst.store(0, std::memory_order_relaxed);
+        fadeLast.store(0, std::memory_order_relaxed);
+        fadeMaxStep.store(0, std::memory_order_relaxed);
+        postFadeSilentFrames.store(0, std::memory_order_relaxed);
+        postFadeNonZeroFrames.store(0, std::memory_order_relaxed);
+        postFadeCallbacks.store(0, std::memory_order_relaxed);
+        fadeStarted.store(false, std::memory_order_release);
+        fadeCompleted.store(false, std::memory_order_release);
+    }
+};
+
+static BOOL audioDeviceHasOutput(AudioDeviceID device) {
+    AudioObjectPropertyAddress address{kAudioDevicePropertyStreams, kAudioDevicePropertyScopeOutput,
+                                       kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    return AudioObjectGetPropertyDataSize(device, &address, 0, nullptr, &size) == noErr &&
+           size >= sizeof(AudioStreamID);
+}
+
+static BOOL audioDeviceDataSource(AudioDeviceID device, uint32_t *source) {
+    UInt32 value = 0;
+    if (!source || !readProperty(device, kAudioDevicePropertyDataSource,
+                                 kAudioDevicePropertyScopeOutput, value)) return NO;
+    *source = uint32_t(value);
+    return YES;
+}
+
+static BOOL speakerFocusKnownAllowed() {
+    INFocusStatusCenter *center = INFocusStatusCenter.defaultCenter;
+    INFocusStatusAuthorizationStatus status = center.authorizationStatus;
+    if (status == INFocusStatusAuthorizationStatusDenied ||
+        status == INFocusStatusAuthorizationStatusRestricted) return NO;
+    if (status == INFocusStatusAuthorizationStatusAuthorized)
+        return [center.focusStatus.isFocused isEqual:@NO];
+    // NotDetermined: explicit host test mode does not request TCC.
+    return YES;
+}
+
+BOOL AudioFindBuiltInSpeakerOutput(uint32_t *deviceID) {
+    if (deviceID) *deviceID = 0;
+    AudioObjectPropertyAddress devicesAddress{kAudioHardwarePropertyDevices,
+                                              kAudioObjectPropertyScopeGlobal,
+                                              kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &devicesAddress, 0, nullptr,
+                                       &size) != noErr || size < sizeof(AudioDeviceID)) return NO;
+    std::vector<AudioDeviceID> devices(size / sizeof(AudioDeviceID));
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &devicesAddress, 0, nullptr, &size,
+                                   devices.data()) != noErr) return NO;
+    for (AudioDeviceID device : devices) {
+        UInt32 transport = 0, alive = 0, source = 0;
+        if (!readProperty(device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, transport) ||
+            transport != kAudioDeviceTransportTypeBuiltIn ||
+            !readProperty(device, kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal, alive) ||
+            !alive || !audioDeviceHasOutput(device) ||
+            !audioDeviceDataSource(device, &source) || source != 0x6973706B) continue;
+        if (deviceID) *deviceID = device;
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL speakerOutputRouteUsable(uint32_t deviceID, BOOL silent,
+                                     BOOL *mutedOut, double *volumeOut) {
+    if (!deviceID || !speakerFocusKnownAllowed()) return NO;
+    AudioDeviceID device = AudioDeviceID(deviceID);
+    UInt32 transport = 0, alive = 0, muted = 0;
+    Float32 volume = 0;
+    uint32_t source = 0;
+    constexpr auto global = kAudioObjectPropertyScopeGlobal;
+    constexpr auto output = kAudioDevicePropertyScopeOutput;
+    if (!readProperty(device, kAudioDevicePropertyTransportType, global, transport) ||
+        transport != kAudioDeviceTransportTypeBuiltIn ||
+        !readProperty(device, kAudioDevicePropertyDeviceIsAlive, global, alive) || !alive ||
+        !audioDeviceHasOutput(device) ||
+        !audioDeviceDataSource(device, &source) || source != 0x6973706B ||
+        !readProperty(device, kAudioDevicePropertyMute, output, muted) ||
+        !readProperty(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, output,
+                      volume)) return NO;
+    if (silent) {
+        if (!muted && volume > 0) return NO;
+    } else if (muted || !(volume > 0)) return NO;
+    if (mutedOut) *mutedOut = muted ? YES : NO;
+    if (volumeOut) *volumeOut = double(volume);
+    return YES;
+}
+
+BOOL AudioSpeakerOutputUsable(uint32_t deviceID) {
+    return speakerOutputRouteUsable(deviceID, NO, nullptr, nullptr);
+}
+
+BOOL AudioSpeakerOutputSilentUsable(uint32_t deviceID, BOOL *muted, double *volume) {
+    return speakerOutputRouteUsable(deviceID, YES, muted, volume);
+}
+
+BOOL AudioSetGraphOutputDevice(AVAudioEngine *graph, uint32_t deviceID) {
+    if (!graph || !deviceID) return NO;
+    @try {
+        AudioUnit unit = graph.outputNode.audioUnit;
+        if (!unit) return NO;
+        AudioDeviceID device = AudioDeviceID(deviceID);
+        OSStatus status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                               kAudioUnitScope_Global, 0, &device, sizeof(device));
+        if (status != noErr) return NO;
+        AudioDeviceID readBack = 0;
+        UInt32 size = sizeof(readBack);
+        status = AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                      kAudioUnitScope_Global, 0, &readBack, &size);
+        return status == noErr && size == sizeof(readBack) && readBack == device;
+    } @catch (NSException *) {
+        return NO;
+    }
+}
+#endif
 
 NSString *AudioSpeechCanonicalEndpoint(NSURL *endpoint) {
     if (!endpoint || !endpoint.absoluteString.length) return nil;
@@ -174,6 +405,7 @@ struct Clock {
     std::atomic<uint64_t> written{0}, consumed{0}, floor{0}, played{0};
     std::atomic<unsigned> backlogLimit{capacity};
     std::atomic<bool> cancelled{false}, ended{false};
+    std::atomic<bool> fadeRequested{false};
     std::atomic<float> volume{0};
     std::atomic<uint64_t> permissionUntil{0};
     std::array<Pose, 128> poses;
@@ -185,6 +417,13 @@ struct Clock {
     unsigned window = 0;
     double squares = 0;
     float envelope = 0;
+    float lastOutput = 0, fadeLast = 0;
+    unsigned fadeRemaining = 0, fadeTotal = 0;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    SpeakerRenderMetrics *metrics = nullptr;
+    float metricsPrevSample = 0;
+    bool metricsHasPrev = false;
+#endif
 
     uint64_t readableFrames() const {
         if (cancelled.load(std::memory_order_acquire)) return 0;
@@ -206,8 +445,74 @@ struct Clock {
     }
     void invalidate() {
         std::lock_guard<std::mutex> guard(publishLock);
+        fadeRequested.store(false, std::memory_order_release);
         floor.store(written.load(std::memory_order_acquire), std::memory_order_release);
         cancelled.store(true, std::memory_order_release);
+    }
+    void cancelWithFade() {
+        std::lock_guard<std::mutex> guard(publishLock);
+        floor.store(written.load(std::memory_order_acquire), std::memory_order_release);
+        fadeRequested.store(true, std::memory_order_release);
+        cancelled.store(true, std::memory_order_release);
+    }
+    void emitFade(float *out, unsigned count, double rate, float seed) {
+        if (!(rate > 0)) {
+            std::fill_n(out, count, 0.f);
+            lastOutput = 0;
+            return;
+        }
+        if (fadeTotal == 0) {
+            fadeTotal = std::max(1u, unsigned(std::lround(rate * AudioPlaybackFadeSeconds)));
+            fadeRemaining = fadeTotal;
+            fadeLast = seed;
+        }
+        unsigned i = 0;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+        unsigned before = fadeRemaining;
+        float previous = metricsHasPrev ? metricsPrevSample : seed;
+        float localMaxStep = 0;
+#endif
+        for (; i < count && fadeRemaining > 0; ++i) {
+            float gain = fadeTotal > 1
+                ? float(fadeRemaining - 1) / float(fadeTotal - 1) : 0.f;
+            out[i] = fadeLast * gain;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+            float step = fabsf(out[i] - previous);
+            if (step > localMaxStep) localMaxStep = step;
+            previous = out[i];
+#endif
+            --fadeRemaining;
+        }
+        for (; i < count; ++i) out[i] = 0.f;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+        if (metrics) {
+            unsigned produced = before - fadeRemaining;
+            if (produced > 0) {
+                if (!metrics->fadeStarted.exchange(true, std::memory_order_acq_rel))
+                    metrics->fadeFirst.store(out[0], std::memory_order_release);
+                metrics->fadeCallbacks.fetch_add(1, std::memory_order_relaxed);
+                metrics->fadeFrames.fetch_add(produced, std::memory_order_relaxed);
+                float observed = metrics->fadeMaxStep.load(std::memory_order_relaxed);
+                while (localMaxStep > observed &&
+                       !metrics->fadeMaxStep.compare_exchange_weak(observed, localMaxStep,
+                            std::memory_order_acq_rel, std::memory_order_relaxed)) {}
+                metrics->fadeLast.store(previous, std::memory_order_release);
+                if (fadeRemaining == 0)
+                    metrics->fadeCompleted.store(true, std::memory_order_release);
+                metricsPrevSample = previous;
+                metricsHasPrev = true;
+            }
+            if (fadeRemaining == 0) {
+                unsigned zeroTail = count - produced;
+                if (zeroTail) {
+                    metrics->postFadeSilentFrames.fetch_add(zeroTail, std::memory_order_relaxed);
+                    if (produced == 0)
+                        metrics->postFadeCallbacks.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+        }
+#endif
+        lastOutput = count ? out[count - 1] : lastOutput;
     }
 
     bool push(AVAudioPCMBuffer *pcm) {
@@ -254,8 +559,18 @@ struct Clock {
     }
 
     void render(float *out, unsigned count, uint64_t host) {
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+        if (metrics) {
+            metrics->renderCallbacks.fetch_add(1, std::memory_order_relaxed);
+            metrics->renderFrames.fetch_add(count, std::memory_order_relaxed);
+        }
+#endif
         if (cancelled.load(std::memory_order_acquire)) {
-            std::fill_n(out, count, 0.f);
+            if (fadeRequested.load(std::memory_order_acquire)) emitFade(out, count, hz, lastOutput);
+            else {
+                std::fill_n(out, count, 0.f);
+                lastOutput = 0;
+            }
             return;
         }
         // Fail closed if the system-policy polling queue stalls during playback.
@@ -265,6 +580,7 @@ struct Clock {
             return;
         }
         if (mach_absolute_time() > deadline) {
+            fadeRequested.store(false, std::memory_order_release);
             cancelled.store(true, std::memory_order_release);
             floor.store(written.load(std::memory_order_acquire), std::memory_order_release);
             std::fill_n(out, count, 0.f);
@@ -284,9 +600,21 @@ struct Clock {
         uint64_t playedFrames = played.load(std::memory_order_acquire);
         float gain = volume.load();
         for (unsigned i = 0; i < count; ++i) {
-            bool active = pos < end && !cancelled.load(std::memory_order_relaxed);
+            if (cancelled.load(std::memory_order_acquire)) {
+                consumed.store(pos, std::memory_order_release);
+                played.store(playedFrames, std::memory_order_release);
+                if (fadeRequested.load(std::memory_order_acquire))
+                    emitFade(out + i, count - i, rate, i > 0 ? out[i - 1] : lastOutput);
+                else {
+                    std::fill_n(out + i, count - i, 0.f);
+                    lastOutput = 0;
+                }
+                return;
+            }
+            bool active = pos < end;
             float x = active ? fifo[pos++%capacity] * gain : 0;
             out[i] = x;
+            lastOutput = x;
             if (active) ++playedFrames;
             squares += x*x;
             if (++window < rate*.01) continue;
@@ -307,7 +635,6 @@ struct Clock {
         }
         consumed.store(pos, std::memory_order_release);
         played.store(playedFrames, std::memory_order_release);
-        if (cancelled.load(std::memory_order_acquire)) std::fill_n(out, count, 0.f);
     }
 
     bool latest(uint64_t now, Pose &pose) {
@@ -399,6 +726,16 @@ struct LinearPCMResampler {
 - (void)providerFailed:(uint64_t)generation;
 - (void)cancelProvider;
 - (void)cancel;
+- (NSTimeInterval)outputStopBudgetSeconds;
+- (NSTimeInterval)outputDrainDelaySeconds;
+- (BOOL)usesPhysicalOutput;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+- (void)attachSpeakerMetrics:(std::shared_ptr<SpeakerRenderMetrics>)metrics;
+- (BOOL)verifySpeakerRoute;
+- (AudioUnit)outputAudioUnitForTest;
+- (BOOL)monitorOutputSilence;
+- (float)testMixerOutputVolume;
+#endif
 #ifdef AETHERIA_VOICE_TESTING
 - (void)testArmLocalFallbackFadeWithSkipFrames:(uint64_t)skipFrames;
 #endif
@@ -426,6 +763,12 @@ struct LinearPCMResampler {
     uint64_t _skipFramesRemaining;
     BOOL _fadeInPending;
     unsigned _fadeInRemaining, _fadeInTotal;
+    std::atomic<bool> _cancelScheduled;
+    std::atomic<double> _cachedStopBudget;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    std::shared_ptr<SpeakerRenderMetrics> _speakerMetrics;
+    BOOL _metricsCounted;
+#endif
 #ifdef AETHERIA_VOICE_KEY_INJECTION
     NSData *_injectedKey;
 #endif
@@ -441,11 +784,17 @@ struct LinearPCMResampler {
         _skipFramesRemaining = 0;
         _fadeInPending = NO;
         _fadeInRemaining = _fadeInTotal = 0;
+        _cancelScheduled.store(false);
+        _cachedStopBudget.store(0);
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+        _metricsCounted = NO;
+#endif
     }
     return self;
 }
 
 - (AudioDeviceID)device { return audibleDevice(); }
+- (BOOL)usesPhysicalOutput { return YES; }
 
 - (void)close {
     BOOL already = NO;
@@ -466,8 +815,43 @@ struct LinearPCMResampler {
 #endif
     [_synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
     [self cancelProvider];
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    if (_metricsCounted && _speakerMetrics) {
+        _metricsCounted = NO;
+        _speakerMetrics->activePlaybacks.fetch_sub(1, std::memory_order_acq_rel);
+    }
+#endif
     if (finished) dispatch_async(dispatch_get_main_queue(), finished);
 }
+
+- (void)dealloc {
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    if (_metricsCounted && _speakerMetrics) {
+        _metricsCounted = NO;
+        _speakerMetrics->activePlaybacks.fetch_sub(1, std::memory_order_acq_rel);
+    }
+#endif
+}
+
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+- (void)attachSpeakerMetrics:(std::shared_ptr<SpeakerRenderMetrics>)metrics {
+    _speakerMetrics = metrics;
+    if (!metrics) return;
+    clock->metrics = metrics.get();
+    if (!_metricsCounted) {
+        _metricsCounted = YES;
+        metrics->activePlaybacks.fetch_add(1, std::memory_order_acq_rel);
+    }
+}
+- (BOOL)verifySpeakerRoute { return YES; }
+- (AudioUnit)outputAudioUnitForTest {
+    return _graph ? _graph.outputNode.audioUnit : nullptr;
+}
+- (BOOL)monitorOutputSilence { return NO; }
+- (float)testMixerOutputVolume {
+    return _graph ? _graph.mainMixerNode.outputVolume : 0.f;
+}
+#endif
 
 - (void)cancelProvider {
     id<AudioSpeechProvider> provider = nil;
@@ -478,11 +862,52 @@ struct LinearPCMResampler {
     [provider cancel];
 }
 
+- (NSTimeInterval)outputStopBudgetSeconds {
+    if (![self usesPhysicalOutput] || !clock || clock->playedFrames() == 0) return 0;
+    double cached = _cachedStopBudget.load(std::memory_order_acquire);
+    if (cached > 0) return cached;
+    AudioOutputHardwareInfo info = {};
+    if (!AudioQueryDefaultOutputHardware(&info) || !info.available)
+        return AudioPlaybackFadeSeconds + .01; // conservative fallback quantum
+    double path = std::clamp(info.coreAudioPathMs / 1000.0, 0.0, .25);
+    double quantum = std::clamp(info.bufferMs / 1000.0, 0.0, .1);
+    return AudioPlaybackFadeSeconds + path + quantum;
+}
+
+- (NSTimeInterval)outputDrainDelaySeconds {
+    double budget = [self outputStopBudgetSeconds];
+    return budget > 0 ? budget + .002 : 0;
+}
+
 - (void)cancel {
-    clock->invalidate();
-    @synchronized (self) { ++_generation; }
+    if (![self usesPhysicalOutput]) {
+        @synchronized (self) {
+            if (_closed) return;
+            ++_generation;
+        }
+        clock->invalidate();
+        [self cancelProvider];
+        AudioPlayback *keepAlive = self;
+        dispatch_async(worker, ^{ [keepAlive close]; });
+        return;
+    }
+    BOOL schedule = NO;
+    @synchronized (self) {
+        if (_closed) return;
+        ++_generation;
+        if (!_cancelScheduled.load()) {
+            _cancelScheduled.store(true);
+            schedule = YES;
+        }
+    }
+    clock->cancelWithFade();
     [self cancelProvider];
-    dispatch_async(worker, ^{ [self close]; });
+    if (schedule) {
+        NSTimeInterval delay = std::max(.012, [self outputDrainDelaySeconds]);
+        AudioPlayback *keepAlive = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                       worker, ^{ [keepAlive close]; });
+    }
 }
 
 - (void)accept:(AVAudioPCMBuffer *)pcm {
@@ -715,6 +1140,21 @@ struct LinearPCMResampler {
 
 - (BOOL)startGraph {
     auto state = clock;
+    BOOL physical = [self usesPhysicalOutput];
+    AudioOutputHardwareInfo info = {};
+    double preCoreMs = 0, preQuantumMs = 0;
+    if (physical) {
+        if (self.device != _device) return NO;
+        if (AudioQueryOutputHardware(uint32_t(_device), &info) && info.available) {
+            preCoreMs = info.coreAudioPathMs;
+            preQuantumMs = info.bufferMs;
+        }
+        // Establish a valid stop policy before any render callback starts.
+        double policyCoreMs = preCoreMs > 0 ? preCoreMs : 10.0;
+        _cachedStopBudget.store(AudioPlaybackFadeSeconds +
+            std::clamp(policyCoreMs / 1000.0, 0.0, .25) +
+            std::clamp(preQuantumMs / 1000.0, 0.0, .1), std::memory_order_release);
+    }
     auto format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:state->hz channels:1];
     auto source = [[AVAudioSourceNode alloc] initWithFormat:format renderBlock:
         ^OSStatus(BOOL *silent, const AudioTimeStamp *stamp, AVAudioFrameCount count, AudioBufferList *data) {
@@ -725,10 +1165,28 @@ struct LinearPCMResampler {
     @try {
         _graph = [self graphForFormat:format];
         if (!_graph) return NO;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+        if ([self monitorOutputSilence]) {
+            _graph.mainMixerNode.outputVolume = 0.f;
+            if (_graph.mainMixerNode.outputVolume != 0.f) return NO;
+        }
+#endif
         [_graph attachNode:source];
         [_graph connect:source to:_graph.mainMixerNode format:format];
         if (state->cancelled || self.device != _device) return NO;
         if (![_graph startAndReturnError:nil] || self.device != _device || state->cancelled) return NO;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+        if ([self monitorOutputSilence]) _graph.mainMixerNode.outputVolume = 0.f;
+        if (![self verifySpeakerRoute]) return NO;
+#endif
+        if (physical) {
+            double engineMs = std::max(_graph.outputNode.presentationLatency,
+                                       _graph.outputNode.outputPresentationLatency) * 1000.0;
+            double hardwareMs = std::max(preCoreMs > 0 ? preCoreMs : 10.0, engineMs);
+            _cachedStopBudget.store(AudioPlaybackFadeSeconds +
+                std::clamp(hardwareMs / 1000.0, 0.0, .25) +
+                std::clamp(preQuantumMs / 1000.0, 0.0, .1), std::memory_order_release);
+        }
         state->permissionUntil = mach_absolute_time() + uint64_t(.04 * state->ticksPerSecond);
         return YES;
     } @catch (NSException *) {
@@ -738,7 +1196,14 @@ struct LinearPCMResampler {
 }
 
 - (void)tick {
-    if (clock->cancelled || self.device != _device) return [self close];
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    if ([self monitorOutputSilence] && [self testMixerOutputVolume] != 0.f)
+        return [self close];
+#endif
+    if (clock->cancelled || self.device != _device) {
+        if (clock->cancelled && _cancelScheduled.load() && self.device == _device) return;
+        return [self close];
+    }
     uint64_t now = mach_absolute_time();
     if (_graph) clock->permissionUntil = now + uint64_t(.04 * clock->ticksPerSecond);
     if (!_graph && clock->written && ![self startGraph]) return [self close];
@@ -774,6 +1239,44 @@ struct LinearPCMResampler {
 }
 @end
 
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+// Host-only explicit physical target. Uses the production AudioPlayback
+// render/fade/interrupt path; only device selection and graph routing differ.
+@interface SpeakerTestPlayback : AudioPlayback
+@property (atomic) AudioDeviceID route;
+@property (atomic) BOOL silentRender;
+@end
+@implementation SpeakerTestPlayback
+- (AudioDeviceID)device {
+    return speakerOutputRouteUsable(self.route, self.silentRender, nullptr, nullptr) ?
+           self.route : 0;
+}
+- (BOOL)verifySpeakerRoute {
+    AudioUnit unit = [self outputAudioUnitForTest];
+    if (!unit) return NO;
+    AudioDeviceID readBack = 0;
+    UInt32 size = sizeof(readBack);
+    OSStatus status = AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                           kAudioUnitScope_Global, 0, &readBack, &size);
+    if (status != noErr || size != sizeof(readBack) || readBack != self.route) return NO;
+    if (!speakerOutputRouteUsable(self.route, self.silentRender, nullptr, nullptr)) return NO;
+    if (self.silentRender && [self testMixerOutputVolume] != 0.f) return NO;
+    return YES;
+}
+- (BOOL)monitorOutputSilence { return self.silentRender; }
+- (AVAudioEngine *)graphForFormat:(AVAudioFormat *)format {
+    AVAudioEngine *graph = [AVAudioEngine new];
+    if (!AudioSetGraphOutputDevice(graph, self.route)) return nil;
+    if (self.silentRender) {
+        graph.mainMixerNode.outputVolume = 0.f;
+        if (graph.mainMixerNode.outputVolume != 0.f) return nil;
+    }
+    if (![graph.outputNode outputFormatForBus:0].channelCount) return nil;
+    return graph;
+}
+@end
+#endif
+
 #if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
 #include <cassert>
 #include "OfflinePlayback.inc"
@@ -781,6 +1284,12 @@ struct LinearPCMResampler {
 
 @implementation AudioEngine {
     AudioPlayback *_current;
+    NSTimeInterval _residualUntil;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    uint32_t _speakerOutputDeviceID;
+    BOOL _speakerSilentRender;
+    std::shared_ptr<SpeakerRenderMetrics> _speakerMetrics;
+#endif
 }
 + (AVSpeechSynthesisVoice *)chineseVoice {
     AVSpeechSynthesisVoice *fallback = nil;
@@ -803,6 +1312,12 @@ struct LinearPCMResampler {
     if ((self = [super init])) {
         _volume = .35f;
         _rate = AVSpeechUtteranceDefaultSpeechRate;
+        _residualUntil = 0;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+        _speakerOutputDeviceID = 0;
+        _speakerSilentRender = NO;
+        _speakerMetrics = std::make_shared<SpeakerRenderMetrics>();
+#endif
     }
     return self;
 }
@@ -810,14 +1325,22 @@ struct LinearPCMResampler {
 
 - (BOOL)reading { return _current && _current->clock->speech; }
 
-- (void)stop {
+- (NSTimeInterval)stopWithResidualBudget {
     AudioPlayback *old = _current;
     _current = nil;
-    if (old && old->clock->speech) ++_speechRevision;
+    BOOL speech = old && old->clock->speech;
+    if (speech) ++_speechRevision;
     _viseme = 0;
+    if (speech && old->clock->playedFrames() > 0 && !old->clock->cancelled.load()) {
+        NSTimeInterval candidate = audioMonoSeconds() + [old outputStopBudgetSeconds];
+        if (candidate > _residualUntil) _residualUntil = candidate;
+    }
     [old cancel];
-    if (_onPose && old && old->clock->speech) _onPose(0, 0);
+    if (_onPose && speech) _onPose(0, 0);
+    NSTimeInterval remaining = _residualUntil - audioMonoSeconds();
+    return remaining > 0 ? remaining : 0;
 }
+- (void)stop { [self stopWithResidualBudget]; }
 - (void)setQuiet:(BOOL)value { _quiet = value; if (value) [self stop]; }
 - (void)setMuted:(BOOL)value { _muted = value; if (value) [self stop]; }
 - (void)setReadReplies:(BOOL)value {
@@ -839,6 +1362,14 @@ struct LinearPCMResampler {
 }
 
 - (AudioPlayback *)makePlayback {
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    if (_speakerOutputDeviceID) {
+        SpeakerTestPlayback *item = [SpeakerTestPlayback new];
+        item.route = _speakerOutputDeviceID;
+        item.silentRender = _speakerSilentRender;
+        return item;
+    }
+#endif
 #if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
     OfflinePlayback *item = [OfflinePlayback new];
     item.route = 1;
@@ -854,6 +1385,9 @@ struct LinearPCMResampler {
     AudioPlayback *item = _current = [self makePlayback];
     item->clock->volume = _volume;
     item->clock->speech = speech;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+    [item attachSpeakerMetrics:_speakerMetrics];
+#endif
     if (speech) ++_speechRevision;
     __weak AudioEngine *weak = self;
     __weak AudioPlayback *expected = item;
@@ -905,4 +1439,42 @@ struct LinearPCMResampler {
     NSString *input = [text copy], *scope = [account copy];
     [item begin:^{ [item synthesize:input rate:rate provider:provider account:scope]; }];
 }
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+- (BOOL)selectSpeakerOutputDeviceID:(uint32_t)deviceID {
+    return [self selectSpeakerOutputDeviceID:deviceID silentRender:NO];
+}
+- (BOOL)selectSpeakerOutputDeviceID:(uint32_t)deviceID silentRender:(BOOL)silentRender {
+    if (silentRender) {
+        if (!AudioSpeakerOutputSilentUsable(deviceID, nullptr, nullptr)) return NO;
+    } else if (!AudioSpeakerOutputUsable(deviceID)) return NO;
+    _speakerOutputDeviceID = deviceID;
+    _speakerSilentRender = silentRender;
+    return YES;
+}
+- (uint32_t)speakerOutputDeviceID { return _speakerOutputDeviceID; }
+- (void)resetSpeakerRenderMetrics {
+    if (_speakerMetrics) _speakerMetrics->reset();
+}
+- (NSUInteger)activeSpeakerPlaybacks {
+    return _speakerMetrics ? NSUInteger(_speakerMetrics->activePlaybacks.load(std::memory_order_acquire)) : 0;
+}
+- (NSDictionary<NSString *, NSNumber *> *)speakerRenderMetrics {
+    if (!_speakerMetrics) return @{};
+    return @{
+        @"render_callbacks": @((unsigned long long)_speakerMetrics->renderCallbacks.load()),
+        @"render_frames": @((unsigned long long)_speakerMetrics->renderFrames.load()),
+        @"fade_callbacks": @((unsigned long long)_speakerMetrics->fadeCallbacks.load()),
+        @"fade_frames": @((unsigned long long)_speakerMetrics->fadeFrames.load()),
+        @"fade_first": @(_speakerMetrics->fadeFirst.load()),
+        @"fade_last": @(_speakerMetrics->fadeLast.load()),
+        @"fade_max_step": @(_speakerMetrics->fadeMaxStep.load()),
+        @"post_fade_silent_frames": @((unsigned long long)_speakerMetrics->postFadeSilentFrames.load()),
+        @"post_fade_nonzero_frames": @((unsigned long long)_speakerMetrics->postFadeNonZeroFrames.load()),
+        @"post_fade_callbacks": @((unsigned long long)_speakerMetrics->postFadeCallbacks.load()),
+        @"fade_started": @(_speakerMetrics->fadeStarted.load() ? YES : NO),
+        @"fade_completed": @(_speakerMetrics->fadeCompleted.load() ? YES : NO),
+        @"active_playbacks": @((long long)_speakerMetrics->activePlaybacks.load())
+    };
+}
+#endif
 @end

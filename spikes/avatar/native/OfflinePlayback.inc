@@ -10,6 +10,8 @@
 @end
 @implementation OfflinePlayback
 - (AudioDeviceID)device { return self.route; }
+- (BOOL)usesPhysicalOutput { return NO; }
+- (NSTimeInterval)outputStopBudgetSeconds { return 0; }
 - (AVAudioEngine *)graphForFormat:(AVAudioFormat *)format {
     self.offline = [AVAudioEngine new];
     assert([self.offline enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline

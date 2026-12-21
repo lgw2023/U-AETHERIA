@@ -36,6 +36,43 @@ NSData * _Nullable AudioSpeechKeychainLoad(NSString *account);
 BOOL AudioSpeechKeychainSave(NSData *keyData, NSString *account, NSError * _Nullable * _Nullable error);
 BOOL AudioSpeechKeychainDelete(NSString *account, NSError * _Nullable * _Nullable error);
 
+// Read-only hardware facts for the current default output device. No prompts,
+// no key, no playback and no microphone access.
+typedef struct {
+    BOOL available;
+    uint32_t deviceID;
+    double sampleRate;
+    uint32_t bufferFrames;
+    double bufferMs;
+    uint32_t bufferRangeMinFrames;
+    uint32_t bufferRangeMaxFrames;
+    double bufferRangeMinMs;
+    double bufferRangeMaxMs;
+    uint32_t safetyOffsetFrames;
+    double safetyOffsetMs;
+    uint32_t deviceLatencyFrames;
+    double deviceLatencyMs;
+    uint32_t streamCount;
+    uint32_t streamLatencyFrames;    // max output stream latency (used in path)
+    double streamLatencyMs;
+    uint32_t streamLatencySumFrames;
+    double streamLatencySumMs;
+    double coreAudioPathMs;          // buffer + safety + device + max stream (distinct properties)
+} AudioOutputHardwareInfo;
+BOOL AudioQueryDefaultOutputHardware(AudioOutputHardwareInfo * _Nullable info);
+BOOL AudioQueryOutputHardware(uint32_t deviceID, AudioOutputHardwareInfo * _Nullable info);
+FOUNDATION_EXPORT double const AudioPlaybackFadeSeconds;
+
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+// Explicit host test mode only. Never changes the system default output,
+// system volume or mute state; only routes the current graph's output unit.
+BOOL AudioFindBuiltInSpeakerOutput(uint32_t * _Nullable deviceID);
+BOOL AudioSpeakerOutputUsable(uint32_t deviceID);
+BOOL AudioSpeakerOutputSilentUsable(uint32_t deviceID, BOOL * _Nullable muted,
+                                    double * _Nullable volume);
+BOOL AudioSetGraphOutputDevice(AVAudioEngine * _Nullable graph, uint32_t deviceID);
+#endif
+
 // Main thread, including onPose. Changes apply immediately. No settings are
 // persisted here. The host owns profile selection, consent and persistence.
 @interface AudioEngine : NSObject
@@ -56,6 +93,17 @@ BOOL AudioSpeechKeychainDelete(NSString *account, NSError * _Nullable * _Nullabl
 - (void)readReply:(NSString *)text;          // local only, replaces old playback
 - (void)playCue:(AudioCue)cue;              // dropped if busy
 - (void)stop;                              // typing, hide/close, profile change
+// Same synchronous stop and mouth-zero callback, returning the estimated
+// physical output silence budget (fade + hardware path) when speech was active.
+- (NSTimeInterval)stopWithResidualBudget;
+#ifdef AETHERIA_VOICE_SPEAKER_TEST
+- (BOOL)selectSpeakerOutputDeviceID:(uint32_t)deviceID;
+- (BOOL)selectSpeakerOutputDeviceID:(uint32_t)deviceID silentRender:(BOOL)silentRender;
+- (uint32_t)speakerOutputDeviceID;
+- (void)resetSpeakerRenderMetrics;
+- (NSDictionary<NSString *, NSNumber *> *)speakerRenderMetrics;
+- (NSUInteger)activeSpeakerPlaybacks;
+#endif
 
 // Only after approval for this exact text and endpoint. Keychain generic
 // password account must bind both profile and approved WSS/HTTPS endpoint.

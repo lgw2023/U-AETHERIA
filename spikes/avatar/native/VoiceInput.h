@@ -63,6 +63,15 @@ typedef NS_ENUM(NSInteger, VoiceInputError) {
 - (instancetype)initWithLocaleIdentifier:(NSString *)localeIdentifier NS_DESIGNATED_INITIALIZER;
 - (instancetype)init;
 - (void)refreshPermissions;
+#ifdef AETHERIA_VOICE_TESTING
+// Explicit test host hooks: in-memory PCM input through the same on-device
+// SFSpeechRecognizer request path, without microphone capture or permission prompts.
+@property (nonatomic, copy, nullable) void (^onCaptureStarted)(void);
+@property (nonatomic, copy, nullable) void (^onFirstCaptureBuffer)(void);
+@property (nonatomic, readonly) NSTimeInterval inputProtectionRemaining;
+- (BOOL)startTestInputWithError:(NSError * _Nullable * _Nullable)error;
+- (BOOL)appendTestInputBuffer:(AVAudioPCMBuffer *)buffer;
+#endif
 @end
 
 NS_ASSUME_NONNULL_END

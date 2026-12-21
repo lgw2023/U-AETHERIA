@@ -103,6 +103,91 @@ static void queue() {
     assert(limited.written.load() == 0 && limited.readableFrames() == 0);
 }
 
+static void fade() {
+    Clock c;
+    c.permissionUntil = UINT64_MAX;
+    c.volume = 1;
+    assert(c.push(block(.8f, 4800)));
+    float out[240];
+    c.render(out, 240, 0);
+    assert(fabs(out[0] - .8f) < 1e-6 && fabs(out[239] - .8f) < 1e-6);
+    uint64_t playedBefore = c.playedFrames();
+    uint64_t writtenBefore = c.written.load();
+    c.cancelWithFade();
+    assert(c.cancelled.load() && c.readableFrames() == 0);
+    Clock::Pose pose;
+    assert(!c.latest(UINT64_MAX, pose));
+    c.render(out, 240, 0);
+    const unsigned total = unsigned(std::lround(24000 * AudioPlaybackFadeSeconds));
+    assert(total >= 72 && total <= 120);
+    assert(fabs(out[0] - .8f) < 1e-6); // continuous at the stop boundary
+    float maxStep = 0;
+    for (unsigned i = 1; i < total; ++i) {
+        assert(out[i] <= out[i - 1] + 1e-7f);
+        maxStep = std::max(maxStep, fabsf(out[i] - out[i - 1]));
+    }
+    assert(out[total - 1] == 0);
+    for (unsigned i = total; i < 240; ++i) assert(out[i] == 0);
+    assert(maxStep <= .8f / float(total - 1) + 1e-6f);
+    assert(c.playedFrames() == playedBefore);
+    assert(c.written.load() == writtenBefore && c.readableFrames() == 0);
+    c.render(out, 240, 0);
+    for (float sample : out) assert(sample == 0);
+    assert(!c.push(block(.2f)));
+
+    Clock hard;
+    hard.permissionUntil = UINT64_MAX;
+    hard.volume = 1;
+    assert(hard.push(block(.8f, 2400)));
+    hard.render(out, 240, 0);
+    hard.invalidate();
+    hard.render(out, 240, 0);
+    for (float sample : out) assert(sample == 0);
+    assert(!hard.push(block(.2f)) && hard.readableFrames() == 0);
+
+    // Switch boundary: old fade tail ends at zero and the new stream is independent.
+    Clock next;
+    next.permissionUntil = UINT64_MAX;
+    next.volume = 1;
+    assert(next.push(block(.25f, 240)));
+    next.render(out, 240, 0);
+    assert(fabs(out[0] - .25f) < 1e-6f && fabs(out[239] - .25f) < 1e-6f);
+    for (float sample : out) assert(std::isfinite(sample) && fabsf(sample) <= .25f);
+
+    // Negative sample fading across multiple 40-frame render callbacks.
+    Clock negative;
+    negative.permissionUntil = UINT64_MAX;
+    negative.volume = 1;
+    assert(negative.push(block(-.8f, 2400)));
+    negative.render(out, 240, 0);
+    assert(fabsf(out[239] - (-.8f)) < 1e-6f);
+    uint64_t negPlayed = negative.playedFrames();
+    negative.cancelWithFade();
+    assert(negative.cancelled.load() && negative.readableFrames() == 0);
+    float previous = -.8f;
+    float maxNegStep = 0;
+    unsigned frames = 0;
+    while (frames < total) {
+        float chunk[40];
+        negative.render(chunk, 40, 0);
+        for (unsigned i = 0; i < 40 && frames < total; ++i, ++frames) {
+            if (frames == 0) assert(chunk[i] == previous);
+            assert(chunk[i] >= previous - 1e-7f); // negative -> approaches zero monotonically
+            maxNegStep = std::max(maxNegStep, fabsf(chunk[i] - previous));
+            previous = chunk[i];
+        }
+    }
+    assert(previous == 0);
+    assert(maxNegStep <= .8f / float(total - 1) + 1e-6f);
+    assert(negative.playedFrames() == negPlayed && negative.readableFrames() == 0);
+    for (int i = 0; i < 4; ++i) {
+        negative.render(out, 240, 0);
+        for (float sample : out) assert(sample == 0);
+    }
+    puts("PASS 5 ms stop fade ramp, continuous boundary, negative cross-callback ramp, "
+         "silent tail and next-stream isolation");
+}
+
 #include "OfflinePlayback.inc"
 
 @interface FixtureEngine : AudioEngine
@@ -297,6 +382,7 @@ int main() {
     @autoreleasepool {
         curve();
         queue();
+        fade();
         exercise();
         puts("PASS offline audio");
     }

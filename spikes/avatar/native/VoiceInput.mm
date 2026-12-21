@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <mach/mach_time.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -14,6 +15,15 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
                                           NSTimeInterval maximum) {
     if (!std::isfinite(value) || value <= 0) return fallback;
     return std::min(value, maximum);
+}
+
+static double voiceMonoSeconds(void) {
+    static const double scale = [] {
+        mach_timebase_info_data_t info = {};
+        mach_timebase_info(&info);
+        return double(info.numer) / double(info.denom) / 1e9;
+    }();
+    return double(mach_absolute_time()) * scale;
 }
 
 @interface VoiceInputController ()
@@ -35,6 +45,10 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
 - (BOOL)startCaptureForRequest:(SFSpeechAudioBufferRecognitionRequest *)request error:(NSError **)error;
 - (void)stopCapture;
 - (void)endAudioForRequest:(SFSpeechAudioBufferRecognitionRequest *)request;
+- (SFSpeechAudioBufferRecognitionRequest *)makeRecognitionRequest;
+- (void)startListeningForGeneration:(uint64_t)generation;
+- (void)schedulePendingStartForGeneration:(uint64_t)generation;
+- (void)armListeningTimeoutForGeneration:(uint64_t)generation;
 - (NSString *)transcriptForResult:(SFSpeechRecognitionResult *)result;
 - (BOOL)resultIsFinal:(SFSpeechRecognitionResult *)result;
 - (void)failGeneration:(uint64_t)generation error:(VoiceInputError)error;
@@ -49,6 +63,10 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
     uint64_t _generation;
     BOOL _captureActive;
     BOOL _requestEnded;
+    BOOL _pendingStart;
+    BOOL _testInputActive;
+    BOOL _testFirstBufferReported;
+    double _inputProtectionDeadline;
 }
 
 - (instancetype)init { return [self initWithLocaleIdentifier:@"zh-CN"]; }
@@ -62,11 +80,15 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
         _generation = 0;
         _captureActive = NO;
         _requestEnded = NO;
+        _pendingStart = NO;
+        _testInputActive = NO;
+        _testFirstBufferReported = NO;
+        _inputProtectionDeadline = 0;
     }
     return self;
 }
 
-- (BOOL)isCapturing { return _captureActive; }
+- (BOOL)isCapturing { return _captureActive || _testInputActive; }
 
 - (BOOL)hasRequiredUsageDescriptions {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
@@ -129,9 +151,19 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
         }
         auto gate = std::make_shared<std::atomic<bool>>(true);
         _captureGate = gate;
+#ifdef AETHERIA_VOICE_TESTING
+        void (^firstBlock)(void) = self.onFirstCaptureBuffer;
+        auto firstGate = std::make_shared<std::atomic<bool>>(false);
+#endif
         [input installTapOnBus:0 bufferSize:1024 format:format
                         block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
-            if (gate->load() && request) [request appendAudioPCMBuffer:buffer];
+            if (gate->load() && request) {
+                [request appendAudioPCMBuffer:buffer];
+#ifdef AETHERIA_VOICE_TESTING
+                if (firstGate && buffer.frameLength && !firstGate->exchange(true) && firstBlock)
+                    dispatch_async(dispatch_get_main_queue(), firstBlock);
+#endif
+            }
         }];
         [engine prepare];
         NSError *startError = nil;
@@ -143,6 +175,9 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
             return NO;
         }
         _engine = engine;
+#ifdef AETHERIA_VOICE_TESTING
+        if (self.onCaptureStarted) self.onCaptureStarted();
+#endif
         return YES;
     } @catch (NSException *exception) {
         if (_captureGate) { _captureGate->store(false); _captureGate.reset(); }
@@ -168,6 +203,85 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
         [self endAudioForRequest:_request];
     }
 }
+- (SFSpeechAudioBufferRecognitionRequest *)makeRecognitionRequest {
+    SFSpeechAudioBufferRecognitionRequest *request = [SFSpeechAudioBufferRecognitionRequest new];
+    request.requiresOnDeviceRecognition = YES;
+    request.shouldReportPartialResults = YES;
+    request.taskHint = SFSpeechRecognitionTaskHintDictation;
+    return request;
+}
+#ifdef AETHERIA_VOICE_TESTING
+- (BOOL)startTestInputWithError:(NSError **)error {
+    if (!NSThread.isMainThread) {
+        if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:10 userInfo:nil];
+        return NO;
+    }
+    if (_state == VoiceInputStateRequestingPermission ||
+        _state == VoiceInputStateListening || _state == VoiceInputStateTranscribing) {
+        if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:11 userInfo:nil];
+        return NO;
+    }
+    uint64_t generation = ++_generation;
+    _pendingStart = NO;
+    _lastError = VoiceInputErrorNone;
+    if (![self hasRequiredUsageDescriptions]) {
+        [self failGeneration:generation error:VoiceInputErrorMissingUsageDescription];
+        if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:20 userInfo:nil];
+        return NO;
+    }
+    if ([self currentSpeechAuthorization] != SFSpeechRecognizerAuthorizationStatusAuthorized) {
+        [self failGeneration:generation error:VoiceInputErrorSpeechDenied];
+        if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:21 userInfo:nil];
+        return NO;
+    }
+    if (![self recognitionAvailable]) {
+        [self failGeneration:generation error:VoiceInputErrorUnsupported];
+        if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:22 userInfo:nil];
+        return NO;
+    }
+    if (![self recognizerSupportsOnDevice]) {
+        [self failGeneration:generation error:VoiceInputErrorOnDeviceUnsupported];
+        if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:23 userInfo:nil];
+        return NO;
+    }
+    SFSpeechAudioBufferRecognitionRequest *request = [self makeRecognitionRequest];
+    _request = request;
+    _requestEnded = NO;
+    _testFirstBufferReported = NO;
+    __weak VoiceInputController *weak = self;
+    id task = [self startRecognitionTaskForRequest:request
+        resultHandler:^(SFSpeechRecognitionResult *result, NSError *err) {
+            VoiceInputController *strong = weak;
+            if (!strong) return;
+            voiceOnMain(^{ [strong handleResult:result error:err generation:generation]; });
+        }];
+    if (!task) {
+        _request = nil;
+        [self failGeneration:generation error:VoiceInputErrorRecognitionFailed];
+        if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:24 userInfo:nil];
+        return NO;
+    }
+    _task = task;
+    _testInputActive = YES;
+    _state = VoiceInputStateListening;
+    if (self.onCaptureStarted) self.onCaptureStarted();
+    [self notifyState];
+    if (generation != _generation || _state != VoiceInputStateListening) return NO;
+    [self armListeningTimeoutForGeneration:generation];
+    return YES;
+}
+- (BOOL)appendTestInputBuffer:(AVAudioPCMBuffer *)buffer {
+    if (!NSThread.isMainThread) return NO;
+    if (!_testInputActive || _requestEnded || _state != VoiceInputStateListening ||
+        !_request || !buffer || !buffer.frameLength) return NO;
+    [_request appendAudioPCMBuffer:buffer];
+    if (!_testFirstBufferReported) {
+        _testFirstBufferReported = YES;
+        if (self.onFirstCaptureBuffer) self.onFirstCaptureBuffer();
+    }
+    return YES;
+}
+#endif
 - (NSString *)transcriptForResult:(SFSpeechRecognitionResult *)result {
     return result.bestTranscription.formattedString ?: @"";
 }
@@ -180,6 +294,9 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
 
 - (void)releaseResources {
     if (_captureGate) { _captureGate->store(false); _captureGate.reset(); }
+    _pendingStart = NO;
+    _testInputActive = NO;
+    _testFirstBufferReported = NO;
     if (_captureActive) {
         [self stopCapture];
         _captureActive = NO;
@@ -226,6 +343,12 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
         __weak VoiceInputController *weak = self;
         dispatch_async(dispatch_get_main_queue(), ^{ [weak press]; });
         return;
+    }
+    if (_pendingStart) {
+        ++_generation;
+        _pendingStart = NO;
+        _state = VoiceInputStateIdle;
+        _lastError = VoiceInputErrorNone;
     }
     if (_state == VoiceInputStateRequestingPermission || _state == VoiceInputStateListening) return;
     if (_state == VoiceInputStateTranscribing) {
@@ -324,12 +447,58 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
 
 - (void)beginListeningForGeneration:(uint64_t)generation {
     if (generation != _generation) return;
-    AudioEngine *engine = self.audioEngine;
-    if (engine) [engine stop];
-    SFSpeechAudioBufferRecognitionRequest *request = [SFSpeechAudioBufferRecognitionRequest new];
-    request.requiresOnDeviceRecognition = YES;
-    request.shouldReportPartialResults = YES;
-    request.taskHint = SFSpeechRecognitionTaskHintDictation;
+    NSTimeInterval residual = 0;
+    if (self.audioEngine) residual = [self.audioEngine stopWithResidualBudget];
+    if (generation != _generation) return;
+    if (std::isfinite(residual) && residual > 0) {
+        double candidate = voiceMonoSeconds() + residual;
+        if (candidate > _inputProtectionDeadline) _inputProtectionDeadline = candidate;
+    }
+    if (_inputProtectionDeadline - voiceMonoSeconds() > .0005) {
+        _pendingStart = YES;
+        _state = VoiceInputStateIdle;
+        _lastError = VoiceInputErrorNone;
+        [self schedulePendingStartForGeneration:generation];
+        return;
+    }
+    [self startListeningForGeneration:generation];
+}
+
+- (void)schedulePendingStartForGeneration:(uint64_t)generation {
+    double remaining = _inputProtectionDeadline - voiceMonoSeconds();
+    if (remaining <= .0005) {
+        if (_pendingStart && generation == _generation && _state == VoiceInputStateIdle) {
+            _pendingStart = NO;
+            [self startListeningForGeneration:generation];
+        }
+        return;
+    }
+    __weak VoiceInputController *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)std::ceil(remaining * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        VoiceInputController *strong = weak;
+        if (!strong) return;
+        if (!strong->_pendingStart || generation != strong->_generation ||
+            strong->_state != VoiceInputStateIdle) return;
+        if (strong->_inputProtectionDeadline - voiceMonoSeconds() > .0005) {
+            [strong schedulePendingStartForGeneration:generation];
+            return;
+        }
+        strong->_pendingStart = NO;
+        [strong startListeningForGeneration:generation];
+    });
+}
+
+#ifdef AETHERIA_VOICE_TESTING
+- (NSTimeInterval)inputProtectionRemaining {
+    double remaining = _inputProtectionDeadline - voiceMonoSeconds();
+    return remaining > 0 ? remaining : 0;
+}
+#endif
+
+- (void)startListeningForGeneration:(uint64_t)generation {
+    if (generation != _generation) return;
+    SFSpeechAudioBufferRecognitionRequest *request = [self makeRecognitionRequest];
     _request = request;
     _requestEnded = NO;
     __weak VoiceInputController *weak = self;
@@ -353,6 +522,10 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
     _lastError = VoiceInputErrorNone;
     [self notifyState];
     if (generation != _generation || _state != VoiceInputStateListening) return;
+    [self armListeningTimeoutForGeneration:generation];
+}
+
+- (void)armListeningTimeoutForGeneration:(uint64_t)generation {
     NSTimeInterval limit = voiceBoundedTimeout(self.maximumListeningDuration, 30, 120);
     __weak VoiceInputController *watch = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(limit * NSEC_PER_SEC)),
@@ -370,6 +543,14 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
         dispatch_async(dispatch_get_main_queue(), ^{ [weak releasePushToTalk]; });
         return;
     }
+    if (_pendingStart) {
+        ++_generation;
+        _pendingStart = NO;
+        _lastError = VoiceInputErrorNone;
+        _state = VoiceInputStateIdle;
+        [self notifyState];
+        return;
+    }
     if (_state == VoiceInputStateRequestingPermission) {
         ++_generation;
         [self releaseResources];
@@ -385,6 +566,7 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
         [self stopCapture];
         _captureActive = NO;
     }
+    _testInputActive = NO;
     [self endRequestAudioOnce];
     _state = VoiceInputStateTranscribing;
     [self notifyState];
@@ -404,6 +586,14 @@ static NSTimeInterval voiceBoundedTimeout(NSTimeInterval value, NSTimeInterval f
     if (!NSThread.isMainThread) {
         __weak VoiceInputController *weak = self;
         dispatch_async(dispatch_get_main_queue(), ^{ [weak cancel]; });
+        return;
+    }
+    if (_pendingStart) {
+        ++_generation;
+        _pendingStart = NO;
+        _lastError = VoiceInputErrorNone;
+        _state = VoiceInputStateIdle;
+        [self notifyState];
         return;
     }
     if (_state == VoiceInputStateIdle) return;
