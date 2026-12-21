@@ -63,6 +63,8 @@ def care_invitation(raw, payload):
     text = result_text(raw)
     if not text or len(text) > 56 or payload["topic"] not in text:
         return
+    if payload.get("venue") and payload["venue"] not in text:
+        return
     if payload.get("purpose") and payload["purpose"] not in text:
         return
     if payload["phase"] == "today" and payload["time"] and payload["time"] not in text:

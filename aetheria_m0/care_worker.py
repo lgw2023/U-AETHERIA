@@ -37,6 +37,26 @@ class CareWorker:
         self.driver = core.continuous
         self.db = core.store.db
         self.task = self.job = None
+        self.waiting_display = None
+
+    def mark(self, stage, outcome="ok"):
+        now = time.monotonic()
+        logging.getLogger(__name__).info("care purpose=%s stage=%s result=%s elapsed_ms=%.2f",
+            contract.PURPOSES[self.job[4]], stage, outcome, (now-self.stage_start)*1000)
+        self.stage_start = now
+
+    def timed_guard(self, guard):
+        def connected():
+            self.mark("connect")
+            guard()
+            self.mark("send_check")
+        return connected
+
+    def shown(self, event, outcome):
+        if self.waiting_display and self.waiting_display[0] == event["event_id"]:
+            elapsed = (time.monotonic() - self.waiting_display[1])*1000
+            logging.getLogger(__name__).info("care stage=display result=%s elapsed_ms=%.2f", outcome, elapsed)
+            self.waiting_display = None
 
     def request(self, scope):
         return LiveMemoryContextRequest(scope, "", self.core.recipient, self.core.live.snapshot())
@@ -229,14 +249,16 @@ class CareWorker:
         async with asyncio.timeout(40):
             raw = await self.core.gateway.messages(key, dict(binding, care_purpose=contract.PURPOSES[instruction]),
                                                    instruction, json.dumps(dict(payload, draft=message),
-                                                   ensure_ascii=False), guard)
-        return contract.audited(raw)
+                                                   ensure_ascii=False), self.timed_guard(guard))
+        passed = contract.audited(raw)
+        self.mark("audit", "pass" if passed else "reject")
+        return passed
 
     async def run(self):
         key, scope, _, _, purpose, data = self.job
         d = self.driver
         state = "invalidated"
-        started = time.monotonic()
+        started = self.stage_start = time.monotonic()
         stage = "admission"
         retryable = purpose in (contract.CALENDAR, contract.MENTION)
         try:
@@ -247,21 +269,27 @@ class CareWorker:
             elif purpose == contract.STATUS:
                 payload = dict(owner=data["owner"], assistant=data["assistant"])
             elif purpose == contract.CALENDAR:
-                payload = {k: data["plan"][k] for k in ("original", "plan", "day")}
+                payload = {k: data["plan"][k] for k in ("original", "plan", "day", "spoken_date", "event_date")}
                 payload["later"] = data["later"]
             else:
                 payload = dict(data["payload"], **data["guidance"])
             guard = self.core.background_send("memory_batches", key, d.clock()+2000, self.current, d.clock)
+            self.mark("admission")
             stage = "transport"
             async with asyncio.timeout(60):
                 raw = await self.core.gateway.messages(key, binding, purpose,
-                                                       json.dumps(payload, ensure_ascii=False), guard)
+                                                       json.dumps(payload, ensure_ascii=False), self.timed_guard(guard))
+            self.mark("response")
             stage = "recheck"
             if purpose == contract.BUBBLE:
                 from .proactive_generation import care_invitation
                 message = care_invitation(raw, payload)
-                if message and not await self.audit(binding, message, data["payload"]):
-                    message = None
+                self.mark("draft", "ready" if message else "silent_or_invalid")
+                if message:
+                    stage = "audit"
+                    if not await self.audit(binding, message, data["payload"]):
+                        message = None
+                    stage = "recheck"
                 key = self.job[0]
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
@@ -272,7 +300,8 @@ class CareWorker:
                     stage = "format"
                     result = (contract.review(raw, data["plan"]) if purpose == contract.CALENDAR
                               else contract.mentioned(raw, data["payload"]))
-                    stage = "publish"
+                self.mark("recheck")
+                stage = "publish"
                 if purpose == contract.MENTION:
                     if result:
                         care.reserve(self.policy, scope, d.clock(), data["proof"], data["event"])
@@ -288,6 +317,7 @@ class CareWorker:
                     if message:
                         self.deliver(scope, data, message, d.clock())
                 d.batches.end(key, "care_done")
+            self.mark("publish")
             state = "care_done"
         except Rejected as exc:
             if retryable and stage == "transport":
@@ -320,6 +350,7 @@ class CareWorker:
     def deliver(self, scope, data, message, now):
         p, event = self.policy.presence, new_id()
         proof = data["proof"]
+        self.waiting_display = event, time.monotonic()
         care.reserve(self.policy, scope, now, proof, event)
         self.db.execute("""INSERT INTO proactive_events(event_id,owner_id,character_id,conversation_id,
             permission_version,conversation_version,context_generation,settings_version,surface_id,

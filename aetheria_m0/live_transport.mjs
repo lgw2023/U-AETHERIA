@@ -268,7 +268,7 @@ export function naturalInstructions(archive, memoryAllowed = false) {
     '用户明确改期时，以这次说的目标日期为准。区分原定日期和新日期，别把前后说反，也别猜相差几天或另有安排。日期有歧义时先问清。',
     '【角色基础设定】用设定的名字和语言自然说话。不要向用户介绍设定、输入格式或你能看到哪些资料。',
     ...(archive.care ? [
-      'care 仅供开场顺带关心。先回应眼前的话。闲聊且合适时才顺口提一次 topic，today 是今天尚未到点的安排，elapsed 已过时点，followup 是昨天。后两种只能问是否想聊，结果未知，不猜完成情况。日期看 day，time 为空不报时。不催促。用户忙、有明确问题、改期、取消、已办、拒绝或含糊时不再提醒和追问。'
+      'care 仅供开场顺带关心。先回应眼前的话。闲聊且合适时才顺口提一次 topic，today 是今天尚未到点的安排，elapsed 已过时点，followup 是昨天。后两种只能问是否想聊，结果未知，不猜完成情况。日期看 event_date，讲述日看 spoken_date，避免混淆。若提供 venue 请保留场地。time 为空不报时。不催促。用户忙、有明确问题、改期、取消、已办、拒绝或含糊时不再提醒和追问。'
     ] : []),
     ...(archive.companionship ? [
       ...(archive.companionship.archive ? [
@@ -334,7 +334,9 @@ export function validateArchive(archive, memoryAllowed, personaAllowed, styleAll
     keys.push('local_date')
     if (memoryAllowed && !archive.no_retention && archive.care !== undefined) {
       const c = archive.care
-      if (!exact(c, ['day', 'time', 'topic', 'phase']) || !['today', 'elapsed', 'followup'].includes(c.phase) ||
+      if (!exact(c, ['day', 'time', 'topic', 'phase', 'event_date', 'spoken_date', ...(c?.venue === undefined ? [] : ['venue'])]) ||
+          c.event_date !== c.day || typeof c.spoken_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.spoken_date) ||
+          (c.venue !== undefined && (typeof c.venue !== 'string' || !c.venue.trim() || [...c.venue].length > 16 || /[<>\u0000-\u001f]/u.test(c.venue))) || !['today', 'elapsed', 'followup'].includes(c.phase) ||
           typeof c.topic !== 'string' || !c.topic.trim() || [...c.topic].length > 20 || /[<>\u0000-\u001f]/u.test(c.topic) ||
           typeof c.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.day) ||
           !(c.time === null || (typeof c.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(c.time))))

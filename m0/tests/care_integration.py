@@ -219,7 +219,10 @@ async def scenario(s, realtime):
         assert s.delivery("settle", event_id=event, action="care_later", stages=[])["outcome"] == "care_later"
         assert not care.choose(policy, s.scope, clock)
         clock += 86400000
-        assert care.choose(policy, s.scope, clock)[0]["phase"] == "followup"
+        follow = care.choose(policy, s.scope, clock)[0]
+        assert follow["phase"] == "followup"
+        from datetime import date
+        assert (date.fromisoformat(follow["event_date"])-date.fromisoformat(follow["spoken_date"])).days == 1
         print("Snooze respects cooldown, no late reminder")
         return
     if realtime == "followup":

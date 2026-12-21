@@ -92,3 +92,16 @@ class Calendar(unittest.TestCase):
             self.assertEqual(care.choose(policy, (), now)[1]["mid"], "a")
             later["remind"] = None
             self.assertEqual(care.choose(policy, (), now, opening=True)[1]["mid"], "b")
+
+    def test_venue_is_required_only_when_grounded(self):
+        plan = dict(self.plan, original="我明天15:00去攀岩馆上体验课。")
+        row = dict(schema="care_calendar_v1", state="open", time="15:00", time_quote="15:00",
+                   remind=None, remind_quote=None, topic="体验课", venue="攀岩馆")
+        decision = contract.review(json.dumps(row), plan)
+        self.assertEqual(decision["venue_length"], 3)
+        with self.assertRaises(contract.Unsupported):
+            contract.review(json.dumps(dict(row, venue="网球馆")), plan)
+        payload = dict(topic="体验课", venue="攀岩馆", time="15:00", phase="today")
+        for text, accepted in (("15:00 体验课。", False), ("15:00 攀岩馆体验课。", True)):
+            message = proactive_generation.care_invitation(json.dumps(dict(kind="speak", text=text)), payload)
+            self.assertEqual(bool(message), accepted)
