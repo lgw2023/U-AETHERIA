@@ -122,15 +122,22 @@ class FormatRetry(unittest.IsolatedAsyncioTestCase):
                 retry.failure("chapters", raw)
 
     async def test_extraction_overflow_retries_before_source_validation_only(self):
-        seven = [{"source": i % 3 + 1, "state": "confirmed"} for i in range(7)]
+        overflow = [{"source": i % 3 + 1, "state": "confirmed"} for i in range(13)]
         def batch(items):
             return json.dumps(dict(schema="memory_batch_v1", items=items))
-        raw = batch(seven[:6])
-        self.assertEqual(await self.run_case("extraction", batch(seven), raw), raw)
-        self.assertIn("6", self.calls[1][1])
+        raw = batch(overflow[:12])
+        self.assertEqual(await self.run_case("extraction", batch(overflow), raw), raw)
+        self.assertIn("12", self.calls[1][1])
         self.assertEqual([r["lane"] for r in self.metrics], ["extraction"] * 2)
         self.assertEqual(self.metrics[-1]["retry_recovered"], 1)
         for veto in (dict(basis="sensitive"), dict(state="ended"), dict(kind="boundary")):
             with self.assertRaisesRegex(Rejected, "invalid_output"):
-                retry.failure("extraction", batch([veto, *seven]))
+                retry.failure("extraction", batch([veto, *overflow]))
         self.assertIsNone(retry.failure("extraction", batch([dict(source=999)])))
+
+    async def test_chapter_dangling_evidence_without_boundary(self):
+        empty = dict(schema="chapters_v2", evidence=[], groups=[], proposals=None, signals=[])
+        bad = dict(empty, evidence=[1])
+        self.assertEqual(await self.run_case("chapters", json.dumps(bad), json.dumps(empty)), json.dumps(empty))
+        self.assertIn("groups", self.calls[1][1])
+        self.assertIsNone(retry.failure("chapters", json.dumps(dict(bad, signals=[dict(kind="boundary")]))))

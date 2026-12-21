@@ -440,7 +440,7 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(list(ledger.observations(self.db, self.pair)))
         self.assertFalse(self.tone("通勤"))
         self.assertEqual(self.db.execute("SELECT value FROM persona_entries").fetchone()[0], "{}")
-        self.db.executescript(DOWN.read_text())
+        self.db.executescript(DOWN.with_name("031.sql").read_text() + DOWN.read_text())
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 29)
         self.assertFalse(self.persona.values(self.pair, 1, 2))
         self.assertFalse(self.db.execute("SELECT 1 FROM evolution_candidates WHERE reason LIKE ?",
@@ -507,7 +507,7 @@ class LongArc(unittest.TestCase):
                 with self.assertRaises(sqlite3.IntegrityError):
                     new.db.execute("UPDATE persona_versions SET version=1")
                 new.db.rollback()
-                new.db.executescript(DOWN.read_text())
+                new.db.executescript(DOWN.with_name("031.sql").read_text() + DOWN.read_text())
             with patch("aetheria_m0.store.VERSION", 29), closing(Store(path)) as old:
                 self.assertEqual(old.persona.get(scope.character_id)["fields"]["interest"]["value"], "徒步")
                 self.assertEqual(old.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")

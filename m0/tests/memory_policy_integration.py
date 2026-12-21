@@ -320,6 +320,16 @@ async def scenario(s, realtime=False):
     enable(s)
     print("named automatic relation, shared identity, nickname, duplicate, conflict and revocation OK")
 
+    # One damaged row in a dense envelope must not shift sibling ids or receipts.
+    enable(s, DEFAULT, 600)
+    objects = ("纸雕", "陶笛", "象棋", "毛笔字", "素描", "书法篆刻", "剪纸", "竖琴", "刺绣")
+    dense = [dict(choice, content="我每周练习"+word, action="练习", object=word, condition="每周")
+             for word in objects]
+    packed = await run("，".join(p["content"] for p in dense), *dense[:4],
+                       dict(dense[0], actor=7), *dense[4:])
+    assert [r["item_no"] for r in packed] == [1,2,3,4,6,7,8,9,10]
+    assert len({r["saved"] for r in packed if r["status"] == "accepted"}) == 9, list(map(dict, packed))
+    print("v31 dense batch, 9 independent facts saved around rejected item 5")
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)

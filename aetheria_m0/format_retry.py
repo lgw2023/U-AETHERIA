@@ -2,6 +2,7 @@
 import json
 
 from . import growth_metrics
+from .batch_protocol import MAX_ITEMS
 from .identity import Rejected
 from .evolution_contract import MOODS
 from .turn_privacy import current_only, sensitive_turn
@@ -22,8 +23,11 @@ def shape(kind, obj):
         return False
     keys = obj.keys() - {"schema"}
     if kind == "extraction":
-        return keys == {"items"} and type(obj["items"]) is list and len(obj["items"]) <= 6
+        return keys == {"items"} and type(obj["items"]) is list and len(obj["items"]) <= MAX_ITEMS
     if kind == "chapters":
+        if (obj.get("evidence") and obj.get("groups") == [] and obj.get("proposals") in (None, [])
+                and obj.get("signals") == []):
+            return False
         return keys == {"evidence", "groups", "proposals", "signals"} and all(
             type(obj[k]) is list or (k == "proposals" and obj[k] is None) for k in keys)
     if kind in ("reflection", "brake"):
@@ -60,7 +64,7 @@ def failure(kind, raw):
         nonlocal duplicate, veto
         obj = dict(pairs)
         # Fidelity isolates malformed rows so other verdicts still stand.
-        if kind != "batch_fidelity" or "reviews" in obj or "schema" in obj:
+        if kind not in ("batch_fidelity", "extraction") or "reviews" in obj or "items" in obj or "schema" in obj:
             duplicate |= len(obj) != len(pairs)
         for k, v in pairs:
             if ((k == "corrections" and type(v) is dict and any(v.values()))
@@ -115,7 +119,9 @@ async def messages(driver, key, binding, instruction, text, check, kind, *, wrap
             recheck()
             detail = ERRORS[reason]
             if kind == "extraction":
-                detail += "，items 必须是数组，至多 6 项，每项带 stance"
+                detail += f"，items 必须是数组，至多 {MAX_ITEMS} 项，每项带 stance"
+            if kind == "chapters":
+                detail += "，有新证据时 groups 需列出对应组，空批的 evidence 和 groups 均为空数组"
             if kind == "reflection":
                 detail += "，mood 仅选 warm、joy、focus、neutral"
             # No previous output, exception text or user-controlled error strings.
