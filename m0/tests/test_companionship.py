@@ -1,0 +1,251 @@
+"""M6-B acceptance using ordinary eligible conversations and the real Persona ledger."""
+from contextlib import closing
+from dataclasses import replace
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from aetheria_m0 import (chapters, continuity, emotion, evolution_contract as contract,
+                         evolution_ledger as ledger, evolution_projection as projection,
+                         persona_entries as entries, relationship)
+from aetheria_m0.identity import new_id, Rejected
+from aetheria_m0.store import Store
+from m0.tests import test_chapters, test_evolution
+from m0.tests.test_memory import scopes_card, source
+
+DOWN = Path(ledger.__file__).with_name("rollback") / "030.sql"
+
+
+class Entries(unittest.IsolatedAsyncioTestCase):
+    setUp = test_chapters.Archive.setUp
+    open_scope = test_chapters.Archive.open_scope
+    add = test_chapters.Archive.add
+    control = test_chapters.Archive.control
+    ask = test_chapters.Archive.ask
+
+    def grow(self, activity, field="interest", value=None, dates=(1, 8, 15)):
+        for i in dates:
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), f"第{i}次一起做{activity}，我采用了你喜欢的做法。")
+        self.open_scope(self.scope)
+        lines = tuple(replace(r, day=f"2026-11-{day:02}") for day, r in zip(
+            dates, reversed(list(continuity.sources(self.store, self.request,
+                                                   continuity.grant(self.store, self.request)))[:3])))
+        raw = test_chapters.result(lines)
+        raw["groups"][0]["topic"] = activity
+        raw["proposal"].update(field=field, value=value or f"喜欢和你一起琢磨{activity}的细节" * 6,
+                               scene=activity, title=activity, domain=activity, verified=True, anchor="共同探索")
+        for point in raw["groups"][0]["points"]:
+            point["quote"] = lines[point["id"]-1].text
+            point["layer"] = "observation"
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, lines, chapters.parse(json.dumps(raw), lines),
+                          self.now, new_id())
+        return lines
+
+    def rules(self):
+        return {r["title"]: r for r in entries.items(self.persona, self.pair, 1)}
+
+    def surface(self, scene, domain, direction, target="对话"):
+        proposal = test_evolution.answer(scene=scene, domain=domain, target=target, value=direction)
+        p = contract.parse(json.dumps(proposal), "reflect", len(self.lines))["proposal"]
+        with self.db:
+            return ledger.propose(self.persona, self.pair, 1, self.lines, self.lines[:1],
+                                  dict(binding=self.lines[0].binding, profile=1), p, self.now)
+
+    def tone(self, query, **kw):
+        result = projection.project(self.store, replace(self.request, user_input=query), self.now, True, **kw)
+        return str(result[0]["tone"]) if result else ""
+
+    def test_parallel_deep_confirmation_guard_and_rollback(self):
+        self.grow("摄影")
+        self.grow("木刻")
+        self.grow("速写", dates=(1, 8, 14))
+        self.assertEqual(set(self.rules()), {"摄影", "木刻"})
+        self.assertGreater(len(self.rules()["摄影"]["pair"]["value"]), 40)
+        self.assertNotIn("木刻", self.tone("摄影"))
+        self.assertIn("摄影", self.tone("摄影"))
+        self.grow("协作", "core_trait", "保持独立判断")
+        self.assertNotIn("协作", self.rules())
+        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
+        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        key = self.rules()["木刻"]["id"]
+        self.control("lock", entry_id=key, locked=True)
+        with self.assertRaisesRegex(Rejected, "field_locked"):
+            self.control("rollback", entry_id=key)
+        self.control("lock", entry_id=key, locked=False)
+        self.control("edit", entry_id=key, value=dict(scene="木刻", value="沿着木纹分层试刻"))
+        self.assertIn("分层试刻", self.tone("木刻"))
+        self.control("rollback", entry_id=key)
+        self.assertNotIn("分层试刻", self.tone("木刻"))
+        self.control("rollback", entry_id=self.rules()["摄影"]["id"])
+        self.assertNotIn("摄影", self.tone("摄影"))
+        self.assertIn("木刻", self.tone("木刻"))
+        self.assertIn("独立判断", self.tone("木刻"))
+
+    def test_withdraw_one_and_keep_profile(self):
+        self.grow("摄影")
+        lines = self.grow("木刻")
+        original = self.persona.identity.get(self.char)
+        with self.db:
+            chapters.soften(self.persona, self.pair, [self.rules()["木刻"]["candidate_id"]],
+                            lines, [(1, 1, "boundary")], self.now)
+        self.assertTrue(self.rules()["木刻"]["locked"])
+        self.assertNotIn("木刻", self.tone("木刻"))
+        self.assertIn("摄影", self.tone("摄影"))
+        self.assertEqual(original, self.persona.identity.get(self.char))
+
+    def test_local_and_global_brakes(self):
+        self.surface("通勤", "上下班搭乘地铁公交", "brief")
+        self.surface("方案讨论", "方案讨论", "detail")
+        self.assertIn("多解释", self.tone("方案讨论"))
+        key = self.rules()["通勤"]["id"]
+        with self.db:
+            ledger.brake(self.persona, self.pair, 1, [(key, False)], self.lines[0])
+        self.assertFalse(self.tone("通勤"))
+        self.assertIn("多解释", self.tone("方案讨论"))
+        self.assertFalse(ledger.locked(self.persona, self.pair, "expression_style"))
+        self.control("pause", paused=True)
+        self.assertFalse(self.tone("方案讨论"))
+        self.control("pause", paused=False)
+        with self.db:
+            ledger.brake(self.persona, self.pair, 1, [(self.rules()["方案讨论"]["id"], True)], self.lines[1])
+        self.assertTrue(ledger.locked(self.persona, self.pair, "expression_style"))
+        self.assertFalse(self.tone("方案讨论"))
+        self.assertIsNone(self.surface("写作", "写作", "brief"))
+
+    @unittest.skipUnless(os.environ.get("AETHERIA_MEMORY_ONNX_DIR"), "local ONNX weights")
+    async def test_encoder_and_activity_isolation(self):
+        from aetheria_m0.hybrid_recall import Recall
+        self.surface("通勤", "上下班搭乘地铁公交", "brief")
+        self.surface("水彩画", "水彩绘画颜料晕染", "gentle")
+        self.engine.close()
+        self.engine = Recall(Path(os.environ["AETHERIA_MEMORY_ONNX_DIR"]))
+        self.addCleanup(self.engine.close)
+        from aetheria_m0.memory_embedding import Encoder
+        self.engine.worker.encoder = Encoder(os.environ["AETHERIA_MEMORY_ONNX_DIR"])
+        result = await self.ask(replace(self.request, user_input="早高峰坐地铁"))
+        self.assertIn("精简", str(result.document["companionship"]["tone"]))
+        result = await self.ask(replace(self.request, user_input="摄影册排版留白"))
+        self.assertNotIn("柔和", str(result.document))
+        self.assertNotIn("精简", str(result.document))
+
+    def test_same_scene_distinct_targets(self):
+        self.surface("讨论", "合作讨论", "brief", "预算")
+        self.surface("讨论", "合作讨论", "detail", "剧本")
+        self.assertIn("精简", self.tone("讨论预算"))
+        self.assertNotIn("多解释", self.tone("讨论预算"))
+        self.assertIn("多解释", self.tone("讨论剧本"))
+        self.assertNotIn("精简", self.tone("讨论剧本"))
+        self.assertFalse(self.tone("讨论"))
+
+    def test_incremental_verified_witnesses_only(self):
+        data = test_chapters.result(self.lines)
+        data["evidence"] = [3, 4]
+        previous = dict(binding=self.lines[0].binding, cursor=self.lines[1].seq,
+                        refs=[r.ref() for r in self.lines[:2]],
+                        groups=[dict(kind="chapter", points=[dict(source=r.source, layer="observation")
+                                                            for r in self.lines[:2]])])
+        prior = chapters.prior_layers(previous, self.lines)
+        self.assertIsNotNone(chapters.parse(json.dumps(data), self.lines, prior)[1])
+        previous["refs"][0]["hash"] = "stale"
+        prior = chapters.prior_layers(previous, self.lines)
+        self.assertIsNone(chapters.parse(json.dumps(data), self.lines, prior)[1])
+
+    def test_conflict_only_removes_one_node(self):
+        test_chapters.Archive.save(self, self.lines)
+        payload, receipt = projection.project(self.store, self.request, self.now, True, conflicts=("第2次",))
+        self.assertEqual(len(payload["archive"][0]["points"]), 3)
+        self.assertNotIn("第2次", str(payload))
+        self.assertNotIn(self.lines[2].source, str(receipt))
+
+    def test_single_forget_erases_all_derivatives_before_v29(self):
+        scope = scopes_card(self.store, self.char)
+        sid = self.open_scope(scope)
+        text = "我喜欢红茶"
+        event = source(self.store, scope, new_id(), text)
+        memory = self.store.memory
+        cid = memory.extract(self.char, event)["candidate_id"]
+        with self.db:
+            self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
+                            (event, sid, sid, continuity.checksum(text), self.now+60000))
+        self.open_scope(self.scope)
+        first = next(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))
+        lines = (first, *self.lines)
+        answer = test_evolution.answer()
+        answer.update(signals=dict(cooperate=True, humor=1, code="红茶", boundary="", event="open",
+                                   valence=-.8, arousal=.8, confidence=1, quote=text))
+        with self.db:
+            ledger.apply(self.persona, self.pair, 1, lines, [first], contract.parse(json.dumps(answer), "reflect", 5),
+                         self.now)
+        self.assertIn("通勤", self.rules())
+        obs = [d for _, _, d in ledger.observations(self.db, self.pair)]
+        self.assertTrue(all(emotion.layers(obs, obs[0]["at"])))
+        self.assertEqual(relationship.profile(obs)["codes"]["红茶"], event)
+        mid = memory.review(self.char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
+        memory.review(self.char, mid, new_id(), dict(action="forget", expected_version=1))
+        with self.db:
+            ledger.retire_invalid(self.db, self.now)
+        self.assertFalse(self.rules())
+        self.assertFalse(list(ledger.observations(self.db, self.pair)))
+        self.assertFalse(self.tone("通勤"))
+        self.assertEqual(self.db.execute("SELECT value FROM persona_entries").fetchone()[0], "{}")
+        self.db.executescript(DOWN.read_text())
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 29)
+        self.assertFalse(self.persona.values(self.pair, 1, 2))
+        self.assertFalse(self.db.execute("SELECT 1 FROM evolution_candidates WHERE reason LIKE ?",
+                                         (f"%{event}%",)).fetchone())
+        self.store.migrate(30)
+        self.assertFalse(self.rules())
+
+
+class LongArc(unittest.TestCase):
+    def test_dates_depth_and_silence(self):
+        days = [dict(day=f"2026-11-{i:02}", source=str(i)) for i in range(1, 9)]
+        casual = relationship.profile(days)
+        deep = relationship.profile([dict(item, signals=dict(cooperate=True, humor=1, code="捞月")) for item in days])
+        self.assertEqual(casual["days"], deep["days"])
+        self.assertEqual((casual["collaboration"], casual["jokes"]), (0, 0))
+        self.assertEqual((deep["collaboration"], deep["jokes"]), (8, 8))
+        self.assertNotIn("捞月", str(list(relationship.guidance(deep, proactive=True))))
+        days.append(dict(day="2027-01-03", source="latest", signals=dict(boundary="不要开玩笑")))
+        state = relationship.profile(days * 2)
+        self.assertEqual((state["days"], state["months"]), (9, 2))
+        self.assertIn("界限", next(relationship.guidance(state)))
+
+    def test_overnight_and_feedback(self):
+        now = int(datetime(2026, 11, 19, 8).timestamp()*1000)
+        old = dict(mood="warm", source="a", at=now-36_000_000, signals=dict(
+            event="open", valence=-.8, arousal=.8, confidence=1, quote="等待结果"))
+        self.assertIn("温和开场", str(list(emotion.guidance([old], now, True))))
+        self.assertFalse(list(emotion.guidance([old], now, False)))
+        self.assertIsNone(emotion.layers([old], old["at"] + 3*86_400_000)[1])
+        feedback = dict(old, mood="joy", at=now, source="b", signals=dict(
+            old["signals"], event="closed", valence=.9, quote="解决了"))
+        self.assertIsNone(emotion.layers([feedback, old], now)[1])
+        self.assertIn("愉快", str(list(emotion.guidance([feedback, old], now, True))))
+
+    def test_upgrade_and_offline_down(self):
+        from m0.tests.hybrid_recall_benchmark import setup
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "core.sqlite"
+            with patch("aetheria_m0.store.VERSION", 29), closing(Store(path)) as old:
+                scope = setup(old)
+                old.persona.control(scope.character_id, new_id(), dict(action="edit", field_id="interest",
+                    value=dict(scene="旅行", value="徒步"), expected_persona_version=1))
+                before = list(map(tuple, old.db.execute("SELECT * FROM persona_versions")))
+            with closing(Store(path)) as new:
+                self.assertEqual(before, list(map(tuple, new.db.execute("SELECT * FROM persona_versions"))))
+                self.assertFalse(new.db.execute("PRAGMA foreign_key_check").fetchall())
+                with self.assertRaises(sqlite3.IntegrityError):
+                    new.db.execute("UPDATE persona_versions SET version=1")
+                new.db.rollback()
+                new.db.executescript(DOWN.read_text())
+            with patch("aetheria_m0.store.VERSION", 29), closing(Store(path)) as old:
+                self.assertEqual(old.persona.get(scope.character_id)["fields"]["interest"]["value"], "徒步")
+                self.assertEqual(old.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")

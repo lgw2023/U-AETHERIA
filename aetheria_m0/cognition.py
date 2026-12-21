@@ -73,6 +73,20 @@ def discover(store, operation, clock=now_ms):
                               ON CONFLICT(source_event_id) DO NOTHING""",
                            (row["source_event_id"], row["id"], grant["id"], hash_text(row["content"]),
                             now, now, 0))
+            elif (grant["purpose"] == full_message_claim.PURPOSE
+                    and full_message_claim.eligible_source(row["content"], dialogue=True)
+                    and not sensitive_turn(row["content"]) and db.execute("""
+                        SELECT 1 FROM continuous_grants g JOIN cognition_scopes s ON s.id=g.scope_id
+                        JOIN proactive_receipts r USING(owner_id,character_id)
+                        WHERE g.id=? AND r.request_key='m4/'||s.character_id||'/dialogue'
+                          AND json_extract(r.result,'$.purpose')='paired_history_v2'
+                          AND json_extract(r.result,'$.binding')=g.binding_hash
+                          AND json_extract(r.result,'$.permission')=s.permission_version
+                    """, (grant["id"],)).fetchone()):
+                # Reviewed dialogue/observation only. Never queue these for
+                # fact extraction, auto-save or a new restricted memory card.
+                db.execute("""INSERT INTO memory_inbox VALUES (?,?,?,?,?,?,0,'dialogue',NULL,NULL)""",
+                           (row["source_event_id"], row["id"], grant["id"], hash_text(row["content"]), now, now))
             elif (store.memory.category_policy and db.execute(
                     "SELECT json_type(binding,'$.policy')='object' FROM continuous_grants WHERE id=?",
                     (grant["id"],)).fetchone()[0] and (full_message_claim.SENSITIVE.search(row["content"])

@@ -259,7 +259,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             ledger.insert(self.persona, self.pair, 1, "energy", "{}", data, new_id(), self.now, "accepted")
         self.db.commit()
         changes = self.db.total_changes
-        self.assertIn(ledger.warmth(7), project(self.store, self.request, self.now, True)[0]["tone"])
+        self.assertIn("互动7天", str(project(self.store, self.request, self.now, True)[0]["tone"]))
         self.assertIsNone(care.active(self.db, self.scope, self.now))
         self.assertEqual(changes, self.db.total_changes)
 
@@ -311,8 +311,8 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(text, str(after))
             self.assertIn("无糖豆浆", str(after))
             self.assertEqual(before["archive"][0], after["archive"][0])
-            self.assertIn(ledger.warmth(7), after["tone"])
-        self.assertEqual(before["tone"], after["tone"])
+            self.assertIn("互动8天", str(after["tone"]))
+        self.assertIn("互动9天", str(before["tone"]))
         for row in self.db.execute("SELECT reason FROM evolution_candidates"):
             self.assertNotIn(event, row[0])
             self.assertNotIn(text, str(json.loads(row[0])))

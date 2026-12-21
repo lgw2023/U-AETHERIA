@@ -9,10 +9,11 @@ test('persona is optional, bounded, unique and exact for both memory settings', 
     validateArchive(doc, memory, false)
     validateArchive(doc, memory, true)
     validateArchive({ ...doc, persona: [field] }, memory, true)
+    validateArchive({ ...doc, persona: [{ ...field, value: '日'.repeat(320) }] }, memory, true)
     assert.throws(() => validateArchive({ ...doc, persona: [field] }, memory, false))
     for (const persona of [null, [], [field, field], Array(9).fill(field), [{ ...field, field: 'emotion' }],
       [{ ...field, origin: 'manual' }], [{ ...field, value: 3 }], [{ ...field, scene: {} }],
-      [{ ...field, scene: ' ' }], [{ ...field, value: 'a\nb' }], [{ ...field, value: '日'.repeat(36) }],
+      [{ ...field, scene: ' ' }], [{ ...field, value: 'a\nb' }], [{ ...field, value: '日'.repeat(321) }],
       [{ ...field, scene: '\u0085' }]]) {
       assert.throws(() => validateArchive({ ...doc, persona }, memory, true), /unapproved_context_category/)
     }

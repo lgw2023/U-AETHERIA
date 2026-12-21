@@ -3,7 +3,7 @@ from dataclasses import replace
 import json
 import unittest
 
-from aetheria_m0 import continuity, evolution_contract as contract, evolution_ledger as ledger, history
+from aetheria_m0 import emotion, relationship, persona_entries as entries, continuity, evolution_contract as contract, evolution_ledger as ledger, history
 from aetheria_m0.evolution_worker import select, stamp
 from aetheria_m0.identity import new_id, now_ms, Rejected
 from m0.tests import test_continuity as fixture
@@ -101,11 +101,15 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
         self.open_scope(self.scope)
         self.assertIsNone(self.run_proposal(answer()))
         self.assertEqual(self.persona.current(self.pair), 2)
-        self.run_proposal(dict(answer(), corrections=dict(expression_style=True, interaction_preference=False), summary=""))
-        self.assertTrue(ledger.locked(self.persona, self.pair, "expression_style"))
+        item, = entries.items(self.persona, self.pair, 1)
+        with self.db:
+            ledger.brake(self.persona, self.pair, 1, [(item["id"], False)], self.lines()[0])
+        self.assertFalse(ledger.locked(self.persona, self.pair, "expression_style"))
+        self.assertTrue(next(entries.items(self.persona, self.pair, 1))["locked"])
         self.assertFalse(self.persona.get(self.char)["fields"])
-        self.control("rollback", target_version=2)
-        self.assertFalse(self.persona.get(self.char)["fields"])
+        with self.assertRaisesRegex(Rejected, "field_locked"):
+            self.control("rollback", target_version=2)
+        self.assertEqual(next(entries.items(self.persona, self.pair, 1))["state"], "withdrawn")
 
     async def test_invalidation_on_reset_revoke_withdrawal_and_rollback(self):
         self.run_proposal(answer())
@@ -184,15 +188,15 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Rejected):
             self.control("auto", candidate_id=cid, expected_candidate_version=1)
         self.control("accept", candidate_id=cid, expected_candidate_version=1)
-        self.assertIn("interest", self.persona.get(self.char)["fields"])
+        self.assertEqual(next(entries.items(self.persona, self.pair, 1))["field_id"], "interest")
 
     def test_affect_and_relationship_do_not_mutate_authority(self):
         changes = self.db.total_changes
-        self.assertNotEqual(ledger.affect("warm", 1), ledger.affect("warm", 1_800_000))
-        self.assertFalse(ledger.affect("warm", 7_200_000))
-        self.assertFalse(ledger.warmth(1))
-        self.assertTrue(ledger.warmth(3))
-        self.assertNotEqual(ledger.warmth(3), ledger.warmth(7))
+        events = [dict(mood="warm", at=0, day=f"2026-11-{i:02}", source=str(i)) for i in range(1, 9)]
+        self.assertNotEqual(list(emotion.guidance(events, 1, False)), list(emotion.guidance(events, 1_800_000, False)))
+        self.assertFalse(list(emotion.guidance(events, 7_200_000, False)))
+        self.assertEqual(relationship.profile(events)["days"], 8)
+        self.assertEqual(relationship.profile(events * 2)["days"], 8)
         self.assertEqual(changes, self.db.total_changes)
 
     async def test_recent_survives_greeting_and_four_followups(self):

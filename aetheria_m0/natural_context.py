@@ -103,13 +103,13 @@ def natural_context(self, request, schema_query, prepared):
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
         guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene,
-                           scores=getattr(prepared, "episode_scores", None))
+                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts)
         if off_scene:
             optional["memory"] = block("memory", (
                 unit for unit in optional["memory"].units
                 if unit.reference["section"] != "preference" or not any(
                     ref["source_event_id"] in off_scene for ref in unit.reference["evidence"])))
-        if guidance and not any(label in str(guidance[0]) for label in conflicts):
+        if guidance:
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
     if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
         from .continuity import valid
@@ -163,7 +163,9 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     if "episodes" in optional:
         order = tuple(n for k in order for n in (("episodes", k) if k == "conversation" else (k,)))
     # Last priority. A trimmed style leaves the old budget and hash untouched.
-    style = None if restricted or "companionship" in optional else self.local_emotion_style(scope)
+    from .evolution_ledger import active
+    style = None if restricted or "companionship" in optional or (
+        schema_query is not None and active(self.store.db, scope[:2])) else self.local_emotion_style(scope)
     public = {k: v for k, v in request.route.items() if k != "grant"}
     if (style and schema_query is not None and style_grant(public, request.recipient.grant)
             and timestamp < style.reference["valid_until"]):

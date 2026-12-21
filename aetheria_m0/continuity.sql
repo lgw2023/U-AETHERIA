@@ -29,7 +29,7 @@ WHERE (s.owner_id,s.character_id,s.conversation_id,s.permission_version)=(clock.
   AND s.mode='local' AND dst.state='active' AND c.state='active' AND a.state='active'
   AND c.id=x.conversation_id AND dst.context_generation=1
   AND t.state='completed' AND q.withdrawn_at IS NULL AND (
-    (n.state IN ('pending','running','done')
+    ((n.state IN ('pending','running','done') OR (n.state='dialogue' AND consent.result IS NOT NULL))
      AND original.binding_hash IN (g.binding_hash,json_extract(g.binding,'$.history_parent'))
      AND (src.owner_id,src.character_id,src.permission_version)=(s.owner_id,s.character_id,s.permission_version)
      AND (c.id,c.version,c.context_generation)=(src.conversation_id,src.conversation_version,src.context_generation))

@@ -28,8 +28,11 @@ def command(store, method, request, valid_id):
     character = identifier("character_id")
     persona = store.persona
     if method == "persona_get":
-        return {**persona.get(character, request.get("persona_version")), "field_schema": persona.fields(
-            (store.identity.owner_id, character))}
+        from .persona_entries import items
+        result = persona.get(character, request.get("persona_version"))
+        scope = (store.identity.owner_id, character)
+        return dict(result, field_schema=persona.fields(scope),
+                    entries=list(items(persona, scope, result["permission_version"], result["version"])))
     if method == "persona_evaluate":
         if request.get("allow") is not True:
             raise Rejected("evidence_unavailable")

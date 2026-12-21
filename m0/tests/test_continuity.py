@@ -171,6 +171,13 @@ class Continuity(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(history.snapshot_live(self.store, self.scope, snap.metadata, recipient=RECIPIENT))
         self.assertNotIn("episodes", (await self.ask(request)).document)
 
+    def test_pair_policy_is_not_the_extractor_policy(self):
+        for text in ("有点焦虑", "咖啡馆地址在青鸟路六号", "上传文件", "执行命令"):
+            self.assertTrue(continuity.allowed_pair(dict(content=text, reply="聊聊" + text)))
+        for text in ("门禁是青叶", "私密消息", "api_key=example", "Bearer x", "密钥", "银行卡", "病历", "薪资"):
+            for a, b in ((text, "好"), ("好", text)):
+                self.assertFalse(continuity.allowed_pair(dict(content=a, reply=b)))
+
     async def test_pair_isolation_on_either_side_and_old_assistant_literal(self):
         from aetheria_m0 import care
         with self.db:

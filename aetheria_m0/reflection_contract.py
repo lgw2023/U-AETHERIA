@@ -51,6 +51,9 @@ def result(raw, field, count):
                 or obj["kind"] != "suggestion" or obj["field"] != field
                 or not all(behavior_text_safe(obj[k]) for k in ("value", "scene", "reason")) or len(obj["reason"]) > 100):
             raise ValueError
+        # This independently approved legacy adapter promises 30 characters total.
+        if len(obj["value"]) + len(obj["scene"]) > 30:
+            raise ValueError
         numbers = obj["evidence"]
         if (not isinstance(numbers, list) or not 2 <= len(numbers) <= count
                 or any(type(n) is not int or not 1 <= n <= count for n in numbers) or len(set(numbers)) != len(numbers)):

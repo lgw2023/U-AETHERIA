@@ -40,9 +40,10 @@ def checksum(text):
 
 
 def allowed_pair(row):
-    from .full_message_claim import PRIVATE_OR_ACTION
+    from .full_message_claim import DIALOGUE_PRIVATE
+    from .turn_privacy import compact
     return all(t and t.strip() and not current_only(t) and not sensitive_turn(t)
-               and not PRIVATE_OR_ACTION.search(t) for t in (row["content"], row["reply"]))
+               and not DIALOGUE_PRIVATE.search(compact(t)) for t in (row["content"], row["reply"]))
 
 
 def dependencies(store, scope, operation, now, legacy):
@@ -206,7 +207,7 @@ class Episodes:
     """Per-engine background build. No persistent text, embeddings or detached model requests."""
     def __init__(self):
         self.task = self.stamp = None
-        self.vectors, self.summaries = {}, []
+        self.vectors, self.summaries, self.domains = {}, [], {}
         self.cache = None
 
     def close(self):
@@ -236,7 +237,8 @@ class Episodes:
             prompts = []
             for label in ("这次交流的心情和感受", "还没有谈完的事情和之后要做的选择"):
                 prompts.append(await loop.run_in_executor(engine.pool, encoder.embed, label, True))
-            for line in lines:
+            # Index the newest exchanges first even when a caller supplies chronological rows.
+            for line in sorted(lines, key=lambda r: r.seq, reverse=True):
                 if line.source not in self.vectors:
                     vector = await loop.run_in_executor(engine.pool, encoder.embed, line.text + "\n" + line.reply)
                     if self.stamp != stamp:
@@ -244,7 +246,7 @@ class Episodes:
                     self.vectors[line.source] = vector
                 else:
                     continue
-                if len(self.vectors) % 256 == 0:
+                if len(self.vectors) in (4, 16, 64) or len(self.vectors) % 256 == 0:
                     self.summaries = notes(lines, self.vectors, prompts)
                     await asyncio.sleep(0)
             self.summaries = notes(lines, self.vectors, prompts)
@@ -286,6 +288,27 @@ class Episodes:
         self.cache = (key, lines)
         self.schedule(engine, store, request, permission, lines)
         return lines
+
+    async def scenes(self, engine, store, request):
+        from .persona_entries import items
+        from .evolution_projection import scene_vectors
+        encoder = engine.worker.encoder
+        permission = grant(store, request)
+        scope = request.scope[:2]
+        if not permission or not encoder or not request.user_input or store.persona.paused(scope):
+            return {}
+        entries = [(("scene", item["id"], item["version"]), item["domain"])
+                   for item in items(store.persona, scope, permission[0]) if item["state"] == "active"]
+        if not entries:
+            self.domains = {}
+            return {}
+        self.domains = {key: self.domains[key] for key, _ in entries if key in self.domains}
+        try:
+            task = asyncio.get_running_loop().run_in_executor(
+                engine.pool, scene_vectors, encoder, entries, self.domains, request.user_input)
+            return await asyncio.wait_for(task, .035)
+        except (TimeoutError, ValueError, RuntimeError, OSError):
+            return {}
 
     async def lookup(self, engine, store, request):
         lines = self.refresh(engine, store, request)
