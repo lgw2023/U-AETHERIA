@@ -48,7 +48,13 @@ async def scenario(s, realtime=False):
             source(s.core.store, s.scope, new_id(), message)
         with db:
             db.execute("UPDATE memory_inbox SET quiet_since=quiet_since-45000 WHERE state='pending'")
+        repairs = []
         def respond(text, archive):
+            if text.startswith("上次返回"):
+                assert verdict is None
+                failure, text = text.split("\n", 1)
+                assert "顶层结构" in failure
+                repairs.append(text)
             data = json.loads(text)
             if "claim" in data[0]:
                 if "plans" in data[0]:
@@ -69,7 +75,13 @@ async def scenario(s, realtime=False):
         driver.tick()
         assert last != driver.batches.task
         await asyncio.wait_for(driver.batches.task, 15)
-        current = db.execute("SELECT * FROM memory_batches WHERE state<>'review_sent' ORDER BY rowid DESC LIMIT 1").fetchone()
+        current = db.execute("""SELECT * FROM memory_batches WHERE state NOT IN ('review_sent','format_sent')
+                                ORDER BY rowid DESC LIMIT 1""").fetchone()
+        if verdict is None:
+            assert len(repairs) == 2 and repairs[0] == repairs[1]
+            assert db.execute("""SELECT count(*) FROM memory_batches WHERE state='format_sent' AND sent_at IS NOT NULL
+                                 AND attempt_id IN (?,?)""", tuple("format%d_review_" % i + current["attempt_id"]
+                                                                 for i in (1, 2))).fetchone()[0] == 2
         assert current["state"] == "done", dict(current)
         return db.execute("""SELECT i.*,c.status,c.memory_id AS saved FROM memory_batch_items i
             LEFT JOIN memory_candidates c ON c.id=i.candidate_id WHERE batch_id=? ORDER BY item_no""",
