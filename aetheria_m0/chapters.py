@@ -21,9 +21,9 @@ INSTRUCTION = """你是栖光的后台自传编辑。只读 originals 中本人�
 {"id":3,"layer":"resonance","quote":"作曲又按你建议留白了","time":null}],"interpretation":null}],
 "proposals":[{"field":"habit","scene":"作曲","title":"作曲留白","domain":"作曲编曲写旋律","value":"作曲时习惯给旋律留白",
 "subject":"character","support":[1,2,3],"contrary":[],"verified":true,"check":"三次采纳无反例","until":"改变做法","anchor":"共同创作"}],"signals":[]}
-evidence 列出本批所有实质经历的整数 id，包括支持核查的旧记录。纯追问、回忆请求、假设不算。混合发言只取新陈述。
+evidence 列出本批所有实质经历的整数 id，包括支持核查的旧记录。纯寒暄、短暂停顿、回忆提问、假设不算。混合发言只取新陈述。纯撤回只报 boundary。没有实质新增时不要为了填充而重述旧事。
 groups 最多6组。按具体项目 chapter、偏好 preference、安排 plan、人物 people 独立建组。相近项目分开。
-每组保留1到10个节点，覆盖新进展和同主题旧证据。fresh=true 才是新进展。topic 用原文连续主题词（2到16字）。
+每组保留1到10个节点，覆盖新进展和同主题旧证据。fresh=true 才是新进展。topic 可概括为短标题（2到16字），尽量保留具体活动名，不加新事实。
 points 只能用 evidence 的 id。quote 连续逐字摘自该条 owner，最多60字，保留主语、否定和程度。interpretation 填 null。
 layer 只选 fact 自述事实或计划、feeling 感受、observation 对栖光实际表现的观察、resonance 共同取舍或采纳反馈、boundary 明确长期设限。
 time 通常 null，明确相对日期用 {"quote":"昨晚","days":-1} 或 {"quote":"上周五","weeks":-1,"weekday":5}，按 spoken_date 计算。
@@ -139,18 +139,10 @@ def group(raw, lines):
                            event_date=event_date(p.get("time"), line), seq=line.seq, source=line.source,
                            session=digest(line.conversation)))
     anchor = next((r.source for r in sources.values() if topic in r.text), None)
+    # A paraphrase is an index label, never an original, a scene witness
+    # or a source for a claim. Its lifetime is bounded by the whole group.
     if not anchor:
-        # A generated title may append a category to a verbatim name. Only retain
-        # a prefix independently present in two dated originals from this group.
-        for end in range(len(topic)-1, 1, -1):
-            prefix = topic[:end]
-            matches = [r for r in sources.values() if prefix in r.text]
-            dates = {p["event_date"] or p["day"] for p in points if prefix in p["text"]}
-            if (len(matches) >= 2 and (len({r.day for r in matches}) >= 2 or len(dates) >= 2)
-                    and safe(prefix, 16) and prefix == prefix.strip()):
-                topic, anchor = prefix, matches[0].source
-                break
-    require(anchor)
+        anchor = points[0]["source"]
     for point in points:
         point["named"] = any(r.source == point["source"] and topic in r.text for r in sources.values())
     result = dict(kind=kind, topic=topic, anchor=anchor, points=sorted(points, key=lambda p: p["day"]))
@@ -212,6 +204,22 @@ def prior_layers(previous, lines):
             if p["source"] in positions and p["layer"] in ("resonance", "observation")}
 
 
+def batch_kind(obj, originals):
+    """Classify declared fresh evidence before validation, independent of successful writes."""
+    fresh = {r["id"] for r in originals if r["fresh"]}
+    evidence = obj.get("evidence")
+    if type(evidence) is not list or any(type(i) is not int or not 1 <= i <= len(originals) for i in evidence):
+        return "unknown"
+    try:
+        points = [p for group in obj["groups"] for p in group["points"]]
+        boundaries = {p["id"] for p in points if p["layer"] == "boundary"}
+        boundaries.update(s["id"] for s in obj["signals"] if s["kind"] == "boundary")
+        claims = {p["id"] for p in points if p["layer"] != "boundary"}
+    except (TypeError, KeyError):
+        return "unknown"
+    return "substantive" if fresh & ((set(evidence) - boundaries) | claims) else "skip"
+
+
 def parse(raw, lines, prior=(), *, issues=None):
     obj = response(raw)
     exact(obj, "schema", "evidence", "groups", "proposals", "signals")
@@ -238,6 +246,8 @@ def parse(raw, lines, prior=(), *, issues=None):
                 continue
             if any(p.get("layer") == "boundary" for p in points):
                 require(safe(item["topic"], 16))
+                require(all(safe(p["quote"], 60) and p["quote"] in lines[p["id"]-1].text
+                            for p in points if p["layer"] == "boundary"))
                 blocked.append((item["topic"], {p["id"] for p in points}))
                 issues.add("boundary")
             admitted = [p for p in points if (p["id"] in evidence or
@@ -288,6 +298,8 @@ def prune(data, live):
             continue
         anchor = next((p["source"] for p in points if p.get("named") or group["topic"] in p["text"]), None)
         topic = group["topic"]
+        if not anchor and len(points) == len(group["points"]):
+            anchor = points[0]["source"]
         if not anchor:
             # The old title itself can be a forgotten fact.
             topic, anchor = points[0]["text"][:16], points[0]["source"]
@@ -378,7 +390,11 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
     # The same preference can also arrive as a context-free summary, excerpt
     # or typed memory. Keep the source boundary local to this projection.
     for g in data["groups"]:
-        if g["kind"] == "chapter" and g["topic"] not in query and not terms & pairs(g["topic"]):
+        witnessed = any(p.get("named") or g["topic"] in p["text"] for p in g["points"])
+        overlap = terms & pairs(g["topic"])
+        if not witnessed:
+            overlap &= set().union(*(pairs(p["text"]) for p in g["points"]))
+        if g["kind"] == "chapter" and not (overlap or witnessed and g["topic"] in query):
             off_scene.update(p["source"] for p in g["points"])
             if topics is not None:
                 topics.update((p["source"], g["topic"]) for p in g["points"] if p.get("named"))
@@ -424,7 +440,9 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
                 text = excerpt(p, originals, counts)
                 return p["text"] if any(label in text for label in conflicts) else text
 
-            result.append(dict(kind=g["kind"], topic=g["topic"], points=[
+            # Never promote an inferred title into attributed dialogue.
+            title = g["topic"] if any(p.get("named") or g["topic"] in p["text"] for p in points) else "相关经历"
+            result.append(dict(kind=g["kind"], topic=title, points=[
                 dict(day=p["day"], spoken_date=p["day"], event_date=p.get("event_date"),
                      layer=p["layer"], text=display(p)) for p in points]))
             count += 1

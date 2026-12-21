@@ -254,6 +254,7 @@ class Worker:
         scope, _, binding, _, _ = self.snapshot
         state = "invalidated"
         parsed = valid = saved = False
+        cohort = "unknown"
         issues = set()
         try:
             self.check()
@@ -268,7 +269,7 @@ class Worker:
                     key, outbound, chapters.INSTRUCTION if chapter else REFLECTION,
                     json.dumps(payload, ensure_ascii=False), guard)
             if chapter:
-                chapters.response(raw)
+                cohort = chapters.batch_kind(chapters.response(raw), payload["originals"])
                 parsed = True
                 result = chapters.parse(raw, lines, self.prior, issues=issues)
                 fresh = {r.source for r, entry in zip(lines, payload["originals"]) if entry["fresh"]}
@@ -347,4 +348,5 @@ class Worker:
                 current = d.current()
                 issues.add("window" if not current or d.scope_of(current) != scope else "invalidated")
             growth_metrics.batch(payload["mode"], sent is not None, parsed, valid,
-                                 saved and final in ("consolidated", "reflected"), issues)
+                                 saved and final in ("consolidated", "reflected"), issues,
+                                 cohort=cohort, consolidated=final == "consolidated")

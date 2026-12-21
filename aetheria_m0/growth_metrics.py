@@ -15,7 +15,14 @@ def emit(**fields):
         pass
 
 
-def batch(mode, sent, parsed, valid, persisted, reasons):
+def batch(mode, sent, parsed, valid, persisted, reasons, *, cohort="unknown", consolidated=False):
     lane = {"reflect": "reflection", "chapters": "chapters", "brake": "brake"}[mode]
-    emit(lane=lane, sent=int(sent), parsed=int(sent and parsed), evidence_valid=int(sent and valid),
+    counts = {}
+    if mode == "chapters":
+        substantive = sent and (valid or cohort == "substantive")
+        skip = sent and not substantive and cohort == "skip"
+        normal = skip and parsed and consolidated and not persisted and reasons <= {"empty", "boundary"}
+        counts = dict(substantive=int(substantive), substantive_saved=int(substantive and persisted),
+                      skip_expected=int(skip), skipped=int(normal), unclassified=int(sent and not substantive and not skip))
+    emit(lane=lane, **counts, sent=int(sent), parsed=int(sent and parsed), evidence_valid=int(sent and valid),
          persisted=int(sent and persisted), reasons=sorted(CODES.intersection(reasons)))

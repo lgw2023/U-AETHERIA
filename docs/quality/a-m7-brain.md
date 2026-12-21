@@ -1,4 +1,4 @@
-# M7 大脑 v3 验收与四周观察
+# M7 大脑 v3 验收与静默观测
 
 ## 复验
 
@@ -18,11 +18,15 @@
 
 ## 计数
 
-Core 的标准错误由本机 Host 日志接收。只汇总 growth_v2 前缀后的 JSON。ts 为秒。按周、按 lane 分开汇总，未发出和 brake 单列。reflection 与 chapters 分别累加 sent、parsed、evidence_valid、persisted。分母为实际记账的已发批，另算相邻阶段转化。章节只推进游标无新证据不算落库。部分拒绝和成功可以同批出现，reasons 不能相加推导失败批数。异常终止时以 memory_batches 的 sent_at 和最终状态核对未结批。
+Core 的标准错误由本机 Host 日志接收。只汇总 growth_v2 前缀后的 JSON。ts 为秒。按版本、按 lane 分开汇总，未发出和 brake 单列。reflection 与 chapters 分别累加 sent、parsed、evidence_valid、persisted。分母为实际记账的已发批，另算相邻阶段转化。章节只推进游标无新证据不算落库。部分拒绝和成功可以同批出现，reasons 不能相加推导失败批数。异常终止时以 memory_batches 的 sent_at 和最终状态核对未结批。
+
+章节实质落库率为 sum(substantive_saved) / sum(substantive)，正常跳过率为 sum(skipped) / sum(skip_expected)。只计已发送批，分母为零时不报百分比。按模型声明的 fresh 证据和节点在校验前分组，混合批以新增优先。新增节点被拒仍占分母。只有无新增、纯撤回、寒暄、纯提问等批次成功推进游标且无其他错误时才算正常跳过。未能分类的发送失败或无效响应计入 unclassified，三类总数应等于 sent。模型漏报仍需对照仿真脚本核查。
+
+概括标题只用于归类，不充当事实、活动证明或原话。撤掉来源后重新选取有依据的标题，逐节点核验原文、编号和日期。
 
 timeout 表示超时，format 格式错误，stale_id 无效编号，boundary 边界或反例，window 切窗失效，invalidated 授权或快照失效，cancelled 任务取消，transport 传输失败，storage 持久化失败，scene_unanchored 场景无原文锚点，evidence 证据错误，empty 无新增可存证据。projection 的 us 用于统计 P50、P95，off_scene 为该轮剔除集合的去重来源数。日志不写对话、提案、编号或散列。
 
-四周按周复核事实归因、跨窗连续性、个性化可撤回性、情绪与界限。发现隐私串用、遗忘复活或越权立即暂停对应链路。P2 和工具执行须另行评估与授权。
+后台静默计数，使用隔离仿真复核事实归因、跨窗连续性、个性化可撤回性、情绪与界限。无需手工填表或等待固定天数。发现隐私串用、遗忘复活或越权立即暂停对应链路。P2 和工具执行须另行评估与授权。
 
 ## 单一模型与授权迁移
 

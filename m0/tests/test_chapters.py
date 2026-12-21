@@ -71,19 +71,49 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.save(self.lines)
         self.assertFalse(self.persona.candidates_page(self.char, None, 10)["items"])
 
-    def test_label_requires_dated_originals_and_rejected_groups_do_not_count_as_success(self):
+    def test_inferred_label_is_not_a_witness_and_is_pruned_on_partial_forgetting(self):
         data = result(self.lines)
         item = data["groups"][0]
-        item["topic"] = "录音计划"
+        item["topic"] = "听觉准备"
         groups, proposal = chapters.parse(json.dumps(data), self.lines)
-        self.assertEqual(groups[0]["topic"], "录音")
+        self.assertEqual(groups[0]["topic"], "听觉准备")
         self.assertEqual(groups[0]["anchor"], self.lines[0].source)
+        self.assertFalse(any(p["named"] for p in groups[0]["points"]))
         self.assertTrue(proposal)
-        for item["topic"] in ("不存在的标题", "第0次活动"):
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, self.lines, (groups, []), self.now, new_id())
+        stored = json.loads(chapters.latest(self.db, self.pair)["reason"])
+        self.assertEqual(stored["groups"][0]["topic"], "听觉准备")
+        pruned = chapters.prune(stored, {self.lines[1].source})
+        self.assertNotIn("听觉准备", str(pruned))
+        self.assertEqual(pruned["groups"][0]["anchor"], self.lines[1].source)
+        for item["topic"] in ("<unsafe>", "长" * 17):
             with self.assertRaises(ValueError):
                 chapters.parse(json.dumps(data), self.lines)
         data["groups"] = []
         self.assertEqual(chapters.parse(json.dumps(data), self.lines), ([], []))
+
+    def test_chapter_denominators_do_not_depend_on_success(self):
+        from unittest.mock import patch
+        from aetheria_m0 import growth_metrics
+        data = result(self.lines)
+        originals = chapters.payload(self.lines, "", self.lines[-2].seq)["originals"]
+        def counts(valid=False, errors=(), done=True):
+            with patch.object(growth_metrics, "emit") as emit:
+                growth_metrics.batch("chapters", True, True, valid, valid, set(errors),
+                                     cohort=chapters.batch_kind(data, originals), consolidated=done)
+                r = emit.call_args.kwargs
+                return tuple(r[k] for k in ("substantive", "substantive_saved", "skip_expected", "skipped", "unclassified"))
+        self.assertEqual(counts(True), (1, 1, 0, 0, 0))
+        self.assertEqual(counts(errors=["evidence"]), (1, 0, 0, 0, 0))
+        data["groups"][0]["points"][-1]["layer"] = "boundary"
+        self.assertEqual(counts(errors=["boundary", "empty"]), (0, 0, 1, 1, 0))
+        data.update(groups=[], evidence=[], proposals=[])
+        self.assertEqual(counts(errors=["empty"]), (0, 0, 1, 1, 0))
+        self.assertEqual(counts(errors=["stale_id"]), (0, 0, 1, 0, 0))
+        self.assertEqual(counts(done=False), (0, 0, 1, 0, 0))
+        data.update(evidence=[99])
+        self.assertEqual(counts(errors=["stale_id"]), (0, 0, 0, 0, 1))
 
     async def test_immediate_hide_rebuild_and_rollback(self):
         self.save(self.lines)
