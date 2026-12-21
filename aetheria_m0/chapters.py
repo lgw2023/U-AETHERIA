@@ -1,4 +1,5 @@
 """Periodic, source-only consolidation under the character's active evolution grant."""
+from collections import Counter
 from datetime import date, timedelta
 import json
 
@@ -286,7 +287,18 @@ def latest(db, scope):
         (*scope, SCHEMA)).fetchone()
 
 
-def project(db, scope, query, include):
+def excerpt(point, originals, counts):
+    # A reaction alone can omit the dated event it responds to. Never
+    # expand a shared source across topics or truncate an original.
+    quote = point["text"]
+    if point.get("event_date") and counts[point["source"]] == 1:
+        original = originals.get(point["source"])
+        if original and quote in original and safe(original, 60):
+            return original
+    return quote
+
+
+def project(db, scope, query, include, originals):
     row = latest(db, scope)
     if not row or row["status"] != "accepted":
         return []
@@ -296,8 +308,13 @@ def project(db, scope, query, include):
     refs = {r["source"]: r for r in data["refs"]}
     terms = pairs(query)
 
+    counts = Counter(p["source"] for g in data["groups"] for p in g["points"])
+
     def rank(g):
-        return (g["topic"] in query, len(terms & pairs(" ".join(p["text"] for p in g["points"]))),
+        # A shared project name outweighs incidental wording in an unrelated note.
+        title = pairs(g["topic"])
+        return (g["topic"] in query, len(terms & title),
+                len(terms & pairs(" ".join(p["text"] for p in g["points"]))),
                 g["points"][-1]["day"])
 
     result = []
@@ -314,7 +331,7 @@ def project(db, scope, query, include):
                 continue
             result.append(dict(kind=g["kind"], topic=g["topic"], points=[
                 dict(day=p["day"], spoken_date=p["day"], event_date=p.get("event_date"),
-                     layer=p["layer"], text=p["text"]) for p in points]))
+                     layer=p["layer"], text=excerpt(p, originals, counts)) for p in points]))
             count += 1
             if count == 2:
                 break

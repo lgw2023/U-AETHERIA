@@ -27,13 +27,17 @@ def eligible(db, scope, authority, refs, now):
 
 
 def live_sources(db, scope, authority, refs, now):
+    return set(live_originals(db, scope, authority, refs, now))
+
+
+def live_originals(db, scope, authority, refs, now):
     if not authority or not refs:
-        return set()
+        return {}
     conversation, permission, binding, _ = authority
     expected = {r["source"]: r["hash"] for r in refs}
     rows = db.execute(SQL + " AND original.binding_hash=g.binding_hash AND x.source_event_id IN (SELECT value FROM json_each(?))",
                       (*scope, conversation, permission, binding, now, now, json.dumps(list(expected))))
-    return {row["source_event_id"] for row in rows
+    return {row["source_event_id"]: row["content"] for row in rows
             if row["source_hash"] == expected[row["source_event_id"]] and ordinary(row["content"], row["source_hash"])}
 
 

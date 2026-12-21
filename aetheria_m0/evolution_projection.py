@@ -36,11 +36,19 @@ def project(store, request, now, opening):
     pending = db.execute("""SELECT 1 FROM memory_inbox n JOIN continuous_grants g ON g.id=n.grant_id
                             WHERE g.binding_hash=? AND n.state IN ('pending','running') LIMIT 1""", (auth[2],)).fetchone()
 
+    # Keep only in this projection. Never put originals in a receipt or in
+    # the independent proactive channel.
+    originals = {}
+
     def include(data):
         missing = [r for r in data["refs"] if r["source"] not in refs]
-        if (data["binding"] != auth[2] or data["profile"] != auth[3] or
-                (missing and not ledger.eligible(db, scope, auth, missing, now))):
+        if data["binding"] != auth[2] or data["profile"] != auth[3]:
             return False
+        if missing:
+            live = ledger.live_originals(db, scope, auth, missing, now)
+            if len(live) != len(missing):
+                return False
+            originals.update(live)
         refs.update((r["source"], r) for r in missing)
         return True
 
@@ -82,7 +90,7 @@ def project(store, request, now, opening):
     if tone := ledger.warmth(len(days)):
         hints.append(tone)
     # Never export the archive to the separate proactive purpose.
-    archive = chapters.project(db, scope, request.user_input, include) if request.user_input else []
+    archive = chapters.project(db, scope, request.user_input, include, originals) if request.user_input else []
     if hints or summaries or archive:
         payload = dict(tone=hints, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])
         if archive:

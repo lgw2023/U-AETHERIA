@@ -166,6 +166,40 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             cursor = selected[-1].seq
         self.assertEqual(seen, sample)
 
+    def test_title_overlap_and_scoped_dated_original(self):
+        from aetheria_m0 import evolution_projection
+        for text in ("江岸画册在剧场亮相。", "江岸木刻前天在车站亮相。大家很高兴。",
+                     "我这几个月的茶点换过吗？"):
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        grant = continuity.grant(self.store, self.request)
+        lines = list(reversed(list(continuity.sources(self.store, self.request, grant))[:3]))
+        groups = []
+        for i, title in enumerate(("江岸画册", "江岸木刻", "茶点")):
+            point = dict(id=i+1, layer="fact", quote=lines[i].text)
+            if i == 1:
+                point.update(quote="大家很高兴", time=dict(quote="前天", days=-2))
+            groups.append(dict(kind="chapter", topic=title, points=[point], interpretation=None))
+        raw = json.dumps(dict(schema=chapters.SCHEMA, groups=groups, proposal=None))
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, lines, chapters.parse(raw, lines), self.now, new_id())
+        req = replace(self.request, user_input="这几个月的江岸作品各在哪儿亮相？")
+        projected, proof = evolution_projection.project(self.store, req, self.now, False)
+        self.assertEqual({g["topic"] for g in projected["archive"]}, {"江岸画册", "江岸木刻"})
+        self.assertIn("车站", str(projected))
+        self.assertNotIn("车站", str(proof))
+        with self.db:
+            self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?",
+                            (lines[1].conversation,))
+        self.assertFalse(evolution_projection.live(self.store, self.scope, proof, self.now))
+        self.assertNotIn("车站", str(evolution_projection.project(self.store, req, self.now, False)))
+
+    def test_keep_quote_when_event_original_is_shared_or_too_long(self):
+        point = dict(text="展览", source="x", event_date="2026-11-01")
+        for original, n in (("展览和音乐会", 2), ("展览" * 31, 1), ("完全不同", 1)):
+            self.assertEqual(chapters.excerpt(point, {"x": original}, {"x": n}), "展览")
+
     def test_warmth_projection_does_not_grant_care(self):
         from aetheria_m0.evolution_projection import project
         for i in range(7):
