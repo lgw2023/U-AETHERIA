@@ -134,9 +134,9 @@ def natural_context(self, request, schema_query, prepared):
                     ref["source_event_id"] in off_scene for ref in unit.reference["evidence"])))
         if guidance:
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
-    from .living_state import intent
+    from .living_state import QUIET, intent
     quiet = (not restricted and bool(request.user_input)
-             and intent(schema_query, getattr(prepared, "episode_scores", None), request.user_input) == "rest")
+             and intent(schema_query, getattr(prepared, "episode_scores", None), request.user_input) in QUIET)
     if quiet:
         # Remove the enclosing units before both budget selection and signing.
         # An assistant turn may itself quote a joke or an old shared token.

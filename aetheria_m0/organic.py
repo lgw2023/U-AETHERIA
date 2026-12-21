@@ -4,7 +4,7 @@ import json
 
 from . import evolution_ledger as ledger, persona_entries as entries, projection_gate
 from .evidence_verifier import exact, record, require
-from .evolution_contract import safe
+from .evolution_contract import ACTIVITIES, SENSES, safe
 from .memory import digest
 
 SELF = {"taste", "stance"}
@@ -57,6 +57,7 @@ def trace(raw, kind, turn, latest):
         observed = observe(dict(cue, why=""), turn, latest)
         require(observed and observed["axis"] not in SELF)
         return observed
+    require(cue.get("activity") in ACTIVITIES and cue.get("sense") in SENSES)
     require(cue["axis"] in SELF and cue["act"] != cue["why"])
     for key, limit in (("topic", 12), ("act", 32), ("why", 48)):
         require(safe(cue[key], limit) and len(cue[key].strip()) >= 2)
@@ -67,7 +68,9 @@ def trace(raw, kind, turn, latest):
 def unique(old, new):
     from .natural_recall import pairs
     if old["axis"] in SELF and len(new["refs"]) == 1:
-        return (old["refs"][0]["source"] != new["refs"][0]["source"]
+        return (old.get("activity") in ACTIVITIES and new.get("activity") in ACTIVITIES
+                and old["activity"] != new["activity"] and old["session"] != new["session"]
+                and old["refs"][0]["source"] != new["refs"][0]["source"]
                 and old["topic"] not in new["topic"] and new["topic"] not in old["topic"]
                 and (old["act"], old["why"]) != (new["act"], new["why"]))
     if (old["session"] == new["session"] or old["day"] == new["day"] or
@@ -78,6 +81,27 @@ def unique(old, new):
         if old[key] == new[key] or len(a & b) / max(1, len(a | b)) >= .65:
             return False
     return True
+
+
+def distinct(samples):
+    domains, sessions = set(), set()
+    for sample in samples:
+        activity = sample.get("activity")
+        if activity in domains or sample["session"] in sessions:
+            continue
+        domains.add(activity)
+        sessions.add(sample["session"])
+        yield sample
+
+
+def representatives(samples):
+    """Prefer one per sense, preserving early witnesses on ties."""
+    senses, first, extra = set(), [], []
+    for sample in distinct(samples):
+        sense = sample.get("sense")
+        (extra if sense in senses else first).append(sample)
+        senses.add(sense)
+    return (first + extra)[:3]
 
 
 def identity(scope, axis, target=""):
@@ -122,7 +146,7 @@ def match(persona, scope, cue, now):
         past = previous["samples"]
         if not conflict and not all(unique(r, cue) for r in past):
             return
-        old = past[-1]
+        old = past[0] if axis in SELF else past[-1]
     else:
         old = next((s for _, at, d in ledger.observations(db, scope)
                     if 0 <= now-at < 90*DAY and d["binding"] == auth[2] and d["profile"] == auth[3]
@@ -146,7 +170,11 @@ def match(persona, scope, cue, now):
             entry["next_user"] = texts[s["refs"][1]["source"]]
         return entry
 
-    return dict(axis=axis, before=sample(old), after=sample(cue)), refs, previous, old
+    data = dict(axis=axis, before=sample(old), after=sample(cue))
+    if previous and axis in SELF:
+        row = entries.revisions(persona, scope, persona.current(scope))[previous["entry"]]
+        data.update(principle=json.loads(row["value"])["value"], topics=[s["topic"] for s in past])
+    return data, refs, previous, old
 
 
 def verdict(raw):
@@ -168,7 +196,7 @@ def strength(data, now):
     if data["axis"] in ("limit", "code"):
         return 1.
     age = max(0, now-data["confirmed"]) / DAY
-    n = len(data["samples"])
+    n = len(list(distinct(data["samples"]))) if data["axis"] in SELF else len(data["samples"])
     return round(n / (n+1+2*len(data["exceptions"])) * .5 ** (age / 60), 3)
 
 
@@ -210,15 +238,20 @@ def settle(persona, scope, permission, cue, job, decision, now):
         return
     samples = previous["samples"] if previous else [old]
     exceptions = previous["exceptions"] if previous else []
+    if previous and (decision["verdict"] == "counter" or axis in SELF):
+        # Support adds a witness to the established cross-domain principle.
+        # A pairwise verdict has no authority to redefine it.
+        row = entries.revisions(persona, scope, persona.current(scope))[previous["entry"]]
+        pair = json.loads(row["value"])
+    else:
+        pair = dict(value=decision.get("direction"), scene=decision.get("scene"))
     if decision["verdict"] == "counter":
         if not previous or any(r["topic"] == cue["topic"] for r in exceptions):
             return
-        row = entries.revisions(persona, scope, persona.current(scope))[previous["entry"]]
-        pair = json.loads(row["value"])
         return publish(persona, scope, permission, axis, pair["value"], pair["scene"], samples,
                        exceptions+[cue], now, previous["confirmed"])
     if cue["kind"] != "friction" and len(samples) < 12:
-        return publish(persona, scope, permission, axis, decision["direction"], decision["scene"],
+        return publish(persona, scope, permission, axis, pair["value"], pair["scene"],
                        samples+[cue], exceptions, now, now)
 
 

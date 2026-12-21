@@ -204,14 +204,65 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card["state"]["rhythm"], "安静留白")
         self.assertNotIn("choice", card["state"])
 
+    def test_one_vote_per_project_and_transferable_principle(self):
+        def witness(day, topic, activity, sense):
+            item = self.interaction(day, topic, "我选"+topic, "保留"+topic+"的特点")
+            return dict(item, activity=activity, sense=sense, refs=item["refs"][:1])
+
+        image = witness(1, "逆光", "image", "visual")
+        sound = witness(2, "原声", "sound", "audio")
+        space = witness(3, "门廊", "space", "visual")
+        craft = witness(4, "线装", "craft", "touch")
+        later = witness(5, "纸张", "craft", "visual")
+        self.assertFalse(organic.unique(craft, later))
+        self.assertFalse(organic.unique(craft, dict(later, activity="objects", session=craft["session"])))
+        self.assertEqual(organic.representatives([image, sound, space, craft, later]), [image, sound, craft])
+        with self.db:
+            self.assertTrue(organic.publish(self.persona, self.pair, 1, "taste", "看重现场感", "作品",
+                                            [image, sound], [], self.now, self.now))
+            for cue in (space, craft):
+                job = organic.match(self.persona, self.pair, cue, self.now)
+                self.assertEqual(job[0]["principle"], "看重现场感")
+                self.assertTrue(organic.settle(self.persona, self.pair, 1, cue, job, dict(
+                    verdict="support", scene="书页", direction="摊平"), self.now))
+        self.assertIsNone(organic.match(self.persona, self.pair, later, self.now))
+        item, = entries.items(self.persona, self.pair, 1)
+        self.assertEqual(item["pair"]["value"], "看重现场感")
+        self.assertEqual(len(organic.current(self.persona, self.pair, "taste")["samples"]), 4)
+
+    async def test_company_removes_event_and_joke_context(self):
+        from aetheria_m0.schema_v2 import Decision
+        from aetheria_m0.living_state import intent, combine
+        self.grow()
+        request = replace(self.request, user_input="排练不顺利，能陪我待一会儿吗")
+        decision = Decision()
+        ready = await self.engine.prepare(self.store, request, decision)
+        scores = {("need", "sit"): .59, ("need", "solve"): .45}
+        self.assertEqual(intent(decision, scores, request.user_input), "company")
+        for other in ("solve", "past"):
+            self.assertNotIn(intent(decision, {**scores, ("need", other): .63}, request.user_input),
+                             ("rest", "company"))
+        snap = self.store.cognitive.build_live_memory(request, schema_query=decision,
+                                                     prepared=replace(ready, episode_scores=scores))
+        self.assertEqual(snap.document["turns"], [])
+        self.assertFalse({"episodes", "care", "memory"} & snap.document.keys())
+        self.assertEqual(snap.document["companionship"], {"recent": [], "state": {"rhythm": "安静陪伴"}})
+        social = dict(days=9, humor=1, boundaries={})
+        cues = [("code", "暗号", True, 1.), ("taste", "留白", False, .4)]
+        card = combine("choose", social, ["打趣"], cues, "取舍")
+        self.assertEqual(set(card), {"choice", "distance"})
+        self.assertIn("坦诚", card["distance"])
+        self.assertEqual(combine("company", social, ["打趣"], cues, ""), {"rhythm": "安静陪伴"})
+
     def test_independent_trace_and_shape(self):
         turn = continuity.Line("a", "c", 13, "2026-12-21", "烫金还是线装？", "h", "b", "线装吧，翻开好摊平。")
-        cue = dict(turn=13, axis="taste", topic="装订", act="麻线装订", why="摊开阅读方便")
+        cue = dict(turn=13, axis="taste", activity="craft", sense="touch", topic="装订", act="麻线装订", why="摊开阅读方便")
         def packet(**patch):
             return json.dumps(dict(schema="choice_v1", trace=dict(cue, **patch)))
         sample = organic.trace(packet(), "choice", turn, None)
         self.assertEqual(sample["refs"], [turn.ref()])
-        self.assertEqual(format_retry.failure("choice", packet(axis="other")), "schema")
+        for patch in (dict(axis="other"), dict(activity="new"), dict(sense="unknown")):
+            self.assertEqual(format_retry.failure("choice", packet(**patch)), "schema")
         self.assertIsNone(format_retry.failure("choice", packet(turn=15)))
         with self.assertRaises(ValueError):
             organic.trace(packet(turn=15), "choice", turn, None)

@@ -4,7 +4,7 @@ import json
 from . import growth_metrics
 from .batch_protocol import MAX_ITEMS
 from .identity import Rejected
-from .evolution_contract import MOODS
+from .evolution_contract import ACTIVITIES, MOODS, SENSES
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMAS = {
@@ -32,11 +32,12 @@ def shape(kind, obj):
         if type(cue) is not dict or type(cue.get("turn")) is not int:
             return False
         fields = {"axis", "topic", "act", "turn"}
-        fields.update({"why"} if kind == "choice" else {"kind", "feedback"})
+        fields.update({"why", "activity", "sense"} if kind == "choice" else {"kind", "feedback"})
         if cue.keys() != fields or any(type(cue[k]) is not str for k in fields - {"turn"}):
             return False
         if kind == "choice":
-            return cue["axis"] in ("taste", "stance")
+            return (cue["axis"] in ("taste", "stance") and cue["activity"] in ACTIVITIES
+                    and cue["sense"] in SENSES)
         return cue["axis"] in ("pace", "wit", "empathy", "rapport") and cue["kind"] in ("uptake", "friction")
     if kind == "organic":
         return (keys == {"verdict", "scene", "direction"} and all(type(obj[k]) is str for k in keys)

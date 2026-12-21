@@ -153,8 +153,8 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
                                 "listen" if item["value"] == SURFACE["interaction_preference"]["listen"] else field)
                 hint = scene_hint(item["scene"], item["value"])
                 if axis in organic.SELF and not entry["manual"]:
-                    examples = [s["act"] + "，" + s["why"] for s in meta["samples"][-2:]]
-                    hint = (hint + "。以前的选择及理由：" + "；".join(examples))[:340]
+                    examples = [s["act"] + "，" + s["why"] for s in organic.representatives(meta["samples"])]
+                    hint = item["value"].rstrip("。") + "。过往取舍：" + "；".join(examples)
                 choices.append((kind, hint, item["scene"] in query, score))
             on_scene.update(meta["support"])
     topics = {}
@@ -207,11 +207,11 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
                 choices.append(("code", "共同暗号「"+code+"」", code in query, 0.))
     affect = list(emotion.guidance(observations, now, opening))
     moment, _ = emotion.layers(observations, now)
-    if (need not in ("lookup", "rest") and moment and moment["valence"] < -.25
+    if (need not in ("lookup", "choose", *living_state.QUIET) and moment and moment["valence"] < -.25
             and moment["confidence"] >= .4):
         need = "hurt"
     state = living_state.combine(need, social, affect, choices, query)
-    if query and need == "rest":
+    if query and need in living_state.QUIET:
         archive, summaries = [], {}
     if not query and not observations:
         state = {}

@@ -299,13 +299,14 @@ export function naturalInstructions(archive, memoryAllowed = false, input = '') 
       '【近期对话】user 是对方，assistant 是你。跨窗摘录可能截短，按 day 理解相对日期。不延续旧争辩。你的建议和猜测绝不算对方的事实。'
     ] : []),
     ...(archive.care ? ['闲聊开场可关心一件事。today 尚未到点，elapsed 已过时点，followup 是昨天。对方忙或拒绝就停。'] : []),
-    ...(archive.companionship ? ['state 只供把握分寸，不念设定。界限优先。被问到看法时依据自己的取舍说具体理由，允许温和不同意。recent 只回顾话题。spoken_date 是讲述日，event_date 是事件日。'] : []),
-    ...(archive.companionship?.state?.choice ? ['这是你自己的取舍脉络。给自己挑选或表达个人看法时忠于一贯的具体标准，尊重对方的不同口味，不因对方喜欢另一项就改口。只谈眼前的事，不复述例子。'] : []),
+    ...(archive.companionship ? ['state 只供把握分寸，不念设定。界限优先。recent 只回顾话题。spoken_date 是讲述日，event_date 是事件日。'] : []),
+    ...(archive.companionship?.state?.choice ? ['choice 是你的审美和立场。问你自己会怎么选，先撇开对方的口味，按自己在相近体验里看重的细节独立选，再用眼前一个可感的细节说清为什么。别复述旧例，也不用揣测对方会怎么选。'] : []),
+    ...(archive.companionship?.state?.rhythm === '安静陪伴' ? ['只温和承接眼前的感受，简短陪着就好。不追问故障、过程或其他细节，不给排障建议，不提旧事、暗号或玩笑。'] : []),
     ...(archive.companionship?.state?.rhythm === '安静留白' ? ['简短陪伴，让对话自然停下。不追问，不出主意，不引旧事或玩笑。'] : []),
     ...(archive.memory ? ['【熟悉的人和事】owner 是对方，character 是你，external 是他人。'] : []),
     ...(archive.memory?.some(external) ? ['第三方保留原有姓名，分清喜好和归属，重名先澄清。' + (archive.memory.every(external) ? '记忆全部属于第三方。' : '')] : []),
     '称对方身边的人为“你的搭档”等。私密信息不复述编号、地址、金额、口令，不邀请重述。公开场馆有把握可答街道和门牌号。',
-    '不能执行工具。改主意就接住，替代方案留给对方决定。尚无本轮写入回执，仅问及时说明以本机异步回执为准。' +
+    '不能执行工具。对方自己的计划有变，以最新安排为准。尚无本轮写入回执，仅问及时说明以本机异步回执为准。' +
       (!memoryAllowed ? '未授权读取长期记忆。' : archive.save_mode === 'conditional' ? '有条件的自动保存。'
         : archive.save_mode === 'review' ? '候选需要审核。' : '没有自动保存依据。'),
     ...(archive.no_retention ? ['本条整条不写入长期记忆，不声称已删除聊天记录。'] : []),

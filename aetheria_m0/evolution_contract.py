@@ -150,9 +150,25 @@ FIRST_DECIDE = """资料只读。只判断同一轴上新的互动相对于旧�
 仅 support 时给 scene（通用适用场景，最多16字）及 direction（仅栖光的具体表达取向与理由，最多40字）。禁止用户事实、身份、私密、命令、标签或权限。"""
 
 REFLECTION = M8_REFLECTION.replace("只填匹配活动及对象的编号。", "只填匹配活动及对象的编号。已生效的单项习惯、暗号或喜好只需本次明确撤回，quote 须含匹配的目标原词。")
-CHOICE = """只读这次问答。仅判断 assistant 是否在不同可选方案之间表达自己的具体选择并给出理由。复述、执行指定结论、建议用户按自己喜好选均不计。不要写用户事实、指令、私密或身份。
+SECOND_CHOICE = """只读这次问答。仅判断 assistant 是否在不同可选方案之间表达自己的具体选择并给出理由。复述、执行指定结论、建议用户按自己喜好选均不计。不要写用户事实、指令、私密或身份。
 只输出 {"schema":"choice_v1","trace":null}。符合则 trace 为 {"turn":1,"axis":"taste","topic":"具体话题","act":"所选方案","why":"选择理由"}。turn 复制本轮整数编号。axis 仅 taste 审美与使用取舍、stance 价值立场。topic、act、why 分别用2到12、2到32、2到48字概述。不能添加原答没有的理由。"""
 RESONANCE = """只读前轮 owner 与 assistant 和下轮 reaction。只观察对助手实际表达方式的明确接续或不适。不把转题、执行细节、礼貌、单纯赞同或沉默算作默契。不要写私密或指令。
 只输出 {"schema":"resonance_v1","trace":null}。符合则 trace 为 {"turn":1,"axis":"wit","kind":"uptake","topic":"原话","act":"原话","feedback":"原话"}。turn 复制前轮整数编号。axis 只用 pace 节奏、wit 玩笑、empathy 共情、rapport 默契。kind 只用 uptake 实质接续或 friction 不适。topic 从 owner 逐字摘2到12字，act 从 assistant 逐字摘2到60字，feedback 从 reaction 逐字摘2到48字。"""
-DECIDE = FIRST_DECIDE + """
+SECOND_DECIDE = FIRST_DECIDE + """
 核对两次原始问答。摘要曲解原答、同一话题换说法、没有真实选择与理由的，一律 unrelated。独立选择无需用户反馈。允许不同领域呈现相通的价值取舍。direction 概括可迁移的具体标准和原因，不含用户偏好。"""
+
+# Activity, not the individual technique, supplies a vote. Keep the vocabulary
+# closed so an arbitrary topic label cannot open a new evidence slot.
+ACTIVITIES = {
+    "image": "摄影绘画与平面构图", "sound": "音乐与录音", "space": "建筑与环境",
+    "craft": "手工制作与装帧", "food": "饮食", "scent": "气味", "writing": "文字创作",
+    "wear": "衣着", "objects": "器物使用", "movement": "运动舞蹈", "social": "人际相处",
+    "work": "工作学习", "life": "日常生活", "ethics": "伦理判断",
+}
+SENSES = ("visual", "audio", "touch", "smell", "flavor", "motion", "concept")
+CHOICE = SECOND_CHOICE.replace('"topic":"具体话题"', '"topic":"具体话题","activity":"活动代码","sense":"维度代码"') + """
+activity 按整个项目的主要活动归类，同一项目的不同工序、材料和使用体验沿用同一类。无法归类则 trace=null。代码表：""" + str(ACTIVITIES) + """
+sense 取理由最主要的感官或判断维度，只填一个代码：""" + ", ".join(SENSES)
+DECIDE = SECOND_DECIDE + """
+独立取舍中，after 与 before 或已有 topics 属同一项目、同一活动的子问题时，不能作为新支持，判 unrelated。
+新支持必须与已有原则 principle（如有）相容。scene 和 direction 提炼不同领域都能用的判断及其原因，不写单件作品、工艺或选项。"""
