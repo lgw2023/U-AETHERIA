@@ -80,7 +80,7 @@ struct TimelineRec {
     bool narrating = false;
     uint64_t revision = 0;
 };
-struct RenderRec { double t = 0, hz = 0; std::vector<float> samples; };
+struct RenderRec { double t = 0, hz = 0; uint64_t played = 0; std::vector<float> samples; };
 
 struct StreamProbe {
     std::mutex lock;
@@ -188,6 +188,7 @@ struct StreamProbe {
         rec.hz = hz;
         rec.samples.assign(samples, samples + frames);
         std::lock_guard<std::mutex> guard(lock);
+        rec.played = clock ? clock->playedFrames() : 0;
         rendered.push_back(std::move(rec));
     }
     void recordFallback(uint64_t played, uint64_t discarded, uint64_t skip, double hz) {
@@ -249,6 +250,42 @@ struct StreamProbe {
     double closedTime(void) { std::lock_guard<std::mutex> g(lock); return closedSeen ? closedMono : -1; }
     double failedTime(void) { std::lock_guard<std::mutex> g(lock); return failedSeen ? failedMono : -1; }
     double fallbackTime(void) { std::lock_guard<std::mutex> g(lock); return fallbackSeen ? fallbackMono : -1; }
+    uint64_t fallbackPlayedFrames(void) {
+        std::lock_guard<std::mutex> g(lock);
+        return fallbackSeen ? fallbackPlayed : 0;
+    }
+    bool localFallbackReady(double fallbackMono, uint64_t fallbackFrames, double minSeconds) {
+        std::lock_guard<std::mutex> g(lock);
+        double hz = fallbackHz > 0 ? fallbackHz : 24000;
+        uint64_t minFrames = uint64_t(ceil(hz * minSeconds));
+        uint64_t guardFrames = uint64_t(ceil(hz * .01));
+        uint64_t played = clock ? clock->playedFrames() : 0;
+        if (played <= fallbackFrames + minFrames) return false;
+        bool renderedAudio = false;
+        for (const auto &rec : rendered) {
+            if (rec.t < fallbackMono || !(rec.hz > 0) || rec.samples.empty()) continue;
+            if (rec.played <= fallbackFrames + guardFrames) continue;
+            float peak = 0;
+            unsigned nonzero = 0;
+            for (float x : rec.samples) {
+                float level = fabsf(x);
+                if (level > peak) peak = level;
+                if (level > 1e-4f) nonzero++;
+            }
+            unsigned need = std::max(4u, unsigned(rec.samples.size() / 8));
+            if (peak > .002f && nonzero >= need) {
+                renderedAudio = true;
+                break;
+            }
+        }
+        if (!renderedAudio) return false;
+        double fallbackSeconds = double(fallbackFrames) / hz;
+        for (const auto &rec : timeline) {
+            if (rec.narrating && rec.t >= fallbackMono && rec.open > .001f &&
+                rec.csvTime > fallbackSeconds + .005) return true;
+        }
+        return false;
+    }
     double lastDeltaTime(void) { std::lock_guard<std::mutex> g(lock); return lastDeltaMono; }
     double requestTime(void) { std::lock_guard<std::mutex> g(lock); return requestMono; }
     bool hasCancelledEvent(void) { std::lock_guard<std::mutex> g(lock); return cancelledSeen; }
@@ -1311,17 +1348,21 @@ static BOOL runFallback(const char *name, NSString *key, NSString *outDir, Rende
         injection[@"failure_to_fallback_ms"] = jsonNumber((fallbackAt - failedAt) * 1000.0);
     bool localVoiced = false, localCompleted = false, interrupted = false;
     NSDictionary *stopInfo = nil;
+    const uint64_t fallbackFrames = probe->fallbackPlayedFrames();
+    const double minLocalPlayback = .04; // require tens of ms of rendered local fallback
     if (fallbackObserved && !isTimeout) {
         bool ended = pumpUntil(audio, 90, ^{ return !audio.reading; });
         localCompleted = ended && !audio.reading && probe->hasFallback();
         if (!audio.reading) pumpUntil(audio, .5, ^{ return probe->hasClosed(); });
         probe->markMainEnd();
-        localVoiced = probe->hasVoicedSince(fallbackAt + .001);
+        localVoiced = probe->localFallbackReady(fallbackAt, fallbackFrames, minLocalPlayback);
     } else if (fallbackObserved) {
-        bool voiced = pumpUntil(audio, 18, ^{
-            return probe->hasVoicedSince(fallbackAt + .001) && audio.reading;
+        bool ready = pumpUntil(audio, 18, ^{
+            return audio.reading && probe->localFallbackReady(fallbackAt, fallbackFrames,
+                                                              minLocalPlayback);
         });
-        localVoiced = voiced && probe->hasVoicedSince(fallbackAt + .001);
+        localVoiced = ready && probe->localFallbackReady(fallbackAt, fallbackFrames,
+                                                         minLocalPlayback);
         if (localVoiced && audio.reading) {
             NSUInteger expectedRevision = audio.speechRevision + 1;
             AudioPlayback *stream = audio.last;
@@ -1367,7 +1408,9 @@ static BOOL runFallback(const char *name, NSString *key, NSString *outDir, Rende
         @"local_voiced": @(localVoiced),
         @"local_completed": @(localCompleted),
         @"interrupted": @(interrupted),
-        @"post_fallback_played_frames": @(postPlayed)
+        @"post_fallback_played_frames": @(postPlayed),
+        @"post_fallback_played_ms": jsonNumber(
+            hzValue > 0 ? double(postPlayed) / hzValue * 1000.0 : 0)
     };
     metrics[@"injection"] = injection;
     metrics[@"fallback"] = fallback;
@@ -1377,7 +1420,9 @@ static BOOL runFallback(const char *name, NSString *key, NSString *outDir, Rende
     BOOL localSamples = [metrics[@"join"][@"local_nonzero_samples"] unsignedLongLongValue] > 0;
     BOOL common = fallbackObserved && !provider.completed && fallbackPlayed > 0 &&
         fallbackSkip == fallbackPlayed && hzValue > 0 && localVoiced &&
-        joinObserved && localSamples && postPlayed > 0 && !probe->hasResponseDone();
+        joinObserved && localSamples &&
+        postPlayed >= uint64_t(ceil(hzValue * minLocalPlayback)) &&
+        !probe->hasResponseDone();
     BOOL ok = NO;
     if (common && !isTimeout) {
         ok = localCompleted && [metrics[@"fell_back"] boolValue] &&
