@@ -3,7 +3,7 @@ import asyncio
 import json
 import sqlite3
 
-from . import growth_metrics, chapters, continuity, evolution_ledger as ledger
+from . import format_retry, growth_metrics, chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
 from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse
@@ -264,11 +264,11 @@ class Worker:
             if not approval:
                 raise Rejected("authorization_changed")
             outbound = dict(binding, chapter_approval=approval["approval"])
-            guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
             async with asyncio.timeout(150 if chapter else 90):
-                raw = await d.core.gateway.messages(
-                    key, outbound, chapters.INSTRUCTION if chapter else REFLECTION,
-                    json.dumps(payload, ensure_ascii=False), guard)
+                raw = await format_retry.messages(
+                    d, key, outbound, chapters.INSTRUCTION if chapter else REFLECTION,
+                    json.dumps(payload, ensure_ascii=False), self.check,
+                    "reflection" if payload["mode"] == "reflect" else payload["mode"])
             if chapter:
                 cohort = chapters.batch_kind(chapters.response(raw), payload["originals"])
                 parsed = True

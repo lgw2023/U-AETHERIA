@@ -144,6 +144,7 @@ async def review(scheduler, key, binding, claims, *, corrections=None, selected=
     """A separate charged send, with a fresh admission and the original source guards."""
     import asyncio
     from .wire import ProtocolError
+    from . import format_retry
 
     d = scheduler.driver
     attempt = "review_" + key
@@ -158,10 +159,9 @@ async def review(scheduler, key, binding, claims, *, corrections=None, selected=
 
     try:
         check()
-        guard = d.core.background_send("memory_batches", attempt, d.clock() + 2000, check, d.clock)
         async with asyncio.timeout(90):
-            raw = await d.core.gateway.messages(attempt, binding, INSTRUCTION,
-                                                json.dumps(claims, ensure_ascii=False), guard)
+            raw = await format_retry.messages(d, attempt, binding, INSTRUCTION, json.dumps(claims, ensure_ascii=False),
+                                              check, "batch_fidelity")
         scheduler.validate(key, binding)
         if scheduler.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state='review_sent'",
                                 (attempt,)).fetchone():
