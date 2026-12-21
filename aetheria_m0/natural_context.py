@@ -42,6 +42,16 @@ def save_mode(store, scope, now):
     return "review"
 
 
+def incidental_people(query, decision, projected):
+    """Background only. Preserve questions, unnamed feature lookups and explicit inventories."""
+    from .natural_recall import pairs
+    if getattr(decision, "recall", ()) or getattr(decision, "recall_topic", None) or set(query) & {"?", "？"}:
+        return False
+    tokens = pairs(query)
+    return not any(ref["section"] == "people" and tokens & pairs(unit["content"])
+                   for unit, ref in projected)
+
+
 def natural_context(self, request, schema_query, prepared):
     from .cognitive import ContextUnit, block, LIVE_MEMORY_STRATEGY, LIVE_PERSONA_STRATEGY
     timestamp = self.clock()
@@ -78,6 +88,7 @@ def natural_context(self, request, schema_query, prepared):
     }
     structured = None
     off_scene = set(blocked)
+    incidental = False
     conflicts = prepared.index.conflicts if prepared else ()
     if route_memory_enabled(request.route):
         projected = []
@@ -95,6 +106,11 @@ def natural_context(self, request, schema_query, prepared):
                 structured.matched = len(prepared.ranking.hybrid)
         if blocked:
             projected = [pair for pair in projected if projection_gate.memory(blocked, pair[1])]
+        incidental = incidental_people(request.user_input, schema_query, projected)
+        if incidental:
+            off_scene.update(e["source_event_id"] for _, ref in projected if ref["section"] == "people"
+                             for e in ref["evidence"])
+            projected = [pair for pair in projected if pair[1]["section"] != "people"]
         # Choose by retrieval priority first. Keep the small-ledger prefix stable
         # on the wire without changing rank diagnostics or signed item mappings.
         if len(projected) > 5 and budget.maximum == 24_576:
@@ -110,7 +126,7 @@ def natural_context(self, request, schema_query, prepared):
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
         guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene,
-                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts)
+                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts, incidental=incidental)
         if off_scene:
             optional["memory"] = block("memory", (
                 unit for unit in optional["memory"].units

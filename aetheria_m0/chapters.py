@@ -415,7 +415,7 @@ def excerpt(point, originals, counts):
     return quote
 
 
-def project(db, scope, query, include, originals, off_scene, scores=None, conflicts=(), topics=None, *, withdrawn=()):
+def project(db, scope, query, include, originals, off_scene, scores=None, conflicts=(), topics=None, *, withdrawn=(), incidental=False):
     row = latest(db, scope)
     if not row or row["status"] != "accepted":
         return []
@@ -429,6 +429,9 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
     # The same preference can also arrive as a context-free summary, excerpt
     # or typed memory. Keep the source boundary local to this projection.
     for g in data["groups"]:
+        if incidental and g["kind"] == "people" and not any(
+                terms & pairs(p["text"]) for p in g["points"]):
+            off_scene.update(p["source"] for p in g["points"])
         witnessed = any(p.get("named") or g["topic"] in p["text"] for p in g["points"])
         overlap = terms & pairs(g["topic"])
         if not witnessed:
@@ -476,7 +479,7 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
             semantic = similarity(g) >= .48
             if chapter and named and not terms & pairs(g["topic"]) and not semantic:
                 continue
-            points = [p for p in g["points"] if p["source"] not in withdrawn and (
+            points = [p for p in g["points"] if p["source"] not in withdrawn and not (incidental and g["kind"] == "people" and p["source"] in off_scene) and (
                 p["source"] not in off_scene or (p["layer"] == "fact" and g["kind"] != "preference"
                 and (semantic or p.get("event_date") or terms & pairs(p["text"]))))]
             if not points:

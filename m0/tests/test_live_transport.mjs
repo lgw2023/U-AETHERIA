@@ -406,3 +406,12 @@ test('a pause can end the exchange without limiting explicit multi-subject recal
     assert.equal(prompt.includes('我有点记不清啦'), false)
   }
 })
+
+test('coverage binds only admitted positions to the current turn', async () => {
+  const { coverage } = await import('../../aetheria_m0/live_transport.mjs')
+  const archive = { turns: [], memory: [{content: '下周去取画框'}, {content: '喜欢浅烘咖啡'}],
+    episodes: [{excerpts: [[{role:'assistant', text:'我曾推荐过青石馆'}]]}] }
+  assert.deepEqual(coverage(archive, '青石馆取画框是哪天？'),
+    {status:'direct_span', direct:{memory:[1], episodes:[1], turns:[]}})
+  assert.equal(coverage(archive, '我的相机型号呢？').status, 'uncovered')
+})

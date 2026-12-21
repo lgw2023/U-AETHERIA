@@ -51,16 +51,16 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
-def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=()):
+def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=(), incidental=False):
     excluded = set() if off_scene is None else off_scene
     start = perf_counter_ns()
     try:
-        return _project(store, request, now, opening, excluded, scores, conflicts)
+        return _project(store, request, now, opening, excluded, scores, conflicts, incidental)
     finally:
         growth_metrics.emit(lane="projection", us=(perf_counter_ns()-start)//1000, off_scene=len(excluded))
 
 
-def _project(store, request, now, opening, off_scene, scores, conflicts):
+def _project(store, request, now, opening, off_scene, scores, conflicts, incidental):
     db, persona = store.db, store.persona
     scope = request.scope[:2]
     withdrawn = projection_gate.denied(db, scope)
@@ -136,7 +136,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
             on_scene.update(meta["support"])
     topics = {}
     archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts,
-                               topics, withdrawn=withdrawn) if query else []
+                               topics, withdrawn=withdrawn, incidental=incidental) if query else []
     off_scene.difference_update(on_scene)
     off_scene.update(withdrawn)
     cache = experience_window.window(store, scope, auth, now, withdrawn)
@@ -148,6 +148,8 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
             # Do not reuse counters when a selected source fails the final check.
             store._experience = None
             return
+        if incidental and data["source"] in off_scene and data["source"] not in topics:
+            continue
         observations.append(data)
         conversation = data["conversation"]
         if (not opening or conversation == auth[0] or data["source"] in withdrawn
