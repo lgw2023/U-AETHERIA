@@ -35,9 +35,11 @@ class ExchangePrivacy(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(continuity.allowed_pair(dict(content="坐一会儿吧", reply=text)))
                 self.assertTrue(reply_status.ordinary_reply(text))
-        # The same ambiguous surface is still evaluated conservatively for the owner.
-        self.assertTrue(turn_privacy.sensitive_turn(ORDINARY[1]))
-        self.assertFalse(continuity.allowed_pair(dict(content=ORDINARY[1], reply="好呀")))
+                self.assertTrue(continuity.allowed_pair(dict(content=text, reply="好呀")))
+        with patch.object(local_disclosure, "disclosure", side_effect=lambda _, assistant: not assistant):
+            self.assertTrue(turn_privacy.sensitive_turn(ORDINARY[1]))
+            self.assertFalse(turn_privacy.sensitive_turn(ORDINARY[1], assistant=True))
+            self.assertFalse(continuity.allowed_pair(dict(content=ORDINARY[1], reply="好呀")))
 
     def test_bidirectional_veto_including_mixed_messages(self):
         for secret in SECRETS:

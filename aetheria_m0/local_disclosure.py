@@ -67,11 +67,18 @@ def margin(model, text):
     return bias + sum(weights.get(x, 0.) for x in features(text))
 
 
-_MODEL = fit(_PRIVATE, _PUBLIC)
+# Extra ordinary contrasts for the full owner classifier only. Hold the
+# high-confidence reply anchors independent of these examples.
+_OWNER_CONTEXT = (
+    "你把那幅水彩画收一下", "这一下把水面拍得很清楚", "这张是你上次发来的",
+    "把行李放在车上", "我上周末沿河骑了两圈", "我刚把水烧开了", "你还在等那份方案的回复吗",
+)
+_MODEL = fit(_PRIVATE, _PUBLIC + _OWNER_CONTEXT)
+_ANCHORS = fit(_PRIVATE, _PUBLIC)
 # Preserve high-confidence evidence inside otherwise benign reminders. A
 # following character can disambiguate an object (e.g. a keychain).
-_STRONG = {pair for pair in _MODEL[0] if isinstance(pair, tuple)
-           and margin(_MODEL, "".join(pair)) >= .60}
+_STRONG = {pair for pair in _ANCHORS[0] if isinstance(pair, tuple)
+           and margin(_ANCHORS, "".join(pair)) >= .60}
 
 
 def adjacent(text):
@@ -98,7 +105,7 @@ def disclosure(text, *, assistant=False):
     # out a short second clause. Never return or persist a source span.
     joined = "".join(c for c in text if c.isalnum())
     for i, pair in enumerate(zip(joined, joined[1:])):
-        if pair in _STRONG and margin(_MODEL, joined[i:i+3]) >= .39:
+        if pair in _STRONG and margin(_ANCHORS, joined[i:i+3]) >= .39:
             return True
     if assistant:
         return high_confidence(joined) or any(high_confidence(part) for part in text.split("。") if part != joined)
