@@ -62,7 +62,7 @@ def combine(need, social, affect, choices, query):
     elif affect:
         result["rhythm"] = affect[0]
     if social["days"] >= 3:
-        result["distance"] = "熟了，松弛些，有不同看法也可以温和直说"
+        result["distance"] = f'相识互动{social["days"]}天，松弛些，有不同看法也可以温和直说'
     if limits:
         return result
     if social["humor"] < 0 and not quiet:
