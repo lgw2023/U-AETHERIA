@@ -130,12 +130,14 @@ class Worker:
             WHERE g.binding_hash=? AND n.state IN ('done','pending') ORDER BY x.history_seq DESC
         """, (grant["binding_hash"],)).fetchall()
         available = None
+        attempted = {r[0] for r in db.execute("""SELECT attempt_id FROM memory_batches
+            WHERE binding_hash=? AND attempt_id GLOB 'grow_*'""", (grant["binding_hash"],))}
         for event, quiet, conversation, state in rows:
             mode = "brake" if state == "pending" else "reflect"
             if mode == "reflect" and (brake_only or now < quiet + 45_000):
                 continue
             key = "grow_" + digest([mode, event])[:32]
-            if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
+            if key in attempted:
                 continue
             learned = {}
             for field, (value, origin) in persona.values(scope[:2], setting["permission_version"],
@@ -238,7 +240,7 @@ class Worker:
                     raise Rejected("authorization_changed")
                 outbound = dict(binding, chapter_approval=approval["approval"])
             guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
-            async with asyncio.timeout(90):
+            async with asyncio.timeout(150 if chapter else 90):
                 raw = await d.core.gateway.messages(
                     key, outbound, chapters.INSTRUCTION if chapter else INSTRUCTION,
                     json.dumps(payload, ensure_ascii=False), guard)

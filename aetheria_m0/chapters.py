@@ -68,6 +68,8 @@ def inputs(lines, after, now, *, cursor=0, witnesses=()):
     # Reserve room for active habits, then match prior originals, including early turns.
     ranked = sorted(old, key=lambda r: (r.source in witnesses, len(pairs(r.text) & terms)), reverse=True)
     for r in ranked:
+        if len(selected) >= len(new[:16]) + 8 and r.source not in witnesses:
+            break
         if len(selected) == 40:
             break
         if (r.source in witnesses or pairs(r.text) & terms) and size + len(r.text) <= 12000:
@@ -227,12 +229,13 @@ def save(persona, scope, permission, lines, result, now, key):
     refs.update((r.source, r.ref()) for r in lines)
     merged = {(g["kind"], g["topic"]): g for g in old.get("groups", [])}
     for g in groups:
-        additions = [p for p in g["points"] if p["source"] in new]
-        if not additions:
-            continue
         lane = g["kind"], g["topic"]
         previous = merged.get(lane, {})
-        points = previous.get("points", []) + additions
+        through = previous.get("through", 0)
+        additions = [p for p in g["points"] if p["source"] in new and p["seq"] > through]
+        if not additions:
+            continue
+        points = previous.get("points", []) + sorted(additions, key=lambda p: p["seq"])
         merged[lane] = dict(g, points=points, through=max(p["seq"] for p in additions))
         # Do not keep speculative prose across incremental merges.
         merged[lane].pop("inference", None)
