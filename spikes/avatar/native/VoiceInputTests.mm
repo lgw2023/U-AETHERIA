@@ -633,6 +633,51 @@ static void testCleanupTimeoutsAndLateCallbacks(void) {
         REQUIRE(voice.captureStops == 1 && voice.taskCancels == 1);
         REQUIRE(voice.endAudioCalls == 1);
     }
+    { // kAFAssistantErrorDomain 1110 is no-speech; other codes/domains stay generic failures.
+        FakeVoice *noSpeech = [FakeVoice new];
+        __block int transcriptCalls = 0;
+        noSpeech.onTranscript = ^(NSString *text, BOOL isFinal) { transcriptCalls++; };
+        [noSpeech press];
+        noSpeech.taskHandler(nil, [NSError errorWithDomain:@"kAFAssistantErrorDomain" code:1110
+            userInfo:@{NSLocalizedDescriptionKey: @"raw detail must not leak"}]);
+        REQUIRE(noSpeech.state == VoiceInputStateError &&
+                noSpeech.lastError == VoiceInputErrorEmptyTranscript);
+        REQUIRE(noSpeech.captureStops == 1 && noSpeech.taskCancels == 1);
+        REQUIRE(noSpeech.endAudioCalls == 1 && transcriptCalls == 0 && !noSpeech.isCapturing);
+        REQUIRE(noSpeech.lastASRErrorCode == 1110 &&
+                [noSpeech.lastASRErrorDomain isEqual:@"kAFAssistantErrorDomain"]);
+
+        for (NSNumber *code in @[@1100, @1101, @1107, @203]) {
+            FakeVoice *generic = [FakeVoice new];
+            [generic press];
+            generic.taskHandler(nil, [NSError errorWithDomain:@"kAFAssistantErrorDomain"
+                code:code.integerValue userInfo:nil]);
+            REQUIRE(generic.state == VoiceInputStateError &&
+                    generic.lastError == VoiceInputErrorRecognitionFailed);
+            REQUIRE(generic.captureStops == 1 && generic.taskCancels == 1);
+        }
+        for (NSString *domain in @[@"com.apple.speech.localspeechrecognition", @"fake.domain"]) {
+            FakeVoice *otherDomain = [FakeVoice new];
+            [otherDomain press];
+            otherDomain.taskHandler(nil, [NSError errorWithDomain:domain code:1110 userInfo:nil]);
+            REQUIRE(otherDomain.state == VoiceInputStateError &&
+                    otherDomain.lastError == VoiceInputErrorRecognitionFailed);
+            REQUIRE(otherDomain.lastASRErrorCode == 1110);
+            if (![domain isEqual:@"com.apple.speech.localspeechrecognition"])
+                REQUIRE([otherDomain.lastASRErrorDomain isEqual:@"unknown"]);
+        }
+        FakeVoice *stale = [FakeVoice new];
+        __block int staleTranscripts = 0;
+        stale.onTranscript = ^(NSString *text, BOOL isFinal) { staleTranscripts++; };
+        [stale press];
+        void (^oldHandler)(SFSpeechRecognitionResult *, NSError *) = stale.taskHandler;
+        [stale cancel];
+        REQUIRE(stale.state == VoiceInputStateIdle);
+        oldHandler(nil, [NSError errorWithDomain:@"kAFAssistantErrorDomain" code:1110 userInfo:nil]);
+        REQUIRE(stale.state == VoiceInputStateIdle && stale.lastError == VoiceInputErrorNone);
+        REQUIRE(stale.lastASRErrorCode == 0 && [stale.lastASRErrorDomain isEqual:@"none"]);
+        REQUIRE(staleTranscripts == 0);
+    }
     { // Listening timeout.
         FakeVoice *voice = [FakeVoice new];
         voice.maximumListeningDuration = .05;

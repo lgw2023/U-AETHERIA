@@ -647,7 +647,10 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
         _lastASRErrorCode = error.code;
         _lastASRErrorDomain = voiceSanitizedASRDomain(error.domain);
 #endif
-        [self failGeneration:generation error:VoiceInputErrorRecognitionFailed];
+        VoiceInputError mapped = VoiceInputErrorRecognitionFailed;
+        if ([error.domain isEqualToString:@"kAFAssistantErrorDomain"] && error.code == 1110)
+            mapped = VoiceInputErrorEmptyTranscript;
+        [self failGeneration:generation error:mapped];
         return;
     }
     if (!result) return;
