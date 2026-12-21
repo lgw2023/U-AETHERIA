@@ -270,7 +270,10 @@ struct Clock {
             std::fill_n(out, count, 0.f);
             return;
         }
-        double rate = hz;
+        // Publish order in push(): hz/fifo/shapes are initialized before the
+        // release store of written, so acquire written before reading hz.
+        uint64_t end = written.load(std::memory_order_acquire);
+        double rate = end ? hz : 0;
         if (!(rate > 0)) {
             std::fill_n(out, count, 0.f);
             return;
@@ -278,7 +281,6 @@ struct Clock {
         uint64_t pos = consumed.load(std::memory_order_acquire);
         uint64_t discard = floor.load(std::memory_order_acquire);
         if (pos < discard) pos = discard;
-        uint64_t end = written.load(std::memory_order_acquire);
         uint64_t playedFrames = played.load(std::memory_order_acquire);
         float gain = volume.load();
         for (unsigned i = 0; i < count; ++i) {
@@ -295,7 +297,7 @@ struct Clock {
             if (target == 0) envelope = 0;
             unsigned head = published.load();
             if (head-delivered.load() < poses.size()) {
-                poses[head%poses.size()] = {host + uint64_t(i*ticksPerSecond/hz),
+                poses[head%poses.size()] = {host + uint64_t(i*ticksPerSecond/rate),
                     double(playedFrames)/rate, speech && !cancelled.load(std::memory_order_relaxed) ? envelope : 0.f,
                     shapes && envelope>0 && !cancelled.load(std::memory_order_relaxed) ?
                         unsigned(shapes->tags[(pos/shapes->hop)%SpeechShape::blocks]) : 0u};
@@ -397,6 +399,14 @@ struct LinearPCMResampler {
 - (void)providerFailed:(uint64_t)generation;
 - (void)cancelProvider;
 - (void)cancel;
+#ifdef AETHERIA_VOICE_TESTING
+- (void)testArmLocalFallbackFadeWithSkipFrames:(uint64_t)skipFrames;
+#endif
+#ifdef AETHERIA_VOICE_PROBE
+@property (nonatomic, copy) void (^probeFallback)(uint64_t playedFrames,
+    uint64_t discardedFrames, uint64_t skipFrames, double hz);
+@property (nonatomic, copy) void (^probeClosed)(void);
+#endif
 @end
 
 @implementation AudioPlayback {
@@ -414,6 +424,8 @@ struct LinearPCMResampler {
     LinearPCMResampler _resampler;
     std::mutex _producerLock;
     uint64_t _skipFramesRemaining;
+    BOOL _fadeInPending;
+    unsigned _fadeInRemaining, _fadeInTotal;
 #ifdef AETHERIA_VOICE_KEY_INJECTION
     NSData *_injectedKey;
 #endif
@@ -427,6 +439,8 @@ struct LinearPCMResampler {
         _speechRate = 0;
         _resampler = {};
         _skipFramesRemaining = 0;
+        _fadeInPending = NO;
+        _fadeInRemaining = _fadeInTotal = 0;
     }
     return self;
 }
@@ -447,6 +461,9 @@ struct LinearPCMResampler {
     clock->invalidate();
     if (_timer) dispatch_source_cancel(_timer);
     [_graph stop];
+#ifdef AETHERIA_VOICE_PROBE
+    if (self.probeClosed) self.probeClosed();
+#endif
     [_synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
     [self cancelProvider];
     if (finished) dispatch_async(dispatch_get_main_queue(), finished);
@@ -528,6 +545,20 @@ struct LinearPCMResampler {
                    remaining * sizeof(float));
             ready = sliced;
         }
+        if (_fadeInPending) {
+            _fadeInPending = NO;
+            double rate = clock->hz > 0 ? clock->hz : ready.format.sampleRate;
+            _fadeInTotal = std::max(1u, unsigned(std::lround(rate * .005)));
+            _fadeInRemaining = _fadeInTotal;
+        }
+        if (_fadeInRemaining > 0 && ready.floatChannelData && ready.floatChannelData[0]) {
+            float *samples = ready.floatChannelData[0];
+            for (unsigned i = 0; i < ready.frameLength && _fadeInRemaining > 0; ++i) {
+                float gain = 1.f - float(_fadeInRemaining) / float(_fadeInTotal);
+                samples[i] *= gain;
+                --_fadeInRemaining;
+            }
+        }
         if (!clock->push(ready)) {
             @synchronized (self) {
                 failed = !_closed && !clock->cancelled && !clock->ended && generation == _generation;
@@ -536,6 +567,15 @@ struct LinearPCMResampler {
     }
     if (failed) [self cancel];
 }
+
+#ifdef AETHERIA_VOICE_TESTING
+- (void)testArmLocalFallbackFadeWithSkipFrames:(uint64_t)skipFrames {
+    std::lock_guard<std::mutex> guard(_producerLock);
+    _skipFramesRemaining = skipFrames;
+    _fadeInPending = YES;
+    _fadeInRemaining = _fadeInTotal = 0;
+}
+#endif
 
 - (void)startLocalSynth:(uint64_t)generation {
     if (clock->cancelled || clock->ended) return;
@@ -565,18 +605,36 @@ struct LinearPCMResampler {
 - (void)providerFailed:(uint64_t)generation {
     id<AudioSpeechProvider> provider = nil;
     uint64_t localGeneration = 0;
+#ifdef AETHERIA_VOICE_PROBE
+    void (^probeFallback)(uint64_t, uint64_t, uint64_t, double) = self.probeFallback;
+    uint64_t probePlayed = 0, probeDiscarded = 0, probeSkip = 0;
+    double probeHz = 0;
+#endif
     {
         std::lock_guard<std::mutex> guard(_producerLock);
         @synchronized (self) {
             if (_closed || clock->cancelled || clock->ended || generation != _generation) return;
+#ifdef AETHERIA_VOICE_PROBE
+            probeDiscarded = clock->readableFrames();
+#endif
             clock->flushUnplayed();
             _skipFramesRemaining = clock->playedFrames();
+            _fadeInPending = YES;
+            _fadeInRemaining = _fadeInTotal = 0;
+#ifdef AETHERIA_VOICE_PROBE
+            probePlayed = clock->playedFrames();
+            probeSkip = _skipFramesRemaining;
+            probeHz = clock->hz;
+#endif
             localGeneration = ++_generation;
             provider = _provider;
             _provider = nil;
             _resampler = {};
         }
     }
+#ifdef AETHERIA_VOICE_PROBE
+    if (probeFallback) probeFallback(probePlayed, probeDiscarded, probeSkip, probeHz);
+#endif
     [provider cancel];
     dispatch_async(worker, ^{ [self startLocalSynth:localGeneration]; });
 }
@@ -592,6 +650,8 @@ struct LinearPCMResampler {
             _speechRate = rate;
             _resampler = {};
             _skipFramesRemaining = 0;
+            _fadeInPending = NO;
+            _fadeInRemaining = _fadeInTotal = 0;
             generation = ++_generation;
         }
     }

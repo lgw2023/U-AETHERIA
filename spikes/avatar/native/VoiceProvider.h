@@ -31,7 +31,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy) NSString *voice;
 @property (nonatomic, readonly, copy) NSString *keychainAccount;
 @property (nonatomic) NSTimeInterval handshakeTimeout; // default 8 s
-@property (nonatomic) NSTimeInterval idleTimeout;      // default 8 s
+@property (nonatomic) NSTimeInterval idleTimeout;      // default 8 s before first audio
+@property (nonatomic, readonly) NSTimeInterval audioGapTimeout; // default 1.25 s after valid audio
 @property (nonatomic) NSTimeInterval totalTimeout;     // default 90 s
 // Non-secret delivery observation for tests and the explicit cloud probe.
 @property (nonatomic, readonly) uint64_t receivedAudioBytes;
@@ -46,6 +47,17 @@ NS_ASSUME_NONNULL_BEGIN
 #ifdef AETHERIA_VOICE_TESTING
 // Test-only loopback certificate pin. The product build omits this member.
 @property (nonatomic, copy, nullable) NSString *trustedTestCertificateSHA256;
+#endif
+#ifdef AETHERIA_VOICE_PROBE
+// Explicit probe build only (never in the product). Event names and statuses
+// are fixed whitelists; no text, key, request or raw error is exposed.
+@property (atomic, copy, nullable) void (^probeObserver)(
+    NSString *event, NSString * _Nullable status, uint64_t bytes, uint64_t frames);
+@property (atomic, copy, nullable) void (^probePCM)(
+    uint64_t frames, double peak, double rms, uint64_t clipped, uint64_t trailingZeros);
+- (BOOL)probeActive;
+- (void)probeCutTask;
+- (void)probePauseRead:(BOOL)paused;
 #endif
 @end
 

@@ -739,7 +739,156 @@ static void verifyProviderSuccessMode(NSString *mode, NSString *tag, double idle
 static void testProviderCompletionModes(void) {
     verifyProviderSuccessMode(@"done-close", @"done-close", 2);
     verifyProviderSuccessMode(@"done-hang", @"done-hang", .15);
+    verifyProviderSuccessMode(@"done-hang", @"done-hang-default", 8);
     verifyProviderSuccessMode(@"single", @"single", 2);
+}
+
+static void testRealOrderStreaming(void) {
+    FixtureEngine *audio = [FixtureEngine new];
+    audio.route = 1;
+    audio.readReplies = YES;
+    auto statsOwner = std::make_unique<PoseStats>();
+    PoseStats *stats = statsOwner.get();
+    attachStats(audio, stats, NO);
+    NSString *tag = @"realorder";
+    BailianRealtimeSpeechProvider *provider =
+        makeProvider(gFixtureText, @"real-order", tag, profilePath(tag));
+    provider.idleTimeout = 8;
+    NSData *key = [gTestKey dataUsingEncoding:NSUTF8StringEncoding];
+    NSUInteger revision = audio.speechRevision;
+    [audio readApprovedReply:gFixtureText provider:provider
+             keychainAccount:provider.keychainAccount key:key];
+    waitUntil(^{ return !audio.reading && stats->poses > 10 && summaryForTag(tag) != nil; }, 15);
+    REQUIRE(!audio.reading && audio.last && audio.last->clock->cancelled.load());
+    REQUIRE(provider.completed && provider.receivedAudioBytes > 10000);
+    REQUIRE(audio.last->clock->playedFrames() * 2 == provider.receivedAudioBytes);
+    REQUIRE(audio.speechRevision == revision + 2);
+    REQUIRE(stats->voiced > 0 && stats->maxOpen > .02f);
+    REQUIRE((stats->shapeMask & 0x7c) == 0x7c);
+    REQUIRE(audio.viseme == 0 && stats->lastOpen == 0 && stats->lastViseme == 0);
+    waitUntil(^{ return !((OfflinePlayback *)audio.last).offline.running; }, 3);
+    NSDictionary *summary = summaryForTag(tag);
+    REQUIRE(summary != nil);
+    REQUIRE([summary[@"update_ok"] boolValue] && [summary[@"append_ok"] boolValue]);
+    REQUIRE([summary[@"commit_seen"] boolValue] && [summary[@"finish_seen"] boolValue]);
+    REQUIRE([summary[@"real_metadata_ok"] boolValue]);
+    REQUIRE(![summary[@"duplicate_event_id"] boolValue] && ![summary[@"missing_event_id"] boolValue]);
+    NSMutableArray<NSString *> *sent = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *sizes = [NSMutableArray array];
+    for (NSDictionary *event in eventsForTag(tag)) {
+        if ([event[@"event"] isEqual:@"sent"]) [sent addObject:event[@"type"]];
+        else if ([event[@"event"] isEqual:@"audio_delta"]) [sizes addObject:event[@"bytes"]];
+    }
+    NSMutableArray<NSString *> *expected = [NSMutableArray arrayWithArray:@[
+        @"session.created", @"session.updated", @"input_text_buffer.committed",
+        @"response.created", @"response.output_item.added", @"response.content_part.added"
+    ]];
+    NSUInteger deltas = [summary[@"sent_deltas"] unsignedIntegerValue];
+    REQUIRE(deltas == sizes.count && deltas >= 3);
+    for (NSUInteger i = 0; i < deltas; ++i) [expected addObject:@"response.audio.delta"];
+    [expected addObjectsFromArray:@[
+        @"response.audio.done", @"response.content_part.done",
+        @"response.output_item.done", @"response.done", @"session.finished"
+    ]];
+    REQUIRE([sent isEqual:expected]);
+    REQUIRE([sizes.lastObject unsignedLongLongValue] == 3840);
+    BOOL saw15360 = NO, saw23040 = NO;
+    unsigned long long total = 0;
+    for (NSNumber *size in sizes) {
+        unsigned long long value = [size unsignedLongLongValue];
+        total += value;
+        if (value == 15360) saw15360 = YES;
+        if (value == 23040) saw23040 = YES;
+    }
+    REQUIRE(saw15360 && saw23040);
+    REQUIRE(total == provider.receivedAudioBytes);
+    printf("real-order sent=%lu deltas=%lu tail=%llu bytes=%llu played=%llu shapes=0x%x\n",
+           (unsigned long)sent.count, (unsigned long)deltas,
+           [sizes.lastObject unsignedLongLongValue], total,
+           (unsigned long long)audio.last->clock->playedFrames(), stats->shapeMask);
+    puts("PASS real protocol order and short-tail streaming");
+}
+
+static void testAudioGapPolicy(void) {
+    // 500 ms inter-chunk gaps remain within the 1.25 s post-audio budget.
+    {
+        FixtureEngine *audio = [FixtureEngine new];
+        audio.route = 1;
+        audio.readReplies = YES;
+        auto statsOwner = std::make_unique<PoseStats>();
+        PoseStats *stats = statsOwner.get();
+        attachStats(audio, stats, NO);
+        NSString *tag = @"gapok";
+        BailianRealtimeSpeechProvider *provider =
+            makeProvider(gFixtureText, @"gap-ok", tag, profilePath(tag));
+        provider.idleTimeout = 8;
+        NSData *key = [gTestKey dataUsingEncoding:NSUTF8StringEncoding];
+        [audio readApprovedReply:gFixtureText provider:provider
+                 keychainAccount:provider.keychainAccount key:key];
+        waitUntil(^{ return !audio.reading && stats->poses > 10 && summaryForTag(tag) != nil; }, 15);
+        REQUIRE(provider.completed && !audio.reading);
+        REQUIRE(provider.receivedAudioBytes == audio.last->clock->playedFrames() * 2);
+        REQUIRE((stats->shapeMask & 0x7c) == 0x7c);
+        REQUIRE(audio.viseme == 0 && stats->lastOpen == 0 && stats->lastViseme == 0);
+        puts("PASS 500 ms gaps do not prematurely time out a normal stream");
+    }
+    // Default production gap budget applies after first valid audio, not 8 s.
+    {
+        FixtureEngine *audio = [FixtureEngine new];
+        audio.route = 1;
+        audio.readReplies = YES;
+        auto statsOwner = std::make_unique<PoseStats>();
+        PoseStats *stats = statsOwner.get();
+        attachStats(audio, stats, NO);
+        NSString *tag = @"gapdefault";
+        NSString *text = @"早上好。";
+        BailianRealtimeSpeechProvider *provider =
+            makeProvider(text, @"timeout-stream", tag, profilePath(tag));
+        provider.idleTimeout = 8;
+        NSData *key = [gTestKey dataUsingEncoding:NSUTF8StringEncoding];
+        auto start = mach_absolute_time();
+        [audio readApprovedReply:text provider:provider
+                 keychainAccount:provider.keychainAccount key:key];
+        waitUntil(^{ return !audio.reading && stats->poses > 0 && audio.last &&
+                           audio.last->clock->cancelled.load(); }, 8);
+        double elapsed = [AVAudioTime secondsForHostTime:mach_absolute_time() - start] * 1000;
+        REQUIRE(!audio.reading && !provider.completed);
+        REQUIRE(stats->voiced > 0 && audio.viseme == 0 && stats->lastOpen == 0);
+        REQUIRE(fabs(audio.last->clock->playedSeconds() - gLocalFullSeconds) < .12);
+        REQUIRE(elapsed > 1200 && elapsed < 5000);
+        printf("gap-timeout default local-finished=%.0f ms gap-budget=%.2f s\n",
+               elapsed, provider.audioGapTimeout);
+        puts("PASS post-audio gap timeout uses bounded default (not 8 s)");
+    }
+}
+
+static void testLocalFallbackFade(void) {
+    AVAudioPCMBuffer *ones = block(1.0f, 240);
+    AudioPlayback *normal = [AudioPlayback new];
+    normal->clock->volume = 1;
+    normal->clock->permissionUntil = UINT64_MAX;
+    [normal acceptLocal:ones generation:0];
+    float plain[240];
+    normal->clock->render(plain, 240, 0);
+    for (float sample : plain) REQUIRE(fabsf(sample - 1.0f) < 1e-6f);
+    [normal cancel];
+
+    AudioPlayback *fade = [AudioPlayback new];
+    fade->clock->volume = 1;
+    fade->clock->permissionUntil = UINT64_MAX;
+    [fade testArmLocalFallbackFadeWithSkipFrames:100];
+    [fade acceptLocal:ones generation:0];
+    float out[240];
+    fade->clock->render(out, 240, 0);
+    const double total = 120; // round(24000 * .005)
+    REQUIRE(fabsf(out[0]) < 1e-6f);
+    REQUIRE(fabs(out[1] - 1.0 / total) < 1e-5);
+    REQUIRE(fabs(out[119] - 119.0 / total) < 1e-5);
+    REQUIRE(fabsf(out[120] - 1.0f) < 1e-6f);
+    REQUIRE(fabsf(out[139] - 1.0f) < 1e-6f);
+    REQUIRE(out[140] == 0);
+    [fade cancel];
+    puts("PASS local fallback prefix skip + 5 ms fade-in, normal path unchanged");
 }
 
 static void testBackpressure(void) {
@@ -967,6 +1116,9 @@ int main() {
         testKeychainBinding();
         testRefusals();
         testOneShotConsent();
+        testLocalFallbackFade();
+        testRealOrderStreaming();
+        testAudioGapPolicy();
         testFixtureStreaming();
         testInterruptAndNewSpeech();
         testMidstreamFailureFallback();

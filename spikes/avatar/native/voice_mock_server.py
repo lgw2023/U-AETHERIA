@@ -227,6 +227,7 @@ class Server:
             "update_ok": False, "append_ok": False, "append_len": 0,
             "commit_seen": False, "finish_seen": False,
             "sent_deltas": 0, "sent_bytes": 0, "closed": False,
+            "real_metadata_ok": True,
         }
         incoming = queue.Queue()
         reader_done = threading.Event()
@@ -287,6 +288,55 @@ class Server:
                          "ts": time.time()})
             send_text(tls, value)
 
+        real_serial = 0
+        real_item = "item_voice_fixture"
+        real_response = "resp_voice_fixture"
+
+        def send_real(etype, **fields):
+            nonlocal real_serial
+            real_serial += 1
+            payload = {"event_id": "srv_evt_%s_%d" % (cid, real_serial), "type": etype}
+            payload.update(fields)
+            needed = ["event_id"]
+            if etype == "session.created":
+                needed += ["session"]
+                session = payload.get("session")
+                if not isinstance(session, dict) or session.get("id") != "sess_voice_fixture" or \
+                        session.get("model") != "qwen3-tts-flash-realtime" or \
+                        session.get("voice") != "Momo":
+                    state["real_metadata_ok"] = False
+            elif etype == "session.updated":
+                needed += ["session"]
+                session = payload.get("session")
+                expect = {"voice": "Momo", "mode": "commit",
+                          "response_format": "pcm", "sample_rate": 24000}
+                if not isinstance(session, dict) or \
+                        any(session.get(key) != value for key, value in expect.items()):
+                    state["real_metadata_ok"] = False
+            elif etype == "input_text_buffer.committed":
+                needed += ["item_id", "response_id"]
+            elif etype == "response.created":
+                needed += ["response"]
+            elif etype == "response.output_item.added":
+                needed += ["response_id", "output_index", "item"]
+            elif etype in ("response.content_part.added", "response.audio.delta",
+                           "response.audio.done", "response.content_part.done"):
+                needed += ["response_id", "item_id", "output_index", "content_index"]
+                if etype == "response.audio.delta":
+                    needed += ["delta"]
+            elif etype == "response.output_item.done":
+                needed += ["response_id", "output_index", "item"]
+            elif etype == "response.done":
+                needed += ["response"]
+                response = payload.get("response")
+                if not isinstance(response, dict) or response.get("status") != "completed":
+                    state["real_metadata_ok"] = False
+            elif etype == "session.finished":
+                pass
+            if any(key not in payload for key in needed):
+                state["real_metadata_ok"] = False
+            send_event(payload)
+
         def send_chunk_list(chunks, interval, extra=b"", on_done=None):
             nonlocal response_active
             response_active = True
@@ -339,10 +389,82 @@ class Server:
                 offset += size
             return chunks
 
+        def real_order_chunks():
+            data = fixture
+            sizes = []
+            remaining = len(data)
+            pattern = [15360, 23040]
+            index = 0
+            while remaining > pattern[0]:
+                size = pattern[index % 2]
+                if remaining - size < 3840:
+                    break
+                sizes.append(size)
+                remaining -= size
+                index += 1
+            if remaining > 3840:
+                sizes.append(remaining - 3840)
+                remaining = 3840
+            if remaining > 0:
+                sizes.append(remaining)
+            chunks = []
+            offset = 0
+            for size in sizes:
+                chunks.append(data[offset:offset + size])
+                offset += size
+            return chunks
+
+        def send_real_order():
+            nonlocal response_active
+            response_active = True
+            send_real("input_text_buffer.committed", item_id=real_item, response_id=real_response)
+            send_real("response.created", response={
+                "id": real_response, "status": "in_progress"})
+            send_real("response.output_item.added", response_id=real_response,
+                      output_index=0, item={"id": real_item, "type": "message"})
+            send_real("response.content_part.added", response_id=real_response,
+                      item_id=real_item, output_index=0, content_index=0,
+                      part={"type": "audio"})
+            chunks = real_order_chunks()
+            index = 0
+
+            def step():
+                nonlocal index
+                if index < len(chunks):
+                    chunk = chunks[index]
+                    index += 1
+                    state["sent_deltas"] += 1
+                    state["sent_bytes"] += len(chunk)
+                    self.record({"event": "audio_delta", "id": cid,
+                                 "bytes": len(chunk), "total": state["sent_bytes"],
+                                 "ts": time.time()})
+                    send_real("response.audio.delta", response_id=real_response,
+                              item_id=real_item, output_index=0, content_index=0,
+                              delta=base64.b64encode(chunk).decode("ascii"))
+                    schedule(.008 if index < len(chunks) else .004, step)
+                else:
+                    response_active = False
+                    send_real("response.audio.done", response_id=real_response,
+                              item_id=real_item, output_index=0, content_index=0)
+                    send_real("response.content_part.done", response_id=real_response,
+                              item_id=real_item, output_index=0, content_index=0,
+                              part={"type": "audio"})
+                    send_real("response.output_item.done", response_id=real_response,
+                              output_index=0, item={"id": real_item, "type": "message"})
+                    send_real("response.done", response={
+                        "id": real_response, "status": "completed"})
+
+            schedule(0, step)
+
         def open_session():
             if state["closed"]:
                 return
-            send_event({"type": "session.created"})
+            if mode == "real-order":
+                send_real("session.created", session={
+                    "id": "sess_voice_fixture", "model": "qwen3-tts-flash-realtime",
+                    "voice": "Momo"})
+            else:
+                send_event({"type": "session.created"})
 
         if mode == "delay":
             schedule(.3, open_session)
@@ -415,7 +537,12 @@ class Server:
                     send_event({"type": "response.audio.delta",
                                 "delta": base64.b64encode(b"\x01\x02").decode("ascii")})
                 elif mode != "timeout-handshake" and not state["closed"]:
-                    send_event({"type": "session.updated"})
+                    if mode == "real-order":
+                        send_real("session.updated", session={
+                            "id": "sess_voice_fixture", "voice": "Momo", "mode": "commit",
+                            "response_format": "pcm", "sample_rate": 24000})
+                    else:
+                        send_event({"type": "session.updated"})
             elif etype == "input_text_buffer.append":
                 text = obj.get("text")
                 state["append_len"] = len(text) if isinstance(text, str) else 0
@@ -444,6 +571,11 @@ class Server:
                     send_event({"type": "response.done", "response": {"status": "completed"}})
                 elif mode == "early-delta":
                     pass
+                elif mode == "real-order":
+                    send_real_order()
+                elif mode == "gap-ok":
+                    send_chunk_list(fixture_chunks((len(fixture) + 2) // 3), .5,
+                                    on_done=finish_audio)
                 elif mode == "single":
                     send_chunk_list([fixture], .002, on_done=finish_audio)
                 elif mode == "slow":
@@ -482,7 +614,10 @@ class Server:
                 if mode not in ("error", "error-mid", "abort", "badaudio", "badjson",
                                 "done-close", "done-hang") and \
                         not response_failed:
-                    send_event({"type": "session.finished"})
+                    if mode == "real-order":
+                        send_real("session.finished")
+                    else:
+                        send_event({"type": "session.finished"})
                     close_after(.02)
             else:
                 self.record(record)
@@ -496,6 +631,7 @@ class Server:
                          "commit_seen": state["commit_seen"], "finish_seen": state["finish_seen"],
                          "duplicate_event_id": state["duplicate_event_id"],
                          "missing_event_id": state["missing_event_id"],
+                         "real_metadata_ok": state["real_metadata_ok"],
                          "sent_deltas": state["sent_deltas"], "sent_bytes": state["sent_bytes"],
                          "ts": time.time()})
         try:

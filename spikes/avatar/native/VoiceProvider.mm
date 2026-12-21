@@ -8,6 +8,52 @@
 static NSString *const kBailianOfficialEndpoint =
     @"wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime";
 
+#ifdef AETHERIA_VOICE_PROBE
+static NSString *VoiceProbeEventName(NSString *type) {
+    static NSSet *known;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        known = [NSSet setWithArray:@[
+            @"session.created", @"session.updated", @"session.finished", @"session.failed",
+            @"response.created", @"response.output_item.added", @"response.content_part.added",
+            @"response.audio.delta", @"response.audio.done", @"response.content_part.done",
+            @"response.output_item.done", @"response.done", @"input_text_buffer.committed",
+            @"input_text_buffer.appended", @"error"
+        ]];
+    });
+    return [known containsObject:type] ? type : @"unknown_event";
+}
+static NSString *VoiceProbeDoneStatus(NSDictionary *event) {
+    NSString *status = nil;
+    BOOL error = NO;
+    id response = event[@"response"];
+    if ([response isKindOfClass:NSDictionary.class]) {
+        id value = ((NSDictionary *)response)[@"status"];
+        if ([value isKindOfClass:NSString.class]) status = value;
+        id detail = ((NSDictionary *)response)[@"error"];
+        if (detail && detail != NSNull.null) error = YES;
+    } else if ([event[@"status"] isKindOfClass:NSString.class]) {
+        status = event[@"status"];
+    }
+    if (error) return @"failed";
+    if (!status.length) return @"absent";
+    NSString *lower = status.lowercaseString;
+    if ([lower isEqual:@"completed"] || [lower isEqual:@"succeeded"] ||
+        [lower isEqual:@"success"] || [lower isEqual:@"done"]) return @"completed";
+    if ([lower isEqual:@"failed"] || [lower isEqual:@"error"]) return @"failed";
+    if ([lower isEqual:@"cancelled"] || [lower isEqual:@"canceled"]) return @"cancelled";
+    if ([lower isEqual:@"incomplete"] || [lower isEqual:@"in_progress"] ||
+        [lower isEqual:@"running"]) return @"incomplete";
+    return @"other";
+}
+static NSString *VoiceProbeErrorStatus(NSError *error) {
+    if (!error) return @"ok";
+    if ([error.domain isEqual:NSURLErrorDomain] && error.code == NSURLErrorCancelled)
+        return @"cancelled";
+    return @"error";
+}
+#endif
+
 @interface AudioSpeechConsent ()
 @property (nonatomic, readwrite, copy) NSString *text;
 @property (nonatomic, readwrite, copy) NSString *profile;
@@ -53,7 +99,7 @@ static NSString *const kBailianOfficialEndpoint =
 @property (nonatomic, readwrite, copy) NSURL *endpoint;
 @property (nonatomic, readwrite, copy) NSString *voice;
 - (void)webSocketOpenedForRun:(uint64_t)run;
-- (void)webSocketClosedForRun:(uint64_t)run;
+- (void)webSocketClosedForRun:(uint64_t)run code:(NSURLSessionWebSocketCloseCode)code;
 - (void)taskCompletedForRun:(uint64_t)run error:(NSError *)error;
 - (void)redirectRejectedForRun:(uint64_t)run;
 - (void)handleChallenge:(NSURLAuthenticationChallenge *)challenge
@@ -61,6 +107,9 @@ static NSString *const kBailianOfficialEndpoint =
 - (void)failRun:(uint64_t)run;
 - (void)sendJSON:(NSDictionary *)event run:(uint64_t)run
       completion:(void (^)(BOOL ok))completion;
+#ifdef AETHERIA_VOICE_PROBE
+- (void)sessionInvalidatedForRun:(uint64_t)run error:(nullable NSError *)error;
+#endif
 @end
 
 @implementation BailianRealtimeSpeechProvider {
@@ -75,6 +124,9 @@ static NSString *const kBailianOfficialEndpoint =
     BOOL _active, _opened, _created, _updated, _committed, _finishSent;
     BOOL _sawAudioDone, _sawResponseDone, _responseComplete, _hasOdd;
     BOOL _started, _cancelled;
+#ifdef AETHERIA_VOICE_PROBE
+    BOOL _probePaused;
+#endif
     uint8_t _oddByte;
     uint64_t _audioBytes;
     uint64_t _lastReceivedAudioBytes;
@@ -87,6 +139,7 @@ static NSString *const kBailianOfficialEndpoint =
     return [NSURL URLWithString:kBailianOfficialEndpoint];
 }
 + (NSString *)defaultVoice { return @"Momo"; }
+- (NSTimeInterval)audioGapTimeout { return 1.25; }
 
 + (nullable instancetype)providerForText:(NSString *)text profile:(NSString *)profile
                                 endpoint:(nullable NSURL *)endpoint {
@@ -159,10 +212,45 @@ static NSString *const kBailianOfficialEndpoint =
 }
 
 - (void)resetIdleTimerLockedForRun:(uint64_t)run {
-    [self armTimerLocked:_idleTimeout run:run total:NO];
+    NSTimeInterval delay = _idleTimeout;
+    if (_audioBytes > 0) {
+        NSTimeInterval gap = self.audioGapTimeout;
+        if (isfinite(delay) && delay < gap) gap = delay;
+        delay = gap;
+    }
+    [self armTimerLocked:delay run:run total:NO];
 }
 - (void)timerFiredForRun:(uint64_t)run { [self failRun:run]; }
 - (void)totalTimerFiredForRun:(uint64_t)run { [self failRun:run]; }
+
+#ifdef AETHERIA_VOICE_PROBE
+- (void)probeObserve:(NSString *)event status:(nullable NSString *)status
+               bytes:(uint64_t)bytes frames:(uint64_t)frames {
+    void (^observer)(NSString *, NSString *, uint64_t, uint64_t) = nil;
+    @synchronized (self) { observer = self.probeObserver; }
+    if (observer) observer(event, status, bytes, frames);
+}
+- (void)probeAudio:(uint64_t)frames peak:(double)peak rms:(double)rms
+           clipped:(uint64_t)clipped trailing:(uint64_t)trailing {
+    void (^pcm)(uint64_t, double, double, uint64_t, uint64_t) = nil;
+    @synchronized (self) { pcm = self.probePCM; }
+    if (pcm) pcm(frames, peak, rms, clipped, trailing);
+}
+- (BOOL)probeActive {
+    @synchronized (self) { return _active && !_completed; }
+}
+- (void)probeCutTask {
+    NSURLSessionWebSocketTask *task = nil;
+    @synchronized (self) {
+        if (!_active) return;
+        task = _task;
+    }
+    [task cancel];
+}
+- (void)probePauseRead:(BOOL)paused {
+    @synchronized (self) { _probePaused = paused; }
+}
+#endif
 
 - (void)cancel {
     NSURLSessionWebSocketTask *task = nil;
@@ -180,6 +268,9 @@ static NSString *const kBailianOfficialEndpoint =
     }
     [task cancel];
     [session invalidateAndCancel];
+#ifdef AETHERIA_VOICE_PROBE
+    [self probeObserve:@"cancelled" status:nil bytes:0 frames:0];
+#endif
 }
 
 - (void)succeedRun:(uint64_t)run {
@@ -202,6 +293,9 @@ static NSString *const kBailianOfficialEndpoint =
     }
     [task cancel];
     [session invalidateAndCancel];
+#ifdef AETHERIA_VOICE_PROBE
+    [self probeObserve:@"completed" status:nil bytes:0 frames:0];
+#endif
     if (emit) emit(nil);
 }
 
@@ -211,6 +305,9 @@ static NSString *const kBailianOfficialEndpoint =
     void (^failure)(void) = nil;
     AudioStream emit = nil;
     BOOL succeeded = NO;
+#ifdef AETHERIA_VOICE_PROBE
+    BOOL probeSucceeded = NO, probeFailed = NO;
+#endif
     @synchronized (self) {
         if (!_active || run != _run) return;
         _active = NO;
@@ -221,12 +318,18 @@ static NSString *const kBailianOfficialEndpoint =
         _session = nil;
         if (_responseComplete && !_hasOdd && _audioBytes > 0) {
             succeeded = YES;
+#ifdef AETHERIA_VOICE_PROBE
+            probeSucceeded = YES;
+#endif
             _completed = YES;
             _lastReceivedAudioBytes = _audioBytes;
             emit = _emit;
             _emit = nil;
             _failure = nil;
         } else {
+#ifdef AETHERIA_VOICE_PROBE
+            probeFailed = YES;
+#endif
             _emit = nil;
             failure = _failure;
             _failure = nil;
@@ -234,6 +337,10 @@ static NSString *const kBailianOfficialEndpoint =
     }
     [task cancel];
     [session invalidateAndCancel];
+#ifdef AETHERIA_VOICE_PROBE
+    if (probeSucceeded) [self probeObserve:@"completed" status:nil bytes:0 frames:0];
+    if (probeFailed) [self probeObserve:@"failed" status:nil bytes:0 frames:0];
+#endif
     if (succeeded) {
         if (emit) emit(nil);
     } else if (failure) {
@@ -279,6 +386,9 @@ static NSString *const kBailianOfficialEndpoint =
         if (failure) dispatch_async(_timerQueue, ^{ failure(); });
         return;
     }
+#ifdef AETHERIA_VOICE_PROBE
+    [self probeObserve:@"request" status:nil bytes:0 frames:0];
+#endif
     NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     config.URLCache = nil;
     config.requestCachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
@@ -392,6 +502,9 @@ static NSString *const kBailianOfficialEndpoint =
     NSURLSessionWebSocketTask *task = nil;
     @synchronized (self) {
         if (!_active || run != _run || !_task) return;
+#ifdef AETHERIA_VOICE_PROBE
+        if (_probePaused) return;
+#endif
         task = _task;
     }
     __weak BailianRealtimeSpeechProvider *weak = self;
@@ -404,6 +517,9 @@ static NSString *const kBailianOfficialEndpoint =
 
 - (void)handleMessage:(id)message error:(NSError *)error run:(uint64_t)run {
     if (error) {
+#ifdef AETHERIA_VOICE_PROBE
+        [self probeObserve:@"error" status:@"transport" bytes:0 frames:0];
+#endif
         [self failRun:run]; return;
     }
     NSData *data = nil;
@@ -416,10 +532,27 @@ static NSString *const kBailianOfficialEndpoint =
     } else if ([message isKindOfClass:NSData.class]) data = message;
     else if ([message isKindOfClass:NSString.class]) data = [(NSString *)message dataUsingEncoding:NSUTF8StringEncoding];
     id decoded = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (![decoded isKindOfClass:NSDictionary.class]) { [self failRun:run]; return; }
+    if (![decoded isKindOfClass:NSDictionary.class]) {
+#ifdef AETHERIA_VOICE_PROBE
+        [self probeObserve:@"error" status:@"protocol" bytes:0 frames:0];
+#endif
+        [self failRun:run]; return;
+    }
     NSDictionary *event = decoded;
     NSString *type = [event[@"type"] isKindOfClass:NSString.class] ? event[@"type"] : nil;
-    if (!type.length) { [self failRun:run]; return; }
+    if (!type.length) {
+#ifdef AETHERIA_VOICE_PROBE
+        [self probeObserve:@"error" status:@"protocol" bytes:0 frames:0];
+#endif
+        [self failRun:run]; return;
+    }
+#ifdef AETHERIA_VOICE_PROBE
+    NSString *probeName = VoiceProbeEventName(type);
+    if (![type isEqual:@"response.audio.delta"]) {
+        NSString *probeStatus = [type isEqual:@"response.done"] ? VoiceProbeDoneStatus(event) : nil;
+        [self probeObserve:probeName status:probeStatus bytes:0 frames:0];
+    }
+#endif
     if ([type isEqual:@"error"]) { [self failRun:run]; return; }
 
     if ([type isEqual:@"session.created"]) {
@@ -477,14 +610,32 @@ static NSString *const kBailianOfficialEndpoint =
                 deltaText = event[@"delta"];
                 hadOdd = _hasOdd;
                 oddByte = _oddByte;
-                [self resetIdleTimerLockedForRun:run];
             }
         }
-        if (fail) { [self failRun:run]; return; }
-        if (skip) { [self receiveNextForRun:run]; return; }
+        if (fail) {
+#ifdef AETHERIA_VOICE_PROBE
+            [self probeObserve:@"response.audio.delta" status:nil bytes:0 frames:0];
+#endif
+            [self failRun:run]; return;
+        }
+        if (skip) {
+#ifdef AETHERIA_VOICE_PROBE
+            [self probeObserve:@"response.audio.delta" status:nil bytes:0 frames:0];
+#endif
+            [self receiveNextForRun:run]; return;
+        }
         NSData *raw = deltaText.length
             ? [[NSData alloc] initWithBase64EncodedString:deltaText options:0] : [NSData data];
-        if (!raw) { [self failRun:run]; return; }
+        if (!raw) {
+#ifdef AETHERIA_VOICE_PROBE
+            [self probeObserve:@"error" status:@"protocol" bytes:0 frames:0];
+#endif
+            [self failRun:run]; return;
+        }
+#ifdef AETHERIA_VOICE_PROBE
+        [self probeObserve:@"response.audio.delta" status:nil
+                       bytes:raw.length frames:raw.length / 2];
+#endif
         BOOL hasOdd = hadOdd;
         uint8_t odd = oddByte;
         BOOL active = NO;
@@ -505,6 +656,7 @@ static NSString *const kBailianOfficialEndpoint =
                 if (raw.length) _audioBytes += raw.length;
                 emit = _emit;
                 active = YES;
+                [self resetIdleTimerLockedForRun:run];
             }
         }
         if (skip) { [self receiveNextForRun:run]; return; }
@@ -546,12 +698,33 @@ static NSString *const kBailianOfficialEndpoint =
                     }
                     if (!produced) break;
                     pcm.frameLength = produced;
+#ifdef AETHERIA_VOICE_PROBE
+                    float probePeak = 0;
+                    double probeSum = 0;
+                    uint64_t probeClipped = 0;
+                    unsigned probeTrailing = 0;
+                    for (unsigned i = 0; i < produced; ++i) {
+                        float sample = destination[i];
+                        float level = fabsf(sample);
+                        if (level > probePeak) probePeak = level;
+                        probeSum += double(sample) * sample;
+                        if (level >= 32767.f / 32768.f) ++probeClipped;
+                    }
+                    for (unsigned i = produced; i > 0 && destination[i - 1] == 0; --i)
+                        ++probeTrailing;
+                    double probeRms = sqrt(probeSum / produced);
+#endif
                     BOOL stillActive = NO;
                     @synchronized (self) {
                         stillActive = _active && run == _run && !_responseComplete;
                     }
-                    if (stillActive) emit(pcm);
-                    else produced = 0;
+                    if (stillActive) {
+#ifdef AETHERIA_VOICE_PROBE
+                        [self probeAudio:produced peak:probePeak rms:probeRms
+                                 clipped:probeClipped trailing:probeTrailing];
+#endif
+                        emit(pcm);
+                    } else produced = 0;
                 }
                 if (!produced || produced < maxFrames) break;
                 BOOL more = NO;
@@ -650,13 +823,33 @@ static NSString *const kBailianOfficialEndpoint =
         if (!_active || run != _run) return;
         _opened = YES;
     }
+#ifdef AETHERIA_VOICE_PROBE
+    [self probeObserve:@"ws_open" status:nil bytes:0 frames:0];
+#endif
     [self receiveNextForRun:run];
 }
 
-- (void)webSocketClosedForRun:(uint64_t)run { [self failRun:run]; }
-- (void)taskCompletedForRun:(uint64_t)run error:(NSError *)error {
+- (void)webSocketClosedForRun:(uint64_t)run code:(NSURLSessionWebSocketCloseCode)code {
+#ifdef AETHERIA_VOICE_PROBE
+    [self probeObserve:@"ws_close" status:(code == 1000 ? @"normal" : @"other")
+                bytes:0 frames:0];
+#endif
     [self failRun:run];
 }
+- (void)taskCompletedForRun:(uint64_t)run error:(NSError *)error {
+#ifdef AETHERIA_VOICE_PROBE
+    [self probeObserve:@"task_callback" status:VoiceProbeErrorStatus(error)
+                 bytes:0 frames:0];
+#endif
+    [self failRun:run];
+}
+#ifdef AETHERIA_VOICE_PROBE
+- (void)sessionInvalidatedForRun:(uint64_t)run error:(nullable NSError *)error {
+    (void)run;
+    [self probeObserve:@"session_invalidated" status:VoiceProbeErrorStatus(error)
+                 bytes:0 frames:0];
+}
+#endif
 - (void)redirectRejectedForRun:(uint64_t)run { [self failRun:run]; }
 
 - (void)handleChallenge:(NSURLAuthenticationChallenge *)challenge
@@ -705,12 +898,17 @@ static NSString *const kBailianOfficialEndpoint =
 }
 - (void)URLSession:(NSURLSession *)session webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
     didCloseWithCode:(NSURLSessionWebSocketCloseCode)closeCode reason:(NSData *)reason {
-    [self.owner webSocketClosedForRun:self.run];
+    [self.owner webSocketClosedForRun:self.run code:closeCode];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
     didCompleteWithError:(NSError *)error {
     [self.owner taskCompletedForRun:self.run error:error];
 }
+#ifdef AETHERIA_VOICE_PROBE
+- (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(nullable NSError *)error {
+    [self.owner sessionInvalidatedForRun:self.run error:error];
+}
+#endif
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
     completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {

@@ -3,6 +3,10 @@
 @property(atomic) AudioDeviceID route;
 @property(atomic, strong) AVAudioEngine *offline;
 @property(atomic) float peak;
+#ifdef AETHERIA_VOICE_PROBE
+@property(nonatomic, copy) void (^probeRender)(
+    const float *samples, unsigned frames, double sampleRate);
+#endif
 @end
 @implementation OfflinePlayback
 - (AudioDeviceID)device { return self.route; }
@@ -22,5 +26,9 @@
     float peak = self.peak;
     for (unsigned i = 0; i < pcm.frameLength; i++) peak = std::max(peak, fabsf(pcm.floatChannelData[0][i]));
     self.peak = peak;
+#ifdef AETHERIA_VOICE_PROBE
+    if (self.probeRender && pcm.frameLength && pcm.floatChannelData)
+        self.probeRender(pcm.floatChannelData[0], pcm.frameLength, format.sampleRate);
+#endif
 }
 @end
