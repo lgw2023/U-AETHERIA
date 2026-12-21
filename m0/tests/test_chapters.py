@@ -14,8 +14,8 @@ def result(lines):
     group = dict(kind="chapter", topic="录音", points=points,
                  interpretation=dict(ids=[1, 2], text="可能更放松了"))
     proposal = test_evolution.answer(field="habit", scene="录音", value="先听环境声", support=[1, 2, 3],
-                                     subject="character", anchor="听环境声")["proposal"]
-    return dict(schema=chapters.SCHEMA, evidence=list(range(1, len(lines)+1)), groups=[group], proposal=proposal)
+                                     title="录音", domain="录音", verified=True, subject="character", anchor="听环境声")["proposal"]
+    return dict(schema=chapters.SCHEMA, evidence=list(range(1, len(lines)+1)), groups=[group], proposals=[proposal], signals=[])
 
 
 class Archive(unittest.IsolatedAsyncioTestCase):
@@ -52,6 +52,25 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         with self.db:
             chapters.save(self.persona, self.pair, 1, lines, parsed, self.now, new_id())
 
+    def test_incremental_reviews_cannot_propose_from_old_support(self):
+        cursor = self.lines[2].seq
+        support = [[r.source for r in self.lines[:3]]]
+        payload = chapters.payload(self.lines, "角色", cursor, support)
+        self.assertTrue(payload["notes_only"])
+        self.assertEqual(payload["profile"], "")
+        self.assertEqual(payload["reviewing"][0]["support"], [1, 2, 3])
+        raw = result(self.lines)
+        for p, r in zip(raw["groups"][0]["points"], self.lines):
+            p["fresh"] = r.seq > cursor
+        for limited in (True, False):
+            groups, proposals = chapters.parse(json.dumps(raw), self.lines, cursor=cursor, notes_only=limited)
+            self.assertEqual(len(groups[0]["points"]), 4)
+            self.assertFalse(proposals)
+        for wrong in (False, 1, None):
+            raw["groups"][0]["points"][-1]["fresh"] = wrong
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(raw), self.lines, cursor=cursor)
+
     def test_source_only_and_anti_drift(self):
         self.assertEqual(len(self.lines), 4)
         outgoing = chapters.payload(self.lines, "")
@@ -65,31 +84,74 @@ class Archive(unittest.IsolatedAsyncioTestCase):
                 chapters.parse(json.dumps(bad), self.lines)
         for change in (dict(contrary=[2]), dict(support=[1, 2]), dict(field="energy"), dict(scene="无关活动"), dict(subject="owner")):
             bad = result(self.lines)
-            bad["proposal"].update(change)
-            self.assertIsNone(chapters.parse(json.dumps(bad), self.lines)[1])
+            bad["proposals"][0].update(change)
+            self.assertFalse(chapters.parse(json.dumps(bad), self.lines)[1])
         self.control("lock", field_id="habit", locked=True)
         self.save(self.lines)
         self.assertFalse(self.persona.candidates_page(self.char, None, 10)["items"])
 
-    def test_label_requires_dated_originals_and_rejected_groups_do_not_count_as_success(self):
+    def test_inferred_label_is_not_a_witness_and_is_pruned_on_partial_forgetting(self):
         data = result(self.lines)
         item = data["groups"][0]
-        item["topic"] = "录音计划"
+        item["topic"] = "听觉准备"
         groups, proposal = chapters.parse(json.dumps(data), self.lines)
-        self.assertEqual(groups[0]["topic"], "录音")
+        self.assertEqual(groups[0]["topic"], "听觉准备")
         self.assertEqual(groups[0]["anchor"], self.lines[0].source)
-        self.assertIsNotNone(proposal)
-        for item["topic"] in ("不存在的标题", "第0次活动"):
+        self.assertFalse(any(p["named"] for p in groups[0]["points"]))
+        self.assertTrue(proposal)
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, self.lines, (groups, []), self.now, new_id())
+        stored = json.loads(chapters.latest(self.db, self.pair)["reason"])
+        self.assertEqual(stored["groups"][0]["topic"], "听觉准备")
+        pruned = chapters.prune(stored, {self.lines[1].source})
+        self.assertNotIn("听觉准备", str(pruned))
+        self.assertEqual(pruned["groups"][0]["anchor"], self.lines[1].source)
+        for item["topic"] in ("<unsafe>", "长" * 17):
             with self.assertRaises(ValueError):
                 chapters.parse(json.dumps(data), self.lines)
         data["groups"] = []
-        self.assertEqual(chapters.parse(json.dumps(data), self.lines), ([], None))
+        self.assertEqual(chapters.parse(json.dumps(data), self.lines), ([], []))
+
+    def test_null_proposals_cannot_create_traits_or_discard_a_valid_skip(self):
+        data = dict(schema=chapters.SCHEMA, evidence=[], groups=[], signals=[], proposals=None)
+        self.assertEqual(chapters.parse(json.dumps(data), self.lines), ([], []))
+        for key in ("groups", "signals", "evidence"):
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(dict(data, **{key: None})), self.lines)
+        for value in (False, {}, ""):
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(dict(data, proposals=value)), self.lines)
+        del data["proposals"]
+        with self.assertRaises(ValueError):
+            chapters.parse(json.dumps(data), self.lines)
+
+    def test_chapter_denominators_do_not_depend_on_success(self):
+        from unittest.mock import patch
+        from aetheria_m0 import growth_metrics
+        data = result(self.lines)
+        originals = chapters.payload(self.lines, "", self.lines[-2].seq)["originals"]
+        def counts(valid=False, errors=(), done=True):
+            with patch.object(growth_metrics, "emit") as emit:
+                growth_metrics.batch("chapters", True, True, valid, valid, set(errors),
+                                     cohort=chapters.batch_kind(data, originals), consolidated=done)
+                r = emit.call_args.kwargs
+                return tuple(r[k] for k in ("substantive", "substantive_saved", "skip_expected", "skipped", "unclassified"))
+        self.assertEqual(counts(True), (1, 1, 0, 0, 0))
+        self.assertEqual(counts(errors=["evidence"]), (1, 0, 0, 0, 0))
+        data["groups"][0]["points"][-1]["layer"] = "boundary"
+        self.assertEqual(counts(errors=["boundary", "empty"]), (0, 0, 1, 1, 0))
+        data.update(groups=[], evidence=[], proposals=[])
+        self.assertEqual(counts(errors=["empty"]), (0, 0, 1, 1, 0))
+        self.assertEqual(counts(errors=["stale_id"]), (0, 0, 1, 0, 0))
+        self.assertEqual(counts(done=False), (0, 0, 1, 0, 0))
+        data.update(evidence=[99])
+        self.assertEqual(counts(errors=["stale_id"]), (0, 0, 0, 0, 1))
 
     async def test_immediate_hide_rebuild_and_rollback(self):
         self.save(self.lines)
-        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
+        candidate, = self.persona.candidates_page(self.char, None, 10, pending_only=False)["items"]
         self.assertFalse(self.persona.get(self.char)["fields"])
-        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        self.assertEqual(candidate["status"], "accepted")
         snap = await self.ask()
         self.assertIn("archive", snap.document["companionship"])
         self.assertIn("先听环境声", str(snap.document["companionship"]["tone"]))
@@ -159,7 +221,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             point["layer"] = "fact"
         groups, proposal = chapters.parse(json.dumps(data), lines)
         self.assertEqual([p["text"] for p in groups[0]["points"]], [r.text for r in lines])
-        self.assertIsNone(proposal)
+        self.assertFalse(proposal)
         from datetime import date, timedelta
         sample = [replace(lines[0], seq=i, day=(date.today()-timedelta(days=90-i)).isoformat()) for i in range(91)]
         cursor, seen = -1, []
@@ -176,7 +238,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.open_scope(self.scope)
         line = next(r for r in continuity.sources(self.store, self.request,
                     continuity.grant(self.store, self.request)) if r.source == event)
-        raw = dict(schema=chapters.SCHEMA, evidence=[1], proposal=None, groups=[
+        raw = dict(schema=chapters.SCHEMA, evidence=[1], proposals=[], signals=[], groups=[
             dict(topic="摄影册", kind="chapter", interpretation=None, points=[
                 dict(id=1, layer="feeling", quote="改成满版连排了")])])
         with self.db:
@@ -189,9 +251,20 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         blocked = set()
         project(self.store, other, self.now, True, off_scene=blocked)
         self.assertEqual(blocked, {event})
+        self.assertIn("摄影册", str((await self.ask(other)).document["companionship"]["recent"]))
         self.assertNotIn("满版连排", str((await self.ask(other)).document))
         related = replace(self.request, user_input="摄影册用的哪种排法？")
         self.assertIn("满版连排", str((await self.ask(related)).document))
+
+    def test_generated_title_cannot_supply_an_unwitnessed_opening(self):
+        line = self.lines[0]
+        group, _ = chapters.group(dict(kind="chapter", topic="录音评选结果", interpretation=None,
+                                       points=[dict(id=1, layer="fact", quote=line.text)]), self.lines)
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, [line], ([group], []), self.now, new_id())
+        topics = {}
+        chapters.project(self.db, self.pair, "下午好", lambda _: True, {}, set(), topics=topics)
+        self.assertEqual(topics, {line.source: "录音"})
 
     def test_question_cannot_supply_a_title_point_or_proposal(self):
         lines = [replace(self.lines[0], text="帮我捋一下早餐变化"),
@@ -205,9 +278,9 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([p["source"] for p in groups[0]["points"]], [lines[1].source])
         self.assertEqual(groups[0]["anchor"], lines[1].source)
         self.assertNotIn("inference", groups[0])
-        self.assertIsNone(proposal)
+        self.assertFalse(proposal)
         g["points"].pop()
-        self.assertEqual(chapters.parse(json.dumps(data), lines), ([], None))
+        self.assertEqual(chapters.parse(json.dumps(data), lines), ([], []))
         for data["evidence"] in ([True], [3], [1, 1], None):
             with self.assertRaises(ValueError):
                 chapters.parse(json.dumps(data), lines)
@@ -227,7 +300,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             if i == 1:
                 point.update(quote="大家很高兴", time=dict(quote="前天", days=-2))
             groups.append(dict(kind="chapter", topic=title, points=[point], interpretation=None))
-        raw = json.dumps(dict(schema=chapters.SCHEMA, evidence=[1, 2, 4], groups=groups, proposal=None))
+        raw = json.dumps(dict(schema=chapters.SCHEMA, evidence=[1, 2, 4], groups=groups, proposals=[], signals=[]))
         with self.db:
             chapters.save(self.persona, self.pair, 1, lines, chapters.parse(raw, lines), self.now, new_id())
         req = replace(self.request, user_input="这几个月的江岸作品各在哪儿亮相？")
@@ -297,8 +370,8 @@ class Archive(unittest.IsolatedAsyncioTestCase):
                 line = replace(r, day=f"2026-11-{i+1:02}")
                 ledger.apply(self.persona, self.pair, 1, lines, [line],
                              dict(positive=True, mood="joy", summary=text, corrections=[]), self.now)
-        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
-        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        candidate, = self.persona.candidates_page(self.char, None, 10, pending_only=False)["items"]
+        self.assertEqual(candidate["status"], "accepted")
         before = project(self.store, self.request, self.now, True)[0]
         self.assertIn(text, str(before))
         mid = memory.review(self.char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
@@ -320,8 +393,8 @@ class Archive(unittest.IsolatedAsyncioTestCase):
     async def test_soften_deduplicates_and_invalidates_inflight_projection(self):
         from aetheria_m0.evolution_projection import live, project
         self.save(self.lines)
-        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
-        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        candidate, = self.persona.candidates_page(self.char, None, 10, pending_only=False)["items"]
+        self.assertEqual(candidate["status"], "accepted")
         ids = [candidate["id"]]
         def feedback(events):
             with self.db:

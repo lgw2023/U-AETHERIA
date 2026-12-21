@@ -10,10 +10,10 @@ import time
 from typing import Protocol
 import uuid
 
+from .model_policy import FLASH as DSH_MODEL
 from .wire import FRAME, Peer, ProtocolError
 
 DSH_PROVIDER = "deepseek-official"
-DSH_MODEL = "deepseek-v4-flash"
 DSH_VERSION = "0.2.2-rc.5"
 BRIDGE = Path(__file__).with_name("dsh_bridge.mjs")
 TEXT_WORKER = BRIDGE.with_name("text_worker.mjs")
@@ -93,6 +93,8 @@ class DSHAdapter:
         env["AETHERIA_CONTEXT_DATABASE"] = str(config.state / "core.sqlite")
         if live:
             route = live.public
+            if route.get("model") != DSH_MODEL:
+                raise ProtocolError("route_disabled_or_changed")
             ref = route["credential_ref"]
             base = route["endpoint"]
             model_options = {"provider": route["provider"], "model": route["model"],

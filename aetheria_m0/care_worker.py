@@ -5,7 +5,7 @@ import logging
 import time
 import sqlite3
 
-from . import care, care_contract as contract, continuity, evolution_ledger, evolution_projection, reply_status
+from . import format_retry, care, care_contract as contract, continuity, evolution_ledger, evolution_projection, reply_status
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
 from .identity import Rejected, new_id
@@ -23,7 +23,7 @@ def next_attempt(db, base):
     row = db.execute("SELECT state FROM memory_batches WHERE attempt_id=?", (base,)).fetchone()
     if not row or row[0] == "running":
         return base
-    if row[0] in ("care_format", "care_transient", "care_fence"):
+    if row[0] == "care_fence":
         retry = base + "_retry"
         if not db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",
                           (retry,)).fetchone():
@@ -141,11 +141,18 @@ class CareWorker:
         if self.core.store.persona.paused(scope[:2]):
             return
         authority = evolution_ledger.active(self.db, scope[:2])
+        paired = care.read(self.db, scope, "dialogue")
+        cross = (authority and paired.get("purpose") == "paired_history_v2"
+                 and paired.get("binding") == authority[2] and paired.get("permission") == authority[1])
         for cid, at, data in evolution_ledger.observations(self.db, scope[:2]):
             if at < since:
                 break
-            if (data["conversation"] != scope[2] or data.get("responded_checked")
+            if ((data["conversation"] != scope[2] and not cross) or data.get("responded_checked")
+                    or data["at"] < since
                     or not evolution_ledger.eligible(self.db, scope[:2], authority, data["refs"], now)):
+                continue
+            if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",
+                               ("care_" + digest([contract.PURPOSES[contract.STATUS], cid])[:36],)).fetchone():
                 continue
             source = data["source"]
             reply = reply_status.reference(self.core.store, source, self.core.recipient)
@@ -154,7 +161,6 @@ class CareWorker:
                     JOIN conversation_history h ON h.seq=x.history_seq WHERE x.source_event_id=?""",
                     (source,)).fetchone()[0]
                 return dict(cid=cid, data=data, owner=owner, assistant=reply)
-            break
 
     def bubble(self, scope, now):
         p = self.policy.presence
@@ -250,11 +256,11 @@ class CareWorker:
                             (key, grant_id, grant["binding_hash"], care.MODEL, day(now), now))
             self.job = key, scope, grant_id, approval, purpose, data
         instruction = contract.AUDIT
-        guard = self.core.background_send("memory_batches", key, now+2000, self.current, d.clock)
         async with asyncio.timeout(40):
-            raw = await self.core.gateway.messages(key, dict(binding, care_purpose=contract.PURPOSES[instruction]),
-                                                   instruction, json.dumps(dict(payload, draft=message),
-                                                   ensure_ascii=False), self.timed_guard(guard))
+            raw = await format_retry.messages(
+                d, key, dict(binding, care_purpose=contract.PURPOSES[instruction]), instruction,
+                json.dumps(dict(payload, draft=message), ensure_ascii=False), self.current,
+                contract.PURPOSES[instruction], wrap=self.timed_guard)
         result = contract.audit_result(raw)
         self.mark("audit", result)
         return result == "pass"
@@ -280,12 +286,11 @@ class CareWorker:
             else:
                 payload = dict(data["payload"], **data["guidance"])
                 payload["required_verbatim"] = contract.required_verbatim(data["payload"])
-            guard = self.core.background_send("memory_batches", key, d.clock()+2000, self.current, d.clock)
             self.mark("admission")
             stage = "transport"
             async with asyncio.timeout(60):
-                raw = await self.core.gateway.messages(key, binding, purpose,
-                                                       json.dumps(payload, ensure_ascii=False), self.timed_guard(guard))
+                raw = await format_retry.messages(d, key, binding, purpose, json.dumps(payload, ensure_ascii=False),
+                                                  self.current, contract.PURPOSES[purpose], wrap=self.timed_guard)
             self.mark("response")
             stage = "recheck"
             if purpose == contract.BUBBLE:
@@ -319,9 +324,12 @@ class CareWorker:
                     care.write(self.db, scope, "plan/" + data["plan"]["proof"], through=data["through"], **result)
                 elif purpose == contract.STATUS:
                     observation = data["data"]
-                    summary = reply_status.summary(data["owner"], observation["mood"], raw)
+                    signal = observation.get("signals") or {}
+                    event = signal.get("quote", "") if signal.get("event") == "open" else ""
+                    summary = reply_status.summary(data["owner"], observation["mood"], raw, excerpt=event)
                     self.db.execute("""UPDATE evolution_candidates SET reason=? WHERE id=? AND status='accepted'""",
-                        (json.dumps(dict(observation, summary=summary, responded_checked=True)), data["cid"]))
+                        (json.dumps(dict(observation, summary=summary, responded_checked=True,
+                                              addressed=json.loads(raw)["addressed"])), data["cid"]))
                 else:
                     if message:
                         self.deliver(scope, data, message, d.clock())

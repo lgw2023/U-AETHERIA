@@ -58,8 +58,10 @@ def natural_context(self, request, schema_query, prepared):
         )
         # A reply may echo the input. Drop the complete exchange, including
         # its citations, only from this projection. Never edit stored history.
+        from .turn_privacy import isolation
         kept = [unit for unit in conversation.units
-                if not any(sensitive_turn(item["text"]) or current_only(item["text"]) for item in unit.value["entries"])]
+                if not any(isolation(item["text"], assistant=item["role"] == "assistant")
+                           for item in unit.value["entries"])]
         if len(kept) != len(conversation.units):
             skipped["sensitive"] = len(conversation.units) - len(kept)
             conversation = block("conversation", kept, available=conversation.available)
@@ -118,6 +120,10 @@ def natural_context(self, request, schema_query, prepared):
                 and prepared.index.current(authority(self.store, request), timestamp)):
             notes, covered = [], set()
             for item, refs in prepared.episodes:
+                # Only the first turn needs unsolicited recaps. A targeted
+                # excerpt remains available when the user picks up a thread.
+                if conversation.units and item["kind"] == "episode":
+                    continue
                 kept = [(part, ref) for part, ref in zip(item["excerpts"], refs, strict=True)
                         if ref["source"] not in off_scene and not any(name in str(part) for name in conflicts)
                         and valid(self.store, scope, policy["permission_version"], [ref], timestamp)]

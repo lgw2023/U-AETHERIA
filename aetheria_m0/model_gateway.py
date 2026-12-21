@@ -4,6 +4,7 @@ import json
 import os
 
 from .gateway_transport import Transport, current_transport, stream_text
+from .model_policy import permitted
 from .identity import Rejected, new_id
 from . import batch_protocol, schema_v2, memory_extraction_v3 as v3
 from .local_intent import IntentPort
@@ -124,6 +125,8 @@ class ModelGateway:
                 task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
 
     async def messages(self, attempt, binding, instruction, text, before_send):
+        if not permitted(binding):
+            raise Rejected("authorization_changed")
         ref = binding["credential_target"]["credential_ref"]
         key = os.environ.get(ref)
         if not key:

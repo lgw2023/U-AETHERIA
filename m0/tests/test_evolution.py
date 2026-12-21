@@ -199,7 +199,7 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(relationship.profile(events * 2)["days"], 8)
         self.assertEqual(changes, self.db.total_changes)
 
-    async def test_recent_survives_greeting_and_four_followups(self):
+    async def test_recent_is_opening_only_across_four_followups(self):
         from m0.tests.test_memory import source
         self.run_proposal(answer())
         opening = (await self.ask()).document["companionship"]["recent"]
@@ -208,4 +208,5 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
             source(self.store, self.scope, new_id(), f"早呀{turn}")
             doc = (await self.ask()).document
             self.assertEqual(len(doc["turns"]), turn-1)
-            self.assertEqual(doc["companionship"]["recent"], opening[:2])
+            self.assertFalse(doc.get("companionship", {}).get("recent"))
+            self.assertFalse(any(n["kind"] == "episode" for n in doc.get("episodes", ())))

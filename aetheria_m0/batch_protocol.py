@@ -1,6 +1,7 @@
 """One to four admitted messages. Bind the original locally, never ask for offsets."""
 
 from hashlib import sha256
+from .model_policy import permitted
 
 from . import evolution_contract, batch_fidelity, memory_extraction_v3 as v3
 from .evidence_verifier import EXTERNAL_IDS, exact, record, require, string
@@ -84,7 +85,7 @@ def transport(binding, instruction):
         instruction not in (INSTRUCTION, batch_fidelity.INSTRUCTION, evolution_contract.INSTRUCTION)
         or binding.get("purpose") != "api_full_message"
         or binding.get("categories") != ["selected_owner_text"]
-        or binding.get("model") != "deepseek-flash"
+        or not permitted(binding)
         or binding.get("follow_character") is not True
         or type(binding.get("batch_limit")) is not int or not 1 <= binding["batch_limit"] <= 600
         or type(binding.get("max_tokens")) is not int or binding["max_tokens"] < 1

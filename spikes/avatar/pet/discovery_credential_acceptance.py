@@ -206,7 +206,7 @@ def run(opts):
                 native.act("model", "invalid model")
                 native.press("核对发现服务目标")
                 native.wait("核对模型名称")
-                native.review("dashscope", "deepseek-v4.1-flash")
+                native.review("dashscope", "deepseek-flash")
                 with (core / "host.lock").open("a") as other:
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     native.press("仅保存发现服务设置")
@@ -243,13 +243,10 @@ def run(opts):
                     phase["authorized_review"] = grant_native(core, launcher, app, helper, scope, phase["dashscope"]["recipient"], authorize=True)
                     native.open(launcher)
                     native.stop()
-                    native.review("dashscope", "a37-fixture-new-model")
-                    native.press("仅保存发现服务设置")
-                    native.wait("发现配置已保存")
-                    phase["model_changed"] = connect(native, launcher, core, "ready")
-                    assert totals(core)["enabled"] == 0
-                    native.open(launcher)
-                    native.stop()
+                    native.act("model", "invalid model")
+                    native.press("核对发现服务目标")
+                    native.wait("核对模型名称")
+                    assert totals(core)["enabled"] == 1
                     native.review("dashscope")
                     save_key(native, keys[1])
                     phase["replacement"] = connect(native, launcher, core, "ready")
@@ -312,7 +309,7 @@ def run(opts):
                         assert not view["buttons"]["停止本机连接并管理发现服务"]
                         labels = "\n".join(view["labels"])
                         assert view["selection"] == PROVIDERS["openai"]
-                        assert config.PROVIDERS["openai"][0] in labels and "gpt-6.3-astra" in labels
+                        assert config.PROVIDERS["openai"][0] in labels and "deepseek-flash" in labels
                         assert status(external)["host_pid"] == host.pid
                     assert host.poll() is None and not (external / config.MANAGED).exists()
                 if opts.older:

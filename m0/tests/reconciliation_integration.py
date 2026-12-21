@@ -22,7 +22,7 @@ async def cold_pages(root, config):
             await submit(root, "failed", "fail-request")
             failed = await state(root, "failed", "failed")
             context = initial["context"]
-            check(context["route"] == {"provider": "deepseek-official", "model": "deepseek-v4-flash"}
+            check(context["route"] == {"provider": "deepseek-official", "model": "deepseek-flash"}
                   and context["budget_policy"] == "ascii-json-bytes-v1" and context["tokenizer"] is None,
                   "runtime budget metadata mislabeled")
         before = count_effects(root)

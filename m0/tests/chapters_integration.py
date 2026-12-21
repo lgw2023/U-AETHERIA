@@ -1,4 +1,4 @@
-"""Exercise serial Pro consolidation, the chat wire, and async source-only repair."""
+"""Exercise serial Flash consolidation, the chat wire, and async source-only repair."""
 import asyncio
 import json
 from pathlib import Path
@@ -26,9 +26,9 @@ async def scenario(s, realtime):
     assert preview["chapter_thinking"] == "disabled" and preview["chapter_after"] is None
     active = d.grant(d.current())
     from hashlib import sha256
-    assert sha256(chapters.M5_INSTRUCTION.encode()).hexdigest() == "506d34dfd2b3679f693a791badec0b0760751e5a2cc9856eb45db4cf1deda5e0"
-    for text in (chapters.BASE_INSTRUCTION, chapters.M5_INSTRUCTION):
-        old = digest([chapters.SCHEMA, text, active["binding_hash"], chapters.ledger.MODEL])
+    assert sha256(chapters.legacy.M5_INSTRUCTION.encode()).hexdigest() == "506d34dfd2b3679f693a791badec0b0760751e5a2cc9856eb45db4cf1deda5e0"
+    for text in (chapters.legacy.BASE_INSTRUCTION, chapters.legacy.M5_INSTRUCTION):
+        old = digest([chapters.legacy.SCHEMA, text, active["binding_hash"], chapters.ledger.MODEL])
         with s.db:
             care.write(s.db, s.scope, "chapters", approval=old, after=17)
         assert not chapters.consent(s.db, s.scope, active["binding_hash"])
@@ -37,7 +37,7 @@ async def scenario(s, realtime):
     for changed in (text+"!", ""):
         with s.db:
             care.write(s.db, s.scope, "chapters", approval=digest(
-                [chapters.SCHEMA, changed, active["binding_hash"], chapters.ledger.MODEL]), after=17)
+                [chapters.legacy.SCHEMA, changed, active["binding_hash"], chapters.ledger.MODEL]), after=17)
         assert cognition(s, "evolution_review", **policy)["chapter_after"] is None
     with s.db:
         care.write(s.db, s.scope, "chapters", approval=old, after=0)
@@ -58,7 +58,7 @@ async def scenario(s, realtime):
             originals.append(data["originals"])
             points = [dict(id=r["id"], layer="fact", quote=r["owner"]) for r in data["originals"]]
             return json.dumps(dict(schema=chapters.SCHEMA, evidence=[p["id"] for p in points], groups=[
-                dict(kind="chapter", topic="潮声短片" if len(originals) >= 3 else "潮声", points=points, interpretation=None)], proposal=None))
+                dict(kind="chapter", topic="潮声短片" if len(originals) >= 3 else "潮声", points=points, interpretation=None)], proposals=[], signals=[]))
         return json.dumps(dict(schema="companionship_v1", mood="joy", positive=True, summary="不能回喂",
                                corrections=dict(expression_style=False, interaction_preference=False), proposal=None))
 
@@ -102,7 +102,7 @@ async def scenario(s, realtime):
     data = json.loads(chapters.latest(s.db, s.scope[:2])["reason"])
     assert len(data["groups"][0]["points"]) == 2 and "第0版" not in str(data)
     assert [sum(r["fresh"] for r in batch) for batch in originals] == [2, 1]
-    print("Pro gate, incremental originals, cross-month SDK archive and local repair OK")
+    print("Flash gate, incremental originals, cross-month SDK archive and local repair OK")
 
 
 if __name__ == "__main__":

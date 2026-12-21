@@ -100,13 +100,26 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             await self.gateway.messages("other", binding, "extract", "ordinary", guard)
             self.assertNotIn("thinking", endpoint.requests[1])
 
+    async def test_model_policy_precedes_credential_and_transport(self):
+        from aetheria_m0 import batch_fidelity, evolution_contract, discovery_credentials, adapters
+        for model in (evolution_contract.MODEL, batch_fidelity.MODEL, adapters.DSH_MODEL):
+            self.assertEqual(model, "deepseek-flash")
+        for key in ("model", "review_model", "evolution_model"):
+            with self.assertRaisesRegex(Rejected, "authorization_changed"):
+                await self.gateway.messages("probe", {"model": "deepseek-flash", key: "unapproved"},
+                                            "untrusted", "", self.fail)
+        for provider in discovery_credentials.PROVIDERS:
+            self.assertEqual(discovery_credentials.model_for(provider), "deepseek-flash")
+            with self.assertRaises(ValueError):
+                discovery_credentials.model_for(provider, "unapproved")
+
     async def test_no_partial_or_tool_output(self):
         with provider() as endpoint:
             for text in ("ordinary", "a7-fixture-disconnect", "tool:bad"):
                 raw = await self.gateway.transport.post(
                     f"http://127.0.0.1:{endpoint.server_port}/v1/messages", "a",
                     {"x-api-key": endpoint.key},
-                    json.dumps(dict(model="x", messages=[dict(role="user", content=text)])).encode(),
+                    json.dumps(dict(model="deepseek-flash", messages=[dict(role="user", content=text)])).encode(),
                     lambda: None, 65536)
                 if text == "ordinary":
                     self.assertEqual(stream_text(raw), "synthetic reply")
@@ -127,7 +140,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 await response(reader, 128)
 
     async def test_api_uses_task_transport_and_original_result_contract(self):
-        plan = dict(provider="openai", model="gpt-6.3-astra", messages_url="https://api.openai.com/v1/responses",
+        plan = dict(provider="openai", model="deepseek-flash", messages_url="https://api.openai.com/v1/responses",
                     credential_ref="FIXTURE_ONLY", max_tokens=4096)
         for store in (False, True):
             data = json.dumps(dict(model=plan["model"], store=store, status="completed", reasoning={"effort":"low"},

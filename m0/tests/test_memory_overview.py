@@ -119,7 +119,7 @@ class MemoryOverviewTests(TestCase):
 
     def test_managed_configuration_grant_and_modes_are_independent(self):
         self.assertEqual(self.view()["discovery"]["credential_state"], "unconfigured")
-        choice = discovery.selected(self.root, "openai", "synthetic-overview-model")
+        choice = discovery.selected(self.root, "openai", "deepseek-flash")
         staged = discovery.stage(self.root, choice, "save", "", save)
         memory_api.configure_handoff(self.core.settings.scope, None)
         self.assertEqual(self.view()["discovery"]["credential_state"], "pending")

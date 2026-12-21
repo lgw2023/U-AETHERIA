@@ -102,4 +102,4 @@ if __name__ == "__main__":
     cli.add_argument("--dsh", required=True, type=Path)
     args = cli.parse_args()
     print(json.dumps([probe(args.node, args.dsh.resolve(), model)
-                      for model in ("deepseek-v4-flash", "deepseek-flash")], indent=2, sort_keys=True))
+                      for model in ("deepseek-flash",)], indent=2, sort_keys=True))

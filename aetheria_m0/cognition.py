@@ -44,9 +44,11 @@ def discover(store, operation, clock=now_ms):
         # Even a private or otherwise ineligible turn resets conversation silence.
         db.execute("UPDATE memory_inbox SET quiet_since=? WHERE scope_id=? AND state='pending'", (now,row["id"]))
     if store.memory.batch:
-        from .turn_privacy import sensitive_turn
-        if any(current_only(reply) or sensitive_turn(reply) for reply, in db.execute(
-                "SELECT content FROM conversation_history WHERE operation=? AND kind='assistant'", (operation,))):
+        from .turn_privacy import exchange, sensitive_turn
+        reply = "\n".join(r[0] for r in db.execute(
+            "SELECT content FROM conversation_history WHERE operation=? AND kind='assistant' ORDER BY seq", (operation,)))
+        # Owner restrictions may still need a local-only receipt below.
+        if exchange(row["content"], reply, observe=True) == "assistant":
             return
     if current_only(row["content"]):
         return
