@@ -258,3 +258,20 @@ class ScopedMigrationTests(unittest.TestCase):
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
                 self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='characters'").fetchone())
                 self.assertEqual(legacy_rows(db), before)
+
+
+class RetryHostTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_submit_forwards_the_retry_reference(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        from aetheria_m0.host import Host
+        host = Host(SimpleNamespace(), [])
+        host.core = AsyncMock()
+        for method in ("submit", "get"):
+            fields = dict(operation="new", retry_of="lost", character_id="a", conversation_id="b", owner_id="owner")
+            with patch("aetheria_m0.host.receive", new=AsyncMock(return_value=dict(method=method, **fields))), \
+                    patch("aetheria_m0.host.send", new=AsyncMock()):
+                await host.connection(None, Mock())
+            if method == "get":
+                fields.pop("retry_of")
+            host.core.call.assert_awaited_with(method, fields)

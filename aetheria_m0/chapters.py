@@ -42,14 +42,15 @@ fresh=true 是本轮新增。其余仅为相关旧原话，用于核对关联、
 礼貌附和、临时场合、单次玩笑、假设和不明态度均不报。没有信号返回 []。"""
 
 
-INSTRUCTION = BASE_INSTRUCTION + """
+# Retain the exact M5 text for validating the previous grant at renewal.
+INSTRUCTION = BASE_INSTRUCTION.replace('"groups":[', '"evidence":[1,2],"groups":[') + """
 最后核对：reviewing 中每项均检查新发言有没有明确要求停止、拒绝某习惯或设置边界。只要有，
 必须标为 boundary，绝不可降为 contrary；后者只用于没设限但实际选择相反做法。单次玩笑一律忽略。
 项目标题只取原话项目名，不追加类别词；多次共同使用特定做法且有采纳反馈时优先给 habit 审阅提案。
 只在对应原话编号确实存在时输出。禁止把姓名或具体私人事项写入提案。
-在 groups 之前必须额外输出顶层 evidence 数组，例如 "evidence":[1,2]。逐条判断原话本身是否提供事实、经历、选择或感受，
+顶层 schema 必须是 "chapters_v1"，evidence 是必填编号数组。逐条判断原话本身是否提供事实、经历、选择或感受，
 只列有这些实质内容的编号（含可供核对的旧证据）。请求回忆、整理、复述、比较或追问旧事本身没有新增内容，
-即使提到了主题、过去的偏好或项目名，也不得列入 evidence、任何分组或提案。只有问题时 evidence=[]、groups=[]、proposal=null。
+即使提到了主题、过去的偏好或项目名，也不得列入 evidence、任何分组或提案。只有问题时输出 {"schema":"chapters_v1","evidence":[],"groups":[],"proposal":null,"signals":[]}。
 一条话既有新经历又提问时，只引用新增陈述。points 只可引用 evidence 内的编号。这条限制优先于单节点保留。
 习惯的 scene 用支持原话中具体活动的共同原词，禁止跨活动概括；只有同一活动中的选择才算反例或重新采纳。"""
 
