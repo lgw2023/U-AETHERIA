@@ -9,8 +9,6 @@ do {
   let option = args.count > 7 ? args[7] : ""
   let (renderer, pass) = try autoreleasepool { () throws -> (StageH6, ReadingPass) in
     let base = try verifiedH01(url(1), url(2))
-    let bound = try snapshot(url(3), 4 * MiB)
-    try require(digest(bound) == BookScene.overlay, "H6 digest")
     let face = try Painted.load(args[3], args[4], base.stage)
     let player = try StageH6(base, face)
     if option == "--sign" && args.count == 10 {

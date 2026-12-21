@@ -46,7 +46,7 @@
 @@ -157 +138,15 @@
 -        while phase >= 0.99999 { input.step(); phase -= 1 }
 +        let age = driveFrom.map { t-$0 } ?? acting.elapsed
-+        let hot = driveFrom != nil && age >= 0 && age < 60
++        let hot = driveFrom != nil && age >= 0 && age < (CommandLine.arguments.last == "--hot" ? 60:120)
 +        if input.automatic && !input.held {
 +            if hot { input.scene = [0,1,6,1,0,9,1,3][Int(age/0.60)%8] }
 +            else if age<0 { input.scene = 0 }
@@ -63,7 +63,7 @@
 @@ -160 +155 @@
 -            title(input.titles[input.scene] + (input.held ? "   Ⅱ":"   ·   ← →"))
 +            title(["日常","持读","收书 E"+String(input.scene-1)][selection.rawValue])
-@@ -162,11 +157,6 @@
+@@ -162,18 +157,8 @@
 -        var pose = input.score.pose
 -        var face = input.score.mix.current
 -        if input.painted && !input.held && !input.reduced {
@@ -75,19 +75,20 @@
 -            if !motionPrimed {
 -                _ = motion.step(t-1/60,Signal(state:.idle,gaze:nil),reduce:false)
 -                motionPrimed = true
-+        let voice = input.automatic && mode == .hold && age.truncatingRemainder(dividingBy:4)<2
-+        let slot = voice ? Int(max(0,age)*5)%9 : input.phone
-+        // Fixed substeps. Invalidation resets phase, never replay hidden time.
-+        while phase >= 0.49999 {
-+            if !input.held && !input.reduced {
-+                acting.step(mode,max(1,input.scene-1),slot,slot == nil ? 0 : 0.72+0.25*sin(age*18),1/120)
-@@ -174,6 +164 @@
+-            }
 -            let body = motion.step(t,Signal(state:.idle,gaze:nil),reduce:false)
 -            pose.breath = body.breath
 -            pose.shoulders = body.shoulders
 -            pose.hair = body.hair
 -            pose.locks = body.locks
 -            pose.blink = max(pose.blink,body.blink)
++        let voice = input.automatic && mode == .hold && age.truncatingRemainder(dividingBy:4)<2
++        let slot = voice ? Int(max(0,age)*5)%9 : input.phone
++        // Fixed substeps. Invalidation resets phase, never replay hidden time.
++        while phase >= 0.49999 {
++            if !input.held && !input.reduced {
++                acting.step(mode,max(1,input.scene-1),slot,slot == nil ? 0 : 0.72+0.25*sin(age*18),1/120)
++            }
 +            phase -= 0.5
 @@ -181,2 +166,6 @@
 -        if last?.status == .error { throw Failure("GPU") }
@@ -130,7 +131,9 @@
 @@ -332 +327 @@
 -            playback.title = { [weak self] name in DispatchQueue.main.async { self?.window?.title = "H6   "+name } }
 +            playback.title = { [weak self] name in DispatchQueue.main.async { self?.window?.title =  "H7A   "+name } }
-@@ -356,0 +352,8 @@
+@@ -356 +351,9 @@
+-            playback.trace.event("motion",0,from,from+60)
++            playback.trace.event("motion",0,from,from+(seconds>75 ? 120:60))
 +            if seconds >= 60 {
 +                DispatchQueue.main.asyncAfter(deadline:.now()+1) { [playback] in
 +                    playback.work.async { playback.input.held = true }
@@ -155,10 +158,19 @@
 +                self?.clock?.finish {
 +                    DispatchQueue.main.asyncAfter(deadline:.now()+0.06) { panel.close() }
 +                }
-@@ -439 +449 @@
+@@ -413 +423,7 @@
+-    func windowDidChangeScreen(_ notification: Notification) { recordDisplay(); resize() }
++    func windowDidChangeScreen(_ notification: Notification) {
++        recordDisplay()
++        // Display notifications include color-profile changes. Only a
++        // changed backing geometry requires invalidating the surface here.
++        if playback.surface.contentsScale != (window?.backingScaleFactor ?? 1)
++            || playback.surface.drawableSize != convertToBacking(bounds).size { resize() }
++    }
+@@ -439 +455 @@
 -        case 36: playback.invalidate(visible) { if $0.scene < 9 || (11...13).contains($0.scene) { $0.freeze() } }
 +        case 36: playback.invalidate(visible) { $0.freeze() }
-@@ -441,0 +452,7 @@
+@@ -441,0 +458,7 @@
 +            if let key=event.charactersIgnoringModifiers, let i=Int(key), (0...9).contains(i) {
 +                playback.invalidate(visible) {
 +                    $0.automatic = false
