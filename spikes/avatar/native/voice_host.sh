@@ -18,7 +18,7 @@ while [ "$#" -gt 0 ]; do
             ;;
         --status) mode=status; host_args=(--status); shift ;;
         --selftest) mode=selftest; host_args=(--selftest); shift ;;
-        --authorize-speech|--momo-asr|--hardware|--speaker|--silent-render)
+        --authorize-speech|--momo-asr|--hardware|--speaker|--silent-render|--key-stdin)
             mode=custom; host_args+=("$1"); shift ;;
         --mic-cycle)
             mode=custom; host_args+=(--mic-cycle); shift

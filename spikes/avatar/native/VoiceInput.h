@@ -69,6 +69,8 @@ typedef NS_ENUM(NSInteger, VoiceInputError) {
 @property (nonatomic, copy, nullable) void (^onCaptureStarted)(void);
 @property (nonatomic, copy, nullable) void (^onFirstCaptureBuffer)(void);
 @property (nonatomic, readonly) NSTimeInterval inputProtectionRemaining;
+@property (nonatomic, readonly) NSInteger lastASRErrorCode;
+@property (nonatomic, copy, readonly) NSString *lastASRErrorDomain;
 - (BOOL)startTestInputWithError:(NSError * _Nullable * _Nullable)error;
 - (BOOL)appendTestInputBuffer:(AVAudioPCMBuffer *)buffer;
 #endif

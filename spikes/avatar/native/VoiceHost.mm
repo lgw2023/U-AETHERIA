@@ -9,10 +9,13 @@
 #import "Audio.h"
 #import "VoiceProvider.h"
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mach/mach_time.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 static double hostMono(void) {
@@ -50,10 +53,19 @@ static const char *hostStateName(VoiceInputState state) {
 }
 
 static void printState(VoiceInputController *controller) {
+#ifdef AETHERIA_VOICE_TESTING
+    printf("state=%s error=%ld micAuth=%ld speechAuth=%ld mic=%d onDevice=%d "
+           "asrDomain=%s asrCode=%ld\n",
+           hostStateName(controller.state), (long)controller.lastError,
+           (long)controller.microphoneAuthorization, (long)controller.speechAuthorization,
+           controller.microphoneAvailable, controller.onDeviceRecognitionSupported,
+           controller.lastASRErrorDomain.UTF8String, (long)controller.lastASRErrorCode);
+#else
     printf("state=%s error=%ld micAuth=%ld speechAuth=%ld mic=%d onDevice=%d\n",
            hostStateName(controller.state), (long)controller.lastError,
            (long)controller.microphoneAuthorization, (long)controller.speechAuthorization,
            controller.microphoneAvailable, controller.onDeviceRecognitionSupported);
+#endif
     fflush(stdout);
 }
 
@@ -65,9 +77,64 @@ static BOOL hostUsageOK(void) {
            [speech isKindOfClass:NSString.class] && speech.length > 0;
 }
 
-static NSString *hostEnvironmentKey(void) {
+static NSString *hostReadKeyFromStdin(void) {
+    static BOOL consumed = NO;
+    if (consumed) return nil;
+    consumed = YES;
+    struct stat info = {};
+    if (fstat(STDIN_FILENO, &info) != 0 || !S_ISFIFO(info.st_mode) ||
+        isatty(STDIN_FILENO)) return nil;
+    const NSUInteger limit = 4096;
+    const NSUInteger readLimit = limit + 2; // allow optional trailing CR/LF
+    NSMutableData *data = [NSMutableData dataWithCapacity:256];
+    char buffer[256] = {};
+    for (;;) {
+        ssize_t count = read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            memset(buffer, 0, sizeof(buffer));
+            if (data.length) memset(data.mutableBytes, 0, data.length);
+            return nil;
+        }
+        if (count == 0) break;
+        if (data.length + NSUInteger(count) > readLimit) {
+            memset(buffer, 0, sizeof(buffer));
+            if (data.length) memset(data.mutableBytes, 0, data.length);
+            return nil;
+        }
+        [data appendBytes:buffer length:NSUInteger(count)];
+    }
+    memset(buffer, 0, sizeof(buffer));
+    const uint8_t *bytes = (const uint8_t *)data.bytes;
+    NSUInteger length = data.length;
+    while (length > 0 && (bytes[length - 1] == '\n' || bytes[length - 1] == '\r')) --length;
+    if (length == 0 || length > limit) {
+        if (data.length) memset(data.mutableBytes, 0, data.length);
+        return nil;
+    }
+    for (NSUInteger i = 0; i < length; ++i) {
+        uint8_t byte = bytes[i];
+        if (byte == 0 || byte == '\n' || byte == '\r' || byte == 0x7f || byte < 0x20) {
+            if (data.length) memset(data.mutableBytes, 0, data.length);
+            return nil;
+        }
+    }
+    NSString *key = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    if (data.length) memset(data.mutableBytes, 0, data.length);
+    return key.length ? key : nil;
+}
+
+static NSString *hostEnvironmentKey(BOOL keyFromStdin) {
+    if (keyFromStdin) return hostReadKeyFromStdin();
     NSString *key = NSProcessInfo.processInfo.environment[@"dashscope_api_key"];
     return key.length ? key : nil;
+}
+
+static void hostPrintMissingKey(BOOL keyFromStdin) {
+    if (keyFromStdin)
+        fprintf(stderr, "FAIL missing or invalid key on stdin (FIFO, max 4096 bytes, optional trailing newline)\n");
+    else
+        fprintf(stderr, "FAIL missing dashscope_api_key in process environment\n");
 }
 
 static BailianRealtimeSpeechProvider *hostProviderForText(NSString *text) {
@@ -591,7 +658,7 @@ static NSArray<AVAudioPCMBuffer *> *hostSliceForRealtimeFeed(NSArray<AVAudioPCMB
     return slices;
 }
 
-static int runMomoASR(void) {
+static int runMomoASR(BOOL keyFromStdin) {
     if (!hostUsageOK()) {
         fprintf(stderr, "FAIL missing usage descriptions\n");
         return 3;
@@ -605,9 +672,9 @@ static int runMomoASR(void) {
         fprintf(stderr, "FAIL on-device speech recognition unavailable\n");
         return 4;
     }
-    NSString *key = hostEnvironmentKey();
+    NSString *key = hostEnvironmentKey(keyFromStdin);
     if (!key.length) {
-        fprintf(stderr, "FAIL missing dashscope_api_key in process environment\n");
+        hostPrintMissingKey(keyFromStdin);
         return 2;
     }
     NSData *keyData = [key dataUsingEncoding:NSUTF8StringEncoding];
@@ -868,7 +935,8 @@ static double hostOutputStopBudgetMs(AudioEngine *audio, BOOL speakerMode) {
     return hw.coreAudioPathMs + hw.bufferMs + AudioPlaybackFadeSeconds * 1000.0;
 }
 
-static int runDuplexSpeaker(BOOL replaceMode, BOOL speakerMode, BOOL silentRender) {
+static int runDuplexSpeaker(BOOL replaceMode, BOOL speakerMode, BOOL silentRender,
+                            BOOL keyFromStdin) {
     AudioEngine *audio = [AudioEngine new];
     float hostGain = .35f;
     uint32_t speakerDevice = 0;
@@ -883,9 +951,9 @@ static int runDuplexSpeaker(BOOL replaceMode, BOOL speakerMode, BOOL silentRende
     }
     audio.readReplies = YES;
     audio.volume = hostGain;
-    NSString *key = hostEnvironmentKey();
+    NSString *key = hostEnvironmentKey(keyFromStdin);
     if (!key.length) {
-        fprintf(stderr, "FAIL missing dashscope_api_key in process environment\n");
+        hostPrintMissingKey(keyFromStdin);
         return 2;
     }
     NSData *keyData = [key dataUsingEncoding:NSUTF8StringEncoding];
@@ -1028,11 +1096,12 @@ static int runDuplexSpeaker(BOOL replaceMode, BOOL speakerMode, BOOL silentRende
     return 0;
 }
 
-static int runDuplex(const char *scenario, double seconds, BOOL speakerMode, BOOL silentRender) {
+static int runDuplex(const char *scenario, double seconds, BOOL speakerMode, BOOL silentRender,
+                     BOOL keyFromStdin) {
     if (!strcmp(scenario, "stop"))
-        return runDuplexSpeaker(NO, speakerMode, silentRender);
+        return runDuplexSpeaker(NO, speakerMode, silentRender, keyFromStdin);
     if (!strcmp(scenario, "replace"))
-        return runDuplexSpeaker(YES, speakerMode, silentRender);
+        return runDuplexSpeaker(YES, speakerMode, silentRender, keyFromStdin);
     if (silentRender) {
         fprintf(stderr, "FAIL --silent-render is only allowed with --duplex stop|replace --speaker\n");
         return 2;
@@ -1067,9 +1136,9 @@ static int runDuplex(const char *scenario, double seconds, BOOL speakerMode, BOO
         fprintf(stderr, "FAIL on-device speech recognition unavailable\n");
         return 4;
     }
-    NSString *key = hostEnvironmentKey();
+    NSString *key = hostEnvironmentKey(keyFromStdin);
     if (!key.length) {
-        fprintf(stderr, "FAIL missing dashscope_api_key in process environment\n");
+        hostPrintMissingKey(keyFromStdin);
         return 2;
     }
     NSData *keyData = [key dataUsingEncoding:NSUTF8StringEncoding];
@@ -1368,6 +1437,7 @@ int main(int argc, char **argv) {
         const char *duplex = "ptt";
         BOOL speakerMode = NO;
         BOOL silentRender = NO;
+        BOOL keyFromStdin = NO;
         for (int i = 1; i < argc; ++i) {
             NSString *argument = @(argv[i]);
             if ([argument isEqual:@"--listen"] || [argument isEqual:@"--mic"]) {
@@ -1387,6 +1457,8 @@ int main(int argc, char **argv) {
                 speakerMode = YES;
             } else if ([argument isEqual:@"--silent-render"]) {
                 silentRender = YES;
+            } else if ([argument isEqual:@"--key-stdin"]) {
+                keyFromStdin = YES;
             } else if ([argument isEqual:@"--mic-cycle"]) {
                 mode = 7;
                 seconds = 0;
@@ -1401,10 +1473,10 @@ int main(int argc, char **argv) {
                     seconds = atof(argv[++i]);
             } else {
                 fprintf(stderr, "usage: VoiceHost [--selftest|--status|--listen [s]|--authorize-speech|"
-                        "--momo-asr|--hardware [--speaker]|"
+                        "--momo-asr [--key-stdin]|--hardware [--speaker]|"
                         "--mic-cycle [s]|"
                         "--duplex <ptt|cancel|short|silence|stop|replace> [s] "
-                        "[--speaker [--silent-render (stop|replace only)]]]\n");
+                        "[--speaker [--silent-render (stop|replace only)]] [--key-stdin]]\n");
                 return 2;
             }
         }
@@ -1417,11 +1489,15 @@ int main(int argc, char **argv) {
             fprintf(stderr, "FAIL --silent-render is only valid with --duplex stop|replace --speaker\n");
             return 2;
         }
+        if (keyFromStdin && !(mode == 4 || mode == 6)) {
+            fprintf(stderr, "FAIL --key-stdin is only valid with --momo-asr or --duplex\n");
+            return 2;
+        }
         if (mode == 7) return runMicCycle(seconds);
         if (mode == 5) return runHardware(speakerMode);
         if (mode == 3) return runAuthorizeSpeech();
-        if (mode == 4) return runMomoASR();
-        if (mode == 6) return runDuplex(duplex, seconds, speakerMode, silentRender);
+        if (mode == 4) return runMomoASR(keyFromStdin);
+        if (mode == 6) return runDuplex(duplex, seconds, speakerMode, silentRender, keyFromStdin);
         NSDictionary *info = NSBundle.mainBundle.infoDictionary;
         NSString *microphone = info[@"NSMicrophoneUsageDescription"];
         NSString *speech = info[@"NSSpeechRecognitionUsageDescription"];

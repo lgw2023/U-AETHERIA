@@ -26,6 +26,20 @@ static double voiceMonoSeconds(void) {
     return double(mach_absolute_time()) * scale;
 }
 
+#ifdef AETHERIA_VOICE_TESTING
+static NSString *voiceSanitizedASRDomain(NSString *domain) {
+    if (![domain isKindOfClass:NSString.class] || !domain.length) return @"unknown";
+    for (NSString *allowed in @[@"kAFAssistantErrorDomain",
+                                @"com.apple.speech.localspeechrecognition",
+                                @"com.apple.SpeechRecognitionCore",
+                                @"NSOSStatusErrorDomain",
+                                @"NSCocoaErrorDomain",
+                                @"NSURLErrorDomain"])
+        if ([domain isEqualToString:allowed]) return allowed;
+    return @"unknown";
+}
+#endif
+
 @interface VoiceInputController ()
 @property (nonatomic, readwrite) VoiceInputState state;
 @property (nonatomic, readwrite) VoiceInputError lastError;
@@ -67,6 +81,10 @@ static double voiceMonoSeconds(void) {
     BOOL _testInputActive;
     BOOL _testFirstBufferReported;
     double _inputProtectionDeadline;
+#ifdef AETHERIA_VOICE_TESTING
+    NSInteger _lastASRErrorCode;
+    NSString *_lastASRErrorDomain;
+#endif
 }
 
 - (instancetype)init { return [self initWithLocaleIdentifier:@"zh-CN"]; }
@@ -84,11 +102,19 @@ static double voiceMonoSeconds(void) {
         _testInputActive = NO;
         _testFirstBufferReported = NO;
         _inputProtectionDeadline = 0;
+#ifdef AETHERIA_VOICE_TESTING
+        _lastASRErrorCode = 0;
+        _lastASRErrorDomain = @"none";
+#endif
     }
     return self;
 }
 
 - (BOOL)isCapturing { return _captureActive || _testInputActive; }
+#ifdef AETHERIA_VOICE_TESTING
+- (NSInteger)lastASRErrorCode { return _lastASRErrorCode; }
+- (NSString *)lastASRErrorDomain { return _lastASRErrorDomain; }
+#endif
 
 - (BOOL)hasRequiredUsageDescriptions {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
@@ -221,6 +247,10 @@ static double voiceMonoSeconds(void) {
         if (error) *error = [NSError errorWithDomain:@"org.uaetheria.voice.input" code:11 userInfo:nil];
         return NO;
     }
+#ifdef AETHERIA_VOICE_TESTING
+    _lastASRErrorCode = 0;
+    _lastASRErrorDomain = @"none";
+#endif
     uint64_t generation = ++_generation;
     _pendingStart = NO;
     _lastError = VoiceInputErrorNone;
@@ -344,6 +374,10 @@ static double voiceMonoSeconds(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ [weak press]; });
         return;
     }
+#ifdef AETHERIA_VOICE_TESTING
+    _lastASRErrorCode = 0;
+    _lastASRErrorDomain = @"none";
+#endif
     if (_pendingStart) {
         ++_generation;
         _pendingStart = NO;
@@ -609,6 +643,10 @@ static double voiceMonoSeconds(void) {
     if (generation != _generation) return;
     if (_state != VoiceInputStateListening && _state != VoiceInputStateTranscribing) return;
     if (error) {
+#ifdef AETHERIA_VOICE_TESTING
+        _lastASRErrorCode = error.code;
+        _lastASRErrorDomain = voiceSanitizedASRDomain(error.domain);
+#endif
         [self failGeneration:generation error:VoiceInputErrorRecognitionFailed];
         return;
     }
