@@ -13,8 +13,10 @@ topic 必须是 owner 中连续原文，选核心话题，若含提问应优先�
 def ordinary_reply(reply):
     # Validate the complete message, including boundaries between paragraphs.
     # Preserve the original bytes for the read-only status check.
-    return bool(type(reply) is str and reply.strip() and "\0" not in reply and len(reply) <= 1600
-                and safe(reply.replace("\r", " ").replace("\n", " "), 1600))
+    from .turn_privacy import isolation
+    return bool(type(reply) is str and reply.strip() and len(reply) <= 1600
+                and all((ord(c) >= 32 or c in "\r\n") and c not in "<>" for c in reply)
+                and not isolation(reply, assistant=True))
 
 
 def reference(store, source, recipient):

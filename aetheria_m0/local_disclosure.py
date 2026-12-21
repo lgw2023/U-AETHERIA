@@ -36,7 +36,6 @@ _PUBLIC = (
     "我喜欢吃柚子", "你喜欢什么饮料", "要去哪个地方", "他一直爱听音乐",
     "我最近想去旅行", "她是我的亲人", "他最爱吃什么", "喜欢的是哪种",
     "之前的计划变了", "我每次都在窗边看书", "我家在北边", "我有两个弟弟",
-    "你把那幅水彩画收一下", "这一下把水面拍得很清楚",
     "明天去取货", "你知道我是干什么的吗", "这是真的", "我也有一些纪念品",
     "我讨厌排队", "我每天都记笔记", "我买了两把锁", "我明天去看朋友",
 )
@@ -47,9 +46,9 @@ def features(text):
     return set(text).union(zip(text, text[1:]))
 
 
-def fit(positive, negative):
+def fit(positive, negative, extract=features):
     """Passive-aggressive updates with a unit margin, including an intercept."""
-    samples = [(features(t), sign) for group, sign in ((positive, 1), (negative, -1)) for t in group]
+    samples = [(extract(t), sign) for group, sign in ((positive, 1), (negative, -1)) for t in group]
     weights = defaultdict(float)
     bias = 0.
     for _ in range(16):
@@ -75,13 +74,34 @@ _STRONG = {pair for pair in _MODEL[0] if isinstance(pair, tuple)
            and margin(_MODEL, "".join(pair)) >= .60}
 
 
-def disclosure(text):
+def adjacent(text):
+    return set(zip(text, text[1:]))
+
+
+# Independent corroboration needs adjacent evidence. Common isolated
+# characters in a long reply must never accumulate into a disclosure.
+_REPLY = fit(_PRIVATE, _PUBLIC, adjacent)
+
+
+def high_confidence(joined):
+    weights, bias = _REPLY
+    # Scan overlapping windows and retain the original strong anchors.
+    for i in range(0, len(joined), 6):
+        span = joined[i:i+18]
+        if bias + sum(weights.get(pair, 0.) for pair in adjacent(span)) >= .80:
+            return True
+    return False
+
+
+def disclosure(text, *, assistant=False):
     # Overlap windows so an unrelated long introduction cannot drown
     # out a short second clause. Never return or persist a source span.
     joined = "".join(c for c in text if c.isalnum())
     for i, pair in enumerate(zip(joined, joined[1:])):
         if pair in _STRONG and margin(_MODEL, joined[i:i+3]) >= .39:
             return True
+    if assistant:
+        return high_confidence(joined) or any(high_confidence(part) for part in text.split("。") if part != joined)
     for part in re.findall(r'[^,;。!?\n]+', text):
         for start in range(0, max(1, len(part) - 6), 7):
             if margin(_MODEL, part[start:start+18]) >= .39:

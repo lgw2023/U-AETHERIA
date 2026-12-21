@@ -41,10 +41,9 @@ def checksum(text):
 
 
 def allowed_pair(row):
-    from .full_message_claim import DIALOGUE_PRIVATE
-    from .turn_privacy import compact
-    return all(t and t.strip() and not current_only(t) and not sensitive_turn(t)
-               and not DIALOGUE_PRIVATE.search(compact(t)) for t in (row["content"], row["reply"]))
+    from .turn_privacy import exchange
+    owner, reply = row["content"], row["reply"]
+    return bool(owner and owner.strip() and reply and reply.strip() and not exchange(owner, reply))
 
 
 def dependencies(store, scope, operation, now, legacy):

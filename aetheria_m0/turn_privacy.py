@@ -52,12 +52,37 @@ def current_only(text):
 _CREDENTIAL = re.compile(r"(?i)(?:api[ _.-]?key|access[ _.-]?token|bearer|password|secret|token|private[ _-]?key|sk-[a-z0-9_-]{8,})")
 
 
-def sensitive_turn(text):
+def sensitive_turn(text, *, assistant=False):
     """Do not reuse a sensitive exchange as background in later live requests."""
     from .memory_extractor import SENSITIVE
     from .local_disclosure import disclosure
     normalized = compact(text)
     joined = "".join(c for c in normalized if c.isalnum())
     return bool(SENSITIVE.search(normalized) or SENSITIVE.search(joined) or _CREDENTIAL.search(normalized)
-                or disclosure(normalized) or any(
+                or disclosure(normalized, assistant=assistant) or any(
         word in joined for word in ("门禁", "验证码", "私密", "工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))
+
+
+def isolation(text, *, assistant=False):
+    """Return only a fixed reason. Never attribute assistant prose to the owner."""
+    from .full_message_claim import DIALOGUE_PRIVATE
+    if current_only(text):
+        return "current_only"
+    if sensitive_turn(text, assistant=assistant):
+        return "sensitive"
+    if DIALOGUE_PRIVATE.search(compact(text)):
+        return "restricted"
+
+
+def exchange(owner, reply, *, observe=False):
+    # Owner veto is unconditional and dominates both directions.
+    reason = isolation(owner)
+    side = "user"
+    if not reason:
+        side = "assistant"
+        reason = isolation(reply, assistant=True)
+    if observe and reason:
+        from .growth_metrics import emit
+        emit(lane="privacy", side=side, reason=reason, user_isolated=int(side == "user"),
+             assistant_isolated=int(side == "assistant"))
+    return side if reason else None
