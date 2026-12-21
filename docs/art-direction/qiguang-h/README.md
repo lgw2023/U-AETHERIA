@@ -1,5 +1,9 @@
 # 栖光 H 系列 · 独立 Metal 半身预览
 
+[H7 · 混合驱动阅读架构与显存换载契约](h-stage-v2.md) · [H03 / H10 资产对照](h7-h10.md)
+
+[H6 · 十二表情与 C2 九态口型结项](h6-expressions.md)
+
 [H5 · H01 v1.0 发行规格和私有签发](h5-release.md)
 
 [H3 真实签名包桌面预览与验收](h3-life.md)
