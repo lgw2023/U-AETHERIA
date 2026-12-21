@@ -5,7 +5,8 @@ import json
 
 from . import care, evolution_ledger as ledger
 from .evidence_verifier import exact, record, require, string
-from .evolution_contract import DEEP, REFLECTION, DECIDE, M8_REFLECTION, safe
+from .evolution_contract import (DEEP, REFLECTION, DECIDE, CHOICE, RESONANCE, M8_REFLECTION,
+                                 FIRST_REFLECTION, FIRST_DECIDE, safe)
 from .memory import digest
 from .natural_recall import pairs
 
@@ -42,7 +43,7 @@ THINKING = "disabled"
 
 
 def approval(binding):
-    return digest([SCHEMA, INSTRUCTION, REFLECTION, DECIDE, binding, ledger.MODEL, THINKING])
+    return digest([SCHEMA, INSTRUCTION, REFLECTION, CHOICE, RESONANCE, DECIDE, binding, ledger.MODEL, THINKING])
 
 
 def reviewed_cut(db, scope, binding):
@@ -52,6 +53,7 @@ def reviewed_cut(db, scope, binding):
         return
     if row.get("approval") in (
             approval(binding),
+            digest([SCHEMA, INSTRUCTION, FIRST_REFLECTION, FIRST_DECIDE, binding, ledger.MODEL, THINKING]),
             digest([SCHEMA, INSTRUCTION, M8_REFLECTION, binding, ledger.MODEL, THINKING]),
             digest([legacy.SCHEMA, legacy.INSTRUCTION, legacy.REFLECTION, binding, ledger.MODEL, THINKING]),
             digest([legacy.SCHEMA, legacy.M6A_INSTRUCTION, binding, ledger.MODEL, THINKING])):

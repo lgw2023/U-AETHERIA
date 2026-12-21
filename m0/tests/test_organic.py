@@ -103,11 +103,11 @@ class Paired(unittest.IsolatedAsyncioTestCase):
     def test_contract(self):
         for active in (True, False):
             body = json.dumps(dict(mode="reflect", learned=[], completed=[], exchange=active))
-            self.assertEqual("cue" in flash_scope.select(chapters.REFLECTION, body), active)
+            self.assertNotIn("cue", flash_scope.select(chapters.REFLECTION, body))
         self.assertEqual(format_retry.failure("organic", "{}"), "schema")
         self.assertIsNone(format_retry.failure("organic", json.dumps(dict(
             schema="organic_v1", verdict="unrelated", scene="", direction=""))))
-        self.assertIn("exchange", evolution_contract.REFLECTION)
+        self.assertNotIn("exchange", evolution_contract.REFLECTION)
 
     async def test_scoped_projection_and_user_retirement(self):
         from aetheria_m0 import evolution_projection
@@ -184,3 +184,35 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         with self.db:
             self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (sample["session"],))
         self.assertFalse(permitted())
+
+    async def test_quiet_excludes_whole_units(self):
+        from aetheria_m0.schema_v2 import Decision
+        self.grow()
+        request = replace(self.request, user_input="先歇会儿")
+        decision = Decision(action="acknowledge_quiet")
+        ready = await self.engine.prepare(self.store, request, decision)
+        snap = self.store.cognitive.build_live_memory(request, schema_query=decision, prepared=ready)
+        self.assertEqual(snap.document["turns"], [])
+        self.assertFalse({"episodes", "care", "memory"} & snap.document.keys())
+        card = snap.document["companionship"]
+        self.assertEqual(card["recent"], [])
+        self.assertNotIn("archive", card)
+        self.assertEqual(card["state"]["rhythm"], "安静留白")
+        self.assertNotIn("choice", card["state"])
+
+    def test_independent_trace_and_shape(self):
+        turn = continuity.Line("a", "c", 13, "2026-12-21", "烫金还是线装？", "h", "b", "线装吧，翻开好摊平。")
+        cue = dict(turn=13, axis="taste", topic="装订", act="麻线装订", why="摊开阅读方便")
+        def packet(**patch):
+            return json.dumps(dict(schema="choice_v1", trace=dict(cue, **patch)))
+        sample = organic.trace(packet(), "choice", turn, None)
+        self.assertEqual(sample["refs"], [turn.ref()])
+        self.assertEqual(format_retry.failure("choice", packet(axis="other")), "schema")
+        self.assertIsNone(format_retry.failure("choice", packet(turn=15)))
+        with self.assertRaises(ValueError):
+            organic.trace(packet(turn=15), "choice", turn, None)
+        resonance = dict(turn=13, axis="wit", topic="烫金", act="翻开", feedback="很好", kind="uptake")
+        raw = json.dumps(dict(schema="resonance_v1", trace=resonance))
+        self.assertIsNone(format_retry.failure("resonance", raw))
+        with self.assertRaises(ValueError):
+            organic.trace(raw, "resonance", turn, replace(turn, text="我出门了"))

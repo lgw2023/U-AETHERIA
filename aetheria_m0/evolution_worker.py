@@ -202,10 +202,8 @@ class Worker:
             if mode == "reflect":
                 cut = chapters.consent(db, scope, grant["binding_hash"])["after"]
                 self.previous = organic.adjacent(db, available, target, cut)
-                if self.previous:
-                    payload["exchange"] = dict(owner=self.previous.text, assistant=self.previous.reply)
-                    if self.previous not in lines:
-                        lines = (*lines, self.previous)
+                if self.previous and self.previous not in lines:
+                    lines = (*lines, self.previous)
             return self.start(key, scope, grant, binding, payload, lines, focus, permission, now)
         if not brake_only:
             self.consolidate(scope, grant, binding, now)
@@ -301,6 +299,30 @@ class Worker:
         except (ValueError, RuntimeError, OSError):
             return True  # preserve the existing entries on encoder failure
 
+    async def collect(self, key, binding, kind, turn, latest):
+        d = self.driver
+        payload = dict(turn=turn.seq, owner=turn.text, assistant=turn.reply)
+        if kind == "resonance":
+            payload.update(reaction=latest.text)
+        instruction = chapters.CHOICE if kind == "choice" else chapters.RESONANCE
+
+        def guard():
+            self.check()
+            if d.batches.summary(d.grant(d.current()))["used"] >= binding["batch_limit"]:
+                raise Rejected("budget")
+
+        try:
+            async with asyncio.timeout(60):
+                raw = await format_retry.messages(d, f"review_{kind}_{key}", binding, instruction,
+                                                  json.dumps(payload, ensure_ascii=False), guard, kind)
+            cue = organic.trace(raw, kind, turn, latest)
+            growth_metrics.emit(lane=kind, phase="trace", valid=int(bool(cue)), reasons=[] if cue else ["empty"])
+            return cue
+        except (ValueError, KeyError, TypeError):
+            growth_metrics.emit(lane=kind, phase="trace", valid=0, reasons=["evidence"])
+        except (Rejected, TimeoutError, OSError, ProtocolError):
+            growth_metrics.emit(lane=kind, phase="trace", valid=0, reasons=["transport"])
+
     async def assess(self, key, binding, cue):
         d = self.driver
         scope = self.snapshot[0][:2]
@@ -319,7 +341,8 @@ class Worker:
                 raise Rejected("invalidated")
         try:
             async with asyncio.timeout(60):
-                raw = await format_retry.messages(d, "review_"+key, binding, chapters.DECIDE,
+                purpose = "taste" if cue["axis"] in organic.SELF else "social"
+                raw = await format_retry.messages(d, f"review_{purpose}_{key}", binding, chapters.DECIDE,
                                                   json.dumps(data, ensure_ascii=False), guard, "organic")
             return job, organic.verdict(raw)
         except (Rejected, TimeoutError, OSError, ProtocolError, ValueError, KeyError, TypeError):
@@ -356,17 +379,21 @@ class Worker:
                     issues.add("empty")
             else:
                 result = parse(raw, payload["mode"], 1+len(payload["completed"]), issues=issues)
-                if payload.get("exchange"):
-                    result["proposal"] = None
                 parsed = True
                 if result.get("proposal") and await self.duplicate(result["proposal"], scope, permission[0]):
                     result["proposal"] = None
-                job = decision = None
-                if self.previous and not result.get("stops") and not result["corrections"]:
-                    cue = organic.observe(result.get("cue"), self.previous, focus[0])
-                    if cue:
-                        result["interaction"] = cue
-                        job, decision = await self.assess(key, outbound, cue)
+                reviews = []
+                if (payload["mode"] == "reflect" and not result.get("stops") and not result["corrections"]
+                        and not (isinstance(result.get("signals"), dict) and result["signals"].get("boundary"))):
+                    for kind, turn in (("choice", focus[0]), ("resonance", self.previous)):
+                        if not turn or not turn.reply or turn.seq <= approval["after"]:
+                            continue
+                        cue = await self.collect(key, outbound, kind, turn, focus[0])
+                        if cue:
+                            result[kind] = cue
+                            job, decision = await self.assess(key, outbound, cue)
+                            if decision:
+                                reviews.append((cue, job, decision))
             with d.db:
                 d.db.execute("BEGIN IMMEDIATE")
                 self.check()
@@ -430,7 +457,7 @@ class Worker:
                         and "summary" in result and focus[0].source not in projection_gate.denied(d.db, scope)):
                     persona = d.core.store.persona
                     organic.explicit(persona, scope[:2], permission[0], result, focus[0], d.clock())
-                    if decision and not (isinstance(result.get("signals"), dict) and result["signals"].get("boundary")):
+                    for cue, job, decision in reviews:
                         cid = organic.settle(persona, scope[:2], permission[0], cue, job, decision, d.clock())
                         growth_metrics.emit(lane="organic", phase="decision", persisted=int(bool(cid)),
                                             verdict=decision["verdict"])

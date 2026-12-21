@@ -17,6 +17,8 @@ def intent(decision, scores, query):
         return "rest"
     values = {k: (scores or {}).get(("need", k), 0.) for k in DOMAINS}
     best = max(values, key=values.get)
+    if best == "rest" and values["rest"] >= .38 and values["rest"] - values["ordinary"] >= .07:
+        return "rest"
     threshold = .35 if best == "choose" else .42
     return best if values[best] >= threshold else "ordinary"
 
@@ -37,8 +39,6 @@ def combine(need, social, affect, choices, query):
         result["rhythm"] = affect[0]
     if social["days"] >= 3:
         result["distance"] = f'相识互动{social["days"]}天，熟悉但尊重分寸'
-        if social["collaboration"]:
-            result["distance"] += "，共同取舍时保留独立判断"
     if need == "rest" or limits:
         return result
     if social["humor"] < 0 and not quiet:
@@ -54,7 +54,7 @@ def combine(need, social, affect, choices, query):
             continue
         if axis == "code" and need != "play" and not exact:
             continue
-        if axis in SELF and not (exact or need == "choose" or score >= .55):
+        if axis in SELF and not (exact or need in ("ordinary", "choose") or score >= .55):
             continue
         ranked.append((int(exact), int(axis in SELF and need == "choose"), score, axis, text))
     if ranked:

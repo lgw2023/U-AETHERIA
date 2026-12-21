@@ -8,6 +8,7 @@ from .evolution_contract import MOODS
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMAS = {
+    "choice": "choice_v1", "resonance": "resonance_v1",
     "organic": "organic_v1", "extraction": "memory_batch_v1",
     "chapters": "chapters_v2", "reflection": "companionship_v1", "brake": "companionship_v1",
     "batch_fidelity": "memory_fidelity_v2", "owner_schedule": "care_calendar_v1",
@@ -22,6 +23,21 @@ def shape(kind, obj):
     if type(obj) is not dict or (schema and obj.get("schema") != schema):
         return False
     keys = obj.keys() - {"schema"}
+    if kind in ("choice", "resonance"):
+        if keys != {"trace"}:
+            return False
+        cue = obj["trace"]
+        if cue is None:
+            return True
+        if type(cue) is not dict or type(cue.get("turn")) is not int:
+            return False
+        fields = {"axis", "topic", "act", "turn"}
+        fields.update({"why"} if kind == "choice" else {"kind", "feedback"})
+        if cue.keys() != fields or any(type(cue[k]) is not str for k in fields - {"turn"}):
+            return False
+        if kind == "choice":
+            return cue["axis"] in ("taste", "stance")
+        return cue["axis"] in ("pace", "wit", "empathy", "rapport") and cue["kind"] in ("uptake", "friction")
     if kind == "organic":
         return (keys == {"verdict", "scene", "direction"} and all(type(obj[k]) is str for k in keys)
                 and obj["verdict"] in ("support", "counter", "unrelated"))
@@ -106,7 +122,7 @@ def receipt(db, attempt, now):
 
 
 async def messages(driver, key, binding, instruction, text, check, kind, *, wrap=lambda guard: guard):
-    lane = kind if kind in ("organic", "chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
+    lane = kind if kind in ("choice", "resonance", "organic", "chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
     reason = None
 
     def recheck():

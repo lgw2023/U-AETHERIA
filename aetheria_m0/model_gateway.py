@@ -137,7 +137,7 @@ class ModelGateway:
         if binding.get("discovery_rules") == batch_protocol.SCHEMA:
             from . import care_contract as care
             from . import chapters
-            if instruction in (chapters.INSTRUCTION, chapters.REFLECTION, chapters.DECIDE):
+            if instruction in (chapters.INSTRUCTION, chapters.REFLECTION, chapters.CHOICE, chapters.RESONANCE, chapters.DECIDE):
                 from .memory import digest
                 approved = binding.get("chapter_approval")
                 base = {k: v for k, v in binding.items() if k != "chapter_approval"}

@@ -46,8 +46,30 @@ def observe(cue, prior, latest):
         return
 
 
+def trace(raw, kind, turn, latest):
+    """Transport shape has already been checked. Never retry evidence."""
+    data = record(raw, kind + "_v1")
+    cue = data["trace"]
+    if cue is None:
+        return
+    require(turn.reply and cue.pop("turn") == turn.seq)
+    if kind == "resonance":
+        observed = observe(dict(cue, why=""), turn, latest)
+        require(observed and observed["axis"] not in SELF)
+        return observed
+    require(cue["axis"] in SELF and cue["act"] != cue["why"])
+    for key, limit in (("topic", 12), ("act", 32), ("why", 48)):
+        require(safe(cue[key], limit) and len(cue[key].strip()) >= 2)
+    return dict(cue, kind="choice", feedback="", day=turn.day, session=turn.conversation,
+                refs=[turn.ref()])
+
+
 def unique(old, new):
     from .natural_recall import pairs
+    if old["axis"] in SELF and len(new["refs"]) == 1:
+        return (old["refs"][0]["source"] != new["refs"][0]["source"]
+                and old["topic"] not in new["topic"] and new["topic"] not in old["topic"]
+                and (old["act"], old["why"]) != (new["act"], new["why"]))
     if (old["session"] == new["session"] or old["day"] == new["day"] or
             old["topic"] in new["topic"] or new["topic"] in old["topic"]):
         return False
@@ -104,7 +126,7 @@ def match(persona, scope, cue, now):
     else:
         old = next((s for _, at, d in ledger.observations(db, scope)
                     if 0 <= now-at < 90*DAY and d["binding"] == auth[2] and d["profile"] == auth[3]
-                    and (s := d.get("interaction")) and s["axis"] == axis and s["kind"] != "friction"
+                    and (s := d.get("choice" if axis in SELF else "resonance") or d.get("interaction")) and s["axis"] == axis and s["kind"] != "friction"
                     and unique(s, cue) and usable(s["refs"])), None)
         if not old:
             return
@@ -114,8 +136,15 @@ def match(persona, scope, cue, now):
     texts = ledger.live_originals(db, scope, auth, refs, now)
 
     def sample(s):
-        user, reaction = (texts[r["source"]] for r in s["refs"])
-        return dict(user=user, next_user=reaction, **{k: s[k] for k in ("act", "why", "feedback", "kind")})
+        ref = s["refs"][0]
+        from .continuity import SQL, checksum
+        row = db.execute(SQL + " AND x.source_event_id=?", (*scope, *auth[:3], now, now, ref["source"])).fetchone()
+        require(row and row["dialogue"] and checksum(row["reply"]) == ref.get("reply_hash"))
+        entry = dict(user=texts[ref["source"]], assistant=row["reply"],
+                     **{k: s[k] for k in ("topic", "act", "why", "feedback", "kind")})
+        if s["axis"] not in SELF:
+            entry["next_user"] = texts[s["refs"][1]["source"]]
+        return entry
 
     return dict(axis=axis, before=sample(old), after=sample(cue)), refs, previous, old
 

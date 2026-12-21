@@ -231,15 +231,20 @@ class Core:
                     from .format_retry import receipt
                     changed = receipt(db, attempt, now)
                 elif table == "memory_batches" and attempt.startswith("review_"):
-                    # The single running extraction owns its evidence. Charge its
-                    # one optional second send as a sealed, source-free record.
+                    # Each purpose consumes its own one-shot receipt against
+                    # the same running, already sent parent.
+                    parent = attempt.removeprefix("review_")
+                    for purpose in ("choice", "resonance", "taste", "social"):
+                        if parent.startswith(purpose + "_grow_"):
+                            parent = parent.removeprefix(purpose + "_")
+                            break
                     from .batch_memory import day
                     changed = db.execute("""
                         INSERT OR IGNORE INTO memory_batches
                         SELECT ?, b.grant_id, b.binding_hash, json_extract(g.binding,'$.review_model'), ?, ?, ?, 'review_sent'
                         FROM memory_batches b JOIN continuous_grants g ON g.id=b.grant_id
                         WHERE b.attempt_id=? AND b.state='running' AND b.sent_at IS NOT NULL
-                    """, (attempt, day(now), now, now, attempt.removeprefix("review_"))).rowcount
+                    """, (attempt, day(now), now, now, parent)).rowcount
                 else:
                     changed = db.execute(f"UPDATE {table} SET sent_at=? WHERE attempt_id=? AND sent_at IS NULL AND {state}",
                                          (now, attempt)).rowcount

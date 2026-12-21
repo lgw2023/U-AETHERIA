@@ -264,8 +264,10 @@ def apply(persona, scope, permission, lines, focus, result, now):
         if witnesses:
             projection_gate.withdraw(persona.db, scope, latest, witnesses)
             return
-    if result.get("interaction") and not result.get("resolved") and not boundary:
-        observation["interaction"] = result["interaction"]
+    if not result.get("resolved") and not boundary:
+        for key in ("choice", "resonance", "interaction"):
+            if result.get(key):
+                observation[key] = result[key]
     insert(persona, scope, permission, "energy", "{}", observation,
            digest([OBSERVATION, latest.source]), now, "accepted")
     if not result.get("resolved") and not result["corrections"] and result.get("proposal"):
@@ -313,9 +315,10 @@ def retire_invalid(db, now):
                     continue
             elif extractor == OBSERVATION and data["source"] in live:
                 fixed = dict(data, refs=[r for r in refs if r["source"] == data["source"]])
-                interaction = data.get("interaction")
-                if interaction and not eligible(db, scope, auth, interaction["refs"], now):
-                    fixed.pop("interaction", None)
+                for key in ("choice", "resonance", "interaction"):
+                    interaction = data.get(key)
+                    if interaction and not eligible(db, scope, auth, interaction["refs"], now):
+                        fixed.pop(key, None)
                 if len(refs) > 1 and not data.get("responded_checked"):
                     # M5 allowed free summaries of multiple inputs.
                     fixed["summary"] = "已交流。"

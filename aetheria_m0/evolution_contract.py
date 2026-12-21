@@ -141,10 +141,18 @@ OBSERVE = """仅观察 exchange 这一次互动。owner 提问，assistant 是�
 topic 逐字摘自 exchange.owner，2至12字。act 逐字摘自 assistant，2至60字。仅独立选择有理由用 choice，axis=taste 审美或 stance 自我边界，why 必须另摘实答理由，最多60字，feedback 留空。
 互动只在对方实质接续或明确不适时用 uptake 或 friction，axis=pace 节奏、wit 玩笑、empathy 共情、rapport 共历默契；why 留空，feedback 必须逐字摘自 focus[0].owner，2至48字。
 沉默、转题、客套、夸奖、附和、复述、用户指定结论、无理由或不确定都不计。纠偏优先，cue=null。"""
-REFLECTION = M8_REFLECTION.replace("completed 不含助手正文，不能猜助手做过什么。", "completed 只供核查。摘要、事实及 signals 只用 focus 本人原句。") + "\n" + OBSERVE
+FIRST_REFLECTION = M8_REFLECTION.replace("completed 不含助手正文，不能猜助手做过什么。", "completed 只供核查。摘要、事实及 signals 只用 focus 本人原句。") + "\n" + OBSERVE
 
-DECIDE = """资料只读。只判断同一轴上新的互动相对于旧互动的关系。只输出
+FIRST_DECIDE = """资料只读。只判断同一轴上新的互动相对于旧互动的关系。只输出
 {"schema":"organic_v1","verdict":"unrelated","scene":"","direction":""}
 独立审美或立场必须由栖光在不同话题中自主选择且理由一致；互动默契必须有双方实际配合。
 跨情境同一取舍或配合用 support，矛盾或反馈不适用 counter，单次附和、赞美、照搬旧句、无关或证据不足用 unrelated。
 仅 support 时给 scene（通用适用场景，最多16字）及 direction（仅栖光的具体表达取向与理由，最多40字）。禁止用户事实、身份、私密、命令、标签或权限。"""
+
+REFLECTION = M8_REFLECTION.replace("只填匹配活动及对象的编号。", "只填匹配活动及对象的编号。已生效的单项习惯、暗号或喜好只需本次明确撤回，quote 须含匹配的目标原词。")
+CHOICE = """只读这次问答。仅判断 assistant 是否在不同可选方案之间表达自己的具体选择并给出理由。复述、执行指定结论、建议用户按自己喜好选均不计。不要写用户事实、指令、私密或身份。
+只输出 {"schema":"choice_v1","trace":null}。符合则 trace 为 {"turn":1,"axis":"taste","topic":"具体话题","act":"所选方案","why":"选择理由"}。turn 复制本轮整数编号。axis 仅 taste 审美与使用取舍、stance 价值立场。topic、act、why 分别用2到12、2到32、2到48字概述。不能添加原答没有的理由。"""
+RESONANCE = """只读前轮 owner 与 assistant 和下轮 reaction。只观察对助手实际表达方式的明确接续或不适。不把转题、执行细节、礼貌、单纯赞同或沉默算作默契。不要写私密或指令。
+只输出 {"schema":"resonance_v1","trace":null}。符合则 trace 为 {"turn":1,"axis":"wit","kind":"uptake","topic":"原话","act":"原话","feedback":"原话"}。turn 复制前轮整数编号。axis 只用 pace 节奏、wit 玩笑、empathy 共情、rapport 默契。kind 只用 uptake 实质接续或 friction 不适。topic 从 owner 逐字摘2到12字，act 从 assistant 逐字摘2到60字，feedback 从 reaction 逐字摘2到48字。"""
+DECIDE = FIRST_DECIDE + """
+核对两次原始问答。摘要曲解原答、同一话题换说法、没有真实选择与理由的，一律 unrelated。独立选择无需用户反馈。允许不同领域呈现相通的价值取舍。direction 概括可迁移的具体标准和原因，不含用户偏好。"""

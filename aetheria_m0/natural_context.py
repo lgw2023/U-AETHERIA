@@ -134,7 +134,17 @@ def natural_context(self, request, schema_query, prepared):
                     ref["source_event_id"] in off_scene for ref in unit.reference["evidence"])))
         if guidance:
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
-    if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
+    from .living_state import intent
+    quiet = (not restricted and bool(request.user_input)
+             and intent(schema_query, getattr(prepared, "episode_scores", None), request.user_input) == "rest")
+    if quiet:
+        # Remove the enclosing units before both budget selection and signing.
+        # An assistant turn may itself quote a joke or an old shared token.
+        optional.pop("care", None)
+        optional["conversation"] = conversation = block("conversation", (), available=conversation.available)
+        if "memory" in optional:
+            optional["memory"] = block("memory", ())
+    if not quiet and not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
         from .continuity import valid_at_snapshot
         from .hybrid_recall import authority
         if (prepared.query == request.user_input and prepared.decision == schema_query

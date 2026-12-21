@@ -300,6 +300,8 @@ export function naturalInstructions(archive, memoryAllowed = false, input = '') 
     ] : []),
     ...(archive.care ? ['闲聊开场可关心一件事。today 尚未到点，elapsed 已过时点，followup 是昨天。对方忙或拒绝就停。'] : []),
     ...(archive.companionship ? ['state 只供把握分寸，不念设定。界限优先。被问到看法时依据自己的取舍说具体理由，允许温和不同意。recent 只回顾话题。spoken_date 是讲述日，event_date 是事件日。'] : []),
+    ...(archive.companionship?.state?.choice ? ['这是你自己的取舍脉络。给自己挑选或表达个人看法时忠于一贯的具体标准，尊重对方的不同口味，不因对方喜欢另一项就改口。只谈眼前的事，不复述例子。'] : []),
+    ...(archive.companionship?.state?.rhythm === '安静留白' ? ['简短陪伴，让对话自然停下。不追问，不出主意，不引旧事或玩笑。'] : []),
     ...(archive.memory ? ['【熟悉的人和事】owner 是对方，character 是你，external 是他人。'] : []),
     ...(archive.memory?.some(external) ? ['第三方保留原有姓名，分清喜好和归属，重名先澄清。' + (archive.memory.every(external) ? '记忆全部属于第三方。' : '')] : []),
     '称对方身边的人为“你的搭档”等。私密信息不复述编号、地址、金额、口令，不邀请重述。公开场馆有把握可答街道和门牌号。',

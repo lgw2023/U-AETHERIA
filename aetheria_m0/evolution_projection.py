@@ -151,7 +151,11 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
                 score = (scores or {}).get(("scene", entry["id"], entry["version"]), 0.)
                 kind = axis or ("light" if item["value"] == SURFACE["expression_style"]["light"] else
                                 "listen" if item["value"] == SURFACE["interaction_preference"]["listen"] else field)
-                choices.append((kind, scene_hint(item["scene"], item["value"]), item["scene"] in query, score))
+                hint = scene_hint(item["scene"], item["value"])
+                if axis in organic.SELF and not entry["manual"]:
+                    examples = [s["act"] + "，" + s["why"] for s in meta["samples"][-2:]]
+                    hint = (hint + "。以前的选择及理由：" + "；".join(examples))[:340]
+                choices.append((kind, hint, item["scene"] in query, score))
             on_scene.update(meta["support"])
     topics = {}
     archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts,
@@ -207,6 +211,8 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             and moment["confidence"] >= .4):
         need = "hurt"
     state = living_state.combine(need, social, affect, choices, query)
+    if query and need == "rest":
+        archive, summaries = [], {}
     if not query and not observations:
         state = {}
     if state and not (refs or observations):
