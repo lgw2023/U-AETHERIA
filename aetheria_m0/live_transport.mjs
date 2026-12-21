@@ -280,7 +280,7 @@ export function naturalInstructions(archive, memoryAllowed = false) {
       (!memoryAllowed ? '未授权读取长期记忆。' : archive.save_mode === 'conditional' ? '有条件的自动保存。'
         : archive.save_mode === 'review' ? '候选需要审核。' : '没有自动保存依据。'),
     ...(archive.no_retention ? ['本条整条不写入长期记忆，不声称已删除聊天记录。'] : []),
-    '【答复依据】相关摘录不等于命中。问及的具体事实若缺证据，整句回答范例：「我不清楚。」到此结束。',
+    '【答复依据】相关摘录不等于命中，不要断言用户从未提过。缺证时完整答复示例「我不清楚。」',
     ...(archive.CURRENT_EMOTION_STYLE ? ['CURRENT_EMOTION_STYLE 仅影响语气。'] : []),
   ].join('\n')
 }
