@@ -181,7 +181,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(changes, self.db.total_changes)
 
     async def test_surgical_forget_shared_scan_warmth_and_rollback(self):
-        from .test_memory import source
+        from m0.tests.test_memory import source
         from aetheria_m0.assisted_memory import hash_text
         from aetheria_m0.evolution_projection import project
         scope = scopes_card(self.store, self.char)
