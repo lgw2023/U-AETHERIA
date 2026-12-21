@@ -321,7 +321,7 @@ def excerpt(point, originals, counts):
     return quote
 
 
-def project(db, scope, query, include, originals):
+def project(db, scope, query, include, originals, off_scene):
     row = latest(db, scope)
     if not row or row["status"] != "accepted":
         return []
@@ -332,6 +332,11 @@ def project(db, scope, query, include, originals):
     terms = pairs(query)
 
     counts = Counter(p["source"] for g in data["groups"] for p in g["points"])
+    # The same preference can also arrive as a context-free summary, excerpt
+    # or typed memory. Keep the source boundary local to this projection.
+    for g in data["groups"]:
+        if g["kind"] == "chapter" and g["topic"] not in query and not terms & pairs(g["topic"]):
+            off_scene.update(p["source"] for p in g["points"])
 
     def rank(g):
         # A shared project name outweighs incidental wording in an unrelated note.
@@ -345,7 +350,11 @@ def project(db, scope, query, include, originals):
         lane = [g for g in data["groups"] if (g["kind"] == "chapter") == chapter]
         count = 0
         for g in sorted(lane, key=rank, reverse=True):
-            points = g["points"]
+            points = [p for p in g["points"] if p["source"] not in off_scene
+                      or (p["layer"] == "fact" and g["kind"] != "preference"
+                          and (p.get("event_date") or terms & pairs(p["text"])))]
+            if not points:
+                continue
             if len(points) > 10:
                 relevant = sorted(points[1:-1], key=lambda p: (len(terms & pairs(p["text"])), p["day"]), reverse=True)
                 points = [points[0], *sorted(relevant[:8], key=lambda p: p["day"]), points[-1]]

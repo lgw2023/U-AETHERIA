@@ -94,7 +94,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertIn("archive", snap.document["companionship"])
         self.assertIn("先听环境声", str(snap.document["companionship"]["tone"]))
         unrelated = await self.ask(replace(self.request, user_input="水彩画要留边吗？"))
-        self.assertNotIn("先听环境声", str(unrelated.document["companionship"]["tone"]))
+        self.assertNotIn("先听环境声", str(unrelated.document))
         self.assertNotIn(self.lines[0].source, str(snap.document))
         for sql in ("UPDATE continuous_grants SET enabled=0", "UPDATE conversations SET context_generation=2",
                     "UPDATE characters SET permission_version=2"):
@@ -168,6 +168,30 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             seen.extend(r for r in selected if r.seq > cursor)
             cursor = selected[-1].seq
         self.assertEqual(seen, sample)
+
+    async def test_scene_bound_choice_does_not_return_via_another_context_block(self):
+        scope = scopes_card(self.store, self.char)
+        text = "摄影册我改成满版连排了。"
+        event = self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        line = next(r for r in continuity.sources(self.store, self.request,
+                    continuity.grant(self.store, self.request)) if r.source == event)
+        raw = dict(schema=chapters.SCHEMA, evidence=[1], proposal=None, groups=[
+            dict(topic="摄影册", kind="chapter", interpretation=None, points=[
+                dict(id=1, layer="feeling", quote="改成满版连排了")])])
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, [line], chapters.parse(json.dumps(raw), [line]),
+                          self.now, new_id())
+            ledger.apply(self.persona, self.pair, 1, [line], [line],
+                         dict(positive=False, mood="neutral", summary=text, corrections=[]), self.now)
+        from aetheria_m0.evolution_projection import project
+        other = replace(self.request, user_input="水彩画怎么留边？")
+        blocked = set()
+        project(self.store, other, self.now, True, off_scene=blocked)
+        self.assertEqual(blocked, {event})
+        self.assertNotIn("满版连排", str((await self.ask(other)).document))
+        related = replace(self.request, user_input="摄影册用的哪种排法？")
+        self.assertIn("满版连排", str((await self.ask(related)).document))
 
     def test_question_cannot_supply_a_title_point_or_proposal(self):
         lines = [replace(self.lines[0], text="帮我捋一下早餐变化"),

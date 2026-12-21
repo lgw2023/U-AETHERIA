@@ -72,6 +72,7 @@ def natural_context(self, request, schema_query, prepared):
         "conversation": conversation,
     }
     structured = None
+    off_scene = set()
     if route_memory_enabled(request.route):
         projected = []
         if schema_query is not None:
@@ -100,7 +101,12 @@ def natural_context(self, request, schema_query, prepared):
             if candidate:
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
-        guidance = project(self.store, request, timestamp, not conversation.units)
+        guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene)
+        if off_scene:
+            optional["memory"] = block("memory", (
+                unit for unit in optional["memory"].units
+                if unit.reference["section"] != "preference" or not any(
+                    ref["source_event_id"] in off_scene for ref in unit.reference["evidence"])))
         if guidance:
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
     if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
@@ -110,6 +116,8 @@ def natural_context(self, request, schema_query, prepared):
                 and prepared.index.current(authority(self.store, request), timestamp)):
             notes, covered = [], set()
             for item, refs in prepared.episodes:
+                if any(r["source"] in off_scene for r in refs):
+                    continue
                 if item["kind"] == "episode" and (conversation.units or "companionship" in optional):
                     continue
                 if (item["kind"] == "excerpt" and refs[0]["source"] in covered

@@ -24,7 +24,7 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
-def project(store, request, now, opening):
+def project(store, request, now, opening, *, off_scene=None):
     db, persona = store.db, store.persona
     scope = request.scope[:2]
     auth = ledger.active(db, scope)
@@ -64,20 +64,25 @@ def project(store, request, now, opening):
         if meta.get("suspended"):
             continue
         item = json.loads(raw)
-        if field in ("habit", "interest"):
+        if field in SURFACE or field in ("habit", "interest"):
             # A shared style word or a similar activity is insufficient. Omit
             # the trait and its receipt entirely without the reviewed scene.
             scene = item["scene"].removesuffix("时").strip()
-            if len(scene) < 2 or scene not in request.user_input:
+            if len(scene) < 2 or scene not in (request.user_input or ""):
                 continue
         if include(meta):
             traits.append([candidate["id"], candidate["version"]])
             deep |= bool(meta.get("chapter"))
             hints.append(scene_hint(item["scene"], item["value"]))
+    # Never export the archive to the separate proactive purpose.
+    if off_scene is None:
+        off_scene = set()
+    archive = chapters.project(db, scope, request.user_input, include, originals, off_scene) if request.user_input else []
     days, mood_seen = set(), False
     for _, _, data in ledger.observations(db, scope):
         conversation = data["conversation"]
-        summary = opening and conversation != auth[0] and len(summaries) < 4 and conversation not in summaries
+        summary = (opening and conversation != auth[0] and len(summaries) < 4 and conversation not in summaries
+                   and not any(r["source"] in off_scene for r in data["refs"]))
         warm = data["positive"] and len(days) < 7 and data["day"] not in days
         if mood_seen and not summary and not warm:
             continue
@@ -95,8 +100,6 @@ def project(store, request, now, opening):
             break
     if tone := ledger.warmth(len(days)):
         hints.append(tone)
-    # Never export the archive to the separate proactive purpose.
-    archive = chapters.project(db, scope, request.user_input, include, originals) if request.user_input else []
     if hints or summaries or archive:
         payload = dict(tone=hints, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])
         if archive:
