@@ -13,5 +13,6 @@
 - (void)load:(id<DockChatService>)service query:(NSString *)query;
 - (CGFloat)arrange:(CGFloat)width height:(CGFloat)height;
 - (NSInteger)indexAt:(NSPoint)point;
+- (NSInteger)parentOfStar:(NSUInteger)index; // -1 for a cluster hub
 - (void)highlight:(NSInteger)index;
 @end

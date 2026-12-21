@@ -399,23 +399,23 @@ static BOOL hudSheet(NSString *dir, NSDictionary *images) {
     });
 }
 
-enum SheetKind { Markdown, Slash, Stars, Sound, Notes, Scale };
+enum SheetKind { Markdown, Slash, Stars, Sound, Notes, Scale, Organic };
 
 static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
-    BOOL markdown = kind==Markdown;
+    BOOL markdown = kind==Markdown, organic = kind==Organic, atlas = kind==Scale || organic;
     NSString *file = @[@"markdown-code.png",@"slash-ephemeral.png",@"constellation.png",
-        @"soundscape-focus.png",@"notes-voice-slash.png",@"constellation-scale.png"][kind];
-    int columns = (kind==Stars || kind==Scale) ? 3 : 2;
-    int rows = kind==Stars ? 1 : 2;
-    int height = kind==Scale ? 1024 : kind==Stars ? 1000 : 716;
+        @"soundscape-focus.png",@"notes-voice-slash.png",@"constellation-scale.png",@"constellation-organic.png"][kind];
+    int columns = (kind==Stars || atlas) ? 3 : 2;
+    int rows = organic ? 3 : kind==Stars ? 1 : 2;
+    int height = organic ? 1100 : kind==Scale ? 1024 : kind==Stars ? 1000 : 716;
     int width = kind==Sound ? 688 : 496;
     __block BOOL ok = YES;
     NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
     BOOL written = sheet([dir stringByAppendingPathComponent:file],kind==Sound ? width : (width+1)*columns-1,
                          (height+1)*rows-1,^(CGContextRef c) {
         for (int row=0;row<rows;++row) for (int col=0;col<(kind==Sound ? 1 : columns);++col) {
-            BOOL light = kind==Stars ? col>0 : row, white = kind==Stars && col==2;
-            BOOL blade = (markdown && col) || kind==Stars || kind==Scale;
+            BOOL light = kind==Stars ? col>0 : row, white = organic ? row==2 : kind==Stars && col==2;
+            BOOL blade = (markdown && col) || kind==Stars || atlas;
             PerchView *view = [[PerchView alloc] initWithImages:images];
             NSRect frame = NSMakeRect(0,0,blade ? 484 : 448,blade ? height-28 : 552+(view.dualPose ? perch::restInset : 0));
             NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
@@ -426,7 +426,7 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
             view.motionPaused = YES;
             view.materialMode = light ? PerchLight : PerchDark;
             view.dockSide = row ? PerchLeft : PerchRight;
-            DockMockChatService *service = kind==Scale ? scaleArchive(col==0) : [DockMockChatService new];
+            DockMockChatService *service = atlas && !(organic && !col) ? scaleArchive(col==0) : [DockMockChatService new];
             if (markdown) {
                 [service createConversation];
                 [service appendOpening:[[DockMessage alloc] initWithText:DockCodeDemo() fromUser:NO memory:nil]];
@@ -436,23 +436,23 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
             chat.blade = blade;
             view.expansion = 1;
             [view layoutSubtreeIfNeeded];
-            if (kind==Stars || kind==Scale) {
+            if (kind==Stars || atlas) {
                 NSButton *b = findButton(chat,@"记忆星匣");
                 [b sendAction:b.action to:b.target];
                 NSSegmentedControl *mode = [chat valueForKey:@"mode"];
                 NSTextField *search = [chat valueForKey:@"search"];
-                search.stringValue = kind==Scale ? @"" : col==2 ? @"薄荷" : col==1 ? @"听雨" : @"";
+                search.stringValue = atlas ? @"" : col==2 ? @"薄荷" : col==1 ? @"听雨" : @"";
                 mode.selectedSegment = 1;
                 [mode sendAction:mode.action to:mode.target];
                 DockConstellation *sky = [chat valueForKey:@"sky"];
-                if (kind==Scale) {
+                if (atlas) {
                     if (col==2) {
                         NSButton *chip = findButton(sky,@"旅行手帐");
                         [chip sendAction:chip.action to:chip.target];
                         sky = [chat valueForKey:@"sky"];
                     }
-                    if (sky.targets.count!=(col==0 ? 0 : col==1 ? 36 : 12)) ok = NO;
-                    if (col) [sky highlight:5];
+                    if (sky.targets.count!=(col==0 ? (organic ? 9 : 0) : col==1 ? 36 : 12)) ok = NO;
+                    if (col && (!organic || col==2)) [sky highlight:5];
                 } else {
                     [sky highlight:col==2 ? 8 : col==1 ? 5 : 0];
                     if (!sky.matches.count) ok = NO;
@@ -770,7 +770,7 @@ int main() {
         }
         if (images[@"expandedAvatarImage"] && !contacts([args[1] stringByDeletingLastPathComponent],images)) return 1;
         NSString *dir = [args[1] stringByDeletingLastPathComponent];
-        if (!hudSheet(dir,images) || !chatSheet(dir,images,Scale)) return 1;
+        if (!hudSheet(dir,images) || !chatSheet(dir,images,Scale) || !chatSheet(dir,images,Organic)) return 1;
         for (SheetKind kind : {Markdown,Slash,Stars,Sound,Notes}) if (!chatSheet(dir,images,kind)) return 1;
         if (!focusSheet(dir,images) || !feedSheets(dir,images) || !proactive(dir,images) || !expressions(dir,images)) return 1;
         for (int pair : {0,1,2,3,4,5,6,7}) {

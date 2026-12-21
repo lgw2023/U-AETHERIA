@@ -1745,13 +1745,13 @@ void chaos(ScalePanel *p, PerchView *v, DockRuntimeServices *services) {
         assert(p.expanded && p.isKeyWindow && !p.blade);
         @autoreleasepool {
             [p toggleBlade];
-            spin(.03);
-            // A first frame rounded to whole points may still have the initial width.
-            for (int i=0; i<8 && NSWidth(p.frame)==perch::expandedWidth && [p valueForKey:@"transition"]; ++i)
-                spin(.005);
-            if (!(NSWidth(p.frame)>perch::expandedWidth && [p valueForKey:@"transition"]))
-                NSLog(@"round %d, frame %@ transition %@ paused %d expanded %d",round,NSStringFromRect(p.frame),[p valueForKey:@"transition"],v.motionPaused,p.expanded);
-            assert(NSWidth(p.frame)>perch::expandedWidth && [p valueForKey:@"transition"]);
+            // Sample the actual spring before a queued screen reflow can
+            // finish the animation. Screen-change handling is tested separately.
+            NSTimer *bladeTimer = [p valueForKey:@"transition"];
+            assert(bladeTimer.valid);
+            [NSThread sleepForTimeInterval:.03];
+            [bladeTimer fire];
+            assert(NSWidth(p.frame)>perch::expandedWidth && NSWidth(p.frame)<NSWidth(perch::bladeFrame(p.dockAnchor.safeFrame,v.dockSide)) && bladeTimer.valid);
             [p toggleBlade];
             NSMenuItem *item = [NSMenuItem new];
             item.tag = v.dockSide==PerchLeft ? PerchRight : PerchLeft;
@@ -2443,10 +2443,23 @@ static void testAcoustics() {
 
 static void checkSky(DockConstellation *sky) {
     NSRect safe = NSInsetRect(sky.bounds,5,5);
-    NSUInteger visible = 0;
+    NSUInteger visible = 0, angled = 0, forks = 0;
     for (NSUInteger i=0;i<sky.targets.count;i++) {
         NSRect box = sky.targets[i].rectValue, label = sky.labelRects[i].rectValue;
         assert(NSContainsRect(safe,box));
+        NSInteger parent = [sky parentOfStar:i];
+        if (i%12==0) assert(parent==-1);
+        else {
+            assert(parent>=0 && (NSUInteger)parent<i && (NSUInteger)parent/12==i/12);
+            NSRect other = sky.targets[parent].rectValue;
+            if (fabs(NSMidX(box)-NSMidX(other))>6 && fabs(NSMidY(box)-NSMidY(other))>6) ++angled;
+        }
+        NSUInteger children = 0;
+        for (NSUInteger j=0;j<sky.targets.count;++j) {
+            if ([sky parentOfStar:j]==(NSInteger)i) ++children;
+            if (j!=i) assert(!NSIntersectsRect(box,sky.targets[j].rectValue));
+        }
+        if (children>=2) ++forks;
         assert([sky indexAt:NSMakePoint(NSMidX(box),NSMinY(box)+14)]==(NSInteger)i);
         if (NSIsEmptyRect(label)) continue;
         visible++;
@@ -2457,6 +2470,7 @@ static void checkSky(DockConstellation *sky) {
         }
     }
     assert(visible>=3 && visible<sky.targets.count);
+    assert(forks>=sky.targets.count/12 && angled>=sky.targets.count/2);
 }
 
 static void testDiscard() {
@@ -2529,6 +2543,26 @@ static void testScaleArchive() {
     press(sky,@"清除筛选");
     sky = [chat valueForKey:@"sky"];
     assert(!search.stringValue.length && [layout isEqual:sky.targets]);
+    sky.preview = nil; // Test arbitrary dimensions independently of the surrounding archive.
+    for (CGFloat width : {240.,280.,320.,336.,364.,412.}) for (CGFloat height : {280.,520.,810.})
+        for (NSString *topic in @[@"",sky.firstMatch.conversationID]) @autoreleasepool {
+            sky.topic = topic.length ? topic : nil;
+            [sky load:[chat valueForKey:@"service"] query:@""];
+            CGFloat h = [sky arrange:width height:height];
+            sky.frame = NSMakeRect(0,0,width,h);
+            NSArray *fixed = sky.targets;
+            assert(fixed.count==(topic.length ? 12 : 36));
+            checkSky(sky);
+            for (NSUInteger i=0;i<fixed.count;++i) {
+                [sky highlight:i];
+                assert(!NSIsEmptyRect(sky.labelRects[i].rectValue) && [fixed isEqual:sky.targets]);
+                checkSky(sky);
+            }
+            [sky highlight:-1];
+            NSArray *labels = sky.labelRects;
+            sky.light = !sky.light;
+            assert([sky arrange:width height:height]==h && [fixed isEqual:sky.targets] && [labels isEqual:sky.labelRects]);
+        }
     [sky load:scaleArchive(YES) query:@""];
     assert([sky arrange:336 height:330]>=160 && !sky.targets.count && !sky.firstMatch);
 }
@@ -2615,6 +2649,13 @@ static void testStars() {
     for (NSUInteger i=0;i<layout.count;++i) {
         NSRect box = sky.targets[i].rectValue;
         assert(NSContainsRect(sky.bounds,box));
+        NSRect label = sky.labelRects[i].rectValue;
+        assert(!NSIsEmptyRect(label) && NSContainsRect(sky.bounds,label));
+        assert([sky indexAt:NSMakePoint(NSMidX(label),NSMidY(label))]==(NSInteger)i);
+        for (NSUInteger j=0;j<layout.count;++j) {
+            assert(!NSIntersectsRect(label,sky.targets[j].rectValue));
+            if (i!=j) assert(!NSIntersectsRect(label,sky.labelRects[j].rectValue));
+        }
         assert([sky indexAt:NSMakePoint(NSMidX(box),NSMinY(box)+14)]==(NSInteger)i);
         for (NSUInteger j=0;j<i;++j) assert(!NSIntersectsRect(box,sky.targets[j].rectValue));
     }
@@ -2658,7 +2699,7 @@ int main() {
         testAcoustics();
         @autoreleasepool { testDiscard(); }
         testScaleArchive();
-        puts("PASS mirrored HUD bounds, 36-star label lanes, topic reset, RMS/DC/dB, crossfades and chime tail");
+        puts("PASS mirrored HUD bounds, organic branches, 36/12-star bounds and labels, topic reset, RMS/DC/dB, crossfades and chime tail");
         if (args.count>1 && [args[1] isEqual:@"--m91"]) return 0;
         testVoiceAndNotes();
         puts("PASS note cap, copy, unpin, jump, slash viewport, voice stream, draft and Esc priority");
