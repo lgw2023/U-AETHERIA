@@ -127,6 +127,9 @@ func auditBooks(_ player: StageH6, _ pass: ReadingPass, _ out: URL) throws {
             slot == nil ? 0 : 0.82 + 0.17 * sin(Double(frame) * 0.26), 1 / 120)
         }
         let shot = try sample(player, pass, pages, act, 540)
+        for j in stride(from: 3, to: 540 * 16 * 4, by: 4) {
+          try require(shot.rgba[j] == 0, "opaque canvas edge")
+        }
         try file.write(contentsOf: Data(shot.rgba))
       }
     }

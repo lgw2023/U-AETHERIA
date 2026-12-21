@@ -22,6 +22,14 @@ func run() throws {
   }
   let pass = try ReadingPass(player, scene)
   let before = try player.sample(Pose(), Affect())
+  try autoreleasepool {
+    let restore = try player.borrowStream()
+    defer { restore() }
+    try refused("second spill") { _ = try player.borrowStream() }
+    let check = try player.sample(Pose(), Affect())
+    try require(check.rgba == before.rgba, "alternate stream")
+  }
+  try require(player.canBorrow, "spill retirement")
   try refused("wrong issuer") { _ = try BookScene.open(url(5), url(4), player.stage) }
   try refused("other signed artifact") { _ = try BookScene.open(url(3), url(6), player.stage) }
   try Budget.admit(Budget.target - 2, 1, 1)

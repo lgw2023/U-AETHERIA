@@ -68,6 +68,7 @@ enum Reading: Int {
 }
 
 struct Budget {
+  static let spare = 30 * 16384
   static let target = 39 * MiB / 2
   static func admit(_ old: Int, _ next: Int, _ temporary: Int) throws {
     try require(

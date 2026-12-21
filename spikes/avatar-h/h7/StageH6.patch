@@ -1,11 +1,35 @@
 --- StageH6.swift
 +++ StageH6.swift
-@@ -277 +277 @@
+@@ -24 +24,15 @@
+-    private let stream: MTLBuffer
++    private var stream: MTLBuffer
++    private weak var extra: MTLBuffer?
++    var canBorrow: Bool { extra == nil }
++    func borrowStream() throws -> () -> Void {
++        let original = stream
++        let gpu = queue.device
++        let size = gpu.heapBufferSizeAndAlign(length:original.length, options:.storageModeShared).size
++        try require(canBorrow && Budget.aligned(size) <= Budget.spare, "spill preflight")
++        guard let buffer = gpu.makeBuffer(length:original.length,options:.storageModeShared),
++              buffer.allocatedSize <= Budget.spare else { throw Failure("spill") }
++        stream = buffer
++        extra = buffer
++        meshKey = nil
++        return { self.stream = original; self.meshKey = nil }
++    }
+@@ -217,2 +231,2 @@
+-    // Exactly one writer. The caller fences against completion before reusing
+-    // the stream or the single composition surface.
++    // Shared CPU writes require a free stream. Composition stays on the
++    // same ordered Metal queue with tracked hazards.
+@@ -238,0 +253 @@
++        pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+@@ -277 +292 @@
 -        let cache = painted && (affect.plate > 0 || affect == Affect())
 +        let cache = painted && (affect.plate > 0 || affect == Affect() || pose.mouth > 0)
-@@ -344 +344 @@
+@@ -344 +359 @@
 -                paint("s"+Painted.speech[slot],1,"mouth")
 +                paint("s"+Painted.speech[slot],pose.mouth,"mouth")
-@@ -349 +349 @@
+@@ -349 +364 @@
 -        if !cache && affect != Affect() {
 +        if affect.plate == 0 && affect != Affect() {
