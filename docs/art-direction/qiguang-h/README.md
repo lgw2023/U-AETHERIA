@@ -1,6 +1,6 @@
 # 栖光 H 系列 · 独立 Metal 半身预览
 
-[H8A 架构冻结 · 全身与衣装契约](h8-fullbody.md) · [R03 正面母版待视觉签收](h8a-front.md) · [二次考古与 H04 层表](h8-evidence.md) · [公开量尺](h8-ruler.svg)
+[H8A 架构冻结 · 全身与衣装契约](h8-fullbody.md) · [R03 正面母版已视觉签收](h8a-front.md) · [二次考古与 H04 层表](h8-evidence.md) · [公开量尺](h8-ruler.svg)
 
 [H6D 已结项 · 微转头与 Retina 签收](h6d.md) · [历史测量](h6d-history.md) · [双锚精绘单](h6d-art.md)
 
