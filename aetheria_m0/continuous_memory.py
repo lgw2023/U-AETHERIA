@@ -914,9 +914,9 @@ class ContinuousMemory(AssistedMemory):
                 self.preempt("clock_changed")
                 self.db.execute("UPDATE cognition_opportunities SET status='clock_changed' WHERE scope_id=? AND status='pending'",
                                 (setting["id"],))
-                self.db.execute("UPDATE cognition_scopes SET after_seq=? WHERE id=?",(self.boundary(),setting["id"]))
                 grant = self.grant(setting)
-                if grant and self.clock()<grant["starts_at"]:
+                # after_seq is an authorization cut, never a clock watermark.
+                if grant and not batch_memory.enabled(grant) and self.clock()<grant["starts_at"]:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=?",(grant["id"],))
 
     def surface_changed(self):

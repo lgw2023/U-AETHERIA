@@ -45,14 +45,18 @@ def discover(store, operation, clock=now_ms):
         db.execute("UPDATE memory_inbox SET quiet_since=? WHERE scope_id=? AND state='pending'", (now,row["id"]))
     if current_only(row["content"]):
         return
-    if now < max(row["opened_at"],row["received_at"]) or now-row["received_at"]>=DAY:
-        return
     grant = db.execute("""SELECT id,json_extract(binding,'$.purpose') AS purpose,
                        json_extract(binding,'$.discovery_rules') AS rules FROM continuous_grants
-                       WHERE scope_id=? AND enabled=1 AND starts_at<=? AND after_seq<?
+                       WHERE scope_id=? AND enabled=1 AND (starts_at<=? OR
+                       (expires_at=0 AND json_extract(binding,'$.discovery_rules')='memory_batch_v1')) AND after_seq<?
                        AND (expires_at>? OR (expires_at=0 AND ((? AND json_extract(binding,'$.dev_unlimited')=1)
                            OR json_extract(binding,'$.discovery_rules')='memory_batch_v1')))""",
                        (row["id"], now, row["history_seq"], now, getattr(store.memory,"dev_continuous",False))).fetchone()
+    # discover runs in the completion transaction. The inbox primary key and
+    # batch_scope trigger fence replay and pre-consent history, even across sleep.
+    durable = bool(store.memory.batch and grant and grant["rules"] == "memory_batch_v1")
+    if not durable and (now < max(row["opened_at"], row["received_at"]) or now-row["received_at"] >= DAY):
+        return
     rules = RULES
     structured = getattr(store.memory, "schema_pipeline", False)
     if structured:
@@ -63,7 +67,7 @@ def discover(store, operation, clock=now_ms):
                 db.execute("""INSERT INTO memory_inbox VALUES (?,?,?,?,?,?,?,'pending',NULL,NULL)
                               ON CONFLICT(source_event_id) DO NOTHING""",
                            (row["source_event_id"], row["id"], grant["id"], hash_text(row["content"]),
-                            now, now, row["received_at"] + DAY))
+                            now, now, 0))
             elif (store.memory.category_policy and db.execute(
                     "SELECT json_type(binding,'$.policy')='object' FROM continuous_grants WHERE id=?",
                     (grant["id"],)).fetchone()[0] and (full_message_claim.SENSITIVE.search(row["content"])

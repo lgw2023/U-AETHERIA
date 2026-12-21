@@ -103,6 +103,7 @@ class Scheduler:
         d = self.driver
         if (
             (self.task and not self.task.done())
+            or now < grant["starts_at"]
             or setting["mode"] != "local"
             or d.active
             or d.core.active
@@ -115,12 +116,12 @@ class Scheduler:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             self.db.execute(
-                "UPDATE memory_inbox SET state='expired' WHERE state='pending' AND expires_at<=?", (now,)
+                "UPDATE memory_inbox SET state='expired' WHERE state='pending' AND expires_at>0 AND expires_at<=?", (now,)
             )
             group = self.db.execute(
                 """SELECT scope_id FROM memory_inbox WHERE grant_id=? AND state='pending'
                 GROUP BY scope_id HAVING count(*)>=4 OR max(quiet_since)<=?
-                ORDER BY min(finished_at) LIMIT 1""",
+                ORDER BY min(rowid) LIMIT 1""",
                 (grant["id"], now - 45000),
             ).fetchone()
             if not group:
@@ -142,7 +143,7 @@ class Scheduler:
             )
             rows = self.db.execute(
                 """SELECT source_event_id FROM memory_inbox
-                WHERE grant_id=? AND scope_id=? AND state='pending' ORDER BY finished_at,rowid LIMIT 4""",
+                WHERE grant_id=? AND scope_id=? AND state='pending' ORDER BY rowid LIMIT 4""",
                 (grant["id"], group[0]),
             ).fetchall()
             self.db.executemany(
@@ -183,7 +184,7 @@ class Scheduler:
                 or row["scope_id"] != rows[0]["scope_id"]
                 or scope[:2] != d.scope_of(setting)[:2]
                 or row["source_no"] != len(sources) + 1
-                or not row["finished_at"] <= now < row["expires_at"]
+                or (row["expires_at"] and not row["finished_at"] <= now < row["expires_at"])
                 or stamp
                 != tuple(original[k] for k in ("permission_version", "conversation_version", "context_generation"))
                 or hash_text(raw["content"]) != row["source_hash"]
