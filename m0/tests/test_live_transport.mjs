@@ -253,6 +253,12 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   assert.match(followup, /不推断对方说过没有，不补原因或追问/)
   assert.doesNotMatch(naturalInstructions({ ...thread, episodes: [{}] }, true), /完整回复只说一句/)
   assert.match(followup, /不延续旧争辩/)
+  const afterQuestion = naturalInstructions({ ...thread, turns: [{ entries: [
+    { role: 'user', text: '回来了。' }, { role: 'assistant', text: '有消息了吗？' },
+  ] }] }, true)
+  assert.match(afterQuestion, /不要接连发问/)
+  assert.match(afterQuestion, /不追问细节/)
+  assert.doesNotMatch(followup, /不要接连发问/)
   assert.match(empty, /【本轮输入】/)
   assert.match(naturalInstructions({ ...doc, turns: [], episodes: [{}] }, true), /相关摘录不等于命中/)
   assert.match(empty, /街道和门牌号/)

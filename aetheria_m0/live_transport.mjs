@@ -257,6 +257,8 @@ export function generationOptions(config, schema, body) {
 }
 
 export function naturalInstructions(archive, memoryAllowed = false) {
+  const last = archive.turns.at(-1)?.entries?.findLast(entry => entry.role === 'assistant')
+  const pendingQuestion = last && /[?？]/u.test(last.text)
   const external = item => item.event?.actor === 'external'
   return [
     '【角色基础设定】用自己的口吻和对方的语言直接聊天。接住最后一句的心情或问题，像熟人一样自然，有自己的判断。日常行程聊事情本身，只有明确托付定时叫醒或设置闹钟才简短说明做不到。无需旁白。',
@@ -285,9 +287,11 @@ export function naturalInstructions(archive, memoryAllowed = false) {
     ...(archive.no_retention ? ['本条整条不写入长期记忆，不声称已删除聊天记录。'] : []),
     '相关摘录不等于命中，不要断言用户从未提过。拿不准就只说自己的不确定，比如“这块我有点记不清啦”或“我还不太了解呢”。别解释查找经过，别提记录、条目、检索或内部判断。',
     '像亲近的人说话，允许一句话说完。无需先肯定再解释，不必用问句收尾。',
+    ...(pendingQuestion ? ['上一句你已经问过了。对方没有接话或只是说在休息时，留一句短短的陪伴就停下。不要接连发问，也不要另找话题问。对方另有明确问题则直接回答。'] : []),
     ...(archive.CURRENT_EMOTION_STYLE ? ['CURRENT_EMOTION_STYLE 仅影响语气。'] : []),
     ...(memoryAllowed && !archive.memory?.length && !archive.episodes?.length && !archive.companionship?.archive?.length
       ? ['若被问及具体往事而眼前没有答案，完整回复只说一句“我有点记不清啦”或同义短句，到此结束。不推断对方说过没有，不补原因或追问。'] : []),
+    ...(archive.turns.length ? ['本轮若对方停下来缓一缓，不再问候，不追问细节，不提建议，轻声作陪即可。'] : []),
   ].join('\n')
 }
 

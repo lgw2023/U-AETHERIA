@@ -52,6 +52,25 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         with self.db:
             chapters.save(self.persona, self.pair, 1, lines, parsed, self.now, new_id())
 
+    def test_incremental_reviews_cannot_propose_from_old_support(self):
+        cursor = self.lines[2].seq
+        support = [[r.source for r in self.lines[:3]]]
+        payload = chapters.payload(self.lines, "角色", cursor, support)
+        self.assertTrue(payload["notes_only"])
+        self.assertEqual(payload["profile"], "")
+        self.assertEqual(payload["reviewing"][0]["support"], [1, 2, 3])
+        raw = result(self.lines)
+        for p, r in zip(raw["groups"][0]["points"], self.lines):
+            p["fresh"] = r.seq > cursor
+        for limited in (True, False):
+            groups, proposals = chapters.parse(json.dumps(raw), self.lines, cursor=cursor, notes_only=limited)
+            self.assertEqual(len(groups[0]["points"]), 4)
+            self.assertFalse(proposals)
+        for wrong in (False, 1, None):
+            raw["groups"][0]["points"][-1]["fresh"] = wrong
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(raw), self.lines, cursor=cursor)
+
     def test_source_only_and_anti_drift(self):
         self.assertEqual(len(self.lines), 4)
         outgoing = chapters.payload(self.lines, "")

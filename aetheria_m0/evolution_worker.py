@@ -210,6 +210,7 @@ class Worker:
         if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
             return
         self.review_ids = list(reviews)
+        self.cursor = cursor
         self.prior = chapters.prior_layers(previous, lines)
         self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"], cursor, reviews.values()),
                    lines, (), permission, now)
@@ -271,7 +272,8 @@ class Worker:
             if chapter:
                 cohort = chapters.batch_kind(chapters.response(raw), payload["originals"])
                 parsed = True
-                result = chapters.parse(raw, lines, self.prior, issues=issues)
+                result = chapters.parse(raw, lines, self.prior, issues=issues, cursor=self.cursor,
+                                        notes_only=payload.get("notes_only", False))
                 fresh = {r.source for r, entry in zip(lines, payload["originals"]) if entry["fresh"]}
                 valid = any(p["source"] in fresh for group in result[0] for p in group["points"])
                 if not valid:

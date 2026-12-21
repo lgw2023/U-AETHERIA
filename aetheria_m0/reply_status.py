@@ -45,7 +45,10 @@ def summary(owner, mood, raw=None, *, excerpt=""):
         status = record(raw, "reply_status_v1")
         exact(status, "schema", "addressed", "topic")
         require(type(status["addressed"]) is bool and safe(status["topic"], 48) and status["topic"] in owner)
-        topic = status["topic"]
+        # A reply can address the emotion alone. Keep a verified open
+        # event as the subject, independently of the reply classification.
+        if not (excerpt and excerpt in owner and safe(excerpt, 48)):
+            topic = status["topic"]
         if status["addressed"]:
             state = "栖光已回应。"
     require(safe(topic, 48))

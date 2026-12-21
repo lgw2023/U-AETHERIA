@@ -325,7 +325,9 @@ class CareWorker:
                     care.write(self.db, scope, "plan/" + data["plan"]["proof"], through=data["through"], **result)
                 elif purpose == contract.STATUS:
                     observation = data["data"]
-                    summary = reply_status.summary(data["owner"], observation["mood"], raw)
+                    signal = observation.get("signals") or {}
+                    event = signal.get("quote", "") if signal.get("event") == "open" else ""
+                    summary = reply_status.summary(data["owner"], observation["mood"], raw, excerpt=event)
                     self.db.execute("""UPDATE evolution_candidates SET reason=? WHERE id=? AND status='accepted'""",
                         (json.dumps(dict(observation, summary=summary, responded_checked=True,
                                               addressed=json.loads(raw)["addressed"])), data["cid"]))
