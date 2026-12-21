@@ -316,6 +316,8 @@ class Scheduler:
                     if binding.get("policy"):
                         from .memory_policy import consider
                         consider(d, key, scope, permission, proposals, bases, passed)
+                        if moves and selected:
+                            batch_moves.publish(d, key, scope, permission, moves, selected, current)
                     if engine and binding.get("continuity"):
                         asyncio.get_running_loop().call_soon(engine.episodes.idle, d.core, d.scope_of(d.current()))
                     return

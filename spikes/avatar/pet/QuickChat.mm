@@ -736,7 +736,7 @@ static NSString *failure(NSString *code) {
     NSDictionary *receipt = action[@"receipt"];
     if ([current isKindOfClass:NSArray.class] ? ![current containsObject:receipt] : ![current isEqual:receipt]) return YES;
     [self clearBasis];
-    if ([receipt[@"status"] isEqual:@"conflict"]) {
+    if ([receipt[@"status"] isEqual:@"conflict"] || [receipt[@"status"] isEqual:@"plan_updated"]) {
         NSMutableDictionary *body = [_scope mutableCopy];
         body[@"binding_generation"] = _bindingGeneration;
         body[@"operation"] = action[@"operation"];
@@ -747,7 +747,7 @@ static NSString *failure(NSString *code) {
         [self rpc:@"cognition_resolve" body:body done:^(NSDictionary *r) {
             if (revision != self->_revision) return;
             self->_notice.stringValue = r[@"error"] ? @"更新已变化，请在角色记忆中核对。" :
-                ([action[@"choice"] isEqual:@"ignore"] ? @"已忽略这次更新。" : @"已确认更新。");
+                ([action[@"choice"] isEqual:@"restore"] ? @"已还原原日程。" : [action[@"choice"] isEqual:@"ignore"] ? @"已忽略这次更新。" : @"已确认更新。");
         }];
         return YES;
     }
@@ -1664,12 +1664,13 @@ static NSString *failure(NSString *code) {
                         NSString *label = @{@"queued":@"等待提取，尚未写入", @"review":@"已进入待审",
                             @"saved":@"已保存至记忆", @"updated":@"已更新版本",
                             @"chat_revoked":@"已保存到本机 · 已撤销文字聊天用途",
-                            @"auto_saved":@"已自动保存", @"conflict":@"待确认更新", @"not_saved":@"未写入长期记忆"}[code ?: @""];
+                            @"plan_updated":@"日程已自动更新", @"auto_saved":@"已自动保存", @"conflict":@"待确认更新", @"not_saved":@"未写入长期记忆"}[code ?: @""];
                         if (label) {
                             NSUInteger at = added.length;
                             [added appendFormat:@"　　 记忆 · %@", label];
                             BOOL conflict = [code isEqual:@"conflict"];
-                            if (detail && (conflict || [code isEqual:@"auto_saved"])) {
+                            BOOL restore = [code isEqual:@"plan_updated"];
+                            if (detail && (restore || conflict || [code isEqual:@"auto_saved"])) {
                                 [added appendFormat:@"　%@", detail[@"summary"]];
                                 NSString *day = detail[@"plan_day"];
                                 if (day.length == 10)
@@ -1679,12 +1680,12 @@ static NSString *failure(NSString *code) {
                                 // A separate action row fits the minimum window width,
                                 // regardless of CJK line breaks in the summary.
                                 [added appendString:@"\n　　"];
-                                for (NSString *action in (conflict ? @[@"确认更新", @"忽略"] : @[@"查看", @"撤回"])) {
+                                for (NSString *action in (restore ? @[@"撤销并还原"] : conflict ? @[@"确认更新", @"忽略"] : @[@"查看", @"撤回"])) {
                                     [added appendString:@"　"];
                                     NSRange range = NSMakeRange(added.length, action.length);
                                     [added appendString:action];
                                     links[[NSValue valueWithRange:range]] = @{@"operation":row[@"operation"],
-                                        @"receipt":detail, @"choice":[action isEqual:@"忽略"] ? @"ignore" : @"update", @"withdraw":@([action isEqual:@"撤回"])};
+                                        @"receipt":detail, @"choice":restore ? @"restore" : [action isEqual:@"忽略"] ? @"ignore" : @"update", @"withdraw":@([action isEqual:@"撤回"])};
                                 }
                             }
                             [added appendString:@"\n"];

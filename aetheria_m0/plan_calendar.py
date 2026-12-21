@@ -19,6 +19,10 @@ def local_clock(timestamp):
     return f"{moment.date()} {weekday_label(moment)} {period} {moment:%H:%M}"
 
 
+def has_calendar_hint(text):
+    return bool(_DAY.search(text) or _UNCLEAR.search(text))
+
+
 def resolve(text, received_at):
     """Return (literal, local midnight) using the system calendar including DST."""
     matches = list(_DAY.finditer(text))

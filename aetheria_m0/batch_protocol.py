@@ -62,7 +62,7 @@ completed or cancelled only if explicitly stated. stance is like, dislike, habit
 An explicit rejection uses dislike. Keep a recurring restriction or occasion
 in condition. Only for dated events include time_quote with the original time word.
 Do not emit time_quote for generic frequency, past-vs-present contrast or a standing preference. For explicit replacement only add replaces with the previous object.
-For cancellations use phase cancelled, object the original activity without negation,
+For explicit owner cancellations use basis explicit, phase cancelled, object the original activity without negation,
 and stance event. For switching preferences set object to the NEW choice and replaces
 to the OLD choice. Do not include quotes, offsets or extra fields.
 Before returning, independently verify EVERY non-relation item has ALL of source, content,

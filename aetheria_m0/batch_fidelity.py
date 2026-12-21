@@ -24,8 +24,10 @@ planned 是未来安排。action 和 object 是索引短语，允许语序变化
 及非必要背景。只要整条事实含义相同，无需逐字重合。不得增加品类、行为、程度、时间或频率，
 不得删除关键限制。兴趣不能推成消费，未做过某事的历史陈述也不能当成日常习惯。
 若有 plans，这是改期前的本人旧日程列表，所有条目均已按原定日 old_day 筛选。
+operation=cancel 表示取消，destination 为 null。此时只核查本人明确取消唯一旧安排，不能从推测、不想去、提问或他人的决定推断取消。old_day 为空时必须根据活动本身唯一定位。
+operation=move 时核查时段、方向和新旧日均准确。日期或主体不确定、相似安排无法区分时拒绝。
 任务是找出要替换的旧条目。新日期 destination 仅用来核对本次改期的新说法，
-旧列表没有新日期完全正常，绝不能要求新日期已有安排。核查 original 明确改期到 destination，
+旧列表没有新日期完全正常，绝不能要求新日期已有安排。改期时核查 original 明确改期到 destination，
 且 claim 忠实。结合活动、时段、地点、参与者比对全部摘要，允许修饰词增减、换序和同义表达。
 仅唯一同一活动才给 pass 并另加 target（从1开始的整数序号）。无匹配、竞争或不确定给 ambiguous。
 例如列表仅有原定日的取件，用户明确把同一取件改到另一天，正确裁决为
@@ -125,7 +127,7 @@ def parse(raw, claims, *, corrections=None, selected=None):
                 require(type(target) is int and 1 <= target <= len(claim["plans"]))
                 if selected is not None:
                     selected[pos] = target
-                continue  # Never grant automatic publication for a move.
+                continue  # Only the version-bound local plan gate may publish this selection.
             checks = IDENTITY_CHECKS if "identity" in claim else ()
             exact(row, "id", "verdict", "reason", *extra, *checks)
             require(all(row[k] is True for k in checks))
