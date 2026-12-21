@@ -49,16 +49,16 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
-def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=(), turn=None):
+def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=()):
     excluded = set() if off_scene is None else off_scene
     start = perf_counter_ns()
     try:
-        return _project(store, request, now, opening, excluded, scores, conflicts, turn)
+        return _project(store, request, now, opening, excluded, scores, conflicts)
     finally:
         growth_metrics.emit(lane="projection", us=(perf_counter_ns()-start)//1000, off_scene=len(excluded))
 
 
-def _project(store, request, now, opening, off_scene, scores, conflicts, turn):
+def _project(store, request, now, opening, off_scene, scores, conflicts):
     db, persona = store.db, store.persona
     scope = request.scope[:2]
     auth = ledger.active(db, scope)
@@ -140,7 +140,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, turn):
             return
         observations.append(data)
         conversation = data["conversation"]
-        if conversation == auth[0] or any(k in data["summary"] for k in conflicts):
+        if not opening or conversation == auth[0] or any(k in data["summary"] for k in conflicts):
             continue
         if any(r["source"] in off_scene for r in data["refs"]):
             # Preserve a topic pointer, never the off-scene choice or instructions.
@@ -150,7 +150,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, turn):
             status = "栖光已回应。" if data.get("addressed") else ""
             data = dict(data, summary=f"聊到「{topic}」。" + status)
         grouped.setdefault(conversation, []).append(data)
-    for conversation, notes in list(grouped.items())[:4 if opening else 2]:
+    for conversation, notes in list(grouped.items())[:4]:
         chosen = reply_status.combine(notes)
         if chosen:
             summaries[conversation] = dict(day=notes[0]["day"], summary=" ".join(d["summary"] for d in chosen))
@@ -159,7 +159,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, turn):
     cache.totals(social)
     social_hints = [hint for hint in relationship.guidance(social, proactive=not query)
                     if not any(k in hint for k in conflicts)]
-    affect = list(emotion.guidance(observations, now, opening, turn=turn))
+    affect = list(emotion.guidance(observations, now, opening))
     hints = (social_hints + affect + hints)[:16]
     if hints or summaries or archive:
         payload = dict(tone=hints, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])

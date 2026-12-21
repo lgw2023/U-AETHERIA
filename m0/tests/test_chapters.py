@@ -224,6 +224,16 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         related = replace(self.request, user_input="摄影册用的哪种排法？")
         self.assertIn("满版连排", str((await self.ask(related)).document))
 
+    def test_generated_title_cannot_supply_an_unwitnessed_opening(self):
+        line = self.lines[0]
+        group, _ = chapters.group(dict(kind="chapter", topic="录音评选结果", interpretation=None,
+                                       points=[dict(id=1, layer="fact", quote=line.text)]), self.lines)
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, [line], ([group], []), self.now, new_id())
+        topics = {}
+        chapters.project(self.db, self.pair, "下午好", lambda _: True, {}, set(), topics=topics)
+        self.assertEqual(topics, {line.source: "录音"})
+
     def test_question_cannot_supply_a_title_point_or_proposal(self):
         lines = [replace(self.lines[0], text="帮我捋一下早餐变化"),
                  replace(self.lines[1], text="早餐换成了粥。之前呢？")]

@@ -356,8 +356,7 @@ class LongArc(unittest.TestCase):
             old = dict(mood="warm", source="x", at=now-86_400_000, signals=dict(
                 event="open", valence=-.7, arousal=.5, confidence=.9, quote="等结果"))
             self.assertIn("温和开场", str(list(emotion.guidance([old], now, True))))
-            self.assertIn("温和回应", str(list(emotion.guidance([old], now, False, turn=2))))
-            self.assertFalse(list(emotion.guidance([old], now, False, turn=3)))
+            self.assertFalse(list(emotion.guidance([old], now, False)))
             joy = dict(old, at=now, mood="joy", signals=dict(old["signals"], event="none", valence=.8))
             self.assertIsNone(emotion.layers([joy, old], now)[1])
         history = [dict(day=str(i), source=str(i), signals=dict(humor=1)) for i in range(6)]

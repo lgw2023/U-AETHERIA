@@ -397,7 +397,17 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
         if g["kind"] == "chapter" and not (overlap or witnessed and g["topic"] in query):
             off_scene.update(p["source"] for p in g["points"])
             if topics is not None:
-                topics.update((p["source"], g["topic"]) for p in g["points"] if p.get("named"))
+                for point in g["points"]:
+                    if point.get("named"):
+                        topics[point["source"]] = g["topic"]
+                    elif point["layer"] == "fact":
+                        # A factual title may append a paraphrase to an exact
+                        # project name. Only expose the prefix in the quote.
+                        for end in range(len(g["topic"]), 1, -1):
+                            prefix = g["topic"][:end]
+                            if prefix in point["text"] and safe(prefix, 16):
+                                topics.setdefault(point["source"], prefix)
+                                break
 
     # Pool the local ONNX scores of the group's actual witnesses. Semantic
     # similarity can recover a fact, never transfer a preference across scenes.

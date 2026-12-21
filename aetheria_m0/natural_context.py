@@ -103,8 +103,7 @@ def natural_context(self, request, schema_query, prepared):
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
         guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene,
-                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts,
-                           turn=len(conversation.units)+1)
+                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts)
         if off_scene:
             optional["memory"] = block("memory", (
                 unit for unit in optional["memory"].units
@@ -119,6 +118,10 @@ def natural_context(self, request, schema_query, prepared):
                 and prepared.index.current(authority(self.store, request), timestamp)):
             notes, covered = [], set()
             for item, refs in prepared.episodes:
+                # Only the first turn needs unsolicited recaps. A targeted
+                # excerpt remains available when the user picks up a thread.
+                if conversation.units and item["kind"] == "episode":
+                    continue
                 kept = [(part, ref) for part, ref in zip(item["excerpts"], refs, strict=True)
                         if ref["source"] not in off_scene and not any(name in str(part) for name in conflicts)
                         and valid(self.store, scope, policy["permission_version"], [ref], timestamp)]

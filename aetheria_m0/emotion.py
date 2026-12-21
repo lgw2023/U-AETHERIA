@@ -284,7 +284,7 @@ def layers(observations, now):
     return moment, echo
 
 
-def guidance(observations, now, opening, *, turn=None):
+def guidance(observations, now, opening):
     from .evolution_contract import MOODS
     moment, echo = layers(observations, now)
     if moment and moment["confidence"] >= .12:
@@ -296,7 +296,6 @@ def guidance(observations, now, opening, *, turn=None):
         if mood:
             strength = "稍带" if moment["confidence"] <= .5 else "自然流露"
             yield strength + mood + ("，放慢节奏" if moment["arousal"] > .65 else "")
-    if echo and (opening or turn in (1, 2)):
+    if echo and opening:
         tone = "轻快" if echo["valence"] > 0 else "温和"
-        yield ("略微" if echo["weight"] < .4 else "") + tone + (
-            "开场" if opening else "回应") + "，以本轮为准，不假定今天的情绪，不主动重提旧事"
+        yield ("略微" if echo["weight"] < .4 else "") + tone + "开场，以本轮为准，不假定今天的情绪"
