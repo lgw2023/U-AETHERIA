@@ -78,6 +78,10 @@ async def scenario(s, realtime):
         if "phase" in data and data["phase"] == "today":
             assert data["local_date"] == data["event_date"] and data["spoken_days_ago"] == 1
             assert data["spoken_relation"] == "昨天"
+            if "draft" in data:
+                assert "required_verbatim" not in data
+            else:
+                assert data["required_verbatim"] == ["15:00", "天文台"]
         if "draft" in data:
             return '{"schema":"care_audit_v1","pass":true}'
         if "phase" in data:

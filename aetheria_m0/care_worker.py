@@ -279,6 +279,7 @@ class CareWorker:
                 payload["later"] = data["later"]
             else:
                 payload = dict(data["payload"], **data["guidance"])
+                payload["required_verbatim"] = contract.required_verbatim(data["payload"])
             guard = self.core.background_send("memory_batches", key, d.clock()+2000, self.current, d.clock)
             self.mark("admission")
             stage = "transport"
@@ -288,11 +289,10 @@ class CareWorker:
             self.mark("response")
             stage = "recheck"
             if purpose == contract.BUBBLE:
-                from .proactive_generation import grounded_invitation, result_text
+                from .proactive_generation import check_invitation, result_text
                 stage = "draft"
-                text = result_text(raw)
-                message = grounded_invitation(text, payload)
-                self.mark("draft", "ready" if message else ("ungrounded" if text else "silent"))
+                message, outcome = check_invitation(result_text(raw), payload)
+                self.mark("draft", outcome)
                 stage = "recheck"
                 if message:
                     stage = "audit"

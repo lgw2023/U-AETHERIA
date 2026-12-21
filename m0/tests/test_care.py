@@ -76,6 +76,22 @@ class Calendar(unittest.TestCase):
         with self.assertRaises(ValueError):
             contract.mentioned('{"schema":"care_mention_v1","quote":"天文台"}', dict(owner="早", assistant="嗨"))
 
+    def test_requested_departure_keeps_the_event_clock(self):
+        data = dict(phase="today", time="09:30", topic="做陶杯", purpose="出门",
+                    requested="09:00", venue="陶艺馆")
+        self.assertEqual(contract.required_verbatim(data), ["09:30", "做陶杯", "陶艺馆", "出门"])
+        for clock in ("", "09:00", "09:30"):
+            draft = json.dumps(dict(kind="speak", text=f"{clock} 去陶艺馆做陶杯，该出门了。".strip()))
+            # A response or later hint cannot relax the caller's validation.
+            message = proactive_generation.care_invitation(draft, dict(data, required_verbatim=[]))
+            self.assertEqual(bool(message), clock == "09:30")
+        self.assertEqual(proactive_generation.check_invitation(None, data), (None, "silent"))
+        self.assertEqual(proactive_generation.check_invitation("做陶杯", data), (None, "ungrounded"))
+        self.assertEqual(proactive_generation.check_invitation(
+            "09:30 去陶艺馆做陶杯，出门前检查密码。", data), (None, "policy"))
+        follow = dict(phase="followup", time="09:30", topic="做陶杯", venue="陶艺馆")
+        self.assertEqual(contract.required_verbatim(follow), ["做陶杯", "陶艺馆"])
+
     def test_priority(self):
         now = self.midnight+880*60000
         later = dict(self.plan, mid="a", remind=now, time=now+3600000)

@@ -60,21 +60,21 @@ def result_text(raw):
 
 def care_invitation(raw, payload):
     # Separate grant and instructions. No schedule may enter the ordinary greeting route.
-    return grounded_invitation(result_text(raw), payload)
+    return check_invitation(result_text(raw), payload)[0]
 
 
-def grounded_invitation(text, payload):
-    if not text or len(text) > 56 or payload["topic"] not in text:
-        return
-    if payload.get("venue") and payload["venue"] not in text:
-        return
-    if payload.get("purpose") and payload["purpose"] not in text:
-        return
-    if payload["phase"] == "today" and payload["time"] and payload["time"] not in text:
-        return
+def check_invitation(text, payload):
+    from .care_contract import required_verbatim
     from .evolution_contract import safe
-    if safe(text, 56):
-        return text
+    if not text:
+        return None, "silent"
+    if len(text) > 56:
+        return None, "too_long"
+    if not all(part in text for part in required_verbatim(payload)):
+        return None, "ungrounded"
+    if not safe(text, 56):
+        return None, "policy"
+    return text, "ready"
 
 
 @dataclass(frozen=True)
