@@ -72,11 +72,10 @@ async def scenario(s, realtime):
     with s.db:
         s.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (first.conversation_id,))
         evolution_ledger.retire_invalid(s.db, clock)
-    assert chapters.latest(s.db, s.scope[:2])["reason"] == "{}"
-    await tick("consolidated")
-    assert json.loads(chapters.latest(s.db, s.scope[:2])["reason"])["groups"][0]["topic"] == "潮声"
-    assert len(originals[-1]) == 2 and "第0版" not in str(originals[-1])
-    print("Pro gate, cross-month SDK archive, immediate purge, raw-only repair OK")
+    data = json.loads(chapters.latest(s.db, s.scope[:2])["reason"])
+    assert len(data["groups"][0]["points"]) == 2 and "第0版" not in str(data)
+    assert [sum(r["fresh"] for r in batch) for batch in originals] == [2, 1]
+    print("Pro gate, incremental originals, cross-month SDK archive and local repair OK")
 
 
 if __name__ == "__main__":

@@ -74,10 +74,14 @@ class Line:
         return {"source": self.source, "hash": self.checksum, "binding": self.binding}
 
 
-def sources(store, request, permission, *, include_current=False):
+def sources(store, request, permission, *, include_current=False, after=None, selected=()):
     now = store.cognitive.clock()
     sql = SQL + (" AND original.binding_hash=g.binding_hash" if include_current else " AND c.id<>dst.id")
-    for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", (*request.scope, *permission, now, now)):
+    args = (*request.scope, *permission, now, now)
+    if after is not None:
+        sql += " AND (x.history_seq>? OR x.source_event_id IN (SELECT value FROM json_each(?)))"
+        args += (after, json.dumps(list(selected)))
+    for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", args):
         if (ordinary(row["content"], row["source_hash"])
                 and store.live_route(row["operation"]) == request.route):
             yield Line(row["source_event_id"], row["conversation_id"], row["history_seq"],

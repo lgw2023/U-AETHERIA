@@ -109,7 +109,9 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("archive", (await self.ask()).document.get("companionship", {}))
         with self.db:
             ledger.retire_invalid(self.db, self.now)
-        self.assertEqual(chapters.latest(self.db, self.pair)["reason"], "{}")
+        data = json.loads(chapters.latest(self.db, self.pair)["reason"])
+        self.assertEqual(len(data["groups"][0]["points"]), 3)
+        self.assertNotIn(self.lines[0].source, str(data))
         self.control("rollback", target_version=1)
         self.control("rollback", target_version=2)
         self.assertFalse(self.persona.get(self.char)["fields"])
@@ -117,7 +119,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(self.lines[0].text, str((await self.ask()).document))
         self.assertNotIn(self.lines[0].source, chapters.latest(self.db, self.pair)["reason"])
 
-    async def test_card_forget_removes_entire_input_closure(self):
+    async def test_card_forget_keeps_independent_nodes(self):
         from aetheria_m0.assisted_memory import hash_text
         from m0.tests.test_memory import source
         scope = scopes_card(self.store, self.char)
@@ -139,8 +141,9 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(history.snapshot_live(self.store, self.scope, snap.metadata))
         with self.db:
             ledger.retire_invalid(self.db, self.now)
-        self.assertEqual(chapters.latest(self.db, self.pair)["reason"], "{}")
-        self.save(self.lines)
+        data = json.loads(chapters.latest(self.db, self.pair)["reason"])
+        self.assertEqual(len(data["groups"][0]["points"]), 4)
+        self.assertNotIn(event, str(data))
         self.assertNotIn(text, str((await self.ask()).document))
 
     def test_distinct_timelines_and_bounded_sample(self):
@@ -156,8 +159,12 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(proposal)
         from datetime import date, timedelta
         sample = [replace(lines[0], seq=i, day=(date.today()-timedelta(days=90-i)).isoformat()) for i in range(91)]
-        selected = chapters.inputs(sample, -1, self.now)
-        self.assertEqual((len(selected), selected[0], selected[-1]), (40, sample[0], sample[-1]))
+        cursor, seen = -1, []
+        while selected := chapters.inputs(sample, -1, self.now, cursor=cursor):
+            self.assertLessEqual(len(selected), 40)
+            seen.extend(r for r in selected if r.seq > cursor)
+            cursor = selected[-1].seq
+        self.assertEqual(seen, sample)
 
     def test_warmth_projection_does_not_grant_care(self):
         from aetheria_m0.evolution_projection import project
@@ -172,3 +179,90 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertIn(ledger.warmth(7), project(self.store, self.request, self.now, True)[0]["tone"])
         self.assertIsNone(care.active(self.db, self.scope, self.now))
         self.assertEqual(changes, self.db.total_changes)
+
+    async def test_surgical_forget_shared_scan_warmth_and_rollback(self):
+        from .test_memory import source
+        from aetheria_m0.assisted_memory import hash_text
+        from aetheria_m0.evolution_projection import project
+        scope = scopes_card(self.store, self.char)
+        sid = self.open_scope(scope)
+        text = "我喜欢红茶"
+        event = source(self.store, scope, new_id(), text)
+        memory = self.store.memory
+        cid = memory.extract(self.char, event)["candidate_id"]
+        with self.db:
+            self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
+                            (event, sid, sid, hash_text(text), self.now+60000))
+        for i in range(4):
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), f"早餐改喝无糖豆浆，第{i}天。")
+        self.open_scope(self.scope)
+        originals = tuple(reversed(tuple(continuity.sources(
+            self.store, self.request, continuity.grant(self.store, self.request)))))
+        lines = self.lines + originals[4:]
+        self.assertEqual(lines[4].source, event)
+        raw = result(self.lines)
+        raw["groups"].append(dict(kind="preference", topic="早餐", interpretation=None, points=[
+            dict(id=i, layer="fact", quote=lines[i-1].text) for i in (5, 6)]))
+        for point in raw["groups"][0]["points"]:
+            point["layer"] = "resonance"
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, lines, chapters.parse(json.dumps(raw), lines),
+                          self.now, new_id())
+            for i, r in enumerate(lines):
+                line = replace(r, day=f"2026-11-{i+1:02}")
+                ledger.apply(self.persona, self.pair, 1, lines, [line],
+                             dict(positive=True, mood="joy", summary=text, corrections=[]), self.now)
+        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
+        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        before = project(self.store, self.request, self.now, True)[0]
+        self.assertIn(text, str(before))
+        mid = memory.review(self.char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
+        memory.review(self.char, mid, new_id(), dict(action="forget", expected_version=1))
+        with self.db:
+            ledger.retire_invalid(self.db, self.now)
+        for version in (1, 2):
+            self.control("rollback", target_version=version)
+            after = project(self.store, self.request, self.now, True)[0]
+            self.assertNotIn(text, str(after))
+            self.assertIn("无糖豆浆", str(after))
+            self.assertEqual(before["archive"][0], after["archive"][0])
+            self.assertIn(ledger.warmth(7), after["tone"])
+        self.assertEqual(before["tone"], after["tone"])
+        for row in self.db.execute("SELECT reason FROM evolution_candidates"):
+            self.assertNotIn(event, row[0])
+            self.assertNotIn(text, str(json.loads(row[0])))
+
+    async def test_soften_deduplicates_and_invalidates_inflight_projection(self):
+        from aetheria_m0.evolution_projection import live, project
+        self.save(self.lines)
+        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
+        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        ids = [candidate["id"]]
+        def feedback(events):
+            with self.db:
+                chapters.soften(self.persona, self.pair, ids, self.lines, events, self.now)
+            return project(self.store, self.request, self.now, True)
+        for events in ([], [(3, 1, "contrary")], [(3, 1, "contrary")], [(4, 1, "reaffirm")],
+                       [(3, 1, "contrary")]):
+            prompt, receipt = feedback(events)
+            self.assertIn("先听环境声", str(prompt["tone"]))
+        self.assertNotIn("先听环境声", str((feedback([(4, 1, "contrary")]) or [{}])[0].get("tone")))
+        self.assertFalse(live(self.store, self.scope, receipt, self.now))
+        self.assertIn("淡出", self.persona.inspect(self.char, ids[0])["reason"])
+        self.control("rollback", target_version=1)
+        self.control("rollback", target_version=2)
+        self.assertNotIn("先听环境声", str((feedback([]) or [{}])[0].get("tone")))
+
+    def test_dual_dates(self):
+        for literal, anchor, expected in (("昨晚", dict(days=-1), "2026-11-01"),
+                                          ("前天", dict(days=-2), "2026-10-31"),
+                                          ("上周五", dict(weeks=-1, weekday=5), "2026-10-30")):
+            line = replace(self.lines[0], day="2026-11-02", text=literal+"录音结束")
+            data = dict(kind="chapter", topic="录音", interpretation=None, points=[
+                dict(id=1, layer="fact", quote=line.text, time=dict(quote=literal, **anchor))])
+            point = chapters.group(data, [line])[0]["points"][0]
+            self.assertEqual((point["spoken_date"], point["event_date"]), (line.day, expected))
+            data["points"][0]["time"]["quote"] = "无依据"
+            with self.assertRaises(ValueError):
+                chapters.group(data, [line])

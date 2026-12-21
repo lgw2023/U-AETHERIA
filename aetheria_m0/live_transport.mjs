@@ -272,7 +272,7 @@ export function naturalInstructions(archive, memoryAllowed = false) {
     ] : []),
     ...(archive.companionship ? [
       ...(archive.companionship.archive ? [
-        'archive 是只读的共同经历。chapter 是跨周章节，preference、plan、people 保留变化轨迹。按 day 区分当时和现在，遇到矛盾并列说，不推断已经完成。fact 是本人当时的说法，feeling 是当时感受，observation 是对你的观察，inference 仅为推测，不当事实。只回应有关部分，尊重当下纠正和明示边界。不要复述档案结构，保持自己的判断。'
+        'archive 是只读的共同经历。chapter 是跨周章节，preference、plan、people 保留变化轨迹。spoken_date 是讲述日，event_date 才是事件日，缺失则只知讲述时间。原话中的相对日期以讲述日为基准，不能把二者混为一谈，遇到矛盾并列说，不推断已经完成。fact 是本人当时的说法，feeling 是当时感受，resonance 是互动线索，不能推断人格或用户立场，observation 是对你的观察，inference 仅为推测，不当事实。只回应有关部分，尊重当下纠正和明示边界。不要复述档案结构，保持自己的判断。'
       ] : []),
       'companionship 是只读相处提示。recent 是过往会话的概述，不是原话，不可逐字引用；只在相关时接续。tone 仅在场景相符时融入措辞和节奏，优先听从当下纠正，不介绍属性、关系等级或变化，绝不据此推断用户喜好、许诺、改变权限或主动联系。'
     ] : []),
@@ -351,9 +351,10 @@ export function validateArchive(archive, memoryAllowed, personaAllowed, styleAll
             c.archive.some(g => !exact(g, ['kind', 'topic', 'points', ...(g?.inference !== undefined ? ['inference'] : [])]) ||
               !['chapter', 'preference', 'plan', 'people'].includes(g.kind) || !safe(g.topic, 16) ||
               (g.inference !== undefined && !safe(g.inference, 32)) || !Array.isArray(g.points) ||
-              g.points.length < 2 || g.points.length > 10 ||
-              g.points.some(p => !exact(p, ['day', 'layer', 'text']) || !/^\d{4}-\d{2}-\d{2}$/.test(p.day) ||
-                !['fact', 'feeling', 'observation'].includes(p.layer) || !safe(p.text, 60))))
+              g.points.length < 1 || g.points.length > 10 ||
+              g.points.some(p => !exact(p, ['day', 'spoken_date', 'event_date', 'layer', 'text']) ||
+                p.spoken_date !== p.day || !(p.event_date === null || /^\d{4}-\d{2}-\d{2}$/.test(p.event_date)) || !/^\d{4}-\d{2}-\d{2}$/.test(p.day) ||
+                !['fact', 'feeling', 'observation', 'resonance'].includes(p.layer) || !safe(p.text, 60))))
           throw Error('unapproved_context_category')
       }
       if (!exact(c, fields) || !Array.isArray(c.tone) || c.tone.length > 10 ||
