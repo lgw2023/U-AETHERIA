@@ -1,0 +1,110 @@
+"""Paired evidence, actual v31 grants and source invalidation. No model calls."""
+from dataclasses import replace
+import json
+import unittest
+
+from aetheria_m0 import (care, chapters, continuity, evolution_contract, evolution_ledger as ledger,
+                         flash_scope, format_retry, organic, persona_entries as entries, projection_gate)
+from aetheria_m0.assisted_memory import hash_text
+from aetheria_m0.identity import now_ms, new_id
+from aetheria_m0.memory import digest
+from m0.tests import test_chapters
+from m0.tests.test_memory import scopes_card, source
+
+
+class Paired(unittest.IsolatedAsyncioTestCase):
+    setUp = test_chapters.Archive.setUp
+    open_scope = test_chapters.Archive.open_scope
+    add = test_chapters.Archive.add
+    control = test_chapters.Archive.control
+    ask = test_chapters.Archive.ask
+
+    def interaction(self, day, topic, act, why, gap=False):
+        scope = scopes_card(self.store, self.char)
+        sid = self.open_scope(scope)
+        text = topic+"你会怎么选？"
+        with self.db:
+            care.write(self.db, scope, "dialogue", purpose="paired_history_v2",
+                       permission=1, binding=digest(self.bound), through=0)
+            for i, (prompt, reply) in enumerate(((text, act+"，"+why), ("我去试试看", "好呀"))):
+                if i and gap:
+                    source(self.store, scope, new_id(), "私密", reply="好")
+                event = source(self.store, scope, new_id(), prompt, reply=reply)
+                self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
+                                (event, sid, sid, hash_text(prompt), self.now+60000))
+        self.open_scope(self.scope)
+        grant = continuity.grant(self.store, self.request)
+        lines = list(continuity.sources(self.store, self.request, grant, include_current=True, paired=True))
+        latest = lines[0]
+        prior = organic.adjacent(self.db, lines, latest, 0)
+        cue = dict(axis="taste", kind="choice", topic=topic, act=act, why=why, feedback="")
+        if gap:
+            self.assertIsNone(prior)
+            return
+        self.assertIsNone(organic.adjacent(self.db, lines, latest, prior.seq))
+        prior = replace(prior, day=f"2026-12-{day:02}")
+        observed = organic.observe(cue, prior, latest)
+        self.assertTrue(observed)
+        for patch in (dict(act=latest.text), dict(why=""), dict(kind="praise"),
+                      dict(kind="uptake", axis="pace", why=""), dict(axis="preference")):
+            self.assertIsNone(organic.observe(dict(cue, **patch), prior, latest))
+        with self.db:
+            ledger.apply(self.persona, self.pair, 1, [latest], [latest],
+                         dict(mood="neutral", summary=latest.text, positive=False,
+                              corrections=set(), interaction=observed), self.now)
+        return observed
+
+    def grow(self):
+        a = self.interaction(1, "灯罩", "我选磨砂", "能保留光影过渡")
+        self.assertIsNone(organic.match(self.persona, self.pair, a, self.now))
+        b = self.interaction(5, "唱片", "我倾向原声", "可以听到气息变化")
+        job = organic.match(self.persona, self.pair, b, self.now)
+        self.assertTrue(job)
+        self.assertFalse(list(entries.items(self.persona, self.pair, 1)))
+        with self.db:
+            self.assertTrue(organic.settle(self.persona, self.pair, 1, b, job, dict(
+                verdict="support", scene="比较作品", direction="偏爱保留细微变化"), self.now))
+        item, = entries.items(self.persona, self.pair, 1)
+        self.assertEqual(self.db.execute("select count(*) from memory_candidates").fetchone()[0], 0)
+        return a, b, item
+
+    def test_no_bridging_duplication_or_echo(self):
+        self.interaction(1, "美术", "我选水彩", "有些留白", gap=True)
+        self.interaction(2, "装饰", "我选木头", "保留原始纹路")
+        echoed = self.interaction(3, "地面", "我选木头", "保留原始纹路")
+        self.assertIsNone(organic.match(self.persona, self.pair, echoed, self.now))
+
+    def test_counter_and_decay(self):
+        a, b, item = self.grow()
+        c = self.interaction(9, "舞台", "我选硬光", "这次需要分明的轮廓")
+        job = organic.match(self.persona, self.pair, c, self.now)
+        before = organic.current(self.persona, self.pair, "taste")
+        with self.db:
+            self.assertTrue(organic.settle(self.persona, self.pair, 1, c, job, {"verdict":"counter"}, self.now))
+        after = organic.current(self.persona, self.pair, "taste")
+        self.assertLess(organic.strength(after, self.now), organic.strength(before, self.now))
+        self.assertEqual(after["exceptions"][0]["topic"], "舞台")
+        self.assertLess(organic.strength(after, self.now+180*organic.DAY), .1)
+        self.assertEqual(after["span"], 4)
+
+    def test_revoke_pair(self):
+        a, b, item = self.grow()
+        self.control("lock", entry_id=item["id"], locked=True)
+        self.assertFalse(projection_gate.permits(projection_gate.denied(self.db, self.pair), b["refs"]))
+        self.control("lock", entry_id=item["id"], locked=False)
+        self.assertTrue(ledger.eligible(self.db, self.pair, ledger.active(self.db, self.pair), a["refs"], self.now))
+        with self.db:
+            care.write(self.db, self.scope, "dialogue", purpose="off")
+        self.assertFalse(list(entries.items(self.persona, self.pair, 1)))
+        with self.db:
+            ledger.retire_invalid(self.db, self.now)
+        self.assertFalse(any(d.get("interaction") for _, _, d in ledger.observations(self.db, self.pair)))
+
+    def test_contract(self):
+        for active in (True, False):
+            body = json.dumps(dict(mode="reflect", learned=[], completed=[], exchange=active))
+            self.assertEqual("cue" in flash_scope.select(chapters.REFLECTION, body), active)
+        self.assertEqual(format_retry.failure("organic", "{}"), "schema")
+        self.assertIsNone(format_retry.failure("organic", json.dumps(dict(
+            schema="organic_v1", verdict="unrelated", scene="", direction=""))))
+        self.assertIn("exchange", evolution_contract.REFLECTION)

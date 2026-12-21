@@ -156,7 +156,7 @@ class Line:
         return [{"role": "user", "text": clip(self.text)}, {"role": "assistant", "text": clip(self.reply)}]
 
 
-def sources(store, request, permission, *, include_current=False, after=None, selected=()):
+def sources(store, request, permission, *, include_current=False, after=None, selected=(), paired=False):
     now = store.cognitive.clock()
     sql = SQL + (" AND original.binding_hash=g.binding_hash" if include_current else " AND c.id<>dst.id")
     args = (*request.scope, *permission, now, now)
@@ -174,7 +174,7 @@ def sources(store, request, permission, *, include_current=False, after=None, se
             yield Line(row["source_event_id"], row["conversation_id"], row["history_seq"],
                        date.fromtimestamp(row["received_at"]/1000).isoformat(),
                        row["content"], row["source_hash"] or checksum(row["content"]), row["binding_hash"],
-                       row["reply"] if row["dialogue"] and not include_current else "")
+                       row["reply"] if row["dialogue"] and (not include_current or paired) else "")
 
 
 def notes(lines, vectors, prompts):

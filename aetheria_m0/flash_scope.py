@@ -29,6 +29,8 @@ def fidelity(prompt, claims):
 
 
 def reflection(prompt, payload):
+    from .evolution_contract import OBSERVE
+    prompt = prompt.removesuffix("\n" + OBSERVE)
     schema, observation, correction, proposal, safety = sections(
         prompt, "summary ", "corrections ", "仅有本次", "不得输出")
     parts = [schema]
@@ -38,6 +40,8 @@ def reflection(prompt, payload):
         parts.append(correction)
     if payload["completed"] and payload["mode"] == "reflect":
         parts.append(proposal)
+    if payload.get("exchange") and payload["mode"] == "reflect":
+        parts.append(OBSERVE)
     return "\n".join([*parts, safety])
 
 

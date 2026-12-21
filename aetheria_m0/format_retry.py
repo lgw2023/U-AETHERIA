@@ -8,7 +8,7 @@ from .evolution_contract import MOODS
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMAS = {
-    "extraction": "memory_batch_v1",
+    "organic": "organic_v1", "extraction": "memory_batch_v1",
     "chapters": "chapters_v2", "reflection": "companionship_v1", "brake": "companionship_v1",
     "batch_fidelity": "memory_fidelity_v2", "owner_schedule": "care_calendar_v1",
     "response_status": "reply_status_v1", "opening_mention": "care_mention_v1",
@@ -22,6 +22,9 @@ def shape(kind, obj):
     if type(obj) is not dict or (schema and obj.get("schema") != schema):
         return False
     keys = obj.keys() - {"schema"}
+    if kind == "organic":
+        return (keys == {"verdict", "scene", "direction"} and all(type(obj[k]) is str for k in keys)
+                and obj["verdict"] in ("support", "counter", "unrelated"))
     if kind == "extraction":
         return keys == {"items"} and type(obj["items"]) is list and len(obj["items"]) <= MAX_ITEMS
     if kind == "chapters":
@@ -32,7 +35,7 @@ def shape(kind, obj):
             type(obj[k]) is list or (k == "proposals" and obj[k] is None) for k in keys)
     if kind in ("reflection", "brake"):
         flags = obj.get("corrections")
-        return (keys - {"signals", "stops"} == {"summary", "mood", "corrections", "positive", "proposal"}
+        return (keys - {"signals", "stops", "cue"} == {"summary", "mood", "corrections", "positive", "proposal"}
                 and type(flags) is dict and flags.keys() == {"expression_style", "interaction_preference"}
                 and all(type(v) is bool for v in flags.values()) and type(obj["positive"]) is bool
                 and type(obj["summary"]) is str and type(obj["mood"]) is str
@@ -68,7 +71,7 @@ def failure(kind, raw):
             duplicate |= len(obj) != len(pairs)
         for k, v in pairs:
             if ((k == "corrections" and type(v) is dict and any(v.values()))
-                    or (k == "verdict" and v != "pass") or (k == "pass" and v is not True)
+                    or (k == "verdict" and v != ("support" if kind == "organic" else "pass")) or (k == "pass" and v is not True)
                     or (k in ("boundary", "contrary", "stops") and v)
                     or (k in ("kind", "layer", "reason") and v in ("boundary", "privacy", "silent"))
                     or (k == "basis" and v in ("sensitive", "uncertain", "reported"))
@@ -103,7 +106,7 @@ def receipt(db, attempt, now):
 
 
 async def messages(driver, key, binding, instruction, text, check, kind, *, wrap=lambda guard: guard):
-    lane = kind if kind in ("chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
+    lane = kind if kind in ("organic", "chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
     reason = None
 
     def recheck():

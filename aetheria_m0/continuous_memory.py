@@ -352,7 +352,7 @@ class ContinuousMemory(AssistedMemory):
                         visible["continuity"] = binding["continuity"]
                         if evolution:
                             from .evolution_contract import controls as evolution_controls, REFLECTION
-                            visible.update(evolution_controls(), evolution_instruction=REFLECTION,
+                            visible.update(evolution_controls(), evolution_instruction=REFLECTION+"\n"+chapters.DECIDE,
                                            chapters=chapters.SCHEMA, chapter_instruction=chapters.INSTRUCTION,
                                            chapter_approval=chapters.approval(identity),
                                            chapter_thinking=chapters.THINKING, chapter_after=cut,

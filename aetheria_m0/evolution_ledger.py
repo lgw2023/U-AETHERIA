@@ -36,11 +36,15 @@ def live_originals(db, scope, authority, refs, now):
         return {}
     conversation, permission, binding, _ = authority
     expected = {r["source"]: r["hash"] for r in refs}
+    replies = {r["source"]: r["reply_hash"] for r in refs if "reply_hash" in r}
+    from .continuity import checksum
     rows = db.execute(SQL + " AND original.binding_hash=g.binding_hash AND x.source_event_id IN (SELECT value FROM json_each(?))",
                       (*scope, conversation, permission, binding, now, now, json.dumps(list(expected))))
     return {row["source_event_id"]: row["content"] for row in rows
             if row["source_hash"] == expected[row["source_event_id"]] and ordinary(row["content"], row["source_hash"])
-            and (not row["dialogue"] or allowed_pair(row))}
+            and (not row["dialogue"] or allowed_pair(row))
+            and (row["source_event_id"] not in replies or row["dialogue"] and
+                 checksum(row["reply"]) == replies[row["source_event_id"]])}
 
 
 def valid(persona, scope, candidate):
@@ -48,7 +52,7 @@ def valid(persona, scope, candidate):
         return False
     data = json.loads(candidate["reason"])
     auth = active(persona.db, scope)
-    if data.get("chapter"):
+    if data.get("chapter") or data.get("axis"):
         from . import chapters
         if not auth or not chapters.consent(persona.db, scope, auth[2]):
             return False
@@ -259,6 +263,8 @@ def apply(persona, scope, permission, lines, focus, result, now):
         if witnesses:
             projection_gate.withdraw(persona.db, scope, latest, witnesses)
             return
+    if result.get("interaction") and not result.get("resolved") and not boundary:
+        observation["interaction"] = result["interaction"]
     insert(persona, scope, permission, "energy", "{}", observation,
            digest([OBSERVATION, latest.source]), now, "accepted")
     if not result.get("resolved") and not result["corrections"] and result.get("proposal"):
@@ -306,6 +312,9 @@ def retire_invalid(db, now):
                     continue
             elif extractor == OBSERVATION and data["source"] in live:
                 fixed = dict(data, refs=[r for r in refs if r["source"] == data["source"]])
+                interaction = data.get("interaction")
+                if interaction and not eligible(db, scope, auth, interaction["refs"], now):
+                    fixed.pop("interaction", None)
                 if len(refs) > 1 and not data.get("responded_checked"):
                     # M5 allowed free summaries of multiple inputs.
                     fixed["summary"] = "已交流。"

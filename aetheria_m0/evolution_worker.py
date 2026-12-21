@@ -3,7 +3,7 @@ import asyncio
 import json
 import sqlite3
 
-from . import projection_gate, format_retry, growth_metrics, chapters, continuity, evolution_ledger as ledger
+from . import organic, projection_gate, format_retry, growth_metrics, chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
 from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse
@@ -165,7 +165,7 @@ class Worker:
             if not permission or permission[1] != grant["binding_hash"]:
                 return
             if available is None:
-                available = tuple(continuity.sources(d.core.store, request, permission, include_current=True))
+                available = tuple(continuity.sources(d.core.store, request, permission, include_current=True, paired=True))
             target = next((r for r in available if r.source == event), None)
             if not target or mode == "brake" and not needs_brake(target.text, learned):
                 continue
@@ -190,6 +190,14 @@ class Worker:
             # Keep the focus as a complete source. A bare numeric pointer was
             # sometimes read as an empty message, or as an index into user facts.
             payload = dict(mode=mode, learned=learned, completed=records[1:], focus=records[:1])
+            self.previous = None
+            if mode == "reflect":
+                cut = chapters.consent(db, scope, grant["binding_hash"])["after"]
+                self.previous = organic.adjacent(db, available, target, cut)
+                if self.previous:
+                    payload["exchange"] = dict(owner=self.previous.text, assistant=self.previous.reply)
+                    if self.previous not in lines:
+                        lines = (*lines, self.previous)
             return self.start(key, scope, grant, binding, payload, lines, focus, permission, now)
         if not brake_only:
             self.consolidate(scope, grant, binding, now)
@@ -274,6 +282,31 @@ class Worker:
         except (ValueError, RuntimeError, OSError):
             return True  # preserve the existing entries on encoder failure
 
+    async def assess(self, key, binding, cue):
+        d = self.driver
+        scope = self.snapshot[0][:2]
+        grant = d.grant(d.current())
+        job = organic.match(d.core.store.persona, scope, cue, d.clock())
+        if not job or not grant or d.batches.summary(grant)["used"] >= binding["batch_limit"]:
+            return None, None
+        data, refs, _, _ = job
+        known = {r["source"] for r in self.snapshot[4]}
+        self.snapshot[4].extend(r for r in refs if r["source"] not in known)
+        # The existing review receipt charges a single additional batch.
+        def guard():
+            self.check()
+            if (not ledger.eligible(d.db, scope, ledger.active(d.db, scope), refs, d.clock()) or
+                    d.batches.summary(d.grant(d.current()))["used"] >= binding["batch_limit"]):
+                raise Rejected("invalidated")
+        try:
+            async with asyncio.timeout(60):
+                raw = await format_retry.messages(d, "review_"+key, binding, chapters.DECIDE,
+                                                  json.dumps(data, ensure_ascii=False), guard, "organic")
+            return job, organic.verdict(raw)
+        except (Rejected, TimeoutError, OSError, ProtocolError, ValueError, KeyError, TypeError):
+            growth_metrics.emit(lane="organic", phase="abstain", persisted=0)
+            return None, None
+
     async def run(self, key, payload, lines, focus, permission):
         d = self.driver
         scope, _, binding, _, _ = self.snapshot
@@ -307,6 +340,12 @@ class Worker:
                 parsed = True
                 if result.get("proposal") and await self.duplicate(result["proposal"], scope, permission[0]):
                     result["proposal"] = None
+                job = decision = None
+                if self.previous and not result.get("stops") and not result["corrections"]:
+                    cue = organic.observe(result.get("cue"), self.previous, focus[0])
+                    if cue:
+                        result["interaction"] = cue
+                        job, decision = await self.assess(key, outbound, cue)
             with d.db:
                 d.db.execute("BEGIN IMMEDIATE")
                 self.check()
@@ -354,6 +393,14 @@ class Worker:
                 if result.get("resolved"):
                     issues.add("boundary")
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
+                if (payload["mode"] == "reflect" and not stops and not result["corrections"]
+                        and "summary" in result and focus[0].source not in projection_gate.denied(d.db, scope)):
+                    persona = d.core.store.persona
+                    organic.explicit(persona, scope[:2], permission[0], result, focus[0], d.clock())
+                    if decision and not (result.get("signals") or {}).get("boundary"):
+                        cid = organic.settle(persona, scope[:2], permission[0], cue, job, decision, d.clock())
+                        growth_metrics.emit(lane="organic", phase="decision", persisted=int(bool(cid)),
+                                            verdict=decision["verdict"])
                 if result.get("duplicate_stop"):
                     issues.add("stale_id")
                     valid = "summary" in result
