@@ -38,7 +38,7 @@ class Entries(unittest.IsolatedAsyncioTestCase):
                                                    continuity.grant(self.store, self.request)))[:3])))
         raw = test_chapters.result(lines)
         raw["groups"][0]["topic"] = activity
-        raw["proposal"].update(field=field, value=value or f"喜欢和你一起琢磨{activity}的细节" * 6,
+        raw["proposals"][0].update(field=field, value=value or f"喜欢和你一起琢磨{activity}的细节" * 6,
                                scene=activity, title=activity, domain=activity, verified=True, anchor="共同探索")
         for point in raw["groups"][0]["points"]:
             point["quote"] = lines[point["id"]-1].text
@@ -61,6 +61,29 @@ class Entries(unittest.IsolatedAsyncioTestCase):
     def tone(self, query, **kw):
         result = projection.project(self.store, replace(self.request, user_input=query), self.now, True, **kw)
         return str(result[0]["tone"]) if result else ""
+
+    def test_legacy_and_distinct_entries(self):
+        self.control("edit", field_id="interest", value=dict(scene="旅行", value="徒步"))
+        self.grow("摄影")
+        self.grow("徒步")
+        self.assertEqual(set(self.rules()), {"摄影"})
+        self.assertEqual(self.persona.get(self.char)["fields"]["interest"]["value"], "徒步")
+        self.assertTrue(self.surface("通勤", "上下班搭乘地铁公交", "brief"))
+        self.assertIsNone(self.surface("坐地铁", "交通地铁通勤", "detail"))
+
+    def test_scoped_boundary_and_empty_anchor(self):
+        rows = self.lines + tuple(replace(r, source=new_id(), text=r.text.replace("录音", "摄影"))
+                                  for r in self.lines)
+        raw = test_chapters.result(self.lines)
+        raw["evidence"].extend(range(5, 9))
+        raw["groups"][0]["points"][-1]["layer"] = "boundary"
+        raw["groups"].append(dict(topic="摄影", kind="chapter", interpretation=None, points=[
+            dict(id=i, quote=rows[i-1].text, layer="observation") for i in range(5, 9)]))
+        other = dict(raw["proposals"][0], title="摄影", scene="摄影", domain="摄影", support=[5, 6, 7])
+        raw["proposals"].extend([other, dict(other, scene="烹饪")])
+        issues = set()
+        self.assertEqual(chapters.parse(json.dumps(raw), rows, issues=issues)[1], [other])
+        self.assertEqual(issues, {"boundary", "scene_unanchored"})
 
     def test_parallel_deep_confirmation_guard_and_rollback(self):
         self.grow("摄影")
@@ -152,10 +175,10 @@ class Entries(unittest.IsolatedAsyncioTestCase):
                         groups=[dict(kind="chapter", points=[dict(source=r.source, layer="observation")
                                                             for r in self.lines[:2]])])
         prior = chapters.prior_layers(previous, self.lines)
-        self.assertIsNotNone(chapters.parse(json.dumps(data), self.lines, prior)[1])
+        self.assertTrue(chapters.parse(json.dumps(data), self.lines, prior)[1])
         previous["refs"][0]["hash"] = "stale"
         prior = chapters.prior_layers(previous, self.lines)
-        self.assertIsNone(chapters.parse(json.dumps(data), self.lines, prior)[1])
+        self.assertFalse(chapters.parse(json.dumps(data), self.lines, prior)[1])
 
     def test_conflict_only_removes_one_node(self):
         test_chapters.Archive.save(self, self.lines)

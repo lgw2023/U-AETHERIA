@@ -105,6 +105,10 @@ def project(store, request, now, opening, *, off_scene=None, scores=None, confli
             continue
         if not query and entry["manual"]:
             continue
+        if conflicts:
+            support = ledger.live_originals(db, scope, auth, meta["refs"], now)
+            if any(k in text for text in support.values() for k in conflicts):
+                continue
         if include(meta):
             traits.append([candidate["id"], candidate["version"]])
             deep |= bool(meta.get("chapter"))

@@ -133,12 +133,32 @@ def brake(persona, scope, permission, stops, source):
             persona._control_locked(scope, permission, new_id(), change, digest(change))
 
 
+def same_scene(left, right, left_domain="", right_domain=""):
+    """Match explicit aliases supplied by the activity domain, never by the requested behavior."""
+    left, right = (s.removesuffix("时").strip().casefold() for s in (left, right))
+    if left == right:
+        return True
+    if min(len(left), len(right)) < 2:
+        return False
+    return (left in right_domain.casefold() or right in left_domain.casefold()
+            or bool(left_domain and left_domain == right_domain)
+            or any(len(name) > 2 and name[-2:] in domain and name[-2:] in own
+                   for name, domain, own in ((left, right_domain, left_domain), (right, left_domain, right_domain))))
+
+
 def propose(persona, scope, permission, lines, focus, data, proposal, now):
     key, scene, value = (proposal[k] for k in ("field", "scene", "value"))
     db = persona.db
     version = persona.current(scope)
     fields = persona.values(scope, permission, version)
-    if (key in fields or locked(persona, scope, key) or persona.paused(scope)
+    domain = proposal.get("domain", scene)
+    if key in fields:
+        previous = json.loads(fields[key][0])
+        if (key not in SURFACE and key not in entries.DAILY or not isinstance(previous, dict)
+                or same_scene(previous.get("scene", ""), scene, "", domain)
+                or previous.get("value") in (scene, value, proposal.get("title", scene))):
+            return
+    if (locked(persona, scope, key) or persona.paused(scope)
             or proposal["contrary"] or not proposal["check"].strip()):
         return
     support = [lines[i-1] for i in sorted(set(proposal["support"]))]
@@ -150,9 +170,9 @@ def propose(persona, scope, permission, lines, focus, data, proposal, now):
     for item in entries.items(persona, scope, permission, version):
         if item["field_id"] != key:
             continue
-        same_scene = item["pair"]["scene"].removesuffix("时") == scene.removesuffix("时")
-        if (item["id"] == entry or same_scene and
-                (item["manual"] or item["locked"] or key in SURFACE and item["target"] == target)):
+        overlap = same_scene(item["pair"]["scene"], scene, item["domain"], domain)
+        if (item["id"] == entry or overlap and
+                (item["manual"] or item["locked"] or item["target"] == target)):
             return
     if db.execute("""
         SELECT 1 FROM evolution_candidates c JOIN evolution_candidate_changes d ON d.candidate_id=c.id
@@ -226,16 +246,16 @@ def retire_invalid(db, now):
     from .chapters import SCHEMA as CHAPTERS
     scopes = db.execute("""
         SELECT DISTINCT owner_id,character_id FROM evolution_candidates
-        WHERE extractor IN (?,?,?) AND reason<>'{}'
-    """, (SCHEMA, OBSERVATION, CHAPTERS)).fetchall()
+        WHERE extractor IN (?,?,?,?) AND reason<>'{}'
+    """, (SCHEMA, OBSERVATION, CHAPTERS, "chapters_v1")).fetchall()
     for pair in scopes:
         scope = tuple(pair)
         auth = active(db, scope)
         if not auth and db.execute(f"SELECT 1 FROM cognition_scopes WHERE {SCOPE} AND mode='paused'", scope).fetchone():
             continue
         rows = db.execute(f"""SELECT id,permission_version,reason,extractor FROM evolution_candidates
-            WHERE {SCOPE} AND extractor IN (?,?,?) AND reason<>'{{}}'""",
-            (*scope, SCHEMA, OBSERVATION, CHAPTERS)).fetchall()
+            WHERE {SCOPE} AND extractor IN (?,?,?,?) AND reason<>'{{}}'""",
+            (*scope, SCHEMA, OBSERVATION, CHAPTERS, "chapters_v1")).fetchall()
         expired = []
         for cid, permission, raw, extractor in rows:
             data = json.loads(raw)
@@ -244,7 +264,7 @@ def retire_invalid(db, now):
                 continue
             refs = data["refs"]
             live = live_sources(db, scope, auth, refs, now)
-            if extractor == CHAPTERS:
+            if extractor in (CHAPTERS, "chapters_v1"):
                 from .chapters import prune
                 fixed = prune(data, live)
                 if not fixed["groups"] and refs:
