@@ -52,7 +52,7 @@
 
 一次切片至少包含：明确的制作目标、带版本的图稿/源文件入口、可运行预览器、复现设置，以及实际执行记录。记录中区分已发现的问题、尚未执行的检查和下一次具体修订，不用“已交付”概括所有完成度。
 
-本地 Codex 按[交付计划](delivery-plan.md)维护阶段 Issue，直接推进开发与验收。需要用户出图时，按[绘图与回传](README.md#绘图与回传)准备材料。
+本地 Codex 按[交付计划](delivery-plan.md)维护阶段 Issue，直接推进开发与验收。需要新图或返修时，由本地 Codex 按[绘图与验收](README.md#绘图与验收)流程完成。
 
 母版 #61、八表情 #69、跨形态 #73、六姿势 #77、书本 #81、接触 #83、下沿 #86、整轮 #89、补帧 #92、选型 #94、原生样本 #97 与工作室 #101 均已完成。工作装静态 #105/#109/#111/#114/#118/#123、网页时序 #126 和原生样本 #128 均保留已验收结论。当前 #131 复现见[工作室 R02 brief](appearance-studio-work-closing-production-brief.md)和[本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)，继续复用四张已验收原件，不新增原画或改写旧 ZIP；基础装来源仍归[C03 制作基线](qiguang-c03-selection-review.md)和[索引](qiguang-c03-review-index.json)。
 
