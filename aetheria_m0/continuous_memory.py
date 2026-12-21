@@ -16,6 +16,8 @@ from .reflection_contract import FIELDS
 from .wire import FRAME, ProtocolError
 
 COMMANDS = {
+    "cognition_dialogue_review": (),
+    "cognition_dialogue_authorize": ("review",),
     "cognition_evolution_review": ("limit", "categories"),
     "cognition_evolution_authorize": ("limit", "categories", "review"),
     "cognition_continuity_review": ("limit", "categories"),
@@ -464,6 +466,9 @@ class ContinuousMemory(AssistedMemory):
             state["batch"] = self.batches.summary(grant)
             if json.loads(grant["binding"]).get("continuity") == "owner_history_v1":
                 state["batch"]["continuity"] = "owner_history_v1"
+                from .care import read
+                if read(self.db, scope, "dialogue").get("binding") == grant["binding_hash"]:
+                    state["batch"]["dialogue"] = "paired_history_v2"
                 bound = json.loads(grant["binding"])
                 if "evolution" in bound:
                     from . import chapters
@@ -614,6 +619,23 @@ class ContinuousMemory(AssistedMemory):
             setting = self.current(scope)
             if "revision" in req and req["revision"]!=self.revision(scope):
                 raise Rejected("version_conflict")
+            if method in ("cognition_dialogue_review", "cognition_dialogue_authorize"):
+                from .care import write
+                grant = self.grant(setting)
+                if (not grant or setting["mode"] != "local" or self.expired(grant, self.clock())
+                        or grant["starts_at"] > self.clock() or self.api_binding()[0] != grant["binding_hash"]
+                        or json.loads(grant["binding"]).get("continuity") != "owner_history_v1"):
+                    raise Rejected("stale_binding")
+                plan = dict(purpose="paired_history_v2", binding=grant["binding_hash"],
+                            permission=setting["permission_version"], through=self.boundary())
+                review = digest([scope, plan, self.api_review_epoch])
+                if method.endswith("_review"):
+                    return dict(plan, review=review)
+                if review != req["review"]:
+                    raise Rejected("authorization_changed")
+                write(self.db, scope, "dialogue", **plan)
+                self.invalidate_api_reviews()
+                return plan
             if method == "cognition_resolve":
                 from .batch_receipts import resolve
                 return resolve(self, scope, req, valid_id)

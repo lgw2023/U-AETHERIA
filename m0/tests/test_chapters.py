@@ -350,3 +350,35 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             data["points"][0]["time"]["quote"] = "无依据"
             with self.assertRaises(ValueError):
                 chapters.group(data, [line])
+
+    async def test_semantic_chapter_outranks_incidental_words(self):
+        import os
+        from aetheria_m0.natural_recall import pairs
+        from aetheria_m0.hybrid_recall import Recall
+        root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
+        if not root:
+            self.skipTest("requires offline weights")
+        self.engine = Recall(root)
+        self.addCleanup(self.engine.close)
+        rows = [("西郊", "我在西郊给电动车充电。"), ("画笔", "去哪里买画笔我还没想好。"),
+                ("木刻", "木刻用梨木。"), ("地铁", "下雨就坐地铁。")]
+        for _, text in rows:
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        grant = continuity.grant(self.store, self.request)
+        lines = list(reversed(list(continuity.sources(self.store, self.request, grant))[:4]))
+        groups = [chapters.group(dict(kind="chapter", topic=topic, interpretation=None,
+                  points=[dict(id=i, layer="fact", quote=text)]), lines)[0]
+                  for i, (topic, text) in enumerate(rows, 1)]
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, lines, (groups, None), self.now, new_id())
+        query = "没电的汽车该去哪里补充能量？"
+        self.assertFalse(pairs(query) & pairs(rows[0][1]))
+        self.request = replace(self.request, user_input=query)
+        self.engine.preheat()
+        self.engine.activate(self.store, self.request)
+        await self.engine.episodes.task
+        archive = (await self.ask()).document["companionship"]["archive"]
+        self.assertEqual(archive[0]["topic"], "西郊")
+        self.assertGreaterEqual(len(archive), 2)

@@ -194,3 +194,14 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ledger.warmth(3))
         self.assertNotEqual(ledger.warmth(3), ledger.warmth(7))
         self.assertEqual(changes, self.db.total_changes)
+
+    async def test_recent_survives_greeting_and_four_followups(self):
+        from m0.tests.test_memory import source
+        self.run_proposal(answer())
+        opening = (await self.ask()).document["companionship"]["recent"]
+        self.assertTrue(opening)
+        for turn in range(2, 6):
+            source(self.store, self.scope, new_id(), f"早呀{turn}")
+            doc = (await self.ask()).document
+            self.assertEqual(len(doc["turns"]), turn-1)
+            self.assertEqual(doc["companionship"]["recent"], opening[:2])

@@ -359,3 +359,19 @@ test('strip repeated face controls across bytes, text blocks and intervening fra
     }
   }
 })
+
+test('paired excerpts retain speaker order and Flash uses a compact scheduling rule', async () => {
+  const { naturalInstructions, validateArchive } = await import('../../aetheria_m0/live_transport.mjs')
+  const pair = [{role: 'user', text: '推荐一本书'}, {role: 'assistant', text: '《夜航》'}]
+  const archive = {...doc, turns: [], local_date: '2026-12-20 周日 上午 08:30',
+    episodes: [{kind: 'excerpt', day: '2026-12-18', excerpts: [pair]}]}
+  validateArchive(archive, true, false, false, true)
+  const system = naturalInstructions(archive, true)
+  assert.match(system, /只有明确托付/)
+  assert.match(system, /你的建议和猜测绝不算对方/)
+  assert.doesNotMatch(system, /不保证准点|最好自己设/)
+  pair.reverse()
+  assert.throws(() => validateArchive(archive, true, false, false, true))
+  pair.pop()
+  assert.throws(() => validateArchive(archive, true, false, false, true))
+})

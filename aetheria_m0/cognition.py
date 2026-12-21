@@ -43,6 +43,11 @@ def discover(store, operation, clock=now_ms):
     if store.memory.batch:
         # Even a private or otherwise ineligible turn resets conversation silence.
         db.execute("UPDATE memory_inbox SET quiet_since=? WHERE scope_id=? AND state='pending'", (now,row["id"]))
+    if store.memory.batch:
+        from .turn_privacy import sensitive_turn
+        if any(current_only(reply) or sensitive_turn(reply) for reply, in db.execute(
+                "SELECT content FROM conversation_history WHERE operation=? AND kind='assistant'", (operation,))):
+            return
     if current_only(row["content"]):
         return
     grant = db.execute("""SELECT id,json_extract(binding,'$.purpose') AS purpose,
