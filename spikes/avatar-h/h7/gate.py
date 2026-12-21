@@ -141,7 +141,8 @@ def check(path, long_run, companion=False):
         and report["counts"].get("hold", 0) > 0
         and min(calls, recalls, restores) >= 100
         and landings > 0
-        and len(atlas) >= 10
+        and len(atlas) == 57
+        and loaded == 1
         and report["counts"]["switch"] >= 100
         and {(0, 1), (1, 0), (1, 2), (2, 1), (1, 3), (3, 4), (4, 1), (3, 1)} <= routes
     )

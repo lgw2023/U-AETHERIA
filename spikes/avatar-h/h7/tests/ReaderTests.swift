@@ -31,6 +31,33 @@ func runReaderChecks() {
       precondition(r.cursor.page == 2 && r.cursor.line == 0 && r.committed == 1 && r.reversals == 0)
     }
   }
+  // Exercise the actual long-run score, including natural blinks,
+  // display sampling and an asynchronous atlas handoff.
+  var actor = Acting()
+  var retired = 0, loaded = false
+  var wasReading = false
+  var dailyFrames = 0
+  for frame in 0..<(1790 * 60) {
+    let next = actor.reader.needPages
+    for offset in 0...1 {
+      Program.stress(2 * frame + offset, &actor.reader)
+      actor.step(loaded: loaded)
+    }
+    if wasReading && !next {
+      retired += 1
+      dailyFrames = 0
+    }
+    if !next { dailyFrames += 1 }
+    if !wasReading && next && retired > 0 {
+      precondition(dailyFrames >= 20)
+    }
+    wasReading = next
+    loaded = next
+  }
+  precondition(retired == 28 && actor.reader.markErrors == 0)
+  precondition(actor.reader.reversals >= 100 && actor.reader.restores >= 100)
+  print("stress: 28 complete unload intervals and preserved bookmarks")
+
   var r = Reader()
   r.receive(.read)
   tick(&r, 156)

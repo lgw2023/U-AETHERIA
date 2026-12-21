@@ -113,9 +113,12 @@ enum Program {
   static func stress(_ tick: Int, _ r: inout Reader) {
     if tick == 0 { r.receive(.read) }
     let time = tick - 240
-    guard time >= 0 && time < 28 * 6600 else { return }
-    let c = time % 6600
-    let lap = time / 6600
+    // Allow the full seek, lowering of the book and a daily dwell before
+    // the next request. Otherwise read cancels leave before the atlas retires.
+    let period = 58 * 120
+    guard time >= 0 && time < 28 * period else { return }
+    let c = time % period
+    let lap = time / period
     if c < 4 * 780 {
       switch c % 780 {
       case 0: r.receive(.turn)
@@ -135,7 +138,7 @@ enum Program {
         r.receive(.end(r.token))
       }
       if j == 3130 { r.receive(.leave) }
-      if j == 3295 { r.receive(.read) }
+      if j == 3550 { r.receive(.read) }
     }
   }
 }
