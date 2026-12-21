@@ -1,5 +1,9 @@
 # 栖光 H 系列 · 独立 Metal 半身预览
 
+[H7 已结项 · H7A 桌边阅读与 H7B 翻页、打断和书签接读](h-stage-v2.md) · [H03 / H10 资产对照](h7-h10.md) · [H7 精绘任务与附件顺序](h7-art.md)
+
+[H6 · 十二表情与 C2 九态口型结项](h6-expressions.md)
+
 [H5 · H01 v1.0 发行规格和私有签发](h5-release.md)
 
 [H3 真实签名包桌面预览与验收](h3-life.md)

@@ -1,0 +1,4 @@
+--- Painted.swift
++++ Painted.swift
+@@ -84,0 +85 @@
++        try require(digest(data) == BookScene.overlay, "H6 digest")
