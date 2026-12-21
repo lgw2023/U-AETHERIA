@@ -25,7 +25,7 @@ async def scenario(s, realtime):
     assert grant["batch"]["chapters"] == chapters.SCHEMA
     assert preview["chapter_thinking"] == "disabled" and preview["chapter_after"] is None
     active = d.grant(d.current())
-    old = digest([chapters.SCHEMA, chapters.INSTRUCTION, active["binding_hash"], chapters.ledger.MODEL])
+    old = digest([chapters.SCHEMA, chapters.BASE_INSTRUCTION, active["binding_hash"], chapters.ledger.MODEL])
     with s.db:
         care.write(s.db, s.scope, "chapters", approval=old, after=0)
     assert not chapters.consent(s.db, s.scope, active["binding_hash"])
