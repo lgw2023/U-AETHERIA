@@ -14,3 +14,9 @@ xcrun swiftc -swift-version 5 -whole-module-optimization -O -warnings-as-errors 
   -import-objc-header ../Pixels.h -Xcc "-I$png/include" -L"$png/lib" -lpng16 \
   ../{Pixels,Stage,Rig,Motion,Renderer}.swift ../h6/{Expressions,Lid}.swift \
   "$out"/{StageH6,Review,Painted}.swift ./*.swift -o "$out/H7"
+if [[ "${2:-}" == "--tests" ]]; then
+    xcrun swiftc -swift-version 5 -whole-module-optimization -O -warnings-as-errors \
+      -import-objc-header ../Pixels.h -Xcc "-I$png/include" -L"$png/lib" -lpng16 \
+      ../{Pixels,Stage,Rig,Motion,Renderer}.swift ../h6/{Expressions,Lid}.swift \
+      "$out"/{StageH6,Painted}.swift Scene.swift Load.swift Acting.swift Audit.swift tests/main.swift -o "$out/H7Tests"
+fi
