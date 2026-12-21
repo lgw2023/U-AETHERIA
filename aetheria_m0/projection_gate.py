@@ -1,9 +1,11 @@
 """Shared revocations in addition to each channel's own positive grant."""
+from . import recall_timing
 from pathlib import Path
 
 SQL = Path(__file__).with_suffix(".sql").read_text()
 
 
+@recall_timing.measured("invalidation")
 def denied(db, scope):
     return frozenset(row[0] for row in db.execute(SQL, scope[:2]))
 

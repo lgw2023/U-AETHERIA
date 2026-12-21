@@ -1,5 +1,7 @@
 """Isolated full natural-chat assembly, including warm retrieval and the actual evidence joins."""
 import asyncio
+import sys
+from aetheria_m0 import recall_timing
 from contextlib import closing
 from dataclasses import asdict, replace
 from datetime import date, timedelta
@@ -62,11 +64,13 @@ async def run(path):
         assert engine.index.count == 513 and len(engine.episodes.vectors) == 1024
         samples = []
         for i in range(101):
-            start = perf_counter()
-            decision = Decision()
-            prepared = await engine.prepare(store, req, decision)
-            snap = store.cognitive.build_live_memory(req, schema_query=decision, prepared=prepared)
-            elapsed = (perf_counter()-start)*1000
+            with recall_timing.sample() as timing:
+                start = perf_counter()
+                decision = Decision()
+                prepared = await engine.prepare(store, req, decision)
+                snap = store.cognitive.build_live_memory(req, schema_query=decision, prepared=prepared)
+                elapsed = (perf_counter()-start)*1000
+            print(json.dumps(dict(us=round(elapsed*1000), **timing)), file=sys.stderr)
             assert NEEDLE in str(snap.document["memory"])
             assert "互动1024天" in str(snap.document["companionship"]["tone"])
             assert len(snap.document["companionship"]["recent"]) == 4

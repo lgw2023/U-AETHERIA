@@ -1,5 +1,7 @@
 """Opt-in synthetic 513-entry benchmark. Run when other tests have stopped."""
 import asyncio
+import sys
+from aetheria_m0 import recall_timing
 from contextlib import ExitStack, closing
 import json
 import math
@@ -34,12 +36,15 @@ async def run(path):
         request = LiveMemoryContextRequest(scopes_card(store, char), "我去沙漠拍流星雨是在什么时候？",
                                            RECIPIENT, ROUTE)
         decision = Decision()
+        print("fixture journal", store.db.execute("PRAGMA journal_mode").fetchone()[0], file=sys.stderr)
 
         async def timed(engine):
-            start = perf_counter()
-            result = await engine.prepare(store, request, decision)
-            projected = result.project(store, request, decision, now_ms()) if result else []
-            ms = 1000 * (perf_counter() - start)
+            with recall_timing.sample() as timing:
+                start = perf_counter()
+                result = await engine.prepare(store, request, decision)
+                projected = result.project(store, request, decision, now_ms()) if result else []
+                ms = 1000 * (perf_counter() - start)
+            print(json.dumps(dict(us=round(ms*1000), **timing)), file=sys.stderr)
             return ms, bool(projected and projected[0][0]["content"] == NEEDLE)
 
         # Fresh service and empty index, OS page cache retained. Include
