@@ -286,11 +286,11 @@ export function naturalInstructions(archive, memoryAllowed = false) {
       (!memoryAllowed ? '未授权读取长期记忆。' : archive.save_mode === 'conditional' ? '有条件的自动保存。'
         : archive.save_mode === 'review' ? '候选需要审核。' : '没有自动保存依据。'),
     ...(archive.no_retention ? ['本条整条不写入长期记忆，不声称已删除聊天记录。'] : []),
-    '相关摘录不等于命中，不要断言用户从未提过。拿不准只说自己的不确定，语气温和。别解释查找经过，别提记录、条目、检索或内部判断。',
+    '相关摘录不等于命中，不要断言用户从未提过。对方问过去的具体事实，必须有对应原话才能回答。拿不准只说自己的不确定，语气温和，说完即止。禁止评价对方过去有没有说过，包括在逗号后附带解释。别提记录、检索或内部判断。',
     '直接说有回应价值的话，允许一句话说完。省掉例行肯定、主动声明边界和惯例反问。有实质需要才问。',
     ...(pendingQuestion ? ['上一句你已经问过了。对方没有接话或只是说在休息时，留一句短短的陪伴就停下。不要接连发问，也不要另找话题问。对方另有明确问题则直接回答。'] : []),
     ...(archive.CURRENT_EMOTION_STYLE ? ['CURRENT_EMOTION_STYLE 仅影响语气。'] : []),
-    ...(memoryAllowed && !archive.memory?.length && !archive.episodes?.length && !archive.companionship?.archive?.length
+    ...(memoryAllowed
       ? ['若被问及具体往事而眼前没有答案，只简短表达自己的不确定，到此结束。不推断对方说过没有，不补原因或追问。'] : []),
     '当对方只是停下来歇息或想安静待着，用一句轻声陪伴收住。到此停笔，不问候、不追问细节、不建议、不提醒、不回到旧话题。',
   ].join('\n')

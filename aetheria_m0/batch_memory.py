@@ -118,6 +118,14 @@ class Scheduler:
             self.db.execute(
                 "UPDATE memory_inbox SET state='expired' WHERE state='pending' AND expires_at>0 AND expires_at<=?", (now,)
             )
+            # A fast withdrawal can finish between discovery and digestion.
+            # Remove only vetoed rows before forming the next independent batch.
+            from .projection_gate import denied
+            blocked = denied(self.db, d.scope_of(setting))
+            if blocked:
+                self.db.execute("""UPDATE memory_inbox SET state='ignored'
+                    WHERE grant_id=? AND state='pending' AND source_event_id IN (SELECT value FROM json_each(?))""",
+                    (grant["id"], json.dumps(list(blocked))))
             group = self.db.execute(
                 """SELECT scope_id FROM memory_inbox WHERE grant_id=? AND state='pending'
                 GROUP BY scope_id HAVING count(*)>=4 OR max(quiet_since)<=?
@@ -173,7 +181,11 @@ class Scheduler:
             ORDER BY n.source_no""",
             (key,),
         ).fetchall()
+        from .projection_gate import denied
+        blocked = denied(self.db, d.scope_of(setting))
         for row in rows:
+            if row["source_event_id"] in blocked:
+                raise Rejected("source_ineligible")
             original = self.db.execute("SELECT * FROM cognition_scopes WHERE id=?", (row["scope_id"],)).fetchone()
             scope = d.scope_of(original)
             event = row["source_event_id"]

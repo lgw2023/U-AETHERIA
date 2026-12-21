@@ -99,7 +99,16 @@ def proposal_window(lines, cursor, reviewing):
     reviewed = {source for support in reviewing for source in support}
     new = any(r.seq > cursor for r in lines)
     candidates = [r for r in lines if r.source not in reviewed or r.seq > cursor]
-    return new and spans_window(candidates)
+    if not new or not spans_window(candidates):
+        return False
+    # An activity needs an actual shared anchor, not merely three dates
+    # anywhere in the user's history. Keep all counterexamples in the input.
+    buckets = {}
+    for r in candidates:
+        for token in pairs(r.text):
+            buckets.setdefault(token, []).append(r)
+    return any(any(r.seq > cursor for r in group) and spans_window(group)
+               for group in buckets.values() if len(group) >= 3)
 
 
 def spans_window(lines):

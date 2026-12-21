@@ -101,9 +101,12 @@ def locked(persona, scope, key):
 
 def learned(persona, scope, permission):
     # Send only automatic descriptors. Never include local edits in the model input.
+    from .projection_gate import denied, permits
+    blocked = denied(persona.db, scope)
     return [item for item in entries.items(persona, scope, permission)
             if item["state"] == "active" and not item["manual"] and not item["locked"]
-            and not locked(persona, scope, item["field_id"])]
+            and not locked(persona, scope, item["field_id"])
+            and permits(blocked, json.loads(persona.candidate(scope, item["candidate_id"])["reason"])["refs"])]
 
 
 def brake(persona, scope, permission, stops, source):

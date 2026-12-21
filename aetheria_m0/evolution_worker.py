@@ -21,12 +21,24 @@ def select(lines, conversation, mode):
     # Reserve slots for older, possibly contradictory messages and recent independent sessions.
     terms = pairs(" ".join(r.text for r in focus))
     others = [r for r in lines if r.conversation != conversation]
+    # An unrelated session cannot establish a repeated activity. A single
+    # source is still enough for an observation or refusal, never a proposal.
+    if not any(pairs(r.text) & terms for r in others):
+        return focus, focus
     related = sorted(others, key=lambda r: len(pairs(r.text) & terms), reverse=True)[:8]
     sessions = {}
     for line in others:
         sessions.setdefault(line.conversation, line)
     recent = list(sessions.values())[:8]
     return tuple(dict.fromkeys((*focus, *related, *recent))), focus
+
+
+def needs_brake(text, learned):
+    # Fast path only. Ordinary reflection still checks every learned slot,
+    # including global boundaries and refusals with no shared words.
+    terms = pairs(text)
+    return any(item["scene"] in text or terms.intersection(pairs(item["value"]))
+               for item in learned)
 
 
 def stamp(db, scope):
@@ -154,7 +166,7 @@ class Worker:
             if available is None:
                 available = tuple(continuity.sources(d.core.store, request, permission, include_current=True))
             target = next((r for r in available if r.source == event), None)
-            if not target:
+            if not target or mode == "brake" and not needs_brake(target.text, learned):
                 continue
             lines, focus = select(tuple(
                 r for r in available if r.conversation != conversation or r == target), conversation, mode)
