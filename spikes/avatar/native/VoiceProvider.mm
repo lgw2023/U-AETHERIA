@@ -74,6 +74,7 @@ static NSString *const kBailianOfficialEndpoint =
     uint64_t _run;
     BOOL _active, _opened, _created, _updated, _committed, _finishSent;
     BOOL _sawAudioDone, _sawResponseDone, _responseComplete, _hasOdd;
+    BOOL _started, _cancelled;
     uint8_t _oddByte;
     uint64_t _audioBytes;
     uint64_t _lastReceivedAudioBytes;
@@ -109,6 +110,7 @@ static NSString *const kBailianOfficialEndpoint =
         _timerQueue = dispatch_queue_create("org.uaetheria.voice.provider.timer", DISPATCH_QUEUE_SERIAL);
         _run = 0;
         _timerRun = _totalRun = 0;
+        _started = _cancelled = NO;
         _handshakeTimeout = 8;
         _idleTimeout = 8;
         _totalTimeout = 90;
@@ -166,6 +168,7 @@ static NSString *const kBailianOfficialEndpoint =
     NSURLSessionWebSocketTask *task = nil;
     NSURLSession *session = nil;
     @synchronized (self) {
+        _cancelled = YES;
         _active = NO;
         [self cancelTimersLocked];
         _emit = nil;
@@ -249,7 +252,6 @@ static NSString *const kBailianOfficialEndpoint =
 
 - (void)startText:(NSString *)text rate:(float)rate key:(NSData *)key emit:(AudioStream)emit
            failure:(void (^)(void))failure {
-    [self cancel];
     NSString *token = key.length ? [[NSString alloc] initWithData:key encoding:NSUTF8StringEncoding] : nil;
     BOOL tokenOK = token.length > 0 && token.length <= 8192;
     if (tokenOK) {
@@ -263,6 +265,17 @@ static NSString *const kBailianOfficialEndpoint =
     }
     if (!emit || !failure || !_consent || !text.length || ![text isEqual:_consent.text] ||
         !key.length || !tokenOK || ![self.endpoint.scheme.lowercaseString isEqual:@"wss"]) {
+        if (failure) dispatch_async(_timerQueue, ^{ failure(); });
+        return;
+    }
+    BOOL claimed = NO;
+    @synchronized (self) {
+        if (!_started && !_cancelled) {
+            _started = YES;
+            claimed = YES;
+        }
+    }
+    if (!claimed) {
         if (failure) dispatch_async(_timerQueue, ^{ failure(); });
         return;
     }
@@ -282,33 +295,39 @@ static NSString *const kBailianOfficialEndpoint =
     [request setValue:[@"Bearer " stringByAppendingString:token] forHTTPHeaderField:@"Authorization"];
 
     uint64_t run = 0;
-    NSURLSessionWebSocketTask *resumeTask = nil;
+    BOOL blocked = NO;
     @synchronized (self) {
-        _run += 1;
-        run = _run;
-        _active = YES;
-        _opened = _created = _updated = _committed = _finishSent = NO;
-        _sawAudioDone = _sawResponseDone = _responseComplete = _hasOdd = NO;
-        _oddByte = 0;
-        _audioBytes = 0;
-        _lastReceivedAudioBytes = 0;
-        _completed = NO;
-        _emit = [emit copy];
-        _failure = [failure copy];
-        BailianSessionDelegate *delegate = [BailianSessionDelegate new];
-        delegate.owner = self;
-        delegate.run = run;
-        NSURLSession *session = [NSURLSession sessionWithConfiguration:config delegate:delegate
-                                                         delegateQueue:_queue];
-        NSURLSessionWebSocketTask *task = [session webSocketTaskWithRequest:request];
-        task.maximumMessageSize = 4 * 1024 * 1024;
-        _session = session;
-        _task = task;
-        resumeTask = task;
-        [self armTimerLocked:_handshakeTimeout run:run total:NO];
-        if (self.totalTimeout > 0) [self armTimerLocked:self.totalTimeout run:run total:YES];
+        if (_cancelled) {
+            blocked = YES;
+        } else {
+            _run += 1;
+            run = _run;
+            _active = YES;
+            _opened = _created = _updated = _committed = _finishSent = NO;
+            _sawAudioDone = _sawResponseDone = _responseComplete = _hasOdd = NO;
+            _oddByte = 0;
+            _audioBytes = 0;
+            _lastReceivedAudioBytes = 0;
+            _completed = NO;
+            _emit = [emit copy];
+            _failure = [failure copy];
+            BailianSessionDelegate *delegate = [BailianSessionDelegate new];
+            delegate.owner = self;
+            delegate.run = run;
+            NSURLSession *session = [NSURLSession sessionWithConfiguration:config delegate:delegate
+                                                             delegateQueue:_queue];
+            NSURLSessionWebSocketTask *task = [session webSocketTaskWithRequest:request];
+            task.maximumMessageSize = 4 * 1024 * 1024;
+            _session = session;
+            _task = task;
+            [self armTimerLocked:_handshakeTimeout run:run total:NO];
+            if (self.totalTimeout > 0) [self armTimerLocked:self.totalTimeout run:run total:YES];
+            [task resume];
+        }
     }
-    [resumeTask resume];
+    if (blocked) {
+        dispatch_async(_timerQueue, ^{ failure(); });
+    }
 }
 
 - (uint64_t)receivedAudioBytes {

@@ -219,10 +219,12 @@ struct Clock {
         uint64_t start = written.load(std::memory_order_acquire);
         uint64_t pos = consumed.load(std::memory_order_acquire);
         uint64_t discard = floor.load(std::memory_order_acquire);
-        if (pos < discard) pos = discard;
+        uint64_t logical = discard > pos ? discard : pos;
         unsigned limit = std::min(backlogLimit.load(std::memory_order_relaxed), capacity);
-        uint64_t backlog = start >= pos ? start - pos : 0;
+        uint64_t backlog = start >= logical ? start - logical : 0;
         if (backlog > limit || n > limit - backlog) return false;
+        uint64_t physical = start >= pos ? start - pos : 0;
+        if (physical > capacity || n > capacity - physical) return false;
         uint64_t discardAtStart = discard;
         if (!hz) {
             hz = pcm.format.sampleRate;
@@ -263,9 +265,8 @@ struct Clock {
             return;
         }
         if (mach_absolute_time() > deadline) {
-            std::lock_guard<std::mutex> guard(publishLock);
-            floor.store(written.load(std::memory_order_acquire), std::memory_order_release);
             cancelled.store(true, std::memory_order_release);
+            floor.store(written.load(std::memory_order_acquire), std::memory_order_release);
             std::fill_n(out, count, 0.f);
             return;
         }
@@ -598,8 +599,9 @@ struct LinearPCMResampler {
     BOOL accountMatches = YES;
     if ([provider respondsToSelector:@selector(keychainAccount)]) {
         NSString *expected = ((id<AudioSpeechProvider>)provider).keychainAccount;
-        if (expected && ![expected isEqual:account]) accountMatches = NO;
+        if (!expected.length || ![expected isEqual:account]) accountMatches = NO;
     }
+    if (!accountMatches) return [self startLocalSynth:generation];
     NSData *key = nil;
 #ifdef AETHERIA_VOICE_KEY_INJECTION
     @synchronized (self) {
@@ -608,7 +610,7 @@ struct LinearPCMResampler {
     }
 #endif
     if (!key) key = speechKey(account);
-    if (!accountMatches || !key.length || self.device != _device || clock->cancelled)
+    if (!key.length || self.device != _device || clock->cancelled)
         return [self startLocalSynth:generation];
     __weak AudioPlayback *weak = self;
     AudioStream emit = ^(AVAudioPCMBuffer *pcm) { [weak accept:pcm generation:generation]; };

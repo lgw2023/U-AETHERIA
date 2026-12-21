@@ -260,6 +260,17 @@ static double measureLocalPlayback(NSString *text) {
 - (void)fail { if (self.failure) self.failure(); }
 @end
 
+@interface NilAccountProvider : NSObject <AudioSpeechProvider>
+@property (nonatomic) int starts;
+@end
+@implementation NilAccountProvider
+- (NSString *)keychainAccount { return nil; }
+- (void)startText:(NSString *)text rate:(float)rate key:(NSData *)key emit:(AudioStream)emit {
+    self.starts++;
+}
+- (void)cancel {}
+@end
+
 static void testQueueSafety(void) {
     Clock queue;
     queue.permissionUntil = UINT64_MAX;
@@ -347,20 +358,20 @@ static void testRefusals(void) {
     NSString *tag = @"refuse-mismatch";
     BailianRealtimeSpeechProvider *provider = makeProvider(text, @"normal", tag, profilePath(@"refuse"));
     NSData *key = [gTestKey dataUsingEncoding:NSUTF8StringEncoding];
-    __block int failures = 0;
+    auto failures = std::make_shared<std::atomic<int>>(0);
     provider.trustedTestCertificateSHA256 = gMockCert;
     [provider startText:@"other text" rate:.5 key:key emit:^(AVAudioPCMBuffer *pcm) {}
-               failure:^{ failures++; }];
-    waitUntil(^{ return failures == 1; }, 2);
-    REQUIRE(failures == 1);
+               failure:^{ failures->fetch_add(1, std::memory_order_relaxed); }];
+    waitUntil(^{ return failures->load(std::memory_order_relaxed) == 1; }, 2);
+    REQUIRE(failures->load(std::memory_order_relaxed) == 1);
     REQUIRE(mockEvents().count == baseline);
 
-    __block int badKeyFailures = 0;
+    auto badKeyFailures = std::make_shared<std::atomic<int>>(0);
     NSData *badKey = [@"bad\nkey" dataUsingEncoding:NSUTF8StringEncoding];
     [provider startText:text rate:.5 key:badKey emit:^(AVAudioPCMBuffer *pcm) {}
-               failure:^{ badKeyFailures++; }];
-    waitUntil(^{ return badKeyFailures == 1; }, 2);
-    REQUIRE(badKeyFailures == 1);
+               failure:^{ badKeyFailures->fetch_add(1, std::memory_order_relaxed); }];
+    waitUntil(^{ return badKeyFailures->load(std::memory_order_relaxed) == 1; }, 2);
+    REQUIRE(badKeyFailures->load(std::memory_order_relaxed) == 1);
     REQUIRE(mockEvents().count == baseline);
 
     // Engine account mismatch falls back to local AVSpeech without any HTTP.
@@ -394,7 +405,70 @@ static void testRefusals(void) {
     REQUIRE(missingStats->poses > 0 && missingStats->voiced > 0);
     REQUIRE(mockEvents().count == requests);
     REQUIRE(missing.viseme == 0 && missingStats->lastOpen == 0);
+
+    // A provider that declares the optional account but returns nil is refused
+    // before any Keychain/injected key load or provider call.
+    FixtureEngine *nilAudio = [FixtureEngine new];
+    nilAudio.route = 1;
+    nilAudio.readReplies = YES;
+    auto nilStatsOwner = std::make_unique<PoseStats>();
+    PoseStats *nilStats = nilStatsOwner.get();
+    attachStats(nilAudio, nilStats, NO);
+    NilAccountProvider *nilProvider = [NilAccountProvider new];
+    [nilAudio readApprovedReply:@"早上好。" provider:nilProvider
+                keychainAccount:@"unused-account" key:key];
+    waitUntil(^{ return !nilAudio.reading && nilAudio.last && nilAudio.last->clock->cancelled.load(); }, 8);
+    REQUIRE(nilProvider.starts == 0);
+    REQUIRE(nilStats->voiced > 0 && nilAudio.viseme == 0 && nilStats->lastOpen == 0);
     puts("PASS consent, invalid key and account gating (local fallback, 0 requests)");
+}
+
+static void testOneShotConsent(void) {
+    NSData *key = [gTestKey dataUsingEncoding:NSUTF8StringEncoding];
+    NSUInteger baseline = mockEvents().count;
+    { // Cancel before start is permanent: no WSS is created and failure falls back.
+        NSString *tag = @"cancel-before-start";
+        BailianRealtimeSpeechProvider *provider =
+            makeProvider(gFixtureText, @"normal", tag, profilePath(@"cancelled"));
+        [provider cancel];
+        auto failures = std::make_shared<std::atomic<int>>(0);
+        [provider startText:gFixtureText rate:.5 key:key emit:^(AVAudioPCMBuffer *pcm) {}
+                    failure:^{ failures->fetch_add(1, std::memory_order_relaxed); }];
+        waitUntil(^{ return failures->load(std::memory_order_relaxed) == 1; }, 2);
+        REQUIRE(failures->load(std::memory_order_relaxed) == 1);
+        REQUIRE(eventsForTag(tag).count == 0);
+        REQUIRE(mockEvents().count == baseline);
+    }
+    { // One consent/instance can start once; reuse and concurrent starts do not open WSS.
+        NSString *tag = @"one-shot";
+        BailianRealtimeSpeechProvider *provider =
+            makeProvider(gFixtureText, @"error", tag, profilePath(@"oneshot"));
+        auto firstFailures = std::make_shared<std::atomic<int>>(0);
+        auto earlyReuseFailures = std::make_shared<std::atomic<int>>(0);
+        auto laterReuseFailures = std::make_shared<std::atomic<int>>(0);
+        [provider startText:gFixtureText rate:.5 key:key emit:^(AVAudioPCMBuffer *pcm) {}
+                    failure:^{ firstFailures->fetch_add(1, std::memory_order_relaxed); }];
+        [provider startText:gFixtureText rate:.5 key:key emit:^(AVAudioPCMBuffer *pcm) {}
+                    failure:^{ earlyReuseFailures->fetch_add(1, std::memory_order_relaxed); }];
+        waitUntil(^{ return firstFailures->load(std::memory_order_relaxed) == 1 &&
+                            earlyReuseFailures->load(std::memory_order_relaxed) == 1; }, 5);
+        REQUIRE(firstFailures->load(std::memory_order_relaxed) == 1 &&
+                earlyReuseFailures->load(std::memory_order_relaxed) == 1);
+        NSUInteger requests = 0;
+        for (NSDictionary *event in eventsForTag(tag))
+            if ([event[@"event"] isEqual:@"request"]) requests++;
+        REQUIRE(requests == 1);
+        [provider startText:gFixtureText rate:.5 key:key emit:^(AVAudioPCMBuffer *pcm) {}
+                    failure:^{ laterReuseFailures->fetch_add(1, std::memory_order_relaxed); }];
+        waitUntil(^{ return laterReuseFailures->load(std::memory_order_relaxed) == 1; }, 2);
+        REQUIRE(laterReuseFailures->load(std::memory_order_relaxed) == 1);
+        requests = 0;
+        for (NSDictionary *event in eventsForTag(tag))
+            if ([event[@"event"] isEqual:@"request"]) requests++;
+        REQUIRE(requests == 1);
+        REQUIRE(!provider.completed);
+    }
+    puts("PASS one-shot consent (cancel-before-start and reuse: no WSS)");
 }
 
 static void testFixtureStreaming(void) {
@@ -533,7 +607,7 @@ static void testInterruptAndNewSpeech(void) {
                (unsigned long long)watermark);
     }
     printf("interrupt summary runs=3 worst-immediate=%.3f graph-stop=%.3f ms worst-ws-cancel=%.1f ms "
-           "(output is zero on next render quantum; actual device boundary <= hardware buffer)\n",
+           "(offline manual render; physical hardware/output latency not measured)\n",
            worstImmediate, worstGraphStop, worstClose);
 
     // A new reply supersedes the old streaming provider and cancels its socket.
@@ -892,6 +966,7 @@ int main() {
         testQueueSafety();
         testKeychainBinding();
         testRefusals();
+        testOneShotConsent();
         testFixtureStreaming();
         testInterruptAndNewSpeech();
         testMidstreamFailureFallback();
