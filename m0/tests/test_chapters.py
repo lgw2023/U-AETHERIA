@@ -93,6 +93,19 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         data["groups"] = []
         self.assertEqual(chapters.parse(json.dumps(data), self.lines), ([], []))
 
+    def test_null_proposals_cannot_create_traits_or_discard_a_valid_skip(self):
+        data = dict(schema=chapters.SCHEMA, evidence=[], groups=[], signals=[], proposals=None)
+        self.assertEqual(chapters.parse(json.dumps(data), self.lines), ([], []))
+        for key in ("groups", "signals", "evidence"):
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(dict(data, **{key: None})), self.lines)
+        for value in (False, {}, ""):
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(dict(data, proposals=value)), self.lines)
+        del data["proposals"]
+        with self.assertRaises(ValueError):
+            chapters.parse(json.dumps(data), self.lines)
+
     def test_chapter_denominators_do_not_depend_on_success(self):
         from unittest.mock import patch
         from aetheria_m0 import growth_metrics

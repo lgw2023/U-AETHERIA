@@ -223,6 +223,10 @@ def batch_kind(obj, originals):
 def parse(raw, lines, prior=(), *, issues=None):
     obj = response(raw)
     exact(obj, "schema", "evidence", "groups", "proposals", "signals")
+    # An explicit null proposes no changes. Do not discard a valid empty
+    # window or relax any evidence, signal, missing-key or proposal check.
+    if obj["proposals"] is None:
+        obj["proposals"] = []
     require(type(obj["proposals"]) is list and len(obj["proposals"]) <= 6 and type(obj["signals"]) is list)
     issues = issues if issues is not None else set()
     blocked = []
@@ -376,7 +380,7 @@ def excerpt(point, originals, counts):
     return quote
 
 
-def project(db, scope, query, include, originals, off_scene, scores=None, conflicts=(), topics=None):
+def project(db, scope, query, include, originals, off_scene, scores=None, conflicts=(), topics=None, *, withdrawn=()):
     row = latest(db, scope)
     if not row or row["status"] != "accepted":
         return []
@@ -398,8 +402,16 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
             off_scene.update(p["source"] for p in g["points"])
             if topics is not None:
                 for point in g["points"]:
-                    if point.get("named"):
-                        topics[point["source"]] = g["topic"]
+                    source = point["source"]
+                    if source in withdrawn:
+                        continue
+                    if (point.get("event_date") and point["layer"] in ("fact", "feeling")
+                            and counts[source] == 1 and safe(point["text"], 48)):
+                        # A category like "摄影" loses the actual dated thread.
+                        # Use just the checked point, never an expanded original.
+                        topics[source] = point["text"]
+                    elif point.get("named"):
+                        topics[source] = g["topic"]
                     elif point["layer"] == "fact":
                         # A factual title may append a paraphrase to an exact
                         # project name. Only expose the prefix in the quote.
@@ -429,9 +441,9 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
             semantic = similarity(g) >= .48
             if chapter and named and not terms & pairs(g["topic"]) and not semantic:
                 continue
-            points = [p for p in g["points"] if p["source"] not in off_scene
-                      or (p["layer"] == "fact" and g["kind"] != "preference"
-                          and (semantic or p.get("event_date") or terms & pairs(p["text"])))]
+            points = [p for p in g["points"] if p["source"] not in withdrawn and (
+                p["source"] not in off_scene or (p["layer"] == "fact" and g["kind"] != "preference"
+                and (semantic or p.get("event_date") or terms & pairs(p["text"]))))]
             if not points:
                 continue
             if len(points) > 10:

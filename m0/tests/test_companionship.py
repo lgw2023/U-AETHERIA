@@ -214,6 +214,48 @@ class Entries(unittest.IsolatedAsyncioTestCase):
             ledger.brake(self.persona, self.pair, 1, [(photo["id"], False)], lines[1])
         self.assertEqual(self.rules()["摄影"]["state"], "withdrawn")
 
+    async def test_withdrawn_witness_and_refusal_are_not_opening_material(self):
+        self.grow("摄影", field="habit")
+        self.grow("木刻", field="habit")
+        other = scopes_card(self.store, self.char)
+        self.add(other, self.open_scope(other), "木刻别再先试印了，摄影照旧。")
+        self.open_scope(self.scope)
+        line = next(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))
+        with self.db:
+            ledger.brake(self.persona, self.pair, 1, [(self.rules()["木刻"]["id"], False)], line)
+            ledger.apply(self.persona, self.pair, 1, [line], [line],
+                         dict(positive=False, mood="neutral", summary=line.text, corrections=[]), self.now)
+        for text in ("摄影展明天出结果", "木刻想换种画法"):
+            doc = (await self.ask(replace(self.request, user_input=text))).document
+            self.assertNotIn("试印", str(doc))
+            self.assertNotIn("做木刻", str(doc))
+        self.assertIn("摄影", self.tone("摄影"))
+        self.assertEqual(self.rules()["木刻"]["state"], "withdrawn")
+
+    def test_dated_opening_preserves_subject_when_status_has_only_the_request(self):
+        scope = scopes_card(self.store, self.char)
+        sid = self.open_scope(scope)
+        text = "星潮摄影展明天下午公布入围名单。今晚陪我待会儿。"
+        self.add(scope, sid, text)
+        self.add(scope, sid, "晚安")
+        self.open_scope(self.scope)
+        close, topic = list(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))[:2]
+        group, _ = chapters.group(dict(kind="chapter", topic="摄影", interpretation=None, points=[
+            dict(id=1, layer="feeling", quote=text, time=dict(quote="明天下午", days=1))]), [topic])
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, [topic], ([group], []), self.now, new_id())
+            for line in (topic, close):
+                ledger.apply(self.persona, self.pair, 1, [line], [line],
+                             dict(positive=False, mood="warm", summary=line.text, corrections=[]), self.now)
+            cid, _, data = next(d for d in ledger.observations(self.db, self.pair) if d[2]["source"] == topic.source)
+            data.update(summary="聊到“今晚陪我待会儿”。栖光已回应。", addressed=True, responded_checked=True)
+            self.db.execute("UPDATE evolution_candidates SET reason=? WHERE id=?", (json.dumps(data), cid))
+        request = replace(self.request, user_input="下午好")
+        opening = projection.project(self.store, request, self.now, True)[0]["recent"][0]["summary"]
+        self.assertIn("星潮摄影展明天下午公布入围名单", opening)
+        self.assertIn("栖光已回应", opening)
+        self.assertIn("晚安", opening)
+
     def test_local_and_global_brakes(self):
         self.surface("通勤", "上下班搭乘地铁公交", "brief")
         self.surface("方案讨论", "方案讨论", "detail")

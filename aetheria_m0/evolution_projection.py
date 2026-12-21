@@ -86,7 +86,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
         refs.update((r["source"], r) for r in missing)
         return True
 
-    on_scene = set()
+    on_scene, withdrawn = set(), set()
     from . import emotion, relationship
     deep = False
     traits = []
@@ -103,6 +103,12 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
         match = matches(entry, query, scores)
         candidate = persona.candidate(scope, entry["candidate_id"])
         meta = json.loads(candidate["reason"])
+        if entry["state"] == "withdrawn" and meta.get("suspended"):
+            # A refusal often repeats the exact method. Neither the earlier
+            # witnesses nor the correction itself should become an opener.
+            withdrawn.update(meta["support"])
+            withdrawn.update(r["source"] for r in meta.get("contrasts", ()))
+            continue
         if entry["state"] != "active" or field in SURFACE and (field, item["scene"], entry["target"]) in blocked:
             continue
         if field in SURFACE or field in ledger.entries.DAILY:
@@ -127,8 +133,10 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
             hints.append(scene_hint(item["scene"], item["value"]))
             on_scene.update(meta["support"])
     topics = {}
-    archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts, topics) if query else []
+    archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts,
+                               topics, withdrawn=withdrawn) if query else []
     off_scene.difference_update(on_scene)
+    off_scene.update(withdrawn)
     cache = experience_window.window(store, scope, auth, now)
     candidates = experience_window.selected(db, cache, auth[0], opening)
     available = ledger.live_originals(db, scope, auth, [r for d in candidates for r in d["refs"]], now)
@@ -140,10 +148,11 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
             return
         observations.append(data)
         conversation = data["conversation"]
-        if not opening or conversation == auth[0] or any(k in data["summary"] for k in conflicts):
+        if (not opening or conversation == auth[0] or data["source"] in withdrawn
+                or any(k in data["summary"] for k in conflicts)):
             continue
         if any(r["source"] in off_scene for r in data["refs"]):
-            # Preserve a topic pointer, never the off-scene choice or instructions.
+            # Keep a grounded subject or dated event, never a disallowed choice.
             topic = topics.get(data["source"])
             if not topic or topic not in available[data["source"]] or any(k in topic for k in conflicts):
                 continue
