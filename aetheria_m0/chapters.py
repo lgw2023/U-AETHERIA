@@ -41,8 +41,19 @@ fresh=true 是本轮新增。其余仅为相关旧原话，用于核对关联、
 礼貌附和、临时场合、单次玩笑、假设和不明态度均不报。没有信号返回 []。"""
 
 
+THINKING = "disabled"
+
+
 def approval(binding):
-    return digest([SCHEMA, INSTRUCTION, binding, ledger.MODEL])
+    return digest([SCHEMA, INSTRUCTION, binding, ledger.MODEL, THINKING])
+
+
+def reviewed_cut(db, scope, binding):
+    """Retain an existing cut only on explicit renewal of identical originals and instructions."""
+    row = care.read(db, scope, "chapters")
+    prior = digest([SCHEMA, INSTRUCTION, binding, ledger.MODEL])
+    if row.get("approval") == prior and type(row.get("after")) is int and row["after"] >= 0:
+        return row["after"]
 
 
 def consent(db, scope, binding):
@@ -230,6 +241,16 @@ def save(persona, scope, permission, lines, result, now, key):
     merged = {(g["kind"], g["topic"]): g for g in old.get("groups", [])}
     for g in groups:
         lane = g["kind"], g["topic"]
+        if lane not in merged:
+            # A shorter title may refer to a previous full name. Never merge
+            # merely by lexical similarity, especially across sibling projects.
+            witnesses = {p["source"] for p in g["points"] if p["source"] not in new}
+            matches = [k for k, prev in merged.items()
+                       if k[0] == lane[0] and (k[1] in lane[1] or lane[1] in k[1])
+                       and witnesses.intersection(p["source"] for p in prev["points"])]
+            if len(matches) == 1:
+                lane = matches[0]
+                g = dict(g, topic=lane[1], points=[dict(p, named=lane[1] in p["text"]) for p in g["points"]])
         previous = merged.get(lane, {})
         through = previous.get("through", 0)
         additions = [p for p in g["points"] if p["source"] in new and p["seq"] > through]

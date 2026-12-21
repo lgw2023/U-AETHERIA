@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 from unittest.mock import patch
 
-from aetheria_m0 import chapters
+from aetheria_m0 import chapters, care
+from aetheria_m0.memory import digest
 from aetheria_m0.identity import now_ms
 from m0.tests import batch_memory_integration as batch
 from m0.tests.model_gateway_integration import cognition, submit, completed
@@ -22,6 +23,16 @@ async def scenario(s, realtime):
     assert preview["chapter_instruction"] == chapters.INSTRUCTION
     grant = cognition(s, "evolution_authorize", **policy, review=preview["review"])
     assert grant["batch"]["chapters"] == chapters.SCHEMA
+    assert preview["chapter_thinking"] == "disabled" and preview["chapter_after"] is None
+    active = d.grant(d.current())
+    old = digest([chapters.SCHEMA, chapters.INSTRUCTION, active["binding_hash"], chapters.ledger.MODEL])
+    with s.db:
+        care.write(s.db, s.scope, "chapters", approval=old, after=0)
+    assert not chapters.consent(s.db, s.scope, active["binding_hash"])
+    renewal = cognition(s, "evolution_review", **policy)
+    assert renewal["chapter_after"] == 0
+    cognition(s, "evolution_authorize", **policy, review=renewal["review"])
+    assert chapters.consent(s.db, s.scope, active["binding_hash"])["after"] == 0
     originals = []
 
     def respond(text, archive):
@@ -62,6 +73,9 @@ async def scenario(s, realtime):
         await tick("reflected")
         if i:
             await tick("consolidated")
+            posted = s.endpoint.requests[-1]
+            assert posted["thinking"] == {"type": "disabled"} and "output_config" not in posted
+            assert posted["model"] == chapters.ledger.MODEL
         clock += 2 * chapters.WEEK
         switch()
     query = "潮声怎么收尾的？"

@@ -41,6 +41,10 @@ class CareWorker:
 
     def mark(self, stage, outcome="ok"):
         now = time.monotonic()
+        if getattr(self, "checked_at", None) is not None:
+            logging.getLogger(__name__).info("care purpose=%s stage=send_check result=ok elapsed_ms=%.2f",
+                contract.PURPOSES[self.job[4]], (self.checked_at-self.stage_start)*1000)
+            self.stage_start, self.checked_at = self.checked_at, None
         logging.getLogger(__name__).info("care purpose=%s stage=%s result=%s elapsed_ms=%.2f",
             contract.PURPOSES[self.job[4]], stage, outcome, (now-self.stage_start)*1000)
         self.stage_start = now
@@ -49,7 +53,8 @@ class CareWorker:
         def connected():
             self.mark("connect")
             guard()
-            self.mark("send_check")
+            # Never emit telemetry between the final deadline check and writer.write().
+            self.checked_at = time.monotonic()
         return connected
 
     def shown(self, event, outcome):
@@ -258,6 +263,7 @@ class CareWorker:
         key, scope, _, _, purpose, data = self.job
         d = self.driver
         state = "invalidated"
+        self.checked_at = None
         started = self.stage_start = time.monotonic()
         stage = "admission"
         retryable = purpose in (contract.CALENDAR, contract.MENTION)

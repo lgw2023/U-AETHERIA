@@ -262,8 +262,9 @@ class Worker:
                     result["proposal"] = None
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
                 d.batches.end(key, "reflected")
-        except Rejected:
-            pass
+        except Rejected as exc:
+            if exc.args in (("invalid_output",), ("response_size_limit",)):
+                state = "failed"
         except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
             state = "failed"
         finally:
