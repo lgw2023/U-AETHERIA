@@ -395,3 +395,14 @@ test('paired excerpts retain speaker order and Flash uses a compact scheduling r
   pair.pop()
   assert.throws(() => validateArchive(archive, true, false, false, true))
 })
+
+test('a pause can end the exchange without limiting explicit multi-subject recall', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const turns of [[], [{entries: [{role: 'assistant', text: '要出门吗？'}]}]]) {
+    const prompt = naturalInstructions({ turns }, true)
+    assert.ok(prompt.includes('不回到旧话题'))
+    assert.ok(prompt.includes('跨窗回溯时不限一件'))
+    assert.ok(prompt.includes('上一轮实际说了什么'))
+    assert.equal(prompt.includes('我有点记不清啦'), false)
+  }
+})
