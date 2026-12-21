@@ -63,10 +63,16 @@ def project(store, request, now, opening):
             continue
         if meta.get("suspended"):
             continue
+        item = json.loads(raw)
+        if field in ("habit", "interest"):
+            # A shared style word or a similar activity is insufficient. Omit
+            # the trait and its receipt entirely without the reviewed scene.
+            scene = item["scene"].removesuffix("时").strip()
+            if len(scene) < 2 or scene not in request.user_input:
+                continue
         if include(meta):
             traits.append([candidate["id"], candidate["version"]])
             deep |= bool(meta.get("chapter"))
-            item = json.loads(raw)
             hints.append(scene_hint(item["scene"], item["value"]))
     days, mood_seen = set(), False
     for _, _, data in ledger.observations(db, scope):

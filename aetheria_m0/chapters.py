@@ -46,7 +46,12 @@ INSTRUCTION = BASE_INSTRUCTION + """
 最后核对：reviewing 中每项均检查新发言有没有明确要求停止、拒绝某习惯或设置边界。只要有，
 必须标为 boundary，绝不可降为 contrary；后者只用于没设限但实际选择相反做法。单次玩笑一律忽略。
 项目标题只取原话项目名，不追加类别词；多次共同使用特定做法且有采纳反馈时优先给 habit 审阅提案。
-只在对应原话编号确实存在时输出。禁止把姓名或具体私人事项写入提案。"""
+只在对应原话编号确实存在时输出。禁止把姓名或具体私人事项写入提案。
+在 groups 之前必须额外输出顶层 evidence 数组，例如 "evidence":[1,2]。逐条判断原话本身是否提供事实、经历、选择或感受，
+只列有这些实质内容的编号（含可供核对的旧证据）。请求回忆、整理、复述、比较或追问旧事本身没有新增内容，
+即使提到了主题、过去的偏好或项目名，也不得列入 evidence、任何分组或提案。只有问题时 evidence=[]、groups=[]、proposal=null。
+一条话既有新经历又提问时，只引用新增陈述。points 只可引用 evidence 内的编号。这条限制优先于单节点保留。
+习惯的 scene 用支持原话中具体活动的共同原词，禁止跨活动概括；只有同一活动中的选择才算反例或重新采纳。"""
 
 THINKING = "disabled"
 
@@ -180,6 +185,9 @@ def anchored(p, lines, chapters):
     require(any(ids <= set(obs) and (p["field"] in ("habit", "interest")
                 or all(obs[i] == "observation" for i in ids)) for obs in chapters))
     support = [lines[i-1] for i in ids]
+    if p["field"] in ("habit", "interest"):
+        scene = p["scene"].removesuffix("时").strip()
+        require(len(scene) >= 2 and any(scene in r.text for r in support))
     days = {date.fromisoformat(r.day) for r in support}
     require(len(days) >= 3 and (max(days)-min(days)).days >= 14 and len({r.conversation for r in support}) >= 3)
     return p
@@ -194,11 +202,25 @@ def response(raw):
 def parse(raw, lines):
     obj = response(raw)
     obj.pop("signals", None)
-    exact(obj, "schema", "groups", "proposal")
+    exact(obj, "schema", "evidence", "groups", "proposal")
+    evidence = obj["evidence"]
+    require(type(evidence) is list and all(type(i) is int and 1 <= i <= len(lines) for i in evidence)
+            and len(evidence) == len(set(evidence)))
     require(type(obj["groups"]) is list and len(obj["groups"]) <= 6)
     groups, chapters = [], []
+    excluded = 0
     for item in obj["groups"]:
         try:
+            # Apply source eligibility before deriving the title, inference or proposal support.
+            points = item["points"]
+            require(type(points) is list and 1 <= len(points) <= 10)
+            require(all(type(p["id"]) is int and 1 <= p["id"] <= len(lines) for p in points))
+            admitted = [p for p in points if p["id"] in evidence]
+            if not admitted:
+                excluded += 1
+                continue
+            if len(admitted) != len(points):
+                item = dict(item, points=admitted, interpretation=None)
             data, observations = group(item, lines)
         except (ValueError, TypeError, KeyError):
             continue
@@ -206,7 +228,7 @@ def parse(raw, lines):
         if data["kind"] == "chapter":
             chapters.append(observations)
     # An all-invalid reply must not replace good evidence or suppress repair for a week.
-    require(groups or not obj["groups"])
+    require(groups or excluded == len(obj["groups"]))
     try:
         proposal = anchored(obj["proposal"], lines, chapters)
     except (ValueError, TypeError, KeyError):

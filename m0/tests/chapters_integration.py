@@ -44,7 +44,7 @@ async def scenario(s, realtime):
         if data["mode"] == "chapters":
             originals.append(data["originals"])
             points = [dict(id=r["id"], layer="fact", quote=r["owner"]) for r in data["originals"]]
-            return json.dumps(dict(schema=chapters.SCHEMA, groups=[
+            return json.dumps(dict(schema=chapters.SCHEMA, evidence=[p["id"] for p in points], groups=[
                 dict(kind="chapter", topic="潮声短片" if len(originals) >= 3 else "潮声", points=points, interpretation=None)], proposal=None))
         return json.dumps(dict(schema="companionship_v1", mood="joy", positive=True, summary="不能回喂",
                                corrections=dict(expression_style=False, interaction_preference=False), proposal=None))
