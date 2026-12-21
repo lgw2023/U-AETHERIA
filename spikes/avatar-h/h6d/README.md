@@ -11,6 +11,7 @@
 ```sh
 umask 077
 node test.mjs
+python3 -B test_gate.py
 node slice.mjs "$MASTER" "$BOARD" "$BASE" "$TURN"
 xcrun swiftc issue.swift -o "$OUT/issue"
 "$OUT/issue" "$TRUST" "$TURN"

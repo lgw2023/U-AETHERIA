@@ -21,22 +21,37 @@ def records(path):
         yield raw.rstrip(b"\0").decode("ascii"), key, a, b, c
 
 
+def presentation_window(result):
+    """Never manufacture presentation times on the macOS virtual display."""
+    dynamic = result["dynamicPresentMs"]
+    steady = result["continuousPresentMs"]
+    if result["virtualClockUnavailable"]:
+        return result["nonzero"] == 0 and dynamic is None and steady is None
+    return bool(dynamic and steady and dynamic["over100"] == 0
+                and steady["over100"] == 0 and steady["p99"] <= 18)
+
+
 def evaluate(folder, long_run, quiet):
     path = folder / "h6d-events.csv"
     angles = []
+    begin = limit = stop = None
     loads = cost = 0
     with path.open("w", newline="") as file:
         out = csv.writer(file)
         for r in records(folder / "h6d-events.bin"):
             out.writerow(r)
-            if r[0] == "turnBytes":
+            if r[0] == "motion":
+                begin, limit = r[2:4]
+            elif r[0] == "stop":
+                stop = r[2]
+            elif r[0] == "turnBytes":
                 cost = r[1]
             elif r[0] == "turnLoads":
                 loads = r[1]
             elif r[0] == "head":
                 angles.append(r[2:])
     result = h7.check(path, long_run, quiet)
-    if not angles or not result["readingBytes"]:
+    if not angles or not result["readingBytes"] or None in (begin, limit, stop):
         raise ValueError("missing motion or resident evidence")
     rss = [int(r.split()[1]) for r in (folder / "rss").read_text().splitlines()
            if len(r.split()) == 4]
@@ -54,6 +69,7 @@ def evaluate(folder, long_run, quiet):
         combinedDaily=result["dailyBytes"]+cost,
         combinedReading=max(result["readingBytes"])+cost,
         combinedSwitch=result["peakBytes"]+cost,
+        motionSeconds=limit-begin, afterMotionSeconds=stop-limit,
         yawRange=[min_yaw, max_yaw],
         zeroTimestamps=result["counts"]["present"]-result["nonzero"],
     )
@@ -63,11 +79,11 @@ def evaluate(folder, long_run, quiet):
         and result["combinedReading"] <= result["combinedSwitch"] <= 19.5*MIB
         and result["initialBytes"] <= 24*MIB
         and (not long_run or (
-            min_yaw < -10 and max_yaw > 10
+            limit - begin >= 1800 and stop >= limit and presentation_window(result)
+            and min_yaw < -10 and max_yaw > 10
             and result["continuousRequests"] >= 1800*59
             and result["continuousCommitMs"]["p99"] <= 18
-            and result["dynamicPresentMs"]["over100"] == 0
-            and result["continuousPresentMs"]["p99"] <= 18
+            and result["continuousCommitMs"]["over100"] == 0
             and result["attemptDeadlineRate"] >= .999)))
     return result
 
