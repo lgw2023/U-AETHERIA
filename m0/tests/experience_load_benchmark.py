@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
-from time import perf_counter
+from .assembly_spans import Timeline
 from unittest.mock import patch
 
 from aetheria_m0 import care, chapters, continuity, evolution_contract, evolution_ledger as ledger
@@ -54,8 +54,9 @@ def seed(store):
 
 async def run(path):
     generate(path, 513)
-    with closing(Store(path)) as store, patch.object(store, "live_route", return_value=ROUTE), closing(
-            Recall(os.environ["AETHERIA_MEMORY_ONNX_DIR"])) as engine:
+    timer = Timeline()
+    with closing(Recall(os.environ["AETHERIA_MEMORY_ONNX_DIR"])) as engine, timer.instrument(engine), \
+            closing(Store(path)) as store, patch.object(store, "live_route", return_value=ROUTE):
         req = seed(store)
         engine.preheat()
         engine.activate(store, req)
@@ -65,11 +66,14 @@ async def run(path):
         samples = []
         for i in range(101):
             with recall_timing.sample() as timing:
-                start = perf_counter()
+                timer.start()
                 decision = Decision()
                 prepared = await engine.prepare(store, req, decision)
                 snap = store.cognitive.build_live_memory(req, schema_query=decision, prepared=prepared)
-                elapsed = (perf_counter()-start)*1000
+                ns, spans = timer.finish()
+                assert sum(spans.values()) == ns
+                elapsed = ns / 1e6
+                timing["exclusive_ns"] = spans
             print(json.dumps(dict(us=round(elapsed*1000), **timing)), file=sys.stderr)
             assert NEEDLE in str(snap.document["memory"])
             assert "互动1024天" in str(snap.document["companionship"]["state"])

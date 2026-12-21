@@ -305,6 +305,20 @@ test('natural reply header is separated before speech and the durable witness', 
   }
 })
 
+test('one separator belongs only to a recognized initial expression', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected] of [['<face:happy>：好', '好'], ['<face:sad> :好', ' 好'],
+    ['<face:happy>::正文', ':正文'], [':正文', ':正文'], ['正文<face:happy>：好', '正文：好']]) {
+    const raw = [...input].map(text => 'data: ' + JSON.stringify({
+      type: 'content_block_delta', delta: {type: 'text_delta', text}
+    }) + '\n\n').join('')
+    const stream = new Response(raw).body.pipeThrough(publicEvents({}, () => {}))
+    const text = (await new Response(stream).text()).trim().split('\n\n')
+      .map(frame => JSON.parse(frame.slice(6)).delta.text).join('')
+    assert.equal(text, expected)
+  }
+})
+
 test('ambiguous natural speech prefix is preserved when it is not a header', async () => {
   const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
   for (const chunks of [['<'], ['<', 'face'], [' <', 'fare>'], [' ', 'hello']]) {

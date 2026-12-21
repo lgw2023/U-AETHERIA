@@ -17,9 +17,10 @@ def matches(entry, query, scores):
     return (scores or {}).get(("scene", entry["id"], entry["version"]), 0.) >= .55
 
 
-def scene_vectors(encoder, entries, cache, text):
+def scene_vectors(encoder, entries, cache, text, query=None):
     """Use only the activity domain, never the style or the requested behavior."""
-    query = encoder.embed(text, True)
+    if query is None:
+        query = encoder.embed(text, True)
     scores = {}
     for key, domain in entries:
         if key not in cache:

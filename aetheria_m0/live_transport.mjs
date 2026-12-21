@@ -59,7 +59,7 @@ const faces = new Set(['neutral', 'happy', 'surprised', 'shy', 'pout', 'annoyed'
 // repeated, closing and shorthand controls before SDK delivery and recovery.
 function faceControls(onFace) {
   const markers = ['<face:', '</face:', '</face>', ...[...faces].flatMap(f => ['<' + f + '>', '</' + f + '>'])]
-  let leading = true, name = null, prefix = ''
+  let separator = false, leading = true, name = null, prefix = ''
   const pending = []
   const drain = () => {
     for (const frame of pending) frame.emit(frame.changed)
@@ -83,9 +83,16 @@ function faceControls(onFace) {
       const raw = block.text
       let text = ''
       for (const ch of raw) {
+        if (separator && ch.trim()) {
+          separator = false
+          if (ch === ':' || ch === '：') continue
+        }
         if (name !== null) {
           if (ch === '>' || ch === '\n' || ch === '\r') {
-            if (leading && ch === '>' && faces.has(name)) onFace(name)
+            if (leading && ch === '>' && faces.has(name)) {
+              onFace(name)
+              separator = true
+            }
             leading = false
             name = null
           } else if (name.length <= 32) name += ch

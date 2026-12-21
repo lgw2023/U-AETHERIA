@@ -96,7 +96,7 @@ def window(text, now):
     return set()
 
 
-def rank(index, text, objects, encoder, now, deadline, validate):
+def rank(index, text, objects, encoder, now, deadline, validate, query=None):
     """A single whole-query embedding. Inventory rows bypass the general shortlist."""
     from .memory_embedding import DIM
     from .reference_scope import ambiguous
@@ -123,7 +123,7 @@ def rank(index, text, objects, encoder, now, deadline, validate):
     intent = None
     if dense:
         import numpy as np
-        vector = encoder.embed(text, query=True)
+        vector = encoder.embed(text, query=True) if query is None else query
         anchors = getattr(encoder, "inventory", {})
         if anchors:
             intent = max(anchors, key=lambda k: float((anchors[k] @ vector).max()))

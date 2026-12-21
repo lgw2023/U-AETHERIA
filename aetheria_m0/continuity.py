@@ -318,7 +318,7 @@ class Episodes:
         self.schedule(engine, store, request, permission, lines)
         return lines
 
-    async def scenes(self, engine, store, request):
+    async def scenes(self, engine, store, request, query=None):
         from .persona_entries import items
         from .evolution_projection import scene_vectors
         encoder = engine.worker.encoder
@@ -328,15 +328,12 @@ class Episodes:
             return {}
         entries = [(("scene", item["id"], item["version"]), item["domain"])
                    for item in items(store.persona, scope, permission[0]) if item["state"] == "active"]
-        if not entries:
-            self.domains = {}
-            return {}
         from .living_state import DOMAINS
         entries.extend((("need", name), domain) for name, domain in DOMAINS.items())
         self.domains = {key: self.domains[key] for key, _ in entries if key in self.domains}
         try:
             task = asyncio.get_running_loop().run_in_executor(
-                engine.pool, scene_vectors, encoder, entries, self.domains, request.user_input)
+                engine.pool, scene_vectors, encoder, entries, self.domains, request.user_input, query)
             return await asyncio.wait_for(task, .035)
         except (TimeoutError, ValueError, RuntimeError, OSError):
             return {}
@@ -344,7 +341,7 @@ class Episodes:
     async def lookup(self, engine, store, request):
         lines = self.refresh(engine, store, request)
         if not lines:
-            return (), {}
+            return (), {}, None
         query = None
         if self.vectors and engine.worker.encoder is not None:
             future = asyncio.get_running_loop().run_in_executor(
@@ -354,9 +351,11 @@ class Episodes:
             except (TimeoutError, ValueError, RuntimeError, OSError):
                 pass
         if not self.cache or self.cache[1] is not lines:
-            return (), {}
+            return (), {}, None
         if query is not None and self.matrix is not None:
-            scores = dict(zip(self.vectors, (self.matrix @ query).tolist(), strict=True))
+            # Avoid dispatching a second BLAS thread team on the event loop.
+            import numpy as np
+            scores = dict(zip(self.vectors, np.einsum("ij,j->i", self.matrix, query).tolist(), strict=True))
         else:
             scores = {k: float(v @ query) for k, v in self.vectors.items()} if query is not None else {}
-        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query, scores, self.postings)), scores
+        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query, scores, self.postings)), scores, query
