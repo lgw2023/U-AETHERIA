@@ -75,6 +75,9 @@ async def scenario(s, realtime):
         if "original" in data:
             return json.dumps(dict(schema="care_calendar_v1", state="open", time="15:00", time_quote="下午三点",
                                    remind=None, remind_quote=None, topic="天文台"))
+        if "phase" in data and data["phase"] == "today":
+            assert data["local_date"] == data["event_date"] and data["spoken_days_ago"] == 1
+            assert data["spoken_relation"] == "昨天"
         if "draft" in data:
             return '{"schema":"care_audit_v1","pass":true}'
         if "phase" in data:
@@ -223,6 +226,9 @@ async def scenario(s, realtime):
         assert follow["phase"] == "followup"
         from datetime import date
         assert (date.fromisoformat(follow["event_date"])-date.fromisoformat(follow["spoken_date"])).days == 1
+        assert (date.fromisoformat(follow["local_date"])-date.fromisoformat(follow["event_date"])).days == 1
+        assert follow["spoken_days_ago"] == 2 and follow["spoken_relation"] == "前天"
+        assert follow["event_relation"] == "昨天的计划"
         print("Snooze respects cooldown, no late reminder")
         return
     if realtime == "followup":

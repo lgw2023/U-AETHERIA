@@ -193,6 +193,13 @@ def choose(policy, scope, now, opening=False, reserved=None):
                        time=policy.calendar(due).strftime("%H:%M") if due else None)
         if "spoken_date" in plan:
             payload.update(event_date=plan["day"], spoken_date=plan["spoken_date"])
+            if not opening:
+                # phase() already checked this local day and time zone. Give
+                # both independent calls the same civil clock, including rechecks.
+                ago = (local.date() - date.fromisoformat(plan["spoken_date"])).days
+                payload.update(local_date=local.date().isoformat(),
+                               event_relation="昨天的计划" if phase == "followup" else "今天尚未开始",
+                               spoken_days_ago=ago, spoken_relation={0: "今天", 1: "昨天", 2: "前天"}.get(ago))
         if plan.get("venue"):
             payload["venue"] = plan["venue"]
         if phase == "today" and not opening and plan["remind"] and plan.get("purpose"):
