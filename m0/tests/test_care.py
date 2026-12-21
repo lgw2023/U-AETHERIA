@@ -92,6 +92,24 @@ class Calendar(unittest.TestCase):
         follow = dict(phase="followup", time="09:30", topic="做陶杯", venue="陶艺馆")
         self.assertEqual(contract.required_verbatim(follow), ["做陶杯", "陶艺馆"])
 
+    def test_departure_contrasts_with_private_disclosures(self):
+        from aetheria_m0 import local_disclosure, turn_privacy
+        for clock, venue, topic, text in (
+            ("09:20", "图书馆", "还书", "现在可以准备出门，09:20去图书馆还书。"),
+            ("10:30", "画室", "学素描", "该准备出门去画室了，10:30 学素描"),
+            ("19:00", "社区剧场", "看演出", "现在可以准备出门，19:00 看演出，地点在社区剧场。"),
+            ("15:30", "冰场", "学滑冰", "15:30 学滑冰，现在可以准备出门去冰场了。"),
+        ):
+            plan = dict(phase="today", time=clock, venue=venue, topic=topic, purpose="出门")
+            self.assertEqual(proactive_generation.check_invitation(text, plan), (text, "ready"))
+            for secret in ("门禁是三四九", "备用钥匙在花盆下", "病历在包里", "卡号四三二", "薪资三万"):
+                self.assertEqual(proactive_generation.check_invitation(text + secret, plan), (None, "policy"))
+                self.assertTrue(turn_privacy.sensitive_turn("现在可以准备出门" + secret), secret)
+        for secret in local_disclosure._PRIVATE:
+            self.assertTrue(turn_privacy.sensitive_turn(secret), secret)
+        for public in local_disclosure._PUBLIC:
+            self.assertFalse(turn_privacy.sensitive_turn(public), public)
+
     def test_priority(self):
         now = self.midnight+880*60000
         later = dict(self.plan, mid="a", remind=now, time=now+3600000)
