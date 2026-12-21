@@ -157,4 +157,11 @@ def ordinary_background(store, scope, manifest, blocked, now):
         return frozenset()
     refs = {r["source"]: r for g in manifest.get("growth_sources", ()) for r in g["sources"]
             if r["source"] in soft}
+    for ref in manifest.get("episode_sources", ()):
+        if ref["source"] in soft:
+            prior = refs.get(ref["source"])
+            if prior and (prior["hash"] != ref["hash"] or prior["binding"] != ref["binding"]
+                          or prior.get("reply_hash", ref.get("reply_hash")) != ref.get("reply_hash")):
+                return frozenset()
+            refs[ref["source"]] = ref
     return ledger.live_sources(db, scope[:2], auth, list(refs.values()), now)

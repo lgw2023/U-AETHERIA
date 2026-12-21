@@ -85,7 +85,9 @@ def dependencies(store, scope, operation, now, legacy):
                 return None
         elif not growth_live(store, scope, moved, now):
             return None
-    return manifest.get("episode_sources", ())
+    # A background excerpt is also recorded on the episode lane. Do
+    # not re-enqueue the same reauthorized source as a direct quotation.
+    return tuple(r for r in manifest.get("episode_sources", ()) if r["source"] not in soft)
 
 
 def valid(store, scope, version, refs, now):

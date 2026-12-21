@@ -181,6 +181,10 @@ class Paired(unittest.IsolatedAsyncioTestCase):
             return projection_gate.ordinary_background(self.store, self.scope, manifest,
                 projection_gate.denied(self.db, self.scope), self.now)
         self.assertEqual(permitted(), {primary["source"]})
+        manifest["episode_sources"] = [dict(primary, reply_hash="stale")]
+        self.assertFalse(permitted())
+        manifest["episode_sources"] = [primary]
+        self.assertEqual(permitted(), {primary["source"]})
         with self.db:
             self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (sample["session"],))
         self.assertFalse(permitted())
@@ -216,3 +220,13 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(format_retry.failure("resonance", raw))
         with self.assertRaises(ValueError):
             organic.trace(raw, "resonance", turn, replace(turn, text="我出门了"))
+
+    def test_quiet_requires_separation_from_chat_and_distress(self):
+        from aetheria_m0.living_state import intent
+        for query, rest, hurt, chat, expected in (
+                ("先歇会儿", .402, .273, .304, "rest"),
+                ("不想聊对策", .524, .425, .435, "rest"),
+                ("焦虑时说的咖啡馆地址呢？", .403, .388, .327, "ordinary"),
+                ("接着聊聊吧。", .548, .433, .544, "ordinary")):
+            scores = {("need", "rest"): rest, ("need", "hurt"): hurt, ("need", "ordinary"): chat}
+            self.assertEqual(intent(None, scores, query), expected)

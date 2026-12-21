@@ -17,8 +17,13 @@ def intent(decision, scores, query):
         return "rest"
     values = {k: (scores or {}).get(("need", k), 0.) for k in DOMAINS}
     best = max(values, key=values.get)
-    if best == "rest" and values["rest"] >= .38 and values["rest"] - values["ordinary"] >= .07:
-        return "rest"
+    if best == "rest":
+        # Ambiguous proximity to ordinary chat or distress must not
+        # erase a factual lookup. Short pauses need a clear margin.
+        margin = values["rest"] - max(v for k, v in values.items() if k != "rest")
+        if margin >= .06 and values["rest"] >= .39:
+            return "rest"
+        return "ordinary"
     threshold = .35 if best == "choose" else .42
     return best if values[best] >= threshold else "ordinary"
 
