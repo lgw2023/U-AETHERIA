@@ -20,8 +20,11 @@ fragment float4 bookFragment(BookVertex v [[stage_in]], float4 under [[color(0)]
         constant float4 &control [[buffer(1)]]) {
     bool proof=control.z>0;
     int2 p=int2(v.canvas);
+    // The central hem belongs to the original mesh. Keep its filtered
+    // sample at every viewport size, including through an A/B cut.
+    bool hem=p.y>=1524 && p.x>=375 && p.x<780;
     float4 body=proof?premultiplied(under):under;
-    if (p.y>=1280) {
+    if (p.y>=1280 && !hem) {
         uint tile=min(2u,uint(p.x)/384);
         body=premultiplied(pages[tile].read(uint2(p-bounds[tile].xy+2)));
     }
@@ -30,6 +33,7 @@ fragment float4 bookFragment(BookVertex v [[stage_in]], float4 under [[color(0)]
     float2 f=fract(q);
     float4 fg=mix(mix(readingSample(pages,bounds,a),readingSample(pages,bounds,a+int2(1,0)),f.x),
                   mix(readingSample(pages,bounds,a+int2(0,1)),readingSample(pages,bounds,a+1),f.x),f.y);
+    if (hem && fg.a==0 && control.w==0) return under;
     float4 c=control.w>0?fg:fg+body*(1-fg.a);
     if (!proof) return c;
     return c.a>=0.5f/255 ? float4(encodedRGB(c.rgb/c.a),c.a):float4(0);
