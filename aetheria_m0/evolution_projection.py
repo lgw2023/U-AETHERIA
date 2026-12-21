@@ -24,7 +24,7 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
-def project(store, request, now, opening, *, off_scene=None, scores=None):
+def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=()):
     db, persona = store.db, store.persona
     scope = request.scope[:2]
     auth = ledger.active(db, scope)
@@ -70,18 +70,19 @@ def project(store, request, now, opening, *, off_scene=None, scores=None):
             scene = item["scene"].removesuffix("时").strip()
             if len(scene) < 2 or scene not in (request.user_input or ""):
                 continue
-        if include(meta):
+        if not any(k in str(item) for k in conflicts) and include(meta):
             traits.append([candidate["id"], candidate["version"]])
             deep |= bool(meta.get("chapter"))
             hints.append(scene_hint(item["scene"], item["value"]))
     # Never export the archive to the separate proactive purpose.
     if off_scene is None:
         off_scene = set()
-    archive = chapters.project(db, scope, request.user_input, include, originals, off_scene, scores) if request.user_input else []
+    archive = chapters.project(db, scope, request.user_input, include, originals, off_scene, scores, conflicts) if request.user_input else []
     days, mood_seen = set(), False
     for _, _, data in ledger.observations(db, scope):
         conversation = data["conversation"]
         summary = (conversation != auth[0] and len(summaries) < (4 if opening else 2) and conversation not in summaries
+                   and not any(k in data["summary"] for k in conflicts)
                    and not any(r["source"] in off_scene for r in data["refs"]))
         warm = data["positive"] and len(days) < 7 and data["day"] not in days
         if mood_seen and not summary and not warm:

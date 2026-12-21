@@ -592,6 +592,7 @@ class ContinuousMemory(AssistedMemory):
                         (new_id(), new["id"], identity, grant["binding"], grant["max_calls"],
                          grant["starts_at"], grant["expires_at"], new["after_seq"]))
         self.batches.move(moving, self.grant(new))
+        self.evolution.follow(scope, target, self.grant(new))
         engine = self.core.hybrid_recall
         if engine and binding.get("continuity"):
             asyncio.get_running_loop().call_soon(engine.episodes.idle, self.core, target)

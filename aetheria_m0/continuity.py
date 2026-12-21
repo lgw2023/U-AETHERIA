@@ -40,9 +40,8 @@ def checksum(text):
 
 
 def allowed_pair(row):
-    from .full_message_claim import PRIVATE_OR_ACTION
     return all(t and t.strip() and not current_only(t) and not sensitive_turn(t)
-               and not PRIVATE_OR_ACTION.search(t) for t in (row["content"], row["reply"]))
+               for t in (row["content"], row["reply"]))
 
 
 def dependencies(store, scope, operation, now, legacy):
@@ -236,7 +235,8 @@ class Episodes:
             prompts = []
             for label in ("这次交流的心情和感受", "还没有谈完的事情和之后要做的选择"):
                 prompts.append(await loop.run_in_executor(engine.pool, encoder.embed, label, True))
-            for line in lines:
+            # Index the newest exchanges first even when a caller supplies chronological rows.
+            for line in sorted(lines, key=lambda r: r.seq, reverse=True):
                 if line.source not in self.vectors:
                     vector = await loop.run_in_executor(engine.pool, encoder.embed, line.text + "\n" + line.reply)
                     if self.stamp != stamp:
@@ -244,7 +244,7 @@ class Episodes:
                     self.vectors[line.source] = vector
                 else:
                     continue
-                if len(self.vectors) % 256 == 0:
+                if len(self.vectors) in (4, 16, 64) or len(self.vectors) % 256 == 0:
                     self.summaries = notes(lines, self.vectors, prompts)
                     await asyncio.sleep(0)
             self.summaries = notes(lines, self.vectors, prompts)

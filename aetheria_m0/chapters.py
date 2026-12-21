@@ -343,7 +343,7 @@ def excerpt(point, originals, counts):
     return quote
 
 
-def project(db, scope, query, include, originals, off_scene, scores=None):
+def project(db, scope, query, include, originals, off_scene, scores=None, conflicts=()):
     row = latest(db, scope)
     if not row or row["status"] != "accepted":
         return []
@@ -388,12 +388,22 @@ def project(db, scope, query, include, originals, off_scene, scores=None):
             if len(points) > 10:
                 relevant = sorted(points[1:-1], key=lambda p: (len(terms & pairs(p["text"])), p["day"]), reverse=True)
                 points = [points[0], *sorted(relevant[:8], key=lambda p: p["day"]), points[-1]]
+            if any(label in g["topic"] for label in conflicts):
+                continue
+            points = [p for p in points if not any(label in p["text"] for label in conflicts)]
+            if not points:
+                continue
             sources = {p["source"] for p in points} | {g["anchor"]}
             if not include(dict(data, refs=[refs[k] for k in sources])):
                 continue
+            # An expanded excerpt may introduce a name absent from the quoted span.
+            def display(p):
+                text = excerpt(p, originals, counts)
+                return p["text"] if any(label in text for label in conflicts) else text
+
             result.append(dict(kind=g["kind"], topic=g["topic"], points=[
                 dict(day=p["day"], spoken_date=p["day"], event_date=p.get("event_date"),
-                     layer=p["layer"], text=excerpt(p, originals, counts)) for p in points]))
+                     layer=p["layer"], text=display(p)) for p in points]))
             count += 1
             if count == 4:
                 break

@@ -77,7 +77,7 @@ class Worker:
         setting = d.current(scope)
         current = d.grant(setting)
         now = d.clock()
-        sent = self.key.startswith("chapter_") and d.db.execute(
+        sent = d.db.execute(
             "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (self.key,)
         ).fetchone()
         current_stamp = stamp(d.db, scope)
@@ -90,6 +90,17 @@ class Worker:
                 or current["binding_hash"] != digest(binding) or d.api_binding(ready=False)[1] != binding
                 or not ledger.eligible(d.db, scope[:2], ledger.active(d.db, scope[:2]), refs, now)):
             raise Rejected("invalidated")
+
+    def follow(self, previous, target, grant):
+        """Only the atomic same-grant switch may move an already sent read."""
+        if not self.snapshot or self.snapshot[0] != previous:
+            return
+        scope, _, binding, before, refs = self.snapshot
+        if (scope[:2] == target[:2] and binding.get("follow_character") is True
+                and grant["binding_hash"] == digest(binding) and self.driver.db.execute(
+                    "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL AND state='running'",
+                    (self.key,)).fetchone()):
+            self.snapshot = (target, grant["id"], binding, before, refs)
 
     def invalidate(self):
         if self.snapshot and self.task and not self.task.done():
@@ -130,13 +141,15 @@ class Worker:
             WHERE g.binding_hash=? AND n.state IN ('done','pending') ORDER BY x.history_seq DESC
         """, (grant["binding_hash"],)).fetchall()
         available = None
-        attempted = {r[0] for r in db.execute("""SELECT attempt_id FROM memory_batches
-            WHERE binding_hash=? AND attempt_id GLOB 'grow_*'""", (grant["binding_hash"],))}
+        attempted = dict(db.execute("""SELECT attempt_id,sent_at FROM memory_batches
+            WHERE binding_hash=? AND attempt_id GLOB 'grow_*'""", (grant["binding_hash"],)))
         for event, quiet, conversation, state in rows:
             mode = "brake" if state == "pending" else "reflect"
             if mode == "reflect" and (brake_only or now < quiet + 45_000):
                 continue
             key = "grow_" + digest([mode, event])[:32]
+            if key in attempted and attempted[key] is None:
+                key += "_unsent"
             if key in attempted:
                 continue
             learned = {}

@@ -48,11 +48,16 @@ def current_only(text):
     return private(text) or bool(CURRENT_ONLY.search("".join(text.split())))
 
 
+# Machine credential syntax is independent of the action/extraction policy.
+_CREDENTIAL = re.compile(r"(?i)(?:api[ _.-]?key|access[ _.-]?token|bearer|password|secret|token|private[ _-]?key|sk-[a-z0-9_-]{8,})")
+
+
 def sensitive_turn(text):
     """Do not reuse a sensitive exchange as background in later live requests."""
     from .memory_extractor import SENSITIVE
     from .local_disclosure import disclosure
     normalized = compact(text)
     joined = "".join(c for c in normalized if c.isalnum())
-    return bool(SENSITIVE.search(normalized) or SENSITIVE.search(joined) or disclosure(normalized) or any(
-        word in joined for word in ("工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))
+    return bool(SENSITIVE.search(normalized) or SENSITIVE.search(joined) or _CREDENTIAL.search(normalized)
+                or disclosure(normalized) or any(
+        word in joined for word in ("门禁", "验证码", "私密", "工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))
