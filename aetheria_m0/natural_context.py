@@ -73,6 +73,7 @@ def natural_context(self, request, schema_query, prepared):
     }
     structured = None
     off_scene = set()
+    conflicts = prepared.index.conflicts if prepared else ()
     if route_memory_enabled(request.route):
         projected = []
         if schema_query is not None:
@@ -101,13 +102,14 @@ def natural_context(self, request, schema_query, prepared):
             if candidate:
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
-        guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene)
+        guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene,
+                           scores=getattr(prepared, "episode_scores", None))
         if off_scene:
             optional["memory"] = block("memory", (
                 unit for unit in optional["memory"].units
                 if unit.reference["section"] != "preference" or not any(
                     ref["source_event_id"] in off_scene for ref in unit.reference["evidence"])))
-        if guidance:
+        if guidance and not any(label in str(guidance[0]) for label in conflicts):
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
     if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
         from .continuity import valid
@@ -116,16 +118,21 @@ def natural_context(self, request, schema_query, prepared):
                 and prepared.index.current(authority(self.store, request), timestamp)):
             notes, covered = [], set()
             for item, refs in prepared.episodes:
-                if any(r["source"] in off_scene for r in refs):
+                kept = [(part, ref) for part, ref in zip(item["excerpts"], refs, strict=True)
+                        if ref["source"] not in off_scene and not any(name in str(part) for name in conflicts)
+                        and valid(self.store, scope, policy["permission_version"], [ref], timestamp)]
+                if not kept:
                     continue
-                if item["kind"] == "episode" and (conversation.units or "companionship" in optional):
+                item = dict(item, excerpts=[part for part, _ in kept])
+                refs = [ref for _, ref in kept]
+                if item["kind"] == "episode" and "companionship" in optional and not isinstance(item["excerpts"][0], list):
                     continue
                 if (item["kind"] == "excerpt" and refs[0]["source"] in covered
-                        and len(item["excerpts"][0]) <= 96):
+                        and (all(len(e["text"]) <= 96 for e in item["excerpts"][0])
+                             if isinstance(item["excerpts"][0], list) else len(item["excerpts"][0]) <= 96)):
                     continue
-                if valid(self.store, scope, policy["permission_version"], refs, timestamp):
-                    notes.append(ContextUnit(item, {"sources": refs}))
-                    covered.update(r["source"] for r in refs)
+                notes.append(ContextUnit(item, {"sources": refs}))
+                covered.update(r["source"] for r in refs)
             if notes:
                 optional["episodes"] = block("episodes", notes)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,

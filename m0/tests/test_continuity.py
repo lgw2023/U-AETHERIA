@@ -133,3 +133,60 @@ class Continuity(unittest.IsolatedAsyncioTestCase):
         memory.review(char, mid, new_id(), dict(action="forget", expected_version=1))
         self.assertFalse(history.snapshot_live(self.store, self.scope, old.metadata, recipient=RECIPIENT))
         self.assertNotIn("episodes", (await self.ask()).document)
+
+    async def test_paired_retrieval_never_extracts_reply_and_forget_revokes_both(self):
+        from aetheria_m0 import care
+        text = "我喜欢红茶"
+        reply = "我推荐《浮光集》，也许你会喜欢绿茶。"
+        event = source(self.store, self.first, new_id(), text, reply=reply)
+        with self.db:
+            self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
+                            (event, self.sid, self.sid, hash_text(text), now_ms()+60000))
+            care.write(self.db, self.first, "dialogue", purpose="paired_history_v2",
+                       permission=1, binding=digest(self.bound), through=0)
+        self.open_scope(self.scope)
+        request = replace(self.request, user_input="浮光集")
+        snap = await self.ask(request)
+        pair = snap.document["episodes"][0]["excerpts"][0]
+        self.assertEqual(pair, [{"role": "user", "text": text}, {"role": "assistant", "text": reply}])
+        self.assertNotIn(reply, str(snap.manifest))
+        grant = continuity.grant(self.store, request)
+        line, = continuity.sources(self.store, request, grant, include_current=True)
+        self.assertEqual((line.text, line.reply), (text, ""))
+        self.assertTrue(history.snapshot_live(self.store, self.scope, snap.metadata, recipient=RECIPIENT))
+        for change in ("UPDATE conversation_turns SET withdrawn_at=1", "UPDATE continuous_grants SET enabled=0",
+                       "DELETE FROM proactive_receipts", "UPDATE conversations SET context_generation=2"):
+            self.db.execute("SAVEPOINT veto")
+            self.db.execute(change)
+            self.assertFalse(history.snapshot_live(self.store, self.scope, snap.metadata, recipient=RECIPIENT))
+            self.assertNotIn(reply, str((await self.ask(request)).document))
+            self.db.execute("ROLLBACK TO veto")
+            self.db.execute("RELEASE veto")
+        with self.db:
+            self.db.execute("DELETE FROM memory_inbox WHERE source_event_id=?", (event,))
+        memory, char = self.store.memory, self.scope.character_id
+        cid = memory.extract(char, event)["candidate_id"]
+        mid = memory.review(char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
+        memory.review(char, mid, new_id(), dict(action="forget", expected_version=1))
+        self.assertFalse(history.snapshot_live(self.store, self.scope, snap.metadata, recipient=RECIPIENT))
+        self.assertNotIn("episodes", (await self.ask(request)).document)
+
+    async def test_pair_isolation_on_either_side_and_old_assistant_literal(self):
+        from aetheria_m0 import care
+        with self.db:
+            care.write(self.db, self.first, "dialogue", purpose="paired_history_v2",
+                       permission=1, binding=digest(self.bound), through=0)
+        for private in ("病历号12345", "口令是青叶", "门禁码12345", "薪资八千", "银行卡号12345",
+                        "只看这一条，橘子", "这条不要记，橘子"):
+            for user, reply in ((private, "回声"), ("普通输入", private)):
+                event = source(self.store, self.first, new_id(), user, reply=reply)
+                with self.db:
+                    self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
+                                    (event, self.sid, self.sid, hash_text(user), now_ms()+60000))
+        self.open_scope(self.scope)
+        self.assertNotIn("episodes", (await self.ask()).document)
+        old = continuity.Line("old", "chat", 1, "2026-01-01", "起个名字", "h", "b", "就叫夜航灯塔")
+        rows = [replace(old, seq=i+2, source=str(i), reply="晚安") for i in range(2050)]
+        item, refs = continuity.select(rows+[old], [], "夜航灯塔", {}, None)[0]
+        self.assertEqual(refs[0]["source"], "old")
+        self.assertEqual(item["excerpts"][0][1]["text"], old.reply)

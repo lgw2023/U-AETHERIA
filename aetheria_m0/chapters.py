@@ -343,7 +343,7 @@ def excerpt(point, originals, counts):
     return quote
 
 
-def project(db, scope, query, include, originals, off_scene):
+def project(db, scope, query, include, originals, off_scene, scores=None):
     row = latest(db, scope)
     if not row or row["status"] != "accepted":
         return []
@@ -360,21 +360,29 @@ def project(db, scope, query, include, originals, off_scene):
         if g["kind"] == "chapter" and g["topic"] not in query and not terms & pairs(g["topic"]):
             off_scene.update(p["source"] for p in g["points"])
 
+    # Pool the local ONNX scores of the group's actual witnesses. Semantic
+    # similarity can recover a fact, never transfer a preference across scenes.
+    def similarity(g):
+        return max(((scores or {}).get(p["source"], 0.) for p in g["points"]), default=0.)
+
     def rank(g):
-        # A shared project name outweighs incidental wording in an unrelated note.
         title = pairs(g["topic"])
+        lexical = len(terms & pairs(" ".join(p["text"] for p in g["points"])))
         return (g["topic"] in query, len(terms & title),
-                len(terms & pairs(" ".join(p["text"] for p in g["points"]))),
-                g["points"][-1]["day"])
+                similarity(g) + .04 * min(lexical, 5), g["points"][-1]["day"])
 
     result = []
     for chapter in (True, False):
         lane = [g for g in data["groups"] if (g["kind"] == "chapter") == chapter]
         count = 0
+        named = any(terms & pairs(g["topic"]) for g in lane)
         for g in sorted(lane, key=rank, reverse=True):
+            semantic = similarity(g) >= .48
+            if chapter and named and not terms & pairs(g["topic"]) and not semantic:
+                continue
             points = [p for p in g["points"] if p["source"] not in off_scene
                       or (p["layer"] == "fact" and g["kind"] != "preference"
-                          and (p.get("event_date") or terms & pairs(p["text"])))]
+                          and (semantic or p.get("event_date") or terms & pairs(p["text"])))]
             if not points:
                 continue
             if len(points) > 10:
@@ -387,7 +395,7 @@ def project(db, scope, query, include, originals, off_scene):
                 dict(day=p["day"], spoken_date=p["day"], event_date=p.get("event_date"),
                      layer=p["layer"], text=excerpt(p, originals, counts)) for p in points]))
             count += 1
-            if count == 2:
+            if count == 4:
                 break
     return result
 

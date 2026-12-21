@@ -136,13 +136,24 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         for text in ("小余平时爱喝什么呢？", "我朋友小余喜欢喝什么？"):
             items = (await self.ask(text)).document["memory"]
             self.assertEqual({x.get("event", {}).get("actor") for x in items}, {"external", None})
-        for text in ("你爱喝什么？", "我朋友喜欢喝什么？"):
+        self.assertIn("小余", str((await self.ask("我朋友喜欢喝什么？")).document["memory"]))
+        for text in ("你爱喝什么？", "我爱喝什么？"):
             owner, = (await self.ask(text)).document["memory"]
             self.assertEqual(owner["type"], "fact")
         self.assertNotIn("memory", (await self.ask("别用记忆，我爱喝什么？")).document)
         self.event(2, "小余喜欢喝咖啡", "喜欢喝", "小余", object="咖啡")
+        self.assertNotIn("小余", str((await self.ask("我朋友喜欢喝什么？")).document))
         remaining, = (await self.ask("小余喜欢喝什么，我爱喝什么？")).document["memory"]
         self.assertEqual(remaining["type"], "fact")
+
+    async def test_unnamed_project_and_occupation(self):
+        self.event(1, "同事小余负责刻版，爱喝桂花茶", "负责", "小余", object="刻版")
+        for query in ("我那位负责刻版的朋友叫啥？", "我同事平时爱喝什么？"):
+            item, = (await self.ask(query)).document["memory"]
+            self.assertEqual(item["event"]["actor"], "external")
+            self.assertIn("小余", item["content"])
+        self.event(2, "同事小余负责装帧", "负责", "小余", object="装帧")
+        self.assertNotIn("memory", (await self.ask("负责刻版的同事叫啥？")).document)
 
     async def test_stale_fact_and_all_sources_rechecked(self):
         mid = self.fact()
