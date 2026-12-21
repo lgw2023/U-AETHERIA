@@ -189,6 +189,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         blocked = set()
         project(self.store, other, self.now, True, off_scene=blocked)
         self.assertEqual(blocked, {event})
+        self.assertIn("摄影册", str((await self.ask(other)).document["companionship"]["recent"]))
         self.assertNotIn("满版连排", str((await self.ask(other)).document))
         related = replace(self.request, user_input="摄影册用的哪种排法？")
         self.assertIn("满版连排", str((await self.ask(related)).document))

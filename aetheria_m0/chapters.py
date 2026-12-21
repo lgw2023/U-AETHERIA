@@ -219,8 +219,11 @@ def parse(raw, lines, prior=(), *, issues=None):
     issues = issues if issues is not None else set()
     blocked = []
     evidence = obj["evidence"]
-    require(type(evidence) is list and all(type(i) is int and 1 <= i <= len(lines) for i in evidence)
-            and len(evidence) == len(set(evidence)))
+    require(type(evidence) is list)
+    if not all(type(i) is int and 1 <= i <= len(lines) for i in evidence):
+        issues.add("stale_id")
+        raise ValueError("stale_id")
+    require(len(evidence) == len(set(evidence)))
     require(type(obj["groups"]) is list and len(obj["groups"]) <= 6)
     groups, chapters = [], []
     excluded = 0
@@ -247,6 +250,7 @@ def parse(raw, lines, prior=(), *, issues=None):
                 item = dict(item, points=admitted, interpretation=None)
             data, observations = group(item, lines)
         except (ValueError, TypeError, KeyError):
+            issues.add("evidence")
             continue
         groups.append(data)
         if data["kind"] == "chapter":
@@ -264,7 +268,7 @@ def parse(raw, lines, prior=(), *, issues=None):
                 issues.add("stale_id")
                 continue
             item = anchored(candidate, lines, chapters)
-            if any(ids.intersection(item["support"]) or ledger.same_scene(
+            if any(set(item["support"]) <= ids or ledger.same_scene(
                     topic, item["scene"], "", item["domain"]) for topic, ids in blocked):
                 issues.add("boundary")
                 continue
@@ -360,7 +364,7 @@ def excerpt(point, originals, counts):
     return quote
 
 
-def project(db, scope, query, include, originals, off_scene, scores=None, conflicts=()):
+def project(db, scope, query, include, originals, off_scene, scores=None, conflicts=(), topics=None):
     row = latest(db, scope)
     if not row or row["status"] != "accepted":
         return []
@@ -376,6 +380,8 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
     for g in data["groups"]:
         if g["kind"] == "chapter" and g["topic"] not in query and not terms & pairs(g["topic"]):
             off_scene.update(p["source"] for p in g["points"])
+            if topics is not None:
+                topics.update((p["source"], g["topic"]) for p in g["points"] if p.get("named"))
 
     # Pool the local ONNX scores of the group's actual witnesses. Semantic
     # similarity can recover a fact, never transfer a preference across scenes.

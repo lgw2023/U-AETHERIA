@@ -156,7 +156,8 @@ def propose(persona, scope, permission, lines, focus, data, proposal, now):
         previous = json.loads(fields[key][0])
         if (key not in SURFACE and key not in entries.DAILY or not isinstance(previous, dict)
                 or same_scene(previous.get("scene", ""), scene, "", domain)
-                or previous.get("value") in (scene, value, proposal.get("title", scene))):
+                or previous.get("value") in (scene, value, proposal.get("title", scene))
+                or any(len(term) >= 2 and term in previous.get("value", "") for term in (scene, value))):
             return
     if (locked(persona, scope, key) or persona.paused(scope)
             or proposal["contrary"] or not proposal["check"].strip()):
@@ -172,7 +173,7 @@ def propose(persona, scope, permission, lines, focus, data, proposal, now):
             continue
         overlap = same_scene(item["pair"]["scene"], scene, item["domain"], domain)
         if (item["id"] == entry or overlap and
-                (item["manual"] or item["locked"] or item["target"] == target)):
+                (item["manual"] or item["locked"] or not item["target"] or not target or item["target"] == target)):
             return
     if db.execute("""
         SELECT 1 FROM evolution_candidates c JOIN evolution_candidate_changes d ON d.candidate_id=c.id
@@ -221,7 +222,8 @@ def apply(persona, scope, permission, lines, focus, result, now):
                             (latest.source,)).fetchone()[0]
     from .reply_status import summary
     observation = dict(data, at=at, conversation=latest.conversation, source=latest.source, day=latest.day,
-                       summary=summary(latest.text, result["mood"]), mood=result["mood"], positive=result["positive"])
+                       summary=summary(latest.text, result["mood"], excerpt=result["summary"]),
+                       salience=min(48, len(latest.text)), mood=result["mood"], positive=result["positive"])
     if result.get("signals"):
         try:
             observation["signals"] = signals(result["signals"], latest.text)
@@ -257,9 +259,11 @@ def retire_invalid(db, now):
             WHERE {SCOPE} AND extractor IN (?,?,?,?) AND reason<>'{{}}'""",
             (*scope, SCHEMA, OBSERVATION, CHAPTERS, "chapters_v1")).fetchall()
         expired = []
+        lost = False
         for cid, permission, raw, extractor in rows:
             data = json.loads(raw)
             if not auth or tuple(auth)[1:] != (permission, data["binding"], data["profile"]):
+                lost |= extractor == OBSERVATION
                 expired.append((cid,))
                 continue
             refs = data["refs"]
@@ -287,6 +291,7 @@ def retire_invalid(db, now):
                     contrary = live_sources(db, scope, auth, data["contrasts"], now)
                     fixed["contrasts"] = [r for r in data["contrasts"] if r["source"] in contrary]
             else:
+                lost |= extractor == OBSERVATION
                 expired.append((cid,))
                 continue
             if fixed != data:
@@ -294,3 +299,11 @@ def retire_invalid(db, now):
                            (json.dumps(fixed), cid))
         db.executemany("""UPDATE evolution_candidates SET status='invalid',reason='{}',version=version+1
                           WHERE id=?""", expired)
+
+        if lost:
+            # Same transaction as retirement, including withdrawals outside recall triggers.
+            from . import care
+            source = db.execute("SELECT id FROM conversations WHERE (owner_id,character_id)=(?,?) LIMIT 1",
+                                scope).fetchone()
+            if source:
+                care.write(db, (*scope, source[0]), "experience", revision=new_id())

@@ -36,9 +36,11 @@ def reference(store, source, recipient):
         return reply
 
 
-def summary(owner, mood, raw=None):
+def summary(owner, mood, raw=None, *, excerpt=""):
     # Neither a free-form reply nor an unconstrained model paraphrase can enter the note.
     topic, state = owner[:48], ""
+    if excerpt and excerpt in owner and safe(excerpt, 48):
+        topic = excerpt
     if raw:
         status = record(raw, "reply_status_v1")
         exact(status, "schema", "addressed", "topic")
@@ -49,3 +51,18 @@ def summary(owner, mood, raw=None):
     require(safe(topic, 48))
     tone = MOODS[mood]
     return f'聊到“{topic}”' + (f'，气氛{tone}' if tone else '') + '。' + state
+
+
+def combine(notes):
+    """Choose the main thread and a distinct follow-up. Keep status attached to its topic."""
+    ordered = sorted(notes, key=lambda n: (n.get("salience", len(n["summary"])), n["at"]), reverse=True)
+    selected = []
+    for item in ordered:
+        if any(item["summary"] == previous["summary"] for previous in selected):
+            continue
+        candidate = " ".join(n["summary"] for n in sorted([*selected, item], key=lambda n: n["at"]))
+        if safe(candidate, 96):
+            selected.append(item)
+            if len(selected) == 2:
+                break
+    return sorted(selected, key=lambda n: n["at"])

@@ -62,6 +62,79 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         result = projection.project(self.store, replace(self.request, user_input=query), self.now, True, **kw)
         return str(result[0]["tone"]) if result else ""
 
+    def test_same_binding_renewal_and_metrics(self):
+        from contextlib import redirect_stderr
+        import io
+        from aetheria_m0 import care, growth_metrics
+        from aetheria_m0.memory import digest
+        old = chapters.legacy
+        binding = self.lines[0].binding
+        proof = digest([old.SCHEMA, old.INSTRUCTION, old.REFLECTION, binding, ledger.MODEL, chapters.THINKING])
+        with self.db:
+            care.write(self.db, self.scope, "chapters", approval=proof, after=37)
+        self.assertIsNone(chapters.consent(self.db, self.scope, binding))
+        self.assertEqual(chapters.reviewed_cut(self.db, self.scope, binding), 37)
+        self.assertIsNone(chapters.reviewed_cut(self.db, self.scope, "different"))
+        stream = io.StringIO()
+        with redirect_stderr(stream):
+            growth_metrics.batch("chapters", True, True, False, False, {"stale_id", "非白名单文本"})
+            self.tone("未公开的用户输入")
+        self.assertNotIn("非白名单", stream.getvalue())
+        self.assertNotIn("用户输入", stream.getvalue())
+        self.assertIn("stale_id", stream.getvalue())
+
+    def test_session_thread_and_checked_close(self):
+        from aetheria_m0 import reply_status
+        prev = scopes_card(self.store, self.char)
+        sid = self.open_scope(prev)
+        topic = "海报用什么配色"
+        self.add(prev, sid, "开场白" * 20 + topic + "？")
+        self.add(prev, sid, "晚安")
+        self.open_scope(self.scope)
+        notes = list(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))[:2]
+        with self.db:
+            for r in notes:
+                ledger.apply(self.persona, self.pair, 1, notes, [r],
+                             dict(positive=False, mood="neutral", summary=topic, corrections=[]), self.now)
+            cid, _, data = next(d for d in ledger.observations(self.db, self.pair) if d[2]["source"] == notes[1].source)
+            self.assertIn(topic, data["summary"])
+            raw = json.dumps(dict(schema="reply_status_v1", topic=topic, addressed=True))
+            data.update(summary=reply_status.summary(notes[1].text, "neutral", raw), responded_checked=True)
+            self.db.execute("UPDATE evolution_candidates SET reason=? WHERE id=?", (json.dumps(data), cid))
+        payload, ref = projection.project(self.store, self.request, self.now, True)
+        self.assertEqual(len(payload["recent"]), 1)
+        summary = payload["recent"][0]["summary"]
+        self.assertIn(topic, summary)
+        self.assertIn("栖光已回应", summary)
+        self.assertIn("晚安", summary)
+        with self.db:
+            self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (prev[2],))
+            ledger.retire_invalid(self.db, self.now)
+        self.assertFalse(projection.live(self.store, self.scope, ref, self.now))
+        self.assertIsNone(projection.project(self.store, self.request, self.now, True))
+
+    def test_remote_day_rollback_invalidates_totals(self):
+        from datetime import date, timedelta
+        rows = []
+        for i in range(12):
+            prev = scopes_card(self.store, self.char)
+            self.add(prev, self.open_scope(prev), f"第{i}次一起画画。")
+        self.open_scope(self.scope)
+        rows = list(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))[:12]
+        with self.db:
+            for i, r in enumerate(rows):
+                row = replace(r, day=(date.today()-timedelta(days=i)).isoformat())
+                ledger.apply(self.persona, self.pair, 1, [row], [row],
+                             dict(positive=False, mood="neutral", summary="画画", corrections=[]), self.now)
+        payload, ref = projection.project(self.store, self.request, self.now, True)
+        self.assertIn("互动12天", str(payload))
+        self.assertNotIn(rows[-1].source, str(ref))
+        with self.db:
+            self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (rows[-1].conversation,))
+            ledger.retire_invalid(self.db, self.now)
+        self.assertFalse(projection.live(self.store, self.scope, ref, self.now))
+        self.assertIn("互动11天", self.tone("绘画"))
+
     def test_legacy_and_distinct_entries(self):
         self.control("edit", field_id="interest", value=dict(scene="旅行", value="徒步"))
         self.grow("摄影")
@@ -152,6 +225,12 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.engine.close)
         from aetheria_m0.memory_embedding import Encoder
         self.engine.worker.encoder = Encoder(os.environ["AETHERIA_MEMORY_ONNX_DIR"])
+        from types import SimpleNamespace
+        from aetheria_m0.evolution_worker import Worker
+        worker = Worker(SimpleNamespace(core=SimpleNamespace(store=self.store, hybrid_recall=self.engine)))
+        alt = dict(field="expression_style", scene="坐地铁", target="对话")
+        self.assertTrue(await worker.duplicate(alt, self.pair, 1))
+        self.assertFalse(await worker.duplicate(dict(alt, target="剧本"), self.pair, 1))
         result = await self.ask(replace(self.request, user_input="早高峰坐地铁"))
         self.assertIn("精简", str(result.document["companionship"]["tone"]))
         result = await self.ask(replace(self.request, user_input="摄影册排版留白"))
@@ -252,6 +331,24 @@ class LongArc(unittest.TestCase):
             old["signals"], event="closed", valence=.9, quote="解决了"))
         self.assertIsNone(emotion.layers([feedback, old], now)[1])
         self.assertIn("愉快", str(list(emotion.guidance([feedback, old], now, True))))
+
+    def test_afternoon_and_boundaries(self):
+        for hour in (15, 21):
+            now = int(datetime(2026, 12, 14, hour).timestamp()*1000)
+            old = dict(mood="warm", source="x", at=now-86_400_000, signals=dict(
+                event="open", valence=-.7, arousal=.5, confidence=.9, quote="等结果"))
+            self.assertIn("温和开场", str(list(emotion.guidance([old], now, True))))
+            self.assertIn("温和回应", str(list(emotion.guidance([old], now, False, turn=2))))
+            self.assertFalse(list(emotion.guidance([old], now, False, turn=3)))
+            joy = dict(old, at=now, mood="joy", signals=dict(old["signals"], event="none", valence=.8))
+            self.assertIsNone(emotion.layers([joy, old], now)[1])
+        history = [dict(day=str(i), source=str(i), signals=dict(humor=1)) for i in range(6)]
+        temporary = dict(day="7", source="7", at=now, signals=dict(humor=-1))
+        self.assertEqual(relationship.profile([temporary, *history], now)["humor"], -1)
+        future = now + 7 * 86400000
+        self.assertEqual(relationship.profile([temporary, *history], future)["humor"], 1)
+        temporary["signals"]["boundary"] = "以后别开玩笑"
+        self.assertEqual(relationship.profile([*history, temporary], future)["humor"], -1)
 
     def test_upgrade_and_offline_down(self):
         from m0.tests.hybrid_recall_benchmark import setup

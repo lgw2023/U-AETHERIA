@@ -650,14 +650,19 @@ class Recall:
         if not index or not index.current(access, store.cognitive.clock()):
             index = None
             if self.worker.root and not decision.recall and not self.unavailable():
-                self.ensure(store, access)
                 # A ready encoder can index a small ledger within the same
                 # budget. Never join native startup or a full rebuild.
                 if self.worker.encoder is not None:
+                    self.ensure(store, access)
                     await asyncio.wait((self.building,), timeout=min(0.055, max(0, deadline - time.monotonic())))
                     index = self.index
             if index is None:
-                index = await self.build(store, access, literal_deadline=deadline)
+                try:
+                    index = await self.build(store, access, literal_deadline=deadline)
+                finally:
+                    # Avoid interleaving duplicate SQL page reads with a cold lexical build.
+                    if self.worker.root and not decision.recall and not self.unavailable():
+                        self.ensure(store, access)
         if not index or not index.current(access, store.cognitive.clock()):
             return None
         episodes, scores = ((), {}) if decision.recall else await self.episodes.lookup(self, store, request)

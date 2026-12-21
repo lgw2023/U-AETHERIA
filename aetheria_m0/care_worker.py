@@ -141,11 +141,18 @@ class CareWorker:
         if self.core.store.persona.paused(scope[:2]):
             return
         authority = evolution_ledger.active(self.db, scope[:2])
+        paired = care.read(self.db, scope, "dialogue")
+        cross = (authority and paired.get("purpose") == "paired_history_v2"
+                 and paired.get("binding") == authority[2] and paired.get("permission") == authority[1])
         for cid, at, data in evolution_ledger.observations(self.db, scope[:2]):
             if at < since:
                 break
-            if (data["conversation"] != scope[2] or data.get("responded_checked")
+            if ((data["conversation"] != scope[2] and not cross) or data.get("responded_checked")
+                    or data["at"] < since
                     or not evolution_ledger.eligible(self.db, scope[:2], authority, data["refs"], now)):
+                continue
+            if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",
+                               ("care_" + digest([contract.PURPOSES[contract.STATUS], cid])[:36],)).fetchone():
                 continue
             source = data["source"]
             reply = reply_status.reference(self.core.store, source, self.core.recipient)
@@ -154,7 +161,6 @@ class CareWorker:
                     JOIN conversation_history h ON h.seq=x.history_seq WHERE x.source_event_id=?""",
                     (source,)).fetchone()[0]
                 return dict(cid=cid, data=data, owner=owner, assistant=reply)
-            break
 
     def bubble(self, scope, now):
         p = self.policy.presence
@@ -321,7 +327,8 @@ class CareWorker:
                     observation = data["data"]
                     summary = reply_status.summary(data["owner"], observation["mood"], raw)
                     self.db.execute("""UPDATE evolution_candidates SET reason=? WHERE id=? AND status='accepted'""",
-                        (json.dumps(dict(observation, summary=summary, responded_checked=True)), data["cid"]))
+                        (json.dumps(dict(observation, summary=summary, responded_checked=True,
+                                              addressed=json.loads(raw)["addressed"])), data["cid"]))
                 else:
                     if message:
                         self.deliver(scope, data, message, d.clock())

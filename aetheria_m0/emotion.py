@@ -9,6 +9,7 @@ UNKNOWN = {"state": "unknown", "precision": "unknown"}
 
 
 class Emotion:
+    """Legacy evidence reviews only. Natural chat uses layers and guidance below."""
     def __init__(self, evidence, *, adapter=None, clock=now_ms, policies=None):
         self.evidence, self.clock = evidence, clock
         self.db = evidence.db
@@ -270,19 +271,20 @@ def layers(observations, now):
                           confidence=signal.get("confidence", 1) * decay,
                           mood=item["mood"], source=item["source"])
         event = signal.get("event")
+        if event == "closed" or item["mood"] == "joy" and event in (None, "none"):
+            break
         if event in ("open", "turn") and signal.get("quote") and signal["confidence"] >= .6:
             expires = start + 3 * 86_400_000
             if now < expires:
                 echo = dict(expires=expires, weight=signal["confidence"] * 2 ** (-age / 86_400_000),
                             valence=signal["valence"], source=item["source"])
             break
-        if event == "closed" or signal and abs(signal["valence"]) >= .35 and signal["confidence"] >= .6:
+        if signal and abs(signal["valence"]) >= .35 and signal["confidence"] >= .6:
             break
     return moment, echo
 
 
-def guidance(observations, now, opening):
-    from datetime import datetime
+def guidance(observations, now, opening, *, turn=None):
     from .evolution_contract import MOODS
     moment, echo = layers(observations, now)
     if moment and moment["confidence"] >= .12:
@@ -294,6 +296,7 @@ def guidance(observations, now, opening):
         if mood:
             strength = "稍带" if moment["confidence"] <= .5 else "自然流露"
             yield strength + mood + ("，放慢节奏" if moment["arousal"] > .65 else "")
-    if echo and opening and 5 <= datetime.fromtimestamp(now / 1000).hour < 12:
+    if echo and (opening or turn in (1, 2)):
         tone = "轻快" if echo["valence"] > 0 else "温和"
-        yield ("略微" if echo["weight"] < .4 else "") + tone + "开场，不假定今天的情绪，不主动重提旧事"
+        yield ("略微" if echo["weight"] < .4 else "") + tone + (
+            "开场" if opening else "回应") + "，以本轮为准，不假定今天的情绪，不主动重提旧事"

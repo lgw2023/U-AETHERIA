@@ -53,7 +53,9 @@ async def scenario(s, realtime):
 
     pulse()
     text = "我明天下午三点要去参观天文台。配乐需要一开始就铺满吗？"
-    await chat(text)
+    with patch("aetheria_m0.identity.time") as simulated:
+        simulated.time_ns.return_value = clock * 1_000_000
+        await chat(text)
     clock += 46000
     observed = []
     def respond(text, archive):
