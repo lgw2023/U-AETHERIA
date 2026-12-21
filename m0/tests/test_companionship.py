@@ -196,6 +196,24 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertIn("摄影", self.tone("摄影"))
         self.assertEqual(original, self.persona.identity.get(self.char))
 
+    def test_replayed_withdrawal_after_slot_renumbering(self):
+        self.grow("摄影", field="habit")
+        lines = self.grow("木刻", field="habit")
+        photo, wood = (self.rules()[name] for name in ("摄影", "木刻"))
+        with self.db:
+            ledger.brake(self.persona, self.pair, 1, [(wood["id"], False)], lines[0])
+            # The same slot now resolves to the only surviving habit.
+            self.assertEqual(ledger.learned(self.persona, self.pair, 1)[0]["id"], photo["id"])
+            ledger.brake(self.persona, self.pair, 1, [(photo["id"], True)], lines[0])
+            chapters.soften(self.persona, self.pair, [photo["candidate_id"]], lines,
+                            [(1, 1, "boundary")], self.now)
+        self.assertEqual(self.rules()["摄影"]["state"], "active")
+        self.assertFalse(ledger.locked(self.persona, self.pair, "habit"))
+        self.assertEqual(self.rules()["木刻"]["state"], "withdrawn")
+        with self.db:
+            ledger.brake(self.persona, self.pair, 1, [(photo["id"], False)], lines[1])
+        self.assertEqual(self.rules()["摄影"]["state"], "withdrawn")
+
     def test_local_and_global_brakes(self):
         self.surface("通勤", "上下班搭乘地铁公交", "brief")
         self.surface("方案讨论", "方案讨论", "detail")

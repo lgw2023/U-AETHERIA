@@ -108,11 +108,21 @@ def learned(persona, scope, permission):
 
 def brake(persona, scope, permission, stops, source):
     """The worker resolves ephemeral slot numbers against its reviewed snapshot."""
+    # A single owner event may be processed by brake, reflection and chapters.
+    # After withdrawal, slot 1 can point to an entirely different entry.
+    # Keep all targets of the first decision atomic and reject later remappings.
+    if persona.db.execute("""SELECT 1 FROM persona_entries e JOIN evolution_candidates c ON c.id=e.candidate_id
+            WHERE (e.owner_id,e.character_id)=(?,?) AND e.state='withdrawn' AND e.locked=1
+            AND c.permission_version=? AND json_extract(c.reason,'$.contrasts[0].source')=? LIMIT 1""",
+            (*scope, permission, source.source)).fetchone():
+        return False
     available = learned(persona, scope, permission)
+    applied = False
     for key, entire in stops:
         hit = next((x for x in available if x["id"] == key), None)
         if not hit:
             continue
+        applied = True
         field = hit["field_id"]
         current = persona.current(scope)
         rows = entries.revisions(persona, scope, current)
@@ -131,6 +141,7 @@ def brake(persona, scope, permission, stops, source):
         if entire:
             change = dict(action="lock", field_id=field, locked=True, expected_persona_version=version)
             persona._control_locked(scope, permission, new_id(), change, digest(change))
+    return applied
 
 
 def same_scene(left, right, left_domain="", right_domain=""):
@@ -211,7 +222,8 @@ def apply(persona, scope, permission, lines, focus, result, now):
     if persona.paused(scope):
         raise Rejected("automatic_unavailable")
     if result.get("resolved"):
-        brake(persona, scope, permission, result["resolved"], focus[0])
+        if not brake(persona, scope, permission, result["resolved"], focus[0]):
+            result["duplicate_stop"] = True
     if "summary" not in result:
         return
     from .batch_memory import day
@@ -221,8 +233,16 @@ def apply(persona, scope, permission, lines, focus, result, now):
     at = persona.db.execute("SELECT received_at FROM experience_sources WHERE source_event_id=?",
                             (latest.source,)).fetchone()[0]
     from .reply_status import summary
+    excerpt = result["summary"]
+    if excerpt not in latest.text or len(excerpt) > 48:
+        # A non-verbatim paraphrase cannot become a fact. Prefer a grounded
+        # event quote over cutting off the important part of a long message.
+        signal = result.get("signals")
+        excerpt = signal.get("quote", "") if isinstance(signal, dict) else ""
+        if not isinstance(excerpt, str):
+            excerpt = ""
     observation = dict(data, at=at, conversation=latest.conversation, source=latest.source, day=latest.day,
-                       summary=summary(latest.text, result["mood"], excerpt=result["summary"]),
+                       summary=summary(latest.text, result["mood"], excerpt=excerpt),
                        salience=min(48, len(latest.text)), mood=result["mood"], positive=result["positive"])
     if result.get("signals"):
         try:

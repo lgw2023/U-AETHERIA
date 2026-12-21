@@ -118,10 +118,14 @@ class Worker:
                 or not chapters.consent(db, scope, grant["binding_hash"])
                 or d.batches.summary(grant)["used"] >= binding["batch_limit"]):
             return
+        # Immediate corrections stay newest first. Reflect a local day in
+        # spoken order so a closing pleasantry cannot jump ahead of its topic.
         rows = db.execute("""
             SELECT n.source_event_id,n.quiet_since,x.conversation_id,n.state FROM memory_inbox n
             JOIN continuous_grants g ON g.id=n.grant_id JOIN experience_sources x USING(source_event_id)
-            WHERE g.binding_hash=? AND n.state IN ('done','pending','dialogue') ORDER BY x.history_seq DESC
+            WHERE g.binding_hash=? AND n.state IN ('done','pending','dialogue') ORDER BY
+            (n.state='pending') DESC, CASE WHEN n.state='pending' THEN x.history_seq END DESC,
+            date(n.quiet_since/1000,'unixepoch','localtime') DESC, x.history_seq ASC
         """, (grant["binding_hash"],)).fetchall()
         available = None
         attempted = dict(db.execute("""SELECT attempt_id,sent_at FROM memory_batches
@@ -310,6 +314,9 @@ class Worker:
                 if result.get("resolved"):
                     issues.add("boundary")
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
+                if result.get("duplicate_stop"):
+                    issues.add("stale_id")
+                    valid = "summary" in result
                 saved = valid
                 d.batches.end(key, "reflected")
         except Rejected as exc:

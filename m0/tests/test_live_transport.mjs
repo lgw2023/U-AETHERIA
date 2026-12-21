@@ -245,6 +245,7 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   assert.doesNotMatch(empty, /turns|identity|memory|近期对话|已审核的长期记忆/)
   assert.match(naturalInstructions({ ...doc, turns: [] }, true), /【本轮检索】无匹配条目/)
   assert.match(empty, /【本轮输入】/)
+  assert.match(naturalInstructions({ ...doc, turns: [], episodes: [{}] }, true), /相关摘录不等于命中/)
   assert.match(empty, /街道和门牌号/)
   assert.match(empty, /不要提及内部结构/)
   assert.match(empty, /不能猜测具体答案/)

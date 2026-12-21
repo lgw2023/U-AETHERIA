@@ -457,6 +457,7 @@ def signals(raw, payload, lines):
 
 
 def soften(persona, scope, ids, lines, events, now):
+    boundaries = {}
     for index, slot, kind in sorted(events):
         row = persona.candidate(scope, ids[slot-1])
         meta = json.loads(row["reason"])
@@ -468,10 +469,11 @@ def soften(persona, scope, ids, lines, events, now):
         contrasts = [r for r in contrasts if r["source"] in valid and r != current]
         meta["contrasts"] = [] if kind == "reaffirm" else contrasts + [current]
         if kind == "boundary":
-            ledger.brake(persona, scope, row["permission_version"], [(meta.get("entry", row["id"]), False)],
-                         lines[index-1])
+            boundaries.setdefault((index, row["permission_version"]), []).append((meta.get("entry", row["id"]), False))
             continue
         if len(meta["contrasts"]) >= 2:
             meta["suspended"] = True
         persona.db.execute("UPDATE evolution_candidates SET reason=?,version=version+1 WHERE id=?",
                            (json.dumps(meta), row["id"]))
+    for (index, permission), stops in boundaries.items():
+        ledger.brake(persona, scope, permission, stops, lines[index-1])
