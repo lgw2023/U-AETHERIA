@@ -42,7 +42,7 @@ from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_c
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
 from .social_signals import TEST_WINDOWS
-from .store import Rejected, Store, VERSION
+from .store import Rejected, Store, VERSION, retry_key
 from .wire import DOMAIN_COMMANDS, ProtocolError, receive, send, stdio
 
 FAULTS = {"before_effect", "after_effect", "after_receipt"}
@@ -1320,6 +1320,12 @@ class Core:
         scope = self.request_scope(request)
         if method == "submit":
             content = request.get("text")
+            retry_of = request.get("retry_of")
+            if retry_of is not None:
+                if (scope == LEGACY or request.get("owner_id") != scope.owner_id or not valid_id(retry_of)
+                        or op != retry_key(retry_of) or content is not None or request.get("interrupt") or "fault" in request):
+                    raise Rejected("invalid_request")
+                content = self.store.retry_input(scope, retry_of)
             if not isinstance(content, str) or not content.strip() or len(content) > 4_000:
                 raise Rejected("invalid_request")
             fault = request.get("fault")
@@ -1378,7 +1384,7 @@ class Core:
                     raise Rejected("live_unavailable")
                 self.live.check(self.config.state)
             created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live,
-                                        local_reply=local_reply)
+                                        local_reply=local_reply, retry_of=retry_of)
             if created and scope != LEGACY:
                 if self.natural_chat:
                     self.gateway.supersede_intent(scope)

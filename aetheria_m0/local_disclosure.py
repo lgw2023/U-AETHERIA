@@ -20,10 +20,14 @@ _PRIVATE = (
     "开门的卡放在桌上", "门卡放哪了", "这张是门卡", "开锁的数字是四位",
     "我今年的月薪是三万元", "我月薪五千", "我的薪酬是多少", "实发薪金七千元",
     "加上奖金月薪有一万", "每个月的薪水是五千", "我的年薪很高", "税前月薪不多",
+    "钥匙", "薪酬", "出门前记下门禁", "去上课要刷门卡", "可以用备用钥匙进门", "准备把钥匙放走廊",
+    "记下我的卡号", "这是卡号", "可以查我的月薪", "出门看病案",
     "我看过自己的就诊记录", "病例报告是我的", "病案上记的都是检查结果",
 )
 _PUBLIC = (
-    "我喜欢收藏钥匙扣", "我常用卡片做书签", "今天把门口打扫了", "门口有几把雨伞",
+    "可以准备去上课", "我这就出门了", "现在出门正好", "准备出门看展",
+    "现在可以走了", "该准备出门了", "要出门啦", "演出在艺术中心", "可以提前出发",
+    "钥匙扣", "这是卡片", "我的卡片很漂亮", "我喜欢收藏钥匙扣", "我常用卡片做书签", "今天把门口打扫了", "门口有几把雨伞",
     "我每月给朋友寄一封信", "我在整理会员卡", "周末带我去花市", "我每周下两次棋",
     "我到手的新书有八本", "上楼拿备用的纸", "今天是几号", "家里有两万本旧书",
     "我平常喝什么", "开门前先开灯", "这是我送你的花", "我习惯在外面吃晚饭",
@@ -64,11 +68,19 @@ def margin(model, text):
 
 
 _MODEL = fit(_PRIVATE, _PUBLIC)
+# Preserve high-confidence evidence inside otherwise benign reminders. A
+# following character can disambiguate an object (e.g. a keychain).
+_STRONG = {pair for pair in _MODEL[0] if isinstance(pair, tuple)
+           and margin(_MODEL, "".join(pair)) >= .60}
 
 
 def disclosure(text):
     # Overlap windows so an unrelated long introduction cannot drown
     # out a short second clause. Never return or persist a source span.
+    joined = "".join(c for c in text if c.isalnum())
+    for i, pair in enumerate(zip(joined, joined[1:])):
+        if pair in _STRONG and margin(_MODEL, joined[i:i+3]) >= .39:
+            return True
     for part in re.findall(r'[^,;。!?\n]+', text):
         for start in range(0, max(1, len(part) - 6), 7):
             if margin(_MODEL, part[start:start+18]) >= .39:

@@ -182,6 +182,31 @@ def rescheduled(data):
     )
 
 
+def joined_clock_day(data, received_at):
+    """Recover an omitted day only for the same contiguous day + HH:MM
+    in both the original and its verified claim. Do not borrow a nearby date.
+    """
+    clock = data["time_quote"]
+    if len(clock) != 5 or not clock.isascii():
+        return None
+    try:
+        if time.fromisoformat(clock).isoformat(timespec="minutes") != clock:
+            return None
+    except ValueError:
+        return None
+    quote, content = data["quote"], data["content"]
+    result = resolve(quote, received_at)
+    if not result or resolve(content, received_at) != result:
+        return None
+    for text in (quote, content):
+        if text.count(clock) != 1 or result[0] + clock not in text:
+            return None
+        tail = text.partition(clock)[2]
+        if tail and (tail[0].isdigit() or tail[0] == ":"):
+            return None
+    return result
+
+
 def event_day(data, received_at):
     """Use the extracted item's day, never another clause's date."""
     quote = data["quote"]
@@ -195,7 +220,7 @@ def event_day(data, received_at):
         return move[1]
     result = resolve(literal, received_at)
     if not result:
-        return None
+        return joined_clock_day(data, received_at)
     word, _ = result
     # Match the complete calendar token. A shorter suffix can change the
     # week. Preserve ambiguity within the same alternative or date range.

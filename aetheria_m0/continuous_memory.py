@@ -329,7 +329,8 @@ class ContinuousMemory(AssistedMemory):
             rules, instruction = RULES, assisted_claim.INSTRUCTION
         if evolution:
             from . import chapters
-            revision = [revision, chapters.approval(identity)]
+            cut = chapters.reviewed_cut(self.db, scope, identity) if renewing else None
+            revision = [revision, chapters.approval(identity), cut]
         review = digest([revision, *scope, identity, used, maximum, days, rules, instruction])
         if api:
             visible = {key:binding[key] for key in (
@@ -352,6 +353,7 @@ class ContinuousMemory(AssistedMemory):
                             visible.update(evolution_controls(), evolution_instruction=INSTRUCTION,
                                            chapters=chapters.SCHEMA, chapter_instruction=chapters.INSTRUCTION,
                                            chapter_approval=chapters.approval(identity),
+                                           chapter_thinking=chapters.THINKING, chapter_after=cut,
                                            preserve_history=bool(binding.get("history_parent")))
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
@@ -686,8 +688,9 @@ class ContinuousMemory(AssistedMemory):
                     if evolution:
                         from . import care, chapters
                         if not chapters.consent(self.db, scope, identity):
+                            cut = plan["chapter_after"]
                             care.write(self.db, scope, "chapters", approval=plan["chapter_approval"],
-                                       after=self.boundary())
+                                       after=self.boundary() if cut is None else cut)
                 else:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
                     self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
@@ -914,9 +917,9 @@ class ContinuousMemory(AssistedMemory):
                 self.preempt("clock_changed")
                 self.db.execute("UPDATE cognition_opportunities SET status='clock_changed' WHERE scope_id=? AND status='pending'",
                                 (setting["id"],))
-                self.db.execute("UPDATE cognition_scopes SET after_seq=? WHERE id=?",(self.boundary(),setting["id"]))
                 grant = self.grant(setting)
-                if grant and self.clock()<grant["starts_at"]:
+                # after_seq is an authorization cut, never a clock watermark.
+                if grant and not batch_memory.enabled(grant) and self.clock()<grant["starts_at"]:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=?",(grant["id"],))
 
     def surface_changed(self):

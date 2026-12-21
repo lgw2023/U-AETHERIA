@@ -77,11 +77,16 @@ class Worker:
         setting = d.current(scope)
         current = d.grant(setting)
         now = d.clock()
+        sent = self.key.startswith("chapter_") and d.db.execute(
+            "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (self.key,)
+        ).fetchone()
+        current_stamp = stamp(d.db, scope)
+        changed = current_stamp[2:4] != before[2:4] if sent else current_stamp != before
         if self.key.startswith("chapter_") and not chapters.consent(d.db, scope, digest(binding)):
             raise Rejected("authorization_changed")
         if (not current or current["id"] != grant_id or setting["mode"] != "local"
-                or d.core.active or d.core.store.queued() or not d.batches.available(scope, now)
-                or d.core.store.persona.paused(scope[:2]) or stamp(d.db, scope) != before
+                or (not sent and (d.core.active or d.core.store.queued())) or not d.batches.available(scope, now)
+                or d.core.store.persona.paused(scope[:2]) or changed
                 or current["binding_hash"] != digest(binding) or d.api_binding(ready=False)[1] != binding
                 or not ledger.eligible(d.db, scope[:2], ledger.active(d.db, scope[:2]), refs, now)):
             raise Rejected("invalidated")
@@ -122,18 +127,17 @@ class Worker:
         rows = db.execute("""
             SELECT n.source_event_id,n.quiet_since,x.conversation_id,n.state FROM memory_inbox n
             JOIN continuous_grants g ON g.id=n.grant_id JOIN experience_sources x USING(source_event_id)
-            WHERE g.binding_hash=? AND n.state IN ('done','pending') ORDER BY x.history_seq DESC LIMIT 48
+            WHERE g.binding_hash=? AND n.state IN ('done','pending') ORDER BY x.history_seq DESC
         """, (grant["binding_hash"],)).fetchall()
-        sessions = set()
+        available = None
+        attempted = {r[0] for r in db.execute("""SELECT attempt_id FROM memory_batches
+            WHERE binding_hash=? AND attempt_id GLOB 'grow_*'""", (grant["binding_hash"],))}
         for event, quiet, conversation, state in rows:
-            if conversation in sessions:
-                continue
-            sessions.add(conversation)
             mode = "brake" if state == "pending" else "reflect"
             if mode == "reflect" and (brake_only or now < quiet + 45_000):
                 continue
             key = "grow_" + digest([mode, event])[:32]
-            if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
+            if key in attempted:
                 continue
             learned = {}
             for field, (value, origin) in persona.values(scope[:2], setting["permission_version"],
@@ -147,8 +151,13 @@ class Worker:
             permission = continuity.grant(d.core.store, request)
             if not permission or permission[1] != grant["binding_hash"]:
                 return
-            lines, focus = select(tuple(continuity.sources(d.core.store, request, permission, include_current=True)),
-                                  conversation, mode)
+            if available is None:
+                available = tuple(continuity.sources(d.core.store, request, permission, include_current=True))
+            target = next((r for r in available if r.source == event), None)
+            if not target:
+                continue
+            lines, focus = select(tuple(
+                r for r in available if r.conversation != conversation or r == target), conversation, mode)
             if not focus or focus[0].source != event:
                 continue
             profile = persona.identity.get(scope[1])
@@ -171,8 +180,8 @@ class Worker:
         if not approved:
             return
         prior = chapters.latest(db, scope[:2])
-        if prior and prior["status"] == "accepted" and now < prior["created_at"] + chapters.WEEK:
-            return
+        previous = json.loads(prior["reason"]) if prior and prior["status"] == "accepted" else {}
+        cursor = max(previous.get("cursor", 0), approved["after"])
         if db.execute("""SELECT 1 FROM memory_inbox n JOIN continuous_grants g ON g.id=n.grant_id
                           WHERE g.binding_hash=? AND n.state IN ('pending','running')""",
                       (grant["binding_hash"],)).fetchone():
@@ -188,17 +197,24 @@ class Worker:
         if getattr(self, "scanned", None) == fingerprint:
             return
         self.scanned = fingerprint
-        originals = continuity.sources(d.core.store, request, permission, include_current=True)
-        lines = chapters.inputs(originals, approved["after"], now)
-        if len({r.conversation for r in lines}) < 2 or len({r.day for r in lines}) < 2:
+        reviews = dict(chapters.reviewing(d.core.store.persona, scope[:2], permission[0]))
+        witnesses = {source for ids in reviews.values() for source in ids}
+        # Retain the first and latest originals per lane for cross-week evidence.
+        context = set(witnesses)
+        for group in previous.get("groups", []):
+            points = group["points"]
+            context.update(p["source"] for p in points[:2] + points[-3:])
+        originals = continuity.sources(d.core.store, request, permission, include_current=True,
+                                       after=cursor, selected=context)
+        lines = chapters.inputs(originals, approved["after"], now, cursor=cursor, witnesses=witnesses)
+        if not lines or (not previous and len(lines) < 2):
             return
         refs = [r.ref() for r in lines]
-        if prior and prior["status"] == "accepted" and json.loads(prior["reason"])["refs"] == refs:
-            return
         key = "chapter_" + digest([approved, profile["version"], refs, prior["id"] if prior else None, day(now)])[:32]
         if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
             return
-        self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"]),
+        self.review_ids = list(reviews)
+        self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"], cursor, reviews.values()),
                    lines, (), permission, now)
 
     def start(self, key, scope, grant, binding, payload, lines, focus, permission, now):
@@ -224,7 +240,7 @@ class Worker:
                     raise Rejected("authorization_changed")
                 outbound = dict(binding, chapter_approval=approval["approval"])
             guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
-            async with asyncio.timeout(90):
+            async with asyncio.timeout(150 if chapter else 90):
                 raw = await d.core.gateway.messages(
                     key, outbound, chapters.INSTRUCTION if chapter else INSTRUCTION,
                     json.dumps(payload, ensure_ascii=False), guard)
@@ -236,20 +252,19 @@ class Worker:
                                         AND sent_at IS NOT NULL""", (key,)).fetchone():
                     return
                 if chapter:
+                    events = list(chapters.signals(raw, payload, lines))
+                    chapters.soften(d.core.store.persona, scope[:2], self.review_ids, lines, events, d.clock())
                     chapters.save(d.core.store.persona, scope[:2], permission[0], lines, result, d.clock(), key)
                     d.batches.end(key, "consolidated")
                     return
-                if "summary" in result:
-                    from . import care, reply_status
-                    if care.active(d.db, scope, d.clock()):
-                        result["summary"] = reply_status.summary(focus[0].text, result["mood"])
                 if (result.get("proposal") and result["proposal"]["field"] not in SURFACE
                         and chapters.consent(d.db, scope, permission[1])):
                     result["proposal"] = None
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
                 d.batches.end(key, "reflected")
-        except Rejected:
-            pass
+        except Rejected as exc:
+            if exc.args in (("invalid_output",), ("response_size_limit",)):
+                state = "failed"
         except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
             state = "failed"
         finally:
