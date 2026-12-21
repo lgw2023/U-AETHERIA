@@ -312,7 +312,7 @@ export function naturalInstructions(archive, memoryAllowed = false, input = '') 
     ...(archive.no_retention ? ['本条整条不写入长期记忆，不声称已删除聊天记录。'] : []),
     ...(pendingQuestion ? ['上句已问过，不要接连发问，不追问细节。'] : []),
     ...(archive.CURRENT_EMOTION_STYLE ? ['CURRENT_EMOTION_STYLE 仅影响语气。'] : []),
-    '拿不准就只说自己的不确定，到此为止。不要断言用户从未提过。只在有必要时提问。停顿时简短陪伴，不脑补现实动作，不回到旧话题。',
+    '拿不准就只说自己的不确定，到此为止。不要断言用户从未提过。回忆缺少依据时简短收住，不反问对方。停顿时简短陪伴，不脑补现实动作，不回到旧话题。',
   ].join('\n')
 }
 

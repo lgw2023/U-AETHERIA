@@ -52,6 +52,39 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
+# Short-lived evidence can guide delivery without promoting an unconfirmed
+# personality trait. Do not put an old joke or a private reaction on the wire.
+APPROACH = {
+    "wit": "顺着眼前的细节，把它当个有自己小心思的角色，轻轻接一笔就收住。",
+    "empathy": "先接住对方没说出口的难受，留点空隙。别急着讲办法，事情经过照对方说的来。",
+}
+
+
+def resonance(persona, scope, auth, cache, axis, now, withdrawn):
+    pointer = cache.resonance.get(axis)
+    if not pointer or not 0 <= now - pointer[0] < 30 * organic.DAY:
+        return
+    db = persona.db
+    if (not chapters.consent(db, scope, auth[2]) or ledger.locked(persona, scope, organic.field(axis))
+            or organic.current(persona, scope, axis) is not None):
+        return
+    row = db.execute("""SELECT id,version,reason FROM evolution_candidates WHERE rowid=?
+        AND (owner_id,character_id,permission_version,extractor,status)=(?,?,?,?,'accepted')""",
+        (pointer[1], *scope, auth[1], ledger.OBSERVATION)).fetchone()
+    if not row:
+        return
+    data = json.loads(row["reason"])
+    cue = data.get("resonance")
+    if not cue or cue["axis"] != axis or cue["kind"] != "uptake":
+        return
+    refs = cue["refs"]
+    if (data["binding"] != auth[2] or data["profile"] != auth[3] or len(refs) != 2
+            or refs[1]["source"] != data["source"] or not all(r.get("reply_hash") for r in refs)
+            or not projection_gate.permits(withdrawn, refs) or not ledger.eligible(db, scope, auth, refs, now)):
+        return
+    return [row["id"], row["version"]], refs, pointer[0] + 30 * organic.DAY
+
+
 def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=(), incidental=False, decision=None):
     excluded = set() if off_scene is None else off_scene
     start = perf_counter_ns()
@@ -118,13 +151,12 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             continue
         axis = meta.get("axis")
         if axis:
-            if not query or not chapters.consent(db, scope, auth[2]):
+            if not query or not living_state.relevant(axis, need) or not chapters.consent(db, scope, auth[2]):
                 continue
             if not entry["manual"] and (organic.strength(meta, now) < .25 or any(
                     s["topic"] in query for s in meta["exceptions"])):
                 continue
-            if axis not in (*organic.SELF, "code", "limit") and not match and not (
-                    axis == "empathy" and need == "hurt" or axis == "wit" and need == "play"):
+            if axis not in (*organic.SELF, "code", "limit", living_state.AXIS.get(need)) and not match:
                 continue
         elif field in SURFACE or field in ledger.entries.DAILY:
             if not match or domains and item["scene"] not in domains:
@@ -207,9 +239,19 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
                 choices.append(("code", "共同暗号「"+code+"」", code in query, 0.))
     affect = list(emotion.guidance(observations, now, opening))
     moment, _ = emotion.layers(observations, now)
-    if (need not in ("lookup", "choose", *living_state.QUIET) and moment and moment["valence"] < -.25
-            and moment["confidence"] >= .4):
-        need = "hurt"
+    if need == "ordinary" and moment and moment["valence"] < -.25 and moment["confidence"] >= .4:
+        need = "subdued"
+    axis = living_state.AXIS.get(need)
+    until = cache.until
+    if axis and not conflicts and not social["boundaries"] and (axis != "wit" or social["humor"] >= 0):
+        evidence = resonance(persona, scope, auth, cache, axis, now, withdrawn)
+        if evidence:
+            candidate, pair, expires = evidence
+            choices.append((axis, APPROACH[axis], False, 0.))
+            traits.append(candidate)
+            refs.update((r["source"], r) for r in pair)
+            until = min(until, expires)
+            deep = True
     state = living_state.combine(need, social, affect, choices, query)
     if query and need in living_state.QUIET:
         archive, summaries = [], {}
@@ -226,7 +268,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
         receipt = dict(authority=list(auth), traits=traits, version=version, sources=list(refs.values()),
                        proof=digest([payload, list(refs)]))
         if state:
-            receipt.update(experience=cache.stamp[-1], until=cache.until)
+            receipt.update(experience=cache.stamp[-1], until=until)
         if archive or deep:
             receipt["chapterApproval"] = chapters.approval(auth[2])
         return payload, receipt

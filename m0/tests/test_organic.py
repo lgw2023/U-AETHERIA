@@ -19,7 +19,7 @@ class Paired(unittest.IsolatedAsyncioTestCase):
     control = test_chapters.Archive.control
     ask = test_chapters.Archive.ask
 
-    def interaction(self, day, topic, act, why, gap=False):
+    def interaction(self, day, topic, act, why, gap=False, axis=None):
         scope = scopes_card(self.store, self.char)
         sid = self.open_scope(scope)
         text = topic+"你会怎么选？"
@@ -48,10 +48,14 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         for patch in (dict(act=latest.text), dict(why=""), dict(kind="praise"),
                       dict(kind="uptake", axis="pace", why=""), dict(axis="preference")):
             self.assertIsNone(organic.observe(dict(cue, **patch), prior, latest))
+        if axis:
+            observed = organic.observe(dict(cue, axis=axis, kind="uptake", why="", feedback=latest.text),
+                                       prior, latest)
+            self.assertTrue(observed)
         with self.db:
             ledger.apply(self.persona, self.pair, 1, [latest], [latest],
                          dict(mood="neutral", summary=latest.text, positive=False,
-                              corrections=set(), interaction=observed), self.now)
+                              corrections=set(), **{"resonance" if axis else "interaction": observed}), self.now)
         return observed
 
     def grow(self):
@@ -114,13 +118,16 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         from aetheria_m0.living_state import combine
         a, b, item = self.grow()
         req = replace(self.request, user_input="比较作品你喜欢哪一个？")
-        payload, proof = evolution_projection.project(self.store, req, self.now, True)
+        scores = {("need", "choose"): .8}
+        payload, proof = evolution_projection.project(self.store, req, self.now, True, scores=scores)
         self.assertIn("偏爱保留", payload["state"]["choice"])
         self.assertNotIn("tone", payload)
         self.assertTrue(evolution_projection.live(self.store, self.scope, proof, self.now))
         self.assertTrue(all("reply_hash" in r for r in proof["sources"] if r in a["refs"]))
         self.control("edit", entry_id=item["id"], value={"scene":"比较作品", "value":"喜欢透明的光影"})
-        self.assertIn("透明的光影", str((await self.ask(req)).document))
+        self.assertIn("透明的光影", str(evolution_projection.project(
+            self.store, req, self.now, True, scores=scores)[0]))
+        self.assertNotIn("choice", evolution_projection.project(self.store, req, self.now, True)[0]["state"])
         self.control("rollback", entry_id=item["id"])
         self.assertFalse(evolution_projection.live(self.store, self.scope, proof, self.now))
         self.assertTrue(all(r["source"] in projection_gate.denied(self.db, self.pair)
@@ -140,7 +147,8 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         from aetheria_m0 import evolution_projection
         a, b, item = self.grow()
         req = replace(self.request, user_input="比较作品")
-        payload, proof = evolution_projection.project(self.store, req, self.now, True)
+        scores = {("need", "choose"): .8}
+        payload, proof = evolution_projection.project(self.store, req, self.now, True, scores=scores)
         with self.db:
             self.db.execute("""UPDATE conversation_turns SET withdrawn_at=1 WHERE operation IN
                 (SELECT operation FROM experience_sources WHERE source_event_id=?)""",(a["refs"][1]["source"],))
@@ -301,3 +309,68 @@ class Paired(unittest.IsolatedAsyncioTestCase):
             self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (b["session"],))
         self.assertFalse(projection_gate.ordinary_background(self.store, self.scope,
                          dict(episode_sources=[echo]), blocked, self.now))
+
+    def test_resonance_denied_on_either_end_no_revival(self):
+        from aetheria_m0 import evolution_projection as ep
+        for axis, need in (("wit", "play"), ("empathy", "hurt")):
+            for end in (0, 1):
+                with self.subTest(axis=axis, end=end):
+                    sample = self.interaction(2, "排练", "先坐坐", "不着急", axis=axis)
+                    now = now_ms() + 100
+                    def project(kind):
+                        result = ep.project(self.store, self.request, now, True, scores={("need", kind): .8})
+                        return result or ({"state": {}}, None)
+                    payload, proof = project(need)
+                    hint = ep.APPROACH[axis]
+                    self.assertEqual(payload["state"]["approach"], hint)
+                    self.assertTrue(all(r in proof["sources"] for r in sample["refs"]))
+                    self.assertTrue(ep.live(self.store, self.scope, proof, now))
+                    self.assertFalse(ep.live(self.store, self.scope, proof, now + 31*organic.DAY))
+                    for other in ("ordinary", "choose", "rest", "hurt" if axis == "wit" else "play"):
+                        self.assertNotIn(hint, str(project(other)[0]))
+                    target = sample["refs"][end]["source"]
+                    with self.db:
+                        if end:
+                            self.db.execute("""UPDATE conversation_turns SET withdrawn_at=1 WHERE operation IN
+                                (SELECT operation FROM experience_sources WHERE source_event_id=?)""", (target,))
+                        else:
+                            projection_gate.withdraw(self.db, self.pair, self.lines[0], {target})
+                    denied = projection_gate.denied(self.db, self.pair)
+                    self.assertFalse(projection_gate.live(denied, {"growth_sources": [proof]}))
+                    self.assertFalse(ep.live(self.store, self.scope, proof, now))
+                    for _ in range(4):
+                        self.assertNotIn(hint, str(project(need)[0]))
+                        self.store._experience = None
+
+    def test_selective_card_blocks_even_an_exact_off_topic_match(self):
+        from aetheria_m0.living_state import combine
+        social = dict(days=8, humor=0, boundaries={})
+        cues = [("taste", "审美依据", True, 1.), ("empathy", "倾听", True, 1.), ("wit", "玩笑", True, 1.)]
+        for need in ("lookup", "ordinary", "rest", "company", "hurt", "play", "choose"):
+            state = combine(need, social, [], cues, "审美依据")
+            self.assertEqual("choice" in state, need == "choose")
+            self.assertEqual("品味" in str(state), need == "choose")
+            self.assertEqual(state.get("approach"), {"play": "玩笑", "hurt": "倾听"}.get(need))
+
+    def test_local_semantic_routes(self):
+        import os
+        from aetheria_m0 import evolution_projection, living_state
+        from aetheria_m0.memory_embedding import Encoder
+        root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
+        if not root:
+            self.skipTest("local encoder unavailable")
+        encoder, cache = Encoder(root), {}
+        domains = [(("need", name), text) for name, text in living_state.DOMAINS.items()]
+        for route, queries in {
+            "choose": ("这本杂志两张图怎么排版好看？", "我喜欢清冷的花香。你更喜欢甜香还是木香？",
+                       "这段吉他录音该保留一点呼吸声吗？", "客厅挂画摆中间好还是靠边好？"),
+            "ordinary": ("我昨天选哪件衣服你记得吗？", "我刚才那次选的是哪个颜色？", "昨天讲的笑话原话还记得吗？",
+                         "我该怎么选择职业方向？", "明天几点去见客户？", "我家音响坏了怎么修？"),
+            "play": ("来讲个笑话", "给花盆里那棵葱编一个辞职理由。", "给沙发上的猫封个官吧"),
+            "hurt": ("心里特别委屈，觉得没人懂", "刚刚面试失败了，不想听笑话。"),
+            "company": ("陪我坐一会儿，先不讲道理",),
+        }.items():
+            for query in queries:
+                with self.subTest(query=query):
+                    scores = evolution_projection.scene_vectors(encoder, domains, cache, query)
+                    self.assertEqual(living_state.intent(None, scores, query), route)
