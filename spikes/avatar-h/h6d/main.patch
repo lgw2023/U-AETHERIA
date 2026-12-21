@@ -1,0 +1,54 @@
+--- main.swift
++++ main.swift
+@@ -5,3 +5,3 @@
+ // Finder entry. Only a local .app produced by make-preview.sh carries
+-// this path list. The same three signed packages are verified on launch.
++// this path list. The same four signed packages are verified on launch.
+ if args.count == 1 || args[1].hasPrefix("-psn_") {
+@@ -9,3 +9,3 @@
+     let data = try? Data(contentsOf: url),
+-    let files = try? PropertyListDecoder().decode([String].self, from: data), files.count == 6
++    let files = try? PropertyListDecoder().decode([String].self, from: data), files.count == 8
+   {
+@@ -16,5 +16,5 @@
+   try require(
+-    args.count >= 7, "H7 BASE PIN H6 PIN SCENE PIN [--probe|--hot|--soak|--pipe|--quiet|--audit DIR|--movie DIR]")
++    args.count >= 9, "H6D BASE PIN H6 PIN SCENE PIN TURN PIN [--probe|--hot|--soak|--pipe|--quiet|--proof DIR|--movie DIR]")
+   func url(_ i: Int) -> URL { URL(fileURLWithPath: args[i]) }
+-  let option = args.count > 7 ? args[7] : ""
++  let option = args.count > 9 ? args[9] : ""
+   let (renderer, pass) = try autoreleasepool { () throws -> (StageH6, ReadingPass) in
+@@ -23,12 +23,7 @@
+     let player = try StageH6(base, face)
+-    if option == "--sign" && args.count == 10 {
+-      let data = try snapshot(url(8), 8 * MiB)
+-      let scene = try PropertyListDecoder().decode(BookScene.self, from: data)
+-      try scene.validate(base.stage)
+-      let key = try SecureEnclave.P256.Signing.PrivateKey(
+-        dataRepresentation: snapshot(url(9), 4096))
+-      try require(digest(key.publicKey.x963Representation) == BookScene.signer, "wrong enclave")
+-      let signature = try key.signature(for: data).derRepresentation
+-      try data.write(to: url(5), options: .withoutOverwriting)
+-      try signature.write(to: url(5).appendingPathExtension("sig"), options: .withoutOverwriting)
++    do {
++      let art = try TurnArt.read(url(7),url(8),url(5))
++      player.turn = try TurnPass(player, art)
++    } catch {
++      if !option.isEmpty { throw error }
+     }
+@@ -37,6 +32,6 @@
+   try renderer.prepareDisplay()
+-  if option == "--sign" {
+-    print("verified")
+-  } else if (option == "--audit" || option == "--movie") && args.count == 9 {
+-    try auditBooks(renderer, pass, url(8), movie: option == "--movie")
++  if option == "--proof" && args.count == 11 {
++    try proveTurn(renderer, pass, url(10))
++  } else if option == "--movie" && args.count == 11 {
++    try movieTurn(renderer,pass,url(10))
+   } else {
+@@ -47,3 +42,3 @@
+       option.isEmpty
+-      ? nil : (option == "--probe" ? 14 : option == "--hot" ? 75 : option == "--quiet" ? 240 : 1800)
++      ? nil : (option == "--probe" ? 14 : option == "--hot" ? 75 : option == "--quiet" ? 240 : 1811)
+     try Review(renderer, pass, seconds: duration).run()

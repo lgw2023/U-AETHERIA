@@ -1,5 +1,7 @@
 # 栖光 H 系列 · 独立 Metal 半身预览
 
+[H6D · 微转头架构冻结稿](h6d.md) · [历史测量](h6d-history.md) · [双锚精绘单](h6d-art.md)
+
 [H7 已结项 · H7A 桌边阅读与 H7B 翻页、打断和书签接读](h-stage-v2.md) · [H03 / H10 资产对照](h7-h10.md) · [H7 精绘任务与附件顺序](h7-art.md)
 
 [H6 · 十二表情与 C2 九态口型结项](h6-expressions.md)
